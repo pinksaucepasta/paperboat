@@ -72,7 +72,7 @@ test("every policy action in Go has a console label, and machineActions matches 
   expect<string[]>([...machineActions]).toEqual([...capNames.map((name) => byConst[name]), "inspect", "replay"])
 })
 
-test("config_sync policy error codes include sync and team_only", () => {
-  expect(configSyncProblems.invalid_sync).toBe("Only pull_only, and only for a GitHub repository the team connected.")
+test("config_sync policy error codes include start and team_only", () => {
+  expect(configSyncProblems.invalid_start).toBe("Only automatic, and only for a GitHub repository the team connected.")
   expect(configSyncProblems.team_only).toBe("Only in a team's policy.")
 })

@@ -2422,17 +2422,18 @@ type Operation struct {
 }
 
 type OperatorAccount struct {
-	ID             string
-	Email          string
-	PasswordHash   string
-	Role           string
-	Status         string
-	FailedAttempts int32
-	LockedUntil    sql.NullTime
-	CreatedAt      time.Time
-	UpdatedAt      time.Time
-	DisplayName    string
-	UserID         sql.NullString
+	ID                   string
+	Email                string
+	PasswordHash         string
+	Role                 string
+	Status               string
+	FailedAttempts       int32
+	LockedUntil          sql.NullTime
+	CreatedAt            time.Time
+	UpdatedAt            time.Time
+	DisplayName          string
+	UserID               sql.NullString
+	PasskeyOfferAnswered bool
 }
 
 type OperatorAction struct {
@@ -2523,6 +2524,14 @@ type OwnNodeRegionsV1 struct {
 	ScopeID   string
 	NodeID    string
 	Region    string
+}
+
+type PasskeyChallenge struct {
+	Challenge string
+	App       string
+	OwnerID   string
+	Session   []byte
+	ExpiresAt time.Time
 }
 
 type PeerEndpointCertificate struct {
@@ -3197,6 +3206,16 @@ type SignInLink struct {
 	ResetsFactor   bool
 }
 
+type SignInPasskey struct {
+	CredentialID string
+	UserID       sql.NullString
+	OperatorID   sql.NullString
+	Name         string
+	Credential   []byte
+	CreatedAt    time.Time
+	LastUsedAt   sql.NullTime
+}
+
 type SignInProvider struct {
 	ID                 string
 	Name               string
@@ -3349,16 +3368,16 @@ type TeamCompanyFailure struct {
 }
 
 type TeamCompanyIdentity struct {
-	TeamID        string
-	Issuer        string
-	Subject       string
-	AccountID     string
-	Email         string
-	Work          bool
-	ConnectedAt   time.Time
-	SignedInAt    time.Time
-	Groups        []string
-	GroupsLeftOut bool
+	TeamID      string
+	Issuer      string
+	Subject     string
+	AccountID   string
+	Email       string
+	Work        bool
+	ConnectedAt time.Time
+	SignedInAt  time.Time
+	Groups      []string
+	GroupsState string
 }
 
 type TeamCompanyLog struct {
@@ -3402,6 +3421,12 @@ type TeamDirectoryGroupRole struct {
 	TeamID  string
 	GroupID string
 	Role    string
+}
+
+type TeamDirectoryRemoved struct {
+	TeamID    string
+	Email     string
+	RemovedAt time.Time
 }
 
 type TeamDomainProof struct {
@@ -4146,11 +4171,12 @@ type User struct {
 }
 
 type UserCredential struct {
-	UserID         string
-	PasswordHash   sql.NullString
-	FailedAttempts int32
-	LockedUntil    sql.NullTime
-	JoinsTeam      bool
+	UserID               string
+	PasswordHash         sql.NullString
+	FailedAttempts       int32
+	LockedUntil          sql.NullTime
+	JoinsTeam            bool
+	PasskeyOfferAnswered bool
 }
 
 type UserFavorite struct {

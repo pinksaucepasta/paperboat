@@ -73,6 +73,7 @@ import (
 	"github.com/pinksaucepasta/paperboat/server/internal/operatorauth"
 	"github.com/pinksaucepasta/paperboat/server/internal/operatorinfra"
 	"github.com/pinksaucepasta/paperboat/server/internal/operatorreporting"
+	"github.com/pinksaucepasta/paperboat/server/internal/passkeys"
 	"github.com/pinksaucepasta/paperboat/server/internal/peeridentity"
 	"github.com/pinksaucepasta/paperboat/server/internal/peersessions"
 	"github.com/pinksaucepasta/paperboat/server/internal/phonewake"
@@ -848,11 +849,20 @@ func New(opts Options) (*App, error) {
 	accountDeletionOutbox := accountDeletion.Worker(parts.SignIn, parts.Subscriptions)
 	clientUpdatePolicy := clientupdate.New(store, auditWriter, buildinfo.Version)
 	operatorAuthService := &operatorauth.Service{Store: store, BootstrapEmail: opts.Config.OperatorBootstrapEmail, SecretKey: opts.Config.Secrets.EncryptionKey, OwnAccounts: ownAccounts}
+	// The panel's address is optional; without one, and at an IP address, it has no passkeys.
+	if operatorAuthService.Passkeys, err = passkeys.Admin(opts.Config.HTTP.AdminOrigin); err != nil {
+		_ = store.Close()
+		return nil, fmt.Errorf("passkeys of the admin panel: %w", err)
+	}
 	var signIn *signin.Service
 	if ownAccounts {
 		signIn = &signin.Service{Store: store, Auth: authService, Devices: deviceAuthService, Operators: operatorAuthService, Teams: teamService, Key: opts.Config.Secrets.EncryptionKey, Mail: opts.Config.Mail,
 			ConsoleOrigin: opts.Config.HTTP.BrowserLoginOrigin, AdminOrigin: opts.Config.HTTP.AdminOrigin, PublicBaseURL: opts.Config.HTTP.PublicBaseURL, OIDC: &oidclogin.Client{HTTP: signin.ProviderClient(), Key: opts.Config.Secrets.EncryptionKey}}
-		operatorAuthService.Changed = signIn.OperatorChangedTx
+		if signIn.Passkeys, err = passkeys.Console(opts.Config.HTTP.BrowserLoginOrigin); err != nil {
+			_ = store.Close()
+			return nil, fmt.Errorf("passkeys of the console: %w", err)
+		}
+		operatorAuthService.Changed, operatorAuthService.Notice = signIn.OperatorChangedTx, signIn.NoticeTx
 		operatorActions.UseOwnAccounts(signIn.OperatorChangedTx)
 		teamService.UseLinks()
 		apiTokens.UseOwnAccounts()
@@ -906,8 +916,8 @@ func New(opts Options) (*App, error) {
 	installationMachines := &installation.Machines{Store: store, Nodes: selfhostService, Now: time.Now,
 		TunnelDomain: opts.Config.Tunnel.BaseDomain, RuntimeDomain: opts.Config.RuntimeBaseDomain, ClientAddressKey: opts.Config.Secrets.ConsoleClientIPKey,
 		OwnTracker: opts.Config.Secrets.SentryDSN != "" && opts.Config.Reporting.TrackerHost == "",
-		UseStorage: func(ctx context.Context, operator string, keys installed.StorageKeys) error {
-			return fileStorageSetting.UseMachine(ctx, operator, "https://"+installationNames(opts.Config)[installed.Storage], keys)
+		UseStorage: func(ctx context.Context, operator string, keys installed.StorageKeys, given func(context.Context, *db.Tx) error) error {
+			return fileStorageSetting.UseMachine(ctx, operator, "https://"+installationNames(opts.Config)[installed.Storage], keys, given)
 		}}
 	installationCertificates, err := newInstallationCertificates(opts.Config, installationMachines)
 	if err != nil {

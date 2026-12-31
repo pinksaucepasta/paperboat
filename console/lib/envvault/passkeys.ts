@@ -5,11 +5,15 @@ import { useSyncExternalStore } from "react"
 import { api, ApiError, useApiQuery, type Me, type Schemas } from "@/lib/api"
 import { vaultCrypto } from "@/lib/envvault/crypto"
 import { currentVault, unlockVault } from "@/lib/envvault/vault"
+import { fromId, passkeysWork, prompt } from "@/lib/passkeys"
 
 /*
  * Passkeys that open the vault in this console, beside the password. A passkey's PRF extension returns the same 32 bytes at
  * every use, to this site alone; the vault worker derives a key from them that wraps what the password opens the vault
  * with (cli/internal/environmente2ee/vault_passkey.go). Neither those bytes nor the password reach the server.
+ *
+ * On a server with its own accounts it is one of the passkeys that sign in, never a second one for the same site. On our
+ * cloud, where WorkOS keeps those, it is a passkey of its own.
  */
 
 export type VaultPasskeys = Schemas["EnvironmentVaultPasskeys"]
@@ -40,7 +44,8 @@ export function useVaultPasskeys(enabled = true) {
     hint,
     () => false,
   )
-  return { ...query, known: query.data ? query.data.passkeys.length > 0 : hinted }
+  // A list that can't be read opens nothing: then the password is the way.
+  return { ...query, known: query.data ? query.data.passkeys.length > 0 : hinted && !query.isError }
 }
 const knownKey = "pb-vault-passkeys"
 function hint() {
@@ -65,7 +70,7 @@ function remembered(answer: VaultPasskeys) {
  * WebAuthn or PRF, or at an IP address, which no passkey can belong to.
  */
 export async function passkeySupport(): Promise<"yes" | "maybe" | "no"> {
-  if (typeof PublicKeyCredential === "undefined" || /^[\d.]+$|:/.test(location.hostname)) return "no"
+  if (!passkeysWork()) return "no"
   const told = PublicKeyCredential as unknown as { getClientCapabilities?: () => Promise<Record<string, boolean>> }
   const prf = (await told.getClientCapabilities?.().catch(() => undefined))?.["extension:prf"]
   return prf === undefined ? "maybe" : prf ? "yes" : "no"
@@ -101,21 +106,9 @@ export const answerPasskeyOffer = () => change("environment-vault/passkey-offer/
 const evaluate = { eval: { first: new TextEncoder().encode("paperboat.environment.vault-passkey/v1") } }
 const random = () => crypto.getRandomValues(new Uint8Array(32))
 const text = (raw: Uint8Array) => btoa(String.fromCharCode(...raw))
-const fromId = (id: string) =>
-  Uint8Array.from(atob(id.replaceAll("-", "+").replaceAll("_", "/")), (c) => c.charCodeAt(0))
 
 /** What the person can solve themselves: shown without a reference for support, like a refusal of the server. */
 const refusal = (message: string) => new ApiError(422, "vault_passkey_refused", message)
-
-/** The browser's own prompt; undefined when the person closed it or let it run out. */
-async function prompt(ask: Promise<Credential | null>): Promise<PublicKeyCredential | undefined> {
-  try {
-    return ((await ask) as PublicKeyCredential | null) ?? undefined
-  } catch (error) {
-    if (error instanceof DOMException && ["NotAllowedError", "AbortError"].includes(error.name)) return undefined
-    throw error
-  }
-}
 
 /** The passkey's 32 bytes, as base64, when it gave them. A password manager's extension may answer with a plain array. */
 function valueOf(credential: PublicKeyCredential): string | undefined {
@@ -167,6 +160,27 @@ export async function checkPassword(password: string) {
   await vaultCrypto({ action: "password-check", vault, password })
 }
 
+/** Lets one of the person's sign-in passkeys open the vault too, under the name it has; undefined after a closed prompt. */
+export async function sharePasskey(
+  password: string,
+  signIn: { id: string; name: string }[],
+): Promise<VaultPasskeys | undefined> {
+  const vault = await currentVault()
+  const answer = await ask(signIn.map(({ id }) => ({ id, transports: [] })))
+  if (!answer) return undefined
+  const prf = valueOf(answer)
+  if (!prf) throw refusal("This passkey can’t unlock your vault. Add another one in Account, then use that.")
+  const wrapped = await vaultCrypto<Wrapped>({
+    action: "passkey-add",
+    vault,
+    password,
+    passkey: { id: answer.id },
+    prf,
+  })
+  const name = signIn.find(({ id }) => id === answer.id)?.name ?? "Passkey"
+  return savePasskey({ ...wrapped, document_id: vault.document_id, transports: [], name })
+}
+
 /**
  * Makes a passkey and proves that it opens the vault. Nothing is saved yet (`savePasskey`). Undefined when the person
  * closed the browser's prompt.
@@ -178,8 +192,9 @@ export async function makePasskey(password: string): Promise<NewPasskey | undefi
     navigator.credentials.create({
       publicKey: {
         challenge: random(),
-        rp: { id: location.hostname, name: "Paperboat" },
-        user: { id: user, name: me.email, displayName: me.email },
+        rp: { id: location.hostname, name: "Paperboat ENV" },
+        // The password manager lists it beside the sign-in's passkey, so the name says what it is for.
+        user: { id: user, name: `${me.email} (Paperboat ENV)`, displayName: "Paperboat ENV" },
         pubKeyCredParams: [-7, -8, -257].map((alg) => ({ type: "public-key" as const, alg })),
         excludeCredentials: passkeys.map(({ id }) => ({ type: "public-key", id: fromId(id) })),
         authenticatorSelection: { residentKey: "required", requireResidentKey: true, userVerification: "required" },

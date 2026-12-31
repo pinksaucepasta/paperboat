@@ -65,43 +65,57 @@ func (in *companySignIn) groupRoleTx(ctx context.Context, tx *db.Tx) error {
 }
 
 // followGroupsTx keeps the person's groups and applies them to a member whom a group put in: another role, or out of the
-// team (gone). Where the groups could not be read, the last known ones stay and the admins see why; without any it is kept that
-// they are not known, which a deny in the policy file counts as being in the group.
+// team (gone). Where the groups could not be read, nothing changes and the admins see why. Where the provider says that it left
+// them out, their role and membership stay, but in the policy file the older ones allow nothing more, and every deny on a group
+// at sign-in is about them.
 func (in *companySignIn) followGroupsTx(ctx context.Context, tx *db.Tx, account string) (gone bool, err error) {
 	var mapped bool
-	if err = tx.QueryRow(ctx, `SELECT `+groupsMappedSQL+` FROM teams t WHERE t.team_id=$1`, in.team).Scan(&mapped); err != nil || !mapped {
+	if err = tx.QueryRow(ctx, `SELECT `+groupsMappedSQL+` FROM teams t WHERE t.team_id=$1`, in.team).Scan(&mapped); err != nil || in.provider.Kind == KindGoogle { // Google names no groups, which says nothing
 		return false, err
 	}
-	if in.provider.Kind == KindGoogle {
-		return false, nil // it names no groups, which says nothing
+	if !mapped {
+		// Nothing asked for groups: an answer from before counts for what was mapped then, and is nobody's word on what comes later.
+		if gone, err = applyGroupsTx(ctx, tx, in.team, account); err != nil {
+			return false, err
+		}
+		_, err = tx.Exec(ctx, `UPDATE team_company_identities SET groups_state='never' WHERE team_id=$1 AND issuer=$2 AND subject=$3 AND groups_state='known'`, in.team, in.provider.Issuer, in.person.Subject)
+		return gone, err
 	}
 	if _, err = tx.Exec(ctx, `UPDATE team_oidc_providers SET groups_problem=NULLIF($2,'') WHERE team_id=$1 AND live AND groups_problem IS DISTINCT FROM NULLIF($2,'')`, in.team, in.person.Groups.Problem); err != nil {
 		return false, err
 	}
 	if in.person.Groups.Problem != "" {
-		if _, err = tx.Exec(ctx, `UPDATE team_company_identities SET groups_left_out=groups='{}' WHERE team_id=$1 AND issuer=$2 AND subject=$3`, in.team, in.provider.Issuer, in.person.Subject); err != nil || !in.person.Groups.LeftOut {
+		if !in.person.Groups.LeftOut {
+			return false, nil
+		}
+		if _, err = tx.Exec(ctx, `UPDATE team_company_identities SET groups_state='left_out' WHERE team_id=$1 AND issuer=$2 AND subject=$3`, in.team, in.provider.Issuer, in.person.Subject); err != nil {
 			return false, err
 		}
 		// Once for these settings of the provider.
 		return false, in.tellTx(ctx, tx, in.team, fmt.Sprintf("groups-left-out:%s:%d", in.team, in.provider.ChangedAt.Unix()), "Your sign-in provider leaves out somebody’s groups", func(name string) string {
-			return fmt.Sprintf("Somebody who signed in to %s is in too many groups for your provider to list them. Their last known groups go on counting; if there are none, every deny rule on a group of your sign-in is about them. "+
+			return fmt.Sprintf("Somebody who signed in to %s is in too many groups for your provider to list them. Every deny rule on a group of your sign-in is about them now, and allow rules on such groups are not. Their role stays. "+
 				"Set your provider to send only the groups assigned to the application.", name)
 		})
 	}
-	if _, err = tx.Exec(ctx, `UPDATE team_company_identities SET groups=$4,groups_left_out=false WHERE team_id=$1 AND issuer=$2 AND subject=$3`, in.team, in.provider.Issuer, in.person.Subject, nonNil(in.person.Groups.Names)); err != nil {
+	if err = in.keepGroupsTx(ctx, tx); err != nil {
 		return false, err
 	}
 	return applyGroupsTx(ctx, tx, in.team, account)
 }
 
+func (in *companySignIn) keepGroupsTx(ctx context.Context, tx *db.Tx) error {
+	_, err := tx.Exec(ctx, `UPDATE team_company_identities SET groups=$4,groups_state='known' WHERE team_id=$1 AND issuer=$2 AND subject=$3`, in.team, in.provider.Issuer, in.person.Subject, nonNil(in.person.Groups.Names))
+	return err
+}
+
 // groupMembersSQL is the members whom a group put in, never the owner: the role they have, the one their stored groups give (a
 // team that takes everybody from its company keeps them as an ordinary member, or with the role it gave them by hand), and whether a provider still names groups.
-// Somebody whose groups are not known, or whose connection to the company is gone, stays as they are until they sign in there again.
+// Somebody whose groups are not known now, or whose connection to the company is gone, stays as they are until they sign in there again.
 var groupMembersSQL = `SELECT m.team_id,m.account_id,m.role AS now_role,coalesce(` + roleOfGroupsSQL("i.team_id", "i.groups") + `,CASE WHEN t.sso_jit THEN CASE WHEN m.directory_role_kept THEN m.role ELSE 'member' END END,'') AS wanted,p.team_id IS NOT NULL AS live,
  m.directory_role_kept AND ` + roleOfGroupsSQL("i.team_id", "i.groups") + ` IS NOT NULL AS named,m.directory_role_kept
  FROM paperboat.team_members m JOIN paperboat.teams t USING(team_id) LEFT JOIN paperboat.team_oidc_providers p ON p.team_id=m.team_id AND p.live AND p.kind<>'google'
  LEFT JOIN paperboat.team_company_identities i ON i.team_id=m.team_id AND i.account_id=m.account_id
- WHERE m.active AND t.deleted_at IS NULL AND m.directory_user_id='grp:'||m.account_id AND t.owner_account<>m.account_id AND (NOT i.groups_left_out OR p.team_id IS NULL)`
+ WHERE m.active AND t.deleted_at IS NULL AND m.directory_user_id='grp:'||m.account_id AND t.owner_account<>m.account_id AND (i.groups_state='known' OR p.team_id IS NULL)`
 
 // applyGroupsTx makes one member whom a group put in what their stored groups say now. Without a provider that names
 // groups nothing manages them any more.
@@ -150,10 +164,11 @@ func (s *Service) syncGroups(ctx context.Context) error {
 	return errors.Join(errs...)
 }
 
-// accessOffSQL: over SCIM the company deactivated the person with this account, or with the address email (SQL expressions), and
+// accessOffSQL: the company's directory turned off or deleted the person with this account, or with the address email (SQL expressions), and
 // lists them nowhere else as active.
 func accessOffSQL(team, account, email string) string {
-	return `coalesce((SELECT NOT bool_or(s.active) FROM paperboat.team_scim_users s WHERE s.team_id=` + team + ` AND s.email<>'' AND s.email IN (SELECT lower(` + email + `)
+	return `coalesce((SELECT NOT bool_or(s.active) FROM (SELECT team_id,email,active FROM paperboat.team_scim_users UNION ALL SELECT team_id,email,false FROM paperboat.team_directory_removed) s
+ WHERE s.team_id=` + team + ` AND s.email<>'' AND s.email IN (SELECT lower(` + email + `)
  UNION ALL SELECT lower(primary_email) FROM paperboat.users WHERE id=` + account + ` UNION ALL SELECT lower(email) FROM paperboat.team_company_identities WHERE team_id=` + team + ` AND account_id=` + account + `)),false)`
 }
 
@@ -170,7 +185,7 @@ func notWantedSQL(account, email string) string {
 func joinsAsTx(ctx context.Context, tx *db.Tx, team, account string) (string, error) {
 	var role string
 	var everybody, off bool
-	if err := tx.QueryRow(ctx, `SELECT coalesce(CASE WHEN `+groupsMappedSQL+` THEN (SELECT `+roleOfGroupsSQL("i.team_id", "i.groups")+` FROM team_company_identities i WHERE i.team_id=t.team_id AND i.account_id=$2) END,''),t.sso_jit AND NOT `+notWantedSQL("$2", "''")+`,
+	if err := tx.QueryRow(ctx, `SELECT coalesce(CASE WHEN `+groupsMappedSQL+` THEN (SELECT `+roleOfGroupsSQL("i.team_id", "i.groups")+` FROM team_company_identities i WHERE i.team_id=t.team_id AND i.account_id=$2 AND i.groups_state='known') END,''),t.sso_jit AND NOT `+notWantedSQL("$2", "''")+`,
 	 `+accessOffSQL("t.team_id", "$2", "''")+` FROM teams t WHERE t.team_id=$1`, team, account).Scan(&role, &everybody, &off); err != nil {
 		return "", err
 	}

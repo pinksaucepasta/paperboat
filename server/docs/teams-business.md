@@ -171,6 +171,7 @@ provider has not sent yet joins the group when it does. Limits: 10,000 people,
   somebody else owns the team. One whom it deleted is not known any more by then: remove them by hand after the
   transfer.
 - A person the provider deactivated who signs in at the company is told that it turned their access off: no account, no seat.
+  The same holds, without an end, for one it deleted, until it names them again or an admin invites them.
   Turning somebody off ends every open invitation of that address to this team; one that is written afterwards counts.
 - Seats are added automatically when people are added (a normal seat change). A declined card is asked again after an hour, or
   once the owner buys a seat; a team that waits for its seats keeps no other team's people out. Without a paid plan nobody is added, and leaving
@@ -201,9 +202,12 @@ came.
   the groups, and somebody in none of them leaves the team (reason "no longer in a group"); a missing claim counts as none.
   A changed mapping counts within seconds, by the groups of each person's last sign-in.
 - Members an admin invited keep the role the admin gave. The owner is never changed.
-- Where the provider leaves the list out because it is too long (Microsoft Entra, over 200 groups), the person's last known groups
-  stay, and without any a rule in the access policy that denies a sign-in group something is about them too; the owner and the admins
-  are told once to send only the groups assigned to the application.
+- Where the provider leaves the list out because it is too long (Microsoft Entra, over 200 groups), the person's role and
+  membership stay, every rule in the access policy that denies a sign-in group something is about them, and none that allows one
+  something; the owner and the admins are told once to send only the groups assigned to the application. A provider that does not
+  answer when asked for the groups changes nothing.
+- Somebody who never signed in at the company, or not since a group is mapped or named in the access policy, counts as in none until
+  they do; the access policy names them in a warning when it is saved.
 - A person deactivated at the company cannot sign in there, but only SCIM ends a session that is open.
 
 ### WorkOS dashboard settings (Paperboat operators)
@@ -279,7 +283,7 @@ all recorded and exported; the area `automatic` ("Automatic and connections") li
 <!-- event-catalog:start -->
 | Area | About | Actions |
 |---|---|---|
-| `account` | Sign-in, sign-out, tokens and connected accounts. | `api_token.approved`, `api_token.created`, `api_token.refused`, `api_token.revoked`, `api_token.signed_in`, `cli.approved`, `cli.signed_out`, `device_sign_in.approved`, `device_sign_in.completed`, `device_sign_in.denied`, `device_sign_in.requested`, `github.connected`, `github.disconnected`, `user.banned`, `user.encryption_keys_created`, `user.password_changed`, `user.password_reset`, `user.provider_connected`, `user.provider_disconnected`, `user.recovery_code_used`, `user.recovery_codes_replaced`, `user.registered`, `user.second_factor_off`, `user.second_factor_on`, `user.session_ended`, `user.sign_in_failed`, `user.signed_in`, `user.signed_out`, `user.signed_out_by_provider`, `user.signed_out_elsewhere`, `user.signed_out_everywhere`, `user.unbanned` |
+| `account` | Sign-in, sign-out, tokens and connected accounts. | `api_token.approved`, `api_token.created`, `api_token.refused`, `api_token.revoked`, `api_token.signed_in`, `cli.approved`, `cli.signed_out`, `device_sign_in.approved`, `device_sign_in.completed`, `device_sign_in.denied`, `device_sign_in.requested`, `github.connected`, `github.disconnected`, `user.banned`, `user.encryption_keys_created`, `user.passkey_added`, `user.passkey_removed`, `user.passkey_renamed`, `user.password_changed`, `user.password_reset`, `user.provider_connected`, `user.provider_disconnected`, `user.recovery_code_used`, `user.recovery_codes_replaced`, `user.registered`, `user.second_factor_off`, `user.second_factor_on`, `user.session_ended`, `user.sign_in_failed`, `user.signed_in`, `user.signed_out`, `user.signed_out_by_provider`, `user.signed_out_elsewhere`, `user.signed_out_everywhere`, `user.unbanned` |
 | `agents` | AI agents: connecting one, what it may change and every tool call. | `agent.approved`, `agent.confirmed`, `agent.connected`, `agent.disconnected`, `agent.permissions_changed`, `agent.refused`, `agent.removed`, `agent.sign_in_expired`, `agent.signed_out`, `agent.token_reused`, `agent.tool_called` |
 | `machines` | Machines: adding, sharing, removing, SSH and network identities. | `machine.access_granted`, `machine.added`, `machine.deleted`, `machine.denied`, `machine.disconnected`, `machine.enrollment_cancelled`, `machine.enrollment_restarted`, `machine.enrollment_started`, `machine.installation_failed`, `machine.installation_prepared`, `machine.installation_resumed`, `machine.installation_retried`, `machine.moved_to_personal`, `machine.moved_to_team`, `machine.removed`, `machine.renamed`, `machine.replaced`, `machine.revoked`, `machine.set_up`, `machine.setup_resumed`, `machine.shared`, `machine.sleep_settings_changed`, `machine.team_accepted`, `machine.team_declined`, `machine.team_removed`, `machine.team_requested`, `machine.type_changed`, `machine.unshared`, `machine.update_answered`, `machine.update_requested`, `network_certificate.registered`, `network_certificate.renewed`, `network_certificate.revoked`, `network_identity.renewed`, `network_identity.requested`, `network_keys.registered`, `network_keys.rotated`, `ssh.host_keys_accepted`, `ssh.host_keys_seen`, `ssh.port_changed`, `ssh.registered_again`, `ssh.registered`, `ssh.user_key_rotated` |
 | `sessions` | Access to machines and terminals, and session recordings. | `machine.access_denied`, `machine.access_ended`, `machine.access_started`, `recording.access_granted`, `recording.commands_listed`, `recording.deleted`, `recording.key_created`, `recording.key_reset`, `recording.key_rotated`, `recording.renamed`, `recording.replayed`, `recording.share_changed`, `recording.share_opened`, `recording.share_stopped`, `recording.shared`, `recording.started`, `recording.stopped`, `sdk.authorized`, `sdk.operation_ended`, `terminal.browser_access_changed`, `terminal.code_access_changed`, `terminal.deleted`, `terminal.ended`, `terminal.join_authorized`, `terminal.joined`, `terminal.renamed`, `terminal.share_ended`, `terminal.shared`, `terminal.started` |

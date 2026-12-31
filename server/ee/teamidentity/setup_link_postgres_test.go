@@ -294,3 +294,28 @@ func TestPostgresUntestedSettingsEndWithTheirSetupLink(t *testing.T) {
 		t.Fatalf("an admin's own stay: %+v %v", st.SSO, err)
 	}
 }
+
+// Nobody is sent a link that could set up nothing.
+func TestPostgresNoSetupLinkForNothing(t *testing.T) {
+	c := newCompany(t).live()
+	t.Cleanup(mailtest.On(t, c.db))
+	it := "it" + c.x + "@else.test"
+	useless := func(what string) {
+		t.Helper()
+		_, err := c.CreateSetupLink(c.ctx, c.owner, c.team, it)
+		c.refused(what, ErrSetupOwnerOnly, err)
+		c.is(true, what+": a mail or a link", `SELECT NOT EXISTS(SELECT 1 FROM paperboat.transactional_mail_outbox WHERE payload->'to'->>0=$2) AND NOT EXISTS(SELECT 1 FROM paperboat.team_setup_links WHERE team_id=$1)`, c.team, it)
+	}
+	c.exec(`DELETE FROM paperboat.workspace_policies WHERE team_id=$1`, c.team)
+	c.exec(`INSERT INTO paperboat.workspace_policies(team_id,version,source,digest) VALUES($1,1,'{"rules":[{"src":["group:#in:Admins Admins@else.test"],"dst":["machine:*"],"allow":["exec"]}]}','x')`, c.team)
+	useless("the policy names the company's groups")
+	c.exec(`DELETE FROM paperboat.workspace_policies WHERE team_id=$1`, c.team)
+	if _, err := c.CreateSCIMToken(c.ctx, c.owner, c.team); err != nil {
+		t.Fatal(err)
+	}
+	useless("the sign-in and the directory are in use")
+	if _, err := c.StopSCIM(c.ctx, c.owner, c.team); err != nil {
+		t.Fatal(err)
+	}
+	c.setupLink(c.owner, it) // the directory is missing
+}

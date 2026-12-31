@@ -14,13 +14,13 @@ const headings: Record<string, { title: string; action: string; pending: string 
 }
 
 export function AccountLink() {
-  const { pending, accept } = useSignInResult("/")
+  const { pending, accept, acceptNewPassword } = useSignInResult("/")
   if (pending) return <AfterSignIn result={pending} accept={accept} returnTo="/" />
   return (
     <OneTimeLink<SignInResult>
       Card={SignInCard}
       send={(path, body) => accountCall("POST", path, body)}
-      onUsed={accept}
+      onUsed={(result, { kind }) => (kind === "reset" ? acceptNewPassword(result) : accept(result))}
       says={({ kind, team_name }) => {
         const { title, action, pending } = headings[kind] ?? {
           title: "One-time link",

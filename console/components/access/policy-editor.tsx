@@ -1,5 +1,6 @@
 "use client"
 
+import { WarningIcon } from "@phosphor-icons/react"
 import { useQuery } from "@tanstack/react-query"
 import { useEffect, useRef, useState } from "react"
 import { meQuery, useApiQuery } from "@/lib/api"
@@ -94,6 +95,12 @@ export function PolicyEditor({
         )}
       </div>
       {note && <p className="text-sm text-muted-foreground">{note}</p>}
+      {policy.warnings?.map((warning) => (
+        <p key={warning} className="flex items-start gap-2 text-sm">
+          <WarningIcon aria-hidden weight="fill" className="mt-0.5 size-4 shrink-0 text-warning" />
+          <span className="min-w-0 wrap-anywhere">{warning}</span>
+        </p>
+      ))}
       {added && (
         <p className="text-sm" role="status">
           {added === "rules"

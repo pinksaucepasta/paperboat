@@ -445,7 +445,7 @@ detail and the all-machines table) is the status row's `source`: `machine`, `tag
 `team`. Each repository says "Used by N machines" (`machine_count`). Which machines use a team repository is the
 policy's `config_sync`; `allow_other_repository: false` there takes the choice away from the machine's owner.
 
-Policy-started sync: a team policy's `config_sync` rule with `"sync": "pull_only"` starts config sync automatically on
+Policy-started sync: a team policy's `config_sync` rule with `"start": "automatic"` starts config sync automatically on
 team-owned machines, which hide "Start syncing", "Repository and direction", and "Stop syncing". On a member's own
 machine it waits for the owner's one-time acceptance in the header bell (`GET /v1/config-sync/team-requests`, "Config
 sync" tab) or at the top of the machine's Config sync page (`PUT /v1/machines/{id}/config-assignment/team-request`);

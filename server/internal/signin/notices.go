@@ -3,11 +3,13 @@ package signin
 import (
 	"context"
 	"errors"
+	"slices"
 	"strings"
 	"time"
 
 	"github.com/google/uuid"
 
+	"github.com/pinksaucepasta/paperboat/server/internal/announcements"
 	"github.com/pinksaucepasta/paperboat/server/internal/audit"
 	"github.com/pinksaucepasta/paperboat/server/internal/db"
 	"github.com/pinksaucepasta/paperboat/server/internal/transactionalmail"
@@ -34,25 +36,28 @@ func (s *Service) NoticeTx(ctx context.Context, tx *db.Tx, userID, what string, 
 	if err := tx.QueryRow(ctx, `SELECT primary_email,email_verified FROM users WHERE id=$1`, userID).Scan(&email, &confirmed); err != nil {
 		return err
 	}
-	from := ""
-	if ip := audit.ClientFrom(ctx).IP; ip != "" {
-		from = " from " + ip
-	}
-	when := "This happened on " + transactionalmail.Time(time.Now()) + from + "."
-	if len(more) > 0 {
-		when += " " + strings.Join(more, " ")
-	}
-	const otherwise = "If this was not you, set a new password and sign out everywhere else, or ask the admin of your server."
+	ip := audit.ClientFrom(ctx).IP
 	mailOn, err := transactionalmail.OnTx(ctx, tx)
 	if err != nil {
 		return err
 	}
 	if mailOn && confirmed {
+		when := "This happened on " + transactionalmail.Time(time.Now())
+		if ip != "" {
+			when += " from " + ip
+		}
+		when = strings.Join(append([]string{when + "."}, more...), " ")
+		const otherwise = "If this was not you, set a new password and sign out everywhere else, or ask the admin of your server."
 		return s.mailTx(ctx, tx, email, mail{what, transactionalmail.Content{Heading: what, Paragraphs: []string{when, otherwise},
 			Button: &transactionalmail.Button{Label: "Open Paperboat", URL: s.ConsoleOrigin}, Why: "You got this because how you sign in to Paperboat changed."}})
 	}
+	// The bell shows the time itself and has room for little: the address comes last, and a long text never stops the change.
+	says := append(slices.Clone(more), "Not you? Set a new password and sign out everywhere else, or ask your admin.")
+	if ip != "" {
+		says = append(says, "From "+ip+".")
+	}
 	_, err = tx.Exec(ctx, `INSERT INTO announcements(id,kind,title,body,severity,audience_kind,audience_value,starts_at,created_by,idempotency_key) VALUES($1,'notice',$2,$3,'warning','user',$4,now(),'system',$1)`,
-		"announcement_"+uuid.NewString(), what, when+" "+otherwise, userID)
+		"announcement_"+uuid.NewString(), what, announcements.Clip(strings.Join(says, " "), announcements.MaxBody), userID)
 	return err
 }
 

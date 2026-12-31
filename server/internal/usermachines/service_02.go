@@ -163,6 +163,7 @@ func (s *Service) Setup(ctx context.Context, userID string, in SetupInput) (User
 	var refusedID string // the team machine this account may not manage now
 	// Setup may occupy a seat: it queues on the account's machine lock before its snapshot, as approve does.
 	err := planlimits.InTxHolding(ctx, s.db, planlimits.Scope{Account: userID}, planlimits.Machines, func(ctx context.Context, tx *db.Tx) error {
+		in := in // written below, and this runs again after a serialization failure
 		if err := teams.Lock(ctx, tx); err != nil {
 			return err
 		}
@@ -176,7 +177,7 @@ func (s *Service) Setup(ctx context.Context, userID string, in SetupInput) (User
 			if err := refuseRecipeAdoptionTx(ctx, tx, row.ID); err != nil {
 				return err
 			}
-			if err := refuseOutsideTokenTeamTx(ctx, tx, userID, teamTokenTeam(ctx), row.ID); err != nil {
+			if err := refuseOutsideTokenTeamTx(ctx, tx, teamTokenTeam(ctx), row.ID); err != nil {
 				return err
 			}
 			if row.Platform != strings.ToLower(strings.TrimSpace(in.Platform)) || row.Architecture != strings.ToLower(strings.TrimSpace(in.Architecture)) || row.WorkspaceRoot != in.WorkspaceRoot {

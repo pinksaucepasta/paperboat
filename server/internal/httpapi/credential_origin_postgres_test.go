@@ -93,7 +93,7 @@ var credentialWays = []struct {
 	{"setup inside a session", []string{"PrepareAuthenticatedMachineInstallation"}, []string{byToken},
 		func(w credentialWorld, o credentialOrigin) sessionMaterial {
 			key, verifier := newMachineKey(w.t), "verifier-"+uuid.NewString()
-			status, code, body := w.f.do(w.t, http.MethodPost, "/v1/machines/setup", o.bearer, `{"alias":"setup","platform":"linux","architecture":"amd64","workspace_root":"/workspace","public_identity_key":"`+key+`","runtime_versions":{"pb":"test"}}`)
+			status, _, body := w.f.do(w.t, http.MethodPost, "/v1/machines/setup", o.bearer, `{"alias":"setup","platform":"linux","architecture":"amd64","workspace_root":"/workspace","public_identity_key":"`+key+`","runtime_versions":{"pb":"test"}}`)
 			if o.kind == byToken && status == http.StatusUnauthorized {
 				return sessionMaterial{} // the token itself is no session
 			}
@@ -101,7 +101,7 @@ var credentialWays = []struct {
 			if err := w.f.store.SQL().QueryRowContext(w.t.Context(), `SELECT id,installation_generation FROM user_machines WHERE public_identity_key=$1`, key).Scan(&id, &generation); err != nil {
 				w.t.Fatalf("setup = %s: %v", body, err)
 			}
-			status, code, _ = w.f.do(w.t, http.MethodPost, "/v1/machines/"+id+"/machine-installations", o.bearer, `{"verifier":"`+verifier+`","public_identity_key":"`+key+`","installation_generation":`+generation+`}`)
+			status, code, _ := w.f.do(w.t, http.MethodPost, "/v1/machines/"+id+"/machine-installations", o.bearer, `{"verifier":"`+verifier+`","public_identity_key":"`+key+`","installation_generation":`+generation+`}`)
 			if status >= 300 {
 				w.t.Fatalf("installation in a session = %d %s", status, code)
 			}
@@ -168,6 +168,8 @@ var credentialTables = map[string]string{
 	"inspector_credentials":         "any origin that may inspect the tunnel: that tunnel alone, at most five minutes, also after the origin ended",
 	"selfhost_join_tokens":          "a console session alone",
 	"team_scim_tokens":              "a signed-in person alone (tokenNever, recipeRoute)",
+	"team_setup_links":              "a signed-in person alone (tokenNever, recipeRoute)",
+	"team_setup_sessions":           "a setup link: one team's sign-in settings alone",
 	"operator_sessions":             "the operators' own sign-in",
 	"operator_invitations":          "the operators' own sign-in",
 	"breakglass_runs":               "the operators' own sign-in",

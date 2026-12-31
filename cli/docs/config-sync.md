@@ -3,7 +3,7 @@
 All targets are machines. Configuration sync has one authoritative HuJSON file (JSON with comments, `.jsonc`)
 per machine and one optional shared file in the repository. Run `pb config sync path`
 to find the machine file. Shared defaults belong in `.paperboat/config-sync.jsonc`.
-Both use the v1 format; an empty or comment-only file is valid. No additional include/ignore files
+An empty or comment-only file is valid. No additional include/ignore files
 or server-side rule editor are required.
 
 ## Setup
@@ -37,7 +37,6 @@ The shared file can define common settings and explicit OS-specific rules. For e
 
 ```jsonc
 {
-  "version": 1,
   "mode": "pull_only",
   "automatic_updates": false,
   "os": {
@@ -98,7 +97,9 @@ and `pb config sync apply` says which.
 `ask`, the default, changes neither side until you choose (`pb config conflict resolve`). `repository_wins` writes the
 repository's version, for machines nobody sits at; the machine's never replaces the repository's by itself. The newest
 version of each file it replaced stays on the machine, readable only by you; `pb config status` and the console say
-where, and you copy it back yourself. A machine that only pushes always asks.
+where, and you copy it back yourself. A machine that only pushes always asks. It settles conflicts, not approval: with
+`automatic_updates` false, the default, each later change in the repository still waits for `pb config approve`, so a
+machine nobody sits at also needs `"automatic_updates": true`.
 
 A machine override can select direction, repositories and only the files it needs:
 
@@ -133,10 +134,10 @@ only currently selected files with an established Paperboat baseline.
 Pull and push repositories can differ. Access, assignment consent, writer leases and
 revocation remain enforced. Missing credentials or an unavailable mount/repository pause
 sync; they never become empty data or imply deletion. Paperboat never auto force-pushes.
-With automatic updates off, review reported `review_required` changes and run
-`pb config approve <machine>` to approve that exact repository head. A changed head
-makes that approval stale. `pb config unassign <machine>` disables sync while preserving
-repository content and applied files.
+With automatic updates off, `pb config status` and the console say when a machine waits for your approval and for which
+files (`review_required`); `pb config approve <machine>` approves that exact repository head. A changed head
+makes that approval stale. `pb config unassign <machine>` is the one way to stop sync on a
+machine; repository content and applied files stay.
 
 Paperboat embeds Git operations and three-way text merging: system Git and Git user
 name/email are unnecessary. Commits use `Paperboat <config@paperboat.invalid>`.
@@ -186,6 +187,13 @@ tag; team admins edit it with `pb policy` (see `shared/policy/README.md`):
 ]
 ```
 
+`branch` is the branch these machines use; left out it is `main`, in a personal policy the branch the repository is
+connected with. Each target has one rule: a second one for the same tag is refused, and a machine with several tags
+takes the first rule that matches.
+
+A recipe's `config` is the machine's own choice: it wins over a `config_sync` rule, unless the team's rule says
+`"allow_other_repository": false`.
+
 `repository` is the name of one the team connected, in a personal policy one you connected. The policy keeps the
 repository behind the name: a renamed one goes on, and once it is removed no other takes its place.
 
@@ -198,15 +206,15 @@ on the next apply; `--repository` makes it the owner's choice again.
 
 ### Config sync a team's policy starts
 
-With `"sync": "pull_only"` in a team's rule nobody has to run anything:
+With `"start": "automatic"` in a team's rule nobody has to run anything:
 
 ```jsonc
 "config_sync": [
-  {"dst": ["tag:ci"], "repository": "acme/ci-config", "sync": "pull_only"},
+  {"dst": ["tag:ci"], "repository": "acme/ci-config", "start": "automatic"},
 ]
 ```
 
-- It must be a GitHub repository the team connected on Config sync. `pull_only` is the only mode: nothing is written back.
+- It must be a GitHub repository the team connected on Config sync. Its machines only take files; nothing is written back.
 - A machine the team owns starts by itself, also later when it was offline, and goes on when the person who added it
   leaves the team. Changed paths are taken over by themselves. Only the policy stops it.
 - A member's own machine asks its owner first. `pb config status` names the request, `pb config sync apply` on the machine

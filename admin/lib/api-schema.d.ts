@@ -10189,6 +10189,122 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/v1/auth/passkeys/sign-in/start": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Start a passkey sign-in to the console
+         * @description What to give navigator.credentials.get. Error codes: address_not_allowed, password_sign_in_off.
+         */
+        post: operations["v1_auth_passkeys_sign_in_start"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/v1/auth/passkeys/sign-in": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Sign in to the console with a passkey
+         * @description The browser must have checked the person (fingerprint, face or PIN); a passkey then stands for the password and the second factor. Someone who must have an authenticator and has none sets one up first (state second_factor_setup). Whatever is wrong with a passkey, and for a disabled account, the answer is passkey_refused. Error codes: passkey_refused, address_not_allowed, password_sign_in_off.
+         */
+        post: operations["v1_auth_passkeys_sign_in"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/v1/auth/passkeys": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Your passkeys for the console */
+        get: operations["get_v1_auth_passkeys"];
+        put?: never;
+        /**
+         * Add a passkey for the console
+         * @description Stores what the browser made for the start route, or for the offer after a sign-in. Error codes: passkey_refused, passkey_known, passkey_limit, sign_in_expired.
+         */
+        post: operations["post_v1_auth_passkeys"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/v1/auth/passkeys/start": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Start adding a passkey for the console
+         * @description Needs the password and, when the second factor is on, a code. Error codes: wrong_credentials, wrong_code, sign_in_locked, passkey_limit.
+         */
+        post: operations["v1_auth_passkeys_start"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/v1/auth/passkeys/{credential_id}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        post?: never;
+        /** Remove a passkey for the console */
+        delete: operations["delete_v1_auth_passkeys"];
+        options?: never;
+        head?: never;
+        /** Rename a passkey for the console */
+        patch: operations["patch_v1_auth_passkeys"];
+        trace?: never;
+    };
+    "/v1/auth/passkey-offer/answer": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Do not offer a passkey for the console again */
+        post: operations["v1_auth_passkeys_offer_answer"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/v1/auth/providers/{provider_id}/start": {
         parameters: {
             query?: never;
@@ -11223,6 +11339,122 @@ export interface paths {
         put?: never;
         /** Change your own password (needs the present one and an authenticator code) */
         post: operations["operator_password"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/v1/operator/passkeys/sign-in/start": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Start a passkey sign-in to the admin panel
+         * @description What to give navigator.credentials.get. Error codes: address_not_allowed, password_sign_in_off.
+         */
+        post: operations["v1_operator_passkeys_sign_in_start"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/v1/operator/passkeys/sign-in": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Sign in to the admin panel with a passkey
+         * @description The browser must have checked the person (fingerprint, face or PIN); a passkey then stands for the password and the second factor. An operator without an authenticator sets one up first (mfa enroll). Whatever is wrong with a passkey, and for a disabled account, the answer is passkey_refused. Error codes: passkey_refused, address_not_allowed, password_sign_in_off.
+         */
+        post: operations["v1_operator_passkeys_sign_in"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/v1/operator/passkeys": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Your passkeys for the admin panel */
+        get: operations["get_v1_operator_passkeys"];
+        put?: never;
+        /**
+         * Add a passkey for the admin panel
+         * @description Stores what the browser made for the start route, or for the offer after a sign-in. Error codes: passkey_refused, passkey_known, passkey_limit, sign_in_expired.
+         */
+        post: operations["post_v1_operator_passkeys"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/v1/operator/passkeys/start": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Start adding a passkey for the admin panel
+         * @description Needs the password, where you have one, and a code. Error codes: invalid_code, operator_locked, passkey_limit.
+         */
+        post: operations["v1_operator_passkeys_start"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/v1/operator/passkeys/{credential_id}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        post?: never;
+        /** Remove a passkey for the admin panel */
+        delete: operations["delete_v1_operator_passkeys"];
+        options?: never;
+        head?: never;
+        /** Rename a passkey for the admin panel */
+        patch: operations["patch_v1_operator_passkeys"];
+        trace?: never;
+    };
+    "/v1/operator/passkey-offer/answer": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Do not offer a passkey for the admin panel again */
+        post: operations["v1_operator_passkeys_offer_answer"];
         delete?: never;
         options?: never;
         head?: never;
@@ -17588,6 +17820,8 @@ export interface components {
             names: components["schemas"]["PolicyNames"];
             actions: components["schemas"]["PolicyActions"];
             updated_with_api_token?: string;
+            /** @description What does not hold yet of the current file, such as people whose groups at the company sign-in are not known until they sign in there. */
+            warnings?: string[];
         };
         PolicyVersion: {
             version: number;
@@ -17997,7 +18231,7 @@ export interface components {
              * @description The team's policy starts config sync by itself; absent when the owner starts it.
              * @enum {string}
              */
-            sync?: "pull_only";
+            start?: "automatic";
             /** @description False: the server refuses another repository for this machine. */
             allow_other_repository: boolean;
             /** @description The team's GitHub connection reads the repository; nothing is written to it. */
@@ -18754,8 +18988,8 @@ export interface components {
             };
             /** @description host and subnet: how many host_port services stand on it; absent when none. */
             app_count?: number;
-            /** @description Canonical ports and ranges, TCP then UDP, sorted and merged, like 22,80,8000-8100,53/udp (at most 128 ranges and 1024 ports); empty until known. Open ports are found by themselves; ones added by hand stay, ones removed by hand stay away. */
-            ports?: string;
+            /** @description Canonical ports and ranges, TCP then UDP, sorted and merged, like [22, 80, "8000-8100", "53/udp"] (at most 128 ranges and 1024 ports); empty until known. Open ports are found by themselves; ones added by hand stay, ones removed by hand stay away. */
+            ports?: (number | string)[];
             /** @description The device has more open ports than are listed. */
             ports_more?: boolean;
             /** @description The publishing machine is checking the host's common ports; open ones join ports. */
@@ -18800,8 +19034,8 @@ export interface components {
             ip: string;
             /** @description Its client address (127.100.128.1-127.100.255.254), unique in the workspace. */
             address: string;
-            /** @description Canonical ports and ranges, TCP then UDP, sorted and merged, like 22,80,8000-8100,53/udp (at most 128 ranges and 1024 ports); empty until known. Open ports are found by themselves; ones added by hand stay, ones removed by hand stay away. */
-            ports: string;
+            /** @description Canonical ports and ranges, TCP then UDP, sorted and merged, like [22, 80, "8000-8100", "53/udp"] (at most 128 ranges and 1024 ports); empty until known. Open ports are found by themselves; ones added by hand stay, ones removed by hand stay away. */
+            ports: (number | string)[];
             /** @description What the scans say it is called: its own name, else what it is, like Xiaomi device. For display only. */
             name?: string;
             /** @description The device has more open ports than are listed. */
@@ -18829,8 +19063,8 @@ export interface components {
             target?: string;
             /** @description host_port: the id of the host or subnet service of this machine it stands on. It ends when that is unpublished. */
             on?: string;
-            /** @description host and subnet: ports and ranges like 22,80,8000-8100,53/udp; may be left out (a host's common ports are checked). */
-            ports?: string;
+            /** @description host and subnet: ports and ranges like [22, 80, "8000-8100", "53/udp"]; may be left out (a host's common ports are checked). */
+            ports?: (number | string)[];
             /**
              * @description Which name is shown: <name>.<machine>.<domain> (machine; for a host_port on a host <name>.<host>.<domain> or <name>.<host>.<machine>.<domain>), <name>.<domain> (top_level) or the port's on every machine (all_machines, kind port only). A top_level service works under its machine too. Left out, a service keeps the one it has; a new host is top_level where the caller may set that, everything else machine. A subnet is machine only.
              * @enum {string}
@@ -18856,8 +19090,8 @@ export interface components {
             /** @enum {string} */
             kind: "host" | "subnet" | "host_port";
             target: string;
-            /** @description host and subnet: canonical ports and ranges, TCP then UDP, sorted and merged, like 22,80,8000-8100,53/udp (at most 128 ranges and 1024 ports); empty until known. Open ports are found by themselves; ones added by hand stay, ones removed by hand stay away. */
-            ports: string;
+            /** @description host and subnet: canonical ports and ranges, TCP then UDP, sorted and merged, like [22, 80, "8000-8100", "53/udp"] (at most 128 ranges and 1024 ports); empty until known. Open ports are found by themselves; ones added by hand stay, ones removed by hand stay away. */
+            ports: (number | string)[];
             /** @description host_port: the one port it opens. */
             port?: number;
             /** @description host: the server's preferred client address. */
@@ -19306,6 +19540,8 @@ export interface components {
             }[];
             /** @description Whether the server can send a forgotten-password link; without it an admin makes one. */
             mail: boolean;
+            /** @description Whether a passkey signs in. They follow the rule for passwords. */
+            passkeys: boolean;
         };
         SignInStep: {
             /**
@@ -19320,6 +19556,7 @@ export interface components {
             };
             /** @description Only when the admin panel was opened (a link for an admin, or a provider with the purpose admin_panel): the CSRF token of that session, as after signing in there. */
             csrf_token?: string;
+            passkeys?: components["schemas"]["PasskeysAfterSignIn"];
         };
         /** @description What a one-time link is for. first_admin and admin open the admin panel and lead to its address. A password is optional for admin: it sets a new one. */
         SignInLink: {
@@ -19976,6 +20213,76 @@ export interface components {
                 answer: string;
             }[];
             next_cursor?: string;
+        };
+        /** @description PublicKeyCredentialCreationOptionsJSON of WebAuthn: what the browser is asked to make a passkey with. Good for 15 minutes, once. */
+        PasskeyCreationOptions: {
+            rp: {
+                id: string;
+                name: string;
+            };
+            user: {
+                id: string;
+                name: string;
+                displayName: string;
+            };
+            challenge: string;
+        } & {
+            [key: string]: unknown;
+        };
+        /** @description PublicKeyCredentialRequestOptionsJSON of WebAuthn: what the browser is asked to sign in with. Good for 5 minutes, once. */
+        PasskeyRequestOptions: {
+            challenge: string;
+            rpId: string;
+            /** @enum {string} */
+            userVerification: "required";
+            timeout?: number;
+        } & {
+            [key: string]: unknown;
+        };
+        /** @description The browser's answer, as PublicKeyCredential.toJSON gives it. Without the results of extensions: what the PRF extension returns never leaves the browser. */
+        PasskeyResponse: {
+            id: string;
+            rawId: string;
+            /** @enum {string} */
+            type: "public-key";
+            response: {
+                [key: string]: unknown;
+            };
+        } & {
+            [key: string]: unknown;
+        };
+        /** @description With a finished sign-in, where there are passkeys: which ones work, for the browser's password manager. */
+        PasskeysAfterSignIn: {
+            /** @description What the browser knows the person by, base64url. */
+            user_handle: string;
+            accepted: string[];
+            /** @description After a sign-in with the password, until a passkey was added or the offer declined: what to make a passkey with. The sign-in was the proof that adding needs. */
+            offer?: components["schemas"]["PasskeyCreationOptions"];
+        };
+        SignInPasskey: {
+            /** @description The WebAuthn credential ID, base64url. */
+            id: string;
+            name: string;
+            /** Format: date-time */
+            created_at: string;
+            /** Format: date-time */
+            last_used_at: string | null;
+        };
+        /** @description The passkeys that sign you in to the console. */
+        SignInPasskeys: {
+            /** @description What the browser knows the person by, base64url. */
+            user_handle: string;
+            passkeys: components["schemas"]["SignInPasskey"][];
+            maximum: number;
+        };
+        /** @description The passkeys that sign you in to the admin panel. */
+        OperatorPasskeys: {
+            /** @description What the browser knows the person by, base64url. */
+            user_handle: string;
+            passkeys: components["schemas"]["SignInPasskey"][];
+            maximum: number;
+            /** @description Adding one asks for the password beside the code. False for an operator who only signs in through a provider. */
+            needs_password: boolean;
         };
     };
     responses: {
@@ -41986,6 +42293,7 @@ export interface operations {
                     "application/json": {
                         data: {
                             mfa: components["schemas"]["OperatorMfaState"];
+                            passkeys?: components["schemas"]["PasskeysAfterSignIn"];
                         };
                     };
                 };
@@ -44509,6 +44817,7 @@ export interface operations {
                         data: {
                             /** @description Shown once. */
                             recovery_codes: string[];
+                            passkeys?: components["schemas"]["PasskeysAfterSignIn"];
                         };
                     };
                 };
@@ -44576,6 +44885,265 @@ export interface operations {
                 };
             };
         };
+        responses: {
+            /** @description Done. */
+            204: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            400: components["responses"]["Error"];
+            401: components["responses"]["Error"];
+            403: components["responses"]["Error"];
+            404: components["responses"]["Error"];
+            409: components["responses"]["Error"];
+            429: components["responses"]["Error"];
+            503: components["responses"]["Error"];
+        };
+    };
+    v1_auth_passkeys_sign_in_start: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Result in a data envelope. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": {
+                        data: components["schemas"]["PasskeyRequestOptions"];
+                    };
+                };
+            };
+            400: components["responses"]["Error"];
+            401: components["responses"]["Error"];
+            403: components["responses"]["Error"];
+            404: components["responses"]["Error"];
+            409: components["responses"]["Error"];
+            429: components["responses"]["Error"];
+            503: components["responses"]["Error"];
+        };
+    };
+    v1_auth_passkeys_sign_in: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": {
+                    credential: components["schemas"]["PasskeyResponse"];
+                };
+            };
+        };
+        responses: {
+            /** @description Result in a data envelope. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": {
+                        data: components["schemas"]["SignInStep"];
+                    };
+                };
+            };
+            400: components["responses"]["Error"];
+            401: components["responses"]["Error"];
+            403: components["responses"]["Error"];
+            404: components["responses"]["Error"];
+            409: components["responses"]["Error"];
+            429: components["responses"]["Error"];
+            503: components["responses"]["Error"];
+        };
+    };
+    get_v1_auth_passkeys: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Result in a data envelope. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": {
+                        data: components["schemas"]["SignInPasskeys"];
+                    };
+                };
+            };
+            400: components["responses"]["Error"];
+            401: components["responses"]["Error"];
+            403: components["responses"]["Error"];
+            404: components["responses"]["Error"];
+            409: components["responses"]["Error"];
+            429: components["responses"]["Error"];
+            503: components["responses"]["Error"];
+        };
+    };
+    post_v1_auth_passkeys: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": {
+                    credential: components["schemas"]["PasskeyResponse"];
+                };
+            };
+        };
+        responses: {
+            /** @description Result in a data envelope. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": {
+                        data: components["schemas"]["SignInPasskeys"];
+                    };
+                };
+            };
+            400: components["responses"]["Error"];
+            401: components["responses"]["Error"];
+            403: components["responses"]["Error"];
+            404: components["responses"]["Error"];
+            409: components["responses"]["Error"];
+            429: components["responses"]["Error"];
+            503: components["responses"]["Error"];
+        };
+    };
+    v1_auth_passkeys_start: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": {
+                    /** @description Left out by someone who has none. */
+                    password?: string;
+                    /** @description Six digits of the authenticator, whenever there is one. A recovery code does not count. */
+                    code?: string;
+                };
+            };
+        };
+        responses: {
+            /** @description Result in a data envelope. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": {
+                        data: components["schemas"]["PasskeyCreationOptions"];
+                    };
+                };
+            };
+            400: components["responses"]["Error"];
+            401: components["responses"]["Error"];
+            403: components["responses"]["Error"];
+            404: components["responses"]["Error"];
+            409: components["responses"]["Error"];
+            429: components["responses"]["Error"];
+            503: components["responses"]["Error"];
+        };
+    };
+    delete_v1_auth_passkeys: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                credential_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Result in a data envelope. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": {
+                        data: components["schemas"]["SignInPasskeys"];
+                    };
+                };
+            };
+            400: components["responses"]["Error"];
+            401: components["responses"]["Error"];
+            403: components["responses"]["Error"];
+            404: components["responses"]["Error"];
+            409: components["responses"]["Error"];
+            429: components["responses"]["Error"];
+            503: components["responses"]["Error"];
+        };
+    };
+    patch_v1_auth_passkeys: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                credential_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": {
+                    name: string;
+                };
+            };
+        };
+        responses: {
+            /** @description Result in a data envelope. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": {
+                        data: components["schemas"]["SignInPasskeys"];
+                    };
+                };
+            };
+            400: components["responses"]["Error"];
+            401: components["responses"]["Error"];
+            403: components["responses"]["Error"];
+            404: components["responses"]["Error"];
+            409: components["responses"]["Error"];
+            429: components["responses"]["Error"];
+            503: components["responses"]["Error"];
+        };
+    };
+    v1_auth_passkeys_offer_answer: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
         responses: {
             /** @description Done. */
             204: {
@@ -47251,6 +47819,271 @@ export interface operations {
                 };
                 content?: never;
             };
+        };
+    };
+    v1_operator_passkeys_sign_in_start: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Result in a data envelope. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": {
+                        data: components["schemas"]["PasskeyRequestOptions"];
+                    };
+                };
+            };
+            400: components["responses"]["Error"];
+            401: components["responses"]["Error"];
+            403: components["responses"]["Error"];
+            404: components["responses"]["Error"];
+            409: components["responses"]["Error"];
+            429: components["responses"]["Error"];
+            503: components["responses"]["Error"];
+        };
+    };
+    v1_operator_passkeys_sign_in: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": {
+                    credential: components["schemas"]["PasskeyResponse"];
+                };
+            };
+        };
+        responses: {
+            /** @description Result in a data envelope. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": {
+                        data: {
+                            email: string;
+                            role: string;
+                            csrf_token: string;
+                            mfa: components["schemas"]["OperatorMfaState"];
+                            passkeys?: components["schemas"]["PasskeysAfterSignIn"];
+                        };
+                    };
+                };
+            };
+            400: components["responses"]["Error"];
+            401: components["responses"]["Error"];
+            403: components["responses"]["Error"];
+            404: components["responses"]["Error"];
+            409: components["responses"]["Error"];
+            429: components["responses"]["Error"];
+            503: components["responses"]["Error"];
+        };
+    };
+    get_v1_operator_passkeys: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Result in a data envelope. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": {
+                        data: components["schemas"]["OperatorPasskeys"];
+                    };
+                };
+            };
+            400: components["responses"]["Error"];
+            401: components["responses"]["Error"];
+            403: components["responses"]["Error"];
+            404: components["responses"]["Error"];
+            409: components["responses"]["Error"];
+            429: components["responses"]["Error"];
+            503: components["responses"]["Error"];
+        };
+    };
+    post_v1_operator_passkeys: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": {
+                    credential: components["schemas"]["PasskeyResponse"];
+                };
+            };
+        };
+        responses: {
+            /** @description Result in a data envelope. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": {
+                        data: components["schemas"]["OperatorPasskeys"];
+                    };
+                };
+            };
+            400: components["responses"]["Error"];
+            401: components["responses"]["Error"];
+            403: components["responses"]["Error"];
+            404: components["responses"]["Error"];
+            409: components["responses"]["Error"];
+            429: components["responses"]["Error"];
+            503: components["responses"]["Error"];
+        };
+    };
+    v1_operator_passkeys_start: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": {
+                    /** @description Left out by someone who has none. */
+                    password?: string;
+                    /** @description Six digits of the authenticator, whenever there is one. A recovery code does not count. */
+                    code: string;
+                };
+            };
+        };
+        responses: {
+            /** @description Result in a data envelope. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": {
+                        data: components["schemas"]["PasskeyCreationOptions"];
+                    };
+                };
+            };
+            400: components["responses"]["Error"];
+            401: components["responses"]["Error"];
+            403: components["responses"]["Error"];
+            404: components["responses"]["Error"];
+            409: components["responses"]["Error"];
+            429: components["responses"]["Error"];
+            503: components["responses"]["Error"];
+        };
+    };
+    delete_v1_operator_passkeys: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                credential_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Result in a data envelope. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": {
+                        data: components["schemas"]["OperatorPasskeys"];
+                    };
+                };
+            };
+            400: components["responses"]["Error"];
+            401: components["responses"]["Error"];
+            403: components["responses"]["Error"];
+            404: components["responses"]["Error"];
+            409: components["responses"]["Error"];
+            429: components["responses"]["Error"];
+            503: components["responses"]["Error"];
+        };
+    };
+    patch_v1_operator_passkeys: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                credential_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": {
+                    name: string;
+                };
+            };
+        };
+        responses: {
+            /** @description Result in a data envelope. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": {
+                        data: components["schemas"]["OperatorPasskeys"];
+                    };
+                };
+            };
+            400: components["responses"]["Error"];
+            401: components["responses"]["Error"];
+            403: components["responses"]["Error"];
+            404: components["responses"]["Error"];
+            409: components["responses"]["Error"];
+            429: components["responses"]["Error"];
+            503: components["responses"]["Error"];
+        };
+    };
+    v1_operator_passkeys_offer_answer: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Done. */
+            204: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            400: components["responses"]["Error"];
+            401: components["responses"]["Error"];
+            403: components["responses"]["Error"];
+            404: components["responses"]["Error"];
+            409: components["responses"]["Error"];
+            429: components["responses"]["Error"];
+            503: components["responses"]["Error"];
         };
     };
     get_v1_admin_plans: {

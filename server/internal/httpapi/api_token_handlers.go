@@ -403,8 +403,8 @@ var ownMachineAction = map[string]bool{"exec-descriptor": true, "file-transfer-d
 // holdToCredential holds a request made with an API token (directly, or through a pb session made from it) or by a
 // recipe session to its workspace and the token's scope, on every route and method: another workspace named in the
 // path or the selector is refused, and an id the credential does not cover becomes one nothing has, so it answers as
-// what does not exist. own is a pb session and the machine it signed in on, which it always sees. The authentication
-// wrappers call it inside the mux, where the path values are known. False: it answered the request.
+// what does not exist. own is the machine a pb session signed in on, then the session: it always sees both (a team's
+// token the machine only while it is the team's). The authentication wrappers call it inside the mux, where the path values are known. False: it answered the request.
 func holdToCredential(w http.ResponseWriter, r *http.Request, account string, reader credentialReader, own ...string) bool {
 	pin, pinned := workspace.Pinned(r.Context())
 	if !pinned {
@@ -422,13 +422,23 @@ func holdToCredential(w http.ResponseWriter, r *http.Request, account string, re
 		return sees, err == nil
 	}
 	path := r.URL.Path
+	_, token := auth.APITokenFromContext(r.Context())
+	isOwn := func(id string) (bool, bool) {
+		if !slices.Contains(own, id) || !token || pin.TeamID == "" || id != own[0] {
+			return slices.Contains(own, id), true
+		}
+		return sees("team_machine", id)
+	}
 	// A team's token never writes its person's own ENV, nor a token reaches that of a machine outside its workspace.
 	if kind := r.PathValue("owner_kind") + r.PathValue("kind"); pin.TeamID != "" && unsafeMethod(r.Method) && strings.HasPrefix(path, "/v1/environment/scopes/") && kind != "team" {
 		writeOtherWorkspace(w, r, pin)
 		return false
 	}
-	if id := r.PathValue("machine_id"); id != "" && strings.HasPrefix(path, "/v1/environment/layers/") && !slices.Contains(own, id) {
-		covered, ok := sees("machine", id)
+	if id := r.PathValue("machine_id"); id != "" && strings.HasPrefix(path, "/v1/environment/layers/") {
+		covered, ok := isOwn(id)
+		if ok && !covered {
+			covered, ok = sees("machine", id)
+		}
 		if ok && !covered {
 			writeOtherWorkspace(w, r, pin)
 		}
@@ -450,8 +460,16 @@ func holdToCredential(w http.ResponseWriter, r *http.Request, account string, re
 		id := r.PathValue(name)
 		always, listed := ownMachineAction[path[strings.LastIndexByte(path, '/')+1:]]
 		ownAction := listed && (always || pin.TeamID == "") && name == "machine_id" && r.Method == http.MethodPost
-		if id == "" || kind == "workspace" || kind == "machine" && (slices.Contains(own, id) || ownAction) {
+		if id == "" || kind == "workspace" || ownAction {
 			return true
+		}
+		if kind == "machine" {
+			if mine, ok := isOwn(id); mine || !ok {
+				return ok
+			}
+			if token && pin.TeamID != "" && listed && !always {
+				kind = "team_machine" // setting a computer up is for the team's own
+			}
 		}
 		covered, ok := sees(kind, id)
 		if ok && !covered {

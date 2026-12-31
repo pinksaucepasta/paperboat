@@ -120,7 +120,7 @@ const machine = (id, alias, platform, online, over = {}) =>
     can_manage: true,
     can_maintain: true,
     network_approved: true,
-    permissions: ["terminal", "files", "ssh", "tunnel", "config", "access"],
+    permissions: ["terminal", "exec", "managed_ssh", "files", "tunnel_manage", "private_access"],
     capabilities: {
       terminal_host: cap,
       session_host: cap,
@@ -1045,7 +1045,6 @@ const policyGroups = `  // People who carry the pager.
   "groups": { "group:platform": ["user:sam@example.test", "user:alex@example.test"] },
 `
 const policyFile = (rules) => `{
-  "version": 1,
 ${policyGroups}  "tags": { "tag:prod": ["role:admin"], "tag:staging": ["group:platform"] },
   "default_access": { "tunnels": "public" },
   "allow_private_access": true,
@@ -1792,7 +1791,7 @@ function answer(path, url, scenario, wrote, workspace = "personal", teamEmpty = 
           repository: "acme/server-config",
           branch: "main",
           state: "connected",
-          sync: "pull_only",
+          start: "automatic",
           allow_other_repository: false,
           read_only: true,
         }

@@ -127,11 +127,14 @@ var eraseSteps = []struct{ name, query string }{
 
 	// A server with its own accounts; empty elsewhere.
 	{"unfinished sign-ins", `DELETE FROM pending_sign_ins WHERE user_id=$1`},
+	{"removed by a company", `DELETE FROM team_directory_removed WHERE email IN (SELECT lower(primary_email) FROM users WHERE id=$1 UNION ALL SELECT lower(email) FROM team_company_identities WHERE account_id=$1)`},
 	{"company accounts", `DELETE FROM team_company_identities WHERE account_id=$1`},
+	{"company log", `UPDATE team_company_log SET subject='' WHERE lower(subject)=(SELECT lower(primary_email) FROM users WHERE id=$1)`},
 	{"provider trips", `DELETE FROM sign_in_provider_trips WHERE user_id=$1`},
 	{"sign-in links", `DELETE FROM sign_in_links WHERE user_id=$1 OR paperboat.canonical_email_address(email)=(SELECT paperboat.canonical_email_address(primary_email) FROM users WHERE id=$1)`},
 	{"second factor", `DELETE FROM user_totp WHERE user_id=$1`},
 	{"recovery codes", `DELETE FROM user_recovery_codes WHERE user_id=$1`},
+	{"passkeys", `DELETE FROM sign_in_passkeys WHERE user_id=$1 OR operator_id=(SELECT id FROM operator_accounts WHERE user_id=$1)`},
 	{"password", `DELETE FROM user_credentials WHERE user_id=$1`},
 	{"session origins", `UPDATE sessions SET client='',address='' WHERE user_id=$1 AND (client<>'' OR address<>'')`},
 	{"agent tokens", `DELETE FROM agent_tokens WHERE user_id=$1`},

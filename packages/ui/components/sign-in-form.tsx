@@ -33,7 +33,15 @@ export function PasswordForm<T>({
         send.mutate()
       }}
     >
-      <TextField label="Email" type="email" autoComplete="username" required value={email} onChange={setEmail} />
+      {/* "webauthn": the browser offers passkeys here too (passkey-sign-in.tsx). */}
+      <TextField
+        label="Email"
+        type="email"
+        autoComplete="username webauthn"
+        required
+        value={email}
+        onChange={setEmail}
+      />
       {/* The link stands beside the label but comes after the field, so Tab goes from the email to the password. */}
       <div className="relative">
         <TextField

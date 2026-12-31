@@ -208,13 +208,16 @@ func eqFilter(e filter.Expression, columns map[string]string, args []any) (strin
 		if sub := e.AttributePath.SubAttributeName(); sub != "" {
 			name += "." + strings.ToLower(sub)
 		}
-		value, isText := e.CompareValue.(string)
-		if condition := columns[name]; condition != "" && isText && e.Operator == filter.EQ && !strings.ContainsRune(value, 0) {
-			args = append(args, value)
+		text, usable := e.CompareValue.(string)
+		if name == "active" {
+			_, usable = e.CompareValue.(bool)
+		}
+		if condition := columns[name]; condition != "" && usable && e.Operator == filter.EQ && !strings.ContainsRune(text, 0) {
+			args = append(args, e.CompareValue)
 			return " AND " + strings.ReplaceAll(condition, "$n", "$"+strconv.Itoa(len(args))), args, nil
 		}
 	}
-	return "", nil, scimerrors.ScimError{ScimType: scimerrors.ScimErrorInvalidFilter.ScimType, Status: 400, Detail: "Only eq is supported here, on userName, externalId, id, displayName, emails.value and members, joined with and."}
+	return "", nil, scimerrors.ScimError{ScimType: scimerrors.ScimErrorInvalidFilter.ScimType, Status: 400, Detail: "Only eq is supported here, on userName, externalId, id, active, displayName, emails.value and members, joined with and."}
 }
 
 // scimPage reads one page: how many rows match, and those from startIndex on. query has the columns and %s for the filter.
@@ -280,7 +283,7 @@ func (h scimUsers) Get(r *http.Request, id string) (out scim.Resource, err error
 
 func (h scimUsers) GetAll(r *http.Request, params scim.ListRequestParams) (scim.Page, error) {
 	return scimPage(r, h.s, params, "team_scim_users", scimUserColumns, map[string]string{
-		"id": "id=$n", "username": "lower(user_name)=lower($n)", "externalid": "external_id=$n", "emails": "email=lower($n)", "emails.value": "email=lower($n)",
+		"id": "id=$n", "username": "lower(user_name)=lower($n)", "externalid": "external_id=$n", "emails": "email=lower($n)", "emails.value": "email=lower($n)", "active": "active=$n",
 	}, func(_ context.Context, _ *db.Tx, rows pgx.Rows) ([]scim.Resource, error) {
 		return pgx.CollectRows(rows, scanSCIMUser)
 	})
@@ -305,6 +308,9 @@ func (h scimUsers) Create(r *http.Request, attributes scim.ResourceAttributes) (
 			return err
 		}
 		if err := expectedTx(ctx, tx, team, id); err != nil {
+			return err
+		}
+		if err := removedTx(ctx, tx, team, nil); err != nil {
 			return err
 		}
 		out, err = scimUser(ctx, tx, team, id)
@@ -334,6 +340,14 @@ func (h scimUsers) store(r *http.Request, id string, change func(doc scimDoc) (s
 			return err
 		}
 		if err = expectedTx(ctx, tx, team, id); err != nil {
+			return err
+		}
+		// Turned off under another address, as Entra renames whom it deletes: the one they sign in with stays off.
+		var gone []string
+		if !doc.active() && address != doc.email() {
+			gone = []string{address}
+		}
+		if err = removedTx(ctx, tx, team, gone); err != nil {
 			return err
 		}
 		if wasActive && !doc.active() {
@@ -366,12 +380,15 @@ func (h scimUsers) Patch(r *http.Request, id string, operations []scim.PatchOper
 
 func (h scimUsers) Delete(r *http.Request, id string) error {
 	return h.s.scimChange(r, func(ctx context.Context, tx *db.Tx, team string) error {
-		var address string
-		err := tx.QueryRow(ctx, `DELETE FROM team_scim_users WHERE team_id=$1 AND id=$2 RETURNING CASE WHEN active THEN email ELSE '' END`, team, id).Scan(&address)
+		var email, address string
+		err := tx.QueryRow(ctx, `DELETE FROM team_scim_users WHERE team_id=$1 AND id=$2 RETURNING email,CASE WHEN active THEN email ELSE '' END`, team, id).Scan(&email, &address)
 		if errors.Is(err, pgx.ErrNoRows) {
 			return scimerrors.ScimErrorResourceNotFound(id)
 		}
 		if err != nil {
+			return err
+		}
+		if err = removedTx(ctx, tx, team, []string{email}); err != nil {
 			return err
 		}
 		if err = departTx(ctx, tx, team, id, address, reasonDeleted); err != nil {
@@ -379,6 +396,24 @@ func (h scimUsers) Delete(r *http.Request, id string) error {
 		}
 		return teams.EndInvitationsTx(ctx, tx, team, []string{address}, reasonDeleted)
 	})
+}
+
+// maxRemoved is how many deleted people are remembered per team.
+// shortcut: beyond it the longest gone are forgotten and could join by signing in; raise it when a team gets there.
+const maxRemoved = 100_000
+
+// removedTx remembers the addresses the directory deleted (accessOffSQL), and forgets those it has as active again.
+func removedTx(ctx context.Context, tx *db.Tx, team string, gone []string) error {
+	if len(gone) > 0 {
+		if _, err := tx.Exec(ctx, `INSERT INTO team_directory_removed(team_id,email) SELECT $1,e FROM unnest($2::text[]) e WHERE e<>'' ON CONFLICT DO NOTHING`, team, gone); err != nil {
+			return err
+		}
+		if _, err := tx.Exec(ctx, `DELETE FROM team_directory_removed WHERE team_id=$1 AND email IN (SELECT email FROM team_directory_removed WHERE team_id=$1 ORDER BY removed_at DESC OFFSET $2)`, team, maxRemoved); err != nil {
+			return err
+		}
+	}
+	_, err := tx.Exec(ctx, `DELETE FROM team_directory_removed r USING team_scim_users u WHERE r.team_id=$1 AND u.team_id=$1 AND u.active AND u.email=r.email`, team)
+	return err
 }
 
 type scimGroups struct{ s *Service }

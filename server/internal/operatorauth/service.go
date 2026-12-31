@@ -22,6 +22,7 @@ import (
 	"github.com/pinksaucepasta/paperboat/server/internal/audit"
 	"github.com/pinksaucepasta/paperboat/server/internal/credentials"
 	"github.com/pinksaucepasta/paperboat/server/internal/db"
+	"github.com/pinksaucepasta/paperboat/server/internal/passkeys"
 	"github.com/pinksaucepasta/paperboat/server/internal/signinrules"
 )
 
@@ -66,6 +67,10 @@ type Service struct {
 	// Changed runs when an operator who is an account changes how they sign in: it ends the account's other sign-ins and
 	// tells the person. Set with OwnAccounts.
 	Changed func(ctx context.Context, tx *db.Tx, userID string) error
+	// Notice tells an operator who is an account what changed about their sign-in (signin.Service.NoticeTx). Set with OwnAccounts.
+	Notice func(ctx context.Context, tx *db.Tx, userID, what string, more ...string) error
+	// Passkeys are the admin panel's; nil where none can belong to its address.
+	Passkeys *passkeys.App
 }
 
 func (s *Service) clock() time.Time {
@@ -87,6 +92,7 @@ type Session struct {
 	ExpiresAt   time.Time
 	Account     Account
 	MFA         MFAState
+	Passkeys    *passkeys.AfterSignIn // signed in
 }
 
 type operatorAuthCleanupFailure struct {
@@ -241,19 +247,28 @@ func (s *Service) setupAttempt(ctx context.Context, account Account, encoded str
 	}
 	return tx.Commit()
 }
+
+// mayLogin applies the rules of a server with its own accounts before any operator is looked at.
+func (s *Service) mayLogin(ctx context.Context) error {
+	if !s.OwnAccounts {
+		return nil
+	}
+	rules, err := signinrules.Read(ctx, s.Store.Pool())
+	switch {
+	case err != nil:
+		return err
+	case !rules.AdminFrom(audit.ClientFrom(ctx).IP):
+		return ErrAddress
+	case !rules.Password:
+		return ErrPasswordOff
+	}
+	return nil
+}
+
 func (s *Service) Login(ctx context.Context, email, password string) (Session, error) {
 	email = canonicalEmail(email)
-	if s.OwnAccounts {
-		rules, err := signinrules.Read(ctx, s.Store.Pool())
-		if err != nil {
-			return Session{}, err
-		}
-		if !rules.AdminFrom(audit.ClientFrom(ctx).IP) {
-			return Session{}, ErrAddress
-		}
-		if !rules.Password {
-			return Session{}, ErrPasswordOff
-		}
+	if err := s.mayLogin(ctx); err != nil {
+		return Session{}, err
 	}
 	// The password hash is checked with no transaction open: the row lock is held only to record
 	// the result, so slow hashing never queues other sign-ins behind it (PLAN F21-14).

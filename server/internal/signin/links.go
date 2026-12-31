@@ -12,6 +12,7 @@ import (
 	"github.com/pinksaucepasta/paperboat/server/internal/credentials"
 	"github.com/pinksaucepasta/paperboat/server/internal/db"
 	"github.com/pinksaucepasta/paperboat/server/internal/operatorauth"
+	"github.com/pinksaucepasta/paperboat/server/internal/passkeys"
 	"github.com/pinksaucepasta/paperboat/server/internal/signinlinks"
 	"github.com/pinksaucepasta/paperboat/server/internal/teams"
 	"github.com/pinksaucepasta/paperboat/server/internal/transactionalmail"
@@ -236,15 +237,16 @@ func (s *Service) useConfirmTx(ctx context.Context, tx *db.Tx, use linkUse) (Out
 // useResetTx sets a new password and ends every sign-in of the person. The second factor is still asked for, and its lock
 // stays: a link must not buy fresh guesses at the code.
 func (s *Service) useResetTx(ctx context.Context, tx *db.Tx, use linkUse) (Outcome, error) {
-	if err := s.newPasswordTx(ctx, tx, use.userID, use.hash); err != nil {
-		return Outcome{}, err
-	}
 	var joined *auth.JoinedTeam
 	var err error
 	if use.link.Mailed {
 		if joined, err = s.confirmAddressTx(ctx, tx, use.userID); err != nil {
 			return Outcome{}, err
 		}
+	}
+	// After it, so that the notice names only what is left.
+	if err = s.newPasswordTx(ctx, tx, use.userID, use.hash); err != nil {
+		return Outcome{}, err
 	}
 	out, err := s.beginTx(ctx, tx, use.userID, methodLink)
 	out.JoinedTeam = joined
@@ -267,7 +269,11 @@ func (s *Service) newPasswordTx(ctx context.Context, tx *db.Tx, userID, hash str
 	if err := s.eventTx(ctx, tx, userID, "user.password_reset", nil); err != nil {
 		return err
 	}
-	return s.NoticeTx(ctx, tx, userID, "A new password was set through a link")
+	kept, err := keptPasskeysTx(ctx, tx, userID)
+	if err != nil {
+		return err
+	}
+	return s.NoticeTx(ctx, tx, userID, "A new password was set through a link", kept...)
 }
 
 // useFirstAdminTx makes the first admin of the server. The link came from the server's own machine, so the address counts as
@@ -309,13 +315,12 @@ func (s *Service) useAdminTx(ctx context.Context, tx *db.Tx, use linkUse) (Outco
 	if err != nil {
 		return Outcome{}, err
 	}
-	if use.hash != "" {
-		if err = s.newPasswordTx(ctx, tx, use.userID, use.hash); err != nil {
-			return Outcome{}, err
-		}
-	}
 	if use.link.ResetsFactor {
 		if err = credentials.People.RemoveFactor(ctx, tx, use.userID); err != nil {
+			return Outcome{}, err
+		}
+		// A passkey is a second factor too, and may be on what was lost.
+		if err = passkeys.RemoveAccountsTx(ctx, tx, use.userID); err != nil {
 			return Outcome{}, err
 		}
 		if err = s.endSignInsTx(ctx, tx, use.userID, ""); err != nil {
@@ -325,6 +330,11 @@ func (s *Service) useAdminTx(ctx context.Context, tx *db.Tx, use linkUse) (Outco
 			return Outcome{}, err
 		}
 		if err = s.NoticeTx(ctx, tx, use.userID, "Two-step sign-in was turned off"); err != nil {
+			return Outcome{}, err
+		}
+	}
+	if use.hash != "" {
+		if err = s.newPasswordTx(ctx, tx, use.userID, use.hash); err != nil {
 			return Outcome{}, err
 		}
 	}

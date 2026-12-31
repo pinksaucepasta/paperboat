@@ -128,12 +128,14 @@
           "minLength": 1,
           "type": "string"
         },
-        "sync": {
-          "description": "Starts config sync by itself on machines the team owns, and on a member's own machine after that member accepts, always as pull_only from a GitHub repository the team connected; a personal workspace refuses this key.",
-          "examples": [
-            "pull_only"
+        "start": {
+          "description": "With automatic, config sync starts by itself: on machines the team owns at once, on a member's own machine after that member accepts; left out, the machine's owner starts it; a team setting for a GitHub repository the team connected, from which machines only take files.",
+          "enum": [
+            "automatic"
           ],
-          "pattern": "^pull_only$",
+          "examples": [
+            "automatic"
+          ],
           "type": "string"
         }
       },

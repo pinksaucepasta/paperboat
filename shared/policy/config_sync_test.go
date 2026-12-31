@@ -4,6 +4,7 @@ import (
 	"reflect"
 	"slices"
 	"strconv"
+	"strings"
 	"testing"
 )
 
@@ -60,26 +61,54 @@ func TestConfigSyncRulesRefuseBadTargetsRepositoriesAndBranches(t *testing.T) {
 	}
 }
 
-func TestSyncIsATeamsChoiceAndOnlyPulls(t *testing.T) {
+func TestStartIsATeamsChoice(t *testing.T) {
 	src := func(value string) []byte {
-		return []byte(`{"config_sync":[{"dst":["machine:*"],"repository":"acme/prod","sync":` + value + `}]}`)
+		return []byte(`{"config_sync":[{"dst":["machine:*"],"repository":"acme/prod","start":` + value + `}]}`)
 	}
-	d, _, errs := Validate(src(`"pull_only"`), team(), Limits{})
-	if len(errs) > 0 || d.ConfigSync[0].Sync != "pull_only" {
+	d, _, errs := Validate(src(`"automatic"`), team(), Limits{})
+	if len(errs) > 0 || d.ConfigSync[0].Start != "automatic" {
 		t.Fatalf("%+v %v", d.ConfigSync, errs)
 	}
-	for _, value := range []string{`"push_only"`, `"bidirectional"`, `""`} {
-		if _, errs := Parse(src(value)); !slices.Contains(codes(errs), "/config_sync/0/sync invalid_sync") {
+	for _, value := range []string{`"pull_only"`, `"manual"`, `""`} {
+		if _, errs := Parse(src(value)); !slices.Contains(codes(errs), "/config_sync/0/start invalid_start") {
 			t.Errorf("%s: %v", value, codes(errs))
 		}
 	}
 	if _, errs := Parse(src(`true`)); len(errs) == 0 {
-		t.Error("true was read as a mode")
+		t.Error("true was read as a start")
 	}
 	personal := team()
 	personal.Team = false
-	if _, _, errs := Validate(src(`"pull_only"`), personal, Limits{}); !slices.Contains(codes(errs), "/config_sync/0/sync team_only") {
+	if _, _, errs := Validate(src(`"automatic"`), personal, Limits{}); !slices.Contains(codes(errs), "/config_sync/0/start team_only") {
 		t.Errorf("personal policy: %v", codes(errs))
+	}
+}
+
+func TestTheOldSyncSaysWhatToWrite(t *testing.T) {
+	_, errs := Parse([]byte(`{"config_sync":[{"dst":["machine:*"],"repository":"acme/prod","sync":"pull_only"}]}`))
+	if len(errs) != 1 || !strings.Contains(errs[0].Message, `Write "start": "automatic"`) {
+		t.Fatalf("%v", errs)
+	}
+}
+
+// Two rules for one target would leave the second without effect: the save is refused and names both lines. Rules for
+// different tags may meet on one machine, and a stored file stays readable.
+func TestOneTargetHasOneConfigSyncRule(t *testing.T) {
+	src := func(second string) []byte {
+		return []byte("{\"tags\": {\"tag:ci\": [\"machine:db1\"], \"tag:web\": [\"machine:db1\"]}, \"config_sync\": [\n" +
+			`{"dst": ["tag:ci"], "repository": "acme/prod"},` + "\n" + `{"dst": ["tag:web", "` + second + `"], "repository": "acme/other"}]}`)
+	}
+	inv := team()
+	inv.Repositories = append(slices.Clone(inv.Repositories), Repository{ID: "r_other", Name: "acme/other"})
+	_, _, errs := Validate(src("tag:ci"), inv, Limits{})
+	if !slices.Contains(codes(errs), "/config_sync/1/dst/1 duplicate_target") || !strings.Contains(errs[0].Message, "line 3, ") || !strings.Contains(errs[0].Message, "line 2 already chooses a repository for tag:ci") {
+		t.Fatalf("%v", errs)
+	}
+	if _, errs := Parse(src("tag:ci")); len(errs) != 0 {
+		t.Fatalf("a stored file is not readable any more: %v", errs)
+	}
+	if _, _, errs := Validate(src("machine:*"), inv, Limits{}); len(errs) != 0 {
+		t.Fatalf("two tags of one machine: %v", errs)
 	}
 }
 

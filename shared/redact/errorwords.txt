@@ -2200,6 +2200,7 @@ duplicate_collector
 duplicate_key
 duplicate_machine_identity
 duplicate_path
+duplicate_target
 duplicates
 durability
 durable
@@ -3631,13 +3632,13 @@ invalid_selection
 invalid_server_response
 invalid_signature
 invalid_size
+invalid_start
 invalid_status
 invalid_string
 invalid_subdomain
 invalid_subject
 invalid_support_lookup
 invalid_support_reference
-invalid_sync
 invalid_target
 invalid_team_bucket
 invalid_team_inbox_request
@@ -3676,7 +3677,6 @@ invocation
 invoice_id
 io
 ip
-ip-rules
 ip_block
 ip_block_add
 ip_block_remove
@@ -5487,6 +5487,7 @@ passing
 passkey
 passkey_known
 passkey_limit
+passkey_refused
 passkeys
 passphrase
 password
@@ -8073,6 +8074,7 @@ team_created
 team_creation
 team_creation_admins_only
 team_directory_group_roles
+team_directory_removed
 team_domain_proofs
 team_entitlement_expiry
 team_entitlement_required
@@ -8102,6 +8104,7 @@ team_invitations
 team_invite
 team_jit_requests
 team_limit
+team_machine
 team_machine_requests
 team_members
 team_name
@@ -8882,6 +8885,7 @@ user_code
 user_cpu_ms
 user_credentials
 user_data
+user_handle
 user_id
 user_machine
 user_machine_access_sessions

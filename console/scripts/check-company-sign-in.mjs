@@ -157,6 +157,8 @@ await step(
 await step("somebody with a private account chooses once", entrance("choose"), async (t) => {
   await visit(t.page, "/login/team/acme?invitation=inv_1")
   await button(t.page, "Join Acme with this account").waitFor()
+  const another = await t.page.getByRole("button", { name: "Use another" }).getAttribute("href")
+  expect(another?.endsWith("%3Finvitation%3Dinv_1"), `Use another forgets the invitation: ${another}`)
   await t.picture("choose")
   await button(t.page, "Use a separate work account").click()
   await t.page.waitForURL(/idp\.example\.test/)

@@ -62,6 +62,7 @@ export const selfhostReads = {
     registrations: "list",
     providers: [{ provider_id: "company", name: "Pocket ID" }],
     mail: true,
+    passkeys: true,
   },
   "/v1/admin/settings/sign-in": { rules, your_address: "203.0.113.24", mail: true, password_only: 3 },
   "/v1/admin/settings/sign-in/providers": {

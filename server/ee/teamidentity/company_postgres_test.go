@@ -18,6 +18,7 @@ import (
 	"github.com/pinksaucepasta/paperboat/server/internal/oidclogin"
 	"github.com/pinksaucepasta/paperboat/server/internal/oidclogin/oidclogintest"
 	"github.com/pinksaucepasta/paperboat/server/internal/publicdial"
+	"github.com/pinksaucepasta/paperboat/server/internal/ratelimit"
 	"github.com/pinksaucepasta/paperboat/server/internal/secrets"
 	"github.com/pinksaucepasta/paperboat/server/internal/teams"
 	"github.com/pinksaucepasta/paperboat/server/internal/transactionalmail/mailtest"
@@ -620,6 +621,26 @@ func TestPostgresAnAccountTheCompanyMade(t *testing.T) {
 	}
 }
 
+// An account that another company made is not connected while only that company opened it: it would bring its admin into this team.
+func TestPostgresAnotherCompanysAccountWaitsForItsPerson(t *testing.T) {
+	c := newCompany(t).live()
+	email := "bob" + c.x + "@else.test"
+	bob := c.account("company_bob_"+c.x, email, false)
+	c.exec(`UPDATE paperboat.users SET made_by_company='another-team' WHERE id=$1`, bob)
+	c.exec(`UPDATE paperboat.teams SET allow_private_accounts=true WHERE team_id=$1`, c.team)
+	c.member(c.team, bob, "member")
+	c.person("bob", "bob@"+c.domain)
+	var first *AccountFirstError
+	if out, err := c.signIn(bob); !errors.As(err, &first) || first.Email != email {
+		t.Fatalf("with the other company's account open: %+v %v", out, err)
+	}
+	c.is(false, "the account is connected", `SELECT EXISTS(SELECT 1 FROM paperboat.team_company_identities WHERE account_id=$1)`, bob)
+	c.exec(`UPDATE paperboat.users SET made_by_company=NULL,email_verified=true WHERE id=$1`, bob)
+	if out, err := c.signIn(bob); err != nil || out.State != StateSignedIn {
+		t.Fatalf("after bob's own sign-in: %+v %v", out, err)
+	}
+}
+
 // A new app at the same Entra tenant knows everybody by another subject: people connect again, and nobody is locked out.
 func TestPostgresAnotherAppAtTheSameProvider(t *testing.T) {
 	c := newCompany(t).live()
@@ -750,6 +771,72 @@ func TestPostgresCompanySignInOfSomebodyTurnedOff(t *testing.T) {
 		t.Fatalf("active again: %+v %v", out, err)
 	}
 	c.has(account, "member")
+}
+
+// Somebody the company deleted there is out like somebody it turned off, also where it deletes them long after that, until it
+// names them again, an admin invites them, or the sync is turned off.
+func TestPostgresCompanySignInOfSomebodyDeleted(t *testing.T) {
+	c := newCompany(t).live()
+	c.exec(`UPDATE paperboat.teams SET sso_jit=true WHERE team_id=$1`, c.team)
+	c.ConfigureSCIM("https://api.example.test")
+	f := &scimFixture{t: t, store: c.db, s: c.Service, team: c.team, owner: c.owner, domain: c.domain, x: c.x}
+	var err error
+	if f.server, err = c.SCIMHandler(SCIMLimits{Failures: ratelimit.New(60, 5, 100), Requests: ratelimit.New(60000, 10000, 100), Address: func(*http.Request) string { return "client" }}); err != nil {
+		t.Fatal(err)
+	}
+	made, err := c.CreateSCIMToken(c.ctx, c.owner, c.team)
+	if err != nil {
+		t.Fatal(err)
+	}
+	f.token = made.Token
+
+	email := "gone" + c.x + "@" + c.domain
+	id := f.user(email)
+	f.want(200, "PATCH", "/Users/"+id, patch(`{"op":"replace","value":{"active":false}}`))
+	f.want(200, "PATCH", "/Users/"+id, patch(`{"op":"replace","value":{"userName":"0a21`+email+`","emails":[{"primary":true,"type":"work","value":"0a21`+email+`"}]}}`)) // as Entra renames whom it deletes
+	f.want(204, "DELETE", "/Users/"+id, "")
+	f.want(404, "GET", "/Users/"+id, "")
+	c.person("gone", email)
+	_, err = c.signIn("")
+	c.refused("turned off and deleted, without an account", ErrAccessOff, err)
+	c.is(false, "an account was made", `SELECT EXISTS(SELECT 1 FROM paperboat.users WHERE primary_email=$1)`, email)
+	account := c.account("company_gone_"+c.x, email, true)
+	out := func(when string) {
+		t.Helper()
+		c.has(account, "")
+		if e, err := c.Entrance(c.ctx, c.team, account, ""); err != nil || e.Next != NextAccessOff {
+			t.Fatalf("%s, the page: %+v %v", when, e, err)
+		}
+		c.exec(`INSERT INTO paperboat.team_jit_requests(team_id,account_id) VALUES($1,$2)`, c.team, account)
+		c.refused(when+", a request that waits", ErrAccessOff, c.join(c.ctx, joinRequest{team: c.team, account: account, owner: c.owner}))
+	}
+	comes := func(when string) {
+		t.Helper()
+		if out, err := c.signIn(account); err != nil || out.State != StateSignedIn {
+			t.Fatalf("%s: %+v %v", when, out, err)
+		}
+		c.has(account, "member")
+	}
+	out("turned off and deleted")
+	id = f.user(email)
+	comes("named again")
+	f.want(204, "DELETE", "/Users/"+id, "")
+	out("deleted at once")
+	c.invite(email)
+	comes("invited by hand")
+	if err = c.db.InTx(c.ctx, func(ctx context.Context, tx *db.Tx) error {
+		if err := teams.LockFor(ctx, tx, c.team); err != nil {
+			return err
+		}
+		return teams.RemoveMemberTx(ctx, tx, c.team, account)
+	}); err != nil {
+		t.Fatal(err)
+	}
+	out("removed again")
+	if _, err = c.StopSCIM(c.ctx, c.owner, c.team); err != nil {
+		t.Fatal(err)
+	}
+	comes("the sync is off")
 }
 
 // With "Only people in mapped groups" on, joining on first sign-in takes nobody whom the directory does not want in the team.
@@ -1089,6 +1176,10 @@ func TestPostgresSAMLConnectionNotices(t *testing.T) {
 	sync(first)
 	mails("set up", "It was done on the SAML setup page. If", 1)
 	if err := c.Service.record(c.ctx, c.owner, c.team, "sso.setup_opened", map[string]any{"intent": "sso"}); err != nil {
+		t.Fatal(err)
+	}
+	admin := c.account("company_admin_"+c.x, "admin@"+c.domain, true)
+	if err := c.Service.record(c.ctx, admin, c.team, "sso.setup_opened", map[string]any{"intent": "domain_verification"}); err != nil {
 		t.Fatal(err)
 	}
 	sync(second)

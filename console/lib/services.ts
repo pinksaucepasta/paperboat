@@ -4,6 +4,7 @@ import { infiniteQueryOptions, queryOptions, type QueryClient } from "@tanstack/
 import { allPages, api, apiAction, machineOwner, type Data, type Machine, type Me, type Schemas } from "@/lib/api"
 import { cursorPage, cursorPageSize } from "@/lib/cursor-pages"
 import { queryKeys } from "@/lib/query-keys"
+import { portEntries, type ServicePorts } from "@/lib/service-commands"
 
 /*
  * Services (GET/POST /v1/services): a name on a machine for one of its own ports, a host on its network, or a whole
@@ -306,11 +307,11 @@ export function canonicalPorts(text: string): string | undefined {
 }
 
 /** What is wrong with ports typed to add to a service, or undefined when they can be added (or nothing is typed). */
-export function addPortsProblem(text: string, existing?: string): string | undefined {
+export function addPortsProblem(text: string, existing?: ServicePorts): string | undefined {
   if (!text.trim()) return undefined
   const added = canonicalPorts(text)
   if (!added) return "Use ports from 1 to 65535, like 8096 or 53/udp."
-  const current = existing ? canonicalPorts(existing) : undefined
+  const current = existing?.length ? canonicalPorts(existing.join(",")) : undefined
   if (current && canonicalPorts(`${current},${added}`) === current) return "Already in the list."
   return undefined
 }
@@ -359,8 +360,8 @@ export function defaultName(kind: "host" | "subnet", target: string, hints: stri
 }
 
 /** The TCP ports of a list to choose one from; a range too long to list is left out. */
-export const singlePorts = (ports: string | undefined): number[] =>
-  (ports ? ports.split(",") : []).flatMap((range) => {
+export const singlePorts = (ports: ServicePorts | undefined): number[] =>
+  portEntries(ports).flatMap((range) => {
     const [from, to = from] = range.split("-").map(Number)
     return to - from < 10 ? Array.from({ length: to - from + 1 }, (_, i) => from + i) : []
   })

@@ -85,6 +85,8 @@ func TestConfigStatusNamesTheTeamsRequest(t *testing.T) {
 			{MachineID: "machine1", Alias: "laptop", TeamRequest: &api.ConfigTeamRequest{TeamName: "Acme", RepositoryName: "acme/config"}},
 			{MachineID: "machine3", Alias: "nas", TeamRequest: &api.ConfigTeamRequest{TeamName: "Acme", RepositoryName: "acme/config", Replaces: &api.ConfigSyncSource{Name: "me/dotfiles"}}},
 			{MachineID: "machine4", Alias: "ci", TeamRequest: &api.ConfigTeamRequest{TeamName: "Acme", RepositoryName: "acme/config", Branch: "live", Replaces: &api.ConfigSyncSource{Name: "acme/config", Branch: "main"}}},
+			{MachineID: "machine5", Alias: "box", State: "pending", ErrorCode: "review_required", Review: []api.ConfigSyncPathSummary{{Path: "a"}, {Path: "b"}, {Path: "c"}, {Path: "d"}}},
+			{MachineID: "machine6", Alias: "edited", State: "pending", ErrorCode: "configuration_changed"},
 			{MachineID: "machine2", Alias: "build", TeamFailure: "The repository is not connected."},
 		}})
 	}))
@@ -95,7 +97,8 @@ func TestConfigStatusNamesTheTeamsRequest(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	for _, want := range []string{"Team Acme wants to sync its config here from acme/config.", "`pb config sync apply`", "`pb config unassign laptop`", "from acme/config (live) instead of acme/config (main).", "from acme/config instead of me/dotfiles. Run `pb config sync apply` on this machine to switch, or decline in the console.", "did not start: The repository is not connected."} {
+	for _, want := range []string{"Team Acme wants to sync its config here from acme/config.", "`pb config sync apply`", "`pb config unassign laptop`", "from acme/config (live) instead of acme/config (main).", "from acme/config instead of me/dotfiles. Run `pb config sync apply` on this machine to switch, or decline in the console.", "did not start: The repository is not connected.",
+		"Waiting for your yes: the repository has changes to a, b, c and 1 more. Run `pb config approve box`", "Waiting for your yes: the config sync files changed. Run `pb config sync apply`"} {
 		if !strings.Contains(output, want) {
 			t.Errorf("%q is missing in:\n%s", want, output)
 		}

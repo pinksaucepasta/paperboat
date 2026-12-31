@@ -34,6 +34,7 @@ import {
 import { answerInvitation, changeTeamMachine, roleLabels, type TeamInvitation } from "@/lib/teams"
 import { useTrack } from "@/lib/analytics"
 import { ErrorMessage } from "@/components/error-reference"
+import { useFeature } from "@/lib/features"
 import { useShellState } from "@/lib/use-shell-state"
 
 /**
@@ -52,7 +53,9 @@ export function RequestsMenu() {
   // Once per account: while the vault is open, in a browser that says it can, until it is answered in any browser.
   const [adding, setAdding] = useState(false)
   const support = usePasskeySupport()
-  const offering = useUnlocked() && support === "yes"
+  // A server with its own accounts offers one at the sign-in, which then opens the vault too: never two offers.
+  const own = useFeature("own_accounts")
+  const offering = useUnlocked() && support === "yes" && !own
   const passkeys = useVaultPasskeys(offering).data
   const offered = offering && passkeys?.passkeys.length === 0 && !passkeys.offer_answered
   const counts: Record<RequestKind, number> = {

@@ -9,6 +9,7 @@ import (
 	"net/http"
 	"os"
 	"path/filepath"
+	"slices"
 	"sort"
 	"strings"
 	"testing"
@@ -200,7 +201,7 @@ func TestRecipeApplyPublishesServicesAndOffersExitNode(t *testing.T) {
 	}
 	a := &recipeApplier{statePath: filepath.Join(t.TempDir(), "recipe-apply.json"), machine: func() string { return "runner-7" }, run: run}
 	var r recipe.Recipe
-	if err := json.Unmarshal([]byte(`{"services":[{"target":"192.168.1.20","name":"nas","ports":"22,80"},{"target":"3000","name":"app"}],"exit_node":true}`), &r); err != nil {
+	if err := json.Unmarshal([]byte(`{"services":[{"target":"192.168.1.20","name":"nas","ports":[22,80]},{"target":"3000","name":"app"}],"exit_node":true}`), &r); err != nil {
 		t.Fatal(err)
 	}
 	sections, err := a.apply(context.Background(), 1, r)
@@ -255,6 +256,30 @@ func TestRecipeTunnelNamesDoNotCollide(t *testing.T) {
 	}
 	if len(names) != 3 || !names["runner-7-3000"] || !names["runner-7-8080"] || !names["dash"] {
 		t.Fatalf("names %v", names)
+	}
+}
+
+// Addresses count like ports: two devices with the same port, a port and a socket all get a name of their own, the same
+// in any order.
+func TestRecipeTunnelNamesOfAddresses(t *testing.T) {
+	tunnels := []recipe.Tunnel{{Target: "192.168.1.10:8080"}, {Target: "https://192.168.1.11:8080"}, {Target: "http://nas.example.test:80"}, {Target: "unix:///run/a.sock"}, {Target: "unix:///run/b.sock"}, {Target: "3000", Name: "runner-7-80"}}
+	machine := "runner-7"
+	names := recipeTunnelNames(tunnels, machine)
+	seen := map[string]bool{}
+	for _, name := range names {
+		if seen[name] || !strings.HasPrefix(name, machine) {
+			t.Fatalf("names %v", names)
+		}
+		seen[name] = true
+	}
+	slices.Reverse(tunnels)
+	again := recipeTunnelNames(tunnels, machine)
+	slices.Reverse(again)
+	if !slices.Equal(names, again) {
+		t.Fatalf("the order changes the names: %v, %v", names, again)
+	}
+	if long := recipeTunnelNames(tunnels, strings.Repeat("m", 63)); len(long[1]) != 63 {
+		t.Fatalf("name %q", long[1])
 	}
 }
 

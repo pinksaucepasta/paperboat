@@ -6,18 +6,20 @@ import { Failed } from "@/components/error-reference"
 
 // On its own so that a sign-in page loads these buttons and not the forms of the one-time links.
 
-/** "Continue with …" for each sign-in provider; nothing without any. `start` leaves for the provider's page, `or` says that a password stands above. */
+/** The ways in beside the password: `passkey`'s button and "Continue with …" for each provider; nothing without any. `start` leaves for the provider's page, `or` says that a password stands above. */
 export function ProviderButtons({
   providers,
   start,
+  passkey,
   or,
 }: {
   providers: { provider_id: string; name: string }[]
   start: (id: string) => Promise<void>
+  passkey?: React.ReactNode
   or?: boolean
 }) {
   const leave = useMutation({ mutationFn: start })
-  if (!providers.length) return null
+  if (!providers.length && !passkey) return null
   return (
     <div className="flex flex-col gap-2">
       {or && (
@@ -25,6 +27,7 @@ export function ProviderButtons({
           or
         </div>
       )}
+      {passkey}
       {providers.map((provider) => (
         <Button
           key={provider.provider_id}

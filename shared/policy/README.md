@@ -92,7 +92,7 @@ its creator may do at that moment. No reach: it reaches nothing.
 | `groups` | Team only. `group:<name>` → list of `user:<email>`. A group of the company's provider is not listed here. |
 | `tags` | `tag:<name>` → list of `machine:<alias>`. A machine may carry many tags. In a personal workspace an app (the phone app) is tagged like a machine, by its name, or by its ID when a machine or another app has that name. An app hosts nothing: a rule on the tag gives nothing on it, and no rule may name it. |
 | `rules[]` | `src`, `dst`, exactly one of `allow` / `deny`, optional `ports`, optional `note`. |
-| `config_sync[]` | `dst` (`machine:*`, tags or `added-by:`), `repository` (the name of a connected repository: a team's own, in a personal workspace yours; the saved file keeps its ID, so a rename changes nothing and a disconnected one is never replaced by another of the same name), optional `branch` (default `main`, in a personal workspace the branch the repository is connected with), optional `allow_other_repository` (default true; teams only: false refuses a machine owner's own choice), optional `sync` (teams only, `pull_only`: config sync starts by itself on machines the team owns, and on a member's own machine once that member accepts; it must be a GitHub repository; without it the owner starts it), optional `note`. Picks the config sync repository for those machines; the first matching rule wins, team policies before the personal one. A machine's own choice (`pb config sync apply --repository`, its configuration file, a recipe) comes first, and without `sync` the owner still applies it (`pb config sync apply`), which connects the repository for the owner if needed. A GitHub repository the team connected is read through the team's connection: members need no GitHub, and it is read only. One the team connected by its address is read, and written, with each machine's own credentials. |
+| `config_sync[]` | `dst` (`machine:*`, tags or `added-by:`), `repository` (the name of a connected repository: a team's own, in a personal workspace yours; the saved file keeps its ID, so a rename changes nothing and a disconnected one is never replaced by another of the same name), optional `branch` (default `main`, in a personal workspace the branch the repository is connected with), optional `allow_other_repository` (default true; teams only: false refuses a machine owner's own choice), optional `start` (teams only, `automatic`: config sync starts by itself on machines the team owns, and on a member's own machine once that member accepts; it must be a GitHub repository; without it the owner starts it), optional `note`. Picks the config sync repository for those machines; the first matching rule wins (each target has one rule), team policies before the personal one. A machine's own choice (`pb config sync apply --repository`, its configuration file, a recipe's `config`) comes first unless `allow_other_repository` is false, and without `start` the owner still applies it (`pb config sync apply`), which connects the repository for the owner if needed. A GitHub repository the team connected is read through the team's connection: members need no GitHub, and it is read only. One the team connected by its address is read, and written, with each machine's own credentials. |
 | `tests[]` | `src` (one `user:<email>`), `dst` (one machine, tunnel, `service:<machine>/<name>`, `service:<machine>/<network>/<IP or range>` or `env:team`), `allow` and/or `deny` lists of actions; `private_access:<port>` checks one port. A failing test stops the save. |
 
 Names after `group:` and `tag:` use lowercase letters, digits, `.`, `_` and `-` (up to 63).
@@ -106,8 +106,10 @@ people in the team count. Such a change counts at once, also for open connection
   version) and another group that gets the old name gets none of them. Groups at sign-in have only their name.
 - Groups at sign-in are those of the person's last company sign-in. They stay when that sign-in is disconnected or the team sets up
   another provider, until the person signs in there. If the provider leaves somebody's groups out (Entra ID does for people in
-  very many groups; set it to send only the groups assigned to the application), their last known groups stay, and without any a
-  deny with a group at sign-in in `src` is about them too.
+  very many groups; set it to send only the groups assigned to the application), no allow with a group at sign-in is
+  about them any more, and every deny with one is. A provider that does not answer for a moment changes nothing.
+- Whoever never signed in at the company, or not since a group is mapped or named here, is in none until they do; saving such a file, the console and
+  `pb policy set` name them.
 - When the provider has the group no more, or the sync is turned off, an allow gives nobody anything and a deny goes on for the
   people who were last in it. The owner and the admins are told, and saving the file names the group until it is taken out.
 - They are told too when nobody is left in a group that a deny is about.
@@ -220,7 +222,8 @@ are sorted by path, so the same file always gives the same list.
 | `unknown_target` | a test's `dst` is not in this workspace, or a `config_sync` target is not `machine:*`, a defined tag or an `added-by:` target |
 | `unknown_repository` | a `config_sync` repository is not the name of a connected one: connect it first, or write the whole name when two match |
 | `invalid_branch` | a `config_sync` branch is not a Git branch name |
-| `invalid_sync` | a `config_sync` rule's `sync` is not `pull_only`, or its repository is not a GitHub repository the team connected |
+| `duplicate_target` | two `config_sync` rules name the same target; the message names both lines |
+| `invalid_start` | a `config_sync` rule's `start` is not `automatic`, or its repository is not a GitHub repository the team connected |
 | `test_failed` | a test's expectation does not hold; the message says what the policy decides and why |
 
 ## HTTP API
@@ -341,6 +344,8 @@ APIToken {id, name, workspace, created_by ("user:<email>"), created_at, expires_
   the sealed vault holds the key of the team's ENV, and only the ENV password opens it.
 - A new computer set up with a team's token (`POST /v1/machines/setup`, or an install command made with it) belongs to the team, like one moved there in the
   console: only the token of an owner or admin adds one (403 `forbidden`).
+- A machine that its person only shares with the team stays theirs: a team's token does not set it up again or sign in as
+  it. A machine that leaves the team is out of reach of the token's sessions, also of the one that set it up.
 - A `service:` entry of a scope opens exactly that service: a host's or subnet's addresses, or, for a published
   port, that port of its machine and nothing else there.
 - Scoped tokens: a request made with a scoped token (directly, or through a pb session made from

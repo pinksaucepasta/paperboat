@@ -37,7 +37,7 @@ export function OneTimeLink<T>({
 }: {
   Card: Card
   send: Send
-  onUsed: (result: T) => void
+  onUsed: (result: T, link: LinkInfo) => void
   /** The heading and the button of a link. */
   says: (link: LinkInfo) => { title: string; action: string; pending: string }
   nameField: { maxLength: number; autoFocus?: boolean }
@@ -59,7 +59,7 @@ export function OneTimeLink<T>({
         ...(link.data?.needs_name && { name: name.trim() }),
         ...(link.data?.needs_password && { password }),
       }),
-    onSuccess: onUsed,
+    onSuccess: (result) => onUsed(result, link.data!),
   })
   if (token === "" || link.isError)
     return (

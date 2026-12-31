@@ -93,6 +93,10 @@ func onlyMissingTx(ctx context.Context, tx *db.Tx, team, usedSQL string) error {
 	if setupOf(ctx) == nil {
 		return nil
 	}
+	return missingTx(ctx, tx, team, usedSQL)
+}
+
+func missingTx(ctx context.Context, tx *db.Tx, team, usedSQL string) error {
 	var used bool
 	// Rules of the access policy that name the company's groups wait for the groups of the company they meant.
 	err := tx.QueryRow(ctx, `SELECT `+usedSQL+` OR EXISTS(SELECT 1 FROM workspace_policies WHERE team_id=$1 AND source LIKE '%group:#%')`, team).Scan(&used)
@@ -145,6 +149,10 @@ func (s *Service) CreateSetupLink(ctx context.Context, account, team, address st
 		}
 		if !t.paid {
 			return ErrNeedsPlan
+		}
+		// No link that could set up nothing: neither the sign-in nor the directory.
+		if err = missingTx(ctx, tx, team, `(`+signInUsedSQL+`) AND (`+directoryUsedSQL+`)`); err != nil {
+			return err
 		}
 		var soon bool
 		if err = tx.QueryRow(ctx, `SELECT EXISTS(SELECT 1 FROM team_setup_links WHERE team_id=$1 AND created_at>now()-make_interval(secs=>$2))`, team, setupLinkCooldown.Seconds()).Scan(&soon); err != nil {

@@ -21,6 +21,8 @@ import (
 	"github.com/pinksaucepasta/paperboat/shared/lazyre"
 	"github.com/pinksaucepasta/paperboat/shared/machineservices"
 	"github.com/pinksaucepasta/paperboat/shared/policy"
+	"github.com/pinksaucepasta/paperboat/shared/tlscertwire"
+	"github.com/pinksaucepasta/paperboat/shared/tunnelrouterules"
 	"github.com/pinksaucepasta/paperboat/shared/viewerallow"
 )
 
@@ -223,16 +225,28 @@ func (c *checker) tunnel(path []string, t map[string]any) Tunnel {
 	if x.Access != "" && !slices.Contains(accessModes, x.Access) {
 		c.at(append(path, "access"), true, "access is \"public\" (anyone with the link), \"team\" or \"private\", not %q.", x.Access)
 	}
+	access := x.Access
 	c.people(path, t, &x)
 	x.Subdomain = c.str(t, path, "subdomain")
 	switch {
 	case x.Subdomain == "":
 	case !subdomainPattern.MatchString(x.Subdomain):
 		c.at(append(path, "subdomain"), true, "a subdomain is 3 to 63 lowercase letters, digits and -, not starting or ending with -.")
-	case !x.Web():
-		c.at(append(path, "subdomain"), false, "subdomain is for a web tunnel; a TCP or UDP tunnel is at its region's address and port.")
 	}
 	x.Domain, x.HostHeader = c.str(t, path, "domain"), c.str(t, path, "host_header")
+	if x.Domain != "" {
+		host, _, err := tlscertwire.NormalizeHostname(x.Domain)
+		if err != nil {
+			c.at(append(path, "domain"), true, "domain is a full host name, such as app.example.com.")
+		}
+		x.Domain = host
+	}
+	if validTunnelTarget(x.Target) {
+		choice, why := tunnelrouterules.NewTunnel{Scheme: x.scheme(), Access: access, People: len(x.Allow) > 0, Subdomain: x.Subdomain != "", Domain: t["domain"] != nil, HostHeader: x.HostHeader}.Problem()
+		if choice != "" {
+			c.at(append(path, choice), false, "%s.", why)
+		}
+	}
 	x.TTL, _ = c.duration(t, path, "ttl", `"2h" or "7d" (1m to 365d)`, time.Minute, MaxLifetime)
 	return x
 }
@@ -248,8 +262,6 @@ func (c *checker) people(path []string, t map[string]any, x *Tunnel) {
 	switch x.Allow, err = viewerallow.Canonical(list); {
 	case err != nil:
 		c.at(at, true, "allow is a list of email addresses and *@domain entries: %s.", strings.TrimPrefix(err.Error(), viewerallow.ErrInvalid.Error()+": "))
-	case !x.Web():
-		c.at(at, false, "allow is for a web tunnel; nobody signs in at a TCP or UDP tunnel.")
 	case x.Access != "" && x.Access != policy.AccessPrivate:
 		c.at(at, false, "allow names the people of a private tunnel: write \"access\": \"private\", or leave access out.")
 	}
@@ -279,7 +291,7 @@ func validTunnelTarget(target string) bool {
 // name filled in: a recipe that parses publishes on every machine.
 func (c *checker) service(path []string, t map[string]any) Service {
 	c.unknown(path, t, serviceKeys)
-	x := Service{Target: c.str(t, path, "target"), Name: c.str(t, path, "name"), Ports: c.str(t, path, "ports")}
+	x := Service{Target: c.str(t, path, "target"), Name: c.str(t, path, "name")}
 	if _, ok := t["target"]; !ok {
 		c.at(path, false, "a service needs \"target\": a port, a LAN address or name, or a LAN range, like \"target\": \"192.168.1.10\".")
 		return x
@@ -295,10 +307,10 @@ func (c *checker) service(path []string, t map[string]any) Service {
 	}
 	if kind != machineservices.KindPort {
 		x.Target = target
-		if x.Ports, err = machineservices.CanonicalPorts(x.Ports); err != nil {
-			c.at(append(path, "ports"), true, "ports are ports and ranges like \"22,80,8000-8100,53/udp\" (at most 128 ranges and 1024 ports); there is no \"all\".")
+		if ports, ok := t["ports"]; ok && !readPorts(ports, &x.Ports) {
+			c.at(append(path, "ports"), true, "ports is a list of ports and ranges, like \"ports\": [22, 80, \"8000-8100\", \"53/udp\"] (at most 128 ranges and 1024 ports); there is no \"all\".")
 		}
-	} else if x.Ports != "" {
+	} else if t["ports"] != nil {
 		c.at(append(path, "ports"), true, "ports apply to a LAN host or range; a port service has no ports.")
 	}
 	if x.Name == "" {
@@ -311,6 +323,16 @@ func (c *checker) service(path []string, t map[string]any) Service {
 		c.at(append(path, "name"), true, "a service name is one lowercase DNS label that is not a number: letters, digits and -, at most 63.")
 	}
 	return x
+}
+
+func readPorts(v any, into *machineservices.PortList) bool {
+	raw, _ := json.Marshal(v)
+	if json.Unmarshal(raw, into) != nil {
+		return false
+	}
+	ports, err := machineservices.CanonicalPorts(string(*into))
+	*into = machineservices.PortList(ports)
+	return err == nil && ports != ""
 }
 
 // unknown reports keys outside known, suggesting the closest one.

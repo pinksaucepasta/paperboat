@@ -322,7 +322,7 @@ def write_machine_file(repository, local, automatic='true'):
     MACHINE_FILE.parent.mkdir(parents=True, exist_ok=True)
     # json.dumps escapes a Windows path's backslashes
     MACHINE_FILE.write_text(json.dumps({
-        'version': 1, 'enabled': True, 'automatic_updates': automatic == 'true', 'mode': 'bidirectional',
+        'automatic_updates': automatic == 'true', 'mode': 'bidirectional',
         'pull': {'repository': repository}, 'push': {'repository': repository},
         'paths': {'cfg/value.txt': {'local_path': str(local), 'kind': 'file'}}}))
     private(MACHINE_FILE)
