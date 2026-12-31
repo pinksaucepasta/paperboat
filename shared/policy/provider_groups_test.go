@@ -180,3 +180,22 @@ func TestProviderGroupNameWithHash(t *testing.T) {
 		t.Error("the group gives nothing")
 	}
 }
+
+// Whose groups the provider left out is denied what a group at sign-in is denied, and allowed nothing.
+func TestProviderGroupsUnlisted(t *testing.T) {
+	inv := company()
+	inv.ProviderGroups = append(inv.ProviderGroups, ProviderGroup{ID: "in:interns", Name: "interns", Accounts: []string{"cy"}})
+	inv.Unlisted = []string{"bo"}
+	of := func(gs []Grant, account string) bool {
+		return slices.ContainsFunc(gs, func(g Grant) bool { return g.Account == account })
+	}
+	for group, counts := range map[string]bool{"interns": true, "it-ops": false} {
+		c := mustCompile(t, `{"rules":[{"src":["group:`+group+`@acme.test"],"dst":["machine:db1"],"deny":["files"]},{"src":["group:`+group+`@acme.test"],"dst":["machine:db1"],"allow":["exec"]}]}`, inv)
+		s := c.Store()
+		denied := slices.ContainsFunc(s.Rows, func(r Row) bool { return r.Deny && r.SubjectID == UnlistedGroup })
+		allowed := slices.ContainsFunc(s.Rows, func(r Row) bool { return !r.Deny && r.SubjectID == UnlistedGroup })
+		if of(c.Denies, "bo") != counts || of(c.Allows, "bo") || !of(c.Denies, "cy") || denied != counts || allowed || slices.Equal(s.Groups[UnlistedGroup], []string{"bo"}) != counts {
+			t.Errorf("%s: denies %v, allows %v, stored %+v", group, c.Denies, c.Allows, s)
+		}
+	}
+}

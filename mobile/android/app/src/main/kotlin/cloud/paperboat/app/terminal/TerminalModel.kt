@@ -137,11 +137,13 @@ class TerminalModel internal constructor(val handle: String) {
     viewOwner = null
     onChanged = null
     onScreen = false
+    sink?.visible(false)
   }
 
   /** The attached view is in front of the person (its window has focus), or not: only then is a bell already seen. */
   internal fun showing(owner: Any, on: Boolean) {
     if (viewOwner !== owner) return
+    if (onScreen != on) sink?.visible(on)
     onScreen = on
     if (on) TerminalAlerts.clear(handle)
   }

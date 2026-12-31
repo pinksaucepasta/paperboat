@@ -40,7 +40,18 @@ export async function startCompany(entrance: Entrance, account: "this" | "work",
     ...(invitation && { invitation }),
   })
   const page = providerPage(url)
+  rememberSetup(false)
   if (after) sessionStorage.setItem(afterKey(team), after)
   else sessionStorage.removeItem(afterKey(team))
   window.location.assign(page)
 }
+
+/** The page of a team's setup link, with its first parameter. */
+export const setupPage = "/setup?link=open"
+const setupTest = "pb-setup-test"
+/** Notes for the way back from the company whether the test began on the setup page. */
+export function rememberSetup(on: boolean) {
+  if (on) sessionStorage.setItem(setupTest, "1")
+  else sessionStorage.removeItem(setupTest)
+}
+export const testedFromSetup = () => typeof window !== "undefined" && sessionStorage.getItem(setupTest) === "1"

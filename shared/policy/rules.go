@@ -80,7 +80,11 @@ func ruleSubjects(c *collector, x *index, groups map[string][]string, p string, 
 				add(a)
 			}
 		case kind == "group":
-			for _, a := range groupMembers(c, x, groups, ep, e, deny) {
+			accounts := groupMembers(c, x, groups, ep, e, deny)
+			if deny && x.countsUnlisted(e) {
+				accounts = slices.Concat(accounts, x.inv.Unlisted)
+			}
+			for _, a := range accounts {
 				if _, here := x.byAccount[a]; here { // the inventory may leave out who differs from another only by name
 					add(a)
 				}

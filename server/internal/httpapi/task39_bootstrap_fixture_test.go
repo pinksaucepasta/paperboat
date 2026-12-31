@@ -167,7 +167,7 @@ func TestTask39ServeAuthenticatedEnrollment(t *testing.T) {
 		}
 		// An authenticated account issues the one-shot token through the same
 		// service used by the already-tested HTTP enrollment endpoint.
-		started, err := machines.StartEnrollment(ctx, account, "bootstrap_"+name)
+		started, err := machines.StartEnrollmentWithOptions(ctx, account, "bootstrap_"+name, usermachines.EnrollmentOptions{Origin: auth.ByPerson()})
 		if err != nil {
 			t.Fatal(err)
 		}

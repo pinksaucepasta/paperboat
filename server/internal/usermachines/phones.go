@@ -50,6 +50,8 @@ type PhoneDevice struct {
 	AppVersion string `json:"app_version,omitempty"`
 	// PushAddress is where the server wakes the closed app (phonewake); only reported, never shown.
 	PushAddress string `json:"push_address,omitempty"`
+	// TerminalNotices is whether its person wants to be told when a terminal needs them; left out, it stays.
+	TerminalNotices *bool `json:"terminal_notices,omitempty"`
 	// Offline is the app's goodbye (PhoneGoodbye): it carries nothing else.
 	Offline bool `json:"offline,omitempty"`
 }
@@ -198,9 +200,9 @@ func (s *Service) SetPhoneDevice(ctx context.Context, userID, session, machineID
 	}
 	var wake bool // a new address while files wait for it
 	err := s.db.SQL().QueryRowContext(ctx, `WITH was AS (SELECT id,push_address FROM phones WHERE id IN (SELECT p.id FROM`+signedInPhone+`WHERE p.id=$1 AND p.user_id=$2 AND s.id=$6) FOR UPDATE)
- UPDATE phones SET model=nullif($3,''),os_version=nullif($4,''),app_version=nullif($5,''),push_address=coalesce(nullif($7,''),phones.push_address) FROM was WHERE phones.id=was.id
+ UPDATE phones SET model=nullif($3,''),os_version=nullif($4,''),app_version=nullif($5,''),push_address=coalesce(nullif($7,''),phones.push_address),terminal_notices=coalesce($8,phones.terminal_notices) FROM was WHERE phones.id=was.id
  RETURNING $7<>'' AND was.push_address IS DISTINCT FROM $7 AND EXISTS(SELECT 1 FROM phone_deliveries d WHERE d.phone_id=was.id AND d.kept_at IS NOT NULL AND d.expires_at>now())`,
-		machineID, userID, device.Model, device.OSVersion, device.AppVersion, session, device.PushAddress).Scan(&wake)
+		machineID, userID, device.Model, device.OSVersion, device.AppVersion, session, device.PushAddress, device.TerminalNotices).Scan(&wake)
 	if errors.Is(err, sql.ErrNoRows) {
 		return ErrNotFound
 	}

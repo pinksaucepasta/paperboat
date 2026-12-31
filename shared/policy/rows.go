@@ -2,6 +2,7 @@ package policy
 
 import (
 	"maps"
+	"slices"
 	"sort"
 	"strings"
 )
@@ -54,19 +55,27 @@ func symbolicRows(x *index, idx int, r Rule) []Row {
 	if r.Ports != nil {
 		ports = mergePorts(r.Ports)
 	}
-	var out []Row
+	type subject struct{ kind, id string }
+	var subjects []subject
 	for _, s := range r.Src {
 		if !deny && x.goneGroup(s) {
 			continue
 		}
-		sk, sid := symbolicSubject(x, s)
+		kind, id := symbolicSubject(x, s)
+		subjects = append(subjects, subject{kind, id})
+	}
+	if deny && slices.ContainsFunc(r.Src, x.countsUnlisted) {
+		subjects = append(subjects, subject{"group", UnlistedGroup})
+	}
+	var out []Row
+	for _, s := range subjects {
 		for _, d := range r.Dst {
 			if !deny && x.goneGroup(d) {
 				continue
 			}
 			tk, tid, within := symbolicTarget(x, d)
 			for _, a := range actions {
-				row := Row{Rule: idx, Deny: deny, SubjectKind: sk, SubjectID: sid, TargetKind: tk, TargetID: tid, TargetRange: within, Action: a, Ports: allPorts}
+				row := Row{Rule: idx, Deny: deny, SubjectKind: s.kind, SubjectID: s.id, TargetKind: tk, TargetID: tid, TargetRange: within, Action: a, Ports: allPorts}
 				if a == ActionPrivateAccess {
 					row.Ports = ports
 				}

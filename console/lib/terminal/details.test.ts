@@ -67,3 +67,13 @@ test("a terminal is called what it shows, unless a person named it", () => {
   )
   expect(terminalLabel({ name: "calm-amber-harbor" }, null)).toBe("calm-amber-harbor")
 })
+
+test("what a program says about its work is one of four words, and its message clean text", () => {
+  expect(detailsOf({ status: { state: "needs_you", message: "Run\u202e it?\u0007" } }).status).toEqual({
+    state: "needs_you",
+    message: "Run it?",
+  })
+  expect(detailsOf({ status: { state: "done" } }).status).toEqual({ state: "done", message: "" })
+  for (const status of [undefined, null, "done", { state: "toString" }, { state: 1 }])
+    expect(detailsOf({ status })).not.toHaveProperty("status")
+})

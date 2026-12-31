@@ -7843,6 +7843,30 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/v1/teams/{team_id}/identity/setup-link": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Make a setup link
+         * @description For somebody at the company who has no account. It replaces the one before, works for 7 days and is in this answer only; email, when not empty, gets it too. 409 setup_link_soon within a minute of the last one, sso_needs_plan.
+         */
+        post: operations["team_identity_setup_link"];
+        /**
+         * Cancel the setup link
+         * @description It ends at once, in every browser it is open in.
+         */
+        delete: operations["team_identity_setup_link_cancel"];
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/v1/teams/{team_id}/identity/portal": {
         parameters: {
             query?: never;
@@ -10663,7 +10687,7 @@ export interface paths {
         get: operations["get_v1_me_bucket"];
         /**
          * Set your own bucket
-         * @description Checked with a probe object first, as a team's.
+         * @description Checked with a probe object first, as a team's. 403 confirm_email_first: a company's sign-in made this account and its person has not signed in to it on the usual page yet; details.email is the address and details.console_url the sign-in.
          */
         put: operations["put_v1_me_bucket"];
         post?: never;
@@ -10800,7 +10824,7 @@ export interface paths {
         put?: never;
         /**
          * Make a code that adds your server to another workspace
-         * @description One use, 15 minutes.
+         * @description One use, 15 minutes. 403 confirm_email_first: a company's sign-in made this account and its person has not signed in to it on the usual page yet; details.email is the address and details.console_url the sign-in.
          */
         post: operations["post_v1_selfhost_servers_serverid_share_code"];
         delete?: never;
@@ -10840,7 +10864,7 @@ export interface paths {
         put?: never;
         /**
          * Add a server with a code
-         * @description The workspace has the server from now on, like everyone else who has it, under a name of its own, in a region of its own and under a node ID of its own there. Error codes: share_code_invalid, already_shared, region_not_found, server_exists, invalid_request.
+         * @description The workspace has the server from now on, like everyone else who has it, under a name of its own, in a region of its own and under a node ID of its own there. Error codes: share_code_invalid, already_shared, region_not_found, server_exists, invalid_request. 403 confirm_email_first: a company's sign-in made this account and its person has not signed in to it on the usual page yet; details.email is the address and details.console_url the sign-in.
          */
         post: operations["post_v1_selfhost_shared_servers"];
         delete?: never;
@@ -11426,7 +11450,7 @@ export interface paths {
         put?: never;
         /**
          * Make the install command for a new server
-         * @description The command installs pbh and adds the server to the region. It carries a token for one server that is good for one hour; only its hash is stored, so the command cannot be read again.
+         * @description The command installs pbh and adds the server to the region. It carries a token for one server that is good for one hour; only its hash is stored, so the command cannot be read again. 403 confirm_email_first: a company's sign-in made this account and its person has not signed in to it on the usual page yet; details.email is the address and details.console_url the sign-in.
          */
         post: operations["post_v1_selfhost_joins"];
         delete?: never;
@@ -12135,6 +12159,210 @@ export interface paths {
          * @description signed_in: the browser is signed in and the team counts the sign-in. joining: the person's seat is being bought, and the team appears in a moment. tested: an admin's test went through and the settings are in use now. Error codes: company_sign_in_expired, company_provider_refused, company_no_email, company_not_company_address, company_domain_lapsed, company_no_access, company_access_off, company_work_only, company_account_first (details.email: that account), company_connected_elsewhere, company_other_user, account_exists.
          */
         post: operations["post_v1_auth_teams_team_id_callback"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/v1/setup-link": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * The team of an open setup link
+         * @description With the cookie that opening the link gave. 410 setup_link_ended once the link is over.
+         */
+        get: operations["setup_link"];
+        put?: never;
+        /**
+         * Open a setup link
+         * @description Trades the link's token for a cookie that opens the setup-link routes only. From the console's origin. 410 setup_link_ended.
+         */
+        post: operations["setup_link_open"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/v1/setup-link/finish": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Finish the setup
+         * @description Ends the link and tells the team's owner and admins. 409 setup_not_done while nothing is connected, 410 setup_link_ended.
+         */
+        post: operations["setup_link_finish"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/v1/setup-link/identity": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Company settings of a setup link
+         * @description Without people, rules and roles. 410 setup_link_ended once the link is over.
+         */
+        get: operations["setup_link_identity"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/v1/setup-link/identity/portal": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Open the SAML setup
+         * @description 409 setup_link_owner_only while SAML is connected. 410 setup_link_ended once the link is over.
+         */
+        post: operations["setup_link_portal"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/v1/setup-link/identity/oidc": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        /**
+         * Save the provider
+         * @description Nothing changes for members before a test sign-in. 410 setup_link_ended once the link is over. 409 setup_link_owner_only for what the team already uses.
+         */
+        put: operations["setup_link_oidc"];
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/v1/setup-link/identity/oidc/test": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Start a test sign-in
+         * @description It counts as a sign-in of nobody. 410 setup_link_ended once the link is over.
+         */
+        post: operations["setup_link_oidc_test"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/v1/setup-link/identity/domains": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Add a company domain
+         * @description The answer names the TXT record that proves it. 410 setup_link_ended once the link is over. 409 setup_link_owner_only for what the team already uses.
+         */
+        post: operations["setup_link_domain_add"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/v1/setup-link/identity/domains/{domain}/verify": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Check a company domain
+         * @description Looks for the TXT record. 410 setup_link_ended once the link is over. 409 setup_link_owner_only for what the team already uses.
+         */
+        post: operations["setup_link_domain_verify"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/v1/setup-link/identity/google": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        /**
+         * Save a Google key
+         * @description Turns on reading people and groups from Google. 410 setup_link_ended once the link is over. 409 setup_link_owner_only for what the team already uses.
+         */
+        put: operations["setup_link_google"];
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/v1/setup-link/identity/scim/tokens": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Make a SCIM token
+         * @description The token is in this answer only. 410 setup_link_ended once the link is over. 409 setup_link_owner_only for what the team already uses.
+         */
+        post: operations["setup_link_scim_token"];
         delete?: never;
         options?: never;
         head?: never;
@@ -14129,6 +14357,11 @@ export interface components {
                 generation: number;
                 /** @description Somebody is attached. Who it is stays on the machine. */
                 in_use: boolean;
+                /**
+                 * @description The terminal's owner is to be told on their phone that a program needs them, or that its long work is over. Left out, neither. What the program says stays on the machine.
+                 * @enum {unknown}
+                 */
+                attention?: "needs_you" | "done";
             }[];
         };
         /** @description Join-only metadata; it cannot be mixed with presence, diagnostics, availability, relay, update, lazy-runtime, machine-capability, or ENV observations. */
@@ -15543,7 +15776,7 @@ export interface components {
             phrase: string;
             actor: {
                 /** @enum {string} */
-                kind: "user" | "api_token" | "recipe" | "agent" | "directory" | "operator" | "machine" | "system" | "deleted_user";
+                kind: "user" | "api_token" | "setup_link" | "recipe" | "agent" | "directory" | "operator" | "machine" | "system" | "deleted_user";
                 id: string;
                 email?: string;
                 /** @description The recipe a machine acted through; kind is recipe. */
@@ -16698,7 +16931,7 @@ export interface components {
             phrase: string;
             actor: {
                 /** @enum {string} */
-                kind: "user" | "api_token" | "recipe" | "agent" | "directory" | "operator" | "machine" | "system" | "deleted_user";
+                kind: "user" | "api_token" | "setup_link" | "recipe" | "agent" | "directory" | "operator" | "machine" | "system" | "deleted_user";
                 id: string;
                 email?: string;
                 /** @description The recipe a machine acted through; kind is recipe. */
@@ -17008,6 +17241,14 @@ export interface components {
             /** @description The team is on a paid Team plan, which company sign-in with OpenID Connect and directory sync are part of. */
             paid: boolean;
             saml_addon: boolean;
+            /** @description The link that somebody at the company sets this up with, null without one that works. */
+            setup_link: {
+                made_by: string;
+                /** Format: date-time */
+                expires_at: string;
+                /** Format: date-time */
+                opened_at: string | null;
+            } | null;
         } & {
             [key: string]: unknown;
         };
@@ -26937,6 +27178,8 @@ export interface operations {
                     app_version?: string;
                     /** @description Where the server wakes this app when files wait and it is closed: the Web Push address Google Play services gave the app for push_public_key (GET /v1/client-configuration). It starts with https://fcm.googleapis.com/fcm/send/. Left out, the one reported before stays. */
                     push_address?: string;
+                    /** @description Whether the server wakes this phone when a terminal needs its person or finishes long work. Left out, it stays; true at first. */
+                    terminal_notices?: boolean;
                     /** @description The app's goodbye, sent alone: it left the screen with its VPN off. The machine reads offline a few seconds later unless its account events wait comes back. */
                     offline?: boolean;
                 };
@@ -26972,6 +27215,19 @@ export interface operations {
                 content: {
                     "application/json": {
                         data: {
+                            /** @description The person's own terminals that need them or finished long work, newest first; none when the phone wants no terminal notices. The phone asks their machines for the words. */
+                            terminals: {
+                                /** @description The terminal's workspace: personal or a team. */
+                                workspace: string;
+                                id: string;
+                                name: string;
+                                machine_id: string;
+                                machine_name: string;
+                                /** @enum {unknown} */
+                                state: "needs_you" | "done";
+                                /** Format: date-time */
+                                since: string;
+                            }[];
                             /** @description The server wakes closed apps but has no address for this one: the app registers with the push service again, as a new address. */
                             push_address_missing?: boolean;
                             deliveries: {
@@ -38394,6 +38650,76 @@ export interface operations {
             404: components["responses"]["Error"];
         };
     };
+    team_identity_setup_link: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                team_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": {
+                    email: string;
+                };
+            };
+        };
+        responses: {
+            /** @description Result. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": {
+                        data: {
+                            /** Format: uri */
+                            url: string;
+                            status: components["schemas"]["TeamIdentityStatus"];
+                        };
+                    };
+                };
+            };
+            400: components["responses"]["Error"];
+            401: components["responses"]["Error"];
+            403: components["responses"]["Error"];
+            404: components["responses"]["Error"];
+            409: components["responses"]["Error"];
+            503: components["responses"]["Error"];
+        };
+    };
+    team_identity_setup_link_cancel: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                team_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Result. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": {
+                        data: components["schemas"]["TeamIdentityStatus"];
+                    };
+                };
+            };
+            400: components["responses"]["Error"];
+            401: components["responses"]["Error"];
+            403: components["responses"]["Error"];
+            404: components["responses"]["Error"];
+            409: components["responses"]["Error"];
+            503: components["responses"]["Error"];
+        };
+    };
     team_identity_portal: {
         parameters: {
             query?: never;
@@ -48897,6 +49223,396 @@ export interface operations {
             403: components["responses"]["Error"];
             404: components["responses"]["Error"];
             409: components["responses"]["Error"];
+            429: components["responses"]["Error"];
+            503: components["responses"]["Error"];
+        };
+    };
+    setup_link: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Result. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": {
+                        data: {
+                            team: string;
+                            team_id: string;
+                            /** Format: date-time */
+                            expires_at: string;
+                        };
+                    };
+                };
+            };
+            400: components["responses"]["Error"];
+            403: components["responses"]["Error"];
+            409: components["responses"]["Error"];
+            410: components["responses"]["Error"];
+            429: components["responses"]["Error"];
+            503: components["responses"]["Error"];
+        };
+    };
+    setup_link_open: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": {
+                    token: string;
+                };
+            };
+        };
+        responses: {
+            /** @description Result. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": {
+                        data: {
+                            team: string;
+                            team_id: string;
+                            /** Format: date-time */
+                            expires_at: string;
+                        };
+                    };
+                };
+            };
+            400: components["responses"]["Error"];
+            403: components["responses"]["Error"];
+            409: components["responses"]["Error"];
+            410: components["responses"]["Error"];
+            429: components["responses"]["Error"];
+            503: components["responses"]["Error"];
+        };
+    };
+    setup_link_finish: {
+        parameters: {
+            query: {
+                /** @description The team the page shows. 409 setup_link_other_team when this browser opened another team's link since. */
+                team: string;
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description The link is over. */
+            204: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            400: components["responses"]["Error"];
+            403: components["responses"]["Error"];
+            409: components["responses"]["Error"];
+            410: components["responses"]["Error"];
+            429: components["responses"]["Error"];
+            503: components["responses"]["Error"];
+        };
+    };
+    setup_link_identity: {
+        parameters: {
+            query: {
+                /** @description The team the page shows. 409 setup_link_other_team when this browser opened another team's link since. */
+                team: string;
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Result. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": {
+                        data: components["schemas"]["TeamIdentityStatus"];
+                    };
+                };
+            };
+            400: components["responses"]["Error"];
+            403: components["responses"]["Error"];
+            409: components["responses"]["Error"];
+            410: components["responses"]["Error"];
+            429: components["responses"]["Error"];
+            503: components["responses"]["Error"];
+        };
+    };
+    setup_link_portal: {
+        parameters: {
+            query: {
+                /** @description The team the page shows. 409 setup_link_other_team when this browser opened another team's link since. */
+                team: string;
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": {
+                    /** @enum {string} */
+                    intent: "domain_verification" | "sso";
+                };
+            };
+        };
+        responses: {
+            /** @description Result. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": {
+                        data: {
+                            /** Format: uri */
+                            url: string;
+                        };
+                    };
+                };
+            };
+            400: components["responses"]["Error"];
+            403: components["responses"]["Error"];
+            409: components["responses"]["Error"];
+            410: components["responses"]["Error"];
+            429: components["responses"]["Error"];
+            503: components["responses"]["Error"];
+        };
+    };
+    setup_link_oidc: {
+        parameters: {
+            query: {
+                /** @description The team the page shows. 409 setup_link_other_team when this browser opened another team's link since. */
+                team: string;
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": {
+                    /** @enum {string} */
+                    kind: "okta" | "microsoft" | "google" | "other";
+                    address?: string;
+                    client_id: string;
+                    client_secret?: string;
+                };
+            };
+        };
+        responses: {
+            /** @description Result. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": {
+                        data: components["schemas"]["TeamIdentityStatus"];
+                    };
+                };
+            };
+            400: components["responses"]["Error"];
+            403: components["responses"]["Error"];
+            409: components["responses"]["Error"];
+            410: components["responses"]["Error"];
+            429: components["responses"]["Error"];
+            503: components["responses"]["Error"];
+        };
+    };
+    setup_link_oidc_test: {
+        parameters: {
+            query: {
+                /** @description The team the page shows. 409 setup_link_other_team when this browser opened another team's link since. */
+                team: string;
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Result. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": {
+                        data: {
+                            /** Format: uri */
+                            url: string;
+                        };
+                    };
+                };
+            };
+            400: components["responses"]["Error"];
+            403: components["responses"]["Error"];
+            409: components["responses"]["Error"];
+            410: components["responses"]["Error"];
+            429: components["responses"]["Error"];
+            503: components["responses"]["Error"];
+        };
+    };
+    setup_link_domain_add: {
+        parameters: {
+            query: {
+                /** @description The team the page shows. 409 setup_link_other_team when this browser opened another team's link since. */
+                team: string;
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": {
+                    domain: string;
+                };
+            };
+        };
+        responses: {
+            /** @description Result. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": {
+                        data: components["schemas"]["TeamIdentityStatus"];
+                    };
+                };
+            };
+            400: components["responses"]["Error"];
+            403: components["responses"]["Error"];
+            409: components["responses"]["Error"];
+            410: components["responses"]["Error"];
+            429: components["responses"]["Error"];
+            503: components["responses"]["Error"];
+        };
+    };
+    setup_link_domain_verify: {
+        parameters: {
+            query: {
+                /** @description The team the page shows. 409 setup_link_other_team when this browser opened another team's link since. */
+                team: string;
+            };
+            header?: never;
+            path: {
+                domain: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Result. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": {
+                        data: components["schemas"]["TeamIdentityStatus"];
+                    };
+                };
+            };
+            400: components["responses"]["Error"];
+            403: components["responses"]["Error"];
+            409: components["responses"]["Error"];
+            410: components["responses"]["Error"];
+            429: components["responses"]["Error"];
+            503: components["responses"]["Error"];
+        };
+    };
+    setup_link_google: {
+        parameters: {
+            query: {
+                /** @description The team the page shows. 409 setup_link_other_team when this browser opened another team's link since. */
+                team: string;
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": {
+                    /** @description The whole key file. */
+                    key: string;
+                };
+            };
+        };
+        responses: {
+            /** @description Result. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": {
+                        data: components["schemas"]["TeamIdentityStatus"];
+                    };
+                };
+            };
+            400: components["responses"]["Error"];
+            403: components["responses"]["Error"];
+            409: components["responses"]["Error"];
+            410: components["responses"]["Error"];
+            429: components["responses"]["Error"];
+            503: components["responses"]["Error"];
+        };
+    };
+    setup_link_scim_token: {
+        parameters: {
+            query: {
+                /** @description The team the page shows. 409 setup_link_other_team when this browser opened another team's link since. */
+                team: string;
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Result. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": {
+                        data: {
+                            token: string;
+                            /** @description The address of the SCIM server for the provider's settings. */
+                            base_url: string;
+                            status: components["schemas"]["TeamIdentityStatus"];
+                        };
+                    };
+                };
+            };
+            400: components["responses"]["Error"];
+            403: components["responses"]["Error"];
+            409: components["responses"]["Error"];
+            410: components["responses"]["Error"];
             429: components["responses"]["Error"];
             503: components["responses"]["Error"];
         };

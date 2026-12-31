@@ -65,6 +65,7 @@ func Register(mux *http.ServeMux, opts httpapi.Options, s Services) {
 	registerAuditStreamRoutes(mux, s.AuditStreams, read, write)
 	registerTeamIdentityRoutes(mux, s.TeamIdentity, read, write)
 	registerCompanySignIn(mux, opts, s.TeamIdentity)
+	registerSetupLink(mux, opts, s.TeamIdentity)
 	registerSCIM(mux, opts, s.TeamIdentity)
 
 	account := func(h http.Handler) http.Handler {

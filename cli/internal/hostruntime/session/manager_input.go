@@ -24,6 +24,10 @@ func (m *Manager) WriteContext(ctx context.Context, sessionID string, key InputK
 	// every PTY chunk: under a flood (yes) a keystroke or Ctrl-C would never get it. The live
 	// process is published atomically and cleared before Closing, so a running generation is all
 	// input needs; the journal and fanout have their own locks.
+	byPerson := typed(data)
+	if !byPerson {
+		session.questions.afterReply(ctx)
+	}
 	if err := pty.LockInput(ctx, &session.inputMu); err != nil {
 		return InputDecision{}, err
 	}
@@ -51,7 +55,6 @@ func (m *Manager) WriteContext(ctx context.Context, sessionID string, key InputK
 	if attachmentState, _, err := session.fanout.Status(key.AttachmentID); err != nil || attachmentState != Attached {
 		return InputDecision{}, ErrInvalidInput
 	}
-	byPerson := typed(data)
 	if byPerson {
 		m.noteWindowActivity(session, key.AttachmentID)
 	}
@@ -198,6 +201,10 @@ func (m *Manager) WriteStreamContext(ctx context.Context, sessionID, attachmentI
 	if err != nil {
 		return err
 	}
+	byPerson := typed(data)
+	if !byPerson {
+		session.questions.afterReply(ctx)
+	}
 	if err := pty.LockInput(ctx, &session.inputMu); err != nil {
 		return err
 	}
@@ -210,7 +217,6 @@ func (m *Manager) WriteStreamContext(ctx context.Context, sessionID, attachmentI
 	if !session.fanout.IsAttached(attachmentID) {
 		return ErrInvalidInput
 	}
-	byPerson := typed(data)
 	if byPerson {
 		m.noteWindowActivity(session, attachmentID)
 	}
@@ -247,6 +253,35 @@ func (m *Manager) ResizeParticipantAtGeneration(sessionID, attachmentID, account
 // the window that sets the PTY size if it controls. Typing counts the same way, without a call.
 func (m *Manager) ActivateParticipantAtGeneration(sessionID, attachmentID, accountID, clientID string, expectedGeneration uint64) error {
 	return m.resize(sessionID, attachmentID, accountID, clientID, expectedGeneration, nil)
+}
+
+// ShowParticipant records whether the attachment's window is on screen: what a program finished counts as seen there,
+// and nobody is called to a terminal they look at.
+func (m *Manager) ShowParticipant(sessionID, attachmentID, accountID, clientID string, expectedGeneration uint64, visible bool) error {
+	session, err := m.get(sessionID)
+	if err != nil {
+		return err
+	}
+	session.opMu.Lock()
+	defer session.opMu.Unlock()
+	_, generation := session.lifecycle.Snapshot()
+	p, ok := session.participants[attachmentID]
+	if !ok {
+		return ErrInvalidInput
+	}
+	if expectedGeneration != 0 && (generation != expectedGeneration || p.AccountID != accountID || p.ClientID != clientID) {
+		return ErrStaleGeneration
+	}
+	if p.Role != "owner" {
+		return nil
+	}
+	if session.visible == nil {
+		session.visible = map[string]bool{}
+	}
+	session.visible[attachmentID] = visible || session.visible[attachmentID]
+	session.snapshotLocked() // what this window shows, or showed until now, is seen
+	session.visible[attachmentID] = visible
+	return nil
 }
 
 // resize applies a window's reported size (nil: only its activity) under the rule of windowSizes: the PTY follows the

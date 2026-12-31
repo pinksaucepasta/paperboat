@@ -113,8 +113,8 @@ func (s *Service) SaveGoogle(ctx context.Context, account, team, file string) (S
 		if err = s.groupsChangedTx(ctx, tx, team); err != nil { // those named at sign-in count no more
 			return err
 		}
-		_, err = tx.Exec(ctx, `INSERT INTO team_google_directory(team_id,client_email,key_cipher,saved_by) VALUES($1,$2,$3,$4)
-		 ON CONFLICT(team_id) DO UPDATE SET client_email=EXCLUDED.client_email,key_cipher=EXCLUDED.key_cipher,saved_by=EXCLUDED.saved_by,saved_at=clock_timestamp(),due_at=now(),read_error=NULL,held=0,confirmed=false`, team, key.Email, sealed, account)
+		_, err = tx.Exec(ctx, `INSERT INTO team_google_directory(team_id,client_email,key_cipher,saved_by,by_link) VALUES($1,$2,$3,$4,$5)
+		 ON CONFLICT(team_id) DO UPDATE SET client_email=EXCLUDED.client_email,key_cipher=EXCLUDED.key_cipher,saved_by=EXCLUDED.saved_by,by_link=EXCLUDED.by_link,saved_at=clock_timestamp(),due_at=now(),read_error=NULL,held=0,confirmed=false`, team, key.Email, sealed, account, setupOf(ctx) != nil)
 		return err
 	})
 	if err != nil {
@@ -130,6 +130,9 @@ func (s *Service) mayGoogleTx(ctx context.Context, tx *db.Tx, account, team stri
 	}
 	if !t.paid {
 		return ErrNeedsPlan
+	}
+	if err = onlyMissingTx(ctx, tx, team, directoryUsedSQL); err != nil {
+		return err
 	}
 	var other bool
 	if err = tx.QueryRow(ctx, `SELECT EXISTS(SELECT 1 FROM team_scim s WHERE s.team_id=$1 AND NOT EXISTS(SELECT 1 FROM team_google_directory g WHERE g.team_id=s.team_id))`, team).Scan(&other); err == nil && other {

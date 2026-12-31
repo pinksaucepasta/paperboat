@@ -1,16 +1,33 @@
 import { Logo } from "@/components/logo"
 import { Skeleton } from "@/components/ui/skeleton"
+import { cn } from "@/lib/utils"
 
 /**
  * A page of the sign-in flow: a card with the brand bar on top. styles/globals.css (.sign-in-page) gives it the look of a
- * self-hosted server or of our own cloud's admin panel, before the first paint. `admin` marks the panel's.
+ * self-hosted server or of our own cloud's admin panel, before the first paint. `admin` marks the panel's; `wide` gives
+ * room to steps with values to copy.
  */
-export function SignInCard({ title, admin, children }: { title: string; admin?: boolean; children: React.ReactNode }) {
+export function SignInCard({
+  title,
+  admin,
+  wide,
+  children,
+}: {
+  title: string
+  admin?: boolean
+  wide?: boolean
+  children: React.ReactNode
+}) {
   return (
     <main className="brand-bar sign-in-page min-h-svh">
       {/* .brand-bar makes its children position: relative (for its lines), so the layers live in one. */}
       <div className="flex min-h-svh items-center justify-center px-4 py-10">
-        <div className="sign-in-card w-full max-w-sm overflow-hidden rounded-xl bg-card text-card-foreground">
+        <div
+          className={cn(
+            "sign-in-card w-full overflow-hidden rounded-xl bg-card text-card-foreground",
+            wide ? "max-w-xl" : "max-w-sm",
+          )}
+        >
           <div data-slot="sign-in-bar" className="brand-bar text-white">
             <div className="flex h-12 items-center gap-3 px-5">
               <Logo className="h-[18px]" />

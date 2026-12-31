@@ -29,8 +29,14 @@ func isProviderGroup(ref string) bool {
 	return strings.HasPrefix(ref, groupPrefix) && strings.Contains(ref, "@")
 }
 
+// SignInGroup starts the ID of a group named at sign-in, which has only its name.
+const SignInGroup = "in:"
+
+// UnlistedGroup is the stored group of Inventory.Unlisted; no group of a file has such a name.
+const UnlistedGroup = "unlisted:"
+
 // providerIDs start the IDs of the provider's groups: sent by SCIM, read from Google, named at sign-in.
-var providerIDs = []string{"scg_", "ggl_", "in:"}
+var providerIDs = []string{"scg_", "ggl_", SignInGroup}
 
 // providerRef splits the stored form "group:#<id> <name>@<domain>"; id is empty for any other, also for a name that starts with #.
 func providerRef(ref string) (id, text string) {
@@ -158,6 +164,15 @@ func (x *index) externalGroup(ref string) string {
 	return out
 }
 
+// countsUnlisted reports whether a deny on ref is about Inventory.Unlisted too.
+func (x *index) countsUnlisted(ref string) bool {
+	if !isProviderGroup(ref) {
+		return false
+	}
+	g, ok := x.providerGroup(ref)
+	return ok && strings.HasPrefix(g.ID, SignInGroup)
+}
+
 // goneGroup reports whether ref names a group of the provider that is gone.
 func (x *index) goneGroup(ref string) bool {
 	ref = strings.TrimPrefix(ref, addedBy)
@@ -248,6 +263,11 @@ func (x *index) providerRows(d Document) (out map[string][]string, gone []string
 			gone = append(gone, g.ID)
 		}
 	})
+	for _, r := range d.Rules {
+		if _, deny := r.Actions(); deny && slices.ContainsFunc(r.Src, x.countsUnlisted) {
+			out[UnlistedGroup] = x.inv.Unlisted
+		}
+	}
 	return out, gone
 }
 

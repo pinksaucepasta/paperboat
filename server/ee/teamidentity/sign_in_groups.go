@@ -65,7 +65,8 @@ func (in *companySignIn) groupRoleTx(ctx context.Context, tx *db.Tx) error {
 }
 
 // followGroupsTx keeps the person's groups and applies them to a member whom a group put in: another role, or out of the
-// team (gone). Where the groups could not be read, nothing changes and the admins see why.
+// team (gone). Where the groups could not be read, the last known ones stay and the admins see why; without any it is kept that
+// they are not known, which a deny in the policy file counts as being in the group.
 func (in *companySignIn) followGroupsTx(ctx context.Context, tx *db.Tx, account string) (gone bool, err error) {
 	var mapped bool
 	if err = tx.QueryRow(ctx, `SELECT `+groupsMappedSQL+` FROM teams t WHERE t.team_id=$1`, in.team).Scan(&mapped); err != nil || !mapped {
@@ -74,10 +75,20 @@ func (in *companySignIn) followGroupsTx(ctx context.Context, tx *db.Tx, account 
 	if in.provider.Kind == KindGoogle {
 		return false, nil // it names no groups, which says nothing
 	}
-	if _, err = tx.Exec(ctx, `UPDATE team_oidc_providers SET groups_problem=NULLIF($2,'') WHERE team_id=$1 AND live AND groups_problem IS DISTINCT FROM NULLIF($2,'')`, in.team, in.person.Groups.Problem); err != nil || in.person.Groups.Problem != "" {
+	if _, err = tx.Exec(ctx, `UPDATE team_oidc_providers SET groups_problem=NULLIF($2,'') WHERE team_id=$1 AND live AND groups_problem IS DISTINCT FROM NULLIF($2,'')`, in.team, in.person.Groups.Problem); err != nil {
 		return false, err
 	}
-	if _, err = tx.Exec(ctx, `UPDATE team_company_identities SET groups=$4 WHERE team_id=$1 AND issuer=$2 AND subject=$3`, in.team, in.provider.Issuer, in.person.Subject, nonNil(in.person.Groups.Names)); err != nil {
+	if in.person.Groups.Problem != "" {
+		if _, err = tx.Exec(ctx, `UPDATE team_company_identities SET groups_left_out=groups='{}' WHERE team_id=$1 AND issuer=$2 AND subject=$3`, in.team, in.provider.Issuer, in.person.Subject); err != nil || !in.person.Groups.LeftOut {
+			return false, err
+		}
+		// Once for these settings of the provider.
+		return false, in.tellTx(ctx, tx, in.team, fmt.Sprintf("groups-left-out:%s:%d", in.team, in.provider.ChangedAt.Unix()), "Your sign-in provider leaves out somebody’s groups", func(name string) string {
+			return fmt.Sprintf("Somebody who signed in to %s is in too many groups for your provider to list them. Their last known groups go on counting; if there are none, every deny rule on a group of your sign-in is about them. "+
+				"Set your provider to send only the groups assigned to the application.", name)
+		})
+	}
+	if _, err = tx.Exec(ctx, `UPDATE team_company_identities SET groups=$4,groups_left_out=false WHERE team_id=$1 AND issuer=$2 AND subject=$3`, in.team, in.provider.Issuer, in.person.Subject, nonNil(in.person.Groups.Names)); err != nil {
 		return false, err
 	}
 	return applyGroupsTx(ctx, tx, in.team, account)
@@ -85,12 +96,12 @@ func (in *companySignIn) followGroupsTx(ctx context.Context, tx *db.Tx, account 
 
 // groupMembersSQL is the members whom a group put in, never the owner: the role they have, the one their stored groups give (a
 // team that takes everybody from its company keeps them as an ordinary member, or with the role it gave them by hand), and whether a provider still names groups.
-// Somebody whose connection to the company is gone stays as they are until they sign in there again.
+// Somebody whose groups are not known, or whose connection to the company is gone, stays as they are until they sign in there again.
 var groupMembersSQL = `SELECT m.team_id,m.account_id,m.role AS now_role,coalesce(` + roleOfGroupsSQL("i.team_id", "i.groups") + `,CASE WHEN t.sso_jit THEN CASE WHEN m.directory_role_kept THEN m.role ELSE 'member' END END,'') AS wanted,p.team_id IS NOT NULL AS live,
  m.directory_role_kept AND ` + roleOfGroupsSQL("i.team_id", "i.groups") + ` IS NOT NULL AS named,m.directory_role_kept
  FROM paperboat.team_members m JOIN paperboat.teams t USING(team_id) LEFT JOIN paperboat.team_oidc_providers p ON p.team_id=m.team_id AND p.live AND p.kind<>'google'
  LEFT JOIN paperboat.team_company_identities i ON i.team_id=m.team_id AND i.account_id=m.account_id
- WHERE m.active AND t.deleted_at IS NULL AND m.directory_user_id='grp:'||m.account_id AND t.owner_account<>m.account_id AND (i.team_id IS NOT NULL OR p.team_id IS NULL)`
+ WHERE m.active AND t.deleted_at IS NULL AND m.directory_user_id='grp:'||m.account_id AND t.owner_account<>m.account_id AND (NOT i.groups_left_out OR p.team_id IS NULL)`
 
 // applyGroupsTx makes one member whom a group put in what their stored groups say now. Without a provider that names
 // groups nothing manages them any more.

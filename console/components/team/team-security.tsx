@@ -40,6 +40,7 @@ import { Skeleton } from "@/components/ui/skeleton"
 import { Switch } from "@/components/switch"
 import { ErrorMessage } from "@/components/error-reference"
 import { useKeptHeight } from "@/components/kept"
+import { SetupLink, setupLinkAbout } from "@/components/team/setup-link"
 import { TextSkeleton } from "@/components/skeletons"
 import { useCount } from "@/lib/last-count"
 import { LoadingLog } from "@/components/team/directory-log"
@@ -69,6 +70,7 @@ export function TeamSecurity({
   return (
     <div className="flex flex-col gap-10">
       <CompanySignIn team={team} identity={data} names={names} />
+      {data.can_manage && <SetupLink team={team.team_id} link={data.setup_link} />}
       <TeamDirectory team={team} identity={data} />
     </div>
   )
@@ -167,6 +169,7 @@ function useShape(identity?: TeamIdentity) {
     manage: useCount("manage", flag(identity?.can_manage), 1) === 1,
     connected: useCount("connected", flag(sso?.kind)) === 1,
     oidc: useCount("oidc", flag(sso?.kind === "oidc")) === 1,
+    link: useCount("setup-link", flag(identity?.setup_link)) === 1,
     exempt: useCount("exempt", sso?.exempt.length),
     directory: useCount("directory", directory && (!directory.enabled ? 0 : directory.google ? 2 : 1)),
     tokens: useCount("tokens", directory?.tokens.length),
@@ -230,6 +233,25 @@ export function SecuritySkeleton() {
           ))}
         </div>
       </Section>
+      {has.manage && (
+        <Section
+          title="Setup link"
+          info={setupLinkAbout}
+          action={
+            <span className="flex gap-2">
+              {has.link && button("Cancel link")}
+              {button(has.link ? "New link" : "Send a setup link")}
+            </span>
+          }
+        >
+          {has.link &&
+            ["Made by", "Works until", "Opened"].map((label) => (
+              <Row key={label} label={label}>
+                {value}
+              </Row>
+            ))}
+        </Section>
+      )}
       <Section
         title="Directory sync"
         info={directoryAbout}

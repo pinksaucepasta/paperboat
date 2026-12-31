@@ -260,10 +260,14 @@ func apiTokenApprove(tokens *apitokens.Service) http.HandlerFunc {
 	}
 }
 
+func isPerson(r *http.Request) bool {
+	p, ok := principalFromContext(r.Context())
+	return ok && !p.MCP && db.Credential(r.Context()) == "" && (p.Client == nil || p.Client.RecipeID == "")
+}
+
 // personOnly refuses what only a person may say, in the console or in pb after their own sign-in.
 func personOnly(w http.ResponseWriter, r *http.Request) bool {
-	p, ok := principalFromContext(r.Context())
-	if !ok || p.MCP || db.Credential(r.Context()) != "" || p.Client != nil && p.Client.RecipeID != "" {
+	if !isPerson(r) {
 		writeError(w, r, http.StatusForbidden, "person_required", "Only you can approve this, signed in to the console or pb. API tokens and AI agents cannot.")
 		return false
 	}

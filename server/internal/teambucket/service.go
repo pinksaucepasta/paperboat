@@ -15,6 +15,7 @@ import (
 	"github.com/jackc/pgx/v5"
 	"github.com/pinksaucepasta/paperboat/server/internal/audit"
 	"github.com/pinksaucepasta/paperboat/server/internal/db"
+	"github.com/pinksaucepasta/paperboat/server/internal/emailpolicy"
 	"github.com/pinksaucepasta/paperboat/server/internal/ownstorage"
 	"github.com/pinksaucepasta/paperboat/server/internal/publicdial"
 	"github.com/pinksaucepasta/paperboat/server/internal/secrets"
@@ -179,6 +180,11 @@ func (s *Service) put(ctx context.Context, account string, p place, in shared.In
 	err := s.db.InTx(ctx, func(ctx context.Context, tx *db.Tx) error {
 		if err := p.authorizeTx(ctx, tx, account); err != nil {
 			return err
+		}
+		if p.personal { // whoever set the storage up could read and delete what the person's machines put there later
+			if err := emailpolicy.ConfirmedTx(ctx, tx, account); err != nil {
+				return err
+			}
 		}
 		c, err := scan(tx.QueryRow(ctx, `SELECT `+columns+` FROM `+p.table+` WHERE `+p.column+`=$1`, p.id))
 		if err == nil {

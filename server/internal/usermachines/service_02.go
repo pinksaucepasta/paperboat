@@ -423,7 +423,8 @@ func (s *Service) CreatePairing(ctx context.Context, in PairingInput) (Pairing, 
 	if enrollmentUserID != "" {
 		// A lost serialization race still releases the claim; the client gets a retryable 503 and its identical
 		// retry reopens the claim above.
-		if _, err := s.approve(ctx, enrollmentUserID, row.UserCode.String); err != nil {
+		ctx := withPairingToken(ctx, row.BootstrapOwnerAccount, row.ApiTokenID)
+		if _, err := s.approve(ctx, auth.Origin{}, enrollmentUserID, row.UserCode.String); err != nil {
 			// CreatePairing has already claimed the one-shot enrollment before
 			// automatic approval. Approval runs in its own transaction because it
 			// also serves the explicit dashboard approval endpoint; if it rolls
@@ -439,6 +440,9 @@ func (s *Service) CreatePairing(ctx context.Context, in PairingInput) (Pairing, 
 				// The console names a refusal it can act on (remove machines or upgrade).
 				FailureCode: enrollmentFailureCode(err),
 			}); cleanupErr != nil || n != 1 {
+				if cleanupErr == nil && errors.Is(err, ErrEnrollmentTokenExpired) {
+					return Pairing{}, err // its token ended, and the command with it
+				}
 				if cleanupErr == nil {
 					cleanupErr = fmt.Errorf("updated %d rows, want 1", n)
 				}

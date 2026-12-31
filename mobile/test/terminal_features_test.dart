@@ -479,7 +479,7 @@ void main() {
         SwitchListTile,
         'Volume keys change text size',
       );
-      await tester.ensureVisible(volume);
+      await tester.scrollUntilVisible(volume, 200);
       await settle(tester);
       await tester.tap(volume);
       await settle(tester);

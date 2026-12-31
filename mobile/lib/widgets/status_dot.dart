@@ -69,6 +69,7 @@ class DotName extends StatelessWidget {
     this.letters = DotLetters.mixed,
     this.style,
     this.tapSays = false,
+    this.says = false,
   });
 
   final String name;
@@ -83,6 +84,9 @@ class DotName extends StatelessWidget {
   /// A tap on the dot shows [state], as the console's dots do: for a row with nowhere else to read it.
   final bool tapSays;
 
+  /// [state] is also written behind the dot; the name is cut first.
+  final bool says;
+
   @override
   Widget build(BuildContext context) {
     return Row(
@@ -96,6 +100,19 @@ class DotName extends StatelessWidget {
           ),
         ),
         if (state.isNotEmpty) _dot(),
+        if (says && state.isNotEmpty)
+          Padding(
+            padding: const EdgeInsets.only(left: 6), // as the console's
+            child: ExcludeSemantics(
+              child: Text(
+                state,
+                maxLines: 1,
+                style: Theme.of(context).textTheme.bodySmall?.copyWith(
+                  color: Theme.of(context).colorScheme.onSurfaceVariant,
+                ),
+              ),
+            ),
+          ),
       ],
     );
   }
@@ -105,7 +122,7 @@ class DotName extends StatelessWidget {
       label: state,
       child: StatusDot(on: on, color: color, letters: letters),
     );
-    if (!tapSays) {
+    if (!tapSays || says) {
       return Padding(
         padding: const EdgeInsets.only(left: Space.x2),
         child: dot,

@@ -271,6 +271,7 @@ function PaneView({
             machine={pane.machine}
             shell={pane.shell}
             active={active}
+            shown={active || (tab === current && !narrow && !tab.zoomed)}
             onEnded={terminals.open.panes.length > 1 ? () => terminals.close(pane.key) : undefined}
           />
         )}

@@ -435,8 +435,12 @@ func (s *mcpServer) reportTerminal(ctx context.Context, caller *mcpcatalog.Calle
 		out["state"], out["exit_code"] = "closed", exit
 	default:
 		if caller.TerminalDetails != nil { // the machine knows; the server is not told
-			if shown := caller.TerminalDetails(ctx, []string{terminal.id})[terminal.id]; shown.ForegroundProcess != "" {
+			shown := caller.TerminalDetails(ctx, []string{terminal.id})[terminal.id]
+			if shown.ForegroundProcess != "" {
 				out["running"] = shown.ForegroundProcess
+			}
+			if shown.Status != nil {
+				out["status"] = shown.Status
 			}
 		}
 	}

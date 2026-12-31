@@ -98,7 +98,11 @@ func TestTheAppIsAskedToRegisterAgainWhenTheServerHasNoAddress(t *testing.T) {
 			t.Fatal(err)
 		}
 	}
-	if event := nextEvent(t, p); event["type"] != "push.missing" || len(p.events) != 0 {
+	if event := nextEvent(t, p); event["type"] != "push.missing" {
+		t.Fatalf("event = %v; want push.missing", event)
+	}
+	// Then what is told at the first list alone: that no terminal needs the person.
+	if event := nextEvent(t, p); event["type"] != "terminal.attention" || len(p.events) != 0 {
 		t.Fatalf("events = %v and %d more; want push.missing once", event, len(p.events))
 	}
 }

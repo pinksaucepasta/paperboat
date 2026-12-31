@@ -8,7 +8,7 @@ List unresolved paths for one machine or across assigned machines. Each entry id
 
 Conflicts identify exact paths whose local and repository versions cannot be merged automatically. Review the affected path before choosing a side; resolution records a deliberate decision for the next synchronization step.
 
-Global options () apply to this command too; see pb(1).
+Global options (--config, --json, --no-customization, --server, --workspace) apply to this command too; see pb(1).
 
 ```
 pb config conflict list [machine] [flags]

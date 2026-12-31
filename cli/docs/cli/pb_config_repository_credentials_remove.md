@@ -6,7 +6,7 @@ Remove this machine's saved repository credentials
 
 Find a custom Git repository by its name and remove this machine's saved authentication profile. The repository registration and its content remain available; configure another profile before operations that require private repository authentication.
 
-Global options () apply to this command too; see pb(1).
+Global options (--config, --json, --no-customization, --server, --workspace) apply to this command too; see pb(1).
 
 ```
 pb config repository credentials remove <repository> [flags]

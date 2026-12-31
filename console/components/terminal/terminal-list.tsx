@@ -14,12 +14,13 @@ import {
   terminalPageSize,
   terminalsPageQuery,
 } from "@/lib/terminal/queries"
-import { terminalLabel, useTerminalDetails, type TerminalDetails } from "@/lib/terminal/details"
+import { statusWords, terminalLabel, useTerminalDetails, type TerminalDetails } from "@/lib/terminal/details"
 import { usePageParam } from "@/lib/use-page-param"
 import { ListPager } from "@/components/list-pager"
 import { terminalCanAttach, type TerminalSession } from "@/lib/terminal/use-terminal-connection"
 import { useCurrentMachine } from "@/components/machine-shell"
 import { NewTerminalButton } from "@/components/terminal/new-terminal"
+import { ProgramTip } from "@/components/terminal/program-status"
 import { StatusDot, WithDot } from "@/components/status-dot"
 import { useListScope } from "@/components/list-scope"
 import { ConfirmAction, ListToolbar, useUrlValue } from "@/components/list-toolbar"
@@ -30,6 +31,7 @@ import { Badge } from "@/components/ui/badge"
 import { Empty, EmptyContent, EmptyDescription, EmptyHeader, EmptyMedia, EmptyTitle } from "@/components/ui/empty"
 import { LoadError } from "@/components/load-error"
 import { ListOrEmpty } from "@/components/list-or-empty"
+import { TextSkeleton } from "@/components/skeletons"
 import { Skeleton } from "@/components/ui/skeleton"
 import { Head, Rows, type Column } from "@/components/data-table"
 import { ListTable } from "@/components/list-table"
@@ -159,11 +161,17 @@ export function TerminalList({ machine: tabMachine }: { machine?: Machine }) {
   const asking = shown.some(({ session }) => isAsking(session, told[session.id]))
   const some = (has: (row: (typeof shown)[number]) => boolean) =>
     query.data && (shown.some(has) ? 1 : asking ? undefined : 0)
-  const named = useCount(
-    `${view}-named`,
-    some(({ session }) => terminalLabel(session, told[session.id]) !== session.name),
-    1,
+  // Which of the first rows have a second line, a bit each.
+  const lines = useCount(
+    `${view}-lines`,
+    query.data && !asking
+      ? (groups[0]?.rows ?? [])
+          .slice(0, 30)
+          .reduce((sum, { session }, row) => sum + (secondLine(session, told[session.id]) ? 1 << row : 0), 0)
+      : undefined,
+    2 ** 30 - 1,
   )
+  const hasLine = (row: number) => row >= 0 && row < 30 && (lines & (1 << row)) !== 0
   const answered = useCount(
     `${view}-answered`,
     some(({ session }) => Boolean(told[session.id]?.folder)),
@@ -220,11 +228,20 @@ export function TerminalList({ machine: tabMachine }: { machine?: Machine }) {
   const columnsOf = (running: boolean, offline = false): Column<Listed>[] => [
     {
       header: "Terminal",
-      bar: "w-48",
-      // The second line is always there, blank or not.
-      second: named ? "w-32" : "w-0",
-      cell: ({ session }) => (
-        <TerminalName session={session} details={told[session.id]} machines={machines} now={now} />
+      loading: (row) => (
+        <>
+          <TextSkeleton line="h-5" className="w-48" />
+          {!offline && hasLine(row) && <TextSkeleton line="text-xs" className="w-32" />}
+        </>
+      ),
+      cell: (listed) => (
+        <TerminalName
+          session={listed.session}
+          details={told[listed.session.id]}
+          machines={machines}
+          now={now}
+          line={hasLine(groups[0].rows.indexOf(listed))}
+        />
       ),
     },
     !scope && {
@@ -405,7 +422,7 @@ type Machines = ReturnType<typeof useMachines>
 /**
  * The dot behind an open terminal's name. Green: a tab or a `pb` client is in it; grey: it runs with nobody in it, or its
  * machine is offline; amber: the machine is online but doesn’t answer for it. Until the machine says, the server's
- * in-use value stands.
+ * in-use value stands. A program that says how its work goes has the dot instead.
  */
 function TerminalDot({
   session,
@@ -425,6 +442,7 @@ function TerminalDot({
       {more}
     </HoverTip>
   )
+  if (details?.status && session.state === "running") return <ProgramTip status={details.status} />
   if (details?.participants ? details.participants.length : session.in_use) return dot("In use", { online: true })
   if (session.state === "unavailable") {
     if (session.target.status !== "offline") return dot("Machine not answering", { online: false, warn: true })
@@ -487,47 +505,67 @@ type Details = TerminalDetails | null | undefined
 const isAsking = (session: TerminalSession, details: Details) =>
   terminalCanAttach(session) && !isAway(session) && details === undefined
 
+/** Under a terminal's name: what its program says, or the made-up name when the shell has a title. */
+const secondLine = (session: TerminalSession, details: Details) =>
+  (terminalCanAttach(session) && !isAway(session) && details?.status?.message) ||
+  (terminalLabel(session, details) !== session.name ? session.name : undefined)
+
 function TerminalName({
   session,
   details,
   machines,
   now,
+  line,
 }: {
   session: TerminalSession
   details: Details
   machines: Machines
   now: number
+  /** It had a second line the last time: its place is kept until the machine has answered. */
+  line: boolean
 }) {
   const open = terminalCanAttach(session)
   const name = terminalLabel(session, details)
-  const ownName = name !== session.name ? session.name : undefined
-  // The made-up name under the shell's title, small and muted, as the app's list shows it: inline it widened the
-  // name column until other columns had no room. The second line is always there (blank without a made-up name),
-  // so every row keeps the same height.
-  const label = (muted?: boolean) => (
-    <>
-      <span className={cn("truncate-x min-w-0 font-medium trim-cap", muted && "text-muted-foreground")}>{name}</span>
-      <span className="truncate text-xs font-normal text-muted-foreground">{ownName ?? "\u00a0"}</span>
-    </>
-  )
+  const status = open && !isAway(session) ? details?.status : undefined
+  const second = secondLine(session, details)
+  const label = "truncate-x min-w-0 font-medium trim-cap"
   return (
     <div className="flex min-w-0 items-center gap-2">
-      <WithDot capitals dot={open && <TerminalDot session={session} details={details} now={now} machines={machines} />}>
-        {open && !isAway(session) ? (
-          // Terminals open in their own tab, like a meeting from a calendar.
-          <a
-            href={hrefOf(session)}
-            target="_blank"
-            rel="noopener"
-            className="flex min-w-0 flex-col after:absolute after:inset-0"
+      <span className="flex min-w-0 flex-col">
+        <span className="flex min-w-0 items-baseline gap-1.5">
+          <WithDot
+            capitals
+            dot={open && <TerminalDot session={session} details={details} now={now} machines={machines} />}
           >
-            {label()}
-          </a>
+            {open && !isAway(session) ? (
+              // Terminals open in their own tab, like a meeting from a calendar.
+              <a
+                href={hrefOf(session)}
+                target="_blank"
+                rel="noopener"
+                className={cn(label, "after:absolute after:inset-0")}
+              >
+                {name}
+              </a>
+            ) : (
+              // A closed terminal's shell is gone, and an unreachable one can't be opened until its machine is back.
+              <span className={cn(label, "text-muted-foreground")}>{name}</span>
+            )}
+          </WithDot>
+          {status && (
+            <span className="shrink-0 text-xs text-muted-foreground trim-cap" aria-hidden>
+              {statusWords[status.state]}
+            </span>
+          )}
+        </span>
+        {/* What the program says, or the made-up name under the shell's title, small and muted, as the app's list shows it:
+            inline it widened the name column until other columns had no room. */}
+        {second ? (
+          <span className="truncate text-xs text-muted-foreground">{second}</span>
         ) : (
-          // A closed terminal's shell is gone, and an unreachable one can't be opened until its machine is back.
-          <span className="flex min-w-0 flex-col">{label(true)}</span>
+          line && isAsking(session, details) && <TextSkeleton line="text-xs" className="w-32" />
         )}
-      </WithDot>
+      </span>
       {/* Someone else's terminal; your own need no label. */}
       {session.role !== "owner" && (
         <Badge variant="outline" className="font-normal text-muted-foreground trim-cap">

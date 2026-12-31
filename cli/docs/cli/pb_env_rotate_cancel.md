@@ -6,7 +6,7 @@ Cancel an unfinished key replacement
 
 Drops a key replacement that was interrupted before it finished, so you can start again. A finished one cannot be undone. Your variables and password stay unchanged; only the interrupted replacement is dropped.
 
-Global options () apply to this command too; see pb(1).
+Global options (--config, --json, --no-customization, --server, --workspace) apply to this command too; see pb(1).
 
 ```
 pb env rotate cancel [flags]
