@@ -83,7 +83,7 @@ func (s *EdgeService) handleIngress(w http.ResponseWriter, r *http.Request) {
 		for i, d := range decisions {
 			expires[i] = d.ExpiresAt
 		}
-		writeEdgeSnapshot(w, r, map[string]any{"complete": true, "unchanged": true, "version": version, "issued_at": latestIssuedAt(decisions), "expires_at": expires})
+		writeEdgeSnapshot(w, r, map[string]any{"complete": true, "unchanged": true, "version": version, "issued_at": latestIssuedAt(decisions), "expires_at": expires, "throttled": throttled})
 		return
 	}
 	snapshotBody := map[string]any{"complete": true, "version": version, "decisions": decisions, "throttled": throttled, "blocked": blocked, "ip_rules": ipRules, "offline": offline, "unavailable": unavailable, "entries": entries}
@@ -206,10 +206,6 @@ func (s *EdgeService) addTerminalCaps(attached []attachedTerminal, throttled []w
 // minThrottleBytesPerSecond keeps one edge's share of a throttled workspace able to move a request at all.
 const minThrottleBytesPerSecond = 1024
 
-// throttleSteps is into how many steps a workspace's slow speed is divided for an edge's share, so that the share, and with it the
-// whole answer, does not change with every little change of the traffic.
-const throttleSteps = 16
-
 // assignThrottleRates gives each throttle entry node's share of its workspace's slow speed: its plan's rate
 // (limits.PlanSet.SlowMbit) divided among the edges that carry the workspace by what each reports is asked of it (demand,
 // relayDemandBook), so the busy edge gets nearly all of it and the workspace as a whole stays at the plan's rate. Until every
@@ -249,9 +245,6 @@ func (s *EdgeService) assignThrottleRates(ctx context.Context, node string, dema
 		if of.edges > 1 && s.edgeDemand.reported(workspace) >= of.edges {
 			if share, shared := shares[workspace]; shared {
 				rate = int64(share * bytesPerMbit)
-				if step := max(of.whole/throttleSteps, 1); rate > step {
-					rate -= rate % step
-				}
 			}
 		}
 		throttled[i].BytesPerSecond = max(rate, minThrottleBytesPerSecond)

@@ -384,6 +384,7 @@ func (a *IngressAuthority) recordLocked(now time.Time, snapshot IngressSnapshot,
 				a.invalidated = false
 			}
 			a.failures, a.retryAt, a.lastErr, a.outOfSync = 0, time.Time{}, nil, time.Time{}
+			a.throttleLocked(snapshot.Throttled)
 		}
 		return
 	}
@@ -395,13 +396,7 @@ func (a *IngressAuthority) recordLocked(now time.Time, snapshot IngressSnapshot,
 		a.invalidated = false
 	}
 	a.failures, a.retryAt, a.lastErr, a.outOfSync = 0, time.Time{}, nil, time.Time{}
-	a.throttled = make(map[string]connectorprotocol.IngressThrottle, len(snapshot.Throttled))
-	for _, t := range snapshot.Throttled {
-		a.throttled[t.Hostname] = t
-	}
-	if a.OnThrottled != nil {
-		a.OnThrottled(snapshot.Throttled)
-	}
+	a.throttleLocked(snapshot.Throttled)
 	a.blocked = make(map[string]bool, len(snapshot.Blocked))
 	for _, b := range snapshot.Blocked {
 		a.blocked[b.Hostname] = b.Legal
@@ -429,6 +424,17 @@ func (a *IngressAuthority) recordLocked(now time.Time, snapshot IngressSnapshot,
 	a.http01 = make(map[string]connectorprotocol.HTTP01Response, len(snapshot.HTTP01))
 	for _, r := range snapshot.HTTP01 {
 		a.http01[r.Token] = r
+	}
+}
+
+// throttleLocked applies an answer's throttle list: every answer has it, as the speeds follow the traffic.
+func (a *IngressAuthority) throttleLocked(throttled []connectorprotocol.IngressThrottle) {
+	a.throttled = make(map[string]connectorprotocol.IngressThrottle, len(throttled))
+	for _, t := range throttled {
+		a.throttled[t.Hostname] = t
+	}
+	if a.OnThrottled != nil {
+		a.OnThrottled(throttled)
 	}
 }
 

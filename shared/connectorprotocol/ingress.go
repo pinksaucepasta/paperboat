@@ -10,6 +10,7 @@ import (
 	"io"
 	"net"
 	"path"
+	"slices"
 	"sort"
 	"strconv"
 	"strings"
@@ -413,7 +414,8 @@ func sameNativeAuthorization(a, b *PrivateAccessOpen) bool {
 // IngressVersion orders decisions, throttles and http-01 responses by their stable form (the
 // decision id and its issue and expiry times are per-answer values) and returns a version of the
 // whole answer. An edge that sends the version it holds gets only fresh times when nothing else
-// changed (F21-38). Prior art: cloudflared applies remote config only on a version change.
+// changed (F21-38). A throttle's BytesPerSecond is left out: it follows the traffic, so it goes with every
+// answer instead. Prior art: cloudflared applies remote config only on a version change.
 func IngressVersion(decisions []IngressDecision, throttled []IngressThrottle, blocked []IngressBlock, ipRules []IngressIPRule, offline []IngressOffline, unavailable []IngressUnavailable, http01 []HTTP01Response, entries []string) string {
 	stable := make([][]byte, len(decisions))
 	order := make([]int, len(decisions))
@@ -437,7 +439,11 @@ func IngressVersion(decisions []IngressDecision, throttled []IngressThrottle, bl
 	sort.Slice(offline, func(a, b int) bool { return offline[a].Hostname < offline[b].Hostname })
 	sort.Slice(unavailable, func(a, b int) bool { return unavailable[a].Hostname < unavailable[b].Hostname })
 	sort.Slice(http01, func(a, b int) bool { return http01[a].Token < http01[b].Token })
-	rest, _ := json.Marshal([]any{throttled, blocked, ipRules, offline, unavailable, http01, entries})
+	steady := slices.Clone(throttled)
+	for i := range steady {
+		steady[i].BytesPerSecond = 0
+	}
+	rest, _ := json.Marshal([]any{steady, blocked, ipRules, offline, unavailable, http01, entries})
 	hash.Write(rest)
 	return hex.EncodeToString(hash.Sum(nil))
 }
