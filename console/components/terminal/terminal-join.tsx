@@ -123,7 +123,17 @@ function NoAccess({
   )
 }
 
-function JoinForm({ id, signedIn, ssoDue }: { id: string; signedIn?: Me; ssoDue: boolean }) {
+function JoinForm({
+  id,
+  signInAt,
+  signedIn,
+  ssoDue,
+}: {
+  id: string
+  signInAt: string
+  signedIn?: Me
+  ssoDue: boolean
+}) {
   const queryClient = useQueryClient()
   const [code, setCode] = useState("")
   const [name, setName] = useState(signedIn?.display_name ?? "")
