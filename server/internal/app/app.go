@@ -1089,13 +1089,9 @@ func New(opts Options) (*App, error) {
 		serverWorkers = append(serverWorkers, progress.Gate("analytics_capture", analyticsCapture.Run),
 			progress.Gate("analytics_tail", func(ctx context.Context) error { return posthogcapture.Tail(ctx, analyticsCapture, store.Pool()) }))
 	}
-	// The Analytics page's own numbers are counted only while the page shows them: nothing is counted twice with a PostHog connected.
 	countUses := periodicTunnelWorker(productusage.Every, func(ctx context.Context) error {
 		return productUses.Count(ctx, opts.Config.Retention.ProductUsage, analyticsSources.CountsOwn)
 	})
-	serverWorkers = append(serverWorkers, observedWorker(supportService, "worker_product_usage", func(ctx context.Context) error {
-		return errors.Join(countUses(ctx), productUses.FlushLast(ctx))
-	}, progress))
 	serverWorkers = append(serverWorkers, observedWorker(supportService, "worker_installation_updates", func(ctx context.Context) error {
 		return listenerWorker(24*time.Second, installationUpdates.Worker())(ctx)
 	}, progress))
@@ -1248,6 +1244,11 @@ func New(opts Options) (*App, error) {
 		}), progress),
 		// Every process claims the machines whose waits it holds and lets go of those that went quiet.
 		observedWorker(supportService, "worker_presence", periodicTunnelWorker(metering.PresenceFlushEvery, runtimeRepository.FlushPresence), progress),
+		// Every process writes the uses it noted itself. The Analytics page's own numbers are counted only while the page shows them:
+		// nothing is counted twice with a PostHog connected.
+		observedWorker(supportService, "worker_product_usage", func(ctx context.Context) error {
+			return errors.Join(countUses(ctx), productUses.FlushLast(ctx, analyticsSources.CountsOwn))
+		}, progress),
 		// Each server process records its own CPU and memory for the operator capacity page.
 		observedWorker(supportService, "worker_node_capacity", periodicTunnelWorker(30*time.Second, serverCapacityRecorder(store, opts.Config.Reporting.Instance)), progress),
 		// Managed relays above the load-out percent leave the relay candidate list; whatever the wildcard DNS flag says.
