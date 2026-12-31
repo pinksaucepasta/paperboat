@@ -399,6 +399,7 @@ func TestAMachineRenewsATeamsTunnelWithoutItsMakersSSOOnPostgres(t *testing.T) {
 	exec(`UPDATE paperboat.user_machines SET online=true,owner_team_id=$2 WHERE id=$1`, host, team)
 	exec(`INSERT INTO paperboat.team_resource_bindings(team_id,resource_kind,resource_id,owner_account) VALUES($1,'machine',$2,$3) ON CONFLICT DO NOTHING`, team, host, owner)
 	teamstest.SetMachineAccess(t, f.database, team, host, member, "tunnel_manage")
+	teamstest.SetMachineAccess(t, f.database, team, host, owner, "tunnel_manage") // somebody is left who may, once the maker leaves
 	scope, err := workspace.Parse(team)
 	if err != nil {
 		t.Fatal(err)
