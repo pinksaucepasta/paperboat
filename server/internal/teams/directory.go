@@ -172,7 +172,7 @@ func HoldDirectoryInvitationTx(ctx context.Context, tx *db.Tx, team, email, role
 	return true, directoryAudit(ctx, tx, "", team, "directory.member_invited", map[string]any{"role": role})
 }
 
-// AddressCountsSQL: the address of account u counts for the team: its person proved the mailbox, or the team's own company
+// AddressCountsSQL says that the address of account u counts for the team: its person proved the mailbox, or the team's own company
 // made the account. The word of another team's company does not.
 func AddressCountsSQL(team string) string {
 	return `(u.email_verified OR u.made_by_company=` + team + ` OR u.made_by_company IN (SELECT c->>'id' FROM team_identity_state s, jsonb_array_elements(s.connections) c WHERE s.team_id=` + team + `))`
