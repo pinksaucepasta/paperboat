@@ -204,7 +204,7 @@ func (r *Router) Call(ctx context.Context, op string, body json.RawMessage) (jso
 		return r.forwardBySession(ctx, op, body)
 	case "Snapshot", "SnapshotAtGeneration":
 		return r.snapshot(ctx, op, body)
-	case "ActiveWriters", "DetachAttachment", "WaitNextAttachment", "IssueResume", "ResumeAttachment", "BrowserScreenAttachment", "BrowserReplayAttachment", "History", "Detach", "DetachParticipantAtGeneration", "AttachmentOwnedBy", "Next", "WaitNext", "Acknowledge", "AcknowledgeAtGeneration", "AttachmentStatus", "Write", "Interrupt", "InputSequence", "WriteStream", "QueryInput", "Resize", "ResizeParticipantAtGeneration", "ActivateParticipantAtGeneration", "ShowParticipant", "Signal", "Clear", "ClearAtGeneration", "Close", "CloseAtGeneration", "StartRecording", "StopRecording":
+	case "ActiveWriters", "DetachAttachment", "WaitNextAttachment", "IssueResume", "ResumeAttachment", "BrowserScreenAttachment", "BrowserReplayAttachment", "History", "Detach", "DetachParticipantAtGeneration", "AttachmentOwnedBy", "Next", "WaitNext", "Acknowledge", "AcknowledgeAtGeneration", "AttachmentStatus", "Write", "Interrupt", "InputSequence", "WriteStream", "QueryInput", "Resize", "ResizeParticipantAtGeneration", "ActivateParticipantAtGeneration", "ShowParticipant", "Signal", "Clear", "ClearAtGeneration", "Close", "CloseAtGeneration", "CloseUnattended", "StartRecording", "StopRecording":
 		return r.forwardBySession(ctx, op, body)
 	default:
 		return nil, session.ErrInvalidSession

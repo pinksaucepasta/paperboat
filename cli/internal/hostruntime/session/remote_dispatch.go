@@ -511,6 +511,16 @@ func ServeRemoteCall(ctx context.Context, m Service, op string, body json.RawMes
 			return nil, err
 		}
 		return json.Marshal(struct{ V0 Snapshot }{v0})
+	case "CloseUnattended":
+		var args struct{ Sessionid string }
+		if err := decodeRemoteRequest(body, &args); err != nil {
+			return nil, ErrInvalidSession
+		}
+		v0, err := m.CloseUnattended(ctx, args.Sessionid)
+		if err != nil {
+			return nil, err
+		}
+		return json.Marshal(struct{ V0 Snapshot }{v0})
 	case "Restart":
 		var args struct{ Sessionid string }
 		if err := decodeRemoteRequest(body, &args); err != nil {

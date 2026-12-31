@@ -54,6 +54,7 @@ type Service interface {
 	ClearAtGeneration(sessionID string, expectedGeneration uint64) (uint64, error)
 	Close(ctx context.Context, sessionID string) (Snapshot, error)
 	CloseAtGeneration(ctx context.Context, sessionID string, expectedGeneration uint64) (Snapshot, error)
+	CloseUnattended(ctx context.Context, sessionID string) (Snapshot, error)
 	Restart(sessionID string) (Snapshot, error)
 	RestartAtGeneration(sessionID string, expectedGeneration uint64) (Snapshot, error)
 	RestartContext(ctx context.Context, sessionID string) (Snapshot, error)
