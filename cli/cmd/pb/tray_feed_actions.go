@@ -14,6 +14,7 @@ import (
 	"strings"
 	"time"
 
+	"github.com/pinksaucepasta/paperboat/cli/internal/api"
 	"github.com/pinksaucepasta/paperboat/cli/internal/atomicfile"
 	"github.com/pinksaucepasta/paperboat/cli/internal/hostruntime/adminapi"
 	"github.com/pinksaucepasta/paperboat/cli/internal/localapi"
@@ -244,7 +245,8 @@ func (f *trayFeed) switchWorkspace(ctx context.Context, target string) error {
 	go func() {
 		defer stop()
 		if err := f.deps.teamSignedIn(signIn, target); err != nil {
-			if signIn.Err() == nil { // else another choice, or the app ends
+			// Another choice, the app ends, or the login itself has ended: observeSnapshot says that.
+			if signIn.Err() == nil && !errors.Is(err, api.ErrUnauthenticated) {
 				f.notify("Couldn't sign in to "+name, err.Error(), "")
 			}
 			return

@@ -13,6 +13,7 @@ import (
 	"time"
 
 	"github.com/pinksaucepasta/paperboat/cli/internal/api"
+	sessionauth "github.com/pinksaucepasta/paperboat/cli/internal/auth"
 	"github.com/pinksaucepasta/paperboat/cli/internal/config"
 	"github.com/pinksaucepasta/paperboat/shared/prompt"
 	"github.com/pinksaucepasta/paperboat/shared/selector"
@@ -211,6 +212,14 @@ func TestACompanySignInThatDoesNotHappenKeepsTheWorkspace(t *testing.T) {
 		"removed from the team": {func(c *companyTeam, _ context.CancelFunc) {
 			c.listed = func(n int32, _ http.ResponseWriter) bool { c.gone.Store(n > 3); return false }
 		}, "You are not a member of team-a any more."},
+		"this login ended": {func(c *companyTeam, _ context.CancelFunc) {
+			c.listed = func(n int32, w http.ResponseWriter) bool {
+				if n > 3 {
+					w.WriteHeader(http.StatusUnauthorized)
+				}
+				return n > 3
+			}
+		}, "Your Paperboat session is no longer valid. Run `pb login`"},
 	} {
 		t.Run(name, func(t *testing.T) {
 			team := newCompanyTeam(t)
@@ -222,5 +231,20 @@ func TestACompanySignInThatDoesNotHappenKeepsTheWorkspace(t *testing.T) {
 				t.Fatalf("exit %d, saved %q\n%s", code, team.saved(t), output)
 			}
 		})
+	}
+}
+
+type endedLogin struct{ config.AuthSource }
+
+func (endedLogin) Credential() (config.Credential, error) {
+	return config.Credential{}, &sessionauth.SignedOutError{Cause: &api.APIError{Status: http.StatusBadRequest, Code: "invalid_grant"}}
+}
+
+// The wait also ends when it is the renewal that hears of it.
+func TestTheWaitForACompanySignInEndsWithTheLogin(t *testing.T) {
+	client := api.New("https://api.example.test", config.Credential{}, nil)
+	client.SetCredentialSource(endedLogin{})
+	if err := awaitCompanySignIn(newCompanyTeam(t).context(t.Context()), client, "team-a"); !errors.Is(err, api.ErrUnauthenticated) {
+		t.Fatalf("the wait ended with %v", err)
 	}
 }

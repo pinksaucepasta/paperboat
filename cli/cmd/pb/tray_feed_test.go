@@ -24,6 +24,7 @@ import (
 
 	"github.com/spf13/cobra"
 
+	"github.com/pinksaucepasta/paperboat/cli/internal/api"
 	"github.com/pinksaucepasta/paperboat/cli/internal/buildinfo"
 	"github.com/pinksaucepasta/paperboat/cli/internal/exitnode"
 	"github.com/pinksaucepasta/paperboat/cli/internal/hostruntime/adminapi"
@@ -668,6 +669,21 @@ func TestTrayFeedSaysThatACompanySignInWasNotFinished(t *testing.T) {
 	f.do(t.Context(), tray.ActionWorkspace+":team-1")
 	waitFor(t, "the notification", func() bool { return len(out.notifications(t)) == 1 })
 	if note := oneNotification(t, out); note.Title != "Couldn't sign in to team-1" || note.Body != "not finished in time" || len(fake.pbRuns()) != 0 {
+		t.Fatalf("notification %+v, pb runs %v", note, fake.pbRuns())
+	}
+}
+
+// The login itself ended while it waited: only the signed-out notice of the daemon's snapshot says so.
+func TestTrayFeedSaysOnceThatTheLoginEndedDuringACompanySignIn(t *testing.T) {
+	f, fake, out := readyFeed(t)
+	f.observeSnapshot(accountSnapshot(0, map[string]string{}))
+	fake.teamPage = "https://console.example.test/login/team/team-1"
+	waited := make(chan context.Context, 1)
+	fake.teamSignedIn = func(ctx context.Context) error { waited <- ctx; return api.ErrUnauthenticated }
+	f.do(t.Context(), tray.ActionWorkspace+":team-1")
+	<-(<-waited).Done() // canceled once the wait is over and what it had to say is said
+	f.observeSnapshot(localapi.Snapshot{DaemonState: "awaiting_enrollment"})
+	if note := oneNotification(t, out); note.Title != "Paperboat signed out" || note.Action != tray.ActionSignIn || len(fake.pbRuns()) != 0 {
 		t.Fatalf("notification %+v, pb runs %v", note, fake.pbRuns())
 	}
 }

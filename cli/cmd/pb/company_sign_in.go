@@ -12,6 +12,7 @@ import (
 	"github.com/spf13/cobra"
 
 	"github.com/pinksaucepasta/paperboat/cli/internal/api"
+	sessionauth "github.com/pinksaucepasta/paperboat/cli/internal/auth"
 	"github.com/pinksaucepasta/paperboat/cli/internal/config"
 	"github.com/pinksaucepasta/paperboat/cli/internal/hostruntimecmd"
 	clientapi "github.com/pinksaucepasta/paperboat/shared/client/api"
@@ -117,12 +118,16 @@ func awaitCompanySignIn(ctx context.Context, client *api.Client, team string) er
 		needed, err := needsCompanySignIn(bounded, client, team)
 		var refused *api.APIError
 		var gone browserLoginFailure
+		var signedOut *sessionauth.SignedOutError
 		switch {
 		case err == nil && !needed:
 			return nil
 		case ctx.Err() != nil:
 			return ctx.Err()
-		case err != nil && (errors.As(err, &gone) || errors.Is(err, api.ErrUnauthenticated) || errors.As(err, &refused) && !refused.Retryable()):
+		case errors.Is(err, api.ErrUnauthenticated) || errors.As(err, &signedOut):
+			// The person made an account of their company their own in the browser, which ends its earlier logins: this one too.
+			return api.ErrUnauthenticated
+		case err != nil && (errors.As(err, &gone) || errors.As(err, &refused) && !refused.Retryable()):
 			return err
 		case err != nil:
 			lost = err

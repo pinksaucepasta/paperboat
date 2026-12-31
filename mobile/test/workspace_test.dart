@@ -289,6 +289,32 @@ void main() {
     expect(core.calls, isNot(contains('workspace.set w2')));
   });
 
+  testWidgets('a login that ends during the wait goes to sign-in', (
+    tester,
+  ) async {
+    final core = coreIn(personal);
+    await pumpApp(tester, core);
+    await openSwitcher(tester);
+    await choose(tester, 'Globex');
+    await tester.tap(find.text('Sign in'));
+    await settle(tester);
+
+    core
+      ..workspacesError = failure('signed_out', 'Sign in again.')
+      ..emit(const SessionEvent('This phone was signed out. Sign in again.'));
+    await settle(tester);
+    expect(inDialog, findsNothing);
+    expect(inSheet, findsNothing);
+    expect(find.text('Sign in to Paperboat'), findsOneWidget);
+    expect(
+      find.text('This phone was signed out. Sign in again.'),
+      findsOneWidget,
+    );
+    final asked = count(core, 'workspaces.list');
+    await tick(tester);
+    expect(count(core, 'workspaces.list'), asked);
+  });
+
   testWidgets('in the background it does not ask, and goes on after it', (
     tester,
   ) async {
@@ -308,7 +334,7 @@ void main() {
     }
     final asked = count(core, 'workspaces.list');
     // Longer than the limit: the first answer afterwards still counts.
-    await tester.pump(const Duration(minutes: 11));
+    await tester.pump(const Duration(minutes: 21));
     expect(count(core, 'workspaces.list'), asked);
 
     core.workspaceItems = [personal, acme, globexSignedIn];
