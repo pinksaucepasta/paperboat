@@ -276,7 +276,7 @@ await step(
   },
 )
 await step("the same for an install command", { "POST machine-enrollments": confirmFirst }, async (t) => {
-  await visit(t.page, "/machines")
+  await visit(t.page, "/")
   await button(t.page, "Add machine").first().click()
   await t.page.getByText(confirmFirst.message).waitFor()
   await t.page.waitForTimeout(400)
@@ -285,7 +285,7 @@ await step("the same for an install command", { "POST machine-enrollments": conf
     route.fulfill({ contentType: "text/html", body: "<h1>Sign in</h1>" }),
   )
   await button(t.page, "Sign in").click()
-  await t.page.waitForURL(/\/auth\/sign-in\?reauth=1&return_to=%2Fmachines/)
+  await t.page.waitForURL(/\/auth\/sign-in\?reauth=1&return_to=%2F$/)
 })
 
 await step("setting it up: provider, domain, settings, test", { "GET teams/acme/identity": identity() }, async (t) => {

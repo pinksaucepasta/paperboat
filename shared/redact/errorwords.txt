@@ -46,6 +46,7 @@ access_keys_per_tunnel
 access_keys_unavailable
 access_method
 access_mode
+access_off
 access_policy
 access_refused
 access_revoked
@@ -767,6 +768,7 @@ bootstrap_command
 bootstrap_token
 bootstrap_token_ciphertext
 both
+bought
 bound
 boundary
 bounded
@@ -1357,6 +1359,7 @@ committed_offset
 common
 companies
 company
+company_access_off
 company_account_first
 company_connected_elsewhere
 company_domain_invalid
@@ -8864,6 +8867,7 @@ user_code
 user_cpu_ms
 user_credentials
 user_data
+user_handle
 user_id
 user_machine
 user_machine_access_sessions
