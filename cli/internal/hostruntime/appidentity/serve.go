@@ -150,9 +150,6 @@ func notToken(b byte) bool {
 //   - a line some server takes for a request all the same keeps its connection, but no later line of it may begin with the
 //     name of a Paperboat-* header and a colon, which is how a header, of this or a later request, begins;
 //   - after any other line a server has to answer 400 and close (RFC 9112), so what follows passes unread.
-//
-// shortcut: waitress reads headers after a line like "FOO x", and an app could accept that method; closing this would
-// watch every SMTP client ("EHLO x"), so do it only if such an app turns up.
 type guard struct {
 	source io.Reader
 	next   func(byte) error // what the next byte is part of; nil once the rest passes unread
@@ -270,6 +267,8 @@ type requestLine struct {
 	ended   bool
 	words   int
 	inWord  bool
+	spaced  int    // words as waitress divides them: at the space alone
+	gap     bool   // a space came after the last of those
 	binary  bool   // the first word holds a character no method has
 	target  bool   // a later word could be a path, a URL or "*"
 	version bool   // the third word names an HTTP version
@@ -278,6 +277,11 @@ type requestLine struct {
 }
 
 func (l *requestLine) read(b byte) error {
+	if b == ' ' {
+		l.gap = true
+	} else if (b < '\t' || b > '\r') && (l.gap || l.spaced == 0) {
+		l.spaced, l.gap = l.spaced+1, false
+	}
 	if !blank(b) {
 		if !l.inWord {
 			l.words, l.inWord, l.word = l.words+1, true, l.word[:0]
@@ -298,14 +302,15 @@ func (l *requestLine) read(b byte) error {
 	if (b == '\r' || b == '\n') && l.words > 1 && (isVersion(l.word) || l.version) {
 		return errUnchecked
 	}
-	l.ended = b == '\n' && l.words > 0
+	l.ended = b == '\n' && (l.words > 0 || l.spaced == 2)
 	return nil
 }
 
 // request reports whether a server might read headers after this line, which names no HTTP version. Python and waitress
-// do after a common method, whatever follows it.
+// do after a common method, whatever follows it, and waitress after any two words ("FOO x"), whatever is in them: an app
+// that takes every method then answers. So an SMTP client ("EHLO x") is watched too, and may not send such a line.
 func (l *requestLine) request() bool {
-	return !l.binary && (l.target || slices.Contains(commonMethods, string(l.command)))
+	return l.spaced == 2 || !l.binary && (l.target || l.words > 1 || slices.Contains(commonMethods, string(l.command)))
 }
 
 // crlfLine reads a first line as gunicorn does: only CRLF ends it, so a line feed may be in it. Version 23 divides it at
