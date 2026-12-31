@@ -278,7 +278,6 @@ export function TeamManage({ workspace }: { workspace: Workspace }) {
         team={team.data}
         owner={actor === "owner"}
         billing={billing.data}
-        invitations={invitations.data}
         open={inviting}
         onOpenChange={setInviting}
       />

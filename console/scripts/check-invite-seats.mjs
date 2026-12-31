@@ -33,9 +33,12 @@ async function step(name, { scenario = "rows", seats = {}, pay = () => 200, acce
       currency: "usd",
       next_invoice_amount: 12000,
       next_invoice_at: "2027-01-12T00:00:00Z",
+      product_code: "team-month",
+      seats_bought: world.bought,
     }
     if (route.request().method() === "POST") {
-      const { quantity } = route.request().postDataJSON()
+      const { quantity, shown } = route.request().postDataJSON()
+      world.shown = shown
       world.buys.push(quantity)
       await new Promise((resolve) => setTimeout(resolve, 300))
       if (pay() !== 200)
@@ -50,6 +53,26 @@ async function step(name, { scenario = "rows", seats = {}, pay = () => 200, acce
     }
     await route.fulfill({ json: { data: price } })
   })
+  await context.route(/\/teams\/acme\/invitations\/check$/, (route) =>
+    route.fulfill({
+      json: {
+        data: {
+          items: route
+            .request()
+            .postDataJSON()
+            .emails.map((email) =>
+              email.startsWith("in@")
+                ? {
+                    email,
+                    seat: false,
+                    refused: { code: "already_member", message: "This person is already in the team." },
+                  }
+                : { email, seat: true },
+            ),
+        },
+      },
+    }),
+  )
   await context.route(/\/api\/v1\/teams\/acme\/invitations$/, async (route) => {
     if (route.request().method() !== "POST") return route.fallback()
     const { email } = route.request().postDataJSON()
@@ -106,6 +129,7 @@ await step("the owner adds the seat in the window, once on a double click", {}, 
   await add(it.dialog, 1).dblclick()
   await it.dialog.waitFor({ state: "detached" })
   expect(JSON.stringify(it.world.buys) === "[8]", `bought: ${it.world.buys}`)
+  expect(it.world.shown?.amount_due_now === 600, `shown: ${JSON.stringify(it.world.shown)}`)
   expect(it.world.invited.join() === "new@example.test", `invited: ${it.world.invited}`)
 })
 await step(
@@ -131,6 +155,15 @@ await step("an address that fails after the payment is named and needs no new se
   await it.dialog.getByRole("button", { name: "Send invitation", exact: true }).waitFor()
   await it.picture("one-failed")
   expect(JSON.stringify(it.world.buys) === "[9]", `bought: ${it.world.buys}`)
+})
+await step("an address the server refuses is named before anything is paid", {}, async (it) => {
+  await it.invite("new@example.test, in@example.test")
+  await it.says("This person is already in the team.")
+  await it.picture("refused-before-paying")
+  expect(await it.dialog.locator('button[type="submit"]').isDisabled(), "the purchase is active")
+  await it.dialog.getByLabel("Email addresses").fill("new@example.test")
+  await add(it.dialog, 1).waitFor()
+  expect(it.world.buys.length === 0, `bought: ${it.world.buys}`)
 })
 await step("an admin sees who can add seats and cannot send", { scenario: "admin" }, async (it) => {
   await it.invite("new@example.test")

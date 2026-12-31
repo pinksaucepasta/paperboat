@@ -59,7 +59,7 @@ func (s *WorkspaceService) EnsureSeats(ctx context.Context, owner, team string, 
 		if declined {
 			return ErrWorkspaceOperationFailed
 		}
-		if _, err := s.ChangeSeats(ctx, owner, team, quantity, "ensure-seats:"+uuid.NewString()); !errors.Is(err, ErrCheckoutPending) {
+		if _, err := s.ChangeSeats(ctx, owner, team, quantity, "ensure-seats:"+uuid.NewString(), nil); !errors.Is(err, ErrCheckoutPending) {
 			return err
 		}
 	}

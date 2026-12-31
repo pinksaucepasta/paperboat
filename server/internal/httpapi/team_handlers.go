@@ -25,6 +25,7 @@ type teamAPI interface {
 	Machines(context.Context, string, string, string, int) (paging.Page[teams.MachineBinding], error)
 	Mutate(context.Context, string, string, teams.MutationRequest) (teams.Team, error)
 	Invite(context.Context, string, string, teams.InviteRequest) (teams.Invitation, error)
+	CheckInvitations(context.Context, string, string, teams.InvitationCheckRequest) ([]teams.InvitationCheck, error)
 	Accept(context.Context, string, string, teams.AcceptRequest) (teams.Team, error)
 	CancelInvite(context.Context, string, string, string, teams.MutationRequest) (teams.Team, error)
 	Grant(context.Context, string, string, teams.GrantRequest) (teams.Team, error)
@@ -89,6 +90,14 @@ func registerTeamRoutes(mux *http.ServeMux, service teamAPI, read, write func(ht
 					return
 				}
 				out, err = service.Invite(r.Context(), account, team, in)
+			case "invite_check":
+				var in teams.InvitationCheckRequest
+				if !decodeStrictJSON(w, r, &in) {
+					return
+				}
+				var checks []teams.InvitationCheck
+				checks, err = service.CheckInvitations(r.Context(), account, team, in)
+				out = invitationChecks(checks)
 			case "accept":
 				var in teams.AcceptRequest
 				if !decodeStrictJSON(w, r, &in) {
@@ -164,7 +173,7 @@ func registerTeamRoutes(mux *http.ServeMux, service teamAPI, read, write func(ht
 			case expectedHTTPErrorOnly(err, teams.ErrMachineOwnerLeft):
 				writeError(w, r, http.StatusConflict, "machine_owner_not_member", teams.ErrMachineOwnerLeft.Error())
 			case expectedHTTPErrorOnly(err, teams.ErrAlreadyMember):
-				writeError(w, r, http.StatusConflict, "already_member", "This person is already in the team.")
+				writeError(w, r, http.StatusConflict, "already_member", alreadyMemberMessage)
 			case expectedHTTPErrorOnly(err, teams.ErrConflict):
 				writeError(w, r, http.StatusConflict, "team_changed", "Team changed. Refresh its current state before retrying.")
 			case expectedHTTPErrorOnly(err, teams.ErrExpired):
@@ -206,6 +215,7 @@ func registerTeamRoutes(mux *http.ServeMux, service teamAPI, read, write func(ht
 	handle("GET /v1/teams/{team_id}/machines", "machines", false)
 	handle("POST /v1/teams/{team_id}/actions", "mutate", true)
 	handle("POST /v1/teams/{team_id}/invitations", "invite", true)
+	handle("POST /v1/teams/{team_id}/invitations/check", "invite_check", true)
 	handle("POST /v1/team-invitations/{invitation_id}/accept", "accept", true)
 	handle("POST /v1/teams/{team_id}/invitations/{invitation_id}/cancel", "cancel", true)
 	handle("POST /v1/teams/{team_id}/grants", "grant", true)
@@ -244,8 +254,12 @@ func teamViewFor(out any, account string) any {
 func writeTeamLimit(w http.ResponseWriter, r *http.Request, err error) {
 	var limit *teams.LimitError
 	if errors.As(err, &limit) {
-		writeErrorDetails(w, r, http.StatusConflict, "team_limit", fmt.Sprintf("Team limit reached: %d of %d %s. Remove one the team no longer uses before retrying.", limit.Used, limit.Limit, limit.Noun()), map[string]any{"kind": limit.Kind, "used": limit.Used, "limit": limit.Limit})
+		writeErrorDetails(w, r, http.StatusConflict, "team_limit", teamLimitMessage(limit), map[string]any{"kind": limit.Kind, "used": limit.Used, "limit": limit.Limit})
 	} else {
 		writeError(w, r, http.StatusConflict, "team_limit", "Team capacity reached. Remove unused entries before retrying.")
 	}
+}
+
+func teamLimitMessage(limit *teams.LimitError) string {
+	return fmt.Sprintf("Team limit reached: %d of %d %s. Remove one the team no longer uses before retrying.", limit.Used, limit.Limit, limit.Noun())
 }

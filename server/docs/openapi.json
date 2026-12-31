@@ -9856,6 +9856,50 @@
           "action"
         ]
       },
+      "TeamInvitationChecks": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": [
+          "items"
+        ],
+        "properties": {
+          "items": {
+            "type": "array",
+            "items": {
+              "type": "object",
+              "additionalProperties": false,
+              "required": [
+                "email",
+                "seat"
+              ],
+              "properties": {
+                "email": {
+                  "type": "string"
+                },
+                "seat": {
+                  "type": "boolean"
+                },
+                "refused": {
+                  "type": "object",
+                  "additionalProperties": false,
+                  "required": [
+                    "code",
+                    "message"
+                  ],
+                  "properties": {
+                    "code": {
+                      "type": "string"
+                    },
+                    "message": {
+                      "type": "string"
+                    }
+                  }
+                }
+              }
+            }
+          }
+        }
+      },
       "TeamInviteRequest": {
         "type": "object",
         "additionalProperties": false,
@@ -16781,7 +16825,9 @@
           "amount_due_now",
           "currency",
           "next_invoice_amount",
-          "next_invoice_at"
+          "next_invoice_at",
+          "product_code",
+          "seats_bought"
         ],
         "properties": {
           "amount_due_now": {
@@ -16798,6 +16844,14 @@
           "next_invoice_at": {
             "type": "string",
             "format": "date-time"
+          },
+          "product_code": {
+            "type": "string",
+            "description": "The plan the preview is for."
+          },
+          "seats_bought": {
+            "type": "integer",
+            "description": "The seats the team has before the change."
           }
         }
       },
@@ -46535,6 +46589,104 @@
         ]
       }
     },
+    "/v1/teams/{team_id}/invitations/check": {
+      "post": {
+        "operationId": "team_invitation_check",
+        "summary": "Say what inviting these addresses would do",
+        "description": "For each address, in order: whether its invitation takes a seat, and why the server would refuse it. Nothing is sent or kept.",
+        "security": [
+          {
+            "cookieSession": []
+          },
+          {
+            "bearerAccess": []
+          }
+        ],
+        "x-required-bearer-scopes": [
+          "machines:connect"
+        ],
+        "parameters": [
+          {
+            "name": "team_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "additionalProperties": false,
+                "required": [
+                  "emails"
+                ],
+                "properties": {
+                  "emails": {
+                    "type": "array",
+                    "minItems": 1,
+                    "maxItems": 20,
+                    "items": {
+                      "type": "string",
+                      "maxLength": 254
+                    }
+                  },
+                  "role": {
+                    "type": "string",
+                    "enum": [
+                      "member",
+                      "admin",
+                      "billing",
+                      "auditor"
+                    ],
+                    "default": "member"
+                  }
+                }
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "One answer for each address.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "required": [
+                    "data"
+                  ],
+                  "properties": {
+                    "data": {
+                      "$ref": "#/components/schemas/TeamInvitationChecks"
+                    }
+                  }
+                }
+              }
+            }
+          },
+          "400": {
+            "$ref": "#/components/responses/Error"
+          },
+          "401": {
+            "$ref": "#/components/responses/Error"
+          },
+          "403": {
+            "$ref": "#/components/responses/Error"
+          },
+          "404": {
+            "$ref": "#/components/responses/Error"
+          },
+          "409": {
+            "$ref": "#/components/responses/Error"
+          }
+        }
+      }
+    },
     "/v1/teams/{team_id}/invitations": {
       "post": {
         "operationId": "team_invite",
@@ -61754,6 +61906,7 @@
       "post": {
         "operationId": "workspace_team_seat_change",
         "summary": "Owner purchase or scheduled reduction of seats",
+        "description": "shown is the preview the buyer agreed to. 409 seats_changed, with nothing charged, when the plan, the seats or the billing date changed or the price rose since.",
         "security": [
           {
             "cookieSession": []
@@ -61831,7 +61984,8 @@
               "schema": {
                 "type": "object",
                 "required": [
-                  "quantity"
+                  "quantity",
+                  "shown"
                 ],
                 "additionalProperties": false,
                 "properties": {
@@ -61839,6 +61993,9 @@
                     "type": "integer",
                     "minimum": 1,
                     "maximum": 128
+                  },
+                  "shown": {
+                    "$ref": "#/components/schemas/SeatPreview"
                   }
                 }
               }

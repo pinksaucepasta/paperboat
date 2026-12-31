@@ -1,12 +1,19 @@
 import type { QueryClient } from "@tanstack/react-query"
 import { api, ApiError, idempotencyKey, type Workspace } from "@/lib/api"
-import { billingKey, billingQuery, planEnded, seatPreviewKey, setSeats, type BillingWorkspace } from "@/lib/billing"
 import {
+  billingKey,
+  billingQuery,
+  planEnded,
+  seatPreviewKey,
+  setSeats,
+  type BillingWorkspace,
+  type ChangePreview,
+} from "@/lib/billing"
+import {
+  invitationCheckQuery,
   inviteMember,
   teamInvitationsQuery,
   teamQuery,
-  type Team,
-  type TeamInvitation,
   type TeamRole,
   type TeamSummary,
 } from "@/lib/teams"
@@ -15,40 +22,25 @@ import {
 const capacity = (billing: BillingWorkspace) =>
   billing.seats_granted ?? Math.min(billing.seats_bought, billing.scheduled_seats ?? billing.seats_bought)
 
+/** Seats nobody holds. Fewer addresses than that never need the server's count. */
+export const freeSeats = (billing: BillingWorkspace) => Math.max(0, capacity(billing) - billing.seats_used)
+
 export type SeatNeed = {
-  free: number
-  /** Invitations that take a seat: not to members, nor to people with an open invitation. */
+  /** Invitations that take a seat, as the server counts them. */
   invitations: number
   /** Seats missing for them, 0 when they fit. */
   missing: number
-  /** The seat count to buy, and the one it replaces. */
+  /** The seat count to buy. */
   quantity: number
-  bought: number
   /** What to do about missing seats: buy here, ask who may, or what Billing says about a team that cannot buy. */
   way: "buy" | "ask" | "granted" | "fixed" | "plan"
 }
 
-export function seatNeed(
-  billing: BillingWorkspace,
-  team: Team,
-  invitations: TeamInvitation[],
-  emails: string[],
-  now: number,
-): SeatNeed {
-  const seated = new Set(
-    [
-      ...team.members.filter((member) => member.active),
-      ...invitations.filter((invitation) => invitation.state === "pending"),
-    ].map(({ email }) => email?.toLowerCase()),
-  )
-  const count = emails.filter((email) => !seated.has(email)).length
-  const free = Math.max(0, capacity(billing) - billing.seats_used)
+export function seatNeed(billing: BillingWorkspace, count: number, now: number): SeatNeed {
   return {
-    free,
     invitations: count,
     missing: count && Math.max(0, billing.seats_used + count - capacity(billing)),
     quantity: billing.seats_used + count,
-    bought: billing.seats_bought,
     way: !billing.can_manage
       ? "ask"
       : billing.granted
@@ -66,30 +58,29 @@ export type Outcome = { email: string; url?: string; error?: ApiError | Error }
 /** One attempt to buy a seat count: a retry sends the same key until the payment is known to have failed. */
 export type SeatPurchase = { quantity: number; key: string }
 
-/** Buys the seats shown, after checking that they are still what is missing. It throws when nobody may be invited yet. */
+/** Buys the seats shown, after the server said that each address can be invited. It throws when nobody may be invited yet. */
 async function buySeats(
   queryClient: QueryClient,
   workspace: Workspace,
   emails: string[],
-  shown: SeatNeed,
+  role: TeamRole,
+  shown: { quantity: number; preview: ChangePreview },
   purchase: { current?: SeatPurchase },
 ) {
-  const fresh = { staleTime: 0 }
-  const [billing, team, invitations] = await Promise.all([
-    queryClient.fetchQuery({ ...billingQuery(workspace), ...fresh }),
-    queryClient.fetchQuery({ ...teamQuery(workspace.id), ...fresh }),
-    queryClient.fetchQuery({ ...teamInvitationsQuery(workspace.id), ...fresh }),
+  const [billing, checks] = await Promise.all([
+    queryClient.fetchQuery({ ...billingQuery(workspace), staleTime: 0 }),
+    queryClient.fetchQuery(invitationCheckQuery(workspace.id, emails, role)),
   ])
-  const need = seatNeed(billing, team, invitations, emails, Date.now())
+  const need = seatNeed(billing, checks.filter(({ seat }) => seat).length, Date.now())
   if (!need.missing) return
-  if (need.way !== "buy" || need.quantity !== shown.quantity || need.bought !== shown.bought) {
-    await queryClient.invalidateQueries({ queryKey: seatPreviewKey(workspace) })
+  if (checks.some(({ refused }) => refused))
+    throw new ApiError(409, "invitation_refused", "Some addresses cannot be invited. Remove them first.")
+  if (need.way !== "buy" || need.quantity !== shown.quantity)
     throw new ApiError(409, "seats_changed", "The team’s seats just changed. Check the new price, then try again.")
-  }
   if (purchase.current?.quantity !== need.quantity)
     purchase.current = { quantity: need.quantity, key: idempotencyKey() }
   try {
-    await setSeats(workspace, need.quantity, purchase.current.key)
+    await setSeats(workspace, need.quantity, shown.preview, purchase.current.key)
   } catch (error) {
     if (error instanceof ApiError && ["payment_required", "billing_operation_failed"].includes(error.code))
       purchase.current = undefined
@@ -99,7 +90,7 @@ async function buySeats(
 }
 
 /**
- * Buys the missing seats, if any, then invites. Each invitation changes the team's generation, so they are sent one after
+ * Buys the missing seats, if `buy` says so, then invites. Each invitation changes the team's generation, so they are sent one after
  * another, each against the team as it now is. Seats stay when an invitation fails; its address is in the outcomes.
  */
 export async function inviteAll(
@@ -107,10 +98,21 @@ export async function inviteAll(
   workspace: Workspace,
   emails: string[],
   role: TeamRole,
-  need: SeatNeed | undefined,
+  buy: { quantity: number; preview: ChangePreview } | undefined,
   purchase: { current?: SeatPurchase },
 ): Promise<Outcome[]> {
-  if (need?.missing) await buySeats(queryClient, workspace, emails, need, purchase)
+  if (buy)
+    try {
+      await buySeats(queryClient, workspace, emails, role, buy, purchase)
+    } catch (error) {
+      // The next try is about the price and the seats as they are now.
+      await Promise.all(
+        [billingKey(workspace.id), seatPreviewKey(workspace)].map((queryKey) =>
+          queryClient.invalidateQueries({ queryKey }),
+        ),
+      )
+      throw error
+    }
   const results: Outcome[] = []
   for (const email of emails) {
     try {

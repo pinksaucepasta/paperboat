@@ -16,6 +16,7 @@ import {
   notLiveTitle,
   openPortal,
   planEnded,
+  seatPreviewKey,
   seatPreviewQuery,
   setSeats,
   type BillingWorkspace,
@@ -65,15 +66,18 @@ export function Seats({ workspace, billing }: { workspace: Workspace; billing: B
   const used = billing.seats_used ?? billing.members
   const [quantity, setQuantity] = useShellState("billing/billing-sections.tsx:quantity", bought)
   const refresh = useRefreshBilling(workspace)
+  const queryClient = useQueryClient()
   const changed = quantity !== bought
   const preview = useApiQuery({ ...seatPreviewQuery(workspace, quantity), enabled: billingLive.seats && changed })
   const save = useMutation({
-    mutationFn: () => setSeats(workspace, quantity),
+    mutationFn: () => setSeats(workspace, quantity, preview.data!),
     // A removal takes effect at renewal, so the bought count stays: show it, with the scheduled count below.
     onSuccess: () => {
       if (quantity < bought) setQuantity(bought)
       return refresh()
     },
+    // A price that changed meanwhile is read again, so the next click is about the new one.
+    onError: () => Promise.all([refresh(), queryClient.invalidateQueries({ queryKey: seatPreviewKey(workspace) })]),
   })
   const live = billingLive.seats
   if (!billing.can_manage)
@@ -123,7 +127,7 @@ export function Seats({ workspace, billing }: { workspace: Workspace; billing: B
           <span className="flex items-center gap-3">
             <PreviewLine preview={preview.data} pending={preview.isPending} />
             <TextButton onClick={() => setQuantity(bought)}>Reset</TextButton>
-            <Button disabled={save.isPending} onClick={() => save.mutate()}>
+            <Button disabled={save.isPending || !preview.data || preview.isFetching} onClick={() => save.mutate()}>
               {quantity > bought ? "Buy seats" : "Remove seats"}
             </Button>
           </span>

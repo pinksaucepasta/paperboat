@@ -43,6 +43,10 @@ func TestWhoCanUseANewMachinePostgres(t *testing.T) {
 			t.Errorf("%s, asked by a member: %+v", tc.name, got)
 		}
 	}
+	own, err := f.service.ExplainPolicy(f.ctx, f.member, "personal", PolicyExplainRequest{NewMachine: true})
+	if err != nil || own.NewMachine == nil || !own.NewMachine.You || *own.NewMachine.People != 1 {
+		t.Errorf("the owner of a personal workspace: %+v %v", own.NewMachine, err)
+	}
 	var invalid *PolicyInvalidError
 	if _, err := f.service.ExplainPolicy(f.ctx, f.owner, f.team, PolicyExplainRequest{NewMachine: true, Src: member}); !errors.As(err, &invalid) {
 		t.Errorf("mixed with another question: %v", err)

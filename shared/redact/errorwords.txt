@@ -2983,6 +2983,7 @@ goaway
 goes
 going
 gone
+gone_routes
 good
 google
 google_cloud_dns
@@ -3674,6 +3675,7 @@ invitation_unavailable
 invitations
 invitations_unavailable
 invite
+invite_check
 invited
 inviting
 invocation
@@ -3690,6 +3692,7 @@ ip_rules
 ip_rules_unavailable
 ipblocks
 ipc
+iptables
 ipv
 ipv4
 ipv6
@@ -4713,6 +4716,7 @@ network_unavailable
 network_unreachable
 network_waiting
 networkadaptation
+networking
 networkmonitor
 networkrecovery
 networks
@@ -5284,6 +5288,7 @@ panic_recovery
 panicked
 paperboat
 paperboat-dev
+paperboat-dev-services
 paperboat-managed
 paperboat-server
 paperboat-tuf
@@ -5710,6 +5715,7 @@ plan_sha256
 plan_unpriced
 plane
 planlimits
+planned
 plans_load
 plans_load_failed
 planspeeds
@@ -7219,6 +7225,7 @@ seat_required
 seat_state
 seats
 seats_bought
+seats_changed
 seats_in_use
 seats_used
 second
@@ -8737,6 +8744,7 @@ unknown_user
 unknown_vault
 unless
 unlink
+unload
 unlock
 unlocked
 unmarshal

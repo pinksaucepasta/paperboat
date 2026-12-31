@@ -177,6 +177,7 @@ func ssoBodies() map[string]string {
 		"POST /v1/teams/{team_id}/identity/setup-link":                             `{"email":""}`,
 		"PUT /v1/teams/{team_id}/identity/sso":                                     `{"required":false}`,
 		"POST /v1/teams/{team_id}/invitations":                                     `{` + change + `,"email":"new@example.test"}`,
+		"POST /v1/teams/{team_id}/invitations/check":                               `{"emails":["new@example.test"]}`,
 		"POST /v1/teams/{team_id}/invitations/{invitation_id}/cancel":              `{` + change + `}`,
 		"POST /v1/teams/{team_id}/invitations/{invitation_id}/resend":              `{` + op + `}`,
 		"POST /v1/teams/{team_id}/machine-access":                                  `{` + change + `,"machine_id":"` + ssoMachine + `","everyone":true,"add":["exec"]}`,

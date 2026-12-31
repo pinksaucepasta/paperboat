@@ -40,7 +40,11 @@ func (s *Service) ExplainPolicy(ctx context.Context, account, ws string, r Polic
 			if r.Src+r.Dst+r.Action+r.APIToken+r.Recipe != "" {
 				return &PolicyInvalidError{Errors: policy.Errors{{Path: "/new_machine", Code: "invalid", Message: "ask about a new machine without src, dst, action, api_token or recipe"}}}
 			}
-			inv.Machines = append(inv.Machines, policy.Machine{ID: newMachine, Alias: newMachine, AddedBy: account})
+			machine := policy.Machine{ID: newMachine, Alias: newMachine, AddedBy: account}
+			if sc.w.TeamID == "" {
+				machine.PersonalOwner = account
+			}
+			inv.Machines = append(inv.Machines, machine)
 		}
 		if r.Src == "" && r.Dst == "" && r.Recipe == "" {
 			r.Src = userLabel(inv, account) // no question at all: what may I do

@@ -4386,6 +4386,26 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/v1/teams/{team_id}/invitations/check": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Say what inviting these addresses would do
+         * @description For each address, in order: whether its invitation takes a seat, and why the server would refuse it. Nothing is sent or kept.
+         */
+        post: operations["team_invitation_check"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/v1/teams/{team_id}/invitations": {
         parameters: {
             query?: never;
@@ -7311,7 +7331,10 @@ export interface paths {
         };
         get?: never;
         put?: never;
-        /** Owner purchase or scheduled reduction of seats */
+        /**
+         * Owner purchase or scheduled reduction of seats
+         * @description shown is the preview the buyer agreed to. 409 seats_changed, with nothing charged, when the plan, the seats or the billing date changed or the price rose since.
+         */
         post: operations["workspace_team_seat_change"];
         delete?: never;
         options?: never;
@@ -15362,6 +15385,16 @@ export interface components {
             /** @description With action env_names: whether commands on the team's machines may list the names (never values) of the team workspace's ENV. */
             env_names_listable?: boolean;
         };
+        TeamInvitationChecks: {
+            items: {
+                email: string;
+                seat: boolean;
+                refused?: {
+                    code: string;
+                    message: string;
+                };
+            }[];
+        };
         TeamInviteRequest: {
             operation_id: string;
             expected_generation: number;
@@ -17353,6 +17386,10 @@ export interface components {
             next_invoice_amount: number;
             /** Format: date-time */
             next_invoice_at: string;
+            /** @description The plan the preview is for. */
+            product_code: string;
+            /** @description The seats the team has before the change. */
+            seats_bought: number;
         };
         WorkspaceTopupRequest: {
             product_code: string;
@@ -30103,6 +30140,46 @@ export interface operations {
             422: components["responses"]["Error"];
         };
     };
+    team_invitation_check: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                team_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": {
+                    emails: string[];
+                    /**
+                     * @default member
+                     * @enum {string}
+                     */
+                    role?: "member" | "admin" | "billing" | "auditor";
+                };
+            };
+        };
+        responses: {
+            /** @description One answer for each address. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": {
+                        data: components["schemas"]["TeamInvitationChecks"];
+                    };
+                };
+            };
+            400: components["responses"]["Error"];
+            401: components["responses"]["Error"];
+            403: components["responses"]["Error"];
+            404: components["responses"]["Error"];
+            409: components["responses"]["Error"];
+        };
+    };
     list_team_invitations_for_team: {
         parameters: {
             query?: {
@@ -37940,6 +38017,7 @@ export interface operations {
             content: {
                 "application/json": {
                     quantity: number;
+                    shown: components["schemas"]["SeatPreview"];
                 };
             };
         };

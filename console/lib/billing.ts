@@ -319,9 +319,9 @@ export const seatPreviewQuery = (workspace: Workspace, quantity: number) =>
     enabled: billingLive.seats,
   })
 
-/** Buys or removes seats. Added seats are invoiced now; removed ones stay paid until the billing date. */
-export const setSeats = (workspace: Workspace, quantity: number, key?: string) =>
-  post(`${billingPath(workspace)}/seats`, { quantity }, key)
+/** Buys or removes seats at the price shown; the server refuses when that no longer holds. Added seats are invoiced now; removed ones stay paid until the billing date. */
+export const setSeats = (workspace: Workspace, quantity: number, shown: ChangePreview, key?: string) =>
+  post(`${billingPath(workspace)}/seats`, { quantity, shown }, key)
 
 /** The SAML add-on a team on this interval would buy, with its price. */
 export const samlProduct = (products: BillingProduct[] | undefined, interval: string) =>

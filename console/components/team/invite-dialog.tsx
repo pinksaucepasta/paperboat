@@ -6,8 +6,8 @@ import Link from "next/link"
 import { useRef, useState } from "react"
 import { ApiError, clientConfigQuery, useApiQuery, type Workspace } from "@/lib/api"
 import { formatPrice, notLiveTitle, seatPreviewQuery, type BillingWorkspace } from "@/lib/billing"
-import { inviteAll, seatNeed, type Outcome, type SeatNeed, type SeatPurchase } from "@/lib/invite-seats"
-import { memberNames, teamLive, type Team, type TeamInvitation, type TeamRole } from "@/lib/teams"
+import { freeSeats, inviteAll, seatNeed, type Outcome, type SeatNeed, type SeatPurchase } from "@/lib/invite-seats"
+import { invitationCheckQuery, memberNames, teamLive, type Team, type TeamRole } from "@/lib/teams"
 import { PreviewLine } from "@/components/billing/billing-sections"
 import { CopyRow } from "@/components/copy-button"
 import { Button } from "@/components/button"
@@ -17,6 +17,7 @@ import { Textarea } from "@/components/ui/textarea"
 import { ToggleGroup, ToggleGroupItem } from "@/components/toggle-group"
 import { ErrorMessage } from "@/components/error-reference"
 import { useShellState } from "@/lib/use-shell-state"
+import { useDebounced } from "@/hooks/use-debounced"
 import { useTimeFormat } from "@/lib/use-time-format"
 
 // No "*": people type *@company.com to mean everyone there, and no mail reaches that.
@@ -44,7 +45,6 @@ type InviteTo = {
   owner: boolean
   /** Undefined where no seats are sold, and until it is read. */
   billing?: BillingWorkspace
-  invitations?: TeamInvitation[]
 }
 
 /** Invite several people at once, with the seats they need. */
@@ -142,17 +142,23 @@ function SeatLine({
   billing,
   team,
   preview,
+  priced,
 }: {
-  need: SeatNeed
+  /** Undefined while the server counts. */
+  need: SeatNeed | undefined
   billing: BillingWorkspace
   team: Team
   preview: { data?: Parameters<typeof PreviewLine>[0]["preview"]; isFetching: boolean; error: Error | null }
+  /** Nothing is offered while an address cannot be invited. */
+  priced: boolean
 }) {
   const seats = (count: number) => `${count} ${count === 1 ? "seat" : "seats"}`
+  const free = freeSeats(billing)
+  if (!need) return <p className="text-sm text-muted-foreground">Calculating…</p>
   if (!need.missing)
     return (
       <p className="text-sm text-muted-foreground">
-        {`${need.free} free ${need.free === 1 ? "seat" : "seats"}. Each invitation holds one until it is accepted or cancelled.`}
+        {`${free} free ${free === 1 ? "seat" : "seats"}. Each invitation holds one until it is accepted or cancelled.`}
       </p>
     )
   const active = team.members.filter((member) => member.active)
@@ -169,7 +175,7 @@ function SeatLine({
         {`${need.invitations} ${need.invitations === 1 ? "invitation needs" : "invitations need"} ${need.missing} more ${need.missing === 1 ? "seat" : "seats"}.`}
         {need.way !== "buy" && ` ${says[need.way]}`}
       </p>
-      {need.way !== "buy" ? null : preview.error ? (
+      {need.way !== "buy" || !priced ? null : preview.error ? (
         <p className="text-destructive">
           <ErrorMessage error={preview.error} />
         </p>
@@ -188,7 +194,6 @@ function InviteForm({
   team,
   owner,
   billing,
-  invitations,
   onLinks,
   onDone,
 }: InviteTo & { onLinks: (made: Outcome[]) => void; onDone: () => void }) {
@@ -208,17 +213,24 @@ function InviteForm({
   const emails = parseEmails(text)
   const invalid = emails.filter((email) => !emailPattern.test(email))
   const ready = emails.length > 0 && !invalid.length && emails.length <= maxInvites
-  const need =
-    billing &&
-    invitations &&
-    seatNeed(
-      billing,
-      team,
-      invitations,
-      emails.filter((email) => !invalid.includes(email)),
-      time.now,
-    )
-  const buys = Boolean(need?.missing) && need?.way === "buy"
+  // Only when they might not all fit does the server say who needs a seat and who cannot be invited.
+  const count = emails.length - invalid.length
+  const tight = billing !== undefined && ready && count > freeSeats(billing)
+  const asked = useDebounced(emails.join(","), 300)
+  const check = useApiQuery({
+    ...invitationCheckQuery(team.team_id, emails, role),
+    enabled: tight && asked === emails.join(","),
+  })
+  const seated = tight
+    ? check.data?.filter(({ seat }) => seat).length
+    : Math.min(count, billing ? freeSeats(billing) : 0)
+  const need = billing && seated !== undefined ? seatNeed(billing, seated, time.now) : undefined
+  const refused: Outcome[] = tight
+    ? (check.data ?? []).flatMap(({ email, refused }) =>
+        refused ? [{ email, error: new ApiError(409, refused.code, refused.message) }] : [],
+      )
+    : []
+  const buys = Boolean(need?.missing) && need?.way === "buy" && !refused.length
   const preview = useApiQuery({
     ...seatPreviewQuery(workspace, need?.quantity ?? 0),
     enabled: buys && ready,
@@ -228,7 +240,15 @@ function InviteForm({
   // One at a time, also for a second click before the button is drawn disabled.
   const running = useRef(false)
   const send = useMutation({
-    mutationFn: () => inviteAll(queryClient, workspace, emails, role, need, purchase),
+    mutationFn: () =>
+      inviteAll(
+        queryClient,
+        workspace,
+        emails,
+        role,
+        buys ? { quantity: need!.quantity, preview: preview.data! } : undefined,
+        purchase,
+      ),
     onSuccess: (results) => {
       change(
         results
@@ -248,7 +268,9 @@ function InviteForm({
   const toBilling =
     billing?.can_manage &&
     (need?.missing ? need.way === "granted" || need.way === "plan" || preview.isError || send.isError : seatRequired)
-  const blocked = Boolean(need?.missing) && (!buys || !preview.data || preview.isFetching || preview.isError)
+  const blocked =
+    (tight && (!check.data || check.isFetching)) ||
+    (Boolean(need?.missing) && (!buys || !preview.data || preview.isFetching || preview.isError))
   return (
     <form
       className="flex flex-col gap-4"
@@ -299,8 +321,15 @@ function InviteForm({
         </span>
       </Field>
       {mailOff && <p className="text-sm">Mail is off. You get a link for each person to send yourself.</p>}
-      {need && billing && <SeatLine need={need} billing={billing} team={team} preview={preview} />}
-      {outcomes.length > 0 && <Outcomes outcomes={outcomes} />}
+      {check.isError && tight ? (
+        <p className="text-sm text-destructive">
+          <ErrorMessage error={check.error} />
+        </p>
+      ) : (
+        billing && <SeatLine need={need} billing={billing} team={team} preview={preview} priced={buys} />
+      )}
+      {refused.length > 0 && <Outcomes outcomes={refused} />}
+      {outcomes.length > 0 && !refused.length && <Outcomes outcomes={outcomes} />}
       {send.isError && (
         <p className="text-sm text-destructive">
           <ErrorMessage error={send.error} /> No invitation was sent.
