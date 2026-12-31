@@ -293,6 +293,13 @@ for _ in $(seq 60); do docker exec "$id-plain" pg_isready -h 127.0.0.1 -U postgr
 plain="postgres://postgres:pw@$(address plain):5432/postgres"
 [ "$(it b check-existing "IT_DSN=$plain")" = ok ] || fail "a string without sslmode was refused: $(cat "$work/out")"
 it b check-existing "IT_DSN=$plain?sslmode=require" | grep -q refused || fail "sslmode=require connected without TLS"
+docker exec "$id-plain" psql -U postgres -qc "create role boat login password 'pw' createrole createdb" -c "create database boat owner boat"
+boat="postgres://boat:pw@$(address plain):5432/boat"
+theirs=$(it b tracker-elsewhere "IT_DSN=$boat")
+[ "$theirs" = "postgres://glitchtip:tracker-pw@$(address plain):5432/glitchtip" ] || fail "unexpected connection string of the tracker: $theirs"
+[ "$(it b tracker-elsewhere "IT_DSN=$boat")" = "$theirs" ] || fail "the second time gave another connection string"
+[ "$(as "$theirs" 'create table events (id int); select 1')" = 1 ] || fail "the tracker cannot make tables"
+as "$(echo "$boat" | sed 's,/boat$,/glitchtip,')" 'select count(*) from events' | grep -q 'permission denied' || fail "the server's user reads the tracker's database"
 
 step "uninstall"
 on a mkdir /var/lib/postgresql/17/paperboat.before-restore

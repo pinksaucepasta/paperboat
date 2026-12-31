@@ -111,7 +111,7 @@ func prepareSend(ctx context.Context, client *api.Client, in api.SendPrepareRequ
 // can accept and receive it later without retaining a connection to this sender.
 // key is the K that sealed the request's file list in prepareSend; it also seals the parts. hold, set when a machine
 // keeps the files instead of storage, puts them there.
-func sendStoredFiles(ctx context.Context, command *cobra.Command, client *api.Client, request api.TeamInboxRequest, sources []filetransfer.Source, key []byte, destination api.UserMachine, jsonOutput bool, hold func(context.Context, filetransfer.Source, *sendTransferOutput) error) (resultErr error) {
+func sendStoredFiles(ctx context.Context, command *cobra.Command, client *api.Client, request api.TeamInboxRequest, sources []filetransfer.Source, key []byte, destination api.UserMachine, jsonOutput bool, hold func(context.Context, filetransfer.Source, *sendTransferOutput, func(string)) error) (resultErr error) {
 	kept := false
 	if hold != nil {
 		// A send that fails ends on the server too: nothing waits for days, and sending again delivers once.
@@ -175,15 +175,23 @@ func sendStoredFiles(ctx context.Context, command *cobra.Command, client *api.Cl
 	if jsonOutput {
 		waiting = func(message string) { fmt.Fprintln(command.ErrOrStderr(), message) }
 	}
+	restarts := 0
+	restart := func(err error) bool {
+		if !storageChanged(err) || restarts == maximumStorageRestarts {
+			return false
+		}
+		restarts++
+		return true
+	}
 	upload := func() error {
 		uploaded = 0
 		if hold != nil {
-			return hold(ctx, prepared.Sealed(), output)
+			return hold(ctx, prepared.Sealed(), output, waiting)
 		}
 		for first := 0; first < len(prepared.Parts); {
 			count := min(teambucket.MaxSegmentsPerBatch, len(prepared.Parts)-first)
 			uploads, err := afterCompanySignIn(ctx, waiting, func() (wire.URLs, error) { return client.StoredFileUploads(ctx, request.RequestID, first, count) })
-			if storageChanged(err) {
+			if restart(err) {
 				first, uploaded = 0, 0
 				continue
 			}
@@ -226,7 +234,7 @@ func sendStoredFiles(ctx context.Context, command *cobra.Command, client *api.Cl
 	}
 	if _, err := afterCompanySignIn(ctx, waiting, func() (struct{}, error) {
 		err := client.StoredFileUploaded(ctx, request.RequestID)
-		if storageChanged(err) {
+		if restart(err) {
 			if err = upload(); err == nil {
 				err = client.StoredFileUploaded(ctx, request.RequestID)
 			}
@@ -247,6 +255,10 @@ func sendStoredFiles(ctx context.Context, command *cobra.Command, client *api.Cl
 	}
 	return printSend(command, jsonOutput, sendWaiting, data, done)
 }
+
+// maximumStorageRestarts is how often one send starts its upload again after a storage change; then it fails with the
+// server's words.
+const maximumStorageRestarts = 3
 
 // storageChanged reports that the server keeps files elsewhere since the upload began: it starts again at the first part.
 func storageChanged(err error) bool {

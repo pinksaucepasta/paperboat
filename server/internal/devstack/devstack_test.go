@@ -59,7 +59,7 @@ func TestDevelopmentCertificatesAreRefusedInProduction(t *testing.T) {
 // The programs of `make dev` and this package are in no released program, image or release step.
 func TestNoReleaseContainsTheDevelopmentSetup(t *testing.T) {
 	root := filepath.Join("..", "..", "..")
-	list := exec.CommandContext(t.Context(), "go", "list", "-deps", "./cmd/paperboat-server", "./cmd/paperboat-watchdog", "./ee/cmd/...")
+	list := exec.CommandContext(t.Context(), "go", "list", "-deps", "./cmd/paperboat-server", "./ee/cmd/...")
 	list.Dir = filepath.Join(root, "server")
 	out, err := list.CombinedOutput()
 	if err != nil {

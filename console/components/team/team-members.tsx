@@ -17,6 +17,7 @@ import { useSearchParams } from "next/navigation"
 import { useState } from "react"
 import { toast } from "sonner"
 import { useFeature } from "@/lib/features"
+import { useCount } from "@/lib/last-count"
 import { GitHubTokensLink } from "@/components/github/github-token"
 import { teamRepositoriesQuery } from "@/lib/config-sync"
 import {
@@ -52,7 +53,7 @@ import { setWorkspace } from "@/lib/workspace"
 import { copyText } from "@/lib/clipboard"
 import { CopyButton } from "@/components/copy-button"
 import { InvitationLinks, InviteDialog } from "@/components/team/invite-dialog"
-import { TeamSecurity } from "@/components/team/team-security"
+import { SecuritySkeleton, TeamSecurity } from "@/components/team/team-security"
 import { TeamStorage } from "@/components/team/team-storage"
 import { RowMenus, type Entry } from "@/components/row-menus"
 import { ConfirmAction, ListToolbar } from "@/components/list-toolbar"
@@ -66,8 +67,7 @@ import { Badge } from "@/components/ui/badge"
 import { LoadError } from "@/components/load-error"
 import { Button } from "@/components/button"
 import { TitleInPlace } from "@/components/in-place"
-import { Skeleton } from "@/components/ui/skeleton"
-import { ListSkeleton } from "@/components/skeletons"
+import { KeptWidth } from "@/components/kept"
 import {
   DropdownMenu,
   DropdownMenuContent,
@@ -157,6 +157,7 @@ export function TeamManage({ workspace }: { workspace: Workspace }) {
   }
   const tab = tabParam === "security" || tabParam === "storage" ? tabParam : "members"
 
+  useCount("seated", billing.data && Number(Boolean(billing.data.seats_bought)))
   if (team.isPending || me.isPending) return <TeamSkeleton workspace={workspace} tab={tab} />
   if (team.isError) return <LoadError what="the team" error={team.error} retry={() => team.refetch()} />
   if (!me.data) return null
@@ -196,14 +197,19 @@ export function TeamManage({ workspace }: { workspace: Workspace }) {
           <TeamTitle team={team.data} canRename={admin && teamLive.rename} />
           <p className="flex min-w-0 items-center gap-x-1.5 text-xs whitespace-nowrap text-muted-foreground">
             <span className="truncate">
-              {roleLabels[actor]} · {members.length} {members.length === 1 ? "member" : "members"}
+              {roleLabels[actor]} ·{" "}
+              <KeptWidth name="people">
+                {members.length} {members.length === 1 ? "member" : "members"}
+              </KeptWidth>
             </span>
             {seats ? (
               <span className="max-sm:hidden">
-                ·{" "}
-                <Link href="/billing" className="hover:text-foreground hover:underline">
-                  {seatsUsedLabel(usedSeats, seats)}
-                </Link>
+                <KeptWidth name="seats">
+                  ·{" "}
+                  <Link href="/billing" className="hover:text-foreground hover:underline">
+                    {seatsUsedLabel(usedSeats, seats)}
+                  </Link>
+                </KeptWidth>
               </span>
             ) : null}
             <TeamIdLine id={team.data.team_id} />
@@ -337,22 +343,28 @@ function SuspendedNotice() {
 function TeamSkeleton({ workspace, tab }: { workspace: Workspace; tab: TeamTab }) {
   const role = workspace.role as TeamRole
   const admin = role === "owner" || role === "admin"
+  const seated = useCount("seated", undefined) > 0
   return (
     <div className="flex flex-col gap-10">
       <header className="flex flex-wrap items-center gap-3">
         <TeamAvatar name={workspace.name} />
         <div className="flex min-w-0 flex-1 basis-44 flex-col">
           <PageTitle>{workspace.name}</PageTitle>
-          <p className="flex items-center gap-x-1.5 text-xs text-muted-foreground">
-            {roleLabels[role]} · <Skeleton className="my-0.5 h-3 w-20" />
-          </p>
+          <div className="flex items-center gap-x-1.5 text-xs whitespace-nowrap text-muted-foreground">
+            {roleLabels[role]} · <KeptWidth name="people" className="h-2.5 w-16" />
+            {seated && <KeptWidth name="seats" className="h-2.5 max-sm:hidden" />}
+            <TeamIdLine id={workspace.id} />
+          </div>
         </div>
-        {admin && (
-          <Button size="lg" tabIndex={-1} aria-hidden className="pointer-events-none">
-            <PlusIcon data-icon="inline-start" />
-            Invite members
-          </Button>
-        )}
+        <div className="flex items-center gap-3">
+          {admin && (
+            <Button size="lg" tabIndex={-1} aria-hidden className="pointer-events-none">
+              <PlusIcon data-icon="inline-start" />
+              Invite members
+            </Button>
+          )}
+          <TeamIdMenu id={workspace.id} />
+        </div>
       </header>
       <TeamTabs team={workspace.id} role={role} tab={tab} />
       {tab === "members" ? (
@@ -370,8 +382,10 @@ function TeamSkeleton({ workspace, tab }: { workspace: Workspace; tab: TeamTab }
             <Table items={undefined} columns={memberColumns} rowKey={memberKey} menu={memberMenu} placeholders={4} />
           </div>
         </section>
+      ) : tab === "storage" ? (
+        <TeamStorage team={workspace.id} admin={admin} canManageBilling={admin} />
       ) : (
-        <ListSkeleton rows={4} />
+        <SecuritySkeleton />
       )}
     </div>
   )

@@ -8,7 +8,7 @@ import { machineSearchQuery, useApiQuery, useMachine, useWorkspace, type Machine
 import { isPhone } from "@/lib/phones"
 import { recentMachines, rememberMachine } from "@/lib/recent-machines"
 import { cn } from "@/lib/utils"
-import { pickerOption } from "@/components/crumb-picker"
+import { CrumbSkeleton, pickerOption } from "@/components/crumb-picker"
 import { MachineOptionLabel } from "@/components/machine-status"
 import { StatusDot, WithDot } from "@/components/status-dot"
 import { CommandGroup, CommandItem, CommandSeparator } from "@/components/command"
@@ -27,6 +27,9 @@ type Props = {
 
 /** Without a search the picker shows a short list; typing searches every machine on the server. */
 export const suggestionLimit = 6
+
+/** The crumb while the machine, or whether one is picked, is not known. */
+export const MachineCrumbSkeleton = () => <CrumbSkeleton name="machine:{machine}" className="w-28 max-sm:w-14" />
 
 export function MachinePicker({ value, onChange, allowAll = false, field = false }: Props) {
   const [open, setOpen] = useShellState("machine-picker.tsx:open", false)
@@ -56,7 +59,7 @@ export function MachinePicker({ value, onChange, allowAll = false, field = false
     [page.data, value, workspace, open],
   )
 
-  if (value && isPending) return <Skeleton className={field ? "h-7 w-full" : "my-1.5 h-4 w-28"} />
+  if (value && isPending) return field ? <Skeleton className="h-7 w-full" /> : <MachineCrumbSkeleton />
 
   const searching = query.length > 0
   const machines = searching ? (results.data?.items ?? []) : suggestions

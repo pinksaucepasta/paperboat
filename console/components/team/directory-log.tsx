@@ -7,7 +7,8 @@ import { ListPager } from "@/components/list-pager"
 import { LoadError } from "@/components/load-error"
 import { Section } from "@/components/section"
 import { Time } from "@/components/time"
-import { Skeleton } from "@/components/ui/skeleton"
+import { TextSkeleton } from "@/components/skeletons"
+import { useCount } from "@/lib/last-count"
 
 const actions: Partial<Record<CompanyLogEntry["action"], string>> = {
   sign_in: "Sign-in",
@@ -24,42 +25,59 @@ const actions: Partial<Record<CompanyLogEntry["action"], string>> = {
 }
 const size = 10
 
+const heading = {
+  title: "From your provider",
+  info: { title: "From your provider", body: "What it sent in the last 30 days, and sign-ins that failed." },
+}
+
+/** As many lines as last time. */
+function LoadingLines() {
+  return Array.from({ length: useCount("provider-log", undefined, 3) }, (_, row) => (
+    <div key={row} className="flex items-baseline justify-between gap-4 border-b border-divider py-2.5">
+      <TextSkeleton className="w-64" />
+      <TextSkeleton className="w-20" />
+    </div>
+  ))
+}
+
+/** The section before it is known whether the team has it. */
+export const LoadingLog = () =>
+  useCount("provider-log", undefined, 3) > 0 && (
+    <Section {...heading}>
+      <LoadingLines />
+    </Section>
+  )
+
 /** What the company's provider sent in the last 30 days, and why something was refused. */
 export function DirectoryLog({ team }: { team: string }) {
   const [page, setPage] = useState(1)
   const log = useInfiniteQuery(companyLogQuery(team, size))
   const entries = log.data?.pages[page - 1]?.items
-  if (entries?.length === 0) return null
+  if (useCount("provider-log", page === 1 ? entries?.length : undefined, 3) === 0 && !entries?.length && !log.isError)
+    return null
   return (
-    <Section
-      title="From your provider"
-      info={{ title: "From your provider", body: "What it sent in the last 30 days, and sign-ins that failed." }}
-    >
+    <Section {...heading}>
       {log.isError && !log.data ? (
         <LoadError what="what your provider sent" error={log.error} retry={() => log.refetch()} />
+      ) : !entries ? (
+        <LoadingLines />
       ) : (
-        (entries ?? [undefined, undefined, undefined]).map((entry, index) =>
-          entry ? (
-            <div key={index} className="flex flex-col gap-0.5 border-b border-divider py-2.5 text-sm">
-              <div className="flex items-baseline justify-between gap-4">
-                <span className="flex min-w-0 flex-wrap gap-x-2">
-                  <span>{actions[entry.action] ?? "Request"}</span>
-                  <span className="min-w-0 truncate text-muted-foreground" title={entry.subject}>
-                    {entry.subject}
-                  </span>
+        entries.map((entry, index) => (
+          <div key={index} className="flex flex-col gap-0.5 border-b border-divider py-2.5 text-sm">
+            <div className="flex items-baseline justify-between gap-4">
+              <span className="flex min-w-0 flex-wrap gap-x-2">
+                <span>{actions[entry.action] ?? "Request"}</span>
+                <span className="min-w-0 truncate text-muted-foreground" title={entry.subject}>
+                  {entry.subject}
                 </span>
-                <span className="shrink-0 text-muted-foreground">
-                  <Time iso={entry.at} relative />
-                </span>
-              </div>
-              {!entry.ok && <span className="text-destructive">{entry.answer}</span>}
+              </span>
+              <span className="shrink-0 text-muted-foreground">
+                <Time iso={entry.at} relative />
+              </span>
             </div>
-          ) : (
-            <div key={index} className="border-b border-divider py-3">
-              <Skeleton className="h-4 w-64" />
-            </div>
-          ),
-        )
+            {!entry.ok && <span className="text-destructive">{entry.answer}</span>}
+          </div>
+        ))
       )}
       {log.isFetchNextPageError && (
         <LoadError what="the next page" error={log.error} retry={() => log.fetchNextPage()} />

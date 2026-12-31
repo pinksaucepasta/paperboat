@@ -5,10 +5,24 @@ import { pathOf } from "@/lib/inspector/capture"
 import type { Capture, OpenRequest } from "@/lib/inspector/feed"
 import { resultOf, span } from "@/components/tunnels/inspector-result"
 import { ListTable } from "@/components/list-table"
+import { TextSkeleton } from "@/components/skeletons"
 import { useNow } from "@/lib/use-now"
 
 const cells =
   "[&>td]:h-8 [&>td]:px-2 [&>td:first-child]:pl-3 [&>td:first-child]:pr-0 [&>td:last-child]:pr-3 font-mono text-code"
+
+/** A path on one line, shortened before its end: that is where paths of one service differ. */
+function Path({ lead, path = "" }: { lead?: React.ReactNode; path?: string }) {
+  return (
+    <span className="flex min-w-0">
+      <span className="truncate">
+        {lead}
+        {path.slice(0, -8)}
+      </span>
+      <span className="shrink-0">{path.slice(-8)}</span>
+    </span>
+  )
+}
 
 /** One request; a replay under its original says what it is instead of the path they share. */
 const CaptureRow = memo(function CaptureRow({
@@ -42,13 +56,15 @@ const CaptureRow = memo(function CaptureRow({
           type="button"
           aria-current={selected || undefined}
           aria-label={`${record.replay_of ? "Replay, " : ""}${record.method} ${path}, ${result.label}, ${took}`}
-          className="block max-w-full truncate rounded-sm outline-none focus-visible:ring-2 focus-visible:ring-ring/30"
+          className="block max-w-full rounded-sm outline-none focus-visible:ring-2 focus-visible:ring-ring/30"
         >
-          {record.replay_of && <span className={under && !edited ? "" : "text-muted-foreground"}>Replay </span>}
-          {(!under || edited) && path}
+          <Path
+            lead={record.replay_of && <span className={under && !edited ? "" : "text-muted-foreground"}>Replay </span>}
+            path={!under || edited ? path : undefined}
+          />
         </button>
       </td>
-      <td className="truncate text-right text-xs text-muted-foreground">{took}</td>
+      <td className="truncate text-right text-xs text-muted-foreground max-sm:hidden">{took}</td>
       <td className={`text-right font-medium ${result.tone}`} title={result.label}>
         {result.label}
       </td>
@@ -63,14 +79,50 @@ function OpenRow({ request }: { request: OpenRequest }) {
   return (
     <tr data-open-request={request.id} className={`text-muted-foreground ${cells}`}>
       <td className="truncate">{request.method}</td>
-      <td className="truncate" title={pathOf(request.url)}>
-        {pathOf(request.url)}
+      <td title={pathOf(request.url)}>
+        <Path path={pathOf(request.url)} />
       </td>
-      <td className="truncate text-right text-xs">{now ? `${seconds} s` : ""}</td>
+      <td className="truncate text-right text-xs max-sm:hidden">{now ? `${seconds} s` : ""}</td>
       <td className="text-right" title="The service hasn’t finished answering">
         open
       </td>
     </tr>
+  )
+}
+
+const columns = (
+  <colgroup>
+    <col className="w-18" />
+    <col />
+    <col className="w-17 max-sm:hidden" />
+    <col className="w-16" />
+  </colgroup>
+)
+
+/** The list while it loads. */
+export function LoadingCaptures({ rows }: { rows: number }) {
+  return (
+    <ListTable>
+      {columns}
+      <tbody className="divide-y divide-divider border-b border-divider">
+        {Array.from({ length: rows }, (_, row) => (
+          <tr key={row} className={cells}>
+            <td>
+              <TextSkeleton line="" className="w-10" />
+            </td>
+            <td>
+              <TextSkeleton line="" className="w-40" />
+            </td>
+            <td className="max-sm:hidden">
+              <TextSkeleton line="justify-end" className="w-10" />
+            </td>
+            <td>
+              <TextSkeleton line="justify-end" className="w-8" />
+            </td>
+          </tr>
+        ))}
+      </tbody>
+    </ListTable>
   )
 }
 
@@ -104,17 +156,12 @@ export function CaptureList({
   return (
     <>
       <ListTable className="tabular-nums" aria-label="Requests" data-inspector-list>
-        <colgroup>
-          <col className="w-18" />
-          <col />
-          <col className="w-17" />
-          <col className="w-16" />
-        </colgroup>
+        {columns}
         <thead className="sr-only">
           <tr>
             <th>Method</th>
             <th>Path</th>
-            <th>Duration</th>
+            <th className="max-sm:hidden">Duration</th>
             <th>Status</th>
           </tr>
         </thead>

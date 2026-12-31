@@ -358,7 +358,7 @@ func buildServiceAssembly(cfg config.Config, deployment config.Deployment, carri
 	if err != nil {
 		return nil, fmt.Errorf("create control client: %w", err)
 	}
-	reporter.UseServer(deployment.ControlURL, credential, client.HTTP(), filepath.Join(filepath.Dir(cfg.StatePath), reporting.ServerQueueFile))
+	reporter.UseServer(deployment.ControlURL, credential, client.HTTP(), filepath.Join(filepath.Dir(cfg.StatePath), "edge-"+reporting.ServerQueueFile))
 	queue, err := restoreQueue(cfg.StatePath)
 	if err != nil {
 		return nil, fmt.Errorf("restore edge state: %w", err)

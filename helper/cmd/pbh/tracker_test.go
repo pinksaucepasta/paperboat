@@ -74,6 +74,12 @@ func TestAddTracker(t *testing.T) {
 	if err != nil || pages[installation.ConsoleSentryDSN] == pages[installation.AdminSentryDSN] || !strings.HasSuffix(pages[installation.AdminSentryDSN], "@errors.boat.example.com/3") {
 		t.Error(pages, err)
 	}
+	if _, err := addTracker(t.Context(), dir, c, file, nil, true, "", extra); err != nil {
+		t.Fatal(err)
+	}
+	if again, err := containers.LoadTrackerKeys(dir, false); err != nil || again.Token != keys.Token || again.Secret != keys.Secret {
+		t.Error("applying again signs the owner out of the tracker", err)
+	}
 	both, _ := settings.Parse(file.Text() + "PAPERBOAT_SENTRY_DSN=https://key@tracker.example.net/7\n")
 	if _, err := addTracker(t.Context(), dir, c, both, nil, true, "", extra); err == nil || !strings.Contains(err.Error(), "take one of them out") {
 		t.Error("two trackers:", err)
@@ -118,6 +124,14 @@ func TestAddTrackerElsewhere(t *testing.T) {
 		t.Error("the other machine has other keys", err)
 	}
 
+	two, _ := settings.Parse("PAPERBOAT_PARTS=server,tracker\nPAPERBOAT_SENTRY_DSN=https://key@tracker.example.net/7\n")
+	both := containers.ServerConfig{Domain: c.Domain, Tracker: "errors.boat.example.com"}
+	if _, err := addTracker(t.Context(), dir, both, two, nil, true, "", map[string]string{}); err == nil {
+		t.Error("two trackers were taken")
+	}
+	if same, err := containers.LoadTrackerKeys(dir, false); err != nil || same.Token != keys.Token {
+		t.Error("a refused apply changed the token", err)
+	}
 	if _, err := addTracker(t.Context(), dir, c, file, nil, true, "", map[string]string{}); err != nil {
 		t.Fatal(err)
 	}

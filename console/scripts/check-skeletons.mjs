@@ -204,8 +204,8 @@ for (const route of routes) {
   // React's inline call that puts the streamed page in the shell's place: ignored, so the shell stays.
   await shellPage.addInitScript(() => Object.defineProperty(window, "$RC", { value: () => {}, writable: false }))
   await shellPage.goto(origin + route, { waitUntil: "load" })
-  // The shell is hidden for its first 300 ms (globals.css .shell-delay); judge it once visible.
-  await shellPage.waitForTimeout(500)
+  // The shell in the HTML is hidden for its first two seconds (globals.css .shell-delay); judge it once visible.
+  await shellPage.waitForTimeout(2200)
   const shell = await shellPage.evaluate(leaves)
   await shot(shellPage, route, "shell")
   await shellPage.close()
@@ -269,7 +269,12 @@ const describe = (label, c) => {
       `${label}: ${Math.round(c.coverage * 100)}% of the loaded page has something in place; missing ${sample.join(", ")}`,
     )
   }
-  if (c.stray.length > 2) lines.push(`${label}: ${c.stray.length} placeholders where nothing loads`)
+  if (c.stray.length > 2) {
+    const at = c.stray
+      .slice(0, 5)
+      .map((s) => `${Math.round(s.w)}x${Math.round(s.h)}@${Math.round(s.x)},${Math.round(s.y)}`)
+    lines.push(`${label}: ${c.stray.length} placeholders where nothing loads: ${at.join(", ")}`)
+  }
   for (const t of c.texts.slice(0, 3)) lines.push(`${label}: ${t}`)
   if (c.placeholdered.length) {
     const sample = [...new Set(c.placeholdered)].slice(0, 6).map((t) => `"${t}"`)

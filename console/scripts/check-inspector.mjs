@@ -68,9 +68,23 @@ const check = async ({ name: view, ...device }, colorScheme) => {
     )
     pass(
       `${at}: every request is listed, newest first`,
-      (await rows.count()) === 28 && /billing/.test(await rows.first().innerText()),
+      (await rows.count()) === 28 && /billing/.test(await rows.first().textContent()),
     )
     pass(`${at}: a running request is shown`, await page.locator("[data-open-request]").isVisible())
+    const ends = await rows.locator("td:nth-child(2)").evaluateAll((cells) =>
+      cells.map((cell) => {
+        const end = cell.querySelector("button > span > span:last-child")
+        return end.getBoundingClientRect().right <= cell.getBoundingClientRect().right ? end.textContent : ""
+      }),
+    )
+    pass(
+      `${at}: every path shows its end`,
+      ends.every(Boolean) && ends.includes("ards/117") && ends.includes("ards/116"),
+    )
+    pass(
+      `${at}: the list has durations ${phone ? "only on a wide page" : ""}`.trim(),
+      (await rows.first().locator("td").nth(2).isVisible()) === !phone,
+    )
     await fits("the list")
     await shot("tunnel-list")
 
@@ -202,7 +216,9 @@ const check = async ({ name: view, ...device }, colorScheme) => {
       one.length === 1 && one[0].request.postData.text.includes("cus_82") && !JSON.stringify(one).includes("v1="),
     )
     await back()
-    const order = await rows.evaluateAll((all) => all.map((each) => each.innerText.replace(/\s+/g, " ")))
+    const order = await rows.evaluateAll((all) =>
+      all.map((each) => [...each.cells].map((cell) => cell.textContent).join(" ")),
+    )
     const failedAt = order.findIndex((each) => / 500$/.test(each.trim()))
     pass(
       `${at}: the replay stands directly above its original`,
@@ -263,13 +279,13 @@ const check = async ({ name: view, ...device }, colorScheme) => {
     await page.getByRole("menuitem", { name: "Duration" }).click()
     await page.getByRole("menuitemradio", { name: "Over 500 ms" }).click()
     await page.waitForFunction(() => document.querySelectorAll("[data-capture-id]").length === 3)
-    pass(`${at}: the duration filter`, /500[^]*reports[^]*events/.test((await rows.allInnerTexts()).join()))
+    pass(`${at}: the duration filter`, /500[^]*reports[^]*events/.test((await rows.allTextContents()).join()))
     await page.getByRole("button", { name: "Remove Duration filter" }).click()
     await page.getByRole("button", { name: "Filter" }).click()
     await page.getByRole("menuitem", { name: "Response size" }).click()
     await page.getByRole("menuitemradio", { name: "Over 100 KB" }).click()
     await page.waitForFunction(() => document.querySelectorAll("[data-capture-id]").length === 1)
-    pass(`${at}: the size filter`, /assets/.test(await rows.first().innerText()))
+    pass(`${at}: the size filter`, /assets/.test(await rows.first().textContent()))
     await shot("filtered")
     await page.getByRole("button", { name: "Remove Response size filter" }).click()
     if (!phone)

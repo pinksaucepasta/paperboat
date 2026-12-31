@@ -121,10 +121,13 @@ func (r *Recorder) Flush(ctx context.Context) error {
 	return err
 }
 
-// FlushLast is Flush for a server that stops.
-func (r *Recorder) FlushLast(ctx context.Context) error {
+// FlushLast is Flush for a server that stops, while own says that the page shows these counters.
+func (r *Recorder) FlushLast(ctx context.Context, own func(context.Context) (bool, error)) error {
 	ctx, cancel := context.WithTimeout(context.WithoutCancel(ctx), writeTimeout)
 	defer cancel()
+	if on, err := own(ctx); err != nil || !on {
+		return err
+	}
 	return r.Flush(ctx)
 }
 

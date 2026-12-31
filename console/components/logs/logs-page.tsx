@@ -1,5 +1,6 @@
 "use client"
 
+import { useWorkspaceId } from "@/lib/workspace"
 import { DownloadSimpleIcon } from "@phosphor-icons/react"
 import { useInfiniteQuery } from "@tanstack/react-query"
 import { useMemo, useState } from "react"
@@ -71,6 +72,7 @@ export type LogPlace = {
  */
 export function LogsPage({ machine: tabMachine }: { machine?: Machine }) {
   const workspace = useWorkspace()
+  const workspaceId = useWorkspaceId()
   const time = useTimeFormat(60_000)
   const { scope: picked } = useListScope(tabMachine)
   // A cross-link ("Show connections") narrows to a machine through the address only, which the picked-machine
@@ -111,7 +113,7 @@ export function LogsPage({ machine: tabMachine }: { machine?: Machine }) {
     scope: { workspace: workspace?.id ?? "", machineId, filters: { ...filters, view }, ...range },
     showMachine: !machineId,
     memberNames,
-    personal: workspace?.kind === "personal",
+    personal: workspace ? workspace.kind === "personal" : workspaceId === "personal",
     go: (next, machine) => {
       if (machine && !tabMachine) {
         replaceParams((params) => params.set("machine", machine))

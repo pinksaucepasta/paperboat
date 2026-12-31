@@ -11,6 +11,7 @@ import {
 import { useEffect, useState } from "react"
 import { toast } from "sonner"
 import { headerOf, pathOf, publicUrl, visitorOf, type ReplayEdit } from "@/lib/inspector/capture"
+import { replayReasons } from "@/lib/inspector/channel"
 import { curlOf, shellNames, type Shell } from "@/lib/inspector/curl"
 import { draftOf, type Draft } from "@/lib/inspector/edit"
 import type { Capture } from "@/lib/inspector/feed"
@@ -192,7 +193,7 @@ export function CaptureDetail({
       )}
       {onReplay && !opaque && record.replay_ineligible && (
         <p className="text-xs text-muted-foreground">
-          Can’t replay: {replayReasons[record.replay_ineligible] ?? "this request wasn’t kept in full"}.
+          Can’t replay: {replayReasons[record.replay_ineligible] ?? replayReasons.raw_missing}
         </p>
       )}
       {opaque ? (
@@ -286,11 +287,3 @@ export const exportEntries = (run: (secrets: boolean) => void): Entry[] => [
   { kind: "item", label: "Export as HAR", icon: DownloadSimpleIcon, onSelect: () => run(false) },
   { kind: "item", label: "Export as HAR with secrets", icon: DownloadSimpleIcon, onSelect: () => run(true) },
 ]
-
-/** Why a capture can't be replayed (cli/internal/inspector/capture.go), in words. */
-const replayReasons: Record<string, string> = {
-  raw_disabled: "Bodies was off when it arrived",
-  raw_truncated: "its body was too large to keep",
-  request_incomplete: "it never finished arriving",
-  stream_unsupported: "WebSockets and gRPC can’t be replayed",
-}

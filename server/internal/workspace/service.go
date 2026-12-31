@@ -3,6 +3,7 @@ package workspace
 import (
 	"context"
 	"slices"
+	"time"
 
 	"github.com/jackc/pgx/v5"
 	"github.com/pinksaucepasta/paperboat/server/internal/db"
@@ -22,6 +23,9 @@ type Item struct {
 	// theirs counts (the console labels the team "Needs company sign-in" while it does not).
 	SSORequired bool  `json:"sso_required,omitempty"`
 	SSOSignedIn *bool `json:"sso_signed_in,omitempty"`
+	// SSOSignedInUntil is when that sign-in runs out. Absent for whoever needs none: the owner, an exempt member, a token
+	// or agent the team approved.
+	SSOSignedInUntil *time.Time `json:"sso_signed_in_until,omitempty"`
 	// DefaultAccess is who can open a new tunnel when its creator does not choose (the policy file's
 	// default_access, resolved), so the create forms start from it.
 	DefaultAccess policy.DefaultAccess `json:"default_access"`
@@ -62,7 +66,9 @@ func (s *Service) List(ctx context.Context, account string) ([]Item, error) {
 			return ErrForbidden
 		}
 		rows, err := tx.Query(ctx, `SELECT t.team_id,coalesce(t.display_name,t.team_id),CASE WHEN t.owner_account=$1 THEN 'owner' ELSE m.role END,`+teams.WaitsForApprovalSQL+`,
-			t.sso_required,CASE WHEN t.sso_required THEN team_member_sso_ok(t.team_id,$1) END
+			t.sso_required,CASE WHEN t.sso_required THEN team_member_sso_ok(t.team_id,$1) END,
+			CASE WHEN t.sso_required AND t.owner_account<>$1 AND NOT m.sso_exempt AND split_part(coalesce(current_setting('paperboat.credential',true),''),' ',1)<>$1
+				AND m.sso_verified_at>now()-make_interval(secs=>t.sso_session_seconds) THEN m.sso_verified_at+make_interval(secs=>t.sso_session_seconds) END
 			FROM teams t JOIN team_members m USING(team_id)
 			WHERE m.account_id=$1 AND m.active AND t.deleted_at IS NULL AND NOT t.suspended
 			ORDER BY t.team_id LIMIT $2`, account, teams.MaximumTeamsPerAccount()+1)
@@ -73,11 +79,12 @@ func (s *Service) List(ctx context.Context, account string) ([]Item, error) {
 			var teamID, name, role string
 			var approve, ssoRequired bool
 			var ssoSignedIn *bool
-			if err := rows.Scan(&teamID, &name, &role, &approve, &ssoRequired, &ssoSignedIn); err != nil {
+			var ssoUntil *time.Time
+			if err := rows.Scan(&teamID, &name, &role, &approve, &ssoRequired, &ssoSignedIn, &ssoUntil); err != nil {
 				rows.Close()
 				return err
 			}
-			out = append(out, Item{ID: teamID, Name: name, Kind: "team", Role: role, ApproveNewMachines: approve, SSORequired: ssoRequired, SSOSignedIn: ssoSignedIn})
+			out = append(out, Item{ID: teamID, Name: name, Kind: "team", Role: role, ApproveNewMachines: approve, SSORequired: ssoRequired, SSOSignedIn: ssoSignedIn, SSOSignedInUntil: ssoUntil})
 		}
 		if err := rows.Err(); err != nil {
 			rows.Close()

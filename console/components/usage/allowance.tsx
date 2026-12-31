@@ -5,7 +5,7 @@ import { usageWindowStart, type BillingWorkspace, type fairUse } from "@/lib/bil
 import { formatBytes } from "@/lib/format"
 import { loadState } from "@/lib/load-state"
 import { cn } from "@/lib/utils"
-import { Skeleton } from "@/components/ui/skeleton"
+import { KeptWidth } from "@/components/kept"
 import { TextButton } from "@/components/text-button"
 
 type Fair = NonNullable<ReturnType<typeof fairUse>>
@@ -84,9 +84,11 @@ export function AllowanceLegend({ split }: { split: Split }) {
           <span className={cn("size-2 shrink-0 rounded-[2px]", dot)} />
           {label}
           {split.byPath ? (
-            <span className="text-foreground tabular-nums">{formatBytes(split.byPath[key])}</span>
+            <KeptWidth name={`legend-${key}`}>
+              <span className="text-foreground tabular-nums">{formatBytes(split.byPath[key])}</span>
+            </KeptWidth>
           ) : (
-            <Skeleton className="h-2.5 w-10 bg-foreground/10" />
+            <KeptWidth name={`legend-${key}`} className="h-2.5 w-10 bg-foreground/10" />
           )}
         </span>
       ))}

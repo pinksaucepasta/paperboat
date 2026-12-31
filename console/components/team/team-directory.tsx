@@ -25,7 +25,7 @@ import { SimpleSelect } from "@/components/select"
 import { Switch } from "@/components/switch"
 import { DirectoryLog } from "@/components/team/directory-log"
 import { DirectorySetup } from "@/components/team/directory-setup"
-import { useSaveIdentity } from "@/components/team/team-security"
+import { directoryAbout, mappedAbout, useSaveIdentity } from "@/components/team/team-security"
 
 type Props = { team: Team; identity: TeamIdentity }
 
@@ -40,10 +40,7 @@ export function TeamDirectory({ team, identity }: Props) {
     <>
       <Section
         title="Directory sync"
-        info={{
-          title: "Directory sync",
-          body: "Your company’s provider adds and removes members, and its groups decide their roles.",
-        }}
+        info={directoryAbout}
         action={
           canManage && (
             <Button
@@ -222,10 +219,7 @@ function Groups({ team, identity, renew }: Props & { renew: () => void }) {
   return (
     <>
       {scim && (
-        <SettingRow
-          label="Only people in mapped groups"
-          description="Only members of a group below that gives a role join the team."
-        >
+        <SettingRow label="Only people in mapped groups" description={mappedAbout}>
           <Switch
             aria-label="Only people in mapped groups"
             checked={directory.mapped_only}
