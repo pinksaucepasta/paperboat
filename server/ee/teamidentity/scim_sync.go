@@ -57,6 +57,12 @@ var scimDueSQL = scimWantedSQL + `, due AS (SELECT DISTINCT ON (coalesce(nullif(
     AND (i.directory_user_id IS NULL OR i.directory_user_id=w.id AND i.role=coalesce(w.role,'member') AND i.expires_at>now()+interval '2 days')))
   END ORDER BY coalesce(nullif(a.account,''),w.email),array_position(ARRAY['admin','billing','auditor','member'],w.role),w.id)`
 
+// listedAnewSQL is whether the member linked to id $2, whom the provider no longer gives the team, is one whom it gives under
+// another id, exactly as scimDueSQL finds them. That is asked only when an address fits: it looks at everybody.
+var listedAnewSQL = scimDueSQL + ` SELECT CASE WHEN EXISTS(SELECT 1 FROM wanted w JOIN team_members m ON m.team_id=$1 AND m.active AND m.directory_user_id=$2 JOIN users u ON u.id=m.account_id
+  WHERE w.email<>'' AND (w.email=u.primary_email OR EXISTS(SELECT 1 FROM team_company_identities i WHERE i.team_id=$1 AND i.account_id=m.account_id AND lower(i.email)=w.email)))
+ THEN EXISTS(SELECT 1 FROM due d JOIN team_members m ON m.team_id=$1 AND m.account_id=d.account AND m.active AND m.directory_user_id=$2) ELSE false END`
+
 // syncSCIM is the part of a worker tick that brings a bounded number of teams up to date; each also once a day, which renews
 // its open invitations.
 func (s *Service) syncSCIM(ctx context.Context) error {
@@ -163,6 +169,11 @@ func (s *Service) departSCIM(ctx context.Context, team string) error {
 			if err := tx.QueryRow(ctx, scimWantedSQL+` SELECT EXISTS(SELECT 1 FROM team_scim WHERE team_id=$1),EXISTS(SELECT 1 FROM wanted WHERE id=$2),
 			 CASE WHEN NOT EXISTS(SELECT 1 FROM team_scim_users WHERE team_id=$1 AND id=$2) THEN $3 WHEN EXISTS(SELECT 1 FROM team_scim_users WHERE team_id=$1 AND id=$2 AND NOT active) THEN $4 ELSE $5 END`,
 				team, id, reasonDeleted, reasonDeactivated, reasonNoGroup).Scan(&on, &wanted, &reason); err != nil || !on || wanted {
+				return err
+			}
+			// Listed anew under another id, as after deleting and making them again: admitSCIM links them to that one.
+			var listed bool
+			if err := tx.QueryRow(ctx, listedAnewSQL, team, id).Scan(&listed); err != nil || listed {
 				return err
 			}
 			return departTx(ctx, tx, team, id, "", reason)
