@@ -16,6 +16,7 @@ import (
 	"maps"
 	"net"
 	"net/http"
+	"net/netip"
 	"net/url"
 	"os"
 	"os/exec"
@@ -28,6 +29,7 @@ import (
 
 	"github.com/pinksaucepasta/paperboat/helper/internal/containers"
 	"github.com/pinksaucepasta/paperboat/shared/installation"
+	"github.com/pinksaucepasta/paperboat/shared/lanaddr"
 	"github.com/pinksaucepasta/paperboat/shared/nodemetrics"
 )
 
@@ -45,6 +47,7 @@ type Options struct {
 	MachineID string
 	Key       ed25519.PrivateKey
 	ServerURL string
+	Address   string // where the server knows this machine
 	Client    *http.Client
 	Parts     []installation.Part
 	Version   string
@@ -291,9 +294,30 @@ func address(serverURL string) string {
 	return host
 }
 
+// reached is where others reach this machine: local, but known where a provider translates a public address to a private one,
+// which is then all the machine sees of itself, and where known is a name.
+func reached(known, local string) string {
+	if known == "" {
+		return local
+	}
+	was, err := netip.ParseAddr(known)
+	if err != nil {
+		return known
+	}
+	now, err := netip.ParseAddr(local)
+	if err != nil {
+		return known
+	}
+	_, wasPrivate := lanaddr.PublicOnly(was)
+	if _, private := lanaddr.PublicOnly(now); private && !wasPrivate {
+		return known
+	}
+	return local
+}
+
 // collect reads the machine. What cannot be read is left out and said; the rest is still sent.
 func collect(ctx context.Context, o Options, sampler *nodemetrics.HostSampler, from sources, log *hourly) installation.Report {
-	out := installation.Report{Version: o.Version, Address: address(o.ServerURL), Nodes: containers.NodeIDs(o.StateDir)}
+	out := installation.Report{Version: o.Version, Address: reached(o.Address, address(o.ServerURL)), Nodes: containers.NodeIDs(o.StateDir)}
 	usage, err := sampler.Sample()
 	if err != nil {
 		log.print("machine usage could not be read: " + err.Error())

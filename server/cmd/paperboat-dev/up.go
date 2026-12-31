@@ -365,6 +365,9 @@ func (s *stack) nodeCommand(settings string) *exec.Cmd {
 	}
 	const right = "+net_bind_service"
 	run := []string{"run", "--rm", "--name", container(s.dir, "node"), "--network", "host", "--add-host", s.name("api") + ":" + s.address.String(), "-v", s.dir + ":" + s.dir}
+	if s.publicCertificates() { // the image has no certificate authorities
+		run = append(run, "-v", "/etc/ssl/certs:/etc/ssl/certs:ro")
+	}
 	for _, value := range values {
 		run = append(run, "-e", value)
 	}

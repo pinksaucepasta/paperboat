@@ -212,3 +212,19 @@ func TestTheWatcherTellsAfterThreeMinutesOnceAndWhenItIsBack(t *testing.T) {
 		t.Fatalf("back: %q", sent)
 	}
 }
+
+func TestAMachineBehindItsProvidersPublicAddressKeepsIt(t *testing.T) {
+	for _, tc := range []struct{ known, local, want string }{
+		{"152.0.2.60", "10.0.0.76", "152.0.2.60"},
+		{"152.0.2.60", "100.64.0.9", "152.0.2.60"},
+		{"152.0.2.60", "152.0.2.61", "152.0.2.61"},
+		{"10.0.0.76", "10.0.0.77", "10.0.0.77"},
+		{"node.example.test", "10.0.0.76", "node.example.test"},
+		{"152.0.2.60", "", "152.0.2.60"},
+		{"", "10.0.0.76", "10.0.0.76"},
+	} {
+		if got := reached(tc.known, tc.local); got != tc.want {
+			t.Errorf("known %q, local %q: %q, want %q", tc.known, tc.local, got, tc.want)
+		}
+	}
+}

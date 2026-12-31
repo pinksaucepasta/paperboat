@@ -161,7 +161,7 @@ func (s services) watch(ctx context.Context, out io.Writer) {
 				fmt.Fprintln(out, "the watcher does not run:", err)
 				return
 			}
-			report.Run(ctx, report.Options{MachineID: m.ID, Key: m.Key, ServerURL: m.ServerURL, Client: client, Parts: m.Parts, Version: s.version, StateDir: s.dir, Out: out})
+			report.Run(ctx, report.Options{MachineID: m.ID, Key: m.Key, ServerURL: m.ServerURL, Address: m.Address, Client: client, Parts: m.Parts, Version: s.version, StateDir: s.dir, Out: out})
 			return
 		}
 		select {

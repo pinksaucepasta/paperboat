@@ -511,7 +511,7 @@ func reportMachine(ctx context.Context, dir string, out io.Writer) {
 				fmt.Fprintf(out, "this machine reports nothing to %s: %s\n", m.ServerURL, err)
 				return
 			}
-			report.Run(ctx, report.Options{MachineID: m.ID, Key: m.Key, ServerURL: m.ServerURL, Client: client, Parts: m.Parts, Version: version, StateDir: dir, Out: out})
+			report.Run(ctx, report.Options{MachineID: m.ID, Key: m.Key, ServerURL: m.ServerURL, Address: m.Address, Client: client, Parts: m.Parts, Version: version, StateDir: dir, Out: out})
 			return
 		}
 		pause(ctx, joinedPoll)
