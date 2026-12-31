@@ -130,11 +130,13 @@ export function PageTabs<Id extends string>({
           )}
         </nav>
       )}
-      {/* The same in the first HTML, before anything is painted. */}
+      {/* The same in the first HTML, before anything is painted, and again with the web font, which can come before React. */}
       {!useHydrated() && (
         <script
           dangerouslySetInnerHTML={{
-            __html: `try{(${showOpen})(document.currentScript.parentNode.querySelector("nav,[role=tablist]"))}catch(e){}`,
+            __html:
+              `try{(function(show,bar){show(bar);document.fonts.ready.then(function(){show(bar)})})` +
+              `(${showOpen},document.currentScript.parentNode.querySelector("nav,[role=tablist]"))}catch(e){}`,
           }}
         />
       )}
