@@ -3,6 +3,7 @@ package machineevents
 import (
 	"context"
 	"maps"
+	"strings"
 	"testing"
 	"time"
 )
@@ -142,9 +143,10 @@ VALUES($1,$2,$1,'linux','amd64','/w','online','occupied',true,$1)`, team, f.othe
 		t.Fatalf("a team's topic moved the generations of a member who left: %+v, before %+v", again, left)
 	}
 	// A change of the installation's private domain is one row for everybody, and reaches who is in no team.
-	exec(`INSERT INTO paperboat.workspace_domains(id,hostname,purpose,challenge_reference,ownership_state,created_by_actor_id) VALUES($1,$1||'.example.test','private','installation','pending',$2)`, team, f.other)
+	domain := "wsd_" + strings.TrimPrefix(team, "ttw-")
+	exec(`INSERT INTO paperboat.workspace_domains(id,hostname,purpose,challenge_reference,ownership_state,created_by_actor_id) VALUES($1,replace($1,'_','-')||'.example.test','private','installation','pending',$2)`, domain, f.other)
 	t.Cleanup(func() {
-		_, _ = f.database.SQL().ExecContext(context.Background(), `DELETE FROM paperboat.workspace_domains WHERE id=$1`, team)
+		_, _ = f.database.SQL().ExecContext(context.Background(), `DELETE FROM paperboat.workspace_domains WHERE id=$1`, domain)
 	})
 	rows := func() (everybody, accounts int) {
 		t.Helper()
@@ -155,7 +157,7 @@ VALUES($1,$2,$1,'linux','amd64','/w','online','occupied',true,$1)`, team, f.othe
 	}
 	everybody, accounts := rows()
 	if m, a, c := answered(left, time.Second, []string{account, "team:"}, func() {
-		exec(`UPDATE paperboat.workspace_domains SET is_default=true WHERE id=$1`, team)
+		exec(`UPDATE paperboat.workspace_domains SET is_default=true WHERE id=$1`, domain)
 	}); !m || !a || c {
 		t.Fatalf("a change of the installation's domain answered: machine %v, app %v, console %v, want the first two", m, a, c)
 	}
