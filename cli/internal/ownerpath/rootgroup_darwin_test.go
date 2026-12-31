@@ -1,6 +1,9 @@
 package ownerpath
 
-import "testing"
+import (
+	"testing"
+	"time"
+)
 
 // wheel is never root-only; daemon is only while root alone belongs to it, as stock macOS ships it.
 func TestRootOnlyGroupNeedsDaemonWithRootAlone(t *testing.T) {
@@ -48,5 +51,20 @@ func TestRootOnlyGroupNeedsDaemonWithRootAlone(t *testing.T) {
 	// The real records parse: a stock Mac's daemon group is root's alone, or /var/run would be refused.
 	if !before() {
 		t.Fatal("this Mac's daemon group is not root-only by dscl")
+	}
+}
+
+func TestDaemonGroupIsReadAgainAfterAMinute(t *testing.T) {
+	now, rootOnly := time.Unix(1000, 0), true
+	ask := forAMinute(func() time.Time { return now }, func() bool { return rootOnly })
+	if !ask() {
+		t.Fatal("first answer")
+	}
+	rootOnly = false // somebody was added
+	if now = now.Add(59 * time.Second); !ask() {
+		t.Fatal("asked again within the minute")
+	}
+	if now = now.Add(time.Second); ask() {
+		t.Fatal("a new member is not seen")
 	}
 }

@@ -15,8 +15,25 @@ import (
 // (EternalTerminal SecureFileUnix.cpp checks gr_mem the same way). No production folder needs wheel (0).
 func RootOnlyGroup(gid uint32) bool { return gid == 1 && daemonRootOnly() }
 
-// shortcut: read once per process, so a member added to daemon later is seen after a restart.
-var daemonRootOnly = sync.OnceValue(func() bool {
+// daemonRootOnly asks again after a minute: a member may be added to daemon while a service runs.
+var daemonRootOnly = forAMinute(time.Now, readDaemonRootOnly)
+
+// forAMinute keeps read's answer that long.
+func forAMinute(now func() time.Time, read func() bool) func() bool {
+	var mu sync.Mutex
+	var asked time.Time
+	var answer bool
+	return func() bool {
+		mu.Lock()
+		defer mu.Unlock()
+		if at := now(); asked.IsZero() || at.Sub(asked) >= time.Minute {
+			answer, asked = read(), at
+		}
+		return answer
+	}
+}
+
+func readDaemonRootOnly() bool {
 	ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
 	defer cancel()
 	dscl := func(args ...string) string {
@@ -28,7 +45,7 @@ var daemonRootOnly = sync.OnceValue(func() bool {
 	}
 	return daemonRootOnlyRecords(dscl("-read", "/Groups/daemon"), dscl("-read", "/Users/root", "GeneratedUID"),
 		dscl("-list", "/Users", "PrimaryGroupID"))
-})
+}
 
 // daemonRootOnlyRecords reports dscl output in which root alone belongs to daemon: its GroupMembership names only root,
 // its GroupMembers hold only root's GeneratedUID, it nests no group, and no account but root and daemon has it as
