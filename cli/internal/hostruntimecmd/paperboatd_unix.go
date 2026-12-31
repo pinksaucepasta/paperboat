@@ -212,6 +212,7 @@ func (p *unixPlatform) command(ctx context.Context, record statedir.Install, ext
 	command.SysProcAttr = childSysProcAttr(account, p.root)
 	if startAs := statedir.StartAs(account.UID, account.GID, account.Name, account.Groups); p.root && startAs != "" {
 		command.SysProcAttr.Credential = nil // the child leaves root itself, first thing in main
+		command.Dir = "/"                    // and enters its home after that: root may not enter one on a network drive
 		command.Env = append(command.Env, startAs)
 	}
 	// Cancelling ctx ends the child's whole process group (Setsid makes it the leader), helpers included, and Wait

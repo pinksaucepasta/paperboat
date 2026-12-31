@@ -95,7 +95,8 @@ func StartAs(uid, gid uint32, name string, groups []uint32) string {
 }
 
 // StartAsLoginUser is a pb's first step: started as root with StartAs, it leaves root and starts again as that account
-// (same process id and open files; macOS marks a process that changed its uid until it does). Otherwise it does nothing.
+// in its home (same process id and open files; macOS marks a process that changed its uid until it does). Otherwise it
+// does nothing.
 func StartAsLoginUser() error {
 	value := os.Getenv(startAsVariable)
 	if value == "" || os.Geteuid() != 0 {
@@ -112,6 +113,9 @@ func StartAsLoginUser() error {
 	}
 	if err := leaveRoot(Install{LoginUser: parts[2], UID: int(uid), GID: int(gid)}); err != nil {
 		return err
+	}
+	if err := os.Chdir(os.Getenv("HOME")); err != nil {
+		return fmt.Errorf("pb could not enter the home folder of %s: %w", parts[2], err)
 	}
 	executable, err := os.Executable()
 	if err != nil {

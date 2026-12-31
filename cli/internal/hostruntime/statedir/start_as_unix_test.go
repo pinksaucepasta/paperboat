@@ -24,7 +24,8 @@ func TestStartAsHelper(t *testing.T) {
 		fmt.Println("failed:", err)
 		os.Exit(1)
 	}
-	fmt.Printf("now %d:%d regained=%t told=%q pid=%d\n", os.Getuid(), os.Getegid(), syscall.Setuid(0) == nil, os.Getenv(startAsVariable), os.Getpid())
+	folder, _ := os.Getwd()
+	fmt.Printf("now %d:%d regained=%t told=%q pid=%d in %s\n", os.Getuid(), os.Getegid(), syscall.Setuid(0) == nil, os.Getenv(startAsVariable), os.Getpid(), folder)
 	os.Exit(0)
 }
 
@@ -57,15 +58,19 @@ func TestStartAsLeavesRootForGood(t *testing.T) {
 	if err := os.WriteFile(binary, data, 0o755); err != nil || os.Chmod(dir, 0o755) != nil || os.Chmod(binary, 0o755) != nil {
 		t.Fatal(err)
 	}
+	home, err := filepath.EvalSymlinks(dir)
+	if err != nil {
+		t.Fatal(err)
+	}
 	run := func(as string) (string, int, error) {
 		command := exec.Command(binary, "-test.run=^TestStartAsHelper$")
 		command.Dir = "/"
-		command.Env = append(os.Environ(), startAsHelper+"=1", startAsVariable+"="+as)
+		command.Env = append(os.Environ(), startAsHelper+"=1", "HOME="+home, startAsVariable+"="+as)
 		output, err := command.CombinedOutput()
 		return string(output), command.ProcessState.Pid(), err
 	}
 	output, pid, err := run(account.Uid + ":" + account.Gid + ":nobody")
-	want := fmt.Sprintf("now %s:%s regained=false told=\"\" pid=%d\n", account.Uid, account.Gid, pid)
+	want := fmt.Sprintf("now %s:%s regained=false told=\"\" pid=%d in %s\n", account.Uid, account.Gid, pid, home)
 	if err != nil || !strings.Contains(output, want) {
 		t.Fatalf("child: %v\n%s\nwant %s", err, output, want)
 	}
