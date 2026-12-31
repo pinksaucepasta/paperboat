@@ -154,10 +154,12 @@ func ServeServer(ctx context.Context, dir string, out io.Writer) (result error) 
 	defer func() { stop(); s.retiring.Wait() }()
 	if c.Storage {
 		go s.keepStorage(ctx)
+	} else if err := stopOwned(ctx, serverContainer(s.owner, "storage"), s.owner, serverStopSeconds); err != nil { // it was taken away; its files stay
+		fmt.Fprintln(out, "The file storage was not stopped:", err)
 	}
 	if c.Tracker != "" {
 		go s.keepTracker(ctx)
-	} else if err := stopOwned(ctx, serverContainer(s.owner, "tracker"), s.owner, serverStopSeconds); err != nil { // it was taken away; its data stays
+	} else if err := stopOwned(ctx, serverContainer(s.owner, "tracker"), s.owner, serverStopSeconds); err != nil { // likewise
 		fmt.Fprintln(out, "The error tracker was not stopped:", err)
 	}
 	if kept, err := s.takeBack(ctx); err != nil {
