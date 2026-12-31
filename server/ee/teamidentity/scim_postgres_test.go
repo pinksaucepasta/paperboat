@@ -249,7 +249,7 @@ func TestPostgresSCIMEntra(t *testing.T) {
 			t.Fatalf("%s: %v", query, out)
 		}
 	}
-	off := f.want(201, "POST", "/Users", `{"userName":"off@`+f.domain+`","active":false}`)["id"]
+	off := f.want(201, "POST", "/Users", `{"schemas":["urn:ietf:params:scim:schemas:core:2.0:User"],"userName":"off@`+f.domain+`","active":false}`)["id"]
 	for query, who := range map[string]any{"active eq true": id, "active eq false": off, `active eq false and userName eq "off@` + f.domain + `"`: off} {
 		if out := f.want(200, "GET", "/Users?filter="+url.QueryEscape(query), ""); out["totalResults"] != 1.0 || out["Resources"].([]any)[0].(map[string]any)["id"] != who {
 			t.Fatalf("%s: %v", query, out)
