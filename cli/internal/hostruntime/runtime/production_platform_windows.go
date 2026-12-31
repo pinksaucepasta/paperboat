@@ -105,8 +105,8 @@ func windowsHostPublicKeys(dir string) func() ([]string, error) {
 
 // interactiveShell is the shell of a new terminal (not of pb exec, recipes or ssh): PowerShell 7 installed for the
 // machine, in its usual folder or one of installed, else Windows PowerShell, else cmd.exe. Only what an administrator
-// writes is asked, never PATH or the environment, which the user sets. The Store's PowerShell 7 is not used: its folder is
-// named after its version and goes away at every update, under a hostd that keeps the path it started with.
+// writes is asked, never PATH or the environment, which the user sets. The Store's PowerShell 7 is found at each launch
+// (process.platformBetterShell), before Windows PowerShell.
 func interactiveShell(programFiles, system string, installed []string) string {
 	paths := []string{filepath.Join(programFiles, "PowerShell", "7", "pwsh.exe")}
 	for _, folder := range installed {

@@ -49,9 +49,16 @@ func (l *ShellLauncher) Launch(ctx context.Context, request LaunchRequest) (sess
 		return session.Snapshot{}, ErrLaunchRejected
 	}
 	environment = replaceEnvironment(environment, "PAPERBOAT_TERMINAL_SESSION_ID", request.ID)
-	environment = platformShellEnvironment(l.path, environment)
-	command := pty.Command{Path: l.path, Args: platformShellArguments(l.path), Env: environment, CWD: request.CWD, Dimensions: request.Dimensions}
-	return l.sessions.Create(ctx, session.CreateRequest{ID: request.ID, Name: request.Name, Command: command})
+	create := func(shell string, environment []string) (session.Snapshot, error) {
+		command := pty.Command{Path: shell, Args: platformShellArguments(shell), Env: platformShellEnvironment(shell, environment), CWD: request.CWD, Dimensions: request.Dimensions}
+		return l.sessions.Create(ctx, session.CreateRequest{ID: request.ID, Name: request.Name, Command: command})
+	}
+	if better := platformBetterShell(l.path); better != "" {
+		if snapshot, err := create(better, replaceEnvironment(environment, "SHELL", better)); err == nil {
+			return snapshot, nil
+		}
+	}
+	return create(l.path, environment)
 }
 
 var allowedEnvironment = map[string]bool{
