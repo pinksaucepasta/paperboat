@@ -82,9 +82,10 @@ class SettingsScreen extends StatelessWidget {
           child: ListView(
             padding: Space.screen(context),
             children: [
-              if (account != null) _AccountCard(
+              if (account != null)
+                _AccountCard(
                   account: account,
-                  email: settings.shownEmail(account.email),
+                  email: settings.shownEmail(account.id, account.email),
                 ),
               if (models.vpn.state.address != null)
                 CopyRow(
@@ -157,7 +158,7 @@ class SettingsScreen extends StatelessWidget {
                   ),
                   title: const Text('Hide my email'),
                   subtitle: const Text('In this app and in every browser'),
-                  value: settings.hideEmail,
+                  value: settings.hideEmail(account.id),
                   onChanged: (on) => unawaited(_setHideEmail(context, on)),
                 ),
               SwitchListTile(

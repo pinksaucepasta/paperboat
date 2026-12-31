@@ -224,7 +224,10 @@ class _HomeShellState extends State<HomeShell> {
       builder: (context, _) {
         final who = session.account?.displayName.isNotEmpty == true
             ? session.account!.displayName
-            : _models.settings.shownEmail(session.account?.email ?? '');
+            : _models.settings.shownEmail(
+                session.account?.id ?? '',
+                session.account?.email ?? '',
+              );
         return IconButton(
           tooltip: 'Account and settings',
           onPressed: _openSettings,

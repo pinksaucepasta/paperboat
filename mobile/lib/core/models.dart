@@ -1077,6 +1077,7 @@ class SavedAccount {
   const SavedAccount({
     required this.id,
     required this.email,
+    this.accountId = '',
     this.displayName = '',
     this.serverUrl = '',
     this.customServer = false,
@@ -1085,6 +1086,7 @@ class SavedAccount {
 
   factory SavedAccount.fromJson(Json j) => SavedAccount(
     id: asText(j['id']) ?? '',
+    accountId: asText(j['accountId']) ?? '',
     email: asText(j['email']) ?? '',
     displayName: asText(j['displayName']) ?? '',
     serverUrl: asText(j['serverUrl']) ?? '',
@@ -1092,7 +1094,9 @@ class SavedAccount {
     current: j['current'] == true,
   );
 
+  /// Names the sign-in on this device; [accountId] is the account's own id.
   final String id;
+  final String accountId;
   final String email;
   final String displayName;
   final String serverUrl;

@@ -40,7 +40,8 @@ class _AccountRow extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    final email = AppScope.of(context).settings.shownEmail(account.email);
+    final email = AppScope.of(context).settings
+        .shownEmail(account.accountId, account.email);
     final name = account.displayName.isEmpty ? email : account.displayName;
     final detail = _accountDetail(account, email);
     return ListTile(

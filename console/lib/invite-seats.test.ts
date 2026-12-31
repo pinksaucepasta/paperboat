@@ -50,7 +50,17 @@ function server({
   noSeat = [] as string[],
   blocked = [] as string[],
   bought = 2,
-}: { pay?: () => number; refuse?: string[]; noSeat?: string[]; blocked?: string[]; bought?: number } = {}) {
+  members = 2,
+  scheduled,
+}: {
+  pay?: () => number
+  refuse?: string[]
+  noSeat?: string[]
+  blocked?: string[]
+  bought?: number
+  members?: number
+  scheduled?: number
+} = {}) {
   const seen = { bought, charged: 0, keys: [] as string[], shown: [] as unknown[], invited: [] as string[] }
   const done = new Set<string>()
   const data = (value: unknown) => Response.json({ data: value })
@@ -58,7 +68,7 @@ function server({
   globalThis.fetch = (async (input: string, init?: RequestInit) => {
     const path = String(input).replace("/api/v1/", "").split("?")[0]
     const body = init?.body ? JSON.parse(String(init.body)) : {}
-    const used = 2 + seen.invited.length
+    const used = members + seen.invited.length
     if (path === "billing/workspaces/teams/acme/seats") {
       const key = new Headers(init?.headers).get("idempotency-key")!
       seen.keys.push(key)
@@ -76,7 +86,10 @@ function server({
       return data(preview)
     }
     if (path === "billing/workspaces/teams/acme")
-      return data({ ...billingOf({ seats_bought: seen.bought, seats_used: used }), ...overview })
+      return data({
+        ...billingOf({ seats_bought: seen.bought, seats_used: used, scheduled_seats: scheduled }),
+        ...overview,
+      })
     if (path === "teams/acme/invitations/check")
       return data({
         items: body.emails.map((email: string) => ({
@@ -170,6 +183,20 @@ test("the seats are bought first, once, then everybody is invited", async () => 
   expect(seats).toBe(2)
   // The purchase carries the price that was shown.
   expect(seen.shown).toEqual([preview])
+})
+
+test("making a planned cut smaller is not reported as bought seats", async () => {
+  server({ bought: 10, scheduled: 5, members: 5 })
+  const { outcomes, seats } = await inviteAll(
+    new QueryClient({ defaultOptions: { queries: { retry: false } } }),
+    workspace,
+    ["b@example.test"],
+    "member",
+    { quantity: 6, preview: { ...preview, seats_bought: 10 } },
+    {},
+  )
+  expect(outcomes.map(({ error }) => error)).toEqual([undefined])
+  expect(seats).toBe(0)
 })
 
 test("a failed payment invites nobody, and the next try is a new payment", async () => {

@@ -61,7 +61,7 @@ export type Outcome = { email: string; url?: string; error?: ApiError | Error }
 /** One attempt to buy a seat count: a retry sends the same key until the payment is known to have failed. */
 export type SeatPurchase = { quantity: number; key: string }
 
-/** Buys the seats shown, after the server said that each address can be invited. Returns how many; it throws when nobody may be invited yet. */
+/** Buys the seats shown, after the server said that each address can be invited. Returns how many are new; it throws when nobody may be invited yet. */
 async function buySeats(
   queryClient: QueryClient,
   workspace: Workspace,
@@ -90,7 +90,8 @@ async function buySeats(
     throw error
   }
   purchase.current = undefined
-  return need.missing
+  // A planned cut that is only made smaller buys nothing.
+  return Math.max(0, need.quantity - billing.seats_bought)
 }
 
 /**

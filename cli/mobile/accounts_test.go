@@ -156,6 +156,9 @@ func accountIDs(t *testing.T, c *Core) (ids []string, current string) {
 	t.Helper()
 	for _, item := range call(t, c, "accounts.list", "{}")["items"].([]any) {
 		a := item.(map[string]any)
+		if a["email"] != a["accountId"].(string)+"@example.test" {
+			t.Fatalf("saved account %v lacks its own account id", a)
+		}
 		ids = append(ids, a["email"].(string))
 		if a["current"] == true {
 			current = a["email"].(string)

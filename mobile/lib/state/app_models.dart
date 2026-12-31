@@ -191,19 +191,22 @@ class AppModels {
     } catch (_) {}
   }
 
-  /// Reads whether the account's email is hidden, which the console can change too.
+  /// Reads whether the account's email is hidden, which the console can change too. A failed read keeps what was
+  /// read last.
   Future<void> loadHideEmail() async {
     final starts = session.starts;
+    final id = session.account?.id ?? '';
     try {
       final on = await core.hideEmail();
-      if (starts == session.starts) settings.setHideEmail(on);
+      if (starts == session.starts) settings.setHideEmail(id, on);
     } catch (_) {}
   }
 
   /// Hides or shows the account's email, here and in the console.
   Future<void> setHideEmail(bool on) async {
+    final id = session.account?.id ?? '';
     await core.setHideEmail(on);
-    settings.setHideEmail(on);
+    settings.setHideEmail(id, on);
   }
 
   /// Makes [id] the account's default terminal theme.

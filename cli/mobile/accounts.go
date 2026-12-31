@@ -268,7 +268,7 @@ func (c *Core) accountsList(arguments) (any, error) {
 	items := []map[string]any{}
 	for _, a := range savedAccounts(c.dataDir, c.platform) {
 		items = append(items, map[string]any{
-			"id": a.slot, "email": a.profile.Account.Email, "displayName": a.profile.Account.DisplayName,
+			"id": a.slot, "accountId": a.profile.Account.ID, "email": a.profile.Account.Email, "displayName": a.profile.Account.DisplayName,
 			"serverUrl": a.issuer, "customServer": a.issuer != c.buildIssuer, "current": a.slot == c.slot,
 		})
 	}
