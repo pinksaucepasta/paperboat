@@ -67,7 +67,7 @@ async function read(page, app) {
   const word = text.match(hosted)
   // A page asked for by its address that this server lacks says so; its own title may name it.
   if (word && !text.includes("This server does not have this")) findings.push(`${app} ${path}: shows "${word[0]}", which is the hosted service's`)
-  if (/Something went wrong|Application error|This page could not be found/i.test(text)) findings.push(`${app} ${path}: shows an error page`)
+  if (/Something went wrong|Application error|This page could not be found|Page not found/i.test(text)) findings.push(`${app} ${path}: shows an error page`)
   return text
 }
 

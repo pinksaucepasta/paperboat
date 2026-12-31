@@ -803,6 +803,7 @@ export const lists = [
   ["billing", "/billing"],
   ["billing-team", "/billing", undefined, false, "acme"],
   ["account", "/account"],
+  ["not-found", "/no-such-page"],
 ];
 
 /** pages-stub.mjs, with rows for the lists it has none for. */
