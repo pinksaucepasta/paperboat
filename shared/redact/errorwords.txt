@@ -7916,6 +7916,7 @@ team_buckets
 team_changed
 team_company_identities
 team_config_repositories
+team_config_syncs
 team_create
 team_created
 team_creation

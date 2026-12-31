@@ -142,7 +142,7 @@ func TestDeletedTeamsAreTrimmedAfterTheirWindowOnPostgres(t *testing.T) {
 		"team_inbox_requests": "InboxRequests window", "browser_access_sessions": "a day after its sign-in ended", "browser_access_transactions": "swept by the next sign-in",
 		"browser_machine_credentials": "unused; dropped by the next deploy", "preview_leases": "unused; dropped by the next deploy", "inspector_credentials": "ExpiredCredentials window", "user_machine_access_sessions": "EndedAccessSessions window",
 		"user_machine_terminal_sessions": "EndedSessions window", "user_machines": "final-deleted once revoked", "endpoints": "EndedPublications window", "tunnels": "EndedPublications window",
-		"workspace_domains": "EndedPublications window", "machine_port_names": "cascades with its machine", "machine_exit_offers": "ended as its machine leaves the team", "team_config_syncs": "ended as its machine leaves the team",
+		"workspace_domains": "EndedPublications window", "machine_port_names": "cascades with its machine", "machine_exit_offers": "ended as its machine leaves the team",
 		"api_tokens": "revoked at deletion; owned by an account", "sign_in_provider_trips": "minutes long; swept by the next sign-in", "recipes": "owned by an account", "environment_named_vaults": "owned by an account's vault",
 	} {
 		classified[table] = why
