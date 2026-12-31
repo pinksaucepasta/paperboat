@@ -164,7 +164,9 @@ export async function open({ webauthn = true, credentials = [], cookies = [], se
   const page = await context.newPage()
   page.on("pageerror", (error) => pass("no page error", false, error.message.slice(0, 200)))
   page.on("console", (said) => {
-    if (said.type() === "error" && !said.text().startsWith("Failed to load resource"))
+    // The sidebar's own script hides Billing before React starts (components/navigation.tsx), which a development build reports.
+    const known = /^Failed to load resource|^A tree hydrated[^]*<NavigationGroups/
+    if (said.type() === "error" && !known.test(said.text()))
       pass("no console error", false, `${page.url()} ${said.text().slice(0, 1500)}`)
   })
   const cdp = await context.newCDPSession(page)
@@ -194,6 +196,7 @@ export async function picture(page, name, at) {
       await page.emulateMedia({ colorScheme: scheme, reducedMotion: "reduce" })
       await page.setViewportSize(viewport)
       await at?.evaluate((element) => element.scrollIntoView({ block: "center" }))
+      await page.addStyleTag({ content: "nextjs-portal { display: none }" }) // the development build's badge
       await page.waitForTimeout(300)
       await page.screenshot({ path: `${shots}/${name}-${scheme}-${viewport.width}.png` })
     }
