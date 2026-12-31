@@ -3047,6 +3047,7 @@ guard_uninstall
 guard_wfp_remove
 guarded
 guest
+guest_token
 h2
 h2c
 h3
@@ -5554,6 +5555,7 @@ pb_mcp_token
 pb_quic
 pb_recipe
 pb_server
+pb_sign_in_required
 pb_version
 pb_wss
 pbat

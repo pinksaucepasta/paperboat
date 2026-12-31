@@ -172,15 +172,25 @@ func sessionsMenu(command *cobra.Command, client *api.Client, title, subtitle st
 		id: "sessions/" + title, title: title, detail: "Loading sessions", every: homeServerEvery,
 		load: func(ctx context.Context) (rows sessionRows, err error) {
 			var group sync.WaitGroup
-			var favoritesErr, sharedErr error
+			var favoritesErr, sharedErr, emailErr error
+			var byEmail []api.SharedTerminalSession
 			group.Go(func() { rows.favorites, favoritesErr = loadFavorites(ctx, client) })
 			if withShared {
 				group.Go(func() {
 					rows.shared, sharedErr = client.SharedTerminalSessionsFiltered(ctx, url.Values{"owner": {"shared"}, "live": {"false"}})
 				})
+				group.Go(func() { byEmail, emailErr = sharedByEmail(ctx, client, url.Values{"live": {"false"}}) })
 			}
 			rows.own, err = load(ctx)
 			group.Wait()
+			for _, session := range byEmail {
+				if !slices.ContainsFunc(rows.shared, func(s api.SharedTerminalSession) bool { return s.ID == session.ID }) {
+					rows.shared = append(rows.shared, session)
+				}
+			}
+			if emailErr != nil && ctx.Err() == nil {
+				selector.SetNotice(sharedByEmailMissing)
+			}
 			return rows, cmp.Or(err, sharedErr, favoritesErr)
 		},
 		menu: func(rows sessionRows) selector.Options {

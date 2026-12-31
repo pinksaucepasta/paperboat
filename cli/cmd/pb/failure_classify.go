@@ -18,6 +18,7 @@ import (
 	"github.com/pinksaucepasta/paperboat/cli/internal/adminclient"
 	"github.com/pinksaucepasta/paperboat/cli/internal/api"
 	sessionauth "github.com/pinksaucepasta/paperboat/cli/internal/auth"
+	"github.com/pinksaucepasta/paperboat/cli/internal/browserterminal"
 	"github.com/pinksaucepasta/paperboat/cli/internal/config"
 	"github.com/pinksaucepasta/paperboat/cli/internal/daemoncmd"
 	"github.com/pinksaucepasta/paperboat/cli/internal/environmente2ee"
@@ -227,7 +228,7 @@ func classifyCommandFailure(err error) (failure commandFailure) {
 				remaining = append(remaining, causeFrame{err: owner.cause, status: frame.status})
 			}
 			continue
-		case daemoncmd.ErrDaemonAccountMismatch, *localdaemon.AdministratorRequiredError, *adminclient.Refusal:
+		case browserterminal.Refusal, daemoncmd.ErrDaemonAccountMismatch, *localdaemon.AdministratorRequiredError, *adminclient.Refusal:
 			set(commandRejected, current)
 			continue
 		case *inspectorDaemonError:

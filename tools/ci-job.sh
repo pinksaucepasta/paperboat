@@ -313,14 +313,15 @@ cli_extras() {
 }
 
 edge_extras() {
-  wants Drain || return 0
+  wants Drain || wants PBJoins || return 0
   step "browser terminal drain across updates (edge + machine)" # the machine side is a compiled test binary built in cli
-  (cd ../cli && go test -c -o /tmp/drain-machine.test ./cmd/browserterminal-wasm) || { failed=1; return; }
+  (cd ../cli && go test -c -o /tmp/drain-machine.test ./internal/browserterminal) || { failed=1; return; }
   PAPERBOAT_DRAIN_MACHINE_TEST_BINARY=/tmp/drain-machine.test \
-    run_go drain --verbose -race -count=1 -timeout 10m -run '^TestBrowserTerminalDrainAcrossUpdates$' ./internal/runtime | tee /tmp/drain.log
+    run_go drain --verbose -race -count=1 -timeout 10m -run '^(TestBrowserTerminalDrainAcrossUpdates|TestPBJoinsASharedTerminalThroughTheEdge)$' ./internal/runtime | tee /tmp/drain.log
   [ "${PIPESTATUS[0]}" = 0 ] || failed=1
   # A skipped test passes silently: both sides must show their PASS line.
-  grep -q -- '--- PASS: TestBrowserTerminalDrainAcrossUpdates' /tmp/drain.log && grep -q -- '--- PASS: TestBrowserTerminalDrainMachine' /tmp/drain.log ||
+  grep -q -- '--- PASS: TestBrowserTerminalDrainAcrossUpdates' /tmp/drain.log && grep -q -- '--- PASS: TestBrowserTerminalDrainMachine' /tmp/drain.log &&
+    grep -q -- '--- PASS: TestPBJoinsASharedTerminalThroughTheEdge' /tmp/drain.log ||
     { echo "the browser terminal drain check did not pass on both sides"; failed=1; }
 }
 

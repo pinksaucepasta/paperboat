@@ -505,13 +505,18 @@ pb session remove SESSION_ID ACCOUNT_ID
 pb session unshare SESSION_ID
 ```
 
+`pb session join` takes the session's ID or the link its owner sent. It also opens a terminal shared with your
+email. For a terminal that isn't shared with you it asks for the join code; in a script, send the code on
+standard input. An email or a code opens that one terminal through the edge, encrypted to its machine, and gives
+no other access to the machine.
+
 The dashboard's **Terminals** page provides the same sharing and participant controls.
 Only the session owner administers sharing; a team administrator does not automatically
 control personal sessions. A selected member's role overrides the all-team default.
 Removing a participant also excludes them from all-team access until explicitly regranted.
 
 Viewers receive output but cannot type, resize or signal the shell. Ctrl-C detaches the
-local viewer. Interactive participants use the shell's OS permissions: their input is
+local viewer; for whoever types, Enter ~ . does, as in `pb connect`. Interactive participants use the shell's OS permissions: their input is
 serialized in host receive order, but simultaneous typing may interleave. They can send
 signals and commands that end the shell. Paperboat identities do not isolate processes
 or files shared by the same OS user.

@@ -111,6 +111,11 @@ type Gateway struct {
 func (g *Gateway) Issue(ctx context.Context, userID, browserSessionID, terminalSessionID, origin, browserPublicKeySHA256 string) (Ticket, string, Decision, error) {
 	return g.issue(ctx, Ticket{UserID: userID, BrowserSessionID: browserSessionID, TerminalSessionID: terminalSessionID, Origin: origin, BrowserPublicKeySHA256: browserPublicKeySHA256})
 }
+
+// IssueCLI is Issue for a person in pb: by pb's own sign-in, to watch or type in a terminal shared with them.
+func (g *Gateway) IssueCLI(ctx context.Context, userID, cliSessionID, terminalSessionID, origin, browserPublicKeySHA256 string) (Ticket, string, Decision, error) {
+	return g.issue(ctx, Ticket{UserID: userID, CLISessionID: cliSessionID, TerminalSessionID: terminalSessionID, Origin: origin, BrowserPublicKeySHA256: browserPublicKeySHA256})
+}
 func (g *Gateway) IssueGuest(ctx context.Context, guestID, terminalSessionID, origin, browserPublicKeySHA256 string) (Ticket, string, Decision, error) {
 	return g.issue(ctx, Ticket{GuestSessionID: guestID, TerminalSessionID: terminalSessionID, Origin: origin, BrowserPublicKeySHA256: browserPublicKeySHA256})
 }
@@ -166,7 +171,7 @@ func (g *Gateway) issue(ctx context.Context, in Ticket) (Ticket, string, Decisio
 	// The browser dials the runtime hostname itself: any managed edge answers it, and one that does not hold the
 	// machine's carrier forwards the TLS stream to the one that does. No edge is named, so none is pinned.
 	streamURL := runtimeURL.String()
-	ticket, err := g.Tickets.Issue(ctx, Ticket{GuestSessionID: in.GuestSessionID, UserID: in.UserID, BrowserSessionID: in.BrowserSessionID, TerminalSessionID: terminalSessionID, InspectorCredentialID: in.InspectorCredentialID, RecordingID: in.RecordingID, RecordingShareID: in.RecordingShareID, MachineID: in.MachineID, Origin: origin, Role: decision.Role, PolicyGeneration: decision.PolicyGeneration, TeamGeneration: decision.TeamGeneration, MembershipGeneration: decision.MembershipGeneration, BindingGeneration: decision.BindingGeneration, BrowserPublicKeySHA256: browserPublicKeySHA256})
+	ticket, err := g.Tickets.Issue(ctx, Ticket{GuestSessionID: in.GuestSessionID, UserID: in.UserID, BrowserSessionID: in.BrowserSessionID, CLISessionID: in.CLISessionID, TerminalSessionID: terminalSessionID, InspectorCredentialID: in.InspectorCredentialID, RecordingID: in.RecordingID, RecordingShareID: in.RecordingShareID, MachineID: in.MachineID, Origin: origin, Role: decision.Role, PolicyGeneration: decision.PolicyGeneration, TeamGeneration: decision.TeamGeneration, MembershipGeneration: decision.MembershipGeneration, BindingGeneration: decision.BindingGeneration, BrowserPublicKeySHA256: browserPublicKeySHA256})
 	if guard, ok := g.Authorizer.(TeamSSOGuard); ok && err == nil && decision.TeamID != "" {
 		if err := guard.GuardTeamSSO(ctx, decision); errors.Is(err, teams.ErrSSORequired) {
 			return Ticket{}, "", Decision{}, teams.ErrSSORequired
@@ -275,6 +280,9 @@ func (g *Gateway) release(browserSessionID string) {
 type GuestAuthorizer interface {
 	ResolveGuestRole(context.Context, string, string) (Decision, error)
 }
+type CLISessionAuthority interface {
+	CLISessionActive(ctx context.Context, userID, cliSessionID string) (bool, error)
+}
 type GuestSessionAuthority interface {
 	GuestSessionActive(context.Context, string) (bool, error)
 }
@@ -347,7 +355,7 @@ func (g *Gateway) resolveTicketRole(ctx context.Context, ticket Ticket) (Decisio
 	if err != nil {
 		return d, err
 	}
-	if d.GuestSessionID != "" {
+	if d.GuestSessionID != "" || ticket.CLISessionID != "" && d.Role == "owner" {
 		return Decision{}, ErrForbidden
 	}
 	return d, nil
@@ -362,6 +370,13 @@ func (g *Gateway) ticketSessionActive(ctx context.Context, ticket Ticket) (bool,
 			return false, ErrForbidden
 		}
 		return s.GuestSessionActive(ctx, ticket.GuestSessionID)
+	}
+	if ticket.CLISessionID != "" {
+		s, ok := g.Tickets.(CLISessionAuthority)
+		if !ok {
+			return false, ErrForbidden
+		}
+		return s.CLISessionActive(ctx, ticket.UserID, ticket.CLISessionID)
 	}
 	return g.Tickets.SessionActive(ctx, ticket.UserID, ticket.BrowserSessionID)
 }

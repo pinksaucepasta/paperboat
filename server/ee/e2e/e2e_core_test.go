@@ -50,6 +50,7 @@ func TestE2ECore(t *testing.T) {
 	e.setupTeam()
 	if e.previous == "" { // the previous release has no pb recordings share
 		e.shareRecording(e.machines[0], e.machines[1])
+		e.joinSharedTerminals(e.machines[0], e.machines[3])
 	}
 	if e.previous == "" {
 		e.holdFilesForOfflineMachines()

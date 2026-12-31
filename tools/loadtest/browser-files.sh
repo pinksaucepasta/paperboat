@@ -6,7 +6,7 @@ set -euo pipefail
 cd "$(dirname "${BASH_SOURCE[0]}")/../.."
 work=$(mktemp -d)
 trap 'sudo tc qdisc del dev lo root 2>/dev/null || true; kill "${edge:-}" 2>/dev/null || true; rm -rf "$work"' EXIT
-(cd cli && go test -c -tags load -o "$work/machine.test" ./cmd/browserterminal-wasm)
+(cd cli && go test -c -tags load -o "$work/machine.test" ./internal/browserterminal)
 (cd edge && go test -c -tags load -o "$work/edge.test" ./internal/runtime)
 (cd console && bun install --frozen-lockfile && bun run terminal:wasm)
 mkdir "$work/tools" "$work/run" && (cd "$work/tools" && bun add playwright-core@1.49.1)

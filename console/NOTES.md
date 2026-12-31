@@ -47,6 +47,7 @@ What is not obvious from the code: how the console and the server share work, an
   from the server. The list shows its rows first and fills these in.
 - **The join code is kept only by the browser that made it** (`lib/terminal/invite.ts`). The server stores a keyed hash and never
   gives the code back, on purpose. Another browser can only make a new one, which ends the old one and its guests.
+- A terminal shared by email or code is reached only through the edge; `pb session join` opens it with the same tickets as this page.
 - `code-join` and `guest-browser-ticket` are the only terminal calls that pass without a session. Guests join under the name
   they type, also when they are signed in.
 - Typing is granted by email address, and people in a terminal are known by account: the People panel can remove someone, not

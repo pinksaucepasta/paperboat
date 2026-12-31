@@ -669,27 +669,31 @@ The shared dashboard link is `/terminal/{session_id}`, outside the signed-in das
 first, then an exact-terminal guest cookie, and returns only authorized terminal metadata
 plus `access_method: account|code`. Denial reveals neither existence nor settings.
 `POST /v1/terminal-sessions/{session_id}/code-join` accepts a code and a 1–64-character
-display name without requiring an account; exact trusted Origin remains mandatory.
+display name without requiring an account; from a browser the exact trusted Origin is mandatory.
 It issues a cryptographic 256-bit guest bearer in a terminal-specific
 `__Host-pb-terminal-<id>` Secure, HttpOnly, SameSite=Strict cookie on Path=/, expiring
-with code access. This cookie is never accepted as an account login, inventory,
+with code access. pb posts only the code, with its person's own bearer sign-in (scope `machines:connect`) and
+neither Origin nor cookies: the guest is named after the account and the bearer comes back as `guest_token` in the
+body. API tokens, recipes and agents get `403 pb_sign_in_required`; a bearer beside an Origin or cookies gets
+`403 origin_failed`. Neither the cookie nor `guest_token` is ever accepted as an account login, inventory,
 native access, or another terminal's authority. Codes and bearers must not enter
 URLs, logs, browser persistent storage, or diagnostics. Joining includes recent
 terminal output/current screen, which may contain secrets.
 
 `POST /v1/terminal-sessions/{session_id}/guest-browser-ticket` requires that guest
-cookie and exact trusted Origin. It retains the existing 30-second single-use E2EE
+cookie and exact trusted Origin, or from pb its person's bearer sign-in and `guest_token` in the body. It retains the existing 30-second single-use E2EE
 ticket, ephemeral browser public-key binding, exact edge/runtime/process fences,
 and eight-pending-tickets/session limit. Ticket identities have mutually exclusive
-account-session or guest-session foreign-key branches. Browser-only runtime credential
+browser-sign-in, pb-sign-in or guest-session foreign-key branches; pb's only watches or types. Browser-only runtime credential
 `subject`, `user_id`, and `account_id` bind the opaque guest principal ID for guests;
 this does not create or impersonate an account. Guests receive only `terminal:view`
 or explicitly enabled `terminal:control`, never `terminal:operate`. The control plane
 reauthorizes active connections every two seconds and fails closed on failed/expired
 checks; edge watchdog/check latency also bounds withdrawal. Existing account ticket
-authentication and CSRF are unchanged. Native shared-terminal joins remain account-only.
+authentication and CSRF are unchanged. Direct shared-terminal joins remain account-only.
 
 Both browser-ticket routes refuse with a code the console branches on (never the status alone):
+`pb_sign_in_required`, `insufficient_scope` and `origin_failed` (403, a bearer that may not ask),
 `terminal_session_not_found` (404, only "not yours or doesn't exist"), `terminal_session_closed` (409, the
 owner's terminal has ended), `machine_edge_unavailable` (409, the machine has no connected edge route; it
 reconnects on its own), `too_many_pending_tickets` (429 with `Retry-After`, the browser holds the most
