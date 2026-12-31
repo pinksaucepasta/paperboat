@@ -178,7 +178,7 @@ const grantedPortsSQL = `WITH pair AS (
  SELECT DISTINCT machine,port FROM unnest($2::text[],$3::int[]) p(machine,port) WHERE port BETWEEN 1 AND 65535
 ), host AS MATERIALIZED (
  SELECT m.id,m.user_id,m.owner_team_id,m.installation_generation,m.personal_auto_enabled
- FROM paperboat.user_machines m JOIN paperboat.users owner ON owner.id=m.user_id AND owner.status='active'
+ FROM paperboat.user_machines m JOIN paperboat.users owner ON owner.id=m.user_id AND (owner.status='active' OR m.owner_team_id IS NOT NULL)
  WHERE m.id=ANY($2) AND m.revoked_at IS NULL AND m.deleted_at IS NULL
  AND m.state NOT IN ('pending','revoked','deleted') AND m.seat_state='occupied'
  AND EXISTS(SELECT 1 FROM paperboat.users u WHERE u.id=$1 AND u.status='active')

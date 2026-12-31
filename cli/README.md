@@ -323,7 +323,7 @@ machine's own `data` or `error`; `ok` is false and the exit code 1 when any fail
 one machine named once is unchanged.
 
 `pb share <path>...` makes one web link to all these files and folders, at most 100. The files are copied into this computer's Inbox,
-or with `--on <machine>` sent to that machine of yours first, and that machine serves the link for 24 hours
+or with `--on <machine>` sent to that machine first, and that machine serves the link for 24 hours
 (`--ttl` for less). `--public`, `--private`, `--team` and `--allow` say who can open it, as for `pb tunnel`.
 `--json` answers `data.link` with `url`, `tunnel_id`, `access_mode`, `expires_at`, `machine_id` and `machine`. When
 the link cannot be made, `ok` is false, `error` says why, the exit code is 1 and the files stay in the Inbox. The

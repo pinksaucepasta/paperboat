@@ -1,6 +1,7 @@
 package teaminbox
 
 import (
+	"encoding/base64"
 	"errors"
 	"slices"
 	"testing"
@@ -184,5 +185,34 @@ func TestPostgresTeammatesFilesDoNotLandOnATeamsMachine(t *testing.T) {
 	}
 	if _, err := f.s.Decide(f.ctx, f.recipient, r.RequestID, "approved", r.DecisionGeneration, f.destination); err != nil {
 		t.Errorf("accepted onto their own machine: %v", err)
+	}
+}
+
+// A member sends from a team's machine somebody else enrolled: accepting it does not end it, once they left it does.
+func TestPostgresSendFromATeamsMachine(t *testing.T) {
+	f := newStoredFixture(t)
+	enroller, source := "enroller_"+f.sender, "team_source_"+f.sender
+	f.exec(`INSERT INTO paperboat.users(id,workos_subject,primary_email,status) VALUES($1,$1,$1||'@example.test','active')`, enroller)
+	f.exec(`UPDATE paperboat.billing_workspaces SET quantity=5 WHERE team_id=$1`, f.team)
+	f.exec(`INSERT INTO paperboat.team_members(team_id,account_id,membership_generation,role,active) VALUES($1,$2,1,'member',true)`, f.team, enroller)
+	f.machine(source, enroller, true)
+	f.exec(`UPDATE paperboat.user_machines SET public_identity_key=NULL WHERE id=$1`, f.source)
+	f.exec(`UPDATE paperboat.user_machines SET owner_team_id=$2,public_identity_key=$3 WHERE id=$1`, source, f.team, base64.RawURLEncoding.EncodeToString(f.writer))
+	f.source = source
+	accept := func(r Request) error {
+		_, err := f.s.Decide(f.ctx, f.recipient, r.RequestID, "approved", r.DecisionGeneration, "")
+		return err
+	}
+	if err := accept(f.uploaded()); err != nil {
+		t.Errorf("accepted: %v", err)
+	}
+	f.leaves(enroller)
+	if err := accept(f.uploaded()); err != nil {
+		t.Errorf("accepted after the enroller left: %v", err)
+	}
+	late := f.uploaded()
+	f.exec(`UPDATE paperboat.user_machines SET owner_team_id=NULL WHERE id=$1`, source)
+	if err := accept(late); !errors.Is(err, ErrRevoked) {
+		t.Errorf("sent from what is now somebody else's own machine: %v, want revoked", err)
 	}
 }

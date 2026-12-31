@@ -9,7 +9,7 @@ Paperboat. A page, picture, PDF or text opens there and other files download; a 
 files (at most 100 in one link), shows as a list. A page runs no scripts. To share an app or a website, share its port with pb tunnel.
 
 The files are copied into this computer's Paperboat Inbox, which serves the link, so this computer has
-to stay on. With --on the files go to that machine of yours first and it serves the link, also while
+to stay on. With --on the files go to that machine first and it serves the link, also while
 this computer is off. The link shows the copy: later changes to your files are not in it.
 
 It is public unless your workspace's policy sets another default (default_access). On the Free plan a
@@ -45,7 +45,7 @@ pb share <path...> [--on <machine>] [flags]
       --team            teammates you grant access can open it
       --allow strings   let these people open it too, after signing in: email addresses or *@domain (comma-separated or repeatable; implies --private)
       --ttl duration    how long the link stays up, such as 30m or 24h; at most 24h (default 24h0m0s)
-      --on string       machine of yours that gets the files and serves the link (default: this computer)
+      --on string       machine of yours, or a team's you manage, that gets the files and serves the link (default: this computer)
       --json            print the link as JSON to stdout and progress events to stderr
   -h, --help            help for share
 ```

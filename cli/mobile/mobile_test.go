@@ -688,13 +688,20 @@ func TestSharedWithYouMeansAnotherAccountsMachine(t *testing.T) {
 		}
 		own := base
 		own.ID, own.OwnerAccount = "mch_own", "acct_me"
-		if got := carrierFor([]api.UserMachine{m}, "acct_me", "") == 0; got != tc.carries {
-			t.Errorf("%s: carries = %v, want %v", tc.name, got, tc.carries)
+		teams, theirs := api.UserMachine{ID: "mch_t", OwnerTeamID: "team_1"}, api.UserMachine{ID: "mch_o", OwnerAccount: "acct_other"}
+		for _, destination := range []api.UserMachine{teams, theirs} {
+			if got := carrierFor([]api.UserMachine{m}, destination, "acct_me", "") == 0; got != tc.carries {
+				t.Errorf("%s: carries to %s = %v, want %v", tc.name, destination.ID, got, tc.carries)
+			}
 		}
-		if tc.machine.OwnerTeamID != "" && carrierFor([]api.UserMachine{m, own}, "acct_me", "") != 1 {
+		// The server lets a team's machine keep nothing for one's own computer.
+		if got := carrierFor([]api.UserMachine{m}, own, "acct_me", "") == 0; got != tc.canHold {
+			t.Errorf("%s: carries to one's own computer = %v, want %v", tc.name, got, tc.canHold)
+		}
+		if tc.machine.OwnerTeamID != "" && carrierFor([]api.UserMachine{m, own}, teams, "acct_me", "") != 1 {
 			t.Errorf("%s: chosen although one of the account's own is on", tc.name)
 		}
-		if carrierFor([]api.UserMachine{m, own}, "acct_me", "mch_gone") != -1 {
+		if carrierFor([]api.UserMachine{m, own}, teams, "acct_me", "mch_gone") != -1 {
 			t.Errorf("%s: another machine took the place of the one that has the files", tc.name)
 		}
 	}

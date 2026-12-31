@@ -168,18 +168,8 @@ func (s *Service) Setup(ctx context.Context, userID string, in SetupInput) (User
 		key := sql.NullString{String: strings.TrimSpace(in.PublicIdentityKey), Valid: true}
 		row, err := tx.Queries().GetUserMachineByPublicIdentityForUpdate(ctx, key)
 		if err == nil {
-			if !row.OwnerTeamID.Valid && row.UserID != userID {
-				return ErrMachineIdentityConflict
-			}
-			if row.OwnerTeamID.Valid {
-				var canManage bool
-				if err := tx.QueryRow(ctx, `SELECT machine_management_allowed($1,$2)`, userID, row.ID).Scan(&canManage); err != nil {
-					return err
-				}
-				if !canManage {
-					refusedID = row.ID
-					return ErrMachineIdentityConflict
-				}
+			if refusedID, err = mayInstallTx(ctx, tx, userID, row); err != nil {
+				return err
 			}
 			// Before the platform check: a recipe session learns nothing about a machine that is not its own.
 			if err := refuseRecipeAdoptionTx(ctx, tx, row.ID); err != nil {
@@ -295,10 +285,7 @@ func (s *Service) completeAuthenticatedMachineInstallationTx(ctx context.Context
 		return dbsqlc.UserMachine{}, err
 	}
 	if row.SeatState == "released" {
-		if s.seats == nil {
-			return dbsqlc.UserMachine{}, ErrSeatUnavailable
-		}
-		if err := s.seats.ReserveUserMachineSeat(ctx, tx, userID); err != nil {
+		if err := s.reserveSeat(ctx, tx, userID, row.OwnerTeamID); err != nil {
 			return dbsqlc.UserMachine{}, err
 		}
 		if n, err := tx.Queries().OccupyUserMachineSeat(ctx, dbsqlc.OccupyUserMachineSeatParams{ID: row.ID, UserID: userID}); err != nil || n != 1 {

@@ -238,57 +238,11 @@ func (s *Service) Machine(ctx context.Context, account, team string, r MachineRe
 			if r.Confirmation != r.MachineID {
 				return ErrInvalid
 			}
-			var published bool
-			if err = tx.QueryRow(ctx, `SELECT EXISTS(SELECT 1 FROM tunnels t WHERE t.access_mode='public' AND t.deleted_at IS NULL AND t.created_by_host_id=$1)`, r.MachineID).Scan(&published); err != nil {
-				return err
-			}
-			if published {
-				return ErrMachinePublication
-			}
-			// Another team's tunnel, or a personal one shared with another team, would leave its admins deciding who gets into this team's machine.
-			var served bool
-			if err = tx.QueryRow(ctx, `SELECT EXISTS(SELECT 1 FROM tunnels t WHERE t.created_by_host_id=$1 AND t.deleted_at IS NULL AND (t.owner_team_id<>$2
- OR EXISTS(SELECT 1 FROM team_resource_bindings b WHERE b.resource_kind='tunnel' AND b.resource_id=t.id AND b.team_id<>$2 AND b.active)))`, r.MachineID, team).Scan(&served); err != nil {
-				return err
-			}
-			if served {
-				return ErrMachineOtherTeam
-			}
 			// A machine moving into the team counts against the team's machine ceiling.
 			if err = planlimits.CheckTx(ctx, tx, planlimits.Scope{Team: team}, planlimits.Machines); err != nil {
 				return err
 			}
-			if err = bindMachineTx(ctx, tx, team, r.MachineID, owner); err != nil {
-				return err
-			}
-			// Other personal shares cannot silently become grants over team property: those teams
-			// lose the machine and their policies forget it.
-			var others []string
-			if err = tx.QueryRow(ctx, `SELECT coalesce(array_agg(team_id),'{}') FROM team_resource_bindings WHERE resource_kind='machine' AND resource_id=$1 AND team_id<>$2 AND active`, r.MachineID, team).Scan(&others); err != nil {
-				return err
-			}
-			if _, err = tx.Exec(ctx, `UPDATE teams SET generation=generation+1 WHERE team_id=ANY($1)`, others); err != nil {
-				return err
-			}
-			if _, err = tx.Exec(ctx, `UPDATE team_resource_bindings SET active=false,generation=generation+1 WHERE resource_kind='machine' AND resource_id=$1 AND team_id<>$2 AND active`, r.MachineID, team); err != nil {
-				return err
-			}
-			for _, other := range others {
-				if err = refreshPolicyTx(ctx, tx, Workspace{TeamID: other}, account); err != nil {
-					return err
-				}
-			}
-			_, err = tx.Exec(ctx, `UPDATE user_machines SET owner_team_id=$2,version=version+1,updated_at=now() WHERE id=$1`, r.MachineID, team)
-			if taken := machinealias.Taken(err, ErrMachineAliasConflict, ""); taken != nil {
-				taken.Workspace, taken.Moving = "team:"+team, true
-				return taken
-			}
-			if err != nil {
-				return err
-			}
-			// The owner's own terminal sessions follow the machine into the team, as they follow it back.
-			_, err = tx.Exec(ctx, `UPDATE user_machine_terminal_sessions SET owner_team_id=$3 WHERE user_machine_id=$1 AND owner_account=$2 AND owner_team_id IS NULL`, r.MachineID, owner, team)
-			return err
+			return moveToTeamTx(ctx, tx, team, account, r.MachineID, "")
 		case "transfer_to_personal":
 			return transferToPersonalTx(ctx, tx, t, team, owner, ownerTeam, actor, r)
 		case "remove":
@@ -366,6 +320,89 @@ func transferToPersonalTx(ctx context.Context, tx *db.Tx, t Team, team, owner, o
 		return err
 	}
 	return unbindMachineTx(ctx, tx, team, r.MachineID)
+}
+
+// moveToTeamTx makes machine, owner's own, the team's, under alias when one is given.
+func moveToTeamTx(ctx context.Context, tx *db.Tx, team, owner, machine, alias string) error {
+	var published bool
+	if err := tx.QueryRow(ctx, `SELECT EXISTS(SELECT 1 FROM tunnels t WHERE t.access_mode='public' AND t.deleted_at IS NULL AND t.created_by_host_id=$1)`, machine).Scan(&published); err != nil {
+		return err
+	}
+	if published {
+		return ErrMachinePublication
+	}
+	// Another team's tunnel, or a personal one shared with another team, would leave its admins deciding who gets into this team's machine.
+	var served bool
+	if err := tx.QueryRow(ctx, `SELECT EXISTS(SELECT 1 FROM tunnels t WHERE t.created_by_host_id=$1 AND t.deleted_at IS NULL AND (t.owner_team_id<>$2
+ OR EXISTS(SELECT 1 FROM team_resource_bindings b WHERE b.resource_kind='tunnel' AND b.resource_id=t.id AND b.team_id<>$2 AND b.active)))`, machine, team).Scan(&served); err != nil {
+		return err
+	}
+	if served {
+		return ErrMachineOtherTeam
+	}
+	if err := bindMachineTx(ctx, tx, team, machine, owner); err != nil {
+		return err
+	}
+	// Other personal shares cannot silently become grants over team property: those teams
+	// lose the machine and their policies forget it.
+	var others []string
+	if err := tx.QueryRow(ctx, `SELECT coalesce(array_agg(team_id),'{}') FROM team_resource_bindings WHERE resource_kind='machine' AND resource_id=$1 AND team_id<>$2 AND active`, machine, team).Scan(&others); err != nil {
+		return err
+	}
+	if _, err := tx.Exec(ctx, `UPDATE teams SET generation=generation+1 WHERE team_id=ANY($1)`, others); err != nil {
+		return err
+	}
+	if _, err := tx.Exec(ctx, `UPDATE team_resource_bindings SET active=false,generation=generation+1 WHERE resource_kind='machine' AND resource_id=$1 AND team_id<>$2 AND active`, machine, team); err != nil {
+		return err
+	}
+	for _, other := range others {
+		if err := refreshPolicyTx(ctx, tx, Workspace{TeamID: other}, owner); err != nil {
+			return err
+		}
+	}
+	_, err := tx.Exec(ctx, `UPDATE user_machines SET owner_team_id=$2,alias=CASE WHEN $3::text='' THEN alias ELSE $3 END,version=version+1,updated_at=now() WHERE id=$1`, machine, team, alias)
+	if taken := machinealias.Taken(err, ErrMachineAliasConflict, ""); taken != nil {
+		taken.Workspace, taken.Moving = "team:"+team, true
+		return taken
+	}
+	if err != nil {
+		return err
+	}
+	// The owner's own terminal sessions follow the machine into the team, as they follow it back.
+	_, err = tx.Exec(ctx, `UPDATE user_machine_terminal_sessions SET owner_team_id=$3 WHERE user_machine_id=$1 AND owner_account=$2 AND owner_team_id IS NULL`, machine, owner, team)
+	return err
+}
+
+// TakeOverMachineTx moves account's own machine into team in the place of a team's machine that was just removed, inside
+// the enrollment's transaction: their number stays. Only who may move one there otherwise may.
+func TakeOverMachineTx(ctx context.Context, tx *db.Tx, account, team, machine, alias string) error {
+	if err := Lock(ctx, tx); err != nil {
+		return err
+	}
+	t, err := ReadTx(ctx, tx, team)
+	if err != nil {
+		return err
+	}
+	if t.Deleted {
+		return ErrForbidden
+	}
+	if t.Suspended {
+		return ErrSuspended
+	}
+	actor, ok := member(t, account)
+	if !ok || !Allowed(actor.Role, PermissionSettingsManage) {
+		return ErrForbidden
+	}
+	if err := SSOGuardTx(ctx, tx, team, account); err != nil {
+		return err
+	}
+	if err := moveToTeamTx(ctx, tx, team, account, machine, alias); err != nil {
+		return err
+	}
+	if err := advance(ctx, tx, team); err != nil {
+		return err
+	}
+	return AuditTx(ctx, tx, account, team, mutationEvents["machine_transfer_to_team"], "replace:"+machine, map[string]any{"machine_id": machine})
 }
 
 // ShareEnrolledMachineTx puts a machine its owner just enrolled into one of the owner's teams, the
@@ -454,15 +491,15 @@ func readMachinesTx(ctx context.Context, tx *db.Tx, team string, out *Team) erro
 
 // The same credential, ENV and runtime cleanup serves personal and team removal.
 func removeTeamMachineTx(ctx context.Context, tx *db.Tx, team, machine string) error {
-	var issuer, environment string
-	if err := tx.QueryRow(ctx, `SELECT user_id,environment_id FROM user_machines WHERE id=$1 AND owner_team_id=$2 FOR UPDATE`, machine, team).Scan(&issuer, &environment); err != nil {
+	var environment string
+	if err := tx.QueryRow(ctx, `SELECT environment_id FROM user_machines WHERE id=$1 AND owner_team_id=$2 FOR UPDATE`, machine, team).Scan(&environment); err != nil {
 		return err
 	}
 	now := time.Now().UTC()
 	if _, err := tx.Exec(ctx, `UPDATE user_machines SET revoked_at=coalesce(revoked_at,$3),state='revoked',seat_state='released',online=false,version=version+1,updated_at=$3 WHERE id=$1 AND owner_team_id=$2`, machine, team, now); err != nil {
 		return err
 	}
-	if err := db.CleanupMachineMachineTx(ctx, tx, issuer, machine, now); err != nil {
+	if err := db.CleanupMachineMachineTx(ctx, tx, machine, now); err != nil {
 		return err
 	}
 	return db.RevokeMachineEnvironmentTx(ctx, tx, environment, now)

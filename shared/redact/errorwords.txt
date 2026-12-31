@@ -737,6 +737,7 @@ binding_invalid
 binding_mismatch
 binding_secret
 bindings
+binds
 block
 block_id
 block_read_bytes
@@ -7541,6 +7542,8 @@ ssh_server_unreachable
 ssh_session_ended
 ssh_session_refused
 ssh_session_started
+ssh_source
+ssh_source_release
 ssh_target_not_ready
 ssh_turned_off
 ssh_unreachable
@@ -8716,7 +8719,6 @@ user_machine_enrollment_not_cancellable
 user_machine_enrollment_not_found
 user_machine_enrollment_not_retryable
 user_machine_enrollment_start_failed
-user_machine_entitlement_revoked
 user_machine_heartbeat_oldest_age_seconds
 user_machine_id
 user_machine_installation_unavailable
@@ -8734,7 +8736,6 @@ user_machine_removed
 user_machine_replace_failed
 user_machine_replace_team_mismatch
 user_machine_revoked
-user_machine_seat_released
 user_machine_terminal_session_operations
 user_machine_terminal_sessions
 user_machine_unsupported_host_scope_depth

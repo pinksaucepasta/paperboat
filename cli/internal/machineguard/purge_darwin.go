@@ -8,7 +8,6 @@ import (
 	"crypto/sha1"
 	"crypto/x509"
 	"encoding/hex"
-	"encoding/json"
 	"encoding/pem"
 	"errors"
 	"fmt"
@@ -20,7 +19,7 @@ import (
 )
 
 // Purge removes what the machine guard leaves after paperboatd (which runs it in-process, RunInProcess) stopped:
-// owned loopback aliases, the proxy setting it replaced, owned keychain trust, the PF anchor, the control socket
+// its loopback address, the proxy setting it replaced, owned keychain trust, the PF anchor, the control socket
 // directory and its state. `pb uninstall` calls it once paperboatd stopped the guard (OpUninstall) or is down,
 // before removing the install. The guard has no launch job, helper or account of its own.
 func Purge(ctx context.Context) error {
@@ -56,7 +55,7 @@ func purgeDarwin(ctx context.Context, p darwinPurge) (resultErr error) {
 	if ctx == nil {
 		return errors.New("machine guard purge context is missing")
 	}
-	ctx, cancel := context.WithTimeout(ctx, 75*time.Second) // a guard stop, then every address
+	ctx, cancel := context.WithTimeout(ctx, 75*time.Second) // a guard stop, then every step
 	defer cancel()
 	paths := p.Paths
 	var result error
@@ -86,8 +85,8 @@ func purgeDarwin(ctx context.Context, p darwinPurge) (resultErr error) {
 
 	// Trust removal needs the retained root records, so the state directory is
 	// kept whenever it fails.
-	// Owned loopback aliases and the PF enable token are recorded in state.
-	retirePlatformWithin(Config{StateDir: paths.StateDir}, time.Minute)
+	// The loopback address and the PF enable token are recorded in state.
+	retirePlatform(Config{StateDir: paths.StateDir})
 	result = errors.Join(result, purgeStep("proxy", p.RestoreProxy(ctx))) // before the check below, which refuses its journal
 	result = errors.Join(result, purgeStep("addresses", darwinRetiredPlatformState(paths.StateDir)))
 	roots, err := uninstallRoots(paths.StateDir)
@@ -102,7 +101,10 @@ func purgeDarwin(ctx context.Context, p darwinPurge) (resultErr error) {
 	// were already removed by an interrupted historical cleanup. Namespace
 	// retirement still uses its exact retained root records above.
 	result = errors.Join(result, purgeStep("trust", purgeDarwinOrphanTrust(ctx, p.Run)))
-	// Flushing the owned child anchor removes every retained deny rule.
+	// Flushing the owned anchors removes the managed SSH rules and every retained deny rule.
+	if _, err := p.Run(ctx, "/sbin/pfctl", "-a", paths.Anchor+darwinSSHAnchor, "-F", "all"); err != nil {
+		result = errors.Join(result, purgeStep("firewall", fmt.Errorf("flush the managed SSH PF anchor: %w", err)))
+	}
 	if _, err := p.Run(ctx, "/sbin/pfctl", "-a", paths.Anchor, "-F", "all"); err != nil {
 		result = errors.Join(result, purgeStep("firewall", fmt.Errorf("flush machine guard PF anchor: %w", err)))
 	}
@@ -134,7 +136,7 @@ func purgeStep(step string, err error) error {
 	return purgeStepError{step: step, cause: err}
 }
 
-// darwinRetiredPlatformState reports owned loopback aliases or a PF enable
+// darwinRetiredPlatformState reports the guard's loopback address or a PF enable
 // reference that retirePlatform could not release. retirePlatform does not return
 // errors, so its leftovers are the only evidence of failure.
 func darwinRetiredPlatformState(stateDir string) error {
@@ -144,19 +146,10 @@ func darwinRetiredPlatformState(stateDir string) error {
 	if _, err := os.Stat(filepath.Join(stateDir, "pf-enable-token")); err == nil {
 		return errors.New("machine guard PF enable reference was not released")
 	}
-	data, err := os.ReadFile(filepath.Join(stateDir, "aliases.json"))
-	if os.IsNotExist(err) {
-		return nil
-	}
-	if err != nil {
+	if _, err := os.Stat(darwinAliasJournal(stateDir)); err == nil {
+		return errors.New("machine guard loopback address was not removed")
+	} else if !os.IsNotExist(err) {
 		return err
-	}
-	var aliases map[string]bool
-	if err := json.Unmarshal(data, &aliases); err != nil {
-		return fmt.Errorf("read owned loopback alias journal: %w", err)
-	}
-	if len(aliases) != 0 {
-		return errors.New("machine guard loopback aliases were not removed")
 	}
 	return nil
 }

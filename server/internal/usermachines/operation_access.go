@@ -30,10 +30,10 @@ func (s *Service) prepareOperationAccess(ctx context.Context, tx *db.Tx, machine
 		if scope.TeamID != "" {
 			claims.WorkspaceID = scope.TeamID
 		}
-	} else if machine.UserID != in.UserID {
-		return false, ErrNotFound
 	} else if machine.OwnerTeamID.Valid {
 		claims.WorkspaceID = machine.OwnerTeamID.String
+	} else if machine.UserID != in.UserID {
+		return false, ErrNotFound
 	}
 	key := sha256.Sum256([]byte(strings.Join([]string{
 		claims.CredentialClass, in.UserID, in.CLIClientSessionID, claims.SourceMachineID,

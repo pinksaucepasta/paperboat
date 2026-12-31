@@ -97,6 +97,9 @@ type Config struct {
 	// ControlURL (root/install.json) is where RunInProcess discovers the local access domain when none is given or
 	// recorded yet (a fresh install): without one every protected machine name is refused.
 	ControlURL string
+	// sshRules are the PF nat rules of the managed SSH connections this guard holds (macOS); a guard that starts, stops or
+	// failed has none.
+	sshRules string
 }
 type request struct {
 	Operation string `json:"operation"`

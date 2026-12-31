@@ -378,6 +378,7 @@ void main() {
               teamOwned: true,
               canReceiveLater: true,
             ),
+            const Machine(id: 'm7', alias: 'my-away', canReceiveLater: true),
           ]));
         await pumpApp(tester, core);
         await openFiles(tester);
@@ -391,6 +392,11 @@ void main() {
           find.text('Send to team-away'),
           manages ? findsOneWidget : findsNothing,
         );
+        if (!manages) return;
+        // The server lets a team's machine keep nothing for one's own computer.
+        await tester.tap(find.text('my-away'));
+        await settle(tester);
+        expect(find.text('Send to 2 machines'), findsNothing);
       },
     );
   }

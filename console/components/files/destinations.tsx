@@ -4,6 +4,7 @@ import { CaretDownIcon, PlusIcon, XIcon } from "@phosphor-icons/react"
 import { useState } from "react"
 import { meQuery, useApiQuery, useMachines, usePhones, useWorkspace, type Machine } from "@/lib/api"
 import type { PhoneMachine } from "@/lib/phones"
+import { teamMachineCarries } from "@/lib/files"
 import { tagsLive } from "@/lib/policy"
 import { narrowed, tagsOf } from "@/lib/send-many"
 import { useShellState } from "@/lib/use-shell-state"
@@ -58,7 +59,7 @@ export const awayText = (entry: Destination) =>
 export const backText = (entry: Destination) => `${entry.label} is ${entry.online ? "ready" : "back"}`
 
 /** Every machine and phone of the workspace, the machines that can take an upload now, and those of them that can
- * send it on in the person's name: their own first, then the team's they manage. */
+ * send it on to a computer in the person's name: their own first, then the team's they manage. */
 export function useDestinations() {
   const workspace = useWorkspace()
   const machines = useMachines(true)
@@ -66,25 +67,24 @@ export function useDestinations() {
   const phones = usePhones(workspace?.kind === "personal")
   const me = useApiQuery(meQuery).data
   const holders = (machines.data ?? []).filter(canUpload)
+  const own = holders.filter((machine) => !machine.owner_team_id && machine.owner_account === me?.id)
+  const managed = holders.filter((machine) => machine.owner_team_id && machine.can_manage)
   return {
     all: [...(machines.data ?? []).map(machineDestination), ...(phones.data ?? []).map(phoneDestination)],
     holders,
-    carriers: [
-      ...holders.filter((machine) => !machine.owner_team_id && machine.owner_account === me?.id),
-      ...holders.filter((machine) => machine.owner_team_id && machine.can_manage),
-    ],
+    carriersFor: (target: Destination) => (teamMachineCarries(target.machine, me?.id) ? [...own, ...managed] : own),
     pending: machines.isPending,
   }
 }
 
 /** Why a destination can't be chosen; undefined when it can. */
-function useBlocked(canHold: boolean, canCarry: boolean) {
+function useBlocked(canHold: boolean, canCarry: (destination: Destination) => boolean) {
   const time = useTimeFormat()
   return (destination: Destination): string | undefined => {
     if (destination.kind === "phone") return canHold ? undefined : "No machine to hold files"
     if (!takesLater(destination)) return canUpload(destination.machine) ? undefined : "Can’t receive files"
     if (!destination.machine.capabilities?.file_receive?.configured) return "Can’t receive files"
-    if (canCarry) return
+    if (canCarry(destination)) return
     if (destination.online) return "Paperboat is starting"
     return destination.lastSeen && time.now ? `Last seen ${time.relative(destination.lastSeen)}` : "Offline"
   }
@@ -207,8 +207,8 @@ export function DestinationChips({
   pending: boolean
   /** Whether a machine can hold files for a phone now. */
   canHold: boolean
-  /** Whether one of the person's machines can send to a computer that takes files later. */
-  canCarry: boolean
+  /** Whether one of the person's machines can send to this computer, which takes files later. */
+  canCarry: (destination: Destination) => boolean
   onAdd: (ids: string[]) => void
   onRemove: (id: string) => void
 }) {
