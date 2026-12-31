@@ -204,7 +204,7 @@ func (s *Service) Grants(ctx context.Context, account, team, cursor string, limi
 		total := stored + len(fromPolicy)
 		out.Total = &total
 		if policyOffset < 0 {
-			rows, err := tx.Query(ctx, `SELECT account_id,resource_kind,resource_id,permission,generation,active FROM team_resource_grants WHERE team_id=$1 AND `+grantRowFilter+` AND (resource_kind,resource_id,account_id)>($2,$3,$4) AND ($6='' OR account_id=$6) ORDER BY resource_kind,resource_id,account_id LIMIT $5`, team, key[0], key[1], key[2], limit+1, own)
+			rows, err := tx.Query(ctx, `SELECT account_id,resource_kind,resource_id,permission,generation,active AND paperboat.grant_counts(team_resource_grants) FROM team_resource_grants WHERE team_id=$1 AND `+grantRowFilter+` AND (resource_kind,resource_id,account_id)>($2,$3,$4) AND ($6='' OR account_id=$6) ORDER BY resource_kind,resource_id,account_id LIMIT $5`, team, key[0], key[1], key[2], limit+1, own)
 			if err != nil {
 				return err
 			}
