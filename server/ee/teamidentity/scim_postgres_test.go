@@ -38,6 +38,7 @@ func newSCIMFixture(t *testing.T, store *db.DB, name string) *scimFixture {
 	f.exec(`INSERT INTO paperboat.team_members(team_id,account_id,membership_generation,role,active) VALUES($1,$2,1,'admin',true)`, f.team, f.owner)
 	f.exec(`INSERT INTO paperboat.billing_workspaces(id,team_id,state,quantity,period_start,period_end) VALUES('team:'||$1,$1,'active',2,now()-interval '1 day',now()+interval '30 days')`, f.team)
 	f.exec(`INSERT INTO paperboat.team_sso_domains(domain,team_id,source) VALUES($1,$2,'dns')`, f.domain, f.team)
+	f.exec(`INSERT INTO paperboat.team_oidc_providers(team_id,live,kind,issuer,client_id,client_secret_cipher) VALUES($1,true,'okta',$2,'client','')`, f.team, f.issuer())
 	f.s = New(store, nil, config.Default().Business, config.Default().Mail.InvitationLifetimeSeconds, "https://console.example.test/team", f.seats)
 	f.s.ConfigureSCIM("https://api.example.test")
 	var err error
@@ -62,6 +63,15 @@ func (f *scimFixture) exec(q string, args ...any) {
 func (f *scimFixture) person(id, email string) {
 	f.t.Helper()
 	f.exec(`INSERT INTO paperboat.users(id,workos_subject,primary_email,status,email_verified) VALUES($1,$1,$2,'active',true)`, id, email)
+}
+
+func (f *scimFixture) issuer() string { return "https://" + f.domain }
+
+// connected is a person who has signed in at the team's company before: the sync adds them without asking.
+func (f *scimFixture) connected(id, email string) {
+	f.t.Helper()
+	f.person(id, email)
+	f.exec(`INSERT INTO paperboat.team_company_identities(team_id,issuer,subject,account_id,email,work) VALUES($1,$2,$3,$3,$4,false)`, f.team, f.issuer(), id, email)
 }
 
 func (f *scimFixture) call(method, path, body string) (int, map[string]any) {
@@ -145,7 +155,7 @@ func TestPostgresSCIMOkta(t *testing.T) {
 	f := newSCIMFixture(t, testStore(t), "okta")
 	alice := "scim_alice_" + f.x
 	email := "alice@" + f.domain
-	f.person(alice, email)
+	f.connected(alice, email)
 	lookup := "/Users?filter=" + url.QueryEscape(`userName eq "`+email+`"`) + "&startIndex=1&count=100"
 	if out := f.want(200, "GET", lookup, ""); out["totalResults"] != 0.0 || out["Resources"] == nil {
 		t.Fatalf("nobody yet: %v", out)
@@ -226,7 +236,7 @@ func TestPostgresSCIMEntra(t *testing.T) {
 	f := newSCIMFixture(t, testStore(t), "entra")
 	bob := "scim_bob_" + f.x
 	email := "bob@" + f.domain
-	f.person(bob, email)
+	f.connected(bob, email)
 	made := f.want(201, "POST", "/Users", `{"schemas":["urn:ietf:params:scim:schemas:core:2.0:User","urn:ietf:params:scim:schemas:extension:enterprise:2.0:User"],
 	 "externalId":"0a21f0f2-8d2a-4f8e-bf98-7363c4aed4ef","userName":"Bob_UPN@`+f.domain+`","active":true,"emails":[{"primary":true,"type":"work","value":"`+email+`"}],
 	 "meta":{"resourceType":"User"},"name":{"formatted":"givenName familyName","familyName":"familyName","givenName":"givenName"},"roles":[],
@@ -358,7 +368,7 @@ func TestPostgresSCIMMembership(t *testing.T) {
 	people := teams.NewService(store)
 	elsewhere := "elsewhere" + f.x + ".test"
 	carol, erin, frank, hand := "scim_carol_"+f.x, "scim_erin_"+f.x, "scim_frank_"+f.x, "scim_hand_"+f.x
-	f.person(carol, "carol@"+f.domain)
+	f.connected(carol, "carol@"+f.domain)
 	f.person(erin, "erin@"+elsewhere)
 	f.person(frank, "frank@"+elsewhere)
 	f.person(hand, "hand@"+f.domain)
@@ -430,9 +440,12 @@ func TestPostgresSCIMMembership(t *testing.T) {
 	}
 	f.want(204, "DELETE", "/Users/"+carolID, "")
 	f.sync()
-	f.user("carol@" + f.domain)
-	if f.sync(); f.role(carol) != "member" {
-		t.Fatal("somebody listed anew was not added")
+	carolID = f.user("carol@" + f.domain)
+	if f.sync(); f.role(carol) != "" || f.invitation(carolID) == "" {
+		t.Fatal("somebody listed anew is asked, as their connection ended when they left")
+	}
+	if accept(carol, "carol@"+f.domain); f.role(carol) != "member" {
+		t.Fatal("somebody listed anew did not join by signing in")
 	}
 	// A member added by hand leaves with the company too, even before a sync linked them.
 	handID := f.user("hand@" + f.domain)
@@ -442,7 +455,7 @@ func TestPostgresSCIMMembership(t *testing.T) {
 	// Without a paid plan nobody joins, and leaving still works.
 	f.exec(`UPDATE paperboat.billing_workspaces SET state='canceled' WHERE team_id=$1`, f.team)
 	late := "scim_late_" + f.x
-	f.person(late, "late@"+f.domain)
+	f.connected(late, "late@"+f.domain)
 	f.user("late@" + f.domain)
 	f.want(204, "DELETE", "/Users/"+erinID, "")
 	if err = f.s.SyncSCIM(ctx, f.team); !errors.Is(err, ErrNeedsPlan) || f.role(late) != "" || f.role(erin) != "" {
@@ -464,6 +477,7 @@ func TestPostgresSCIMManyPeople(t *testing.T) {
 	f := newSCIMFixture(t, store, "many")
 	const n = 1200
 	f.exec(`INSERT INTO paperboat.users(id,workos_subject,primary_email,status,email_verified) SELECT 'many_'||$1||'_'||i,'many_'||$1||'_'||i,'p'||i||'@'||$2,'active',true FROM generate_series(1,$3::int) i`, f.x, f.domain, n)
+	f.exec(`INSERT INTO paperboat.team_company_identities(team_id,issuer,subject,account_id,email,work) SELECT $1,$2,i::text,'many_'||$3||'_'||i,'p'||i||'@'||$4,false FROM generate_series(1,$5::int) i`, f.team, f.issuer(), f.x, f.domain, n)
 	f.exec(`INSERT INTO paperboat.team_scim_users(team_id,id,user_name,email,active,attributes) SELECT $1,'scu_'||i,'p'||i||'@'||$2,'p'||i||'@'||$2,true,jsonb_build_object('userName','p'||i||'@'||$2,'active',true) FROM generate_series(1,$3::int) i`, f.team, f.domain, n)
 	f.exec(`UPDATE paperboat.team_scim SET revision=revision+1 WHERE team_id=$1`, f.team)
 	started := time.Now()

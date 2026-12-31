@@ -31,16 +31,20 @@ const scimWantedSQL = `WITH wanted AS (SELECT u.id,u.email,coalesce(r.role,'memb
  WHERE u.team_id=$1 AND u.active AND (r.role IS NOT NULL OR NOT t.directory_mapped_only))`
 
 // scimDueSQL is what differs: people to add or invite, and members whose role or link is another one. The owner is never
-// touched. Somebody who left the team or declined is not asked again until the provider lists them anew. account finds the
-// person by the link, by their company sign-in to this team, or by their confirmed address. Somebody listed twice counts
-// once, with the higher role.
-const scimDueSQL = scimWantedSQL + `, due AS (SELECT DISTINCT ON (coalesce(nullif(a.account,''),w.email)) w.id,w.email,w.role,a.account,m.account_id IS NOT NULL AS member,
+// touched. Somebody who left the team or declined is not asked again until the provider lists them anew. account is the person's,
+// where they are known here: by the link, as somebody the provider had taken out, by their company sign-in to this team, or as a
+// member with that address. An address alone finds no account outside the team; it gets an invitation, which its person accepts
+// by signing in. Somebody listed twice counts once, with the higher role.
+var scimDueSQL = scimWantedSQL + `, due AS (SELECT DISTINCT ON (coalesce(nullif(a.account,''),w.email)) w.id,w.email,w.role,a.account,m.account_id IS NOT NULL AS member,
   EXISTS(SELECT 1 FROM team_invitations i WHERE i.team_id=$1 AND i.recipient_email=w.email AND i.accepted_at IS NULL AND i.cancelled_at IS NULL AND i.expires_at>now()) AS invited,
   d.direct
  FROM wanted w JOIN teams t ON t.team_id=$1 CROSS JOIN LATERAL (SELECT coalesce(
    (SELECT l.account_id FROM team_members l WHERE l.team_id=$1 AND l.active AND l.directory_user_id=w.id),
-   (SELECT i.account_id FROM team_company_identities i JOIN users c ON c.id=i.account_id AND c.status='active' WHERE i.team_id=$1 AND lower(i.email)=w.email ORDER BY i.signed_in_at DESC LIMIT 1),
-   (SELECT u.id FROM users u WHERE u.primary_email=w.email AND u.status='active' AND u.email_verified ORDER BY u.created_at LIMIT 1),'') AS account) a
+   (SELECT l.account_id FROM team_members l JOIN users c ON c.id=l.account_id AND c.status='active' WHERE l.team_id=$1 AND l.directory_returns=w.id LIMIT 1),
+   (SELECT i.account_id FROM team_company_identities i JOIN users c ON c.id=i.account_id AND c.status='active' WHERE i.team_id=$1 AND lower(i.email)=w.email
+     AND (EXISTS(SELECT 1 FROM team_oidc_providers p WHERE p.team_id=$1 AND p.live AND p.issuer=i.issuer) OR EXISTS(SELECT 1 FROM team_members l WHERE l.team_id=$1 AND l.account_id=i.account_id AND l.active))
+    ORDER BY i.signed_in_at DESC LIMIT 1),
+   (SELECT u.id FROM users u JOIN team_members l ON l.team_id=$1 AND l.account_id=u.id AND l.active WHERE u.primary_email=w.email AND u.status='active' AND ` + teams.AddressCountsSQL("$1") + ` ORDER BY u.created_at LIMIT 1),'') AS account) a
  CROSS JOIN LATERAL (SELECT a.account<>'' AND EXISTS(SELECT 1 FROM team_sso_domains o WHERE o.team_id=$1 AND o.domain=split_part(w.email,'@',2)) AS direct) d
  LEFT JOIN team_members m ON m.team_id=$1 AND m.account_id=a.account AND m.active
  WHERE w.email<>'' AND a.account<>t.owner_account AND CASE WHEN m.account_id IS NOT NULL
@@ -161,7 +165,7 @@ func (s *Service) departSCIM(ctx context.Context, team string) error {
 	return errors.Join(append(errs, s.forgetSCIM(ctx, team))...)
 }
 
-// forgetSCIM ends the invitations of people the provider no longer gives the team. Who had left by themselves and is gone
+// forgetSCIM ends the invitations of people the provider no longer gives the team, or gives with another address now. Who had left by themselves and is gone
 // there too starts afresh when the provider lists them again.
 func (s *Service) forgetSCIM(ctx context.Context, team string) error {
 	return s.db.InTx(ctx, func(ctx context.Context, tx *db.Tx) error {
@@ -169,7 +173,7 @@ func (s *Service) forgetSCIM(ctx context.Context, team string) error {
 			return err
 		}
 		if _, err := tx.Exec(ctx, scimWantedSQL+` UPDATE team_invitations i SET cancelled_at=now() FROM team_scim s WHERE s.team_id=$1 AND i.team_id=$1 AND i.directory_user_id IS NOT NULL
-		 AND i.accepted_at IS NULL AND i.cancelled_at IS NULL AND NOT EXISTS(SELECT 1 FROM wanted w WHERE w.id=i.directory_user_id)`, team); err != nil {
+		 AND i.accepted_at IS NULL AND i.cancelled_at IS NULL AND NOT EXISTS(SELECT 1 FROM wanted w WHERE w.id=i.directory_user_id AND w.email=i.recipient_email)`, team); err != nil {
 			return err
 		}
 		_, err := tx.Exec(ctx, scimWantedSQL+` UPDATE team_members m SET directory_user_id=NULL FROM team_scim s WHERE s.team_id=$1 AND m.team_id=$1 AND NOT m.active AND m.directory_user_id IS NOT NULL
@@ -186,7 +190,7 @@ func departTx(ctx context.Context, tx *db.Tx, team, id, email, reason string) er
 	}
 	var account string
 	err := tx.QueryRow(ctx, `SELECT m.account_id FROM team_members m JOIN users u ON u.id=m.account_id WHERE m.team_id=$1 AND m.active AND (m.directory_user_id=$2 OR m.directory_user_id IS NULL AND $3<>''
-	 AND (u.primary_email=$3 AND u.email_verified OR EXISTS(SELECT 1 FROM team_company_identities i WHERE i.team_id=$1 AND i.account_id=m.account_id AND lower(i.email)=$3)))
+	 AND (u.primary_email=$3 AND `+teams.AddressCountsSQL("$1")+` OR EXISTS(SELECT 1 FROM team_company_identities i WHERE i.team_id=$1 AND i.account_id=m.account_id AND lower(i.email)=$3)))
 	 ORDER BY m.directory_user_id=$2 DESC NULLS LAST LIMIT 1`, team, id, email).Scan(&account)
 	if errors.Is(err, pgx.ErrNoRows) {
 		return nil
@@ -198,7 +202,7 @@ func departTx(ctx context.Context, tx *db.Tx, team, id, email, reason string) er
 		return err
 	}
 	// Who comes back at the provider comes back here.
-	tag, err := tx.Exec(ctx, `UPDATE team_members SET directory_user_id=NULL WHERE team_id=$1 AND account_id=$2 AND NOT active`, team, account)
+	tag, err := tx.Exec(ctx, `UPDATE team_members SET directory_user_id=NULL,directory_returns=$3 WHERE team_id=$1 AND account_id=$2 AND NOT active`, team, account, id)
 	if err != nil {
 		return err
 	}

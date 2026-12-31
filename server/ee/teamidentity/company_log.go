@@ -173,7 +173,7 @@ func (s *Service) signInEnded(ctx context.Context, team, email string, err error
 	}
 	answer := "Paperboat failed. Try again."
 	for _, known := range []error{oidclogin.ErrUnreachable, oidclogin.ErrClientRefused, oidclogin.ErrRefused, oidclogin.ErrExpired, ErrNoAccess, ErrWorkOnly, ErrNoEmail, ErrNotCompanyAddress,
-		ErrDomainLapsed, ErrPrivateFirst, ErrConnectedElse, ErrOtherCompanyUser, ErrUnconfirmed} {
+		ErrDomainLapsed, ErrConnectedElse, ErrOtherCompanyUser} {
 		if errors.Is(err, known) {
 			answer = err.Error()
 			break

@@ -71,7 +71,15 @@ func (s *Service) CreateSCIMToken(ctx context.Context, account, team string) (Ne
 		if err = mayFillGroupsTx(ctx, tx, t, team, true); err != nil {
 			return err
 		}
-		if _, err = directoryOnTx(ctx, tx, account, team, "directory.scim_on"); err != nil {
+		first, err := directoryOnTx(ctx, tx, account, team, "directory.scim_on")
+		if err != nil {
+			return err
+		}
+		what := "changed: a new token was made"
+		if first {
+			what = "set up"
+		}
+		if err = s.noticeTx(ctx, tx, account, team, noticeDirectory, what); err != nil {
 			return err
 		}
 		var tokens int
@@ -147,7 +155,9 @@ func (s *Service) changeSCIM(ctx context.Context, account, team, action string, 
 		if tag.RowsAffected() == 0 {
 			return none
 		}
+		what := "changed: a token was removed"
 		if action == "directory.scim_off" {
+			what = "removed"
 			if _, err = tx.Exec(ctx, `DELETE FROM team_company_failures WHERE team_id=$1 AND source=$2`, team, logDirectory); err != nil {
 				return err
 			}
@@ -157,6 +167,9 @@ func (s *Service) changeSCIM(ctx context.Context, account, team, action string, 
 			if _, err = tx.Exec(ctx, `DELETE FROM team_directory_group_roles WHERE team_id=$1`, team); err != nil {
 				return err
 			}
+		}
+		if err = s.noticeTx(ctx, tx, account, team, noticeDirectory, what); err != nil {
+			return err
 		}
 		return teams.AuditDirectoryChangeTx(ctx, tx, account, team, action, nil)
 	})

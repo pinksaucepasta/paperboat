@@ -9,6 +9,7 @@ import { teamSignInPath } from "@/lib/api-error"
 import { safeReturnPath } from "@/lib/return-path"
 import { afterCompany, entranceQuery, startCompany, type CompanySignIn, type Entrance } from "@/lib/team-sign-in"
 import { setWorkspace } from "@/lib/workspace"
+import { AccountFirst } from "@/components/accounts/account-first"
 import { AccountCard } from "@/components/accounts/parts"
 import { Button } from "@/components/button"
 import { Failed } from "@/components/error-reference"
@@ -144,6 +145,7 @@ function Account({ email, page }: { email?: string; page: string }) {
 /** Back from the company. A test of the settings goes back to them; a sign-in to the team's page, which says how it stands. */
 export function TeamSignInReturn() {
   const { team } = useParams<{ team: string }>()
+  const entrance = useApiQuery(entranceQuery(team))
   const { error, failed } = useProviderReturn<CompanySignIn>(
     (path, body) => accountCall("POST", path, body),
     (result) =>
@@ -155,6 +157,14 @@ export function TeamSignInReturn() {
       ),
     team,
   )
+  if (error instanceof ApiError && error.code === "company_account_first")
+    return (
+      <AccountFirst
+        email={(error.details as { email?: string } | undefined)?.email}
+        open={Boolean(entrance.data?.email)}
+        returnTo={teamSignInPath(team, afterCompany(team))}
+      />
+    )
   return (
     <ProviderReturnCard
       Card={AccountCard}

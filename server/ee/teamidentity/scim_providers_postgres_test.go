@@ -23,7 +23,7 @@ func TestPostgresSCIMOneLogin(t *testing.T) {
 	 "photos":[{"value":"https://images.example.test/a.jpg","type":"photo"}],"groups":[]}`
 	email := "justin@" + f.domain
 	justin := "scim_justin_" + f.x
-	f.person(justin, email)
+	f.connected(justin, email)
 	// The connection test: somebody who is not there.
 	if out := f.want(200, "GET", "/Users?filter=userName%20eq%20%22nobody%22", ""); out["totalResults"] != float64(0) {
 		t.Fatalf("the connection test: %v", out)
@@ -62,7 +62,7 @@ func TestPostgresSCIMAuthentik(t *testing.T) {
 	f := newSCIMFixture(t, testStore(t), "authentik")
 	email := "mia@" + f.domain
 	mia := "scim_mia_" + f.x
-	f.person(mia, email)
+	f.connected(mia, email)
 	f.want(200, "GET", "/ServiceProviderConfig", "")
 	user := func(id string) string {
 		return `{"schemas":["urn:ietf:params:scim:schemas:core:2.0:User"],` + id + `"userName":"mia","name":{"formatted":"Mia Lang","givenName":"Mia","familyName":"Lang"},"displayName":"Mia Lang",
@@ -129,7 +129,7 @@ func TestPostgresSCIMJumpCloudOrder(t *testing.T) {
 func TestPostgresSCIMSomebodyListedTwice(t *testing.T) {
 	f := newSCIMFixture(t, testStore(t), "twice")
 	email := "ann@" + f.domain
-	f.person("ann"+f.x, email)
+	f.connected("ann"+f.x, email)
 	f.want(201, "POST", "/Users", fmt.Sprintf(`{"userName":"ann-a","emails":[{"value":%q}],"active":true}`, email))
 	second := f.want(201, "POST", "/Users", fmt.Sprintf(`{"userName":"ann-b","emails":[{"value":%q}],"active":true}`, email))["id"].(string)
 	group := f.want(201, "POST", "/Groups", `{"displayName":"Auditors","members":[{"value":"`+second+`"}]}`)["id"].(string)

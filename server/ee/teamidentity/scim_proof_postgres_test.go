@@ -237,7 +237,7 @@ func TestPostgresSCIMProofAuthentik(t *testing.T) {
 	person := func(name string) (pk any, account string) {
 		t.Helper()
 		account = "scim_" + name + "_" + f.x
-		f.person(account, name+"@"+f.domain)
+		f.connected(account, name+"@"+f.domain)
 		var out made
 		a.call("POST", "core/users/", map[string]any{"username": name + f.x, "name": name + " Person", "email": name + "@" + f.domain, "is_active": true}, &out)
 		return out.PK, account

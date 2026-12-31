@@ -3523,6 +3523,7 @@ type TeamMember struct {
 	SsoExempt            bool
 	SsoBypassRecordedAt  sql.NullTime
 	DirectoryUserID      sql.NullString
+	DirectoryReturns     sql.NullString
 }
 
 type TeamOidcProvider struct {
@@ -4069,6 +4070,7 @@ type User struct {
 	EnvNamesListable      bool
 	TerminalTheme         string
 	PreferencesGeneration int64
+	MadeByCompany         sql.NullString
 }
 
 type UserCredential struct {

@@ -120,7 +120,7 @@ func googleFixture(t *testing.T) (*scimFixture, *fakeGoogle) {
 	g := &fakeGoogle{t: t, says: readGoogleDescription(t), domain: f.domain, members: map[string][]string{}, groups: []map[string]any{{"id": "g1", "email": "eng@" + f.domain}, {"id": "g2", "email": "ops@" + f.domain}, {"id": "g3", "email": "x@elsewhere.test"}}}
 	for i := range 6 {
 		id := fmt.Sprintf("p%d", i+1)
-		f.person(id+f.x, id+"@"+f.domain)
+		f.connected(id+f.x, id+"@"+f.domain)
 		g.users = append(g.users, map[string]any{"id": id, "primaryEmail": strings.ToUpper(id) + "@" + f.domain})
 		g.members["g1"] = append(g.members["g1"], id)
 	}

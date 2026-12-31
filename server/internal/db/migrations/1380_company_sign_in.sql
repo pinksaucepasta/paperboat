@@ -5,6 +5,9 @@ SET LOCAL lock_timeout = '5s';
 ALTER TABLE paperboat.teams ADD COLUMN allow_private_accounts boolean NOT NULL DEFAULT false;
 -- The team whose company sign-in made this browser session; no provider session of WorkOS stands behind it.
 ALTER TABLE paperboat.sessions ADD COLUMN company_team_id text;
+-- The company that made the account: the team with its own provider, or the SAML connection. Only that company opens it, and
+-- only until its person has signed in to it on the usual page, which proves the mailbox. NULL: the person's own account.
+ALTER TABLE paperboat.users ADD COLUMN made_by_company text;
 -- Who proved the domain: WorkOS (its sync replaces those rows) or our own DNS record.
 ALTER TABLE paperboat.team_sso_domains ADD COLUMN source text NOT NULL DEFAULT 'workos';
 
@@ -34,8 +37,8 @@ CREATE TABLE paperboat.team_company_identities (
  subject text NOT NULL,
  account_id text NOT NULL,
  email text NOT NULL,
- -- The account has the work address, so the company signs it in. A private account is only connected: its owner signs in
- -- to it first, and the company never opens it.
+ -- This provider made the account and opens it (see users.made_by_company). Any other account is only connected: its person
+ -- signs in to it first.
  work boolean NOT NULL,
  connected_at timestamptz NOT NULL DEFAULT now(),
  signed_in_at timestamptz NOT NULL DEFAULT now(),

@@ -97,11 +97,16 @@ func (s *Service) SaveGoogle(ctx context.Context, account, team, file string) (S
 		if err != nil {
 			return err
 		}
+		what := "changed: a new Google key was saved"
 		if first { // a whole company is there, and the team chooses who comes
 			if _, err = tx.Exec(ctx, `UPDATE teams SET directory_mapped_only=true WHERE team_id=$1`, team); err != nil {
 				return err
 			}
+			what = "set up"
 		} else if err = teams.AuditDirectoryChangeTx(ctx, tx, account, team, "directory.google_key_changed", nil); err != nil {
+			return err
+		}
+		if err = s.noticeTx(ctx, tx, account, team, noticeDirectory, what); err != nil {
 			return err
 		}
 		_, err = tx.Exec(ctx, `INSERT INTO team_google_directory(team_id,client_email,key_cipher,saved_by) VALUES($1,$2,$3,$4)

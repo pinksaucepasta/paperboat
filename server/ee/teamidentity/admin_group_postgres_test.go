@@ -12,7 +12,7 @@ func TestPostgresOnlyTheOwnerMapsAGroupToAdmin(t *testing.T) {
 	ctx := context.Background()
 	admin, boss := "scim_admin_"+f.x, "boss"+f.x
 	f.person(admin, "admin@"+f.domain)
-	f.person(boss, "boss@"+f.domain)
+	f.connected(boss, "boss@"+f.domain)
 	f.exec(`INSERT INTO paperboat.team_members(team_id,account_id,membership_generation,role,active) VALUES($1,$2,1,'admin',true)`, f.team, admin)
 	bossID := f.user("boss@" + f.domain)
 	group := f.want(201, "POST", "/Groups", `{"displayName":"IT","members":[{"value":"`+bossID+`"}]}`)["id"].(string)

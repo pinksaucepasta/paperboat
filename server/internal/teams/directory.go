@@ -56,7 +56,7 @@ func ProvisionMemberTx(ctx context.Context, tx *db.Tx, team, account, role, dire
 	}
 	switch {
 	case current == nil:
-		if _, err = tx.Exec(ctx, `INSERT INTO team_members(team_id,account_id,membership_generation,role,active,directory_user_id) VALUES($1,$2,1,$3,true,NULLIF($4,'')) ON CONFLICT(team_id,account_id) DO UPDATE SET membership_generation=team_members.membership_generation+1,role=EXCLUDED.role,active=true,joined_at=now(),directory_user_id=EXCLUDED.directory_user_id,sso_exempt=false`, team, account, role, directoryUser); err != nil {
+		if _, err = tx.Exec(ctx, `INSERT INTO team_members(team_id,account_id,membership_generation,role,active,directory_user_id) VALUES($1,$2,1,$3,true,NULLIF($4,'')) ON CONFLICT(team_id,account_id) DO UPDATE SET membership_generation=team_members.membership_generation+1,role=EXCLUDED.role,active=true,joined_at=now(),directory_user_id=EXCLUDED.directory_user_id,directory_returns=NULL,sso_exempt=false`, team, account, role, directoryUser); err != nil {
 			return false, err
 		}
 		action := "member.joined_by_sso"
@@ -123,7 +123,7 @@ func FollowGroupTx(ctx context.Context, tx *db.Tx, team, account, role string) (
 // UnlinkDirectoryTx makes every directory-managed member an ordinary member again (the directory
 // was disconnected) and cancels its held invitations.
 func UnlinkDirectoryTx(ctx context.Context, tx *db.Tx, team string) error {
-	if _, err := tx.Exec(ctx, `UPDATE team_members SET directory_user_id=NULL WHERE team_id=$1 AND directory_user_id IS NOT NULL`, team); err != nil {
+	if _, err := tx.Exec(ctx, `UPDATE team_members SET directory_user_id=NULL,directory_returns=NULL WHERE team_id=$1 AND (directory_user_id IS NOT NULL OR directory_returns IS NOT NULL)`, team); err != nil {
 		return err
 	}
 	_, err := tx.Exec(ctx, `UPDATE team_invitations SET cancelled_at=now() WHERE team_id=$1 AND directory_user_id IS NOT NULL AND accepted_at IS NULL AND cancelled_at IS NULL`, team)
@@ -159,6 +159,12 @@ func HoldDirectoryInvitationTx(ctx context.Context, tx *db.Tx, team, email, role
 	return true, directoryAudit(ctx, tx, "", team, "directory.member_invited", map[string]any{"role": role})
 }
 
+// AddressCountsSQL: the address of account u counts for the team: its person proved the mailbox, or the team's own company
+// made the account. The word of another team's company does not.
+func AddressCountsSQL(team string) string {
+	return `(u.email_verified OR u.made_by_company=` + team + ` OR u.made_by_company IN (SELECT c->>'id' FROM team_identity_state s, jsonb_array_elements(s.connections) c WHERE s.team_id=` + team + `))`
+}
+
 // AcceptDirectoryInvitationsTx turns held directory invitations for a verified email into
 // membership where the team verified that email's domain; called at sign-in.
 func AcceptDirectoryInvitationsTx(ctx context.Context, tx *db.Tx, account, email string) error {
@@ -166,7 +172,8 @@ func AcceptDirectoryInvitationsTx(ctx context.Context, tx *db.Tx, account, email
 		return err
 	}
 	rows, err := tx.Query(ctx, `SELECT invitation_id,team_id,role,directory_user_id FROM team_invitations WHERE recipient_email=lower($1) AND directory_user_id IS NOT NULL AND accepted_at IS NULL AND cancelled_at IS NULL
- AND EXISTS(SELECT 1 FROM team_sso_domains d WHERE d.team_id=team_invitations.team_id AND d.domain=split_part(lower($1),'@',2)) FOR UPDATE`, email)
+ AND EXISTS(SELECT 1 FROM team_sso_domains d WHERE d.team_id=team_invitations.team_id AND d.domain=split_part(lower($1),'@',2))
+ AND EXISTS(SELECT 1 FROM users u WHERE u.id=$2 AND `+AddressCountsSQL("team_invitations.team_id")+`) FOR UPDATE`, email, account)
 	if err != nil {
 		return err
 	}

@@ -70,7 +70,11 @@ add-on (see Billing) and is set up in the WorkOS Admin Portal. To members both l
 
 **The team's link** (`<console>/login/team/<team>`) shows which Paperboat account is open and goes to the company. A new
 person gets an account with their work address, only for the team's verified domains and an address the provider
-confirms. The same address always finds the same account. Only members, invited people and, with **Join on first
+confirms. The company opens only accounts it made itself: whoever already has an account signs in to that one first and
+then to the company, which connects the two. An account the company made becomes the person's own when they first sign in
+on Paperboat's usual page; until then invitations of other teams for that address stay closed, and afterwards the
+company no longer opens it. With another provider everybody connects their account once more, and the owner and admins
+get a mail whenever the provider is set up, changed or removed. Only members, invited people and, with **Join on first
 sign-in**, people of the verified domains come in; everybody else is told that they have no access.
 
 **Private accounts.** With **Allow private accounts** (off by default, OpenID Connect only) somebody with another
@@ -115,9 +119,13 @@ goes. A token reaches the people and groups of its own team only. Users and grou
 100 per page), replaced, patched and deleted; ETags, sorting and bulk requests are not supported. Limits: 10,000 people,
 1,000 groups, 100,000 memberships, 1 MB per request, 3,000 requests a minute per team.
 
-- Active people whose email is in one of the team's **verified domains** become members. Someone without a Paperboat account,
-  or with an address in another domain, gets an invitation, and a seat is held for them. The sync renews it once a day and
-  updates its role when their groups change.
+- The provider says who is in the team; it never opens, confirms, renames or takes over an account. Active people with an email in
+  one of the team's **verified domains** become members at once if they have signed in at the company before or were members
+  whom the provider had taken out. Everybody else gets an invitation, and a seat is held for them: in a verified domain the
+  next sign-in with that address accepts it, in another domain the person does. The sync renews it once a day, updates its
+  role when their groups change, and makes a new one when their address changes.
+- The owner and the admins get a mail when somebody sets up or removes the sync, makes or removes a token, or saves a Google
+  key.
 - **Group and role:** map groups to `admin`, `billing`, `auditor` or `member` (`pb team scim map <team> <group> <role>`).
   Someone in several mapped groups gets the highest role (admin, billing, auditor, member); everybody else is a member. With
   "only people in mapped groups" on, the others do not join. Only the owner maps a group to admin, changes or removes such a

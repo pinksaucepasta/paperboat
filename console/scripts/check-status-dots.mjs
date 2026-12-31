@@ -157,13 +157,23 @@ async function run(scale) {
           measured.push("its name could not be measured")
           break
         }
-        const top = Math.floor(Math.min(at.dot.top, at.text.top)) - 1
-        const height = Math.ceil(Math.max(at.dot.bottom, at.text.bottom)) + 1 - top
-        const middle = async ({ left, right }) => {
-          const clip = { x: Math.floor(left) - 1, y: top, width: Math.ceil(right) - Math.floor(left) + 2, height }
-          return (await reader.evaluate(inkMiddle, (await page.screenshot({ clip })).toString("base64"))) / scale
+        const measure = async () => {
+          const top = Math.floor(Math.min(at.dot.top, at.text.top)) - 1
+          const height = Math.ceil(Math.max(at.dot.bottom, at.text.bottom)) + 1 - top
+          const middle = async ({ left, right }) => {
+            const clip = { x: Math.floor(left) - 1, y: top, width: Math.ceil(right) - Math.floor(left) + 2, height }
+            return (await reader.evaluate(inkMiddle, (await page.screenshot({ clip })).toString("base64"))) / scale
+          }
+          return (await middle(at.dot)) - (await middle(at.text))
         }
-        const off = (await middle(at.dot)) - (await middle(at.text))
+        let off = await measure()
+        // The two pictures belong together only when nothing moved the row between them, as a poll's answer above it does.
+        for (let again = 0; again < 3; again++) {
+          const now = await page.evaluate(place, { index, letter, size })
+          if (!now || now.dot.top === at.dot.top) break
+          at = now
+          off = await measure()
+        }
         if (!(Math.abs(off) <= tolerance(scale)) || !(Math.abs(at.gap - distance) <= 1)) bad++
         measured.push(`${size ?? "own"}: ${off.toFixed(2)} at ${at.gap.toFixed(1)}`)
         if (out && !size && seen.size <= 3) {

@@ -29,6 +29,8 @@ ALTER TABLE paperboat.team_scim
  ADD COLUMN left_last timestamptz,
  ADD COLUMN left_count int NOT NULL DEFAULT 0,
  ADD COLUMN left_told boolean NOT NULL DEFAULT false;
+-- Whom the provider had taken out of the team: its id for them, so that they are back once it gives them again.
+ALTER TABLE paperboat.team_members ADD COLUMN directory_returns text;
 -- Members a group named before the provider sent the person: value is what it named them by.
 CREATE TABLE paperboat.team_scim_expected (
  team_id text NOT NULL,

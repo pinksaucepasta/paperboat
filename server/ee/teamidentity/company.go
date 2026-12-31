@@ -6,6 +6,7 @@ import (
 	"net/url"
 	"regexp"
 	"slices"
+	"strconv"
 	"strings"
 	"time"
 
@@ -18,6 +19,7 @@ import (
 	"github.com/pinksaucepasta/paperboat/server/internal/oidclogin"
 	"github.com/pinksaucepasta/paperboat/server/internal/secrets"
 	"github.com/pinksaucepasta/paperboat/server/internal/teams"
+	"github.com/pinksaucepasta/paperboat/server/internal/transactionalmail"
 	"github.com/pinksaucepasta/paperboat/server/internal/workspacedomain"
 )
 
@@ -456,8 +458,51 @@ func (s *Service) RemoveOIDC(ctx context.Context, account, team string) (Status,
 		if _, err = tx.Exec(ctx, `DELETE FROM sign_in_provider_trips WHERE team_id=$1`, team); err != nil {
 			return err
 		}
+		if err = s.noticeTx(ctx, tx, account, team, noticeSignIn, "removed"); err != nil {
+			return err
+		}
 		return teams.AuditDirectoryChangeTx(ctx, tx, account, team, "sso.provider_removed", nil)
 	})
+}
+
+// The parts of a team that whoever controls the company's provider decides about, as noticeTx names them.
+const (
+	noticeSignIn    = "company sign-in"
+	noticeDirectory = "directory sync"
+)
+
+var noticeDecides = map[string]string{noticeSignIn: "who signs in to the team", noticeDirectory: "who is in the team"}
+
+// noticeTx mails the owner and the admins that actor set up, changed or removed the team's company sign-in or directory sync:
+// whoever controls the provider decides who enters the team.
+func (s *Service) noticeTx(ctx context.Context, tx *db.Tx, actor, team, part, what string) error {
+	var name, who, id string
+	if err := tx.QueryRow(ctx, `SELECT coalesce(nullif(t.display_name,''),t.team_id),coalesce(nullif(u.display_name,''),u.primary_email),gen_random_uuid()::text
+ FROM teams t, users u WHERE t.team_id=$1 AND u.id=$2`, team, actor).Scan(&name, &who, &id); err != nil {
+		return err
+	}
+	rows, err := tx.Query(ctx, `SELECT u.primary_email FROM teams t JOIN team_members m ON m.team_id=t.team_id AND m.active AND (m.role='admin' OR m.account_id=t.owner_account)
+ JOIN users u ON u.id=m.account_id WHERE t.team_id=$1 AND u.status='active' AND u.email_verified AND u.primary_email<>'' ORDER BY u.id LIMIT 64`, team)
+	if err != nil {
+		return err
+	}
+	addresses, err := pgx.CollectRows(rows, pgx.RowTo[string])
+	if err != nil {
+		return err
+	}
+	link := strings.TrimRight(s.mail.ConsoleOrigin, "/") + "/team?team=" + url.QueryEscape(team) + "&tab=security"
+	for i, address := range addresses {
+		title := "The " + part + " of " + name + " was " + what
+		if _, err = transactionalmail.EnqueueOnceTx(ctx, tx, strings.ReplaceAll(part, " ", "-")+":"+id+":"+strconv.Itoa(i), transactionalmail.Compose(s.mail, address, "Paperboat: "+title, transactionalmail.Content{
+			Heading:    title,
+			Paragraphs: []string{"By " + who + ". If you did not expect this, look at it now: the provider decides " + noticeDecides[part] + "."},
+			Button:     &transactionalmail.Button{Label: "Open the team", URL: link},
+			Why:        "You got this because you administer this team.",
+		})); err != nil {
+			return err
+		}
+	}
+	return nil
 }
 
 // privateSQL: the account u connected by i has no address of the company's.

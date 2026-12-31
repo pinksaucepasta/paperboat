@@ -46,8 +46,8 @@ func TestPostgresSCIMPasswordAndLaterPeople(t *testing.T) {
 	}
 
 	dora, erin := "scim_dora_"+f.x, "scim_erin_"+f.x
-	f.person(dora, "dora@"+f.domain)
-	f.person(erin, "erin@"+f.domain)
+	f.connected(dora, "dora@"+f.domain)
+	f.connected(erin, "erin@"+f.domain)
 	group := f.want(201, "POST", "/Groups", `{"schemas":["urn:ietf:params:scim:schemas:core:2.0:Group"],"displayName":"Ops","members":[{"value":"Dora@`+f.domain+`"},{"value":"their-id-of-erin"},{"value":"gone"}]}`)["id"].(string)
 	f.maps(group, "auditor")
 	f.want(204, "PATCH", "/Groups/"+group, patch(`{"op":"remove","path":"members[value eq \"gone\"]"}`))
@@ -137,7 +137,7 @@ func TestPostgresAdminsHearOnceOfABrokenConnectionAndOfManyLeaving(t *testing.T)
 	const left = "Many people left"
 	var ids []string
 	for _, name := range []string{"p1", "p2", "p3", "p4", "p5"} {
-		f.person(name+f.x, name+"@"+f.domain)
+		f.connected(name+f.x, name+"@"+f.domain)
 		ids = append(ids, f.user(name+"@"+f.domain))
 	}
 	f.sync()
