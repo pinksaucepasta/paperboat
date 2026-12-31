@@ -69,6 +69,7 @@ for (const [name, options] of [
         stored_uploaded: false,
         team_id: "team_1",
         sender_account: "acc_1",
+        sender_name: "Ben",
         recipient_account: "acc_0",
         source_machine_id: "m9",
         source_machine_name: "bens-laptop",

@@ -672,7 +672,7 @@ func TestInboxDeleteSignsPerChunkAndARefusedCredentialFailsAlone(t *testing.T) {
 	}
 }
 
-const pendingRow = `{"request_id":"req_1","source_machine_id":"mch_a","source_machine_name":"laptop","destination_machine_id":"mch_b",` +
+const pendingRow = `{"request_id":"req_1","sender_name":"Ana","source_machine_id":"mch_a","source_machine_name":"laptop","destination_machine_id":"mch_b",` +
 	`"destination_machine_name":"","file_count":2,` +
 	`"status":"pending","decision_generation":7,"expires_at":"2026-12-20T10:00:00Z","total_bytes":7,"committed_bytes":0`
 
@@ -710,7 +710,7 @@ func TestTeamInboxRequestsAndDecide(t *testing.T) {
 	out := call(t, c, "teamInbox.requests", `{}`)
 	rows := out["requests"].([]any)
 	row := rows[0].(map[string]any)
-	if len(rows) != 1 || row["requestId"] != "req_1" || row["sourceMachineName"] != "laptop" || row["destinationMachineName"] != "a removed machine" ||
+	if len(rows) != 1 || row["requestId"] != "req_1" || row["senderName"] != "Ana" || row["sourceMachineName"] != "laptop" || row["destinationMachineName"] != "a removed machine" ||
 		row["fileCount"] != float64(2) || row["totalBytes"] != float64(7) || row["decisionGeneration"] != float64(7) || row["stored"] != false || len(row["files"].([]any)) != 0 {
 		t.Fatalf("teamInbox.requests = %v", out)
 	}

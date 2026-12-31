@@ -27,6 +27,7 @@ type TeamInboxRequest struct {
 	RequestID              string `json:"request_id"`
 	TeamID                 string `json:"team_id"`
 	SenderAccount          string `json:"sender_account"`
+	SenderName             string `json:"sender_name"`
 	RecipientAccount       string `json:"recipient_account"`
 	SourceMachineID        string `json:"source_machine_id"`
 	SourceMachineName      string `json:"source_machine_name"`

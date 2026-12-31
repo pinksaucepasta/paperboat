@@ -97,6 +97,7 @@ type Request struct {
 	RequestID              string `json:"request_id"`
 	TeamID                 string `json:"team_id"`
 	SenderAccount          string `json:"sender_account"`
+	SenderName             string `json:"sender_name"`
 	RecipientAccount       string `json:"recipient_account"`
 	SourceMachineID        string `json:"source_machine_id"`
 	SourceMachineName      string `json:"source_machine_name"`
@@ -292,7 +293,7 @@ func (s *Service) Inventory(ctx context.Context, account, q, state, owner string
 	if err := tx.QueryRowContext(ctx, "SELECT count(*)"+predicate, args...).Scan(&total); err != nil {
 		return Page{}, 0, err
 	}
-	rows, err := tx.QueryContext(ctx, `SELECT r.request_id,r.team_id,r.sender_account,r.recipient_account,r.source_machine_id,r.destination_machine_id,r.source_machine_name,r.destination_machine_name,r.batch_id,r.manifest_digest,`+manifestColumns+`,`+effectiveStatus+`,r.decision_generation,r.expires_at,coalesce(o.status,''),coalesce(r.transfer_mode,''),coalesce(r.transfer_state,''),coalesce(r.pause_reason,''),r.committed_bytes,(r.stored_prefix IS NOT NULL),`+heldColumns+`,r.stored_uploaded`+predicate+` ORDER BY r.created_at DESC,r.request_id DESC LIMIT $7 OFFSET $8`, append(args, limit, offset)...)
+	rows, err := tx.QueryContext(ctx, `SELECT r.request_id,r.team_id,r.sender_account,`+senderName+`,r.recipient_account,r.source_machine_id,r.destination_machine_id,r.source_machine_name,r.destination_machine_name,r.batch_id,r.manifest_digest,`+manifestColumns+`,`+effectiveStatus+`,r.decision_generation,r.expires_at,coalesce(o.status,''),coalesce(r.transfer_mode,''),coalesce(r.transfer_state,''),coalesce(r.pause_reason,''),r.committed_bytes,(r.stored_prefix IS NOT NULL),`+heldColumns+`,r.stored_uploaded`+predicate+` ORDER BY r.created_at DESC,r.request_id DESC LIMIT $7 OFFSET $8`, append(args, limit, offset)...)
 	if err != nil {
 		return Page{}, 0, err
 	}
@@ -300,13 +301,20 @@ func (s *Service) Inventory(ctx context.Context, account, q, state, owner string
 	out := Page{Requests: []Request{}}
 	for rows.Next() {
 		var request Request
-		if err = rows.Scan(&request.RequestID, &request.TeamID, &request.SenderAccount, &request.RecipientAccount, &request.SourceMachineID, &request.DestinationMachineID, &request.SourceMachineName, &request.DestinationMachineName, &request.BatchID, &request.ManifestDigest, &request.SealedManifest, &request.FileCount, &request.TotalBytes, &request.Status, &request.DecisionGeneration, &request.ExpiresAt, &request.ReceiptNotification, &request.TransferMode, &request.TransferState, &request.PauseReason, &request.CommittedBytes, &request.Stored, &request.HeldMachineID, &request.HeldMachineName, &request.Waiting, &request.StoredUploaded); err != nil {
+		if err = rows.Scan(&request.RequestID, &request.TeamID, &request.SenderAccount, &request.SenderName, &request.RecipientAccount, &request.SourceMachineID, &request.DestinationMachineID, &request.SourceMachineName, &request.DestinationMachineName, &request.BatchID, &request.ManifestDigest, &request.SealedManifest, &request.FileCount, &request.TotalBytes, &request.Status, &request.DecisionGeneration, &request.ExpiresAt, &request.ReceiptNotification, &request.TransferMode, &request.TransferState, &request.PauseReason, &request.CommittedBytes, &request.Stored, &request.HeldMachineID, &request.HeldMachineName, &request.Waiting, &request.StoredUploaded); err != nil {
 			return Page{}, 0, err
 		}
 		out.Requests = append(out.Requests, request)
 	}
 	return out, total, rows.Err()
 }
+
+// senderName is who sends: their name, with the email address beside it when another member of the team has the same name,
+// and the address alone without a name.
+const senderName = `coalesce((SELECT CASE WHEN u.display_name='' THEN u.primary_email
+ WHEN EXISTS(SELECT 1 FROM paperboat.team_members tm JOIN paperboat.users other ON other.id=tm.account_id
+  WHERE tm.team_id=r.team_id AND tm.active AND other.id<>u.id AND lower(other.display_name)=lower(u.display_name))
+ THEN u.display_name||' ('||u.primary_email||')' ELSE u.display_name END FROM paperboat.users u WHERE u.id=r.sender_account),'')`
 
 // manifestColumns is what the server knows of a request's files.
 const manifestColumns = `r.sealed_manifest,coalesce(r.file_count,0),coalesce(r.total_bytes,0)`
@@ -316,7 +324,7 @@ func (s *Service) Get(ctx context.Context, account, requestID string) (Request, 
 		return Request{}, ErrInvalid
 	}
 	var out Request
-	err := s.db.SQL().QueryRowContext(ctx, `SELECT r.request_id,r.team_id,r.sender_account,r.recipient_account,r.source_machine_id,r.destination_machine_id,r.source_machine_name,r.destination_machine_name,r.batch_id,r.manifest_digest,`+manifestColumns+`,`+effectiveStatus+`,r.decision_generation,r.expires_at,coalesce(o.status,''),coalesce(r.transfer_mode,''),coalesce(r.transfer_state,''),coalesce(r.pause_reason,''),r.committed_bytes,(r.stored_prefix IS NOT NULL),`+heldColumns+`,r.stored_uploaded FROM paperboat.team_inbox_requests r LEFT JOIN paperboat.team_inbox_receipt_outbox o USING(request_id) WHERE r.request_id=$1 AND (r.sender_account=$2 OR r.recipient_account=$2)`, requestID, account).Scan(&out.RequestID, &out.TeamID, &out.SenderAccount, &out.RecipientAccount, &out.SourceMachineID, &out.DestinationMachineID, &out.SourceMachineName, &out.DestinationMachineName, &out.BatchID, &out.ManifestDigest, &out.SealedManifest, &out.FileCount, &out.TotalBytes, &out.Status, &out.DecisionGeneration, &out.ExpiresAt, &out.ReceiptNotification, &out.TransferMode, &out.TransferState, &out.PauseReason, &out.CommittedBytes, &out.Stored, &out.HeldMachineID, &out.HeldMachineName, &out.Waiting, &out.StoredUploaded)
+	err := s.db.SQL().QueryRowContext(ctx, `SELECT r.request_id,r.team_id,r.sender_account,`+senderName+`,r.recipient_account,r.source_machine_id,r.destination_machine_id,r.source_machine_name,r.destination_machine_name,r.batch_id,r.manifest_digest,`+manifestColumns+`,`+effectiveStatus+`,r.decision_generation,r.expires_at,coalesce(o.status,''),coalesce(r.transfer_mode,''),coalesce(r.transfer_state,''),coalesce(r.pause_reason,''),r.committed_bytes,(r.stored_prefix IS NOT NULL),`+heldColumns+`,r.stored_uploaded FROM paperboat.team_inbox_requests r LEFT JOIN paperboat.team_inbox_receipt_outbox o USING(request_id) WHERE r.request_id=$1 AND (r.sender_account=$2 OR r.recipient_account=$2)`, requestID, account).Scan(&out.RequestID, &out.TeamID, &out.SenderAccount, &out.SenderName, &out.RecipientAccount, &out.SourceMachineID, &out.DestinationMachineID, &out.SourceMachineName, &out.DestinationMachineName, &out.BatchID, &out.ManifestDigest, &out.SealedManifest, &out.FileCount, &out.TotalBytes, &out.Status, &out.DecisionGeneration, &out.ExpiresAt, &out.ReceiptNotification, &out.TransferMode, &out.TransferState, &out.PauseReason, &out.CommittedBytes, &out.Stored, &out.HeldMachineID, &out.HeldMachineName, &out.Waiting, &out.StoredUploaded)
 	if noRows(err) {
 		return Request{}, ErrNotFound
 	}
@@ -773,7 +781,7 @@ func sourceWriterTx(ctx context.Context, tx *db.Tx, source, sender string, write
 
 func readTx(ctx context.Context, tx *db.Tx, requestID, account string) (Request, error) {
 	var out Request
-	err := tx.QueryRow(ctx, `SELECT r.request_id,r.team_id,r.sender_account,r.recipient_account,r.source_machine_id,r.destination_machine_id,r.source_machine_name,r.destination_machine_name,r.batch_id,r.manifest_digest,`+manifestColumns+`,r.status,r.decision_generation,r.expires_at,coalesce(r.transfer_mode,''),coalesce(r.transfer_state,''),coalesce(r.pause_reason,''),r.committed_bytes,(r.stored_prefix IS NOT NULL),`+heldColumns+`,r.stored_uploaded FROM team_inbox_requests r WHERE r.request_id=$1 AND ($2='' OR r.sender_account=$2 OR r.recipient_account=$2)`, requestID, account).Scan(&out.RequestID, &out.TeamID, &out.SenderAccount, &out.RecipientAccount, &out.SourceMachineID, &out.DestinationMachineID, &out.SourceMachineName, &out.DestinationMachineName, &out.BatchID, &out.ManifestDigest, &out.SealedManifest, &out.FileCount, &out.TotalBytes, &out.Status, &out.DecisionGeneration, &out.ExpiresAt, &out.TransferMode, &out.TransferState, &out.PauseReason, &out.CommittedBytes, &out.Stored, &out.HeldMachineID, &out.HeldMachineName, &out.Waiting, &out.StoredUploaded)
+	err := tx.QueryRow(ctx, `SELECT r.request_id,r.team_id,r.sender_account,`+senderName+`,r.recipient_account,r.source_machine_id,r.destination_machine_id,r.source_machine_name,r.destination_machine_name,r.batch_id,r.manifest_digest,`+manifestColumns+`,r.status,r.decision_generation,r.expires_at,coalesce(r.transfer_mode,''),coalesce(r.transfer_state,''),coalesce(r.pause_reason,''),r.committed_bytes,(r.stored_prefix IS NOT NULL),`+heldColumns+`,r.stored_uploaded FROM team_inbox_requests r WHERE r.request_id=$1 AND ($2='' OR r.sender_account=$2 OR r.recipient_account=$2)`, requestID, account).Scan(&out.RequestID, &out.TeamID, &out.SenderAccount, &out.SenderName, &out.RecipientAccount, &out.SourceMachineID, &out.DestinationMachineID, &out.SourceMachineName, &out.DestinationMachineName, &out.BatchID, &out.ManifestDigest, &out.SealedManifest, &out.FileCount, &out.TotalBytes, &out.Status, &out.DecisionGeneration, &out.ExpiresAt, &out.TransferMode, &out.TransferState, &out.PauseReason, &out.CommittedBytes, &out.Stored, &out.HeldMachineID, &out.HeldMachineName, &out.Waiting, &out.StoredUploaded)
 	if noRows(err) {
 		return Request{}, ErrNotFound
 	}

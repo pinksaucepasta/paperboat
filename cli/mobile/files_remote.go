@@ -3,6 +3,7 @@
 package mobile
 
 import (
+	"cmp"
 	"context"
 	"errors"
 	"fmt"
@@ -733,7 +734,7 @@ func validRequest(r api.TeamInboxRequest) error {
 }
 
 func requestRow(r api.TeamInboxRequest) map[string]any {
-	return map[string]any{"requestId": r.RequestID, "sourceMachineId": r.SourceMachineID, "sourceMachineName": machineLabel(r.SourceMachineName),
+	return map[string]any{"requestId": r.RequestID, "senderName": cmp.Or(r.SenderName, "a teammate"), "sourceMachineId": r.SourceMachineID, "sourceMachineName": machineLabel(r.SourceMachineName),
 		"destinationMachineId": r.DestinationMachineID, "destinationMachineName": machineLabel(r.DestinationMachineName), "files": []any{}, // teamInbox.files fills them in
 		"fileCount": r.FileCount, "totalBytes": r.TotalBytes, "stored": r.Stored, "expiresAt": r.ExpiresAt.UTC().Format(time.RFC3339), "decisionGeneration": r.DecisionGeneration}
 }

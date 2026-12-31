@@ -266,6 +266,7 @@ String filesTitle(FileNames files, int count, int total) {
 class FileRequest {
   const FileRequest({
     required this.id,
+    this.senderName = '',
     this.sourceName = '',
     this.destinationId = '',
     this.destinationName = '',
@@ -279,6 +280,7 @@ class FileRequest {
 
   factory FileRequest.fromJson(Json j) => FileRequest(
     id: asText(j['requestId']) ?? '',
+    senderName: asText(j['senderName']) ?? '',
     sourceName: asText(j['sourceMachineName']) ?? '',
     destinationId: asText(j['destinationMachineId']) ?? '',
     destinationName: asText(j['destinationMachineName']) ?? '',
@@ -290,6 +292,7 @@ class FileRequest {
   );
 
   final String id;
+  final String senderName;
   final String sourceName;
   final String destinationId;
   final String destinationName;
@@ -310,6 +313,7 @@ class FileRequest {
 
   FileRequest withFiles(FileNames? files) => FileRequest(
     id: id,
+    senderName: senderName,
     sourceName: sourceName,
     destinationId: destinationId,
     destinationName: destinationName,

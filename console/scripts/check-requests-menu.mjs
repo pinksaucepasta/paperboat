@@ -27,6 +27,7 @@ const fileRequest = (index) => ({
   request_id: `req-${index}`,
   team_id: "stubteam",
   sender_account: "acct-other",
+  sender_name: "Ana",
   recipient_account: "me",
   source_machine_id: "src",
   source_machine_name: "laptop",

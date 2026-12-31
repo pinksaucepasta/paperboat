@@ -16,6 +16,7 @@ import 'settings_test.dart' show openSettings, reveal;
 
 final request = FileRequest(
   id: 'r1',
+  senderName: 'Ana',
   sourceName: 'laptop',
   destinationId: 'm1',
   destinationName: 'nas',
@@ -60,6 +61,7 @@ void main() {
     await pumpApp(tester, core);
     await openFiles(tester);
     expect(find.text('Waiting for you'), findsOneWidget);
+    expect(find.textContaining('From Ana on laptop to nas'), findsOneWidget);
     expect(find.text('invoice.pdf and 1 more'), findsOneWidget);
 
     await tester.tap(find.text('Approve'));
