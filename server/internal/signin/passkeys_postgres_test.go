@@ -267,8 +267,12 @@ func TestAPasskeyFollowsTheRulesForPasswords(t *testing.T) {
 	}
 	// Whoever must have an authenticator and has none sets one up first: it is the way back in.
 	s.set(t, func(r *signinrules.Rules) { r.SecondFactorRequired = true })
-	if out, err := s.passkeySignIn(t, ctx, key); err != nil || out.State != stepFactorSetup {
-		t.Fatalf("without the required authenticator: %+v %v", out, err)
+	waits, err := s.passkeySignIn(t, ctx, key)
+	if err != nil || waits.State != stepFactorSetup {
+		t.Fatalf("without the required authenticator: %+v %v", waits, err)
+	}
+	if _, _, out := s.enroll(t, ctx, Person{Cookie: waits.Session.Token, CSRF: waits.Session.CSRFToken}); out.Passkeys == nil || len(out.Passkeys.Accepted) != 1 || out.Passkeys.Offer != nil {
+		t.Fatalf("the sign-in that the set-up completes: %+v", out.Passkeys)
 	}
 	s.set(t, func(*signinrules.Rules) {})
 
@@ -405,7 +409,10 @@ func TestTheNoticeOfANewPasswordNamesThePasskeysThatStay(t *testing.T) {
 		if _, err = s.UseLink(ctx, LinkUse{Token: token(t, reset.URL), Password: testPassword}); err != nil {
 			t.Fatal(err)
 		}
-		for _, title := range []string{"Your password was changed", "A new password was set through a link"} {
+		if err = s.Store.InTx(ctx, func(ctx context.Context, tx *db.Tx) error { return s.OperatorChangedTx(ctx, tx, id) }); err != nil {
+			t.Fatal(err)
+		}
+		for _, title := range []string{"Your password was changed", "A new password was set through a link", "Your password or second factor was changed"} {
 			for _, says := range []string{"%passkeys still sign you in%under Account.%", "%passkeys for the admin panel still work%My sign-in.%"} {
 				want := 0
 				if id == with {

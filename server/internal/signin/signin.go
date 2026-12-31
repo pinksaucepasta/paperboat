@@ -272,7 +272,11 @@ func (s *Service) OperatorChangedTx(ctx context.Context, tx *db.Tx, userID strin
 	if _, err := s.Devices.EndSignInsTx(ctx, tx, userID, ""); err != nil {
 		return err
 	}
-	return s.NoticeTx(ctx, tx, userID, "Your password or second factor was changed")
+	kept, err := keptPasskeysTx(ctx, tx, userID)
+	if err != nil {
+		return err
+	}
+	return s.NoticeTx(ctx, tx, userID, "Your password or second factor was changed", kept...)
 }
 
 // floor waits until the answer took as long as it takes for any address.

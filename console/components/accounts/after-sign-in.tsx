@@ -57,7 +57,10 @@ export function AfterSignIn({
   if (result.state === "second_factor_setup")
     return (
       <SignInCard title="Set up a second factor">
-        <SecondFactorSetup onDone={() => enterConsole(returnTo, result)} startAgain={startAgain} />
+        <SecondFactorSetup
+          onDone={({ passkeys }) => accept({ ...result, state: "signed_in", passkeys })}
+          startAgain={startAgain}
+        />
       </SignInCard>
     )
   if (result.passkeys?.offer)

@@ -75358,6 +75358,9 @@
                             "maxLength": 32
                           },
                           "description": "Shown once."
+                        },
+                        "passkeys": {
+                          "$ref": "#/components/schemas/PasskeysAfterSignIn"
                         }
                       }
                     }

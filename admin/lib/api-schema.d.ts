@@ -44760,6 +44760,7 @@ export interface operations {
                         data: {
                             /** @description Shown once. */
                             recovery_codes: string[];
+                            passkeys?: components["schemas"]["PasskeysAfterSignIn"];
                         };
                     };
                 };

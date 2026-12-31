@@ -57,15 +57,15 @@ export function SecondFactorForm<T>({
 }
 
 /** Scan, enter a code to confirm, then keep the recovery codes. */
-export function SecondFactorSetup({
+export function SecondFactorSetup<T extends { recovery_codes: string[] }>({
   start,
   confirm,
   onDone,
   startAgain,
 }: {
   start: () => Promise<{ secret: string; uri: string }>
-  confirm: (code: string) => Promise<{ recovery_codes: string[] }>
-  onDone: () => void
+  confirm: (code: string) => Promise<T>
+  onDone: (confirmed: T) => void
   /** Missing where it is set up outside a sign-in. */
   startAgain?: StartAgain
 }) {
@@ -85,7 +85,7 @@ export function SecondFactorSetup({
       <div className="flex flex-col gap-4">
         <p className="text-sm text-muted-foreground">Save these recovery codes. They are not shown again.</p>
         <RecoveryCodes codes={send.data.recovery_codes} />
-        <Button size="lg" onClick={onDone}>
+        <Button size="lg" onClick={() => onDone(send.data)}>
           I saved them
         </Button>
       </div>

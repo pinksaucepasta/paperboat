@@ -99,29 +99,39 @@ await section("our own cloud, where WorkOS does the sign-in", async () => {
   await context.close()
 })
 await section("a new password through a link", async () => {
-  for (const has of [true, false]) {
+  for (const [what, has, state] of [
+    ["", true, "signed_in"],
+    [", also after a required set-up of the authenticator", true, "second_factor_setup"],
+    ["", false, "signed_in"],
+  ]) {
     server = account(has ? [listed("Mac", 9)] : [])
     server.answered = true
     const it = await start({})
+    const headers = { "set-cookie": "pb-dev-session=rows; Path=/" }
+    const passkeys = afterSignIn(server, false)
     await it.context.route(/\/api\/v1\/auth\/links\/use/, (route) =>
-      route.fulfill({
-        json: { data: { state: "signed_in", passkeys: afterSignIn(server, false) } },
-        headers: { "set-cookie": "pb-dev-session=rows; Path=/" },
-      }),
+      route.fulfill({ json: { data: { state, ...(state === "signed_in" && { passkeys }) } }, headers }),
+    )
+    await it.context.route(/\/api\/v1\/auth\/second-factor\/setup\/confirm/, (route) =>
+      route.fulfill({ json: { data: { recovery_codes: ["k4d92-mfxq7"], passkeys } }, headers }),
     )
     await it.page.goto(`${origin}/link#token=reset`, { timeout: 90_000 })
     await it.page.getByLabel("Password", { exact: true }).fill(password)
     await button(it.page, "Set password").click()
+    if (state !== "signed_in") {
+      await it.page.getByLabel("6-digit code").fill("123456")
+      await button(it.page, "I saved them").click()
+    }
     if (has) {
       pass(
-        "console: a new password names the passkeys that stay",
+        `console: a new password names the passkeys that stay${what}`,
         await shown(it.page.getByText("Your passkeys still sign you in.")),
       )
-      await picture(it.page, "console-new-password")
+      if (!what) await picture(it.page, "console-new-password")
       await button(it.page, "Continue").click()
     }
     await inside(it.page)
-    pass(`console: and opens the console ${has ? "after it" : "at once without any"}`, true)
+    pass(`console: and opens the console ${has ? "after it" : "at once without any"}${what}`, true)
     await it.context.close()
   }
 })

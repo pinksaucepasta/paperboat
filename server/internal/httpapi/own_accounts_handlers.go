@@ -357,7 +357,11 @@ func registerOwnAccountFactor(open openRoute, mine mineRoute, opts Options) {
 		if out.Session != nil {
 			opts.Auth.SetSessionCookies(w, *out.Session)
 		}
-		return data(w, map[string]any{"recovery_codes": codes})
+		answer := map[string]any{"recovery_codes": codes}
+		if out.Passkeys != nil {
+			answer["passkeys"] = out.Passkeys
+		}
+		return data(w, answer)
 	})
 	mine("POST /v1/auth/second-factor/recovery-codes", func(w http.ResponseWriter, r *http.Request, p principal) error {
 		code, err := codeBody(w, r)

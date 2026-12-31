@@ -18,6 +18,7 @@ export type LinkInfo = Data<"/v1/auth/links/inspect", "post">
 export type SignInMethods = Data<"/v1/auth/methods">
 export type SignInSession = Data<"/v1/auth/sessions">["items"][number]
 export type FactorSetup = Data<"/v1/auth/second-factor/setup", "post">
+export type FactorConfirmed = Data<"/v1/auth/second-factor/setup/confirm", "post">
 export type RecoveryCodes = Data<"/v1/auth/second-factor/recovery-codes", "post">
 
 /** What a refusal means to the person; a code without its own words shows the server's sentence. */
