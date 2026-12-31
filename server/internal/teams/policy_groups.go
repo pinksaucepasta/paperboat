@@ -299,14 +299,14 @@ func PolicyGroups(ctx context.Context, database *db.DB, team string) (ids []stri
 // notCoveredShown are the names in a warning about people whose groups are not known yet.
 const notCoveredShown = 5
 
-// policyWarningsTx is what whoever reads or saves the file must know: a rule names a group at sign-in, and these people signed in at
-// the company before anything asked for groups, so nobody knows whether they are in it.
+// policyWarningsTx is what whoever reads or saves the file must know: a rule names a group at sign-in, and these people never
+// signed in at the company, or not since something asks for groups, so nobody knows whether they are in it.
 func policyWarningsTx(ctx context.Context, tx *db.Tx, team, source string) ([]string, error) {
 	if team == "" || !slices.ContainsFunc(policy.StoredProviderGroups([]byte(source)), func(g policy.ProviderGroup) bool { return strings.HasPrefix(g.ID, policy.SignInGroup) }) {
 		return nil, nil
 	}
-	rows, err := tx.Query(ctx, `SELECT coalesce(nullif(u.display_name,''),u.primary_email),count(*) OVER () FROM team_company_identities i JOIN team_members m ON m.team_id=i.team_id AND m.account_id=i.account_id AND m.active
-	 JOIN users u ON u.id=i.account_id WHERE i.team_id=$1 AND i.groups_state='never' AND `+signInGroupsSQL+` ORDER BY 1,u.id LIMIT $2`, team, notCoveredShown)
+	rows, err := tx.Query(ctx, `SELECT coalesce(nullif(u.display_name,''),u.primary_email),count(*) OVER () FROM team_members m JOIN users u ON u.id=m.account_id
+	 LEFT JOIN team_company_identities i ON i.team_id=m.team_id AND i.account_id=m.account_id WHERE m.team_id=$1 AND m.active AND coalesce(i.groups_state,'never')='never' AND `+signInGroupsSQL+` ORDER BY 1,u.id LIMIT $2`, team, notCoveredShown)
 	if err != nil {
 		return nil, err
 	}
@@ -319,7 +319,7 @@ func policyWarningsTx(ctx context.Context, tx *db.Tx, team, source string) ([]st
 	}); err != nil || all == 0 {
 		return nil, err
 	}
-	text := "Not covered until they sign in at your company again: " + strings.Join(names, ", ")
+	text := "Not covered until they sign in at your company: " + strings.Join(names, ", ")
 	if more := all - len(names); more > 0 {
 		text += fmt.Sprintf(" and %d more", more)
 	}

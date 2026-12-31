@@ -184,7 +184,7 @@ func notWantedSQL(account, email string) string {
 func joinsAsTx(ctx context.Context, tx *db.Tx, team, account string) (string, error) {
 	var role string
 	var everybody, off bool
-	if err := tx.QueryRow(ctx, `SELECT coalesce(CASE WHEN `+groupsMappedSQL+` THEN (SELECT `+roleOfGroupsSQL("i.team_id", "i.groups")+` FROM team_company_identities i WHERE i.team_id=t.team_id AND i.account_id=$2) END,''),t.sso_jit AND NOT `+notWantedSQL("$2", "''")+`,
+	if err := tx.QueryRow(ctx, `SELECT coalesce(CASE WHEN `+groupsMappedSQL+` THEN (SELECT `+roleOfGroupsSQL("i.team_id", "i.groups")+` FROM team_company_identities i WHERE i.team_id=t.team_id AND i.account_id=$2 AND i.groups_state='known') END,''),t.sso_jit AND NOT `+notWantedSQL("$2", "''")+`,
 	 `+accessOffSQL("t.team_id", "$2", "''")+` FROM teams t WHERE t.team_id=$1`, team, account).Scan(&role, &everybody, &off); err != nil {
 		return "", err
 	}
