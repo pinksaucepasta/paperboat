@@ -33,6 +33,10 @@ const (
 // do runs one menu item. An action already running ignores repeated clicks.
 func (f *trayFeed) do(ctx context.Context, action string) {
 	id, target, _ := strings.Cut(action, ":")
+	if id == tray.ActionConnect || id == tray.ActionDisconnect {
+		f.runSwitch(ctx)
+		return
+	}
 	f.mu.Lock()
 	if f.busy[id] {
 		f.mu.Unlock()
@@ -47,18 +51,63 @@ func (f *trayFeed) do(ctx context.Context, action string) {
 	}()
 	if err := f.act(ctx, id, target); err != nil {
 		f.notify(trayFailureTitle(id), err.Error(), "")
-		if id == tray.ActionConnect || id == tray.ActionDisconnect {
-			f.resend() // the app's switch already moved: draw it back
-		}
 	}
 }
 
-// resend sends the menu again even though it did not change.
-func (f *trayFeed) resend() {
+// wantSwitch records a click on the connection switch; the menu shows it until runSwitch reached it or failed.
+func (f *trayFeed) wantSwitch(on bool, click int) {
+	f.update(func(s *tray.State) {
+		f.switched++
+		s.Switch = tray.Switch{Pending: true, On: on, Click: click}
+	})
+}
+
+// runSwitch brings the connection to the last click, one change at a time: clicks made meanwhile end in the last one.
+func (f *trayFeed) runSwitch(ctx context.Context) {
+	f.switchMu.Lock()
+	defer f.switchMu.Unlock()
 	f.mu.Lock()
-	f.sentMenu = ""
+	want, turn := f.state.Switch, f.switched
 	f.mu.Unlock()
-	f.update(func(*tray.State) {})
+	if !want.Pending {
+		return // an earlier run already took the last click
+	}
+	op := adminapi.OpOnline
+	if !want.On {
+		op = adminapi.OpOffline
+	}
+	err := f.admin(ctx, adminapi.Request{Op: op}, trayActionTimeout)
+	last := false
+	f.update(func(s *tray.State) {
+		if last = turn == f.switched; !last {
+			return // clicked again: that click's run follows
+		}
+		f.switched++
+		switch {
+		case err != nil:
+			s.Switch.Pending, s.Switch.Error, f.switchFailed = false, err.Error(), f.deps.now()
+		case want.On:
+			s.Switch.Pending = false
+			if s.Service != tray.ServiceReady || s.Snapshot.DaemonState == "" {
+				s.Service = tray.ServiceStarting // ready once the daemon's snapshot comes
+			}
+		default:
+			s.Switch.Pending = false
+			s.Service, s.Snapshot = tray.ServiceOff, localapi.Snapshot{}
+		}
+	})
+	switch {
+	case !last:
+		return
+	case err != nil:
+		f.notify(trayFailureTitle(tray.SwitchAction(want.On)), err.Error(), "")
+	case want.On:
+		select {
+		case f.reopen <- struct{}{}:
+		default:
+		}
+	}
+	f.askRefresh()
 }
 
 func trayFailureTitle(id string) string {
@@ -110,12 +159,6 @@ func (f *trayFeed) askedAboutCuts(ctx context.Context) bool {
 
 func (f *trayFeed) act(ctx context.Context, id, target string) error {
 	switch id {
-	case tray.ActionConnect, tray.ActionDisconnect:
-		op := adminapi.OpOnline
-		if id == tray.ActionDisconnect {
-			op = adminapi.OpOffline
-		}
-		return f.admin(ctx, adminapi.Request{Op: op}, trayActionTimeout)
 	case tray.ActionUpdate:
 		if f.askedAboutCuts(ctx) {
 			return nil

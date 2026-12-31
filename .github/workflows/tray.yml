@@ -53,7 +53,11 @@ jobs:
           path: ${{ runner.temp }}/builds
 
   macos:
-    runs-on: macos-26
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [macos-26, macos-15] # the glass switch, and an older look
+    runs-on: ${{ matrix.os }}
     timeout-minutes: 30
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
@@ -92,8 +96,58 @@ jobs:
                 killall SystemUIServer ControlCenter || true; }
             sleep 3
           }
+          # The connection switch with the mouse. The menu window gives its place: it ends 16 pt before the right edge.
+          cat > "$RUNNER_TEMP/switch.swift" <<'SWIFT'
+          import CoreGraphics
+          import Foundation
+          let out = CommandLine.arguments[1]
+          func switchAt() -> CGPoint { // read again for each click: the menu can move when its rows change
+            let windows = CGWindowListCopyWindowInfo(.optionOnScreenOnly, kCGNullWindowID) as! [[String: Any]]
+            guard let menu = windows.first(where: { ($0["kCGWindowOwnerName"] as? String) == "Paperboat" && ($0["kCGWindowLayer"] as? Int) == 101 }),
+              let box = menu["kCGWindowBounds"] as? [String: Double] else { print("no menu window"); exit(1) }
+            return CGPoint(x: box["X"]! + box["Width"]! - 38, y: box["Y"]! + 23)
+          }
+          func post(_ t: CGEventType, _ at: CGPoint) { CGEvent(mouseEventSource: nil, mouseType: t, mouseCursorPosition: at, mouseButton: .left)!.post(tap: .cghidEventTap) }
+          func shot(_ name: String) { let s = Process(); s.launchPath = "/usr/sbin/screencapture"; s.arguments = ["-x", "\(out)-\(name).png"]; try! s.run(); s.waitUntilExit() }
+          func press(_ name: String) {
+            let p = switchAt()
+            post(.mouseMoved, p); usleep(300000); post(.leftMouseDown, p); usleep(400000); shot("\(name)-pressed")
+            post(.leftMouseUp, p); usleep(300000); shot("\(name)-clicked")
+          }
+          press("off"); sleep(3); shot("off-done")
+          press("on"); sleep(3); shot("on-done")
+          // Quick clicks end in the last one.
+          let p = switchAt()
+          for _ in 1...3 { post(.leftMouseDown, p); usleep(60000); post(.leftMouseUp, p); usleep(150000) }
+          sleep(3); shot("quick-done")
+          SWIFT
+          swiftc -o "$RUNNER_TEMP/switch" "$RUNNER_TEMP/switch.swift"
+          sudo defaults write com.apple.universalaccess reduceTransparency -bool false || echo "reduce transparency stays on"
+          echo "reduceTransparency: $(defaults read com.apple.universalaccess reduceTransparency 2>&1)" >>"$out/app.log"
+          keys() { osascript -e "tell application \"System Events\" to key code $1" 2>>"$out/app.log" || echo "keystroke refused" >>"$out/app.log"; }
           for theme in light dark; do
             appearance "$([ $theme = dark ] && echo true || echo false)"
+            "$app" -demo connected -open 2>>"$out/app.log" & pid=$!
+            sleep 3
+            "$RUNNER_TEMP/switch" "$out/switch-$theme" >>"$out/app.log" 2>&1 || true
+            echo "-- accessibility of the connection row ($theme)" >>"$out/app.log" # what VoiceOver reads
+            perl -e 'alarm 20; exec @ARGV' osascript -e 'tell application "System Events" to tell process "Paperboat" to get {role, subrole, description, value} of every UI element of menu item 1 of menu 1 of menu bar item 1 of menu bar 1' >>"$out/app.log" 2>&1 || true
+            kill $pid; wait $pid 2>/dev/null || true
+            # An open submenu stays while the state changes under it (the demo answers two seconds after a click).
+            "$app" -demo connected -open 2>>"$out/app.log" & pid=$!
+            sleep 3
+            keys 125; keys 36; sleep 1 # keyboard: Down, Return
+            screencapture -x "$out/keyboard-$theme.png"
+            kill $pid; wait $pid 2>/dev/null || true
+            "$app" -demo inbox -open 2>>"$out/app.log" & pid=$!
+            sleep 3
+            printf 'import CoreGraphics\nimport Foundation\nlet w = CGWindowListCopyWindowInfo(.optionOnScreenOnly, kCGNullWindowID) as! [[String: Any]]\nlet b = w.first(where: { ($0["kCGWindowOwnerName"] as? String) == "Paperboat" && ($0["kCGWindowLayer"] as? Int) == 101 })!["kCGWindowBounds"] as! [String: Double]\nlet p = CGPoint(x: b["X"]! + b["Width"]! - 38, y: b["Y"]! + 23)\nfor t in [CGEventType.leftMouseDown, .leftMouseUp] { CGEvent(mouseEventSource: nil, mouseType: t, mouseCursorPosition: p, mouseButton: .left)!.post(tap: .cghidEventTap); usleep(80000) }\n' >"$RUNNER_TEMP/once.swift"
+            swift "$RUNNER_TEMP/once.swift" 2>>"$out/app.log" || true
+            for _ in 1 2 3 4 5 6 7; do keys 125; done; keys 124 # to Settings, a row that stays
+            screencapture -x "$out/submenu-before-$theme.png"
+            sleep 4
+            screencapture -x "$out/submenu-after-$theme.png"
+            kill $pid; wait $pid 2>/dev/null || true
             for state in $("$app" -demo list); do
               "$app" -demo "$state" -open 2>>"$out/app.log" & pid=$!
               sleep 3
@@ -185,7 +239,7 @@ jobs:
       - uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a # v7.0.1
         if: always()
         with:
-          name: tray-macos
+          name: tray-${{ matrix.os }}
           path: ${{ runner.temp }}/shots
 
   # The app across an update while it runs, as a user has it: pb installs the app (the "builds" build), the next build is

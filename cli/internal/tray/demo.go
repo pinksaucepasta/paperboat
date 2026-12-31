@@ -13,7 +13,8 @@ import (
 // exactly these.
 var DemoNames = []string{
 	"connected", "connected-team", "team-sign-in", "many-machines", "loading-machines", "empty-workspace", "inbox", "update-available",
-	"updating", "update-rolled-back", "trust-pending", "health-error", "reconnecting", "maintenance", "connecting", "disconnected",
+	"updating", "update-rolled-back", "trust-pending", "health-error", "reconnecting", "maintenance", "connecting", "disconnecting", "disconnected",
+	"connect-failed", "disconnect-failed",
 	"signed-out", "not-running", "other-account", "report-sending", "report-sent", "report-failed",
 	"exit-node", "exit-node-offline", "exit-node-withdrawn", "exit-node-other-proxy", "exit-node-unreadable",
 }
@@ -93,8 +94,13 @@ func DemoStates() map[string]State {
 		"maintenance": with(func(s *State) {
 			s.Snapshot.Health = []localapi.HealthItem{{Code: maintenance.Code, Severity: "warning", Title: "Paperboat is under maintenance. We expect to be back around 14:30."}}
 		}),
-		"connecting":   with(func(s *State) { s.Service = ServiceStarting }),
-		"disconnected": with(func(s *State) { s.Service = ServiceOff }),
+		"connecting":    with(func(s *State) { s.Service = ServiceStarting }),
+		"disconnected":  with(func(s *State) { s.Service = ServiceOff }),
+		"disconnecting": with(func(s *State) { s.Switch = Switch{Pending: true} }),
+		"connect-failed": with(func(s *State) {
+			s.Service, s.Switch = ServiceOff, Switch{On: true, Error: "the Paperboat service did not answer"}
+		}),
+		"disconnect-failed": with(func(s *State) { s.Switch = Switch{Error: "the Paperboat service did not answer"} }),
 		"signed-out": with(func(s *State) {
 			s.SignedIn, s.Account, s.Workspace, s.Machines, s.MachinesKnown = false, "", nil, nil, false
 			s.Snapshot.DaemonState = "awaiting_enrollment"

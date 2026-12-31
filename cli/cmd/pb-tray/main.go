@@ -45,6 +45,8 @@ type app struct {
 	// restart is set when the feed reported a newly installed version: the app starts itself again on exit.
 	restart bool
 	done    chan struct{} // closed when supervise returned (its feed was waited for)
+	showMu  sync.Mutex    // held from a click or a menu of the feed until the menu is handed to ui
+	latch   tray.Latch
 }
 
 func main() {
@@ -149,13 +151,29 @@ func runDemo(name string, open, notify bool) {
 		log.Fatalf("Paperboat menu: no demo state %q (one of %v)", name, tray.DemoNames)
 	}
 	var ui backend
+	var latch tray.Latch
+	var mu sync.Mutex
+	show := func(state tray.State) {
+		mu.Lock()
+		defer mu.Unlock()
+		ui.show(latch.Show(tray.Build(state)))
+	}
 	ui = newBackend(func(id string) {
-		if id == tray.ActionQuit {
+		switch id {
+		case tray.ActionQuit:
 			ui.quit()
+		case tray.ActionConnect, tray.ActionDisconnect: // the switch works, a moment slower than a click
+			mu.Lock()
+			defer mu.Unlock()
+			request, menu := latch.Click(id == tray.ActionConnect)
+			ui.show(menu)
+			next := tray.DemoStates()[map[string]string{tray.ActionConnect: "connected", tray.ActionDisconnect: "disconnected"}[id]]
+			next.Switch.Click = request.Click
+			time.AfterFunc(2*time.Second, func() { show(next) })
 		}
 	})
 	ui.run(func() {
-		ui.show(tray.Build(state))
+		show(state)
 		if notify {
 			ui.notify(tray.Notification{Title: "2 files are waiting in your Inbox", Body: "From studio: build.log, report.pdf", Action: tray.ActionInbox})
 		}
@@ -265,6 +283,9 @@ func (a *app) runFeed() error {
 	a.mu.Unlock()
 	readErr := tray.Lines(stdout, a.handle)
 	_ = stdin.Close()
+	a.showMu.Lock()
+	a.latch.Reset()
+	a.showMu.Unlock()
 	waitErr := command.Wait()
 	a.login, a.updated = false, false // a feed started again is no longer the login's or the update's start
 	if readErr != nil && !errors.Is(readErr, errQuit) {
@@ -295,7 +316,9 @@ func (a *app) handle(message tray.Message) error {
 		return errQuit
 	}
 	if message.Menu != nil {
-		a.ui.show(*message.Menu)
+		a.showMu.Lock()
+		a.ui.show(a.latch.Show(*message.Menu))
+		a.showMu.Unlock()
 	}
 	if message.Notify != nil {
 		a.ui.notify(*message.Notify)
@@ -314,7 +337,15 @@ func (a *app) click(id string) {
 		a.ui.quit()
 		return
 	}
-	line, _ := json.Marshal(tray.Request{Action: id})
+	request := tray.Request{Action: id}
+	if id == tray.ActionConnect || id == tray.ActionDisconnect {
+		a.showMu.Lock()
+		defer a.showMu.Unlock() // until the request is written, so clicks reach the feed in their order
+		var menu tray.Menu
+		request, menu = a.latch.Click(id == tray.ActionConnect)
+		a.ui.show(menu)
+	}
+	line, _ := json.Marshal(request)
 	a.mu.Lock()
 	defer a.mu.Unlock()
 	if a.feedIn != nil {

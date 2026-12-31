@@ -82,6 +82,7 @@ type State struct {
 	Owner       string
 	OpenAtLogin bool
 	Report      Report // the last "Report a Problem" run
+	Switch      Switch // the last click on the connection switch
 	Version     string // this app's version
 	Now         time.Time
 }
@@ -92,6 +93,14 @@ type Exit struct {
 	Selection exitnode.Selection
 	Selected  bool
 	Browser   string
+}
+
+// Switch is the last click on the connection switch, while it is not done yet or after it failed.
+type Switch struct {
+	Pending bool   // On is asked for and not reached: the menu shows it instead of Service
+	On      bool   // what the click asked for
+	Error   string // why it failed, "" when it did not
+	Click   int    // its number (Request.Click), so the app knows a menu older than its last click
 }
 
 // Report is where a problem report stands: running, sent (its support reference) or failed (why). The zero value is
@@ -132,6 +141,7 @@ type Menu struct {
 	Icon    Icon   `json:"icon"`
 	Tooltip string `json:"tooltip"`
 	Items   []Item `json:"items"`
+	Click   int    `json:"click,omitempty"` // the last switch click this menu knows of (Latch)
 }
 
 // MaxMachines is how many machines the submenu lists before "Show all in Console…": a native menu stays usable
@@ -169,26 +179,25 @@ func sep() Item { return Item{Separator: true} }
 // Build turns a state into the menu. It is a pure function: same state, same menu.
 func Build(s State) Menu {
 	status, icon := headline(s)
-	m := Menu{Icon: icon, Tooltip: "Paperboat: " + status + exitTooltip(s)}
+	m := Menu{Icon: icon, Tooltip: "Paperboat: " + status + exitTooltip(s), Click: s.Switch.Click}
 	add := func(items ...Item) { m.Items = append(m.Items, items...) }
 	// One switch row: the app name, its status underneath and a switch that connects or disconnects. Where there is
 	// nothing to switch the status is a plain label.
 	switched := s.Service != ServiceMissing && s.Controls && (s.SignedIn || s.Service != ServiceReady)
 	if switched {
-		id, on := ActionDisconnect, s.Service != ServiceOff
-		if !on {
-			id = ActionConnect
+		on := s.Service != ServiceOff
+		if s.Switch.Pending {
+			on = s.Switch.On
 		}
-		add(Item{ID: id, Title: "Paperboat", Subtitle: status, Switch: true, Checked: on})
+		add(Item{ID: SwitchAction(!on), Title: "Paperboat", Subtitle: status, Switch: true, Checked: on})
+		if s.Switch.Error != "" {
+			add(note(s.Switch.Error))
+		}
 	} else {
 		add(Item{Title: status, Disabled: true})
 	}
 	for _, line := range healthLines(s) {
-		item := Item{Title: shorten(line, maxHealthLine), Disabled: true}
-		if item.Title != line {
-			item.Tooltip = line
-		}
-		add(item)
+		add(note(line))
 	}
 	if warning := exitWarning(s); warning.Title != "" {
 		add(warning)
@@ -225,11 +234,42 @@ func Build(s State) Menu {
 	return m
 }
 
+// SwitchAction is the action that turns the connection on or off.
+func SwitchAction(on bool) string {
+	if on {
+		return ActionConnect
+	}
+	return ActionDisconnect
+}
+
+// switching is the status line from a click on the switch until its state is reached.
+func switching(on bool) string {
+	if on {
+		return "Connecting…"
+	}
+	return "Disconnecting…"
+}
+
+// note is a label row, cut to keep the menu narrow, whole in its tooltip.
+func note(line string) Item {
+	item := Item{Title: shorten(line, maxHealthLine), Disabled: true}
+	if item.Title != line {
+		item.Tooltip = line
+	}
+	return item
+}
+
 // headline is the first row and the icon. Order: what blocks use first, then what needs attention, then updates.
 func headline(s State) (string, Icon) {
 	switch {
 	case s.Service == ServiceMissing:
 		return "Paperboat isn't running", IconOff
+	case s.Switch.Pending:
+		return switching(s.Switch.On), IconConnecting
+	case s.Controls && s.Switch.Error != "" && s.Switch.On:
+		return "Couldn't connect", IconAttention
+	case s.Controls && s.Switch.Error != "":
+		return "Couldn't disconnect", IconAttention
 	case s.Service == ServiceOff:
 		return "Disconnected", IconOff
 	case s.Service == ServiceStarting:
