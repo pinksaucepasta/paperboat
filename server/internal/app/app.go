@@ -353,18 +353,7 @@ func New(opts Options) (*App, error) {
 	userMachineService.ConfigureTerminalSessions(mintKeys, helperHTTPClient(store, opts.Config.TerminalSessions.OperationTimeout))
 	userMachineService.ConfigureMachineControl(mintKeys, normalizeHelperIssuer(opts.Config.HTTP.PublicBaseURL))
 	publicBaseURL := strings.TrimRight(config.NormalizeIssuer(opts.Config.HTTP.PublicBaseURL), "/")
-	releaseBaseURL := strings.TrimRight(config.NormalizeIssuer(opts.Config.ReleaseBaseURL), "/")
-	if releaseBaseURL == "" {
-		releaseBaseURL = publicBaseURL
-	}
-	installerVariables := ""
-	if server, version := opts.Config.InstallerSelection(); server != "" {
-		installerVariables = "PB_SERVER='" + server + "' "
-		if version != "" {
-			installerVariables += "PB_VERSION='" + version + "' "
-		}
-	}
-	userMachineService.ConfigureBootstrapCommand("curl -fsSL " + releaseBaseURL + " | " + installerVariables + "sh")
+	userMachineService.ConfigureBootstrapCommand(opts.Config.InstallCommand())
 	if err := userMachineService.ConfigureRuntimeRoute(opts.Config.RuntimeBaseDomain, opts.Config.UserMachines.RuntimeListenPort); err != nil {
 		return nil, err
 	}

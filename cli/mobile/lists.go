@@ -6,11 +6,15 @@ import (
 	"context"
 	"math"
 	"net/url"
+	"os"
+	"path/filepath"
 	"strings"
 	"time"
 
 	"github.com/pinksaucepasta/paperboat/cli/internal/api"
+	"github.com/pinksaucepasta/paperboat/cli/internal/buildinfo"
 	"github.com/pinksaucepasta/paperboat/cli/internal/tunnel"
+	"github.com/pinksaucepasta/paperboat/shared/releaseindex"
 	"github.com/pinksaucepasta/paperboat/shared/serverclock"
 	"github.com/pinksaucepasta/paperboat/shared/terminaldetails"
 	"github.com/pinksaucepasta/paperboat/shared/tunnelv1"
@@ -313,5 +317,39 @@ func (c *Core) serverFeatures(arguments) (any, error) {
 	if err != nil {
 		return nil, apiFailure("Paperboat could not ask the server what it has", err)
 	}
-	return map[string]any{"features": configuration.Features}, nil
+	return map[string]any{"features": configuration.Features, "notice": c.olderServerOnce()}, nil
+}
+
+// olderServer says that the account's server is older than this app, else "". The server is asked at most every 10 minutes.
+func (c *Core) olderServer() string {
+	if !releaseindex.IsVersion(buildinfo.Version) {
+		return ""
+	}
+	c.mu.Lock()
+	version, asked := c.serverVersion, c.serverAsked
+	c.mu.Unlock()
+	if time.Since(asked) > 10*time.Minute {
+		ctx, cancel := context.WithTimeout(c.lifetime, 5*time.Second)
+		defer cancel()
+		policy, err := api.FetchUpdatePolicy(ctx, c.issuer, c.http)
+		if err != nil {
+			return ""
+		}
+		version = policy.ServerVersion
+		c.mu.Lock()
+		c.serverVersion, c.serverAsked = version, time.Now()
+		c.mu.Unlock()
+	}
+	return api.OlderServerNotice("This app", buildinfo.Version, version)
+}
+
+// olderServerOnce is olderServer the first time for this account and these two versions, else "".
+func (c *Core) olderServerOnce() string {
+	notice := c.olderServer()
+	path := filepath.Join(slotDir(c.dataDir, c.slot), "older-server")
+	if told, _ := os.ReadFile(path); notice == "" || string(told) == notice {
+		return ""
+	}
+	_ = os.WriteFile(path, []byte(notice), 0o600) // not kept: said again at the next start
+	return notice
 }

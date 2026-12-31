@@ -22,12 +22,11 @@ import (
 	"github.com/pinksaucepasta/paperboat/cli/internal/config"
 	"github.com/pinksaucepasta/paperboat/cli/internal/hostruntime/adminapi"
 	"github.com/pinksaucepasta/paperboat/cli/internal/hostruntimecmd"
-	"github.com/pinksaucepasta/paperboat/cli/internal/selfupdate"
 	"github.com/pinksaucepasta/paperboat/shared/releaseindex"
 )
 
-// A server names one version of pb, its own. A computer that belongs nowhere yet takes that version before it joins, up or
-// down; one that belongs to a server goes up by itself and down only with `pb update --to-server-version`.
+// A server names one version of pb, its own. An older pb goes up to it: before it joins, and by itself afterwards. A newer
+// one stays, says that the server is older, and goes down only with `pb update --to-server-version`.
 
 const (
 	joinVersionCommandName = "__join-version"
@@ -64,19 +63,15 @@ func readRegisteredServer() (string, error) {
 	return config.NormalizeServerURL(registration.ServerURL)
 }
 
-// takeServerVersion brings a computer that is about to join server to the version server names, then goes on as that pb with
-// the same command. When it cannot, it says why and how, and this pb goes on: a newer pb works with an older server.
+// takeServerVersion brings an older pb that is about to join server up to the version server names, then goes on as that pb
+// with the same command. When it cannot, it says why and how, and this pb goes on. A newer pb only says so.
 func takeServerVersion(ctx context.Context, w io.Writer, server string) error {
 	asked := os.Getenv(joinedVersionEnv)
 	_ = os.Unsetenv(joinedVersionEnv)
 	running := buildinfo.Version
-	if _, err := buildinfo.ReleaseRepository(); err != nil || !releaseindex.IsVersion(running) {
+	if !releaseindex.IsVersion(running) {
 		return nil // a build of one's own stays
 	}
-	if belongs, err := registeredServer(); err != nil || belongs != "" {
-		return nil // whoever joins next says what is wrong with an unreadable registration
-	}
-	executable, _ := os.Executable() // before the change: afterwards Linux names the replaced file
 	askCtx, cancel := context.WithTimeout(ctx, 15*time.Second)
 	policy, err := api.FetchUpdatePolicy(askCtx, server, authDependenciesOf(ctx).httpClient())
 	cancel()
@@ -84,11 +79,18 @@ func takeServerVersion(ctx context.Context, w io.Writer, server string) error {
 	if err != nil || !releaseindex.IsVersion(version) || version == running || version == asked {
 		return ctx.Err() // a server that does not answer is named by the sign-in itself
 	}
-	if older, _ := selfupdate.CompareVersions(version, running); older < 0 {
-		fmt.Fprintf(w, "%s runs %s, older than this pb (%s). Installing that older version of pb first.\n", serverHost(server), version, running)
-	} else {
-		fmt.Fprintf(w, "This server runs %s. Installing that version of pb first.\n", version)
+	if notice := api.OlderServerNotice("pb", running, version); notice != "" {
+		fmt.Fprintln(w, notice)
+		return nil
 	}
+	if _, err := buildinfo.ReleaseRepository(); err != nil {
+		return nil
+	}
+	if belongs, err := registeredServer(); err != nil || belongs != "" {
+		return nil // whoever joins next says what is wrong with an unreadable registration
+	}
+	executable, _ := os.Executable() // before the change: afterwards Linux names the replaced file
+	fmt.Fprintf(w, "This server runs %s. Installing that version of pb first.\n", version)
 	if err := installJoinVersion(ctx, w, version); err != nil {
 		if ctx.Err() != nil {
 			return ctx.Err()

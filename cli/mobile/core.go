@@ -120,6 +120,9 @@ type Core struct {
 	signingOut bool
 	// updateRequired: the server refused this app version; the app says so until it is updated.
 	updateRequired bool
+	// serverVersion is the release the server named at serverAsked (olderServer).
+	serverVersion string
+	serverAsked   time.Time
 	// device is what the app runs on (SetDevice), reported to the server with each session opened.
 	device atomic.Pointer[api.AppDevice]
 	push   atomic.Pointer[api.AppDevice] // the last push address being reported (wake.go)
@@ -610,6 +613,11 @@ func (c *Core) shown(area string, err error) *userError {
 		u.code, u.message, u.reference = companySignInCode, "Your company sign-in for "+cmp.Or(team, "a team")+" has run out.", ""
 		c.emit("data.changed", map[string]any{"kinds": []string{"workspaces"}})
 		return u
+	}
+	if api.OlderServerMayCause(u) {
+		if notice := c.olderServer(); notice != "" {
+			u.message = strings.TrimSuffix(u.message, ".") + ". " + notice
+		}
 	}
 	if reference, _ := c.report(area, u); u.reference == "" { // user outcomes get none: they are not reported
 		u.reference = reference

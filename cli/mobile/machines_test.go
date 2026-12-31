@@ -7,9 +7,11 @@ import (
 	"io"
 	"net/http"
 	"strings"
+	"sync/atomic"
 	"testing"
 
 	"github.com/pinksaucepasta/paperboat/cli/internal/api"
+	"github.com/pinksaucepasta/paperboat/cli/internal/buildinfo"
 )
 
 // A machine's tunnels open in the browser only as https URLs (console urlOf): a bare host gets https, and
@@ -130,20 +132,31 @@ func TestRenameMachine(t *testing.T) {
 	}
 }
 
-// A server without something the app cannot work without is told to update; other missing things are not.
-func TestAMissingEndpointAsksForAServerUpdateOnlyWhereTheAppCannotGoOn(t *testing.T) {
+// A newer app on an older server says so once, and with every failure the server's age can cause.
+func TestANewerAppSaysThatTheServerIsOlder(t *testing.T) {
+	previous := buildinfo.Version
+	t.Cleanup(func() { buildinfo.Version = previous })
+	buildinfo.Version = "2026.12.30.1"
+	const notice = "This app 2026.12.30.1 is newer than your server (2026.12.23.3). Ask your admin to update it."
+	var refusal atomic.Pointer[string]
 	c, _ := apiCore(t, func(w http.ResponseWriter, r *http.Request) {
 		if r.URL.Path == "/v1/client/update-policy" {
 			_, _ = io.WriteString(w, `{"data":{"schema":"paperboat.client-update-policy/v1","revision":0,"minimum_version":"","reason":"","server_version":"2026.12.23.3"}}`)
 			return
 		}
-		refuse(w, http.StatusNotFound, "not_on_this_server")
+		if code := refusal.Load(); code != nil {
+			refuse(w, map[string]int{"not_on_this_server": 404, "forbidden": 403}[*code], *code)
+			return
+		}
+		_, _ = io.WriteString(w, `{"data":{"version":"1","features":[]}}`)
 	})
-	_, err := c.Call("machines.list", `{}`)
-	if err == nil || !strings.Contains(err.Error(), `"server_too_old"`) || !strings.Contains(err.Error(), c.issuer+" (version 2026.12.23.3)") {
-		t.Fatalf("machines.list = %v", err)
+	if first, again := call(t, c, "server.features", `{}`), call(t, c, "server.features", `{}`); first["notice"] != notice || again["notice"] != "" {
+		t.Fatalf("said %v, then %v", first["notice"], again["notice"])
 	}
-	if code := callCode(c, "server.features", `{}`); code != "not_on_this_server" {
-		t.Fatalf("server.features = %q", code)
+	for code, said := range map[string]bool{"not_on_this_server": true, "forbidden": false} {
+		refusal.Store(&code)
+		if _, err := c.Call("machines.list", `{}`); err == nil || strings.Contains(err.Error(), notice) != said {
+			t.Errorf("%s: %v", code, err)
+		}
 	}
 }

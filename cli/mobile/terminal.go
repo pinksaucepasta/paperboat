@@ -3,7 +3,6 @@
 package mobile
 
 import (
-	"cmp"
 	"context"
 	"errors"
 	"strconv"
@@ -127,7 +126,7 @@ func (c *Core) terminalOpen(a arguments) (any, error) {
 	defer cancel()
 	machine, err := client.GetUserMachine(ctx, machineID)
 	if err != nil {
-		return nil, cmp.Or(c.tooOld(err), apiFailure("Paperboat could not find this machine", err))
+		return nil, apiFailure("Paperboat could not find this machine", err)
 	}
 	if machine.PolicyOff("terminal") {
 		return nil, failure("forbidden", "Your access rules do not allow terminals on "+machine.Alias+". Ask the workspace owner or an admin.", nil)
@@ -138,7 +137,7 @@ func (c *Core) terminalOpen(a arguments) (any, error) {
 		// apply; create the session, then ask for its descriptor (resolver.connect with a session id).
 		created, err := client.CreateUserMachineTerminalSession(ctx, machineID, name, uuid.NewString())
 		if err != nil {
-			return nil, cmp.Or(c.tooOld(err), apiFailure("Paperboat could not start a terminal on "+machine.Alias, err))
+			return nil, apiFailure("Paperboat could not start a terminal on "+machine.Alias, err)
 		}
 		sessionID, name, named = created.ID, created.Name, created.Named
 	}

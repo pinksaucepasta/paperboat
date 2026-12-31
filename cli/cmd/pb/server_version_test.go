@@ -7,6 +7,7 @@ import (
 	"errors"
 	"net/http"
 	"net/http/httptest"
+	"path/filepath"
 	"slices"
 	"strings"
 	"testing"
@@ -23,9 +24,10 @@ import (
 const (
 	ownVersion  = "2026.12.30.1"
 	hostVersion = "2026.12.23.3"
+	newVersion  = "2026.12.31.1"
 )
 
-// joinFixture is an official pb on a computer that belongs nowhere, and a server that names hostVersion.
+// joinFixture is an official pb on a computer that belongs nowhere, and a server that names newVersion.
 type joinFixture struct {
 	server   *httptest.Server
 	named    string
@@ -37,7 +39,7 @@ type joinFixture struct {
 
 func newJoinFixture(t *testing.T) *joinFixture {
 	t.Helper()
-	f := &joinFixture{named: hostVersion}
+	f := &joinFixture{named: newVersion}
 	f.server = httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		switch r.URL.Path {
 		case "/v1/client/update-policy":
@@ -62,7 +64,7 @@ func newJoinFixture(t *testing.T) *joinFixture {
 		if request.Op == adminapi.OpJoinVersion {
 			return adminapi.Response{OK: true, Result: json.RawMessage(`{"result":"restarting","at":"2026-12-30T10:00:00Z"}`)}, nil
 		}
-		return adminapi.Response{OK: true, Result: json.RawMessage(`{"version":"` + hostVersion + `","last":{"result":"updated","to":"` + hostVersion + `","at":"2026-12-30T10:01:00Z"}}`)}, nil
+		return adminapi.Response{OK: true, Result: json.RawMessage(`{"version":"` + newVersion + `","last":{"result":"updated","to":"` + newVersion + `","at":"2026-12-30T10:01:00Z"}}`)}, nil
 	}
 	adminCall = func(_ context.Context, request adminapi.Request) (adminapi.Response, error) {
 		if request.Op == adminapi.OpJoinVersion {
@@ -89,7 +91,7 @@ func (f *joinFixture) join(t *testing.T) string {
 func TestJoiningTakesTheServersVersionFirst(t *testing.T) {
 	f := newJoinFixture(t)
 	out := f.join(t)
-	if !strings.Contains(out, serverHost(f.server.URL)+" runs "+hostVersion+", older than this pb ("+ownVersion+"). Installing that older version of pb first.") || !slices.Equal(f.asked, []string{hostVersion}) || f.restarts != 1 {
+	if !strings.Contains(out, "This server runs "+newVersion+". Installing that version of pb first.") || !slices.Equal(f.asked, []string{newVersion}) || f.restarts != 1 {
 		t.Fatalf("asked %v, restarts %d:\n%s", f.asked, f.restarts, out)
 	}
 	// The pb started next is told; it never asks for the same version again.
@@ -104,7 +106,7 @@ func TestJoiningAsksForAnAdministratorWithItsOwnCommand(t *testing.T) {
 		return adminapi.Response{}, &adminapi.RoleError{Need: adminapi.RoleAdmin}
 	}
 	f.join(t)
-	if len(f.elevated) != 1 || !slices.Equal(f.elevated[0], []string{joinVersionCommandName, hostVersion}) || f.restarts != 1 {
+	if len(f.elevated) != 1 || !slices.Equal(f.elevated[0], []string{joinVersionCommandName, newVersion}) || f.restarts != 1 {
 		t.Fatalf("elevated %v, restarts %d", f.elevated, f.restarts)
 	}
 }
@@ -118,18 +120,15 @@ func TestJoiningGoesOnWithTheOldPBWhenItCannotChange(t *testing.T) {
 	}{
 		"no service": {service: func(adminapi.Request) (adminapi.Response, error) {
 			return adminapi.Response{}, adminapi.ErrUnavailable
-		}, want: []string{"PB_VERSION='" + hostVersion + "'"}},
+		}, want: []string{"PB_VERSION='" + newVersion + "'"}},
 		"no administrator": {service: func(adminapi.Request) (adminapi.Response, error) {
 			return adminapi.Response{}, &adminapi.RoleError{Need: adminapi.RoleAdmin}
-		}, elevate: refused, want: []string{"This needs an administrator.", "PB_VERSION='" + hostVersion + "'"}},
-		"another data format": {service: func(adminapi.Request) (adminapi.Response, error) {
-			return adminapi.Response{Result: json.RawMessage(`{"result":"add_again","from":"` + ownVersion + `","to":"` + hostVersion + `"}`)}, nil
-		}, want: []string{"add the computer again"}},
+		}, elevate: refused, want: []string{"This needs an administrator.", "PB_VERSION='" + newVersion + "'"}},
 		"it did not start": {service: func(request adminapi.Request) (adminapi.Response, error) {
 			if request.Op == adminapi.OpJoinVersion {
 				return adminapi.Response{Result: json.RawMessage(`{"result":"restarting","at":"2026-12-30T10:00:00Z"}`)}, nil
 			}
-			return adminapi.Response{Result: json.RawMessage(`{"version":"` + ownVersion + `","last":{"result":"rolled_back","to":"` + hostVersion + `","at":"2026-12-30T10:01:00Z","error":"not ready"}}`)}, nil
+			return adminapi.Response{Result: json.RawMessage(`{"version":"` + ownVersion + `","last":{"result":"rolled_back","to":"` + newVersion + `","at":"2026-12-30T10:01:00Z","error":"not ready"}}`)}, nil
 		}, want: []string{"back on " + ownVersion, "not ready"}},
 	} {
 		t.Run(name, func(t *testing.T) {
@@ -166,6 +165,62 @@ func TestJoiningLeavesPBAlone(t *testing.T) {
 				t.Fatalf("asked %v, restarts %d, said %q", f.asked, f.restarts, out)
 			}
 		})
+	}
+}
+
+// A pb newer than the server keeps its version and says so, on a computer that belongs nowhere and on one that belongs.
+func TestJoiningAnOlderServerKeepsTheNewerPB(t *testing.T) {
+	for _, belongs := range []string{"", "https://other.example.test"} {
+		f := newJoinFixture(t)
+		f.named = hostVersion
+		registeredServer = func() (string, error) { return belongs, nil }
+		out := f.join(t)
+		if out != "pb "+ownVersion+" is newer than your server ("+hostVersion+"). Ask your admin to update it.\n" || len(f.asked) != 0 || f.restarts != 0 {
+			t.Fatalf("asked %v, restarts %d, said %q", f.asked, f.restarts, out)
+		}
+	}
+}
+
+// A failure an older server can cause is shown as it is, with one sentence more; another failure is not.
+func TestAFailureOnAnOlderServerSaysSo(t *testing.T) {
+	status, code := http.StatusBadRequest, "validation_failed"
+	named := hostVersion
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if r.URL.Path == "/v1/client/update-policy" {
+			_ = json.NewEncoder(w).Encode(map[string]any{"data": map[string]any{"schema": "paperboat.client-update-policy/v1", "revision": 0, "server_version": named}})
+			return
+		}
+		w.WriteHeader(status)
+		_, _ = w.Write([]byte(`{"error":{"code":"` + code + `","message":"x"}}`))
+	}))
+	defer server.Close()
+	root := t.TempDir()
+	path := filepath.Join(root, "config.json")
+	writeTestProfile(t, root, path, server.URL)
+	previous := buildinfo.Version
+	t.Cleanup(func() { buildinfo.Version = previous })
+	buildinfo.Version = ownVersion
+	want := "pb " + ownVersion + " is newer than your server (" + hostVersion + "). Ask your admin to update it."
+	for _, test := range []struct {
+		status      int
+		code, named string
+		said        bool
+	}{
+		{http.StatusBadRequest, "validation_failed", hostVersion, true},
+		{http.StatusNotFound, serverfeature.MissingCode, hostVersion, true},
+		{http.StatusForbidden, "forbidden", hostVersion, false},
+		{http.StatusBadRequest, "validation_failed", ownVersion, false}, // the admin updated it since: asked again, not remembered
+	} {
+		status, code, named = test.status, test.code, test.named
+		for _, args := range [][]string{{"team", "list"}, {"team", "list", "--json"}} {
+			var stdout, stderr bytes.Buffer
+			if run(t.Context(), append([]string{"--config", path}, args...), &stdout, &stderr) == 0 {
+				t.Fatalf("%+v succeeded", test)
+			}
+			if out := stdout.String() + stderr.String(); strings.Count(out, want) != map[bool]int{true: 1}[test.said] {
+				t.Errorf("%+v %v:\n%s", test, args, out)
+			}
+		}
 	}
 }
 
@@ -232,11 +287,10 @@ func TestAServerWithoutWhatPBNeeds(t *testing.T) {
 	client := api.New(server.URL, config.Credential{AccessToken: "a", TokenType: "Bearer"}, server.Client())
 	_, needed := client.Me(t.Context())
 	_, optional := client.ListTeams(t.Context())
-	if message := userFacingError(needed); !strings.Contains(message, "pb update --to-server-version") {
-		t.Errorf("sign-in: %q (%v)", message, needed)
-	}
-	if message := userFacingError(optional); !strings.Contains(message, "This server does not have this yet.") {
-		t.Errorf("teams: %q (%v)", message, optional)
+	for _, err := range []error{needed, optional} {
+		if message := userFacingError(err); message != "This server does not have this." {
+			t.Errorf("%q (%v)", message, err)
+		}
 	}
 }
 

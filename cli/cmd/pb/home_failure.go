@@ -11,7 +11,7 @@ import (
 )
 
 func homeFailureMessage(command *cobra.Command, err error) string {
-	message := userFacingError(err)
+	message := withOlderServer(command, userFacingError(err), err)
 	failure := classifyCommandFailure(err)
 	fault := errorreport.ProjectFault(command.Context(), "pb", "home", "command", "command_failed", err)
 	if (failure.kind == commandUnexpected || failure.kind == commandOperational || failure.kind == commandDeadline) && supportNeeded(failure, fault) {
