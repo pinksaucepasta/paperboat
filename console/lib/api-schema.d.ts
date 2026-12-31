@@ -13355,6 +13355,8 @@ export interface components {
             bytes?: number;
             reason: string;
             revision?: string;
+            /** @description More about the reason: the owner of a file somebody else owns, or, for repository_won, where the machine keeps the version the repository replaced. */
+            detail?: string;
         };
         ConfigSyncStatus: {
             policy: {

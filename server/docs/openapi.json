@@ -6488,6 +6488,11 @@
           "revision": {
             "type": "string",
             "pattern": "^[a-f0-9]{64}$"
+          },
+          "detail": {
+            "type": "string",
+            "maxLength": 256,
+            "description": "More about the reason: the owner of a file somebody else owns, or, for repository_won, where the machine keeps the version the repository replaced."
           }
         }
       },

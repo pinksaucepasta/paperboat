@@ -11,8 +11,8 @@ import { queryKeys } from "@/lib/query-keys"
  * machine (`pb config conflict`), never here.
  */
 
-/** One reported path: a conflict, a change waiting for approval, or a skipped file. */
-export type ConfigPath = { path: string; bytes?: number; reason: string; revision?: string }
+/** One reported path: a conflict, a change waiting for approval, a skipped file, or one the repository replaced (detail says where the machine kept its own). */
+export type ConfigPath = { path: string; bytes?: number; reason: string; detail?: string; revision?: string }
 
 /** Team config sync request waiting for a machine's owner to accept or decline. */
 export type ConfigTeamSyncRequest = Schemas["ConfigTeamSyncRequest"]
