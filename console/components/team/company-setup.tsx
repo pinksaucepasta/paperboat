@@ -145,7 +145,7 @@ function Shown({ step, children }: { step?: Step; children?: React.ReactNode }) 
   return (
     <div className="flex flex-col gap-8">
       {at < steps.length && <Progress step={steps[at]} />}
-      <KeptPart name="step" first={240}>
+      <KeptPart name="step" first={240} className="gap-4">
         {children}
       </KeptPart>
     </div>
