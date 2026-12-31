@@ -120,7 +120,7 @@ const machine = (id, alias, platform, online, over = {}) =>
     can_manage: true,
     can_maintain: true,
     network_approved: true,
-    permissions: ["terminal", "files", "ssh", "tunnel", "config", "access"],
+    permissions: ["terminal", "exec", "managed_ssh", "files", "tunnel_manage", "private_access"],
     capabilities: {
       terminal_host: cap,
       session_host: cap,

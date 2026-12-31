@@ -481,6 +481,9 @@ func (in *companySignIn) promoteTx(ctx context.Context, tx *db.Tx) error {
 		if _, err = tx.Exec(ctx, `DELETE FROM team_company_identities WHERE team_id=$1`, in.team); err != nil {
 			return err
 		}
+		if _, err = tx.Exec(ctx, `DELETE FROM team_jit_requests WHERE team_id=$1`, in.team); err != nil {
+			return err
+		}
 	}
 	if _, err = tx.Exec(ctx, `UPDATE team_oidc_providers SET live=true,setup_link=NULL WHERE team_id=$1`, in.team); err != nil {
 		return err
@@ -520,8 +523,15 @@ func (in *companySignIn) countTestTx(ctx context.Context, tx *db.Tx) error {
 	if err != nil {
 		return err
 	}
-	_, err = in.enterTx(ctx, tx, account)
-	return err
+	if in.provider.Kind != KindGoogle && in.person.Groups.Problem == "" { // a test always asks for them
+		if err = in.keepGroupsTx(ctx, tx); err != nil {
+			return err
+		}
+	}
+	if _, err = in.enterTx(ctx, tx, account); err != nil {
+		return err
+	}
+	return in.groupsChangedTx(ctx, tx, in.team)
 }
 
 // accountTx finds the person's account, or makes it, and connects it to the company account for this team.
@@ -598,10 +608,14 @@ func (in *companySignIn) newAccountTx(ctx context.Context, tx *db.Tx) (account s
 		return "", false, err
 	}
 	if in.user != "" {
-		var work, allowed bool
-		if err = tx.QueryRow(ctx, `SELECT u.email_verified AND lower(u.primary_email)=$3,t.allow_private_accounts OR u.email_verified AND `+companyAccountSQL+`
- FROM users u, teams t WHERE u.id=$2 AND u.status='active' AND t.team_id=$1`, in.team, in.user, in.person.Email).Scan(&work, &allowed); err != nil {
+		var work, allowed, unclaimed bool
+		var address string
+		if err = tx.QueryRow(ctx, `SELECT u.email_verified AND lower(u.primary_email)=$3,t.allow_private_accounts OR u.email_verified AND `+companyAccountSQL+`,u.made_by_company IS NOT NULL,u.primary_email
+ FROM users u, teams t WHERE u.id=$2 AND u.status='active' AND t.team_id=$1`, in.team, in.user, in.person.Email).Scan(&work, &allowed, &unclaimed, &address); err != nil {
 			return "", false, err
+		}
+		if unclaimed { // the company that made it opens it, and would come into this team with it
+			return "", false, &AccountFirstError{Email: address}
 		}
 		if !work && !allowed {
 			return "", false, ErrWorkOnly

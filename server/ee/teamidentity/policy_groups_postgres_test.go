@@ -3,10 +3,13 @@ package teamidentity
 import (
 	"context"
 	"errors"
+	"fmt"
+	"slices"
 	"strings"
 	"testing"
 
 	"github.com/pinksaucepasta/paperboat/server/internal/db"
+	"github.com/pinksaucepasta/paperboat/server/internal/oidclogin"
 	"github.com/pinksaucepasta/paperboat/server/internal/teams"
 	"github.com/pinksaucepasta/paperboat/server/internal/transactionalmail/mailtest"
 )
@@ -277,58 +280,156 @@ func TestPostgresPolicyDenyOutlivesAnotherProvider(t *testing.T) {
 	p.may("another provider", ada, "files", false)
 	p.may("another provider", ada, "exec", true)
 	c.exec(`INSERT INTO paperboat.team_company_identities(team_id,issuer,subject,account_id,email,work) VALUES($1,'https://new.example.test','ada',$2,'ada@'||$3::text,true)`, c.team, ada, c.domain)
-	if err := c.db.InTx(c.ctx, func(ctx context.Context, tx *db.Tx) error {
-		if err := teams.LockFor(ctx, tx, c.team); err != nil {
-			return err
+	follow := func() {
+		t.Helper()
+		if err := c.db.InTx(c.ctx, func(ctx context.Context, tx *db.Tx) error {
+			if err := teams.LockFor(ctx, tx, c.team); err != nil {
+				return err
+			}
+			return c.groupsChangedTx(ctx, tx, c.team)
+		}); err != nil {
+			t.Fatal(err)
 		}
-		return c.groupsChangedTx(ctx, tx, c.team)
-	}); err != nil {
-		t.Fatal(err)
 	}
+	follow()
+	p.may("signed in there while it did not answer for groups", ada, "files", false)
+	c.exec(`UPDATE paperboat.team_company_identities SET groups_state='known' WHERE team_id=$1 AND account_id=$2`, c.team, ada)
+	follow()
 	p.may("signed in there without the group", ada, "files", true)
 }
 
-// Entra leaves the groups out for somebody in very many: the last known ones stay, and without any a deny is about them too.
-func TestPostgresPolicyDeniesWhoseGroupsAreLeftOut(t *testing.T) {
-	c := newCompany(t).live()
-	c.maps(map[string]string{"Everybody": "member"})
-	ada := c.in("ada", []string{"Everybody"})
-	p := newPolicyCheck(t, c.db, c.team, c.owner)
-	p.saved(`{"rules":[{"src":["role:member"],"dst":["machine:db1"],"allow":["exec"]},{"src":["group:Everybody@` + c.domain + `"],"dst":["machine:db1"],"deny":["terminal"]}]}`)
-	leftOut := func(who string) string {
-		t.Helper()
-		c.person("subject-"+who, who+c.x+"@"+c.domain)
-		c.issuer.Claims["_claim_names"] = map[string]string{"groups": "src1"}
-		c.issuer.Claims["_claim_sources"] = map[string]any{"src1": map[string]string{"endpoint": "https://graph.example.test"}}
-		out, err := c.signIn("")
-		if err != nil || out.Session == nil {
-			t.Fatalf("%s: %+v %v", who, out, err)
-		}
-		return out.Session.UserID
+// says signs somebody in whose provider answers with these claims beside who they are, and with info at its user information.
+func (c *company) says(who string, claims, info map[string]any) string {
+	c.t.Helper()
+	c.person("subject-"+who, who+c.x+"@"+c.domain)
+	for name, value := range claims {
+		c.issuer.Claims[name] = value
 	}
-	leftOut("ada")
-	c.is(true, "her last known groups", `SELECT groups=ARRAY['Everybody'] AND NOT groups_left_out FROM paperboat.team_company_identities WHERE team_id=$1 AND account_id=$2`, c.team, ada)
+	c.issuer.UserInfo, c.issuer.Info = "", info
+	if info != nil {
+		c.issuer.UserInfo = c.issuer.URL + "/userinfo"
+	}
+	c.company.OIDC = &oidclogin.Client{HTTP: c.issuer.Client(), Key: companyKey} // reads the discovery document anew
+	out, err := c.signIn("")
+	if err != nil || out.Session == nil {
+		c.t.Fatalf("%s: %+v %v", who, out, err)
+	}
+	return out.Session.UserID
+}
 
+// leftOut is what Entra says of somebody in very many groups.
+var leftOut = map[string]any{"_claim_names": map[string]string{"groups": "src1"}, "_claim_sources": map[string]any{"src1": map[string]string{"endpoint": "https://graph.example.test"}}}
+
+// denyInterns lets members in but for the files, which people in the group interns do not get.
+func (p *policyCheck) denyInterns(domain string) {
+	p.t.Helper()
+	p.saved(`{"rules":[{"src":["role:member"],"dst":["machine:db1"],"allow":["exec","files"]},{"src":["group:interns@` + domain + `"],"dst":["machine:db1"],"deny":["files"]}]}`)
+}
+
+// A provider that is away for a moment, or answers nonsense, says nothing about somebody's groups: what is known stays known, also
+// that they are in none.
+func TestPostgresPolicyKeepsKnownGroupsWhenTheProviderDoesNotAnswer(t *testing.T) {
+	c := newCompany(t).live()
+	c.maps(map[string]string{"interns": "member"})
+	for _, who := range []string{"ada", "bea"} {
+		c.invite(who + c.x + "@" + c.domain)
+	}
+	ada, bea := c.in("ada", []string{"interns"}), c.in("bea", []string{})
+	p := newPolicyCheck(t, c.db, c.team, c.owner)
+	p.denyInterns(c.domain)
+	for when, answer := range map[string]struct{ claims, info map[string]any }{
+		"away":         {nil, map[string]any{"sub": "somebody else"}},
+		"not a list":   {map[string]any{"groups": map[string]any{"a": 1}}, nil},
+		"not even one": {nil, map[string]any{}},
+	} {
+		c.says("ada", answer.claims, answer.info)
+		c.says("bea", answer.claims, answer.info)
+		p.may(when+", known to be in it", ada, "files", false)
+		p.may(when+", known to be in none", bea, "files", true)
+	}
+}
+
+// Entra leaves the groups out for somebody in very many. Older ones then allow nothing, every deny on a group at sign-in is about
+// the person, and their membership and role stay.
+func TestPostgresPolicyOfWhoseGroupsAreLeftOut(t *testing.T) {
+	c := newCompany(t).live()
+	c.maps(map[string]string{"IT": "auditor", "interns": "member"})
 	c.invite("bea" + c.x + "@" + c.domain)
-	bea := leftOut("bea")
+	ada, bea := c.in("ada", []string{"IT", "Builders"}), c.says("bea", leftOut, nil) // of whom nothing is known
+	c.in("cy", []string{"interns"})
+	c.has(ada, "auditor")
 	c.has(bea, "member")
-	p.saved(`{"rules":[{"src":["role:member"],"dst":["machine:db1"],"allow":["exec","files"]},{"src":["group:Everybody@` + c.domain + `"],"dst":["machine:db1"],"deny":["files"]}]}`)
-	p.may("nothing is known of her groups", bea, "files", false)
-	p.may("nothing is known of her groups", bea, "exec", true)
-	p.saved(`{"rules":[{"src":["group:Everybody@` + c.domain + `"],"dst":["machine:db1"],"allow":["files"]}]}`)
+	p := newPolicyCheck(t, c.db, c.team, c.owner)
+	allow := `{"rules":[{"src":["group:Builders@` + c.domain + `"],"dst":["machine:db1"],"allow":["files"]}]}`
+	p.saved(allow)
+	p.may("in the group", ada, "files", true)
+	c.says("ada", leftOut, nil)
+	p.may("an allow of an older group", ada, "files", false)
 	p.may("an allow", bea, "files", false)
-	p.may("an allow", ada, "files", true)
-	p.saved(`{"rules":[{"src":["role:member"],"dst":["machine:db1"],"allow":["files"]},{"src":["group:Everybody@` + c.domain + `"],"dst":["machine:db1"],"deny":["files"]}]}`)
-
-	// A group had put her in: that is not taken back for groups nobody knows.
-	c.exec(`UPDATE paperboat.team_members SET directory_user_id='grp:'||account_id WHERE team_id=$1 AND account_id=$2`, c.team, bea)
+	p.denyInterns(c.domain)
+	for _, account := range []string{ada, bea} {
+		p.may("a deny", account, "files", false)
+		p.may("a deny", account, "exec", true)
+	}
 	if err := c.syncGroups(c.ctx); err != nil {
 		t.Fatal(err)
 	}
+	c.has(ada, "auditor")
 	c.has(bea, "member")
-	c.exec(`UPDATE paperboat.team_members SET directory_user_id=NULL WHERE team_id=$1 AND account_id=$2`, c.team, bea)
+	// Away is not left out either: nothing changes.
+	c.says("ada", nil, map[string]any{"sub": "somebody else"})
+	p.may("away after that", ada, "files", false)
 	c.is(true, "one notice", `SELECT count(*)=1 FROM paperboat.announcements WHERE audience_kind='user' AND audience_value=$1 AND title LIKE 'Your sign-in provider leaves out%'`, c.owner)
 
-	c.in("bea", []string{"Sales"})
-	p.may("her groups are known now", bea, "files", true)
+	c.in("ada", []string{"IT", "Builders"})
+	p.may("the groups are known again", ada, "files", true)
+	p.saved(allow)
+	p.may("the groups are known again", ada, "files", true)
+}
+
+// Whoever saves a policy with a group at sign-in hears of whom nobody knows the groups yet.
+func TestPostgresPolicyWarnsOfPeopleWhoseGroupsWereNeverRead(t *testing.T) {
+	c := newCompany(t).live()
+	early := map[string]string{}
+	for i := range 7 {
+		who := fmt.Sprintf("p%d", i)
+		c.invite(who + c.x + "@" + c.domain)
+		early[who] = c.in(who, []string{"interns"})
+		c.exec(`UPDATE paperboat.users SET display_name=$2 WHERE id=$1`, early[who], "Person "+who)
+	}
+	p := newPolicyCheck(t, c.db, c.team, c.owner)
+	warned := func(when string, want ...string) {
+		t.Helper()
+		if got := p.view().Warnings; !slices.Equal(got, want) {
+			t.Fatalf("%s: %q, want %q", when, got, want)
+		}
+	}
+	warned("no group is named")
+	c.exec(`UPDATE paperboat.team_oidc_providers SET groups_tested=ARRAY['interns'] WHERE team_id=$1`, c.team)
+	r := teams.PolicySaveRequest{ExpectedVersion: p.view().Version, Policy: `{"rules":[{"src":["group:interns@` + c.domain + `"],"dst":["machine:db1"],"deny":["files"]},{"src":["role:member"],"dst":["machine:db1"],"allow":["exec","files"]}]}`}
+	saved, err := p.s.SavePolicy(c.ctx, c.owner, c.team, r)
+	var unconfirmed *teams.PolicyUnconfirmedError
+	if errors.As(err, &unconfirmed) {
+		r.Confirm = unconfirmed.Confirm
+		saved, err = p.s.SavePolicy(c.ctx, c.owner, c.team, r)
+	}
+	const text = "Not covered until they sign in at your company again: "
+	want := text + "Person p0, Person p1, Person p2, Person p3, Person p4 and 2 more"
+	if err != nil || !slices.Equal(saved.Warnings, []string{want}) {
+		t.Fatalf("saved: %q %v", saved.Warnings, err)
+	}
+	warned("read again", want)
+	p.may("never asked", early["p0"], "files", true)
+	c.in("p0", []string{"interns"})
+	c.in("p1", []string{})
+	p.may("signed in again", early["p0"], "files", false)
+	warned("two signed in again", text+"Person p2, Person p3, Person p4, Person p5, Person p6")
+	// An admin's test asks for groups and counts for them at once.
+	p.may("before the test", c.owner, "files", true)
+	c.person("owner", "owner@"+c.domain)
+	c.issuer.Claims["groups"] = []string{"interns"}
+	if _, err = c.test(); err != nil {
+		t.Fatal(err)
+	}
+	p.may("after the test", c.owner, "files", false)
 }

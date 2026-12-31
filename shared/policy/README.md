@@ -106,8 +106,10 @@ people in the team count. Such a change counts at once, also for open connection
   version) and another group that gets the old name gets none of them. Groups at sign-in have only their name.
 - Groups at sign-in are those of the person's last company sign-in. They stay when that sign-in is disconnected or the team sets up
   another provider, until the person signs in there. If the provider leaves somebody's groups out (Entra ID does for people in
-  very many groups; set it to send only the groups assigned to the application), their last known groups stay, and without any a
-  deny with a group at sign-in in `src` is about them too.
+  very many groups; set it to send only the groups assigned to the application), no allow with a group at sign-in is
+  about them any more, and every deny with one is. A provider that does not answer for a moment changes nothing.
+- Whoever signed in before a group was mapped or named here is in none until they sign in again; saving such a file, the console and
+  `pb policy set` name them.
 - When the provider has the group no more, or the sync is turned off, an allow gives nobody anything and a deny goes on for the
   people who were last in it. The owner and the admins are told, and saving the file names the group until it is taken out.
 - They are told too when nobody is left in a group that a deny is about.
@@ -342,6 +344,8 @@ APIToken {id, name, workspace, created_by ("user:<email>"), created_at, expires_
   the sealed vault holds the key of the team's ENV, and only the ENV password opens it.
 - A new computer set up with a team's token (`POST /v1/machines/setup`, or an install command made with it) belongs to the team, like one moved there in the
   console: only the token of an owner or admin adds one (403 `forbidden`).
+- A machine that its person only shares with the team stays theirs: a team's token does not set it up again or sign in as
+  it. A machine that leaves the team is out of reach of the token's sessions, also of the one that set it up.
 - A `service:` entry of a scope opens exactly that service: a host's or subnet's addresses, or, for a published
   port, that port of its machine and nothing else there.
 - Scoped tokens: a request made with a scoped token (directly, or through a pb session made from

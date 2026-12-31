@@ -1595,9 +1595,11 @@ try {
     await dialog().getByRole("checkbox", { name: "Error tracker" }).click()
     await away.waitFor()
     await shot("add-server-tracker")
+    const asked = p.waitForRequest((r) => r.method() === "POST" && r.url().endsWith("/main-servers/join-codes"))
     await dialog().getByRole("button", { name: "Get install command" }).click()
+    const body = (await asked).postData()
+    expect(body === JSON.stringify({ parts: ["tracker"] }), body)
     await dialog().getByRole("heading", { name: "Run this command on the new server" }).waitFor()
-    expect(JSON.stringify(sentLast().body) === JSON.stringify({ parts: ["tracker"] }), JSON.stringify(sentLast()))
     await shot("add-server-command")
   })
   await step("settings that are one choice are changed in their row, and the regions can be put in order", async () => {

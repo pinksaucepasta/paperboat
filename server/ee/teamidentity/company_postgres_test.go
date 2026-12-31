@@ -620,6 +620,26 @@ func TestPostgresAnAccountTheCompanyMade(t *testing.T) {
 	}
 }
 
+// An account that another company made is not connected while only that company opened it: it would bring its admin into this team.
+func TestPostgresAnotherCompanysAccountWaitsForItsPerson(t *testing.T) {
+	c := newCompany(t).live()
+	email := "bob" + c.x + "@else.test"
+	bob := c.account("company_bob_"+c.x, email, false)
+	c.exec(`UPDATE paperboat.users SET made_by_company='another-team' WHERE id=$1`, bob)
+	c.exec(`UPDATE paperboat.teams SET allow_private_accounts=true WHERE team_id=$1`, c.team)
+	c.member(c.team, bob, "member")
+	c.person("bob", "bob@"+c.domain)
+	var first *AccountFirstError
+	if out, err := c.signIn(bob); !errors.As(err, &first) || first.Email != email {
+		t.Fatalf("with the other company's account open: %+v %v", out, err)
+	}
+	c.is(false, "the account is connected", `SELECT EXISTS(SELECT 1 FROM paperboat.team_company_identities WHERE account_id=$1)`, bob)
+	c.exec(`UPDATE paperboat.users SET made_by_company=NULL,email_verified=true WHERE id=$1`, bob)
+	if out, err := c.signIn(bob); err != nil || out.State != StateSignedIn {
+		t.Fatalf("after bob's own sign-in: %+v %v", out, err)
+	}
+}
+
 // A new app at the same Entra tenant knows everybody by another subject: people connect again, and nobody is locked out.
 func TestPostgresAnotherAppAtTheSameProvider(t *testing.T) {
 	c := newCompany(t).live()
@@ -1089,6 +1109,10 @@ func TestPostgresSAMLConnectionNotices(t *testing.T) {
 	sync(first)
 	mails("set up", "It was done on the SAML setup page. If", 1)
 	if err := c.Service.record(c.ctx, c.owner, c.team, "sso.setup_opened", map[string]any{"intent": "sso"}); err != nil {
+		t.Fatal(err)
+	}
+	admin := c.account("company_admin_"+c.x, "admin@"+c.domain, true)
+	if err := c.Service.record(c.ctx, admin, c.team, "sso.setup_opened", map[string]any{"intent": "domain_verification"}); err != nil {
 		t.Fatal(err)
 	}
 	sync(second)

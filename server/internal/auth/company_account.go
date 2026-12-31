@@ -26,17 +26,18 @@ func companyConnectionTx(ctx context.Context, tx *db.Tx, organization string) (i
 	return id, err
 }
 
-// companyOpensTx refuses an account the connection did not make, unless its person has it open in this browser. The account
+// companyOpensTx refuses an account the connection did not make, unless its person has it open in this browser and it is theirs:
+// one that another connection made waits for their own sign-in, whoever has it open. The account
 // is locked first: a claim that ran while the provider was asked has ended the open session (claimAccountTx).
 func companyOpensTx(ctx context.Context, tx *db.Tx, account, session, connection string) error {
-	var made, open bool
-	if err := tx.QueryRow(ctx, `SELECT $2<>'' AND made_by_company IS NOT DISTINCT FROM $2 FROM users WHERE id=$1 FOR UPDATE`, account, connection).Scan(&made); err != nil {
+	var made, theirs, open bool
+	if err := tx.QueryRow(ctx, `SELECT $2<>'' AND made_by_company IS NOT DISTINCT FROM $2,made_by_company IS NULL FROM users WHERE id=$1 FOR UPDATE`, account, connection).Scan(&made, &theirs); err != nil {
 		return err
 	}
 	if err := tx.QueryRow(ctx, `SELECT EXISTS(SELECT 1 FROM sessions WHERE id=$1 AND user_id=$2 AND revoked_at IS NULL AND expires_at>now())`, session, account).Scan(&open); err != nil {
 		return err
 	}
-	if !made && !open {
+	if !made && !(theirs && open) {
 		return ErrCompanyAccountFirst
 	}
 	return nil

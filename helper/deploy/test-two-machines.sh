@@ -175,8 +175,8 @@ sudo "$lib/pbh" apply
 line tracker >"$work/tracker" 2>&1 || fail "the error tracker was not added: $(cat "$work/tracker")"
 [ "$(sql "select count(*) from paperboat.installation_machines where 'tracker'=any(parts) and 'tracker'<>all(standby) and name='machine-b'")" = 1 ] || fail "the list of servers does not have it"
 there cat "$state/server/internal-ca.crt" >"$work/tracker-ca.crt"
-for _ in $(seq 60); do curl -fsS --max-time 10 --cacert "$work/tracker-ca.crt" --resolve "errors.$domain:443:$(address machine-b)" "https://errors.$domain/api/settings/" -o "$work/settings" 2>/dev/null && break; sleep 5; done
-grep -q '"enableUserRegistration":false' "$work/settings" || fail "the tracker does not answer there: $(cat "$work/settings")"
+for _ in $(seq 60); do curl -fsS --max-time 10 --cacert "$work/tracker-ca.crt" --resolve "errors.$domain:443:$(address machine-b)" "https://errors.$domain/api/settings/" -o "$work/settings" 2>/dev/null && grep -q '"enableUserRegistration":[ ]*false' "$work/settings" && break; sleep 5; done
+grep -q '"enableUserRegistration":[ ]*false' "$work/settings" || fail "the tracker does not answer there: $(cat "$work/settings")"
 there "$lib/pbh" admin link | grep -q "https://errors.$domain/" || fail "no link to sign in to the tracker there"
 sudo grep -q "errors.$domain" "$state/server/env" || fail "the server does not report there"
 sql "delete from paperboat.installation_machines where name='machine-b'" # Remove server

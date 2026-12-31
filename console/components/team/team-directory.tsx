@@ -292,6 +292,8 @@ function Groups({ team, identity, renew }: Props & { renew: () => void }) {
             <Button
               variant="link"
               className="h-auto p-0"
+              disabled={!google && directory.tokens.length > 1}
+              title={!google && directory.tokens.length > 1 ? "Remove a token first" : undefined}
               onClick={() => {
                 setAdmins(undefined)
                 renew()

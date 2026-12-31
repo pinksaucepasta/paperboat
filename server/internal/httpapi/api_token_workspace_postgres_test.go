@@ -541,3 +541,94 @@ func TestATeamTokenSetsUpMachinesInItsTeam(t *testing.T) {
 		t.Errorf("the refused setup left %d machines: %v", left, err)
 	}
 }
+
+// A machine that its person only shares with the team stays theirs: the team's token does not set it up again or sign in as
+// it. One that left the team is out of reach of the session that set it up.
+func TestATeamTokenManagesOnlyTheTeamsOwnMachine(t *testing.T) {
+	w := newCredentialWorld(t)
+	f, team := w.f, w.f.teams[0]
+	var key string
+	if err := f.store.SQL().QueryRowContext(t.Context(), `SELECT public_identity_key FROM user_machines WHERE id=$1`, w.laptop).Scan(&key); err != nil {
+		t.Fatal(err)
+	}
+	f.exec(t, `INSERT INTO team_resource_bindings(team_id,resource_kind,resource_id,owner_account) VALUES($1,'machine',$2,$3)`, team, w.laptop, f.user)
+	setup := func(bearer, alias, key string) (int, string) {
+		status, code, _ := f.do(t, http.MethodPost, "/v1/machines/setup", bearer, `{"alias":"`+alias+`","alias_explicit":true,"platform":"linux","architecture":"amd64","workspace_root":"/workspace","public_identity_key":"`+key+`","runtime_versions":{"pb":"test"}}`)
+		return status, code
+	}
+	o := w.origin(bySession)
+	if status, code := setup(o.bearer, "renamed", key); status != http.StatusForbidden || code != "workspace_unavailable" {
+		t.Errorf("sets up its person's shared laptop again = %d %s", status, code)
+	}
+	if status, code, _ := f.do(t, http.MethodPost, "/v1/machines/"+w.laptop+"/machine-installations", o.bearer, `{"verifier":"verifier-`+uuid.NewString()+`","public_identity_key":"`+key+`","installation_generation":1}`); status != http.StatusNotFound && status != http.StatusConflict {
+		t.Errorf("installation of the shared laptop = %d %s", status, code)
+	}
+	// This one asks for a proof of the machine's key first, so the check is called itself.
+	pinned := workspace.WithPin(auth.WithAPIToken(t.Context(), o.id), workspace.Scope{ID: team, TeamID: team})
+	r := httptest.NewRequestWithContext(pinned, http.MethodPost, "/v1/machines/x/control-credentials", nil)
+	r.SetPathValue("machine_id", w.laptop)
+	devices := auth.NewDeviceService(f.store, audit.NewWriter(f.store), config.Default().CLIAuth, []string{"test-key"})
+	if !holdToCredential(httptest.NewRecorder(), r, f.user, devices, w.laptop) || r.PathValue("machine_id") == w.laptop {
+		t.Error("a session of a team's token gets control credentials of the shared laptop")
+	}
+	// Its connections need its own certificate, whichever machine it runs on.
+	r = httptest.NewRequestWithContext(pinned, http.MethodGet, "/v1/endpoints/x/certificates/1", nil)
+	r.SetPathValue("endpoint_id", "cli_own")
+	if !holdToCredential(httptest.NewRecorder(), r, f.user, devices, w.laptop, "cli_own") || r.PathValue("endpoint_id") != "cli_own" {
+		t.Error("a session of a team's token does not see its own certificate")
+	}
+	_, secret, err := f.tokens.Create(t.Context(), f.user, workspace.Scope{ID: team, TeamID: team}, apitokens.CreateInput{Name: "bind"}, "")
+	if err != nil {
+		t.Fatal(err)
+	}
+	w.must(http.MethodPost, "/v1/auth/api-token-sessions", secret, `{"client_label":"bind","device_type":"server","os":"linux","enrolled_machine_id":"`+w.laptop+`"}`)
+	var bound int
+	if err := f.store.SQL().QueryRowContext(t.Context(), `SELECT count(*) FROM cli_client_sessions WHERE user_id=$1 AND user_machine_id=$2`, f.user, w.laptop).Scan(&bound); err != nil || bound != 0 {
+		t.Errorf("%d sessions of a team's token are signed in on the shared laptop: %v", bound, err)
+	}
+
+	serverKey := newMachineKey(t)
+	if status, code := setup(o.bearer, "server", serverKey); status != http.StatusOK {
+		t.Fatalf("setup = %d %s", status, code)
+	}
+	var server string
+	if err := f.store.SQL().QueryRowContext(t.Context(), `SELECT id FROM user_machines WHERE public_identity_key=$1`, serverKey).Scan(&server); err != nil {
+		t.Fatal(err)
+	}
+	f.exec(t, `UPDATE cli_client_sessions SET user_machine_id=$2 WHERE api_token_id=$1`, o.id, server)
+	rename := func() int {
+		status, _, _ := f.do(t, http.MethodPatch, "/v1/machines/"+server, o.bearer, `{"alias":"mine"}`)
+		return status
+	}
+	if status := rename(); status != http.StatusOK {
+		t.Fatalf("renames the team's own machine = %d", status)
+	}
+	f.exec(t, `UPDATE user_machines SET owner_team_id=NULL WHERE id=$1`, server)
+	f.exec(t, `UPDATE team_resource_bindings SET active=false WHERE resource_id=$1`, server)
+	if status := rename(); status != http.StatusNotFound {
+		t.Errorf("renames a machine that left the team = %d", status)
+	}
+}
+
+// Setup runs again after a serialization failure, with the name that was asked for: "worker" is free in the team although the
+// person has a worker of their own.
+func TestASetupThatRunsAgainKeepsTheNameAskedFor(t *testing.T) {
+	w := newCredentialWorld(t)
+	suffix := strings.ReplaceAll(uuid.NewString(), "-", "")
+	w.f.exec(t, `UPDATE user_machines SET alias='worker' WHERE id=$1`, w.laptop)
+	w.f.exec(t, `CREATE SEQUENCE setup_again_`+suffix)
+	w.f.exec(t, `CREATE FUNCTION setup_again_`+suffix+`() RETURNS trigger LANGUAGE plpgsql AS $$ BEGIN
+ IF NEW.owner_user_id='`+w.f.user+`' AND nextval('paperboat.setup_again_`+suffix+`')=1 THEN RAISE EXCEPTION 'again' USING ERRCODE='40001'; END IF; RETURN NEW; END $$`)
+	w.f.exec(t, `CREATE TRIGGER setup_again_`+suffix+` BEFORE INSERT ON control_environments FOR EACH ROW EXECUTE FUNCTION setup_again_`+suffix+`()`)
+	t.Cleanup(func() {
+		_, _ = w.f.store.SQL().Exec(`DROP FUNCTION IF EXISTS setup_again_` + suffix + `() CASCADE`)
+		_, _ = w.f.store.SQL().Exec(`DROP SEQUENCE IF EXISTS setup_again_` + suffix)
+	})
+	key := newMachineKey(t)
+	w.must(http.MethodPost, "/v1/machines/setup", w.origin(bySession).bearer, `{"alias":"worker","alias_explicit":true,"platform":"linux","architecture":"amd64","workspace_root":"/workspace","public_identity_key":"`+key+`","runtime_versions":{"pb":"test"}}`)
+	var alias string
+	var runs int
+	if err := w.f.store.SQL().QueryRowContext(t.Context(), `SELECT alias,(SELECT last_value FROM setup_again_`+suffix+`) FROM user_machines WHERE public_identity_key=$1`, key).Scan(&alias, &runs); err != nil || alias != "worker" || runs != 2 {
+		t.Errorf("named %q after %d runs: %v", alias, runs, err)
+	}
+}

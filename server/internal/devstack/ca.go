@@ -17,6 +17,8 @@ import (
 	"net"
 	"os"
 	"path/filepath"
+	"slices"
+	"strings"
 	"time"
 
 	"github.com/pinksaucepasta/paperboat/server/internal/tunnelcert"
@@ -58,6 +60,10 @@ func OpenCA(directory, domain string) (*CA, error) {
 	certificate, err := x509.ParseCertificate(certificateBlock.Bytes)
 	if err != nil {
 		return nil, fmt.Errorf("read %s: %w", path, err)
+	}
+	if !slices.Contains(certificate.PermittedDNSDomains, domain) {
+		return nil, fmt.Errorf("%s was made for %s, not for %s: delete %s, then start again and trust the new certificate",
+			path, strings.Join(certificate.PermittedDNSDomains, ", "), domain, directory)
 	}
 	key, err := x509.ParseECPrivateKey(keyBlock.Bytes)
 	if err != nil {
