@@ -872,6 +872,7 @@ builder
 buildinfo
 built
 built-in
+bun
 bundle
 bundle-max-bytes
 bundle_created
@@ -1548,6 +1549,7 @@ continue
 contract
 control
 control-plane
+control_ca
 control_ca_file
 control_config_credentials
 control_config_repository_access_operations
@@ -1889,6 +1891,9 @@ detect
 detected
 detection
 determine
+dev
+dev-code
+dev-reset
 development
 device
 device_code
@@ -1913,6 +1918,7 @@ device_type_override
 devicedetect
 devices
 devicetype
+devstack
 diagnose
 diagnostic
 diagnostic_bundle
@@ -3778,6 +3784,7 @@ lazy_registration_denied
 lazy_runtime
 lazyaccess
 lazyre
+lead
 leading
 leads
 leaf
@@ -4858,6 +4865,7 @@ once
 one
 one-label
 one-shot
+one-time
 one_label_wildcard
 one_time
 ones
@@ -5152,6 +5160,7 @@ panic
 panic_recovery
 panicked
 paperboat
+paperboat-dev
 paperboat-managed
 paperboat-server
 paperboat-tuf
@@ -5168,6 +5177,8 @@ paperboat_checkout_operation
 paperboat_config
 paperboat_database_dsn
 paperboat_database_dsn_file
+paperboat_dev_database
+paperboat_dev_domain
 paperboat_diagnostic_persistence_available
 paperboat_diagnostic_queue_dropped_total_snapshot
 paperboat_diagnostic_records_dropped_total_snapshot
@@ -9089,6 +9100,7 @@ wrote
 ws
 wsarecv
 wsasend
+wsl
 wss
 x509
 xclip
