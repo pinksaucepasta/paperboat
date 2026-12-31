@@ -57,7 +57,7 @@ type relayAuthority struct {
 	factory      magicsock.DERPCarrierFactory
 	controlPeers []key.NodePublic
 	nodes        map[tailcfg.DERPRegionID]RegionalNode
-	home         tailcfg.DERPRegionID // the last home relay reported (reportedHomeLocked)
+	home         tailcfg.DERPRegionID // the last home relay reported (reportedHomeLocked), at first the one of the pb before (restoreRelays)
 	// listed is the last relay each region was listed with. magicsock builds a region's carrier lazily and keeps
 	// it while the region is unchanged, so a carrier built while its relay was momentarily missing from nodes
 	// took an empty relay (no address, no pin) for good (a test Mac 2026-11-05). Written by setRelayNodesLocked.
@@ -374,6 +374,9 @@ func (a *Authority) configureRegionalRelays(config *tls.Config, only string) ([]
 	}
 	a.setRelayNodesLocked(selected)
 	a.relay.updateUsagePeersLocked(a.installedPeersLocked())
+	if i := slices.IndexFunc(regions, func(r *tailcfg.DERPRegion) bool { return r.RegionID == a.relay.home }); i > 0 && !selected[a.relay.home].Partial {
+		regions[0], regions[i] = regions[i], regions[0]
+	}
 	a.relay.node = RegionalNode{}
 	if len(regions) != 0 {
 		a.relay.node = selected[regions[0].RegionID]

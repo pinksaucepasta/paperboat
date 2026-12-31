@@ -110,18 +110,25 @@ func relayScores(probed []string, rtts map[string]time.Duration) string {
 
 // homeFor is the relay to publish first (the home) among nodes: this machine's preferred relay while its probes are
 // fresh and it is listed, otherwise fallback (the per-pair selection), or the first one that carries every connection when that does not.
+// A listener has no pair to select for (no fallback): it stays on its home while that is listed. The list's order goes by load, so its
+// first relay changes by itself, and during an update the two pb processes of a machine would be homed on different relays.
 func (a *Authority) homeFor(nodes []RegionalNode, fallback string) string {
 	if a == nil {
 		return fallback
+	}
+	a.relay.mu.Lock()
+	home, preferred, at := a.relay.home, a.relay.probes.preferred, a.relay.probes.at
+	a.relay.mu.Unlock()
+	if fallback == "" {
+		if i := slices.IndexFunc(nodes, func(n RegionalNode) bool { return regionalID(n.NodeID) == home }); i >= 0 {
+			fallback = nodes[i].NodeID
+		}
 	}
 	if slices.ContainsFunc(nodes, func(n RegionalNode) bool { return n.Partial && (n.NodeID == fallback || fallback == "") }) {
 		if i := slices.IndexFunc(nodes, func(n RegionalNode) bool { return !n.Partial }); i >= 0 {
 			fallback = nodes[i].NodeID
 		}
 	}
-	a.relay.mu.Lock()
-	preferred, at := a.relay.probes.preferred, a.relay.probes.at
-	a.relay.mu.Unlock()
 	if preferred == "" || time.Since(at) > HomeRelayMaxAge {
 		return fallback
 	}

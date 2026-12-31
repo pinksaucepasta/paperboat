@@ -119,6 +119,7 @@ type Authority struct {
 	renewalFailing atomic.Bool
 	// savedRelays is the digest of the relay state last persisted (relay_restore.go); refreshes are serialized.
 	savedRelays  [32]byte
+	savedHome    string // the home relay in that file (saveHome); the same goroutine's
 	mu           sync.Mutex
 	updateMu     sync.Mutex // custody I/O must never hold the expiry/lifecycle lock
 	options      AuthorityOptions
