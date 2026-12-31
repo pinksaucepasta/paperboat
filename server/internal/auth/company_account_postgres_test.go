@@ -247,6 +247,9 @@ func TestPostgresAClaimedAccountEndsEarlierAccess(t *testing.T) {
 	exec(`INSERT INTO paperboat.team_invitations(invitation_id,team_id,recipient_email,created_by,expires_at,role) VALUES('invitation_'||$1,$1,'guest@example.test',$2,now()+interval '1 day','member')`, team, id)
 	exec(`INSERT INTO paperboat.session_recordings(id,team_id,machine_id,machine_name,session_id,trigger,key_generation,started_at) VALUES($1,'personal:'||$2,$3,'m','session_'||$1,'rule',1,now())`, recording, id, machine)
 	exec(`INSERT INTO paperboat.recording_shares(id,recording_id,machine_id,created_by,audience,secret_sealed,key_sealed) VALUES('rsh_'||substr(md5($1),1,22),$1,$2,$3,'public',decode(repeat('00',80),'hex'),decode(repeat('00',60),'hex'))`, recording, machine, id)
+	exec(`INSERT INTO paperboat.selfhost_join_tokens(id,token_hash,scope_kind,scope_id,region,slug,name,created_by,expires_at) VALUES('join_'||$1,sha256(convert_to($1,'UTF8')),'account',$2,'eu','s'||$1,'server',$2,now()+interval '1 hour')`, x, id)
+	exec(`INSERT INTO paperboat.selfhost_servers(server_id,scope_kind,scope_id,region,slug,name,address) VALUES('server_'||$1,'account',$2,'eu','s'||$1,'server','192.0.2.10')`, x, id)
+	exec(`INSERT INTO paperboat.selfhost_share_codes(code_hash,server_id,scope_kind,scope_id,created_by,expires_at) VALUES(sha256(convert_to($1,'UTF8')),'server_'||$1,'account',$2,$2,now()+interval '1 hour')`, x, id)
 
 	ways := map[string]string{
 		"browser":        `SELECT count(*) FROM paperboat.sessions WHERE user_id=$1 AND revoked_at IS NULL`,
@@ -261,6 +264,8 @@ func TestPostgresAClaimedAccountEndsEarlierAccess(t *testing.T) {
 		"agent":          `SELECT count(*) FROM paperboat.mcp_authorizations WHERE user_id=$1 AND revoked_at IS NULL`,
 		"access key":     `SELECT count(*) FROM paperboat.access_keys WHERE created_by=$1`,
 		"invitation":     `SELECT count(*) FROM paperboat.team_invitations WHERE created_by=$1 AND accepted_at IS NULL AND cancelled_at IS NULL`,
+		"server code":    `SELECT count(*) FROM paperboat.selfhost_join_tokens WHERE created_by=$1`,
+		"share code":     `SELECT count(*) FROM paperboat.selfhost_share_codes WHERE created_by=$1`,
 		"recording link": `SELECT count(*) FROM paperboat.recording_shares WHERE created_by=$1`,
 	}
 	count := func(what, q string, want int) {

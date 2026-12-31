@@ -158,6 +158,7 @@ function ConfirmEmail({ email, code }: { email: string; code: string }) {
       >
         Sign in
       </Button>
+      <p className="text-sm text-white/75">Only your company’s page opens? Contact support.</p>
     </div>
   )
 }

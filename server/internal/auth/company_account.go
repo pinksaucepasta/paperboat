@@ -44,7 +44,7 @@ func companyOpensTx(ctx context.Context, tx *db.Tx, account, open, connection st
 // claimAccountTx makes a company's account the person's own after they proved the mailbox. Until then others may have used it:
 // what still lets them in ends: browsers, pb and phone logins (whose SSH, E2EE and network keys end by trigger, and with them
 // a phone's notices), API tokens and access keys, a team's too because they act as this person, recipes, agents, open
-// invitations and shared recordings. Nothing the account holds is deleted. No machine of its own can be left behind
+// invitations, shared recordings and codes that add or share a server. Nothing the account holds is deleted. No machine of its own can be left behind
 // (emailpolicy.ConfirmedTx), and a team's machines stay connected with credentials of their own.
 func claimAccountTx(ctx context.Context, tx *db.Tx, account string) error {
 	tag, err := tx.Exec(ctx, `UPDATE users SET made_by_company=NULL WHERE id=$1 AND made_by_company IS NOT NULL`, account)
@@ -65,6 +65,8 @@ func claimAccountTx(ctx context.Context, tx *db.Tx, account string) error {
 		`DELETE FROM access_keys WHERE created_by=$1`,
 		`UPDATE team_invitations SET cancelled_at=now() WHERE created_by=$1 AND directory_user_id IS NULL AND accepted_at IS NULL AND cancelled_at IS NULL`,
 		`DELETE FROM recording_shares WHERE created_by=$1`,
+		`DELETE FROM selfhost_join_tokens WHERE created_by=$1 AND used_at IS NULL`,
+		`DELETE FROM selfhost_share_codes WHERE created_by=$1`,
 		`UPDATE mcp_authorizations SET revoked_at=now() WHERE user_id=$1 AND revoked_at IS NULL`,
 	} {
 		if _, err = tx.Exec(ctx, end, account); err != nil {

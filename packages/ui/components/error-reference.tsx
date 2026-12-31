@@ -43,7 +43,7 @@ export function ErrorMessage({ error, message }: { error: unknown; message?: str
     return (
       <span className="flex flex-wrap items-center gap-x-3 gap-y-2">
         <span className="min-w-0">{error.message}</span>
-        <Button variant="outline" onClick={() => window.location.assign(confirmEmailPath(here()))}>
+        <Button type="button" variant="outline" onClick={() => window.location.assign(confirmEmailPath(here()))}>
           Sign in
         </Button>
       </span>
