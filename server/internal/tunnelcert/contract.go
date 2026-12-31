@@ -38,9 +38,11 @@ var (
 	// ErrWorkspaceCertificatePending: the workspace domain has no (newer)
 	// wildcard certificate yet; the hostname retries after it is issued.
 	ErrWorkspaceCertificatePending = fmt.Errorf("%w: the workspace domain's certificate is not issued yet", ErrCertificateNotReady)
-	ErrDistributionUnavailable     = errors.New("certificate distribution is unavailable")
-	ErrGenerationConflict          = errors.New("certificate domain generation is stale")
-	ErrCertificateRevoked          = errors.New("certificate is revoked")
+	// ErrLeafBudget: our own limit of new certificates a minute for one domain is used up, not the issuer's.
+	ErrLeafBudget              = fmt.Errorf("%w: this domain's new certificates for this minute are used up", ErrCertificateNotReady)
+	ErrDistributionUnavailable = errors.New("certificate distribution is unavailable")
+	ErrGenerationConflict      = errors.New("certificate domain generation is stale")
+	ErrCertificateRevoked      = errors.New("certificate is revoked")
 )
 
 type Strategy string

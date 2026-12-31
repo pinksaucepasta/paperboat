@@ -925,19 +925,40 @@ func (h *DistributionHub) startOnDemand(parent context.Context, identity Distrib
 	h.flights[key] = flight
 	go func() {
 		defer safego.Report()
-		select {
-		case h.turns <- struct{}{}:
-			flight.err = h.issueOnDemand(context.WithoutCancel(parent), identity, hostname)
-			<-h.turns
-		case <-h.closedCh:
-			flight.err = ErrCertificateNotReady
-		}
+		flight.err = h.runOnDemand(context.WithoutCancel(parent), identity, hostname)
 		h.flightsMu.Lock()
 		delete(h.flights, key)
 		h.flightsMu.Unlock()
 		close(flight.done)
 	}()
 	return flight
+}
+
+// runOnDemand issues when it has a turn. A domain past its own limit (ErrLeafBudget) waits for the next minute without a
+// turn, so other domains go on, for at most onDemandIssueTimeout; then the edge's next request starts over.
+func (h *DistributionHub) runOnDemand(ctx context.Context, identity DistributionNodeIdentity, hostname string) error {
+	giveUp := time.Now().Add(onDemandIssueTimeout)
+	for {
+		select {
+		case h.turns <- struct{}{}:
+		case <-h.closedCh:
+			return ErrCertificateNotReady
+		}
+		err := h.issueOnDemand(ctx, identity, hostname)
+		<-h.turns
+		now := time.Now()
+		next := now.Truncate(time.Minute).Add(time.Minute)
+		if !errors.Is(err, ErrLeafBudget) || next.After(giveUp) {
+			return err
+		}
+		timer := onDemandBackoffTimer(next.Sub(now))
+		select {
+		case <-timer.C:
+		case <-h.closedCh:
+			timer.Stop()
+			return ErrCertificateNotReady
+		}
+	}
 }
 
 func (h *DistributionHub) issueOnDemand(parent context.Context, identity DistributionNodeIdentity, hostname string) error {
