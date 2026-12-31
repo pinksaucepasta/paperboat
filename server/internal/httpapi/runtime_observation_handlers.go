@@ -39,7 +39,7 @@ type terminalJoinRepository interface {
 }
 
 type terminalStateRepository interface {
-	RecordTerminalStates(context.Context, string, string, []usermachines.TerminalStateObservation) ([]usermachines.TerminalSessionOrder, error)
+	RecordTerminalStates(context.Context, string, string, bool, []usermachines.TerminalStateObservation) ([]usermachines.TerminalSessionOrder, error)
 }
 
 type runtimeIdentityVerifier interface {
@@ -153,6 +153,8 @@ func runtimeObservation(repo runtimeObservationRepository, identities runtimeIde
 			} `json:"runtime_diagnostics"`
 			Update           *usermachines.UpdateObservation         `json:"update,omitempty"`
 			TerminalSessions []usermachines.TerminalStateObservation `json:"terminal_sessions,omitempty"`
+			// TerminalsPartial: the machine could not list every terminal, so one that is missing is not gone.
+			TerminalsPartial bool `json:"terminal_sessions_partial,omitempty"`
 			// Offline is the machine's goodbye (`pb daemon stop`): it goes offline now, not after OfflineAfter.
 			Offline bool `json:"offline,omitempty"`
 		}
@@ -339,7 +341,7 @@ func runtimeObservation(repo runtimeObservationRepository, identities runtimeIde
 		var terminalOrders []usermachines.TerminalSessionOrder
 		if req.TerminalSessions != nil {
 			var err error
-			terminalOrders, err = recordTerminalStates(r.Context(), terminalStates, req.EnvironmentID, req.ResourceID, req.TerminalSessions)
+			terminalOrders, err = recordTerminalStates(r.Context(), terminalStates, req.EnvironmentID, req.ResourceID, req.TerminalsPartial, req.TerminalSessions)
 			switch {
 			case errors.Is(err, usermachines.ErrTerminalStatesInvalid):
 				auxiliaryRejections = append(auxiliaryRejections, runtimeAuxiliaryRejection{Observation: "terminal_sessions", Code: "terminal_sessions_invalid"})
@@ -459,9 +461,9 @@ func normalizeStatusTimestamps(statusUpdated, sampledAt, serverNow time.Time) (t
 	return statusUpdated, observed, true
 }
 
-func recordTerminalStates(ctx context.Context, repo terminalStateRepository, environment, machine string, in []usermachines.TerminalStateObservation) ([]usermachines.TerminalSessionOrder, error) {
+func recordTerminalStates(ctx context.Context, repo terminalStateRepository, environment, machine string, partial bool, in []usermachines.TerminalStateObservation) ([]usermachines.TerminalSessionOrder, error) {
 	if repo == nil {
 		return nil, errors.New("terminal session state storage is unavailable")
 	}
-	return repo.RecordTerminalStates(ctx, environment, machine, in)
+	return repo.RecordTerminalStates(ctx, environment, machine, partial, in)
 }

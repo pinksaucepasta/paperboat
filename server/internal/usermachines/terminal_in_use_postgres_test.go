@@ -43,7 +43,7 @@ VALUES($1,$2,$1,'linux','amd64','/workspace','online','occupied',false,ARRAY['te
 			}
 			states = append(states, TerminalStateObservation{ID: id(name), State: state, InUse: slices.Contains(inUse, name)})
 		}
-		if _, err := f.service.RecordTerminalStates(f.ctx, "env_"+f.suffix, f.machine, states); err != nil {
+		if _, err := f.service.RecordTerminalStates(f.ctx, "env_"+f.suffix, f.machine, false, states); err != nil {
 			t.Fatal(err)
 		}
 	}
