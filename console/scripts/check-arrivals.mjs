@@ -1,4 +1,4 @@
-// A one-time link and the way back from a provider, completed; and an unsaved policy that outlives the reload a new release
+// A click before the page's code runs; a one-time link and the way back from a provider, completed; and an unsaved policy that outlives the reload a new release
 // needs. Against scripts/pages-stub.mjs, like check-selfhost-words.mjs:
 //   ORIGIN=<console on the stub> PW_CHROMIUM=<chromium> [PW_MODULE=<playwright-core index.mjs>] node scripts/check-arrivals.mjs
 const { chromium } = await import(process.env.PW_MODULE ?? "playwright-core")
@@ -36,6 +36,44 @@ async function step(name, run) {
   await context.close()
 }
 const same = (sent, wanted) => expect(JSON.stringify(sent) === JSON.stringify(wanted), `sent ${JSON.stringify(sent)}`)
+
+await step(
+  "before the page's code runs no button takes a click or the keyboard, and Search works right after",
+  async (page) => {
+    let run
+    const held = new Promise((done) => (run = done))
+    await page.route(/\/_next\/static\/.*\.js/, async (route) => {
+      await held
+      await route.continue()
+    })
+    await page.goto(`${origin}/`, { waitUntil: "commit" })
+    const search = page.getByRole("button", { name: "Search", exact: true }).filter({ visible: true }).first()
+    await search.waitFor()
+    expect(await page.locator("[data-waiting]").count(), "the page's code ran: nothing was tried early")
+    const box = await search.boundingBox()
+    const [x, y] = [box.x + box.width / 2, box.y + box.height / 2]
+    const under = await page.evaluate(([x, y]) => Boolean(document.elementFromPoint(x, y)?.closest("button")), [x, y])
+    expect(!under, "Search takes a click that nothing answers")
+    await search.focus()
+    expect(await page.evaluate(() => document.activeElement?.tagName !== "BUTTON"), "Search takes the keyboard")
+    const links = new Set()
+    for (let i = 0; i < 40; i++) {
+      await page.keyboard.press("Tab")
+      const on = await page.evaluate(() => [
+        document.activeElement?.tagName,
+        document.activeElement?.getAttribute("href"),
+      ])
+      expect(on[0] !== "BUTTON", "Tab stops at a button that does not work yet")
+      if (on[1]) links.add(on[1])
+    }
+    expect(links.has("/terminals") && links.has("/tunnels"), `Tab reaches the links: ${[...links]}`)
+    run()
+    await page.locator("[data-waiting]").waitFor({ state: "detached" })
+    await search.focus()
+    await page.keyboard.press("Enter")
+    await page.getByPlaceholder("Search or run a command").waitFor()
+  },
+)
 
 await step(
   "a one-time link leaves the address bar, is used by its button only, and opens the console",

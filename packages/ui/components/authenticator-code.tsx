@@ -3,6 +3,9 @@
 import { useEffect, useState } from "react"
 import { CopyRow } from "@/components/copy-button"
 import { Skeleton } from "@/components/ui/skeleton"
+import { orReload } from "@/lib/load-later"
+
+const loadQRCode = orReload(() => import("qrcode"))
 
 /** What an authenticator app needs: a code to scan, and the key to type where it can't; their places until they are made. */
 export function AuthenticatorCode({ secret, uri }: { secret?: string; uri?: string }) {
@@ -10,7 +13,7 @@ export function AuthenticatorCode({ secret, uri }: { secret?: string; uri?: stri
   useEffect(() => {
     if (!uri) return
     // Loaded with the first code shown, not with every page that can show one.
-    import("qrcode")
+    loadQRCode()
       .then((QRCode) => QRCode.toDataURL(uri, { margin: 1, width: 192 }))
       .then(setQr, () => setQr(undefined))
   }, [uri])
