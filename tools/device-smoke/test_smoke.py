@@ -906,7 +906,7 @@ TLIST=($DEVICES)
 
     def test_release_hop_rows_run_with_two_releases_and_say_what_is_missing_without(self):
         text = (HERE / 'smoke.sh').read_text()
-        body = text[text.index('release_gap() {'):text.index('# F14-06')]
+        body = text[text.index('release_gap() {'):text.index('# An official install updates itself')]
 
         def gap(**env):
             script = body + '\nrelease_gap "fixture missing"'

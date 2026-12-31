@@ -2983,6 +2983,7 @@ goaway
 goes
 going
 gone
+gone_routes
 good
 google
 google_cloud_dns
@@ -3690,6 +3691,7 @@ ip_rules
 ip_rules_unavailable
 ipblocks
 ipc
+iptables
 ipv
 ipv4
 ipv6
@@ -4713,6 +4715,7 @@ network_unavailable
 network_unreachable
 network_waiting
 networkadaptation
+networking
 networkmonitor
 networkrecovery
 networks
@@ -5284,6 +5287,7 @@ panic_recovery
 panicked
 paperboat
 paperboat-dev
+paperboat-dev-services
 paperboat-managed
 paperboat-server
 paperboat-tuf
@@ -8737,6 +8741,7 @@ unknown_user
 unknown_vault
 unless
 unlink
+unload
 unlock
 unlocked
 unmarshal
