@@ -90,6 +90,7 @@ func TestPostgresGroupsAtSignIn(t *testing.T) {
 	// Groups that cannot be read change nothing, and the admins see it until a sign-in works again.
 	c.person("subject-ada", "ada"+c.x+"@"+c.domain)
 	c.issuer.Claims["_claim_names"] = map[string]string{"groups": "src1"}
+	c.issuer.Claims["_claim_sources"] = map[string]any{"src1": map[string]string{"endpoint": "https://graph.example.test"}}
 	if _, err = c.signIn(""); err != nil {
 		t.Fatal(err)
 	}

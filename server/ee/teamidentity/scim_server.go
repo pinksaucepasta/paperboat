@@ -98,6 +98,7 @@ func (s *Service) SCIMHandler(limits SCIMLimits) (http.Handler, error) {
 			return
 		}
 		if err != nil {
+			//paperboat:allow-source-policy sensitive-log owner=teamidentity reason=fixed-text-and-database-error-only
 			slog.ErrorContext(r.Context(), "a SCIM token was not checked", "error", err)
 			writeSCIMError(w, http.StatusServiceUnavailable, "The token cannot be checked right now. Try again.")
 			return

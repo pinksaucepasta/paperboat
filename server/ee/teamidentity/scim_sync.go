@@ -281,7 +281,7 @@ func (s *Service) admitSCIM(ctx context.Context, team string) error {
 
 func (s *Service) admitTx(ctx context.Context, tx *db.Tx, team string, p scimPerson) (bool, error) {
 	if !p.member && !p.direct {
-		return teams.HoldDirectoryInvitationTx(ctx, tx, team, p.email, p.role, p.id, s.invitationLifetime)
+		return teams.HoldDirectoryInvitationTx(ctx, tx, team, p.email, p.role, p.id, s.invitationLifetime, s.mail)
 	}
 	did, err := teams.ProvisionMemberTx(ctx, tx, team, p.account, p.role, p.id, "")
 	if err != nil || !did {

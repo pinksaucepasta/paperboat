@@ -15,7 +15,7 @@ func TestPostgresOnlyTheOwnerMapsAGroupToAdmin(t *testing.T) {
 	f.connected(boss, "boss@"+f.domain)
 	f.exec(`INSERT INTO paperboat.team_members(team_id,account_id,membership_generation,role,active) VALUES($1,$2,1,'admin',true)`, f.team, admin)
 	bossID := f.user("boss@" + f.domain)
-	group := f.want(201, "POST", "/Groups", `{"displayName":"IT","members":[{"value":"`+bossID+`"}]}`)["id"].(string)
+	group := f.want(201, "POST", "/Groups", `{"schemas":["urn:ietf:params:scim:schemas:core:2.0:Group"],"displayName":"IT","members":[{"value":"`+bossID+`"}]}`)["id"].(string)
 	as := func(account, role string) error {
 		_, err := f.s.UpdateDirectory(ctx, account, f.team, DirectorySettings{GroupRoles: map[string]string{group: role}})
 		return err

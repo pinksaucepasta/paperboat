@@ -10,17 +10,32 @@ import (
 const olderSCIM = "urn:scim:schemas:core:1.0"
 
 // standardSCIM rewrites the body of a provider that writes the shapes before SCIM 2.0, which OneLogin's documentation shows,
-// into the ones the library reads. Any other body stays as it is.
+// into the ones the library reads. authentik patches a group with the whole of it, "schemas" too, which the library takes for
+// an attribute it does not know. Any other body stays as it is.
 func standardSCIM(method, path string, body []byte) []byte {
 	var in map[string]any
-	if !bytes.Contains(body, []byte(olderSCIM)) || json.Unmarshal(body, &in) != nil {
+	if !bytes.Contains(body, []byte(olderSCIM)) && method != http.MethodPatch || json.Unmarshal(body, &in) != nil {
 		return body
 	}
 	members, _ := in["members"].([]any)
+	operations, _ := in["Operations"].([]any)
 	switch {
-	case method == http.MethodPatch && in["Operations"] == nil:
+	case operations != nil:
+		found := false
+		for _, item := range operations {
+			operation, _ := item.(map[string]any)
+			value, _ := operation["value"].(map[string]any)
+			if _, there := value["schemas"]; there && operation["path"] == nil {
+				delete(value, "schemas")
+				found = true
+			}
+		}
+		if !found {
+			return body
+		}
+	case method == http.MethodPatch && members != nil && bytes.Contains(body, []byte(olderSCIM)):
 		// Members to add, and those to remove with a word of their own.
-		operations := []any{}
+		operations = []any{}
 		for _, item := range members {
 			member, _ := item.(map[string]any)
 			op := "add"

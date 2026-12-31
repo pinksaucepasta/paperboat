@@ -8,6 +8,7 @@ import (
 	"github.com/google/uuid"
 	"github.com/jackc/pgx/v5"
 	"github.com/pinksaucepasta/paperboat/server/internal/audit"
+	"github.com/pinksaucepasta/paperboat/server/internal/config"
 	"github.com/pinksaucepasta/paperboat/server/internal/db"
 )
 
@@ -134,7 +135,9 @@ func UnlinkDirectoryTx(ctx context.Context, tx *db.Tx, team string) error {
 // a domain the team verified. The invitation has the normal lifetime (lifetimeSeconds); every directory reconcile
 // (each event and daily) renews it and moves its role with the group mapping while the user stays in the directory. In
 // a verified domain it turns into membership at their first sign-in with that email; anyone else accepts or declines it.
-func HoldDirectoryInvitationTx(ctx context.Context, tx *db.Tx, team, email, role, directoryUser string, lifetimeSeconds int64) (bool, error) {
+// Somebody who has an account with that email gets the usual invitation mail and finds it in the console's bell; a whole
+// company without accounts gets no mail.
+func HoldDirectoryInvitationTx(ctx context.Context, tx *db.Tx, team, email, role, directoryUser string, lifetimeSeconds int64, mail config.TransactionalMail) (bool, error) {
 	var previous string
 	err := tx.QueryRow(ctx, `WITH held AS (SELECT invitation_id,role FROM team_invitations WHERE team_id=$1 AND directory_user_id=$2
  AND accepted_at IS NULL AND cancelled_at IS NULL ORDER BY created_at LIMIT 1 FOR UPDATE)
@@ -149,12 +152,22 @@ func HoldDirectoryInvitationTx(ctx context.Context, tx *db.Tx, team, email, role
 	if !errors.Is(err, pgx.ErrNoRows) {
 		return false, err
 	}
+	id := "inv_" + uuid.NewString()
 	tag, err := tx.Exec(ctx, `INSERT INTO team_invitations(invitation_id,team_id,recipient_email,created_by,expires_at,role,directory_user_id)
  SELECT $1,t.team_id,$3,t.owner_account,now()+$6*interval '1 second',$4,$5 FROM teams t WHERE t.team_id=$2 AND t.deleted_at IS NULL
  AND NOT EXISTS(SELECT 1 FROM team_invitations i WHERE i.team_id=$2 AND i.recipient_email=$3 AND i.accepted_at IS NULL AND i.cancelled_at IS NULL)`,
-		"inv_"+uuid.NewString(), team, email, role, directoryUser, lifetimeSeconds)
+		id, team, email, role, directoryUser, lifetimeSeconds)
 	if err != nil || tag.RowsAffected() == 0 {
 		return false, err
+	}
+	var known bool
+	if err = tx.QueryRow(ctx, `SELECT EXISTS(SELECT 1 FROM users WHERE status='active' AND email_verified AND paperboat.canonical_email_address(primary_email)=paperboat.canonical_email_address($1))`, email).Scan(&known); err != nil {
+		return false, err
+	}
+	if known {
+		if _, err = (&Service{mail: mail}).enqueueInvitation(ctx, tx, id, false); err != nil {
+			return false, err
+		}
 	}
 	return true, directoryAudit(ctx, tx, "", team, "directory.member_invited", map[string]any{"role": role})
 }

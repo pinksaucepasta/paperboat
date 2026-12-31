@@ -130,9 +130,9 @@ func TestPostgresSCIMSomebodyListedTwice(t *testing.T) {
 	f := newSCIMFixture(t, testStore(t), "twice")
 	email := "ann@" + f.domain
 	f.connected("ann"+f.x, email)
-	f.want(201, "POST", "/Users", fmt.Sprintf(`{"userName":"ann-a","emails":[{"value":%q}],"active":true}`, email))
-	second := f.want(201, "POST", "/Users", fmt.Sprintf(`{"userName":"ann-b","emails":[{"value":%q}],"active":true}`, email))["id"].(string)
-	group := f.want(201, "POST", "/Groups", `{"displayName":"Auditors","members":[{"value":"`+second+`"}]}`)["id"].(string)
+	f.want(201, "POST", "/Users", fmt.Sprintf(`{"schemas":["urn:ietf:params:scim:schemas:core:2.0:User"],"userName":"ann-a","emails":[{"value":%q}],"active":true}`, email))
+	second := f.want(201, "POST", "/Users", fmt.Sprintf(`{"schemas":["urn:ietf:params:scim:schemas:core:2.0:User"],"userName":"ann-b","emails":[{"value":%q}],"active":true}`, email))["id"].(string)
+	group := f.want(201, "POST", "/Groups", `{"schemas":["urn:ietf:params:scim:schemas:core:2.0:Group"],"displayName":"Auditors","members":[{"value":"`+second+`"}]}`)["id"].(string)
 	before := len(f.seats.calls)
 	f.maps(group, "auditor")
 	f.sync()

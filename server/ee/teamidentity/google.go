@@ -63,12 +63,12 @@ func (s *Service) SaveGoogle(ctx context.Context, account, team, file string) (S
 	if s.google == nil || s.company == nil {
 		return Status{}, ErrNotConfigured
 	}
-	key, err := readGoogleKey(file)
-	if err != nil {
+	// Who may not change the team makes this server ask nobody.
+	if err := s.db.InTx(ctx, func(ctx context.Context, tx *db.Tx) error { return s.mayGoogleTx(ctx, tx, account, team) }); err != nil {
 		return Status{}, err
 	}
-	// Who may not change the team makes this server ask nobody.
-	if err = s.db.InTx(ctx, func(ctx context.Context, tx *db.Tx) error { return s.mayGoogleTx(ctx, tx, account, team) }); err != nil {
+	key, err := readGoogleKey(file)
+	if err != nil {
 		return Status{}, err
 	}
 	domains, err := s.googleDomains(ctx, team)
@@ -150,7 +150,7 @@ func (s *Service) ReadGoogleNow(ctx context.Context, account, team string, confi
 			return ErrSCIMOff
 		}
 		if err == nil && confirm && held > 0 {
-			err = teams.AuditDirectoryChangeTx(ctx, tx, account, team, "directory.removals_confirmed", map[string]any{"people": held})
+			err = teams.AuditDirectoryChangeTx(ctx, tx, account, team, "directory.removals_confirmed", map[string]any{"count": held})
 		}
 		return err
 	})

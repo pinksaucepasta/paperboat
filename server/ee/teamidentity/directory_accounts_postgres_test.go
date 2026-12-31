@@ -110,6 +110,35 @@ func TestPostgresADirectoryInvitationNeedsTheTeamsOwnWord(t *testing.T) {
 	}
 }
 
+// Somebody with an account hears of the invitation without signing in again: by mail once, and in the console's list of
+// invitations, which the bell shows with Accept. Somebody without an account gets no mail.
+func TestPostgresADirectoryInvitationReachesAnAccount(t *testing.T) {
+	f := newSCIMFixture(t, testStore(t), "reaches")
+	ctx := context.Background()
+	t.Cleanup(mailtest.On(t, f.store))
+	account := "scim_here_" + f.x
+	f.person(account, "here@"+f.domain)
+	id := f.user("here@" + f.domain)
+	f.user("nobody@" + f.domain)
+	f.sync()
+	f.exec(`UPDATE paperboat.team_scim SET revision=revision+1 WHERE team_id=$1`, f.team)
+	f.sync()
+	mails := func(to string) int {
+		return f.count(`SELECT count(*) FROM paperboat.transactional_mail_outbox WHERE payload->'to'->>0=$1 AND invitation_id IS NOT NULL`, to+"@"+f.domain)
+	}
+	if here, nobody := mails("here"), mails("nobody"); here != 1 || nobody != 0 {
+		t.Fatalf("invitation mails: %d to the account, %d to nobody's address", here, nobody)
+	}
+	people := teams.NewService(f.store)
+	list, _, err := people.InvitationInventory(ctx, account, "", "", "pending", "", "received", 10, 0)
+	if err != nil || len(list) != 1 || list[0].InvitationID != f.invitation(id) {
+		t.Fatalf("the account's invitations: %+v %v", list, err)
+	}
+	if _, err = people.Accept(ctx, account, list[0].InvitationID, teams.AcceptRequest{OperationID: "op_here_" + f.x}); err != nil || f.role(account) != "member" {
+		t.Fatalf("accepted: %q %v", f.role(account), err)
+	}
+}
+
 // The owner and the admins get a mail when somebody sets up, changes or removes the directory.
 func TestPostgresAdminsHearOfAChangedDirectory(t *testing.T) {
 	f, _ := googleFixture(t)
