@@ -30,6 +30,7 @@ type SharedTerminalParticipant struct {
 	Role         string `json:"role"`
 	Kind         string `json:"kind"` // "member", or "guest" for someone who joined with the code
 	DisplayName  string `json:"display_name,omitempty"`
+	Typing       bool   `json:"typing,omitempty"` // right now
 }
 type TerminalSharingGrant struct {
 	Audience   string `json:"audience"`
@@ -93,7 +94,7 @@ func (s *SharedTerminalSession) Describe(details terminaldetails.Session) {
 	}
 	s.State, s.ParticipantsAvailable = attachedState(s.State, len(*details.Participants)), true
 	for _, p := range *details.Participants {
-		one := SharedTerminalParticipant{AttachmentID: p.AttachmentID, AccountID: p.AccountID, ClientID: p.ClientID, Role: p.Role}
+		one := SharedTerminalParticipant{AttachmentID: p.AttachmentID, AccountID: p.AccountID, ClientID: p.ClientID, Role: p.Role, Typing: p.Typing}
 		if i := slices.IndexFunc(s.People, func(person SharedTerminalParticipant) bool { return person.AccountID == p.AccountID }); i >= 0 {
 			one.Kind, one.DisplayName = s.People[i].Kind, s.People[i].DisplayName
 		}

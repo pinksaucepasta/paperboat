@@ -133,7 +133,7 @@ func terminalDetailsOf(snapshot session.Snapshot, people bool) *terminaldetails.
 	if people {
 		attached := make([]terminaldetails.Participant, 0, len(snapshot.Participants))
 		for _, p := range snapshot.Participants {
-			attached = append(attached, terminaldetails.Participant{AttachmentID: p.AttachmentID, AccountID: p.AccountID, ClientID: p.ClientID, Role: p.Role, ConnectedAt: p.ConnectedAt})
+			attached = append(attached, terminaldetails.Participant{AttachmentID: p.AttachmentID, AccountID: p.AccountID, ClientID: p.ClientID, Role: p.Role, ConnectedAt: p.ConnectedAt, Typing: p.Typing})
 		}
 		out.Participants = &attached
 	}

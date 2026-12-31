@@ -143,6 +143,7 @@ type Participant struct {
 	ClientID     string    `json:"client_id"`
 	Role         string    `json:"role"`
 	ConnectedAt  time.Time `json:"connected_at"`
+	Typing       bool      `json:"typing,omitempty"`
 }
 
 // Grant is the server's answer for one machine: ask it for exactly SessionIDs, or Lists, with Credential. The rest is what a native

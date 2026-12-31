@@ -40,6 +40,7 @@ export type Person = {
   /** An AI agent working for this person (pb mcp): the host marks its attachment ID. */
   agent: boolean
   since: string
+  typing: boolean
   displayName?: string
   guest: boolean
 }
@@ -57,6 +58,7 @@ export function peopleIn(attached: HostParticipant[], session: TerminalSession):
     const existing = byAccount.get(key)
     if (existing) {
       existing.windows++
+      existing.typing ||= !!participant.typing
       if (participant.connected_at < existing.since) existing.since = participant.connected_at
     } else {
       byAccount.set(key, {
@@ -65,6 +67,7 @@ export function peopleIn(attached: HostParticipant[], session: TerminalSession):
         windows: 1,
         agent,
         since: participant.connected_at,
+        typing: !!participant.typing,
         displayName: known?.display_name.trim() || known?.email?.trim() || undefined,
         guest: known?.kind === "guest",
       })
@@ -185,6 +188,7 @@ export function TerminalPeople({
                       {roleLabels[person.role]}
                       {person.guest && " · Guest"}
                       {!person.agent && person.windows > 1 && ` · ${person.windows} windows`}
+                      {person.typing && " · Typing"}
                     </span>
                   </span>
                   {removable && (

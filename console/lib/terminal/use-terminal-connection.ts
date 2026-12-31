@@ -1338,4 +1338,6 @@ export type HostParticipant = {
   client_id: string
   role: "owner" | "viewer" | "interactive"
   connected_at: string
+  /** Typed within the last few seconds, while somebody else is attached. */
+  typing?: boolean
 }

@@ -7,6 +7,7 @@ import (
 	"github.com/pinksaucepasta/paperboat/shared/machinechannel"
 	"github.com/pinksaucepasta/paperboat/shared/recording"
 	"sort"
+	"strconv"
 	"strings"
 	"time"
 
@@ -68,7 +69,7 @@ type terminalOutputStream struct {
 	pendingEvent error
 }
 
-// participantsInterval bounds how soon a viewer learns that someone joined, left or changed role.
+// participantsInterval bounds how soon a viewer learns that someone joined, left, changed role or types.
 const participantsInterval = 500 * time.Millisecond
 
 // participantsEvent is changeEvent for a browser's stream, which has no output of its own to look beside.
@@ -94,6 +95,11 @@ func (s *terminalOutputStream) changeEvent(snapshot session.Snapshot) error {
 	status := terminaldetails.Status{}
 	if snapshot.Status != nil {
 		status = *snapshot.Status
+	}
+	if s.keyUpdates == nil { // pb and the app show nobody typing, so they are not woken for it
+		for i := range snapshot.Participants {
+			snapshot.Participants[i].Typing = false
+		}
 	}
 	signature := strings.Join([]string{participantSignature(snapshot.Participants), snapshot.Title, snapshot.CurrentDirectory, snapshot.ForegroundProcess, status.State, status.Kind, status.App, status.Message}, "\x02")
 	if signature == s.participants {
@@ -124,7 +130,7 @@ func (s *terminalOutputStream) changeEvent(snapshot session.Snapshot) error {
 func participantSignature(participants []session.Participant) string {
 	entries := make([]string, 0, len(participants))
 	for _, participant := range participants {
-		entries = append(entries, participant.AttachmentID+"\x00"+participant.AccountID+"\x00"+participant.Role)
+		entries = append(entries, participant.AttachmentID+"\x00"+participant.AccountID+"\x00"+participant.Role+"\x00"+strconv.FormatBool(participant.Typing))
 	}
 	sort.Strings(entries)
 	return "[" + strings.Join(entries, "\x01") + "]"

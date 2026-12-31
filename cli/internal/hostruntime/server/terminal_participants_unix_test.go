@@ -217,3 +217,94 @@ func TestFloodingStreamChecksTheSessionAtMostOncePerInterval(t *testing.T) {
 		t.Fatalf("%d snapshots for %d output events", calls, events)
 	}
 }
+
+// Browsers learn who types from the same report: once when somebody starts and once when they stop, never per key, and
+// not at all while nobody else is there to see it. pb and the app are not told.
+func TestTerminalStreamReportsWhoIsTyping(t *testing.T) {
+	root := t.TempDir()
+	adapter, err := pty.NewAdapter(root)
+	if err != nil {
+		t.Fatal(err)
+	}
+	sessions, err := session.NewManager(session.ManagerConfig{Launch: func(command pty.Command) (session.PTYProcess, error) { return adapter.Start(command) }, MaxSessions: 2})
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer sessions.Shutdown(context.Background())
+	created, err := sessions.Create(context.Background(), session.CreateRequest{Name: "typing", Command: pty.Command{Path: "/bin/sh", Args: []string{"-c", "exec cat"}, CWD: root, Dimensions: pty.Dimensions{Columns: 80, Rows: 24}}})
+	if err != nil {
+		t.Fatal(err)
+	}
+	attach := func(id, role string) {
+		t.Helper()
+		if _, err := sessions.AttachLiveParticipantAtGeneration(created.ID, session.Participant{AttachmentID: id, AccountID: "acct_" + id, ClientID: "client_" + id, Role: role, ConnectedAt: time.Now().UTC()}, created.Generation); err != nil {
+			t.Fatal(err)
+		}
+	}
+	key := func() {
+		t.Helper()
+		if err := sessions.WriteStream(created.ID, "typist", created.Generation, []byte("a")); err != nil {
+			t.Fatal(err)
+		}
+	}
+	// typing is who a report says is typing; told is false when the stream had nothing to report.
+	typing := func(stream *terminalOutputStream) (who []string, told bool) {
+		t.Helper()
+		snapshot, err := stream.snapshot()
+		if err != nil {
+			t.Fatal(err)
+		}
+		var event *StreamEvent
+		if !errors.As(stream.changeEvent(snapshot), &event) {
+			return nil, false
+		}
+		var payload struct {
+			Participants []session.Participant `json:"participants"`
+		}
+		if err := json.Unmarshal(event.Payload, &payload); err != nil {
+			t.Fatal(err)
+		}
+		for _, one := range payload.Participants {
+			if one.Typing {
+				who = append(who, one.AttachmentID)
+			}
+		}
+		return who, true
+	}
+	browser := &terminalOutputStream{manager: sessions, sessionID: created.ID, keyUpdates: make(chan browserbroadcastserver.Epoch)}
+	native := &terminalOutputStream{manager: sessions, sessionID: created.ID}
+	attach("typist", "owner")
+	key()
+	if who, told := typing(browser); !told || len(who) != 0 {
+		t.Fatalf("typing alone was reported: %v", who)
+	}
+	attach("watcher", "viewer")
+	if who, told := typing(browser); !told || len(who) != 1 || who[0] != "typist" {
+		t.Fatalf("who types = %v (told %t), want the typist", who, told)
+	}
+	if who, told := typing(native); !told || len(who) != 0 {
+		t.Fatalf("a native stream was told who types: %v", who)
+	}
+	for range 20 {
+		key()
+		if who, told := typing(browser); told {
+			t.Fatalf("another key was reported: %v", who)
+		}
+	}
+	deadline := time.Now().Add(10 * time.Second)
+	for {
+		if who, told := typing(browser); told {
+			if len(who) != 0 {
+				t.Fatalf("still typing after a pause: %v", who)
+			}
+			break
+		}
+		if time.Now().After(deadline) {
+			t.Fatal("the end of typing was never reported")
+		}
+		time.Sleep(50 * time.Millisecond)
+	}
+	if _, told := typing(native); told {
+		t.Fatal("a native stream was woken by somebody's typing")
+	}
+}
