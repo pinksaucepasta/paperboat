@@ -319,7 +319,7 @@ func TestRecipeVaults(t *testing.T) {
 		{`UPDATE paperboat.user_machines SET owner_team_id=NULL WHERE id=$1`, "a team recipe's machine, now personal", []any{f.web}, 0},
 		{`INSERT INTO paperboat.team_resource_bindings(team_id,resource_kind,resource_id,owner_account) VALUES($1,'machine',$2,$3)`, "shared with the team", []any{team, f.web, f.account}, 1},
 		{`UPDATE paperboat.team_resource_bindings SET active=false WHERE team_id=$1`, "no longer shared", []any{team}, 0},
-		{`INSERT INTO paperboat.team_machine_requests(team_id,machine_id,requested_by) VALUES($1,$2,$3)`, "waiting for the team's approval", []any{team, f.web, f.account}, 1},
+		{`INSERT INTO paperboat.team_machine_requests(team_id,machine_id,requested_by,state) VALUES($1,$2,$3,'pending')`, "waiting for the team's approval", []any{team, f.web, f.account}, 1},
 		{`UPDATE paperboat.recipes SET team_id=NULL WHERE id=$1`, "a personal recipe's machine", []any{created.ID}, 1},
 	} {
 		f.exec(c.change, c.args...)
