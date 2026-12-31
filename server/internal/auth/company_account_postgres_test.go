@@ -172,6 +172,7 @@ func TestPostgresSAMLOpensOnlyAccountsItMade(t *testing.T) {
 	}
 	connection("conn_2" + x)
 	first("another connection of the same team", "lisa", "lisa", "")
+	first("another connection, while the account is still open by the first one", "lisa", "lisa", lisa.ID)
 	exec(`UPDATE paperboat.team_identity_state SET connections=jsonb_build_array(jsonb_build_object('id','conn_1'||$2::text,'state','active'),jsonb_build_object('id','conn_2'||$2::text,'state','active')) WHERE team_id=$1`, team, x)
 	first("nobody says which of two connections it was", "lisa", "lisa", "")
 	exec(`UPDATE paperboat.team_identity_state SET connections='[]' WHERE team_id=$1`, team)
