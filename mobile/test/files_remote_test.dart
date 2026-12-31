@@ -315,6 +315,24 @@ void main() {
     expect(find.text('notes.txt'), findsNothing);
   });
 
+  testWidgets('a delete is done before another workspace is used', (
+    tester,
+  ) async {
+    final core = FakeCore()..remoteFiles = files;
+    final models = await pumpApp(tester, core);
+    await openFiles(tester);
+    await openNasInbox(tester);
+    await pickAction(tester, 'notes.txt', 'Delete');
+    final switched = models.workspace.switchTo('w1');
+    await settle(tester);
+    await tester.pump(const Duration(seconds: 11));
+    await switched;
+    expect(find.text('Undo'), findsNothing);
+    final deleted = core.calls.indexOf('machines.inboxDelete m1 f2');
+    expect(deleted, isNonNegative);
+    expect(core.calls.indexOf('workspace.set w1'), greaterThan(deleted));
+  });
+
   testWidgets('a delete is done when the app is left', (tester) async {
     final core = FakeCore()..remoteFiles = files;
     await pumpApp(tester, core);

@@ -7,12 +7,13 @@ const page = (ids: string[], next_cursor = "") =>
   ({ records: ids.map((id) => ({ id }) as Capture), next_cursor }) as Page
 const refused = (code: string) => () => Promise.reject(new InspectorError(400, code, code))
 
-function reading() {
-  let shown: string[] = []
+function reading(kept: string[] = []) {
+  let shown = kept
   let said = ""
   const reader = new CaptureReader(
     (records) => (shown = [...records.keys()]),
     (refusal) => (said = refusal),
+    new Map(page(kept).records.map((record) => [record.id, record])),
   )
   const poll = (list: (cursor: string) => Promise<Page>) =>
     reader.poll(
@@ -52,6 +53,17 @@ test("rows the machine no longer has go, once all of its list was read", async (
   expect(shown()).toEqual(["b", "d"])
   await poll(refused("inspector_not_enabled"))
   expect(shown()).toEqual([])
+})
+
+test("a list kept from an earlier visit loses the rows the machine no longer has", async () => {
+  const none = reading(["a", "b"])
+  await none.poll(refused("not_connected"))
+  expect(none.shown()).toEqual(["a", "b"])
+  await none.poll(async () => page([]))
+  expect(none.shown()).toEqual([])
+  const some = reading(["a", "b"])
+  await some.poll(async (cursor) => (cursor ? page(["c"]) : page(["b"], "b")))
+  expect(some.shown()).toEqual(["b", "c"])
 })
 
 test("a lost connection keeps the rows", async () => {

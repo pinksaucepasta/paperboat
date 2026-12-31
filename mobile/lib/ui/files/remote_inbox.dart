@@ -81,18 +81,16 @@ class _ListingSectionState extends State<ListingSection> {
   void _delete(BuildContext context, List<RemoteFile> files) {
     final ids = [for (final f in files) f.id];
     _model.hide(ids);
-    _model.waitFor(
-      deleteWithUndo(
-        context,
-        namesOf(files),
-        undo: () => _model.unhide(ids),
-        commit: () async {
-          final failed = (await _model.delete(ids)).failed;
-          return failed.isEmpty
-              ? null
-              : 'Couldn’t delete ${failed.length} of ${ids.length}: ${failed.first.message}';
-        },
-      ),
+    deleteWithUndo(
+      context,
+      namesOf(files),
+      undo: () => _model.unhide(ids),
+      commit: () async {
+        final failed = (await _model.delete(ids)).failed;
+        return failed.isEmpty
+            ? null
+            : 'Couldn’t delete ${failed.length} of ${ids.length}: ${failed.first.message}';
+      },
     );
   }
 
@@ -491,18 +489,15 @@ Future<void> openFolder(
   String? machineId,
   RemoteFile folder,
 ) async {
-  final listing = AppScope.read(context).files.folderOf(machineId, folder.id);
-  final messenger = ScaffoldMessenger.of(context);
+  final files = AppScope.read(context).files;
+  final listing = files.folderOf(machineId, folder.id);
   await Navigator.of(context).push(
     MaterialPageRoute<void>(
       builder: (_) =>
           FolderScreen(machineId: machineId, folder: folder, listing: listing),
     ),
   );
-  if (listing.pendingDeletes case final pending?) {
-    messenger.removeCurrentSnackBar();
-    await pending;
-  }
+  await files.finishDeletes();
 }
 
 /// One level of a folder, with everything the Inbox's own rows have.
