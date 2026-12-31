@@ -12,6 +12,7 @@ import (
 	"time"
 
 	installed "github.com/pinksaucepasta/paperboat/server/internal/installation"
+	"github.com/pinksaucepasta/paperboat/shared/dnsrecords/companies"
 	"github.com/pinksaucepasta/paperboat/shared/installation"
 )
 
@@ -97,8 +98,18 @@ func registerInstallationMachines(mux *http.ServeMux, opts Options) {
 		out.Settings = slices.DeleteFunc(out.Settings, func(s installation.ShownSetting) bool { // pbh's own, for the pages: nobody wrote them
 			return s.Name == installation.ConsoleSentryDSN || s.Name == installation.AdminSentryDSN
 		})
+		nameDNSProvider(out.Settings)
 		writeJSON(w, http.StatusOK, SuccessResponse{Data: out})
 	})))
+}
+
+// nameDNSProvider shows the DNS company by the name pbh setup offers it under ("Cloudflare"), not by the file's word for it.
+func nameDNSProvider(settings []installation.ShownSetting) {
+	for i, s := range settings {
+		if company, ok := companies.Lookup(s.Value); ok && s.Name == "PAPERBOAT_DNS_PROVIDER" {
+			settings[i].Value = company.Label
+		}
+	}
 }
 
 // installationRequest answers a request of pbh. The body is read whole, because its signature covers it.
