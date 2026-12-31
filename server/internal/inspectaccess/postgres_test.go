@@ -20,13 +20,9 @@ import (
 	"github.com/pinksaucepasta/paperboat/server/internal/workspace"
 )
 
-// TestInspectorAuthorizationPostgres proves end-to-end inspector authorization
-// with five real accounts against isolated PostgreSQL: owner (by ownership),
-// explicitly authorized teammate (inspect+replay), view-only teammate (use
-// grant: denied both), unrelated user (denied), and revoked member (denied
-// after revocation). Denials mint nothing; inspect-only credentials cannot
-// replay; single-grant removal preserves the other action; generation changes
-// fence outstanding credentials; expiry and machine binding fail closed.
+// TestInspectorAuthorizationPostgres covers inspector authorization with five accounts: owner, authorized teammate
+// (inspect and replay), view-only teammate and unrelated user (denied), revoked member (denied). Denials mint nothing,
+// inspect-only credentials cannot replay, and generation changes, expiry and machine binding fail closed.
 func TestInspectorAuthorizationPostgres(t *testing.T) {
 	dsn := strings.TrimSpace(os.Getenv("PAPERBOAT_TEST_DATABASE_DSN"))
 	if dsn == "" {
@@ -179,8 +175,8 @@ func TestInspectorAuthorizationPostgres(t *testing.T) {
 		t.Fatalf("owner decision=%+v", ownerDecision)
 	}
 	// Before readiness the inspector opens as soon as an edge serves the route, like the tunnel itself
-	// (india/anvit 2026-12-17 02:40Z: readiness waits for every holder and the host's retry): issue, authorize and the
-	// edge channel rest on the edge's own served report.
+	// (readiness waits for every holder and the host's retry): issue, authorize and the edge channel rest on
+	// the edge's own served report.
 	exec(`UPDATE paperboat.tunnels SET summary_code='pending' WHERE id=$1`, lease)
 	// ResolveAccess reads the node registry, so the node is a registered regional edge here.
 	regional := `UPDATE paperboat.control_tunnel_nodes SET region='test-region',failure_domain='test-domain',roles=ARRAY['edge']::text[],transports=ARRAY['http3','http2']::text[],capacity_observed_at=$2,registry_expires_at=$3 WHERE id=$1`

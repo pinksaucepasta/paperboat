@@ -14,9 +14,9 @@ import (
 	"github.com/pinksaucepasta/paperboat/shared/peernetwork"
 )
 
-// The personal mesh of an account (every endpoint of it is a peer of every other, PLAN 3b "Peer network deltas")
-// is built once per change into the shared, ordered log peer_mesh_log (migration 150), so an endpoint's refresh
-// reads the entries after the mesh_seq it holds instead of loading every peer (3 queries each) again.
+// The personal mesh of an account (every endpoint of it is a peer of every other) is built once per change into the
+// shared, ordered log peer_mesh_log, so an endpoint's refresh reads the entries after the mesh_seq it holds instead
+// of loading every peer again.
 
 // meshMaxAge bounds how stale the shared mesh may be when no topic signalled a change (a CLI session ended without
 // its identity, a user deactivated): a refresh after it rebuilds, about as fresh as the configuration lifetime.
@@ -28,13 +28,10 @@ type meshChange struct {
 	Entry      *networkBinding // nil for remove
 }
 
-// meshEntriesQuery is loadNetworkBinding (admitted = false) and personalNetworkPeers' membership for every endpoint
-// of one account at once: personal machines and active CLI sessions with a current certificate. It reads the
-// account's identities and, for each, its certificate, machine, environment or CLI session by primary key: each
-// lookup is a LATERAL subquery with LIMIT 1, which PostgreSQL neither flattens nor pushes the outer conditions into,
-// so the plan is one key probe per lookup whatever the statistics say. Written as joins, the plan depended on them:
-// right after a bulk change (stale statistics) it scanned all of the owner's environments per machine, or every
-// certificate on the server, and a 1,000-machine build passed the 30 s statement timeout on CI.
+// meshEntriesQuery reads the membership of every endpoint of one account at once: personal machines and active CLI
+// sessions with a current certificate. Each lookup is a LATERAL subquery with LIMIT 1, which PostgreSQL does not
+// flatten, so the plan is one key probe per lookup whatever the statistics say; written as joins it can scan whole
+// tables after a bulk change and pass the statement timeout.
 const meshEntriesQuery = `SELECT n.endpoint_id,n.role,coalesce(n.machine_id,''),n.endpoint_generation,n.machine_generation,n.key_generation,
  n.wireguard_public_key,n.disco_public_key,n.quic_certificate_fingerprint,c.quic_public_key,host(n.virtual_address),c.expires_at,
  array_to_json(n.published_endpoints),coalesce(n.home_relay,'')

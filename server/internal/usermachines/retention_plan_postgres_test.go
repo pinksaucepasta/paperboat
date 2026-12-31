@@ -9,10 +9,10 @@ import (
 	"github.com/pinksaucepasta/paperboat/server/internal/db/dbsqlc"
 )
 
-// Right after a burst of sessions, before autoanalyze has run, the statistics still describe the old tables; a retention
-// query whose plan depended on them ran into the 30 s statement timeout (3 of 8 runs, rc-fd 6376eefeb). Each retention
-// batch must take well under a second with statistics taken while the tables were nearly empty, then 40,000 sessions
-// inserted: 20,000 expired on an ended machine, 20,000 idle expired on a live one, in a 300-machine account.
+// Right after a burst of sessions, before autoanalyze has run, the statistics still describe the old tables, so a
+// retention query's plan must not depend on them. Each retention batch must take well under a second with statistics
+// taken while the tables were nearly empty, then 40,000 sessions inserted: 20,000 expired on an ended machine,
+// 20,000 idle expired on a live one, in a 300-machine account.
 func TestRetentionBatchesArePlanStableWithStaleStatisticsOnPostgres(t *testing.T) {
 	store := testStore(t)
 	ctx := t.Context()

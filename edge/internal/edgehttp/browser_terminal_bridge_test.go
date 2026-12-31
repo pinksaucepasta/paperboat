@@ -431,9 +431,8 @@ func TestBridgeEndCanceledSeesAnExternalCancel(t *testing.T) {
 	}
 }
 
-// The host's last frame (terminal_stream_end, with the exit status) reaches the browser before the typed close: the
-// control plane ends the admission when it sees the session gone, which can be before the host's last frame and the
-// end of its stream have crossed the edge; the bridge used to close the browser at once and drop that frame.
+// The host's last frame (terminal_stream_end, with the exit status) reaches the browser before the typed
+// close, even when the control plane ends the admission before that frame has crossed the edge.
 func TestBrowserTerminalBridgeDeliversTheHostsLastFrameBeforeTheClose(t *testing.T) {
 	ctx, cancel := context.WithTimeout(context.Background(), 3*time.Second)
 	defer cancel()

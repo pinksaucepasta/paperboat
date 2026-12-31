@@ -71,9 +71,8 @@ var errorTitles = map[int]string{
 // referenceHeader carries the same id the page shows and the edge logs, so support finds the failure from either.
 const referenceHeader = errorpage.ReferenceHeader
 
-// nodeHeader names the edge node that answered, next to the reference: the reference alone does not say whose log holds
-// it, and a visitor forwarded to another node (forward_dispatch.go) is answered by that node. Prior art: Cloudflare's
-// cf-ray header ends in the data-center code (<id>-<colo>) and its error pages show it beside the Ray ID.
+// nodeHeader names the edge node that answered, next to the reference: the reference alone does not say
+// whose log holds it, and a visitor forwarded to another node is answered by that node.
 const nodeHeader = "X-Paperboat-Node"
 
 var nodeIdentity atomic.Pointer[[2]string] // {name, id}, set once at start
@@ -252,12 +251,9 @@ func setNodeHeader(h http.Header) {
 	}
 }
 
-// writeRefusal answers a limit or block the edge applied itself (edge abuse plan 3.8). The typed
-// X-Paperboat-Error code tells owners and scripts which one; the visitor sees only plain words. A
-// browser navigation (Accept names text/html) gets the branded page, reloading itself after
-// Retry-After; anything else gets application/problem+json (RFC 9457). Retry-After is set whenever
-// waiting helps. A WebSocket upgrade gets the same status before any 101, which the page that opened
-// it cannot read; that page shows its own error.
+// writeRefusal answers a limit or block the edge applied itself. X-Paperboat-Error carries the code for
+// owners and scripts. A browser navigation gets the branded page, reloading after Retry-After; anything
+// else gets application/problem+json (RFC 9457). A WebSocket upgrade gets the same status before any 101.
 func writeRefusal(w http.ResponseWriter, r *http.Request, status int, code, title, message string, retryAfter time.Duration) {
 	writeRefusalLink(w, r, status, code, title, message, retryAfter, "", "")
 }

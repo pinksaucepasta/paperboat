@@ -274,11 +274,17 @@ export const deleteInboxFile = (machineId: string, workspace: string, fileId: st
   machines.request(machineId, workspace, { action: "inbox-delete", file_id: fileId })
 
 /** Sends an Inbox file to one of the account's app machines: a machine keeps a copy until the app collects it. */
-export const sendInboxFileToPhone = (machineId: string, fileId: string, appId: string, workspace: string) =>
-  post<Data<"/v1/machines/{machine_id}/inbox/{file_id}/send", "post">>(
-    `${filePath(machineId, fileId)}/send?${new URLSearchParams({ workspace })}`,
-    { app_id: appId },
-  )
+export async function sendInboxFileToPhone(machineId: string, fileId: string, appId: string, workspace: string) {
+  // A large file on a slow disk: the machine answers after a while that it is still copying, and is asked again.
+  for (let delivery: string | undefined; ;) {
+    const answer = await post<Data<"/v1/machines/{machine_id}/inbox/{file_id}/send", "post">>(
+      `${filePath(machineId, fileId)}/send?${new URLSearchParams({ workspace })}`,
+      { app_id: appId, ...(delivery && { delivery_id: delivery }) },
+    )
+    if (!answer.copying) return
+    delivery = answer.delivery_id
+  }
+}
 
 /** The server lets a team's machine keep and send files for the team's computers and for teammates', not for one's own. */
 export const teamMachineCarries = (

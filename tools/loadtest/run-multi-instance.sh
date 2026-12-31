@@ -1,5 +1,5 @@
 #!/bin/bash
-# Horizontal-scaling run for the PLAN 3b scale matrix, on the dedicated staging VM only (never production): one
+# Horizontal-scaling run, on the dedicated staging VM only (never production): one
 # throwaway PostgreSQL 17, N paperboat-server instances on one database, Caddy in front (round robin, retry on a
 # dead upstream, active health checks), then the server load tests through the proxy:
 #   TestLoadIdlePollMix and TestLoadHeldEventWaiters for machines per vCPU at N instances, and TestLoadFailover,
@@ -87,7 +87,7 @@ echo "instances=$N up behind :$PROXYPORT"
 stats=$!
 
 export PAPERBOAT_PERF_DATABASE_DSN=$DSN PAPERBOAT_LOAD_TARGET_URL=http://127.0.0.1:$PROXYPORT
-# Worker leader (F21-04): paperboat.worker_leader holds the leading instance as "<host>/<pid>"; every instance reports
+# Worker leader: paperboat.worker_leader holds the leading instance as "<host>/<pid>"; every instance reports
 # paperboat_server_worker_mode (leader|standby|drained) on its loopback /metrics.
 leader_row() { $DOCKER exec "$PG" psql -U postgres -d paperboat_load_test -Atc \
   "SELECT instance||' '||to_char(heartbeat_at,'HH24:MI:SS') FROM paperboat.worker_leader" 2>/dev/null; }

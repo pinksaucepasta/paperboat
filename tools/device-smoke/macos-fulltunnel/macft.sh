@@ -1,5 +1,5 @@
 #!/bin/bash
-# X-38 macOS full-tunnel with the Mac as INITIATOR (fleet Mac test-m). Run under: flock fleet-mac.lock bash macft.sh; sleep 300
+# The macOS full-tunnel check with the Mac as INITIATOR (fleet Mac test-m). Run under: flock fleet-mac.lock bash macft.sh; sleep 300
 # Steps: install the build in place, WireGuard via brew, bed peer, tunnel up detached (mac-ft.sh), L>M and W>M execs while it is up, tear down, restore the Mac.
 # env: BUILD (dir with pb-darwin-arm64), RX (name of a paired Linux machine, default rx38r-l), LPB (command that runs pb on it), OUT (log dir)
 set -u

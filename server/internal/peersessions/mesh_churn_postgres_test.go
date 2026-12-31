@@ -12,9 +12,8 @@ import (
 )
 
 // One change in a 200-machine account (a machine's endpoints are published) makes every endpoint renew its
-// configuration. Each renewal read the whole mesh log of the account (an hour of superseded entries) and decoded
-// every peer again: N renewals x N peers per change (prod 11-19: 300-400 ms per build at 88-169 peers, 2,187 slow
-// builds in 2 h). The renewals of one change read only the log entries after the mesh they already hold.
+// configuration. The renewals of one change read only the log entries after the mesh they already hold, not the
+// whole mesh log and every peer again.
 func TestOneChangeInATwoHundredMachineAccountCostsItsChangedPeersOnPostgres(t *testing.T) {
 	ctx, cancel := context.WithTimeout(context.Background(), 4*time.Minute)
 	defer cancel()

@@ -183,7 +183,7 @@ func TestIngressAuthorityRefreshesDecisionBeforeCacheInterval(t *testing.T) {
 					t.Fatalf("withdrawn authority retained: %v", err)
 				}
 			case "unavailable":
-				// F21-17: while control is unreachable a public decision is renewed locally.
+				// While control is unreachable a public decision is renewed locally.
 				if err != nil || len(after) != 1 || after[0].Validate(time.Now().UTC()) != nil {
 					t.Fatalf("outage dropped public authority: %d %v", len(after), err)
 				}
@@ -195,9 +195,8 @@ func TestIngressAuthorityRefreshesDecisionBeforeCacheInterval(t *testing.T) {
 	}
 }
 
-// F21-17: during a control-plane outage the edge keeps serving its last good public decisions and
-// stops asking on every request; restricted decisions lapse at their expiry; the first good refresh
-// after the outage replaces the set (a decision withdrawn meanwhile is gone).
+// During a control-plane outage the edge keeps serving its last good public decisions and stops asking on
+// every request; restricted decisions lapse at their expiry; the first good refresh replaces the set.
 func TestIngressAuthorityKeepsPublicDecisionsThroughAControlOutage(t *testing.T) {
 	var calls atomic.Int32
 	var down atomic.Bool
@@ -270,9 +269,8 @@ func ingressStallProofNow() time.Time {
 	return time.Now().UTC().Add(connectorprotocol.MaxClockSkew / 2)
 }
 
-// F21-38: an edge that holds the current version gets fresh times only. An idle edge with 200
-// decisions pulling every refresh interval for a minute moves a small fraction of the full bytes,
-// and a changed set is fetched whole.
+// An edge that holds the current version gets fresh times only: idle pulls move a small fraction of the
+// full bytes, and a changed set is fetched whole.
 func TestIngressAuthorityAsksForAVersionAndIdleBytesStaySmall(t *testing.T) {
 	base := ingressAuthorityTestDecision(time.Now().UTC())
 	var bytesSent, fullBytes atomic.Int64
@@ -345,9 +343,9 @@ func TestIngressAuthorityAsksForAVersionAndIdleBytesStaySmall(t *testing.T) {
 	}
 }
 
-// F21-17: with the background loop running, an accept never waits on the control plane. While it
-// hangs, the last decisions are served past their expiry (public renewed locally, restricted
-// lapsed), and only a newer snapshot revokes one.
+// With the background loop running, an accept never waits on the control plane. While it hangs, the last
+// decisions are served past their expiry (public renewed, restricted lapsed), and only a newer snapshot
+// revokes one.
 func TestIngressAuthorityAcceptNeverWaitsOnAHangingControlPlane(t *testing.T) {
 	var hang, withdrawn atomic.Bool
 	release := make(chan struct{})
@@ -436,9 +434,8 @@ func TestTunnelOfflineDoesNotTakeTheWriteLock(t *testing.T) {
 	}
 }
 
-// The first answers of a freshly started server take about 2 s (the 2026-11-12 server swap: 1.7-2.0 s against
-// the edge's 2 s deadline). A slow answer must still be taken, not counted as a control failure: the fetch has
-// its own timeout, longer than the control timeout.
+// A freshly started server answers its first requests slowly. That answer is still taken, not counted as
+// a control failure: the fetch has its own timeout, longer than the control timeout.
 func TestIngressAuthorityTakesAnAnswerSlowerThanTheControlTimeout(t *testing.T) {
 	decision := ingressAuthorityTestDecision(time.Now().UTC())
 	server := httptest.NewTLSServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
@@ -494,9 +491,8 @@ func TestIngressAuthorityIsWarmOnlyAfterTheFirstSuccessfulFetch(t *testing.T) {
 	}
 }
 
-// A caller with a short deadline that starts the shared fetch gives up alone: the fetch keeps its own bound,
-// so a slow answer lands and no control failure is counted (server deploys 2026-11-12: a 2 s public TCP
-// reconcile cancelled 2-3 s desired-state answers, 499 on the server, a control failure on the edge).
+// A caller with a short deadline that starts the shared fetch gives up alone: the fetch keeps its own
+// bound, so a slow answer lands and no control failure is counted.
 func TestIngressAuthoritySharedFetchOutlivesTheCallerThatStartedIt(t *testing.T) {
 	decision := ingressAuthorityTestDecision(time.Now().UTC())
 	var calls atomic.Int32
@@ -525,8 +521,8 @@ func TestIngressAuthoritySharedFetchOutlivesTheCallerThatStartedIt(t *testing.T)
 	}
 }
 
-// A caller fenced by Invalidate whose deadline passes during a slow refresh gets the held decisions, not an error:
-// a TLS handshake that got the error was dropped (edge handover 2026-11-12 22:28Z: a temporary tunnel closed after 2 s).
+// A caller fenced by Invalidate whose deadline passes during a slow refresh gets the held decisions, not
+// an error, which would drop its TLS handshake.
 func TestIngressAuthorityFencedCallerGetsTheHeldSetWhenTheRefreshIsSlow(t *testing.T) {
 	decision := ingressAuthorityTestDecision(time.Now().UTC())
 	var calls atomic.Int32

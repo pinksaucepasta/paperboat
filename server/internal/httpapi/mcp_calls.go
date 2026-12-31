@@ -75,7 +75,7 @@ func (c *mcpCalls) handler(tool mcpcatalog.Tool, routes, tokenRoutes http.Handle
 		}
 		start := time.Now()
 		// The SDK may call tool handlers outside net/http's per-request recovery, where a panic would end the
-		// process (netbird mcpapi/dispatch.go serveContained).
+		// process.
 		defer func() {
 			if rec := recover(); rec != nil {
 				supportreport.CaptureFromContext(ctx, "paperboat-server", "mcp", "tool", "mcp_tool_panic", fmt.Errorf("hosted MCP tool %s panic: %v", tool.Name, rec))

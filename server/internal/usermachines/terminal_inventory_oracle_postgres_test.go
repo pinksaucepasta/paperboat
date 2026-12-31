@@ -11,7 +11,7 @@ import (
 	"github.com/pinksaucepasta/paperboat/server/internal/workspace"
 )
 
-// The list query before the role was computed once per row and the count came from the page: the oracle for
+// A second form of the list query (role and count computed per row): the oracle for
 // TestTerminalInventoryMatchesOldQueryPostgres. Do not edit it together with terminalInventoryQuery.
 const oldTerminalInventoryQuery = `WITH browser_candidates AS (
  SELECT p.terminal_session_id id FROM terminal_browser_access_policies p
@@ -232,7 +232,7 @@ ON CONFLICT(terminal_session_id) DO UPDATE SET audience=excluded.audience,team_i
 							t.Fatalf("%v: %d rows, old %d", pageArgs, len(got), len(want))
 						}
 						for i, row := range got {
-							row = append(row[:18:18], row[21:]...) // host_confirmed, runtime_generation and in_use (18-20) are newer than the oracle
+							row = append(row[:18:18], row[21:]...) // host_confirmed, runtime_generation and in_use (18-20) are not in the oracle
 							last := len(row) - 1
 							if row[last] != int64(total) || !reflect.DeepEqual(row[:last], want[i]) {
 								t.Fatalf("%v row %d:\n new %v\n old %v count %d", pageArgs, i, row, want[i], total)

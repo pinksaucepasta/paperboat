@@ -109,9 +109,8 @@ func bindEndpointPeer(endpoint EndpointConfig, state tls.ConnectionState) (Ident
 	return identity, nil
 }
 
-// quic-go keeps one keepalive PING in flight and lets loss recovery (PTO probes) resend it, so a shorter keepalive
-// adds no tolerance; only the idle timeout decides how long a silent path may last. 10 s dropped every stream on
-// any >10 s host stall. Prior art: Teleport proxy peering QUIC 30 s idle, 5 s keepalive (lib/proxy/peer/quic/quic.go).
+// A shorter keepalive adds no tolerance (quic-go resends the one PING in flight itself); only the idle
+// timeout decides how long a silent path may last, and a short one drops every stream on a host stall.
 func endpointQUICConfig(config Config) *quic.Config {
 	idle := cmp.Or(config.QUICIdleTimeout, defaultQUICIdleTimeout) // keepalive at a sixth of the idle: 30 s idle, 5 s keepalive
 	return &quic.Config{

@@ -16,9 +16,8 @@ import (
 	"github.com/pinksaucepasta/paperboat/server/internal/workspace"
 )
 
-// P0 (2026-10-26): since the machine list stopped allocating local address leases (05862b9b), a machine that
-// never connected control sync had none, so it had no address and private access to it failed (14 machines on
-// production). Pairing gives the machine its lease in the pairing transaction: it is listed with its address.
+// The machine list does not allocate local address leases, so pairing gives the machine its lease in the
+// pairing transaction: a machine that never connected control sync is still listed with its address.
 func TestPairedMachineHasALocalAddressLease(t *testing.T) {
 	store := testStore(t)
 	ctx, cancel := context.WithTimeout(context.Background(), 3*time.Minute)
@@ -83,8 +82,8 @@ func TestPairedMachineHasALocalAddressLease(t *testing.T) {
 	t.Logf("first list after 100 real pairings: %v", elapsed)
 }
 
-// Capacity test 2026-12-05: 3 of 20 machines enrolling at once got 500 (40001 from the approval after the claim had
-// committed), then 409 on their identical retry. All 20 now pair, and an identical retry returns the same pairing.
+// Many machines enrolling at once must all pair (no 40001 from the approval after the claim has
+// committed), and an identical retry returns the same pairing.
 func TestConcurrentEnrollmentPairingsAllSucceed(t *testing.T) {
 	store := testStore(t)
 	ctx, cancel := context.WithTimeout(context.Background(), 3*time.Minute)

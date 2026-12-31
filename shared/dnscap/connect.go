@@ -43,10 +43,9 @@ func resolveBounded(ctx context.Context, host string) ([]netip.Addr, error) {
 	return addresses, err
 }
 
-// ConnectTime is how long a TCP connect to address (host:port) takes. The name is resolved first, outside the measured
-// time and timeout, so a slow DNS server does not make a relay or edge look slow or dead. A kept address that does not
-// connect is looked up again: the host may have moved.
-// A nil dial is a plain TCP connect; tests pass their own.
+// ConnectTime is how long a TCP connect to address (host:port) takes. The name is resolved first, outside
+// the measured time and timeout, so a slow DNS server does not make a relay or edge look slow. A kept
+// address that does not connect is looked up again. A nil dial is a plain TCP connect.
 func ConnectTime(ctx context.Context, address string, timeout time.Duration, dial func(context.Context, string) error) (time.Duration, error) {
 	if dial == nil {
 		dial = dialTCP

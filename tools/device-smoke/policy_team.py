@@ -158,7 +158,7 @@ def deny_checks(a, owner, member, step, doc, marker):
     step('explain names the deny rule', not dec.get('allowed') and dec.get('reason') == 'denied_by_rule' and len(dec.get('rules') or []) == 1, str(dec))
     who_can = [x.get('subject') for x in explain(owner, a.team, '--dst', target, '--action', 'exec').get('who_can') or []]
     step('F18-04 who-can no longer lists the member', who not in who_can, str(who_can))
-    # F18-05: the file stores IDs, so a renamed machine reads with its new name and keeps its rules.
+    # The file stores IDs, so a renamed machine reads with its new name and keeps its rules.
     renamed = a.machine_name + 'r'
     try:
         rc, out, err = owner('machine', 'rename', a.machine_id, renamed)
@@ -167,8 +167,8 @@ def deny_checks(a, owner, member, step, doc, marker):
              rc == 0 and rc2 == 0 and ('"machine:' + renamed + '"') in text and ('"' + target + '"') not in text, out + err + text[-200:])
     finally:
         owner('machine', 'rename', a.machine_id, a.machine_name)
-    # The access policy is the one way to turn a service off (user decision 2026-12-04): a personal deny
-    # reaches the owner too, who can always edit the policy again (shared/policy/README.md).
+    # The access policy is the one way to turn a service off: a personal deny reaches the owner too, who can always edit the
+    # policy again (shared/policy/README.md).
     me = 'user:' + email(a.owner_cmd, a.owner_pb)
     deny_all = scratch(a.owner_cmd, 'f18-deny-all.jsonc')
     put(a.owner_cmd, deny_all, json.dumps({'rules': [{'src': ['*'], 'dst': ['machine:*'], 'deny': ['*']}]}))

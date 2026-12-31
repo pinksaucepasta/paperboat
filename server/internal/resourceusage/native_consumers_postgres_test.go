@@ -79,8 +79,8 @@ func assertNativeConsumerWorkspace(t *testing.T, store *db.DB, service *Service,
 
 // A stream the host admitted from its own rules (every managed SSH stream, D1) has no access session. Its report
 // names the host as the session and the peer the native session proved; it is recorded under the consumer's kind in
-// the workspace the peer's access decides, with the exact byte counts. A peer without access, or a report naming
-// another resource, records nothing.
+// the workspace the peer's access decides, with the exact byte counts. The bytes of a peer who has lost access since are the
+// machine's own workspace's, and name nobody; a report naming another resource records nothing.
 func assertHostRulesUsage(t *testing.T, store *db.DB, service *Service, suffix, owner, stranger string, now time.Time) {
 	t.Helper()
 	t.Run("host-rules-ssh", func(t *testing.T) {
@@ -104,15 +104,19 @@ func assertHostRulesUsage(t *testing.T, store *db.DB, service *Service, suffix, 
 			return NativeReport{AccessSessionID: session, PeerAccountID: peer, StreamID: stream, Consumer: "ssh", Mode: "relay", IntervalStart: now, IntervalEnd: now.Add(20 * time.Second), UploadBytes: 1 << 20, DownloadBytes: 1<<20 + 7}
 		}
 		receipt, err := service.RecordNative(ctx, machine, 1, NativeBatch{Reports: []NativeReport{report(machine, owner, "s1"), report(machine, stranger, "s2"), report("other_"+machine, owner, "s3")}})
-		if err != nil || receipt.Accepted != 1 || len(receipt.RejectedIndices) != 2 || receipt.RejectedIndices[0] != 1 || receipt.RejectedIndices[1] != 2 {
+		if err != nil || receipt.Accepted != 2 || len(receipt.RejectedIndices) != 1 || receipt.RejectedIndices[0] != 2 {
 			t.Fatalf("host-rules reports: %+v %v", receipt, err)
 		}
 		var workspace, actor, kind string
 		var upload, download int64
 		var events int
-		err = store.SQL().QueryRowContext(ctx, `SELECT count(*) OVER (),workspace_id,actor_account_id,resource_kind,upload_bytes,download_bytes FROM bandwidth_reports JOIN bandwidth_paths ON id=path_id WHERE machine_id=$1`, machine).Scan(&events, &workspace, &actor, &kind, &upload, &download)
-		if err != nil || events != 1 || kind != "ssh" || workspace != "personal:"+owner || actor != owner || upload != 1<<20 || download != 1<<20+7 {
+		err = store.SQL().QueryRowContext(ctx, `SELECT count(*) OVER (),workspace_id,actor_account_id,resource_kind,upload_bytes,download_bytes FROM bandwidth_reports JOIN bandwidth_paths ON id=path_id WHERE machine_id=$1 ORDER BY actor_account_id DESC`, machine).Scan(&events, &workspace, &actor, &kind, &upload, &download)
+		if err != nil || events != 2 || kind != "ssh" || workspace != "personal:"+owner || actor != owner || upload != 1<<20 || download != 1<<20+7 {
 			t.Fatalf("host-rules event count=%d kind=%q workspace=%q actor=%q bytes=%d/%d: %v", events, kind, workspace, actor, upload, download, err)
+		}
+		var lost int
+		if err = store.SQL().QueryRowContext(ctx, `SELECT count(*) FROM bandwidth_reports JOIN bandwidth_paths ON id=path_id WHERE machine_id=$1 AND actor_account_id='' AND workspace_id=$2 AND upload_bytes=1<<20`, machine, "personal:"+owner).Scan(&lost); err != nil || lost != 1 {
+			t.Fatalf("bytes of a peer who lost access: %d records in the machine's workspace, want 1: %v", lost, err)
 		}
 		if err := validateNativeReport(NativeReport{AccessSessionID: machine, PeerAccountID: owner, StreamID: "s4", Consumer: "file_transfer", Mode: "relay", IntervalStart: now, IntervalEnd: now}, now); err == nil {
 			t.Fatal("a host-rules report for a consumer host rules never admit was valid")

@@ -1,9 +1,9 @@
-// Package planlimits enforces the per-plan count limits (user decision 2026-10-23): machines,
-// tunnels, and console browser terminals. Free and Pro limit a personal
-// workspace; Teams are advertised as unlimited and only meet a hidden per-team safety ceiling.
-// Only live things count, existing ones keep working when a workspace is over, and only a new
-// one is refused, inside the transaction that creates it. The one exception is a personal workspace whose Pro ends: its
-// tunnels are made to fit Free (tunnels.go, server/ee/billing/tunnel_limits.go).
+// Package planlimits enforces the per-plan count limits: machines, tunnels and console browser
+// terminals. Free and Pro limit a personal workspace; Teams are advertised as unlimited and only meet
+// a hidden per-team safety ceiling. Only live things count, existing ones keep working when a workspace
+// is over, and only a new one is refused, inside the transaction that creates it. The one exception is a
+// personal workspace whose Pro ends: its tunnels are made to fit Free (tunnels.go,
+// server/ee/billing/tunnel_limits.go).
 package planlimits
 
 import (
@@ -486,7 +486,7 @@ func planOf(scope Scope, product string) Plan {
 	}
 }
 
-// What counts, as a FROM clause with its WHERE. A tunnel counts while it is on (user rule 2026-12-26): a paused, expired or
+// What counts, as a FROM clause with its WHERE. A tunnel counts while it is on: a paused, expired or
 // deleted one does not, nor a temporary one whose lease ended, nor one whose machine was removed for good. Whether its machine
 // is online plays no part.
 const (
@@ -494,7 +494,7 @@ const (
 	standingTunnel = `t.deleted_at IS NULL AND (t.expires_at IS NULL OR t.expires_at>now()) AND ` + endpoints.UnlapsedTunnel + ` AND m.revoked_at IS NULL AND m.deleted_at IS NULL`
 	liveTunnel     = `t.desired_state='active' AND ` + standingTunnel
 	countTunnels   = `tunnels t JOIN user_machines m ON m.id=t.created_by_host_id WHERE ` + liveTunnel
-	// A tunnel counts as one, and as one more for each active additional name on the global tunnel domain (user rule 2026-12-29). Paths at
+	// A tunnel counts as one, and as one more for each active additional name on the global tunnel domain. Paths at
 	// one name are one. Addresses on people's own domains do not count: a wildcard and a proxy behind it hold any number.
 	tunnelWeight = `(1+(SELECT count(DISTINCT ar.match_hostname) FROM tunnel_routes ar WHERE ar.tunnel_id=t.id AND ar.deleted_at IS NULL AND ar.desired_state='active' AND ar.match_type='managed'
   AND ar.protocol NOT IN ('tcp','udp') AND 'https://'||ar.match_hostname<>t.stable_endpoint))::int`

@@ -27,22 +27,14 @@ import (
 	"github.com/pinksaucepasta/paperboat/server/internal/auth"
 )
 
-// The upgrade matrix of TestE2ECore (runbook update-matrix-20261205: states S2-S12; S1 is updateFromHealthy and
-// the `pb install of HEAD` skew step). Each state is set up on a machine running the HEAD build (FROM), then the
-// candidate "ok" build (TO) is installed over it, once through each path:
-//
-//	P1  `pb install` of the TO binary over the existing install (the release's clients step)
-//	P2  `pb update --from <TO binary>`
-//	P3  `pb update --force`: paperboatd's updater (rootupdate) resolves this run's signed TUF channel, downloads TO from the
-//	    stand-in release host and activates it (e2e_update_p3_test.go; FROM and TO are official e2etest builds there)
-//
-// P3 runs for the states where an automatic update applies (S1 healthy, S2-S5, S7, S8, S10, S11).
-//
-// Every case runs on its own container and checks the spec's pass criteria: the upgrade succeeds, the version is TO,
-// the state is the one it was in (stopped stays stopped, signed out stays signed out, revoked stays revoked), nothing
-// of FROM is left (processes by binary hash), and a second identical upgrade changes nothing (no restart of paperboatd's
-// host child; `pb update --from` refuses a build that already runs as not newer).
-// A failing case fails only its own subtest, so one run reports every failure.
+// The upgrade matrix of TestE2ECore (states S2-S12; S1 is updateFromHealthy and the `pb install of HEAD` skew step).
+// Each state is set up on a machine running HEAD (FROM), then the candidate "ok" build (TO) is installed over it by:
+//   P1  `pb install` of the TO binary
+//   P2  `pb update --from <TO binary>`
+//   P3  `pb update --force` through the signed TUF channel (e2e_update_p3_test.go), for the states where an automatic
+//       update applies (S1-S5, S7, S8, S10, S11)
+// Pass: the version is TO, the state is unchanged (stopped, signed out and revoked stay so), no FROM process is left,
+// and a second identical upgrade changes nothing. A failing case fails only its own subtest.
 
 // e2eMatrixAccount is the seeded account the matrix's machines belong to (e2e_postgres_test.go); its session and
 // CSRF token are fixtures of a throwaway database.
@@ -79,7 +71,7 @@ type mxState struct {
 	follow func(m *mx) error
 	// joins: the state is about pairing a computer that belongs nowhere, which is its upgrade (joinByPairing).
 	joins bool
-	// noAutomatic: the automatic updater (P3) leaves this state as it is (user decision 2026-12-07: it acts only on a
+	// noAutomatic: the automatic updater (P3) leaves this state as it is (it acts only on a
 	// running, signed-in machine); `pb install` and `pb update --from` (P1/P2) still update it.
 	noAutomatic bool
 }
@@ -807,12 +799,9 @@ func (m *mx) noAutomaticUpdate(before mxSnap) error {
 	return nil
 }
 
-// automaticUpdateAfterOffline is S11 for the automatic updater. Automatic installs happen in the machine's daily
-// maintenance window (pb update settings --time); a retime to a time already passed today waits for tomorrow
-// (updated anchorMaintenanceWindow), so the window moves to a few minutes ahead while the server is unreachable (rule).
-// The check at that window cannot reach the server: it records no failure and keeps FROM, and the window stays due.
-// Once the server is back the updater's own retry (DefaultRetryFloor 5 min, jittered up to 7.5) installs TO with
-// nobody running pb update. Prior art: tailscale ipn/ipnlocal/local.go:716 (offline, no update).
+// automaticUpdateAfterOffline is S11 for the automatic updater, which installs in the daily maintenance window. The
+// window is set a few minutes ahead while the server is unreachable: that check records no failure and keeps FROM. Once
+// the server is back the updater's retry (DefaultRetryFloor) installs TO with nobody running pb update.
 func (m *mx) automaticUpdateAfterOffline(rule []string) (err error) {
 	restored := false
 	defer func() {

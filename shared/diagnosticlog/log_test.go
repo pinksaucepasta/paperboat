@@ -111,7 +111,7 @@ type quietRefusal struct{}
 func (quietRefusal) Error() string      { return "held back" }
 func (quietRefusal) QuietFailure() bool { return true }
 
-// X-41: a runtime loop's warning about a locally explained refusal (a revoked identity waiting out its backoff) is dropped.
+// A runtime loop's warning about a locally explained refusal (a revoked identity in backoff) is dropped.
 func TestWarnAboutAQuietRefusalIsNotQueued(t *testing.T) {
 	if !carriesQuietFailure([]any{"error", errors.Join(errors.New("fetch"), quietRefusal{})}) {
 		t.Fatal("a held-back refusal would be queued")

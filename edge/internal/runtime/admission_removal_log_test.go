@@ -12,8 +12,7 @@ import (
 	"github.com/pinksaucepasta/paperboat/edge/internal/control"
 )
 
-// A route the server answers as removed, or leaves out of a full set, is logged with that reason
-// (a temporary tunnel went 404 right after it was ready with no trace of why, 2026-11-21).
+// A route the server answers as removed, or leaves out of a full set, is logged with that reason.
 func TestRuntimeAdmissionRemovalsAreLoggedWithReason(t *testing.T) {
 	var out bytes.Buffer
 	previous := slog.Default()

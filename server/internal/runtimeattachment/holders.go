@@ -47,12 +47,10 @@ var ownHolders = holderScope{nodes: `serves AS MATERIALIZED (
 // or ran out and which is not deleted yet.
 const liveEndpoint = `e.desired_state='active' AND EXISTS(SELECT 1 FROM tunnels t WHERE t.id=e.tunnel_id AND t.desired_state='active' AND t.deleted_at IS NULL AND (t.expires_at IS NULL OR t.expires_at>now()) AND ` + endpoints.UnlapsedTunnel + `)`
 
-// heldKeys are (holder key, node id) pairs over the scope's edge nodes, from the rows Service.Pull (the runtime route of each
-// carrier: its hostname) and the edge route snapshot (the tunnel routes riding on carriers) read for one node, here for
-// all of them (a tunnel route's custom domains too). A key is a hostname, nodemesh.TCPKey for a public raw TCP tunnel
-// route, or nodemesh.WildcardKey(suffix) for a one-label wildcard route or domain; a private TCP route has none. strict adds what those pulls apply short of carrier validity (the carrier, the
-// assignment observed ready, the endpoint live) and the carrier's identity as route and epoch columns, for the caller to check
-// runtime_carrier_valid once per carrier; without it the pairs are the cheap superset the key page is cut from.
+// heldKeys are (holder key, node id) pairs over the scope's edge nodes, as Service.Pull and the edge route snapshot read
+// them per node. A key is a hostname, nodemesh.TCPKey for a public raw TCP route, or nodemesh.WildcardKey(suffix); a
+// private TCP route has none. strict adds the checks short of carrier validity and returns the carrier's identity for
+// the caller to check runtime_carrier_valid; without it the pairs are the cheap superset the key page is cut from.
 func heldKeys(scope holderScope, strict bool) string {
 	runtimeCols, endpointCols, carrier, endpointLive := "", "", "", ""
 	if strict {

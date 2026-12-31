@@ -11,9 +11,8 @@ import (
 )
 
 // What a team member's CLI pays to renew its configuration when the team shares 84 hosts, and whether the document
-// survives the route/tunnel/service topic bumps a busy account makes about once a second (prod 11-19: 19 slow
-// builds a minute, ~300 ms each, every renewal a cache miss). Logs the build time of a cold build and of a build after
-// a topic bump; the bump must not rebuild.
+// survives the route/tunnel/service topic bumps a busy account makes about once a second. Logs the build time of a
+// cold build and of a build after a topic bump; the bump must not rebuild.
 func TestMemberConfigurationOfAnEightyFourHostTeamSurvivesTopicBumpsOnPostgres(t *testing.T) {
 	ctx, cancel := context.WithTimeout(context.Background(), 4*time.Minute)
 	defer cancel()

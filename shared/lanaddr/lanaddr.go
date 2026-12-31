@@ -17,7 +17,7 @@ type prefix struct {
 var blocked = []prefix{
 	{"metadata", netip.MustParsePrefix("169.254.169.254/32")}, {"metadata", netip.MustParsePrefix("fd00:ec2::/48")}, // AWS
 	{"metadata", netip.MustParsePrefix("100.100.100.200/32")}, {"metadata", netip.MustParsePrefix("168.63.129.16/32")}, // Alibaba, Azure WireServer
-	// GCP, Oracle, Scaleway, Linode: whole prefixes, as tailscale net/routelimits/routelimits.go lists them.
+	// GCP, Oracle, Scaleway, Linode: whole prefixes.
 	{"metadata", netip.MustParsePrefix("fd20:ce::/48")}, {"metadata", netip.MustParsePrefix("fd00:c1::/48")},
 	{"metadata", netip.MustParsePrefix("fd00:42::/48")}, {"metadata", netip.MustParsePrefix("fd00:a9fe:a9fe::/48")},
 	{"this_network", netip.MustParsePrefix("0.0.0.0/8")}, {"broadcast", netip.MustParsePrefix("255.255.255.255/32")},

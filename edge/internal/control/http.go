@@ -115,8 +115,8 @@ type HTTPClient struct {
 	maintenance      *maintenance.State
 	signerMu         sync.RWMutex
 	signer           DistributionRequestSigner
-	// routesVersion and routesHeld are the last canonical route answer; the server answers
-	// "unchanged" to its version (F21-38).
+	// routesVersion and routesHeld are the last canonical route answer; the server answers "unchanged" to its
+	// version.
 	routesMu      sync.Mutex
 	routesVersion string
 	routesHeld    RouteSnapshot
@@ -144,9 +144,8 @@ func (c *HTTPClient) Silent() bool { return c.silent.Load() }
 // again, so an idle edge makes at most one route request per gap whatever its control interval.
 const routeQuietGap = 10 * time.Second
 
-// RoutesChanged ends the quiet gap: the next DesiredRouteSnapshot asks the server, for what changed. The tunnel change
-// watch calls it when the server reports one; without it a new tunnel's route waited out the gap on any edge
-// that had just been answered "unchanged" (`pb tunnel create --wait` 11-13 s instead of 2 s).
+// RoutesChanged ends the quiet gap: the next DesiredRouteSnapshot asks the server what changed. The
+// tunnel change watch calls it, so a new tunnel's route does not wait out the gap.
 func (c *HTTPClient) RoutesChanged() {
 	c.routesMu.Lock()
 	c.routesQuiet, c.routesWoken = time.Time{}, true
@@ -196,11 +195,8 @@ func NewHTTPClient(config HTTPConfig) (*HTTPClient, error) {
 	return &HTTPClient{base: base, credential: config.Credential, client: client, onDemand: &onDemand, ingress: &ingress, longPoll: &longPoll, controlTrace: config.ControlTrace, controlFailure: config.ControlFailure, controlRecovered: config.ControlRecovered, nodeReady: config.NodeReady, maintenance: config.Maintenance}, nil
 }
 
-// controlIdleConnsPerHost keeps a burst's connections to control for the next burst. The zero http.Transport kept 2
-// (net/http DefaultMaxIdleConnsPerHost), so an edge whose route workers, pulls and sign-ins overlap closed the rest
-// after each burst and dialed again: us-west-1 opened ~32 new TCP+TLS connections a minute to the API in Helsinki
-// (170 ms RTT), so a sign-in redeem often waited for a fresh handshake, and one lost handshake packet costs a 1 s,
-// then 3 s retransmit (P-02, 2026-12-08 16:11Z and 16:12Z: the redeem took ~4 s to reach the server, 26 ms there).
+// controlIdleConnsPerHost keeps a burst's connections to control for the next burst. net/http's default of
+// 2 makes a far edge dial again after every burst, and a sign-in then waits for a fresh handshake.
 const controlIdleConnsPerHost = 64
 
 // controlIdleConnTimeout drops an idle connection before the API's proxy does (Caddy closes idle connections after
@@ -588,10 +584,9 @@ func (c *HTTPClient) trustDocument(ctx context.Context, path string, maximum int
 	return data, nil
 }
 
-// routeObservationBatch is how many routes one observation request reports. The server applies a request in one
-// transaction (several statements per route): 1,000 routes in one request took over 5 s, the edge's control timeout, so
-// the request was cancelled, rolled back and sent again, and no route was ever reported ready (F21-168). Batches are
-// independent and idempotent: each commits on its own, so a failure loses only the batches after it.
+// routeObservationBatch is how many routes one observation request reports. The server applies a request
+// in one transaction, so a large one outlasts the control timeout and is rolled back again and again.
+// Each batch commits on its own: a failure loses only the batches after it.
 const routeObservationBatch = 100
 
 func (c *HTTPClient) ObserveRoutes(ctx context.Context, nodeID string, routes []RouteObservation) error {
@@ -837,14 +832,10 @@ func (c *HTTPClient) nodeRequest(ctx context.Context, path, nodeID, processEpoch
 // controlAttempts bounds the sends of one control request whose connection a server rollout cut.
 const controlAttempts = 3
 
-// resendAfterCut reports whether an idempotent control request is sent again after attempt failed,
-// and waits out the backoff first. Only a connection closed before any answer is resent: a Caddy
-// reload closes its kept-alive client connections, and net/http resends a request written onto one
-// only when it is replayable (transport.go shouldRetryRequest), never a signed distribution request,
-// and never on a fresh connection. The backoff lets the client drop the old proxy's closed
-// connections, so the resend dials the new one. Timeouts are not resent. Prior art: tailscale
-// control/controlclient/auto.go rebuilds each control request after util/backoff instead of
-// treating one cut as an outage.
+// resendAfterCut reports whether an idempotent control request is sent again after attempt failed, and
+// waits out the backoff first. Only a connection closed before any answer is resent: a proxy reload closes
+// kept-alive connections, and net/http itself resends only replayable requests on reused connections.
+// The backoff lets the client drop the old connections. Timeouts are not resent.
 func resendAfterCut(ctx context.Context, attempt int, err error) bool {
 	if attempt >= controlAttempts || !(errors.Is(err, io.EOF) || errors.Is(err, io.ErrUnexpectedEOF) || errors.Is(err, syscall.ECONNRESET) || errors.Is(err, syscall.EPIPE)) {
 		return false

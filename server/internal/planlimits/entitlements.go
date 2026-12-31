@@ -109,7 +109,7 @@ func SeatsOverrideTx(ctx context.Context, q queryer, team string) (int, bool, er
 
 func seatsOf(override int64) int { return int(min(override, int64(1<<31-1))) }
 
-// paidAddonSQL is the add-on the team named by the parameter pays for now, or ”.
+// paidAddonSQL is the add-on the team named by the parameter pays for now, or empty.
 func paidAddonSQL(team string) string {
 	return `coalesce((SELECT w.addon FROM billing_workspaces w WHERE w.team_id=` + team + ` AND w.user_id IS NULL AND w.addon IS NOT NULL
  AND (w.addon_until IS NULL OR w.addon_until>now()) AND team_paid_entitled(` + team + `)),'')`

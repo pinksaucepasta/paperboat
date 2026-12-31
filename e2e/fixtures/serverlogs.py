@@ -6,10 +6,7 @@ Each cell keeps every line of its own window and nothing else. The window is [ce
 seconds, inclusive at both ends (the stamps window.txt records and the tool is asked for); a line whose first
 timestamp is inside it is kept, a line outside it is dropped, and no other dropping or capping happens: a line
 without a timestamp inherits the previous line's, and a line before any timestamp is kept (its time is unknown, so
-it cannot be shown to be outside). The kept text is redacted, then written gzipped as <name>.gz. Before, each cell
-stored the whole plain answer unfiltered (the tool's window is only as exact as the log source's), so cells of a
-long run stored the same server seconds hundreds of times over: the Dec 8 golden run kept ~11 GB of these captures
-against 90 MB of transcripts."""
+it cannot be shown to be outside). The kept text is redacted, then written gzipped as <name>.gz (the tool's window is only as exact as the log source's)."""
 import calendar
 import gzip
 import os

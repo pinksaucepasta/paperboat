@@ -17,7 +17,7 @@ import (
 // A home proxy without pb, published as "home": one tunnel sends every name of a domain and the domain itself to it. The
 // server knows its address, every answer says home:80, an edit keeps the service, and nobody types the address or another's service.
 func TestRoutesOfAServiceOnPostgres(t *testing.T) {
-	f := newTRK07PostgresFixture(t)
+	f := newTunnelPostgresFixture(t)
 	ctx := context.Background()
 	account, host := f.accounts[0], "mch_trk07_primary_"+f.suffix
 	stranger, strangerHost := f.addAccount(t, "route-service")

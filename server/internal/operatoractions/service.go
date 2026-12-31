@@ -371,13 +371,10 @@ func accountAction(ctx context.Context, tx *db.Tx, target string, ban bool, revi
 	return nil
 }
 
-// RevokeUserAuthority ends the account's sessions and tokens: browser sessions and access grants, CLI sessions with
-// their tokens, personal API tokens, recipes, pending device grants and machine access sessions. The state changes are
-// the ones the revoke triggers publish to hosts (migrations 202/203), so open SSH sessions end within seconds. Peer
-// network certificates are not revoked here: a new one needs a live CLI session, and an endpoint that is already
-// connected keeps its identity until the certificate expires (account deletion revokes them).
-// A ban, an operator's session revoke and the first confirmation of an address share it; only the ban also changes the
-// account's status.
+// RevokeUserAuthority ends the account's sessions and tokens: browser, CLI, API tokens, recipes, pending device grants
+// and machine access sessions; hosts close open SSH sessions within seconds. Peer network certificates are not revoked:
+// a new one needs a live CLI session, and a connected endpoint keeps its identity until expiry. A ban, an operator's
+// session revoke and the first confirmation of an address share it; only the ban also changes the account's status.
 func RevokeUserAuthority(ctx context.Context, tx *db.Tx, target, reason string) error {
 	for _, statement := range []struct {
 		query      string

@@ -486,10 +486,9 @@ func sameRuntimeRoute(left, right RuntimeRoute) bool {
 	return left.RouteID == right.RouteID && left.Hostname == right.Hostname && left.Kind == right.Kind && left.Revision == right.Revision && left.Identity == right.Identity && left.Server == right.Server && left.EdgeNodeID == right.EdgeNodeID && left.EdgeProcessEpoch == right.EdgeProcessEpoch && left.AttachmentGeneration == right.AttachmentGeneration && left.ConfigContentHash == right.ConfigContentHash && left.Endpoint == right.Endpoint && left.ExpiresAt.Equal(right.ExpiresAt) && left.MachineIdentityPublicKey == right.MachineIdentityPublicKey && left.MachineIdentityThumbprint == right.MachineIdentityThumbprint
 }
 
-// redialedRuntimeRoute is the same registration (route, session, generations) arriving on another
-// live connection of the same host session: a redial during an edge handover. It is not stale; the newer
-// connection replaces the older one, which stays as a standby while its streams finish (retireLocked).
-// Refusing it logged a route attach refusal for a route that kept serving (2026-11-12, gate .8).
+// redialedRuntimeRoute is the same registration (route, session, generations) on another live connection
+// of the same host session: a redial during an edge handover. It is not stale; the newer connection
+// replaces the older one, which stays as a standby while its streams finish (retireLocked).
 func redialedRuntimeRoute(old, next RuntimeRoute) bool {
 	if next.Server == nil || next.Server == old.Server {
 		return false

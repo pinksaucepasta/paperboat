@@ -16,7 +16,7 @@ import (
 
 var addressAttempts atomic.Uint64
 
-func (f *trk07PostgresFixture) changeAddress(t *testing.T, accountID, tunnelID, label string, generation int64) (MutationRecord, error) {
+func (f *tunnelPostgresFixture) changeAddress(t *testing.T, accountID, tunnelID, label string, generation int64) (MutationRecord, error) {
 	t.Helper()
 	n := fmt.Sprint(addressAttempts.Add(1)) // a fresh key per call: a repeated key is an idempotent replay, not a second change
 	hash := sha256.Sum256([]byte("address:" + tunnelID + label + n))
@@ -32,7 +32,7 @@ func (f *trk07PostgresFixture) changeAddress(t *testing.T, accountID, tunnelID, 
 // generation advances, another account cannot take a held name, the old name is free at once, and an
 // operator-blocked address cannot be renamed away.
 func TestSQLRepositoryChangesTunnelAddressOnPostgres(t *testing.T) {
-	f := newTRK07PostgresFixture(t)
+	f := newTunnelPostgresFixture(t)
 	ctx := context.Background()
 	account := f.accounts[0]
 	host := "mch_trk07_primary_" + f.suffix
@@ -142,7 +142,7 @@ func TestSQLRepositoryChangesTunnelAddressOnPostgres(t *testing.T) {
 
 // A self-hosted workspace's tunnel has no managed address: the change and the availability check say so.
 func TestSQLRepositoryRefusesAnAddressChangeInASelfHostedWorkspaceOnPostgres(t *testing.T) {
-	f := newTRK07PostgresFixture(t)
+	f := newTunnelPostgresFixture(t)
 	ctx := context.Background()
 	account := f.accounts[0]
 	tunnelID := "tun_addr_sh_" + f.suffix
@@ -164,7 +164,7 @@ func TestSQLRepositoryRefusesAnAddressChangeInASelfHostedWorkspaceOnPostgres(t *
 // A tunnel owned by a team whose workspace is self-hosted-only has no managed address either: the team's policy, not the
 // account's, decides.
 func TestSQLRepositoryRefusesAnAddressChangeInASelfHostedTeamWorkspaceOnPostgres(t *testing.T) {
-	f := newTRK07PostgresFixture(t)
+	f := newTunnelPostgresFixture(t)
 	ctx := context.Background()
 	owner, host := f.addAccount(t, "team-address-owner")
 	team := "ws-t-" + strings.ReplaceAll(f.suffix, "_", "-")
@@ -209,7 +209,7 @@ func TestSQLRepositoryRefusesAnAddressChangeInASelfHostedTeamWorkspaceOnPostgres
 // Two tunnels racing for one name: exactly one gets it, the other is told it is taken, and an expired move of one
 // tunnel is never taken over by the other (the settle worker undoes it first).
 func TestSQLRepositoryAddressClaimsRaceToOneWinnerOnPostgres(t *testing.T) {
-	f := newTRK07PostgresFixture(t)
+	f := newTunnelPostgresFixture(t)
 	ctx := context.Background()
 	accountA, hostA := f.accounts[0], "mch_trk07_primary_"+f.suffix
 	accountB, hostB := f.addAccount(t, "race")

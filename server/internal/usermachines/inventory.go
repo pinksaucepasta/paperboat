@@ -304,11 +304,8 @@ func inventoryFilter(ctx context.Context, account string, opts InventoryOptions)
 	// The candidates are a set-based superset of every access rule below: own personal machines, machines owned by a
 	// team the account owns or administers (management), and team machines that a policy allow rule for a machine action
 	// or a service of the machine may give the account (any role, account or group subject; denies left to the functions).
-	// The access functions then decide each candidate. Without candidates they ran for every machine in the database
-	// (28 s at 5k machines); with all of a team's machines as candidates, the ones the account cannot use failed
-	// seven function calls each (1.5-4 s per list on production, the largest database load).
-	// A team-scoped list ($3) takes candidates from that team only: the account's own personal machines failed six
-	// team function calls each there (4.5-7 s per team list on production, 2026-11-16; every daemon lists each team).
+	// The access functions then decide each candidate. They are costly per machine, so they must not run for machines
+	// the account cannot use. A team-scoped list ($3) takes candidates from that team only.
 	with = `WITH rules AS (
  SELECT tm.team_id,r.policy_id,r.target_kind,r.target_id FROM team_members tm
  JOIN workspace_policies p ON p.team_id=tm.team_id
@@ -332,11 +329,10 @@ func inventoryFilter(ctx context.Context, account string, opts InventoryOptions)
   WHERE r.target_kind='all_services' AND EXISTS(SELECT 1 FROM machine_port_names n WHERE n.machine_id=b.resource_id AND n.owner_team_id=b.team_id AND (n.scope='machine' OR n.kind<>'port'))
 ) `
 	// The team branch is team_machine_capability_allowed's body: the binding once per machine, then the policy per
-	// capability (the private_access switch does not apply to these six). Nested in SQL functions, every call planned
-	// the inner functions again (~1 ms per machine and capability).
-	// OFFSET 0 keeps the candidates a fence: without it the planner scanned every machine in the database and ran
-	// the access functions on each before applying the candidate list (1 s per unscoped list on prod at ~300
-	// machines in total, 2026-11-12; the edges' and daemons' control calls queued behind it).
+	// capability (the private_access switch does not apply to these six). Nested in SQL functions, every call would
+	// plan the inner functions again.
+	// OFFSET 0 keeps the candidates a fence: without it the planner scans every machine in the database and runs
+	// the access functions on each before applying the candidate list.
 	predicate = ` FROM (SELECT l.* FROM candidates c CROSS JOIN LATERAL (SELECT * FROM live_user_machines WHERE id=c.id OFFSET 0) l OFFSET 0) m WHERE (
  (NOT $2::boolean AND ((m.owner_team_id IS NULL AND m.user_id=$1) OR machine_upkeep_allowed($1,m.id) OR EXISTS(SELECT 1 FROM unnest(ARRAY['terminal','exec','managed_ssh','files','tunnel_manage']) cap WHERE machine_capability_allowed($1,m.id,cap))
   OR EXISTS(SELECT 1 FROM team_resource_bindings b WHERE b.resource_kind='machine' AND b.resource_id=m.id AND b.active AND team_machine_reached($1,b.team_id,m.id))))

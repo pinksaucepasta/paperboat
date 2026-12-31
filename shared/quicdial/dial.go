@@ -1,8 +1,6 @@
-// Package quicdial dials QUIC servers by name the way a TCP dial does. quic.DialAddr binds an IPv4 socket and
-// resolves with net.ResolveUDPAddr, which returns the first IPv4 address whenever a name has one, so a host without
-// an IPv4 route (IPv6-only behind NAT64+DNS64, where the name's A record is unreachable and the synthesized AAAA is
-// the only way out) can never complete a handshake. Prior art: Tailscale's DERP client dials host names through the
-// system resolver (derphttp/derphttp_client.go dialNode) and Apple requires IPv6-only-safe name dials.
+// Package quicdial dials QUIC servers by name the way a TCP dial does. quic.DialAddr binds an IPv4 socket
+// and takes the first IPv4 address, so a host without an IPv4 route (IPv6-only behind NAT64+DNS64) could
+// never complete a handshake.
 package quicdial
 
 import (
@@ -53,8 +51,8 @@ func Dial(ctx context.Context, address string, tlsConf *tls.Config, conf *quic.C
 		return byName(ctx)
 	}
 	keptAddress := net.UDPAddrFromAddrPort(netip.AddrPortFrom(kept, uint16(port)))
-	// A failed kept dial keeps the address: with UDP blocked every QUIC dial fails, and the HTTP/2 leg still needs it
-	// (P-18). A host that moved is replaced by the lookup's verified answer.
+	// A failed kept dial keeps the address: with UDP blocked every QUIC dial fails, and the HTTP/2 leg still
+	// needs it. A host that moved is replaced by the lookup's verified answer.
 	connection, err := race(ctx, func(ctx context.Context) (*quic.Conn, error) {
 		return dialRemote(ctx, keptAddress, tlsConf, conf, early)
 	}, byName)
@@ -83,9 +81,8 @@ func verified(config *tls.Config, host string, state tls.ConnectionState) bool {
 // cached is the address host last verified at; tests replace it (dnscap never keeps the loopback a test listens on).
 var cached = dnscap.Cached
 
-// race dials kept at once (Tailscale net/dnscache: the remembered address, no lookup), and by name too once kept has
-// failed or dnscap.KeptDialWait passed; the first connection wins and the other is closed. A slow but working kept
-// address keeps the caller's whole budget.
+// race dials kept at once (no lookup), and by name too once kept has failed or dnscap.KeptDialWait passed;
+// the first connection wins. A slow but working kept address keeps the caller's whole budget.
 func race(ctx context.Context, kept, byName func(context.Context) (*quic.Conn, error)) (*quic.Conn, error) {
 	ctx, cancel := context.WithCancel(ctx)
 	defer cancel()

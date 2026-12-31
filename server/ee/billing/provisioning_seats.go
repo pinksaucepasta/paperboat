@@ -14,9 +14,8 @@ import (
 // seatRetryWait is how long EnsureSeats leaves a card alone that was declined. An owner who buys a seat by hand ends the wait.
 const seatRetryWait = time.Hour
 
-// EnsureSeats buys seats, as owner, until the team has at least quantity (directory sync and JIT provisioning, PLAN F19-05:
-// "seats are added automatically, charged as a normal seat change"). It does nothing when the team already has enough. A purchase
-// that was begun is finished first, with its own key, and only then is it seen whether one is still missing: so repeated and
+// EnsureSeats buys seats, as owner, until the team has at least quantity (directory sync and JIT provisioning). A purchase
+// that was begun is finished first, with its own key, and only then is it seen whether one is still missing, so repeated and
 // parallel calls pay once for a seat. What ended, well or not, is never replayed.
 func (s *WorkspaceService) EnsureSeats(ctx context.Context, owner, team string, quantity int) error {
 	for range 3 {

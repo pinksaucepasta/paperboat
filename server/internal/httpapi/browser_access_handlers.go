@@ -45,7 +45,7 @@ func browserAccessError(w http.ResponseWriter, r *http.Request, err error) {
 		writeError(w, r, 429, "activation_limit", "Private service activation is busy. Retry after one second.")
 	case expectedHTTPErrorOnly(err, browseraccess.ErrCapacity):
 		// A bounded resource is full (pending sign-ins for one address): retryable 429,
-		// never the 503 default that hid the 2026-12-07 session-bound outage.
+		// never the 503 default.
 		w.Header().Set("Retry-After", "5")
 		writeError(w, r, 429, "browser_access_busy", "This address has too many sign-ins or credentials in progress. Retry in a few seconds.")
 	case expectedHTTPErrorOnly(err, browseraccess.ErrInvalid):

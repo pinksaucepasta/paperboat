@@ -138,7 +138,7 @@ func TestGitHubOAuthRejectsIdentityLinkedToAnotherUser(t *testing.T) {
 
 func TestGitHubOAuthStartDefaultsToPublicServerCallback(t *testing.T) {
 	_, router, _, _ := newGitHubIntegrationRouter(t, []string{"repo"})
-	cookies := loginCookies(t, router, "workos_github_ngrok:github-ngrok@example.com:GitHub Ngrok")
+	cookies := loginCookies(t, router, "workos_github_callback:github-callback@example.com:GitHub Callback")
 	req := httptest.NewRequest(http.MethodPost, "/v1/github/oauth/start", strings.NewReader(`{}`))
 	addCookies(req, cookies)
 	req.Header.Set(auth.CSRFHeaderName, csrfCookie(t, cookies))
@@ -148,8 +148,8 @@ func TestGitHubOAuthStartDefaultsToPublicServerCallback(t *testing.T) {
 		t.Fatalf("oauth start status = %d, body = %s", rec.Code, rec.Body.String())
 	}
 	authorizationURL := jsonField(t, rec.Body.Bytes(), "authorization_url")
-	if !strings.Contains(authorizationURL, "redirect_uri=https%3A%2F%2Funified-camel-humorous.ngrok-free.app%2Fv1%2Fgithub%2Foauth%2Fcallback") {
-		t.Fatalf("authorization url did not use ngrok server callback: %s", authorizationURL)
+	if !strings.Contains(authorizationURL, "redirect_uri=https%3A%2F%2Fcallback.example.test%2Fv1%2Fgithub%2Foauth%2Fcallback") {
+		t.Fatalf("authorization url did not use the server callback: %s", authorizationURL)
 	}
 }
 
@@ -361,7 +361,7 @@ func newGitHubIntegrationRouter(t *testing.T, tokenScopes []string, configure ..
 	// The same secure browser-auth setup as the auth tests: login needs an allowed origin.
 	authService := auth.NewService(store, auditWriter, testauth.FakeSignInVerifier{}, []string{"test-session-key"}, true, "https://login.example.test")
 	cfg := config.Default()
-	cfg.HTTP.PublicBaseURL = "https://unified-camel-humorous.ngrok-free.app"
+	cfg.HTTP.PublicBaseURL = "https://callback.example.test"
 	cfg.Secrets.EncryptionKey = "test-encryption-key-for-github-tests"
 	cfg.Secrets.GitHubClientID, cfg.Secrets.GitHubClientSecret = "test-github-client", "test-github-secret"
 	for _, change := range configure {

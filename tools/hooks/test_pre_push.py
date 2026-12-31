@@ -216,8 +216,8 @@ class PrePushTest(unittest.TestCase):
         self.assertIn(f"Reverts: {recent}", result.stderr)
 
     def test_a_commit_already_on_an_origin_branch_is_not_judged_again(self):
-        # A lane branch already on origin went through a stale tree and back (merges of the 12-16 mobile lane did); its
-        # tip keeps main's change. Pushing it to main checks only what is new, not the lane's already-pushed history.
+        # A branch already on origin went through a stale tree and back; its tip keeps main's change. Pushing it to main checks
+        # only what is new, not the already-pushed history.
         self.write("cli/a/a.go", "package a\n\nfunc A() int { return 2 }\n")
         recent = self.commit("change A")
         git(self.repo, "update-ref", "refs/remotes/origin/main", recent)

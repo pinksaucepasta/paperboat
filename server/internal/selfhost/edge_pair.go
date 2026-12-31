@@ -24,8 +24,7 @@ func (e *InvalidPairError) Unwrap() error { return ErrInvalid }
 var ErrEdgePairUnassigned = errors.New("the workspace has no edge pair yet")
 
 // PairRegion is one region of a workspace's pair. Users see regions only: which machines of a region serve them is
-// the server's business (prior art: tailscale tailcfg.DERPRegion, a region is a set of nodes the client does not
-// choose between). Name is Paperboat's display name for a managed region and the region id for the owner's own.
+// the server's business. Name is Paperboat's display name for a managed region and the region id for the owner's own.
 type PairRegion struct {
 	ID            string     `json:"id"`
 	Name          string     `json:"name"`
@@ -217,12 +216,10 @@ ORDER BY n.id LIMIT 100`, id, now, ws.Account, workspaceTeam(ws), ws.Kind, ws.ID
 	return out, nil
 }
 
-// SetEdgePair makes primary and the backup fallback (region ids; fallback may be empty) the workspace's pair; without either the server
-// keeps the closest regions of the kind. It goes through the machinery that already
-// assigns edges: the tunnel pool policy (both Paperboat's regions or both the workspace's own), the stored pair
-// that placement consults, and the tunnels topic that makes its machines look again. Switching between
-// Paperboat's regions and its own servers is refused while tunnels run (LivePublicationsError), as the
-// pool is. Errors name regions, never nodes.
+// SetEdgePair makes primary and fallback (region ids; fallback may be empty) the workspace's pair; without either the
+// server keeps the closest regions of the kind. It goes through the tunnel pool policy, the stored pair and the tunnels
+// topic. Switching between Paperboat's regions and own servers is refused while tunnels run (LivePublicationsError).
+// Errors name regions, never nodes.
 func (s *Service) SetEdgePair(ctx context.Context, actor string, scope Scope, kind, primary, fallback string) (EdgePairChange, error) {
 	return s.changeEdgePair(ctx, actor, scope, kind, primary, fallback, false)
 }

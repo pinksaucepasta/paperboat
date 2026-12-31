@@ -89,8 +89,6 @@ func seatChangeTx(ctx context.Context, tx *db.Tx, account, team string, quantity
 
 // PreviewSeats runs its provider calls outside any transaction: the transaction would hold teams.Lock (every team write
 // on the platform waits) for up to the provider timeout, and InTx replays its closure on a conflict.
-// Prior art: NetBird management (account manager) holds only account-scoped row locks and makes no
-// provider calls under them; Teleport lib/usagereporter submits outside any backend lock.
 func (s *WorkspaceService) PreviewSeats(ctx context.Context, account, team string, quantity int) (SeatPreview, error) {
 	ctx, cancel := context.WithTimeout(ctx, 45*time.Second)
 	defer cancel()

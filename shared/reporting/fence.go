@@ -7,13 +7,9 @@ import (
 	"time"
 )
 
-// Fence is the shutdown fence every error reporter shares: bounded SDK enqueue
-// work is admitted until the reporter closes, and Close drains admitted work
-// before the SDK flushes, all inside one shutdown budget. A submission holds the
-// fence only while it enqueues, never for an operation's lifetime.
-//
-// Prior art: none in ~/ref; this is the sentry-go Flush/Close contract plus a gate
-// so a late submit cannot race Close.
+// Fence is the shutdown fence every error reporter shares: enqueue work is admitted until the reporter
+// closes, and Close drains it before the SDK flushes, all inside one shutdown budget. A submission holds
+// the fence only while it enqueues.
 type Fence struct {
 	closed, sealed atomic.Bool
 	mu             sync.RWMutex

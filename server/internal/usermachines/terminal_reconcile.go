@@ -30,7 +30,7 @@ const (
 )
 
 // terminalProbeTimeout bounds one question to a host: a host that does not answer holds a worker this long, not for
-// the rest of the batch budget (four silent hosts used to hold all four workers for the whole 8 s, every sweep).
+// the rest of the batch budget.
 var terminalProbeTimeout = 2 * time.Second
 
 // Why a session ended, shown by the console. Written once, with the close.

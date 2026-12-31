@@ -179,8 +179,8 @@ function fileItems(data: Pick<DataTransfer, "files" | "items">): { files: File[]
 }
 
 /**
- * Pasted text as a terminal wants it: every line break is a carriage return (what Enter sends), as xterm.js,
- * Windows Terminal and VS Code do. A bare LF reaches PowerShell as Ctrl+J, which inserts a line above the
+ * Pasted text as a terminal wants it: every line break is a carriage return (what Enter sends).
+ * A bare LF reaches PowerShell as Ctrl+J, which inserts a line above the
  * cursor and reverses a multi-line paste.
  */
 export function terminalPasteText(text: string): string {

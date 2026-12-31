@@ -80,6 +80,16 @@ class SavedFolderTest {
         assertEquals("ref", File(downloads, ".git/HEAD").readText())
         assertEquals("half", File(inbox, ".paperboat-delivery-0123456789abcdef").readText())
         assertNull(inApp(inbox, ".paperboat-saved.json"))
+        for (own in listOf(
+            ".paperboat-ids.key",
+            "..paperboat-ids.key12345",
+            ".paperboat-transfer-self_0123456789abcdef.lock",
+            ".self_0123456789abcdef.publish",
+            ".pb-folder-0123456789abcdef",
+        )) {
+            File(inbox, own).writeText("own")
+            assertNull(own, inApp(inbox, own))
+        }
         assertEquals(listOf("HEAD"), names(saved.folder(inbox, saved.find(inbox, ".git")!!.uri)!!))
     }
 

@@ -700,7 +700,7 @@ sabotage) and `test_g31k.py` (G-57 registration, step order, claims first, first
 
 ## G-58: the console terminal keeps every line while its edge restarts (one cell per run)
 
-Restarts a **production** edge, under the coordinator's authorization of 2026-12-09: only the edge container the test
+Restarts a **production** edge, only the edge container the test
 terminal goes through, never a relay, a drain, the database or the server, and once per E2E run: `core/plan.py` marks the
 row `once`, so `e2e plan --copies 3` and `e2e run --copies 3` schedule `G-58 linux #1` only. Not run from a worktree.
 

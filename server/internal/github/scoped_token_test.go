@@ -117,10 +117,9 @@ func TestScopedTokenBroaderThanAskedIsRefused(t *testing.T) {
 	}
 }
 
-// G-34/P-09: the check called GET /user/installations/repositories, which GitHub answers 404, so every issuance failed
-// as "repository not found". Its replacement must not assume a listing narrowed to the token: the App installation
-// here covers three repositories (the fake's /user/installations/77/repositories), and the grant still succeeds
-// because the narrowed token is checked by reaching the asked repository, with the scoped token only.
+// GET /user/installations/repositories does not exist on GitHub, and no listing is narrowed to the token: the App
+// installation here covers three repositories (the fake's /user/installations/77/repositories), and the grant still
+// succeeds because the narrowed token is checked by reaching the asked repository, with the scoped token only.
 func TestScopedTokenOnAMultiRepositoryInstallation(t *testing.T) {
 	api := &fakeScopeAPI{scopeBody: scopedBody("read")}
 	token, _, err := newTestScoper(t, api).ScopeRepositoryToken(context.Background(), "ghu_user", "octo", "config", 4242, "read")

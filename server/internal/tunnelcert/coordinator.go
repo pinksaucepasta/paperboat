@@ -636,14 +636,10 @@ func (c *Coordinator) Ensure(ctx context.Context, domain Domain) (result Result,
 				// projection from an untrusted row.
 				return Result{}, ErrGenerationConflict
 			}
-			// A durable domain whose active certificate it has not recorded (the worker crashed, or its commit
-			// conflicted, between Activate and CommitDomainCertificateReady: a first issue or a renewal) is
-			// recovered under the lock below. Refusing it here left a first issue without a certificate and
-			// domain.create running for good, and a renewal refused until the recorded certificate expired.
-			// An exact on-demand leaf is a separate SNI product under a
-			// wildcard binding. Never reuse the wildcard parent certificate
-			// for that request, and never let a parent fast-path suppress the
-			// exact-leaf issuance/distribution attempt.
+			// A durable domain whose active certificate it has not recorded (a crash or conflict between Activate and
+			// CommitDomainCertificateReady) is recovered under the lock below, or a first issue would hang and a renewal be refused.
+			// An exact on-demand leaf is a separate SNI product under a wildcard binding: never reuse the wildcard parent for it,
+			// nor let the parent fast path suppress its issuance.
 			exactLeafMatches := activeCertificateMatchesDomain(current, domain)
 			if exactLeafMatches && !domain.RenewalDue && current.ExpiresAt.After(now) {
 				needed, err := c.activeDistributionNeeded(ctx, current, domain)
@@ -1146,7 +1142,7 @@ func validateChallenge(domain Domain, challenge DNSChallenge) error {
 	}
 	if domain.ChallengeReference != "" && domain.Target().KindValue() != TargetPlatformWildcard {
 		// The coordinator cannot know the configured challenge zone, but it can
-		// still reject the unsafe legacy direct-customer target whenever the
+		// still reject the unsafe direct-customer target whenever the
 		// issuer supplied a distinct authorization name.
 		if strings.EqualFold(strings.TrimSuffix(targetName, "."), wantAuthorization) && !strings.EqualFold(strings.TrimSuffix(challenge.Name, "."), wantAuthorization) {
 			return fmt.Errorf("%w: challenge target is not delegated", ErrDNSChallengeUnavailable)

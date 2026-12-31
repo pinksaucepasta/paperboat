@@ -113,8 +113,7 @@ func (s *Service) EnrollStart(ctx context.Context, token, csrf string) (Enrollme
 	return out, err
 }
 
-// fail counts a wrong code or password towards the lock and records it. Prior art for one lock over both: teleport
-// lib/auth/password.go.
+// fail counts a wrong code or password towards the lock and records it.
 func (s *Service) fail(ctx context.Context, tx *db.Tx, p pendingSession, event string) error {
 	locked, err := p.kind.Fail(ctx, tx, p.holder)
 	if err != nil {
@@ -124,7 +123,7 @@ func (s *Service) fail(ctx context.Context, tx *db.Tx, p pendingSession, event s
 }
 
 // complete ends the pending state: the session becomes a full eight-hour session, under a new token, so that nobody who knew
-// the pending one has it. Prior art: authelia internal/handlers/handler_sign_totp.go.
+// the pending one has it.
 func complete(ctx context.Context, tx *db.Tx, token string) (Session, error) {
 	full := Session{Token: credentials.Token(), CSRF: credentials.Token(), ExpiresAt: time.Now().UTC().Add(sessionLifetime), MFA: MFAVerified}
 	_, err := tx.Exec(ctx, `UPDATE paperboat.operator_sessions SET token_hash=$2,csrf_hash=$3,mfa_pending=false,expires_at=$4 WHERE token_hash=$1`,

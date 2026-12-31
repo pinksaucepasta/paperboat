@@ -279,7 +279,7 @@ func writeClockSkew(w http.ResponseWriter, r *http.Request, err error) bool {
 	return true
 }
 
-// writeClockSkewAnswer is the one clock_skew answer every machine-proof verifier gives (F21-02).
+// writeClockSkewAnswer is the one clock_skew answer every machine-proof verifier gives.
 func writeClockSkewAnswer(w http.ResponseWriter, r *http.Request) {
 	writeErrorDetails(w, r, http.StatusBadRequest, "clock_skew", "This machine's clock is off by more than a minute. Correct the system time; Paperboat retries with the server's time.",
 		map[string]any{"server_time": time.Now().UTC().Format(time.RFC3339), "allowed_skew_seconds": int(controlplane.ProofClockWindow / time.Second)})
@@ -288,13 +288,13 @@ func writeClockSkewAnswer(w http.ResponseWriter, r *http.Request) {
 // busyRetryAfter is the Retry-After of a busy answer, in seconds: about one lock or acquire bound.
 const busyRetryAfter = "2"
 
-// saturation names a failure that is the service being saturated rather than broken (F21-03), or "":
+// saturation names a failure that is the service being saturated rather than broken, or "":
 // database_busy for a lock wait past lock_timeout (55P03), a statement past statement_timeout or cancelled
 // (57014), no free server connection (53300) or a serialization race/deadlock that outlived its replays
 // (40001, 40P01), or a database that is shutting down or restarting (57P01-57P03, a failed connection attempt, a
 // connection lost under the work: db.ErrConnectionLost);
-// service_busy for a deadline that ended inside the request while
-// the request itself was still live (the request pool's acquire bound, or a bounded call to another service).
+// service_busy for a deadline that ended inside the request while the request itself was still live
+// (the request pool's acquire bound, or a bounded call to another service).
 // The request's own deadline is answered by the timeout middleware instead.
 func saturation(r *http.Request, causes []error) string {
 	for _, cause := range causes {

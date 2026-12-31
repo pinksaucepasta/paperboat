@@ -151,9 +151,8 @@ type Key struct {
 }
 
 // Provider signs and verifies infrastructure proofs with Ed25519 keys selected by kid.
-// Prior art: teleport lib/auth/rotate.go (a signing key leaves service through a phased
-// state change, never an in-place edit of the set verifiers read); this type keeps one
-// set of keys plus a withdrawn set that is published in the same trust document.
+// A signing key leaves service through a state change, never an in-place edit of the set verifiers
+// read: this type keeps one set of keys plus a withdrawn set that is published in the same trust document.
 type Provider struct {
 	admissionLifetime time.Duration
 	mu                sync.RWMutex

@@ -1,11 +1,7 @@
-// Package edgelimits is the edge's byte pacing on public ingress: how fast one publication and
-// one account may move bytes on one edge process. It shapes and never refuses: popularity is not
-// abuse, so request and connection counts are not capped here (floods are stopped per client IP
-// at the edge, and the plan's bandwidth allowance is the user-facing limit). It is one server
-// configuration set sent to every edge in its heartbeat answer. Prior
-// art: frp's per-proxy transport.bandwidthLimit; zrok computes per-account limits centrally and
-// limits public shares to 2,000 requests per 5 minutes per IP; ngrok's rate-limit traffic-policy
-// action keys on the client IP (conn.client_ip).
+// Package edgelimits is the edge's byte pacing on public ingress: how fast one publication and one account
+// may move bytes on one edge process. It shapes and never refuses: popularity is not abuse, so requests and
+// connections are not counted here (floods are stopped per client IP, and the plan's bandwidth allowance is
+// the user-facing limit). The server sends the one set to every edge in its heartbeat answer.
 package edgelimits
 
 import (
@@ -30,8 +26,8 @@ type IngressLimits struct {
 	Account     Limit `json:"account"`
 }
 
-// Default is the set used until the server sends one, and the server's own default. One
-// publication's byte rate stays above one stream's 150 Mbit/s target (PR-06).
+// Default is the set used until the server sends one, and the server's own default. One publication's byte
+// rate stays above one stream's 150 Mbit/s target.
 func Default() IngressLimits {
 	return IngressLimits{
 		Publication: Limit{BytesPerSecond: 24 << 20, ByteBurst: 1 << 20},

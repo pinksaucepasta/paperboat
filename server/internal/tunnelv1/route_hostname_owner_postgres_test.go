@@ -15,7 +15,7 @@ import (
 // A route is only ever at a name its tunnel may have: the tunnel's own address, the one it is moving to, or one under a
 // verified domain of its workspace. Nobody writes a route at another account's address or domain, or at a name of ours.
 func TestRouteCannotTakeAnotherTunnelsNameOnPostgres(t *testing.T) {
-	f := newTRK07PostgresFixture(t)
+	f := newTunnelPostgresFixture(t)
 	ctx := context.Background()
 	account, host := f.accounts[0], "mch_trk07_primary_"+f.suffix
 	attacker, attackerHost := f.addAccount(t, "attacker")

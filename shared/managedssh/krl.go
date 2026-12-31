@@ -6,11 +6,10 @@ import (
 	"strings"
 )
 
-// KRL is an OpenSSH key revocation list (PROTOCOL.krl, read by sshd's RevokedKeys and `ssh-keygen -Q`) revoking the
-// certificates with the given key IDs signed by any of the given CAs. Key IDs, not serials: one CLI session's key ID
-// for a machine is stable ("paperboat:<user>:<session>:<machine>"), so revoking a session revokes every certificate it
-// was issued for that machine, like a Teleport lock on a session (~/ref/teleport api/types/lock.go). version must
-// grow with every change. With no key IDs the list is valid and revokes nothing.
+// KRL is an OpenSSH key revocation list (PROTOCOL.krl, read by sshd's RevokedKeys and `ssh-keygen -Q`)
+// revoking the certificates with the given key IDs signed by any of the given CAs. Key IDs, not serials:
+// one CLI session's key ID for a machine is stable, so revoking a session revokes every certificate issued
+// to it. version must grow with every change. With no key IDs the list revokes nothing.
 func KRL(caKeys [][]byte, keyIDs []string, version, generated uint64) []byte {
 	ids := slices.Clone(keyIDs)
 	slices.Sort(ids)

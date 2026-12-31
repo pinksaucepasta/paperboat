@@ -230,7 +230,7 @@ def t_files(team, o, m, oid):
 def t_private(team, o, m, oid):
     team.setting(True)
     try:
-        # X-19 owns the name and https checks of the same driver; here the grant decides: the forward and the private address carry
+        # The names check owns the name and https checks of the same driver; here the grant decides: the forward and the private address carry
         # 1 MiB byte-exact with half-close through the member's grant, and a non-loopback --listen is refused.
         port = 21000 + sum(map(ord, m.name + o.name)) % 2000
         done = m.run([xplat_access.py(m), '-c', xplat_access.DRIVER, m.pb_path, o.alias, str(port), str(port + 5000), xplat_access.ORIGIN,

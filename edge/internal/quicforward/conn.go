@@ -1,10 +1,8 @@
-// Package quicforward passes HTTP/3 visitors to the edge that holds their name. The visitor's QUIC connection, and its TLS, end at the
-// holder: this edge reads only the server name of the first packets, as anyone on the way can, and then moves packets.
-//
-// Every connection of one name to one holder shares a channel (udpflow) of the edges' link. A connection's first packets are
-// recognised by the ID the client chose, all later ones by the ID the holder gave it (IDs): so a client may change its address and
-// its connection IDs. Prior art: the IETF's QUIC-LB draft for the IDs; mholt/caddy-l4 (modules/l4quic) and go-gost/quic-dissector for
-// reading the name.
+// Package quicforward passes HTTP/3 visitors to the edge that holds their name. The visitor's QUIC and TLS
+// end at the holder: this edge reads only the server name of the first packets, then moves packets.
+// All connections of one name to one holder share a channel (udpflow) of the edges' link. A connection's
+// first packets are recognised by the ID the client chose, later ones by the ID the holder gave it (IDs),
+// so a client may change its address and its connection IDs.
 package quicforward
 
 import (

@@ -94,7 +94,7 @@ func (s *Service) mutate(ctx context.Context, account, team, op, kind string, ex
 		return out, ErrInvalid
 	}
 	err := s.inMembershipTx(ctx, func(ctx context.Context, tx *db.Tx) error {
-		// One team's write waits only for its own bucket and global writers (F21-20).
+		// One team's write waits only for its own bucket and global writers.
 		if err := LockTeam(ctx, tx, team); err != nil {
 			return err
 		}

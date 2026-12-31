@@ -13,17 +13,11 @@ import (
 	"github.com/pinksaucepasta/paperboat/server/internal/teams"
 )
 
-// reapplySeatReductionOnResume keeps a scheduled seat reduction on Stripe after a cancellation is lifted (L37).
-// Stripe releases a subscription's schedule when the customer cancels it, so a customer who then keeps the
-// plan would renew at the old seat count although the team asked for fewer. The workspace row keeps
-// scheduled_quantity through the cancellation. While the live subscription is active and not cancelling, a
-// reduction recorded for this period is (re)written on Stripe when the subscription has no schedule, or when
-// the row still says cancelling (a schedule left by an earlier partial attempt is rewritten; ChangeSeats
-// reuses an attached schedule). It runs with no database lock held and skips while a seat operation of the
-// workspace is in flight (an increase releases the schedule before it records the new count).
-// A transient or unknown Stripe error is returned so the webhook stays unacknowledged and Stripe retries.
-// drop reports a reduction that can no longer apply (Stripe refused it, or the team uses more seats than it
-// leaves); the caller clears it. The returned snapshot carries a ScheduleID when the reduction was scheduled.
+// reapplySeatReductionOnResume keeps a scheduled seat reduction on Stripe after a cancellation is lifted: Stripe
+// releases the schedule on cancel, so a kept plan would renew at the old seat count. It runs with no database lock held
+// and skips while a seat operation of the workspace is in flight. A transient or unknown Stripe error is returned so
+// the webhook is retried. drop reports a reduction that can no longer apply (Stripe refused it, or the team uses more
+// seats than it leaves); the caller clears it. The returned snapshot carries a ScheduleID when scheduled.
 func (s *WorkspaceService) reapplySeatReductionOnResume(ctx context.Context, current StripeSubscription) (StripeSubscription, bool, error) {
 	if current.CancelAtPeriodEnd || current.Status != "active" {
 		return current, false, nil

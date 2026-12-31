@@ -319,8 +319,8 @@ func TestHTTPSHostnameAuthorityIgnoresPathsButNotPublicationBounds(t *testing.T)
 	}
 }
 
-// A tunnel's catch-all route carries the tunnel's own hostname: the edge used to reject it as an
-// invalid route, which failed every route reconcile on that edge and left the tunnel pending.
+// A tunnel's catch-all route carries the tunnel's own hostname and must be accepted: one invalid route
+// fails every route reconcile on the edge.
 func TestGenerationRegistryScopesCatchAllToItsHostname(t *testing.T) {
 	registry := newTestGenerationRegistry(t)
 	activateMatcher(t, registry, 1, []RouteRule{
@@ -346,9 +346,8 @@ func TestGenerationRegistryScopesCatchAllToItsHostname(t *testing.T) {
 	}
 }
 
-// A route change elsewhere on the edge must not reset a download on a route that did not change:
-// the drain timeout used to cancel every stream on the old generation, so a 16 MiB tunnel download
-// died whenever any other route's state changed within its lifetime.
+// A route change elsewhere on the edge must not reset a download on a route that did not change, however
+// long it runs.
 func TestActivateGenerationKeepsStreamsOnUnchangedRoutesPastTheDrainTimeout(t *testing.T) {
 	registry := newTestGenerationRegistry(t)
 	kept := matcherRule("kept", "kept.example.test", MatchExact, "/", 1)

@@ -183,9 +183,9 @@ func sendHostGoaway(t *testing.T, client *testCarrierClient, id datacarrier.Iden
 	}
 }
 
-// A machine that moves to another edge region keeps this edge's carrier for what is open on it (12-23: a move cut every
-// WebSocket at once). The server says so (Draining): the open WebSocket goes on, the name is announced to no peer, and
-// moving back ends that state. A withdrawn route, and one withdrawn without the word, is cut at once.
+// A machine that moves to another edge region keeps this edge's carrier for what is open on it (the server
+// says so: Draining): open WebSockets go on, the name is announced to no peer, and moving back ends that
+// state. A route withdrawn without Draining is cut at once.
 func TestMovedMachineKeepsOpenWebSocketUntilWithdrawn(t *testing.T) {
 	runtimeRoute := runtimeAdmission(t)
 	epoch, node, host := runtimeRoute.Binding.EdgeProcessEpoch, runtimeRoute.Binding.EdgeNodeID, runtimeRoute.Hostname

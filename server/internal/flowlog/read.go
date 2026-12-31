@@ -1,5 +1,5 @@
-// Package flowlog is the network flow log (L11 part B): the native streams hosts admitted
-// or refused and the server's own refusals. read.go is the read API (DESIGN B5).
+// Package flowlog is the network flow log: the native streams hosts admitted
+// or refused and the server's own refusals. read.go is the read API.
 package flowlog
 
 import (

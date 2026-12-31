@@ -133,7 +133,7 @@ func (s *Service) ExplainPolicy(ctx context.Context, account, ws string, r Polic
 				d.Allowed, d.Guardrail = false, g
 			}
 			if d.Allowed && sc.w.TeamID != "" {
-				// Require SSO (F19-04) is per member: the same guardrail team_machine_bound_for applies.
+				// Require SSO is per member: the same guardrail team_machine_bound_for applies.
 				var ssoOK bool
 				if err := tx.QueryRow(ctx, `SELECT team_member_sso_ok($1,$2)`, sc.w.TeamID, src).Scan(&ssoOK); err != nil {
 					return err

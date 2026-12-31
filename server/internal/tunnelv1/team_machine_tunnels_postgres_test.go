@@ -22,7 +22,7 @@ import (
 // teamMachine is a machine a team owns: enroller added it, boss owns the team, member and other are in it, stranger is in
 // another team. Nobody has a grant yet.
 type teamMachine struct {
-	*trk07PostgresFixture
+	*tunnelPostgresFixture
 	t                                       *testing.T
 	service                                 *Service
 	team, host                              string
@@ -30,7 +30,7 @@ type teamMachine struct {
 }
 
 func newTeamMachine(t *testing.T) *teamMachine {
-	f := &teamMachine{trk07PostgresFixture: newTRK07PostgresFixture(t), t: t}
+	f := &teamMachine{tunnelPostgresFixture: newTunnelPostgresFixture(t), t: t}
 	f.boss, _ = f.addAccount(t, "tm-boss")
 	f.enroller, f.host = f.addAccount(t, "tm-enroller")
 	f.member, _ = f.addAccount(t, "tm-member")

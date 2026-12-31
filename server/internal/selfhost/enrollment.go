@@ -236,8 +236,7 @@ func requestNode(ctx context.Context, c *http.Client, target, secret string, in,
 }
 
 // inspectNode retries a read-only inspection twice when the helper is briefly busy (503 "installation busy;
-// retry" while its state lock is held) or the connection fails before any response, the way headscale
-// retries its own startup fetches with backoff (~/ref/headscale/hscontrol/app.go:403). Claim is never retried.
+// retry" while its state lock is held) or the connection fails before any response. Claim is never retried.
 func inspectNode(ctx context.Context, c *http.Client, target, secret, nonce string, out *Inspection) error {
 	for attempt := 1; ; attempt++ {
 		e := requestNode(ctx, c, target, secret, map[string]string{"nonce": nonce}, out)
@@ -485,7 +484,10 @@ func (s *Service) reserve(ctx context.Context, actor string, scope Scope, i Insp
 			return nil, "", ErrLimit
 		}
 		for _, c := range i.Components {
-			if e = regionHasRoom(findSQL(ctx, tx), scope, c.Region); e != nil {
+			if c.Capability != "tunnel" {
+				continue
+			}
+			if e = regionHasRoom(findSQL(ctx, tx), scope, c.Region, ""); e != nil {
 				return nil, "", e
 			}
 		}

@@ -17,10 +17,9 @@ import (
 	wire "github.com/pinksaucepasta/paperboat/shared/peeridentity"
 )
 
-// Every machine stores the account trust set, one key per active endpoint. On the shared test account it
-// reached 92 keys because CLI sessions that could no longer refresh, and the pairing sessions of machines
-// disconnected before 91aeec3d, still counted; the set outgrew what clients stored. A session counts only
-// while it can refresh, rotation does not add keys, and migration 118 ends removed machines' sessions.
+// Every machine stores the account trust set, one key per active endpoint, and the set must not outgrow what clients
+// store. A session counts only while it can refresh, rotation does not add keys, and removed machines' sessions are
+// ended.
 func TestTransportKeysCountOnlySessionsThatCanStillRefresh(t *testing.T) {
 	dsn := os.Getenv("PAPERBOAT_TEST_DATABASE_DSN")
 	if dsn == "" {

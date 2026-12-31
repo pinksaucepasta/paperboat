@@ -20,8 +20,7 @@ func (f *nearestFixture) wakes(machine string) int {
 }
 
 // Disabling a region drains its nodes and re-places its workspaces at once: every workspace on it moves to the
-// remaining edges and each machine is woken once; a replay moves nothing and wakes nobody (production 2026-11-21:
-// 203 workspaces stayed on a disabled region until edited by hand).
+// remaining edges and each machine is woken once; a replay moves nothing and wakes nobody.
 func TestReplaceRegionMovesWorkspacesAndWakesOnceOnPostgres(t *testing.T) {
 	f, drained, spare := settledPair(t)
 	machine := "edgenear_machine_m_" + f.stamp

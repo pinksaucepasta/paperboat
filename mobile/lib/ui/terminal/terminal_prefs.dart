@@ -100,7 +100,7 @@ class TerminalPrefs extends ChangeNotifier {
   static const _themeKey = 'terminal.theme';
   static const _accountThemeKey = 'terminal.accountTheme';
 
-  /// How much taller or shorter than 44 dp the key rows are.
+  /// The height of the key rows, as a share of the usual one.
   static const minKeyScale = 0.75;
   static const maxKeyScale = 1.5;
 

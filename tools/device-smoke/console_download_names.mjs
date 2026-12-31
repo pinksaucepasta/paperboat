@@ -1,4 +1,4 @@
-// X-14: what a browser saves when each Inbox item of one machine is downloaded from the console Files screen.
+// What a browser saves when each Inbox item of one machine is downloaded from the console Files screen.
 // usage: ORIGIN=<console origin> STATE=<storage state> [ONLY=<regex of the item labels to download>] [PW_CHROMIUM=<path> | PW_CHANNEL=chrome|msedge] [PW_MODULE=<playwright-core index.mjs>]
 //        node console_download_names.mjs <machine-id> <out.json> [OS label]
 // Downloads every `a[download]` link of /files?machine=<id> through the browser's own download, saves each under the name the browser

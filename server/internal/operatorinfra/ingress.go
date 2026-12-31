@@ -29,7 +29,6 @@ const claimedAddressesSQL = `(SELECT i.endpoint_addresses FROM paperboat.selfhos
 // probeNodeIngress probes a ready managed edge's public addresses, or only the given one, with its own credential
 // (revision 0: the current one).
 // It holds no transaction: the probe takes up to 12 s and recordNodeIngress re-checks everything it read.
-// Prior art: teleport lib/backend/backend.go ConditionalUpdate (read, work outside the backend, compare-and-set write).
 func (s *Service) probeNodeIngress(ctx context.Context, node string, revision int64, only netip.Addr) (ingressProbe, error) {
 	var host, epoch string
 	var cipher, runtimeHash, pin []byte
@@ -91,7 +90,6 @@ type ingressRetry struct {
 // ReconcileIngress verifies, without an operator, every ready managed edge whose ingress is not verified: a new node,
 // or one whose endpoint changed (update clears the verification). Failed probes back off per node. Run by the worker
 // leader only. The verify-ingress action stays as a manual re-check.
-// Prior art: the self-hosted equivalent, selfhost.Service.ReconcileIngress.
 func (s *Service) ReconcileIngress(ctx context.Context) error {
 	rows, err := s.store.Pool().Query(ctx, `SELECT n.id FROM paperboat.control_tunnel_nodes n
 JOIN paperboat.managed_node_authority m ON m.node_id=n.id AND m.retired_at IS NULL
@@ -146,8 +144,6 @@ WHERE n.state='ready' AND n.ready AND n.public_ingress_verified_at IS NULL AND '
 // A verified edge's IPv6 address leaves the public names after this many probes in a row failed (one per worker tick,
 // 15 s apart) and returns after this many in a row passed. Its IPv4 address stays: visitors fall back to it, so a wrong
 // verdict (this server's own IPv6 is broken) costs nothing. An edge without IPv6 is never probed.
-// Prior art: cloudflared leaves IPv6 for IPv4 for a while when an IPv6 edge address fails
-// (edgediscovery/allregions/region.go GetAnyAddress, GiveBack).
 const (
 	ipv6OutAfter  = 3
 	ipv6BackAfter = 5

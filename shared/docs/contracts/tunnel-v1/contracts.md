@@ -593,7 +593,7 @@ grant denies that subject without deleting records still authorized to the owner
 Record opaque capture/request IDs, exact resource/target generations, method,
 URL, status/timing (start, first response byte, end), sizes and typed errors (why the
 service did not answer). Headers, query and bodies are shown as sent to people allowed to
-inspect (user decision 2026-10-23). Raw bytes are never part of ordinary
+inspect. Raw bytes are never part of ordinary
 list/detail/export, diagnostics or audit records.
 
 Capture states are `complete`, `truncated`, `dropped`, `unsupported`, `expired`;
