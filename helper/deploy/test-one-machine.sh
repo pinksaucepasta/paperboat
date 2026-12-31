@@ -18,7 +18,8 @@ diagnose() {
   for c in $(docker ps -aq); do docker inspect -f '--- {{.Name}} {{.State.Status}}' "$c"; done || true
   sudo journalctl --no-pager -t paperboat-server -t paperboat-proxy -n 60 | cut -c1-400 || true
 }
-trap 'rc=$?; [ $rc -eq 0 ] || diagnose; [ -z "${usual:-}" ] || printf "nameserver %s\n" ${usual//;/} | sudo tee /etc/resolv.conf >/dev/null; docker rm -f pb-test-shop pb-test-postgres pb-test-registry pb-test-ca pb-test-dns >/dev/null 2>&1 || true; jobs -p | xargs -r kill 2>/dev/null || true; exit $rc' EXIT
+# After a failure nothing stays either: the test with two machines runs next on this one.
+trap 'rc=$?; [ $rc -eq 0 ] || { diagnose; sudo timeout 300 pbh uninstall --remove-data --yes >/dev/null 2>&1 || true; }; [ -z "${usual:-}" ] || printf "nameserver %s\n" ${usual//;/} | sudo tee /etc/resolv.conf >/dev/null; docker rm -f pb-test-shop pb-test-postgres pb-test-registry pb-test-ca pb-test-dns >/dev/null 2>&1 || true; jobs -p | xargs -r kill 2>/dev/null || true; exit $rc' EXIT
 answers() { # over HTTPS on this machine's port 443, with the certificate checked
   local ca=$state/server/internal-ca.crt
   sudo test -f "$ca" || ca=/etc/ssl/certs/ca-certificates.crt # with --tls acme, as every visitor
@@ -558,7 +559,7 @@ given=$({ sudo grep -rhoE "https://[0-9a-f]{32}@errors\.$domain/[1-7]" "$state/s
 [ "$(sed 's,.*/,,' <<<"$given" | sort -u | tr -d '\n')" = 1234567 ] || fail "not every part was given an address: $(sed 's,.*/,,' <<<"$given" | tr '\n' ' ')"
 while read -r dsn; do
   key=${dsn#https://}
-  open errors "api/${dsn##*/}/store/" -H "X-Sentry-Auth: Sentry sentry_version=7, sentry_key=${key%%@*}" -d '{"level":"error","platform":"other","message":"from the install test"}' >/dev/null || fail "project ${dsn##*/} takes no error"
+  open errors "api/${dsn##*/}/store/" -H "X-Sentry-Auth: Sentry sentry_version=7, sentry_key=${key%%@*}" -d "{\"event_id\":\"$(openssl rand -hex 16)\",\"level\":\"error\",\"platform\":\"other\",\"message\":\"from the install test\"}" >/dev/null || fail "project ${dsn##*/} takes no error"
 done <<<"$given"
 until_reported server console admin edge relay pb app
 for _ in $(seq 60); do lines=$(tracker 'logs/?limit=200' | python3 -c 'import collections, json, sys; print(dict(collections.Counter(l["projectId"] for l in json.load(sys.stdin))))'); [[ $lines != *"1:"* ]] || break; sleep 2; done
