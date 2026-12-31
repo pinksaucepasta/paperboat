@@ -117,6 +117,9 @@ func Query(ctx context.Context, store *db.DB) (posthogquery.Config, error) {
 		return posthogquery.Config{}, err
 	}
 	key, err := store.Unseal(sealed)
+	if errors.Is(err, secrets.ErrDecrypt) {
+		err = ErrKeyLost
+	}
 	return posthogquery.Config{Host: s.Host, ProjectID: s.ProjectID, Key: string(key)}, err
 }
 

@@ -6,6 +6,7 @@ import (
 	"net/http"
 	"strconv"
 
+	"github.com/pinksaucepasta/paperboat/server/internal/analytics"
 	"github.com/pinksaucepasta/paperboat/server/internal/posthogquery"
 )
 
@@ -36,6 +37,10 @@ func analyticsRead(live *posthogquery.Live, read func(context.Context, *posthogq
 			days = n
 		}
 		service, err := live.Service(r.Context())
+		if errors.Is(err, analytics.ErrKeyLost) {
+			writeError(w, r, 503, "analytics_key_needed", "The saved personal API key can no longer be read. Enter it again under Settings, Server.")
+			return
+		}
 		if err != nil {
 			writeSettingUnavailable(w, r, err)
 			return

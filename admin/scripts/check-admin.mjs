@@ -1592,10 +1592,15 @@ try {
           )
         expect(cut.length === 0, `cut at ${width}: ${cut}`)
         await shot(`server-${width}`)
+        await main()
+          .getByRole("heading", { name: "Set during setup" })
+          .evaluate((el) => el.scrollIntoView())
+        await shot(`setup-${width}`)
       }
       await main().getByRole("button", { name: "Domain, PAPERBOAT_DOMAIN" }).click()
       await p.getByText("PAPERBOAT_DOMAIN", { exact: true }).waitFor()
       await p.getByText("Names and certificates are made from it.").waitFor()
+      await shot("setup-reason")
     } finally {
       Object.assign(mail, before)
       await p.unroute("**/v1/admin/settings/mail/test")
