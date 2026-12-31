@@ -308,7 +308,7 @@ func (e *e2eCore) updateFromRevoked(owner string) error {
 		return err
 	}
 	// Minted now, not at seed time: the seed token's 10 min lifetime ran out when earlier steps were slow.
-	token, err := e.mintToken(&mxAuth{session: e2eSession, csrf: e2eCSRF})
+	token, err := e.mintToken(e.ownerAuth)
 	if err != nil {
 		return err
 	}
