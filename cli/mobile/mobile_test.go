@@ -28,6 +28,7 @@ import (
 	"github.com/pinksaucepasta/paperboat/cli/internal/api"
 	"github.com/pinksaucepasta/paperboat/cli/internal/config"
 	"github.com/pinksaucepasta/paperboat/cli/internal/errorreport"
+	"github.com/pinksaucepasta/paperboat/cli/internal/lanroute"
 	"github.com/pinksaucepasta/paperboat/cli/internal/peertransport/networkmonitor"
 	"github.com/pinksaucepasta/paperboat/cli/internal/peertransport/tailnet"
 	"github.com/pinksaucepasta/paperboat/cli/internal/tunnel"
@@ -771,6 +772,28 @@ func TestGatewayMachinePageSaysWhenTheMachineCannotBeReached(t *testing.T) {
 		if !strings.Contains(body, want) {
 			t.Errorf("page lacks %q:\n%s", want, body)
 		}
+	}
+}
+
+// The phone's page for a port that an access rule closes has the laptop's words; one that nobody blocks keeps its answer.
+func TestGatewaySaysThatARuleBlocksThePort(t *testing.T) {
+	c := testCore(t)
+	g, dialed := testGateway(t, c)
+	const words = "An access rule blocks port 5432 on this machine; the machine's owner can change that."
+	g.blockedPort = func(_ context.Context, machineID string, port int) *lanroute.Refusal {
+		if machineID == "" || port != 5432 {
+			return nil
+		}
+		return &lanroute.Refusal{Err: lanroute.ErrBlocked, Message: words}
+	}
+	if w := serveGateway(g, "5432.homelab.example.test", ""); w.Code != http.StatusForbidden || !strings.Contains(strings.ReplaceAll(w.Body.String(), "&#39;", "'"), words) {
+		t.Errorf("blocked port: %d %s", w.Code, w.Body.String())
+	}
+	if w := serveGateway(g, "5433.homelab.example.test", ""); w.Code == http.StatusForbidden || strings.Contains(w.Body.String(), "access rule") {
+		t.Errorf("a port nobody blocks: %d %s", w.Code, w.Body.String())
+	}
+	if d := dialed(); d != "" {
+		t.Errorf("dialed %s", d)
 	}
 }
 

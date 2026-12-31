@@ -610,14 +610,24 @@ async function accessDialog(context, page, view) {
   const box = (name) => dialog.getByRole("checkbox", { name: new RegExp(`^${name}`) })
   await box("Run commands").waitFor()
   pass(
+    `${view}: until the team allows private access, the dialog says only that about it`,
+    (await dialog.getByText("The team has not allowed private access yet.").isVisible()) &&
+      (await dialog.getByText("Reach its services").count()) === 0,
+  )
+  await shot(page, `access-private-off-${view}`)
+  await context.addCookies([{ name: "pb-stub", value: "teamprivate", url: origin }])
+  await page.reload() // the address is the same, so visiting it again loads nothing
+  await visit(page, "/team#machine-access")
+  await table
+    .getByRole("button", { name: /^Manage access to/ })
+    .first()
+    .click()
+  await box("Run commands").waitFor()
+  pass(
     `${view}: what the policy gives is ticked, fixed and links to the policy`,
     (await box("Run commands").getAttribute("aria-checked")) === "true" &&
       (await box("Run commands").getAttribute("aria-disabled")) === "true" &&
       (await dialog.getByRole("link", { name: "access policy" }).getAttribute("href")) === "/access",
-  )
-  pass(
-    `${view}: ports the machine's owner blocks are named`,
-    await dialog.getByText("Ports 22, 8000-8100 blocked by the machine’s owner").isVisible(),
   )
   await shot(page, `access-dialog-${view}`)
   await dialog.getByRole("button", { name: "Everyone in the team" }).click()
@@ -638,6 +648,11 @@ async function accessDialog(context, page, view) {
       (await box("Tunnels").getAttribute("aria-checked")) === "mixed" &&
       (await box("Files").getAttribute("aria-checked")) === "false",
   )
+  pass(
+    `${view}: a line about one of the chosen people names them`,
+    (await dialog.getByText("Given to Chloe Martin by the access policy").isVisible()) &&
+      (await dialog.getByText("Blocked for Chloe Martin by the access policy").isVisible()),
+  )
   await box("Files").click()
   await shot(page, `access-mixed-${view}`)
   const sent = page.waitForRequest((r) => r.method() === "POST" && r.url().endsWith("/teams/acme/machine-access"))
@@ -650,6 +665,7 @@ async function accessDialog(context, page, view) {
     JSON.stringify({ account_ids, add, remove, everyone }),
   )
   await dialog.waitFor({ state: "detached" })
+  await context.addCookies([{ name: "pb-stub", value: "none", url: origin }])
 }
 
 /** The team's Machine access: an owner or admin has the section even with no machine, and the add-machine line links to it; a member has neither. */

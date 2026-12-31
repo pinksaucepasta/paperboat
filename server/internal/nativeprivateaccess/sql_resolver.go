@@ -71,7 +71,7 @@ func refusalReason(err error) string {
 		return "outside_token_scope"
 	case errors.Is(err, auth.ErrOutsideReach):
 		return "outside_recipe_reach"
-	case errors.Is(err, ErrDeniedByRule), errors.Is(err, ErrDenied):
+	case errors.Is(err, ErrDeniedByRule), errors.Is(err, ErrDenied), portBlocked(err):
 		return "policy"
 	}
 	return ""

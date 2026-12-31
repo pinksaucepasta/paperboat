@@ -9,6 +9,7 @@ import (
 	"time"
 
 	"github.com/pinksaucepasta/paperboat/server/internal/auth"
+	"github.com/pinksaucepasta/paperboat/server/internal/machineservices"
 	"github.com/pinksaucepasta/paperboat/server/internal/mint"
 	"github.com/pinksaucepasta/paperboat/server/internal/nativeprivateaccess"
 )
@@ -43,6 +44,8 @@ func TestNativePrivateGrantLANKindsAndDenialCodes(t *testing.T) {
 		{nativeprivateaccess.ErrPortNotAllowed, 403, "port_not_allowed"},
 		{nativeprivateaccess.ErrServiceNotPublished, 409, "service_not_published"},
 		{nativeprivateaccess.ErrDenied, 403, "forbidden"},
+		{machineservices.ErrPortBlockedByOwner, 403, "port_blocked_by_owner"},
+		{machineservices.ErrPortBlockedByTeam, 403, "port_blocked_by_team"},
 	} {
 		got, result = nativeprivateaccess.Request{}, c.err
 		w := post(lan)

@@ -75,6 +75,16 @@ func (c Compiled) matching(gs []Grant, account string, t Target, action string) 
 	return out
 }
 
+// DefaultPrivateAccess is what the rules say to account about DefaultPrivatePorts on a machine, which are what allowing
+// private_access there without ports opens: given when every one of them is allowed and none denied, denied when a deny
+// takes them all, so that allowing would open nothing.
+func (c Compiled) DefaultPrivateAccess(account, machine string) (given, denied bool) {
+	t := Target{Kind: "machine", ID: machine}
+	allows, denies := ports(c.matching(c.Allows, account, t, ActionPrivateAccess)), ports(c.matching(c.Denies, account, t, ActionPrivateAccess))
+	covered := func(by []PortRange) bool { return len(subtractPorts(DefaultPrivatePorts, by)) == 0 }
+	return covered(subtractPorts(allows, denies)), covered(denies)
+}
+
 // parts are t itself and the addresses inside it that gs name: who reaches some addresses of a network reaches a part of it.
 func parts(gs []Grant, account string, t Target, action string) []Target {
 	out := []Target{t}

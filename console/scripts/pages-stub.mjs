@@ -1098,8 +1098,7 @@ function answer(path, url, scenario, wrote, workspace = "personal", teamEmpty = 
         account_id,
         granted: account_id === "" ? ["terminal", "files"] : account_id === "acc_1" ? ["managed_ssh"] : [],
         policy: account_id === "acc_2" ? ["exec", "tunnel_manage"] : ["exec"],
-        blocked: [],
-        blocked_ports: account_id === "" ? "22,8000-8100" : "",
+        blocked: account_id === "acc_2" ? ["private_access"] : [],
       })),
     }
   const empty = scenario === "empty"
@@ -2224,6 +2223,9 @@ export const server = createServer((request, response) => {
     if (path === "stub/last-temporary") return send(200, { data: state.lastTemporary ?? null })
     const workspace = request.headers.cookie?.match(/pb-workspace=([^;]+)/)?.[1] ?? "personal"
     const plain = answer(path, url, scenario, wrote, workspace, teamEmpty)
+    // pb-stub=teamprivate: Acme allows private access.
+    if (plain && path === "teams/acme" && request.headers.cookie?.includes("pb-stub=teamprivate"))
+      return send(200, { data: { ...plain, allow_private_access: true } })
     const data =
       plain && !wrote && teamRoles.includes(scenario) && workspace !== "personal"
         ? asRole(scenario, path, plain)

@@ -361,6 +361,7 @@ func runLocalDaemonService(ctx context.Context, command *cobra.Command, hooks lo
 		}
 	}
 	coordinatorConfig.DialMachine = access.DialMachine
+	coordinatorConfig.BlockedPort = access.BlockedPort
 	coordinatorConfig.DialService = lan.OpenService
 	coordinatorConfig.OpenMachinePackets = access.OpenMachinePackets
 	coordinatorConfig.OpenServicePackets = lan.OpenServicePackets

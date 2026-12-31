@@ -322,6 +322,35 @@ func TestPrivateAccessPortsAndTeamSwitch(t *testing.T) {
 	}
 }
 
+// What allowing private access without ports would open is given or denied as a whole, never by samples of it.
+func TestDefaultPrivateAccessIsEveryDefaultPort(t *testing.T) {
+	allow := func(ports string) string {
+		return `{"src": ["*"], "dst": ["machine:db1"], "allow": ["private_access"]` + ports + `}`
+	}
+	deny := func(ports string) string {
+		return `{"src": ["*"], "dst": ["machine:db1"], "deny": ["private_access"]` + ports + `}`
+	}
+	for _, c := range []struct {
+		name          string
+		rules         []string
+		given, denied bool
+	}{
+		{"no rule", nil, false, false},
+		{"allowed", []string{allow("")}, true, false},
+		{"allowed but for one port in the middle", []string{allow(`, "ports": [80, 443, "1024-5431", "5433-65535"]`)}, false, false},
+		{"allowed, one port denied", []string{allow(""), deny(`, "ports": [5432]`)}, false, false},
+		{"only 22 allowed, and denied", []string{allow(`, "ports": [22]`), deny(`, "ports": [22]`)}, false, false},
+		{"denied", []string{deny("")}, false, true},
+		{"exactly the default ports denied", []string{deny(`, "ports": [80, 443, "1024-65535"]`)}, false, true},
+		{"the default ports denied but for one", []string{deny(`, "ports": [80, 443, "1024-5431", "5433-65535"]`)}, false, false},
+	} {
+		p := mustCompile(t, `{"allow_private_access": true, "rules": [`+strings.Join(c.rules, ",")+`]}`, team())
+		if given, denied := p.DefaultPrivateAccess("cy", "m-db1"); given != c.given || denied != c.denied {
+			t.Errorf("%s: given %v, denied %v", c.name, given, denied)
+		}
+	}
+}
+
 func TestRecipeReachNarrowsItsCreator(t *testing.T) {
 	inv := personal()
 	inv.Recipes = []Recipe{{ID: "recipe-agent", Creator: "ana", Reach: []ScopeEntry{{Dst: []string{"tag:ci"}, Allow: []string{"exec"}}}}, {ID: "recipe-ci", Creator: "ana"}}

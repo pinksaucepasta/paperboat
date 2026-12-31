@@ -544,6 +544,20 @@ func SignInDue(err error) error {
 	return &Refusal{Err: ErrSignInDue, Message: api.PublicMessage(api.TeamSSORequiredCode), cause: err}
 }
 
+// PortBlocked is err as a refusal that says who can change it when a deny rule closes this port of a machine the user may
+// use otherwise, else nil.
+func PortBlocked(err error, port int) *Refusal {
+	var refused *api.APIError
+	if !errors.As(err, &refused) {
+		return nil
+	}
+	who := map[string]string{"port_blocked_by_owner": "the machine's owner", "port_blocked_by_team": "a team admin"}[refused.Code]
+	if who == "" {
+		return nil
+	}
+	return &Refusal{Err: ErrBlocked, Message: fmt.Sprintf("An access rule blocks port %d on this machine; %s can change that.", port, who), cause: err}
+}
+
 // exitRefusal is a request the selected exit node cannot carry.
 func exitRefusal(reason, cause error) *Refusal {
 	if reason == ErrOffline {

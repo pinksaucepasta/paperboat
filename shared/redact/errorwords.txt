@@ -744,7 +744,6 @@ block_read_bytes
 block_write_bytes
 blocked
 blocked_addresses
-blocked_ports
 blocked_services
 blocks
 body
@@ -5640,6 +5639,8 @@ pools
 populate
 port
 port_answering
+port_blocked_by_owner
+port_blocked_by_team
 port_in_use
 port_name
 port_names
