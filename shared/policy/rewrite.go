@@ -150,13 +150,17 @@ func (r *rewriter) incomplete(e hujson.Value) bool {
 
 // Internalize turns names into stable IDs for storage: machine:<name> → machine:#<id>,
 // user:<email> → user:#<account>, tunnel:<name> → tunnel:#<id>, service:<machine>/<name> →
-// service:#<id> (an IP or range after it stays) and service:<machine>/* → service:#<machine id>/*, a config_sync repository → #<id> <name>. Names that do not resolve are left as they are
+// service:#<id> (an IP or range after it stays) and service:<machine>/* → service:#<machine id>/*, a config_sync repository → #<id> <name>
+// and a group of the provider → group:#<id> <name>@<domain>. Names that do not resolve are left as they are
 // (Validate reports them). Stored files survive renames and alias collisions unchanged.
 func Internalize(src []byte, inv Inventory) ([]byte, error) {
 	x := newIndex(inv)
 	out, _, err := RewriteFunc(src, func(s string, _ bool) (string, bool) {
 		if strings.HasPrefix(s, addedBy) {
 			return addedByKey(x, s), true
+		}
+		if isProviderGroup(s) {
+			return x.groupKey(s), true
 		}
 		if name, ok := strings.CutPrefix(s, "machine:"); ok && name != "*" && !strings.HasPrefix(name, "#") {
 			if m, code := x.tagged(name); code == "" {
@@ -207,6 +211,9 @@ func Externalize(src []byte, inv Inventory) ([]byte, error) {
 				m, ok = x.left["user:#"+who]
 			}
 			return addedBy + "user:" + strings.ToLower(m.Email), ok
+		}
+		if ref := strings.TrimPrefix(s, addedBy); isProviderGroup(ref) {
+			return strings.TrimSuffix(s, ref) + x.externalGroup(ref), true
 		}
 		if id, ok := strings.CutPrefix(s, "machine:#"); ok {
 			if a, ok := x.apps[id]; ok {
@@ -281,7 +288,7 @@ func nameLeftAdders(src []byte, x *index) ([]byte, error) {
 						return
 					}
 					for _, e := range a.Elements {
-						for _, who := range left[literal(e)] {
+						for _, who := range append(x.leftProviderGroup(literal(e)), left[literal(e)]...) {
 							if !slices.ContainsFunc(a.Elements, func(e hujson.Value) bool { return literal(e) == who }) {
 								a.Elements, changed = append(a.Elements, hujson.Value{BeforeExtra: hujson.Extra(" "), Value: hujson.String(who)}), true
 							}
@@ -295,6 +302,22 @@ func nameLeftAdders(src []byte, x *index) ([]byte, error) {
 		return src, nil
 	}
 	return v.Pack(), nil
+}
+
+// leftProviderGroup are the added-by: targets of who left the team while they were in the provider's group target names.
+func (x *index) leftProviderGroup(target string) (out []string) {
+	id, _ := providerRef(strings.TrimPrefix(target, addedBy))
+	for _, g := range x.inv.ProviderGroups {
+		if id == "" || g.ID != id {
+			continue
+		}
+		for _, account := range g.Left {
+			if _, ok := x.left["user:#"+account]; ok {
+				out = append(out, addedBy+"user:#"+account)
+			}
+		}
+	}
+	return out
 }
 
 // eachMember calls fn with every value v, an object, has under name.

@@ -19,8 +19,24 @@ import '../widgets/status_dot.dart';
 import '../widgets/tap_row.dart';
 import 'format.dart';
 
-/// How a row's state dot looks: working, nothing going on, or something to look at.
-enum Tone { good, idle, warn }
+/// How a row's state dot looks: working, nothing going on, something to look at, or what a terminal's program says: it
+/// asks for the person, is done, or failed.
+enum Tone {
+  good,
+  idle,
+  warn,
+  asks,
+  done,
+  failed;
+
+  /// The dot's own color; null for [StatusDot]'s online and offline ones.
+  Color? color(ColorScheme cs) => switch (this) {
+    good || idle => null,
+    warn || asks => cs.warning,
+    done => cs.primary,
+    failed => cs.error,
+  };
+}
 
 /// States the dot behind a row's name says in full; any other word says why or what to do, and takes the line.
 const _dotOnly = {
@@ -39,6 +55,7 @@ class ListItem {
     this.subtitleLines = 1,
     this.state = '',
     this.tone = Tone.idle,
+    this.says = false,
     this.note = '',
     this.url = '',
     this.onTap,
@@ -56,6 +73,9 @@ class ListItem {
 
   /// What it is doing, in the console's words: a dot in [tone] behind the title, and on a line when it says more.
   final String state;
+
+  /// [state] is a word beside the dot: what a terminal's program says.
+  final bool says;
   final Tone tone;
   final String note;
 
@@ -589,7 +609,7 @@ class ListRow extends StatelessWidget {
     final enabled = item.onTap != null;
     final opens = item.url.startsWith('https://');
     final line = [
-      if (!_dotOnly.contains(item.state)) item.state,
+      if (!_dotOnly.contains(item.state) && !item.says) item.state,
       item.note,
     ].where((s) => s.isNotEmpty).join(' · ');
     return TapRow(
@@ -662,10 +682,11 @@ class ListRow extends StatelessWidget {
                       child: DotName(
                         item.title,
                         state: item.state,
+                        says: item.says,
                         // A row with no menu has no other place for the word.
                         tapSays: item.url.isEmpty,
                         on: item.tone == Tone.good,
-                        color: item.tone == Tone.warn ? cs.warning : null,
+                        color: item.tone.color(cs),
                         style: text.titleMedium?.copyWith(
                           color: enabled ? null : cs.onSurfaceVariant,
                         ),

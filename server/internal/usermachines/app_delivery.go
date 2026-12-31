@@ -11,6 +11,7 @@ import (
 	"github.com/jackc/pgx/v5"
 	"github.com/pinksaucepasta/paperboat/server/internal/admission"
 	"github.com/pinksaucepasta/paperboat/server/internal/audit"
+	"github.com/pinksaucepasta/paperboat/server/internal/auth"
 	"github.com/pinksaucepasta/paperboat/server/internal/db"
 	"github.com/pinksaucepasta/paperboat/server/internal/db/dbsqlc"
 	"github.com/pinksaucepasta/paperboat/server/internal/mint"
@@ -237,6 +238,44 @@ func (s *Service) KeepAppDelivery(ctx context.Context, userID, appID, deliveryID
 	return err
 }
 
+// PhoneTerminal is a terminal of the phone's person that needs them or finished long work. What its program says stays
+// on its machine, which the phone asks (TerminalDetailGrants).
+type PhoneTerminal struct {
+	ID          string    `json:"id"`
+	Name        string    `json:"name"`
+	MachineID   string    `json:"machine_id"`
+	MachineName string    `json:"machine_name"`
+	State       string    `json:"state"` // needs_you or done
+	Since       time.Time `json:"since"`
+	Workspace   string    `json:"workspace"` // the terminal's: personal or a team
+}
+
+// maxPhoneTerminals bounds one answer; the newest are told.
+const maxPhoneTerminals = 20
+
+// PhoneTerminals lists the terminals the phone session is signed in on is to tell its person about: their own, and none
+// when they turned that off. Seen anywhere, a terminal leaves the list.
+func (s *Service) PhoneTerminals(ctx context.Context, userID, session string) ([]PhoneTerminal, error) {
+	if auth.ScopedToken(ctx).Valid {
+		return nil, ErrNotFound
+	}
+	rows, err := s.db.Pool().Query(ctx, `SELECT t.id,t.name,m.id,m.alias,t.attention,t.attention_at,coalesce(t.owner_team_id,'personal') FROM`+signedInPhone+`
+ JOIN user_machine_terminal_sessions t ON t.owner_account=p.user_id JOIN user_machines m ON m.id=t.user_machine_id
+ WHERE s.id=$1 AND p.user_id=$2 AND p.terminal_notices AND t.attention<>'' AND t.attention_at IS NOT NULL AND t.deleted_at IS NULL AND t.desired_state='open' AND t.runtime_state='running'
+ AND m.deleted_at IS NULL AND m.online AND machine_capability_allowed(p.user_id,m.id,'terminal') ORDER BY t.attention_at DESC,t.id LIMIT $3`, session, userID, maxPhoneTerminals)
+	if err != nil {
+		return nil, err
+	}
+	return pgx.CollectRows(rows, pgx.RowToStructByPos[PhoneTerminal])
+}
+
+type phoneToWake struct{ ID, Address string }
+
+// phonesToWake ends the statement that stores what machine $2 reported: the phones of the owners it has news for,
+// unless the phone's person wants no such notices. One statement, so news is never stored without its wake.
+const phonesToWake = ` SELECT p.id,p.push_address FROM` + signedInPhone + `
+ WHERE p.user_id IN (SELECT owner_account FROM reported WHERE news) AND p.terminal_notices AND p.push_address IS NOT NULL AND machine_capability_allowed(p.user_id,$2,'terminal')`
+
 // wakeBudget is the most time one wake-up takes, retries included.
 const wakeBudget = time.Minute
 
@@ -253,7 +292,7 @@ func (s *Service) wake(ctx context.Context, phoneID, address string) {
  SELECT paperboat.publish_account_topic(ARRAY[user_id],'inventory') FROM forgot`, phoneID, address)
 	}
 	if err != nil {
-		slog.WarnContext(ctx, "wake the app for its files", "phone_id", phoneID, "error", err)
+		slog.WarnContext(ctx, "wake the app", "phone_id", phoneID, "error", err)
 	}
 }
 

@@ -512,10 +512,10 @@ var secretProvenRefusals = map[string]bool{
 	"enrollment_token_expired":      true,
 }
 
-// signInLimited covers the routes above, the providers', a team's company sign-in, and a team's pasted GitHub token, whose path carries the team's id.
+// signInLimited covers the routes above, the providers', a team's company sign-in and setup link, and a team's pasted GitHub token, whose path carries the team's id.
 func signInLimited(r *http.Request) bool {
 	team, ok := strings.CutPrefix(r.URL.Path, "/v1/teams/")
-	return signInRoutes[r.Method+" "+r.URL.Path] || strings.HasPrefix(r.URL.Path, "/v1/auth/providers/") || strings.HasPrefix(r.URL.Path, "/v1/auth/teams/") ||
+	return signInRoutes[r.Method+" "+r.URL.Path] || strings.HasPrefix(r.URL.Path, "/v1/auth/providers/") || strings.HasPrefix(r.URL.Path, "/v1/auth/teams/") || r.Method != http.MethodGet && strings.HasPrefix(r.URL.Path, "/v1/setup-link") ||
 		ok && r.Method == http.MethodPost && strings.HasSuffix(team, "/config-repositories")
 }
 

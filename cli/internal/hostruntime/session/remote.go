@@ -314,6 +314,18 @@ func (m *RemoteManager) ActivateParticipantAtGeneration(sessionID, attachmentID,
 	}{sessionID, attachmentID, accountID, clientID, expectedGeneration}, &out)
 	return err
 }
+func (m *RemoteManager) ShowParticipant(sessionID, attachmentID, accountID, clientID string, expectedGeneration uint64, visible bool) error {
+	var out struct{}
+	err := m.invoke(context.Background(), "ShowParticipant", struct {
+		Sessionid          string
+		Attachmentid       string
+		Accountid          string
+		Clientid           string
+		Expectedgeneration uint64
+		Visible            bool
+	}{sessionID, attachmentID, accountID, clientID, expectedGeneration, visible}, &out)
+	return err
+}
 func (m *RemoteManager) Signal(sessionID string, generation uint64, signal pty.Signal) error {
 	var out struct{}
 	err := m.invoke(context.Background(), "Signal", struct {

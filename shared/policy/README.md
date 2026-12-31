@@ -89,7 +89,7 @@ its creator may do at that moment. No reach: it reaches nothing.
 | `recording_sharing` | Who a session recording may be shared with by link: `anyone` (the default), `emails` (people who sign in: chosen by verified address, or the team) or `off`. It is checked when a recording is shared and every time a share is opened, so a stricter value ends the shares it forbids. |
 | `recording_start` | Team only. Who may start recording a terminal by hand: `anyone` in it (the default) or `admins` (the owner and admins). Terminals a `record` rule covers are recorded either way. |
 | `terminal_sharing` | Who a terminal may be shared with: `anyone` (the default: also by link and code), `emails` (people who sign in: chosen by verified address, or the team) or `off`. It is checked when a terminal is shared, at every join and for everybody in it, so a stricter value ends the shares it forbids. The policies of the terminal's workspace, of the team its machine belongs to and of the team it is shared with all hold. |
-| `groups` | Team only. `group:<name>` → list of `user:<email>`. |
+| `groups` | Team only. `group:<name>` → list of `user:<email>`. A group of the company's provider is not listed here. |
 | `tags` | `tag:<name>` → list of `machine:<alias>`. A machine may carry many tags. In a personal workspace an app (the phone app) is tagged like a machine, by its name, or by its ID when a machine or another app has that name. An app hosts nothing: a rule on the tag gives nothing on it, and no rule may name it. |
 | `rules[]` | `src`, `dst`, exactly one of `allow` / `deny`, optional `ports`, optional `note`. |
 | `config_sync[]` | `dst` (`machine:*`, tags or `added-by:`), `repository` (the name of a connected repository: a team's own, in a personal workspace yours; the saved file keeps its ID, so a rename changes nothing and a disconnected one is never replaced by another of the same name), optional `branch` (default `main`, in a personal workspace the branch the repository is connected with), optional `allow_other_repository` (default true; teams only: false refuses a machine owner's own choice), optional `sync` (teams only, `pull_only`: config sync starts by itself on machines the team owns, and on a member's own machine once that member accepts; it must be a GitHub repository; without it the owner starts it), optional `note`. Picks the config sync repository for those machines; the first matching rule wins, team policies before the personal one. A machine's own choice (`pb config sync apply --repository`, its configuration file, a recipe) comes first, and without `sync` the owner still applies it (`pb config sync apply`), which connects the repository for the owner if needed. A GitHub repository the team connected is read through the team's connection: members need no GitHub, and it is read only. One the team connected by its address is read, and written, with each machine's own credentials. |
@@ -97,7 +97,22 @@ its creator may do at that moment. No reach: it reaches nothing.
 
 Names after `group:` and `tag:` use lowercase letters, digits, `.`, `_` and `-` (up to 63).
 
-**Subjects (`src`):** `user:<email>`, `group:<name>` (only in a team), `role:owner`, `role:admin` (owners and
+**Groups of the company:** a team whose people come from its own provider (SCIM, Google Workspace, or groups at sign-in) names a
+group there as `group:<name>@<domain>`, with the name as the provider writes it and a verified domain of the team:
+`"src": ["group:Eng Team@example.test"]`. It goes wherever a group goes; who is in it is changed only at the provider, and only
+people in the team count. Such a change counts at once, also for open connections, and makes no new version of the file.
+
+- The saved file keeps the provider's ID, so a renamed group keeps its rules (the file then shows its new name, in a new
+  version) and another group that gets the old name gets none of them. Groups at sign-in have only their name.
+- Groups at sign-in are those of the person's last company sign-in. They stay when that sign-in is disconnected or the team sets up
+  another provider, until the person signs in there. If the provider leaves somebody's groups out (Entra ID does for people in
+  very many groups; set it to send only the groups assigned to the application), their last known groups stay, and without any a
+  deny with a group at sign-in in `src` is about them too.
+- When the provider has the group no more, or the sync is turned off, an allow gives nobody anything and a deny goes on for the
+  people who were last in it. The owner and the admins are told, and saving the file names the group until it is taken out.
+- They are told too when nobody is left in a group that a deny is about.
+
+**Subjects (`src`):** `user:<email>`, `group:<name>` and `group:<name>@<domain>` (only in a team), `role:owner`, `role:admin` (owners and
 admins), `role:billing` and `role:auditor` (exactly that role), `role:member` (every member),
 `*` (every member). Roles are admin rights only; machine use comes from rules.
 
@@ -142,20 +157,25 @@ lie in the Network's range and be written the usual short way (`10.1.0.50`, not 
 | `exec` | machines | `pb exec` |
 | `managed_ssh` | machines | `pb ssh`, `scp`, `sftp`, `rsync` |
 | `files` | machines | send files to the machine's Inbox |
-| `tunnel_manage` | machines | start, change and stop tunnels on the machine |
+| `tunnel_manage` | machines | start, change and stop tunnels on the machine; on a machine the team owns, whoever made a private one opens it only while they have this (or an admin gave them that tunnel). See **Tunnels made on a team's machine** below |
 | `private_access` | machines, services | reach the machine's ports, or a published service, privately; `ports` narrows it (an allow on machines defaults to 80, 443 and 1024-65535; an allow on services and a deny default to every port) |
 | `inspect` | machines, tunnels | read captured requests (on a machine: every tunnel it publishes) |
 | `replay` | machines, tunnels | replay a captured request; `inspect` does not imply it |
 | `record` | machines (team, Team plan) | the subject's Paperboat terminals and `pb exec` commands there are recorded (not ssh, scp, sftp or rsync); not part of `*` |
 | `recording_view` | machines (team, Team plan) | replay recordings made there; not part of `*`, and owner and admins need a rule too |
 | `publish_service` | machines | deny only: the machine's managers may publish services on it unless a deny in the machine's home policy (its owner's personal policy, or the owning team's) matches; not part of `*` |
-| `public_tunnel` | machines | deny only: whoever has `tunnel_manage` may open a tunnel there to everyone (on a personal machine shared with a team only its owner) unless a deny in the workspace's policy, or in the personal policy of the machine's owner, matches; a deny also stops the public tunnels already running there; not part of `*` |
+| `public_tunnel` | machines | deny only: whoever has `tunnel_manage` may open a tunnel there to everyone (on a personal machine shared with a team only its owner) unless a deny in the workspace's policy, or in the personal policy of the machine's owner, matches; a deny also stops the public tunnels already running there; not part of `*`. See **Tunnels made on a team's machine** below |
 | `exit_node` | machines | allow only: use the machine as an exit node (web browsing and apps that use the system proxy) once its managers offer it; the owner of a personal machine always may; not part of `*` |
 | `terminal_watch` | machines | deny only: watch terminals other people share there. Whoever a terminal is shared with may watch it; a deny closes it to them, and to typing |
 | `terminal_control` | machines | type in terminals other people share there. An allow (team only) gives it in every terminal shared with the whole team; a deny takes it whatever the opener chose, and they still watch. `"src": ["*"]` in a deny also covers people outside the team who come by address or by link and code. No rule: the opener decides. The opener always keeps their own terminal, and one that is not shared stays closed |
 | `machine_manage` | machines (team) | look after a machine the team owns without being an admin: its name, icon, keep awake, updates, SSH port, front desk, renaming and unpublishing its own ports, waking hosts, its offer as an exit node, and its config sync status and conflicts. It gives no access to the machine, and none of what decides access: removing, replacing or installing it, policy, groups and tags, ENV, recordings, its Inbox, SSH accounts and host keys, publishing or moving a service (a rule on all services opens whatever is published). Nothing on a member's own machine; owner and admins keep it whatever a deny says; not part of `*` |
 | `*` | machines | every machine action above except `record`, `recording_view`, `publish_service`, `public_tunnel`, `exit_node`, `terminal_watch`, `terminal_control` and `machine_manage`, in allow and in deny rules alike (`deny ["*"]` does not stop recording; deny `record` or `recording_view` by name) |
 | `env_read`, `env_write` | `env:team` | receive or change the team ENV |
+
+**Tunnels made on a team's machine:** `pb` in a terminal on a machine the team owns acts for the machine, not for the person
+typing, so it may make a tunnel there, public ones too, while any member may: a deny of `public_tunnel` or `tunnel_manage` for
+one person does not stop them there. Deny it to everybody on that machine or its tag instead
+(`{"src": ["*"], "dst": ["tag:prod"], "deny": ["public_tunnel"]}`), or give that person no `terminal`, `exec` or `managed_ssh` there.
 
 ## Error codes
 
@@ -179,7 +199,7 @@ are sorted by path, so the same file always gives the same list.
 | `invalid_address` | the IP or range after a Network's name is not one, is outside the Network's range or is not written the usual way, or the service is not a Network |
 | `invalid_port` | a port outside 1-65535 or a bad range |
 | `unknown_user` | the email is not a member of this workspace |
-| `unknown_group` | the group is not defined in `groups` |
+| `unknown_group` | the group is not defined in `groups`; or a `group:<name>@<domain>` that the company's provider does not have (any more), whose spelling fits two, or whose domain the team has not verified |
 | `unknown_role` | not `role:owner`, `role:admin`, `role:billing`, `role:auditor` or `role:member` |
 | `unknown_machine` | no machine with that alias in this workspace |
 | `ambiguous_machine` | two machines of the team have that alias; use `machine:<owner email>/<alias>` |
@@ -344,3 +364,6 @@ APIToken {id, name, workspace, created_by ("user:<email>"), created_at, expires_
   "desktop|server|container", "os"}` returns a CLI token set for a session of the creator that
   carries the token; it ends when the token is revoked or expires. A session cannot start
   another (401 `api_token_required`).
+- The pb session of a computer set up with an API token or a recipe, in a session or with an install command, carries that
+  token or recipe too: it sees no more and ends with it. An install command ends with the token that made it, also when its
+  maker may no longer add machines, before the computer has its installation. The computer itself stays in Paperboat.

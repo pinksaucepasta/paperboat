@@ -104,7 +104,8 @@ type queryRower interface {
 // provider is the team's provider: the one members use (live), or the settings that wait for a test.
 func provider(ctx context.Context, q queryRower, team string, live bool) (*OIDCProvider, error) {
 	var p OIDCProvider
-	err := q.QueryRow(ctx, `SELECT kind,issuer,client_id,client_secret_cipher,changed_at FROM paperboat.team_oidc_providers WHERE team_id=$1 AND live=$2`, team, live).
+	err := q.QueryRow(ctx, `SELECT kind,issuer,client_id,client_secret_cipher,changed_at FROM paperboat.team_oidc_providers WHERE team_id=$1 AND live=$2
+ AND (live OR setup_link IS NULL OR EXISTS(SELECT 1 FROM paperboat.team_setup_links l WHERE l.id=setup_link AND l.expires_at>now()))`, team, live).
 		Scan(&p.Kind, &p.Issuer, &p.ClientID, &p.secret, &p.ChangedAt)
 	if errors.Is(err, pgx.ErrNoRows) {
 		return nil, nil
@@ -192,6 +193,9 @@ func (s *Service) AddDomain(ctx context.Context, account, team, raw string) (Sta
 		if !t.paid {
 			return ErrNeedsPlan
 		}
+		if err := onlyMissingTx(ctx, tx, team, signInUsedSQL); err != nil {
+			return err
+		}
 		var count int
 		if err := tx.QueryRow(ctx, `SELECT count(*) FROM team_domain_proofs WHERE team_id=$1 AND domain<>$2`, team, domain).Scan(&count); err != nil {
 			return err
@@ -260,6 +264,9 @@ func (s *Service) VerifyDomain(ctx context.Context, account, team, domain string
 			return err
 		}
 		if _, _, err := authorizeTx(ctx, tx, account, team, true); err != nil {
+			return err
+		}
+		if err := onlyMissingTx(ctx, tx, team, signInUsedSQL); err != nil {
 			return err
 		}
 		var token string
@@ -390,6 +397,9 @@ func (s *Service) SaveOIDC(ctx context.Context, account, team string, in OIDCSet
 		return Status{}, err
 	}
 	return s.companyTx(ctx, account, team, func(ctx context.Context, tx *db.Tx, t teamRow) error {
+		if err := onlyMissingTx(ctx, tx, team, signInUsedSQL); err != nil {
+			return err
+		}
 		if saml, err := samlActiveTx(ctx, tx, team); err != nil {
 			return err
 		} else if saml {
@@ -413,9 +423,9 @@ func (s *Service) SaveOIDC(ctx context.Context, account, team string, in OIDCSet
 				return err
 			}
 		}
-		if _, err := tx.Exec(ctx, `INSERT INTO team_oidc_providers(team_id,live,kind,issuer,client_id,client_secret_cipher) VALUES($1,false,$2,$3,$4,$5)
- ON CONFLICT(team_id,live) DO UPDATE SET kind=EXCLUDED.kind,issuer=EXCLUDED.issuer,client_id=EXCLUDED.client_id,client_secret_cipher=EXCLUDED.client_secret_cipher,changed_at=clock_timestamp()`,
-			team, kind, issuer, in.ClientID, secret); err != nil {
+		if _, err := tx.Exec(ctx, `INSERT INTO team_oidc_providers(team_id,live,kind,issuer,client_id,client_secret_cipher,setup_link) VALUES($1,false,$2,$3,$4,$5,$6)
+ ON CONFLICT(team_id,live) DO UPDATE SET kind=EXCLUDED.kind,issuer=EXCLUDED.issuer,client_id=EXCLUDED.client_id,client_secret_cipher=EXCLUDED.client_secret_cipher,changed_at=clock_timestamp(),setup_link=EXCLUDED.setup_link`,
+			team, kind, issuer, in.ClientID, secret, setupLinkID(ctx)); err != nil {
 			return err
 		}
 		return teams.AuditDirectoryChangeTx(ctx, tx, account, team, "sso.provider_saved", map[string]any{"provider": kind, "issuer": issuer})
@@ -461,7 +471,13 @@ func (s *Service) RemoveOIDC(ctx context.Context, account, team string) (Status,
 		if _, err = tx.Exec(ctx, `DELETE FROM team_company_identities WHERE team_id=$1`, team); err != nil {
 			return err
 		}
+		if _, err = tx.Exec(ctx, `DELETE FROM team_jit_requests WHERE team_id=$1`, team); err != nil {
+			return err
+		}
 		if err = s.noticeTx(ctx, tx, account, team, noticeSignIn, "removed"); err != nil {
+			return err
+		}
+		if err = s.groupsChangedTx(ctx, tx, team); err != nil {
 			return err
 		}
 		return teams.AuditDirectoryChangeTx(ctx, tx, account, team, "sso.provider_removed", nil)
@@ -490,10 +506,12 @@ func (s *Service) samlNoticeTx(ctx context.Context, tx *db.Tx, team string, conn
 	}
 	var had, same bool
 	var opened string
+	var byLink bool
 	if err := tx.QueryRow(ctx, `WITH before AS (SELECT c->>'id' AS id FROM team_identity_state s, jsonb_array_elements(s.connections) c WHERE s.team_id=$1 AND c->>'state'='active')
  SELECT EXISTS(SELECT 1 FROM before),
  NOT EXISTS(SELECT id FROM before EXCEPT SELECT unnest($2::text[])) AND NOT EXISTS(SELECT unnest($2::text[]) EXCEPT SELECT id FROM before),
- coalesce((SELECT actor_user_id FROM audit_events WHERE resource_type='team' AND resource_id=$1 AND event_type='sso.setup_opened' AND metadata->>'intent' IS DISTINCT FROM 'dsync' ORDER BY created_at DESC LIMIT 1),'')`, team, now).Scan(&had, &same, &opened); err != nil || same {
+ coalesce(o.actor_user_id,''),coalesce(starts_with(o.actor_token_id,$3),false) FROM (SELECT 1) one LEFT JOIN LATERAL (SELECT actor_user_id,actor_token_id FROM audit_events
+  WHERE resource_type='team' AND resource_id=$1 AND event_type='sso.setup_opened' AND metadata->>'intent' IS DISTINCT FROM 'dsync' ORDER BY created_at DESC LIMIT 1) o ON true`, team, now, setupLinkPrefix).Scan(&had, &same, &opened, &byLink); err != nil || same {
 		return err
 	}
 	what := "changed"
@@ -502,7 +520,13 @@ func (s *Service) samlNoticeTx(ctx context.Context, tx *db.Tx, team string, conn
 	} else if len(now) == 0 {
 		what = "removed"
 	}
-	return s.mailNoticeTx(ctx, tx, opened, team, noticeSignIn, what, "It was done on the SAML setup page")
+	where := "It was done on the SAML setup page"
+	if byLink {
+		where += ", last opened with the setup link made by "
+	} else if opened != "" {
+		where += ", last opened by "
+	}
+	return s.mailNoticeTx(ctx, tx, opened, team, noticeSignIn, what, where)
 }
 
 // noticeTx mails the owner and the admins that actor set up, changed or removed the team's company sign-in or directory sync:
@@ -511,7 +535,7 @@ func (s *Service) noticeTx(ctx context.Context, tx *db.Tx, actor, team, part, wh
 	return s.mailNoticeTx(ctx, tx, actor, team, part, what, "")
 }
 
-// mailNoticeTx: setup, when not empty, says where it was done, and actor is who last opened that page, if anybody did.
+// mailNoticeTx: setup, when not empty, says where it was done, up to the name of actor, who last opened that page, if anybody did.
 func (s *Service) mailNoticeTx(ctx context.Context, tx *db.Tx, actor, team, part, what, setup string) error {
 	var name, who, id string
 	if err := tx.QueryRow(ctx, `SELECT coalesce(nullif(t.display_name,''),t.team_id),coalesce((SELECT coalesce(nullif(u.display_name,''),u.primary_email) FROM users u WHERE u.id=$2),''),gen_random_uuid()::text
@@ -519,11 +543,11 @@ func (s *Service) mailNoticeTx(ctx context.Context, tx *db.Tx, actor, team, part
 		return err
 	}
 	by := "By " + who
+	if setupOf(ctx) != nil {
+		by = "With the setup link made by " + who
+	}
 	if setup != "" {
-		by = setup
-		if who != "" {
-			by += ", last opened by " + who
-		}
+		by = setup + who
 	}
 	rows, err := tx.Query(ctx, `SELECT u.primary_email FROM teams t JOIN team_members m ON m.team_id=t.team_id AND m.active AND (m.role='admin' OR m.account_id=t.owner_account)
  JOIN users u ON u.id=m.account_id WHERE t.team_id=$1 AND u.status='active' AND u.email_verified AND u.primary_email<>'' ORDER BY u.id=t.owner_account DESC,u.id LIMIT 64`, team)

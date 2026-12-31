@@ -1,0 +1,334 @@
+package teamidentity
+
+import (
+	"context"
+	"errors"
+	"strings"
+	"testing"
+
+	"github.com/pinksaucepasta/paperboat/server/internal/db"
+	"github.com/pinksaucepasta/paperboat/server/internal/teams"
+	"github.com/pinksaucepasta/paperboat/server/internal/transactionalmail/mailtest"
+)
+
+// policyCheck is a team with one machine, whose policy names groups of its provider.
+type policyCheck struct {
+	t                    *testing.T
+	store                *db.DB
+	s                    *teams.Service
+	team, owner, machine string
+}
+
+func newPolicyCheck(t *testing.T, store *db.DB, team, owner string) *policyCheck {
+	p := &policyCheck{t: t, store: store, s: teams.NewService(store), team: team, owner: owner, machine: "um_" + team}
+	p.exec(`INSERT INTO paperboat.user_machines(id,user_id,environment_id,alias,platform,architecture,workspace_root,state,seat_state,online) VALUES($1,$2,$1,'db1','linux','amd64','/w','online','occupied',true)`, p.machine, owner)
+	p.exec(`INSERT INTO paperboat.team_resource_bindings(team_id,resource_kind,resource_id,owner_account,active,generation) VALUES($1,'machine',$2,$3,true,1)`, team, p.machine, owner)
+	return p
+}
+
+func (p *policyCheck) exec(q string, args ...any) {
+	p.t.Helper()
+	if _, err := p.store.SQL().ExecContext(context.Background(), q, args...); err != nil {
+		p.t.Fatal(err)
+	}
+}
+
+func (p *policyCheck) view() teams.PolicyView {
+	p.t.Helper()
+	v, err := p.s.Policy(context.Background(), p.owner, p.team, 0)
+	if err != nil {
+		p.t.Fatal(err)
+	}
+	return v
+}
+
+func (p *policyCheck) save(source string) error {
+	p.t.Helper()
+	ctx := context.Background()
+	r := teams.PolicySaveRequest{Policy: source, ExpectedVersion: p.view().Version}
+	_, err := p.s.SavePolicy(ctx, p.owner, p.team, r)
+	var unconfirmed *teams.PolicyUnconfirmedError
+	if errors.As(err, &unconfirmed) {
+		r.Confirm = unconfirmed.Confirm
+		_, err = p.s.SavePolicy(ctx, p.owner, p.team, r)
+	}
+	return err
+}
+
+func (p *policyCheck) saved(source string) {
+	p.t.Helper()
+	if err := p.save(source); err != nil {
+		p.t.Fatalf("%v\n%s", err, source)
+	}
+}
+
+// may asks what enforces, and that the explanation says the same.
+func (p *policyCheck) may(when, account, capability string, want bool) {
+	p.t.Helper()
+	ctx := context.Background()
+	var got bool
+	if err := p.store.SQL().QueryRowContext(ctx, `SELECT paperboat.team_machine_capability_allowed($1,$2,$3,$4)`, account, p.team, p.machine, capability).Scan(&got); err != nil || got != want {
+		p.t.Fatalf("%s: %s of %s is %v (%v), want %v", when, capability, account, got, err, want)
+	}
+	var email string
+	var member bool
+	if err := p.store.SQL().QueryRowContext(ctx, `SELECT primary_email,EXISTS(SELECT 1 FROM paperboat.team_members WHERE team_id=$2 AND account_id=$1 AND active) FROM paperboat.users WHERE id=$1`, account, p.team).Scan(&email, &member); err != nil {
+		p.t.Fatal(err)
+	}
+	if !member {
+		return
+	}
+	out, err := p.s.ExplainPolicy(ctx, p.owner, p.team, teams.PolicyExplainRequest{Src: "user:" + email, Dst: "machine:db1", Action: capability})
+	if err != nil || out.Decision == nil || out.Decision.Allowed != want {
+		p.t.Fatalf("%s: the explanation of %s for %s: %+v %v, want %v", when, capability, account, out.Decision, err, want)
+	}
+}
+
+// refusedFor is the code a save is refused with.
+func (p *policyCheck) refusedFor(what, source, code string) {
+	p.t.Helper()
+	var invalid *teams.PolicyInvalidError
+	if err := p.save(source); !errors.As(err, &invalid) || invalid.Errors[0].Code != code {
+		p.t.Fatalf("%s: %v, want %s", what, err, code)
+	}
+}
+
+// A group that the directory sent gives and denies access by its name, and follows the directory at once.
+func TestPostgresPolicyNamesGroupsOfTheDirectory(t *testing.T) {
+	store := testStore(t)
+	f := newSCIMFixture(t, store, "policy")
+	t.Cleanup(mailtest.On(t, store))
+	ann, bob := "scim_ann_"+f.x, "scim_bob_"+f.x
+	f.connected(ann, "ann@"+f.domain)
+	f.connected(bob, "bob@"+f.domain)
+	annID, bobID := f.user("ann@"+f.domain), f.user("bob@"+f.domain)
+	group := func(name string) string {
+		return f.want(201, "POST", "/Groups", `{"schemas":["urn:ietf:params:scim:schemas:core:2.0:Group"],"displayName":"`+name+`"}`)["id"].(string)
+	}
+	member := func(op, group, id string) {
+		t.Helper()
+		f.want(204, "PATCH", "/Groups/"+group, patch(`{"op":"`+op+`","path":"members","value":[{"value":"`+id+`"}]}`))
+	}
+	builders, interns := group("Eng Team"), group("interns")
+	member("add", interns, bobID)
+	f.sync()
+	p := newPolicyCheck(t, store, f.team, f.owner)
+
+	p.refusedFor("a group nobody has", `{"rules":[{"src":["group:Nobody@`+f.domain+`"],"dst":["machine:db1"],"allow":["exec"]}]}`, "unknown_group")
+	p.refusedFor("a domain of somebody else", `{"rules":[{"src":["group:Eng Team@else.test"],"dst":["machine:db1"],"allow":["exec"]}]}`, "unknown_group")
+	file := `{
+  // builders build
+  "rules": [
+    {"src": ["group:Eng Team@` + f.domain + `"], "dst": ["machine:db1"], "allow": ["exec", "files"]},
+    {"src": ["group:interns@` + f.domain + `"], "dst": ["machine:db1"], "deny": ["files"]}]}`
+	p.saved(file)
+	version := p.view().Version
+	if v := p.view(); v.Policy != file || !strings.Contains(strings.Join(v.Names.Groups, " "), "group:Eng Team@"+f.domain) {
+		t.Fatalf("read again: %s\nnames %v", v.Policy, v.Names.Groups)
+	}
+	p.may("in no group", ann, "exec", false)
+
+	member("add", builders, annID)
+	f.exec(`INSERT INTO paperboat.cli_client_sessions(id,user_id,client_id,client_label,device_type,os,scopes,state,created_at,approved_at) VALUES('cli_'||$1::text,$1,'client','l','desktop','test',ARRAY['machines:connect'],'active',now(),now())`, ann)
+	f.exec(`INSERT INTO paperboat.user_machine_access_sessions(credential_kind,id,user_machine_id,user_id,environment_id,cli_client_session_id,http_base_url,expires_at,state,helper_terminal_session_id,capabilities,operation_id,team_id)
+	 VALUES('control_plane_signed',$1::text,$2,$3,$2,'cli_'||$3,'',now()+interval '1 hour','active','h_'||$1,ARRAY['exec'],'op_'||$1,$4)`, "session_"+f.x, p.machine, ann, f.team)
+	open := func() int {
+		return f.count(`SELECT count(*) FROM paperboat.user_machine_access_sessions WHERE id=$1 AND state='active' AND revoked_at IS NULL`, "session_"+f.x)
+	}
+	member("add", builders, bobID)
+	p.may("added at the provider", ann, "exec", true)
+	p.may("added at the provider", ann, "files", true)
+	p.may("in both", bob, "exec", true)
+	p.may("in both", bob, "files", false)
+	if open() != 1 {
+		t.Fatal("somebody else in her group ended her connection")
+	}
+	member("remove", builders, annID)
+	p.may("taken out at the provider", ann, "exec", false)
+	if open() != 0 {
+		t.Fatal("her open connection goes on")
+	}
+	if got := p.view().Version; got != version {
+		t.Fatalf("other people in a group made version %d of %d", got, version)
+	}
+
+	// A rename keeps the rule with the group; a new one with the old name gets nothing.
+	f.want(204, "PATCH", "/Groups/"+builders, patch(`{"op":"replace","path":"displayName","value":"Builders"}`))
+	other := group("Eng Team")
+	member("add", other, annID)
+	p.may("renamed", bob, "exec", true)
+	p.may("in another group with the old name", ann, "exec", false)
+	if v := p.view(); v.Version != version+1 || !strings.Contains(v.Policy, "group:Builders@"+f.domain) || strings.Contains(v.Policy, "Eng Team") || !strings.Contains(v.Policy, "// builders build") {
+		t.Fatalf("after the rename: version %d %s", v.Version, v.Policy)
+	}
+
+	// Deleted: what it gave ends, what it was denied does not, and the admins hear of each once.
+	f.want(204, "DELETE", "/Groups/"+interns, "")
+	p.may("the denied group is gone", bob, "files", false)
+	p.may("the denied group is gone", bob, "exec", true)
+	f.sync()
+	p.may("synced again", bob, "files", false)
+	bell, _ := told(f.count, f.owner, "A group in your access policy is gone")
+	if mails := f.count(`SELECT count(*) FROM paperboat.transactional_mail_outbox WHERE mail_id LIKE 'policy-group:'||$1||':%'`, f.team); bell != 1 || mails != 1 {
+		t.Fatalf("%d in the bell, %d mails", bell, mails)
+	}
+	p.refusedFor("saved with a group that is gone", strings.Replace(p.view().Policy, "builders build", "builders", 1), "unknown_group")
+	f.want(204, "DELETE", "/Groups/"+builders, "")
+	p.may("the allowed group is gone", bob, "exec", false)
+
+	// Taken out of the file the deny ends too, and a group somebody is still denied by must not become empty unheard.
+	p.saved(`{"rules":[{"src":["role:member"],"dst":["machine:db1"],"allow":["files"]},{"src":["group:Eng Team@` + f.domain + `"],"dst":["machine:db1"],"deny":["files"]}]}`)
+	p.may("in the denied group", ann, "files", false)
+	p.may("no longer denied", bob, "files", true)
+	member("remove", other, annID)
+	p.may("out of the denied group", ann, "files", true)
+	if bell, _ := told(f.count, f.owner, "A group in your access policy is empty"); bell != 1 {
+		t.Fatalf("%d notices of an empty group", bell)
+	}
+
+	// Directory off: the same as if all groups were deleted.
+	member("add", other, annID)
+	p.may("in it again", ann, "files", false)
+	if _, err := f.s.StopSCIM(context.Background(), f.owner, f.team); err != nil {
+		t.Fatal(err)
+	}
+	p.may("the directory is off", ann, "files", false)
+	if bell, _ := told(f.count, f.owner, "A group in your access policy is gone"); bell < 2 {
+		t.Fatalf("%d notices after the directory went", bell)
+	}
+}
+
+// Groups that the provider names at sign-in count from each person's next sign-in.
+func TestPostgresPolicyNamesGroupsOfTheSignIn(t *testing.T) {
+	c := newCompany(t).live()
+	c.maps(map[string]string{"Everybody": "member"})
+	ada := c.in("ada", []string{"Everybody", "Sales & Co"})
+	bea := c.in("bea", []string{"Everybody"})
+	p := newPolicyCheck(t, c.db, c.team, c.owner)
+	p.saved(`{"rules":[{"src":["group:Sales & Co@` + c.domain + `"],"dst":["machine:db1"],"allow":["exec"]}]}`)
+	p.may("in the group", ada, "exec", true)
+	p.may("not in it", bea, "exec", false)
+	c.in("bea", []string{"Everybody", "Sales & Co"})
+	p.may("in it at the next sign-in", bea, "exec", true)
+	c.in("ada", []string{"Everybody"})
+	p.may("no longer in it", ada, "exec", false)
+	c.in("bea", []string{"Everybody"})
+	p.may("nobody is", bea, "exec", false)
+	c.in("ada", []string{"Everybody", "Sales & Co"})
+	p.may("somebody is again", ada, "exec", true)
+	if !strings.Contains(p.view().Policy, "group:Sales & Co@"+c.domain) {
+		t.Fatalf("the file: %s", p.view().Policy)
+	}
+}
+
+// A deny on a provider's group holds for members whom the directory did not bring, and for new ones from their first moment.
+func TestPostgresPolicyDeniesWhoeverIsInTheGroup(t *testing.T) {
+	store := testStore(t)
+	f := newSCIMFixture(t, store, "denied")
+	ctx := context.Background()
+	f.exec(`UPDATE paperboat.teams SET directory_mapped_only=true WHERE team_id=$1`, f.team)
+	group := func(name string, people ...string) string {
+		id := f.want(201, "POST", "/Groups", `{"schemas":["urn:ietf:params:scim:schemas:core:2.0:Group"],"displayName":"`+name+`"}`)["id"].(string)
+		for _, who := range people {
+			f.want(204, "PATCH", "/Groups/"+id, patch(`{"op":"add","path":"members","value":[{"value":"`+who+`"}]}`))
+		}
+		return id
+	}
+	hand, asked, brought := "scim_hand_"+f.x, "scim_asked_"+f.x, "scim_brought_"+f.x
+	f.person(hand, "hand@"+f.domain)
+	f.person(asked, "asked@"+f.domain)
+	f.connected(brought, "brought@"+f.domain)
+	f.exec(`INSERT INTO paperboat.team_members(team_id,account_id,membership_generation,role,active) VALUES($1,$2,1,'member',true)`, f.team, hand)
+	broughtID := f.user("brought@" + f.domain)
+	group("interns", f.user("hand@"+f.domain), f.user("asked@"+f.domain), broughtID)
+	staff := group("staff")
+	f.maps(staff, "member")
+	f.sync()
+	p := newPolicyCheck(t, store, f.team, f.owner)
+	p.saved(`{"rules":[{"src":["role:member"],"dst":["machine:db1"],"allow":["exec","files"]},{"src":["group:interns@` + f.domain + `"],"dst":["machine:db1"],"deny":["files"]}]}`)
+	p.may("invited by hand, in no mapped group", hand, "exec", true)
+	p.may("invited by hand, in no mapped group", hand, "files", false)
+
+	f.exec(`INSERT INTO paperboat.team_invitations(invitation_id,team_id,recipient_email,created_by,expires_at,role) VALUES('invitation_'||$1::text,$2,$3,$4,now()+interval '1 day','member')`, f.x, f.team, "asked@"+f.domain, f.owner)
+	if _, err := teams.NewService(store).Accept(ctx, asked, "invitation_"+f.x, teams.AcceptRequest{OperationID: "op_asked_" + f.x}); err != nil {
+		t.Fatal(err)
+	}
+	p.may("just accepted an invitation", asked, "exec", true)
+	p.may("just accepted an invitation", asked, "files", false)
+
+	f.want(204, "PATCH", "/Groups/"+staff, patch(`{"op":"add","path":"members","value":[{"value":"`+broughtID+`"}]}`))
+	if err := f.s.admitSCIM(ctx, f.team); err != nil { // without the end of the sync
+		t.Fatal(err)
+	}
+	p.may("just brought by the directory", brought, "exec", true)
+	p.may("just brought by the directory", brought, "files", false)
+}
+
+// Another provider, or no company sign-in for a while, takes nobody out of a group that a deny is about; their next sign-in may.
+func TestPostgresPolicyDenyOutlivesAnotherProvider(t *testing.T) {
+	c := newCompany(t).live()
+	c.maps(map[string]string{"Everybody": "member"})
+	ada := c.in("ada", []string{"Everybody", "interns"})
+	p := newPolicyCheck(t, c.db, c.team, c.owner)
+	p.saved(`{"rules":[{"src":["role:member"],"dst":["machine:db1"],"allow":["exec","files"]},{"src":["group:interns@` + c.domain + `"],"dst":["machine:db1"],"deny":["files"]}]}`)
+	p.may("in the group", ada, "files", false)
+	c.swap(c.owner)
+	c.is(true, "nobody is connected to the new provider", `SELECT NOT EXISTS(SELECT 1 FROM paperboat.team_company_identities WHERE team_id=$1 AND account_id=$2)`, c.team, ada)
+	p.may("another provider", ada, "files", false)
+	p.may("another provider", ada, "exec", true)
+	c.exec(`INSERT INTO paperboat.team_company_identities(team_id,issuer,subject,account_id,email,work) VALUES($1,'https://new.example.test','ada',$2,'ada@'||$3::text,true)`, c.team, ada, c.domain)
+	if err := c.db.InTx(c.ctx, func(ctx context.Context, tx *db.Tx) error {
+		if err := teams.LockFor(ctx, tx, c.team); err != nil {
+			return err
+		}
+		return c.groupsChangedTx(ctx, tx, c.team)
+	}); err != nil {
+		t.Fatal(err)
+	}
+	p.may("signed in there without the group", ada, "files", true)
+}
+
+// Entra leaves the groups out for somebody in very many: the last known ones stay, and without any a deny is about them too.
+func TestPostgresPolicyDeniesWhoseGroupsAreLeftOut(t *testing.T) {
+	c := newCompany(t).live()
+	c.maps(map[string]string{"Everybody": "member"})
+	ada := c.in("ada", []string{"Everybody"})
+	p := newPolicyCheck(t, c.db, c.team, c.owner)
+	p.saved(`{"rules":[{"src":["role:member"],"dst":["machine:db1"],"allow":["exec"]},{"src":["group:Everybody@` + c.domain + `"],"dst":["machine:db1"],"deny":["terminal"]}]}`)
+	leftOut := func(who string) string {
+		t.Helper()
+		c.person("subject-"+who, who+c.x+"@"+c.domain)
+		c.issuer.Claims["_claim_names"] = map[string]string{"groups": "src1"}
+		c.issuer.Claims["_claim_sources"] = map[string]any{"src1": map[string]string{"endpoint": "https://graph.example.test"}}
+		out, err := c.signIn("")
+		if err != nil || out.Session == nil {
+			t.Fatalf("%s: %+v %v", who, out, err)
+		}
+		return out.Session.UserID
+	}
+	leftOut("ada")
+	c.is(true, "her last known groups", `SELECT groups=ARRAY['Everybody'] AND NOT groups_left_out FROM paperboat.team_company_identities WHERE team_id=$1 AND account_id=$2`, c.team, ada)
+
+	c.invite("bea" + c.x + "@" + c.domain)
+	bea := leftOut("bea")
+	c.has(bea, "member")
+	p.saved(`{"rules":[{"src":["role:member"],"dst":["machine:db1"],"allow":["exec","files"]},{"src":["group:Everybody@` + c.domain + `"],"dst":["machine:db1"],"deny":["files"]}]}`)
+	p.may("nothing is known of her groups", bea, "files", false)
+	p.may("nothing is known of her groups", bea, "exec", true)
+	p.saved(`{"rules":[{"src":["group:Everybody@` + c.domain + `"],"dst":["machine:db1"],"allow":["files"]}]}`)
+	p.may("an allow", bea, "files", false)
+	p.may("an allow", ada, "files", true)
+	p.saved(`{"rules":[{"src":["role:member"],"dst":["machine:db1"],"allow":["files"]},{"src":["group:Everybody@` + c.domain + `"],"dst":["machine:db1"],"deny":["files"]}]}`)
+
+	// A group had put her in: that is not taken back for groups nobody knows.
+	c.exec(`UPDATE paperboat.team_members SET directory_user_id='grp:'||account_id WHERE team_id=$1 AND account_id=$2`, c.team, bea)
+	if err := c.syncGroups(c.ctx); err != nil {
+		t.Fatal(err)
+	}
+	c.has(bea, "member")
+	c.exec(`UPDATE paperboat.team_members SET directory_user_id=NULL WHERE team_id=$1 AND account_id=$2`, c.team, bea)
+	c.is(true, "one notice", `SELECT count(*)=1 FROM paperboat.announcements WHERE audience_kind='user' AND audience_value=$1 AND title LIKE 'Your sign-in provider leaves out%'`, c.owner)
+
+	c.in("bea", []string{"Sales"})
+	p.may("her groups are known now", bea, "files", true)
+}

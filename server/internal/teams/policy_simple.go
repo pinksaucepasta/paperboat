@@ -52,7 +52,7 @@ var envActions = map[string][]string{"read": {policy.ActionENVRead}, "write": {p
 
 // ApplyENVAccessTx sets one member's team ENV permission (read, write, or "" for none) in the
 // team policy. The caller has checked rights and that the team ENV exists; losing read takes
-// the member's key (envAccessChangedTx).
+// the member's key (dropLostKeysTx).
 func ApplyENVAccessTx(ctx context.Context, tx *db.Tx, cfg config.WorkspacePolicy, team, actor, account, permission string) error {
 	actions, ok := envActions[permission]
 	if !ok {

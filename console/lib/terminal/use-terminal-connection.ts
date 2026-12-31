@@ -178,6 +178,7 @@ export function useTerminalConnection({
   hostRef,
   accessMethod = "account",
   targetPlatform,
+  shown,
 }: {
   session: TerminalSession
   theme: TerminalTheme
@@ -185,6 +186,8 @@ export function useTerminalConnection({
   accessMethod?: "account" | "code"
   /** The machine's platform. A multi-line paste into a Windows target asks first: its shell runs each line as it arrives. */
   targetPlatform?: string
+  /** Its pane is on the page now, not under another tab. */
+  shown: boolean
   /** The element wterm renders into. The caller owns it, so the returned state holds no refs. */
   hostRef: React.RefObject<HTMLDivElement | null>
 }) {
@@ -211,6 +214,7 @@ export function useTerminalConnection({
   // Reattaches that fell back to a fresh screen with the replay gap marker (output compacted past the page's cursor).
   const [gaps, setGaps] = useState(0)
   const attachedConnectionRef = useRef("")
+  const shownRef = useRef(shown)
   // The last typed close ("<code> <close number> <transport cause>"), for checks and bug reports.
   const [lastClose, setLastClose] = useState("")
   // The window title the shell sets (OSC 0/2), seen as it happens.
@@ -350,6 +354,16 @@ export function useTerminalConnection({
     await offerSize()
     checkResult(await browser.activity(connectionID))
   }, [offerSize])
+  // On screen, the machine takes what a program finished as seen and calls nobody's phone to it.
+  const tellVisible = useCallback(() => {
+    if (!connectionIDRef.current || phaseRef.current !== "attached" || roleRef.current !== "owner") return
+    const visible = shownRef.current && document.visibilityState === "visible"
+    void apiRef.current?.visible(connectionIDRef.current, visible).catch(() => undefined)
+  }, [])
+  useEffect(() => {
+    shownRef.current = shown
+    if (phase === "attached") tellVisible() // a new connection has not been told yet
+  }, [tellVisible, shown, phase])
   const markActive = useCallback(() => void takeSize().catch(() => undefined), [takeSize])
   const fitToWindow = useCallback(() => {
     askedRef.current = true
@@ -647,6 +661,7 @@ export function useTerminalConnection({
     )
     probeRef.current = probe
     const onActive = () => {
+      tellVisible()
       if (document.visibilityState === "visible") void probe.start()
     }
     const onPasteCapture = (event: ClipboardEvent) => {
@@ -841,6 +856,7 @@ export function useTerminalConnection({
     setPhaseValue,
     showFilePasteNotice,
     markActive,
+    tellVisible,
     offerSize,
     heldInput,
     holdInput,
@@ -891,13 +907,18 @@ export function useTerminalConnection({
       if (disposedRef.current || connectionIDRef.current !== connectionID) return
       const terminal = terminalRef.current
       if (event.type === "event" && event.capability === "terminal.v1") {
-        const payload = event.payload as { event?: string; session_id?: string; participants?: unknown }
+        const payload = event.payload as {
+          event?: string
+          session_id?: string
+          participants?: unknown
+          program_status?: unknown
+        }
         if (
           payload?.event === "participants" &&
           payload.session_id === sessionRef.current.id &&
           Array.isArray(payload.participants)
         ) {
-          const told = detailsOf(payload)
+          const told = detailsOf({ ...payload, status: payload.program_status })
           setDetails(told)
           onlyWindowRef.current = onlyWindow(told.participants)
           checkOwner()

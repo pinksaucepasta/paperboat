@@ -47,6 +47,8 @@ class AppModels {
     _events = core.events.listen(_onEvent);
     _errorReports = settings.errorReports;
     settings.addListener(_settingsChanged);
+    _notices = this.terminalPrefs.notices;
+    this.terminalPrefs.addListener(_noticesChanged);
   }
 
   final Core core;
@@ -78,11 +80,15 @@ class AppModels {
   /// A tapped file notification asks for the Files page; Home shows it and sets this back.
   final filesWanted = ValueNotifier(false);
 
+  /// So does a tapped "Claude needs you" for its terminal.
+  final terminalWanted = ValueNotifier<OpenTerminalEvent?>(null);
+
   /// The server a link asks for, until a screen has shown it to the person.
   final serverLink = ValueNotifier<String?>(null);
   late final WorkspaceModel workspace;
   late final StreamSubscription<CoreEvent> _events;
   late bool _errorReports;
+  late bool _notices;
 
   /// Where the core decided that reports go; nobody until it has answered.
   final reportsTo = ValueNotifier(ReportsTo.nobody);
@@ -99,6 +105,7 @@ class AppModels {
       unawaited(
         core.setErrorReports(settings.errorReports).catchError((Object _) {}),
       );
+      unawaited(core.setTerminalNotices(_notices).catchError((Object _) {}));
     } catch (e) {
       session.failed(errorText(e));
     }
@@ -130,6 +137,13 @@ class AppModels {
     if (settings.errorReports == _errorReports) return;
     _errorReports = settings.errorReports;
     unawaited(core.setErrorReports(_errorReports).catchError((Object _) {}));
+  }
+
+  /// The server follows the switch, so a phone that wants no such notices is not woken for them.
+  void _noticesChanged() {
+    if (terminalPrefs.notices == _notices) return;
+    _notices = terminalPrefs.notices;
+    unawaited(core.setTerminalNotices(_notices).catchError((Object _) {}));
   }
 
   /// Shows the signed-in app and loads what it shows.
@@ -285,6 +299,8 @@ class AppModels {
         files.addIncoming(e.files);
       case OpenFilesEvent():
         filesWanted.value = true;
+      case final OpenTerminalEvent e:
+        terminalWanted.value = e;
       case final ServerLinkEvent e:
         // Trimmed here, so what is shown is what is used; a blank one would mean "back to Paperboat's server".
         final address = e.address.trim();
@@ -349,6 +365,7 @@ class AppModels {
       automaticTheme,
     ); // the next account has its own
     workspace.clear();
+    terminalWanted.value = null;
     vpn.set(VpnState.off);
   }
 

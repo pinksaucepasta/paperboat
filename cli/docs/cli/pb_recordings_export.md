@@ -13,7 +13,7 @@ recording that is not all there, for when the machine is offline.
 
 On a server without plans the bucket is the server's own storage.
 
-Global options () apply to this command too; see pb(1).
+Global options (--config, --json, --no-customization, --server, --workspace) apply to this command too; see pb(1).
 
 ```
 pb recordings export <recording-id> [flags]

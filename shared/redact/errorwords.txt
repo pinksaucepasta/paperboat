@@ -258,6 +258,7 @@ agent_unknown
 agents
 agentskill
 agenttokens
+ago
 ahead
 ai
 ai_agent
@@ -2033,6 +2034,7 @@ directory_google_on
 directory_managed
 directory_read
 directory_required
+directory_role
 directory_scim_on
 directory_url
 disable
@@ -4286,6 +4288,7 @@ machines_url
 machineservices
 macos
 made
+made_by
 mail
 mail_failures
 mail_id
@@ -4674,6 +4677,7 @@ needs_login
 needs_name
 needs_password
 needs_short_stop
+needs_you
 negative
 negotiate
 neighbour
@@ -4996,6 +5000,7 @@ open_to_access_rules
 open_udp_ports
 openat
 opened
+opened_at
 opener
 openid
 opening
@@ -5977,6 +5982,7 @@ profile_incomplete
 profiles
 program
 program_files_sshd
+program_status
 programs
 progress
 project
@@ -7465,6 +7471,13 @@ settle
 setup
 setup_action
 setup_complete
+setup_link
+setup_link_cancel
+setup_link_ended
+setup_link_other_team
+setup_link_owner_only
+setup_link_soon
+setup_not_done
 setup_refused
 setup_state
 several
@@ -8114,6 +8127,7 @@ team_scim_groups
 team_scim_members
 team_scim_tokens
 team_scim_users
+team_setup_links
 team_sso
 team_sso_domains
 team_sso_required
@@ -9008,6 +9022,7 @@ violating
 violation
 virtual
 virtual_address
+visible_failed
 visitor
 visitor_http
 visitor_tcp

@@ -221,6 +221,11 @@ func writeState(ctx context.Context, tx *db.Tx, team string, state OrganizationS
 	if _, err := tx.Exec(ctx, `DELETE FROM team_sso_domains WHERE team_id=$1 AND source='workos'`, team); err != nil {
 		return err
 	}
+	// Without a company sign-in, nobody who waits is let in by it.
+	if _, err := tx.Exec(ctx, `DELETE FROM team_jit_requests WHERE team_id=$1 AND NOT $2::jsonb @> '[{"state":"active"}]'
+ AND NOT EXISTS(SELECT 1 FROM team_oidc_providers WHERE team_id=$1 AND live)`, team, connections); err != nil {
+		return err
+	}
 	for _, d := range state.Domains {
 		if d.State != "verified" {
 			continue
@@ -241,9 +246,27 @@ func nonNil[T any](v []T) []T {
 
 type joinRequest struct{ team, account, owner string }
 
+// signInCountsSQL is whether the sign-in of the request j still counts in its team t; $1 is the preset length.
+const signInCountsSQL = `j.signed_in_at>now()-make_interval(secs=>coalesce(t.sso_session_seconds,$1))`
+
+func (s *Service) ssoDefaultSeconds() int { return int(s.cfg.SSOSessionDefault.Seconds()) }
+
+// requestedTx refuses a join whose sign-in has run out, or whose request ended meanwhile.
+func (s *Service) requestedTx(ctx context.Context, tx *db.Tx, r joinRequest) error {
+	var ok bool
+	err := tx.QueryRow(ctx, `SELECT EXISTS(SELECT 1 FROM team_jit_requests j JOIN teams t USING(team_id) WHERE j.team_id=$2 AND j.account_id=$3 AND `+signInCountsSQL+`)`, s.ssoDefaultSeconds(), r.team, r.account).Scan(&ok)
+	if err == nil && !ok {
+		err = ErrNoAccess
+	}
+	return err
+}
+
 // processJIT adds people who signed in through a team's SSO (JIT on, verified domain) as members. The teams take turns, and one
 // whose seats cannot be bought waits, so that it keeps nobody out elsewhere.
 func (s *Service) processJIT(ctx context.Context) error {
+	if _, err := s.db.Pool().Exec(ctx, `DELETE FROM paperboat.team_jit_requests j USING paperboat.teams t WHERE t.team_id=j.team_id AND NOT `+signInCountsSQL, s.ssoDefaultSeconds()); err != nil {
+		return err
+	}
 	rows, err := s.db.SQL().QueryContext(ctx, `SELECT j.team_id,j.account_id,t.owner_account FROM paperboat.team_jit_requests j JOIN paperboat.teams t USING(team_id)
 	 WHERE t.deleted_at IS NULL AND (j.retry_after IS NULL OR j.retry_after<=now()) ORDER BY row_number() OVER (PARTITION BY j.team_id ORDER BY j.created_at),j.created_at LIMIT 20`)
 	if err != nil {
@@ -296,6 +319,9 @@ func (s *Service) joinOnce(ctx context.Context, r joinRequest) error {
 		if err != nil || member {
 			return err
 		}
+		if err = s.requestedTx(ctx, tx, r); err != nil {
+			return err
+		}
 		if _, err = joinsAsTx(ctx, tx, r.team, r.account); err != nil {
 			return err
 		}
@@ -314,6 +340,9 @@ func (s *Service) joinOnce(ctx context.Context, r joinRequest) error {
 			return err
 		}
 		if !member {
+			if err := s.requestedTx(ctx, tx, r); err != nil {
+				return err
+			}
 			if err := admitByGroupTx(ctx, tx, r.team, r.account); err != nil {
 				return err
 			}
@@ -323,10 +352,14 @@ func (s *Service) joinOnce(ctx context.Context, r joinRequest) error {
 				}
 			}
 		}
-		if _, err := tx.Exec(ctx, `UPDATE team_members SET sso_verified_at=now() WHERE team_id=$1 AND account_id=$2`, r.team, r.account); err != nil {
+		if _, err := tx.Exec(ctx, `UPDATE team_members m SET sso_verified_at=greatest(m.sso_verified_at,j.signed_in_at) FROM team_jit_requests j
+ WHERE j.team_id=m.team_id AND j.account_id=m.account_id AND m.team_id=$1 AND m.account_id=$2`, r.team, r.account); err != nil {
 			return err
 		}
 		if _, err := tx.Exec(ctx, `DELETE FROM team_jit_requests WHERE team_id=$1 AND account_id=$2`, r.team, r.account); err != nil {
+			return err
+		}
+		if err := s.groupsChangedTx(ctx, tx, r.team); err != nil {
 			return err
 		}
 		return teams.AdvanceTx(ctx, tx, r.team)

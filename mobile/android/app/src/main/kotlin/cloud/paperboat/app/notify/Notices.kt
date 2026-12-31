@@ -10,6 +10,7 @@ import androidx.core.app.NotificationCompat
 import cloud.paperboat.app.R
 import cloud.paperboat.app.core.CoreHolder
 import cloud.paperboat.app.core.SavedFiles
+import cloud.paperboat.app.terminal.TerminalNotices
 import cloud.paperboat.app.vpn.VpnExit
 import cloud.paperboat.app.vpn.VpnNotification
 import cloud.paperboat.app.vpn.VpnStatus
@@ -54,6 +55,7 @@ object Notices {
         when (event.optString("type")) {
             "transfers" -> Transfers.onProgress(app, event)
             "transfer" -> Transfers.onEvent(app, event)
+            "terminal.attention" -> TerminalNotices.show(app, event.getJSONArray("terminals"))
             "inbox" -> SavedFiles.start(app, announce = true)
             // The screen goes to sign-in by itself; with the VPN on or the app in the background, only this tells why.
             "session" -> if (!event.optBoolean("signedIn", true)) {

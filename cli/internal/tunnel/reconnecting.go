@@ -661,6 +661,18 @@ func (c *ReconnectingConn) Activate() error {
 	}
 	return nil
 }
+
+// Show says whether this window is on screen; the caller says it again on each new link.
+func (c *ReconnectingConn) Show(visible bool) error {
+	conn, err := c.waitCurrent(c.ctx)
+	if err != nil {
+		return err
+	}
+	if window, ok := conn.(interface{ Show(bool) error }); ok {
+		return window.Show(visible)
+	}
+	return nil
+}
 func (c *ReconnectingConn) CloseWrite() error {
 	conn, err := c.waitCurrent(c.ctx)
 	if err != nil {

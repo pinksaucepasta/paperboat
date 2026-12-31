@@ -34,6 +34,10 @@ func (h *terminalSecurityHandler) HandleTerminalResize(context.Context, Authoriz
 	return nil
 }
 
+func (h *terminalSecurityHandler) HandleTerminalVisible(context.Context, Authorization, string, string, bool) error {
+	return nil
+}
+
 func (h *terminalSecurityHandler) HandleTerminalActivity(context.Context, Authorization, string, string) error {
 	h.activities++
 	return nil

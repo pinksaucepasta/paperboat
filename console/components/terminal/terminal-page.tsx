@@ -109,6 +109,7 @@ export function TerminalPage({
   machine,
   shell,
   active,
+  shown,
   onEnded,
 }: {
   /** "" while the shell is being started. */
@@ -117,6 +118,8 @@ export function TerminalPage({
   shell?: StartedShell
   /** Has the bar, the tab's title and the keyboard. A pane without it keeps its connection. */
   active: boolean
+  /** Is on the page, with the keyboard or beside the pane that has it. */
+  shown: boolean
   /** After the terminal was closed for everyone; without it the page goes to the list. */
   onEnded?: () => void
 }) {
@@ -167,6 +170,7 @@ export function TerminalPage({
       session={session}
       starting={!query.data}
       active={active}
+      shown={shown}
       onEnded={onEnded}
     />
   )
@@ -247,8 +251,12 @@ export function TopBar({ children, actions }: { children?: React.ReactNode; acti
           {crumbs.map((crumb, index) => (
             <Fragment key={index}>
               <BreadcrumbSeparator className={cn(actions && "max-sm:hidden")} />
+              {/* What leads here keeps its place; the last, the terminal's own name, is cut in what is left. */}
               <BreadcrumbItem
-                className={cn("min-w-0", actions && index > 0 && index < crumbs.length - 1 && "max-sm:hidden")}
+                className={cn(
+                  index < crumbs.length - 1 ? "max-w-40 shrink-0 xl:max-w-80" : "min-w-0",
+                  actions && index > 0 && index < crumbs.length - 1 && "max-sm:hidden",
+                )}
               >
                 {crumb}
               </BreadcrumbItem>
@@ -314,6 +322,7 @@ export function TerminalRoom({
   starting = false,
   guest = false,
   active = true,
+  shown = true,
   onEnded,
 }: {
   session: TerminalSession
@@ -322,6 +331,7 @@ export function TerminalRoom({
   guest?: boolean
   /** False under a tab that is not shown. */
   active?: boolean
+  shown?: boolean
   onEnded?: () => void
 }) {
   const router = useRouter()
@@ -334,6 +344,7 @@ export function TerminalRoom({
     hostRef,
     accessMethod: guest ? "code" : "account",
     targetPlatform: target?.platform,
+    shown,
   })
   const { data: me } = useApiQuery({ ...meQuery, enabled: !guest })
   const recordingWorkspace = recordingWorkspaceFor(session, me?.id)

@@ -31,6 +31,23 @@ type principal struct {
 	MCPGrant *mcpauth.Grant
 }
 
+// origin is what a credential made by this request comes from; unknown for a hosted agent, which makes none.
+func (p principal) origin() auth.Origin {
+	switch {
+	case p.MCP:
+		return auth.Origin{}
+	case p.APIToken != nil:
+		return auth.ByAPIToken(p.APIToken.TokenID)
+	case p.Client != nil && p.Client.APITokenID != "":
+		return auth.ByAPIToken(p.Client.APITokenID)
+	case p.Client != nil && p.Client.RecipeID != "":
+		return auth.ByRecipe(p.Client.RecipeID)
+	case p.Client != nil && p.Client.SessionID != "" || p.Session.ID != "":
+		return auth.ByPerson()
+	}
+	return auth.Origin{}
+}
+
 func SignInState(service *auth.Service) http.HandlerFunc {
 	return func(w http.ResponseWriter, r *http.Request) {
 		state, err := service.NewOAuthState()

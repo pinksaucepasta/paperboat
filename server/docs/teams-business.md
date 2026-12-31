@@ -79,10 +79,19 @@ person gets an account with their work address, only for the team's verified dom
 confirms. The company opens only accounts it made itself: whoever already has an account signs in to that one first and
 then to the company, which connects the two. An account the company made becomes the person's own when they first sign in
 on Paperboat's usual page; until then invitations of other teams for that address stay closed and it can add no
-machine (`403 confirm_email_first`), and afterwards the company no longer opens it. That first sign-in ends every earlier
+machine, add or share no node (`403 confirm_email_first`), and afterwards the company no longer opens it. That first sign-in ends every earlier
 login, API token, access key and agent of the account. With another provider everybody connects their account once more, and the owner and admins
 get a mail whenever the provider is set up, changed or removed. Only members, invited people and, with **Join on first
 sign-in**, people of the verified domains come in; everybody else is told that they have no access.
+
+**Setup link.** For somebody at the company who has no Paperboat account, the owner or an admin makes a link on the Security
+page and copies it or has it mailed. It opens one page with the same steps: provider, domain, settings, test sign-in and
+directory sync. It works for 7 days, one link per team, and ends when somebody cancels it, makes a new one or finishes the
+setup, and when its maker leaves the team or loses the right to manage its sign-in. It shows no members and no stored
+secrets, sets up only what is missing: it changes no sign-in or directory the team already uses, no group roles, Require SSO or
+private accounts. A directory token made with it works until it is removed. The team's
+log says "Setup link made by" with the maker's name; the owner and the admins hear when it is first opened, of every change of
+the sign-in or the directory, and when the setup is finished.
 
 **Private accounts.** With **Allow private accounts** (off by default, OpenID Connect only) somebody with another
 Paperboat account may connect their company account to it for this team, once. One company account opens one Paperboat
@@ -142,17 +151,24 @@ provider has not sent yet joins the group when it does. Limits: 10,000 people,
   key.
 - **Group and role:** map groups to `admin`, `billing`, `auditor` or `member` (`pb team scim map <team> <group> <role>`).
   Someone in several mapped groups gets the highest role (admin, billing, auditor, member); everybody else is a member. Who was
-  in the team before the provider listed them keeps their role until a mapped group gives them one. With
-  "only people in mapped groups" on, the others do not join. Only the owner maps a group to admin, changes or removes such a
+  in the team before the provider listed them keeps their role until a mapped group gives them one. A role that no mapped group gives is changed by hand, like any member's. With
+  "only people in mapped groups" on, the others do not join, not by signing in at the company either. Only the owner maps a group to admin, changes or removes such a
   mapping, like making an admin by hand. While there is one, a new token, a new Google key and another sign-in provider need
   the owner too, because they decide who is in the group.
-- These members are **managed by the company**: the team changes their role and membership only there (`409 directory_managed`
+- **Groups in the access policy:** a rule names a group of the provider as `group:<name>@<domain>`
+  ([shared/policy/README.md](../../shared/policy/README.md)), also one that gives no role here. Of a Google Workspace only groups
+  that are mapped or named in the policy are read; one that is named for the first time has its people within a minute.
+- These members are **managed by the company**: their membership, and a role that a
+  mapped group gives, change only there (`409 directory_managed`
   otherwise). A member who was invited by hand and is also at the provider counts as managed. They can always leave by
   themselves, and are not added again until the provider lists them anew.
 - **Leaving:** a person the provider deactivates or deletes leaves the team in the same request, with everything that ends
   when somebody leaves; their private account stays. Active again, they come back with the role of their groups. Changes of
-  groups count within seconds. The owner is never removed or changed by the provider.
+  groups count within seconds. The owner is never removed or changed by the provider. One whom it turned off leaves once
+  somebody else owns the team. One whom it deleted is not known any more by then: remove them by hand after the
+  transfer.
 - A person the provider deactivated who signs in at the company is told that it turned their access off: no account, no seat.
+  Turning somebody off ends every open invitation of that address to this team; one that is written afterwards counts.
 - Seats are added automatically when people are added (a normal seat change). A declined card is asked again after an hour, or
   once the owner buys a seat; a team that waits for its seats keeps no other team's people out. Without a paid plan nobody is added, and leaving
   still works.
@@ -166,7 +182,7 @@ name; they join the group when they arrive.
 
 **Google Workspace** speaks no SCIM to others, so Paperboat reads it: an admin pastes the JSON key of a service account of their own
 that has an admin role with Users Read and Groups Read, without delegation. The key is stored encrypted. People and groups of the
-team's verified domains are read every 15 minutes, the members only of mapped groups, through nested groups too. "Only people in
+team's verified domains are read every 15 minutes, the members only of groups that are mapped or named in the access policy, through nested groups too. "Only people in
 mapped groups" is on at first. A failed, half or empty read changes nothing. One that would remove more than half of the people, and
 at least five, waits until an admin confirms it or a later read no longer says so.
 
@@ -182,8 +198,9 @@ came.
   the groups, and somebody in none of them leaves the team (reason "no longer in a group"); a missing claim counts as none.
   A changed mapping counts within seconds, by the groups of each person's last sign-in.
 - Members an admin invited keep the role the admin gave. The owner is never changed.
-- Where the provider leaves the list out because it is too long (Microsoft Entra, over 200 groups), nothing changes and the
-  Security page says so.
+- Where the provider leaves the list out because it is too long (Microsoft Entra, over 200 groups), the person's last known groups
+  stay, and without any a rule in the access policy that denies a sign-in group something is about them too; the owner and the admins
+  are told once to send only the groups assigned to the application.
 - A person deactivated at the company cannot sign in there, but only SCIM ends a session that is open.
 
 ### WorkOS dashboard settings (Paperboat operators)
@@ -212,7 +229,7 @@ The same shape in the API, the export and the stream:
 | `action` | What happened, `<thing>.<what happened>`, e.g. `member.role_changed`, `machine.renamed`, `private_access.denied`. |
 | `area` | Where the action is filed: `account`, `machines`, `sessions`, `network`, `files`, `environment`, `team`, `agents`, `billing`, `support`, or `other` for an action the catalog (`server/internal/audit/catalog.go`) does not name. |
 | `phrase` | What happened as the middle of a sentence (`<actor> <phrase> <target>`), from the same catalog. |
-| `actor.kind` | `user`, `api_token` (a user acting through an API token), `recipe` (a machine paired from a recipe acting as its creator), `agent` (an AI agent acting for its user), `directory` (directory sync), `operator` (Paperboat staff), `system`. |
+| `actor.kind` | `user`, `api_token` (a user acting through an API token), `setup_link` (somebody with a team's setup link, which the user made), `recipe` (a machine paired from a recipe acting as its creator), `agent` (an AI agent acting for its user), `directory` (directory sync), `operator` (Paperboat staff), `system`. |
 | `actor.id`, `actor.email`, `actor.display_name` | The account, its email when the event happened, and what the person is called now (left out when they gave no name; a person as the target has it too). Paperboat staff is only ever `Paperboat`. |
 | `actor.token_id` | The API token used, or the AI agent's connection, when there was one. |
 | `actor.recipe_id` | The recipe whose machine acted, when one did. |
@@ -267,7 +284,7 @@ all recorded and exported; the area `automatic` ("Automatic and connections") li
 | `files` | File transfers and Inbox folders. | `bucket.configured`, `bucket.removed`, `file.answered`, `file.canceled`, `file.completed`, `file.received`, `file.requested`, `inbox.acceptance_changed`, `inbox.folder_changed`, `inbox.folder_reset`, `inbox.session_folder_changed`, `inbox.session_folder_reset` |
 | `environment` | ENV and config sync. Never a value. | `config.assigned`, `config.conflict_answered`, `config.conflict_resolved`, `config.lease_acquired`, `config.lease_busy`, `config.lease_lost`, `config.lease_released`, `config.lease_renewed`, `config.repository_connected`, `config.repository_created`, `config.repository_disconnected`, `config.sync_allowed`, `config.sync_stopped`, `config.team_repository_connected`, `config.team_repository_disconnected`, `config.unassigned`, `config.update_approved`, `config.warning_replaced`, `environment.access_granted`, `environment.changed`, `environment.key_rotated`, `environment.names_setting_changed`, `environment.reset`, `environment.set_up`, `vault.created`, `vault.deleted`, `vault.passkey_added`, `vault.passkey_removed`, `vault.passkey_renamed`, `vault.password_changed`, `vault.rekeyed`, `vault.values_changed` |
 | `recipes` | Recipes: made, changed, revoked and signed in with. | `recipe.created`, `recipe.revoked`, `recipe.rotated`, `recipe.session_started`, `recipe.updated` |
-| `team` | Members, invitations, policy, SSO, directory sync, exports and streaming. | `audit_log.exported`, `audit_stream.configured`, `audit_stream.failing`, `audit_stream.removed`, `directory.google_key_changed`, `directory.google_on`, `directory.group_role_changed`, `directory.invitation_role_changed`, `directory.member_added`, `directory.member_invited`, `directory.member_removed`, `directory.member_role_changed`, `directory.owner_kept`, `directory.removals_confirmed`, `directory.scim_off`, `directory.scim_on`, `directory.settings_changed`, `directory.token_created`, `directory.token_removed`, `flow_log.exported`, `invitation.cancelled`, `invitation.declined`, `invitation.resent`, `invitation.sent`, `member.joined`, `member.joined_by_registration`, `member.joined_by_sso`, `member.left`, `member.removed`, `member.role_changed`, `policy.restored`, `policy.rewritten`, `policy.updated`, `sso.account_connected`, `sso.bypassed`, `sso.domain_added`, `sso.domain_removed`, `sso.domain_verified`, `sso.exemption_changed`, `sso.provider_live`, `sso.provider_removed`, `sso.provider_saved`, `sso.settings_changed`, `sso.setup_opened`, `sso.signed_in`, `team.access_granted`, `team.banned`, `team.created`, `team.deleted`, `team.ownership_transferred`, `team.renamed`, `team.unbanned`, `team_bucket.configured`, `team_bucket.removed` |
+| `team` | Members, invitations, policy, SSO, directory sync, exports and streaming. | `audit_log.exported`, `audit_stream.configured`, `audit_stream.failing`, `audit_stream.removed`, `directory.google_key_changed`, `directory.google_on`, `directory.group_role_changed`, `directory.invitation_role_changed`, `directory.member_added`, `directory.member_invited`, `directory.member_removed`, `directory.member_role_changed`, `directory.owner_kept`, `directory.removals_confirmed`, `directory.scim_off`, `directory.scim_on`, `directory.settings_changed`, `directory.token_created`, `directory.token_removed`, `flow_log.exported`, `invitation.cancelled`, `invitation.declined`, `invitation.resent`, `invitation.sent`, `member.joined`, `member.joined_by_registration`, `member.joined_by_sso`, `member.left`, `member.removed`, `member.role_changed`, `policy.restored`, `policy.rewritten`, `policy.updated`, `sso.account_connected`, `sso.bypassed`, `sso.domain_added`, `sso.domain_removed`, `sso.domain_verified`, `sso.exemption_changed`, `sso.provider_live`, `sso.provider_removed`, `sso.provider_saved`, `sso.settings_changed`, `sso.setup_link_cancelled`, `sso.setup_link_created`, `sso.setup_link_finished`, `sso.setup_link_opened`, `sso.setup_opened`, `sso.signed_in`, `team.access_granted`, `team.banned`, `team.created`, `team.deleted`, `team.ownership_transferred`, `team.renamed`, `team.unbanned`, `team_bucket.configured`, `team_bucket.removed` |
 | `billing` | Plan, seats, payments and limits. | `allowance.ended`, `allowance.granted`, `bandwidth.limit_reached`, `payment.not_applied`, `payment.portal_replaced`, `payment.recovered`, `plan.addons_changed`, `plan.changed`, `plan.grant_ended`, `plan.granted`, `plan.seats_changed`, `plan.topup_added` |
 | `support` | Support references and diagnostics. | `diagnostics.allowed`, `diagnostics.uploaded`, `support_reference.looked_up` |
 <!-- event-catalog:end -->

@@ -28,6 +28,12 @@ sealed class CoreEvent {
         for (final f in asJsonList(j['files'])) LocalFile.fromJson(f),
       ]),
       'open' when j['page'] == 'files' => const OpenFilesEvent(),
+      'open' when j['page'] == 'terminal' => OpenTerminalEvent(
+        machineId: asText(j['machineId']) ?? '',
+        sessionId: asText(j['id']) ?? '',
+        name: asText(j['name']) ?? '',
+        workspace: asText(j['workspace']) ?? '',
+      ),
       'server' => ServerLinkEvent(asText(j['address']) ?? ''),
       'session' => SessionEvent(asText(j['message']) ?? ''),
       'update' => UpdateEvent(asText(j['message']) ?? ''),
@@ -105,7 +111,6 @@ final class ShareEvent extends CoreEvent {
   final List<LocalFile> files;
 }
 
-/// A file notification was tapped: show the Files page.
 /// A `paperboat://server` link was opened: [address] is what it asks the app to sign in to. Nothing is changed
 /// until the person has seen the address and agreed.
 final class ServerLinkEvent extends CoreEvent {
@@ -113,6 +118,24 @@ final class ServerLinkEvent extends CoreEvent {
   final String address;
 }
 
+/// A "Claude needs you" notification was tapped: show that terminal.
+final class OpenTerminalEvent extends CoreEvent {
+  const OpenTerminalEvent({
+    required this.machineId,
+    required this.sessionId,
+    required this.name,
+    required this.workspace,
+  });
+
+  final String machineId;
+  final String sessionId;
+  final String name;
+
+  /// The terminal's own: `personal` or a team.
+  final String workspace;
+}
+
+/// A file notification was tapped: show the Files page.
 final class OpenFilesEvent extends CoreEvent {
   const OpenFilesEvent();
 }

@@ -17,14 +17,14 @@ INSERT INTO user_machine_pairings (
   can_reuse_runtime_identity, keep_awake, state, installation_state, generation, approved_by_user_id, user_machine_id,
   authenticated_setup_cli_session_id, authenticated_setup_operation_id,
   authenticated_setup_generation,
-  approved_at, expires_at
+  approved_at, expires_at, origin, api_token_id, recipe_id
 ) VALUES (
   sqlc.arg(id), sqlc.arg(verifier_hash), sqlc.arg(user_code), sqlc.arg(requested_alias),
   sqlc.arg(platform), sqlc.arg(architecture), sqlc.arg(workspace_root), sqlc.arg(runtime_versions),
   sqlc.arg(public_identity_key), sqlc.narg(ssh_user), sqlc.narg(ssh_port),
   sqlc.arg(can_reuse_runtime_identity), sqlc.arg(keep_awake), 'approved', 'approved', 1, sqlc.arg(user_id), sqlc.arg(user_machine_id),
   sqlc.arg(cli_client_session_id), sqlc.arg(operation_id), sqlc.arg(installation_generation),
-  now(), sqlc.arg(expires_at)
+  now(), sqlc.arg(expires_at), sqlc.arg(origin)::text, sqlc.narg(api_token_id), sqlc.narg(recipe_id)
 )
 ON CONFLICT (authenticated_setup_cli_session_id, authenticated_setup_operation_id)
   WHERE authenticated_setup_cli_session_id IS NOT NULL
@@ -51,9 +51,9 @@ ON CONFLICT (user_machine_id) DO UPDATE SET
 
 -- name: CreateBootstrapPairing :one
 INSERT INTO user_machine_pairings
-(id,bootstrap_owner_account,operation_id,idempotency_key,bootstrap_token_hash,bootstrap_token_ciphertext,state,installation_state,generation,expires_at,workspace_team_id,by_team_token)
-VALUES (sqlc.arg(id),sqlc.arg(user_id),sqlc.arg(operation_id),sqlc.arg(idempotency_key),sqlc.arg(bootstrap_token_hash),sqlc.arg(bootstrap_token_ciphertext),'awaiting_bootstrap','awaiting_bootstrap',1,sqlc.arg(expires_at),sqlc.narg(workspace_team_id),sqlc.arg(by_team_token))
-ON CONFLICT (bootstrap_owner_account,idempotency_key) DO UPDATE SET idempotency_key=excluded.idempotency_key,by_team_token=user_machine_pairings.by_team_token OR excluded.by_team_token
+(id,bootstrap_owner_account,operation_id,idempotency_key,bootstrap_token_hash,bootstrap_token_ciphertext,state,installation_state,generation,expires_at,workspace_team_id,origin,api_token_id,recipe_id)
+VALUES (sqlc.arg(id),sqlc.arg(user_id),sqlc.arg(operation_id),sqlc.arg(idempotency_key),sqlc.arg(bootstrap_token_hash),sqlc.arg(bootstrap_token_ciphertext),'awaiting_bootstrap','awaiting_bootstrap',1,sqlc.arg(expires_at),sqlc.narg(workspace_team_id),sqlc.arg(origin)::text,sqlc.narg(api_token_id),sqlc.narg(recipe_id))
+ON CONFLICT (bootstrap_owner_account,idempotency_key) DO UPDATE SET idempotency_key=excluded.idempotency_key
 RETURNING *;
 
 -- name: GetBootstrapPairingForUser :one
@@ -104,7 +104,7 @@ SET state='awaiting_bootstrap',installation_state='awaiting_bootstrap',generatio
     approved_by_user_id=NULL,approved_at=NULL,denied_at=NULL,
     installation_config_ciphertext=NULL,installation_config_nonce=NULL,installation_config_consumed_at=NULL,
     installation_recovery_operation_key=NULL,expires_at=sqlc.arg(expires_at),cancelled_at=NULL,updated_at=now(),
-    by_team_token=by_team_token OR sqlc.arg(by_team_token)::boolean
+    origin=sqlc.arg(origin)::text,api_token_id=sqlc.narg(api_token_id),recipe_id=sqlc.narg(recipe_id)
 WHERE id=sqlc.arg(id) AND bootstrap_owner_account=sqlc.arg(user_id)
   AND authenticated_setup_cli_session_id IS NULL
   AND installation_state IN ('cancelled','expired','denied','failed_retryable')

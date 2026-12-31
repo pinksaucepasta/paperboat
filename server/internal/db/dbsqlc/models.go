@@ -2673,6 +2673,7 @@ type Phone struct {
 	DeviceTypeOverride sql.NullString
 	PresenceServer     sql.NullString
 	SeenAt             sql.NullTime
+	TerminalNotices    bool
 }
 
 type PhoneDelivery struct {
@@ -3365,15 +3366,16 @@ type TeamCompanyFailure struct {
 }
 
 type TeamCompanyIdentity struct {
-	TeamID      string
-	Issuer      string
-	Subject     string
-	AccountID   string
-	Email       string
-	Work        bool
-	ConnectedAt time.Time
-	SignedInAt  time.Time
-	Groups      []string
+	TeamID        string
+	Issuer        string
+	Subject       string
+	AccountID     string
+	Email         string
+	Work          bool
+	ConnectedAt   time.Time
+	SignedInAt    time.Time
+	Groups        []string
+	GroupsLeftOut bool
 }
 
 type TeamCompanyLog struct {
@@ -3431,6 +3433,7 @@ type TeamGoogleDirectory struct {
 	ClientEmail string
 	KeyCipher   []byte
 	SavedBy     string
+	ByLink      bool
 	SavedAt     time.Time
 	DueAt       time.Time
 	ReadAt      sql.NullTime
@@ -3552,6 +3555,7 @@ type TeamJitRequest struct {
 	AccountID  string
 	CreatedAt  time.Time
 	RetryAfter sql.NullTime
+	SignedInAt time.Time
 }
 
 type TeamMachineGrant struct {
@@ -3586,8 +3590,8 @@ type TeamMember struct {
 	SsoExempt            bool
 	SsoBypassRecordedAt  sql.NullTime
 	DirectoryUserID      sql.NullString
-	DirectoryReturns     sql.NullString
 	DirectoryRoleKept    bool
+	DirectoryReturns     sql.NullString
 }
 
 type TeamOidcProvider struct {
@@ -3598,6 +3602,7 @@ type TeamOidcProvider struct {
 	ClientID           string
 	ClientSecretCipher []byte
 	ChangedAt          time.Time
+	SetupLink          sql.NullString
 	GroupsTestedAt     sql.NullTime
 	GroupsTested       []string
 	GroupsProblem      sql.NullString
@@ -3641,6 +3646,7 @@ type TeamResourceGrant struct {
 	Permission   string
 	Generation   int64
 	Active       bool
+	Automatic    bool
 }
 
 type TeamScim struct {
@@ -3683,6 +3689,7 @@ type TeamScimToken struct {
 	TeamID     string
 	SecretHash []byte
 	CreatedBy  string
+	ByLink     bool
 	CreatedAt  time.Time
 	LastUsedAt sql.NullTime
 }
@@ -3697,6 +3704,23 @@ type TeamScimUser struct {
 	Attributes []byte
 	CreatedAt  time.Time
 	UpdatedAt  time.Time
+}
+
+type TeamSetupLink struct {
+	ID        string
+	TeamID    string
+	CreatedBy string
+	TokenHash []byte
+	CreatedAt time.Time
+	ExpiresAt time.Time
+	OpenedAt  sql.NullTime
+}
+
+type TeamSetupSession struct {
+	SessionHash []byte
+	LinkID      string
+	CreatedAt   time.Time
+	ExpiresAt   time.Time
 }
 
 type TeamSsoDomain struct {
@@ -4387,7 +4411,9 @@ type UserMachinePairing struct {
 	FailureCode                          sql.NullString
 	AliasExplicit                        bool
 	DeviceTypeDetected                   sql.NullString
-	ByTeamToken                          bool
+	Origin                               sql.NullString
+	ApiTokenID                           sql.NullString
+	RecipeID                             sql.NullString
 }
 
 type UserMachinePairingReset struct {
@@ -4422,6 +4448,8 @@ type UserMachineTerminalSession struct {
 	ClosedReason                 sql.NullString
 	RuntimeGeneration            sql.NullInt64
 	InUse                        bool
+	Attention                    string
+	AttentionAt                  sql.NullTime
 }
 
 type UserMachineTerminalSessionOperation struct {

@@ -154,7 +154,7 @@ func (c *Core) terminalsDetails(a arguments) (any, error) {
 func terminalDetailRows(details map[string]terminaldetails.Session) map[string]any {
 	rows := map[string]any{}
 	for id, d := range details {
-		row := map[string]any{"title": d.Title, "folder": firstNonEmpty(d.CurrentDirectory, d.StartedIn), "running": d.ForegroundProcess}
+		row := map[string]any{"title": d.Title, "folder": firstNonEmpty(d.CurrentDirectory, d.StartedIn), "running": d.ForegroundProcess, "status": d.Status}
 		if d.Participants != nil {
 			row["attached"] = len(*d.Participants)
 		}

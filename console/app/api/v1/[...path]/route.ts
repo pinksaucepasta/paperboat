@@ -21,12 +21,12 @@ type Context = { params: Promise<{ path: string[] }> }
 
 const segment = /^[A-Za-z0-9_.:@~-]{1,256}$/
 /**
- * Joining a terminal with a code and opening a shared recording may have no account behind them: the
- * control plane authenticates these writes by the console origin and the terminal's own guest cookie or
- * the share, not a session or CSRF token. Only these exact routes skip the session-backed CSRF step.
+ * Joining a terminal with a code, opening a shared recording and a team's setup link may have no account behind them:
+ * the control plane authenticates these writes by the console origin and the terminal's own guest cookie, the share or
+ * the link's cookie, not a session or CSRF token. Only these exact routes skip the session-backed CSRF step.
  */
 const guestWrites =
-  /^(terminal-sessions\/[A-Za-z0-9_-]{1,128}\/(code-join|guest-browser-ticket)|recording-shares\/[A-Za-z0-9_-]{1,64}\/open)$/
+  /^(terminal-sessions\/[A-Za-z0-9_-]{1,128}\/(code-join|guest-browser-ticket)|recording-shares\/[A-Za-z0-9_-]{1,64}\/open|setup-link(\/.+)?)$/
 /**
  * Signing in to a server with its own accounts, or at a team's company: these writes may come before there is a session, so they pass without a
  * CSRF token when there is none. The control plane checks the console origin, and counts tries per visitor address.
@@ -88,7 +88,7 @@ async function relay(request: Request, { params }: Context): Promise<Response> {
   let issued: Response | undefined
   const signingIn = unsafe && signInWrites.test(path.join("/"))
   // The server limits sign-in tries and applies its address rules by the visitor's address, not the console's.
-  if (unsafe)
+  if (unsafe || path[0] === "auth")
     for (const [name, value] of Object.entries(consoleClientIpHeaders(request.headers))) headers.set(name, value)
   if (unsafe && guestWrites.test(path.join("/"))) {
     headers.set("origin", consoleOrigin())

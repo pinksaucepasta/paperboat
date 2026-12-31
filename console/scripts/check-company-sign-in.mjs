@@ -30,6 +30,7 @@ const identity = (sso = {}, over = {}) => ({
   organization: false,
   can_manage: true,
   can_map_admins: true,
+  setup_link: null,
   paid: true,
   saml_addon: false,
   sso: {
@@ -84,7 +85,7 @@ async function step(name, answers, run, workspace = "acme") {
     const sent = []
     const table = { ...answers }
     await page.route(
-      /\/api\/v1\/(auth\/(teams|device)|teams\/acme\/(identity|agents)|workspaces\/acme\/api-tokens\/|machine-enrollments|mcp-clients\/)/,
+      /\/api\/v1\/(auth\/(teams|device)|teams\/acme\/(identity|agents)|workspaces\/acme\/api-tokens\/|machine-enrollments|mcp-clients\/|setup-link)/,
       async (route) => {
         const request = route.request()
         const { pathname } = new URL(request.url())
@@ -603,6 +604,106 @@ await step(
       t.sent.map(([at]) => at),
       ["POST mcp-clients/agent_2/approve"],
     )
+  },
+)
+const visitOfLink = { team: "Acme", team_id: "acme", expires_at: new Date(Date.now() + 6 * 864e5).toISOString() }
+const madeLink = { made_by: "Ana Kovač", expires_at: visitOfLink.expires_at, opened_at: null }
+await step("an admin sends a setup link and cancels it", { "GET teams/acme/identity": identity() }, async (t) => {
+  const { page, table } = t
+  await visit(page, "/team?team=acme&tab=security")
+  await button(page, "Send a setup link").click()
+  await page.getByLabel("Email of your IT person").fill("it@acme.test")
+  await t.picture("setup-link-new")
+  const status = identity({}, { setup_link: madeLink })
+  table["POST teams/acme/identity/setup-link"] = { url: `${origin}/setup#token=stub`, status }
+  await button(page, "Create link").click()
+  await page.getByText("Sent to it@acme.test.").waitFor()
+  await t.picture("setup-link-made")
+  await button(page, "Done").click()
+  await page.getByText("Not yet").waitFor()
+  await t.picture("setup-link")
+  table["DELETE teams/acme/identity/setup-link"] = identity()
+  await button(page, "Cancel link").click()
+  await page.getByRole("alertdialog").getByRole("button", { name: "Cancel link" }).click()
+  await page.getByText("Not yet").waitFor({ state: "detached" })
+  same(t.sent, [
+    ["POST teams/acme/identity/setup-link", { email: "it@acme.test" }],
+    ["DELETE teams/acme/identity/setup-link", null],
+  ])
+})
+await step(
+  "the setup link's page, without an account",
+  { "POST setup-link": visitOfLink, "GET setup-link": visitOfLink, "GET setup-link/identity": identity() },
+  async (t) => {
+    const { page, table } = t
+    await page.context().clearCookies({ name: "pb-dev-session" })
+    await visit(page, "/setup#token=stub")
+    await page.getByRole("heading", { name: "Set up Acme" }).waitFor()
+    expect(!page.url().includes("stub"), "the token stays in the address")
+    same(t.sent, [["POST setup-link", { token: "stub" }]])
+    expect(await button(page, "Finish").isDisabled(), "Finish works with nothing set up")
+    await t.picture("setup-page")
+    await button(page, "Set up").first().click()
+    await button(page, "Choose Okta").waitFor()
+    await t.picture("setup-page-1-provider")
+    await button(page, "Choose Okta").click()
+    await page.getByLabel("Domain", { exact: true }).waitFor()
+    table["GET setup-link/identity"] = identity({ domains: [{ ...domain, state: "pending" }] })
+    table["POST setup-link/identity/domains"] = table["GET setup-link/identity"]
+    await page.getByLabel("Domain", { exact: true }).fill("acme.test")
+    await button(page, "Add domain").click()
+    await page.getByText(domain.record_value).waitFor()
+    expect((await button(page, "Remove acme.test").count()) === 0, "the link offers to remove a domain")
+    await t.picture("setup-page-2-domain")
+    table["GET setup-link/identity"] = identity({ domains: live.domains })
+    await visit(page, "/setup?link=open&provider=okta&step=settings")
+    await page.getByLabel("Client secret").waitFor()
+    await t.picture("setup-page-3-settings")
+    table["GET setup-link/identity"] = identity({ domains: live.domains, oidc_untested: live.oidc })
+    table["POST setup-link/identity/oidc/test"] = { url: "https://idp.example.test/authorize" }
+    await visit(page, "/setup?link=open&provider=okta&step=test")
+    await button(page, "Test sign-in").waitFor()
+    await t.picture("setup-page-4-test")
+    await button(page, "Test sign-in").click()
+    await page.waitForURL(/idp\.example\.test/)
+    table["GET setup-link/identity"] = identity(live)
+    table["GET auth/teams/acme"] = {
+      refused: 404,
+      code: "company_sign_in_off",
+      message: "This team has no company sign-in.",
+    }
+    table["POST auth/teams/acme/callback"] = { state: "tested", team_id: "acme" }
+    await visit(page, "/login/team/acme/callback?code=c&state=s")
+    await page.waitForURL(/\/setup\?link=open&step=done/)
+    await button(page, "Done").waitFor()
+    expect((await button(page, "Remove").count()) === 0, "the link offers to remove the sign-in")
+    await t.picture("setup-page-5-done")
+    await button(page, "Done").click()
+    await button(page, "Finish").waitFor()
+    await button(page, "Set up").click()
+    await page.getByRole("dialog").waitFor()
+    await t.picture("setup-page-6-directory")
+    await page.getByRole("dialog").getByRole("button", { name: "Cancel" }).click()
+    table["POST setup-link/finish"] = {}
+    await button(page, "Finish").click()
+    await page.getByRole("heading", { name: "You’re done" }).waitFor()
+    await t.picture("setup-page-7-finished")
+  },
+)
+await step(
+  "a setup link that is over",
+  {
+    "POST setup-link": {
+      refused: 410,
+      code: "setup_link_ended",
+      message: "This link has expired or was cancelled. Ask whoever sent it to you for a new one.",
+    },
+  },
+  async (t) => {
+    await t.page.context().clearCookies({ name: "pb-dev-session" })
+    await visit(t.page, "/setup#token=old")
+    await t.page.getByText("Ask whoever sent it to you").waitFor()
+    await t.picture("setup-page-over")
   },
 )
 await step("the SAML add-on in Billing", {}, async (t) => {

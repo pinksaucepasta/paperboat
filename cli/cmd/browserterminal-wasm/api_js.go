@@ -135,6 +135,21 @@ func apiActivity(_ js.Value, args []js.Value) any {
 	return nil
 }
 
+// apiVisible tells the machine whether this window is on screen: what a program finished counts as seen there.
+func apiVisible(_ js.Value, args []js.Value) any {
+	if len(args) != 2 || args[1].Type() != js.TypeBoolean {
+		return errorObject("invalid_request", "Terminal visibility is invalid.")
+	}
+	connection := getConnection(args[0].String())
+	if connection == nil {
+		return errorObject("connection_closed", "The encrypted terminal connection is closed.")
+	}
+	if err := connection.sendVisible(args[1].Bool()); err != nil {
+		return errorObject("visible_failed", "Terminal visibility could not be sent.")
+	}
+	return nil
+}
+
 // apiResync asks the machine for a fresh screen, as a lag does: the page dropped its backlog (tmux's tty.c
 // tty_block_maybe drops and redraws). A request already pending is joined, not repeated.
 func apiResync(_ js.Value, args []js.Value) any {
