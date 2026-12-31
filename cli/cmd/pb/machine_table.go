@@ -63,7 +63,7 @@ func machineAccessLabel(machine api.UserMachine, wide bool) string {
 	if machine.CanManage {
 		allowed = append(allowed, "manage")
 	} else if machine.CanMaintain {
-		allowed = append(allowed, "look after")
+		allowed = append(allowed, "upkeep")
 	}
 	return firstNonEmpty(strings.ReplaceAll(strings.Join(allowed, ", "), "_", " "), "nothing")
 }

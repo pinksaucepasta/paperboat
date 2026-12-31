@@ -160,19 +160,11 @@ const (
 	maintains = "paperboat.machine_upkeep_allowed"
 )
 
-// upkeepOf is what changing a service of kind takes. One of the machine's own ports only gets a name; a host or network
-// behind the machine is open to whoever publishes it, so that stays with those who manage the machine.
-func upkeepOf(kind string) string {
-	if kind == wire.KindPort {
-		return maintains
-	}
-	return manages
-}
-
-// publishServiceAllowedTx allows the actor to publish services of the selected workspace on a machine in it: who has right
-// there (else ErrDenied) and whom no deny of that workspace's policy takes it from (else ErrPublishDenied).
-func publishServiceAllowedTx(ctx context.Context, tx *sql.Tx, actor string, scope workspace.Scope, machine, right string) error {
-	if e := allowedInWorkspaceTx(ctx, tx, actor, scope, machine, right); e != nil {
+// publishServiceAllowedTx allows the actor to publish services of the selected workspace on a machine in it: its manager
+// (else ErrDenied; publishing opens the service to everybody a rule on all services covers) whom no deny of that
+// workspace's policy takes it from (else ErrPublishDenied).
+func publishServiceAllowedTx(ctx context.Context, tx *sql.Tx, actor string, scope workspace.Scope, machine string) error {
+	if e := allowedInWorkspaceTx(ctx, tx, actor, scope, machine, manages); e != nil {
 		return e
 	}
 	var denied bool
@@ -433,7 +425,7 @@ FROM (SELECT 1) one LEFT JOIN paperboat.workspace_names n ON n.workspace=CASE WH
 
 // publishMachineServiceTx publishes a service of a machine and returns its ID and the scope whose viewers must be told.
 func publishMachineServiceTx(ctx context.Context, tx *sql.Tx, actor string, scope workspace.Scope, in wire.ServicePublish) (id, told string, e error) {
-	if e = publishServiceAllowedTx(ctx, tx, actor, scope, in.MachineID, upkeepOf(in.Kind)); e != nil {
+	if e = publishServiceAllowedTx(ctx, tx, actor, scope, in.MachineID); e != nil {
 		return "", "", e
 	}
 	var device, network string
@@ -453,11 +445,6 @@ func publishMachineServiceTx(ctx context.Context, tx *sql.Tx, actor string, scop
 	published := e == nil
 	if published && (held.Kind != in.Kind || held.Target != in.Target || standsOn != in.On) {
 		return "", "", held
-	}
-	if published && held.Port != in.Port { // its rules follow it to the other port
-		if e = allowedInWorkspaceTx(ctx, tx, actor, scope, in.MachineID, manages); e != nil {
-			return "", "", e
-		}
 	}
 	if in.Scope, e = publishScopeTx(ctx, tx, actor, scope, in.Kind, in.Scope, now); e != nil {
 		return "", "", e
@@ -617,22 +604,29 @@ WHERE n.id=$3 AND `+inWorkspace+` AND (n.scope<>'machine' OR n.machine_id IN (SE
 	return c, e
 }
 
-// requireServiceManagerTx: a service of a machine changes with the right upkeepOf names, one with a short name also needs
-// a workspace admin, and a name on every machine only that.
+// requireServiceManagerTx: a service of a machine changes with machine management (renaming or unpublishing one of its own
+// ports with looking after it), one with a short name also needs a workspace admin, and a name on every machine only that.
 func requireServiceManagerTx(ctx context.Context, tx *sql.Tx, actor string, scope workspace.Scope, c changedService) error {
 	if c.scope != wire.ScopeMachine {
 		if e := requireWorkspaceAdmin(ctx, tx, actor, scope); e != nil || c.scope == wire.ScopeAllMachines {
 			return e
 		}
 	}
+	right := manages
+	if c.kind == wire.KindPort {
+		right = maintains
+	}
+	return requireRightTx(ctx, tx, actor, c.machine, right)
+}
+
+// requireRightTx: the actor has right (manages or maintains) on machine, else ErrDenied.
+func requireRightTx(ctx context.Context, tx *sql.Tx, actor, machine, right string) error {
 	var allowed bool
-	if e := tx.QueryRowContext(ctx, `SELECT `+upkeepOf(c.kind)+`($1,$2)`, actor, c.machine).Scan(&allowed); e != nil {
-		return e
+	e := tx.QueryRowContext(ctx, `SELECT `+right+`($1,$2)`, actor, machine).Scan(&allowed)
+	if e == nil && !allowed {
+		e = ErrDenied
 	}
-	if !allowed {
-		return ErrDenied
-	}
-	return nil
+	return e
 }
 
 // TargetTakenError refuses moving a published host to an address another one of the machine already has.
@@ -765,7 +759,7 @@ func renameServiceTx(ctx context.Context, tx *sql.Tx, actor string, scope worksp
 // Its name, client address, rules and hand-added ports stay; the card is learned again at the new target and the ports
 // are checked again. It returns the ports the service has now.
 func retargetServiceTx(ctx context.Context, tx *sql.Tx, actor string, scope workspace.Scope, id string, c changedService, target string) (string, error) {
-	if e := publishServiceAllowedTx(ctx, tx, actor, scope, c.machine, manages); e != nil {
+	if e := publishServiceAllowedTx(ctx, tx, actor, scope, c.machine); e != nil {
 		return "", e
 	}
 	held := &TargetTakenError{Target: target}
@@ -861,7 +855,7 @@ func (s *Service) UnpublishService(ctx context.Context, actor string, scope work
 }
 
 // WakeService asks the publishing machine to send a Wake-on-LAN packet to a host service's MAC (from discovery).
-// Whoever may reach the service, or manages its machine, may wake it; a repeat refreshes the waiting request.
+// Whoever may reach the service, or looks after its machine, may wake it; a repeat refreshes the waiting request.
 func (s *Service) WakeService(ctx context.Context, actor string, scope workspace.Scope, id string) error {
 	if e := s.validateWorkspace(ctx, actor, scope); e != nil {
 		return e
@@ -877,7 +871,12 @@ func (s *Service) WakeService(ctx context.Context, actor string, scope workspace
 			return e
 		}
 		if !c.reachable {
-			if e = requireServiceManagerTx(ctx, tx, actor, scope, c); e != nil {
+			if c.kind == wire.KindHost { // waking opens nothing
+				e = requireRightTx(ctx, tx, actor, c.machine, maintains)
+			} else {
+				e = requireServiceManagerTx(ctx, tx, actor, scope, c)
+			}
+			if e != nil {
 				return e
 			}
 		}

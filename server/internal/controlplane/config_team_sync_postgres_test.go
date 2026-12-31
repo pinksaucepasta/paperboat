@@ -253,6 +253,12 @@ func TestTeamPolicyStartsConfigSyncOnTheTeamsMachine(t *testing.T) {
 	if _, err := conflicts.Request(ctx, f.member, f.ownedEnvironment, a.Version, force); err != nil {
 		t.Errorf("machine_manage answers a conflict: %v", err)
 	}
+	f.exec(`UPDATE paperboat.control_config_assignments SET mode='bidirectional',push_repository_id=repository_id WHERE id=$1`, a.ID)
+	push := ConfigConflictResolution{Scope: "config", Action: "force_push", ExpectedRemoteRevision: "head", Confirmation: "FORCE PUSH"}
+	if _, err := conflicts.Request(ctx, f.member, f.ownedEnvironment, a.Version, push); !errors.Is(err, ErrConfigConflictResolutionStale) {
+		t.Errorf("machine_manage writes to a repository: %v", err)
+	}
+	f.exec(`UPDATE paperboat.control_config_assignments SET mode='pull_only',push_repository_id=NULL WHERE id=$1`, a.ID)
 	if err := f.service.Clear(ctx, f.member, f.owned, a.Version); !errors.Is(err, ErrAssignmentForbidden) {
 		t.Errorf("machine_manage stops the policy's sync: %v", err)
 	}

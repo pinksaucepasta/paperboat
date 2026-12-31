@@ -67,6 +67,9 @@ func TestMachineManagePostgres(t *testing.T) {
 			if _, err := f.service.DecideMaintenanceApproval(f.ctx, account, f.machine, approval.ID, "approved"); err != nil {
 				t.Errorf("%s: approve the update: %v", when, err)
 			}
+			if _, err := f.store.Queries().ConsumeUserMachineMaintenanceApproval(f.ctx, dbsqlc.ConsumeUserMachineMaintenanceApprovalParams{ID: approval.ID, UserMachineID: f.machine}); err != nil {
+				t.Errorf("%s: the machine does not take the update: %v", when, err)
+			}
 		}
 		items, _, _, err := f.service.ListInventory(f.ctx, account, InventoryOptions{Limit: 50})
 		if err != nil {
@@ -107,6 +110,53 @@ func TestMachineManagePostgres(t *testing.T) {
 		}
 		return nil
 	}); err != nil {
+		t.Fatal(err)
+	}
+
+	// Renaming takes nothing over: rules are stored by ID, and the file shows the new names.
+	exec(`INSERT INTO user_machines(id,user_id,environment_id,alias,platform,architecture,workspace_root,state,seat_state,online,owner_team_id) VALUES($1,$2,$1,'spare','linux','amd64','/workspace','online','occupied',true,$3)`, f.machine+"b", f.account, f.teamOne)
+	t.Cleanup(func() {
+		for _, q := range []string{`DELETE FROM machine_port_names WHERE machine_id=$1`, `DELETE FROM team_resource_bindings WHERE resource_id=$1`, `DELETE FROM user_machines WHERE id=$1`} {
+			if _, err := f.store.SQL().ExecContext(context.Background(), q, f.machine+"b"); err != nil {
+				t.Error(err)
+			}
+		}
+	})
+	exec(`INSERT INTO team_resource_bindings(team_id,resource_kind,resource_id,owner_account,active,generation) VALUES($1,'machine',$2,$3,true,1) ON CONFLICT DO NOTHING`, f.teamOne, f.machine+"b", f.account)
+	exec(`INSERT INTO machine_port_names(id,scope,owner_team_id,name,machine_id,created_by,kind,port) VALUES($1||'db','machine',$2,'db',$1,$3,'port',5432),($1||'app','machine',$2,'app',$1,$3,'port',22)`, f.machine+"b", f.teamOne, f.account)
+	save(`{"src": ["group:it"], "dst": ["machine:*"], "allow": ["machine_manage"]}, {"src": ["group:it"], "dst": ["machine:spare"], "allow": ["exec"]}, {"src": ["group:it"], "dst": ["service:spare/db"], "allow": ["private_access"]}`)
+	for _, step := range [][2]string{{f.machine + "b", "old"}, {f.machine, "spare"}} {
+		if _, err := f.service.Rename(f.ctx, mate, step[0], step[1]); err != nil {
+			t.Fatal(err)
+		}
+	}
+	exec(`UPDATE machine_port_names SET name='db2' WHERE id=$1`, f.machine+"bdb")
+	exec(`UPDATE machine_port_names SET name='db' WHERE id=$1`, f.machine+"bapp")
+	policies := teams.NewService(f.store)
+	file, err := policies.Policy(f.ctx, f.account, f.teamOne, 0)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := policies.SavePolicy(f.ctx, f.account, f.teamOne, teams.PolicySaveRequest{ExpectedVersion: file.Version, Policy: file.Policy + "\n"}); err != nil {
+		t.Fatalf("save after the renames: %v", err)
+	}
+	var targets []string
+	rows, err := f.store.SQL().QueryContext(f.ctx, `SELECT DISTINCT r.target_id FROM workspace_policy_rules r JOIN workspace_policies w ON w.id=r.policy_id WHERE w.team_id=$1 AND r.action IN ('exec','private_access') ORDER BY 1`, f.teamOne)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer rows.Close()
+	for rows.Next() {
+		var id string
+		if err := rows.Scan(&id); err != nil {
+			t.Fatal(err)
+		}
+		targets = append(targets, id)
+	}
+	if err := rows.Err(); err != nil || !slices.Equal(targets, []string{f.machine + "b", f.machine + "bdb"}) {
+		t.Errorf("after two machines and two services swapped names the rules are for %v (%v)", targets, err)
+	}
+	if _, err := f.service.Rename(f.ctx, f.account, f.machine, "box"); err != nil {
 		t.Fatal(err)
 	}
 

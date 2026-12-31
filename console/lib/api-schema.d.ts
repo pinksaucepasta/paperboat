@@ -15902,7 +15902,7 @@ export interface components {
             public_identity_key: string;
             assigned_ip?: string;
             can_manage: boolean;
-            /** @description Whether the caller may look after the machine: name, icon, keep awake, updates, SSH port, its own ports as services, front desk and exit node. can_manage holds it; on a team's machine a policy rule with machine_manage gives it alone. */
+            /** @description Whether the caller may look after the machine: name, icon, keep awake, updates, SSH port, renaming and unpublishing its own ports, front desk and exit node. can_manage holds it; on a team's machine a policy rule with machine_manage gives it alone. */
             can_maintain: boolean;
             shared: boolean;
             online: boolean;

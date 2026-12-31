@@ -69,7 +69,7 @@ func TestMachineHomeActionsFollowConfiguredCapabilities(t *testing.T) {
 	}
 	// Who only looks after it (machine_manage) gets that, and nothing on its network.
 	machine.CanMaintain, machine.Online = true, true
-	if actions := itemIDs(machineHomeActions(machine)); !slices.Equal(actions, []string{"environment-variables", "name-port", "keep-awake", "front-desk", "rename"}) {
+	if actions := itemIDs(machineHomeActions(machine)); !slices.Equal(actions, []string{"environment-variables", "keep-awake", "front-desk", "rename"}) {
 		t.Fatalf("actions of who looks after the machine=%v", actions)
 	}
 	if err := terminalHostError(machine); err == nil {

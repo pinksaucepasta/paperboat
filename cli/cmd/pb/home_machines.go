@@ -395,7 +395,7 @@ func machineHomeActions(machine api.UserMachine) []selector.Item {
 	if machineSupportsEnvironmentInjection(machine) {
 		actions = append(actions, selector.Item{ID: "environment-variables", Title: "Environment variables", Description: "Variables for new processes on this machine"})
 	}
-	if machine.CanMaintain {
+	if machine.CanManage {
 		actions = append(actions, selector.Item{ID: namePortRow, Title: "Name a port", Description: "An app on it gets its own address"})
 	}
 	if machine.CanManage && machine.Online {

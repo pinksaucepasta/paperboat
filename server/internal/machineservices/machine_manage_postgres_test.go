@@ -8,9 +8,9 @@ import (
 	wire "github.com/pinksaucepasta/paperboat/shared/machineservices"
 )
 
-// Who has machine_manage on a machine its team owns turns its own ports on and off as services, renames them, sets the
-// front desk and offers it as an exit node. Nothing that opens something new comes with it: no host or network behind the
-// machine, no other port under a name in use, no short name, and no way to a port they had none to.
+// Who has machine_manage on a machine its team owns renames and unpublishes its own ports, wakes hosts, sets the front desk
+// and offers it as an exit node. Publishing and everything else that opens something stays with owner and admins: a rule on
+// all services gives whatever is published to everybody in it, the publisher too.
 func TestMachineManageServicesOnPostgres(t *testing.T) {
 	f := newServicesFixture(t)
 	f.exec(`UPDATE paperboat.user_machines SET owner_team_id=$2 WHERE id=$1`, f.machine, f.team)
@@ -33,19 +33,19 @@ func TestMachineManageServicesOnPostgres(t *testing.T) {
 	desk := wire.FrontDesk{Port: 8080, Scheme: "http"}
 	upkeep := func(when, actor string, want error) {
 		t.Helper()
-		made, e := f.publish(actor, f.teamScope, app)
-		if !errors.Is(e, want) {
-			t.Errorf("%s: publish a port: %v, want %v", when, e, want)
+		made, e := f.publish(f.owner, f.teamScope, app)
+		if e != nil {
+			t.Fatal(e)
 		}
-		if e == nil {
-			if !made.CanMaintain {
-				t.Errorf("%s: their own service is not theirs to change: %+v", when, made)
-			}
-			if _, e = f.s.ChangeService(f.ctx, actor, f.teamScope, made.ID, wire.ServiceChange{Name: "app2"}); e != nil {
-				t.Errorf("%s: rename: %v", when, e)
-			}
-			if e = f.s.UnpublishService(f.ctx, actor, f.teamScope, made.ID); e != nil {
-				t.Errorf("%s: unpublish: %v", when, e)
+		if _, e = f.s.ChangeService(f.ctx, actor, f.teamScope, made.ID, wire.ServiceChange{Name: "app2"}); !errors.Is(e, want) {
+			t.Errorf("%s: rename: %v, want %v", when, e, want)
+		}
+		if e = f.s.UnpublishService(f.ctx, actor, f.teamScope, made.ID); !errors.Is(e, want) {
+			t.Errorf("%s: unpublish: %v, want %v", when, e, want)
+		}
+		if want != nil {
+			if e = f.s.UnpublishService(f.ctx, f.owner, f.teamScope, made.ID); e != nil {
+				t.Fatal(e)
 			}
 		}
 		if e = f.s.SetFrontDesk(f.ctx, actor, f.teamScope, f.machine, desk); !errors.Is(e, want) {
@@ -64,7 +64,15 @@ func TestMachineManageServicesOnPostgres(t *testing.T) {
 	rule(false, "account", f.member)
 	upkeep("machine_manage", f.member, nil)
 
-	if _, e = f.publish(f.member, f.teamScope, app); e != nil {
+	f.exec(`INSERT INTO paperboat.workspace_policy_rules(policy_id,rule,deny,subject_kind,subject_id,target_kind,target_id,action,ports)
+ SELECT id,50,false,'all','','all_services','','private_access',int4range(1,65536) FROM paperboat.workspace_policies WHERE team_id=$1`, f.team)
+	ssh := app
+	ssh.Name, ssh.Port = "ssh", 8080
+	if _, e = f.publish(f.member, f.teamScope, ssh); !errors.Is(e, machineservices.ErrDenied) {
+		t.Errorf("machine_manage publishes under a rule on all services: %v", e)
+	}
+	f.exec(`DELETE FROM paperboat.workspace_policy_rules WHERE rule=50 AND policy_id=(SELECT id FROM paperboat.workspace_policies WHERE team_id=$1)`, f.team)
+	if _, e = f.publish(f.owner, f.teamScope, app); e != nil {
 		t.Fatal(e)
 	}
 	moved, asShort := app, app
@@ -97,7 +105,6 @@ func TestMachineManageServicesOnPostgres(t *testing.T) {
 			return e
 		}(),
 		"unpublish a host": f.s.UnpublishService(f.ctx, f.member, f.teamScope, nas.ID),
-		"wake a host":      f.s.WakeService(f.ctx, f.member, f.teamScope, nas.ID),
 		"rename a short name": func() error {
 			_, e := f.s.ChangeService(f.ctx, f.member, f.teamScope, short.ID, wire.ServiceChange{Name: "x"})
 			return e
@@ -109,6 +116,9 @@ func TestMachineManageServicesOnPostgres(t *testing.T) {
 		if !errors.Is(e, machineservices.ErrDenied) {
 			t.Errorf("machine_manage: %s: %v, want denied", what, e)
 		}
+	}
+	if e = f.s.WakeService(f.ctx, f.member, f.teamScope, nas.ID); !errors.Is(e, machineservices.ErrNoMAC) { // allowed; this one has no known card
+		t.Errorf("machine_manage wakes a host: %v", e)
 	}
 	// A name somebody uses is not taken over.
 	var taken *machineservices.NameTakenError

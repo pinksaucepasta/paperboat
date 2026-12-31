@@ -48,3 +48,47 @@ func TestMachineManageIsForTeamRulesOnly(t *testing.T) {
 		}
 	}
 }
+
+// Renaming takes nobody's access over: the stored file holds IDs, so when two machines or two services swap names, each rule
+// follows what it was for, also after the next save. A service published anew under a freed name starts with none.
+func TestSwappedNamesKeepTheirRules(t *testing.T) {
+	inv := team()
+	inv.Services = append(inv.Services, Service{ID: "sv-db", Name: "db", MachineID: "m-runner", Kind: "port", Port: 5432, Publisher: "ana"})
+	stored, err := Internalize([]byte(`{"rules": [
+		{"src": ["user:cy@example.test"], "dst": ["machine:runner"], "allow": ["terminal"]},
+		{"src": ["user:cy@example.test"], "dst": ["service:runner/db"], "allow": ["private_access"]}
+	]}`), inv)
+	if err != nil {
+		t.Fatal(err)
+	}
+	saved := func(inv Inventory) Compiled {
+		t.Helper()
+		file, err := Externalize(stored, inv)
+		if err != nil {
+			t.Fatal(err)
+		}
+		return mustCompile(t, string(file), inv)
+	}
+	may := func(c Compiled, target Target, action string) bool {
+		return len(c.matching(c.Allows, "cy", target, action)) > 0
+	}
+	swapped := inv
+	swapped.Machines = slices.Clone(inv.Machines)
+	swapped.Machines[0].Alias, swapped.Machines[1].Alias = "runner", "db1"
+	swapped.Services = slices.Clone(inv.Services)
+	last := len(swapped.Services) - 1
+	swapped.Services[2].Name, swapped.Services[last].Name = "db", "app"
+	c := saved(swapped)
+	if !may(c, machine("m-runner"), ActionTerminal) || may(c, machine("m-db1"), ActionTerminal) {
+		t.Error("the rule went to the machine that took the name")
+	}
+	if !may(c, service("sv-db"), ActionPrivateAccess) || may(c, service("sv-app"), ActionPrivateAccess) {
+		t.Error("the rule went to the service that took the name")
+	}
+	anew := inv
+	anew.Services = slices.Clone(inv.Services)
+	anew.Services[last].ID, anew.Services[last].Port = "sv-new", 22
+	if may(saved(anew), service("sv-new"), ActionPrivateAccess) {
+		t.Error("a new service has the access of the one that had its name")
+	}
+}

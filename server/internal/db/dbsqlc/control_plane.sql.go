@@ -2204,7 +2204,9 @@ JOIN control_config_sync_statuses status
  AND status.repository_id=repository.id
 WHERE environment.id=$1
   AND EXISTS(SELECT 1 FROM user_machines m WHERE m.environment_id=environment.id AND m.deleted_at IS NULL AND m.revoked_at IS NULL
-    AND paperboat.machine_upkeep_allowed($2::text, m.id))
+    -- Who only looks after the machine answers for its files, never by writing to a repository others sync from.
+    AND (paperboat.machine_management_allowed($2::text, m.id)
+      OR assignment.mode='pull_only' AND paperboat.machine_upkeep_allowed($2::text, m.id)))
   AND environment.desired_state='active'
   AND repository.state='active'
 `
