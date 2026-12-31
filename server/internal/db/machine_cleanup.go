@@ -23,8 +23,8 @@ import (
 func RevokeMachinesPeerCredentialsTx(ctx context.Context, tx *Tx, machineIDs []string, now time.Time) error {
 	const endpoints = `WITH endpoints AS MATERIALIZED (
  SELECT m.user_id,m.id FROM user_machines m WHERE m.id=ANY($1)
- UNION SELECT s.user_id,s.id FROM user_machines m JOIN cli_client_sessions s ON s.user_machine_id=m.id AND s.user_id=m.user_id WHERE m.id=ANY($1)) `
-	rows, err := tx.Query(ctx, `SELECT s.id,s.user_id FROM cli_client_sessions s JOIN user_machines m ON s.user_machine_id=m.id AND s.user_id=m.user_id
+ UNION SELECT s.user_id,s.id FROM user_machines m JOIN cli_client_sessions s ON s.user_machine_id=m.id WHERE m.id=ANY($1)) `
+	rows, err := tx.Query(ctx, `SELECT s.id,s.user_id FROM cli_client_sessions s JOIN user_machines m ON s.user_machine_id=m.id
 WHERE m.id=ANY($1) AND s.state='active' ORDER BY s.id FOR NO KEY UPDATE OF s`, machineIDs)
 	if err != nil {
 		return err
@@ -78,7 +78,7 @@ FROM endpoints e WHERE c.user_id=e.user_id AND c.endpoint_id=e.id AND c.revoked_
 
 // CleanupMachineMachineTx fences machine credentials and state in the owning
 // deletion transaction. Personal and team lifecycle paths share this cleanup.
-func CleanupMachineMachineTx(ctx context.Context, tx *Tx, userID, userMachineID string, now time.Time) error {
+func CleanupMachineMachineTx(ctx context.Context, tx *Tx, userMachineID string, now time.Time) error {
 	queries := tx.Queries()
 	machineID := sql.NullString{String: userMachineID, Valid: true}
 	revocationTime := sql.NullTime{Time: now, Valid: true}
@@ -87,7 +87,7 @@ func CleanupMachineMachineTx(ctx context.Context, tx *Tx, userID, userMachineID 
 		return err
 	}
 	if _, err := queries.RevokeUserMachineE2EEKeys(ctx, dbsqlc.RevokeUserMachineE2EEKeysParams{
-		RevocationTime: now, TargetUserID: userID, TargetMachineID: machineID,
+		RevocationTime: now, TargetMachineID: machineID,
 	}); err != nil {
 		return err
 	}
@@ -107,7 +107,7 @@ func CleanupMachineMachineTx(ctx context.Context, tx *Tx, userID, userMachineID 
 		return err
 	}
 	if _, err := queries.RevokeUserMachinePeerAuthority(ctx, dbsqlc.RevokeUserMachinePeerAuthorityParams{
-		TargetMachineID: userMachineID, TargetUserID: userID, RevocationTime: revocationTime,
+		TargetMachineID: userMachineID, RevocationTime: revocationTime,
 	}); err != nil {
 		return err
 	}
@@ -117,7 +117,7 @@ func CleanupMachineMachineTx(ctx context.Context, tx *Tx, userID, userMachineID 
 	if _, err := queries.DeletePairingInstallations(ctx, dbsqlc.DeletePairingInstallationsParams{ExpiredAt: now, TargetMachineID: machineID}); err != nil {
 		return err
 	}
-	if _, err := queries.ExpireUserMachineDiagnosticUploadIntents(ctx, dbsqlc.ExpireUserMachineDiagnosticUploadIntentsParams{TargetMachineID: machineID, TargetUserID: userID}); err != nil {
+	if _, err := queries.ExpireUserMachineDiagnosticUploadIntents(ctx, machineID); err != nil {
 		return err
 	}
 	if _, err := queries.DeleteUserMachineControlSessions(ctx, userMachineID); err != nil {
@@ -126,7 +126,7 @@ func CleanupMachineMachineTx(ctx context.Context, tx *Tx, userID, userMachineID 
 	if _, err := queries.DeleteUserMachineControlRenewals(ctx, userMachineID); err != nil {
 		return err
 	}
-	if _, err := queries.DeleteUserMachineTransferDestinationDefault(ctx, dbsqlc.DeleteUserMachineTransferDestinationDefaultParams{TargetUserID: userID, TargetMachineID: userMachineID}); err != nil {
+	if _, err := queries.DeleteUserMachineTransferDestinationDefault(ctx, userMachineID); err != nil {
 		return err
 	}
 	if _, err := queries.ClearUserMachineTerminalTransferDestinationsForMachine(ctx, dbsqlc.ClearUserMachineTerminalTransferDestinationsForMachineParams{ExpiredAt: now, TargetMachineID: machineID}); err != nil {

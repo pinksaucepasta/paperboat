@@ -253,6 +253,23 @@ func (s *Service) PairingOwner(ctx context.Context, token string) (string, strin
 	return accountID, email, nil
 }
 
+// PairedMachine is a pairing whose token was used: who made the install command, the machine it enrolled and the account
+// that machine is kept under. An admin who sets up a team's machine again is not that account.
+type PairedMachine struct{ AccountID, Email, MachineID, MachineAccountID string }
+
+// PairedMachine answers for a token until it expires, as long as its machine stays: an old command reveals nothing.
+func (s *Service) PairedMachine(ctx context.Context, token string) (out PairedMachine, err error) {
+	hash := enrollmentTokenHash(token)
+	err = s.db.SQL().QueryRowContext(ctx, `SELECT u.id,u.primary_email,m.id,m.user_id
+	 FROM paperboat.user_machine_pairings p JOIN paperboat.users u ON u.id=p.bootstrap_owner_account AND u.status='active'
+	 JOIN paperboat.user_machines m ON m.id=p.user_machine_id AND m.deleted_at IS NULL AND m.revoked_at IS NULL
+	 WHERE p.bootstrap_token_hash=$1 AND p.state='consumed' AND p.expires_at>$2`, hash[:], s.now().UTC()).Scan(&out.AccountID, &out.Email, &out.MachineID, &out.MachineAccountID)
+	if errors.Is(err, sql.ErrNoRows) {
+		err = ErrEnrollmentTokenInvalid
+	}
+	return out, err
+}
+
 // RemovedBy reports whether the machine record was removed or revoked and userID is the account that enrolled it:
 // a soft-removed row, or the final-delete audit event written for the account that owned the row. A live machine
 // the caller can merely not see (left the team, binding revoked, no grant), another account's machine and an
@@ -1091,7 +1108,7 @@ func (s *Service) revokeUserMachineControlTx(ctx context.Context, tx *db.Tx, use
 	// Revoking (disconnecting) a machine fences every credential it holds in the same transaction, exactly as
 	// deleting it does: its CLI sessions, access and refresh tokens, E2EE keys and peer authority. Leaving the
 	// pair-time CLI session alive let a revoked machine keep acting as the account until the token expired.
-	if err := db.CleanupMachineMachineTx(ctx, tx, machine.UserID, machine.ID, now); err != nil {
+	if err := db.CleanupMachineMachineTx(ctx, tx, machine.ID, now); err != nil {
 		return err
 	}
 	if err := expireAuthenticatedMachineInstallationPairingsTx(ctx, tx, machine.ID, now); err != nil {
@@ -1123,23 +1140,6 @@ func (s *Service) RevokeUserMachineSessions(ctx context.Context, userMachineID, 
 		return err
 	}
 	return s.revokeSessionCredentials(ctx, rows)
-}
-
-// RevokeUserSessions is called after an entitlement revocation. It has the
-// same durable retry behavior as an explicit machine disconnect.
-func (s *Service) RevokeUserSessions(ctx context.Context, userID, reason string) error {
-	if strings.TrimSpace(userID) == "" || strings.TrimSpace(reason) == "" {
-		return errors.New("user-machine user revocation input is incomplete")
-	}
-	rows, err := s.db.Queries().RevokeUserMachineAccessSessionsForUser(ctx, dbsqlc.RevokeUserMachineAccessSessionsForUserParams{UserID: userID, Reason: sql.NullString{String: reason, Valid: true}})
-	if err != nil {
-		return err
-	}
-	sessions := make([]dbsqlc.RevokeUserMachineAccessSessionsRow, len(rows))
-	for i, row := range rows {
-		sessions[i] = dbsqlc.RevokeUserMachineAccessSessionsRow(row)
-	}
-	return s.revokeSessionCredentials(ctx, sessions)
 }
 
 // revokeMachinePeerCredentials revokes the machine's CLI sessions (its enrollment's) and its peer authority (its own

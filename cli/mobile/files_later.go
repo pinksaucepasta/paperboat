@@ -114,14 +114,11 @@ func (c *Core) filesKeepers(a arguments) (any, error) {
 	if err != nil {
 		return nil, err
 	}
-	carrier := api.UserMachine{ID: a.str("carrierId")}
-	if carrier.ID == "" {
-		machines, err := client.ListUserMachines(ctx)
-		if err != nil {
+	from := a.str("carrierId")
+	var machines []api.UserMachine
+	if from == "" {
+		if machines, err = client.ListUserMachines(ctx); err != nil {
 			return nil, apiFailure("Paperboat could not load your machines", err)
-		}
-		if i := carrierFor(machines, s.profile.Account.ID, ""); i >= 0 {
-			carrier = machines[i]
 		}
 	}
 	keepers := make([]map[string]any, len(raw))
@@ -130,8 +127,16 @@ func (c *Core) filesKeepers(a arguments) (any, error) {
 	for i, v := range raw {
 		id, _ := v.(string)
 		keepers[i] = map[string]any{"id": id}
-		if carrier.ID == "" {
-			continue
+		carrier := api.UserMachine{ID: from}
+		if from == "" {
+			at := slices.IndexFunc(machines, func(m api.UserMachine) bool { return m.ID == id })
+			if at < 0 {
+				continue
+			}
+			if at = carrierFor(machines, machines[at], s.profile.Account.ID, ""); at < 0 {
+				continue
+			}
+			carrier = machines[at]
 		}
 		asks.Go(func() error {
 			k, err := keeperFor(ctx, client, carrier, id)
@@ -259,8 +264,8 @@ func (l *laterSend) chooseCarrier(ctx context.Context, client *api.Client, desti
 	if l.ids != nil || l.files.committed() > 0 {
 		used = l.carrier.ID
 	}
-	i := carrierFor(machines, me, used)
-	if i < 0 && used != "" {
+	i := carrierFor(machines, destination, me, used)
+	if i < 0 && used != "" && (l.carrier.OwnerTeamID == "" || !ownComputer(destination, me)) {
 		return failure("offline", l.carrier.Alias+" has the files and is offline. Tap Retry when it is back.", nil)
 	}
 	if i < 0 {

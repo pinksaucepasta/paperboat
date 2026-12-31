@@ -185,6 +185,8 @@ type BindOwnerArgs struct {
 	Email       string `json:"email"`
 	AccessToken string `json:"access_token"`
 	Issuer      string `json:"issuer"`
+	// MachineID is this computer's machine as pb knows it: signing in on a team's machine changes no trust.
+	MachineID string `json:"machine_id,omitempty"`
 }
 
 // RecipeBound is OpRecipeBind's result: the account the recipe's session named, which managed SSH now trusts (Windows).

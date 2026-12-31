@@ -920,7 +920,7 @@ WHERE machine.id = $1
   AND machine.installation_generation = $3
   AND machine.state NOT IN ('revoked', 'deleted')
   AND machine.deleted_at IS NULL
-  AND owner.status = 'active'
+  AND (owner.status = 'active' OR machine.owner_team_id IS NOT NULL)
 FOR NO KEY UPDATE OF machine
 FOR SHARE OF owner
 `
