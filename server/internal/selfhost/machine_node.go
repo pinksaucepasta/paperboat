@@ -299,14 +299,14 @@ func (s *Service) bindMachine(ctx context.Context, tx *sql.Tx, m *machineNode, k
 
 // addMachineServer stores the server the panel shows for the node of a machine, or finds it on a retry. When the server
 // assigns DNS names its ID matches the node's host label so panel install lines skip it; otherwise it uses the chosen slug or name.
-func (s *Service) addMachineServer(ctx context.Context, tx *sql.Tx, m *machineNode, key []byte, scope Scope) (string, error) {
+func (s *Service) addMachineServer(ctx context.Context, tx *sql.Tx, m *machineNode, key []byte, scope Scope, edge bool) (string, error) {
 	if s.Names != nil {
 		if slug, ok := strings.CutSuffix(m.host, "."+s.Names.Domain); ok && slug != "" {
-			return addServer(ctx, tx, key, scope, slug, m.name, m.region, m.address)
+			return addServer(ctx, tx, key, scope, slug, m.name, m.region, m.address, edge)
 		}
 	}
 	if m.slug != "" {
-		return addServer(ctx, tx, key, scope, m.slug, m.name, m.region, m.address)
+		return addServer(ctx, tx, key, scope, m.slug, m.name, m.region, m.address, edge)
 	}
 	var raw []byte
 	if err := tx.QueryRowContext(ctx, `SELECT coalesce(json_object_agg(slug,true),'{}') FROM paperboat.selfhost_servers WHERE scope_kind=$1 AND scope_id=$2`, scope.Kind, scope.ID).Scan(&raw); err != nil {
@@ -317,7 +317,7 @@ func (s *Service) addMachineServer(ctx context.Context, tx *sql.Tx, m *machineNo
 		return "", err
 	}
 	base := regionSlugBase(m.name)
-	return addServer(ctx, tx, key, scope, uniqueRegionSlug(strings.TrimRight(base[:min(len(base), regionSlugMax-4)], "-"), taken), m.name, m.region, m.address)
+	return addServer(ctx, tx, key, scope, uniqueRegionSlug(strings.TrimRight(base[:min(len(base), regionSlugMax-4)], "-"), taken), m.name, m.region, m.address, edge)
 }
 
 func removeMachineServer(ctx context.Context, tx *sql.Tx, key []byte) error {

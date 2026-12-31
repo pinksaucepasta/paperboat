@@ -26111,6 +26111,10 @@
             "type": "string",
             "description": "The install command. Only in the answer that creates it."
           },
+          "notice": {
+            "type": "string",
+            "description": "What differs for this node, such as that it will run a relay only. Only in the answer that creates it."
+          },
           "ports": {
             "$ref": "#/components/schemas/SelfhostServerPorts"
           }

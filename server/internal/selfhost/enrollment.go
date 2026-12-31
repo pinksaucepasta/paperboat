@@ -479,6 +479,7 @@ func (s *Service) reserve(ctx context.Context, actor string, scope Scope, i Insp
 	if e = tx.QueryRowContext(ctx, `SELECT count(*) FROM paperboat.selfhost_installations WHERE state='active' AND scope_kind=$1 AND scope_id=$2`, scope.Kind, scope.ID).Scan(&scoped); e != nil {
 		return nil, "", e
 	}
+	edge := true
 	if existing == 0 {
 		if scoped+len(i.Components) > 256 {
 			return nil, "", ErrLimit
@@ -487,22 +488,25 @@ func (s *Service) reserve(ctx context.Context, actor string, scope Scope, i Insp
 			if c.Capability != "tunnel" {
 				continue
 			}
-			if e = regionHasRoom(findSQL(ctx, tx), scope, c.Region, ""); e != nil {
+			if edge, e = edgeFits(findSQL(ctx, tx), scope, c.Region, ""); e != nil {
 				return nil, "", e
+			}
+			if !edge && join == nil && machine == nil { // no server, so no switch
+				return nil, "", regionHasRoom(findSQL(ctx, tx), scope, c.Region, "")
 			}
 		}
 	}
 	name, server := i.Name, sql.NullString{}
 	if machine != nil {
 		name = machine.name
-		if server.String, e = s.addMachineServer(ctx, tx, machine, key, scope); e != nil {
+		if server.String, e = s.addMachineServer(ctx, tx, machine, key, scope, edge); e != nil {
 			return nil, "", e
 		}
 		server.Valid = true
 	}
 	if join != nil {
 		name = join.name
-		if server.String, e = join.reserveServer(ctx, tx, key, claimAddress, s.now()); e != nil {
+		if server.String, e = join.reserveServer(ctx, tx, key, claimAddress, edge, s.now()); e != nil {
 			return nil, "", e
 		}
 		server.Valid = true
@@ -584,7 +588,8 @@ FROM paperboat.selfhost_installations i JOIN paperboat.control_tunnel_nodes n ON
 			roles, transports = `["edge"]`, `["http3","http2"]`
 		}
 		now := s.now().UTC()
-		_, e = tx.ExecContext(ctx, `INSERT INTO paperboat.control_tunnel_nodes(id,edge_pool,protocol_version,process_epoch,endpoint_host,endpoint_tcp_port,endpoint_quic_port,state,ready,region,failure_domain,roles,transports,capacity_used,capacity_observed_at,registry_expires_at,allowed_account_ids,tls_spki_sha256) VALUES($1,$2,'1.0',$3,$4,$5,$6,'registered',false,$7,$8,ARRAY(SELECT jsonb_array_elements_text($9::jsonb)),ARRAY(SELECT jsonb_array_elements_text($10::jsonb)),0,$11,$11,NULL,$12)`, r.NodeID, r.InstallationID, "", i.EndpointHost, c.TCPPort, c.QUICPort, c.Region, c.FailureDomain, roles, transports, now, pin)
+		// An edge that is switched off is out of service from the start, as after its drain.
+		_, e = tx.ExecContext(ctx, `INSERT INTO paperboat.control_tunnel_nodes(id,edge_pool,protocol_version,process_epoch,endpoint_host,endpoint_tcp_port,endpoint_quic_port,state,ready,region,failure_domain,roles,transports,capacity_used,capacity_observed_at,registry_expires_at,allowed_account_ids,tls_spki_sha256,drain_deadline) VALUES($1,$2,'1.0',$3,$4,$5,$6,CASE WHEN $13 THEN 'registered' ELSE 'draining' END,false,$7,$8,ARRAY(SELECT jsonb_array_elements_text($9::jsonb)),ARRAY(SELECT jsonb_array_elements_text($10::jsonb)),0,$11,$11,NULL,$12,CASE WHEN NOT $13 THEN now() END)`, r.NodeID, r.InstallationID, "", i.EndpointHost, c.TCPPort, c.QUICPort, c.Region, c.FailureDomain, roles, transports, now, pin, edge || c.Capability == "relay")
 		if e != nil {
 			return nil, "", e
 		}

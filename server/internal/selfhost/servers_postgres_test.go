@@ -3,6 +3,7 @@ package selfhost
 import (
 	"context"
 	"errors"
+	"fmt"
 	"net"
 	"net/http"
 	"slices"
@@ -360,5 +361,76 @@ func TestJoinFailureNamesTheMachineThatAnswered(t *testing.T) {
 	node.server.Config.Handler = http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) { calls.Add(1); w.WriteHeader(http.StatusTeapot) })
 	if err = f.join(node, token); err == nil || calls.Load() != 1 {
 		t.Fatalf("a broken pbh: %v after %d calls", err, calls.Load())
+	}
+}
+
+// A node that joins a full region runs a relay only, and its edge serves nobody. A join and an edge switched on that race for the last
+// place get it once.
+func TestANodeJoinsAFullRegionAsARelay(t *testing.T) {
+	f := newEnrollFixture(t)
+	f.region("Europe", "eu")
+	off, on := false, true
+	add := func(id string) (Join, error) {
+		join, token := f.token(id)
+		return join, f.join(newServer(t, "eu"), token)
+	}
+	byID := func(id string) Server {
+		t.Helper()
+		list := f.servers()
+		i := slices.IndexFunc(list, func(v Server) bool { return v.ID == id })
+		if i < 0 {
+			t.Fatalf("no node %s in %+v", id, list)
+		}
+		return list[i]
+	}
+	if _, err := add("eu-1"); err != nil {
+		t.Fatal(err)
+	}
+	first := byID("eu-1")
+	if _, err := f.service.ChangeServer(t.Context(), f.owner, Scope{}, first.ServerID, ServerChange{Tunnels: &off}, false); err != nil {
+		t.Fatal(err)
+	}
+	for i := range edgesPerRegion - 1 {
+		if _, err := add(fmt.Sprintf("eu-%d", i+2)); err != nil {
+			t.Fatal(err)
+		}
+	}
+	_, token := f.token("eu-last")
+	node := newServer(t, "eu")
+	switched := make(chan error, 1)
+	go func() {
+		_, err := f.service.ChangeServer(t.Context(), f.owner, Scope{}, first.ServerID, ServerChange{Tunnels: &on}, false)
+		switched <- err
+	}()
+	if err := f.join(node, token); err != nil {
+		t.Fatalf("the join: %v", err)
+	}
+	err, last := <-switched, byID("eu-last")
+	if won := byID("eu-1").Tunnels.On; won == last.Tunnels.On || won != (err == nil) || err != nil && !errors.Is(err, ErrLimit) {
+		t.Fatalf("both or neither got the last place: switched on %v (%v), joined with an edge %v", won, err, last.Tunnels.On)
+	}
+	join, err := add("eu-relay")
+	if err != nil || join.Notice == "" {
+		t.Fatalf("a node for a full region: %q %v", join.Notice, err)
+	}
+	relay := byID("eu-relay")
+	if relay.Tunnels.On || !relay.Relay.On || !relay.Paired {
+		t.Fatalf("it runs %+v", relay)
+	}
+	var edge, state string
+	if err := f.store.SQL().QueryRowContext(t.Context(), `SELECT n.id,n.state FROM paperboat.control_tunnel_nodes n JOIN paperboat.selfhost_installations i ON i.node_id=n.id WHERE i.server_id=$1 AND i.capability='tunnel'`, relay.ServerID).Scan(&edge, &state); err != nil || state != "draining" {
+		t.Fatalf("its edge is %s: %v", state, err)
+	}
+	if run, err := f.service.serverRun(t.Context(), edge); err != nil || run == nil || run.Tunnels || !run.Relay {
+		t.Fatalf("pbh is told to run %+v: %v", run, err)
+	}
+	if _, err := f.service.ChangeServer(t.Context(), f.owner, Scope{}, relay.ServerID, ServerChange{Tunnels: &on}, false); !errors.Is(err, ErrLimit) {
+		t.Fatalf("its edge switched on in a full region: %v", err)
+	}
+	if _, err := f.service.ChangeServer(t.Context(), f.owner, Scope{}, byID("eu-2").ServerID, ServerChange{Tunnels: &off}, false); err != nil {
+		t.Fatal(err)
+	}
+	if now, err := f.service.ChangeServer(t.Context(), f.owner, Scope{}, relay.ServerID, ServerChange{Tunnels: &on}, false); err != nil || !now.Tunnels.On {
+		t.Fatalf("its edge switched on once there is room: %+v %v", now.Tunnels, err)
 	}
 }

@@ -128,12 +128,22 @@ func regionHasRoom(find finder, scope Scope, region, server string) error {
   LEFT JOIN paperboat.selfhost_servers v ON v.server_id=i.server_id
   WHERE i.scope_kind='global' AND i.state='active' AND i.capability='tunnel' AND n.state<>'retired' AND n.region=$3 AND coalesce(v.runs_tunnels,true) AND ($5='' OR i.server_id IS DISTINCT FROM $5))
  ELSE (SELECT count(*) FROM paperboat.selfhost_node_scopes u JOIN paperboat.selfhost_installations i ON i.id=u.installation_id JOIN paperboat.control_tunnel_nodes n ON n.id=i.node_id
-  WHERE u.scope_kind=$1 AND u.scope_id=$2 AND u.region=$3 AND u.capability='tunnel' AND u.uses AND i.state='active' AND n.state<>'retired' AND ($5='' OR i.server_id IS DISTINCT FROM $5)
+  LEFT JOIN paperboat.selfhost_server_scopes v ON v.server_id=u.server_id AND v.scope_kind=$1 AND v.scope_id=$2
+  WHERE u.scope_kind=$1 AND u.scope_id=$2 AND u.region=$3 AND u.capability='tunnel' AND coalesce(v.runs_tunnels,true) AND i.state='active' AND n.state<>'retired' AND ($5='' OR i.server_id IS DISTINCT FROM $5)
    AND NOT EXISTS(SELECT 1 FROM paperboat.managed_node_authority m WHERE m.node_id=n.id)) END`, scope.Kind, scope.ID, region, edgesPerRegion, server)
 	if errors.Is(err, sql.ErrNoRows) {
 		return &regionError{message: fmt.Sprintf("This region already has %d edges, the most a region can have. Choose another region.", edgesPerRegion), base: ErrLimit}
 	}
 	return err
+}
+
+// edgeFits is regionHasRoom for a node that is added: in a full region it runs a relay only, until its edge is switched on.
+func edgeFits(find finder, scope Scope, region, server string) (bool, error) {
+	err := regionHasRoom(find, scope, region, server)
+	if errors.Is(err, ErrLimit) {
+		return false, nil
+	}
+	return err == nil, err
 }
 
 func findTx(ctx context.Context, tx *db.Tx) finder {
@@ -300,17 +310,18 @@ func (s *Service) useServer(ctx context.Context, tx *db.Tx, actor string, scope 
 	if !known {
 		return ErrRegionNotFound
 	}
-	if err := regionHasRoom(findTx(ctx, tx), scope, region, id); err != nil {
+	edge, err := edgeFits(findTx(ctx, tx), scope, region, id)
+	if err != nil {
 		return err
 	}
 	if err := serverIDFree(findTx(ctx, tx), scope, slug, ""); err != nil {
 		return err
 	}
-	if _, err := tx.Exec(ctx, `INSERT INTO paperboat.selfhost_server_accounts(server_id,scope_kind,scope_id,region,slug,name) VALUES($1,$2,$3,$4,$5,$6)`, id, scope.Kind, scope.ID, region, slug, name); err != nil {
+	if _, err := tx.Exec(ctx, `INSERT INTO paperboat.selfhost_server_accounts(server_id,scope_kind,scope_id,region,slug,name,runs_tunnels) VALUES($1,$2,$3,$4,$5,$6,$7)`, id, scope.Kind, scope.ID, region, slug, name, edge); err != nil {
 		return err
 	}
 	for _, capability := range bothRoles {
-		if _, err := settleRole(ctx, tx, id, capability, scope, true); err != nil {
+		if _, err := settleRole(ctx, tx, id, capability, scope, edge || capability == "relay"); err != nil {
 			return err
 		}
 	}

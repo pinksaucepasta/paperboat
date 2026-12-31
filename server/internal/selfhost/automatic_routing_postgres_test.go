@@ -175,8 +175,8 @@ func TestAFullRegionRefusesOneMoreEdge(t *testing.T) {
 	if err := room(f.personal, f.own1); !errors.Is(err, ErrLimit) || err.Error() != want {
 		t.Fatalf("a full region: %v", err)
 	}
-	if _, _, err := f.service.CreateJoin(f.ctx, f.owner, f.personal, f.own1, "9", "Ninth", false); err != nil {
-		t.Fatalf("an install line, which may be for a relay: %v", err)
+	if join, _, err := f.service.CreateJoin(f.ctx, f.owner, f.personal, f.own1, "9", "Ninth", false); err != nil || join.Notice != "This region already has 8 edges. The new node will run a relay only." {
+		t.Fatalf("an install line for a full region: %q %v", join.Notice, err)
 	}
 	relayOnly := server("only", true)
 	f.exec(`UPDATE paperboat.selfhost_installations SET server_id=$2 WHERE id=$1`, "relay0_"+f.stamp, relayOnly)
