@@ -89,7 +89,7 @@ func TestTokenPermissionsPostgres(t *testing.T) {
 	f := newTokenWorkspaceFixture(t, func(store *db.DB, o *Options) {
 		o.Activity = activity.New(store, o.Config.Business)
 		o.EnvironmentVariables = environment.NewService(store, "http://127.0.0.1:8080")
-		o.Tunnels = struct{ tunnelv1.API }{}
+		o.Tunnels, o.TunnelAPI = struct{ tunnelv1.API }{}, struct{ TunnelAPI }{}
 	})
 	team, other := f.teams[0], f.teams[1]
 	scope := workspace.Scope{ID: team, TeamID: team}
