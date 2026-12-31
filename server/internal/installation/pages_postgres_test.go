@@ -8,6 +8,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/pinksaucepasta/paperboat/server/internal/db"
 	"github.com/pinksaucepasta/paperboat/shared/installation"
 )
 
@@ -22,9 +23,16 @@ func (m testMachine) pages(ctx context.Context, machines *Machines, in PagesRequ
 func TestAMachineGivesItsFileStorageOnPostgres(t *testing.T) {
 	ctx, machines := machinesOnPostgres(t)
 	var gave []string
-	machines.UseStorage = func(_ context.Context, operator string, keys installation.StorageKeys) error {
-		gave = append(gave, operator+" "+keys.AccessKey)
-		return nil
+	atOnce := func() {}
+	machines.UseStorage = func(ctx context.Context, operator string, keys installation.StorageKeys, given func(context.Context, *db.Tx) error) error {
+		atOnce()
+		return machines.Store.InTx(ctx, func(ctx context.Context, tx *db.Tx) error {
+			if err := given(ctx, tx); err != nil {
+				return err
+			}
+			gave = append(gave, operator+" "+keys.AccessKey)
+			return nil
+		})
 	}
 	line := func(operator string, parts ...string) string {
 		t.Helper()
@@ -54,6 +62,17 @@ func TestAMachineGivesItsFileStorageOnPostgres(t *testing.T) {
 	for _, m := range []testMachine{server, watcher} {
 		if err := m.pages(ctx, machines, keys); !errors.Is(err, ErrMachine) {
 			t.Fatalf("a machine without the storage gave its keys: %v", err)
+		}
+	}
+	refused := keys
+	refused.Serve = []string{"console"}
+	if err := other.pages(ctx, machines, refused); !errors.Is(err, ErrMachine) || len(gave) > 0 {
+		t.Fatalf("a refused request changed the storage: %v %v", gave, err)
+	}
+	atOnce = func() { // the same request a second time while the first one still tries the storage
+		atOnce = func() {}
+		if err := other.pages(ctx, machines, keys); err != nil {
+			t.Error(err)
 		}
 	}
 	for range 2 { // the first answer may get lost; an admin may have chosen another storage since
