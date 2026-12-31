@@ -119,6 +119,7 @@ function RenameDialog({
     >
       {() => (
         <TextField
+          id="passkey-name"
           label="Name"
           autoFocus
           autoComplete="off"

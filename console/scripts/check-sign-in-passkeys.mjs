@@ -45,7 +45,7 @@ await section("the account page", async () => {
   const it = await start({}, [own, ...session])
   const visit = async () => {
     await it.page.goto(`${origin}/account`, { timeout: 90_000 })
-    await it.page.waitForFunction(() => !document.querySelector('.shell-delay, [data-slot="skeleton"]'))
+    await it.page.waitForFunction(() => !document.querySelector(".shell-delay"))
   }
   server.passkeys = [await checkList({ ...it, server, visit, name: "console" })]
   credentials = await it.kept()

@@ -494,6 +494,7 @@ await section("one passkey for the sign-in and the vault", async () => {
     await shown(page.getByText("You can no longer sign in or unlock your vault with it.")),
   )
   await button(page.getByRole("alertdialog"), "Remove").click()
+  await page.getByRole("alertdialog").waitFor({ state: "detached" })
   await button(page, "Actions for Mac").waitFor({ state: "detached" })
   pass("and removes it from both", !server.passkeys.length && !own.passkeys.length)
 
@@ -506,7 +507,11 @@ await section("one passkey for the sign-in and the vault", async () => {
   await button(dialog, "Continue").click()
   await button(page, "Actions for Mac").waitFor()
   pass("in Settings too", (await kept()) === 1 && server.passkeys[0].id === own.passkeys[0].id)
-  pass("no secret left the browser", !server.sent.some((request) => /prf|results/.test(request)))
+  const answers = server.sent.filter((request) => request.includes('"clientExtensionResults"'))
+  pass(
+    "the passkey's value stays in the browser",
+    answers.length === 2 && answers.every((request) => request.includes('"clientExtensionResults":{}')),
+  )
   await context.close()
 })
 

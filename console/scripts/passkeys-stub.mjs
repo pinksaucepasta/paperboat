@@ -274,6 +274,7 @@ export async function checkList({ page, kept, server, visit, name }) {
   await page.getByRole("alertdialog").waitFor()
   await picture(page, `${name}-remove`)
   await button(page.getByRole("alertdialog"), "Remove").click()
+  await page.getByRole("alertdialog").waitFor({ state: "detached" })
   await button(page, "Actions for Spare key").waitFor({ state: "detached" })
   pass(`${name}: removed`, server.passkeys.length === 2)
   pass(

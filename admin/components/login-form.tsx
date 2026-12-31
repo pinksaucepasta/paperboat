@@ -121,7 +121,7 @@ export function LoginForm() {
       ) : view === "verify" ? (
         <SecondFactorForm
           verify={(code) => post<Session>("/v1/operator/mfa/verify", { code })}
-          onVerified={accept}
+          onVerified={(session) => accept(session as Session)} // lost by dynamic()
           startAgain={startAgain}
         />
       ) : view === "enroll" ? (

@@ -65,7 +65,7 @@ export function PasskeyButton<T>({
 
   useEffect(() => {
     const stop = new AbortController()
-    const mine: typeof waiting.current = {
+    const mine: NonNullable<typeof waiting.current> = {
       end: async () => {
         stop.abort()
         mine.ready = undefined
