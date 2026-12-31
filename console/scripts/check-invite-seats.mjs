@@ -20,7 +20,7 @@ async function step(name, { scenario = "rows", seats = {}, pay = () => 200, acce
     { name: "pb-dev-session", value: scenario, url: origin },
     { name: "pb-workspace", value: "acme", url: origin },
   ])
-  const world = { bought: 7, used: 7, buys: [], invited: [] }
+  const world = { price: 600, bought: 7, used: 7, buys: [], invited: [] }
   const refusal = (status, code, message) => ({ status, json: { error: { code, message } } })
   await context.route(/\/api\/v1\/billing\/workspaces\/teams\/acme$/, async (route) => {
     const response = await route.fetch()
@@ -29,7 +29,7 @@ async function step(name, { scenario = "rows", seats = {}, pay = () => 200, acce
   })
   await context.route(/\/teams\/acme\/seats(\/preview.*)?$/, async (route) => {
     const price = {
-      amount_due_now: 600,
+      amount_due_now: world.price,
       currency: "usd",
       next_invoice_amount: 12000,
       next_invoice_at: "2027-01-12T00:00:00Z",
@@ -41,7 +41,14 @@ async function step(name, { scenario = "rows", seats = {}, pay = () => 200, acce
       world.shown = shown
       world.buys.push(quantity)
       await new Promise((resolve) => setTimeout(resolve, 300))
-      if (pay() !== 200)
+      const status = pay()
+      if (status === 409) {
+        world.price = 750
+        return route.fulfill(
+          refusal(409, "seats_changed", "The price or the seats just changed. Check the new price, then try again."),
+        )
+      }
+      if (status !== 200)
         return route.fulfill(
           refusal(
             402,
@@ -155,6 +162,26 @@ await step("an address that fails after the payment is named and needs no new se
   await it.dialog.getByRole("button", { name: "Send invitation", exact: true }).waitFor()
   await it.picture("one-failed")
   expect(JSON.stringify(it.world.buys) === "[9]", `bought: ${it.world.buys}`)
+})
+await step("with a free seat it only invites", { seats: { seats_bought: 9 } }, async (it) => {
+  await it.invite("new@example.test")
+  await it.says(/2 free seats\./)
+  await it.picture("seat-free")
+  await it.dialog.getByRole("button", { name: "Send invitation", exact: true }).click()
+  await it.dialog.waitFor({ state: "detached" })
+  expect(it.world.buys.length === 0 && it.world.invited.length === 1, `bought: ${it.world.buys}`)
+})
+const answers = [409, 200]
+await step("a price that changed is shown and asked again", { pay: () => answers.shift() }, async (it) => {
+  await it.invite("new@example.test")
+  await add(it.dialog, 1).click()
+  await it.says(/The price or the seats just changed\./)
+  await it.says(/\$7\.50 now/)
+  await it.picture("price-changed")
+  expect(it.world.invited.length === 0, `invited: ${it.world.invited}`)
+  await add(it.dialog, 1).click()
+  await it.dialog.waitFor({ state: "detached" })
+  expect(it.world.shown?.amount_due_now === 750, `shown: ${JSON.stringify(it.world.shown)}`)
 })
 await step("an address the server refuses is named before anything is paid", {}, async (it) => {
   await it.invite("new@example.test, in@example.test")
