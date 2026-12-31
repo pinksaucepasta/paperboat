@@ -98,7 +98,7 @@ func terminalReadUntil(t *testing.T, connection *helperTerminalConn, marker []by
 	go func() {
 		var output []byte
 		buffer := make([]byte, 4096)
-		for len(output) < 64<<10 {
+		for len(output) < 256<<10 {
 			n, err := connection.Read(buffer)
 			output = append(output, buffer[:n]...)
 			if bytes.Contains(output, marker) {

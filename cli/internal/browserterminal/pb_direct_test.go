@@ -270,6 +270,13 @@ func TestPBJoinsASharedTerminal(t *testing.T) {
 	terminal, seen := dial()
 	say(terminal, "hello")
 	seen.wait(t, ctx, "said-hello")
+	// The output can arrive before the answer to the typing itself.
+	for terminal.client.sent.Load() > terminal.client.answered.Load() {
+		if ctx.Err() != nil {
+			t.Fatal("the typing was never answered")
+		}
+		time.Sleep(5 * time.Millisecond)
+	}
 
 	lose(terminal)
 	role = "viewer"
