@@ -17,7 +17,7 @@ import (
 func TestTCPAndUDPTunnelOnPostgres(t *testing.T) {
 	f := newTunnelPostgresFixture(t)
 	ctx := context.Background()
-	account, host := f.accounts[0], "mch_trk07_primary_"+f.suffix
+	account, host := f.accounts[0], "mch_tunnel_primary_"+f.suffix
 	t.Cleanup(grantProPlan(t, f.database, account))
 	label := "game-" + strings.ReplaceAll(strings.ToLower(f.suffix), "_", "-")
 	create := func(id, label, udp string) error {
@@ -95,7 +95,7 @@ func TestViewCountsAllowedViewersOnPostgres(t *testing.T) {
 	ctx := context.Background()
 	account := f.accounts[0]
 	tunnel := "tun_viewers_" + f.suffix
-	f.createTunnel(t, account, "mch_trk07_primary_"+f.suffix, tunnel, "viewers")
+	f.createTunnel(t, account, "mch_tunnel_primary_"+f.suffix, tunnel, "viewers")
 	count := func() (int, bool) {
 		t.Helper()
 		facts, err := f.repository.ViewFacts(ctx, []string{account}, []string{tunnel})
@@ -110,7 +110,7 @@ func TestViewCountsAllowedViewersOnPostgres(t *testing.T) {
 	}
 	// The answer to a delete still says what the tunnel led to: pb takes an ended one without it for a broken answer.
 	ended := "tun_ended_" + f.suffix
-	f.createTunnel(t, account, "mch_trk07_primary_"+f.suffix, ended, "ended")
+	f.createTunnel(t, account, "mch_tunnel_primary_"+f.suffix, ended, "ended")
 	for _, change := range []string{`UPDATE paperboat.tunnel_routes SET desired_state='deleted',deleted_at=now() WHERE tunnel_id=$1`, `UPDATE paperboat.tunnels SET desired_state='deleted',deleted_at=now() WHERE id=$1`} {
 		if _, err := f.database.SQL().ExecContext(ctx, change, ended); err != nil {
 			t.Fatal(err)
@@ -139,7 +139,7 @@ func TestViewProtocolsAreTheActiveRoutesOnPostgres(t *testing.T) {
 	f := newTunnelPostgresFixture(t)
 	ctx := context.Background()
 	account, tunnel := f.accounts[0], "tun_protocols_"+f.suffix
-	f.createTunnel(t, account, "mch_trk07_primary_"+f.suffix, tunnel, "protocols")
+	f.createTunnel(t, account, "mch_tunnel_primary_"+f.suffix, tunnel, "protocols")
 	for state, want := range map[string][]string{"active": {"http"}, "disabled": nil} {
 		if _, err := f.database.SQL().ExecContext(ctx, `UPDATE paperboat.tunnel_routes SET desired_state=$2 WHERE tunnel_id=$1`, tunnel, state); err != nil {
 			t.Fatal(err)
@@ -156,7 +156,7 @@ func TestStaleAccessChangeLeavesTheListOnPostgres(t *testing.T) {
 	f := newTunnelPostgresFixture(t)
 	ctx, cancel := context.WithTimeout(context.Background(), time.Minute)
 	defer cancel()
-	account, host := f.accounts[0], "mch_trk07_primary_"+f.suffix
+	account, host := f.accounts[0], "mch_tunnel_primary_"+f.suffix
 	manager, _ := f.addAccount(t, "manager")
 	tunnel := "tun_stale_" + f.suffix
 	t.Cleanup(func() { // it names the manager, whose account goes before the owner's

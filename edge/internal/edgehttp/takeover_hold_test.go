@@ -67,7 +67,7 @@ func TestHoldSetBoundsOverallPerNameAndKeepsAReserve(t *testing.T) {
 // grace: random names right after a deploy must not occupy the holds a real temporary tunnel needs.
 func TestSharedTLSNameThatCannotBeOursIsNotHeld(t *testing.T) {
 	match, _ := browserTestMatch()
-	clientTLS, serverTLS, _, _, _ := task24Certificates(t, match.Host)
+	clientTLS, serverTLS, _, _, _ := httpCertificates(t, match.Host)
 	clientTLS.ServerName = match.Host
 	raw, err := net.Listen("tcp", "127.0.0.1:0")
 	if err != nil {
@@ -102,7 +102,7 @@ func TestSharedTLSNameThatCannotBeOursIsNotHeld(t *testing.T) {
 // control plane for the whole grace.
 func TestSharedTLSHoldEndsWhenTheClientLeaves(t *testing.T) {
 	match, _ := browserTestMatch()
-	clientTLS, serverTLS, _, _, _ := task24Certificates(t, match.Host)
+	clientTLS, serverTLS, _, _, _ := httpCertificates(t, match.Host)
 	clientTLS.ServerName = match.Host
 	raw, err := net.Listen("tcp", "127.0.0.1:0")
 	if err != nil {
@@ -170,7 +170,7 @@ func TestHTTPRouteHoldIsBounded(t *testing.T) {
 // address is still bounded by its handshake rate.
 func TestSharedTLSNameHasNoConnectionLimit(t *testing.T) {
 	match, _ := browserTestMatch()
-	clientTLS, serverTLS, _, _, _ := task24Certificates(t, match.Host)
+	clientTLS, serverTLS, _, _, _ := httpCertificates(t, match.Host)
 	clientTLS.ServerName = match.Host
 	raw, err := net.Listen("tcp", "127.0.0.1:0")
 	if err != nil {
@@ -206,7 +206,7 @@ func TestSharedTLSNameHasNoConnectionLimit(t *testing.T) {
 // A routed name whose carrier is not admitted yet waits and is then served; an unknown name is refused at once.
 func TestSharedTLSListenerWaitsForARoutedNamesCarrier(t *testing.T) {
 	match, _ := browserTestMatch()
-	clientTLS, serverTLS, _, _, _ := task24Certificates(t, match.Host)
+	clientTLS, serverTLS, _, _, _ := httpCertificates(t, match.Host)
 	clientTLS.ServerName = match.Host
 	for name, routed := range map[string]bool{"routed": true, "unknown": false} {
 		t.Run(name, func(t *testing.T) {
@@ -255,7 +255,7 @@ func TestSharedTLSListenerWaitsForARoutedNamesCarrier(t *testing.T) {
 // waits for the decision.
 func TestSharedTLSAttachedCarrierWaitsForUnpublishedDecision(t *testing.T) {
 	const host = "new.tunnels.example.test"
-	clientTLS, serverTLS, _, _, _ := task24Certificates(t, host)
+	clientTLS, serverTLS, _, _, _ := httpCertificates(t, host)
 	clientTLS.ServerName = host
 	raw, err := net.Listen("tcp", "127.0.0.1:0")
 	if err != nil {

@@ -33,7 +33,7 @@ func newPortPools(t *testing.T) *portPools {
 	p := &portPools{tunnelPostgresFixture: f, t: t, a: f.accounts[0], team: "team-ports-" + strings.ReplaceAll(f.suffix, "_", "-"), teamServer: "shi_ports_" + f.suffix, home: "shi_ports_home_" + f.suffix,
 		r1: "ports-one-" + f.suffix, r2: "ports-two-" + f.suffix, own: "ports-own-" + f.suffix,
 		ta: "tun_pool_a_" + f.suffix, tb: "tun_pool_b_" + f.suffix, tteam: "tun_pool_t_" + f.suffix}
-	hostA := "mch_trk07_primary_" + f.suffix
+	hostA := "mch_tunnel_primary_" + f.suffix
 	b, hostB := f.addAccount(t, "b")
 	owner, hostOwner := f.addAccount(t, "owner")
 	p.b, p.owner = b, owner

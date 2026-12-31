@@ -968,7 +968,7 @@ func metrics(diagnostics *controlplane.DiagnosticsService, typed, routes *shared
 			writeError(w, r, http.StatusForbidden, "forbidden", "Metrics are available only from localhost.")
 			return
 		}
-		legacy := serverdiagnostics.MetricsSnapshot()
+		values := serverdiagnostics.MetricsSnapshot()
 		if diagnostics != nil {
 			durable, err := diagnostics.Metrics(r.Context())
 			if err != nil {
@@ -976,11 +976,11 @@ func metrics(diagnostics *controlplane.DiagnosticsService, typed, routes *shared
 				return
 			}
 			for key, value := range durable {
-				legacy[key] = value
+				values[key] = value
 			}
 		}
-		result := make(map[string]any, len(legacy)+1)
-		for key, value := range legacy {
+		result := make(map[string]any, len(values)+1)
+		for key, value := range values {
 			result[key] = value
 		}
 		if typed != nil {

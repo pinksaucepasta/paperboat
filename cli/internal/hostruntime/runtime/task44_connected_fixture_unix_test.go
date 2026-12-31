@@ -94,8 +94,8 @@ func (p task44RuntimePolicy) Policy(frame protocol.Frame) (auth.Policy, error) {
 // observations. Its TLS helper endpoint permits the producer to inspect the same
 // actual PTY before granting access. Revocation checks exercise reconnect, not a
 // synthetic replacement for the native network projection refresh loop.
-func TestTask44ConnectedRuntime(t *testing.T) {
-	dir := os.Getenv("PAPERBOAT_TASK44_DIR")
+func TestConnectedRuntime(t *testing.T) {
+	dir := os.Getenv("PAPERBOAT_TEST_COLLABORATION_DIR")
 	if dir == "" {
 		t.Skip("Task44 connected runtime is opt-in")
 	}

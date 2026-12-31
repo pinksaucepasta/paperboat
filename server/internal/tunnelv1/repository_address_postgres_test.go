@@ -35,7 +35,7 @@ func TestSQLRepositoryChangesTunnelAddressOnPostgres(t *testing.T) {
 	f := newTunnelPostgresFixture(t)
 	ctx := context.Background()
 	account := f.accounts[0]
-	host := "mch_trk07_primary_" + f.suffix
+	host := "mch_tunnel_primary_" + f.suffix
 	otherAccount, otherHost := f.addAccount(t, "other")
 	tunnelID, otherID := "tun_addr_a_"+f.suffix, "tun_addr_b_"+f.suffix
 	tail := strings.ReplaceAll(f.suffix, "_", "")
@@ -146,7 +146,7 @@ func TestSQLRepositoryRefusesAnAddressChangeInASelfHostedWorkspaceOnPostgres(t *
 	ctx := context.Background()
 	account := f.accounts[0]
 	tunnelID := "tun_addr_sh_" + f.suffix
-	created := f.createTunnel(t, account, "mch_trk07_primary_"+f.suffix, tunnelID, "addr-sh-"+f.suffix)
+	created := f.createTunnel(t, account, "mch_tunnel_primary_"+f.suffix, tunnelID, "addr-sh-"+f.suffix)
 	if _, err := f.database.SQL().ExecContext(ctx, `INSERT INTO paperboat.selfhost_pool_policies(scope_kind,scope_id,capability,mode,installation_ids) VALUES('account',$1,'tunnel','self-hosted-only','{}') ON CONFLICT(scope_kind,scope_id,capability) DO UPDATE SET mode='self-hosted-only'`, account); err != nil {
 		t.Fatal(err)
 	}
@@ -211,7 +211,7 @@ func TestSQLRepositoryRefusesAnAddressChangeInASelfHostedTeamWorkspaceOnPostgres
 func TestSQLRepositoryAddressClaimsRaceToOneWinnerOnPostgres(t *testing.T) {
 	f := newTunnelPostgresFixture(t)
 	ctx := context.Background()
-	accountA, hostA := f.accounts[0], "mch_trk07_primary_"+f.suffix
+	accountA, hostA := f.accounts[0], "mch_tunnel_primary_"+f.suffix
 	accountB, hostB := f.addAccount(t, "race")
 	tail := strings.ReplaceAll(f.suffix, "_", "")
 	tail = tail[len(tail)-6:]

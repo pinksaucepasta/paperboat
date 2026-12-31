@@ -17,7 +17,7 @@ import (
 func TestTunnelOfAServiceOnPostgres(t *testing.T) {
 	f := newTunnelPostgresFixture(t)
 	ctx := context.Background()
-	account, host := f.accounts[0], "mch_trk07_primary_"+f.suffix
+	account, host := f.accounts[0], "mch_tunnel_primary_"+f.suffix
 	stranger, strangerHost := f.addAccount(t, "stranger")
 	t.Cleanup(grantProPlan(t, f.database, account))
 	exec := func(query string, args ...any) {
@@ -205,7 +205,7 @@ func TestTunnelOfAServiceOnPostgres(t *testing.T) {
 func TestTunnelOfAServiceKeepsToItsWorkspaceOnPostgres(t *testing.T) {
 	f := newTunnelPostgresFixture(t)
 	ctx := context.Background()
-	account, host, nas := f.accounts[0], "mch_trk07_primary_"+f.suffix, "pn_nas_"+f.suffix
+	account, host, nas := f.accounts[0], "mch_tunnel_primary_"+f.suffix, "pn_nas_"+f.suffix
 	exec := func(query string, args ...any) {
 		t.Helper()
 		if _, err := f.database.SQL().ExecContext(ctx, query, args...); err != nil {

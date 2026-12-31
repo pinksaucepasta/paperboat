@@ -34,8 +34,8 @@ import (
 // Opt-in Hetzner fixture for the real dashboard. Only the upstream identity
 // provider is substituted. Runtime snapshots use authenticated HTTPS to the
 // separately held real terminal; no participant or API responses are fabricated.
-func TestTask40ServeTerminalSharing(t *testing.T) {
-	dir := os.Getenv("PAPERBOAT_TASK40_BROWSER_DIR")
+func TestServeTerminalSharing(t *testing.T) {
+	dir := os.Getenv("PAPERBOAT_TEST_SHARING_BROWSER_DIR")
 	if dir == "" {
 		t.Skip("private live browser fixture is opt-in")
 	}
@@ -46,13 +46,13 @@ func TestTask40ServeTerminalSharing(t *testing.T) {
 	if err := db.ValidateIsolatedTestDSN(dsn, os.Getenv("PAPERBOAT_DATABASE_DSN")); err != nil {
 		t.Fatal(err)
 	}
-	address := os.Getenv("PAPERBOAT_TASK40_BROWSER_LISTEN")
+	address := os.Getenv("PAPERBOAT_TEST_SHARING_BROWSER_LISTEN")
 	host, _, err := net.SplitHostPort(address)
 	if err != nil || net.ParseIP(host) == nil || !strings.HasPrefix(host, "100.") {
 		t.Fatal("private listener required")
 	}
-	runtimeHost := os.Getenv("PAPERBOAT_TASK40_RUNTIME_HOST")
-	dashboardHost := os.Getenv("PAPERBOAT_TASK40_DASHBOARD_HOST")
+	runtimeHost := os.Getenv("PAPERBOAT_TEST_SHARING_RUNTIME_HOST")
+	dashboardHost := os.Getenv("PAPERBOAT_TEST_SHARING_DASHBOARD_HOST")
 	if net.ParseIP(runtimeHost) == nil || dashboardHost == "" {
 		t.Fatal("configure the private browser fixture runtime and dashboard hosts")
 	}
@@ -74,7 +74,7 @@ func TestTask40ServeTerminalSharing(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	signer, err := mint.New([]mint.Key{{ID: "task40-browser", PrivateKey: private}}, "task40-browser", mint.MaxProofTTL)
+	signer, err := mint.New([]mint.Key{{ID: "sharing-browser", PrivateKey: private}}, "sharing-browser", mint.MaxProofTTL)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -97,7 +97,7 @@ func TestTask40ServeTerminalSharing(t *testing.T) {
 		Cookies   []cookie `json:"cookies"`
 	}
 	login := func(name string) identity {
-		email := "task40-" + name + fmt.Sprint(time.Now().UnixNano()) + "@example.test"
+		email := "sharing-" + name + fmt.Sprint(time.Now().UnixNano()) + "@example.test"
 		stateRec := httptest.NewRecorder()
 		router.ServeHTTP(stateRec, httptest.NewRequest("GET", "/v1/auth/workos/state", nil))
 		if stateRec.Code != 200 {
@@ -111,7 +111,7 @@ func TestTask40ServeTerminalSharing(t *testing.T) {
 		if err := json.Unmarshal(stateRec.Body.Bytes(), &state); err != nil {
 			t.Fatal(err)
 		}
-		body, _ := json.Marshal(map[string]string{"state": state.Data.State, "code": "task40_" + email + ":" + email + ":" + name})
+		body, _ := json.Marshal(map[string]string{"state": state.Data.State, "code": "sharing_" + email + ":" + email + ":" + name})
 		req := httptest.NewRequest("POST", "/v1/auth/workos/callback", bytes.NewReader(body))
 		req.Header.Set("Origin", dashboard)
 		for _, c := range stateRec.Result().Cookies() {
@@ -140,11 +140,11 @@ func TestTask40ServeTerminalSharing(t *testing.T) {
 	}{
 		{`INSERT INTO paperboat.control_environments(id,workspace_id,owner_user_id) VALUES($1,$1,$2)`, []any{environment, owner.AccountID}},
 		{`INSERT INTO paperboat.user_machines(id,user_id,environment_id,platform,architecture,workspace_root,state,seat_state,online,configured_capabilities,observed_capabilities,installation_generation) VALUES($1,$2,$3,'linux','amd64','/workspace','online','occupied',true,ARRAY['terminal_host'],ARRAY['terminal_host'],1)`, []any{machine, owner.AccountID, environment}},
-		{`INSERT INTO paperboat.user_machine_terminal_sessions(id,user_machine_id,name,owner_account,runtime_state) VALUES($1,$2,'task40-shared',$3,'running')`, []any{session, machine, owner.AccountID}},
+		{`INSERT INTO paperboat.user_machine_terminal_sessions(id,user_machine_id,name,owner_account,runtime_state) VALUES($1,$2,'sharing-shared',$3,'running')`, []any{session, machine, owner.AccountID}},
 		{`INSERT INTO paperboat.teams(team_id,owner_account,generation) VALUES($1,$2,1)`, []any{team, owner.AccountID}},
 		{`INSERT INTO paperboat.team_members(team_id,account_id,membership_generation,role,active) VALUES($1,$2,1,'admin',true),($1,$3,1,'member',true)`, []any{team, owner.AccountID, member.AccountID}},
-		{`INSERT INTO paperboat.control_tunnel_nodes(id,edge_pool,protocol_version,process_epoch,state,ready,last_heartbeat_at) VALUES($1,'task40','1.0',$1,'ready',true,now())`, []any{edge}},
-		{`INSERT INTO paperboat.control_connector_generations(environment_id,machine_id,generation,edge_pool,edge_node_id,state) VALUES($1,$2,1,'task40',$3,'admitted')`, []any{environment, machine, edge}},
+		{`INSERT INTO paperboat.control_tunnel_nodes(id,edge_pool,protocol_version,process_epoch,state,ready,last_heartbeat_at) VALUES($1,'sharing','1.0',$1,'ready',true,now())`, []any{edge}},
+		{`INSERT INTO paperboat.control_connector_generations(environment_id,machine_id,generation,edge_pool,edge_node_id,state) VALUES($1,$2,1,'sharing',$3,'admitted')`, []any{environment, machine, edge}},
 	} {
 		if _, err := store.SQL().ExecContext(ctx, q.SQL, q.Args...); err != nil {
 			t.Fatal(err)
@@ -161,11 +161,11 @@ func TestTask40ServeTerminalSharing(t *testing.T) {
 		}
 	}
 	now := time.Now().UTC()
-	token, err := signer.SignCredential(mint.CredentialInput{Issuer: base, Audience: "paperboat-machine", Subject: owner.AccountID, JTI: "jti40_" + suffix, IssuedAt: now, ExpiresAt: now.Add(5 * time.Minute), CredentialClass: "terminal_operation", Scopes: []string{"terminal:operate"}, EnvironmentID: environment, MachineID: machine, UserID: owner.AccountID, AccountID: owner.AccountID, CLIClientSessionID: "task40-owner", SessionID: session})
+	token, err := signer.SignCredential(mint.CredentialInput{Issuer: base, Audience: "paperboat-machine", Subject: owner.AccountID, JTI: "jti40_" + suffix, IssuedAt: now, ExpiresAt: now.Add(5 * time.Minute), CredentialClass: "terminal_operation", Scopes: []string{"terminal:operate"}, EnvironmentID: environment, MachineID: machine, UserID: owner.AccountID, AccountID: owner.AccountID, CLIClientSessionID: "sharing-owner", SessionID: session})
 	if err != nil {
 		t.Fatal(err)
 	}
-	write("runtime.json", map[string]any{"issuer": base, "key_id": "task40-browser", "public_key": base64.RawURLEncoding.EncodeToString(public), "owner_token": token, "environment_id": environment, "machine_id": machine, "session_id": session, "account_id": owner.AccountID, "listen_address": runtimeAddress})
+	write("runtime.json", map[string]any{"issuer": base, "key_id": "sharing-browser", "public_key": base64.RawURLEncoding.EncodeToString(public), "owner_token": token, "environment_id": environment, "machine_id": machine, "session_id": session, "account_id": owner.AccountID, "listen_address": runtimeAddress})
 	t.Log("runtime configuration ready")
 	deadline := time.Now().Add(4 * time.Minute)
 	var runtime struct {

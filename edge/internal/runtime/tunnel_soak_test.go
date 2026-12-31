@@ -22,32 +22,32 @@ import (
 	"github.com/pinksaucepasta/paperboat/edge/internal/route"
 )
 
-type trk36SoakReport struct {
-	Schema                    string             `json:"schema"`
-	StartedAt                 time.Time          `json:"started_at"`
-	FinishedAt                time.Time          `json:"finished_at"`
-	ConfiguredDuration        time.Duration      `json:"configured_duration_ns"`
-	Samples                   int                `json:"samples"`
-	Bytes                     int64              `json:"bytes"`
-	Errors                    int                `json:"errors"`
-	ConnectorReplacements     int                `json:"connector_replacements"`
-	StableEndpointChecks      int                `json:"stable_endpoint_checks"`
-	StableEndpointFailures    int                `json:"stable_endpoint_failures"`
-	MaximumActiveStreams      int                `json:"maximum_active_streams"`
-	OpenLatency               trk36LatencyReport `json:"open_latency"`
-	RecoveryLatency           trk36LatencyReport `json:"recovery_latency"`
-	GoroutinesBefore          int                `json:"goroutines_before"`
-	GoroutinesAfter           int                `json:"goroutines_after"`
-	HeapBytesBefore           uint64             `json:"heap_bytes_before"`
-	HeapBytesAfter            uint64             `json:"heap_bytes_after"`
-	HeapBytesMaximum          uint64             `json:"heap_bytes_maximum"`
-	FinalAdmissionCount       int                `json:"final_admission_count"`
-	FinalCarrierReplicaCount  int                `json:"final_carrier_replica_count"`
-	FinalCarrierActiveStreams int                `json:"final_carrier_active_streams"`
-	Exclusions                []string           `json:"exclusions"`
+type soakReport struct {
+	Schema                    string            `json:"schema"`
+	StartedAt                 time.Time         `json:"started_at"`
+	FinishedAt                time.Time         `json:"finished_at"`
+	ConfiguredDuration        time.Duration     `json:"configured_duration_ns"`
+	Samples                   int               `json:"samples"`
+	Bytes                     int64             `json:"bytes"`
+	Errors                    int               `json:"errors"`
+	ConnectorReplacements     int               `json:"connector_replacements"`
+	StableEndpointChecks      int               `json:"stable_endpoint_checks"`
+	StableEndpointFailures    int               `json:"stable_endpoint_failures"`
+	MaximumActiveStreams      int               `json:"maximum_active_streams"`
+	OpenLatency               soakLatencyReport `json:"open_latency"`
+	RecoveryLatency           soakLatencyReport `json:"recovery_latency"`
+	GoroutinesBefore          int               `json:"goroutines_before"`
+	GoroutinesAfter           int               `json:"goroutines_after"`
+	HeapBytesBefore           uint64            `json:"heap_bytes_before"`
+	HeapBytesAfter            uint64            `json:"heap_bytes_after"`
+	HeapBytesMaximum          uint64            `json:"heap_bytes_maximum"`
+	FinalAdmissionCount       int               `json:"final_admission_count"`
+	FinalCarrierReplicaCount  int               `json:"final_carrier_replica_count"`
+	FinalCarrierActiveStreams int               `json:"final_carrier_active_streams"`
+	Exclusions                []string          `json:"exclusions"`
 }
 
-type trk36LatencyReport struct {
+type soakLatencyReport struct {
 	Count int           `json:"count"`
 	P50   time.Duration `json:"p50_ns"`
 	P95   time.Duration `json:"p95_ns"`
@@ -55,25 +55,25 @@ type trk36LatencyReport struct {
 	Max   time.Duration `json:"max_ns"`
 }
 
-// TestTRK36SustainedTunnelSoak keeps real route, yamux carrier,
+// TestSustainedTunnelSoak keeps real route, yamux carrier,
 // origin-stream, wildcard matcher, and replacement lifecycles active for a
 // sustained interval. It is opt-in so the ordinary unit gate stays bounded.
-func TestTRK36SustainedTunnelSoak(t *testing.T) {
-	if os.Getenv("PAPERBOAT_TRK36_SOAK") != "1" {
-		t.Skip("set PAPERBOAT_TRK36_SOAK=1 to run the sustained soak")
+func TestSustainedTunnelSoak(t *testing.T) {
+	if os.Getenv("PAPERBOAT_TEST_SOAK") != "1" {
+		t.Skip("set PAPERBOAT_TEST_SOAK=1 to run the sustained soak")
 	}
-	duration := trk36DurationEnv(t, "PAPERBOAT_TRK36_SOAK_DURATION", 30*time.Second, time.Second, 15*time.Minute)
-	replacementEvery := trk36IntEnv(t, "PAPERBOAT_TRK36_REPLACEMENT_EVERY", 100, 5, 10000)
-	payloadBytes := trk36IntEnv(t, "PAPERBOAT_TRK36_PAYLOAD_BYTES", 32<<10, 1024, 1<<20)
+	duration := soakDurationEnv(t, "PAPERBOAT_TEST_SOAK_DURATION", 30*time.Second, time.Second, 15*time.Minute)
+	replacementEvery := soakIntEnv(t, "PAPERBOAT_TEST_SOAK_REPLACEMENT_EVERY", 100, 5, 10000)
+	payloadBytes := soakIntEnv(t, "PAPERBOAT_TEST_SOAK_PAYLOAD_BYTES", 32<<10, 1024, 1<<20)
 
 	publicKey, thumbprint := durableWorkerIdentity(t)
-	assignment := durableWorkerAssignment(publicKey, thumbprint, "route_trk36_soak", "assignment_trk36_1", route.TunnelHTTPSWSS)
+	assignment := durableWorkerAssignment(publicKey, thumbprint, "route_soak", "assignment_soak_1", route.TunnelHTTPSWSS)
 	assignment.DomainBindings = []control.DomainBinding{
-		{ID: "domain_trk36_exact", Hostname: "exact.soak.example.test", MatchType: route.MatchExact, Generation: 1},
-		{ID: "domain_trk36_wildcard", Hostname: "*.apps.soak.example.test", MatchType: route.MatchOneLabelWildcard, Generation: 1},
+		{ID: "domain_soak_exact", Hostname: "exact.soak.example.test", MatchType: route.MatchExact, Generation: 1},
+		{ID: "domain_soak_wildcard", Hostname: "*.apps.soak.example.test", MatchType: route.MatchOneLabelWildcard, Generation: 1},
 	}
-	source := &trk35IntegrationRouteSource{snapshot: control.RouteSnapshot{Routes: []control.RouteAssignment{assignment}, Complete: true, Canonical: true}}
-	observer := &trk35IntegrationRouteObserver{}
+	source := &faultIntegrationRouteSource{snapshot: control.RouteSnapshot{Routes: []control.RouteAssignment{assignment}, Complete: true, Canonical: true}}
+	observer := &faultIntegrationRouteObserver{}
 	canonical, err := route.NewRegistryWithOptions(route.GenerationRegistryOptions{})
 	if err != nil {
 		t.Fatal(err)
@@ -86,7 +86,7 @@ func TestTRK36SustainedTunnelSoak(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	carrier := &trk35IntegrationCarrier{registry: carrierRoutes}
+	carrier := &faultIntegrationCarrier{registry: carrierRoutes}
 	edgeState := node.New("edge_1")
 	if !edgeState.MarkReady() {
 		t.Fatal("edge did not become ready")
@@ -97,7 +97,7 @@ func TestTRK36SustainedTunnelSoak(t *testing.T) {
 		DurableAdmissions: durableAdmissions, Pulse: make(chan time.Time), DrainTimeout: time.Second,
 	}
 
-	pairs := trk36AttachReplicas(t, assignment, durableAdmissions, carrierRoutes, 1)
+	pairs := soakAttachReplicas(t, assignment, durableAdmissions, carrierRoutes, 1)
 	cleanupComplete := false
 	t.Cleanup(func() {
 		if !cleanupComplete {
@@ -116,8 +116,8 @@ func TestTRK36SustainedTunnelSoak(t *testing.T) {
 	var before goruntime.MemStats
 	goruntime.GC()
 	goruntime.ReadMemStats(&before)
-	report := trk36SoakReport{
-		Schema: "paperboat.trk36-soak/v1", StartedAt: started, ConfiguredDuration: duration,
+	report := soakReport{
+		Schema: "paperboat.soak/v1", StartedAt: started, ConfiguredDuration: duration,
 		GoroutinesBefore: goruntime.NumGoroutine(), HeapBytesBefore: before.HeapAlloc,
 		Exclusions: []string{
 			"dashboard and live-browser execution excluded by user direction",
@@ -139,7 +139,7 @@ func TestTRK36SustainedTunnelSoak(t *testing.T) {
 	openLatencies := make([]time.Duration, 0, 4096)
 	recoveryLatencies := make([]time.Duration, 0, 128)
 	for time.Now().Before(deadline) {
-		requestID := fmt.Sprintf("trk36_request_%d", report.Samples+1)
+		requestID := fmt.Sprintf("soak_request_%d", report.Samples+1)
 		host := assignment.PublicHost
 		switch report.Samples % 3 {
 		case 1:
@@ -177,7 +177,7 @@ func TestTRK36SustainedTunnelSoak(t *testing.T) {
 			report.Errors++
 			t.Fatalf("sample %d accept origin stream: %v", report.Samples, acceptErr)
 		}
-		if active := trk36ActiveStreams(pairs); active > report.MaximumActiveStreams {
+		if active := soakActiveStreams(pairs); active > report.MaximumActiveStreams {
 			report.MaximumActiveStreams = active
 		}
 		openLatencies = append(openLatencies, time.Since(requestStarted))
@@ -193,8 +193,8 @@ func TestTRK36SustainedTunnelSoak(t *testing.T) {
 		report.Samples++
 		report.Bytes += int64(written)
 		if report.Samples%replacementEvery == 0 {
-			next := trk36NextAssignment(assignment, uint64(report.ConnectorReplacements+2))
-			nextPairs := trk36AttachReplicas(t, next, durableAdmissions, carrierRoutes, 1)
+			next := soakNextAssignment(assignment, uint64(report.ConnectorReplacements+2))
+			nextPairs := soakAttachReplicas(t, next, durableAdmissions, carrierRoutes, 1)
 			recoveryStarted := time.Now()
 			source.setSnapshot(control.RouteSnapshot{Routes: []control.RouteAssignment{assignment, next}, Complete: true, Canonical: true})
 			if err := worker.reconcile(context.Background()); err != nil {
@@ -230,8 +230,8 @@ func TestTRK36SustainedTunnelSoak(t *testing.T) {
 		}
 	}
 
-	report.OpenLatency = trk36Summarize(openLatencies)
-	report.RecoveryLatency = trk36Summarize(recoveryLatencies)
+	report.OpenLatency = soakSummarize(openLatencies)
+	report.RecoveryLatency = soakSummarize(recoveryLatencies)
 	source.setSnapshot(control.RouteSnapshot{Complete: true, Canonical: true})
 	if err := worker.reconcile(context.Background()); err != nil {
 		t.Fatalf("activate terminal empty snapshot: %v", err)
@@ -250,7 +250,7 @@ func TestTRK36SustainedTunnelSoak(t *testing.T) {
 	pairs = nil
 	cleanupComplete = true
 
-	trk36Wait(t, 5*time.Second, func() bool { return carrierRoutes.Len() == 0 && len(durableAdmissions.Snapshot()) == 0 })
+	soakWait(t, 5*time.Second, func() bool { return carrierRoutes.Len() == 0 && len(durableAdmissions.Snapshot()) == 0 })
 	if _, err := canonical.Match(assignment.PublicHost, "/after-cleanup"); !errors.Is(err, route.ErrNoMatch) {
 		t.Fatalf("terminal snapshot left route selectable: %v", err)
 	}
@@ -262,16 +262,16 @@ func TestTRK36SustainedTunnelSoak(t *testing.T) {
 	report.HeapBytesAfter = after.HeapAlloc
 	report.FinalAdmissionCount = len(durableAdmissions.Snapshot())
 	report.FinalCarrierReplicaCount = carrierRoutes.Len()
-	report.FinalCarrierActiveStreams = trk36ActiveStreams(pairs)
+	report.FinalCarrierActiveStreams = soakActiveStreams(pairs)
 
 	encoded, err := json.MarshalIndent(report, "", "  ")
 	if err != nil {
 		t.Fatal(err)
 	}
-	t.Logf("TRK36_SOAK_REPORT %s", encoded)
-	if path := strings.TrimSpace(os.Getenv("PAPERBOAT_TRK36_REPORT")); path != "" {
+	t.Logf("SOAK_REPORT %s", encoded)
+	if path := strings.TrimSpace(os.Getenv("PAPERBOAT_TEST_SOAK_REPORT")); path != "" {
 		if !strings.HasPrefix(path, "/") {
-			t.Fatal("PAPERBOAT_TRK36_REPORT must be an absolute path")
+			t.Fatal("PAPERBOAT_TEST_SOAK_REPORT must be an absolute path")
 		}
 		file, openErr := os.OpenFile(path, os.O_WRONLY|os.O_CREATE|os.O_EXCL, 0o600)
 		if openErr != nil {
@@ -304,15 +304,15 @@ func TestTRK36SustainedTunnelSoak(t *testing.T) {
 	}
 }
 
-func trk36AttachReplicas(t *testing.T, assignment control.RouteAssignment, admissions *datacarrier.DurableAdmissionRegistry, registry *edgehttp.DataCarrierRouteRegistry, count int) []*trk35IntegrationCarrierPair {
+func soakAttachReplicas(t *testing.T, assignment control.RouteAssignment, admissions *datacarrier.DurableAdmissionRegistry, registry *edgehttp.DataCarrierRouteRegistry, count int) []*faultIntegrationCarrierPair {
 	t.Helper()
-	pairs := make([]*trk35IntegrationCarrierPair, 0, count)
+	pairs := make([]*faultIntegrationCarrierPair, 0, count)
 	for index := 0; index < count; index++ {
-		pair, err := newTRK35IntegrationCarrierPair(assignment, admissions)
+		pair, err := newFaultIntegrationCarrierPair(assignment, admissions)
 		if err != nil {
 			t.Fatalf("create replica %d: %v", index, err)
 		}
-		if err := registry.AttachReplica(pair.server, assignment.MachineIdentityPublicKey, assignment.MachineIdentityThumbprint, trk35IntegrationReplicaState(assignment)); err != nil {
+		if err := registry.AttachReplica(pair.server, assignment.MachineIdentityPublicKey, assignment.MachineIdentityThumbprint, faultIntegrationReplicaState(assignment)); err != nil {
 			_ = pair.Close()
 			t.Fatalf("attach replica %d: %v", index, err)
 		}
@@ -321,15 +321,15 @@ func trk36AttachReplicas(t *testing.T, assignment control.RouteAssignment, admis
 	return pairs
 }
 
-func trk36NextAssignment(current control.RouteAssignment, generation uint64) control.RouteAssignment {
+func soakNextAssignment(current control.RouteAssignment, generation uint64) control.RouteAssignment {
 	next := current
 	next.State = "staged"
 	next.Revision = generation
 	next.Generation = generation
-	next.AssignmentID = fmt.Sprintf("assignment_trk36_%d", generation)
+	next.AssignmentID = fmt.Sprintf("assignment_soak_%d", generation)
 	next.AssignmentGeneration = generation
-	next.ConnectorID = fmt.Sprintf("connector_trk36_%d", generation%2+1)
-	next.ConnectorSessionID = fmt.Sprintf("session_trk36_%d", generation)
+	next.ConnectorID = fmt.Sprintf("connector_soak_%d", generation%2+1)
+	next.ConnectorSessionID = fmt.Sprintf("session_soak_%d", generation)
 	next.ConnectorProcessGeneration = generation
 	next.ConfigGeneration = generation
 	digest := sha256.Sum256([]byte(strconv.FormatUint(generation, 10)))
@@ -340,7 +340,7 @@ func trk36NextAssignment(current control.RouteAssignment, generation uint64) con
 	return next
 }
 
-func trk36ActiveStreams(pairs []*trk35IntegrationCarrierPair) int {
+func soakActiveStreams(pairs []*faultIntegrationCarrierPair) int {
 	total := 0
 	for _, pair := range pairs {
 		if pair != nil {
@@ -350,9 +350,9 @@ func trk36ActiveStreams(pairs []*trk35IntegrationCarrierPair) int {
 	return total
 }
 
-func trk36Summarize(values []time.Duration) trk36LatencyReport {
+func soakSummarize(values []time.Duration) soakLatencyReport {
 	if len(values) == 0 {
-		return trk36LatencyReport{}
+		return soakLatencyReport{}
 	}
 	sorted := append([]time.Duration(nil), values...)
 	sort.Slice(sorted, func(left, right int) bool { return sorted[left] < sorted[right] })
@@ -366,10 +366,10 @@ func trk36Summarize(values []time.Duration) trk36LatencyReport {
 		}
 		return sorted[index-1]
 	}
-	return trk36LatencyReport{Count: len(sorted), P50: percentile(50), P95: percentile(95), P99: percentile(99), Max: sorted[len(sorted)-1]}
+	return soakLatencyReport{Count: len(sorted), P50: percentile(50), P95: percentile(95), P99: percentile(99), Max: sorted[len(sorted)-1]}
 }
 
-func trk36DurationEnv(t *testing.T, name string, fallback, minimum, maximum time.Duration) time.Duration {
+func soakDurationEnv(t *testing.T, name string, fallback, minimum, maximum time.Duration) time.Duration {
 	t.Helper()
 	value := strings.TrimSpace(os.Getenv(name))
 	if value == "" {
@@ -382,7 +382,7 @@ func trk36DurationEnv(t *testing.T, name string, fallback, minimum, maximum time
 	return parsed
 }
 
-func trk36IntEnv(t *testing.T, name string, fallback, minimum, maximum int) int {
+func soakIntEnv(t *testing.T, name string, fallback, minimum, maximum int) int {
 	t.Helper()
 	value := strings.TrimSpace(os.Getenv(name))
 	if value == "" {
@@ -395,7 +395,7 @@ func trk36IntEnv(t *testing.T, name string, fallback, minimum, maximum int) int 
 	return parsed
 }
 
-func trk36Wait(t *testing.T, timeout time.Duration, condition func() bool) {
+func soakWait(t *testing.T, timeout time.Duration, condition func() bool) {
 	t.Helper()
 	deadline := time.Now().Add(timeout)
 	for time.Now().Before(deadline) {
@@ -404,5 +404,5 @@ func trk36Wait(t *testing.T, timeout time.Duration, condition func() bool) {
 		}
 		time.Sleep(time.Millisecond)
 	}
-	t.Fatal("TRK-36 cleanup did not converge before deadline")
+	t.Fatal("Soak cleanup did not converge before deadline")
 }

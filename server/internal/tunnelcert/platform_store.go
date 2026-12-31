@@ -625,4 +625,3 @@ func (s *PlatformCertificateStore) MarkCertificateRevocationResult(ctx context.C
 var _ CertificateStore = (*PlatformCertificateStore)(nil)
 var _ CertificateRevocationStore = (*PlatformCertificateStore)(nil)
 var _ PlatformCertificateTargetStore = (*PlatformCertificateStore)(nil)
-var _ CertificateGenerationSource = (*PlatformCertificateStore)(nil)

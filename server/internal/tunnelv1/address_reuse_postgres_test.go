@@ -92,7 +92,7 @@ func (f *nameFixture) patch(id, account string, change PatchRecord) error {
 
 // add gives a tunnel another name; reserved names are as configured.
 func (f *nameFixture) add(id, route, name, account, host string) (ResourceMutationRecord, error) {
-	record := trk07RouteInput(f.tunnelPostgresFixture, account, host, id+"_"+f.suffix, "rte_"+route+"_"+f.suffix, route, name)
+	record := tunnelRouteInput(f.tunnelPostgresFixture, account, host, id+"_"+f.suffix, "rte_"+route+"_"+f.suffix, route, name)
 	record.MatchType, record.ReservedSubdomains = "managed", map[string]struct{}{"admin": {}}
 	return f.repository.CreateResourceRoute(f.t.Context(), record)
 }
@@ -113,7 +113,7 @@ func (f *nameFixture) free(account, name string, want bool) {
 // A name belongs to nobody once its tunnel has ended, however it ended, and to its tunnel until then.
 func TestEndedTunnelsGiveUpTheirNamesOnPostgres(t *testing.T) {
 	f := &nameFixture{tunnelPostgresFixture: newTunnelPostgresFixture(t), t: t}
-	account, host := f.accounts[0], "mch_trk07_primary_"+f.suffix
+	account, host := f.accounts[0], "mch_tunnel_primary_"+f.suffix
 	other, otherHost := f.addAccount(t, "names")
 
 	for id, end := range map[string]func(id, name string){
@@ -208,7 +208,7 @@ func TestEndedTunnelsGiveUpTheirNamesOnPostgres(t *testing.T) {
 // A tunnel may have more names under the global domain; they come and go with its routes and with the tunnel.
 func TestTunnelHoldsMoreNamesOnPostgres(t *testing.T) {
 	f := &nameFixture{tunnelPostgresFixture: newTunnelPostgresFixture(t), t: t}
-	account, host := f.accounts[0], "mch_trk07_primary_"+f.suffix
+	account, host := f.accounts[0], "mch_tunnel_primary_"+f.suffix
 	other, otherHost := f.addAccount(t, "more")
 	own, extra := f.name("own"), f.name("extra")
 	if err := f.create("many", own, account, host); err != nil {
@@ -248,7 +248,7 @@ func TestTunnelHoldsMoreNamesOnPostgres(t *testing.T) {
 	has("theirs", extra, true)
 
 	// The last route at a name gives it up; the tunnel's own address stays.
-	taken := trk07RouteInput(f.tunnelPostgresFixture, other, otherHost, "theirs_"+f.suffix, "rte_taken_"+f.suffix, "taken", extra)
+	taken := tunnelRouteInput(f.tunnelPostgresFixture, other, otherHost, "theirs_"+f.suffix, "rte_taken_"+f.suffix, "taken", extra)
 	taken.OperationID, taken.AuditEventID, taken.IdempotencyKey = "op_drop_"+f.suffix, "aud_drop_"+f.suffix, "drop:"+f.suffix
 	taken.RequestHash, taken.ExpectedGeneration = sha256.Sum256([]byte("drop")), 1
 	if _, err := f.repository.DeleteResourceRoute(t.Context(), taken); err != nil {
@@ -266,7 +266,7 @@ func TestTunnelHoldsMoreNamesOnPostgres(t *testing.T) {
 func TestAddressesAndNamesCountOnPostgres(t *testing.T) {
 	f := &nameFixture{tunnelPostgresFixture: newTunnelPostgresFixture(t), t: t}
 	limits.SetForTest(t, limits.Free, func(l *limits.Limits) { l.Publications = 3 })
-	account, host := f.accounts[0], "mch_trk07_primary_"+f.suffix
+	account, host := f.accounts[0], "mch_tunnel_primary_"+f.suffix
 	refused := func(what string, err error, kind planlimits.Kind, limit, used int) {
 		t.Helper()
 		var l *planlimits.LimitError
@@ -290,7 +290,7 @@ func TestAddressesAndNamesCountOnPostgres(t *testing.T) {
 	if _, err := f.add("a", "two", f.name("two"), account, host); err != nil {
 		t.Fatal(err)
 	}
-	path := trk07RouteInput(f.tunnelPostgresFixture, account, host, "a_"+f.suffix, "rte_path_"+f.suffix, "path", f.name("two"))
+	path := tunnelRouteInput(f.tunnelPostgresFixture, account, host, "a_"+f.suffix, "rte_path_"+f.suffix, "path", f.name("two"))
 	path.MatchType, path.PathPrefix = "managed", nullableString("/docs")
 	if _, err := f.repository.CreateResourceRoute(t.Context(), path); err != nil { // the same address
 		t.Fatal(err)
@@ -333,7 +333,7 @@ func TestAddressesAndNamesCountOnPostgres(t *testing.T) {
 		if err := f.database.SQL().QueryRowContext(t.Context(), `SELECT generation FROM paperboat.tunnel_routes WHERE id=$1`, "rte_"+route+"_"+f.suffix).Scan(&gen); err != nil {
 			t.Fatal(err)
 		}
-		in := trk07RouteInput(f.tunnelPostgresFixture, account, host, id+"_"+f.suffix, "rte_"+route+"_"+f.suffix, route, "")
+		in := tunnelRouteInput(f.tunnelPostgresFixture, account, host, id+"_"+f.suffix, "rte_"+route+"_"+f.suffix, route, "")
 		in.OperationID, in.AuditEventID, in.IdempotencyKey, in.CorrelationID = "op_"+key, "aud_"+key, key, key
 		in.RequestHash, in.ExpectedGeneration = sha256.Sum256([]byte(key)), gen
 		in.ReservedSubdomains = map[string]struct{}{"admin": {}}
@@ -385,7 +385,7 @@ func TestAddressesAndNamesCountOnPostgres(t *testing.T) {
 // that is left. Its end can be moved until then.
 func TestEndedTunnelsNeverChangeOnPostgres(t *testing.T) {
 	f := &nameFixture{tunnelPostgresFixture: newTunnelPostgresFixture(t), t: t}
-	account, host := f.accounts[0], "mch_trk07_primary_"+f.suffix
+	account, host := f.accounts[0], "mch_tunnel_primary_"+f.suffix
 	revoke := func(at string) { f.exec(`UPDATE paperboat.user_machines SET revoked_at=`+at+` WHERE id=$1`, host) }
 	for id, end := range map[string]func(id string){
 		"ran":     f.expire,
@@ -404,7 +404,7 @@ func TestEndedTunnelsNeverChangeOnPostgres(t *testing.T) {
 		end(id)
 		name, public, label := "new-"+id, AccessPrivate, "label"+id
 		_, added := f.add(id, "more"+id, f.name("more"+id), account, host)
-		route := trk07RouteInput(f.tunnelPostgresFixture, account, host, id+"_"+f.suffix, newRouteID(id+"_"+f.suffix), "drop"+id, "")
+		route := tunnelRouteInput(f.tunnelPostgresFixture, account, host, id+"_"+f.suffix, newRouteID(id+"_"+f.suffix), "drop"+id, "")
 		route.ExpectedGeneration = 1
 		_, dropped := f.repository.DeleteResourceRoute(t.Context(), route)
 		for what, err := range map[string]error{
@@ -437,7 +437,7 @@ func TestEndedTunnelsNeverChangeOnPostgres(t *testing.T) {
 // An own domain's hostname is free at the end too, for the workspace's next tunnel at once.
 func TestEndedTunnelGivesUpItsOwnDomainsOnPostgres(t *testing.T) {
 	f := &nameFixture{tunnelPostgresFixture: newTunnelPostgresFixture(t), t: t}
-	account, host := f.accounts[0], "mch_trk07_primary_"+f.suffix
+	account, host := f.accounts[0], "mch_tunnel_primary_"+f.suffix
 	hostname := "ended-" + strings.ReplaceAll(f.suffix, "_", "-") + ".example.test"
 	testutil.VerifiedWorkspaceDomain(t, f.database.SQL(), account, "", hostname)
 	bind := func(id string) error {
@@ -469,7 +469,7 @@ func TestEndedTunnelGivesUpItsOwnDomainsOnPostgres(t *testing.T) {
 // not when the machine's rows go.
 func TestRemovedMachineEndsItsTunnelsOnPostgres(t *testing.T) {
 	f := &nameFixture{tunnelPostgresFixture: newTunnelPostgresFixture(t), t: t}
-	next, nextHost := f.accounts[0], "mch_trk07_primary_"+f.suffix
+	next, nextHost := f.accounts[0], "mch_tunnel_primary_"+f.suffix
 	for id, remove := range map[string]func(context.Context, *db.Tx, string, string, string) error{
 		"alone": func(ctx context.Context, tx *db.Tx, account, machine, _ string) error {
 			return db.CleanupMachineMachineTx(ctx, tx, machine, time.Now().UTC())
@@ -505,7 +505,7 @@ func TestRemovedMachineEndsItsTunnelsOnPostgres(t *testing.T) {
 // A tunnel renamed to a name somebody else had does not show what the edges refused there before.
 func TestRenamedTunnelStartsCleanOnPostgres(t *testing.T) {
 	f := &nameFixture{tunnelPostgresFixture: newTunnelPostgresFixture(t), t: t}
-	account, host := f.accounts[0], "mch_trk07_primary_"+f.suffix
+	account, host := f.accounts[0], "mch_tunnel_primary_"+f.suffix
 	other, otherHost := f.addAccount(t, "renames")
 	name := f.name("was")
 	if err := f.create("was", name, other, otherHost); err != nil {

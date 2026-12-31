@@ -19,7 +19,7 @@ import (
 func TestRoutesOfAServiceOnPostgres(t *testing.T) {
 	f := newTunnelPostgresFixture(t)
 	ctx := context.Background()
-	account, host := f.accounts[0], "mch_trk07_primary_"+f.suffix
+	account, host := f.accounts[0], "mch_tunnel_primary_"+f.suffix
 	stranger, strangerHost := f.addAccount(t, "route-service")
 	exec := func(query string, args ...any) {
 		t.Helper()

@@ -18,7 +18,7 @@ func TestPublicPortHasOneOwnerForBothProtocolsOnPostgres(t *testing.T) {
 	f := newTunnelPostgresFixture(t)
 	ctx := context.Background()
 	other, otherHost := f.addAccount(t, "other")
-	owner, ownerHost := f.accounts[0], "mch_trk07_primary_"+f.suffix
+	owner, ownerHost := f.accounts[0], "mch_tunnel_primary_"+f.suffix
 	const port = 26011
 	tunnels := map[string]string{owner: "tun_ports_a_" + f.suffix, other: "tun_ports_b_" + f.suffix}
 	hosts := map[string]string{owner: ownerHost, other: otherHost}
@@ -29,7 +29,7 @@ func TestPublicPortHasOneOwnerForBothProtocolsOnPostgres(t *testing.T) {
 	n := 0
 	add := func(account, protocol, address string, low int32) (ResourceMutationRecord, error) {
 		n++
-		r := trk07RouteInput(f, account, hosts[account], tunnels[account], fmt.Sprintf("rte_ports_%d_%s", n, f.suffix), fmt.Sprintf("%s-%d", protocol, n), "ports.example.test")
+		r := tunnelRouteInput(f, account, hosts[account], tunnels[account], fmt.Sprintf("rte_ports_%d_%s", n, f.suffix), fmt.Sprintf("%s-%d", protocol, n), "ports.example.test")
 		r.Protocol, r.MatchType, r.PathPrefix, r.Origin = protocol, "managed", sql.NullString{}, RouteOriginRequest{Scheme: protocol, Address: address}
 		r.PublicTCPListenerID, r.PublicTCPPortMin, r.PublicTCPPortMax = fmt.Sprintf("listener_ports_%d_%s", n, f.suffix), low, low
 		return f.repository.CreateResourceRoute(ctx, r)
@@ -94,7 +94,7 @@ func TestPublicPortRaceOfTwoAccountsOnPostgres(t *testing.T) {
 	ctx := context.Background()
 	other, otherHost := f.addAccount(t, "racer")
 	tunnels := []string{"tun_race_a_" + f.suffix, "tun_race_b_" + f.suffix}
-	f.createTunnel(t, f.accounts[0], "mch_trk07_primary_"+f.suffix, tunnels[0], "race-a-"+f.suffix)
+	f.createTunnel(t, f.accounts[0], "mch_tunnel_primary_"+f.suffix, tunnels[0], "race-a-"+f.suffix)
 	f.createTunnel(t, other, otherHost, tunnels[1], "race-b-"+f.suffix)
 	insert := func(round, side int) error {
 		_, err := f.database.SQL().ExecContext(ctx, `INSERT INTO paperboat.tunnel_routes(id,tunnel_id,name,protocol,match_type,match_hostname,origin_scheme,origin_address,

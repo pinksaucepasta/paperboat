@@ -6,7 +6,7 @@ import (
 	"time"
 )
 
-func TestTRK35StaleSessionAndProcessCloseCannotRemoveReplacement(t *testing.T) {
+func TestFaultStaleSessionAndProcessCloseCannotRemoveReplacement(t *testing.T) {
 	now := time.Date(2026, time.August, 31, 12, 0, 0, 0, time.UTC)
 	old := testExpectedAdmissionForRegistry(now.Add(time.Hour))
 	registry, err := NewExpectedAdmissionRegistry(ExpectedAdmissionRegistryConfig{

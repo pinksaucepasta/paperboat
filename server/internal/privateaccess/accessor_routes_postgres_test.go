@@ -26,7 +26,7 @@ import (
 func TestAccessorRouteDiscoveryOnPostgres(t *testing.T) {
 	dsn := strings.TrimSpace(os.Getenv("PAPERBOAT_TEST_DATABASE_DSN"))
 	if dsn == "" {
-		t.Skip("set PAPERBOAT_TEST_DATABASE_DSN to run TRK-17 PostgreSQL acceptance")
+		t.Skip("set PAPERBOAT_TEST_DATABASE_DSN to run Accessor PostgreSQL acceptance")
 	}
 	if err := db.ValidateIsolatedTestDSN(dsn, os.Getenv("PAPERBOAT_DATABASE_DSN")); err != nil {
 		t.Fatal(err)
@@ -185,7 +185,7 @@ func TestAccessorRouteDiscoveryOnPostgres(t *testing.T) {
 	}
 	machines := make([]limitMachine, 0, accessors)
 	for index := 0; index < accessors; index++ {
-		seed := sha256.Sum256([]byte(fmt.Sprintf("trk17-limit:%s:%d", f.suffix, index)))
+		seed := sha256.Sum256([]byte(fmt.Sprintf("accessor-limit:%s:%d", f.suffix, index)))
 		public := ed25519.NewKeyFromSeed(seed[:]).Public().(ed25519.PublicKey)
 		machineID := fmt.Sprintf("mch_limit_%s_%d", f.suffix, index)
 		machines = append(machines, limitMachine{ID: machineID, EnvironmentID: fmt.Sprintf("env_limit_%s_%d", f.suffix, index), PublicKey: base64.RawURLEncoding.EncodeToString(public)})
@@ -217,13 +217,13 @@ type accessorAcceptanceFixture struct {
 }
 
 func newAccessorAcceptanceFixture(suffix string, now time.Time) accessorAcceptanceFixture {
-	seed := sha256.Sum256([]byte("trk17-accessor:" + suffix))
+	seed := sha256.Sum256([]byte("accessor:" + suffix))
 	public := ed25519.NewKeyFromSeed(seed[:]).Public().(ed25519.PublicKey)
-	hostSeed := sha256.Sum256([]byte("trk17-host:" + suffix))
+	hostSeed := sha256.Sum256([]byte("accessor-host:" + suffix))
 	hostPublic := ed25519.NewKeyFromSeed(hostSeed[:]).Public().(ed25519.PublicKey)
 	thumb, _ := connectorprotocol.IdentityThumbprint(public)
 	hostThumb, _ := connectorprotocol.IdentityThumbprint(hostPublic)
-	return accessorAcceptanceFixture{suffix: suffix, accountID: "usr_trk17_" + suffix, otherAccountID: "usr_trk17_other_" + suffix, accessorID: "mch_trk17_accessor_" + suffix, hostID: "mch_trk17_host_" + suffix, leaseID: "tun_trk17_leased_" + suffix, tunnelID: "tun_trk17_" + suffix, routeID: "rte_trk17_" + suffix, tcpRouteID: "rte_trk17_tcp_" + suffix, connectorID: "con_trk17_" + suffix, sessionID: "ses_trk17_" + suffix, nodeID: "edge-trk17-" + suffix, epoch: "edge-process-trk17-" + suffix, replacementEpoch: "edge-replacement-trk17-" + suffix, publicKey: base64.RawURLEncoding.EncodeToString(public), hostPublicKey: base64.RawURLEncoding.EncodeToString(hostPublic), thumbprint: thumb, hostThumbprint: hostThumb, installationGeneration: 7, now: now}
+	return accessorAcceptanceFixture{suffix: suffix, accountID: "usr_accessor_" + suffix, otherAccountID: "usr_accessor_other_" + suffix, accessorID: "mch_accessor_" + suffix, hostID: "mch_accessor_host_" + suffix, leaseID: "tun_accessor_leased_" + suffix, tunnelID: "tun_accessor_" + suffix, routeID: "rte_accessor_" + suffix, tcpRouteID: "rte_accessor_tcp_" + suffix, connectorID: "con_accessor_" + suffix, sessionID: "ses_accessor_" + suffix, nodeID: "edge-accessor-" + suffix, epoch: "edge-process-accessor-" + suffix, replacementEpoch: "edge-replacement-accessor-" + suffix, publicKey: base64.RawURLEncoding.EncodeToString(public), hostPublicKey: base64.RawURLEncoding.EncodeToString(hostPublic), thumbprint: thumb, hostThumbprint: hostThumb, installationGeneration: 7, now: now}
 }
 
 func (f accessorAcceptanceFixture) insert(t *testing.T, database *db.DB) {

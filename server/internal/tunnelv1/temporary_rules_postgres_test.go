@@ -12,12 +12,12 @@ import (
 // A temporary tunnel has exactly one route and lives with its lease: everything only a lasting tunnel takes is refused.
 func TestTemporaryTunnelKeepsItsOneRouteOnPostgres(t *testing.T) {
 	f := newTunnelPostgresFixture(t)
-	account, host := f.accounts[0], "mch_trk07_primary_"+f.suffix
+	account, host := f.accounts[0], "mch_tunnel_primary_"+f.suffix
 	id := "tunnel_temporary_" + f.suffix
 	leased := testutil.LeasedTunnel{ID: id, Host: testutil.EndpointLabel(testutil.EndpointID(id)) + ".tunnels.example.test", Account: account, Machine: host, Ready: true}
 	leased.Insert(t, f.database.SQL())
-	second := trk07RouteInput(f, account, host, id, "route_second_"+f.suffix, "second", "second-"+f.suffix+".example.test")
-	same := trk07RouteInput(f, account, host, id, leased.Route(), "renamed", "renamed-"+f.suffix+".example.test")
+	second := tunnelRouteInput(f, account, host, id, "route_second_"+f.suffix, "second", "second-"+f.suffix+".example.test")
+	same := tunnelRouteInput(f, account, host, id, leased.Route(), "renamed", "renamed-"+f.suffix+".example.test")
 	same.ExpectedGeneration = 1
 	name := "renamed"
 	for what, change := range map[string]func() error{
@@ -45,7 +45,7 @@ func TestTemporaryTunnelKeepsItsOneRouteOnPostgres(t *testing.T) {
 // the owner machine, and is audited once; setting the same mode does neither.
 func TestTemporaryTunnelAccessChangeEndsSignInsOnceOnPostgres(t *testing.T) {
 	f := newTunnelPostgresFixture(t)
-	account, host := f.accounts[0], "mch_trk07_primary_"+f.suffix
+	account, host := f.accounts[0], "mch_tunnel_primary_"+f.suffix
 	id := "tunnel_temporary_access_" + f.suffix
 	leased := testutil.LeasedTunnel{ID: id, Host: testutil.EndpointLabel(testutil.EndpointID(id)) + ".tunnels.example.test", Account: account, Machine: host, AccessMode: AccessPrivate, Ready: true}
 	leased.Insert(t, f.database.SQL())
@@ -117,7 +117,7 @@ VALUES('grant_'||$1::text,sha256(convert_to($1::text,'UTF8')),$2,$3,'tunnel',$1,
 // The certificate its app shows can be pinned on a running temporary tunnel, but nothing else changed along with it.
 func TestTemporaryTunnelPinsItsCertificateOnPostgres(t *testing.T) {
 	f := newTunnelPostgresFixture(t)
-	account, host, id := f.accounts[0], "mch_trk07_primary_"+f.suffix, "tunnel_temporary_pin_"+f.suffix
+	account, host, id := f.accounts[0], "mch_tunnel_primary_"+f.suffix, "tunnel_temporary_pin_"+f.suffix
 	leased := testutil.LeasedTunnel{ID: id, Host: testutil.EndpointLabel(testutil.EndpointID(id)) + ".tunnels.example.test", Account: account, Machine: host, Scheme: "https", Target: "localhost:8443", Ready: true}
 	leased.Insert(t, f.database.SQL())
 	var preserve bool
@@ -126,7 +126,7 @@ func TestTemporaryTunnelPinsItsCertificateOnPostgres(t *testing.T) {
 	}
 	pin := "sha256:" + strings.Repeat("a", 64)
 	patch := func(address, key string) error {
-		input := trk07RouteInput(f, account, host, id, leased.Route(), "default", "unused.example.test")
+		input := tunnelRouteInput(f, account, host, id, leased.Route(), "default", "unused.example.test")
 		input.OperationID, input.AuditEventID, input.IdempotencyKey, input.ExpectedGeneration = "op_"+key+f.suffix, "aud_"+key+f.suffix, key+f.suffix, 1
 		input.OriginSet, input.Origin = true, RouteOriginRequest{Scheme: "https", Address: address, PreserveHost: preserve, TLS: &RouteTLSRequest{Verification: "pinned", Pin: &pin}}
 		_, err := f.repository.PatchResourceRoute(t.Context(), input)

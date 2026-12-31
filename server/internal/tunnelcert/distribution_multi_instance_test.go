@@ -74,7 +74,7 @@ func stagedOnOneInstanceAckedOnAnother(t *testing.T, store DistributionActionSto
 		return h
 	}
 	first, second := hub(), hub()
-	request := trk35DistributionRequest(1, now, identity)
+	request := faultDistributionRequest(1, now, identity)
 	if _, err := first.enqueue(context.Background(), "stage", request); err != nil {
 		t.Fatal(err)
 	}
@@ -96,7 +96,7 @@ func stagedOnOneInstanceAckedOnAnother(t *testing.T, store DistributionActionSto
 	if !bytes.Equal(staged.PrivateKeyPEM, request.Bundle.PrivateKeyPEM) {
 		t.Fatal("the other instance did not deliver the staged key")
 	}
-	if status := trk35HandleDistributionAck(t, second, identity, trk35DistributionAck(staged)); status != http.StatusNoContent {
+	if status := faultHandleDistributionAck(t, second, identity, faultDistributionAck(staged)); status != http.StatusNoContent {
 		t.Fatalf("ack on the other instance = %d", status)
 	}
 	ctx, cancel := context.WithTimeout(context.Background(), 2*time.Second)
@@ -110,9 +110,9 @@ func stagedOnOneInstanceAckedOnAnother(t *testing.T, store DistributionActionSto
 	if _, err := first.enqueue(ctx, "activate", request); err != nil {
 		t.Fatal(err)
 	}
-	refusal := trk35DistributionAck(pullOne())
+	refusal := faultDistributionAck(pullOne())
 	refusal.Status, refusal.Code = "failed", "generation_conflict"
-	if status := trk35HandleDistributionAck(t, second, identity, refusal); refusal.Action != "activate" || status != http.StatusNoContent {
+	if status := faultHandleDistributionAck(t, second, identity, refusal); refusal.Action != "activate" || status != http.StatusNoContent {
 		t.Fatalf("refused %q = %d", refusal.Action, status)
 	}
 	if _, err := first.enqueue(ctx, "stage", request); err != nil {
@@ -122,7 +122,7 @@ func stagedOnOneInstanceAckedOnAnother(t *testing.T, store DistributionActionSto
 	if again.Action != "stage" || !bytes.Equal(again.PrivateKeyPEM, request.Bundle.PrivateKeyPEM) {
 		t.Fatalf("after a refused activation the edge got %q, want the certificate again", again.Action)
 	}
-	if status := trk35HandleDistributionAck(t, second, identity, trk35DistributionAck(again)); status != http.StatusNoContent {
+	if status := faultHandleDistributionAck(t, second, identity, faultDistributionAck(again)); status != http.StatusNoContent {
 		t.Fatalf("ack of the certificate sent again = %d", status)
 	}
 }
@@ -281,7 +281,7 @@ func TestExactLeafIssuanceBudgetFollowsVerifiedDomainOnPostgres(t *testing.T) {
 		t.Fatal(err)
 	}
 	issuer := &testExactLeafIssuer{testIssuer{err: ErrIssuerUnavailable}}
-	coordinator, _, _, _ := coordinatorForTest(t, issuer)
+	coordinator, _, _ := coordinatorForTest(t, issuer)
 	now := time.Now().UTC().Truncate(time.Minute)
 	coordinator.config.Now = func() time.Time { return now }
 	coordinator.config.AdmitExactLeaf = admission.AdmitExactLeaf

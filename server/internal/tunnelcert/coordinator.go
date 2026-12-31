@@ -74,12 +74,6 @@ type DNS01Issuer interface {
 	IssueDNS01(context.Context, Domain) (CertificateBundle, error)
 }
 
-// LeafFallbackIssuer is an open dependency boundary so deployments can
-// provide either ExactLeafIssuer or a deliberately constrained test adapter.
-// Production composition must provide ExactLeafIssuer; the coordinator
-// rejects wildcard material even when an older adapter is supplied.
-type LeafFallbackIssuer interface{}
-
 // ExactLeafIssuer is the production on-demand fallback boundary. It must
 // issue a leaf for IssueRequest.LeafHostname, never a wildcard replacement;
 // the coordinator validates that invariant again before persistence.
@@ -154,13 +148,7 @@ type CertificateStore interface {
 	SupersedeOlder(context.Context, string, uint64, time.Time) error
 	MarkFailed(context.Context, string, string, time.Time) error
 	Revoke(context.Context, string, string, time.Time) (StoredCertificate, error)
-}
-
-// CertificateGenerationSource supplies the next durable certificate sequence
-// when an earlier issuance attempt reached the database but failed before it
-// became active. Stores that enforce a unique (target, certificate_generation)
-// key implement this optional boundary so a retry cannot reuse that sequence.
-type CertificateGenerationSource interface {
+	// NextCertificateGeneration counts failed attempts too, so a retry never reuses a sequence.
 	NextCertificateGeneration(context.Context, string) (uint64, error)
 }
 
@@ -250,10 +238,6 @@ type CertificateDistributionRollback interface {
 	Revoke(context.Context, StoredCertificate, DistributionTarget) error
 }
 
-type OperationCompleter interface {
-	CompleteDomainCreate(context.Context, string, string, uint64) error
-}
-
 // CertificateDomainCommitter is the durable finalization boundary for a
 // certificate replacement. Implementations update the domain projection and
 // complete the matching domain.create operation in one transaction after the
@@ -275,11 +259,10 @@ type Config struct {
 	Locks       IssuanceLock
 	Keys        MasterKeySource
 	Issuer      Issuer
-	Fallback    LeafFallbackIssuer
+	Fallback    ExactLeafIssuer
 	CAA         CAAInspector
 	Delegated   DNS01Delegator
 	Distributor CertificateDistributor
-	Operations  OperationCompleter
 	// WorkspaceCertificates supplies the wildcard certificate of a workspace
 	// domain to the tunnel hostnames under it.
 	WorkspaceCertificates WorkspaceCertificateSource
@@ -370,19 +353,13 @@ func (c *Coordinator) reconcileActiveDistribution(ctx context.Context, certifica
 	return Result{Certificate: certificate.View()}, nil
 }
 
-// CommitDomainCertificateReady delegates the final domain/operation commit to
-// the durable store. The fallback is retained only for small in-memory
-// adapters used by deterministic tests; production SQL storage always
-// implements CertificateDomainCommitter.
+// CommitDomainCertificateReady commits the domain and its operation through the durable store.
 func (c *Coordinator) CommitDomainCertificateReady(ctx context.Context, accountID, domainID string, expectedGeneration uint64, certificate StoredCertificate, now time.Time) error {
 	if c == nil || c.config.Store == nil || !validIdentifier(accountID) || !validIdentifier(domainID) || expectedGeneration == 0 || certificate.CertificateGeneration == 0 {
 		return ErrInvalid
 	}
 	if committer, ok := c.config.Store.(CertificateDomainCommitter); ok {
 		return committer.CommitDomainCertificateReady(ctx, accountID, domainID, expectedGeneration, certificate, now)
-	}
-	if c.config.Operations != nil {
-		return c.config.Operations.CompleteDomainCreate(ctx, accountID, domainID, certificate.CertificateGeneration)
 	}
 	return fmt.Errorf("%w: atomic domain certificate commit is unavailable", ErrCertificateNotReady)
 }
@@ -790,17 +767,7 @@ func (c *Coordinator) Ensure(ctx context.Context, domain Domain) (result Result,
 	fallback := false
 	if err != nil && domain.AllowOnDemandFallback && domain.Strategy == StrategyOnDemandLeaf && c.config.Fallback != nil && (errors.Is(err, ErrIssuerRateLimited) || errors.Is(err, ErrIssuerUnavailable)) {
 		request := IssueRequest{Domain: domain, Strategy: StrategyOnDemandLeaf, Challenge: challenge, LeafHostname: domain.LeafHostname}
-		if leafIssuer, ok := c.config.Fallback.(ExactLeafIssuer); ok {
-			issuedBundle, err = leafIssuer.IssueLeaf(ctx, request)
-		} else if legacy, ok := c.config.Fallback.(interface {
-			IssueWildcardFallback(context.Context, IssueRequest) (CertificateBundle, error)
-		}); ok && domain.LeafHostname == "" {
-			// This adapter is accepted only for exact-host test deployments. The
-			// certificate identity check below rejects wildcard fallback bytes.
-			issuedBundle, err = legacy.IssueWildcardFallback(ctx, request)
-		} else {
-			err = fmt.Errorf("%w: exact on-demand leaf issuer is unavailable", ErrIssuerUnavailable)
-		}
+		issuedBundle, err = c.config.Fallback.IssueLeaf(ctx, request)
 		fallback = err == nil
 	}
 	if err != nil {
@@ -837,26 +804,13 @@ func (c *Coordinator) Ensure(ctx context.Context, domain Domain) (result Result,
 			return Result{}, err
 		}
 	}
-	certGeneration := uint64(1)
-	if generationSource, ok := c.config.Store.(CertificateGenerationSource); ok {
-		// A durable source includes failed, staged, superseded, and revoked
-		// rows. Always consult it, including renewal, so a retry cannot reuse a
-		// generation that reached the database before an earlier attempt failed.
-		certGeneration, err = generationSource.NextCertificateGeneration(ctx, domain.ID)
-		if err != nil {
-			return Result{}, err
-		}
-		if certGeneration == 0 || (found && certGeneration <= current.CertificateGeneration) {
-			return Result{}, ErrGenerationConflict
-		}
-	} else if found {
-		// The in-memory/legacy fallback has no durable history beyond its
-		// current projection. Fence the uint64 increment explicitly rather than
-		// wrapping back to generation zero.
-		if current.CertificateGeneration == ^uint64(0) {
-			return Result{}, ErrGenerationConflict
-		}
-		certGeneration = current.CertificateGeneration + 1
+	// Always asked, renewals too: a failed attempt may have used a sequence.
+	certGeneration, err := c.config.Store.NextCertificateGeneration(ctx, domain.ID)
+	if err != nil {
+		return Result{}, err
+	}
+	if certGeneration == 0 || (found && certGeneration <= current.CertificateGeneration) {
+		return Result{}, ErrGenerationConflict
 	}
 	certificateCiphertext, privateKeyCiphertext, err := SealParts(ctx, c.config.Keys, c.config.MasterKeyReference, bundle)
 	if err != nil {
@@ -935,18 +889,6 @@ func (c *Coordinator) Ensure(ctx context.Context, domain Domain) (result Result,
 				if err := c.config.Distributor.Retire(ctx, current, DistributionTarget(target)); err != nil {
 					cleanupErr = errors.Join(cleanupErr, fmt.Errorf("%w: retire edge %s: %w", ErrDistributionUnavailable, target.NodeID, err))
 				}
-			}
-		}
-	}
-	// SQLStore performs the domain projection and domain.create completion in a
-	// single serializable worker/store transaction. Only the deliberately
-	// minimal in-memory adapter uses the legacy operation callback here.
-	// Exact leaves are children of the wildcard domain. They never mutate the
-	// wildcard domain projection or complete its domain.create operation.
-	if domain.LeafHostname == "" {
-		if _, atomicCommitter := c.config.Store.(CertificateDomainCommitter); !atomicCommitter && c.config.Operations != nil {
-			if err := c.config.Operations.CompleteDomainCreate(ctx, domain.AccountID, domain.ID, active.CertificateGeneration); err != nil {
-				return Result{}, err
 			}
 		}
 	}
@@ -1490,13 +1432,6 @@ func (d MemoryDelegator) Prepare(context.Context, Domain) (DNSChallenge, error) 
 	return d.Challenge, d.Err
 }
 
-func (o *MemoryOperations) CompleteDomainCreate(_ context.Context, accountID, domainID string, generation uint64) error {
-	o.mu.Lock()
-	defer o.mu.Unlock()
-	o.Completed = append(o.Completed, fmt.Sprintf("%s:%s:%d", accountID, domainID, generation))
-	return nil
-}
-
 func (c *Coordinator) revokeCurrent(ctx context.Context, current StoredCertificate, reason string) (CertificateView, error) {
 	now := c.config.Now().UTC()
 	revoked, err := c.config.Store.Revoke(ctx, current.ID, reason, now)
@@ -1543,9 +1478,4 @@ type MemoryCAA struct {
 type MemoryDelegator struct {
 	Challenge DNSChallenge
 	Err       error
-}
-
-type MemoryOperations struct {
-	mu        sync.Mutex
-	Completed []string
 }

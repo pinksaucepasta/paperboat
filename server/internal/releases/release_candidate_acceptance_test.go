@@ -1,4 +1,4 @@
-//go:build trk35_release_candidate
+//go:build fault_release_candidate
 
 package releases
 
@@ -16,13 +16,13 @@ import (
 // TUF authenticity is enforced before this health check by the publisher's verify-published step and by the SHA-256
 // authenticated bundle handoff. ReadCurrent intentionally remains a shape/integrity gate for the origin; release
 // clients are the trust boundary that verify TUF signatures before consuming targets.
-func TestTRK35ExternalBundleReady(t *testing.T) {
-	directory := strings.TrimSpace(os.Getenv("PAPERBOAT_TRK35_RELEASE_BUNDLE"))
+func TestFaultExternalBundleReady(t *testing.T) {
+	directory := strings.TrimSpace(os.Getenv("PAPERBOAT_TEST_FAULT_RELEASE_BUNDLE"))
 	if directory == "" {
-		t.Skip("PAPERBOAT_TRK35_RELEASE_BUNDLE is not set")
+		t.Skip("PAPERBOAT_TEST_FAULT_RELEASE_BUNDLE is not set")
 	}
 	if !filepath.IsAbs(directory) || filepath.Clean(directory) != directory {
-		t.Fatal("PAPERBOAT_TRK35_RELEASE_BUNDLE must be an absolute clean directory")
+		t.Fatal("PAPERBOAT_TEST_FAULT_RELEASE_BUNDLE must be an absolute clean directory")
 	}
 	info, err := os.Lstat(directory)
 	if err != nil || !info.IsDir() || info.Mode()&os.ModeSymlink != 0 {
@@ -33,7 +33,7 @@ func TestTRK35ExternalBundleReady(t *testing.T) {
 	if err != nil {
 		t.Fatalf("read publisher-generated signed target selection: %v", err)
 	}
-	if expected := strings.TrimSpace(os.Getenv("PAPERBOAT_TRK35_RELEASE_VERSION")); expected != "" && current.Version != expected {
+	if expected := strings.TrimSpace(os.Getenv("PAPERBOAT_TEST_FAULT_RELEASE_VERSION")); expected != "" && current.Version != expected {
 		t.Fatalf("bundle version=%q, want %q", current.Version, expected)
 	}
 	// Keep the assertion tied to the public contract rather than merely

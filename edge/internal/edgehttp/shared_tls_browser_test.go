@@ -45,7 +45,7 @@ func TestSharedTLSBrowserAuthorization(t *testing.T) {
 				authority.failure = control.ErrBrowserDenied
 			}
 			browser := &BrowserAccess{Authority: authority}
-			clientTLS, serverTLS, _, _, _ := task24Certificates(t, match.Host)
+			clientTLS, serverTLS, _, _, _ := httpCertificates(t, match.Host)
 			clientTLS.ServerName = match.Host
 			raw, err := net.Listen("tcp", "127.0.0.1:0")
 			if err != nil {
@@ -138,7 +138,7 @@ func (a *sharedTLSOutageAuthority) Snapshot(ctx context.Context) ([]connectorpro
 func TestSharedTLSAuthorityOutageAndRecovery(t *testing.T) {
 	for _, host := range []string{"infrastructure.test", "application.test"} {
 		t.Run(host, func(t *testing.T) {
-			clientTLS, serverTLS, _, _, _ := task24Certificates(t, host)
+			clientTLS, serverTLS, _, _, _ := httpCertificates(t, host)
 			clientTLS.ServerName = host
 			raw, err := net.Listen("tcp", "127.0.0.1:0")
 			if err != nil {
@@ -210,7 +210,7 @@ func TestSharedTLSAuthorityOutageAndRecovery(t *testing.T) {
 func TestSharedTLSReservedIPNoSNIRequiresHTTPSBinding(t *testing.T) {
 	for _, bound := range []bool{true, false} {
 		t.Run(map[bool]string{true: "bound", false: "unbound"}[bound], func(t *testing.T) {
-			clientTLS, serverTLS, _, _, _ := task24Certificates(t)
+			clientTLS, serverTLS, _, _, _ := httpCertificates(t)
 			// An IP ServerName emits no SNI. Keep exact certificate authentication.
 			clientTLS.ServerName = "127.0.0.1"
 			clientTLS.InsecureSkipVerify = true
@@ -268,7 +268,7 @@ func TestSharedTLSRuntimeCarrierAuthority(t *testing.T) {
 func testSharedTLSRuntimeCarrierAuthority(t *testing.T) {
 	t.Helper()
 	const host = "machine.runtime.example.test"
-	clientTLS, serverTLS, _, _, _ := task24Certificates(t, host)
+	clientTLS, serverTLS, _, _, _ := httpCertificates(t, host)
 	clientTLS.ServerName = host
 	raw, err := net.Listen("tcp", "127.0.0.1:0")
 	if err != nil {
@@ -353,7 +353,7 @@ func TestSharedTLSRoutedNameWithoutDecisionIsAServicePage(t *testing.T) {
 	defer routes.Close()
 	authority := &sharedTLSOutageAuthority{}
 	shared := newSharedTLSListener(raw, authority, routes, func(string) bool { return true }, "", nil, nil)
-	clientTLS, serverTLS, _, _, _ := task24Certificates(t, host)
+	clientTLS, serverTLS, _, _, _ := httpCertificates(t, host)
 	clientTLS.ServerName = host
 	shared.ServeUnknownNamesWithPage(serverTLS)
 	server := &http.Server{TLSConfig: serverTLS, Handler: http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) { w.WriteHeader(204) })}
@@ -376,7 +376,7 @@ func TestSharedTLSRestrictedDurableCarrierAuthority(t *testing.T) {
 	for _, mode := range []string{"private", "team", "public", "unadmitted", "foreign_config", "withdrawn"} {
 		t.Run(mode, func(t *testing.T) {
 			const host = "service.customer.test"
-			clientTLS, serverTLS, _, _, _ := task24Certificates(t, host)
+			clientTLS, serverTLS, _, _, _ := httpCertificates(t, host)
 			clientTLS.ServerName = host
 			raw, err := net.Listen("tcp", "127.0.0.1:0")
 			if err != nil {
@@ -435,7 +435,7 @@ func (a *takedownAuthority) Withheld(host string) bool { return a.denied[host] }
 // that is simply unknown stays closed.
 func TestSharedTLSTakenDownRouteCompletesTLSAndUnknownNameDoesNot(t *testing.T) {
 	match, _ := browserTestMatch()
-	clientTLS, serverTLS, _, _, _ := task24Certificates(t, match.Host)
+	clientTLS, serverTLS, _, _, _ := httpCertificates(t, match.Host)
 	clientTLS.ServerName = match.Host
 	raw, err := net.Listen("tcp", "127.0.0.1:0")
 	if err != nil {
@@ -505,7 +505,7 @@ func TestSharedTLSListedNameWithNoCarrierReachesTheHTTPSHandler(t *testing.T) {
 
 func testListedNameReachesTheHTTPSHandler(t *testing.T, authority PublicTCPAuthority, host *string, listed *atomic.Bool) {
 	match, _ := browserTestMatch()
-	clientTLS, serverTLS, _, _, _ := task24Certificates(t, match.Host)
+	clientTLS, serverTLS, _, _, _ := httpCertificates(t, match.Host)
 	clientTLS.ServerName = match.Host
 	raw, err := net.Listen("tcp", "127.0.0.1:0")
 	if err != nil {
@@ -546,7 +546,7 @@ func testListedNameReachesTheHTTPSHandler(t *testing.T, authority PublicTCPAutho
 // for that name and answers the branded 404 itself; the HTTPS handler is never reached.
 func TestSharedTLSUnknownNameCompletesTLSWithNotFoundPageOnly(t *testing.T) {
 	match, _ := browserTestMatch()
-	clientTLS, serverTLS, _, _, _ := task24Certificates(t, match.Host)
+	clientTLS, serverTLS, _, _, _ := httpCertificates(t, match.Host)
 	clientTLS.ServerName = match.Host
 	raw, err := net.Listen("tcp", "127.0.0.1:0")
 	if err != nil {
@@ -583,7 +583,7 @@ func TestSharedTLSUnknownNameCompletesTLSWithNotFoundPageOnly(t *testing.T) {
 // switch-account link, and a signed-out page load starts sign-in like any name behind it.
 func TestSharedTLSUnknownNameIsTheDeniedPage(t *testing.T) {
 	match, _ := browserTestMatch()
-	clientTLS, serverTLS, _, _, _ := task24Certificates(t, match.Host)
+	clientTLS, serverTLS, _, _, _ := httpCertificates(t, match.Host)
 	clientTLS.ServerName = match.Host
 	raw, err := net.Listen("tcp", "127.0.0.1:0")
 	if err != nil {
@@ -662,7 +662,7 @@ func TestSharedTLSNameAdmittedAfterTakeoverIsServedNotAnswered404(t *testing.T) 
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			match, _ := browserTestMatch()
-			clientTLS, serverTLS, _, _, _ := task24Certificates(t, match.Host)
+			clientTLS, serverTLS, _, _, _ := httpCertificates(t, match.Host)
 			clientTLS.ServerName = match.Host
 			raw, err := net.Listen("tcp", "127.0.0.1:0")
 			if err != nil {
@@ -724,7 +724,7 @@ func (a *lateDecisionAuthority) ResolveDecision(_ context.Context, d connectorpr
 // (restricted routes only): the held name must be re-authorized the same way.
 func TestSharedTLSPublicLeaseDecisionAfterTakeoverIsServed(t *testing.T) {
 	match, _ := browserTestMatch()
-	clientTLS, serverTLS, _, _, _ := task24Certificates(t, match.Host)
+	clientTLS, serverTLS, _, _, _ := httpCertificates(t, match.Host)
 	clientTLS.ServerName = match.Host
 	raw, err := net.Listen("tcp", "127.0.0.1:0")
 	if err != nil {
@@ -784,7 +784,7 @@ func TestSharedTLSCarrierTunnelNameIsServedHere(t *testing.T) {
 	const host = "eu-alpha.runtime.test"
 	for _, tunnel := range []string{host, ""} {
 		t.Run("tunnel="+tunnel, func(t *testing.T) {
-			clientTLS, serverTLS, _, _, _ := task24Certificates(t, host)
+			clientTLS, serverTLS, _, _, _ := httpCertificates(t, host)
 			clientTLS.ServerName = host
 			raw, err := net.Listen("tcp", "127.0.0.1:0")
 			if err != nil {
@@ -834,7 +834,7 @@ func TestSharedTLSCarrierTunnelNameIsServedHere(t *testing.T) {
 // or without asking, the connection is an ordinary visitor's.
 func TestSharedTLSPassesTheRelayOnUnopened(t *testing.T) {
 	const name = "relay.test"
-	clientTLS, relayTLS, _, _, _ := task24Certificates(t, name)
+	clientTLS, relayTLS, _, _, _ := httpCertificates(t, name)
 	for _, c := range []struct {
 		protocol string
 		relay    bool

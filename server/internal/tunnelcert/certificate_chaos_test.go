@@ -15,7 +15,7 @@ import (
 	"time"
 )
 
-func TestTRK35CertificateReplacementFailuresPreserveOldActiveUntilRetry(t *testing.T) {
+func TestFaultCertificateReplacementFailuresPreserveOldActiveUntilRetry(t *testing.T) {
 	for _, test := range []struct {
 		name string
 		fail string
@@ -28,7 +28,7 @@ func TestTRK35CertificateReplacementFailuresPreserveOldActiveUntilRetry(t *testi
 		t.Run(test.name, func(t *testing.T) {
 			now := time.Date(2026, 8, 31, 12, 0, 0, 0, time.UTC)
 			issuer := &testIssuer{bundle: testBundle(t, []string{"app.example.test"}, now, 24*time.Hour)}
-			coordinator, store, distributor, _ := coordinatorForTest(t, issuer)
+			coordinator, store, distributor := coordinatorForTest(t, issuer)
 			domain := testDomain("app.example.test", StrategyDelegatedDNS01)
 			first, err := coordinator.Ensure(context.Background(), domain)
 			if err != nil {
@@ -67,7 +67,7 @@ func TestTRK35CertificateReplacementFailuresPreserveOldActiveUntilRetry(t *testi
 	}
 }
 
-type trk35CleanupDistributor struct {
+type faultCleanupDistributor struct {
 	*MemoryDistributor
 	mu          sync.Mutex
 	failRetire  bool
@@ -75,11 +75,11 @@ type trk35CleanupDistributor struct {
 	pending     map[string]StoredCertificate
 }
 
-func newTRK35CleanupDistributor() *trk35CleanupDistributor {
-	return &trk35CleanupDistributor{MemoryDistributor: newMemoryDistributor(), pending: make(map[string]StoredCertificate)}
+func newFaultCleanupDistributor() *faultCleanupDistributor {
+	return &faultCleanupDistributor{MemoryDistributor: newMemoryDistributor(), pending: make(map[string]StoredCertificate)}
 }
 
-func (d *trk35CleanupDistributor) RetireCertificate(_ context.Context, certificate StoredCertificate) error {
+func (d *faultCleanupDistributor) RetireCertificate(_ context.Context, certificate StoredCertificate) error {
 	d.mu.Lock()
 	defer d.mu.Unlock()
 	d.retireCalls++
@@ -91,7 +91,7 @@ func (d *trk35CleanupDistributor) RetireCertificate(_ context.Context, certifica
 	return nil
 }
 
-func (d *trk35CleanupDistributor) ReconcileCertificateDistributionCleanup(ctx context.Context, limit int) (int, error) {
+func (d *faultCleanupDistributor) ReconcileCertificateDistributionCleanup(ctx context.Context, limit int) (int, error) {
 	if limit < 1 {
 		return 0, ErrInvalid
 	}
@@ -122,11 +122,11 @@ func (d *trk35CleanupDistributor) ReconcileCertificateDistributionCleanup(ctx co
 	return cleaned, joined
 }
 
-func TestTRK35CertificateCleanupRetriesAfterReplacementAndKeepsNewActive(t *testing.T) {
+func TestFaultCertificateCleanupRetriesAfterReplacementAndKeepsNewActive(t *testing.T) {
 	now := time.Date(2026, 8, 31, 12, 0, 0, 0, time.UTC)
 	issuer := &testIssuer{bundle: testBundle(t, []string{"app.example.test"}, now, 24*time.Hour)}
-	coordinator, store, _, _ := coordinatorForTest(t, issuer)
-	distributor := newTRK35CleanupDistributor()
+	coordinator, store, _ := coordinatorForTest(t, issuer)
+	distributor := newFaultCleanupDistributor()
 	coordinator.config.Distributor = distributor
 	domain := testDomain("app.example.test", StrategyDelegatedDNS01)
 	first, err := coordinator.Ensure(context.Background(), domain)
@@ -171,10 +171,10 @@ func TestTRK35CertificateCleanupRetriesAfterReplacementAndKeepsNewActive(t *test
 	}
 }
 
-func TestTRK35CertificateRevocationEdgeFailureLeavesDurableRetryMarker(t *testing.T) {
+func TestFaultCertificateRevocationEdgeFailureLeavesDurableRetryMarker(t *testing.T) {
 	now := time.Date(2026, 8, 31, 12, 0, 0, 0, time.UTC)
 	issuer := &revokingTestIssuer{testIssuer: testIssuer{bundle: testBundle(t, []string{"app.example.test"}, now, 24*time.Hour)}}
-	coordinator, baseStore, distributor, _ := coordinatorForTest(t, &issuer.testIssuer)
+	coordinator, baseStore, distributor := coordinatorForTest(t, &issuer.testIssuer)
 	coordinator.config.Issuer = issuer
 	result, err := coordinator.Ensure(context.Background(), testDomain("app.example.test", StrategyDelegatedDNS01))
 	if err != nil {
@@ -201,11 +201,11 @@ func TestTRK35CertificateRevocationEdgeFailureLeavesDurableRetryMarker(t *testin
 	}
 }
 
-func TestTRK35DistributionHubReplayStateStaysIdempotent(t *testing.T) {
+func TestFaultDistributionHubReplayStateStaysIdempotent(t *testing.T) {
 	now := time.Date(2026, 8, 31, 15, 0, 0, 0, time.UTC)
-	identity := DistributionNodeIdentity{NodeID: "edge_trk35", ProcessEpoch: "epoch_trk35_001"}
+	identity := DistributionNodeIdentity{NodeID: "edge_fault", ProcessEpoch: "epoch_fault_001"}
 	hub, err := NewDistributionHub(DistributionHubConfig{Store: newMemoryDistributionActionStore(), Keys: testSecretSource{value: bytes.Repeat([]byte{7}, 32)}, KeyReference: "distribution-test",
-		Credential: []byte("distribution-credential-trk35-012345678901234567890123456789"),
+		Credential: []byte("distribution-credential-fault-012345678901234567890123456789"),
 		Now:        func() time.Time { return now },
 		Identity: DistributionNodeIdentityResolverFunc(func(context.Context, *http.Request) (DistributionNodeIdentity, error) {
 			return identity, nil
@@ -214,7 +214,7 @@ func TestTRK35DistributionHubReplayStateStaysIdempotent(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	requests := []DistributionRequest{trk35DistributionRequest(1, now, identity), trk35DistributionRequest(2, now, identity)}
+	requests := []DistributionRequest{faultDistributionRequest(1, now, identity), faultDistributionRequest(2, now, identity)}
 	messages := make([]DistributionMessage, 0, len(requests))
 	for _, request := range requests {
 		message, err := hub.enqueue(context.Background(), "stage", request)
@@ -226,18 +226,18 @@ func TestTRK35DistributionHubReplayStateStaysIdempotent(t *testing.T) {
 
 	// A mismatched transcript is rejected without consuming the pending entry,
 	// while an exact ACK is idempotent even after the entry moves to replay state.
-	wrong := trk35DistributionAck(messages[0])
+	wrong := faultDistributionAck(messages[0])
 	wrong.Fingerprint = strings.Repeat("A", len(messages[0].Fingerprint))
-	if status := trk35HandleDistributionAck(t, hub, identity, wrong); status != http.StatusConflict {
+	if status := faultHandleDistributionAck(t, hub, identity, wrong); status != http.StatusConflict {
 		t.Fatalf("mismatched ACK status = %d, want %d", status, http.StatusConflict)
 	}
-	if status := trk35HandleDistributionAck(t, hub, identity, trk35DistributionAck(messages[0])); status != http.StatusNoContent {
+	if status := faultHandleDistributionAck(t, hub, identity, faultDistributionAck(messages[0])); status != http.StatusNoContent {
 		t.Fatalf("first ACK status = %d, want %d", status, http.StatusNoContent)
 	}
-	if status := trk35HandleDistributionAck(t, hub, identity, trk35DistributionAck(messages[0])); status != http.StatusNoContent {
+	if status := faultHandleDistributionAck(t, hub, identity, faultDistributionAck(messages[0])); status != http.StatusNoContent {
 		t.Fatalf("duplicate ACK status = %d, want %d", status, http.StatusNoContent)
 	}
-	if status := trk35HandleDistributionAck(t, hub, identity, trk35DistributionAck(messages[1])); status != http.StatusNoContent {
+	if status := faultHandleDistributionAck(t, hub, identity, faultDistributionAck(messages[1])); status != http.StatusNoContent {
 		t.Fatalf("second ACK status = %d, want %d", status, http.StatusNoContent)
 	}
 
@@ -245,12 +245,12 @@ func TestTRK35DistributionHubReplayStateStaysIdempotent(t *testing.T) {
 	// ledger must stay bounded even when successful completions outnumber the
 	// configured pending capacity by an order of magnitude.
 	for index := 4; index < 32; index++ {
-		request := trk35DistributionRequest(index, now, identity)
+		request := faultDistributionRequest(index, now, identity)
 		message, err := hub.enqueue(context.Background(), "stage", request)
 		if err != nil {
 			t.Fatalf("refill %d: %v", index, err)
 		}
-		if status := trk35HandleDistributionAck(t, hub, identity, trk35DistributionAck(message)); status != http.StatusNoContent {
+		if status := faultHandleDistributionAck(t, hub, identity, faultDistributionAck(message)); status != http.StatusNoContent {
 			t.Fatalf("refill ACK %d status = %d", index, status)
 		}
 	}
@@ -259,10 +259,10 @@ func TestTRK35DistributionHubReplayStateStaysIdempotent(t *testing.T) {
 	}
 }
 
-func trk35DistributionRequest(index int, now time.Time, identity DistributionNodeIdentity) DistributionRequest {
+func faultDistributionRequest(index int, now time.Time, identity DistributionNodeIdentity) DistributionRequest {
 	return DistributionRequest{
 		Certificate: StoredCertificate{
-			ID: fmt.Sprintf("certificate_trk35_%03d", index), AccountID: "account_trk35", TunnelID: "tunnel_trk35", DomainID: "domain_trk35", Hostname: "tunnel.example.test",
+			ID: fmt.Sprintf("certificate_fault_%03d", index), AccountID: "account_fault", TunnelID: "tunnel_fault", DomainID: "domain_fault", Hostname: "tunnel.example.test",
 			DomainGeneration: 1, CertificateGeneration: uint64(index), Fingerprint: [32]byte{byte(index)}, Issuer: "test", NotBefore: now.Add(-time.Minute), ExpiresAt: now.Add(time.Hour),
 		},
 		Bundle: CertificateBundle{CertificatePEM: []byte("certificate-secret"), PrivateKeyPEM: []byte("private-key-secret")},
@@ -270,7 +270,7 @@ func trk35DistributionRequest(index int, now time.Time, identity DistributionNod
 	}
 }
 
-func trk35DistributionAck(message DistributionMessage) distributionAck {
+func faultDistributionAck(message DistributionMessage) distributionAck {
 	return distributionAck{
 		Version: message.Version, Action: message.Action, CertificateID: message.CertificateID,
 		AccountID: message.AccountID, TunnelID: message.TunnelID, DomainID: message.DomainID,
@@ -281,7 +281,7 @@ func trk35DistributionAck(message DistributionMessage) distributionAck {
 	}
 }
 
-func trk35HandleDistributionAck(t *testing.T, hub *DistributionHub, identity DistributionNodeIdentity, ack distributionAck) int {
+func faultHandleDistributionAck(t *testing.T, hub *DistributionHub, identity DistributionNodeIdentity, ack distributionAck) int {
 	t.Helper()
 	body, err := json.Marshal(ack)
 	if err != nil {
