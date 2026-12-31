@@ -1,4 +1,4 @@
-import { expect, test } from "bun:test"
+import { afterEach, expect, test } from "bun:test"
 import {
   displayRequestFiles,
   inboxFrom,
@@ -8,6 +8,7 @@ import {
   pickHost,
   sendForLater,
   sendInboxFile,
+  sendInboxFileToPhone,
   sharedTooLarge,
   shareNewFiles,
   storedNames,
@@ -545,4 +546,29 @@ test("a team's machine carries files for the team's computers and teammates', no
   expect(teamMachineCarries({ owner_account: "mate" }, "me")).toBe(true)
   expect(teamMachineCarries({ owner_account: "me" }, "me")).toBe(false)
   expect(teamMachineCarries({}, "me")).toBe(false)
+})
+
+const real = { fetch: globalThis.fetch, window: globalThis.window }
+afterEach(() => void Object.assign(globalThis, real))
+
+test("leaving the page asks while a machine copies a file for a phone, and no longer", async () => {
+  const page = new EventTarget()
+  const asks = () => !page.dispatchEvent(new Event("beforeunload", { cancelable: true }))
+  const asked: boolean[] = []
+  let fails = false
+  globalThis.window = page as never
+  globalThis.fetch = (() => {
+    asked.push(asks())
+    if (fails) return Promise.reject(new Error("offline"))
+    return Promise.resolve(Response.json({ data: { delivery_id: "dlv_1", machine_id: "mach_1", copying: asked.length === 1 } }))
+  }) as unknown as typeof fetch
+  await sendInboxFileToPhone("mach_1", "file_1", "app_1", "personal")
+  expect(asked).toEqual([true, true])
+  expect(asks()).toBe(false)
+  fails = true
+  await sendInboxFileToPhone("mach_1", "file_1", "app_1", "personal").then(
+    () => expect.unreachable(),
+    () => {},
+  )
+  expect(asks()).toBe(false)
 })

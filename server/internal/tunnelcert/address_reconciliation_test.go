@@ -7,6 +7,7 @@ import (
 	"math"
 	"net"
 	"os"
+	"slices"
 	"sort"
 	"strings"
 	"testing"
@@ -107,25 +108,25 @@ func TestDesiredAddressPublicationValidationAndRecordMatching(t *testing.T) {
 	}
 }
 
-func TestDesiredAddressPublicationCapsAtSixteenAddressesOfAKind(t *testing.T) {
+func TestDesiredAddressPublicationCapsTheAddressesOfAKind(t *testing.T) {
 	now := time.Now()
 	desired := DesiredAddressPublication{Owner: "tunnel_1", Hostname: "*.example.test", ResourceGeneration: 1, ReadinessVersion: "ready-v1", ObservedAt: now, ValidUntil: now.Add(time.Minute)}
-	for i := range 16 {
+	for i := range MaxDesiredAddressRecords {
 		desired.Addresses = append(desired.Addresses, fmt.Sprintf("8.8.8.%d", i+1))
 	}
-	if _, addresses, err := validateDesiredAddressPublication(desired); err != nil || len(addresses) != 16 {
-		t.Fatalf("16 addresses: %d %v", len(addresses), err)
+	if _, addresses, err := validateDesiredAddressPublication(desired); err != nil || len(addresses) != MaxDesiredAddressRecords {
+		t.Fatalf("a full set of IPv4: %d %v", len(addresses), err)
 	}
 	desired.IPv6ReachabilityVerified = true
-	for i := range 16 {
+	for i := range MaxDesiredAddressRecords {
 		desired.Addresses = append(desired.Addresses, fmt.Sprintf("2606:4700::%d", i+1))
 	}
-	if _, addresses, err := validateDesiredAddressPublication(desired); err != nil || len(addresses) != 32 {
-		t.Fatalf("16 of each kind: %d %v", len(addresses), err)
+	if _, addresses, err := validateDesiredAddressPublication(desired); err != nil || len(addresses) != 2*MaxDesiredAddressRecords {
+		t.Fatalf("a full set of each kind: %d %v", len(addresses), err)
 	}
-	desired.Addresses = append(desired.Addresses, "8.8.8.17")
+	desired.Addresses = append(desired.Addresses, fmt.Sprintf("8.8.8.%d", MaxDesiredAddressRecords+1))
 	if _, _, err := validateDesiredAddressPublication(desired); !errors.Is(err, ErrInvalid) {
-		t.Fatalf("17 IPv4 addresses: %v", err)
+		t.Fatalf("one IPv4 address too many: %v", err)
 	}
 }
 
@@ -533,7 +534,7 @@ func TestAddressPublishWritesEveryAddressWithoutWaitingForResolverOnPostgres(t *
 	}
 }
 
-// A full set (nine addresses here: eight edges and a v6 one) is written, then replaced address by address, within one Publish.
+// Nine addresses are written, then replaced address by address, each within one Publish.
 func TestAddressPublishWritesNineAddressesOnPostgres(t *testing.T) {
 	dsn := strings.TrimSpace(os.Getenv("PAPERBOAT_TEST_DATABASE_DSN"))
 	if dsn == "" {
@@ -693,7 +694,7 @@ func providerAddresses(provider *fakeAddressProvider) []string {
 
 func reconcilePass(t *testing.T, reconciler *AddressReconciler, desired DesiredAddressPublication) {
 	t.Helper()
-	if err := reconciler.Reconcile(context.Background(), desired); !isAddressErrorKind(err, AddressPublicationPending) {
+	if err := reconciler.reconcile(context.Background(), desired, false, &addressFailures{writes: map[string]bool{}}); !isAddressErrorKind(err, AddressPublicationPending) {
 		t.Fatalf("a changing pass must end pending on readback: %v", err)
 	}
 }
@@ -731,5 +732,62 @@ func TestReconcileNeverLeavesTheProviderEmptyWhileAnAddressIsMissing(t *testing.
 	}
 	if got := providerAddresses(provider); strings.Join(got, ",") != "1.1.1.1" || provider.creates != 1 || provider.deletes != 2 {
 		t.Fatalf("final records %v creates=%d deletes=%d", got, provider.creates, provider.deletes)
+	}
+}
+
+// refusingAddressProvider refuses one address and notes how many dead ones were left at each creation.
+type refusingAddressProvider struct {
+	fakeAddressProvider
+	refused string
+	dead    []int
+}
+
+func (p *refusingAddressProvider) CreateAddressRecord(ctx context.Context, record AddressRecord, verified bool) (AddressRecord, error) {
+	dead := 0
+	for _, r := range p.records {
+		if r.Generation == 1 {
+			dead++
+		}
+	}
+	p.dead = append(p.dead, dead)
+	if record.Address == p.refused {
+		return AddressRecord{}, addressErrorWithCauses(AddressPublicationPending, "refused", 400)
+	}
+	return p.fakeAddressProvider.CreateAddressRecord(ctx, record, verified)
+}
+
+// A full set of both kinds is replaced in one run: the dead ones go as soon as one address of their kind is there, and one address
+// the provider refuses stops neither that nor the others.
+func TestAFullSetIsReplacedAlthoughOneAddressIsRefused(t *testing.T) {
+	var old, now []string
+	for i := range MaxDesiredAddressRecords {
+		old = append(old, fmt.Sprintf("8.8.8.%d", i+1), fmt.Sprintf("2606:4700::%d", i+1))
+		now = append(now, fmt.Sprintf("1.1.1.%d", i+1), fmt.Sprintf("2620:fe::%d", i+1))
+	}
+	reconciler, seeded, desired := replacementFixture(t, old...)
+	provider := &refusingAddressProvider{fakeAddressProvider: *seeded, refused: "1.1.1.5"}
+	reconciler.provider = provider
+	desired.IPv6ReachabilityVerified = true
+	// The first publication makes generation 1, which the seeded records are of; this one is the second.
+	desired.Addresses = old
+	if err := reconciler.Publish(context.Background(), desired); err != nil {
+		t.Fatal(err)
+	}
+	desired.Addresses, desired.ReadinessVersion, desired.ObservedAt = now, "ready_2", desired.ObservedAt.Add(time.Second)
+	if err := reconciler.Reconcile(context.Background(), desired); err == nil || WaitingForDNS(err) {
+		t.Fatalf("the refused address was not reported: %v", err)
+	}
+	want := slices.DeleteFunc(slices.Clone(now), func(address string) bool { return address == provider.refused })
+	sort.Strings(want)
+	if got := providerAddresses(&provider.fakeAddressProvider); !slices.Equal(got, want) {
+		t.Fatalf("after one run %v, want %v", got, want)
+	}
+	if provider.dead[0] != 2*MaxDesiredAddressRecords || provider.dead[1] != MaxDesiredAddressRecords || provider.dead[2] != 0 {
+		t.Fatalf("dead addresses left at each creation: %v, want them gone after the first of each kind", provider.dead)
+	}
+	provider.refused = ""
+	desired.ObservedAt = desired.ObservedAt.Add(time.Second)
+	if err := reconciler.Reconcile(context.Background(), desired); !WaitingForDNS(err) || len(provider.records) != 2*MaxDesiredAddressRecords {
+		t.Fatalf("once it is accepted: %d records, %v", len(provider.records), err)
 	}
 }

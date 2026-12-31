@@ -146,11 +146,11 @@ func TestAPairWithoutTheEntryRegionKeepsItsPortsReachable(t *testing.T) {
 	}
 }
 
-// A region takes edgesPerRegion edges beside any number of nodes that run only a relay; one more edge is refused, in another region it is not.
-func TestAFullRegionRefusesOneMoreEdge(t *testing.T) {
+// A workspace takes edgesPerScope edges beside its nodes that run only a relay, all in one region if it likes; one more is refused.
+func TestAFullWorkspaceRefusesOneMoreEdge(t *testing.T) {
 	f := newPairFixture(t)
-	room := func(scope Scope, region string) error {
-		return f.store.InTx(f.ctx, func(ctx context.Context, tx *db.Tx) error { return regionHasRoom(findTx(ctx, tx), scope, region, "") })
+	room := func(scope Scope) error {
+		return f.store.InTx(f.ctx, func(ctx context.Context, tx *db.Tx) error { return hasRoom(findTx(ctx, tx), scope, "", "tunnel") })
 	}
 	server := func(name string, edge bool) string { // a node of the owner in own1 whose edge is switched on or off
 		id := "srv_" + name + f.stamp
@@ -158,53 +158,43 @@ func TestAFullRegionRefusesOneMoreEdge(t *testing.T) {
 		t.Cleanup(func() { _, _ = f.store.SQL().Exec(`DELETE FROM paperboat.selfhost_servers WHERE server_id=$1`, id) })
 		return id
 	}
-	for i := range edgesPerRegion {
+	for i := range 8 {
 		name := fmt.Sprintf("relay%d", i)
 		f.exec(`UPDATE paperboat.selfhost_installations SET capability='relay' WHERE id=$1`, f.own(name, "account", f.owner, f.node(name, f.own1, 0)))
 	}
 	off := server("off", false)
 	f.exec(`UPDATE paperboat.selfhost_installations SET server_id=$2 WHERE id=$1`, f.own("off", "account", f.owner, f.node("off", f.own1, 0)), off)
-	for i := range edgesPerRegion - 2 { // s1 and s1b are there
-		if err := room(f.personal, f.own1); err != nil {
-			t.Fatalf("node %d: %v", i+3, err)
+	for i := range edgesPerScope - 3 { // s1, s1b and s2 are there
+		if err := room(f.personal); err != nil {
+			t.Fatalf("node %d: %v", i+4, err)
 		}
 		name := fmt.Sprintf("full%d", i)
 		f.own(name, "account", f.owner, f.node(name, f.own1, 0))
 	}
-	want := "This region already has 8 edges, the most a region can have. Choose another region."
-	if err := room(f.personal, f.own1); !errors.Is(err, ErrLimit) || err.Error() != want {
-		t.Fatalf("a full region: %v", err)
+	full := fmt.Sprintf("This workspace already has %d edges", edgesPerScope)
+	want := full + ", the most it can have."
+	if err := room(f.personal); !errors.Is(err, ErrLimit) || err.Error() != want {
+		t.Fatalf("a full workspace: %v", err)
 	}
-	if _, _, err := f.service.CreateJoin(f.ctx, f.owner, f.personal, f.own1, "9", "Ninth", false); err != nil {
-		t.Fatalf("an install line, which may be for a relay: %v", err)
+	if join, _, err := f.service.CreateJoin(f.ctx, f.owner, f.personal, f.own1, "9", "Ninth", false); err != nil || join.Notice != full+". The new node will run a relay only." {
+		t.Fatalf("an install line for a full workspace: %q %v", join.Notice, err)
 	}
 	relayOnly := server("only", true)
 	f.exec(`UPDATE paperboat.selfhost_installations SET server_id=$2 WHERE id=$1`, "relay0_"+f.stamp, relayOnly)
 	if err := f.store.InTx(f.ctx, func(ctx context.Context, tx *db.Tx) error {
-		return regionHasRoom(findTx(ctx, tx), f.personal, f.own1, relayOnly)
+		return hasRoom(findTx(ctx, tx), f.personal, relayOnly, "tunnel")
 	}); err != nil {
 		t.Fatalf("a node that runs only a relay: %v", err)
 	}
 	on := true
 	if _, err := f.service.ChangeServer(f.ctx, f.owner, f.personal, off, ServerChange{Tunnels: &on}, false); !errors.Is(err, ErrLimit) {
-		t.Fatalf("an edge switched on in a full region: %v", err)
+		t.Fatalf("an edge switched on in a full workspace: %v", err)
 	}
 	f.exec(`UPDATE paperboat.control_tunnel_nodes SET state='retired',ready=false WHERE id=$1`, "full0_"+f.stamp)
 	if now, err := f.service.ChangeServer(f.ctx, f.owner, f.personal, off, ServerChange{Tunnels: &on}, false); err != nil || !now.Tunnels.On {
 		t.Fatalf("an edge switched on where one left: %+v %v", now.Tunnels, err)
 	}
-	if err := room(f.personal, f.own2); err != nil {
-		t.Fatalf("another region: %v", err)
-	}
-	if err := room(Scope{Kind: "account", ID: f.other}, f.own1); err != nil {
-		t.Fatalf("another account's region of the same name: %v", err)
-	}
-	for i := range edgesPerRegion {
-		name := fmt.Sprintf("managed%d", i)
-		id := f.own(name, "account", f.owner, f.node(name, f.rb, 0))
-		f.exec(`UPDATE paperboat.selfhost_installations SET scope_kind='global',scope_id='global' WHERE id=$1`, id)
-	}
-	if err := room(Scope{Kind: "global", ID: "global"}, f.rb); !errors.Is(err, ErrLimit) {
-		t.Fatalf("a full region of nodes for everyone: %v", err)
+	if err := room(Scope{Kind: "account", ID: f.other}); err != nil {
+		t.Fatalf("another account: %v", err)
 	}
 }

@@ -7,6 +7,7 @@ import { contentSize } from "@/lib/folder-upload"
 import { formatBytes } from "@/lib/format"
 import { vaultCrypto } from "@/lib/envvault/crypto"
 import { pipedInboxFile } from "@/lib/inbox-download"
+import { keepPage } from "@/lib/keep-page"
 import { inboxBasename, InboxUploadFailed, uploadToInbox } from "@/lib/terminal/inbox-upload"
 import type { InboxSend } from "@/lib/terminal/browser-terminal-wasm"
 import { clean } from "@/lib/terminal/details"
@@ -284,14 +285,19 @@ export const deleteInboxFile = (machineId: string, workspace: string, fileId: st
 
 /** Sends an Inbox file to one of the account's app machines: a machine keeps a copy until the app collects it. */
 export async function sendInboxFileToPhone(machineId: string, fileId: string, appId: string, workspace: string) {
-  // A large file on a slow disk: the machine answers after a while that it is still copying, and is asked again.
-  for (let delivery: string | undefined; ;) {
-    const answer = await post<Data<"/v1/machines/{machine_id}/inbox/{file_id}/send", "post">>(
-      `${filePath(machineId, fileId)}/send?${new URLSearchParams({ workspace })}`,
-      { app_id: appId, ...(delivery && { delivery_id: delivery }) },
-    )
-    if (!answer.copying) return
-    delivery = answer.delivery_id
+  const letGo = keepPage() // the send ends with the page until the copy is complete
+  try {
+    // A large file on a slow disk: the machine answers after a while that it is still copying, and is asked again.
+    for (let delivery: string | undefined; ;) {
+      const answer = await post<Data<"/v1/machines/{machine_id}/inbox/{file_id}/send", "post">>(
+        `${filePath(machineId, fileId)}/send?${new URLSearchParams({ workspace })}`,
+        { app_id: appId, ...(delivery && { delivery_id: delivery }) },
+      )
+      if (!answer.copying) return
+      delivery = answer.delivery_id
+    }
+  } finally {
+    letGo()
   }
 }
 

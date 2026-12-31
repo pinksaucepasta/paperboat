@@ -20118,6 +20118,8 @@ export interface components {
             failure?: string;
             /** @description The install command. Only in the answer that creates it. */
             command?: string;
+            /** @description What differs for this node, such as that it will run a relay only. Only in the answer that creates it. */
+            notice?: string;
             ports?: components["schemas"]["SelfhostServerPorts"];
         };
         SelfhostJoinCreate: {

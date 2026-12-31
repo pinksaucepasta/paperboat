@@ -168,7 +168,7 @@ func (a *memoryAddressAdmission) Reserve(ctx context.Context, count int) (contex
 	select {
 	case a.concurrent <- struct{}{}:
 	default:
-		return nil, nil, addressError(AddressPublicationPending, "provider concurrency unavailable")
+		return nil, nil, addressError(AddressPublicationPending, stepSlotDetail)
 	}
 	a.mu.Lock()
 	now := time.Now()
@@ -177,7 +177,7 @@ func (a *memoryAddressAdmission) Reserve(ctx context.Context, count int) (contex
 	if now.Before(a.blocked) || a.tokens < float64(count) {
 		a.mu.Unlock()
 		<-a.concurrent
-		return nil, nil, addressError(AddressPublicationPending, "provider step budget unavailable")
+		return nil, nil, addressError(AddressPublicationPending, stepBudgetDetail)
 	}
 	a.tokens -= float64(count)
 	a.mu.Unlock()
