@@ -91,8 +91,8 @@ def run_argv(argv, data, timeout, log=lambda text: None):
 class SshHost:
     def __init__(self, alias, options=(), claimed_as=None):
         """claimed_as: the golden machine this host was claimed as (fixtures/pool.golden_host). Without it nothing
-        destructive runs here; and a lane host cannot be addressed at all."""
-        guard.refuse_lane_alias(alias)
+        destructive runs here; and a live host cannot be addressed at all."""
+        guard.refuse_live_alias(alias)
         self.claimed_as, self.identity_confirmed = claimed_as, False
         self.alias = alias
         self.options = [*OPTIONS, *control_options(alias, options), *options]

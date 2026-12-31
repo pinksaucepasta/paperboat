@@ -102,7 +102,7 @@ fi
 gobin=$(bash "$HOME/pb-remote-test/$worktree/.pb-go-ensure.sh") || exit 1
 export PATH=$gobin:$PATH GOTOOLCHAIN=local
 if [ "$module" = prepush ]; then
-  # One cache for every lane's push checks, so they stay warm on a host.
+  # One cache for all push checks, so they stay warm on a host.
   export GOCACHE=$HOME/.cache/go-build-prepush
   cd "$HOME/pb-remote-test/$worktree"
   go version

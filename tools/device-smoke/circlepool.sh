@@ -166,7 +166,7 @@ start() {
 
 owner() { cat "$CLAIMS/$1" 2>/dev/null || true; }
 
-stop() { # machines stay up for the next lane; POOL_END=1 really ends one
+stop() { # machines stay up for the next job; POOL_END=1 really ends one
   if [ "${POOL_END:-}" != 1 ]; then release "$@"; return; fi
   local n rc=0 targets=("$@")
   [ $# -gt 0 ] || for n in $(up); do [ "$(owner "$n")" != "$OWNER" ] || targets+=("$n"); done

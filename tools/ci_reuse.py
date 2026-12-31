@@ -356,7 +356,7 @@ def record(repo, sha, run_id, keys, fetch=ci_gate.gh, run=git, second_jobs=(), r
         except subprocess.SubprocessError as error:
             failed.append(group)
             print(f"::warning::ci reuse: could not record {group}: {error}")
-    for group, (_, jobs) in GROUPS.items():  # why a group is not recorded, in the log (a silent miss cost a whole rerun, 2026-12-18)
+    for group, (_, jobs) in GROUPS.items():  # why a group is not recorded, in the log (a silent miss costs a whole rerun)
         if group not in green_groups(states) and any(j in states for j in jobs):
             print(f"ci reuse: {group} not recorded, not green: " + ", ".join(f"{j}={states.get(j, 'missing')}" for j in jobs if states.get(j) != "success")[:300])
     return recorded, failed

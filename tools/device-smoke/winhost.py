@@ -776,7 +776,7 @@ class WindowsDevice:
         undo = dict(action='remove', name=name, addr=list(addresses or []))
         try:
             self.ps('cut the network', script, action='add', name=name, **request)
-        except BaseException:  # a rule made before a later step failed (2026-11-19: the route) must not stay
+        except BaseException:  # a rule made before a later step failed (the route) must not stay
             self.ps('restore the network', script, **undo)
             raise
         scratch = self.temp_dir('pb-cut')
@@ -1183,7 +1183,7 @@ REAL_HOME_VERBS = {'install', 'pair', 'reset', 'uninstall', 'login', 'logout'}
 def refuse_real_home(arguments, env=None):
     """Refuse a local pb command that changes the setup of the account running the check, unless the caller said this
     host is the device under test (PB_SMOKE_ALLOW_REAL_HOME=1; smoke.sh and the container suites set it there).
-    2026-11-22: a check without a device reset the controller's own pb and wiped its ~/.config/paperboat."""
+    Without this a check with no device resets the controller's own pb and wipes its ~/.config/paperboat."""
     words = [str(a) for a in arguments]
     position = 0
     while position < len(words) and words[position].startswith('-'):

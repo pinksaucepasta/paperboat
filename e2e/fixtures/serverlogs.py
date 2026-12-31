@@ -16,10 +16,12 @@ import subprocess
 import time
 
 from e2e.core import verdict as V
+from e2e.core import config
 from e2e.fixtures import build
 
 TOOL = Path.home() / 'bin' / 'pb-rehearsal-ro'
-EDGES = ('eu-1', 'us-west-1', 'anvit')  # the EU, US and India nodes that serve the rehearsal, by the tool's names
+# the nodes that serve the rehearsal, by the tool's names
+EDGES = tuple(config.get_setting('rehearsal_edges', []))
 PAD = 15  # seconds either side of the cell: the window is [since - PAD, until + PAD], both ends inclusive
 
 _TS_ISO = re.compile(rb'(\d{4})-(\d{2})-(\d{2})[T ](\d{2}):(\d{2}):(\d{2})(?:\.\d+)?(Z|[+-]\d{2}:?\d{2})?')
@@ -140,6 +142,8 @@ def collect(t, directory, since, until, key=''):
         t.note('logs_not_collected' + key, said)
         return
     streams = [('server.log', ['server-logs', *window], None)]
+    if not EDGES:
+        t.note('logs_not_collected' + key, 'edge and relay logs: rehearsal_edges is not set in the development targets')
     for edge in EDGES:
         streams += [(f'edge-{edge}.log', ['edge-logs', edge, *window], None),
                     (f'relay-{edge}.log', ['edge-logs', edge, *window], {'RELAY': '1'})]

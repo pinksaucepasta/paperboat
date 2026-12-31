@@ -2,7 +2,7 @@ name: Test
 
 # macOS and Windows: build and test shared and cli on GitHub-hosted runners. Every Linux test runs on CircleCI (.circleci/config.yml); both call
 # the same steps, tools/ci-job.sh. The `CI` job at the end is the one check that says whether everything passed on a commit: these two jobs
-# and every CircleCI job (it waits for CircleCI's commit statuses, bounded by a timeout). Runs on every push to main, to a batch/** lane branch and to a ci/** branch
+# and every CircleCI job (it waits for CircleCI's commit statuses, bounded by a timeout). Runs on every push to main, to a batch/** branch and to a ci/** branch
 # and on dispatch (tools/ci-test.sh and tools/ci-shards.py dispatch it for a worktree's commit).
 # A push that changes only paths no test builds or runs (tools/ci_changes.py: marketing/, WHITEBOARD.md) skips the platform jobs, and `CI`
 # takes the verdict of the earlier run that tested the same code, plus CircleCI's `policy` and `gate` of this commit.
@@ -53,7 +53,7 @@ permissions:
 
 concurrency:
   # A group per run, so no push or dispatch preempts another (a shared group per ref replaces queued main
-  # runs before they start). A batch/** lane branch is the exception: only its newest push matters.
+  # runs before they start). A batch/** branch is the exception: only its newest push matters.
   group: ${{ github.workflow }}-${{ startsWith(github.ref, 'refs/heads/batch/') && github.ref || github.run_id }}
   cancel-in-progress: true
 

@@ -136,8 +136,7 @@ class Ending(Scripts):
         self.assertEqual(self.ledger(), [])
 
     def test_releasing_a_claim_frees_the_lock_and_leaves_the_runner_for_the_next_cell(self):
-        """A runner the run started serves cell after cell while its lease lasts: one cell's release never ends it (it
-        ended after one use, and its replacement queued behind lane CI for up to 36 minutes)."""
+        """A runner the run started serves cell after cell while its lease lasts: one cell's release never ends it."""
         self.script('circlepool', CIRCLE)
         names = pool.start_one('circlepool', 1, 1, log=lambda text: None)
         events = []
@@ -168,7 +167,7 @@ class CellsNeverStart(Scripts):
     def test_a_reservation_short_of_hosts_queues_and_starts_nothing(self):
         for name in ('linuxpool-1', 'linuxpool-2', 'linuxpool-3'):
             (self.world.locks / name).mkdir(parents=True, exist_ok=True)
-            (self.world.locks / name / 'owner').write_text('another lane\n')
+            (self.world.locks / name / 'owner').write_text('another job\n')
         test = meta.golden('G-12', title='t', platforms=(P.LINUX,), asserts=['a'], timeout=60,
                            breaks={'x': 'break x'})(lambda t: None).golden
         t = self.world.cell(test, P.LINUX)

@@ -114,10 +114,10 @@ class Collect(unittest.TestCase):
         self.assertEqual(self.asked, [(('server-logs',), False),
                                       (('edge-logs', 'eu-1'), False), (('edge-logs', 'eu-1'), True),
                                       (('edge-logs', 'us-west-1'), False), (('edge-logs', 'us-west-1'), True),
-                                      (('edge-logs', 'anvit'), False), (('edge-logs', 'anvit'), True),
+                                      (('edge-logs', 'edge1'), False), (('edge-logs', 'edge1'), True),
                                       (('tracker-events', 'glitchtip.example.test', '42', 'paperboat:v'), False)])
         self.assertEqual(sorted(path.name for path in self.directory.glob('*.log.gz')),
-                         ['edge-anvit.log.gz', 'edge-eu-1.log.gz', 'edge-us-west-1.log.gz', 'relay-anvit.log.gz',
+                         ['edge-edge1.log.gz', 'edge-eu-1.log.gz', 'edge-us-west-1.log.gz', 'relay-edge1.log.gz',
                           'relay-eu-1.log.gz', 'relay-us-west-1.log.gz', 'server.log.gz'])
         self.assertEqual(list(self.directory.glob('*.log')), [])
         for path in self.directory.glob('*.log.gz'):
@@ -132,7 +132,7 @@ class Collect(unittest.TestCase):
         self.t.note.assert_not_called()
 
     def test_every_way_of_not_reading_a_stream_is_said_and_the_others_are_still_read(self):
-        for failure, said in (((0, b'', b'host must be eu-1 or oracle\n'), 'host must be'),
+        for failure, said in (((0, b'', b'host must be eu-1 or us-west-1\n'), 'host must be'),
                               ((255, b'', b'connection lost\n'), 'exit 255'),
                               ((0, b'ssh: connect to host x port 22: Connection timed out\n', b''), 'timed out'),
                               (subprocess.TimeoutExpired('tool', 120), 'TimeoutExpired'),

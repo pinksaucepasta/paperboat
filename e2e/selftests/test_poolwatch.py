@@ -228,7 +228,7 @@ class Rounds(od.Scripts):
         self.assertAlmostEqual(pool.lease_left('circlepool-5'), 2700, delta=5)
 
     def test_another_lanes_host_is_not_counted_and_a_short_one_is_replaced_but_kept_for_shorter_cells(self):
-        self.note(1, 60, held_by='lane 7: build')  # held by another lane: not ours to count
+        self.note(1, 60, held_by='job 7: build')  # held by another job: not ours to count
         self.note(2, 3600 - 2000)  # 33 minutes left: a take still gives it, the longest cell (40 minutes) does not fit
         self.ours(2)
         starter = self.starter(2, longest=2400)
@@ -269,7 +269,7 @@ class Rounds(od.Scripts):
 
     def test_the_run_end_ends_every_runner_it_started_that_nobody_holds(self):
         self.note(5, 60)
-        self.note(6, 60, held_by='golden another lane took it')
+        self.note(6, 60, held_by='golden another job took it')
         self.ours(5, 6, 7)  # 7 is still queued: not up
         self.starter(0).end_all()
         calls = [call.split(' end=')[0] for call in self.calls()]

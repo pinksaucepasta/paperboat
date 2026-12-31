@@ -322,7 +322,7 @@ true
 '''
 
     def purge(self):
-        """Remove what an earlier, finished lane left on a runner nobody holds. Not how a user uninstalls."""
+        """Remove what an earlier, finished run left on a runner nobody holds. Not how a user uninstalls."""
         self.sh(self.PURGE, timeout=180).ok()
 
     def cleanup(self):

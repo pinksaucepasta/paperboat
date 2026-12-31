@@ -36,7 +36,7 @@ if WINDOWS:
     m.WIN = ssh_windows_target.Target()
 USER = os.environ.get('MAC_USER') or (m.WIN.user() if m.WIN else 'admin')
 TEAM = os.environ['TEAM']
-GATE_MAX = float(os.environ.get('GATE_MAX', '30'))  # setup bound: grant -> member's first working session (coordinator decision; the measured latency is recorded in the detail)
+GATE_MAX = float(os.environ.get('GATE_MAX', '30'))  # setup bound: grant -> member's first working session (the measured latency is recorded in the detail)
 
 PROLOGUE = (''.join('%s=%s; ' % (k, shlex.quote(v)) for k, v in (m.WIN.remote() if m.WIN else m.REMOTE).items()) + 'PB=/usr/local/bin/pb; A=%s; D=; for i in $(seq 1 60); do D=$(grep -o "Host \\*\\.[^ ]*" ~/.ssh/paperboat_config 2>/dev/null | head -1 | sed "s/Host \\*\\.//"); '
             '[ -n "$D" ] && break; sleep 2; done; N=$(tr A-Z a-z <<<"$A.$D"); H=%s@$N; PBW="--workspace %s"; ' % (ALIAS, USER, TEAM))
