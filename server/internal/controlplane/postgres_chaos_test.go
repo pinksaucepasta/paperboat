@@ -16,32 +16,32 @@ import (
 	"github.com/pinksaucepasta/paperboat/server/internal/db"
 )
 
-var trk35PostgresFixtureCounter atomic.Uint64
+var faultPostgresFixtureCounter atomic.Uint64
 
-// TestTRK35PostgresChaosTransactionRollbackAndConnectionRetry exercises the
+// TestFaultPostgresChaosTransactionRollbackAndConnectionRetry exercises the
 // durable operation/audit boundary against PostgreSQL. The first transaction
 // is intentionally rolled back; the second loses its live connection before
 // commit. Retrying the same operation and audit key must leave one coherent
 // operation, one audit event, and no partial row from either failed attempt.
-func TestTRK35PostgresChaosTransactionRollbackAndConnectionRetry(t *testing.T) {
-	database, fixture := newTRK35PostgresFixture(t)
+func TestFaultPostgresChaosTransactionRollbackAndConnectionRetry(t *testing.T) {
+	database, fixture := newFaultPostgresFixture(t)
 	ctx := context.Background()
 
-	requestHash := sha256.Sum256([]byte("trk35-request-" + fixture.suffix))
-	operationID := "op_trk35_" + fixture.suffix
-	idempotencyKey := "trk35-idem-" + fixture.suffix
-	correlationID := "corr_trk35_" + fixture.suffix
-	auditID := "aud_trk35_" + fixture.suffix
-	eventType := "trk35.transaction.committed"
+	requestHash := sha256.Sum256([]byte("fault-request-" + fixture.suffix))
+	operationID := "op_fault_" + fixture.suffix
+	idempotencyKey := "fault-idem-" + fixture.suffix
+	correlationID := "corr_fault_" + fixture.suffix
+	auditID := "aud_fault_" + fixture.suffix
+	eventType := "fault.transaction.committed"
 	resourceType := "tunnel"
 	resourceID := fixture.tunnelID
 
-	rollbackErr := errors.New("trk35 intentional transaction interruption")
+	rollbackErr := errors.New("fault intentional transaction interruption")
 	err := database.InTx(ctx, func(ctx context.Context, tx *db.Tx) error {
-		if err := trk35InsertOperation(ctx, tx, operationID, fixture.accountID, idempotencyKey, requestHash[:], resourceID, correlationID); err != nil {
+		if err := faultInsertOperation(ctx, tx, operationID, fixture.accountID, idempotencyKey, requestHash[:], resourceID, correlationID); err != nil {
 			return err
 		}
-		if err := trk35InsertAudit(ctx, tx, auditID, fixture.accountID, eventType, resourceType, resourceID, idempotencyKey, correlationID); err != nil {
+		if err := faultInsertAudit(ctx, tx, auditID, fixture.accountID, eventType, resourceType, resourceID, idempotencyKey, correlationID); err != nil {
 			return err
 		}
 		return rollbackErr
@@ -49,7 +49,7 @@ func TestTRK35PostgresChaosTransactionRollbackAndConnectionRetry(t *testing.T) {
 	if !errors.Is(err, rollbackErr) {
 		t.Fatalf("interrupted transaction error = %v, want %v", err, rollbackErr)
 	}
-	trk35AssertOperationAndAuditCount(t, database, operationID, auditID, 0, 0)
+	faultAssertOperationAndAuditCount(t, database, operationID, auditID, 0, 0)
 
 	// A closed pgx connection is the deterministic equivalent of a process or
 	// network failure during an in-flight commit. The server rolls back the
@@ -64,12 +64,12 @@ func TestTRK35PostgresChaosTransactionRollbackAndConnectionRetry(t *testing.T) {
 		conn.Release()
 		t.Fatal(err)
 	}
-	if err := trk35InsertOperationPGX(ctx, tx, operationID, fixture.accountID, idempotencyKey, requestHash[:], resourceID, correlationID); err != nil {
+	if err := faultInsertOperationPGX(ctx, tx, operationID, fixture.accountID, idempotencyKey, requestHash[:], resourceID, correlationID); err != nil {
 		_ = tx.Rollback(ctx)
 		conn.Release()
 		t.Fatal(err)
 	}
-	if err := trk35InsertAuditPGX(ctx, tx, auditID, fixture.accountID, eventType, resourceType, resourceID, idempotencyKey, correlationID); err != nil {
+	if err := faultInsertAuditPGX(ctx, tx, auditID, fixture.accountID, eventType, resourceType, resourceID, idempotencyKey, correlationID); err != nil {
 		_ = tx.Rollback(ctx)
 		conn.Release()
 		t.Fatal(err)
@@ -83,23 +83,23 @@ func TestTRK35PostgresChaosTransactionRollbackAndConnectionRetry(t *testing.T) {
 		t.Fatal("commit unexpectedly succeeded after the transaction connection was closed")
 	}
 	conn.Release()
-	trk35AssertOperationAndAuditCount(t, database, operationID, auditID, 0, 0)
+	faultAssertOperationAndAuditCount(t, database, operationID, auditID, 0, 0)
 
 	// The retry uses the production DB transaction wrapper and conflict-safe
 	// writes. Run it twice to model both a rolled-back attempt and an unknown
 	// commit outcome observed by the caller.
 	for attempt := 0; attempt < 2; attempt++ {
 		err := database.InTx(ctx, func(ctx context.Context, tx *db.Tx) error {
-			if err := trk35InsertOperationIdempotent(ctx, tx, operationID, fixture.accountID, idempotencyKey, requestHash[:], resourceID, correlationID); err != nil {
+			if err := faultInsertOperationIdempotent(ctx, tx, operationID, fixture.accountID, idempotencyKey, requestHash[:], resourceID, correlationID); err != nil {
 				return err
 			}
-			return trk35InsertAudit(ctx, tx, auditID, fixture.accountID, eventType, resourceType, resourceID, idempotencyKey, correlationID)
+			return faultInsertAudit(ctx, tx, auditID, fixture.accountID, eventType, resourceType, resourceID, idempotencyKey, correlationID)
 		})
 		if err != nil {
 			t.Fatalf("idempotent retry %d: %v", attempt+1, err)
 		}
 	}
-	trk35AssertOperationAndAuditCount(t, database, operationID, auditID, 1, 1)
+	faultAssertOperationAndAuditCount(t, database, operationID, auditID, 1, 1)
 
 	var storedCorrelation, auditCorrelation string
 	if err := database.SQL().QueryRowContext(ctx, `
@@ -118,11 +118,11 @@ WHERE o.id = $1`, operationID, eventType, resourceType, resourceID, idempotencyK
 	}
 }
 
-func newTRK35PostgresFixture(t *testing.T) (*db.DB, tunnelEdgeAcceptanceFixture) {
+func newFaultPostgresFixture(t *testing.T) (*db.DB, tunnelEdgeAcceptanceFixture) {
 	t.Helper()
 	dsn := strings.TrimSpace(os.Getenv("PAPERBOAT_TEST_DATABASE_DSN"))
 	if dsn == "" {
-		t.Skip("set PAPERBOAT_TEST_DATABASE_DSN to run TRK-35 PostgreSQL chaos acceptance")
+		t.Skip("set PAPERBOAT_TEST_DATABASE_DSN to run Fault PostgreSQL chaos acceptance")
 	}
 	if err := db.ValidateIsolatedTestDSN(dsn, os.Getenv("PAPERBOAT_DATABASE_DSN")); err != nil {
 		t.Fatal(err)
@@ -136,7 +136,7 @@ func newTRK35PostgresFixture(t *testing.T) (*db.DB, tunnelEdgeAcceptanceFixture)
 		_ = database.Close()
 		t.Fatal(err)
 	}
-	suffix := fmt.Sprintf("%d-%d", time.Now().UnixNano(), trk35PostgresFixtureCounter.Add(1))
+	suffix := fmt.Sprintf("%d-%d", time.Now().UnixNano(), faultPostgresFixtureCounter.Add(1))
 	now := time.Now().UTC().Truncate(time.Microsecond)
 	fixture := newTunnelEdgeAcceptanceFixture(suffix, now)
 	t.Cleanup(func() {
@@ -156,7 +156,7 @@ func newTRK35PostgresFixture(t *testing.T) (*db.DB, tunnelEdgeAcceptanceFixture)
 	return database, fixture
 }
 
-func trk35InsertOperation(ctx context.Context, tx *db.Tx, operationID, accountID, idempotencyKey string, requestHash []byte, resourceID, correlationID string) error {
+func faultInsertOperation(ctx context.Context, tx *db.Tx, operationID, accountID, idempotencyKey string, requestHash []byte, resourceID, correlationID string) error {
 	_, err := tx.Exec(ctx, `
 INSERT INTO operations
   (id, account_id, idempotency_key, request_hash, operation_type,
@@ -167,7 +167,7 @@ VALUES ($1,$2,$3,$4,'tunnel.route.reconcile','tunnel',$5,
 	return err
 }
 
-func trk35InsertOperationPGX(ctx context.Context, tx pgx.Tx, operationID, accountID, idempotencyKey string, requestHash []byte, resourceID, correlationID string) error {
+func faultInsertOperationPGX(ctx context.Context, tx pgx.Tx, operationID, accountID, idempotencyKey string, requestHash []byte, resourceID, correlationID string) error {
 	_, err := tx.Exec(ctx, `
 INSERT INTO operations
   (id, account_id, idempotency_key, request_hash, operation_type,
@@ -178,7 +178,7 @@ VALUES ($1,$2,$3,$4,'tunnel.route.reconcile','tunnel',$5,
 	return err
 }
 
-func trk35InsertOperationIdempotent(ctx context.Context, tx *db.Tx, operationID, accountID, idempotencyKey string, requestHash []byte, resourceID, correlationID string) error {
+func faultInsertOperationIdempotent(ctx context.Context, tx *db.Tx, operationID, accountID, idempotencyKey string, requestHash []byte, resourceID, correlationID string) error {
 	_, err := tx.Exec(ctx, `
 INSERT INTO operations
   (id, account_id, idempotency_key, request_hash, operation_type,
@@ -193,31 +193,31 @@ WHERE operations.id = EXCLUDED.id
 	return err
 }
 
-func trk35InsertAudit(ctx context.Context, tx *db.Tx, auditID, accountID, eventType, resourceType, resourceID, idempotencyKey, correlationID string) error {
+func faultInsertAudit(ctx context.Context, tx *db.Tx, auditID, accountID, eventType, resourceType, resourceID, idempotencyKey, correlationID string) error {
 	_, err := tx.Exec(ctx, `
 INSERT INTO audit_events
   (id, actor_user_id, actor_type, event_type, resource_type, resource_id,
    idempotency_key, metadata, created_at, account_id, actor_id, change_type,
    outcome, correlation_id)
-VALUES ($1,NULL,'system',$2,$3,$4,$5,'{}'::jsonb,now(),$6,'trk35','changed','changed',$7)
+VALUES ($1,NULL,'system',$2,$3,$4,$5,'{}'::jsonb,now(),$6,'fault','changed','changed',$7)
 ON CONFLICT (event_type,resource_type,resource_id,idempotency_key)
   WHERE idempotency_key IS NOT NULL DO NOTHING`, auditID, eventType, resourceType, resourceID, idempotencyKey, accountID, correlationID)
 	return err
 }
 
-func trk35InsertAuditPGX(ctx context.Context, tx pgx.Tx, auditID, accountID, eventType, resourceType, resourceID, idempotencyKey, correlationID string) error {
+func faultInsertAuditPGX(ctx context.Context, tx pgx.Tx, auditID, accountID, eventType, resourceType, resourceID, idempotencyKey, correlationID string) error {
 	_, err := tx.Exec(ctx, `
 INSERT INTO audit_events
   (id, actor_user_id, actor_type, event_type, resource_type, resource_id,
    idempotency_key, metadata, created_at, account_id, actor_id, change_type,
    outcome, correlation_id)
-VALUES ($1,NULL,'system',$2,$3,$4,$5,'{}'::jsonb,now(),$6,'trk35','changed','changed',$7)
+VALUES ($1,NULL,'system',$2,$3,$4,$5,'{}'::jsonb,now(),$6,'fault','changed','changed',$7)
 ON CONFLICT (event_type,resource_type,resource_id,idempotency_key)
   WHERE idempotency_key IS NOT NULL DO NOTHING`, auditID, eventType, resourceType, resourceID, idempotencyKey, accountID, correlationID)
 	return err
 }
 
-func trk35AssertOperationAndAuditCount(t *testing.T, database *db.DB, operationID, auditID string, wantOperations, wantAudits int) {
+func faultAssertOperationAndAuditCount(t *testing.T, database *db.DB, operationID, auditID string, wantOperations, wantAudits int) {
 	t.Helper()
 	ctx := context.Background()
 	var operations, audits int

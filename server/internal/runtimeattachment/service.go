@@ -584,8 +584,8 @@ func (s *Service) beginPull(ctx context.Context, edge carrierauth.LeaseEdgeIdent
 	return draining, endpoints.RecordEdgeServes(ctx, s.DB.Pool(), edge.NodeID, edge.ProcessEpoch, runtimewire.HasCapability(capabilities, runtimewire.CapabilityTunnelEndpoints))
 }
 
-// previousCarrierGrace bounds how long a carrier a worker handover replaced stays authorized next to the new one,
-// the edge's own bound for it (tunnel datacarrier supersededGrace): the old worker serves until the new one does.
+// previousCarrierGrace bounds how long a carrier a worker handover replaced stays authorized next to the new one:
+// the old worker serves until the new one does.
 const previousCarrierGrace = 30 * time.Second
 
 // TunnelChanges answers which tunnel routes assigned to the edge changed since its cursor. With nothing to report it is held

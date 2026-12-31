@@ -93,10 +93,10 @@ func NewService(resolver ResourceResolver, audit AuditSink, cfg Config) (*Servic
 }
 
 // IssueGrant validates the current identity and route before signing one
-// short-lived, audience-bound request grant. The caller must supply identity
-// fields already derived by IdentityVerifier; this method never accepts an
-// account, machine, or session override. The signed value is returned once and
-// is not persisted by this package.
+// short-lived, audience-bound request grant. The caller must supply the identity
+// that the machine proof established; this method never accepts an account,
+// machine, or session override. The signed value is returned once and is not
+// persisted by this package.
 func (s *Service) IssueGrant(ctx context.Context, identity Identity, edge EdgeIdentity, request Request) (string, error) {
 	if s == nil || s.resolver == nil || s.minter == nil || ctx == nil {
 		return "", fmt.Errorf("%w: grant issuer is unavailable", ErrIdentityUnavailable)
@@ -358,9 +358,8 @@ func (s *Service) record(ctx context.Context, record AuditRecord) error {
 
 // recordEdgeIdentityDenial records an edge authentication failure without
 // copying any request bytes or unverified route identifiers into the audit
-// stream. It is deliberately separate from recordIdentityDenial because edge
-// verification happens before the request is decoded and before a user
-// identity is trusted.
+// stream. Edge verification happens before the request is decoded and before a user identity
+// is trusted.
 func (s *Service) recordEdgeIdentityDenial(ctx context.Context) error {
 	return s.record(ctx, AuditRecord{
 		EventType: "private_access.edge_refused",

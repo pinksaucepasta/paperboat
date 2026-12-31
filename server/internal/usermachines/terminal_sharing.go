@@ -45,7 +45,7 @@ type SharedTerminalSharing struct {
 }
 
 // SharedTerminalSession is what the server knows of a terminal. Its title, current folder, foreground program and the
-// people attached are only the machine's to say, to the viewer itself (terminalDetailGrants).
+// people attached are only the machine's to say, to the viewer itself (TerminalDetailGrants).
 type SharedTerminalSession struct {
 	ID   string `json:"id"`
 	Name string `json:"name"`

@@ -222,7 +222,7 @@ type port struct {
 	use           string
 }
 
-// ports are all that `up` opens. The ports of public TCP and UDP tunnels come on top (tunnelPorts).
+// ports are all that `up` opens. The ports of public TCP and UDP tunnels come on top (checkDatabase).
 func (s *settings) ports() []port {
 	node, loopback := s.nodeListen(), "127.0.0.1"
 	list := []port{{"tcp", loopback, 8080, "server"}, {"tcp", loopback, 3100, "console"}, {"tcp", loopback, 3200, "admin panel"},

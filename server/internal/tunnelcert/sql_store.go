@@ -18,8 +18,6 @@ import (
 // from the database adapter.
 type SQLStore struct{ db *db.DB }
 
-var _ CertificateGenerationSource = (*SQLStore)(nil)
-
 func NewSQLStore(database *db.DB) (*SQLStore, error) {
 	if database == nil || database.Queries() == nil {
 		return nil, fmt.Errorf("%w: database is required", ErrInvalid)
@@ -514,29 +512,6 @@ func (l *SQLIssuanceLock) ReleaseGeneration(ctx context.Context, domainID, owner
 	}
 	_, err := l.db.Queries().ReleaseTunnelCertificateIssuanceLockGenerationV1(certificateContext(ctx), dbsqlc.ReleaseTunnelCertificateIssuanceLockGenerationV1Params{DomainID: domainID, OwnerID: owner, DomainGeneration: int64(generation)})
 	return err
-}
-
-type SQLOperationCompleter struct{ db *db.DB }
-
-func NewSQLOperationCompleter(database *db.DB) (*SQLOperationCompleter, error) {
-	if database == nil || database.Queries() == nil {
-		return nil, fmt.Errorf("%w: database is required", ErrInvalid)
-	}
-	return &SQLOperationCompleter{db: database}, nil
-}
-
-func (o *SQLOperationCompleter) CompleteDomainCreate(ctx context.Context, accountID, domainID string, generation uint64) error {
-	if o == nil || o.db == nil || !validIdentifier(accountID) || !validIdentifier(domainID) || generation == 0 {
-		return ErrInvalid
-	}
-	rows, err := o.db.Queries().CompleteTunnelDomainCreateAfterCertificateV1(ctx, dbsqlc.CompleteTunnelDomainCreateAfterCertificateV1Params{Now: sql.NullTime{Time: time.Now().UTC(), Valid: true}, AccountID: accountID, DomainID: sql.NullString{String: domainID, Valid: true}, CertificateGeneration: int64(generation)})
-	if err != nil {
-		return err
-	}
-	if rows == 0 {
-		return ErrCertificateNotReady
-	}
-	return nil
 }
 
 // EdgeCertificateTransport is implemented by the authenticated control

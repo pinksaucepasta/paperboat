@@ -91,7 +91,7 @@ type Request struct {
 	// HeldMachineID is the machine that keeps a stored send's sealed parts; "" where a bucket does.
 	HeldMachineID   string `json:"held_machine_id,omitempty"`
 	HeldMachineName string `json:"held_machine_name,omitempty"`
-	// Waiting is why a held send has not arrived (heldWaiting); "" when it is over.
+	// Waiting is why a held send has not arrived; "" when it is over.
 	Waiting                string `json:"waiting,omitempty"`
 	StoredUploaded         bool   `json:"stored_uploaded"`
 	RequestID              string `json:"request_id"`

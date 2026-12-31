@@ -179,7 +179,7 @@ type Page struct {
 	Active, Ended int
 }
 
-// ListState filters List: "" is every token, StateActive the live ones, StateEnded the revoked and expired.
+// State filters List: "" is every token, StateActive the live ones, StateEnded the revoked and expired.
 const (
 	StateActive = "active"
 	StateEnded  = "ended"

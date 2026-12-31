@@ -52,7 +52,7 @@ subnet it is on is unpublished.
 
 Only you can reach a new service until an access rule allows others. pb discover lists the hosts
 a machine sees.`,
-		Example: "  pb service publish homelab 3000 --name app\n  pb service publish homelab 8000 --name coolify --on nas\n  pb service publish homelab 192.168.1.20 --name nas --ports 22,80,443\n  pb service publish homelab 192.168.1.20 --name nas --scope machine\n  pb service publish homelab 192.168.1.0/24",
+		Example: "  pb service publish homelab 3000 --name app\n  pb service publish homelab 8000 --name lanapp --on nas\n  pb service publish homelab 192.168.1.20 --name nas --ports 22,80,443\n  pb service publish homelab 192.168.1.20 --name nas --scope machine\n  pb service publish homelab 192.168.1.0/24",
 		Args:    commandArgs(cobra.ExactArgs(2)), RunE: runServicePublish}
 	command.Flags().String("name", "", "the service name (a DNS label)")
 	command.Flags().String("ports", "", "ports of a LAN service, such as 22,80,8000-8100,53/udp; common ports found on the host are added")

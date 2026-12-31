@@ -372,7 +372,7 @@ func (s *Service) inspect(ctx context.Context, actor string, in EnrollRequest, o
 }
 
 func (s *Service) Enroll(ctx context.Context, actor string, in EnrollRequest, operator bool) ([]Installation, error) {
-	// Inspect, port checks, publish, the nameservers serving the record (nodeServedTimeout) and the claim.
+	// Inspect, port checks, publish, the nameservers serving the record (AuthoritativeServed) and the claim.
 	ctx, cancel := context.WithTimeout(ctx, 45*time.Second)
 	defer cancel()
 	n, e := s.inspect(ctx, actor, in, operator)

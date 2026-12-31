@@ -262,10 +262,6 @@ func (s *Service) Get(ctx context.Context, account string, scope workspace.Scope
 			if !found {
 				continue
 			}
-			// Legacy unmatched route rows stored route_<uuid> in resource_name; never expose a route id.
-			if r.Kind == "route" {
-				r.Name = ""
-			}
 			key := r.Kind + "\x00" + r.ID + "\x00" + r.RouteID + "\x00" + r.MachineID
 			index, ok := indexes[key]
 			if !ok {
@@ -330,7 +326,7 @@ var detailQuery = `WITH src AS MATERIALIZED (
 const usageFirstHour = `(date_trunc('hour',($2::timestamptz-interval '1 microsecond') AT TIME ZONE 'UTC') AT TIME ZONE 'UTC'+interval '1 hour')`
 const usageLastHour = `(date_trunc('hour',$3::timestamptz AT TIME ZONE 'UTC') AT TIME ZONE 'UTC')`
 
-// Day rows only when the series is by day (aggregateUsage: windows over 48 hours); a shorter window reads hour rows only.
+// Day rows only when the series is by day (Get: windows over 48 hours); a shorter window reads hour rows only.
 const usageDaySeries = `$3::timestamptz-$2::timestamptz>interval '48 hours'`
 const usageFirstDay = `(CASE WHEN ` + usageDaySeries + ` THEN date_trunc('day',($2::timestamptz-interval '1 microsecond') AT TIME ZONE 'UTC') AT TIME ZONE 'UTC'+interval '1 day' ELSE 'infinity'::timestamptz END)`
 const usageLastDay = `(CASE WHEN ` + usageDaySeries + ` THEN date_trunc('day',$3::timestamptz AT TIME ZONE 'UTC') AT TIME ZONE 'UTC' ELSE 'infinity'::timestamptz END)`

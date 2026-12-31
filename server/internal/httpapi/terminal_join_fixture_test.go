@@ -22,17 +22,17 @@ import (
 	"github.com/pinksaucepasta/paperboat/server/internal/usermachines"
 )
 
-// TestTask43ServeTerminalJoinLifecycle is an opt-in producer for the native
+// TestServeTerminalJoinLifecycle is an opt-in producer for the native
 // attachment fixture. It serves only the production runtime-observation
 // handler on an ephemeral loopback listener; coordination and credentials use
-// private files in PAPERBOAT_TASK43_DIR.
-func TestTask43ServeTerminalJoinLifecycle(t *testing.T) {
-	directory := strings.TrimSpace(os.Getenv("PAPERBOAT_TASK43_DIR"))
+// private files in PAPERBOAT_TEST_JOIN_DIR.
+func TestServeTerminalJoinLifecycle(t *testing.T) {
+	directory := strings.TrimSpace(os.Getenv("PAPERBOAT_TEST_JOIN_DIR"))
 	if directory == "" {
-		t.Skip("Task 43 terminal join fixture is opt-in")
+		t.Skip("the terminal join fixture is opt-in")
 	}
 	if !filepath.IsAbs(directory) {
-		t.Fatal("PAPERBOAT_TASK43_DIR must be absolute")
+		t.Fatal("PAPERBOAT_TEST_JOIN_DIR must be absolute")
 	}
 	dsn := strings.TrimSpace(os.Getenv("PAPERBOAT_TEST_DATABASE_DSN"))
 	if err := db.ValidateIsolatedTestDSN(dsn, os.Getenv("PAPERBOAT_DATABASE_DSN")); err != nil {
@@ -55,10 +55,10 @@ func TestTask43ServeTerminalJoinLifecycle(t *testing.T) {
 		t.Fatal(err)
 	}
 	suffix := strings.ReplaceAll(time.Now().UTC().Format("20060102150405.000000000"), ".", "")
-	owner, member := "task43_join_owner_"+suffix, "task43_join_member_"+suffix
-	teamID, machineID := "task43-join-team-"+suffix, "task43_join_machine_"+suffix
-	terminalID, accessID, environmentID := "task43_join_terminal_"+suffix, "task43_join_access_"+suffix, "task43_join_environment_"+suffix
-	clientID := "task43_join_client_" + suffix
+	owner, member := "join_owner_"+suffix, "join_member_"+suffix
+	teamID, machineID := "join-team-"+suffix, "join_machine_"+suffix
+	terminalID, accessID, environmentID := "join_terminal_"+suffix, "join_access_"+suffix, "join_environment_"+suffix
+	clientID := "join_client_" + suffix
 	defer func() {
 		clean, cleanCancel := context.WithTimeout(context.Background(), 10*time.Second)
 		defer cleanCancel()
@@ -105,7 +105,7 @@ func TestTask43ServeTerminalJoinLifecycle(t *testing.T) {
 		{`INSERT INTO paperboat.users(id,workos_subject,primary_email,status) SELECT x,x,x||'@invalid.test','active' FROM unnest($1::text[]) x`, []any{[]string{owner, member}}},
 		{`INSERT INTO paperboat.control_environments(id,workspace_id,owner_user_id) VALUES($1,$1,$2)`, []any{environmentID, owner}},
 		{`INSERT INTO paperboat.user_machines(id,user_id,environment_id,platform,architecture,workspace_root,state,seat_state,online,configured_capabilities,observed_capabilities) VALUES($1,$2,$3,'linux','amd64','/workspace','online','occupied',true,ARRAY['terminal_host'],ARRAY['terminal_host'])`, []any{machineID, owner, environmentID}},
-		{`INSERT INTO paperboat.user_machine_terminal_sessions(id,user_machine_id,name,owner_account,runtime_generation) VALUES($1,$2,'task43-join',$3,1)`, []any{terminalID, machineID, owner}},
+		{`INSERT INTO paperboat.user_machine_terminal_sessions(id,user_machine_id,name,owner_account,runtime_generation) VALUES($1,$2,'join',$3,1)`, []any{terminalID, machineID, owner}},
 	} {
 		if _, err := database.SQL().ExecContext(ctx, item.query, item.args...); err != nil {
 			t.Fatal(err)
@@ -113,14 +113,14 @@ func TestTask43ServeTerminalJoinLifecycle(t *testing.T) {
 	}
 	writer := audit.NewWriter(database)
 	teamService := teams.NewService(database)
-	state, err := teamService.Create(ctx, owner, teams.CreateRequest{TeamID: teamID, OperationID: "task43-create"})
+	state, err := teamService.Create(ctx, owner, teams.CreateRequest{TeamID: teamID, OperationID: "join-create"})
 	if err != nil {
 		t.Fatal(err)
 	}
 	if _, err := database.SQL().ExecContext(ctx, `INSERT INTO paperboat.team_members(team_id,account_id,membership_generation,role,active) VALUES($1,$2,1,'member',true)`, teamID, member); err != nil {
 		t.Fatal(err)
 	}
-	if _, err := teamService.GrantTerminalSession(ctx, owner, teamID, teams.TerminalSessionGrantRequest{OperationID: "task43-grant", ExpectedGeneration: state.Generation, TerminalSessionID: terminalID, RuntimeGeneration: 1, Audience: "all_members", Role: "viewer", Active: true}); err != nil {
+	if _, err := teamService.GrantTerminalSession(ctx, owner, teamID, teams.TerminalSessionGrantRequest{OperationID: "join-grant", ExpectedGeneration: state.Generation, TerminalSessionID: terminalID, RuntimeGeneration: 1, Audience: "all_members", Role: "viewer", Active: true}); err != nil {
 		t.Fatal(err)
 	}
 	decision, err := teamService.ResolveTerminalSession(ctx, member, terminalID)
@@ -135,8 +135,8 @@ func TestTask43ServeTerminalJoinLifecycle(t *testing.T) {
 		t.Fatal(err)
 	}
 	issuer := "http://127.0.0.1"
-	enrollment := controlplane.NewEnrollmentService(database, signer, writer, issuer, "task43-terminal-join-encryption-key")
-	grant, err := enrollment.Issue(ctx, owner, "task43-enroll", environmentID, 3*time.Minute)
+	enrollment := controlplane.NewEnrollmentService(database, signer, writer, issuer, "join-terminal-join-encryption-key")
+	grant, err := enrollment.Issue(ctx, owner, "join-enroll", environmentID, 3*time.Minute)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -173,10 +173,10 @@ func TestTask43ServeTerminalJoinLifecycle(t *testing.T) {
 	if err := os.Rename(temporary, final); err != nil {
 		t.Fatal(err)
 	}
-	waitTask43Marker(t, ctx, directory, "joined")
-	assertTask43JoinAudit(t, database, teamID, member, 1)
+	waitJoinMarker(t, ctx, directory, "joined")
+	assertJoinAudit(t, database, teamID, member, 1)
 	triggerTag := suffix[len(suffix)-12:]
-	functionName, triggerName := "reject_task43_join_"+triggerTag, "reject_task43_join_trigger_"+triggerTag
+	functionName, triggerName := "reject_join_"+triggerTag, "reject_join_trigger_"+triggerTag
 	if _, err := database.SQL().ExecContext(ctx, `CREATE FUNCTION paperboat.`+functionName+`() RETURNS trigger LANGUAGE plpgsql AS $$ BEGIN RAISE EXCEPTION 'intentional terminal join audit failure'; END $$`); err != nil {
 		t.Fatal(err)
 	}
@@ -190,15 +190,15 @@ func TestTask43ServeTerminalJoinLifecycle(t *testing.T) {
 	if err := os.WriteFile(filepath.Join(directory, "fail"), []byte{}, 0o600); err != nil {
 		t.Fatal(err)
 	}
-	waitTask43Marker(t, ctx, directory, "done")
-	assertTask43JoinAudit(t, database, teamID, member, 1)
+	waitJoinMarker(t, ctx, directory, "done")
+	assertJoinAudit(t, database, teamID, member, 1)
 	var leaked int
 	if err := database.SQL().QueryRowContext(ctx, `SELECT count(*) FROM paperboat.audit_events WHERE resource_id=$1 AND metadata::text ~* '(terminal_content|keystroke|replay_content|private_key|identity_token)'`, teamID).Scan(&leaked); err != nil || leaked != 0 {
 		t.Fatalf("sensitive audit metadata count=%d error=%v", leaked, err)
 	}
 }
 
-func waitTask43Marker(t *testing.T, ctx context.Context, directory, name string) {
+func waitJoinMarker(t *testing.T, ctx context.Context, directory, name string) {
 	t.Helper()
 	ticker := time.NewTicker(100 * time.Millisecond)
 	defer ticker.Stop()
@@ -217,7 +217,7 @@ func waitTask43Marker(t *testing.T, ctx context.Context, directory, name string)
 	}
 }
 
-func assertTask43JoinAudit(t *testing.T, database *db.DB, teamID, actor string, want int) {
+func assertJoinAudit(t *testing.T, database *db.DB, teamID, actor string, want int) {
 	t.Helper()
 	var count int
 	var gotActor string

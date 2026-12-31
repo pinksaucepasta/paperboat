@@ -23,11 +23,11 @@ import (
 	"time"
 )
 
-// TestTask365ServerIssuedTLSProcesses exercises SQL-issued, expiring authority
+// TestServerIssuedTLSProcesses exercises SQL-issued, expiring authority
 // with actual daemon/edge processes. The database and executables are supplied
 // by the remote coordinator; no local backend or database is launched.
-func TestTask365ServerIssuedTLSProcesses(t *testing.T) {
-	daemonBinary, serverBinary := os.Getenv("PAPERBOAT_TASK365_DAEMON_TEST_BINARY"), os.Getenv("PAPERBOAT_TASK365_SERVER_TEST_BINARY")
+func TestServerIssuedTLSProcesses(t *testing.T) {
+	daemonBinary, serverBinary := os.Getenv("PAPERBOAT_TEST_ISSUED_TLS_DAEMON_TEST_BINARY"), os.Getenv("PAPERBOAT_TEST_ISSUED_TLS_SERVER_TEST_BINARY")
 	if daemonBinary == "" || serverBinary == "" || os.Getenv("PAPERBOAT_TEST_DATABASE_DSN") == "" {
 		t.Skip("requires remote isolated database and built server/daemon test executables")
 	}
@@ -44,8 +44,8 @@ func TestTask365ServerIssuedTLSProcesses(t *testing.T) {
 	httpHost := "app-" + strings.SplitN(host, ".", 2)[0] + ".customer.test"
 	endpointBytes[15] ^= 1
 	secondHost := fmt.Sprintf("%08x-%04x-%04x-%04x-%012x.tunnels.example.test", endpointBytes[0:4], endpointBytes[4:6], endpointBytes[6:8], endpointBytes[8:10], endpointBytes[10:16])
-	clientTLS, serverTLS, ca, clientCert, clientKey := task24Certificates(t, host, httpHost)
-	secondClientTLS, secondServerTLS, _, _, _ := task24Certificates(t, secondHost)
+	clientTLS, serverTLS, ca, clientCert, clientKey := httpCertificates(t, host, httpHost)
+	secondClientTLS, secondServerTLS, _, _, _ := httpCertificates(t, secondHost)
 	secondClientTLS.ServerName = secondHost
 	clientTLS.ServerName = host
 	origin, err := tls.Listen("tcp", "127.0.0.1:0", serverTLS)
@@ -140,11 +140,11 @@ func TestTask365ServerIssuedTLSProcesses(t *testing.T) {
 			}
 		}
 	}()
-	fixtures := make([]task30EdgeFixture, 2)
+	fixtures := make([]gatewayEdgeFixture, 2)
 	edgeAuthority := make([]map[string]string, 2)
 	for i := range 2 {
 		prefix := filepath.Join(directory, fmt.Sprint(i))
-		fixtures[i] = task30EdgeFixture{AdditionalCarrierPath: prefix + "-second-carrier", DynamicAuthority: true, LifetimeSeconds: 90, Node: task30CarrierNode{NodeID: fmt.Sprintf("edge_tls_0%d", i), Epoch: fmt.Sprintf("epoch_tls_000%d", i), Domain: fmt.Sprintf("tls_region_%d", i)}, IP: fmt.Sprintf("127.0.0.%d", i+2), HTTPPort: httpPort, TCPPort: tcpPort, CA: string(ca), Cert: string(certPEM), Key: string(keyPEM), CarrierPath: prefix + "-carrier", AuthorityPath: prefix + "-authority", ReadyPath: prefix + "-ready", PublicTLSListenHost: fmt.Sprintf("127.0.0.%d", i+2), CarrierListenAddress: fmt.Sprintf("127.0.0.%d:0", i+2)}
+		fixtures[i] = gatewayEdgeFixture{AdditionalCarrierPath: prefix + "-second-carrier", DynamicAuthority: true, LifetimeSeconds: 90, Node: gatewayCarrierNode{NodeID: fmt.Sprintf("edge_tls_0%d", i), Epoch: fmt.Sprintf("epoch_tls_000%d", i), Domain: fmt.Sprintf("tls_region_%d", i)}, IP: fmt.Sprintf("127.0.0.%d", i+2), HTTPPort: httpPort, TCPPort: tcpPort, CA: string(ca), Cert: string(certPEM), Key: string(keyPEM), CarrierPath: prefix + "-carrier", AuthorityPath: prefix + "-authority", ReadyPath: prefix + "-ready", PublicTLSListenHost: fmt.Sprintf("127.0.0.%d", i+2), CarrierListenAddress: fmt.Sprintf("127.0.0.%d:0", i+2)}
 		edgeAuthority[i] = map[string]string{"node_id": fixtures[i].Node.NodeID, "epoch": fixtures[i].Node.Epoch, "path": fixtures[i].AuthorityPath}
 	}
 	authorityConfig := filepath.Join(directory, "sql-config")
@@ -154,21 +154,21 @@ func TestTask365ServerIssuedTLSProcesses(t *testing.T) {
 	for key, value := range markers {
 		config[key] = value
 	}
-	task30Write(t, authorityConfig, config)
-	start(serverBinary, "TestTask35LiveIngressAuthority", "PAPERBOAT_TASK35_AUTHORITY_CONFIG", authorityConfig)
+	gatewayWrite(t, authorityConfig, config)
+	start(serverBinary, "TestClusterLiveIngressAuthority", "PAPERBOAT_TEST_CLUSTER_AUTHORITY_CONFIG", authorityConfig)
 	var ready struct {
 		EdgeNodeIDs []string `json:"edge_node_ids"`
 		TLSRouteID  string   `json:"tls_route_id"`
 		TLSRouteIDs []string `json:"tls_route_ids"`
 	}
-	task30Read(t, ctx, markers["ready_path"], &ready)
+	gatewayRead(t, ctx, markers["ready_path"], &ready)
 	if len(ready.EdgeNodeIDs) != len(fixtures) || len(ready.TLSRouteIDs) != 2 {
 		t.Fatal("authority fixture omitted edge nodes")
 	}
 	for i := range fixtures {
 		fixtures[i].Node.NodeID = ready.EdgeNodeIDs[i]
 	}
-	var authorities task24Authority
+	var authorities httpAuthority
 	waitFor := func(check func() bool) {
 		t.Helper()
 		until := time.Now().Add(15 * time.Second)
@@ -187,25 +187,25 @@ func TestTask365ServerIssuedTLSProcesses(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	nodes := make([]task30CarrierNode, 2)
-	secondNodes := make([]task30CarrierNode, 2)
+	nodes := make([]gatewayCarrierNode, 2)
+	secondNodes := make([]gatewayCarrierNode, 2)
 	for i, f := range fixtures {
 		path := filepath.Join(directory, fmt.Sprintf("edge-%d", i))
-		task30Write(t, path, f)
-		start(self, "TestTask30EdgeProcess", "PAPERBOAT_TASK35C_EDGE", path)
-		task30Read(t, ctx, f.CarrierPath, &nodes[i])
-		task30Read(t, ctx, f.AdditionalCarrierPath, &secondNodes[i])
+		gatewayWrite(t, path, f)
+		start(self, "TestGatewayEdgeProcess", "PAPERBOAT_TEST_CLUSTER_EDGE", path)
+		gatewayRead(t, ctx, f.CarrierPath, &nodes[i])
+		gatewayRead(t, ctx, f.AdditionalCarrierPath, &secondNodes[i])
 	}
 	daemonAuthority := filepath.Join(directory, "daemon-authority")
 	secondDaemonAuthority := filepath.Join(directory, "second-daemon-authority")
 	merge := func() error {
-		var merged task24Authority
+		var merged httpAuthority
 		for i, f := range fixtures {
 			data, err := os.ReadFile(f.AuthorityPath)
 			if err != nil {
 				return err
 			}
-			var a task24Authority
+			var a httpAuthority
 			if err = json.Unmarshal(data, &a); err != nil {
 				return err
 			}
@@ -224,8 +224,8 @@ func TestTask365ServerIssuedTLSProcesses(t *testing.T) {
 		if err := os.Rename(daemonAuthority+".incoming", daemonAuthority); err != nil {
 			return err
 		}
-		filter := func(a task24Authority) task24Authority {
-			out := task24Authority{}
+		filter := func(a httpAuthority) httpAuthority {
+			out := httpAuthority{}
 			for _, d := range a.TLS {
 				if d.Binding.RouteID == ready.TLSRouteIDs[1] {
 					out.TLS = append(out.TLS, d)
@@ -266,15 +266,15 @@ func TestTask365ServerIssuedTLSProcesses(t *testing.T) {
 	defer func() { cancel(); <-mergeDone }()
 	descriptor := map[string]any{"Protocol": "http2", "CACert": string(ca), "ClientCert": string(clientCert), "ClientKey": string(clientKey), "OriginsPath": filepath.Join(directory, "origins"), "AuthorityPath": daemonAuthority, "ReadyPath": filepath.Join(directory, "daemon-ready"), "StopPath": filepath.Join(directory, "daemon-stop"), "Nodes": nodes, "DynamicAuthority": true, "FixtureTimeoutSeconds": 90, "HTTPOriginListenAddress": httpOriginAddress, "TLSOrigins": []map[string]string{{"RouteID": ready.TLSRouteIDs[0], "Hostname": host, "Address": origin.Addr().String()}}}
 	descriptorPath := filepath.Join(directory, "daemon")
-	task30Write(t, descriptorPath, descriptor)
-	start(daemonBinary, "TestTask24CrossRepositoryDaemon", "PAPERBOAT_TASK24_DESCRIPTOR", descriptorPath)
+	gatewayWrite(t, descriptorPath, descriptor)
+	start(daemonBinary, "TestCrossRepositoryHTTPDaemon", "PAPERBOAT_TEST_HTTP_DESCRIPTOR", descriptorPath)
 	secondDescriptor := map[string]any{"Protocol": "http2", "CACert": string(ca), "ClientCert": string(clientCert), "ClientKey": string(clientKey), "OriginsPath": filepath.Join(directory, "second-origins"), "AuthorityPath": secondDaemonAuthority, "ReadyPath": filepath.Join(directory, "second-daemon-ready"), "StopPath": filepath.Join(directory, "second-daemon-stop"), "Nodes": secondNodes, "DynamicAuthority": true, "TLSOnly": true, "FixtureTimeoutSeconds": 90, "TLSOrigins": []map[string]string{{"RouteID": ready.TLSRouteIDs[1], "Hostname": secondHost, "Address": secondOrigin.Addr().String()}}}
 	secondDescriptorPath := filepath.Join(directory, "second-daemon")
-	task30Write(t, secondDescriptorPath, secondDescriptor)
-	start(daemonBinary, "TestTask24CrossRepositoryDaemon", "PAPERBOAT_TASK24_DESCRIPTOR", secondDescriptorPath)
+	gatewayWrite(t, secondDescriptorPath, secondDescriptor)
+	start(daemonBinary, "TestCrossRepositoryHTTPDaemon", "PAPERBOAT_TEST_HTTP_DESCRIPTOR", secondDescriptorPath)
 	var processReady any
 	for _, f := range fixtures {
-		task30Read(t, ctx, f.ReadyPath, &processReady)
+		gatewayRead(t, ctx, f.ReadyPath, &processReady)
 	}
 	waitFor(func() bool { _, err := os.Stat(descriptor["ReadyPath"].(string)); return err == nil })
 	waitFor(func() bool { _, err := os.Stat(secondDescriptor["ReadyPath"].(string)); return err == nil })
@@ -320,13 +320,13 @@ func TestTask365ServerIssuedTLSProcesses(t *testing.T) {
 		}}
 		defer transport.CloseIdleConnections()
 		client := &http.Client{Transport: transport, Timeout: 5 * time.Second}
-		response, err := client.Post("https://"+httpHost+"/stream", "text/plain", strings.NewReader("task24-upload"))
+		response, err := client.Post("https://"+httpHost+"/stream", "text/plain", strings.NewReader("http-upload"))
 		if err != nil {
 			t.Fatal(err)
 		}
 		defer response.Body.Close()
 		body, err := io.ReadAll(response.Body)
-		if err != nil || response.StatusCode != 200 || response.ProtoMajor != 2 || string(body) != "task24-origin-ok" {
+		if err != nil || response.StatusCode != 200 || response.ProtoMajor != 2 || string(body) != "http-origin-ok" {
 			t.Fatalf("shared443 HTTPS response status=%d protocol=%s body=%q error=%v", response.StatusCode, response.Proto, body, err)
 		}
 	}
@@ -371,10 +371,10 @@ func TestTask365ServerIssuedTLSProcesses(t *testing.T) {
 		checkWebSocket(i)
 		checkHTTPS(i)
 	}
-	task30Write(t, markers["selfhost_only_path"], true)
+	gatewayWrite(t, markers["selfhost_only_path"], true)
 	authorityPresent := func(i int, present bool) bool {
 		data, err := os.ReadFile(fixtures[i].AuthorityPath)
-		var current task24Authority
+		var current httpAuthority
 		return err == nil && json.Unmarshal(data, &current) == nil && (len(current.TLS) > 0) == present
 	}
 	waitFor(func() bool { return authorityPresent(0, true) })
@@ -383,7 +383,7 @@ func TestTask365ServerIssuedTLSProcesses(t *testing.T) {
 		conn.Close()
 		t.Fatal("managed edge accepted self-hosted-only route")
 	}
-	task30Write(t, markers["revoke_pair_path"], true)
+	gatewayWrite(t, markers["revoke_pair_path"], true)
 	waitFor(func() bool { return authorityPresent(0, false) })
 	waitFor(func() bool {
 		conn, err := dial(0)
@@ -397,7 +397,7 @@ func TestTask365ServerIssuedTLSProcesses(t *testing.T) {
 		conn.Close()
 		t.Fatal("managed fallback appeared during self-hosted outage")
 	}
-	task30Write(t, markers["restore_pair_path"], true)
+	gatewayWrite(t, markers["restore_pair_path"], true)
 	waitFor(func() bool { return authorityPresent(0, true) })
 	waitFor(func() bool {
 		conn, err := dial(0)
@@ -408,13 +408,13 @@ func TestTask365ServerIssuedTLSProcesses(t *testing.T) {
 		return true
 	})
 	roundtrip(0)
-	task30Write(t, markers["remove_tls_path"], true)
+	gatewayWrite(t, markers["remove_tls_path"], true)
 	for i := range 2 {
 		waitFor(func() bool { return authorityPresent(i, false) })
 	}
-	task30Write(t, markers["stop_path"], true)
-	task30Write(t, descriptor["StopPath"].(string), true)
-	task30Write(t, secondDescriptor["StopPath"].(string), true)
+	gatewayWrite(t, markers["stop_path"], true)
+	gatewayWrite(t, descriptor["StopPath"].(string), true)
+	gatewayWrite(t, secondDescriptor["StopPath"].(string), true)
 	for _, c := range []*child{children[0], children[len(children)-2], children[len(children)-1]} {
 		select {
 		case <-c.done:

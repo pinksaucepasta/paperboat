@@ -45,8 +45,8 @@ import (
 // actual one-shot bootstrap against this private router and isolated database.
 // Only the upstream identity provider is substituted; no principal or machine
 // credential is forged, and all enrollment, signatures and observations are real.
-func TestTask39ServeAuthenticatedEnrollment(t *testing.T) {
-	directory := os.Getenv("PAPERBOAT_TASK39_BOOTSTRAP_DIR")
+func TestServeAuthenticatedEnrollment(t *testing.T) {
+	directory := os.Getenv("PAPERBOAT_TEST_BOOTSTRAP_DIR")
 	if directory == "" {
 		t.Skip("private native enrollment fixture is opt-in")
 	}
@@ -57,7 +57,7 @@ func TestTask39ServeAuthenticatedEnrollment(t *testing.T) {
 	if !filepath.IsAbs(directory) {
 		t.Fatal("absolute protected fixture directory required")
 	}
-	address, base := os.Getenv("PAPERBOAT_TASK39_BOOTSTRAP_LISTEN"), os.Getenv("PAPERBOAT_TASK39_BOOTSTRAP_URL")
+	address, base := os.Getenv("PAPERBOAT_TEST_BOOTSTRAP_LISTEN"), os.Getenv("PAPERBOAT_TEST_BOOTSTRAP_URL")
 	host, _, err := net.SplitHostPort(address)
 	if err != nil || net.ParseIP(host) == nil || !strings.HasPrefix(host, "100.") || !strings.HasPrefix(base, "https://") {
 		t.Fatal("private listener and HTTPS origin required")
@@ -94,14 +94,14 @@ func TestTask39ServeAuthenticatedEnrollment(t *testing.T) {
 	machines.ConfigureCLIAuth(cfg.CLIAuth.ClientID, cfg.CLIAuth.AllowedScopes, cfg.CLIAuth.AccessTokenLifetime, cfg.CLIAuth.RefreshTokenLifetime, secret)
 	machines.ConfigureMachineControl(signer, base)
 	helperPort := int64(38080)
-	if raw := strings.TrimSpace(os.Getenv("PAPERBOAT_TASK39_HELPER_PORT")); raw != "" {
+	if raw := strings.TrimSpace(os.Getenv("PAPERBOAT_TEST_BOOTSTRAP_HELPER_PORT")); raw != "" {
 		var err error
 		helperPort, err = strconv.ParseInt(raw, 10, 32)
 		if err != nil {
 			t.Fatal("invalid helper port")
 		}
 	}
-	if err := machines.ConfigureRuntimeRoute("task39.invalid", int32(helperPort)); err != nil {
+	if err := machines.ConfigureRuntimeRoute("bootstrap.invalid", int32(helperPort)); err != nil {
 		t.Fatal(err)
 	}
 
@@ -152,7 +152,7 @@ func TestTask39ServeAuthenticatedEnrollment(t *testing.T) {
 	}
 	var users []user
 	names := []string{"pb39a", "pb39b", "pb39c"}
-	if target := os.Getenv("PAPERBOAT_TASK39_BOOTSTRAP_TARGET"); target != "" {
+	if target := os.Getenv("PAPERBOAT_TEST_BOOTSTRAP_TARGET"); target != "" {
 		if target != "pb39c" {
 			t.Fatal("single-target fixture supports the Linux account only")
 		}
@@ -202,7 +202,7 @@ func TestTask39ServeAuthenticatedEnrollment(t *testing.T) {
 	}), ReadHeaderTimeout: 5 * time.Second, ReadTimeout: 30 * time.Second, WriteTimeout: 30 * time.Second, IdleTimeout: 30 * time.Second}
 	finished := make(chan error, 1)
 	go func() {
-		finished <- server.ServeTLS(listener, os.Getenv("PAPERBOAT_TASK39_TLS_CERT"), os.Getenv("PAPERBOAT_TASK39_TLS_KEY"))
+		finished <- server.ServeTLS(listener, os.Getenv("PAPERBOAT_TEST_BOOTSTRAP_TLS_CERT"), os.Getenv("PAPERBOAT_TEST_BOOTSTRAP_TLS_KEY"))
 	}()
 	defer func() {
 		shutdown, cancel := context.WithTimeout(context.Background(), 5*time.Second)
@@ -241,7 +241,7 @@ func TestTask39ServeAuthenticatedEnrollment(t *testing.T) {
 // An installed runtime always sends the bounded machine-services snapshot,
 // including when it has no ports to announce. The native fixture must supply
 // the same durable sink as production before presence can become ready.
-func TestTask39SignedHeartbeatRequiresMachineServices(t *testing.T) {
+func TestSignedHeartbeatRequiresMachineServices(t *testing.T) {
 	dsn := os.Getenv("PAPERBOAT_TEST_DATABASE_DSN")
 	if dsn == "" {
 		t.Skip("set PAPERBOAT_TEST_DATABASE_DSN")

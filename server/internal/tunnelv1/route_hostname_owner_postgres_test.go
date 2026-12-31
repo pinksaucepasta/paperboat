@@ -17,7 +17,7 @@ import (
 func TestRouteCannotTakeAnotherTunnelsNameOnPostgres(t *testing.T) {
 	f := newTunnelPostgresFixture(t)
 	ctx := context.Background()
-	account, host := f.accounts[0], "mch_trk07_primary_"+f.suffix
+	account, host := f.accounts[0], "mch_tunnel_primary_"+f.suffix
 	attacker, attackerHost := f.addAccount(t, "attacker")
 	theirs := f.createTunnel(t, account, host, "tun_owner_a_"+f.suffix, "owner-a-"+f.suffix)
 	mine := f.createTunnel(t, attacker, attackerHost, "tun_owner_b_"+f.suffix, "owner-b-"+f.suffix)
@@ -30,7 +30,7 @@ func TestRouteCannotTakeAnotherTunnelsNameOnPostgres(t *testing.T) {
 	testutil.VerifiedWorkspaceDomain(t, f.database.SQL(), attacker, "", myDomain)
 
 	route := func(name, matchType, hostname string) RouteRecord {
-		record := trk07RouteInput(f, attacker, attackerHost, mine.Tunnel.ID, "rte_owner_"+name+"_"+f.suffix, name, hostname)
+		record := tunnelRouteInput(f, attacker, attackerHost, mine.Tunnel.ID, "rte_owner_"+name+"_"+f.suffix, name, hostname)
 		record.MatchType, record.PathPrefix = matchType, nullableString("/"+name)
 		if suffix, wildcard := strings.CutPrefix(hostname, "*."); wildcard {
 			record.Hostname, record.WildcardSuffix = sql.NullString{}, nullableString(suffix)

@@ -389,9 +389,9 @@ func windowsFixture(t *testing.T, architecture string) Index {
 	return windows
 }
 
-// TRK28: a Windows update is selected only for amd64 and arm64. Both guards hold it, the index's own platform check
+// A Windows update is selected only for amd64 and arm64. Both guards hold it, the index's own platform check
 // and the release policy's supported targets, so each is checked as well as the whole signed index.
-func TestTRK28WindowsArchitectureSelectionAcceptsAMD64AndARM64Only(t *testing.T) {
+func TestWindowsArchitectureSelectionAcceptsAMD64AndARM64Only(t *testing.T) {
 	for _, test := range []struct {
 		architecture string
 		valid        bool

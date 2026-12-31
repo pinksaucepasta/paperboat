@@ -14,9 +14,9 @@ import (
 	"github.com/pinksaucepasta/paperboat/edge/internal/route"
 )
 
-func TestTRK35RouteWorkerLostAckRestartAndIdempotentReconcile(t *testing.T) {
+func TestFaultRouteWorkerLostAckRestartAndIdempotentReconcile(t *testing.T) {
 	publicKey, thumbprint := durableWorkerIdentity(t)
-	assignment := durableWorkerAssignment(publicKey, thumbprint, "route_trk35", "assignment_trk35", route.TunnelHTTPSWSS)
+	assignment := durableWorkerAssignment(publicKey, thumbprint, "route_fault", "assignment_fault", route.TunnelHTTPSWSS)
 	source := &workerSnapshotSource{snapshot: control.RouteSnapshot{Routes: []control.RouteAssignment{assignment}, Complete: true, Canonical: true}}
 	canonical := route.NewRegistry()
 	durable, err := datacarrier.NewDurableAdmissionRegistry(datacarrier.DurableAdmissionRegistryConfig{
@@ -27,7 +27,7 @@ func TestTRK35RouteWorkerLostAckRestartAndIdempotentReconcile(t *testing.T) {
 	}
 	state := node.New("edge_1")
 	state.MarkReady()
-	observer := &trk35RouteObserver{failures: 1, failure: errors.New("lost route ACK")}
+	observer := &faultRouteObserver{failures: 1, failure: errors.New("lost route ACK")}
 	worker := &RouteWorker{
 		Registry: canonical, Source: source, Observer: observer, State: state,
 		NodeID: "edge_1", ProcessEpoch: "edge_epoch_1", Carrier: &workerCarrierProbe{},
@@ -103,7 +103,7 @@ func TestTRK35RouteWorkerLostAckRestartAndIdempotentReconcile(t *testing.T) {
 	}
 }
 
-type trk35RouteObserver struct {
+type faultRouteObserver struct {
 	mu       sync.Mutex
 	observed []control.RouteObservation
 	failures int
@@ -111,7 +111,7 @@ type trk35RouteObserver struct {
 	calls    atomic.Int32
 }
 
-func (o *trk35RouteObserver) ObserveRoutes(_ context.Context, _ string, observations []control.RouteObservation) error {
+func (o *faultRouteObserver) ObserveRoutes(_ context.Context, _ string, observations []control.RouteObservation) error {
 	o.calls.Add(1)
 	o.mu.Lock()
 	defer o.mu.Unlock()

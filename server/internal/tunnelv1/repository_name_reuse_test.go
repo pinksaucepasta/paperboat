@@ -15,7 +15,7 @@ import (
 func TestDeletedTunnelFreesItsNameOnPostgres(t *testing.T) {
 	f := newTunnelPostgresFixture(t)
 	ctx := context.Background()
-	account, host := f.accounts[0], "mch_trk07_primary_"+f.suffix
+	account, host := f.accounts[0], "mch_tunnel_primary_"+f.suffix
 	first := f.createTunnel(t, account, host, "tun_reuse_a_"+f.suffix, "reuse-name")
 	if _, err := f.database.SQL().ExecContext(ctx, `UPDATE paperboat.tunnels SET desired_state='deleted', deleted_at=now() WHERE id=$1`, first.Tunnel.ID); err != nil {
 		t.Fatal(err)
@@ -44,7 +44,7 @@ func TestDeletedTunnelFreesItsNameOnPostgres(t *testing.T) {
 // An expired tunnel gives its name to a new tunnel or a renamed one.
 func TestExpiredTunnelGivesUpItsNameOnPostgres(t *testing.T) {
 	f := newTunnelPostgresFixture(t)
-	account, host := f.accounts[0], "mch_trk07_primary_"+f.suffix
+	account, host := f.accounts[0], "mch_tunnel_primary_"+f.suffix
 	expire := func(id string) {
 		t.Helper()
 		if _, err := f.database.SQL().ExecContext(context.Background(), `UPDATE paperboat.tunnels SET created_at=now()-interval '2 hours',expires_at=now()-interval '1 second' WHERE id=$1`, id); err != nil {

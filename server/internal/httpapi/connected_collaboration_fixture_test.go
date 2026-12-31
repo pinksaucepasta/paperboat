@@ -42,10 +42,10 @@ import (
 // runtime. The account identity provider is a fixture; repository discovery and
 // config Git operations use the explicitly authorized private GitHub fixture.
 // This test does not claim fresh transport qualification.
-func TestTask44ConnectedCollaboration(t *testing.T) {
-	binary := os.Getenv("PAPERBOAT_TASK44_RUNTIME_BIN")
+func TestConnectedCollaboration(t *testing.T) {
+	binary := os.Getenv("PAPERBOAT_TEST_COLLABORATION_RUNTIME_BIN")
 	if binary == "" {
-		t.Skip("requires Task44 runtime test executable and isolated PostgreSQL")
+		t.Skip("requires Collaboration runtime test executable and isolated PostgreSQL")
 	}
 	dsn := os.Getenv("PAPERBOAT_TEST_DATABASE_DSN")
 	if err := db.ValidateIsolatedTestDSN(dsn, os.Getenv("PAPERBOAT_DATABASE_DSN")); err != nil {
@@ -110,26 +110,26 @@ func TestTask44ConnectedCollaboration(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	signer, err := mint.New([]mint.Key{{ID: "task44", PrivateKey: private}}, "task44", mint.MaxProofTTL)
+	signer, err := mint.New([]mint.Key{{ID: "collaboration", PrivateKey: private}}, "collaboration", mint.MaxProofTTL)
 	if err != nil {
 		t.Fatal(err)
 	}
 	writer := audit.NewWriter(store)
 	cfg := config.Default()
-	accounts := auth.NewService(store, writer, testauth.FakeSignInVerifier{}, []string{"task44-isolated-session-key"}, true, "https://login.example.test")
-	cliAuth := auth.NewDeviceService(store, writer, cfg.CLIAuth, []string{"task44-isolated-machine-key"})
+	accounts := auth.NewService(store, writer, testauth.FakeSignInVerifier{}, []string{"collaboration-isolated-session-key"}, true, "https://login.example.test")
+	cliAuth := auth.NewDeviceService(store, writer, cfg.CLIAuth, []string{"collaboration-isolated-machine-key"})
 	cliAuth.ConfigureAuthorizationEncryptionKey("test-device-recovery-key")
 	authority := teams.NewService(store)
 	machines := usermachines.New(store, writer, usermachines.Policy{}, nil)
-	machines.ConfigureMachineControl(nil, "https://task44.invalid")
+	machines.ConfigureMachineControl(nil, "https://collaboration.invalid")
 	machines.ConfigureTerminalSessions(signer, nil)
-	machines.ConfigureFileTransfer(terminalprotocol.FileTransferPolicy{Revision: "task44", MaxBatchFiles: 2, AutomaticMaxBatchBytes: 2 << 20, MaxConcurrentTransfers: 2, RetentionSeconds: 60, DeliveryTimeoutSeconds: 60, MaxPendingSpoolBytes: 2 << 20})
+	machines.ConfigureFileTransfer(terminalprotocol.FileTransferPolicy{Revision: "collaboration", MaxBatchFiles: 2, AutomaticMaxBatchBytes: 2 << 20, MaxConcurrentTransfers: 2, RetentionSeconds: 60, DeliveryTimeoutSeconds: 60, MaxPendingSpoolBytes: 2 << 20})
 	inbox, err := teaminbox.New(store, config.Default().Access.FileTransfer)
 	if err != nil {
 		t.Fatal(err)
 	}
 	machines.ConfigureTeamInbox(inbox)
-	configs := controlplane.NewConfigAssignmentService(store, writer, "task44")
+	configs := controlplane.NewConfigAssignmentService(store, writer, "collaboration")
 
 	router := authTestOriginHandler{next: NewRouter(Options{Config: cfg, Logger: slog.New(slog.NewTextHandler(io.Discard, nil)), Auth: accounts, DeviceAuth: cliAuth, Teams: authority, Machines: machines, TeamInbox: inbox, ConfigAssignments: configs, Activity: activity.New(store, cfg.Business)})}
 	suffix := fmt.Sprint(time.Now().UnixNano())
@@ -138,8 +138,8 @@ func TestTask44ConnectedCollaboration(t *testing.T) {
 		cookies        []*http.Cookie
 	}
 	login := func(name string) actor {
-		email := "task44-" + name + suffix + "@invalid.test"
-		cookies := loginCookies(t, router, "task44_"+name+suffix+":"+email+":"+name)
+		email := "collaboration-" + name + suffix + "@invalid.test"
+		cookies := loginCookies(t, router, "collaboration_"+name+suffix+":"+email+":"+name)
 		out := actor{id: userIDByEmail(t, store, email), token: authorizeCLI(t, router, cookies).AccessToken, cookies: cookies}
 		if err := store.SQL().QueryRowContext(ctx, `SELECT id FROM paperboat.cli_client_sessions WHERE user_id=$1 AND state='active'`, out.id).Scan(&out.cli); err != nil {
 			t.Fatal(err)
@@ -147,7 +147,7 @@ func TestTask44ConnectedCollaboration(t *testing.T) {
 		return out
 	}
 	owner, member, outsider := login("owner"), login("member"), login("outsider")
-	configProvider := task44ConfigProvider(t, ctx, store, cfg, configs, owner.id, member.id)
+	configProvider := collaborationConfigProvider(t, ctx, store, cfg, configs, owner.id, member.id)
 	teamID, otherTeam, machine, source, terminal, environment, edge := "t44-team-"+suffix, "t44-other-"+suffix, "t44_host_"+suffix, "t44_source_"+suffix, "t44_terminal_"+suffix, "t44_env_"+suffix, "t44_edge_"+suffix
 	sql := func(query string, args ...any) {
 		t.Helper()
@@ -161,7 +161,7 @@ func TestTask44ConnectedCollaboration(t *testing.T) {
 	sql(`INSERT INTO paperboat.control_environments(id,workspace_id,owner_user_id) VALUES($1,$1,$2)`, "env_"+source, member.id)
 	sql(`INSERT INTO paperboat.user_machines(id,user_id,environment_id,platform,architecture,workspace_root,state,seat_state,online,installation_generation,configured_capabilities,observed_capabilities) VALUES($1,$2,$3,'linux','amd64','/workspace','online','occupied',true,1,ARRAY['terminal_host','file_receive'],ARRAY['terminal_host','file_receive'])`, machine, owner.id, environment)
 	sql(`INSERT INTO paperboat.user_machines(id,user_id,environment_id,platform,architecture,workspace_root,state,seat_state,online,installation_generation) VALUES($1,$2,$3,'linux','amd64','/workspace','online','occupied',true,1)`, source, member.id, "env_"+source)
-	sql(`INSERT INTO paperboat.user_machine_terminal_sessions(id,user_machine_id,name,owner_account,runtime_state) VALUES($1,$2,'task44-shared',$3,'running')`, terminal, machine, owner.id)
+	sql(`INSERT INTO paperboat.user_machine_terminal_sessions(id,user_machine_id,name,owner_account,runtime_state) VALUES($1,$2,'collaboration-shared',$3,'running')`, terminal, machine, owner.id)
 	call := func(who actor, method, path string, body, out any, want int) {
 		t.Helper()
 		raw, e := json.Marshal(body)
@@ -205,7 +205,7 @@ func TestTask44ConnectedCollaboration(t *testing.T) {
 	// Existing tunnel resources remain governed by the same membership/grants.
 	mainTunnel, separateTunnel := "t44_tunnel_"+suffix, "t44_other_tunnel_"+suffix
 	for _, item := range []struct{ id, account string }{{mainTunnel, owner.id}, {separateTunnel, outsider.id}} {
-		sql(`WITH endpoint AS (SELECT gen_random_uuid() AS id) INSERT INTO paperboat.tunnels(id,account_id,name,access_mode,stable_endpoint_id,stable_endpoint,created_by_host_id,created_by_actor_id) SELECT $1,$2,$1,'team','endpoint_'||id,'https://'||id||'.invalid.test','task44-host',$2 FROM endpoint`, item.id, item.account)
+		sql(`WITH endpoint AS (SELECT gen_random_uuid() AS id) INSERT INTO paperboat.tunnels(id,account_id,name,access_mode,stable_endpoint_id,stable_endpoint,created_by_host_id,created_by_actor_id) SELECT $1,$2,$1,'team','endpoint_'||id,'https://'||id||'.invalid.test','collaboration-host',$2 FROM endpoint`, item.id, item.account)
 	}
 	state, err = authority.Attach(ctx, owner.id, teamID, teams.AttachRequest{OperationID: "attach-tunnel", ExpectedGeneration: state.Generation, ResourceKind: "tunnel", ResourceID: mainTunnel, Active: true})
 	if err != nil {
@@ -226,12 +226,12 @@ func TestTask44ConnectedCollaboration(t *testing.T) {
 	if _, err = authority.Authorize(ctx, member.id, teamID, "tunnel", mainTunnel, "use"); err != nil {
 		t.Fatal(err)
 	}
-	if _, e := machines.ExecDescriptor(ctx, member.id, source, machine, "task44-member", "task44-denied-exec"); !errors.Is(e, usermachines.ErrNotFound) {
+	if _, e := machines.ExecDescriptor(ctx, member.id, source, machine, "collaboration-member", "collaboration-denied-exec"); !errors.Is(e, usermachines.ErrNotFound) {
 		t.Fatalf("file grant exec denial: %v", e)
 	}
 
-	enrollment := controlplane.NewEnrollmentService(store, signer, writer, "https://task44.invalid", "task44-isolated-encryption-key")
-	grant, err := enrollment.Issue(ctx, owner.id, "task44-enroll", environment, 3*time.Minute)
+	enrollment := controlplane.NewEnrollmentService(store, signer, writer, "https://collaboration.invalid", "collaboration-isolated-encryption-key")
+	grant, err := enrollment.Issue(ctx, owner.id, "collaboration-enroll", environment, 3*time.Minute)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -246,13 +246,13 @@ func TestTask44ConnectedCollaboration(t *testing.T) {
 	observation := httptest.NewServer(runtimeObservation(metering.NewRuntimeRepository(store, time.Minute), enrollment, 10, machines))
 	defer observation.Close()
 	now := time.Now().UTC()
-	ownerToken, err := signer.SignCredential(mint.CredentialInput{Issuer: "https://task44.invalid", Audience: "paperboat-machine", Subject: owner.id, JTI: "task44-owner", IssuedAt: now, ExpiresAt: now.Add(5 * time.Minute), CredentialClass: "terminal_operation", Scopes: []string{"terminal:operate"}, EnvironmentID: environment, MachineID: machine, UserID: owner.id, AccountID: owner.id, CLIClientSessionID: "task44-owner", SessionID: terminal})
+	ownerToken, err := signer.SignCredential(mint.CredentialInput{Issuer: "https://collaboration.invalid", Audience: "paperboat-machine", Subject: owner.id, JTI: "collaboration-owner", IssuedAt: now, ExpiresAt: now.Add(5 * time.Minute), CredentialClass: "terminal_operation", Scopes: []string{"terminal:operate"}, EnvironmentID: environment, MachineID: machine, UserID: owner.id, AccountID: owner.id, CLIClientSessionID: "collaboration-owner", SessionID: terminal})
 	if err != nil {
 		t.Fatal(err)
 	}
-	write("runtime.json", map[string]any{"endpoint": observation.URL, "environment_id": environment, "machine_id": machine, "terminal_session_id": terminal, "actor_account": owner.id, "client_id": "task44-owner", "identity_token": identity.Credential, "proof_private_key_base64": base64.RawURLEncoding.EncodeToString(proofPrivate), "proof_helper_id": identity.HelperID, "installation_generation": 1, "issuer": "https://task44.invalid", "key_id": "task44", "public_key": base64.RawURLEncoding.EncodeToString(public), "owner_token": ownerToken})
-	child := exec.CommandContext(ctx, binary, "-test.v", "-test.run", "^TestTask44ConnectedRuntime$", "-test.timeout", "5m")
-	child.Env = append(os.Environ(), "PAPERBOAT_TASK44_DIR="+directory, "TMPDIR="+directory)
+	write("runtime.json", map[string]any{"endpoint": observation.URL, "environment_id": environment, "machine_id": machine, "terminal_session_id": terminal, "actor_account": owner.id, "client_id": "collaboration-owner", "identity_token": identity.Credential, "proof_private_key_base64": base64.RawURLEncoding.EncodeToString(proofPrivate), "proof_helper_id": identity.HelperID, "installation_generation": 1, "issuer": "https://collaboration.invalid", "key_id": "collaboration", "public_key": base64.RawURLEncoding.EncodeToString(public), "owner_token": ownerToken})
+	child := exec.CommandContext(ctx, binary, "-test.v", "-test.run", "^TestConnectedRuntime$", "-test.timeout", "5m")
+	child.Env = append(os.Environ(), "PAPERBOAT_TEST_COLLABORATION_DIR="+directory, "TMPDIR="+directory)
 	var runtimeLog bytes.Buffer
 	child.Stdout, child.Stderr = &runtimeLog, &runtimeLog
 	if err = child.Start(); err != nil {
@@ -277,8 +277,8 @@ func TestTask44ConnectedCollaboration(t *testing.T) {
 	transport := &http.Transport{TLSClientConfig: &tls.Config{MinVersion: tls.VersionTLS13, RootCAs: roots}}
 	defer transport.CloseIdleConnections()
 	machines.ConfigureTerminalSessions(signer, &http.Client{Transport: transport, Timeout: 5 * time.Second})
-	sql(`INSERT INTO paperboat.control_tunnel_nodes(id,edge_pool,protocol_version,process_epoch,state,ready,last_heartbeat_at) VALUES($1,'task44','1.0',$1,'ready',true,now())`, edge)
-	sql(`UPDATE paperboat.control_connector_generations SET machine_id=$2,edge_pool='task44',edge_node_id=$3,state='admitted' WHERE environment_id=$1 AND generation=1`, environment, machine, edge)
+	sql(`INSERT INTO paperboat.control_tunnel_nodes(id,edge_pool,protocol_version,process_epoch,state,ready,last_heartbeat_at) VALUES($1,'collaboration','1.0',$1,'ready',true,now())`, edge)
+	sql(`UPDATE paperboat.control_connector_generations SET machine_id=$2,edge_pool='collaboration',edge_node_id=$3,state='admitted' WHERE environment_id=$1 AND generation=1`, environment, machine, edge)
 	sql(`INSERT INTO paperboat.control_routes(id,environment_id,kind,public_host,target_host,target_port,desired_revision,applied_revision,applied_node_id,applied_generation) VALUES($1,$2,'runtime_https_wss',$3,'127.0.0.1',8080,1,1,$4,1)`, "route_"+suffix, environment, ready.PublicHost, edge)
 	sharing, err := machines.GrantTerminalSessionSharing(ctx, owner.id, teamID, terminal, teams.TerminalSessionGrantRequest{OperationID: "share-terminal", ExpectedGeneration: state.Generation, Audience: "selected_member", AccountID: member.id, Role: "viewer", Active: true})
 	if err != nil {
@@ -319,20 +319,20 @@ func TestTask44ConnectedCollaboration(t *testing.T) {
 	}
 	action("join", "attach", token)
 	action("viewer-input", "viewer_input", token)
-	assertTask43JoinAudit(t, store, teamID, member.id, 1)
-	if _, e := machines.ConnectSharedTerminalSession(ctx, outsider.id, source, "task44-outsider", terminal); e == nil {
+	assertJoinAudit(t, store, teamID, member.id, 1)
+	if _, e := machines.ConnectSharedTerminalSession(ctx, outsider.id, source, "collaboration-outsider", terminal); e == nil {
 		t.Fatal("outsider shared attach authorized")
 	}
 	t.Log("current descriptor -> signed runtime attachment -> PostgreSQL audit; viewer input and outsider denied")
 
 	// The member syncs their own repository, and the same actors create a pending exact file request.
-	memberRepo, err := configs.ConnectRepository(ctx, member.id, "github", os.Getenv("PAPERBOAT_TASK44_GITHUB_REPOSITORY_ID"), "Task44")
+	memberRepo, err := configs.ConnectRepository(ctx, member.id, "github", os.Getenv("PAPERBOAT_TEST_COLLABORATION_GITHUB_REPOSITORY_ID"), "Collaboration")
 	if err != nil {
 		t.Fatal(err)
 	}
-	task44QualifyConfigWorker(t, ctx, store, cfg, signer, enrollment, configs, configProvider, member.id, source, "env_"+source, memberRepo.ID, actionWithFields)
+	collaborationQualifyConfigWorker(t, ctx, store, cfg, signer, enrollment, configs, configProvider, member.id, source, "env_"+source, memberRepo.ID, actionWithFields)
 	// The runtime seals each teammate send's list and keeps its key; only the sealed bytes come here.
-	const fileBytes = int64(len("task44-approved-file"))
+	const fileBytes = int64(len("collaboration-approved-file"))
 	seal := func(requestID string) []byte {
 		t.Helper()
 		_ = os.Remove(filepath.Join(directory, "result.json"))
@@ -431,9 +431,9 @@ func TestTask44ConnectedCollaboration(t *testing.T) {
 	if _, e := inbox.Consume(ctx, member.id, request.RequestID, request.ManifestDigest); e == nil {
 		t.Fatal("departed Inbox approval revived")
 	}
-	_, account, e := configProvider.ResolvePrivateRepository(ctx, member.id, os.Getenv("PAPERBOAT_TASK44_GITHUB_REPOSITORY_ID"))
+	_, account, e := configProvider.ResolvePrivateRepository(ctx, member.id, os.Getenv("PAPERBOAT_TEST_COLLABORATION_GITHUB_REPOSITORY_ID"))
 	if e == nil {
-		_, e = configProvider.IssueUserRepositoryAccess(ctx, member.id, account, os.Getenv("PAPERBOAT_TASK44_GITHUB_REPOSITORY_ID"), "read")
+		_, e = configProvider.IssueUserRepositoryAccess(ctx, member.id, account, os.Getenv("PAPERBOAT_TEST_COLLABORATION_GITHUB_REPOSITORY_ID"), "read")
 	}
 	if e != nil {
 		t.Fatal("PB departure incorrectly removed independent provider access")

@@ -10,7 +10,7 @@ import (
 func recoveryFixture(t *testing.T, bundle CertificateBundle) (*Coordinator, *MemoryStore, *testIssuer, Domain, StoredCertificate) {
 	t.Helper()
 	issuer := &testIssuer{bundle: bundle}
-	coordinator, store, _, _ := coordinatorForTest(t, issuer)
+	coordinator, store, _ := coordinatorForTest(t, issuer)
 	domain := testDomain("app.example.test", StrategyDelegatedDNS01)
 	domain.RouteID = "route_original"
 	result, err := coordinator.Ensure(context.Background(), domain)
@@ -115,7 +115,7 @@ func TestCoordinatorNewestTerminalRowBlocksOlderFailedLeaf(t *testing.T) {
 
 func TestCoordinatorDoesNotIssueBeforeReadyPlacement(t *testing.T) {
 	issuer := &testIssuer{err: ErrIssuerRateLimited}
-	coordinator, _, _, _ := coordinatorForTest(t, issuer)
+	coordinator, _, _ := coordinatorForTest(t, issuer)
 	domain := testDomain("app.example.test", StrategyDelegatedDNS01)
 	domain.EdgeTargets = nil
 	_, err := coordinator.Ensure(context.Background(), domain)

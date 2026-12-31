@@ -18,7 +18,7 @@ import (
 	"github.com/pinksaucepasta/paperboat/shared/connectorprotocol"
 )
 
-type task32LinkedDescriptor struct {
+type linkedDescriptor struct {
 	BaseURL           string `json:"base_url"`
 	EdgeNodeID        string
 	EdgeProcessEpoch  string
@@ -36,32 +36,32 @@ type task32LinkedDescriptor struct {
 	TunnelCarrier     control.InspectorCarrier
 }
 
-type task32EdgeReady struct {
+type linkedEdgeReady struct {
 	HTTPSAddress         string `json:"https_address"`
 	LeaseCarrierAddress  string `json:"lease_carrier_address"`
 	TunnelCarrierAddress string `json:"tunnel_carrier_address"`
 }
 
-// TestTask32LinkedEdgeFixture is an opt-in process fixture. It uses the real
+// TestLinkedEdgeFixture is an opt-in process fixture. It uses the real
 // node authority client, exact live registries and production inspector edge
 // handler; the paired owner process supplies authenticated carrier clients.
-func TestTask32LinkedEdgeFixture(t *testing.T) {
-	descriptorPath := strings.TrimSpace(os.Getenv("PAPERBOAT_TASK32_DESCRIPTOR"))
-	readyPath := strings.TrimSpace(os.Getenv("PAPERBOAT_TASK32_EDGE_READY"))
-	stopPath := strings.TrimSpace(os.Getenv("PAPERBOAT_TASK32_STOP"))
-	httpsAddress := strings.TrimSpace(os.Getenv("PAPERBOAT_TASK32_EDGE_LISTEN"))
+func TestLinkedEdgeFixture(t *testing.T) {
+	descriptorPath := strings.TrimSpace(os.Getenv("PAPERBOAT_TEST_LINKED_DESCRIPTOR"))
+	readyPath := strings.TrimSpace(os.Getenv("PAPERBOAT_TEST_LINKED_EDGE_READY"))
+	stopPath := strings.TrimSpace(os.Getenv("PAPERBOAT_TEST_LINKED_STOP"))
+	httpsAddress := strings.TrimSpace(os.Getenv("PAPERBOAT_TEST_LINKED_EDGE_LISTEN"))
 	if httpsAddress == "" {
 		httpsAddress = "127.0.0.1:0"
 	}
 	if descriptorPath == "" || readyPath == "" || stopPath == "" {
-		t.Skip("set task32 descriptor, edge ready and stop paths")
+		t.Skip("set linked descriptor, edge ready and stop paths")
 	}
-	var descriptor task32LinkedDescriptor
-	readTask32PrivateJSON(t, descriptorPath, &descriptor)
+	var descriptor linkedDescriptor
+	readLinkedPrivateJSON(t, descriptorPath, &descriptor)
 	controlURL := descriptor.BaseURL
 	roots := x509.NewCertPool()
 	if !roots.AppendCertsFromPEM([]byte(descriptor.TLSCertificatePEM)) {
-		t.Fatal("invalid task32 authority CA")
+		t.Fatal("invalid linked authority CA")
 	}
 	httpControl, err := control.NewHTTPClient(control.HTTPConfig{BaseURL: controlURL, Credential: descriptor.EdgeCredential, Timeout: 10 * time.Second, TLS: &tls.Config{MinVersion: tls.VersionTLS13, RootCAs: roots}})
 	if err != nil {
@@ -86,8 +86,8 @@ func TestTask32LinkedEdgeFixture(t *testing.T) {
 	ctx, cancel := context.WithCancel(context.Background())
 	defer cancel()
 	attachErr := make(chan error, 2)
-	go acceptTask32Carrier(ctx, leaseListener, descriptor.LeaseCarrier, descriptor.MachinePublicKey, descriptor.MachineThumbprint, durable, attachErr)
-	go acceptTask32Carrier(ctx, tunnelListener, descriptor.TunnelCarrier, descriptor.MachinePublicKey, descriptor.MachineThumbprint, durable, attachErr)
+	go acceptLinkedCarrier(ctx, leaseListener, descriptor.LeaseCarrier, descriptor.MachinePublicKey, descriptor.MachineThumbprint, durable, attachErr)
+	go acceptLinkedCarrier(ctx, tunnelListener, descriptor.TunnelCarrier, descriptor.MachinePublicKey, descriptor.MachineThumbprint, durable, attachErr)
 
 	certificate, err := tls.X509KeyPair([]byte(descriptor.TLSCertificatePEM), []byte(descriptor.TLSPrivateKeyPEM))
 	if err != nil {
@@ -102,7 +102,7 @@ func TestTask32LinkedEdgeFixture(t *testing.T) {
 	server := &http.Server{Handler: &InspectorEdgeAccess{Authority: authority, Carriers: durable}, ReadHeaderTimeout: 10 * time.Second}
 	serverDone := make(chan error, 1)
 	go func() { serverDone <- server.Serve(httpsListener) }()
-	writeTask32PrivateJSON(t, readyPath, task32EdgeReady{HTTPSAddress: httpsListener.Addr().String(), LeaseCarrierAddress: leaseListener.Addr().String(), TunnelCarrierAddress: tunnelListener.Addr().String()})
+	writeLinkedPrivateJSON(t, readyPath, linkedEdgeReady{HTTPSAddress: httpsListener.Addr().String(), LeaseCarrierAddress: leaseListener.Addr().String(), TunnelCarrierAddress: tunnelListener.Addr().String()})
 	defer os.Remove(readyPath)
 	for {
 		if _, err := os.Stat(stopPath); err == nil {
@@ -126,9 +126,9 @@ func TestTask32LinkedEdgeFixture(t *testing.T) {
 	_ = server.Shutdown(shutdown)
 }
 
-func acceptTask32Carrier(ctx context.Context, listener net.Listener, carrier control.InspectorCarrier, machineKey, machineThumb string, durable *DataCarrierRouteRegistry, result chan<- error) {
+func acceptLinkedCarrier(ctx context.Context, listener net.Listener, carrier control.InspectorCarrier, machineKey, machineThumb string, durable *DataCarrierRouteRegistry, result chan<- error) {
 	for {
-		err := attachTask32Carrier(ctx, listener, carrier, machineKey, machineThumb, durable)
+		err := attachLinkedCarrier(ctx, listener, carrier, machineKey, machineThumb, durable)
 		result <- err
 		if err != nil || ctx.Err() != nil {
 			return
@@ -136,7 +136,7 @@ func acceptTask32Carrier(ctx context.Context, listener net.Listener, carrier con
 	}
 }
 
-func attachTask32Carrier(ctx context.Context, listener net.Listener, carrier control.InspectorCarrier, machineKey, machineThumb string, durable *DataCarrierRouteRegistry) error {
+func attachLinkedCarrier(ctx context.Context, listener net.Listener, carrier control.InspectorCarrier, machineKey, machineThumb string, durable *DataCarrierRouteRegistry) error {
 	connection, err := listener.Accept()
 	if err != nil {
 		return err
@@ -154,22 +154,22 @@ func attachTask32Carrier(ctx context.Context, listener net.Listener, carrier con
 	if err != nil {
 		return err
 	}
-	return durable.AttachReplica(server, "fixture-public-key", "fixture-thumbprint", ReplicaState{Ready: true, Generation: carrier.Generation, RouteIDs: []string{carrier.RouteID}, HealthyRoutes: []string{carrier.RouteID}, RouteBindings: []ReplicaRouteBinding{{RouteID: carrier.RouteID, AssignmentID: carrier.AssignmentID, AssignmentGeneration: carrier.AssignmentGeneration, RouteGeneration: carrier.RouteGeneration, ConfigContentHash: carrier.ConfigContentHash}}, FailureDomain: "task32", Capacity: 4})
+	return durable.AttachReplica(server, "fixture-public-key", "fixture-thumbprint", ReplicaState{Ready: true, Generation: carrier.Generation, RouteIDs: []string{carrier.RouteID}, HealthyRoutes: []string{carrier.RouteID}, RouteBindings: []ReplicaRouteBinding{{RouteID: carrier.RouteID, AssignmentID: carrier.AssignmentID, AssignmentGeneration: carrier.AssignmentGeneration, RouteGeneration: carrier.RouteGeneration, ConfigContentHash: carrier.ConfigContentHash}}, FailureDomain: "linked", Capacity: 4})
 }
 
-func readTask32PrivateJSON(t *testing.T, path string, out any) {
+func readLinkedPrivateJSON(t *testing.T, path string, out any) {
 	t.Helper()
 	info, err := os.Stat(path)
 	if err != nil || !info.Mode().IsRegular() || info.Mode().Perm() != 0600 {
-		t.Fatal("task32 descriptor must be a regular 0600 file")
+		t.Fatal("linked descriptor must be a regular 0600 file")
 	}
 	raw, err := os.ReadFile(path)
 	if err != nil || json.Unmarshal(raw, out) != nil {
-		t.Fatal("invalid task32 descriptor")
+		t.Fatal("invalid linked descriptor")
 	}
 }
 
-func writeTask32PrivateJSON(t *testing.T, path string, value any) {
+func writeLinkedPrivateJSON(t *testing.T, path string, value any) {
 	t.Helper()
 	raw, err := json.Marshal(value)
 	if err != nil {
