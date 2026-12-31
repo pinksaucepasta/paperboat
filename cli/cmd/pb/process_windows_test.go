@@ -21,11 +21,11 @@ func exitedChildPID(t *testing.T) uint32 {
 	defer cancel()
 	child := exec.CommandContext(ctx, "cmd", "/c", "exit", "0")
 	if err := child.Start(); err != nil {
-		t.Fatalf("covr3win02: start exited-child fixture: %v", err)
+		t.Fatalf("start exited-child fixture: %v", err)
 	}
 	pid := child.Process.Pid
 	if err := child.Wait(); err != nil {
-		t.Fatalf("covr3win02: wait exited-child fixture pid %d: %v", pid, err)
+		t.Fatalf("wait exited-child fixture pid %d: %v", pid, err)
 	}
 	return uint32(pid)
 }
@@ -43,43 +43,43 @@ func TestIsWindowsProcessRunningOwnAndExitedProcess(t *testing.T) {
 	own := uint32(os.Getpid())
 	running, err := isWindowsProcessRunning(own)
 	if err != nil || !running {
-		t.Fatalf("covr3win02: own pid %d: running=%t err=%v, want true, nil", own, running, err)
+		t.Fatalf("own pid %d: running=%t err=%v, want true, nil", own, running, err)
 	}
 	exited := exitedChildPID(t)
 	if exited == 0 || exited == own {
-		t.Fatalf("covr3win02: exited-child fixture pid %d is not a distinct dead pid (own %d)", exited, own)
+		t.Fatalf("exited-child fixture pid %d is not a distinct dead pid (own %d)", exited, own)
 	}
 	running, err = isWindowsProcessRunning(exited)
 	if err != nil || running {
-		t.Fatalf("covr3win02: exited pid %d: running=%t err=%v, want false, nil", exited, running, err)
+		t.Fatalf("exited pid %d: running=%t err=%v, want false, nil", exited, running, err)
 	}
 
 	ping, err := exec.LookPath("ping")
 	if err != nil {
-		t.Fatalf("covr3win02: ping fixture: %v", err)
+		t.Fatalf("ping fixture: %v", err)
 	}
 	child := exec.Command(ping, "-n", "120", "127.0.0.1")
 	if err := child.Start(); err != nil {
-		t.Fatalf("covr3win02: start running-child fixture: %v", err)
+		t.Fatalf("start running-child fixture: %v", err)
 	}
 	t.Cleanup(func() { _ = child.Process.Kill(); _ = child.Wait() })
 	childPID := uint32(child.Process.Pid)
 	if childPID == 0 || childPID == own {
-		t.Fatalf("covr3win02: running-child fixture pid %d is not distinct (own %d)", childPID, own)
+		t.Fatalf("running-child fixture pid %d is not distinct (own %d)", childPID, own)
 	}
 	handle, err := windows.OpenProcess(windows.SYNCHRONIZE, false, childPID)
 	if err != nil {
-		t.Fatalf("covr3win02: open running-child fixture pid %d: %v", childPID, err)
+		t.Fatalf("open running-child fixture pid %d: %v", childPID, err)
 	}
 	defer func() { _ = windows.CloseHandle(handle) }()
 
 	running, err = isWindowsProcessRunning(childPID)
 	if err != nil || !running {
-		t.Fatalf("covr3win02: running child pid %d: running=%t err=%v, want true, nil", childPID, running, err)
+		t.Fatalf("running child pid %d: running=%t err=%v, want true, nil", childPID, running, err)
 	}
 
 	if err := child.Process.Kill(); err != nil {
-		t.Fatalf("covr3win02: kill child fixture pid %d: %v", childPID, err)
+		t.Fatalf("kill child fixture pid %d: %v", childPID, err)
 	}
 	// Wait on this test's own handle, never through the product function, and
 	// do not reap the child yet: the open handle keeps the exited process
@@ -87,21 +87,21 @@ func TestIsWindowsProcessRunningOwnAndExitedProcess(t *testing.T) {
 	for deadline := time.Now().Add(10 * time.Second); ; {
 		result, waitErr := windows.WaitForSingleObject(handle, 100)
 		if waitErr != nil {
-			t.Fatalf("covr3win02: wait killed child pid %d: %v", childPID, waitErr)
+			t.Fatalf("wait killed child pid %d: %v", childPID, waitErr)
 		}
 		if result == windows.WAIT_OBJECT_0 {
 			break
 		}
 		if result != uint32(windows.WAIT_TIMEOUT) {
-			t.Fatalf("covr3win02: wait killed child pid %d returned %d, want signaled or timeout", childPID, result)
+			t.Fatalf("wait killed child pid %d returned %d, want signaled or timeout", childPID, result)
 		}
 		if time.Now().After(deadline) {
-			t.Fatalf("covr3win02: child pid %d still not signaled 10s after kill", childPID)
+			t.Fatalf("child pid %d still not signaled 10s after kill", childPID)
 		}
 	}
 	running, err = isWindowsProcessRunning(childPID)
 	if err != nil || running {
-		t.Fatalf("covr3win02: signaled child pid %d: running=%t err=%v, want false, nil", childPID, running, err)
+		t.Fatalf("signaled child pid %d: running=%t err=%v, want false, nil", childPID, running, err)
 	}
 }
 
@@ -113,19 +113,19 @@ func TestWaitForWindowsProcessDeadRunningAndCancelled(t *testing.T) {
 	future := time.Now().UTC().Add(time.Minute)
 	exited := exitedChildPID(t)
 	if err := waitForWindowsProcess(context.Background(), exited, future); err != nil {
-		t.Fatalf("covr3win02: exited pid %d with future deadline: err=%v, want nil", exited, err)
+		t.Fatalf("exited pid %d with future deadline: err=%v, want nil", exited, err)
 	}
 
 	own := uint32(os.Getpid())
 	past := time.Now().UTC().Add(-time.Minute)
 	if err := waitForWindowsProcess(context.Background(), own, past); !errors.Is(err, context.DeadlineExceeded) {
-		t.Fatalf("covr3win02: running pid %d with past deadline: err=%v, want context.DeadlineExceeded", own, err)
+		t.Fatalf("running pid %d with past deadline: err=%v, want context.DeadlineExceeded", own, err)
 	}
 
 	ctx, cancel := context.WithCancel(context.Background())
 	cancel()
 	err := waitForWindowsProcess(ctx, own, future)
 	if !errors.Is(err, context.Canceled) || errors.Is(err, context.DeadlineExceeded) {
-		t.Fatalf("covr3win02: running pid %d with cancelled context: err=%v, want context.Canceled only", own, err)
+		t.Fatalf("running pid %d with cancelled context: err=%v, want context.Canceled only", own, err)
 	}
 }

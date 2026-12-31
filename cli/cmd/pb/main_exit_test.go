@@ -30,7 +30,7 @@ func TestMainMainExitPanicReportsAndExits1(t *testing.T) {
 			os.Args = []string{"pb", "uninstall"}
 		}
 		runCLI = func(context.Context, []string, io.Writer, io.Writer, *errorreport.Reporter) int {
-			panic("covr2main process panic")
+			panic("process panic")
 		}
 		os.Exit(mainExit())
 	}
@@ -63,7 +63,7 @@ func TestMainMainExitPanicReportsAndExits1(t *testing.T) {
 			if !errors.As(err, &exit) || exit.ExitCode() != 1 {
 				t.Fatalf("child exit = %v, want 1: stdout=%q stderr=%q", err, stdout.String(), stderr.String())
 			}
-			if !strings.Contains(stderr.String(), "pb: panic: covr2main process panic") {
+			if !strings.Contains(stderr.String(), "pb: panic: process panic") {
 				t.Fatalf("panic detail missing from stderr: %q", stderr.String())
 			}
 			if mode == "json" {

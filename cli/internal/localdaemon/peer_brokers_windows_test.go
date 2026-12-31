@@ -73,7 +73,7 @@ func TestPeerStreamBrokerRefusesPendingWithoutIssue(t *testing.T) {
 }
 
 func TestPeerStreamBrokerPendingIssueErrorSkipsOpen(t *testing.T) {
-	issueSentinel := errors.New("covr3win14 issue failed")
+	issueSentinel := errors.New("issue failed")
 	wantRequest := pendingRequest()
 	var issueCalls int
 	var openCalls int
@@ -113,7 +113,7 @@ func TestPeerStreamBrokerPendingIssueErrorSkipsOpen(t *testing.T) {
 }
 
 func TestPeerStreamBrokerSkipsIssueForCredentialedResumeAndOffline(t *testing.T) {
-	issueSentinel := errors.New("covr3win14 issue must not be called")
+	issueSentinel := errors.New("issue must not be called")
 	cases := []struct {
 		name   string
 		mutate func(*localapi.PeerStreamRequest)
@@ -231,7 +231,7 @@ func TestPeerStreamBrokerRefusesWhenOpenUnwired(t *testing.T) {
 		broker := peerStreamBroker{
 			issue: func(_ context.Context, _ localapi.PeerStreamRequest) (localapi.PeerStreamRequest, error) {
 				issueCalls++
-				return localapi.PeerStreamRequest{}, errors.New("covr3win14 issue must not be called")
+				return localapi.PeerStreamRequest{}, errors.New("issue must not be called")
 			},
 		}
 		conn, err := broker.OpenPeerStream(brokerContext(), testPeer(), request)
@@ -317,7 +317,7 @@ func TestPeerProbeBrokerPassesThroughVerbatim(t *testing.T) {
 		}
 	})
 	t.Run("error", func(t *testing.T) {
-		probeSentinel := errors.New("covr3win14 probe failed")
+		probeSentinel := errors.New("probe failed")
 		wantResult := localapi.PeerProbeResult{Path: "relay", RTTNanoseconds: 42}
 		broker := peerProbeBroker{
 			probe: func(_ context.Context, _ localapi.Peer, _ localapi.PeerStreamRequest) (localapi.PeerProbeResult, error) {

@@ -65,7 +65,7 @@ func TestDarwinRunFeedsStdinAndStripsPFNoiseOnError(t *testing.T) {
 // the caller's context. Swapping the applyPolicy seam proves the composition
 // without touching pf.
 func TestFailClosedAppliesDefaultBlockOnlyPolicy(t *testing.T) {
-	sentinel := errors.New("covR3mac05 policy sentinel")
+	sentinel := errors.New("policy sentinel")
 	var gotCtx context.Context
 	var gotCfg Config
 	var gotLeases []*guardedLease

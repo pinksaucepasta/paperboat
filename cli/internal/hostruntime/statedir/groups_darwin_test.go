@@ -76,7 +76,7 @@ func TestSetLoginGroupsRefused(t *testing.T) {
 }
 
 func TestSetLoginGroupsLoaderError(t *testing.T) {
-	sentinel := errors.New("covR3mac02 loader exploded")
+	sentinel := errors.New("loader exploded")
 	rec := &initgroupsRecorder{loadErr: sentinel}
 	installFakeInitgroups(t, rec)
 

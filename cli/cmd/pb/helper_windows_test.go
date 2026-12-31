@@ -43,31 +43,31 @@ func setupHelperRun(t *testing.T, systemErr error) *helperRun {
 	// this test's long name.
 	base, err := os.MkdirTemp("", "pbwin02-")
 	if err != nil {
-		t.Fatalf("covr3win02: create helper temp root: %v", err)
+		t.Fatalf("create helper temp root: %v", err)
 	}
 	t.Cleanup(func() { _ = os.RemoveAll(base) })
 	rootDir := filepath.Join(base, "Paperboat Uninstall")
 	directory := filepath.Join(rootDir, "0123456789abcdef0123456789abcdef")
 	if err := os.MkdirAll(directory, 0o700); err != nil {
-		t.Fatalf("covr3win02: create helper directory: %v", err)
+		t.Fatalf("create helper directory: %v", err)
 	}
 	if err := protectWindowsUninstallPath(rootDir, true); err != nil {
-		t.Fatalf("covr3win02: protect helper root: %v", err)
+		t.Fatalf("protect helper root: %v", err)
 	}
 	if err := protectWindowsUninstallPath(directory, true); err != nil {
-		t.Fatalf("covr3win02: protect helper directory: %v", err)
+		t.Fatalf("protect helper directory: %v", err)
 	}
 
 	user, err := windows.GetCurrentThreadEffectiveToken().GetTokenUser()
 	if err != nil {
-		t.Fatalf("covr3win02: current token user: %v", err)
+		t.Fatalf("current token user: %v", err)
 	}
 	if user == nil || user.User.Sid == nil {
-		t.Fatal("covr3win02: current token user has no SID")
+		t.Fatal("current token user has no SID")
 	}
 	profile, err := windows.GetCurrentThreadEffectiveToken().GetUserProfileDirectory()
 	if err != nil {
-		t.Fatalf("covr3win02: current user profile: %v", err)
+		t.Fatalf("current user profile: %v", err)
 	}
 	ownerSID := user.User.Sid.String()
 
@@ -77,51 +77,51 @@ func setupHelperRun(t *testing.T, systemErr error) *helperRun {
 	// owner Administrators), and the removal refuses anything outside it.
 	scratch, err := os.MkdirTemp(profile, "paperboat-covr3win02-")
 	if err != nil {
-		t.Fatalf("covr3win02: create profile scratch: %v", err)
+		t.Fatalf("create profile scratch: %v", err)
 	}
 	t.Cleanup(func() { _ = os.RemoveAll(scratch) })
 	userState := filepath.Join(scratch, "Paperboat")
 	userStateFile := filepath.Join(userState, "config.json")
 	if err := os.MkdirAll(userState, 0o700); err != nil {
-		t.Fatalf("covr3win02: create user state: %v", err)
+		t.Fatalf("create user state: %v", err)
 	}
 	if err := os.WriteFile(userStateFile, []byte("covr3win02-user-state"), 0o600); err != nil {
-		t.Fatalf("covr3win02: write user state file: %v", err)
+		t.Fatalf("write user state file: %v", err)
 	}
 	administrators, err := windows.CreateWellKnownSid(windows.WinBuiltinAdministratorsSid)
 	if err != nil {
-		t.Fatalf("covr3win02: Administrators SID: %v", err)
+		t.Fatalf("Administrators SID: %v", err)
 	}
 	if err := windows.SetNamedSecurityInfo(userState, windows.SE_FILE_OBJECT, windows.OWNER_SECURITY_INFORMATION, administrators, nil, nil, nil); err != nil {
-		t.Fatalf("covr3win02: set user state owner: %v", err)
+		t.Fatalf("set user state owner: %v", err)
 	}
 	// Grant the user (not just Administrators) so the as-user removal can
 	// proceed; ownership above is what the plan and handle checks read.
 	if err := protectWindowsUninstallPath(userState, true); err != nil {
-		t.Fatalf("covr3win02: protect user state: %v", err)
+		t.Fatalf("protect user state: %v", err)
 	}
 	if err := protectWindowsUninstallPath(userStateFile, false); err != nil {
-		t.Fatalf("covr3win02: protect user state file: %v", err)
+		t.Fatalf("protect user state file: %v", err)
 	}
 
 	credBase := filepath.Join(base, "localappdata")
 	credDir := filepath.Join(credBase, "Paperboat", "credentials")
 	if err := os.MkdirAll(credDir, 0o700); err != nil {
-		t.Fatalf("covr3win02: create credential directory: %v", err)
+		t.Fatalf("create credential directory: %v", err)
 	}
 	if err := protectWindowsUninstallPath(credDir, true); err != nil {
-		t.Fatalf("covr3win02: protect credential directory: %v", err)
+		t.Fatalf("protect credential directory: %v", err)
 	}
 	credFile := filepath.Join(credDir, strings.Repeat("0123456789abcdef", 4)+".dpapi")
 	credKeepFile := filepath.Join(credDir, "keep.txt")
 	if err := os.WriteFile(credFile, []byte("covr3win02-secret"), 0o600); err != nil {
-		t.Fatalf("covr3win02: write credential file: %v", err)
+		t.Fatalf("write credential file: %v", err)
 	}
 	if err := os.WriteFile(credKeepFile, []byte("covr3win02-keep"), 0o600); err != nil {
-		t.Fatalf("covr3win02: write non-credential file: %v", err)
+		t.Fatalf("write non-credential file: %v", err)
 	}
 	if err := protectWindowsUninstallPath(credFile, false); err != nil {
-		t.Fatalf("covr3win02: protect credential file: %v", err)
+		t.Fatalf("protect credential file: %v", err)
 	}
 	t.Setenv("LOCALAPPDATA", credBase)
 
@@ -143,7 +143,7 @@ func setupHelperRun(t *testing.T, systemErr error) *helperRun {
 		ExpiresAt:        now.Add(elevation.PurgeDuration),
 	}
 	if err := writeProtectedWindowsUninstallJSON(planPath, plan); err != nil {
-		t.Fatalf("covr3win02: write plan: %v", err)
+		t.Fatalf("write plan: %v", err)
 	}
 
 	ctx, cancel := context.WithTimeout(t.Context(), 30*time.Second)
@@ -179,14 +179,14 @@ func requireHelperFile(t *testing.T, path, want string) {
 	t.Helper()
 	got, err := os.ReadFile(path)
 	if err != nil || string(got) != want {
-		t.Fatalf("covr3win02: %s contents=%q err=%v, want %q kept", path, got, err, want)
+		t.Fatalf("%s contents=%q err=%v, want %q kept", path, got, err, want)
 	}
 }
 
 func requireHelperAbsent(t *testing.T, path string) {
 	t.Helper()
 	if _, err := os.Lstat(path); !errors.Is(err, os.ErrNotExist) {
-		t.Fatalf("covr3win02: %s err=%v, want absent", path, err)
+		t.Fatalf("%s err=%v, want absent", path, err)
 	}
 }
 
@@ -194,7 +194,7 @@ func readHelperStatus(t *testing.T, path string) windowsUninstallStatus {
 	t.Helper()
 	status, err := readWindowsUninstallStatus(path)
 	if err != nil {
-		t.Fatalf("covr3win02: read status %s: %v", path, err)
+		t.Fatalf("read status %s: %v", path, err)
 	}
 	return status
 }
@@ -207,37 +207,37 @@ func TestWindowsUninstallHelperGatesCredentialPurgeOnSystemPurge(t *testing.T) {
 	if !elevation.IsCurrentProcessElevated() {
 		t.Skip("requires an elevated administrator: only then does the process hold rights its user lacks")
 	}
-	systemErr := errors.New("covr3win02 fake system purge failure")
+	systemErr := errors.New("fake system purge failure")
 
 	t.Run("system purge failure keeps credentials and user state", func(t *testing.T) {
 		run := setupHelperRun(t, systemErr)
 		err := runWindowsUninstallHelper(run.ctx, run.planPath)
 		if !errors.Is(err, systemErr) {
-			t.Fatalf("covr3win02: helper err=%v, want it to wrap the system purge failure %v", err, systemErr)
+			t.Fatalf("helper err=%v, want it to wrap the system purge failure %v", err, systemErr)
 		}
 		if run.purgeCalls != 1 || run.purgeOwnerSID != run.ownerSID {
-			t.Fatalf("covr3win02: system purge calls=%d owner=%q, want 1 call for owner %q", run.purgeCalls, run.purgeOwnerSID, run.ownerSID)
+			t.Fatalf("system purge calls=%d owner=%q, want 1 call for owner %q", run.purgeCalls, run.purgeOwnerSID, run.ownerSID)
 		}
 		if status := readHelperStatus(t, run.statusPath); status.State != "failed" {
-			t.Fatalf("covr3win02: status state=%q, want failed", status.State)
+			t.Fatalf("status state=%q, want failed", status.State)
 		}
 		requireHelperFile(t, run.credFile, "covr3win02-secret")
 		requireHelperFile(t, run.userStateFile, "covr3win02-user-state")
 		if _, err := os.Lstat(run.planPath); err != nil {
-			t.Fatalf("covr3win02: plan.json removed after a system purge failure: %v, want it kept for a retry", err)
+			t.Fatalf("plan.json removed after a system purge failure: %v, want it kept for a retry", err)
 		}
 	})
 
 	t.Run("system purge success purges credentials and user state", func(t *testing.T) {
 		run := setupHelperRun(t, nil)
 		if err := runWindowsUninstallHelper(run.ctx, run.planPath); err != nil {
-			t.Fatalf("covr3win02: helper err=%v, want nil", err)
+			t.Fatalf("helper err=%v, want nil", err)
 		}
 		if run.purgeCalls != 1 || run.purgeOwnerSID != run.ownerSID {
-			t.Fatalf("covr3win02: system purge calls=%d owner=%q, want 1 call for owner %q", run.purgeCalls, run.purgeOwnerSID, run.ownerSID)
+			t.Fatalf("system purge calls=%d owner=%q, want 1 call for owner %q", run.purgeCalls, run.purgeOwnerSID, run.ownerSID)
 		}
 		if status := readHelperStatus(t, run.statusPath); status.State != "completed" {
-			t.Fatalf("covr3win02: status state=%q, want completed", status.State)
+			t.Fatalf("status state=%q, want completed", status.State)
 		}
 		requireHelperAbsent(t, run.credFile)
 		requireHelperFile(t, run.credKeepFile, "covr3win02-keep")
@@ -251,11 +251,11 @@ func TestWindowsUninstallHelperGatesCredentialPurgeOnSystemPurge(t *testing.T) {
 	t.Run("removal at restart completes and says so", func(t *testing.T) {
 		run := setupHelperRun(t, hostinstall.ErrRemovalAtRestart)
 		if err := runWindowsUninstallHelper(run.ctx, run.planPath); err != nil {
-			t.Fatalf("covr3win02: helper err=%v, want nil", err)
+			t.Fatalf("helper err=%v, want nil", err)
 		}
 		status := readHelperStatus(t, run.statusPath)
 		if status.State != "completed" || !status.RemovalAtRestart {
-			t.Fatalf("covr3win02: status state=%q removal_at_restart=%v, want completed and true", status.State, status.RemovalAtRestart)
+			t.Fatalf("status state=%q removal_at_restart=%v, want completed and true", status.State, status.RemovalAtRestart)
 		}
 		requireHelperAbsent(t, run.credFile)
 		requireHelperAbsent(t, run.userStateFile)
@@ -263,10 +263,10 @@ func TestWindowsUninstallHelperGatesCredentialPurgeOnSystemPurge(t *testing.T) {
 	t.Run("removal at restart joined with a failure fails", func(t *testing.T) {
 		run := setupHelperRun(t, errors.Join(hostinstall.ErrRemovalAtRestart, systemErr))
 		if err := runWindowsUninstallHelper(run.ctx, run.planPath); !errors.Is(err, systemErr) {
-			t.Fatalf("covr3win02: helper err=%v, want the failure", err)
+			t.Fatalf("helper err=%v, want the failure", err)
 		}
 		if status := readHelperStatus(t, run.statusPath); status.State != "failed" || status.RemovalAtRestart {
-			t.Fatalf("covr3win02: status state=%q removal_at_restart=%v, want failed and false", status.State, status.RemovalAtRestart)
+			t.Fatalf("status state=%q removal_at_restart=%v, want failed and false", status.State, status.RemovalAtRestart)
 		}
 		requireHelperFile(t, run.credFile, "covr3win02-secret")
 	})

@@ -154,7 +154,7 @@ func sshMachine() api.UserMachine {
 		InstallationGeneration: 7,
 		SSHUser:                "covr2ssh-os-user",
 		SSHPort:                2222,
-		SSHHostKeys:            []string{"ssh-ed25519 AAAACovR2SSH"},
+		SSHHostKeys:            []string{"ssh-ed25519 AAAAtestkey"},
 	}
 }
 
@@ -240,7 +240,7 @@ func TestSSHExecuteManagedSSHUnmanagedRunsSSHWithParentTarget(t *testing.T) {
 		Generation:    7,
 		SSHUser:       "covr2ssh-os-user",
 		SSHPort:       2222,
-		SSHHostKeys:   []string{"ssh-ed25519 AAAACovR2SSH"},
+		SSHHostKeys:   []string{"ssh-ed25519 AAAAtestkey"},
 	}
 	if !reflect.DeepEqual(parent, wantParent) {
 		t.Fatalf("parent target = %+v, want %+v", parent, wantParent)

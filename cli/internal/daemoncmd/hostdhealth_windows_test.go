@@ -15,7 +15,7 @@ import (
 	"github.com/pinksaucepasta/paperboat/cli/internal/hostruntime/statedir"
 )
 
-var errCovR3win03Admin = errors.New("covr3win03 admin call failed")
+var errAdmin = errors.New("admin call failed")
 
 // installed() is whether root/install.json can be stat'ed in the pointed state dir.
 func TestInstalledHostdTargetInstalledFlagOnWindows(t *testing.T) {
@@ -93,7 +93,7 @@ func TestInstalledHostdTargetDialAndAskOnWindows(t *testing.T) {
 		wantVers   string
 		wantAskErr string // substring of the ask error; "" means ask succeeds
 	}{
-		{"admin call fails", adminapi.Status{}, errCovR3win03Admin, "covr3win03 admin call failed", "", "not ready"},
+		{"admin call fails", adminapi.Status{}, errAdmin, "admin call failed", "", "not ready"},
 		{"host child stopped", adminapi.Status{Version: "v9"}, nil, "not running", "", "not ready"},
 		{"host child not ready", adminapi.Status{Version: "v9", HostRunning: true}, nil, "", "", "not ready"},
 		{"host child ready", adminapi.Status{Version: "2026.12.11.3", HostRunning: true, HostReady: true}, nil, "", "2026.12.11.3", ""},
@@ -110,7 +110,7 @@ func TestInstalledHostdTargetDialAndAskOnWindows(t *testing.T) {
 				t.Fatalf("dial = %v, want nil", dialErr)
 			case test.wantDial != "" && (dialErr == nil || !strings.Contains(dialErr.Error(), test.wantDial)):
 				t.Fatalf("dial = %v, want an error containing %q", dialErr, test.wantDial)
-			case test.callErr != nil && !errors.Is(dialErr, errCovR3win03Admin):
+			case test.callErr != nil && !errors.Is(dialErr, errAdmin):
 				t.Fatalf("dial = %v, want the admin call error propagated", dialErr)
 			}
 			version, askErr := target.ask(t.Context())

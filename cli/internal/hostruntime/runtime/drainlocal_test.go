@@ -17,7 +17,7 @@ import (
 	"github.com/pinksaucepasta/paperboat/cli/internal/peertransport/streamauth"
 )
 
-var errCovR2HostdTerminalsDrained = errors.New("covr2hostd terminal drain sentinel")
+var errCovR2HostdTerminalsDrained = errors.New("terminal drain sentinel")
 
 // hostdBlockingTerminals is a DrainBrowserTerminals fake that blocks
 // until released (or, with waitCtx, until the drain context ends) and reports

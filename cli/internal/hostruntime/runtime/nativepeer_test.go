@@ -29,8 +29,8 @@ import (
 	"tailscale.com/tailcfg"
 )
 
-var errCovR2NativePeerLoopEnded = errors.New("covr2nativepeer accept loop ended sentinel")
-var errCovR2NativePeerAuthorityRefused = errors.New("covr2nativepeer authority listen sentinel")
+var errCovR2NativePeerLoopEnded = errors.New("accept loop ended sentinel")
+var errCovR2NativePeerAuthorityRefused = errors.New("authority listen sentinel")
 
 // The private-access dial is the last guard before a signed binding may open a
 // non-TCP target: nil context and every non-"tcp" network are refused with the
@@ -81,7 +81,7 @@ func TestNativePeerPrivateDialRefusesNilContextAndOtherNetworks(t *testing.T) {
 			return
 		}
 		if request[0] != 'x' {
-			served <- errors.New("covr2nativepeer echo request byte mismatch")
+			served <- errors.New("echo request byte mismatch")
 			return
 		}
 		_, err = conn.Write([]byte("y"))

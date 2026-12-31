@@ -36,7 +36,7 @@ func TestListenAdminJoinsReadyError(t *testing.T) {
 		})
 		return listener, err
 	}
-	sentinel := errors.New("covr3win11 ready sentinel")
+	sentinel := errors.New("ready sentinel")
 	calls := 0 // called synchronously by listenAdmin on this goroutine
 	ready := func() error { calls++; return sentinel }
 	previous := windowsServiceReady.Load()

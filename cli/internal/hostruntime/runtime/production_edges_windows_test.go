@@ -417,7 +417,7 @@ func TestCleanupProductionManagedSSH(t *testing.T) {
 		t.Fatal("authorized-keys call carried no deadline")
 	}
 
-	testCleanupErr := errors.New("covR3win06 recorder failure")
+	testCleanupErr := errors.New("recorder failure")
 	recorder.err = testCleanupErr
 	if err := cleanupProductionManagedSSH(context.Background(), runtimeidentity.Registration{}); !errors.Is(err, testCleanupErr) {
 		t.Fatalf("cleanup err=%v, want the recorder error propagated", err)

@@ -134,7 +134,7 @@ func foreignCertPEM(t *testing.T) []byte {
 }
 
 func TestPurgeDarwinOrphanTrustFailures(t *testing.T) {
-	testSentinel := errors.New("covR3mac04 sentinel trust failure")
+	testSentinel := errors.New("sentinel trust failure")
 
 	t.Run("successDeletesOnlyOwnedSorted", func(t *testing.T) {
 		testState := t.TempDir()
@@ -273,7 +273,7 @@ func TestPurgeDarwinOrphanTrustFailures(t *testing.T) {
 }
 
 func TestDarwinOwnedKeychainRootsParsing(t *testing.T) {
-	testSentinel := errors.New("covR3mac04 sentinel runner failure")
+	testSentinel := errors.New("sentinel runner failure")
 
 	t.Run("dedupSortAndForeignFiltered", func(t *testing.T) {
 		testState := t.TempDir()

@@ -10,7 +10,7 @@ import (
 	"github.com/pinksaucepasta/paperboat/cli/internal/resolver"
 )
 
-var errCovR2MainDaemonPaths = errors.New("covr2main daemon paths unavailable")
+var errDaemonPaths = errors.New("daemon paths unavailable")
 
 func mainValidTransferTarget() *resolver.FileTransferTarget {
 	return &resolver.FileTransferTarget{
@@ -61,7 +61,7 @@ func TestMainOpenTransferCommandClientRefusesMismatchedDescriptor(t *testing.T) 
 			ctx := withHostDependencies(t.Context(), func(d *hostDependencies) {
 				d.daemonPaths = func() (localapi.Paths, error) {
 					pathsCalled = true
-					return localapi.Paths{}, errCovR2MainDaemonPaths
+					return localapi.Paths{}, errDaemonPaths
 				}
 			})
 			client, closer, err := openTransferCommandClient(ctx, target, destination, operationID)
@@ -71,7 +71,7 @@ func TestMainOpenTransferCommandClientRefusesMismatchedDescriptor(t *testing.T) 
 			if err == nil || !strings.Contains(err.Error(), "invalid file transfer descriptor") {
 				t.Fatalf("err=%v, want the invalid-descriptor refusal", err)
 			}
-			if errors.Is(err, errCovR2MainDaemonPaths) || pathsCalled {
+			if errors.Is(err, errDaemonPaths) || pathsCalled {
 				t.Fatalf("the daemon was located before the binding was refused: pathsCalled=%v err=%v", pathsCalled, err)
 			}
 		})
@@ -83,14 +83,14 @@ func TestMainOpenTransferCommandClientRefusesMismatchedDescriptor(t *testing.T) 
 		ctx := withHostDependencies(t.Context(), func(d *hostDependencies) {
 			d.daemonPaths = func() (localapi.Paths, error) {
 				pathsCalled = true
-				return localapi.Paths{}, errCovR2MainDaemonPaths
+				return localapi.Paths{}, errDaemonPaths
 			}
 		})
 		client, closer, err := openTransferCommandClient(ctx, mainValidTransferTarget(), mainValidTransferDestination(), "operation_1")
 		if client != nil || closer != nil {
 			t.Fatalf("client=%v closer=%v, want both nil when the daemon paths fail", client, closer)
 		}
-		if !errors.Is(err, errCovR2MainDaemonPaths) {
+		if !errors.Is(err, errDaemonPaths) {
 			t.Fatalf("err=%v, want the daemon paths error to surface", err)
 		}
 		if !pathsCalled {

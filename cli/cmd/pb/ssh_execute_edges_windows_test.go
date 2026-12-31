@@ -38,11 +38,11 @@ type testPeer struct {
 }
 
 func (p *testPeer) Dial(context.Context, resolver.ConnectInfo) (tunnel.Conn, error) {
-	return nil, errors.New("covr3win01: Dial is not expected")
+	return nil, errors.New("Dial is not expected")
 }
 
 func (p *testPeer) DialExec(context.Context, resolver.ConnectInfo, tunnel.ExecRequest) (tunnel.ExecConn, error) {
-	return nil, errors.New("covr3win01: DialExec is not expected")
+	return nil, errors.New("DialExec is not expected")
 }
 
 func (p *testPeer) DialSSH(_ context.Context, info resolver.ConnectInfo, operationID string) (tunnel.Conn, error) {
@@ -193,7 +193,7 @@ func TestExecuteManagedSSHInvalidRemoteCommandRefusesBeforeDial(t *testing.T) {
 // machine's identity and a fresh operation ID.
 func TestExecuteManagedSSHDialErrorPropagates(t *testing.T) {
 	client, calls := rejectingClient(t)
-	sentinel := errors.New("covr3win01 dial sentinel")
+	sentinel := errors.New("dial sentinel")
 	peer := &testPeer{err: sentinel}
 	machine := fixtureMachine([]string{hostKey(t)})
 

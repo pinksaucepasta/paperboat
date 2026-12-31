@@ -218,7 +218,7 @@ func (o *testOrder) testSnapshot() []string {
 
 // KeepAwake maps on to the keep-awake mode and off to allow-sleep, and an Apply failure reaches the caller.
 func TestKeepAwakeMapsOnOffAndPropagatesError(t *testing.T) {
-	sentinel := errors.New("covr3win11 apply sentinel")
+	sentinel := errors.New("apply sentinel")
 	fake := &fakeApplier{}
 	p := &windowsPlatform{keepAwake: fake}
 	ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
@@ -308,7 +308,7 @@ func TestKeepAwakeSerializesConcurrentApplies(t *testing.T) {
 // and a Close failure does not stop the exit or surface as Restart's error.
 func TestRestartClosesKeepAwakeThenExits3(t *testing.T) {
 	order := &testOrder{}
-	sentinel := errors.New("covr3win11 close sentinel")
+	sentinel := errors.New("close sentinel")
 	fake := &fakeApplier{closeErr: sentinel, order: order}
 	previous, previousSSHD := exitProcess, restartSSHD
 	exitCode := -1

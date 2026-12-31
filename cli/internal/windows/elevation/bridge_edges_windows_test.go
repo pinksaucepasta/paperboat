@@ -260,7 +260,7 @@ func TestResultContextErrorBareAndAnnotated(t *testing.T) {
 	}
 }
 
-var errCovR3win18Wait = errors.New("covr3win18 wait failed")
+var errCovR3win18Wait = errors.New("wait failed")
 
 type stopRecorder struct {
 	terminateCalls  int

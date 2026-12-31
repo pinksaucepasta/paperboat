@@ -116,7 +116,7 @@ func TestTunnelRegisterNetworkRefusesBadCredentialAndRegistersOnce(t *testing.T)
 		})}
 	}
 
-	credentialErr := errors.New("covr2 credential refused")
+	credentialErr := errors.New("credential refused")
 	var refusedCalls atomic.Int32
 	testRefused := &PeerTerminalTunnel{config: PeerTerminalConfig{
 		Issuer: issuer, Store: connectedStore(t), Auth: failingAuth{err: credentialErr},

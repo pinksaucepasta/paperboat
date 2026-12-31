@@ -235,7 +235,7 @@ func TestWaitForWindowsHostdPipeRefusals(t *testing.T) {
 	pipe := `\\.\pipe\paperboat-covr3win13-nonexistent`
 
 	t.Run("server exits before readiness", func(t *testing.T) {
-		cause := errors.New("covr3win13 lifecycle server boom")
+		cause := errors.New("lifecycle server boom")
 		done := make(chan error, 1)
 		done <- cause
 		// A pipe that accepts and never answers holds a dial for its whole 1 s probe (the flake's 5 s were such dials
@@ -334,7 +334,7 @@ func TestStartWindowsRuntimeWorkerForReleaseRefusesInvalidParameters(t *testing.
 func TestWindowsWorkerHandoverAnswers(t *testing.T) {
 	ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
 	defer cancel()
-	writeErr := errors.New("covr3win13 control write boom")
+	writeErr := errors.New("control write boom")
 
 	t.Run("inactive worker", func(t *testing.T) {
 		control := &recordingControl{}
@@ -412,7 +412,7 @@ func TestWindowsWorkerHandoverAnswers(t *testing.T) {
 func TestWindowsWorkerDrainWritesLineAndStops(t *testing.T) {
 	ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
 	defer cancel()
-	writeErr := errors.New("covr3win13 drain write boom")
+	writeErr := errors.New("drain write boom")
 
 	t.Run("active worker", func(t *testing.T) {
 		control := &recordingControl{}
