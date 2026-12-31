@@ -65,6 +65,9 @@ type Config struct {
 	// AgentSkill is "off" when pb must not keep its skill in the AI agents' folders (internal/agentskill). Set with
 	// `pb config set agent-skill`.
 	AgentSkill string `json:"agent_skill,omitempty"`
+	// ClaudeConfigDirs are the CLAUDE_CONFIG_DIRs pb commands saw in the person's shells (one for each Claude account), the
+	// newest last, for the service, which has no such variable: the skill goes there too.
+	ClaudeConfigDirs []string `json:"claude_config_dirs,omitempty"`
 
 	// path is where this config was loaded from (or would be written to).
 	path                  string `json:"-"`

@@ -6,7 +6,7 @@ import { PencilSimpleIcon, PlusIcon } from "@phosphor-icons/react"
 import { useMutation, useQueryClient } from "@tanstack/react-query"
 import Link from "next/link"
 import { useState } from "react"
-import { meQuery, useApiQuery, useWorkspace, type Machine } from "@/lib/api"
+import { managesWorkspace, meQuery, useApiQuery, useWorkspace, type Machine } from "@/lib/api"
 import {
   PolicyError,
   policyQuery,
@@ -60,6 +60,8 @@ function useCanEdit(machine: Machine) {
   const tags = useApiQuery(tagsQuery(workspace?.id ?? ""))
   const me = useApiQuery(meQuery).data
   const rights = tags.data?.can_edit
+  // Nobody else's without managing the workspace: known before the tags are, so the line does not come and go.
+  if (me && !managesWorkspace(workspace) && machine.owner_account !== me.id) return false
   if (tags.isPending || !me) return undefined
   return rights === "all" || (rights === "own_machines" && machine.owner_account === me.id)
 }

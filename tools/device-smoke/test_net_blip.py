@@ -179,7 +179,7 @@ class NetBlipTests(unittest.TestCase):
                 patch.object(net_blip.network_drop.subprocess, 'run', return_value=read) as run:
             found = net_blip.events_since('2026-01-01T00:00:00Z')
         self.assertEqual(['b'], [event['code'] for event in found])
-        # the root daemon's own directory, not the empty per-user state/diagnostics (golden G-45 2026-12-17: every count read 0)
+        # the root daemon's own directory, not the empty per-user state/diagnostics
         self.assertTrue(run.call_args[0][0][-1].endswith('/user/runtime/daemon/diagnostics'))
 
     def test_a_windows_client_reads_the_root_daemon_diagnostics(self):

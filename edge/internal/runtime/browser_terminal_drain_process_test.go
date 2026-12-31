@@ -25,12 +25,11 @@ import (
 	"github.com/pinksaucepasta/paperboat/edge/internal/edgehttp"
 )
 
-// TestBrowserTerminalDrainAcrossUpdates runs pb update's browser terminal drain across real processes: this edge
-// (its carrier listener with mTLS, runtime admissions, route registry, browser terminal hub and policy, wired as
-// cmd/paperboat-edge wires them, against a control plane that serves the machine's admissions) and the machine
-// (cli cmd/browserterminal-wasm TestBrowserTerminalDrainMachine: one PTY session, three worker generations and the
-// console's browser terminal client). The machine asserts what the browser sees: no close and no pause through two
-// consecutive handovers, then exactly one 4301 reattach at the drain cap with no output lost or repeated.
+// TestBrowserTerminalDrainAcrossUpdates runs a machine update's browser terminal drain across real
+// processes: this edge, wired as cmd/paperboat-edge wires it, and the machine (cli cmd/browserterminal-wasm
+// TestBrowserTerminalDrainMachine: one PTY session, three worker generations, the console's terminal
+// client). The browser sees no close and no pause through two handovers, then exactly one 4301 reattach at
+// the drain cap with no output lost or repeated.
 //
 // CI builds the machine test binary and sets PAPERBOAT_DRAIN_MACHINE_TEST_BINARY (tools/ci-job.sh edge).
 func TestBrowserTerminalDrainAcrossUpdates(t *testing.T) {

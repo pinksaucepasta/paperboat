@@ -162,14 +162,12 @@ func portsContain(ps []PortRange, port int) bool {
 	return false
 }
 
-// Decide answers whether a member may perform action on t: an explicit deny on a machine
-// service, then the owner default, then any other deny, then an allow, else denied. A deny beats
-// the owner of a personal machine too: the policy is the one way to turn a service off on a
-// machine (the owner can still edit the policy, so nobody locks themselves out). port is used for
-// private_access; 0 asks whether any port is allowed. Guardrails outside the policy (suspension,
-// membership state, entitlement) are the server's.
-// A service a shared machine's own personal policy turns off (Machine.Off) is off in a team too.
-// A network, or a range of one, is allowed when any address in it is, as port 0 is with any port.
+// Decide answers whether a member may perform action on t: an explicit deny on a machine service, then the
+// owner default, then any other deny, then an allow, else denied. A deny beats the owner of a personal
+// machine too: the policy is the one way to turn a service off (the owner can still edit the policy).
+// port is used for private_access; 0, or a network or range, is allowed when any of it is. A service a
+// shared machine's personal policy turns off (Machine.Off) is off in a team too. Guardrails outside the
+// policy (suspension, membership, entitlement) are the server's.
 func (c Compiled) Decide(account string, t Target, action string, port int) Decision {
 	return c.decideIn(nil, "", account, t, action, port)
 }

@@ -6,13 +6,11 @@ import (
 	runtimewire "github.com/pinksaucepasta/paperboat/shared/runtimeattachment"
 )
 
-// supersededBy returns the admissions of prior (just replaced) and held
-// (superseded earlier) that next replaces with a newer attachment of the same machine and route. Each
-// stays up to runtimewire.DrainLimit: the old worker's carrier keeps serving what it already holds (a
-// browser terminal) and takes no new work (the newer carrier is the route's
-// current one), as nginx keeps an old worker's connections through a reload; the old worker closes the
-// carrier once those end. // Its own short expiry does not end it: the successor is the server's live word that this machine
-// still holds the route. A route next drops, moves to another machine, or that an older generation names, is not held: that is a withdrawal, and it ends at once.
+// supersededBy returns the admissions of prior and held that next replaces with a newer attachment of the
+// same machine and route. Each stays up to runtimewire.DrainLimit so the old worker's carrier finishes
+// what it holds (a browser terminal) and takes no new work; its own expiry does not end it, the successor
+// proves the machine still holds the route. A route next drops, moves to another machine or names with an
+// older generation is a withdrawal and ends at once.
 func supersededBy(prior, held, next map[string]ExpectedAdmission, now time.Time) map[string]ExpectedAdmission {
 	successors := make(map[string]ExpectedAdmission, len(next))
 	for _, admission := range next {

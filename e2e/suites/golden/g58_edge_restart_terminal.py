@@ -1,8 +1,7 @@
 """G-58: a console terminal shows every line printed while the edge it goes through restarted: no gap, no duplicate.
 
 The edge is the one the terminal's browser ticket names (`edge_node_id`), found by the node id pbh gives its edge
-container (PAPERBOAT_SENTRY_NODE) on the regions of the release config (deploy/release.example.json). Coordinator
-authorization (2026-12-09): restart only that edge container (`pbh restart edge`), never a relay, never a drain, never the
+container (PAPERBOAT_SENTRY_NODE) on the regions of the release config (deploy/release.example.json). Restart only that edge container (`pbh restart edge`), never a relay, never a drain, never the
 database or server; once per run (core/plan.py `once`); its logs are saved first; then the edge's health
 (deploy/check-edges.sh style) and the direct checks of a deploy (deploy/direct_checks.py) must be green. The row refuses (FAIL) when the edge cannot be told or is the only edge.
 

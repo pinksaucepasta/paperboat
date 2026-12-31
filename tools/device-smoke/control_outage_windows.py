@@ -241,7 +241,7 @@ def revoke(env, args):
         time.sleep(30)
         ok, detail = exec_rw(env, "revoke-in-outage")
         if not ok and ("not ready yet" in detail or "could not reach" in detail or "could not open" in detail):
-            # the relay drops a revoked machine's grant at once (PLAN 3b point 7); only a direct path can still serve R from W's rules
+            # the relay drops a revoked machine's grant at once; only a direct path can still serve R from W's rules
             ok, detail = True, "R is already cut off at the relay (relay path): " + detail[:100]
         res.add("during the outage R is still served from W's rules (direct path) or already cut off at the relay (relay path)", ok, detail)
     finally:

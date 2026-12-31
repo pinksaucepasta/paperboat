@@ -1,10 +1,7 @@
-// Package mcpcatalog is Paperboat's MCP server for AI agents: one list of tools with one implementation each. `pb mcp`
-// serves them over the person's own pb sign-in, the server's hosted endpoint over the agent's OAuth authorization, so an
-// agent sees the same names, inputs and answers wherever it connects. Tools that need the person's computer (exec, files)
-// are defined by `pb mcp` itself with the same New.
-//
-// Prior art: Coder keeps one typed tool list for its local and remote server (codersdk/toolsdk); GitHub's server groups
-// tools in toolsets, filters them by flag and has a read-only switch that always wins (github-mcp-server pkg/inventory).
+// Package mcpcatalog is Paperboat's MCP server for AI agents: one list of tools with one implementation
+// each. `pb mcp` serves them over the person's pb sign-in, the server's hosted endpoint over the agent's
+// OAuth authorization, so names, inputs and answers are the same wherever an agent connects. Tools that need
+// the person's computer (exec, files) are defined by `pb mcp` itself with the same New.
 package mcpcatalog
 
 import (

@@ -15,10 +15,8 @@ import (
 	"github.com/charmbracelet/x/ansi"
 )
 
-// The loading page. A load is one or two requests one after the other, about 165 ms each on an open connection from
-// India (measured 2026-12-22), so most are done before loadingDelay: the screen they were started from stays until
-// then and no page shows. A page that did show stays for loadingMinimum, so it can be read
-// and does not flash. After loadingLong it also counts the seconds.
+// The loading page. Most loads finish before loadingDelay, so no page shows. One that did show stays for
+// loadingMinimum, so it can be read and does not flash. After loadingLong it also counts the seconds.
 const (
 	loadingDelay   = 400 * time.Millisecond
 	loadingMinimum = 500 * time.Millisecond

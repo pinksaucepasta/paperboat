@@ -1,4 +1,4 @@
-"""AuthKit may offer passkey enrollment after the sign-up code (G-42 2026-12-03 waited 420 s on it): the shared sign-up form
+"""AuthKit may offer passkey enrollment after the sign-up code (G-42): the shared sign-up form
 of tools/device-smoke/console_signup.mjs skips it, and leaves a page that is not that offer alone. Runs the real module under node."""
 import json
 import shutil

@@ -39,7 +39,7 @@ class SkipAuditTest(unittest.TestCase):
             return subprocess.run([sys.executable, str(AUDIT), str(allow), str(base), *files], capture_output=True, text=True)
 
     def test_the_perf_budgets_before_their_ci_step_are_a_silent_skip(self):
-        # Before the test perf step (F21-15) the test skipped in the only step that saw it.
+        # The test skipped in the only step that saw it.
         result = self.run_audit({"main": events(*PERF[:2], "skip", PERF[2])})
         self.assertEqual(result.returncode, 1, result.stdout)
         self.assertIn("SILENT SKIP %s %s: x_test.go:12: %s" % PERF, result.stdout)
@@ -48,7 +48,7 @@ class SkipAuditTest(unittest.TestCase):
         self.assertEqual(result.returncode, 0, result.stdout)
 
     def test_root_tests_before_the_sudo_step_are_a_silent_skip(self):
-        # Before 099483ba4 the cli root tests ran only as the unprivileged runner user.
+        # The cli root tests must not run only as the unprivileged runner user.
         result = self.run_audit({"main": events(*ROOT_TEST[:2], "skip", ROOT_TEST[2])})
         self.assertEqual(result.returncode, 1)
         self.assertIn(ROOT_TEST[1], result.stdout)

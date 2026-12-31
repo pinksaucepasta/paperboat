@@ -170,9 +170,8 @@ func TestTLSLeafSpanStaysWithinTheRelayBound(t *testing.T) {
 	}
 }
 
-// A machine whose clock is 10 minutes fast or slow (X-27) must still build its QUIC leaf; a clock
-// 30 minutes off is refused. (Peer acceptance now runs through the peertransport verifier, not
-// the removed ClientTLS builder this test used to exercise.)
+// A machine whose clock is 10 minutes fast or slow must still build its QUIC leaf; a clock 30 minutes off
+// is refused.
 func TestTLSLeafAcceptedAcrossTenMinutesOfClockSkew(t *testing.T) {
 	rootPublic, rootPrivate, _ := ed25519.GenerateKey(rand.Reader)
 	quicPublic, quicPrivate, _ := ed25519.GenerateKey(rand.Reader)

@@ -36,9 +36,8 @@ const (
 	flushTimeout     = 2 * time.Second
 )
 
-// SnapshotInterval is how often edge and relay export cumulative metric snapshots (up to 72 items each): every 15 s
-// was 280k items/day per process against a 5 GB/month free cap shared by every process; cumulative counters lose
-// nothing at 5 minutes.
+// SnapshotInterval is how often edge and relay export cumulative metric snapshots; cumulative counters lose
+// nothing at 5 minutes, and a shorter interval eats the tracker's quota.
 const SnapshotInterval = 5 * time.Minute
 
 // DefaultTracesSampleRate is the share of Observe and ControlTrace calls whose transaction is sent. Each process starts at most

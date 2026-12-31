@@ -106,8 +106,7 @@ func TestJournalRoom(t *testing.T) {
 	}
 }
 
-// The file count never binds before the size cap: production's 100-file default held 5 GiB of a 32 GiB cap
-// (56 MiB files, 2026-12-14). Files that small, or down to 8 MiB, fill the whole cap.
+// The file count never binds before the size cap, down to 8 MiB files.
 func TestJournalFileCountLetsTheSizeCapBind(t *testing.T) {
 	for _, maxSize := range []uint64{minMaxSize, 1 << 30, 32 << 30, 1 << 40} {
 		l := JournalLimits{MaxSize: maxSize, KeepFree: 10 << 30}

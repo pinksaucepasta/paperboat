@@ -25,12 +25,10 @@ const (
 	HostingSelfHosted = "self_hosted"
 )
 
-// RegionalObservationMaxAge is how old a signed health or capacity observation may be, when the candidate set was
-// signed, for its node to be selected. A set is the control plane's statement as of IssuedAt and stays usable until
-// it expires (relaylimits.MaxGrantLifetime): with Paperboat unreachable no fresher statement arrives, and an
-// endpoint that dropped its relay carrier (a restart, a network change) still has to open a new one through the
-// last known relays (offline until revoked). Judged against the present, every relayed path ended 15 s into an outage.
-// A relay that failed since is not selected by the next renewal, which only lists relays that heartbeat.
+// RegionalObservationMaxAge is how old a signed health or capacity observation may be, when the candidate
+// set was signed, for its node to be selected. It is judged against IssuedAt, not now: with Paperboat
+// unreachable the set stays usable until it expires (relaylimits.MaxGrantLifetime), so an endpoint that
+// lost its relay carrier can still open one. A relay that failed since is left out of the next renewal.
 const RegionalObservationMaxAge = 15 * time.Second
 
 // RegionalNode is one relay of a regional candidate set.
@@ -44,8 +42,8 @@ type RegionalNode struct {
 	Roles          []string `json:"roles"`
 	Transports     []string `json:"transports"`
 	EndpointHost   string   `json:"endpoint_host"`
-	// EndpointIPv4/IPv6 are the addresses the server verified the node answers at: dialed instead of a lookup of
-	// EndpointHost, which TLS still verifies (Tailscale tailcfg.DERPNode IPv4/IPv6).
+	// EndpointIPv4/IPv6 are the addresses the server verified the node answers at: dialed instead of a lookup
+	// of EndpointHost, which TLS still verifies.
 	EndpointIPv4       string `json:"endpoint_ipv4,omitempty"`
 	EndpointIPv6       string `json:"endpoint_ipv6,omitempty"`
 	EndpointTCPPort    uint16 `json:"endpoint_tcp_port"`

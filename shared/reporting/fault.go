@@ -202,10 +202,10 @@ func (r *Reporter) captureRecovery(failure sentFailure) {
 	r.client.CaptureEvent(&event, nil, nil)
 }
 
-// ExpectedCause reports whether cause is the network's or a caller's doing (a reset, a timeout, a lookup that failed,
-// a canceled request), not a defect of ours. A fault is gated only when every terminal branch of its error has such a
-// cause (Projection.ExpectedOnly): a framing bug joined with a reset is still ours. Such failures are logged and counted, never sent as exceptions
-// (cloudflared ignoredErrors, Teleport IsOKNetworkError); a bug of ours stays cause "internal".
+// ExpectedCause reports whether cause is the network's or a caller's doing (reset, timeout, failed lookup,
+// canceled request). A fault is gated only when every terminal branch of its error has such a cause
+// (Projection.ExpectedOnly): a framing bug joined with a reset is still ours. Those are logged and counted,
+// never sent as exceptions.
 func ExpectedCause(cause string) bool {
 	switch cause {
 	case "connection_reset", "broken_pipe", "connection_closed", "end_of_stream", "truncated_stream", "network_unreachable", "network_timeout", "dns_failure", "connection_refused", "deadline_exceeded", "context_canceled":

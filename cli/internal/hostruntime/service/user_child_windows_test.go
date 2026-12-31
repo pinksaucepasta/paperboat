@@ -167,3 +167,29 @@ func TestSupervisorPipeCarriesReadyWhileTheChildReads(t *testing.T) {
 	}
 	_ = end.Close()
 }
+
+// The profile loaded for a released child (the sessions child) goes when the child ends, not with paperboatd.
+func TestReleasedChildsProfileGoesWithTheChild(t *testing.T) {
+	var token windows.Token
+	if err := windows.OpenProcessToken(windows.CurrentProcess(), windows.TOKEN_QUERY, &token); err != nil {
+		t.Fatal(err)
+	}
+	open := func() bool {
+		_, err := token.GetTokenUser()
+		return err == nil
+	}
+	child := &UserChild{done: make(chan struct{}), profile: &loadedOwnerProfile{token: token}}
+	if err := child.Release(); err != nil {
+		t.Fatal(err)
+	}
+	time.Sleep(50 * time.Millisecond)
+	if !open() {
+		t.Fatal("the profile was unloaded under the running child")
+	}
+	close(child.done)
+	for deadline := time.Now().Add(5 * time.Second); open(); time.Sleep(10 * time.Millisecond) {
+		if time.Now().After(deadline) {
+			t.Fatal("the profile stayed loaded after the child ended")
+		}
+	}
+}

@@ -4,6 +4,7 @@ package runtime
 
 import (
 	"context"
+	"crypto/rand"
 	"errors"
 	"net"
 	"net/http"
@@ -17,6 +18,7 @@ import (
 	runtimeidentity "github.com/pinksaucepasta/paperboat/cli/internal/hostruntime/identity"
 	"github.com/pinksaucepasta/paperboat/cli/internal/hostruntime/statedir"
 	"github.com/pinksaucepasta/paperboat/cli/internal/managedssh"
+	"golang.org/x/sys/windows/registry"
 )
 
 func covR3win06ManagedSSHHost(t *testing.T) *managedssh.Host {
@@ -255,7 +257,23 @@ func TestCovR3Win06ValidatedMachineShell(t *testing.T) {
 		}
 	})
 	t.Run("PowerShell 7, else Windows PowerShell, else cmd.exe", func(t *testing.T) {
-		programFiles, system := t.TempDir(), t.TempDir()
+		programFiles, system, custom := t.TempDir(), t.TempDir(), t.TempDir()
+		record := `Software\Paperboat-test-` + rand.Text()
+		t.Cleanup(func() { _ = registry.DeleteKey(registry.CURRENT_USER, record) }) // last, once its subkeys are gone
+		for name, values := range map[string][2]string{"stable": {"7.4.0", custom + `\`}, "preview": {"7.5.0-preview.1", t.TempDir()}} {
+			key, _, err := registry.CreateKey(registry.CURRENT_USER, record+`\`+name, registry.SET_VALUE)
+			if err != nil {
+				t.Fatal(err)
+			}
+			t.Cleanup(func() { _ = registry.DeleteKey(registry.CURRENT_USER, record+`\`+name) })
+			if err := errors.Join(key.SetStringValue("SemanticVersion", values[0]), key.SetStringValue("InstallLocation", values[1]), key.Close()); err != nil {
+				t.Fatal(err)
+			}
+		}
+		installed := installedPowerShells(registry.CURRENT_USER, record)
+		if len(installed) != 1 || installed[0] != custom {
+			t.Fatalf("installed PowerShells %q, want %q", installed, custom)
+		}
 		place := func(path string) string {
 			if err := os.MkdirAll(filepath.Dir(path), 0o700); err != nil {
 				t.Fatal(err)
@@ -267,13 +285,14 @@ func TestCovR3Win06ValidatedMachineShell(t *testing.T) {
 		}
 		expect := func(want string) {
 			t.Helper()
-			if got := interactiveShell(programFiles, system); got != want {
+			if got := interactiveShell(programFiles, system, installed); got != want {
 				t.Fatalf("shell=%q, want %q", got, want)
 			}
 		}
 		expect(filepath.Join(system, "cmd.exe"))
 		windowsPowerShell := place(filepath.Join(system, "WindowsPowerShell", "v1.0", "powershell.exe"))
 		expect(windowsPowerShell)
+		expect(place(filepath.Join(custom, "pwsh.exe")))
 		expect(place(filepath.Join(programFiles, "PowerShell", "7", "pwsh.exe")))
 	})
 	t.Run("symlink to a file", func(t *testing.T) {

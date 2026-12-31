@@ -21,13 +21,11 @@ type admitter interface {
 	Admit(name string) error
 }
 
-// serveForward is the holder side of a forwarded visitor. The peer is authenticated by its link and must still be in
-// the current peer directory; the Open must name that peer, carry hop 1 and a key this node serves. A hostname Open
-// carries the visitor's ClientHello: the node acks only after its SNI equals the key and the listener's own
-// authority says it serves the name, so a refusal still reaches the forwarder in time to try the next holder.
-// The visitor address is trusted as the client address for the owner's IP rules only because it comes from a peer
-// that passed both checks and is a routable address (attestedVisitor); the forwarder takes it from the visitor
-// socket, never from a header.
+// serveForward is the holder side of a forwarded visitor. The peer must be authenticated by its link and
+// still be in the directory; the Open must name it, carry hop 1 and a key this node serves. A hostname
+// Open carries the ClientHello, and the node acks only when its SNI equals the key and the listener serves
+// the name, so a refusal still reaches the forwarder in time to try the next holder. The visitor address is
+// trusted for the owner's IP rules only from such a peer and when routable (attestedVisitor).
 func (m *Mesh) serveForward(ctx context.Context, l *link, st *yamux.Stream) {
 	var open nodemesh.Open
 	refuse := func(reason string) { refuseStream(st, reason) }
@@ -142,10 +140,9 @@ func (m *Mesh) admitName(open nodemesh.Open) error {
 
 func (m *Mesh) admitHost(a admitter, host string) error {
 	err := a.Admit(host)
-	// Announced (its carrier is attached) but not served yet: not_holder would make the forwarder forget this node until
-	// it announces the name again, which it never does while the carrier stays (12-17 eu-1: one early refusal, then
-	// every forward of a Live temporary tunnel failed with 503 although this holder served it seconds later).
-	// holds re-reads at most every 5 ms; Held's authority read is the held snapshot (control.IngressAuthority.snapshotFor).
+	// Announced (carrier attached) but not served yet: not_holder would make the forwarder forget this node
+	// until it announces the name again, which it never does while the carrier stays.
+	// holds re-reads at most every 5 ms from the held authority snapshot.
 	if err != nil && !errors.Is(err, ErrDraining) && !errors.Is(err, ErrBusy) && m.holds(host) {
 		return errNotReady
 	}

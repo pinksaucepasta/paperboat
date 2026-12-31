@@ -12,9 +12,8 @@ import (
 	"github.com/pinksaucepasta/paperboat/edge/internal/edgehttp"
 )
 
-// A redial gives one machine two carriers with the same admission. The end of either one closed the machine's browser
-// terminals on the other too, and every later one was refused as stale until the machine connected anew
-// (hp, 2026-12-27: six hours).
+// A redial gives one machine two carriers with the same admission: the end of either must not close the
+// machine's browser terminals on the other or refuse later ones as stale.
 func TestBrowserTerminalsOutliveOneOfTwoCarriersOfTheSameAdmission(t *testing.T) {
 	admission := runtimeAdmission(t)
 	node, epoch := admission.Binding.EdgeNodeID, admission.Binding.EdgeProcessEpoch

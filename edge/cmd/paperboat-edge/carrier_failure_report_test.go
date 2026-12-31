@@ -14,7 +14,7 @@ import (
 	"github.com/pinksaucepasta/paperboat/shared/reporting"
 )
 
-// One refused carrier was also reported as ERROR http_server_failed (Europe edge 2026-11-24).
+// One refused carrier is not also reported as http_server_failed.
 func TestCarrierConnectionFailureIsNotAServerFailure(t *testing.T) {
 	if mode := os.Getenv("PB_CARRIER_FAILURE_HELPER"); mode != "" {
 		reporter, err := reporting.New("paperboat-edge")

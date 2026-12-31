@@ -249,7 +249,7 @@ func NewHost(ctx context.Context, config HostConfig, dependencies HostDependenci
 				if environmentErr != nil {
 					return nil, environmentErr
 				}
-				return adapter.Start(command)
+				return process.StartTerminal(command, func(command pty.Command) (session.PTYProcess, error) { return adapter.Start(command) })
 			},
 			Random: random, HistoryBytes: resources.HistoryBytes,
 			AttachmentBytes: config.Runtime.Limits.PendingOutputBytes,

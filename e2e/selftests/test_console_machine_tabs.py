@@ -1,6 +1,6 @@
 """The console's machine list keeps machines from recipes under their own tab (?tab=recipes,
 data-tab="recipes", data-count): the lookup of a machine's row uses the tab of its kind, and the tab is hidden while
-it has nothing and no search is on (L7, batch/l7-console 1fc5db713e)."""
+it has nothing and no search is on."""
 import json
 import shutil
 import subprocess

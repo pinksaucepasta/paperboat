@@ -83,6 +83,6 @@ func syncAgentSkill(command *cobra.Command) ([]string, error) {
 	if err != nil {
 		return nil, err
 	}
-	folders, _, err := agentskill.Sync(home, cfg.AgentSkill != "off")
+	folders, _, err := agentskill.Sync(home, cfg.ClaudeConfigDirs, cfg.AgentSkill != "off")
 	return folders, err
 }

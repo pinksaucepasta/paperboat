@@ -12,10 +12,9 @@ const internetSettings = `Software\Microsoft\Windows\CurrentVersion\Internet Set
 
 type NativeSystemProxySource struct{}
 
-// Snapshot reads the per-user WinINET proxy, then the machine WinHTTP default for a service whose user has none
-// (Tailscale reads the same two places through winhttp.dll, ref/tailscale/net/tshttpproxy/tshttpproxy_windows.go).
-// With neither an explicit proxy nor a PAC URL, WPAD auto-detect is on unless DisableWpad is set, as in Tailscale.
-// A registry read that fails is "no proxy": it must not fail every API call.
+// Snapshot reads the per-user WinINET proxy, then the machine WinHTTP default for a service whose user has
+// none. With neither a proxy nor a PAC URL, WPAD auto-detect is on unless DisableWpad is set. A failed
+// registry read is "no proxy": it must not fail every API call.
 func (NativeSystemProxySource) Snapshot(ctx context.Context) (ProxySnapshot, error) {
 	snapshot := registrySnapshot()
 	if snapshot.HTTPProxy == "" && snapshot.HTTPSProxy == "" && snapshot.PACURL == "" && !wpadDisabled() {

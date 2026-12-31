@@ -669,8 +669,8 @@ TLIST=($DEVICES)
         self.assertRegex(out, r'update-scheduled\s+NOT RUN.*not a paired official install on SMOKE_RELEASE_OLD')  # R1 and R2 given: the fixture is what is missing
 
     def test_private_https_reads_the_domain_where_local_access_show_reports_it(self):
-        # `pb config local-access show --json` carries the domain at the top level, beside local_access
-        # (the machine guard owns it); the check used to read local_access.domain and died on a KeyError.
+        # `pb config local-access show --json` carries the domain at the top level, beside local_access (the machine guard
+        # owns it).
         import private_access
         with tempfile.TemporaryDirectory() as directory:
             fake = pathlib.Path(directory) / 'pb'

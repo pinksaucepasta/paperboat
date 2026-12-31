@@ -40,8 +40,8 @@ func (f PrivateAccessTargetFunc) OpenPrivateAccessTarget(ctx context.Context, re
 	return f(ctx, request)
 }
 
-// defaultPrivateAccessStreams is how many private streams one accessor carrier holds open at once: a bound per client (one
-// carrier), not on the node (Tailscale's derper bounds each client's queue and leaves the node unbounded).
+// defaultPrivateAccessStreams is how many private streams one accessor carrier holds open at once: a
+// bound per client, not on the node.
 const defaultPrivateAccessStreams = 256
 
 type PrivateAccessStreamBridgeConfig struct {
@@ -51,8 +51,8 @@ type PrivateAccessStreamBridgeConfig struct {
 	MaximumStreams   int
 	AuthorizeTimeout time.Duration
 	OpenTimeout      time.Duration
-	// IdleTimeout closes a private TCP stream after this long without data in either direction;
-	// zero means no limit (F21-37).
+	// IdleTimeout closes a private TCP stream after this long without data in either direction; zero means no
+	// limit.
 	IdleTimeout time.Duration
 	Clock       func() time.Time
 	// Maintenance ends every stream when it goes on.

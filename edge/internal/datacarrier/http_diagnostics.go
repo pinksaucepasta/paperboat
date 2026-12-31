@@ -10,9 +10,8 @@ var ErrCarrierHTTPServer = errors.New("data carrier HTTP server reported an inte
 
 var errCarrierConnection = errors.New("data carrier HTTP connection failed")
 
-// Lines net/http and x/net/http2 write for what a remote peer sent (scanners, aborted
-// handshakes, protocol errors; Go 1.27 net/http/server.go, x/net v0.60 http2/server.go).
-// Prior art: Caddy and Tailscale drop TLS handshake errors from the server error log.
+// Lines net/http and x/net/http2 write for what a remote peer sent: scanners, aborted handshakes and
+// protocol errors.
 var clientCausedDiagnostics = [][]byte{
 	[]byte("http: TLS handshake error"),
 	[]byte("http2: server: error reading preface"),

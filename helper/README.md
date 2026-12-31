@@ -31,8 +31,7 @@ pbh apply --check   # says whether the settings are good, changes nothing
 pbh apply
 ```
 
-All settings are one file, `/etc/paperboat/paperboat.env`, owner root, mode 0600 (prior art: Headscale's one config file whose secrets are a value or a file path,
-`docs/ref/configuration-options.md`; NetBird's `setup.env`; the format is Docker's `--env-file` and systemd's
+All settings are one file, `/etc/paperboat/paperboat.env`, owner root, mode 0600 (the format is Docker's `--env-file` and systemd's
 `EnvironmentFile=`): `KEY=VALUE` lines with `#` comments. Everything on one machine, with the DNS at Cloudflare:
 
 ```sh
@@ -130,11 +129,7 @@ the new one and puts the previous files back; only pre-deployment migrations hav
 runs beside. `--force` skips the steps (the new server takes every request once it is ready), for when something
 outside keeps tripping them. A failure of the post-deployment migrations leaves the new server serving and is
 reported: fix forward. Restarting the service (an update of pbh itself) keeps the serving server and its connections.
-A first install that never serves leaves nothing behind and disables the service. Prior art: the Compose rollout and
-release canary it replaced (deploy/rollout-server.py, removed), Teleport's halt-on-error rollout
-(`lib/autoupdate/rollout/strategy_haltonerror.go`), Coolify's pull-before-switch upgrade (`scripts/upgrade.sh`);
-[NetBird's getting-started](https://github.com/netbirdio/netbird), [Headscale's config](https://github.com/juanfont/headscale)
-(one required key) and Pangolin's installer (base domain and email, its own Traefik).
+A first install that never serves leaves nothing behind and disables the service.
 
 ## Commands
 

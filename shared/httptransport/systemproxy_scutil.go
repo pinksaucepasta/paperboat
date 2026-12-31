@@ -22,10 +22,9 @@ var scutilWarn = struct {
 	log func(string, ...any)
 }{log: diagnosticlog.TryWarn}
 
-// snapshotFromScutil turns one `scutil --proxy` run into a snapshot. A failed run is "no proxy" (direct), logged
-// at most once a minute, like Tailscale's system-proxy lookup (ref/tailscale/net/tshttpproxy/tshttpproxy.go):
-// a scutil hiccup must not fail every API call. A successful run with an unsupported config (PACOnly) still
-// refuses, through the snapshot.
+// snapshotFromScutil turns one `scutil --proxy` run into a snapshot. A failed run is "no proxy" (direct),
+// logged at most once a minute: a scutil hiccup must not fail every API call. A successful run with an
+// unsupported config (PACOnly) still refuses, through the snapshot.
 func snapshotFromScutil(output []byte, err error) ProxySnapshot {
 	if err == nil {
 		return parseScutilProxy(string(output))
@@ -39,10 +38,8 @@ func snapshotFromScutil(output []byte, err error) ProxySnapshot {
 	return ProxySnapshot{}
 }
 
-// parseScutilProxy reads `scutil --proxy` output (a CF dictionary dump), the
-// cgo-free way to read macOS network proxy settings; Tailscale also shells out
-// to scutil (ref/tailscale/net/dns/manager_darwin.go). It is untagged so it is
-// tested on every OS.
+// parseScutilProxy reads `scutil --proxy` output (a CF dictionary dump), the cgo-free way to read macOS
+// proxy settings. It is untagged so it is tested on every OS.
 func parseScutilProxy(output string) ProxySnapshot {
 	values := map[string]string{}
 	var exceptions []string
