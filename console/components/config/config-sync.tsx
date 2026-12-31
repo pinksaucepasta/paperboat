@@ -4,15 +4,16 @@ import { HoverTip } from "@/components/hover-tip"
 import { ArrowsClockwiseIcon, CaretRightIcon, WarningCircleIcon } from "@phosphor-icons/react"
 import Link from "next/link"
 import { useDeferredValue, useState } from "react"
-import { useApiQuery, useWorkspace, type Machine } from "@/lib/api"
+import { ApiError, useApiQuery, useWorkspace, type Machine } from "@/lib/api"
 import { useFeature } from "@/lib/features"
-import { useQuery } from "@tanstack/react-query"
+import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query"
 import { cursorPageSize } from "@/lib/cursor-pages"
 import { usePageParam } from "@/lib/use-page-param"
 import { useWorkspaceId } from "@/lib/workspace"
 import { ListPager } from "@/components/list-pager"
 import {
   actionLabels,
+  answerTeamSyncRequest,
   configRuleQuery,
   configStatusQuery,
   directionLabels,
@@ -20,25 +21,30 @@ import {
   reasonLabel,
   sourceLabels,
   syncState,
+  teamRequestDetail,
   type ConfigEnvironment,
   type ConfigPath,
+  type ConfigTeamSyncRequest,
 } from "@/lib/config-sync"
 import { formatBytes } from "@/lib/format"
 import { useLastCount } from "@/lib/last-count"
 import { GitHubConnection } from "@/components/config/github-connection"
 import { ConfigRepositories, ConnectDialog } from "@/components/config/repositories"
-import { applyCommand, StartSync, useOwnMachine } from "@/components/config/start-sync"
+import { ApplyCommand, StartSync, useOwnMachine } from "@/components/config/start-sync"
 import { TeamRepositories } from "@/components/config/team-repositories"
 import { canApprove, canForce, SyncActions } from "@/components/config/sync-actions"
 import { useListScope } from "@/components/list-scope"
 import { ListToolbar } from "@/components/list-toolbar"
 import { Detail } from "@/components/detail"
 import { useCurrentMachine } from "@/components/machine-shell"
-import { StatusDot } from "@/components/status-dot"
+import { AcceptTeamSync, replacesSync } from "@/components/config/accept-team-sync"
+import { StatusDot, WithDot } from "@/components/status-dot"
 import { SchemaHelp } from "@/components/schema-help"
-import { Section, SectionHeading } from "@/components/section"
+import { Section, SectionHeading, SettingRow } from "@/components/section"
 import { Time } from "@/components/time"
 import { Button } from "@/components/button"
+import { ErrorMessage } from "@/components/error-reference"
+import { TextButton } from "@/components/text-button"
 import { Empty, EmptyContent, EmptyDescription, EmptyHeader, EmptyMedia, EmptyTitle } from "@/components/ui/empty"
 import { Skeleton } from "@/components/ui/skeleton"
 import { CommandBlock } from "@/components/command-block"
@@ -63,8 +69,9 @@ export function ConfigSync({ machine: tabMachine }: { machine?: Machine }) {
   const personal = workspace?.kind !== "team"
   // A team's owners and admins connect its repositories with their own GitHub accounts, so they see them here too.
   const teamAdmin = workspace?.kind === "team" && (workspace.role === "owner" || workspace.role === "admin")
-  // Without the server's GitHub app a repository is added by its Git address only; team repositories are read through it.
+  // Without a GitHub app a person, and a team, connects with an access token.
   const github = useFeature("github")
+  const byToken = useFeature("github_token")
   const [search, setSearch] = useShellState("config/config-sync.tsx:search", "")
   const q = useDeferredValue(search.trim())
   const pages = usePageParam(`${q}|${scope ?? ""}`)
@@ -100,6 +107,15 @@ export function ConfigSync({ machine: tabMachine }: { machine?: Machine }) {
     enabled: Boolean(workspace) && !scope,
   })
   const environments = status.data?.items ?? []
+  // Rows without a repository come back under state=disabled even when a team request or failure needs attention.
+  const lifted = (idlePage === 1 ? (idle.data?.items ?? []) : []).filter((row) =>
+    Boolean(row.team_request || row.team_failure),
+  )
+  const liftedIds = new Set(lifted.map((row) => row.machine_id))
+  const plainIdle = (idle.data?.items ?? []).filter((row) => !liftedIds.has(row.machine_id))
+  const shownEnvironments = pages.page === 1 ? [...lifted, ...environments] : environments
+  const shownTotal = (status.data?.total ?? 0) + lifted.length
+  const plainIdleTotal = idle.data ? Math.max(0, idle.data.total - lifted.length) : undefined
   // The cookie's workspace: known in the browser before the session is (the prerendered shell).
   const workspaceId = useWorkspaceId()
   const lastRows = useLastCount(
@@ -109,7 +125,7 @@ export function ConfigSync({ machine: tabMachine }: { machine?: Machine }) {
 
   // Remembered, so the notice above the list and the line below it are there before the answer is.
   const lastConflicts = useLastCount(`config-conflicts:${workspaceId}`, conflicts.data?.total)
-  const lastIdle = useLastCount(`config-idle:${workspaceId}`, idle.data && !q ? idle.data.total : undefined)
+  const lastIdle = useLastCount(`config-idle:${workspaceId}`, idle.data && !q ? plainIdleTotal : undefined)
 
   if (status.isPending && scope) return lastRows ? <MachineSyncSkeleton /> : <EmptySkeleton />
   if (status.isError) return <LoadError what="config sync" error={status.error} retry={() => status.refetch()} />
@@ -127,16 +143,16 @@ export function ConfigSync({ machine: tabMachine }: { machine?: Machine }) {
         <AllMachines
           loading={status.isPending}
           lastRows={lastRows}
-          environments={environments}
-          total={status.data?.total ?? 0}
+          environments={shownEnvironments}
+          total={shownTotal}
           page={pages.page}
           go={pages.go}
           conflicted={conflicts.data?.total ?? lastConflicts ?? 0}
           search={search}
           setSearch={setSearch}
           idle={{
-            environments: idle.data?.items ?? [],
-            total: idle.data?.total ?? lastIdle ?? 0,
+            environments: plainIdle,
+            total: plainIdleTotal ?? lastIdle ?? 0,
             page: idlePage,
             go: (page) => setIdleAt({ q, page }),
           }}
@@ -144,9 +160,9 @@ export function ConfigSync({ machine: tabMachine }: { machine?: Machine }) {
       ) : (
         <NotSetUp />
       )}
-      {github && teamAdmin && <TeamRepositories team={workspace.id} />}
+      {(github || byToken) && teamAdmin && <TeamRepositories team={workspace.id} />}
       {personal && <ConfigRepositories />}
-      {github && (personal || teamAdmin) && <GitHubConnection />}
+      {(github ? personal || teamAdmin : byToken && personal) && <GitHubConnection />}
     </div>
   )
 }
@@ -225,14 +241,13 @@ function AllMachines(props: {
       )}
       {idle.total > 0 && (
         <div className="flex flex-col gap-3">
-          <Button
-            variant="ghost"
-            className="self-start px-0 text-muted-foreground"
+          <TextButton
+            className="inline-flex items-center gap-1.5 self-start text-sm text-muted-foreground"
             onClick={() => setShowIdle(!showIdle)}
           >
             <CaretRightIcon data-icon="inline-start" className={showIdle ? "rotate-90" : undefined} />
             Not syncing · {idle.total}
-          </Button>
+          </TextButton>
           {showIdle && (
             <MachineTable
               loading={false}
@@ -267,24 +282,27 @@ function MachineTable(props: {
         columns={[
           {
             header: "Machine",
-            className: "md:w-[16%]",
+            className: "md:w-[16%] xl:w-[20%]",
             bar: "w-28",
             second: "w-20 md:hidden",
             cell: (environment) => {
               const state = syncState(environment)
               return (
-                <span className="flex min-w-0 items-center gap-2">
+                <WithDot
+                  dot={
+                    <HoverTip
+                      label={state.label}
+                      content={<StatusDot online={state.ok} warn={state.attention} bad={state.danger} />}
+                    />
+                  }
+                >
                   <Link
                     href={`/machines/${encodeURIComponent(environment.machine_id)}/config`}
                     className="truncate-x min-w-0 font-medium trim-cap after:absolute after:inset-0"
                   >
                     {environment.alias}
                   </Link>
-                  <HoverTip
-                    label={state.label}
-                    content={<StatusDot online={state.ok} warn={state.attention} bad={state.danger} letters="small" />}
-                  />
-                </span>
+                </WithDot>
               )
             },
           },
@@ -300,7 +318,7 @@ function MachineTable(props: {
           },
           {
             header: "Direction",
-            className: "hidden w-[17%] xl:table-cell",
+            className: "hidden w-[15%] xl:table-cell xl:w-[14%]",
             bar: "w-20",
             cell: ({ mode = "" }) => (
               <span className="block truncate" title={directionLabels[mode]}>
@@ -310,20 +328,20 @@ function MachineTable(props: {
           },
           {
             header: "Chosen by",
-            className: "hidden w-[12%] xl:table-cell",
+            className: "hidden w-[11%] xl:table-cell xl:w-[10%]",
             bar: "w-16",
             cell: ({ source = "" }) => sourceLabels[source],
           },
           {
             header: "Files",
-            className: "hidden w-[8%] text-right sm:table-cell",
+            className: "hidden w-[6%] text-right sm:table-cell",
             cellClassName: "tabular-nums",
             bar: "w-6",
             cell: (environment) => environment.repository_name && environment.managed_path_count,
           },
           {
             header: "Status",
-            className: "w-[45%] sm:w-[20%]",
+            className: "w-[45%] sm:w-[16%] xl:w-[15%]",
             bar: "w-14",
             cell: (environment) => {
               const state = syncState(environment)
@@ -341,7 +359,7 @@ function MachineTable(props: {
           },
           {
             header: "Last synced",
-            className: "hidden w-36 sm:table-cell",
+            className: "hidden w-32 sm:table-cell xl:w-[12%]",
             cellClassName: "whitespace-nowrap",
             bar: "w-20",
             cell: (environment) =>
@@ -361,6 +379,56 @@ function MachineTable(props: {
   )
 }
 
+function TeamSyncRequestSection({ request }: { request: ConfigTeamSyncRequest }) {
+  const queryClient = useQueryClient()
+  // Also refreshes the bell's waitingConfigSyncQuery (keyed under ["config-sync", "team-requests"]).
+  const refresh = () => queryClient.invalidateQueries({ queryKey: ["config-sync"] })
+  const answer = useMutation({
+    mutationFn: (accept: boolean) => answerTeamSyncRequest(request, accept),
+    onSuccess: refresh,
+    onError: (error) => {
+      if (error instanceof ApiError && error.status === 409) void refresh()
+    },
+  })
+  const [replacing, setReplacing] = useState(false)
+  const detail = teamRequestDetail(request)
+  return (
+    <Section title="Team request">
+      <SettingRow
+        stack
+        label={
+          <span className="block truncate" title="Your team wants to sync its config here">
+            Your team wants to sync its config here
+          </span>
+        }
+        description={
+          <span className="block truncate" title={detail}>
+            {detail}
+          </span>
+        }
+      >
+        <div className="flex gap-2">
+          <Button variant="outline" disabled={answer.isPending} onClick={() => answer.mutate(false)}>
+            Decline
+          </Button>
+          <Button
+            disabled={answer.isPending}
+            onClick={() => (replacesSync(request) ? setReplacing(true) : answer.mutate(true))}
+          >
+            Accept
+          </Button>
+        </div>
+      </SettingRow>
+      {replacing && replacesSync(request) && <AcceptTeamSync request={request} onClose={() => setReplacing(false)} />}
+      {answer.isError && (
+        <p className="border-b border-divider py-2 text-sm text-destructive">
+          <ErrorMessage error={answer.error} />
+        </p>
+      )}
+    </Section>
+  )
+}
+
 function MachineSync({ environment, machine }: { environment: ConfigEnvironment; machine?: Machine }) {
   const workspace = useWorkspace()?.id ?? "personal"
   const source = environment.source
@@ -368,7 +436,10 @@ function MachineSync({ environment, machine }: { environment: ConfigEnvironment;
   const conflicts = environment.conflicts ?? []
   const review = environment.review ?? []
   const skipped = environment.skipped ?? []
-  const rule = useQuery(configRuleQuery(environment.machine_id, workspace)).data
+  const ruleQuery = useQuery(configRuleQuery(environment.machine_id, workspace))
+  const rule = ruleQuery.data
+  const startsItself = Boolean(machine?.owner_team_id) && (ruleQuery.isPending || Boolean(rule?.sync))
+  const policyStarted = source === "team" && Boolean(rule?.sync)
   // A policy that keeps the machine to its rule's repository leaves no other to choose.
   const locked = rule?.matched && !rule.allow_other_repository
   // Keeping one side of a conflict is explained once, above the conflicts.
@@ -379,23 +450,45 @@ function MachineSync({ environment, machine }: { environment: ConfigEnvironment;
   )
   const detail = errorDetail(environment)
   const mine = useOwnMachine(machine)
+  // Nothing syncs on this machine ("Off"): the Start syncing form below needs no gray dot telling it so.
+  const nothingSyncs = state.label === "Off"
   return (
     <div className="flex flex-col gap-10">
-      <div className="flex flex-col gap-1.5">
-        <span
-          className={`flex items-center gap-2 text-sm ${state.danger ? "text-destructive" : "text-muted-foreground"}`}
-        >
-          <StatusDot online={state.ok} warn={state.attention} className={state.danger ? "bg-destructive" : undefined} />
-          {state.label}
-          {environment.last_successful_sync_at && (
-            <span className="text-muted-foreground">
-              · last synced <Time iso={environment.last_successful_sync_at} relative />
-            </span>
+      {environment.team_request && <TeamSyncRequestSection request={environment.team_request} />}
+      {(!nothingSyncs || detail || environment.team_failure || actions.length > 0) && (
+        <div className="flex flex-col gap-1.5">
+          {!nothingSyncs && (
+            <WithDot
+              capitals
+              before
+              dot={
+                <StatusDot
+                  online={state.ok}
+                  warn={state.attention}
+                  className={state.danger ? "bg-destructive" : undefined}
+                />
+              }
+              className={`text-sm ${state.danger ? "text-destructive" : "text-muted-foreground"}`}
+            >
+              <>
+                {state.label}
+                {environment.last_successful_sync_at && (
+                  <span className="text-muted-foreground">
+                    · last synced <Time iso={environment.last_successful_sync_at} relative />
+                  </span>
+                )}
+              </>
+            </WithDot>
           )}
-        </span>
-        {detail && <p className="text-sm">{detail}</p>}
-        {actions.length > 0 && <p className="text-sm text-muted-foreground">To fix: {actions.join("; ")}.</p>}
-      </div>
+          {detail && <p className="text-sm">{detail}</p>}
+          {environment.team_failure && (
+            <p className="truncate text-sm" title={environment.team_failure}>
+              {environment.team_failure}
+            </p>
+          )}
+          {actions.length > 0 && <p className="text-sm text-muted-foreground">To fix: {actions.join("; ")}.</p>}
+        </div>
+      )}
 
       <section className="flex flex-col gap-3">
         <SectionHeading title="Details" />
@@ -414,10 +507,11 @@ function MachineSync({ environment, machine }: { environment: ConfigEnvironment;
         </dl>
       </section>
 
-      {machine && !environment.repository_name && (
+      {/* A team's own machine starts by itself; a person's own can still be started after a "Decline". */}
+      {machine && !environment.repository_name && !environment.team_request && !startsItself && (
         <section className="flex flex-col gap-3">
           <SectionHeading title="Start syncing" />
-          <StartSync machine={machine} />
+          <StartSync machine={machine} environment={environment} />
         </section>
       )}
 
@@ -427,10 +521,15 @@ function MachineSync({ environment, machine }: { environment: ConfigEnvironment;
         source={source}
         mine={mine}
         // Without a repository yet, Start syncing above already has the command.
-        apply={environment.repository_name ? applyCommand(environment.alias) : undefined}
+        apply={environment.repository_name ? environment.alias : undefined}
       />
 
-      <SyncActions environment={environment} />
+      <SyncActions
+        environment={environment}
+        machine={machine}
+        policyStarted={policyStarted}
+        rulePending={ruleQuery.isPending}
+      />
 
       {conflicts.length > 0 && (
         <PathList
@@ -477,7 +576,14 @@ function MachineSyncSkeleton() {
 }
 
 /** The policy rule that picks this machine's repository, when one matches. */
-function PolicyRule(props: { machineId: string; workspace: string; source?: string; mine: boolean; apply?: string }) {
+function PolicyRule(props: {
+  machineId: string
+  workspace: string
+  source?: string
+  mine: boolean
+  /** The machine to apply on, where the page has no command for it yet. */
+  apply?: string
+}) {
   const { machineId, workspace, source, mine, apply } = props
   const [connecting, setConnecting] = useState(false)
   const rule = useQuery(configRuleQuery(machineId, workspace)).data
@@ -519,7 +625,7 @@ function PolicyRule(props: { machineId: string; workspace: string; source?: stri
           {connecting && (
             <ConnectDialog url={rule.repository} branch={rule.branch} onClose={() => setConnecting(false)} />
           )}
-          {apply && <CommandBlock command={apply} />}
+          {apply && <ApplyCommand machine={apply} />}
         </>
       )}
     </section>

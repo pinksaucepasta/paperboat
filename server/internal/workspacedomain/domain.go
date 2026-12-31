@@ -90,12 +90,11 @@ type Record struct {
 	Value    string `json:"value"`
 	Purpose  string `json:"purpose"` // verification, routing, region_routing, apex_routing or private_access
 	Required bool   `json:"required"`
-	// Status is RecordVerified, RecordWrongAddress, RecordMissing, RecordPending or RecordNotChecked.
+	// Status is RecordVerified, RecordWrongAddress, RecordMissing, RecordPending, RecordNotChecked or RecordRootCNAME.
 	Status         string   `json:"record_status"`
-	ObservedValues []string `json:"observed_values"` // what DNS answers for the record's name (at most 16 per type)
-	// Addresses is what an ANAME's value resolved to at the last check, IPv4 and IPv6: the A and AAAA records to add at a
-	// DNS provider without ALIAS, ANAME or CNAME flattening.
-	Addresses []string `json:"addresses,omitempty"`
+	ObservedValues []string `json:"observed_values"`     // what DNS answers for the record's name (at most 16 per type)
+	ApexNote       string   `json:"apex_note,omitempty"` // ANAME records only: what to do, or how the root name stands
+	Note           string   `json:"note,omitempty"`      // server-authored guidance for a wrong record (e.g. Cloudflare proxy)
 }
 
 // Use is a tunnel hostname under the domain.
@@ -114,15 +113,17 @@ type Failure struct {
 }
 
 type View struct {
-	ID          string   `json:"id"`
-	Hostname    string   `json:"hostname"`
-	Workspace   string   `json:"workspace"`         // "" for the installation's
-	Default     bool     `json:"default,omitempty"` // the installation's domain shown to workspaces without one of their own
-	Purpose     string   `json:"purpose"`           // PurposeTunnels or PurposePrivate
-	State       string   `json:"state"`             // pending_dns, verified, failed
-	Records     []Record `json:"records"`
-	Observed    []string `json:"observed_records"`
-	DNSHealth   string   `json:"dns_health"` // HealthHealthy, HealthWrongAddress, HealthMissing or HealthChecking
+	ID        string   `json:"id"`
+	Hostname  string   `json:"hostname"`
+	Workspace string   `json:"workspace"`         // "" for the installation's
+	Default   bool     `json:"default,omitempty"` // the installation's domain shown to workspaces without one of their own
+	Purpose   string   `json:"purpose"`           // PurposeTunnels or PurposePrivate
+	State     string   `json:"state"`             // pending_dns, verified, failed
+	Records   []Record `json:"records"`
+	Observed  []string `json:"observed_records"`
+	DNSHealth string   `json:"dns_health"` // HealthHealthy, HealthWrongAddress, HealthMissing or HealthChecking
+	// RoutingNote says why the routing records are not among Records yet, in one line, the same for console and pb.
+	RoutingNote string   `json:"routing_note,omitempty"`
 	CheckedAt   *string  `json:"last_checked_at,omitempty"`
 	NextCheckAt string   `json:"next_check_at"`
 	VerifiedAt  *string  `json:"verified_at,omitempty"`
@@ -258,21 +259,11 @@ func (s *Service) Add(ctx context.Context, account, actor, raw, purpose string) 
 			row = existing[0]
 			return nil
 		}
-		// Nobody else has a name in, or a private domain around, one of the installation's.
-		installations, err := q.ListWorkspaceDomains(ctx, dbsqlc.ListWorkspaceDomainsParams{RowLimit: maxInstallationDomains})
+		installations, err := unreservedTx(ctx, tx, hostname, purpose)
 		if err != nil {
 			return err
 		}
-		for _, domain := range installations {
-			if strings.HasSuffix("."+hostname, "."+domain.Hostname) || purpose == PurposePrivate && sshnames.Overlap(hostname, domain.Hostname) {
-				return ErrReserved
-			}
-		}
-		var allowed bool
-		if err := tx.QueryRow(ctx, `SELECT paperboat.selfhost_publication_hostname_allowed($1)`, hostname).Scan(&allowed); err != nil {
-			return err
-		}
-		if !allowed || hostname == s.cfg.ChallengeZone || strings.HasSuffix(hostname, "."+s.cfg.ChallengeZone) ||
+		if hostname == s.cfg.ChallengeZone || strings.HasSuffix(hostname, "."+s.cfg.ChallengeZone) ||
 			hostname == s.cfg.RoutingBase || strings.HasSuffix(hostname, "."+s.cfg.RoutingBase) {
 			return ErrReserved
 		}
@@ -289,9 +280,18 @@ func (s *Service) Add(ctx context.Context, account, actor, raw, purpose string) 
 			if other.OwnershipState == "verified" || other.Purpose == PurposePrivate && other.VerifiedAt.Valid {
 				return ErrConflict
 			}
+			// A name under a domain another workspace verified is that workspace's to give (Covering adds it there).
+			var held bool
+			if err := tx.QueryRow(ctx, `SELECT EXISTS(SELECT 1 FROM paperboat.workspace_domains d WHERE d.ownership_state='verified' AND d.challenge_reference=$2
+ AND right($1,length(d.hostname)+1)='.'||d.hostname)`, hostname, other.ChallengeReference).Scan(&held); err != nil {
+				return err
+			}
+			if held {
+				return ErrConflict
+			}
 			// The workspace that loses it reads so in its own log, without who took it.
 			if err := auditDomain(ctx, tx, audit.Event{EventType: "domain.removed", ResourceID: other.ID,
-				Reason: "The domain was added somewhere else while it was not verified here."}); err != nil {
+				Reason: lostUnverified}); err != nil {
 				return err
 			}
 			if _, err := q.DeleteWorkspaceDomain(ctx, other.ID); err != nil {
@@ -318,16 +318,22 @@ func (s *Service) Add(ctx context.Context, account, actor, raw, purpose string) 
 	return s.view(ctx, account, row)
 }
 
-func (s *Service) List(ctx context.Context, account string) ([]View, error) {
+// List is a page of the workspace's domains, by hostname, and how many there are.
+func (s *Service) List(ctx context.Context, account string, limit, offset int) ([]View, int, error) {
 	of, err := s.owner(ctx, account)
 	if err != nil {
-		return nil, err
+		return nil, 0, err
 	}
-	rows, err := s.db.Queries().ListWorkspaceDomains(ctx, dbsqlc.ListWorkspaceDomainsParams{AccountID: of.account, TeamID: of.team, RowLimit: 500})
+	total, err := s.db.Queries().CountWorkspaceDomains(ctx, dbsqlc.CountWorkspaceDomainsParams{AccountID: of.account, TeamID: of.team})
 	if err != nil {
-		return nil, err
+		return nil, 0, err
 	}
-	return s.views(ctx, account, rows)
+	rows, err := s.db.Queries().ListWorkspaceDomains(ctx, dbsqlc.ListWorkspaceDomainsParams{AccountID: of.account, TeamID: of.team, RowLimit: int32(limit), RowOffset: int32(offset)})
+	if err != nil {
+		return nil, 0, err
+	}
+	views, err := s.views(ctx, account, rows)
+	return views, int(total), err
 }
 
 // Search is up to limit of the workspace's domains whose hostname contains q, without their DNS records and uses.
@@ -342,7 +348,7 @@ func (s *Service) Search(ctx context.Context, account, q string, limit int) ([]V
 	}
 	out := make([]View, 0, len(rows))
 	for _, row := range rows {
-		out = append(out, viewOf(row, nil))
+		out = append(out, viewOf(row, nil, nil))
 	}
 	return out, nil
 }
@@ -418,6 +424,8 @@ func (s *Service) Remove(ctx context.Context, account, id string) error {
 	})
 }
 
+const lostUnverified = "The domain was added somewhere else while it was not verified here."
+
 // changed records what actor did to the domain id: in its workspace's log, or as an operator's for the installation's.
 func (s *Service) changed(ctx context.Context, tx *db.Tx, actor, what, id string, metadata map[string]any) error {
 	event := audit.Event{ActorUserID: actor, ActorType: audit.ActorUser, EventType: "domain." + what, ResourceID: id, Metadata: metadata}
@@ -434,25 +442,38 @@ func auditDomain(ctx context.Context, tx *db.Tx, event audit.Event) error {
 	return audit.NewWriter(nil).WriteTx(ctx, tx, event)
 }
 
-// Covering is the verified workspace domain a tunnel hostname lives under, looked up inside the
-// caller's transaction (FOR SHARE, so the domain cannot be removed before the hostname commits). The hostname
-// is the domain itself, one label under it, or the one-label wildcard *.domain: what its certificate covers.
+// Covering is the workspace domain a tunnel hostname lives under, looked up inside the caller's transaction (FOR SHARE, so the
+// domain cannot be removed before the hostname commits). The hostname is the domain itself, one label under it, or the
+// one-label wildcard *.domain: what its certificate covers. A wildcard deeper under a verified domain (*.test.example.com under
+// example.com) gets test.example.com as a domain of its own, since its certificate and DNS records are that name's; the
+// workspace holds that name by the verified domain above it, and the hostname waits for its records.
 func Covering(ctx context.Context, tx *db.Tx, account string, team sql.NullString, hostname string) (dbsqlc.WorkspaceDomain, error) {
-	base := strings.TrimPrefix(hostname, "*.")
+	base, wildcard := strings.CutPrefix(hostname, "*.")
 	parent := base
-	if !strings.HasPrefix(hostname, "*.") {
+	if !wildcard {
 		if i := strings.IndexByte(base, '.'); i > 0 {
 			parent = base[i+1:]
 		}
 	}
-	row, err := tx.Queries().GetCoveringWorkspaceDomain(ctx, dbsqlc.GetCoveringWorkspaceDomainParams{Hostname: base, Parent: parent, AccountID: account, TeamID: team})
+	above, err := verifiedAbove(ctx, tx, account, team, base)
+	if err != nil {
+		return above, err
+	}
+	params := dbsqlc.GetCoveringWorkspaceDomainParams{Hostname: base, Parent: parent, AccountID: account, TeamID: team}
+	row, err := tx.Queries().GetCoveringWorkspaceDomain(ctx, params)
+	if errors.Is(err, pgx.ErrNoRows) && wildcard && above.ID != "" {
+		row, err = addChild(ctx, tx, account, above, base)
+		if errors.Is(err, pgx.ErrNoRows) { // somebody else added it at the same moment
+			row, err = tx.Queries().GetCoveringWorkspaceDomain(ctx, params)
+		}
+	}
 	if errors.Is(err, pgx.ErrNoRows) {
 		return row, ErrNotCovered
 	}
 	if err != nil {
 		return row, err
 	}
-	if row.Purpose != PurposeTunnels || strings.HasPrefix(hostname, "*.") && row.Hostname != base {
+	if row.Purpose != PurposeTunnels {
 		return row, ErrNotCovered
 	}
 	// Lock, then read the state again: a lapse committed after the lookup must refuse the binding.
@@ -462,18 +483,99 @@ func Covering(ctx context.Context, tx *db.Tx, account string, team sql.NullStrin
 		}
 		return row, err
 	}
-	if row.OwnershipState != "verified" {
+	if row.OwnershipState != "verified" && above.ID == "" {
 		return row, ErrNotVerified
 	}
-	// A name another workspace verified as a domain of its own is that workspace's, also when it is one label under this one.
-	var others bool
-	if err := tx.QueryRow(ctx, `SELECT EXISTS(SELECT 1 FROM paperboat.workspace_domains WHERE hostname=$1 AND id<>$2 AND ownership_state='verified')`, base, row.ID).Scan(&others); err != nil {
-		return row, err
+	return row, nil
+}
+
+// verifiedAbove is the workspace's verified domain that hostname is or is under, the closest one, locked; empty without one. A
+// name another workspace verified as a domain of its own is that workspace's, with all under it, also under a domain of this one.
+func verifiedAbove(ctx context.Context, tx *db.Tx, account string, team sql.NullString, hostname string) (dbsqlc.WorkspaceDomain, error) {
+	names := []string{hostname}
+	for rest := hostname; ; {
+		_, after, more := strings.Cut(rest, ".")
+		if !more {
+			break
+		}
+		names, rest = append(names, after), after
 	}
-	if others {
-		return row, ErrNotCovered
+	var row dbsqlc.WorkspaceDomain
+	var ours bool
+	err := tx.QueryRow(ctx, `SELECT id,hostname,purpose,account_id,owner_team_id,challenge_reference,
+ coalesce(CASE WHEN $3::text IS NULL THEN owner_team_id IS NULL AND account_id=$2 ELSE owner_team_id=$3 END,false)
+ FROM paperboat.workspace_domains WHERE hostname=ANY($1::text[]) AND ownership_state='verified' ORDER BY length(hostname) DESC LIMIT 1 FOR SHARE`, names, account, team).
+		Scan(&row.ID, &row.Hostname, &row.Purpose, &row.AccountID, &row.OwnerTeamID, &row.ChallengeReference, &ours)
+	if errors.Is(err, pgx.ErrNoRows) {
+		return dbsqlc.WorkspaceDomain{}, nil
+	}
+	if err != nil {
+		return dbsqlc.WorkspaceDomain{}, err
+	}
+	if !ours {
+		return dbsqlc.WorkspaceDomain{}, ErrNotCovered
+	}
+	if row.Purpose != PurposeTunnels {
+		return dbsqlc.WorkspaceDomain{}, nil
 	}
 	return row, nil
+}
+
+// unreservedTx fails with ErrReserved for a name of Paperboat's own, or one in (for a private domain also around) a domain of the
+// installation's, which it returns.
+func unreservedTx(ctx context.Context, tx *db.Tx, hostname, purpose string) ([]dbsqlc.WorkspaceDomain, error) {
+	installations, err := tx.Queries().ListWorkspaceDomains(ctx, dbsqlc.ListWorkspaceDomainsParams{RowLimit: maxInstallationDomains})
+	if err != nil {
+		return nil, err
+	}
+	for _, domain := range installations {
+		if strings.HasSuffix("."+hostname, "."+domain.Hostname) || purpose == PurposePrivate && sshnames.Overlap(hostname, domain.Hostname) {
+			return nil, ErrReserved
+		}
+	}
+	var allowed bool
+	if err := tx.QueryRow(ctx, `SELECT paperboat.selfhost_publication_hostname_allowed($1)`, hostname).Scan(&allowed); err != nil {
+		return nil, err
+	}
+	if !allowed {
+		return nil, ErrReserved
+	}
+	return installations, nil
+}
+
+// addChild adds hostname as a domain of the workspace that verified above. Rows of workspaces that never verified it go, as
+// in Add.
+func addChild(ctx context.Context, tx *db.Tx, account string, above dbsqlc.WorkspaceDomain, hostname string) (dbsqlc.WorkspaceDomain, error) {
+	if _, err := unreservedTx(ctx, tx, hostname, PurposeTunnels); errors.Is(err, ErrReserved) {
+		return dbsqlc.WorkspaceDomain{}, ErrNotCovered
+	} else if err != nil {
+		return dbsqlc.WorkspaceDomain{}, err
+	}
+	existing, err := tx.Queries().ListWorkspaceDomainsByHostname(ctx, hostname)
+	if err != nil {
+		return dbsqlc.WorkspaceDomain{}, err
+	}
+	for _, other := range existing {
+		if other.OwnershipState == "verified" || other.Purpose == PurposePrivate && other.VerifiedAt.Valid {
+			return dbsqlc.WorkspaceDomain{}, ErrNotCovered
+		}
+		if err := auditDomain(ctx, tx, audit.Event{EventType: "domain.removed", ResourceID: other.ID, Reason: lostUnverified}); err != nil {
+			return dbsqlc.WorkspaceDomain{}, err
+		}
+		if _, err := tx.Queries().DeleteWorkspaceDomain(ctx, other.ID); err != nil {
+			return dbsqlc.WorkspaceDomain{}, err
+		}
+	}
+	id, err := newID()
+	if err != nil {
+		return dbsqlc.WorkspaceDomain{}, err
+	}
+	row, err := tx.Queries().CreateWorkspaceDomain(ctx, dbsqlc.CreateWorkspaceDomainParams{ID: id, AccountID: above.AccountID, OwnerTeamID: above.OwnerTeamID,
+		Hostname: hostname, ChallengeReference: above.ChallengeReference, Purpose: PurposeTunnels, CreatedByActorID: account, Now: time.Now().UTC()})
+	if err != nil {
+		return row, err
+	}
+	return row, auditDomain(ctx, tx, audit.Event{ActorUserID: account, ActorType: audit.ActorUser, EventType: "domain.added", ResourceID: row.ID, Metadata: map[string]any{"purpose": PurposeTunnels}})
 }
 
 func listUses(ctx context.Context, q *dbsqlc.Queries, ids []string) (map[string][]Use, error) {
@@ -547,7 +649,11 @@ func (s *Service) views(ctx context.Context, account string, rows []dbsqlc.Works
 		if err != nil {
 			return nil, err
 		}
-		v := viewOf(r, records)
+		edges, err := s.edgeAddresses(ctx, r)
+		if err != nil {
+			return nil, err
+		}
+		v := viewOf(r, records, edges)
 		if u := uses[r.ID]; u != nil {
 			v.UsedBy = u
 		}
@@ -579,34 +685,37 @@ func (s *Service) Records(ctx context.Context, row dbsqlc.WorkspaceDomain, apexU
 		return nil, err
 	}
 	records := []Record{{Name: verificationName(row), Type: "CNAME", Value: challenge, Purpose: "verification", Required: true}}
-	targets, err := s.Targets(ctx, row)
+	target, err := s.Target(ctx, row)
 	if err != nil {
 		return nil, err
 	}
-	for _, target := range targets {
-		records = append(records, Record{Name: "*." + row.Hostname, Type: publicationdns.DomainRecordType(target, "*."+row.Hostname, "generic"), Value: target, Purpose: "routing", Required: true})
+	if target != "" {
+		records = append(records, Record{Name: "*." + row.Hostname, Type: "CNAME", Value: target, Purpose: "routing", Required: true})
 	}
 	regions, err := s.regionRecords(ctx, row)
 	if err != nil {
 		return nil, err
 	}
 	records = append(records, regions...)
-	for _, target := range targets {
-		records = append(records, Record{Name: row.Hostname, Type: publicationdns.DomainRecordType(target, row.Hostname, "generic"), Value: target, Purpose: "apex_routing", Required: apexUsed})
+	if target != "" {
+		records = append(records, Record{Name: row.Hostname, Type: publicationdns.DomainRecordType(row.Hostname, "generic"), Value: target, Purpose: "apex_routing", Required: apexUsed})
 	}
 	return records, nil
 }
 
 // regionRecords send each region of the workspace's own edges its TCP and UDP visitors straight, at <region>.<domain>: the wildcard is
-// one answer for every region. Until DNS has one, that region's address is a server's IP address (paperboat.tunnel_region_host_v1).
+// one answer for every region. Also while the workspace uses Paperboat's nodes: a TCP or UDP tunnel moves to own nodes only once DNS has
+// the region's record (migration 1238).
 // None for a name a web tunnel has.
 func (s *Service) regionRecords(ctx context.Context, row dbsqlc.WorkspaceDomain) ([]Record, error) {
 	kind, id := "account", row.AccountID.String
 	if row.OwnerTeamID.Valid {
 		kind, id = "team", row.OwnerTeamID.String
 	}
-	rows, err := s.db.Pool().Query(ctx, `SELECT rtrim(replace(id,'_','-'),'-')||'.'||$3::text,paperboat.tunnel_region_label_v1($1,$2,id,true)||'.'||$4::text
- FROM paperboat.own_tunnel_regions_v1($1,$2) WHERE NOT paperboat.tunnel_region_name_taken_v1(rtrim(replace(id,'_','-'),'-')||'.'||$3::text) ORDER BY rank`, kind, id, row.Hostname, s.cfg.RoutingBase)
+	rows, err := s.db.Pool().Query(ctx, `SELECT x.name||'.'||$3::text,paperboat.tunnel_region_label_v1($1,$2,o.region,true)||'.'||$4::text
+ FROM (SELECT DISTINCT region FROM paperboat.own_node_regions_v1 WHERE scope_kind=$1 AND scope_id=$2) o
+ CROSS JOIN LATERAL (SELECT rtrim(replace(o.region,'_','-'),'-') AS name) x LEFT JOIN paperboat.own_tunnel_regions_v1($1,$2) r ON r.id=o.region
+ WHERE NOT paperboat.tunnel_region_name_taken_v1(x.name||'.'||$3::text) ORDER BY r.rank NULLS LAST,o.region`, kind, id, row.Hostname, s.cfg.RoutingBase)
 	if err != nil {
 		return nil, err
 	}
@@ -616,32 +725,21 @@ func (s *Service) regionRecords(ctx context.Context, row dbsqlc.WorkspaceDomain)
 	})
 }
 
-// Targets are where the domain's names point: RoutingTarget for managed edges, or the addresses of the
-// workspace's self-hosted edges.
-func (s *Service) Targets(ctx context.Context, row dbsqlc.WorkspaceDomain) ([]string, error) {
-	var targets []string
+// Target is the name the domain's names point at, the one of the workspace; "" while it uses its own edges and none can be reached.
+func (s *Service) Target(ctx context.Context, row dbsqlc.WorkspaceDomain) (string, error) {
+	var target string
 	err := s.db.InReadOnlySnapshot(ctx, func(ctx context.Context, tx *db.Tx) error {
 		var err error
-		targets, err = publicationdns.WorkspaceTargetsTx(ctx, tx, row.AccountID.String, row.OwnerTeamID, RoutingTarget(s.cfg.RoutingBase))
+		target, err = publicationdns.WorkspaceTargetTx(ctx, tx, row.AccountID.String, row.OwnerTeamID, s.cfg.RoutingBase)
 		return err
 	})
 	if errors.Is(err, publicationdns.ErrSelfhostPlacementRequired) {
-		return nil, nil // shown without routing records until a self-hosted edge has verified public ingress
+		return "", nil // viewOf says it
 	}
-	return targets, err
+	return target, err
 }
 
-// RoutingLabel is the label under the tunnel base every managed custom domain points at; tunnel addresses
-// never take it (tunnelv1 reserves it).
-const RoutingLabel = "domains"
-
-// RoutingTarget is the one managed routing target of every workspace domain (as Vercel's cname.vercel-dns.com):
-// it resolves through the platform wildcard to the edges, which route by the visitor's hostname, not the target.
-func RoutingTarget(base string) string {
-	return RoutingLabel + "." + base
-}
-
-func viewOf(r dbsqlc.WorkspaceDomain, records []Record) View {
+func viewOf(r dbsqlc.WorkspaceDomain, records []Record, edges []string) View {
 	v := View{ID: r.ID, Hostname: r.Hostname, Workspace: "personal", Default: r.IsDefault, Purpose: r.Purpose, Records: records, UsedBy: []Use{}, CreatedAt: r.CreatedAt.UTC().Format(time.RFC3339)}
 	if r.OwnerTeamID.Valid {
 		v.Workspace = r.OwnerTeamID.String
@@ -659,7 +757,10 @@ func viewOf(r dbsqlc.WorkspaceDomain, records []Record) View {
 	if json.Unmarshal(r.ObservedRecords, &v.Observed) != nil || v.Observed == nil {
 		v.Observed = []string{}
 	}
-	v.DNSHealth = applyStatus(r, v.Records, v.Observed)
+	v.DNSHealth = applyStatus(r, v.Records, v.Observed, edges)
+	if r.Purpose != PurposePrivate && len(records) > 0 && !slices.ContainsFunc(records, func(r Record) bool { return r.Purpose == "routing" }) {
+		v.RoutingNote = "None of your own nodes can be reached from the internet yet, so the records that send visitors to them are not listed. A new node is checked within a minute; its page under Network shows which ports are closed."
+	}
 	stamp := func(t sql.NullTime) *string {
 		if !t.Valid {
 			return nil
@@ -698,9 +799,9 @@ func dnsFailureMessage(code, name string) string {
 func CertificateFailureMessage(code string) string {
 	switch code {
 	case "caa_blocked":
-		return "A CAA record on the domain does not allow Let's Encrypt. Add letsencrypt.org to it or remove it."
+		return "A CAA record on the domain does not allow Let’s Encrypt. Add letsencrypt.org to it or remove it."
 	case "issuer_rate_limited":
-		return "Let's Encrypt is rate limiting this domain. Paperboat retries automatically."
+		return "Let’s Encrypt is rate limiting this domain. Paperboat retries automatically."
 	case "dns_challenge_pending", "dns_challenge_unavailable":
 		return "The certificate check could not read the verification record. Keep the _acme-challenge CNAME in place; Paperboat retries."
 	case "workspace_certificate_pending":

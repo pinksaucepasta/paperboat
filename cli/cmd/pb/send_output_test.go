@@ -16,6 +16,10 @@ import (
 
 func TestThrottledSendReportsAllowanceAndProgressInBothModes(t *testing.T) {
 	backend := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if r.Method == http.MethodGet && r.URL.Path == "/v1/client-configuration" {
+			writeAPIData(t, w, map[string]any{"version": "1", "machines_url": "https://console.example.test/machines", "features": []string{"billing"}})
+			return
+		}
 		if r.Method != http.MethodGet || r.URL.Path != "/v1/billing/workspaces/personal" {
 			http.NotFound(w, r)
 			return
@@ -83,6 +87,29 @@ func TestThrottledSendReportsAllowanceAndProgressInBothModes(t *testing.T) {
 				waitForLine("1.0 KiB / 4.0 KiB  25%")
 			}
 		})
+	}
+}
+
+func TestReportBandwidthSkipsBillingWhenServerHasNone(t *testing.T) {
+	billingCalls := 0
+	backend := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		switch r.URL.Path {
+		case "/v1/client-configuration":
+			writeAPIData(t, w, map[string]any{"version": "1", "machines_url": "https://console.example.test/machines", "features": []string{}})
+		case "/v1/billing/workspaces/personal":
+			billingCalls++
+			http.NotFound(w, r)
+		default:
+			http.NotFound(w, r)
+		}
+	}))
+	defer backend.Close()
+	client := api.New(backend.URL, config.Credential{}, backend.Client())
+	var out progressBuffer
+	p := newSendTransferOutput(&out, false, 4096)
+	p.reportBandwidth(context.Background(), client, "")
+	if billingCalls != 0 {
+		t.Fatalf("called billing %d times on a server without billing", billingCalls)
 	}
 }
 

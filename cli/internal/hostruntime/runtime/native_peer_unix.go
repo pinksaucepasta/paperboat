@@ -825,7 +825,7 @@ func dispatchDenial(err error) string {
 // withUsage points the owner's stream metering and refusal log at the host's usage recorder.
 func withUsage(usage *bandwidth.Recorder, config native.Config) native.Config {
 	config.MeterIncoming = func(conn net.Conn, binding native.MeterBinding) net.Conn {
-		return usage.Wrap(conn, bandwidth.Binding{AccessSessionID: binding.AccessSessionID, StreamID: binding.StreamID, Consumer: binding.Consumer, PeerAccountID: binding.PeerAccountID, SessionAccountID: binding.SessionAccountID, PeerEndpointID: binding.PeerEndpointID, Target: binding.Target, Reverse: binding.Reverse, Session: binding.Session}, binding.Carriage)
+		return usage.Wrap(conn, bandwidth.Binding{AccessSessionID: binding.AccessSessionID, StreamID: binding.StreamID, Consumer: binding.Consumer, PeerAccountID: binding.PeerAccountID, SessionAccountID: binding.SessionAccountID, PeerEndpointID: binding.PeerEndpointID, Target: binding.Target, Workspace: binding.Workspace, Exit: binding.Exit, Reverse: binding.Reverse, Session: binding.Session}, binding.Carriage)
 	}
 	config.DenyIncoming = func(denied native.DeniedStream) {
 		usage.Denied(denied.PeerAccountID, denied.PeerEndpointID, denied.Consumer, denied.Target, denied.Reason, denied.Carriage)

@@ -12,7 +12,6 @@ import '../widgets/row_skeletons.dart';
 import '../widgets/section_header.dart';
 import '../widgets/shown.dart';
 import '../widgets/states.dart';
-import 'exit_node.dart';
 import 'format.dart';
 import 'machine_actions.dart';
 import 'machine_row.dart';
@@ -68,12 +67,14 @@ class _MachinesScreenState extends State<MachinesScreen> {
   /// team's machines, ones shared with you (cli/mobile/account_events.go) or phones, so only they are.
   bool _polls(AppModels models) =>
       models.workspace.current?.kind == 'team' ||
-      models.machines.machines.any((m) => m.shared) ||
+      models.machines.machines.any(
+        (m) => m.sharedWithYou(models.session.account?.id) || m.teamOwned,
+      ) ||
       models.machines.all.any((m) => m.phone != null && !m.phone!.own);
 
   /// The machines to show, by status and search: in the server's order with the shared ones last, and a heading before
   /// each group when both groups have rows.
-  List<Object> _rows(List<Machine> all) {
+  List<Object> _rows(List<Machine> all, String? accountId) {
     final q = widget.search.text.trim().toLowerCase();
     bool matches(Machine m) =>
         switch (_status) {
@@ -90,8 +91,12 @@ class _MachinesScreenState extends State<MachinesScreen> {
               m.platform,
               ...m.tags,
             ].whereType<String>().join(' ').toLowerCase().contains(q));
-    final mine = all.where((m) => matches(m) && !m.shared).toList();
-    final shared = all.where((m) => matches(m) && m.shared).toList();
+    final mine = all
+        .where((m) => matches(m) && !m.sharedWithYou(accountId))
+        .toList();
+    final shared = all
+        .where((m) => matches(m) && m.sharedWithYou(accountId))
+        .toList();
     final headed = mine.isNotEmpty && shared.isNotEmpty;
     return [
       if (headed) 'Your machines',
@@ -120,7 +125,6 @@ class _MachinesScreenState extends State<MachinesScreen> {
           child: RefreshIndicator(
             onRefresh: () {
               models.lists.refresh({'terminals'});
-              unawaited(models.loadDeviceName());
               return machines.load();
             },
             child: CustomScrollView(
@@ -148,10 +152,10 @@ class _MachinesScreenState extends State<MachinesScreen> {
                               ? const SizedBox(width: double.infinity)
                               : RefusedDomainNotice(
                                   domain: models.machines.refusedDomain!,
+                                  main: models.machines.localDomain == null,
                                 ),
                         ),
                         const VpnCard(),
-                        const ExitNodeRow(),
                         OpenTerminals(onAll: widget.onAllTerminals),
                       ],
                     ),
@@ -191,7 +195,7 @@ class _MachinesScreenState extends State<MachinesScreen> {
         ];
       case LoadState.ready:
         final all = machines.all;
-        final rows = _rows(all);
+        final rows = _rows(all, models.session.account?.id);
         if (machines.machines.isEmpty) {
           return [
             _list(models, rows),
@@ -259,7 +263,7 @@ class _MachinesScreenState extends State<MachinesScreen> {
         itemBuilder: (context, row) => switch (row) {
           Machine() => MachineRow(
             machine: row,
-            openTerminals: models.terminals.tabsFor(row.id).length,
+            openTerminals: models.terminals.openOn(row.id),
             onTap: () => openMachine(context, row),
             onAction: (a) => runMachineAction(context, row, a),
           ),

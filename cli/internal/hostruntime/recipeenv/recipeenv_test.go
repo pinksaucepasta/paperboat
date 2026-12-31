@@ -74,6 +74,7 @@ type harness struct {
 	owners    []string // BindOwner calls, each with the enrollments made before it
 	enrollErr error    // the host child's answer instead of an enrollment
 	revoked   []string // refresh tokens revoked at the server
+	refused   string   // the answer to a recipe session instead of one, 403
 }
 
 const testMachineID = "mach_recipe_test_1"
@@ -105,6 +106,11 @@ func newHarness(t *testing.T) *harness {
 				return
 			}
 			w.Header().Set("Content-Type", "application/json")
+			if h.refused != "" {
+				w.WriteHeader(http.StatusForbidden)
+				_, _ = w.Write([]byte(h.refused))
+				return
+			}
 			_, _ = w.Write([]byte(`{"data":{"access_token":"at_1","refresh_token":"rt_1","token_type":"Bearer","expires_in":3600,"cli_client_session_id":"cs_1","account_id":"user_recipe","recipe":{"id":"rcp_1","name":"r"}}}`))
 			return
 		}
@@ -316,6 +322,17 @@ func TestBindRevokesTheSessionTheHostChildDidNotKeep(t *testing.T) {
 				t.Fatalf("a failed bind wrote the binding: %v", err)
 			}
 		})
+	}
+}
+
+// The server can refuse the recipe's session itself: nothing was started, and its sentence is shown as it is.
+func TestBindShowsThatTheEmailIsNotConfirmed(t *testing.T) {
+	h := newHarness(t)
+	h.refused = `{"error":{"code":"confirm_email_first","message":"SERVER_TEXT","details":{"email":"ada@example.test"}}}`
+	err := h.service.Bind(t.Context(), h.token.String(), "")
+	var refused *NotKeptError
+	if !errors.As(err, &refused) || !refused.Refused || !strings.HasPrefix(err.Error(), "Confirm your email first: sign in once with ada@example.test.") || len(h.enrolled) != 0 {
+		t.Fatalf("bind = %v, %d enrollments", err, len(h.enrolled))
 	}
 }
 

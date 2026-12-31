@@ -13,9 +13,6 @@ func (c Config) RedactedJSON() string {
 			redacted.Secrets.CertificateReferences[reference] = "[redacted]"
 		}
 	}
-	if redacted.Secrets.SMTPPassword != "" {
-		redacted.Secrets.SMTPPassword = "[redacted]"
-	}
 	if redacted.Secrets.SentryAPIToken != "" {
 		redacted.Secrets.SentryAPIToken = "[redacted]"
 	}

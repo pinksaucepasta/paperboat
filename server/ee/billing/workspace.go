@@ -55,12 +55,11 @@ type Workspace struct {
 	RelayMbit float64 `json:"relay_mbit"`
 	// SeatsGranted is an operator's override of the team's seats, replacing what it bought.
 	SeatsGranted *int `json:"seats_granted,omitempty"`
-	// Addon is the SSO/SCIM add-on the team pays for (sso, scim or sso_scim); AddonUntil is set once it was removed and only
-	// runs to the end of the paid period. SSOAddon and SCIMAddon say what the team may use, including an operator's grant.
+	// Addon is the add-on the team pays for (saml); AddonUntil is set once it was removed and only runs to the end of the
+	// paid period. SAMLAddon says whether the team may use it, including an operator's grant.
 	Addon      string     `json:"addon,omitempty"`
 	AddonUntil *time.Time `json:"addon_until,omitempty"`
-	SSOAddon   bool       `json:"sso_addon"`
-	SCIMAddon  bool       `json:"scim_addon"`
+	SAMLAddon  bool       `json:"saml_addon"`
 	// BrowserSignInRequired is the workspace's answer for a new public temporary tunnel or HTTP tunnel on Paperboat's edges: on
 	// its plan (Free, personal) browser page loads sign in first (SQL workspace_navigation_gated with no resource). A link
 	// placed on the owner's own edge is exempt; each existing link's own answer is its effective_access. Set by Overview.

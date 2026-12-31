@@ -11,29 +11,29 @@ import (
 )
 
 func TestGitHubNativeLinkRejectsUnsafeBrowserHandoff(t *testing.T) {
-	for _, test := range []struct{ name, suffix string }{
-		{"foreign origin", "https://other.invalid/v1/github/native-links/link/launch?token=opaque"},
-		{"wrong path", "/auth/callback?token=opaque"},
-		{"fragment", "/v1/github/native-links/link/launch?token=opaque#fragment"},
-		{"valid", "/v1/github/native-links/link/launch?token=opaque"},
+	const console = "https://console.example.test"
+	for _, test := range []struct{ name, browser string }{
+		{"foreign origin", "https://other.invalid/github/connect?link=link#opaque"},
+		{"wrong path", console + "/auth/callback?link=link#opaque"},
+		{"another request", console + "/github/connect?link=other#opaque"},
+		{"no token", console + "/github/connect?link=link"},
+		{"valid", console + "/github/connect?link=link#opaque"},
 	} {
 		t.Run(test.name, func(t *testing.T) {
-			var origin string
 			srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+				if r.URL.Path == "/v1/client-configuration" {
+					writeData(w, 200, map[string]any{"version": "1", "machines_url": console + "/machines", "console_url": console})
+					return
+				}
 				if r.Method != http.MethodPost || r.URL.Path != "/v1/github/native-links" || r.Header.Get("Authorization") != "Bearer native" {
 					t.Error("incorrect authenticated start")
 					http.Error(w, "bad request", 400)
 					return
 				}
-				browser := test.suffix
-				if browser[0] == '/' {
-					browser = origin + browser
-				}
-				writeData(w, 201, GitHubNativeLink{ID: "link", State: "pending", BrowserURL: browser, ExpiresAt: time.Now().Add(time.Minute)})
+				writeData(w, 201, GitHubNativeLink{ID: "link", State: "pending", BrowserURL: test.browser, ExpiresAt: time.Now().Add(time.Minute)})
 			}))
 			defer srv.Close()
-			origin = srv.URL
-			link, err := New(origin, config.Credential{AccessToken: "native"}, nil).StartGitHubNativeLink(context.Background())
+			link, err := New(srv.URL, config.Credential{AccessToken: "native"}, nil).StartGitHubNativeLink(context.Background())
 			if (err == nil) != (test.name == "valid") {
 				t.Fatalf("handoff accepted=%v", err == nil)
 			}

@@ -62,7 +62,6 @@ type RuntimeDescriptor struct {
 	ConfigurationRevision string              `json:"configuration_revision"`
 	PathRules             []PathRule          `json:"path_rules"`
 	RepositoryBindings    []RepositoryBinding `json:"repository_bindings"`
-	WriteMode             string              `json:"write_mode"`
 	Mode                  AssignmentMode      `json:"mode"`
 	RepositoryID          string              `json:"repository_id"`
 	PullRepositoryID      string              `json:"pull_repository_id,omitempty"`
@@ -78,6 +77,9 @@ type RuntimeDescriptor struct {
 	SyncRevisionFloor      int64         `json:"sync_revision_floor"`
 	WarningRevision        string        `json:"warning_revision"`
 	Policy                 RuntimePolicy `json:"policy"`
+	// TeamPolicy: the team's policy started this sync. The machine then only pulls, applies updates without asking, and
+	// refuses every destination outside the home folder.
+	TeamPolicy bool `json:"team_policy,omitempty"`
 }
 
 // Assignment is a config assignment as the control plane serves it to the account (user session). Pull is omitted

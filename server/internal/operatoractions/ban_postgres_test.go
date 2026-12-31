@@ -83,6 +83,13 @@ VALUES(sha256(convert_to($1,'UTF8')),$1,'machine_'||$1,'machine',1,1,decode(repe
 		t.Fatalf("a refused ban left %d rows", n)
 	}
 
+	// Whoever can open the admin panel, the admin themselves included, is not banned until they are shut out of it.
+	exec(`UPDATE paperboat.operator_accounts SET user_id=$2 WHERE id=$1`, admin, user)
+	if _, err := run(admin, "ban-self-"+x, "account_ban", user, Input{Revision: version()}); !errors.Is(err, ErrStaff) {
+		t.Fatalf("an admin banned themselves: %v", err)
+	}
+	exec(`UPDATE paperboat.operator_accounts SET user_id=NULL WHERE id=$1`, admin)
+
 	ban := Input{Revision: version(), Subscriptions: "period_end", BlockIPs: []string{"203.0.113.0/24", "2001:db8:99::/48"}}
 	res, err := run(admin, "ban-"+x, "account_ban", user, ban)
 	if err != nil || res.State != "suspended" || res.Teams != 2 {

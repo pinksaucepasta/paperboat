@@ -155,9 +155,9 @@ func TestCovUninstPurgeUserPaperboatStateLockedKeyringWarnsAndDoesNotFail(t *tes
 		t.Fatalf("credential purge ran %d times, want 1", seams.purgeCalls)
 	}
 	for _, want := range []string{
-		"The desktop keyring is locked in this session",
-		"was left there",
-		"run pb reset again from the unlocked desktop session",
+		"The desktop keyring is locked, so any saved Paperboat sign-in stays there",
+		"stays there",
+		"run `pb uninstall` again to remove it",
 	} {
 		if !strings.Contains(stderr.String(), want) {
 			t.Fatalf("stderr = %q, want it to contain %q", stderr.String(), want)

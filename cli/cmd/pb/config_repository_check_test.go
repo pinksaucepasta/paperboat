@@ -108,6 +108,14 @@ func TestConfigSyncRuleChoicePrecedenceAndConnectOnApply(t *testing.T) {
 	if id, _ := choose(configsync.SourceConfig{}, "", api.ConfigAssignment{ID: "a", ConsentState: "accepted", Source: "tag_rule"}); id != "cfgrepo_live" || connected != nil {
 		t.Fatalf("rule-chosen assignment: %q %v", id, connected)
 	}
+	// Applying what the team's policy syncs is accepting it: the same repository, only for one the team connected.
+	rule["sync"] = "pull_only"
+	for _, readOnly := range []bool{true, false} {
+		rule["read_only"] = readOnly
+		if id, r := choose(configsync.SourceConfig{}, "", api.ConfigAssignment{ID: "a", ConsentState: "accepted", Source: "team_policy"}); id != "cfgrepo_live" || (r.Sync == "pull_only") != readOnly {
+			t.Fatalf("policy sync, read only %v: %q %+v", readOnly, id, r)
+		}
+	}
 	// A rule that allows no other repository beats every machine choice.
 	rule["allow_other_repository"] = false
 	if id, r := choose(configsync.SourceConfig{}, "", api.ConfigAssignment{ID: "a", ConsentState: "accepted", Source: "machine"}); id != "cfgrepo_live" || !r.Matched {

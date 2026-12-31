@@ -14,6 +14,11 @@ func registerTeamIdentityRoutes(mux *http.ServeMux, s *teamidentity.Service, rea
 	mux.Handle("GET /v1/teams/{team_id}/identity", read(teamIdentity(s, "status")))
 	mux.Handle("POST /v1/teams/{team_id}/identity/portal", write(teamIdentity(s, "portal")))
 	mux.Handle("PUT /v1/teams/{team_id}/identity/sso", write(teamIdentity(s, "sso")))
+	mux.Handle("PUT /v1/teams/{team_id}/identity/oidc", write(teamIdentity(s, "oidc")))
+	mux.Handle("DELETE /v1/teams/{team_id}/identity/oidc", write(teamIdentity(s, "oidc_remove")))
+	mux.Handle("POST /v1/teams/{team_id}/identity/domains", write(teamIdentity(s, "domain")))
+	mux.Handle("POST /v1/teams/{team_id}/identity/domains/{domain}/verify", write(teamIdentity(s, "domain_verify")))
+	mux.Handle("DELETE /v1/teams/{team_id}/identity/domains/{domain}", write(teamIdentity(s, "domain_remove")))
 	mux.Handle("PUT /v1/teams/{team_id}/identity/exempt", write(teamIdentity(s, "exempt")))
 	mux.Handle("PUT /v1/teams/{team_id}/identity/directory", write(teamIdentity(s, "directory")))
 }
@@ -48,6 +53,26 @@ func teamIdentity(s *teamidentity.Service, action string) http.HandlerFunc {
 				return
 			}
 			out, err = s.UpdateSSO(r.Context(), account, team, in)
+		case "oidc":
+			var in teamidentity.OIDCSettings
+			if !decodeStrictJSON(w, r, &in) {
+				return
+			}
+			out, err = s.SaveOIDC(r.Context(), account, team, in)
+		case "oidc_remove":
+			out, err = s.RemoveOIDC(r.Context(), account, team)
+		case "domain":
+			var in struct {
+				Domain string `json:"domain"`
+			}
+			if !decodeStrictJSON(w, r, &in) {
+				return
+			}
+			out, err = s.AddDomain(r.Context(), account, team, in.Domain)
+		case "domain_verify":
+			out, err = s.VerifyDomain(r.Context(), account, team, r.PathValue("domain"))
+		case "domain_remove":
+			out, err = s.RemoveDomain(r.Context(), account, team, r.PathValue("domain"))
 		case "exempt":
 			var in struct {
 				AccountID string `json:"account_id"`
@@ -79,23 +104,19 @@ func writeTeamIdentityError(w http.ResponseWriter, r *http.Request, err error) {
 	var provider teamidentity.ErrWorkOS
 	switch {
 	case errors.As(err, &review):
-		writeErrorDetails(w, r, http.StatusConflict, "sso_review_required", review.Error(), map[string]any{"members": review.Members, "digest": review.Digest})
+		writeErrorDetails(w, r, http.StatusConflict, "sso_review_required", review.Error(), map[string]any{"members": review.Members, "access": review.Access, "digest": review.Digest})
 	case errors.Is(err, teamidentity.ErrNotFound):
 		writeError(w, r, 404, "not_found", "Team is unavailable.")
 	case errors.Is(err, teamidentity.ErrForbidden):
 		writeError(w, r, 403, "forbidden", teamidentity.ErrForbidden.Error())
 	case errors.Is(err, teamidentity.ErrInvalid):
 		writeError(w, r, 400, "invalid_request", "Check the SSO or directory setting: session length within the allowed range, a known role and group.")
-	case errors.Is(err, teamidentity.ErrNeedsSSOAddon):
-		writeError(w, r, 409, "sso_needs_addon", "Single sign-on needs the SSO add-on. Add it in Billing first.")
-	case errors.Is(err, teamidentity.ErrNeedsSCIMAddon):
-		writeError(w, r, 409, "scim_needs_addon", "Directory sync needs the SCIM add-on. Add it in Billing first.")
 	case errors.Is(err, teamidentity.ErrNotReady):
 		writeError(w, r, 409, "sso_not_ready", teamidentity.ErrNotReady.Error())
 	case errors.Is(err, teamidentity.ErrExemptLimit):
 		writeError(w, r, 409, "sso_exempt_limit", "This team already has the most SSO-exempt members allowed.")
 	case errors.Is(err, teamidentity.ErrOrganizationTaken):
-		writeError(w, r, 409, "sso_organization_conflict", "This team's SSO organization is linked to another team. Contact support with the reference below.", err)
+		writeError(w, r, 409, "sso_organization_conflict", "This SSO organization is already linked to another team. Contact support and share the reference below.", err)
 	case errors.Is(err, teamidentity.ErrNotConfigured):
 		writeError(w, r, 503, "sso_unavailable", "SSO is not available on this server.")
 	case errors.As(err, &provider) && provider.Rejected():
@@ -113,7 +134,11 @@ func writeTeamIdentityError(w http.ResponseWriter, r *http.Request, err error) {
 	case errors.As(err, &provider):
 		writeError(w, r, 503, "sso_provider_unavailable", "The SSO provider did not answer. Try again in a minute.", err)
 	default:
+		if refused, ok := companyRefusal(err); ok {
+			writeError(w, r, refused.status, refused.code, refused.message)
+			return
+		}
 		// Our own failure (a database error, say), not the provider's: 500, or database_busy when saturated.
-		writeError(w, r, http.StatusInternalServerError, "internal_error", "The team identity request failed.", err)
+		writeError(w, r, http.StatusInternalServerError, "internal_error", "Couldn’t update SSO settings. Try again.", err)
 	}
 }

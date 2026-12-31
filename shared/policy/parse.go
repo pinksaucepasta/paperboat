@@ -40,9 +40,7 @@ func Parse(src []byte) (Document, Errors) {
 				d.HoldFiles = who
 			}
 		case "approve_new_machines":
-			if b, ok := boolean(&c, p, m.value); ok {
-				d.ApproveNewMachines = &b
-			}
+			d.ApproveNewMachines = parseApproveNewMachines(&c, p, m.value)
 		case "default_access":
 			d.DefaultAccess = parseDefaultAccess(&c, p, m.value)
 		case "recording_sharing":
@@ -161,6 +159,31 @@ func stringListMap(c *collector, path string, v hujson.Value) map[string][]strin
 		out[m.name] = stringList(c, pointer(path, m.name), m.value)
 	}
 	return out
+}
+
+func parseApproveNewMachines(c *collector, path string, v hujson.Value) *ApproveNewMachines {
+	if l, ok := v.Value.(hujson.Literal); ok && (l.Kind() == 't' || l.Kind() == 'f') {
+		return &ApproveNewMachines{Off: !l.Bool()}
+	}
+	o, ok := v.Value.(*hujson.Object)
+	if !ok {
+		c.add(path, "wrong_type", "must be true, false or {\"except\": [...]}")
+		return nil
+	}
+	var out ApproveNewMachines
+	have := false
+	for _, m := range members(c, path, o) {
+		if m.name != "except" {
+			c.add(pointer(path, m.name), "unknown_field", "unknown field %q; allowed: except", m.name)
+			continue
+		}
+		have = true
+		out.Except = stringList(c, pointer(path, "except"), m.value)
+	}
+	if !have {
+		c.add(pointer(path, "except"), "required", "approve_new_machines needs \"except\", or is true or false")
+	}
+	return &out
 }
 
 func parseDefaultAccess(c *collector, path string, v hujson.Value) *DefaultAccess {
@@ -351,10 +374,14 @@ func parseConfigSync(c *collector, path string, v hujson.Value) []ConfigSyncRule
 				if allow, ok := boolean(c, fp, m.value); ok {
 					r.AllowOtherRepository = &allow
 				}
+			case "sync":
+				if r.Sync, ok = str(c, fp, m.value); ok && r.Sync != "pull_only" {
+					c.add(fp, "invalid_sync", "sync is \"pull_only\": a team's repository is read only, so its machines only take files from it, not %q", r.Sync)
+				}
 			case "note":
 				r.Note, _ = str(c, fp, m.value)
 			default:
-				c.add(fp, "unknown_field", "unknown field %q; allowed: dst, repository, branch, allow_other_repository, note", m.name)
+				c.add(fp, "unknown_field", "unknown field %q; allowed: dst, repository, branch, allow_other_repository, sync, note", m.name)
 			}
 		}
 		for _, k := range []string{"dst", "repository"} {

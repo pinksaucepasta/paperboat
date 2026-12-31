@@ -10,6 +10,7 @@ import (
 
 	"github.com/pinksaucepasta/paperboat/cli/internal/hostruntime/machineevents"
 	"github.com/pinksaucepasta/paperboat/cli/internal/localapi"
+	"github.com/pinksaucepasta/paperboat/cli/internal/netlatency"
 	"github.com/pinksaucepasta/paperboat/shared/safego"
 )
 
@@ -35,16 +36,28 @@ func daemonPushUID() int {
 	return os.Geteuid()
 }
 
-func pushDaemonEvents(ctx context.Context, push localapi.MachineEventPush) error {
+func daemonClient() (*localapi.Client, error) {
 	paths, err := localapi.CurrentPaths(daemonPushUID())
 	if err != nil {
-		return err
+		return nil, err
 	}
-	client, err := localapi.NewClient(paths.SocketPath, 2*time.Second)
+	return localapi.NewClient(paths.SocketPath, 2*time.Second)
+}
+
+func pushDaemonEvents(ctx context.Context, push localapi.MachineEventPush) error {
+	client, err := daemonClient()
 	if err != nil {
 		return err
 	}
 	return client.PushMachineEvents(ctx, push)
+}
+
+func measureByDaemon(ctx context.Context, nodes []netlatency.Target) ([]netlatency.Measurement, error) {
+	client, err := daemonClient()
+	if err != nil {
+		return nil, err
+	}
+	return client.Measure(ctx, nodes)
 }
 
 func (f *daemonEventForwarder) Start(ctx context.Context) error {

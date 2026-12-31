@@ -172,11 +172,33 @@ tag; team admins edit it with `pb policy` (see `shared/policy/README.md`):
 ]
 ```
 
-Team policies of the teams the machine is shared into are checked before the owner's personal
-policy, and the first matching rule wins. The owner still runs `pb config sync apply`, which
+The owner's personal policy is checked first, then the policies of the teams the machine is shared
+into, and the first matching rule wins. Only a team rule with `"allow_other_repository": false`
+comes before the owner's own. The owner still runs `pb config sync apply`, which
 connects the rule's repository for them if needed and asks for consent as usual;
 `validate`/`apply` print which rule chose the repository. A rule-chosen assignment follows the rule
 on the next apply; `--repository` makes it the owner's choice again.
+
+### Config sync a team's policy starts
+
+With `"sync": "pull_only"` in a team's rule nobody has to run anything:
+
+```jsonc
+"config_sync": [
+  {"dst": ["tag:ci"], "repository": "https://git.example.test/acme/ci-config.git", "sync": "pull_only"},
+]
+```
+
+- The team must have connected the repository on Config sync. `pull_only` is the only mode: nothing is written back.
+- A machine the team owns starts by itself, also later when it was offline, and goes on when the person who added it
+  leaves the team. Changed paths are taken over by themselves. Only the policy stops it.
+- A member's own machine asks its owner first. `pb config status` names the request, `pb config sync apply` on the machine
+  accepts it and `pb config unassign <machine>` declines it or takes the acceptance back; the console asks too. Another repository or branch, or changed paths, are asked again. The owner's own choice and personal policy
+  still come first, unless the rule says `"allow_other_repository": false`.
+- A machine syncs from one place at a time. While something syncs, another team only asks, and the confirmation names what
+  is replaced. Choosing another repository yourself takes an earlier yes to a team back.
+- Every destination must be inside the home folder; one outside it stops the start and the status says which.
+- Removing `sync` or the rule, or the machine leaving the team, stops the sync. Files already there stay.
 
 A custom repository needs no GitHub connection. SSH requires a server providing Git
 upload/receive service, although the Paperboat client needs no system Git. Local writes

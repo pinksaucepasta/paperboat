@@ -131,13 +131,16 @@ export function SearchField({
   value,
   onChange,
   placeholder,
+  wide,
 }: {
   value: string
   onChange: (value: string) => void
   placeholder: string
+  /** As wide as the dialog's other fields. */
+  wide?: boolean
 }) {
   return (
-    <InputGroup className="h-8 max-w-sm border-transparent bg-surface dark:bg-surface">
+    <InputGroup className={cn("h-8 border-transparent bg-surface dark:bg-surface", !wide && "max-w-sm")}>
       <InputGroupAddon>
         <MagnifyingGlassIcon className="size-4" />
       </InputGroupAddon>
@@ -221,6 +224,7 @@ export function ConfirmAction<TData>({
   pending,
   mutation,
   confirmName,
+  destructive = true,
 }: {
   open: boolean
   onOpenChange: (open: boolean) => void
@@ -230,6 +234,8 @@ export function ConfirmAction<TData>({
   pending: string
   mutation: UseMutationOptions<TData, Error, void>
   confirmName?: string
+  /** False: it buys or allows something instead of taking it away. */
+  destructive?: boolean
 }) {
   const [typed, setTyped] = useState("")
   const confirmed = !confirmName || typed.trim() === confirmName
@@ -287,7 +293,7 @@ export function ConfirmAction<TData>({
         <AlertDialogFooter>
           <AlertDialogCancel disabled={run.isPending}>Cancel</AlertDialogCancel>
           <AlertDialogAction
-            variant="destructive"
+            variant={destructive ? "destructive" : undefined}
             disabled={!confirmed || run.isPending}
             onClick={(event) => {
               event.preventDefault()

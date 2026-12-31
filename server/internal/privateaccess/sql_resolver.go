@@ -145,6 +145,8 @@ WHERE t.account_id = $1
   AND r.deleted_at IS NULL
   AND EXISTS (SELECT 1 FROM paperboat.tunnel_has_name(t.id, COALESCE(r.match_hostname, '*.' || r.wildcard_suffix, substring(t.stable_endpoint from 9))))
   AND ra.expires_at > $6
+  -- A tunnel of a published service opens while the service is there and the tunnel's owner reaches it.
+  AND (r.service_id IS NULL OR paperboat.tunnel_service_stands(r.service_id, t.account_id, t.owner_team_id, ra.machine_id, r.origin_address))
 	AND machine.state = 'online'
 	AND machine.online
 	AND machine.deleted_at IS NULL

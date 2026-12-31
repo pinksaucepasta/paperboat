@@ -169,10 +169,10 @@ func TestPublicationsMergeTunnelsAndLeasesOnPostgres(t *testing.T) {
 			return "ended"
 		case i.Lease != nil:
 			return "live"
-		case i.DesiredState == "paused":
-			return "paused"
 		case i.ExpiresAt != nil && i.ExpiresAt.Before(time.Now()):
 			return "ended"
+		case i.DesiredState == "paused":
+			return "paused"
 		}
 		return "live"
 	}
@@ -249,7 +249,7 @@ func TestPublicationsMergeTunnelsAndLeasesOnPostgres(t *testing.T) {
 	var best time.Duration
 	for range 3 {
 		started := time.Now()
-		if code, got := get(many, "/v1/tunnels", nil); code != http.StatusOK || len(got.Items) != 50 || got.Total != 1000-114+667 { // the 114 active tunnels past their time are with the ended ones
+		if code, got := get(many, "/v1/tunnels", nil); code != http.StatusOK || len(got.Items) != 50 || got.Total != 1000-142+667 { // the 142 tunnels past their time, paused or not, are with the ended ones
 			t.Fatalf("1,000 of each: %d, %d rows of %d", code, len(got.Items), got.Total)
 		}
 		if run := time.Since(started); best == 0 || run < best {

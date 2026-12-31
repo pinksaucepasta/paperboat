@@ -85,7 +85,7 @@ func TestPostgresAuditStreamFlows(t *testing.T) {
 		got = append(got, request{r.URL.Path, r.Header.Clone(), string(body)})
 	}))
 	defer srv.Close()
-	s := New(store, activity.New(store, config.Default().Business), config.Default().Business, "test-encryption-key-0123456789abcdef", config.TransactionalMail{From: "a@example.test", ConsoleOrigin: "https://console.example.test"}, false)
+	s := New(store, activity.New(store, config.Default().Business), config.Default().Business, "test-encryption-key-0123456789abcdef", config.TransactionalMail{ConsoleOrigin: "https://console.example.test"})
 	s.client = func() httpDoer { return srv.Client() }
 	take := func() []request {
 		t.Helper()

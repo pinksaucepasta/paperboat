@@ -10,9 +10,7 @@ import (
 	"context"
 	"crypto/subtle"
 	"errors"
-	"net/http"
 	"strings"
-	"sync"
 	"time"
 
 	"github.com/jackc/pgx/v5"
@@ -22,6 +20,7 @@ import (
 	"github.com/pinksaucepasta/paperboat/server/internal/config"
 	"github.com/pinksaucepasta/paperboat/server/internal/credentials"
 	"github.com/pinksaucepasta/paperboat/server/internal/db"
+	"github.com/pinksaucepasta/paperboat/server/internal/oidclogin"
 	"github.com/pinksaucepasta/paperboat/server/internal/operatoractions"
 	"github.com/pinksaucepasta/paperboat/server/internal/operatorauth"
 	"github.com/pinksaucepasta/paperboat/server/internal/signinrules"
@@ -59,6 +58,7 @@ const (
 	ErrEveryoneJoins       Error = "everyone_joins_team"
 	ErrTeamNotFound        Error = "team_not_found"
 	ErrProviderUnreachable Error = "provider_unreachable"
+	ErrProviderIDTaken     Error = "provider_id_taken"
 )
 
 // The steps a sign-in can wait at, and the state it ends in.
@@ -84,15 +84,12 @@ type Service struct {
 	Teams     *teams.Service
 	// Key encrypts second-factor and provider secrets.
 	Key string
-	// Mail is the deployment's mail policy; without a mail server links are copied by hand.
+	// Mail is what mails look like and link to; without a mail server (transactionalmail.On) links are copied by hand.
 	Mail config.TransactionalMail
 	// ConsoleOrigin and AdminOrigin are where links lead and the only addresses a provider sends people back to.
 	ConsoleOrigin, AdminOrigin string
-	// HTTP reaches the providers (ProviderClient).
-	HTTP *http.Client
-
-	mu    sync.Mutex
-	known map[string]knownIssuer
+	// OIDC asks the providers (ProviderClient).
+	OIDC *oidclogin.Client
 }
 
 // Outcome is how far a sign-in is, and the cookies that hold it.
@@ -240,7 +237,7 @@ func endAgentsTx(ctx context.Context, tx *db.Tx, userID string) error {
 }
 
 func (s *Service) endSignInsTx(ctx context.Context, tx *db.Tx, userID, keep string) error {
-	if err := s.Devices.EndSignInsTx(ctx, tx, userID, keep); err != nil {
+	if _, err := s.Devices.EndSignInsTx(ctx, tx, userID, keep); err != nil {
 		return err
 	}
 	return operatorauth.EndSessionsTx(ctx, tx, userID)
@@ -249,7 +246,7 @@ func (s *Service) endSignInsTx(ctx context.Context, tx *db.Tx, userID, keep stri
 // OperatorChangedTx ends an admin's sign-ins after they changed their password or second factor in the admin panel, whose own
 // sessions operatorauth ends, and tells them.
 func (s *Service) OperatorChangedTx(ctx context.Context, tx *db.Tx, userID string) error {
-	if err := s.Devices.EndSignInsTx(ctx, tx, userID, ""); err != nil {
+	if _, err := s.Devices.EndSignInsTx(ctx, tx, userID, ""); err != nil {
 		return err
 	}
 	return s.NoticeTx(ctx, tx, userID, "Your password or second factor was changed")

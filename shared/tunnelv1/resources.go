@@ -5,6 +5,7 @@
 package tunnelv1
 
 import (
+	"slices"
 	"time"
 
 	"github.com/pinksaucepasta/paperboat/shared/tunnelrouterules"
@@ -35,9 +36,12 @@ type Tunnel struct {
 	AddressChange *AddressChange `json:"address_change,omitempty"`
 	// EffectiveAccess is who can open it: public, signin_required_free (a public tunnel on the Free
 	// plan: its owner and the people they add, signed in, or an access key), private or team. UpgradeURL is the console
-	// Billing page that lifts the Free gate, set only with signin_required_free.
+	// Billing page that lifts the Free gate or starts a tunnel PausedByPlan again, set only with one of them.
 	EffectiveAccess string `json:"effective_access,omitempty"`
 	UpgradeURL      string `json:"upgrade_url,omitempty"`
+	// PausedByPlan: it is paused because its workspace has more tunnels than the Free plan runs. It starts again by itself on
+	// Pro, or now when another one makes room for it.
+	PausedByPlan bool `json:"paused_by_plan,omitempty"`
 	// AllowedViewers is how many people and email domains its lists let in besides its owner; absent while no list
 	// limits it.
 	AllowedViewers *int `json:"allowed_viewers,omitempty"`
@@ -65,6 +69,12 @@ type Tunnel struct {
 	Domains []Domain `json:"domains,omitempty"`
 }
 
+// RunsOnFree says that a tunnel its plan paused can run on the Free plan in another's place, by the Protocols of all its
+// routes: Free has room for web tunnels, not for public TCP and UDP ports.
+func RunsOnFree(protocols []string) bool {
+	return !slices.Contains(protocols, "tcp") && !slices.Contains(protocols, "udp")
+}
+
 // Region is a region of Paperboat's edges or of the workspace's own. Online: an edge of it serves now.
 type Region struct {
 	ID     string `json:"id"`
@@ -72,7 +82,7 @@ type Region struct {
 	Online bool   `json:"online"`
 }
 
-// Target is a service on a machine: "http" and "127.0.0.1:3000".
+// Target is a service on a machine: "http" and "127.0.0.1:3000", or "home:80" for a published one.
 type Target struct {
 	Scheme  string `json:"scheme"`
 	Address string `json:"address"`
@@ -141,6 +151,14 @@ type Health struct {
 	// FloodProtection is set when Paperboat's own edge limits refused some of this tunnel's traffic
 	// recently, so the owner learns why visitors saw "busy" (edge abuse plan 6.4).
 	FloodProtection *FloodProtection `json:"flood_protection,omitempty"`
+	// UntrustedCertificate is set while an app is closed to visitors because nobody vouches for its certificate.
+	UntrustedCertificate *UntrustedCertificate `json:"untrusted_certificate,omitempty"`
+}
+
+// UntrustedCertificate is what the owner can pin on the route to trust exactly this certificate.
+type UntrustedCertificate struct {
+	RouteID string `json:"route_id"`
+	Pin     string `json:"pin"`
 }
 
 // FloodProtection counts what the edges refused for flood protection: client addresses over their
@@ -165,12 +183,22 @@ type RouteTLS struct {
 	Pin                       *string `json:"pin,omitempty"`
 }
 
+// RouteService is the published service a route leads to: an app, or a port of a device. Name is in responses only.
+type RouteService struct {
+	ID   string `json:"id"`
+	Name string `json:"name,omitempty"`
+	Port int    `json:"port"`
+}
+
+// RouteOrigin with a Service has the service's name and port as its Address ("home:80"): the server knows where that is now and
+// does not read what a request says there.
 type RouteOrigin struct {
-	Scheme       string    `json:"scheme"`
-	Address      string    `json:"address"`
-	PreserveHost bool      `json:"preserve_host"`
-	HostOverride *string   `json:"host_override,omitempty"`
-	TLS          *RouteTLS `json:"tls,omitempty"`
+	Scheme       string        `json:"scheme"`
+	Address      string        `json:"address"`
+	Service      *RouteService `json:"service,omitempty"`
+	PreserveHost bool          `json:"preserve_host"`
+	HostOverride *string       `json:"host_override,omitempty"`
+	TLS          *RouteTLS     `json:"tls,omitempty"`
 	// AcknowledgeAbuseRisk is sent only: the owner confirmed sharing a UDP service that is often abused (tunnelrouterules.AbusedService).
 	AcknowledgeAbuseRisk bool `json:"acknowledge_abuse_risk,omitempty"`
 }

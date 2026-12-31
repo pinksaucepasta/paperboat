@@ -1,7 +1,8 @@
 "use client"
 
-import { useQuery, type QueryKey, type UseQueryResult } from "@tanstack/react-query"
+import { useQuery, useQueryClient, type QueryKey, type UseQueryResult } from "@tanstack/react-query"
 import { ApiError } from "@/lib/api-error"
+import { noteBuildHeader } from "@/lib/app-version"
 import type { components, paths } from "@/lib/api-schema"
 import { traceFrom } from "@/lib/error-reference"
 import { answered, bounded, idempotencyKey, readAnswer, refusal, type Answer } from "@/lib/request"
@@ -24,12 +25,14 @@ export { ApiError }
 
 /** Asks the panel's relay; `unreached` is what the page says when it gets no answer. */
 const ask = (path: string, init: RequestInit, unreached: string) =>
-  answered({ timeout: "The server took too long to answer.", network: unreached }, () =>
-    fetch(`/api${path}`, bounded(init)),
-  )
+  answered({ timeout: "The server took too long to answer.", network: unreached }, async () => {
+    const response = await fetch(`/api${path}`, bounded(init))
+    noteBuildHeader(response)
+    return response
+  })
 
 const refused = (response: Response, body: Answer<unknown> | null) =>
-  refusal(response, body?.error, { code: "error", message: `The server answered ${response.status}.` })
+  refusal(response, body?.error, { code: "error", message: "The server’s answer couldn’t be read. Try again." })
 
 /** GET a control-plane path through the panel's relay; failures are ApiErrors with a reference. */
 export async function api<T>(path: string, signal?: AbortSignal): Promise<T> {
@@ -44,12 +47,32 @@ export async function api<T>(path: string, signal?: AbortSignal): Promise<T> {
     throw new ApiError(
       response.status,
       "invalid_response",
-      "The server's answer couldn’t be read.",
+      "The server’s answer couldn’t be read. Try again.",
       undefined,
       undefined,
       traceFrom(response),
     )
   return body.data as T
+}
+
+/** Stops polling after a sign-in or permission refusal so an ended session does not keep hitting the admin API. */
+export const pollInterval =
+  <T>(refetchMs?: number | ((data: T | undefined) => number)) =>
+  (query: { state: { data: T | undefined; error: ApiError | null } }): number | false => {
+    const status = query.state.error?.status
+    if (status === 401 || status === 403) return false
+    return typeof refetchMs === "function" ? refetchMs(query.state.data) : (refetchMs ?? false)
+  }
+
+/** Re-checks `/v1/operator/me` when another admin request is refused for auth, so an expired session returns to sign-in. */
+export function checkOperatorOnRefusal(
+  client: { invalidateQueries: (filters: { queryKey: QueryKey }) => unknown },
+  path: string | null,
+  error: unknown,
+) {
+  if (path !== operatorQuery.path && error instanceof ApiError && (error.status === 401 || error.status === 403)) {
+    void client.invalidateQueries({ queryKey: operatorQuery.key })
+  }
 }
 
 export function useApiQuery<T>(
@@ -58,12 +81,20 @@ export function useApiQuery<T>(
   refetchMs?: number | ((data: T | undefined) => number),
   staleMs?: number,
 ): UseQueryResult<T, ApiError> {
+  const client = useQueryClient()
   return useQuery<T, ApiError>({
     ...(staleMs !== undefined && { staleTime: staleMs }),
     queryKey: key,
-    queryFn: ({ signal }) => api<T>(path as string, signal),
+    queryFn: async ({ signal }) => {
+      try {
+        return await api<T>(path as string, signal)
+      } catch (error) {
+        checkOperatorOnRefusal(client, path, error)
+        throw error
+      }
+    },
     enabled: path !== null,
-    refetchInterval: typeof refetchMs === "function" ? (query) => refetchMs(query.state.data) : refetchMs,
+    refetchInterval: pollInterval(refetchMs),
   })
 }
 

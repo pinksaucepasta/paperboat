@@ -13,12 +13,13 @@ WHERE client_session.id = sqlc.arg(target_cli_session_id)
     SELECT 1
     FROM user_machines AS machine
     WHERE machine.id = sqlc.arg(target_machine_id)
-      AND machine.user_id = sqlc.arg(target_user_id)
+      AND (machine.user_id = sqlc.arg(target_user_id) OR machine.owner_team_id IS NOT NULL AND machine_management_allowed(sqlc.arg(target_user_id), machine.id))
       AND machine.deleted_at IS NULL
       AND machine.revoked_at IS NULL
       AND machine.state NOT IN ('revoked', 'disconnected')
   );
 
+-- Every sign-in bound to the machine, whoever's: an admin who set up a team's machine is signed in on it.
 -- name: RevokeCLIClientSessionsForUserMachine :execrows
 UPDATE cli_client_sessions AS client_session
 SET state = 'revoked',
@@ -26,7 +27,6 @@ SET state = 'revoked',
     revocation_reason = coalesce(client_session.revocation_reason, sqlc.arg(revocation_cause)),
     version = client_session.version + 1
 WHERE client_session.user_machine_id = sqlc.arg(target_machine_id)
-  AND client_session.user_id = sqlc.arg(target_user_id)
   AND client_session.state = 'active';
 
 -- Keep token revocation explicit even though the session state trigger also
@@ -38,7 +38,6 @@ SET revoked_at = coalesce(access_token.revoked_at, sqlc.arg(revocation_time))
 FROM cli_client_sessions AS client_session
 WHERE access_token.cli_client_session_id = client_session.id
   AND client_session.user_machine_id = sqlc.arg(target_machine_id)
-  AND client_session.user_id = sqlc.arg(target_user_id)
   AND access_token.revoked_at IS NULL;
 
 -- name: RevokeCLIClientRefreshTokensForUserMachine :execrows
@@ -48,7 +47,6 @@ SET state = 'revoked',
 FROM cli_client_sessions AS client_session
 WHERE refresh_token.cli_client_session_id = client_session.id
   AND client_session.user_machine_id = sqlc.arg(target_machine_id)
-  AND client_session.user_id = sqlc.arg(target_user_id)
   AND refresh_token.state <> 'revoked';
 
 -- A key is the trust root for a machine's peer certificates. Revoke it before

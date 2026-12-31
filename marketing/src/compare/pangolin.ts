@@ -84,7 +84,7 @@ export const pangolin: Product = {
     {
       label: "Single sign-on and audit log",
       them: { text: "OIDC SSO and audit logging from Cloud Team", source: sources.pricing },
-      us: "SAML, OIDC and SCIM as Team add-ons; audit log on every plan",
+      us: "OIDC and SCIM on Team, SAML as an add-on; audit log on every plan",
     },
     {
       label: "Self-hosting",

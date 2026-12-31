@@ -8,6 +8,7 @@ import (
 	"github.com/pinksaucepasta/paperboat/cli/internal/diagnostics"
 	"github.com/pinksaucepasta/paperboat/cli/internal/hostruntime/appidentity"
 	"github.com/pinksaucepasta/paperboat/cli/internal/liveconnections"
+	"github.com/pinksaucepasta/paperboat/cli/internal/netlatency"
 	"github.com/pinksaucepasta/paperboat/shared/httpaccess"
 	"github.com/pinksaucepasta/paperboat/shared/safego"
 	"github.com/pinksaucepasta/paperboat/shared/serverclock"
@@ -150,6 +151,8 @@ type ServerConfig struct {
 	// worker's gate, which fences and drains file transfers before a swap. Root only. Optional.
 	UpdateGate    func(ctx context.Context, request []byte) ([]byte, error)
 	MachineEvents func(context.Context, MachineEventPush) error
+	// Measure times this machine's connection to nodes for the worker (POST /v1/measure). Optional.
+	Measure func(context.Context, []netlatency.Target) []netlatency.Measurement
 	// Identity answers GET /v1/local/identity (the enrolled machine ID and sign-in state) for paperboatd. Optional.
 	Identity func(context.Context) (LocalIdentity, error)
 	// ServerRelay sends this user's pb commands' server requests over the daemon's open connection (NewServerRelay).
@@ -303,6 +306,14 @@ func (s *Server) handler() http.Handler {
 				return
 			}
 			s.machineEvents(writer, request, requestID)
+			return
+		}
+		if request.URL.Path == "/v1/measure" {
+			if !ok || !s.ownsPeer(peer) {
+				writeError(writer, http.StatusForbidden, requestID, "permission_denied", "local API access denied")
+				return
+			}
+			s.measure(writer, request, requestID)
 			return
 		}
 		if request.URL.Path == "/v1/vault-custody" || request.URL.Path == "/v1/vault-custody/handoff" {

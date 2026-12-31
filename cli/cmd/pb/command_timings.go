@@ -61,6 +61,9 @@ type commandTimings struct {
 	discoverWait, discoverPollInitial, discoverPollMaximum time.Duration
 	// How long pb service publish waits for the machine's check of a new host's common ports, and how often it asks.
 	portCheckWait, portCheckPoll time.Duration
+	// How long a person may take for a team's company sign-in (the server's own limit for one), and how often pb asks
+	// whether it is done.
+	companySignInWait, companySignInPoll time.Duration
 }
 
 func defaultCommandTimings() commandTimings {
@@ -87,6 +90,8 @@ func defaultCommandTimings() commandTimings {
 		discoverPollMaximum:     3 * time.Second,
 		portCheckWait:           10 * time.Second,
 		portCheckPoll:           500 * time.Millisecond,
+		companySignInWait:       20 * time.Minute,
+		companySignInPoll:       3 * time.Second,
 	}
 }
 

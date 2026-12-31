@@ -5,6 +5,7 @@ import (
 	"errors"
 	"io"
 	"os"
+	"slices"
 	"strings"
 	"testing"
 	"time"
@@ -248,6 +249,16 @@ func TestLongLoadSaysWhatItWaitsFor(t *testing.T) {
 	}
 }
 
+// A link below the spinner is wrapped, never cut: it is opened on another device.
+func TestLoadingShowsTheWholeLinkBelow(t *testing.T) {
+	link := "https://console.example.test/login/team/" + strings.Repeat("a", 60)
+	model := loadingModel{title: "Sign in to Acme", detail: "Waiting for your company sign-in\n\nThe page opens on any device:\n" + link, width: 48, height: 24}
+	view := ansi.Strip(model.render())
+	if joined := strings.Join(strings.Fields(view), ""); !strings.Contains(joined, link) || strings.Count(view, "\n") != 23 {
+		t.Fatalf("the waiting page shows\n%s", view)
+	}
+}
+
 func TestFailedLoadSaysWhyAndTriesAgain(t *testing.T) {
 	model := loadFailedModel{title: "Services", reason: "Paperboat cannot be reached.\nCheck your connection.", width: 80, height: 24}
 	if view := ansi.Strip(model.render()); !strings.Contains(view, "Paperboat cannot be reached.") || !strings.Contains(view, "Enter try again") || strings.Count(view, "\n") != 23 {
@@ -267,6 +278,10 @@ func TestHeaderFollowsTheHeight(t *testing.T) {
 	if tall := RenderFrame(options, 80, tallScreen); !strings.Contains(tall, Boat[0]) {
 		t.Fatalf("a tall terminal shows no boat:\n%s", tall)
 	}
+	if usual := RenderFrame(options, 80, 24); !strings.Contains(usual, Boat[0]) {
+		t.Fatalf("a menu that fits an 80x24 terminal shows no boat:\n%s", usual)
+	}
+	options.Items = slices.Repeat(options.Items, 20)
 	if short := RenderFrame(options, 80, 24); strings.Contains(short, Boat[0]) || !strings.HasPrefix(short, "Paperboat 1") {
 		t.Fatalf("a short terminal shows\n%s", short)
 	}

@@ -43,7 +43,7 @@ func recordedManager(t *testing.T) (*Manager, *recordings.Service, hybridkemtest
 }
 
 func recordRequest(team hybridkemtest.Key) *recordings.StartRequest {
-	return &recordings.StartRequest{Trigger: recordings.TriggerManual, ActorAccountID: "acct_a", Accounts: []string{"acct_a"},
+	return &recordings.StartRequest{TeamID: "team_1", Trigger: recordings.TriggerManual, ActorAccountID: "acct_a", Accounts: []string{"acct_a"},
 		Key: recordings.Key{Generation: 1, Public: team.Public}, QuotaBytes: 1 << 20}
 }
 
@@ -172,7 +172,7 @@ func TestUnrecordedExecMakesNoRecording(t *testing.T) {
 
 func TestAskedRecordingThatCannotStartDoesNotRunTheCommand(t *testing.T) {
 	manager, _, _, root := recordedManager(t)
-	request := &recordings.StartRequest{Trigger: recordings.TriggerManual, ActorAccountID: "acct_a", Key: recordings.Key{Generation: 1, Public: []byte("bad")}, QuotaBytes: 1 << 20}
+	request := &recordings.StartRequest{TeamID: "team_1", Trigger: recordings.TriggerManual, ActorAccountID: "acct_a", Key: recordings.Key{Generation: 1, Public: []byte("bad")}, QuotaBytes: 1 << 20}
 	marker := filepath.Join(root, "ran")
 	argv := []string{"/bin/sh", "-c", "touch " + marker}
 	if runtime.GOOS == "windows" {

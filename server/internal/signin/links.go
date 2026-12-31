@@ -14,6 +14,7 @@ import (
 	"github.com/pinksaucepasta/paperboat/server/internal/operatorauth"
 	"github.com/pinksaucepasta/paperboat/server/internal/signinlinks"
 	"github.com/pinksaucepasta/paperboat/server/internal/teams"
+	"github.com/pinksaucepasta/paperboat/server/internal/transactionalmail"
 )
 
 // LinkInfo is what the page of a one-time link shows and asks for.
@@ -299,7 +300,7 @@ func (s *Service) useFirstAdminTx(ctx context.Context, tx *db.Tx, use linkUse) (
 }
 
 // useAdminTx opens the admin panel from any address for an admin who is locked out, with a new password or without the lost
-// second factor when they asked for that on the server's machine.
+// second factor when they asked for that on the server’s machine.
 func (s *Service) useAdminTx(ctx context.Context, tx *db.Tx, use linkUse) (Outcome, error) {
 	operatorID, _, err := operatorauth.AccountOperatorTx(ctx, tx, use.userID)
 	if errors.Is(err, operatorauth.ErrNotFound) {
@@ -352,13 +353,17 @@ func (s *Service) resetLinkTx(ctx context.Context, tx *db.Tx, userID, by string)
 	if err = tx.QueryRow(ctx, `SELECT primary_email FROM users WHERE id=$1`, userID).Scan(&email); err != nil {
 		return "", expires, err
 	}
+	mailOn, err := transactionalmail.OnTx(ctx, tx)
+	if err != nil {
+		return "", expires, err
+	}
 	expires = time.Now().Add(signinlinks.ResetLifetime)
-	token, err := signinlinks.CreateTx(ctx, tx, signinlinks.Link{Kind: signinlinks.Reset, Email: email, UserID: userID, Mailed: s.Mail.Enabled(), CreatedBy: by, ExpiresAt: expires})
+	token, err := signinlinks.CreateTx(ctx, tx, signinlinks.Link{Kind: signinlinks.Reset, Email: email, UserID: userID, Mailed: mailOn, CreatedBy: by, ExpiresAt: expires})
 	if err != nil {
 		return "", expires, err
 	}
 	url = signinlinks.URL(s.ConsoleOrigin, token)
-	if s.Mail.Enabled() {
+	if mailOn {
 		return "", expires, s.mailTx(ctx, tx, email, resetMail(url, by != "forgot"))
 	}
 	return url, expires, nil

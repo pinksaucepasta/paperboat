@@ -18,13 +18,21 @@ import {
 } from "@/components/sidebar"
 
 /** `navigation` and `userMenu` are passed in so the server layout owns their Suspense boundaries. */
-export function AppSidebar({ navigation, userMenu }: { navigation: React.ReactNode; userMenu: React.ReactNode }) {
+export function AppSidebar({
+  navigation,
+  userMenu,
+  tag,
+}: {
+  navigation: React.ReactNode
+  userMenu: React.ReactNode
+  /** A label at the right of the brand bar. */ tag?: string
+}) {
   const { setOpenMobile } = useSidebar()
   return (
     <Sidebar>
       {/* Same height as the page header; the logo's gradient, with the boat animation in BrandBar. */}
       <SidebarHeader className="brand-bar h-(--header-height) justify-center overflow-hidden border-b px-4 py-0 text-white">
-        <BrandBar onNavigate={() => setOpenMobile(false)} />
+        <BrandBar tag={tag} onNavigate={() => setOpenMobile(false)} />
       </SidebarHeader>
       <SidebarContent>
         <div className="flex flex-col py-2">{navigation}</div>

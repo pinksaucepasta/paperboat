@@ -261,7 +261,7 @@ func browserLogin(c *command.Context, resume *config.BrowserLoginState) error {
 			if !c.Bool("no-browser") {
 				if err := openBrowserInteractive(c.Context, c.Bool("json"), state.ApprovalURL); err != nil {
 					if _, writeErr := fmt.Fprintln(c.ErrWriter, "Could not open a browser. Use the link above on another device."); writeErr != nil {
-						return browserLoginFailure{message: "Browser opening and fallback guidance did not finish. Run pb login again to resume the saved approval.", cause: errors.Join(err, writeErr)}
+						return browserLoginFailure{message: "Could not open the browser or print the sign-in link. Run `pb login` again to resume.", cause: errors.Join(err, writeErr)}
 					}
 					errorreport.Current().ObserveFailure(c.Context, "paperboat-cli", "login", "command", "command_failed", err)
 				}
@@ -349,6 +349,8 @@ func browserLogin(c *command.Context, resume *config.BrowserLoginState) error {
 						}
 					case "access_denied", "expired_token", "invalid_grant", "invalid_client":
 						return abortBrowserLogin(c.Context, issuer, state, save, browserLoginFailure{message: "login was denied or expired; run `pb login` again", cause: err})
+					case api.ConfirmEmailFirstCode:
+						return abortBrowserLogin(c.Context, issuer, state, save, friendlyCommandError(err))
 					default:
 						return fmt.Errorf("login is pending; retry `pb login`: %w", friendlyCommandError(err))
 					}

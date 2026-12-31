@@ -29,10 +29,6 @@
   const main = () => document.querySelector("main main") ?? document.querySelector("main")
   const text = () => main()?.innerText.replace(/\s+/g, " ") ?? ""
   const sw = (l) => document.querySelector(`[aria-label="${l}"]`)
-  const setSelect = (el, v) => {
-    Object.getOwnPropertyDescriptor(HTMLSelectElement.prototype, "value").set.call(el, v)
-    el.dispatchEvent(new Event("change", { bubbles: true }))
-  }
   document.cookie = `pb-workspace=${team}; Path=/`
   window.next.router.push(`/team?team=${team}&tab=security`)
   // The tab shows skeletons until the identity has loaded.
@@ -40,7 +36,8 @@
   await until(settled)
   const connected = (await identity()).sso.connections.some((c) => c.state === "active")
   try {
-    setSelect(document.querySelector('[aria-label="Exempt a member"]'), me)
+    ;[...main().querySelectorAll("button")].find((b) => b.textContent.trim() === "Add a member").click()
+    ;(await until(() => document.querySelector(`[cmdk-item][data-value="${me}"]`))).click()
     const ex = await until(async () => (await identity()).sso.exempt.includes(me))
     pass("Exempt a member adds the exemption on the server", Boolean(ex))
     pass(

@@ -1,6 +1,7 @@
 package hostruntimecmd
 
 import (
+	"cmp"
 	"context"
 	"errors"
 	"fmt"
@@ -171,15 +172,17 @@ func runtimeFailureMessage(err error) string {
 	case errors.Is(err, bootstrap.ErrPairingDenied):
 		return "The machine pairing was denied. Create a new enrollment with Add machine if this machine should be added."
 	case errors.Is(err, bootstrap.ErrMachineNameTaken):
-		return machineNameTakenMessage
+		var holder bootstrap.NameHolder
+		_ = errors.As(err, &holder)
+		return cmp.Or(holder.Sentence, "This name is already used in this workspace. Choose another name.") + machineNameTakenRecovery
 	case errors.Is(err, bootstrap.ErrMachineOtherAccount):
 		return otherAccountMessage
 	case errors.Is(err, bootstrap.ErrTeamSSORequired):
 		return teamSSOMessage
 	}
 	var refused *api.APIError
-	if errors.As(err, &refused) && api.PlanLimitRefusal(refused.Status, refused.Code, nil) != nil {
-		return refused.Message // the plan's limit, the way out and the Billing link
+	if errors.As(err, &refused) && api.AuthoredRefusal(refused.Status, refused.Code, nil) != nil {
+		return refused.Message // what is in the way, and the way out with its link
 	}
 	var request bootstrap.RequestError
 	if errors.As(err, &request) {
@@ -278,9 +281,9 @@ func longRunningRuntimeService(operation string) bool {
 	return false
 }
 
-// machineNameTakenMessage: a container restarted with fresh state re-enrolls under its old name (its hostname).
-const machineNameTakenMessage = "A machine with this name is already in your account. Pair with another name (pb pair --name <name>), " +
-	"or remove the old machine with `pb machine revoke <name>`, then create a new enrollment and retry."
+// machineNameTakenRecovery: a container restarted with fresh state re-enrolls under its old name (its hostname).
+const machineNameTakenRecovery = " Pair with `pb pair --name <name>`; if an old record of this machine has the name, " +
+	"remove it with `pb machine revoke <name>`, then create a new enrollment and retry."
 
 // credentialStoreUnavailableMessage names the fix for the platform's own credential store; Linux never shows keychain text.
 func credentialStoreUnavailableMessage(goos string) string {

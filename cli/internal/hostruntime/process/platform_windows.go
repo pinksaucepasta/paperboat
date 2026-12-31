@@ -25,7 +25,7 @@ func platformExecutable(path string, info fs.FileInfo) bool {
 func platformShellArguments(path string) []string {
 	switch strings.ToLower(filepath.Base(path)) {
 	case "powershell.exe", "pwsh.exe":
-		return []string{"-NoLogo", "-NoExit", "-Command", paperboatPowerShellPrompt}
+		return []string{"-NoLogo", "-NoExit", "-Command", paperboatPowerShellPrompt + "\n" + paperboatPowerShellTitle}
 	case "cmd.exe":
 		return []string{"/d"}
 	default:
@@ -170,6 +170,11 @@ func standardWindowsEnvironment(token windows.Token) map[string]string {
 // Install a session-local prompt after normal profiles have loaded. Preserve the
 // user's prompt and never write profile files or inspect another process's memory.
 const paperboatPowerShellPrompt = `$global:__paperboatOriginalPrompt = (Get-Item Function:\prompt).ScriptBlock; function global:prompt { [Console]::Write(([char]27).ToString()+"]2;"+[char]7); $text = & $global:__paperboatOriginalPrompt; $location = Get-Location; if ($location.Provider.Name -eq 'FileSystem') { try { $uri = ([Uri]$location.ProviderPath).AbsoluteUri; [Console]::Write(([char]27).ToString()+"]7;"+$uri+[char]7) } catch {} } else { [Console]::Write(([char]27).ToString()+"]9;9;"+[char]7) }; $text }`
+
+// A ConPTY has no foreground process group, so a terminal is named by its title. cmd.exe sets one while it runs a
+// command and PowerShell does not: name the command (never its arguments) after the line is read, as VS Code's shell
+// integration wraps the same function. The prompt above clears it. Without PSReadLine there is nothing to wrap.
+const paperboatPowerShellTitle = `if (Test-Path Function:\PSConsoleHostReadLine) { $global:__paperboatReadLine = (Get-Item Function:\PSConsoleHostReadLine).ScriptBlock; function global:PSConsoleHostReadLine { $line = & $global:__paperboatReadLine; try { $command = [Management.Automation.Language.Parser]::ParseInput($line, [ref]$null, [ref]$null).Find({ $args[0] -is [Management.Automation.Language.CommandAst] }, $true); if ($command -and $command.GetCommandName()) { [Console]::Write(([char]27).ToString()+']2;'+[IO.Path]::GetFileNameWithoutExtension($command.GetCommandName())+[char]7) } } catch {}; $line } }`
 
 func platformShellEnvironment(path string, environment []string) []string {
 	if !strings.EqualFold(filepath.Base(path), "cmd.exe") {

@@ -162,7 +162,7 @@ func (p *unixPlatform) childEnvironment(account childAccount, record statedir.In
 		environment = append(environment, usermode.Env+"=1") // the child resolves the same statedir.Base
 		// User mode places state and sockets by these (statedir.userBase, usermode.RuntimeDir): a child without them
 		// would split from paperboatd's. Same account, so nothing crosses a privilege boundary.
-		for _, name := range []string{"XDG_STATE_HOME", "XDG_RUNTIME_DIR", "TMPDIR"} {
+		for _, name := range usermode.DirectoryVariables {
 			if value := os.Getenv(name); filepath.IsAbs(value) {
 				environment = append(environment, name+"="+value)
 			}

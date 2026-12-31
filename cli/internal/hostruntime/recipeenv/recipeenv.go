@@ -322,6 +322,9 @@ func (s *Service) Bind(ctx context.Context, token, name string) error {
 		return err
 	}
 	session, err := s.startSession(ctx, parsed)
+	if refused := (*api.APIError)(nil); errors.As(err, &refused) && api.AuthoredRefusal(refused.Status, refused.Code, refused.Details) != nil {
+		return &NotKeptError{Message: refused.Error(), Refused: true} // it says itself what to do
+	}
 	if err != nil {
 		return fmt.Errorf("start pairing from the recipe: %w", err)
 	}

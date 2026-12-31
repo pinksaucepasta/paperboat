@@ -32,7 +32,7 @@ func TestComposeBrandsEveryPartAndEscapesContent(t *testing.T) {
 }
 
 func TestComposeWithoutSiteURLLinksAndNamesTheConsole(t *testing.T) {
-	m := transactionalmail.Compose(config.TransactionalMail{From: "n@example.test", ConsoleOrigin: "https://console.example.test/"}, "a@example.test", "S", transactionalmail.Content{Paragraphs: []string{"Hi"}})
+	m := transactionalmail.Compose(config.TransactionalMail{ConsoleOrigin: "https://console.example.test/"}, "a@example.test", "S", transactionalmail.Content{Paragraphs: []string{"Hi"}})
 	if strings.Contains(m.HTML, "<img") || !strings.Contains(m.HTML, `<a href="https://console.example.test" class="ink wm"`) || strings.Contains(m.HTML, "padding:10px 16px") || !strings.Contains(m.Text, "Paperboat · console.example.test") {
 		t.Fatalf("unexpected HTML: %s", m.HTML)
 	}

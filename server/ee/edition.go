@@ -10,6 +10,7 @@ import (
 	"strings"
 	"time"
 
+	"github.com/miekg/dns"
 	"github.com/pinksaucepasta/paperboat/server/ee/auditstream"
 	"github.com/pinksaucepasta/paperboat/server/ee/bandwidthgate"
 	"github.com/pinksaucepasta/paperboat/server/ee/billing"
@@ -29,6 +30,9 @@ import (
 	"github.com/pinksaucepasta/paperboat/server/internal/httpapi"
 	"github.com/pinksaucepasta/paperboat/server/internal/limits"
 	"github.com/pinksaucepasta/paperboat/server/internal/maintenance"
+	"github.com/pinksaucepasta/paperboat/server/internal/oidclogin"
+	"github.com/pinksaucepasta/paperboat/server/internal/publicdial"
+	"github.com/pinksaucepasta/paperboat/server/internal/workspacedomain"
 	"github.com/pinksaucepasta/paperboat/shared/serverfeature"
 )
 
@@ -47,12 +51,14 @@ func checkServe(cfg config.Config) error {
 	if strings.TrimSpace(s.WorkOSClientID) == "" || strings.TrimSpace(s.WorkOSAPIKey) == "" {
 		return errors.New("PAPERBOAT_WORKOS_CLIENT_ID and PAPERBOAT_WORKOS_API_KEY are required to serve")
 	}
+	if cfg.Environment == config.EnvironmentProduction && !cfg.Billing.Limits.NoPlans && strings.TrimSpace(cfg.Mail.PrivacyURL) == "" {
+		return errors.New("PAPERBOAT_PRIVACY_URL is required in production")
+	}
 	return nil
 }
 
 func parts(core app.Core) (app.Parts, error) {
 	cfg, own, store := core.Config, settings.Of(core.Config), core.Store
-	mailEnabled := cfg.Mail.Enabled()
 
 	stripeClient := newStripeClient(cfg)
 	portals := billing.PortalConfigurations{Personal: own.Billing.PersonalPortalConfigurationID, Team: own.Billing.TeamPortalConfigurationID}
@@ -65,13 +71,13 @@ func parts(core app.Core) (app.Parts, error) {
 	if err := billing.StartPlans(policyContext, store); err != nil {
 		return app.Parts{}, err
 	}
-	workspaceBilling.ConfigureNotificationMail(cfg.Mail, mailEnabled)
+	workspaceBilling.ConfigureNotificationMail(cfg.Mail)
 	var catalogue *billing.CatalogueService
 	if provider, ok := stripeClient.(billing.CatalogueProvider); ok {
 		catalogue = billing.NewCatalogueService(store, provider, cfg.Business, portals)
 	}
 
-	auditStreams := auditstream.New(store, activity.New(store, cfg.Business), cfg.Business, cfg.Secrets.EncryptionKey, cfg.Mail, mailEnabled)
+	auditStreams := auditstream.New(store, activity.New(store, cfg.Business), cfg.Business, cfg.Secrets.EncryptionKey, cfg.Mail)
 
 	// Team SSO and directory sync (PLAN F19); without a WorkOS API key the status still reads.
 	var workOSOrganizations teamidentity.WorkOS
@@ -79,6 +85,15 @@ func parts(core app.Core) (app.Parts, error) {
 		workOSOrganizations = teamidentity.HTTPWorkOS{BaseURL: own.Providers.WorkOS.BaseURL, APIKey: own.Secrets.WorkOSAPIKey}
 	}
 	teamIdentity := teamidentity.New(store, workOSOrganizations, cfg.Business, cfg.Mail.InvitationLifetimeSeconds, strings.TrimRight(cfg.HTTP.BrowserLoginOrigin, "/")+"/team", workspaceBilling)
+
+	teamIdentity.ConfigureCompany(teamidentity.Company{
+		OIDC:          &oidclogin.Client{HTTP: oidclogin.HTTPClient(publicdial.Client(10 * time.Second).Transport), Key: cfg.Secrets.EncryptionKey},
+		EncryptionKey: cfg.Secrets.EncryptionKey, ConsoleOrigin: cfg.HTTP.BrowserLoginOrigin, AgentLifetime: cfg.MCP.MaxAuthorizationAge,
+		Google: own.Providers.Google.BaseURL, Microsoft: own.Providers.Microsoft.BaseURL,
+		TXT: func(ctx context.Context, name string) ([]string, error) {
+			return workspacedomain.OwnServersDNS(ctx, name, dns.TypeTXT)
+		},
+	})
 
 	services := routes.Services{
 		Billing:             workspaceBilling,
@@ -101,7 +116,10 @@ func parts(core app.Core) (app.Parts, error) {
 		Every: cfg.Business.AuditStreamBatchWindow, Timeout: 2 * time.Minute, Run: auditStreams.Deliver},
 		// A plan changed on one server counts on all of them within this time.
 		{Name: "worker_plans", Job: "plans_load", Code: "plans_load_failed", EveryServer: true,
-			Every: 20 * time.Second, Timeout: cfg.HTTP.RequestTimeout, Run: func(ctx context.Context) error { return billing.LoadPlans(ctx, store) }}}
+			Every: 20 * time.Second, Timeout: cfg.HTTP.RequestTimeout, Run: func(ctx context.Context) error { return billing.LoadPlans(ctx, store) }},
+		// Tunnels pause when a personal workspace's Pro ends, and run again when it is paid.
+		{Name: "worker_tunnel_limits", Job: "tunnel_limits", Code: "tunnel_limits_failed",
+			Every: 15 * time.Second, Timeout: 2 * time.Minute, Run: workspaceBilling.FitTunnels}}
 	if catalogue != nil {
 		workers = append(workers, app.Worker{Name: "worker_catalogue", Job: "catalogue_ensure", Code: "catalogue_ensure_failed",
 			Every: time.Minute, Timeout: 2 * time.Minute, Run: catalogue.Ensure})
@@ -113,7 +131,7 @@ func parts(core app.Core) (app.Parts, error) {
 				missed := catchUp(ctx)
 				ctx, cancel := context.WithTimeout(ctx, cfg.HTTP.RequestTimeout)
 				defer cancel()
-				return errors.Join(missed, workspaceBilling.ReconcileMemberships(ctx, 128))
+				return errors.Join(missed, workspaceBilling.ReconcileExpiredRenewals(ctx, 128), workspaceBilling.ReconcileMemberships(ctx, 128))
 			}})
 	}
 	if workOSOrganizations != nil {

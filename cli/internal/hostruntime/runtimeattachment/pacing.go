@@ -9,9 +9,10 @@ import (
 
 // healthyRecheck bounds how long a healthy runtime carrier goes without asking the control plane for its attachment. A
 // temporary tunnel, tunnel or edge change wakes a round (Config.Wake, Config.EdgesChanged; server edgeset), and a lost carrier runs one
-// at once; the server keeps no deadline for a carrier that is up (runtimeattachment connectedDeadline). This is only the
-// net under those. Before the edge has reported the carrier the answer has a deadline, and half of it is the wait.
-const healthyRecheck = time.Hour
+// at once; the server keeps no deadline for a carrier that is up (runtimeattachment connectedDeadline). This is the
+// net under those, and it carries the edge times: the server shows one for an hour (machinelatency.Fresh), so it must
+// be well under that. Before the edge has reported the carrier the answer has a deadline, and half of it is the wait.
+const healthyRecheck = 45 * time.Minute
 
 // edgesChangedSpread is the time the rounds after a change of Paperboat's edges are spread over: every machine hears of it.
 const edgesChangedSpread = 2 * time.Minute

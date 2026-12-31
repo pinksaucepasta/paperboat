@@ -34,7 +34,7 @@ func (f *addonStripeFake) ChangeAddon(_ context.Context, in billing.AddonChange,
 	return sub, nil
 }
 
-func TestTeamAddonBuySwitchRemovePostgres(t *testing.T) {
+func TestTeamAddonBuyRemovePostgres(t *testing.T) {
 	store := testStore(t)
 	ctx := context.Background()
 	x := fmt.Sprint(time.Now().UnixNano())
@@ -55,7 +55,7 @@ func TestTeamAddonBuySwitchRemovePostgres(t *testing.T) {
 	for _, a := range billing.Addons {
 		price[a] = "price_" + a + "_" + x
 		// The add-on product codes are global: only this test's prices are read through its own price ids.
-		exec(`INSERT INTO paperboat.billing_products(id,code,provider,provider_product_id,provider_price_id,catalog_type,catalog_ref,active,verified_unit_amount,verified_currency,verified_interval) VALUES($1,$2,'stripe',$1,$3,'team_addon','{}',true,10000,'usd','month')`, "p_"+a+x, billing.AddonProductCode(a, "month"), price[a])
+		exec(`INSERT INTO paperboat.billing_products(id,code,provider,provider_product_id,provider_price_id,catalog_type,catalog_ref,active,verified_unit_amount,verified_currency,verified_interval) VALUES($1,$2,'stripe',$1,$3,'team_addon','{}',true,12500,'usd','month')`, "p_"+a+x, billing.AddonProductCode(a, "month"), price[a])
 	}
 	start, end := time.Now().Add(-time.Hour).UTC().Truncate(time.Second), time.Now().Add(24*time.Hour).UTC().Truncate(time.Second)
 	exec(`INSERT INTO paperboat.billing_workspaces(id,team_id,state,quantity,provider_subscription_id,provider_item_id,provider_customer_id,product_code,period_start,period_end) VALUES('team:'||$1,$1,'active',2,'sub_'||$1,'si_'||$1,'cus_'||$1,$2,$3,$4)`, team, plan, start, end)
@@ -63,53 +63,49 @@ func TestTeamAddonBuySwitchRemovePostgres(t *testing.T) {
 	fake := &addonStripeFake{membershipStripeFake: &membershipStripeFake{subs: map[string]billing.StripeSubscription{sub.ID: sub}, fail: map[string]bool{}, updates: map[string]int{}}}
 	s := billing.NewWorkspaceService(store, fake, "addon-test-key")
 
-	if _, err := s.ChangeAddon(ctx, owner, team, "sso", false, "k1"+x); !errors.Is(err, billing.ErrAddonConsent) {
+	if _, err := s.ChangeAddon(ctx, owner, team, "saml", false, "k1"+x); !errors.Is(err, billing.ErrAddonConsent) {
 		t.Fatalf("without consent: %v", err)
 	}
-	if _, err := s.ChangeAddon(ctx, owner, team, "saml", true, "k2"+x); !errors.Is(err, billing.ErrAddonInvalid) {
-		t.Fatalf("unknown add-on: %v", err)
+	for _, gone := range []string{"sso", "scim", "sso_scim"} {
+		if _, err := s.ChangeAddon(ctx, owner, team, gone, true, "k2"+gone+x); !errors.Is(err, billing.ErrAddonInvalid) {
+			t.Fatalf("%s is no add-on any more: %v", gone, err)
+		}
 	}
 	if len(fake.calls) != 0 {
 		t.Fatal("a refused request reached Stripe")
 	}
-	w, err := s.ChangeAddon(ctx, owner, team, "sso", true, "k3"+x)
-	if err != nil || w.Addon != "sso" || !w.SSOAddon || w.SCIMAddon || len(fake.calls) != 1 || fake.calls[0].PriceID != price["sso"] || fake.calls[0].AddonItemID != "" {
-		t.Fatalf("buy sso: %+v err=%v calls=%+v", w, err, fake.calls)
+	w, err := s.ChangeAddon(ctx, owner, team, "saml", true, "k3"+x)
+	if err != nil || w.Addon != "saml" || !w.SAMLAddon || len(fake.calls) != 1 || fake.calls[0].PriceID != price["saml"] || fake.calls[0].AddonItemID != "" {
+		t.Fatalf("buy: %+v err=%v calls=%+v", w, err, fake.calls)
 	}
 	// The same add-on again changes nothing.
-	if _, err = s.ChangeAddon(ctx, owner, team, "sso", true, "k4"+x); err != nil || len(fake.calls) != 1 {
+	if _, err = s.ChangeAddon(ctx, owner, team, "saml", true, "k4"+x); err != nil || len(fake.calls) != 1 {
 		t.Fatalf("repeat: err=%v calls=%d", err, len(fake.calls))
 	}
-	w, err = s.ChangeAddon(ctx, owner, team, "sso_scim", true, "k5"+x)
-	if err != nil || w.Addon != "sso_scim" || !w.SSOAddon || !w.SCIMAddon || fake.calls[1].AddonItemID != "si_addon" || fake.calls[1].PriceID != price["sso_scim"] {
-		t.Fatalf("switch: %+v err=%v calls=%+v", w, err, fake.calls)
-	}
-	// A seat purchase keeps the add-on item (the subscription has two items).
-	if got := fake.subs[sub.ID].AddonItemID; got != "si_addon" {
-		t.Fatalf("add-on item lost: %q", got)
-	}
 	w, err = s.ChangeAddon(ctx, owner, team, "", false, "k6"+x)
-	if err != nil || w.AddonUntil == nil || !w.AddonUntil.Equal(end) || !w.SSOAddon || !w.SCIMAddon || fake.calls[2].PriceID != "" {
+	if err != nil || w.AddonUntil == nil || !w.AddonUntil.Equal(end) || !w.SAMLAddon || len(fake.calls) != 2 || fake.calls[1].PriceID != "" || fake.calls[1].AddonItemID != "si_addon" {
 		t.Fatalf("remove keeps the paid period: %+v err=%v", w, err)
 	}
 	exec(`UPDATE paperboat.billing_workspaces SET addon_until=now()-interval '1 minute' WHERE team_id=$1`, team)
-	if w, err = s.Overview(ctx, owner, team); err != nil || w.SSOAddon || w.SCIMAddon {
+	if w, err = s.Overview(ctx, owner, team); err != nil || w.SAMLAddon {
 		t.Fatalf("after the paid period: %+v err=%v", w, err)
 	}
 	// Buying again after a removal clears the end date.
-	if w, err = s.ChangeAddon(ctx, owner, team, "scim", true, "k7"+x); err != nil || w.AddonUntil != nil || !w.SCIMAddon || w.SSOAddon {
+	if w, err = s.ChangeAddon(ctx, owner, team, "saml", true, "k7"+x); err != nil || w.AddonUntil != nil || !w.SAMLAddon {
 		t.Fatalf("buy after removal: %+v err=%v", w, err)
 	}
+	if _, err = s.ChangeAddon(ctx, owner, team, "", false, "k8"+x); err != nil {
+		t.Fatal(err)
+	}
 	exec(`UPDATE paperboat.billing_workspaces SET cancel_at_period_end=true WHERE team_id=$1`, team)
-	if _, err = s.ChangeAddon(ctx, owner, team, "sso", true, "k8"+x); !errors.Is(err, billing.ErrAddonSubscription) {
+	if _, err = s.ChangeAddon(ctx, owner, team, "saml", true, "k9"+x); !errors.Is(err, billing.ErrAddonSubscription) {
 		t.Fatalf("cancelling plan: %v", err)
 	}
 	exec(`UPDATE paperboat.billing_workspaces SET cancel_at_period_end=false WHERE team_id=$1`, team)
-	exec(`UPDATE paperboat.billing_products SET active=false WHERE provider_price_id=$1`, price["sso"])
-	if _, err = s.ChangeAddon(ctx, owner, team, "sso", true, "k9"+x); !errors.Is(err, billing.ErrAddonUnavailable) {
+	exec(`UPDATE paperboat.billing_products SET active=false WHERE provider_price_id=$1`, price["saml"])
+	if _, err = s.ChangeAddon(ctx, owner, team, "saml", true, "k10"+x); !errors.Is(err, billing.ErrAddonUnavailable) {
 		t.Fatalf("add-on without a price: %v", err)
 	}
-	exec(`UPDATE paperboat.billing_products SET active=true WHERE provider_price_id=$1`, price["sso"])
 }
 
 // dropAddonProducts clears the add-on products (their codes are global) before and after a test.

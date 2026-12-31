@@ -6,6 +6,7 @@ import (
 	"errors"
 	"fmt"
 	"github.com/bmatcuk/doublestar/v4"
+	wire "github.com/pinksaucepasta/paperboat/shared/configsync"
 	"github.com/tailscale/hujson"
 	"os"
 	"path/filepath"
@@ -15,7 +16,7 @@ import (
 	"strings"
 )
 
-const SharedSourceConfigPath = ".paperboat/config-sync.jsonc"
+const SharedSourceConfigPath = wire.SharedFilePath
 
 var ErrSourceConfigInvalid = errors.New("invalid config sync source configuration")
 var ErrMachineNameUnavailable = errors.New("config sync shared file has [machine.<name>] sections but this machine's Paperboat name is not known yet; update pb on every machine and run pb config sync apply again")
@@ -228,6 +229,30 @@ func validMachineName(name string) bool {
 // [machine.<name>] section and may be empty only when the file has none.
 func MergeSourceConfigs(shared, machine SourceConfig, machineName string) (EffectiveConfig, error) {
 	return MergeSourceConfigsForOS(shared, machine, runtime.GOOS, machineName)
+}
+
+// MergeAssignedConfigs is MergeSourceConfigs for what the server assigned. What a team's policy started nobody looks at
+// before it is written, so it only pulls, updates by itself, and no destination may leave the home folder.
+func MergeAssignedConfigs(shared, machine SourceConfig, machineName, home string, teamPolicy bool) (EffectiveConfig, error) {
+	if !teamPolicy {
+		return MergeSourceConfigs(shared, machine, machineName)
+	}
+	mode, automatic := ModePullOnly, true
+	machine.Mode, machine.AutomaticUpdates = &mode, &automatic
+	effective, err := MergeSourceConfigs(shared, machine, machineName)
+	if err != nil {
+		return EffectiveConfig{}, err
+	}
+	for _, rule := range effective.PathRules {
+		local, err := expandExplicitLocalPath(home, rule.LocalPath)
+		if err != nil {
+			return EffectiveConfig{}, &PathRuleError{rule.ID, "unsupported_destination"}
+		}
+		if !sameOrInsidePath(local, home) {
+			return EffectiveConfig{}, &PathRuleError{rule.ID, "outside_home"}
+		}
+	}
+	return effective, nil
 }
 
 // MergeSourceConfigsForOS layers, lowest to highest: shared, [os.<goos>],

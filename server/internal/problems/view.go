@@ -10,6 +10,7 @@ import (
 	"github.com/jackc/pgx/v5"
 	"github.com/pinksaucepasta/paperboat/server/internal/audit"
 	"github.com/pinksaucepasta/paperboat/server/internal/db"
+	"github.com/pinksaucepasta/paperboat/server/internal/transactionalmail"
 )
 
 const (
@@ -23,6 +24,7 @@ type Entry struct {
 	ID         string     `json:"problem_id"`
 	Title      string     `json:"title"`
 	Detail     string     `json:"detail"`
+	Link       string     `json:"link,omitempty"`
 	Level      Level      `json:"level"`
 	Since      time.Time  `json:"since"`
 	Ended      *time.Time `json:"ended,omitempty"`
@@ -39,6 +41,9 @@ type List struct {
 
 func (p Problem) entry(now time.Time) Entry {
 	out := Entry{ID: p.ID, Title: p.Title, Detail: p.Detail, Level: p.Level, Since: p.Since.UTC(), Ended: p.Ended}
+	if p.Key == "update:available" {
+		out.Link = "/settings?tab=updates"
+	}
 	if p.muted(now) {
 		out.MutedUntil = p.MutedUntil
 	}
@@ -70,7 +75,11 @@ func (s *Service) List(ctx context.Context) (List, error) {
 		return out, fmt.Errorf("read the last check: %w", err)
 	}
 	out.CheckedAt = out.CheckedAt.UTC()
-	if s.Mail.Enabled() {
+	mailOn, err := transactionalmail.On(ctx, s.Store.Pool())
+	if err != nil {
+		return out, err
+	}
+	if mailOn {
 		to, err := s.recipients(ctx)
 		if err != nil {
 			return out, err
@@ -153,9 +162,10 @@ type MainServer struct {
 	Backup       *mainBackup       `json:"backup,omitempty"`
 	Folder       string            `json:"storage_folder,omitempty"`
 	Problems     int               `json:"problems"`
+	OpenProblems []Entry           `json:"open_problems"`
 }
 
-// MainServers is the Main servers page.
+// MainServers is the Servers page.
 type MainServers struct {
 	Machines  []MainServer `json:"machines"`
 	Elsewhere []Elsewhere  `json:"elsewhere"`
@@ -168,19 +178,30 @@ func (s *Service) MainServers(ctx context.Context) (MainServers, error) {
 	if err != nil {
 		return out, err
 	}
-	rows, err := s.Store.Pool().Query(ctx, `SELECT source,count(*) FROM paperboat.installation_problems WHERE ended_at IS NULL AND shown GROUP BY source`)
+	rows, err := s.Store.Pool().Query(ctx, `SELECT `+problemColumns+` FROM paperboat.installation_problems WHERE ended_at IS NULL AND shown AND source LIKE 'machine:%' ORDER BY array_position(ARRAY['now','today','later'],level),since,key`)
 	if err != nil {
-		return out, fmt.Errorf("count the problems: %w", err)
+		return out, fmt.Errorf("read the problems: %w", err)
 	}
-	open, source, count := map[string]int{}, "", 0
-	if _, err = pgx.ForEachRow(rows, []any{&source, &count}, func() error { open[source] = count; return nil }); err != nil {
-		return out, fmt.Errorf("count the problems: %w", err)
+	list, err := pgx.CollectRows(rows, scanProblem)
+	if err != nil {
+		return out, fmt.Errorf("read the problems: %w", err)
 	}
+	counts, open := map[string]int{}, map[string][]Entry{}
 	now := s.now()
+	for _, p := range list {
+		counts[p.Source]++
+		if len(open[p.Source]) < listed {
+			open[p.Source] = append(open[p.Source], p.entry(now))
+		}
+	}
 	for _, m := range machines {
 		r := m.Report
+		machineProblems := open["machine:"+m.ID]
+		if machineProblems == nil {
+			machineProblems = []Entry{}
+		}
 		view := MainServer{ID: m.ID, Name: m.Name, Parts: m.Parts, Version: m.Version, Address: m.Address, LastReportAt: m.LastReport, Silent: now.Sub(m.seen()) > SilentMachine,
-			CPU: r.CPU, Folder: r.StorageFolder, MemoryUsed: r.MemoryUsedBytes, Memory: r.MemoryBytes, Disks: []mainDisk{}, Certificates: []mainCertificate{}, Problems: open["machine:"+m.ID]}
+			CPU: r.CPU, Folder: r.StorageFolder, MemoryUsed: r.MemoryUsedBytes, Memory: r.MemoryBytes, Disks: []mainDisk{}, Certificates: []mainCertificate{}, Problems: counts["machine:"+m.ID], OpenProblems: machineProblems}
 		for _, d := range r.Disks {
 			view.Disks = append(view.Disks, mainDisk(d))
 		}

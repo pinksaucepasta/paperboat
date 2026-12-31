@@ -158,7 +158,7 @@ func TestHiddenFilesAreFilesLikeAnyOther(t *testing.T) {
 	root := nestedFixture(t)
 	writeFile(t, root, ".env", "top", time.Now())
 	writeFile(t, root, "project/.env", "nested", time.Now())
-	if files, total, err := Entries(root, 10); err != nil || total != 3 || !slices.ContainsFunc(files, func(file File) bool { return file.Name == ".env" }) {
+	if files, total, err := Entries(root, 0, 10); err != nil || total != 3 || !slices.ContainsFunc(files, func(file File) bool { return file.Name == ".env" }) {
 		t.Fatalf("top = %+v of %d, %v", files, total, err)
 	}
 	if files, leftOut := listFolder(t, root, "project"); leftOut || !slices.ContainsFunc(files, func(file File) bool { return file.Path == "project/.env" }) {
@@ -197,7 +197,7 @@ func TestOwnFilesAndPathsThatAreNoneAreNeverReached(t *testing.T) {
 	for _, name := range ownNames {
 		writeFile(t, root, name, "{}", time.Now())
 	}
-	if files, total, err := Entries(root, 20); err != nil || total != 2 {
+	if files, total, err := Entries(root, 0, 20); err != nil || total != 2 {
 		t.Fatalf("own files listed: %+v, %v", files, err)
 	}
 	kept := pinFile{Pins: map[string]pin{}}
@@ -238,7 +238,7 @@ func TestOwnFilesInAnotherCaseAreNeverListed(t *testing.T) {
 	for _, name := range ownNames {
 		writeFile(t, root, strings.ToUpper(name), "{}", time.Now())
 	}
-	if files, total, err := Entries(root, 20); err != nil || total != 0 {
+	if files, total, err := Entries(root, 0, 20); err != nil || total != 0 {
 		t.Fatalf("own files listed: %+v, %v", files, err)
 	}
 	for _, name := range ownNames {
@@ -302,7 +302,7 @@ func TestPinnedItemsSurviveARestart(t *testing.T) {
 		t.Fatalf("pinned = %+v, %v", file, err)
 	}
 	refused(t, root, idIn(root, "project/readme.md"), "listed, not pinned")
-	if files, _, err := Entries(root, 10); err != nil || len(files) != 2 {
+	if files, _, err := Entries(root, 0, 10); err != nil || len(files) != 2 {
 		t.Fatalf("the link paths are listed: %+v, %v", files, err)
 	}
 }

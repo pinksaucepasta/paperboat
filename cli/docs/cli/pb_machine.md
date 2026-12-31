@@ -13,7 +13,7 @@ enrollment, it does not just hide the machine from the list.
 In an interactive terminal, pb machine with no subcommand opens the machine picker. Elsewhere it
 prints this help.
 
-With --json, this command group lists its available commands.
+Global options (--config, --json, --no-customization, --server, --workspace) apply to this command too; see pb(1).
 
 ```
 pb machine [flags]
@@ -31,16 +31,6 @@ pb machine [flags]
 
 ```
   -h, --help   help for machine
-```
-
-### Options inherited from parent commands
-
-```
-      --config string      path to the CLI config file
-      --json               print machine-readable JSON
-      --no-customization   ignore local shortcuts, command defaults, and TUI preferences
-      --server string      paperboat-server base URL override
-      --workspace string   resource workspace selector: personal or a team slug
 ```
 
 ### SEE ALSO

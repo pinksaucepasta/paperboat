@@ -11,12 +11,33 @@ import { join, resolve } from "node:path";
 
 const self = new URL(import.meta.url).pathname;
 const looks = ["light-1280", "dark-1280", "light-360", "dark-360"];
+const wideTitles = [
+  "logs-network",
+  "service-panel",
+  "service-panel-tunnel",
+  "service-new-tunnel",
+  "tunnel-add-hostname",
+  "tunnel-add-hostname-path",
+  "billing",
+  "tunnel-ended-lasting",
+  "tunnel-ended-temporary",
+  "tunnels-ended-menu-lasting",
+  "tunnels-ended-menu-temporary",
+];
+const extraNetworkLooks = ["light-1024", "dark-1024", "light-1440", "dark-1440", "light-390", "dark-390"];
 const takes = ["before", "again", "after"];
 
 async function compare(before, after, out) {
   mkdirSync(join(out, "pages"), { recursive: true });
   const now = String(Date.now());
-  const jobs = looks.flatMap((look) => takes.map((take) => ({ look, take })));
+  const only = process.env.ONLY ? new RegExp(process.env.ONLY) : undefined;
+  const activeLooks =
+    only && extraNetworkLooks.some((look) =>
+      wideTitles.some((title) => only.test(`console-${title}-${look}`)),
+    )
+      ? [...looks, ...extraNetworkLooks]
+      : looks;
+  const jobs = activeLooks.flatMap((look) => takes.map((take) => ({ look, take })));
   const failed = [];
   // Two looks at a time: the three takes of a look run side by side, under the same load.
   const run = ({ look, take }, slot) =>
@@ -56,7 +77,7 @@ async function compare(before, after, out) {
       take,
       Object.assign(
         {},
-        ...looks.map((look) =>
+        ...activeLooks.map((look) =>
           JSON.parse(
             readFileSync(join(out, "raw", take, `${look}.json`), "utf8"),
           ),
@@ -301,7 +322,8 @@ async function shoot(tree, look, out, port) {
     await context.close();
   };
 
-  for (const [title, path, act, before, as] of adminPages) {
+  const onlyNetwork = width === 1024 || width === 1440 || width === 390;
+  for (const [title, path, act, before, as] of onlyNetwork ? [] : adminPages) {
     for (const [prefix, session] of Object.entries({
       "": as ?? "admin",
       "none-": "admin-none",
@@ -366,7 +388,7 @@ async function shoot(tree, look, out, port) {
     workspace,
     server,
     scenario = "rows",
-  ] of consolePages)
+  ] of onlyNetwork ? consolePages.filter(([t]) => wideTitles.includes(t)) : consolePages)
     await photograph(`console-${title}`, {
       origin: origins.console,
       path,
@@ -435,6 +457,39 @@ const firstRow = async (page) => {
   await page.getByRole("dialog").waitFor();
 };
 
+/** The first agent's "…" menu, and what `name` in it opens. */
+const agentMenu = (name) => async (page) => {
+  await page.locator("[data-agent]").first().getByLabel("Actions").click();
+  if (!name) return page.getByRole("menu").waitFor();
+  await page.getByRole("menuitem", { name }).click();
+  await page.getByRole("alertdialog").waitFor();
+};
+const connectAgent = (then) => async (page) => {
+  await page.getByRole("button", { name: "Connect agent" }).click();
+  await page.getByRole("dialog").getByRole("button", { name: "Codex" }).waitFor();
+  await then?.(page.getByRole("dialog"), page);
+};
+
+/** A machine row's "…" menu, and what `name` in it opens. */
+const rowMenu = (alias, name) => async (page) => {
+  await page.getByRole("button", { name: `Actions for ${alias}` }).first().click();
+  if (!name) return page.getByRole("menu").waitFor();
+  await page.getByRole("menuitem", { name }).click();
+  await page.getByRole("alertdialog").or(page.getByRole("dialog")).waitFor();
+};
+const removeFromPage = async (page) => {
+  await page.getByRole("button", { name: "Remove machine" }).first().click();
+  await page.getByRole("alertdialog").or(page.getByRole("dialog")).waitFor();
+};
+
+/** Opens the config sync form of a machine's page; a commit without the button is photographed as it is. */
+const syncForm = (name, dialog) => async (page) => {
+  const button = page.getByRole("button", { name, exact: true });
+  if (!(await button.waitFor({ timeout: 5000 }).then(() => true, () => false))) return;
+  await button.click();
+  if (dialog) await page.getByRole("dialog").waitFor();
+};
+
 /** As in shots-selfhost.mjs, then the pages-stub's scenario; no server name is Paperboat's own cloud. */
 const lists = [
   ["machines", "/"],
@@ -443,6 +498,33 @@ const lists = [
   ["machines-recipes", "/?tab=recipes"],
   ["machines-services", "/?tab=services"],
   ["machines-team", "/", undefined, false, "acme"],
+  // An app machine (a phone), connected and away: its page, its row's menu and both remove dialogs.
+  ...["rows", "away"].flatMap((state) =>
+    [
+      ["page", "/machines/m5"],
+      ["menu", "/", rowMenu("Pixel 9")],
+      ["menu-remove", "/", rowMenu("Pixel 9", "Remove machine")],
+      ["page-remove", "/machines/m5", removeFromPage],
+    ].map(([name, path, act]) => [`phone-${state}-${name}`, path, act, false, "personal", "", state]),
+  ),
+  // The machine with a real length of name and ID, and the dialogs that carry it.
+  ["long-machine", "/machines/machine_8fe5aebf-a265-406e-99a5-5d6aed3ef272"],
+  ["long-config", "/machines/machine_8fe5aebf-a265-406e-99a5-5d6aed3ef272/config"],
+  ["long-logs", "/machines/machine_8fe5aebf-a265-406e-99a5-5d6aed3ef272/logs"],
+  [
+    "long-device",
+    "/machines/machine_8fe5aebf-a265-406e-99a5-5d6aed3ef272/services",
+    async (page) => {
+      await opened("New service")(page);
+      await page.getByRole("dialog").getByRole("button", { name: "Device" }).click();
+    },
+  ],
+  ["long-terminals-closed", "/terminals", click("tab", /^Closed/)],
+  ["share-file", "/files", opened("Share files")],
+  ["vault-new", "/environment/vaults", opened("New vault")],
+  ["region-add", "/network/regions", opened("Add region")],
+  ["machine-app", "/machines/m5"],
+  ["machine-app-tags", "/machines/m5", opened("Edit tags")],
   ["add-machine", "/", opened("Add machine")],
   ...[
     "",
@@ -468,6 +550,39 @@ const lists = [
   ["tunnels-team", "/tunnels", undefined, false, "acme"],
   ["tunnels-nothing-found", "/tunnels?q=zzz"],
   ["tunnel", "/tunnels/tunnel_t1"],
+  ["tunnel-paused-by-plan", "/tunnels/tunnel_t7"],
+  ["tunnel-ended-lasting", "/tunnels/tunnel_e_lasting"],
+  ["tunnel-ended-temporary", "/tunnels/tunnel_e0"],
+  ["tunnels-ended-menu-lasting", "/tunnels?state=ended", rowMenu("ended-docs")],
+  ["tunnels-ended-menu-temporary", "/tunnels?state=ended", rowMenu("ended-reef-0")],
+  ["tunnel-add-hostname", "/tunnels/tunnel_t1", opened("Add")],
+  [
+    "tunnel-add-hostname-path",
+    "/tunnels/tunnel_t1",
+    async (page) => {
+      await opened("Add")(page);
+      const path = page.getByRole("button", { name: "Add a path" });
+      if (await path.count()) await path.click(); // a commit without the button always shows the field
+    },
+  ],
+  [
+    "service-panel",
+    "/?tab=services&service=svc2",
+    (page) => page.getByText("Create tunnel").waitFor(),
+  ],
+  [
+    "service-panel-tunnel",
+    "/?tab=services&service=svc1",
+    (page) => page.getByRole("dialog").waitFor(),
+  ],
+  [
+    "service-new-tunnel",
+    "/?tab=services&service=svc2",
+    async (page) => {
+      await page.getByRole("button", { name: "Create tunnel" }).click();
+      await page.getByText("Who can open it").waitFor();
+    },
+  ],
   ["tunnel-requests", "/tunnels/tunnel_t1/inspect"],
   [
     "tunnel-request",
@@ -480,6 +595,14 @@ const lists = [
   ["files", "/files"],
   ["files-machine", "/files?machine=m1"],
   ["files-many", "/files", undefined, false, "personal", "", "many"],
+  ["config-start", "/machines/m1/config", undefined, false, "personal", "", "unsynced"],
+  ["config-start-terms", "/machines/m1/config", syncForm("Review and start", true), false, "personal", "", "unsynced"],
+  ["config-start-command", "/machines/m1/config", syncForm("Use the command instead"), false, "personal", "", "unsynced"],
+  ["config-start-offline", "/machines/m4/config"],
+  ["config-change", "/machines/m1/config", syncForm("Change")],
+  ["config-request", "/machines/m2/config"],
+  ["config-request-accept", "/machines/m2/config", syncForm("Accept")],
+  ["config-request-bell", "/config", syncForm(/^Requests/)],
   ["config", "/config"],
   ["config-team", "/config", undefined, false, "acme"],
   ["recipes", "/recipes"],
@@ -512,10 +635,98 @@ const lists = [
   ["access-tokens-team", "/access?tab=tokens", undefined, false, "acme"],
   ["access-token-new", "/access/tokens/new"],
   ["agents", "/settings/agents"],
+  ["agents-empty", "/settings/agents", undefined, false, "personal", "", "empty"],
+  ["agents-menu", "/settings/agents", agentMenu()],
+  ["agents-disconnect", "/settings/agents", agentMenu("Disconnect")],
+  [
+    "agents-permissions",
+    "/settings/agents",
+    async (page) => {
+      await page.getByRole("button", { name: "Claude Code" }).click();
+      await page.getByRole("checkbox", { name: /^Teams/ }).click();
+    },
+  ],
+  ["agents-connect", "/settings/agents", connectAgent()],
+  [
+    "agents-connect-all",
+    "/settings/agents",
+    connectAgent(async (dialog) => {
+      await dialog.getByRole("button", { name: "Show all" }).click();
+      await dialog.getByRole("button", { name: "Warp" }).waitFor();
+    }),
+  ],
+  [
+    "agents-connect-search",
+    "/settings/agents",
+    connectAgent((dialog) =>
+      dialog.getByPlaceholder("Search apps").fill("cursor"),
+    ),
+  ],
+  ...[
+    ["claude", "Claude"],
+    ["claude-code", "Claude Code"],
+    ["chatgpt", "ChatGPT"],
+    ["codex", "Codex"],
+    ["grok-build", "Grok Build"],
+    ["vscode", "VS Code"],
+    ["opencode", "OpenCode"],
+    ["other", "Another agent"],
+  ].map(([id, name]) => [
+    `agents-connect-${id}`,
+    "/settings/agents",
+    connectAgent(async (dialog) => {
+      await dialog.getByRole("button", { name, exact: true }).click();
+      await dialog.getByText(/^Waiting for .* to connect$/).waitFor();
+    }),
+  ]),
+  [
+    "agents-connect-local",
+    "/settings/agents",
+    connectAgent(async (dialog) => {
+      await dialog
+        .getByRole("button", { name: "Claude Code", exact: true })
+        .click();
+      await dialog.getByRole("button", { name: "On this computer" }).click();
+      await dialog.getByText("pb mcp install claude-code").waitFor();
+    }),
+  ],
+  [
+    "agents-connected",
+    "/settings/agents",
+    connectAgent(async (dialog, page) => {
+      await dialog.getByRole("button", { name: "Codex", exact: true }).click();
+      await dialog.getByText("Waiting for Codex to connect").waitFor();
+      await page.route("**/api/v1/mcp-clients", (route) =>
+        route.fulfill({
+          json: {
+            data: {
+              total: 1,
+              pagination: { total: 1, next_offset: null },
+              items: [
+                {
+                  id: "agent_9",
+                  client_id: "client_9",
+                  client_name: "codex-mcp-client",
+                  connected_at: "2026-12-01T00:00:00Z",
+                  last_used_at: null,
+                  write_toolsets: [],
+                  write_updated_at: null,
+                },
+              ],
+            },
+          },
+        }),
+      );
+      await dialog.getByText("Connected", { exact: true }).waitFor();
+    }),
+  ],
+  ["agents-logs", "/logs?area=agents"],
+  ["agents-logs-event", "/logs?area=agents", firstRow],
   ["teams", "/team", undefined, false, "personal", "", "teams"],
   ["team", "/team", undefined, false, "acme"],
   ["team-invitations", "/team", click("tab", /^Invitations/), false, "acme"],
   ["team-security", "/team?team=acme&tab=security", undefined, false, "acme"],
+  ["team-sign-in", "/team/sign-in?team=acme", undefined, false, "acme"],
   ["billing", "/billing"],
   ["billing-team", "/billing", undefined, false, "acme"],
   ["account", "/account"],
@@ -598,6 +809,33 @@ async function consoleStub() {
     details: {},
     ...over,
   });
+  const agentEvents = [
+    ["tool_called", { tool: "tunnel_create", outcome: "ok" }],
+    ["tool_called", { tool: "machine_revoke", outcome: "denied" }],
+    ["tool_called", { tool: "service_publish", outcome: "error" }],
+    ["permissions_changed", { gained: ["network"], lost: ["tunnels"] }],
+    ["sign_in_expired", {}],
+    ["disconnected", {}],
+    ["connected", { toolsets: ["machines", "tunnels", "network", "team"] }],
+  ].map(([action, details], i) => {
+    const called = action === "tool_called";
+    return event(i + 1, `agent.${action}`, "agents", "", {
+      actor: { kind: called ? "agent" : "user", ...ana },
+      target: { kind: "user", id: ana.id },
+      machine: undefined,
+      ...(details.outcome === "denied" && {
+        result: "denied",
+        reason: "toolset_not_granted",
+      }),
+      details: {
+        client_name: "claude-code",
+        client_id: "client_01HXYZ",
+        authorization_id: "agent_1",
+        ...(called && { source: "hosted", duration_ms: 412 }),
+        ...details,
+      },
+    });
+  });
   const flow = (n, protocol, over) => ({
     id: `flow_${n}`,
     started_at: ago(n * 2),
@@ -642,7 +880,8 @@ async function consoleStub() {
     [
       /^workspaces\/[^/]+\/recipes$/,
       () => ({
-        recipes: [
+        pagination: { total: 2, next_offset: null },
+        items: [
           recipe("rcp_1", "ci-runner"),
           recipe("rcp_2", "a-recipe-with-a-rather-long-name-for-gpu-boxes", {
             recipe: {},
@@ -656,8 +895,8 @@ async function consoleStub() {
     ],
     [
       /^activity$/,
-      () => ({
-        items: [
+      (_, params) => ({
+        items: params.get("area") === "agents" ? agentEvents : [
           event(1, "machine.renamed", "machines", "Renamed a machine"),
           event(2, "terminal.opened", "sessions", "Opened a terminal"),
           event(
@@ -681,9 +920,20 @@ async function consoleStub() {
     [
       /^flows$/,
       () => ({
-        flows: [
+        items: [
           flow(1, "terminal"),
-          flow(2, "ssh", { path: { mode: "relay", node_id: "eu" } }),
+          flow(2, "ssh", {
+            destination: {
+              machine_id: "machine_8fe5aebf-a265-406e-99a5-5d6aed3ef272",
+              machine_name: "container-20261226t005315z",
+              target: "",
+            },
+            path: {
+              mode: "relay",
+              node_id: "node_dd2ed3a5-85d9-4b02-bfa0-9c9d0bb0655c",
+              node_name: "Mumbai 1",
+            },
+          }),
           flow(3, "private_tcp", {
             destination: {
               machine_id: "m1",
@@ -696,6 +946,20 @@ async function consoleStub() {
             bytes_down: 0,
           }),
           flow(9, "file_transfer", { count: 12 }),
+          // One row of each kind: a named device counted, the exit node, the console's files, a phone's refusal.
+          flow(10, "private_tcp", { count: 12345, bytes_up: 99_900_000, bytes_down: 99_900_000, destination: { machine_id: "m1", machine_name: "homelab", target: "nas:445" } }),
+          flow(11, "exit_node", { count: 48, bytes_up: 1_062_204_000, bytes_down: 1_062_204_000, path: { mode: "relay", node_id: "node_dd2ed3a5-85d9-4b02-bfa0-9c9d0bb0655c", node_name: "Mumbai" } }),
+          flow(12, "files", { source: { account_id: ana.id, email: ana.email, machine_id: "", machine_name: "Console" }, path: { mode: "edge", node_id: "" } }),
+          flow(13, "private_tcp", {
+            source: { account_id: ana.id, email: ana.email, machine_id: "", machine_name: "App" },
+            destination: { machine_id: "m1", machine_name: "homelab", target: "web:3000" },
+            path: { mode: "server", node_id: "" },
+            outcome: "denied",
+            reason: "port_not_allowed",
+            bytes_up: 0,
+            bytes_down: 0,
+            count: 5,
+          }),
         ],
         retention_days: 30,
         dropped: 0,
@@ -719,7 +983,7 @@ async function consoleStub() {
     [
       /^environment\/records$/,
       (workspace) => ({
-        records: variables.map(({ team, machine }, i) => ({
+        items: variables.map(({ team, machine }, i) => ({
           workspace_id: workspace,
           owner_kind: team && workspace !== "personal" ? "team" : "personal",
           owner_id: team && workspace !== "personal" ? workspace : ana.id,
@@ -796,7 +1060,10 @@ async function consoleStub() {
     response.end(
       JSON.stringify(
         complete(schemaOf(path), {
-          data: answer[1](url.searchParams.get("workspace") ?? "personal"),
+          data: answer[1](
+            url.searchParams.get("workspace") ?? "personal",
+            url.searchParams,
+          ),
         }),
       ),
     );

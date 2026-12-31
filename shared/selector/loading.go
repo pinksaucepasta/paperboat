@@ -85,12 +85,36 @@ func (m loadingModel) Update(message tea.Msg) (tea.Model, tea.Cmd) {
 func (m loadingModel) View() tea.View { return NewView(m.ctx, m.render()) }
 
 func (m loadingModel) render() string {
-	detail := SanitizeText(m.detail)
+	// What stands below the first line, such as a link to open elsewhere, is wrapped and never cut.
+	first, below, _ := strings.Cut(m.detail, "\n")
+	detail := SanitizeText(first)
 	if waited := time.Since(m.shown); !m.shown.IsZero() && waited >= loadingLong && !m.interrupted {
 		detail += fmt.Sprintf(" · still waiting, %d s", int(waited.Seconds()))
 	}
 	styles := stylesForContext(m.ctx)
-	return boatPage(m.ctx, m.width, m.height, m.title, []string{"  " + m.spin.View() + " " + styles.subtitle.Render(detail)}, loadingFooter(m.ctx, viewWidth(m.width)))
+	about := []string{"  " + m.spin.View() + " " + styles.subtitle.Render(detail)}
+	if below != "" {
+		for _, line := range strings.Split(ansi.Wrap(sanitizeHeader(below), max(1, viewWidth(m.width)-4), ""), "\n") {
+			about = append(about, "  "+line)
+		}
+	}
+	return boatPage(m.ctx, m.width, m.height, m.title, about, loadingFooter(m.ctx, viewWidth(m.width)))
+}
+
+// Brand is the boat with a line of text beside each of its lines, for the top of a home screen.
+func Brand(details ...string) string {
+	width := 0
+	for _, line := range Boat {
+		width = max(width, ansi.StringWidth(line))
+	}
+	lines := make([]string, len(Boat))
+	for index, line := range Boat {
+		lines[index] = line
+		if index < len(details) && details[index] != "" {
+			lines[index] += strings.Repeat(" ", width-ansi.StringWidth(line)+3) + details[index]
+		}
+	}
+	return strings.Join(lines, "\n")
 }
 
 // boatPage is a title, the boat, some lines about what happens, and the keys.
@@ -115,7 +139,8 @@ func boatPage(ctx context.Context, width, height int, title string, about []stri
 	return strings.Join(append(lines, styles.help.Render(footer)), "\n")
 }
 
-// Loading runs work and shows the loading page while it takes longer than loadingDelay.
+// Loading runs work and shows the loading page while it takes longer than loadingDelay. Lines of detail after the first
+// stand below the spinner.
 // Work must honor cancellation and return after releasing its owned resources.
 func Loading(ctx context.Context, title, detail string, input *os.File, output io.Writer, work func(context.Context) error) (err error) {
 	if ctx == nil {

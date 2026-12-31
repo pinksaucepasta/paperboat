@@ -21,9 +21,9 @@ func TestSetupCommandFailuresAreCaptured(t *testing.T) {
 
 // 2026.12.01.1 macOS rerun: the generic line named no step. A setup failure now names it.
 func TestGenericSetupFailureNamesTheStepAndCause(t *testing.T) {
-	generic := "Paperboat could not finish the command. Check the current state before retrying; run `pb doctor` if this continues."
+	generic := "The command did not finish. Check the current state and try again; run `pb doctor` if it keeps failing."
 	got := withGenericCause(generic, errorreport.Fault{Operation: "login", Stage: "service_readiness", Cause: "connection_refused"})
-	want := "Paperboat could not finish the command: pb login failed at service readiness (connection refused). Check the current state before retrying; run `pb doctor` if this continues."
+	want := "The command did not finish: pb login failed at service readiness (connection refused). Check the current state and try again; run `pb doctor` if it keeps failing."
 	if got != want {
 		t.Fatalf("got %q", got)
 	}

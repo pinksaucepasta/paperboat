@@ -13,7 +13,10 @@ type Kind struct {
 }
 
 // Areas is the closed set of activity areas a customer can choose. "other" holds every event type the catalog does not name.
-var Areas = []string{"account", "machines", "sessions", "network", "files", "environment", "team", "agents", "billing", "support", "other"}
+var Areas = []string{"account", "machines", "sessions", "network", "files", "environment", "recipes", "team", "agents", "billing", "support", "other", Automatic}
+
+// Automatic is the area that lists what the other lists leave out (read.go); an event's own area stays the one it is filed under.
+const Automatic = "automatic"
 
 // Operators is the area of what only Paperboat's own staff and servers do. No customer's log offers it.
 const Operators = "operators"
@@ -42,37 +45,35 @@ func init() {
 			"cli.approved":                 "approved a CLI sign-in",
 			"cli.signed_out":               "signed out a CLI",
 			"api_token.signed_in":          "signed in with an API token",
-			"recipe.session_started":       "started a recipe session",
 			"device_sign_in.requested":     "asked to add a computer",
 			"device_sign_in.completed":     "signed in on a machine",
 			"device_sign_in.approved":      "approved a machine sign-in",
 			"device_sign_in.denied":        "denied a machine sign-in",
 			"api_token.created":            "created an API token",
 			"api_token.revoked":            "revoked an API token",
-			"recipe.created":               "created the recipe",
-			"recipe.updated":               "changed the recipe",
-			"recipe.rotated":               "rotated the secret of the recipe",
-			"recipe.revoked":               "revoked the recipe",
+			"api_token.approved":           "approved an API token for the team",
+			"api_token.refused":            "was refused with the API token",
 			"user.encryption_keys_created": "set up end-to-end encryption keys",
 			"github.connected":             "connected GitHub",
+			"github.disconnected":          "disconnected GitHub",
 			"user.banned":                  "banned",
 			"user.unbanned":                "lifted the ban of",
 			"user.signed_out_everywhere":   "signed out every device of",
 			"user.session_ended":           "ended one sign-in of",
 		},
 		// "agents" is the person's AI agents (hosted MCP clients and `pb mcp`): connecting, what they may change,
-		// the approvals they ask for, and every tool call they make. Tool calls would drown the account events.
+		// and every tool call they make. Tool calls would drown the account events.
 		"agents": {
 			"agent.connected":           "connected an AI agent",
 			"agent.sign_in_expired":     "an AI agent's sign-in expired",
 			"agent.disconnected":        "disconnected an AI agent",
+			"agent.approved":            "approved an AI agent for the team",
+			"agent.removed":             "removed an AI agent from the team",
 			"agent.permissions_changed": "changed what an AI agent may do",
-			"agent_approval.requested":  "an AI agent asked for approval of a call",
-			"agent_approval.approved":   "approved an AI agent's call",
-			"agent_approval.denied":     "denied an AI agent's call",
-			"agent_approval.used":       "an AI agent ran an approved call",
-			"agent_approval.expired":    "an approval for an AI agent's call expired",
 			"agent.tool_called":         "an AI agent called a tool",
+			"agent.refused":             "refused to connect an AI agent",
+			"agent.signed_out":          "an AI agent signed itself out",
+			"agent.token_reused":        "an AI agent was signed out because a used token came back",
 		},
 		"machines": {
 			"machine.set_up":                 "set up the machine",
@@ -132,6 +133,10 @@ func init() {
 			"terminal.code_access_changed":    "changed join-code access to",
 			"terminal.shared":                 "shared a terminal with the team",
 			"terminal.share_ended":            "ended a terminal shared with the team",
+			"terminal.renamed":                "renamed the terminal",
+			"terminal.started":                "started the terminal",
+			"terminal.ended":                  "ended the terminal",
+			"terminal.deleted":                "deleted the terminal",
 			"terminal.join_authorized":        "joined a terminal shared with the team",
 			"terminal.joined":                 "joined a terminal shared with the team",
 			"recording.key_created":           "set up the recording key of",
@@ -147,49 +152,70 @@ func init() {
 			"recording.commands_listed":       "looked up the command lines of recordings from",
 		},
 		"network": {
-			"tunnel.started":                "started the tunnel",
-			"tunnel.stopped":                "stopped the tunnel",
-			"tunnel.access_changed":         "changed who can open the tunnel",
-			"access_key.created":            "created an access key for",
-			"access_key.deleted":            "deleted an access key of",
-			"tunnel.expired":                "let the tunnel expire:",
-			"tunnel.owner_lost":             "lost the session that owns the tunnel",
-			"domain.added":                  "added the domain",
-			"domain.removed":                "removed the domain",
-			"tunnel.domain_created":         "added a domain to",
-			"tunnel.domain_deleted":         "removed a domain from",
-			"tunnel.created":                "created the tunnel",
-			"tunnel.updated":                "updated the tunnel",
-			"tunnel.paused":                 "paused the tunnel",
-			"tunnel.resumed":                "resumed the tunnel",
-			"tunnel.deleted":                "deleted the tunnel",
-			"tunnel.address_changed":        "changed the address of the tunnel",
-			"tunnel.address_change_started": "started changing the address of the tunnel",
-			"tunnel.address_change_failed":  "could not change the address of the tunnel",
-			"tunnel.route_created":          "added a route to",
-			"tunnel.route_updated":          "changed a route on",
-			"tunnel.route_deleted":          "removed a route from",
-			"tunnel.operation_cancelled":    "cancelled an operation on",
-			"private_access.used":           "used private access to",
-			"private_access.denied":         "was refused private access to",
-			"private_access.granted":        "got private access to",
-			"private_access.edge_refused":   "was refused by an edge for",
-			"server.removed":                "removed a self-hosted server",
-			"server.enrollment_issued":      "issued a self-hosted server enrollment",
-			"server.update_requested":       "asked to update the self-hosted server",
-			"server.enrolled":               "enrolled a self-hosted server",
-			"server.replaced":               "replaced a self-hosted server",
-			"server.line_created":           "made a command that adds a node to",
-			"server.changed":                "changed the node",
-			"server.shared_added":           "started using a self-hosted server with a code",
-			"team.tunnels_changed":          "changed which tunnels belong to",
-			"team.private_access_changed":   "changed whether members may use private access",
+			"tunnel.started":                 "started the tunnel",
+			"tunnel.stopped":                 "stopped the tunnel",
+			"tunnel.access_changed":          "changed who can open the tunnel",
+			"inspector.opened":               "opened the inspector of",
+			"access_key.created":             "created an access key for",
+			"access_key.deleted":             "deleted an access key of",
+			"tunnel.expired":                 "let the tunnel expire:",
+			"tunnel.owner_lost":              "lost the session that owns the tunnel",
+			"domain.added":                   "added the domain",
+			"domain.removed":                 "removed the domain",
+			"tunnel.domain_created":          "added a domain to",
+			"tunnel.domain_deleted":          "removed a domain from",
+			"tunnel.created":                 "created the tunnel",
+			"tunnel.updated":                 "updated the tunnel",
+			"tunnel.paused":                  "paused the tunnel",
+			"tunnel.resumed":                 "resumed the tunnel",
+			"tunnel.deleted":                 "deleted the tunnel",
+			"tunnel.address_changed":         "changed the address of the tunnel",
+			"tunnel.address_change_started":  "started changing the address of the tunnel",
+			"tunnel.address_change_failed":   "could not change the address of the tunnel",
+			"tunnel.route_created":           "added a route to",
+			"tunnel.route_updated":           "changed a route on",
+			"tunnel.route_deleted":           "removed a route from",
+			"tunnel.operation_cancelled":     "cancelled an operation on",
+			"private_access.used":            "used private access to",
+			"private_access.denied":          "was refused private access to",
+			"private_access.granted":         "got private access to",
+			"private_access.edge_refused":    "was refused by an edge for",
+			"server.removed":                 "removed a self-hosted server",
+			"server.enrollment_issued":       "issued a self-hosted server enrollment",
+			"server.update_requested":        "asked to update the self-hosted server",
+			"server.enrolled":                "enrolled a self-hosted server",
+			"server.replaced":                "replaced a self-hosted server",
+			"server.line_created":            "made a command that adds a node to",
+			"server.changed":                 "changed the node",
+			"server.shared_added":            "started using a self-hosted server with a code",
+			"team.tunnels_changed":           "changed which tunnels belong to",
+			"team.private_access_changed":    "changed whether members may use private access",
+			"service.published":              "published the service",
+			"service.changed":                "changed the service",
+			"service.address_changed":        "changed the address of",
+			"service.followed":               "followed",
+			"service.unpublished":            "unpublished the service",
+			"service.host_added":             "gave a device its own address on",
+			"service.device_woken":           "sent a wake-up to",
+			"machine.exit_node_offered":      "started offering an exit node on",
+			"machine.exit_node_withdrawn":    "stopped offering an exit node on",
+			"machine.private_access_changed": "changed private access to",
+			"machine.front_desk_changed":     "changed the front desk of",
+			"machine.browser_access_changed": "changed browser access to a port on",
+			"machine.browser_access_removed": "removed browser access to a port on",
+			"server.region_added":            "added the server region",
+			"server.edges_changed":           "changed the edge servers of",
+			"server.pool_changed":            "changed which servers are used by",
+			"server.region_renamed":          "renamed the server region to",
+			"server.region_removed":          "removed the server region",
+			"server.share_code_created":      "made a code that shares the server",
 		},
 		"files": {
 			"inbox.folder_changed":         "changed the Inbox folder on",
 			"inbox.folder_reset":           "reset the Inbox folder on",
 			"inbox.session_folder_changed": "changed the Inbox folder for a session on",
 			"inbox.session_folder_reset":   "reset the Inbox folder for a session on",
+			"inbox.acceptance_changed":     "changed how files from teammates are accepted",
 			"file.requested":               "asked to send files",
 			"file.answered":                "answered a file request",
 			"file.received":                "received a file",
@@ -202,6 +228,8 @@ func init() {
 			"vault.created":                       "created an environment vault",
 			"vault.deleted":                       "deleted an environment vault",
 			"vault.rekeyed":                       "re-keyed an environment vault",
+			"vault.values_changed":                "changed the variables in the environment vault",
+			"vault.password_changed":              "changed the password or recovery key of their environment vault",
 			"environment.changed":                 "changed environment variables",
 			"environment.key_rotated":             "rotated the environment key",
 			"environment.reset":                   "reset the environment",
@@ -226,6 +254,13 @@ func init() {
 			"config.repository_created":           "created the config repository",
 			"config.team_repository_connected":    "gave a config repository to",
 			"config.team_repository_disconnected": "removed a config repository from",
+		},
+		"recipes": {
+			"recipe.created":         "created the recipe",
+			"recipe.updated":         "changed the recipe",
+			"recipe.rotated":         "rotated the secret of the recipe",
+			"recipe.revoked":         "revoked the recipe",
+			"recipe.session_started": "started a recipe session",
 		},
 		"team": {
 			"team.created":                      "created the team",
@@ -258,6 +293,13 @@ func init() {
 			"sso.exemption_changed":             "changed who is exempt from SSO",
 			"sso.bypassed":                      "used the team without SSO (owner or exempt member)",
 			"sso.signed_in":                     "signed in through SSO to",
+			"sso.domain_added":                  "started to prove a company domain for",
+			"sso.domain_verified":               "proved a company domain for",
+			"sso.domain_removed":                "removed a company domain of",
+			"sso.provider_saved":                "saved a sign-in provider, not yet tested, for",
+			"sso.provider_live":                 "tested and turned on the company sign-in of",
+			"sso.provider_removed":              "removed the company sign-in of",
+			"sso.account_connected":             "connected a company account in",
 			"sso.setup_opened":                  "opened the SSO setup portal of",
 			"audit_log.exported":                "exported the audit log",
 			"flow_log.exported":                 "exported the network flow log",
@@ -272,6 +314,8 @@ func init() {
 		"billing": {
 			"plan.changed":            "changed the plan",
 			"plan.addons_changed":     "changed add-ons",
+			"plan.topup_added":        "added extra traffic to",
+			"plan.seats_changed":      "asked to change the number of seats of",
 			"bandwidth.limit_reached": "reached the bandwidth limit on",
 			"payment.recovered":       "finished a payment change for",
 			"payment.not_applied":     "found a payment change that did not happen for",
@@ -287,15 +331,16 @@ func init() {
 			"diagnostics.uploaded":        "uploaded diagnostics from",
 		},
 		Operators: {
+			"account.deleted":                  "deleted their account",
 			"plan_settings.changed":            "changed the plan",
 			"abuse_report.answered":            "answered an abuse report about",
 			"oldest_version.changed":           "changed the oldest version that still works",
 			"job.retried":                      "ran a job again",
-			"release.signature_requested":      "asked for a release signature",
-			"release.signature_added":          "added a release signature",
 			"signing_key.revoked":              "revoked the signing key",
 			"node.went_silent":                 "stopped hearing from the server",
 			"node.drained":                     "finished emptying the server",
+			"emergency.keys_added":             "made new keys for this server",
+			"emergency.keys_removed":           "removed the old keys of this server",
 			"emergency.started":                "started an emergency run",
 			"emergency.cancelled":              "cancelled an emergency run",
 			"emergency.finished":               "finished an emergency run",
@@ -317,6 +362,10 @@ func init() {
 			"sign_in.provider_added":           "added the sign-in provider",
 			"sign_in.provider_changed":         "changed the sign-in provider",
 			"sign_in.provider_removed":         "removed the sign-in provider",
+			"github_app.connected":             "made the GitHub App",
+			"github_app.removed":               "removed the GitHub App",
+			"mail_server.changed":              "changed the mail server",
+			"mail_server.removed":              "removed the mail server",
 			"sign_in.admin_link_created":       "made a sign-in link for an admin on the server",
 			"user.invited":                     "invited to the server",
 			"user.reset_link_created":          "made a link for a new password of",
@@ -347,7 +396,6 @@ func init() {
 			"region.emptied":                   "emptied the region",
 			"region.deleted":                   "removed the region",
 			"node.address_checked":             "checked the public address of",
-			"node.city_set":                    "set the city of",
 			"node.draining":                    "started emptying",
 			"node.emptied":                     "moved everything off",
 			"node.resumed":                     "used again",
@@ -408,9 +456,25 @@ func TypesUnder(action string) []string {
 	return out
 }
 
+// TypesSaying lists the event types whose name or phrase holds word, sorted: "access policy" finds what changed one.
+func TypesSaying(word string) []string {
+	var out []string
+	word = strings.ToLower(strings.TrimSpace(word))
+	for eventType, kind := range catalog {
+		if len(word) >= 3 && (strings.Contains(eventType, word) || strings.Contains(strings.ToLower(kind.Phrase), word)) {
+			out = append(out, eventType)
+		}
+	}
+	slices.Sort(out)
+	return out
+}
+
 // TypesIn lists the event types filed under area, sorted; for "other", every type the catalog names (the reader
 // excludes them).
 func TypesIn(area string) []string {
+	if area == Automatic {
+		return slices.Clone(background)
+	}
 	var out []string
 	for eventType, kind := range catalog {
 		if area == "other" || kind.Area == area {

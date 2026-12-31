@@ -25,22 +25,24 @@ type PolicyNames struct {
 	UserNames map[string]string `json:"user_names"`
 	Machines  []string          `json:"machines"`
 	Tunnels   []string          `json:"tunnels"`
+	Services  []string          `json:"services"`
 	Tags      []string          `json:"tags"`
 	Groups    []string          `json:"groups"`
 }
 
 type PolicyView struct {
-	Workspace           string      `json:"workspace"`
-	Version             uint64      `json:"version"`
-	Policy              string      `json:"policy"`
-	Digest              string      `json:"digest"`
-	UpdatedAt           time.Time   `json:"updated_at"`
-	UpdatedBy           string      `json:"updated_by,omitempty"`
-	UpdatedWithAPIToken string      `json:"updated_with_api_token,omitempty"`
-	UpdatedWithRecipe   string      `json:"updated_with_recipe,omitempty"`
-	Message             string      `json:"message"`
-	CanEdit             string      `json:"can_edit"`
-	Names               PolicyNames `json:"names"`
+	Workspace           string               `json:"workspace"`
+	Version             uint64               `json:"version"`
+	Policy              string               `json:"policy"`
+	Digest              string               `json:"digest"`
+	UpdatedAt           time.Time            `json:"updated_at"`
+	UpdatedBy           string               `json:"updated_by,omitempty"`
+	UpdatedWithAPIToken string               `json:"updated_with_api_token,omitempty"`
+	UpdatedWithRecipe   string               `json:"updated_with_recipe,omitempty"`
+	Message             string               `json:"message"`
+	CanEdit             string               `json:"can_edit"`
+	Names               PolicyNames          `json:"names"`
+	Actions             policy.PolicyActions `json:"actions"`
 }
 
 type PolicyTests struct {
@@ -214,7 +216,7 @@ func (s *Service) Policy(ctx context.Context, account, ws string, version uint64
 }
 
 func viewOf(sc policyScope, p storedPolicy, inv policy.Inventory) PolicyView {
-	names := PolicyNames{Users: []string{}, UserNames: map[string]string{}, Machines: []string{}, Tunnels: []string{}, Tags: []string{}, Groups: []string{}}
+	names := PolicyNames{Users: []string{}, UserNames: map[string]string{}, Machines: []string{}, Tunnels: []string{}, Services: []string{}, Tags: []string{}, Groups: []string{}}
 	for _, m := range inv.Members {
 		names.Users = append(names.Users, strings.ToLower(m.Email))
 		if m.Name != "" {
@@ -225,6 +227,14 @@ func viewOf(sc policyScope, p storedPolicy, inv policy.Inventory) PolicyView {
 	for _, m := range inv.Machines {
 		names.Machines = append(names.Machines, machineNames[m.ID])
 	}
+	for _, r := range inv.Resources {
+		names.Tunnels = append(names.Tunnels, r.Name)
+	}
+	for _, s := range inv.Services {
+		if mn := machineNames[s.MachineID]; !s.Gone && mn != "" {
+			names.Services = append(names.Services, mn+"/"+s.Name)
+		}
+	}
 	if d, errs := policy.Parse(external(p.source, inv)); len(errs) == 0 {
 		for t := range d.Tags {
 			names.Tags = append(names.Tags, t)
@@ -233,10 +243,13 @@ func viewOf(sc policyScope, p storedPolicy, inv policy.Inventory) PolicyView {
 			names.Groups = append(names.Groups, g)
 		}
 	}
+	slices.Sort(names.Tunnels)
+	slices.Sort(names.Services)
 	slices.Sort(names.Tags)
 	slices.Sort(names.Groups)
 	return PolicyView{Workspace: sc.id, Version: p.version, Policy: string(external(p.source, inv)), Digest: p.digest, UpdatedAt: p.updatedAt,
-		UpdatedBy: userLabel(inv, p.updatedBy), UpdatedWithAPIToken: p.apiToken, UpdatedWithRecipe: p.recipe, Message: p.message, CanEdit: sc.canEdit, Names: names}
+		UpdatedBy: userLabel(inv, p.updatedBy), UpdatedWithAPIToken: p.apiToken, UpdatedWithRecipe: p.recipe, Message: p.message, CanEdit: sc.canEdit, Names: names,
+		Actions: policy.ActionsByTarget(sc.w.TeamID != "")}
 }
 
 func userLabel(inv policy.Inventory, account string) string {

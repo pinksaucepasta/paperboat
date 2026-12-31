@@ -62,13 +62,15 @@ func assertNativeConsumerWorkspace(t *testing.T, store *db.DB, service *Service,
 				exec(`DELETE FROM bandwidth_events WHERE machine_hash=hashtextextended($1,0)`, machine)
 			})
 		}
-		// A host meters every stream, recordings included: a recording report is judged on its own (here: no usage
-		// authority, so rejected) and never refuses the rest of the batch, which it did as an unknown consumer.
+		// A host meters every stream: a recording's or the browser's machine channel's report is judged on its own (here:
+		// no usage authority, so rejected) and never refuses the rest of the batch, which both did as unknown consumers.
 		terminal := NativeReport{AccessSessionID: "native_terminal" + suffix, StreamID: "batch_terminal", Consumer: "terminal", Mode: "direct", IntervalStart: now, IntervalEnd: now.Add(20 * time.Second), UploadBytes: 1, DownloadBytes: 1}
 		recording := terminal
 		recording.StreamID, recording.Consumer = "batch_recording", "recording"
-		receipt, err := service.RecordNative(ctx, machine, 1, NativeBatch{Reports: []NativeReport{terminal, recording}})
-		if err != nil || receipt.Accepted != 1 || len(receipt.RejectedIndices) != 1 || receipt.RejectedIndices[0] != 1 {
+		files := terminal
+		files.StreamID, files.Consumer = "batch_machine", "machine"
+		receipt, err := service.RecordNative(ctx, machine, 1, NativeBatch{Reports: []NativeReport{terminal, recording, files}})
+		if err != nil || receipt.Accepted != 1 || len(receipt.RejectedIndices) != 2 || receipt.RejectedIndices[0] != 1 {
 			t.Fatalf("a batch with a recording report: %+v %v", receipt, err)
 		}
 		exec(`DELETE FROM bandwidth_events WHERE machine_hash=hashtextextended($1,0)`, machine)

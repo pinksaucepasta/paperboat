@@ -28,7 +28,7 @@ func (c *Core) phonesList(arguments) (any, error) {
 	defer cancel()
 	machines, err := client.ListPhones(ctx, "")
 	if err != nil {
-		return nil, apiFailure("Paperboat could not load your phones", err)
+		return nil, apiFailure("Paperboat could not load your app machines", err)
 	}
 	if err := done(); err != nil {
 		return nil, err
@@ -38,7 +38,7 @@ func (c *Core) phonesList(arguments) (any, error) {
 		if phone.ID == s.profile.MachineID {
 			continue
 		}
-		row := map[string]any{"id": phone.ID, "name": phone.Alias, "online": phone.Online}
+		row := map[string]any{"id": phone.ID, "name": phone.Alias, "online": phone.Online, "tags": phone.Tags, "deviceType": phone.DeviceType}
 		if phone.LastSeenAt != nil {
 			row["lastSeenAt"] = phone.LastSeenAt.UTC().Format(time.RFC3339)
 		}
@@ -53,10 +53,23 @@ func (c *Core) SendFilesToPhone(appID, filesJSON string) (string, error) {
 }
 
 // canHold says a machine can keep files for a phone now: one the account owns (the server refuses a team's), online and
-// receiving files.
-func canHold(m api.UserMachine) bool {
-	return m.OwnerTeamID == "" && !m.Shared && m.Online && m.State == "online" &&
+// receiving files. Own means not team-owned and not another account's (sharedWithYou): the account's own machine
+// shared into a team can hold, as the console's carriers decide (owner_account is its account).
+func canHold(m api.UserMachine, me string) bool {
+	return m.OwnerTeamID == "" && !sharedWithYou(m, me) && m.Online && m.State == "online" &&
 		m.Capabilities.FileReceive.Configured && m.Capabilities.FileReceive.Observed && !m.PolicyOff("files")
+}
+
+// carrierFor finds a machine of machines that can take files here and send them on in the account's name: one of its own,
+// else a team's that the account manages, whose Inbox it may read. used, when set, is the only one that will do.
+func carrierFor(machines []api.UserMachine, me, used string) int {
+	i := slices.IndexFunc(machines, func(m api.UserMachine) bool { return canHold(m, me) && (used == "" || m.ID == used) })
+	if i < 0 {
+		i = slices.IndexFunc(machines, func(m api.UserMachine) bool {
+			return m.OwnerTeamID != "" && m.CanManage && receivesNow(m) && !m.PolicyOff("files") && (used == "" || m.ID == used)
+		})
+	}
+	return i
 }
 
 func (c *Core) runPhoneTransfer(ctx context.Context, t *transfer) error {
@@ -75,7 +88,7 @@ func (c *Core) runPhoneTransfer(ctx context.Context, t *transfer) error {
 	}
 	phone, err := withStepTimeout(ctx, func(ctx context.Context) (api.UserMachine, error) { return client.GetUserMachine(ctx, t.appID) })
 	if err != nil {
-		return apiFailure("Paperboat could not find this phone", err)
+		return apiFailure("Paperboat could not find that app machine", err)
 	}
 	machines, err := withStepTimeout(ctx, client.ListUserMachines)
 	if err != nil {
@@ -84,7 +97,7 @@ func (c *Core) runPhoneTransfer(ctx context.Context, t *transfer) error {
 	// Bytes already on a machine are resumed there; before that any machine that can hold them will do.
 	i := slices.IndexFunc(machines, func(m api.UserMachine) bool { return m.ID == t.holder })
 	if i < 0 || t.committed() == 0 {
-		i = slices.IndexFunc(machines, canHold)
+		i = slices.IndexFunc(machines, func(m api.UserMachine) bool { return canHold(m, s.profile.Account.ID) })
 	}
 	if i < 0 {
 		return failure("offline", "Files for "+phone.Alias+" wait on one of your machines, and none is online. Bring one online, then tap Retry.", nil)
