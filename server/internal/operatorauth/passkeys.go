@@ -40,10 +40,11 @@ func (s *Service) PasskeySignIn(ctx context.Context, response []byte) (session S
 		if err != nil {
 			return err
 		}
-		if session.ExpiresAt, err = s.signedInTx(ctx, tx, p, session.Token, "operator.signed_in", map[string]any{"with": "passkey"}); err != nil {
+		account := session.Account
+		if session, err = s.signedInTx(ctx, tx, p, session.Token, "operator.signed_in", map[string]any{"with": "passkey"}); err != nil {
 			return err
 		}
-		session.MFA = MFAVerified
+		session.Account = account
 		session.Passkeys, err = s.Passkeys.AfterSignInTx(ctx, tx, p.operatorID, p.email, false)
 		return err
 	})

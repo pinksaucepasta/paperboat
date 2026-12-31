@@ -75,10 +75,13 @@ type ConnectedMethod struct {
 func (s *Service) Methods(ctx context.Context, userID string) (out Methods, err error) {
 	err = s.Store.InTx(ctx, func(ctx context.Context, tx *db.Tx) error {
 		out = Methods{Providers: []ConnectedMethod{}}
-		if err := tx.QueryRow(ctx, `SELECT password_hash IS NOT NULL FROM user_credentials WHERE user_id=$1`, userID).Scan(&out.Password); err != nil {
+		rules, err := signinrules.Read(ctx, tx)
+		if err != nil {
 			return err
 		}
-		var err error
+		if err = tx.QueryRow(ctx, `SELECT $2::boolean AND password_hash IS NOT NULL FROM user_credentials WHERE user_id=$1`, userID, rules.Password).Scan(&out.Password); err != nil {
+			return err
+		}
 		if out.SecondFactor.On, err = credentials.People.Enrolled(ctx, tx, userID); err != nil {
 			return err
 		}

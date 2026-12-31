@@ -22,12 +22,15 @@ import (
 	"github.com/pinksaucepasta/paperboat/server/internal/signinlinks"
 	"github.com/pinksaucepasta/paperboat/server/internal/signinrules"
 	"github.com/pinksaucepasta/paperboat/server/internal/transactionalmail"
+	"github.com/pinksaucepasta/paperboat/shared/addrlimit"
 )
 
 const (
 	maxName = 80
-	// mailsPerHour bounds what one address gets from forms anybody can send.
-	mailsPerHour = 5
+	// mailsPerHour bounds what one address gets from forms anybody can send, asked for from one network;
+	// mailsPerHourInAll what it gets from all networks together.
+	mailsPerHour      = 5
+	mailsPerHourInAll = 20
 )
 
 // passwordRules reads the rules and refuses what they refuse before any account is looked at: the caller's address, and
@@ -82,11 +85,16 @@ func (s *Service) check(ctx context.Context, query, arg, password string) (check
 }
 
 // spendTx counts the result of a check. False: wrong, or changed meanwhile. ErrLocked: nothing counts now, right or wrong.
-func (s *Service) spendTx(ctx context.Context, tx *db.Tx, c checked) (bool, error) {
+// signedIn: the person is, so wrong ones lock the account; otherwise the network they come from.
+func (s *Service) spendTx(ctx context.Context, tx *db.Tx, c checked, signedIn bool) (bool, error) {
 	if c.userID == "" || c.stored == "" {
 		return false, nil
 	}
-	if err := credentials.People.RefuseLocked(ctx, tx, c.userID); err != nil {
+	refuse, fail := credentials.People.RefuseGuess, credentials.People.FailGuess
+	if signedIn {
+		refuse, fail = credentials.People.RefuseLocked, credentials.People.Fail
+	}
+	if err := refuse(ctx, tx, c.userID); err != nil {
 		return false, err
 	}
 	var id, stored string
@@ -97,8 +105,11 @@ func (s *Service) spendTx(ctx context.Context, tx *db.Tx, c checked) (bool, erro
 		return false, nil // changed since it was checked: this attempt proved the old one
 	}
 	if !c.ok {
-		_, err := s.failTx(ctx, tx, c.userID, "password")
-		return false, err
+		locked, err := fail(ctx, tx, c.userID)
+		if err != nil {
+			return false, err
+		}
+		return false, s.failedTx(ctx, tx, c.userID, "password", locked)
 	}
 	if c.stronger != "" {
 		return credentials.People.ChangePassword(ctx, tx, c.userID, stored, c.stronger)
@@ -124,7 +135,7 @@ func (s *Service) PasswordSignIn(ctx context.Context, email, password string) (O
 	err = s.Store.InTx(ctx, func(ctx context.Context, tx *db.Tx) error {
 		out = Outcome{}
 		var err error
-		if right, err = s.spendTx(ctx, tx, c); err != nil || !right {
+		if right, err = s.spendTx(ctx, tx, c, false); err != nil || !right {
 			return err
 		}
 		out, err = s.beginTx(ctx, tx, c.userID, methodPassword)
@@ -249,20 +260,32 @@ func (s *Service) Forgot(ctx context.Context, email string) error {
 }
 
 // mayMailTx counts the mails that forms anybody can send make for one address, each form apart: nobody may use
-// up the mails for a forgotten password on the sign-up page.
+// up the mails for a forgotten password on the sign-up page, nor another network's from their own.
 func mayMailTx(ctx context.Context, tx *db.Tx, form, email string) (bool, error) {
 	sum := sha256.Sum256([]byte(email))
+	bucket := "sign-in-mail:" + form + ":" + hex.EncodeToString(sum[:])
 	now := time.Now().UTC()
-	// The row is named by the end of its hour: every other counter in this table deletes rows older than a minute.
-	count, err := tx.Queries().TakeAuthRateLimit(ctx, dbsqlc.TakeAuthRateLimitParams{BucketKey: "sign-in-mail:" + form + ":" + hex.EncodeToString(sum[:]), RateWindow: now.Truncate(time.Hour).Add(time.Hour), Cutoff: now.Add(-time.Minute)})
-	return int(count) <= mailsPerHour, err
+	take := func(which string, limit int) (bool, error) {
+		// The row is named by the end of its hour: every other counter in this table deletes rows older than a minute.
+		count, err := tx.Queries().TakeAuthRateLimit(ctx, dbsqlc.TakeAuthRateLimitParams{BucketKey: bucket + which, RateWindow: now.Truncate(time.Hour).Add(time.Hour), Cutoff: now.Add(-time.Minute)})
+		return err == nil && int(count) <= limit, err
+	}
+	// The network first: what it is refused does not count for everybody.
+	if may, err := take(":from:"+addrlimit.Key(audit.ClientFrom(ctx).IP), mailsPerHour); err != nil || !may {
+		return false, err
+	}
+	return take(":all", mailsPerHourInAll)
 }
 
-// ChangePassword is for a signed-in person: the present password, or none for somebody who has only used a provider so far,
-// and a code of the authenticator when the second factor is on (never a recovery code, as in the admin panel). Every other
+// ChangePassword is for a signed-in person who proves who they are (proveTx; never with a recovery code, as in the admin panel). Every other
 // sign-in ends; joined computers, API tokens and AI agents stay.
-func (s *Service) ChangePassword(ctx context.Context, userID, sessionID, current, code, next string) error {
-	c, err := s.check(ctx, byID, userID, current)
+func (s *Service) ChangePassword(ctx context.Context, userID, sessionID string, p Proof, next string) error {
+	if rules, err := signinrules.Read(ctx, s.Store.Pool()); err != nil {
+		return err
+	} else if !rules.Password {
+		return ErrPasswordOff
+	}
+	c, err := s.check(ctx, byID, userID, p.Password)
 	if err != nil {
 		return err
 	}
@@ -273,7 +296,7 @@ func (s *Service) ChangePassword(ctx context.Context, userID, sessionID, current
 	var refused error
 	err = s.Store.InTx(ctx, func(ctx context.Context, tx *db.Tx) error {
 		var err error
-		if refused, err = s.proveTx(ctx, tx, c, userID, code); err != nil || refused != nil {
+		if refused, err = s.proveTx(ctx, tx, c, userID, p); err != nil || refused != nil {
 			return err
 		}
 		// A next authenticator somebody else began with the old password goes with it.
@@ -307,27 +330,69 @@ func (s *Service) ChangePassword(ctx context.Context, userID, sessionID, current
 	return refused
 }
 
+// Proof is what a signed-in person brings to a change of how they sign in.
+type Proof struct {
+	Password, Code string
+	SignedInAt     time.Time // of the session
+}
+
+// recentSignIn is how old a sign-in may be that stands for the proof of somebody with neither a password nor an authenticator.
+const recentSignIn = 15 * time.Minute
+
+func (p Proof) signedInJustNow() bool { return time.Since(p.SignedInAt) <= recentSignIn }
+
+// proven runs apply once the person proved who they are.
+func (s *Service) proven(ctx context.Context, userID string, p Proof, apply func(ctx context.Context, tx *db.Tx) error) error {
+	c, err := s.check(ctx, byID, userID, p.Password)
+	if err != nil {
+		return err
+	}
+	var refused error
+	err = s.Store.InTx(ctx, func(ctx context.Context, tx *db.Tx) (err error) {
+		if refused, err = s.proveTx(ctx, tx, c, userID, p); err != nil || refused != nil {
+			return err
+		}
+		return apply(ctx, tx)
+	})
+	if err == nil {
+		err = refused
+	}
+	return err
+}
+
 // proveTx is the fresh proof that a change of how somebody signs in needs, so that a stolen open session is not enough: the
-// password (c, of userID), or none for somebody who has only used a provider so far, and a code of the authenticator when the
-// second factor is on. refused says what was wrong; the caller commits, so that it counts.
-func (s *Service) proveTx(ctx context.Context, tx *db.Tx, c checked, userID, code string) (refused, err error) {
+// password (c, of userID) where there is one that signs in here, and a code of the authenticator when the second factor is on; with neither, a
+// sign-in just now. refused says what was wrong; the caller commits, so that it counts.
+func (s *Service) proveTx(ctx context.Context, tx *db.Tx, c checked, userID string, p Proof) (refused, err error) {
+	rules, err := signinrules.Read(ctx, tx)
+	if err != nil {
+		return nil, err
+	}
+	if !rules.Password {
+		c.stored = "" // switched off: nobody can be expected to know it, and it cannot be reset
+	}
 	if c.stored != "" {
-		if right, err := s.spendTx(ctx, tx, c); err != nil {
+		if right, err := s.spendTx(ctx, tx, c, true); err != nil {
 			return nil, err
 		} else if !right {
 			return ErrWrongCredentials, nil
 		}
 	}
 	on, err := credentials.People.Enrolled(ctx, tx, userID)
-	if err != nil || !on {
+	if err != nil {
 		return nil, err
 	}
-	right, err := credentials.People.SpendTOTP(ctx, tx, s.Key, userID, code, time.Now(), true)
+	if !on {
+		if c.stored == "" && !p.signedInJustNow() {
+			return ErrSignInAgain, nil
+		}
+		return nil, nil
+	}
+	right, err := credentials.People.SpendTOTP(ctx, tx, s.Key, userID, p.Code, time.Now(), true)
 	if err != nil || right {
 		return nil, err
 	}
-	_, err = s.failTx(ctx, tx, userID, "code")
-	return ErrWrongCode, err
+	return ErrWrongCode, s.failTx(ctx, tx, userID)
 }
 
 func cleanName(name string) (string, error) {

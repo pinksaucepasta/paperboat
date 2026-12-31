@@ -13,7 +13,7 @@ import { NewMachineAccess } from "@/components/team/new-machine-access"
 import { WorkspacePicker } from "@/components/workspace-picker"
 import { useTrack } from "@/lib/analytics"
 import { ErrorMessage } from "@/components/error-reference"
-import { confirmEmailPath } from "@/lib/api-error"
+import { signInPath } from "@/lib/api-error"
 
 type DeviceRequest = Data<"/v1/auth/device/requests/{user_code}">
 
@@ -154,7 +154,7 @@ function ConfirmEmail({ email, code }: { email: string; code: string }) {
         size="lg"
         className={brandPrimary}
         nativeButton={false}
-        render={<a href={confirmEmailPath(`/cli/authorize?code=${encodeURIComponent(code)}`)} />}
+        render={<a href={signInPath(`/cli/authorize?code=${encodeURIComponent(code)}`)} />}
       >
         Sign in
       </Button>

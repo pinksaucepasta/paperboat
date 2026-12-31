@@ -89,8 +89,9 @@ class Operator:
         if data['data'].get('mfa') != 'verify' or not secret:
             raise Fail('the operator needs a second factor: put the authenticator key on line 3 of the credential file')
         for offset in (0, 1):  # a code works once per 30 s step: the next step's code is accepted too
-            status, _ = self.call('POST', '/v1/operator/mfa/verify', {'code': totp(secret, offset)})
+            status, data = self.call('POST', '/v1/operator/mfa/verify', {'code': totp(secret, offset)})
             if status == 200:
+                self.csrf = data['data']['csrf_token']
                 return
         raise Fail('the operator second factor was refused (HTTP %s)' % status)
 

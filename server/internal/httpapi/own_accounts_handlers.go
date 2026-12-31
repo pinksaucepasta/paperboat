@@ -1,11 +1,11 @@
 package httpapi
 
 import (
-	"context"
 	"errors"
 	"github.com/pinksaucepasta/paperboat/shared/paging"
 	"net/http"
 	"slices"
+	"time"
 
 	"github.com/pinksaucepasta/paperboat/server/internal/auth"
 	"github.com/pinksaucepasta/paperboat/server/internal/credentials"
@@ -50,6 +50,8 @@ var signInRefusals = map[signin.Error]signInRefusal{
 	signin.ErrInvalid:             {400, "Check what you entered."},
 	signin.ErrForbidden:           {403, "This account may not do that."},
 	signin.ErrPasskeyRefused:      {401, passkeyRefusedMessage},
+	signin.ErrSignInAgain:         {401, "Sign in again first. That sign-in is good for 15 minutes."},
+	signin.ErrPasskeyUnknown:      {401, passkeyRefusedMessage},
 	signin.ErrPasskeyLimit:        {409, passkeyLimitMessage},
 	signin.ErrPasskeyKnown:        {409, passkeyKnownMessage},
 	signin.ErrLocksYouOut:         {409, "This rule would lock you out. Add the address you are on first."},
@@ -320,22 +322,26 @@ func registerOwnAccountFactor(open openRoute, mine mineRoute, opts Options) {
 		return nil
 	})
 	// person is who sets the factor up: signed in, or on the way and required to. Either way with the CSRF token.
-	person := func(r *http.Request) (signin.Person, error) {
+	person := func(r *http.Request) (signin.Person, time.Time, error) {
 		user, session, err := opts.Auth.AuthenticateRequest(r.Context(), r)
 		if errors.Is(err, auth.ErrUnauthenticated) {
-			return signin.Person{Cookie: opts.Auth.SessionCookie(r), CSRF: r.Header.Get(auth.CSRFHeaderName)}, nil
+			return signin.Person{Cookie: opts.Auth.SessionCookie(r), CSRF: r.Header.Get(auth.CSRFHeaderName)}, time.Time{}, nil
 		}
 		if err == nil {
 			err = opts.Auth.ValidateCSRF(r.Context(), r)
 		}
-		return signin.Person{UserID: user.ID, SessionID: session.ID}, err
+		return signin.Person{UserID: user.ID, SessionID: session.ID}, session.SignedInAt, err
 	}
 	open("POST /v1/auth/second-factor/setup", func(w http.ResponseWriter, r *http.Request) error {
-		who, err := person(r)
+		password, _, ok := passkeyProofBody(w, r)
+		if !ok {
+			return signin.ErrInvalid
+		}
+		who, at, err := person(r)
 		if err != nil {
 			return err
 		}
-		out, err := s.SetupFactor(r.Context(), who)
+		out, err := s.SetupFactor(r.Context(), who, signin.Proof{Password: password, SignedInAt: at})
 		if err != nil {
 			return err
 		}
@@ -346,7 +352,7 @@ func registerOwnAccountFactor(open openRoute, mine mineRoute, opts Options) {
 		if err != nil {
 			return err
 		}
-		who, err := person(r)
+		who, _, err := person(r)
 		if err != nil {
 			return err
 		}
@@ -389,27 +395,30 @@ func registerOwnAccountFactor(open openRoute, mine mineRoute, opts Options) {
 func registerOwnAccountProviders(open openRoute, opts Options) {
 	s := opts.SignIn
 	// signedIn is who connects a provider; "" when nobody is signed in on this browser.
-	signedIn := func(ctx context.Context, r *http.Request) (string, error) {
-		user, _, err := opts.Auth.AuthenticateRequest(ctx, r)
+	signedIn := func(r *http.Request) (string, time.Time, error) {
+		user, session, err := opts.Auth.AuthenticateRequest(r.Context(), r)
 		if errors.Is(err, auth.ErrUnauthenticated) {
-			return "", nil
+			return "", time.Time{}, nil
 		}
-		return user.ID, err
+		return user.ID, session.SignedInAt, err
 	}
 	open("POST /v1/auth/providers/{provider_id}/start", func(w http.ResponseWriter, r *http.Request) error {
 		var in struct {
-			Purpose string `json:"purpose"`
+			Purpose  string `json:"purpose"`
+			Password string `json:"password"`
+			Code     string `json:"code"`
 		}
-		if !operatorSecretBody(w, r, 1024, &in) {
+		if !operatorSecretBody(w, r, 4096, &in) || len(in.Password) > 1024 || len(in.Code) > maxCode {
 			return signin.ErrInvalid
 		}
 		if in.Purpose == signin.PurposeAdminPanel && r.Header.Get("Origin") != s.AdminOrigin {
 			return signin.ErrForbidden
 		}
-		userID := ""
+		var address, browser string
+		var err error
 		if in.Purpose == signin.PurposeConnect {
-			var err error
-			if userID, err = signedIn(r.Context(), r); err != nil {
+			userID, at, err := signedIn(r)
+			if err != nil {
 				return err
 			}
 			if userID == "" {
@@ -418,9 +427,11 @@ func registerOwnAccountProviders(open openRoute, opts Options) {
 			if err = opts.Auth.ValidateCSRF(r.Context(), r); err != nil {
 				return err
 			}
-		}
-		address, browser, err := s.StartProvider(r.Context(), r.PathValue("provider_id"), in.Purpose, userID)
-		if err != nil {
+			address, browser, err = s.ConnectProvider(r.Context(), r.PathValue("provider_id"), userID, signin.Proof{Password: in.Password, Code: in.Code, SignedInAt: at})
+			if err != nil {
+				return err
+			}
+		} else if address, browser, err = s.StartProvider(r.Context(), r.PathValue("provider_id"), in.Purpose); err != nil {
 			return err
 		}
 		opts.Auth.SetOAuthStateCookie(w, browser)
@@ -434,7 +445,7 @@ func registerOwnAccountProviders(open openRoute, opts Options) {
 		if !operatorSecretBody(w, r, 8192, &in) || in.Code == "" || in.State == "" || len(in.State) > 512 {
 			return signin.ErrInvalid
 		}
-		userID, err := signedIn(r.Context(), r)
+		userID, _, err := signedIn(r)
 		if err != nil {
 			return err
 		}
@@ -462,7 +473,7 @@ func registerOwnAccountSettings(mine mineRoute, opts Options) {
 		if !operatorSecretBody(w, r, 4096, &in) || len(in.Code) > maxCode {
 			return signin.ErrInvalid
 		}
-		if err := s.ChangePassword(r.Context(), p.User.ID, p.Session.ID, in.Current, in.Code, in.Password); err != nil {
+		if err := s.ChangePassword(r.Context(), p.User.ID, p.Session.ID, signin.Proof{Password: in.Current, Code: in.Code, SignedInAt: p.Session.SignedInAt}, in.Password); err != nil {
 			return err
 		}
 		return done(w)

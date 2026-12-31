@@ -89,10 +89,10 @@ func TestAnOperatorSignsInWithAPasskey(t *testing.T) {
 	}
 	key := passkeystest.New(origin)
 	response := key.Make(verified.Passkeys.Offer)
-	if err = s.AddPasskey(ctx, second.Token, "wrong csrf", response, "Chrome on macOS"); !errors.Is(err, ErrInvalid) {
+	if err = s.AddPasskey(ctx, verified.Token, "wrong csrf", response, "Chrome on macOS"); !errors.Is(err, ErrInvalid) {
 		t.Fatalf("without the CSRF token: %v", err)
 	}
-	if err = s.AddPasskey(ctx, second.Token, second.CSRF, response, "Chrome on macOS"); err != nil {
+	if err = s.AddPasskey(ctx, verified.Token, verified.CSRF, response, "Chrome on macOS"); err != nil {
 		t.Fatal(err)
 	}
 	signIn := func() (Session, error) {

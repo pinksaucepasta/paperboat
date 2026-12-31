@@ -122,17 +122,29 @@ export async function askPasskey(options: RequestOptions, autofill?: AbortSignal
   })
 }
 
-/** Tells the password manager which passkeys of the person still work, so it stops offering removed ones. */
-export function signalAccepted(userId: string, accepted: string[]) {
-  if (!passkeysWork()) return
-  const told = PublicKeyCredential as unknown as {
+/** What tidies the password manager, where the browser has it. */
+const signals = () =>
+  PublicKeyCredential as unknown as {
     signalAllAcceptedCredentials?: (of: {
       rpId: string
       userId: string
       allAcceptedCredentialIds: string[]
     }) => Promise<void>
+    signalUnknownCredential?: (of: { rpId: string; credentialId: string }) => Promise<void>
   }
-  void told
+
+/** Tells the password manager which passkeys of the person still work, so it stops offering removed ones. */
+export function signalAccepted(userId: string, accepted: string[]) {
+  if (!passkeysWork()) return
+  void signals()
     .signalAllAcceptedCredentials?.({ rpId: location.hostname, userId, allAcceptedCredentialIds: accepted })
-    .catch(() => {}) // only tidies the password manager
+    .catch(() => {})
+}
+
+/** The same after a sign-in with a passkey that the server says it does not know. */
+export function signalUnknown(error: unknown, credentialId: string) {
+  if (!(error instanceof ApiError) || error.code !== "passkey_unknown") return
+  void signals()
+    .signalUnknownCredential?.({ rpId: location.hostname, credentialId })
+    .catch(() => {})
 }
