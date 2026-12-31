@@ -163,6 +163,10 @@ export async function open({ webauthn = true, credentials = [], cookies = [], se
   await serve(context)
   const page = await context.newPage()
   page.on("pageerror", (error) => pass("no page error", false, error.message.slice(0, 200)))
+  page.on("console", (said) => {
+    if (said.type() === "error" && !said.text().startsWith("Failed to load resource"))
+      pass("no console error", false, `${page.url()} ${said.text().slice(0, 1500)}`)
+  })
   const cdp = await context.newCDPSession(page)
   await cdp.send("WebAuthn.enable")
   const { authenticatorId } = await cdp.send("WebAuthn.addVirtualAuthenticator", {
@@ -182,13 +186,14 @@ export async function open({ webauthn = true, credentials = [], cookies = [], se
   return { context, page, kept }
 }
 
-/** The four pictures of what is on the page now, without reloading it. */
-export async function picture(page, name) {
+/** The four pictures of what is on the page now, without reloading it; `at`: what to scroll to. */
+export async function picture(page, name, at) {
   if (!shots) return
   for (const scheme of ["light", "dark"])
     for (const viewport of [wide, narrow]) {
       await page.emulateMedia({ colorScheme: scheme, reducedMotion: "reduce" })
       await page.setViewportSize(viewport)
+      await at?.evaluate((element) => element.scrollIntoView({ block: "center" }))
       await page.waitForTimeout(300)
       await page.screenshot({ path: `${shots}/${name}-${scheme}-${viewport.width}.png` })
     }
@@ -224,7 +229,7 @@ export async function checkList({ page, kept, server, visit, name }) {
   }
   await at()
   await page.getByText("No passkeys", { exact: true }).waitFor()
-  await picture(page, `${name}-list-0`)
+  await picture(page, `${name}-list-0`, heading)
 
   await button(page, "Add passkey").click()
   const dialog = page.getByRole("dialog").filter({ hasText: "Add passkey" })
@@ -245,7 +250,7 @@ export async function checkList({ page, kept, server, visit, name }) {
   await button(page, "Actions for Mac").waitFor()
   pass(`${name}: and asks for no second proof`, server.passkeys.length === 1)
   pass(
-    `${name}: the passkey can open the vault later`,
+    `${name}: what an extension answers stays in the browser`,
     JSON.stringify(server.passkeys[0].made).includes('"clientExtensionResults":{}'),
   )
   pass(
@@ -253,13 +258,13 @@ export async function checkList({ page, kept, server, visit, name }) {
     (await page.evaluate(() => window.signalled.at(-1)))?.allAcceptedCredentialIds[0] === server.passkeys[0].id,
   )
   await page.waitForTimeout(500)
-  await picture(page, `${name}-list-1`)
+  await picture(page, `${name}-list-1`, heading)
 
   const mine = server.passkeys[0]
   server.passkeys = [listed("iCloud Keychain", 40, 3), mine, listed("Security key", 90)]
   await at()
   await button(page, "Actions for Security key").waitFor()
-  await picture(page, `${name}-list-3`)
+  await picture(page, `${name}-list-3`, heading)
   await button(page, "Actions for Security key").click()
   await page.getByRole("menuitem", { name: "Rename" }).waitFor()
   await picture(page, `${name}-menu`)
