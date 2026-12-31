@@ -802,10 +802,11 @@ func NewRouter(opts Options) http.Handler {
 			mux.Handle("GET /v1/terminal-sessions/{session_id}/code-access", requireAuth(opts.Auth, terminalCodeAccessGet(opts.Machines)))
 			mux.Handle("PUT /v1/terminal-sessions/{session_id}/code-access", requireAuth(opts.Auth, requireCSRF(opts.Auth, terminalCodeAccessPut(opts.Machines))))
 			mux.HandleFunc("GET /v1/terminal-sessions/{session_id}/browser-session", terminalBrowserSession(opts.Machines, opts.Auth))
-			mux.HandleFunc("POST /v1/terminal-sessions/{session_id}/code-join", terminalCodeJoin(opts.Machines, opts.Auth))
+			mux.Handle("POST /v1/terminal-sessions/{session_id}/code-join", fromPB(opts.DeviceAuth, terminalPBCodeJoin(opts.Machines), terminalCodeJoin(opts.Machines, opts.Auth)))
 			if opts.BrowserTerminal != nil {
-				mux.HandleFunc("POST /v1/terminal-sessions/{session_id}/guest-browser-ticket", terminalGuestBrowserTicket(opts.Machines, opts.Auth, opts.BrowserTerminal, opts.PeerIdentity))
-				mux.Handle("POST /v1/terminal-sessions/{session_id}/browser-ticket", requireAuth(opts.Auth, requireCSRF(opts.Auth, terminalBrowserTicket(opts.BrowserTerminal, opts.PeerIdentity))))
+				consoleOrigin := opts.Config.HTTP.BrowserLoginOrigin
+				mux.Handle("POST /v1/terminal-sessions/{session_id}/guest-browser-ticket", fromPB(opts.DeviceAuth, terminalPBGuestTicket(opts.Machines, opts.BrowserTerminal, opts.PeerIdentity, consoleOrigin), terminalGuestBrowserTicket(opts.Machines, opts.Auth, opts.BrowserTerminal, opts.PeerIdentity)))
+				mux.Handle("POST /v1/terminal-sessions/{session_id}/browser-ticket", fromPB(opts.DeviceAuth, terminalPBTicket(opts.BrowserTerminal, opts.PeerIdentity, consoleOrigin), requireAuth(opts.Auth, requireCSRF(opts.Auth, terminalBrowserTicket(opts.BrowserTerminal, opts.PeerIdentity)))))
 				mux.Handle("POST /v1/machines/{machine_id}/browser-ticket", requireAuth(opts.Auth, requireCSRF(opts.Auth, requireWorkspaceSelection(opts.Workspaces, machineBrowserTicket(opts.BrowserTerminal, opts.PeerIdentity)))))
 				mux.Handle("POST /v1/inspector/browser-ticket", requireAuth(opts.Auth, requireCSRF(opts.Auth, inspectorBrowserTicket(opts.BrowserTerminal, opts.PeerIdentity))))
 			}

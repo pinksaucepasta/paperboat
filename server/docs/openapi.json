@@ -14513,6 +14513,10 @@
                   "account",
                   "code"
                 ]
+              },
+              "guest_token": {
+                "type": "string",
+                "description": "Only for pb's join with a code; opens that terminal alone."
               }
             }
           }
@@ -55936,12 +55940,18 @@
       ],
       "post": {
         "summary": "Issue one-use encrypted browser terminal ticket",
-        "description": "Authenticated, CSRF-protected. Binds a browser-generated ephemeral TLS public-key digest to the exact terminal, browser login, origin and live access role. The response includes the server-authorized machine public key used to verify the end-to-end encrypted stream.",
+        "description": "Authenticated, CSRF-protected. Binds a browser-generated ephemeral TLS public-key digest to the exact terminal, browser login, origin and live access role. The response includes the server-authorized machine public key used to verify the end-to-end encrypted stream. pb sends its person's own sign-in as bearer, without Origin or cookies, for a terminal shared with them; API tokens, recipes and agents are refused.",
         "security": [
           {
             "cookieSession": [],
             "csrfHeader": []
+          },
+          {
+            "bearerAccess": []
           }
+        ],
+        "x-required-bearer-scopes": [
+          "machines:connect"
         ],
         "requestBody": {
           "required": true,
@@ -58230,9 +58240,17 @@
       ],
       "post": {
         "summary": "Join a terminal using a code",
-        "description": "No account required. Exact trusted Origin required. Invalid/expired/stopped codes fail generically. At most120 attempts/minute and64 admitted guest sessions per terminal. Sets a terminal-specific __Host-pb-terminal-<id> Secure HttpOnly SameSite=Strict cookie on Path=/, expiring with code access. Code sent only in JSON body; never include in URLs.",
+        "description": "No account required. Exact trusted Origin required. Invalid/expired/stopped codes fail generically. At most120 attempts/minute and64 admitted guest sessions per terminal. Sets a terminal-specific __Host-pb-terminal-<id> Secure HttpOnly SameSite=Strict cookie on Path=/, expiring with code access. Code sent only in JSON body; never include in URLs. pb sends its person's own sign-in as bearer, without Origin or cookies, and only the code: the guest is named after the account and guest_token takes the place of the cookie. API tokens, recipes and agents are refused.",
         "operationId": "post_v1_terminal_session_code_join",
-        "security": [],
+        "security": [
+          {},
+          {
+            "bearerAccess": []
+          }
+        ],
+        "x-required-bearer-scopes": [
+          "machines:connect"
+        ],
         "responses": {
           "200": {
             "description": "Success. Responses are not cached.",
@@ -58274,8 +58292,7 @@
                 "type": "object",
                 "additionalProperties": false,
                 "required": [
-                  "code",
-                  "display_name"
+                  "code"
                 ],
                 "properties": {
                   "code": {
@@ -58284,6 +58301,7 @@
                   },
                   "display_name": {
                     "type": "string",
+                    "description": "Required from a browser; not taken from pb.",
                     "minLength": 1,
                     "maxLength": 64
                   }
@@ -58320,9 +58338,17 @@
       ],
       "post": {
         "summary": "Issue one-use encrypted guest terminal ticket",
-        "description": "Requires exact trusted Origin and a valid terminal-scoped guest cookie. Keeps existing E2EE public-key, Origin, role and terminal fencing. Does not accept an account session as guest authority.",
+        "description": "Requires exact trusted Origin and a valid terminal-scoped guest cookie. Keeps existing E2EE public-key, Origin, role and terminal fencing. Does not accept an account session as guest authority. pb sends its person's own sign-in as bearer, without Origin or cookies, and guest_token in place of the cookie.",
         "operationId": "post_v1_terminal_session_guest_browser_ticket",
-        "security": [],
+        "security": [
+          {},
+          {
+            "bearerAccess": []
+          }
+        ],
+        "x-required-bearer-scopes": [
+          "machines:connect"
+        ],
         "responses": {
           "200": {
             "description": "Success. Responses are not cached.",
@@ -58421,6 +58447,10 @@
                   "browser_public_key_sha256"
                 ],
                 "properties": {
+                  "guest_token": {
+                    "type": "string",
+                    "description": "Only from pb: what code-join answered it with."
+                  },
                   "browser_public_key_sha256": {
                     "type": "string",
                     "description": "Canonical unpadded base64url SHA-256 digest of ephemeral browser TLS public-key SPKI.",

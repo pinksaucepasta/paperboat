@@ -6156,7 +6156,7 @@ export interface paths {
         put?: never;
         /**
          * Issue one-use encrypted browser terminal ticket
-         * @description Authenticated, CSRF-protected. Binds a browser-generated ephemeral TLS public-key digest to the exact terminal, browser login, origin and live access role. The response includes the server-authorized machine public key used to verify the end-to-end encrypted stream.
+         * @description Authenticated, CSRF-protected. Binds a browser-generated ephemeral TLS public-key digest to the exact terminal, browser login, origin and live access role. The response includes the server-authorized machine public key used to verify the end-to-end encrypted stream. pb sends its person's own sign-in as bearer, without Origin or cookies, for a terminal shared with them; API tokens, recipes and agents are refused.
          */
         post: operations["post_v1_terminal_session_browser_ticket"];
         delete?: never;
@@ -6679,7 +6679,7 @@ export interface paths {
         put?: never;
         /**
          * Join a terminal using a code
-         * @description No account required. Exact trusted Origin required. Invalid/expired/stopped codes fail generically. At most120 attempts/minute and64 admitted guest sessions per terminal. Sets a terminal-specific __Host-pb-terminal-<id> Secure HttpOnly SameSite=Strict cookie on Path=/, expiring with code access. Code sent only in JSON body; never include in URLs.
+         * @description No account required. Exact trusted Origin required. Invalid/expired/stopped codes fail generically. At most120 attempts/minute and64 admitted guest sessions per terminal. Sets a terminal-specific __Host-pb-terminal-<id> Secure HttpOnly SameSite=Strict cookie on Path=/, expiring with code access. Code sent only in JSON body; never include in URLs. pb sends its person's own sign-in as bearer, without Origin or cookies, and only the code: the guest is named after the account and guest_token takes the place of the cookie. API tokens, recipes and agents are refused.
          */
         post: operations["post_v1_terminal_session_code_join"];
         delete?: never;
@@ -6701,7 +6701,7 @@ export interface paths {
         put?: never;
         /**
          * Issue one-use encrypted guest terminal ticket
-         * @description Requires exact trusted Origin and a valid terminal-scoped guest cookie. Keeps existing E2EE public-key, Origin, role and terminal fencing. Does not accept an account session as guest authority.
+         * @description Requires exact trusted Origin and a valid terminal-scoped guest cookie. Keeps existing E2EE public-key, Origin, role and terminal fencing. Does not accept an account session as guest authority. pb sends its person's own sign-in as bearer, without Origin or cookies, and guest_token in place of the cookie.
          */
         post: operations["post_v1_terminal_session_guest_browser_ticket"];
         delete?: never;
@@ -16730,6 +16730,8 @@ export interface components {
                 session: components["schemas"]["SharedTerminalSession"];
                 /** @enum {string} */
                 access_method: "account" | "code";
+                /** @description Only for pb's join with a code; opens that terminal alone. */
+                guest_token?: string;
             };
         };
         Workspace: {
@@ -36354,7 +36356,8 @@ export interface operations {
             content: {
                 "application/json": {
                     code: string;
-                    display_name: string;
+                    /** @description Required from a browser; not taken from pb. */
+                    display_name?: string;
                 };
             };
         };
@@ -36392,6 +36395,8 @@ export interface operations {
         requestBody: {
             content: {
                 "application/json": {
+                    /** @description Only from pb: what code-join answered it with. */
+                    guest_token?: string;
                     /** @description Canonical unpadded base64url SHA-256 digest of ephemeral browser TLS public-key SPKI. */
                     browser_public_key_sha256: string;
                 };
