@@ -156,7 +156,7 @@ def policy_format(m, prefix, email, target, steps):
             code, _, out = pb(command, stdin=None if command.startswith('policy test') else text)
             step('F18-01 %s refuses %s' % (command.split()[1], label), code != 0 and all(w in out for w in words) and not re.search(r'panic|goroutine', out), 'exit %d %s' % (code, out[-300:]))
     step('F18-01 no refused file was saved (version unchanged)', version() == before, '%s -> %s' % (before, version()))
-    # F18-05: two editors. The second save names the version it read and must be refused once the first has saved.
+    # Two editors. The second save names the version it read and must be refused once the first has saved.
     code, out, both = pb('api-token create smoke-api --workspace personal --expires 1d --json')
     if code:
         step('create an unscoped API token', False, both)

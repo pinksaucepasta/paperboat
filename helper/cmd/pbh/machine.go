@@ -437,14 +437,10 @@ func nodeRemoval(known *containers.Machine, here []installation.Part, unattended
 	return false, false, ""
 }
 
-// removeNode takes a claimed node off this machine because the settings
-// file no longer names it: its containers and firewall rules go, its own
-// files are deleted, and the machine record forgets it. The server (or the
-// pages) of this machine keeps running and serves port 443 itself again.
-// The proxy configuration is read first, so a failure there stops nothing;
-// once the service is stopped, it is started again even on failure. A node
-// that did not go completely stays in the record: the next pbh apply takes
-// it away again.
+// removeNode takes a claimed node off this machine because the settings file no longer names it: its
+// containers, firewall rules and files go and the machine record forgets it; the server keeps serving 443.
+// The proxy configuration is read first, so a failure there stops nothing; a stopped service is started
+// again even on failure. A node not fully removed stays recorded and the next pbh apply takes it away.
 func removeNode(ctx context.Context, dir string, out io.Writer) error {
 	if _, err := containers.LoadProxyConfig(dir); err != nil && !errors.Is(err, fs.ErrNotExist) {
 		return err

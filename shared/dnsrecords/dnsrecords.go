@@ -1,6 +1,6 @@
-// Package dnsrecords adds, reads and deletes DNS records at the company that holds a domain, through the libdns modules
-// (companies.go). It never replaces records: some modules lose others then (headscale does the same, hscontrol/dns/provider.go).
-// Who made a record is the caller's to know; the server keeps its own list.
+// Package dnsrecords adds, reads and deletes DNS records at the company that holds a domain, through the
+// libdns modules (companies.go). It never replaces records: some modules lose others then. Who made a
+// record is the caller's to know.
 package dnsrecords
 
 import (

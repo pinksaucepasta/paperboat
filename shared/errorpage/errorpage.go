@@ -1,15 +1,10 @@
-// Package errorpage is the one branded error page every Paperboat surface that answers a browser uses: the edge for
-// its visitors and the local browser gateway (laptop daemon and phone) for the person at their own machine.
-// Every browser-facing failure is this page: the status code is kept, the body says in plain words what
-// happened and what to do, and a reference id ties the page to the log line for that failure. The look is the
-// console's brand screen (packages/ui/components/brand-screen.tsx: brand-bar gradient, boat + wordmark top left, the
-// Heading type scale), in light and dark mode alike, as the console's brand screen is. Prior art: cloudflared answers an unreachable
-// origin with a fixed 502 (~/ref/cloudflared/proxy/proxy.go "Unable to reach the origin service"), keeping the code
-// and naming the cause; Cloudflare's error pages show a Ray ID and the time for support the same way.
+// Package errorpage is the one branded error page every Paperboat surface that answers a browser uses: the
+// edge, and the local browser gateway (laptop daemon and phone). The status code is kept, the body says in
+// plain words what happened and what to do, and a reference id ties the page to the log line. The look is
+// the console's brand screen (packages/ui/components/brand-screen.tsx), in light and dark mode.
 //
-// The boat is console/app/icon.svg's path (packages/ui/components/logo.tsx); the wordmark is "paperboat" in Figtree 500,
-// tracking -0.025em, converted to outlines so the page needs no font file. The page asks for no scripts or
-// fonts and no outside images: Try again is a link to the same address.
+// The boat is console/app/icon.svg's path; the wordmark is "paperboat" in Figtree 500 converted to
+// outlines. The page asks for no scripts, fonts or outside images: Try again is a link to the same address.
 package errorpage
 
 import (

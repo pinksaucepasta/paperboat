@@ -31,8 +31,7 @@ const HandoverTimeout = StartupTimeout + DrainTimeout
 const commandTimeout = 15 * time.Second
 
 // StopTimeout bounds stopping and removing a runtime container: docker stop waits up to the edge's whole
-// drain (its --stop-timeout is DrainTimeout), plus the inspect and remove around it. A plain pbh stop
-// gave the edge 5 s (docker stop --time 5), which cut its open temporary tunnel websockets mid-drain (1006, prod 12-05..12-11).
+// drain (--stop-timeout DrainTimeout), plus the inspect and remove around it.
 const StopTimeout = DrainTimeout + 2*commandTimeout
 
 type Launcher struct {
@@ -393,10 +392,8 @@ func (b *cappedOutput) Write(p []byte) (int, error) {
 func (b *cappedOutput) Bytes() []byte { return b.buf.Bytes() }
 func (b *cappedOutput) Len() int      { return b.buf.Len() }
 
-// readinessBaseline is the process epoch a container must differ from to count as ready. A fresh
-// start must show a new epoch. An adopted container, and a replacement that took over by handover,
-// serve under the epoch they already have (the handover inherits it on purpose), so any epoch is
-// fine (the test host, 2026-11-05: a handed-over tunnel was killed 45 s later for "not becoming ready").
+// readinessBaseline is the process epoch a container must differ from to count as ready. A fresh start must
+// show a new epoch. An adopted or handed-over one serves under the epoch it has, so any epoch is fine.
 func readinessBaseline(servingEpoch string, adopted, handedOver bool) string {
 	if adopted || handedOver {
 		return ""

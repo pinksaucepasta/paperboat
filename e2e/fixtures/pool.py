@@ -164,7 +164,7 @@ def offered(names, rejected, log=lambda text: None):
 def lease_left(name, now=None):
     """Seconds until the job behind this runner ends, as the runner tool reads it: N.end (the end read from the runner
     itself, fixtures/poolwatch.py) unless the dispatch note N.lease (<epoch> <hours>) is newer, else that note. A job that
-    queued (CircleCI behind lane CI: up to 36 minutes on 2026-12-17) ends that much later than its dispatch note says.
+    queued (CircleCI behind lane CI: up to 36 minutes) ends that much later than its dispatch note says.
     None when there is no note or it is past."""
     pool, _, slot = name.rpartition('-')
     claims = SSH_DIR / f'{pool}-claims'
@@ -427,7 +427,7 @@ def pool_script(pool_name):
 def run_script(pool_name, *arguments, timeout, account=None, end=False):
     """CompletedProcess of `<pool>.sh ARGS`; its stderr is kept when it timed out. `account`: linuxpool's runner
     repository (POOL_GH); `end`: POOL_END=1, which makes `stop` really end the runner."""
-    # as the 12-08 full run started its runners by hand (e2e-night-2026-12-08/pools/env.sh): no machine-record revoke, no scan
+    # runners started by hand here: no machine-record revoke, no scan
     env = dict({'POOL_REVOKE': '0', 'POOL_ONDEMAND_SCAN': '0'}, **os.environ, **{f'{pool_name.upper()}_OWNER': POOL_OWNER})
     env.pop('POOL_GH', None)
     env['CIRCLEPOOL_SSH_WAIT'] = '0'  # never wait on a CircleCI job queued behind lane CI: the board shows it once it is up

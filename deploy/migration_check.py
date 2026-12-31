@@ -6,9 +6,6 @@ previous server working. Refused unless the file is marked post-deploy (first li
 after the promote): DROP TABLE / DROP COLUMN, row DML (INSERT/UPDATE/DELETE/MERGE), a column type change, and an added
 constraint without NOT VALID. Pre-deploy migrations also may not come after a post-deploy one: the canary stops at the
 first pending post-deploy migration (server/internal/db/migrations.go MigratePreDeploy).
-Prior art: GitLab post-deployment migrations (https://docs.gitlab.com/development/database/post_deployment_migrations/),
-strong_migrations' unsafe operations (https://github.com/ankane/strong_migrations), squawk's rules (ban-drop-column,
-ban-drop-table, changing-column-type, adding-foreign-key-constraint, constraint-missing-not-valid; https://squawkhq.com).
 This is a statement-level guard, not a SQL parser; quoted text and $$ bodies (function definitions) are opaque.
 
 Usage: migration_check.py <serving commit> <release commit>   (run in a checkout that has both); exit 1 on a refusal.
@@ -59,7 +56,7 @@ def statements(body):
 
 
 def problems(body):
-    """Only the Up section runs at deploy time (strong_migrations and squawk judge the same); no Down marker: all of it."""
+    """Only the Up section runs at deploy time; no Down marker: all of it."""
     body = re.split(r"(?m)^--\s*\+goose\s+Down\b", body, maxsplit=1)[0]
     found = []
     for statement in statements(body):

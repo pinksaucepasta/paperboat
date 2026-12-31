@@ -271,8 +271,7 @@ Version     {version, digest, created_at, author, api_token?, recipe?, message, 
   owner. A member who shared a personal machine changes who may use it and its tags through the per-machine calls
   (`POST /v1/teams/{team}/machine-grants`, `PUT /v1/workspaces/{ws}/machines/{machine}/tags`; `can_edit: "own_machines"`),
   never through the file. They see those grants in the team, and explain answers who can do an action on that machine.
-- **Readers**: owners, admins and auditors. As with Tailscale's
-  Member role, any other member gets no saved rules, versions or draft testing (403 `policy_read_forbidden`), and no names
+- **Readers**: owners, admins and auditors. Any other member gets no saved rules, versions or draft testing (403 `policy_read_forbidden`), and no names
   of machines or services they cannot reach: `tags` lists only the machines they reach and the tags those carry; explain
   answers about themselves on the saved policy, without rule numbers; a name they cannot reach, in explain or in the scope
   of a token they create, is refused exactly like one that does not exist. The team's machine and grant pages, services,

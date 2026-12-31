@@ -183,9 +183,8 @@ type Token struct {
 	Scope   []ScopeEntry
 }
 
-// Recipe is a recipe's reach (PLAN F26): its machines act as the member who created it, and
-// the reach narrows that access to the listed actions on the listed targets, never widening
-// it. An empty reach reaches nothing.
+// Recipe is a recipe's reach: its machines act as the member who created it, and the reach narrows that
+// access to the listed actions on the listed targets, never widening it. An empty reach reaches nothing.
 type Recipe struct {
 	ID      string
 	Creator string

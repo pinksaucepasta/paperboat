@@ -12,13 +12,13 @@ import (
 	"github.com/pinksaucepasta/paperboat/shared/hybridkem"
 )
 
-// Named ENV vault crypto (PLAN F26 section 6), one implementation for the CLI, the daemon and the
-// browser (cli/cmd/environmentvault-wasm). A vault has a random 32-byte key. The key is wrapped:
+// Named ENV vault crypto, one implementation for the CLI, daemon and browser. A vault has a random 32-byte
+// key, wrapped:
 //   - to a public key (a recipe's PublicKey, an account's ENV sharing key) with hybridkem;
 //   - to a team's symmetric ENV key with AES-256-GCM: nonce (12) || ciphertext (48).
-// The values are one JSON object {name: value} sealed with AES-256-GCM under the vault key:
-// nonce (12) || ciphertext. Every seal binds its purpose, the vault name and the recipient or key
-// epoch as HPKE info or AEAD additional data, so a wrap or envelope cannot be moved to another vault.
+// The values are one JSON object {name: value} sealed with AES-256-GCM under the vault key: nonce (12) ||
+// ciphertext. Every seal binds its purpose, the vault name and the recipient or key epoch as HPKE info or
+// AEAD additional data, so a wrap or envelope cannot be moved to another vault.
 
 const (
 	// VaultKeySize is the size of a vault key.

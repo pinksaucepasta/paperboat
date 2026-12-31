@@ -119,7 +119,7 @@ def hold(installed, samples):
     said = (failed.stdout + failed.stderr).lower()
     assert failed.returncode != 0, 'pb update --from a missing file succeeded'
     assert any(word in said for word in MISSING_WORDS), 'pb update --from failed for another reason than the missing file: %s' % said[-300:]
-    # the official install, the window not yet reached: the 11-26 machines installed B here
+    # the official install, the window not yet reached
     stays_on(installed, window - datetime.timedelta(minutes=1), samples, 'official, after a failed pb update --from')
     if device:
         copy = device.ps('copy pb', "$d=Join-Path $env:TEMP ('pb-same-'+[guid]::NewGuid());"
@@ -192,8 +192,8 @@ def main():
     finally:
         result['samples'] = samples
         if not relabelled:
-            # A window already passed today is due as soon as it is set: after a failure on A, restoring it would
-            # install B and destroy the rerun's premise (smoke dry run 11-27), so updates stay off there.
+            # A window already passed today is due as soon as it is set: restoring it after a failure would install B and destroy
+            # the rerun's premise, so updates stay off there.
             try:
                 stayed = not passed and version() == args.installed
             except (RuntimeError, ValueError, p.CommandTimeout):

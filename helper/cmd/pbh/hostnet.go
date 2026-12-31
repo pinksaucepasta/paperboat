@@ -304,10 +304,9 @@ func setOutgoingRange(ctx context.Context, run commander, paths hostPaths, recor
 	return nil
 }
 
-// setUDPBuffers raises net.core.rmem_max and wmem_max to what quic-go asks for, in the running kernel and in a
-// sysctl.d file. The edge's QUIC listeners cannot raise them (the container has no NET_ADMIN) and at the stock
-// 208 KiB a single stream at 50 ms RTT loses packets and stalls (PR-06). A value already higher is left alone.
-// The edge only sees the new limit on sockets it opens afterwards, so the edge is restarted after this runs.
+// setUDPBuffers raises net.core.rmem_max and wmem_max to what quic-go asks for, in the running kernel and
+// a sysctl.d file: the edge container cannot (no NET_ADMIN), and at the stock 208 KiB one stream stalls.
+// A higher value is left alone. Only new sockets see it, so the edge is restarted after this.
 func setUDPBuffers(ctx context.Context, run commander, paths hostPaths, record *hostnetRecord, out io.Writer) error {
 	var file string
 	for _, key := range udpBufferKeys {

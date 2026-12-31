@@ -282,11 +282,10 @@ func setStrictEdgeHeaders(header http.Header) {
 	header.Set("X-Robots-Tag", "noindex, nofollow, noarchive")
 }
 
-// appResponseHeaders applies the edge's headers to an app's response. A gated (team or private) route
-// may not be framed, and other sites learn only its origin, never its path. Not no-referrer: a browser
-// then posts the app's own forms with "Origin: null", which Django and Rails refuse. A public route's
-// framing and referrer are the app's choice, as with cloudflared and ngrok. A temporary tunnel is never indexed; a lasting
-// one is the owner's site. The origin's Alt-Svc describes the origin, not the edge, so it never passes.
+// appResponseHeaders applies the edge's headers to an app's response. A gated route may not be framed, and
+// other sites learn only its origin. Not no-referrer: a browser then posts the app's own forms with
+// "Origin: null", which Django and Rails refuse. A temporary tunnel is never indexed. The origin's
+// Alt-Svc describes the origin, not the edge, so it never passes.
 func appResponseHeaders(header http.Header, gated, temporary bool) {
 	header.Del("Alt-Svc")
 	if gated {
@@ -392,14 +391,12 @@ func configureProxyDiagnostics(proxy *httputil.ReverseProxy, observe func(contex
 				writeTunnelOffline(writer)
 				return
 			case tunnelRouteStarting(matched.Rule.ObservedState):
-				// A route the edge holds as still starting (pending) is forwarded, since its carrier usually serves it already;
-				// when the device ends the stream before answering, the tunnel is starting, not broken (panel event D,
-				// 2026-11-28: a first request right after pb tunnel create got 502 and the route activated about 1 s later).
+				// A route still starting (pending) is forwarded, since its carrier usually serves it already; when the
+				// device ends the stream before answering, the tunnel is starting, not broken.
 				writeTunnelRetry(writer, "tunnel_starting", "1", tunnelStartingMessage)
 				return
 			case errors.Is(err, ErrDataCarrierRouteUnavailable):
-				// The route is served but its carrier is gone: an app that is reconnecting, not a broken one
-				// (ngrok-go reconnecting.go answers ErrSessionNotReady).
+				// The route is served but its carrier is gone: an app that is reconnecting, not a broken one.
 				writeTunnelRetry(writer, "tunnel_reconnecting", "2", tunnelReconnectingMessage)
 				return
 			}
@@ -1164,9 +1161,8 @@ func headerBytes(headers http.Header) int64 {
 	return size
 }
 
-// stripHopByHop drops the connection-scoped and edge-owned headers. "TE: trailers" is the exception: it is how a
-// gRPC client says it reads trailers, and strict servers (grpc-java, Envoy) refuse a request without it, so it
-// is kept on the hop to the origin like net/http/httputil.ReverseProxy does.
+// stripHopByHop drops the connection-scoped and edge-owned headers, except "TE: trailers": a gRPC server
+// refuses a request without it, so it is kept on the hop to the origin.
 func stripHopByHop(headers http.Header) {
 	trailers := httpguts.HeaderValuesContainsToken(headers["Te"], "trailers")
 	defer func() {
@@ -1223,10 +1219,9 @@ func isWebSocketUpgrade(headers http.Header) bool {
 // routeHoldPoll is how often a held request looks for its route again.
 const routeHoldPoll = 50 * time.Millisecond
 
-// holdForRoute retries acquire until it succeeds, the grace passes or the request ends, so a request
-// that arrives in the gap after a handover is answered by the route the host attaches a moment later
-// (the test host, 2026-11-05: three 404s in 490 ms, 2 s after the replacement started). With no grace it is a
-// single call.
+// holdForRoute retries acquire until it succeeds, the grace passes or the request ends, so a request in
+// the gap after a handover is answered by the route the host attaches a moment later. With no grace it is
+// a single call.
 func holdForRoute(ctx context.Context, grace time.Duration, acquire func() (*route.StreamLease, route.RouteMatch, error)) (*route.StreamLease, route.RouteMatch, error) {
 	lease, matched, err := acquire()
 	deadline := time.Now().Add(grace)

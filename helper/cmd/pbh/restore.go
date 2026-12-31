@@ -21,8 +21,8 @@ import (
 	"github.com/spf13/cobra"
 )
 
-// `pbh restore` brings a Paperboat back on a new machine, or takes the one on this machine back in time. The order on a new machine is
-// the one of GitLab, Coolify and Home Assistant: the same version, the data, the keys, a check, and the names last.
+// `pbh restore` brings a Paperboat back on a new machine, or takes this machine's back in time. On a new
+// machine the order is: the same version, the data, the keys, a check, and the names last.
 
 type restoreOptions struct {
 	to, from, keyFile, tls string

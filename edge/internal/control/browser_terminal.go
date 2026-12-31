@@ -188,8 +188,6 @@ var (
 
 // resumeControl reopens a cut control channel for attachment within controlResumeGrace, with backoff
 // between attempts. A refusal is final; the last failure is returned when the grace runs out.
-// Prior art: tailscale control/controlclient/auto.go re-establishes its control stream with its
-// durable identity after a backoff instead of treating one cut as the end.
 func (c *BrowserTerminalClient) resumeControl(ctx context.Context, ticket, origin, host, attachment string) (*websocket.Conn, error) {
 	graceCtx, cancel := context.WithTimeout(ctx, controlResumeGrace)
 	defer cancel()

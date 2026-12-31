@@ -493,9 +493,8 @@ func TestReplacedLinkKeepsCompleteWatch(t *testing.T) {
 	}
 }
 
-// TestHalfOpenKeptLinkIsProbed: when the peer dials us while we keep our own link to it (ours wins the duplicate
-// check), ours is pinged; a half-open one (the peer no longer answers) is closed and withdrawn once its ping fails so
-// the peer's next dial is installed. Before, it lived until keepalive noticed (up to 25 s).
+// TestHalfOpenKeptLinkIsProbed: when the peer dials us while we keep our own link to it, ours is pinged; a
+// half-open one is closed and withdrawn so the peer's next dial is installed, without waiting for keepalive.
 func TestHalfOpenKeptLinkIsProbed(t *testing.T) {
 	m := internalMesh(t, &stubHolders{}, nil)
 	y := testPeer("zz", 1, "") // z < zz: our link wins the duplicate check
@@ -579,9 +578,8 @@ type keepTCP struct{}
 
 func (keepTCP) InjectTCP(net.Conn, nodemesh.EntryPort) error { return nil }
 
-// TestForwardCapSharedAcrossLinksOfOnePeer drives serveForward end to end: with MaxStreamsPerPeer N, a peer that fills
-// N slots over one link is refused (busy) for the next visitor over its second link too. Counted per link (#133) the
-// second link started from zero and the N+1th visitor was accepted.
+// TestForwardCapSharedAcrossLinksOfOnePeer: a peer that fills MaxStreamsPerPeer slots over one link is
+// refused (busy) for the next visitor over its second link too.
 func TestForwardCapSharedAcrossLinksOfOnePeer(t *testing.T) {
 	key := nodemesh.TCPKey(nodemesh.EntryPort{Entry: "r", Port: 2222})
 	m := internalMesh(t, &stubHolders{}, nil)

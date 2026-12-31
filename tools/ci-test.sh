@@ -49,10 +49,9 @@ worktree=$(printf %s "${root##*/}" | tr -c 'A-Za-z0-9._-' _)
 sha=$(git rev-parse --short HEAD)
 branch="ci/$worktree-$sha-$(date +%H%M%S)-$$"
 
-# A ci branch is deleted only once no run on it is queued or in progress: deleting it under a queued run
-# wasted that run (2026-11-05, GitHub took longer than this script waited to list a dispatched run).
-# Unknown (the API call failed) keeps the branch too. Only the branch this invocation created is ever
-# deleted: other ci/<worktree>-* branches belong to concurrent runs (package-shard dispatches of tools/ci-shards.py) that still use them.
+# A ci branch is deleted only once no run on it is queued or in progress (GitHub can be slow to list a dispatched run).
+# Unknown (the API call failed) keeps it too. Only the branch this invocation created is ever deleted: other
+# ci/<worktree>-* branches belong to concurrent runs (tools/ci-shards.py) that still use them.
 active_runs() {
   gh run list --workflow "$workflow" --branch "$1" --json status --jq '[.[] | select(.status != "completed")] | length' 2>/dev/null ||
     echo unknown
@@ -72,7 +71,7 @@ trap 'remove_branch "$branch"' EXIT
 # ci/* branch of any worktree only when its last commit is older than 24 h and no run on it is queued or in progress.
 sweep_old_branches() {
   local cutoff=$(($(date +%s) - 86400)) sha ref when
-  # Never fetch the branches: --depth made the shared repo shallow for every worktree (2026-11-11). ls-remote + API only.
+  # Never fetch the branches: --depth would make the shared repo shallow for every worktree. ls-remote + API only.
   while read -r sha ref; do
     when=$(gh api "repos/{owner}/{repo}/commits/$sha" --jq '.commit.committer.date | fromdate' 2>/dev/null) || continue
     [ "$when" -lt "$cutoff" ] && remove_branch "${ref#refs/heads/}"

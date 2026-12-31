@@ -171,7 +171,7 @@ type BlockedService struct {
 	Workspace string `json:"workspace"`
 }
 
-// FrontDesk is the port (and scheme) of a machine's reverse proxy, such as Coolify, Traefik or Caddy.
+// FrontDesk is the port (and scheme) of a machine's reverse proxy, such as Traefik or Caddy.
 type FrontDesk struct {
 	Port   int    `json:"port"`
 	Scheme string `json:"scheme"`

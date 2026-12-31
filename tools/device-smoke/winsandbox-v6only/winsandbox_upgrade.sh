@@ -1,5 +1,5 @@
 #!/bin/bash
-# In-place `pb install` check on Windows (X-38): a Windows Sandbox on the Windows device (default NAT networking) installs OLD pb.exe,
+# In-place `pb install` check on Windows: a Windows Sandbox on the Windows device (default NAT networking) installs OLD pb.exe,
 # pairs, then runs `pb install` of NEW pb.exe over it (guest-upgrade.ps1). Needs a logged-in interactive desktop on the Windows device.
 # usage: winsandbox_upgrade.sh start|status|cmd <script.ps1> [s]|stop
 # env: OLD_EXE, NEW_EXE (windows pb.exe files), TOKEN (one-shot enrollment token, never printed), PEER_NAME (a paired machine to exec),

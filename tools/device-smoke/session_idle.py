@@ -49,9 +49,8 @@ def establish(terminal, nonce, windows):
     if windows:
         terminal.wait_windows_prompt()
         deadline = time.monotonic() + 120
-        # Not a Paperboat drop (2026-11-11, runner target, Linux test machine client): the host writes the line to the ConPTY (echoed) and the shell's
-        # startup discards it before its first read. Typed 0 s after first output it arrives 1/3 times with `pb connect`, 0/3 with plain
-        # ssh -tt; from 5 s on, or once the prompt is on screen, 3/3 both ways. So type it again until it answers.
+        # Not a Paperboat drop: with a Windows ConPTY the host writes the line (echoed) and the shell's startup can discard it
+        # before its first read, also over plain ssh. So type it again until it answers.
         while True:
             terminal.send(windows_target.typed_marker('PB_READY') + '\r')
             try:

@@ -181,11 +181,9 @@ func (l *Launcher) startContainerNamed(ctx context.Context, capability, image, n
 	return nil
 }
 
-// runtimeSpec is the digest (specLabel) of what capability's container starts with: its docker run arguments, the
-// name aside (a handover starts it as <name>-next), and the runtime arguments it reads from its state directory at
-// start (runtime.args and the edge's deployment.json, which pbh serve re-exports from the claim). A running container is adopted only when it carries
-// the same digest, as the server's containers are (serverRuntime.spec): on 12-17 pbh update re-exported the relay's
-// -tunnel-listen but kept the relay running without it, since only its image was compared.
+// runtimeSpec is the digest (specLabel) of what capability's container starts with: its docker run
+// arguments (name aside) and the arguments it reads from its state directory (runtime.args, the edge's
+// deployment.json). A running container is adopted only with the same digest, not the same image alone.
 func (l *Launcher) runtimeSpec(ctx context.Context, capability, image string) (string, error) {
 	args, _, err := l.runArgs(ctx, capability, image, "")
 	if err != nil {

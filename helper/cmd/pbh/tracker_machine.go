@@ -64,7 +64,7 @@ func openDatabase(ctx context.Context, away *awayTracker, own string, out io.Wri
 	return connection, nil
 }
 
-// sharedAddresses are private too: VPNs such as Tailscale use them (RFC 6598).
+// sharedAddresses are private too: VPNs use this range (RFC 6598).
 var sharedAddresses = netip.MustParsePrefix("100.64.0.0/10")
 
 // guestOf finds the address of this machine that the tracker's machine at address can use: the one this machine sends from to get there,

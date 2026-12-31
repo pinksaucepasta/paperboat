@@ -8,8 +8,7 @@
 #       circlepool's own tunnel key to its ports) and OUTDIR/controller-permitopen (the options for the controller's key)
 #   pool_jump_host.sh ports    every pool port, one per line
 #
-# circlepool's ports follow circlepool.sh (PORT_BASE + 1..MAX), so a pool that grows is in the next render; on
-# 2026-12-17 the live jump host allowed only 22501-22520 of circlepool's 30 and ten CircleCI hosts never came up.
+# circlepool's ports follow circlepool.sh (PORT_BASE + 1..MAX), so a pool that grows is in the next render.
 # `circlepool.sh check` asks the live jump host for every port, and `circlepool.sh start` refuses a slot it refuses.
 #
 # To move the jump host (done by hand, on the new host):

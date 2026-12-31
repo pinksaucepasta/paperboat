@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# selfhost_rows.sh HOST VERSION    CHECKLIST S4-01..S4-05, S4-07, in smoke.sh's result-line format.
+# selfhost_rows.sh HOST VERSION    the self-host checks, in smoke.sh's result-line format.
 # HOST: an SSH name of a disposable Linux machine with Docker and passwordless sudo on which pbh is
 # not installed and TCP 80, 443 and 7277 are free. VERSION: the release under test. The published installer takes the
 # newest self-host release; VERSION is the other side of the upgrade-in-place step and the image set that is checked.
