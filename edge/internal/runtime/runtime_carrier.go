@@ -71,12 +71,10 @@ type RuntimeCarrierWorker struct {
 	// pulled is closed after the first successful runtime pull (Pulled).
 	pulled chan struct{}
 	closed bool
-	// failedPull is set by a failed runtime pull (a control outage); the first successful one after it opens a
-	// reconnect grace until graceUntil. In it a held route the answer merely omits stays, but never longer than
-	// reconnectGrace after it was first omitted (omittedAt), however often the grace reopens; graceConfirm pulls
-	// again then, so only a route still omitted is detached (make-before-break). A route the server removes
-	// explicitly (a delta's Removed, in explicitRemoved) or admits with another identity or revision
-	// is detached at once (worker goroutine only).
+	// failedPull is set by a failed runtime pull; the first success after it opens a reconnect grace until
+	// graceUntil. In it a held route the answer merely omits stays, at most reconnectGrace after it was first
+	// omitted (omittedAt), and graceConfirm pulls again. A route the server removes explicitly
+	// (explicitRemoved) or admits with another identity or revision is detached at once (worker goroutine only).
 	failedPull      bool
 	graceUntil      time.Time
 	graceConfirm    <-chan time.Time
@@ -96,9 +94,8 @@ const (
 	reportEvery = 30 * time.Second
 )
 
-// reconnectGrace caps how long, after a control outage, a route the first answer omits keeps serving: a
-// reconnecting edge's first pull can race its own heartbeat, and the server then answers without its carriers
-// (staging drill F21-17, L42).
+// reconnectGrace caps how long after a control outage an omitted route keeps serving: a reconnecting
+// edge's first pull can race its own heartbeat, and the server then answers without its carriers.
 var reconnectGrace = 15 * time.Second
 
 // Pulled is closed once the first runtime pull installed this process's admissions: a replacement process takes over
@@ -128,10 +125,9 @@ func (w *RuntimeCarrierWorker) markPulled() {
 // peers cannot drive control-plane traffic above one pull a second per edge.
 const missPullInterval = time.Second
 
-// RequestPull asks for a runtime admission pull now instead of at the next tick and returns a
-// channel closed once a pull that began after this call has finished. Concurrent requests share
-// one pull. The server hands a machine its admission for this process up to one tick before
-// the edge pulls it (prod 2026-11-05: 22 host carriers refused in the 5 s after a restart).
+// RequestPull asks for a runtime admission pull now and returns a channel closed once a pull begun after
+// this call has finished; concurrent requests share one. The server can hand a machine its admission up to
+// one tick before the edge pulls it.
 func (w *RuntimeCarrierWorker) RequestPull() <-chan struct{} {
 	w.mu.Lock()
 	defer w.mu.Unlock()
@@ -282,10 +278,9 @@ func (w *RuntimeCarrierWorker) changed() {
 	}
 }
 
-// reconcile pulls the runtime admissions and installs them. pulled (if any) runs once the admissions are
-// installed, or the pull failed, before the withdrawals and the observation report that follow: a carrier
-// handshake waiting for this pull must not also wait for a control plane that answers the report slowly
-// (a replacement server's first requests; gated deploys 2026-11-13 refused machines unknown_machine on it).
+// reconcile pulls and installs the runtime admissions. pulled (if any) runs once they are installed, or the
+// pull failed, before the withdrawals and the observation report: a waiting carrier handshake must not also
+// wait for a slowly answered report.
 func (w *RuntimeCarrierWorker) reconcile(parent context.Context, pulled func()) (failure error) {
 	defer func() { observeWorkerFailure(parent, w.Reporter, "runtime_admission", failure) }()
 	release := func() {}
@@ -510,8 +505,8 @@ func (w *RuntimeCarrierWorker) withdraw() {
 	}
 }
 
-// observe reports the carriers whose state is not what the server stored last. It used to send all of
-// them on every tick and every change, 0.17 of the 0.85 database cores that 7,500 resting machines cost.
+// observe reports the carriers whose state is not what the server stored last, not all of them, to spare
+// the database.
 func (w *RuntimeCarrierWorker) observe(parent context.Context) (failure error) {
 	defer func() { observeWorkerFailure(parent, w.Reporter, "runtime_observation", failure) }()
 	now := time.Now()
@@ -579,7 +574,7 @@ func (w *RuntimeCarrierWorker) Handle(ctx context.Context, server *datacarrier.S
 		w.changed()
 	}()
 	for {
-		// Woken by a change of the expected admissions or the next expiry, not polled (audit T2).
+		// Woken by a change of the expected admissions or the next expiry, not polled.
 		changes := w.Expected.Changed()
 		desired := map[string]datacarrier.ExpectedAdmission{}
 		var nextExpiry time.Time
@@ -660,11 +655,9 @@ func (w *RuntimeCarrierWorker) Handle(ctx context.Context, server *datacarrier.S
 		case <-changes:
 		case <-timer.C:
 		case <-draining:
-			// The host is going away (T10). Its routes stay: the transports send new requests to
-			// another live carrier of the route first and use this one only while it is the last,
-			// so a worker handover loses no request before the new carrier attaches (cloudflared
-			// unregisters a connection and serves on until its grace period ends). Open streams
-			// finish. When the goaway ends the carrier is a normal one again.
+			// The host is going away. Its routes stay: the transports send new requests to another live carrier of the
+			// route first and use this one only while it is the last, so a worker handover loses no request. Open
+			// streams finish; when the goaway ends the carrier is a normal one again.
 			timer.Stop()
 			drainEnd = time.After(max(time.Until(server.DrainUntil()), 0))
 		case <-drainEnd:
@@ -748,9 +741,8 @@ func logRuntimeAttachFailure(a datacarrier.ExpectedAdmission, err error) {
 	edgetelemetry.Log(context.Background(), sharedtelemetry.SeverityWarn, "runtime_route_attach_refused", sharedtelemetry.OutcomeRejected, "route_id", a.RouteID, "host_id", a.Identity.HostID, "session_id", a.Identity.SessionID, "attachment_generation", a.AttachmentGeneration, "error", err.Error())
 }
 
-// attachFailureIsRefusal is false for a registry that closed because this process is shutting down:
-// no host was refused, and a replaced process logged 24 such lines at its last millisecond during the
-// 2026-11-05 handover, which the deploy gate counts as refused route attaches.
+// attachFailureIsRefusal is false for a registry that closed because this process is shutting down: no
+// host was refused, and the deploy gate counts refused route attaches.
 func attachFailureIsRefusal(err error) bool {
 	return !errors.Is(err, edgehttp.ErrRuntimeRouteRegistryClosed)
 }

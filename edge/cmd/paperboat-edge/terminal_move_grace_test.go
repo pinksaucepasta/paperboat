@@ -21,7 +21,7 @@ func TestTerminalMoveGraceIsDerivedFromTheDrainWindow(t *testing.T) {
 	}
 }
 
-// A roll lets open visitor streams (WebSockets) run 60 s before they are cut (2026-11-28 drops).
+// A roll lets open visitor streams (WebSockets) run 60 s before they are cut.
 func TestDefaultDrainWindowIsSixtySeconds(t *testing.T) {
 	if got := drainWindowFor(config.DefaultShutdownTimeout); got != time.Minute {
 		t.Fatalf("default drain window %v, want 1m", got)

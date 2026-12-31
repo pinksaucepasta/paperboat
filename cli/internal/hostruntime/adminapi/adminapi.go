@@ -45,7 +45,7 @@ const (
 	OpUpdateSettings    Op = "update-settings"     // automatic updates on/off, maintenance time (never a source)
 	OpSetRoute          Op = "set-route"           // the rollout route paperboatd's own requests carry (root/route; pb config set route)
 	OpUpdateFrom        Op = "update-from"         // install a release file an administrator names (rootupdate verifies it)
-	OpJoinVersion       Op = "join-version"        // bring a computer that belongs nowhere to the version of the server it joins
+	OpJoinVersion       Op = "join-version"        // bring a computer that belongs nowhere up to the version of the server it joins
 	OpTrust             Op = "trust"               // re-run the machine guard's browser certificate trust (its own domain; no args)
 	// This installation's own host worker only (refusal): macOS hides the neighbour table from, and may keep the local
 	// network from, a program that does not run as root.

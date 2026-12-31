@@ -123,7 +123,7 @@ func (stuckComponent) Shutdown(ctx context.Context) error {
 	return ctx.Err()
 }
 
-// Code review (dataplane.go:77): a failed start's rollback is bounded, and the start error stays
+// A failed start's rollback is bounded, and the start error stays
 // the primary error.
 func TestDataPlaneRollbackIsBoundedAndKeepsTheStartError(t *testing.T) {
 	var mu sync.Mutex

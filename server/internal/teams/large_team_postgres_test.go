@@ -65,7 +65,7 @@ func TestPostgresAccountRefusesTheTeamOverThePerAccountLimit(t *testing.T) {
 	}
 }
 
-// F21-42 at the 10,000-member target: the team list runs the same statements as for a small team, the member
+// At the 10,000-member target the team list runs the same statements as for a small team, the member
 // pages equal the full read, the team holds exactly MaximumMembers and refuses the next, and a team write is timed.
 func TestPostgresTeamAtTenThousandMembers(t *testing.T) {
 	if testing.Short() {
@@ -145,8 +145,7 @@ func TestPostgresTeamAtTenThousandMembers(t *testing.T) {
 	}
 	elapsed := time.Since(started)
 	t.Logf("team write (ENV grant) at %d members: %s", members, elapsed)
-	// 60-67 ms on a CI runner, 147 ms for the first; it was 1.5 s while every member was read and notified. The bound
-	// leaves room for a loaded shared runner with -race.
+	// The bound leaves room for a loaded shared runner with -race.
 	if elapsed > 1500*time.Millisecond {
 		t.Errorf("team write (ENV grant) at %d members took %s, want under 1.5s", members, elapsed)
 	}

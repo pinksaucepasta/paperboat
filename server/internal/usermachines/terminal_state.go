@@ -28,7 +28,7 @@ type TerminalStateObservation struct {
 
 // TerminalSessionOrder is what the server wants done to a session: "close" (someone closed one the host reported) or
 // "delete" (its record was deleted; the host may not have listed it). The host applies it and its next report settles
-// the operation, so close and delete need no edge (Teleport's node does the same off the auth server's session tracker).
+// the operation, so close and delete need no edge.
 type TerminalSessionOrder struct {
 	ID     string `json:"id"`
 	Action string `json:"action"`
@@ -49,16 +49,11 @@ var terminalAttentions = []string{"", "needs_you", "done"}
 // session/program_status.go noticeGap); this one holds a machine that does not.
 const attentionGap = "20 seconds"
 
-// RecordTerminalStates stores the signed host's report of its own sessions, so lists show them without an edge
-// probe, and answers with what the host must still do. Only that machine's sessions change. A session someone closed
-// (desired_state) is never reopened by a live report; one the server presumed gone that the host still runs shows
-// running again. An unchanged state is rewritten at most every 5 minutes, which keeps it confirmed (lists trust a
-// report for terminalReportFresh). The report is the host's whole list of running sessions, but it can lack
-// ended ones whose history is still on the host. So a pending create of a listed session, a close of one listed as
-// closed or no longer listed, and a delete of one reported as deleted are settled, never a delete of a missing one; a
-// closed session the host does not have (it never started, or is gone) is closed; an open one the host had and no longer
-// lists is not confirmed any more, so lists show it unavailable and the next sweep asks the host. From a partial report,
-// one the host could not make whole, nothing is settled or closed because it is missing.
+// RecordTerminalStates stores the signed host's report of its own sessions and answers what the host must still do. A
+// closed session is never reopened; one presumed gone that the host still runs shows running again. An unchanged state
+// is rewritten at most every 5 minutes. A report can lack ended sessions, so pending creates, closes and deletes are
+// settled only on what it shows; an open session it no longer lists is unconfirmed until the next sweep asks. A partial
+// report settles nothing because of a missing session.
 func (s *Service) RecordTerminalStates(ctx context.Context, environment, machine string, partial bool, in []TerminalStateObservation) ([]TerminalSessionOrder, error) {
 	if len(in) > maxTerminalStateObservations {
 		return nil, ErrTerminalStatesInvalid

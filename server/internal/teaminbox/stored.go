@@ -80,7 +80,7 @@ func hasKeyTx(ctx context.Context, tx *db.Tx, account, machine string) error {
 	return nil
 }
 
-// inStoredTeamTx runs fn ordered against the writes of the request's team only, never other teams' (FIX-TEAMLOCK).
+// inStoredTeamTx runs fn ordered against the writes of the request's team only, never other teams'.
 // A request's team never changes, so it is read before the transaction and its fence lock is the first statement.
 // Shared mode: these transactions write only their own request row, so they do not wait for each other.
 func (s *Service) inStoredTeamTx(ctx context.Context, id string, fn func(context.Context, *db.Tx) error) error {

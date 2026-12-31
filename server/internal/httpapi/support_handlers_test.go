@@ -319,7 +319,7 @@ func (f *uploadLookupFake) Uploaded(_ context.Context, userID, _ string) (string
 	return f.uploaded, f.err
 }
 
-// F15-02: a reference printed by `pb bugreport` resolves for the person who uploaded it,
+// A reference printed by `pb bugreport` resolves for the person who uploaded it,
 // although the upload is not a fault; a reference nobody uploaded stays unavailable.
 func TestSupportLookupResolvesAnUploadedBugreportReference(t *testing.T) {
 	ref := supportreport.NewReference()
@@ -379,7 +379,7 @@ func TestOperatorSupportLookupShowsTheUploadedBundle(t *testing.T) {
 }
 
 // A refusal hands out a support reference; it must resolve on the server, so the refusal is stored under that
-// exact reference with its code and account (support_07c5d6a6 was a 409 that left nothing to look up).
+// exact reference with its code and account.
 func TestRefusalIsStoredUnderTheReferenceItsResponseCarries(t *testing.T) {
 	store := &supportTestStore{}
 	service, _ := supportreport.New(store, supportreport.Config{})

@@ -25,9 +25,9 @@ func onNetwork(r *http.Request, network string) *http.Request {
 	return r.WithContext(context.WithValue(r.Context(), requestNetworkContextKey{}, network))
 }
 
-// An old client that retries a refused renewal at once (rehearsal 2026-11-30: ~1 a second) against the new server: the
-// handler (its database lookup) sees at most a few requests a minute, every answer is a final needs_login or a 429
-// with Retry-After, one alert fires naming the machine, and a neighbour on the same network can still sign in.
+// A client that retries a refused renewal at once: the handler (its database lookup) sees at most a few requests a
+// minute, every answer is a final needs_login or a 429 with Retry-After, one alert fires naming the machine, and a
+// neighbour on the same network can still sign in.
 func TestRenewalStormFromAnOldClientIsCheapBoundedAndAlertedOnce(t *testing.T) {
 	wall := time.Date(2026, 11, 30, 12, 0, 0, 0, time.UTC)
 	now := func() time.Time { return wall }

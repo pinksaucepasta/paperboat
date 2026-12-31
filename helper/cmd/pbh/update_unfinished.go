@@ -32,6 +32,7 @@ type unfinishedUpdate struct {
 	Task    string        `json:"task,omitempty"`
 	Args    []string      `json:"args"`           // the command by which the new pbh takes over
 	Limit   time.Duration `json:"limit"`          // how long that may take
+	WayBack time.Duration `json:"way_back"`       // how long the server that asked may take it back
 	Slot    string        `json:"slot"`           // where the server served; another slot means that the new one took over
 	Back    bool          `json:"back,omitempty"` // it goes back; the new version is not tried again
 	Files   []keptFile    `json:"files"`
@@ -302,7 +303,7 @@ func settleUpdate(ctx context.Context, dir string, u unfinishedUpdate, report fu
 // succeeded is the end of an update whose new version runs.
 func (u unfinishedUpdate) succeeded(dir string) error {
 	if u.Request != "" {
-		if err := keepWayBack(dir, u.From, u.To, time.Now()); err != nil {
+		if err := keepWayBack(dir, u.From, u.To, time.Now().Add(u.WayBack)); err != nil {
 			return err
 		}
 	}

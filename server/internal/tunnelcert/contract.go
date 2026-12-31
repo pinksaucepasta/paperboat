@@ -38,9 +38,11 @@ var (
 	// ErrWorkspaceCertificatePending: the workspace domain has no (newer)
 	// wildcard certificate yet; the hostname retries after it is issued.
 	ErrWorkspaceCertificatePending = fmt.Errorf("%w: the workspace domain's certificate is not issued yet", ErrCertificateNotReady)
-	ErrDistributionUnavailable     = errors.New("certificate distribution is unavailable")
-	ErrGenerationConflict          = errors.New("certificate domain generation is stale")
-	ErrCertificateRevoked          = errors.New("certificate is revoked")
+	// ErrLeafBudget: our own limit of new certificates a minute for one domain is used up, not the issuer's.
+	ErrLeafBudget              = fmt.Errorf("%w: this domain's new certificates for this minute are used up", ErrCertificateNotReady)
+	ErrDistributionUnavailable = errors.New("certificate distribution is unavailable")
+	ErrGenerationConflict      = errors.New("certificate domain generation is stale")
+	ErrCertificateRevoked      = errors.New("certificate is revoked")
 )
 
 type Strategy string
@@ -145,12 +147,9 @@ func DelegatedChallengeTarget(domainID, accountID, tunnelID, challengeReference,
 	return canonicalTarget, nil
 }
 
-// WorkspaceChallengeTarget is the server-owned name a workspace domain's
-// _acme-challenge CNAME points at. Only whoever controls the domain’s DNS can
-// create that CNAME, so its presence is also the domain's ownership proof. It
-// depends only on the workspace (scopeKey) and the hostname, so removing and
-// adding the domain again keeps the DNS record valid, and another workspace
-// claiming the same hostname gets a different target it cannot make verify.
+// WorkspaceChallengeTarget is the name a workspace domain's _acme-challenge CNAME points at. Only the domain's DNS owner
+// can create it, so it also proves ownership. It depends only on the workspace and hostname: adding the domain again
+// keeps the record valid, and another workspace gets a target it cannot make verify.
 func WorkspaceChallengeTarget(scopeKey, hostname, challengeZone string) (string, error) {
 	if !validMetadata(scopeKey, 512) {
 		return "", fmt.Errorf("%w: workspace is invalid", ErrDNSChallengeUnavailable)

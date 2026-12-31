@@ -1,6 +1,6 @@
 # Teams for business: admin reference
 
-Reference for team owners and admins, and for agents working on Paperboat (PLAN.md F19). It is
+Reference for team owners and admins. It is
 written from the code; tests keep the tables below equal to it. Sections are added as each part
 ships.
 

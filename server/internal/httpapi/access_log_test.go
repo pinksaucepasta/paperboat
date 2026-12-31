@@ -12,10 +12,9 @@ import (
 	"time"
 )
 
-// 53 of 56 production 503s on 2026-11-05 (51 runtime-machine-services/authorize, a lease renew, a
-// peer-network/config) were requests whose client had hung up: the handler's database call failed with
-// context.Canceled and fell to its 503 default. Such an answer is logged 499 (client closed request);
-// a 503 the server chose while the client still waited stays 503.
+// A request whose client has hung up makes the handler's database call fail with context.Canceled and fall
+// to its 503 default. Such an answer is logged 499 (client closed request); a 503 the server chose while
+// the client still waited stays 503.
 func TestAccessLogRecordsAHungUpClientAs499(t *testing.T) {
 	var logs bytes.Buffer
 	logger := slog.New(slog.NewTextHandler(&logs, nil))

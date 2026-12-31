@@ -43,7 +43,7 @@ import (
 // Enrollment mirrors global edges (selfhost/enrollment.go): an unenrolled node prints a one-time claim code
 // (its TLS SPKI pin and a secret); an operator gives the code to any node, which dials the new one pinned to
 // that SPKI, checks its signed inspection, records it and delivers the runtime config sealed to the node's
-// box key. Prior art: Teleport join tokens (~/ref/teleport/lib/auth/join/join.go Register).
+// box key.
 
 const (
 	codePrefix  = "pbs1"

@@ -43,9 +43,9 @@ import (
 // actual machine setup and private access against this router and isolated database.
 // Only the upstream identity provider is substituted; no principal or machine
 // credential is forged, and all enrollment, signatures and observations are real.
-func TestTask368ServeMachineServices(t *testing.T) {
-	directory := os.Getenv("PAPERBOAT_TASK368_MACHINE_DIR")
-	edgeHost := os.Getenv("PAPERBOAT_TASK368_EDGE_HOST")
+func TestServeMachineServices(t *testing.T) {
+	directory := os.Getenv("PAPERBOAT_TEST_MACHINE_SERVICE_MACHINE_DIR")
+	edgeHost := os.Getenv("PAPERBOAT_TEST_MACHINE_SERVICE_EDGE_HOST")
 	if directory == "" {
 		t.Skip("private native enrollment fixture is opt-in")
 	}
@@ -59,10 +59,10 @@ func TestTask368ServeMachineServices(t *testing.T) {
 	if net.ParseIP(edgeHost) == nil {
 		t.Fatal("configure the private edge fixture IP")
 	}
-	address := os.Getenv("PAPERBOAT_TASK368_MACHINE_LISTEN")
+	address := os.Getenv("PAPERBOAT_TEST_MACHINE_SERVICE_MACHINE_LISTEN")
 	host, _, err := net.SplitHostPort(address)
 	if err != nil || net.ParseIP(host) == nil || !strings.HasPrefix(host, "100.") {
-		t.Fatal("private Tailscale listener and HTTPS origin required")
+		t.Fatal("private listener and HTTPS origin required")
 	}
 	listener, err := net.Listen("tcp", address)
 	if err != nil {
@@ -105,7 +105,7 @@ func TestTask368ServeMachineServices(t *testing.T) {
 	machines.ConfigureFileTransfer(cfg.Access.FileTransfer.Published())
 	machines.ConfigureCLIAuth(cfg.CLIAuth.ClientID, cfg.CLIAuth.AllowedScopes, cfg.CLIAuth.AccessTokenLifetime, cfg.CLIAuth.RefreshTokenLifetime, secret)
 	machines.ConfigureMachineControl(signer, base)
-	if err := machines.ConfigureRuntimeRoute("task368.invalid", 38080); err != nil {
+	if err := machines.ConfigureRuntimeRoute("machineService.invalid", 38080); err != nil {
 		t.Fatal(err)
 	}
 
@@ -206,7 +206,7 @@ func TestTask368ServeMachineServices(t *testing.T) {
 	}), ReadHeaderTimeout: 5 * time.Second, ReadTimeout: 30 * time.Second, WriteTimeout: 30 * time.Second, IdleTimeout: 30 * time.Second}
 	finished := make(chan error, 1)
 	go func() {
-		finished <- server.ServeTLS(listener, os.Getenv("PAPERBOAT_TASK368_TLS_CERT"), os.Getenv("PAPERBOAT_TASK368_TLS_KEY"))
+		finished <- server.ServeTLS(listener, os.Getenv("PAPERBOAT_TEST_MACHINE_SERVICE_TLS_CERT"), os.Getenv("PAPERBOAT_TEST_MACHINE_SERVICE_TLS_KEY"))
 	}()
 	defer func() {
 		shutdown, cancel := context.WithTimeout(context.Background(), 5*time.Second)
@@ -232,7 +232,7 @@ func TestTask368ServeMachineServices(t *testing.T) {
 	}
 	clear(payload)
 	t.Log("private authenticated machine-service fixture ready")
-	defer database.SQL().ExecContext(context.Background(), `DELETE FROM paperboat.control_tunnel_nodes WHERE id IN ('task368-relay','task368-browser-edge')`)
+	defer database.SQL().ExecContext(context.Background(), `DELETE FROM paperboat.control_tunnel_nodes WHERE id IN ('machineService-relay','machineService-browser-edge')`)
 	ticker := time.NewTicker(time.Second)
 	defer ticker.Stop()
 	for {
@@ -242,8 +242,8 @@ func TestTask368ServeMachineServices(t *testing.T) {
 		case err := <-finished:
 			t.Fatalf("private enrollment listener stopped: %v", err)
 		case <-ticker.C:
-			task368RegisterBrowserEdge(t, ctx, database.SQL(), directory, actors[0].AccountID)
-			task368RegisterBrowserTarget(t, ctx, database.SQL(), directory, actors[0].AccountID)
+			machineServiceRegisterBrowserEdge(t, ctx, database.SQL(), directory, actors[0].AccountID)
+			machineServiceRegisterBrowserTarget(t, ctx, database.SQL(), directory, actors[0].AccountID)
 			// The relay test process writes this protected local heartbeat only
 			// while its production UDP listener reports Ready(). No node is
 			// admitted from a reserved socket, desired config or stale marker.
@@ -256,8 +256,8 @@ func TestTask368ServeMachineServices(t *testing.T) {
 					Observed time.Time `json:"observed_at"`
 					Ready    bool      `json:"ready"`
 				}
-				if json.Unmarshal(raw, &ready) == nil && ready.NodeID == "task368-relay" && ready.Ready && ready.Epoch != "" && ready.UDP > 0 && ready.UDP < 65536 && ready.TCP > 0 && ready.TCP < 65536 && ready.TCP != ready.UDP && ready.Observed.After(time.Now().Add(-5*time.Second)) && !ready.Observed.After(time.Now().Add(time.Second)) {
-					if _, e = database.SQL().ExecContext(ctx, `INSERT INTO paperboat.control_tunnel_nodes(id,edge_pool,protocol_version,process_epoch,endpoint_host,endpoint_tcp_port,endpoint_quic_port,state,ready,last_heartbeat_at,node_generation,region,failure_domain,roles,transports,registry_expires_at,capacity_used,capacity_observed_at,allowed_account_ids) VALUES('task368-relay','task368','v1',$1,$6,$2,$3,'ready',true,$4,1,'task368','hetzner',ARRAY['relay'],ARRAY['derp_quic','derp_wss'],$4::timestamptz+interval '15 seconds',0,$4,ARRAY[$5]::text[]) ON CONFLICT(id) DO UPDATE SET process_epoch=EXCLUDED.process_epoch,endpoint_host=EXCLUDED.endpoint_host,endpoint_tcp_port=EXCLUDED.endpoint_tcp_port,endpoint_quic_port=EXCLUDED.endpoint_quic_port,state='ready',ready=true,last_heartbeat_at=EXCLUDED.last_heartbeat_at,registry_expires_at=EXCLUDED.registry_expires_at,capacity_observed_at=EXCLUDED.capacity_observed_at,allowed_account_ids=EXCLUDED.allowed_account_ids`, ready.Epoch, ready.TCP, ready.UDP, ready.Observed, actors[0].AccountID, edgeHost); e != nil {
+				if json.Unmarshal(raw, &ready) == nil && ready.NodeID == "machineService-relay" && ready.Ready && ready.Epoch != "" && ready.UDP > 0 && ready.UDP < 65536 && ready.TCP > 0 && ready.TCP < 65536 && ready.TCP != ready.UDP && ready.Observed.After(time.Now().Add(-5*time.Second)) && !ready.Observed.After(time.Now().Add(time.Second)) {
+					if _, e = database.SQL().ExecContext(ctx, `INSERT INTO paperboat.control_tunnel_nodes(id,edge_pool,protocol_version,process_epoch,endpoint_host,endpoint_tcp_port,endpoint_quic_port,state,ready,last_heartbeat_at,node_generation,region,failure_domain,roles,transports,registry_expires_at,capacity_used,capacity_observed_at,allowed_account_ids) VALUES('machineService-relay','machineService','v1',$1,$6,$2,$3,'ready',true,$4,1,'machineService','hetzner',ARRAY['relay'],ARRAY['derp_quic','derp_wss'],$4::timestamptz+interval '15 seconds',0,$4,ARRAY[$5]::text[]) ON CONFLICT(id) DO UPDATE SET process_epoch=EXCLUDED.process_epoch,endpoint_host=EXCLUDED.endpoint_host,endpoint_tcp_port=EXCLUDED.endpoint_tcp_port,endpoint_quic_port=EXCLUDED.endpoint_quic_port,state='ready',ready=true,last_heartbeat_at=EXCLUDED.last_heartbeat_at,registry_expires_at=EXCLUDED.registry_expires_at,capacity_observed_at=EXCLUDED.capacity_observed_at,allowed_account_ids=EXCLUDED.allowed_account_ids`, ready.Epoch, ready.TCP, ready.UDP, ready.Observed, actors[0].AccountID, edgeHost); e != nil {
 						t.Fatal("live relay registration:", e)
 					}
 				}

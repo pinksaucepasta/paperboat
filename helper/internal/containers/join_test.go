@@ -58,7 +58,7 @@ func TestAnInstallLineOnANodeOfThisServer(t *testing.T) {
 }
 
 func TestJoinRefusesFullRegionWithServerMessage(t *testing.T) {
-	const want = "This region already has 8 nodes, the most a region can have. Choose another region."
+	const want = "This region already has 8 edges, the most a region can have. Choose another region."
 	srv := httptest.NewTLSServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		w.Header().Set("Content-Type", "application/json")
 		w.WriteHeader(http.StatusTooManyRequests)

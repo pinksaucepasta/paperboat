@@ -2,7 +2,7 @@
 
 When the front of a hop keeps an idle connection longer than the back does, the front can write a request onto a
 connection the back has just closed: Cloudflare answers 520, Caddy 502, and a console POST fails for the user
-(measured 2026-12-09: console app closes after 5 s, Caddy kept 120 s; Cloudflare reuses 900 s, Caddy kept 300 s;
+(the console app closes after 5 s and Cloudflare reuses a connection for up to 900 s;
 the server closes after 60 s, the API Caddy kept 120 s).
 """
 import pathlib
@@ -68,11 +68,10 @@ class ProxyKeepAlive(unittest.TestCase):
         self.assertGreater(seconds(idle.group(1)), CLOUDFLARE_ORIGIN_IDLE)
 
     def test_console_host_logs_have_timing_and_no_credentials(self):
-        # A stalled page must show at the origin how long the request took (2026-12-17: console sign-in stalled 5-10 min with no
-        # origin log), and no log line may hold session cookies, the OAuth code/state, the CLI device code or a one-time id. They
-        # also travel nested in return_to, in API paths, in Referer (callback pages set no Referrer-Policy), in Next's router
-        # headers and in redirect headers, and Caddy's default log carries the request with every reverse_proxy error.
-        # deploy/test_console_caddy.sh proves the same on the adapted config and on real log lines.
+        # A stalled page must show at the origin how long the request took, and no log line may hold session
+        # cookies, the OAuth code/state, the CLI device code or a one-time id. They also travel nested in return_to,
+        # in API paths, in Referer, in Next's router headers and in redirect headers, and Caddy's default log carries
+        # the request with every reverse_proxy error. deploy/test_console_caddy.sh proves the same on real log lines.
         caddy = (HERE / "console-host/Caddyfile").read_text()
         redact = re.search(r"^\(redact\) \{(.*?)^\}$", caddy, re.S | re.M).group(1)
         deleted = set(re.findall(r"^\t(\S+) delete$", redact, re.M))

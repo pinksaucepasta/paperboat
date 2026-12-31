@@ -27,7 +27,7 @@ type DistributionAction struct {
 	Code               string
 }
 
-// DistributionActionStore holds the hub's actions where every server instance sees them (F21-52).
+// DistributionActionStore holds the hub's actions where every server instance sees them.
 type DistributionActionStore interface {
 	// Put inserts the action, or replaces a failed or expired one with the same key, and returns the stored
 	// action (an existing live or completed one wins: retries are idempotent).
@@ -186,7 +186,7 @@ func (s sqlDistributionActionStore) Purge(ctx context.Context, now time.Time) er
 }
 
 // MemoryDistributionActionStore keeps actions in one process.
-// shortcut: single process and no result retention, for tests only; production wires NewSQLDistributionActionStore.
+// Single process with no result retention, for tests only; production wires NewSQLDistributionActionStore.
 type MemoryDistributionActionStore struct {
 	mu      sync.Mutex
 	actions map[string]DistributionAction

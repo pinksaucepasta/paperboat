@@ -21,12 +21,11 @@ func (m *Mesh) Holders(key string) []string {
 	return ids
 }
 
-// Forward passes the visitor on conn, which must replay the bytes already read from it (its ClientHello), to a node
-// that serves key. ctx bounds only the opening: holders are tried in order (not draining, same region, id), then
-// once more after a forced refresh of the server's holder snapshot. The returned error is a *Failure when no holder
-// took the visitor; no byte has then reached the visitor, so the caller may still answer it. Once a holder took the
-// visitor Forward copies until either side ends, whatever ctx does (a drain must not cut forwarded visitors; only
-// Stop does), and returns nil. The caller closes conn.
+// Forward passes the visitor on conn, which replays the bytes already read (its ClientHello), to a node
+// that serves key. ctx bounds only the opening; holders are tried by not draining, same region, id, then
+// once more after a forced refresh of the holder snapshot. On a *Failure no holder took the visitor and no
+// byte has reached it, so the caller may still answer. Otherwise Forward copies until either side ends,
+// whatever ctx does (only Stop cuts forwarded visitors), and returns nil. The caller closes conn.
 func (m *Mesh) Forward(ctx context.Context, conn net.Conn, key string) error {
 	m.mu.Lock()
 	life := m.ctx

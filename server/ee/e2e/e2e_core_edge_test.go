@@ -189,13 +189,11 @@ func (e *e2eCore) awaitEdgeReady() error {
 
 // edgeServesWithin bounds how long a restarted edge may take to complete a TLS handshake after it reports ready. It
 // serves the certificates its previous process persisted (edge/internal/tlscert/persist.go) while the server
-// stages the new epoch's, so a deploy is not a TLS outage (it was 18 to 109 s when certificates were memory-only,
-// run 43078027365). The server's tunnel dispatch gives a handshake 10 s.
+// stages the new epoch's, so a deploy is not a TLS outage. The server's tunnel dispatch gives a handshake 10 s.
 const edgeServesWithin = 5 * time.Second
 
 // awaitEdgeServes waits until the edge completes a TLS handshake for a runtime name, which needs the platform
-// wildcard certificate. "Ready" alone says the node reported in, not that it can serve. Tailscale's
-// tstest/integration AwaitRunning gates on the data path the same way.
+// wildcard certificate. "Ready" alone says the node reported in, not that it can serve.
 func (e *e2eCore) awaitEdgeServes() error {
 	raw, err := os.ReadFile(filepath.Join(e.work, "pebble-roots.pem"))
 	if err != nil {
@@ -465,8 +463,8 @@ func (e *e2eCore) pebbleRoots() error {
 }
 
 // blockDirect drops traffic between every pair of machines, so native connections must go through the relay. All UDP but a
-// name lookup and what goes to the relay, the edge and a published LAN: a direct path was still found over an address
-// other than the machine's own one (2026-12-24: pb ping said direct with only those blocked).
+// name lookup and what goes to the relay, the edge and a published LAN is dropped: a direct path can exist over an address
+// other than the machine's own one.
 func (e *e2eCore) blockDirect() error { return e.directRules("-I") }
 
 // unblockDirect removes blockDirect's rules.

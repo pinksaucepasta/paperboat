@@ -21,7 +21,7 @@ import (
 // Exercises durable scope, authorization and replay against the production SQL.
 // The fixture uses the existing isolated remote PostgreSQL opt-in boundary.
 func TestPublisherWorkspaceOwnershipOnPostgres(t *testing.T) {
-	f := newTRK07PostgresFixture(t)
+	f := newTunnelPostgresFixture(t)
 	ctx := context.Background()
 	owner, host := f.addAccount(t, "workspace-owner")
 	member, _ := f.addAccount(t, "workspace-member")
@@ -190,9 +190,9 @@ func TestPublisherWorkspaceOwnershipOnPostgres(t *testing.T) {
 	}
 }
 
-// X-21: `pb --workspace T tunnel create NAME --port P --team` on a machine in the team was refused invalid_request.
+// `pb --workspace T tunnel create NAME --port P --team` works on a machine in the team.
 func TestTeamAccessTunnelCreateInTeamWorkspaceOnPostgres(t *testing.T) {
-	f := newTRK07PostgresFixture(t)
+	f := newTunnelPostgresFixture(t)
 	ctx := context.Background()
 	owner, host := f.addAccount(t, "team-access-owner")
 	team := "ws-t-" + strings.ReplaceAll(f.suffix, "_", "-")
@@ -242,7 +242,7 @@ func TestTeamAccessTunnelCreateInTeamWorkspaceOnPostgres(t *testing.T) {
 // machine, and there to anyone; a personal tunnel left on the machine stays private, and a teammate who manages one on another
 // member's personal machine can only close it.
 func TestTunnelSaysItsTeamAndWhoMayOpenItOnPostgres(t *testing.T) {
-	f := newTRK07PostgresFixture(t)
+	f := newTunnelPostgresFixture(t)
 	ctx := context.Background()
 	owner, host := f.addAccount(t, "team-choice-owner")
 	member, _ := f.addAccount(t, "team-choice-member")
@@ -375,7 +375,7 @@ func TestTunnelSaysItsTeamAndWhoMayOpenItOnPostgres(t *testing.T) {
 // A member's temporary tunnel on the team's machine is renewed by that machine after the member's SSO sign-in ran out;
 // the member starts and stops none until they sign in again. The tunnel is the team's: it goes on when the member leaves.
 func TestAMachineRenewsATeamsTunnelWithoutItsMakersSSOOnPostgres(t *testing.T) {
-	f := newTRK07PostgresFixture(t)
+	f := newTunnelPostgresFixture(t)
 	ctx := context.Background()
 	owner, host := f.addAccount(t, "sso-renew-owner")
 	member, _ := f.addAccount(t, "sso-renew-member")

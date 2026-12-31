@@ -1,4 +1,4 @@
-# X-02 rename: xplat_rename.py 'L>W' 'W>L' ... (fleet, one account). a has machine.<a> in the shared file; b renames a; a's status
+# Rename: xplat_rename.py 'L>W' 'W>L' ... (fleet, one account). a has machine.<a> in the shared file; b renames a; a's status
 # must reach configuration_changed and `pb config sync apply` must restore healthy. Exit 1 unless every pair does both.
 import json, os, re, sys, time
 sys.path.insert(0, os.getcwd())

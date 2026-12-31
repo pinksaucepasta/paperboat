@@ -300,9 +300,8 @@ func TestBrowserCookieRequestsFromSiblingHostsAreRefused(t *testing.T) {
 	}
 }
 
-// A name that exists answers a signed-in account it does not admit "no access" with the switch-account link, live or
-// offline (user decision 2026-12-15: offline answered "not found", read as broken); only a name no resource owns is
-// "not found", with the same link.
+// A name that exists answers a signed-in account it does not admit "no access" with the switch-account
+// link, live or offline; only a name no resource owns is "not found", with the same link.
 func TestBrowserCallbackDeniedAnswersNoAccessWithSwitchAccountLink(t *testing.T) {
 	for _, c := range []struct {
 		name, handoff string
@@ -329,9 +328,8 @@ func TestBrowserCallbackDeniedAnswersNoAccessWithSwitchAccountLink(t *testing.T)
 	}
 }
 
-// Seen 11-30 (support_1bd3db66…): a signed-in stranger on a Free plan public link got "Page not found" at the
-// sign-in callback. The link is no secret (APIs reach it), so the callback says the free-plan rule, with the switch
-// link; a private name keeps the 404 above.
+// A signed-in stranger on a Free plan public link: the callback says the free-plan rule with the switch
+// link (the link is no secret, APIs reach it); a private name keeps the 404 above.
 func TestBrowserCallbackDeniedOnAFreePublicLinkSaysTheRule(t *testing.T) {
 	b := BrowserAccess{Authority: &browserAuthorityTest{}, NavigationGated: func(h string) bool { return h == "app.example.test" }}
 	r := httptest.NewRequest("POST", "https://app.example.test"+browserCallbackPath, strings.NewReader("transaction_id=bat_test&handoff=bah_denied"))
@@ -550,9 +548,8 @@ func (a *slowControlAuthority) Redeem(ctx context.Context, tx, state, handoff, h
 	return a.browserAuthorityTest.Redeem(ctx, tx, state, handoff, host, origin)
 }
 
-// P-02 (us-west-1 2026-12-08 16:12Z, support_7c043bec): the owner's redeem took ~4 s to reach the server, which then
-// redeemed it in 26 ms, but the edge had already given up at 2 s and shown "could not check your access". A sign-in
-// call to control waits as long as the control client itself (5 s), so a stall past 2 s still signs the owner in.
+// A redeem can take seconds to reach the server: a sign-in call to control waits as long as the control
+// client itself, so a stall past 2 s still signs the owner in.
 func TestBrowserSignInSurvivesAControlStallPastTwoSeconds(t *testing.T) {
 	a := &slowControlAuthority{delay: 2300 * time.Millisecond}
 	b := BrowserAccess{Authority: a}
@@ -574,8 +571,8 @@ func TestBrowserSignInSurvivesAControlStallPastTwoSeconds(t *testing.T) {
 	}
 }
 
-// A sign-in refused for capacity (control's 429 browser_access_busy) reaches the visitor as a retryable 429, not the
-// generic 503 an outage gets: on 12-08 the edge logs could not tell the two apart.
+// A sign-in refused for capacity (control's 429 browser_access_busy) reaches the visitor as a retryable
+// 429, not the generic 503 an outage gets.
 func TestBrowserSignInCapacityIsA429NotAnOutage(t *testing.T) {
 	callback := func(handoff string) *httptest.ResponseRecorder {
 		r := httptest.NewRequest("POST", "https://app.example.test"+browserCallbackPath, strings.NewReader("transaction_id=bat_test&handoff="+handoff))

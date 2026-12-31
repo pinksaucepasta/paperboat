@@ -229,7 +229,7 @@ func (s *Service) PoolScoped(ctx context.Context, actor, capability string, scop
 const ownRelaysSQL = `SELECT i.id FROM paperboat.selfhost_installations i WHERE i.capability='relay' AND i.state='active' AND i.claim_complete
   AND i.scope_kind<>'global' AND paperboat.selfhost_node_usable_v1(i.id,$1,$2) ORDER BY i.id`
 
-// poolMembers reads what scope calls the active servers of its pool (a pool holds at most 32), in pool order.
+// poolMembers reads what scope calls the active servers of its pool (a pool holds at most sharesPerScope), in pool order.
 func (s *Service) poolMembers(ctx context.Context, scope Scope, ids []string) ([]PoolMember, error) {
 	if len(ids) == 0 {
 		return nil, nil

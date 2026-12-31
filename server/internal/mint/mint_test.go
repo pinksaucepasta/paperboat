@@ -926,7 +926,7 @@ func TestInboxCredentialsBindOneFileOneOperationAndAreNotInterchangeable(t *test
 	}
 }
 
-// Prior art: teleport lib/auth/rotate.go (signing keys leave service through a phased change).
+// Signing keys leave service through a phased change.
 func TestWithdrawnKeyIsRefusedAtOnceAndPublished(t *testing.T) {
 	now := time.Date(2026, 7, 20, 12, 0, 0, 0, time.UTC)
 	const issuer = "https://api.example.test"
@@ -997,8 +997,7 @@ func TestMaxAgeIsRequired(t *testing.T) {
 	}
 }
 
-// Prior art: tailscale control/controlclient/map.go (a held long-poll answers with the changes since the
-// node's last map); here every answer, including "unchanged", is signed and bound to its request.
+// Every answer, including "unchanged", is signed and bound to its request.
 func TestSignMachineEventsCarriesKindTopicsAndRequestBinding(t *testing.T) {
 	provider, err := New([]Key{{ID: "events-key", PrivateKey: testKey(14)}}, "events-key", time.Hour)
 	if err != nil {

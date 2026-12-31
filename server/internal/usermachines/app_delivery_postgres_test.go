@@ -434,7 +434,7 @@ func TestAppDeliveryLimitHoldsUnderConcurrentSendsPostgres(t *testing.T) {
 		t.Fatalf("%d deliveries wait (%v); want %d", waiting, err, maxAppDeliveries)
 	}
 	// An Inbox send takes its place before the machine copies the file: refused here, nothing was copied.
-	if id, _, err := f.service.PrepareInboxAppDelivery(f.ctx, f.account, app, f.machine); !errors.Is(err, ErrAppDeliveryLimit) || id != "" {
+	if id, _, err := f.service.PrepareInboxAppDelivery(f.ctx, f.account, app, f.machine, ""); !errors.Is(err, ErrAppDeliveryLimit) || id != "" {
 		t.Fatalf("an Inbox send past the limit was given %q, %v", id, err)
 	}
 	if err := f.service.FinishAppDelivery(f.ctx, f.account, app, "delivery_last_"+f.suffix); err != nil {
@@ -442,17 +442,54 @@ func TestAppDeliveryLimitHoldsUnderConcurrentSendsPostgres(t *testing.T) {
 	}
 	f.service.fileTransferPolicy.RetentionSeconds = 604800
 	f.service.fileTransferPolicy.AutomaticMaxBatchBytes = 2000
-	id, maxBytes, err := f.service.PrepareInboxAppDelivery(f.ctx, f.account, app, f.machine)
+	id, maxBytes, err := f.service.PrepareInboxAppDelivery(f.ctx, f.account, app, f.machine, "")
 	if err != nil || maxBytes != 2000 {
 		t.Fatalf("an Inbox send up to %d bytes, %v; want the policy's Automatic bound", maxBytes, err)
 	}
+	// Asked about again while the machine copies: the same place. An id that is no send of this app is none.
+	if again, _, err := f.service.PrepareInboxAppDelivery(f.ctx, f.account, app, f.machine, id); err != nil || again != id {
+		t.Fatalf("asked again: %q, %v, want %q", again, err, id)
+	}
+	if _, _, err := f.service.PrepareInboxAppDelivery(f.ctx, f.account, app, f.machine, "delivery_made_up"); !errors.Is(err, ErrNotFound) {
+		t.Fatalf("a made-up delivery: %v", err)
+	}
+	// While the machine copies, the phone neither sees nor collects it: it has no size yet.
+	listed := func() bool {
+		t.Helper()
+		list, err := f.service.AppDeliveries(f.ctx, f.account, "app_limit_"+f.suffix)
+		if err != nil {
+			t.Fatal(err)
+		}
+		return slices.ContainsFunc(list, func(d AppDelivery) bool { return d.ID == id })
+	}
+	if _, err := f.service.CollectAppDelivery(f.ctx, f.account, "app_limit_"+f.suffix, id); !errors.Is(err, ErrNotFound) || listed() {
+		t.Fatalf("a send whose file is still being copied was collected: %v", err)
+	}
 	if err := f.service.RecordInboxAppDelivery(f.ctx, f.account, app, id, 42); err != nil {
 		t.Fatal(err)
+	}
+	if !listed() {
+		t.Fatal("a copied file is not listed for its phone")
 	}
 	var size int64
 	var lasts float64
 	if err := f.store.SQL().QueryRowContext(f.ctx, `SELECT total_bytes,extract(epoch FROM expires_at-now()) FROM paperboat.phone_deliveries WHERE id=$1`, id).Scan(&size, &lasts); err != nil || size != 42 || lasts < 600000 {
 		t.Fatalf("the recorded send: %d bytes for %v s, %v", size, lasts, err)
+	}
+	// A copy that fails after the phone asked for it was no send: nothing says it was received.
+	if err := f.service.FinishAppDelivery(f.ctx, f.account, app, id); err != nil {
+		t.Fatal(err)
+	}
+	if id, _, err = f.service.PrepareInboxAppDelivery(f.ctx, f.account, app, f.machine, ""); err != nil {
+		t.Fatal(err)
+	}
+	_, _ = f.service.CollectAppDelivery(f.ctx, f.account, "app_limit_"+f.suffix, id)
+	if err := f.service.FinishAppDelivery(f.ctx, f.account, app, id); err != nil {
+		t.Fatal(err)
+	}
+	var told int
+	if err := f.store.SQL().QueryRowContext(f.ctx, `SELECT count(*) FROM paperboat.audit_events WHERE idempotency_key LIKE '%:'||$1`, id).Scan(&told); err != nil || told != 0 {
+		t.Fatalf("a failed copy wrote %d file events (%v), want none", told, err)
 	}
 	var indexed bool
 	if err := f.store.SQL().QueryRowContext(f.ctx, `SELECT EXISTS(SELECT 1 FROM pg_indexes WHERE schemaname='paperboat' AND tablename='phone_deliveries' AND indexdef LIKE '%(user_id)')`).Scan(&indexed); err != nil || !indexed {
@@ -727,7 +764,7 @@ func TestHoldFilesPolicyCountsForPhonesPostgres(t *testing.T) {
 	if _, err := f.store.SQL().ExecContext(f.ctx, `UPDATE paperboat.workspace_policies SET source=$2 WHERE team_id=$1`, f.teamOne, `{"hold_files":"own","rules":[]}`); err != nil {
 		t.Fatal(err)
 	}
-	if _, _, err := f.service.PrepareInboxAppDelivery(f.ctx, mate, app, f.machine); !errors.Is(err, teaminbox.ErrHoldRefused) {
+	if _, _, err := f.service.PrepareInboxAppDelivery(f.ctx, mate, app, f.machine, ""); !errors.Is(err, teaminbox.ErrHoldRefused) {
 		t.Errorf("hold on a team machine = %v, want ErrHoldRefused", err)
 	}
 	if list, err := f.service.AppDeliveries(f.ctx, mate, session); err != nil || len(list) != 0 {

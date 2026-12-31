@@ -383,9 +383,8 @@ func (s *Service) ConnectTerminalSession(ctx context.Context, userID, sourceMach
 		return ConnectionDescriptor{}, errors.New("user-machine credential issuer is unavailable")
 	}
 	// This descriptor is only for native clients (pb, the app): their streams run peer to peer or over a relay, so it
-	// needs no edge route (as tsnet dials a peer in process, ~/ref/tailscale/tsnet/tsnet.go Server.Dial). The attach
-	// starts the shell itself (create-or-get); a pending create is settled when the host reports the session
-	// (RecordTerminalStates), not here, so a client that never attaches leaves it for the worker.
+	// needs no edge route. The attach starts the shell itself (create-or-get); a pending create is settled when the
+	// host reports the session (RecordTerminalStates), not here, so a client that never attaches leaves it for the worker.
 	input := access.CredentialInput{UserID: userID, MachineID: row.ID, EnvironmentID: row.EnvironmentID, SourceMachineID: sourceMachineID, CLIClientSessionID: cliClientSessionID, ExpiresAt: expires}
 	accessSessionID := newID("session")
 	input.AccessSessionID = accessSessionID

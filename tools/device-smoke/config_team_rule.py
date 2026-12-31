@@ -144,7 +144,7 @@ def main():
             if item.get('external_ref') in ours:
                 attempt('repository', lambda item=item: api_token_request('/v1/config-repositories/' + item['id'], 'DELETE'))
         if device:
-            # shortcut: the emptied directories stay in the device's runtime directory, remove them if they pile up.
+            # The emptied directories stay in the device's runtime directory, remove them if they pile up.
             for path in written:
                 path.unlink()
         else:

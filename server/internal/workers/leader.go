@@ -31,9 +31,6 @@ const workerLeaderLockKey int64 = 0x7062776c // "pbwl"
 // instance's term; a standby retries every Retry (jittered). Overlap is bounded by Check plus the
 // heartbeat timeout, and every worker also claims its rows (SKIP LOCKED, leases), so a short overlap
 // never doubles work.
-// Prior art: Teleport lib/backend/lock.go:63-194 RunWhileLocked (lease refreshed at TTL/2, retry
-// interval, context cancelled on loss), used by lib/auth/connector_monitor.go:141. Headscale runs one
-// instance only.
 type PostgresLeader struct {
 	// DB is the direct pool (db.DB.Direct): the lock lives on one pinned connection.
 	DB                *pgxpool.Pool
@@ -130,8 +127,7 @@ func (l *PostgresLeader) hold(conn *pgxpool.Conn) (<-chan struct{}, func(), erro
 
 // discard releases the lock and closes the physical connection instead of returning it to the pool, so a
 // session advisory lock can never stay behind on a pooled connection. (Returning the connection to the pool, or
-// driver.ErrBadConn from Conn.Raw, does not discard it: on 2026-10-23 the released lock stayed held by the draining
-// server's pool and no instance ran workers until the backend was terminated.) Unlocking is best effort: if the
+// driver.ErrBadConn from Conn.Raw, does not discard it.) Unlocking is best effort: if the
 // connection is already dead, PostgreSQL dropped the lock with the backend.
 func discard(conn *pgxpool.Conn) {
 	ctx, cancel := context.WithTimeout(context.Background(), leaderStatementTimeout)

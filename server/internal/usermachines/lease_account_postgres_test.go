@@ -8,7 +8,7 @@ import (
 	"github.com/pinksaucepasta/paperboat/server/internal/machineaddress"
 )
 
-// A team machine's viewers each get their own local address on first sight (PLAN 3b "Multi-account hosts"): the
+// A team machine's viewers each get their own local address on first sight: the
 // owner's lease comes from pairing and the team admin's from the first list that shows it to them as an approved
 // machine; both are slot 257 (127.100.1.1) of their own account, and a second list adds nothing.
 func TestTeamViewerGetsItsOwnLeaseOnFirstSightOnPostgres(t *testing.T) {

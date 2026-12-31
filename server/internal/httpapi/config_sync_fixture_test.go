@@ -29,17 +29,17 @@ import (
 // Two synthetic PB accounts use one explicitly authorized provider principal.
 // Only credential provisioning is a fixture: identity/repository discovery and
 // directional access issuance call GitHub through its production client/service.
-func task44ConfigProvider(t *testing.T, ctx context.Context, store *db.DB, cfg config.Config, assignments *controlplane.ConfigAssignmentService, actors ...string) *github.Service {
+func collaborationConfigProvider(t *testing.T, ctx context.Context, store *db.DB, cfg config.Config, assignments *controlplane.ConfigAssignmentService, actors ...string) *github.Service {
 	t.Helper()
-	token := os.Getenv("PAPERBOAT_TASK44_GITHUB_TOKEN")
-	external := os.Getenv("PAPERBOAT_TASK44_GITHUB_REPOSITORY_ID")
+	token := os.Getenv("PAPERBOAT_TEST_COLLABORATION_GITHUB_TOKEN")
+	external := os.Getenv("PAPERBOAT_TEST_COLLABORATION_GITHUB_REPOSITORY_ID")
 	if token == "" || external == "" {
 		t.Fatal("real private config repository and provider credential are required")
 	}
 	if _, err := strconv.ParseInt(external, 10, 64); err != nil {
 		t.Fatal("numeric GitHub repository ID required")
 	}
-	cfg.Secrets.EncryptionKey = "task44-isolated-encryption-key"
+	cfg.Secrets.EncryptionKey = "collaboration-isolated-encryption-key"
 	client := github.HTTPClient{BaseURL: "https://api.github.com", Client: &http.Client{Timeout: 15 * time.Second}}
 	user, err := client.CurrentUser(ctx, token)
 	if err != nil || user.Login == "" {
@@ -70,15 +70,15 @@ func task44ConfigProvider(t *testing.T, ctx context.Context, store *db.DB, cfg c
 	return service
 }
 
-func task44QualifyConfigWorker(t *testing.T, ctx context.Context, store *db.DB, cfg config.Config, signer *mint.Provider, enrollment *controlplane.EnrollmentService, assignments *controlplane.ConfigAssignmentService, provider *github.Service, member, machine, environment, repository string, action func(string, string, map[string]string)) {
+func collaborationQualifyConfigWorker(t *testing.T, ctx context.Context, store *db.DB, cfg config.Config, signer *mint.Provider, enrollment *controlplane.EnrollmentService, assignments *controlplane.ConfigAssignmentService, provider *github.Service, member, machine, environment, repository string, action func(string, string, map[string]string)) {
 	t.Helper()
 	writer := audit.NewWriter(store)
-	const issuer = "https://task44.invalid"
-	const encryptionKey = "task44-isolated-encryption-key"
+	const issuer = "https://collaboration.invalid"
+	const encryptionKey = "collaboration-isolated-encryption-key"
 	// Preserve production scheduling policy; explicit stop/start drives each
 	// approved assignment transition without a synthetic synchronization loop.
 	policy := cfg.ConfigSync
-	policy.WarningRevision = "task44"
+	policy.WarningRevision = "collaboration"
 	credentials := controlplane.NewConfigCredentialService(store, signer, issuer, encryptionKey)
 	credentials.SetWarningRevision(policy.WarningRevision)
 	leases := controlplane.NewConfigLeaseService(store, writer)
@@ -102,7 +102,7 @@ func task44QualifyConfigWorker(t *testing.T, ctx context.Context, store *db.DB, 
 	mux.HandleFunc("POST /v1/config/conflict-resolutions/acknowledge", configConflictAcknowledge(conflicts))
 	endpoint := httptest.NewTLSServer(mux)
 	defer endpoint.Close()
-	grant, err := enrollment.Issue(ctx, member, "task44-config-enrollment", environment, 5*time.Minute)
+	grant, err := enrollment.Issue(ctx, member, "collaboration-config-enrollment", environment, 5*time.Minute)
 	if err != nil {
 		t.Fatal("member config enrollment failed")
 	}
@@ -115,16 +115,16 @@ func task44QualifyConfigWorker(t *testing.T, ctx context.Context, store *db.DB, 
 	if err != nil || identity.MachineID != machine {
 		t.Fatal("member config identity binding failed")
 	}
-	start := map[string]string{"config_endpoint": endpoint.URL, "config_ca_pem": string(pem.EncodeToMemory(&pem.Block{Type: "CERTIFICATE", Bytes: endpoint.Certificate().Raw})), "config_environment_id": environment, "config_machine_id": machine, "config_identity_token": identity.Credential, "config_proof_private_key_base64": base64.RawURLEncoding.EncodeToString(private), "config_proof_helper_id": identity.HelperID, "config_installation_generation": "1", "config_home_relative_path": "task44-config.txt"}
-	if binary := os.Getenv("PAPERBOAT_TASK44_CHEZMOI_BIN"); binary != "" {
+	start := map[string]string{"config_endpoint": endpoint.URL, "config_ca_pem": string(pem.EncodeToMemory(&pem.Block{Type: "CERTIFICATE", Bytes: endpoint.Certificate().Raw})), "config_environment_id": environment, "config_machine_id": machine, "config_identity_token": identity.Credential, "config_proof_private_key_base64": base64.RawURLEncoding.EncodeToString(private), "config_proof_helper_id": identity.HelperID, "config_installation_generation": "1", "config_home_relative_path": "collaboration-config.txt"}
+	if binary := os.Getenv("PAPERBOAT_TEST_COLLABORATION_CHEZMOI_BIN"); binary != "" {
 		start["chezmoi_binary"] = binary
 	}
-	assignment, err := assignments.ConfigureProjection(ctx, member, machine, repository, "", controlplane.ConfigModePullOnly, false, "task44", 0, nil, nil, strings.Repeat("a", 64), controlplane.ConfigSourceMachine)
+	assignment, err := assignments.ConfigureProjection(ctx, member, machine, repository, "", controlplane.ConfigModePullOnly, false, "collaboration", 0, nil, nil, strings.Repeat("a", 64), controlplane.ConfigSourceMachine)
 	if err != nil {
 		t.Fatal("fixture file projection approval failed")
 	}
 	if assignment.ConsentState == "pending" {
-		assignment, err = assignments.AcceptConsent(ctx, member, machine, "task44", assignment.Version)
+		assignment, err = assignments.AcceptConsent(ctx, member, machine, "collaboration", assignment.Version)
 		if err != nil {
 			t.Fatal("member config consent failed")
 		}
@@ -163,7 +163,7 @@ func task44QualifyConfigWorker(t *testing.T, ctx context.Context, store *db.DB, 
 	reviewed := waitStatus("review", func(item controlplane.ConfigAccountEnvironment) bool {
 		return len(item.Review) > 0 && item.RemoteRevision != "" && item.LastAppliedRevision == ""
 	})
-	action("config-before-approval-absent", "config_expect_absent", map[string]string{"config_home_relative_path": "task44-config.txt"})
+	action("config-before-approval-absent", "config_expect_absent", map[string]string{"config_home_relative_path": "collaboration-config.txt"})
 	action("config-review-stop", "config_stop", map[string]string{"expected_error": "review_required"})
 	assignment, err = assignments.Assignment(ctx, member, machine)
 	if err != nil {
@@ -177,18 +177,18 @@ func task44QualifyConfigWorker(t *testing.T, ctx context.Context, store *db.DB, 
 	waitStatus("approved pull", func(item controlplane.ConfigAccountEnvironment) bool {
 		return item.LastAppliedRevision == reviewed.RemoteRevision
 	})
-	action("config-pull-bytes", "config_expect", map[string]string{"config_home_relative_path": "task44-config.txt", "content": "task44-config-initial\n"})
+	action("config-pull-bytes", "config_expect", map[string]string{"config_home_relative_path": "collaboration-config.txt", "content": "collaboration-config-initial\n"})
 	action("config-pull-stop", "config_stop", nil)
 	assignment, err = assignments.Assignment(ctx, member, machine)
 	if err != nil {
 		t.Fatal(err)
 	}
-	assignment, err = assignments.ConfigureProjection(ctx, member, machine, "", repository, controlplane.ConfigModePushOnly, false, "task44", assignment.Version, nil, nil, strings.Repeat("b", 64), controlplane.ConfigSourceMachine)
+	assignment, err = assignments.ConfigureProjection(ctx, member, machine, "", repository, controlplane.ConfigModePushOnly, false, "collaboration", assignment.Version, nil, nil, strings.Repeat("b", 64), controlplane.ConfigSourceMachine)
 	if err != nil {
 		t.Fatal("explicit personal pull/push assignment failed")
 	}
 	if assignment.ConsentState == "pending" {
-		assignment, err = assignments.AcceptConsent(ctx, member, machine, "task44", assignment.Version)
+		assignment, err = assignments.AcceptConsent(ctx, member, machine, "collaboration", assignment.Version)
 		if err != nil {
 			t.Fatal("personal config consent failed")
 		}
@@ -197,7 +197,7 @@ func task44QualifyConfigWorker(t *testing.T, ctx context.Context, store *db.DB, 
 	waitStatus("personal push baseline", func(item controlplane.ConfigAccountEnvironment) bool {
 		return item.Mode == controlplane.ConfigModePushOnly && item.State == "healthy"
 	})
-	action("config-personal-edit", "config_edit", map[string]string{"config_home_relative_path": "task44-config.txt", "content": "task44-config-updated\n"})
+	action("config-personal-edit", "config_edit", map[string]string{"config_home_relative_path": "collaboration-config.txt", "content": "collaboration-config-updated\n"})
 	// The production bounded shutdown flush publishes this intentional edit
 	// without shortening the normal minimum push interval.
 	action("config-push-stop", "config_stop", nil)
@@ -207,6 +207,6 @@ func task44QualifyConfigWorker(t *testing.T, ctx context.Context, store *db.DB, 
 	if len(published.LastPublishedRevision) != 40 {
 		t.Fatal("publication did not report a real Git revision")
 	}
-	t.Logf("Task44 provider published revision %s", published.LastPublishedRevision)
+	t.Logf("Collaboration provider published revision %s", published.LastPublishedRevision)
 	t.Log("real provider discovery and directional access -> review/approve/apply -> explicit personal Git publication; same member helper, signed status")
 }

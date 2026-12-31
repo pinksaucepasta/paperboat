@@ -10,8 +10,8 @@ import (
 	"github.com/pinksaucepasta/paperboat/shared/connectorprotocol"
 )
 
-func task24RouteGateway(t *testing.T, ctx context.Context, server *datacarrier.Server, httpDecision connectorprotocol.IngressDecision, refreshFixture ...bool) (*Policy, *DataCarrierRouteRegistry) {
-	return task30RouteGatewayWithAuthority(t, ctx, server, httpDecision, func(_ context.Context, current route.RouteRule) (connectorprotocol.IngressDecision, error) {
+func httpRouteGateway(t *testing.T, ctx context.Context, server *datacarrier.Server, httpDecision connectorprotocol.IngressDecision, refreshFixture ...bool) (*Policy, *DataCarrierRouteRegistry) {
+	return gatewayRouteWithAuthority(t, ctx, server, httpDecision, func(_ context.Context, current route.RouteRule) (connectorprotocol.IngressDecision, error) {
 		if current.RouteID != httpDecision.Binding.RouteID {
 			return connectorprotocol.IngressDecision{}, connectorprotocol.ErrIngressDenied
 		}
@@ -24,11 +24,11 @@ func task24RouteGateway(t *testing.T, ctx context.Context, server *datacarrier.S
 	})
 }
 
-// task30RouteGatewayWithAuthority builds the same test gateway as Task 24 but
-// leaves the current public HTTP decision to the caller. The Task 35c edge
+// gatewayRouteWithAuthority builds the same test gateway as the HTTP interop test but
+// leaves the current public HTTP decision to the caller. The cluster edge
 // process uses this hook to read the authority fixture for every ingress;
-// Task 30's existing fixture-refresh behavior remains in task24RouteGateway.
-func task30RouteGatewayWithAuthority(t *testing.T, ctx context.Context, server *datacarrier.Server, httpDecision connectorprotocol.IngressDecision, authority func(context.Context, route.RouteRule) (connectorprotocol.IngressDecision, error)) (*Policy, *DataCarrierRouteRegistry) {
+// httpRouteGateway keeps refreshing its fixture decisions itself.
+func gatewayRouteWithAuthority(t *testing.T, ctx context.Context, server *datacarrier.Server, httpDecision connectorprotocol.IngressDecision, authority func(context.Context, route.RouteRule) (connectorprotocol.IngressDecision, error)) (*Policy, *DataCarrierRouteRegistry) {
 	rule := replicaRule()
 	rule.AccountID = httpDecision.Binding.AccountID
 	rule.HostID = httpDecision.Binding.HostID
@@ -40,7 +40,7 @@ func task30RouteGatewayWithAuthority(t *testing.T, ctx context.Context, server *
 	rule.ID = httpDecision.Binding.RouteID
 	rule.RouteID = httpDecision.Binding.RouteID
 	rule.RouteGeneration = 1
-	rule.AssignmentID = "assignment_task24"
+	rule.AssignmentID = "assignment_http"
 	rule.AssignmentGeneration = httpDecision.AssignmentGeneration
 	if rule.AssignmentGeneration == 0 {
 		rule.AssignmentGeneration = 1
@@ -59,16 +59,16 @@ func task30RouteGatewayWithAuthority(t *testing.T, ctx context.Context, server *
 	rule.Node = httpDecision.EdgeNodeID
 	rule.EdgeProcessEpoch = httpDecision.EdgeProcessEpoch
 	rule.ConfigContentHash = "sha256:0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef"
-	registry, err := NewDataCarrierRouteRegistry(DataCarrierRouteRegistryConfig{Usage: task24Usage{}, IngressAuthority: authority})
+	registry, err := NewDataCarrierRouteRegistry(DataCarrierRouteRegistryConfig{Usage: httpUsage{}, IngressAuthority: authority})
 	if err != nil {
 		t.Fatal(err)
 	}
 	t.Cleanup(func() { registry.Close() })
-	state := replicaState(rule, httpDecision.ConfigGeneration, rule.AssignmentID, "task24-edge", time.Millisecond, 4)
+	state := replicaState(rule, httpDecision.ConfigGeneration, rule.AssignmentID, "http-edge", time.Millisecond, 4)
 	state.RouteIDs = []string{rule.RouteID, "route_tcp"}
 	state.HealthyRoutes = []string{rule.RouteID, "route_tcp"}
 	state.RouteBindings = []ReplicaRouteBinding{{RouteID: rule.RouteID, AssignmentID: rule.AssignmentID, AssignmentGeneration: rule.AssignmentGeneration, RouteGeneration: 1, ConfigContentHash: rule.ConfigContentHash}, {RouteID: "route_tcp", AssignmentID: rule.AssignmentID, AssignmentGeneration: rule.AssignmentGeneration, RouteGeneration: 1, ConfigContentHash: rule.ConfigContentHash}}
-	if err := registry.AttachReplica(server, "task24-key", "task24-thumb", state); err != nil {
+	if err := registry.AttachReplica(server, "http-key", "http-thumb", state); err != nil {
 		t.Fatal(err)
 	}
 	transport, err := NewDataCarrierRouteTransport(DataCarrierRouteTransportConfig{Registry: registry, StreamOpenTimeout: 2 * time.Second})
@@ -79,7 +79,7 @@ func task30RouteGatewayWithAuthority(t *testing.T, ctx context.Context, server *
 	if err := routes.ApplyGeneration(ctx, 1, []route.RouteRule{rule}, func(context.Context, []route.RouteRule) error { return nil }, 0); err != nil {
 		t.Fatal(err)
 	}
-	gateway, err := NewGatewayWithTransports(Config{TunnelBaseDomain: "tunnels.example.test", RuntimeBaseDomain: "runtime.example.test", MaxHeaderBytes: 4096, MaxBodyBytes: 4096, Routes: routes, RequestID: func() string { return "task24-request" }}, "127.0.0.1:1", transport)
+	gateway, err := NewGatewayWithTransports(Config{TunnelBaseDomain: "tunnels.example.test", RuntimeBaseDomain: "runtime.example.test", MaxHeaderBytes: 4096, MaxBodyBytes: 4096, Routes: routes, RequestID: func() string { return "http-request" }}, "127.0.0.1:1", transport)
 	if err != nil {
 		t.Fatal(err)
 	}

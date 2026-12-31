@@ -18,7 +18,7 @@ import (
 // the visitor, this one still serves it. A name that did not move is served here whoever else holds it.
 func TestSharedTLSNewVisitorOfMovedNameGoesToItsNewEdge(t *testing.T) {
 	match, _ := browserTestMatch()
-	clientTLS, serverTLS, _, _, _ := task24Certificates(t, match.Host)
+	clientTLS, serverTLS, _, _, _ := httpCertificates(t, match.Host)
 	clientTLS.ServerName = match.Host
 	for name, test := range map[string]struct {
 		moved, held, fails bool

@@ -28,13 +28,10 @@ func (e *RecipeFullError) Error() string { return "recipe " + e.Name + " has rea
 // install only adds new machines, and a session bound to a machine sets up only that machine.
 var ErrRecipeMachineExists = errors.New("a recipe session sets up only a new machine or its own")
 
-// refuseRecipeAdoptionTx refuses a recipe session that sets up an existing machine (found by its public
-// identity key) unless the session is already bound to that machine (a retry in the same session). The public
-// key is not a secret (GET /v1/machines/{id} shows it) and the root check of a recipe install runs only on the
-// client, so without this a signed-in user, their unprivileged daemon or any holder of a recipe token could
-// make another machine of the account (even one of the same recipe) the machine of their session or recipe.
-// The server only limits recipe sessions to new machines (and a bound session to its own); it is not machine
-// consent: a removed machine can still be set up again as a new one.
+// refuseRecipeAdoptionTx refuses a recipe session that sets up an existing machine (found by public identity key) unless
+// it is already bound to it. The key is not secret and the recipe install's root check runs only on the client, so
+// otherwise any signed-in user or recipe token holder could take over another machine of the account. A removed machine
+// can still be set up again as a new one.
 func refuseRecipeAdoptionTx(ctx context.Context, tx *db.Tx, machineID string) error {
 	recipeID, ok := auth.RecipeFromContext(ctx)
 	if !ok {
@@ -65,8 +62,8 @@ func refuseRecipeNewMachineTx(ctx context.Context) error {
 	return nil
 }
 
-// attachRecipeMachineTx makes a machine set up by a recipe session the recipe's (PLAN F26 section
-// 6), in the setup transaction: counted against max_machines, shared into a team recipe's team,
+// attachRecipeMachineTx makes a machine set up by a recipe session the recipe's, in the setup transaction:
+// counted against max_machines, shared into a team recipe's team,
 // tagged with the recipe's tags, given its machine_lifetime deadline, and bound to the session so
 // the reach never limits the machine's own pb. The machine itself publishes the recipe's services.
 func attachRecipeMachineTx(ctx context.Context, tx *db.Tx, account, machineID, session string) error {

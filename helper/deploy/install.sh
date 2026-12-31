@@ -19,7 +19,7 @@
 #   PAPERBOAT_TELEMETRY  off: pbh sends Paperboat no reports of its own errors, from its first command on
 #
 # Exit codes: 0 done, 1 a step failed (the message says which and what to do), 2 bad option or input,
-# 130 interrupted. House style: see cli/tools/install.sh.
+# 130 interrupted.
 
 set -eu
 
@@ -50,7 +50,7 @@ check_host() {
     aarch64|arm64) package_arch=arm64 ;;
     *) fail "Unsupported self-host architecture." ;;
   esac
-  # A missing download tool is an error that says what to install (Tailscale scripts/installer.sh 399-407).
+  # A missing download tool is an error that says what to install.
   command -v curl >/dev/null 2>&1 || fail "curl is missing. Install curl and run the installer again."
   for tool in tar sha256sum install systemctl timeout; do
     command -v "$tool" >/dev/null 2>&1 || fail "Required tool unavailable: $tool"
@@ -101,7 +101,7 @@ run_setup() {
   $elevate "$lib/pbh" setup "$@" < /dev/tty
 }
 
-# Root helper found like NetBird's installer (release_files/install.sh 25-30): sudo, else doas, unless already root.
+# Root helper: sudo, else doas, unless already root.
 find_elevate() {
   elevate=
   [ "$(id -u)" -ne 0 ] || return 0
@@ -161,8 +161,7 @@ resolve_version() {
   release_url="https://github.com/$repository/releases/download/$tag"
 }
 
-# A missing ssh-keygen is installed with the system package manager, as NetBird and Tailscale install gnupg
-# (NetBird add_apt_repo, Tailscale scripts/installer.sh 545-548); verification is never skipped.
+# A missing ssh-keygen is installed with the system package manager; verification is never skipped.
 install_ssh_keygen() {
   say "Installing OpenSSH to check the release"
   if command -v apt-get >/dev/null 2>&1; then

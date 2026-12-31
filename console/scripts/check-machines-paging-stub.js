@@ -92,7 +92,7 @@
       })
     }
     if (url.pathname !== "/api/v1/machines") return realFetch(input, init)
-    // The cursor contract (PQ-04 C1): state and q filter on the server, total counts them.
+    // The cursor contract: state and q filter on the server, total counts them.
     const state = url.searchParams.get("state")
     const q = (url.searchParams.get("q") ?? "").toLowerCase()
     const offset = Number(url.searchParams.get("cursor") ?? 0)

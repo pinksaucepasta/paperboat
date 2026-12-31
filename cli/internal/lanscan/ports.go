@@ -70,7 +70,8 @@ func SweepPorts(ctx context.Context, dial func(context.Context, string, string) 
 	todo := ports
 	for try := 1; len(todo) > 0 && ctx.Err() == nil; try++ {
 		lost, dropped := s.pass(ctx, todo, try > 1)
-		if tempo.Mean == 0 || try > 1 && !dropped || try == sweepTries {
+		// While asking again still gets answers, the silence of the others proves nothing yet.
+		if tempo.Mean == 0 || try > 1 && !dropped && len(lost) == len(todo) || try == sweepTries {
 			break
 		}
 		todo = lost

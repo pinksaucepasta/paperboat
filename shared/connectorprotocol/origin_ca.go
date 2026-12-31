@@ -25,8 +25,8 @@ const MaximumOriginCABytes = 16 << 10
 // ErrOriginCAInvalid means the route CA is not a bounded PEM list of CA certificates.
 var ErrOriginCAInvalid = errors.New("the origin CA must be PEM CA certificates (at most 8, 16 KiB)")
 
-// ValidateOriginCA accepts what cloudflared's caPool accepts (tlsconfig/origin_ca.go), bounded: one to
-// eight PEM CERTIFICATE blocks, each a CA, and nothing else (no keys, no trailing text).
+// ValidateOriginCA accepts one to eight PEM CERTIFICATE blocks, each a CA, and nothing else (no keys, no
+// trailing text).
 func ValidateOriginCA(value string) error {
 	if value == "" || len(value) > MaximumOriginCABytes {
 		return ErrOriginCAInvalid

@@ -25,11 +25,9 @@ var (
 	ErrDurableAdmissionExpired  = errors.New("durable carrier admission is expired")
 )
 
-// DurableAdmission is the public, server-issued binding used to admit a
-// connector carrier. It is deliberately separate from ExpectedAdmission:
-// temporary tunnels are ephemeral owner leases, while one durable connector identity
-// may serve many tunnel routes. No bearer, private key, or credential secret
-// is represented here.
+// DurableAdmission is the public, server-issued binding used to admit a connector carrier. Unlike
+// ExpectedAdmission (a temporary tunnel's lease), one connector identity may serve many tunnel routes.
+// It holds no credential or private key.
 type DurableAdmission struct {
 	Identity                  Identity
 	EdgeNodeID                string
@@ -118,8 +116,8 @@ type DurableAdmissionRegistry struct {
 	mu     sync.RWMutex
 	closed bool
 	byID   map[string]durableAdmissionEntry
-	// changed is closed (and replaced) by every Replace, so a carrier waiting to learn whether it
-	// serves routes (an agent's runtime carrier, PLAN 3a) hears of new admissions at once.
+	// changed is closed (and replaced) by every Replace, so a carrier waiting to learn whether it serves
+	// routes hears of new admissions at once.
 	changed chan struct{}
 }
 
@@ -357,10 +355,8 @@ func (r *DurableAdmissionRegistry) ForIdentity(identity Identity, now time.Time)
 	return result
 }
 
-// MachineBinding returns the verifier material captured with the exact
-// connector identity. The values are public-key metadata only and are used to
-// keep an attached route registry from selecting an older same-identity
-// carrier during credential/key replacement.
+// MachineBinding returns the public key material captured with the connector identity, so a route registry
+// does not pick an older same-identity carrier during a key replacement.
 func (r *DurableAdmissionRegistry) MachineBinding(identity Identity, now time.Time) (string, string, bool) {
 	if r == nil || identity.Validate() != nil {
 		return "", "", false
@@ -536,11 +532,9 @@ func AnyAuthorizer(authorizers ...Authorizer) Authorizer {
 
 var _ Authorizer = (*DurableAdmissionRegistry)(nil)
 
-// assignmentFenceKey scopes the assignment-generation fence to one assignment of a route: a replay
-// of an older generation of that assignment is refused, while a different assignment of the same
-// route (a tunnel moving from its connector onto the agent's runtime carrier, whose engine
-// assignment counts its own generations) is not compared with it (prod 2026-10-26: every
-// reconcile failed on an edge that held the connector assignment as last-known-good).
+// assignmentFenceKey scopes the generation fence to one assignment of a route: an older generation of that
+// assignment is refused as a replay. Another assignment of the same route (a tunnel moving onto the
+// runtime carrier) counts its own generations and is not compared.
 func assignmentFenceKey(a DurableAdmission) string {
 	return a.Identity.AccountID + "\x00" + a.Identity.HostID + "\x00" + a.RouteID + "\x00" + a.AssignmentID
 }

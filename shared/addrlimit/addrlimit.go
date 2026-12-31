@@ -124,9 +124,7 @@ func (l *Limiter) Admit(address string, upgrade bool) (release func(), ok bool) 
 			shard.sweep(now)
 		}
 		if len(shard.keys) >= l.shardKeys {
-			// shortcut: a flood from over 1M addresses is past what per-address limits can stop; new
-			// addresses pass untracked until idle ones expire (provider scrubbing and nftables still apply).
-			return func() {}, true
+			shard.evict()
 		}
 		state = &addrState{}
 		shard.keys[key] = state
@@ -160,6 +158,25 @@ func (l *Limiter) Admit(address string, upgrade bool) (release func(), ok bool) 
 			shard.mu.Unlock()
 		})
 	}, true
+}
+
+// evict makes room for a new address in a full shard, so that every address stays limited: of a few (map order is random)
+// the one quiet the longest goes, one with nothing in flight first. A busy address of a flood from more than 1M is all but
+// never that one.
+func (s *addrShard) evict() {
+	var victim string
+	var oldest *addrState
+	seen := 0
+	for key, state := range s.keys {
+		if oldest == nil || state.active == 0 && oldest.active > 0 ||
+			(state.active == 0) == (oldest.active == 0) && state.last.Before(oldest.last) {
+			victim, oldest = key, state
+		}
+		if seen++; seen == 8 {
+			break
+		}
+	}
+	delete(s.keys, victim)
 }
 
 func (s *addrShard) sweep(now time.Time) {

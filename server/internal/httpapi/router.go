@@ -82,8 +82,7 @@ type ReadinessChecker interface {
 }
 
 // ErrNotReady marks a readiness answer that is expected, not a failure: the server is warming up or draining.
-// The probe gets its 503 and nothing is reported (2026-11-12: the warm-up's readyz 503s were captured as three
-// http_health support reports and the deploy gate refused the release).
+// The probe gets its 503 and nothing is reported.
 var ErrNotReady = errors.New("server is not ready")
 
 type Options struct {
@@ -970,7 +969,7 @@ func metrics(diagnostics *controlplane.DiagnosticsService, typed, routes *shared
 			writeError(w, r, http.StatusForbidden, "forbidden", "Metrics are available only from localhost.")
 			return
 		}
-		legacy := serverdiagnostics.MetricsSnapshot()
+		values := serverdiagnostics.MetricsSnapshot()
 		if diagnostics != nil {
 			durable, err := diagnostics.Metrics(r.Context())
 			if err != nil {
@@ -978,11 +977,11 @@ func metrics(diagnostics *controlplane.DiagnosticsService, typed, routes *shared
 				return
 			}
 			for key, value := range durable {
-				legacy[key] = value
+				values[key] = value
 			}
 		}
-		result := make(map[string]any, len(legacy)+1)
-		for key, value := range legacy {
+		result := make(map[string]any, len(values)+1)
+		for key, value := range values {
 			result[key] = value
 		}
 		if typed != nil {
@@ -1220,7 +1219,7 @@ func routePattern(r *http.Request, routes *http.ServeMux) string {
 	return pattern
 }
 
-// accessLogWithHealth is accessLog that also counts each request towards its route's health.
+// accessLogWithHealth logs each request and counts it towards its route's health.
 func accessLogWithHealth(logger *slog.Logger, routes *http.ServeMux, health *routeHealth, next http.Handler) http.Handler {
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		start := time.Now()
@@ -1275,9 +1274,8 @@ func accessLogWithHealth(logger *slog.Logger, routes *http.ServeMux, health *rou
 // slowRequest is the duration past which an answered request is logged like a failed one.
 const slowRequest = time.Second
 
-// accessLogLevel keeps failed and slow requests at Info; the rest, about 99% of them, is Debug, which production does not
-// write (PAPERBOAT_LOG_LEVEL). As coder (coderd/httpmw/loggermw), netbird (management/server/telemetry/http_api_metrics.go)
-// and tailscale (tsweb QuietLoggingIfSuccessful) do. A stream or long poll is held open on purpose, so it is never slow.
+// accessLogLevel keeps failed and slow requests at Info; the rest, about 99% of them, is Debug, which production does
+// not write (PAPERBOAT_LOG_LEVEL). A stream or long poll is held open on purpose, so it is never slow.
 func accessLogLevel(status int, elapsed time.Duration, streaming bool) slog.Level {
 	if status >= http.StatusBadRequest || elapsed > slowRequest && !streaming {
 		return slog.LevelInfo

@@ -623,8 +623,8 @@ func (s *Server) ActiveStreams() int {
 	return int(active)
 }
 
-// maximumHostDrain bounds one host goaway: a carrier that is still open after it is in service
-// again (audit T10: a shared carrier the agent kept using must not stay drained).
+// maximumHostDrain bounds one host goaway: a carrier still open after it is in service again, because a
+// shared carrier the agent keeps using must not stay drained.
 const maximumHostDrain = 30 * time.Second
 
 // Draining is closed when the host sends a goaway: until DrainUntil the carrier opens no new

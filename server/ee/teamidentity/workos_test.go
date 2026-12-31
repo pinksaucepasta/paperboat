@@ -44,9 +44,9 @@ func TestWorkOSRefusalKeepsAPrintableReason(t *testing.T) {
 	}
 }
 
-// A team whose organization exists in WorkOS but whose id was never stored (lost write, restored
-// database) got "create organization failed (HTTP 400)" forever (E2E 2026-12-08 G-39: WorkOS answered
-// external_id_already_used). Creation adopts the organization whose external_id is exactly the team id.
+// A team's organization can exist in WorkOS while its id was never stored (lost write, restored
+// database); creating it again answers external_id_already_used. Creation adopts the organization
+// whose external_id is exactly the team id.
 func TestCreateOrganizationAdoptsExactExternalID(t *testing.T) {
 	cases := []struct {
 		name       string

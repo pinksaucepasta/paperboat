@@ -109,7 +109,7 @@ func (r *SQLResolver) resolveTunnel(ctx context.Context, lookup Lookup, now time
 	}, nil
 }
 
-// resolvePrivateTunnelSQL reads a private tunnel route served on the endpoint engine (PLAN 3a): the
+// resolvePrivateTunnelSQL reads a private tunnel route served on the endpoint engine: the
 // "connector" and session are the agent's runtime carrier on that edge, as the edge's stream carries.
 const resolvePrivateTunnelSQL = `
 SELECT t.account_id, t.id, r.id, (ra.admission->'binding'->>'connector_id'), ra.session_id,

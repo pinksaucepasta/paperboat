@@ -400,17 +400,16 @@ func platformRetryError(code string) error {
 	}
 }
 
-// Revoke performs durable local/edge/authority revocation through the same
-// coordinator path as user certificates, then terminally disables the target
-// so a background renewal cannot resurrect it.
 // platformTargetAlreadyReady is true when the target row already records this certificate as ready: the worker
-// reconciles every tick, and rewriting an unchanged row was most of the table's writes.
+// reconciles every tick and must not rewrite an unchanged row.
 func platformTargetAlreadyReady(target tunnelcert.PlatformCertificateTarget, certificate tunnelcert.StoredCertificate) bool {
 	return target.CertificateState == "ready" && target.CertificateReference == certificate.CertificateReference &&
 		target.CertificateExpiresAt.Equal(certificate.ExpiresAt) && target.CertificateFailureCode == "" &&
 		target.RetryCount == 0 && target.NextRetryAt.IsZero()
 }
 
+// Revoke revokes through the coordinator path of user certificates, then disables the target so that a background
+// renewal cannot bring it back.
 func (w *PlatformCertificateWorker) Revoke(ctx context.Context, targetID, reason string) error {
 	if w == nil || w.store == nil || w.coordinator == nil || !validPlatformTargetID(targetID) {
 		return ErrInvalidInput

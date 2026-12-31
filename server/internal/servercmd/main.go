@@ -93,7 +93,7 @@ func run(args []string, stdout, stderr io.Writer) error {
 
 const adminUsage = "usage: paperboat-server admin mint-key withdraw [flags] | admin operator-setup-token [-config path] | admin link [-email address] [-reset-second-factor] [-config path] | admin machine-code -parts PARTS [-command] [-config path]"
 
-// runAdminWithdrawMintKey takes a mint signing key out of service on every running server (F21-08).
+// runAdminWithdrawMintKey takes a mint signing key out of service on every running server.
 func runAdminWithdrawMintKey(args []string, stdout, stderr io.Writer) error {
 	fs := flag.NewFlagSet("admin mint-key withdraw", flag.ContinueOnError)
 	fs.SetOutput(stderr)

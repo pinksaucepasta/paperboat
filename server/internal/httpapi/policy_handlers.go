@@ -10,7 +10,7 @@ import (
 	"github.com/pinksaucepasta/paperboat/server/internal/teams"
 )
 
-// policyAPI is the workspace policy (PLAN F18; contract in shared/policy/README.md).
+// policyAPI is the workspace policy (contract in shared/policy/README.md).
 type policyAPI interface {
 	Policy(context.Context, string, string, uint64) (teams.PolicyView, error)
 	ValidatePolicy(context.Context, string, string, []byte) (teams.PolicyValidation, error)

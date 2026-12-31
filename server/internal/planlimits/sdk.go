@@ -51,9 +51,7 @@ type SDKRow interface{ Scan(...any) error }
 // CheckSDKCount limits the operations of tokens and recipes that run at once. It serializes reservations with their
 // insert transaction. An operation holds its reservation while its admission is live (expires_at, minutes) until a
 // signed destination outcome or a revocation releases it early. Without the expiry bound, an operation no destination
-// ever ends (a terminal, a client that died before connecting) held its slot until the token was revoked, and ~10 runs
-// filled a token's cap for good (2026-11-12). A semaphore lease that expires unless renewed, as Teleport's
-// lib/services/semaphore.go does; nothing renews an admission.
+// ever ends (a terminal, a client that died before connecting) would hold its slot until the token was revoked.
 func CheckSDKCount(ctx context.Context, query func(context.Context, string, ...any) SDKRow, account, token string) error {
 	var locked any
 	if err := query(ctx, `SELECT pg_advisory_xact_lock(hashtextextended($1,7311))`, "sdk:"+account+":operations").Scan(&locked); err != nil {

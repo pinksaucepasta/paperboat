@@ -8,10 +8,10 @@ import (
 	"time"
 )
 
-// TestTRK35GenerationHandoffForceDrainsOld exercises the failure ordering that
+// TestFaultGenerationHandoffForceDrainsOld exercises the failure ordering that
 // matters during a hot route replacement: a ready replacement is promoted
 // before a bounded drain is forced by cancellation.
-func TestTRK35GenerationHandoffForceDrainsOld(t *testing.T) {
+func TestFaultGenerationHandoffForceDrainsOld(t *testing.T) {
 	clock := time.Date(2026, time.August, 31, 12, 0, 0, 0, time.UTC)
 	registry, err := NewGenerationRegistryWithOptions(GenerationRegistryOptions{
 		TelemetryClock: func() time.Time { return clock },

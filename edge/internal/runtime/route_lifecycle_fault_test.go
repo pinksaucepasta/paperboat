@@ -21,35 +21,30 @@ import (
 	"github.com/pinksaucepasta/paperboat/shared/connectorprotocol"
 )
 
-// TestTRK35IntegratedRouteLifecycleFaultHarness composes the edge route worker,
-// canonical matcher, durable admission authority, and a real yamux carrier.
-// The host side is an in-memory origin goroutine. The sequence intentionally
-// crosses process/control and data-plane boundaries instead of calling route
-// state transitions in isolation:
-//
-//	control outage -> reconnect -> lost ACK -> process/carrier restart/replay
-//	-> bounded overload -> failed replacement with old traffic retained
-//	-> replacement recovery -> exact empty snapshot and carrier cleanup.
-func TestTRK35IntegratedRouteLifecycleFaultHarness(t *testing.T) {
+// TestIntegratedRouteLifecycleFaultHarness runs the route worker, matcher, durable admission
+// authority and a real yamux carrier with an in-memory origin, through: control outage, reconnect, lost
+// ACK, carrier restart and replay, bounded overload, failed replacement with old traffic retained,
+// recovery, then an empty snapshot and carrier cleanup.
+func TestIntegratedRouteLifecycleFaultHarness(t *testing.T) {
 	publicKey, thumbprint := durableWorkerIdentity(t)
-	oldAssignment := durableWorkerAssignment(publicKey, thumbprint, "route_trk35_integration", "assignment_trk35_old", route.TunnelHTTPSWSS)
+	oldAssignment := durableWorkerAssignment(publicKey, thumbprint, "route_fault_integration", "assignment_fault_old", route.TunnelHTTPSWSS)
 	newAssignment := oldAssignment
-	newAssignment.AssignmentID = "assignment_trk35_new"
+	newAssignment.AssignmentID = "assignment_fault_new"
 	newAssignment.AssignmentGeneration = 2
 	newAssignment.Revision = 2
 	newAssignment.Generation = 2
-	newAssignment.ConnectorSessionID = "session_trk35_new"
+	newAssignment.ConnectorSessionID = "session_fault_new"
 	newAssignment.ConnectorProcessGeneration = 2
 	newAssignment.ConfigGeneration = 2
 	newAssignment.State = "staged"
 	newAssignment.ConfigContentHash = "sha256:abcdefabcdefabcdefabcdefabcdefabcdefabcdefabcdefabcdefabcdefabcd"
 
-	source := &trk35IntegrationRouteSource{
+	source := &faultIntegrationRouteSource{
 		snapshot: control.RouteSnapshot{Routes: []control.RouteAssignment{oldAssignment}, Complete: true, Canonical: true},
 		err:      control.ErrControlUnavailable,
 		calls:    make(chan struct{}, 16),
 	}
-	observer := &trk35IntegrationRouteObserver{failNext: errTrk35IntegrationLostACK}
+	observer := &faultIntegrationRouteObserver{failNext: errFaultIntegrationLostACK}
 	canonical, err := route.NewRegistryWithOptions(route.GenerationRegistryOptions{})
 	if err != nil {
 		t.Fatal(err)
@@ -64,24 +59,24 @@ func TestTRK35IntegratedRouteLifecycleFaultHarness(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	carrier := &trk35IntegrationCarrier{registry: carrierRoutes}
+	carrier := &faultIntegrationCarrier{registry: carrierRoutes}
 	t.Cleanup(func() {
 		_ = carrierRoutes.Close()
 		_ = durableAdmissions.Close()
 		_ = canonical.Close()
 	})
 
-	firstPair, err := newTRK35IntegrationCarrierPair(oldAssignment, durableAdmissions)
+	firstPair, err := newFaultIntegrationCarrierPair(oldAssignment, durableAdmissions)
 	if err != nil {
 		t.Fatal(err)
 	}
-	pairs := []*trk35IntegrationCarrierPair{firstPair}
+	pairs := []*faultIntegrationCarrierPair{firstPair}
 	t.Cleanup(func() {
 		for _, pair := range pairs {
 			_ = pair.Close()
 		}
 	})
-	if err := carrierRoutes.AttachReplica(firstPair.server, publicKey, thumbprint, trk35IntegrationReplicaState(oldAssignment)); err != nil {
+	if err := carrierRoutes.AttachReplica(firstPair.server, publicKey, thumbprint, faultIntegrationReplicaState(oldAssignment)); err != nil {
 		t.Fatal(err)
 	}
 
@@ -115,7 +110,7 @@ func TestTRK35IntegratedRouteLifecycleFaultHarness(t *testing.T) {
 	source.setError(nil)
 	trks35IntegrationPulse(t, pulse, source.calls)
 	trks35IntegrationWait(t, func() bool {
-		return errors.Is(worker.LastError(), errTrk35IntegrationLostACK) && canonical.Generation() == 0
+		return errors.Is(worker.LastError(), errFaultIntegrationLostACK) && canonical.Generation() == 0
 	})
 	if got := firstPair.probes.Load(); got != 1 {
 		t.Fatalf("lost-ACK origin probes = %d, want 1", got)
@@ -139,12 +134,12 @@ func TestTRK35IntegratedRouteLifecycleFaultHarness(t *testing.T) {
 		t.Fatal(err)
 	}
 
-	secondPair, err := newTRK35IntegrationCarrierPair(oldAssignment, durableAdmissions)
+	secondPair, err := newFaultIntegrationCarrierPair(oldAssignment, durableAdmissions)
 	if err != nil {
 		t.Fatal(err)
 	}
 	pairs = append(pairs, secondPair)
-	if err := carrierRoutes.AttachReplica(secondPair.server, publicKey, thumbprint, trk35IntegrationReplicaState(oldAssignment)); err != nil {
+	if err := carrierRoutes.AttachReplica(secondPair.server, publicKey, thumbprint, faultIntegrationReplicaState(oldAssignment)); err != nil {
 		t.Fatal(err)
 	}
 	restartedPulse := make(chan time.Time, 16)
@@ -182,7 +177,7 @@ func TestTRK35IntegratedRouteLifecycleFaultHarness(t *testing.T) {
 	if err != nil {
 		t.Fatalf("acquire first route stream: %v", err)
 	}
-	heldStream, err := secondPair.openRouteStream(context.Background(), match.Rule, "hold_trk35_old")
+	heldStream, err := secondPair.openRouteStream(context.Background(), match.Rule, "hold_fault_old")
 	if err != nil {
 		_ = lease.Close()
 		t.Fatalf("open first carrier stream: %v", err)
@@ -190,7 +185,7 @@ func TestTRK35IntegratedRouteLifecycleFaultHarness(t *testing.T) {
 	if _, err := io.WriteString(heldStream, "GET /held HTTP/1.1\r\nHost: "+oldAssignment.PublicHost+"\r\n\r\n"); err != nil {
 		t.Fatal(err)
 	}
-	if _, err := secondPair.waitHeld(context.Background(), "hold_trk35_old"); err != nil {
+	if _, err := secondPair.waitHeld(context.Background(), "hold_fault_old"); err != nil {
 		_ = heldStream.Close()
 		_ = lease.Close()
 		t.Fatal(err)
@@ -243,12 +238,12 @@ func TestTRK35IntegratedRouteLifecycleFaultHarness(t *testing.T) {
 	if err := secondPair.Close(); err != nil {
 		t.Fatal(err)
 	}
-	thirdPair, err := newTRK35IntegrationCarrierPair(newAssignment, durableAdmissions)
+	thirdPair, err := newFaultIntegrationCarrierPair(newAssignment, durableAdmissions)
 	if err != nil {
 		t.Fatal(err)
 	}
 	pairs = append(pairs, thirdPair)
-	if err := carrierRoutes.AttachReplica(thirdPair.server, publicKey, thumbprint, trk35IntegrationReplicaState(newAssignment)); err != nil {
+	if err := carrierRoutes.AttachReplica(thirdPair.server, publicKey, thumbprint, faultIntegrationReplicaState(newAssignment)); err != nil {
 		t.Fatal(err)
 	}
 	newAssignment.State = "staged"
@@ -303,17 +298,17 @@ func TestTRK35IntegratedRouteLifecycleFaultHarness(t *testing.T) {
 	}
 }
 
-type trk35IntegrationRouteSource struct {
+type faultIntegrationRouteSource struct {
 	mu       sync.RWMutex
 	snapshot control.RouteSnapshot
 	err      error
 	calls    chan struct{}
 }
 
-func (s *trk35IntegrationRouteSource) DesiredRouteSnapshot(context.Context, string, string) (control.RouteSnapshot, error) {
+func (s *faultIntegrationRouteSource) DesiredRouteSnapshot(context.Context, string, string) (control.RouteSnapshot, error) {
 	s.mu.RLock()
 	snapshot := s.snapshot
-	snapshot.Routes = trk35IntegrationCloneAssignments(snapshot.Routes)
+	snapshot.Routes = faultIntegrationCloneAssignments(snapshot.Routes)
 	err := s.err
 	calls := s.calls
 	s.mu.RUnlock()
@@ -326,25 +321,25 @@ func (s *trk35IntegrationRouteSource) DesiredRouteSnapshot(context.Context, stri
 	return snapshot, err
 }
 
-func (s *trk35IntegrationRouteSource) DesiredRoutes(ctx context.Context, nodeID string) ([]control.RouteAssignment, error) {
+func (s *faultIntegrationRouteSource) DesiredRoutes(ctx context.Context, nodeID string) ([]control.RouteAssignment, error) {
 	snapshot, err := s.DesiredRouteSnapshot(ctx, nodeID, "")
 	return snapshot.Routes, err
 }
 
-func (s *trk35IntegrationRouteSource) setError(err error) {
+func (s *faultIntegrationRouteSource) setError(err error) {
 	s.mu.Lock()
 	s.err = err
 	s.mu.Unlock()
 }
 
-func (s *trk35IntegrationRouteSource) setSnapshot(snapshot control.RouteSnapshot) {
+func (s *faultIntegrationRouteSource) setSnapshot(snapshot control.RouteSnapshot) {
 	s.mu.Lock()
 	s.snapshot = snapshot
-	s.snapshot.Routes = trk35IntegrationCloneAssignments(snapshot.Routes)
+	s.snapshot.Routes = faultIntegrationCloneAssignments(snapshot.Routes)
 	s.mu.Unlock()
 }
 
-func trk35IntegrationCloneAssignments(assignments []control.RouteAssignment) []control.RouteAssignment {
+func faultIntegrationCloneAssignments(assignments []control.RouteAssignment) []control.RouteAssignment {
 	result := make([]control.RouteAssignment, len(assignments))
 	for index, assignment := range assignments {
 		result[index] = assignment
@@ -353,13 +348,13 @@ func trk35IntegrationCloneAssignments(assignments []control.RouteAssignment) []c
 	return result
 }
 
-type trk35IntegrationRouteObserver struct {
+type faultIntegrationRouteObserver struct {
 	mu       sync.Mutex
 	failNext error
 	observed []control.RouteObservation
 }
 
-func (o *trk35IntegrationRouteObserver) ObserveRoutes(_ context.Context, _ string, observations []control.RouteObservation) error {
+func (o *faultIntegrationRouteObserver) ObserveRoutes(_ context.Context, _ string, observations []control.RouteObservation) error {
 	o.mu.Lock()
 	defer o.mu.Unlock()
 	if o.failNext != nil {
@@ -371,19 +366,19 @@ func (o *trk35IntegrationRouteObserver) ObserveRoutes(_ context.Context, _ strin
 	return nil
 }
 
-func (o *trk35IntegrationRouteObserver) snapshot() []control.RouteObservation {
+func (o *faultIntegrationRouteObserver) snapshot() []control.RouteObservation {
 	o.mu.Lock()
 	defer o.mu.Unlock()
 	return append([]control.RouteObservation(nil), o.observed...)
 }
 
-type trk35IntegrationCarrier struct {
+type faultIntegrationCarrier struct {
 	registry *edgehttp.DataCarrierRouteRegistry
 	mu       sync.RWMutex
 	probeErr error
 }
 
-func (c *trk35IntegrationCarrier) ProbeRoutes(ctx context.Context, rules []route.RouteRule) error {
+func (c *faultIntegrationCarrier) ProbeRoutes(ctx context.Context, rules []route.RouteRule) error {
 	c.mu.RLock()
 	err := c.probeErr
 	c.mu.RUnlock()
@@ -393,47 +388,47 @@ func (c *trk35IntegrationCarrier) ProbeRoutes(ctx context.Context, rules []route
 	return c.registry.ProbeRoutes(ctx, rules)
 }
 
-func (c *trk35IntegrationCarrier) setProbeError(err error) {
+func (c *faultIntegrationCarrier) setProbeError(err error) {
 	c.mu.Lock()
 	c.probeErr = err
 	c.mu.Unlock()
 }
 
-func (c *trk35IntegrationCarrier) probeErrorValue() error {
+func (c *faultIntegrationCarrier) probeErrorValue() error {
 	c.mu.RLock()
 	defer c.mu.RUnlock()
 	return c.probeErr
 }
 
-var _ RouteCarrier = (*trk35IntegrationCarrier)(nil)
+var _ RouteCarrier = (*faultIntegrationCarrier)(nil)
 
-type trk35IntegrationCarrierPair struct {
+type faultIntegrationCarrierPair struct {
 	server  *datacarrier.Server
 	client  *testCarrierClient
 	local   net.Conn
 	remote  net.Conn
 	cancel  context.CancelFunc
 	done    chan struct{}
-	held    chan trk35IntegrationHeldStream
+	held    chan faultIntegrationHeldStream
 	probes  atomic.Int32
 	once    sync.Once
 	mu      sync.Mutex
 	streams []*testCarrierStream
 }
 
-type trk35IntegrationHeldStream struct {
+type faultIntegrationHeldStream struct {
 	stream *testCarrierStream
 	open   datacarrier.StreamOpen
 }
 
-func newTRK35IntegrationCarrierPair(assignment control.RouteAssignment, admissions *datacarrier.DurableAdmissionRegistry) (*trk35IntegrationCarrierPair, error) {
+func newFaultIntegrationCarrierPair(assignment control.RouteAssignment, admissions *datacarrier.DurableAdmissionRegistry) (*faultIntegrationCarrierPair, error) {
 	identity := datacarrier.Identity{
 		AccountID: assignment.AccountID, HostID: assignment.HostID, TunnelID: assignment.TunnelID,
 		ConnectorID: assignment.ConnectorID, SessionID: assignment.ConnectorSessionID,
 		ProcessGeneration: assignment.ConnectorProcessGeneration, Generation: assignment.ConfigGeneration,
 	}
-	serverConfig := trk35IntegrationCarrierConfig(identity, admissions)
-	clientConfig := trk35IntegrationCarrierConfig(identity, datacarrier.AuthorizerFunc(func(ctx context.Context, got datacarrier.Identity, open datacarrier.StreamOpen) error {
+	serverConfig := faultIntegrationCarrierConfig(identity, admissions)
+	clientConfig := faultIntegrationCarrierConfig(identity, datacarrier.AuthorizerFunc(func(ctx context.Context, got datacarrier.Identity, open datacarrier.StreamOpen) error {
 		if err := ctx.Err(); err != nil {
 			return err
 		}
@@ -457,12 +452,12 @@ func newTRK35IntegrationCarrierPair(assignment control.RouteAssignment, admissio
 		return nil, err
 	}
 	ctx, cancel := context.WithCancel(context.Background())
-	pair := &trk35IntegrationCarrierPair{server: server, client: client, local: local, remote: remote, cancel: cancel, done: make(chan struct{}), held: make(chan trk35IntegrationHeldStream, 16)}
+	pair := &faultIntegrationCarrierPair{server: server, client: client, local: local, remote: remote, cancel: cancel, done: make(chan struct{}), held: make(chan faultIntegrationHeldStream, 16)}
 	go pair.acceptHostStreams(ctx)
 	return pair, nil
 }
 
-func trk35IntegrationCarrierConfig(identity datacarrier.Identity, authorizer datacarrier.Authorizer) datacarrier.Config {
+func faultIntegrationCarrierConfig(identity datacarrier.Identity, authorizer datacarrier.Authorizer) datacarrier.Config {
 	return datacarrier.Config{
 		MaximumStreams:       4,
 		AcceptBacklog:        4,
@@ -477,7 +472,7 @@ func trk35IntegrationCarrierConfig(identity datacarrier.Identity, authorizer dat
 	}
 }
 
-func (p *trk35IntegrationCarrierPair) acceptHostStreams(ctx context.Context) {
+func (p *faultIntegrationCarrierPair) acceptHostStreams(ctx context.Context) {
 	defer close(p.done)
 	for {
 		stream, open, err := p.client.AcceptStream(ctx)
@@ -488,7 +483,7 @@ func (p *trk35IntegrationCarrierPair) acceptHostStreams(ctx context.Context) {
 	}
 }
 
-func (p *trk35IntegrationCarrierPair) serveHostStream(ctx context.Context, stream *testCarrierStream, open connectorprotocol.StreamOpen) {
+func (p *faultIntegrationCarrierPair) serveHostStream(ctx context.Context, stream *testCarrierStream, open connectorprotocol.StreamOpen) {
 	defer stream.Close()
 	if open.Kind == "connector_ready" { // the edge's readiness probe: the host acknowledges with one byte
 		p.probes.Add(1)
@@ -509,7 +504,7 @@ func (p *trk35IntegrationCarrierPair) serveHostStream(ctx context.Context, strea
 	p.streams = append(p.streams, stream)
 	p.mu.Unlock()
 	select {
-	case p.held <- trk35IntegrationHeldStream{stream: stream, open: open}:
+	case p.held <- faultIntegrationHeldStream{stream: stream, open: open}:
 	case <-ctx.Done():
 		return
 	}
@@ -517,14 +512,14 @@ func (p *trk35IntegrationCarrierPair) serveHostStream(ctx context.Context, strea
 }
 
 // openRouteStream opens an HTTPS stream of rule to this carrier's host, as the edge's forwarding does.
-func (p *trk35IntegrationCarrierPair) openRouteStream(ctx context.Context, rule route.RouteRule, requestID string) (io.ReadWriteCloser, error) {
+func (p *faultIntegrationCarrierPair) openRouteStream(ctx context.Context, rule route.RouteRule, requestID string) (io.ReadWriteCloser, error) {
 	id := p.server.Identity()
 	return p.server.OpenStreamWithLifetime(ctx, context.Background(), connectorprotocol.StreamOpen{Protocol: connectorprotocol.ProtocolName, Version: connectorprotocol.ProtocolVersion,
 		AccountID: id.AccountID, TunnelID: id.TunnelID, ConnectorID: id.ConnectorID, SessionID: id.SessionID, ProcessGeneration: id.ProcessGeneration,
 		Generation: id.Generation, RouteID: rule.RouteID, RequestID: requestID, Kind: "https"})
 }
 
-func (p *trk35IntegrationCarrierPair) waitHeld(ctx context.Context, requestID string) (*testCarrierStream, error) {
+func (p *faultIntegrationCarrierPair) waitHeld(ctx context.Context, requestID string) (*testCarrierStream, error) {
 	if ctx == nil {
 		ctx = context.Background()
 	}
@@ -541,7 +536,7 @@ func (p *trk35IntegrationCarrierPair) waitHeld(ctx context.Context, requestID st
 	}
 }
 
-func (p *trk35IntegrationCarrierPair) Close() error {
+func (p *faultIntegrationCarrierPair) Close() error {
 	if p == nil {
 		return nil
 	}
@@ -555,13 +550,13 @@ func (p *trk35IntegrationCarrierPair) Close() error {
 			_ = stream.Close()
 		}
 		if err := p.client.Close(); err != nil {
-			closeErr = trk35IntegrationJoinUnexpectedCloseError(closeErr, err)
+			closeErr = faultIntegrationJoinUnexpectedCloseError(closeErr, err)
 		}
 		if err := p.server.Close(); err != nil {
-			closeErr = trk35IntegrationJoinUnexpectedCloseError(closeErr, err)
+			closeErr = faultIntegrationJoinUnexpectedCloseError(closeErr, err)
 		}
-		closeErr = trk35IntegrationJoinUnexpectedCloseError(closeErr, p.local.Close())
-		closeErr = trk35IntegrationJoinUnexpectedCloseError(closeErr, p.remote.Close())
+		closeErr = faultIntegrationJoinUnexpectedCloseError(closeErr, p.local.Close())
+		closeErr = faultIntegrationJoinUnexpectedCloseError(closeErr, p.remote.Close())
 	})
 	select {
 	case <-p.done:
@@ -571,14 +566,14 @@ func (p *trk35IntegrationCarrierPair) Close() error {
 	return closeErr
 }
 
-func trk35IntegrationJoinUnexpectedCloseError(current, next error) error {
+func faultIntegrationJoinUnexpectedCloseError(current, next error) error {
 	if next == nil || errors.Is(next, datacarrier.ErrCarrierClosed) || errors.Is(next, net.ErrClosed) || errors.Is(next, context.Canceled) || errors.Is(next, io.EOF) {
 		return current
 	}
 	return errors.Join(current, next)
 }
 
-func trk35IntegrationReplicaState(assignment control.RouteAssignment) edgehttp.ReplicaState {
+func faultIntegrationReplicaState(assignment control.RouteAssignment) edgehttp.ReplicaState {
 	return edgehttp.ReplicaState{
 		Ready: true, Generation: assignment.ConfigGeneration, RouteIDs: []string{assignment.RouteID},
 		HealthyRoutes: []string{assignment.RouteID}, FailureDomain: "zone_1", Capacity: 4,
@@ -626,4 +621,4 @@ func trks35IntegrationWait(t *testing.T, condition func() bool) {
 	}
 }
 
-var errTrk35IntegrationLostACK = errors.New("route ready ACK response was lost")
+var errFaultIntegrationLostACK = errors.New("route ready ACK response was lost")

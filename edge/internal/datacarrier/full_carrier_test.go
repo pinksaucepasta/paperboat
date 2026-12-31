@@ -12,10 +12,8 @@ import (
 	"time"
 )
 
-// F21-168: a carrier takes its configured default stream count (16,384), all open at once (an account with 1,000
-// tunnels reaches the edge over its carrier pair): every stream does a round trip while all are
-// held open, the next open is refused with the bounded stream-limit error, and closing the streams returns every
-// permit.
+// A carrier takes its default stream count (16,384) all open at once: every stream does a round trip while
+// all are held, the next open is refused with the stream-limit error, and closing returns every permit.
 func TestOneCarrierHoldsTheDefaultStreamsAtOnce(t *testing.T) {
 	// The production time limits: the short ones of testCarrierConfig (1 s to write, a keepalive every 20 ms)
 	// close a stream or the whole carrier when a loaded runner schedules 16,384 streams late.

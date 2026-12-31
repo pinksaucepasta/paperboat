@@ -19,7 +19,7 @@ import (
 
 // Listener metadata is accepted only from the protected, live edge fixture.
 // Tunnel admission, route readiness and ingress authorization remain production APIs.
-func task368RegisterBrowserEdge(t *testing.T, ctx context.Context, database *sql.DB, directory, account string) {
+func machineServiceRegisterBrowserEdge(t *testing.T, ctx context.Context, database *sql.DB, directory, account string) {
 	t.Helper()
 	path := filepath.Join(directory, "browser-edge-ready.json")
 	info, err := os.Lstat(path)
@@ -51,7 +51,7 @@ func task368RegisterBrowserEdge(t *testing.T, ctx context.Context, database *sql
 		return
 	}
 	host, _, err := net.SplitHostPort(ready.HTTP)
-	if err != nil || net.ParseIP(host) == nil || host != os.Getenv("PAPERBOAT_TASK368_EDGE_HOST") || ready.Node != "task368-browser-edge" || len(ready.Epoch) != 32 || ready.TCP < 1 || ready.TCP > 65535 || ready.QUIC < 1 || ready.QUIC > 65535 || ready.Observed.After(time.Now().Add(time.Second)) {
+	if err != nil || net.ParseIP(host) == nil || host != os.Getenv("PAPERBOAT_TEST_MACHINE_SERVICE_EDGE_HOST") || ready.Node != "machineService-browser-edge" || len(ready.Epoch) != 32 || ready.TCP < 1 || ready.TCP > 65535 || ready.QUIC < 1 || ready.QUIC > 65535 || ready.Observed.After(time.Now().Add(time.Second)) {
 		t.Fatal("unexpected edge listener identity")
 	}
 	block, _ := pem.Decode([]byte(ready.Certificate))
@@ -66,15 +66,15 @@ func task368RegisterBrowserEdge(t *testing.T, ctx context.Context, database *sql
 	if ready.SPKI != "sha256:"+hex.EncodeToString(digest[:]) || cert.VerifyHostname(host) != nil {
 		t.Fatal("edge listener certificate mismatch")
 	}
-	_, err = database.ExecContext(ctx, `INSERT INTO paperboat.control_tunnel_nodes(id,edge_pool,protocol_version,process_epoch,state,ready,last_heartbeat_at,carrier_endpoint_host,carrier_endpoint_tcp_port,carrier_endpoint_quic_port,carrier_server_spki_sha256,carrier_server_certificate_chain_pem,allowed_account_ids) VALUES('task368-browser-edge','task368','v1',$1,'ready',true,$2,$8,$3,$4,$5,$6,ARRAY[$7]::text[]) ON CONFLICT(id) DO UPDATE SET process_epoch=EXCLUDED.process_epoch,state='ready',ready=true,last_heartbeat_at=EXCLUDED.last_heartbeat_at,carrier_endpoint_host=EXCLUDED.carrier_endpoint_host,carrier_endpoint_tcp_port=EXCLUDED.carrier_endpoint_tcp_port,carrier_endpoint_quic_port=EXCLUDED.carrier_endpoint_quic_port,carrier_server_spki_sha256=EXCLUDED.carrier_server_spki_sha256,carrier_server_certificate_chain_pem=EXCLUDED.carrier_server_certificate_chain_pem,allowed_account_ids=EXCLUDED.allowed_account_ids`, ready.Epoch, ready.Observed, ready.TCP, ready.QUIC, ready.SPKI, ready.Certificate, account, host)
+	_, err = database.ExecContext(ctx, `INSERT INTO paperboat.control_tunnel_nodes(id,edge_pool,protocol_version,process_epoch,state,ready,last_heartbeat_at,carrier_endpoint_host,carrier_endpoint_tcp_port,carrier_endpoint_quic_port,carrier_server_spki_sha256,carrier_server_certificate_chain_pem,allowed_account_ids) VALUES('machineService-browser-edge','machineService','v1',$1,'ready',true,$2,$8,$3,$4,$5,$6,ARRAY[$7]::text[]) ON CONFLICT(id) DO UPDATE SET process_epoch=EXCLUDED.process_epoch,state='ready',ready=true,last_heartbeat_at=EXCLUDED.last_heartbeat_at,carrier_endpoint_host=EXCLUDED.carrier_endpoint_host,carrier_endpoint_tcp_port=EXCLUDED.carrier_endpoint_tcp_port,carrier_endpoint_quic_port=EXCLUDED.carrier_endpoint_quic_port,carrier_server_spki_sha256=EXCLUDED.carrier_server_spki_sha256,carrier_server_certificate_chain_pem=EXCLUDED.carrier_server_certificate_chain_pem,allowed_account_ids=EXCLUDED.allowed_account_ids`, ready.Epoch, ready.Observed, ready.TCP, ready.QUIC, ready.SPKI, ready.Certificate, account, host)
 	if err != nil {
 		t.Fatal("actual browser edge registration:", err)
 	}
 }
 
-// Like Task40's connected fixture, provision the helper route only after the
+// Like the terminal sharing fixture, provision the helper route only after the
 // authenticated target process has bound its real TLS dispatch listener.
-func task368RegisterBrowserTarget(t *testing.T, ctx context.Context, database *sql.DB, directory, account string) {
+func machineServiceRegisterBrowserTarget(t *testing.T, ctx context.Context, database *sql.DB, directory, account string) {
 	t.Helper()
 	raw, err := os.ReadFile(filepath.Join(directory, "browser-target-ready.json"))
 	if errors.Is(err, os.ErrNotExist) {
@@ -98,7 +98,7 @@ func task368RegisterBrowserTarget(t *testing.T, ctx context.Context, database *s
 	}
 	host, portText, err := net.SplitHostPort(ready.Address)
 	port, pe := strconv.Atoi(portText)
-	if err != nil || pe != nil || net.ParseIP(host) == nil || host != os.Getenv("PAPERBOAT_TASK368_EDGE_HOST") || port < 1 || port > 65535 || ready.Generation < 1 || ready.Observed.After(time.Now().Add(time.Second)) {
+	if err != nil || pe != nil || net.ParseIP(host) == nil || host != os.Getenv("PAPERBOAT_TEST_MACHINE_SERVICE_EDGE_HOST") || port < 1 || port > 65535 || ready.Generation < 1 || ready.Observed.After(time.Now().Add(time.Second)) {
 		t.Fatal("unexpected target listener")
 	}
 	var valid bool
@@ -107,17 +107,17 @@ func task368RegisterBrowserTarget(t *testing.T, ctx context.Context, database *s
 		t.Fatal("target enrollment binding unavailable", err)
 	}
 	var edge bool
-	if err = database.QueryRowContext(ctx, `SELECT EXISTS(SELECT 1 FROM paperboat.control_tunnel_nodes WHERE id='task368-browser-edge' AND ready AND last_heartbeat_at>now()-interval '5 seconds')`).Scan(&edge); err != nil {
+	if err = database.QueryRowContext(ctx, `SELECT EXISTS(SELECT 1 FROM paperboat.control_tunnel_nodes WHERE id='machineService-browser-edge' AND ready AND last_heartbeat_at>now()-interval '5 seconds')`).Scan(&edge); err != nil {
 		t.Fatal(err)
 	}
 	if !edge {
 		return
 	}
-	_, err = database.ExecContext(ctx, `INSERT INTO paperboat.control_connector_generations(environment_id,machine_id,generation,edge_pool,edge_node_id,state) VALUES($1,$2,1,'task368','task368-browser-edge','admitted') ON CONFLICT(environment_id,connector_id) DO UPDATE SET machine_id=EXCLUDED.machine_id,edge_pool=EXCLUDED.edge_pool,edge_node_id=EXCLUDED.edge_node_id,state='admitted'`, ready.Environment, ready.Machine)
+	_, err = database.ExecContext(ctx, `INSERT INTO paperboat.control_connector_generations(environment_id,machine_id,generation,edge_pool,edge_node_id,state) VALUES($1,$2,1,'machineService','machineService-browser-edge','admitted') ON CONFLICT(environment_id,connector_id) DO UPDATE SET machine_id=EXCLUDED.machine_id,edge_pool=EXCLUDED.edge_pool,edge_node_id=EXCLUDED.edge_node_id,state='admitted'`, ready.Environment, ready.Machine)
 	if err != nil {
 		t.Fatal("helper connector listener registration:", err)
 	}
-	_, err = database.ExecContext(ctx, `INSERT INTO paperboat.control_routes(id,environment_id,kind,public_host,target_host,target_port,desired_revision,applied_revision,applied_node_id,applied_generation) SELECT $1,$2,'runtime_https_wss',$3,'127.0.0.1',$4,1,1,'task368-browser-edge',generation FROM paperboat.control_connector_generations WHERE environment_id=$2 ON CONFLICT(id) DO UPDATE SET public_host=EXCLUDED.public_host,target_port=EXCLUDED.target_port,applied_generation=EXCLUDED.applied_generation`, "task368-browser-"+ready.Machine, ready.Environment, ready.Address, port)
+	_, err = database.ExecContext(ctx, `INSERT INTO paperboat.control_routes(id,environment_id,kind,public_host,target_host,target_port,desired_revision,applied_revision,applied_node_id,applied_generation) SELECT $1,$2,'runtime_https_wss',$3,'127.0.0.1',$4,1,1,'machineService-browser-edge',generation FROM paperboat.control_connector_generations WHERE environment_id=$2 ON CONFLICT(id) DO UPDATE SET public_host=EXCLUDED.public_host,target_port=EXCLUDED.target_port,applied_generation=EXCLUDED.applied_generation`, "machineService-browser-"+ready.Machine, ready.Environment, ready.Address, port)
 	if err != nil {
 		t.Fatal("actual helper route registration:", err)
 	}

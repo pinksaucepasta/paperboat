@@ -338,7 +338,7 @@ def listed_status(cfg, stamp, skip_id):
         return step
     visits = [{"id": f"{stamp}-listed-{n}", "url": p["stable_endpoint"], "who": "owner", "engine": "chromium", "marker": MARKER,
                "expect": ["content", "signin", "stuck"]} for n, p in enumerate(live)]
-    # pinned like every other visit (round robin over CANARY_EDGES): DNS could pick an edge this host cannot reach (anvit's own)
+    # pinned like every other visit (round robin over CANARY_EDGES): DNS could pick an edge this host cannot reach (its own)
     hosts = {host_of(p["stable_endpoint"]): cfg.edges[n % len(cfg.edges)] for n, p in enumerate(live)}
     lines = browser(cfg, {"action": "visit", "shots": "/state/shots", "timeoutMs": VISIT_TIMEOUT * 1000, "visits": visits},
                     hosts=hosts, timeout=VISIT_TIMEOUT * len(visits) + 60)

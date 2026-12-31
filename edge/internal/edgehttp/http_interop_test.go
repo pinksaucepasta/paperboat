@@ -28,31 +28,31 @@ import (
 	"github.com/pinksaucepasta/paperboat/shared/connectorprotocol"
 )
 
-type task24Descriptor struct {
+type httpDescriptor struct {
 	Protocol, Address, CACert, ClientCert, ClientKey, ReadyPath, StopPath, OriginsPath, AuthorityPath string
-	Nodes                                                                                             []task30CarrierNode
+	Nodes                                                                                             []gatewayCarrierNode
 }
-type task24Origins struct{ HTTP, TCP string }
-type task24Authority struct {
+type httpOrigins struct{ HTTP, TCP string }
+type httpAuthority struct {
 	HTTP, TCP connectorprotocol.IngressDecision
 	TLS       []connectorprotocol.IngressDecision
-	Nodes     []task24Authority
+	Nodes     []httpAuthority
 }
-type task24Usage struct{}
+type httpUsage struct{}
 
-func (task24Usage) Record(string, string, uint64, uint64, uint64, string) error { return nil }
+func (httpUsage) Record(string, string, uint64, uint64, uint64, string) error { return nil }
 
-func TestTask24CrossRepositoryHTTPInterop(t *testing.T) {
-	if os.Getenv("PAPERBOAT_TASK24_INTEROP") == "" {
-		t.Skip("set PAPERBOAT_TASK24_INTEROP=1 for cross-repository process proof")
+func TestCrossRepositoryHTTPInterop(t *testing.T) {
+	if os.Getenv("PAPERBOAT_TEST_HTTP_INTEROP") == "" {
+		t.Skip("set PAPERBOAT_TEST_HTTP_INTEROP=1 for cross-repository process proof")
 	}
 	for _, protocol := range []string{"http3", "http2"} {
-		t.Run(protocol, func(t *testing.T) { runTask24Interop(t, protocol) })
+		t.Run(protocol, func(t *testing.T) { runHTTPInterop(t, protocol) })
 	}
 }
 
-func runTask24Interop(t *testing.T, protocol string) {
-	clientTLS, serverTLS, caPEM, clientCertPEM, clientKeyPEM := task24Certificates(t)
+func runHTTPInterop(t *testing.T, protocol string) {
+	clientTLS, serverTLS, caPEM, clientCertPEM, clientKeyPEM := httpCertificates(t)
 	_ = clientTLS
 	identity := replicaIdentity("host_pinned", "connector_pinned", "session_pinned", 3)
 	ctx, cancel := context.WithTimeout(context.Background(), 30*time.Second)
@@ -85,7 +85,7 @@ func runTask24Interop(t *testing.T, protocol string) {
 	// This mode-0600 fixture is the independently supplied current edge
 	// decision for transport integration. It does not stand in for deployed
 	// control-plane issuance or durable SQL authority.
-	descriptor := task24Descriptor{Protocol: protocol, Address: address.String(), CACert: string(caPEM), ClientCert: string(clientCertPEM), ClientKey: string(clientKeyPEM), ReadyPath: readyPath, StopPath: stopPath, OriginsPath: originsPath, AuthorityPath: authorityPath}
+	descriptor := httpDescriptor{Protocol: protocol, Address: address.String(), CACert: string(caPEM), ClientCert: string(clientCertPEM), ClientKey: string(clientKeyPEM), ReadyPath: readyPath, StopPath: stopPath, OriginsPath: originsPath, AuthorityPath: authorityPath}
 	encoded, _ := json.Marshal(descriptor)
 	if err := os.WriteFile(descriptorPath, encoded, 0o600); err != nil {
 		t.Fatal(err)
@@ -95,16 +95,16 @@ func runTask24Interop(t *testing.T, protocol string) {
 		t.Fatal(err)
 	}
 	var command *exec.Cmd
-	if binary := os.Getenv("PAPERBOAT_TASK24_DAEMON_TEST_BINARY"); binary != "" {
-		command = exec.CommandContext(ctx, binary, "-test.run=^TestTask24CrossRepositoryDaemon$", "-test.count=1")
+	if binary := os.Getenv("PAPERBOAT_TEST_HTTP_DAEMON_TEST_BINARY"); binary != "" {
+		command = exec.CommandContext(ctx, binary, "-test.run=^TestCrossRepositoryHTTPDaemon$", "-test.count=1")
 	} else {
-		command = exec.CommandContext(ctx, "go", "test", "./internal/hostruntime/tunnelmanager", "-run", "^TestTask24CrossRepositoryDaemon$", "-count=1")
+		command = exec.CommandContext(ctx, "go", "test", "./internal/hostruntime/tunnelmanager", "-run", "^TestCrossRepositoryHTTPDaemon$", "-count=1")
 		command.Dir = repo
 	}
-	command.Env = append(os.Environ(), "PAPERBOAT_TASK24_DESCRIPTOR="+descriptorPath)
+	command.Env = append(os.Environ(), "PAPERBOAT_TEST_HTTP_DESCRIPTOR="+descriptorPath)
 	childDone := make(chan error, 1)
 	go func() { childDone <- command.Run() }()
-	var origins task24Origins
+	var origins httpOrigins
 	for {
 		contents, readErr := os.ReadFile(originsPath)
 		if readErr == nil {
@@ -129,11 +129,11 @@ func runTask24Interop(t *testing.T, protocol string) {
 	publicPort := uint16(publicTCP.Addr().(*net.TCPAddr).Port)
 	now := time.Now().UTC()
 	decision := func(routeID, protocolName, hostname, originAddress, listenerID string, port uint16) connectorprotocol.IngressDecision {
-		return connectorprotocol.IngressDecision{Binding: connectorprotocol.IngressBinding{EnvironmentID: "environment_task24", AccountID: identity.AccountID, TunnelID: identity.TunnelID, ResourceGeneration: 1, RouteID: routeID, RouteGeneration: 1, TargetID: "target_" + routeID, TargetGeneration: 1, HostID: identity.HostID, InstallationGeneration: 1, Audience: "public", ConnectionMethod: "edge", Protocol: protocolName, Hostname: hostname, PathPrefix: map[bool]string{true: "/"}[protocolName == "http"], OriginScheme: protocolName, OriginAddress: originAddress, TLSVerification: "not_applicable", PublicationID: "publication_" + routeID, PublicationGeneration: 1, ListenerID: listenerID, PublicPort: port}, DecisionID: "decision_" + routeID, PolicyGeneration: 1, EdgeNodeID: "edge_01", EdgeProcessEpoch: "epoch_0001", ConnectorID: identity.ConnectorID, SessionID: identity.SessionID, ProcessGeneration: identity.ProcessGeneration, ConfigGeneration: identity.Generation, AssignmentGeneration: 1, Action: "view", IssuedAt: now.Add(-time.Second), ExpiresAt: now.Add(9 * time.Second)}
+		return connectorprotocol.IngressDecision{Binding: connectorprotocol.IngressBinding{EnvironmentID: "environment_http", AccountID: identity.AccountID, TunnelID: identity.TunnelID, ResourceGeneration: 1, RouteID: routeID, RouteGeneration: 1, TargetID: "target_" + routeID, TargetGeneration: 1, HostID: identity.HostID, InstallationGeneration: 1, Audience: "public", ConnectionMethod: "edge", Protocol: protocolName, Hostname: hostname, PathPrefix: map[bool]string{true: "/"}[protocolName == "http"], OriginScheme: protocolName, OriginAddress: originAddress, TLSVerification: "not_applicable", PublicationID: "publication_" + routeID, PublicationGeneration: 1, ListenerID: listenerID, PublicPort: port}, DecisionID: "decision_" + routeID, PolicyGeneration: 1, EdgeNodeID: "edge_01", EdgeProcessEpoch: "epoch_0001", ConnectorID: identity.ConnectorID, SessionID: identity.SessionID, ProcessGeneration: identity.ProcessGeneration, ConfigGeneration: identity.Generation, AssignmentGeneration: 1, Action: "view", IssuedAt: now.Add(-time.Second), ExpiresAt: now.Add(9 * time.Second)}
 	}
 	httpDecision := decision("route_http", "http", "app.customer.test", origins.HTTP, "", 0)
-	tcpDecision := decision("route_tcp", "tcp", "tcp.customer.test", origins.TCP, "listener_task24", publicPort)
-	authorityJSON, _ := json.Marshal(task24Authority{HTTP: httpDecision, TCP: tcpDecision})
+	tcpDecision := decision("route_tcp", "tcp", "tcp.customer.test", origins.TCP, "listener_http", publicPort)
+	authorityJSON, _ := json.Marshal(httpAuthority{HTTP: httpDecision, TCP: tcpDecision})
 	if err := os.WriteFile(authorityPath, authorityJSON, 0o600); err != nil {
 		t.Fatal(err)
 	}
@@ -154,10 +154,10 @@ func runTask24Interop(t *testing.T, protocol string) {
 		case <-time.After(20 * time.Millisecond):
 		}
 	}
-	gateway, registry := task24RouteGateway(t, ctx, server, httpDecision)
+	gateway, registry := httpRouteGateway(t, ctx, server, httpDecision)
 	bodyReader, bodyWriter := io.Pipe()
 	go func() {
-		_, _ = bodyWriter.Write([]byte("task24-"))
+		_, _ = bodyWriter.Write([]byte("http-"))
 		time.Sleep(20 * time.Millisecond)
 		_, _ = bodyWriter.Write([]byte("upload"))
 		_ = bodyWriter.Close()
@@ -166,7 +166,7 @@ func runTask24Interop(t *testing.T, protocol string) {
 	request.Host = "app.customer.test"
 	response := httptest.NewRecorder()
 	gateway.ServeHTTP(response, request)
-	if response.Code != http.StatusOK || response.Body.String() != "task24-origin-ok" {
+	if response.Code != http.StatusOK || response.Body.String() != "http-origin-ok" {
 		t.Fatalf("gateway response = %d %q", response.Code, response.Body.String())
 	}
 	webServer := httptest.NewServer(gateway)
@@ -270,8 +270,8 @@ func runTask24Interop(t *testing.T, protocol string) {
 	}
 }
 
-func task24Certificates(t *testing.T, extraNames ...string) (*tls.Config, *tls.Config, []byte, []byte, []byte) {
-	return task24CertificatesWithKey(t, func() crypto.Signer {
+func httpCertificates(t *testing.T, extraNames ...string) (*tls.Config, *tls.Config, []byte, []byte, []byte) {
+	return httpCertificatesWithKey(t, func() crypto.Signer {
 		_, key, err := ed25519.GenerateKey(rand.Reader)
 		if err != nil {
 			t.Fatal(err)
@@ -280,12 +280,12 @@ func task24Certificates(t *testing.T, extraNames ...string) (*tls.Config, *tls.C
 	}, extraNames...)
 }
 
-func task24CertificatesWithKey(t *testing.T, generate func() crypto.Signer, extraNames ...string) (*tls.Config, *tls.Config, []byte, []byte, []byte) {
+func httpCertificatesWithKey(t *testing.T, generate func() crypto.Signer, extraNames ...string) (*tls.Config, *tls.Config, []byte, []byte, []byte) {
 	t.Helper()
 	now := time.Now()
 	caKey := generate()
 	caPub := caKey.Public()
-	caTemplate := &x509.Certificate{SerialNumber: big.NewInt(1), Subject: pkix.Name{CommonName: "task24 CA"}, NotBefore: now.Add(-time.Minute), NotAfter: now.Add(time.Hour), IsCA: true, BasicConstraintsValid: true, KeyUsage: x509.KeyUsageCertSign | x509.KeyUsageDigitalSignature}
+	caTemplate := &x509.Certificate{SerialNumber: big.NewInt(1), Subject: pkix.Name{CommonName: "http CA"}, NotBefore: now.Add(-time.Minute), NotAfter: now.Add(time.Hour), IsCA: true, BasicConstraintsValid: true, KeyUsage: x509.KeyUsageCertSign | x509.KeyUsageDigitalSignature}
 	caDER, _ := x509.CreateCertificate(rand.Reader, caTemplate, caTemplate, caPub, caKey)
 	caCert, _ := x509.ParseCertificate(caDER)
 	issue := func(serial int64, name string, server bool) (tls.Certificate, []byte, []byte) {

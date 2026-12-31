@@ -76,10 +76,10 @@ func (r *Read) Filter(sql string, arg any, match func(*Head) bool, terms ...int3
 }
 
 // OfRequest limits r to the events one request wrote.
-// shortcut: the id is not in a chunk's head, so every chunk in range is opened; name it in terms if the search gets slow.
 func (r *Read) OfRequest(id string) {
 	r.request = id
 	r.where = append(r.where, `coalesce(metadata->>'request_id',request_id)=`+r.arg(id))
+	r.terms = append(r.terms, []int32{Term(TermRequest, id)})
 }
 
 // background are the connections and what runs by itself, and the second record of an action that has a row already.

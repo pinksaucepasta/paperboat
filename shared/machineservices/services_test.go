@@ -131,16 +131,16 @@ func TestSplitPorts(t *testing.T) {
 }
 
 func TestServiceNames(t *testing.T) {
-	device := ServiceNames("test", ScopeTopLevel, []string{"victus"})
+	device := ServiceNames("test", ScopeTopLevel, []string{"studio"})
 	for _, c := range []struct {
 		scope string
 		under []string
 		want  string
 	}{
-		{ScopeMachine, []string{"victus"}, "coolify.victus"},
-		{ScopeTopLevel, []string{"victus"}, "coolify coolify.victus"},
-		{ScopeTopLevel, device, "coolify coolify.test coolify.test.victus"},
-		{ScopeMachine, device, "coolify.test coolify.test.victus"},
+		{ScopeMachine, []string{"studio"}, "coolify.studio"},
+		{ScopeTopLevel, []string{"studio"}, "coolify coolify.studio"},
+		{ScopeTopLevel, device, "coolify coolify.test coolify.test.studio"},
+		{ScopeMachine, device, "coolify.test coolify.test.studio"},
 	} {
 		if got := strings.Join(ServiceNames("coolify", c.scope, c.under), " "); got != c.want {
 			t.Errorf("%s under %v: %s, want %s", c.scope, c.under, got, c.want)

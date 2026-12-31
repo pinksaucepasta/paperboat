@@ -9,8 +9,8 @@ import (
 	"github.com/jackc/pgx/v5/pgconn"
 )
 
-// G-23: a unique violation logged only "constraint <value>", so the race could not be placed. The constraint and
-// table are identifiers and are logged as their own fields; a value that is not identifier-shaped is dropped.
+// The constraint and table of a unique violation are identifiers and are logged as their own fields, so a race can
+// be placed; a value that is not identifier-shaped is dropped.
 func TestFaultNamesPostgresConstraintAndTable(t *testing.T) {
 	err := fmt.Errorf("load: %w", &pgconn.PgError{Code: "23505", Message: "duplicate key value violates unique constraint \"billing_workspace_usage_periods_pkey\"", ConstraintName: "billing_workspace_usage_periods_pkey", TableName: "billing_workspace_usage_periods"})
 	f := ProjectFault(context.Background(), "server", "http_billing", "http_handler", "billing_unavailable", err)

@@ -31,7 +31,7 @@ import (
 	"golang.org/x/net/dns/dnsmessage"
 )
 
-type task30ClientFixture struct {
+type gatewayClientFixture struct {
 	CA, ResultPath, Prefix                                   string
 	HTTPHostname, TCPHostname, HTTPPort, TCPPort, DNSAddress string
 	DNSOnly                                                  bool
@@ -40,22 +40,22 @@ type task30ClientFixture struct {
 	ExpectedIPs                                              []string
 	DirectIPs                                                []string
 }
-type task30ClientResult struct {
+type gatewayClientResult struct {
 	Edge, TCPAddress, Certificate string
 	Addresses                     []string
 	TTL                           uint32
 	IDs                           []string
 }
 
-func TestTask30DockerClient(t *testing.T) {
-	path := os.Getenv("PAPERBOAT_TASK30_CLIENT")
+func TestGatewayDockerClient(t *testing.T) {
+	path := os.Getenv("PAPERBOAT_TEST_GATEWAY_CLIENT")
 	if path == "" {
 		t.Skip("Docker coordinator helper")
 	}
 	ctx, cancel := context.WithTimeout(context.Background(), 15*time.Second)
 	defer cancel()
-	var f task30ClientFixture
-	task30Read(t, ctx, path, &f)
+	var f gatewayClientFixture
+	gatewayRead(t, ctx, path, &f)
 	if f.HTTPHostname == "" {
 		f.HTTPHostname = "app.customer.test"
 	}
@@ -75,7 +75,7 @@ func TestTask30DockerClient(t *testing.T) {
 	if !roots.AppendCertsFromPEM([]byte(f.CA)) {
 		t.Fatal("invalid CA")
 	}
-	result := task30ClientResult{}
+	result := gatewayClientResult{}
 	// Resolve through the container's ordinary resolver, without --add-host or a
 	// custom DialContext. Independently inspect the DNS response's real TTL.
 	addresses, err := net.DefaultResolver.LookupHost(ctx, f.HTTPHostname)
@@ -132,17 +132,17 @@ func TestTask30DockerClient(t *testing.T) {
 		if err == nil {
 			t.Fatal("unavailable hostname still served HTTP")
 		}
-		task30Write(t, f.ResultPath, result)
+		gatewayWrite(t, f.ResultPath, result)
 		return
 	}
 	if f.Hold {
 		id := f.Prefix + "-interrupted-http"
 		trace := &httptrace.ClientTrace{GotConn: func(info httptrace.GotConnInfo) {
 			address, _, _ := net.SplitHostPort(info.Conn.RemoteAddr().String())
-			task30Write(t, f.HeldPath, task30ClientResult{TCPAddress: address, IDs: []string{id}})
+			gatewayWrite(t, f.HeldPath, gatewayClientResult{TCPAddress: address, IDs: []string{id}})
 		}}
-		req, _ := http.NewRequestWithContext(httptrace.WithClientTrace(ctx, trace), http.MethodPost, "https://"+net.JoinHostPort(f.HTTPHostname, f.HTTPPort)+"/stream", strings.NewReader("task24-upload"))
-		req.Header.Set("X-Task30-ID", id)
+		req, _ := http.NewRequestWithContext(httptrace.WithClientTrace(ctx, trace), http.MethodPost, "https://"+net.JoinHostPort(f.HTTPHostname, f.HTTPPort)+"/stream", strings.NewReader("http-upload"))
+		req.Header.Set("X-Gateway-ID", id)
 		transport := &http.Transport{TLSClientConfig: &tls.Config{RootCAs: roots}, DisableKeepAlives: true}
 		defer transport.CloseIdleConnections()
 		response, err := (&http.Client{Transport: transport, Timeout: 10 * time.Second}).Do(req)
@@ -155,21 +155,21 @@ func TestTask30DockerClient(t *testing.T) {
 		if netErr, ok := err.(net.Error); ok && netErr.Timeout() {
 			t.Fatal("interrupted POST waited for timeout")
 		}
-		task30Write(t, f.ResultPath, task30ClientResult{IDs: []string{id}})
+		gatewayWrite(t, f.ResultPath, gatewayClientResult{IDs: []string{id}})
 		return
 	}
 
 	request := func(client *http.Client, id string) {
 		t.Helper()
-		req, _ := http.NewRequestWithContext(ctx, http.MethodPost, "https://"+net.JoinHostPort(f.HTTPHostname, f.HTTPPort)+"/stream", strings.NewReader("task24-upload"))
-		req.Header.Set("X-Task30-ID", id)
+		req, _ := http.NewRequestWithContext(ctx, http.MethodPost, "https://"+net.JoinHostPort(f.HTTPHostname, f.HTTPPort)+"/stream", strings.NewReader("http-upload"))
+		req.Header.Set("X-Gateway-ID", id)
 		response, err := client.Do(req)
 		if err != nil {
 			t.Fatal(err)
 		}
 		defer response.Body.Close()
 		body, err := io.ReadAll(response.Body)
-		if err != nil || response.StatusCode != 200 || string(body) != "task24-origin-ok" {
+		if err != nil || response.StatusCode != 200 || string(body) != "http-origin-ok" {
 			t.Fatalf("HTTP status=%d error=%v", response.StatusCode, err)
 		}
 		fingerprint := fmt.Sprintf("%x", sha256.Sum256(response.TLS.PeerCertificates[0].Raw))
@@ -177,7 +177,7 @@ func TestTask30DockerClient(t *testing.T) {
 			t.Fatal("certificate changed between endpoints")
 		}
 		result.Certificate = fingerprint
-		result.Edge = response.Header.Get("X-Task30-Edge")
+		result.Edge = response.Header.Get("X-Gateway-Edge")
 		if result.Edge == "" {
 			t.Fatal("missing observed edge")
 		}
@@ -214,10 +214,10 @@ func TestTask30DockerClient(t *testing.T) {
 	}
 	result.TCPAddress, _, _ = net.SplitHostPort(conn.RemoteAddr().String())
 	result.IDs = append(result.IDs, id)
-	task30Write(t, f.ResultPath, result)
+	gatewayWrite(t, f.ResultPath, result)
 }
 
-type task30LiveFixture struct {
+type gatewayLiveFixture struct {
 	HTTPHostname, TCPHostname, DNSAddress, Publisher string
 	PublicIPs                                        []string
 	BrowserOnly                                      bool
@@ -226,7 +226,7 @@ type task30LiveFixture struct {
 	HTTPPort, TCPPort string
 }
 
-func (l task30LiveFixture) ports() (httpPort, tcpPort string) {
+func (l gatewayLiveFixture) ports() (httpPort, tcpPort string) {
 	httpPort, tcpPort = l.HTTPPort, l.TCPPort
 	if httpPort == "" {
 		httpPort = "28443"
@@ -237,7 +237,7 @@ func (l task30LiveFixture) ports() (httpPort, tcpPort string) {
 	return httpPort, tcpPort
 }
 
-type task30BrowserResult struct {
+type gatewayBrowserResult struct {
 	OK            bool   `json:"ok"`
 	Edge          string `json:"edge"`
 	RemoteAddress string `json:"remote_address"`
@@ -245,13 +245,13 @@ type task30BrowserResult struct {
 	Body          string `json:"body"`
 }
 
-func TestTask30DockerEdgeRecovery(t *testing.T) {
-	directory := os.Getenv("PAPERBOAT_TASK30_DOCKER_DIRECTORY")
+func TestGatewayDockerEdgeRecovery(t *testing.T) {
+	directory := os.Getenv("PAPERBOAT_TEST_GATEWAY_DOCKER_DIRECTORY")
 	if directory == "" {
 		t.Skip("requires approved isolated remote Docker run")
 	}
-	var live *task30LiveFixture
-	if path := os.Getenv("PAPERBOAT_TASK30_LIVE_FIXTURE"); path != "" {
+	var live *gatewayLiveFixture
+	if path := os.Getenv("PAPERBOAT_TEST_GATEWAY_LIVE_FIXTURE"); path != "" {
 		raw, err := os.ReadFile(path)
 		if err != nil {
 			t.Fatal(err)
@@ -275,7 +275,7 @@ func TestTask30DockerEdgeRecovery(t *testing.T) {
 	}
 	ctx, cancel := context.WithTimeout(context.Background(), 850*time.Second)
 	defer cancel()
-	name := "paperboat-task30-" + fmt.Sprint(os.Getpid())
+	name := "paperboat-gateway-" + fmt.Sprint(os.Getpid())
 	var containers []string
 	docker := func(args ...string) string {
 		t.Helper()
@@ -304,12 +304,12 @@ func TestTask30DockerEdgeRecovery(t *testing.T) {
 	}
 	networkArgs = append(networkArgs, name)
 	docker(networkArgs...)
-	certificates := task24Certificates
+	certificates := httpCertificates
 	if live != nil && live.BrowserOnly {
 		// Chromium does not support Ed25519 X.509 signatures. Keep the Go-only
 		// fixture unchanged and use ordinary browser-supported ECDSA certificates.
 		certificates = func(t *testing.T, names ...string) (*tls.Config, *tls.Config, []byte, []byte, []byte) {
-			return task24CertificatesWithKey(t, func() crypto.Signer {
+			return httpCertificatesWithKey(t, func() crypto.Signer {
 				key, err := ecdsa.GenerateKey(elliptic.P256(), rand.Reader)
 				if err != nil {
 					t.Fatal(err)
@@ -333,7 +333,7 @@ func TestTask30DockerEdgeRecovery(t *testing.T) {
 		for _, alias := range aliases {
 			args = append(args, "--network-alias", alias)
 		}
-		if live != nil && test == "TestTask30EdgeProcess" {
+		if live != nil && test == "TestGatewayEdgeProcess" {
 			index := 0
 			if aliases[0] == "edge1" {
 				index = 1
@@ -341,7 +341,7 @@ func TestTask30DockerEdgeRecovery(t *testing.T) {
 			address := live.PublicIPs[index]
 			args = append(args, "-p", net.JoinHostPort(address, httpPort)+":443", "-p", net.JoinHostPort(address, tcpPort)+":25001")
 		}
-		if live != nil && test == "TestTask30DockerClient" {
+		if live != nil && test == "TestGatewayDockerClient" {
 			for i := range args {
 				if i > 0 && args[i-1] == "--network" {
 					args[i] = "host"
@@ -353,23 +353,23 @@ func TestTask30DockerEdgeRecovery(t *testing.T) {
 		args = append(args, "--entrypoint", binary, "postgres:17-alpine", "-test.run=^"+test+"$", "-test.count=1", "-test.v")
 		docker(args...)
 	}
-	nodes := make([]task30CarrierNode, 2)
-	fixtures := make([]task30EdgeFixture, 2)
+	nodes := make([]gatewayCarrierNode, 2)
+	fixtures := make([]gatewayEdgeFixture, 2)
 	ips := make([]string, 2)
 	for i := range 2 {
 		prefix := filepath.Join(directory, fmt.Sprintf("edge%d", i))
-		node := task30CarrierNode{Address: fmt.Sprintf("edge%d:7272", i), NodeID: fmt.Sprintf("edge_0%d", i+1), Epoch: fmt.Sprintf("epoch_000%d", i+1), Domain: fmt.Sprintf("simulated_container_%d", i)}
-		f := task30EdgeFixture{DockerSimulation: true, LifetimeSeconds: 840, Node: node, IP: "0.0.0.0", HTTPPort: "443", TCPPort: "25001", CA: string(ca), Cert: string(certPEM), Key: string(keyPEM), CarrierPath: prefix + "-carrier", AuthorityPath: prefix + "-authority", ReadyPath: prefix + "-ready"}
-		task30Write(t, prefix+"-fixture", f)
+		node := gatewayCarrierNode{Address: fmt.Sprintf("edge%d:7272", i), NodeID: fmt.Sprintf("edge_0%d", i+1), Epoch: fmt.Sprintf("epoch_000%d", i+1), Domain: fmt.Sprintf("simulated_container_%d", i)}
+		f := gatewayEdgeFixture{DockerSimulation: true, LifetimeSeconds: 840, Node: node, IP: "0.0.0.0", HTTPPort: "443", TCPPort: "25001", CA: string(ca), Cert: string(certPEM), Key: string(keyPEM), CarrierPath: prefix + "-carrier", AuthorityPath: prefix + "-authority", ReadyPath: prefix + "-ready"}
+		gatewayWrite(t, prefix+"-fixture", f)
 		container := fmt.Sprintf("%s-edge%d", name, i)
-		run(container, self, "TestTask30EdgeProcess", "PAPERBOAT_TASK30_EDGE="+prefix+"-fixture", fmt.Sprintf("edge%d", i), "app.customer.test", "tcp.customer.test")
-		task30Read(t, ctx, f.CarrierPath, &nodes[i])
+		run(container, self, "TestGatewayEdgeProcess", "PAPERBOAT_TEST_GATEWAY_EDGE="+prefix+"-fixture", fmt.Sprintf("edge%d", i), "app.customer.test", "tcp.customer.test")
+		gatewayRead(t, ctx, f.CarrierPath, &nodes[i])
 		fixtures[i] = f
 		ips[i] = docker("inspect", "--format", "{{range .NetworkSettings.Networks}}{{.IPAddress}}{{end}}", container)
 	}
-	descriptor := task24Descriptor{Protocol: "http2", CACert: string(ca), ClientCert: string(clientCert), ClientKey: string(clientKey), OriginsPath: filepath.Join(directory, "origins"), AuthorityPath: filepath.Join(directory, "daemon-authority"), ReadyPath: filepath.Join(directory, "daemon-ready"), StopPath: filepath.Join(directory, "stop"), Nodes: nodes}
+	descriptor := httpDescriptor{Protocol: "http2", CACert: string(ca), ClientCert: string(clientCert), ClientKey: string(clientKey), OriginsPath: filepath.Join(directory, "origins"), AuthorityPath: filepath.Join(directory, "daemon-authority"), ReadyPath: filepath.Join(directory, "daemon-ready"), StopPath: filepath.Join(directory, "stop"), Nodes: nodes}
 	// The daemon's optional fixture extensions are encoded without coupling the
-	// edge's existing Task24 descriptor type to simulation-only observations.
+	// edge's existing Http descriptor type to simulation-only observations.
 	raw, _ := json.Marshal(descriptor)
 	var descriptorMap map[string]any
 	_ = json.Unmarshal(raw, &descriptorMap)
@@ -380,30 +380,30 @@ func TestTask30DockerEdgeRecovery(t *testing.T) {
 	}
 	descriptorMap["ObservationsPath"] = filepath.Join(directory, "observations")
 	descriptorPath := filepath.Join(directory, "daemon-descriptor")
-	task30Write(t, descriptorPath, descriptorMap)
-	run(name+"-daemon", daemonBinary, "TestTask24CrossRepositoryDaemon", "PAPERBOAT_TASK24_DESCRIPTOR="+descriptorPath)
-	var origins task24Origins
-	task30Read(t, ctx, descriptor.OriginsPath, &origins)
+	gatewayWrite(t, descriptorPath, descriptorMap)
+	run(name+"-daemon", daemonBinary, "TestCrossRepositoryHTTPDaemon", "PAPERBOAT_TEST_HTTP_DESCRIPTOR="+descriptorPath)
+	var origins httpOrigins
+	gatewayRead(t, ctx, descriptor.OriginsPath, &origins)
 	identity := replicaIdentity("host_pinned", "connector_pinned", "session_pinned", 3)
-	decision := func(node task30CarrierNode, protocol, origin string) connectorprotocol.IngressDecision {
+	decision := func(node gatewayCarrierNode, protocol, origin string) connectorprotocol.IngressDecision {
 		id := "route_" + protocol
 		host, path, listener, port := httpHost, "/", "", uint16(0)
 		if protocol == "tcp" {
-			host, path, listener, port = tcpHost, "", "listener_task30", 25001
+			host, path, listener, port = tcpHost, "", "listener_gateway", 25001
 		}
 		now := time.Now().UTC()
-		return connectorprotocol.IngressDecision{Binding: connectorprotocol.IngressBinding{EnvironmentID: "environment_task24", AccountID: identity.AccountID, TunnelID: identity.TunnelID, ResourceGeneration: 1, RouteID: id, RouteGeneration: 1, TargetID: "target_" + id, TargetGeneration: 1, HostID: identity.HostID, InstallationGeneration: 1, Audience: "public", ConnectionMethod: "edge", Protocol: protocol, Hostname: host, PathPrefix: path, OriginScheme: protocol, OriginAddress: origin, TLSVerification: "not_applicable", PublicationID: "publication_" + id, PublicationGeneration: 1, ListenerID: listener, PublicPort: port}, DecisionID: "decision_" + id, PolicyGeneration: 1, EdgeNodeID: node.NodeID, EdgeProcessEpoch: node.Epoch, ConnectorID: identity.ConnectorID, SessionID: identity.SessionID, ProcessGeneration: identity.ProcessGeneration, ConfigGeneration: identity.Generation, AssignmentGeneration: 1, Action: "view", IssuedAt: now, ExpiresAt: now.Add(10 * time.Second)}
+		return connectorprotocol.IngressDecision{Binding: connectorprotocol.IngressBinding{EnvironmentID: "environment_http", AccountID: identity.AccountID, TunnelID: identity.TunnelID, ResourceGeneration: 1, RouteID: id, RouteGeneration: 1, TargetID: "target_" + id, TargetGeneration: 1, HostID: identity.HostID, InstallationGeneration: 1, Audience: "public", ConnectionMethod: "edge", Protocol: protocol, Hostname: host, PathPrefix: path, OriginScheme: protocol, OriginAddress: origin, TLSVerification: "not_applicable", PublicationID: "publication_" + id, PublicationGeneration: 1, ListenerID: listener, PublicPort: port}, DecisionID: "decision_" + id, PolicyGeneration: 1, EdgeNodeID: node.NodeID, EdgeProcessEpoch: node.Epoch, ConnectorID: identity.ConnectorID, SessionID: identity.SessionID, ProcessGeneration: identity.ProcessGeneration, ConfigGeneration: identity.Generation, AssignmentGeneration: 1, Action: "view", IssuedAt: now, ExpiresAt: now.Add(10 * time.Second)}
 	}
-	var authorities task24Authority
+	var authorities httpAuthority
 	for i, node := range nodes {
-		a := task24Authority{HTTP: decision(node, "http", origins.HTTP), TCP: decision(node, "tcp", origins.TCP)}
+		a := httpAuthority{HTTP: decision(node, "http", origins.HTTP), TCP: decision(node, "tcp", origins.TCP)}
 		authorities.Nodes = append(authorities.Nodes, a)
-		task30Write(t, fixtures[i].AuthorityPath, a)
+		gatewayWrite(t, fixtures[i].AuthorityPath, a)
 	}
-	task30Write(t, descriptor.AuthorityPath, authorities)
+	gatewayWrite(t, descriptor.AuthorityPath, authorities)
 	for _, f := range fixtures {
 		var ready bool
-		task30Read(t, ctx, f.ReadyPath, &ready)
+		gatewayRead(t, ctx, f.ReadyPath, &ready)
 	}
 	for {
 		if _, err = os.Stat(descriptor.ReadyPath); err == nil {
@@ -415,22 +415,22 @@ func TestTask30DockerEdgeRecovery(t *testing.T) {
 		case <-time.After(10 * time.Millisecond):
 		}
 	}
-	client := func(phase string, expected, direct []string) task30ClientResult {
+	client := func(phase string, expected, direct []string) gatewayClientResult {
 		t.Helper()
 		path := filepath.Join(directory, phase+"-client")
-		f := task30ClientFixture{CA: string(ca), Prefix: phase, ExpectedIPs: expected, DirectIPs: direct, ResultPath: path + "-result", HTTPHostname: httpHost, TCPHostname: tcpHost, HTTPPort: httpPort, TCPPort: tcpPort}
+		f := gatewayClientFixture{CA: string(ca), Prefix: phase, ExpectedIPs: expected, DirectIPs: direct, ResultPath: path + "-result", HTTPHostname: httpHost, TCPHostname: tcpHost, HTTPPort: httpPort, TCPPort: tcpPort}
 		if live != nil {
 			f.DNSAddress = live.DNSAddress
 			f.DNSOnly = phase == "unavailable"
 		}
-		task30Write(t, path, f)
+		gatewayWrite(t, path, f)
 		container := name + "-" + phase
-		run(container, self, "TestTask30DockerClient", "PAPERBOAT_TASK30_CLIENT="+path)
+		run(container, self, "TestGatewayDockerClient", "PAPERBOAT_TEST_GATEWAY_CLIENT="+path)
 		if exit := docker("wait", container); exit != "0" {
 			t.Fatalf("client %s exited %s: %s", phase, exit, docker("logs", container))
 		}
-		var result task30ClientResult
-		task30Read(t, ctx, f.ResultPath, &result)
+		var result gatewayClientResult
+		gatewayRead(t, ctx, f.ResultPath, &result)
 		return result
 	}
 	publish := func(addresses []string) {
@@ -439,7 +439,7 @@ func TestTask30DockerEdgeRecovery(t *testing.T) {
 			return
 		}
 		requestPath := filepath.Join(directory, "publication-request")
-		task30Write(t, requestPath, map[string]any{"Addresses": addresses, "Hosts": []string{httpHost, tcpHost}})
+		gatewayWrite(t, requestPath, map[string]any{"Addresses": addresses, "Hosts": []string{httpHost, tcpHost}})
 		command := exec.CommandContext(ctx, "python3", live.Publisher, requestPath)
 		out, err := command.CombinedOutput()
 		if err != nil {
@@ -484,9 +484,9 @@ func TestTask30DockerEdgeRecovery(t *testing.T) {
 		publish(ips)
 	}
 	if live != nil && live.BrowserOnly {
-		const browserContainer = "paperboat-task30-browser"
-		caPath := filepath.Join(directory, "task30-browser-ca.pem")
-		policyPath := filepath.Join(directory, "task30-browser-policy.json")
+		const browserContainer = "paperboat-gateway-browser"
+		caPath := filepath.Join(directory, "gateway-browser-ca.pem")
+		policyPath := filepath.Join(directory, "gateway-browser-policy.json")
 		if err := os.WriteFile(caPath, ca, 0600); err != nil {
 			t.Fatal(err)
 		}
@@ -497,11 +497,11 @@ func TestTask30DockerEdgeRecovery(t *testing.T) {
 		if out, err := exec.CommandContext(ctx, "docker", "exec", browserContainer, "certutil", "-N", "--empty-password", "-d", "sql:/root/.pki/nssdb").CombinedOutput(); err != nil {
 			t.Fatalf("initialize browser trust store: %v %s", err, out)
 		}
-		docker("cp", caPath, browserContainer+":/tmp/task30-ca.pem")
-		docker("cp", policyPath, browserContainer+":/etc/chromium/policies/managed/task30.json")
-		docker("exec", browserContainer, "certutil", "-A", "-d", "sql:/root/.pki/nssdb", "-n", "paperboat-task30-ca", "-t", "C,,", "-i", "/tmp/task30-ca.pem")
+		docker("cp", caPath, browserContainer+":/tmp/gateway-ca.pem")
+		docker("cp", policyPath, browserContainer+":/etc/chromium/policies/managed/gateway.json")
+		docker("exec", browserContainer, "certutil", "-A", "-d", "sql:/root/.pki/nssdb", "-n", "paperboat-gateway-ca", "-t", "C,,", "-i", "/tmp/gateway-ca.pem")
 		chromium := docker("exec", browserContainer, "sh", "-c", "command -v chromium-browser || command -v chromium")
-		docker("exec", "-d", browserContainer, chromium, "--headless", "--no-sandbox", "--disable-background-networking", "--disable-default-apps", "--disable-sync", "--no-first-run", "--remote-debugging-address=127.0.0.1", "--remote-debugging-port=29222", "--user-data-dir=/tmp/task30-chromium", "about:blank")
+		docker("exec", "-d", browserContainer, chromium, "--headless", "--no-sandbox", "--disable-background-networking", "--disable-default-apps", "--disable-sync", "--no-first-run", "--remote-debugging-address=127.0.0.1", "--remote-debugging-port=29222", "--user-data-dir=/tmp/gateway-chromium", "about:blank")
 		browserStartupDeadline := time.Now().Add(20 * time.Second)
 		for {
 			probe := exec.CommandContext(ctx, "docker", "exec", browserContainer, "wget", "-q", "-O", "/dev/null", "http://127.0.0.1:29222/json/version")
@@ -519,12 +519,12 @@ func TestTask30DockerEdgeRecovery(t *testing.T) {
 		}
 		browserURL := "https://" + net.JoinHostPort(httpHost, httpPort) + "/browser"
 		attemptedIDs, successfulIDs := []string{}, []string{}
-		navigate := func(id string) (task30BrowserResult, bool) {
+		navigate := func(id string) (gatewayBrowserResult, bool) {
 			attemptedIDs = append(attemptedIDs, id)
 			commandCtx, commandCancel := context.WithTimeout(ctx, 25*time.Second)
 			defer commandCancel()
-			out, commandErr := exec.CommandContext(commandCtx, "docker", "exec", browserContainer, "python3", "/task30_browser.py", browserURL, id).CombinedOutput()
-			var result task30BrowserResult
+			out, commandErr := exec.CommandContext(commandCtx, "docker", "exec", browserContainer, "python3", "/gateway_browser.py", browserURL, id).CombinedOutput()
+			var result gatewayBrowserResult
 			if commandErr != nil || json.Unmarshal(bytes.TrimSpace(out), &result) != nil || !result.OK {
 				t.Logf("browser navigation %s failed: %v %s", id, commandErr, out)
 				return result, false
@@ -552,7 +552,7 @@ func TestTask30DockerEdgeRecovery(t *testing.T) {
 		}
 		docker("kill", fmt.Sprintf("%s-edge%d", name, failed))
 		failedAt := time.Now()
-		var afterBrowser task30BrowserResult
+		var afterBrowser gatewayBrowserResult
 		ok = false
 		for attempt := 0; time.Since(failedAt) <= 180*time.Second; attempt++ {
 			candidate, success := navigate(fmt.Sprintf("browser-after-%d", attempt))
@@ -574,7 +574,7 @@ func TestTask30DockerEdgeRecovery(t *testing.T) {
 		_ = os.Remove(fixtures[failed].ReadyPath)
 		docker("start", fmt.Sprintf("%s-edge%d", name, failed))
 		var ready bool
-		task30Read(t, ctx, fixtures[failed].ReadyPath, &ready)
+		gatewayRead(t, ctx, fixtures[failed].ReadyPath, &ready)
 		publish(ips)
 		restoredBrowser, ok := navigate("browser-restored")
 		if !ok || restoredBrowser.Certificate != beforeBrowser.Certificate {
@@ -619,18 +619,18 @@ func TestTask30DockerEdgeRecovery(t *testing.T) {
 	}
 	before := client("before", ips, ips)
 	var failed, survivor int // which edge the held client reached decides, below, which one is killed
-	var interrupted task30ClientResult
+	var interrupted gatewayClientResult
 	heldContainer := ""
 	{
 		path := filepath.Join(directory, "interrupted-client")
-		f := task30ClientFixture{CA: string(ca), Prefix: "held", ExpectedIPs: ips, ResultPath: path + "-result", HTTPHostname: httpHost, TCPHostname: tcpHost, HTTPPort: httpPort, TCPPort: tcpPort, Hold: true, HeldPath: path + "-held"}
+		f := gatewayClientFixture{CA: string(ca), Prefix: "held", ExpectedIPs: ips, ResultPath: path + "-result", HTTPHostname: httpHost, TCPHostname: tcpHost, HTTPPort: httpPort, TCPPort: tcpPort, Hold: true, HeldPath: path + "-held"}
 		if live != nil {
 			f.DNSAddress = live.DNSAddress
 		}
-		task30Write(t, path, f)
+		gatewayWrite(t, path, f)
 		heldContainer = name + "-interrupted"
-		run(heldContainer, self, "TestTask30DockerClient", "PAPERBOAT_TASK30_CLIENT="+path)
-		task30Read(t, ctx, f.HeldPath, &interrupted)
+		run(heldContainer, self, "TestGatewayDockerClient", "PAPERBOAT_TEST_GATEWAY_CLIENT="+path)
+		gatewayRead(t, ctx, f.HeldPath, &interrupted)
 		failed = 0
 		if interrupted.TCPAddress == ips[1] {
 			failed = 1
@@ -656,8 +656,8 @@ func TestTask30DockerEdgeRecovery(t *testing.T) {
 			t.Fatalf("interrupted client failed: %s", docker("logs", heldContainer))
 		}
 	}
-	var after task30ClientResult
-	var cached task30ClientResult
+	var after gatewayClientResult
+	var cached gatewayClientResult
 	if live != nil {
 		// The cache still has both actual provider answers. The client must recover
 		// without being told which address survived or replacing its URL.
@@ -690,14 +690,14 @@ func TestTask30DockerEdgeRecovery(t *testing.T) {
 	if elapsed > limit {
 		t.Fatalf("simulated edge recovery exceeded target: %v", elapsed)
 	}
-	var restored task30ClientResult
+	var restored gatewayClientResult
 	if live != nil {
 		// Restoring the same task-owned container preserves its exact fixture epoch;
 		// restart readiness is acknowledged again before any republication.
 		_ = os.Remove(fixtures[failed].ReadyPath)
 		docker("start", fmt.Sprintf("%s-edge%d", name, failed))
 		var ready bool
-		task30Read(t, ctx, fixtures[failed].ReadyPath, &ready)
+		gatewayRead(t, ctx, fixtures[failed].ReadyPath, &ready)
 		publish(ips)
 		// Wait out the survivor-only cache, then verify both endpoints and normal use.
 		timer := time.NewTimer(time.Duration(after.TTL+1) * time.Second)

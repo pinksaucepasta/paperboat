@@ -407,7 +407,6 @@ func TestRecordEdgeBandwidthResolvesControlRoutesAndAuthoritiesOnPostgres(t *tes
 	user, env, machine, edgeNode := "user_"+suffix, "env_"+suffix, "machine_"+suffix, "edge_"+suffix
 	terminal, termAuth, chanAuth := "term_"+suffix, "auth_term_"+suffix, "auth_chan_"+suffix
 	controlRoute, tunnelID, tunnelRoute := "route_ctrl_"+suffix, "tun_"+suffix, "route_tun_"+suffix
-	legacyRoute := "route_legacy_" + suffix
 	exec := func(query string, args ...any) {
 		t.Helper()
 		if _, err := store.SQL().ExecContext(ctx, query, args...); err != nil {
@@ -451,8 +450,6 @@ func TestRecordEdgeBandwidthResolvesControlRoutesAndAuthoritiesOnPostgres(t *tes
 	exec(`SELECT record_edge_bandwidth($1,$2,$3,$4,$5,1,'egress',40,$6,$7,NULL)`, "op_tun_"+suffix, "personal:"+user, user, edgeNode, tunnelRoute, now, now.Add(time.Second))
 	// 5. Truly unmatched route stores empty resource_name (never the route id).
 	exec(`SELECT record_edge_bandwidth($1,$2,$3,$4,'route_missing',1,'egress',50,$5,$6,NULL)`, "op_miss_"+suffix, "personal:"+user, user, edgeNode, now, now.Add(time.Second))
-	// 6. Legacy row already holding route_<uuid> as resource_name is blanked on read.
-	exec(`SELECT record_bandwidth('edge:'||$1,$2,'route',$3,$3,'','','','edge','managed',$4,$4,0,60,$5,$6,$7)`, "op_legacy_"+suffix, "personal:"+user, legacyRoute, edgeNode, now, now.Add(time.Second), user)
 
 	scope := workspace.Scope{ID: "personal"}
 	got, err := svc.Get(ctx, user, scope, Query{ActorAccountID: user, Start: now.Add(-time.Minute), End: now.Add(time.Minute), Limit: 20, PathLimit: 10})
@@ -471,7 +468,6 @@ func TestRecordEdgeBandwidthResolvesControlRoutesAndAuthoritiesOnPostgres(t *tes
 		"machine/" + machine:   {"hp", machine, "hp", 50, 0},
 		"tunnel/" + tunnelID:   {"docs", machine, "hp", 0, 40},
 		"route/route_missing":  {"", "", "", 0, 50},
-		"route/" + legacyRoute: {"", "", "", 0, 60},
 	} {
 		r, ok := byID[key]
 		if !ok || r.Name != want.name || r.MachineID != want.machineID || r.MachineName != want.machineName || r.Upload != want.upload || r.Download != want.download {

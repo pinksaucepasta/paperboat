@@ -57,7 +57,7 @@ func TestTLSListenerTwoOriginsCertificatesAndRemoval(t *testing.T) {
 	var workers sync.WaitGroup
 	for i := range 2 {
 		host := fmt.Sprintf("origin%d.customer.test", i)
-		clientCfg, serverCfg, _, _, _ := task24Certificates(t, host)
+		clientCfg, serverCfg, _, _, _ := httpCertificates(t, host)
 		clientCfg.ServerName = host
 		clients[i] = clientCfg
 		certs[i] = serverCfg.Certificates[0].Certificate[0]
@@ -98,7 +98,7 @@ func TestTLSListenerTwoOriginsCertificatesAndRemoval(t *testing.T) {
 	webDecision.ExpiresAt = time.Now().Add(9 * time.Second)
 	authority.set(append(decisions, webDecision)...)
 
-	httpsClient, httpsServer, _, _, _ := task24Certificates(t, "web.customer.test")
+	httpsClient, httpsServer, _, _, _ := httpCertificates(t, "web.customer.test")
 	httpsClient.ServerName = "web.customer.test"
 	httpsServer.ClientAuth = tls.NoClientCert
 	var httpsConflict atomic.Bool
@@ -367,8 +367,8 @@ func (a *slowSnapshotAuthority) Snapshot(ctx context.Context) ([]connectorprotoc
 	}
 }
 
-// A drain closes the shared listener first: a connection it accepted just before still finishes its dispatch and
-// reaches the HTTP server, instead of being closed unanswered (edge handover 2026-11-12 22:28Z: a temporary tunnel 000).
+// A drain closes the shared listener first: a connection it accepted just before still finishes its
+// dispatch and reaches the HTTP server, instead of being closed unanswered.
 func TestSharedTLSCloseLetsAnAcceptedConnectionFinishItsDispatch(t *testing.T) {
 	probe, err := net.Listen("tcp", "127.0.0.1:0")
 	if err != nil {

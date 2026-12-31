@@ -1,5 +1,5 @@
-// Package teamidentity is how a team's people come from its company (PLAN F19-02..06): sign-in with the team's own OIDC
-// provider (company.go) or with SAML through WorkOS (one WorkOS organization per team, set up in its Admin Portal, state read
+// Package teamidentity is how a team's people come from its company: sign-in with the team's own OIDC provider
+// (company.go) or with SAML through WorkOS (one WorkOS organization per team, set up in its Admin Portal, state read
 // from its Events API), Require SSO with break-glass exemptions, and people and groups over our own SCIM server (scim.go).
 package teamidentity
 

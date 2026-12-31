@@ -132,9 +132,8 @@ func TestFreeNavigationGateOnAPublicTunnelRoute(t *testing.T) {
 	if got := serve(host, "GET", navigate, true); got.Code != http.StatusOK || calls != before+1 {
 		t.Fatalf("signed-in navigation: %d calls %d body %q", got.Code, calls-before, got.Body.String())
 	}
-	// the gate only signs in: the page load forwards on the public decision, never as a browser stream that a pb
-	// older than f27966f5d refuses on a public lease (the edge answered 502 "unexpected EOF"); the app still learns
-	// who signed in
+	// the gate only signs in: the page load forwards on the public decision, never as a browser stream (which
+	// a public lease refuses); the app still learns who signed in
 	if lastBrowser || !strings.HasPrefix(lastAssertion, "visitor-jwt-") {
 		t.Fatalf("signed-in navigation forwarded with browser decision %v, assertion %q", lastBrowser, lastAssertion)
 	}
@@ -221,8 +220,8 @@ func TestEndedSessionSignsInAgainOnAGatedRoute(t *testing.T) {
 	if got := navigate(); got.Code != http.StatusForbidden || !strings.Contains(got.Body.String(), "This account doesn’t have access to this link") || !strings.Contains(got.Body.String(), "Use a different account") || calls != 0 {
 		t.Fatalf("stranger: %d calls %d body %q", got.Code, calls, got.Body.String())
 	}
-	// User decision 2026-12-02: a removed viewer or another account (control's 404 or 403) gets the no-access page with
-	// a sign-in, never "not found"; only no live machine (control's 409 route_unavailable) is a retryable 503.
+	// A removed viewer or another account (control's 404 or 403) gets the no-access page with a sign-in,
+	// never "not found"; only no live machine (409 route_unavailable) is a retryable 503.
 	authority.failure = &control.RequestFailure{Status: http.StatusNotFound, Err: control.ErrBrowserDenied}
 	if got := navigate(); got.Code != http.StatusForbidden || !strings.Contains(got.Body.String(), "Use a different account") || calls != 0 {
 		t.Fatalf("removed viewer: %d body %q", got.Code, got.Body.String())
@@ -231,7 +230,7 @@ func TestEndedSessionSignsInAgainOnAGatedRoute(t *testing.T) {
 	if got := navigate(); got.Code != http.StatusServiceUnavailable || strings.Contains(got.Body.String(), "Only the owner and people they add can open this link") || calls != 0 {
 		t.Fatalf("control unavailable: %d body %q", got.Code, got.Body.String())
 	}
-	// #151: no live machine behind the route (control's 409 route_unavailable) is the retryable offline page, never
+	// No live machine behind the route (control's 409 route_unavailable) is the retryable offline page, never
 	// "could not check your access" and never the free-plan rule.
 	authority.failure = &control.RequestFailure{Status: http.StatusConflict, Err: control.ErrBrowserRouteUnavailable}
 	if got := navigate(); got.Code != http.StatusServiceUnavailable || got.Header().Get("X-Paperboat-Error") != "route_unavailable" || got.Header().Get("Retry-After") != "1" ||

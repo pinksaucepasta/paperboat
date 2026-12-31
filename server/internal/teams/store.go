@@ -582,8 +582,8 @@ func readMembersAndGrantsTx(ctx context.Context, tx *db.Tx, id string, accounts 
 	if err != nil {
 		return err
 	}
-	// The team ENV's and inspect/replay grants are the policy's (policyGrantsTx, below); their
-	// old rows stay unread.
+	// The team ENV's and inspect/replay grants are the policy's (policyGrants), so grantRowFilter leaves
+	// them out of the rows.
 	rows, err = tx.Query(ctx, `SELECT account_id,resource_kind,resource_id,permission,generation,active FROM team_resource_grants WHERE team_id=$1 AND `+grantRowFilter+` ORDER BY resource_kind,resource_id,account_id`, id)
 	if err != nil {
 		return err

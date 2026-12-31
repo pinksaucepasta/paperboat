@@ -15,9 +15,9 @@ import (
 // A tunnel of a published device: the server fills in the address, only who reaches the device makes one, it follows the
 // device to another IP, and it closes when a rule or the end of the service takes the device away.
 func TestTunnelOfAServiceOnPostgres(t *testing.T) {
-	f := newTRK07PostgresFixture(t)
+	f := newTunnelPostgresFixture(t)
 	ctx := context.Background()
-	account, host := f.accounts[0], "mch_trk07_primary_"+f.suffix
+	account, host := f.accounts[0], "mch_tunnel_primary_"+f.suffix
 	stranger, strangerHost := f.addAccount(t, "stranger")
 	t.Cleanup(grantProPlan(t, f.database, account))
 	exec := func(query string, args ...any) {
@@ -203,9 +203,9 @@ func TestTunnelOfAServiceOnPostgres(t *testing.T) {
 
 // A machine in two teams: what one team denies stays closed for a tunnel of that team, whatever the other one allows.
 func TestTunnelOfAServiceKeepsToItsWorkspaceOnPostgres(t *testing.T) {
-	f := newTRK07PostgresFixture(t)
+	f := newTunnelPostgresFixture(t)
 	ctx := context.Background()
-	account, host, nas := f.accounts[0], "mch_trk07_primary_"+f.suffix, "pn_nas_"+f.suffix
+	account, host, nas := f.accounts[0], "mch_tunnel_primary_"+f.suffix, "pn_nas_"+f.suffix
 	exec := func(query string, args ...any) {
 		t.Helper()
 		if _, err := f.database.SQL().ExecContext(ctx, query, args...); err != nil {

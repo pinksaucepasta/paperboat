@@ -30,8 +30,6 @@ type CertificateIssuer interface {
 // Certificates orders one certificate for the HTTPS proxy of each machine, for exactly the names of the parts it runs. pbh makes
 // the private key on the machine and sends a signing request; the server proves the names over DNS, which needs no open port and
 // works for a private address, and renews with the same request. Run by the worker leader.
-//
-// Prior art: teleport's hosts and Kubernetes' kubelets send a signing request with a key that never leaves them.
 type Certificates struct {
 	Store    *db.DB
 	Machines *Machines

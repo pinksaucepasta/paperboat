@@ -7460,7 +7460,7 @@ export interface paths {
         put?: never;
         /**
          * Send one Paperboat Inbox file to an app
-         * @description The machine keeps a copy of the file for one of the caller's signed-in apps, which collects it from the machine; the server and the browser never carry its bytes. The app may be closed. Errors: 404 inbox_file_not_found, user_machine_not_found or not_found, 409 machine_offline or machine_storage_full, 413 file_too_large, 429 app_delivery_limit.
+         * @description The machine keeps a copy of the file for one of the caller's signed-in apps, which collects it from the machine; the server and the browser never carry its bytes. The app may be closed. While a large file is copied the answer says copying after about 15 seconds: ask again with its delivery_id. Errors: 404 inbox_file_not_found, user_machine_not_found or not_found, 409 machine_offline or machine_storage_full, 413 file_too_large, 429 app_delivery_limit.
          */
         post: operations["send_inbox_file_to_app"];
         delete?: never;
@@ -38292,6 +38292,7 @@ export interface operations {
             content: {
                 "application/json": {
                     app_id: string;
+                    delivery_id?: string;
                 };
             };
         };
@@ -38306,6 +38307,7 @@ export interface operations {
                         data: {
                             delivery_id: string;
                             machine_id: string;
+                            copying?: boolean;
                         };
                     };
                 };

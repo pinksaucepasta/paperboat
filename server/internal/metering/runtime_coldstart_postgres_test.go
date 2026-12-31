@@ -13,10 +13,9 @@ import (
 	"github.com/pinksaucepasta/paperboat/server/internal/db"
 )
 
-// Every deploy made ~300 daemons send runtime observations in the same seconds. Each was a SERIALIZABLE transaction,
-// and the predicate locks it and its triggers took stayed held while any overlapping serializable transaction ran,
-// until the shared table ran out (SQLSTATE 53200, 186 errors in 13 s on 2026-11-16) and every serializable caller
-// (tunnel operations too) failed with 5xx. Runtime observations now take no predicate locks.
+// A deploy makes every daemon send runtime observations in the same seconds. Under SERIALIZABLE, the predicate
+// locks would stay held until the shared table runs out (SQLSTATE 53200) and every serializable caller fails.
+// Runtime observations take no predicate locks.
 func TestReconnectStormRuntimeObservationsTakeNoPredicateLocksOnPostgres(t *testing.T) {
 	dsn := os.Getenv("PAPERBOAT_TEST_DATABASE_DSN")
 	if dsn == "" {

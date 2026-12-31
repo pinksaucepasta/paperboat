@@ -165,8 +165,10 @@ class AppModels {
   Future<void> loadFeatures() async {
     final starts = session.starts;
     try {
-      final names = await core.serverFeatures();
-      if (starts == session.starts) session.setFeatures(names);
+      final (:names, :notice) = await core.serverFeatures();
+      if (starts != session.starts) return;
+      session.setFeatures(names);
+      if (notice.isNotEmpty) workspace.addNotice(notice);
     } catch (_) {}
   }
 

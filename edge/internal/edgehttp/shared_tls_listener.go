@@ -59,16 +59,15 @@ type SharedTLSListener struct {
 	unknown *tls.Config
 	// browser, when set, makes the unknown-name page the same one the HTTP handler answers (see serveNotFoundPage).
 	browser *BrowserAccess
-	// routeGrace and held: right after a handover takeover a name whose host has not re-attached its carrier
-	// yet is held until it is admitted or the grace ends, instead of answering the not-found page at once (the test host
-	// 2026-11-09: 404s up to 6 s after every edge swap). Only a name that can be ours is held (holdableName: under
-	// our temporary tunnel, tunnel or runtime domain; or one the authority snapshot names), and held bounds how many.
+	// routeGrace and held: after a handover takeover a name whose host has not re-attached its carrier is held
+	// until admitted or the grace ends. Only a name that can be ours is held (holdableName, or one the
+	// authority snapshot names), and held bounds how many.
 	routeGrace   func() time.Duration
 	holdableName func(string) bool
 	moved        func(string) bool // PublicTCPListenerConfig.Moved
 	held         *holdSet
 	// handshakes is the per-address TLS handshake rate. A name has no connection limit: floods are bounded per
-	// client address (edge abuse plan, L2; Tailscale's derper limits each client, not the server).
+	// client address.
 	handshakes *addrlimit.Limiter
 	// closedLog bounds the edge_tls_visitor_closed lines: anyone can open connections that end there.
 	closedLog *rate.Limiter
@@ -335,10 +334,10 @@ func (l *SharedTLSListener) handOver(conn net.Conn) {
 	}
 }
 
-// awaitAdmission waits, within the takeover grace, for host to be authorized for HTTPS: a restricted route admitted by its
-// attached carrier, or a public one served here with a current ingress decision. A name with a route here (routed) waits up
-// to carrierAuthorityWait outside a takeover too: a lookup can outlast the 2 s dispatch bound on a far edge (12-03
-// us-west-1), and a carrier that just dropped comes back.
+// awaitAdmission waits, within the takeover grace, for host to be authorized for HTTPS: a restricted route
+// admitted by its attached carrier, or a public one with a current ingress decision. A name with a route
+// here (routed) waits up to carrierAuthorityWait outside a takeover too: a lookup can outlast the 2 s
+// dispatch bound on a far edge, and a carrier that just dropped comes back.
 func (l *SharedTLSListener) awaitAdmission(conn net.Conn, host string, known, routed bool) bool {
 	grace := time.Duration(0)
 	if l.routeGrace != nil {
@@ -463,9 +462,8 @@ func (l *SharedTLSListener) Accept() (net.Conn, error) {
 // dispatchDrainWait bounds how long a closing listener lets accepted connections finish their dispatch.
 const dispatchDrainWait = 5 * time.Second
 
-// finishDispatches lets the connections already accepted reach the HTTP server (still accepting while a drain
-// closes this listener first) before the context that bounds them is cancelled. Cancelled at once, a connection
-// accepted just before an edge handover's release was closed unanswered (2026-11-12 22:28Z: a temporary tunnel 000).
+// finishDispatches lets the connections already accepted reach the HTTP server before the context that
+// bounds them is cancelled, so one accepted just before an edge handover is not closed unanswered.
 func (l *SharedTLSListener) finishDispatches() {
 	done := make(chan struct{})
 	go func() { l.dispatching.Wait(); close(done) }()
@@ -514,10 +512,8 @@ func serveNotFoundPage(conn net.Conn, config *tls.Config, browser *BrowserAccess
 	})
 }
 
-// serveLookupFailedPage answers one connection for a name this node has a route for but no answer about from the server (it
-// did not answer, or the decision was still not published after the wait) with a 503 that reloads itself, never as "does
-// not exist". Prior art: cloudflared answers 503 when it has no rule for a request, never 404 (ingress/origin_service.go),
-// and ngrok-go's GetHost treats only ERR_NGROK_706 as "does not exist" (privatedial/client.go).
+// serveLookupFailedPage answers one connection for a name this node has a route for but no answer about
+// from the server with a 503 that reloads itself, never as "does not exist".
 func serveLookupFailedPage(conn net.Conn, config *tls.Config) {
 	serveBrandedPage(conn, config, func(w http.ResponseWriter, r *http.Request) {
 		w.Header().Set("Connection", "close")

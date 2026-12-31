@@ -20,14 +20,10 @@ import (
 	"github.com/pinksaucepasta/paperboat/shared/vaultprotocol"
 )
 
-// ENV vault transactions run at READ COMMITTED and lock exactly what they touch, as their first statements and
-// in one order (FIX-ENVLOCK): db.LockTeamsFor (ROW SHARE on the team write fence, so the remaining global team
-// writers still exclude them, then each named team's bucket, EXCLUSIVE to write, ROW SHARE to read); then each
-// account's lock, in id order (exclusive to write, shared to read; VaultAccountLockSeed). Every writer of an
-// account's or a team's ENV state holds that account's or team's lock, so one account's ENV never waits for
-// another's, and every read after the locks sees one committed state. Machine liveness is ordered by a FOR SHARE
-// lock on the user_machines row (authorizeVaultHostTx, authorizeVaultScopeTx, readVaultLayerTx), which machine
-// revocation updates.
+// ENV vault transactions run at READ COMMITTED and take their locks first, in one order: db.LockTeamsFor (the team write
+// fence, then each team's bucket), then each account's lock in id order (VaultAccountLockSeed). Every writer of an
+// account's or team's ENV state holds its lock, so reads after the locks see one committed state. Machine liveness is
+// ordered by a FOR SHARE lock on the user_machines row, which machine revocation updates.
 
 // VaultAccountLockSeed keys an account's ENV lock, the advisory lock hashtextextended(account, seed). Account
 // deletion takes it as a session lock before its serializable transaction begins (db.InTxUnderSessionLock), so

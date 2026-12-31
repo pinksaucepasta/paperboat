@@ -13,8 +13,7 @@ import (
 	"github.com/pinksaucepasta/paperboat/server/internal/db"
 )
 
-// Every native usage report (~4/min per machine) repeats the machine's reporting status. Before, each one rewrote
-// native_usage_reporting_status (~430 row versions an hour per machine on staging, PLAN 3b). Now an unchanged
+// Every native usage report (~4/min per machine) repeats the machine's reporting status. An unchanged
 // status is written only to refresh last_seen once it is half stale; a new loss is written at once.
 func TestUnchangedNativeReportingStatusWritesNoRowOnPostgres(t *testing.T) {
 	dsn := os.Getenv("PAPERBOAT_TEST_DATABASE_DSN")

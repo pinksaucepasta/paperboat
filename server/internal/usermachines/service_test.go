@@ -196,7 +196,7 @@ func TestSetupAndPairingRejectDarwinAMD64BeforePersistence(t *testing.T) {
 	}
 }
 
-// Windows machines pair although the release pipeline publishes no Windows asset (PLAN 1.1).
+// Windows machines pair although the release pipeline publishes no Windows asset.
 func TestPairingAcceptsWindowsIndependentOfReleaseMatrix(t *testing.T) {
 	publicIdentityKey := base64.RawURLEncoding.EncodeToString(make([]byte, 32))
 	service := New(nil, nil, Policy{AllowedPlatforms: []string{"darwin", "linux", "windows"}, PairingLifetime: time.Minute}, nil)

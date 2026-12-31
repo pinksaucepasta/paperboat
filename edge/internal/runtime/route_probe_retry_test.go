@@ -107,9 +107,8 @@ func assertReprobedAfterTunnelWake(t *testing.T, carrier *lateServingCarrier) {
 	}
 }
 
-// Edge .23 gate (e6f0122a4): after a restart every route is carrier-pending and wakes keep coming; re-arming the
-// 250 ms re-probe on each of them reconciled 20-40 times in 10 s and timed out the edge's observations. A pending
-// carrier with a TunnelWake every second for 10 s (prod 5 s interval) reconciles at most 8 times.
+// After a restart every route is carrier-pending and wakes keep coming: they must not each re-arm the
+// 250 ms re-probe. With a TunnelWake every second for 10 s it reconciles at most 8 times.
 func TestRouteWorkerDoesNotBurstWhileTunnelWakesFlapOverAPendingCarrier(t *testing.T) {
 	carrier := &lateServingCarrier{}
 	tunnelWake := make(chan struct{}, 1)

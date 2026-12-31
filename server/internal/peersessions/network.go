@@ -78,11 +78,11 @@ type NetworkConfigRequest struct {
 	CapVersion int
 }
 
-// AuthorityUntilRevoked is the peer-state contract of PLAN 3b "offline-capable authority". A daemon that asks for it
+// AuthorityUntilRevoked is the peer-state contract of offline-capable authority. A daemon that asks for it
 // receives machine_network scopes without an expiry (expires_at 0: until a newer state removes the peer, the host
-// revocation document or the peer certificate's own expiry ends it, F21-01) and, on a host, one machine_access
+// revocation document or the peer certificate's own expiry ends it) and, on a host, one machine_access
 // "accept" scope per capability each peer's account may start offline, with expires_at 0, resource_id the host's
-// machine id and resource_generation the deciding policy version (F21-11). Other daemons get the earlier shape.
+// machine id and resource_generation the deciding policy version. Other daemons get expiring scopes.
 const AuthorityUntilRevoked = "until_revoked_v1"
 
 type NetworkConfigResult struct {
@@ -271,7 +271,7 @@ func (s *NetworkService) registerAttempt(ctx context.Context, in NetworkRegistra
 }
 
 // networkBinding is an endpoint's signed identity (shared/peernetwork) with its delivered endpoints while it is
-// loaded and in the mesh log (N5); on the way out they move to the peer entry (configurationClaims) and are never
+// loaded and in the mesh log; on the way out they move to the peer entry (configurationClaims) and are never
 // part of a signed identity.
 type networkBinding struct {
 	peernetwork.Binding
@@ -305,7 +305,7 @@ func (s *NetworkService) Configuration(ctx context.Context, in NetworkConfigRequ
 	defer unlock()
 	trace := configTrace{lockWait: time.Since(started)}
 	defer func() {
-		// A slow request names its slow step (prod .37: >100 KB configurations averaged 700 ms; which step is unknown).
+		// A slow request names its slow step.
 		if total := time.Since(started); total >= slowConfigLog {
 			slog.Info("peer network configuration slow", "total_ms", total.Milliseconds(), "lock_wait_ms", trace.lockWait.Milliseconds(),
 				"generation_ms", trace.generation.Milliseconds(), "cache_hit", trace.hit, "build_ms", trace.build.Milliseconds(),
@@ -351,13 +351,10 @@ func (s *NetworkService) configuration(ctx context.Context, in NetworkConfigRequ
 	}
 
 	now := s.now().UTC()
-	// The configuration is built from one read-only snapshot. Serializable builds of every
-	// endpoint of an account read each other's identity rows while each bumped its own, which
-	// formed dependency cycles and aborted ~30% of builds past the retry budget on a 109-endpoint
-	// account. The generation is allocated by its own statement below; the per-endpoint lock in
-	// Configuration keeps one endpoint's generations in build order.
-	// The generation is allocated first, on its own connection, so a build never holds a
-	// snapshot while waiting for a second pool connection (a burst would exhaust the pool).
+	// The configuration is built from one read-only snapshot: serializable builds of an account's endpoints form dependency
+	// cycles over each other's identity rows. The generation is allocated first, by its own statement on its own connection,
+	// so a build never holds a snapshot while waiting for a second one; the per-endpoint lock keeps one endpoint's
+	// generations in build order.
 	var generation int64
 	// The reported endpoints ride on the same row write (endpointsUpdate).
 	endpoints, err := normalizeEndpoints(in.Endpoints)
@@ -372,9 +369,7 @@ func (s *NetworkService) configuration(ctx context.Context, in NetworkConfigRequ
 		homeRelay = in.HomeRelay
 	}
 	// An endpoint that holds a base and reports no endpoints may be answered unchanged: its generation is bumped
-	// only once its answer differs (one account change
-	// woke N renewals that each bumped and re-signed; NetBird sends updates to affected peers only:
-	// ref/netbird/management/server/peer.go:1594-1622).
+	// only once its answer differs, so one account change does not make every endpoint bump and re-sign.
 	maybeUnchanged := in.BaseGeneration != 0 && in.Endpoints == nil
 	key := policyDocKey(in, live)
 	step := time.Now()
@@ -565,8 +560,8 @@ func (s *NetworkService) buildPolicy(ctx context.Context, conn dbConn, in Networ
 	admittedPeers := map[string]bool{}
 	scopes := 0
 	// exp is a refresh hint, not a deadline: the endpoint keeps its last configuration in force until a newer one
-	// or a revocation replaces it (Tailscale's netmap has no expiry), and machine events wake a renewal on every
-	// change. It is bounded by the relay grants it travels with and by the certificates it names.
+	// or a revocation replaces it, and machine events wake a renewal on every change. It is bounded by the relay grants
+	// it travels with and by the certificates it names.
 	expiry := now.Add(relaylimits.MaxGrantLifetime)
 	if certExpiry.After(now) && certExpiry.Before(expiry) {
 		expiry = certExpiry
@@ -1096,14 +1091,13 @@ func relayGrantMembershipParts(memberships []networkScope) [][]networkScope {
 	return parts
 }
 
-// relayGrantMemberships is what one relay grant carries for peers: memberships, not a list of peers (PLAN 3b "Relay
-// pair authorization by membership"; Tailscale's DERP server authorizes a node once and keeps no per-peer lists,
-// derp/derpserver/derpserver.go verifyClient). The account mesh, a per-pair machine_network scope per peer in the
-// configuration, becomes the account's one network (peernetwork.AccountNetworkID) in each direction this endpoint
-// holds; the relay pairs two endpoints of one account holding it in opposite directions (derpquic membership.go). A
-// peer without a mesh scope (a team or another account's endpoint) adds its relay scopes (relayGrantScopes), each once.
-// A grant is then O(memberships), not O(peers): a mesh endpoint of any account size carries one or two.
-// None is left out: relayGrantMembershipParts splits them into as many parts as the relay's token bound needs.
+// relayGrantMemberships is what one relay grant carries for peers: memberships, not a list of peers. The account mesh,
+// a per-pair machine_network scope per peer in the configuration, becomes the account's one network
+// (peernetwork.AccountNetworkID) in each direction this endpoint holds; the relay pairs two endpoints of one account
+// holding it in opposite directions (derpquic membership.go). A peer without a mesh scope (a team or another
+// account's endpoint) adds its relay scopes, each once (peernetwork.RelayGrantMemberships). A grant is then
+// O(memberships), not O(peers): a mesh endpoint of any account size carries one or two. None is left out:
+// relayGrantMembershipParts splits them into as many parts as the relay's token bound needs.
 func relayGrantMemberships(self networkBinding, peers []networkPeer, grantExpiry int64) []networkScope {
 	relayable := make([][]networkScope, 0, len(peers))
 	for _, peer := range peers {
@@ -1163,8 +1157,8 @@ func regionalCandidateSet(issuer, accountID, endpointID string, generation int64
 }
 
 // maximumNetworkGrants bounds the access sessions one endpoint's document carries. A terminal's session projects three
-// scopes (terminal, file_transfer, private_access), so 96 access scopes held only 32 terminals per client (F21-164): the
-// bound is sized for 256 sessions of three scopes, and a machine holds 100 terminals for each of two busy clients.
+// scopes (terminal, file_transfer, private_access): the bound is sized for 256 sessions of three scopes, and a machine
+// holds 100 terminals for each of two busy clients.
 const maximumNetworkGrants = 256
 
 // Application access scopes (newest first) leave room for the durable machine mesh, so

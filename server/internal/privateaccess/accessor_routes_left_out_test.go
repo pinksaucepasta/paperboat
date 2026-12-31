@@ -86,8 +86,8 @@ func TestInvalidPrivateAccessRowCostsOnlyItself(t *testing.T) {
 	}
 }
 
-// A tunnel past its end is in no list although the expiry worker has not marked it yet (test server, 2026-12-28 17:24 IST:
-// both lists answered 503 for those seconds).
+// A tunnel past its end is in no list although the expiry worker has not marked it yet; otherwise both
+// lists answer 503 for those seconds.
 func TestExpiredPrivateTunnelLeavesTheOthersListedOnPostgres(t *testing.T) {
 	dsn := strings.TrimSpace(os.Getenv("PAPERBOAT_TEST_DATABASE_DSN"))
 	if dsn == "" {

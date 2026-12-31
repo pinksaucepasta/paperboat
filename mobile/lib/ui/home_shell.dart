@@ -86,7 +86,12 @@ class _HomeShellState extends State<HomeShell> {
   /// drawer, the switcher and anything pushed above close) and say why when the core did.
   void _workspace() {
     final workspace = _models.workspace;
-    if (!mounted || workspace.generation == _generation) return;
+    if (!mounted) return;
+    if (workspace.generation == _generation) {
+      final notice = workspace.takeNotice();
+      if (notice != null) showMessage(context, notice);
+      return;
+    }
     // Shared files whose machine list is open go back to waiting: the sheet closes below and asks again at Home.
     final asking = _asking;
     if (asking != null) _models.files.addIncoming(asking);
@@ -260,7 +265,7 @@ class _HomeShellState extends State<HomeShell> {
           ),
         );
 
-  /// The Machines page's top: one M3 search bar holding the menu button, the hint and the avatar (Gmail's pattern). In a
+  /// The Machines page's top: one M3 search bar holding the menu button, the hint and the avatar. In a
   /// team it says which, as the machines are the team's.
   Widget _searchBar(bool pinned) => SafeArea(
     bottom: false,

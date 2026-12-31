@@ -52,10 +52,9 @@ func packageStrings(t *testing.T, fset *token.FileSet, patterns ...string) map[s
 	return out
 }
 
-// ProjectFault turns a code missing from knownFaultCodes into internal_error, so a specific 503 such as
-// machine_unreachable was reported as a bug in prod, and the golden run of 2026-12-17 recorded 38 expected 400s
-// (device-flow authorization_pending, force_confirmation_required) as internal_error. Every code httpapi writes
-// must be known: string literals and package constants passed to the writers or to any helper's code parameter,
+// ProjectFault turns a code missing from knownFaultCodes into internal_error, so a specific 503 or an expected 400
+// (device-flow authorization_pending, force_confirmation_required) would be reported as a bug. Every code httpapi
+// writes must be known: string literals and package constants passed to the writers or to any helper's code parameter,
 // assigned to a variable named code/…Code, or set as the Code of an …Error literal (auth.DeviceError carries
 // device-flow codes to the writers).
 func TestEveryHTTPErrorCodeIsKnown(t *testing.T) {

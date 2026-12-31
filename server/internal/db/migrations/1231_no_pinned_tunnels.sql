@@ -1,6 +1,6 @@
 -- +goose Up
 -- A tunnel is no longer pinned to one own server: every edge of the workspace serves it (1230). Nothing reads the pins from here on;
--- their tables go in 1393, once no server that reads them runs.
+-- their tables go in 1493, once no server that reads them runs.
 SET LOCAL lock_timeout = '5s';
 
 -- +goose StatementBegin

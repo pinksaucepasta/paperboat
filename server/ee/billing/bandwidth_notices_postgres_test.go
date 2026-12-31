@@ -16,7 +16,7 @@ import (
 	"github.com/pinksaucepasta/paperboat/server/internal/transactionalmail/mailtest"
 )
 
-// F13-03: when a debit uses up the fair-use bandwidth, the personal owner or the team owner, admins and billing admins
+// When a debit uses up the fair-use bandwidth, the personal owner or the team owner, admins and billing admins
 // get one Activity event and one mail per allowance period, and nobody else does; the bell notice goes to the
 // owner (personal) or every team member, once.
 func TestBandwidthThrottleNoticeGoesOnceToOwnerAndAdminsPostgres(t *testing.T) {

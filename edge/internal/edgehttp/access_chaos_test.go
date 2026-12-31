@@ -20,12 +20,12 @@ import (
 	"github.com/pinksaucepasta/paperboat/shared/connectorprotocol"
 )
 
-func TestTRK35PrivateAccessProofRevocationAndExpiryFailClosed(t *testing.T) {
+func TestFaultPrivateAccessProofRevocationAndExpiryFailClosed(t *testing.T) {
 	wireNow := time.Now().UTC().Truncate(time.Second)
 	clockNow := wireNow
 	identity := testEdgeLeaseIdentity(2, 3)
 	server, client := testEdgeLeaseCarrierPair(t, identity)
-	authorizer := &trk35PrivateAccessAuthorizer{}
+	authorizer := &faultPrivateAccessAuthorizer{}
 	var targetCalls atomic.Int32
 	bridge, err := NewPrivateAccessStreamBridge(PrivateAccessStreamBridgeConfig{
 		Authorizer: authorizer,
@@ -60,7 +60,7 @@ func TestTRK35PrivateAccessProofRevocationAndExpiryFailClosed(t *testing.T) {
 				Schema: "paperboat.tunnel/forged", Kind: connectorprotocol.PrivateAccessKind,
 				Grant: "forged-grant", Request: request,
 			}
-			if err := trk35WritePrivateAccessFrame(stream, bad); err != nil {
+			if err := faultWritePrivateAccessFrame(stream, bad); err != nil {
 				t.Fatal(err)
 			}
 		} else if err := connectorprotocol.WritePrivateAccessOpen(stream, connectorprotocol.PrivateAccessOpen{
@@ -135,7 +135,7 @@ func TestTRK35PrivateAccessProofRevocationAndExpiryFailClosed(t *testing.T) {
 	}
 }
 
-func TestTRK35UnsafeLeaseReplayFailsClosedWithoutResourceDisclosure(t *testing.T) {
+func TestFaultUnsafeLeaseReplayFailsClosedWithoutResourceDisclosure(t *testing.T) {
 	for _, method := range []string{http.MethodPost, http.MethodPut, http.MethodPatch, http.MethodDelete} {
 		t.Run(method, func(t *testing.T) {
 			server, client := testEdgeLeaseCarrierPair(t, testEdgeLeaseIdentity(1, 1))
@@ -175,32 +175,32 @@ func TestTRK35UnsafeLeaseReplayFailsClosedWithoutResourceDisclosure(t *testing.T
 	}
 }
 
-type trk35PrivateAccessAuthorizer struct {
+type faultPrivateAccessAuthorizer struct {
 	mu       sync.Mutex
 	err      error
 	decision control.PrivateAccessGrantDecision
 	calls    atomic.Int32
 }
 
-func (a *trk35PrivateAccessAuthorizer) set(err error, decision control.PrivateAccessGrantDecision) {
+func (a *faultPrivateAccessAuthorizer) set(err error, decision control.PrivateAccessGrantDecision) {
 	a.mu.Lock()
 	a.err = err
 	a.decision = decision
 	a.mu.Unlock()
 }
 
-func (a *trk35PrivateAccessAuthorizer) AuthorizePrivateAccessGrant(context.Context, string, connectorprotocol.PrivateAccessRequest) (control.PrivateAccessGrantDecision, error) {
+func (a *faultPrivateAccessAuthorizer) AuthorizePrivateAccessGrant(context.Context, string, connectorprotocol.PrivateAccessRequest) (control.PrivateAccessGrantDecision, error) {
 	a.calls.Add(1)
 	a.mu.Lock()
 	defer a.mu.Unlock()
 	return a.decision, a.err
 }
 
-func (a *trk35PrivateAccessAuthorizer) RevalidatePrivateAccessGrant(ctx context.Context, grant string, request connectorprotocol.PrivateAccessRequest, _ string) (control.PrivateAccessGrantDecision, error) {
+func (a *faultPrivateAccessAuthorizer) RevalidatePrivateAccessGrant(ctx context.Context, grant string, request connectorprotocol.PrivateAccessRequest, _ string) (control.PrivateAccessGrantDecision, error) {
 	return a.AuthorizePrivateAccessGrant(ctx, grant, request)
 }
 
-func trk35WritePrivateAccessFrame(writer io.Writer, value connectorprotocol.PrivateAccessOpen) error {
+func faultWritePrivateAccessFrame(writer io.Writer, value connectorprotocol.PrivateAccessOpen) error {
 	payload, err := json.Marshal(value)
 	if err != nil {
 		return err
@@ -210,13 +210,13 @@ func trk35WritePrivateAccessFrame(writer io.Writer, value connectorprotocol.Priv
 	}
 	var header [4]byte
 	binary.BigEndian.PutUint32(header[:], uint32(len(payload)))
-	if err := trk35WriteAll(writer, header[:]); err != nil {
+	if err := faultWriteAll(writer, header[:]); err != nil {
 		return err
 	}
-	return trk35WriteAll(writer, payload)
+	return faultWriteAll(writer, payload)
 }
 
-func trk35WriteAll(writer io.Writer, payload []byte) error {
+func faultWriteAll(writer io.Writer, payload []byte) error {
 	for len(payload) > 0 {
 		written, err := writer.Write(payload)
 		if err != nil {

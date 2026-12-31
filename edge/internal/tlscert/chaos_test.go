@@ -7,7 +7,7 @@ import (
 	"time"
 )
 
-func TestTRK35CertificateReplacementFailurePreservesExactLeavesAndWildcard(t *testing.T) {
+func TestFaultCertificateReplacementFailurePreservesExactLeavesAndWildcard(t *testing.T) {
 	now := time.Date(2026, time.August, 31, 12, 0, 0, 0, time.UTC)
 	clock := now
 	registry, err := NewRegistry(Config{Now: func() time.Time { return clock }})
@@ -30,8 +30,8 @@ func TestTRK35CertificateReplacementFailurePreservesExactLeavesAndWildcard(t *te
 			t.Fatalf("activate %s: %v", binding.Hostname, err)
 		}
 	}
-	assertTRK35CertificateSerial(t, registry, leaf.Hostname, 2)
-	assertTRK35CertificateSerial(t, registry, "other.chaos.example.test", 1)
+	assertFaultCertificateSerial(t, registry, leaf.Hostname, 2)
+	assertFaultCertificateSerial(t, registry, "other.chaos.example.test", 1)
 
 	// Stage a replacement whose readiness ACK is lost, then let that staged
 	// certificate expire. Both failures must leave the currently active leaf
@@ -48,15 +48,15 @@ func TestTRK35CertificateReplacementFailurePreservesExactLeavesAndWildcard(t *te
 	if err := registry.MarkReady(readyContext, failed); !errors.Is(err, context.Canceled) {
 		t.Fatalf("lost ready ACK error = %v, want context.Canceled", err)
 	}
-	assertTRK35CertificateSerial(t, registry, leaf.Hostname, 2)
-	assertTRK35CertificateSerial(t, registry, "other.chaos.example.test", 1)
+	assertFaultCertificateSerial(t, registry, leaf.Hostname, 2)
+	assertFaultCertificateSerial(t, registry, "other.chaos.example.test", 1)
 
 	clock = failedBundle.NotAfter
 	if err := registry.MarkReady(context.Background(), failed); !errors.Is(err, ErrCertificateExpired) {
 		t.Fatalf("expired replacement error = %v, want ErrCertificateExpired", err)
 	}
-	assertTRK35CertificateSerial(t, registry, leaf.Hostname, 2)
-	assertTRK35CertificateSerial(t, registry, "other.chaos.example.test", 1)
+	assertFaultCertificateSerial(t, registry, leaf.Hostname, 2)
+	assertFaultCertificateSerial(t, registry, "other.chaos.example.test", 1)
 
 	// A later valid candidate can still activate after the failed candidate is
 	// fenced out. Revoking that exact leaf then falls back only to the active
@@ -74,11 +74,11 @@ func TestTRK35CertificateReplacementFailurePreservesExactLeavesAndWildcard(t *te
 	if err := registry.Activate(context.Background(), replacement); err != nil {
 		t.Fatal(err)
 	}
-	assertTRK35CertificateSerial(t, registry, leaf.Hostname, 4)
+	assertFaultCertificateSerial(t, registry, leaf.Hostname, 4)
 	if err := registry.Revoke(context.Background(), replacement); err != nil {
 		t.Fatalf("revoke exact leaf: %v", err)
 	}
-	assertTRK35CertificateSerial(t, registry, leaf.Hostname, 1)
+	assertFaultCertificateSerial(t, registry, leaf.Hostname, 1)
 	if err := registry.Revoke(context.Background(), wildcard); err != nil {
 		t.Fatalf("revoke wildcard parent: %v", err)
 	}
@@ -87,7 +87,7 @@ func TestTRK35CertificateReplacementFailurePreservesExactLeavesAndWildcard(t *te
 	}
 }
 
-func assertTRK35CertificateSerial(t *testing.T, registry *Registry, hostname string, want int64) {
+func assertFaultCertificateSerial(t *testing.T, registry *Registry, hostname string, want int64) {
 	t.Helper()
 	certificate, err := registry.GetCertificate(tlsClientHello(hostname))
 	if err != nil || certificate == nil || certificate.Leaf == nil || certificate.Leaf.SerialNumber == nil || certificate.Leaf.SerialNumber.Int64() != want {

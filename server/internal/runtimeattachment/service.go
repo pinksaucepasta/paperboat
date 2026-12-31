@@ -59,9 +59,7 @@ const DefaultAdmissionLifetime = 10 * time.Minute
 
 // connectedDeadline is the stored deadline of a carrier that is up. The edge that holds it says when it ends, and an edge
 // that no longer reports loses its carriers (carriers_reported_at), so the machine has nothing to renew; the deadline counts
-// again from the moment the edge reports the carrier down. NetBird and Headscale likewise keep a connected peer connected
-// until its stream ends (~/ref/netbird management/server/store/sql_store_peer_connection.go, ~/ref/headscale
-// hscontrol/poll.go).
+// again from the moment the edge reports the carrier down.
 var connectedDeadline = time.Date(9999, 1, 1, 0, 0, 0, 0, time.UTC)
 
 type Service struct {
@@ -111,10 +109,10 @@ func (s *Service) Attach(ctx context.Context, proof carrierauth.MachineProof, re
 	}
 	s.ensureTeamEdgeSets(ctx, proof)
 	diagnostics.Stage(ctx, "attach_edge_set")
-	// READ COMMITTED with explicit row locks (NetBird's model, management/server/store): every read the attach decides on
-	// is either locked (the machine and route FOR UPDATE, its account and environment FOR SHARE, its own carrier rows FOR
-	// UPDATE) or this machine's own rows, which LockMachine orders. Under SERIALIZABLE, 50 machines of one account
-	// attaching at once aborted each other on index-page predicate locks over rows they did not share (211 retries).
+	// READ COMMITTED with explicit row locks: every read the attach decides on is either locked (the machine and route
+	// FOR UPDATE, its account and environment FOR SHARE, its own carrier rows FOR UPDATE) or this machine's own rows,
+	// which LockMachine orders. Under SERIALIZABLE, many machines of one account attaching at once abort each other on
+	// index-page predicate locks over rows they do not share.
 	err := s.DB.InReadCommittedTx(ctx, func(ctx context.Context, tx *db.Tx) error {
 		var route, environment, host, managedHost, publicKey, mode, workspaceAccount string
 		var revision int64
@@ -162,7 +160,7 @@ ORDER BY r.id LIMIT 1 FOR UPDATE OF m,r FOR SHARE OF u,e`, proof.MachineID, proo
 		var generation uint64
 		var activeNode, activeEpoch string
 		// This route's own carrier row; Attach holds endpoints.LockMachine, so a second attach waits instead of failing
-		// here with 40001 (prod 2026-11-20: 10 in 30 min).
+		// here with 40001.
 		previousRows, err := tx.Query(ctx, `SELECT edge_node_id,admission,expires_at,process_id,generation,active,ready,lease_session_id,agent_capabilities FROM runtime_carrier_attachments WHERE route_id=$1 FOR UPDATE`, route)
 		if err != nil {
 			return err
@@ -558,8 +556,8 @@ func releaseMovedCarriers(ctx context.Context, tx *db.Tx, route string, kept []s
 // arrived before the reconnecting edge process's heartbeat. The request verifier only lets a ready node with a
 // heartbeat under 2 minutes old this far; runtime_carrier_valid and the endpoint admissions want it under 30 s,
 // so in between they would answer the edge without its carriers (or as removals) and it would drop serving
-// routes (L42, staging drill F21-17). The refusal ends with the edge's next heartbeat, or at the verifier's
-// 2 minutes, after which the edge is refused as unknown until it heartbeats again.
+// routes. The refusal ends with the edge's next heartbeat, or at the verifier's 2 minutes, after which the edge
+// is refused as unknown until it heartbeats again.
 //
 // draining says that anything but a plain ready node asked: one whose carriers end at a moment nothing writes.
 func (s *Service) refuseWhileReconnecting(ctx context.Context, edge carrierauth.LeaseEdgeIdentity) (draining bool, err error) {
@@ -586,13 +584,13 @@ func (s *Service) beginPull(ctx context.Context, edge carrierauth.LeaseEdgeIdent
 	return draining, endpoints.RecordEdgeServes(ctx, s.DB.Pool(), edge.NodeID, edge.ProcessEpoch, runtimewire.HasCapability(capabilities, runtimewire.CapabilityTunnelEndpoints))
 }
 
-// previousCarrierGrace bounds how long a carrier a worker handover replaced stays authorized next to the new one,
-// the edge's own bound for it (tunnel datacarrier supersededGrace): the old worker serves until the new one does.
+// previousCarrierGrace bounds how long a carrier a worker handover replaced stays authorized next to the new one:
+// the old worker serves until the new one does.
 const previousCarrierGrace = 30 * time.Second
 
 // TunnelChanges answers which tunnel routes assigned to the edge changed since its cursor. With nothing to report it is held
-// up to wait for a write to one of the edge's assignments (migration 376 notifies 'edge:<node>'), so a new route reaches
-// every edge at once instead of at each edge's next read. Prior art: headscale hscontrol/poll.go serveLongPoll.
+// up to wait for a write to one of the edge's assignments (which notifies 'edge:<node>'), so a new route reaches
+// every edge at once instead of at each edge's next read.
 func (s *Service) TunnelChanges(ctx context.Context, edge carrierauth.LeaseEdgeIdentity, capabilities []string, since string, wait time.Duration) (runtimewire.TunnelChanges, error) {
 	var watch *machineevents.Watch
 	if wait > 0 && s.Events != nil {
@@ -638,7 +636,7 @@ func (s *Service) TunnelChanges(ctx context.Context, edge carrierauth.LeaseEdgeI
 	}
 }
 
-// EdgeEventKey is the machineevents key an edge's held tunnel change pull waits on (migration 376).
+// EdgeEventKey is the machineevents key an edge's held tunnel change pull waits on.
 func EdgeEventKey(nodeID string) string { return "edge:" + nodeID }
 
 func (s *Service) tunnelChanges(ctx context.Context, edge carrierauth.LeaseEdgeIdentity, capabilities []string, since string, overlap time.Duration) (runtimewire.TunnelChanges, error) {
@@ -695,7 +693,7 @@ func (s *Service) Observe(ctx context.Context, edge carrierauth.LeaseEdgeIdentit
 			seen[o.RouteID] = true
 			ids = append(ids, o.RouteID)
 		}
-		// Two reads for the whole page instead of two per observation (F21-45): which routes are
+		// Two reads for the whole page instead of two per observation: which routes are
 		// endpoint routes, and each carrier's stored state. Writes below stay fenced by their own WHERE.
 		endpointRoutes, err := endpointRouteSet(ctx, tx, ids)
 		if err != nil {
@@ -948,14 +946,11 @@ WHERE NOT EXISTS(SELECT 1 FROM tunnel_routes r JOIN tunnels t ON t.id=r.tunnel_i
 }
 
 // edgeSelectQuery reads up to 32 live edges for a machine, its preferred ones first, then its workspace's primary
-// region before the backup, then spread by machine. Which edges those are is machine_edge_nodes_v1's choice (migration 1230);
-// the order only decides which carrier is first. It locks no node row: every edge
-// heartbeats its row every few seconds, and a serializable transaction that locks (FOR SHARE) a row changed after its
-// snapshot fails with 40001, so attaches lost to heartbeats (13 of the 70 serialization failures in 30 min on prod,
-// 2026-11-20). A node that drains or goes offline right after it is chosen is the case of an edge failing after an
-// attach: the drain grace and the machine's carrier failover re-attach it. Prior art: Teleport agents pick proxies
-// from heartbeat records without locking them (lib/reversetunnel/agentpool.go); Headscale clients choose a DERP region
-// from the map it serves (hscontrol/derp/derp.go).
+// region before the backup, then spread by machine. Which edges those are is machine_edge_nodes_v1's choice;
+// the order only decides which carrier is first. It locks no node row: every edge heartbeats its row every few
+// seconds, and a serializable transaction that locks (FOR SHARE) a row changed after its snapshot fails with 40001.
+// A node that drains or goes offline right after it is chosen is the case of an edge failing after an attach: the
+// drain grace and the machine's carrier failover re-attach it.
 func edgeSelectQuery(eligible string) string {
 	return `SELECT n.id,n.process_epoch,coalesce(n.region,''),n.carrier_endpoint_host,coalesce(n.endpoint_host,''),n.carrier_endpoint_tcp_port,n.carrier_endpoint_quic_port,n.carrier_server_spki_sha256,n.carrier_server_certificate_chain_pem,` + selfhost.TunnelHostSQL("n") + `,paperboat.own_edge_address_v1(n.id)
 FROM control_tunnel_nodes n LEFT JOIN machine_edge_placements p ON p.machine_id=$3
