@@ -658,15 +658,15 @@ func TestSharedWithYouMeansAnotherAccountsMachine(t *testing.T) {
 		carries  bool
 	}{
 		{"own machine", api.UserMachine{OwnerAccount: "acct_me"}, false, true, true, true},
-		{"own machine in a team, in Personal", api.UserMachine{OwnerAccount: "acct_me", Shared: true}, false, true, true, true},
-		{"own machine in a team, in the team", api.UserMachine{OwnerAccount: "acct_me", Shared: true}, false, true, true, true},
-		{"someone else's machine", api.UserMachine{OwnerAccount: "acct_other", Shared: true}, true, false, false, false},
+		{"own machine in a team, in Personal", api.UserMachine{OwnerAccount: "acct_me", InTeam: true}, false, true, true, true},
+		{"own machine in a team, in the team", api.UserMachine{OwnerAccount: "acct_me", InTeam: true}, false, true, true, true},
+		{"someone else's machine", api.UserMachine{OwnerAccount: "acct_other", InTeam: true}, true, false, false, false},
 		{"someone else's machine in no team", api.UserMachine{OwnerAccount: "acct_other"}, true, false, false, false},
-		{"a team's machine", api.UserMachine{OwnerTeamID: "team_1", Shared: true}, false, false, false, false},
-		{"a team's machine I manage", api.UserMachine{OwnerTeamID: "team_1", Shared: true, CanManage: true}, false, true, false, true},
+		{"a team's machine", api.UserMachine{OwnerTeamID: "team_1", InTeam: true}, false, false, false, false},
+		{"a team's machine I manage", api.UserMachine{OwnerTeamID: "team_1", InTeam: true, CanManage: true}, false, true, false, true},
 	} {
 		m := base
-		m.OwnerAccount, m.OwnerTeamID, m.Shared, m.CanManage = tc.machine.OwnerAccount, tc.machine.OwnerTeamID, tc.machine.Shared, tc.machine.CanManage
+		m.OwnerAccount, m.OwnerTeamID, m.InTeam, m.CanManage = tc.machine.OwnerAccount, tc.machine.OwnerTeamID, tc.machine.InTeam, tc.machine.CanManage
 		if got := sharedWithYou(m, "acct_me"); got != tc.shared {
 			t.Errorf("%s: sharedWithYou = %v, want %v", tc.name, got, tc.shared)
 		}

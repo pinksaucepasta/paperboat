@@ -466,6 +466,23 @@ func TestAccountPreferencesFileTransferModePostgres(t *testing.T) {
 	if code, body := call(http.MethodPatch, `{"terminal_theme":"solarized-light"}`); code != http.StatusOK || !strings.Contains(body, `"terminal_theme":"solarized-light"`) || !strings.Contains(body, `"file_transfer_mode":"unlimited"`) {
 		t.Fatalf("set terminal theme: %d %s", code, body)
 	}
+	// "Hide my email" is off until set, changes alone, and comes with the address in GET /v1/me.
+	me := func() string {
+		rec := httptest.NewRecorder()
+		req := httptest.NewRequest(http.MethodGet, "/v1/me", nil)
+		addCookies(req, cookies)
+		router.ServeHTTP(rec, req)
+		return rec.Body.String()
+	}
+	if body := me(); !strings.Contains(body, `"hide_email":false`) {
+		t.Fatalf("default hide email: %s", body)
+	}
+	if code, body := call(http.MethodPatch, `{"hide_email":true}`); code != http.StatusOK || !strings.Contains(body, `"hide_email":true`) || !strings.Contains(body, `"terminal_theme":"solarized-light"`) {
+		t.Fatalf("set hide email: %d %s", code, body)
+	}
+	if body := me(); !strings.Contains(body, `"hide_email":true`) {
+		t.Fatalf("hide email in /v1/me: %s", body)
+	}
 	// A field this route does not have is ignored (a released pb may send one), an invalid value is refused.
 	for _, bad := range []string{`{"file_transfer_mode":"fast"}`, `{"terminal_theme":"No Theme"}`, `{"terminal_theme":""}`, `not json`} {
 		if code, body := call(http.MethodPatch, bad); code != http.StatusBadRequest {

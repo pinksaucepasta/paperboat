@@ -522,7 +522,8 @@ export const relaysQuery = queryOptions({
 })
 
 /** How long this machine took to reach a region's edges or relays (best of the region), as the machine measured it. Display only. */
-export type NodeLatency = Data<"/v1/machines/{machine_id}/network-latency">["items"][number]
+export type MachineLatency = Data<"/v1/machines/{machine_id}/network-latency">
+export type NodeLatency = MachineLatency["items"][number]
 
 export const machineLatencyQuery = (machineId: string) =>
   queryOptions({

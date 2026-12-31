@@ -236,7 +236,7 @@ func TestHostedMCPWritesFollowThePersonsGrants(t *testing.T) {
 	f.toolsets() // the person unticks all
 
 	isError, text := f.call(session, "machine_update", awake(true))
-	if !isError || !strings.Contains(text, `"machines"`) || !strings.Contains(text, "https://console.example.test/settings/agents") || f.availability() != "" {
+	if !isError || !strings.Contains(text, `"machines"`) || !strings.Contains(text, "https://console.example.test/access?tab=agents") || f.availability() != "" {
 		t.Fatalf("write with its toolset off = %v %q (%q)", isError, text, f.availability())
 	}
 

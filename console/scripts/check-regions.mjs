@@ -112,6 +112,7 @@ const api = createServer(async (request, response) => {
       status: "active",
       role: "user",
       workos_subject: "sub_1",
+      hide_email: false,
     })
   if (get && path === "workspaces")
     return ok(response, {

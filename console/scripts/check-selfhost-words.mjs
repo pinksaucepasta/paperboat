@@ -51,6 +51,7 @@ const personal = [
   "/team",
   "/access",
   "/access?tab=tokens",
+  "/access?tab=agents",
   "/account",
   "/account/delete",
   "/billing",

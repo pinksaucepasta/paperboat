@@ -4167,6 +4167,7 @@ type User struct {
 	PreferencesGeneration int64
 	MadeByCompany         sql.NullString
 	SamlReaches           bool
+	HideEmail             bool
 }
 
 type UserCredential struct {

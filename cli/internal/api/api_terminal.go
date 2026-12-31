@@ -384,6 +384,11 @@ func (c *Client) TerminalTheme(ctx context.Context) (string, error) {
 	return out.TerminalTheme, err
 }
 
+// SetHideEmail changes only whether the console and the phone app hide the account's email (PATCH /v1/me/preferences).
+func (c *Client) SetHideEmail(ctx context.Context, on bool) error {
+	return c.do(ctx, http.MethodPatch, "/v1/me/preferences", map[string]bool{"hide_email": on}, &struct{}{})
+}
+
 // SetTerminalTheme changes only the account's default terminal theme (PATCH /v1/me/preferences).
 func (c *Client) SetTerminalTheme(ctx context.Context, id string) error {
 	return c.do(ctx, http.MethodPatch, "/v1/me/preferences", map[string]string{"terminal_theme": id}, &struct{}{})

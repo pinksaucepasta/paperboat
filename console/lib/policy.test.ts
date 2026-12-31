@@ -4,6 +4,7 @@ import {
   actionLabels,
   configSyncProblems,
   machineActions,
+  peopleLine,
   personName,
   reachableMachines,
   reachableTargets,
@@ -19,6 +20,16 @@ const base = {
   can_edit: "all",
   names: { user_names: {} },
 }
+
+test("who reaches a service is said by name, yours first, at most three", () => {
+  const names = { user_names: { "ana@b.c": "Ana", "ben@b.c": "Ben", "cy@b.c": "Cy" } }
+  expect(peopleLine([], names)).toBe("Nobody")
+  expect(peopleLine(["user:ana@b.c"], names)).toBe("Ana")
+  expect(peopleLine(["user:ana@b.c", "user:ben@b.c"], names, "Ben@b.c")).toBe("You and Ana")
+  const five = ["ana", "ben", "cy", "di", "me"].map((name) => `user:${name}@b.c`)
+  expect(peopleLine(five, names, "me@b.c")).toBe("You, Ana, Ben and 2 more")
+  expect(peopleLine(five.slice(0, 4), names)).toBe("Ana, Ben, Cy and di@b.c")
+})
 
 test("what a member can reach is one row per target, and the machines among them name a token's scope", () => {
   const row = (target: string, action: string, ports?: string) => ({

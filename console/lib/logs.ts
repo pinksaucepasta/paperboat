@@ -48,6 +48,7 @@ export function readLogFilters(params: URLSearchParams): LogFilters {
     denied: params.get("result") === "denied",
     area: oneOf<ActivityArea>(activityAreas, params.get("area"), "all"),
     action: params.get("action") ?? "",
+    connection: params.get("connection") ?? "",
     q: params.get("q") ?? "",
     protocol: oneOf<Protocol>(protocols, params.get("protocol"), "all"),
   }
@@ -64,6 +65,7 @@ export function writeLogFilters(filters: LogFilters, params: URLSearchParams) {
     result: filters.denied ? "denied" : "",
     area: filters.area === "all" ? "" : filters.area,
     action: filters.action,
+    connection: filters.connection,
     q: filters.q,
     protocol: filters.protocol === "all" ? "" : filters.protocol,
   }
@@ -79,6 +81,7 @@ export const switchView = (filters: LogFilters, view: LogView): LogFilters => ({
   view,
   area: "all",
   action: "",
+  connection: "",
   q: "",
   protocol: "all",
 })

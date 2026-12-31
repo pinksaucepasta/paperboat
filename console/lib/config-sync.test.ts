@@ -1,6 +1,9 @@
 import { expect, test } from "bun:test"
+import openapi from "../../server/docs/openapi.json"
 import {
+  actionLabels,
   errorDetail,
+  reasonLabel,
   machinesStop,
   syncState,
   teamReconnect,
@@ -10,6 +13,13 @@ import {
   warningText,
   type ConfigEnvironment,
 } from "@/lib/config-sync"
+
+test("every reason and way out a machine can send has words", () => {
+  const { ConfigSyncPathSummary, ConfigSyncRecoveryAction } = openapi.components.schemas
+  const reasons = ConfigSyncPathSummary.properties.reason.enum
+  expect(reasons.filter((code) => !reasonLabel(code))).toEqual([])
+  expect(ConfigSyncRecoveryAction.enum.filter((code) => !actionLabels([code]).length)).toEqual([])
+})
 
 test("removing a team repository says how many machines stop syncing it", () => {
   expect(machinesStop(1)).toBe("1 machine stops syncing this repository. Files already on them stay.")

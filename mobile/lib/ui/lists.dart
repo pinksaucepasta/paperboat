@@ -59,13 +59,18 @@ StateText tunnelState(String state, String status) => switch (state) {
       'Closed: no access to its app or device',
       Tone.warn,
     ),
+    'address_pending' => ('Address not ready yet', Tone.warn),
     'region_down' => ('Region is down', Tone.warn),
     'owner_disconnected' => ('Machine disconnected', Tone.warn),
     // A temporary tunnel's own states.
     'starting' => ('Starting', Tone.idle),
     'origin_unavailable' => ('App not responding', Tone.warn),
     'custom_domain_required' => ('Needs a domain', Tone.warn),
-    'expired' || 'tunnel_expired' => ('Ended', Tone.idle),
+    'paused' => ('Paused', Tone.idle),
+    'stopped' ||
+    'deleted' ||
+    'expired' ||
+    'tunnel_expired' => ('Ended', Tone.idle),
     _ => ('Not ready', Tone.warn),
   },
 };

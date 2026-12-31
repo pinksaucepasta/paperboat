@@ -32,6 +32,7 @@ const routes = process.argv.slice(2).length
       "/team",
       "/access",
       "/access?tab=tokens",
+      "/access?tab=agents",
       "/recipes",
       "/billing",
       "/account",

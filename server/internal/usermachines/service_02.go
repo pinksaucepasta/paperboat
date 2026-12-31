@@ -475,8 +475,9 @@ type UserMachine struct {
 	Update    *UpdateObservation `json:"update"`
 	CanManage bool               `json:"can_manage"`
 	// CanMaintain: the viewer may look after the machine (policy action machine_manage); CanManage holds it too.
-	CanMaintain   bool   `json:"can_maintain"`
-	Shared        bool   `json:"shared"`
+	CanMaintain bool `json:"can_maintain"`
+	// InTeam: a team owns the machine or it is added to one. Whose it is: OwnerAccount and OwnerTeamID.
+	InTeam        bool   `json:"in_team"`
 	ID            string `json:"id"`
 	EnvironmentID string `json:"environment_id"`
 	Alias         string `json:"alias"`
@@ -534,7 +535,7 @@ type MachineReach struct {
 func (m UserMachine) withoutDetails(reach MachineReach) UserMachine {
 	out := mapMachine(dbsqlc.UserMachine{})
 	out.ID, out.EnvironmentID, out.Alias, out.State, out.SeatState, out.Online = m.ID, m.EnvironmentID, m.Alias, m.State, m.SeatState, m.Online
-	out.Ownership, out.OwnerAccount, out.OwnerTeamID, out.Shared, out.Permissions = m.Ownership, m.OwnerAccount, m.OwnerTeamID, m.Shared, m.Permissions
+	out.Ownership, out.OwnerAccount, out.OwnerTeamID, out.InTeam, out.Permissions = m.Ownership, m.OwnerAccount, m.OwnerTeamID, m.InTeam, m.Permissions
 	out.PublicIdentityKey, out.InstallationGeneration = m.PublicIdentityKey, m.InstallationGeneration
 	out.NetworkApproved, out.AssignedIP, out.ExitNodeOffered = m.NetworkApproved, m.AssignedIP, reach.ExitNode
 	out.ExitWorkspaces = m.ExitWorkspaces

@@ -21,7 +21,7 @@ import (
 )
 
 const (
-	teamHost    = `{"id":"mch_team","alias":"team-host","platform":"linux","state":"online","online":true,"shared":true,"owner_team_id":"team_1","capabilities":{"file_receive":{"configured":true,"observed":true}}}`
+	teamHost    = `{"id":"mch_team","alias":"team-host","platform":"linux","state":"online","online":true,"in_team":true,"owner_team_id":"team_1","capabilities":{"file_receive":{"configured":true,"observed":true}}}`
 	offlineHost = `{"id":"mch_off","alias":"laptop","platform":"darwin","state":"offline","online":false,"capabilities":{"file_receive":{"configured":true,"observed":true}}}`
 	ownPhone    = `{"id":"machine_1","alias":"Zed","platform":"android","device_type":"phone","state":"online","online":true,"can_manage":true,"app":{"model":"Pixel 9","os_version":"16","app_version":"1.2","waiting_on":[]}}`
 	otherPhone  = `{"id":"machine_2","alias":"Pixel","platform":"android","device_type":"phone","state":"offline","online":false,"last_seen_at":"2026-12-01T10:00:00Z","tags":["tag:pocket"],"app":{"waiting_on":[]}}`

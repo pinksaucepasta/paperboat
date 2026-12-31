@@ -93,19 +93,21 @@ export const directionLabels: Record<string, string> = {
 /** Why a path is listed (skipped, waiting for review, in conflict), in plain words; unknown codes say nothing. */
 const reasons: Record<string, string> = {
   added: "New file",
-  changed: "Changed",
-  changed_both: "Changed on both sides",
-  delete_modify: "Deleted on one side, changed on the other",
-  concurrent_update: "Changed while syncing",
   case_collision: "Name differs only in case",
-  excluded: "Excluded",
-  file_changing: "Still being written",
+  changed: "Changed",
+  concurrent_update: "Changed while syncing",
+  delete_modify: "Deleted on one side, changed on the other",
   max_batch_bytes: "Too much to sync at once",
   max_file_bytes: "Too large",
+  merge_conflict: "Changed on both sides",
+  mode_change: "Permissions differ",
+  owned_by_other_user: "Belongs to another user",
   repository_won: "Replaced by the repository's version",
-  special_file: "Not a regular file",
-  unsafe_permissions: "Readable by others",
-  unsafe_symlink: "Link points outside the folder",
+  source_changed: "Changed while syncing",
+  type_change: "A link on one side",
+  unsafe_permissions: "Permissions aren’t safe",
+  unsupported_file_type: "Not a regular file",
+  writable_by_other_users: "Other users can change it",
 }
 export const reasonLabel = (code: string): string | undefined => reasons[code]
 

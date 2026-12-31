@@ -2,7 +2,7 @@ import { Checkbox } from "@/components/ui/checkbox"
 import { Label } from "@/components/label"
 import { writeToolsets } from "@/lib/mcp-agents"
 
-/** What an agent may do beyond reading, one row each: the same rows when it connects and later in Settings. */
+/** What an agent may do beyond reading, one row each: the same rows when it connects and later in Access. */
 export function AgentPermissions({
   held,
   onChange,

@@ -273,7 +273,10 @@ function EventDrawer({
         ...detailLines(event).map(([key, value]): [string, React.ReactNode] => [key, mono(value)]),
       ]}
     >
-      <Button variant="outline" onClick={() => done({ ...place.filters, view: "activity", action: event.action })}>
+      <Button
+        variant="outline"
+        onClick={() => done({ ...place.filters, view: "activity", action: event.action, connection: "" })}
+      >
         Show events like this
       </Button>
       <Button
@@ -285,6 +288,7 @@ function EventDrawer({
               view: "network",
               area: "all",
               action: "",
+              connection: "",
               q: "",
               protocol: "all",
               member: event.actor.kind === "user" ? event.actor.id : place.filters.member,

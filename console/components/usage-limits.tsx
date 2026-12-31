@@ -58,10 +58,24 @@ export function UsageLimits() {
   const features = useFeatures()
   const [wanted, setWanted] = useShellState("usage-limits.tsx:period", "billing")
   const { period, periods, usage, waiting } = useTraffic(workspace, wanted)
+  // The plan's own count, not the card's: phones run the app and take no place. Null where the plan has no limit.
+  const places = billing.data?.limits?.machines
 
   return (
     <section className="grid grid-cols-2 gap-3 lg:grid-cols-4">
-      <Card label="Machines" what="machines" query={summary} ready={Boolean(workspace)} skeleton={<Machines />}>
+      <Card
+        label="Machines"
+        action={
+          places &&
+          places.limit !== null && (
+            <span className="whitespace-nowrap">{`${formatCount(places.used)} of ${formatCount(places.limit)} used`}</span>
+          )
+        }
+        what="machines"
+        query={summary}
+        ready={Boolean(workspace)}
+        skeleton={<Machines />}
+      >
         {summary.data && <Machines summary={summary.data} />}
       </Card>
       {/* A server without billing has no included traffic. */}

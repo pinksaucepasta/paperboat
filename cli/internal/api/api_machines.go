@@ -39,7 +39,7 @@ type UserMachine struct {
 	// ExitNodeOffered: a manager offers the machine as an exit node, in the asked workspace or else in ExitWorkspaces.
 	ExitNodeOffered bool       `json:"exit_node_offered"`
 	ExitWorkspaces  []string   `json:"exit_workspaces"`
-	Shared          bool       `json:"shared"`
+	InTeam          bool       `json:"in_team"`
 	ID              string     `json:"id"`
 	EnvironmentID   string     `json:"environment_id"`
 	Alias           string     `json:"alias"`

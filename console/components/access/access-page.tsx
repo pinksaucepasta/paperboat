@@ -9,6 +9,7 @@ import { meQuery, useApiQuery, useWorkspace, workspacesQuery } from "@/lib/api"
 import { teamRepositoriesQuery } from "@/lib/config-sync"
 import { withAllowRule } from "@/lib/policy-rule"
 import { notOnServer, PolicyError, policyHidden, policyQuery } from "@/lib/policy"
+import { Agents } from "@/components/access/agents"
 import { ApiTokens } from "@/components/access/api-tokens"
 import { MyAccess } from "@/components/access/my-access"
 import { PolicyEditor, PolicyEditorSkeleton } from "@/components/access/policy-editor"
@@ -50,7 +51,8 @@ export type AccessTab = (typeof tabs | typeof memberTabs)[number]["id"]
 
 /**
  * Workspace → Access: who and what gets in. One policy per workspace (the file, a tester and its history), and the API
- * tokens. Tokens need no right to see the policy: without it the page has their tab and what the member can reach.
+ * tokens and AI agents. Those two need no right to see the policy: without it the page has them and what the member can
+ * reach.
  */
 export function AccessPage() {
   const workspace = useWorkspace()
@@ -61,10 +63,8 @@ export function AccessPage() {
   const [wanted, setTab] = useUrlFilter("tab", "file")
   const hidden = useCount("hidden", policy.data || policy.error ? Number(policyHidden(policy.error)) : undefined) === 1
   const every: readonly { id: AccessTab; title: string }[] = hidden ? memberTabs : tabs
-  // One's own agents are under Settings; here are the ones of a team's members.
   const team = workspace ? workspace.kind === "team" : workspaceId !== "personal"
-  const shown = team ? every : every.filter((entry) => entry.id !== "agents")
-  const tab: AccessTab = (shown.find((entry) => entry.id === wanted) ?? shown[0]).id
+  const tab: AccessTab = (every.find((entry) => entry.id === wanted) ?? every[0]).id
   // "Allow others" and "Assign machines" open this page with their rule written, unsaved, until it is saved or
   // discarded.
   const [allow, allowDone] = useUrlRequest("allow")
@@ -102,7 +102,7 @@ export function AccessPage() {
         label="Access"
         value={tab}
         onChange={setTab}
-        tabs={shown.map((entry) => ({
+        tabs={every.map((entry) => ({
           ...entry,
           mark: entry.id === "file" && data && text !== data.policy && (
             <span aria-label="Unsaved changes" className="size-1.5 rounded-full bg-primary" role="img" />
@@ -113,7 +113,10 @@ export function AccessPage() {
         {tab === "tokens" ? (
           <ApiTokens />
         ) : tab === "agents" ? (
-          <TeamAgents team={workspace?.id ?? workspaceId} />
+          <div className="flex flex-col gap-8">
+            <Agents />
+            {team && <TeamAgents team={workspace?.id ?? workspaceId} />}
+          </div>
         ) : tab === "mine" ? (
           <MyAccess workspace={workspace?.id ?? workspaceId} />
         ) : policy.isError ? (

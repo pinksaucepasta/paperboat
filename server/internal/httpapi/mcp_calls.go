@@ -144,7 +144,7 @@ func (c *mcpCalls) authorize(grant mcpauth.Grant, tool mcpcatalog.Tool) ([]strin
 			who = grant.ClientName
 		}
 		return nil, &refusal{code: "toolset_not_granted", message: fmt.Sprintf("%s needs %q, which the person has not allowed %s yet. "+
-			"Ask them to open %s/settings/agents, choose %s and turn it on. Then call again.", tool.Name, tool.Toolset, who, c.consoleOrigin, who)}
+			"Ask them to open %s/access?tab=agents, choose %s and turn it on. Then call again.", tool.Name, tool.Toolset, who, c.consoleOrigin, who)}
 	}
 	return append(slices.Clone(mcpScopes), strings.Fields(tool.Scope)...), nil
 }
