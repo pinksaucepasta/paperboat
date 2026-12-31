@@ -32,7 +32,7 @@ func TestExplainLookingAfterAMachineOfAnUnpaidTeamPostgres(t *testing.T) {
 	check(f.owner, "")
 	check(f.admin, "")
 	check(f.member, "team_not_entitled")
-	f.exec(`UPDATE paperboat.teams SET suspended=true WHERE team_id=$1`, f.team)
+	f.exec(`UPDATE paperboat.teams SET suspended=true,suspended_at=now(),suspended_by=owner_account WHERE team_id=$1`, f.team)
 	check(f.admin, "team_suspended")
 	check(f.member, "team_suspended")
 }
