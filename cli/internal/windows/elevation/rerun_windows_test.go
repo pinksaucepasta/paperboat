@@ -57,7 +57,7 @@ func TestRerunElevatedReleasesThePinAndReturnsOnCancel(t *testing.T) {
 	}
 }
 
-// W5 (review): Ctrl-C while the UAC prompt is still open returned only once the prompt was answered.
+// Ctrl-C while the UAC prompt is still open returns without waiting for an answer to the prompt.
 func TestRerunElevatedReturnsOnCancelWhileThePromptIsOpen(t *testing.T) {
 	executable := filepath.Join(t.TempDir(), "pb.exe")
 	copyFile(t, filepath.Join(os.Getenv("SystemRoot"), "System32", "PING.EXE"), executable)
@@ -76,9 +76,9 @@ func TestRerunElevatedReturnsOnCancelWhileThePromptIsOpen(t *testing.T) {
 	}
 }
 
-// W5 (review): the elevated child stops when the pb that re-ran it ends. Same-integrity seam: the parent here is a
-// process this test starts and kills; across integrity levels the child opens its medium-integrity parent the same
-// way (SYNCHRONIZE is granted downwards).
+// The elevated child stops when the pb that re-ran it ends. Same-integrity seam: the parent here is a process this test
+// starts and kills; across integrity levels the child opens its medium-integrity parent the same way (SYNCHRONIZE is
+// granted downwards).
 func TestWatchParentCancelsWhenTheParentEnds(t *testing.T) {
 	command := exec.Command(filepath.Join(os.Getenv("SystemRoot"), "System32", "PING.EXE"), "-n", "60", "127.0.0.1")
 	if err := command.Start(); err != nil {

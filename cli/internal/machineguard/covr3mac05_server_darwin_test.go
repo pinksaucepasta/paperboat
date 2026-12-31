@@ -13,11 +13,9 @@ import (
 	"github.com/pinksaucepasta/paperboat/cli/internal/machineloopback"
 )
 
-// The refusal at server_darwin.go:54-55 precedes any alias or socket work: an address
-// outside the protected range (or the gateway address with an unusable port, or no
-// port at all) must be refused with that exact error and no listener. 127.0.0.1:0 is
-// the telling case: the canonical-alias shortcut (protection_darwin.go:83) would let
-// it through to a bind if the validation were dropped.
+// The refusal precedes any alias or socket work: an address outside the protected range (or the gateway address with an
+// unusable port, or no port at all) must be refused with that exact error and no listener. 127.0.0.1:0 is the telling
+// case: the canonical-alias shortcut would let it through to a bind if the validation were dropped.
 func TestCovR3Mac05ListenProtectedRefusesBadAddresses(t *testing.T) {
 	for _, address := range []string{"127.100.0.4", "10.0.0.1:80", "127.0.0.1:0", "127.100.0.1:65536"} {
 		listener, err := listenProtected(context.Background(), address, machineloopback.DefaultCIDR)

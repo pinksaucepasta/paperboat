@@ -30,7 +30,7 @@ const DefaultStateDir = "/Library/Application Support/Paperboat/machineguard"
 const portRedirects = true
 
 // guardSocketUID owns every protected socket: paperboatd (root) creates, binds and serves them in-process, and pf
-// passes the projected traffic only to sockets of this uid (the separate broker account is gone, L9 P8).
+// passes the projected traffic only to sockets of this uid.
 const guardSocketUID = 0
 
 func peerUID(conn *net.UnixConn) (uint32, error) {
@@ -66,7 +66,7 @@ func listenDarwin(ctx context.Context, kind int, address, loopbackCIDR string) (
 		return nil, err
 	}
 	// Close-on-exec under ForkLock (macOS has no SOCK_CLOEXEC): a guard socket is never inherited by the host or
-	// sessions child, whose login-user process would otherwise hold a uid-0 socket the pf rules pass (L9 D1).
+	// sessions child, whose login-user process would otherwise hold a uid-0 socket the pf rules pass.
 	syscall.ForkLock.RLock()
 	fd, err := unix.Socket(unix.AF_INET, kind, 0)
 	if err == nil {
@@ -206,7 +206,7 @@ func darwinRules(ctx context.Context, leases []*guardedLease, loopbackCIDR ...st
 			return "", errors.New("invalid caller UID")
 		}
 		// Any uid may connect to the routed gateway, as on Linux: the guard attributes each connection and refuses
-		// users without a daemon with the refusal page (F23-02).
+		// users without a daemon with the refusal page.
 		client := fmt.Sprintf(" user %d", uid)
 		if gatewayRouting && lease.ip == splitdns.BrowserGatewayIP {
 			client = ""
@@ -251,18 +251,14 @@ func darwinWrite(path string, data []byte, mode os.FileMode) error {
 }
 
 // closeAfterRules: pf passes guard traffic to sockets of uid 0, so a lease's rules are withdrawn before its socket
-// closes (L9 D1): no rule ever names a port whose guard socket is gone.
+// closes: no rule ever names a port whose guard socket is gone.
 var closeAfterRules = true
 
 // FailClosed loads the anchor with only the block lines for the loopback prefixes (no rdr, no pass) and takes
-// redirectListenIP off lo0 with its PF states (darwinApplyLocked). RunInProcess calls it (as failClosed) before any
-// guard socket is bound and after every stop, and paperboatd right before it execs itself in place for an update or
-// rollback (L9 D1). An ordinary stop has already done so by then (closeOwned keeps no
-// lease on macOS). The anchor is never left empty: while a guard
-// that crashed has left redirectListenIP on lo0, an empty anchor would let it reach any user's wildcard listener.
-//
-// It makes the state directory first, as Serve does: at paperboatd's first start Serve has not run yet, and enabling
-// PF records its token (pf-enable-token) there.
+// redirectListenIP off lo0 with its PF states. RunInProcess calls it before any guard socket is bound and after every
+// stop, and paperboatd right before it execs itself in place for an update or rollback. The anchor is never left empty:
+// while a crashed guard has left redirectListenIP on lo0, an empty anchor would let it reach any user's wildcard
+// listener. It makes the state directory first, as Serve does, because enabling PF records its token there.
 func FailClosed(ctx context.Context) error {
 	if err := makeStateDir(DefaultStateDir, 0700); err != nil {
 		return darwinStep("create the machine guard state directory", err)

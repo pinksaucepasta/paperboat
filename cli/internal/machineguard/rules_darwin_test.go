@@ -11,8 +11,8 @@ import (
 	"github.com/pinksaucepasta/paperboat/cli/internal/splitdns"
 )
 
-// TestDarwinRulesLetAnyUIDReachTheRoutedGateway: the routed gateway accepts every uid (attribution then refuses
-// users without a daemon with the refusal page, F23-02); a machine address stays limited to its owner's uid.
+// TestDarwinRulesLetAnyUIDReachTheRoutedGateway: the routed gateway accepts every uid (attribution then refuses users
+// without a daemon with the refusal page); a machine address stays limited to its owner's uid.
 func TestDarwinRulesLetAnyUIDReachTheRoutedGateway(t *testing.T) {
 	rules, err := darwinRules(t.Context(), []*guardedLease{
 		{ip: splitdns.BrowserGatewayIP, port: 443, uid: "501"},
@@ -67,8 +67,8 @@ func TestDarwinRulesRedirectAMachinePortToTheListenAddress(t *testing.T) {
 	}
 }
 
-// L9 D1: the fail-closed anchor (no lease: paperboatd start, orderly stop, before an exec in place) holds only the
-// block lines for the loopback prefixes and the empty managed SSH anchor, never rdr or pass, and is never empty.
+// The fail-closed anchor (no lease: paperboatd start, orderly stop, before an exec in place) holds only the block lines
+// for the loopback prefixes and the empty managed SSH anchor, never rdr or pass, and is never empty.
 func TestDarwinFailClosedAnchorIsBlockOnly(t *testing.T) {
 	rules, err := darwinRules(t.Context(), nil, "127.100.0.0/16")
 	if err != nil {

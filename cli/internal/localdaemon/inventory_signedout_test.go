@@ -44,8 +44,8 @@ func TestSignedOutCanceledRequestStillChecksCurrentAuthentication(t *testing.T) 
 	}
 }
 
-// A failed peer stream open reads the authentication state and never queues an inventory refresh: a client
-// retrying an unreachable peer kept a daemon re-listing every machine back to back (2026-11-16).
+// A failed peer stream open reads the authentication state and never queues an inventory refresh: a client retrying an
+// unreachable peer kept a daemon re-listing every machine back to back.
 func TestSignedOutQueuesNoInventoryRefresh(t *testing.T) {
 	inventory, _ := newTestInventory(t, &scriptedMachineSource{results: []machineResult{{machines: []api.UserMachine{{ID: "machine_1", Alias: "studio"}}}}}, time.Now)
 	for range 5 {

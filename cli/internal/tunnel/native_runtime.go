@@ -46,9 +46,8 @@ type cliNativeNetworkAPI struct {
 }
 
 // client is the account client for one peer-network request, bounded by the request's ctx. The saved token is used
-// while still valid (StoredCredential); otherwise the shared Credential call is joined until ctx ends. A refresh that
-// cannot reach Paperboat held the runtime build for its full 30 s, and the first offline open after a restart in an
-// outage failed at its 10 s limit (P-23, review of the dial fix).
+// while still valid (StoredCredential); otherwise the shared Credential call is joined until ctx ends, so a refresh
+// that cannot reach Paperboat does not hold an offline open past its limit.
 func (c cliNativeNetworkAPI) client(ctx context.Context) (*api.Client, error) {
 	if stored, ok := c.auth.(storedCredentialSource); ok {
 		credential, err := stored.StoredCredential()
@@ -533,12 +532,10 @@ func (t *PeerTerminalTunnel) acquireNativeRuntime(ctx context.Context, accountID
 		}
 		return current, false, nil
 	}
-	// Build the replacement outside nativeMu (G-13): closing the old runtime and registering the new one wait on the
-	// network, and a dial parked on the mutex ignored its stream-open abort, so a stalled rebuild silently held every
-	// SSH open behind it until OpenSSH's banner timer fired. One build runs at a time, on its own bounded context, so a
-	// caller that gives up (its 10 s open bound, a pb redial) leaves the build to finish for the next attempt; every
-	// caller waits for it only as long as its own context allows. Like Tailscale's engine reconfig, which runs off the
-	// request path (~/ref/tailscale/ipn/ipnlocal/local.go authReconfig).
+	// Build the replacement outside nativeMu: closing the old runtime and registering the new one wait on the network,
+	// and a dial parked on the mutex cannot honour its abort, so a stalled rebuild would hold every SSH open behind it.
+	// One build runs at a time on its own bounded context, so a caller that gives up leaves it to finish for the next
+	// attempt; every caller waits only as long as its own context allows.
 	build := t.nativeBuild
 	leader := build == nil
 	if leader {
@@ -619,10 +616,9 @@ func (t *PeerTerminalTunnel) buildNativeRuntime(request context.Context, build *
 	runtime.identityFingerprint = build.fingerprint
 }
 
-// PathEligibility reports which kind of path carries traffic to machineID and a channel closed once it
-// changes or ctx ends (tailnet.Authority.PathEligibility). An Unlimited file transfer sends only while it
-// is direct or a self-hosted relay (PLAN 3b "File transfer modes"). Without a native runtime there is no
-// path yet.
+// PathEligibility reports which kind of path carries traffic to machineID and a channel closed once it changes or ctx
+// ends (tailnet.Authority.PathEligibility). An Unlimited file transfer sends only while it is direct or a self-hosted
+// relay. Without a native runtime there is no path yet.
 func (t *PeerTerminalTunnel) PathEligibility(ctx context.Context, machineID string) (tailnet.PathKind, <-chan struct{}) {
 	if t != nil {
 		t.nativeMu.Lock()
@@ -793,11 +789,10 @@ func (r *cliNativeRuntime) alive() bool {
 	}
 }
 
-// RegisterNetwork registers this daemon's peer identity with the server ahead of its first native
-// operation, without starting the engine. Registering on first use made every existing machine learn a
-// new peer at the moment of the user's first command, so that command waited for them (N2: the first
-// ping from a just-paired machine lost its whole 10 s sample). Registration is idempotent: the engine's
-// own registration later reuses the same key and publishes nothing new.
+// RegisterNetwork registers this daemon's peer identity with the server ahead of its first native operation, without
+// starting the engine. Registering on first use would make every existing machine learn a new peer while the user's
+// first command waits. Registration is idempotent: the engine's own registration later reuses the same key and
+// publishes nothing new.
 func (t *PeerTerminalTunnel) RegisterNetwork(ctx context.Context) error {
 	if t == nil || ctx == nil {
 		return ErrPeerTerminalInvalid
@@ -862,8 +857,8 @@ func newCLINativeRuntime(ctx context.Context, issuer string, store config.Profil
 	return runtime, nil
 }
 
-// issueCLILeaf stamps this endpoint's QUIC leaf on the server clock, the clock every peer judges it by
-// (F21-02): a local clock 10 min ahead made leaves that start 9 min in the target's future.
+// issueCLILeaf stamps this endpoint's QUIC leaf on the server clock, the clock every peer judges it by: a local clock
+// 10 min ahead made leaves that start 9 min in the target's future.
 func issueCLILeaf(identity clientauthority.Authority) (tls.Certificate, error) {
 	now := serverclock.Now().UTC()
 	lifetime := min(identity.LocalCertificate.Claims.ExpiresAt.Sub(now), 24*time.Hour)
@@ -1004,10 +999,9 @@ func (r *cliNativeRuntime) Close() error {
 	return errors.Join(result)
 }
 
-// NativeTransport is what the daemon's native runtime knows about its paths (F21-06): the path to each
-// machine with an active native connection (direct or regional_relay, by machine ID) and the
-// regional relay selection with the reason and probe failures of its last change. Zero when no native
-// runtime runs.
+// NativeTransport is what the daemon's native runtime knows about its paths: the path to each machine with an active
+// native connection (direct or regional_relay, by machine ID) and the regional relay selection with the reason and
+// probe failures of its last change. Zero when no native runtime runs.
 type NativeTransport struct {
 	Paths map[string]string
 	Relay tailnet.RegionalStatus

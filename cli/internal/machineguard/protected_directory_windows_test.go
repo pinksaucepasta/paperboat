@@ -9,10 +9,10 @@ import (
 	"golang.org/x/sys/windows"
 )
 
-// A user's elevated console holds SeRestorePrivilege disabled. Creating the LocalSystem-owned guard directories
-// then failed with "This security ID may not be assigned as the owner of this object", so the first pb install on a
-// clean Windows machine failed (Windows Sandbox, 2026-11-10). An SSH session's token has the privilege enabled,
-// which is why the test device never showed it.
+// A user's elevated console holds SeRestorePrivilege disabled. Creating the LocalSystem-owned guard directories then
+// failed with "This security ID may not be assigned as the owner of this object", so the first pb install on a clean
+// Windows machine failed. An SSH session's token has the privilege enabled, which is why the test device never showed
+// it.
 func TestProtectedDirectoryIsCreatedFromATokenWithRestoreDisabled(t *testing.T) {
 	setRestorePrivilege(t, false)
 	t.Cleanup(func() { setRestorePrivilege(t, true) })

@@ -79,9 +79,9 @@ func TestCachedNativeRuntimeSkipsRefreshWhenItAlreadyAdmitsTheTarget(t *testing.
 	if err != nil || got != current || consumed || refreshes.Load() != 0 {
 		t.Fatalf("admitting runtime: same=%t consumed=%t refreshes=%d err=%v", got == current, consumed, refreshes.Load(), err)
 	}
-	// F5-07/08: a stream the host admits from its own rules reuses the engine with no request for a peer the document
-	// names, even offline. A peer it lacks (shared since) is looked for in a fresh document first; with Paperboat
-	// unreachable that is an unreachable error, and the dial then goes on with the cached document (PeerTerminalTunnel.dial).
+	// A stream the host admits from its own rules reuses the engine with no request for a peer the document names, even
+	// offline. A peer it lacks (shared since) is looked for in a fresh document first; with Paperboat unreachable that
+	// is an unreachable error, and the dial then goes on with the cached document (PeerTerminalTunnel.dial).
 	offline := hostRulesAdmission(&resolver.TerminalTarget{Auth: resolver.AuthTarget{Offline: true}}, "machine_connected", "managed_ssh")
 	if _, _, err := peer.acquireNativeRuntime(t.Context(), accountID, endpointID, identity, offline); !api.Unreachable(err) || refreshes.Load() != 1 {
 		t.Fatalf("host-rules stream to a peer the document lacks: refreshes=%d err=%v", refreshes.Load(), err)
@@ -97,9 +97,8 @@ func TestCachedNativeRuntimeSkipsRefreshWhenItAlreadyAdmitsTheTarget(t *testing.
 	}
 }
 
-// a test VM prefix1 07:48:03: `pb ssh` needed no refresh (refresh_skipped at 04.925) but waited on the daemon's
-// runtime lock behind two exec refreshes (03.633-04.105, 04.105-04.922) and took 1.9 s against 0.7 s. A
-// refresh in flight must not hold up an operation the runtime already admits.
+// A refresh in flight must not hold up an operation the runtime already admits: `pb ssh` needs no refresh of its own
+// and must not wait on the runtime lock behind other refreshes.
 func TestCachedNativeRuntimeRefreshDoesNotHoldAdmittedOperations(t *testing.T) {
 	issuer, accountID, endpointID := "https://api.example.test", "account_connected", "cli_connected"
 	identity, _, _ := connectedEndpointAuthority(t, connectedStore(t), issuer, accountID, endpointID, "machine_connected")

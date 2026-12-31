@@ -18,10 +18,10 @@ import (
 	"github.com/pinksaucepasta/paperboat/cli/internal/splitdns"
 )
 
-// One host gateway routed by the caller's uid (PLAN 3b multi-account hosts, F23-01; Linux and macOS). The guard owns one listener
-// per gateway port. Each OS user's daemon registers a route for the port and receives one end of a socket pair;
-// every accepted connection is attributed to the connecting socket's uid (attributeConnection, fail closed) and
-// its descriptor is passed over that uid's pair. The daemon routes by Host/SNI among its own routes only.
+// One host gateway routed by the caller's uid (Linux and macOS). The guard owns one listener per gateway port. Each OS
+// user's daemon registers a route for the port and receives one end of a socket pair; every accepted connection is
+// attributed to the connecting socket's uid (attributeConnection, fail closed) and its descriptor is passed over that
+// uid's pair. The daemon routes by Host/SNI among its own routes only.
 const gatewayRouting = true
 
 type sharedGateway struct {

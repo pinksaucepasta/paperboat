@@ -303,9 +303,9 @@ func (g *guardServer) releaseUnclaimed() {
 	}
 }
 
-// retireListeners ends listeners already removed from g.leases and withdraws their rules. Where the rules match
-// sockets by owner uid (macOS, closeAfterRules), the rules go first and the sockets close after, so no rule ever
-// names a port whose guard socket is gone (L9 D1); elsewhere the sockets shut down first, as before.
+// retireListeners ends listeners already removed from g.leases and withdraws their rules. Where the rules match sockets
+// by owner uid (macOS, closeAfterRules), the rules go first and the sockets close after, so no rule ever names a port
+// whose guard socket is gone; elsewhere the sockets shut down first, as before.
 func (g *guardServer) retireListeners(ctx context.Context, listeners []net.Listener, apply bool) error {
 	var err error
 	shutdown := func() {
@@ -438,9 +438,8 @@ func (g *guardServer) serveConnection(ctx context.Context, conn controlConn) {
 	}
 }
 
-// awaitDeparture waits, with g.mu released, until owner's leases are withdrawn; false if ctx ended first or owner
-// is not a served connection. Prior art: tailscale ipn/ipnserver/server.go blocks a new client until the previous
-// one's teardown finished (actor waiting on the old one's done channel).
+// awaitDeparture waits, with g.mu released, until owner's leases are withdrawn; false if ctx ended first or owner is
+// not a served connection.
 func (g *guardServer) awaitDeparture(ctx context.Context, owner controlConn) bool {
 	departed, ok := g.departed[owner]
 	if !ok {
@@ -674,8 +673,8 @@ func (g *guardServer) handle(ctx context.Context, conn controlConn, uid string, 
 				continue
 			}
 			// Publications are keyed by (uid, hostname): every OS user keeps the same short names and the routed
-			// gateway sends each connection to its own user's daemon (multi-account hosts, PLAN 3b). Only another
-			// connection of the same user (or any other connection where the gateway is not routed) clashes.
+			// gateway sends each connection to its own user's daemon. Only another connection of the same user (or any
+			// other connection where the gateway is not routed) clashes.
 			for other, names := range g.names {
 				if other == conn || (gatewayRouting && g.connections[other] != uid) {
 					continue
@@ -708,8 +707,8 @@ func (g *guardServer) persist() error {
 	if err != nil {
 		return err
 	}
-	// Every acquire persists under g.mu; on slow storage an unchanged rewrite (two fsyncs) held up all guard requests
-	// past their 5 s deadline. Same as tailscale ipn/store FileStore.WriteState.
+	// Every acquire persists under g.mu, and on slow storage an unchanged rewrite (two fsyncs) holds up all guard
+	// requests past their deadline, so unchanged state is not rewritten.
 	if bytes.Equal(data, g.persisted) {
 		return nil
 	}
@@ -894,9 +893,7 @@ func (g *guardServer) fail(err error) {
 }
 
 // watchPolicy puts the policy back within policyCheckInterval of another program removing it: the daemon's apply
-// installs only new leases, so nothing else would until a lease changes. Prior art: Mullvad re-asserts PF enable,
-// anchor and rules on every apply_policy (talpid-core/src/firewall/macos.rs:79-82); Tailscale's ensurePFAnchorRef
-// reads the root rules and reloads only when its reference is missing (wgengine/router/osrouter/router_freebsd.go:235).
+// installs only new leases, so nothing else would until a lease changes.
 func (g *guardServer) watchPolicy(ctx context.Context) {
 	ticker := time.NewTicker(policyCheckInterval)
 	defer ticker.Stop()
@@ -1024,7 +1021,7 @@ func guardFeatures() []string {
 
 func gatewayRouteKey(key, uid string) string { return key + "#" + uid }
 
-// acquireGatewayRoute registers uid's daemon on a gateway port shared by every OS user (F23-01). Called under g.mu.
+// acquireGatewayRoute registers uid's daemon on a gateway port shared by every OS user. Called under g.mu.
 func (g *guardServer) acquireGatewayRoute(ctx context.Context, conn controlConn, uid string, in request) (net.Listener, error) {
 	if !in.Handoff {
 		return nil, listenerRefusal{reason: "this machine guard routes the browser gateway by OS user; update pb for this user"}
@@ -1045,8 +1042,8 @@ func (g *guardServer) acquireGatewayRoute(ctx context.Context, conn controlConn,
 	return route, nil
 }
 
-// nameKey is the reservation key of a machine name or browser alias. Where the gateway is routed by uid (F23-01) a
-// name belongs to one OS user's namespace only: two users may both have Linux test machine.<domain>, each reaching their own
+// nameKey is the reservation key of a machine name or browser alias. Where the gateway is routed by uid a name belongs
+// to one OS user's namespace only: two users may both have the same <machine>.<domain>, each reaching their own
 // machine. Elsewhere a name is reserved for the whole host.
 func nameKey(uid, hostname string) string {
 	if gatewayRouting {
