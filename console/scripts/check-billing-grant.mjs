@@ -44,13 +44,13 @@ const product = (code, type, interval, amount) => ({
 })
 const personalProducts = [
   product("pro-month", "personal_subscription", "month", 900),
-  product("sso-year", "team_addon", "year", 100000),
+  product("addon-saml-year", "team_addon", "year", 125000),
   product("pro-year", "personal_subscription", "year", 9000),
   { ...product("topup", "top_up", "one_time", 500), unit_bytes: 1e11, max_quantity: 100 },
 ]
 const teamProducts = [
   product("team-month", "team_subscription", "month", 1500),
-  product("scim-year", "team_addon", "year", 100000),
+  product("addon-saml-year", "team_addon", "year", 125000),
   product("team-year", "team_subscription", "year", 15000),
   { ...product("topup", "top_up", "one_time", 500), unit_bytes: 1e11, max_quantity: 100 },
 ]
@@ -76,8 +76,7 @@ const base = {
   throttle_lifted: false,
   throttle_mbit: 10,
   relay_mbit: 100,
-  sso_addon: false,
-  scim_addon: false,
+  saml_addon: false,
 }
 const states = {
   granted: (kind) => ({
@@ -155,12 +154,17 @@ function route(url) {
   if (p === "/v1/billing/workspaces/personal/products")
     return {
       items: personalProducts,
+      total: personalProducts.length,
       pagination: { limit: 50, offset: 0, total: personalProducts.length, next_offset: null },
     }
   if (p === "/v1/billing/workspaces/teams/tg/products")
-    return { items: teamProducts, pagination: { limit: 50, offset: 0, total: teamProducts.length, next_offset: null } }
+    return {
+      items: teamProducts,
+      total: teamProducts.length,
+      pagination: { limit: 50, offset: 0, total: teamProducts.length, next_offset: null },
+    }
   // Everything else the shell asks for (invitations, the team inbox, ...): an empty list.
-  return { items: [], pagination: { limit: 10, offset: 0, total: 0, next_offset: null } }
+  return { items: [], total: 0, pagination: { limit: 10, offset: 0, total: 0, next_offset: null } }
 }
 const fixture = http.createServer(async (req, res) => {
   const url = new URL(req.url, `http://127.0.0.1:${FIXTURE_PORT}`)

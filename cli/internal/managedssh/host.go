@@ -4,10 +4,6 @@ import (
 	"context"
 	"errors"
 	"io"
-	"net"
-	"net/netip"
-	"runtime"
-	"slices"
 	"strings"
 	"sync"
 	"sync/atomic"
@@ -23,6 +19,8 @@ var (
 	ErrSSHAccessRevoked = errors.New("managed SSH access to this machine was revoked")
 	// ErrSSHOwnerUntrusted refuses a stream while the login user has not signed in, so no account is trusted (Windows).
 	ErrSSHOwnerUntrusted = errors.New("managed SSH on this machine waits for its Paperboat user to sign in with pb login")
+	// ErrSSHSourceUnavailable ends a stream whose account's source address the machine guard could not give (macOS).
+	ErrSSHSourceUnavailable = errors.New("the machine guard could not give the connection its managed SSH source address")
 	// ErrSSHSessionsOpen refuses retiring a host or source while SSH sessions it accepted are still open.
 	ErrSSHSessionsOpen = errors.New("managed SSH sessions are still open")
 )
@@ -45,6 +43,8 @@ type HostConfig struct {
 	// sshd refuses that user (macOS Remote Login restricted to other users), so the stream is refused with the reason
 	// instead of failing as a bare "Connection closed". A stream that names no user is never refused here: sshd decides.
 	LoginDenied func(user string) bool
+	// Sources gives the bridge's connections their source address (macOS); nil: the bridge binds it itself.
+	Sources SourceGuard
 }
 
 // Host owns the bounded runtime boundary between an authorized Paperboat SSH
@@ -140,22 +140,12 @@ func (h *Host) ReconcileSourceTarget(ctx context.Context, generation uint64, por
 }
 
 // BridgeOnly reports whether the bridge reaches sshd only from wire.LoopbackSources, so sshd can refuse managed
-// certificates from every other address. It does not where sshd answers only on ::1, or on a Mac without the machine
-// guard's aliases (dialSSHD then connects from 127.0.0.1).
+// certificates from every other address. It does not where sshd answers only on ::1, or on a Mac whose machine guard
+// does not answer (dialSSHD then connects from 127.0.0.1).
 func (h *Host) BridgeOnly() bool {
 	target, ok := h.Target()
 	return ok && target.Readiness.Target.Host == "127.0.0.1" &&
-		(runtime.GOOS != "darwin" || !slices.ContainsFunc(wire.LoopbackSources(), func(source netip.Addr) bool { return !SourceBindable(source) }))
-}
-
-// SourceBindable reports whether this computer can connect from the loopback address.
-func SourceBindable(source netip.Addr) bool {
-	listener, err := net.Listen("tcp", net.JoinHostPort(source.String(), "0"))
-	if err != nil {
-		return false
-	}
-	_ = listener.Close()
-	return true
+		(h.config.Sources == nil || h.config.Sources.Available(context.Background()))
 }
 
 func validSourceSHA256(value string) bool {
@@ -465,9 +455,11 @@ func (h *Host) Serve(ctx context.Context, generation uint64, stream io.ReadWrite
 		return BridgeResult{}, err
 	}
 	loopback := target.Readiness.Target
-	loopback.Source = wire.LoopbackSource(peer.AccountID)
+	loopback.Source, loopback.sources = wire.LoopbackSource(peer.AccountID), h.config.Sources
 	result, bridgeErr := BridgeSSH(bridgeCtx, answer, loopback, h.config.DialTimeout)
-	if errors.Is(bridgeErr, ErrSSHTargetUnavailable) {
+	if errors.Is(bridgeErr, ErrSSHSourceUnavailable) {
+		answer.refuse(RefusedUnavailable)
+	} else if errors.Is(bridgeErr, ErrSSHTargetUnavailable) {
 		answer.refuse(RefusedServerUnreachable)
 	} else if bridgeCtx.Err() != nil {
 		// Cut short before sshd answered (Disable, a revocation, the caller gone): a client that does not read must not

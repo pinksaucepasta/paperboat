@@ -69,6 +69,28 @@ func TestTunnelRouteOriginPinFlags(t *testing.T) {
 	}
 }
 
+// Sharing a device over https settles its certificate first: --tls-pin, or the certificate it shows, never unasked. A device
+// that does not answer yet is no reason to refuse.
+func TestDevicePinIsNeverTakenUnasked(t *testing.T) {
+	server := httptest.NewTLSServer(http.NotFoundHandler())
+	address, pin := server.Listener.Addr().String(), tunnelmanager.CertificateFingerprint(server.Certificate())
+	command := tunnelOriginFlagCommand(t)
+	command.SetContext(t.Context())
+	command.SetErr(&strings.Builder{})
+	if got, err := devicePin(command, address); got != "" || err == nil || !strings.Contains(err.Error(), "--tls-pin "+pin) {
+		t.Fatalf("without a terminal: %q, %v; want the --tls-pin to pass", got, err)
+	}
+	given := tunnelOriginFlagCommand(t, "--tls-pin", pin)
+	given.SetContext(t.Context())
+	if got, err := devicePin(given, address); got != pin || err != nil {
+		t.Fatalf("--tls-pin: %q, %v", got, err)
+	}
+	server.Close()
+	if got, err := devicePin(command, address); got != "" || err != nil {
+		t.Fatalf("a device that does not answer: %q, %v", got, err)
+	}
+}
+
 // pb tunnel doctor names what an origin's unverifiable certificate means and the setting that fixes it.
 func TestOriginCertificateHintNamesTheFix(t *testing.T) {
 	now := time.Now()

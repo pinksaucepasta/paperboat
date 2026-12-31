@@ -8,6 +8,7 @@ import (
 	"errors"
 	"fmt"
 	"net"
+	"net/netip"
 	"net/url"
 	"path"
 	"strconv"
@@ -28,6 +29,7 @@ import (
 	"github.com/pinksaucepasta/paperboat/server/internal/teams"
 	"github.com/pinksaucepasta/paperboat/server/internal/workspace"
 	"github.com/pinksaucepasta/paperboat/shared/connectorprotocol"
+	"github.com/pinksaucepasta/paperboat/shared/lanaddr"
 )
 
 var (
@@ -59,6 +61,7 @@ type CreateTunnelLeaseV1Input struct {
 	OwnerSessionKind string
 	TargetScheme     string
 	TargetAddress    string
+	ServiceID        string // the published service it opens, whose address replaces TargetAddress
 	HostHeader       sql.NullString
 	AccessMode       string
 	Endpoint         string
@@ -71,6 +74,16 @@ type CreateTunnelLeaseV1Input struct {
 	SourceMachineID  string
 	Now              time.Time
 	Domains          []string
+	// OnTeamHost: the machine is its team's. AccountID is then the account its carrier runs under, and the rights are ActorID's.
+	OnTeamHost bool
+}
+
+// authority is whose rights the create rests on: an account, or a team's machine acting for its team.
+func (input CreateTunnelLeaseV1Input) authority() string {
+	if input.OnTeamHost {
+		return input.ActorID
+	}
+	return input.AccountID
 }
 
 type CreateTunnelLeaseV1Result struct {
@@ -139,21 +152,22 @@ type ReconcileTunnelLeasesV1Result struct {
 var ErrLeasePublicationDenied = errors.New("machine management does not authorize public publication")
 
 // Twin of tunnelv1 verifyHostWithQueries, kept separate: a tunnel host must be online, a tunnel host needs an identity key; the creation transaction locks the machine before evaluating this predicate.
-const leaseMachineAuthoritySQL = `SELECT m.user_id<>$1 OR m.owner_team_id IS NOT NULL
+// $1 is the account, or a team's machine itself. The second column: it may open tunnels there to everyone.
+const leaseMachineAuthoritySQL = `SELECT m.user_id<>$1 OR m.owner_team_id IS NOT NULL,paperboat.tunnel_public_allowed($1,m.owner_team_id,m.id)
  FROM paperboat.user_machines m WHERE m.id=$2 AND (NOT $3::boolean OR (m.state='online' AND m.online))
  AND m.deleted_at IS NULL AND m.revoked_at IS NULL
  AND m.configured_capabilities @> ARRAY['tunnel_host']::text[]
- AND paperboat.machine_capability_allowed($1,m.id,'tunnel_manage')`
+ AND paperboat.tunnel_host_allowed($1,m.id)`
 
 func verifyLeaseMachineAuthority(row interface{ Scan(...any) error }, accessMode string) (bool, error) {
-	var shared bool
-	if err := row.Scan(&shared); err != nil {
+	var shared, public bool
+	if err := row.Scan(&shared, &public); err != nil {
 		if errors.Is(err, pgx.ErrNoRows) || errors.Is(err, sql.ErrNoRows) {
 			return false, ErrOwnerNotFound
 		}
 		return false, err
 	}
-	if shared && accessMode == "public" {
+	if !public && accessMode == "public" {
 		return false, ErrLeasePublicationDenied
 	}
 	return shared, nil
@@ -176,13 +190,13 @@ func (s *Store) VerifyTunnelLeaseRenewOwnerV1(ctx context.Context, accountID, ow
 }
 
 // TunnelLeaseStandsV1 is whether a team's running tunnel may go on although its maker may start none now: their SSO sign-in
-// in the team ran out. The first result is verifyLeaseMachineAuthority's.
+// in the team ran out, or the machine is the team's and so is the tunnel. The first result is verifyLeaseMachineAuthority's.
 func (s *Store) TunnelLeaseStandsV1(ctx context.Context, tunnelID string, requireOnline bool) (shared, stands bool, err error) {
 	err = s.db.Pool().QueryRow(ctx, `SELECT m.user_id<>t.account_id OR m.owner_team_id IS NOT NULL,paperboat.workspace_tunnel_stands(t.account_id,t.owner_team_id,t.id)
  FROM paperboat.tunnels t JOIN paperboat.user_machines m ON m.id=t.created_by_host_id WHERE t.id=$1 AND t.owner_team_id IS NOT NULL AND t.deleted_at IS NULL
  AND (NOT $2 OR (m.state='online' AND m.online)) AND m.configured_capabilities @> ARRAY['tunnel_host']::text[]
- AND (t.access_mode<>'public' OR (m.user_id=t.account_id AND m.owner_team_id IS NULL))
- AND NOT paperboat.team_member_sso_ok(t.owner_team_id,t.account_id)`, tunnelID, requireOnline).Scan(&shared, &stands)
+ AND (m.owner_team_id=t.owner_team_id OR ((t.access_mode<>'public' OR (m.user_id=t.account_id AND m.owner_team_id IS NULL))
+  AND NOT paperboat.team_member_sso_ok(t.owner_team_id,t.account_id)))`, tunnelID, requireOnline).Scan(&shared, &stands)
 	if errors.Is(err, pgx.ErrNoRows) {
 		return false, false, nil
 	}
@@ -205,7 +219,7 @@ func (s *Store) ResolveTunnelLeaseMachineAccountV1(ctx context.Context, issuer, 
 func (s *Store) ResolveLeaseManagementAccountV1(ctx context.Context, actor, leased string) (string, error) {
 	var account string
 	ws, selected := workspace.FromContext(ctx)
-	err := s.db.Pool().QueryRow(ctx, `SELECT account_id FROM paperboat.leased_tunnels WHERE id=$2 AND paperboat.tunnel_management_allowed($1,id) AND (NOT $3 OR paperboat.workspace_tunnel_management_allowed($1,$4,id))`, actor, leased, selected, nullableText(ws.TeamID)).Scan(&account)
+	err := s.db.Pool().QueryRow(ctx, `SELECT account_id FROM paperboat.leased_tunnels WHERE id=$2 AND paperboat.tunnel_end_allowed($1,$3,$4,id)`, actor, leased, selected, nullableText(ws.TeamID)).Scan(&account)
 	return account, translate(err)
 }
 
@@ -264,23 +278,13 @@ func (s *Store) CreateTunnelLeaseV1(ctx context.Context, input CreateTunnelLease
 			return err
 		}
 		if selected {
-			var actorID string
-			if err := tx.QueryRow(ctx, `SELECT id FROM users WHERE id=$1 AND status='active' FOR SHARE`, input.AccountID).Scan(&actorID); errors.Is(err, pgx.ErrNoRows) {
-				return workspace.ErrForbidden
-			} else if err != nil {
+			if err := authorizeLeaseCreateTx(ctx, tx, input, ws); err != nil {
 				return err
-			}
-			if err := workspace.ValidateTx(ctx, tx, input.AccountID, ws); err != nil {
-				return err
-			}
-			var allowed bool
-			if err := tx.QueryRow(ctx, `SELECT workspace_publisher_host_capability_allowed($1,$2,$3,'tunnel_manage')`, input.AccountID, nullableText(ws.TeamID), input.OwnerMachineID).Scan(&allowed); err != nil {
-				return err
-			}
-			if !allowed {
-				return ErrOwnerNotFound
 			}
 			if err := RequireWorkspacePublisherEntitlementTx(ctx, tx, ws.TeamID); err != nil {
+				return err
+			}
+			if err := RequireMachineTeamRoomTx(ctx, tx, ws.TeamID, input.OwnerMachineID); err != nil {
 				return err
 			}
 		}
@@ -300,7 +304,7 @@ func (s *Store) CreateTunnelLeaseV1(ctx context.Context, input CreateTunnelLease
 			if _, err := VerifyLazyTunnelLeaseTx(ctx, tx, LazyLeaseAuthority{AccountID: input.AccountID, MachineID: input.OwnerMachineID, OwnerSessionID: input.OwnerSessionID, OwnerSessionKind: input.OwnerSessionKind, TargetScheme: input.TargetScheme, TargetAddress: input.TargetAddress, Endpoint: input.Endpoint, ActivationID: input.IdempotencyKey}); err != nil {
 				return err
 			}
-		} else if _, err := verifyLeaseMachineAuthority(tx.QueryRow(ctx, leaseMachineAuthoritySQL, input.AccountID, input.OwnerMachineID, true), input.AccessMode); err != nil {
+		} else if _, err := verifyLeaseMachineAuthority(tx.QueryRow(ctx, leaseMachineAuthoritySQL, input.authority(), input.OwnerMachineID, true), input.AccessMode); err != nil {
 			return err
 		}
 		q := tx.Queries()
@@ -321,7 +325,7 @@ func (s *Store) CreateTunnelLeaseV1(ctx context.Context, input CreateTunnelLease
 			if selected && lease.OwnerTeamID != nullableText(ws.TeamID) {
 				return ErrIdempotencyConflict
 			}
-			if lease.OwnerSessionKind != input.OwnerSessionKind {
+			if lease.OwnerSessionKind != input.OwnerSessionKind || lease.OwnerMachineID != input.OwnerMachineID {
 				return ErrIdempotencyConflict
 			}
 			result = CreateTunnelLeaseV1Result{Lease: tunnelLeaseRecordFromRow(lease), Operation: operation, Replayed: true}
@@ -330,14 +334,24 @@ func (s *Store) CreateTunnelLeaseV1(ctx context.Context, input CreateTunnelLease
 		if err != nil {
 			return translate(err)
 		}
-		// A new temporary tunnel past the plan's active tunnels-and-tunnels limit is refused; a replay
-		// of an existing one (above) never is.
+		// A new temporary tunnel past the plan's active tunnels limit is refused; a replay
+		// of an existing one (above) never is. Its own domains do not count.
 		if err := planlimits.CheckTx(ctx, tx, planlimits.Scope{Account: input.AccountID, Team: ws.TeamID}, planlimits.Publications); err != nil {
 			return err
+		}
+		if input.OwnerSessionKind != "lazy_runtime" { // whose name is its machine's
+			if err := planlimits.CheckTx(ctx, tx, planlimits.Scope{Account: input.AccountID, Team: ws.TeamID}, planlimits.Names); err != nil {
+				return err
+			}
 		}
 
 		if _, err := tx.Exec(ctx, `SELECT pg_advisory_xact_lock(1885686843)`); err != nil {
 			return err
+		}
+		if input.ServiceID != "" {
+			if input.TargetAddress, err = leaseServiceAddressTx(ctx, tx, input, ws.TeamID); err != nil {
+				return err
+			}
 		}
 		if err := createLeasedTunnelTx(ctx, tx, input, ws.TeamID, now); err != nil {
 			return err
@@ -345,8 +359,8 @@ func (s *Store) CreateTunnelLeaseV1(ctx context.Context, input CreateTunnelLease
 		if err := endpoints.SyncAgentTunnelTx(ctx, tx, input.OwnerMachineID, input.LeaseID); err != nil {
 			return err
 		}
-		if selected && ws.TeamID != "" {
-			if err := BindWorkspacePublisherTx(ctx, tx, ws.TeamID, "tunnel", input.LeaseID, input.AccountID); err != nil {
+		if selected && ws.TeamID != "" && input.OwnerSessionKind != "lazy_runtime" { // whose policy is what the team shares
+			if err := BindWorkspacePublisherTx(ctx, tx, ws.TeamID, "tunnel", input.LeaseID, input.AccountID, input.authority()); err != nil {
 				return err
 			}
 		}
@@ -387,6 +401,35 @@ func (s *Store) CreateTunnelLeaseV1(ctx context.Context, input CreateTunnelLease
 	return result, err
 }
 
+// authorizeLeaseCreateTx checks that whoever makes a temporary tunnel may do so on the machine in the selected workspace. A
+// machine that acts for its team is no person: nobody's membership or sign-in is asked for. An on-demand tunnel rests on its
+// policy (VerifyLazyTunnelLeaseTx).
+func authorizeLeaseCreateTx(ctx context.Context, tx *db.Tx, input CreateTunnelLeaseV1Input, ws workspace.Scope) error {
+	if input.OwnerSessionKind == "lazy_runtime" {
+		return nil
+	}
+	actor := input.authority()
+	if actor != input.OwnerMachineID {
+		var actorID string
+		if err := tx.QueryRow(ctx, `SELECT id FROM users WHERE id=$1 AND status='active' FOR SHARE`, actor).Scan(&actorID); errors.Is(err, pgx.ErrNoRows) {
+			return workspace.ErrForbidden
+		} else if err != nil {
+			return err
+		}
+		if err := workspace.ValidateTx(ctx, tx, actor, ws); err != nil {
+			return err
+		}
+	}
+	var allowed bool
+	if err := tx.QueryRow(ctx, `SELECT workspace_publisher_host_capability_allowed($1,$2,$3,'tunnel_manage')`, actor, nullableText(ws.TeamID), input.OwnerMachineID).Scan(&allowed); err != nil {
+		return err
+	}
+	if !allowed {
+		return ErrOwnerNotFound
+	}
+	return nil
+}
+
 // createLeasedTunnelTx writes the three rows of a temporary tunnel: its lease, the tunnel and the tunnel's one route.
 func createLeasedTunnelTx(ctx context.Context, tx *db.Tx, input CreateTunnelLeaseV1Input, team string, now time.Time) error {
 	q := tx.Queries()
@@ -419,7 +462,7 @@ func createLeasedTunnelTx(ctx context.Context, tx *db.Tx, input CreateTunnelLeas
 		ID: tunnelv1.DefaultRouteID(input.LeaseID), TunnelID: input.LeaseID, Name: "default", Protocol: "http", MatchType: "managed", MatchHostname: nullableText(hostname),
 		Priority: 100, OriginScheme: input.TargetScheme, OriginAddress: input.TargetAddress, PreserveHost: !input.HostHeader.Valid, HostOverride: input.HostHeader,
 		TlsVerification: "not_applicable", ConnectTimeoutMs: 10000, IdleTimeoutMs: 90000, DesiredState: "active",
-		CreatedByActorID: input.ActorID, UpdatedByActorID: input.ActorID, Now: now,
+		CreatedByActorID: input.ActorID, UpdatedByActorID: input.ActorID, Now: now, ServiceID: nullableText(input.ServiceID),
 	}
 	switch input.TargetScheme {
 	case "https":
@@ -523,7 +566,7 @@ func (s *Store) StopTunnelLeaseV1(ctx context.Context, input StopTunnelLeaseV1In
 			}
 			var allowed bool
 			ws, selected := workspace.FromContext(ctx)
-			if err := tx.QueryRow(ctx, `SELECT EXISTS(SELECT 1 FROM leased_tunnels WHERE id=$1 AND account_id=$2 AND tunnel_management_allowed($3,id) AND (NOT $4 OR workspace_tunnel_management_allowed($3,$5,id)))`, input.TunnelID, input.AccountID, input.ManagementAccountID, selected, nullableText(ws.TeamID)).Scan(&allowed); err != nil {
+			if err := tx.QueryRow(ctx, `SELECT EXISTS(SELECT 1 FROM leased_tunnels WHERE id=$1 AND account_id=$2 AND tunnel_end_allowed($3,$4,$5,id))`, input.TunnelID, input.AccountID, input.ManagementAccountID, selected, nullableText(ws.TeamID)).Scan(&allowed); err != nil {
 				return err
 			}
 			if !allowed {
@@ -577,6 +620,10 @@ func (s *Store) StopTunnelLeaseV1(ctx context.Context, input StopTunnelLeaseV1In
 		if !current.LeaseDeadline.After(now) {
 			reason = "expired"
 		}
+		hostname, err := TunnelAddressTx(ctx, tx, input.TunnelID)
+		if err != nil {
+			return err
+		}
 		stopped, ended, err := endLeaseTx(ctx, tx, input.TunnelID, reason, now)
 		if err != nil {
 			return err
@@ -588,11 +635,15 @@ func (s *Store) StopTunnelLeaseV1(ctx context.Context, input StopTunnelLeaseV1In
 		if key == "" {
 			key = "tunnel.stop:" + input.TunnelID
 		}
+		meta := map[string]any{"endpoint_released": true}
+		if hostname != "" {
+			meta["hostname"] = hostname
+		}
 		if err := insertTunnelLeaseAudit(ctx, q, tunnelLeaseAuditInput{
 			ID: input.AuditEventID, AccountID: input.AccountID, ActorID: input.ActorID, ActorType: input.ActorType,
 			EventType: "tunnel.stopped", ChangeType: "stop", Outcome: "changed", ResourceID: input.TunnelID,
 			IdempotencyKey: key, RequestID: input.RequestID, CorrelationID: input.CorrelationID,
-			SourceMachineID: input.SourceMachineID, Metadata: map[string]any{"endpoint_released": true}, CreatedAt: now,
+			SourceMachineID: input.SourceMachineID, Metadata: meta, CreatedAt: now,
 		}); err != nil {
 			return err
 		}
@@ -663,6 +714,10 @@ func endReconciledLeasesTx(ctx context.Context, tx *db.Tx, input ReconcileTunnel
 	event, code := "tunnel."+reason, "tunnel_"+reason
 	records := make([]TunnelLeaseRecord, 0, len(ids))
 	for _, id := range ids {
+		hostname, err := TunnelAddressTx(ctx, tx, id)
+		if err != nil {
+			return nil, err
+		}
 		lease, ended, err := endLeaseTx(ctx, tx, id, reason, now)
 		if err != nil {
 			return nil, err
@@ -672,6 +727,9 @@ func endReconciledLeasesTx(ctx context.Context, tx *db.Tx, input ReconcileTunnel
 		}
 		records = append(records, tunnelLeaseRecordFromRow(lease))
 		metadata := map[string]any{"endpoint_released": true}
+		if hostname != "" {
+			metadata["hostname"] = hostname
+		}
 		if reason == "owner_lost" {
 			metadata["owner_grace_seconds"] = int(input.OwnerGrace / time.Second)
 		}
@@ -885,7 +943,12 @@ func validLeaseHostPort(raw string, allowPrivate bool) bool {
 	if ip == nil || ip.IsUnspecified() {
 		return false
 	}
-	return ip.IsLoopback() || allowPrivate && ip.IsPrivate()
+	return (ip.IsLoopback() || allowPrivate && ip.IsPrivate()) && !blockedTarget(host)
+}
+
+func blockedTarget(host string) bool {
+	ip, err := netip.ParseAddr(host)
+	return err != nil || lanaddr.TunnelBlocked(ip)
 }
 
 func validLeaseUnixPath(raw string) bool {
@@ -918,7 +981,7 @@ func failTunnelLeaseCreateOperation(ctx context.Context, q *dbsqlc.Queries, acco
 
 func translateTunnelLeaseCreateError(err error) error {
 	var pgErr *pgconn.PgError
-	if errors.As(err, &pgErr) && pgErr.Code == "23505" && (pgErr.ConstraintName == "tunnels_live_stable_endpoint" || pgErr.ConstraintName == "managed_hostname_reserved") {
+	if errors.As(err, &pgErr) && pgErr.Code == "23505" && (pgErr.ConstraintName == "tunnels_standing_stable_endpoint" || pgErr.ConstraintName == "managed_hostname_reserved") {
 		return ErrEndpointConflict
 	}
 	return translate(err)

@@ -20,7 +20,7 @@ import (
 	"github.com/aws/aws-sdk-go-v2/service/s3"
 	"github.com/aws/aws-sdk-go-v2/service/s3/types"
 
-	"github.com/pinksaucepasta/paperboat/server/internal/config"
+	"github.com/pinksaucepasta/paperboat/server/internal/ownstorage"
 )
 
 type s3HeadClient interface {
@@ -42,14 +42,52 @@ type S3ObjectStore struct {
 	cleaner   s3DeleteClient
 }
 
-func NewS3ObjectStore(ctx context.Context, cfg config.Diagnostics, accessKey, secretKey string, client *http.Client) (*S3ObjectStore, error) {
-	endpoint, err := url.Parse(strings.TrimSpace(cfg.ObjectEndpoint))
-	if err != nil || endpoint.Scheme == "" || endpoint.Host == "" || strings.TrimSpace(cfg.ObjectRegion) == "" || strings.TrimSpace(cfg.ObjectBucket) == "" || strings.TrimSpace(accessKey) == "" || strings.TrimSpace(secretKey) == "" || client == nil {
+// ServerStorage keeps the uploads in the server's file storage, as it is at each call.
+type ServerStorage struct{ Storage *ownstorage.Storage }
+
+func (s ServerStorage) open(ctx context.Context) (*S3ObjectStore, error) {
+	place, err := s.Storage.Current(ctx, s.Storage.DB.Pool())
+	if err != nil {
+		return nil, err
+	}
+	if place == nil {
+		return nil, ErrNoStorage
+	}
+	return NewS3ObjectStore(ctx, *place, s.Storage.Client(*place))
+}
+
+func (s ServerStorage) AuthorizePut(ctx context.Context, objectKey string, bytes int64, digest [sha256.Size]byte, expiresAt time.Time) (UploadAuthority, error) {
+	store, err := s.open(ctx)
+	if err != nil {
+		return UploadAuthority{}, err
+	}
+	return store.AuthorizePut(ctx, objectKey, bytes, digest, expiresAt)
+}
+
+func (s ServerStorage) Stat(ctx context.Context, objectKey string) (ObjectMetadata, error) {
+	store, err := s.open(ctx)
+	if err != nil {
+		return ObjectMetadata{}, err
+	}
+	return store.Stat(ctx, objectKey)
+}
+
+func (s ServerStorage) Delete(ctx context.Context, objectKey string) error {
+	store, err := s.open(ctx)
+	if err != nil {
+		return err
+	}
+	return store.Delete(ctx, objectKey)
+}
+
+func NewS3ObjectStore(ctx context.Context, place ownstorage.Place, client *http.Client) (*S3ObjectStore, error) {
+	endpoint, err := url.Parse(strings.TrimSpace(place.Endpoint))
+	if err != nil || endpoint.Scheme == "" || endpoint.Host == "" || strings.TrimSpace(place.Region) == "" || strings.TrimSpace(place.Bucket) == "" || strings.TrimSpace(place.AccessKey) == "" || strings.TrimSpace(place.SecretKey) == "" || client == nil {
 		return nil, ErrInvalid
 	}
 	loaded, err := awsconfig.LoadDefaultConfig(ctx,
-		awsconfig.WithRegion(cfg.ObjectRegion),
-		awsconfig.WithCredentialsProvider(credentials.NewStaticCredentialsProvider(accessKey, secretKey, "")),
+		awsconfig.WithRegion(place.Region),
+		awsconfig.WithCredentialsProvider(credentials.NewStaticCredentialsProvider(place.AccessKey, place.SecretKey, "")),
 		awsconfig.WithHTTPClient(client),
 		awsconfig.WithBaseEndpoint(endpoint.String()),
 		awsconfig.WithRequestChecksumCalculation(aws.RequestChecksumCalculationWhenRequired),
@@ -58,8 +96,8 @@ func NewS3ObjectStore(ctx context.Context, cfg config.Diagnostics, accessKey, se
 	if err != nil {
 		return nil, fmt.Errorf("configure diagnostic object storage: %w", err)
 	}
-	s3Client := s3.NewFromConfig(loaded, func(options *s3.Options) { options.UsePathStyle = cfg.ForcePathStyle })
-	return &S3ObjectStore{bucket: cfg.ObjectBucket, head: s3Client, presigner: s3.NewPresignClient(s3Client), cleaner: s3Client}, nil
+	s3Client := s3.NewFromConfig(loaded, func(options *s3.Options) { options.UsePathStyle = place.PathStyle })
+	return &S3ObjectStore{bucket: place.Bucket, head: s3Client, presigner: s3.NewPresignClient(s3Client), cleaner: s3Client}, nil
 }
 
 func (s *S3ObjectStore) AuthorizePut(ctx context.Context, objectKey string, bytes int64, digest [sha256.Size]byte, expiresAt time.Time) (UploadAuthority, error) {

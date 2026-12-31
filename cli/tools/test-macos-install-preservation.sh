@@ -209,7 +209,7 @@ for marker in daemon.plist menubar.plist cli hostd.sock updated.sock; do
   test -e "$PAPERBOAT_TEST_STATE/$marker" || { echo "failed install removed $marker" >&2; exit 1; }
 done
 
-assert_rejected_product bad-digest 'product digest mismatch'
-assert_rejected_product truncated 'product digest mismatch'
+assert_rejected_product bad-digest 'does not match its signed checksum'
+assert_rejected_product truncated 'does not match its signed checksum'
 
 echo 'macOS install preservation: ok'

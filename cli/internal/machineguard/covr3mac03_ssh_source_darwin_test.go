@@ -8,8 +8,8 @@ import (
 	wire "github.com/pinksaucepasta/paperboat/shared/managedssh"
 )
 
-// TestCovR3Mac03SSHSourceAddress pins journal acceptance of managed SSH
-// source addresses: exactly the LoopbackSources pool (127.0.<0-63>.200) is
+// TestCovR3Mac03SSHSourceAddress pins which addresses managed SSH
+// may ask for: exactly the LoopbackSources pool (127.0.<0-63>.200) is
 // accepted, neighbours outside the pool are refused.
 //
 // Mutation: replacing the pool membership test at protection_darwin.go:297

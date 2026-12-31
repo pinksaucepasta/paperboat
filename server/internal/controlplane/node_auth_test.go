@@ -12,6 +12,7 @@ import (
 	"syscall"
 	"testing"
 
+	"github.com/pinksaucepasta/paperboat/shared/clientreport"
 	"github.com/pinksaucepasta/paperboat/shared/nodemesh"
 
 	"github.com/pinksaucepasta/paperboat/server/internal/nodeauth"
@@ -87,7 +88,7 @@ func TestScopedNodeControlAuthorization(t *testing.T) {
 	}
 	// The shared managed credential names no node: it reaches no node path, certificate distribution included.
 	for _, path := range []string{"/v1/nodes/register", "/v1/nodes/heartbeat", "/v1/relay/nodes/start",
-		"/v1/relay/nodes/observe", "/v1/edge/routes/observations", "/v1/edge/usage-reports",
+		"/v1/relay/nodes/observe", clientreport.NodePath, clientreport.NodeLinesPath, "/v1/edge/routes/observations", "/v1/edge/usage-reports",
 		"/v1/edge/inspector/access", nodemesh.PeersPath,
 		"/v1/edge/routes/desired-state", "/v1/edge/ingress/desired-state", "/v1/trust/revocations",
 		"/v1/trust/jwks", "/v1/edge/browser-terminal/control", "/v1/edge/certificates/distributions/pull"} {

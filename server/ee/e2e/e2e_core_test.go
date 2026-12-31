@@ -2,19 +2,14 @@ package e2e
 
 import (
 	"context"
-	"crypto/ecdsa"
-	"crypto/elliptic"
 	"crypto/rand"
 	"crypto/tls"
 	"crypto/x509"
-	"crypto/x509/pkix"
 	"encoding/base64"
 	"encoding/hex"
 	"encoding/json"
-	"encoding/pem"
 	"errors"
 	"fmt"
-	"math/big"
 	mathrand "math/rand/v2"
 	"net"
 	"net/http"
@@ -29,6 +24,7 @@ import (
 	"time"
 
 	"github.com/pinksaucepasta/paperboat/server/internal/db"
+	"github.com/pinksaucepasta/paperboat/server/internal/devstack"
 )
 
 // TestE2ECore is the core end-to-end check (tools/ci-job.sh e2e; before a push: tools/ci-test.sh e2e).
@@ -404,40 +400,21 @@ func (e *e2eCore) pbBound(bound time.Duration, machine string, args ...string) (
 }
 
 func (e *e2eCore) certificates() error {
-	caKey, err := ecdsa.GenerateKey(elliptic.P256(), rand.Reader)
+	ca, err := devstack.OpenCA(e.work, "example.test")
 	if err != nil {
 		return err
 	}
-	ca := &x509.Certificate{SerialNumber: big.NewInt(1), Subject: pkix.Name{CommonName: "e2e-ca"}, NotBefore: time.Now().Add(-time.Hour),
-		NotAfter: time.Now().Add(24 * time.Hour), IsCA: true, BasicConstraintsValid: true, KeyUsage: x509.KeyUsageCertSign}
-	caDER, err := x509.CreateCertificate(rand.Reader, ca, ca, &caKey.PublicKey, caKey)
+	leaf, err := ca.Leaf([]string{e.host}, net.ParseIP(e.gateway))
 	if err != nil {
 		return err
 	}
-	leafKey, err := ecdsa.GenerateKey(elliptic.P256(), rand.Reader)
-	if err != nil {
+	if err := os.WriteFile(filepath.Join(e.work, "tls.pem"), leaf.CertificatePEM, 0o600); err != nil {
 		return err
 	}
-	leaf := &x509.Certificate{SerialNumber: big.NewInt(2), Subject: pkix.Name{CommonName: e.host}, DNSNames: []string{e.host}, IPAddresses: []net.IP{net.ParseIP(e.gateway)},
-		NotBefore: time.Now().Add(-time.Hour), NotAfter: time.Now().Add(24 * time.Hour), KeyUsage: x509.KeyUsageDigitalSignature, ExtKeyUsage: []x509.ExtKeyUsage{x509.ExtKeyUsageServerAuth}}
-	leafDER, err := x509.CreateCertificate(rand.Reader, leaf, ca, &leafKey.PublicKey, caKey)
-	if err != nil {
-		return err
-	}
-	keyDER, err := x509.MarshalECPrivateKey(leafKey)
-	if err != nil {
-		return err
-	}
-	for name, block := range map[string]*pem.Block{"ca.pem": {Type: "CERTIFICATE", Bytes: caDER}, "tls.pem": {Type: "CERTIFICATE", Bytes: leafDER}, "tls.key": {Type: "EC PRIVATE KEY", Bytes: keyDER}} {
-		if err := os.WriteFile(filepath.Join(e.work, name), pem.EncodeToMemory(block), 0o600); err != nil {
-			return err
-		}
-	}
-	return nil
+	return os.WriteFile(filepath.Join(e.work, "tls.key"), leaf.PrivateKeyPEM, 0o600)
 }
 
 func (e *e2eCore) buildPB() error {
-	p, url := "github.com/pinksaucepasta/paperboat/cli/internal/buildinfo", "https://"+e.host+":"+e.port
 	commit := os.Getenv("GITHUB_SHA") // a synced tree (skew_check.sh, remote-test.sh) has no .git
 	if commit == "" {
 		var err error
@@ -445,13 +422,9 @@ func (e *e2eCore) buildPB() error {
 			return err
 		}
 	}
-	flags := fmt.Sprintf("-X %[1]s.Version=dev-e2e -X %[1]s.Commit=%[2]s -X %[1]s.ProtocolVersion=1 -X %[1]s.DefaultServerURL=%[3]s -X %[1]s.DefaultReleaseURL=%[3]s", p, strings.TrimSpace(commit), url)
-	ctx, cancel := context.WithTimeout(context.Background(), 10*time.Minute)
-	defer cancel()
-	cmd := exec.CommandContext(ctx, "go", "build", "-trimpath", "-ldflags", flags, "-o", filepath.Join(e.work, "pb"), "./cmd/pb")
-	cmd.Dir, cmd.Env = filepath.Join(e.root, "cli"), append(os.Environ(), "CGO_ENABLED=0", "GOOS=linux")
-	if out, err := cmd.CombinedOutput(); err != nil {
-		return fmt.Errorf("go build pb: %w: %s", err, lastBytes(string(out), 2000))
+	flags := devstack.PBFlags("dev-e2e", strings.TrimSpace(commit), e.serverURL())
+	if err := devstack.Build(context.Background(), e.root, "cli", "./cmd/pb", filepath.Join(e.work, "pb"), flags, "GOOS=linux"); err != nil {
+		return err
 	}
 	if e.previous != "" {
 		return e.usePrevious("pb", "pb")

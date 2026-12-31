@@ -13,6 +13,7 @@ import (
 	"github.com/pinksaucepasta/paperboat/server/internal/audit"
 	"github.com/pinksaucepasta/paperboat/server/internal/db"
 	"github.com/pinksaucepasta/paperboat/server/internal/db/dbsqlc"
+	"github.com/pinksaucepasta/paperboat/server/internal/emailpolicy"
 	"github.com/pinksaucepasta/paperboat/server/internal/flowlog"
 	"github.com/pinksaucepasta/paperboat/server/internal/helperruntime"
 	"github.com/pinksaucepasta/paperboat/server/internal/machineevents"
@@ -218,7 +219,7 @@ func (s *Service) consumeInstallation(ctx context.Context, verifier, publicIdent
 		return nil, err
 	}
 	if recoveryPairing.ID != "" {
-		machineRow, machineErr := s.db.Queries().GetUserMachineForUser(ctx, dbsqlc.GetUserMachineForUserParams{ID: recoveryPairing.UserMachineID.String, UserID: recoveryUserID})
+		machineRow, machineErr := s.db.Queries().GetManagedUserMachine(ctx, dbsqlc.GetManagedUserMachineParams{ID: recoveryPairing.UserMachineID.String, UserID: recoveryUserID})
 		if machineErr != nil {
 			return nil, ErrInstallationUnavailable
 		}
@@ -583,9 +584,12 @@ func (s *Service) StartEnrollmentWithOptions(ctx context.Context, userID, idempo
 	if strings.TrimSpace(s.encryptionKey) == "" {
 		return EnrollmentStart{}, errors.New("user-machine enrollment encryption is not configured")
 	}
-	// Refuse up front at the plan's machine limit, before an install command is handed out;
+	// Refuse up front an unconfirmed account and at the plan's machine limit, before an install command is handed out;
 	// pairing checks again for a token issued earlier.
 	if err := s.db.InTx(ctx, func(ctx context.Context, tx *db.Tx) error {
+		if err := emailpolicy.ConfirmedTx(ctx, tx, userID); err != nil {
+			return err
+		}
 		return planlimits.CheckTx(ctx, tx, planlimits.Scope{Account: userID, Team: options.WorkspaceTeamID}, planlimits.Machines)
 	}); err != nil {
 		return EnrollmentStart{}, err
@@ -692,7 +696,14 @@ func (s *Service) RetryEnrollment(ctx context.Context, userID, enrollmentID stri
 	if err != nil {
 		return EnrollmentStart{}, err
 	}
-	row, err := s.db.Queries().RetryBootstrapPairing(ctx, dbsqlc.RetryBootstrapPairingParams{BootstrapTokenHash: hash[:], BootstrapTokenCiphertext: ciphertext, ExpiresAt: s.now().UTC().Add(s.policy.PairingLifetime), ID: strings.TrimSpace(enrollmentID), UserID: sql.NullString{String: strings.TrimSpace(userID), Valid: true}})
+	var row dbsqlc.UserMachinePairing
+	err = s.db.InTx(ctx, func(ctx context.Context, tx *db.Tx) (err error) {
+		row, err = tx.Queries().RetryBootstrapPairing(ctx, dbsqlc.RetryBootstrapPairingParams{BootstrapTokenHash: hash[:], BootstrapTokenCiphertext: ciphertext, ExpiresAt: s.now().UTC().Add(s.policy.PairingLifetime), ID: strings.TrimSpace(enrollmentID), UserID: sql.NullString{String: strings.TrimSpace(userID), Valid: true}})
+		if err != nil {
+			return err
+		}
+		return s.audit.WriteTx(ctx, tx, audit.Event{ActorUserID: userID, ActorType: audit.ActorUser, EventType: "machine.enrollment_restarted", ResourceType: "pairing", ResourceID: row.ID})
+	})
 	if errors.Is(err, sql.ErrNoRows) {
 		return EnrollmentStart{}, ErrEnrollmentState
 	}
@@ -968,7 +979,7 @@ func (s *Service) authenticatedMachineInstallationForPairingLock(ctx context.Con
 		}
 		return UserMachine{}, dbsqlc.UserMachinePairing{}, ErrInvalidMachineInstallation
 	}
-	row, err := tx.Queries().GetUserMachineForUser(ctx, dbsqlc.GetUserMachineForUserParams{ID: machineID, UserID: userID})
+	row, err := tx.Queries().GetManagedUserMachine(ctx, dbsqlc.GetManagedUserMachineParams{ID: machineID, UserID: userID})
 	if err != nil {
 		if !errors.Is(err, sql.ErrNoRows) {
 			return UserMachine{}, dbsqlc.UserMachinePairing{}, err
@@ -985,6 +996,13 @@ func (s *Service) authenticatedMachineInstallationForPairingLock(ctx context.Con
 	return machine, pairing, nil
 }
 
+// sweepStalePhones takes the phones not heard since $1 (a goodbye dates that back) and those of a server process that is
+// gone, and tells their accounts' lists.
+const sweepStalePhones = `WITH swept AS (UPDATE phones SET presence_server=NULL,seen_at=NULL
+ WHERE (presence_server IS NOT NULL OR seen_at IS NOT NULL) AND (seen_at<$1 OR presence_server IS NOT NULL
+  AND NOT EXISTS (SELECT 1 FROM presence_servers v WHERE v.id=phones.presence_server)) RETURNING user_id)
+ SELECT paperboat.publish_account_topic(array_agg(DISTINCT user_id),'inventory') FROM swept HAVING count(*)>0`
+
 // sweepStaleMachines marks machines not seen for OfflineAfter offline. Only an observation brings a machine back (it
 // also restores the capabilities), and a running machine sends none until its 4 min heartbeat, so each swept machine's
 // config topic moves with the write: one that is still there (its wait is held, or its next one carries the older
@@ -994,6 +1012,9 @@ func (s *Service) sweepStaleMachines(ctx context.Context) error {
 	err := s.db.InReadCommittedTx(ctx, func(ctx context.Context, tx *db.Tx) (err error) {
 		cutoff := s.now().UTC().Add(-s.policy.OfflineAfter)
 		if _, err = tx.Queries().ReleaseGonePresenceServers(ctx, cutoff); err != nil {
+			return err
+		}
+		if _, err = tx.Exec(ctx, sweepStalePhones, cutoff); err != nil {
 			return err
 		}
 		swept, err = tx.Queries().MarkStaleUserMachinesOffline(ctx, sql.NullTime{Time: cutoff, Valid: true})

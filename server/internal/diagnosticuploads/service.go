@@ -32,6 +32,8 @@ var (
 	ErrExpired             = errors.New("diagnostic upload intent expired")
 	ErrUploadMismatch      = errors.New("diagnostic upload does not match its intent")
 	ErrUnavailable         = errors.New("diagnostic upload storage unavailable")
+	// ErrNoStorage: this server has no file storage.
+	ErrNoStorage = errors.New("this server has no file storage")
 )
 
 var identifierPattern = regexp.MustCompile(`^[A-Za-z0-9_-]+$`)
@@ -287,7 +289,9 @@ func (s *Service) Cleanup(ctx context.Context, limit int) error {
 	}
 	var result error
 	for _, item := range items {
-		if err := objects.Delete(ctx, item.ObjectKey); err != nil && !errors.Is(err, ErrNotFound) {
+		if err := objects.Delete(ctx, item.ObjectKey); errors.Is(err, ErrNoStorage) {
+			return result // the uploads wait until the server has one again
+		} else if err != nil && !errors.Is(err, ErrNotFound) {
 			result = errors.Join(result, fmt.Errorf("delete diagnostic object %s: %w", item.ID, err))
 			continue
 		}

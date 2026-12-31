@@ -2,9 +2,9 @@ package httpapi
 
 import (
 	"fmt"
+	"github.com/pinksaucepasta/paperboat/shared/paging"
 	"net/http"
 
-	"github.com/pinksaucepasta/paperboat/server/internal/tunnelapi"
 	"github.com/pinksaucepasta/paperboat/server/internal/tunnelv1"
 	"github.com/pinksaucepasta/paperboat/server/internal/workspace"
 )
@@ -18,11 +18,15 @@ func tunnelList(tunnels tunnelv1.API) http.HandlerFunc {
 		if !ok {
 			return
 		}
-		filters, valid := readCursorInventoryQuery(w, r, []string{"live", "paused", "ended", "active", "connecting", "ready", "expired", "stopped", "owner_disconnected", "deleted"}, "machine_id", "lifetime")
+		filters, valid := readCursorInventoryQuery(w, r, []string{"live", "paused", "ended", "active", "connecting", "ready", "expired", "stopped", "owner_disconnected", "deleted"}, "machine_id", "lifetime", "service_id")
 		if !valid {
 			return
 		}
-		machineID, valid := readMachineIDFilter(w, r)
+		machineID, valid := readIDFilter(w, r, "machine_id")
+		if !valid {
+			return
+		}
+		serviceID, valid := readIDFilter(w, r, "service_id")
 		if !valid {
 			return
 		}
@@ -31,7 +35,7 @@ func tunnelList(tunnels tunnelv1.API) http.HandlerFunc {
 			writeError(w, r, http.StatusBadRequest, "invalid_inventory_query", "lifetime must be temporary or lasting.")
 			return
 		}
-		limit, err := tunnelapi.PageLimit(r.URL.Query().Get("limit"))
+		limit, err := paging.Limit(r.URL.Query())
 		if err != nil {
 			writeTunnelError(w, r, fmt.Errorf("%w: %v", tunnelv1.ErrInvalidInput, err))
 			return
@@ -40,7 +44,7 @@ func tunnelList(tunnels tunnelv1.API) http.HandlerFunc {
 		if state == "" {
 			state = tunnelv1.StateCurrent
 		}
-		ctx := workspace.WithInventoryFilters(personalWorkspaceContext(r.Context()), workspace.InventoryFilters{Q: filters.Q, State: state, Owner: filters.Owner, MachineID: machineID, Lifetime: lifetime})
+		ctx := workspace.WithInventoryFilters(personalWorkspaceContext(r.Context()), workspace.InventoryFilters{Q: filters.Q, State: state, Owner: filters.Owner, MachineID: machineID, Lifetime: lifetime, ServiceID: serviceID})
 		page, err := tunnels.ListTunnels(ctx, request, r.URL.Query().Get("cursor"), limit)
 		if err == nil && page.Counts == nil {
 			page.Counts, err = tunnels.CountRunningTunnels(ctx, request)

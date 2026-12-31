@@ -19,7 +19,7 @@ import (
 // maxKeptBytes bounds one file the server made itself: a key, a key ring.
 const maxKeptBytes = 1 << 20
 
-// KeptFiles are the files a restore needs beside the settings and the database, by path: the keys the server, its console and the
+// KeptFiles are the files a restore needs beside the settings and the database, by path: the keys the server, its console, the error tracker and the
 // file storage made for themselves.
 func KeptFiles(dir string) (map[string][]byte, error) {
 	files := map[string][]byte{}
@@ -36,7 +36,7 @@ func KeptFiles(dir string) (map[string][]byte, error) {
 		}
 		// Not what pbh writes anew, a file that is being written, or maintenance, which a restored server does not start in.
 		name := entry.Name()
-		if !entry.Type().IsRegular() || name == installation.ShownSettingsFile || name == "maintenance.json" || strings.HasPrefix(name, ".") {
+		if !entry.Type().IsRegular() || name == installation.ShownSettingsFile || name == installation.TrackerSetupFile || name == "maintenance.json" || strings.HasPrefix(name, ".") {
 			return nil
 		}
 		return keep(path)
@@ -44,7 +44,7 @@ func KeptFiles(dir string) (map[string][]byte, error) {
 	if err != nil {
 		return nil, err
 	}
-	for _, path := range []string{webEnvFile(dir), storageKeysFile(dir)} {
+	for _, path := range []string{webEnvFile(dir), storageKeysFile(dir), trackerKeysFile(dir)} {
 		if err := keep(path); err != nil && !errors.Is(err, os.ErrNotExist) {
 			return nil, err
 		}

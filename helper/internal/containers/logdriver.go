@@ -42,7 +42,7 @@ const (
 )
 
 // Components are the names whose logs pbh tags: the journal finds them with `journalctl -t paperboat-<name>`.
-var Components = []string{"server", "console", "admin", "proxy", "storage", "relay", "edge"}
+var Components = []string{"server", "console", "admin", "proxy", "storage", "tracker", "relay", "edge"}
 
 // Logging is a container's Docker logging, in the form compose.yaml takes it.
 type Logging struct {

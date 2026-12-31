@@ -859,7 +859,7 @@ APPLY_SOURCE = """// Every section of a recipe in one commented file (PLAN F26).
   "reach": [{"dst": ["tag:%(tag)s"], "allow": ["exec"]}],
   "env": {"vaults": ["%(vault)s"]},
   "config": {"repository": "%(repository)s"},
-  "tunnel": [{"port": %(timed)d, "ttl": "2h"}, {"port": %(tunnel)d}],
+  "tunnels": [{"target": "%(timed)d", "ttl": "2h"}, {"target": "%(tunnel)d"}],
   "max_machines": 2,
   "expires": "1d", // and trailing commas
 }
@@ -918,7 +918,7 @@ def check_apply(check, platform):
         shown = check.shown(tag)['recipe']
         need(shown['source'].replace('\r\n', '\n') == source, 'show does not return the commented file as written')
         parsed = shown['recipe']
-        missing = [k for k in ('tags', 'reach', 'env', 'config', 'tunnel') if not parsed.get(k)]
+        missing = [k for k in ('tags', 'reach', 'env', 'config', 'tunnels') if not parsed.get(k)]
         need(not missing, 'the stored recipe lost %s' % ', '.join(missing))
     if not recipe:
         return

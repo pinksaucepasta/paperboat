@@ -279,7 +279,7 @@ func resolvedTempDir(t *testing.T) string {
 
 func testRuntimeDescriptor() RuntimeDescriptor {
 	return RuntimeDescriptor{
-		WriteMode: "leased_writes", Mode: ModeBidirectional,
+		Mode:         ModeBidirectional,
 		RepositoryID: "repository", AssignmentID: "assignment", AssignmentVersion: 1, EnvironmentID: "environment",
 		MachineID: "helper", InstallationGeneration: 1, WarningRevision: "warning",
 		Policy: RuntimePolicy{

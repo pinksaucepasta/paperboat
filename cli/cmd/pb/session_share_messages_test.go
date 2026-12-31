@@ -31,7 +31,7 @@ func TestSharedSessionsAreFoundInEveryWorkspace(t *testing.T) {
 			if workspace == "test-n10" {
 				sessions = append(sessions, map[string]any{"id": "terminal_1", "name": "shared-one", "role": "interactive"})
 			}
-			writeAPIData(t, w, map[string]any{"sessions": sessions, "pagination": map[string]any{"limit": echoedLimit(r), "offset": 0, "total": len(sessions), "next_offset": nil}})
+			writeAPIData(t, w, map[string]any{"items": sessions, "pagination": map[string]any{"limit": echoedLimit(r), "offset": 0, "total": len(sessions), "next_offset": nil}})
 		case r.URL.Path == "/v1/terminal-sessions/terminal_1/sharing" && sharingIn[workspace]:
 			writeAPIData(t, w, map[string]any{"id": "terminal_1", "role": "interactive"})
 		default:

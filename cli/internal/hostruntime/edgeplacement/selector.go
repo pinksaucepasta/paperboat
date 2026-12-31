@@ -3,11 +3,8 @@
 package edgeplacement
 
 import (
-	"context"
 	"errors"
-	"net"
 	"sort"
-	"sync"
 	"time"
 )
 
@@ -21,6 +18,8 @@ type Candidate struct {
 	Region        string `json:"region"`
 	FailureDomain string `json:"failure_domain"`
 	ProbeAddress  string `json:"probe_address"`
+	MeasureOnly   bool   `json:"measure_only,omitempty"`  // of a region outside the pair: its time is reported, it is never preferred
+	RelayNodeID   string `json:"relay_node_id,omitempty"` // the relay on the same machine: ProbeAddress is its port, one time counts for both
 }
 
 type Preference struct {
@@ -115,64 +114,4 @@ func (s *Selector) reset() {
 	s.first = time.Time{}
 	s.last = time.Time{}
 	s.consecutive = 0
-}
-
-// Probe measures the machine's TCP setup time to the published carrier port.
-// A later authenticated carrier handshake still verifies the exact edge key.
-// Eight concurrent one-second probes bound work even with 32 candidates.
-func Probe(ctx context.Context, candidates []Candidate, dial func(context.Context, string) error) ([]Measurement, error) {
-	if ctx == nil || len(candidates) == 0 || len(candidates) > MaximumCandidates {
-		return nil, ErrInvalid
-	}
-	if dial == nil {
-		dialer := &net.Dialer{Timeout: time.Second}
-		dial = func(ctx context.Context, address string) error {
-			connection, err := dialer.DialContext(ctx, "tcp", address)
-			if err == nil {
-				_ = connection.Close()
-			}
-			return err
-		}
-	}
-	var mu sync.Mutex
-	var wait sync.WaitGroup
-	semaphore := make(chan struct{}, 8)
-	measurements := make([]Measurement, 0, len(candidates))
-	for _, candidate := range candidates {
-		if candidate.NodeID == "" || candidate.ProcessEpoch == "" {
-			return nil, ErrInvalid
-		}
-		if _, _, err := net.SplitHostPort(candidate.ProbeAddress); err != nil {
-			return nil, ErrInvalid
-		}
-	}
-	for _, candidate := range candidates {
-		if err := ctx.Err(); err != nil {
-			break
-		}
-		semaphore <- struct{}{}
-		wait.Add(1)
-		go func(candidate Candidate) {
-			defer wait.Done()
-			defer func() { <-semaphore }()
-			probeCtx, cancel := context.WithTimeout(ctx, time.Second)
-			defer cancel()
-			start := time.Now()
-			if dial(probeCtx, candidate.ProbeAddress) != nil || probeCtx.Err() != nil {
-				return
-			}
-			rtt := time.Since(start)
-			if rtt <= 0 {
-				rtt = time.Microsecond
-			}
-			mu.Lock()
-			measurements = append(measurements, Measurement{Candidate: candidate, RTT: rtt})
-			mu.Unlock()
-		}(candidate)
-	}
-	wait.Wait()
-	if err := ctx.Err(); err != nil {
-		return nil, err
-	}
-	return measurements, nil
 }

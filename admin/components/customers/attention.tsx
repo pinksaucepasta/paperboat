@@ -8,8 +8,9 @@ import { NeedsAttention, type Attention } from "@/components/page"
 import { ActionMenu, type DialogControl } from "@/components/row-menu"
 import { Time } from "@/components/time"
 import { Button } from "@/components/button"
-import { operatorAction, useApiQuery, useCan, type Data, type Schemas } from "@/lib/api"
+import { operatorAction, useApiQuery, useCan, useFeature, type Data, type Schemas } from "@/lib/api"
 import { limitNames, paymentFailed, paymentName, stripeUrl, type Scope } from "@/lib/customers"
+import { ArrowSquareOutIcon } from "@phosphor-icons/react"
 
 type Operation = Schemas["OperatorBillingOperation"]
 type Customer = {
@@ -41,12 +42,14 @@ export function CustomerAttention({
   const admin = useCan("admin")
   const billing = useCan("billing")
   const operate = useCan("operate")
+  const own = useFeature("own_accounts")
   const stuck = useApiQuery<Data<"/v1/admin/billing/workspace-operations">>(
     ["stuck-payments", scope, id],
     billing
       ? `/v1/admin/billing/workspace-operations?state=uncertain&limit=20&workspace=${encodeURIComponent(`${scope}:${id}`)}`
       : null,
-  ).data?.operations
+    60_000,
+  ).data?.items
   const stripe = stripeUrl(c.billing?.provider_customer_id)
   const over = entitlements?.limits.filter((l) => l.limit !== null && l.used > l.limit) ?? []
   const items: (Attention | false)[] = [
@@ -80,6 +83,7 @@ export function CustomerAttention({
           nativeButton={false}
           render={<a href={stripe} target="_blank" rel="noopener noreferrer" />}
         >
+          <ArrowSquareOutIcon data-icon="inline-start" />
           Open in Stripe
         </Button>
       ),
@@ -103,15 +107,16 @@ export function CustomerAttention({
       title: "Over a limit",
       detail: over.map((l) => `${limitNames[l.kind] ?? l.kind}: ${l.used} of ${l.limit}`).join(", "),
     },
-    c.open_abuse_reports > 0 && {
-      key: "abuse",
-      title: c.open_abuse_reports === 1 ? "An open abuse report" : `${c.open_abuse_reports} open abuse reports`,
-      action: operate && (
-        <Button variant="outline" nativeButton={false} render={<Link href="/abuse" />}>
-          Open reports
-        </Button>
-      ),
-    },
+    !own &&
+      c.open_abuse_reports > 0 && {
+        key: "abuse",
+        title: c.open_abuse_reports === 1 ? "An open abuse report" : `${c.open_abuse_reports} open abuse reports`,
+        action: operate && (
+          <Button variant="outline" nativeButton={false} render={<Link href="/abuse" />}>
+            Open reports
+          </Button>
+        ),
+      },
     ...(stuck ?? []).map((o) => ({
       key: o.id,
       title: `${paymentName(o)} has no known result`,
@@ -134,6 +139,7 @@ function PaymentActions({ operation: o }: { operation: Operation }) {
   const choice = (
     key: "retire" | "reconcile-checkout" | "supersede-portal",
     label: string,
+    pending: string,
     description: string,
     reason: boolean,
   ) => ({
@@ -141,7 +147,15 @@ function PaymentActions({ operation: o }: { operation: Operation }) {
     label,
     destructive: key !== "reconcile-checkout",
     dialog: (c: DialogControl) => (
-      <PaymentDialog {...c} operation={o} action={key} label={label} description={description} reason={reason} />
+      <PaymentDialog
+        {...c}
+        operation={o}
+        action={key}
+        label={label}
+        pendingLabel={pending}
+        description={description}
+        reason={reason}
+      />
     ),
   })
   return (
@@ -149,19 +163,26 @@ function PaymentActions({ operation: o }: { operation: Operation }) {
       label={`Actions for ${paymentName(o).toLowerCase()}`}
       actions={[
         ...(o.kind === "checkout"
-          ? [choice("reconcile-checkout", "It was paid", "They get what they bought.", false)]
+          ? [choice("reconcile-checkout", "It was paid", "Confirming…", "They get what they bought.", false)]
           : []),
         ...(o.kind === "portal"
           ? [
               choice(
                 "supersede-portal",
                 "Replace the billing page",
+                "Replacing…",
                 "The old link stops working and they open a new one.",
                 true,
               ),
             ]
           : []),
-        choice("retire", "Nothing was charged", "It is closed as not done. Make sure Stripe shows no charge.", true),
+        choice(
+          "retire",
+          "Nothing was charged",
+          "Closing…",
+          "It is closed as not done. Make sure Stripe shows no charge.",
+          true,
+        ),
       ]}
     />
   )
@@ -171,10 +192,18 @@ function PaymentDialog({
   operation: o,
   action,
   label,
+  pendingLabel,
   description,
   reason,
   ...control
-}: { operation: Operation; action: string; label: string; description: string; reason: boolean } & DialogControl) {
+}: {
+  operation: Operation
+  action: string
+  label: string
+  pendingLabel: string
+  description: string
+  reason: boolean
+} & DialogControl) {
   const [evidence, setEvidence] = useState("")
   const [session, setSession] = useState("")
   const paid = action === "reconcile-checkout"
@@ -187,6 +216,7 @@ function PaymentDialog({
       reason={reason}
       destructive={!paid}
       submitLabel={label}
+      pendingLabel={pendingLabel}
       valid={evidenceOk(evidence) && (!paid || session.trim() !== "")}
       run={(h) =>
         operatorAction("POST", `/v1/admin/billing/workspace-operations/${encodeURIComponent(o.id)}/${action}`, h, {

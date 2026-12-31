@@ -37,7 +37,7 @@ export const settingsIndex: SettingEntry[] = [
     title: "Where you’re signed in",
     page: "Account",
     href: "/account#where-you-re-signed-in",
-    words: "signed-in devices sessions phones computers cli sign out",
+    words: "signed-in devices sessions app machines computers cli sign out",
   },
   { title: "Delete account", page: "Account", href: "/account/delete", words: "close remove" },
 
@@ -47,7 +47,7 @@ export const settingsIndex: SettingEntry[] = [
     title: "Security",
     page: "Team",
     href: "/team?tab=security",
-    words: "sso saml single sign-on scim directory sync email domains",
+    words: "company sign-in sso oidc saml single sign-on scim directory sync email domains",
     team: true,
   },
   { title: "Storage", page: "Team", href: "/team?tab=storage", words: "bucket s3", team: true },
@@ -136,7 +136,12 @@ export const settingsIndex: SettingEntry[] = [
 
   { title: "Activity", page: "Logs", href: "/logs", words: "audit events" },
   { title: "Network connections", page: "Logs", href: "/logs?view=network", words: "flow log traffic" },
-  { title: "Vault", page: "Environment", href: "/environment#vault", words: "password recovery code lock unlock" },
+  {
+    title: "Vault",
+    page: "Environment",
+    href: "/environment#vault",
+    words: "password passkey recovery code lock unlock",
+  },
   { title: "Repositories", page: "Config sync", href: "/config#repositories", words: "github git dotfiles" },
   {
     title: "Team repositories",
@@ -144,6 +149,5 @@ export const settingsIndex: SettingEntry[] = [
     href: "/config#team-repositories",
     words: "github connect",
     team: true,
-    feature: "github",
   },
 ]

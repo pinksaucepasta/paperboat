@@ -41,7 +41,7 @@ const groups: { label?: string; items: Page[] }[] = [
     label: "Service",
     items: [
       { href: "/regions", title: "Regions", icon: GlobeHemisphereWestIcon, roles: can.operate },
-      { href: "/servers", title: "Main servers", icon: HardDrivesIcon, roles: can.operate },
+      { href: "/servers", title: "Servers", icon: HardDrivesIcon, roles: can.operate },
       { href: "/releases", title: "Releases", icon: PackageIcon, roles: can.operate },
       { href: "/announcements", title: "Announcements", icon: MegaphoneIcon, roles: can.admin },
     ],
@@ -56,27 +56,31 @@ const groups: { label?: string; items: Page[] }[] = [
   },
 ]
 
-/** A server that publishes no releases of pb and pbh calls that page Updates. */
-const named = (page: Page, features?: string[]) =>
-  page.href === "/releases" && features && !features.includes("releases") ? { ...page, title: "Updates" } : page
+/** Pages that need something the server may not have: releases it publishes. */
+const connected: Record<string, string> = {
+  "/releases": "releases",
+}
 
-/** Pages that read something the server's operator connects: not there until they have. */
-const connected: Record<string, string> = { "/errors": "error_tracker", "/analytics": "analytics" }
-
-/** The groups with only the pages this role can open. A server with its own accounts has people, not customers. */
-export const navigationFor = (role: Role, features?: string[]) =>
-  groups
+/** The groups with only the pages this role can open. A server with its own accounts has people, not customers, and no abuse reports. */
+export const navigationFor = (role: Role, features?: string[]) => {
+  const own = Boolean(features?.includes("own_accounts"))
+  return groups
     .map((group) => ({
-      label: group.label === "Customers" && features?.includes("own_accounts") ? "People" : group.label,
+      label: group.label === "Customers" && own ? "People" : group.label,
       items: group.items
         .filter(
           (page) =>
             page.roles.includes(role) &&
             (!features || !connected[page.href] || features.includes(connected[page.href])),
         )
-        .map((page) => named(page, features)),
+        .map((page) => (page.href === "/abuse" && own ? { ...page, title: "Blocked addresses" } : page)),
     }))
     .filter((group) => group.items.length > 0)
+}
 
 export const pagesFor = (role: Role, features?: string[]) =>
   navigationFor(role, features).flatMap((group) => group.items)
+
+/** Pages matching a command-search query for this operator. */
+export const matchingPages = (role: Role, features: string[] | undefined, query: string) =>
+  pagesFor(role, features).filter((page) => page.title.toLowerCase().includes(query.trim().toLowerCase()))

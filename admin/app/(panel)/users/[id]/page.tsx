@@ -162,7 +162,12 @@ export default function UserPage() {
                     {u.status === "active" && (
                       <DangerRow
                         title="Ban"
-                        description="They can’t sign in, and everything of theirs stops. Their data is kept."
+                        description={
+                          u.operator
+                            ? "They can open this panel. Shut them out under Settings, Operators first."
+                            : "They can’t sign in, and everything of theirs stops. Their data is kept."
+                        }
+                        disabled={u.operator}
                         action="Ban"
                         onAction={() => setDialog("ban")}
                       />
@@ -203,6 +208,7 @@ export default function UserPage() {
               destructive
               reason
               submitLabel="Sign out everywhere"
+              pendingLabel="Signing out everywhere…"
               run={(h) =>
                 operatorAction("POST", `/v1/admin/accounts/${encodeURIComponent(id)}/sessions/revoke`, h, {
                   revision: u.version,
@@ -220,6 +226,7 @@ export default function UserPage() {
               destructive
               reason
               submitLabel="Replace keys"
+              pendingLabel="Replacing keys…"
               run={(h) =>
                 operatorAction("POST", `/v1/admin/managed-ssh/accounts/${encodeURIComponent(id)}/rotate-user-ca`, h)
               }
@@ -239,7 +246,7 @@ function Teams({ teams }: { teams: User["teams"] }) {
         rowKey={(t) => t.id}
         empty=""
         columns={[
-          { header: "Team", cell: (t) => <Name href={teamHref(t.id)} title={t.name || "Unnamed team"} /> },
+          { header: "Team", cell: (t) => <Name href={teamHref(t.id)} title={t.name || t.id} /> },
           {
             header: "Role",
             className: "w-36",

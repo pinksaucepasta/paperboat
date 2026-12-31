@@ -74,7 +74,7 @@ def main():
         machine_file.parent.mkdir(parents=True, exist_ok=True)
         machine_file.write_text(json.dumps({
             'version': 1, 'enabled': True, 'mode': 'bidirectional',
-            'pull': {'repository_id': repository_id}, 'push': {'repository_id': repository_id},
+            'pull': {'repository': FIXTURE_NAME}, 'push': {'repository': FIXTURE_NAME},
             'paths': {'aliases': {'local_path': str(local), 'kind': 'file'}}}))
         projection = run('config', 'sync', 'validate')
         assert projection['pull_repository_id'] == repository_id and projection['enabled']

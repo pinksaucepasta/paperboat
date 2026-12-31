@@ -13,13 +13,11 @@ enum MachineAction {
   terminal('Open terminal'),
   browser('Open in browser'),
   files('Send files'),
-  share('Share a file or folder'),
+  share('Share files'),
   details('Details'),
-  rename('Rename'),
-  changeIcon('Change icon'),
   copyAddress('Copy address'),
   copyComputerIp('Copy computer IP'),
-  copyPhoneIp('Copy phone IP');
+  copyPhoneIp('Copy app IP');
 
   const MachineAction(this.label);
 
@@ -61,8 +59,7 @@ class MachineName extends StatelessWidget {
   }
 }
 
-/// A machine: a tap opens its page, the terminal button its terminal at once (Termius, ConnectBot), and the ⋮ menu or a
-/// long press the rest (Tailscale). One line under the name says the one thing worth knowing: why it cannot be used, when
+/// A machine: a tap opens its page, and the ⋮ menu or a long press its actions (Tailscale). One line under the name says the one thing worth knowing: why it cannot be used, when
 /// it was last seen, or its address.
 class MachineRow extends StatefulWidget {
   const MachineRow({
@@ -112,8 +109,6 @@ class _MachineRowState extends State<MachineRow> {
       if (phone == null || !phone.own) MachineAction.files,
       if (phone == null) MachineAction.share,
       MachineAction.details,
-      if (machine.canManage) MachineAction.rename,
-      if (machine.canManage && phone == null) MachineAction.changeIcon,
       if (machine.dnsName != null) MachineAction.copyAddress,
       if (machine.localAddress != null) MachineAction.copyComputerIp,
       if (machine.address != null) MachineAction.copyPhoneIp,
@@ -123,25 +118,14 @@ class _MachineRowState extends State<MachineRow> {
       onTap: widget.onTap,
       onLongPress: () => _menu.currentState?.showButtonMenu(),
       minHeight: 64,
-      trailing: Row(
-        mainAxisSize: MainAxisSize.min,
-        children: [
-          if (machine.terminalReady)
-            IconButton(
-              tooltip: 'Open terminal on ${machine.alias}',
-              onPressed: () => widget.onAction(MachineAction.terminal),
-              icon: const Icon(Icons.terminal),
-            ),
-          PopupMenuButton<MachineAction>(
-            key: _menu,
-            tooltip: 'Actions for ${machine.alias}',
-            icon: const Icon(Icons.more_vert),
-            onSelected: widget.onAction,
-            itemBuilder: (context) => [
-              for (final action in actions)
-                PopupMenuItem(value: action, child: Text(action.label)),
-            ],
-          ),
+      trailing: PopupMenuButton<MachineAction>(
+        key: _menu,
+        tooltip: 'Actions for ${machine.alias}',
+        icon: const Icon(Icons.more_vert),
+        onSelected: widget.onAction,
+        itemBuilder: (context) => [
+          for (final action in actions)
+            PopupMenuItem(value: action, child: Text(action.label)),
         ],
       ),
       child: Row(

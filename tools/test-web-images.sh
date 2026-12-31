@@ -26,6 +26,10 @@ for app in console admin; do
   name=web-test-$app
   port=$([ $app = console ] && echo 3100 || echo 3200)
   [ "$(docker image inspect -f '{{index .Config.Labels "org.opencontainers.image.revision"}}' "$name")" = "$commit" ] || fail "$app has no revision label"
+  # The source maps for the tracker pbh runs: beside the served folder, and of exactly the scripts in it.
+  docker run --rm --entrypoint sh "$name" -c "test -z \"\$(find .next -name '*.map' -print -quit)\" && cd /app/sourcemaps && test -n \"\$(find static -name '*.js.map' -print -quit)\" &&
+    find static server -name '*.js' -type f -print0 | xargs -0 sha256sum >/tmp/sums && cd /app/$app/.next && sha256sum --check --quiet --strict /tmp/sums &&
+    echo $app source maps: \$(find /app/sourcemaps -type f | wc -l) files, \$(du -sh /app/sourcemaps | cut -f1)" || fail "$app: the source maps are missing, served or not those of its scripts"
   docker rm -f "$name" >/dev/null 2>&1 || true
   docker run -d --name "$name" -p 127.0.0.1::$port \
     -e PAPERBOAT_SERVER_URL=https://api.example.test -e WORKOS_CLIENT_ID=client_test -e WORKOS_REDIRECT_URI=https://console.example.test/auth/callback \
@@ -58,9 +62,15 @@ done
 rm -f config.headers
 
 # The core server on a new database, both apps in front of it, on this machine's own ports.
-cleanup() { docker rm -f web-test-db web-test-server web-test-console web-test-admin >/dev/null 2>&1 || true; }
+cleanup() {
+  docker rm -f web-test-db web-test-server web-test-console web-test-admin >/dev/null 2>&1 || true
+  [ -z "${silent:-}" ] || kill "$silent" 2>/dev/null || true
+}
 trap cleanup EXIT
 cleanup
+# Both apps report to a tracker that takes every connection and never answers: nothing below may wait for it.
+node -e 'require("net").createServer((s) => { s.on("error", () => {}).resume(); console.log("connected") }).listen(9443, "127.0.0.1")' >silent-tracker.log & silent=$!
+tracker=(--add-host errors.example.test:127.0.0.1 -e PAPERBOAT_SENTRY_DSN=https://publickey@errors.example.test:9443/1 -e PAPERBOAT_SENTRY_TRACES_SAMPLE_RATE=1)
 docker run -d --name web-test-db -p 127.0.0.1:5442:5432 -e POSTGRES_PASSWORD=postgres -e POSTGRES_DB=core postgres:17 >/dev/null
 name=web-test-db
 for _ in $(seq 60); do docker exec web-test-db pg_isready -h 127.0.0.1 -U postgres -d core -q 2>/dev/null && break; sleep 1; done
@@ -74,13 +84,16 @@ name=web-test-server
 docker run -d --name web-test-server "${server[@]}" web-test-core sh -c 'paperboat-server migrate && exec paperboat-server serve' >/dev/null
 for _ in $(seq 90); do curl -fsS -o /dev/null --max-time 5 http://127.0.0.1:8080/healthz 2>/dev/null && break; sleep 1; done
 curl -fsS -o /dev/null --max-time 5 http://127.0.0.1:8080/readyz || fail "the core server does not answer /readyz"
-docker run -d --name web-test-console --network host -e PORT=3100 -e PAPERBOAT_SERVER_URL=http://127.0.0.1:8080 \
+start=$(date +%s)
+docker run -d --name web-test-console --network host "${tracker[@]}" -e PORT=3100 -e PAPERBOAT_SERVER_URL=http://127.0.0.1:8080 \
   -e WORKOS_REDIRECT_URI=$console/auth/callback web-test-console >/dev/null
-docker run -d --name web-test-admin --network host -e PORT=3200 -e ADMIN_PAPERBOAT_SERVER_URL=http://127.0.0.1:8080 \
+docker run -d --name web-test-admin --network host "${tracker[@]}" -e PORT=3200 -e ADMIN_PAPERBOAT_SERVER_URL=http://127.0.0.1:8080 \
   -e ADMIN_ORIGIN=$admin web-test-admin >/dev/null
 for url in $console/runtime-config.js $admin/runtime-config.js; do
   for _ in $(seq 60); do curl -fsS -o /dev/null --max-time 5 "$url" 2>/dev/null && break; sleep 1; done
 done
+echo "both apps answer after $(($(date +%s) - start)) s with a silent error tracker"
+[ $(($(date +%s) - start)) -le 30 ] || fail "the console and the admin panel start slowly while the error tracker is silent"
 link=$(docker exec web-test-server paperboat-server admin link | head -n1) || fail "no admin link"
 if [ -z "${PW_MODULE:-}" ]; then
   npm install --silent --prefix /tmp/pw playwright-core@1.65.1
@@ -91,4 +104,6 @@ if ! LINK=$link CONSOLE=$console ADMIN=$admin timeout 600 node "$repo/tools/core
   docker logs web-test-console 2>&1 | tail -20 >&2
   fail "a page of the console or the admin panel does not open cleanly against the core server"
 fi
+grep -q connected silent-tracker.log || fail "neither app's server reported to the silent tracker, so nothing was proven about it"
+rm -f silent-tracker.log
 echo "WEB IMAGES PASSED"

@@ -19,7 +19,7 @@ type Workspace struct {
 	Name string `json:"name"`
 	Kind string `json:"kind"`
 	Role string `json:"role"`
-	// ApproveNewMachines is set for a team that holds members' new machines until an owner or admin accepts them.
+	// ApproveNewMachines is set for a team that holds this member's new machines until an owner or admin accepts them.
 	ApproveNewMachines bool `json:"approve_new_machines,omitempty"`
 	// SSORequired: the team requires SSO; SSOSignedIn says whether this account's SSO sign-in for it is current.
 	SSORequired bool  `json:"sso_required,omitempty"`
@@ -30,13 +30,18 @@ type Workspace struct {
 	MachineDomains []string `json:"machine_domains,omitempty"`
 }
 
+// NeedsSignIn says that the team wants a company sign-in the account does not have, or whose time has run out.
+func (w Workspace) NeedsSignIn() bool {
+	return w.SSORequired && (w.SSOSignedIn == nil || !*w.SSOSignedIn)
+}
+
 // WorkspacePage is the authenticated workspace inventory returned by the
 // control plane.
 type WorkspacePage struct {
 	Items []Workspace `json:"items"`
 }
 
-// ListWorkspaces returns the account's current personal and team workspaces.
+// ListWorkspaces returns the account's current personal and team workspaces; signed in with a team's API token, that team only.
 // Workspace discovery is deliberately unscoped so a revoked active workspace
 // cannot prevent the user from finding another one.
 func ListWorkspaces(ctx context.Context, do func(context.Context, string, string, any, any) error) (WorkspacePage, error) {
@@ -48,7 +53,6 @@ func ListWorkspaces(ctx context.Context, do func(context.Context, string, string
 		page.Items = []Workspace{}
 	}
 	seen := make(map[string]struct{}, len(page.Items))
-	personal := false
 	for _, item := range page.Items {
 		if !ValidWorkspaceSelector(item.ID) || strings.TrimSpace(item.Name) == "" {
 			return WorkspacePage{}, errors.New("paperboat-server returned an invalid workspace")
@@ -59,7 +63,6 @@ func ListWorkspaces(ctx context.Context, do func(context.Context, string, string
 		seen[item.ID] = struct{}{}
 		switch item.ID {
 		case "personal":
-			personal = true
 			if item.Kind != "personal" || item.Role != "owner" {
 				return WorkspacePage{}, errors.New("paperboat-server returned an invalid Personal workspace")
 			}
@@ -68,9 +71,6 @@ func ListWorkspaces(ctx context.Context, do func(context.Context, string, string
 				return WorkspacePage{}, fmt.Errorf("paperboat-server returned an invalid team workspace %q", item.ID)
 			}
 		}
-	}
-	if !personal {
-		return WorkspacePage{}, errors.New("paperboat-server did not return the Personal workspace")
 	}
 	return page, nil
 }
@@ -174,6 +174,7 @@ func WorkspaceScopedPath(path string) bool {
 		"/v1/environment/grants",
 		"/v1/environment/users",
 		"/v1/team-inbox",
+		"/v1/transfer-destination-default",
 		"/v1/sends",
 	} {
 		if path == prefix || strings.HasPrefix(path, prefix+"/") {

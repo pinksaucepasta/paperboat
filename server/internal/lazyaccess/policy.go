@@ -1,6 +1,7 @@
 package lazyaccess
 
 import (
+	"cmp"
 	"context"
 	"crypto/rand"
 	"database/sql"
@@ -13,9 +14,11 @@ import (
 	"time"
 
 	"github.com/jackc/pgx/v5/pgconn"
+	"github.com/pinksaucepasta/paperboat/server/internal/audit"
 	"github.com/pinksaucepasta/paperboat/server/internal/db"
 	"github.com/pinksaucepasta/paperboat/server/internal/machineservices"
 	"github.com/pinksaucepasta/paperboat/server/internal/teams"
+	"github.com/pinksaucepasta/paperboat/server/internal/workspace"
 )
 
 func maxPoliciesPerEnvironment() int { return machineservices.MaxBrowserPolicies() }
@@ -111,29 +114,31 @@ func (s *Service) upsertAttempt(ctx context.Context, accountID string, input Ups
 		}
 	}()
 
-	var environmentID string
-	var installationGeneration int64
-	err = tx.QueryRowContext(ctx, `SELECT environment_id,installation_generation FROM paperboat.user_machines
-WHERE id=$1 AND user_id=$2 AND revoked_at IS NULL AND deleted_at IS NULL AND state NOT IN ('revoked','deleted') FOR SHARE`, input.MachineID, accountID).Scan(&environmentID, &installationGeneration)
-	if err == sql.ErrNoRows {
-		return Policy{}, ErrDenied
-	}
+	host, err := managedHost(ctx, tx, accountID, input.MachineID, ` FOR SHARE OF m`)
 	if err != nil {
-		return Policy{}, fmt.Errorf("resolve lazy policy machine: %w", err)
-	}
-	if err = askTeam(ctx, tx, accountID, input.MachineID); err != nil {
 		return Policy{}, err
 	}
-	if _, err = tx.ExecContext(ctx, `SELECT pg_advisory_xact_lock(hashtextextended($1,168))`, environmentID); err != nil {
+	if _, err = tx.ExecContext(ctx, `SELECT pg_advisory_xact_lock(hashtextextended($1,168))`, host.environment); err != nil {
 		return Policy{}, fmt.Errorf("lock lazy policy environment: %w", err)
 	}
 
+	var before Policy
+	if input.ExpectedGeneration != 0 { // a missing one is refused by update
+		err = tx.QueryRowContext(ctx, `SELECT target_scheme,target_address,access_mode FROM paperboat.lazy_access_policies WHERE id=$1 AND account_id=$2 AND machine_id=$3 FOR UPDATE`,
+			input.ID, host.account, input.MachineID).Scan(&before.Target.Scheme, &before.Target.Address, &before.AccessMode)
+		if err != nil && err != sql.ErrNoRows {
+			return Policy{}, fmt.Errorf("read lazy policy before the change: %w", err)
+		}
+	}
 	if input.ExpectedGeneration == 0 {
-		policy, err = s.create(ctx, tx, accountID, environmentID, installationGeneration, input, now)
+		policy, err = s.create(ctx, tx, accountID, host, input, now)
 	} else {
-		policy, err = s.update(ctx, tx, accountID, environmentID, installationGeneration, input, now)
+		policy, err = s.update(ctx, tx, host, input, now)
 	}
 	if err != nil {
+		return Policy{}, err
+	}
+	if err = recordPolicy(ctx, tx, accountID, "machine.browser_access_changed", input.MachineID, before, policy); err != nil {
 		return Policy{}, err
 	}
 	if err = publishMachineServices(ctx, tx, input.MachineID); err != nil {
@@ -145,6 +150,20 @@ WHERE id=$1 AND user_id=$2 AND revoked_at IS NULL AND deleted_at IS NULL AND sta
 	return policy, nil
 }
 
+// recordPolicy writes which port of the machine a browser reaches and who may, before and after.
+func recordPolicy(ctx context.Context, tx *sql.Tx, account, event, machine string, before, after Policy) error {
+	at := func(p Policy) string {
+		if p.Target.Address == "" {
+			return ""
+		}
+		return p.Target.Scheme + "://" + p.Target.Address
+	}
+	return audit.WriteSQLTx(ctx, tx, audit.Event{ActorUserID: account, ActorType: audit.ActorUser, EventType: event, ResourceType: "user_machine", ResourceID: machine,
+		Metadata: map[string]any{"port": cmp.Or(at(after), at(before))},
+		Changes: audit.Changed(audit.Change{Field: "port", Before: at(before), After: at(after)},
+			audit.Change{Field: "access", Before: string(before.AccessMode), After: string(after.AccessMode)})})
+}
+
 // publishMachineServices wakes the host: it reads its explicit ports from the response to its next observation, which its
 // config topic sends at once and which otherwise comes with the 4-minute heartbeat (2-6 min after a policy change).
 func publishMachineServices(ctx context.Context, tx *sql.Tx, machine string) error {
@@ -154,7 +173,48 @@ func publishMachineServices(ctx context.Context, tx *sql.Tx, machine string) err
 	return nil
 }
 
-func (s *Service) create(ctx context.Context, tx *sql.Tx, accountID, environmentID string, installationGeneration int64, input UpsertRequest, now time.Time) (Policy, error) {
+// policyHost is the machine of a policy. Its policies are stored under account, the one its carrier runs under; on a machine
+// that team owns they are the team's.
+type policyHost struct {
+	environment, account, team string
+	installationGeneration     int64
+}
+
+// managedHost is the machine when actor may manage its policies: its owner on a personal one, and on a team's machine whoever
+// may manage tunnels there.
+func managedHost(ctx context.Context, q interface {
+	QueryRowContext(context.Context, string, ...any) *sql.Row
+}, actor, machine, lock string) (policyHost, error) {
+	var host policyHost
+	err := q.QueryRowContext(ctx, `SELECT m.environment_id,m.user_id,coalesce(m.owner_team_id,''),m.installation_generation FROM paperboat.user_machines m
+WHERE m.id=$1 AND (m.owner_team_id IS NULL AND m.user_id=$2 OR EXISTS(SELECT 1 FROM paperboat.team_members t WHERE t.team_id=m.owner_team_id AND t.account_id=$2 AND t.active))
+ AND m.revoked_at IS NULL AND m.deleted_at IS NULL AND m.state NOT IN ('revoked','deleted')`+lock, machine, actor).Scan(&host.environment, &host.account, &host.team, &host.installationGeneration)
+	if err == sql.ErrNoRows {
+		return host, ErrDenied
+	}
+	if err != nil {
+		return host, fmt.Errorf("resolve lazy policy machine: %w", err)
+	}
+	if err := holdToPin(ctx, q, actor, machine); err != nil {
+		return host, err
+	}
+	if host.team == "" {
+		return host, nil
+	}
+	if err := askTeam(ctx, q, actor, machine); err != nil {
+		return host, err
+	}
+	var allowed bool
+	if err := q.QueryRowContext(ctx, `SELECT paperboat.machine_capability_allowed($1,$2,'tunnel_manage')`, actor, machine).Scan(&allowed); err != nil {
+		return host, fmt.Errorf("check who manages the machine's tunnels: %w", err)
+	}
+	if !allowed {
+		return host, ErrDenied
+	}
+	return host, nil
+}
+
+func (s *Service) create(ctx context.Context, tx *sql.Tx, actor string, host policyHost, input UpsertRequest, now time.Time) (Policy, error) {
 	id := input.ID
 	if id == "" {
 		token, err := randomToken(16)
@@ -172,34 +232,41 @@ func (s *Service) create(ctx context.Context, tx *sql.Tx, accountID, environment
 	if err != nil {
 		return Policy{}, err
 	}
-	if _, err := tx.ExecContext(ctx, machineservices.EndExpiredBrowserPolicies, environmentID, hostname, maxPoliciesPerEnvironment(), now); err != nil {
+	if _, err := tx.ExecContext(ctx, machineservices.EndExpiredBrowserPolicies, host.environment, hostname, maxPoliciesPerEnvironment(), now); err != nil {
 		return Policy{}, fmt.Errorf("end expired lazy policies: %w", err)
 	}
 	var count int
-	if err := tx.QueryRowContext(ctx, `SELECT count(*) FROM paperboat.lazy_access_policies WHERE environment_id=$1 AND deleted_at IS NULL`, environmentID).Scan(&count); err != nil {
+	if err := tx.QueryRowContext(ctx, `SELECT count(*) FROM paperboat.lazy_access_policies WHERE environment_id=$1 AND deleted_at IS NULL`, host.environment).Scan(&count); err != nil {
 		return Policy{}, fmt.Errorf("count lazy policies: %w", err)
 	}
 	if count >= maxPoliciesPerEnvironment() {
 		return Policy{}, ErrCapacity
 	}
-	policy := Policy{ID: id, Hostname: hostname, AccountID: accountID, MachineID: input.MachineID, InstallationGeneration: installationGeneration, Generation: 1, Target: input.Target, AccessMode: input.AccessMode, OwnershipMode: input.OwnershipMode, ExpiresAt: input.ExpiresAt.UTC()}
+	policy := Policy{ID: id, Hostname: hostname, AccountID: host.account, MachineID: input.MachineID, InstallationGeneration: host.installationGeneration, Generation: 1, Target: input.Target, AccessMode: input.AccessMode, OwnershipMode: input.OwnershipMode, ExpiresAt: input.ExpiresAt.UTC()}
 	_, err = tx.ExecContext(ctx, `INSERT INTO paperboat.lazy_access_policies
 (id,hostname,account_id,environment_id,machine_id,installation_generation,generation,target_scheme,target_address,access_mode,ownership_mode,expires_at,created_at,updated_at)
-VALUES($1,$2,$3,$4,$5,$6,1,$7,$8,$9,$10,$11,$12,$12)`, policy.ID, policy.Hostname, accountID, environmentID, policy.MachineID, installationGeneration, policy.Target.Scheme, policy.Target.Address, policy.AccessMode, policy.OwnershipMode, policy.ExpiresAt, now)
+VALUES($1,$2,$3,$4,$5,$6,1,$7,$8,$9,$10,$11,$12,$12)`, policy.ID, policy.Hostname, host.account, host.environment, policy.MachineID, host.installationGeneration, policy.Target.Scheme, policy.Target.Address, policy.AccessMode, policy.OwnershipMode, policy.ExpiresAt, now)
 	if err != nil {
 		return Policy{}, mapWriteError(err)
+	}
+	if host.team != "" { // the team's, and open to whoever made it, as a tunnel there is
+		if _, err := tx.ExecContext(ctx, `WITH bound AS (INSERT INTO paperboat.team_resource_bindings(team_id,resource_kind,resource_id,owner_account) VALUES($1,'lazy_policy',$2,$3) RETURNING team_id,resource_kind,resource_id)
+INSERT INTO paperboat.team_resource_grants(team_id,account_id,resource_kind,resource_id,permission,generation,active)
+SELECT b.team_id,$4,b.resource_kind,b.resource_id,p.permission,1,true FROM bound b CROSS JOIN (VALUES ('use'),('manage')) p(permission)`, host.team, policy.ID, host.account, actor); err != nil {
+			return Policy{}, mapWriteError(err)
+		}
 	}
 	return policy, nil
 }
 
-func (s *Service) update(ctx context.Context, tx *sql.Tx, accountID, environmentID string, installationGeneration int64, input UpsertRequest, now time.Time) (Policy, error) {
+func (s *Service) update(ctx context.Context, tx *sql.Tx, host policyHost, input UpsertRequest, now time.Time) (Policy, error) {
 	if !validID(input.ID) {
 		return Policy{}, ErrInvalid
 	}
 	var existing Policy
 	var deleted sql.NullTime
 	err := tx.QueryRowContext(ctx, `SELECT id,hostname,account_id,machine_id,installation_generation,generation,target_scheme,target_address,access_mode,ownership_mode,expires_at,deleted_at
-FROM paperboat.lazy_access_policies WHERE id=$1 AND account_id=$2 FOR UPDATE`, input.ID, accountID).Scan(&existing.ID, &existing.Hostname, &existing.AccountID, &existing.MachineID, &existing.InstallationGeneration, &existing.Generation, &existing.Target.Scheme, &existing.Target.Address, &existing.AccessMode, &existing.OwnershipMode, &existing.ExpiresAt, &deleted)
+FROM paperboat.lazy_access_policies WHERE id=$1 AND account_id=$2 AND machine_id=$3 FOR UPDATE`, input.ID, host.account, input.MachineID).Scan(&existing.ID, &existing.Hostname, &existing.AccountID, &existing.MachineID, &existing.InstallationGeneration, &existing.Generation, &existing.Target.Scheme, &existing.Target.Address, &existing.AccessMode, &existing.OwnershipMode, &existing.ExpiresAt, &deleted)
 	if err == sql.ErrNoRows {
 		return Policy{}, ErrDenied
 	}
@@ -213,9 +280,9 @@ FROM paperboat.lazy_access_policies WHERE id=$1 AND account_id=$2 FOR UPDATE`, i
 	}
 	existing.Target = input.Target
 	existing.Generation++
-	existing.InstallationGeneration = installationGeneration
+	existing.InstallationGeneration = host.installationGeneration
 	existing.AccessMode, existing.OwnershipMode, existing.ExpiresAt = input.AccessMode, input.OwnershipMode, input.ExpiresAt.UTC()
-	result, err := tx.ExecContext(ctx, `UPDATE paperboat.lazy_access_policies SET authorization_source='explicit',generation=$1,installation_generation=$2,access_mode=$3,ownership_mode=$4,expires_at=$5,updated_at=$6,target_scheme=$11,target_address=$12 WHERE id=$7 AND account_id=$8 AND environment_id=$9 AND generation=$10 AND deleted_at IS NULL`, existing.Generation, existing.InstallationGeneration, existing.AccessMode, existing.OwnershipMode, existing.ExpiresAt, now, existing.ID, accountID, environmentID, input.ExpectedGeneration, input.Target.Scheme, input.Target.Address)
+	result, err := tx.ExecContext(ctx, `UPDATE paperboat.lazy_access_policies SET authorization_source='explicit',generation=$1,installation_generation=$2,access_mode=$3,ownership_mode=$4,expires_at=$5,updated_at=$6,target_scheme=$11,target_address=$12 WHERE id=$7 AND account_id=$8 AND environment_id=$9 AND generation=$10 AND deleted_at IS NULL`, existing.Generation, existing.InstallationGeneration, existing.AccessMode, existing.OwnershipMode, existing.ExpiresAt, now, existing.ID, host.account, host.environment, input.ExpectedGeneration, input.Target.Scheme, input.Target.Address)
 	if err != nil {
 		return Policy{}, mapWriteError(err)
 	}
@@ -233,17 +300,35 @@ func (s *Service) Get(ctx context.Context, accountID, id string) (Policy, error)
 	var deleted sql.NullTime
 	err := s.db.SQL().QueryRowContext(ctx, `SELECT p.id,p.hostname,p.account_id,p.machine_id,p.installation_generation,p.generation,p.target_scheme,p.target_address,p.access_mode,p.ownership_mode,p.expires_at,p.deleted_at
 FROM paperboat.lazy_access_policies p JOIN paperboat.user_machines m ON m.id=p.machine_id AND m.environment_id=p.environment_id
-WHERE p.id=$1 AND p.account_id=$2 AND p.deleted_at IS NULL AND m.user_id=$2 AND m.installation_generation=p.installation_generation AND m.revoked_at IS NULL AND m.deleted_at IS NULL AND m.state NOT IN ('revoked','deleted')`, id, accountID).Scan(&p.ID, &p.Hostname, &p.AccountID, &p.MachineID, &p.InstallationGeneration, &p.Generation, &p.Target.Scheme, &p.Target.Address, &p.AccessMode, &p.OwnershipMode, &p.ExpiresAt, &deleted)
+WHERE p.id=$1 AND p.account_id=m.user_id AND p.deleted_at IS NULL AND m.installation_generation=p.installation_generation AND m.revoked_at IS NULL AND m.deleted_at IS NULL AND m.state NOT IN ('revoked','deleted')`, id).Scan(&p.ID, &p.Hostname, &p.AccountID, &p.MachineID, &p.InstallationGeneration, &p.Generation, &p.Target.Scheme, &p.Target.Address, &p.AccessMode, &p.OwnershipMode, &p.ExpiresAt, &deleted)
 	if err == sql.ErrNoRows {
 		return Policy{}, ErrDenied
 	}
 	if err != nil {
 		return Policy{}, fmt.Errorf("get lazy policy: %w", err)
 	}
-	if err = askTeam(ctx, s.db.SQL(), accountID, p.MachineID); err != nil {
+	if _, err = managedHost(ctx, s.db.SQL(), accountID, p.MachineID, ""); err != nil {
 		return Policy{}, err
 	}
 	return p, nil
+}
+
+// holdToPin refuses a machine outside the team whose API token or recipe the request is made with.
+func holdToPin(ctx context.Context, q interface {
+	QueryRowContext(context.Context, string, ...any) *sql.Row
+}, accountID, machineID string) error {
+	pin, _ := workspace.Pinned(ctx)
+	if pin.TeamID == "" {
+		return nil
+	}
+	var here bool
+	if err := q.QueryRowContext(ctx, `SELECT paperboat.workspace_sees_item($1,$2,'machine',$3)`, accountID, pin.TeamID, machineID).Scan(&here); err != nil {
+		return fmt.Errorf("check the machine's workspace: %w", err)
+	}
+	if !here {
+		return ErrDenied
+	}
+	return nil
 }
 
 // askTeam asks the account for the SSO sign-in of the team its machine is for (teams.ErrSSORequired).
@@ -261,16 +346,19 @@ func askTeam(ctx context.Context, q interface {
 	return nil
 }
 
-// List returns the account's current policies, expired ones included (they stay re-approvable by ID), so a lost ID is recoverable.
+// List returns the current policies the account manages, expired ones included (they stay re-approvable by ID), so a lost ID is recoverable.
 // It leaves out those of a team whose SSO sign-in is due.
 func (s *Service) List(ctx context.Context, accountID string) ([]Policy, error) {
 	if strings.TrimSpace(accountID) == "" {
 		return nil, ErrInvalid
 	}
+	pin, _ := workspace.Pinned(ctx)
 	rows, err := s.db.SQL().QueryContext(ctx, `SELECT p.id,p.hostname,p.account_id,p.machine_id,p.installation_generation,p.generation,p.target_scheme,p.target_address,p.access_mode,p.ownership_mode,p.expires_at
 FROM paperboat.lazy_access_policies p JOIN paperboat.user_machines m ON m.id=p.machine_id AND m.environment_id=p.environment_id
-WHERE p.account_id=$1 AND p.deleted_at IS NULL AND m.user_id=$1 AND NOT EXISTS(SELECT 1 FROM paperboat.team_members t WHERE t.team_id=m.owner_team_id AND t.account_id=$1 AND t.active AND NOT paperboat.team_member_sso_ok(t.team_id,$1)) AND m.installation_generation=p.installation_generation AND m.revoked_at IS NULL AND m.deleted_at IS NULL AND m.state NOT IN ('revoked','deleted')
-ORDER BY p.created_at,p.id LIMIT $2`, accountID, maxPoliciesPerEnvironment())
+WHERE p.account_id=m.user_id AND p.deleted_at IS NULL AND (m.owner_team_id IS NULL AND m.user_id=$1
+  OR m.owner_team_id IN (SELECT t.team_id FROM paperboat.team_members t WHERE t.account_id=$1 AND t.active) AND paperboat.team_member_sso_ok(m.owner_team_id,$1) AND paperboat.machine_capability_allowed($1,m.id,'tunnel_manage')) AND m.installation_generation=p.installation_generation AND m.revoked_at IS NULL AND m.deleted_at IS NULL AND m.state NOT IN ('revoked','deleted')
+ AND ($3='' OR paperboat.workspace_sees_item($1,$3,'machine',m.id))
+ORDER BY p.created_at,p.id LIMIT $2`, accountID, maxPoliciesPerEnvironment(), pin.TeamID)
 	if err != nil {
 		return nil, fmt.Errorf("list lazy policies: %w", err)
 	}
@@ -300,16 +388,27 @@ func (s *Service) Delete(ctx context.Context, accountID, id string, expectedGene
 	}
 	defer func() { _ = tx.Rollback() }()
 	var machine string
+	err = tx.QueryRowContext(ctx, `SELECT machine_id FROM paperboat.lazy_access_policies WHERE id=$1 AND deleted_at IS NULL`, id).Scan(&machine)
+	if err == nil {
+		_, err = managedHost(ctx, tx, accountID, machine, ` FOR SHARE OF m`)
+	}
+	if err == sql.ErrNoRows || err == ErrDenied {
+		return ErrConflict
+	}
+	if err != nil {
+		return err
+	}
+	var before Policy
 	err = tx.QueryRowContext(ctx, `UPDATE paperboat.lazy_access_policies p SET deleted_at=$1,updated_at=$1,generation=generation+1
-FROM paperboat.user_machines m WHERE p.id=$2 AND p.account_id=$3 AND p.generation=$4 AND p.deleted_at IS NULL AND m.id=p.machine_id AND m.environment_id=p.environment_id AND m.user_id=$3 AND m.installation_generation=p.installation_generation AND m.revoked_at IS NULL AND m.deleted_at IS NULL AND m.state NOT IN ('revoked','deleted')
-RETURNING p.machine_id`, now, id, accountID, expectedGeneration).Scan(&machine)
+FROM paperboat.user_machines m WHERE p.id=$2 AND p.account_id=m.user_id AND p.generation=$3 AND p.deleted_at IS NULL AND m.id=p.machine_id AND m.environment_id=p.environment_id AND m.installation_generation=p.installation_generation AND m.revoked_at IS NULL AND m.deleted_at IS NULL AND m.state NOT IN ('revoked','deleted')
+RETURNING p.target_scheme,p.target_address,p.access_mode`, now, id, expectedGeneration).Scan(&before.Target.Scheme, &before.Target.Address, &before.AccessMode)
 	if err == sql.ErrNoRows {
 		return ErrConflict
 	}
 	if err != nil {
 		return fmt.Errorf("delete lazy policy: %w", err)
 	}
-	if err = askTeam(ctx, tx, accountID, machine); err != nil {
+	if err = recordPolicy(ctx, tx, accountID, "machine.browser_access_removed", machine, before, Policy{}); err != nil {
 		return err
 	}
 	if err = publishMachineServices(ctx, tx, machine); err != nil {

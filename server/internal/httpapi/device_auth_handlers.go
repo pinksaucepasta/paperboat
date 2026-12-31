@@ -6,6 +6,7 @@ import (
 	"encoding/json"
 	"errors"
 	"github.com/pinksaucepasta/paperboat/server/internal/audit"
+	"github.com/pinksaucepasta/paperboat/shared/paging"
 	"io"
 	"net"
 	"net/http"
@@ -95,6 +96,12 @@ func deviceRequest(service *auth.DeviceService, issuer string) http.HandlerFunc 
 		}
 		noStore(w)
 		payload := deviceRequestPayload(out, p.User, issuer)
+		if out.Enroll && out.State == "pending" {
+			if payload["confirm_email"], err = service.ConfirmFirst(r.Context(), p.User.ID); err != nil {
+				writeError(w, r, http.StatusInternalServerError, "internal_error", "Internal server error.", err)
+				return
+			}
+		}
 		machine, enrolled, err := service.EnrolledMachine(r.Context(), p.User.ID, out.EnrolledMachineID)
 		if err != nil {
 			writeError(w, r, http.StatusInternalServerError, "internal_error", "Internal server error.", err)
@@ -185,12 +192,12 @@ func tokenRevoke(service *auth.DeviceService) http.HandlerFunc {
 func cliClientSessionsList(service *auth.DeviceService) http.HandlerFunc {
 	return func(w http.ResponseWriter, r *http.Request) {
 		p, _ := principalFromContext(r.Context())
-		limit, err := queryInt(r, "limit", 50)
+		limit, err := paging.Limit(r.URL.Query())
 		if err != nil {
 			writeError(w, r, http.StatusBadRequest, "validation_failed", "Query parameters are invalid.")
 			return
 		}
-		offset, err := queryInt(r, "offset", 0)
+		offset, err := paging.Offset(r.URL.Query())
 		if err != nil {
 			writeError(w, r, http.StatusBadRequest, "validation_failed", "Query parameters are invalid.")
 			return
@@ -211,7 +218,7 @@ func cliClientSessionsList(service *auth.DeviceService) http.HandlerFunc {
 			}
 			items = append(items, map[string]any{"cli_client_session_id": i.ID, "client_id": i.ClientID, "client_label": i.ClientLabel, "device_type": i.DeviceType, "os": i.OS, "scopes": i.Scopes, "state": i.State, "created_at": i.CreatedAt, "approved_at": i.ApprovedAt, "last_used_at": i.LastUsedAt, "revoked_at": i.RevokedAt, "revocation_reason": i.RevocationReason, "current": i.Current, "machine_id": machine})
 		}
-		writeJSON(w, http.StatusOK, SuccessResponse{Data: map[string]any{"items": items, "pagination": map[string]any{"limit": page.Limit, "offset": page.Offset, "total": page.Total, "next_offset": page.NextOffset}}})
+		writeJSON(w, http.StatusOK, SuccessResponse{Data: paging.ByOffset(items, page.Limit, page.Offset, page.Total)})
 	}
 }
 func cliClientSessionsRevokeOthers(service *auth.DeviceService) http.HandlerFunc {
@@ -276,6 +283,9 @@ func noStore(w http.ResponseWriter) {
 func writeDeviceError(w http.ResponseWriter, r *http.Request, err error) bool {
 	if err == nil {
 		return false
+	}
+	if writeConfirmEmailFirst(w, r, err) {
+		return true
 	}
 	var e *auth.DeviceError
 	if !errors.As(err, &e) {
@@ -416,11 +426,4 @@ func stripForwardingHeaders(header http.Header) {
 	for _, name := range forwardingHeaders {
 		header.Del(name)
 	}
-}
-func queryInt(r *http.Request, name string, def int) (int, error) {
-	raw := r.URL.Query().Get(name)
-	if raw == "" {
-		return def, nil
-	}
-	return strconv.Atoi(raw)
 }

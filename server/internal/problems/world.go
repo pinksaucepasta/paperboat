@@ -3,6 +3,7 @@ package problems
 import (
 	"context"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"io"
 	"math"
@@ -13,8 +14,11 @@ import (
 	"time"
 
 	"github.com/jackc/pgx/v5"
+	"github.com/pinksaucepasta/paperboat/server/internal/links"
+	"github.com/pinksaucepasta/paperboat/server/internal/ownstorage"
 	"github.com/pinksaucepasta/paperboat/shared/installation"
 	"github.com/pinksaucepasta/paperboat/shared/nodemetrics"
+	"github.com/pinksaucepasta/paperboat/shared/releaseindex"
 )
 
 const (
@@ -167,11 +171,11 @@ func (s *Service) nodes(ctx context.Context, now time.Time) ([]Node, error) {
 
 // updates are the updates of nodes for everyone that did not go through and were not tried again.
 func (s *Service) updates(ctx context.Context) ([]Update, error) {
-	rows, err := s.Store.Pool().Query(ctx, `SELECT u.node_id,coalesce(nullif(concat_ws(' · ',r.display_name,nullif(n.site,'')),''),u.node_id),u.state='rolled_back',u.detail,u.updated_at
+	rows, err := s.Store.Pool().Query(ctx, `SELECT u.node_id,coalesce(nullif(concat_ws(' · ',r.display_name,v.name),''),u.node_id),u.state='rolled_back',u.detail,u.updated_at
  FROM paperboat.selfhost_update_requests u
  JOIN paperboat.selfhost_installations i ON i.node_id=u.node_id AND i.scope_kind='global' AND i.state='active'
  JOIN paperboat.control_tunnel_nodes n ON n.id=u.node_id AND n.state<>'retired'
- LEFT JOIN paperboat.operator_regions r ON r.id=n.region
+ LEFT JOIN paperboat.operator_regions r ON r.id=n.region LEFT JOIN paperboat.selfhost_servers v ON v.server_id=i.server_id
  WHERE u.state IN ('failed','rolled_back') ORDER BY u.node_id LIMIT $1`, maxMachines)
 	if err != nil {
 		return nil, fmt.Errorf("read the failed updates: %w", err)
@@ -184,6 +188,34 @@ func (s *Service) updates(ctx context.Context) ([]Update, error) {
 		return nil, fmt.Errorf("read the failed updates: %w", err)
 	}
 	return out, nil
+}
+
+// availableUpdate returns the newer release pbh last reported when automatic updates are off.
+func (s *Service) availableUpdate(ctx context.Context) (*AvailableUpdate, error) {
+	if s.Version == "" {
+		return nil, nil
+	}
+	var automatic bool
+	err := s.Store.Pool().QueryRow(ctx, `SELECT coalesce((value->>'automatic')::boolean,false) FROM paperboat.installation_settings WHERE name='updates'`).Scan(&automatic)
+	if err != nil && !errors.Is(err, pgx.ErrNoRows) {
+		return nil, fmt.Errorf("read update settings: %w", err)
+	}
+	if automatic {
+		return nil, nil
+	}
+	var available string
+	err = s.Store.Pool().QueryRow(ctx, `SELECT coalesce(r.server->>'available','') FROM paperboat.installation_machines m
+ LEFT JOIN paperboat.installation_update_reports r USING (machine_id) WHERE 'server'=ANY(m.parts) ORDER BY m.joined_at,m.machine_id LIMIT 1`).Scan(&available)
+	if errors.Is(err, pgx.ErrNoRows) || err != nil {
+		if errors.Is(err, pgx.ErrNoRows) {
+			return nil, nil
+		}
+		return nil, fmt.Errorf("read available update: %w", err)
+	}
+	if !releaseindex.Newer(available, s.Version) {
+		return nil, nil
+	}
+	return &AvailableUpdate{Version: available}, nil
 }
 
 // answers reports whether anything at all replies at url: any HTTP answer counts, a 403 of a storage too.
@@ -271,6 +303,16 @@ func (s *Service) world(ctx context.Context, now time.Time) (World, []Elsewhere,
 	if w.Updates, err = s.updates(ctx); err != nil {
 		return w, nil, err
 	}
+	if w.AvailableUpdate, err = s.availableUpdate(ctx); err != nil {
+		return w, nil, err
+	}
+	if s.Plans {
+		to, err := links.Read(ctx, s.Store.Pool())
+		if err != nil {
+			return w, nil, err
+		}
+		w.NoPrivacy = to.PrivacyURL == ""
+	}
 	if s.Counts != nil {
 		if w.Counts, err = s.Counts(ctx); err != nil {
 			return w, nil, err
@@ -284,12 +326,19 @@ func (s *Service) world(ctx context.Context, now time.Time) (World, []Elsewhere,
 		}
 		elsewhere = append(elsewhere, database)
 	}
-	if s.StorageEndpoint != "" {
+	files, err := s.Files.Current(ctx, s.Store.Pool())
+	w.Plans = s.Plans
+	w.StorageKeyLost = errors.Is(err, ownstorage.ErrKeyLost)
+	if err != nil && !w.StorageKeyLost {
+		return w, nil, err
+	}
+	w.NoStorage = files == nil && !w.StorageKeyLost
+	if files != nil {
 		started := time.Now()
-		reachable := s.answers(ctx, s.StorageEndpoint)
+		reachable := s.answers(ctx, files.Endpoint)
 		w.Storage = &reachable
-		if !runs[installation.Storage] {
-			e := Elsewhere{Kind: "storage", Address: clip(s.StorageEndpoint, 255), Reachable: reachable}
+		if files.InternalAddress == "" {
+			e := Elsewhere{Kind: "storage", Address: clip(files.Endpoint, 255), Reachable: reachable}
 			if reachable {
 				e.AnswerMS = float64(time.Since(started).Microseconds()) / 1000
 			}

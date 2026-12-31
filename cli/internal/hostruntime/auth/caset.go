@@ -22,7 +22,8 @@ var (
 // machine, iat/exp) and fit pin. The host child pins its own registration's machine (no owner): the set must be that
 // machine's, at no lower installation generation and no older version. The Windows service pins the owner account it
 // confirmed with the server (pb login, pairing, recipe-bind): the machine comes from the set itself, held to the same floors while it stays the same machine
-// and, when it changes (this computer paired again), issued after the last set applied.
+// and, when it changes (this computer paired again), issued after the last set applied. A pin of a team's machine
+// (OneMachine) takes the sets of that one machine only.
 func VerifiedCASet(ctx context.Context, keys KeySource, token string, pin CASetRecord, now time.Time) (wire.CASetClaims, error) {
 	var claims wire.CASetClaims
 	if len(token) > wire.MaxCASetTokenBytes {
@@ -37,10 +38,10 @@ func VerifiedCASet(ctx context.Context, keys KeySource, token string, pin CASetR
 	if pin.OwnerAccountID != "" && claims.OwnerAccountID != pin.OwnerAccountID {
 		return wire.CASetClaims{}, ErrCASetWrongOwner
 	}
-	if pin.OwnerAccountID == "" && (pin.MachineID == "" || claims.MachineID != pin.MachineID) {
+	if (pin.OwnerAccountID == "" || pin.OneMachine) && (pin.MachineID == "" || claims.MachineID != pin.MachineID) {
 		return wire.CASetClaims{}, ErrCASetWrongMachine
 	}
-	if claims.MachineID != pin.MachineID {
+	if claims.MachineID != pin.MachineID || pin.Generation == 0 {
 		if claims.IssuedAt <= pin.IssuedAt {
 			return wire.CASetClaims{}, ErrCASetStale
 		}
@@ -67,9 +68,12 @@ func VerifiedCASet(ctx context.Context, keys KeySource, token string, pin CASetR
 type CASetRecord struct {
 	OwnerAccountID string `json:"owner_account_id,omitempty"`
 	MachineID      string `json:"machine_id,omitempty"`
-	Generation     uint64 `json:"generation,omitempty"`
-	Version        uint64 `json:"version,omitempty"`
-	IssuedAt       int64  `json:"issued_at,omitempty"`
+	// OneMachine: the owner is trusted for MachineID alone. A team's machine is kept under the account of who first added
+	// it, who need not be anybody the administrator confirmed or a member any more.
+	OneMachine bool   `json:"one_machine,omitempty"`
+	Generation uint64 `json:"generation,omitempty"`
+	Version    uint64 `json:"version,omitempty"`
+	IssuedAt   int64  `json:"issued_at,omitempty"`
 }
 
 // maxCASetRecord bounds the record file.
@@ -92,7 +96,7 @@ func ParseCASetRecord(data []byte) (CASetRecord, error) {
 // Next is the record once claims (which passed VerifiedCASet with r) are applied, and whether it changed. The issue time
 // never goes back.
 func (r CASetRecord) Next(claims wire.CASetClaims) (CASetRecord, bool) {
-	next := CASetRecord{OwnerAccountID: r.OwnerAccountID, MachineID: claims.MachineID, Generation: claims.MachineGeneration,
+	next := CASetRecord{OwnerAccountID: r.OwnerAccountID, OneMachine: r.OneMachine, MachineID: claims.MachineID, Generation: claims.MachineGeneration,
 		Version: claims.Version, IssuedAt: max(r.IssuedAt, claims.IssuedAt)}
 	return next, next != r
 }

@@ -13,9 +13,10 @@ import {
   type ConfigRepository,
   type RepositoryCandidate,
 } from "@/lib/config-sync"
-import { githubStatusQuery, useGitHubConnect } from "@/lib/github"
+import { githubStatusQuery } from "@/lib/github"
 import { useLastCount } from "@/lib/last-count"
 import { usePageParam } from "@/lib/use-page-param"
+import { useConnectGitHub } from "@/components/github/github-token"
 import { FieldName } from "@/components/fields"
 import { ListPager } from "@/components/list-pager"
 import { LoadError } from "@/components/load-error"
@@ -142,16 +143,7 @@ export function ConnectDialog({ onClose, url, branch }: { onClose: () => void; u
     <Dialog open onOpenChange={(open) => !open && onClose()}>
       <DialogContent className="gap-4 sm:max-w-md">
         <DialogTitle>Connect a repository</DialogTitle>
-        {linked && !url && (
-          <ToggleGroup
-            value={[source]}
-            onValueChange={(value) => value[0] && setSource(value[0] as "github" | "git")}
-            variant="segmented"
-          >
-            <ToggleGroupItem value="github">GitHub</ToggleGroupItem>
-            <ToggleGroupItem value="git">Git URL</ToggleGroupItem>
-          </ToggleGroup>
-        )}
+        {linked && !url && <SourceToggle source={source} onChange={setSource} />}
         {source === "github" ? (
           <GitHubPicker
             connect={(candidate) =>
@@ -169,6 +161,26 @@ export function ConnectDialog({ onClose, url, branch }: { onClose: () => void; u
         )}
       </DialogContent>
     </Dialog>
+  )
+}
+
+/** Where a repository is: picked from GitHub, or any other by its address. */
+export function SourceToggle({
+  source,
+  onChange,
+}: {
+  source: "github" | "git"
+  onChange: (source: "github" | "git") => void
+}) {
+  return (
+    <ToggleGroup
+      value={[source]}
+      onValueChange={(value) => value[0] && onChange(value[0] as "github" | "git")}
+      variant="segmented"
+    >
+      <ToggleGroupItem value="github">GitHub</ToggleGroupItem>
+      <ToggleGroupItem value="git">Git URL</ToggleGroupItem>
+    </ToggleGroup>
   )
 }
 
@@ -243,7 +255,7 @@ export function GitHubPicker({
       )}
       {next && (
         <Button
-          variant="outline"
+          variant="secondary"
           className="self-start"
           disabled={last.isFetching}
           onClick={() => setCursors([...cursors, next])}
@@ -257,8 +269,8 @@ export function GitHubPicker({
 
 /** The accounts whose repositories are missing from the list, each with what repairs it. */
 function FailedAccounts({ accounts }: { accounts: Schemas["GitHubAccountFailure"][] }) {
-  const connect = useGitHubConnect("/config")
-  const leaving = connect.isPending || connect.isSuccess
+  const connect = useConnectGitHub("/config")
+  const { leaving } = connect
   return (
     <div className="flex flex-col gap-2 text-sm">
       {accounts.map((account) => (
@@ -267,8 +279,8 @@ function FailedAccounts({ accounts }: { accounts: Schemas["GitHubAccountFailure"
             <span className="font-medium">{account.login}</span>: {account.message}
           </p>
           {account.code !== "provider_unavailable" && (
-            <Button disabled={leaving} onClick={() => connect.mutate(account.account_id)}>
-              {leaving && connect.variables === account.account_id
+            <Button variant="outline" disabled={leaving} onClick={() => connect.start(account.account_id)}>
+              {leaving && connect.account === account.account_id
                 ? "Opening GitHub…"
                 : account.code === "github_app_not_installed"
                   ? "Install app"
@@ -277,7 +289,8 @@ function FailedAccounts({ accounts }: { accounts: Schemas["GitHubAccountFailure"
           )}
         </div>
       ))}
-      {connect.isError && (
+      {connect.dialog}
+      {connect.error && (
         <p className="text-destructive">
           <ErrorMessage error={connect.error} />
         </p>
@@ -288,14 +301,15 @@ function FailedAccounts({ accounts }: { accounts: Schemas["GitHubAccountFailure"
 
 /** Nothing to list until a GitHub account is connected. */
 export function ConnectGitHubPrompt({ message }: { message: string }) {
-  const connect = useGitHubConnect("/config")
+  const connect = useConnectGitHub("/config")
   return (
     <div className="flex flex-col items-start gap-3 text-sm">
       <p className="text-muted-foreground">{message}</p>
-      <Button size="lg" disabled={connect.isPending} onClick={() => connect.mutate(undefined)}>
-        {connect.isPending ? "Opening GitHub…" : "Connect GitHub"}
+      <Button size="lg" disabled={connect.leaving} onClick={() => connect.start()}>
+        {connect.leaving ? "Opening GitHub…" : "Connect GitHub"}
       </Button>
-      {connect.isError && (
+      {connect.dialog}
+      {connect.error && (
         <p className="text-destructive">
           <ErrorMessage error={connect.error} />
         </p>
@@ -304,14 +318,22 @@ export function ConnectGitHubPrompt({ message }: { message: string }) {
   )
 }
 
-function GitUrlForm(props: { url?: string; branch?: string; onDone: () => void; onCancel: () => void }) {
-  const { onDone, onCancel } = props
-  const [url, setUrl] = useShellState(`config/repositories.tsx:url:${props.url ?? ""}`, props.url ?? "")
-  const [name, setName] = useShellState("config/repositories.tsx:name", "")
-  const [branch, setBranch] = useShellState(`config/repositories.tsx:branch:${props.url ?? ""}`, props.branch || "main")
+/** `connect` gives the repository to a team; without it, it is your own. */
+export function GitUrlForm(props: {
+  url?: string
+  branch?: string
+  connect?: (body: Parameters<typeof connectRepository>[0]) => Promise<unknown>
+  onDone: () => void
+  onCancel: () => void
+}) {
+  const { onDone, onCancel, connect: add = connectRepository } = props
+  const draft = `config/repositories.tsx:${props.connect ? "team:" : ""}`
+  const [url, setUrl] = useShellState(`${draft}url:${props.url ?? ""}`, props.url ?? "")
+  const [name, setName] = useShellState(`${draft}name`, "")
+  const [branch, setBranch] = useShellState(`${draft}branch:${props.url ?? ""}`, props.branch || "main")
   const connect = useMutation({
-    mutationFn: () =>
-      connectRepository({
+    mutationFn: (): Promise<unknown> =>
+      add({
         provider: "git",
         external_ref: url.trim(),
         branch: branch.trim() || "main",

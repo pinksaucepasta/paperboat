@@ -211,7 +211,7 @@ func (r *PlaintextWorkspaceReconciler) loadComparisonState(ctx context.Context, 
 	if err != nil {
 		return status, nil, err
 	}
-	effective, err := MergeSourceConfigs(shared, r.machineSource, r.descriptor.MachineAlias)
+	effective, err := MergeAssignedConfigs(shared, r.machineSource, r.descriptor.MachineAlias, r.homeRoot, r.descriptor.TeamPolicy, r.descriptor.ReadOnly)
 	if err != nil {
 		return status, nil, err
 	}

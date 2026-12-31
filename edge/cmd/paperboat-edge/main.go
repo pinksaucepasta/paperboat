@@ -42,6 +42,7 @@ import (
 	"github.com/pinksaucepasta/paperboat/edge/internal/handover"
 	"github.com/pinksaucepasta/paperboat/edge/internal/maintenance"
 	"github.com/pinksaucepasta/paperboat/edge/internal/node"
+	"github.com/pinksaucepasta/paperboat/edge/internal/quicforward"
 	"github.com/pinksaucepasta/paperboat/edge/internal/route"
 	edgeruntime "github.com/pinksaucepasta/paperboat/edge/internal/runtime"
 	"github.com/pinksaucepasta/paperboat/edge/internal/store"
@@ -49,6 +50,7 @@ import (
 	"github.com/pinksaucepasta/paperboat/edge/internal/tlscert"
 	"github.com/pinksaucepasta/paperboat/edge/internal/usage"
 	"github.com/pinksaucepasta/paperboat/relay/selfhost"
+	"github.com/pinksaucepasta/paperboat/shared/clientreport"
 	"github.com/pinksaucepasta/paperboat/shared/connectorprotocol"
 	"github.com/pinksaucepasta/paperboat/shared/reporting"
 	"github.com/pinksaucepasta/paperboat/shared/runtimeattachment"
@@ -60,7 +62,7 @@ var version = "development"
 var commit string
 
 func main() {
-	reporter, err := reporting.NewOrDisabled("paperboat-edge")
+	reporter, err := reporting.NewNode(clientreport.Edge, clientreport.NewNodeSender())
 	if err != nil {
 		fmt.Fprintln(os.Stderr, "error reporting is off:", err)
 	}
@@ -356,6 +358,7 @@ func buildServiceAssembly(cfg config.Config, deployment config.Deployment, carri
 	if err != nil {
 		return nil, fmt.Errorf("create control client: %w", err)
 	}
+	reporter.UseServer(deployment.ControlURL, credential, client.HTTP(), filepath.Join(filepath.Dir(cfg.StatePath), reporting.ServerQueueFile))
 	queue, err := restoreQueue(cfg.StatePath)
 	if err != nil {
 		return nil, fmt.Errorf("restore edge state: %w", err)
@@ -544,7 +547,6 @@ func buildServiceAssembly(cfg config.Config, deployment config.Deployment, carri
 	// deadline (it gets the host's GOAWAY then), for the host to re-attach here.
 	routeGrace := func() time.Duration { return handover.RemainingAfterTakeover(drainWindowFor(cfg.ShutdownTimeout)) }
 	ingressAuthority := &control.IngressAuthority{Client: client, NodeID: cfg.NodeID, ProcessEpoch: processEpoch}
-	freeRequests := edgehttp.NewFreeRequestLimits()
 	durableRoutes, err := edgehttp.NewDataCarrierRouteRegistry(edgehttp.DataCarrierRouteRegistryConfig{Usage: meter, IngressAuthority: ingressAuthority.Resolve, PublicTCPIdleTimeout: deployment.PublicTCPIdle(), AddressAllowed: ingressAuthority.AddressAllowed})
 	if err != nil {
 		return nil, fmt.Errorf("create durable carrier route registry: %w", err)
@@ -570,7 +572,7 @@ func buildServiceAssembly(cfg config.Config, deployment config.Deployment, carri
 		}
 		return false
 	}
-	publicTCP, err := edgehttp.NewPublicTCPListeners(edgehttp.PublicTCPListenerConfig{Local: localHTTPS, Maintenance: maintenanceMode, Entry: ingressAuthority.Entry, RouteGrace: routeGrace, HoldableName: holdableName, Moved: func(host string) bool {
+	publicTCP, err := edgehttp.NewPublicTCPListeners(edgehttp.PublicTCPListenerConfig{Local: localHTTPS, Maintenance: maintenanceMode, Entries: ingressAuthority.Entries, RouteGrace: routeGrace, HoldableName: holdableName, Moved: func(host string) bool {
 		return runtimeRoutes.Moved(host) || durableRoutes.Moved(host, canonicalRoutes)
 	}, OnFailure: reportPublicTCPFailure(reporter), UnknownNameTLS: certificateSelector.WildcardTLSConfig(), ListenHost: publicListenHost, InfrastructureHostname: deployment.ConnectorAdvertiseHost, CarrierTunnelHostname: tunnelHost, Relay: ownRelay(deployment.SelfHosted, typedMetrics), Authority: ingressAuthority, Routes: durableRoutes, Interval: deployment.ControlInterval, StateDir: filepath.Dir(cfg.StatePath)})
 	if err != nil {
@@ -617,7 +619,6 @@ func buildServiceAssembly(cfg config.Config, deployment config.Deployment, carri
 		if answer.IngressLimits == nil {
 			return nil
 		}
-		freeRequests.Set(answer.IngressLimits.FreeRequests)
 		return durableRoutes.SetIngressLimits(*answer.IngressLimits)
 	}}
 	routeWorker := &edgeruntime.RouteWorker{Quiet: client.Silent, NodeReady: nodeReady, Unavailable: unavailableRoutes, Reporter: reporter, Certificates: certificateRegistry, Registry: canonicalRoutes, Source: client, Observer: client, InvalidateIngressAuthority: func() { ingressAuthority.Invalidate(); publicTCP.Wake() }, State: state, NodeID: cfg.NodeID, ProcessEpoch: processEpoch, Carrier: durableRoutes, Wake: durableRoutes.Connected(), TunnelWake: tunnelWake, PublicTCP: publicTCP, DurableAdmissions: durableAdmissions, AccessorSource: client, AccessorAdmissions: accessorAdmissions, Interval: deployment.ControlInterval, DrainTimeout: deployment.ControlTimeout}
@@ -737,7 +738,7 @@ func buildServiceAssembly(cfg config.Config, deployment config.Deployment, carri
 			slog.Warn("tunnel_forward_failed", "reference", reporting.SupportReference(ctx), "error", detail)
 		}
 		reporter.ObserveFailure(ctx, "upstream_request", cause)
-	}, RouteUnavailable: unavailableRoutes.Has, RouteGrace: routeGrace, SelfHosted: deployment.SelfHosted, RuntimeCarrierTransport: runtimeTransport, BrowserTerminalHub: browserTerminalHub, Throttles: durableRoutes.Throttles(), RuntimeUsage: meter, BrowserAccess: browserAccess, BrowserTerminal: &control.BrowserTerminalClient{HTTP: client, NodeID: cfg.NodeID, ProcessEpoch: processEpoch}, InspectorAccess: inspectorAccess, TunnelBaseDomain: deployment.TunnelBaseDomain, RuntimeBaseDomain: deployment.RuntimeBaseDomain, TrustedProxies: trusted, MaxHeaderBytes: deployment.MaxHeaderBytes, MaxBodyBytes: deployment.MaxBodyBytes, BodyIdleTimeout: deployment.RequestBodyIdle(), Routes: routeMatcher, PrivateAccessConnections: privateConnections, Readiness: canonicalRoutes, TunnelOffline: ingressAuthority.TunnelOffline, ServerWithheld: ingressAuthority.Unavailable, HelperAccess: verifier, Revocations: trust.Snapshot, RevocationCheckInterval: deployment.ControlInterval, AddressAllowed: ingressAuthority.AddressAllowed, RequestLimited: ingressAuthority.RequestLimited, RouteListed: ingressAuthority.RouteListed, NavigationGated: ingressAuthority.NavigationGated, FreeRequests: freeRequests}, "", durableForwarder)
+	}, RouteUnavailable: unavailableRoutes.Has, RouteGrace: routeGrace, SelfHosted: deployment.SelfHosted, RuntimeCarrierTransport: runtimeTransport, BrowserTerminalHub: browserTerminalHub, Throttles: durableRoutes.Throttles(), RuntimeUsage: meter, BrowserAccess: browserAccess, BrowserTerminal: &control.BrowserTerminalClient{HTTP: client, NodeID: cfg.NodeID, ProcessEpoch: processEpoch}, InspectorAccess: inspectorAccess, TunnelBaseDomain: deployment.TunnelBaseDomain, RuntimeBaseDomain: deployment.RuntimeBaseDomain, TrustedProxies: trusted, MaxHeaderBytes: deployment.MaxHeaderBytes, MaxBodyBytes: deployment.MaxBodyBytes, BodyIdleTimeout: deployment.RequestBodyIdle(), Routes: routeMatcher, PrivateAccessConnections: privateConnections, Readiness: canonicalRoutes, TunnelOffline: ingressAuthority.TunnelOffline, ServerWithheld: ingressAuthority.Unavailable, HelperAccess: verifier, Revocations: trust.Snapshot, RevocationCheckInterval: deployment.ControlInterval, AddressAllowed: ingressAuthority.AddressAllowed, RouteListed: ingressAuthority.RouteListed, NavigationGated: ingressAuthority.NavigationGated}, "", durableForwarder)
 	if err != nil {
 		return nil, fmt.Errorf("create edge gateway: %w", err)
 	}
@@ -816,10 +817,11 @@ func buildServiceAssembly(cfg config.Config, deployment config.Deployment, carri
 		usageComponent = componentPair{first: usageWorker, second: forwarding} // starts last, stops right after the carriers
 	}
 	var peerDatagrams edgeruntime.DatagramPeers
+	http3Forward := quicforward.Config{ServerName: publicTCP.ServerName, Elsewhere: publicTCP.HTTP3Elsewhere}
 	if forwarding != nil {
-		peerDatagrams = forwarding.mesh
+		peerDatagrams, http3Forward.Mesh = forwarding.mesh, forwarding.mesh
 	}
-	assembly, err := edgeruntime.NewAssembly(edgeruntime.AssemblySpec{HTTP3Datagrams: peerDatagrams, Reporter: reporter, Persistence: persistence, Control: componentPair{first: awaitServer{client: client, interval: deployment.ControlInterval}, second: controlDependency}, Carrier: carrierComponent, Certificates: certificateWorker, Runtime: runtimeWorker, Node: nodeWorker, Routes: componentPair{first: ingressAuthority, second: routeWorker}, PublicTCP: publicTCP, Usage: usageComponent, GatewayAddress: deployment.PublicHTTPSListenAddress, GatewayHandler: publicHandler, GatewayTLS: publicTLS, HTTP3Admit: publicTCP.AdmitHTTP3, GatewayWrapListener: func(listener net.Listener) (net.Listener, error) {
+	assembly, err := edgeruntime.NewAssembly(edgeruntime.AssemblySpec{HTTP3Datagrams: peerDatagrams, HTTP3Forward: http3Forward, Reporter: reporter, Persistence: persistence, Control: componentPair{first: awaitServer{client: client, interval: deployment.ControlInterval}, second: controlDependency}, Carrier: carrierComponent, Certificates: certificateWorker, Runtime: runtimeWorker, Node: nodeWorker, Routes: componentPair{first: ingressAuthority, second: routeWorker}, PublicTCP: publicTCP, Usage: usageComponent, GatewayAddress: deployment.PublicHTTPSListenAddress, GatewayHandler: publicHandler, GatewayTLS: publicTLS, HTTP3Admit: publicTCP.ServesHTTPS, GatewayWrapListener: func(listener net.Listener) (net.Listener, error) {
 		return publicTCP.WrapTLSListener(listener, func(host string) bool {
 			if host == deployment.ConnectorAdvertiseHost {
 				return true
@@ -835,6 +837,9 @@ func buildServiceAssembly(cfg config.Config, deployment config.Deployment, carri
 			_ = carrierService.Close()
 		}
 		return nil, err
+	}
+	if forwarding != nil {
+		forwarding.mesh.SetQUICInjector(assembly.HTTP3)
 	}
 	healthHandler, err := edgediagnostics.NewHandler(edgediagnostics.Sources{
 		Node:           state.Snapshot,
@@ -1462,7 +1467,7 @@ func portEightyHandler() http.Handler {
 		}
 		if strings.HasPrefix(request.URL.Path, "/.well-known/acme-challenge/") {
 			writer.Header().Set("X-Paperboat-Error", "acme_behind_tunnel")
-			http.Error(writer, "Paperboat serves HTTPS for this name and holds its certificate; the server behind it needs none. Serve http:// to Paperboat, or use tls internal or a DNS-01 challenge.", http.StatusNotFound)
+			http.Error(writer, "Paperboat already has the certificate for this address, so the server behind it needs none. Let that server answer Paperboat over http://.", http.StatusNotFound)
 			return
 		}
 		http.Redirect(writer, request, "https://"+host+request.URL.RequestURI(), http.StatusPermanentRedirect)

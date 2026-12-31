@@ -6,6 +6,7 @@ import (
 	"errors"
 	"slices"
 	"testing"
+	"time"
 
 	"github.com/pinksaucepasta/paperboat/shared/installation"
 )
@@ -17,6 +18,110 @@ func (m testMachine) pages(ctx context.Context, machines *Machines, in PagesRequ
 
 // The console moves from the server's machine to another one and back: the machine that had it keeps the name until the other one
 // serves the page, and nobody else can take it.
+// A new file storage on another machine becomes the server's, for the admin who made its line; nobody else can change it.
+func TestAMachineGivesItsFileStorageOnPostgres(t *testing.T) {
+	ctx, machines := machinesOnPostgres(t)
+	var gave []string
+	machines.UseStorage = func(_ context.Context, operator string, keys installation.StorageKeys) error {
+		gave = append(gave, operator+" "+keys.AccessKey)
+		return nil
+	}
+	line := func(operator string, parts ...string) string {
+		t.Helper()
+		code, _, err := machines.CreateCode(ctx, operator, parts)
+		if err != nil {
+			t.Fatal(err)
+		}
+		return code
+	}
+	server, other, watcher := newTestMachine(t), newTestMachine(t), newTestMachine(t)
+	keys := PagesRequest{Storage: &installation.StorageKeys{Region: "garage", Bucket: "paperboat", AccessKey: "GK1", SecretKey: "s"}}
+	if _, err := server.join(ctx, machines, line("", "server", "storage")); err != nil {
+		t.Fatal(err)
+	}
+	if _, _, err := machines.CreateCode(ctx, "operator_1", []string{"storage"}); !errors.Is(err, ErrRunsElsewhere) {
+		t.Fatalf("a second storage beside the server's: %v", err)
+	}
+	if err := server.pages(ctx, machines, PagesRequest{Leave: []string{"storage"}}); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := other.join(ctx, machines, line("operator_1", "storage")); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := watcher.join(ctx, machines, line("operator_1", "watcher")); err != nil {
+		t.Fatal(err)
+	}
+	for _, m := range []testMachine{server, watcher} {
+		if err := m.pages(ctx, machines, keys); !errors.Is(err, ErrMachine) {
+			t.Fatalf("a machine without the storage gave its keys: %v", err)
+		}
+	}
+	for range 2 { // the first answer may get lost; an admin may have chosen another storage since
+		if err := other.pages(ctx, machines, keys); err != nil || !slices.Equal(gave, []string{"operator_1 GK1"}) {
+			t.Fatalf("%v %v", gave, err)
+		}
+	}
+}
+
+// The database opens for a new error tracker's machine while it gets ready and closes again when it never does or goes.
+func TestTheErrorTrackersMachineOnPostgres(t *testing.T) {
+	ctx, machines := machinesOnPostgres(t)
+	now, real := time.Now(), dialPage
+	machines.Now = func() time.Time { return now }
+	t.Cleanup(func() { dialPage = real })
+	dialPage = func(context.Context, string) error { return nil }
+	let := func(want string) {
+		t.Helper()
+		m, err := machines.TrackerMachine(ctx)
+		if err != nil || (m == nil) != (want == "") || m != nil && (m.ID != want || m.Address != "203.0.113.7") {
+			t.Fatalf("the database lets in %+v, want %q (%v)", m, want, err)
+		}
+	}
+	server, other := newTestMachine(t), newTestMachine(t)
+	code, _, err := machines.CreateCode(ctx, "", []string{"server", "tracker"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := server.join(ctx, machines, code); err != nil {
+		t.Fatal(err)
+	}
+	let("")
+	if _, _, err := machines.CreateCode(ctx, "operator_1", []string{"tracker"}); !errors.Is(err, ErrRunsElsewhere) {
+		t.Fatalf("a second tracker: %v", err)
+	}
+	if err := server.pages(ctx, machines, PagesRequest{Leave: []string{"tracker"}}); err != nil {
+		t.Fatal(err)
+	}
+	machines.OwnTracker = true
+	if _, _, err := machines.CreateCode(ctx, "operator_1", []string{"tracker"}); !errors.Is(err, ErrOwnTracker) {
+		t.Fatalf("a tracker beside the owner's: %v", err)
+	}
+	machines.OwnTracker = false
+	if code, _, err = machines.CreateCode(ctx, "operator_1", []string{"tracker"}); err != nil {
+		t.Fatal(err)
+	}
+	let("") // a command nobody ran opens nothing
+	if _, err := other.join(ctx, machines, code); err != nil {
+		t.Fatal(err)
+	}
+	let(other.id)
+	now = now.Add(trackerWait + time.Minute)
+	let("")
+	if err := other.pages(ctx, machines, PagesRequest{}); err != nil { // pbh apply again
+		t.Fatal(err)
+	}
+	let(other.id)
+	if err := other.pages(ctx, machines, PagesRequest{Serve: []string{"tracker"}}); err != nil {
+		t.Fatal(err)
+	}
+	now = now.Add(24 * time.Hour)
+	let(other.id)
+	if err := machines.Remove(ctx, "operator_1", other.id); err != nil {
+		t.Fatal(err)
+	}
+	let("")
+}
+
 func TestThePagesMoveWithoutAGapOnPostgres(t *testing.T) {
 	ctx, machines := machinesOnPostgres(t)
 	machines.ClientAddressKey = "the-key"
@@ -45,10 +150,16 @@ func TestThePagesMoveWithoutAGapOnPostgres(t *testing.T) {
 		}
 	}
 	server, other, third := newTestMachine(t), newTestMachine(t), newTestMachine(t)
-	if joined, err := server.join(ctx, machines, line("", "server", "console", "admin")); err != nil || joined.ClientAddressKey != "" {
+	if joined, err := server.join(ctx, machines, line("", "server", "console", "admin", "storage", "tracker")); err != nil || joined.ClientAddressKey != "" {
 		t.Fatalf("%+v %v", joined, err)
 	}
 	named(server.id)
+	if err := server.pages(ctx, machines, PagesRequest{Leave: []string{"storage", "tracker"}}); err != nil {
+		t.Fatalf("the storage and the tracker cannot be taken away: %v", err)
+	}
+	if err := server.pages(ctx, machines, PagesRequest{Serve: []string{"tracker"}}); !errors.Is(err, ErrMachine) {
+		t.Fatalf("a part that is no page was served: %v", err)
+	}
 
 	early := line("operator_1", "console")
 	used := line(CommandLine, "console", "watcher") // as from the admin panel: the page gets the key too

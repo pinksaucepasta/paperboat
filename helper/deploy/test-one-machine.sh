@@ -5,6 +5,7 @@
 # refused one, two updates from a signed release feed (one that fails, one whose pbh is killed halfway, both without losing data), and
 # uninstall, which must leave nothing.
 set -euo pipefail
+exec </dev/null # as a script of a release does: nobody is there to confirm a new recovery key
 [ -n "${CIRCLECI:-}" ] || { echo "only on a throwaway CI machine: it installs a system service" >&2; exit 2; }
 root=$(cd "$(dirname "$0")/../.." && pwd) work=$(mktemp -d)
 domain=boat.example.test other=site.example.test settings=/etc/paperboat/paperboat.env state=/var/lib/paperboat-selfhost
@@ -233,12 +234,7 @@ for _ in $(seq 60); do docker exec pb-test-postgres pg_isready -h 127.0.0.1 -U p
 step "the settings file"
 sudo install -d -m 0755 /etc/paperboat
 required='PAPERBOAT_CERTIFICATES_DNS_PROVIDER=rfc2136
-PAPERBOAT_CERTIFICATES_DNS_SETTINGS={"server":"'$here:53'","key_name":"paperboat","key_alg":"hmac-sha256","key":"'$dns_key'"}
-PAPERBOAT_DIAGNOSTICS_OBJECT_ENDPOINT=https://s3.example.test
-PAPERBOAT_DIAGNOSTICS_OBJECT_REGION=test
-PAPERBOAT_DIAGNOSTICS_OBJECT_BUCKET=diagnostics
-PAPERBOAT_DIAGNOSTICS_ACCESS_KEY=access
-PAPERBOAT_DIAGNOSTICS_SECRET_KEY=secret-key-value' # the server does not start without them
+PAPERBOAT_CERTIFICATES_DNS_SETTINGS={"server":"'$here:53'","key_name":"paperboat","key_alg":"hmac-sha256","key":"'$dns_key'"}' # the server does not start without them
 sudo install -m 0600 /dev/stdin "$settings" <<SETTINGS
 # my Paperboat
 PAPERBOAT_PARTS=server
@@ -379,6 +375,7 @@ runs "$v3"
 
 step "a node beside the server"
 sudo sed -i 's/^PAPERBOAT_PARTS=.*/PAPERBOAT_PARTS=server,console,admin,node/' "$settings"
+printf 'PAPERBOAT_REGION_NAME=Frankfurt\nPAPERBOAT_REGION_ID=frankfurt\nPAPERBOAT_NODE_ID=frankfurt-1\n' | sudo tee -a "$settings" >/dev/null
 pbh apply --force
 answers || fail "the server does not answer behind the edge"
 [ "$(page app)" = page-console:1 ] || fail "the console does not answer behind the edge"
@@ -465,10 +462,10 @@ printf 'PAPERBOAT_BACKUP_TO_TYPE=disk\nPAPERBOAT_BACKUP_TO_DIR=/srv/pb-backups\n
 
 step "everything on this machine, a zone with only the owner's records, and backups"
 echo "$(docker inspect -f '{{.NetworkSettings.Networks.bridge.IPAddress}}' pb-test-ca) $acme" | sudo tee -a /etc/hosts >/dev/null
-open() { sudo curl -fsS --max-time 10 --cacert /etc/ssl/certs/ca-certificates.crt "https://$1.$domain/${2:-}"; } # as a visitor: by its name alone
+open() { sudo curl -fsS --max-time 10 --cacert /etc/ssl/certs/ca-certificates.crt "https://$1.$domain/${2:-}" "${@:3}"; } # as a visitor: by its name alone
 all_open() { # every name leads here and has a certificate that everybody trusts
   local name code
-  for name in api app admin s3; do until_record "$name" "$here" "the name does not lead here"; done
+  for name in api app admin s3 errors; do until_record "$name" "$here" "the name does not lead here"; done
   [ "$(open app)" = page-console:1 ] && [ "$(open admin)" = page-admin:1 ] || fail "app. shows '$(open app)' and admin. shows '$(open admin)'"
   open api healthz >/dev/null && open s3 healthz >/dev/null || fail "api. or s3. does not open under its name"
   for _ in $(seq 60); do # nobody has this tunnel: only the edge's certificate counts
@@ -486,15 +483,16 @@ docker rm -f pb-test-postgres >/dev/null
 install_line
 sudo install -d -m 0755 /etc/paperboat
 sudo install -m 0600 /dev/stdin "$settings" <<SETTINGS
-PAPERBOAT_PARTS=server,console,admin,storage,database,node
+PAPERBOAT_PARTS=server,console,admin,storage,database,node,tracker
+PAPERBOAT_REGION_NAME=Frankfurt
+PAPERBOAT_REGION_ID=frankfurt
+PAPERBOAT_NODE_ID=frankfurt-1
 PAPERBOAT_SERVER_IMAGE=$image
 PAPERBOAT_REGISTRY_USER=reader
 PAPERBOAT_REGISTRY_TOKEN_FILE=/root/registry-token
 PAPERBOAT_DOMAIN=$domain
 PAPERBOAT_ADDRESS=$(hostname -I | cut -d' ' -f1)
 PAPERBOAT_OPERATOR_EMAIL=ops@example.test
-PAPERBOAT_BACKUP_SCHEDULE=daily
-PAPERBOAT_BACKUP_ANY_SECOND=true
 PAPERBOAT_DNS_PROVIDER=rfc2136
 PAPERBOAT_DNS_SERVER=$here:53
 PAPERBOAT_DNS_KEY_NAME=paperboat
@@ -526,6 +524,83 @@ echo "update delete shop.$domain" | change
 pbh apply >>"$work/applied" 2>&1
 ! grep -q pbrk- "$work/applied" || fail "the recovery key is shown again"
 
+step "the error tracker gets the errors of every part, with nothing typed"
+tracker() { # PATH: what its owner's token reads
+  sudo python3 -I - "$state/tracker/keys.json" "http://127.0.0.1:3910/api/0/organizations/paperboat/$1" <<'READ'
+import json, sys, urllib.request
+token = json.load(open(sys.argv[1]))["token"]
+print(urllib.request.urlopen(urllib.request.Request(sys.argv[2], headers={"Authorization": "Bearer " + token}), timeout=10).read().decode())
+READ
+}
+for _ in $(seq 150); do tracker issues/ >/dev/null 2>&1 && break; sleep 2; done # its first start makes its tables
+tracker issues/ >/dev/null || { pbh logs tracker | tail -n 30; fail "the error tracker does not answer"; }
+until_reported() { # PROJECT...: each of them holds an error
+  local missing
+  for _ in $(seq 60); do
+    missing=$(tracker 'issues/?limit=100' | python3 -c 'import json, sys; print(*sorted(set(sys.argv[1:]) - {i["project"]["slug"] for i in json.load(sys.stdin)}))' "$@")
+    [ -n "$missing" ] || return 0
+    sleep 2
+  done
+  fail "the tracker holds no error of: $missing"
+}
+# A relay and an edge that could not send a report yet send it after their next start, through the server.
+for program in relay edge; do
+  waits=$(dirname "$(ps -eo args | grep -oP "^\S*paperboat-$program .*(-node-state|-state-path)[= ]\K\S+" | head -n1)")/waiting-reports.json
+  printf '[{"report":{"support_reference":"support_01234567-89ab-4def-8123-456789abcdef","component":"paperboat-%s","release":"%s","operation":"service_lifecycle","stage":"serve","code":"service_failed","cause":"internal","error_type":"error"},"at":"%s"}]' \
+    "$program" "$v1" "$(date -u +%FT%TZ)" | sudo install -m 0600 /dev/stdin "$waits"
+  docker kill "$(docker ps -q --filter ancestor="$registry/$program:1")" >/dev/null # stopped, it would write the file anew
+done
+until_reported relay edge
+# The addresses the others were given, sent to as they send: by the tracker's public name and certificate.
+given=$({ sudo grep -rhoE "https://[0-9a-f]{32}@errors\.$domain/[1-7]" "$state/server"; for page in console admin; do docker exec "$(docker ps -qf name=$page-)" env | sed -n 's/^PAPERBOAT_SENTRY_DSN=//p'; done; } | sort -u)
+[ "$(sed 's,.*/,,' <<<"$given" | sort -u | tr -d '\n')" = 1234567 ] || fail "not every part was given an address: $(sed 's,.*/,,' <<<"$given" | tr '\n' ' ')"
+while read -r dsn; do
+  key=${dsn#https://}
+  open errors "api/${dsn##*/}/store/" -H "X-Sentry-Auth: Sentry sentry_version=7, sentry_key=${key%%@*}" -d '{"level":"error","platform":"other","message":"from the install test"}' >/dev/null || fail "project ${dsn##*/} takes no error"
+done <<<"$given"
+until_reported server console admin edge relay pb app
+for _ in $(seq 60); do lines=$(tracker 'logs/?limit=200' | python3 -c 'import collections, json, sys; print(dict(collections.Counter(l["projectId"] for l in json.load(sys.stdin))))'); [[ $lines != *"1:"* ]] || break; sleep 2; done
+echo "measured: log lines by project $lines"
+[[ $lines == *"1:"* ]] || fail "the tracker holds no log line of the server"
+
+step "many errors at once, and a tracker that takes connections and never answers"
+docker inspect "$(docker ps -qf name=-tracker)" | grep -qF -e postgres:// -e SECRET_KEY= && fail "docker inspect shows a secret of the tracker"
+key=$(sed -n 's,^https://\(.*\)@.*/7$,\1,p' <<<"$given") container=$(docker ps -qf name=-tracker)
+python3 - "$key" <<'FLOOD'
+import concurrent.futures, json, sys, time, urllib.request, uuid
+def send(i):
+    body = json.dumps({"event_id": uuid.uuid4().hex, "level": "error", "platform": "other", "message": f"kind {i % 50}", "extra": {"text": "x" * 2000}}).encode()
+    request = urllib.request.Request("http://127.0.0.1:3910/api/7/store/", body, {"X-Sentry-Auth": "Sentry sentry_version=7, sentry_key=" + sys.argv[1]})
+    try: return urllib.request.urlopen(request, timeout=60).status
+    except urllib.error.HTTPError as error: return error.code
+start = time.monotonic()
+with concurrent.futures.ThreadPoolExecutor(16) as pool: codes = list(pool.map(send, range(4000)))
+print("measured: 4000 errors in", round(time.monotonic() - start), "s, answers", {c: codes.count(c) for c in set(codes)})
+FLOOD
+answers || fail "many errors stopped the server"
+docker stats --no-stream --format 'measured: the tracker uses {{.MemUsage}}' "$container"
+echo "measured: its database $(sudo runuser -u postgres -- psql -X -Atq -p "$(pg_lsclusters -h | awk '$2 == "paperboat" { print $3 }')" -d glitchtip -c 'select pg_size_pretty(pg_database_size(current_database()))'), its files $(sudo du -sh "$state/tracker" | cut -f1), its image $(docker image inspect -f '{{.Size}}' "$(docker inspect -f '{{.Image}}' "$container")" | numfmt --to=iec)"
+docker pause "$container" >/dev/null
+began=$SECONDS
+sudo systemctl restart paperboat-selfhost
+for _ in $(seq 60); do answers 2>/dev/null && [ "$(open app 2>/dev/null)" = page-console:1 ] && break; sleep 1; done
+answers && [ "$(open app)" = page-console:1 ] || fail "a silent tracker holds the start up"
+echo "measured: with a silent tracker the restart took $((SECONDS - began)) s"
+docker unpause "$container" >/dev/null 2>&1 || true
+
+step "the owner's own tracker, and back"
+sudo cp "$settings" /root/with-tracker.env
+sudo sed -i 's/^\(PAPERBOAT_PARTS=.*\),tracker/\1/' "$settings"
+echo "PAPERBOAT_SENTRY_DSN=https://own@tracker.example.test/3" | sudo tee -a "$settings" >/dev/null
+pbh apply >"$work/applied" 2>&1 || { cat "$work/applied"; fail "an own tracker"; }
+for page in console admin; do docker exec "$(docker ps -qf name=$page-)" env | grep -qx PAPERBOAT_SENTRY_DSN=https://own@tracker.example.test/3 || fail "the $page does not report to the owner's tracker"; done
+[ -z "$(docker ps -qf name=-tracker)" ] || fail "the tracker of this machine still runs"
+sudo install -m 0600 /root/with-tracker.env "$settings"
+sudo rm /root/with-tracker.env
+pbh apply >"$work/applied" 2>&1 || { cat "$work/applied"; fail "back to the tracker of this machine"; }
+for _ in $(seq 60); do tracker issues/ >/dev/null 2>&1 && break; sleep 2; done
+until_reported server console admin edge relay pb app # what it had is still there
+
 step "back in time"
 person test-early
 sleep 2; moment=$(date '+%F %T'); sleep 2
@@ -546,6 +621,8 @@ echo "PAPERBOAT_ADDRESS=$(hostname -I | cut -d' ' -f1)" | sudo tee -a /root/plac
 sudo pbh restore --from /root/place.env --recovery-key-file /root/recovery-key
 all_open
 [ "$(people)" = test-after,test-early ] || fail "after the restore there are: $(people)"
+for _ in $(seq 150); do tracker issues/ >/dev/null 2>&1 && break; sleep 2; done
+until_reported server console admin edge relay pb app # they were in the backup, and its keys came with it
 [ "$(sudo sha256sum "$state/server/data/session_keys")" = "$made" ] || fail "the server's keys are not the old ones"
 began=$SECONDS serving=$(docker ps -qf name=server-)
 pbh apply >"$work/applied" # the settings and the file they name came back
@@ -595,11 +672,8 @@ PAPERBOAT_GITHUB_APP_SLUG=test-app
 PAPERBOAT_GITHUB_APP_PRIVATE_KEY_FILE=/etc/paperboat/github-app.pem
 PAPERBOAT_GITHUB_CLIENT_ID=github-client
 PAPERBOAT_GITHUB_CLIENT_SECRET=github-secret-0123456789
-PAPERBOAT_POSTHOG_CAPTURE_HOST=https://events.example.test
-PAPERBOAT_POSTHOG_CAPTURE_KEY=phc_test
-PAPERBOAT_PAGES_SENTRY_DSN=https://pages@errors.example.test/2
-PAPERBOAT_DOCS_URL=https://docs.example.test
-PAPERBOAT_STATUS_URL=https://status.example.test
+PAPERBOAT_SENTRY_DSN=https://pages@errors.example.test/2
+PAPERBOAT_STATUS_ADMIN_URL=https://status.example.test
 PAPERBOAT_STATUS_ADMIN_TOKEN=status-token-0123456789
 SETTINGS
 pbh apply >"$work/applied" 2>&1 || { sed 's/pbrk-[a-z0-9-]*/(key)/' "$work/applied"; fail "pbh apply"; }
@@ -625,9 +699,9 @@ for line in WORKOS_CLIENT_ID=client_test "WORKOS_REDIRECT_URI=https://app.$other
 done
 grep -q STATUS_ADMIN_TOKEN "$work/console" && fail "the console holds the admin panel's token"
 grep -qx STATUS_ADMIN_TOKEN=status-token-0123456789 "$work/admin" || fail "the admin panel does not get the status page's token"
-pbh admin link >"$work/link" && grep -q "setup token" "$work/link" && [ "$(wc -l <"$work/link")" = 2 ] || fail "there is no way into the admin panel"
+pbh admin link >"$work/link" && grep -q "/login#email=.*&invite=" "$work/link" && [ "$(wc -l <"$work/link")" = 2 ] || fail "there is no way into the admin panel"
 console=$(docker ps -qf name=console-)
-sudo sed -i 's|^PAPERBOAT_DOCS_URL=.*|PAPERBOAT_DOCS_URL=https://help.example.test|' "$settings"
+sudo sed -i 's|^PAPERBOAT_SENTRY_DSN=.*|PAPERBOAT_SENTRY_DSN=https://pages@errors.example.test/3|' "$settings"
 pbh apply >/dev/null
 [ "$(docker ps -qf name=console-)" != "$console" ] || fail "a changed setting does not reach the console"
 pbh uninstall --remove-data --yes

@@ -9,7 +9,7 @@ import { ChoiceField, LongField, optionsOf, TextField } from "@/components/field
 import { Panel } from "@/components/page"
 import { ActionMenu, type DialogControl } from "@/components/row-menu"
 import { HoverTip } from "@/components/hover-tip"
-import { StatusDot } from "@/components/status-dot"
+import { StatusDot, WithDot } from "@/components/status-dot"
 import { Time } from "@/components/time"
 import { Button } from "@/components/button"
 import { Checkbox } from "@/components/ui/checkbox"
@@ -62,13 +62,20 @@ const iso = (ms: number) => new Date(ms).toISOString()
 
 function State({ state }: { state: string }) {
   return (
-    <span className="flex h-[1lh] shrink-0 items-center gap-2 text-muted-foreground">
-      <StatusDot
-        online={state === "operational"}
-        warn={state === "degraded" || state === "maintenance"}
-        className={state === "major" ? "bg-destructive" : undefined}
-      />
-      <span className="trim-cap">{nameOf(states, state)}</span>
+    <span className="flex h-[1lh] shrink-0 items-center text-muted-foreground">
+      <WithDot
+        capitals
+        before
+        dot={
+          <StatusDot
+            online={state === "operational"}
+            warn={state === "degraded" || state === "maintenance"}
+            className={state === "major" ? "bg-destructive" : undefined}
+          />
+        }
+      >
+        <span className="trim-cap">{nameOf(states, state)}</span>
+      </WithDot>
     </span>
   )
 }
@@ -98,11 +105,17 @@ export function StatusPage() {
               data-status-component={c.id}
             >
               <span className="flex items-center justify-between gap-4">
-                <span className="flex items-center gap-2 font-medium">
-                  {c.name}
-                  {c.state === "operational" && (
-                    <HoverTip label={nameOf(states, c.state)} content={<StatusDot online />} />
-                  )}
+                <span className="flex font-medium">
+                  <WithDot
+                    capitals
+                    dot={
+                      c.state === "operational" && (
+                        <HoverTip label={nameOf(states, c.state)} content={<StatusDot online />} />
+                      )
+                    }
+                  >
+                    {c.name}
+                  </WithDot>
                 </span>
                 {c.state !== "operational" && <State state={c.state} />}
               </span>
@@ -174,6 +187,7 @@ export function IncidentDialog({ about, ...control }: { about?: Problem } & Dial
       description={page && `Shown on the status page at once and mailed to ${page.admin.subscribers} subscribers.`}
       target="incident"
       submitLabel="Publish"
+      pendingLabel="Publishing…"
       valid={title.trim() !== "" && body.trim() !== "" && affected.length > 0}
       run={(h) =>
         send(
@@ -206,6 +220,7 @@ function UpdateDialog({ incident, ...control }: { incident: Incident } & DialogC
       title={`Update “${incident.title}”`}
       target={incident.id}
       submitLabel="Publish"
+      pendingLabel="Publishing…"
       valid={body.trim() !== ""}
       run={(h) =>
         send(
@@ -286,6 +301,7 @@ function PlanDialog({ page, ...control }: { page: Shown } & DialogControl) {
       title="Plan maintenance"
       target="maintenance"
       submitLabel="Plan maintenance"
+      pendingLabel="Planning maintenance…"
       valid={title.trim() !== "" && Boolean(starts && ends) && !order && affected.length > 0}
       run={() =>
         send("POST", "/status/maintenance", {
@@ -360,6 +376,7 @@ function PlannedMaintenance({ page }: { page: Shown }) {
                       target={m.id}
                       destructive
                       submitLabel="Call off"
+                      pendingLabel="Calling off…"
                       run={() => send("POST", `/status/maintenance/${m.id}/cancel`, {})}
                       onDone={() => void client.invalidateQueries({ queryKey: ["status"] })}
                     />

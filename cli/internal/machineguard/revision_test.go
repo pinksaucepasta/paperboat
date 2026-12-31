@@ -7,6 +7,7 @@ import (
 	"crypto/sha256"
 	"encoding/hex"
 	"os"
+	"path/filepath"
 	"sort"
 	"strings"
 	"testing"
@@ -14,14 +15,16 @@ import (
 
 // Any change to the guard's code must bump Revision, or older installs keep the unfixed guard.
 func TestGuardRevisionMatchesItsSource(t *testing.T) {
-	entries, err := os.ReadDir(".")
-	if err != nil {
-		t.Fatal(err)
-	}
 	var names []string
-	for _, e := range entries {
-		if n := e.Name(); strings.HasSuffix(n, ".go") && !strings.HasSuffix(n, "_test.go") && n != "revision.go" {
-			names = append(names, n)
+	for _, pattern := range []string{"*.go", "../privatedomain/*.go"} { // the domain check moved out of here for the phone
+		files, err := filepath.Glob(pattern)
+		if err != nil {
+			t.Fatal(err)
+		}
+		for _, n := range files {
+			if !strings.HasSuffix(n, "_test.go") && n != "revision.go" {
+				names = append(names, filepath.ToSlash(n))
+			}
 		}
 	}
 	sort.Strings(names)

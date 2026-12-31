@@ -23,7 +23,7 @@ func fakeServiceOwner(t *testing.T, applies bool, answer error) *[]adminapi.Bind
 		serviceOwnerApplies, serviceOwnerCall, serviceRegisteredWith = previousApplies, previousCall, previousRegistered
 	})
 	serviceOwnerApplies = func() bool { return applies }
-	serviceRegisteredWith = func(string) (bool, error) { return true, nil }
+	serviceRegisteredWith = func(string) (string, error) { return "machine_abc", nil }
 	serviceOwnerCall = func(_ context.Context, request adminapi.Request) (adminapi.Response, error) {
 		var args adminapi.BindOwnerArgs
 		if request.Op != adminapi.OpBindOwner || json.Unmarshal(request.Args, &args) != nil {
@@ -50,7 +50,7 @@ func TestLoginPinsTheSignedInAccountThroughTheService(t *testing.T) {
 	if out, err := runBrowserLogin(t, ctx, path, "login", "--no-browser"); err != nil {
 		t.Fatalf("login: %v\n%s", err, out)
 	}
-	want := adminapi.BindOwnerArgs{AccountID: "usr_browser", Email: "browser@example.test", AccessToken: "test-access", Issuer: srv.URL}
+	want := adminapi.BindOwnerArgs{AccountID: "usr_browser", Email: "browser@example.test", AccessToken: "test-access", Issuer: srv.URL, MachineID: "machine_abc"}
 	if len(*sent) != 1 || (*sent)[0] != want {
 		t.Fatalf("pinned %+v, want %+v", *sent, want)
 	}
@@ -105,7 +105,12 @@ func TestSetupPinsTheSignedInAccountThroughTheService(t *testing.T) {
 // A sign-in to another server than the one this computer is a machine on sends nothing to the service.
 func TestLoginToAnotherServerPinsNothing(t *testing.T) {
 	sent := fakeServiceOwner(t, true, nil)
-	serviceRegisteredWith = func(issuer string) (bool, error) { return issuer == "https://api.example.test", nil }
+	serviceRegisteredWith = func(issuer string) (string, error) {
+		if issuer != "https://api.example.test" {
+			return "", nil
+		}
+		return "machine_abc", nil
+	}
 	var out strings.Builder
 	pinServiceOwner(t.Context(), &out, config.ProfileStore{}, "https://other.example.test", config.Account{ID: "usr_1", Email: "a@example.test"})
 	if len(*sent) != 0 || out.Len() != 0 {

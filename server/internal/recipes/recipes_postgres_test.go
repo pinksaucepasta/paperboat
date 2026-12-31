@@ -13,6 +13,7 @@ import (
 	"github.com/pinksaucepasta/paperboat/server/internal/auth"
 	"github.com/pinksaucepasta/paperboat/server/internal/config"
 	"github.com/pinksaucepasta/paperboat/server/internal/db"
+	"github.com/pinksaucepasta/paperboat/server/internal/emailpolicy"
 	"github.com/pinksaucepasta/paperboat/server/internal/workspace"
 	"github.com/pinksaucepasta/paperboat/shared/recipe"
 )
@@ -105,6 +106,25 @@ func refusal(t *testing.T, err error, code string) {
 	var r *auth.RecipeRefusal
 	if !errors.As(err, &r) || r.Code != code {
 		t.Fatalf("want %s, got %v", code, err)
+	}
+}
+
+// A recipe adds machines without its person: an account that a company's sign-in made makes none before its person signed in.
+func TestAnUnconfirmedAccountMakesNoRecipePostgres(t *testing.T) {
+	f := newFixture(t)
+	f.exec(`UPDATE paperboat.users SET made_by_company='team' WHERE id=$1`, f.account)
+	tok := f.token()
+	create := func() error {
+		_, err := f.service.Create(f.ctx, f.account, f.personal, Input{Name: "confirm", Source: `{"max_machines": 1}`, TokenID: tok.ID, Auth: tok.Auth(), PublicKey: tok.PublicKey()})
+		return err
+	}
+	var confirm *emailpolicy.ConfirmFirstError
+	if err := create(); !errors.As(err, &confirm) {
+		t.Fatalf("made a recipe: %v", err)
+	}
+	f.exec(`UPDATE paperboat.users SET made_by_company=NULL WHERE id=$1`, f.account)
+	if err := create(); err != nil {
+		t.Fatal(err)
 	}
 }
 
@@ -252,7 +272,7 @@ func TestRecipeLifecycle(t *testing.T) {
 	if _, err := f.device.Refresh(f.ctx, paired.Tokens.RefreshToken, strings.Repeat("ab", 32)); !errors.As(err, &device) || device.Code != "invalid_grant" {
 		t.Fatalf("refresh of a revoked recipe session: %v", err)
 	}
-	if _, err := f.service.List(f.ctx, f.account, f.personal); err != nil {
+	if _, _, err := f.service.List(f.ctx, f.account, f.personal, 200, 0); err != nil {
 		t.Fatal(err)
 	}
 }
@@ -288,6 +308,17 @@ func TestRecipeVaults(t *testing.T) {
 		t.Fatal(err)
 	}
 	moved()
+	var changes int
+	if err := f.service.db.SQL().QueryRowContext(f.ctx, `SELECT count(*) FROM paperboat.audit_events WHERE event_type='vault.values_changed'
+ AND activity_workspace_id='personal:'||$1 AND activity_target_name='canary-env'`, f.account).Scan(&changes); err != nil || changes != 2 {
+		t.Fatalf("vault changes in the activity log: %d %v", changes, err)
+	}
+	// The recipe and the vault are the person's: each event of theirs is in that log, and there only.
+	var logged, elsewhere int
+	if err := f.service.db.SQL().QueryRowContext(f.ctx, `SELECT count(DISTINCT resource_type),count(*) FILTER (WHERE activity_workspace_id IS DISTINCT FROM 'personal:'||$1)
+ FROM paperboat.audit_events WHERE actor_user_id=$1 AND resource_type IN ('recipe','environment_vault')`, f.account).Scan(&logged, &elsewhere); err != nil || logged != 2 || elsewhere != 0 {
+		t.Fatalf("kinds logged %d, events outside the person's log %d (%v)", logged, elsewhere, err)
+	}
 	// The machine reads the vault with nobody online.
 	state, err := f.service.MachineRecipe(f.ctx, created.ID, "")
 	if err != nil || len(state.Vaults) != 1 || string(state.Vaults[0].Envelope) != "values-1b" || string(state.Vaults[0].Wrapped) != "recipe-wrap" {
@@ -416,10 +447,10 @@ func TestTeamRecipesAreForWhoReadsThePolicy(t *testing.T) {
 	if _, err := f.service.Create(f.ctx, f.account, ws, Input{Name: "ci", Source: "{}", TokenID: tok.ID, Auth: tok.Auth(), PublicKey: tok.PublicKey()}); err != nil {
 		t.Fatal(err)
 	}
-	if all, err := f.service.List(f.ctx, f.account, ws); err != nil || len(all) != 1 {
+	if all, _, err := f.service.List(f.ctx, f.account, ws, 200, 0); err != nil || len(all) != 1 {
 		t.Fatalf("the owner lists %d %v", len(all), err)
 	}
-	if own, err := f.service.List(f.ctx, plain, ws); err != nil || len(own) != 0 {
+	if own, _, err := f.service.List(f.ctx, plain, ws, 200, 0); err != nil || len(own) != 0 {
 		t.Fatalf("a member lists %d recipes %v", len(own), err)
 	}
 	if _, _, err := f.service.Get(f.ctx, plain, ws, "ci"); !errors.Is(err, ErrNotFound) {

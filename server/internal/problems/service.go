@@ -18,6 +18,8 @@ import (
 	"github.com/pinksaucepasta/paperboat/server/internal/controlplane"
 	"github.com/pinksaucepasta/paperboat/server/internal/db"
 	"github.com/pinksaucepasta/paperboat/server/internal/operatorreporting"
+	"github.com/pinksaucepasta/paperboat/server/internal/ownstorage"
+	"github.com/pinksaucepasta/paperboat/server/internal/transactionalmail"
 	"github.com/pinksaucepasta/paperboat/shared/installation"
 )
 
@@ -34,9 +36,8 @@ var (
 type Service struct {
 	Store *db.DB
 	Audit *audit.Writer
-	// Mail and MailPassword are the server's mail server: problems are mailed through it, and a watcher is given it.
-	Mail         config.TransactionalMail
-	MailPassword string
+	// Mail is the look and the links of the mails about problems.
+	Mail config.TransactionalMail
 	// Counts is the server's stuck work (operator.Service.StatusCounts).
 	Counts func(context.Context) (map[string]int64, error)
 	// Managed are the machines Paperboat runs nodes on (controlplane ListStatusMachines).
@@ -45,12 +46,15 @@ type Service struct {
 	Tracker func(context.Context, string) ([]operatorreporting.Issue, error)
 	// ConsoleOrigin is looked at from outside when the console's machine goes silent.
 	ConsoleOrigin string
-	// StorageEndpoint is the file storage; empty when the server has none.
-	StorageEndpoint string
+	Files         *ownstorage.Storage
 	// DatabaseDSN is only read for the database's address, never shown.
 	DatabaseDSN string
-	HTTP        *http.Client
-	Now         func() time.Time
+	// Plans: this server sells plans, so it must have a privacy policy.
+	Plans bool
+	// Version is the release this server runs, compared with pbh's latest available release when automatic updates are off.
+	Version string
+	HTTP    *http.Client
+	Now     func() time.Time
 }
 
 func (s *Service) now() time.Time {
@@ -107,13 +111,17 @@ func (s *Service) Report(ctx context.Context, req *http.Request, body []byte) (i
 	}
 	if slices.Contains(parts, string(installation.Watcher)) {
 		answer.Watch = &installation.Watch{} // empty says there is no mail server, and the watcher says so
-		if s.Mail.Enabled() {
+		server, err := transactionalmail.ReadServer(ctx, s.Store)
+		if err != nil && !errors.Is(err, transactionalmail.ErrPasswordLost) { // lost: nothing the watcher could send with
+			return answer, fmt.Errorf("read the mail server: %w", err)
+		}
+		if server != nil {
 			to, err := s.recipients(ctx)
 			if err != nil {
 				return answer, err
 			}
-			answer.Watch = &installation.Watch{To: to, Mail: installation.WatchMail{Host: s.Mail.SMTPHost, Port: s.Mail.SMTPPort, Username: s.Mail.SMTPUsername,
-				Password: s.MailPassword, IdempotencyHeader: s.Mail.SMTPIdempotencyHeader, From: s.Mail.From}}
+			answer.Watch = &installation.Watch{To: to, Mail: installation.WatchMail{Host: server.Host, Port: server.Port, Username: server.Username,
+				Password: server.Password, IdempotencyHeader: s.Mail.SMTPIdempotencyHeader, From: server.Sender}}
 		}
 	}
 	return answer, nil

@@ -1,11 +1,14 @@
 "use client"
 
 import { useMutation, useQueryClient } from "@tanstack/react-query"
+import Link from "next/link"
+import { Button } from "@/components/button"
 import { ErrorBlock } from "@/components/error-block"
 import { errorToastOf } from "@/components/error-reference"
 import { OneLine } from "@/components/one-line"
-import { Panel } from "@/components/page"
+import { NeedsAttention, Panel } from "@/components/page"
 import { ActionMenu } from "@/components/row-menu"
+import { StatusDot, WithDot } from "@/components/status-dot"
 import { Time } from "@/components/time"
 import { Skeleton } from "@/components/ui/skeleton"
 import { ApiError, operatorAction, useApiQuery, type Data, type Schemas } from "@/lib/api"
@@ -26,12 +29,26 @@ export function InstallationProblems() {
   const data = query.data
   return (
     <>
+      <NeedsAttention
+        items={[
+          data !== undefined &&
+            !data.mail && {
+              key: "mail",
+              title: "You get no mail about problems",
+              detail: "No mail server is set, so they show only in this panel.",
+              action: (
+                <Button size="lg" variant="outline" nativeButton={false} render={<Link href="/settings?tab=server" />}>
+                  Set mail server
+                </Button>
+              ),
+            },
+        ]}
+      />
       <Panel title="This installation">
         {query.isError && !data ? (
           <ErrorBlock what="the problems" error={query.error} retry={() => query.refetch()} />
         ) : (
           <>
-            {data && !data.mail && <p className="text-sm text-muted-foreground">Mail is off, so nobody is told.</p>}
             <ul className="border-t border-divider" data-installation-problems={data?.open.length}>
               {!data && (
                 <li className={row}>
@@ -42,7 +59,11 @@ export function InstallationProblems() {
                 <Open key={problem.problem_id} problem={problem} />
               ))}
               {data?.open.length === 0 && (
-                <li className={cn(row, "text-muted-foreground")}>Nothing is wrong right now.</li>
+                <li className={row}>
+                  <WithDot capitals before dot={<StatusDot online />}>
+                    <span className="text-muted-foreground">Nothing is wrong right now.</span>
+                  </WithDot>
+                </li>
               )}
             </ul>
           </>

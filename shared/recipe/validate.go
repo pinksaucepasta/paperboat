@@ -4,7 +4,10 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"maps"
 	"math"
+	"net"
+	pathpkg "path"
 	"slices"
 	"sort"
 	"strconv"
@@ -12,33 +15,49 @@ import (
 	"time"
 
 	"github.com/pinksaucepasta/paperboat/shared/clientcaps"
-
+	"github.com/pinksaucepasta/paperboat/shared/configsync"
+	"github.com/pinksaucepasta/paperboat/shared/connectorprotocol"
+	"github.com/pinksaucepasta/paperboat/shared/jsonfile"
+	"github.com/pinksaucepasta/paperboat/shared/lazyre"
 	"github.com/pinksaucepasta/paperboat/shared/machineservices"
 	"github.com/pinksaucepasta/paperboat/shared/policy"
+	"github.com/pinksaucepasta/paperboat/shared/viewerallow"
 )
 
 var (
-	topKeys     = []string{"$schema", "tags", "reach", "expires", "max_machines", "remove_after_offline", "machine_lifetime", "env", "config", "tunnel", "services", "exit_node"}
+	topKeys     = []string{"$schema", "tags", "reach", "expires", "max_machines", "remove_after_offline", "machine_lifetime", "env", "config", "tunnels", "services", "exit_node"}
 	reachKeys   = []string{"dst", "allow", "ports"}
 	envKeys     = []string{"vaults", "shell"}
-	configKeys  = []string{"repository"}
-	tunnelKeys  = []string{"name", "port", "from", "private", "team", "ttl", "domain", "host_header"}
+	configKeys  = []string{"repository", "on_conflict"}
+	tunnelKeys  = []string{"name", "target", "access", "allow", "subdomain", "ttl", "domain", "host_header"}
 	serviceKeys = []string{"target", "name", "ports"}
 )
+
+// accessModes are who can open a tunnel, in the words of the policy's default_access.
+var accessModes = []string{policy.AccessPublic, policy.AccessTeam, policy.AccessPrivate}
+
+// tunnelInstead is what to write for a key somebody would guess from pb tunnel create's flags.
+var tunnelInstead = map[string]string{
+	"port": `"target": "3000"`, "from": `"target": "http://localhost:3000"`,
+	"private": `"access": "private"`, "team": `"access": "team"`, "public": `"access": "public"`,
+}
+
+// subdomainPattern is the shape the server asks of an address name (tunnelv1.validateSubdomain).
+var subdomainPattern = lazyre.New(`^[a-z0-9][a-z0-9-]{1,61}[a-z0-9]$`)
 
 // MaxServices bounds a recipe's services block.
 const MaxServices = 16
 
 type checker struct {
 	file string
-	loc  *locator
+	loc  *jsonfile.Locator
 	errs Errors
 }
 
 // at records an error at path; onValue points at the value instead of the key.
 func (c *checker) at(path []string, onValue bool, format string, args ...any) {
 	e := &Error{File: c.file, Path: "/" + strings.Join(path, "/"), Message: fmt.Sprintf(format, args...)}
-	line, keyCol, valueCol := c.loc.key(path)
+	line, keyCol, valueCol := c.loc.Key(path)
 	e.Line, e.Col = line, keyCol
 	if onValue && valueCol > 0 {
 		e.Col = valueCol
@@ -46,12 +65,12 @@ func (c *checker) at(path []string, onValue bool, format string, args ...any) {
 	c.errs = append(c.errs, e)
 }
 
-func validate(file string, raw map[string]any, loc *locator) (Recipe, error) {
+func validate(file string, raw map[string]any, loc *jsonfile.Locator) (Recipe, error) {
 	c := &checker{file: file, loc: loc}
 	r := Recipe{Expires: "90d"}
-	for _, d := range loc.duplicate {
-		line, col := loc.lineCol(d.offset)
-		c.errs = append(c.errs, &Error{File: file, Line: line, Col: col, Path: "/" + strings.Join(d.path, "/"), Message: fmt.Sprintf("%q appears more than once.", d.path[len(d.path)-1])})
+	for _, d := range loc.Duplicates {
+		line, col := loc.LineCol(d.Offset)
+		c.errs = append(c.errs, &Error{File: file, Line: line, Col: col, Path: "/" + strings.Join(d.Path, "/"), Message: fmt.Sprintf("%q appears more than once.", d.Path[len(d.Path)-1])})
 	}
 	c.unknown(nil, raw, topKeys)
 	if v, ok := raw["$schema"]; ok {
@@ -99,10 +118,18 @@ func validate(file string, raw map[string]any, loc *locator) (Recipe, error) {
 		if repo == "" {
 			c.at([]string{"config"}, false, "\"config\" needs \"repository\", like \"repository\": \"dotfiles\"")
 		}
-		r.Config = &Config{Repository: repo}
+		r.Config = &Config{Repository: repo, OnConflict: c.str(t, []string{"config"}, "on_conflict")}
+		if r.Config.OnConflict != "" && !configsync.ConflictRule(r.Config.OnConflict).Valid() {
+			c.at([]string{"config", "on_conflict"}, true, "on_conflict is \"ask\" or \"repository_wins\", not %q.", r.Config.OnConflict)
+		}
 	}
-	for i, t := range c.objects(raw, "tunnel", clientcaps.Current().RecipeTunnels) {
-		r.Tunnel = append(r.Tunnel, c.tunnel([]string{"tunnel", strconv.Itoa(i)}, t))
+	for i, t := range c.objects(raw, "tunnels", clientcaps.Current().RecipeTunnels) {
+		path := []string{"tunnels", strconv.Itoa(i)}
+		tunnel := c.tunnel(path, t)
+		if slices.ContainsFunc(r.Tunnels, func(other Tunnel) bool { return other.Key() == tunnel.Key() }) {
+			c.at(path, false, "this tunnel is in the list twice; keep one, with everyone who may open it in its \"allow\".")
+		}
+		r.Tunnels = append(r.Tunnels, tunnel)
 	}
 	names := map[string]bool{}
 	for i, t := range c.objects(raw, "services", MaxServices) {
@@ -142,7 +169,7 @@ func (c *checker) reach(path []string, t map[string]any) policy.ScopeEntry {
 		for _, a := range list {
 			if a != "*" && !slices.Contains(actions, a) {
 				hint := ""
-				if s := Suggest(a, actions); s != "" {
+				if s := jsonfile.Suggest(a, actions); s != "" {
 					hint = fmt.Sprintf(" Did you mean %q?", s)
 				}
 				c.at(append(path, key), true, "allow has unknown action %q.%s Actions: pb policy schema", a, hint)
@@ -175,22 +202,77 @@ func validPorts(ports []policy.PortRange) bool {
 }
 
 func (c *checker) tunnel(path []string, t map[string]any) Tunnel {
-	c.unknown(path, t, tunnelKeys)
+	c.unknown(path, t, append(slices.Clone(tunnelKeys), slices.Collect(maps.Keys(tunnelInstead))...))
+	for _, key := range slices.Sorted(maps.Keys(tunnelInstead)) {
+		if _, ok := t[key]; ok {
+			c.at(append(path, key), false, "unknown key %q. Write %s.", key, tunnelInstead[key])
+		}
+	}
 	var x Tunnel
 	x.Name = c.str(t, path, "name")
 	if x.Name != "" && !ValidName(x.Name) {
 		c.at(append(path, "name"), true, "a tunnel name is lowercase letters, digits and -, up to 63 characters.")
 	}
-	_, hasPort := t["port"]
-	_, hasFrom := t["from"]
-	if hasPort == hasFrom {
-		c.at(path, false, "a tunnel needs \"port\" or \"from\", not both.")
+	x.Target, x.Access = c.str(t, path, "target"), c.str(t, path, "access")
+	switch _, ok := t["target"]; {
+	case !ok:
+		c.at(path, false, "a tunnel needs \"target\": a port, a host and port, or an address, like \"target\": \"3000\".")
+	case x.Target != "" && !validTunnelTarget(x.Target):
+		c.at(append(path, "target"), true, "target is a port (3000), a host and port (192.168.1.10:8080) or an address with its port (http, https, h2c, tcp, udp or unix, like https://localhost:8443), without a path.")
 	}
-	x.Port, x.From = c.port(t, path, "port"), c.str(t, path, "from")
-	x.Private, x.Team = c.boolean(t, path, "private"), c.boolean(t, path, "team")
+	if x.Access != "" && !slices.Contains(accessModes, x.Access) {
+		c.at(append(path, "access"), true, "access is \"public\" (anyone with the link), \"team\" or \"private\", not %q.", x.Access)
+	}
+	c.people(path, t, &x)
+	x.Subdomain = c.str(t, path, "subdomain")
+	switch {
+	case x.Subdomain == "":
+	case !subdomainPattern.MatchString(x.Subdomain):
+		c.at(append(path, "subdomain"), true, "a subdomain is 3 to 63 lowercase letters, digits and -, not starting or ending with -.")
+	case !x.Web():
+		c.at(append(path, "subdomain"), false, "subdomain is for a web tunnel; a TCP or UDP tunnel is at its region's address and port.")
+	}
 	x.Domain, x.HostHeader = c.str(t, path, "domain"), c.str(t, path, "host_header")
 	x.TTL, _ = c.duration(t, path, "ttl", `"2h" or "7d" (1m to 365d)`, time.Minute, MaxLifetime)
 	return x
+}
+
+// people reads who else may open a private web tunnel. A list makes the tunnel private, as pb tunnel create --allow does.
+func (c *checker) people(path []string, t map[string]any, x *Tunnel) {
+	list, ok := c.strings(t, path, "allow")
+	if !ok {
+		return
+	}
+	var err error
+	at := append(slices.Clone(path), "allow")
+	switch x.Allow, err = viewerallow.Canonical(list); {
+	case err != nil:
+		c.at(at, true, "allow is a list of email addresses and *@domain entries: %s.", strings.TrimPrefix(err.Error(), viewerallow.ErrInvalid.Error()+": "))
+	case !x.Web():
+		c.at(at, false, "allow is for a web tunnel; nobody signs in at a TCP or UDP tunnel.")
+	case x.Access != "" && x.Access != policy.AccessPrivate:
+		c.at(at, false, "allow names the people of a private tunnel: write \"access\": \"private\", or leave access out.")
+	}
+	x.Access = policy.AccessPrivate
+}
+
+// validTunnelTarget is what pb tunnel create accepts: a port, or an address with its port; host:port alone is http.
+func validTunnelTarget(target string) bool {
+	port, origin := Tunnel{Target: target}.Origin()
+	if origin == "" {
+		return port >= 1 && port <= 65535 && strconv.Itoa(port) == target
+	}
+	scheme, address, _ := strings.Cut(origin, "://")
+	switch scheme {
+	case "unix":
+		return strings.HasPrefix(address, "/") && pathpkg.Clean(address) == address && strings.TrimSpace(address) == address && !strings.ContainsAny(address, "\x00\r\n\t@?#")
+	case "http", "https", "h2c", "tcp", "udp":
+	default:
+		return false
+	}
+	host, portText, err := net.SplitHostPort(address)
+	n, portErr := strconv.Atoi(portText)
+	return err == nil && portErr == nil && n >= 1 && n <= 65535 && strconv.Itoa(n) == portText && connectorprotocol.ValidOriginHostName(host)
 }
 
 // service checks one services entry with the same rules as pb service publish and stores it canonical, with the
@@ -214,7 +296,7 @@ func (c *checker) service(path []string, t map[string]any) Service {
 	if kind != machineservices.KindPort {
 		x.Target = target
 		if x.Ports, err = machineservices.CanonicalPorts(x.Ports); err != nil {
-			c.at(append(path, "ports"), true, "ports are ports and ranges like \"22,80,8000-8100,53/udp\" (at most 32 ranges and 1024 ports); there is no \"all\".")
+			c.at(append(path, "ports"), true, "ports are ports and ranges like \"22,80,8000-8100,53/udp\" (at most 128 ranges and 1024 ports); there is no \"all\".")
 		}
 	} else if x.Ports != "" {
 		c.at(append(path, "ports"), true, "ports apply to a LAN host or range; a port service has no ports.")
@@ -243,7 +325,7 @@ func (c *checker) unknown(path []string, t map[string]any, known []string) {
 			continue
 		}
 		hint := ""
-		if s := Suggest(k, known); s != "" {
+		if s := jsonfile.Suggest(k, known); s != "" {
 			hint = fmt.Sprintf(" Did you mean %q?", s)
 		}
 		c.at(append(slices.Clone(path), k), false, "unknown key %q.%s", k, hint)
@@ -353,18 +435,6 @@ func (c *checker) boolean(t map[string]any, path []string, key string) bool {
 	return b
 }
 
-func (c *checker) port(t map[string]any, path []string, key string) int {
-	v, ok := t[key]
-	if !ok {
-		return 0
-	}
-	n, isInt := integer(v)
-	if !isInt || n < 1 || n > 65535 {
-		c.at(append(slices.Clone(path), key), true, "%s must be a port number from 1 to 65535, like \"%s\": 3000.", key, key)
-	}
-	return int(n)
-}
-
 // duration checks an optional duration in [min, max]; ok is false when it is absent or invalid.
 func (c *checker) duration(t map[string]any, path []string, key, example string, min, max time.Duration) (string, bool) {
 	v, present := t[key]
@@ -390,43 +460,4 @@ func integer(v any) (int64, bool) {
 	}
 	i, err := n.Int64()
 	return i, err == nil
-}
-
-// Suggest returns the candidate closest to s, or "" when none is close: a small edit distance,
-// or one name containing the other ("ssh" → "managed_ssh").
-func Suggest(s string, candidates []string) string {
-	best, bestDistance := "", math.MaxInt
-	for _, c := range candidates {
-		d := distance(s, c)
-		if len(s) >= 3 && (strings.Contains(c, s) || strings.Contains(s, c)) {
-			d = min(d, 1)
-		}
-		if d < bestDistance {
-			best, bestDistance = c, d
-		}
-	}
-	if bestDistance <= max(2, len(s)/3) {
-		return best
-	}
-	return ""
-}
-
-func distance(a, b string) int {
-	prev := make([]int, len(b)+1)
-	for j := range prev {
-		prev[j] = j
-	}
-	for i := 1; i <= len(a); i++ {
-		cur := make([]int, len(b)+1)
-		cur[0] = i
-		for j := 1; j <= len(b); j++ {
-			cost := 1
-			if a[i-1] == b[j-1] {
-				cost = 0
-			}
-			cur[j] = min(prev[j]+1, cur[j-1]+1, prev[j-1]+cost)
-		}
-		prev = cur
-	}
-	return prev[len(b)]
 }

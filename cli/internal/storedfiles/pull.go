@@ -202,6 +202,9 @@ func download(ctx context.Context, client *http.Client, authority teambucket.Aut
 		return nil, errors.New("download stored file: the bucket did not answer; retry when it is reachable")
 	}
 	defer response.Body.Close()
+	if response.StatusCode == http.StatusNotFound {
+		return nil, errors.New("download stored file: it was not found in the storage")
+	}
 	if response.StatusCode != http.StatusOK {
 		return nil, fmt.Errorf("download stored file: the bucket answered %d", response.StatusCode)
 	}

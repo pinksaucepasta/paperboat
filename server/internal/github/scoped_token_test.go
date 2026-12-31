@@ -191,7 +191,9 @@ func (m *fixedScoper) ScopeRepositoryToken(_ context.Context, userToken, owner, 
 }
 
 func TestIssueUserRepositoryAccessWithoutScoperRefuses(t *testing.T) {
-	service := NewService(nil, nil, &FakeClient{}, config.Config{})
+	cfg := config.Config{}
+	cfg.GitHub.AppID = "1"
+	service := NewService(nil, nil, &FakeClient{}, cfg)
 	if _, err := service.IssueUserRepositoryAccess(context.Background(), "usr", "1", "4242", "read"); !errors.Is(err, ErrRepositoryAccessUnavailable) {
 		t.Fatalf("err = %v, want ErrRepositoryAccessUnavailable (user token must never be leased)", err)
 	}
@@ -332,6 +334,10 @@ func TestOwnerReconnectWakesItsConfigMachines(t *testing.T) {
 		return value
 	}
 	owner := "usr_wake_owner" + suffix
+	// Another repository of theirs has the GitHub one's name already.
+	if _, err := store.SQL().ExecContext(ctx, `INSERT INTO paperboat.control_config_repositories (id,owner_user_id,provider,external_ref,display_name,credential_capability) VALUES ($1,$2,'git','/srv/config.git',$3,'machine_repository')`, "cfgrepo_named_"+suffix, owner, "Wake-"+suffix+"/config"); err != nil {
+		t.Fatal(err)
+	}
 	cfg := config.Config{}
 	cfg.Secrets.EncryptionKey = "wake-test-encryption-key"
 	cfg.GitHub.OAuthScopes = []string{"repo"}
@@ -357,5 +363,9 @@ func TestOwnerReconnectWakesItsConfigMachines(t *testing.T) {
 		if generation(machines["owner"]) != ownerBefore+1 || generation(machines["other"]) != otherBefore {
 			t.Fatalf("%s: config generations owner %d->%d other %d->%d", step.name, ownerBefore, generation(machines["owner"]), otherBefore, generation(machines["other"]))
 		}
+	}
+	var name string
+	if err := store.SQL().QueryRowContext(ctx, `SELECT display_name FROM paperboat.control_config_repositories WHERE owner_user_id=$1 AND external_ref=$2`, owner, "wake-repo-"+suffix).Scan(&name); err != nil || name != "wake-"+suffix+"/config-2" {
+		t.Fatalf("a GitHub repository with the name of another: %q %v", name, err)
 	}
 }

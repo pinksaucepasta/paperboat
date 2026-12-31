@@ -11,12 +11,14 @@ import (
 	"fmt"
 	"os"
 	"path/filepath"
+	"slices"
 	"sync"
 	"time"
 
 	"github.com/google/uuid"
 	"github.com/pinksaucepasta/paperboat/cli/internal/atomicfile"
 	wire "github.com/pinksaucepasta/paperboat/shared/offlineaudit"
+	"github.com/pinksaucepasta/paperboat/shared/recording"
 	"github.com/pinksaucepasta/paperboat/shared/serverclock"
 )
 
@@ -154,6 +156,15 @@ func (q *Queue) HasOperation(operationID string) bool {
 		}
 	}
 	return false
+}
+
+// hasRecordingChange reports whether a recording's start or stop is queued.
+func (q *Queue) hasRecordingChange() bool {
+	q.mu.Lock()
+	defer q.mu.Unlock()
+	return slices.ContainsFunc(q.events, func(event Event) bool {
+		return event.Kind == recording.KindStarted || event.Kind == recording.KindStopped
+	})
 }
 
 func (q *Queue) Len() int {

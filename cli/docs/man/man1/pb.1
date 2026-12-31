@@ -19,21 +19,26 @@ pb COMMAND --help explains a command; add --json for a structured version.
 Shortcuts and command defaults come from your settings (pb config); flags you type always win and
 --no-customization ignores them.
 
+.PP
+Exit status is 0 on success, 1 when a command fails, 2 for wrong use and 130 when cancelled.
+pb exec and the ssh tools return the remote command's exit status instead; pb doctor and pb wait
+have their own statuses, named in their help.
+
 
 .SH OPTIONS
 \fB--config\fP=""
 	path to the CLI config file
 
 .PP
-\fB--debug\fP[=false]
+\fB--debug\fP
 	show the pb versions used by this terminal session
 
 .PP
-\fB-h\fP, \fB--help\fP[=false]
+\fB-h\fP, \fB--help\fP
 	help for pb
 
 .PP
-\fB--json\fP[=false]
+\fB--json\fP
 	print machine-readable JSON
 
 .PP
@@ -41,11 +46,11 @@ Shortcuts and command defaults come from your settings (pb config); flags you ty
 	name for the fresh terminal session
 
 .PP
-\fB--no-customization\fP[=false]
+\fB--no-customization\fP
 	ignore local shortcuts, command defaults, and TUI preferences
 
 .PP
-\fB--record\fP[=false]
+\fB--record\fP
 	record this terminal, or do not open it
 
 .PP
@@ -69,7 +74,7 @@ Shortcuts and command defaults come from your settings (pb config); flags you ty
 	status bar theme: terminal, dark, light, or mono
 
 .PP
-\fB-v\fP, \fB--version\fP[=false]
+\fB-v\fP, \fB--version\fP
 	version for pb
 
 .PP

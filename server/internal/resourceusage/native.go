@@ -101,7 +101,7 @@ func (s *Service) RecordNative(ctx context.Context, machine string, generation i
 			return err
 		}
 		records, recorded := &pgx.Batch{}, []int{}
-		nodes := map[[2]string][2]string{}
+		nodes := map[[3]string][2]string{}
 		for index := range batch.Reports {
 			r, a := batch.Reports[index], &authorities[index]
 			if !a.allowed {
@@ -120,12 +120,13 @@ func (s *Service) RecordNative(ctx context.Context, machine string, generation i
 				hosting = "unknown"
 			}
 			if (r.Mode == "relay" || r.Mode == "edge") && r.NodeID != "" {
-				node, known := nodes[[2]string{r.Mode, r.NodeID}]
+				at := [3]string{r.Mode, r.NodeID, a.workspace} // each workspace has its own name for a node
+				node, known := nodes[at]
 				if !known {
-					if node, err = nativeNode(ctx, tx, machine, generation, r); err != nil {
+					if node, err = nativeNode(ctx, tx, machine, generation, a.workspace, r); err != nil {
 						return err
 					}
-					nodes[[2]string{r.Mode, r.NodeID}] = node
+					nodes[at] = node
 				}
 				hosting, nodeName = node[0], node[1]
 			}
@@ -183,6 +184,7 @@ func (s *Service) RecordNative(ctx context.Context, machine string, generation i
 			receipt.Accepted++
 			if feature := usageFeatures[r.Consumer]; feature != "" && a.actor.Valid {
 				s.Analytics.CaptureDaily(posthogcapture.Event{Name: "feature_used", Distinct: a.actor.String, Props: map[string]string{"feature": feature}})
+				s.Uses.Mark(a.actor.String, feature)
 			}
 		}
 		slices.Sort(receipt.RejectedIndices)
@@ -244,13 +246,14 @@ func nativeAuthorities(ctx context.Context, tx *db.Tx, machine string, generatio
 	return authorities, results.Close()
 }
 
-// nativeNode is the hosting and name of the relay or edge a report names. A machine can observe bytes but cannot disclose an
+// nativeNode is the hosting of the relay or edge a report names, and what workspace calls it (else the machine's account does). A machine can observe bytes but cannot disclose an
 // arbitrary private operator's identity by naming its node. Scope visibility deliberately survives node retirement and session
 // revocation; current placement/readiness is not historical reporting authority.
-func nativeNode(ctx context.Context, tx *db.Tx, machine string, generation int64, r NativeReport) (node [2]string, err error) {
-	err = tx.QueryRow(ctx, `SELECT CASE WHEN i.scope_kind IN ('account','team') THEN 'self_hosted' ELSE 'managed' END,coalesce(i.name,n.id)
+func nativeNode(ctx context.Context, tx *db.Tx, machine string, generation int64, workspace string, r NativeReport) (node [2]string, err error) {
+	err = tx.QueryRow(ctx, `SELECT CASE WHEN i.scope_kind IN ('account','team') THEN 'self_hosted' ELSE 'managed' END,coalesce(paperboat.node_name_v1(n.id,CASE WHEN $5::text LIKE 'team:%' THEN 'team' ELSE 'account' END,split_part($5::text,':',2)),
+  paperboat.node_name_v1(n.id,'account',(SELECT user_id FROM user_machines WHERE id=$2 AND installation_generation=$3)),n.id)
  FROM control_tunnel_nodes n LEFT JOIN selfhost_installations i ON i.node_id=n.id
- WHERE n.id=$1 AND (i.id IS NULL OR i.scope_kind='global' OR $4='edge' OR EXISTS(SELECT 1 FROM paperboat.selfhost_node_scopes u WHERE u.installation_id=i.id AND paperboat.selfhost_scope_visible(u.scope_kind,u.scope_id,(SELECT user_id FROM user_machines WHERE id=$2 AND installation_generation=$3))))`, r.NodeID, machine, generation, r.Mode).Scan(&node[0], &node[1])
+ WHERE n.id=$1 AND (i.id IS NULL OR i.scope_kind='global' OR $4='edge' OR EXISTS(SELECT 1 FROM paperboat.selfhost_node_scopes u WHERE u.installation_id=i.id AND paperboat.selfhost_scope_visible(u.scope_kind,u.scope_id,(SELECT user_id FROM user_machines WHERE id=$2 AND installation_generation=$3))))`, r.NodeID, machine, generation, r.Mode, workspace).Scan(&node[0], &node[1])
 	if errors.Is(err, sql.ErrNoRows) {
 		return [2]string{"unknown", r.NodeID}, nil
 	}
@@ -284,17 +287,24 @@ func (s *Service) ResumeBrowserAttached(ctx context.Context, attachment, termina
 	return nil
 }
 
+// RecordBrowserFlow records a console channel whose bytes are not counted (a machine's file lists, its inspector, a
+// recording its owner plays), so the network log can say whose it was. It grants nothing and counts nothing.
+func (s *Service) RecordBrowserFlow(ctx context.Context, attachment, machine, node, actor string, expires time.Time) error {
+	_, err := s.Store.SQL().ExecContext(ctx, `INSERT INTO native_usage_authorities(access_session_id,machine_id,installation_generation,workspace_id,resource_kind,resource_id,resource_name,machine_name,capabilities,admitted_at,expires_at,retain_until,edge_node_id,actor_account_id) SELECT $1,m.id,m.installation_generation,coalesce('team:'||m.owner_team_id,'personal:'||m.user_id),'channel',m.id,m.alias,m.alias,ARRAY[]::text[],now(),$3::timestamptz,$3::timestamptz+interval '7 days',$4,nullif($5,'') FROM user_machines m WHERE m.id=$2 ON CONFLICT(access_session_id) DO NOTHING`, attachment, machine, expires, node, actor)
+	return err
+}
+
 // RecordBrowserChannel records an attachment without a terminal whose bytes count (the machine's Inbox, a shared recording),
 // so its edge is told when the workspace is past its allowance. It attributes no use the machine itself reports.
 func (s *Service) RecordBrowserChannel(ctx context.Context, attachment, machine, node, actor string, expires time.Time) error {
-	_, err := s.Store.SQL().ExecContext(ctx, `INSERT INTO native_usage_authorities(access_session_id,machine_id,installation_generation,workspace_id,resource_kind,resource_id,resource_name,machine_name,capabilities,admitted_at,expires_at,retain_until,edge_node_id,actor_account_id,attached_until) SELECT $1,m.id,m.installation_generation,coalesce('team:'||m.owner_team_id,'personal:'||m.user_id),'machine',m.id,m.alias,m.alias,ARRAY[]::text[],now(),$3::timestamptz,$3::timestamptz+interval '7 days',$4,coalesce(nullif($5,''),m.user_id),$3::timestamptz FROM user_machines m WHERE m.id=$2 ON CONFLICT(access_session_id) DO NOTHING`, attachment, machine, expires, node, actor)
+	_, err := s.Store.SQL().ExecContext(ctx, `INSERT INTO native_usage_authorities(access_session_id,machine_id,installation_generation,workspace_id,resource_kind,resource_id,resource_name,machine_name,capabilities,admitted_at,expires_at,retain_until,edge_node_id,actor_account_id,attached_until,guest_label) SELECT $1,m.id,m.installation_generation,coalesce('team:'||m.owner_team_id,'personal:'||m.user_id),'machine',m.id,m.alias,m.alias,ARRAY[]::text[],now(),$3::timestamptz,$3::timestamptz+interval '7 days',$4,coalesce(nullif($5,''),m.user_id),$3::timestamptz,CASE WHEN $5='' THEN 'Guest' END FROM user_machines m WHERE m.id=$2 ON CONFLICT(access_session_id) DO NOTHING`, attachment, machine, expires, node, actor)
 	return err
 }
 
 // RecordBrowserAdmission snapshots the exact issued browser attachment. A
 // revoked/deleted grant can still report earlier bytes but cannot grant access.
 func (s *Service) RecordBrowserAdmission(ctx context.Context, attachment, machine, terminal, node, actor string, expires time.Time) error {
-	result, err := s.Store.SQL().ExecContext(ctx, `INSERT INTO native_usage_authorities(access_session_id,machine_id,installation_generation,workspace_id,resource_kind,resource_id,resource_name,machine_name,capabilities,admitted_at,expires_at,retain_until,edge_node_id,actor_account_id,attached_until) SELECT $1,m.id,m.installation_generation,coalesce('team:'||t.owner_team_id,'personal:'||t.owner_account),'terminal',t.id,coalesce(t.name),m.alias,ARRAY['terminal'],now(),$4::timestamptz,$4::timestamptz+interval '7 days',$5,coalesce(nullif($6,''),t.owner_account),$4::timestamptz FROM user_machine_terminal_sessions t JOIN user_machines m ON m.id=t.user_machine_id WHERE t.id=$3 AND m.id=$2 ON CONFLICT(access_session_id) DO NOTHING`, attachment, machine, terminal, expires, node, actor)
+	result, err := s.Store.SQL().ExecContext(ctx, `INSERT INTO native_usage_authorities(access_session_id,machine_id,installation_generation,workspace_id,resource_kind,resource_id,resource_name,machine_name,capabilities,admitted_at,expires_at,retain_until,edge_node_id,actor_account_id,attached_until,guest_label) SELECT $1,m.id,m.installation_generation,coalesce('team:'||t.owner_team_id,'personal:'||t.owner_account),'terminal',t.id,coalesce(t.name),m.alias,ARRAY['terminal'],now(),$4::timestamptz,$4::timestamptz+interval '7 days',$5,coalesce(nullif($6,''),t.owner_account),$4::timestamptz,CASE WHEN $6='' THEN coalesce((SELECT nullif(g.display_name,'Guest')||' (guest)' FROM paperboat.browser_terminal_tickets k JOIN paperboat.terminal_guest_sessions g ON g.id=k.guest_session_id WHERE k.guest_session_id IS NOT NULL AND k.edge_attachment_id=$1 LIMIT 1),'Guest') END FROM user_machine_terminal_sessions t JOIN user_machines m ON m.id=t.user_machine_id WHERE t.id=$3 AND m.id=$2 ON CONFLICT(access_session_id) DO NOTHING`, attachment, machine, terminal, expires, node, actor)
 	if err != nil {
 		return err
 	}

@@ -11,6 +11,7 @@ cleanup() {
   trap - EXIT
   [ "$rc" = 0 ] || docker exec "$id-a" sh -c 'tail -n 20 /var/log/postgresql/*.log /var/log/pgbackrest/*.log' >&2 || true
   docker rm -f "$id-a" "$id-b" "$id-c" "$id-sftp" "$id-tls" "$id-plain" >/dev/null 2>&1 || true
+  [ ! -s "$work/tracker-name" ] || docker rm -f "$(cat "$work/tracker-name")" >/dev/null 2>&1 || true
   [ ! -s "$work/garage-name" ] || docker rm -f "$(cat "$work/garage-name")" >/dev/null 2>&1 || true
   docker network rm "$id" >/dev/null 2>&1 || true
   sudo rm -rf "$work"
@@ -80,6 +81,16 @@ before=$(started)
 on a pg_ctlcluster 17 paperboat stop
 [ "$(it a install)" = "$dsn" ] || fail "install over a stopped database"
 
+step "the error tracker's database"
+tracker=$(it a tracker "IT_DSN=$dsn")
+case $tracker in postgres://glitchtip:*@127.0.0.1:5432/glitchtip\?sslmode=disable) ;; *) fail "unexpected connection string of the tracker" ;; esac
+[ "$(it a tracker "IT_DSN=$dsn")" = "$tracker" ] || fail "the second time gave another connection string"
+[ "$(it a install)" = "$dsn" ] || fail "the tracker changed Paperboat's connection string"
+as() { on a psql -X -Atq "$1" -c "$2" 2>&1; }
+[ "$(as "$tracker" 'create table mine (id int); drop table mine; select 1')" = 1 ] || fail "the tracker cannot make tables"
+as "$(echo "$tracker" | sed 's,/glitchtip?,/paperboat?,')" 'select 1' | grep -q 'permission denied for database' || fail "the tracker opens Paperboat's database"
+as "$(echo "$dsn" | sed 's,/paperboat?,/glitchtip?,')" 'select 1' | grep -q 'permission denied for database' || fail "Paperboat opens the tracker's database"
+
 step "an existing database"
 db=postgres q 'create database empty owner paperboat'
 empty=$(echo "$dsn" | sed 's,/paperboat?,/empty?,')
@@ -101,11 +112,11 @@ sftp_place() { # STEP MACHINE [NAME=value ...]
   s=$1 m=$2
   shift 2
   it "$m" "$s" ${P}TYPE=sftp "${P}HOST=$sftp" ${P}USER=repo ${P}PRIVATE_KEY_FILE=/root/id "${P}HOST_KEY=$hostkey" \
-    ${P}PATH=/home/repo/boat PAPERBOAT_BACKUP_SCHEDULE=daily PAPERBOAT_BACKUP_ANY_SECOND=true "$@"
+    ${P}PATH=/home/repo/boat "$@"
 }
 [ "$(sftp_place test-place a)" = ok ] || fail "SFTP test"
-sftp_place set-backups a >/dev/null
-on a grep -q 'root pbh database backup auto' /etc/cron.d/paperboat-backup || fail "cron does not call pbh"
+sftp_place set-backups a >/dev/null # the server has not made its tables yet: the times everybody starts with
+on a grep -q '^0 1 \* \* \* root pbh database backup auto' /etc/cron.d/paperboat-backup || fail "cron does not call pbh"
 on a grep -q 'repo1-cipher-type=aes-256-cbc' /etc/pgbackrest/pgbackrest.conf || fail "not encrypted"
 [ "$(backups)" = 1 ] || fail "no first full backup"
 before=$(started)
@@ -113,6 +124,27 @@ sftp_place set-backups a >/dev/null
 [ "$(started)$(backups)" = "${before}1" ] || fail "nothing changed, yet something was done"
 [ "$(sftp_place test-place a)" = ok ] || fail "our own backups were called foreign"
 [ "$(sftp_place test-place c)" = foreign ] || fail "another Paperboat's backups were not refused"
+
+step "the times of the admin panel"
+[ "$(q 'show archive_timeout')" = 0 ] || fail "every change is saved, but nobody asked"
+q "create table paperboat.installation_settings (name text primary key, value jsonb)"
+plan() { # JSON: what an admin sets, and the check that cron runs every five minutes
+  q "insert into paperboat.installation_settings values ('backups', '$1') on conflict (name) do update set value = excluded.value"
+  on a pbh database check >"$work/out" 2>&1 || { cat "$work/out" >&2; fail "pbh database check"; }
+}
+runs() { on a grep -qF "$1 root pbh database backup auto" /etc/cron.d/paperboat-backup; }
+plan '{"schedule":"0 1 * * *","any_second":true,"keep_days":28}'
+if [ "$(q 'show archive_timeout')" != 1min ] || ! on a grep -q 'retention-full=28' /etc/pgbackrest/pgbackrest.conf; then fail "the times of the panel are not in use"; fi
+plan '{"schedule":"0 */6 * * *","any_second":true,"keep_days":28}'
+runs '0 */6 * * *' || fail "a changed schedule is not in use"
+plan '{"schedule":"* * * * * root x","any_second":true,"keep_days":28}' # nobody can set it, and it would be a command
+if ! runs '0 */6 * * *' || on a grep -q 'root x' /etc/cron.d/paperboat-backup; then fail "a wrong schedule changed something"; fi
+q "alter table paperboat.installation_settings rename to away" # nobody says anything: the last times stay
+on a pbh database check >/dev/null 2>&1 || true
+sftp_place set-backups a >/dev/null
+runs '0 */6 * * *' || fail "without an answer the last times are gone"
+q "alter table paperboat.away rename to installation_settings"
+plan '{"schedule":"0 1 * * *","any_second":true,"keep_days":28}'
 
 step "the scheduled steps"
 for s in "backup auto" verify restore-test check; do
@@ -179,7 +211,7 @@ s3_place() { # STEP [NAME=value ...]
   s=$1
   shift
   it a "$s" ${P}TYPE=s3 "${P}ENDPOINT=$gateway:3943" ${P}REGION=garage "${P}BUCKET=$(value BUCKET)" "${P}ACCESS_KEY=$(value ACCESS)" \
-    "${P}SECRET_KEY=$(value SECRET)" ${P}PATH_STYLE=true PAPERBOAT_BACKUP_SCHEDULE=daily PAPERBOAT_BACKUP_ANY_SECOND=true "$@"
+    "${P}SECRET_KEY=$(value SECRET)" ${P}PATH_STYLE=true "$@"
 }
 [ "$(s3_place test-place)" = ok ] || fail "S3 test"
 s3_place set-backups >/dev/null
@@ -200,6 +232,27 @@ it a set-backups >/dev/null
 [ "$(q 'show archive_mode')" = off ] || fail "archiving stayed on"
 on a test -d /mnt/nas/paperboat/backup/paperboat || fail "turning backups off deleted them"
 
+step "the database lets in the error tracker's machine, and nobody else"
+guest=$(it a install-guest "IT_LISTEN=$(address a)" "IT_FROM=$(address b)")
+case $guest in postgres://glitchtip:*@"$(address a)":5432/glitchtip\?sslmode=verify-full) ;; *) fail "unexpected connection string of the tracker's machine: $guest" ;; esac
+docker cp "$id-a:/root/ca.crt" "$work/db-ca.crt"
+for c in b c; do docker cp "$work/db-ca.crt" "$id-$c:/root/ca.crt"; done
+[ "$(it b check-existing "IT_DSN=$guest&sslrootcert=/root/ca.crt")" = ok ] || fail "the tracker's machine is refused: $(cat "$work/out")"
+it b check-existing "IT_DSN=$(echo "$guest" | sed s/verify-full/disable/)" | grep -q refused || fail "the tracker's machine connected without TLS"
+it c check-existing "IT_DSN=$guest&sslrootcert=/root/ca.crt" | grep -q refused || fail "another machine opened the tracker's database"
+it b check-existing "IT_DSN=$(echo "$dsn" | sed "s,127.0.0.1,$(address a),;s/sslmode=disable/sslmode=verify-full/")&sslrootcert=/root/ca.crt" | grep -q refused || fail "the tracker's machine opened Paperboat's database"
+[ "$(as "$dsn" 'select 1')" = 1 ] || fail "Paperboat lost its own way in"
+before=$(started)
+it a install-guest IT_LISTEN=192.0.2.200 "IT_FROM=$(address b)" >/dev/null # an address this machine has not: PostgreSQL still listens on 127.0.0.1
+[ "$(as "$dsn" 'select 1')" = 1 ] || fail "a wrong address stopped the database"
+on a sh -c 'echo "nonsense = 1" >/etc/postgresql/17/paperboat/conf.d/zz-broken.conf' # no start with any settings
+it a install-guest "IT_LISTEN=$(address a)" "IT_FROM=$(address b)" | grep -q refused || fail "a restart that failed was not said"
+on a grep -q 192.0.2.200 /etc/postgresql/17/paperboat/conf.d/paperboat.conf || fail "the settings from before are not back"
+on a rm /etc/postgresql/17/paperboat/conf.d/zz-broken.conf
+[ "$(it a install)" = "$dsn" ] || fail "closing it changed Paperboat's connection string"
+[ "$(started)" != "$before" ] || fail "nothing was closed"
+it b check-existing "IT_DSN=$guest&sslrootcert=/root/ca.crt" | grep -q refused || fail "the database is still open"
+
 step "the database for another machine"
 remote=$(it a install-for "IT_LISTEN=$(address a)" "IT_FROM=$(address b)")
 case $remote in *sslmode=verify-full*) ;; *) fail "not verify-full: $remote" ;; esac
@@ -209,6 +262,30 @@ for c in b c; do docker cp "$work/db-ca.crt" "$id-$c:/root/ca.crt"; done
 it b check-existing "IT_DSN=$(echo "$remote" | sed s/verify-full/disable/)" | grep -q refused || fail "connected without TLS"
 it b check-existing "IT_DSN=$remote" | grep -q refused || fail "connected without checking the certificate"
 it c check-existing "IT_DSN=$remote&sslrootcert=/root/ca.crt" | grep -q refused || fail "another address connected"
+
+step "GlitchTip as pbh runs it, over TLS in the database of another machine"
+remote=$(it a install-for "IT_LISTEN=$(address a)" "IT_FROM=$gateway") # it runs on this machine's network
+glitchtip() { # [NAME=value]
+  # shellcheck disable=SC2024 # the output file is ours, only the test needs root
+  sudo env PB_IT_TRACKER="$work/state-dir" "IT_DSN=$(it a tracker "IT_DSN=$remote")&sslrootcert=$work/db-ca.crt" "$@" \
+    "$work/storageit" -test.run '^TestTrackerIntegration$' -test.v >"$work/tracker" 2>&1 || {
+    cat "$work/tracker" >&2
+    docker ps -aq --filter ancestor="$(sed -n 's/.*trackerImage *= "\(.*\)"/\1/p' helper/internal/containers/tracker.go)" | xargs -r -n1 docker logs --tail 60 >&2
+    fail "GlitchTip"
+  }
+}
+glitchtip
+sed -n 's/^IT:NAME=//p' "$work/tracker" >"$work/tracker-name"
+[ "$(q 'show max_connections') $(q "select rolconnlimit from pg_roles where rolname = 'glitchtip'")" = "140 10" ] || fail "the tracker can take Paperboat's connections"
+[ "$(q 'show max_locks_per_transaction')" = 512 ] || fail "not enough locks for the tracker"
+docker stats --no-stream --format 'measured: GlitchTip uses {{.MemUsage}}' "$(cat "$work/tracker-name")"
+echo "measured: database $(db=glitchtip q 'select pg_size_pretty(pg_database_size(current_database()))'), connections $(q "select count(*) from pg_stat_activity where usename = 'glitchtip'"), Paperboat's shared memory $(q 'show shared_memory_size')"
+q "select 1 from pg_stat_activity where usename = 'glitchtip' having count(*) > 8" | grep -q 1 && fail "too many connections"
+db=glitchtip q "insert into projects_issueeventprojecthourlystatistic (project_id, organization_id, date, count) select id, organization_id, date_trunc('hour', now()), 5000 from projects_project where id = 5
+  on conflict (project_id, organization_id, date) do update set count = 5000"
+sudo cat "$work/state-dir/limits.sql" | docker exec -i "$id-a" runuser -u postgres -- psql -X -q -v ON_ERROR_STOP=1 -d glitchtip
+glitchtip IT_FULL=1
+docker rm -f "$(cat "$work/tracker-name")" >/dev/null
 
 step "a database of the owner without TLS"
 docker run -d --name "$id-plain" --network "$id" -e POSTGRES_PASSWORD=pw postgres:17 >/dev/null

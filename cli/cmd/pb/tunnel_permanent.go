@@ -49,6 +49,9 @@ func makeTunnelPermanent(ctx context.Context, command *cobra.Command, id, name s
 	if err != nil {
 		return api.TunnelMutation{}, err
 	}
+	if tunnel.Lease == nil && !tunnelEnded(tunnel) {
+		return api.TunnelMutation{}, localArgumentError("Tunnel " + tunnel.Name + " is permanent already.")
+	}
 	key, err := tunnelKey(ctx)
 	if err != nil {
 		return api.TunnelMutation{}, err

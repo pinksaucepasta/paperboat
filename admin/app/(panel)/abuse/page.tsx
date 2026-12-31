@@ -3,10 +3,20 @@
 import { Blocked } from "@/components/abuse/blocked"
 import { Reports } from "@/components/abuse/reports"
 import { Page, Tabbed } from "@/components/page"
-import { useApiQuery, type Data } from "@/lib/api"
+import { useApiQuery, useFeature, type Data } from "@/lib/api"
 import { useTab } from "@/lib/url-state"
 
 export default function AbusePage() {
+  return useFeature("own_accounts") ? (
+    <Page title="Blocked addresses">
+      <Blocked />
+    </Page>
+  ) : (
+    <Abuse />
+  )
+}
+
+function Abuse() {
   const [tab, setTab] = useTab(["reports", "blocked"])
   const open = useApiQuery<Data<"/v1/admin/abuse-reports">>(
     ["open-reports"],

@@ -30,6 +30,8 @@ const (
 	TerminalBrowserRoleOwner       TerminalBrowserRole = "owner"
 	TerminalBrowserRoleViewer      TerminalBrowserRole = "viewer"
 	TerminalBrowserRoleInteractive TerminalBrowserRole = "interactive"
+	// terminalPolicyNone is terminal_policy_role's answer for somebody the access policy keeps out.
+	terminalPolicyNone TerminalBrowserRole = "none"
 )
 
 // TerminalBrowserAccessPolicy is owner-managed browser access for one exact
@@ -42,6 +44,48 @@ type TerminalBrowserAccessPolicy struct {
 	InteractiveEmails []string  `json:"interactive_emails"`
 	Generation        uint64    `json:"generation"`
 	UpdatedAt         time.Time `json:"updated_at"`
+	// WorkspacePolicy is what the access policy decides of this terminal's sharing.
+	WorkspacePolicy TerminalWorkspacePolicy `json:"workspace_policy"`
+}
+
+// TerminalWorkspacePolicy is the access policy's part in sharing one terminal: whom it may be shared with
+// (terminal_sharing), and what terminal_watch and terminal_control rules make of the people it is shared with.
+type TerminalWorkspacePolicy struct {
+	Sharing string `json:"sharing"` // anyone, emails or off
+	// CanType are who types in it once its team may join, as a rule's src names them ("group:devs", "role:admin", "*").
+	CanType []string `json:"can_type"`
+	// Everyone is what rules for everybody leave people: viewer (only watch), none, or "" (no rule).
+	Everyone string `json:"everyone"`
+	// People are the allowed addresses rules leave less than that, each with viewer or none.
+	People map[string]string `json:"people"`
+}
+
+// terminalWorkspacePolicy reads it for the terminal's opener. '*' is an account nobody has: only rules for everybody match it.
+func (s *Service) terminalWorkspacePolicy(ctx context.Context, p TerminalBrowserAccessPolicy) (TerminalWorkspacePolicy, error) {
+	out := TerminalWorkspacePolicy{CanType: []string{}, People: map[string]string{}}
+	var people []string
+	err := s.db.Pool().QueryRow(ctx, `WITH terminal AS (SELECT s.id,s.owner_account,s.user_machine_id,coalesce(nullif($2,''),s.owner_team_id) team FROM user_machine_terminal_sessions s WHERE s.id=$1),
+ everyone AS (SELECT coalesce(terminal_policy_role('*',t.id,NULL),'') AS role FROM terminal t),
+ members AS (SELECT m.account_id,CASE WHEN o.owner_account=m.account_id THEN 'owner' ELSE m.role END AS role FROM terminal t JOIN teams o ON o.team_id=t.team JOIN team_members m ON m.team_id=o.team_id AND m.active AND m.account_id<>t.owner_account),
+ rules AS (SELECT DISTINCT w.id AS policy,r.subject_kind,r.subject_id FROM terminal t JOIN workspace_policies w ON w.team_id=t.team JOIN workspace_policy_rules r ON r.policy_id=w.id AND r.action='terminal_control' AND NOT r.deny
+  WHERE r.target_kind='all_machines' OR (r.target_kind='machine' AND r.target_id=t.user_machine_id)
+   OR (r.target_kind='tag' AND EXISTS(SELECT 1 FROM workspace_policy_tags tg WHERE tg.policy_id=w.id AND tg.tag=r.target_id AND tg.machine_id=t.user_machine_id)))
+SELECT terminal_sharing_mode(t.id,terminal_policy_teams(t.id)),e.role,
+ -- only rules that still give typing to somebody, whatever other rules deny
+ ARRAY(SELECT CASE r.subject_kind WHEN 'all' THEN '*' WHEN 'role' THEN 'role:'||r.subject_id WHEN 'account' THEN 'user:'||(SELECT u.primary_email FROM users u WHERE u.id=r.subject_id) ELSE r.subject_id END
+  FROM rules r WHERE e.role='' AND EXISTS(SELECT 1 FROM members m WHERE (r.subject_kind='all' OR (r.subject_kind='account' AND r.subject_id=m.account_id)
+   OR (r.subject_kind='role' AND (r.subject_id IN ('member',m.role) OR (r.subject_id='admin' AND m.role='owner')))
+   OR (r.subject_kind='group' AND EXISTS(SELECT 1 FROM workspace_policy_groups g WHERE g.policy_id=r.policy AND g.group_name=r.subject_id AND g.account_id=m.account_id)))
+   AND terminal_policy_role(m.account_id,t.id,t.team)='interactive') ORDER BY 1),
+ -- people who share a team with the opener: nobody learns here who has an account
+ ARRAY(SELECT x FROM unnest($3::text[]) a JOIN users u ON canonical_email_address(u.primary_email)=canonical_email_address(a) AND lower(u.primary_email)=a AND u.email_verified
+  CROSS JOIN LATERAL (SELECT terminal_policy_role(u.id,t.id,NULL) AS role) d CROSS JOIN LATERAL unnest(ARRAY[a,d.role]) WITH ORDINALITY o(x,n)
+  WHERE d.role IS NOT NULL AND d.role<>e.role AND EXISTS(SELECT 1 FROM team_members mine JOIN team_members theirs USING(team_id) WHERE mine.account_id=t.owner_account AND mine.active AND theirs.account_id=u.id AND theirs.active) ORDER BY a,n)
+FROM terminal t CROSS JOIN everyone e`, p.TerminalSessionID, p.TeamID, p.AllowedEmails).Scan(&out.Sharing, &out.Everyone, &out.CanType, &people)
+	for i := 0; i+1 < len(people); i += 2 {
+		out.People[people[i]] = people[i+1]
+	}
+	return out, err
 }
 
 type TerminalBrowserAccessPolicyMutation struct {
@@ -109,7 +153,8 @@ WHERE p.terminal_session_id=$1 AND s.owner_account=$2 AND s.deleted_at IS NULL
 	if policy.InteractiveEmails == nil {
 		policy.InteractiveEmails = []string{}
 	}
-	return policy, nil
+	policy.WorkspacePolicy, err = s.terminalWorkspacePolicy(ctx, policy)
+	return policy, err
 }
 
 func (s *Service) SetTerminalBrowserAccessPolicy(ctx context.Context, accountID, sessionID string, mutation TerminalBrowserAccessPolicyMutation) (TerminalBrowserAccessPolicy, error) {
@@ -149,6 +194,11 @@ func (s *Service) SetTerminalBrowserAccessPolicy(ctx context.Context, accountID,
 			}
 			if !associated {
 				return ErrTerminalSessionNotFound
+			}
+		}
+		if requested.Audience != "owner" {
+			if err = teams.CheckTerminalSharingTx(ctx, tx, sessionID, requested.TeamID, false); err != nil {
+				return err
 			}
 		}
 
@@ -196,7 +246,8 @@ WHERE terminal_session_id=$1 AND generation=$7`, sessionID, requested.Audience, 
 	if err != nil {
 		return TerminalBrowserAccessPolicy{}, err
 	}
-	return saved, nil
+	saved.WorkspacePolicy, err = s.terminalWorkspacePolicy(ctx, saved)
+	return saved, err
 }
 
 // ResolveTerminalBrowserRole is the account's current role on the terminal. Like a native connect it asks whether the
@@ -208,12 +259,14 @@ func (s *Service) ResolveTerminalBrowserRole(ctx context.Context, accountID, ses
 	var actorEmail, audience, desiredState, runtimeState string
 	var actorVerified, actorIsOwner, member, teamPaid, signedIn, ownerMember bool
 	var allowed, interactive []string
+	var decided TerminalBrowserRole // by the access policy; "" leaves it to the opener
 	err := s.db.Pool().QueryRow(ctx, `
 SELECT s.id,s.owner_account,m.user_id,coalesce(s.owner_team_id,'personal'),m.id,m.environment_id,s.desired_state,s.runtime_state,
        actor.primary_email,actor.email_verified,
        p.audience,coalesce(p.team_id,''),p.allowed_emails,p.interactive_emails,p.generation,
        (s.owner_account=actor.id),
-       coalesce(tm.active,false),coalesce(team_paid_entitled(p.team_id),false),coalesce(team_member_sso_ok(p.team_id,actor.id),false),coalesce(t.generation,0),coalesce(tm.membership_generation,0),coalesce(b.generation,0),coalesce(owner_member.active,false)
+       coalesce(tm.active,false),coalesce(team_paid_entitled(p.team_id),false),coalesce(team_member_sso_ok(p.team_id,actor.id),false),coalesce(t.generation,0),coalesce(tm.membership_generation,0),coalesce(b.generation,0),coalesce(owner_member.active,false),
+       CASE WHEN s.owner_account=actor.id THEN '' ELSE coalesce(terminal_policy_role(actor.id,s.id,CASE WHEN p.audience='team' THEN p.team_id END),'') END
 FROM user_machine_terminal_sessions s
 JOIN user_machines m ON m.id=s.user_machine_id AND m.deleted_at IS NULL AND m.revoked_at IS NULL
 JOIN users owner ON owner.id=s.owner_account AND owner.status='active'
@@ -226,7 +279,7 @@ LEFT JOIN team_resource_bindings b ON b.team_id=p.team_id AND b.resource_kind='t
 WHERE s.id=$1 AND s.deleted_at IS NULL AND machine_capability_allowed(s.owner_account,m.id,'terminal')`, sessionID, accountID).Scan(
 		&decision.SessionID, &decision.OwnerAccountID, &decision.MachineAccountID, &decision.WorkspaceID, &decision.MachineID, &decision.EnvironmentID, &desiredState, &runtimeState,
 		&actorEmail, &actorVerified, &audience, &decision.TeamID, &allowed, &interactive, &decision.PolicyGeneration,
-		&actorIsOwner, &member, &teamPaid, &signedIn, &decision.TeamGeneration, &decision.MembershipGeneration, &decision.BindingGeneration, &ownerMember)
+		&actorIsOwner, &member, &teamPaid, &signedIn, &decision.TeamGeneration, &decision.MembershipGeneration, &decision.BindingGeneration, &ownerMember, &decided)
 	if errors.Is(err, pgx.ErrNoRows) || errors.Is(err, sql.ErrNoRows) {
 		return TerminalBrowserDecision{}, ErrTerminalSessionNotFound
 	}
@@ -254,7 +307,10 @@ WHERE s.id=$1 AND s.deleted_at IS NULL AND machine_capability_allowed(s.owner_ac
 		if decision.Role == TerminalBrowserRoleViewer && actorVerified && emailOK && slices.Contains(interactive, verifiedEmail) {
 			decision.Role = TerminalBrowserRoleInteractive
 		}
-		if decision.Role == "" {
+		if decision.Role != "" && decided != "" {
+			decision.Role = decided
+		}
+		if decision.Role == "" || decision.Role == terminalPolicyNone {
 			return TerminalBrowserDecision{}, ErrTerminalSessionNotFound
 		}
 	}

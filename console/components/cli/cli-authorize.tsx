@@ -13,6 +13,7 @@ import { NewMachineAccess } from "@/components/team/new-machine-access"
 import { WorkspacePicker } from "@/components/workspace-picker"
 import { useTrack } from "@/lib/analytics"
 import { ErrorMessage } from "@/components/error-reference"
+import { confirmEmailPath } from "@/lib/api-error"
 
 type DeviceRequest = Data<"/v1/auth/device/requests/{user_code}">
 
@@ -121,6 +122,8 @@ function Request({ code }: { code: string }) {
   }
   if (data.state === "expired") return <Expired />
 
+  if (data.confirm_email) return <ConfirmEmail email={data.account.email} code={code} />
+
   return (
     <Pending
       data={data}
@@ -131,6 +134,32 @@ function Request({ code }: { code: string }) {
       error={decide.isError ? decide.error : undefined}
       onDecide={(decision, workspaceId) => decide.mutate({ decision, workspaceId })}
     />
+  )
+}
+
+/** A company's sign-in made this account: its person signs in to it once, comes back here and then adds the computer. */
+function ConfirmEmail({ email, code }: { email: string; code: string }) {
+  return (
+    <div className="flex flex-col gap-5">
+      <Heading
+        title="Confirm your email first"
+        text={
+          <>
+            Sign in once with <span className="font-medium break-words text-white">{email}</span>. Then you can add this
+            computer.
+          </>
+        }
+      />
+      <Button
+        size="lg"
+        className={brandPrimary}
+        nativeButton={false}
+        render={<a href={confirmEmailPath(`/cli/authorize?code=${encodeURIComponent(code)}`)} />}
+      >
+        Sign in
+      </Button>
+      <p className="text-sm text-white/75">Only your company’s page opens? Contact support.</p>
+    </div>
   )
 }
 
@@ -160,7 +189,7 @@ function Pending({
   return (
     <div className="flex flex-col gap-5">
       <Heading
-        title={data.enroll ? "Add this computer to Paperboat?" : "Sign in again?"}
+        title={data.enroll ? "Add this computer?" : "Sign in again?"}
         text={
           <>
             <span className="font-medium text-white">{device}</span>{" "}
@@ -205,20 +234,20 @@ function Pending({
       <div className="flex gap-2">
         <Button
           size="lg"
-          className={`flex-1 ${brandPrimary}`}
-          disabled={busy}
-          onClick={() => onDecide("approve", data.enroll ? workspaceId : undefined)}
-        >
-          {data.enroll ? "Add" : "Sign in"}
-        </Button>
-        <Button
-          size="lg"
-          variant="secondary"
+          variant="outline"
           className={`flex-1 ${brandSecondary}`}
           disabled={busy}
           onClick={() => onDecide("deny")}
         >
           Deny
+        </Button>
+        <Button
+          size="lg"
+          className={`flex-1 ${brandPrimary}`}
+          disabled={busy}
+          onClick={() => onDecide("approve", data.enroll ? workspaceId : undefined)}
+        >
+          {data.enroll ? "Add" : "Sign in"}
         </Button>
       </div>
     </div>

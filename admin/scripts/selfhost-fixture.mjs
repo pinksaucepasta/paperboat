@@ -48,6 +48,7 @@ const machine = (machine_id, name, parts, used, extra = {}) => ({
   disks: disks(used),
   certificates: [{ name: "api.boat.example.test", expires_at: ahead(61 * day) }],
   problems: 0,
+  open_problems: [],
   ...extra,
 })
 
@@ -62,16 +63,52 @@ export const selfhostReads = {
     mail: true,
   },
   "/v1/admin/settings/sign-in": { rules, your_address: "203.0.113.24", mail: true, password_only: 3 },
-  "/v1/admin/settings/sign-in/providers": [provider],
+  "/v1/admin/settings/sign-in/providers": {
+    items: [provider],
+    next: {
+      provider_id: "0123456789abcdef",
+      callback_url: "https://app.boat.example.test/login/provider/0123456789abcdef",
+      admin_callback_url: "https://admin.boat.example.test/login/provider/0123456789abcdef",
+    },
+  },
+  "/v1/admin/settings/github": { source: "none", people: 3, teams: 1 },
+  "/v1/admin/settings/mail": {
+    on: true,
+    host: "smtp.example.test",
+    port: 587,
+    username: "boat@example.test",
+    sender: "Paperboat <boat@example.test>",
+  },
+  "/v1/admin/settings/links": { support_email: "help@example.test", privacy_url: "", status_url: "" },
+  "/v1/admin/settings/analytics": {
+    events_host: "https://eu.i.posthog.com",
+    events_key: "phc_fixture",
+    host: "https://eu.posthog.com",
+    project_id: "12345",
+  },
+  "/v1/admin/settings/storage": {
+    place: "s3",
+    has_here: true,
+    endpoint: "https://s3.eu.example.test",
+    region: "eu",
+    bucket: "boat-files",
+    path_style: false,
+    access_key: "AKFIXTURE",
+  },
+  "/v1/admin/settings/backups": { schedule: "0 1 * * *", any_second: false, keep_days: 14, state: "on" },
+  "/v1/admin/settings/logs": { audit_days: 365, network_days: 90 },
   "/v1/admin/settings/file": {
     settings: [
       { name: "PAPERBOAT_DOMAIN", value: "boat.example.test", secret: false },
+      { name: "PAPERBOAT_REGION_NAME", value: "Mumbai", secret: false },
+      { name: "PAPERBOAT_REGION_ID", value: "mumbai", secret: false },
+      { name: "PAPERBOAT_NODE_ID", value: "mumbai-1", secret: false },
       { name: "PAPERBOAT_DNS_PROVIDER", value: "cloudflare", secret: false },
       { name: "PAPERBOAT_DNS_CLOUDFLARE_TOKEN", secret: true },
-      { name: "PAPERBOAT_BACKUP_SCHEDULE", value: "0 1 * * *", secret: false },
-      { name: "PAPERBOAT_BACKUP_S3_BUCKET", value: "acme-backups", secret: false },
-      { name: "PAPERBOAT_SMTP_HOST", value: "smtp.example.test", secret: false },
-      { name: "PAPERBOAT_SMTP_PASSWORD", secret: true },
+      { name: "PAPERBOAT_RELEASE_CHANNEL", value: "beta", secret: false },
+      { name: "PAPERBOAT_SENTRY_DSN", value: "tracker.example.test", secret: false },
+      { name: "PAPERBOAT_BACKUP_TO_TYPE", value: "S3 bucket acme-backups at s3.eu.example.test", secret: false },
+      { name: "PAPERBOAT_TELEMETRY", value: "on", secret: false },
     ],
   },
   "/v1/admin/updates": {
@@ -115,7 +152,22 @@ export const selfhostReads = {
     machines: [
       machine("m1", "box-1", ["server", "console", "admin", "node"], 33),
       machine("m2", "db-1", ["database"], 50, { backup: { last_good_at: ago(9 * hour) } }),
-      machine("m3", "watch-1", ["watcher"], 8),
+      machine(
+        "machine_f430af19-db74-4e36-8600-c860ff209681",
+        "staging-frankfurt-watcher-with-a-very-long-name-01",
+        ["watcher"],
+        8,
+        {
+          version: "2026.12.26.1",
+          address: "staging-frankfurt-watcher-with-a-very-long-name-01.boat.example.test",
+          certificates: [
+            {
+              name: "admin-internal-control-plane.staging.frankfurt.boat.example.test",
+              expires_at: ahead(61 * day),
+            },
+          ],
+        },
+      ),
     ],
     elsewhere: [{ kind: "storage", address: "s3.example.test", reachable: true, answer_ms: 38 }],
   },
@@ -133,9 +185,9 @@ export const selfhostReads = {
       },
       {
         problem_id: "p2",
-        title: "Mumbai is one version behind",
-        detail: "Update it before the next release.",
-        link: "/releases",
+        title: "Version 2027.01.06 is available",
+        detail: "Automatic updates are off. Open Settings, Updates to install it.",
+        link: "/settings?tab=updates",
         level: "later",
         since: ago(hour),
       },

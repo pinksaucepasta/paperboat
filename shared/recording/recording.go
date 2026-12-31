@@ -9,6 +9,7 @@ import (
 	"crypto/ed25519"
 	"encoding/binary"
 	"errors"
+	"github.com/pinksaucepasta/paperboat/shared/paging"
 	"slices"
 	"strings"
 	"time"
@@ -23,7 +24,7 @@ import (
 // Topic is the machine-event topic that moves when a machine's Policy may have changed.
 const Topic = "recording_policy"
 
-// PolicyPath is the machine-credential endpoint that returns this machine's Policy.
+// PolicyPath is the machine-credential endpoint that returns this machine's Policies.
 const PolicyPath = "/v1/machine/recording-policy"
 
 // Who may start a recording by hand (team setting).
@@ -112,13 +113,25 @@ type Key struct {
 	ResetSignature []byte `json:"reset_signature,omitempty"` // by the previous generation's ResetPublicKey; instead of RotationSignature
 }
 
-// Policy is what one machine needs to decide recordings on its own, online and offline.
+// Policies is what one machine needs to decide recordings on its own, online and offline: one policy per workspace its
+// sessions may be opened in. A team's machine has that team's alone; a personal machine its owner's personal one and one
+// for each team it is shared into.
+type Policies struct {
+	Workspaces []Policy `json:"workspaces"`
+}
+
+// Policy is one workspace's recording policy on one machine. It decides only sessions opened in that workspace.
 type Policy struct {
 	Version int64 `json:"version"`
-	// Enabled is false when the machine's team may not record; Disabled then says why (ErrorTeamPlanRequired, ErrorOff).
+	// Enabled is false when the workspace may not record; Disabled then says why (ErrorTeamPlanRequired, ErrorOff).
 	Enabled  bool   `json:"enabled"`
 	Disabled string `json:"disabled,omitempty"`
-	TeamID   string `json:"team_id,omitempty"`
+	TeamID   string `json:"team_id"` // a team id, or PersonalScope of the machine's owner
+	// TerminalAccounts and ExecAccounts are the members who may open a terminal, or run a command, on the machine in this
+	// team (empty for a personal workspace: its owner alone). One no server credential names a workspace for belongs to this
+	// team only when its account is listed for it.
+	TerminalAccounts []string `json:"terminal_accounts"`
+	ExecAccounts     []string `json:"exec_accounts"`
 	// Keys are every generation of the team recording key, oldest first; the last is current. A host that
 	// pinned generation g verifies g+1..last in order (VerifyRotation), so it catches up after missing
 	// rotations while offline. Empty until an admin sets the key up.
@@ -140,7 +153,7 @@ func ValidSealed(b []byte) bool { return len(b) == SealedBytes }
 // valid, consecutive generations from 1 (each rotation's signature is checked against the pinned key with
 // VerifyRotation).
 func (p Policy) Valid() bool {
-	if !ValidManualStart(p.ManualStart) || p.RetentionDays < 1 || p.DiskQuotaMB < 1 || len(p.RecordAccounts) > maxPolicyAccounts || len(p.AdminAccounts) > maxPolicyAccounts {
+	if !ValidManualStart(p.ManualStart) || p.RetentionDays < 1 || p.DiskQuotaMB < 1 || len(p.RecordAccounts) > maxPolicyAccounts || len(p.TerminalAccounts) > maxPolicyAccounts || len(p.ExecAccounts) > maxPolicyAccounts || len(p.AdminAccounts) > maxPolicyAccounts {
 		return false
 	}
 	for i, k := range p.Keys {
@@ -148,7 +161,7 @@ func (p Policy) Valid() bool {
 			return false
 		}
 	}
-	return !p.Enabled || p.TeamID != ""
+	return p.TeamID != ""
 }
 
 // maxPolicyAccounts bounds a policy's account lists (team size is bounded well below it).
@@ -158,6 +171,7 @@ const maxPolicyAccounts = 100_000
 // KindDeleted).
 type Report struct {
 	RecordingID string `json:"recording_id"`
+	TeamID      string `json:"team_id,omitempty"`     // started: the workspace the session was opened in (a team id or PersonalScope)
 	SessionID   string `json:"session_id,omitempty"`  // started
 	Kind        string `json:"kind,omitempty"`        // KindTerminal (also when empty) or KindExec; stored from started
 	NameSealed  []byte `json:"name_sealed,omitempty"` // started: the terminal's name sealed to the team key
@@ -197,7 +211,7 @@ func (r Report) Validate(kind string, now time.Time) error {
 	if !ValidRecordingID(r.RecordingID) || len(r.Accounts) > MaxAccounts || r.Bytes < 0 || r.Segments < 0 ||
 		r.Kind != "" && r.Kind != KindTerminal && r.Kind != KindExec ||
 		(r.Kind != KindExec || kind != KindStarted) && r.RunAs != "" ||
-		kind != KindStarted && (r.NameSealed != nil || r.KeySealed != nil) ||
+		kind != KindStarted && (r.NameSealed != nil || r.KeySealed != nil || r.TeamID != "") ||
 		(kind == KindDeleted || kind == KindStopped && r.Kind == KindExec) && r.CommandSealed != nil ||
 		r.NameSealed != nil && !ValidNameSealed(r.NameSealed) ||
 		r.KeySealed != nil && len(r.KeySealed) != KeySealedBytes ||
@@ -218,7 +232,7 @@ func (r Report) Validate(kind string, now time.Time) error {
 	switch kind {
 	case KindStarted:
 		manual := r.Trigger == TriggerManual
-		if !idPattern.MatchString(r.SessionID) || (r.Trigger != TriggerRule && !manual) || manual != (r.ActorAccountID != "") ||
+		if !idPattern.MatchString(strings.TrimPrefix(r.TeamID, personalPrefix)) || !idPattern.MatchString(r.SessionID) || (r.Trigger != TriggerRule && !manual) || manual != (r.ActorAccountID != "") ||
 			r.KeyGeneration < 1 || !inWindow(r.StartedAt) || !r.EndedAt.IsZero() || r.Reason != "" {
 			return ErrInvalidReport
 		}
@@ -270,8 +284,9 @@ type Recording struct {
 
 // List is GET /v1/teams/{team}/recordings?machine=&session=&kind=&limit=&offset=.
 type List struct {
-	Recordings []Recording `json:"recordings"`
-	Total      int64       `json:"total"`
+	Recordings []Recording        `json:"items"`
+	Total      int64              `json:"total"`
+	Pagination *paging.Pagination `json:"pagination,omitempty"`
 	// ViewerKey is the caller's copy of the team's current key and Chain the links down to the oldest key generation
 	// of the page's sealed names and commands (as Replay; partial when a reset broke it), so a holder opens them without
 	// a replay; TeamID is their scope (the AAD, as Replay.TeamID). All absent when no listed recording has a sealed
@@ -433,14 +448,17 @@ const (
 	ErrorOff           = "recording_off"            // the machine's team is suspended or deleted
 	ErrorKeyUnverified = "recording_key_unverified" // the key does not follow the one the machine pinned
 	ErrorOwnerOnly     = "recording_owner_only"     // a personal machine, and the caller is not its owner
-	ErrorActive        = "recording_active"         // start while already recording
-	ErrorInactive      = "recording_inactive"       // stop while not recording
+	// ErrorWorkspaceUnknown: the machine cannot tell which team the session is opened in, and one of them records it; or the
+	// team asked for does not allow it.
+	ErrorWorkspaceUnknown = "recording_workspace_unknown"
+	ErrorActive           = "recording_active"   // start while already recording
+	ErrorInactive         = "recording_inactive" // stop while not recording
 )
 
 // StartRefusal reports whether code is a machine's refusal to record at all.
 func StartRefusal(code string) bool {
 	switch code {
-	case ErrorUnavailable, ErrorStorage, ErrorPolicyPending, ErrorOff, ErrorKeyUnverified, ErrorOwnerOnly, ErrorTeamPlanRequired, ErrorKeyUnavailable, ErrorForbidden:
+	case ErrorUnavailable, ErrorStorage, ErrorPolicyPending, ErrorOff, ErrorKeyUnverified, ErrorOwnerOnly, ErrorTeamPlanRequired, ErrorKeyUnavailable, ErrorForbidden, ErrorWorkspaceUnknown:
 		return true
 	}
 	return false

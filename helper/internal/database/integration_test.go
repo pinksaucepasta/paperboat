@@ -60,10 +60,23 @@ func TestIntegration(t *testing.T) {
 		dsn, err := Install(ctx, out)
 		fail(err)
 		say(dsn)
+	case "tracker":
+		dsn, err := Tracker(ctx, os.Getenv("IT_DSN"))
+		fail(err)
+		say(dsn)
 	case "install-for":
 		from := []netip.Addr{netip.MustParseAddr(os.Getenv("IT_FROM"))}
 		dsn, ca, err := InstallFor(ctx, out, netip.MustParseAddr(os.Getenv("IT_LISTEN")), "", from)
 		fail(err)
+		fail(os.WriteFile("/root/ca.crt", ca, 0o644))
+		say(dsn)
+	case "install-guest":
+		listen := netip.MustParseAddr(os.Getenv("IT_LISTEN"))
+		_, dsn, ca, err := InstallWithGuest(ctx, out, Guest{Listen: listen, Reach: listen, From: netip.MustParseAddr(os.Getenv("IT_FROM"))})
+		if err != nil {
+			say("refused: " + err.Error())
+			return
+		}
 		fail(os.WriteFile("/root/ca.crt", ca, 0o644))
 		say(dsn)
 	case "check-existing":
@@ -89,6 +102,7 @@ func TestIntegration(t *testing.T) {
 			say("ok")
 		}
 	case "set-backups":
+		fail(SaveMachineKeys(keys())) // as pbh apply does; the scheduled check reads them
 		fail(SetBackups(ctx, out, settings(), keys(), "v-test"))
 	case "scheduled":
 		fail(RunScheduled(ctx, out, "v-test", strings.Fields(os.Getenv("IT_ARGS"))))

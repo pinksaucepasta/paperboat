@@ -3,6 +3,7 @@ package httpapi
 import (
 	"context"
 	"errors"
+	"github.com/pinksaucepasta/paperboat/shared/paging"
 	"net/http"
 	"slices"
 
@@ -54,6 +55,7 @@ var signInRefusals = map[signin.Error]signInRefusal{
 	signin.ErrEveryoneJoins:       {409, "Anyone on the internet could then become a member of this team. Set a list of addresses instead, or confirm."},
 	signin.ErrTeamNotFound:        {404, "This team does not exist."},
 	signin.ErrProviderUnreachable: {409, "The provider did not answer at this issuer address. Check the address and that this server can reach it."},
+	signin.ErrProviderIDTaken:     {409, "This provider ID is already in use. Close and reopen the dialog to get a new one."},
 }
 
 // writeSignInError answers every refusal of package signin and what it calls.
@@ -92,7 +94,7 @@ func writeSignInError(w http.ResponseWriter, r *http.Request, err error) {
 	case errors.Is(err, auth.ErrUnauthenticated):
 		write(401, "unauthenticated", "Authentication is required.")
 	case errors.Is(err, auth.ErrCSRF):
-		write(403, "csrf_failed", "CSRF validation failed.")
+		write(403, "csrf_failed", "This page is out of date. Reload it and try again.")
 	case errors.Is(err, auth.ErrAccountBanned), errors.Is(err, auth.ErrIPBlocked), errors.Is(err, emailpolicy.ErrInvalid):
 		writeSignInFailure(w, r, err)
 	case errors.As(err, &known):
@@ -115,7 +117,7 @@ func teamInvitationRefused(w http.ResponseWriter, r *http.Request, err error) bo
 	case errors.Is(err, teams.ErrConflict):
 		writeError(w, r, 409, "conflict", "This person is in the team already, or the name is taken.")
 	case errors.Is(err, teams.ErrSuspended):
-		writeError(w, r, 409, "team_suspended", "This team is suspended.")
+		writeError(w, r, 409, "team_suspended", teamSuspendedMessage)
 	case errors.Is(err, teams.ErrExpired), errors.Is(err, teams.ErrNotFound), errors.Is(err, teams.ErrForbidden):
 		writeError(w, r, 404, "link_invalid", "This invitation is not valid any more. Ask for a new one.")
 	case errors.Is(err, teams.ErrInvalid), errors.Is(err, teams.ErrReservedSlug):
@@ -153,7 +155,7 @@ func registerOwnAccounts(mux *http.ServeMux, opts Options) {
 	open := func(pattern string, run func(w http.ResponseWriter, r *http.Request) error) {
 		mux.HandleFunc(pattern, func(w http.ResponseWriter, r *http.Request) {
 			if from := r.Header.Values("Origin"); unsafeMethod(r.Method) && (len(from) != 1 || !slices.Contains(origins, from[0])) {
-				writeError(w, r, http.StatusForbidden, "origin_failed", "Browser origin validation failed.")
+				writeError(w, r, http.StatusForbidden, "origin_failed", "This request didn’t come from Paperboat. Open the console and try again.")
 				return
 			}
 			if err := run(w, r); err != nil {
@@ -175,6 +177,9 @@ func registerOwnAccounts(mux *http.ServeMux, opts Options) {
 	registerOwnAccountProviders(open, opts)
 	registerOwnAccountSettings(mine, opts)
 	registerOwnAccountAdmin(mux, opts)
+	if opts.GitHub != nil {
+		registerPanelGitHub(mux, opts)
+	}
 	mux.Handle("POST /v1/teams", requireAnyAuth(opts.Auth, opts.DeviceAuth, requireScope("machines:connect", requireCSRF(opts.Auth, createOwnTeam(opts)))))
 }
 
@@ -465,13 +470,27 @@ func registerOwnAccountSettings(mine mineRoute, opts Options) {
 		return done(w)
 	})
 	mine("GET /v1/auth/sessions", func(w http.ResponseWriter, r *http.Request, p principal) error {
-		out, err := opts.Auth.SignIns(r.Context(), p.User.ID, p.Session.ID)
+		limit, offset, ok := readOffsetPage(w, r)
+		if !ok {
+			return nil
+		}
+		out, total, err := opts.Auth.SignIns(r.Context(), p.User.ID, p.Session.ID, limit, offset)
 		if err != nil {
 			return err
 		}
-		return data(w, out)
+		return data(w, paging.ByOffset(out, limit, offset, total))
 	})
 	mine("DELETE /v1/auth/sessions/{session_id}", func(w http.ResponseWriter, r *http.Request, p principal) error {
+		group := r.URL.Query().Get("group")
+		if group != "" && group != "1" {
+			return signin.ErrInvalid
+		}
+		if group == "1" {
+			if err := s.EndSignInGroup(r.Context(), p.User.ID, p.Session.ID, r.PathValue("session_id")); err != nil {
+				return err
+			}
+			return done(w)
+		}
 		if err := s.EndSignIn(r.Context(), p.User.ID, r.PathValue("session_id")); err != nil {
 			return err
 		}

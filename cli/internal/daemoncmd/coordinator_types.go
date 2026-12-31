@@ -12,6 +12,7 @@ import (
 	"github.com/pinksaucepasta/paperboat/cli/internal/api"
 	"github.com/pinksaucepasta/paperboat/cli/internal/daemonrpc"
 	"github.com/pinksaucepasta/paperboat/cli/internal/errorreport"
+	"github.com/pinksaucepasta/paperboat/cli/internal/lanroute"
 	"github.com/pinksaucepasta/paperboat/cli/internal/machineguard"
 	"github.com/pinksaucepasta/paperboat/cli/internal/splitdns"
 	"github.com/pinksaucepasta/paperboat/cli/internal/udplink"
@@ -143,6 +144,8 @@ type CoordinatorConfig struct {
 	AccountLabel      string
 	ConnectNameClient func(context.Context) (guardedNameClient, error)
 	DialMachine       func(context.Context, string, int) (net.Conn, error)
+	// BlockedPort is why the server refuses a machine's port when an access rule closes it (tunnellease.BlockedPort).
+	BlockedPort func(ctx context.Context, machineID string, port int) *lanroute.Refusal
 	// DialService opens a stream to a port of a published LAN host service through its machine (lanroute.OpenService).
 	DialService func(ctx context.Context, serviceID string, port uint16) (net.Conn, error)
 	// OpenMachinePackets and OpenServicePackets are DialMachine and DialService for UDP ports.

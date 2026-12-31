@@ -2,12 +2,14 @@
 
 import { useEffect, useState } from "react"
 import { toast } from "sonner"
+import { confirmEmailPath, here, needsConfirmedEmail } from "@/lib/api-error"
 import { errorReference, errorText } from "@/lib/error-reference"
 import { mintsFindableReference, reportShownError } from "@/lib/sentry-report"
+import { Button } from "@/components/button"
 import { CopyIcons, useCopy } from "@/components/copy-button"
 import { TextButton } from "@/components/text-button"
 
-/** "Reference: support_…" with a Copy button: the id to send to support, shown under every error but a typo (mintsFindableReference). */
+/** "Reference: support_…" with a Copy button: the id to send to support, shown under what the person cannot solve (mintsFindableReference). */
 export function ErrorReference({ error }: { error: unknown }) {
   // The id is minted at first render and kept, so every render of one error shows the same one.
   const [shown] = useState(() => (mintsFindableReference(error) ? errorReference(error) : undefined))
@@ -16,8 +18,8 @@ export function ErrorReference({ error }: { error: unknown }) {
   if (!shown) return null
   return (
     <span className="mt-1 flex max-w-full items-center gap-x-1.5 text-xs font-normal text-muted-foreground">
-      Reference:
-      <code className="truncate font-mono" title={shown} data-error-reference>
+      <span className="shrink-0 whitespace-nowrap">Reference:</span>
+      <code className="min-w-0 truncate font-mono" title={shown} data-error-reference>
         {shown}
       </code>
       <TextButton
@@ -37,6 +39,15 @@ export function ErrorReference({ error }: { error: unknown }) {
 
 /** An error's sentence (or `message`, when the page words it better) with its reference below. */
 export function ErrorMessage({ error, message }: { error: unknown; message?: string }) {
+  if (needsConfirmedEmail(error))
+    return (
+      <span className="flex flex-wrap items-center gap-x-3 gap-y-2">
+        <span className="min-w-0">{error.message}</span>
+        <Button type="button" variant="outline" onClick={() => window.location.assign(confirmEmailPath(here()))}>
+          Sign in
+        </Button>
+      </span>
+    )
   return (
     <>
       {message ?? errorText(error)}

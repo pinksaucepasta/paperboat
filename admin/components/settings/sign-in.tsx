@@ -1,30 +1,43 @@
 "use client"
 
+import { useAllPages } from "@/lib/paging"
+import { PlusIcon } from "@phosphor-icons/react"
 import Link from "next/link"
 import { useState } from "react"
 import { ActionDialog } from "@/components/action-dialog"
+import { CommandBlock } from "@/components/command-block"
 import { Name, Table } from "@/components/data-table"
 import { ErrorBlock } from "@/components/error-block"
 import { OneLine } from "@/components/one-line"
-import { ChoiceField, LongField, optionsOf, TextField } from "@/components/fields"
+import { ChoiceField, FieldName, LongField, optionsOf, TextField } from "@/components/fields"
 import { Facts, Panel } from "@/components/page"
 import { copyAction, type DialogControl, type RowAction } from "@/components/row-menu"
 import { Button } from "@/components/button"
+import { Choice } from "@/components/choice"
+import { SettingRow } from "@/components/section"
+import { Switch } from "@/components/switch"
 import { Checkbox } from "@/components/ui/checkbox"
+import { Field } from "@/components/ui/field"
 import { Skeleton } from "@/components/ui/skeleton"
 import { ApiError, operatorAction, useApiQuery, type Data, type Schemas } from "@/lib/api"
 import { teamName } from "@/components/links"
 import { Label } from "@/components/label"
 import { entries } from "@/lib/sign-in-rules"
+import { useSave } from "@/lib/use-save"
 
 type Settings = Data<"/v1/admin/settings/sign-in">
 type Rules = Settings["rules"]
-type Provider = Data<"/v1/admin/settings/sign-in/providers">[number]
-type Edit = "join" | "ways" | "addresses"
+type ProviderList = Data<"/v1/admin/settings/sign-in/providers">
+type Provider = ProviderList["items"][number]
+type NextProvider = ProviderList["next"]
+type Edit = "join" | "addresses"
 
-const registrations = { off: "Only invited people", list: "Only who matches the list", everyone: "Everyone" }
+const registrations = {
+  off: "Only people you invite",
+  list: "People you invite, and emails or IP ranges you list",
+  everyone: "Everyone",
+}
 const creators = { admins: "Admins only", everyone: "Everyone" }
-const factor = { choice: "Their choice", required: "Required" }
 const sessions = { "1": "1 day", "7": "7 days", "30": "30 days" }
 const onOff = { on: "On", off: "Off" }
 const none = "none"
@@ -35,10 +48,10 @@ const joined = (teams: Schemas["OperatorTeam"][] | undefined, id: string) => {
   return team ? teamName(team) : id
 }
 
-/** Who may join this server and how they sign in. Every dialog saves the whole set of rules with its own changes. */
+/** Who may join this server and how they sign in. Every change saves the whole set of rules. */
 export function SignIn() {
   const settings = useApiQuery<Settings>(["sign-in-rules"], "/v1/admin/settings/sign-in")
-  const teams = useApiQuery<Data<"/v1/admin/teams">>(["teams", "for-sign-in"], "/v1/admin/teams?state=active")
+  const teams = useAllPages<Schemas["OperatorTeam"]>("/v1/admin/teams?state=active")
   const [editing, setEditing] = useState<Edit>()
   if (settings.isError && !settings.data)
     return <ErrorBlock what="the sign-in rules" error={settings.error} retry={() => settings.refetch()} />
@@ -55,29 +68,26 @@ export function SignIn() {
   const control = { open: true, onOpenChange: () => setEditing(undefined) }
   return (
     <>
-      <Panel title="Who may join" action={change("join")}>
+      <Panel
+        title="Who may join"
+        info="Invite people one by one, or allow emails: one address, or everyone of a company with *@company.com. The email must be confirmed."
+        action={change("join")}
+      >
         <Facts
           rows={[
-            ["Allow registrations", value((r) => registrations[r.registrations])],
+            ["New accounts", value((r) => registrations[r.registrations])],
             rules?.registrations === "list" && [
-              "The list",
+              "Allowed emails and IP ranges",
               <OneLine key="list">{rules.registration_list.join(", ")}</OneLine>,
             ],
-            ["New people join", value((r) => (r.join_team_id ? joined(teams.data?.teams, r.join_team_id) : "No team"))],
+            ["New people join", value((r) => (r.join_team_id ? joined(teams.data, r.join_team_id) : "No team"))],
             ["Create teams", value((r) => creators[r.team_creation])],
           ]}
         />
       </Panel>
-      <Panel title="Signing in" action={change("ways")}>
-        <Facts
-          rows={[
-            ["Password", value((r) => onOff[r.password ? "on" : "off"])],
-            ["Second factor", value((r) => (r.second_factor_required ? factor.required : factor.choice))],
-            ["Session length", value((r) => sessions[`${r.session_days}`])],
-          ]}
-        />
-      </Panel>
-      <Panel title="Allowed addresses" action={change("addresses")}>
+      {data && <Ways settings={data} />}
+      <Providers />
+      <Panel title="Allowed IP addresses" action={change("addresses")}>
         <Facts
           rows={[
             ["People may sign in from", value((r) => <OneLine>{ranges(r.sign_in_ranges)}</OneLine>)],
@@ -85,15 +95,13 @@ export function SignIn() {
           ]}
         />
       </Panel>
-      <Providers />
-      {editing === "join" && data && <JoinDialog {...control} settings={data} teams={teams.data?.teams ?? []} />}
-      {editing === "ways" && data && <WaysDialog {...control} settings={data} />}
+      {editing === "join" && data && <JoinDialog {...control} settings={data} teams={teams.data ?? []} />}
       {editing === "addresses" && data && <AddressDialog {...control} settings={data} />}
     </>
   )
 }
 
-const save = (rules: Rules, h: Parameters<typeof operatorAction>[2], confirmed?: boolean) =>
+const saveRules = (rules: Rules, h: Parameters<typeof operatorAction>[2], confirmed?: boolean) =>
   operatorAction("PUT", "/v1/admin/settings/sign-in", h, {
     rules,
     ...(confirmed && { everyone_joins_confirmed: true }),
@@ -118,10 +126,11 @@ function JoinDialog({
       title="Who may join"
       target="sign-in"
       submitLabel="Save"
+      pendingLabel="Saving…"
       valid={who !== "list" || entries(list).length > 0}
       run={async (h) => {
         try {
-          await save(
+          await saveRules(
             {
               ...rules,
               registrations: who as Rules["registrations"],
@@ -139,23 +148,23 @@ function JoinDialog({
       }}
     >
       <ChoiceField
-        label="Allow registrations"
+        label="New accounts"
         value={who}
         onChange={setWho}
         options={optionsOf(registrations)}
-        hint={who === "off" ? "An invitation always works." : undefined}
+        hint={who === "everyone" ? "Anyone who opens the console can make one." : undefined}
       />
       {who === "list" && (
         <LongField
-          label="The list"
+          label="Allowed emails and IP ranges"
           value={list}
           onChange={setList}
           rows={4}
           spellCheck={false}
           hint={
             mail
-              ? "One per line: lisa@example.com, *@company.com or 203.0.113.0/24."
-              : "Without mail, addresses and domains work only through a sign-in provider."
+              ? "One per line: lisa@example.com, or *@company.com for everyone there. The email must be confirmed. An IP range works too."
+              : "One per line: lisa@example.com or *@company.com. Without a mail server nobody can confirm an email, so these work only through a sign-in provider."
           }
         />
       )}
@@ -163,7 +172,6 @@ function JoinDialog({
         label="New people join"
         value={team}
         onChange={setTeam}
-        // shortcut: the first page of teams only; search them here when a server has more than one page.
         options={[
           { value: none, label: "No team" },
           ...teams.map((each) => ({ value: each.id, label: teamName(each) })),
@@ -181,55 +189,81 @@ function JoinDialog({
   )
 }
 
-function WaysDialog({ settings, ...control }: { settings: Settings } & DialogControl) {
-  const { rules } = settings
-  const [password, setPassword] = useState(rules.password ? "on" : "off")
-  const [second, setSecond] = useState(rules.second_factor_required ? "required" : "choice")
-  const [days, setDays] = useState(`${rules.session_days}`)
+/** The ways to sign in, each changed in its row. */
+function Ways({ settings }: { settings: Settings }) {
+  const providers = useProviders()
+  const { save, shown } = useSave<{ rules: Rules }>("/v1/admin/settings/sign-in", "sign-in", ["sign-in-rules"])
+  const [asking, setAsking] = useState(false)
+  const rules = shown?.rules ?? settings.rules
+  const set = (change: Partial<Rules>) => save({ rules: { ...rules, ...change } })
+  const other = providers.data?.items.some((p) => p.on) ?? false
   return (
-    <ActionDialog
-      {...control}
-      title="Signing in"
-      target="sign-in"
-      submitLabel="Save"
-      run={(h) =>
-        save(
-          {
-            ...rules,
-            password: password === "on",
-            second_factor_required: second === "required",
-            session_days: Number(days) as Rules["session_days"],
-          },
-          h,
-        )
-      }
-    >
-      <ChoiceField label="Password" value={password} onChange={setPassword} options={optionsOf(onOff)} />
-      {rules.password && password === "off" && settings.password_only > 0 && (
-        <p className="text-sm">
-          {settings.password_only === 1
-            ? "1 person has no sign-in provider connected and could not sign in any more."
-            : `${settings.password_only} people have no sign-in provider connected and could not sign in any more.`}{" "}
-          <Link className="underline underline-offset-4" href="/users?state=password_only">
-            Show them
-          </Link>
-        </p>
-      )}
-      <ChoiceField
-        label="Second factor"
-        value={second}
-        onChange={setSecond}
-        options={optionsOf(factor)}
-        hint="Admins always need one."
-      />
-      <ChoiceField
-        label="Session length"
-        value={days}
-        onChange={setDays}
-        options={optionsOf(sessions)}
-        hint="Counts from the sign-in. The admin panel always asks again after 8 hours."
-      />
-    </ActionDialog>
+    <Panel title="Signing in">
+      <div className="border-t border-divider">
+        <SettingRow
+          label="Sign in with a password"
+          description={
+            other
+              ? "When off, people sign in only with a sign-in provider below."
+              : "The only way in until you add a sign-in provider below."
+          }
+          htmlFor="password"
+        >
+          <Switch
+            id="password"
+            aria-label="Sign in with a password"
+            checked={rules.password}
+            disabled={rules.password && !other}
+            onCheckedChange={(on) => (on ? set({ password: true }) : setAsking(true))}
+          />
+        </SettingRow>
+        <SettingRow
+          label="Second factor for everyone"
+          description="When off, everyone decides for themselves. Whoever opens this panel always needs one."
+          htmlFor="second-factor"
+        >
+          <Switch
+            id="second-factor"
+            aria-label="Second factor for everyone"
+            checked={rules.second_factor_required}
+            onCheckedChange={(on) => set({ second_factor_required: on })}
+          />
+        </SettingRow>
+        <SettingRow
+          label="Stay signed in for"
+          description="Counts from the sign-in. This panel asks again after 8 hours."
+        >
+          <Choice
+            name="session-length"
+            title="Stay signed in for"
+            value={`${rules.session_days}`}
+            options={optionsOf(sessions)}
+            onChange={(days) => set({ session_days: Number(days) as Rules["session_days"] })}
+          />
+        </SettingRow>
+      </div>
+      <ActionDialog
+        open={asking}
+        onOpenChange={setAsking}
+        title="Turn passwords off?"
+        description="People then sign in only with a sign-in provider. You can turn passwords on again."
+        target="sign-in"
+        submitLabel="Turn off"
+        pendingLabel="Turning off…"
+        run={(h) => saveRules({ ...rules, password: false }, h)}
+      >
+        {settings.password_only > 0 && (
+          <p className="text-sm">
+            {settings.password_only === 1
+              ? "1 person has no sign-in provider connected and could not sign in any more."
+              : `${settings.password_only} people have no sign-in provider connected and could not sign in any more.`}{" "}
+            <Link className="underline underline-offset-4" href="/users?state=password_only">
+              Show them
+            </Link>
+          </p>
+        )}
+      </ActionDialog>
+    </Panel>
   )
 }
 
@@ -240,10 +274,11 @@ function AddressDialog({ settings, ...control }: { settings: Settings } & Dialog
   return (
     <ActionDialog
       {...control}
-      title="Allowed addresses"
+      title="Allowed IP addresses"
       target="sign-in"
       submitLabel="Save"
-      run={(h) => save({ ...rules, sign_in_ranges: entries(people), admin_ranges: entries(admins) }, h)}
+      pendingLabel="Saving…"
+      run={(h) => saveRules({ ...rules, sign_in_ranges: entries(people), admin_ranges: entries(admins) }, h)}
     >
       <p className="text-sm text-muted-foreground">
         You are at <span className="font-mono">{your_address}</span>.
@@ -273,14 +308,19 @@ const callbacks = (provider: Provider) => [provider.callback_url, provider.admin
 
 const providerPath = (id: string) => `/v1/admin/settings/sign-in/providers/${encodeURIComponent(id)}`
 
+const useProviders = () => useApiQuery<ProviderList>(["sign-in-providers"], "/v1/admin/settings/sign-in/providers")
+
 function Providers() {
-  const providers = useApiQuery<Provider[]>(["sign-in-providers"], "/v1/admin/settings/sign-in/providers")
-  const [adding, setAdding] = useState(false)
+  const providers = useProviders()
+  const [adding, setAdding] = useState<NextProvider>()
+  // Asked again each time: another admin may have used the address this page got earlier.
+  const add = async () => setAdding((await providers.refetch()).data?.next)
   return (
     <Panel
       title="Sign-in providers"
       action={
-        <Button size="lg" variant="outline" onClick={() => setAdding(true)}>
+        <Button size="lg" disabled={!providers.data?.next || providers.isFetching} onClick={add}>
+          <PlusIcon data-icon="inline-start" />
           Add provider
         </Button>
       }
@@ -289,20 +329,20 @@ function Providers() {
         <ErrorBlock what="the providers" error={providers.error} retry={() => providers.refetch()} />
       ) : (
         <Table
-          items={providers.data}
+          items={providers.data?.items}
           placeholders={1}
           rowKey={(p) => p.provider_id}
           empty="No sign-in provider."
           columns={[
             {
               header: "Provider",
-              className: "w-40",
+              className: "w-40 xl:w-[16%]",
               cell: (p) => <Name title={p.name} state={{ label: p.on ? "On" : "Off", ok: p.on }} />,
             },
             { header: "Issuer", className: "hidden truncate md:table-cell", cell: (p) => p.issuer },
             {
               header: "New accounts",
-              className: "hidden w-32 sm:table-cell",
+              className: "hidden w-32 sm:table-cell xl:w-[13%]",
               cell: (p) => (p.registrations ? "Allowed" : "No"),
             },
           ]}
@@ -323,6 +363,7 @@ function Providers() {
                   target={p.provider_id}
                   destructive
                   submitLabel="Remove"
+                  pendingLabel="Removing…"
                   run={(h) => operatorAction("DELETE", providerPath(p.provider_id), h)}
                 />
               ),
@@ -330,12 +371,12 @@ function Providers() {
           ]}
         />
       )}
-      {adding && <ProviderDialog open onOpenChange={setAdding} />}
+      {adding && <ProviderDialog open onOpenChange={(open) => !open && setAdding(undefined)} next={adding} />}
     </Panel>
   )
 }
 
-function ProviderDialog({ provider, ...control }: { provider?: Provider } & DialogControl) {
+function ProviderDialog({ provider, next, ...control }: { provider?: Provider; next?: NextProvider } & DialogControl) {
   const [name, setName] = useState(provider?.name ?? "")
   const [issuer, setIssuer] = useState(provider?.issuer ?? "")
   const [clientId, setClientId] = useState(provider?.client_id ?? "")
@@ -344,6 +385,7 @@ function ProviderDialog({ provider, ...control }: { provider?: Provider } & Dial
   const [newAccounts, setNewAccounts] = useState(provider?.registrations ? "yes" : "no")
   const [trusted, setTrusted] = useState(provider?.trusts_email ? "yes" : "no")
   const yesNo = { yes: "Yes", no: "No" }
+  const addresses = provider ?? next
   return (
     <ActionDialog<Provider>
       {...control}
@@ -351,6 +393,7 @@ function ProviderDialog({ provider, ...control }: { provider?: Provider } & Dial
       title={provider ? `Change ${provider.name}` : "Add a sign-in provider"}
       target={provider?.provider_id ?? "sign-in-providers"}
       submitLabel={provider ? "Save" : "Add"}
+      pendingLabel={provider ? "Saving…" : "Adding…"}
       valid={
         name.trim() !== "" && issuer.trim() !== "" && clientId.trim() !== "" && (Boolean(provider) || secret !== "")
       }
@@ -360,6 +403,7 @@ function ProviderDialog({ provider, ...control }: { provider?: Provider } & Dial
           provider ? providerPath(provider.provider_id) : "/v1/admin/settings/sign-in/providers",
           h,
           {
+            ...(next && { provider_id: next.provider_id }),
             name: name.trim(),
             issuer: issuer.trim(),
             client_id: clientId.trim(),
@@ -370,17 +414,22 @@ function ProviderDialog({ provider, ...control }: { provider?: Provider } & Dial
           },
         )
       }
-      // A new one shows the addresses to enter at the provider.
-      secrets={
-        provider
-          ? undefined
-          : (made) =>
-              callbacks(made).map((url, index) => ({
-                label: index === 0 ? "Callback address" : "Admin callback address",
-                value: url,
-              }))
-      }
     >
+      {addresses && (
+        <div className="flex flex-col gap-3 border-b border-divider pb-4" data-provider-callbacks>
+          {(
+            [
+              ["Callback address", addresses.callback_url, "Copy callback address"],
+              ["Admin callback address", addresses.admin_callback_url, "Copy admin callback address"],
+            ] as const
+          ).map(([label, url, copyLabel]) => (
+            <Field key={label} className="gap-1.5">
+              <FieldName>{label}</FieldName>
+              <CommandBlock command={url} label={copyLabel} />
+            </Field>
+          ))}
+        </div>
+      )}
       <TextField label="Name" value={name} onChange={setName} maxLength={60} autoComplete="off" />
       <TextField label="Issuer address" type="url" value={issuer} onChange={setIssuer} autoComplete="off" />
       <TextField label="Client ID" value={clientId} onChange={setClientId} autoComplete="off" />

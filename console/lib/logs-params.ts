@@ -13,11 +13,13 @@ export const activityAreas = {
   network: "Network",
   files: "Files",
   environment: "Environment",
+  recipes: "Recipes",
   team: "Team",
   agents: "AI agents",
   billing: "Billing",
   support: "Support",
   other: "Other",
+  automatic: "Automatic and connections",
 } as const
 export type ActivityArea = keyof typeof activityAreas
 
@@ -33,6 +35,8 @@ export const protocols = {
   inspector: "Inspector",
   recording: "Recording",
   config_compare: "Config sync",
+  exit_node: "Exit node",
+  files: "Files",
   unknown: "Other",
 } as const
 export type Protocol = keyof typeof protocols

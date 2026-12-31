@@ -50,13 +50,7 @@ func must[T any](t *testing.T) func(T, error) T {
 // testBackups is the place that the test script made; with folder, another folder there.
 func testBackups(t *testing.T, folder string) Backups {
 	t.Helper()
-	return must[Backups](t)(ParseBackups(func(name string) (string, error) {
-		switch name {
-		case installation.BackupSchedule:
-			return "daily", nil
-		case installation.BackupAnySecond:
-			return "true", nil
-		}
+	b := must[Backups](t)(ParseBackups(func(name string) (string, error) {
 		field, ok := strings.CutPrefix(name, installation.BackupToPrefix)
 		if !ok {
 			return "", nil
@@ -70,6 +64,8 @@ func testBackups(t *testing.T, folder string) Backups {
 		}
 		return strings.TrimSuffix(string(value), "\n"), err
 	}))
+	b.AnySecond = true
+	return b
 }
 
 func server(t *testing.T, dsn, stdin string, args ...string) string {

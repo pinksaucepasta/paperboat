@@ -91,7 +91,7 @@ func (j *Joiner) here(ctx context.Context, dir string, check bool) error {
 		return err
 	}
 	if server, err := ServerAddress(node.ControlURL()); err != nil || server != j.url {
-		return JoinRefused{"join_refused", "This machine is a node of the Paperboat server " + node.ControlURL() + ", and this install command is of another one. Run `pbh uninstall --remove-data`, then the install command again."}
+		return JoinRefused{"join_refused", "This machine is a node of the Paperboat server " + node.ControlURL() + ", and this install command is of another one. Check that you copied the right command. To move this machine, run pbh uninstall --remove-data, which deletes its data here, then the install command again."}
 	}
 	payload, err := json.Marshal(map[string]any{"token": j.token, "check": check})
 	if err != nil {
@@ -142,7 +142,7 @@ func postJoin(ctx context.Context, client *http.Client, url string, payload []by
 		} `json:"error"`
 	}
 	_ = json.Unmarshal(body, &refusal)
-	if (strings.HasPrefix(refusal.Error.Code, "join_") || refusal.Error.Code == "part_runs_elsewhere") && refusal.Error.Message != "" {
+	if (strings.HasPrefix(refusal.Error.Code, "join_") || refusal.Error.Code == "part_runs_elsewhere" || refusal.Error.Code == "selfhost_limit") && refusal.Error.Message != "" {
 		return JoinRefused{refusal.Error.Code, refusal.Error.Message}
 	}
 	return ResponseError{Step: "add this node", Status: response.StatusCode, SupportReference: answeredReference(response, sent), Message: refusal.Error.Message}

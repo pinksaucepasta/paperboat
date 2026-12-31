@@ -40,6 +40,12 @@ func TestAccountAndTeamBanThroughReceipts(t *testing.T) {
 	exec(`INSERT INTO paperboat.billing_workspaces(id,team_id,state,provider_subscription_id,period_start,period_end) VALUES('team:'||$1,$1,'active','sub_t_'||$1,now()-interval '1 day',now()+interval '1 day')`, team)
 	exec(`INSERT INTO paperboat.peer_endpoint_certificates(fingerprint,user_id,endpoint_id,role,generation,serial,certificate,quic_public_key,issued_at,expires_at,key_id,signer_public_key)
 VALUES(sha256(convert_to($1,'UTF8')),$1,'machine_'||$1,'machine',1,1,decode(repeat('00',200),'hex'),sha256(convert_to('q'||$1,'UTF8')),now()-interval '1 minute',now()+interval '1 day','key',sha256(convert_to('s'||$1,'UTF8')))`, user)
+	// A machine they added to a team somebody else owns.
+	exec(`INSERT INTO paperboat.users(id,workos_subject,primary_email,status,role) VALUES('other_'||$1,'wo_other_'||$1,'other.'||$1||'@test.invalid','active','user')`, user)
+	exec(`INSERT INTO paperboat.teams(team_id,owner_account,generation) VALUES('other-'||$1::text,'other_'||$2::text,1)`, team, user)
+	exec(`INSERT INTO paperboat.user_machines(id,user_id,environment_id,platform,architecture,workspace_root,state,seat_state,owner_team_id) VALUES('shared_'||$1::text,$1,'shared_'||$1::text,'linux','amd64','/w','online','occupied','other-'||$2::text)`, user, team)
+	exec(`INSERT INTO paperboat.peer_endpoint_certificates(fingerprint,user_id,endpoint_id,role,generation,serial,certificate,quic_public_key,issued_at,expires_at,key_id,signer_public_key)
+SELECT sha256(convert_to('t'||$1,'UTF8')),user_id,'shared_'||$1,role,generation,serial,certificate,sha256(convert_to('tq'||$1,'UTF8')),issued_at,expires_at,key_id,signer_public_key FROM paperboat.peer_endpoint_certificates WHERE user_id=$1`, user)
 	t.Cleanup(func() {
 		bg := context.Background()
 		for _, q := range []string{
@@ -83,6 +89,13 @@ VALUES(sha256(convert_to($1,'UTF8')),$1,'machine_'||$1,'machine',1,1,decode(repe
 		t.Fatalf("a refused ban left %d rows", n)
 	}
 
+	// Whoever can open the admin panel, the admin themselves included, is not banned until they are shut out of it.
+	exec(`UPDATE paperboat.operator_accounts SET user_id=$2 WHERE id=$1`, admin, user)
+	if _, err := run(admin, "ban-self-"+x, "account_ban", user, Input{Revision: version()}); !errors.Is(err, ErrStaff) {
+		t.Fatalf("an admin banned themselves: %v", err)
+	}
+	exec(`UPDATE paperboat.operator_accounts SET user_id=NULL WHERE id=$1`, admin)
+
 	ban := Input{Revision: version(), Subscriptions: "period_end", BlockIPs: []string{"203.0.113.0/24", "2001:db8:99::/48"}}
 	res, err := run(admin, "ban-"+x, "account_ban", user, ban)
 	if err != nil || res.State != "suspended" || res.Teams != 2 {
@@ -117,8 +130,11 @@ VALUES(sha256(convert_to($1,'UTF8')),$1,'machine_'||$1,'machine',1,1,decode(repe
 	if reason != "ban:"+x || email != "person."+user+"@test.invalid" || subject != "wo_"+user {
 		t.Fatalf("the ban record keeps %q %q %q (the e-mail is canonical: lower case, no +suffix)", reason, email, subject)
 	}
-	if n := count(`SELECT count(*) FROM paperboat.peer_endpoint_certificates WHERE user_id=$1 AND revoked_at IS NULL`, user); n != 0 {
+	if n := count(`SELECT count(*) FROM paperboat.peer_endpoint_certificates WHERE user_id=$1 AND endpoint_id<>'shared_'||$1 AND revoked_at IS NULL`, user); n != 0 {
 		t.Fatalf("%d peer certificates still live", n)
+	}
+	if n := count(`SELECT count(*) FROM paperboat.peer_endpoint_certificates WHERE endpoint_id='shared_'||$1 AND revoked_at IS NULL`, user); n != 1 {
+		t.Fatal("the ban cut off a machine of somebody else's team")
 	}
 	if n := count(`SELECT count(*) FROM paperboat.teams WHERE owner_account=$1 AND suspended`, user); n != 2 {
 		t.Fatalf("%d owned teams suspended, want 2", n)
