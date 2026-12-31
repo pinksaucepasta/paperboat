@@ -133,12 +133,21 @@ export async function servePasskeys(context, server, at, signedIn) {
   })
 }
 
+/** What PAPERBOAT_SELF_HOSTED=true makes of either app: the pages of a server somebody runs themselves, not our cloud's. */
+const selfHost = (context) =>
+  context.route("**/runtime-config.js", (route) =>
+    route.fulfill({
+      contentType: "text/javascript",
+      body: "window.__PB_CONFIG__={selfHosted:true};document.documentElement.dataset.selfHosted=''",
+    }),
+  )
+
 let browser
 /**
  * A browser of the person with an authenticator that holds `credentials`. The suggestions in the email field cannot be
  * clicked by a script, so the page's request for them waits for `pick()`, which then asks the same authenticator.
  */
-export async function open({ webauthn = true, credentials = [], cookies = [], serve }) {
+export async function open({ webauthn = true, credentials = [], cookies = [], selfHosted = true, serve }) {
   browser ??= await chromium.launch({ executablePath: process.env.PW_CHROMIUM })
   const context = await browser.newContext({ viewport: wide, colorScheme: "light", reducedMotion: "reduce" })
   context.setDefaultTimeout(30_000)
@@ -160,6 +169,7 @@ export async function open({ webauthn = true, credentials = [], cookies = [], se
       })
     }
   }, webauthn)
+  if (selfHosted) await selfHost(context)
   await serve(context)
   const page = await context.newPage()
   page.on("pageerror", (error) => pass("no page error", false, error.message.slice(0, 200)))

@@ -70,6 +70,34 @@ await section("the offer", () =>
     },
   }),
 )
+await section("our own cloud, where WorkOS does the sign-in", async () => {
+  server = account([listed("Mac", 9)])
+  const { context, page } = await start({ selfHosted: false }, session)
+  // Its server has no such address (server/internal/httpapi/own_accounts_handlers.go).
+  await context.route(/\/api\/v1\/auth\/options/, (route) =>
+    route.fulfill({ status: 404, json: { error: { code: "not_found", message: "Not found." } } }),
+  )
+  await page.goto(`${origin}/account`, { timeout: 90_000 })
+  await page.getByRole("heading", { name: "Where you’re signed in" }).waitFor()
+  await page.waitForTimeout(2000)
+  pass("cloud: Account has no passkeys", (await page.getByText("Passkeys", { exact: true }).count()) === 0)
+  await picture(page, "cloud-account")
+  await page.goto(`${origin}/`, { timeout: 90_000 })
+  await page.getByRole("link", { name: "Machines" }).first().waitFor()
+  await page.waitForTimeout(2000)
+  pass("cloud: nothing is offered after the sign-in", (await page.getByText(/passkey/i).count()) === 0)
+  const to = await context.request.get(`${origin}/auth/sign-in`, { maxRedirects: 0 })
+  pass(
+    "cloud: the sign-in is not this server's own page",
+    !new URL(to.headers().location, origin).pathname.startsWith("/login"),
+  )
+  await context.clearCookies()
+  await login(page)
+  await page.waitForTimeout(3000)
+  pass("cloud: and that page has no passkey button", (await button(page, "Sign in with a passkey").count()) === 0)
+  pass("cloud: nobody asked the server about passkeys", !server.sent.some((request) => /auth\/passkey/.test(request)))
+  await context.close()
+})
 await section("a new password through a link", async () => {
   for (const has of [true, false]) {
     server = account(has ? [listed("Mac", 9)] : [])
