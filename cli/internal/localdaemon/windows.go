@@ -69,7 +69,7 @@ type DaemonConfig struct {
 	RecipeEnroll      func(context.Context, localapi.RecipeEnrollRequest) (localapi.RecipeEnrollResult, error)
 	// UpdateGate forwards paperboatd's update gate requests to the worker (localapi.ServerConfig.UpdateGate).
 	UpdateGate func(context.Context, []byte) ([]byte, error)
-	// NativeTransport reports the native runtime's paths and relay status for pb status (F21-06).
+	// NativeTransport reports the native runtime's paths and relay status for pb status.
 	NativeTransport         func() tunnel.NativeTransport
 	InvalidatePeerAuthority func(string)
 	WarmPeerMetadata        func(context.Context, []api.UserMachine) error

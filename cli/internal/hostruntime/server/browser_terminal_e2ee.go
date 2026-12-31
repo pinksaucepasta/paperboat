@@ -85,11 +85,9 @@ type BrowserTerminalWebSocketHandler struct {
 	live   map[*browserTerminalApplicationConnection]struct{}
 }
 
-// CloseAll ends every browser terminal this handler serves with code and reason. A retiring worker (pb update) does it
-// once its successor serves, so the edge ends the browsers' streams at once and each reconnects to the new generation
-// (terminalend.Moved), instead of waiting on a connection that can no longer be served. Prior art: cloudflared's
-// supervisor unregisters its connection and closes it after the grace period (~/ref/cloudflared/connection/control.go,
-// waitForUnregister), and nginx's old workers close idle connections at graceful shutdown.
+// CloseAll ends every browser terminal this handler serves with code and reason. A retiring worker
+// does it once its successor serves, so each browser reconnects to the new generation
+// (terminalend.Moved) at once.
 func (h *BrowserTerminalWebSocketHandler) CloseAll(code int, reason string) int {
 	h.liveMu.Lock()
 	connections := make([]*browserTerminalApplicationConnection, 0, len(h.live))

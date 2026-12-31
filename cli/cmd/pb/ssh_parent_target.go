@@ -11,10 +11,9 @@ import (
 )
 
 // sshParentTargetEnv carries the target `pb ssh` resolved from the daemon's snapshot to the pb helpers its OpenSSH
-// starts for it (__ssh-proxy), so the proxy reads no snapshot again (P-15: each read repeated the parent's). It is the
-// same user's own environment and is taken only for the exact host OpenSSH hands the proxy.
-// Nothing else trusts it: the daemon still checks the machine generation on dial, and OpenSSH still checks the host
-// key against the daemon's own known-hosts file. A plain ssh has no parent and resolves as before.
+// starts for it (__ssh-proxy), so the proxy reads no snapshot again. It is the same user's own environment and is taken
+// only for the exact host OpenSSH hands the proxy. Nothing else trusts it: the daemon still checks the machine
+// generation on dial, and OpenSSH the host key. A plain ssh has no parent.
 const sshParentTargetEnv = "PAPERBOAT_SSH_TARGET"
 
 type sshParentTarget struct {

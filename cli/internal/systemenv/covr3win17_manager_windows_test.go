@@ -331,8 +331,7 @@ func TestCovR3Win17MachineEnvironmentUnsetWindows(t *testing.T) {
 	covR3win17AssertAbsent(t, m, second)
 }
 
-// Restored from before 9225c39ade with sendMessageTimeout pointed at a missing
-// DLL so the test fails if the expired-deadline guard is removed instead of
+// sendMessageTimeout points at a missing DLL, so the test fails if the expired-deadline guard is removed instead of
 // returning vacuously when no window hangs.
 func TestCovR3Win17BroadcastEnvironmentChangeExpiredDeadline(t *testing.T) {
 	old := sendMessageTimeout

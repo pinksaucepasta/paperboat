@@ -49,11 +49,10 @@ func suppliedExecutableProblem(path string, info os.FileInfo, uid int) error {
 	return nil
 }
 
-// copySuppliedExecutable is the root step's copy of the supplied pb to target: one descriptor opened without following
-// a link, that descriptor checked (suppliedExecutableProblem, size), and target replaced only when the bytes copied
-// are exactly the ones the caller verified (length and SHA-256), so a file changed after the check is refused. Root
-// writes only these bytes. They stream through: the whole pb read into root's memory (io.ReadAll, ~2x the file while
-// it grew) stayed resident through the install's readiness wait and starved 512 MiB containers (canaries 2026-12-18).
+// copySuppliedExecutable is the root step's copy of the supplied pb to target: one descriptor opened
+// without following a link and checked, and target replaced only when the bytes copied are exactly the
+// ones the caller verified (length and SHA-256). They are streamed: reading the whole binary into
+// memory starves small containers during the readiness wait.
 func copySuppliedExecutable(path string, loginUID int, source installsource.Source, target string) (resultErr error) {
 	if !filepath.IsAbs(path) || filepath.Clean(path) != path {
 		return ErrInvalidRequest

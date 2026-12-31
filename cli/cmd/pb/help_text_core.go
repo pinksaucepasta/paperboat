@@ -100,7 +100,7 @@ status is 1.`,
   pb doctor --repair`},
 	"pb bugreport": {
 		Long: `Collect a bounded, redacted diagnostic bundle for support. The bundle holds a manifest,
-recent events, redacted events and status. Like tailscale bugreport, plain pb bugreport uploads it
+recent events, redacted events and status. Plain pb bugreport uploads it
 and prints the support reference to give us, with the categories and bytes it sent. --record
 starts recording, you reproduce the issue and press Enter, then it uploads; while recording, this
 computer traces every operation, tagged with the reference. --local keeps the bundle on this

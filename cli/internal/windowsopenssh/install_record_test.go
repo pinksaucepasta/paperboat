@@ -47,7 +47,7 @@ func TestReadInstallRecordAcceptsOnlyAValidRecord(t *testing.T) {
 	}
 }
 
-// G-33: a Windows runner has the System32 OpenSSH capability; the package pairing installs is still Paperboat's.
+// A Windows runner has the System32 OpenSSH capability; the package pairing installs is still Paperboat's.
 func TestPaperboatInstallsFromMissingOrCapabilityOnly(t *testing.T) {
 	for class, want := range map[InstallationClass]bool{
 		InstallationMissing: true, InstallationWindowsCapability: true,

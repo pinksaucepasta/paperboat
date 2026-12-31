@@ -9,10 +9,8 @@ import { ShellDelay } from "@/components/shell-delay"
 import { ShellScope } from "@/lib/use-shell-state"
 
 /**
- * Renders `children` with the visitor's session (user, workspaces, billing) and the page's own first
- * `reads` already in the query cache, so the HTML arrives filled in, and pages that read search
- * params render on the server instead of only after hydration. A read that takes longer than a moment follows in the
- * same response. The static shell shows `children` meanwhile (ShellDelay).
+ * Renders `children` with the session and the page's first `reads` already in the query cache, so the HTML arrives
+ * filled in. A read that takes longer follows in the same response; the static shell shows meanwhile (ShellDelay).
  */
 export function WithSession({ reads, children }: { reads?: PageReads; children: React.ReactNode }) {
   return (

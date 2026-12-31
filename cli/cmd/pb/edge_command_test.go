@@ -307,9 +307,8 @@ func selfhostTestInventoryJSON(itemsJSON string) string {
 	return string(data)
 }
 
-// G-32: an idle machine's signed inventory is minutes old, so the control plane's observation alone made every
-// relay "unavailable" although this machine reached both a minute ago. Its own fresh probe counts, and its time is
-// the latency shown; a relay whose probe is old and whose observation is old stays unavailable.
+// An idle machine's signed inventory is minutes old, so this machine's own fresh probe counts and its time is the
+// latency shown; a relay whose probe and observation are both old stays unavailable.
 func TestRelayListIdleMachineShowsProbedRelaysReady(t *testing.T) {
 	now := time.Unix(1_800_000_000, 0)
 	// A relay's lease ends about 30 s after its observation, as in the real signed set.

@@ -115,7 +115,7 @@ func machineRenameCommand() *cobra.Command {
 		if strings.TrimSpace(args[1]) == "" {
 			return localArgumentError("the new machine name is empty")
 		}
-		newName := machinename.Sanitize(args[1]) // like Tailscale: any name is accepted; the assigned name is echoed
+		newName := machinename.Sanitize(args[1]) // any name is accepted; the assigned name is echoed
 		ctx := actionContext(command, args)
 		client, err := backendClient(ctx)
 		if err != nil {
@@ -159,8 +159,7 @@ func machineRevokeCommand() *cobra.Command {
 		jsonOutput, _ := cobraCommand.Flags().GetBool("json")
 		target, err := resolveMachineOrPhone(ctx.Context, client, args[0])
 		if errors.Is(err, resolver.ErrMachineNotFound) {
-			// A disconnected machine is no longer listed by default, yet revoking it again is done, not a
-			// failure (test-ha/hb, round 26 reported operation_failed/local_io).
+			// A disconnected machine is not listed by default, yet revoking it again is done, not a failure.
 			if machine, found := findDisconnectedMachine(ctx.Context, client, args[0]); found {
 				return reportMachineRevoked(cobraCommand, jsonOutput, machine.ID, machine.Alias, "already_disconnected")
 			}

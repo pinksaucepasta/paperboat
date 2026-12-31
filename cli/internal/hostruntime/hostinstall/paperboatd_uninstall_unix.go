@@ -2,19 +2,16 @@
 
 package hostinstall
 
-// Uninstall for the one service (L9 P5, contract amendment 1 item D15). The root CLI runs Uninstall after paperboatd's
-// OpUninstall stopped both children, and also when paperboatd is already down. The service never removes its own
-// unit: systemd would stop it half way.
+// Uninstall for the one service. The root CLI runs Uninstall after paperboatd's OpUninstall stopped
+// both children, and also when paperboatd is down. The service never removes its own unit: systemd
+// would stop it half way.
 //
-// Order (L2's P-01 property): end every process that could hold a socket FIRST — the unit, the sessions owners that
-// KillMode=process leaves running (`pb daemon __sessions --stop` as the login user, then the unit's cgroup), and any
-// other process still running the installed binary — and only then check the sockets. The check is "does anything
-// answer", never "does the file exist": a killed process's stale socket is removed with its directory.
+// Order: first end every process that could hold a socket (the unit, the sessions owners KillMode=process
+// leaves running, any process still running the installed binary), then check the sockets by whether
+// anything answers, never by whether the file exists.
 //
-// Removal never follows a link: the unit file and the binary are unlinked, and statedir.Base() and RunDir() are
-// removed with statedir.RemoveTreeOnDevice, which walks by directory descriptor (openat with O_NOFOLLOW, unlinkat)
-// and stops at another filesystem, so a link planted inside user/ or RunDir()/user is removed, never followed, and a
-// mount left under root/parked is not entered. Both tops are fixed paths below root-owned directories; below an
+// Removal never follows a link: unit and binary are unlinked, and statedir.Base() and RunDir() are
+// removed by directory descriptor (O_NOFOLLOW, unlinkat) without crossing filesystems. Below an
 // ancestor another account can change, nothing is removed.
 
 import (
@@ -217,7 +214,7 @@ func unreadableRecord(err error) *InstallRecordUnreadableError {
 func removeFixedTree(ctx context.Context, path string) error {
 	path = filepath.Clean(path)
 	if err := ownerpath.CheckAncestors(path, trustedUID()); err != nil {
-		// P-10: nothing is removed through a path another account controls; nothing answers, so say what stays.
+		// Nothing is removed through a path another account controls; say what stays.
 		fmt.Fprintf(os.Stderr, "Left %s in place: %v. Remove it yourself once you have checked its parent directories.\n", path, err)
 		return nil
 	}

@@ -43,8 +43,8 @@ function parseEmails(text: string) {
 type Outcome = { email: string; url?: string; error?: ApiError | Error }
 
 /**
- * Invite several people at once, as Vercel and Cloudflare do. Each invite changes the team's
- * generation, so they are sent one after another, each against the team as it now is.
+ * Invite several people at once. Each invite changes the team's generation, so they are sent one after another, each
+ * against the team as it now is.
  */
 export function InviteDialog({
   team,

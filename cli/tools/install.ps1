@@ -49,7 +49,7 @@ if ($repository -notmatch '^[A-Za-z0-9_.-]+/[A-Za-z0-9_.-]+$') { Fail 'PB_REPO m
 # digits and inner hyphens can then reach pb's command line, which Windows PowerShell 5.1 does not quote safely.
 $name = $name.Trim().ToLowerInvariant()
 if ($name -ne '' -and $name -cnotmatch '^[a-z0-9]([a-z0-9-]{0,61}[a-z0-9])?$') { Fail 'PB_NAME is not a valid machine name. Use 1-63 letters, digits and hyphens, not starting or ending with a hyphen.' }
-# PB_RECIPE pairs from a recipe token and refuses at once, before anything is installed (PLAN F26).
+# PB_RECIPE pairs from a recipe token and refuses at once, before anything is installed.
 $recipe = -not [string]::IsNullOrWhiteSpace([string]$env:PB_RECIPE)
 if ($recipe) {
   $recipeToken = [string]$env:PB_RECIPE
@@ -115,7 +115,7 @@ function Invoke-Paperboat([string]$FilePath, [object[]]$Arguments, [string]$Oper
 # A live step for every wait, as in install.sh (step_*): on a console "  [|] <step> (Ns)" redrawn every 100 ms (braille
 # frames when the console is UTF-8) and "  [ok] <step> (Ns)" or "  [failed] <step> (Ns)" at the end; with output
 # redirected the plain step line, "  still waiting (Ns)" every 5 s and "  ok (Ns)"/"  failed (Ns)", with no control
-# characters. The work runs here as before; only the progress lines come from a background runspace.
+# characters. The work runs here; only the progress lines come from a background runspace.
 function Invoke-PaperboatStep([string]$Label, [scriptblock]$Work) {
   $tty = $false
   try { $tty = (-not [Console]::IsOutputRedirected) -and $Host.Name -eq 'ConsoleHost' } catch { $tty = $false }
@@ -210,7 +210,7 @@ try {
   $allowed = Join-Path $dir 'allowed_signers'
   [IO.File]::WriteAllText($allowed, $allowedSigners + "`n", (New-Object Text.UTF8Encoding($false)))
   # ssh-keygen reads the signed message on stdin, so cmd.exe redirects the file into it. A .NET stdin pipe makes
-  # ssh-keygen.exe hang (seen on a Windows Server 2025 runner), and Start-Process re-encodes the bytes on some hosts.
+  # ssh-keygen.exe hang, and Start-Process re-encodes the bytes on some hosts.
   $startInfo = New-Object Diagnostics.ProcessStartInfo
   $startInfo.FileName = $env:ComSpec
   $startInfo.Arguments = '/c ""' + $sshKeygen + '" -Y verify -f "' + $allowed + '" -I paperboat-release -n paperboat-release -s "' + $sumsSignature + '" < "' + $sums + '""'

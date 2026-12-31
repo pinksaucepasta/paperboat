@@ -51,8 +51,8 @@ func TestMain(m *testing.M) {
 			panic(err)
 		}
 	}
-	// adrg/xdg read the environment when the package loaded, before this ran: without a reload macOS kept the real
-	// ~/Library/Application Support, and a Mac with Paperboat installed failed sign-in tests on its own identity store.
+	// adrg/xdg reads the environment when the package loads: without a reload macOS keeps the real
+	// ~/Library/Application Support.
 	xdg.Reload()
 	testPrivateRoot = private
 	// The test-only local root moves statedir (the work socket and its state, the machine config) and, on Windows,

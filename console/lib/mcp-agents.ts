@@ -203,7 +203,7 @@ export const mcpSaid = [
   ...["tool", "outcome", "toolsets", "gained", "lost"],
 ]
 
-// --- Setup: how each client connects, from the vendors' own docs (`docs` of each, read 2026-12-23) ---
+// --- Setup: how each client connects, from the vendors' own docs (`docs` of each) ---
 
 export type Setup = {
   id: string

@@ -146,8 +146,7 @@ func normalize(checks []Check) ([]Check, error) {
 	return result, nil
 }
 
-// overall ignores StatusUnavailable: what could not be observed is not a problem with this computer (tailscale
-// netcheck prints unknowns as values).
+// overall ignores StatusUnavailable: what could not be observed is not a problem with this computer.
 func overall(checks []Check) string {
 	state := "healthy"
 	for _, check := range checks {

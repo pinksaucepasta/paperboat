@@ -87,9 +87,8 @@ func TestWindowsPromptIdentification(t *testing.T) {
 
 func awaitWindowsMetadata(t *testing.T, manager *session.Manager, id string, ready func(session.Snapshot) bool) {
 	t.Helper()
-	// A cold PowerShell on a hosted runner took over 8 s to draw its first prompt (2026-11-18: only the ConPTY
-	// handshake had arrived), and once passed 30 s (CI job 145552978755, issue #117). The wait ends as soon as the
-	// metadata is there; the bound is only a hang guard, so it is generous and costs time only on a real failure.
+	// A cold PowerShell on a hosted runner can take well over 8 s to draw its first prompt. The wait ends
+	// when the metadata is there; the bound is only a generous hang guard.
 	deadline := time.Now().Add(120 * time.Second)
 	for time.Now().Before(deadline) {
 		snap, err := manager.Snapshot(id)

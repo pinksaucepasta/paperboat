@@ -71,7 +71,7 @@ func (h recordCapture) Handle(_ context.Context, r slog.Record) error {
 func (h recordCapture) WithAttrs([]slog.Attr) slog.Handler { return h }
 func (h recordCapture) WithGroup(string) slog.Handler      { return h }
 
-// A refresh that keeps failing is not silent (audit C #38): each distinct failure is recorded once, not every try.
+// A refresh that keeps failing is not silent: each distinct failure is recorded once, not every try.
 func TestKeepInventoryFreshRecordsEachDistinctFailureOnce(t *testing.T) {
 	handler := recordCapture{records: make(chan string, 8)}
 	previous := slog.Default()

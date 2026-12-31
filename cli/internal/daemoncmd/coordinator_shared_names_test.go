@@ -19,10 +19,8 @@ import (
 	"github.com/pinksaucepasta/paperboat/shared/peernetwork"
 )
 
-// A personal and a team machine both named mobiletest-m1 (mobiletest-host1, 2026-12-16) turned off local access for
-// every machine. Now the name means the selected workspace's machine, as on the phone, in DNS, browser routes,
-// certificates and pb resolve alike; a name two machines of one workspace carry answers for neither, pb doctor
-// names it, and every other name keeps working.
+// A name means the selected workspace's machine, the same in DNS, browser routes, certificates and pb resolve. A name
+// two machines of one workspace carry answers for neither, pb doctor names it, and every other name keeps working.
 func TestCoordinatorNamesFollowTheSelectedWorkspace(t *testing.T) {
 	ca, err := testcert.New()
 	if err != nil {

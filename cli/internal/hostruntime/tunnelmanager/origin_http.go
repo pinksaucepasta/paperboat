@@ -200,11 +200,10 @@ const originIdleConnTimeout = 4 * time.Second
 // and SNI); the oldest-chosen entry is dropped at random when full.
 const maximumOriginTransports = 256
 
-// withPublicServerName makes an https route to localhost or an IP literal present the public
-// hostname as SNI: neither can carry a real certificate name, and Caddy, Traefik and per-site
-// nginx choose the site and certificate by SNI. An explicit tls_server_name or a DNS-name origin
-// keeps its own name, and a device on the network gets the public one only with the public Host: a proxy there needs both, and
-// a device that is sent its own Host knows nothing of the public name. The transport is keyed by TLSServerName, so no shared transport changes.
+// withPublicServerName makes an https route to localhost or an IP literal present the public hostname
+// as SNI: neither has a real certificate name, and Caddy, Traefik and nginx choose the site by SNI. An
+// explicit tls_server_name or DNS-name origin keeps its own; a device on the network gets the public
+// one only with the public Host. The transport is keyed by TLSServerName.
 func withPublicServerName(route hoststate.TunnelConfigRoute, publicHost string) hoststate.TunnelConfigRoute {
 	if route.OriginScheme != "https" || route.TLSServerName != nil || publicHost == "" || deviceRoute(route) && (!route.PreserveHost || route.HostOverride != nil) || !sharedprotocol.OriginHostIsLocalhostOrIP(route.OriginAddress) {
 		return route

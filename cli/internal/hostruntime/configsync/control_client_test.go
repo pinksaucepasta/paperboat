@@ -425,7 +425,7 @@ func TestRepositoryHostsFromEnvironmentDropsBlanksAndDefaults(t *testing.T) {
 		if !slices.Equal(got, want) {
 			t.Errorf("RepositoryHostsFromEnvironment(%q) = %q, want %q", raw, got, want)
 		}
-		// The client built from it is accepted: a trailing comma used to make it refuse the whole list.
+		// The client built from it is accepted: a trailing comma must not refuse the whole list.
 		if _, err := NewControlClient(ControlClientConfig{
 			BaseURL: "https://control.example.test", AllowedHosts: []string{"control.example.test"}, RepositoryHosts: got,
 			Identities:  tokenSourceFunc(func(context.Context) (string, error) { return "helper-identity", nil }),

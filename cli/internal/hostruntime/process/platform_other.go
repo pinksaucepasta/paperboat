@@ -16,6 +16,9 @@ func platformExecutable(_ string, info fs.FileInfo) bool {
 	return info.Mode().Perm()&0o111 != 0 && info.Mode().Perm()&0o022 == 0
 }
 
+// platformBetterShell is Windows' (the Store's PowerShell 7).
+func platformBetterShell(string) string { return "" }
+
 func platformShellArguments(string) []string { return []string{"-l"} }
 
 func platformEnvironmentKey(string) bool { return false }

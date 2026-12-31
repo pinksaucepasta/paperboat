@@ -53,8 +53,8 @@ func productionTunnelClientForCommand(command *cobra.Command) (*api.Client, erro
 		return client, nil
 	}
 	if command.Name() != "create" {
-		// A tunnel this machine created is changed with its machine proof (tunnelHostProof): a recipe machine
-		// has no account session for it. Elsewhere (no enrollment) the account session is used as before.
+		// A tunnel this machine created is changed with its machine proof (tunnelHostProof): a recipe machine has no account
+		// session for it. Without an enrollment the account session is used.
 		if slices.Contains([]string{"delete", "pause", "resume", "rename"}, command.Name()) {
 			if stateRoot, err := localRuntimeStateRoot(); err == nil {
 				attachTunnelMachineAuth(command, client, stateRoot)

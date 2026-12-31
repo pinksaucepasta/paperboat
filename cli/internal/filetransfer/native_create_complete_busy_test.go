@@ -15,9 +15,8 @@ import (
 	"time"
 )
 
-// busyJSONServer is streamServer with a 429-injection switch on create or on
-// complete. PATCH/HEAD/DELETE shapes match streamServer
-// (native_latency_test.go:161-218) so SendBatch validation still applies.
+// busyJSONServer is streamServer with a 429-injection switch on create or complete. PATCH, HEAD and
+// DELETE match streamServer, so SendBatch validation still applies.
 type busyJSONServer struct {
 	manifest      Manifest
 	mu            sync.Mutex

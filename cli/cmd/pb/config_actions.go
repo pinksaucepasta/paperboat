@@ -172,8 +172,7 @@ func configApproveRevision(c *command.Context) error {
 // observe the order configUnassign removes and (on server failure) reinstalls it.
 var configServiceManager = manageConfigService
 
-// manageConfigService installs or removes this machine's config sync worker. A failure names this step: unnamed it ended in the
-// generic "could not finish the command" (a Windows apply whose service step failed, X-36).
+// manageConfigService installs or removes this machine's config sync worker. A failure names this step.
 func manageConfigService(ctx context.Context, machineID string, install bool) error {
 	err := changeConfigService(ctx, machineID, install)
 	if err == nil || ctx.Err() != nil {

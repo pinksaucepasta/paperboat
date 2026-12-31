@@ -149,8 +149,7 @@ func accessMachineCobraCommandV1() *cobra.Command {
 	return command
 }
 
-// accessMachineStepError names the step of `pb access machine` that failed, its cause and what to do. A
-// generic "could not finish the command" hid the cause of the private-access P0 (repro, 2026-10-26).
+// accessMachineStepError names the step of `pb access machine` that failed, its cause and what to do.
 type accessMachineStepError struct {
 	step, action string
 	cause        error
@@ -174,7 +173,7 @@ func runAccessMachine(command *cobra.Command, args []string) error {
 	listen, _ := command.Flags().GetString("listen")
 	listen, err := literalListenAddress(listen)
 	if err != nil {
-		// The refusal names its reason: a generic failure left users unable to tell which flag was wrong (X-19).
+		// The refusal names its reason, so the user can tell which flag was wrong.
 		return usageError{err: fmt.Errorf("%w: --listen must be an IP address and port", errAccessMachineInvalid),
 			publicMessage: "--listen must be an IP address and port such as 127.0.0.1:8080, [::1]:8080 or 0.0.0.0:8080"}
 	}

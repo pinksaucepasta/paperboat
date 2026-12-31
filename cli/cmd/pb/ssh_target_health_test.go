@@ -61,8 +61,7 @@ func TestSSHRefreshesOnceBeforeRefusingATarget(t *testing.T) {
 	}
 }
 
-// A machine with no SSH target (an OS user name managed SSH cannot serve) answers 404; pb ssh says why and what to
-// do instead of "The requested Paperboat resource was not found" (X-28, OS user "Zoë Test").
+// A machine with no SSH target (an OS user name managed SSH cannot serve) answers 404; pb ssh says why and what to do.
 func TestSSHToAMachineWithoutATargetNamesTheCauses(t *testing.T) {
 	err := sshTargetLookupError("rx28-zoe", &api.APIError{Status: http.StatusNotFound, Code: "not_found"})
 	message := commandFailureMessage(err, classifyCommandFailure(err))
@@ -76,8 +75,8 @@ func TestSSHToAMachineWithoutATargetNamesTheCauses(t *testing.T) {
 	}
 }
 
-// pb scp, sftp and rsync stop at the account's managed-SSH key limit with the daemon's reason instead of
-// letting OpenSSH fail with "Permission denied (publickey)" (Linux test machine 2026-11-13, a full test account).
+// pb scp, sftp and rsync stop at the account's managed-SSH key limit with the daemon's reason instead of letting
+// OpenSSH fail with "Permission denied (publickey)".
 func TestSSHToolsNameTheClientKeyLimit(t *testing.T) {
 	ctx := withHostDependencies(t.Context(), func(d *hostDependencies) {
 		d.readSnapshot = func(context.Context) (localapi.Snapshot, error) {
@@ -90,8 +89,8 @@ func TestSSHToolsNameTheClientKeyLimit(t *testing.T) {
 	}
 }
 
-// pb ssh doctor on a machine whose SSH is not ready (a test VM: host keys cloned from another machine, so the server
-// publishes none and answers 404) names the reason like pb ssh, not "The requested Paperboat resource was not found".
+// pb ssh doctor on a machine whose SSH is not ready (such as host keys cloned from another machine: the server
+// publishes none and answers 404) names the reason like pb ssh.
 func TestSSHDoctorNamesWhySSHIsNotReadyInsteadOfNotFound(t *testing.T) {
 	status := localapi.MachineStatus{ID: "machine_b", Alias: "box", SSHReadiness: "degraded", Health: []localapi.HealthItem{{Code: "ssh_host_keys_cloned", Severity: "warning", Title: "The machine's SSH host keys are identical to other's", Recovery: "On it, remove /etc/ssh/ssh_host_*, run ssh-keygen -A and restart sshd"}}}
 	ctx := withHostDependencies(t.Context(), func(d *hostDependencies) {

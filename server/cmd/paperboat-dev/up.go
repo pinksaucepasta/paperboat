@@ -31,6 +31,9 @@ type stack struct {
 	dsn   string
 	parts []*part
 	node  *part // nil until it is started
+
+	services *part
+	use      services
 }
 
 func (s *stack) start(ctx context.Context, name string, ending syscall.Signal, command func() *exec.Cmd) *part {
@@ -42,6 +45,9 @@ func (s *stack) start(ctx context.Context, name string, ending syscall.Signal, c
 func (s *stack) stop() {
 	for _, p := range slices.Backward(s.parts) {
 		p.stop()
+		if p == s.services { // before the database, which the error tracker still uses
+			removeServices(context.Background(), s.dir)
+		}
 	}
 	removeContainers(context.Background(), s.dir)
 	if err := closeWay(context.Background(), s.dir); err != nil {
@@ -80,6 +86,7 @@ func up(ctx context.Context, root, dir string) error {
 	groups[0].changed = server.restart
 	groups[1].changed = func() { s.node.restart() }
 	groups[2].changed = func() { say("pb", "install the new %s where you test it", s.bin("pb")) }
+	groups[3].changed = s.services.restart
 	if err := s.proxy(ctx); err != nil {
 		return err
 	}
@@ -92,6 +99,12 @@ func up(ctx context.Context, root, dir string) error {
 	}
 	if err == nil {
 		err = s.awaitPages(ctx)
+	}
+	if err == nil {
+		err = s.joinInstallation(ctx)
+	}
+	if err == nil {
+		err = s.awaitServices(ctx)
 	}
 	if err != nil {
 		return stopped(ctx, err)
@@ -149,7 +162,7 @@ func environment(values ...string) []string {
 	return append(own, values...)
 }
 
-// startServer starts the database, when none was given, and the server, and waits until the server answers.
+// startServer starts the database, when none was given, the services and the server, and waits until the server answers.
 func (s *stack) startServer(ctx context.Context) (*part, error) {
 	s.dsn = s.database
 	if s.dsn == "" {
@@ -158,6 +171,9 @@ func (s *stack) startServer(ctx context.Context) (*part, error) {
 		}
 	}
 	if err := s.checkDatabase(ctx); err != nil {
+		return nil, err
+	}
+	if err := s.startServices(ctx); err != nil {
 		return nil, err
 	}
 	visitorKey, err := s.visitorKey()
@@ -170,6 +186,7 @@ func (s *stack) startServer(ctx context.Context) (*part, error) {
 		"PAPERBOAT_OPERATOR_EMAIL=" + adminEmail, "PAPERBOAT_TRUSTED_PROXY_CIDRS=127.0.0.1/32",
 		fmt.Sprintf("PAPERBOAT_SELFHOST_ALLOW_PRIVATE_INGRESS=%t", !s.public()), visitorKey, "PAPERBOAT_CERTIFICATES_ENABLED=true",
 		certificatesEnv + "=" + s.certificates(), "PAPERBOAT_LOG_LEVEL=" + logLevel()}
+	values = append(values, s.serverSettings()...)
 	if s.publicCertificates() {
 		values = append(values, dnsKeyEnv+"="+os.Getenv(dnsKeyEnv), dnsCompanyEnv+"="+os.Getenv(dnsCompanyEnv))
 	} else { // the development authority issues; dns-01 would need a DNS company
@@ -275,14 +292,15 @@ func (s *stack) startPages(ctx context.Context) error {
 	}
 	page := func(name, address string, values ...string) {
 		host, number, _ := strings.Cut(address, ":")
+		values = append(values, visitorKey, "NEXT_TELEMETRY_DISABLED=1")
 		s.start(ctx, name, syscall.SIGTERM, func() *exec.Cmd {
 			cmd := exec.Command("bun", "run", "dev", "--hostname", host, "--port", number)
-			cmd.Dir, cmd.Env = filepath.Join(s.root, name), environment(append(values, visitorKey, "NEXT_TELEMETRY_DISABLED=1")...)
+			cmd.Dir, cmd.Env = filepath.Join(s.root, name), environment(values...)
 			return cmd
 		})
 	}
-	page("console", consoleAddress, "PAPERBOAT_SERVER_URL=http://"+serverAddress, "WORKOS_REDIRECT_URI="+s.console()+"/auth/callback")
-	page("admin", adminAddress, "ADMIN_PAPERBOAT_SERVER_URL=http://"+serverAddress, "ADMIN_ORIGIN="+s.admin())
+	page("console", consoleAddress, append(s.pageSettings(s.use.Console), "PAPERBOAT_SERVER_URL=http://"+serverAddress, "WORKOS_REDIRECT_URI="+s.console()+"/auth/callback")...)
+	page("admin", adminAddress, append(s.pageSettings(s.use.Admin), "ADMIN_PAPERBOAT_SERVER_URL=http://"+serverAddress, "ADMIN_ORIGIN="+s.admin())...)
 	return nil
 }
 
@@ -316,23 +334,22 @@ func answers(ctx context.Context, address string) error {
 // nodeCommand runs the node as this user. Where that user may not open 80 and 443 it runs in a container of the PostgreSQL image,
 // which has setpriv, on this computer's own network, and with the one right to open those ports.
 func (s *stack) nodeCommand(settings string) *exec.Cmd {
-	names := []string{s.name("api")}
-	if !s.local() {
-		names = append(names, s.name("app"), s.name("admin"))
-	}
-	rule := edgeports.LocalHTTPSEnv + "=" + strings.Join(append([]string{proxyAddress()}, names...), " ")
+	values := append(s.reporting(), edgeports.LocalHTTPSEnv+"="+strings.Join(append([]string{proxyAddress()}, s.names()...), " "))
 	arguments := []string{s.bin("paperboat-dev-node"), "-state", s.nodeState(), "-binaries", s.bin(""), "-settings", settings}
 	if s.nodeListen() != "" {
 		arguments = append(arguments, "-loopback", "127.0.0.1")
 	}
 	if s.lowPorts {
 		cmd := exec.Command(arguments[0], arguments[1:]...)
-		cmd.Env = environment(rule)
+		cmd.Env = environment(values...)
 		return cmd
 	}
 	const right = "+net_bind_service"
-	return exec.Command("docker", slices.Concat([]string{"run", "--rm", "--name", container(s.dir, "node"), "--network", "host",
-		"--add-host", s.name("api") + ":" + s.address.String(), "-v", s.dir + ":" + s.dir, "-e", rule, "--entrypoint", "setpriv", postgresImage,
+	run := []string{"run", "--rm", "--name", container(s.dir, "node"), "--network", "host", "--add-host", s.name("api") + ":" + s.address.String(), "-v", s.dir + ":" + s.dir}
+	for _, value := range values {
+		run = append(run, "-e", value)
+	}
+	return exec.Command("docker", slices.Concat(run, []string{"--entrypoint", "setpriv", postgresImage,
 		"--reuid", fmt.Sprint(os.Getuid()), "--regid", fmt.Sprint(os.Getgid()), "--clear-groups", "--inh-caps", right, "--ambient-caps", right}, arguments)...)
 }
 
@@ -364,11 +381,21 @@ func (s *stack) welcome(a accounts, took time.Duration) {
 		trust = "-v /etc/ssl/certs:/etc/ssl/certs:ro"
 	}
 	text := []string{"", fmt.Sprintf("Paperboat runs (%s). Ctrl+C stops it; the data stays.", took.Round(time.Second)), "",
-		"  Console      " + s.console(), "  Admin panel  " + s.admin(), "  API          " + s.api(), "",
+		"  Console      " + s.console(), "  Admin panel  " + s.admin(), "  API          " + s.api()}
+	if s.docker {
+		text = append(text, "  Errors       https://"+s.name("errors")+"  (GlitchTip)", "  Files        https://"+s.name("s3")+"  (Garage; its keys are in "+filepath.Join(s.servicesDir(), "storage", "keys.env")+")")
+	} else {
+		text = append(text, "  Docker does not answer: this Paperboat has no file storage and no error tracker.")
+	}
+	text = append(text, "",
 		fmt.Sprintf("  Admin        %s   password %s   authenticator code %s (make dev-code prints the next)", a.AdminEmail, a.AdminPassword, code),
-		fmt.Sprintf("  Member       %s   password %s", a.MemberEmail, a.MemberPassword), "",
+		fmt.Sprintf("  Member       %s   password %s", a.MemberEmail, a.MemberPassword))
+	if password, err := kept(filepath.Join(s.dir, "tracker-password")); err == nil && s.docker {
+		text = append(text, fmt.Sprintf("  Errors       %s   password %s", adminEmail, password))
+	}
+	text = append(text, "",
 		"  Join a container of this computer:",
-		fmt.Sprintf("    docker run -it --hostname box --add-host %s:%s -v %s:/opt/pb:ro %s ubuntu:24.04 bash -c '/opt/pb install && pb login; exec bash'", s.name("api"), s.address, inContainer, trust)}
+		fmt.Sprintf("    docker run -it --hostname box --add-host %[1]s:%[2]s --add-host %[3]s:%[2]s -v %[4]s:/opt/pb:ro %[5]s ubuntu:24.04 bash -c '/opt/pb install && pb login; exec bash'", s.name("api"), s.address, s.name("s3"), inContainer, trust))
 	if s.local() {
 		text = append(text, "", "  With .localhost names no other computer and no phone can reach this Paperboat: set PAPERBOAT_DEV_DOMAIN for that (README.md).",
 			"  Tunnel links and browser terminals are https: your browser warns until it trusts "+authority+".",
@@ -397,6 +424,7 @@ type accounts struct {
 	TOTPSecret                  string
 	NodeNumber                  int    // of the last node
 	Node                        string // where it was set up for
+	Machine                     string // this computer in the installation: its address and parts
 }
 
 func readAccounts(dir string) (accounts, error) {

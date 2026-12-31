@@ -6,10 +6,9 @@ import { readPasskeys, type VaultPasskey } from "@/lib/envvault/passkeys"
 import { currentVault, readVault, vaultIssuer, type Vault } from "@/lib/envvault/vault"
 
 /*
- * Vault setup, password change and the recovery code in the browser: `pb env init`,
- * `password`, `recovery` and `recover` with the CLI's own envelopes (the vault WASM). The password
- * and the codes stay in the worker; the server only receives the sealed vault. A code is shown
- * before anything is published, so a closed tab never leaves a vault protected by a code nobody saw.
+ * Vault setup, password change and the recovery code in the browser. The password and codes stay in the worker; the
+ * server only receives the sealed vault. A code is shown before anything is published, so a closed tab never leaves a
+ * vault protected by a code nobody saw.
  */
 
 const json = { "content-type": "application/json" }

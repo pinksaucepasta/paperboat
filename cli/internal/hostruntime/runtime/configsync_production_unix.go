@@ -122,13 +122,10 @@ func newProductionConfigSync(config productionConfigSyncConfig) (*configsync.Sup
 	loadMachine := func() (configsync.SourceConfig, error) {
 		return configsync.LoadSourceConfig(machinePath, configsync.DefaultSourceConfigLimits())
 	}
-	// The hub starts with the first runtime, or the first time the server says the machine has no assignment (or its
-	// repository is gone): the supervisor then waits for the config topic, which the server moves when an assignment
-	// is created, changed or consented to, instead of asking for a credential every 30 s. One held wait (~55 s) per
-	// such machine replaces two refused credential requests a minute.
-	// The supervisor and the engine each hold their own subscription: a subscription's wake is one buffered token, and
-	// with one shared channel whichever read first took it from the other (an engine holding a gone repository could
-	// eat the wake meant for the supervisor's restart onto the new assignment).
+	// The hub starts with the first runtime, or when the server says the machine has no assignment: the
+	// supervisor then waits for the config topic instead of asking for a credential repeatedly. The
+	// supervisor and engine subscribe separately, because one buffered wake token shared between them
+	// could be taken by the wrong one.
 	var wake, engineWake <-chan struct{}
 	var wakeHealthy func() bool
 	var startEvents sync.Once

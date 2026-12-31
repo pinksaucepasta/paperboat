@@ -9,8 +9,8 @@ import (
 	"github.com/pinksaucepasta/paperboat/cli/internal/machineloopback"
 )
 
-// claimHold is how long a released address stays reserved for its previous (uid, account, machine) before
-// any other claimant may get it (PLAN 3b multi-account hosts 1).
+// claimHold is how long a released address stays reserved for its previous (uid, account, machine) before any other
+// claimant may get it.
 const claimHold = 7 * 24 * time.Hour
 
 var errClaimsExhausted = listenerRefusal{reason: "no free local machine address on this computer"}

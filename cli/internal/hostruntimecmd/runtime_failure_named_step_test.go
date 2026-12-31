@@ -29,7 +29,7 @@ func TestRuntimeFailureMessageNamesAnUnelevatedStepFailure(t *testing.T) {
 	}
 }
 
-// Windows parity with 83b3408ab: the elevated helper's step message carries its cause; pair must show it.
+// The elevated helper's step message carries its cause, and pair must show it.
 func TestRuntimeFailureMessageKeepsTheElevatedStepCause(t *testing.T) {
 	step := elevation.RuntimeInstallFailureMessage("install_commit")
 	got := runtimeFailureMessage(&elevation.RemoteError{Code: "install_commit", Message: step + " install inventory: lock held"})

@@ -14,10 +14,8 @@ import (
 	"github.com/pinksaucepasta/paperboat/shared/connectorprotocol"
 )
 
-// Prod canary 12-05..12-11 (websocket close 1006): on every worker replacement (process_generation 1->2) the
-// retiring worker's Shutdown closed its carriers (pool_shutdown) under an open temporary tunnel websocket, though the
-// next worker's carriers already served. The retiring worker now keeps its carriers until its open streams
-// end, and closes the ones still open at the drain limit.
+// A retiring worker keeps its carriers until its open streams end, so a temporary tunnel websocket
+// survives a worker replacement, and closes those still open at the drain limit.
 func TestRetiringWorkerKeepsAnOpenLeaseWebsocket(t *testing.T) {
 	for _, end := range []string{"websocket ends", "drain limit"} {
 		t.Run(end, func(t *testing.T) {

@@ -1,10 +1,5 @@
-// Status dots sit on the middle of the letters they are beside, one distance from them, in the rendered picture: rows
-// snap to whole pixels, so styles alone do not say where a dot ends up. Each dot's neighbour is replaced by "x" (names
-// that are only ever lowercase) or "H" (names written freely, with capitals) and the ink of both is compared, at the
-// text's own size and at 13, 15 and 20 px, at one, two and three pixels per CSS pixel.
-// Against scripts/pages-stub.mjs (see its header).
-//   ORIGIN=http://127.0.0.1:3171 PW_CHROMIUM=<chromium> [PW_MODULE=<playwright-core index.mjs>] [OUT=<dir for pictures>] \
-//     node scripts/check-status-dots.mjs
+// Status dots sit on the middle of the letters beside them, measured in the rendered pixels. Against pages-stub.mjs.
+//   Run: ORIGIN=http://127.0.0.1:3171 PW_CHROMIUM=<chromium> [PW_MODULE=<playwright-core index.mjs>] [OUT=<dir>] node scripts/check-status-dots.mjs
 import { mkdirSync } from "node:fs"
 import { stubMachines } from "./machine-stub.mjs"
 import { terminalDetails } from "./pages-stub.mjs"

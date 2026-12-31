@@ -189,7 +189,7 @@ func (c *recordingDeadlineConn) SetDeadline(deadline time.Time) error {
 	return nil
 }
 
-// F3-07: one fresh browser terminal stayed on "Connecting" for over a minute: after the TLS
+// One fresh browser terminal stayed on "Connecting" for over a minute: after the TLS
 // handshake nothing bounded hello, welcome, attach and checkpoint. The setup runs under one
 // deadline that is cleared afterwards, also when setup fails.
 func TestAttachSetupRunsUnderOneDeadlineThenClearsIt(t *testing.T) {

@@ -155,7 +155,7 @@ func TestCertificateForTheBareDomainNeedsOnlyTheOwnedGateway(t *testing.T) {
 // An app on another device is served under its short name, its device's and its full name, and under no other.
 func TestCertificatesOfAnAppOnAnotherDevice(t *testing.T) {
 	g, owner := certificateGuard(t)
-	names := []string{"coolify.local.example.test", "coolify.nas.local.example.test", "coolify.nas.laptop.local.example.test"}
+	names := []string{"blog.local.example.test", "blog.nas.local.example.test", "blog.nas.laptop.local.example.test"}
 	for _, name := range names {
 		g.aliases[owner][name] = splitdns.BrowserGatewayHostname
 	}
@@ -170,7 +170,7 @@ func TestCertificatesOfAnAppOnAnotherDevice(t *testing.T) {
 			t.Errorf("the certificate for %s does not cover it (%v)", name, err)
 		}
 	}
-	for _, name := range []string{"other.nas.laptop.local.example.test", "x.coolify.nas.laptop.local.example.test"} {
+	for _, name := range []string{"other.nas.laptop.local.example.test", "x.blog.nas.laptop.local.example.test"} {
 		if _, err := g.certificate(t.Context(), owner, "owner", name); err == nil {
 			t.Errorf("a certificate for %s, which nothing serves", name)
 		}

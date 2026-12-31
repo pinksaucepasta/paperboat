@@ -63,8 +63,8 @@ func (q *TerminalInputQueue) Enqueue(data []byte) (uint64, error) {
 	return q.next, nil
 }
 
-// EnqueueWait is Enqueue that waits for the host to answer earlier input when the queue is full, so fast typing
-// backs up instead of ending the terminal (N11). It returns ErrTerminalInputQueueFull only when done closes first.
+// EnqueueWait is Enqueue that waits for the host to answer earlier input when the queue is full, so fast typing backs
+// up instead of ending the terminal. It returns ErrTerminalInputQueueFull only when done closes first.
 func (q *TerminalInputQueue) EnqueueWait(done <-chan struct{}, data []byte) (uint64, error) {
 	for {
 		sequence, err := q.Enqueue(data)
@@ -188,9 +188,7 @@ func (q *TerminalInputQueue) Reconcile(hostSequence uint64, owner TerminalInputS
 		first = resend[0].Sequence
 	}
 	if first > hostSequence+1 {
-		// The host does not know this numbering (a new attachment), as EternalTerminal
-		// refuses recovery it cannot match (BackedWriter::recover); numbering continues
-		// from the host's sequence.
+		// The host does not know this numbering (a new attachment); numbering continues from the host's sequence.
 		for _, item := range resend {
 			delete(q.pending, item.Sequence)
 		}
@@ -292,8 +290,8 @@ type AuthTarget struct {
 	// operation credential and signed native network scope.
 	ResourceID     string
 	UsageSessionID string
-	// Offline opens the stream without a credential for the host to admit from its own signed
-	// scopes, because Paperboat could not be reached (F21-11).
+	// Offline opens the stream without a credential for the host to admit from its own signed scopes, because Paperboat
+	// could not be reached.
 	Offline bool
 }
 
@@ -350,9 +348,8 @@ type TerminalTarget struct {
 	InputQueue        *TerminalInputQueue
 	// InputOwner names one pb connect across redials (see localdaemon input owners); empty elsewhere.
 	InputOwner string
-	// ResumeSecret is the host's current secret for this attachment, kept by the daemon (never sent to the CLI,
-	// never logged). Resume makes the attach use it, with the previous access session, instead of a credential
-	// (EternalTerminal's passkey, ~/ref/EternalTerminal/src/base/ServerClientConnection.cpp:93).
+	// ResumeSecret is the host's current secret for this attachment, kept by the daemon (never sent to the CLI, never
+	// logged). Resume makes the attach use it, with the previous access session, instead of a credential.
 	ResumeSecret []byte
 	Resume       bool
 }

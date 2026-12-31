@@ -12,21 +12,9 @@ import (
 	"time"
 )
 
-// TestCovR3Mac03BugPFEnableTokenLoss is a minimal failing test for the
-// BUG? row in triage-mac03.md: in applyProtection, if /sbin/pfctl -E succeeds
-// but recording the returned token fails (protection_darwin.go:138-153), PF
-// stays enabled with no pf-enable-token on disk, so retirePlatform
-// (:323-332) can never pfctl -X it — a leaked PF enable.
-//
-// There is no seam for darwinRun/pfctl, so this reproduces only on the
-// explicitly authorised root PF rig (the TestDarwinGuardKernel gate); on a
-// normal unprivileged runner it skips exactly like that test. The token path
-// is a directory, which atomicfile.Write deterministically refuses even for
-// root, so the -E at :138 succeeds and the token write at :151 must fail.
-//
-// Expected fixed behaviour: applyProtection rolls the enable back
-// (pfctl -X with the just-returned token) or otherwise does not leave PF
-// enabled without a recorded token.
+// TestCovR3Mac03BugPFEnableTokenLoss checks that when pfctl -E succeeds but the returned token cannot be recorded, the
+// enable is released again, so PF is never left enabled with a reference nothing can retire. It needs the authorized
+// root PF target and skips elsewhere. The token path is a directory, which atomicfile.Write refuses even for root.
 func TestCovR3Mac03BugPFEnableTokenLoss(t *testing.T) {
 	if os.Getenv("PAPERBOAT_GUARD_DARWIN_TEST") != "1" {
 		t.Skip("requires explicitly authorized macOS PF target")

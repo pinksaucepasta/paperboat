@@ -139,8 +139,8 @@ func actionConnectTargetInDirectory(cobraCommand *cobra.Command, c *command.Cont
 	ownedCommand := *c
 	ownedCommand.Context = ctx
 	c = &ownedCommand
-	// Keys typed while the connection is made (including the control-plane lookups below) are held raw, so Enter stays
-	// CR; session.Run delivers them once the shell attaches. A cooked tty turned the early ones into LF (X-26).
+	// Keys typed while the connection is made are held raw, so Enter stays CR; session.Run delivers them once the shell
+	// attaches.
 	releaseInput := selector.HoldInput()
 	defer func() { releaseInput() }()
 	d, err := buildDeps(c)
@@ -1207,15 +1207,13 @@ func resumeConnectInfo(previous resolver.ConnectInfo, prepare func(*resolver.Ter
 	return previous, true
 }
 
-// runDetachable runs a terminal session that the user may detach from with `~.` (G-11). Detaching cancels the
-// session's context, so session.Run ends through its normal teardown (terminal cleanup, raw mode restored, telemetry
-// drained) and the remote session stays alive for pb attach; a user detach exits 0, not the 130 of a cancelled link.
-// Closing the link alone published the cancelled reattach's 130 as pb's exit code. Like OpenSSH's `~.`
-// (clientloop.c process_escapes sets quit_pending), the escape only asks the loop to end.
+// runDetachable runs a terminal session that the user may detach from with `~.`. Detaching cancels the session's
+// context, so session.Run ends through its normal teardown and the remote session stays alive for pb attach; a user
+// detach exits 0, not the 130 of a cancelled link.
 func runEscapableSession(ctx context.Context, conn tunnel.Conn, closeLink func(), newInput func(detach func()) io.WriteCloser, opts ...session.RunOption) (int, error) {
 	return runDetachable(ctx, func(sessionCtx context.Context, detach func()) (int, error) {
-		// Closing the attached link first detaches it without ending the remote session (as before); the cancel
-		// then ends session.Run through its teardown.
+		// Closing the attached link first detaches it without ending the remote session; the cancel then ends session.Run
+		// through its teardown.
 		return session.Run(sessionCtx, conn, newInput(func() { closeLink(); detach() }), opts...)
 	})
 }

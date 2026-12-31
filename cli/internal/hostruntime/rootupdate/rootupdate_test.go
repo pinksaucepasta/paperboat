@@ -587,10 +587,8 @@ func TestAutomaticOffOnlyChecks(t *testing.T) {
 	}
 }
 
-// S11/P3 (e2e update matrix): the release server is unreachable at the maintenance window, either since before it or
-// from a retime a few minutes ahead (pb update settings --time) made while offline. The offline check at the window
-// keeps it due, and the first check once the server answers installs; it used to record the window as done and wait
-// for tomorrow. A retime to a time already passed today still waits for tomorrow.
+// The release server is unreachable at the maintenance window: the check keeps it due and the first
+// check once the server answers installs. A retime to a time already past today waits for tomorrow.
 func TestAutomaticOfflineWindowInstallsOnceOnline(t *testing.T) {
 	day := func(hour, minute int) time.Time { return time.Date(2026, 12, 10, hour, minute, 0, 0, time.Local) }
 	offline := &net.OpError{Op: "dial", Net: "tcp", Err: errors.New("connection refused")}

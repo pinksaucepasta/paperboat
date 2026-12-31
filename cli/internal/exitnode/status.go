@@ -12,7 +12,7 @@ const (
 	Active State = "active"
 	// Offline: selected but its machine is offline: what goes to it is refused, never sent directly.
 	Offline State = "offline"
-	// NotAllowed: selected but no longer offered to this user (exit_node policy or offer withdrawn); refused too.
+	// NotAllowed: selected but no longer offered to this user (policy or offer withdrawn); refused too.
 	NotAllowed State = "not_allowed"
 	// SignInDue: selected in a team whose company sign-in has run out; refused too, until the person signs in.
 	SignInDue State = "sign_in_due"

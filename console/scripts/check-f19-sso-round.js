@@ -1,11 +1,5 @@
-// Browser check for F19-13's Require SSO round as an owner/admin (team in window.__team, default test-sso;
-// window.__me is the signed-in account id). It reads the team's identity first and runs the path that team
-// can take: exempts the signed-in account and removes the exemption again (always), and
-//  - with an active identity-provider connection: requires SSO (the review lists who loses access), checks
-//    Activity for the change, the exemption and the bypass, then turns SSO off again;
-//  - without one (a throwaway team: a connection exists only after the WorkOS Admin Portal, with a real
-//    identity provider): asserts that Require SSO is disabled and the server refuses it (sso_not_ready).
-// Prints the steps.
+// Browser check of the Require SSO round as an owner or admin (team in window.__team, default test-sso; window.__me is
+// the signed-in account id). Without an identity-provider connection it asserts the server refuses it. Prints the steps.
 ;(async () => {
   const steps = []
   const pass = (s, o, d = "") => steps.push({ step: s, ok: o, detail: d })

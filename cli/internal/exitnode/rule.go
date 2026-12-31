@@ -10,11 +10,10 @@ import (
 	"github.com/pinksaucepasta/paperboat/cli/internal/localapi"
 )
 
-// Rule is the exit node as the daemon's LAN route table sees it (lanroute.ExitRule), set once at start. It
-// reads this OS user's selection on every use, so pb exit use and off take effect at the next PAC poll. While a
-// machine is selected its traffic is routed to it, also when that machine is offline or no longer offered: the
-// route table then refuses each request (Unusable), so nothing falls back to a direct connection unseen. That is
-// Tailscale's behavior too: an offline exit node drops traffic until the user turns it off.
+// Rule is the exit node as the daemon's LAN route table sees it (lanroute.ExitRule), set once at
+// start. It reads this OS user's selection on every use. While a machine is selected its traffic is
+// routed to it even when that machine is offline or no longer offered: the route table then refuses
+// each request, so nothing falls back to a direct connection unseen.
 type Rule struct {
 	path   string
 	local  func() ([]netip.Prefix, bool)

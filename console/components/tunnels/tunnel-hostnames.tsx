@@ -78,12 +78,9 @@ import { ErrorMessage, errorToast } from "@/components/error-reference"
 import { useShellState } from "@/lib/use-shell-state"
 
 /*
- * Cloudflare Tunnel's model: a tunnel has public hostnames, each sending one hostname (and
- * optionally a path) to one service on the machine. The server keeps that as two things, a route
- * (hostname → service) and, for your own domain, a domain binding that serves the hostname with
- * its workspace domain's certificate. Here they are one row: adding a hostname creates both,
- * removing it removes both. Hostnames come from the workspace's verified domains (Domains page).
- * They are for websites: a TCP or UDP port has the one address of its region (tunnel-ports.tsx).
+ * A tunnel's public hostnames, each sending one hostname (and optionally a path) to one service. The server keeps a
+ * route and, for your own domain, a domain binding with its certificate; here they are one row, added and removed
+ * together. Websites only: a TCP or UDP port has the one address of its region (tunnel-ports.tsx).
  */
 
 /** The hostname a route answers, as people write it. */

@@ -1,7 +1,7 @@
 import type { Product } from "../compare-data"
 import { cells } from "./shared"
 
-// Every claim below was read on these pages on 2026-12-02. "No" means the page describes no such feature.
+// Every claim below was read on these pages. "No" means the page describes no such feature.
 const sources = {
   userspace: "https://tailscale.com/docs/concepts/userspace-networking",
   ssh: "https://tailscale.com/docs/features/tailscale-ssh",

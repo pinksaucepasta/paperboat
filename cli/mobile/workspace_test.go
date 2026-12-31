@@ -737,10 +737,8 @@ func TestSignOutDuringASwitchLeavesNothingOfTheSession(t *testing.T) {
 
 // TestSwitchAndSignOutRacedNeverLeaveTheSessionANewerGeneration races a switch against the sign-out of its session.
 // Whatever the order, the signed-out session's generation must stay below the inventory's, so a refresh of it can
-// never be accepted. Before the fix both drew outside the decision's critical section, and a switch whose session check
-// passed just before sign-out could draw after it: then s.scope == i.scope and the late refresh landed. That gap is a
-// few instructions wide, so this catches the old code only sometimes (-race and many rounds widen the odds), while
-// the fixed code passes every interleaving.
+// never be accepted. The unsafe window is a few instructions wide, so a regression is caught only sometimes (-race and
+// many rounds widen the odds), while correct code passes every interleaving.
 func TestSwitchAndSignOutRacedNeverLeaveTheSessionANewerGeneration(t *testing.T) {
 	c, _, _ := workspaceCore(t)
 	_, _ = c.signOut(nil) // each round signs in afresh (signInTest saves a new profile)

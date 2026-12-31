@@ -703,8 +703,7 @@ func writeTestProfileOf(t *testing.T, dir, configPath, serverURL string, account
 	}
 }
 
-// Round 26: revoking a machine that was already disconnected failed with operation_failed/local_io,
-// because the default machine list hides disconnected machines. It is reported as already done.
+// The default machine list hides disconnected machines, so revoking one again is reported as already done.
 func TestMachineRevokeOfADisconnectedMachineIsAlreadyDone(t *testing.T) {
 	dir := t.TempDir()
 	configPath := filepath.Join(dir, "config.json")

@@ -39,8 +39,8 @@ func rpcContext(ctx context.Context) context.Context {
 	return metadata.AppendToOutgoingContext(ctx, supportReferenceMetadata, reference, apiVersionMetadata, APIVersion)
 }
 
-// dialTimeout bounds a blocking Dial whatever context the caller passes: a socket that exists but never accepts
-// (a wedged daemon) fails the command instead of hanging it. Prior art: tailscale safesocket.ConnectContext (20 s).
+// dialTimeout bounds a blocking Dial whatever context the caller passes: a socket that exists but
+// never accepts (a wedged daemon) fails the command instead of hanging it.
 var dialTimeout = 5 * time.Second
 
 // newReadyClient creates the client connection to target and waits until it is connected or ctx ends, as the

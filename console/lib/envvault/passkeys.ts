@@ -8,12 +8,10 @@ import { currentVault, unlockVault } from "@/lib/envvault/vault"
 import { fromId, passkeysWork, prompt } from "@/lib/passkeys"
 
 /*
- * Passkeys that open the vault in this console, beside the password. A passkey's PRF extension returns the same 32 bytes at
- * every use, to this site alone; the vault worker derives a key from them that wraps what the password opens the vault
- * with (cli/internal/environmente2ee/vault_passkey.go). Neither those bytes nor the password reach the server.
- *
- * On a server with its own accounts it is one of the passkeys that sign in, never a second one for the same site. On our
- * cloud, where WorkOS keeps those, it is a passkey of its own.
+ * Passkeys that open the vault, beside the password: the PRF extension returns the same 32 bytes at every use, to this
+ * site only, and the worker derives a key from them that wraps the vault secret (cli/internal/environmente2ee/
+ * vault_passkey.go). Neither reaches the server. With own accounts it is one of the sign-in passkeys; on our cloud,
+ * where WorkOS keeps those, it is a separate one.
  */
 
 export type VaultPasskeys = Schemas["EnvironmentVaultPasskeys"]

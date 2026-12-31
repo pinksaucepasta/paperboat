@@ -193,9 +193,7 @@ void main() {
     expect(core.calls, contains('terminal.reconnect h1'));
   });
 
-  testWidgets('a silent link counts up from the last contact, as mosh does', (
-    tester,
-  ) async {
+  testWidgets('a silent link counts up from the last contact', (tester) async {
     final core = coreOf(await openTerminal(tester));
     final heard = DateTime.now().subtract(const Duration(seconds: 12));
     final event = CoreEvent.parse({
@@ -535,9 +533,8 @@ void main() {
   ) async {
     final handle = tester.ensureSemantics();
     final models = await openTerminal(tester);
-    // Not the extra-keys row: its keys are Termux's size (37.5 dp rows, activity_termux.xml:101), a deliberate choice so
-    // the terminal keeps the screen. The tab bar is 36 dp high for the same reason; a phone on its side hides it, and every
-    // other control stays at 48 dp.
+    // Not the extra-keys row: its 37.5 dp rows are a deliberate choice so the terminal keeps the screen. The tab bar is
+    // 36 dp high for the same reason; a phone on its side hides it, and every other control stays at 48 dp.
     models.terminalPrefs.setExtraKeys([]);
     await settle(tester);
     expect(

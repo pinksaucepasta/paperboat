@@ -14,15 +14,13 @@ import (
 )
 
 const (
-	// sshHostKeyQuiet is how long the key files stay unchanged before the host reads them. ssh-keygen -A and a
-	// package install write the keys one after another (RSA takes a while), and a partial set read in between
-	// would become a pending set that the complete set then conflicts with on the server.
+	// sshHostKeyQuiet is how long the key files stay unchanged before the host reads them: ssh-keygen -A
+	// and package installs write them one after another, and a partial set would later conflict with the
+	// complete one on the server.
 	sshHostKeyQuiet = time.Second
 )
 
-// watchSSHHostKeys is the host key watch of the production reconciler: the sshd host public key files in
-// /etc/ssh. Prior art: tailscaled and headscale react to their own state changes instead of polling; the repo's
-// config sync uses fsnotify the same way (kqueue on macOS, inotify on Linux).
+// watchSSHHostKeys watches the sshd host public key files in /etc/ssh for the production reconciler.
 func watchSSHHostKeys(ctx context.Context) (<-chan struct{}, error) {
 	return watchHostKeyFiles(ctx, usermode.SSHHostKeyDir(), sshHostKeyQuiet)
 }

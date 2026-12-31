@@ -50,7 +50,7 @@ func (f OriginStreamForwarder) admitIngress(parent context.Context, stream io.Re
 			return fail(connectorprotocol.ErrIngressDenied)
 		}
 	}
-	lookup, stopLookup := context.WithTimeout(ctx, serverclock.Until(decision.ExpiresAt)) // local timer, server expiry (F21-02)
+	lookup, stopLookup := context.WithTimeout(ctx, serverclock.Until(decision.ExpiresAt)) // local timer, server expiry
 	current, err := f.IngressAuthority(lookup, open, decision)
 	stopLookup()
 	if err != nil {

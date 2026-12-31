@@ -37,7 +37,7 @@ func TestAProviderSignsOutThroughTheWholeRouter(t *testing.T) {
 	}
 	t.Cleanup(func() { _ = accounts.RemoveProvider(context.Background(), "operator_test", p.ID) })
 	if err = store.InTx(ctx, func(ctx context.Context, tx *db.Tx) error {
-		if _, err := tx.Exec(ctx, `INSERT INTO users(id,workos_subject,primary_email) VALUES('user_signout','user_signout','signout@example.test')`); err != nil {
+		if _, err := tx.Exec(ctx, `INSERT INTO users(id,workos_subject,primary_email,status) VALUES('user_signout','user_signout','signout@example.test','active')`); err != nil {
 			return err
 		}
 		_, err := tx.Exec(ctx, `INSERT INTO sessions(id,user_id,session_hash,csrf_hash,expires_at,method) VALUES('session_signout','user_signout','hash-signout','csrf-signout',now()+interval '1 hour',$1)`, p.ID+":lisa:laptop")

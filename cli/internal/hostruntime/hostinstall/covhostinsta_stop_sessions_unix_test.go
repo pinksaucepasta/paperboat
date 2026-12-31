@@ -41,8 +41,8 @@ func covHostInstAWriteScript(t *testing.T, dir, body string) string {
 	return path
 }
 
-// A recorded login user that no longer exists has no sessions to stop: the uninstall must not fail on it
-// (and the binary must not run), because there is nobody left whose terminal owners could hold a socket.
+// A recorded login user that no longer exists has no sessions to stop: uninstall must not fail, and
+// the binary must not run.
 func TestCovHostInstAStopSessionsSkipsAGoneUser(t *testing.T) {
 	dir := t.TempDir()
 	marker := filepath.Join(dir, "ran")

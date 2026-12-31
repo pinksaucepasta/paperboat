@@ -28,8 +28,8 @@ func plantJunction(t *testing.T, link, target string) {
 	}
 }
 
-// Security review, 2026-11-10: the elevated uninstall helper removes user-writable paths. A junction planted in
-// or above one turned that into an administrator's delete of whatever it points at.
+// The elevated uninstall helper removes user-writable paths: a junction planted in or above one must not turn that into
+// an administrator's delete of whatever it points at.
 func TestWindowsUserStateRemovalNeverFollowsAPlantedJunction(t *testing.T) {
 	profile, err := filepath.EvalSymlinks(t.TempDir())
 	if err != nil {
@@ -138,9 +138,8 @@ func TestWindowsUserStateRemovalNeverFollowsAPlantedJunction(t *testing.T) {
 	})
 }
 
-// Security review, 2026-11-10: the reparse check and the removal are two steps, and the user can plant the
-// junction between them (the helper retries every 250 ms). No path check closes that, so the removal runs as the
-// user without the helper's elevation: behind the junction, what only an administrator may delete survives.
+// The reparse check and the removal are two steps, and the user can plant a junction between them. No path check closes
+// that, so the removal runs as the user: behind the junction, what only an administrator may delete survives.
 func TestWindowsUserStateRemovalAfterAPlantedJunctionHasOnlyTheUsersRights(t *testing.T) {
 	if !elevation.IsCurrentProcessElevated() {
 		t.Skip("requires an elevated administrator: only then does the process hold rights its user lacks")
@@ -279,7 +278,7 @@ func countElevatedRemovals(t *testing.T) (context.Context, *int) {
 	return ctx, &count
 }
 
-// Security review, 2026-11-10: user state is removed as the user. What the user owns never needs more.
+// User state is removed as the user. What the user owns never needs more.
 func TestWindowsUserStateOwnedByTheUserIsRemovedWithTheUsersRights(t *testing.T) {
 	profile, err := filepath.EvalSymlinks(t.TempDir())
 	if err != nil {
@@ -308,9 +307,8 @@ func TestWindowsUserStateOwnedByTheUserIsRemovedWithTheUsersRights(t *testing.T)
 	}
 }
 
-// Security review, 2026-11-10: since the removal runs as the user, state that only Administrators may delete was
-// retried until the plan expired and the uninstall failed. An elevated pb and the account's services leave such
-// state in the profile. It is removed with the helper's rights, by handle, and no link in it is followed.
+// An elevated pb and the account's services leave state in the profile that only Administrators may delete. It is
+// removed with the helper's rights, by handle, and no link in it is followed.
 func TestWindowsUserStateOwnedByAdministratorsIsRemoved(t *testing.T) {
 	if !elevation.IsCurrentProcessElevated() {
 		t.Skip("requires an elevated administrator: only then can Administrators-owned state be created")
@@ -363,7 +361,7 @@ func TestWindowsUserStateOwnedByAdministratorsIsRemoved(t *testing.T) {
 		// The owner does not decide who may delete: the access list still grants the user here.
 		t.Logf("removals that needed the helper's elevation: %d", *elevated)
 	})
-	// Golden G-21 Windows: pb doctor reads this record, so a leftover reported an old failure after a fresh install.
+	// pb doctor reads this record, so it must not survive uninstall.
 	t.Run("the last setup failure record", func(t *testing.T) {
 		profile, state := newProfile(t)
 		diagnostics := filepath.Join(state, "state", "diagnostics")
@@ -444,9 +442,8 @@ func TestWindowsUserStateOwnedByAdministratorsIsRemoved(t *testing.T) {
 	})
 }
 
-// Security review, 2026-11-10: the elevated helper wrote its status file by path in a directory the user can
-// write; a link planted there made it an administrator's write to whatever the link named. The helper's files
-// are written and read as the user now.
+// The helper's files are written and read as the user: a link planted in that directory must not become an
+// administrator's write to whatever the link names.
 func TestWindowsUninstallHelperFilesAreWrittenWithTheUsersRights(t *testing.T) {
 	if !elevation.IsCurrentProcessElevated() {
 		t.Skip("requires an elevated administrator: only then does the process hold rights its user lacks")

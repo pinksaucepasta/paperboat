@@ -161,15 +161,10 @@ function fileStates(files: Item[], transferredBytes: number, filesDone: number):
 }
 
 /**
- * Sends files to one or more machines' Inboxes. The destinations are one line above the drop zone ("To homelab ✕
- * Pixel 6a ✕ Add machine ▾"), so dropping is the only step; each file shows its own progress. A machine takes the
- * files over its encrypted terminal connection. A phone never listens: a machine holds its files ("Machine that keeps the files")
- * until Paperboat is open on it. Files for a computer that is offline wait in storage, or on such a machine without it;
- * one of the person's own machines sends them there (sendForLater).
- *
- * With `inbox` the files are already in a machine's Inbox ("Send to…"): that machine sends them to another machine
- * itself, or holds its own copies for a phone, and the page may close meanwhile. Only a machine that isn't signed in as this
- * person can't: then the page carries the files to the other machine.
+ * Sends files to machines' Inboxes over each machine's encrypted terminal connection. A phone never listens: a machine
+ * holds its files until Paperboat is open on it. Files for an offline computer wait in storage or on one of the person's
+ * machines, which sends them (sendForLater). With `inbox` the files are already on a machine, which sends them itself
+ * and the page may close; if it isn't signed in as this person, the page carries them.
  */
 export function SendFilesDialog({
   machine,

@@ -50,8 +50,8 @@ func (b *lockedBuffer) Write(p []byte) (int, error) {
 }
 func (b *lockedBuffer) String() string { b.mu.Lock(); defer b.mu.Unlock(); return b.buf.String() }
 
-// G-11: on a terminal, Enter ~ . detaches: pb exits 0 and restores the terminal (the cleanup sequence after the
-// session), and the remote session stays alive (only the attached link closes). It exited 130.
+// On a terminal, Enter ~ . detaches: pb exits 0 and restores the terminal (the cleanup sequence after the session), and
+// the remote session stays alive (only the attached link closes).
 func TestUserDetachOnATerminalExitsZeroAndRestoresTheTerminal(t *testing.T) {
 	master, terminal, err := pty.Open()
 	if err != nil {

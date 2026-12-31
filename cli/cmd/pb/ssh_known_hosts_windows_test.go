@@ -14,8 +14,8 @@ import (
 	"golang.org/x/crypto/ssh"
 )
 
-// P-15: Windows pb ssh writes the machine's host keys under its alias for ssh.exe (it sets HostKeyAlias), from the
-// daemon's machine list and without asking the server, instead of starting a pb KnownHostsCommand.
+// Windows pb ssh writes the machine's host keys under its alias for ssh.exe (it sets HostKeyAlias), from the daemon's
+// machine list and without asking the server, instead of starting a pb KnownHostsCommand.
 func TestWindowsSSHKnownHostsFileHoldsTheMachinesKeysUnderItsAlias(t *testing.T) {
 	public, _, err := ed25519.GenerateKey(rand.Reader)
 	if err != nil {

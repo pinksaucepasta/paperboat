@@ -296,9 +296,9 @@ func (c *Controller) Attached(sessionID, name string, caller Caller) bool {
 	return err == nil
 }
 
-// reconcile applies the policies to the running sessions, each session under its own workspace's: a workspace that
-// stopped recording (plan, the machine no longer shared there) stops its recordings, a rule recording stops when its rule
-// no longer records anyone attached, and people a new rule records are recorded from now on.
+// reconcile applies each workspace's policy to its running sessions: a workspace that stopped
+// recording stops its recordings, a rule recording stops when its rule no longer records anyone
+// attached, and people a new rule records are recorded from now on.
 func (c *Controller) reconcile(policies Policies) {
 	workspaces, err := c.recordingWorkspaces()
 	if err != nil {

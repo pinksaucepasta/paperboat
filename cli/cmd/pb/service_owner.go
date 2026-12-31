@@ -29,11 +29,10 @@ var (
 	}
 )
 
-// pinServiceOwner is pb login's last step on Windows: the Paperboat service pins the signed-in account for managed
-// SSH (bind-owner). Trust is per OS user, as in Tailscale (ipn/ipnserver/server.go:336-352, the ipnauth same-SID
-// rule): the service takes the request only from the recorded login user's own processes, and checks the stored
-// session's token with its own server (GET /v1/me) before it pins. A sign-in to another server than this computer's
-// sends nothing. A failure never undoes the sign-in; SSH to this computer keeps saying to run pb login.
+// pinServiceOwner is pb login's last step on Windows: the Paperboat service pins the signed-in account for managed SSH
+// (bind-owner). Trust is per OS user: the service takes the request only from the recorded login user's processes and
+// checks the stored session's token with its own server before it pins. A sign-in to another server sends nothing.
+// A failure never undoes the sign-in; SSH to this computer keeps saying to run pb login.
 func pinServiceOwner(ctx context.Context, w io.Writer, store config.ProfileStore, issuer string, account config.Account) {
 	if !serviceOwnerApplies() {
 		return

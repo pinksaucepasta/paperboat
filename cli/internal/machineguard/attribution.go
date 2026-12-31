@@ -12,10 +12,10 @@ import (
 	"github.com/pinksaucepasta/paperboat/cli/internal/splitdns"
 )
 
-// Gateway attribution (PLAN 3b multi-account hosts, rev 3): the host gateway hands a connection to the daemon of the
-// OS user that owns the CONNECTING socket, found from the kernel by the exact tuple. It fails closed: no single live
-// owner, or an owner without a registered daemon, refuses the connection. It never uses the accepted socket's owner,
-// a hostname, a cached tuple or "the active user".
+// Gateway attribution: the host gateway hands a connection to the daemon of the OS user that owns the CONNECTING
+// socket, found from the kernel by the exact tuple. It fails closed: no single live owner, or an owner without a
+// registered daemon, refuses the connection. It never uses the accepted socket's owner, a hostname, a cached tuple or
+// "the active user".
 
 // ErrAttribution is the class of every attribution refusal; callers branch on the typed causes below.
 var ErrAttribution = errors.New("gateway connection owner could not be attributed")

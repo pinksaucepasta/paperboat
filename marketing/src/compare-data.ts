@@ -214,7 +214,7 @@ export type Cells = Record<RowId, Cell>
 
 import { cells } from "./compare/shared"
 
-/** Paperboat's own answers: what is verified on Linux, macOS and Windows (CHECKLIST.md). */
+/** Paperboat's own answers: what is verified on Linux, macOS and Windows. */
 export const paperboat = {
   name: "Paperboat",
   cells: cells(

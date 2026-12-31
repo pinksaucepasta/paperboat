@@ -108,7 +108,7 @@ func TestScopedLeaseCreateBindsWorkspaceIntoQueryAndProof(t *testing.T) {
 	if err == nil || !strings.Contains(err.Error(), "workspace \"team-a\"") || !errors.As(err, &workspaceErr) {
 		t.Fatalf("error = %v, want actionable workspace access error", err)
 	}
-	// P-03: the refusal itself carries the workspace, so the command's message can name it.
+	// The refusal itself carries the workspace, so the command's message can name it.
 	var apiErr *APIError
 	if !errors.As(err, &apiErr) || apiErr.Workspace != "team-a" {
 		t.Fatalf("api error = %#v, want it to name workspace team-a", apiErr)

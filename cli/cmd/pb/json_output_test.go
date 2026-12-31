@@ -325,7 +325,7 @@ func TestCLIJSONServerValidationRefusalIsNotLocalIO(t *testing.T) {
 	}
 }
 
-// F21-168: at the local service's temporary tunnel cap the failure names that limit with its own code, not "the service did not
+// At the local service's temporary tunnel cap the failure names that limit with its own code, not "the service did not
 // keep the temporary tunnel open: it is restarting" (39 of 1,000 creations on staging).
 func TestTemporarySessionLimitIsTypedAndNamed(t *testing.T) {
 	err := temporaryFailure(ErrTemporaryOwnerSessionUnavailable.Error(), ErrTemporaryOwnerSessionUnavailable, tunnellease.ErrOwnerSessionLeaseLimit)

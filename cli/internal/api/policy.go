@@ -230,9 +230,8 @@ func (c *Client) PolicyVersions(ctx context.Context, ws string, limit int, curso
 	return out, err
 }
 
-// CreateAPIToken sends one Idempotency-Key with every attempt: a create whose response was lost,
-// or whose connection failed, is sent again and the server answers with the same token and
-// once-shown secret instead of a second token (F21-12).
+// CreateAPIToken sends one Idempotency-Key with every attempt: after a lost response or a failed
+// connection the server answers with the same token and once-shown secret, not a second token.
 func (c *Client) CreateAPIToken(ctx context.Context, ws string, in APITokenCreate) (out APITokenCreated, err error) {
 	key := make([]byte, 16)
 	if _, err = cryptorand.Read(key); err != nil {

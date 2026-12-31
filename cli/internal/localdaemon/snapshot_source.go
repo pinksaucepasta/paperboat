@@ -20,7 +20,7 @@ import (
 //   - the hosted relay plan limit while the latest network refresh withheld relays for it. A stream the
 //     relay cut at the limit ends like any lost connection; this lets pb status and the failed command name
 //     the limit and the Billing action instead;
-//   - the native transport (F21-06): the path to each machine with an active native connection and its relay
+//   - the native transport: the path to each machine with an active native connection and its relay
 //     region, and a relay_failover health item with the reason and probe failures when the regional relay
 //     failed over or none is usable, so pb status, pb doctor and the bug report show them.
 //
@@ -32,12 +32,10 @@ type snapshotSource struct {
 	steps     *health.Registry
 }
 
-// networkDownVisible is how long no interface may be up before pb status says so (Tailscale's
-// NetworkStatusWarnable TimeToVisible, health/warnings.go).
+// networkDownVisible is how long no interface may be up before pb status says so.
 const networkDownVisible = 5 * time.Second
 
-// networkStatus is Tailscale's NetworkStatusWarnable for the daemon: down once no interface has been up for
-// networkDownVisible.
+// networkStatus is down once no interface has been up for networkDownVisible.
 type networkStatus struct {
 	up        func() bool
 	now       func() time.Time
@@ -45,8 +43,8 @@ type networkStatus struct {
 	downSince time.Time
 }
 
-// startNetworkStatus watches interface state; a network change also refreshes from the control plane at once,
-// instead of waiting for the outage backoff (Tailscale re-polls control on a link change).
+// startNetworkStatus watches interface state; a network change also refreshes from the control plane at once, instead
+// of waiting for the outage backoff.
 func startNetworkStatus(refresh func()) (*networkStatus, func(), error) {
 	watch, err := networkmonitor.New(func(networkmonitor.Event) { refresh() })
 	if err != nil {
@@ -145,8 +143,8 @@ func applyNativeTransport(snapshot *localapi.Snapshot, native tunnel.NativeTrans
 	if item, ok := relayFailoverHealth(native.Relay); ok {
 		snapshot.Health = append(snapshot.Health, item)
 	}
-	// The home relay is this machine's own (its lowest latency relay, as Tailscale's preferred DERP), not the relay
-	// of the current peer pair, which each machine's RelayRegion shows.
+	// The home relay is this machine's own (its lowest latency relay), not the relay of the current peer pair, which
+	// each machine's RelayRegion shows.
 	if home := native.Home.NodeID; localapi.ValidRelayRegion(home) {
 		snapshot.HomeRelay = &localapi.HomeRelay{NodeID: home}
 		if localapi.ValidRelayRegion(native.Home.Region) {
@@ -167,9 +165,8 @@ func noPathHealth(alias string, failed time.Time) localapi.HealthItem {
 // NetworkDownCode is the health item for this computer's network being down.
 const NetworkDownCode = "network_down"
 
-// hideBehindNetworkDown shows only the root cause while the network is down: the warnings that follow from it
-// (relay, control plane) are dropped, as Tailscale's warnables DependsOn NetworkStatusWarnable
-// (health/warnings.go, health/state.go isEffectivelyHealthyLocked).
+// hideBehindNetworkDown shows only the root cause while the network is down: the warnings that follow from it (relay,
+// control plane) are dropped.
 func hideBehindNetworkDown(snapshot *localapi.Snapshot) {
 	kept := snapshot.Health[:0]
 	for _, item := range snapshot.Health {
@@ -208,11 +205,8 @@ func relayFailoverHealth(status tailnet.RegionalStatus) (localapi.HealthItem, bo
 	return item, true
 }
 
-// engineRelayFailure reports whether reason says this engine itself cannot use any relay. Per-pair
-// reachability (a pair with no common reachable relay, an expired pair authority) is not a health item: a
-// dial that needs that pair names its cause. Prior art: Tailscale warns only about the node's own home-relay
-// connection (health/warnings.go noDERPConnectionWarnable); pb status warned about pairs not in use (Linux test machine
-// 2026-10-27).
+// engineRelayFailure reports whether reason says this engine itself cannot use any relay. Per-pair reachability (no
+// common reachable relay, an expired pair authority) is not a health item: a dial that needs that pair names its cause.
 func engineRelayFailure(reason string) bool {
 	return reason == "regional_admission_denied" || reason == "no_authorized_common_node"
 }

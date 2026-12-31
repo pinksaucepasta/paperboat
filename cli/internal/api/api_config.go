@@ -256,9 +256,8 @@ var ErrConfigStatusInvalid = errors.New("paperboat-server returned an invalid co
 // configStatusPageSize is the largest page the server serves; configStatusMaxPages bounds the walk.
 const configStatusPageSize, configStatusMaxPages = 200, 50
 
-// ConfigSyncStatus reads every machine's status. The server pages it (50 by default); reading only
-// the first page hid machines past the 50th from status, conflict, force and approve (a test VM
-// test-e, 2026-10-23, on an account with 178 machines).
+// ConfigSyncStatus reads every machine's status. The server pages it (50 by default), so every page
+// is read: status, conflict, force and approve must reach any machine.
 func (c *Client) ConfigSyncStatus(ctx context.Context) (ConfigSyncStatus, error) {
 	var out ConfigSyncStatus
 	offset := 0

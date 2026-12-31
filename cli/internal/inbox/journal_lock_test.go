@@ -11,9 +11,8 @@ import (
 	"time"
 )
 
-// F21-159: the receipt journal is read, changed and rewritten per delivery. Two daemon generations overlap
-// during an update (separate Inbox values here, as separate processes have no shared mutex), and without a
-// cross-process lock one rewrite drops the other's receipt, so a replayed transfer is delivered twice.
+// The receipt journal is read, changed and rewritten per delivery, and two daemon generations overlap
+// during an update: without a cross-process lock one rewrite drops the other's receipt.
 func TestConcurrentDeliveriesFromSeparateInboxesKeepEveryReceipt(t *testing.T) {
 	downloads := t.TempDir()
 	root := filepath.Join(downloads, "Paperboat Inbox")
@@ -45,8 +44,8 @@ func TestConcurrentDeliveriesFromSeparateInboxesKeepEveryReceipt(t *testing.T) {
 	}
 }
 
-// F21-159: a receipt journal this build cannot read (a newer version, or damage) no longer fails every delivery:
-// it is kept aside byte for byte and a new journal starts.
+// A receipt journal this build cannot read is kept aside byte for byte and a new one starts, instead
+// of failing every delivery.
 func TestUnreadableReceiptJournalIsSetAsideAndDeliveryContinues(t *testing.T) {
 	for name, body := range map[string]string{"newer version": `{"version":2,"entries":{},"extra":true}`, "damaged": `{"version":1,"entries":`} {
 		t.Run(name, func(t *testing.T) {

@@ -14,7 +14,7 @@ import (
 
 const offlineBuildBox = "build-box is offline; start Paperboat on it (`pb daemon start`) or repair it (`pb doctor`), then retry."
 
-// Every client-side way to find a machine offline names it, in the text exec prints and in every other command's (G-12).
+// Every client-side way to find a machine offline names it, in the text exec prints and in every other command's.
 func TestMachineOfflineMessageNamesTheMachine(t *testing.T) {
 	offline := api.UserMachine{Alias: "build-box"}
 	offline.Capabilities.TerminalHost.Configured = true

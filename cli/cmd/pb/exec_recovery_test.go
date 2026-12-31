@@ -231,8 +231,8 @@ type unansweredPeerFailure struct{}
 func (unansweredPeerFailure) Error() string            { return "private peer dial failure" }
 func (unansweredPeerFailure) TransportRetryable() bool { return true }
 
-// G-12: a machine that just stopped is still listed online, and nothing answers the dial to it. Text and JSON name it
-// and do not claim it is offline: the server has not said so.
+// A machine that just stopped is still listed online, and nothing answers the dial to it. Text and JSON name it and do
+// not claim it is offline: the server has not said so.
 func TestExecUnansweredDialToAListedOnlineMachineSaysItCouldNotReachIt(t *testing.T) {
 	for _, jsonOutput := range []bool{false, true} {
 		t.Run(fmt.Sprintf("json=%t", jsonOutput), func(t *testing.T) {
@@ -326,7 +326,7 @@ func TestExecOfflineTargetReportsCertainFailureWithoutOpeningStream(t *testing.T
 			}
 			args = append(args, "--", "fixture-command")
 			code := run(blip, args, &stdout, &stderr)
-			// 255 is the reserved "nothing ran" code, in human and JSON mode alike. The message names the machine (G-12).
+			// 255 is the reserved "nothing ran" code, in human and JSON mode alike. The message names the machine.
 			if code != 255 {
 				t.Fatalf("offline exit code=%d, want 255", code)
 			}

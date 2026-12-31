@@ -11,9 +11,8 @@ import (
 	"github.com/pinksaucepasta/paperboat/cli/internal/config"
 )
 
-// G-03 and G-33 Windows (golden 2026-12-17): pb login's pairing asked the person to confirm the account managed SSH
-// trusts, the account they had just approved in the browser: `[y/N]` at a console, a refusal naming --yes --account
-// without one. The pairing gets the signed-in account's flags (hostruntimecmd.LoginOwnerArguments decides when).
+// pb login's pairing does not ask to confirm the account managed SSH trusts when the user has just approved it in the
+// browser: it gets the signed-in account's flags (hostruntimecmd.LoginOwnerArguments decides when).
 func TestPairLoginEnrollmentPassesTheSignedInAccount(t *testing.T) {
 	stateRoot := covEnrollPairState(t)
 	covEnrollTrustReady(t)

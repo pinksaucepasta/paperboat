@@ -65,15 +65,9 @@ import {
 import { terminalThemeColors, type TerminalTheme } from "@/lib/terminal/themes"
 
 /**
- * The browser terminal's connection: an end-to-end encrypted channel to the machine (run by the
- * WASM worker), Ghostty's VT core and wterm's renderer. Ported from paperboat-dashboard's
- * browser console with its protocol handling unchanged; the UI is left to the caller, so the
- * same terminal can fill a page or sit in a quick panel.
- *
- * The renderer depends on nothing of the session, so a caller can keep refreshing it without
- * tearing down a live terminal, and can show a terminal whose shell is still being started: with an empty session id
- * it draws and takes keys at once, and connects when the id arrives. A caller that switches to another session mounts
- * this again (a `key`).
+ * The browser terminal's connection: an end-to-end encrypted channel to the machine (WASM worker), Ghostty's VT core and
+ * wterm's renderer. The renderer depends on nothing of the session, so a shell still starting can be shown: with an
+ * empty session id it takes keys at once and connects when the id arrives. To switch sessions, mount again (a `key`).
  */
 
 export type TerminalSession = Data<"/v1/terminal-sessions/{session_id}/sharing">

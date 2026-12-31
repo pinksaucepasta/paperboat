@@ -1,10 +1,5 @@
-// Browser check of Network > Regions with your own servers: the empty state, a new region (name and ID), its empty page, Add node
-// (name, ID, ports, install command, the live wait, a refused line, what it runs, its ports), the server list, a server's panel
-// (roles with the outage question, ports closed at the server or at the cloud provider, Check again, name and ID, Remove), Rename and
-// Remove region, and that Paperboat's own regions are never listed.
-// It runs the console from this checkout against a small stub control plane (no real server, nothing is sent or changed).
-// usage: node scripts/check-regions.mjs            PW_MODULE=<playwright-core index.js> PW_CHROMIUM=<chrome path> when not installed
-// SHOTS=<folder> keeps pictures of every screen: desktop and phone, dark and light. It starts `next dev` on a free port. Exits 1 when a step fails.
+// Browser check of Network > Regions with your own servers, against a stub control plane.
+// usage: [PW_MODULE=<playwright-core index.js>] [PW_CHROMIUM=<chrome>] [SHOTS=<folder>] node scripts/check-regions.mjs
 import { createServer } from "node:http"
 import { spawn } from "node:child_process"
 import { createServer as net } from "node:net"

@@ -143,8 +143,7 @@ func startManualRecording(t *testing.T, manager *Manager, sessionID string, team
 	return state
 }
 
-// A deleted session leaves no open recording: Delete finalizes it before it returns, so the machine never
-// reports a recording of a session that is gone as still recording (X-23: records stayed "recording").
+// A deleted session leaves no open recording: Delete finalizes it before it returns.
 func TestDeletedSessionEndsItsRecordingBeforeDeleteReturns(t *testing.T) {
 	manager, root, shell, team := recordingManager(t)
 	created, err := manager.Create(context.Background(), CreateRequest{Name: "rec", Command: shellCommand(shell, root, "read line")})
@@ -277,7 +276,7 @@ func (p heldCloseIO) CloseIO() error {
 	return p.PTYProcess.CloseIO()
 }
 
-// A restart while the last shell's recording is still closing waits for it: it used to be refused as "already recorded".
+// A restart while the last shell's recording is still closing waits for it.
 func TestRestartWaitsForTheEndingRecording(t *testing.T) {
 	manager, root, shell, team := recordingManager(t)
 	ending, release := make(chan struct{}), make(chan struct{})

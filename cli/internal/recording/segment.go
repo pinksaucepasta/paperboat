@@ -1,7 +1,5 @@
-// Package recording is the Paperboat terminal recording format: asciicast v2 event lines, compressed
-// and encrypted in independent segment files. The host writes it, and the CLI and the browser (WASM)
-// read it. Prior art: Tailscale sessionrecording (asciicast v2), Teleport recordingencryption (age to
-// a key held away from nodes).
+// Package recording is the Paperboat terminal recording format: asciicast v2 event lines, compressed and encrypted in
+// independent segment files. The host writes it, and the CLI and the browser (WASM) read it.
 package recording
 
 import (

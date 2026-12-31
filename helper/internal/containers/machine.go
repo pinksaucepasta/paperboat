@@ -38,6 +38,7 @@ type Machine struct {
 	Node      *NodeSetup          `json:"node,omitempty"`       // nil without a node
 	Address   string              `json:"address,omitempty"`    // where the server knows it
 	Taking    []installation.Part `json:"taking,omitempty"`     // pages whose names still have to come here (ClaimPages)
+	Loopback  string              `json:"loopback,omitempty"`   // the server's address on this machine when pbh did not install it (make dev)
 }
 
 // NodeSetup is what the server says about the node of this machine.
@@ -72,6 +73,9 @@ func (m Machine) save(dir string) error {
 // Client reaches the installation's server. On the server's own machine it asks the server on loopback, so it works before the proxy
 // has a certificate (which the server makes), before DNS does and while port 443 waits for the edge.
 func (m Machine) Client(dir string, timeout time.Duration) (*http.Client, error) {
+	if m.Loopback != "" {
+		return loopbackClient(timeout, func() string { return m.Loopback })
+	}
 	return serverClient(dir, m.ServerURL, m.ControlCA, timeout)
 }
 
@@ -83,8 +87,12 @@ func serverClient(dir, server, ca string, timeout time.Duration) (*http.Client, 
 	if err != nil || server != "https://"+c.APIHost() {
 		return controlClient(ca, timeout)
 	}
+	return loopbackClient(timeout, func() string { return serverSlots[ServingSlot(dir)] }) // an upgrade changes it
+}
+
+func loopbackClient(timeout time.Duration, address func() string) (*http.Client, error) {
 	client, err := controlClientDialing("", timeout, func(ctx context.Context, _, _ string) (net.Conn, error) {
-		return (&net.Dialer{Timeout: 5 * time.Second}).DialContext(ctx, "tcp", serverSlots[ServingSlot(dir)]) // an upgrade changes it
+		return (&net.Dialer{Timeout: 5 * time.Second}).DialContext(ctx, "tcp", address())
 	})
 	if err != nil {
 		return nil, err

@@ -9,9 +9,8 @@ import (
 )
 
 // Every size the machine guard accepts follows from MaxRoutedMachines. The guard is root and parses requests of any
-// local OS user, so each bound is strict; the coordinator trims its requests to what fits (and pb doctor says so),
-// so an account above a bound keeps everything below it. Prior art: tailscale control/controlclient/direct.go
-// (maxCompressedMapResponseSize, checked before allocating), netbird client/internal/daemonaddr/grpc.go (16 MiB).
+// local OS user, so each bound is strict; the coordinator trims its requests to what fits (and pb doctor says so), so
+// an account above a bound keeps everything below it.
 const (
 	// MaxRoutedMachines is how many machines one daemon serves locally: what one peer configuration can name.
 	MaxRoutedMachines = peernetwork.MaxEndpoints

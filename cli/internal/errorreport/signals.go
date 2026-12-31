@@ -232,8 +232,8 @@ func Transport(base http.RoundTripper, origin string) http.RoundTripper {
 }
 func TransportOperation(base http.RoundTripper, origin, operation string) http.RoundTripper {
 	if base == nil {
-		// A caller with no transport (pb one-shots building a machine-control source) gets Paperboat's own, never
-		// Go's bare default: rehearsal 2026-11-30 saw their renewals as "Go-http-client/2.0".
+		// A caller with no transport (pb one-shots building a machine-control source) gets Paperboat's own,
+		// never Go's bare default, so the server sees our user agent.
 		base = defaultPaperboatTransport()
 	}
 	u, err := url.Parse(origin)

@@ -65,8 +65,7 @@ func failingInstall(t *testing.T) context.Context {
 // installCauseText is what the refused server address leaves in the cause.
 const installCauseText = `control URL "http://refused.example.test"`
 
-// Three different install failures read the same "installing the Paperboat service failed" (2026-12-11 e2e): the
-// cause must reach the JSON error and the terminal.
+// The cause of an install failure must reach the JSON error and the terminal.
 func TestFailedInstallShowsItsCause(t *testing.T) {
 	var stdout, stderr bytes.Buffer
 	if code := run(failingInstall(t), []string{"--no-customization", "install", "--json"}, &stdout, &stderr); code == 0 {
@@ -90,7 +89,7 @@ func TestFailedInstallShowsItsCause(t *testing.T) {
 	}
 }
 
-// A failed install reaches the error tracker with its cause (2026-12-11: none of the three failures had an event).
+// A failed install reaches the error tracker with its cause.
 func TestFailedInstallIsReportedWithItsCause(t *testing.T) {
 	var mu sync.Mutex
 	var bodies []string

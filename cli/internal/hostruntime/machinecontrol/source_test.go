@@ -417,9 +417,8 @@ func TestEnsureInitialUsesHelperIdentityAndRetriesWithStableOperation(t *testing
 	}
 }
 
-// A renewal the control plane committed but whose answer never arrived must be
-// retried with the same operation: the superseded credential is otherwise
-// rejected forever and the machine loses control authentication (Linux test machine, 2026-10-18).
+// A renewal the control plane committed but whose answer never arrived is retried with the same
+// operation: otherwise the superseded credential is rejected forever.
 func TestSourceRetriesLostRenewalWithTheSameOperation(t *testing.T) {
 	now := time.Date(2026, 3, 4, 5, 6, 7, 0, time.UTC)
 	root := filepath.Join(t.TempDir(), "runtime")
@@ -615,9 +614,9 @@ func TestSourceRecoveryBacksOffAfterDenial(t *testing.T) {
 	}
 }
 
-// stg-m1, 2026-10-26: a rotated mint signing key made the server refuse both the machine-control credential and
-// the stored runtime credential. Nothing re-issued for 13+ minutes. Now a refused credential recovers at once, with
-// a fresh operation id, renewing the runtime credential by machine-key proof when the mint refuses it.
+// A rotated mint signing key makes the server refuse both the machine-control and the stored runtime
+// credential. A refused credential recovers at once, with a fresh operation id, renewing the runtime
+// credential by machine-key proof when the mint refuses it.
 func TestRefusedCredentialRecoversAtOnceThroughProofRenewal(t *testing.T) {
 	f := newRecoveryFixture(t, http.StatusCreated, time.Hour)
 	*f.rejectHelper = true
@@ -644,8 +643,8 @@ func TestRefusedCredentialRecoversAtOnceThroughProofRenewal(t *testing.T) {
 	}
 }
 
-// One slow renewal must not hold every caller (audit A P2-8): while it runs, a caller is served the credential that
-// is still valid, and none waits past its own context.
+// While one slow renewal runs, a caller is served the still-valid credential, and none waits past its
+// own context.
 func TestSlowRenewalDoesNotHoldOtherCallers(t *testing.T) {
 	now := time.Date(2026, 3, 4, 5, 6, 7, 0, time.UTC)
 	root := filepath.Join(t.TempDir(), "runtime")

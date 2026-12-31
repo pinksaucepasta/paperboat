@@ -250,19 +250,16 @@ func (b *darwinBackend) buildMenu(items []tray.Item) objc.ID {
 	return menu
 }
 
-// The connection row's metrics, measured in an open menu on macos-26: a menu item's title field starts 14 pt in, a
-// separator ends 16 pt before the row's right edge, and NSSwitch is 54 x 24 at every control size (its knob 32 x 20,
-// 2 pt in). Its two lines sit as tight as Tailscale's row.
+// The connection row's metrics, those of a native menu: a menu item's title field starts 14 pt in, a separator ends
+// 16 pt before the row's right edge, and NSSwitch is 54 x 24 at every control size (its knob 32 x 20, 2 pt in).
 const (
 	rowWidth, rowHeight, rowLeading, rowTrailing    = 260.0, 35.0, 14.0, 16.0
 	switchWidth, switchHeight, knobWidth, knobInset = 54.0, 24.0, 32.0, 2.0
 )
 
-// registerSwitch registers PaperboatSwitch, the row's switch. AppKit draws an NSSwitch in an app that is not active
-// grey even when on, and a menu bar app is not active while its menu is open (activating it fails over a full-screen
-// app and takes the focus from the user's app); Control Center's and Tailscale's switches are blue. So the switch draws
-// itself with NSSwitch's metrics: a track in the accent colour when on, a white knob that slides. Its state is its
-// accessibility value; its action, the item's, is its identifier.
+// registerSwitch registers PaperboatSwitch, the row's switch. AppKit draws an NSSwitch in an inactive app grey even
+// when on, and a menu bar app is not active while its menu is open. So the switch draws itself with NSSwitch's metrics;
+// its state is its accessibility value, and the item's action is its identifier.
 func (b *darwinBackend) registerSwitch() {
 	toggle := func(view objc.ID) {
 		on := !switchOn(view)
@@ -311,9 +308,9 @@ func setSwitch(view objc.ID, on, animated bool) {
 	knob.Send(sel("setFrameOrigin:"), origin)
 }
 
-// switchItem is the connection row as Tailscale's menu bar app draws it: the app name with its status underneath and
-// a switch on the right, in a menu item with its own view (+1 retained). Built with setFrameSize/setFrameOrigin
-// because the runtime call cannot pass an NSRect on every architecture.
+// switchItem is the connection row: the app name with its status underneath and a switch on the right, in a menu item
+// with its own view (+1 retained). Built with setFrameSize/setFrameOrigin because the runtime call cannot pass an
+// NSRect on every architecture.
 func (b *darwinBackend) switchItem(item tray.Item) objc.ID {
 	view := objc.ID(objc.GetClass("NSView")).Send(selAlloc).Send(selInit)
 	view.Send(sel("setFrameSize:"), nsSize{rowWidth, rowHeight})

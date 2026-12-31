@@ -45,7 +45,6 @@ func loadBusyArgv(root string, bytes int) []string {
 func loadTrueArgv() []string { return []string{loadCmd(), "/c", "exit 0"} }
 func loadEchoArgv() []string { return []string{loadCmd(), "/c", "echo ok"} }
 
-// loadFDBaseline is the handle count a leak is measured from: the count after the 32 concurrent executions, because
-// every OS thread the Go runtime starts for them holds handles until the process ends (603 against 188 at the start,
-// and 205 after 300 sequential executions: no per-execution leak).
+// loadFDBaseline is the handle count a leak is measured from: the count after the 32 concurrent
+// executions, because every OS thread the Go runtime starts for them holds handles until exit.
 func loadFDBaseline(_, afterConcurrent int) int { return afterConcurrent }

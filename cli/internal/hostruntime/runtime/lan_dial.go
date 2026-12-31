@@ -41,13 +41,10 @@ const (
 // errLANTargetRefused is a LAN or exit target the remote machine will not dial (reply byte "blocked").
 var errLANTargetRefused = server.ErrPrivateTargetBlocked
 
-// lanDialer is the one binding-aware dialer of private flows, used by the dispatch and the direct paths. Loopback
-// kinds dial their signed loopback target as before. The LAN kinds dial only addresses this machine resolved itself
-// and checked, and dial the checked literal (no second resolution, so a rebinding DNS answer cannot move the flow).
-// Its validate is the LAN kinds' native-private validator: the server's authorize answer (re-run for the life of
-// the flow by the admission lease) gives the published service's target, which dial then enforces.
-// Prior art: tailscale wgengine/netstack/netstack.go forwardTCP and netbird client/firewall/uspfilter/forwarder
-// dial the flow's IP literal, never a name.
+// lanDialer is the one binding-aware dialer of private flows. Loopback kinds dial their signed
+// loopback target. LAN kinds dial only addresses this machine resolved and checked, and dial that
+// literal, so a rebinding DNS answer cannot move the flow. Its validate is their native-private
+// validator: the server's authorize answer gives the published service's target, which dial enforces.
 type lanDialer struct {
 	authorize              func(context.Context, nativeprivate.Binding) (nativePrivateAuthority, error)
 	machineID, bootID      string
@@ -479,8 +476,8 @@ func refusedLANTarget(addr netip.Addr, scope lanScope, own []netip.Prefix) strin
 	if _, refused := lanaddr.PublicOnly(addr); scope.kind == "exit" && refused {
 		return "a private address, which an exit node never reaches"
 	}
-	// A host on this machine's own network can have a public address (IPv6): it is a LAN host all the same, behind the
-	// router's firewall, and only publishing it lets others in (tailscale's shrinkDefaultRoute leaves these out too).
+	// A host on this machine's own network can have a public address (IPv6): it is still a LAN host behind
+	// the router's firewall, and only publishing it lets others in.
 	if scope.kind == "exit" && lanscan.OnOwnNetwork(addr, own) {
 		return "on this machine's own network, which an exit node never reaches"
 	}

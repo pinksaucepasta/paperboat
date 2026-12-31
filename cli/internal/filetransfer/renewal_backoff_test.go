@@ -7,8 +7,8 @@ import (
 	"time"
 )
 
-// X-15: the destination refused every stream (the sender sees an EOF) and the sender renewed its credential after
-// each one, opening an access session per renewal until the server's operations cap answered 429.
+// A destination that refuses every stream must not make the sender renew its credential without
+// pause, opening an access session each time until the server answers 429.
 func TestRefusedStreamsRenewAtMostBoundedTimesThenFail(t *testing.T) {
 	client := NewClient("http://example.test", Auth{Token: "t0"}, Binding{}, nil)
 	client.native = true
@@ -62,8 +62,8 @@ func TestRenewalDelayIsBoundedAndJittered(t *testing.T) {
 	}
 }
 
-// X-26/X-37: a peer frozen by sleep, or a relay path that dropped, while the server still grants renewals: quick
-// renewals without a committed chunk must not end the send before the time floor, then resume once a chunk commits.
+// A sleeping peer or dropped relay path, while the server still grants renewals: quick renewals must
+// not end the send before the time floor, and it resumes once a chunk commits.
 func TestRenewalsWithoutProgressKeepTheSendForTheTimeFloor(t *testing.T) {
 	client := NewClient("http://example.test", Auth{Token: "t0"}, Binding{}, nil)
 	client.native = true

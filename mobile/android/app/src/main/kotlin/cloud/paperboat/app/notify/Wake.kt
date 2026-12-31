@@ -15,9 +15,8 @@ import org.json.JSONObject
 
 /**
  * Files sent to this phone while the app is closed: the server sends an empty push through Google Play services
- * (server/internal/phonewake), Android starts the process, and [TransferService] keeps it until the files are here.
- * UnifiedPush's embedded distributor registers with Play services by the server's key alone, without a Firebase project,
- * so every server can do it. On a phone without Play services nothing is registered: its files come when the app is opened.
+ * (server/internal/phonewake), and [TransferService] keeps the process until the files are here. Registration needs only
+ * the server's key, no Firebase project. Without Play services the files come when the app is opened.
  */
 object Wake {
     internal const val BROADCAST_MS = 8_000L // Android ends a broadcast after 10 seconds, with an error
@@ -33,7 +32,7 @@ object Wake {
 
     /**
      * Registers the open account's server; the address arrives at [PushAddressReceiver]. Call off the main thread. Never
-     * unregisters first: the address Play services gives right after that is answered 410 (emulator, 2026-12-27).
+     * unregisters first: Play services then gives an address that is answered 410.
      */
     fun register(context: Context) {
         val key = key()

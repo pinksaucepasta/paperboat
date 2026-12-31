@@ -16,7 +16,10 @@ import (
 	"github.com/pinksaucepasta/paperboat/server/internal/config"
 	"github.com/pinksaucepasta/paperboat/server/internal/db"
 	"github.com/pinksaucepasta/paperboat/server/internal/devstack"
+	"github.com/pinksaucepasta/paperboat/server/internal/supportreport"
 	"github.com/pinksaucepasta/paperboat/server/internal/tunnelcert"
+	"github.com/pinksaucepasta/paperboat/shared/logging"
+	"github.com/pinksaucepasta/paperboat/shared/reporting"
 	"github.com/pinksaucepasta/paperboat/shared/safego"
 )
 
@@ -42,13 +45,21 @@ func runServer(ctx context.Context) error {
 	if err := db.Migrate(ctx, store); err != nil {
 		return fmt.Errorf("migrate the database: %w", err)
 	}
-	options := app.Options{Config: cfg, Logger: slog.New(slog.NewTextHandler(os.Stderr, &slog.HandlerOptions{Level: cfg.LogLevel}))}
+	// As paperboat-server: error records also go to the error tracker.
+	logBridge := logging.New(nil, logging.Options{Classify: []reporting.NodeClassifier{supportreport.ClassifyLogError}})
+	defer logging.Install(logBridge)()
+	defer logBridge.Close()
+	options := app.Options{Config: cfg, Logger: slog.New(logging.Wrap(slog.NewTextHandler(os.Stderr, &slog.HandlerOptions{Level: cfg.LogLevel})))}
+	slog.SetDefault(options.Logger)
 	certificates := os.Getenv(certificatesEnv)
 	if cfg.UsesDNS() {
 		go func() { defer safego.Report(); keepPublicCertificate(ctx, store, cfg, certificates) }()
 	} else {
 		ca, err := devstack.OpenCA(certificates, cfg.Domain)
 		if err != nil {
+			return err
+		}
+		if err := reachOwnNames(cfg.Domain, filepath.Join(certificates, "ca.pem")); err != nil {
 			return err
 		}
 		options.CertificateRuntime, err = devstack.CertificateRuntime(store, cfg, ca, tunnelcert.MemoryCAA{Result: tunnelcert.CAAResult{State: "not_applicable"}},
@@ -61,6 +72,7 @@ func runServer(ctx context.Context) error {
 	if err != nil {
 		return err
 	}
+	logBridge.Attach(server.LogSink())
 	if err := server.Run(ctx); err != nil && !errors.Is(err, context.Canceled) {
 		return err // also app.ErrRestart: `up` starts it again
 	}
@@ -70,10 +82,10 @@ func runServer(ctx context.Context) error {
 // renewBefore is how long before its end a public certificate is ordered again.
 const renewBefore = 30 * 24 * time.Hour
 
-// keepPublicCertificate orders the certificate of the server's own names (API, console, admin panel) from the public issuer, with
+// keepPublicCertificate orders the certificate of the server's own names from the public issuer, with
 // the production issuer and DNS records, and keeps it in directory over restarts: the issuer gives only a few a week.
 func keepPublicCertificate(ctx context.Context, store *db.DB, cfg config.Config, directory string) {
-	names := []string{"api." + cfg.Domain, "app." + cfg.Domain, "admin." + cfg.Domain}
+	names := []string{"api." + cfg.Domain, "app." + cfg.Domain, "admin." + cfg.Domain, "s3." + cfg.Domain, "errors." + cfg.Domain}
 	for {
 		wait := 12 * time.Hour
 		if !covers(filepath.Join(directory, publicCertificate), names, time.Now().Add(renewBefore)) {

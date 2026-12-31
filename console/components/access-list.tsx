@@ -11,15 +11,9 @@ import { ErrorMessage } from "@/components/error-reference"
 export type AccessChange = (entries: string[]) => string[]
 
 /**
- * The one list of who can open something in a browser besides its owner: email addresses and *@domain. Terminal
- * sharing and web tunnels all use it. The server checks every entry again
- * (shared/viewerallow).
- *
- * A list that saves each change to the server at once passes `save` instead of `onChange` and sends one change after the
- * other (a mutation `scope`): the field stays open, and keeps the address until the server has it.
- *
- * `rowAction` adds a control to each entry (terminals: watch or type). `whenEmpty` shows in place of the empty list
- * (terminals: guests joining with a code); tunnels have no guests and pass nothing.
+ * The one list of who can open something in a browser besides its owner: email addresses and *@domain. A list that saves
+ * each change at once passes `save` instead of `onChange` and sends one change after the other (a mutation `scope`).
+ * `rowAction` adds a control to each entry (terminals: watch or type); `whenEmpty` shows in place of the empty list.
  */
 export function AccessList({
   entries,

@@ -317,9 +317,9 @@ func TestNativeSendDoesNotRetryASourceThatFailsMidStream(t *testing.T) {
 	if !errors.As(err, &failure) {
 		t.Fatalf("err=%v", err)
 	}
-	// Counted at the source, not by the server's handler: the client aborts the request and returns, and the handler
-	// of that aborted request may not have started yet (CI run on 6aa4d9d028 saw 0 patches), while a retry would
-	// have to read the source from its offset again before SendBatch returns.
+	// Counted at the source, not by the server's handler: the client aborts and returns before the
+	// handler of that request may have started, while a retry would read the source from its offset again
+	// before SendBatch returns.
 	if starts := reader.starts.Load(); starts != 1 {
 		t.Fatalf("a failing source was retried: %d attempts read it", starts)
 	}

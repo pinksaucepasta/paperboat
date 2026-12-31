@@ -29,9 +29,8 @@ import (
 )
 
 const (
-	// The periodic check while there is no healthy change stream, and the first step of its outage backoff: a
-	// stream that flapped under server load reset the backoff and kept ~300 daemons re-listing every 15 s
-	// (2026-11-16, Postgres at 200% CPU). Prior art: Tailscale's map poll backs off, never re-polls on a short timer.
+	// The periodic check while there is no healthy change stream, and the first step of its outage backoff. It is long
+	// so that a stream flapping under server load does not make every daemon re-list its machines again and again.
 	defaultRefreshInterval = time.Minute
 	defaultRequestTimeout  = 10 * time.Second
 	minimumRefreshInterval = time.Second
@@ -225,10 +224,9 @@ func NewInventory(config InventoryConfig) (*Inventory, error) {
 	}, nil
 }
 
-// SignedOut classifies a failed local operation from current authentication state.
-// Refresh belongs to the inventory loop, never to the failure response path: a client retrying an unreachable
-// peer re-listed every machine back to back (2026-11-16). Revocation reaches the loop by the change stream's
-// refused wait, which wakes every consumer at once.
+// SignedOut classifies a failed local operation from current authentication state. Refresh belongs to the inventory
+// loop, never to the failure response path: a client retrying an unreachable peer re-listed every machine back to back.
+// Revocation reaches the loop by the change stream's refused wait, which wakes every consumer at once.
 func (i *Inventory) SignedOut(ctx context.Context) bool {
 	snapshot, err := i.store.Snapshot(context.WithoutCancel(ctx))
 	return err == nil && snapshot.DaemonState == "awaiting_enrollment"
@@ -379,19 +377,18 @@ func (i *Inventory) refresh(ctx context.Context, reads Reads) (refreshErr error)
 			if reconcileErr != nil {
 				desired.DaemonState = "degraded"
 				// A daemon that just started has not finished its first local-access setup (the machine guard and
-				// loopback addresses can lag its start): it is starting, not broken, for a bounded grace. A
-				// supplied install's validator waits for starting and fails on degraded (F14-03).
+				// loopback addresses can lag its start): it is starting, not broken, for a bounded grace. A supplied
+				// install's validator waits for starting and fails on degraded.
 				if !i.reconciledOnce && now.Sub(i.setupSince) < localAccessStartupGrace {
 					desired.DaemonState = "starting"
 				}
-				// The local reconcile asks the server too (credentials, browser services and
-				// certificates). When the server did not answer, the machine's local access is not what
-				// is broken; saying so sent people to their local settings and made updates treat a slow
-				// server as a broken installation (test-a, 2026-10-23).
+				// The local reconcile asks the server too (credentials, browser services and certificates). When the
+				// server did not answer, the machine's local access is not what is broken; saying so sent people to
+				// their local settings and made updates treat a slow server as a broken installation.
 				switch {
 				case inventoryAuthenticationRequired(reconcileErr):
 					// A server 401 or a signed-out credential during the reconcile is the signed-out state, not a
-					// broken installation: "repair the installation" cannot fix it (a test VM, 2026-11-09).
+					// broken installation: "repair the installation" cannot fix it.
 					signedOutSnapshot(&desired)
 				case controlPlaneUnreachable(reconcileErr, i.apiHost()):
 					desired.Health = controlPlaneUnavailableHealth(current, now, reconcileErr, portal)
@@ -527,7 +524,7 @@ func controlPlaneUnavailableHealth(current *localapi.Snapshot, now time.Time, ca
 		item.Title, item.Recovery = api.CaptivePortalMessage, "Sign in to the network in a browser; Paperboat reconnects on its own once the network is open."
 		return []localapi.HealthItem{healthSince(current, now, item)}
 	}
-	// A TLS-inspecting proxy whose CA this computer does not trust re-signs the server's certificate (golden G-59).
+	// A TLS-inspecting proxy whose CA this computer does not trust re-signs the server's certificate.
 	var untrusted x509.UnknownAuthorityError
 	if errors.As(cause, &untrusted) {
 		item.Title = "Control plane is unavailable: this computer does not trust the certificate it was shown (unknown authority), as when a TLS-inspecting proxy's CA is missing from the system trust store"
@@ -553,15 +550,9 @@ func healthSince(current *localapi.Snapshot, now time.Time, item localapi.Health
 	return item
 }
 
-// controlPlaneUnreachable reports a failure of a request to the Paperboat server itself: the HTTP
-// client could not complete it (*url.Error: connection, TLS or timeout), or the server answered
-// 408/429/5xx. A local failure (the machine guard socket, or the reconcile's own deadline with no
-// request in the chain) is not the control plane. The reconcile's only net/http requests go to the
-// server; the machine guard speaks its own protocol over a unix socket (*net.OpError). If a local
-// dependency ever moves to HTTP, this must look at the request's host instead of the error type.
-// controlPlaneUnreachable reports whether err is the Paperboat API not answering: a request to apiHost that
-// failed in transport, or an API answer of 408, 429 or 5xx. A failed request to any other host (a peer, a local
-// service) is not the control plane: labeling it so made a healthy update roll back (Linux test machine, 2026-10-27).
+// controlPlaneUnreachable reports whether err is the Paperboat API not answering: a request to apiHost that failed in
+// transport, or an API answer of 408, 429 or 5xx. A failed request to any other host (a peer, a local service) is not
+// the control plane: labeling it so would roll back a healthy update.
 func controlPlaneUnreachable(err error, apiHost string) bool {
 	var request *url.Error
 	if errors.As(err, &request) {
@@ -733,8 +724,7 @@ const managedSSHWindowsTargetRecovery = "If this stays, run pb doctor --repair o
 // The Windows form of sshHostKeysUnpublishedRecovery: the same wait, then the Windows step.
 const sshHostKeysUnpublishedWindowsRecovery = "A newly set up machine publishes them within a minute or two. " + managedSSHWindowsTargetRecovery
 
-// A machine shows this from pairing until its host service has installed and published the keys (about a minute
-// on a fresh container, the test host ltc-d7 2026-10-27).
+// A machine shows this from pairing until its host service has installed and published the keys.
 const sshHostKeysUnpublishedRecovery = "A newly set up machine publishes them within a minute or two. If this stays, " +
 	"start an SSH server (sshd) on the machine"
 

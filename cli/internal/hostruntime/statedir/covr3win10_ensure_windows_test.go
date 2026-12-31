@@ -30,8 +30,8 @@ func covR3win10RequireDir(t *testing.T, path string) {
 	}
 }
 
-// Mutation: ensure_windows.go:68 dropping the ErrExist tolerance must fail the
-// second call; recreating or clearing config must fail the sentinel check.
+// Dropping the ErrExist tolerance fails the second call; recreating or clearing config fails the
+// sentinel check.
 func TestCovR3Win10UserDirEnsureCreatesSubdirsIdempotently(t *testing.T) {
 	covR3win10Base(t)
 	if err := os.MkdirAll(UserDir(), 0o700); err != nil {
@@ -56,9 +56,8 @@ func TestCovR3Win10UserDirEnsureCreatesSubdirsIdempotently(t *testing.T) {
 	}
 }
 
-// Mutation: ensure_windows.go:63-65 / :75-77 dropping the not-a-directory
-// refusal (or the Lstat at :71) must fail these subtests: the blocking file or
-// link target would be followed, altered, or skipped past.
+// Dropping the not-a-directory refusal or the Lstat fails these: the blocking file or link target
+// would be followed, altered or skipped.
 func TestCovR3Win10UserDirEnsureRefusesFileAndLinkInPlace(t *testing.T) {
 	t.Run("file in place of user", func(t *testing.T) {
 		base := covR3win10Base(t)

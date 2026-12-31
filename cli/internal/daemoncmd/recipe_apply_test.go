@@ -22,8 +22,8 @@ import (
 	"github.com/pinksaucepasta/paperboat/shared/recipe"
 )
 
-// A recipe's sections are applied with pb's own commands, once: re-applying the same revision runs
-// nothing, a removed tunnel is deleted, and a confirmation is answered with --yes (F26-05, P-20).
+// A recipe's sections are applied with pb's own commands, once: re-applying the same revision runs nothing, a removed
+// tunnel is deleted, and a confirmation is answered with --yes.
 func TestRecipeApplyEnsuresSectionsWithPBCommands(t *testing.T) {
 	var ran []string
 	run := func(_ context.Context, args ...string) ([]byte, error) {
@@ -31,10 +31,10 @@ func TestRecipeApplyEnsuresSectionsWithPBCommands(t *testing.T) {
 		ran = append(ran, line)
 		switch {
 		case args[0] == "tunnel" && args[1] == "create":
-			// pb tunnel create --json prints the resource under "tunnel" (F26-05 device check, a test Mac).
+			// pb tunnel create --json prints the resource under "tunnel".
 			return []byte(`{"schema":"paperboat.tunnel/v1","kind":"tunnel_create","tunnel":{"kind":"tunnel","id":"tunnel_1","name":"` + args[2] + `"}}`), nil
 		case args[0] == "config" && !strings.Contains(line, "--yes"):
-			// pb's own answer without --yes (cli/cmd/pb/confirmation.go confirmationRequired; P-20).
+			// pb's own answer without --yes (cli/cmd/pb/confirmation.go confirmationRequired).
 			return []byte(`{"schema_version":"1.0","ok":false,"error":{"code":"confirmation_required","category":"user_action","message":"This changes resources and needs confirmation; run it again with --yes.","retryable":true,"state_changed":false,"recovery":"add --yes"}}`), errors.New("exit status 2")
 		}
 		return []byte(`{"ok":true,"data":{}}`), nil
@@ -59,7 +59,7 @@ func TestRecipeApplyEnsuresSectionsWithPBCommands(t *testing.T) {
 		}
 	}
 
-	// The recipe's "config" pulls only: the machine file is created so (PLAN F26), and a user's file stays.
+	// The recipe's "config" pulls only: the machine file is created so, and a user's file stays.
 	if data, err := os.ReadFile(source); err != nil || !strings.Contains(string(data), `"mode": "pull_only"`) {
 		t.Fatalf("machine source %q %v", data, err)
 	}
@@ -349,10 +349,9 @@ func TestRecipeMachineNameComesFromTheInventory(t *testing.T) {
 	}
 }
 
-// A machine the server no longer accepts (removed, recipe revoked or rotated without it) loses the
-// recipe's vault ENV at once: `pb env run` reads the local copy without asking the server (P-21).
-// Only the server's final answers count; a transient failure keeps the values, so an outage or a server
-// swap never wipes them.
+// A machine the server no longer accepts (removed, recipe revoked or rotated without it) loses the recipe's vault ENV
+// at once: `pb env run` reads the local copy without asking the server. Only the server's final answers count; a
+// transient failure keeps the values.
 func TestRecipeRefreshRemovesTheEnvOfARejectedMachine(t *testing.T) {
 	for _, tc := range []struct {
 		name    string

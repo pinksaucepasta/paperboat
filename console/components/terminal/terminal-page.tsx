@@ -99,10 +99,8 @@ import { TextButton } from "@/components/text-button"
 import { setWorkspace } from "@/lib/workspace"
 
 /**
- * A terminal on its own page, outside the console's sidebar: a top bar, the terminal and the
- * People panel. It is what every "open" leads to, and the page you share.
- *
- * A terminal started on this page shows at once from its `machine`, before it has an id or the server has described it.
+ * A terminal on its own page, outside the sidebar: what every "open" leads to, and the page you share. A terminal
+ * started here shows at once from its `machine`, before it has an id.
  */
 export function TerminalPage({
   id,

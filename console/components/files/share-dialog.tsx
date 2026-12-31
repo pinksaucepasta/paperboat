@@ -31,10 +31,8 @@ import { TextButton } from "@/components/text-button"
 import { useShellState } from "@/lib/use-shell-state"
 
 /*
- * Share files as a link (like Vercel's drop.new), from the Files page: a new file dropped here, or one
- * already in a machine's Inbox ("Share link" in its row menu). The machine, who can open it and when it ends
- * are filled-in rows above the drop zone, so dropping is the only step. The links are temporary tunnels, so they stay
- * listed under Tunnels.
+ * Share files as a link from the Files page: a new file dropped here, or one already in a machine's Inbox. The links are
+ * temporary tunnels, so they stay listed under Tunnels.
  */
 
 /**

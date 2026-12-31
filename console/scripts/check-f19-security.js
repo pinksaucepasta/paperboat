@@ -1,4 +1,4 @@
-// Browser check for Team → Security (F19 SSO and directory sync) against the live server.
+// Browser check for Team → Security (SSO and directory sync) against the live server.
 // Paste into a signed-in tab of the console whose account owns window.__team (default
 // paperboat-smoke-paid). Opens /team?team=<id>&tab=security (where the WorkOS Admin Portal
 // returns) and compares the tab with GET /v1/teams/{id}/identity. Opens no portal and changes

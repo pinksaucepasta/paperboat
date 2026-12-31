@@ -90,7 +90,7 @@ function TitleEditor({ machine, onDone }: { machine: Machine; onDone: () => void
   )
 }
 
-/** The end of the Overview, set apart like GitHub's and Vercel's danger zones. */
+/** The end of the Overview, set apart as a danger zone. */
 export function DangerZone({ machine }: { machine: Machine }) {
   const router = useRouter()
   const [confirming, setConfirming] = useShellState("machine-identity.tsx:confirming", false)

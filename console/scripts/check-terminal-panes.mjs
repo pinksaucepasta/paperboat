@@ -1,9 +1,5 @@
-// Split panes in the terminal page, against scripts/pages-stub.mjs (its header says how to start the stub and the
-// console): split by menu and shortcut, what goes to which pane, dividers, one pane big, what a reload brings back,
-// closing, dragging tabs and panes and the menus that do the same, a split on another machine, Ctrl+C with text
-// selected, a narrow screen and blocked storage.
-//   ORIGIN=http://127.0.0.1:3171 PW_CHROMIUM=<chromium> [PW_MODULE=<playwright-core index.mjs>] [OUT=<dir for pictures>] \
-//     node scripts/check-terminal-panes.mjs
+// Split panes in the terminal page, against pages-stub.mjs.
+//   Run: ORIGIN=http://127.0.0.1:3171 PW_CHROMIUM=<chromium> [PW_MODULE=<playwright-core index.mjs>] [OUT=<dir>] node scripts/check-terminal-panes.mjs
 import { mkdirSync } from "node:fs"
 import { machineTicket } from "./machine-stub.mjs"
 const { chromium } = await import(process.env.PW_MODULE ?? "playwright-core")

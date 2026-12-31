@@ -14,12 +14,10 @@ import (
 	"github.com/pinksaucepasta/paperboat/shared/lanaddr"
 )
 
-// LocalhostDialer is the default origin dialer. It dials "localhost" as the two
-// loopback addresses, 127.0.0.1 first and then ::1, instead of trusting the
-// resolver: Windows resolves localhost to ::1 first and a dev server often
-// listens on only one family, while some Linux hosts list only 127.0.0.1.
-// Every other address is dialed unchanged, except those no tunnel opens: they are refused at the connect, after
-// a name was resolved, so a name cannot lead to one later either (netbird proxy/internal/roundtrip/dialguard.go).
+// LocalhostDialer is the default origin dialer. It dials "localhost" as 127.0.0.1 then ::1 instead of
+// trusting the resolver: Windows resolves it to ::1 first and a dev server often listens on one family
+// only. Other addresses are dialed unchanged, except those no tunnel opens, refused at connect after
+// resolution so a name cannot lead to one.
 type LocalhostDialer struct {
 	net.Dialer
 	// Own is this machine's Paperboat runtime address ("127.0.0.1:port"), which no tunnel may publish: its

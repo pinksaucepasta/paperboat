@@ -12,10 +12,8 @@ import (
 	"testing"
 )
 
-// Every progress line the CLI prints goes through pair_step.go (a spinner while the step runs, a mark when it ends,
-// plain lines off a terminal). A fmt.Fprint*/Print* of a literal that ends in "..." announces a step that takes time:
-// printing it directly leaves the line without a loader (G-33: install and pair went silent for 10+ s).
-// Callers with their own wording pass it to StartStep, StartWaitStep or newPairStep instead.
+// Every progress line goes through pair_step.go. Printing a literal ending in "..." directly leaves a
+// step that takes time without a loader: use StartStep, StartWaitStep or newPairStep.
 func TestNoProgressLineIsPrintedOutsideTheStepHelper(t *testing.T) {
 	root := filepath.Join("..", "..")
 	printers := map[string]bool{"Fprint": true, "Fprintf": true, "Fprintln": true, "Print": true, "Printf": true, "Println": true}

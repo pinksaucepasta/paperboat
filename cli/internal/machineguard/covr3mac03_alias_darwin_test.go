@@ -4,13 +4,9 @@ package machineguard
 
 import "testing"
 
-// TestCovR3Mac03DarwinAliasExistsProbesLoopback pins the unprivileged probe:
-// the always-present loopback address reports configured, a never-aliased
-// machine-range address reports absent with no error (EADDRNOTAVAIL is an
-// expected outcome, not a failure).
-//
-// Mutation: inverting the EADDRNOTAVAIL branch at protection_darwin.go:68-70
-// makes the absent address report configured (or error), failing this test.
+// TestCovR3Mac03DarwinAliasExistsProbesLoopback pins the unprivileged probe: the always-present loopback address
+// reports configured, a never-aliased machine-range address reports absent with no error (EADDRNOTAVAIL is an expected
+// outcome, not a failure).
 func TestCovR3Mac03DarwinAliasExistsProbesLoopback(t *testing.T) {
 	covR3mac03Cases := []struct {
 		covR3mac03Address string

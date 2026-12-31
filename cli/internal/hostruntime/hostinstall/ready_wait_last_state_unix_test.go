@@ -12,16 +12,8 @@ import (
 	"github.com/pinksaucepasta/paperboat/cli/internal/hostruntime/adminapi"
 )
 
-// Restores main 15fc66e584 TestWaitDaemonReadyReportsLastStateOnCancellation
-// (daemoncmd/service_readiness_unix_test.go:69) onto the tip's readiness owner, unixHost.waitReady
-// (paperboatd_unix.go:501). The old waitDaemonReady and its localapi snapshot are gone (l9/p4
-// 07f8a171b6 rewired `pb service` through the admin socket); the tip has no DaemonState string to
-// name, so the last observed failure is hostReady's error, retained by waitReady's %w wrap
-// (paperboatd_unix.go:514), and the retry guidance is pb doctor. Not restored: the literal
-// `last state was "degraded"` and "run pb status and retry" texts (no snapshot state on the tip).
-//
-// The first poll fails to reach the service at all; later polls reach paperboatd and report the
-// host child not ready. The timeout error must name that last failure, not the first.
+// The first poll fails to reach the service; later polls reach paperboatd and report the host child
+// not ready. The timeout error must name that last failure, not the first.
 func TestWaitDaemonReadyReportsLastStateOnCancellation(t *testing.T) {
 	h, _ := testHost(t, "linux")
 	h.readyWait = 600 * time.Millisecond
@@ -51,8 +43,8 @@ func TestWaitDaemonReadyReportsLastStateOnCancellation(t *testing.T) {
 	}
 }
 
-// The install's readiness error carries why paperboatd's host child did not start (macOS 2026-12-11: the
-// fork/exec error was only in paperboatd.log, which the rollback then deleted).
+// The install's readiness error carries why paperboatd's host child did not start: the rollback
+// removes what would otherwise say it.
 func TestWaitReadyNamesTheHostChildStartFailure(t *testing.T) {
 	h, _ := testHost(t, "darwin")
 	h.readyWait = 300 * time.Millisecond

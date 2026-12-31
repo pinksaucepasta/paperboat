@@ -12,7 +12,7 @@ import '../widgets/section_header.dart';
 import 'open_url.dart';
 
 /// About: what is installed (version, revision, server, device) with one button that copies it for support, the
-/// privacy policy, and the open-source licenses (Tailscale AboutView.kt:83-103, NetBird AboutFragment.java).
+/// privacy policy, and the open-source licenses.
 class AboutScreen extends StatefulWidget {
   const AboutScreen({super.key});
 

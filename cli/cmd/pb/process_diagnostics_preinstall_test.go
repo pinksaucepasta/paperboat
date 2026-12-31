@@ -13,9 +13,8 @@ import (
 	"github.com/pinksaucepasta/paperboat/cli/internal/localapi"
 )
 
-// Before `pb install` no account's pb creates anything in the state directory: not its diagnostics, not the
-// update-policy cache. A standard user's refused `pb install` created C:\ProgramData\Paperboat\user\..., and the
-// administrator's install then refused the folder as another account's (golden G-06 2026-12-17, all three copies).
+// Before `pb install` no account's pb creates anything in the state directory, not diagnostics and not the
+// update-policy cache: the administrator's install refuses a folder another account owns.
 func TestPbCreatesNothingInTheStateDirectoryBeforeInstall(t *testing.T) {
 	t.Setenv(usermode.Env, "")
 	base := t.TempDir()

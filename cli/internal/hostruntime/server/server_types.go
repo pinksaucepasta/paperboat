@@ -73,7 +73,7 @@ type Authorization struct {
 	TransferDirection  string // file_transfer: "receive" only downloads (an app's collection)
 	UserID             string
 	AccountID          string
-	Offline            bool // admitted from the host's own signed rules while Paperboat was unreachable (F21-11)
+	Offline            bool // admitted from the host's own signed rules while Paperboat was unreachable
 	ClientID           string
 	SessionID          string
 	TerminalRole       TerminalRole

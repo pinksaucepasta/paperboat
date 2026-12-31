@@ -16,11 +16,9 @@ import (
 	"golang.org/x/net/dns/dnsmessage"
 )
 
-// resolverDNS answers the device's DNS at 100.127.0.1. Names under the deployment's local-access domain are answered
-// here — <alias>.<domain> is the machine's 100.127.x.y, any deeper name (<port>.<alias>) is the gateway — like the
-// laptop's names, which the public wildcard answers with 127.100.0.1 (cli/internal/splitdns/browser.go:10-47). So are the
-// machines' names under every domain the server lists (domains.go). Every other name is forwarded to the underlying network's DNS servers, as tailscale-android forwards through its
-// resolver (~/ref/tailscale-android/libtailscale/net.go:265-305).
+// resolverDNS answers the device's DNS at 100.127.0.1. Names under the local-access domain are answered here
+// (<alias>.<domain> is the machine's 100.127.x.y, any deeper name is the gateway), and so are the machines' names under
+// every domain the server lists (domains.go). Every other name is forwarded to the underlying network's DNS servers.
 type resolverDNS struct {
 	core      *Core
 	exitTakes func(name string) (takes, carried bool) // the exit node resolves this name (exit.go)
@@ -30,8 +28,8 @@ type resolverDNS struct {
 	lastRefresh time.Time
 }
 
-// Short TTLs, as Tailscale's MagicDNS (~/ref/tailscale/net/dns/resolver/tsdns.go:52-68): answers are local and cheap,
-// while a cached one keeps a renamed or switched-away machine's address alive in browsers for the whole TTL.
+// Short TTLs: answers are local and cheap, while a cached one keeps a renamed or switched-away machine's address alive
+// in browsers for the whole TTL.
 const (
 	localTTL         = 5                // positive answers
 	negativeTTL      = 10               // NXDOMAIN and no-data, through the SOA's TTL and minimum (RFC 2308)
@@ -223,8 +221,7 @@ func reply(query dnsmessage.Header, question *dnsmessage.Question, code dnsmessa
 	return out
 }
 
-// negativeSOA adds the zone's SOA, whose only job is to bound negative caching to negativeTTL (RFC 2308), as
-// Tailscale's marshalSOA (~/ref/tailscale/net/dns/resolver/tsdns.go:1203-1230).
+// negativeSOA adds the zone's SOA, whose only job is to bound negative caching to negativeTTL (RFC 2308).
 func negativeSOA(builder *dnsmessage.Builder, zone string) error {
 	name, err := dnsmessage.NewName(zone + ".")
 	if err != nil {

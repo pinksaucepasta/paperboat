@@ -13,9 +13,8 @@ import (
 	"golang.org/x/sys/windows"
 )
 
-// Restored from main 15fc66e584 (remove_running_image_windows_test.go, retired_images_windows_test.go,
-// staged_runtime_windows_test.go) onto the one-slot updater: swapIn moves the running pb.exe aside per version and
-// cleanupReplaced removes the aside images and staged downloads nothing holds any more.
+// swapIn moves the running pb.exe aside per version; cleanupReplaced removes the aside images and
+// staged downloads nothing holds any more.
 
 // TestHelperStaysRunningUntilStdinCloses is the program TestWindowsInstallFreesTheNameOfARunningImage starts from a
 // copy of this test binary: a running pb.exe whose image Windows will not delete.

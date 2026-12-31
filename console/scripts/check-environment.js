@@ -1,4 +1,4 @@
-// Browser check for F10-06. Paste into the console of a signed-in tab on /environment (personal
+// Browser check of the Environment page. Paste into the console of a signed-in tab on /environment (personal
 // workspace) after setting `window.__vaultPassword` to the dev account's environment password. Unlocks the
 // variables, adds PB_BROWSER_ENV_CHECK with a random value, confirms the name is listed and the value
 // and password appear nowhere on the page or in the inputs, then removes it (unless

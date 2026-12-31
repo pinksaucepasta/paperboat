@@ -332,8 +332,8 @@ func TestRunSSHCommandCancellationDuringSessionAndEarlyEOF(t *testing.T) {
 	}
 }
 
-// Windows test machine -> Linux test machine 2026-11-10: the host ended the stream before sshd's banner and `pb ssh Linux test machine -- cmd` printed only the
-// generic failure text ("ssh: handshake failed: EOF" underneath). A refusal line is named the same way as on Unix.
+// On Windows too, a stream the host ends before sshd's banner carries a refusal line that pb names, not the generic
+// "ssh: handshake failed: EOF".
 func TestRunSSHCommandNamesAHostRefusalInsteadOfAHandshakeFailure(t *testing.T) {
 	clientSigner, _ := testKey(t)
 	hostSigner, _ := testKey(t)

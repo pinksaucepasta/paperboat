@@ -182,8 +182,8 @@ func TestDataCarrierQUICLivenessDefaults(t *testing.T) {
 	}
 }
 
-// F21-168: the QUIC config's incoming-stream credit must cover the carrier's configured
-// concurrent streams, or stream N+1 waits for an earlier stream to close.
+// The QUIC config's incoming-stream credit must cover the carrier's concurrent streams, or stream N+1
+// waits for an earlier one to close.
 func TestDefaultQUICConfigCoversCarrierStreamCount(t *testing.T) {
 	config := DefaultDataCarrierConfig()
 	if credit := defaultQUICConfig().MaxIncomingStreams; credit < int64(config.MaximumStreams+config.QueueDepth+1) {

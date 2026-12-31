@@ -147,10 +147,9 @@ async function loadArchive<A extends Answer>(
 }
 
 /**
- * Loads one recording into memory (`source`: the same object until it is another one), from the bucket or its machine.
- * For the machine's copy the server writes the replay audit event and answers with a single-use browser ticket and the
- * sealed key; the machine streams the ciphertext over the end-to-end channel; the vault worker opens the key and every
- * segment (checking their order and chain). Nothing is decrypted outside the worker.
+ * Loads one recording into memory (`source`: same object until it is another one), from the bucket or its machine. For
+ * the machine's copy the server writes the audit event and issues a single-use ticket and the sealed key. The vault
+ * worker opens the key and every segment (checking order and chain); nothing is decrypted outside it.
  */
 export function useRecordingReplay<A extends Answer>(
   source: ReplaySource<A>,

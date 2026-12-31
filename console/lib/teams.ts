@@ -22,8 +22,8 @@ export type TeamRole = "owner" | "admin" | "billing" | "auditor" | "member"
 
 /**
  * Team features whose server side is not deployed yet; their controls render disabled.
- * `businessRoles`: billing and auditor roles (F19, live 2026.10.23.8); `security`: the Security
- * tab (SSO, directory sync; live 2026.10.23.10).
+ * `businessRoles`: billing and auditor roles; `security`: the Security
+ * tab (SSO, directory sync).
  */
 export const teamLive = { inviteRole: true, rename: true, mail: true, businessRoles: true, security: true } as const
 
@@ -151,7 +151,7 @@ export function createTeam(teamId: string, name: string) {
 }
 
 /**
- * Creating a team is paying first (NOTES.md "Teams"): the server returns Checkout for the seats,
+ * Creating a team is paying first: the server returns Checkout for the seats,
  * and the team exists once payment succeeds. Used when `billingLive.paidTeamCreate` is on.
  */
 export async function createPaidTeam(

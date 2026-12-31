@@ -24,7 +24,6 @@ const (
 	openSSHIncludeMarker = "paperboat-managed-ssh-include-v1"
 	openSSHBeginMarker   = "# BEGIN paperboat-managed-ssh-v1"
 	openSSHEndMarker     = "# END paperboat-managed-ssh-v1"
-	maxOpenSSHConfigSize = 1 << 20
 )
 
 var ErrOpenSSHConfigConflict = errors.New("Paperboat OpenSSH configuration conflicts with existing state")

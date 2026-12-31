@@ -1,10 +1,5 @@
-// Browser check: switching workspace switches every page. Each page is opened in Personal and switched to the team Acme in the header;
-// it must then read exactly as if it had been opened in Acme, and never show a Personal row under Acme's name on the way there.
-// Pages of one thing (a machine, tunnel, recording, recipe, vault, region) go to their list instead.
-//   PW_CHROMIUM=<chrome> [PW_MODULE=<playwright-core index.mjs>] [CONSOLE_ORIGIN=<console already started on STUB_PORT>]
-//   [ONLY=<regex of paths>] [JOBS=<pages checked at once, 3>] node scripts/check-workspace-switch.mjs
-// It starts its own control plane: pages-stub.mjs, whose rows are named after the workspace the console asked for. A request that
-// names none is answered for Personal, as the real server does.
+// Switching workspace switches every page, and never shows a row of the old one. It starts its own pages-stub.mjs.
+//   PW_CHROMIUM=<chrome> [PW_MODULE] [CONSOLE_ORIGIN=<console on STUB_PORT>] [ONLY=<regex>] [JOBS=3] node scripts/check-workspace-switch.mjs
 import { spawn } from "node:child_process"
 import { createServer } from "node:http"
 import { complete, named, schemaOf, server as pages } from "./pages-stub.mjs"

@@ -257,9 +257,8 @@ func browserGatewayRoutes(routes map[string]splitdns.BrowserRoute, aliases map[s
 	return denied, nil
 }
 
-// issueBrowserRouteCertificates issues the certificate of every routed name not in previous. The
-// local certificate service knows a name only after its aliases are replaced, so this runs after
-// ReplaceAliases (issuing first left the gateway without listeners, round 22).
+// issueBrowserRouteCertificates issues the certificate of every routed name not in previous. The local certificate
+// service knows a name only after its aliases are replaced, so this runs after ReplaceAliases.
 func (c *Coordinator) issueBrowserRouteCertificates(client guardedNameClient, routes, previous map[string]splitdns.BrowserRoute) error {
 	// One stage budget for every new route, so N routes never hold c.mu for N certificate and trust steps; the
 	// routes it does not reach leave the browser step pending, and the reconcile retry finishes them.
@@ -334,8 +333,8 @@ func (c *Coordinator) addBrowserPortListeners(ctx context.Context, client guarde
 		listener, err := client.Acquire(acquireCtx, splitdns.BrowserGatewayHostname, ip, port)
 		cancel()
 		if errors.Is(err, machineguard.ErrPortInUse) {
-			// Another program (sshd on 22) or a Windows excluded port range owns the port: permanent, like a
-			// native port conflict. Retrying and a doctor warning cannot fix it (Windows test machine, 2026-11-14).
+			// Another program (sshd on 22) or a Windows excluded port range owns the port: permanent, like a native port conflict.
+			// Retrying and a doctor warning cannot fix it.
 			diagnosticlog.TryInfo("browser port URL unavailable: another program or the OS owns the port", "port", port)
 			continue
 		}

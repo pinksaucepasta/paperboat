@@ -1,4 +1,4 @@
-// Browser check for F17-06: restart the machine's runtime with the inspector page open; the page notices, reconnects,
+// Browser check: restart the machine's runtime with the inspector page open; the page notices, reconnects,
 // keeps its rows without duplicates and shows the next request; then the tunnel is stopped and the page says so.
 // usage: ORIGIN=<console origin> STATE=<playwright storage state of the owner> RESTART_CMD='<restarts the runtime on the machine>'
 //        STOP_CMD='<pb tunnel delete <id> on the machine>' node check-tunnel-inspector-restart.mjs <tunnelId> <tunnelHost>

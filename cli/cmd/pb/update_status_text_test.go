@@ -6,9 +6,8 @@ import (
 	"testing"
 )
 
-// Restores main 15fc66e584 TestUpdateStatusPendingTransactionReportsTargetWithoutOfferingAnotherUpdate: while the
-// new version is being confirmed, status names it and does not offer an update (the signed release is that same
-// version, so a naive "available" would invite a second install).
+// While the new version is being confirmed, status names it and does not offer an update (the signed release is that
+// same version).
 func TestUpdateStatusPendingTransactionReportsTargetWithoutOfferingAnotherUpdate(t *testing.T) {
 	fake := &fakeUpdateAdmin{state: `{"version":"2026.10.08.35","available":"2026.10.08.36","supported":true,
 		"pending":{"from":"2026.10.08.35","to":"2026.10.08.36"}}`}
@@ -20,9 +19,8 @@ func TestUpdateStatusPendingTransactionReportsTargetWithoutOfferingAnotherUpdate
 	}
 }
 
-// Restores main 15fc66e584 TestUpdateStatusPreservesWindowsActivationState: a pending activation and a failed one are
-// told apart. The pending line wins while the new version is confirmed; a failed last update is shown, with its
-// reason, when nothing is pending, and both are kept in the JSON.
+// A pending activation and a failed one are told apart. The pending line wins while the new version is confirmed; a
+// failed last update is shown, with its reason, when nothing is pending, and both are kept in the JSON.
 func TestUpdateStatusPreservesWindowsActivationState(t *testing.T) {
 	const last = `"last":{"result":"failed","from":"2026.08.27.46","to":"2026.08.27.50","error":"activation_failed"}`
 	fake := &fakeUpdateAdmin{state: `{"version":"2026.08.27.46","supported":true,"pending":{"from":"2026.08.27.46","to":"2026.08.27.50"},` + last + `}`}
@@ -47,8 +45,8 @@ func TestUpdateStatusPreservesWindowsActivationState(t *testing.T) {
 	}
 }
 
-// Restores main 15fc66e584 TestUpdateStatusShowsAFinishThatIsBeingRetriedOrGaveUp: an installed update whose last step
-// is not done is never "Up to date", and one that gave up or was rolled back says what to run.
+// An installed update whose last step is not done is never "Up to date", and one that gave up or was rolled back says
+// what to run.
 func TestUpdateStatusShowsAFinishThatIsBeingRetriedOrGaveUp(t *testing.T) {
 	for name, test := range map[string]struct {
 		state string

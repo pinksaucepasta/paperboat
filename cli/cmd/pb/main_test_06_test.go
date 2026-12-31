@@ -87,7 +87,7 @@ func TestPeerCommandsWireBoundedLocalDaemonReadiness(t *testing.T) {
 	}
 }
 
-// F5-07: with a ready daemon the SSH target and alias domain come from its snapshot; Paperboat is asked nothing.
+// With a ready daemon the SSH target and alias domain come from its snapshot; Paperboat is asked nothing.
 func TestResolveSSHCommandTargetWarmAsksTheServerNothing(t *testing.T) {
 	root := commandRuntimeTestRoot(t)
 	home := filepath.Join(root, "home")
@@ -340,9 +340,8 @@ func TestCommandFailureKeepsTheReferenceTheDaemonRelayed(t *testing.T) {
 	}
 }
 
-// Round 10 (Linux test machine, test-r10a/b): a just-paired peer stayed cached offline in the daemon's snapshot until its next
-// refresh, and pb exec refused it ("the machine is offline") for ~2 min while ping worked. A cached presence must
-// never refuse: a machine the snapshot does not see ready is resolved on the server.
+// A cached presence must never refuse: a machine the daemon's snapshot does not see ready (such as a just-paired peer)
+// is resolved on the server.
 func TestCachedOfflinePeerIsResolvedOnTheServer(t *testing.T) {
 	var catalogCalls int32
 	backend := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {

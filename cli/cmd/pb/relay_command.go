@@ -132,12 +132,12 @@ func relayListResults(inventory localapi.RelayInventory, selfhost []api.Selfhost
 		if poolMode == "managed-only" && isSelfhost && installation.ScopeKind != "global" {
 			continue
 		}
-		// Ready when the control plane saw it lately or this machine's own probe reached it lately: an idle machine's
-		// signed inventory is minutes old, and judging only that showed every reachable relay as unavailable (G-32).
+		// Ready when the control plane saw it lately or this machine's own probe reached it lately: an idle machine's signed
+		// inventory is minutes old.
 		observed := candidate.ObservedAt <= nowUnix && nowUnix-candidate.ObservedAt <= 15
 		probed := candidate.RTTMillis > 0 && candidate.ProbedAt <= nowUnix && nowUnix-candidate.ProbedAt <= relayProbeFreshSeconds
-		// A relay's lease (ExpiresAt) is about 30 s past its observation, so it bounds only the observation; this
-		// machine's own fresh probe stands on its own (rehearsal 3 on c21d05d370: both relays reached, listed unavailable).
+		// A relay's lease (ExpiresAt) is about 30 s past its observation, so it bounds only the observation; this machine's own
+		// fresh probe stands on its own.
 		ready := candidate.State == "ready" && (observed && candidate.ExpiresAt > nowUnix || probed || candidate.Unmeasured)
 		status, reason := "unavailable", "no_fresh_probe"
 		if ready {

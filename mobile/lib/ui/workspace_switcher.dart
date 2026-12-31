@@ -56,8 +56,8 @@ class _AccountRow extends StatelessWidget {
   }
 }
 
-/// Settings' account card: the accounts signed in on this device, to use one or add another, as the drawer's workspace
-/// switcher lists them (Tailscale's account menu). Using one starts the app over in it, which closes the sheet.
+/// Settings' account card: the accounts signed in on this device, to use one or add another. Using one starts the app
+/// over in it, which closes the sheet.
 Future<void> showAccountSheet(BuildContext context) {
   final models = AppScope.of(context);
   return showSheet<void>(context, builder: (_) => _AccountSheet(models));
@@ -324,7 +324,7 @@ class _WorkspaceSheetState extends State<_WorkspaceSheet> {
   String? _busy;
   String? _error;
 
-  /// The accounts signed in on this device; switching between them needs no new sign-in (Tailscale's switcher).
+  /// The accounts signed in on this device; switching between them needs no new sign-in.
   List<SavedAccount> _accounts = const [];
 
   @override

@@ -57,13 +57,11 @@ func phoneNotesName(name string) bool {
 	return ok && (key == "" || fullMatch(key, "-", "0123456789abcdef", 16))
 }
 
-// OwnedFileName reports a name Paperboat itself puts into an Inbox's top folder, each by its exact generated form: the
-// receipt journal, its lock and a set-aside unreadable journal, the share link paths and their lock, the key of the
-// file ids, atomicfile's crash-left temporaries of the three, a partial transfer and its lock, a delivery's staging file or folder, the writability probe and
-// the phone's notes. Windows and macOS file systems ignore case, so there every case of such a name is that name.
-// Only these, and only in the top folder, are special: they are not listed, pb uninstall removes an Inbox that holds
-// nothing else, and a received item of such a name is stored under the next numbered one. Everything else, hidden or
-// not, is the user's.
+// OwnedFileName reports a name Paperboat itself puts into an Inbox's top folder, by its exact
+// generated form (journal, locks, share links, temporaries, partial transfers, staging, probe, notes).
+// Windows and macOS ignore case, so there every case counts. Only these, only in the top folder, are
+// special: not listed, pb uninstall removes an Inbox holding nothing else, and a received item of such
+// a name is stored under the next numbered one. Everything else is the user's.
 func OwnedFileName(name string) bool {
 	if runtime.GOOS == "windows" || runtime.GOOS == "darwin" {
 		name = strings.ToLower(strings.ToUpper(name)) // by way of upper case: "ſ" is an "s" to these file systems

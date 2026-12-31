@@ -73,15 +73,15 @@ void main() {
   test('an app on another device is an app that opens by its name', () {
     const app = PublishedService(
       id: 'c1',
-      name: 'coolify',
+      name: 'deploy',
       kind: 'host_port',
       target: '192.168.1.20',
       ports: '8000',
-      host: 'coolify.example.test',
+      host: 'deploy.example.test',
     );
     expect(app.type, 'App');
     expect(app.opensInBrowser, isTrue);
-    expect(serviceSummary(app), startsWith('coolify.example.test\nApp'));
+    expect(serviceSummary(app), startsWith('deploy.example.test\nApp'));
     expect(serviceTypeIcon('port'), Icons.web_asset_outlined);
     expect(serviceTypeIcon('host_port'), Icons.web_asset_outlined);
     expect(serviceTypeIcon('host'), Icons.desktop_windows_outlined);

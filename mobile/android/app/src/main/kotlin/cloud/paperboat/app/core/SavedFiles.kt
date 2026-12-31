@@ -18,9 +18,9 @@ import org.json.JSONObject
 
 /**
  * A received file or folder in the save folder; [was] is the name it arrived under. A file's [uri] opens, shares and
- * deletes it. A folder's [uri] is its id in the list, never an address: what it holds is in a notes file of its own.
- * [items] counts its first level, [files] all files in it; [at] is the folder's own address where Android has one, and
- * [probe] the first files, to see whether a folder without one is still there.
+ * deletes it. A folder's [uri] is only its id in the list: its contents are in a notes file of its own. [items] counts
+ * its first level, [files] all files in it; [at] is its own address where Android has one, else [probe] (the first
+ * files) tells whether it is still there.
  */
 internal data class SavedFile(
     val uri: String, val was: String, val name: String, val folder: String, val size: Long, val receivedAt: Long, val mime: String,
@@ -40,10 +40,9 @@ internal data class SavedFile(
 internal class Found(val entry: SavedFile, val path: String, val children: List<SavedChild>)
 
 /**
- * Received files leave the app by themselves (tailscale-android's Taildrop writes into the chosen folder too): each is
- * copied to the save folder ([DeviceSave]), noted here and removed from the app. One that cannot be saved stays in the
- * app, and the Inbox says why with one tap to fix it. A folder is saved as a folder, whole or not at all. The notes are
- * hidden files in the account's own Inbox folder, so signing out forgets the list and leaves the saved files where they are.
+ * Each received file is copied to the save folder ([DeviceSave]), noted here and removed from the app; one that cannot
+ * be saved stays, and the Inbox says why. A folder is saved whole or not at all. The notes are hidden files in the
+ * account's Inbox folder, so signing out forgets the list and leaves the saved files.
  */
 internal class SavedFiles(private val context: Context, private val save: DeviceSave = DeviceSave(context)) {
     /** Saves everything still in the app, of every account on it; returns what was saved. One at a time, never on the main thread. */

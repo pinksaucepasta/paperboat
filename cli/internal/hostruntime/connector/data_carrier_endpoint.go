@@ -183,11 +183,9 @@ func dataCarrierDialFallbackEligible(err error) bool {
 }
 
 // QUIC carriers' liveness is QUIC's own: a keepalive every quicKeepAlivePeriod and close after
-// quicMaxIdleTimeout without a packet from the edge (audit T6; 2 minutes before). The idle timeout in
-// effect is the lower of the two peers', so the edge's endpointQUICConfig uses the same values.
-// quic-go keeps one keepalive PING in flight and resends it by loss recovery, so only the idle timeout
-// sets how long a stall may last: 10-15 s dropped every stream on short host or path stalls.
-// Prior art: Teleport proxy peering QUIC 30 s idle, 5 s keepalive (lib/proxy/peer/quic/quic.go).
+// quicMaxIdleTimeout without a packet from the edge. The effective idle timeout is the lower of the
+// two peers', so the edge's endpointQUICConfig uses the same values. quic-go resends a lost keepalive,
+// so only the idle timeout bounds a stall: too short a value drops streams on brief path stalls.
 var (
 	quicKeepAlivePeriod = 5 * time.Second
 	quicMaxIdleTimeout  = 30 * time.Second

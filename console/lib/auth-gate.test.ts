@@ -1,7 +1,7 @@
 import { describe, expect, test } from "bun:test"
 import { isDocumentNavigation } from "./auth-gate"
 
-describe("isDocumentNavigation (G-02)", () => {
+describe("isDocumentNavigation", () => {
   test("a page load starts sign-in", () => {
     expect(
       isDocumentNavigation("GET", new Headers({ "sec-fetch-mode": "navigate", "sec-fetch-dest": "document" })),

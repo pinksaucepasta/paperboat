@@ -162,8 +162,8 @@ func TestRewriteManagedSFTPDestinationPreservesTransferPaths(t *testing.T) {
 	}
 }
 
-// Regression X-18 L>W, M>W: rsync on a Windows target read "C:/Users/me/x" as relative and joined it onto its working
-// directory. Only an rsync drive-letter path to a Windows target is converted; scp and POSIX-form paths are left alone.
+// rsync reads "C:/Users/me/x" on a Windows target as relative. Only an rsync drive-letter path to a Windows target is
+// converted; scp and POSIX-form paths are left alone.
 func TestRewriteRsyncConvertsDrivePathsForWindowsTargetsOnly(t *testing.T) {
 	var calls []string
 	resolve := func(ctx *command.Context, target, requestedUser string) (managedssh.Destination, error) {

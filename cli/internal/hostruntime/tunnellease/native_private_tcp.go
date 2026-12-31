@@ -136,7 +136,7 @@ func (a *NativePrivateTCPAccess) openStream(ctx context.Context, operationID str
 	}
 	stopCancel := context.AfterFunc(ctx, func() { _ = connection.Close(); _ = session.Close() })
 	defer stopCancel()
-	// A socket deadline runs on the local clock; the grant's expiry is the server's (F21-02).
+	// A socket deadline runs on the local clock; the grant's expiry is the server's.
 	wait := grant.ExpiresAt.Sub(a.config.Now())
 	if wait > 10*time.Second {
 		wait = 10 * time.Second

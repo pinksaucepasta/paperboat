@@ -88,9 +88,8 @@ func opaqueTCP(route hoststate.TunnelConfigRoute) bool {
 }
 
 // tcpStreamKind is the stream kind the edge opens for an opaque TCP route. A private TCP stream is
-// opened only after the edge authorized the accessor's signed grant for exactly this route.
-// shortcut: the agent does not re-check a private TCP grant with the server (the edge sends no
-// decision for TCP); add it when the server projects TCP ingress decisions.
+// opened only after the edge authorized the accessor's signed grant for exactly this route. The edge asks the server
+// again every second and on every access change, and ends the stream once access is gone (PrivateAccessStreamBridge).
 func tcpStreamKind(route hoststate.TunnelConfigRoute) string {
 	if route.Protocol == "tcp_private" {
 		return "tcp_private"

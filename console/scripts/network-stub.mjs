@@ -1,11 +1,5 @@
-// A stateful stub control plane for the Network browser checks, and the console started against it.
-// Exports startNetworkStub(): { origin, apiOrigin, state, stop }. Nothing real is read or sent.
-//   - Services: ports, hosts and a subnet with its hosts, the listening ports, a scan, wake, the exit node
-//     (state.services, .hosts, .listening, .scan, .exit).
-//   - Network: your regions (home-lab with 2 servers, office empty), Paperboat's regions (so a check can
-//     see they are not shown), the workspace's pair, pools, domains, one managed machine with its front desk.
-//   - Everything else a page reads is answered from the OpenAPI response schemas (required fields filled with samples).
-// usage: see run-network-checks.mjs. PW_CHROMIUM is not needed here; the console is `next dev` from this checkout.
+// Stateful stub control plane for the Network browser checks (see run-network-checks.mjs); nothing real is read or sent.
+// startNetworkStub() returns { origin, apiOrigin, state, stop }.
 import { createServer } from "node:http"
 import { spawn } from "node:child_process"
 import { createServer as net } from "node:net"
