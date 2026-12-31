@@ -1,7 +1,6 @@
 package containers
 
 import (
-	"bytes"
 	"context"
 	"crypto/rand"
 	_ "embed"
@@ -9,6 +8,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"io"
 	"net/url"
 	"os"
 	"os/exec"
@@ -284,15 +284,34 @@ func setUpTracker(ctx context.Context, name, email string, keys TrackerKeys) err
 	}
 	ctx, cancel := context.WithTimeout(ctx, 2*time.Minute)
 	defer cancel()
-	cmd := exec.CommandContext(ctx, "docker", "exec", "-i", name, "python", "manage.py", "shell")
-	var said bytes.Buffer
-	cmd.Stdin = strings.NewReader("wanted = " + strconv.Quote(string(wanted)) + "\n" + trackerSetup)
-	cmd.Stdout, cmd.Stderr, cmd.WaitDelay = &said, &said, 2*time.Second
-	err = cmd.Run()
-	if err != nil || !strings.Contains(said.String(), "tracker is set up") {
+	said, err := trackerShell(ctx, name, trackerSetup, func(to io.Writer) error {
+		_, err := to.Write(wanted)
+		return err
+	})
+	if err != nil || !strings.Contains(said, "tracker is set up") {
 		return errors.New("making the error tracker's projects failed") // what it said may quote a key
 	}
 	return nil
+}
+
+// trackerShell runs a script inside the tracker's container, which reads what input writes, and returns what it said.
+func trackerShell(ctx context.Context, name, script string, input func(io.Writer) error) (string, error) {
+	cmd := exec.CommandContext(ctx, "docker", "exec", "-i", name, "python", "manage.py", "shell", "-c", script)
+	var said cappedOutput
+	cmd.Stdout, cmd.Stderr, cmd.WaitDelay = &said, &said, 2*time.Second
+	stdin, err := cmd.StdinPipe()
+	if err != nil {
+		return "", err
+	}
+	if err := cmd.Start(); err != nil {
+		return "", err
+	}
+	err = input(stdin)
+	_ = stdin.Close()
+	if waited := cmd.Wait(); err == nil {
+		err = waited
+	}
+	return string(said.Bytes()), err
 }
 
 // TrackerLimits is the statement that holds the tracker to its share: a project over its number for the day, or everything while
@@ -319,6 +338,7 @@ func (s *serverRuntime) keepTracker(ctx context.Context) {
 	defer safego.Report()
 	const shortest, longest = 10 * time.Second, 10 * time.Minute
 	name, said, wait := serverContainer(s.owner, "tracker"), "", shortest
+	mapsAt, mapsSaid := time.Time{}, ""
 	for started := false; ctx.Err() == nil; {
 		_, free, err := diskSpace(trackerFolder(s.dir))
 		if err == nil && free < trackerFreeBytes {
@@ -352,6 +372,16 @@ func (s *serverRuntime) keepTracker(ctx context.Context) {
 			fmt.Fprintf(s.out, "The error tracker has a problem, Paperboat goes on without it: %s (pbh logs tracker)\n", problem)
 		}
 		said = problem
+		if problem == "" && len(s.c.TrackerPages) > 0 && !time.Now().Before(mapsAt) {
+			mapsAt, problem = time.Now().Add(mapsAgain), ""
+			if err := giveTrackerMaps(ctx, name, s.owner, s.c.TrackerPages); err != nil && ctx.Err() == nil {
+				mapsAt, problem = time.Now().Add(mapsRetry), err.Error()
+			}
+			if problem != "" && problem != mapsSaid {
+				fmt.Fprintf(s.out, "The error tracker shows errors of the console and the admin panel without readable code for now, pbh tries again: %s\n", problem)
+			}
+			mapsSaid = problem
+		}
 		select {
 		case <-ctx.Done():
 		case <-time.After(wait):

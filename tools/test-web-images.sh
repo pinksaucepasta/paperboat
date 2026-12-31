@@ -26,6 +26,10 @@ for app in console admin; do
   name=web-test-$app
   port=$([ $app = console ] && echo 3100 || echo 3200)
   [ "$(docker image inspect -f '{{index .Config.Labels "org.opencontainers.image.revision"}}' "$name")" = "$commit" ] || fail "$app has no revision label"
+  # The source maps for the tracker pbh runs: beside the served folder, and of exactly the scripts in it.
+  docker run --rm --entrypoint sh "$name" -c "test -z \"\$(find .next -name '*.map' -print -quit)\" && cd /app/sourcemaps && test -n \"\$(find static -name '*.js.map' -print -quit)\" &&
+    find static server -name '*.js' -type f -print0 | xargs -0 sha256sum >/tmp/sums && cd /app/$app/.next && sha256sum --check --quiet --strict /tmp/sums &&
+    echo $app source maps: \$(find /app/sourcemaps -type f | wc -l) files, \$(du -sh /app/sourcemaps | cut -f1)" || fail "$app: the source maps are missing, served or not those of its scripts"
   docker rm -f "$name" >/dev/null 2>&1 || true
   docker run -d --name "$name" -p 127.0.0.1::$port \
     -e PAPERBOAT_SERVER_URL=https://api.example.test -e WORKOS_CLIENT_ID=client_test -e WORKOS_REDIRECT_URI=https://console.example.test/auth/callback \

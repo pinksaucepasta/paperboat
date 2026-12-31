@@ -202,6 +202,11 @@ func applySettings(ctx context.Context, o applyOptions, out io.Writer) error {
 	if err := releaseImages(map[string]*string{"server": &images.Server, "caddy": &images.Proxy, "console": &images.Console, "admin": &images.Admin}); err != nil {
 		return err
 	}
+	c.Tracker, c.TrackerPages = "", nil
+	if slices.Contains(here, installation.Tracker) {
+		c.Tracker = trackerHost(file)
+		c.TrackerPages = slices.DeleteFunc([]string{images.Console, images.Admin}, func(image string) bool { return image == "" })
+	}
 	c.Images = images // their defaults are this pbh release's own, so applying after a self-update upgrades
 	for part, image := range map[installation.Part]*string{installation.Console: &c.Images.Console, installation.Admin: &c.Images.Admin} {
 		if !slices.Contains(here, part) {
@@ -212,10 +217,6 @@ func applySettings(ctx context.Context, o applyOptions, out io.Writer) error {
 	}
 	c.BehindEdge = slices.Contains(here, installation.Node)
 	c.Storage = slices.Contains(here, installation.Storage)
-	c.Tracker = ""
-	if slices.Contains(here, installation.Tracker) {
-		c.Tracker = trackerHost(file)
-	}
 	c.OverDNS = c.TLS == containers.TLSACME && file.Get(installation.DNSProvider) != ""
 	c.Domain, c.Email, c.Console = file.Get("PAPERBOAT_DOMAIN"), file.Get("PAPERBOAT_OPERATOR_EMAIL"), consoleHost(file)
 	if existing && c.Domain != previous.Domain {

@@ -1,5 +1,6 @@
 # Run by pbh inside the error tracker's container (manage.py shell), at every start: it changes only what differs.
 import json
+import sys
 from uuid import UUID
 
 from allauth.account.models import EmailAddress
@@ -11,7 +12,7 @@ from apps.projects.models import Project, ProjectKey
 from apps.teams.models import Team
 from apps.users.models import User
 
-wanted = json.loads(wanted)
+wanted = json.load(sys.stdin)
 with transaction.atomic():
     organization, _ = Organization.objects.get_or_create(slug="paperboat", defaults={"name": "Paperboat"})
     user = User.objects.filter(is_superuser=True).order_by("pk").first()

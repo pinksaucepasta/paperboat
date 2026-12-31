@@ -139,6 +139,7 @@ func TestTrackerIntegration(t *testing.T) {
 			t.Fatal("the event does not show", status, len(found))
 		}
 	}
+	trackerReadsMaps(t, dir, keys)
 	if err := os.WriteFile(filepath.Join(dir, "limits.sql"), []byte(TrackerLimits()), 0o644); err != nil {
 		t.Fatal(err)
 	}

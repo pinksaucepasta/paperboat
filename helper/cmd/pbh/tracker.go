@@ -58,7 +58,7 @@ func (a asker) tracker(_ context.Context, file *settings.File) error {
 	}
 	dsn := ""
 	if where == "elsewhere" {
-		if dsn, err = a.text("What is your error tracker's DSN?", "From Sentry or anything that speaks its protocol. It looks like https://key@errors.example.com/1.", file.Get(sentryDSN), validDSN); err != nil {
+		if dsn, err = a.text("What is your error tracker's DSN?", "From Sentry or anything that speaks its protocol. It looks like https://key@errors.example.com/1. Errors of the console and the admin panel show shortened code there.", file.Get(sentryDSN), validDSN); err != nil {
 			return err
 		}
 	}

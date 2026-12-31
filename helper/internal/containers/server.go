@@ -71,6 +71,8 @@ type ServerConfig struct {
 	Storage bool `json:"storage,omitempty"`
 	// Tracker is the public name of the error tracker pbh runs here, "" without one.
 	Tracker string `json:"tracker_host,omitempty"`
+	// TrackerPages are the console and admin images whose source maps the tracker gets, also when the pages run on another machine.
+	TrackerPages []string `json:"tracker_pages,omitempty"`
 	// PagesOnly: the server runs on another machine; here are only the console, the admin panel or both, and their proxy (pages.go).
 	PagesOnly bool `json:"pages_only,omitempty"`
 }
@@ -230,7 +232,7 @@ func (c ServerConfig) Validate() error {
 	if c.Tracker != "" && !ValidDomain(c.Tracker) {
 		return errors.New(installation.TrackerHost + " must be a lowercase DNS name such as errors.example.com")
 	}
-	for _, image := range []string{c.Images.Console, c.Images.Admin} {
+	for _, image := range append([]string{c.Images.Console, c.Images.Admin}, c.TrackerPages...) {
 		if image != "" && !imagePattern.MatchString(image) {
 			return errors.New("the console or admin panel image is invalid")
 		}
