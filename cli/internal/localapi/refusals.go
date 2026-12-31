@@ -58,7 +58,7 @@ func Refusal(code string) bool {
 }
 
 // writeServerRefusal answers a failed peer operation with the refusal its error carries (an API token
-// scope that does not cover the target, a team's SSO sign-in that is due, an update the control plane requires, a path that is not
+// scope that does not cover the target, a team's company sign-in that has run out, an update the control plane requires, a path that is not
 // eligible), so the caller can name it and the action instead of a generic connectivity failure. It
 // reports whether it answered.
 func writeServerRefusal(writer http.ResponseWriter, requestID string, err error) bool {
@@ -69,7 +69,7 @@ func writeServerRefusal(writer http.ResponseWriter, requestID string, err error)
 		writeErrorReference(writer, http.StatusUnauthorized, requestID, AuthenticationRequiredCode, "this machine is signed out of Paperboat", reference)
 		return true
 	case errors.As(err, &refused) && (refused.Code == TokenScopeCode || refused.Code == RecipeReachCode || refused.Code == api.TeamSSORequiredCode):
-		writeErrorReference(writer, http.StatusForbidden, requestID, refused.Code, api.PublicMessage(refused.Code), reference)
+		writeErrorReference(writer, http.StatusForbidden, requestID, refused.Code, FitText(refused.Error()), reference)
 		return true
 	case errors.As(err, &refused) && refused.Code == UpdateRequiredCode && safeText(refused.Message):
 		// A below-floor client: the daemon answered exec, ssh and probe with the generic 'peer stream unavailable' while

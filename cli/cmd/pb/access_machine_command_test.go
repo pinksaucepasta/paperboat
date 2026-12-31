@@ -385,3 +385,37 @@ func TestMachineServiceWaitNamesTheWaitWhenTheDaemonCallTimesOut(t *testing.T) {
 		t.Fatalf("err=%v, want the wait for the port named", err)
 	}
 }
+
+type fakeGrants struct {
+	code  string
+	asked int
+}
+
+func (f *fakeGrants) IssueNativePrivateGrant(context.Context, api.NativePrivateGrantRequest) (api.NativePrivateGrant, error) {
+	f.asked++
+	return api.NativePrivateGrant{}, &api.APIError{Status: 403, Code: f.code}
+}
+
+// A port that an access rule closes ends the command at once with who can change it; every other refusal waits as before.
+func TestAccessSaysAtOnceThatARuleBlocksThePort(t *testing.T) {
+	for _, test := range []struct {
+		code, want string
+		offered    []int32
+		asked      int
+	}{
+		{"port_blocked_by_owner", "An access rule blocks port 5432 on this machine; the machine's owner can change that.", nil, 1},
+		{"port_blocked_by_team", "An access rule blocks port 5432 on this machine; a team admin can change that.", nil, 1},
+		{"forbidden", "", nil, 1},
+		{"port_blocked_by_team", "", []int32{5432}, 0}, // offered already: nothing to ask
+	} {
+		grants := &fakeGrants{code: test.code}
+		locator := &fakeMachineLocator{answers: []func() (*daemonpb.MachineAddress, error){machineAnswer(test.offered...)}}
+		got := ""
+		if err := accessPortBlocked(t.Context(), locator, grants, "machine_target", 5432); err != nil {
+			got = err.Error()
+		}
+		if got != test.want || grants.asked != test.asked || locator.calls != 1 {
+			t.Errorf("%s: %q after %d questions and %d looks, want %q", test.code, got, grants.asked, locator.calls, test.want)
+		}
+	}
+}

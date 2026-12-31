@@ -268,6 +268,7 @@ func TestMachineServicePostgresAuthorityLifecycle(t *testing.T) {
 	}
 	snapshot.Generation++
 	snapshot.Services = []wire.Port{{Port: 5432, AddressFamily: "ipv4"}}
+	snapshot.UDPServices = nil // the browser port that allowed 22 ended when the team took the machine
 	announce()
 	shared, e := resolver.ResolveNativePrivate(ctx, request(other, 5432))
 	if e != nil || shared.AccountID != other || shared.UserID != other {

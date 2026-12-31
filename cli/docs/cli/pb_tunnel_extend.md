@@ -4,14 +4,14 @@ Move a tunnel's time limit to now plus --ttl
 
 ### Synopsis
 
-Move a tunnel's time limit to now plus --ttl, for example 24h. Use it when
-pb tunnel status says the tunnel expired; it serves again once the change applies.
+Move a tunnel's time limit to now plus --ttl, for example 24h. A tunnel that
+has ended cannot be extended: create a new one.
 
 A change returns once the request is accepted, and the tunnel may still be connecting. Pass
 --wait to wait (at most --timeout, default 2m, 1s to 10m) until it finishes, or check pb tunnel
 status.
 
-JSON output is supported with --json.
+Global options (--config, --json, --no-customization, --server, --workspace) apply to this command too; see pb(1).
 
 ```
 pb tunnel extend <tunnel> --ttl <time> [flags]
@@ -32,15 +32,6 @@ pb tunnel extend <tunnel> --ttl <time> [flags]
       --timeout duration   maximum time to wait for operation completion (default 2m0s)
       --ttl duration       how long the link stays up from now, such as 24h
       --wait               wait for the operation to reach a terminal state
-```
-
-### Options inherited from parent commands
-
-```
-      --config string      path to the CLI config file
-      --no-customization   ignore local shortcuts, command defaults, and TUI preferences
-      --server string      paperboat-server base URL override
-      --workspace string   resource workspace selector: personal or a team slug
 ```
 
 ### SEE ALSO

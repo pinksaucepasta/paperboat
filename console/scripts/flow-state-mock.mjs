@@ -98,7 +98,7 @@ const WS = [
 const cap = { configured: true, observed: true }
 const machine = (id, alias, platform) =>
   Object.assign(synth({ $ref: "Machine" }), {
-    phone: undefined,
+    app: undefined,
     reach: undefined, // your own computer: synth fills every optional field
     ownership: "personal",
     id,
@@ -112,6 +112,7 @@ const machine = (id, alias, platform) =>
     seat_state: "active",
     public_identity_key: "mock-key",
     can_manage: true,
+    can_maintain: true,
     shared: false,
     online: true,
     network_approved: true,
@@ -144,7 +145,7 @@ const phone = (id, alias, online) => ({
   online,
   state: online ? "online" : "offline",
   device_type: "phone",
-  phone: { signed_in_at: now(), waiting_files: 0, waiting_bytes: 0, waiting_on: [], waiting: [] },
+  app: { signed_in_at: now(), waiting_files: 0, waiting_bytes: 0, waiting_on: [], waiting: [] },
 })
 const PHONES = [phone("m-pixel", "Pixel 9", true), phone("m-spare", "Spare phone", false)]
 let enrollment = null
@@ -274,9 +275,14 @@ const server = http.createServer((req, res) => {
     }
     if (method === "POST" && path === "teams") return send(200, { data: { url: "https://example.test/checkout" } })
     if (method === "GET" && path === "teams") return send(200, { data: [] })
-    if (method === "GET" && path === "domains") return send(200, { data: { items: [] } })
+    if (method === "GET" && path === "domains")
+      return send(200, {
+        data: { items: [], total: 0, pagination: { total: 0, limit: 50, offset: 0, next_offset: null } },
+      })
     if (method === "GET" && path === "workspaces/personal/recipes")
-      return send(200, { data: { recipes: [recipeSeed()] } })
+      return send(200, {
+        data: { items: [recipeSeed()], total: 1, pagination: { limit: 50, offset: 0, total: 1, next_offset: null } },
+      })
     if ((m = path.match(/^workspaces\/[^/]+\/recipes\/([^/]+)$/)) && method === "GET")
       return send(200, { data: { recipe: { ...recipeSeed(), name: decodeURIComponent(m[1]) }, machines: [] } })
     if ((m = path.match(/^workspaces\/[^/]+\/tags$/)) && method === "GET")

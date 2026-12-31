@@ -113,7 +113,10 @@ func (c *vaultScopesControl) GetPasswordVault(context.Context) (api.PasswordVaul
 	return c.state, nil
 }
 
-func (c *vaultScopesControl) PutPasswordVault(_ context.Context, raw []byte) (api.PasswordVaultHead, error) {
+func (c *vaultScopesControl) VaultPasskeyKeys(context.Context) ([]environmente2ee.VaultPasskey, error) {
+	return nil, nil
+}
+func (c *vaultScopesControl) PutPasswordVault(_ context.Context, raw []byte, _ []environmente2ee.VaultPasskeyWrap) (api.PasswordVaultHead, error) {
 	local, err := c.store.LoadPasswordVault(c.issuer, c.account)
 	if err != nil {
 		return api.PasswordVaultHead{}, err

@@ -72,6 +72,20 @@ func Blocked(ip netip.Addr) (reason string, refused bool) {
 	return "", false
 }
 
+// pbAddresses are the addresses pb gives other machines and published services on each computer. The same one leads somewhere
+// else in another workspace, and through the computer's own access.
+var pbAddresses = netip.MustParsePrefix("127.100.0.0/16")
+
+// PB reports an address of pb's own block.
+func PB(ip netip.Addr) bool { return pbAddresses.Contains(ip.Unmap()) }
+
+// TunnelBlocked is Blocked for a tunnel's target, which may also be on the machine itself: loopback is allowed, but for pb's
+// addresses, which are not this machine.
+func TunnelBlocked(ip netip.Addr) bool {
+	_, refused := Blocked(ip)
+	return refused && !ip.Unmap().IsLoopback() || PB(ip)
+}
+
 // BlockedRange reports whether any address of p is one Blocked refuses, so a range holding one is never published.
 func BlockedRange(p netip.Prefix) bool {
 	if _, refused := Blocked(p.Addr()); refused {

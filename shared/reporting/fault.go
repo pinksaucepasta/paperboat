@@ -6,7 +6,7 @@ import (
 	"maps"
 	"net/http"
 	"os"
-	"path/filepath"
+	"path"
 	"reflect"
 	"runtime"
 	"strconv"
@@ -126,9 +126,12 @@ func (r *Reporter) FailStreak(ctx context.Context, key, definition string, err e
 }
 
 // ControlFailure is FailStreak for a failed control-plane request: one streak per call (its fixed API path or name),
-// which a success of the same call ends (ControlRecovered).
+// which a success of the same call ends (ControlRecovered). A failure the server answered (5xx, 429) is only observed: the
+// server reports it, and it must not come once more from every node.
 func (r *Reporter) ControlFailure(ctx context.Context, call, reference string, err error) {
-	r.observeFailure(WithSupportReference(ctx, reference), "control_request", err, true, "control_request/"+call)
+	status := Project(err, Options{}).HTTPStatus
+	answered := status == http.StatusTooManyRequests || status >= http.StatusInternalServerError
+	r.observeFailure(WithSupportReference(ctx, reference), "control_request", err, !answered, "control_request/"+call)
 }
 
 // ControlRecovered ends call's control request streak (RecoverStreak).
@@ -241,7 +244,7 @@ func (r *Reporter) observeFailure(ctx context.Context, definition string, err er
 	fault.SupportReference = reference
 	fault.CorrelationID = reference
 	if pc, file, line, ok := runtime.Caller(2); ok {
-		fault.SourceFile = safeSourceFile(filepath.Base(file))
+		fault.SourceFile = SafeSourceFile(file)
 		fault.SourceLine = line
 		if function := runtime.FuncForPC(pc); function != nil {
 			fault.SourceFunction = safeSourceFunction(function.Name())
@@ -268,12 +271,12 @@ func (r *Reporter) observeFailure(ctx context.Context, definition string, err er
 	} else {
 		writeLocalFault(fault)
 	}
+	r.captureFaultLine(fault)
 	if !r.beginSubmit() {
 		return fault
 	}
 	defer r.fence.End()
 	ctx = sentry.SetHubOnContext(ctx, r.hub)
-	r.captureFaultLog(ctx, fault)
 	if r.metrics && r.permit(&r.metricsSent, &r.droppedMetrics, maxDetailMetrics) {
 		meter := sentry.NewMeter(ctx)
 		meter.SetAttributes(attribute.String("component", r.component), attribute.String("operation", fault.Operation), attribute.String("outcome", fault.Outcome), attribute.String("code", fault.Code))
@@ -318,53 +321,21 @@ func (r *Reporter) observeFailure(ctx context.Context, definition string, err er
 	return fault
 }
 
-func (r *Reporter) captureFaultLog(ctx context.Context, fault Fault) {
-	if r == nil || !r.enabled || r.hub == nil || !r.logs || !r.permit(&r.logsSent, &r.droppedLogs, maxLogs) {
+// captureFaultLine sends the fault as the log line it is in the journal.
+func (r *Reporter) captureFaultLine(fault Fault) {
+	if !r.AdmitLine() {
 		return
 	}
-	ctx = sentry.SetHubOnContext(ctx, r.hub)
-	logger := sentry.NewLogger(ctx)
-	entry := logger.Error()
-	if fault.Severity == "info" {
-		entry = logger.Info()
-	}
-	attrs := []attribute.Builder{
-		attribute.String("component", fault.Component), attribute.String("operation", fault.Operation),
-		attribute.String("stage", fault.Stage), attribute.String("name", fault.Name),
-		attribute.String("outcome", fault.Outcome), attribute.String("code", fault.Code),
-		attribute.String("cause", fault.Cause), attribute.String("error_type", fault.ErrorType),
-		attribute.String("support_reference", fault.SupportReference), attribute.String("correlation_id", fault.CorrelationID),
-		attribute.String("error_chain", strings.Join(fault.ErrorChain, ",")),
+	line := Line{At: fault.At, Level: "error", Message: "paperboat service failure", Reference: fault.SupportReference, Fields: map[string]string{
+		"operation": fault.Operation, "stage": fault.Stage, "code": fault.Code, "cause": fault.Cause, "error_type": fault.ErrorType, "outcome": fault.Outcome,
+	}}
+	if fault.Severity == "warning" || fault.Severity == "info" {
+		line.Level = strings.TrimSuffix(fault.Severity, "ing")
 	}
 	if fault.ErrorMessage != "" {
-		attrs = append(attrs, attribute.String("error_message", fault.ErrorMessage))
+		line.Fields["error"] = fault.ErrorMessage
 	}
-	if fault.Errno > 0 {
-		attrs = append(attrs, attribute.String("errno", strconv.Itoa(fault.Errno)))
-	}
-	if fault.HTTPStatus >= http.StatusBadRequest && fault.HTTPStatus <= 599 {
-		attrs = append(attrs, attribute.String("http_status", strconv.Itoa(fault.HTTPStatus)))
-	}
-	if fault.SourceFile != "" {
-		attrs = append(attrs, attribute.String("source_file", fault.SourceFile))
-	}
-	if fault.SourceFunction != "" {
-		attrs = append(attrs, attribute.String("source_function", fault.SourceFunction))
-	}
-	if fault.SourceLine > 0 {
-		attrs = append(attrs, attribute.String("source_line", strconv.Itoa(fault.SourceLine)))
-	}
-	if fault.Path != "" {
-		attrs = append(attrs, attribute.String("path", fault.Path))
-	}
-	if fault.Responder != "" || fault.ResponseBody != "" {
-		attrs = append(attrs, attribute.String("responder", fault.Responder), attribute.String("response_body", fault.ResponseBody))
-	}
-	logger.SetAttributes(attrs...)
-	if fault.Severity == "warning" {
-		entry = logger.Warn()
-	}
-	entry.Emit("paperboat.operation")
+	r.CaptureLine(line)
 }
 
 func projectFault(component string, definition Definition, reference string, err error) Fault {
@@ -467,6 +438,11 @@ func failureName(component, stage string) string {
 
 func validCause(cause string) bool { return causes[cause] }
 
+// ValidService is whether the words are among those a relay or an edge uses for a failure.
+func ValidService(operation, stage, code, cause string) bool {
+	return operations[operation] && validStage(stage) && codes[code] && validCause(cause)
+}
+
 func validErrorType(value string) bool {
 	if value == "" || len(value) > 64 {
 		return false
@@ -525,16 +501,86 @@ func validSourceFunction(value string) bool {
 	return value != "" && len(value) <= 64 && safeSourceFunction(value) == value
 }
 
-func safeSourceFile(value string) string {
-	if value == "" || len(value) > 128 || value != filepath.Base(value) {
+const (
+	repoModulePrefix = "github.com/pinksaucepasta/paperboat/"
+	maxSourceFile    = 128
+)
+
+// SafeSourceFile keeps a -trimpath source path without exposing a local machine path.
+// Paths in this repository lose the module prefix ("server/internal/httpapi/errors.go"); other
+// relative module paths are kept (with any @version suffix dropped). An absolute path, a path
+// with traversal ("..") or empty/dot segments, a path longer than maxSourceFile, or anything
+// outside safe characters falls back to the sanitized base name.
+func SafeSourceFile(value string) string {
+	if value == "" {
 		return ""
 	}
-	for _, r := range value {
-		if !(r >= 'a' && r <= 'z' || r >= 'A' && r <= 'Z' || r >= '0' && r <= '9' || r == '_' || r == '-' || r == '.') {
-			return ""
+	value = strings.ReplaceAll(value, "\\", "/")
+	if strings.HasPrefix(value, "/") || hasDrivePrefix(value) {
+		return safeFileBase(value)
+	}
+	value = strings.TrimPrefix(value, repoModulePrefix)
+	segments := strings.Split(value, "/")
+	clean := make([]string, 0, len(segments))
+	for _, seg := range segments {
+		if at := strings.IndexByte(seg, '@'); at >= 0 {
+			seg = seg[:at]
+		}
+		if seg == "" || seg == "." || seg == ".." || strings.Contains(seg, "..") || !safeSourceSegment(seg) {
+			return safeFileBase(value)
+		}
+		clean = append(clean, seg)
+	}
+	out := strings.Join(clean, "/")
+	if len(out) > maxSourceFile {
+		return safeFileBase(value)
+	}
+	return out
+}
+
+// ValidSourceFile reports whether value is non-empty, canonical and accepted by SafeSourceFile.
+func ValidSourceFile(value string) bool {
+	return value != "" && SafeSourceFile(value) == value
+}
+
+func hasDrivePrefix(value string) bool {
+	return len(value) >= 2 && (value[0] >= 'a' && value[0] <= 'z' || value[0] >= 'A' && value[0] <= 'Z') && value[1] == ':'
+}
+
+func isSourceFileChar(r rune) bool {
+	return r >= 'a' && r <= 'z' || r >= 'A' && r <= 'Z' || r >= '0' && r <= '9' || r == '_' || r == '-' || r == '.'
+}
+
+func safeSourceSegment(seg string) bool {
+	for _, r := range seg {
+		if !isSourceFileChar(r) {
+			return false
 		}
 	}
-	return value
+	return true
+}
+
+func safeFileBase(value string) string {
+	if hasDrivePrefix(value) {
+		value = value[2:]
+	}
+	if strings.HasSuffix(value, "/") {
+		return ""
+	}
+	base := path.Base(value)
+	if base == "" || base == "." || base == ".." || base == "/" || strings.Contains(base, "..") {
+		return ""
+	}
+	var out strings.Builder
+	for _, r := range base {
+		if isSourceFileChar(r) {
+			out.WriteRune(r)
+		}
+		if out.Len() >= maxSourceFile {
+			break
+		}
+	}
+	return out.String()
 }
 
 func addFaultTags(tags map[string]string, fault Fault) {

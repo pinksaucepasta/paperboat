@@ -1,5 +1,6 @@
 "use client"
 
+import { useCount } from "@/lib/last-count"
 import { HoverTip } from "@/components/hover-tip"
 import { HardDrivesIcon, PencilSimpleIcon, PlusIcon } from "@phosphor-icons/react"
 import { useRouter } from "next/navigation"
@@ -9,7 +10,7 @@ import { serverState } from "@/lib/selfhost"
 import { useNow } from "@/lib/use-now"
 import { useShellState } from "@/lib/use-shell-state"
 import { RemoveRegionAction, RenameRegionDialog } from "@/components/network/region-dialogs"
-import { NodeShare } from "@/components/network/node-sharing"
+import { NodeShare, UseSharedNode } from "@/components/network/node-sharing"
 import { RemovedServerDialog, RemoveServer, useSelfhost } from "@/components/network/selfhost"
 import { ServerTable } from "@/components/network/server-table"
 import { AddServerDialog } from "@/components/selfhost/add-dialog"
@@ -21,8 +22,10 @@ import { DangerRow, DangerZone, SectionHeading } from "@/components/section"
 import { Button } from "@/components/button"
 import { Empty, EmptyContent, EmptyDescription, EmptyHeader, EmptyMedia, EmptyTitle } from "@/components/ui/empty"
 import { Sheet, SheetContent } from "@/components/sheet"
-import { Skeleton } from "@/components/ui/skeleton"
 import { PageMain, PageTitle } from "@/components/page-main"
+import { KeptWidth } from "@/components/kept"
+import { TextSkeleton } from "@/components/skeletons"
+import { Skeleton } from "@/components/ui/skeleton"
 
 /** One of your own regions: its servers, a way to add one, Rename and Remove. A row opens the server. */
 export function RegionPage({ id }: { id?: string }) {
@@ -32,7 +35,9 @@ export function RegionPage({ id }: { id?: string }) {
   const manage = managesWorkspace(workspace)
   const source = useSelfhost(workspace)
   const now = useNow()
-  const [dialog, setDialog] = useShellState<"rename" | "remove" | "add" | undefined>("network/region-page.tsx:dialog")
+  const [dialog, setDialog] = useShellState<"rename" | "remove" | "add" | "code" | undefined>(
+    "network/region-page.tsx:dialog",
+  )
   const [open, setOpen] = useShellState("network/region-page.tsx:server", "")
   const [removed, setRemoved] = useShellState("network/region-page.tsx:removed", "")
   const enabled = Boolean(workspace) && id !== undefined
@@ -45,6 +50,7 @@ export function RegionPage({ id }: { id?: string }) {
     regions.data?.find((item) => item.id === id) ??
     (id && servers.length ? { id, name: id, node_prefix: id, machines: servers.length, ready: 0 } : undefined)
   const loading = regions.isPending || all.isPending
+  const none = useCount("none", loading ? undefined : Number(servers.length === 0)) === 1
   const state = region && regionState(region)
   const add = manage && (
     <Button size="lg" onClick={() => setDialog("add")}>
@@ -57,7 +63,7 @@ export function RegionPage({ id }: { id?: string }) {
     <>
       <PageHeader>
         <CrumbLink href="/network/regions">Regions</CrumbLink>
-        {region ? <Crumb>{region.name}</Crumb> : <Skeleton className="my-0.5 h-4 w-24" />}
+        {region ? <Crumb>{region.name}</Crumb> : <TextSkeleton className="w-24" />}
       </PageHeader>
       <PageMain className="flex flex-col gap-10">
         {regions.isError && <LoadError what="this region" error={regions.error} retry={() => regions.refetch()} />}
@@ -67,20 +73,39 @@ export function RegionPage({ id }: { id?: string }) {
         {(region || loading) && (
           <div className="flex min-w-0 flex-col gap-1" data-region={id}>
             <div className="flex min-w-0 items-center gap-1">
-              <PageTitle>{region ? region.name : <Skeleton className="my-1 h-6 w-40" />}</PageTitle>
-              {state && (
-                <span data-region-status={regionStateLabel[state]}>
-                  <HoverTip
-                    label={regionStateLabel[state]}
-                    content={<StatusDot online={state === "ready"} warn={state === "degraded"} />}
-                  />
-                </span>
-              )}
-              {region && manage && (
+              <PageTitle
+                capitals
+                dot={
+                  loading && !region ? (
+                    <Skeleton className="size-2 rounded-full" />
+                  ) : (
+                    state && (
+                      <span data-region-status={regionStateLabel[state]}>
+                        <HoverTip
+                          label={regionStateLabel[state]}
+                          content={<StatusDot online={state === "ready"} warn={state === "degraded"} />}
+                        />
+                      </span>
+                    )
+                  )
+                }
+              >
+                {region ? (
+                  <KeptWidth name="title">
+                    <span title={region.name}>{region.name}</span>
+                  </KeptWidth>
+                ) : (
+                  <span className="flex h-[1lh] items-center">
+                    <KeptWidth name="title" className="h-[0.8em] w-40" />
+                  </span>
+                )}
+              </PageTitle>
+              {manage && (
                 <Button
                   variant="ghost"
                   size="icon-lg"
                   aria-label="Rename region"
+                  disabled={!region}
                   className="text-muted-foreground hover:text-foreground"
                   onClick={() => setDialog("rename")}
                 >
@@ -89,13 +114,17 @@ export function RegionPage({ id }: { id?: string }) {
               )}
             </div>
             <div className="flex items-center gap-2 text-sm text-muted-foreground">
-              {state ? <span className="font-mono text-xs">{id}</span> : <Skeleton className="my-0.5 h-4 w-32" />}
+              {state ? (
+                <span className="font-mono text-xs">{id}</span>
+              ) : (
+                <TextSkeleton line="text-xs" className="w-32" />
+              )}
             </div>
           </div>
         )}
         {(region || loading) && (
           <section className="flex flex-col gap-3">
-            <SectionHeading title="Nodes" action={(loading || servers.length > 0) && add} />
+            <SectionHeading title="Nodes" action={!none && add} />
             {all.isError && !all.data ? (
               <LoadError
                 what="your nodes"
@@ -103,7 +132,7 @@ export function RegionPage({ id }: { id?: string }) {
                 retry={() => all.refetch()}
                 instead={<ServerTable servers={[]} loading />}
               />
-            ) : loading || servers.length > 0 ? (
+            ) : !none ? (
               <ServerTable servers={servers} loading={loading} onOpen={(server) => setOpen(server.server_id)} />
             ) : (
               <Empty className="rounded-none border-y border-solid border-divider py-12">
@@ -166,7 +195,16 @@ export function RegionPage({ id }: { id?: string }) {
         <RenameRegionDialog scope={scope} region={region} onClose={() => setDialog(undefined)} />
       )}
       {region && workspace && all.data && dialog === "add" && (
-        <AddServerDialog source={source} region={region} servers={all.data} onClose={() => setDialog(undefined)} />
+        <AddServerDialog
+          source={source}
+          region={region}
+          servers={all.data}
+          onCode={() => setDialog("code")}
+          onClose={() => setDialog(undefined)}
+        />
+      )}
+      {region && all.data && dialog === "code" && (
+        <UseSharedNode scope={scope} region={region} servers={all.data} close={() => setDialog(undefined)} />
       )}
       {region && dialog === "remove" && (
         <RemoveRegionAction

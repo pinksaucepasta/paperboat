@@ -41,7 +41,7 @@ func knownMachine(status localapi.MachineStatus) api.UserMachine {
 		ID: status.ID, EnvironmentID: status.EnvironmentID, WorkspaceRoot: status.WorkspaceRoot, Alias: status.Alias,
 		Ownership: status.Ownership, OwnerAccount: status.OwnerAccount, OwnerTeamID: status.OwnerTeamID, Tags: status.Tags,
 		Platform: status.Platform, State: status.State, Online: status.RuntimeState == "ready",
-		Permissions: status.Permissions, CanManage: status.CanManage, InstallationGeneration: int64(status.Generation),
+		Permissions: status.Permissions, CanManage: status.CanManage, CanMaintain: status.CanMaintain, InstallationGeneration: int64(status.Generation),
 		SSHUser: status.SSHUser, SSHPort: status.SSHPort, SSHHostKeys: status.SSHHostKeys,
 	}
 	machine.Availability.DesiredMode = status.AvailabilityMode

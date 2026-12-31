@@ -4,6 +4,7 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
+	"github.com/pinksaucepasta/paperboat/shared/paging"
 	"slices"
 	"strconv"
 	"strings"
@@ -26,10 +27,15 @@ func (s *Service) ExplainPolicy(ctx context.Context, account, ws string, r Polic
 		if err != nil {
 			return err
 		}
-		inv, err := policyInventoryTx(ctx, tx, sc.w)
+		var drafts []string
+		if r.Policy != nil {
+			drafts = append(drafts, *r.Policy)
+		}
+		inv, err := policyInventoryTx(ctx, tx, sc.w, drafts...)
 		if err != nil {
 			return err
 		}
+		inv.KeepsGroups = r.Policy == nil // the saved file goes on when a group of the provider is gone
 		if r.Src == "" && r.Dst == "" && r.Recipe == "" {
 			r.Src = userLabel(inv, account) // no question at all: what may I do
 		}
@@ -106,7 +112,8 @@ func (s *Service) ExplainPolicy(ctx context.Context, account, ws string, r Polic
 			}
 			if g, err := guardrailTx(ctx, tx, sc); err != nil {
 				return err
-			} else if g != "" && d.Reason != "owner" {
+			} else if g != "" && d.Reason != "owner" && (g != "team_not_entitled" || d.Reason != "admin") {
+				// "admin" is looking after the team's machines, which needs no plan (machine_management_allowed).
 				d.Allowed, d.Guardrail = false, g
 			}
 			if d.Allowed && sc.w.TeamID != "" {
@@ -145,7 +152,7 @@ func (s *Service) ExplainPolicy(ctx context.Context, account, ws string, r Polic
 			}
 			for _, list := range [][]policy.Access{out.WhatCan, out.WhoCan} {
 				for i := range list {
-					list[i].Rules = nil
+					list[i].Rules, list[i].Except = nil, nil // a member is not told of what they cannot reach
 				}
 			}
 		}
@@ -182,8 +189,8 @@ func guardrailTx(ctx context.Context, tx *db.Tx, sc policyScope) (string, error)
 	return "", nil
 }
 
-func (s *Service) PolicyVersions(ctx context.Context, account, ws string, limit int, cursor string) (Page[PolicyVersion], error) {
-	out := Page[PolicyVersion]{Items: []PolicyVersion{}}
+func (s *Service) PolicyVersions(ctx context.Context, account, ws string, limit int, cursor string) (paging.Page[PolicyVersion], error) {
+	out := paging.New[PolicyVersion](nil)
 	limit, err := pageLimit(limit)
 	if err != nil {
 		return out, err
@@ -200,7 +207,7 @@ func (s *Service) PolicyVersions(ctx context.Context, account, ws string, limit 
 	}
 	err = s.db.InTx(ctx, func(ctx context.Context, tx *db.Tx) error {
 		// A replayed transaction (40001) starts from the state before the first attempt.
-		out = Page[PolicyVersion]{Items: []PolicyVersion{}}
+		out = paging.New[PolicyVersion](nil)
 		sc, err := scopeTx(ctx, tx, account, ws)
 		if err != nil {
 			return err
@@ -237,7 +244,7 @@ FROM workspace_policy_versions WHERE policy_id=$1 AND ($2::bigint = 0 OR version
 		return rows.Err()
 	})
 	if err != nil {
-		return Page[PolicyVersion]{Items: []PolicyVersion{}}, err
+		return paging.New[PolicyVersion](nil), err
 	}
 	if len(out.Items) > limit {
 		out.Items = out.Items[:limit]

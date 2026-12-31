@@ -4,6 +4,8 @@ import (
 	"context"
 	"net/http"
 	"time"
+
+	wire "github.com/pinksaucepasta/paperboat/shared/machineservices"
 )
 
 type MachineServicePort struct {
@@ -45,11 +47,23 @@ type MachineServicesMachine struct {
 	// PortNames name listed ports as <name>.<alias>.<domain>; TopLevelNames as <name>.<domain>.
 	PortNames     []PortName `json:"port_names"`
 	TopLevelNames []PortName `json:"top_level_names"`
-	FrontDesk     FrontDesk  `json:"front_desk"`
+	// FrontDesks are the ones set on the machine, one per workspace.
+	FrontDesks []wire.WorkspaceFrontDesk `json:"front_desks"`
 	// LANServices are the machine's published LAN services the viewer may reach (CONTRACT §2), and ExitNode
 	// whether the machine offers itself as an exit node the viewer may use.
 	LANServices []LANService `json:"lan_services"`
 	ExitNode    bool         `json:"exit_node"`
+	// ExitWorkspaces are the workspaces where it does, "personal" or a team.
+	ExitWorkspaces []string `json:"exit_workspaces"`
 	// BlockedServices names the ones an access rule keeps the viewer from.
-	BlockedServices []string `json:"blocked_services"`
+	BlockedServices []BlockedService `json:"blocked_services"`
+}
+
+// FrontDesk is where a name on the machine that no service has goes, in the one workspace the listing was narrowed to
+// (lanroute.InWorkspace).
+func (m MachineServicesMachine) FrontDesk() FrontDesk {
+	if len(m.FrontDesks) == 0 {
+		return wire.DefaultFrontDesk
+	}
+	return m.FrontDesks[0].FrontDesk
 }

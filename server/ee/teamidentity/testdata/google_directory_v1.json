@@ -1,0 +1,423 @@
+{
+ "parameters": {
+  "fields": {
+   "type": "string"
+  }
+ },
+ "resources": {
+  "groups": {
+   "methods": {
+    "list": {
+     "httpMethod": "GET",
+     "parameters": {
+      "customer": {
+       "type": "string"
+      },
+      "domain": {
+       "type": "string"
+      },
+      "maxResults": {
+       "type": "integer"
+      },
+      "orderBy": {
+       "type": "string"
+      },
+      "pageToken": {
+       "type": "string"
+      },
+      "query": {
+       "type": "string"
+      },
+      "sortOrder": {
+       "type": "string"
+      },
+      "userKey": {
+       "type": "string"
+      }
+     },
+     "path": "admin/directory/v1/groups",
+     "response": {
+      "$ref": "Groups"
+     },
+     "scopes": [
+      "https://www.googleapis.com/auth/admin.directory.group",
+      "https://www.googleapis.com/auth/admin.directory.group.readonly"
+     ]
+    }
+   }
+  },
+  "members": {
+   "methods": {
+    "list": {
+     "httpMethod": "GET",
+     "parameters": {
+      "groupKey": {
+       "type": "string"
+      },
+      "includeDerivedMembership": {
+       "type": "boolean"
+      },
+      "maxResults": {
+       "type": "integer"
+      },
+      "pageToken": {
+       "type": "string"
+      },
+      "roles": {
+       "type": "string"
+      }
+     },
+     "path": "admin/directory/v1/groups/{groupKey}/members",
+     "response": {
+      "$ref": "Members"
+     },
+     "scopes": [
+      "https://www.googleapis.com/auth/admin.directory.group",
+      "https://www.googleapis.com/auth/admin.directory.group.member",
+      "https://www.googleapis.com/auth/admin.directory.group.member.readonly",
+      "https://www.googleapis.com/auth/admin.directory.group.readonly"
+     ]
+    }
+   }
+  },
+  "users": {
+   "methods": {
+    "list": {
+     "httpMethod": "GET",
+     "parameters": {
+      "customFieldMask": {
+       "type": "string"
+      },
+      "customer": {
+       "type": "string"
+      },
+      "domain": {
+       "type": "string"
+      },
+      "event": {
+       "type": "string"
+      },
+      "maxResults": {
+       "maximum": "500",
+       "type": "integer"
+      },
+      "orderBy": {
+       "type": "string"
+      },
+      "pageToken": {
+       "type": "string"
+      },
+      "projection": {
+       "type": "string"
+      },
+      "query": {
+       "type": "string"
+      },
+      "showDeleted": {
+       "type": "string"
+      },
+      "sortOrder": {
+       "type": "string"
+      },
+      "viewType": {
+       "type": "string"
+      }
+     },
+     "path": "admin/directory/v1/users",
+     "response": {
+      "$ref": "Users"
+     },
+     "scopes": [
+      "https://www.googleapis.com/auth/admin.directory.user",
+      "https://www.googleapis.com/auth/admin.directory.user.readonly",
+      "https://www.googleapis.com/auth/cloud-platform"
+     ]
+    }
+   }
+  }
+ },
+ "schemas": {
+  "Group": {
+   "properties": {
+    "adminCreated": {
+     "type": "boolean"
+    },
+    "aliases": {
+     "type": "array"
+    },
+    "description": {
+     "type": "string"
+    },
+    "directMembersCount": {
+     "type": "string"
+    },
+    "email": {
+     "type": "string"
+    },
+    "etag": {
+     "type": "string"
+    },
+    "externalIds": {
+     "items": {
+      "$ref": "ExternalId"
+     },
+     "type": "array"
+    },
+    "id": {
+     "type": "string"
+    },
+    "kind": {
+     "type": "string"
+    },
+    "name": {
+     "type": "string"
+    },
+    "nonEditableAliases": {
+     "type": "array"
+    }
+   }
+  },
+  "Groups": {
+   "properties": {
+    "etag": {
+     "type": "string"
+    },
+    "groups": {
+     "items": {
+      "$ref": "Group"
+     },
+     "type": "array"
+    },
+    "kind": {
+     "type": "string"
+    },
+    "nextPageToken": {
+     "type": "string"
+    }
+   }
+  },
+  "Member": {
+   "properties": {
+    "delivery_settings": {
+     "type": "string"
+    },
+    "email": {
+     "type": "string"
+    },
+    "etag": {
+     "type": "string"
+    },
+    "id": {
+     "type": "string"
+    },
+    "kind": {
+     "type": "string"
+    },
+    "role": {
+     "type": "string"
+    },
+    "status": {
+     "type": "string"
+    },
+    "type": {
+     "type": "string"
+    }
+   }
+  },
+  "Members": {
+   "properties": {
+    "etag": {
+     "type": "string"
+    },
+    "kind": {
+     "type": "string"
+    },
+    "members": {
+     "items": {
+      "$ref": "Member"
+     },
+     "type": "array"
+    },
+    "nextPageToken": {
+     "type": "string"
+    }
+   }
+  },
+  "User": {
+   "properties": {
+    "addresses": {
+     "type": "any"
+    },
+    "agreedToTerms": {
+     "type": "boolean"
+    },
+    "aliases": {
+     "type": "array"
+    },
+    "archivalTime": {
+     "type": "string"
+    },
+    "archived": {
+     "type": "boolean"
+    },
+    "changePasswordAtNextLogin": {
+     "type": "boolean"
+    },
+    "creationTime": {
+     "type": "string"
+    },
+    "customSchemas": {
+     "type": "object"
+    },
+    "customerId": {
+     "type": "string"
+    },
+    "deletionTime": {
+     "type": "string"
+    },
+    "emails": {
+     "type": "any"
+    },
+    "etag": {
+     "type": "string"
+    },
+    "externalIds": {
+     "type": "any"
+    },
+    "gender": {
+     "type": "any"
+    },
+    "guestAccountInfo": {
+     "$ref": "GuestAccountInfo"
+    },
+    "hashFunction": {
+     "type": "string"
+    },
+    "id": {
+     "type": "string"
+    },
+    "ims": {
+     "type": "any"
+    },
+    "includeInGlobalAddressList": {
+     "type": "boolean"
+    },
+    "ipWhitelisted": {
+     "type": "boolean"
+    },
+    "isAdmin": {
+     "type": "boolean"
+    },
+    "isDelegatedAdmin": {
+     "type": "boolean"
+    },
+    "isEnforcedIn2Sv": {
+     "type": "boolean"
+    },
+    "isEnrolledIn2Sv": {
+     "type": "boolean"
+    },
+    "isGuestUser": {
+     "type": "boolean"
+    },
+    "isMailboxSetup": {
+     "type": "boolean"
+    },
+    "keywords": {
+     "type": "any"
+    },
+    "kind": {
+     "type": "string"
+    },
+    "languages": {
+     "type": "any"
+    },
+    "lastLoginTime": {
+     "type": "string"
+    },
+    "locations": {
+     "type": "any"
+    },
+    "name": {
+     "$ref": "UserName"
+    },
+    "nonEditableAliases": {
+     "type": "array"
+    },
+    "notes": {
+     "type": "any"
+    },
+    "orgUnitPath": {
+     "type": "string"
+    },
+    "organizations": {
+     "type": "any"
+    },
+    "password": {
+     "type": "string"
+    },
+    "phones": {
+     "type": "any"
+    },
+    "posixAccounts": {
+     "type": "any"
+    },
+    "primaryEmail": {
+     "type": "string"
+    },
+    "recoveryEmail": {
+     "type": "string"
+    },
+    "recoveryPhone": {
+     "type": "string"
+    },
+    "relations": {
+     "type": "any"
+    },
+    "sshPublicKeys": {
+     "type": "any"
+    },
+    "suspended": {
+     "type": "boolean"
+    },
+    "suspensionReason": {
+     "type": "string"
+    },
+    "suspensionTime": {
+     "type": "string"
+    },
+    "thumbnailPhotoEtag": {
+     "type": "string"
+    },
+    "thumbnailPhotoUrl": {
+     "type": "string"
+    },
+    "websites": {
+     "type": "any"
+    }
+   }
+  },
+  "Users": {
+   "properties": {
+    "etag": {
+     "type": "string"
+    },
+    "kind": {
+     "type": "string"
+    },
+    "nextPageToken": {
+     "type": "string"
+    },
+    "trigger_event": {
+     "type": "string"
+    },
+    "users": {
+     "items": {
+      "$ref": "User"
+     },
+     "type": "array"
+    }
+   }
+  }
+ }
+}

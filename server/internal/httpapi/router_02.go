@@ -451,7 +451,6 @@ var signInRoutes = map[string]bool{
 	"POST /v1/auth/device/cancel":      true,
 	"POST /v1/auth/api-token-sessions": true,
 	"POST /v1/operator/login":          true,
-	"POST /v1/operator/email":          true,
 	"POST /v1/operator/setup":          true,
 	// Second-factor codes are guessable at six digits, so they are limited like passwords.
 	"POST /v1/operator/mfa/verify":          true,
@@ -471,12 +470,24 @@ var signInRoutes = map[string]bool{
 	"POST /v1/auth/second-factor/setup/confirm":  true,
 	"POST /v1/auth/second-factor/recovery-codes": true,
 	"POST /v1/auth/second-factor/turn-off":       true,
+	"POST /v1/auth/passkeys/sign-in":             true,
+	"POST /v1/auth/passkeys/start":               true,
+	"POST /v1/operator/passkeys/sign-in":         true,
+	"POST /v1/operator/passkeys/start":           true,
 	"POST /oauth2/register":                      true,
 	"GET /oauth2/authorize":                      true,
 	"POST /oauth2/token":                         true,
 	"POST /oauth2/revoke":                        true,
+	// Each try asks GitHub whose the pasted token is.
+	"POST /v1/github/accounts": true,
 	// Each join with a good token makes this server dial an address.
 	"POST /v1/selfhost/join": true, "POST /v1/selfhost/installation/join": true, "POST /v1/selfhost/installation/node": true, "POST /v1/selfhost/installation/pages": true,
+}
+
+// pageLimitedRoutes are asked when a sign-in page opens. They prove nothing, so they count apart from the tries.
+var pageLimitedRoutes = map[string]bool{
+	"POST /v1/auth/passkeys/sign-in/start":     true,
+	"POST /v1/operator/passkeys/sign-in/start": true,
 }
 
 // failureLimitedRoutes exchange a secret (enrollment token, pairing verifier, join code) before
@@ -503,6 +514,13 @@ var secretProvenRefusals = map[string]bool{
 	"user_machine_pairing_expired":  true,
 	"enrollment_token_used":         true,
 	"enrollment_token_expired":      true,
+}
+
+// signInLimited covers the routes above, the providers', a team's company sign-in and setup link, and a team's pasted GitHub token, whose path carries the team's id.
+func signInLimited(r *http.Request) bool {
+	team, ok := strings.CutPrefix(r.URL.Path, "/v1/teams/")
+	return signInRoutes[r.Method+" "+r.URL.Path] || strings.HasPrefix(r.URL.Path, "/v1/auth/providers/") || strings.HasPrefix(r.URL.Path, "/v1/auth/teams/") || r.Method != http.MethodGet && strings.HasPrefix(r.URL.Path, "/v1/setup-link") ||
+		ok && r.Method == http.MethodPost && strings.HasSuffix(team, "/config-repositories")
 }
 
 type refusalCodeKey struct{}
@@ -534,8 +552,13 @@ func signInLimitWith(limiter *ratelimit.Limiter, renewals *renewalRefusals, next
 				writeRateLimited(w, r, wait)
 				return
 			}
-		} else if signInRoutes[r.Method+" "+r.URL.Path] || strings.HasPrefix(r.URL.Path, "/v1/auth/providers/") {
+		} else if signInLimited(r) {
 			if ok, wait := limiter.Allow("sign-in:" + limitedAddress(r)); !ok {
+				writeRateLimited(w, r, wait)
+				return
+			}
+		} else if pageLimitedRoutes[r.Method+" "+r.URL.Path] {
+			if ok, wait := limiter.Allow("sign-in-page:" + limitedAddress(r)); !ok {
 				writeRateLimited(w, r, wait)
 				return
 			}

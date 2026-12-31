@@ -929,15 +929,16 @@ CLI, and a test asserts the README table equals the code. Policy subjects (maint
 and `role:auditor` are added next to `role:owner`, `role:admin`, `role:member`; `role:member` stays
 "every active member", so a billing admin or auditor uses machines only when a rule allows it.
 
-#### SSO (SAML and OIDC through WorkOS)
+#### Company sign-in (OpenID Connect by our own server, SAML through WorkOS; user decision 2026-12-31)
 
-- **Organization.** Each team that starts SSO setup gets one WorkOS Organization (created by the
-  server, id stored on the team; deleted when the team is deleted). Nothing exists for teams that
-  never use SSO.
-- **Self-serve setup.** Owners/admins click Set up SSO (or `pb team sso setup`): the server asks
-  WorkOS for an Admin Portal link (`intent` = `domain_verification`, `sso` or `dsync`, return URL
-  = the console team Security page) and the console opens it. The customer's IT admin verifies
-  the domain with a DNS TXT record and connects the IdP there.
+- **OpenID Connect** is run by our server (`internal/oidclogin`, shared with a self-hosted server's sign-in) and opens the
+  team, as at GitHub: a domain proved by our DNS TXT record, the provider's client, a test sign-in, then the team's link
+  `/login/team/<team>`. Issuer and subject are the person; the address links only when the provider confirms it and the
+  team proved its domain. Private accounts connect only with the team's setting (default off).
+- **SAML** (paid add-on) stays at WorkOS: one Organization per team that sets it up (id stored on the team, deleted with
+  the team), set up in the Admin Portal. The team's link sends its people to that organization's sign-in.
+- **API tokens and AI agents** are approved once by their person right after a company sign-in and keep that (GitHub's
+  model for tokens of an organization); see F19-04.
 - **State** comes from the WorkOS Events API (`organization_domain.*`, `connection.*`,
   `dsync.*`), read by one server worker with a stored cursor every few seconds (config), events
   applied idempotently by event id; a full reconcile on activation and daily. No webhook to
@@ -957,7 +958,7 @@ and `role:auditor` are added next to `role:owner`, `role:admin`, `role:member`; 
   is verified. Turning it on first shows who would lose access (members without a recent SSO
   sign-in or outside the verified domains), like F18's access review, and is confirmed by digest.
 - While on, a member reaches the team (console, API, CLI, API tokens, new connections) only if
-  `sso_verified_at` is within the team's **SSO session length** (setting, default 7 days, 1–30,
+  `sso_verified_at` is within the team's **SSO session length** (setting, default 24 hours, up to 30 days,
   limits in config). It is a guardrail in maintainer's `decide()` step 1 and in the team reads, with
   the typed error `team_sso_required` and the sign-in URL; the CLI prints "Sign in through your
   company's SSO: pb login". Once the sign-in runs out, open connections end at
@@ -1047,8 +1048,8 @@ link (and open it where a browser is available). Streaming and billing stay in t
 
 #### Decisions (user, 2026-10-23)
 
-1. SSO and directory sync are available to Team workspaces with at least 10 seats (config
-   value; WorkOS bills per connection). Smaller teams see "available from 10 seats".
+1. Company sign-in with OpenID Connect and directory sync are part of the Team plan at any size; SAML is a
+   $125/month add-on (user decision 2026-12-31; before that: from 10 seats, then paid add-ons).
 2. Audit retention Free 30, Pro 90, Team 365 days (config); export and streaming Team only.
 3. Pay by invoice through Stripe only, set per customer in the Stripe dashboard; no feature of
    ours (revised 2026-10-23, see Billing).
@@ -1064,18 +1065,18 @@ destinations of one kind, custom roles, SSO for personal workspaces, mandatory M
 IdP's job), SAML-only Paperboat accounts without email.
 
 - F19-01: Roles billing and auditor with the permission matrix in one place; every team endpoint and SQL role check uses it; `role:billing`/`role:auditor` policy subjects; change role in API, CLI and console.
-- F19-02: SSO setup: team ↔ WorkOS organization, Admin Portal links for domain verification, SSO and directory sync (owners/admins only); domain, connection and directory state follow WorkOS events.
+- F19-02: Company sign-in setup (owners/admins only): with OpenID Connect by our own server a domain proved by DNS TXT, step-by-step pages per provider and a test sign-in that must succeed first; with SAML (paid add-on) Admin Portal links, whose state follows WorkOS events.
 - F19-03: SSO sign-in: a verified-domain email signs in through the team's IdP (SP- and IdP-initiated, console and `pb login`); the SSO verification is recorded per team member; JIT provisioning when enabled.
-- F19-04: Require SSO: review of who loses access before turning on; without a recent SSO sign-in the team is refused with `team_sso_required` everywhere (console, API, CLI, API tokens, new connections), and open connections end at their next check (browser and private access about 10 s, native at most 25 min); invitations limited to verified domains; owner and SSO-exempt members keep access, each bypass recorded; turning it off restores access.
-- F19-05: Directory provisioning: directory users become members (or held invitations until first sign-in) with the role from the group mapping; seats added automatically; directory-managed members refuse manual edits; initial and daily reconcile.
-- F19-06: Directory deprovisioning: a deleted or suspended directory user is removed within one event poll; active sessions end immediately, the member's team API tokens are revoked, shared machines leave the team; the owner is never removed; the personal account is untouched.
+- F19-04: Require SSO: review of who loses access before turning on; without a recent SSO sign-in the team is refused with `team_sso_required` everywhere (console, API, CLI, new connections); an API token or AI agent made or approved right after a company sign-in keeps working when it runs out, one from before is refused with `team_approval_required` until its person approves it once, and stops at once on leave, removal, ban, expiry, deletion or disconnect; open connections end at their next check (browser and private access about 10 s, native at most 25 min); invitations limited to verified domains; owner and SSO-exempt members keep access, each bypass recorded; turning it off restores access.
+- F19-05: Directory provisioning (part of the Team plan): people and groups come from the company over our own SCIM 2.0 server, or are read from Google Workspace; people become members (or get an invitation) with the role from the group mapping; seats added automatically; membership and a role that a group gives refuse manual edits; a policy rule can name a group of the company (`group:<name>@<domain>`).
+- F19-06: Directory deprovisioning: a person the company deletes or turns off leaves the team in the same SCIM request (Google Workspace: at the next read, every 15 minutes; more than half at once waits for an admin); open sessions end, the member's team API tokens are revoked, shared machines leave the team; open invitations of the address end; the owner is never removed; the personal account is untouched.
 - F19-07: Audit log records every access and admin event of 'Recorded' with the documented shape (actor incl. API token and directory, target, result and denial reason, IP, user agent); never contents or secrets; append-only; retention per plan from config.
 - F19-08: Audit log search and filter (actor, action, target, result, time, text) with cursor paging in API, console and `pb team activity`; owners, admins and auditors only for teams.
 - F19-09: Audit log export as CSV and JSON for a time range and filters, streamed and bounded; the export is recorded.
 - F19-10: Audit log streaming to HTTPS (NDJSON, signed, custom auth header) and S3-compatible storage: in order, at least once, retries, test event, status and failure email.
 - F19-13: Console: Security (SSO, domains, Require SSO with review, exemptions, bypass log), Directory (state, group → role mapping), roles in Members, Activity filters/export/streaming (scripted browser check).
 - F19-14: CLI `pb team sso`, `pb team scim`, `pb team activity` (filters, export) and new roles in `pb team role` work end to end against the live server.
-- F19-15: Admin reference `server/docs/teams-business.md`: roles matrix, SSO and SCIM setup per IdP through the Admin Portal, enforcement and break-glass, audit event catalog and shape, export and stream formats with signature verification, billing; a test keeps the roles table and event catalog equal to the code.
+- F19-15: Admin reference `server/docs/teams-business.md`: roles matrix, company sign-in, SCIM and Google Workspace setup, SAML setup through the Admin Portal, enforcement and break-glass, audit event catalog and shape, export and stream formats with signature verification, billing; a test keeps the roles table and event catalog equal to the code.
 
 ### F26. Recipes: one command turns a computer into a configured machine (design, user decision 2026-11-16)
 
@@ -1316,7 +1317,7 @@ the daemon with bounded backoff.
 
 #### 4. The file
 
-TOML or JSON, chosen by extension; the recipe's name is the file's base name (`ci.toml` → `ci`,
+JSON with comments and trailing commas; the recipe's name is the file's base name (`ci.jsonc` → `ci`,
 lowercase letters, digits, `-`, up to 63). Unknown keys are errors with a suggestion. The client
 parses and validates, then sends canonical JSON plus the source text; the server validates the
 JSON strictly again (`shared/recipe`) and stores both (the source keeps comments for `show`).
@@ -1324,19 +1325,24 @@ JSON strictly again (`shared/recipe`) and stores both (the source keeps comments
 | Key | Type, default, rules | Calls (in-process, the same code as the command) |
 |---|---|---|
 | `tags` | tag names, default none; policy tag syntax | `pb machine tag <m> add <tags…>`, done server-side inside pairing |
-| `[[reach]]` `dst`, `allow`, `ports` | policy rule fields; default none = this machine's pb reaches nothing | today's API-token scope check (`api_token_scope_allows`), renamed `recipe_reach_allows`; never more than the creator may do at that moment |
+| `reach[]` `dst`, `allow`, `ports` | policy rule fields; default none = this machine's pb reaches nothing | `recipe_reach_allows`; never more than the creator may do at that moment |
 | `expires` | duration, default `90d`, max `365d` | token expiry (server) |
 | `max_machines` | integer ≥ 1, default no limit | refusal at pairing (server) |
 | `remove_after_offline` | duration `5m`–`30d`, default never | `pb machine revoke <m>` by the server, as Headscale's ephemeral collector |
-| `[env]` `vaults` | vault names in the recipe's workspace, required in `[env]` | ENV delivery + `pb env load` / `pb env run`, decrypting with the recipe key |
-| `[env]` `shell` | bool, default `true` | `pb env hook --install` for the installing user |
-| `[config]` `repository` | a connected repository's name, required in `[config]` | `pb config repository connect` (already done by the creator) + `pb config sync apply --repository <name>` with machine mode `pull_only`; approval = the recipe's creation |
-| `[[tunnel]]` `name` | default the machine name (tunnel names need not be unique) | `pb tunnel create <name>` |
-| `[[tunnel]]` `port` or `from`, `private`, `team`, `domain`, `ttl` | exactly one of `port`/`from` | `--port`, `--from`, `--private`, `--team`, `--domain`, `--ttl` |
+| `machine_lifetime` | duration, max `365d`, default never | the server removes the machine that long after pairing |
+| `env` `vaults` | vault names in the recipe's workspace, required in `env` | ENV delivery + `pb env load` / `pb env run`, decrypting with the recipe key |
+| `env` `shell` | bool, default `true` | `pb env hook --install` for the installing user |
+| `config` `repository` | a connected repository's name, required in `config` | `pb config sync apply --repository <name>`, pull only; approval = the recipe's creation; the machine's own choice, so it wins over a policy `config_sync` rule unless that says `allow_other_repository: false` |
+| `config` `on_conflict` | `ask` (default) or `repository_wins` | `on_conflict` of the machine's config sync file |
+| `tunnels[]` `target` | required: a port, `host:port` or an address with a scheme | `pb tunnel create <name> --port` or `--from` |
+| `tunnels[]` `name`, `ttl`, `host_header`, `subdomain`, `domain` | `name` defaults to the machine name; the others off | `--name`, `--ttl`, `--host-header`, `--subdomain`, `--domain` |
+| `tunnels[]` `access`, `allow` | `public`, `private` or `team`, default the workspace's; `allow` lists the people of a private one | `--public`, `--private`, `--team`, `--allow` |
+| `services[]` `target`, `name`, `ports` | a port, LAN host or range; `ports` a list like `[22, "8000-8100", "53/udp"]` | `pb service publish <m> <target> --name --ports` |
+| `exit_node` | bool, default `false` | `pb exit offer` |
 
 Rules: config is pull only (many machines must not push to one repository); new repository
 revisions apply without review only if the repository's shared file sets
-`automatic_updates = true`, otherwise they wait for `pb config approve` like any machine. A
+`"automatic_updates": true`, otherwise they wait for `pb config approve` like any machine. A
 preview expires for good (re-applying never restarts an expired preview). The machine name is
 the host name (`pb pair --name` on a clash, as today). Recipes live in one workspace (the
 `--workspace` at creation). Not in v1: running arbitrary commands (the CI job or cloud-init
@@ -1669,8 +1675,9 @@ This section is design only; implementation and acceptance rows go in CHECKLIST 
 **Product phases (each has its own CHECKLIST acceptance rows before implementation).**
 0. `pb mcp` and the hosted `/v1/mcp` (built 2026-12, CHECKLIST F30): one catalog, `shared/mcpcatalog`, served on
    the person's computer over stdio or loopback HTTP with the pb login, and by the server for cloud agents through
-   WorkOS AuthKit. Commands, files, local previews and ENV names are local only. Calls that let more people in or lose
-   something for good need the person's approval. Publishing other people's MCP servers (the gateway) is after launch.
+   WorkOS AuthKit. Commands, files, local previews and ENV names are local only. Every tool says whether it
+   reads, changes or removes for good; the agent asks by itself and Paperboat does not ask again. Publishing other
+   people's MCP servers (the gateway) is after launch.
 1. maintainer deploys one session-bound source model for exec, native private-access grants and
    file descriptors, with destination admission enforced by maintainer. Each capability is a
    separate explicit scope granted by the token creator; no widening scopes to make an SDK

@@ -57,6 +57,9 @@ export const linkAudience = (link: Tunnel): Audience => {
   return link.allowed_viewers ? "people" : "me"
 }
 
+/** Whose tunnel it is: a team's tunnel names who made it, a person or the machine. */
+export const madeBy = (link: Tunnel) => (link.owner_team_id ? link.created_by_actor_id : link.account_id)
+
 /** The same in words, for the list and the link's page. `theirs`: another person made it, so "only me" is not the reader. */
 export function whoOpens(link: Tunnel, theirs?: boolean): { label: string; detail?: string } {
   // Rules first: a tunnel whose first service is a port can have a hostname too.

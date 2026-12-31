@@ -2,7 +2,7 @@
 .TH "PB-TEAM-SCIM-STATUS" "1" "Sep 2026" "Paperboat" "Paperboat CLI"
 
 .SH NAME
-pb-team-scim-status - Show directory sync state, last sync and group roles
+pb-team-scim-status - Show people, groups and roles from your company
 
 
 .SH SYNOPSIS
@@ -10,36 +10,19 @@ pb-team-scim-status - Show directory sync state, last sync and group roles
 
 
 .SH DESCRIPTION
-Show the team's directory sync state: the connected directory and its state, the number of directory users, when it last synced and any problem, whether only mapped groups are provisioned, and every directory group with the team role it maps to. Owners, admins and auditors can read it. Use --json for every field.
+Show whether SCIM is on, the address for your provider, the number of people it sent, when they were last applied and any problem, whether only people in mapped groups join, and every group with the team role it gives. Owners, admins and auditors can read it. Use --json for every field.
 
 .PP
-JSON output is supported with --json.
+Global options (--config, --json, --no-customization, --server, --workspace) apply to this command too; see pb(1).
 
 
 .SH OPTIONS
-\fB-h\fP, \fB--help\fP[=false]
+\fB-h\fP, \fB--help\fP
 	help for status
 
 .PP
-\fB--json\fP[=false]
+\fB--json\fP
 	print JSON
-
-
-.SH OPTIONS INHERITED FROM PARENT COMMANDS
-\fB--config\fP=""
-	path to the CLI config file
-
-.PP
-\fB--no-customization\fP[=false]
-	ignore local shortcuts, command defaults, and TUI preferences
-
-.PP
-\fB--server\fP=""
-	paperboat-server base URL override
-
-.PP
-\fB--workspace\fP=""
-	resource workspace selector: personal or a team slug
 
 
 .SH EXAMPLE

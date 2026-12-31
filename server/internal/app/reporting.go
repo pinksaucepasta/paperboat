@@ -78,6 +78,9 @@ func workerExitWasCanceled(ctx context.Context, name string, err error) bool {
 	if ctx == nil || ctx.Err() != context.Canceled {
 		return false
 	}
+	if err == nil {
+		return true // it stopped because it was told to
+	}
 	return supportreport.ProjectFault(ctx, "paperboat-server", name, "worker_exit", "worker_failed", err).Cause == "context_canceled"
 }
 

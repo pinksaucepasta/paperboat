@@ -2,17 +2,19 @@
 // its visitors and the local browser gateway (laptop daemon and phone) for the person at their own machine.
 // Every browser-facing failure is this page: the status code is kept, the body says in plain words what
 // happened and what to do, and a reference id ties the page to the log line for that failure. The look is the
-// console's brand screen (console/components/brand-screen.tsx: brand-bar gradient, boat + wordmark top left, the
+// console's brand screen (packages/ui/components/brand-screen.tsx: brand-bar gradient, boat + wordmark top left, the
 // Heading type scale), in light and dark mode alike, as the console's brand screen is. Prior art: cloudflared answers an unreachable
 // origin with a fixed 502 (~/ref/cloudflared/proxy/proxy.go "Unable to reach the origin service"), keeping the code
 // and naming the cause; Cloudflare's error pages show a Ray ID and the time for support the same way.
 //
 // The boat is console/app/icon.svg's path (packages/ui/components/logo.tsx); the wordmark is "paperboat" in Figtree 500,
-// tracking -0.025em, converted to outlines so the page needs no font file. The page asks for no scripts, fonts or
-// images: Try again is a link to the same address.
+// tracking -0.025em, converted to outlines so the page needs no font file. The page asks for no scripts or
+// fonts and no outside images: Try again is a link to the same address.
 package errorpage
 
 import (
+	_ "embed"
+	"encoding/base64"
 	"html/template"
 	"net/http"
 	"time"
@@ -26,17 +28,28 @@ const wordmarkPath = "M71.4 200V-500H160.1L164.7 -418.7Q191.9 -462.7 233.9 -487.
 const Brand = `<svg viewBox="0 0 600 360" aria-hidden="true"><defs><linearGradient id="boat" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#fff"/><stop offset="1" stop-color="#eaf0ff"/></linearGradient></defs><path fill="url(#boat)" fill-rule="evenodd" d="` + boatPath + `"/></svg>
 <svg viewBox="0 -760 4445 1000" aria-hidden="true"><path d="` + wordmarkPath + `"/></svg>`
 
-// Policy is the Content-Security-Policy of a page whose only active content is its own inline style.
-const Policy = "default-src 'none'; style-src 'unsafe-inline'; frame-ancestors 'none'; form-action 'none'"
+// Icon is the page's icon in the browser tab (console/app/icon.svg) as an inline picture; it needs img-src data:.
+var Icon = `<link rel="icon" href="data:image/svg+xml;base64,` + base64.StdEncoding.EncodeToString([]byte(`<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 64 64"><defs><linearGradient id="a" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#4275f8"/><stop offset=".55" stop-color="#1d52eb"/><stop offset="1" stop-color="#0f3dd8"/></linearGradient></defs><rect width="64" height="64" rx="15" fill="url(#a)"/><path transform="translate(9.5 18.5) scale(0.075)" fill="#fff" fill-rule="evenodd" d="`+boatPath+`"/></svg>`)) + `">`
+
+// topography is the brand bar's pattern (packages/ui/styles/topography.svg) as one tile at twice its size, a small
+// picture because the drawing itself is 90 KB and every error answer carries it.
+//
+//go:embed topography.png
+var topography []byte
+
+// Policy is the Content-Security-Policy of a page whose only active content is its own inline style and pictures.
+const Policy = "default-src 'none'; img-src data:; style-src 'unsafe-inline'; frame-ancestors 'none'; form-action 'none'"
 
 var pageTemplate = template.Must(template.New("error").Parse(`<!doctype html>
 <html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
 <meta name="color-scheme" content="light">
 {{if .Refresh}}<meta http-equiv="refresh" content="{{.Refresh}}">{{end}}
+` + Icon + `
 <title>{{.Title}} - Paperboat</title>
 <style>
 *{box-sizing:border-box}
-body{margin:0;min-height:100svh;background:linear-gradient(to bottom,#4275f8 0%,#1d52eb 55%,#0f3dd8 100%);color:#fff;font-family:Figtree,system-ui,-apple-system,"Segoe UI",sans-serif;-webkit-font-smoothing:antialiased}
+body{margin:0;isolation:isolate;min-height:100svh;background:linear-gradient(to bottom,#4275f8 0%,#1d52eb 55%,#0f3dd8 100%);color:#fff;font-family:Figtree,system-ui,-apple-system,"Segoe UI",sans-serif;-webkit-font-smoothing:antialiased}
+body::before{content:"";position:fixed;inset:0;z-index:-1;pointer-events:none;background:url("data:image/png;base64,` + base64.StdEncoding.EncodeToString(topography) + `") 0 0/180px 180px;opacity:.1;-webkit-mask-image:linear-gradient(to bottom,transparent 25%,#000 85%);mask-image:linear-gradient(to bottom,transparent 25%,#000 85%)}
 main{display:flex;min-height:100svh;flex-direction:column;align-items:center;justify-content:center;padding:96px 24px}
 .brand{position:absolute;top:24px;left:24px;display:flex;align-items:center;gap:12px}
 .brand svg{height:18px;display:block;fill:currentColor}

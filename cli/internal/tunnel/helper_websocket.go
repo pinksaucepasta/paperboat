@@ -688,9 +688,12 @@ func (c *helperTerminalConn) handleEvent(frame helperFrame) bool {
 		StartedIn          string      `json:"started_in"`
 		CurrentDirectory   string      `json:"current_directory"`
 		ForegroundProcess  string      `json:"foreground_process"`
-		State              string      `json:"state"`
-		FinalSequence      uint64      `json:"final_sequence"`
-		Exit               *struct {
+
+		ProgramStatus *terminaldetails.Status `json:"program_status"`
+
+		State         string `json:"state"`
+		FinalSequence uint64 `json:"final_sequence"`
+		Exit          *struct {
 			Code   int    `json:"code"`
 			Signal string `json:"signal"`
 		} `json:"exit"`
@@ -726,7 +729,7 @@ func (c *helperTerminalConn) handleEvent(frame helperFrame) bool {
 		return false
 	}
 	if event.Event == "participants" {
-		c.describedState.report(event.Title, event.StartedIn, event.CurrentDirectory, event.ForegroundProcess)
+		c.describedState.report(event.Title, event.StartedIn, event.CurrentDirectory, event.ForegroundProcess, event.ProgramStatus)
 		return false
 	}
 	if event.Event != "terminal_stream_end" {
@@ -973,6 +976,15 @@ func (c *helperTerminalConn) Activate() error {
 		return ErrTerminalViewOnly
 	}
 	message, err := protocol.EncodeTerminalActivity(protocol.TerminalActivityFrame{StreamID: c.streamID}, nil)
+	if err != nil {
+		return err
+	}
+	return c.queueWrite(c.controlWrites, helperWrite{messageType: helperBinaryMessage, data: message, result: make(chan error, 1)})
+}
+
+// Show says whether this window is on screen: what a program finished counts as seen there.
+func (c *helperTerminalConn) Show(visible bool) error {
+	message, err := protocol.EncodeTerminalVisible(protocol.TerminalVisibleFrame{StreamID: c.streamID, Visible: visible}, nil)
 	if err != nil {
 		return err
 	}

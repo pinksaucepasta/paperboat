@@ -274,7 +274,7 @@ func (m *Manager) launchRestartLocked(ctx context.Context, session *managedSessi
 	session.inputs.SetGeneration(generation)
 	session.startScreen()
 	session.process, session.exit = process, nil
-	session.identification = identificationTracker{}
+	session.identification = newIdentification(process)
 	session.liveProcess.Store(&liveProcess{process: process, generation: generation})
 	session.opMu.Unlock()
 	m.startOutputPersistence(session)

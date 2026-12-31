@@ -1,6 +1,6 @@
 "use client"
 
-import { useSelectedLayoutSegment } from "next/navigation"
+import { usePathname, useSelectedLayoutSegment } from "next/navigation"
 import { MachineOverview } from "@/components/machine-overview"
 import { MachineLogs } from "@/components/logs/logs-page"
 import { MachineConfigSync } from "@/components/config/config-sync"
@@ -25,12 +25,16 @@ const views: Record<string, () => React.ReactNode> = {
   recordings: MachineRecordings,
 }
 
+const usePathTab = () => usePathname().split("/")[3] // /machines/<id>/<tab>
+/** The tab of the page being opened: in the browser the route's own segment follows a moment later. */
+const useOpenTab = typeof window === "undefined" ? useSelectedLayoutSegment : usePathTab
+
 /**
  * A machine tab's view. Without `tab` it takes the open tab from the route, which the prerendered
  * shell knows before the server has read the tab parameter.
  */
 export function MachineTabView({ tab }: { tab?: string }) {
-  const segment = useSelectedLayoutSegment()
+  const segment = useOpenTab()
   const View = views[tab ?? segment ?? ""]
   return View ? <View /> : null
 }

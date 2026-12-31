@@ -35,6 +35,32 @@ const mobileKeys: { label: ReactNode; key: MobileKey | "CTRL" | "ALT"; descripti
   { label: "pgdn", key: "PGDN", description: "Page down" },
 ]
 
+const keyRow =
+  "relative z-10 no-scrollbar hidden shrink-0 gap-1 overflow-x-auto border-t px-2 pt-1.5 pb-[max(0.375rem,env(safe-area-inset-bottom))] pointer-coarse:flex"
+const keyButton = "h-8 min-w-10 shrink-0 rounded-md border px-2 font-mono text-xs disabled:opacity-40"
+const pill = "flex items-center gap-2 rounded-2xl border px-3 py-1.5 text-xs shadow-sm backdrop-blur"
+
+/** The terminal's place before the page knows which one it is: it connects, in the page's own colours. */
+export function SurfaceLoading() {
+  return (
+    <div className="flex min-h-0 flex-1 flex-col">
+      <div className="flex flex-1 items-start justify-center pt-3">
+        <div className={pill} role="status">
+          <CircleNotchIcon className="size-3.5 shrink-0 animate-spin" />
+          Connecting
+        </div>
+      </div>
+      <div className={keyRow} inert>
+        {mobileKeys.map(({ label, key }) => (
+          <button key={key} type="button" disabled className={keyButton}>
+            {label}
+          </button>
+        ))}
+      </div>
+    </div>
+  )
+}
+
 /**
  * The terminal itself, in the chosen theme, with what can sit over it: progress while it
  * connects or catches up, why it stopped, file drops and uploads. The terminal page puts its own
@@ -88,7 +114,11 @@ export function TerminalSurface({
           ref={hostRef}
           className="terminal-host h-full"
           style={terminalThemeStyle(theme) as React.CSSProperties}
-          onClick={connection.focus}
+          // Wherever a drag ends, and after the click: a double-click's word takes the focus away only then.
+          onMouseDown={(event) => {
+            if (event.button === 0)
+              window.addEventListener("mouseup", () => setTimeout(connection.focus), { once: true })
+          }}
         />
 
         {busy && (
@@ -98,7 +128,9 @@ export function TerminalSurface({
             aria-live="polite"
           >
             <div
-              className="flex items-center gap-2 rounded-2xl border px-3 py-1.5 text-xs shadow-sm backdrop-blur"
+              // Another message is another pill: one that grows would push its words aside.
+              key={`${phase} ${Boolean(error)}`}
+              className={pill}
               style={overlay}
             >
               <CircleNotchIcon className="size-3.5 shrink-0 animate-spin" />
@@ -193,7 +225,7 @@ export function TerminalSurface({
               </p>
             </div>
             <Button
-              variant="ghost"
+              variant="outline"
               disabled={upload.progress.phase === "canceling"}
               onClick={() => void upload.cancel()}
             >
@@ -250,7 +282,7 @@ export function TerminalSurface({
       {role !== "viewer" && phase !== "closed" && (
         <div
           ref={keysRef}
-          className="relative z-10 no-scrollbar hidden shrink-0 gap-1 overflow-x-auto border-t px-2 pt-1.5 pb-[max(0.375rem,env(safe-area-inset-bottom))] pointer-coarse:flex"
+          className={keyRow}
           style={{ borderColor: overlay.borderColor, background: theme.background }}
           role="group"
           aria-label="Extra keys"
@@ -268,7 +300,7 @@ export function TerminalSurface({
                 onClick={() =>
                   key === "CTRL" || key === "ALT" ? mobile.toggle(key === "CTRL" ? "ctrl" : "alt") : mobile.send(key)
                 }
-                className="h-8 min-w-10 shrink-0 rounded-md border px-2 font-mono text-xs disabled:opacity-40"
+                className={keyButton}
                 style={{
                   borderColor: overlay.borderColor,
                   color: theme.foreground,

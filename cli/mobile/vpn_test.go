@@ -30,6 +30,7 @@ import (
 
 	"github.com/pinksaucepasta/paperboat/cli/internal/api"
 	"github.com/pinksaucepasta/paperboat/cli/internal/hostruntime/tunnellease"
+	wire "github.com/pinksaucepasta/paperboat/shared/machineservices"
 )
 
 // A machine port is dialed before the app's TCP handshake completes, as tailscale's forwardTCP
@@ -388,7 +389,7 @@ func listMachinePorts(c *Core, ports ...int) {
 		services = append(services, api.MachineServicePort{Port: port})
 	}
 	c.inventory.set(0, []api.UserMachine{{ID: "mch_1", Alias: "Homelab", State: "online", Online: true, NetworkApproved: true, AssignedIP: "127.100.1.7"}},
-		[]api.MachineServicesMachine{{MachineID: "mch_1", Alias: "Homelab", Services: services, ExpiresAt: time.Now().Add(time.Hour), FrontDesk: api.FrontDesk{Port: 9000}}},
+		[]api.MachineServicesMachine{{MachineID: "mch_1", Alias: "Homelab", Services: services, ExpiresAt: time.Now().Add(time.Hour), FrontDesks: []wire.WorkspaceFrontDesk{{FrontDesk: api.FrontDesk{Port: 9000}}}}},
 		"example.test")
 }
 

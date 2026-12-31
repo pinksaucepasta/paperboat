@@ -14,6 +14,7 @@ import (
 
 	clientapi "github.com/pinksaucepasta/paperboat/shared/client/api"
 	"github.com/pinksaucepasta/paperboat/shared/remotepath"
+	"github.com/pinksaucepasta/paperboat/shared/terminaldetails"
 )
 
 type TransferDestinationDefault struct {
@@ -56,23 +57,25 @@ func (c *Client) ClearTerminalSessionTransferDestination(ctx context.Context, se
 // TerminalSession is a machine's session. Its title, folders, program, size and attached count come from the machine
 // (Describe); the server does not know them.
 type TerminalSession struct {
-	Title             string           `json:"title"`
-	CurrentDirectory  string           `json:"current_directory,omitempty"`
-	ForegroundProcess string           `json:"foreground_process,omitempty"`
-	StartedIn         string           `json:"started_in"`
-	Machine           string           `json:"machine"`
-	ID                string           `json:"id"`
-	Name              string           `json:"name"`
-	Named             bool             `json:"named"` // a person chose Name
-	IsDefault         bool             `json:"is_default"`
-	State             string           `json:"state"`
-	AttachedCount     *int             `json:"attached_count"`
-	Columns           *int             `json:"columns,omitempty"`
-	Rows              *int             `json:"rows,omitempty"`
-	LastActiveAt      *time.Time       `json:"last_active_at"`
-	CreatedAt         time.Time        `json:"created_at"`
-	UpdatedAt         time.Time        `json:"updated_at"`
-	EvictedSession    *TerminalSession `json:"evicted_session,omitempty"`
+	Title             string `json:"title"`
+	CurrentDirectory  string `json:"current_directory,omitempty"`
+	ForegroundProcess string `json:"foreground_process,omitempty"`
+	// Status is what its program says about its work; absent when it says nothing.
+	Status         *terminaldetails.Status `json:"status,omitempty"`
+	StartedIn      string                  `json:"started_in"`
+	Machine        string                  `json:"machine"`
+	ID             string                  `json:"id"`
+	Name           string                  `json:"name"`
+	Named          bool                    `json:"named"` // a person chose Name
+	IsDefault      bool                    `json:"is_default"`
+	State          string                  `json:"state"`
+	AttachedCount  *int                    `json:"attached_count"`
+	Columns        *int                    `json:"columns,omitempty"`
+	Rows           *int                    `json:"rows,omitempty"`
+	LastActiveAt   *time.Time              `json:"last_active_at"`
+	CreatedAt      time.Time               `json:"created_at"`
+	UpdatedAt      time.Time               `json:"updated_at"`
+	EvictedSession *TerminalSession        `json:"evicted_session,omitempty"`
 }
 
 // AuthMaterial is short-lived auth material scoped by paperboat-server for a
@@ -306,11 +309,11 @@ func (c *Client) ListUserMachineTerminalSessions(ctx context.Context, machineID 
 
 // ListUserMachineTerminalSessionsPage reads at most maxItems sessions and the server's total (PQ-04).
 func (c *Client) ListUserMachineTerminalSessionsPage(ctx context.Context, machineID string, filters url.Values, maxItems int) ([]TerminalSession, int, error) {
-	return clientapi.CollectOffsetInventoryPage[TerminalSession](ctx, c.retryingInventoryRequest(), "/v1/machines/"+url.PathEscape(machineID)+"/terminal-sessions", "items", filters, maxItems)
+	return clientapi.CollectOffsetInventoryPage[TerminalSession](ctx, c.retryingInventoryRequest(), "/v1/machines/"+url.PathEscape(machineID)+"/terminal-sessions", filters, maxItems)
 }
 
 func (c *Client) ListUserMachineTerminalSessionsFiltered(ctx context.Context, machineID string, filters url.Values) ([]TerminalSession, error) {
-	return clientapi.CollectOffsetInventory[TerminalSession](ctx, c.retryingInventoryRequest(), "/v1/machines/"+url.PathEscape(machineID)+"/terminal-sessions", "items", filters)
+	return clientapi.CollectOffsetInventory[TerminalSession](ctx, c.retryingInventoryRequest(), "/v1/machines/"+url.PathEscape(machineID)+"/terminal-sessions", filters)
 }
 
 func (c *Client) CreateUserMachineTerminalSession(ctx context.Context, machineID, name, idempotencyKey string) (TerminalSession, error) {

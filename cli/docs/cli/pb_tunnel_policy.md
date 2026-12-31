@@ -10,7 +10,7 @@ never publishes a public URL and never opens other ports of the machine. Revokin
 blocks later activations. If the application behind an approved port is replaced, the new one
 inherits access; Paperboat does not start the application.
 
-With --json, this command group lists its available commands.
+Global options (--config, --json, --no-customization, --server, --workspace) apply to this command too; see pb(1).
 
 ```
 pb tunnel policy [flags]
@@ -28,16 +28,6 @@ pb tunnel policy [flags]
 
 ```
   -h, --help   help for policy
-```
-
-### Options inherited from parent commands
-
-```
-      --config string      path to the CLI config file
-      --json               print machine-readable JSON
-      --no-customization   ignore local shortcuts, command defaults, and TUI preferences
-      --server string      paperboat-server base URL override
-      --workspace string   resource workspace selector: personal or a team slug
 ```
 
 ### SEE ALSO

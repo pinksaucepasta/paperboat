@@ -4,7 +4,7 @@ import { useEffect, useState, useSyncExternalStore } from "react"
 import { accountCall, afterProvider, type SignInResult } from "@/lib/accounts"
 import { ApiError } from "@/lib/api"
 import { AfterSignIn, enterConsole } from "@/components/accounts/after-sign-in"
-import { AccountCard } from "@/components/accounts/parts"
+import { SignInCard } from "@/components/sign-in-card"
 import { ProviderReturnCard, useProviderReturn } from "@/components/sign-in-links"
 
 /** Back from a sign-in provider: goes where the sign-in was headed, or to the step it still needs. */
@@ -35,7 +35,7 @@ export function ProviderReturn() {
     )
   return (
     <ProviderReturnCard
-      Card={AccountCard}
+      Card={SignInCard}
       failed={failed && !connect}
       failedTitle="We couldn’t sign you in"
       error={error}

@@ -2,19 +2,21 @@
 
 import { CircleNotchIcon } from "@phosphor-icons/react"
 import { useMutation, useQueryClient } from "@tanstack/react-query"
-import { useDeferredValue, useState } from "react"
+import { useDeferredValue, useEffect, useEffectEvent, useState } from "react"
 import { useApiQuery, useWorkspace, type Machine } from "@/lib/api"
+import { queryKeys } from "@/lib/query-keys"
 import {
   discoveredQuery,
   foundSubnets,
   listeningPorts,
   listeningQuery,
-  neighborName,
   scanMachine,
   servicesQuery,
+  singlePorts,
   usualApp,
   type Neighbor,
 } from "@/lib/services"
+import type { ServicePorts } from "@/lib/service-commands"
 import { computerTitle } from "@/lib/machine-addresses"
 import { CopyText } from "@/components/copy-button"
 import { ErrorMessage } from "@/components/error-reference"
@@ -29,7 +31,9 @@ import { Button } from "@/components/button"
  */
 
 const matches = (item: Neighbor, q: string) =>
-  [item.ip, item.mac ?? "", item.vendor ?? "", ...item.names].some((text) => text.toLowerCase().includes(q))
+  [item.name ?? "", item.ip, item.mac ?? "", item.vendor ?? "", ...item.names].some((text) =>
+    text.toLowerCase().includes(q),
+  )
 
 /** `_ssh._tcp` on 22 as "ssh 22", `_coap._udp` on 5683 as "coap 5683/udp". */
 const announced = (item: Neighbor) =>
@@ -57,10 +61,13 @@ export function ListeningApps({
   const listening = useApiQuery({ ...listeningQuery, enabled: machine.online })
   const found = listening.data?.find((item) => item.machine_id === machine.id)
   const ports = listeningPorts(found?.services ?? [])
-  const named = [...(found?.port_names ?? []), ...(found?.top_level_names ?? [])]
+  const workspace = useWorkspace()?.id
+  const named = [...(found?.port_names ?? []), ...(found?.top_level_names ?? [])].filter(
+    (each) => each.workspace === workspace,
+  )
   return (
     <PickList
-      title={`Running on ${machine.alias}`}
+      title="Running"
       loading={machine.online && listening.isPending}
       note={
         !machine.online
@@ -84,29 +91,73 @@ export function ListeningApps({
   )
 }
 
+/** The open ports known of a device an app runs on. */
+export function DevicePorts({
+  device,
+  port,
+  onPick,
+}: {
+  device?: { ports?: ServicePorts; ports_checking: boolean }
+  port: string
+  onPick: (port: number) => void
+}) {
+  const ports = listeningPorts(singlePorts(device?.ports).map((each) => ({ port: each })))
+  return (
+    <PickList
+      title="Open ports"
+      loading={!device}
+      note={
+        !ports.length &&
+        (device?.ports_checking ? "Checking which ports are open…" : "None known yet. Type the port below.")
+      }
+    >
+      {ports.map((each) => (
+        <PickRow
+          key={each}
+          name={`Port ${each}`}
+          detail={usualApp(each)}
+          chosen={port === String(each)}
+          onPick={() => onPick(each)}
+        />
+      ))}
+    </PickList>
+  )
+}
+
 /** The last scan's devices, or the networks they are in. Scan is right there, with when it last ran. */
 export function OnItsNetwork({
   machine,
   kind,
   target,
   onPick,
+  scanNow,
+  onScanNow,
 }: {
   machine: Machine
   kind: "host" | "subnet"
   target: string
   onPick: (target: string, device?: Neighbor) => void
+  /** Start a scan as this opens (the person asked for one already); `onScanNow` once it has. */
+  scanNow?: boolean
+  onScanNow?: () => void
 }) {
   const ws = useWorkspace()?.id ?? ""
   const queryClient = useQueryClient()
-  const result = useApiQuery(discoveredQuery(machine.id))
+  const result = useApiQuery(discoveredQuery(ws, machine.id))
   // What is published already, to show its address here.
   const services = useApiQuery(servicesQuery(ws, machine.id, "", 1)).data?.items ?? []
   const [search, setSearch] = useState("")
   const q = useDeferredValue(search.trim().toLowerCase())
   const scan = useMutation({
     mutationFn: () => scanMachine(machine.id),
-    onSuccess: () => queryClient.invalidateQueries({ queryKey: ["discovered", machine.id] }),
+    onSuccess: () => queryClient.invalidateQueries({ queryKey: queryKeys.discovered(ws, machine.id) }),
   })
+  const startScan = useEffectEvent(() => {
+    if (!scanNow || !machine.online) return
+    onScanNow?.()
+    scan.mutate()
+  })
+  useEffect(() => startScan(), [])
   const data = result.data
   const scanning = scan.isPending || data?.state === "pending"
   const all = data?.items ?? []
@@ -132,13 +183,13 @@ export function OnItsNetwork({
   return (
     <div className="flex flex-col gap-1.5">
       <PickList
-        title={kind === "host" ? `Devices near ${machine.alias}` : `Networks ${machine.alias} is on`}
+        title={kind === "host" ? "Devices" : "Networks"}
         loading={result.isPending}
         note={!some && note}
         action={
           <span className="flex items-center gap-2">
             {data?.finished_at && !scanning && (
-              <span className="text-muted-foreground">
+              <span className="whitespace-nowrap text-muted-foreground">
                 <span className="max-sm:hidden">Scanned </span>
                 <Time iso={data.finished_at} relative />
               </span>
@@ -157,13 +208,15 @@ export function OnItsNetwork({
       >
         {kind === "host"
           ? devices.map((item) => {
-              const name = neighborName(item)
+              const name = item.name ?? item.ip
               const address = services.find((service) => service.id === item.published_service_id)?.address
               return (
                 <PickRow
                   key={item.ip}
-                  name={name ?? "Unnamed device"}
-                  detail={[item.vendor !== name && item.vendor, announced(item)].filter(Boolean).join(" · ")}
+                  name={name}
+                  detail={[!name.startsWith(item.vendor ?? "") && item.vendor, announced(item)]
+                    .filter(Boolean)
+                    .join(" · ")}
                   aside={item.ip}
                   chosen={target === item.ip}
                   done={

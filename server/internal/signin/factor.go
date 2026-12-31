@@ -28,8 +28,7 @@ func (s *Service) spendCodeTx(ctx context.Context, tx *db.Tx, userID, code strin
 	if err != nil || ok {
 		return ok, err
 	}
-	_, err = s.failTx(ctx, tx, userID, "code")
-	return false, err
+	return false, s.failTx(ctx, tx, userID)
 }
 
 // VerifyFactor completes the sign-in in cookie with a code.
@@ -54,7 +53,8 @@ func (s *Service) VerifyFactor(ctx context.Context, cookie, csrf, code string) (
 		if err = dropWaitingTx(ctx, tx, cookie); err != nil {
 			return err
 		}
-		out, err = s.finishTx(ctx, tx, w.userID, w.method)
+		// Somebody who needs a recovery code has lost something: no moment to offer more.
+		out, err = s.finishTx(ctx, tx, w.userID, w.method, w.method == methodPassword && credentials.IsTOTPCode(credentials.NormalizeCode(code)))
 		return err
 	})
 	if err == nil && !right {
@@ -90,24 +90,34 @@ type Enrollment struct {
 	OTPAuthURL string `json:"otpauth_url"`
 }
 
-// SetupFactor makes an authenticator that ConfirmFactor turns on with its first code.
-func (s *Service) SetupFactor(ctx context.Context, p Person) (Enrollment, error) {
+// SetupFactor makes an authenticator that ConfirmFactor turns on with its first code. Somebody signed in proves who they are:
+// whoever finds an open session must not lock its owner out with an authenticator of their own. On the way in the sign-in is the
+// proof.
+func (s *Service) SetupFactor(ctx context.Context, p Person, proof Proof) (Enrollment, error) {
 	secret, cipher, err := credentials.NewSecret(s.Key)
 	if err != nil {
 		return Enrollment{}, err
 	}
 	var email string
-	err = s.Store.InTx(ctx, func(ctx context.Context, tx *db.Tx) error {
-		userID, _, err := holderTx(ctx, tx, p)
-		if err != nil {
-			return err
-		}
-		if err = tx.QueryRow(ctx, `SELECT primary_email FROM users WHERE id=$1`, userID).Scan(&email); err != nil {
+	start := func(ctx context.Context, tx *db.Tx, userID string) (err error) {
+		if email, err = emailTx(ctx, tx, userID); err != nil {
 			return err
 		}
 		return credentials.People.StartTOTP(ctx, tx, userID, cipher)
-	})
-	if errors.Is(err, credentials.ErrNoFactor) {
+	}
+	if p.UserID != "" {
+		err = s.proven(ctx, p.UserID, proof, func(ctx context.Context, tx *db.Tx) error { return start(ctx, tx, p.UserID) })
+	} else {
+		err = s.Store.InTx(ctx, func(ctx context.Context, tx *db.Tx) error {
+			userID, _, err := holderTx(ctx, tx, p)
+			if err != nil {
+				return err
+			}
+			return start(ctx, tx, userID)
+		})
+	}
+	// Only somebody who has an authenticator is asked for a code.
+	if errors.Is(err, credentials.ErrNoFactor) || errors.Is(err, ErrWrongCode) {
 		return Enrollment{}, ErrFactorOn
 	}
 	if err != nil {
@@ -130,8 +140,7 @@ func (s *Service) ConfirmFactor(ctx context.Context, p Person, code string) (cod
 			return err
 		}
 		if !right {
-			_, err = s.failTx(ctx, tx, userID, "code")
-			return err
+			return s.failTx(ctx, tx, userID)
 		}
 		if codes, err = credentials.People.NewRecoveryCodes(ctx, tx, userID); err != nil {
 			return err
@@ -149,7 +158,7 @@ func (s *Service) ConfirmFactor(ctx context.Context, p Person, code string) (cod
 			if err = s.Auth.MaySignInTx(ctx, tx, userID); err != nil {
 				return err
 			}
-			out, err = s.finishTx(ctx, tx, userID, w.method)
+			out, err = s.finishTx(ctx, tx, userID, w.method, false)
 		}
 		return err
 	})

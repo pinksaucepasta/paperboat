@@ -39,7 +39,9 @@ func ConfigRepositoryTransport(raw string) (string, bool) {
 				}
 				host = host[at+1:]
 			}
-			return "ssh", host != "" && !strings.ContainsAny(raw[colon+1:], "?#") && !hasTraversal(raw[colon+1:])
+			target, _, _ := strings.Cut(raw[colon+1:], "/")
+			// An "@" after the colon is user:password@host: a password never goes into an address.
+			return "ssh", host != "" && !strings.Contains(target, "@") && !strings.ContainsAny(raw[colon+1:], "?#") && !hasTraversal(raw[colon+1:])
 		}
 		return "", false
 	}

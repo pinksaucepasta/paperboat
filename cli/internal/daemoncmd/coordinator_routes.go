@@ -248,10 +248,7 @@ func (c *Coordinator) replaceGuardedRoutesLocked(ctx context.Context, peers []*d
 		if browserReady && named {
 			// Names come from the server's service list, for listed ports only: a name grants no access.
 			listed := c.portNames[peer.GetPeerId()]
-			frontDesk := listed.FrontDesk.Port
-			if frontDesk == 0 {
-				frontDesk = 80
-			}
+			frontDesk := listed.FrontDesk()
 			lower := strings.ToLower(alias)
 			for _, named := range listed.PortNames { // a name whose port the machine does not publish gets no route
 				if !slices.Contains(ports, int32(named.Port)) && !slices.Contains(peer.GetUDPPorts(), int32(named.Port)) {
@@ -273,7 +270,7 @@ func (c *Coordinator) replaceGuardedRoutesLocked(ctx context.Context, peers []*d
 					continue
 				}
 				browserRoutes[name] = splitdns.BrowserRoute{Address: ip, Port: port, MachineID: peer.GetPeerId(), HTTPS: port == 443}
-				if port == frontDesk {
+				if port == frontDesk.Port {
 					pattern, err := splitdns.BrowserWildcardPattern(lower, c.localDomain())
 					if err != nil {
 						c.resetNameGenerationLocked(ctx)
@@ -281,7 +278,7 @@ func (c *Coordinator) replaceGuardedRoutesLocked(ctx context.Context, peers []*d
 					}
 					if aliasSet.add(pattern, name) {
 						desk := browserRoutes[name]
-						desk.HTTPS = listed.FrontDesk.Scheme == "https" || listed.FrontDesk.Scheme == "" && port == 443
+						desk.HTTPS = frontDesk.Scheme == "https"
 						browserRoutes[pattern] = desk
 					}
 				}
@@ -352,7 +349,7 @@ func (c *Coordinator) replaceGuardedRoutesLocked(ctx context.Context, peers []*d
 	if c.cfg.IssueCertificate != nil || localCertificates {
 		c.addServiceBrowserRoutesLocked(servicePeers, machineNames, browserRoutes, &aliasSet)
 	}
-	// <name>.<domain> opens the named port unless a machine has that name: the machine wins.
+	// <name>.<domain> opens the named port, unless a machine somebody shares has that name.
 	for _, named := range topLevel {
 		host := named[0] + "." + c.localDomain()
 		if _, exists := browserRoutes[host]; exists || c.machineAliases[named[0]] > 0 || named[0] == "gateway" {

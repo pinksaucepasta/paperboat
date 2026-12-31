@@ -12,6 +12,7 @@ import (
 	"text/tabwriter"
 
 	"github.com/pinksaucepasta/paperboat/cli/internal/api"
+	"github.com/pinksaucepasta/paperboat/shared/configsync"
 	"github.com/pinksaucepasta/paperboat/shared/hybridkem"
 	"github.com/pinksaucepasta/paperboat/shared/recipe"
 	"github.com/spf13/cobra"
@@ -153,14 +154,24 @@ func writeRecipeSummary(out io.Writer, r recipe.Recipe, stored api.Recipe) {
 		row("ENV", strings.Join(vaults, ", ")+" (key wrapped on this computer; Paperboat stores only the wrapped key)")
 	}
 	if r.Config != nil {
-		row("Config", "pulled from repository "+r.Config.Repository)
-	}
-	for _, t := range r.Tunnel {
-		target := t.From
-		if t.Port != 0 {
-			target = fmt.Sprintf("port %d", t.Port)
+		wins := ""
+		if r.Config.OnConflict == string(configsync.ConflictRepositoryWins) {
+			wins = "; its files replace the machine's, which are kept as copies"
 		}
-		row("Tunnel", firstNonEmpty(t.Name, "named after the machine")+" -> "+target)
+		row("Config", "pulled from repository "+r.Config.Repository+wins)
+	}
+	for _, t := range r.Tunnels {
+		target := t.Target
+		if port, _ := t.Origin(); port != 0 {
+			target = "port " + target
+		}
+		if t.Subdomain != "" {
+			target += ", address name " + t.Subdomain + " (one machine at a time)"
+		}
+		if len(t.Allow) > 0 {
+			target += ", open to you and " + strings.Join(t.Allow, ", ")
+		}
+		row("Tunnel", firstNonEmpty(t.Name, "named after the machine")+" to "+target)
 	}
 	machines := "no limit"
 	if r.MaxMachines > 0 {

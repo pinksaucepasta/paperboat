@@ -52,7 +52,7 @@ export function RecordingAccess({ teamId }: { teamId: string }) {
           </p>
         )}
       </div>
-      {asked && !unlocked && <EnvUnlock title="Enter your environment password to give them access." />}
+      {asked && !unlocked && <EnvUnlock reason="Enter your environment password to give them access." />}
     </div>
   )
 }
@@ -88,7 +88,7 @@ export function useRecordingKeyActions(teamId: string): { notices: React.ReactNo
           </Button>
         </div>
       )}
-      {asked && !unlocked && <EnvUnlock title="Enter your environment password to change the recording key." />}
+      {asked && !unlocked && <EnvUnlock reason="Enter your environment password to change the recording key." />}
       {replacing && state && (
         <ConfirmAction
           open

@@ -16,6 +16,7 @@ export const auditStreamsQuery = (team: string) =>
     queryKey: ["team", team, "audit-streams"],
     queryFn: ({ signal }) => api<AuditStream[]>(path(team), { signal }),
     staleTime: 15_000,
+    refetchInterval: 15_000,
   })
 
 export const saveAuditStream = (team: string, kind: StreamKind, input: AuditStreamInput) =>

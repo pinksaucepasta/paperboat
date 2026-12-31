@@ -23,9 +23,9 @@ var (
 		return err == nil && installed
 	}
 	serviceOwnerCall = adminapi.Call
-	// serviceRegisteredWith: this computer is a machine on issuer's server, the one the service uses.
-	serviceRegisteredWith = func(issuer string) (bool, error) {
-		return localDaemonRegistrationMatches(&config.Config{ServerURL: issuer})
+	// serviceRegisteredWith is this computer's machine on issuer's server, the one the service uses; "" when it is none.
+	serviceRegisteredWith = func(issuer string) (machineID string, err error) {
+		return localRegisteredMachine(&config.Config{ServerURL: issuer})
 	}
 )
 
@@ -38,15 +38,16 @@ func pinServiceOwner(ctx context.Context, w io.Writer, store config.ProfileStore
 	if !serviceOwnerApplies() {
 		return
 	}
-	if registered, err := serviceRegisteredWith(issuer); err != nil || !registered {
+	machineID, err := serviceRegisteredWith(issuer)
+	if err != nil || machineID == "" {
 		return // not a machine on this server: its token is not the service's to check
 	}
-	err := func() error {
+	err = func() error {
 		credential, err := store.CredentialFor(issuer)
 		if err != nil {
 			return err
 		}
-		args, err := json.Marshal(adminapi.BindOwnerArgs{AccountID: account.ID, Email: account.Email, AccessToken: credential.AccessToken, Issuer: issuer})
+		args, err := json.Marshal(adminapi.BindOwnerArgs{AccountID: account.ID, Email: account.Email, AccessToken: credential.AccessToken, Issuer: issuer, MachineID: machineID})
 		if err != nil {
 			return err
 		}

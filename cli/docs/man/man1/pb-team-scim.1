@@ -2,7 +2,7 @@
 .TH "PB-TEAM-SCIM" "1" "Sep 2026" "Paperboat" "Paperboat CLI"
 
 .SH NAME
-pb-team-scim - Directory sync (SCIM) for a team (owners and admins)
+pb-team-scim - People and groups from your company (SCIM) for a team (owners and admins)
 
 
 .SH SYNOPSIS
@@ -10,37 +10,16 @@ pb-team-scim - Directory sync (SCIM) for a team (owners and admins)
 
 
 .SH DESCRIPTION
-Directory sync for a team through WorkOS: connect your company directory (Okta, Entra ID, Google Workspace and others) and Paperboat adds, updates and removes members to match it within seconds. Map directory groups to team roles. Removing someone in the directory removes them from the team at once and ends their open sessions.
+People and groups from your company for a team: Okta, Microsoft Entra ID or another provider adds, updates and removes members over SCIM. Map its groups to team roles. Deactivating or removing someone there removes them from the team at once and ends their open sessions; their private account stays.
 
 .PP
-With --json, this command group lists its available commands.
+Global options (--config, --json, --no-customization, --server, --workspace) apply to this command too; see pb(1).
 
 
 .SH OPTIONS
-\fB-h\fP, \fB--help\fP[=false]
+\fB-h\fP, \fB--help\fP
 	help for scim
 
 
-.SH OPTIONS INHERITED FROM PARENT COMMANDS
-\fB--config\fP=""
-	path to the CLI config file
-
-.PP
-\fB--json\fP[=false]
-	print machine-readable JSON
-
-.PP
-\fB--no-customization\fP[=false]
-	ignore local shortcuts, command defaults, and TUI preferences
-
-.PP
-\fB--server\fP=""
-	paperboat-server base URL override
-
-.PP
-\fB--workspace\fP=""
-	resource workspace selector: personal or a team slug
-
-
 .SH SEE ALSO
-\fBpb-team(1)\fP, \fBpb-team-scim-map(1)\fP, \fBpb-team-scim-setup(1)\fP, \fBpb-team-scim-status(1)\fP
+\fBpb-team(1)\fP, \fBpb-team-scim-map(1)\fP, \fBpb-team-scim-status(1)\fP, \fBpb-team-scim-token(1)\fP

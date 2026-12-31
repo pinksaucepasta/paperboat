@@ -40,13 +40,17 @@ func parseSSHMachineOperand(value string, names func() sshnames.Endings) (target
 }
 
 func actionSSH(command *cobra.Command, args []string) error {
-	dash := command.ArgsLenAtDash()
+	return connectSSH(command, args, command.ArgsLenAtDash())
+}
+
+// connectSSH connects to args[0]; dash is how many arguments stood before --, less than 0 without one.
+func connectSSH(command *cobra.Command, args []string, dash int) error {
 	if len(args) == 0 && dash < 0 && !jsonOutputRequested(command) && hostDependenciesOf(command.Context()).isTerminal() {
 		name, err := chooseTerminalMachine(command, "Connect with SSH")
 		if err != nil {
 			return err
 		}
-		return actionSSH(command, []string{name})
+		return connectSSH(command, []string{name}, -1)
 	}
 	if len(args) == 0 || dash == 0 {
 		return missingOperand(command, nil)
@@ -69,7 +73,7 @@ func actionSSH(command *cobra.Command, args []string) error {
 		return names
 	}
 	if host, user, ok := lanSSHOperand(args[0], lookupNames); ok {
-		return actionLANSSH(command, ctx, host, user, args[1:], dash == 1)
+		return actionLANSSH(command, ctx, host, user, false, args[1:], dash == 1)
 	}
 	targetName, targetUser, err := parseSSHMachineOperand(args[0], lookupNames)
 	if err != nil {
@@ -82,6 +86,9 @@ func actionSSH(command *cobra.Command, args []string) error {
 	}
 	client, machine, target, err := resolveSSHCommandTargetWarm(&connect, targetName)
 	if err != nil {
+		if host, ok := shortLANHost(command.Context(), targetName, lookupNames); ok {
+			return actionLANSSH(command, ctx, host, targetUser, true, args[1:], dash == 1)
+		}
 		return friendlyCommandError(err)
 	}
 	names, err := configuredManagedSSHNames(&connect)
@@ -305,6 +312,9 @@ func actionSSHProxy(command *cobra.Command, _ []string) error {
 	// stalled step fails with pb's name for it instead of OpenSSH's "timed out during banner exchange".
 	setupCtx, cancelSetup := context.WithDeadline(command.Context(), sshConnectDeadline(time.Now()))
 	defer cancelSetup()
+	if service, _ := command.Flags().GetBool("service"); service {
+		return proxyShortLANSSH(command, actionContext(command, nil), host, portText)
+	}
 	step := "resolve target"
 	named := func(err error) error { return sshSetupStepError(setupCtx, command.Context(), host, step, err) }
 	ctx := actionContext(command, nil)
@@ -663,6 +673,12 @@ func actionSSHKnownHosts(command *cobra.Command, _ []string) error {
 	names, err := configuredManagedSSHNames(ctx)
 	if err != nil {
 		return err
+	}
+	if service, _ := command.Flags().GetBool("service"); service {
+		if name, err := managedssh.ParseShortServiceHost(host, names); err == nil {
+			printLANKnownHosts(command, names, name, host, portText)
+		}
+		return nil
 	}
 	alias, err := managedssh.ParseAliasHost(host, names)
 	if service, lanMachine, serviceErr := managedssh.ParseServiceHost(host, names); err != nil && serviceErr == nil {

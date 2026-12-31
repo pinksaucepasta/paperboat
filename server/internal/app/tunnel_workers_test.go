@@ -54,6 +54,8 @@ type recordingTunnelExpiryReconciler struct {
 	err     error
 }
 
+func (r *recordingTunnelExpiryReconciler) FollowServices(context.Context, string) error { return nil }
+
 func (r *recordingTunnelExpiryReconciler) SettleAddressMoves(_ context.Context, request tunnelv1.ExpiryReconcileRequest) error {
 	r.settle = request
 	return nil

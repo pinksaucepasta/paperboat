@@ -16,6 +16,7 @@ import { useListScope } from "@/components/list-scope"
 import { ListToolbar } from "@/components/list-toolbar"
 import { LoadError } from "@/components/load-error"
 import { Button } from "@/components/button"
+import { ListOrEmpty } from "@/components/list-or-empty"
 import { Empty, EmptyDescription, EmptyHeader, EmptyMedia, EmptyTitle } from "@/components/ui/empty"
 import { useLastCount } from "@/lib/last-count"
 import { useShellState } from "@/lib/use-shell-state"
@@ -84,6 +85,12 @@ function VariableList({
   const shown = query
     ? rows.filter((row) => row.name.toLowerCase().includes(query) || label(row.place).toLowerCase().includes(query))
     : rows
+  const lock = (
+    <Button variant="secondary" size="lg" className="text-muted-foreground" onClick={lockVault}>
+      <LockSimpleIcon data-icon="inline-start" />
+      Lock
+    </Button>
+  )
   const add = () => setDialog({ kind: "add", machine: machineId ?? undefined })
   const actions = (
     <>
@@ -106,10 +113,7 @@ function VariableList({
   const table = (
     <>
       <ListToolbar search={{ value: search, onChange: setSearch, placeholder: "Search variables" }}>
-        <Button variant="ghost" size="lg" className="text-muted-foreground" onClick={lockVault}>
-          <LockSimpleIcon data-icon="inline-start" />
-          Lock
-        </Button>
+        {lock}
         {actions}
       </ListToolbar>
       <EnvTable
@@ -126,19 +130,27 @@ function VariableList({
     <section className="flex flex-col gap-3" data-variables>
       {list.isError && !list.data ? (
         <LoadError what="your variables" error={list.error} retry={() => list.refetch()} instead={table} />
-      ) : list.data && rows.length === 0 ? (
-        <Empty className="py-16">
-          <EmptyHeader>
-            <EmptyMedia variant="icon">
-              <KeyIcon />
-            </EmptyMedia>
-            <EmptyTitle>{machineId ? "No variables on this machine" : "No variables yet"}</EmptyTitle>
-            <EmptyDescription>Set one for {team && "your team, "}all your machines or just one.</EmptyDescription>
-          </EmptyHeader>
-          <div className="flex flex-wrap justify-center gap-2">{actions}</div>
-        </Empty>
       ) : (
-        table
+        <ListOrEmpty
+          isEmpty={list.data && rows.length === 0}
+          empty={
+            <Empty className="py-16">
+              <EmptyHeader>
+                <EmptyMedia variant="icon">
+                  <KeyIcon />
+                </EmptyMedia>
+                <EmptyTitle>{machineId ? "No variables on this machine" : "No variables yet"}</EmptyTitle>
+                <EmptyDescription>Set one for {team && "your team, "}all your machines or just one.</EmptyDescription>
+              </EmptyHeader>
+              <div className="flex flex-wrap justify-center gap-2">
+                {lock}
+                {actions}
+              </div>
+            </Empty>
+          }
+        >
+          {table}
+        </ListOrEmpty>
       )}
       {list.data?.teamKeyMissing && (
         <p className="text-sm text-muted-foreground">
@@ -168,7 +180,7 @@ function Waiting({ workspace, machineId }: { workspace: string; machineId: strin
   return (
     <div className="flex flex-wrap items-center gap-3 surface rounded-lg p-4 text-sm" data-env-waiting>
       <span className="min-w-0 flex-1">This machine hasn’t been given all of these yet.</span>
-      <Button size="lg" disabled={send.isPending} onClick={() => send.mutate()}>
+      <Button variant="outline" size="lg" disabled={send.isPending} onClick={() => send.mutate()}>
         {send.isPending ? "Sending…" : "Send them"}
       </Button>
       {send.isError && (

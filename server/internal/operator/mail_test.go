@@ -12,6 +12,8 @@ import (
 	"github.com/pinksaucepasta/paperboat/server/internal/auth"
 	"github.com/pinksaucepasta/paperboat/server/internal/config"
 	"github.com/pinksaucepasta/paperboat/server/internal/db"
+	"github.com/pinksaucepasta/paperboat/server/internal/transactionalmail"
+	"github.com/pinksaucepasta/paperboat/server/internal/transactionalmail/mailtest"
 )
 
 func TestFailedMailIsListedAndRedrivenOncePostgres(t *testing.T) {
@@ -53,13 +55,18 @@ func TestFailedMailIsListedAndRedrivenOncePostgres(t *testing.T) {
 	}
 	page := value.(MailFailurePage)
 	var listed []string
-	for _, m := range page.Mails {
+	for _, m := range page.Items {
 		listed = append(listed, m.ID)
 	}
-	if page.Total < 1 || !slices.Contains(listed, failedID) || slices.Contains(listed, sentID) {
-		t.Fatalf("failed-mail list = %v (total %d), want %s and not %s", listed, page.Total, failedID, sentID)
+	if page.Count() < 1 || !slices.Contains(listed, failedID) || slices.Contains(listed, sentID) {
+		t.Fatalf("failed-mail list = %v (total %d), want %s and not %s", listed, page.Count(), failedID, sentID)
 	}
 
+	// Without a mail server it would wait for one that is set much later.
+	if err := service.RedriveMail(ctx, "", failedID); !errors.Is(err, transactionalmail.ErrOff) {
+		t.Fatalf("redrive without a mail server = %v", err)
+	}
+	t.Cleanup(mailtest.On(t, store))
 	if err := service.RedriveMail(ctx, "", sentID); !errors.Is(err, ErrNotFound) {
 		t.Fatalf("redrive of a sent mail = %v, want not found (it must never be sent twice)", err)
 	}

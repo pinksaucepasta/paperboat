@@ -124,7 +124,7 @@ class _PermissionsScreenState extends State<PermissionsScreen>
               title: 'Battery',
               subtitle: switch (battery) {
                 true => 'Unrestricted',
-                false => 'Optimised. Android may stop the VPN and terminals when the screen is off.',
+                false => 'Optimized. Android may stop the VPN and terminals when the screen is off.',
                 null => 'Open Android’s battery settings for Paperboat',
               },
               external: true,

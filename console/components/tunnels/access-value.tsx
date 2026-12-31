@@ -10,6 +10,7 @@ import {
   choicesOf,
   isGated,
   linkAudience,
+  madeBy,
   modeFor,
   useBrowserGated,
   whoOpens,
@@ -56,7 +57,7 @@ export function AccessValue({ link }: { link: Tunnel }) {
   const queryClient = useQueryClient()
   const workspaceGated = useBrowserGated()
   const me = useApiQuery(meQuery).data
-  const theirs = me !== undefined && me.id !== link.account_id
+  const theirs = me !== undefined && me.id !== madeBy(link)
   // The server's own answer for this link; for a private one, whether making it public would be gated.
   const gated = isGated(link) || (link.access_mode !== "public" && !link.owner_team_id && workspaceGated)
   const [asked, setAsked] = useShellState<Audience | undefined>("tunnels/access-value.tsx:asked", undefined)

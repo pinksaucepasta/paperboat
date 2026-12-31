@@ -58,19 +58,23 @@ func (s *Service) describeMachineAccess(ctx context.Context, account string, mac
  CASE WHEN NOT $3::boolean THEN (m.owner_team_id IS NULL AND m.user_id=$1 AND m.deleted_at IS NULL) OR machine_management_allowed($1,m.id)
       WHEN $4::text IS NULL THEN m.user_id=$1 AND m.owner_team_id IS NULL
       ELSE coalesce(m.owner_team_id=$4 AND machine_management_allowed($1,m.id),false) END,
+ m.owner_team_id IS NOT NULL AND (NOT $3::boolean OR m.owner_team_id=$4) IS TRUE AND machine_upkeep_allowed($1,m.id),
  EXISTS(SELECT 1 FROM team_resource_bindings b WHERE b.resource_kind='machine' AND b.resource_id=m.id AND b.active AND (NOT $3::boolean OR $4::text IS NULL OR b.team_id=$4)),
  coalesce(CASE WHEN $3::boolean AND $4::text IS NOT NULL THEN
    CASE WHEN team_machine_bound_for($1,$4,m.id) THEN (SELECT json_agg(capability) FROM unnest(ARRAY['terminal','exec','managed_ssh','files','tunnel_manage','private_access']) capability WHERE
     NOT isempty(CASE WHEN capability='private_access' THEN workspace_policy_ports($1,$4,m.id,capability) ELSE workspace_policy_rule_ports($1,$4,m.id,capability) END)
-    OR capability='private_access' AND EXISTS(SELECT 1 FROM machine_port_names n WHERE n.machine_id=m.id AND n.scope='machine' AND service_reach_allowed($1,$4,n.id,NULL))) END
+    OR capability='private_access' AND EXISTS(SELECT 1 FROM machine_port_names n WHERE n.machine_id=m.id AND (n.scope='machine' OR n.kind<>'port') AND service_reach_allowed($1,$4,n.id,NULL))) END
   ELSE (SELECT json_agg(capability) FROM unnest(ARRAY['terminal','exec','managed_ssh','files','tunnel_manage','private_access']) capability WHERE
    CASE WHEN own.clean THEN true WHEN NOT $3::boolean THEN machine_capability_allowed($1,m.id,capability)
      OR capability='private_access' AND (m.user_id<>$1 OR m.owner_team_id IS NOT NULL) AND EXISTS(SELECT 1 FROM machine_port_names n JOIN team_resource_bindings b
-      ON b.resource_kind='machine' AND b.resource_id=n.machine_id AND b.active WHERE n.machine_id=m.id AND n.scope='machine' AND service_reach_allowed($1,b.team_id,n.id,NULL))
+      ON b.resource_kind='machine' AND b.resource_id=n.machine_id AND b.active AND b.team_id=n.owner_team_id WHERE n.machine_id=m.id AND (n.scope='machine' OR n.kind<>'port') AND service_reach_allowed($1,b.team_id,n.id,NULL))
         ELSE m.user_id=$1 AND m.owner_team_id IS NULL AND m.revoked_at IS NULL AND m.deleted_at IS NULL AND NOT machine_policy_denies($1,m.id,capability) END) END,'[]'::json),
  coalesce(l.address_slot, 0),
- CASE WHEN m.owner_team_id IS NULL AND m.user_id=$1 THEN paperboat.recording_team(m.id) END, EXISTS(SELECT 1 FROM paperboat.peer_network_identities n JOIN paperboat.peer_endpoint_certificates c ON c.fingerprint=n.quic_certificate_fingerprint AND c.revoked_at IS NULL AND c.expires_at>now() WHERE n.machine_id=m.id AND n.machine_generation=m.installation_generation AND n.revoked_at IS NULL),
- m.exit_node_offered, m.exit_node_offered AND EXISTS(SELECT 1 FROM machine_exit_authorities($1,m.id) a WHERE NOT $3::boolean OR a.team_id IS NOT DISTINCT FROM $4)
+ EXISTS(SELECT 1 FROM paperboat.peer_network_identities n JOIN paperboat.peer_endpoint_certificates c ON c.fingerprint=n.quic_certificate_fingerprint AND c.revoked_at IS NULL AND c.expires_at>now() WHERE n.machine_id=m.id AND n.machine_generation=m.installation_generation AND n.revoked_at IS NULL),
+ coalesce((SELECT json_agg(coalesce(o.team_id,'personal') ORDER BY o.team_id NULLS FIRST) FROM machine_exit_offers o WHERE o.machine_id=m.id
+  AND CASE WHEN $3::boolean THEN o.team_id IS NOT DISTINCT FROM $4 ELSE machine_upkeep_allowed($1,m.id)
+   OR EXISTS(SELECT 1 FROM machine_exit_authorities($1,m.id) a WHERE a.team_id IS NOT DISTINCT FROM o.team_id) END),'[]'::json),
+ EXISTS(SELECT 1 FROM machine_exit_authorities($1,m.id) a WHERE NOT $3::boolean OR a.team_id IS NOT DISTINCT FROM $4)
  FROM user_machines m LEFT JOIN paperboat.control_sync_leases l ON l.account_id=$1 AND l.machine_id=m.id
  CROSS JOIN LATERAL (SELECT m.user_id=$1 AND m.owner_team_id IS NULL AND m.revoked_at IS NULL AND m.deleted_at IS NULL
   AND NOT EXISTS(SELECT 1 FROM workspace_policies w JOIN workspace_policy_rules r ON r.policy_id=w.id AND r.deny WHERE w.owner_account=$1) AS clean) own
@@ -81,19 +85,25 @@ func (s *Service) describeMachineAccess(ctx context.Context, account string, mac
 		defer rows.Close()
 		for rows.Next() {
 			var id string
-			var manage, shared bool
+			var manage, maintain, shared bool
 			var permissions []byte
 			var slot int
-			var recordingTeam sql.NullString
 			var machineApproved bool
-			var exitNode, mayExit bool
-			if err := rows.Scan(&id, &manage, &shared, &permissions, &slot, &recordingTeam, &machineApproved, &exitNode, &mayExit); err != nil {
+			var exitOffers []byte
+			var mayExit bool
+			if err := rows.Scan(&id, &manage, &maintain, &shared, &permissions, &slot, &machineApproved, &exitOffers, &mayExit); err != nil {
 				return err
 			}
 			machine := byID[id]
-			machine.ExitNodeOffered = exitNode
-			machine.CanManage, machine.Shared = manage, shared
-			machine.RecordingTeamID = recordingTeam.String
+			var offeredIn []string
+			if err := json.Unmarshal(exitOffers, &offeredIn); err != nil {
+				return err
+			}
+			machine.ExitNodeOffered, machine.ExitWorkspaces = len(offeredIn) > 0, nil
+			if !scoped {
+				machine.ExitWorkspaces = offeredIn
+			}
+			machine.CanManage, machine.CanMaintain, machine.Shared = manage, manage || maintain, shared
 			machine.NetworkApproved = machineApproved
 			if slot > 0 {
 				machine.AssignedIP = machineaddress.FromSlot(slot).String()
@@ -152,7 +162,7 @@ func (s *Service) holdToScope(ctx context.Context, account string, ids []string,
 		if m.OwnerAccount != account {
 			m.OwnerAccount = ""
 		}
-		m.CanManage, m.RecordingTeamID, m.Recipe = false, "", ""
+		m.CanManage, m.CanMaintain, m.Recipe = false, false, ""
 		if !slices.ContainsFunc(m.Permissions, func(p string) bool { return slices.Contains([]string{"terminal", "exec", "managed_ssh", "files"}, p) }) {
 			m.WorkspaceRoot = "" // a home folder, which carries a person's name
 		}
@@ -165,7 +175,7 @@ func (s *Service) holdToScope(ctx context.Context, account string, ids []string,
 func (s *Service) hideDetails(ctx context.Context, account string, teamID any, byID map[string]*UserMachine) error {
 	var ids []string
 	for id, m := range byID {
-		if !m.CanManage && (m.Ownership != "personal" || m.OwnerAccount != account) &&
+		if !m.CanMaintain && (m.Ownership != "personal" || m.OwnerAccount != account) &&
 			!slices.ContainsFunc(m.Permissions, func(p string) bool { return p != "private_access" && p != "exit_node" }) {
 			ids = append(ids, id)
 		}
@@ -175,8 +185,9 @@ func (s *Service) hideDetails(ctx context.Context, account string, teamID any, b
 	}
 	rows, err := s.db.SQL().QueryContext(ctx, `SELECT m.id,
  coalesce((SELECT string_agg(CASE WHEN upper(r)-1=lower(r) THEN lower(r)::text ELSE lower(r)||'-'||upper(r)-1 END,',' ORDER BY lower(r)) FROM unnest(reach.ports) r),''),
- coalesce((SELECT json_agg(n.name ORDER BY n.name) FROM machine_port_names n WHERE n.machine_id=m.id AND n.scope='machine'
-  AND ((n.kind='port' AND reach.ports @> n.port) OR EXISTS(SELECT 1 FROM unnest(reach.teams) team WHERE service_reach_allowed($1,team,n.id,NULL)))),'[]'::json)
+ coalesce((SELECT json_agg(n.name||coalesce((SELECT '.'||d.name FROM machine_port_names d WHERE d.id=n.device_id),'') ORDER BY n.name) FROM machine_port_names n WHERE n.machine_id=m.id AND (n.scope='machine' OR n.kind<>'port')
+  AND n.owner_team_id=ANY(reach.teams) AND ((n.kind='port' AND team_machine_bound_for($1,n.owner_team_id,m.id) AND workspace_policy_ports($1,n.owner_team_id,m.id,'private_access') @> n.port)
+   OR service_reach_allowed($1,n.owner_team_id,n.id,NULL))),'[]'::json)
  FROM user_machines m CROSS JOIN LATERAL (SELECT array_agg(b.team_id) AS teams,coalesce(range_agg(p.ports),'{}'::int4multirange) AS ports
   FROM team_resource_bindings b CROSS JOIN LATERAL (SELECT CASE WHEN team_machine_bound_for($1,b.team_id,m.id)
    THEN workspace_policy_ports($1,b.team_id,m.id,'private_access') ELSE '{}'::int4multirange END AS ports) p
@@ -238,7 +249,7 @@ func (s *Service) describeTags(ctx context.Context, account string, teamID any, 
 		m.Tags = []string{}
 	}
 	rows, err := s.db.SQL().QueryContext(ctx, `SELECT t.machine_id,t.tag FROM workspace_policy_tags t JOIN workspace_policies p ON p.id=t.policy_id
-	 WHERE CASE WHEN $2::text IS NULL THEN p.owner_account=$1 ELSE p.team_id=$2 END AND t.machine_id=ANY($3::text[]) ORDER BY t.machine_id,t.tag`, account, teamID, ids)
+	 WHERE CASE WHEN $2::text IS NULL THEN p.owner_account=$1 ELSE p.team_id=$2 END AND t.machine_id=ANY($3::text[]) AND NOT starts_with(t.tag,'added-by:') ORDER BY t.machine_id,t.tag`, account, teamID, ids)
 	if err != nil {
 		return err
 	}

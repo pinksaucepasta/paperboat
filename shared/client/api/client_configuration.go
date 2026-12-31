@@ -27,13 +27,22 @@ type ClientConfiguration struct {
 	SharedFileMaxBytes int64 `json:"shared_file_max_bytes"`
 	// PushPublicKey is what the phone app registers with to be woken when files wait for it.
 	PushPublicKey string `json:"push_public_key"`
-	// PrivacyURL is the privacy policy page; empty when the server has no marketing site address.
+	// PrivacyURL is the privacy policy page; empty when the server sets none.
 	PrivacyURL string `json:"privacy_url"`
 	// PurchaseConsent is the no-refund wording a buyer accepts before paying, and its version.
 	PurchaseConsent struct {
 		Version string `json:"version"`
 		Text    string `json:"text"`
 	} `json:"purchase_consent"`
+}
+
+// TeamSignInURL is a team's own sign-in page in the console, or "" when the server has no console address.
+func (c ClientConfiguration) TeamSignInURL(team string) string {
+	console, err := url.Parse(c.ConsoleURL)
+	if err != nil || console.Scheme != "https" && console.Scheme != "http" || console.Host == "" || console.User != nil || !ValidWorkspaceSelector(team) {
+		return ""
+	}
+	return console.JoinPath("login", "team", team).String()
 }
 
 func FetchClientConfiguration(ctx context.Context, do func(context.Context, string, string, any, any) error) (ClientConfiguration, error) {

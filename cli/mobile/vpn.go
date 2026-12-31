@@ -6,6 +6,7 @@ import (
 	"context"
 	"errors"
 	"io"
+	"maps"
 	"net"
 	"net/netip"
 	"slices"
@@ -20,6 +21,7 @@ import (
 	"github.com/pinksaucepasta/paperboat/cli/internal/hostruntime/tunnellease"
 	"github.com/pinksaucepasta/paperboat/cli/internal/lanroute"
 	"github.com/pinksaucepasta/paperboat/cli/internal/peertransport/networkmonitor"
+	"github.com/pinksaucepasta/paperboat/cli/internal/privatedomain"
 	wire "github.com/pinksaucepasta/paperboat/shared/machineservices"
 	"github.com/pinksaucepasta/paperboat/shared/sshnames"
 	"gvisor.dev/gvisor/pkg/tcpip"
@@ -124,6 +126,7 @@ func (c *Core) StartVPN(fd int) error {
 	c.mu.Unlock()
 	c.succeeded("vpn")
 	c.emit("vpn", c.vpnState())
+	c.presenceChanged()
 	return nil
 }
 
@@ -140,6 +143,7 @@ func (c *Core) StopVPN() {
 	}
 	v.close()
 	c.emit("vpn", c.vpnState())
+	c.presenceChanged()
 }
 
 // restartVPN rebuilds the running VPN's stack on the same TUN for a newly selected workspace: every flow (reset), the
@@ -176,6 +180,7 @@ func (c *Core) restartVPN(s *session) {
 		_ = syscall.Close(v.fd)
 		c.report("vpn", err)
 		c.emit("vpn", c.vpnState())
+		c.presenceChanged()
 	}
 }
 
@@ -225,6 +230,7 @@ func (c *Core) NetworkChanged(dnsServers, privateDNS, defaultInterface string, n
 	c.dns = servers
 	if askAgain { // another network can have a host of its own by a machine's name
 		c.names = new(sshnames.Checker)
+		maps.DeleteFunc(c.proofs, func(_ string, p *privatedomain.Proof) bool { return p.State() == privatedomain.Blocked }) // this network may let the check through
 	}
 	s, names := c.session, c.names
 	c.mu.Unlock()
@@ -410,7 +416,7 @@ func (v *vpnStack) acceptTCP(c *Core, r *tcp.ForwarderRequest) {
 	if target != "" && port != 443 {
 		var err error
 		switch {
-		case service && port == 80 && host.web && host.name != "" && wire.DefaultWebPort(host.ports) != 80, !service && port == 80 && !serves() && c.inventory.pageHost(dst) != "":
+		case service && port == 80 && host.web && host.name != "" && !wire.HasPort(host.ports, 80), !service && port == 80 && !serves() && c.inventory.pageHost(dst) != "":
 			page = true
 		case serves():
 			if remote, err = v.guard.dial(v.ctx, dialTarget, target, port); err != nil {

@@ -84,7 +84,7 @@ FROM paths JOIN generate_series(1,$5::int) n ON m=CASE WHEN n%2=0 THEN 'edge' EL
 	if got.Totals.Upload != resources*events || got.Totals.Download != 2*resources*events || len(got.Totals.ByPath) != 2 {
 		t.Fatalf("totals = %+v", got.Totals)
 	}
-	if len(got.Resources) != MaxResources || got.Pagination.Total != resources || got.Pagination.NextOffset == nil {
+	if len(got.Resources) != MaxResources || got.Pagination.Total != resources || got.Total != resources || got.Pagination.NextOffset == nil {
 		t.Fatalf("resources = %d, pagination = %+v", len(got.Resources), got.Pagination)
 	}
 	for _, r := range got.Resources {

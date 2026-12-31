@@ -19,6 +19,7 @@ import (
 	"github.com/google/uuid"
 
 	"github.com/pinksaucepasta/paperboat/server/internal/auth"
+	"github.com/pinksaucepasta/paperboat/server/internal/oidclogin"
 	"github.com/pinksaucepasta/paperboat/server/internal/signinrules"
 )
 
@@ -73,7 +74,7 @@ func (p pocketID) person(email string, verified bool) *http.Client {
 // trip opens the address of a sign-in in the person's browser and brings back what Pocket ID sends to callback.
 func (p pocketID) trip(s *Service, ctx context.Context, browser *http.Client, id, purpose, callback, userID string) (Outcome, error) {
 	p.t.Helper()
-	address, cookie, err := s.StartProvider(ctx, id, purpose, userID)
+	address, cookie, err := s.startTrip(ctx, id, purpose, userID)
 	if err != nil {
 		p.t.Fatal(err)
 	}
@@ -102,8 +103,7 @@ func TestPocketID(t *testing.T) {
 	roots := x509.NewCertPool()
 	roots.AppendCertsFromPEM(pem)
 	transport := &http.Transport{TLSClientConfig: &tls.Config{RootCAs: roots}}
-	s.HTTP = ProviderClient()
-	s.HTTP.Transport = boundedReply{transport}
+	s.OIDC.HTTP = oidclogin.HTTPClient(transport)
 	pocket := pocketID{t: t, url: issuer, key: os.Getenv("PAPERBOAT_TEST_POCKET_ID_KEY"), transport: transport}
 
 	// Our admin names the client first: the callback addresses to enter at Pocket ID hold the provider's id.

@@ -10,6 +10,8 @@ class Phone {
     required this.name,
     this.online = false,
     this.lastSeenAt,
+    this.tags = const [],
+    this.deviceType = 'phone',
   });
 
   factory Phone.fromJson(Json j) => Phone(
@@ -17,10 +19,16 @@ class Phone {
     name: asText(j['name']) ?? '',
     online: j['online'] == true,
     lastSeenAt: DateTime.tryParse(asText(j['lastSeenAt']) ?? ''),
+    tags: asTags(j['tags']),
+    deviceType: asText(j['deviceType']) ?? 'phone',
   );
 
   final String id;
   final String name;
+  final List<String> tags;
+
+  /// The icon chosen for it, else 'phone'.
+  final String deviceType;
 
   /// Paperboat is open on it.
   final bool online;

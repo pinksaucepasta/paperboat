@@ -145,7 +145,7 @@ def team_plan():
         return 'the operator credential file ~/.config/paperboat-dev/operator-cred (email, password, authenticator key; mode 600) is missing (%s)' % FIX_ACCOUNTS
     done = subprocess.run([sys.executable, str(HERE / 'operator_fixture.py'), 'status'], capture_output=True, text=True, timeout=120)
     if done.returncode:
-        return 'the smoke team has no running paid plan (30+ days) with the SSO and SCIM add-ons (%s). Fix: python3 tools/device-smoke/operator_fixture.py ensure' % (done.stdout.strip() or done.stderr.strip())[-160:]
+        return 'the smoke team has no running paid plan (30+ days) with the SAML add-on (%s). Fix: python3 tools/device-smoke/operator_fixture.py ensure' % (done.stdout.strip() or done.stderr.strip())[-160:]
     return None
 
 

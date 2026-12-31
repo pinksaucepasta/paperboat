@@ -42,6 +42,30 @@ Future<void> choose(WidgetTester tester, String name) async {
 }
 
 void main() {
+  testWidgets('a notice opens its terminal in the workspace it is in', (
+    tester,
+  ) async {
+    final core = coreIn(personal);
+    final models = await pumpApp(tester, core);
+    OpenTerminalEvent wanted(String machine) => OpenTerminalEvent(
+      machineId: machine,
+      sessionId: 'ts_9',
+      name: 'api',
+      workspace: acme.id,
+    );
+    core.emit(wanted(models.machines.machines.first.id));
+    await settle(tester);
+    await settle(tester);
+    expect(core.calls, contains('workspace.set ${acme.id}'));
+    expect(core.calls, contains('terminal.open ts_9'));
+
+    // One whose machine is gone is said, not kept for a later switch.
+    core.emit(wanted('gone'));
+    await settle(tester);
+    expect(find.text('That terminal is no longer available.'), findsOneWidget);
+    expect(models.terminalWanted.value, isNull);
+  });
+
   testWidgets('the drawer header shows the workspace in use', (tester) async {
     await pumpApp(tester, coreIn(acme));
     await tester.tap(find.byTooltip('Open navigation menu'));
@@ -215,22 +239,213 @@ void main() {
     expect(find.text('No workspace matches “zzz”'), findsOneWidget);
   });
 
-  testWidgets('a team that needs SSO says so and the refusal shows', (
+  /// Globex once the account is signed in there.
+  const globexSignedIn = Workspace(
+    id: 'w2',
+    name: 'Globex',
+    kind: 'team',
+    role: 'member',
+    ssoRequired: true,
+    ssoSignedIn: true,
+  );
+  const signInPage = '/login/team/w2';
+  final inDialog = find.byType(AlertDialog);
+
+  Future<void> tick(WidgetTester tester) async {
+    await tester.pump(const Duration(seconds: 3));
+    await settle(tester);
+  }
+
+  testWidgets('a team that needs company sign-in asks, waits and switches', (
+    tester,
+  ) async {
+    final core = coreIn(personal);
+    final models = await pumpApp(tester, core);
+    await openSwitcher(tester);
+    expect(row('Needs company sign-in'), findsOneWidget);
+
+    await choose(tester, 'Globex');
+    expect(find.text('Globex needs company sign-in'), findsOneWidget);
+    expect(find.textContaining(ada.email), findsWidgets);
+    expect(core.calls.where((c) => c.startsWith('browser.open')), isEmpty);
+
+    await tester.tap(find.text('Sign in'));
+    await settle(tester);
+    expect(
+      core.calls,
+      contains('browser.open ${core.consoleAddress}$signInPage'),
+    );
+    expect(find.text('Waiting for your sign-in'), findsOneWidget);
+    expect(core.calls, isNot(contains('workspace.set w2')));
+
+    // No network for a moment does not end the wait.
+    core.workspacesError = failure('network', 'No connection.');
+    await tick(tester);
+    expect(find.text('Waiting for your sign-in'), findsOneWidget);
+
+    core
+      ..workspacesError = null
+      ..workspaceItems = [personal, acme, globexSignedIn];
+    await tick(tester);
+    expect(core.calls, contains('workspace.set w2'));
+    expect(models.workspace.current?.name, 'Globex');
+    expect(inDialog, findsNothing);
+    expect(inSheet, findsNothing);
+  });
+
+  testWidgets('a cancelled company sign-in asks no more and changes nothing', (
     tester,
   ) async {
     final core = coreIn(personal);
     await pumpApp(tester, core);
     await openSwitcher(tester);
-    expect(row('Needs SSO sign-in'), findsOneWidget);
-
     await choose(tester, 'Globex');
-    expect(core.calls, contains('workspace.set w2'));
-    expect(find.text(ssoFirst), findsOneWidget);
-    expect(inSheet, findsOneWidget);
-
-    await tester.tap(find.text('Open console'));
+    await tester.tap(find.text('Sign in'));
     await settle(tester);
-    expect(core.calls, contains('browser.open ${core.consoleAddress}/'));
+    await tester.tap(find.text('Cancel'));
+    await settle(tester);
+    expect(inDialog, findsNothing);
+    expect(inSheet, findsOneWidget);
+    final asked = count(core, 'workspaces.list');
+    await tick(tester);
+    await tick(tester);
+    expect(count(core, 'workspaces.list'), asked);
+    expect(core.calls, isNot(contains('workspace.set w2')));
+  });
+
+  testWidgets('a login that ends during the wait goes to sign-in', (
+    tester,
+  ) async {
+    final core = coreIn(personal);
+    await pumpApp(tester, core);
+    await openSwitcher(tester);
+    await choose(tester, 'Globex');
+    await tester.tap(find.text('Sign in'));
+    await settle(tester);
+
+    core
+      ..workspacesError = failure('signed_out', 'Sign in again.')
+      ..emit(const SessionEvent('This phone was signed out. Sign in again.'));
+    await settle(tester);
+    expect(inDialog, findsNothing);
+    expect(inSheet, findsNothing);
+    expect(find.text('Sign in to Paperboat'), findsOneWidget);
+    expect(
+      find.text('This phone was signed out. Sign in again.'),
+      findsOneWidget,
+    );
+    final asked = count(core, 'workspaces.list');
+    await tick(tester);
+    expect(count(core, 'workspaces.list'), asked);
+  });
+
+  testWidgets('in the background it does not ask, and goes on after it', (
+    tester,
+  ) async {
+    final core = coreIn(personal);
+    final models = await pumpApp(tester, core);
+    await openSwitcher(tester);
+    await choose(tester, 'Globex');
+    await tester.tap(find.text('Sign in'));
+    await settle(tester);
+
+    for (final state in [
+      AppLifecycleState.inactive,
+      AppLifecycleState.hidden,
+      AppLifecycleState.paused,
+    ]) {
+      tester.binding.handleAppLifecycleStateChanged(state);
+    }
+    final asked = count(core, 'workspaces.list');
+    // Longer than the limit: the first answer afterwards still counts.
+    await tester.pump(const Duration(minutes: 21));
+    expect(count(core, 'workspaces.list'), asked);
+
+    core.workspaceItems = [personal, acme, globexSignedIn];
+    for (final state in [
+      AppLifecycleState.hidden,
+      AppLifecycleState.inactive,
+      AppLifecycleState.resumed,
+    ]) {
+      tester.binding.handleAppLifecycleStateChanged(state);
+    }
+    await tick(tester);
+    await settle(tester);
+    expect(models.workspace.current?.name, 'Globex');
+  });
+
+  testWidgets('a company sign-in nobody finishes ends after twenty minutes', (
+    tester,
+  ) async {
+    final core = coreIn(personal);
+    await pumpApp(tester, core);
+    await openSwitcher(tester);
+    await choose(tester, 'Globex');
+    await tester.tap(find.text('Sign in'));
+    await settle(tester);
+    await tester.pump(const Duration(minutes: 19));
+    await tick(tester);
+    expect(find.text('Waiting for your sign-in'), findsOneWidget);
+    await tester.pump(const Duration(minutes: 1));
+    await tick(tester);
+    expect(
+      find.text('You did not finish the company sign-in in time.'),
+      findsOneWidget,
+    );
+    final asked = count(core, 'workspaces.list');
+    await tick(tester);
+    expect(count(core, 'workspaces.list'), asked);
+    expect(find.text('Sign in'), findsOneWidget);
+  });
+
+  testWidgets('a phone without a browser shows the page’s address', (
+    tester,
+  ) async {
+    final core = coreIn(personal)
+      ..browserError = failure('unavailable', 'No browser.');
+    final models = await pumpApp(tester, core);
+    await openSwitcher(tester);
+    await choose(tester, 'Globex');
+    await tester.tap(find.text('Sign in'));
+    await settle(tester);
+    expect(find.text('No browser.'), findsOneWidget);
+    expect(find.text('Sign-in page'), findsOneWidget);
+    // Opened on another device.
+    core.workspaceItems = [personal, acme, globexSignedIn];
+    await tick(tester);
+    expect(models.workspace.current?.name, 'Globex');
+  });
+
+  testWidgets('a sign-in that runs out is said at the top with the way back', (
+    tester,
+  ) async {
+    const said = 'Your company sign-in for Globex has run out.';
+    final core = coreIn(
+      globexSignedIn,
+      items: [personal, acme, globexSignedIn],
+    );
+    await pumpApp(tester, core);
+    expect(find.text(said), findsNothing);
+
+    // Another team's is never asked for: only the one in use.
+    core.workspaceItems = [personal, acme, globex];
+    core.emit(const DataChangedEvent({'workspaces'}));
+    await settle(tester);
+    expect(find.text(said), findsOneWidget);
+
+    await tester.tap(find.text('Sign in'));
+    await settle(tester);
+    expect(
+      core.calls,
+      contains('browser.open ${core.consoleAddress}$signInPage'),
+    );
+    final machines = count(core, 'machines.list');
+    core.workspaceItems = [personal, acme, globexSignedIn];
+    await tick(tester);
+    expect(find.text(said), findsNothing);
+    expect(inDialog, findsNothing);
+    expect(count(core, 'machines.list'), greaterThan(machines));
+    expect(core.calls, isNot(contains('workspace.set w2')));
   });
 
   testWidgets('another refusal shows the core’s message', (tester) async {
@@ -241,7 +456,6 @@ void main() {
     await openSwitcher(tester);
     await choose(tester, 'Acme');
     expect(find.text('That team no longer exists.'), findsOneWidget);
-    expect(find.text('Open console'), findsNothing);
     // The list is usable again.
     expect(row('Acme'), findsOneWidget);
   });
@@ -267,7 +481,7 @@ void main() {
     expect(tester.takeException(), isNull);
 
     await choose(tester, longSso.name);
-    expect(find.text(ssoFirst), findsOneWidget);
+    expect(inDialog, findsOneWidget);
     expect(tester.takeException(), isNull);
   });
 
@@ -647,7 +861,7 @@ void main() {
     );
     expect(list.items.map((w) => w.detail), [
       'Owner',
-      'Needs SSO sign-in',
+      'Needs company sign-in',
       'Auditor',
     ]);
     final state = CoreState.fromJson({

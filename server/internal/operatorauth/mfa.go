@@ -123,17 +123,19 @@ func (s *Service) fail(ctx context.Context, tx *db.Tx, p pendingSession, event s
 	return s.audit().WriteTx(ctx, tx, audit.Event{ActorUserID: p.operatorID, ActorType: audit.ActorAdmin, EventType: event, ResourceType: "operator_mfa", ResourceID: p.operatorID, Metadata: map[string]any{"locked": locked}})
 }
 
-// complete ends the pending state: the session becomes a full eight-hour session.
-func complete(ctx context.Context, tx *db.Tx, token string) (time.Time, error) {
-	expires := time.Now().UTC().Add(sessionLifetime)
-	_, err := tx.Exec(ctx, `UPDATE paperboat.operator_sessions SET mfa_pending=false,expires_at=$2 WHERE token_hash=$1`, credentials.Hash(token), expires)
-	return expires, err
+// complete ends the pending state: the session becomes a full eight-hour session, under a new token, so that nobody who knew
+// the pending one has it. Prior art: authelia internal/handlers/handler_sign_totp.go.
+func complete(ctx context.Context, tx *db.Tx, token string) (Session, error) {
+	full := Session{Token: credentials.Token(), CSRF: credentials.Token(), ExpiresAt: time.Now().UTC().Add(sessionLifetime), MFA: MFAVerified}
+	_, err := tx.Exec(ctx, `UPDATE paperboat.operator_sessions SET token_hash=$2,csrf_hash=$3,mfa_pending=false,expires_at=$4 WHERE token_hash=$1`,
+		credentials.Hash(token), credentials.Hash(full.Token), credentials.Hash(full.CSRF), full.ExpiresAt)
+	return full, err
 }
 
 // EnrollConfirm proves the operator's authenticator works: the code must match the unconfirmed secret. It confirms
 // the factor, returns the recovery codes (shown once) and completes the session. A wrong code is returned as
 // ErrMFAInvalid after being counted (the transaction commits the count, so the error is returned separately).
-func (s *Service) EnrollConfirm(ctx context.Context, token, csrf, code string) (codes []string, expires time.Time, err error) {
+func (s *Service) EnrollConfirm(ctx context.Context, token, csrf, code string) (codes []string, full Session, err error) {
 	var invalid bool
 	err = s.Store.InTx(ctx, func(ctx context.Context, tx *db.Tx) error {
 		// A replayed transaction (40001) starts from the state before the first attempt.
@@ -159,7 +161,7 @@ func (s *Service) EnrollConfirm(ctx context.Context, token, csrf, code string) (
 		if err = p.kind.Clear(ctx, tx, p.holder); err != nil {
 			return err
 		}
-		if expires, err = complete(ctx, tx, token); err != nil {
+		if full, err = complete(ctx, tx, token); err != nil {
 			return err
 		}
 		return s.audit().WriteTx(ctx, tx, audit.Event{ActorUserID: p.operatorID, ActorType: audit.ActorAdmin, EventType: "operator.authenticator_added", ResourceType: "operator_mfa", ResourceID: p.operatorID})
@@ -168,13 +170,18 @@ func (s *Service) EnrollConfirm(ctx context.Context, token, csrf, code string) (
 		err = ErrMFAInvalid
 	}
 	if err != nil {
-		return nil, time.Time{}, err
+		return nil, Session{}, err
 	}
-	return codes, expires, nil
+	return codes, full, nil
 }
 
-// Verify completes a pending session with a TOTP code or an unused recovery code.
-func (s *Service) Verify(ctx context.Context, token, csrf, code string) (expires time.Time, err error) {
+// Verify completes a pending session with a TOTP code or an unused recovery code, and answers the full one.
+func (s *Service) Verify(ctx context.Context, token, csrf, code string) (out Session, err error) {
+	// Nothing about passkeys where the panel takes none.
+	takes := s.mayLogin(ctx)
+	if takes != nil && !errors.Is(takes, ErrPasswordOff) && !errors.Is(takes, ErrAddress) {
+		return Session{}, takes
+	}
 	var invalid bool
 	err = s.Store.InTx(ctx, func(ctx context.Context, tx *db.Tx) error {
 		// A replayed transaction (40001) starts from the state before the first attempt.
@@ -187,8 +194,8 @@ func (s *Service) Verify(ctx context.Context, token, csrf, code string) (expires
 			return ErrMFAState
 		}
 		event, metadata := "operator.signed_in", map[string]any{}
-		ok := false
-		if credentials.IsTOTPCode(credentials.NormalizeCode(code)) {
+		ok, app := false, credentials.IsTOTPCode(credentials.NormalizeCode(code))
+		if app {
 			ok, err = p.kind.SpendTOTP(ctx, tx, s.SecretKey, p.holder, code, s.clock(), true)
 		} else {
 			var left int
@@ -203,21 +210,34 @@ func (s *Service) Verify(ctx context.Context, token, csrf, code string) (expires
 			invalid = true
 			return s.fail(ctx, tx, p, "operator.sign_in_failed")
 		}
-		if err = p.kind.Clear(ctx, tx, p.holder); err != nil {
+		if out, err = s.signedInTx(ctx, tx, p, token, event, metadata); err != nil {
 			return err
 		}
-		if expires, err = complete(ctx, tx, token); err != nil {
-			return err
+		if takes == nil {
+			// Not after a recovery code: something is lost, no moment to offer more.
+			out.Passkeys, err = s.Passkeys.AfterSignInTx(ctx, tx, p.operatorID, p.email, app)
 		}
-		return s.audit().WriteTx(ctx, tx, audit.Event{ActorUserID: p.operatorID, ActorType: audit.ActorAdmin, EventType: event, ResourceType: "operator_mfa", ResourceID: p.operatorID, Metadata: metadata})
+		return err
 	})
 	if err == nil && invalid {
 		err = ErrMFAInvalid
 	}
 	if err != nil {
-		return time.Time{}, err
+		return Session{}, err
 	}
-	return expires, nil
+	return out, nil
+}
+
+// signedInTx completes a pending session once both factors are proven, and records it.
+func (s *Service) signedInTx(ctx context.Context, tx *db.Tx, p pendingSession, token, event string, metadata map[string]any) (Session, error) {
+	if err := p.kind.Clear(ctx, tx, p.holder); err != nil {
+		return Session{}, err
+	}
+	full, err := complete(ctx, tx, token)
+	if err != nil {
+		return Session{}, err
+	}
+	return full, s.audit().WriteTx(ctx, tx, audit.Event{ActorUserID: p.operatorID, ActorType: audit.ActorAdmin, EventType: event, ResourceType: "operator_mfa", ResourceID: p.operatorID, Metadata: metadata})
 }
 
 func (s *Service) audit() *audit.Writer { return audit.NewWriter(s.Store) }

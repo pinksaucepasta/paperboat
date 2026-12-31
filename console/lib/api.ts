@@ -14,19 +14,22 @@ import { createContext, useContext, useState } from "react"
 import type { components, paths } from "@/lib/api-schema"
 import { outlivingThePage } from "@/lib/left-behind"
 import { queryKeys } from "@/lib/query-keys"
+import { allItems, type ServerPage } from "@/lib/all-items"
+import { listPageSize, pagePath, type OffsetPage } from "@/lib/offset-page"
 import { usageParams, type UsagePeriod } from "@/lib/usage-period"
 import { useWorkspaceId } from "@/lib/workspace"
 import { withDeadline } from "@/lib/deadline"
+import { lockVault } from "@/lib/envvault/crypto"
 import { answered, bounded, idempotencyKey, isRead, readAnswer, refusal } from "@/lib/request"
 import { sessionVerdict } from "@/lib/session-verdict"
 import { untilNotLeaving, watchLeaving } from "@/lib/session-redirect"
-import { fetchAllPages, type MachinePages } from "@/lib/machine-pages"
 import { checkResponse } from "@/lib/api-validate"
-import { isPhone } from "@/lib/phones"
+import { isPhone, phonesInterval } from "@/lib/phones"
 import { presence, presenceMatters, presenceRead } from "@/lib/presence"
 import { ApiError, isFinalRefusal } from "@/lib/api-error"
 import { traceFrom } from "@/lib/error-reference"
 import { useHydrated } from "@/lib/use-hydrated"
+import { noteBuildHeader } from "@/lib/app-version"
 import { maintenance, maintenanceFrom, maintenanceOver, startMaintenance } from "@/lib/maintenance"
 
 export { ApiError, idempotencyKey, isFinalRefusal }
@@ -57,6 +60,7 @@ export function send(input: string, init?: RequestInit): Promise<Response> {
         const response = reads
           ? await fetch(input, bounded(init))
           : await outlivingThePage(init ?? {}, (each) => fetch(input, each))
+        noteBuildHeader(response)
         const found = await maintenanceFrom(response)
         if (!found) return response
         startMaintenance(found)
@@ -98,6 +102,7 @@ async function checkSession(here: string): Promise<void> {
   const verdict = sessionVerdict(session.status)
   if (verdict === "valid") return
   if (verdict === "ended") {
+    lockVault()
     // A navigation already leaving this page (after the session ended, a click to another page
     // becomes a full navigation the proxy sends to sign-in with that page as return_to) keeps the
     // visitor's target: the URL still reads the old page until it commits, so wait it out first.
@@ -136,7 +141,14 @@ export async function api<T>(path: string, init?: RequestInit): Promise<T> {
   if (response.status === 401) {
     // With the session confirmed, this one refuses it.
     await confirmSession(here)
-    throw new ApiError(404, "not_found", "This isn't available yet.", undefined, undefined, traceFrom(response))
+    throw new ApiError(
+      404,
+      "not_found",
+      "Paperboat didn’t accept your sign-in for this. Sign out and sign in again.",
+      undefined,
+      undefined,
+      traceFrom(response),
+    )
   }
   const body = await readAnswer<T>(response)
   if (!response.ok || body?.data === undefined) throw refusal(response, body?.error, unavailable, sentences)
@@ -149,15 +161,18 @@ export async function api<T>(path: string, init?: RequestInit): Promise<T> {
  */
 export function checked<T>(method: string | undefined, path: string, data: T, response?: Response): T {
   const wrong = checkResponse((method ?? "GET").toUpperCase(), path, data)
-  if (wrong)
-    throw new ApiError(
+  if (wrong) {
+    const unreadable = new ApiError(
       502,
       "invalid_response",
-      `Paperboat’s answer couldn’t be read (${wrong}). Try again; if it keeps failing, contact support.`,
+      "Paperboat’s answer couldn’t be read. Try again. If it keeps failing, contact support.",
       undefined,
       undefined,
       response && traceFrom(response),
     )
+    unreadable.cause = wrong
+    throw unreadable
+  }
   return data
 }
 
@@ -170,12 +185,11 @@ const sentences: Record<string, string> = {
     "This file is over 2 GB. Switch File transfers to Unlimited in Account, then send it over a direct connection or your own relay.",
   file_transfer_path_not_allowed:
     "Unlimited transfers don’t use Paperboat’s relays. Connect the machines directly or add your own relay.",
-  team_sso_required: "This team requires your company's SSO. Sign out and sign in with your work email.",
-  sso_needs_addon: "Single sign-on needs the SSO add-on. Add it under Billing.",
-  scim_needs_addon: "Directory sync needs the SCIM add-on. Add it under Billing.",
+  team_sso_required: "This team needs your company sign-in.",
+  sso_needs_saml_addon: "SAML needs the SAML add-on. Add it under Billing.",
   addon_unavailable: "This add-on is not available for sale yet.",
   refund_policy_required: "Accept the Refund Policy to add or change an add-on.",
-  team_suspended: "This team is suspended, so changes are paused. Ask the team owner or your admin to resume it.",
+  team_suspended: "This team is suspended. Contact support.",
 }
 
 /** For actions the server answers without a body (200/202/204), such as closing a terminal. */
@@ -185,7 +199,7 @@ export async function apiAction(path: string, init: RequestInit): Promise<void> 
     headers: { accept: "application/json", "idempotency-key": idempotencyKey(), ...init.headers },
   })
   if (response.ok) return
-  throw refusal(response, (await readAnswer(response))?.error, unavailable)
+  throw refusal(response, (await readAnswer(response))?.error, unavailable, sentences)
 }
 
 /** Hashes of queries whose data the server rendered with (see `ServerData`). */
@@ -298,16 +312,16 @@ export type ClientConfiguration = Data<"/v1/client-configuration">
 export const clientConfigQuery = queryOptions({
   queryKey: queryKeys.clientConfig,
   queryFn: ({ signal }) => api<ClientConfiguration>("client-configuration", { signal }),
-  staleTime: Infinity,
+  staleTime: minute, // an admin turns mail or GitHub on while a tab is open
 })
 
 /**
- * `sso_required`/`sso_signed_in` (F19): a team that requires SSO you haven't signed in with lists
+ * `sso_required`/`sso_signed_in` (F19): a team that requires a company sign-in you haven't done lists
  * only its name until you do.
  */
 export type Workspace = Schemas["Workspace"]
 
-/** Whether a team waits for an SSO sign-in before it can be opened. */
+/** Whether a team waits for a company sign-in before it can be opened. */
 export const needsSso = (workspace: Workspace) => workspace.sso_required === true && workspace.sso_signed_in === false
 
 const personal: Workspace = {
@@ -325,31 +339,32 @@ export const workspacesQuery = queryOptions({
   staleTime: 5 * minute,
 })
 
-type MachinePage = MachinePages<Machine>
+type MachinePage = { items: Machine[]; total: number }
 
 const machinePage = (params: Record<string, string>, signal?: AbortSignal) =>
   api<Data<"/v1/machines">>(`machines?${new URLSearchParams(params)}`, { signal })
 
 async function fetchMachines(params: Record<string, string>, signal?: AbortSignal): Promise<MachinePage> {
   const page = await machinePage(params, signal)
-  return { items: page.items, total: page.pagination.total, complete: page.items.length >= page.pagination.total }
+  return { items: page.items, total: page.pagination.total }
 }
 
 /**
- * The workspace's machines in use (the server leaves revoked ones out), for pickers and name
- * lookups; bounded, and `complete` says whether that was all of them (lib/machine-pages.ts). The
+ * Every machine of the workspace in use (the server leaves revoked ones out), for pickers and name lookups. The
  * Machines table pages on the server instead (lib/machine-list.ts).
  */
 export const machinesQuery = (workspace: string) =>
   queryOptions({
     queryKey: queryKeys.machines(workspace),
     // Read for names, so not polled; who shows which are online asks for that (useMachines).
-    queryFn: async ({ signal, client, queryKey }) =>
-      presenceRead(client, queryKey, (await fetchAllPages(machinePage, { workspace }, signal))!),
+    queryFn: async ({ signal, client, queryKey }) => {
+      const items = await allPages<Machine>("machines", { workspace }, signal)
+      return presenceRead(client, queryKey, { items, total: items.length })
+    },
     select: computers,
   })
 
-/** A list to pick a machine for a terminal, port or folder from: phones host none. */
+/** A list to pick a machine for a terminal, port or folder from: app machines host none. */
 const computers = (page: MachinePage): MachinePage => ({
   ...page,
   items: page.items.filter((machine) => !isPhone(machine)),
@@ -398,8 +413,18 @@ export const usageTimeoutMs = 12_000
  * Retry instead of placeholders through three slow attempts.
  */
 export const usageRead = (params: () => URLSearchParams) => ({
-  queryFn: ({ signal }: { signal: AbortSignal }) =>
-    api<Usage>(`usage?${params()}`, { signal: withDeadline(signal, usageTimeoutMs) }),
+  queryFn: async ({ signal }: { signal: AbortSignal }): Promise<Usage> => {
+    const within = withDeadline(signal, usageTimeoutMs)
+    const asked = Object.fromEntries(params())
+    let first: Usage | undefined
+    // Every resource's row: the totals and the series are the same on each page.
+    const items = await allItems<Usage["items"][number]>(async (at) => {
+      const page = await api<Usage>(`usage?${new URLSearchParams({ ...asked, ...at })}`, { signal: within })
+      first ??= page
+      return page
+    })
+    return { ...first!, items }
+  },
   retry: false as const,
 })
 
@@ -489,7 +514,7 @@ export type Edge = Data<"/v1/edges">["items"][number]
 
 export const edgesQuery = queryOptions({
   queryKey: ["edges"],
-  queryFn: async ({ signal }) => (await api<Data<"/v1/edges">>("edges?limit=100", { signal })).items,
+  queryFn: ({ signal }) => allPages<Edge>("edges", {}, signal),
   staleTime: 60_000,
 })
 
@@ -498,7 +523,7 @@ export type Relay = Data<"/v1/relays">["items"][number]
 
 export const relaysQuery = queryOptions({
   queryKey: ["relays"],
-  queryFn: async ({ signal }) => (await api<Data<"/v1/relays">>("relays?limit=100", { signal })).items,
+  queryFn: ({ signal }) => allPages<Relay>("relays", {}, signal),
   staleTime: 60_000,
 })
 
@@ -508,13 +533,11 @@ export type NodeLatency = Data<"/v1/machines/{machine_id}/network-latency">["ite
 export const machineLatencyQuery = (machineId: string) =>
   queryOptions({
     queryKey: ["machine-latency", machineId],
-    queryFn: async ({ signal }) =>
-      (
-        await api<Data<"/v1/machines/{machine_id}/network-latency">>(
-          `machines/${encodeURIComponent(machineId)}/network-latency`,
-          { signal },
-        )
-      ).items,
+    queryFn: ({ signal }) =>
+      api<Data<"/v1/machines/{machine_id}/network-latency">>(
+        `machines/${encodeURIComponent(machineId)}/network-latency`,
+        { signal },
+      ),
     staleTime: 60_000,
     refetchInterval: 120_000,
   })
@@ -532,9 +555,9 @@ export function removeMachine(id: string): Promise<unknown> {
   return api(`machines/${encodeURIComponent(id)}`, { method: "DELETE" })
 }
 
-/** Forgets one send that waits for one of the reader's phones. */
+/** Forgets one send that waits for one of the reader's app machines. */
 export const cancelPhoneSend = (phone: string, send: string) =>
-  api(`apps/${encodeURIComponent(phone)}/deliveries/${encodeURIComponent(send)}`, { method: "DELETE" })
+  apiAction(`apps/${encodeURIComponent(phone)}/deliveries/${encodeURIComponent(send)}`, { method: "DELETE" })
 
 /** Who the machine belongs to, from the signed-in account's point of view. */
 export function machineOwner(machine: Machine, me: Me | undefined): "you" | "team" | "shared" | undefined {
@@ -563,8 +586,10 @@ export const managesWorkspace = (workspace: Pick<Workspace, "kind" | "role"> | u
 export function useWorkspace(): Workspace | undefined {
   const id = useWorkspaceId()
   const { data, isError } = useApiQuery(workspacesQuery)
+  const hydrated = useHydrated()
   // Personal always exists, so a failed workspace list must not block the rest of the console.
-  if (isError) return personal
+  // It is known before the list is read too, so its pages ask for their own data at once.
+  if (isError || (!data && hydrated && id === personal.id)) return personal
   return data?.find((workspace) => workspace.id === id) ?? data?.find((workspace) => workspace.kind === "personal")
 }
 
@@ -582,11 +607,12 @@ export function useMachines(live: boolean | number = false, enabled = true) {
   })
 }
 
-/** The phones of the reader's own account, whichever workspace is selected; `enabled` leaves them out. */
+/** The app machines of the reader's own account, whichever workspace is selected; `enabled` leaves them out. */
 export function usePhones(enabled: boolean) {
   return useApiQuery({
     ...machinesQuery("personal"),
     ...presence,
+    refetchInterval: phonesInterval,
     enabled,
     select: (page: MachinePage) => page.items.filter(isPhone),
   })
@@ -601,13 +627,25 @@ export function loadedMachines(client: QueryClient, workspace?: string): Machine
   return [...new Map(machines.map((machine) => [machine.id, machine])).values()]
 }
 
+/**
+ * A cached row to show for `id` until GET /v1/machines/{id} answers. A row from another workspace's list carries no
+ * exit_workspaces, so it must not say the machine is an exit node in this workspace.
+ */
+export function machinePlaceholder(client: QueryClient, workspace: string, id: string): Machine | undefined {
+  const active = workspace ? loadedMachines(client, workspace).find((machine) => machine.id === id) : undefined
+  if (active) return active
+  const other = loadedMachines(client).find((machine) => machine.id === id)
+  return other ? { ...other, exit_node_offered: other.exit_workspaces?.includes(workspace) ?? false } : undefined
+}
+
 /** One machine, shown at once when any list in this browser already has it. */
 export function useMachine(id: string | null | undefined) {
   const client = useQueryClient()
+  const workspace = useWorkspaceId()
   return useApiQuery({
     ...machineQuery(id ?? ""),
     enabled: Boolean(id),
-    placeholderData: () => loadedMachines(client).find((machine) => machine.id === id),
+    placeholderData: () => (id ? machinePlaceholder(client, workspace, id) : undefined),
   })
 }
 
@@ -616,27 +654,24 @@ export type Team = Data<"/v1/teams/{team_id}">
 
 export type RunningCounts = Omit<Data<"/v1/machines/running-counts">["items"][number], "machine_id">
 
-/** Every page of a cursor collection, bounded so one huge account cannot stall the table. */
-/** A cursor-paged list: `complete` is false when the bound below stopped it short. */
-export type Paged<T> = { items: T[]; complete: boolean }
-
-/** Pages of 200 by cursor, at most 10 (2,000 items), so a large workspace can't stall a tab. */
-export async function allPages<T>(
+/** One page of a list with page numbers, or its last page when rows left and `page` is past the end. */
+export async function offsetPage<T>(
   path: string,
-  params: Record<string, string> = {},
+  page: number,
   signal?: AbortSignal,
-): Promise<Paged<T>> {
-  const items: T[] = []
-  let cursor = ""
-  for (let page = 0; page < 10; page++) {
-    const query = new URLSearchParams({ ...params, limit: "200", ...(cursor && { cursor }) })
-    const result = await api<{ items: T[]; next_cursor?: string }>(`${path}?${query}`, { signal })
-    items.push(...result.items)
-    if (!result.next_cursor) return { items, complete: true }
-    cursor = result.next_cursor
+  size = listPageSize,
+): Promise<OffsetPage<T>> {
+  for (;;) {
+    const answer = await api<{ items: T[]; pagination: { total: number } }>(pagePath(path, page, size), { signal })
+    const { total } = answer.pagination
+    if (answer.items.length || page === 1 || !total) return { items: answer.items, total, page }
+    page = Math.min(page - 1, Math.ceil(total / size))
   }
-  return { items, complete: false }
 }
+
+/** Every row of a list, page after page (packages/ui/lib/all-items.ts). */
+export const allPages = <T>(path: string, params: Record<string, string> = {}, signal?: AbortSignal) =>
+  allItems<T>((at) => api<ServerPage<T>>(`${path}?${new URLSearchParams({ ...params, ...at })}`, { signal }))
 
 /**
  * What each machine is running: open terminal sessions, active tunnels, from

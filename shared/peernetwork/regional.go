@@ -53,7 +53,6 @@ type RegionalNode struct {
 	State              string `json:"state"`
 	ObservedAt         int64  `json:"observed_at"`
 	ExpiresAt          int64  `json:"expires_at"`
-	CapacityUsed       uint64 `json:"capacity_used"`
 	CapacityObservedAt int64  `json:"capacity_observed_at"`
 	DrainDeadline      *int64 `json:"drain_deadline,omitempty"`
 	Hosting            string `json:"hosting,omitempty"`
@@ -61,6 +60,11 @@ type RegionalNode struct {
 	// networks whose TLS-inspecting firewall blocks QUIC and the pinned WSS; set only for a relay that shares its node
 	// with an edge. The same pinned TLS runs inside it, so it adds no trust.
 	TunnelURL string `json:"tunnel_url,omitempty"`
+	// Partial: the relay carries only some of the endpoint's connections, those to machines of the teams that have it, so it is never
+	// the endpoint's home relay, where every peer looks for it.
+	Partial bool `json:"partial,omitempty"`
+	// Keep: a team's logins look for the machine at this relay, so it stays connected to it beside its home.
+	Keep bool `json:"keep,omitempty"`
 }
 
 // DialHost is what the node is dialed at: its verified IPv4, else its IPv6, else its name.

@@ -314,6 +314,18 @@ func (m *RemoteManager) ActivateParticipantAtGeneration(sessionID, attachmentID,
 	}{sessionID, attachmentID, accountID, clientID, expectedGeneration}, &out)
 	return err
 }
+func (m *RemoteManager) ShowParticipant(sessionID, attachmentID, accountID, clientID string, expectedGeneration uint64, visible bool) error {
+	var out struct{}
+	err := m.invoke(context.Background(), "ShowParticipant", struct {
+		Sessionid          string
+		Attachmentid       string
+		Accountid          string
+		Clientid           string
+		Expectedgeneration uint64
+		Visible            bool
+	}{sessionID, attachmentID, accountID, clientID, expectedGeneration, visible}, &out)
+	return err
+}
 func (m *RemoteManager) Signal(sessionID string, generation uint64, signal pty.Signal) error {
 	var out struct{}
 	err := m.invoke(context.Background(), "Signal", struct {
@@ -400,10 +412,18 @@ func (m *RemoteManager) SnapshotAtGeneration(sessionID string, expectedGeneratio
 	return out.V0, err
 }
 func (m *RemoteManager) List() []Snapshot {
-	var out struct{ V0 []Snapshot }
+	snapshots, _ := m.ListAll()
+	return snapshots
+}
+
+// ListAll is List and whether it names every terminal of the machine, but for the oldest that are over (WithoutOldestClosed).
+func (m *RemoteManager) ListAll() ([]Snapshot, bool) {
+	var out struct {
+		V0 []Snapshot
+		V1 bool
+	}
 	err := m.invoke(context.Background(), "List", struct{}{}, &out)
-	_ = err
-	return out.V0
+	return out.V0, err == nil && out.V1
 }
 func (m *RemoteManager) Shutdown(ctx context.Context) error            { return nil }
 func (m *RemoteManager) ShutdownForRecovery(ctx context.Context) error { return nil }

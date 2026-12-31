@@ -1,59 +1,30 @@
 "use client"
 
-import { useMutation, useQuery } from "@tanstack/react-query"
-import { useState } from "react"
-import { accountCall, type FactorSetup, type RecoveryCodes as Codes } from "@/lib/accounts"
-import { Failed } from "@/components/error-reference"
-import { AuthenticatorCode } from "@/components/authenticator-code"
-import { CodeField } from "@/components/code-field"
-import { RecoveryCodes } from "@/components/recovery-codes"
-import { Button } from "@/components/button"
-import { Skeleton } from "@/components/ui/skeleton"
+import { accountCall, type FactorConfirmed, type FactorSetup } from "@/lib/accounts"
+import type { ProofValue } from "@/components/proof-fields"
+import { SecondFactorSetup as Setup } from "@/components/second-factor"
 
-/** Scan, enter a code to confirm, then keep the recovery codes: at the first sign-in and from the account page. */
-export function SecondFactorSetup({ onDone }: { onDone: () => void }) {
-  // Asked once per opening: a second request would replace the key on screen.
-  const setup = useQuery({
-    queryKey: ["second-factor-setup"],
-    queryFn: () => accountCall<FactorSetup>("POST", "second-factor/setup"),
-    staleTime: Infinity,
-    gcTime: 0,
-    retry: false,
-  })
-  const [code, setCode] = useState("")
-  const confirm = useMutation({ mutationFn: () => accountCall<Codes>("POST", "second-factor/setup/confirm", { code }) })
+export const setupFactor = (proof: ProofValue) => accountCall<FactorSetup>("POST", "second-factor/setup", proof)
 
-  if (confirm.data)
-    return (
-      <div className="flex flex-col gap-4">
-        <p className="text-sm text-muted-foreground">Save these recovery codes. They are not shown again.</p>
-        <RecoveryCodes codes={confirm.data.recovery_codes} />
-        <Button size="lg" onClick={onDone}>
-          I saved them
-        </Button>
-      </div>
-    )
+/** The set-up at the first sign-in and from the account page, which has the key already when it asked for the password. */
+export function SecondFactorSetup({
+  made,
+  onDone,
+  startAgain,
+}: {
+  made?: FactorSetup
+  onDone: (confirmed: FactorConfirmed) => void
+  startAgain?: () => void
+}) {
   return (
-    <form
-      className="flex flex-col gap-4"
-      onSubmit={(event) => {
-        event.preventDefault()
-        confirm.mutate()
+    <Setup
+      start={async () => {
+        const { secret, otpauth_url: uri } = made ?? (await setupFactor({}))
+        return { secret, uri }
       }}
-    >
-      <p className="text-sm text-balance text-muted-foreground">Scan with an authenticator app, or type the key.</p>
-      {setup.data ? (
-        <AuthenticatorCode secret={setup.data.secret} uri={setup.data.otpauth_url} />
-      ) : setup.isError ? (
-        <Failed error={setup.error} />
-      ) : (
-        <Skeleton className="size-48 self-center" />
-      )}
-      <CodeField value={code} onChange={setCode} error={confirm.error} />
-      <Failed error={confirm.error} />
-      <Button type="submit" size="lg" disabled={!setup.data || confirm.isPending}>
-        Confirm
-      </Button>
-    </form>
+      confirm={(code) => accountCall<FactorConfirmed>("POST", "second-factor/setup/confirm", { code })}
+      onDone={onDone}
+      startAgain={startAgain}
+    />
   )
 }

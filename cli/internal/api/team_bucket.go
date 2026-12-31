@@ -9,9 +9,9 @@ import (
 	"github.com/pinksaucepasta/paperboat/shared/teambucket"
 )
 
-// TeamBucket is the team's own bucket (GET /v1/teams/{team}/bucket); the secret key is never returned.
-func (c *Client) TeamBucket(ctx context.Context, teamID string) (teambucket.Config, error) {
-	var out teambucket.Config
+// TeamBucket is the team's own bucket (GET /v1/teams/{team}/bucket), or nil when none is connected; the secret key is never returned.
+func (c *Client) TeamBucket(ctx context.Context, teamID string) (*teambucket.Config, error) {
+	var out *teambucket.Config
 	err := c.do(ctx, http.MethodGet, "/v1/teams/"+url.PathEscape(teamID)+"/bucket", nil, &out)
 	return out, err
 }
@@ -29,9 +29,9 @@ func (c *Client) RemoveTeamBucket(ctx context.Context, teamID string) error {
 	return c.do(ctx, http.MethodDelete, "/v1/teams/"+url.PathEscape(teamID)+"/bucket", nil, &out)
 }
 
-// PersonalBucket is the signed-in person's own bucket (GET /v1/me/bucket), on a server that offers one.
-func (c *Client) PersonalBucket(ctx context.Context) (teambucket.Config, error) {
-	var out teambucket.Config
+// PersonalBucket is the signed-in person's own bucket (GET /v1/me/bucket), or nil when none is connected, on a server that offers one.
+func (c *Client) PersonalBucket(ctx context.Context) (*teambucket.Config, error) {
+	var out *teambucket.Config
 	err := c.do(ctx, http.MethodGet, "/v1/me/bucket", nil, &out)
 	return out, err
 }

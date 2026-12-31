@@ -12,6 +12,7 @@ import (
 	"github.com/jackc/pgx/v5/pgconn"
 	"github.com/pinksaucepasta/paperboat/server/internal/config"
 	"github.com/pinksaucepasta/paperboat/server/internal/db"
+	"github.com/pinksaucepasta/paperboat/server/internal/resourceusage"
 )
 
 func TestGuestTicketsPostgres(t *testing.T) {
@@ -64,12 +65,39 @@ func TestGuestTicketsPostgres(t *testing.T) {
 			t.Fatalf("wrong resource/origin admitted: %v", err)
 		}
 	}
-	used, err := tickets.Consume(ctx, first.Value, in.Origin, terminal)
+	// A code that lets people type, where the machine's policy lets them only watch: the guest gets in, watching.
+	exec(`UPDATE terminal_code_access SET role='interactive' WHERE terminal_session_id=$1`, terminal)
+	exec(`INSERT INTO workspace_policies(owner_account,version,source,digest) VALUES($1,1,'{}','x')`, user)
+	exec(`INSERT INTO workspace_policy_rules(policy_id,rule,deny,subject_kind,subject_id,target_kind,target_id,action,ports) SELECT id,0,true,'all','','all_machines','','terminal_control',int4range(1,65536) FROM workspace_policies WHERE owner_account=$1`, user)
+	used, err := tickets.Consume(ctx, issue().Value, in.Origin, terminal)
+	if err != nil || used.Role != "viewer" {
+		t.Fatalf("a guest the policy lets only watch: %+v %v", used, err)
+	}
+	exec(`DELETE FROM workspace_policies WHERE owner_account=$1`, user)
+	exec(`UPDATE terminal_code_access SET role='viewer' WHERE terminal_session_id=$1`, terminal)
+	used, err = tickets.Consume(ctx, first.Value, in.Origin, terminal)
 	if err != nil || used.GuestSessionID != guest || used.UserID != "" || used.BrowserSessionID != "" || used.Role != "viewer" || used.PolicyGeneration != 2 || used.BrowserPublicKeySHA256 != testBrowserKeyDigest {
 		t.Fatalf("guest ticket binding: %+v %v", used, err)
 	}
 	if _, err = tickets.ConsumeEdge(ctx, first.Value, in.Origin, "attachment_test"); !errors.Is(err, ErrTicketInvalid) {
 		t.Fatalf("guest ticket replay: %v", err)
+	}
+	// What the network log calls the guest is taken at admission: a removed guest takes its tickets with it.
+	usage := &resourceusage.Service{Store: store}
+	for _, named := range []struct{ name, want string }{{"Ana", "Ana (guest)"}, {"Guest", "Guest"}} {
+		exec(`UPDATE terminal_guest_sessions SET display_name=$2 WHERE id=$1`, guest, named.name)
+		attachment := "attachment_" + named.name + suffix
+		defer store.SQL().ExecContext(ctx, `DELETE FROM native_usage_authorities WHERE access_session_id=$1`, attachment)
+		if _, err = tickets.ConsumeEdge(ctx, issue().Value, in.Origin, attachment); err != nil {
+			t.Fatal(err)
+		}
+		if err = usage.RecordBrowserAdmission(ctx, attachment, machine, terminal, "node", "", time.Now().Add(time.Hour)); err != nil {
+			t.Fatal(err)
+		}
+		var label string
+		if err = store.SQL().QueryRowContext(ctx, `SELECT coalesce(guest_label,'') FROM native_usage_authorities WHERE access_session_id=$1`, attachment).Scan(&label); err != nil || label != named.want {
+			t.Fatalf("guest %q is logged as %q, want %q: %v", named.name, label, named.want, err)
+		}
 	}
 	clearPending := func() {
 		exec(`DELETE FROM browser_terminal_tickets WHERE guest_session_id=$1 AND consumed_at IS NULL`, guest)

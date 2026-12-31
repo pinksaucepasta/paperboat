@@ -13,7 +13,7 @@ A change returns once the request is accepted, and the tunnel may still be conne
 --wait to wait (at most --timeout, default 2m, 1s to 10m) until it finishes, or check pb tunnel
 status.
 
-JSON output is supported with --json.
+Global options (--config, --json, --no-customization, --server, --workspace) apply to this command too; see pb(1).
 
 ```
 pb tunnel route update <tunnel> <route> [flags]
@@ -58,6 +58,7 @@ pb tunnel route update <tunnel> <route> [flags]
       --request-header stringArray           request header rule op:Name=value (op add or set) or remove:Name, sent to the app (repeatable, at most 8)
       --response-header stringArray          response header rule op:Name=value (op add or set) or remove:Name, sent to the visitor (repeatable, at most 8)
       --rewrite-path stringArray             rewrite a path prefix before the app sees it: '/from -> /to'
+      --service string                       an app or device the tunnel's machine publishes, instead of --to: name, name:port, or https://name:port
       --timeout duration                     maximum time to wait for operation completion (default 2m0s)
       --tls-ca string                        trust this CA for the origin (PEM file, e.g. Caddy's tls internal root); sets custom_ca
       --tls-pin string                       pin the origin certificate by its fingerprint (sha256:<hex>), without connecting
@@ -66,15 +67,6 @@ pb tunnel route update <tunnel> <route> [flags]
       --to string                            new origin URL
       --wait                                 wait for the operation to reach a terminal state
       --yes                                  do not ask for confirmation
-```
-
-### Options inherited from parent commands
-
-```
-      --config string      path to the CLI config file
-      --no-customization   ignore local shortcuts, command defaults, and TUI preferences
-      --server string      paperboat-server base URL override
-      --workspace string   resource workspace selector: personal or a team slug
 ```
 
 ### SEE ALSO

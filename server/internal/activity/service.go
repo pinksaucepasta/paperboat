@@ -6,9 +6,9 @@ package activity
 import (
 	"cmp"
 	"context"
-	"encoding/base64"
 	"encoding/json"
 	"errors"
+	"github.com/pinksaucepasta/paperboat/shared/paging"
 	"maps"
 	"slices"
 	"strconv"
@@ -20,6 +20,7 @@ import (
 	"github.com/pinksaucepasta/paperboat/server/internal/audit"
 	"github.com/pinksaucepasta/paperboat/server/internal/config"
 	"github.com/pinksaucepasta/paperboat/server/internal/db"
+	"github.com/pinksaucepasta/paperboat/server/internal/logdays"
 	"github.com/pinksaucepasta/paperboat/server/internal/teams"
 	"github.com/pinksaucepasta/paperboat/server/internal/workspace"
 )
@@ -88,8 +89,7 @@ type Event struct {
 	sequence  int64
 }
 type Page struct {
-	Items      []Event `json:"items"`
-	NextCursor string  `json:"next_cursor,omitempty"`
+	paging.Page[Event]
 	// RetentionDays is how long this workspace keeps its events on its plan.
 	RetentionDays int `json:"retention_days"`
 }
@@ -129,20 +129,17 @@ func (q Query) Validate() error {
 	}
 	return nil
 }
+func list(scope string) paging.List { return paging.List{Name: "activity", Owner: scope} }
 func cursor(scope string, sequence int64) string {
-	return base64.RawURLEncoding.EncodeToString([]byte(scope + ":" + strconv.FormatInt(sequence, 10)))
+	return list(scope).Cursor(strconv.FormatInt(sequence, 10))
 }
 func parseCursor(scope, value string) (int64, error) {
 	if value == "" {
 		return 0, nil
 	}
-	raw, err := base64.RawURLEncoding.DecodeString(value)
-	prefix := scope + ":"
-	if err != nil || !strings.HasPrefix(string(raw), prefix) {
-		return 0, ErrInvalid
-	}
-	n, err := strconv.ParseInt(strings.TrimPrefix(string(raw), prefix), 10, 64)
-	if err != nil || n <= 0 || cursor(scope, n) != value {
+	key, err := list(scope).Key(value)
+	n, numberErr := strconv.ParseInt(key, 10, 64)
+	if err != nil || numberErr != nil || n <= 0 || cursor(scope, n) != value {
 		return 0, ErrInvalid
 	}
 	return n, nil
@@ -211,17 +208,21 @@ func ownTx(ctx context.Context, tx *db.Tx, account string) (*audit.Own, error) {
 // authorizeTx is AuthorizeReadTx returning the audit log's retention.
 func (s *Service) authorizeTx(ctx context.Context, tx *db.Tx, account string, scope workspace.Scope) (time.Duration, *audit.Own, error) {
 	reader, err := AuthorizeReadTx(ctx, tx, account, scope)
-	return s.retention(reader.Class), reader.Own, err
+	if err != nil {
+		return 0, nil, err
+	}
+	cfg, err := logdays.Current(ctx, tx, s.cfg)
+	return retention(cfg, reader.Class), reader.Own, err
 }
 
-func (s *Service) retention(class string) time.Duration {
+func retention(cfg config.Business, class string) time.Duration {
 	switch class {
 	case "team":
-		return s.cfg.AuditRetentionTeam
+		return cfg.AuditRetentionTeam
 	case "pro":
-		return s.cfg.AuditRetentionPro
+		return cfg.AuditRetentionPro
 	}
-	return s.cfg.AuditRetentionFree
+	return cfg.AuditRetentionFree
 }
 
 // read selects q's events of one workspace, those before the cursor sequence and, for a limited reader, only own ones.
@@ -235,7 +236,11 @@ func (q Query) read(ws string, own *audit.Own, retention time.Duration, before i
 		r.OnlyOwn(*own)
 	}
 	if q.MachineID != "" {
-		r.Filter(`activity_machine_id=?`, q.MachineID, func(e *audit.Head) bool { return e.MachineID == q.MachineID }, audit.Term(audit.TermMachine, q.MachineID))
+		r.Filter(`(activity_machine_id=? OR (actor_type<>'admin' AND targets @> jsonb_build_array(jsonb_build_object('type','machine','id',?::text))))`, q.MachineID,
+			func(e *audit.Head) bool {
+				return e.MachineID == q.MachineID || !e.Staff() && slices.ContainsFunc(e.ParseTargets(), func(t audit.Target) bool { return t.Type == "machine" && t.ID == q.MachineID })
+			},
+			audit.Term(audit.TermMachine, q.MachineID), audit.Term(audit.TermResource, q.MachineID))
 	}
 	if q.Area == "other" { // every type the catalog does not name
 		types := audit.TypesIn(q.Area)
@@ -250,7 +255,12 @@ func (q Query) read(ws string, own *audit.Own, retention time.Duration, before i
 	}
 	if q.Search != "" {
 		word := strings.ToLower(q.Search)
-		r.Filter(`strpos(lower(event_type||' '||coalesce(activity_target_name,'')||' '||CASE WHEN actor_type='admin' THEN 'Paperboat' ELSE coalesce(actor_email,'') END),lower(?))>0`, q.Search, func(e *audit.Head) bool {
+		// One argument: the word, and after it the event types whose sentence has it.
+		types := append([]string{word}, audit.TypesSaying(word)...)
+		r.Filter(`(event_type=ANY(?::text[]) OR strpos(lower(event_type||' '||coalesce(activity_target_name,'')||' '||CASE WHEN actor_type='admin' THEN 'Paperboat' ELSE coalesce(actor_email,'') END),(?::text[])[1])>0)`, types, func(e *audit.Head) bool {
+			if slices.Contains(types, e.EventType) {
+				return true
+			}
 			who := e.ActorEmail
 			if e.Staff() {
 				who = "Paperboat"
@@ -310,13 +320,18 @@ func OperatorView(e audit.Row) Event {
 		Actor:  Actor{Kind: actorKind(e.ActorType, e.ActorTokenID), ID: e.ActorUserID, Email: e.ActorEmail},
 		Target: Target{Kind: e.ResourceType, ID: e.ResourceID, Name: e.TargetName},
 		Result: e.Result, Reason: e.Reason, Note: e.Note, IP: e.IP, UserAgent: e.UserAgent, sequence: e.Sequence}
-	// actor_token_id holds an API token id (apitok_…), a recipe id (recipe_…) or the id of an AI agent's connection.
+	// actor_token_id holds an API token id (apitok_…), a recipe id (recipe_…), a setup link's (setup_…) or an AI agent's connection.
 	if strings.HasPrefix(e.ActorTokenID, "recipe_") {
 		event.Actor.RecipeID = e.ActorTokenID
 	} else {
 		event.Actor.TokenID = e.ActorTokenID
 	}
-	if event.Actor.Kind == "system" {
+	switch event.Actor.Kind {
+	case "machine": // a machine did it itself: the event names it, and nobody else
+		if event.Actor = (Actor{Kind: "machine", ID: e.MachineID, DisplayName: e.MachineName}); e.MachineID == "" {
+			event.Actor = Actor{Kind: "system"}
+		}
+	case "system":
 		event.Actor = Actor{Kind: "system"}
 	}
 	switch event.Target.Kind {
@@ -388,10 +403,14 @@ func actorKind(actorType, tokenID string) string {
 	switch {
 	case actorType == "user" && strings.HasPrefix(tokenID, "recipe_"):
 		return "recipe"
+	case actorType == "user" && strings.HasPrefix(tokenID, "setup_"):
+		return "setup_link"
 	case actorType == "user" && tokenID != "":
 		return "api_token"
 	case actorType == "user", actorType == "directory", actorType == "agent":
 		return actorType
+	case actorType == "host":
+		return "machine"
 	case actorType == "admin":
 		return "operator"
 	case actorType == "deleted_user":
@@ -402,7 +421,7 @@ func actorKind(actorType, tokenID string) string {
 }
 
 func (s *Service) List(ctx context.Context, account string, scope workspace.Scope, q Query) (Page, error) {
-	out := Page{Items: []Event{}}
+	out := Page{Page: paging.New[Event](nil)}
 	if err := q.Validate(); err != nil {
 		return out, err
 	}
@@ -417,13 +436,21 @@ func (s *Service) List(ctx context.Context, account string, scope workspace.Scop
 	}
 	err = s.db.InTx(ctx, func(ctx context.Context, tx *db.Tx) error {
 		// A replayed transaction (40001) starts from the state before the first attempt.
-		out = Page{Items: []Event{}}
+		out = Page{Page: paging.New[Event](nil)}
 		retention, own, err := s.authorizeTx(ctx, tx, account, scope)
 		if err != nil {
 			return err
 		}
 		out.RetentionDays = int(retention / (24 * time.Hour))
-		events, err := q.read(ws, own, retention, before).PageTx(ctx, tx, limit+1)
+		read := q.read(ws, own, retention, before)
+		if q.Action == "" && q.Area != audit.Automatic { // either one already says what is asked for
+			shown := audit.TypesSaying(q.Search)
+			if q.Area == "agents" {
+				shown = append(shown, "agent.tool_called")
+			}
+			read.LeaveOutBackground(shown)
+		}
+		events, err := read.PageTx(ctx, tx, limit+1)
 		if len(events) > limit {
 			events = events[:limit]
 			out.NextCursor = cursor(ws, events[limit-1].Sequence)

@@ -15,6 +15,7 @@ import (
 	"github.com/pinksaucepasta/paperboat/server/internal/db"
 	"github.com/pinksaucepasta/paperboat/server/internal/db/dbsqlc"
 	"github.com/pinksaucepasta/paperboat/server/internal/workspace"
+	"github.com/pinksaucepasta/paperboat/shared/paging"
 )
 
 var (
@@ -87,7 +88,6 @@ func (s *ConfigStatusService) SetAccountPolicy(policy config.ConfigSync) {
 }
 
 type ConfigAccountPolicy struct {
-	Mode                    string `json:"mode"`
 	Format                  string `json:"format"`
 	Revision                string `json:"revision"`
 	ManifestContract        string `json:"manifest_contract"`
@@ -135,13 +135,18 @@ type ConfigAccountEnvironment struct {
 	LastAttemptAt          *time.Time         `json:"last_attempt_at,omitempty"`
 	LastSuccessfulAt       *time.Time         `json:"last_successful_sync_at,omitempty"`
 	UpdatedAt              *time.Time         `json:"updated_at,omitempty"`
+	// TeamRequest: a team wants to sync its config here and the machine's owner has not answered.
+	TeamRequest *TeamSyncRequest `json:"team_request,omitempty"`
+	// TeamFailure is why what the team's policy starts did not start.
+	TeamFailure string `json:"team_failure,omitempty"`
 }
 
 type ConfigAccountStatus struct {
-	State        string                     `json:"state"`
-	Policy       ConfigAccountPolicy        `json:"policy"`
-	Environments []ConfigAccountEnvironment `json:"environments"`
-	Pagination   map[string]any             `json:"pagination,omitempty"`
+	State  string              `json:"state"`
+	Policy ConfigAccountPolicy `json:"policy"`
+	paging.Page[ConfigAccountEnvironment]
+	// Counts is how many of the workspace's environments are in each state.
+	Counts map[string]int `json:"counts,omitempty"`
 	// Next is the last row's position when another page follows (the HTTP layer's next_cursor).
 	Next *ConfigStatusPosition `json:"-"`
 }
@@ -193,13 +198,12 @@ func (s *ConfigStatusService) account(ctx context.Context, userID string, opts *
 	result := ConfigAccountStatus{
 		State: "disabled",
 		Policy: ConfigAccountPolicy{
-			Mode:   s.policy.Mode,
 			Format: "paperboat-config-plaintext-v1", Revision: s.policy.PolicyRevision,
 			ManifestContract: s.policy.ManifestContract, ManifestMaxBytes: s.policy.ManifestMaxBytes,
 			ManifestMaxLines: s.policy.ManifestMaxLines, ManifestMaxPatternBytes: s.policy.ManifestMaxPatternBytes,
 			MaxFileBytes: s.policy.MaxFileBytes, MaxBatchBytes: s.policy.MaxBatchBytes,
 		},
-		Environments: make([]ConfigAccountEnvironment, 0, len(rows)),
+		Page: paging.New(make([]ConfigAccountEnvironment, 0, len(rows))),
 	}
 	for _, row := range rows {
 		item := ConfigAccountEnvironment{
@@ -228,9 +232,6 @@ func (s *ConfigStatusService) account(ctx context.Context, userID string, opts *
 			Skipped:   []ConfigStatusPath{}, Conflicts: []ConfigStatusPath{},
 			Review: []ConfigStatusPath{}, RecoveryActions: []string{},
 		}
-		if s.policy.Mode == "disabled" {
-			item.State = "disabled"
-		}
 		decodeAccountStatusJSON(row.Skipped, &item.Skipped, s.limit)
 		decodeAccountStatusJSON(row.Conflicts, &item.Conflicts, s.limit)
 		decodeAccountStatusJSON(row.Review, &item.Review, s.limit)
@@ -238,22 +239,63 @@ func (s *ConfigStatusService) account(ctx context.Context, userID string, opts *
 		item.LastAttemptAt = nullTimePointer(row.LastAttemptAt)
 		item.LastSuccessfulAt = nullTimePointer(row.LastSuccessfulAt)
 		item.UpdatedAt = nullTimePointer(row.MachineUpdatedAt)
-		result.Environments = append(result.Environments, item)
+		result.Items = append(result.Items, item)
 		result.State = higherConfigAccountState(result.State, item.State)
 	}
+	if err := s.addTeamSyncs(ctx, userID, result.Items); err != nil {
+		return ConfigAccountStatus{}, err
+	}
 	if opts != nil {
-		var next any
-		if len(result.Environments) > opts.Limit {
-			result.Environments = result.Environments[:opts.Limit]
-			result.Next = &ConfigStatusPosition{Alias: page.keys[opts.Limit-1], EnvironmentID: result.Environments[opts.Limit-1].EnvironmentID}
+		var next *int
+		if len(result.Items) > opts.Limit {
+			result.Items = result.Items[:opts.Limit]
+			result.Next = &ConfigStatusPosition{Alias: page.keys[opts.Limit-1], EnvironmentID: result.Items[opts.Limit-1].EnvironmentID}
 			if opts.After == nil {
-				next = opts.Offset + opts.Limit
+				after := opts.Offset + opts.Limit
+				next = &after
 			}
 		}
-		result.Pagination = map[string]any{"limit": opts.Limit, "offset": opts.Offset, "total": page.total, "next_offset": next, "counts": page.counts}
+		total := page.total
+		result.Total, result.Counts = &total, page.counts
+		result.Pagination = &paging.Pagination{Limit: opts.Limit, Offset: opts.Offset, Total: total, NextOffset: next}
 		result.State = page.summary
 	}
 	return result, nil
+}
+
+// addTeamSyncs names on each machine what a team's policy waits for or could not start.
+func (s *ConfigStatusService) addTeamSyncs(ctx context.Context, userID string, items []ConfigAccountEnvironment) error {
+	at := map[string]int{}
+	ids := make([]string, 0, len(items))
+	for i, item := range items {
+		at[item.MachineID] = i
+		ids = append(ids, item.MachineID)
+	}
+	rows, err := s.store.SQL().QueryContext(ctx, `SELECT machine_id,failure FROM paperboat.team_config_syncs WHERE machine_id=ANY($1::text[]) AND failure<>'' AND accepted IS DISTINCT FROM false`, ids)
+	if err != nil {
+		return err
+	}
+	defer rows.Close()
+	for rows.Next() {
+		var machine, failure string
+		if err := rows.Scan(&machine, &failure); err != nil {
+			return err
+		}
+		items[at[machine]].TeamFailure = failure
+	}
+	if err := rows.Err(); err != nil {
+		return err
+	}
+	requests, err := teamSyncRequests(ctx, s.store, userID, ids)
+	if err != nil {
+		return err
+	}
+	for _, request := range requests {
+		if i, ok := at[request.MachineID]; ok && items[i].TeamRequest == nil { // the first is the one pb answers
+			items[i].TeamRequest, items[i].TeamFailure = &request, ""
+		}
+	}
+	return nil
 }
 
 func canonicalAccountState(row dbsqlc.ListOwnedControlConfigSyncStatusRow, now time.Time, staleAfter time.Duration) string {

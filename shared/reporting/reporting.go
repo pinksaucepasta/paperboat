@@ -12,7 +12,6 @@ import (
 	"net/http"
 	"net/url"
 	"os"
-	"path"
 	"runtime"
 	"strconv"
 	"strings"
@@ -30,8 +29,6 @@ import (
 const (
 	maxEvents = 8
 	maxTraces = 128
-	// maxLogs per minute: edge and relay log every failure and observation once they carry a DSN.
-	maxLogs = 30
 	// The pinned SDK metric queue holds 100 items. Reserve 64 cumulative
 	// snapshots and eight drop/enable gauges; detailed signals get 28 items.
 	maxDetailMetrics = 100 - maxSnapshots - 8
@@ -73,7 +70,7 @@ type Reporter struct {
 	snapshotCursor        atomic.Uint64
 	tracesSent            atomic.Uint32
 	window                MinuteCounter // under quotaMu
-	droppedLogs           atomic.Uint64
+	droppedLogs, toldLogs atomic.Uint64
 	droppedMetrics        atomic.Uint64
 	droppedErrors         atomic.Uint64
 	droppedTraces         atomic.Uint64
@@ -81,6 +78,32 @@ type Reporter struct {
 	httpFailures          atomic.Uint64
 	refusal               atomic.Pointer[string]
 	streaks, httpStreaks  Streaks
+	server                ServerTransport // set when the reports go to the node's server
+}
+
+// ServerTransport carries a relay's or an edge's error events to the server it is connected to (clientreport.NodeSender).
+type ServerTransport interface {
+	sentry.Transport
+	UseServer(server, credential string, client *http.Client, path string)
+	// SendLine takes a clean log line and never waits.
+	SendLine(Line)
+}
+
+// ServerQueueFile keeps the reports that wait for the server, in a node program's durable state directory. A relay and an
+// edge on one machine share that directory, so each puts its own name before it.
+const ServerQueueFile = "waiting-reports.json"
+
+// NewNode is NewOrDisabled for a relay or an edge: its errors go to the tracker it was given, else through server to the
+// server it is connected to, and then only errors and log lines do.
+func NewNode(component string, server ServerTransport) (*Reporter, error) {
+	return orDisabled(component)(newOnNode(component, NodeName(), server))
+}
+
+// UseServer names the server of NewNode's transport, once the program knows it.
+func (r *Reporter) UseServer(server, credential string, client *http.Client, path string) {
+	if r != nil && r.server != nil {
+		r.server.UseServer(server, credential, client, path)
+	}
 }
 
 // NewOrDisabled is New for long-running services: a Sentry configuration that cannot be used must never stop a
@@ -91,18 +114,23 @@ func NewOrDisabled(component string) (*Reporter, error) {
 
 // NewOnNode is NewOrDisabled for a program that knows its node's name itself and does not read it from NodeNameEnv.
 func NewOnNode(component, nodeName string) (*Reporter, error) {
-	reporter, err := newOnNode(component, nodeName)
-	if err != nil {
-		return &Reporter{component: component, localFault: writeLocalFault}, err
+	return orDisabled(component)(newOnNode(component, nodeName, nil))
+}
+
+func orDisabled(component string) func(*Reporter, error) (*Reporter, error) {
+	return func(reporter *Reporter, err error) (*Reporter, error) {
+		if err != nil {
+			return &Reporter{component: component, localFault: writeLocalFault}, err
+		}
+		return reporter, nil
 	}
-	return reporter, nil
 }
 
 func New(component string) (*Reporter, error) {
-	return newOnNode(component, NodeName())
+	return newOnNode(component, NodeName(), nil)
 }
 
-func newOnNode(component, nodeName string) (*Reporter, error) {
+func newOnNode(component, nodeName string, server ServerTransport) (*Reporter, error) {
 	if !components[component] {
 		return nil, errors.New("unsupported Sentry component")
 	}
@@ -120,22 +148,28 @@ func newOnNode(component, nodeName string) (*Reporter, error) {
 	if err != nil {
 		return nil, err
 	}
+	if envDSN != "" {
+		server = nil // the owner's own tracker
+	}
+	toServer := server != nil
 	dsn := firstNonempty(envDSN, DefaultDSN)
 	release := firstNonempty(os.Getenv("PAPERBOAT_SENTRY_RELEASE"), DefaultRelease)
 	// The built-in address is Paperboat's own, and the machine may be anybody's: such a report says what failed and where
 	// in the code, but nothing the owner wrote (their tags, an error's text), and an installation number instead of a name.
-	builtIn := envDSN == "" && strings.TrimSpace(DefaultDSN) != ""
+	builtIn := !toServer && envDSN == "" && strings.TrimSpace(DefaultDSN) != ""
 	if builtIn {
 		release = strings.TrimSpace(DefaultRelease)
 	}
-	if enabledText == "" && strings.TrimSpace(DefaultDSN) == "" {
+	if enabledText == "" && (toServer || strings.TrimSpace(DefaultDSN) == "") {
 		return &Reporter{component: component, localFault: writeLocalFault}, nil
 	}
-	if dsn == "" || release == "" {
+	if dsn == "" && !toServer || release == "" {
 		return nil, errors.New("enabled Sentry reporting requires PAPERBOAT_SENTRY_DSN and PAPERBOAT_SENTRY_RELEASE")
 	}
 	parsedDSN, err := url.Parse(dsn)
-	if err != nil || parsedDSN.Scheme != "https" || parsedDSN.Host == "" || parsedDSN.RawQuery != "" || parsedDSN.Fragment != "" {
+	if toServer {
+		dsn = ""
+	} else if err != nil || parsedDSN.Scheme != "https" || parsedDSN.Host == "" || parsedDSN.RawQuery != "" || parsedDSN.Fragment != "" {
 		return nil, errors.New("PAPERBOAT_SENTRY_DSN must be an HTTPS DSN without query or fragment")
 	}
 	if !releasePattern.MatchString(release) {
@@ -169,6 +203,7 @@ func newOnNode(component, nodeName string) (*Reporter, error) {
 		nodeName = ""
 	}
 	if builtIn {
+		logs = false // a program's log goes to its owner's tracker only, never to ours
 		environment, region, instance, node = "self-hosted", "", "", ""
 		if !installationPattern.MatchString(nodeName) {
 			nodeName = ""
@@ -179,6 +214,10 @@ func newOnNode(component, nodeName string) (*Reporter, error) {
 	transport.BufferSize = maxEvents + LogEventBurst
 	transport.Timeout = flushTimeout
 	config := options(component, release, dsn, transport)
+	if toServer {
+		config.Transport = server
+		metrics, traceRate = false, 0
+	}
 	config.BeforeSend = func(event *sentry.Event, _ *sentry.EventHint) *sentry.Event {
 		clean := sanitizeEnvironment(event, component, release, environment, region, instance, node, nodeName)
 		if clean != nil && builtIn {
@@ -187,11 +226,9 @@ func newOnNode(component, nodeName string) (*Reporter, error) {
 		return clean
 	}
 	config.BeforeSendLog = func(log *sentry.Log) *sentry.Log {
-		clean := sanitizeLog(log, component, release, environment, region, instance, node, nodeName)
-		if clean != nil && builtIn {
-			delete(clean.Attributes, "error_message")
-		}
-		return clean
+		attrs := map[string]attribute.Value{"component": attribute.StringValue(component), "sentry.release": attribute.StringValue(release), "sentry.environment": attribute.StringValue(environment)}
+		addFleetAttributes(attrs, []string{region, instance, node, nodeName})
+		return CleanLog(log, attrs)
 	}
 	config.BeforeSendMetric = func(metric *sentry.Metric) *sentry.Metric {
 		return sanitizeMetric(metric, component, release, environment, region, instance, node, nodeName)
@@ -204,7 +241,7 @@ func newOnNode(component, nodeName string) (*Reporter, error) {
 	config.Environment = environment
 	config.PropagateTraceparent = false
 	config.TracePropagationTargets = []string{}
-	r := &Reporter{enabled: true, logs: logs, traces: traceRate > 0, metrics: metrics, component: component, region: region, instance: instance, node: node, localFault: writeLocalFault, flood: NewFloodGuard("")}
+	r := &Reporter{enabled: true, logs: logs, traces: traceRate > 0, metrics: metrics, component: component, region: region, instance: instance, node: node, localFault: writeLocalFault, flood: NewFloodGuard(""), server: server}
 	// Reports take the process's proxy choice (administrator, environment, then the OS proxy including PAC), so they
 	// still arrive from a company network that allows only its proxy.
 	config.HTTPTransport = sdkHTTPObserver{next: &http.Transport{Proxy: httptransport.ProxyFunc(httptransport.DefaultProxySource())}, failures: &r.httpFailures, refusal: &r.refusal}
@@ -385,7 +422,9 @@ func options(component, release, dsn string, transport sentry.Transport) sentry.
 		BeforeSend: func(event *sentry.Event, _ *sentry.EventHint) *sentry.Event {
 			return sanitize(event, component, release)
 		},
-		BeforeSendLog:    func(log *sentry.Log) *sentry.Log { return sanitizeLog(log, component, release, "") },
+		BeforeSendLog: func(log *sentry.Log) *sentry.Log {
+			return CleanLog(log, map[string]attribute.Value{"component": attribute.StringValue(component)})
+		},
 		BeforeSendMetric: func(metric *sentry.Metric) *sentry.Metric { return sanitizeMetric(metric, component, release, "") },
 		BeforeSendTransaction: func(event *sentry.Event, _ *sentry.EventHint) *sentry.Event {
 			return sanitizeTransaction(event, component, release, "")
@@ -393,86 +432,6 @@ func options(component, release, dsn string, transport sentry.Transport) sentry.
 	}
 }
 
-func sanitizeLog(log *sentry.Log, component, release, environment string, fleet ...string) *sentry.Log {
-	if log == nil {
-		return nil
-	}
-	operation := attributeString(log.Attributes, "operation")
-	outcome := attributeString(log.Attributes, "outcome")
-	code := attributeString(log.Attributes, "code")
-	reference := attributeString(log.Attributes, "support_reference")
-	if !operations[operation] || !outcomes[outcome] || !codes[code] || (reference != "" && !validReference(reference)) {
-		return nil
-	}
-	stage := attributeString(log.Attributes, "stage")
-	cause := attributeString(log.Attributes, "cause")
-	errorType := attributeString(log.Attributes, "error_type")
-	correlationID := attributeString(log.Attributes, "correlation_id")
-	errorChain := attributeString(log.Attributes, "error_chain")
-	errno := attributeString(log.Attributes, "errno")
-	httpStatus := attributeString(log.Attributes, "http_status")
-	sourceFile := attributeString(log.Attributes, "source_file")
-	sourceFunction := attributeString(log.Attributes, "source_function")
-	sourceLine := attributeString(log.Attributes, "source_line")
-	if (reference != "" && !validReference(reference)) || (correlationID != "" && (!validReference(correlationID) || correlationID != reference)) {
-		return nil
-	}
-	if stage != "" || cause != "" || errorType != "" {
-		if !validStage(stage) || !validCause(cause) || !validErrorType(errorType) || outcome != "failed" && outcome != "canceled" && outcome != "rejected" {
-			return nil
-		}
-	}
-	if errorChain != "" && !validTypeChain(errorChain) || errno != "" && !validErrno(errno) || httpStatus != "" && !validHTTPStatus(httpStatus) {
-		return nil
-	}
-	if sourceFile != "" && safeSourceFile(sourceFile) != sourceFile || sourceFunction != "" && !validSourceFunction(sourceFunction) || sourceLine != "" && !validErrno(sourceLine) {
-		return nil
-	}
-	if sourceFile != "" || sourceFunction != "" || sourceLine != "" {
-		if sourceFile == "" || sourceFunction == "" || sourceLine == "" {
-			return nil
-		}
-	}
-	level, severity := sentry.LogLevelInfo, sentry.LogSeverityInfo
-	if outcome == "failed" {
-		level, severity = sentry.LogLevelError, sentry.LogSeverityError
-	} else if outcome == "rejected" {
-		level, severity = sentry.LogLevelWarn, sentry.LogSeverityWarning
-	}
-	attrs := map[string]attribute.Value{"component": attribute.StringValue(component), "sentry.release": attribute.StringValue(release), "sentry.environment": attribute.StringValue(environment), "operation": attribute.StringValue(operation), "outcome": attribute.StringValue(outcome), "code": attribute.StringValue(code), "support_reference": attribute.StringValue(reference)}
-	if check := lifecycles[operation]; check != nil {
-		retry, lifecycleSeverity, ok := check(code, outcome)
-		if !ok {
-			return nil
-		}
-		attrs["retry"] = attribute.StringValue(retry)
-		switch lifecycleSeverity {
-		case "warn":
-			level, severity = sentry.LogLevelWarn, sentry.LogSeverityWarning
-		case "debug":
-			level, severity = sentry.LogLevelDebug, sentry.LogSeverityDebug
-		}
-	}
-	if reference != "" {
-		attrs["correlation_id"] = attribute.StringValue(reference)
-	}
-	if stage != "" {
-		attrs["stage"] = attribute.StringValue(stage)
-		attrs["name"] = attribute.StringValue(failureName(component, stage))
-		attrs["cause"] = attribute.StringValue(cause)
-		attrs["error_type"] = attribute.StringValue(errorType)
-	}
-	for key, value := range map[string]string{"error_chain": errorChain, "errno": errno, "http_status": httpStatus, "source_file": sourceFile, "source_function": sourceFunction, "source_line": sourceLine} {
-		if value != "" {
-			attrs[key] = attribute.StringValue(value)
-		}
-	}
-	if message := redact.ExportErrorText(attributeString(log.Attributes, "error_message")); message != "" {
-		attrs["error_message"] = attribute.StringValue(message)
-	}
-	addFleetAttributes(attrs, fleet)
-	return &sentry.Log{Timestamp: log.Timestamp, TraceID: log.TraceID, SpanID: log.SpanID, Level: level, Severity: severity, Body: "paperboat.operation", Attributes: attrs}
-}
 func sanitizeMetric(metric *sentry.Metric, component, release, environment string, fleet ...string) *sentry.Metric {
 	if metric == nil {
 		return nil
@@ -562,7 +521,7 @@ func sanitizeTransaction(event *sentry.Event, component, release, environment st
 		case "http_status":
 			valid = validHTTPStatus(value)
 		case "source_file":
-			valid = safeSourceFile(value) == value
+			valid = ValidSourceFile(value)
 		case "source_function":
 			valid = validSourceFunction(value)
 		}
@@ -604,14 +563,6 @@ func sanitizeTransaction(event *sentry.Event, component, release, environment st
 		contexts["trace"] = clean
 	}
 	return &sentry.Event{EventID: event.EventID, Timestamp: event.Timestamp, StartTime: event.StartTime, Type: "transaction", Transaction: event.Transaction, TransactionInfo: &sentry.TransactionInfo{Source: sentry.SourceCustom}, Platform: "go", Release: release, Environment: environment, Tags: tags, Contexts: contexts}
-}
-func attributeString(values map[string]attribute.Value, key string) string {
-	value, ok := values[key]
-	if !ok {
-		return ""
-	}
-	text, _ := value.AsInterface().(string)
-	return text
 }
 
 type metricSpec struct {
@@ -674,13 +625,6 @@ func (r *Reporter) Observe(ctx context.Context, operation, outcome, code, refere
 }
 
 func (r *Reporter) emitSignals(ctx context.Context, operation, outcome, code, reference string, duration time.Duration) {
-	if r.logs && r.permit(&r.logsSent, &r.droppedLogs, maxLogs) {
-		entry := sentry.NewLogger(ctx).Info()
-		if outcome == "failed" {
-			entry = sentry.NewLogger(ctx).Error()
-		}
-		entry.String("component", r.component).String("operation", operation).String("outcome", outcome).String("code", code).String("support_reference", reference).Emit("paperboat.operation")
-	}
 	items := uint32(1)
 	if duration >= 0 {
 		items++
@@ -955,9 +899,8 @@ func safeFrame(frame sentry.Frame) sentry.Frame {
 	if dot := strings.IndexByte(name, '.'); dot >= 0 {
 		module, function = name[:dot], name[dot+1:]
 	}
-	filename := path.Base(strings.ReplaceAll(frame.Filename, "\\", "/"))
 	return sentry.Frame{
-		Filename: safeToken(filename), Module: safeToken(module), Function: safeToken(function),
+		Filename: SafeSourceFile(frame.Filename), Module: safeToken(module), Function: safeToken(function),
 		Lineno: frame.Lineno, InApp: true,
 	}
 }
@@ -983,7 +926,7 @@ func sanitizeEnvironment(event *sentry.Event, component, release, environment st
 	if errorChain != "" && !validTypeChain(errorChain) || errno != "" && !validErrno(errno) || httpStatus != "" && !validHTTPStatus(httpStatus) {
 		return nil
 	}
-	if sourceFile != "" && safeSourceFile(sourceFile) != sourceFile || sourceFunction != "" && !validSourceFunction(sourceFunction) || sourceLine != "" && !validErrno(sourceLine) {
+	if sourceFile != "" && !ValidSourceFile(sourceFile) || sourceFunction != "" && !validSourceFunction(sourceFunction) || sourceLine != "" && !validErrno(sourceLine) {
 		return nil
 	}
 	if sourceFile != "" || sourceFunction != "" || sourceLine != "" {

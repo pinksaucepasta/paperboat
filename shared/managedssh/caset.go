@@ -86,13 +86,18 @@ type PairingOwnerClaims struct {
 	TokenSHA256 string `json:"token_sha256"`
 	AccountID   string `json:"account_id"`
 	Email       string `json:"email"`
-	IssuedAt    int64  `json:"iat"`
-	ExpiresAt   int64  `json:"exp"`
+	// MachineID and MachineAccountID, once the token was used: the machine it enrolled and the account the server keeps it
+	// under, whose CAs its CA sets carry. Another account than AccountID when an admin sets up a team's machine again.
+	MachineID        string `json:"machine_id,omitempty"`
+	MachineAccountID string `json:"machine_account_id,omitempty"`
+	IssuedAt         int64  `json:"iat"`
+	ExpiresAt        int64  `json:"exp"`
 }
 
 // Check validates the claims on their own and the iat/exp window at now (clockleeway).
 func (c PairingOwnerClaims) Check(now time.Time) error {
 	if len(c.TokenSHA256) != 64 || strings.Trim(c.TokenSHA256, "0123456789abcdef") != "" || !ValidAccountID(c.AccountID) ||
+		(c.MachineID != "" || c.MachineAccountID != "") && (!ValidAccountID(c.MachineID) || !ValidAccountID(c.MachineAccountID)) ||
 		c.Email == "" || len(c.Email) > 320 || strings.ContainsAny(c.Email, "\r\n\t\x00 ") ||
 		c.IssuedAt <= 0 || c.ExpiresAt <= c.IssuedAt || c.ExpiresAt-c.IssuedAt > int64(MaxPairingOwnerLifetime/time.Second) {
 		return ErrInvalidClaims

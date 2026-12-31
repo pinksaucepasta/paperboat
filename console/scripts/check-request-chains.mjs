@@ -99,7 +99,7 @@ const pagesToCheck = [
   {
     name: "Access /access",
     path: "/access",
-    ready: (p) => p.locator("main").getByText("group:platform"),
+    ready: (p) => p.locator("main").getByText("tag:staging"),
     via: ["/usage", "/access"],
   },
   {

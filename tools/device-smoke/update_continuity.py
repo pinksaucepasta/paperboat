@@ -24,7 +24,7 @@ import winhost
 PB = winhost.pb_path()
 
 
-# PowerShell appended to a typed marker: the id of the cmd.exe this line was typed into.
+# PowerShell appended to a typed marker: the id of the shell this line was typed into.
 SHELL_PID = "+(Get-CimInstance Win32_Process -Filter ('ProcessId='+$PID)).ParentProcessId"
 
 
@@ -114,7 +114,7 @@ def main():
     exec_process = None
 
     def shell_identity(label):
-        """Ask the held shell for its process id: $$ in sh; under cmd.exe the parent of a PowerShell typed there."""
+        """Ask the held shell for its process id: $$ in sh; on Windows the parent of a PowerShell typed there."""
         if windows:
             terminal.send(windows_target.typed_marker('PB_' + label + '_', SHELL_PID) + '\r')
         else:
@@ -125,7 +125,7 @@ def main():
         if not windows:
             terminal.expect(b'\x1b[?2004h')
             terminal.expect(terminal.marker('READY', 'stty -echo; '))
-        else:  # no bracketed paste under cmd.exe: wait for a printed marker, not for a quiet pty (typed bytes before attach are swallowed)
+        else:  # no bracketed paste on Windows: wait for a printed marker, not for a quiet pty (typed bytes before attach are swallowed)
             terminal.wait_windows_prompt()
             wait_windows_shell(terminal)
         held_pid = shell_identity('SHELL')

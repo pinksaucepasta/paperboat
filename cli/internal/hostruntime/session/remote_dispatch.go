@@ -435,6 +435,22 @@ func ServeRemoteCall(ctx context.Context, m Service, op string, body json.RawMes
 			return nil, err
 		}
 		return json.Marshal(struct{}{})
+	case "ShowParticipant":
+		var args struct {
+			Sessionid          string
+			Attachmentid       string
+			Accountid          string
+			Clientid           string
+			Expectedgeneration uint64
+			Visible            bool
+		}
+		if err := decodeRemoteRequest(body, &args); err != nil {
+			return nil, ErrInvalidSession
+		}
+		if err := m.ShowParticipant(args.Sessionid, args.Attachmentid, args.Accountid, args.Clientid, args.Expectedgeneration, args.Visible); err != nil {
+			return nil, err
+		}
+		return json.Marshal(struct{}{})
 	case "Signal":
 		var args struct {
 			Sessionid  string
@@ -597,8 +613,11 @@ func ServeRemoteCall(ctx context.Context, m Service, op string, body json.RawMes
 		if err := decodeRemoteRequest(body, &args); err != nil {
 			return nil, ErrInvalidSession
 		}
-		v0 := WithoutOldestClosed(m.List())
-		return json.Marshal(struct{ V0 []Snapshot }{v0})
+		v0, v1 := m.ListAll()
+		return json.Marshal(struct {
+			V0 []Snapshot
+			V1 bool
+		}{WithoutOldestClosed(v0), v1})
 	default:
 		return nil, ErrInvalidSession
 	}

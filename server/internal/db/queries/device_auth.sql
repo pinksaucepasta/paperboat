@@ -26,8 +26,8 @@ UPDATE device_grants SET next_poll_at=$2,version=version+1 WHERE id=$1;
 SELECT approved_at FROM device_grants WHERE id=$1;
 
 -- name: CreateClientSession :exec
-INSERT INTO cli_client_sessions (id,user_id,client_id,client_label,device_type,os,scopes,state,created_at,approved_at,installation_hash)
-VALUES (sqlc.arg(id),sqlc.arg(user_id),sqlc.arg(client_id),sqlc.arg(client_label),sqlc.arg(device_type),sqlc.arg(os),string_to_array(sqlc.arg(scopes),' '),'active',sqlc.arg(created_at),sqlc.arg(approved_at),sqlc.narg(installation_hash));
+INSERT INTO cli_client_sessions (id,user_id,client_id,client_label,device_type,os,scopes,state,created_at,approved_at,installation_hash,api_token_id,recipe_id)
+VALUES (sqlc.arg(id),sqlc.arg(user_id),sqlc.arg(client_id),sqlc.arg(client_label),sqlc.arg(device_type),sqlc.arg(os),string_to_array(sqlc.arg(scopes),' '),'active',sqlc.arg(created_at),sqlc.arg(approved_at),sqlc.narg(installation_hash),sqlc.narg(api_token_id),sqlc.narg(recipe_id));
 
 -- name: ListReplacedClientSessions :many
 -- The installation's other active sessions: its new sign-in replaces them.

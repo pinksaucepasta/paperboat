@@ -168,7 +168,10 @@ func (r *Router) Call(ctx context.Context, op string, body json.RawMessage) (jso
 		if err := r.installIndex(image); err != nil {
 			return nil, err
 		}
-		return json.Marshal(struct{ V0 []session.Snapshot }{session.WithoutOldestClosed(image.snapshots)})
+		return json.Marshal(struct {
+			V0 []session.Snapshot
+			V1 bool
+		}{session.WithoutOldestClosed(image.snapshots), !image.partial})
 	case "ResourceCounts":
 		var args struct{}
 		if err := decodeRemote(body, &args); err != nil {
@@ -201,7 +204,7 @@ func (r *Router) Call(ctx context.Context, op string, body json.RawMessage) (jso
 		return r.forwardBySession(ctx, op, body)
 	case "Snapshot", "SnapshotAtGeneration":
 		return r.snapshot(ctx, op, body)
-	case "ActiveWriters", "DetachAttachment", "WaitNextAttachment", "IssueResume", "ResumeAttachment", "BrowserScreenAttachment", "BrowserReplayAttachment", "History", "Detach", "DetachParticipantAtGeneration", "AttachmentOwnedBy", "Next", "WaitNext", "Acknowledge", "AcknowledgeAtGeneration", "AttachmentStatus", "Write", "Interrupt", "InputSequence", "WriteStream", "QueryInput", "Resize", "ResizeParticipantAtGeneration", "ActivateParticipantAtGeneration", "Signal", "Clear", "ClearAtGeneration", "Close", "CloseAtGeneration", "StartRecording", "StopRecording":
+	case "ActiveWriters", "DetachAttachment", "WaitNextAttachment", "IssueResume", "ResumeAttachment", "BrowserScreenAttachment", "BrowserReplayAttachment", "History", "Detach", "DetachParticipantAtGeneration", "AttachmentOwnedBy", "Next", "WaitNext", "Acknowledge", "AcknowledgeAtGeneration", "AttachmentStatus", "Write", "Interrupt", "InputSequence", "WriteStream", "QueryInput", "Resize", "ResizeParticipantAtGeneration", "ActivateParticipantAtGeneration", "ShowParticipant", "Signal", "Clear", "ClearAtGeneration", "Close", "CloseAtGeneration", "StartRecording", "StopRecording":
 		return r.forwardBySession(ctx, op, body)
 	default:
 		return nil, session.ErrInvalidSession
@@ -214,6 +217,7 @@ type routerImage struct {
 	snapshots []session.Snapshot
 	byID      map[string]routedSession
 	counts    map[string]uint64
+	partial   bool            // snapshots lacks terminals of an owner that gave no answer, or of a store that could not list all
 	hung      map[string]bool // generations whose owner did not answer; byID keeps what they were last known to hold
 }
 
@@ -246,6 +250,7 @@ func (r *Router) inspect(ctx context.Context, includeCounts bool) (routerImage, 
 				return routerImage{}, ownerUnavailable("archive names another generation")
 			}
 			archived, out.V0 = metadata.Available, metadata.Snapshots
+			image.partial = image.partial || metadata.LeftOut
 			if archived {
 				counts = map[string]uint64{"sessions": uint64(len(out.V0)), "processes": 0, "attachments": 0}
 			}
@@ -257,6 +262,7 @@ func (r *Router) inspect(ctx context.Context, includeCounts bool) (routerImage, 
 			}
 			var unreachable ownerStartFailure
 			if generation != active && (errors.As(err, &unreachable) || errors.Is(err, context.DeadlineExceeded)) {
+				image.partial = true
 				// A hung owner is temporarily removed from routing, never killed:
 				// its shells may still be running. Retry health after the cooldown.
 				r.mu.RLock()
@@ -378,7 +384,10 @@ func (r *Router) inspectOwner(
 	if err != nil {
 		return Owner{}, nil, nil, err
 	}
-	var out struct{ V0 []session.Snapshot }
+	var out struct {
+		V0 []session.Snapshot
+		V1 bool // not read: an owner lists all it has, and one from before an update does not say so
+	}
 	if err := decodeRemote(body, &out); err != nil {
 		return Owner{}, nil, nil, errors.Join(session.ErrOwnerUnavailable, err)
 	}

@@ -10,13 +10,22 @@ import (
 	"github.com/pinksaucepasta/paperboat/shared/reporting"
 )
 
-// The images carry Paperboat's own DSN, so without a DSN of the owner's the containers are told to report nothing.
 var reportingOff = []string{"--env", "PAPERBOAT_SENTRY_ENABLED=false"}
 
 func TestSentryEnvironmentPassesTheDSNFilePathNeverTheDSN(t *testing.T) {
 	dir := t.TempDir()
-	if args, err := sentryEnvironment(dir, "2026.11.18.1", ""); err != nil || !slices.Equal(args, reportingOff) {
-		t.Fatalf("no file: %v %v", args, err)
+	// Without a DSN of the owner's they report to their server, and to nobody once that is switched off.
+	server := []string{"--env", "PAPERBOAT_SENTRY_ENABLED=true", "--env", "PAPERBOAT_SENTRY_RELEASE=2026.11.18.1", "--env", "PAPERBOAT_SENTRY_ENVIRONMENT=production"}
+	for off, want := range map[bool][]string{true: reportingOff, false: server} {
+		if _, err := WriteReportsOff(dir, off); err != nil {
+			t.Fatal(err)
+		}
+		if args, err := sentryEnvironment(dir, "2026.11.18.1", ""); err != nil || !slices.Equal(args, want) {
+			t.Fatalf("no file, off %v: %v %v", off, args, err)
+		}
+	}
+	if _, err := WriteReportsOff(dir, true); err != nil { // a tracker of the owner's own wins
+		t.Fatal(err)
 	}
 	path := filepath.Join(dir, SentryDSNFile)
 	const dsn = "https://publickey@example.invalid/1"

@@ -77,6 +77,7 @@ func (a Answer) Of(sessions []string) map[string]Session {
 		}
 		one.Title, one.ForegroundProcess = Text(one.Title, 128), Text(one.ForegroundProcess, 128)
 		one.StartedIn, one.CurrentDirectory = Text(one.StartedIn, 1024), Text(one.CurrentDirectory, 1024)
+		one.Status = one.Status.Clean()
 		out[one.SessionID] = one
 	}
 	return out
@@ -102,10 +103,38 @@ type Session struct {
 	StartedIn         string `json:"started_in,omitempty"`
 	CurrentDirectory  string `json:"current_directory,omitempty"`
 	ForegroundProcess string `json:"foreground_process,omitempty"`
-	Columns           int    `json:"columns,omitempty"`
-	Rows              int    `json:"rows,omitempty"`
+	// Status is what the program says about its work, absent when it says nothing.
+	Status  *Status `json:"status,omitempty"`
+	Columns int     `json:"columns,omitempty"`
+	Rows    int     `json:"rows,omitempty"`
 	// Participants is absent without ScopePeople, and empty when nobody is attached.
 	Participants *[]Participant `json:"participants,omitempty"`
+}
+
+// The states of a terminal's program, as people read them.
+const (
+	StatusWorking  = "working"
+	StatusNeedsYou = "needs_you"
+	StatusDone     = "done"
+	StatusFailed   = "failed"
+)
+
+// Status is what the program in a terminal says about its own work (OSC 7501 and its older relatives).
+type Status struct {
+	State string `json:"state"`
+	// Kind is what it needs a person for: permission, question or auth; empty when it did not say.
+	Kind string `json:"kind,omitempty"`
+	// App is the program's own identifier ("claude-code").
+	App     string `json:"app,omitempty"`
+	Message string `json:"message,omitempty"`
+}
+
+// Clean is a machine's status ready to show; nil when it is none we know.
+func (s *Status) Clean() *Status {
+	if s == nil || !slices.Contains([]string{StatusWorking, StatusNeedsYou, StatusDone, StatusFailed}, s.State) {
+		return nil
+	}
+	return &Status{State: s.State, Kind: Text(s.Kind, 32), App: Text(s.App, 32), Message: Text(s.Message, 256)}
 }
 
 type Participant struct {
