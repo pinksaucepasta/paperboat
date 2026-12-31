@@ -43,13 +43,14 @@ func companyOpensTx(ctx context.Context, tx *db.Tx, account, open, connection st
 // claimAccountTx makes a company's account the person's own after they proved the mailbox. Until then others may have used it:
 // what still lets them in ends: browsers, pb and phone logins (whose SSH, E2EE and network keys end by trigger, and with them
 // a phone's notices), personal tokens and access keys, recipes, agents, open invitations and shared recordings. Nothing the
-// account holds is deleted. A machine that belongs to a team stays the team's.
+// account holds is deleted, and machines stay connected: they have credentials of their own. A team's API tokens stay too:
+// they reach only that team.
 func claimAccountTx(ctx context.Context, tx *db.Tx, account string) error {
 	tag, err := tx.Exec(ctx, `UPDATE users SET made_by_company=NULL WHERE id=$1 AND made_by_company IS NOT NULL`, account)
 	if err != nil || tag.RowsAffected() == 0 {
 		return err
 	}
-	const logins = `SELECT c.id FROM cli_client_sessions c LEFT JOIN user_machines m ON m.id=c.user_machine_id WHERE c.user_id=$1 AND m.owner_team_id IS NULL`
+	const logins = `SELECT c.id FROM cli_client_sessions c LEFT JOIN api_tokens t ON t.id=c.api_token_id WHERE c.user_id=$1 AND t.team_id IS NULL`
 	for _, end := range []string{
 		`UPDATE sessions SET revoked_at=now(),updated_at=now(),version=version+1 WHERE user_id=$1 AND revoked_at IS NULL`,
 		`UPDATE browser_access_sessions SET revoked_at=now() WHERE (account_id=$1 OR owner_account_id=$1) AND revoked_at IS NULL`,

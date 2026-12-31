@@ -198,9 +198,14 @@ func TestPostgresAClaimedAccountEndsEarlierAccess(t *testing.T) {
 	exec(`INSERT INTO paperboat.recipes(id,token_id,account_id,name,source,canonical,auth_hash,expires_at) VALUES('recipe_'||$1,substr(md5($1),1,10),$2,'ci','','{"expires":"90d"}',sha256(convert_to('r'||$1,'UTF8')),now()+interval '1 day')`, x, id)
 	exec(`INSERT INTO paperboat.mcp_authorizations(consent_id,user_id,subject,client_id,client_name) VALUES('agent'||$1,$2,'subject','client','Editor')`, x, id)
 	exec(`INSERT INTO paperboat.user_machines(id,user_id,environment_id,alias,platform,architecture,workspace_root,state,seat_state,online,installation_generation) VALUES($1,$2,$1,'m-'||md5($1),'linux','amd64','/workspace','online','occupied',true,1)`, machine, id)
+	// A computer the team owns, joined by this account and with its pb login on it.
+	teamMachine, teamCLI := "team_machine_"+x, "team_cli_"+x
+	exec(`INSERT INTO paperboat.teams(team_id,owner_account,generation,display_name) VALUES($1,$2,1,'Side')`, team, id)
+	exec(`INSERT INTO paperboat.user_machines(id,user_id,environment_id,alias,platform,architecture,workspace_root,state,seat_state,online,installation_generation,owner_team_id) VALUES($1,$2,$1,'t-'||md5($1),'linux','amd64','/workspace','online','occupied',true,1,$3)`, teamMachine, id, team)
+	exec(`INSERT INTO paperboat.machine_control_sessions(machine_id,installation_generation,session_generation,operation_id,credential_jti,issued_at,expires_at) VALUES($1,1,1,'op'||$1,'jti'||$1,now(),now()+interval '1 hour')`, teamMachine)
+	exec(`INSERT INTO paperboat.cli_client_sessions(id,user_id,client_id,client_label,device_type,os,scopes,state,created_at,approved_at,user_machine_id) VALUES($1,$2,'pb','server','linux','linux',ARRAY['account:read'],'active',now(),now(),$3)`, teamCLI, id, teamMachine)
 	exec(`INSERT INTO paperboat.tunnels(id,account_id,name,stable_endpoint_id,stable_endpoint,created_by_host_id,created_by_actor_id) VALUES($1,$2,'web','endpoint_'||gen_random_uuid(),'https://tunnel-'||md5($1)||'.example.test',$3,$2)`, tunnel, id, machine)
 	exec(`INSERT INTO paperboat.access_keys(id,token_hash,resource_kind,resource_id,name,created_by,created_at) VALUES('key_'||$1,sha256(convert_to($1,'UTF8')),'tunnel',$1,'hook',$2,now())`, tunnel, id)
-	exec(`INSERT INTO paperboat.teams(team_id,owner_account,generation,display_name) VALUES($1,$2,1,'Side')`, team, id)
 	exec(`INSERT INTO paperboat.team_invitations(invitation_id,team_id,recipient_email,created_by,expires_at,role) VALUES('invitation_'||$1,$1,'guest@example.test',$2,now()+interval '1 day','member')`, team, id)
 	exec(`INSERT INTO paperboat.session_recordings(id,team_id,machine_id,machine_name,session_id,trigger,key_generation,started_at) VALUES($1,'personal:'||$2,$3,'m','session_'||$1,'rule',1,now())`, recording, id, machine)
 	exec(`INSERT INTO paperboat.recording_shares(id,recording_id,machine_id,created_by,audience,secret_sealed,key_sealed) VALUES('rsh_'||substr(md5($1),1,22),$1,$2,$3,'public',decode(repeat('00',80),'hex'),decode(repeat('00',60),'hex'))`, recording, machine, id)
@@ -228,7 +233,11 @@ func TestPostgresAClaimedAccountEndsEarlierAccess(t *testing.T) {
 		}
 	}
 	for what, q := range ways {
-		count(what+" before", q, 1)
+		before := 1
+		if what == "pb or phone" {
+			before = 2
+		}
+		count(what+" before", q, before)
 	}
 	if user, _, err := callback(s, SignInProfile{Subject: "claimed" + x, Email: email, EmailVerified: true}, ""); err != nil || user.ID != id {
 		t.Fatalf("the person's own sign-in: %+v %v", user, err)
@@ -241,7 +250,10 @@ func TestPostgresAClaimedAccountEndsEarlierAccess(t *testing.T) {
 		count(what, q, want)
 	}
 	for what, q := range map[string]string{
-		"machine":   `SELECT count(*) FROM paperboat.user_machines WHERE user_id=$1 AND deleted_at IS NULL`,
+		"machine": `SELECT count(*) FROM paperboat.user_machines WHERE user_id=$1 AND owner_team_id IS NULL AND state='online' AND online AND revoked_at IS NULL AND deleted_at IS NULL`,
+		// What a machine's own credential is checked against (controlplane currentControlSession, privateaccess verifyMachine).
+		"the team's machine": `SELECT count(*) FROM paperboat.user_machines m JOIN paperboat.machine_control_sessions c ON c.machine_id=m.id AND c.installation_generation=m.installation_generation AND c.expires_at>now()
+ WHERE m.user_id=$1 AND m.owner_team_id IS NOT NULL AND m.state='online' AND m.online AND m.seat_state='occupied' AND m.revoked_at IS NULL AND m.deleted_at IS NULL`,
 		"tunnel":    `SELECT count(*) FROM paperboat.tunnels WHERE account_id=$1 AND deleted_at IS NULL`,
 		"team":      `SELECT count(*) FROM paperboat.teams WHERE owner_account=$1 AND deleted_at IS NULL`,
 		"recording": `SELECT count(*) FROM paperboat.session_recordings WHERE team_id='personal:'||$1`,
