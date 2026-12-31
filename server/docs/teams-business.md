@@ -116,7 +116,9 @@ Part of the paid Team plan. This server has its own SCIM 2.0 server, `<API addre
 others. An admin creates a token on the Security page (`pb team scim token <team>`) and enters it with the address at the
 provider. The token is shown once and stored as a hash; a team can have two, so that a new one is entered before the old one
 goes. A token reaches the people and groups of its own team only. Users and groups can be created, read, listed (`eq` filters,
-100 per page), replaced, patched and deleted; ETags, sorting and bulk requests are not supported. Limits: 10,000 people,
+100 per page, `attributes` and `excludedAttributes`), replaced, patched and deleted; ETags, sorting, bulk requests and
+`POST /.search` are not supported. `/Schemas` names what is kept of a person (names, addresses, active); anything else a provider
+sends is accepted and not stored. Limits: 10,000 people,
 1,000 groups, 100,000 memberships, 1 MB per request, 3,000 requests a minute per team.
 
 - The provider says who is in the team; it never opens, confirms, renames or takes over an account. Active people with an email in

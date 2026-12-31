@@ -5,9 +5,11 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"maps"
 	"net/http"
 	"net/http/httptest"
 	"net/url"
+	"slices"
 	"strings"
 	"testing"
 	"time"
@@ -290,6 +292,68 @@ func TestPostgresSCIMEntra(t *testing.T) {
 	config := f.want(200, "GET", "/ServiceProviderConfig", "")
 	if scheme := config["authenticationSchemes"].([]any)[0].(map[string]any); config["documentationUri"] != nil || scheme["specUri"] != nil || scheme["name"] == "" {
 		t.Fatalf("an empty address: %v", config)
+	}
+}
+
+// What scim2-tester found: the server publishes what it keeps, takes the rest all the same, and gives what is asked for.
+func TestPostgresSCIMAnswersWhatIsAsked(t *testing.T) {
+	f := newSCIMFixture(t, testStore(t), "asked")
+	keys := func(out map[string]any) string {
+		names := slices.Sorted(maps.Keys(out))
+		return strings.Join(names, " ")
+	}
+	attributes := map[string]string{}
+	for _, item := range f.want(200, "GET", "/Schemas", "")["Resources"].([]any) {
+		published, names := item.(map[string]any), []string{}
+		for _, one := range published["attributes"].([]any) {
+			names = append(names, one.(map[string]any)["name"].(string))
+		}
+		slices.Sort(names)
+		attributes[published["id"].(string)] = strings.Join(names, " ")
+	}
+	if got := attributes["urn:ietf:params:scim:schemas:core:2.0:User"]; got != "active displayName emails externalId name userName" && got != "active displayName emails name userName" {
+		t.Fatalf("published for a user: %q", got)
+	}
+	if got := attributes["urn:ietf:params:scim:schemas:extension:enterprise:2.0:User"]; got != "" {
+		t.Fatalf("published of the extension: %q", got)
+	}
+
+	id := f.user("ann@" + f.domain)
+	group := f.want(201, "POST", "/Groups", `{"schemas":["urn:ietf:params:scim:schemas:core:2.0:Group"],"displayName":"G","externalId":"x","members":[{"value":"`+id+`"}]}`)["id"].(string)
+	for query, want := range map[string]string{
+		"/Users/" + id + "?attributes=userName":                                                "id schemas userName",
+		"/Users/" + id + "?attributes=name.givenName,active":                                   "active id name schemas",
+		"/Users/" + id + "?attributes=urn:ietf:params:scim:schemas:core:2.0:User:emails":       "emails id schemas",
+		"/Users/" + id + "?excludedAttributes=emails,name,name.givenName,id,meta":              "active displayName externalId id schemas userName",
+		"/Groups/" + group + "?attributes=urn:ietf:params:scim:schemas:core:2.0:Group:members": "id members schemas",
+		"/Groups/" + group + "?excludedAttributes=members":                                     "displayName externalId id meta schemas",
+	} {
+		if got := keys(f.want(200, "GET", query, "")); got != want {
+			t.Errorf("%s: %q, want %q", query, got, want)
+		}
+	}
+	if name := f.want(200, "GET", "/Users/"+id+"?attributes=name.givenName", "")["name"]; keys(name.(map[string]any)) != "givenName" {
+		t.Errorf("a part of the name: %v", name)
+	}
+	list := f.want(200, "GET", "/Users?attributes=userName", "")
+	if list["totalResults"] != 1.0 || keys(list["Resources"].([]any)[0].(map[string]any)) != "id schemas userName" {
+		t.Errorf("a list: %v", list)
+	}
+
+	// Not kept, and no reason to refuse a provider's standard settings.
+	f.want(200, "PATCH", "/Users/"+id, patch(`{"op":"add","path":"nickName","value":"A"},{"op":"add","path":"urn:ietf:params:scim:schemas:extension:enterprise:2.0:User:department","value":"X"}`))
+	if out := f.want(200, "PATCH", "/Users/"+id, patch(`{"op":"remove","path":"name"}`)); out["name"] != nil {
+		t.Errorf("a removed name: %v", out["name"])
+	}
+	for path, name := range map[string]string{"/Users/" + id: "userName", "/Groups/" + group: "displayName"} {
+		if out := f.want(400, "PATCH", path, patch(`{"op":"remove","path":"`+name+`"}`)); out["scimType"] != "mutability" {
+			t.Errorf("%s removed: %v", name, out)
+		}
+	}
+	// "active" without a value keeps a deactivated person out.
+	f.want(200, "PATCH", "/Users/"+id, patch(`{"op":"replace","path":"active","value":false}`))
+	if out := f.want(200, "PATCH", "/Users/"+id, patch(`{"op":"remove","path":"active"}`)); out["active"] != false {
+		t.Errorf("active removed: %v", out["active"])
 	}
 }
 

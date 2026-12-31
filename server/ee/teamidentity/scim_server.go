@@ -9,6 +9,7 @@ import (
 	"log/slog"
 	"math"
 	"net/http"
+	"slices"
 	"strconv"
 	"strings"
 	"time"
@@ -82,7 +83,7 @@ func (s *Service) SCIMHandler(limits SCIMLimits) (http.Handler, error) {
 	if err != nil {
 		return nil, err
 	}
-	inner := describesItself(http.StripPrefix(scimPath, server))
+	inner := standardAnswers(http.StripPrefix(scimPath, server))
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		w.Header().Set("Cache-Control", "no-store")
 		from := "scim:" + limits.Address(r)
@@ -122,53 +123,6 @@ func (s *Service) SCIMHandler(limits SCIMLimits) (http.Handler, error) {
 		s.serveSCIM(w, r, team, body, inner)
 	}), nil
 }
-
-// describesItself mends what the library answers about the server itself: only GET is there (RFC 7644, section 4), and an
-// address it has none of is left out, not empty.
-func describesItself(next http.Handler) http.Handler {
-	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		path := strings.TrimPrefix(r.URL.Path, scimPath+"/")
-		kind, _, _ := strings.Cut(path, "/")
-		if kind != "ServiceProviderConfig" && kind != "ResourceTypes" && kind != "Schemas" {
-			next.ServeHTTP(w, r)
-			return
-		}
-		if r.Method != http.MethodGet {
-			w.Header().Set("Allow", http.MethodGet)
-			writeSCIMError(w, http.StatusMethodNotAllowed, "This can only be read.")
-			return
-		}
-		if path != "ServiceProviderConfig" {
-			next.ServeHTTP(w, r)
-			return
-		}
-		held := &heldAnswer{ResponseWriter: w}
-		next.ServeHTTP(held, r)
-		var config map[string]any
-		if json.Unmarshal(held.body.Bytes(), &config) == nil {
-			parts := []any{config}
-			schemes, _ := config["authenticationSchemes"].([]any)
-			for _, part := range append(parts, schemes...) {
-				fields, _ := part.(map[string]any)
-				for _, name := range []string{"documentationUri", "specUri"} {
-					if fields[name] == "" {
-						delete(fields, name)
-					}
-				}
-			}
-			_ = json.NewEncoder(w).Encode(config)
-			return
-		}
-		_, _ = w.Write(held.body.Bytes())
-	})
-}
-
-type heldAnswer struct {
-	http.ResponseWriter
-	body bytes.Buffer
-}
-
-func (h *heldAnswer) Write(p []byte) (int, error) { return h.body.Write(p) }
 
 // scimToken is the token of a request. Some providers send only a user name and a password: the token is the password then,
 // and the name says nothing.
@@ -437,16 +391,11 @@ func scanSCIMGroup(row pgx.CollectableRow) (scim.Resource, error) {
 
 // withoutMembers is whether the provider asked for groups without their members, as Entra does.
 func withoutMembers(r *http.Request) bool {
-	query := r.URL.Query()
-	names := func(key string) bool {
-		for _, name := range strings.Split(query.Get(key), ",") {
-			if name, _, _ := strings.Cut(strings.TrimSpace(name), "."); strings.EqualFold(name, "members") {
-				return true
-			}
-		}
-		return false
+	names := func(list []string) bool {
+		return slices.ContainsFunc(list, func(name string) bool { return name == "members" || strings.HasPrefix(name, "members.") })
 	}
-	return names("excludedAttributes") || query.Get("attributes") != "" && !names("attributes")
+	wanted, unwanted := askedAttributes(r)
+	return len(wanted) > 0 && !names(wanted) || len(wanted) == 0 && names(unwanted)
 }
 
 // readGroups reads the groups of rows, with their members where the provider wants them.
@@ -691,6 +640,9 @@ func (h scimGroups) Patch(r *http.Request, id string, operations []scim.PatchOpe
 func patchGroup(ctx context.Context, tx *db.Tx, team, id, op string, path filter.Path, value any) error {
 	switch strings.ToLower(path.AttributePath.AttributeName) {
 	case "displayname":
+		if op == scim.PatchOperationRemove {
+			return scimerrors.ScimErrorMutability
+		}
 		name, err := groupName(value)
 		if err != nil {
 			return err

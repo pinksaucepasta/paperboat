@@ -206,14 +206,16 @@ func (doc scimDoc) patchOne(op string, path filter.Path, value any) error {
 		case part != "":
 			parts[part] = value
 		}
-		doc[name] = parts
+		if doc[name] = parts; len(parts) == 0 {
+			delete(doc, name)
+		}
 	case "emails":
 		return doc.patchEmails(remove, op == scim.PatchOperationReplace, path, sub, value)
 	default:
 		if !remove {
 			doc[name] = value
 		} else if name == "userName" {
-			return scimRefusal("userName is required.")
+			return scimerrors.ScimErrorMutability
 		} else if name != "active" { // without a value it stays what it is
 			delete(doc, name)
 		}

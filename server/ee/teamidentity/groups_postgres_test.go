@@ -119,12 +119,12 @@ func TestPostgresGroupsAtSignIn(t *testing.T) {
 	// So does the owner.
 	c.person("owner", "owner@"+c.domain)
 	c.issuer.Claims["groups"] = []string{"Engineering"}
-	if _, err = c.signIn(""); err != nil {
+	if _, err = c.signIn(c.owner); err != nil {
 		t.Fatal(err)
 	}
 	c.has(c.owner, "admin")
 	c.person("owner", "owner@"+c.domain)
-	if _, err = c.signIn(""); err != nil {
+	if _, err = c.signIn(c.owner); err != nil {
 		t.Fatal(err)
 	}
 	c.has(c.owner, "admin")
