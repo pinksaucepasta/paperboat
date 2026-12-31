@@ -101,11 +101,12 @@ func (s *settings) buildPage(ctx context.Context, name string, modules ...string
 		return err
 	}
 	source := fmt.Sprint(now)
-	stamp := filepath.Join(s.root, name, ".next", "paperboat-source") // next build deletes it with the build before
-	if last, err := os.ReadFile(stamp); err == nil && string(last) == source {
+	last := filepath.Join(s.root, name, ".next")
+	stamp := filepath.Join(last, "paperboat-source")
+	if built, err := os.ReadFile(stamp); err == nil && string(built) == source {
 		return nil
 	}
-	if err := os.Remove(stamp); err != nil && !errors.Is(err, fs.ErrNotExist) {
+	if err := os.RemoveAll(last); err != nil { // types the build before left there can fail this one
 		return err
 	}
 	began := time.Now()

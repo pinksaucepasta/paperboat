@@ -138,7 +138,7 @@ func commandFailureMessage(err error, failure commandFailure) string {
 	}
 	// A fixed sentence, no response content: the real cause must not vanish behind the generic text.
 	if boundedErrorWalk(err, func(cause error) bool { return cause == api.ErrUnsafeTunnelResponse }) {
-		return "This `pb` rejected an unexpected tunnel answer from the server, so nothing changed. Run `pb update`; if it keeps failing, run `pb doctor`."
+		return "This `pb` rejected an unexpected tunnel answer from the server. A change you made may have been applied: `pb tunnel list` shows it. Run `pb update`; if it keeps failing, run `pb doctor`."
 	}
 	var sshNotReady *sshTargetNotReadyError
 	if failure.kind == commandRejected && errors.As(err, &sshNotReady) {

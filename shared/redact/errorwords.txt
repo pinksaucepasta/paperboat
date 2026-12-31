@@ -2836,6 +2836,7 @@ forgets
 fork
 form
 format
+former
 forward
 forward_dial
 forward_dial_failed
