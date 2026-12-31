@@ -15,7 +15,7 @@ func TestWriteKeepsStatusAndEscapes(t *testing.T) {
 		w.Header().Get(ReferenceHeader) != "support_x" || !strings.Contains(w.Header().Get("Content-Security-Policy"), "default-src 'none'; img-src data:;") {
 		t.Fatalf("status %d headers %v", w.Code, w.Header())
 	}
-	for _, want := range []string{"support_x", "Try again", "Error 502", `content="5"`, "T &lt;b&gt;", `url("data:image/png;base64,iVBOR`} {
+	for _, want := range []string{"support_x", "Try again", "Error 502", `content="5"`, "T &lt;b&gt;", `url("data:image/png;base64,iVBOR`, `<link rel="icon" href="data:image/svg+xml;base64,PHN2Zy`} {
 		if !strings.Contains(body, want) {
 			t.Errorf("page lacks %q", want)
 		}

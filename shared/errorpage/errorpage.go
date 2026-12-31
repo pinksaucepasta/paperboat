@@ -28,6 +28,9 @@ const wordmarkPath = "M71.4 200V-500H160.1L164.7 -418.7Q191.9 -462.7 233.9 -487.
 const Brand = `<svg viewBox="0 0 600 360" aria-hidden="true"><defs><linearGradient id="boat" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#fff"/><stop offset="1" stop-color="#eaf0ff"/></linearGradient></defs><path fill="url(#boat)" fill-rule="evenodd" d="` + boatPath + `"/></svg>
 <svg viewBox="0 -760 4445 1000" aria-hidden="true"><path d="` + wordmarkPath + `"/></svg>`
 
+// Icon is the page's icon in the browser tab (console/app/icon.svg) as an inline picture; it needs img-src data:.
+var Icon = `<link rel="icon" href="data:image/svg+xml;base64,` + base64.StdEncoding.EncodeToString([]byte(`<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 64 64"><defs><linearGradient id="a" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#4275f8"/><stop offset=".55" stop-color="#1d52eb"/><stop offset="1" stop-color="#0f3dd8"/></linearGradient></defs><rect width="64" height="64" rx="15" fill="url(#a)"/><path transform="translate(9.5 18.5) scale(0.075)" fill="#fff" fill-rule="evenodd" d="`+boatPath+`"/></svg>`)) + `">`
+
 // topography is the brand bar's pattern (packages/ui/styles/topography.svg) as one tile at twice its size, a small
 // picture because the drawing itself is 90 KB and every error answer carries it.
 //
@@ -41,6 +44,7 @@ var pageTemplate = template.Must(template.New("error").Parse(`<!doctype html>
 <html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
 <meta name="color-scheme" content="light">
 {{if .Refresh}}<meta http-equiv="refresh" content="{{.Refresh}}">{{end}}
+` + Icon + `
 <title>{{.Title}} - Paperboat</title>
 <style>
 *{box-sizing:border-box}
