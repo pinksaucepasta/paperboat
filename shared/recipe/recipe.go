@@ -5,6 +5,7 @@ package recipe
 
 import (
 	"bytes"
+	"crypto/sha256"
 	"encoding/json"
 	"fmt"
 	"path/filepath"
@@ -54,15 +55,32 @@ type Env struct {
 
 type Config struct {
 	Repository string `json:"repository" required:"true" minLength:"1" maxLength:"253" doc:"The name of a config sync repository of this workspace." examples:"[\"dotfiles\"]"`
+	OnConflict string `json:"on_conflict,omitempty" ref:"onConflict" doc:"What happens when a file differs on the machine and in the repository, also at the first sync: ask, or repository_wins, which keeps the machine's version as a copy." examples:"[\"repository_wins\"]"`
 }
 
 type Tunnel struct {
-	Name       string `json:"name,omitempty" pattern:"^[a-z0-9][a-z0-9-]{0,62}$" doc:"The tunnel's name: lowercase letters, digits and -, up to 63 characters." examples:"[\"dashboard\"]"`
-	Target     string `json:"target" required:"true" minLength:"1" maxLength:"253" doc:"What the tunnel opens: one of the machine's ports, a host and port, or an address with http, https, h2c, tcp, udp or unix in front." examples:"[\"8123\", \"192.168.1.10:8080\", \"https://localhost:8443\"]"`
-	Access     string `json:"access,omitempty" ref:"accessMode" doc:"Who can open the tunnel; the policy's default_access when left out." examples:"[\"private\"]"`
-	TTL        string `json:"ttl,omitempty" ref:"durationTunnel" doc:"How long the tunnel stays open; until the machine is removed when left out." examples:"[\"2h\", \"7d\"]"`
-	Domain     string `json:"domain,omitempty" minLength:"1" maxLength:"253" doc:"A custom domain of this workspace to serve the tunnel on." examples:"[\"tunnel.example.test\"]"`
-	HostHeader string `json:"host_header,omitempty" minLength:"1" maxLength:"253" doc:"The Host header sent to the local server, for servers that check it." examples:"[\"localhost:3000\"]"`
+	Name       string   `json:"name,omitempty" pattern:"^[a-z0-9][a-z0-9-]{0,62}$" doc:"The tunnel's name: lowercase letters, digits and -, up to 63 characters." examples:"[\"dashboard\"]"`
+	Target     string   `json:"target" required:"true" minLength:"1" maxLength:"253" doc:"What the tunnel opens: one of the machine's ports, a host and port, or an address with http, https, h2c, tcp, udp or unix in front." examples:"[\"8123\", \"192.168.1.10:8080\", \"https://localhost:8443\"]"`
+	Access     string   `json:"access,omitempty" ref:"accessMode" doc:"Who can open the tunnel; the policy's default_access when left out." examples:"[\"private\"]"`
+	Allow      []string `json:"allow,omitempty" minItems:"1" maxItems:"100" minLength:"3" maxLength:"254" doc:"The people who can also open this private web tunnel after signing in: email addresses, or *@example.com for everyone at a domain." examples:"[[\"ana@example.com\", \"*@example.com\"]]"`
+	Subdomain  string   `json:"subdomain,omitempty" pattern:"^[a-z0-9][a-z0-9-]{1,61}[a-z0-9]$" doc:"For a web tunnel: the name its address starts with, instead of a random one. One tunnel at a time has a name, so of several machines from this recipe only the first gets it." examples:"[\"my-shop\"]"`
+	TTL        string   `json:"ttl,omitempty" ref:"durationTunnel" doc:"How long the tunnel stays open; until the machine is removed when left out." examples:"[\"2h\", \"7d\"]"`
+	Domain     string   `json:"domain,omitempty" minLength:"1" maxLength:"253" doc:"A custom domain of this workspace to serve the tunnel on." examples:"[\"tunnel.example.test\"]"`
+	HostHeader string   `json:"host_header,omitempty" minLength:"1" maxLength:"253" doc:"The Host header sent to the local server, for servers that check it." examples:"[\"localhost:3000\"]"`
+}
+
+// Web reports that the tunnel serves a website, and not TCP or UDP.
+func (t Tunnel) Web() bool {
+	_, origin := t.Origin()
+	return !strings.HasPrefix(origin, "tcp://") && !strings.HasPrefix(origin, "udp://")
+}
+
+// Key names this entry of a recipe's tunnels. A machine keeps the tunnel it made from an entry while the entry's key stays;
+// who may open it (Allow) is no part of it, because that changes on the tunnel itself.
+func (t Tunnel) Key() string {
+	t.Allow = nil
+	entry, _ := json.Marshal(t)
+	return fmt.Sprintf("%x", sha256.Sum256(entry))
 }
 
 // Origin is the tunnel's target as pb tunnel create takes it: a port alone, or scheme://address.

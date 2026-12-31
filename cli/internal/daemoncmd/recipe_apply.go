@@ -44,17 +44,21 @@ const (
 )
 
 // recipeApplyState is what earlier applies created, so re-applying is a no-op and removed sections
-// can be undone. Keys of Tunnels are the section's canonical JSON; values are the names
+// can be undone. Keys of Tunnels are recipe.Tunnel.Key, so a changed list of people is the same tunnel; values are the names
 // pb printed. An expired tunnel stays listed, so it is never started again.
 type recipeApplyState struct {
 	Revision int64             `json:"revision"`
 	Tunnels  map[string]string `json:"tunnels"`
+	// Unlinked maps a tunnel's key to its ID until the server knows which recipe entry it was made from.
+	Unlinked map[string]string `json:"unlinked,omitempty"`
 	// Services maps a published service's spec key to its name; ExitNode is true while this machine's
 	// exit-node offer from the recipe stands.
 	Services map[string]string `json:"services"`
 	ExitNode bool              `json:"exit_node"`
-	Config   string            `json:"config"`
-	Hook     bool              `json:"hook"`
+	// Config is what the recipe's "config" was when it was applied, ConfigRepository the ID of its repository.
+	Config           recipe.Config `json:"config"`
+	ConfigRepository string        `json:"config_repository"`
+	Hook             bool          `json:"hook"`
 	// SystemHook: the machine-wide hook (every user's shells) is installed.
 	SystemHook bool `json:"system_hook"`
 }
@@ -69,6 +73,10 @@ type recipeApplier struct {
 	// file is created with "mode": "pull_only" when there is none; an existing file is the user's.
 	machineSource string
 	run           recipeRunner
+	// linkTunnel tells the server which entry of the recipe a tunnel was made from; the server lets its people in.
+	linkTunnel func(ctx context.Context, tunnelID, entry string) error
+	// configRepository is the ID of the repository this machine syncs from now, empty for none.
+	configRepository func(ctx context.Context) (string, error)
 	// removeEnv takes the recipe's vault ENV off this machine (systemenv): it runs when the server
 	// rejects the recipe session, so a removed machine keeps no copy (P-21). nil does nothing.
 	removeEnv func() error
@@ -141,10 +149,22 @@ func recipeCommandError(args []string, stdout, stderr []byte, err error) error {
 	return fmt.Errorf("pb %s: %s", name, reason)
 }
 
-// ensurePullOnlySource creates the machine's config sync file with "mode": "pull_only" unless it exists.
-func ensurePullOnlySource(path string) error {
+// recipeSource is the machine's config sync file as a recipe writes it.
+func recipeSource(onConflict string) string {
+	conflict := ""
+	if onConflict != "" {
+		conflict = `, "on_conflict": ` + strconv.Quote(onConflict)
+	}
+	return "// Written by pb for this machine's recipe: its \"config\" repository is pulled, never pushed.\n{\"mode\": \"pull_only\"" + conflict + "}\n"
+}
+
+// ensureRecipeSource writes the machine's config sync file for the recipe. A file pb did not write is the user's and stays.
+func ensureRecipeSource(path string, before, now recipe.Config) error {
 	if path == "" {
 		return nil
+	}
+	if old, err := os.ReadFile(path); err == nil && string(old) == recipeSource(before.OnConflict) {
+		return atomicfile.Write(path, []byte(recipeSource(now.OnConflict)), atomicfile.Options{Mode: 0o600, OwnerUID: -1, OwnerGID: -1})
 	}
 	if err := os.MkdirAll(filepath.Dir(path), 0o700); err != nil {
 		return fmt.Errorf("prepare the config sync file: %w", err)
@@ -156,7 +176,7 @@ func ensurePullOnlySource(path string) error {
 	if err != nil {
 		return fmt.Errorf("create the config sync file: %w", err)
 	}
-	_, err = file.WriteString("// Written by pb for this machine's recipe: its \"config\" repository is pulled, never pushed.\n{\"mode\": \"pull_only\"}\n")
+	_, err = file.WriteString(recipeSource(now.OnConflict))
 	return errors.Join(err, file.Close())
 }
 
@@ -204,6 +224,9 @@ func (a *recipeApplier) load() recipeApplyState {
 	if state.Tunnels == nil {
 		state.Tunnels = map[string]string{}
 	}
+	if state.Unlinked == nil {
+		state.Unlinked = map[string]string{}
+	}
 	if state.Services == nil {
 		state.Services = map[string]string{}
 	}
@@ -236,11 +259,12 @@ func (a *recipeApplier) apply(ctx context.Context, revision int64, r recipe.Reci
 		sections[section] = map[string]any{"ok": true}
 	}
 	if len(r.Tunnels) > 0 || len(state.Tunnels) > 0 {
-		note("tunnel", a.ensure(ctx, state.Tunnels, tunnelSpecs(r.Tunnels, a.machineName()), "tunnel", func(name string) []string { return []string{"tunnel", "delete", name, "--json"} }))
+		err := a.ensure(ctx, state.Tunnels, state.Unlinked, tunnelSpecs(r.Tunnels, a.machineName()), "tunnel", func(name string) []string { return []string{"tunnel", "delete", name, "--json"} })
+		note("tunnel", errors.Join(err, a.linkTunnels(ctx, state)))
 	}
 	machine := a.machineName()
 	if len(r.Services) > 0 || len(state.Services) > 0 {
-		note("service", a.ensure(ctx, state.Services, serviceSpecs(r.Services, machine), "service", func(name string) []string { return []string{"service", "unpublish", name + "." + machine, "--json"} }))
+		note("service", a.ensure(ctx, state.Services, nil, serviceSpecs(r.Services, machine), "service", func(name string) []string { return []string{"service", "unpublish", name + "." + machine, "--json"} }))
 	}
 	if r.ExitNode != state.ExitNode {
 		verb := map[bool]string{true: "offer", false: "stop"}[r.ExitNode]
@@ -250,13 +274,22 @@ func (a *recipeApplier) apply(ctx context.Context, revision int64, r recipe.Reci
 		}
 		note("exit_node", err)
 	}
-	if r.Config != nil && state.Config != r.Config.Repository {
-		err := ensurePullOnlySource(a.machineSource)
+	switch {
+	case r.Config != nil && state.Config != *r.Config:
+		err := ensureRecipeSource(a.machineSource, state.Config, *r.Config)
+		var out []byte
 		if err == nil {
-			_, err = a.confirmed(ctx, "config", "sync", "apply", "--repository", r.Config.Repository, "--json")
+			out, err = a.confirmed(ctx, "config", "sync", "apply", "--repository", r.Config.Repository, "--json")
 		}
 		if err == nil {
-			state.Config = r.Config.Repository
+			state.Config = *r.Config
+			state.ConfigRepository, _ = jsonData(out)["pull_repository_id"].(string)
+		}
+		note("config", err)
+	case r.Config == nil && state.Config != (recipe.Config{}):
+		err := a.stopConfig(ctx, state.ConfigRepository)
+		if err == nil {
+			state.Config, state.ConfigRepository = recipe.Config{}, ""
 		}
 		note("config", err)
 	}
@@ -275,10 +308,47 @@ func (a *recipeApplier) apply(ctx context.Context, revision int64, r recipe.Reci
 	return sections, errors.Join(append(failed, a.save(state))...)
 }
 
-// ensure creates each wanted spec that earlier applies did not, and removes what they created that is
-// no longer wanted. created maps spec keys to names and is updated in place.
-func (a *recipeApplier) ensure(ctx context.Context, created map[string]string, wanted map[string][]string, kind string, remove func(string) []string) error {
+// stopConfig ends the config sync the recipe started; the files stay. A repository somebody chose on the machine since is
+// theirs and goes on.
+func (a *recipeApplier) stopConfig(ctx context.Context, repository string) error {
+	now, err := a.configRepository(ctx)
+	if err != nil || now == "" || now != repository {
+		return err
+	}
+	_, err = a.confirmed(ctx, "config", "unassign", a.machineName(), "--json")
+	return err
+}
+
+// linkTunnels tells the server about each new tunnel. Until it answered, only the tunnel's owner can open it.
+func (a *recipeApplier) linkTunnels(ctx context.Context, state recipeApplyState) error {
 	var failed []error
+	for key, id := range state.Unlinked {
+		if _, ok := state.Tunnels[key]; ok {
+			if err := a.linkTunnel(ctx, id, key); err != nil {
+				failed = append(failed, fmt.Errorf("let the recipe's people open tunnel %s: %w", state.Tunnels[key], err))
+				continue
+			}
+		}
+		delete(state.Unlinked, key)
+	}
+	return errors.Join(failed...)
+}
+
+// ensure removes what earlier applies created that is no longer wanted, then creates each wanted spec they did not: a
+// changed tunnel or service has its name, and its address name, free again. created maps spec keys to names, and ids those
+// it creates now to their IDs; both are updated in place.
+func (a *recipeApplier) ensure(ctx context.Context, created, ids map[string]string, wanted map[string][]string, kind string, remove func(string) []string) error {
+	var failed []error
+	for key, name := range created {
+		if _, ok := wanted[key]; ok {
+			continue
+		}
+		if _, err := a.confirmed(ctx, remove(name)...); err != nil && !notFound(err) {
+			failed = append(failed, err)
+			continue
+		}
+		delete(created, key)
+	}
 	for key, args := range wanted {
 		if _, ok := created[key]; ok {
 			continue
@@ -302,16 +372,9 @@ func (a *recipeApplier) ensure(ctx context.Context, created map[string]string, w
 			continue
 		}
 		created[key] = name
-	}
-	for key, name := range created {
-		if _, ok := wanted[key]; ok {
-			continue
+		if id, _ := data["id"].(string); ids != nil {
+			ids[key] = id
 		}
-		if _, err := a.confirmed(ctx, remove(name)...); err != nil && !notFound(err) {
-			failed = append(failed, err)
-			continue
-		}
-		delete(created, key)
 	}
 	return errors.Join(failed...)
 }
@@ -371,6 +434,9 @@ func tunnelSpecs(tunnels []recipe.Tunnel, machine string) map[string][]string {
 		if t.Access != "" { // left out, the policy's default_access decides
 			args = append(args, "--"+t.Access)
 		}
+		if t.Subdomain != "" {
+			args = append(args, "--subdomain", t.Subdomain)
+		}
 		if t.Domain != "" {
 			args = append(args, "--domain", t.Domain)
 		}
@@ -380,7 +446,7 @@ func tunnelSpecs(tunnels []recipe.Tunnel, machine string) map[string][]string {
 		if t.TTL != "" {
 			args = append(args, "--ttl", recipeDuration(t.TTL))
 		}
-		out[specKey("tunnel", t)] = args
+		out[t.Key()] = args
 	}
 	return out
 }
@@ -419,10 +485,18 @@ func firstNonEmptyString(values ...string) string {
 	return ""
 }
 
+// recipeServer answers what the applier asks the server itself.
+type recipeServer struct {
+	fetch            recipeMachineFetch
+	report           recipeApplyReport
+	linkTunnel       func(ctx context.Context, tunnelID, entry string) error
+	configRepository func(ctx context.Context) (string, error)
+}
+
 type recipeMachineFetch func(context.Context) (api.RecipeMachineState, error)
 type recipeApplyReport func(context.Context, int64, map[string]any, []byte) error
 
-func recipeClients(serverURL string, auth *sessionauth.Source, transport http.RoundTripper) (recipeMachineFetch, recipeApplyReport) {
+func recipeClients(serverURL, machineID string, auth *sessionauth.Source, transport http.RoundTripper) recipeServer {
 	client := func(ctx context.Context) (*api.Client, error) {
 		credential, err := auth.WithContext(ctx).Credential()
 		if err != nil {
@@ -452,7 +526,25 @@ func recipeClients(serverURL string, auth *sessionauth.Source, transport http.Ro
 		}
 		return c.ApplyRecipe(ctx, revision, sections, machinePublic)
 	}
-	return fetch, report
+	linkTunnel := func(ctx context.Context, tunnelID, entry string) error {
+		c, err := client(ctx)
+		if err != nil {
+			return err
+		}
+		return c.LinkRecipeTunnel(ctx, tunnelID, entry)
+	}
+	configRepository := func(ctx context.Context) (string, error) {
+		c, err := client(ctx)
+		if err != nil {
+			return "", err
+		}
+		assignment, err := c.ConfigAssignment(ctx, machineID)
+		if err != nil || assignment.ConsentState == "revoked" || assignment.PullRepositoryID == nil {
+			return "", err
+		}
+		return *assignment.PullRepositoryID, nil
+	}
+	return recipeServer{fetch: fetch, report: report, linkTunnel: linkTunnel, configRepository: configRepository}
 }
 
 // refreshRecipe applies the recipe of a machine paired from one (it runs only where pb pair left a

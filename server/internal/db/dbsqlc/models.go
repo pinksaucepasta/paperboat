@@ -2786,6 +2786,12 @@ type RecipeReachRule struct {
 	ServiceRange sql.NullString
 }
 
+type RecipeTunnel struct {
+	TunnelID string
+	RecipeID string
+	Entry    string
+}
+
 type RecipeVaultWrap struct {
 	RecipeID string
 	VaultID  string

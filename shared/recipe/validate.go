@@ -15,18 +15,21 @@ import (
 	"time"
 
 	"github.com/pinksaucepasta/paperboat/shared/clientcaps"
+	"github.com/pinksaucepasta/paperboat/shared/configsync"
 	"github.com/pinksaucepasta/paperboat/shared/connectorprotocol"
 	"github.com/pinksaucepasta/paperboat/shared/jsonfile"
+	"github.com/pinksaucepasta/paperboat/shared/lazyre"
 	"github.com/pinksaucepasta/paperboat/shared/machineservices"
 	"github.com/pinksaucepasta/paperboat/shared/policy"
+	"github.com/pinksaucepasta/paperboat/shared/viewerallow"
 )
 
 var (
 	topKeys     = []string{"$schema", "tags", "reach", "expires", "max_machines", "remove_after_offline", "machine_lifetime", "env", "config", "tunnels", "services", "exit_node"}
 	reachKeys   = []string{"dst", "allow", "ports"}
 	envKeys     = []string{"vaults", "shell"}
-	configKeys  = []string{"repository"}
-	tunnelKeys  = []string{"name", "target", "access", "ttl", "domain", "host_header"}
+	configKeys  = []string{"repository", "on_conflict"}
+	tunnelKeys  = []string{"name", "target", "access", "allow", "subdomain", "ttl", "domain", "host_header"}
 	serviceKeys = []string{"target", "name", "ports"}
 )
 
@@ -38,6 +41,9 @@ var tunnelInstead = map[string]string{
 	"port": `"target": "3000"`, "from": `"target": "http://localhost:3000"`,
 	"private": `"access": "private"`, "team": `"access": "team"`, "public": `"access": "public"`,
 }
+
+// subdomainPattern is the shape the server asks of an address name (tunnelv1.validateSubdomain).
+var subdomainPattern = lazyre.New(`^[a-z0-9][a-z0-9-]{1,61}[a-z0-9]$`)
 
 // MaxServices bounds a recipe's services block.
 const MaxServices = 16
@@ -112,7 +118,10 @@ func validate(file string, raw map[string]any, loc *jsonfile.Locator) (Recipe, e
 		if repo == "" {
 			c.at([]string{"config"}, false, "\"config\" needs \"repository\", like \"repository\": \"dotfiles\"")
 		}
-		r.Config = &Config{Repository: repo}
+		r.Config = &Config{Repository: repo, OnConflict: c.str(t, []string{"config"}, "on_conflict")}
+		if r.Config.OnConflict != "" && !configsync.ConflictRule(r.Config.OnConflict).Valid() {
+			c.at([]string{"config", "on_conflict"}, true, "on_conflict is \"ask\" or \"repository_wins\", not %q.", r.Config.OnConflict)
+		}
 	}
 	for i, t := range c.objects(raw, "tunnels", clientcaps.Current().RecipeTunnels) {
 		r.Tunnels = append(r.Tunnels, c.tunnel([]string{"tunnels", strconv.Itoa(i)}, t))
@@ -209,9 +218,37 @@ func (c *checker) tunnel(path []string, t map[string]any) Tunnel {
 	if x.Access != "" && !slices.Contains(accessModes, x.Access) {
 		c.at(append(path, "access"), true, "access is \"public\" (anyone with the link), \"team\" or \"private\", not %q.", x.Access)
 	}
+	c.people(path, t, &x)
+	x.Subdomain = c.str(t, path, "subdomain")
+	switch {
+	case x.Subdomain == "":
+	case !subdomainPattern.MatchString(x.Subdomain):
+		c.at(append(path, "subdomain"), true, "a subdomain is 3 to 63 lowercase letters, digits and -, not starting or ending with -.")
+	case !x.Web():
+		c.at(append(path, "subdomain"), false, "subdomain is for a web tunnel; a TCP or UDP tunnel is at its region's address and port.")
+	}
 	x.Domain, x.HostHeader = c.str(t, path, "domain"), c.str(t, path, "host_header")
 	x.TTL, _ = c.duration(t, path, "ttl", `"2h" or "7d" (1m to 365d)`, time.Minute, MaxLifetime)
 	return x
+}
+
+// people reads who else may open a private web tunnel. A list makes the tunnel private, as pb tunnel create --allow does.
+func (c *checker) people(path []string, t map[string]any, x *Tunnel) {
+	list, ok := c.strings(t, path, "allow")
+	if !ok {
+		return
+	}
+	var err error
+	at := append(slices.Clone(path), "allow")
+	switch x.Allow, err = viewerallow.Canonical(list); {
+	case err != nil:
+		c.at(at, true, "allow is a list of email addresses and *@domain entries: %s.", strings.TrimPrefix(err.Error(), viewerallow.ErrInvalid.Error()+": "))
+	case !x.Web():
+		c.at(at, false, "allow is for a web tunnel; nobody signs in at a TCP or UDP tunnel.")
+	case x.Access != "" && x.Access != policy.AccessPrivate:
+		c.at(at, false, "allow names the people of a private tunnel: write \"access\": \"private\", or leave access out.")
+	}
+	x.Access = policy.AccessPrivate
 }
 
 // validTunnelTarget is what pb tunnel create accepts: a port, or an address with its port; host:port alone is http.

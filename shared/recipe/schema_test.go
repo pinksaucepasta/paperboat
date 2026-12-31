@@ -49,8 +49,8 @@ func TestSchemaAgreesWithParse(t *testing.T) {
 		`{"$schema": "https://example.test/recipe.schema.json", "tags": ["ci", "a.b_c"], "expires": "365d", "max_machines": 20, // comment
 		  "remove_after_offline": "30m", "machine_lifetime": "8h",
 		  "reach": [{"dst": ["tag:ci"], "allow": ["exec", "files"]}, {"dst": ["machine:db"], "allow": ["private_access"], "ports": [5432, "8000-8100"]}],
-		  "env": {"vaults": ["canary-env"], "shell": false}, "config": {"repository": "dotfiles"},
-		  "tunnels": [{"name": "dash", "target": "8123", "ttl": "7d"}, {"target": "http://localhost:80", "access": "team"}, {"target": "3000", "ttl": "2h", "access": "private", "host_header": "localhost:3000", "domain": "p.example.test"}, {"target": "127.0.0.1:80", "access": "public"}],}`,
+		  "env": {"vaults": ["canary-env"], "shell": false}, "config": {"repository": "dotfiles", "on_conflict": "repository_wins"},
+		  "tunnels": [{"name": "dash", "target": "8123", "ttl": "7d"}, {"target": "http://localhost:80", "access": "team"}, {"target": "3000", "ttl": "2h", "access": "private", "host_header": "localhost:3000", "domain": "p.example.test", "allow": ["Ana@Example.test", "*@example.test"], "subdomain": "my-shop"}, {"target": "127.0.0.1:80", "access": "public"}],}`,
 		`{"services": [{"target": "192.168.1.10", "name": "nas", "ports": "22,443"}, {"target": "10.0.0.0/24"}, {"target": "3000", "name": "app"}], "exit_node": true}`,
 	}
 	invalid := []struct{ doc, want string }{
@@ -72,6 +72,10 @@ func TestSchemaAgreesWithParse(t *testing.T) {
 		{`{"env": {"vaults": ["Bad_Vault"]}}`, `is not valid`},
 		{`{"env": {"vaults": ["a"], "shell": "yes"}}`, `shell must be true or false`},
 		{`{"config": {}}`, `"config" needs "repository"`},
+		{`{"config": {"repository": "a", "on_conflict": "machine_wins"}}`, `on_conflict is "ask" or "repository_wins"`},
+		{`{"tunnels": [{"target": "80", "allow": []}]}`, `allow is a list of email addresses`},
+		{`{"tunnels": [{"target": "80", "allow": "a@example.test"}]}`, `allow must be a list`},
+		{`{"tunnels": [{"target": "80", "subdomain": "My_Shop"}]}`, `a subdomain is 3 to 63`},
 		{`{"tunnel": [{"target": "80"}]}`, `unknown key "tunnel". Did you mean "tunnels"?`},
 		{`{"tunnels": [{"port": 80}]}`, `unknown key "port". Write "target": "3000".`},
 		{`{"tunnels": [{"target": "80", "private": true}]}`, `Write "access": "private".`},

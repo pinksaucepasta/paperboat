@@ -89,13 +89,17 @@ func (s *Service) Create(ctx context.Context, actor string, ws workspace.Scope, 
 }
 
 // Update replaces a recipe's file and raises its revision; the token stays. It returns the
-// recipe before and after, so the client can print what changed.
+// recipe before and after, so the client can print what changed. Tags and the people of its tunnels change here, for every
+// machine at once; the rest each machine applies.
 func (s *Service) Update(ctx context.Context, actor string, ws workspace.Scope, in Input) (before, after Recipe, err error) {
 	r, err := parse(in)
 	if err != nil {
 		return Recipe{}, Recipe{}, err
 	}
 	err = s.db.InTx(ctx, func(ctx context.Context, tx *db.Tx) error {
+		if err := teams.Lock(ctx, tx); err != nil { // before the recipe's row, as pairing takes them
+			return err
+		}
 		if err := s.authorizeWriteTx(ctx, tx, actor, ws); err != nil {
 			return err
 		}
@@ -130,6 +134,12 @@ func (s *Service) Update(ctx context.Context, actor string, ws workspace.Scope, 
 			return err
 		}
 		if err := syncRecipeWrapsTx(ctx, tx, before.ID, before.AccountID, ws, r.Vaults(), in.Wraps); err != nil {
+			return err
+		}
+		if err := followTagsTx(ctx, tx, actor, before, r); err != nil {
+			return err
+		}
+		if err := s.followPeopleTx(ctx, tx, actor, before, r); err != nil {
 			return err
 		}
 		if after, err = getTx(ctx, tx, before.ID, false); err != nil {

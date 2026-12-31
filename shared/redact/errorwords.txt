@@ -4872,6 +4872,7 @@ omitted
 omitted_after_reconnect
 on
 on-demand
+on_conflict
 on_demand_leaf
 once
 one
@@ -6561,6 +6562,8 @@ repository_selection
 repository_unavailable
 repository_unreachable
 repository_url
+repository_wins
+repository_won
 reproduction_marker
 req_unknown
 request
@@ -8389,6 +8392,7 @@ tunnel_pac
 tunnel_panels
 tunnel_paused
 tunnel_pending
+tunnel_people_forbidden
 tunnel_permanent
 tunnel_private_tcp
 tunnel_public_ports

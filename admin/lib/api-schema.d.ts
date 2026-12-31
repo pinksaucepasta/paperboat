@@ -8537,6 +8537,28 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/v1/recipe-machine/tunnels/{tunnel_id}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                tunnel_id: string;
+            };
+            cookie?: never;
+        };
+        get?: never;
+        /**
+         * Say which recipe entry a tunnel was made from
+         * @description For a machine paired from a recipe, about a tunnel it made. The server then lets in the people the stored recipe names on that entry; the request names nobody.
+         */
+        put: operations["put_v1_recipe_machine_tunnel"];
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/v1/machines/{machine_id}/ssh-user-cas": {
         parameters: {
             query?: never;
@@ -39318,6 +39340,38 @@ export interface operations {
         };
         responses: {
             /** @description JSON body as documented in shared/recipe/README.md. */
+            204: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            400: components["responses"]["Error"];
+            401: components["responses"]["Error"];
+            403: components["responses"]["Error"];
+            404: components["responses"]["Error"];
+            503: components["responses"]["Error"];
+        };
+    };
+    put_v1_recipe_machine_tunnel: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                tunnel_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": {
+                    /** @description The key of the entry in the recipe's tunnels (SHA-256 of its canonical JSON without allow). */
+                    entry: string;
+                };
+            };
+        };
+        responses: {
+            /** @description Recorded. */
             204: {
                 headers: {
                     [name: string]: unknown;

@@ -18,6 +18,13 @@
       "additionalProperties": false,
       "description": "The config sync repository a recipe pulls.",
       "properties": {
+        "on_conflict": {
+          "$ref": "#/$defs/onConflict",
+          "description": "What happens when a file differs on the machine and in the repository, also at the first sync: ask, or repository_wins, which keeps the machine's version as a copy.",
+          "examples": [
+            "repository_wins"
+          ]
+        },
         "repository": {
           "description": "The name of a config sync repository of this workspace.",
           "examples": [
@@ -104,6 +111,17 @@
         "vaults"
       ],
       "type": "object"
+    },
+    "onConflict": {
+      "description": "What happens when a file differs on the machine and in the repository: ask changes neither side until a person chooses, repository_wins writes the repository's version and keeps the machine's as a copy.",
+      "enum": [
+        "ask",
+        "repository_wins"
+      ],
+      "examples": [
+        "repository_wins"
+      ],
+      "type": "string"
     },
     "port": {
       "description": "A port (5432) or an inclusive range (\"8000-8100\"), from 1 to 65535.",
@@ -296,6 +314,23 @@
             "private"
           ]
         },
+        "allow": {
+          "description": "The people who can also open this private web tunnel after signing in: email addresses, or *@example.com for everyone at a domain.",
+          "examples": [
+            [
+              "ana@example.com",
+              "*@example.com"
+            ]
+          ],
+          "items": {
+            "maxLength": 254,
+            "minLength": 3,
+            "type": "string"
+          },
+          "maxItems": 100,
+          "minItems": 1,
+          "type": "array"
+        },
         "domain": {
           "description": "A custom domain of this workspace to serve the tunnel on.",
           "examples": [
@@ -320,6 +355,14 @@
             "dashboard"
           ],
           "pattern": "^[a-z0-9][a-z0-9-]{0,62}$",
+          "type": "string"
+        },
+        "subdomain": {
+          "description": "For a web tunnel: the name its address starts with, instead of a random one. One tunnel at a time has a name, so of several machines from this recipe only the first gets it.",
+          "examples": [
+            "my-shop"
+          ],
+          "pattern": "^[a-z0-9][a-z0-9-]{1,61}[a-z0-9]$",
           "type": "string"
         },
         "target": {

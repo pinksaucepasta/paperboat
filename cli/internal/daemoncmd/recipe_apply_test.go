@@ -39,7 +39,8 @@ func TestRecipeApplyEnsuresSectionsWithPBCommands(t *testing.T) {
 		return []byte(`{"ok":true,"data":{}}`), nil
 	}
 	source := filepath.Join(t.TempDir(), "paperboat", "config-sync.jsonc")
-	a := &recipeApplier{statePath: filepath.Join(t.TempDir(), "recipe-apply.json"), machine: func() string { return "runner-7" }, machineSource: source, run: run}
+	a := &recipeApplier{statePath: filepath.Join(t.TempDir(), "recipe-apply.json"), machine: func() string { return "runner-7" }, machineSource: source, run: run,
+		linkTunnel: func(context.Context, string, string) error { return nil }}
 	r := recipe.Recipe{Tunnels: []recipe.Tunnel{{Target: "8123", Access: "private", TTL: "7d", HostHeader: "app.example.test"}},
 		Config: &recipe.Config{Repository: "dotfiles"}, Env: &recipe.Env{Vaults: []string{"canary-env"}, Shell: true}}
 	sections, err := a.apply(context.Background(), 1, r)
@@ -61,7 +62,7 @@ func TestRecipeApplyEnsuresSectionsWithPBCommands(t *testing.T) {
 	if data, err := os.ReadFile(source); err != nil || !strings.Contains(string(data), `"mode": "pull_only"`) {
 		t.Fatalf("machine source %q %v", data, err)
 	}
-	if err := os.WriteFile(source, []byte("{\"mode\": \"push_only\"}\n"), 0o600); err != nil || ensurePullOnlySource(source) != nil {
+	if err := os.WriteFile(source, []byte("{\"mode\": \"push_only\"}\n"), 0o600); err != nil || ensureRecipeSource(source, recipe.Config{}, recipe.Config{OnConflict: "repository_wins"}) != nil {
 		t.Fatal(err)
 	}
 	if data, _ := os.ReadFile(source); string(data) != "{\"mode\": \"push_only\"}\n" {
@@ -78,6 +79,89 @@ func TestRecipeApplyEnsuresSectionsWithPBCommands(t *testing.T) {
 	r.Tunnels = nil
 	if _, err := a.apply(context.Background(), 2, r); err != nil || strings.Join(ran, "\n") != "tunnel delete runner-7 --json\nenv hook --install --system" {
 		t.Fatalf("removed tunnel: ran %v (%v)", ran, err)
+	}
+}
+
+// A changed list of people is the same tunnel, which the server is told about until it answers; a changed address name is
+// another one, made when the old one is gone.
+func TestRecipeApplyKeepsATunnelWhosePeopleChange(t *testing.T) {
+	var ran, linked []string
+	refuse := errors.New("not now")
+	a := &recipeApplier{statePath: filepath.Join(t.TempDir(), "s.json"), machine: func() string { return "runner-7" },
+		run: func(_ context.Context, args ...string) ([]byte, error) {
+			if args[0] == "tunnel" {
+				ran = append(ran, strings.Join(args, " "))
+			}
+			return []byte(`{"tunnel":{"id":"tunnel_1","name":"runner-7"}}`), nil
+		},
+		linkTunnel: func(_ context.Context, id, entry string) error {
+			linked = append(linked, id+" "+entry)
+			return refuse
+		}}
+	tunnel := recipe.Tunnel{Target: "3000", Access: "private", Allow: []string{"ana@example.test"}, Subdomain: "my-shop"}
+	apply := func() error {
+		_, err := a.apply(context.Background(), 1, recipe.Recipe{Tunnels: []recipe.Tunnel{tunnel}})
+		return err
+	}
+	if err := apply(); !errors.Is(err, refuse) {
+		t.Fatalf("an unanswered server is no success: %v", err)
+	}
+	refuse = nil
+	tunnel.Allow = []string{"ben@example.test"}
+	if err := errors.Join(apply(), apply()); err != nil {
+		t.Fatal(err)
+	}
+	if want := "tunnel create runner-7 --json --port 3000 --private --subdomain my-shop"; strings.Join(ran, "\n") != want {
+		t.Fatalf("ran:\n%s", strings.Join(ran, "\n"))
+	}
+	if want := "tunnel_1 " + tunnel.Key(); len(linked) != 2 || linked[0] != want || linked[1] != want {
+		t.Fatalf("told the server %v", linked)
+	}
+	ran, tunnel.Subdomain = nil, "shop-2"
+	if err := apply(); err != nil {
+		t.Fatal(err)
+	}
+	if want := "tunnel delete runner-7 --json\ntunnel create runner-7 --json --port 3000 --private --subdomain shop-2"; strings.Join(ran, "\n") != want {
+		t.Fatalf("ran:\n%s", strings.Join(ran, "\n"))
+	}
+}
+
+// Without "config" the machine stops syncing what the recipe started, and only that; a new conflict rule is applied again.
+func TestRecipeApplyFollowsItsConfig(t *testing.T) {
+	for name, tc := range map[string]struct{ now, want string }{
+		"still the recipe's":          {"cfgrepo_1", "config unassign runner-7 --json"},
+		"another one chosen since":    {"cfgrepo_2", ""},
+		"already stopped by somebody": {"", ""},
+	} {
+		t.Run(name, func(t *testing.T) {
+			var ran []string
+			source := filepath.Join(t.TempDir(), "config-sync.jsonc")
+			a := &recipeApplier{statePath: filepath.Join(t.TempDir(), "s.json"), machine: func() string { return "runner-7" }, machineSource: source,
+				run: func(_ context.Context, args ...string) ([]byte, error) {
+					if args[0] == "config" {
+						ran = append(ran, strings.Join(args, " "))
+					}
+					return []byte(`{"ok":true,"data":{"pull_repository_id":"cfgrepo_1"}}`), nil
+				},
+				configRepository: func(context.Context) (string, error) { return tc.now, nil }}
+			apply := func(config *recipe.Config) {
+				t.Helper()
+				if _, err := a.apply(context.Background(), 1, recipe.Recipe{Config: config}); err != nil {
+					t.Fatal(err)
+				}
+			}
+			apply(&recipe.Config{Repository: "dotfiles"})
+			apply(&recipe.Config{Repository: "dotfiles", OnConflict: "repository_wins"})
+			if data, _ := os.ReadFile(source); len(ran) != 2 || !strings.Contains(string(data), `"on_conflict": "repository_wins"`) {
+				t.Fatalf("ran %v, file %s", ran, data)
+			}
+			ran = nil
+			apply(nil)
+			apply(nil)
+			if strings.Join(ran, "\n") != tc.want {
+				t.Fatalf("ran %v, want %q", ran, tc.want)
+			}
+		})
 	}
 }
 
