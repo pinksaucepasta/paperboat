@@ -22,7 +22,7 @@ func (refusingLaunchd) Run(_ context.Context, _ string, args ...string) error {
 	return nil
 }
 
-// GO-4Q: a persistently refused bootstrap retried for the whole 90 s budget and was reported as a deadline; it must
+// A persistently refused bootstrap must not be retried for the whole budget and reported as a deadline; it must
 // return launchd's refusal once the bootout race bound has passed.
 func TestLaunchdPersistentBootstrapRefusalIsReturnedNotTimedOut(t *testing.T) {
 	old := launchdBootstrapRefusalBound

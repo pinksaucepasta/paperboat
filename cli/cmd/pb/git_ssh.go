@@ -8,8 +8,7 @@ import (
 	"github.com/spf13/cobra"
 )
 
-// gitSSHCall is what Git asks its ssh program for: [options] [--] [user@]host command (connect.c push_ssh_options and
-// fill_ssh_args, Git LFS's ssh/ssh.go). probe is -G, with which Git finds out whether the program speaks OpenSSH's options.
+// gitSSHCall is what Git asks its ssh program for: [options] [--] [user@]host command. probe is -G, with which Git finds out whether the program speaks OpenSSH's options.
 type gitSSHCall struct {
 	host    string
 	command []string

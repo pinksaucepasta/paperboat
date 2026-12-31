@@ -100,7 +100,7 @@ var (
 	ErrInvalidToken = errors.New("that is not a recipe token (pbr_…)")
 )
 
-// EnrollRequest is the body of the host child's POST /v1/local/recipe/enroll (contract A7 as amended for P8 #8/#9):
+// EnrollRequest is the body of the host child's POST /v1/local/recipe/enroll:
 // the recipe session root started from the token (limited to pairing this machine) and root's recipe key, which the
 // host child saves as is. It carries a session and a private key: never log it.
 type EnrollRequest struct {
@@ -124,13 +124,13 @@ func ValidName(name string) bool {
 	return true
 }
 
-// Enrollment is the host child's answer to POST /v1/local/recipe/enroll (P3).
+// Enrollment is the host child's answer to POST /v1/local/recipe/enroll.
 type Enrollment struct {
 	MachineID         string `json:"machine_id"`
 	IdentityPublicKey string `json:"identity_public_key"` // ed25519, base64 (URL or standard, padded or not)
 	TokenID           string `json:"token_id"`
 	// MachinePublicKey is the public half of the recipe machine key the host child saved and reported to the server
-	// (base64). It must equal MachinePublic() of the key root sent, or the binding is refused (L9 D2).
+	// (base64). It must equal MachinePublic() of the key root sent, or the binding is refused.
 	MachinePublicKey string `json:"machine_public_key"`
 }
 
@@ -152,13 +152,13 @@ type Deps struct {
 	Transport http.RoundTripper
 	// Events wakes a refresh (the recipe machine-events topic). Optional.
 	Events <-chan struct{}
-	// Enroll sends request to the host child's work socket POST /v1/local/recipe/enroll (P2 wires, P3 serves; L9 D2):
+	// Enroll sends request to the host child's work socket POST /v1/local/recipe/enroll:
 	// the host child completes the sign-in with request.Session, pairs this machine, saves request.RecipeKey as is and
 	// reports the machine key's public half; it never generates its own. Never log the body, keep the work socket's
 	// body limit, and on Windows verify the pipe server's owner is the install SID before sending.
 	Enroll func(ctx context.Context, request EnrollRequest) (Enrollment, error)
 	// MachineProof runs `pb daemon __userdir machine-proof` as the login user with digest on stdin and returns its
-	// stdout (P2 wires it to supervisor.Platform.RunUserDir; the helper calls UserSideMachineProof).
+	// stdout (the helper calls UserSideMachineProof).
 	MachineProof func(ctx context.Context, digest []byte) ([]byte, error)
 	// BindOwner records the recipe's account as the machine's owner once the host child enrolled it (paperboatd's
 	// bind-owner on Windows; nil where managed SSH needs no owner): pinning another account removes the previous one's
@@ -286,7 +286,7 @@ func (s *Service) Run(ctx context.Context) error {
 		case <-ticker.C:
 		case <-s.poke:
 		case <-s.deps.Events:
-			// Events that arrive meanwhile wait in P2's channel; the refresh after the gap covers them.
+			// Events that arrive meanwhile wait in the channel; the refresh after the gap covers them.
 			select {
 			case <-ctx.Done():
 				return nil

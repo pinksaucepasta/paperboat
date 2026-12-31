@@ -170,7 +170,7 @@ func newestFirst(name string) func(a, b row) int {
 	return func(a, b row) int { return strings.Compare(text(b, name), text(a, name)) }
 }
 
-// resolveMachines turns names or IDs into machines, in order: an exact ID wins, else the one machine of that name.
+// machines turns names or IDs into machines, in order: an exact ID wins, else the one machine of that name.
 func (c *Caller) machines(ctx context.Context, refs []string) ([]row, error) {
 	out := make([]row, 0, len(refs))
 	for _, ref := range refs {

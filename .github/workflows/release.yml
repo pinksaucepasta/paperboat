@@ -229,7 +229,7 @@ jobs:
           fi
 
   # ---- The release chain. Event-driven; no GitHub job waits for a deploy or connects to our hosts. ----
-  # `deploy/release.py <version>` on the deploy machine runs it end to end (deploy/README.md "Release deploy"):
+  # `deploy/release.py <version>` runs it end to end (deploy/README.md "Release deploy"):
   # 1. It waits for main's CI to be green, then tags and pushes the tag. The tag run, in parallel: the five platform builds and the Android APK (candidates kept for
   #    30 days), the server/relay/edge images (ghcr), the commit's CI verdict (ci-gate: read, not re-run), the release
   #    rehearsal and the skew check (both on CircleCI, recorded as commit statuses, not repeated when already green), and

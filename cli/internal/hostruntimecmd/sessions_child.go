@@ -22,7 +22,7 @@ import (
 // SessionsRunningExitCode is the exit status of a `pb daemon __sessions` whose version's owner already runs.
 const SessionsRunningExitCode = 3
 
-// RunSessionsChild is pb daemon __sessions: the session owner of this build for the login user (contract C13). It is
+// RunSessionsChild is pb daemon __sessions: the session owner of this build for the login user. It is
 // started detached (by paperboatd at every start, and by the host child when its own version's owner is missing), so
 // it survives restarts of both and updates. A second copy for the same version returns
 // sessionowner.ErrSessionsRunning (exit 3) on the per-version lock.

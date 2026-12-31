@@ -25,7 +25,7 @@ func copies(full, diff time.Duration) []copyOf {
 	return []copyOf{{full: true, stop: testNow.Add(-full)}, {stop: testNow.Add(-diff)}}
 }
 
-// good is deploy/test_backup_check.py's healthy sample: archived a minute ago, 1 GiB of WAL on a 40 GiB disk, diff 5 h
+// good is a healthy sample: archived a minute ago, 1 GiB of WAL on a 40 GiB disk, diff 5 h
 // and full 3 days old.
 func good(change func(*sample)) sample {
 	s := sample{now: testNow, archived: ago(time.Minute), statsReset: 1, walBytes: 1 << 30, diskBytes: 40 << 30, written: true,

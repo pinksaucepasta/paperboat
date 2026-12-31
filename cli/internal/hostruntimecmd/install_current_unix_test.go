@@ -17,7 +17,7 @@ import (
 	"github.com/pinksaucepasta/paperboat/cli/internal/shorttemp"
 )
 
-// B4 (L6 e2e plan): pb install / pb update --from of the build that already runs and is healthy changes nothing:
+// pb install / pb update --from of the build that already runs and is healthy changes nothing:
 // no privileged step, no restart.
 func TestInstallOfTheRunningBuildStartsNoPrivilegedStep(t *testing.T) {
 	home := shorttemp.Dir(t)

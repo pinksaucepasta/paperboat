@@ -35,7 +35,7 @@ import (
 	"github.com/spf13/cobra"
 )
 
-// The host child (pb daemon __host) is one process tree running as the login user (ARCH-SIMPLIFY 1.2): today's local
+// The host child (pb daemon __host) is one process tree running as the login user: the local
 // daemon (the work socket), hostd with its worker (the worker is a same-user child process and holds the machine's
 // one connection), and config sync. paperboatd starts it with a fresh environment and restarts it when it exits; any
 // part failing ends the whole child so the restart brings every part back together. It keeps state only under

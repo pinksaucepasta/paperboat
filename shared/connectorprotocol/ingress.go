@@ -76,8 +76,8 @@ const (
 	IngressAuthorityLifetime = 10 * time.Second
 	IngressRefreshInterval   = 5 * time.Second
 	// IngressFetchTimeout bounds one ingress decisions fetch. It exceeds the control timeout on purpose: the first
-	// answers of a freshly started server take about 2 s (2026-11-12, server swap: 1.7-2.0 s against a 2 s deadline,
-	// so both edges logged a control failure) and a slow answer beats a counted failure. The edge keeps serving the
+	// answers of a freshly started server take about 2 s,
+	// and a slow answer beats a counted failure. The edge keeps serving the
 	// last decisions meanwhile.
 	IngressFetchTimeout = 10 * time.Second
 )
@@ -348,7 +348,6 @@ const AccessKeyGrantPrefix = "accesskey_"
 // SameAccess reports whether next admits exactly what d admits (route, binding, audience, policy, edge, viewer
 // grant) and differs at most in the carrier that serves it: the same machine's successor carrier after a handover,
 // while d's carrier drains its open streams. Never for native authority, whose signature names one carrier session.
-// Prior art: cloudflared connection/control.go:137 serves in-flight streams on an unregistered connection.
 func (d IngressDecision) SameAccess(next IngressDecision) bool {
 	if d.NativeAuthorization != nil || next.NativeAuthorization != nil {
 		return false
@@ -414,8 +413,8 @@ func sameNativeAuthorization(a, b *PrivateAccessOpen) bool {
 // IngressVersion orders decisions, throttles and http-01 responses by their stable form (the
 // decision id and its issue and expiry times are per-answer values) and returns a version of the
 // whole answer. An edge that sends the version it holds gets only fresh times when nothing else
-// changed (F21-38). A throttle's BytesPerSecond is left out: it follows the traffic, so it goes with every
-// answer instead. Prior art: cloudflared applies remote config only on a version change.
+// changed. A throttle's BytesPerSecond is left out: it follows the traffic, so it goes with every
+// answer instead.
 func IngressVersion(decisions []IngressDecision, throttled []IngressThrottle, blocked []IngressBlock, ipRules []IngressIPRule, offline []IngressOffline, unavailable []IngressUnavailable, http01 []HTTP01Response, entries []string) string {
 	stable := make([][]byte, len(decisions))
 	order := make([]int, len(decisions))

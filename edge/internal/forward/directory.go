@@ -6,7 +6,6 @@
 // authenticated node link (TLS 1.3 + yamux, peers pinned by the server's peer directory, see shared/nodemesh),
 // and the holder terminates TLS and serves exactly as for a direct visitor. A forwarded visitor is never
 // forwarded again (hop limit 1, enforced by the holder's listener, not by a counter alone).
-// Prior art: tailscale DERP mesh (derp/derpserver), teleport proxy peering (lib/proxy/peer).
 package forward
 
 import (
@@ -267,7 +266,7 @@ func (d *Directory) Complete(node string) bool {
 	return false
 }
 
-// seedHidden reports whether node's watches outrank the seed for it: every one of its linked processes sent its whole
+// seedHiddenLocked reports whether node's watches outrank the seed for it: every one of its linked processes sent its whole
 // snapshot. A new process's complete but still empty list does not hide the seed while the old one's is incomplete.
 func (d *Directory) seedHiddenLocked(node string) bool {
 	hidden := false

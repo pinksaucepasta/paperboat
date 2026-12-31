@@ -1,5 +1,5 @@
 #!/bin/bash
-# transfer_modes_mac.sh ALIAS  (F22-01, macOS twin of transfer_modes.sh)
+# transfer_modes_mac.sh ALIAS  (macOS twin of transfer_modes.sh)
 #
 # The Mac sends to ALIAS (a paired machine of the same account whose Inbox accepts automatically), with the same
 # steps and pass conditions as transfer_modes.sh: automatic 120 MiB + a 600 MiB batch of six arrive byte-identical, a

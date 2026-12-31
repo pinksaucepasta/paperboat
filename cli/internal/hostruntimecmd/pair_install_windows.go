@@ -2,10 +2,10 @@
 
 package hostruntimecmd
 
-// Windows pairing in the one-service design (CONTRACT P6, AMENDMENT 1 A4): the elevated pb installs the Paperboat
+// Windows pairing in the one-service design: the elevated pb installs the Paperboat
 // service and hands it the enrollment token (hostinstall.InstallService writes root\enrollment.json); paperboatd
 // gives it to the host child on stdin, and the host child enrolls this machine as the login user
-// (`pb daemon bootstrap --enroll-only`). An unelevated pb re-runs itself through UAC (P4's escalation).
+// (`pb daemon bootstrap --enroll-only`). An unelevated pb re-runs itself through UAC.
 
 import (
 	"context"

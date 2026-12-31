@@ -44,7 +44,7 @@ func forwarderStarting(hooks *ForwardHooks) bool {
 type MeshAcceptor interface{ Accept(conn net.Conn) error }
 
 // ForwardHooks make a SharedTLSListener forward. A node that does not forward (forward_enabled off)
-// sets none, and the listener behaves as before.
+// sets none, and the listener does not forward.
 type ForwardHooks struct {
 	Forwarder Forwarder
 	Mesh      MeshAcceptor

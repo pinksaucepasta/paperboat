@@ -31,8 +31,7 @@ var (
 	ErrTemporaryOwnerSessionUnavailable = errors.New("temporary tunnel owner session unavailable")
 )
 
-// temporaryCarrierFactory is the narrow runtime composition seam. TRK-10 owns
-// the foreground session lifecycle and TRK-14 owns carrier implementations;
+// temporaryCarrierFactory is the narrow runtime composition seam:
 // the CLI must not invent a fake ready state when the runtime has not attached
 // a production carrier yet.
 type temporaryCarrierFactory func(context.Context, tunnellease.LeaseTarget, string, string) (tunnellease.Carrier, error)

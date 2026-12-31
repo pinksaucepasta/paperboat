@@ -1,4 +1,4 @@
-// F9-06, the console half: the machine page's Network section shows every edge and relay time the server measured for it
+// The machine page's Network section shows every edge and relay time the server measured for it
 // and none it did not, each beside its node, and the nodes are the ones `pb edge list` and `pb relay list` name.
 // usage: ORIGIN=... STATE=... CLI_JSON='{"edges": pb edge list regions, "relays": pb relay list relays}' [PW_MODULE=...] node console_network.mjs <machine id>
 const { chromium } = await import(process.env.PW_MODULE ?? "playwright-core")

@@ -407,7 +407,7 @@ func TestObserveFailureSkipsLocallyExplainedRefusals(t *testing.T) {
 	}
 }
 
-// GO-2S: a daemon restarted by its service manager every 5 s sent one event per process, 4,135 in 11 hours.
+// A daemon that its service manager keeps restarting must not send one event per process.
 func TestCrashLoopingProcessesShareTheFloodLimit(t *testing.T) {
 	state := filepath.Join(t.TempDir(), "sentry-flood.json")
 	transport := &recordingTransport{}

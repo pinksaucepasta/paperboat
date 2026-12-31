@@ -1162,8 +1162,8 @@ func TestBrowserScreenRepeatsUnderAFlood(t *testing.T) {
 	}
 }
 
-// N6: a window whose size the host does not know yet still paces a flood (an unsized controller cleared all pacing,
-// so a 50 MB flood ran free and Ctrl-C waited for the backlog), and typing moves pacing at once.
+// A window whose size the host does not know yet still paces a flood (otherwise the flood runs
+// free and Ctrl-C waits for the backlog), and typing moves pacing at once.
 func TestAWindowWithoutASizePacesAndTypingMovesPacingAtOnce(t *testing.T) {
 	manager, root, shell := realManager(t)
 	created, err := manager.Create(context.Background(), CreateRequest{Name: "pacing", Command: shellCommand(shell, root, "cat")})

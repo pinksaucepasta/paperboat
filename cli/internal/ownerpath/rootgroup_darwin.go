@@ -12,8 +12,7 @@ import (
 )
 
 // RootOnlyGroup reports a group only root belongs to, so its write access on a root-owned directory is root's own.
-// Only daemon (1) qualifies, for macOS's /private/var/run (root:daemon 0775), and only while root alone belongs to it
-// (EternalTerminal SecureFileUnix.cpp checks gr_mem the same way). No production folder needs wheel (0).
+// Only daemon (1) qualifies, for macOS's /private/var/run (root:daemon 0775), and only while root alone belongs to it. No production folder needs wheel (0).
 func RootOnlyGroup(gid uint32) bool { return gid == 1 && daemonRootOnly() }
 
 // daemonRootOnly asks again after a minute: a member may be added to daemon while a service runs.

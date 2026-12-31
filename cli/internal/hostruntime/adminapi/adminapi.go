@@ -1,4 +1,4 @@
-// Package adminapi is paperboatd's admin socket (ARCH-SIMPLIFY 1.5): one JSON request and one JSON response per
+// Package adminapi is paperboatd's admin socket: one JSON request and one JSON response per
 // connection, over statedir.AdminSocket() (Unix, mode 0666 in a root-owned 0755 directory) or statedir.AdminPipe()
 // (Windows, pipe ACL: SYSTEM and Administrators full, Authenticated Users connect only; the server checks the
 // client token). Clients verify the server before sending anything: Unix, the peer is root (or, in user mode, the
@@ -176,7 +176,7 @@ type SSHAuthorizedKeysArgs struct {
 }
 
 // BindOwnerArgs is pb login's on Windows: the account (id and email) the login user signed in as, that session's
-// access token and the server it signed in to. Trust is per OS user (Tailscale's model): only the recorded login
+// access token and the server it signed in to. Trust is per OS user: only the recorded login
 // user's own processes may send it. paperboatd refuses another server than its own before sending the token anywhere,
 // then asks the server itself (GET /v1/me with the token, over its own transport) and pins the account only when that
 // answer is this id and email; PaperboatSshd then trusts only CA sets signed for it.
@@ -261,7 +261,7 @@ type Status struct {
 	ControlURL string `json:"control_url,omitempty"`
 }
 
-// Supervisor is what paperboatd (W2 Unix, W3 Windows) gives the admin server. Every method is called only after
+// Supervisor is what paperboatd gives the admin server. Every method is called only after
 // the role check passed.
 type Supervisor interface {
 	Status(ctx context.Context) Status

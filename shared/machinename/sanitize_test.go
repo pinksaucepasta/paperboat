@@ -32,7 +32,7 @@ func TestSanitizeHostAndTypedNames(t *testing.T) {
 	}
 }
 
-// The default name keeps only the host name's first label; a long macOS host name kept "-l" of ".local" (G-05).
+// The default name keeps only the host name's first label; a long macOS host name kept "-l" of ".local".
 func TestFromHostnameKeepsTheFirstLabel(t *testing.T) {
 	long := "sjc20-bb714-d7aaf5ec-baae-493b-8fb5-238722e7a289-5A0ECA9C0E13"
 	for in, want := range map[string]string{

@@ -55,7 +55,7 @@ func runBootstrap(ctx context.Context, args []string, stdin io.Reader, stdout, s
 	stateRoot := flags.String("state-root", "", "Paperboat runtime state directory")
 	yes := flags.Bool("yes", false, "trust the account without asking (needs --account)")
 	confirmAccount := flags.String("account", "", "the account id --yes must match")
-	// The host child enrolls with the credential paperboatd gave it on stdin (AMENDMENT 1 A4) and installs nothing.
+	// The host child enrolls with the credential paperboatd gave it on stdin and installs nothing.
 	enrollOnly := flags.Bool("enroll-only", false, "enroll this machine and stop (pb daemon __host)")
 	if flags.Parse(args) != nil || flags.NArg() != 0 {
 		return errors.New("bootstrap accepts flags only")
@@ -396,8 +396,7 @@ func windowsAccountName(value string) string {
 }
 
 // RecipeInstallPreflight refuses a recipe install that is not elevated, before the recipe session:
-// it would otherwise wait on approval prompts nobody can answer and fail late (Windows test machine, a standard
-// user: 79 s, then "could not access local files"). An administrator over SSH is already elevated.
+// it would otherwise wait on approval prompts nobody can answer and fail late. An administrator over SSH is already elevated.
 func RecipeInstallPreflight(context.Context) error {
 	if recipeProcessElevated() {
 		return nil

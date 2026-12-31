@@ -18,7 +18,7 @@ var errNoPublicTCPTunnel = errors.New("this node holds no public TCP tunnel for 
 
 // forwardTCP passes a visitor of a port this node listens on only to forward, to the node holding the tunnel. The
 // forwarder takes no ingress lease and records no traffic: the holder meters the visitor's bytes once, on its
-// ForwardPublicTCP path. With no holder the connection closes, as before forwarding existed.
+// ForwardPublicTCP path. With no holder the connection closes.
 func (p *PublicTCPListeners) forwardTCP(ctx context.Context, conn net.Conn, port nodemesh.EntryPort, hooks *ForwardHooks) {
 	defer conn.Close()
 	if hooks == nil || hooks.Forwarder == nil {

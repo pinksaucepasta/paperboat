@@ -39,8 +39,6 @@ func browserFileFailure(remoteCode string) (string, string) {
 	return code, "The file upload could not finish. Reconnect and retry; no path was pasted."
 }
 
-// closeFailure turns the WebSocket close reason into the terminal's outcome: the plan-limit close is a
-// denial (no reconnect loop); any other close is a plain end of stream.
 // closeFailure turns a WebSocket close into the terminal's outcome. A close without a code (1006: the
 // network dropped) or a 1001 (the edge going away) without one of our reasons reconnects. Otherwise the reason is a typed code (shared/terminalend), or the close
 // number names it when the reason is empty; the state event carries the typed code, which the console

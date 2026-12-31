@@ -52,9 +52,9 @@ var defaultErrorMessages = map[int]string{
 	http.StatusGatewayTimeout:              retryMessage,
 }
 
-// errorTitles say what happened in plain words; the HTTP reason phrase never reaches a visitor.
 const defaultErrorTitle = "Paperboat couldn’t finish this request"
 
+// errorTitles say what happened in plain words; the HTTP reason phrase never reaches a visitor.
 var errorTitles = map[int]string{
 	http.StatusBadRequest:                  "This link doesn’t work",
 	http.StatusUnauthorized:                "Sign in to continue",

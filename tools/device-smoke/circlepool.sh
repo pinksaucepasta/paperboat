@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 # Temporary Linux test hosts on CircleCI's free open-source plan (.circleci/config.yml, pipeline definition e2e-pool), see README.md.
-# Same design as linuxpool.sh (and the same controller key and jump host), on its own tunnel key and ports 22501-22530.
+# They have their own tunnel key and ports 22501-22530.
 #
 #   circlepool.sh start N [HOURS]   start N machines (HOURS is 1: CircleCI's free plan ends a job after 60 minutes), wait until SSH answers, print their targets
 #                                   (CIRCLEPOOL_SSH_WAIT seconds, default QUEUE_WAIT; 0: return once dispatched)

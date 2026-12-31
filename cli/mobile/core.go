@@ -4,9 +4,7 @@
 //
 // The device is a signed-in cli identity: it signs in with the device-code flow without becoming a machine, opens
 // terminals and private connections to machines over the peer network, and sends files. The layer contract with the
-// Kotlin side is in mobile/CONTRACT.md. Prior art for the binding shape: tailscale-android's
-// libtailscale (~/ref/tailscale-android/libtailscale/interfaces.go:88-123: a narrow Go<->Kotlin interface, the OS objects
-// stay on the Kotlin side).
+// Kotlin side is in mobile/CONTRACT.md.
 package mobile
 
 import (
@@ -99,7 +97,7 @@ type Core struct {
 	dns         []string                        // the underlying network's DNS servers, for forwarding
 	// privateDNS is the hostname Android's Private DNS is set to on the underlying network (strict mode), or "": Android
 	// then sends every query to it over TLS and none to the VPN, so machine names cannot resolve (AOSP
-	// DnsManager.java 384-390; tailscale/tailscale#915). The VPN state says so, on or off.
+	// DnsManager.java). The VPN state says so, on or off.
 	privateDNS string
 	exitState  string // the exit node's state last told to the app (exit.go)
 	// network and networkInterface are the device's default network last reported (Android Network.getNetworkHandle,
@@ -458,8 +456,7 @@ func (c *Core) reportingEvent(a arguments) (any, error) {
 func (c *Core) ReportsAllowed() bool { return reportsAllowed.Load() }
 
 // reportCrash sends the crash the previous run left in path, then has the runtime write the next one there
-// (debug.SetCrashOutput covers a panic in any goroutine, and fatal runtime errors). Tailscale only logs the panicking
-// call's stack before re-panicking (libtailscale/backend.go:70), which reaches nobody once the process is gone.
+// (debug.SetCrashOutput covers a panic in any goroutine, and fatal runtime errors).
 func reportCrash(reporter *errorreport.Reporter, path string) {
 	if f, err := os.Open(path); err == nil {
 		out, _ := io.ReadAll(io.LimitReader(f, maxCrashOutput))
@@ -557,7 +554,7 @@ func (c *Core) report(area string, err error) (reference string, sent bool) {
 }
 
 // observe acts on what a failed call says about the whole app: the server no longer accepts this app version (said
-// once, as Mullvad's unsupported-version notice: VersionNotificationUseCase.kt), or it refused the sign-in, which is
+// once), or it refused the sign-in, which is
 // then confirmed by renewing it (revoked: auth.go).
 func (c *Core) observe(err error) {
 	var u *userError

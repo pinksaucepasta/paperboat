@@ -28,8 +28,7 @@ func testReadFrame(r io.Reader) (protocol.Frame, error) {
 	}
 }
 
-// testReadBinaryFrame is a test-only copy of the deleted
-// protocol.ReadBinaryFrame: server tests read the binary frames the live
+// testReadBinaryFrame lets server tests read the binary frames the live
 // server writes.
 func testReadBinaryFrame(r io.Reader) (protocol.BinaryFrame, error) {
 	const binaryHeaderLen = 9
@@ -71,8 +70,7 @@ func testReadBinaryFrame(r io.Reader) (protocol.BinaryFrame, error) {
 	return f, nil
 }
 
-// testWritePreface is a test-only copy of the deleted
-// nativeproto.WritePreface: server tests act as the native client.
+// testWritePreface writes one preface as the native client does.
 func testWritePreface(w io.Writer, p nativeproto.Preface) error {
 	var zeroID [nativeproto.ConnectionIDSize]byte
 	validLengths := (p.Role == nativeproto.RoleControl || p.Role == nativeproto.RoleUnified) && len(p.Binding) == 0 ||

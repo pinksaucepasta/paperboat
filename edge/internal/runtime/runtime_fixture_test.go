@@ -23,8 +23,7 @@ func newTestCarrierServer(t *testing.T, identity datacarrier.Identity) *datacarr
 }
 
 // handleInBackground runs w.Handle for server and, when the test ends, closes the server and waits for
-// Handle to return. An unjoined Handle logs runtime_route_detached into whichever test runs next
-// (TestEndpointRemovalsAreLoggedWithReason swaps the global slog default).
+// Handle to return. An unjoined Handle logs runtime_route_detached into whichever test runs next.
 func handleInBackground(t *testing.T, ctx context.Context, w *RuntimeCarrierWorker, server *datacarrier.Server) {
 	t.Helper()
 	done := make(chan struct{})

@@ -136,7 +136,7 @@ func (e *APIError) Retryable() bool {
 }
 
 // Unreachable reports that Paperboat itself could not be reached, the only condition for starting
-// a session from the host's own signed scopes (PLAN 3b "Offline-capable authority" point 3): the
+// a session from the host's own signed scopes: the
 // request did not complete (connection, TLS or timeout) or the API origin answered 503. Any other
 // answer, a refusal included, is final. A server in maintenance refuses on purpose: it is not unreachable, so no
 // connection starts without it.

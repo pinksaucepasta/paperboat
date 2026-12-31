@@ -9,7 +9,7 @@ import (
 	wire "github.com/pinksaucepasta/paperboat/shared/machineservices"
 )
 
-// maxPortRanges bounds one service's port set (CONTRACT §1).
+// maxPortRanges bounds one service's port set (wire.MaxPortRanges, 128).
 const maxPortRanges = wire.MaxPortRanges
 
 // portSet is a published LAN service's known ports: sorted, merged, non-adjacent ranges; empty is "no ports yet".

@@ -313,8 +313,7 @@ func launchWindowsUninstallHelper(ctx context.Context, helper *platformUninstall
 }
 
 // helperStartedDespite reports a helper image that is running from its directory although the launch reported an
-// error (hop-910b: ok:false, 'Could not remove ...Temp\Paperboat Uninstall', while the helper went on and completed
-// at 07:18:02Z): the launch worked, so the uninstall is pending, not failed, and its directory must not be removed.
+// error: the launch worked, so the uninstall is pending, not failed, and its directory must not be removed.
 func helperStartedDespite(ctx context.Context, helperPath string) bool {
 	running, err := windowsUninstallDependenciesOf(ctx).helperIsRunning(helperPath)
 	return err == nil && running
@@ -323,7 +322,7 @@ func helperStartedDespite(ctx context.Context, helperPath string) bool {
 // pendingWindowsUninstallHandoff reports a handoff that ran out of time while its helper is alive. Windows certifies
 // the start of the cleanup, not its completion ("Windows cleanup was started..."); a helper that is slow to write its
 // acknowledgement (UAC consent, a loaded machine) goes on and completes, and the CLI had exited 1 for it although
-// status.json later read completed (Windows test VMs). A helper that is gone, or any other failure, stays one.
+// status.json later read completed. A helper that is gone, or any other failure, stays one.
 func pendingWindowsUninstallHandoff(ctx context.Context, waitErr error, helperPath string) bool {
 	if !errors.Is(waitErr, context.DeadlineExceeded) {
 		return false
@@ -781,8 +780,7 @@ func waitForWindowsUninstallHandoff(ctx context.Context, statusPath string) erro
 		if err != nil {
 			// The helper (SYSTEM) replaces status.json while this reads it: an open that hits a sharing violation
 			// or half a file is not a verdict. Keep reading until the acknowledgement or the timeout; a file
-			// that stays unreadable or invalid fails with its own error when time runs out (a Windows test VM: the
-			// first failed read printed an 'incomplete' error for an uninstall that completed).
+			// that stays unreadable or invalid fails with its own error when time runs out.
 			readErr = err
 			select {
 			case <-ctx.Done():

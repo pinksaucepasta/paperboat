@@ -15,7 +15,7 @@ import (
 )
 
 // AbsentWait bounds how long Dial waits for a pipe with no server instance. A hostd generation handover re-binds
-// the fixed pipes in sequence, so they are absent for milliseconds (W21 Part B); a pipe still absent after this is
+// the fixed pipes in sequence, so they are absent for milliseconds; a pipe still absent after this is
 // a stopped service and is reported as such.
 const AbsentWait = 2 * time.Second
 

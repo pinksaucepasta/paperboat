@@ -11,7 +11,7 @@ import (
 	"github.com/pinksaucepasta/paperboat/cli/internal/api"
 )
 
-// R7: `pb … --json` cut a plan-limit refusal at 240 characters ("shows its 1...") and dropped its details. The JSON
+// `pb … --json` carries a plan-limit refusal whole. The JSON
 // carries the whole message and the limit, plan and usage; other refusals echo no server details; every field the
 // error carries is one the cli output contract names.
 func TestJSONPlanLimitRefusalCarriesTheWholeMessageAndDetails(t *testing.T) {

@@ -671,8 +671,8 @@ func (c *Controller) maintenanceHeldLocked() bool {
 // PrepareMaintenanceWithDrain closes hostd admission, waits for admitted
 // requests and the supplied naturally completing workloads, then applies the
 // existing protected-workload policy.
-// maintenanceBusy names the step that refused maintenance in the diagnostics
-// (a test VM feat3/feat4 rolled back with only "maintenance is busy").
+// maintenanceBusy names the step that refused maintenance in the diagnostics, so a rollback does not
+// say only "maintenance is busy".
 func maintenanceBusy(step string) error {
 	diagnosticlog.TryWarn("hostd maintenance busy", "stage", step)
 	return ErrMaintenanceBusy

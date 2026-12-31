@@ -154,7 +154,7 @@ func TestUsageWorkerWritesOnlyWhatARestartWouldMiss(t *testing.T) {
 }
 
 // A full queue (the meter refuses new streams at this size) must drain in a few ticks, not
-// one report per tick: 4096 reports at one per 250 ms tick took 17 minutes and an outage.
+// one report per tick.
 func TestUsageWorkerDrainsAFullQueueInFewTicks(t *testing.T) {
 	const reports = 4096
 	queue, _ := usage.NewQueue(reports, 1<<20)

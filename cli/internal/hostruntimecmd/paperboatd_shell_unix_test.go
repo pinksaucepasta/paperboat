@@ -8,7 +8,7 @@ import (
 	"testing"
 )
 
-// L7: the host child's shell is $SHELL (not as root), else the account's shell, else the first usable fallback; each
+// The host child's shell is $SHELL (not as root), else the account's shell, else the first usable fallback; each
 // must be an absolute clean path to an executable regular file, and links resolve. None usable is refused.
 func TestResolveUserShellPriority(t *testing.T) {
 	dir, err := filepath.EvalSymlinks(t.TempDir())

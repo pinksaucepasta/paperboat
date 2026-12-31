@@ -20,10 +20,9 @@ import (
 // IngressAuthority holds the edge's ingress decisions from the server. One fetch runs at a time
 // (single-flight); a stale set is served while Run refreshes it in the background, so accepts never
 // wait on the network except to admit a route the edge has not heard of yet. While the control
-// plane is unreachable the last good set stays (F21-17, "until revoked" for the edge): public
+// plane is unreachable the last good set stays: public
 // decisions are renewed locally, restricted ones lapse at their expiry because they stand for a
-// person's grant. A decision ends only with a newer snapshot. Prior art: Teleport's proxy serves
-// from its event-fed cache while auth is down (lib/cache); cloudflared keeps its last remote config.
+// person's grant. A decision ends only with a newer snapshot.
 type IngressAuthority struct {
 	Client       *HTTPClient
 	NodeID       string
@@ -267,8 +266,7 @@ func (a *IngressAuthority) snapshotFor(ctx context.Context, force bool, hostname
 // forced, or holds an expired decision, unless refreshes are backing off after a failure.
 func (a *IngressAuthority) refresh(ctx context.Context, force bool) ([]connectorprotocol.IngressDecision, error) {
 	// A caller fenced only by Invalidate whose deadline passes while the fetch runs gets the held set: its routes
-	// stay valid, and a TLS handshake dropped instead was a failed request (edge handover 2026-11-12 22:28Z: the
-	// replacement activated a route generation, the server answered slowly, a temporary tunnel handshake closed after 2 s).
+	// stay valid, and a TLS handshake dropped instead was a failed request.
 	// A forced refresh (a route this edge has not heard of) still fails with the deadline.
 	fenced := !force
 	timedOut := func(err error) ([]connectorprotocol.IngressDecision, error) {
@@ -330,8 +328,7 @@ func (a *IngressAuthority) refresh(ctx context.Context, force bool) ([]connector
 		a.inflight = done
 		generation := a.invalidations
 		a.mu.Unlock()
-		// The fetch is shared, so it keeps its own bound, never the starting caller's: a 2 s public TCP reconcile
-		// cancelled 2-3 s answers and counted a control failure for every waiter (server deploys 2026-11-12 19:54Z).
+		// The fetch is shared, so it keeps its own bound, never the starting caller's.
 		go func() {
 			fetch, cancel := context.WithTimeout(context.WithoutCancel(ctx), connectorprotocol.IngressFetchTimeout)
 			var demand map[string]relayshare.Demand

@@ -61,8 +61,7 @@ func cliUpdatePolicyCacheFor(command *cobra.Command) (cachePath string, cfg *con
 
 // forgetUpdatePolicyAfterRefusal drops the cached policy when the server refused a request as update_required: the
 // cache can hold an empty policy for up to an hour, a floor set after it was fetched is invisible to the pre-command
-// gate until then, and the commands that follow a server refusal ran to the peer and failed natively (F14-07 on
-// the staging fixture: `pb exec` said 'reached but did not open the connection' after `pb machine list` was refused).
+// gate until then, and the commands that follow a server refusal would run to the peer and fail natively.
 func forgetUpdatePolicyAfterRefusal(cachePath string, err error) {
 	var refusal *api.APIError
 	if cachePath != "" && errors.As(err, &refusal) && refusal.Status == http.StatusUpgradeRequired && refusal.Code == "update_required" {
@@ -171,8 +170,8 @@ func commandFlagString(command *cobra.Command, name string) string {
 }
 
 // cliPolicyCachePath is in the login user's statedir cache; a root command keeps none, so it never leaves a
-// root-owned file in the login user's state (B8), and before `pb install` nobody keeps one: a standard user's cache
-// created C:\ProgramData\Paperboat, which the installer then refused as another account's (golden G-06).
+// root-owned file in the login user's state, and before `pb install` nobody keeps one: a standard user's cache
+// would create C:\ProgramData\Paperboat, which the installer then refuses as another account's.
 func cliPolicyCachePath(issuer, configPath string) string {
 	if statedir.Privileged() || notInstalled() {
 		return ""
@@ -183,7 +182,7 @@ func cliPolicyCachePath(issuer, configPath string) string {
 }
 
 // cliUpdatePolicyFresh is how long a fetched policy is used without asking the server again: every command
-// checks it, and pb ssh runs per connection (F5-07). The server still refuses incompatible requests.
+// checks it, and pb ssh runs per connection. The server still refuses incompatible requests.
 const cliUpdatePolicyFresh = time.Hour
 
 func freshCLIUpdatePolicy(path string) (api.UpdatePolicy, error) {

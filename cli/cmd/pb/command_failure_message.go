@@ -132,7 +132,7 @@ func commandFailureMessage(err error, failure commandFailure) string {
 	if failure.kind == commandOperational && errors.As(err, &lost) {
 		return "The change was sent, but its answer was lost on the way back, so it may have been applied. " + responseLostRecovery
 	}
-	// A fixed sentence, no response content: the real cause must not vanish behind the generic text (L264).
+	// A fixed sentence, no response content: the real cause must not vanish behind the generic text.
 	if boundedErrorWalk(err, func(cause error) bool { return cause == api.ErrUnsafeTunnelResponse }) {
 		return "This `pb` rejected an unexpected tunnel answer from the server, so nothing changed. Run `pb update`; if it keeps failing, run `pb doctor`."
 	}

@@ -324,7 +324,7 @@ func (m *OwnerSessionLeaseManager) TransferBackground(leaseID, token string, exp
 	entry.lease.Background = true
 	entry.lease.ExpiresAt = expiresAt.UTC()
 	entry.attached = true
-	// Background temporary tunnels resume through BackgroundResume instead.
+	// Background temporary tunnels resume from the background store instead.
 	m.forgetHandoverLocked(entry, time.Time{})
 	return entry.lease, nil
 }

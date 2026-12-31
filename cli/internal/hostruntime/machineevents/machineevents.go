@@ -277,7 +277,7 @@ func (h *Hub) run(ctx context.Context) {
 			}
 			h.setHealthy(false)
 			// A refused wait (401) is this machine being revoked or signed out: every consumer refreshes now
-			// and learns it, instead of on its next periodic check seconds later (C036).
+			// and learns it, instead of on its next periodic check seconds later.
 			if errorreport.ProjectFault(ctx, "paperboat-daemon", "machine_events", "delivery", "control_request_failed", err).HTTPStatus == http.StatusUnauthorized {
 				h.wakeAll()
 			}
@@ -462,7 +462,7 @@ func (w *signedWaiter) wait(ctx context.Context, topics map[Topic]int64) (map[To
 }
 
 // Subscription is one consumer's view of a topic. A nil Subscription is valid and means the consumer
-// polls at its own interval, as before machine events existed.
+// polls at its own interval.
 type Subscription struct {
 	hub  *Hub
 	wake chan struct{}

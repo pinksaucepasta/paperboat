@@ -37,7 +37,7 @@ func (h *harness) reports(version string) {
 }
 
 // refuse applies the supplied file and requires err and an installed binary, update directory and installed
-// directory that are exactly as before. A not-newer build attempts nothing: the last update's record stays as it was.
+// directory that are unchanged. A not-newer build attempts nothing: the last update's record stays.
 func (h *harness) refuse(path string, force bool, want error) {
 	h.t.Helper()
 	updated := Outcome{Result: "updated", From: "2026.12.8.1", To: h.deps.Version, At: time.Unix(1, 0).UTC()}

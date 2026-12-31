@@ -142,11 +142,10 @@ func (i *inventory) clear(scope uint64, keepDomain bool) {
 }
 
 // browserRoutes names each online machine's published ports as the laptop gateway does
-// (cli/internal/daemoncmd/coordinator_routes.go:244-310): <port>.<machine>, the port's names <name>.<machine>, and the
+// (cli/internal/daemoncmd/coordinator_routes.go): <port>.<machine>, the port's names <name>.<machine>, and the
 // front desk *.<machine> for any other name, a LAN host's names (lanroute.Names) and a port's short one (<name>.<domain>, one of
 // lanroute.ShortNames). Like the laptop
-// it skips unapproved machines and expired listings (coordinator.go:270), keeps a name's first route
-// (coordinator_routes.go:301), and bounds the table (machineguard.MaxBrowserAliases).
+// it skips unapproved machines and expired listings, keeps a name's first route, and bounds the table (machineguard.MaxBrowserAliases).
 func browserRoutes(byAlias map[string]api.UserMachine, services []api.MachineServicesMachine, names map[string][]string, short []string, domain string) map[string]splitdns.BrowserRoute {
 	routes := map[string]splitdns.BrowserRoute{}
 	if domain == "" {

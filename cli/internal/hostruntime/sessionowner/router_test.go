@@ -861,7 +861,7 @@ func TestRouterAttachesToEverySessionAtTheCeiling(t *testing.T) {
 }
 
 // A responsive active owner must serve new terminals even when another owner's
-// health check or inventory never answers (the Linux test machine terminal regression).
+// health check or inventory never answers.
 func TestRouterHungOwnerDoesNotBlockFreshTerminals(t *testing.T) {
 	for _, hang := range []string{"health", "List", "ResourceCounts"} {
 		t.Run(hang, func(t *testing.T) {
@@ -922,7 +922,7 @@ func TestRouterHungOwnerDoesNotBlockFreshTerminals(t *testing.T) {
 	}
 }
 
-// A terminal created right after pair/boot left a running shell with no record (R-F21-164B): the owner had already
+// A terminal created right after pair/boot left a running shell with no record: the owner had already
 // started it when a concurrent owner change moved the router's revision, installIndex refused the new session, and the
 // router returned the error without deleting what the owner now ran, so nobody could list, attach to or close it.
 func TestCreateRefusedByTheIndexDeletesTheShellTheOwnerStarted(t *testing.T) {

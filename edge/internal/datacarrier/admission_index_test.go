@@ -6,7 +6,7 @@ import (
 	"time"
 )
 
-// Audit T2: a carrier's admissions come from an index rebuilt on each change, not a scan of every
+// A carrier's admissions come from an index rebuilt on each change, not a scan of every
 // admission per carrier per poll; Changed wakes the carrier handlers.
 func TestExpectedAdmissionIndexByCarrierIdentity(t *testing.T) {
 	now := time.Now().UTC()

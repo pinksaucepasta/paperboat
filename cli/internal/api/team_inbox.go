@@ -140,7 +140,7 @@ func (r *TeamInboxRequest) Name(files []TeamInboxFile) {
 	r.FilesDiffer = files != nil && !storedfiles.Declared(files, r.FileCount, r.TotalBytes)
 }
 
-// TeamInboxRequestsPage reads at most maxItems requests and the server's total (PQ-04).
+// TeamInboxRequestsPage reads at most maxItems requests and the server's total.
 func (c *Client) TeamInboxRequestsPage(ctx context.Context, filters url.Values, maxItems int) ([]TeamInboxRequest, int, error) {
 	return collectOffsetInventoryPage[TeamInboxRequest](ctx, c, "/v1/team-inbox/requests", filters, maxItems)
 }

@@ -131,7 +131,7 @@ func mainExit() (exitCode int) {
 				fmt.Fprintf(os.Stderr, "pb: Paperboat stopped unexpectedly. Retry; if this continues, contact support with reference %s.\n", supportref.FromContext(ctx))
 			}
 			// Root host-service steps keep diagnostics in memory only, so stderr (their caller's terminal and failure
-			// record) is the one place the panic site survives (a revoked machine's install inventory, 2026-11-26).
+			// record) is the one place the panic site survives.
 			writePanicDetail(os.Stderr, failure, debug.Stack())
 			exitCode = 1
 		}
@@ -990,7 +990,7 @@ func openNativeFileTransfer(ctx context.Context, local *localapi.Client, machine
 	return client, lease, nil
 }
 
-// automaticTransferLimits bounds an Automatic send before any network call (PLAN 3b, File transfer modes): one
+// automaticTransferLimits bounds an Automatic send before any network call: one
 // send totals at most 2,000,000,000 bytes, every file of it included.
 var automaticTransferLimits = filetransfer.Limits{MaxFileBytes: api.AutomaticTransferLimit, MaxBatchFiles: filetransfer.DefaultMaxBatchFiles, MaxBatchBytes: api.AutomaticTransferLimit}
 
@@ -1019,13 +1019,13 @@ func subcommandOwnsVersionFlag(root *cobra.Command, args []string) bool {
 
 // capturesSetupFailure reports whether a terminal failure of an install/sign-in/pairing command is sent as an
 // exception. These print a support reference the user is told to share; an observed-only failure left that reference
-// with no GlitchTip event (2026.12.01.1 macOS: support_66b79296, support_e53725b7), so support could not see why the
+// with no GlitchTip event, so support could not see why the
 // computer was not added. Admission and flood limits still bound the volume.
 func capturesSetupFailure(kind commandFailureKind, operation string, owner error) bool {
 	if kind != commandOperational && kind != commandDeadline && kind != commandRejected {
 		return false
 	}
-	// A command's own refusal already says what happened and what to do (GO-46: the updater restarting). A failed
+	// A command's own refusal already says what happened and what to do. A failed
 	// update verification is a failure worded as a refusal, so it is still sent.
 	if refusal, ok := owner.(commandRejection); ok && refusal.reason != commandRejectUpdateVerification {
 		return false
@@ -1033,17 +1033,17 @@ func capturesSetupFailure(kind commandFailureKind, operation string, owner error
 	if failure, ok := owner.(*hostruntimecmd.CommandFailure); ok && hostruntimecmd.SudoRefused(failure) {
 		return false
 	}
-	// The service not running, or the command needing another account: the refusal says what to do (GO-46).
+	// The service not running, or the command needing another account: the refusal says what to do.
 	if refusal, ok := owner.(*adminclient.Refusal); ok && (errors.Is(refusal, adminapi.ErrUnavailable) || errors.Is(refusal, adminapi.ErrRoleRequired)) {
 		return false
 	}
 	return setupOperation(operation)
 }
 
-// failureCause is why a command failed, beside a public message that does not carry it. Only pb install (three
-// different failures read the same until it was shown, 2026-12-11) and the internal service children get it: a
+// failureCause is why a command failed, beside a public message that does not carry it. Only pb install and the
+// internal service children get it: a
 // child's stderr is its own protected log (host.log, sessions.log), so the cause survives a diagnostics store that
-// cannot be written (Windows 2026-12-14: host.log said only "hostd initialization failed"). Other commands keep
+// cannot be written. Other commands keep
 // their causes out of terminal and JSON output, which may hold private paths and payloads. shown: the privileged
 // step already printed it on this terminal.
 func failureCause(kind commandFailureKind, operation string, internal bool, err error) (cause string, shown bool) {
@@ -1071,8 +1071,7 @@ func internalCommand(command *cobra.Command) bool {
 }
 
 // withGenericCause adds the failed step and cause class (fixed vocabulary from the fault projection, never error
-// text) to the generic line of an install/sign-in/pairing failure. 2026.12.01.1's rerun said only "could not finish
-// the command", and neither the user nor support could tell which step had failed.
+// text) to the generic line of an install/sign-in/pairing failure.
 func withGenericCause(message string, fault errorreport.Fault) string {
 	if fault.Operation == "" || !strings.HasPrefix(message, "The command did not finish.") {
 		return message

@@ -809,7 +809,6 @@ TLIST=($DEVICES)
                 e.attempt(None, 'ssh', 'self', ['x'], '1', 0, now=iter([0, 0, 11]).__next__)
 
     def test_a_failed_windows_leg_keeps_every_attempt_and_its_daemon_events(self):
-        # G-47 windows (full2): exec peer took 5.3 s and kept only "no answer"; the attempts and events behind it were lost.
         import exec_ssh_after_restart as e
         results = [{'leg': 'exec self', 'ok': True, 'seconds': 3.0, 'limit': 5.0, 'why': 'no attempt', 'restart_s': 4.21,
                     'attempts': [{'at': 0.0, 's': 2.95, 'rc': 0, 'ok': True, 'err': ''}], 'events': []},

@@ -305,7 +305,7 @@ func (g *guardServer) releaseUnclaimed() {
 
 // retireListeners ends listeners already removed from g.leases and withdraws their rules. Where the rules match sockets
 // by owner uid (macOS, closeAfterRules), the rules go first and the sockets close after, so no rule ever names a port
-// whose guard socket is gone; elsewhere the sockets shut down first, as before.
+// whose guard socket is gone; elsewhere the sockets shut down first.
 func (g *guardServer) retireListeners(ctx context.Context, listeners []net.Listener, apply bool) error {
 	var err error
 	shutdown := func() {

@@ -69,7 +69,7 @@ class DeclaredNeed(unittest.TestCase):
             'E2E_G32_EU_NODE': 'eu.node.example.test', 'E2E_G32_US_NODE': 'us.node.example.test',
             'E2E_G32_EU_REGION': 'eu', 'E2E_EGRESS_ECHO_URL': 'https://echo.example.test',
             'E2E_RELEASE_CONFIG': str(release),
-            # fixtures a pool host or CI runner has no smoke config for (the controller has one)
+            # fixtures a pool host or CI runner has no smoke config for
             'E2E_GITHUB_CONFIG_REPO': 'owner/config.example.test',
             'E2E_GITHUB_OTHER_REPO': 'owner/other.example.test', 'E2E_GITHUB_FIXTURE_STATE': str(world.directory / 'state.json'), 'E2E_NETBLOCK_STATE': str(world.directory / 'netblocks')})
         placed.start()

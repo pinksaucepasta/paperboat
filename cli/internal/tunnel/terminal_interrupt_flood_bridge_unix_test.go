@@ -16,7 +16,7 @@ import (
 	"github.com/pinksaucepasta/paperboat/cli/internal/shorttemp"
 )
 
-// `pb connect` reads the daemon's terminal through the local stream (ServeLocalPeerConn) and its own queue, and a
+// `pb connect` reads the daemon's terminal through the local stream (ServeLocalPeerTerminalConn) and its own queue, and a
 // console paints at a few hundred KB/s. Whatever the local stream holds below the Ctrl-C cut is painted after it, so
 // the bound is what the stream may hold.
 func TestCtrlCUnderAFloodStopsThePaintThroughTheLocalStream(t *testing.T) {

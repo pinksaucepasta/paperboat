@@ -16,7 +16,7 @@ import (
 	"github.com/pinksaucepasta/paperboat/shared/serverclock"
 )
 
-// Flow log caps (L11 DESIGN B3): over a cap a flow is not logged and counts into Dropped. Allowed and denied have
+// Flow log caps: over a cap a flow is not logged and counts into Dropped. Allowed and denied have
 // separate caps so a refused peer cannot crowd out the log of admitted streams.
 const (
 	maxAllowedFlows  = 2048

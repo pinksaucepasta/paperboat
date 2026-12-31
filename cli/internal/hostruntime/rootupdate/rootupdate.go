@@ -90,7 +90,7 @@ type Source interface {
 	Fetch(context.Context, Release) (io.ReadCloser, error)
 }
 
-// Deps is what paperboatd (P2 Unix, P6 Windows) gives the updater. Zero values take the production defaults.
+// Deps is what paperboatd gives the updater. Zero values take the production defaults.
 type Deps struct {
 	// Version is the running version (default buildinfo.Version).
 	Version string
@@ -118,7 +118,7 @@ type Deps struct {
 	// Restart replaces the running paperboatd after an update or rollback (supervisor.Platform.Restart: Unix exec
 	// in place, Windows exit for SCM recovery). Required for updating; the updater never exits by itself.
 	Restart func(context.Context) error
-	// BeforeRestart runs right before every Restart (P2 wires the machine guard's fail-closed, Fable D1).
+	// BeforeRestart runs right before every Restart (paperboatd wires the machine guard's fail-closed).
 	BeforeRestart func()
 	// RestartBlocked says why Restart could not bring the new binary up (hostinstall.UpdateRestartBlocked: a disabled
 	// Windows service); an install is refused before anything changes. nil: Restart always can.
@@ -154,7 +154,7 @@ type Deps struct {
 	Probe func(context.Context) (Health, error)
 	// SettleLimit bounds how long the comparison waits for a report no worse than the baseline.
 	SettleLimit time.Duration
-	// Paused reports that the host child is down on purpose (an admin stop, hold or reset; P2 wires its hold marker).
+	// Paused reports that the host child is down on purpose (an admin stop, hold or reset).
 	// While it is, the stability window stands still instead of counting a not-ready host child as a failure.
 	Paused func() bool
 	// HostFailure says how the host child last ended by itself, "" when it did not; a rollback's reason names it.
@@ -418,7 +418,7 @@ func (u *Updater) machineID(ctx context.Context) string {
 // been idle (no SSH stream / file transfer) or BusyLimit passed.
 func (u *Updater) automaticCheck(ctx context.Context) (autoupdate.Result, error) {
 	version := u.deps.Version
-	if u.deps.Eligible == nil || !u.deps.Eligible(ctx) { // unwired means not eligible (P7 review)
+	if u.deps.Eligible == nil || !u.deps.Eligible(ctx) { // unwired means not eligible
 		return autoupdate.Result{Version: version, Deferred: true}, nil
 	}
 	machineID := u.machineID(ctx)
@@ -430,7 +430,7 @@ func (u *Updater) automaticCheck(ctx context.Context) (autoupdate.Result, error)
 		return autoupdate.Result{}, err
 	}
 	// The window is decided before the release server is asked: a check that cannot resolve the release (offline)
-	// leaves a due window pending for the retry instead of the next online check recording it as done (e2e S11/P3).
+	// leaves a due window pending for the retry instead of the next online check recording it as done.
 	due, err := u.startWindow(settings, version)
 	if err != nil {
 		return autoupdate.Result{}, err
@@ -491,10 +491,10 @@ func (u *Updater) automaticCheck(ctx context.Context) (autoupdate.Result, error)
 		}
 	}
 	// Checked again after the download, under settingsLock through the swap (install). The download and verify take
-	// minutes after waitIdle, so the host child is asked once more right before the swap (win-diff-3 F1b).
-	// No drain fence as pre-L9 had: work admitted between this check and the restart (about restartDelay) is not cut,
-	// because paperboatd's restart retires the old host child instead of killing it (L15 handover, fix/l15-handover:
-	// TestPaperboatdUpdaterRestartRetiresTheHostChild), so that work finishes in the old generation.
+	// minutes after waitIdle, so the host child is asked once more right before the swap.
+	// There is no drain fence: work admitted between this check and the restart (about restartDelay) is not cut,
+	// because paperboatd's restart retires the old host child instead of killing it
+	// (TestPaperboatdUpdaterRestartRetiresTheHostChild), so that work finishes in the old generation.
 	outcome, err := u.apply(ctx, source, release, func() (bool, error) {
 		if overdue {
 			return true, nil
@@ -559,7 +559,7 @@ func (u *Updater) startWindow(settings autoupdate.Preferences, version string) (
 }
 
 // endWindow records a due window with nothing to install (no newer release, or one that failed here) as run, and
-// logs why, so a missed update can be explained from the log (smoke 1127 AU3/AU3M).
+// logs why, so a missed update can be explained from the log.
 func (u *Updater) endWindow(due bool, reason string, settings autoupdate.Preferences, version string) error {
 	if !due {
 		return nil
@@ -686,7 +686,7 @@ func (u *Updater) install(ctx context.Context, to string, stillDue func() (bool,
 	}
 	defer u.mu.Unlock()
 	// A pending record means this start's confirmation has not finished (or is about to clear a stale one): replacing
-	// pending.json and pb.previous now would be undone by it, leaving the new version with no rollback (P7 review).
+	// pending.json and pb.previous now would be undone by it, leaving the new version with no rollback.
 	if _, err := os.Lstat(updatePath(pendingName)); err == nil {
 		return Outcome{}, pendingInProgress()
 	}
@@ -771,7 +771,7 @@ func (u *Updater) install(ctx context.Context, to string, stillDue func() (bool,
 		err = fmt.Errorf("replacing %s: %w", binary, err)
 		if !binaryIntact(binary) {
 			// Windows: both moves failed and the path is empty. Put the kept previous version back; if even that
-			// fails, keep pending.json so the record of what happened survives (P7 review).
+			// fails, keep pending.json so the record of what happened survives.
 			if restoreErr := installBinary(context.WithoutCancel(ctx), PreviousBinary(), binary, previousLength, previousDigest, to); restoreErr != nil {
 				return fail(errors.Join(err, ErrRestoreFailed, restoreErr))
 			}
@@ -905,7 +905,7 @@ func (u *Updater) ConfirmOrRollback(ctx context.Context, ready func(context.Cont
 		u.deps.Log.Error("update state refused; updates stay off until it is fixed", "error", err)
 		return err
 	}
-	// apply must not replace pending.json or pb.previous while this start confirms or rolls back (P7 review).
+	// apply must not replace pending.json or pb.previous while this start confirms or rolls back.
 	u.mu.Lock()
 	defer u.mu.Unlock()
 	binary, err := u.binary()
@@ -953,7 +953,7 @@ func (u *Updater) ConfirmOrRollback(ctx context.Context, ready func(context.Cont
 	}
 	if ctx.Err() != nil {
 		// An orderly stop (reboot, service stop) is not an early death: clear this start's count so the next start
-		// confirms again instead of rolling back a healthy version (P7 review).
+		// confirms again instead of rolling back a healthy version.
 		pending.Starts = 0
 		if err := writeJSON(pendingName, pending); err != nil {
 			u.deps.Log.Warn("pending update start count not reset", "error", err)

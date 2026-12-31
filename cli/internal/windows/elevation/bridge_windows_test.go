@@ -19,8 +19,7 @@ import (
 )
 
 // bridgeTestMutex serializes tests that drive the bridge's process-global
-// launch state. It is the test-only replacement for the deleted production
-// test seam of the same name.
+// launch state.
 var bridgeTestMutex sync.Mutex
 
 func TestCreateProcessForRunRequestsBreakawayFromParentJob(t *testing.T) {

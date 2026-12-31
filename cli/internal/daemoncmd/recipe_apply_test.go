@@ -295,7 +295,7 @@ func TestRecipeTunnelAccess(t *testing.T) {
 }
 
 // After a rotate the running machine takes the recipe's new key sealed to it and keeps reporting its
-// own public key, so a later rotate can reach it too (F26: rotate keeps machines working).
+// own public key, so a later rotate can reach it too.
 func TestRecipeStateTakesARotatedKey(t *testing.T) {
 	dir := t.TempDir()
 	config := filepath.Join(dir, "config.json")

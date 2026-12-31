@@ -24,7 +24,7 @@ import (
 	"golang.org/x/sys/windows"
 )
 
-// SupervisorHandleEnv names the inherited handle of the supervisor pipe in the host child (CONTRACT amendment A1):
+// SupervisorHandleEnv names the inherited handle of the supervisor pipe in the host child:
 // the child writes "ready\n" once its work pipe listens and exits when it reads EOF (paperboatd went away).
 const SupervisorHandleEnv = "PAPERBOAT_SUPERVISOR_HANDLE"
 
@@ -52,7 +52,7 @@ type UserChildSpec struct {
 	Breakaway bool
 	// OwnJob starts the child outside paperboatd's job in a kill-on-close job of its own that the child holds too (a
 	// handle duplicated into it): its children (the runtime worker) still end with it, and it outlives paperboatd, so
-	// after "retire" it hands over to the next host child (L15). paperboatd keeps its handle to end the job on Stop.
+	// after "retire" it hands over to the next host child. paperboatd keeps its handle to end the job on Stop.
 	OwnJob bool
 }
 
@@ -178,7 +178,7 @@ func newSupervisorPipe(sddl string) (server, child windows.Handle, err error) {
 		return 0, 0, err
 	}
 	// Overlapped: the host child reads this end for EOF while it writes "ready". On a synchronous handle Windows
-	// serializes the two, so the write waited forever behind the read (fresh installs 2026-12-14: never ready).
+	// serializes the two, so the write waited forever behind the read (the host child would never be ready).
 	child, err = windows.CreateFile(name16, windows.GENERIC_READ|windows.GENERIC_WRITE, 0, inheritableAttributes(), windows.OPEN_EXISTING, windows.FILE_FLAG_OVERLAPPED|windows.SECURITY_SQOS_PRESENT|windows.SECURITY_IDENTIFICATION, 0)
 	if err != nil {
 		return 0, 0, errors.Join(err, windows.CloseHandle(server))
@@ -516,7 +516,7 @@ func (c *UserChild) AnswerSessions(err error) error {
 	}
 	_, writeErr := io.WriteString(pipe, supervisor.SessionsAnswerLine(err))
 	if ok {
-		// Cleared: left set, it failed Retire's write at the next install (canary-t 2026-12-17, Unix).
+		// Cleared: left set, it failed Retire's write at the next install.
 		writeErr = errors.Join(writeErr, deadline.SetWriteDeadline(time.Time{}))
 	}
 	return writeErr
@@ -619,7 +619,7 @@ func holdJobInProcess(job, process windows.Handle) error {
 }
 
 // Retire writes "retire" on the supervisor pipe: paperboatd restarts and exits without stopping the child (OwnJob),
-// which hands over to the next host child once the pipe closes with paperboatd (L15).
+// which hands over to the next host child once the pipe closes with paperboatd.
 func (c *UserChild) Retire() error {
 	c.mu.Lock()
 	pipe := c.pipe

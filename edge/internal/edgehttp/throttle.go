@@ -41,8 +41,8 @@ func (b *throttleBucket) allow(now time.Time, n int) bool {
 }
 
 // Throttles slows the routes of workspaces that used their fair-use bandwidth. One token bucket per
-// workspace is shared by all its routes on this edge (Tailscale's DERP applies one per client the same way:
-// derpserver.go rateLimit, x/time/rate, waiting rather than dropping); it shapes and never refuses.
+// workspace is shared by all its routes on this edge;
+// it shapes and never refuses.
 // Full speed resumes when the server stops listing the workspace or at its reset time, whichever is first.
 type Throttles struct {
 	mu         sync.Mutex

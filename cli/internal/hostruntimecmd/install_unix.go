@@ -113,7 +113,7 @@ func installService(ctx context.Context, executable string, source installsource
 var installHostService = hostinstall.InstallService
 var uninstallHostService = hostinstall.Uninstall
 
-// installServiceAsRoot is the root step: the one-unit install, then the manuals (best effort, as before).
+// installServiceAsRoot is the root step: the one-unit install, then the manuals (best effort).
 func installServiceAsRoot(ctx context.Context, request hostinstall.ServiceRequest) error {
 	syscall.Umask(0o022)
 	if err := installHostService(ctx, request, nil); err != nil {

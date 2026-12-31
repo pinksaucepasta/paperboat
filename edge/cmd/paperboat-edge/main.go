@@ -218,7 +218,7 @@ func runContext(processCtx context.Context, args []string, reporters ...*reporti
 		service.Handover.SetSilent(true) // the serving process reports until it releases
 		service.Handover.PauseCertificates()
 		// The server sends each certificate once per epoch, so the serving process hands its over;
-		// the routes' first reconcile needs them (the test host, 2026-11-05: "TLS certificate is not available").
+		// the routes' first reconcile needs them.
 		report := service.Handover.ImportCertificates(processCtx, inheritance.Certificates)
 		inheritance.Certificates = nil
 		fmt.Fprintf(os.Stderr, "handover certificates imported=%d dropped=%v\n", report.Imported, report.Dropped)
@@ -378,7 +378,7 @@ func buildServiceAssembly(cfg config.Config, deployment config.Deployment, carri
 	}
 	// The active certificates survive a restart (tlscert/persist.go): the server sends each epoch its certificates
 	// once, so a restarted edge would otherwise serve no TLS until the server stages them again.
-	// A store that cannot be opened is reported and the edge runs memory-only, as before: not writing keys leaks
+	// A store that cannot be opened is reported and the edge runs memory-only: not writing keys leaks
 	// nothing, and a permissions slip must not turn a working edge into one that never starts.
 	var certificatePersistence tlscert.Persistence
 	certificateStore, err := tlscert.NewDiskStore(filepath.Join(filepath.Dir(cfg.StatePath), "certificates"))
@@ -1364,7 +1364,6 @@ func readCredential(path string) (string, error) {
 	return value, nil
 }
 
-// SDK drain is local completion of export attempts; receipt remains unconfirmed.
 func reportCertificateStore(reporter *reporting.Reporter, operation string, err error) {
 	if reporter != nil {
 		// Once a process (load) or once a streak (save): names served from this store fail TLS after a restart until
@@ -1429,7 +1428,6 @@ func serviceEvent(ctx context.Context, reporter *reporting.Reporter, code string
 	reporter.Observe(ctx, "service_lifecycle", "success", code, reference, duration)
 }
 
-// componentPair starts first then second and shuts them down in reverse order.
 // awaitServer holds the start while the server is in maintenance. The public listeners are open already.
 type awaitServer struct {
 	client   *control.HTTPClient
@@ -1439,6 +1437,7 @@ type awaitServer struct {
 func (a awaitServer) Start(ctx context.Context) error { return a.client.AwaitServer(ctx, a.interval) }
 func (a awaitServer) Shutdown(context.Context) error  { return nil }
 
+// componentPair starts first then second and shuts them down in reverse order.
 type componentPair struct{ first, second edgeruntime.Component }
 
 func (p componentPair) Start(ctx context.Context) error {

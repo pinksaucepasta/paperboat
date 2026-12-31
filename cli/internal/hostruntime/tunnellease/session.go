@@ -176,10 +176,10 @@ type SessionConfig struct {
 	sleep func(context.Context, time.Duration) bool
 }
 
-// L41: a create the server answered 409 machine_unreachable reached neither the
+// A create the server answered 409 machine_unreachable reached neither the
 // machine nor its edge and is marked failed, so it is retried a bounded number
 // of times, each with a new Idempotency-Key. Other codes (machine_route_moving
-// included) are returned unchanged, as before.
+// included) are returned unchanged.
 const (
 	unreachableCreateAttempts = 3
 	unreachableCreateBudget   = 10 * time.Second

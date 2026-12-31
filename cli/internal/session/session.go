@@ -36,8 +36,8 @@ type runOptions struct {
 	paste             *RemotePaste
 }
 
-// WithReadOnlyWhile is WithReadOnly for as long as readOnly reports true, so a shared terminal
-// whose role changes while it is joined starts or stops sending input without a rejoin.
+// WithReadOnlyWhile stops input while readOnly reports true, so a shared terminal whose role
+// changes while it is joined starts or stops sending input without a rejoin.
 func WithReadOnlyWhile(readOnly func() bool) RunOption {
 	return func(options *runOptions) { options.readOnly = readOnly }
 }

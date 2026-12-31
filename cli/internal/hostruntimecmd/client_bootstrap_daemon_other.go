@@ -88,7 +88,7 @@ func boundDaemonServing(probe localdaemon.UpdateProbe, expectedVersion string) b
 // daemonSettleWindow bounds how long pairing waits, after binding, for a daemon that is still starting
 // to publish its first state. Binding does not wait for that (a slow control plane would fail a working
 // pair), but without this wait the first command after `pb setup` or `pb pair` met a daemon that was
-// still starting (C020, round 9: `pb doctor` right after setup said degraded, healthy seconds later).
+// still starting (`pb doctor` right after setup would say degraded, healthy seconds later).
 const daemonSettleWindow = 60 * time.Second
 
 // pairedMessage is what pairing prints once the daemon is bound: ready when it settled within

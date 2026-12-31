@@ -300,7 +300,7 @@ func (c *Client) TeamInvitations(ctx context.Context, team string) ([]TeamInvita
 	return items, err
 }
 
-// TeamInvitationsPage reads at most maxItems pending invitations (0: all) and the server's total (PQ-04).
+// TeamInvitationsPage reads at most maxItems pending invitations (0: all) and the server's total.
 func (c *Client) TeamInvitationsPage(ctx context.Context, team string, extra url.Values, maxItems int) ([]TeamInvitation, int, error) {
 	path := "/v1/team-invitations"
 	filters := url.Values{"state": {"pending"}}

@@ -258,7 +258,7 @@ func TestManagedSSHKeyReconcilerActivatesPromotedHostWithoutRestart(t *testing.T
 		t.Fatal(err)
 	}
 	t.Cleanup(func() { _ = service.Shutdown(context.Background()) })
-	// C066 (A): while the new host-key set is pending, the client keys stay, so pb ssh works right after
+	// While the new host-key set is pending, the client keys stay, so pb ssh works right after
 	// trust-host; the host is not ready until the set is promoted.
 	path := filepath.Join(home, ".ssh", "authorized_keys")
 	initial, err := os.ReadFile(path)

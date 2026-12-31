@@ -993,7 +993,7 @@ func TestRuntimeAttachmentAdvertisesEndpointsAndReadsWhetherEdgesServeThem(t *te
 	}
 }
 
-// Audit T10: a daemon closing its runtime carrier first tells the edge it is going away, so the
+// A daemon closing its runtime carrier first tells the edge it is going away, so the
 // edge routes nothing new to a carrier that is closing.
 func TestClosingRuntimeCarrierSendsHostGoaway(t *testing.T) {
 	ctx, cancel := context.WithTimeout(t.Context(), 10*time.Second)
@@ -1025,8 +1025,7 @@ func TestClosingRuntimeCarrierSendsHostGoaway(t *testing.T) {
 	}
 }
 
-// a test VM feat9: the old worker closed its carriers right after its goaway while the edge still
-// sent it the temporary tunnel's requests. Make-before-break: after the goaway the worker keeps serving
+// The edge can still send the temporary tunnel's requests right after a goaway. Make-before-break: after the goaway the worker keeps serving
 // as long as the edge opens streams on its carrier, and closes once the edge has moved to the
 // next worker's carrier (handoverQuiet without a stream), never later than carrierDrainGrace.
 func TestGoawayCarrierServesUntilTheEdgeStopsOpeningStreams(t *testing.T) {
