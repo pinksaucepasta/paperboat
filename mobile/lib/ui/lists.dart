@@ -17,7 +17,21 @@ import 'paged_list.dart';
 typedef StateText = (String, Tone);
 
 /// components/terminal/terminal-list.tsx: a terminal is in use (someone is attached), idle, or its machine is away.
-StateText terminalState(String state, Machine? machine) => switch (state) {
+/// What its program says about its work comes before all that.
+StateText terminalState(
+  String state,
+  Machine? machine, [
+  ProgramStatus? status,
+]) => switch (state) {
+  'attached' || 'detached' || 'running' when status != null => (
+    status.state.word,
+    switch (status.state) {
+      ProgramState.working => Tone.good,
+      ProgramState.needsYou => Tone.asks,
+      ProgramState.done => Tone.done,
+      ProgramState.failed => Tone.failed,
+    },
+  ),
   'attached' => ('In use', Tone.good),
   'detached' => ('Idle', Tone.idle),
   // Until its machine says whether someone is in it.
@@ -147,10 +161,17 @@ class TerminalsList extends StatelessWidget {
           final (state, tone) = terminalState(
             t.state,
             machine ?? models.machines.byId(t.machineId),
+            t.status,
           );
           final label = t.label;
           final ownName = label != t.name ? t.name : null;
-          final note = [?t.activity, if (t.shared) 'Shared'].join(' · ');
+          final note = [
+            if (t.status case final status? when status.message.isNotEmpty)
+              status.message
+            else
+              ?t.activity,
+            if (t.shared) 'Shared',
+          ].join(' · ');
           return ListItem(
             title: label,
             subtitle: [
@@ -165,6 +186,7 @@ class TerminalsList extends StatelessWidget {
             ].join(' · '),
             state: state,
             tone: tone,
+            says: state == t.status?.state.word,
             // As the folder: a line its machine may be about to fill keeps the row's height.
             note: note.isEmpty && t.folder.isEmpty && t.state != 'closed'
                 ? ' '

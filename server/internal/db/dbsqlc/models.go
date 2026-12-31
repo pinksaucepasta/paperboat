@@ -2664,6 +2664,7 @@ type Phone struct {
 	DeviceTypeOverride sql.NullString
 	PresenceServer     sql.NullString
 	SeenAt             sql.NullTime
+	TerminalNotices    bool
 }
 
 type PhoneDelivery struct {
@@ -4425,6 +4426,8 @@ type UserMachineTerminalSession struct {
 	ClosedReason                 sql.NullString
 	RuntimeGeneration            sql.NullInt64
 	InUse                        bool
+	Attention                    string
+	AttentionAt                  sql.NullTime
 }
 
 type UserMachineTerminalSessionOperation struct {

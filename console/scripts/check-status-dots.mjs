@@ -6,6 +6,8 @@
 //   ORIGIN=http://127.0.0.1:3171 PW_CHROMIUM=<chromium> [PW_MODULE=<playwright-core index.mjs>] [OUT=<dir for pictures>] \
 //     node scripts/check-status-dots.mjs
 import { mkdirSync } from "node:fs"
+import { stubMachines } from "./machine-stub.mjs"
+import { terminalDetails } from "./pages-stub.mjs"
 const { chromium } = await import(process.env.PW_MODULE ?? "playwright-core")
 const origin = process.env.ORIGIN ?? "http://127.0.0.1:3171"
 const out = process.env.OUT
@@ -58,8 +60,8 @@ const place = ({ index, letter, size }) => {
   range.selectNodeContents(node)
   const box = ({ left, top, right, bottom }) => ({ left, top, right, bottom })
   const rect = range.getClientRects()[0]
-  // The page redraws as it polls: a name it replaced has no place any more.
-  if (!rect) return null
+  // The page redraws as it polls: a name or a dot it replaced has no place any more.
+  if (!rect || !dot.isConnected) return null
   const at = box(dot.getBoundingClientRect())
   return { dot: at, text: box(rect), gap: at.left >= rect.right ? at.left - rect.right : rect.left - at.right }
 }
@@ -83,6 +85,9 @@ const inkMiddle = async (png) => {
   return weight ? sum / weight : NaN
 }
 
+/** The machines have said what runs in their terminals: until then a row has the terminal's own name and another dot. */
+const saysNeedsYou = (page) => page.getByText("Needs you").filter({ visible: true }).first().waitFor()
+
 const places = [
   ["machines", "/"],
   ["machine", "/machines/m1"],
@@ -97,7 +102,19 @@ const places = [
   [
     "terminals",
     "/terminals",
-    async (page) => page.getByRole("button", { name: "New terminal" }).filter({ visible: true }).first().click(),
+    async (page) => {
+      await saysNeedsYou(page)
+      await page.getByRole("button", { name: "New terminal" }).filter({ visible: true }).first().click()
+    },
+  ],
+  // What a terminal's program says about its work: every state, a name that is cut, and a machine that is away.
+  ["terminal-states", "/terminals", saysNeedsYou, undefined, 9],
+  [
+    "terminal-tabs",
+    "/terminals/term_5",
+    async (page) => page.getByRole("tab", { name: "Needs you" }).first().waitFor(),
+    undefined,
+    9,
   ],
   [
     "palette",
@@ -128,22 +145,33 @@ async function run(scale) {
       url: origin,
     })),
   )
+  await stubMachines(context, { terminals: terminalDetails })
+  await context.addInitScript(
+    (ids) =>
+      localStorage.setItem(
+        "pb-terminal-layout:acc_0:personal",
+        JSON.stringify({ tabs: ids.map((pane) => ({ tree: { pane }, pane })), active: 0 }),
+      ),
+    ["term_1", "term_5", "term_6", "term_7", "term_8", "term_9"],
+  )
   const reader = await context.newPage()
   const page = await context.newPage()
   // The pages poll: what they have stays while it is measured.
-  for (const [name, path, open, stub] of places) {
+  for (const [name, path, open, stub, most = 4] of places) {
     await context.clearCookies({ name: "pb-stub" })
     if (stub) await context.addCookies([{ name: "pb-stub", value: stub, url: origin }])
     await page.goto(origin + path)
     await page.waitForLoadState("networkidle").catch(() => {})
     await open?.(page)
+    // The ink of a row's second line, right below its name, is not the name's.
+    await page.addStyleTag({ content: "td :has(> * > .dot-capital-letters) + * { visibility: hidden }" })
     await page.waitForTimeout(700)
     const dots = await page.evaluate(findDots)
     const seen = new Set()
     let bad = 0
     const lines = []
     for (const [index, { text, letter }] of dots.entries()) {
-      if (seen.has(letter + text) || seen.size > 3) continue
+      if (seen.has(letter + text) || seen.size >= most) continue
       seen.add(letter + text)
       const measured = []
       for (const size of [undefined, 13, 15, 20]) {
@@ -194,6 +222,64 @@ async function run(scale) {
   }
   await context.close()
 }
-await Promise.all([1, 2, 3].map(run))
+
+/** Every row of the terminal list: the dot right behind the name, the word beside it, all rows of one height, nothing under the menu. */
+const rowsWrong = () => {
+  const wrong = []
+  const rows = [...document.querySelectorAll("tr")].filter((row) => row.querySelector(".dot-capital-letters"))
+  const box = (element) => element.getBoundingClientRect()
+  let words = 0
+  for (const row of rows) {
+    const mark = row.querySelector(".dot-capital-letters")
+    const [name, line] = [mark.previousElementSibling, mark.parentElement.parentElement]
+    const word = mark.parentElement.nextElementSibling
+    const under = line.nextElementSibling
+    const menu = row.querySelector('button[aria-label^="Actions for"]')
+    const say = (what) => wrong.push(`${name.textContent.slice(0, 20)}: ${what}`)
+    if (Math.abs(box(mark).left - box(name).right - 8) > 1) say(`dot ${box(mark).left - box(name).right} from the name`)
+    if (box(name).width < 24) say("no room for the name")
+    if (word) {
+      words++
+      const gap = box(word).left - box(mark).right
+      if (gap < 4 || gap > 8) say(`word ${gap} from the dot`)
+      if (Math.abs(box(word).bottom - box(name).bottom) > 1) say("word not on the name's line")
+    }
+    if (under && box(under).top < box(name).bottom) say("second line runs into the name")
+    const middle = (one) => (box(one).top + box(one).bottom) / 2
+    if (!under && Math.abs(middle(name) - middle(row)) > 1.5) say(`${middle(name) - middle(row)} from the row's middle`)
+    if (menu && Math.max(box(word ?? mark).right, under ? box(under).right : 0) > box(menu).left)
+      say("runs under the menu")
+    if (Math.abs(box(row).height - box(rows[0]).height) > 1)
+      say(`row ${box(row).height} high, others ${box(rows[0]).height}`)
+  }
+  return words < 5 ? [...wrong, `${words} rows with a word`] : wrong
+}
+async function runRows(width) {
+  const context = await browser.newContext({ viewport: { width, height: 900 }, reducedMotion: "reduce" })
+  await context.addCookies(
+    Object.entries({ "pb-dev-session": "rows", "pb-workspace": "personal" }).map(([key, value]) => ({
+      name: key,
+      value,
+      url: origin,
+    })),
+  )
+  await stubMachines(context, { terminals: terminalDetails })
+  const page = await context.newPage()
+  await page.goto(`${origin}/terminals`)
+  await page
+    .getByText("Needs you")
+    .filter({ visible: true })
+    .first()
+    .waitFor()
+    .catch(() => {})
+  const wrong = await page.evaluate(rowsWrong)
+  if (wrong.length) failed++
+  console.log(
+    `${wrong.length ? "FAIL" : "PASS"}  ${width} px: every terminal's dot and word behind its name  ${wrong.join("; ")}`,
+  )
+  await context.close()
+}
+
+await Promise.all([...[1, 2, 3].map(run), ...[360, 768, 1280].map(runRows)])
 await browser.close()
 process.exit(failed ? 1 : 0)

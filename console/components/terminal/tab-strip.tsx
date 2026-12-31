@@ -9,12 +9,14 @@ import {
 } from "@phosphor-icons/react"
 import { useRef, useState } from "react"
 import type { Machine } from "@/lib/api"
-import { terminalLabel, useShown } from "@/lib/terminal/details"
+import { statusWords, terminalLabel, useShown } from "@/lib/terminal/details"
 import { shortcutNames, type Direction } from "@/lib/terminal/panes"
 import { cn } from "@/lib/utils"
 import type { DragSource } from "@/components/terminal/drag"
 import { MachineMenuContent } from "@/components/terminal/new-terminal"
 import type { Target } from "@/components/terminal/pane-state"
+import { ProgramDot } from "@/components/terminal/program-status"
+import { WithDot } from "@/components/status-dot"
 import { SplitItems } from "@/components/terminal/split-menu"
 import { chipId, panelId } from "@/components/terminal/use-terminals"
 import { Button } from "@/components/button"
@@ -94,7 +96,10 @@ export function TabChip({
   onStep: (to: 1 | -1 | "first" | "last") => void
 }) {
   const steps: Record<string, 1 | -1 | "first" | "last"> = { ArrowRight: 1, ArrowLeft: -1, Home: "first", End: "last" }
-  const name = terminalLabel(terminal, useShown(terminal.id))
+  const shows = useShown(terminal.id)
+  const status = shows?.status
+  const says = status && [statusWords[status.state], status.message].filter(Boolean).join(": ")
+  const name = terminalLabel(terminal, shows)
   const ownName = name !== terminal.name ? terminal.name : undefined
   const tabTitle = showMachine && machine ? `${name} on ${machine.name}` : name
   // An action chosen from the menu decides where focus goes; leaving the menu returns it to the tab.
@@ -125,7 +130,7 @@ export function TabChip({
           aria-selected={selected}
           aria-controls={panelId(panelKey)}
           tabIndex={selected ? 0 : -1}
-          title={ownName ? `${tabTitle} (${ownName})` : tabTitle}
+          title={[ownName ? `${tabTitle} (${ownName})` : tabTitle, says].filter(Boolean).join("\n")}
           onClick={onSelect}
           onKeyDown={(event) => {
             if (event.key === "Delete" && closable) onClose("tab")
@@ -135,7 +140,15 @@ export function TabChip({
           }}
           className="flex h-full min-w-0 flex-1 items-center gap-1.5 rounded-md px-2.5 text-left outline-none focus-visible:ring-2 focus-visible:ring-ring/30 focus-visible:ring-inset"
         >
-          <span className="truncate">{name}</span>
+          {/* The name has the room first: a word that does not fit beside it falls on the next line, which is cut off. */}
+          <span className="flex h-[1lh] min-w-0 flex-wrap items-baseline gap-x-1.5 overflow-hidden">
+            <WithDot capitals dot={status && <ProgramDot status={status} />} className="max-w-full">
+              <span className="truncate">{name}</span>
+            </WithDot>
+            {status && (
+              <span className="shrink-0 text-xs text-muted-foreground max-md:sr-only">{statusWords[status.state]}</span>
+            )}
+          </span>
           {showMachine && machine && (
             <span className="min-w-0 flex-1 truncate text-xs text-muted-foreground">{machine.name}</span>
           )}

@@ -460,6 +460,8 @@ func (c *Core) endSession(only *session, revoke bool) (revokeErr, err error) {
 			cancel()
 		}
 	}
+	c.told.Store(nil)
+	c.emit("terminal.attention", map[string]any{"terminals": []map[string]any{}}) // the account's notices go with it
 	c.mu.Lock()
 	c.receiveFailure = "" // after the receiver stopped: it named this account's machines
 	c.mu.Unlock()

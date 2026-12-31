@@ -80,6 +80,10 @@ class ChannelCore implements Core {
   Future<void> setErrorReports(bool on) => _call('reporting.set', {'on': on});
 
   @override
+  Future<void> setTerminalNotices(bool on) =>
+      _call('terminal.notices', {'on': on});
+
+  @override
   Future<void> reportError({
     required String type,
     String? file,

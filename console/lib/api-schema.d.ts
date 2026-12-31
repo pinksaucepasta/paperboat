@@ -14357,6 +14357,11 @@ export interface components {
                 generation: number;
                 /** @description Somebody is attached. Who it is stays on the machine. */
                 in_use: boolean;
+                /**
+                 * @description The terminal's owner is to be told on their phone that a program needs them, or that its long work is over. Left out, neither. What the program says stays on the machine.
+                 * @enum {unknown}
+                 */
+                attention?: "needs_you" | "done";
             }[];
         };
         /** @description Join-only metadata; it cannot be mixed with presence, diagnostics, availability, relay, update, lazy-runtime, machine-capability, or ENV observations. */
@@ -27173,6 +27178,8 @@ export interface operations {
                     app_version?: string;
                     /** @description Where the server wakes this app when files wait and it is closed: the Web Push address Google Play services gave the app for push_public_key (GET /v1/client-configuration). It starts with https://fcm.googleapis.com/fcm/send/. Left out, the one reported before stays. */
                     push_address?: string;
+                    /** @description Whether the server wakes this phone when a terminal needs its person or finishes long work. Left out, it stays; true at first. */
+                    terminal_notices?: boolean;
                     /** @description The app's goodbye, sent alone: it left the screen with its VPN off. The machine reads offline a few seconds later unless its account events wait comes back. */
                     offline?: boolean;
                 };
@@ -27208,6 +27215,19 @@ export interface operations {
                 content: {
                     "application/json": {
                         data: {
+                            /** @description The person's own terminals that need them or finished long work, newest first; none when the phone wants no terminal notices. The phone asks their machines for the words. */
+                            terminals: {
+                                /** @description The terminal's workspace: personal or a team. */
+                                workspace: string;
+                                id: string;
+                                name: string;
+                                machine_id: string;
+                                machine_name: string;
+                                /** @enum {unknown} */
+                                state: "needs_you" | "done";
+                                /** Format: date-time */
+                                since: string;
+                            }[];
                             /** @description The server wakes closed apps but has no address for this one: the app registers with the push service again, as a new address. */
                             push_address_missing?: boolean;
                             deliveries: {

@@ -457,6 +457,10 @@ class FakeCore implements Core {
   }
 
   @override
+  Future<void> setTerminalNotices(bool on) async =>
+      calls.add('terminal.notices $on');
+
+  @override
   Future<void> reportError({
     required String type,
     String? file,

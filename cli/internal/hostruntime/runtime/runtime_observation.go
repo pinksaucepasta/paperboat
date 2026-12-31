@@ -767,6 +767,8 @@ type terminalStateObservation struct {
 	State      session.State `json:"state"`
 	Generation uint64        `json:"generation"` // the server ends a share whose process restarted
 	InUse      bool          `json:"in_use"`     // somebody is attached; lists put those first
+	// Attention is "needs_you" or "done" while the owner is to be told so on their phone; the words stay here.
+	Attention string `json:"attention,omitempty"`
 }
 
 const (
@@ -796,7 +798,7 @@ func (s *runtimeObservationSender) terminalStates() (out []terminalStateObservat
 		if snapshot.State == session.Deleted {
 			continue // still being deleted: the server reads "deleted" as done
 		}
-		out = append(out, terminalStateObservation{ID: snapshot.ID, State: snapshot.State, Generation: snapshot.Generation, InUse: len(snapshot.Participants) > 0})
+		out = append(out, terminalStateObservation{ID: snapshot.ID, State: snapshot.State, Generation: snapshot.Generation, InUse: len(snapshot.Participants) > 0, Attention: snapshot.Notice})
 		listed[snapshot.ID] = snapshot.State
 	}
 	for _, id := range deleted {

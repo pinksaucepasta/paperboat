@@ -158,6 +158,10 @@ object CoreHolder {
         override fun fit() {
             runCatching { core?.terminalFit(handle) }
         }
+
+        override fun visible(on: Boolean) {
+            runCatching { core?.terminalVisible(handle, on) }
+        }
     }
 
     /** The name the console shows for this device: the user's device name, else the model. */

@@ -22,15 +22,23 @@ export const machineTicket = (machine_id) => ({
 /** `inbox`: the files each machine lists (`{ id, name, size, received_at }`), by machine id. A file reads as `content[id]`, else as zeros.
  *  A folder has `folder: true` and `children`, its own entries in the order listed, and `left_out: true` when it holds links. Every
  *  entry at any depth has its own id, which every call takes. A folder reads as `<name>.zip`. A send to another machine arrives at once.
- *  `terminals`: what each machine says about its terminals, by machine id and terminal id, after `delay` ms;
+ *  `terminals`: what each machine says about its terminals, by machine id and terminal id, after `delay` ms; the page of
+ *  one of them connects to an empty screen;
  *  `sends`: the files (`{ basename, size, sha256 }`) of sends to the account's machines, by request id. */
-export const stubMachines = (context, answers) =>
-  context.route("**/terminal/browser-terminal-worker.js*", (route) =>
+export async function stubMachines(context, answers) {
+  await context.route("**/terminal/browser-terminal-worker.js*", (route) =>
     route.fulfill({
       contentType: "text/javascript",
       body: `(${worker})(${JSON.stringify(answers)}, ${JSON.stringify(root)})`,
     }),
   )
+  await context.route("**/api/v1/terminal-sessions/*/browser-ticket", (route) => {
+    const id = new URL(route.request().url()).pathname.split("/").at(-2)
+    const machine = Object.keys(answers.terminals ?? {}).find((one) => answers.terminals[one][id])
+    if (!machine) return route.fallback()
+    return route.fulfill({ json: { data: { ...machineTicket(machine), role: "owner" } } })
+  })
+}
 
 // Runs in the page's worker: only its arguments are in scope.
 function worker({ inbox = {}, content = {}, terminals = {}, sends = {}, delay = 0 }, root) {
@@ -59,12 +67,33 @@ function worker({ inbox = {}, content = {}, terminals = {}, sends = {}, delay = 
     connect: ([, config], callbackID) => {
       const connection_id = `connection_${++last}`
       machines.set(connection_id, config.machine_id)
+      const session_id = config.terminal_session_id
+      const shown = terminals[config.machine_id]?.[session_id]
+      const opened = shown
+        ? [
+            {
+              type: "attached",
+              connection_id,
+              role: "owner",
+              columns: 80,
+              rows: 24,
+              screen: new Uint8Array(),
+              screen_sequence: "1",
+            },
+            {
+              type: "event",
+              connection_id,
+              capability: "terminal.v1",
+              payload: { event: "participants", session_id, ...shown, program_status: shown.status },
+            },
+          ]
+        : []
       setTimeout(
         () =>
           self.postMessage({
             type: "events",
             callbackID,
-            batch: { id: 1, events: [{ type: "state", connection_id, state: "connected" }] },
+            batch: { id: 1, events: [{ type: "state", connection_id, state: "connected" }, ...opened] },
           }),
         5,
       )

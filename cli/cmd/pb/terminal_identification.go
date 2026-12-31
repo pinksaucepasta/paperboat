@@ -3,6 +3,7 @@ package main
 import (
 	"github.com/pinksaucepasta/paperboat/cli/internal/api"
 	"github.com/pinksaucepasta/paperboat/shared/selector"
+	"github.com/pinksaucepasta/paperboat/shared/terminaldetails"
 	"strings"
 )
 
@@ -14,6 +15,15 @@ func sessionActivityLabel(session api.TerminalSession) string {
 		return process
 	}
 	return "—"
+}
+
+// sessionStatusLabel is what the program says about its work, in the console's words.
+func sessionStatusLabel(status *terminaldetails.Status) string {
+	if status == nil {
+		return "-"
+	}
+	return map[string]string{terminaldetails.StatusWorking: "working", terminaldetails.StatusNeedsYou: "needs you",
+		terminaldetails.StatusDone: "done", terminaldetails.StatusFailed: "failed"}[status.State]
 }
 
 func sessionDirectoryLabel(session api.TerminalSession) string {

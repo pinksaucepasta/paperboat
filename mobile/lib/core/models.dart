@@ -409,6 +409,7 @@ class TerminalRow {
     this.folder = '',
     this.title,
     this.running,
+    this.status,
     this.lastActiveAt,
     this.shared = false,
   });
@@ -423,6 +424,7 @@ class TerminalRow {
     folder: asText(j['folder']) ?? '',
     title: asText(j['title']),
     running: asText(j['running']),
+    status: ProgramStatus.fromJson(j['status']),
     lastActiveAt: DateTime.tryParse(asText(j['lastActiveAt']) ?? ''),
     shared: j['shared'] == true,
   );
@@ -442,6 +444,7 @@ class TerminalRow {
     folder: d.folder.isEmpty ? folder : d.folder,
     title: d.title.isEmpty ? null : d.title,
     running: d.running.isEmpty ? null : d.running,
+    status: d.status,
     lastActiveAt: lastActiveAt,
     shared: shared,
   );
@@ -461,6 +464,9 @@ class TerminalRow {
 
   /// The program in the foreground, when the machine says.
   final String? running;
+
+  /// What its program says about its work; null when it says nothing.
+  final ProgramStatus? status;
   final DateTime? lastActiveAt;
 
   /// Someone else's terminal, shared with this account.
@@ -499,6 +505,41 @@ String terminalLabel(
   return folder.isEmpty ? shows.running : '${shows.running} · $folder';
 }
 
+/// What a terminal's program says about its own work, in the console's words (console/lib/terminal/details.ts).
+enum ProgramState {
+  working('Working'),
+  needsYou('Needs you'),
+  done('Done'),
+  failed('Failed');
+
+  const ProgramState(this.word);
+  final String word;
+}
+
+@immutable
+class ProgramStatus {
+  const ProgramStatus(this.state, [this.message = '']);
+
+  static ProgramStatus? fromJson(Object? j) {
+    if (j is! Map) return null;
+    final state = switch (j['state']) {
+      'working' => ProgramState.working,
+      'needs_you' => ProgramState.needsYou,
+      'done' => ProgramState.done,
+      'failed' => ProgramState.failed,
+      _ => null,
+    };
+    return state == null
+        ? null
+        : ProgramStatus(state, asText(j['message']) ?? '');
+  }
+
+  final ProgramState state;
+
+  /// The program's own words, or ''.
+  final String message;
+}
+
 /// What a terminal shows, as its machine says over the encrypted stream (`terminals.details`).
 @immutable
 class TerminalDetails {
@@ -506,6 +547,7 @@ class TerminalDetails {
     this.title = '',
     this.folder = '',
     this.running = '',
+    this.status,
     this.attached,
   });
 
@@ -513,12 +555,14 @@ class TerminalDetails {
     title: asText(j['title']) ?? '',
     folder: asText(j['folder']) ?? '',
     running: asText(j['running']) ?? '',
+    status: ProgramStatus.fromJson(j['status']),
     attached: j['attached'] is num ? asInt(j['attached']) : null,
   );
 
   final String title;
   final String folder;
   final String running;
+  final ProgramStatus? status;
 
   /// How many are attached; null when this account may not know.
   final int? attached;

@@ -7,6 +7,7 @@ import 'package:paperboat/core/models.dart';
 import 'package:paperboat/state/app_models.dart';
 import 'package:paperboat/ui/terminal/extra_keys.dart';
 import 'package:paperboat/ui/terminal/terminal_overlay.dart';
+import 'package:paperboat/widgets/status_dot.dart';
 
 import 'fake_core.dart';
 import 'harness.dart';
@@ -104,7 +105,12 @@ void main() {
     tester,
   ) async {
     final core = coreOf(await openTerminal(tester));
-    expect(tester.getSize(find.text('shell 1')).width, 140);
+    double width(String label) => tester
+        .getSize(
+          find.ancestor(of: find.text(label), matching: find.byType(DotName)),
+        )
+        .width;
+    expect(width('shell 1'), 180);
     void shows(String title) => core.emit(
       TerminalDetailsEvent(
         'h1',
@@ -117,8 +123,7 @@ void main() {
     ]) {
       shows(title);
       await settle(tester);
-      final text = find.text(label ?? title);
-      expect(tester.getSize(text).width, 140);
+      expect(width(label ?? title), 180);
     }
   });
 
