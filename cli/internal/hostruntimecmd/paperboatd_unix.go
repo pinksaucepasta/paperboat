@@ -171,7 +171,7 @@ func accountRecord(name string, current statedir.Install) (statedir.Install, err
 }
 
 // childSysProcAttr is the full identity drop for a child: uid, gid and the account's supplementary groups (Go calls
-// setgroups because NoSetGroups is false; macOS keeps the first 16, see statedir.CredentialGroups), in a new session. A paperboatd that is not root runs the
+// setgroups because NoSetGroups is false; macOS keeps the first 16; statedir.StartAs is for an account with more), in a new session. A paperboatd that is not root runs the
 // child as itself: it may not call setgroups, and the child already is its own account.
 func childSysProcAttr(account childAccount, root bool) *syscall.SysProcAttr {
 	attr := &syscall.SysProcAttr{Setsid: true}
@@ -210,6 +210,10 @@ func (p *unixPlatform) command(ctx context.Context, record statedir.Install, ext
 	command.Dir = account.Home
 	command.Stdout, command.Stderr = p.stdout, p.stderr
 	command.SysProcAttr = childSysProcAttr(account, p.root)
+	if startAs := statedir.StartAs(account.UID, account.GID, account.Name, account.Groups); p.root && startAs != "" {
+		command.SysProcAttr.Credential = nil // the child leaves root itself, first thing in main
+		command.Env = append(command.Env, startAs)
+	}
 	// Cancelling ctx ends the child's whole process group (Setsid makes it the leader), helpers included, and Wait
 	// gives up on output pipes a leftover process still holds.
 	command.Cancel = func() error { return syscall.Kill(-command.Process.Pid, syscall.SIGKILL) }
