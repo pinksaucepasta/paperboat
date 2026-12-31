@@ -131,6 +131,9 @@ func (s *managedSession) snapshotLocked() Snapshot {
 		return snapshot.Participants[i].AttachmentID < snapshot.Participants[j].AttachmentID
 	})
 	snapshot.Status, snapshot.Notice = s.statusLocked(snapshot.Participants, time.Now())
+	if state != Running { // over: nobody is called to it
+		snapshot.Notice = ""
+	}
 	if s.exit != nil {
 		exit := *s.exit
 		snapshot.Exit = &exit

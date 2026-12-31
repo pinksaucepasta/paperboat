@@ -32,6 +32,7 @@ sealed class CoreEvent {
         machineId: asText(j['machineId']) ?? '',
         sessionId: asText(j['id']) ?? '',
         name: asText(j['name']) ?? '',
+        workspace: asText(j['workspace']) ?? '',
       ),
       'server' => ServerLinkEvent(asText(j['address']) ?? ''),
       'session' => SessionEvent(asText(j['message']) ?? ''),
@@ -123,11 +124,15 @@ final class OpenTerminalEvent extends CoreEvent {
     required this.machineId,
     required this.sessionId,
     required this.name,
+    required this.workspace,
   });
 
   final String machineId;
   final String sessionId;
   final String name;
+
+  /// The terminal's own: `personal` or a team.
+  final String workspace;
 }
 
 /// A file notification was tapped: show the Files page.

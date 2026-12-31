@@ -40227,9 +40227,14 @@
                               "machine_id",
                               "machine_name",
                               "state",
-                              "since"
+                              "since",
+                              "workspace"
                             ],
                             "properties": {
+                              "workspace": {
+                                "type": "string",
+                                "description": "The terminal's workspace: personal or a team."
+                              },
                               "id": {
                                 "type": "string"
                               },

@@ -43,14 +43,21 @@ func (c *windowConn) Show(visible bool) error { c.said = append(c.said, visible)
 
 // A machine that does not answer leaves the notice without words; the same terminals are told once.
 func TestTerminalsThatNeedThePersonAreToldOncePerChange(t *testing.T) {
-	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) { w.WriteHeader(http.StatusServiceUnavailable) }))
+	asked := make(chan string, 4)
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		select {
+		case asked <- r.URL.Query().Get("workspace"):
+		default:
+		}
+		w.WriteHeader(http.StatusServiceUnavailable)
+	}))
 	defer server.Close()
 	c, p := sendCore(t)
 	s := &session{}
 	client := api.New(server.URL, config.Credential{AccessToken: "token", TokenType: "Bearer"}, server.Client())
 	ctx, cancel := context.WithTimeout(t.Context(), 5*time.Second)
 	defer cancel()
-	waiting := []api.AppTerminal{{ID: "t1", Name: "api", MachineID: "m1", MachineName: "nas", State: "needs_you", Since: time.UnixMilli(5)}}
+	waiting := []api.AppTerminal{{ID: "t1", Name: "api", MachineID: "m1", MachineName: "nas", State: "needs_you", Since: time.UnixMilli(5), Workspace: "acme"}}
 	c.tellTerminals(ctx, s, client, waiting)
 	c.tellTerminals(ctx, s, client, waiting)
 	event := nextEvent(t, p)
@@ -58,8 +65,11 @@ func TestTerminalsThatNeedThePersonAreToldOncePerChange(t *testing.T) {
 	if event["type"] != "terminal.attention" || len(rows) != 1 || len(p.events) != 0 {
 		t.Fatalf("told %v, %d more", event, len(p.events))
 	}
-	if row := rows[0].(map[string]any); row["id"] != "t1" || row["machine"] != "nas" || row["program"] != nil {
+	if row := rows[0].(map[string]any); row["id"] != "t1" || row["machine"] != "nas" || row["program"] != nil || row["workspace"] != "acme" {
 		t.Fatalf("row %v", row)
+	}
+	if workspace := <-asked; workspace != "acme" { // whatever the app shows
+		t.Fatalf("asked for the words in workspace %q", workspace)
 	}
 	c.tellTerminals(ctx, s, client, nil)
 	if event := nextEvent(t, p); len(event["terminals"].([]any)) != 0 {

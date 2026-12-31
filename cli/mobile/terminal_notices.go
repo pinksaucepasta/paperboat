@@ -19,24 +19,29 @@ import (
 func (c *Core) tellTerminals(ctx context.Context, s *session, client *api.Client, terminals []api.AppTerminal) {
 	var key strings.Builder
 	key.WriteString(s.profile.MachineID)
-	ids := make([]string, 0, len(terminals))
+	ids := map[string][]string{} // by workspace: a terminal's details are read in its own
 	for _, t := range terminals {
 		fmt.Fprintf(&key, "\n%s %d", t.ID, t.Since.UnixNano())
-		ids = append(ids, t.ID)
+		ids[t.Workspace] = append(ids[t.Workspace], t.ID)
 	}
 	now := key.String()
 	if before := c.told.Swap(&now); before != nil && *before == now {
 		return
 	}
-	var details map[string]terminaldetails.Session
-	if len(ids) > 0 {
-		if grants, err := client.TerminalDetailGrants(ctx, ids); err == nil {
-			details = tunnel.ReadTerminalDetails(ctx, s.tunnel, grants)
+	var grants []terminaldetails.Grant
+	for workspace, ids := range ids {
+		if in, err := client.ForWorkspace(workspace); err == nil {
+			some, _ := in.TerminalDetailGrants(ctx, ids)
+			grants = append(grants, some...)
 		}
+	}
+	var details map[string]terminaldetails.Session
+	if len(grants) > 0 {
+		details = tunnel.ReadTerminalDetails(ctx, s.tunnel, grants)
 	}
 	rows := make([]map[string]any, 0, len(terminals))
 	for _, t := range terminals {
-		row := map[string]any{"id": t.ID, "since": t.Since.UnixMilli(), "machineId": t.MachineID, "machine": t.MachineName, "name": t.Name, "state": t.State}
+		row := map[string]any{"id": t.ID, "since": t.Since.UnixMilli(), "machineId": t.MachineID, "machine": t.MachineName, "name": t.Name, "state": t.State, "workspace": t.Workspace}
 		if status := details[t.ID].Status; status != nil {
 			row["program"], row["message"] = programName(status.App), status.Message
 			if t.State == terminaldetails.StatusDone && status.State == terminaldetails.StatusFailed {
@@ -73,7 +78,10 @@ func (c *Core) terminalNotices(a arguments) (any, error) {
 	c.mu.Unlock()
 	if s != nil { // else signing in reports it
 		go c.untilDone(func(ctx context.Context) error {
-			if c.device.Load() != &reported { // a newer choice
+			c.mu.Lock()
+			over := c.session != s
+			c.mu.Unlock()
+			if over || c.device.Load() != &reported { // signed out, or a newer choice
 				return nil
 			}
 			return c.reportDevice(ctx, s, reported)

@@ -6,6 +6,7 @@ import (
 	"context"
 	"os"
 	"path/filepath"
+	"runtime"
 	"strings"
 	"testing"
 	"time"
@@ -93,4 +94,48 @@ func TestStatusEndsWithItsProgramAndIsSeenByTheOwnerOnly(t *testing.T) {
 		t.Fatal(err)
 	}
 	await("")
+}
+
+// A program that asks and reads nothing: a window's answer to its next question still goes after the host's, and however
+// much it prints meanwhile, one goroutine waits for it.
+func TestTheHostsAnswerGoesBeforeAWindows(t *testing.T) {
+	manager, root, shell := realManager(t)
+	created, err := manager.Create(context.Background(), CreateRequest{Name: "waits", Command: shellCommand(shell, root, "stty raw -echo; echo ready; exec sleep 60")})
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer manager.Close(context.Background(), created.ID)
+	session, err := manager.get(created.ID)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := manager.AttachParticipant(created.ID, Participant{AttachmentID: "att_a", AccountID: "acc", ClientID: "cli", Role: "owner", ConnectedAt: time.Now()}, 0); err != nil {
+		t.Fatal(err)
+	}
+	session.inputMu.Lock() // as while the program reads nothing
+	before := runtime.NumGoroutine()
+	for range 200 {
+		session.reply(statusAnswer)
+	}
+	if more := runtime.NumGoroutine() - before; more > 5 {
+		t.Errorf("%d goroutines wait to answer", more)
+	}
+	sent := make(chan error, 1)
+	go func() { sent <- manager.WriteStream(created.ID, "att_a", created.Generation, []byte("\x1b[?1;2c")) }()
+	time.Sleep(50 * time.Millisecond)
+	session.questions.mu.Lock()
+	waiting := session.questions.written
+	session.questions.mu.Unlock()
+	if waiting == nil || len(sent) != 0 {
+		t.Fatal("the window's answer did not wait")
+	}
+	session.inputMu.Unlock()
+	if err := <-sent; err != nil {
+		t.Fatal(err)
+	}
+	select {
+	case <-waiting:
+	default:
+		t.Fatal("the window's answer went first")
+	}
 }

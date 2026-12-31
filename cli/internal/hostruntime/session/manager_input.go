@@ -24,6 +24,10 @@ func (m *Manager) WriteContext(ctx context.Context, sessionID string, key InputK
 	// every PTY chunk: under a flood (yes) a keystroke or Ctrl-C would never get it. The live
 	// process is published atomically and cleared before Closing, so a running generation is all
 	// input needs; the journal and fanout have their own locks.
+	byPerson := typed(data)
+	if !byPerson {
+		session.questions.afterReply(ctx)
+	}
 	if err := pty.LockInput(ctx, &session.inputMu); err != nil {
 		return InputDecision{}, err
 	}
@@ -51,7 +55,6 @@ func (m *Manager) WriteContext(ctx context.Context, sessionID string, key InputK
 	if attachmentState, _, err := session.fanout.Status(key.AttachmentID); err != nil || attachmentState != Attached {
 		return InputDecision{}, ErrInvalidInput
 	}
-	byPerson := typed(data)
 	if byPerson {
 		m.noteWindowActivity(session, key.AttachmentID)
 	}
@@ -198,6 +201,10 @@ func (m *Manager) WriteStreamContext(ctx context.Context, sessionID, attachmentI
 	if err != nil {
 		return err
 	}
+	byPerson := typed(data)
+	if !byPerson {
+		session.questions.afterReply(ctx)
+	}
 	if err := pty.LockInput(ctx, &session.inputMu); err != nil {
 		return err
 	}
@@ -210,7 +217,6 @@ func (m *Manager) WriteStreamContext(ctx context.Context, sessionID, attachmentI
 	if !session.fanout.IsAttached(attachmentID) {
 		return ErrInvalidInput
 	}
-	byPerson := typed(data)
 	if byPerson {
 		m.noteWindowActivity(session, attachmentID)
 	}
@@ -269,10 +275,11 @@ func (m *Manager) ShowParticipant(sessionID, attachmentID, accountID, clientID s
 	if p.Role != "owner" {
 		return nil
 	}
-	session.snapshotLocked() // what this window showed until now is seen
 	if session.visible == nil {
 		session.visible = map[string]bool{}
 	}
+	session.visible[attachmentID] = visible || session.visible[attachmentID]
+	session.snapshotLocked() // what this window shows, or showed until now, is seen
 	session.visible[attachmentID] = visible
 	return nil
 }

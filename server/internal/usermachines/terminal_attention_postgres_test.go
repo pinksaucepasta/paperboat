@@ -35,9 +35,10 @@ func TestTerminalThatNeedsItsOwnerWakesTheirPhonePostgres(t *testing.T) {
 		}
 	}
 	device(PhoneDevice{PushAddress: "https://fcm.googleapis.com/fcm/send/attention"})
+	state := "running"
 	report := func(attention string, wakes bool) {
 		t.Helper()
-		if _, err := f.service.RecordTerminalStates(f.ctx, "env_"+f.suffix, f.machine, []TerminalStateObservation{{ID: terminal, State: "running", Attention: attention}}); err != nil {
+		if _, err := f.service.RecordTerminalStates(f.ctx, "env_"+f.suffix, f.machine, []TerminalStateObservation{{ID: terminal, State: state, Attention: attention}}); err != nil {
 			t.Fatal(err)
 		}
 		select {
@@ -60,7 +61,7 @@ func TestTerminalThatNeedsItsOwnerWakesTheirPhonePostgres(t *testing.T) {
 		if want == "" && len(got) == 0 {
 			return
 		}
-		if len(got) != 1 || got[0].ID != terminal || got[0].State != want || got[0].MachineID != f.machine || got[0].Since.IsZero() {
+		if len(got) != 1 || got[0].ID != terminal || got[0].State != want || got[0].MachineID != f.machine || got[0].Since.IsZero() || got[0].Workspace != "personal" {
 			t.Fatalf("told %+v, want %q", got, want)
 		}
 	}
@@ -75,6 +76,15 @@ func TestTerminalThatNeedsItsOwnerWakesTheirPhonePostgres(t *testing.T) {
 	report("", false)          // seen
 	told("")
 	report("needs_you", false) // too soon after the last, whatever the machine says
+	told("")
+	later()
+	report("needs_you", true) // held back, not lost
+	told("needs_you")
+	later()
+	report("done", true)
+	report("needs_you", false)
+	later()
+	report("needs_you", true)
 	report("", false)
 	later()
 	report("done", true)
@@ -89,6 +99,12 @@ func TestTerminalThatNeedsItsOwnerWakesTheirPhonePostgres(t *testing.T) {
 	report("needs_you", false)
 	device(PhoneDevice{TerminalNotices: &on})
 	told("needs_you")
+
+	report("", false)
+	later()
+	state = "exited"
+	report("done", false)
+	told("")
 
 	if _, err := f.service.RecordTerminalStates(f.ctx, "env_"+f.suffix, f.machine, []TerminalStateObservation{{ID: terminal, State: "running", Attention: "Claude: run it?"}}); err == nil {
 		t.Fatal("the server took a program's words")

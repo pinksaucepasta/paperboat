@@ -10,6 +10,7 @@ import org.junit.Assert.assertNull
 import org.junit.Before
 import org.junit.Test
 import org.junit.runner.RunWith
+import org.robolectric.Robolectric
 import org.robolectric.RobolectricTestRunner
 import org.robolectric.RuntimeEnvironment
 import org.robolectric.Shadows.shadowOf
@@ -28,7 +29,7 @@ class TerminalNoticesTest {
     Notices.onEvent(context, JSONObject("""{"type":"terminal.attention","terminals":[${terminals.joinToString()}]}"""))
 
   private fun terminal(state: String, since: Int, words: String = "") =
-    """{"id":"t1","since":$since,"machineId":"m1","machine":"nas","name":"api","state":"$state"$words}"""
+    """{"id":"t1","since":$since,"machineId":"m1","machine":"nas","name":"api","workspace":"acme","state":"$state"$words}"""
 
   private fun shown(): Notification? = shadowOf(manager).getNotification("attention:t1", 0)
   private fun Notification.says(key: String) = extras.getCharSequence(key).toString()
@@ -51,5 +52,17 @@ class TerminalNoticesTest {
     assertEquals("A terminal is done", shown()!!.says(Notification.EXTRA_TITLE))
     tell()
     assertNull("seen elsewhere", shown())
+  }
+
+  @Test
+  fun aTapWhileTheAppIsNotUpWaitsForIt() {
+    tell(terminal("needs_you", 1))
+    Robolectric.buildActivity(AttentionOpenActivity::class.java, shadowOf(shown()!!.contentIntent).savedIntent).create()
+    val opened = mutableListOf<Map<String, String>>()
+    AttentionOpenActivity.opener = { opened += it }
+    AttentionOpenActivity.opener = null
+    AttentionOpenActivity.opener = { opened += it }
+    AttentionOpenActivity.opener = null
+    assertEquals(listOf(mapOf("machineId" to "m1", "id" to "t1", "name" to "api", "workspace" to "acme")), opened)
   }
 }

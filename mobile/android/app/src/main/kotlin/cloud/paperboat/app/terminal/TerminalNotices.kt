@@ -87,7 +87,7 @@ class AttentionOpenActivity : Activity() {
 
   /** Main thread only. */
   companion object {
-    private val KEYS = listOf("machineId", "id", "name")
+    private val KEYS = listOf("machineId", "id", "name", "workspace")
     private var wanted: Map<String, String>? = null
 
     /** The running app's way to show a terminal; null while it is not up. */

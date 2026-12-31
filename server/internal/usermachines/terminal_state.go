@@ -69,8 +69,14 @@ func (s *Service) RecordTerminalStates(ctx context.Context, environment, machine
 			return nil, ErrTerminalStatesInvalid
 		}
 		ids, states, generations = append(ids, o.ID), append(states, o.State), append(generations, int64(o.Generation))
+		if o.State != "running" {
+			o.Attention = "" // over: nobody is called to it
+		}
 		inUse, attention = append(inUse, o.InUse), append(attention, o.Attention)
 	}
+	// News too soon after the last is held back: it is stored, and wakes, with the first report after the gap.
+	news := `o.attention NOT IN ('',s.attention)`
+	free := `coalesce(s.attention_at<now()-interval '` + attentionGap + `',true)`
 	closedReason := strings.ReplaceAll(terminalSnapshotClosedReasonSQL, "$2", "o.state")
 	rows, err := s.db.Pool().Query(ctx, `WITH settled AS (UPDATE user_machine_terminal_session_operations op SET state='applied',completed_at=now(),updated_at=now(),last_error=NULL
  WHERE op.user_machine_id=$2 AND op.state='pending'
@@ -88,7 +94,7 @@ func (s *Service) RecordTerminalStates(ctx context.Context, environment, machine
  UPDATE user_machine_terminal_sessions s SET runtime_state=o.state,
  closed_at=CASE WHEN o.state IN ('closed','exited','deleted') THEN coalesce(s.closed_at,now()) ELSE NULL END,
  closed_reason=`+closedReason+`,runtime_generation=nullif(o.generation,0),last_runtime_sync_at=now(),updated_at=now(),in_use=o.in_use,
- attention=o.attention,attention_at=CASE WHEN o.attention NOT IN ('',s.attention) AND coalesce(s.attention_at<now()-interval '`+attentionGap+`',true) THEN now() ELSE s.attention_at END
+ attention=CASE WHEN `+news+` AND NOT `+free+` THEN '' ELSE o.attention END,attention_at=CASE WHEN `+news+` AND `+free+` THEN now() ELSE s.attention_at END
  FROM unnest($3::text[],$4::text[],$5::bigint[],$6::boolean[],$7::text[]) AS o(id,state,generation,in_use,attention)
  WHERE s.id=o.id AND s.user_machine_id=$2 AND s.deleted_at IS NULL
  AND EXISTS(SELECT 1 FROM user_machines m WHERE m.id=$2 AND m.environment_id=$1 AND m.deleted_at IS NULL)

@@ -182,6 +182,7 @@ type AppTerminal struct {
 	MachineName string    `json:"machine_name"`
 	State       string    `json:"state"`
 	Since       time.Time `json:"since"`
+	Workspace   string    `json:"workspace"`
 }
 
 // AppWaiting is what waits for the calling app.

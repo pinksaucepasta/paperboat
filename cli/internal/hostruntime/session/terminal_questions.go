@@ -37,22 +37,64 @@ type terminalQuestions struct {
 	// ready are the host's answers to what it answers alone, at once and before all else: a program that asks for the
 	// status protocol takes any other answer first as a no.
 	ready   string
-	writing sync.Mutex // held from taking answers to having written them, so they keep their order
+	written chan struct{} // closed once ready is with the program; nil while there is nothing to write
+	writing sync.Mutex    // held from taking answers to having written them, so they keep their order
 }
 
-// reply has the host answer now, instead of any window.
-func (q *terminalQuestions) reply(answers string) {
+// reply has the host answer now, instead of any window. It never blocks: capture calls it with the session locked.
+func (s *managedSession) reply(answers string) {
+	q := &s.questions
 	q.mu.Lock()
 	defer q.mu.Unlock()
-	if len(q.ready) < maxStatusAnswers*len(statusAnswer) { // a program that reads none of them gets no more
-		q.ready += answers
+	if answers == "" || len(q.ready) >= maxStatusAnswers*len(statusAnswer) { // a program that reads none of them gets no more
+		return
+	}
+	q.ready += answers
+	if q.written == nil { // else the goroutine of the last one writes this too
+		q.written = make(chan struct{})
+		go s.writeReady()
+	}
+}
+
+func (s *managedSession) writeReady() {
+	defer safego.Report()
+	q := &s.questions
+	for {
+		if live := s.liveProcess.Load(); live != nil {
+			s.answerDue(live.process)
+		}
+		q.mu.Lock()
+		if q.ready == "" || s.liveProcess.Load() == nil {
+			q.ready = ""
+			close(q.written)
+			q.written = nil
+			q.mu.Unlock()
+			return
+		}
+		q.mu.Unlock()
+	}
+}
+
+// afterReply waits, a moment at most, until what the host answers alone is written: a window's own answer goes after it.
+func (q *terminalQuestions) afterReply(ctx context.Context) {
+	q.mu.Lock()
+	written := q.written
+	q.mu.Unlock()
+	if written == nil {
+		return
+	}
+	ctx, cancel := context.WithTimeout(ctx, answerWait)
+	defer cancel()
+	select {
+	case <-written:
+	case <-ctx.Done():
 	}
 }
 
 // watch notes every question the screen reads in the program's output, with the screen's own answer to it.
 func (q *terminalQuestions) watch(screen *xterm.Terminal, windows func() int) {
 	q.mu.Lock()
-	q.open = nil
+	q.open, q.ready = nil, "" // the program that asked is gone
 	q.mu.Unlock()
 	ask := func(kind string) {
 		due := time.Now()
@@ -160,12 +202,6 @@ func (q *terminalQuestions) next(now time.Time) (time.Duration, bool) {
 
 // answerInTime has the host answer what no window answers. It never blocks: capture calls it with the session locked.
 func (s *managedSession) answerInTime(process PTYProcess) {
-	s.questions.mu.Lock()
-	ready := s.questions.ready != ""
-	s.questions.mu.Unlock()
-	if ready {
-		go s.answerDue(process)
-	}
 	wait, ok := s.questions.next(time.Now())
 	if !ok {
 		return

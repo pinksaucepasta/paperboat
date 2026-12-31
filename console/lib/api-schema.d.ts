@@ -26189,6 +26189,8 @@ export interface operations {
                         data: {
                             /** @description The person's own terminals that need them or finished long work, newest first; none when the phone wants no terminal notices. The phone asks their machines for the words. */
                             terminals: {
+                                /** @description The terminal's workspace: personal or a team. */
+                                workspace: string;
                                 id: string;
                                 name: string;
                                 machine_id: string;

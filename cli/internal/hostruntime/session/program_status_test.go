@@ -83,6 +83,7 @@ func TestProgramStatusFollowsTheSpec(t *testing.T) {
 		"progress taken back":                {osc("9;4;1;50") + osc("9;4;0;"), ""},
 		"7501 wins over older signals":       {osc("9;x") + working + osc("9;done?") + osc("9;4;2") + osc("777;notify;a;b") + osc("99;;c"), "working||claude-code|"},
 		"older signals after its end":        {working + osc("7501;state=clear") + osc("9;Next?"), "needs_you|||Next?"},
+		"a named clear ends them too":        {osc("9;x") + osc("7501;state=clear:id=a"), ""},
 		"the plain bell says nothing":        {"\x07", ""},
 	} {
 		t.Run(name, func(t *testing.T) {
@@ -159,4 +160,22 @@ func TestNotices(t *testing.T) {
 	step(3*time.Minute+time.Second, "state=idle", false, "")  //
 	step(10*time.Minute, "state=error", false, "")            // it never worked
 	step(11*time.Minute, "state=clear", false, "")            //
+}
+
+func TestOneProgramOfTwoEnds(t *testing.T) {
+	at, group := time.Now(), 1
+	p := programStatus{foreground: func() int { return group }}
+	p.osc("7501", "state=working:id=a", at)
+	group = 2
+	p.osc("7501", "state=working:id=b", at)
+	p.endGroups(func(g int) bool { return g == 1 })
+	p.osc("9", "older", at)
+	if got := describe(&p); got != "working|||" {
+		t.Fatalf("an older signal was read while a program speaks the protocol: %q", got)
+	}
+	p.endGroups(func(int) bool { return true })
+	p.osc("9", "older", at)
+	if got := describe(&p); got != "needs_you|||older" {
+		t.Fatalf("shows %q once both are gone", got)
+	}
 }

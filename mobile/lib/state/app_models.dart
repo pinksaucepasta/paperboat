@@ -357,6 +357,7 @@ class AppModels {
       automaticTheme,
     ); // the next account has its own
     workspace.clear();
+    terminalWanted.value = null;
     vpn.set(VpnState.off);
   }
 

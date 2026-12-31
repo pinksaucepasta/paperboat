@@ -246,6 +246,7 @@ type PhoneTerminal struct {
 	MachineName string    `json:"machine_name"`
 	State       string    `json:"state"` // needs_you or done
 	Since       time.Time `json:"since"`
+	Workspace   string    `json:"workspace"` // the terminal's: personal or a team
 }
 
 // maxPhoneTerminals bounds one answer; the newest are told.
@@ -257,7 +258,7 @@ func (s *Service) PhoneTerminals(ctx context.Context, userID, session string) ([
 	if auth.ScopedToken(ctx).Valid {
 		return nil, ErrNotFound
 	}
-	rows, err := s.db.Pool().Query(ctx, `SELECT t.id,t.name,m.id,m.alias,t.attention,t.attention_at FROM`+signedInPhone+`
+	rows, err := s.db.Pool().Query(ctx, `SELECT t.id,t.name,m.id,m.alias,t.attention,t.attention_at,coalesce(t.owner_team_id,'personal') FROM`+signedInPhone+`
  JOIN user_machine_terminal_sessions t ON t.owner_account=p.user_id JOIN user_machines m ON m.id=t.user_machine_id
  WHERE s.id=$1 AND p.user_id=$2 AND p.terminal_notices AND t.attention<>'' AND t.attention_at IS NOT NULL AND t.deleted_at IS NULL AND t.desired_state='open' AND t.runtime_state='running'
  AND m.deleted_at IS NULL AND m.online AND machine_capability_allowed(p.user_id,m.id,'terminal') ORDER BY t.attention_at DESC,t.id LIMIT $3`, session, userID, maxPhoneTerminals)

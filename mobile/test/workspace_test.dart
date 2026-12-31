@@ -42,6 +42,30 @@ Future<void> choose(WidgetTester tester, String name) async {
 }
 
 void main() {
+  testWidgets('a notice opens its terminal in the workspace it is in', (
+    tester,
+  ) async {
+    final core = coreIn(personal);
+    final models = await pumpApp(tester, core);
+    OpenTerminalEvent wanted(String machine) => OpenTerminalEvent(
+      machineId: machine,
+      sessionId: 'ts_9',
+      name: 'api',
+      workspace: acme.id,
+    );
+    core.emit(wanted(models.machines.machines.first.id));
+    await settle(tester);
+    await settle(tester);
+    expect(core.calls, contains('workspace.set ${acme.id}'));
+    expect(core.calls, contains('terminal.open ts_9'));
+
+    // One whose machine is gone is said, not kept for a later switch.
+    core.emit(wanted('gone'));
+    await settle(tester);
+    expect(find.text('That terminal is no longer available.'), findsOneWidget);
+    expect(models.terminalWanted.value, isNull);
+  });
+
   testWidgets('the drawer header shows the workspace in use', (tester) async {
     await pumpApp(tester, coreIn(acme));
     await tester.tap(find.byTooltip('Open navigation menu'));

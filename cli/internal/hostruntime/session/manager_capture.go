@@ -35,7 +35,7 @@ func (m *Manager) capture(session *managedSession, process PTYProcess) {
 				modes := session.modes.Modes() // as they are where this output starts
 				session.modes.Consume(buffer[:n])
 				session.identification.Consume(buffer[:n])
-				session.questions.reply(session.identification.status.takeAnswers())
+				session.reply(session.identification.status.takeAnswers())
 				event, appendErr := session.history.AppendBuffer(1, buffer[:n])
 				if appendErr == nil {
 					session.archive.append(event.StartSequence, event.Data, session.command.Dimensions, modes)

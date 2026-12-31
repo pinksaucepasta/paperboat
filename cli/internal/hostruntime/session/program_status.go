@@ -70,7 +70,7 @@ type programStatus struct {
 func (p *programStatus) osc(code, value string, now time.Time) {
 	switch code {
 	case "7501":
-		if len(code)+len(value)+4 > maxStatusSequence {
+		if len(code)+len(value)+5 > maxStatusSequence { // with ESC ], the semicolon and the longer end, ESC and a backslash
 			return
 		}
 		if value == "?" {
@@ -125,6 +125,7 @@ func (p *programStatus) report(value string, now time.Time) {
 				delete(p.records, other)
 			}
 		}
+		delete(p.records, olderSignal)
 		return
 	case "idle":
 	case "working":
@@ -315,11 +316,19 @@ func (p *programStatus) lookedAt(looking bool, typedAt time.Time) {
 
 // endGroups drops the records whose process group is gone: the program ended without a word.
 func (p *programStatus) endGroups(ended func(int) bool) {
+	gone, running := false, false
 	for id, record := range p.records {
-		if record.group != 0 && ended(record.group) {
+		switch {
+		case record.group == 0:
+		case ended(record.group):
 			delete(p.records, id)
-			p.speaks = false
+			gone = true
+		case id != olderSignal:
+			running = true
 		}
+	}
+	if gone {
+		p.speaks = running
 	}
 }
 
