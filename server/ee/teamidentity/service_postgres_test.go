@@ -206,7 +206,7 @@ func TestPostgresAddonGatesSAML(t *testing.T) {
 	exec(`INSERT INTO paperboat.teams(team_id,owner_account,generation,display_name,workos_organization_id) VALUES($1,$2,1,'Addon team','org_'||$1)`, team, owner)
 	exec(`INSERT INTO paperboat.team_members(team_id,account_id,membership_generation,role,active) VALUES($1,$2,1,'admin',true)`, team, owner)
 	exec(`INSERT INTO paperboat.billing_workspaces(id,team_id,state,quantity,period_start,period_end) VALUES('team:'||$1,$1,'active',50,now()-interval '1 day',now()+interval '30 days')`, team)
-	s := New(store, &fakeWorkOS{}, config.Default().Business, config.Default().Mail.InvitationLifetimeSeconds, "https://console.example.test/team", &fakeSeats{})
+	s := New(store, &fakeWorkOS{}, config.Default().Business, config.Default().Mail.InvitationLifetimeSeconds, "https://console.example.test/team", &fakeSeats{db: store})
 	expect := func(step, intent string, want error) {
 		t.Helper()
 		if _, err := s.PortalLink(ctx, owner, team, intent); !errors.Is(err, want) {
@@ -267,7 +267,7 @@ func TestPostgresPortalLinkNeverLinksAnotherTeamsOrganization(t *testing.T) {
 	}
 	for _, held := range []string{"org_held_" + x, "org_gone_" + x} {
 		fake := &fakeWorkOS{org: held}
-		s := New(store, fake, config.Default().Business, config.Default().Mail.InvitationLifetimeSeconds, "https://console.example.test/team", &fakeSeats{})
+		s := New(store, fake, config.Default().Business, config.Default().Mail.InvitationLifetimeSeconds, "https://console.example.test/team", &fakeSeats{db: store})
 		if link, err := s.PortalLink(ctx, owner, team, "sso"); !errors.Is(err, ErrOrganizationTaken) || link != "" || fake.links != 0 {
 			t.Fatalf("%s: link=%q links=%d err=%v, want ErrOrganizationTaken", held, link, fake.links, err)
 		}
@@ -277,14 +277,14 @@ func TestPostgresPortalLinkNeverLinksAnotherTeamsOrganization(t *testing.T) {
 	}
 	// A team deleted while the organization was being created is not linked and gets no link.
 	gone := &fakeWorkOS{org: "org_late_" + x, onCreate: func() { exec(`UPDATE paperboat.teams SET deleted_at=now() WHERE team_id=$1`, team) }}
-	s := New(store, gone, config.Default().Business, config.Default().Mail.InvitationLifetimeSeconds, "https://console.example.test/team", &fakeSeats{})
+	s := New(store, gone, config.Default().Business, config.Default().Mail.InvitationLifetimeSeconds, "https://console.example.test/team", &fakeSeats{db: store})
 	if link, err := s.PortalLink(ctx, owner, team, "sso"); !errors.Is(err, ErrNotFound) || link != "" || gone.links != 0 || linked() != "" {
 		t.Fatalf("deleted meanwhile: link=%q links=%d err=%v linked=%q", link, gone.links, err, linked())
 	}
 	exec(`UPDATE paperboat.teams SET deleted_at=NULL WHERE team_id=$1`, team)
 	// A fresh organization still links and opens the portal.
 	fake := &fakeWorkOS{org: "org_fresh_" + x}
-	s = New(store, fake, config.Default().Business, config.Default().Mail.InvitationLifetimeSeconds, "https://console.example.test/team", &fakeSeats{})
+	s = New(store, fake, config.Default().Business, config.Default().Mail.InvitationLifetimeSeconds, "https://console.example.test/team", &fakeSeats{db: store})
 	if link, err := s.PortalLink(ctx, owner, team, "sso"); err != nil || link == "" || linked() != "org_fresh_"+x {
 		t.Fatalf("fresh org: link=%q err=%v linked=%q", link, err, linked())
 	}

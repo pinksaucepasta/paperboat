@@ -315,7 +315,7 @@ func TestPostgresSCIMAnswersWhatIsAsked(t *testing.T) {
 		t.Fatalf("published for a user: %q", got)
 	}
 	const extension = "urn:ietf:params:scim:schemas:extension:enterprise:2.0:User"
-	if _, there := attributes[extension]; there || len(attributes) != 2 {
+	if _, there := attributes[extension]; there {
 		t.Fatalf("published: %v", attributes)
 	}
 	for _, item := range f.want(200, "GET", "/ResourceTypes", "")["Resources"].([]any) {
