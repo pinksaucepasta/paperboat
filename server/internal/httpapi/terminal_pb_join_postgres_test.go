@@ -4,6 +4,7 @@ import (
 	"encoding/json"
 	"net/http"
 	"net/http/httptest"
+	"slices"
 	"strings"
 	"testing"
 
@@ -165,6 +166,59 @@ func TestPBJoinsATerminalSharedByEmailOrCodePostgres(t *testing.T) {
 	want("the old code", http.StatusNotFound, "terminal_code_unavailable")(ask(terminal(coded, "code-join"), pb, join(access.Code)))
 	w.f.exec(t, `UPDATE terminal_code_access SET attempts=$2,attempts_window=now() WHERE terminal_session_id=$1`, coded, usermachines.TerminalCodeAttemptsPerMinute)
 	want("too many codes", http.StatusTooManyRequests, "terminal_code_rate_limited")(ask(terminal(coded, "code-join"), pb, join("WRONG-CODE")))
+}
+
+// pb finds what is shared by email in the list that names no workspace.
+func TestTheInvitedPersonsPBListsTheTerminalPostgres(t *testing.T) {
+	w := newCredentialWorld(t)
+	router := w.f.handler.(authTestOriginHandler).next
+	id := uuid.NewString()
+	owner, machine, mailed, other, mine := "owner_"+id, "host_"+id, "mailed_"+id, "other_"+id, "mine_"+id
+	w.f.exec(t, `UPDATE users SET email_verified=true WHERE id=$1`, w.f.user)
+	w.f.exec(t, `INSERT INTO users(id,workos_subject,primary_email,status) VALUES($1,$1,$1||'@example.test','active')`, owner)
+	w.f.exec(t, `INSERT INTO user_machines(id,user_id,environment_id,alias,platform,architecture,workspace_root,state,seat_state) VALUES($1,$2,$1,'host','linux','amd64','/workspace','online','occupied')`, machine, owner)
+	w.f.exec(t, `INSERT INTO user_machine_terminal_sessions(id,user_machine_id,name,owner_account,desired_state,runtime_state) VALUES($1,$3,'mailed',$4,'open','running'),($2,$3,'other',$4,'open','running'),($5,$6,'mine',$7,'open','running')`, mailed, other, machine, owner, mine, w.laptop, w.f.user)
+	w.f.exec(t, `UPDATE terminal_browser_access_policies SET audience='specific_emails',team_id=NULL,allowed_emails=ARRAY[$2::text] WHERE terminal_session_id=$1`, mailed, w.f.user+"@example.test")
+
+	list := func(what, query, bearer string, want ...string) {
+		t.Helper()
+		r := httptest.NewRequest(http.MethodGet, "/v1/terminal-sessions?"+query, nil)
+		r.Header.Set("Authorization", "Bearer "+bearer)
+		rec := httptest.NewRecorder()
+		router.ServeHTTP(rec, r)
+		var out struct {
+			Data struct {
+				Items []struct {
+					ID          string `json:"id"`
+					Role        string `json:"role"`
+					BrowserOnly bool   `json:"browser_only"`
+				} `json:"items"`
+			} `json:"data"`
+		}
+		if err := json.Unmarshal(rec.Body.Bytes(), &out); err != nil || rec.Code != http.StatusOK {
+			t.Fatalf("%s = %d %s", what, rec.Code, rec.Body)
+		}
+		var got []string
+		for _, item := range out.Data.Items {
+			got = append(got, item.ID)
+			if item.ID == mailed && (item.Role != "viewer" || !item.BrowserOnly) {
+				t.Errorf("%s: %+v, want a viewer of the terminal alone", what, item)
+			}
+		}
+		if !slices.Equal(got, want) {
+			t.Errorf("%s lists %v, want %v", what, got, want)
+		}
+	}
+	pb := w.origin(byPerson).bearer
+	list("the invited person", "owner=shared", pb, mailed)
+	list("their Personal workspace", "owner=shared&workspace=personal", pb)
+	list("the list without a filter", "", pb, mine)
+	list("a sign-in held to Personal", "owner=shared", w.origin(byPersonalSession).bearer)
+	w.f.exec(t, `UPDATE users SET email_verified=false WHERE id=$1`, w.f.user)
+	list("an address nobody confirmed", "owner=shared", pb)
+	w.f.exec(t, `UPDATE users SET email_verified=true WHERE id=$1`, w.f.user)
+	w.f.exec(t, `UPDATE terminal_browser_access_policies SET audience='owner',allowed_emails='{}' WHERE terminal_session_id=$1`, mailed)
+	list("a removed person", "owner=shared", pb)
 }
 
 // A credential that already has a principal of its own here is an API token or a hosted agent.
