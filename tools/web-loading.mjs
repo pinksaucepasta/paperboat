@@ -241,14 +241,18 @@ function judge(frames, shifts, since, way, page) {
   if (way === "act" && !frames.some((frame) => frame.items.some((item) => item.skeleton))) shifts = [];
   const loaded = frames.at(-1);
   if (!loaded) return { ...result, notes: ["nothing was drawn"] };
-  const same = JSON.stringify(loaded.view);
+  // Another tab chosen on the way is another state only where somebody chose it.
+  const viewOf = ({ view }) => JSON.stringify(way === "act" ? view : { ...view, tab: "" });
+  const same = viewOf(loaded);
   // What someone does on the way (a step of a dialog) moves things too: there only frames with a placeholder count.
   const mine = frames.filter(
     (frame) =>
-      JSON.stringify(frame.view) === same &&
+      viewOf(frame) === same &&
       (way !== "act" || frame === loaded || frame.items.some((item) => item.skeleton)),
   );
-  const counted = loaded.items.filter((item) => !item.small && (item.text || !item.control));
+  // The page: the account in the sidebar comes at its own place, and on a page with little on it would be a large share.
+  const main = loaded.items.some((item) => item.page || item.dialog);
+  const counted = loaded.items.filter((item) => (!main || item.page || item.dialog)).filter((item) => !item.small && (item.text || !item.control));
   const [there, notes] = [once(loaded.items), new Map()];
   const note = (kind, size, text) => {
     if (!notes.has(kind) || notes.get(kind).size < size) notes.set(kind, { size, text });
@@ -358,6 +362,12 @@ await up(origin);
 // Scrollbars take room, as in Chrome on Windows and Linux: a page that grows past the window must not move for it.
 const browser = await chromium.launch({ executablePath: process.env.PW_CHROMIUM, ignoreDefaultArgs: ["--hide-scrollbars"] });
 const results = [];
+// The server's first page takes as long as it takes to start: not one of the measured ones.
+{
+  const tab = await browser.newPage();
+  await tab.goto(origin + (app === "admin" ? "/releases" : "/access/tokens/new"), { waitUntil: "networkidle" }).catch(() => {});
+  await tab.close();
+}
 
 async function visit(page, look) {
   const [scheme, width] = [look.split("-")[0], Number(look.split("-")[1])];

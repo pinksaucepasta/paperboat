@@ -9,6 +9,7 @@ import type { CodeLang } from "@/components/code-view"
 import { CopyButton } from "@/components/copy-button"
 import { TextButton } from "@/components/text-button"
 import { Collapsible, CollapsibleContent, CollapsibleTrigger } from "@/components/ui/collapsible"
+import { useKeptHeight } from "@/components/kept"
 import { Skeleton } from "@/components/ui/skeleton"
 import { ListTable } from "@/components/list-table"
 import { formatBytes } from "@/lib/format"
@@ -16,7 +17,12 @@ import { orReload } from "@/lib/load-later"
 
 /** The page fetches it before the first request is opened. */
 export const loadJsonTree = () => import("@/components/tunnels/inspector-json")
-const JsonTree = dynamic(orReload(loadJsonTree), { ssr: false, loading: () => <Skeleton className="h-24 w-full" /> })
+const JsonTree = dynamic(orReload(loadJsonTree), { ssr: false, loading: () => <LoadingTree /> })
+
+function LoadingTree() {
+  const [, height = 96] = useKeptHeight("tree", false)
+  return <Skeleton className="w-full" style={{ height }} />
+}
 
 const bodyStates: Record<string, string> = {
   unsupported: "Not shown: a WebSocket, gRPC or private connection.",

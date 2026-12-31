@@ -181,7 +181,8 @@ function useShape(identity?: TeamIdentity) {
 /** The sections, their titles and settings as they load, with placeholders for the values. */
 export function SecuritySkeleton() {
   const has = useShape()
-  const [, linkHeight] = useKeptHeight("link", false)
+  const [, linkHeight = 0] = useKeptHeight("link", false)
+  const wraps = linkHeight > 50
   const value = <TextSkeleton className="w-32" />
   const toggle = <Switch disabled aria-hidden tabIndex={-1} />
   const button = (label: string) =>
@@ -202,9 +203,7 @@ export function SecuritySkeleton() {
         <Row label="Identity provider">{value}</Row>
         <Row label="Email domains">{value}</Row>
         {has.connected && (
-          <div className="*:h-full" style={{ height: linkHeight }}>
-            <Row label="Your team’s link">{value}</Row>
-          </div>
+          <Row label={<span className={wraps ? "block w-min" : undefined}>Your team’s link</span>}>{value}</Row>
         )}
         <SettingRow label="Require SSO" description={requireAbout}>
           {toggle}

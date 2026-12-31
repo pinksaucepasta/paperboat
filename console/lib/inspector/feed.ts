@@ -58,6 +58,9 @@ type Replay = { replay_record_id?: string; loaded?: boolean; response_status?: n
 /** "on"/"off" come from the machine with each page; "unknown" until the first one. */
 export type CaptureState = "unknown" | "on" | "off"
 
+/** What the list was when its page was left. */
+type Kept = { records: Map<string, Capture>; open: OpenRequest[]; missed: number }
+
 type Channel = ReturnType<typeof useInspectorChannel>
 
 const kind = "tunnel" // the only kind of resource the inspector has
@@ -68,18 +71,17 @@ const kind = "tunnel" // the only kind of resource the inspector has
 export function useCaptureFeed(channel: Channel, { resource, route }: InspectorScope, paused: boolean) {
   // Kept in this tab's memory for as long as any answer, so that coming back shows the list at once.
   const client = useQueryClient()
-  const [records, setRecords] = useState<Map<string, Capture>>(
-    () => client.getQueryData(["captures", resource, route]) ?? new Map(),
-  )
+  const [before] = useState(() => client.getQueryData<Kept>(["captures", resource, route]))
+  const [records, setRecords] = useState<Map<string, Capture>>(() => before?.records ?? new Map())
   const [refusal, setRefusal] = useState("")
   const [reader] = useState(() => new CaptureReader(setRecords, setRefusal))
   const [capture, setCapture] = useState<CaptureState>("unknown")
-  useEffect(() => {
-    if (capture !== "unknown") client.setQueryData(["captures", resource, route], records)
-  }, [client, resource, route, capture, records])
   const [bodies, setBodies] = useState(false)
-  const [open, setOpen] = useState<OpenRequest[]>([])
-  const [missed, setMissed] = useState(0)
+  const [open, setOpen] = useState<OpenRequest[]>(before?.open ?? [])
+  const [missed, setMissed] = useState(before?.missed ?? 0)
+  useEffect(() => {
+    if (capture !== "unknown") client.setQueryData<Kept>(["captures", resource, route], { records, open, missed })
+  }, [client, resource, route, capture, records, open, missed])
   // Read after each await: a page that lands after Pause is dropped without moving the cursor,
   // so the list holds still and Resume fetches it again.
   const held = useRef(paused)

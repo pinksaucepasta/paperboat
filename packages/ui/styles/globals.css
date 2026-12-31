@@ -382,9 +382,15 @@ html:has([data-slot="sidebar-wrapper"]) {
   animation-delay: 2s;
 }
 
-/* A button's own transition would keep it on screen for a moment after the shell around it is hidden. */
-.shell-delay:not([data-known]) * {
-  transition: none;
+/*
+ * All but visibility: with that one a button stays on screen for a moment after the page around it is hidden, and comes
+ * a frame after it.
+ */
+.transition-all {
+  transition-property:
+    color, background-color, border-color, outline-color, text-decoration-color, fill, stroke, box-shadow, opacity,
+    filter, transform, translate, scale, rotate, width, height, min-width, max-width, max-height, inset, top, right,
+    bottom, left, margin, padding, gap, border-radius, flex-basis, stroke-dasharray, stroke-dashoffset;
 }
 
 @keyframes shell-reveal {

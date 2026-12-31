@@ -1302,6 +1302,7 @@ function answer(path, url, scenario, wrote, workspace = "personal", teamEmpty = 
         own
           .filter(
             (row) =>
+              (url.searchParams.get("source") !== "recipe" || !row.app) &&
               (!q || row.alias.includes(q)) &&
               (!wanted || row.state === wanted) &&
               (!on || row.platform === (on === "macos" ? "darwin" : on)),

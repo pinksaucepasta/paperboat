@@ -28,7 +28,7 @@ import {
   type ConfigTeamSyncRequest,
 } from "@/lib/config-sync"
 import { formatBytes } from "@/lib/format"
-import { useLastCount } from "@/lib/last-count"
+import { useCount, useLastCount } from "@/lib/last-count"
 import { GitHubConnection } from "@/components/config/github-connection"
 import { ConfigRepositories, ConnectDialog } from "@/components/config/repositories"
 import { ApplyCommand, LoadingStartSync, StartSync, useOwnMachine } from "@/components/config/start-sync"
@@ -67,9 +67,12 @@ export function ConfigSync({ machine: tabMachine }: { machine?: Machine }) {
   const { scope, machine } = useListScope(tabMachine)
   // Your GitHub accounts and repositories belong to Personal; a team shows the ones it connected instead.
   const workspace = useWorkspace()
-  const personal = workspace?.kind !== "team"
+  // The cookie's workspace: known in the browser before the session is (the prerendered shell).
+  const workspaceId = useWorkspaceId()
+  const personal = workspace ? workspace.kind !== "team" : workspaceId === "personal"
   // A team's owners and admins connect its repositories with their own GitHub accounts, so they see them here too.
-  const teamAdmin = workspace?.kind === "team" && (workspace.role === "owner" || workspace.role === "admin")
+  const teamAdmin =
+    useCount("team-admin", workspace && Number(!personal && ["owner", "admin"].includes(workspace.role ?? ""))) === 1
   // Without a GitHub app a person, and a team, connects with an access token.
   const github = useFeature("github")
   const byToken = useFeature("github_token")
@@ -117,8 +120,6 @@ export function ConfigSync({ machine: tabMachine }: { machine?: Machine }) {
   const shownEnvironments = pages.page === 1 ? [...lifted, ...environments] : environments
   const shownTotal = (status.data?.total ?? 0) + lifted.length
   const plainIdleTotal = idle.data ? Math.max(0, idle.data.total - lifted.length) : undefined
-  // The cookie's workspace: known in the browser before the session is (the prerendered shell).
-  const workspaceId = useWorkspaceId()
   // The first page also has the machines a team's request or failure lifts out of the folded ones: it waits for both.
   const listing = status.isPending || (!scope && pages.page === 1 && idle.isPending)
   const lastRows = useLastCount(
@@ -169,7 +170,7 @@ export function ConfigSync({ machine: tabMachine }: { machine?: Machine }) {
           }}
         />
       </ListOrEmpty>
-      {(github || byToken) && teamAdmin && <TeamRepositories team={workspace.id} />}
+      {(github || byToken) && teamAdmin && <TeamRepositories team={workspaceId} />}
       {personal && <ConfigRepositories />}
       {(github ? personal || teamAdmin : byToken && personal) && <GitHubConnection />}
     </div>

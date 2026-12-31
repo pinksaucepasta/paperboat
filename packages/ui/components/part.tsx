@@ -27,7 +27,8 @@ export function Part({ fallback, children }: { fallback?: React.ReactNode; child
   )
 }
 
-function Undrawn() {
+/** In the HTML until the browser has the part it is in: every `Part`, and what each page has (PageHeader), as Next puts a page behind such a boundary too. */
+export function Undrawn() {
   const drawn = useContext(PartDrawn)
   const hydrated = useHydrated()
   useEffect(() => drawn(), [drawn, hydrated])

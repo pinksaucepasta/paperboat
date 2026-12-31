@@ -3,6 +3,7 @@
 import { ShieldCheckIcon } from "@phosphor-icons/react"
 import { useQueryClient } from "@tanstack/react-query"
 import { useLayoutEffect } from "react"
+import { useCount } from "@/lib/last-count"
 import { meQuery, useApiQuery, useWorkspace, workspacesQuery } from "@/lib/api"
 import { teamRepositoriesQuery } from "@/lib/config-sync"
 import { withAllowRule } from "@/lib/policy-rule"
@@ -55,7 +56,8 @@ export function AccessPage() {
   const queryClient = useQueryClient()
   const policy = useApiQuery(policyQuery(workspace?.id ?? ""))
   const [wanted, setTab] = useUrlFilter("tab", "file")
-  const every: readonly { id: AccessTab; title: string }[] = policyHidden(policy.error) ? memberTabs : tabs
+  const hidden = useCount("hidden", policy.data || policy.error ? Number(policyHidden(policy.error)) : undefined) === 1
+  const every: readonly { id: AccessTab; title: string }[] = hidden ? memberTabs : tabs
   // One's own agents are under Settings; here are the ones of a team's members.
   const shown = workspace?.kind === "team" ? every : every.filter((entry) => entry.id !== "agents")
   const tab: AccessTab = (shown.find((entry) => entry.id === wanted) ?? shown[0]).id

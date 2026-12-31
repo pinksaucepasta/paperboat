@@ -8,7 +8,8 @@ import { HoverTip } from "@/components/hover-tip"
 import { GithubLogoIcon } from "@phosphor-icons/react"
 import { useQueryClient } from "@tanstack/react-query"
 import { useState } from "react"
-import { useApiQuery, useWorkspace } from "@/lib/api"
+import { useApiQuery } from "@/lib/api"
+import { useWorkspaceId } from "@/lib/workspace"
 import { disconnectGitHub, githubLive, githubStatusQuery, type GitHubAccount } from "@/lib/github"
 import { SignInChanged, useConnectGitHub } from "@/components/github/github-token"
 import { ConfirmAction } from "@/components/list-toolbar"
@@ -42,7 +43,7 @@ const ownAccount = (
  */
 export function GitHubConnection() {
   const queryClient = useQueryClient()
-  const team = useWorkspace()?.kind === "team"
+  const team = useWorkspaceId() !== "personal"
   const status = useApiQuery(githubStatusQuery)
   const [disconnecting, setDisconnecting] = useState<GitHubAccount | null>(null)
   const connect = useConnectGitHub("/config")

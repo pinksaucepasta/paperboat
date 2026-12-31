@@ -143,6 +143,7 @@ export const teamTabOf = (tab: string | null): TeamTab => (tab === "security" ||
 
 export function TeamManage({ workspace }: { workspace: Workspace }) {
   const team = useApiQuery(teamQuery(workspace.id))
+  useRole(workspace) // for TeamSkeleton the next time
   const invitations = useApiQuery(teamInvitationsQuery(workspace.id))
   const billing = useBilling(workspace)
   const me = useApiQuery(meQuery)
@@ -347,10 +348,12 @@ function SuspendedNotice() {
 
 /** The team's name, your role and its tabs, which the workspace already says, over placeholders for the rest. */
 const roles = Object.keys(roleLabels) as TeamRole[]
+const useRole = (workspace?: Workspace) =>
+  roles[useCount("role", workspace && roles.indexOf(workspace.role as TeamRole), roles.indexOf("member"))]
 
 /** The team's page before its data; `workspace` once the list of workspaces has it, your role is the last one until then. */
 export function TeamSkeleton({ id, workspace, tab }: { id: string; workspace?: Workspace; tab: TeamTab }) {
-  const role = roles[useCount("role", workspace && roles.indexOf(workspace.role as TeamRole), roles.indexOf("member"))]
+  const role = useRole(workspace)
   const admin = role === "owner" || role === "admin"
   const seated = useCount("seated", undefined) > 0
   return (
@@ -362,7 +365,7 @@ export function TeamSkeleton({ id, workspace, tab }: { id: string; workspace?: W
             {workspace ? <PageTitle>{workspace.name}</PageTitle> : <TextSkeleton line="text-2xl" className="w-32" />}
           </div>
           <div className="flex items-center gap-x-1.5 text-xs whitespace-nowrap text-muted-foreground">
-            {roleLabels[role]} · <KeptWidth name="people" className="h-2.5 w-16" />
+            <span>{roleLabels[role]} ·</span> <KeptWidth name="people" className="h-2.5 w-16" />
             {seated && <KeptWidth name="seats" className="h-2.5 max-sm:hidden" />}
             <TeamIdLine id={id} />
           </div>

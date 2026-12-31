@@ -26,6 +26,7 @@ import { useAllPages } from "@/lib/paging"
 import { behind, inOrder, stepStates } from "@/lib/updates"
 import { useCount } from "@/lib/last-count"
 import { useSave } from "@/lib/use-save"
+import { KeptWidth } from "@/components/kept"
 import { TextSkeleton } from "@/components/skeletons"
 
 type Updates = Data<"/v1/admin/updates">
@@ -72,7 +73,11 @@ export function UpdatesSettings() {
               newer &&
               !running && (
                 <Button size="lg" disabled={!data} onClick={() => setOpen(true)}>
-                  {data?.available ? `Update to ${data.available.version}` : "Update"}
+                  {data?.available ? (
+                    <KeptWidth name="update">Update to {data.available.version}</KeptWidth>
+                  ) : (
+                    <KeptWidth name="update" className="h-[0.8em] w-28 bg-current/20" />
+                  )}
                 </Button>
               )
             }

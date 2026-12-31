@@ -134,7 +134,7 @@ export function KeptPart({
     )
   if (!last) return null
   return (
-    <div className="overflow-hidden" style={{ height: last }} data-kept>
+    <div className="shrink-0 overflow-hidden" style={{ height: last }} data-kept>
       <TextSkeleton line="min-h-8 mb-3" className="w-32" />
       {Array.from({ length: Math.ceil(last / 65) }, (_, row) => (
         <div key={row} className="flex h-16 items-center justify-between gap-6 border-t border-divider">
