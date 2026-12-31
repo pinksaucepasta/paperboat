@@ -60,13 +60,14 @@ if [ "$(uname)" = Linux ]; then
   browser token >.dev/check-token || fail "no enrollment token"
   add_host=$(grep -o 'api.localhost:[0-9.]* ' "$log" | head -n1)
   docker run -d --name "$box" --hostname box --add-host "${add_host% }" -v "$root/.dev/bin/pb:/opt/pb:ro" -v "$root/.dev/certificates/ca.pem:/opt/ca.pem:ro" \
-    -v "$root/.dev/check-token:/opt/token:ro" -e SSL_CERT_FILE=/opt/ca.pem ubuntu:24.04 sleep infinity >/dev/null
+    -v "$root/.dev/check-token:/opt/token:ro" -e SSL_CERT_FILE=/opt/ca.pem python:3.13-slim sleep infinity >/dev/null
   docker exec "$box" /opt/pb install || fail "pb install"
   docker exec "$box" sh -c 'install -m 0600 /opt/token /root/token && pb pair --enrollment-token-file /root/token --name box --json' || fail "pb pair"
   docker exec "$box" sh -c 'mkdir -p /srv/site && echo "tunnel works" >/srv/site/index.html'
+  docker exec -d "$box" python3 -m http.server 8000 --bind 127.0.0.1 --directory /srv/site
   opened="" url=""
   for _ in $(seq 30); do # the machine's way to the node opens a moment after it joined
-    opened=$(docker exec "$box" pb tunnel /srv/site --background --ttl 30m --json 2>&1) && break
+    opened=$(docker exec "$box" pb tunnel 8000 --background --ttl 30m --json 2>&1) && break
     sleep 2
   done
   url=$(grep -o 'https://[a-z0-9.-]*\.tunnel\.localhost' <<<"$opened" | head -n1) || fail "no tunnel: $opened"
