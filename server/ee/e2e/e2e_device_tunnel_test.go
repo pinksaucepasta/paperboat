@@ -124,7 +124,7 @@ func TestE2EDeviceTunnel(t *testing.T) {
 	for name, match := range map[string]map[string]any{
 		"wildcard": {"type": "one_label_wildcard", "hostname": "*." + e2eOwnDomain, "wildcard_labels": 1},
 		"apex":     {"type": "exact", "hostname": e2eOwnDomain},
-		"ours":     {"type": "managed_exact", "hostname": "e2e-jellyfin.public.example.test"},
+		"ours":     {"type": "managed_exact", "hostname": "e2e-media.public.example.test"},
 	} {
 		e.step("add the hostname "+match["hostname"].(string), func() error {
 			route, err := call("/v1/tunnels/"+tunnel+"/routes", map[string]any{"name": name, "protocol": "http", "host_match": match, "path_prefix": nil, "origin": origin})
@@ -143,7 +143,7 @@ func TestE2EDeviceTunnel(t *testing.T) {
 		t.Fatal(err)
 	}
 	// The last one was named nowhere before it is opened: an app added to the proxy later.
-	for _, host := range []string{"coolify." + e2eOwnDomain, e2eOwnDomain, "e2e-jellyfin.public.example.test", "later." + e2eOwnDomain} {
+	for _, host := range []string{"dashboard." + e2eOwnDomain, e2eOwnDomain, "e2e-media.public.example.test", "later." + e2eOwnDomain} {
 		e.step("open https://"+host, func() error {
 			return waitFor(3*time.Minute, func() error {
 				response, err := client.Get("https://" + host + "/")

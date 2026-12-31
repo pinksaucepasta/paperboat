@@ -197,8 +197,8 @@ function LoadingTunnel() {
 }
 
 /**
- * A tunnel, laid out like a machine's Overview: who and where it serves, the hostnames it publishes (Cloudflare's
- * "public hostnames"), and deletion. A temporary one has its address as its title and is stopped instead of paused or
+ * A tunnel, laid out like a machine's Overview: who and where it serves, the hostnames it publishes,
+ * and deletion. A temporary one has its address as its title and is stopped instead of paused or
  * deleted. Once either kind ended, only its facts are left.
  */
 function Loaded({ tunnel }: { tunnel: Tunnel }) {

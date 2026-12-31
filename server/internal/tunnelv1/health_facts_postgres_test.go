@@ -11,7 +11,7 @@ import (
 
 // The live facts behind tunnel status are read with SQL the service fake cannot exercise.
 func TestHealthFactsReadDomainAndOriginStateOnPostgres(t *testing.T) {
-	f := newTRK07PostgresFixture(t)
+	f := newTunnelPostgresFixture(t)
 	ctx := context.Background()
 	account, host := f.addAccount(t, "health-facts")
 	tunnel := "tun_health_" + f.suffix

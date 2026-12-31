@@ -171,7 +171,7 @@ func TestPostgresSharedMachineSessionIsolationAndRevocation(t *testing.T) {
 	if err = persist(member, sharedAccess, "terminal"); err != nil {
 		t.Fatal(err)
 	}
-	// PLAN F19-07: access starts are recorded in the workspace that authorized them (the member's
+	// Access starts are recorded in the workspace that authorized them (the member's
 	// access to the owner's shared machine in the team, not in the owner's personal log); refusals
 	// with their reason, once per minute.
 	if err = persist(member, "denied_again_"+suffix, "exec"); !errors.Is(err, ErrNotFound) {
@@ -201,7 +201,7 @@ func TestPostgresSharedMachineSessionIsolationAndRevocation(t *testing.T) {
 	if !slices.Equal(events, want) {
 		t.Fatalf("machine access audit:\n got %v\nwant %v", events, want)
 	}
-	// L11: identical policy refusals are one flow row that counts them, still open until Prune after its hour.
+	// Identical policy refusals are one flow row that counts them, still open until Prune after its hour.
 	// The refusal before the share is logged in the owner's personal workspace, which is on Free: Free keeps no flow logs by default.
 	flows.Wait()
 	var flowRowsTexts []string

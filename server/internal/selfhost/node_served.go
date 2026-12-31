@@ -15,8 +15,7 @@ import (
 )
 
 // AuthoritativeServed waits, at most 15 s, until every nameserver of domain answers name with exactly addresses. A
-// resolver that asks earlier caches the zone wildcard's answer for its TTL (release 2026.12.05.2). Prior art: certmagic
-// dnsutil.go checkAuthoritativeNss, lego's DNS-01 propagation pre-check.
+// resolver that asks earlier caches the zone wildcard's answer for its TTL.
 func AuthoritativeServed(ctx context.Context, domain, name string, addresses []string) error {
 	ctx, cancel := context.WithTimeout(ctx, 15*time.Second)
 	defer cancel()

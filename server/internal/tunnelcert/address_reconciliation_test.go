@@ -107,7 +107,7 @@ func TestDesiredAddressPublicationValidationAndRecordMatching(t *testing.T) {
 	}
 }
 
-func TestDesiredAddressPublicationCapsAtSixteenAddresses(t *testing.T) {
+func TestDesiredAddressPublicationCapsAtSixteenAddressesOfAKind(t *testing.T) {
 	now := time.Now()
 	desired := DesiredAddressPublication{Owner: "tunnel_1", Hostname: "*.example.test", ResourceGeneration: 1, ReadinessVersion: "ready-v1", ObservedAt: now, ValidUntil: now.Add(time.Minute)}
 	for i := range 16 {
@@ -116,9 +116,16 @@ func TestDesiredAddressPublicationCapsAtSixteenAddresses(t *testing.T) {
 	if _, addresses, err := validateDesiredAddressPublication(desired); err != nil || len(addresses) != 16 {
 		t.Fatalf("16 addresses: %d %v", len(addresses), err)
 	}
+	desired.IPv6ReachabilityVerified = true
+	for i := range 16 {
+		desired.Addresses = append(desired.Addresses, fmt.Sprintf("2606:4700::%d", i+1))
+	}
+	if _, addresses, err := validateDesiredAddressPublication(desired); err != nil || len(addresses) != 32 {
+		t.Fatalf("16 of each kind: %d %v", len(addresses), err)
+	}
 	desired.Addresses = append(desired.Addresses, "8.8.8.17")
 	if _, _, err := validateDesiredAddressPublication(desired); !errors.Is(err, ErrInvalid) {
-		t.Fatalf("17 addresses: %v", err)
+		t.Fatalf("17 IPv4 addresses: %v", err)
 	}
 }
 
@@ -601,7 +608,7 @@ func (cancelingAddressProvider) DeleteAddressRecord(context.Context, AddressReco
 	return ErrInvalid
 }
 
-// A publish whose budget expires mid-way still records the failed attempt: the row used to stay "desired".
+// A publish whose budget expires mid-way still records the failed attempt.
 func TestAddressPublishRecordsAFailureAfterItsBudgetExpiredOnPostgres(t *testing.T) {
 	dsn := strings.TrimSpace(os.Getenv("PAPERBOAT_TEST_DATABASE_DSN"))
 	if dsn == "" {

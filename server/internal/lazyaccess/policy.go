@@ -74,10 +74,10 @@ func NewService(database *db.DB, endpointDomain string) (*Service, error) {
 }
 
 // Upsert stores a lazy access policy. The transaction is READ COMMITTED under the environment advisory lock (also
-// taken by browseraccess before it adds a policy), not SERIALIZABLE: its snapshot was taken before the lock wait, so
-// every queued create failed with 40001 against the one before it and against the machine heartbeat that rewrites
-// the FOR SHARE row. The cap count and the insert run after the lock, so they read the previous holder's commit
-// (same fix as metering.RecordRuntimeObservation, 263462f6e). A deadlock is replayed.
+// taken by browseraccess before it adds a policy), not SERIALIZABLE: its snapshot would be taken before the lock wait,
+// so queued creates would fail with 40001 against each other and against the machine heartbeat that rewrites
+// the FOR SHARE row. The cap count and the insert run after the lock, so they read the previous holder's commit.
+// A deadlock is replayed.
 func (s *Service) Upsert(ctx context.Context, accountID string, input UpsertRequest) (Policy, error) {
 	var out Policy
 	err := db.RetrySerializable(ctx, func() (e error) {
@@ -526,8 +526,8 @@ func mapWriteError(err error) error {
 	if err == nil {
 		return nil
 	}
-	// A serialization failure or deadlock goes to RetrySerializable unchanged: mapping it to ErrConflict answered the
-	// client 409 for what a replay settles (F21-157). Only a unique violation is a real conflict.
+	// A serialization failure or deadlock goes to RetrySerializable unchanged: mapping it to ErrConflict would answer the
+	// client 409 for what a replay settles. Only a unique violation is a real conflict.
 	if db.IsSerializationFailure(err) {
 		return err
 	}

@@ -2,8 +2,8 @@
 // in to the admin panel. Each of the two apps is an App: its passkeys belong to its own address and open nothing else.
 //
 // A passkey stands for the password and the second factor together, so the browser must have checked the person (fingerprint,
-// face or PIN) each time. The checks are github.com/go-webauthn/webauthn's; this package keeps what they need. Prior art:
-// teleport lib/auth/webauthn (login.go: a counter that did not go up is logged, not refused).
+// face or PIN) each time. The checks are github.com/go-webauthn/webauthn's; this package keeps what they need. A sign-in
+// counter that did not go up is logged, not refused.
 package passkeys
 
 import (
@@ -335,8 +335,7 @@ func (a *App) AddTx(ctx context.Context, tx *db.Tx, owner string, response []byt
 	return name, err
 }
 
-// verifiable refuses an RSA key so large that each sign-in with it would keep this server busy. Prior art: pocket-id
-// backend/internal/service/webauthn_service.go.
+// verifiable refuses an RSA key so large that each sign-in with it would keep this server busy.
 func verifiable(key []byte) bool {
 	parsed, err := webauthncose.ParsePublicKey(key)
 	if err != nil {

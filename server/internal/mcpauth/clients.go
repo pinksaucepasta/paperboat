@@ -165,7 +165,7 @@ func diff(a, b []string) []string {
 
 // Disconnect ends the authorization at once: the agent's next call is refused, then WorkOS revokes its refresh
 // tokens. WorkOS revokes per user and client, so every other active authorization the person has of the same client
-// ends with it (see migration 650).
+// ends with it.
 func (a *Authorizer) Disconnect(ctx context.Context, userID, id string) (Client, error) {
 	var out Client
 	var subject string
@@ -235,8 +235,7 @@ func CleanClientName(name string) string {
 }
 
 // ToolCall is what the activity log keeps of one tool call, hosted or run by `pb mcp` on the person's machine: which
-// tool, for which authorization and client, how it ended and how long it took. Never the arguments or the output
-// (Teleport audits every call the same way: teleport lib/srv/mcp/audit.go).
+// tool, for which authorization and client, how it ended and how long it took. Never the arguments or the output.
 type ToolCall struct {
 	// ConsentID is the hosted authorization; empty for a call `pb mcp` ran locally.
 	ConsentID  string

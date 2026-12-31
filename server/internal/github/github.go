@@ -264,15 +264,10 @@ func githubOutcomeUncertain(err error) bool {
 	return !errors.As(err, &apiErr) || apiErr.StatusCode >= http.StatusInternalServerError
 }
 
-// IssueUserRepositoryAccess issues a machine credential for one config
-// repository: the owner's user token, of the GitHub account the repository was
-// connected through, narrowed (POST /applications/{client_id}/
-// token/scoped) to that repository and contents at the asked level (read for
-// fetch, write for publish). The user token itself never leaves the server; if
-// narrowing fails the request is refused, never answered with the full token.
-// Without an app (config.GitHubTokens) GitHub has no such narrowing: the machine
-// gets the access token the person made for this, which its owner limited to the
-// repositories they chose. Callers that only read get ReadRepositoryFile instead.
+// IssueUserRepositoryAccess issues a machine credential for one config repository: the owner's user token narrowed
+// (POST /applications/{client_id}/token/scoped) to that repository and contents at the asked level. The user token never
+// leaves the server; if narrowing fails the request is refused. Without an app (config.GitHubTokens) there is no
+// narrowing: the machine gets the access token the person made, limited to the repositories they chose.
 func (s *Service) IssueUserRepositoryAccess(ctx context.Context, userID, providerAccountID, repositoryID, contentsPermission string) (RepositoryAccess, error) {
 	s, err := s.current(ctx)
 	if err != nil {

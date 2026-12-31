@@ -15,7 +15,7 @@ import (
 
 // A game server that speaks TCP and UDP is one tunnel: one address, one port number, both made or neither.
 func TestTCPAndUDPTunnelOnPostgres(t *testing.T) {
-	f := newTRK07PostgresFixture(t)
+	f := newTunnelPostgresFixture(t)
 	ctx := context.Background()
 	account, host := f.accounts[0], "mch_trk07_primary_"+f.suffix
 	t.Cleanup(grantProPlan(t, f.database, account))
@@ -91,7 +91,7 @@ func TestTCPAndUDPTunnelOnPostgres(t *testing.T) {
 
 // How many people a tunnel's list lets in is part of its view: none says only its owner, absent says no list limits it.
 func TestViewCountsAllowedViewersOnPostgres(t *testing.T) {
-	f := newTRK07PostgresFixture(t)
+	f := newTunnelPostgresFixture(t)
 	ctx := context.Background()
 	account := f.accounts[0]
 	tunnel := "tun_viewers_" + f.suffix
@@ -136,7 +136,7 @@ func TestViewCountsAllowedViewersOnPostgres(t *testing.T) {
 
 // A tunnel that serves no website any more says so: only it has a list of people.
 func TestViewProtocolsAreTheActiveRoutesOnPostgres(t *testing.T) {
-	f := newTRK07PostgresFixture(t)
+	f := newTunnelPostgresFixture(t)
 	ctx := context.Background()
 	account, tunnel := f.accounts[0], "tun_protocols_"+f.suffix
 	f.createTunnel(t, account, "mch_trk07_primary_"+f.suffix, tunnel, "protocols")
@@ -153,7 +153,7 @@ func TestViewProtocolsAreTheActiveRoutesOnPostgres(t *testing.T) {
 // A change of who can open a tunnel waits for the one before it and is then refused by its version: it never ends a list,
 // or records that it did, on a version it did not read.
 func TestStaleAccessChangeLeavesTheListOnPostgres(t *testing.T) {
-	f := newTRK07PostgresFixture(t)
+	f := newTunnelPostgresFixture(t)
 	ctx, cancel := context.WithTimeout(context.Background(), time.Minute)
 	defer cancel()
 	account, host := f.accounts[0], "mch_trk07_primary_"+f.suffix

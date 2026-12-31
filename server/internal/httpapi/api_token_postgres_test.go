@@ -216,7 +216,7 @@ func TestAPITokenBearerRequests(t *testing.T) {
 	if status, out = do(http.MethodGet, "/v1/favorites", "pbat_garbage", ""); status != http.StatusUnauthorized || code(out) != "api_token_invalid" {
 		t.Fatalf("malformed = %d %v", status, out)
 	}
-	// F21-14: failed authentications are limited per client network (burst 10, the two above
+	// Failed authentications are limited per client network (burst 10, the two above
 	// included); then the network is refused before the database is asked.
 	failures := 2
 	for ; failures < 30; failures++ {

@@ -223,3 +223,20 @@ func TestRelayAddressChangeReachesTheNextAnswerOnPostgres(t *testing.T) {
 		}
 	}
 }
+
+// A region with more relays than one read takes leaves room for every other region's.
+func TestAFullReadOfRelaysNamesEveryRegion(t *testing.T) {
+	f := newRelayLoadFixture(t)
+	many, last := "a_many_"+f.suffix, "z_last_"+f.suffix
+	if _, err := f.store.SQL().ExecContext(context.Background(), `INSERT INTO paperboat.control_tunnel_nodes(id,edge_pool,protocol_version,process_epoch,endpoint_host,endpoint_tcp_port,endpoint_quic_port,state,ready,last_heartbeat_at,node_generation,region,failure_domain,roles,transports,capacity_used,capacity_observed_at,registry_expires_at,allowed_account_ids)
+ SELECT $1||n,'load','v1','epoch',$1||n||'.example.test',443,444,'ready',true,$2,1,$1,$1,ARRAY['relay'],ARRAY['derp_quic'],1,$2,$3,ARRAY[$4] FROM generate_series(1,$5::int) n`, many, f.now, f.now.Add(time.Minute), f.account, maximumRelayNodeRows); err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() {
+		_, _ = f.store.SQL().ExecContext(context.Background(), `DELETE FROM paperboat.control_tunnel_nodes WHERE region=$1`, many)
+	})
+	f.add("only_"+f.suffix, last, nil)
+	if got := f.candidates(last); len(got) != 1 {
+		t.Fatalf("the last region's relays: %v", got)
+	}
+}

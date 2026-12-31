@@ -18,7 +18,7 @@ import (
 )
 
 // AdoptOfflineTerminalSession registers a terminal session the machine started while the client could not reach
-// Paperboat (id terminal_offline_*, F21-11): once the machine is online the caller says the id, the host confirms it
+// Paperboat (id terminal_offline_*): once the machine is online the caller says the id, the host confirms it
 // knows that session, and the session gets the row every other session has, so it is listed, can be closed and
 // follows the same rules. Calling it again for an adopted session returns the row. The host's session name is kept
 // unless the caller already uses it for another session on this machine.

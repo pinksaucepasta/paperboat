@@ -1,5 +1,5 @@
 // Package servernodes keeps the shared record of control-plane server nodes: every node heartbeats its own
-// row, and health is read from the rows, so no node is special and losing one breaks nothing (PLAN 3b).
+// row, and health is read from the rows, so no node is special and losing one breaks nothing.
 package servernodes
 
 import (

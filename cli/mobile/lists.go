@@ -6,11 +6,15 @@ import (
 	"context"
 	"math"
 	"net/url"
+	"os"
+	"path/filepath"
 	"strings"
 	"time"
 
 	"github.com/pinksaucepasta/paperboat/cli/internal/api"
+	"github.com/pinksaucepasta/paperboat/cli/internal/buildinfo"
 	"github.com/pinksaucepasta/paperboat/cli/internal/tunnel"
+	"github.com/pinksaucepasta/paperboat/shared/releaseindex"
 	"github.com/pinksaucepasta/paperboat/shared/serverclock"
 	"github.com/pinksaucepasta/paperboat/shared/terminaldetails"
 	"github.com/pinksaucepasta/paperboat/shared/tunnelv1"
@@ -313,5 +317,41 @@ func (c *Core) serverFeatures(arguments) (any, error) {
 	if err != nil {
 		return nil, apiFailure("Paperboat could not ask the server what it has", err)
 	}
-	return map[string]any{"features": configuration.Features}, nil
+	return map[string]any{"features": configuration.Features, "notice": c.olderServerOnce()}, nil
+}
+
+// olderServer says that the account's server is older than this app, else "". An answer without a notice is kept for 10
+// minutes; one with a notice is asked again, because the admin may have updated the server since.
+func (c *Core) olderServer() string {
+	if !releaseindex.IsVersion(buildinfo.Version) {
+		return ""
+	}
+	c.mu.Lock()
+	kept, asked := c.olderNotice, c.olderAsked
+	c.mu.Unlock()
+	if kept == "" && time.Since(asked) < 10*time.Minute {
+		return ""
+	}
+	ctx, cancel := context.WithTimeout(c.lifetime, 5*time.Second)
+	defer cancel()
+	policy, err := api.FetchUpdatePolicy(ctx, c.issuer, c.http)
+	if err != nil {
+		return kept
+	}
+	notice := api.OlderServerNotice(ctx, c.issuer, c.http, "This app", buildinfo.Version, policy.ServerVersion)
+	c.mu.Lock()
+	c.olderNotice, c.olderAsked = notice, time.Now()
+	c.mu.Unlock()
+	return notice
+}
+
+// olderServerOnce is olderServer the first time for this account and these two versions, else "".
+func (c *Core) olderServerOnce() string {
+	notice := c.olderServer()
+	path := filepath.Join(slotDir(c.dataDir, c.slot), "older-server")
+	if told, _ := os.ReadFile(path); notice == "" || string(told) == notice {
+		return ""
+	}
+	_ = os.WriteFile(path, []byte(notice), 0o600) // not kept: said again at the next start
+	return notice
 }

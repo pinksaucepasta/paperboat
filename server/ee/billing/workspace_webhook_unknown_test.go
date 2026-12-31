@@ -9,8 +9,8 @@ import (
 	"github.com/pinksaucepasta/paperboat/server/ee/billing"
 )
 
-// A renewal for a subscription no workspace owns (prod 12-05..12-13: teams from before the database was rebuilt) is
-// recorded and acknowledged; an unmapped price on a known workspace is not, because dropping it loses a paid plan.
+// A renewal for a subscription no workspace owns is recorded and acknowledged; an unmapped price on a known
+// workspace is not, because dropping it loses a paid plan.
 func TestWorkspaceWebhookUnknownSubscriptionAckedUnmappedPriceRetried(t *testing.T) {
 	store := testStore(t)
 	ctx := context.Background()

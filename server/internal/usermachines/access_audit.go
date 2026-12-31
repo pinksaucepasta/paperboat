@@ -21,11 +21,10 @@ import (
 	"github.com/pinksaucepasta/paperboat/server/internal/teams"
 )
 
-// PLAN F19-07: every machine access (terminal, exec, managed SSH, files) and every refusal is in
-// the audit log of the workspace that decided it. The database derives that workspace from the
-// event's capability and workspace selector (machine_access_decision), so a member's access to a
-// machine shared into a team is in the team's log. Refusals carry the reason `pb policy explain`
-// uses and the policy version that decided.
+// Every machine access (terminal, exec, managed SSH, files) and every refusal is in the audit log of the
+// workspace that decided it. The database derives that workspace from the event's capability and workspace
+// selector (machine_access_decision), so a member's access to a machine shared into a team is in the team's
+// log. Refusals carry the reason `pb policy explain` uses and the policy version that decided.
 const (
 	accessStartedEvent = "machine.access_started"
 	accessDeniedEvent  = "machine.access_denied"

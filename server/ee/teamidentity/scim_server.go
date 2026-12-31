@@ -295,12 +295,15 @@ func (h scimUsers) Create(r *http.Request, attributes scim.ResourceAttributes) (
 		return out, err
 	}
 	err = h.s.scimChange(r, func(ctx context.Context, tx *db.Tx, team string) error {
-		var there int
-		if err := tx.QueryRow(ctx, `SELECT count(*) FROM team_scim_users WHERE team_id=$1`, team).Scan(&there); err != nil {
+		var there, gone int
+		if err := tx.QueryRow(ctx, `SELECT (SELECT count(*) FROM team_scim_users WHERE team_id=$1),(SELECT count(*) FROM team_directory_removed WHERE team_id=$1)`, team).Scan(&there, &gone); err != nil {
 			return err
 		}
 		if there >= maxSCIMUsers {
 			return scimerrors.ScimError{Status: http.StatusForbidden, Detail: "A team can have 10,000 people from its provider."}
+		}
+		if gone >= maxRemoved {
+			return scimerrors.ScimError{Status: http.StatusForbidden, Detail: "Your provider has deleted too many people of this team to add new ones. Contact support."}
 		}
 		id := scimID("scu_")
 		if _, err := tx.Exec(ctx, `INSERT INTO team_scim_users(team_id,id,user_name,external_id,email,active,attributes) VALUES($1,$2,$3,$4,$5,$6,$7)`,
@@ -402,17 +405,14 @@ func (h scimUsers) Delete(r *http.Request, id string) error {
 	})
 }
 
-// maxRemoved is how many deleted people are remembered per team.
-// shortcut: beyond it the longest gone are forgotten and could join by signing in; raise it when a team gets there.
-const maxRemoved = 100_000
+// maxRemoved is how many deleted people are remembered per team (a variable only so a test can lower it). Nobody is
+// forgotten to make room, or the longest gone could join by signing in: past it the provider adds nobody new.
+var maxRemoved = 1_000_000
 
 // removedTx remembers the addresses the directory deleted (accessOffSQL), and forgets those it has as active.
 func removedTx(ctx context.Context, tx *db.Tx, team string, gone, active []string) error {
 	if len(gone) > 0 {
 		if _, err := tx.Exec(ctx, `INSERT INTO team_directory_removed(team_id,address) SELECT k.team_id,`+removedAddressSQL("e")+` FROM team_scim k, unnest($2::text[]) e WHERE k.team_id=$1 AND e<>'' ON CONFLICT DO NOTHING`, team, gone); err != nil {
-			return err
-		}
-		if _, err := tx.Exec(ctx, `DELETE FROM team_directory_removed WHERE team_id=$1 AND address IN (SELECT address FROM team_directory_removed WHERE team_id=$1 ORDER BY removed_at DESC OFFSET $2)`, team, maxRemoved); err != nil {
 			return err
 		}
 	}

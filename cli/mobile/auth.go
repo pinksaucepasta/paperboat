@@ -19,6 +19,7 @@ import (
 	"github.com/pinksaucepasta/paperboat/cli/internal/hostruntime/tunnellease"
 	"github.com/pinksaucepasta/paperboat/cli/internal/tunnel"
 	"github.com/pinksaucepasta/paperboat/shared/serverclock"
+	"github.com/pinksaucepasta/paperboat/shared/serverfeature"
 )
 
 // deviceType is the server's device-code type for this app (server/internal/auth/device.go Authorize).
@@ -275,14 +276,8 @@ func (c *Core) signInStart(a arguments) (any, error) {
 	ctx, cancel := context.WithTimeout(c.lifetime, 30*time.Second)
 	defer cancel()
 	authorization, err := api.DeviceAuthorize(ctx, c.issuer, name, deviceType, "android", api.DeviceJoin{Installation: installation}, c.http)
-	if refused := versionFailure("Paperboat could not start sign-in", err); refused != nil {
-		return nil, refused
-	}
-	if old := c.tooOld(err); old != nil {
-		return nil, old
-	}
 	if err != nil {
-		return nil, failure("network", "Paperboat could not start sign-in. Check the connection and try again.", err)
+		return nil, apiFailure("Paperboat could not start sign-in", err)
 	}
 	if err := authorization.Validate(); err != nil || authorization.DeviceCode == "" {
 		return nil, failure("server", "Paperboat sent a sign-in link this app will not open. Try again; if it repeats, update the app.", err)
@@ -338,11 +333,10 @@ func (c *Core) signInWait(arguments) (any, error) {
 		if err == nil {
 			return c.finishSignIn(pending, tokens.AccessToken, tokens.RefreshToken, tokens.TokenType, tokens.CLIClientSessionID, tokens.MachineID, tokens.ExpiresIn)
 		}
-		if old := c.tooOld(err); old != nil {
-			return nil, old
-		}
 		var refused *api.APIError
 		switch {
+		case errors.As(err, &refused) && refused.Code == serverfeature.MissingCode:
+			return nil, apiFailure("Paperboat could not finish sign-in", err)
 		case errors.As(err, &refused) && refused.Code == "authorization_pending":
 		case errors.As(err, &refused) && refused.Code == "slow_down":
 			interval = min(60*time.Second, interval+5*time.Second)
@@ -379,9 +373,6 @@ func (c *Core) finishSignIn(pending *pendingSignIn, access, refresh, tokenType, 
 	profile, err := auth.CompleteLogin(ctx, auth.LoginCompletion{Store: c.store, Client: api.New(c.issuer, credential, c.http), Issuer: c.issuer, Credential: credential, SessionID: sessionID, MachineID: machineID, AllowAccountChange: true})
 	if refused := versionFailure("This phone was approved but could not finish signing in", err); refused != nil {
 		return nil, refused
-	}
-	if old := c.tooOld(err); old != nil {
-		return nil, old
 	}
 	if err != nil {
 		return nil, failure("network", "This phone was approved but could not finish signing in. Try again.", err)

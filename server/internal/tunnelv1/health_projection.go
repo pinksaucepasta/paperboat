@@ -90,7 +90,7 @@ func refreshHealth(ctx context.Context, executor healthExecutor, accountIDs, tun
  ), passthrough AS (
  -- A passthrough domain (no certificate) is added once every live edge holding its route serves the route and
  -- has fetched a route snapshot begun after the binding was written, so either edge of the pair answers it.
- -- shortcut: a passthrough add deleted before it completes stays running (no caller waits on it after delete).
+ -- One whose domain is removed before that is failed by RefreshPendingStateOperations.
  UPDATE operations o SET state='succeeded',phase='ready',progress=100,outcome='changed',
  result_reference=d.id,retrying=false,next_retry_at=NULL,error_code=NULL,completed_at=$3,updated_at=$3
  FROM tunnel_domains d JOIN tunnel_routes r ON r.id=d.route_id

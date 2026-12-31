@@ -142,7 +142,7 @@ func resourceUsageNative(identities machineRequestVerifier, service *resourceusa
 	}
 }
 
-// machineAuditBacklog accepts a host's offline session events (PLAN 3b offline-capable authority, F21-11). The
+// machineAuditBacklog accepts a host's offline session events. The
 // machine proof signs the whole body; the path names the same machine.
 // offlineTerminalAdopter is what the host's registration needs from the machines service.
 type offlineTerminalAdopter interface {

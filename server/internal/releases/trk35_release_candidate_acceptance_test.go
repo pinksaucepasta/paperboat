@@ -10,14 +10,12 @@ import (
 	"testing"
 )
 
-// TestTRK35ExternalBundleReady is the server-side half of the local release
-// candidate gate. The companion script creates the bundle from the real
+// The server-side half of the local release candidate gate. The companion script creates the bundle from the real
 // publisher output and passes its absolute path through the environment.
 //
-// TUF authenticity is enforced before this health check by the publisher's
-// verify-published step and by the SHA-256 authenticated bundle handoff. ReadCurrent
-// intentionally remains a shape/integrity gate for the origin; release clients
-// are the trust boundary that verify TUF signatures before consuming targets.
+// TUF authenticity is enforced before this health check by the publisher's verify-published step and by the SHA-256
+// authenticated bundle handoff. ReadCurrent intentionally remains a shape/integrity gate for the origin; release
+// clients are the trust boundary that verify TUF signatures before consuming targets.
 func TestTRK35ExternalBundleReady(t *testing.T) {
 	directory := strings.TrimSpace(os.Getenv("PAPERBOAT_TRK35_RELEASE_BUNDLE"))
 	if directory == "" {

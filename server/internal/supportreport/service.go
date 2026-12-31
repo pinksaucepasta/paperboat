@@ -356,7 +356,7 @@ func CaptureFromContext(ctx context.Context, component, operation, stage, code s
 	httpaccess.MarkReported(ctx)
 	// A request whose caller hung up (a timeout, a closed connection, a client restart) did not meet a server
 	// failure: no report and no error log, the same rule as httpapi's captureSupportFailure. A 503 recorded for it
-	// made the deploy gate refuse a server swap on one such request (2026-11-12, status 499 in the server log).
+	// would make the deploy gate refuse a server swap.
 	if errors.Is(ctx.Err(), context.Canceled) {
 		return ProjectFaultWithStack(ctx, component, operation, stage, code, err, nil)
 	}

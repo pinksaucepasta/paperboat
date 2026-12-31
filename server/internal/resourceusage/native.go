@@ -225,9 +225,10 @@ func nativeAuthorities(ctx context.Context, tx *db.Tx, machine string, generatio
 			continue
 		}
 		// A host-rules stream is attributed like its audit event: by the access decision online descriptors use
-		// for the peer the host's native session proved, in the workspace that decides it.
-		// shortcut: decided at report time, so bytes reported after the peer lost access are dropped (not charged).
-		reads.Queue(`SELECT d.workspace,'machine',m.id,m.alias,m.alias,d.reason IS NULL AND $1=m.id,'','',$4::text FROM user_machines m CROSS JOIN paperboat.machine_access_decision($4,m.id,$5,false,NULL) d WHERE m.id=$2 AND m.installation_generation=$3 AND m.deleted_at IS NULL`, r.AccessSessionID, machine, generation, r.PeerAccountID, ConsumerCapability(r.Consumer))
+		// for the peer the host's native session proved, in the workspace that decides it. The report comes after the bytes:
+		// those of a peer who has lost access since are the machine's own workspace's, which cannot say whose they were.
+		reads.Queue(`SELECT CASE WHEN p.known THEN d.workspace ELSE coalesce('team:'||m.owner_team_id,'personal:'||m.user_id) END,'machine',m.id,m.alias,m.alias,$1=m.id,'','',CASE WHEN p.known THEN $4::text END
+ FROM user_machines m CROSS JOIN paperboat.machine_access_decision($4,m.id,$5,false,NULL) d CROSS JOIN LATERAL (SELECT coalesce(d.reason,'policy') IN ('policy','team_sso_required') AS known) p WHERE m.id=$2 AND m.installation_generation=$3 AND m.deleted_at IS NULL`, r.AccessSessionID, machine, generation, r.PeerAccountID, ConsumerCapability(r.Consumer))
 	}
 	results := tx.SendBatch(ctx, reads)
 	for _, step := range []string{"lock", "unpack"} {

@@ -28,11 +28,6 @@ import (
 
 // The hosted MCP endpoint: Streamable HTTP, stateless, JSON responses, at /v1/mcp on this server. WorkOS AuthKit is
 // the authorization server; this server is the resource server (RFC 9728 metadata, 401 challenges, token checks).
-//
-// Prior art: NetBird serves its MCP endpoint on the management server the same way (stateless + JSON responses,
-// batches refused, each tool replaying REST operations in-process: netbird
-// management/internals/modules/mcpapi/server.go, dispatch.go); Coder serves RFC 9728 metadata for its remote MCP
-// (https://coder.com/docs/ai-coder/mcp-server).
 
 const mcpPath = "/v1/mcp"
 
@@ -188,8 +183,8 @@ func mcpAuthenticate(opts Options, rate *ratelimit.Limiter, next http.Handler) h
 }
 
 // readMCPClientName is the name the client says it has: in every request (2026-07-28) or, before that, only in initialize.
-// It refuses JSON-RPC batches: MCP dropped them, and one would run many tool calls for one rate-limited request (netbird
-// mcpapi/server.go rejectBatches). false: the request is answered. Only a caller with a good token gets this far.
+// It refuses JSON-RPC batches: MCP dropped them, and one would run many tool calls for one rate-limited request.
+// false: the request is answered. Only a caller with a good token gets this far.
 func readMCPClientName(w http.ResponseWriter, r *http.Request) (string, bool) {
 	if r.Method != http.MethodPost {
 		return "", true

@@ -17,8 +17,6 @@ import (
 
 // Operator management. The statements below run inside the caller's transaction (operatoractions.Execute, which
 // owns the receipt, the idempotency and the audit event), so each action and its receipt commit together.
-// Prior art: netbird management/server/user.go (an admin cannot block themselves; blocking ends the user's
-// sessions at once) and teleport lib/auth/accountrecovery.go (single-use token starts the account flow).
 
 var (
 	ErrNotFound  = errors.New("operator not found")

@@ -7,7 +7,7 @@ import { groupCliSessions } from "@/lib/session-rows"
 import { usePageParam } from "@/lib/use-page-param"
 import { SessionsList } from "@/components/sessions-list"
 
-/** The account's signed-in computers and app machines (GitHub's Sessions), each one signed out from here. */
+/** The account's signed-in computers and app machines, each one signed out from here. */
 export function CliSessions() {
   const pages = usePageParam("cli-sessions")
   const query = useApiQuery(cliSessionsQuery(pages.page))

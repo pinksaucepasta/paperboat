@@ -341,9 +341,9 @@ func writeDeviceError(w http.ResponseWriter, r *http.Request, err error) bool {
 }
 
 // decodeStrictJSON decodes a body that refuses unknown fields: bodies of our web apps (always current) and
-// E2EE/identity tripwires (a plaintext or a client-chosen account must fail loudly). The server is always the
-// newest party, so this only breaks a released client if the server drops a field that client still sends:
-// never drop one while the previous release sends it.
+// E2EE/identity tripwires (a plaintext or a client-chosen account must fail loudly). A pb newer than a self-hosted
+// server is refused here when it sends a new field: better than doing half of what it asked, and pb says that the
+// server is older. What signing in and connecting need is decodeClientJSON.
 func decodeStrictJSON(w http.ResponseWriter, r *http.Request, out any) bool {
 	return decodeBody(w, r, out, true)
 }

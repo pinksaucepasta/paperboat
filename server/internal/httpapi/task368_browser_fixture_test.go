@@ -72,7 +72,7 @@ func task368RegisterBrowserEdge(t *testing.T, ctx context.Context, database *sql
 	}
 }
 
-// Like Task40's connected fixture, provision the helper route only after the
+// Like the terminal sharing fixture, provision the helper route only after the
 // authenticated target process has bound its real TLS dispatch listener.
 func task368RegisterBrowserTarget(t *testing.T, ctx context.Context, database *sql.DB, directory, account string) {
 	t.Helper()
