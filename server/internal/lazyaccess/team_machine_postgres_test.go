@@ -195,6 +195,7 @@ func TestPoliciesOfATeamsMachinePostgres(t *testing.T) {
 
 	// Whoever made a tunnel or port there opens it while they may still make one there; the team's tunnel goes on without them.
 	teamstest.SetMachineAccess(t, database, team, machine, other, "tunnel_manage")
+	exec(`UPDATE paperboat.user_machines SET public_identity_key=repeat('k',43) WHERE id=$1`, machine) // an installed machine: it takes a tunnel
 	port, err := policies.Upsert(ctx, member, input(3500))
 	if err != nil {
 		t.Fatal(err)
