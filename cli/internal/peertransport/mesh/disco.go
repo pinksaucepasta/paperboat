@@ -99,6 +99,7 @@ type meowed struct {
 	to    [meowNonceLen]byte // the start id that asked
 	keep  [meowNonceLen]byte // the question's: lives is about this process
 	lives bool               // the process the asker wants to keep is another one than this, and it lives
+	yours bool               // to a question to all: the asker's session is with this process, or can be with no other
 }
 
 func (a meowed) encode() []byte {
@@ -109,7 +110,7 @@ func (a meowed) encode() []byte {
 	b = append(b, a.start[:]...)
 	b = append(b, a.to[:]...)
 	b = append(b, a.keep[:]...)
-	return append(b, flag(a.lives))
+	return append(b, flag(a.lives)|flag(a.yours)<<1)
 }
 
 func parseMeowed(pkt []byte) (a meowed, ok bool) {
@@ -120,7 +121,7 @@ func parseMeowed(pkt []byte) (a meowed, ok bool) {
 	copy(a.start[:], pkt[5+meowNonceLen:])
 	copy(a.to[:], pkt[5+2*meowNonceLen:])
 	copy(a.keep[:], pkt[5+3*meowNonceLen:])
-	a.lives = pkt[meowedLen-1] != 0
+	a.lives, a.yours = pkt[meowedLen-1]&1 != 0, pkt[meowedLen-1]&2 != 0
 	return a, true
 }
 

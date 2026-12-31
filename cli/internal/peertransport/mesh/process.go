@@ -7,6 +7,7 @@ import (
 	"errors"
 	"os"
 	"path/filepath"
+	"slices"
 	"sync"
 	"time"
 
@@ -80,7 +81,10 @@ func (s *Server) acceptFrom(peer key.NodePublic, process derpquic.Process, packe
 	if back && s.startBackground() {
 		go s.heardAgain(peer, disco) // the relay's reader does not wait for the peer map
 	}
-	return !heard || noted == process
+	if !heard {
+		return !s.hasFlow(peer) // it may be to another process
+	}
+	return noted == process
 }
 
 // heardAgain adds a peer back that another engine of it said goodbye for, as the engine that has its session here is heard: its network
@@ -308,6 +312,18 @@ func (s *Server) lives(start [meowNonceLen]byte) bool {
 		return false
 	}
 	return lockHeld(path)
+}
+
+// alone reports whether no other process of this machine serves its key.
+func (s *Server) alone() bool {
+	if s.ProcessDir == "" {
+		return true
+	}
+	entries, err := os.ReadDir(s.ProcessDir)
+	return err == nil && !slices.ContainsFunc(entries, func(entry os.DirEntry) bool {
+		path := filepath.Join(s.ProcessDir, entry.Name())
+		return entry.Name() != "lock" && path != s.processPath(s.startID) && lockHeld(path)
+	})
 }
 
 // lockHeld reports whether another holder has the lock on path.

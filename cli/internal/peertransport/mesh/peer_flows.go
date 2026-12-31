@@ -25,6 +25,13 @@ func (s *Server) connected(peer key.NodePublic) bool {
 	return flows != nil && !flows.heard.IsZero()
 }
 
+// hasFlow reports whether a flow to peer is open, heard or not.
+func (s *Server) hasFlow(peer key.NodePublic) bool {
+	s.flowsMu.Lock()
+	defer s.flowsMu.Unlock()
+	return s.flows[peer] != nil
+}
+
 // silence is how long no open flow to peer has received anything; very long without one.
 func (s *Server) silence(peer key.NodePublic) time.Duration {
 	s.flowsMu.Lock()

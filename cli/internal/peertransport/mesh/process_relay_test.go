@@ -31,6 +31,18 @@ import (
 type testRelay struct {
 	mu    sync.Mutex
 	conns []*testCarrier
+	late  key.NodePublic // what is sent to it waits until deliver
+	wait  []func()
+}
+
+// deliver hands out in order what waited, and nothing waits any more.
+func (r *testRelay) deliver() {
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	for _, one := range r.wait {
+		one()
+	}
+	r.late, r.wait = key.NodePublic{}, nil
 }
 
 type testCarrier struct {
@@ -65,13 +77,21 @@ func (c *testCarrier) Send(peer key.NodePublic, b []byte) error {
 			found = []*testCarrier{q}
 		}
 	}
-	for _, q := range found {
-		if q.processes.Accept == nil || q.processes.Accept(c.key, c.processes.Own, b) {
-			select {
-			case q.receive <- derp.ReceivedPacket{Source: c.key, Data: slices.Clone(b)}:
-			default:
+	b = slices.Clone(b)
+	arrive := func() {
+		for _, q := range found {
+			if q.processes.Accept == nil || q.processes.Accept(c.key, c.processes.Own, b) {
+				select {
+				case q.receive <- derp.ReceivedPacket{Source: c.key, Data: b}:
+				default:
+				}
 			}
 		}
+	}
+	if peer == c.relay.late {
+		c.relay.wait = append(c.relay.wait, arrive)
+	} else {
+		arrive()
 	}
 	return nil
 }
@@ -482,6 +502,43 @@ func TestAStreamOutlivesAGoodbyeAndAGap(t *testing.T) {
 		}
 		p.answers(what, after(), "old", 25*time.Second) // a new session is asked for after 15 s without an answer
 	}
+}
+
+// A computer that knows no process of the machine yet has only the old one's address, and the relay is slow: a direct answer lets its
+// first stream open, to the old process, and the new process's answer comes first from the relay. The stream's process is noted all the
+// same, the new one's addresses lead nobody away, and the next stream goes where the first is.
+func TestTheFirstStreamDecidesBeforeAnyAnswer(t *testing.T) {
+	p := newUpdatedPair(t)
+	old := p.process(7, "old")
+	next := p.process(8, "new")
+	restartPeerEndpoints(t, next)
+	p.contact(old, 1)
+	p.relay.mu.Lock()
+	p.relay.late = p.clientKey.Public()
+	p.relay.mu.Unlock()
+	stream := p.dial()
+	p.answers("the first stream", stream, "old", 5*time.Second)
+	p.relay.deliver()
+	next.lb.advertiseEndpoints()
+	process := func() [meowNonceLen]byte {
+		p.client.peerReadyMu.Lock()
+		defer p.client.peerReadyMu.Unlock()
+		return p.client.peerStarts[p.hostKey.Public()]
+	}
+	for deadline := time.Now().Add(5 * time.Second); process() != old.startID; time.Sleep(20 * time.Millisecond) {
+		if time.Now().After(deadline) {
+			t.Fatalf("the computer has process %x, its stream is with %x", process(), old.startID)
+		}
+	}
+	for range 5 {
+		next.lb.advertiseEndpoints()
+		time.Sleep(200 * time.Millisecond)
+		p.answers("the first stream after the answers", stream, "old", time.Second)
+	}
+	if p.knows(next) {
+		t.Fatal("the new process led the first stream's path to itself")
+	}
+	p.answers("a stream beside it", p.dial(), "old", 5*time.Second)
 }
 
 // Right after an update the computer knows only the old process's addresses, on a direct path. Its next stream works there at once, and

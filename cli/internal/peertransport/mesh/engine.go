@@ -448,6 +448,7 @@ func (s *Server) answerMeow(src key.NodePublic, regionID tailcfg.DERPRegionID, q
 	// derp.go derpRoute, issue 150).
 	// A reply route, kept apart from the signed home (magicsock derpRoute vs derpAddr); it expires back to the home.
 	_ = lb.setPeerRelayRegion(src, regionID)
+	answer.yours = question.all && (lb.sessionState(src) == device.PeerSessionEstablished || s.alone())
 	// A question to every process has several answers and the peer takes one: another process's addresses would lead it away again.
 	if _, err := mc.SendDERPPacketTo(src, regionID, answer.encode()); err == nil && !question.all {
 		// The client's peer map is installed before it sends the meow.
@@ -467,9 +468,11 @@ func (s *Server) meowed(src key.NodePublic, regionID tailcfg.DERPRegionID, answe
 	// The waiter is claimed under peerReadyMu and the region set without it: setPeerRelayRegion takes policyMu, which
 	// SetPeerContacts and InvalidateAuthorizedPeer hold while they take peerReadyMu (ABBA, review of b6eb2018c).
 	s.peerReadyMu.Lock()
-	// Asked before the open stream to the noted process was there, so it does not say that this one is dead. The question is repeated and
-	// names it now.
-	if noted, known := s.peerStarts[src]; known && !answer.lives && answer.start != noted && answer.keep != noted && s.connected(src) {
+	// An open stream decides, not an answer. One asked before the stream to the noted process was there does not say that this one is
+	// dead; and a stream that a direct answer let open before any process was noted may be another one's. The question is repeated.
+	noted, known := s.peerStarts[src]
+	other := known && answer.start != noted && answer.keep != noted && s.connected(src) || !known && !answer.yours && s.hasFlow(src)
+	if other && !answer.lives {
 		s.peerReadyMu.Unlock()
 		diagnosticlog.TryInfo("native underlay session", "stage", "answer_before_stream")
 		return
@@ -717,8 +720,12 @@ func (s *Server) awaitMeow(ctx context.Context, peer key.NodePublic, sent func()
 	}
 }
 
-// question is a handshake for peer under nonce, to its newest process or to all.
+// question is a handshake for peer under nonce, to its newest process or to all: also when a flow is open and its process not known.
 func (s *Server) question(peer key.NodePublic, nonce [meowNonceLen]byte, all bool) []byte {
+	s.peerReadyMu.Lock()
+	_, known := s.peerStarts[peer]
+	s.peerReadyMu.Unlock()
+	all = all || !known && s.hasFlow(peer)
 	return meowPing{node: s.lb.pub, disco: s.lb.sys.MagicSock.Get().DiscoPublicKey(), nonce: nonce, start: s.startID, keep: s.kept(peer), all: all}.encode()
 }
 
