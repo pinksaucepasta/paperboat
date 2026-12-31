@@ -752,6 +752,36 @@ func TestPostgresCompanySignInOfSomebodyTurnedOff(t *testing.T) {
 	c.has(account, "member")
 }
 
+// With "Only people in mapped groups" on, joining on first sign-in takes nobody whom the directory does not want in the team.
+func TestPostgresJoinOnFirstSignInFollowsTheDirectory(t *testing.T) {
+	c := newCompany(t).live()
+	seats := c.seats.(*fakeSeats)
+	c.exec(`UPDATE paperboat.teams SET sso_jit=true,directory_mapped_only=true WHERE team_id=$1`, c.team)
+	c.exec(`INSERT INTO paperboat.team_scim(team_id) VALUES($1)`, c.team)
+	email := "anna" + c.x + "@" + c.domain
+	c.exec(`INSERT INTO paperboat.team_scim_users(team_id,id,user_name,email,active,attributes) VALUES($1,'anna','anna',$2,true,'{}')`, c.team, email)
+	anna := c.account("company_anna_"+c.x, email, true)
+	c.person("anna", email)
+	_, err := c.signIn(anna)
+	c.refused("in no mapped group", ErrNoAccess, err)
+	c.person("new", "new"+c.x+"@"+c.domain)
+	_, err = c.signIn("")
+	c.refused("not in the directory", ErrNoAccess, err)
+	c.exec(`INSERT INTO paperboat.team_jit_requests(team_id,account_id) VALUES($1,$2)`, c.team, anna)
+	c.refused("the request", ErrNoAccess, c.join(c.ctx, joinRequest{team: c.team, account: anna, owner: c.owner}))
+	if len(seats.calls) != 0 {
+		t.Fatalf("seats were bought: %v", seats.calls)
+	}
+	c.exec(`INSERT INTO paperboat.team_scim_groups(team_id,id,name) VALUES($1,'g','G')`, c.team)
+	c.exec(`INSERT INTO paperboat.team_scim_members(team_id,group_id,user_id) VALUES($1,'g','anna')`, c.team)
+	c.exec(`INSERT INTO paperboat.team_directory_group_roles(team_id,group_id,role) VALUES($1,'g','member')`, c.team)
+	c.person("anna", email)
+	if out, err := c.signIn(anna); err != nil || out.State != StateSignedIn {
+		t.Fatalf("in a mapped group: %+v %v", out, err)
+	}
+	c.has(anna, "member")
+}
+
 // A team whose card is declined waits with its joins; everybody else's go on, and its own once the card works.
 func TestPostgresADeclinedCardKeepsNobodyElseOut(t *testing.T) {
 	c := newCompany(t)

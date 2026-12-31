@@ -161,6 +161,8 @@ type AppDevice struct {
 	Model      string `json:"model,omitempty"`
 	OSVersion  string `json:"os_version,omitempty"`
 	AppVersion string `json:"app_version,omitempty"`
+	// TerminalNotices is whether its person wants to be told when a terminal needs them; nil leaves the server's.
+	TerminalNotices *bool `json:"terminal_notices,omitempty"`
 	// Offline is the app's goodbye, sent alone.
 	Offline bool `json:"offline,omitempty"`
 	// PushAddress is where the server wakes the closed app; left out while the app does not know it.
@@ -172,15 +174,29 @@ func (c *Client) SetAppDevice(ctx context.Context, appID string, device AppDevic
 	return c.do(ctx, http.MethodPut, "/v1/apps/"+url.PathEscape(appID)+"/device", device, nil)
 }
 
-// AppDeliveries is GET /v1/app-deliveries: what waits for the calling app, and whether the server has no address to
-// wake it at although it wakes phones.
-func (c *Client) AppDeliveries(ctx context.Context) (deliveries []AppDelivery, pushAddressMissing bool, err error) {
-	var out struct {
-		Deliveries         []AppDelivery `json:"deliveries"`
-		PushAddressMissing bool          `json:"push_address_missing"`
-	}
+// AppTerminal is a terminal of the phone's person that needs them ("needs_you") or finished long work ("done").
+type AppTerminal struct {
+	ID          string    `json:"id"`
+	Name        string    `json:"name"`
+	MachineID   string    `json:"machine_id"`
+	MachineName string    `json:"machine_name"`
+	State       string    `json:"state"`
+	Since       time.Time `json:"since"`
+	Workspace   string    `json:"workspace"`
+}
+
+// AppWaiting is what waits for the calling app.
+type AppWaiting struct {
+	Deliveries []AppDelivery `json:"deliveries"`
+	Terminals  []AppTerminal `json:"terminals"`
+	// PushAddressMissing: the server has no address to wake the app at although it wakes phones.
+	PushAddressMissing bool `json:"push_address_missing"`
+}
+
+// AppDeliveries is GET /v1/app-deliveries.
+func (c *Client) AppDeliveries(ctx context.Context) (out AppWaiting, err error) {
 	err = c.do(ctx, http.MethodGet, "/v1/app-deliveries", nil, &out)
-	return out.Deliveries, out.PushAddressMissing, err
+	return out, err
 }
 
 // CollectAppDelivery is POST /v1/app-deliveries/{id}/descriptor.

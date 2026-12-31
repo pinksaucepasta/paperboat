@@ -11,6 +11,7 @@ import (
 	"github.com/jackc/pgx/v5"
 	"github.com/pinksaucepasta/paperboat/server/internal/accountingauthority"
 	"github.com/pinksaucepasta/paperboat/server/internal/audit"
+	"github.com/pinksaucepasta/paperboat/server/internal/auth"
 	"github.com/pinksaucepasta/paperboat/server/internal/db"
 	"github.com/pinksaucepasta/paperboat/server/internal/db/dbsqlc"
 	"github.com/pinksaucepasta/paperboat/server/internal/emailpolicy"
@@ -61,6 +62,7 @@ var (
 	ErrPairingPlatformUnsupported           = errors.New("machine pairing platform is unsupported")
 	ErrEnrollmentState                      = errors.New("user-machine enrollment state does not allow this operation")
 	ErrIdempotencyKeyRequired               = errors.New("user-machine enrollment idempotency key is required")
+	ErrIdempotencyKeyConflict               = errors.New("the enrollment's idempotency key was used with another credential")
 	ErrWorkspaceForbidden                   = errors.New("machines cannot be added to that workspace")
 	ErrTerminalSessionNotFound              = errors.New("user-machine terminal session not found")
 	ErrTerminalSessionEnded                 = errors.New("user-machine terminal session has closed")
@@ -126,10 +128,18 @@ func (s *Service) consumeInstallation(ctx context.Context, verifier, publicIdent
 	}
 	hash := sha256.Sum256([]byte(verifier))
 	now := s.now().UTC()
+	var account, apiToken sql.NullString
+	if err := s.db.SQL().QueryRowContext(ctx, `SELECT t.account_id,t.id FROM paperboat.user_machine_pairings p JOIN paperboat.api_tokens t ON t.id=p.api_token_id WHERE p.verifier_hash=$1`, hash[:]).Scan(&account, &apiToken); err != nil && !errors.Is(err, sql.ErrNoRows) {
+		return nil, err
+	}
+	ctx = withPairingToken(ctx, account, apiToken)
 	var ciphertext []byte
 	var recoveryPairing dbsqlc.UserMachinePairing
 	var recoveryUserID string
 	err = s.db.InTx(ctx, func(ctx context.Context, tx *db.Tx) error {
+		if err := refuseEndedOriginTx(ctx, tx, hash[:]); err != nil {
+			return err
+		}
 		value, err := tx.Queries().ConsumeUserMachineInstallationConfig(ctx, dbsqlc.ConsumeUserMachineInstallationConfigParams{VerifierHash: hash[:], PublicIdentityKey: publicIdentityKey})
 		if errors.Is(err, sql.ErrNoRows) {
 			// A successful response can be lost after the database transaction
@@ -565,18 +575,20 @@ type EnrollmentStart struct {
 }
 
 type EnrollmentOptions struct {
+	// Origin is who or what asks for it; the computer's pb session keeps its limits.
+	Origin auth.Origin
 	// WorkspaceTeamID is the team the machine joins when it enrolls; empty keeps it Personal.
 	WorkspaceTeamID string
-}
-
-func (s *Service) StartEnrollment(ctx context.Context, userID, idempotencyKey string) (EnrollmentStart, error) {
-	return s.StartEnrollmentWithOptions(ctx, userID, idempotencyKey, EnrollmentOptions{})
 }
 
 func (s *Service) StartEnrollmentWithOptions(ctx context.Context, userID, idempotencyKey string, options EnrollmentOptions) (EnrollmentStart, error) {
 	userID, idempotencyKey = strings.TrimSpace(userID), strings.TrimSpace(idempotencyKey)
 	if userID == "" || idempotencyKey == "" || len(idempotencyKey) > 128 {
 		return EnrollmentStart{}, ErrIdempotencyKeyRequired
+	}
+	origin, apiToken, recipeID, err := options.Origin.Columns()
+	if err != nil {
+		return EnrollmentStart{}, err
 	}
 	if err := s.enrollmentTeam(ctx, userID, options.WorkspaceTeamID); err != nil {
 		return EnrollmentStart{}, err
@@ -589,6 +601,9 @@ func (s *Service) StartEnrollmentWithOptions(ctx context.Context, userID, idempo
 	if err := s.db.InTx(ctx, func(ctx context.Context, tx *db.Tx) error {
 		if err := emailpolicy.ConfirmedTx(ctx, tx, userID); err != nil {
 			return err
+		}
+		if team := teamTokenTeam(ctx); team != "" {
+			return mayAddToTokenTeamTx(ctx, tx, userID, team)
 		}
 		return planlimits.CheckTx(ctx, tx, planlimits.Scope{Account: userID, Team: options.WorkspaceTeamID}, planlimits.Machines)
 	}); err != nil {
@@ -610,9 +625,13 @@ func (s *Service) StartEnrollmentWithOptions(ctx context.Context, userID, idempo
 			ID: newID("pairing"), UserID: sql.NullString{String: userID, Valid: true}, OperationID: sql.NullString{String: newID("operation"), Valid: true}, IdempotencyKey: sql.NullString{String: idempotencyKey, Valid: true},
 			BootstrapTokenHash: hash[:], BootstrapTokenCiphertext: ciphertext, ExpiresAt: expires,
 			WorkspaceTeamID: sql.NullString{String: options.WorkspaceTeamID, Valid: options.WorkspaceTeamID != ""},
+			Origin:          origin.String, ApiTokenID: apiToken, RecipeID: recipeID,
 		})
 		if err != nil {
 			return err
+		}
+		if pairingOrigin(row) != options.Origin { // the key's command is another credential's, which may reach more
+			return ErrIdempotencyKeyConflict
 		}
 		return s.audit.WriteTx(ctx, tx, audit.Event{ActorUserID: userID, ActorType: audit.ActorUser, EventType: "machine.enrollment_started", ResourceType: "pairing", ResourceID: row.ID, IdempotencyKey: "machine.enrollment_started:" + row.ID, Metadata: map[string]any{"operation_id": row.OperationID, "generation": row.Generation}})
 	})
@@ -672,7 +691,12 @@ func (s *Service) CancelEnrollment(ctx context.Context, userID, enrollmentID str
 	})
 }
 
-func (s *Service) RetryEnrollment(ctx context.Context, userID, enrollmentID string) (EnrollmentStart, error) {
+// RetryEnrollment opens a finished install command again, as a new one of origin.
+func (s *Service) RetryEnrollment(ctx context.Context, by auth.Origin, userID, enrollmentID string) (EnrollmentStart, error) {
+	origin, apiToken, recipeID, err := by.Columns()
+	if err != nil {
+		return EnrollmentStart{}, err
+	}
 	if strings.TrimSpace(s.encryptionKey) == "" {
 		return EnrollmentStart{}, errors.New("user-machine enrollment encryption is not configured")
 	}
@@ -698,7 +722,13 @@ func (s *Service) RetryEnrollment(ctx context.Context, userID, enrollmentID stri
 	}
 	var row dbsqlc.UserMachinePairing
 	err = s.db.InTx(ctx, func(ctx context.Context, tx *db.Tx) (err error) {
-		row, err = tx.Queries().RetryBootstrapPairing(ctx, dbsqlc.RetryBootstrapPairingParams{BootstrapTokenHash: hash[:], BootstrapTokenCiphertext: ciphertext, ExpiresAt: s.now().UTC().Add(s.policy.PairingLifetime), ID: strings.TrimSpace(enrollmentID), UserID: sql.NullString{String: strings.TrimSpace(userID), Valid: true}})
+		team := teamTokenTeam(ctx)
+		if team != "" {
+			if err := mayAddToTokenTeamTx(ctx, tx, userID, team); err != nil {
+				return err
+			}
+		}
+		row, err = tx.Queries().RetryBootstrapPairing(ctx, dbsqlc.RetryBootstrapPairingParams{Origin: origin.String, ApiTokenID: apiToken, RecipeID: recipeID, BootstrapTokenHash: hash[:], BootstrapTokenCiphertext: ciphertext, ExpiresAt: s.now().UTC().Add(s.policy.PairingLifetime), ID: strings.TrimSpace(enrollmentID), UserID: sql.NullString{String: strings.TrimSpace(userID), Valid: true}})
 		if err != nil {
 			return err
 		}
@@ -841,6 +871,14 @@ func (s *Service) PrepareAuthenticatedMachineInstallation(ctx context.Context, u
 		if !errors.Is(existingErr, sql.ErrNoRows) {
 			return existingErr
 		}
+		by, loadErr := auth.SessionOriginTx(ctx, tx, userID, cliClientSessionID)
+		if loadErr != nil {
+			return loadErr
+		}
+		origin, apiToken, recipeID, loadErr := by.Columns()
+		if loadErr != nil {
+			return loadErr
+		}
 		pairing, loadErr = tx.Queries().CreateAuthenticatedMachineInstallationPairing(ctx, dbsqlc.CreateAuthenticatedMachineInstallationPairingParams{
 			ID:           newID("pairing"),
 			VerifierHash: verifierHash[:], UserCode: sql.NullString{String: userCode, Valid: true},
@@ -857,6 +895,7 @@ func (s *Service) PrepareAuthenticatedMachineInstallation(ctx context.Context, u
 			OperationID:             sql.NullString{String: in.OperationID, Valid: true},
 			InstallationGeneration:  sql.NullInt64{Int64: in.InstallationGeneration, Valid: true},
 			ExpiresAt:               expiresAt,
+			Origin:                  origin.String, ApiTokenID: apiToken, RecipeID: recipeID,
 		})
 		if loadErr != nil {
 			if userMachineTerminalSessionUniqueViolation(loadErr) {
@@ -897,12 +936,7 @@ func (s *Service) PrepareAuthenticatedMachineInstallation(ctx context.Context, u
 			}
 			return nil
 		}
-		// A recipe or API-token session's machine session stays restricted and server-authorized.
-		var restricted bool
-		if err := s.db.SQL().QueryRowContext(ctx, `SELECT recipe_id IS NOT NULL OR api_token_id IS NOT NULL FROM paperboat.cli_client_sessions WHERE id=$1 AND user_id=$2`, cliClientSessionID, userID).Scan(&restricted); err != nil {
-			return AuthenticatedMachineInstallation{}, err
-		}
-		build, buildErr := s.buildInstallationMaterial(ctx, userID, pairing, machine, operationKey, nil, true, in.CanReuseRuntimeIdentity, "", authorityGuard, restricted)
+		build, buildErr := s.buildInstallationMaterial(ctx, userID, pairing, machine, operationKey, nil, true, in.CanReuseRuntimeIdentity, "", authorityGuard)
 		if buildErr != nil {
 			return AuthenticatedMachineInstallation{}, buildErr
 		}
@@ -918,7 +952,7 @@ func (s *Service) PrepareAuthenticatedMachineInstallation(ctx context.Context, u
 			if len(candidateCiphertext) == 0 {
 				return ErrMachineInstallationOperationConflict
 			}
-			if err := s.persistInstallationCLISessionTx(ctx, tx, userID, currentMachine, candidateBuild, cliClientSessionID); err != nil {
+			if err := s.persistInstallationCLISessionTx(ctx, tx, userID, currentMachine, candidateBuild, pairingOrigin(current)); err != nil {
 				return err
 			}
 			if n, setErr := tx.Queries().SetUserMachineInstallationConfig(ctx, dbsqlc.SetUserMachineInstallationConfigParams{ID: current.ID, Ciphertext: candidateCiphertext}); setErr != nil {

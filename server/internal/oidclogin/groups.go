@@ -25,6 +25,8 @@ type Groups struct {
 	Sent bool
 	// Problem is why the groups are not known, for an admin: then they mean nothing, not that there are none.
 	Problem string
+	// LeftOut: the provider said that it left the list out, or it was too long.
+	LeftOut bool
 }
 
 // TestedGroups is what a provider sent in a test sign-in.
@@ -49,7 +51,7 @@ func GroupName(name string) bool {
 
 func (c groupClaims) read() Groups {
 	if _, left := c.ClaimNames["groups"]; left || c.HasGroups != nil && c.HasGroups != false {
-		return Groups{Sent: true, Problem: "Somebody is in too many groups for the provider to list them. Send only the groups assigned to the app."}
+		return Groups{Sent: true, Problem: "Somebody is in too many groups for the provider to list them. Send only the groups assigned to the app.", LeftOut: true}
 	}
 	if len(c.Groups) == 0 || string(c.Groups) == "null" {
 		return Groups{}
@@ -68,7 +70,7 @@ func (c groupClaims) read() Groups {
 	slices.Sort(names)
 	names = slices.Compact(names)
 	if len(names) > maxGroups {
-		return Groups{Sent: true, Problem: "Somebody is in more than 1,000 groups. Send only the groups assigned to the app."}
+		return Groups{Sent: true, Problem: "Somebody is in more than 1,000 groups. Send only the groups assigned to the app.", LeftOut: true}
 	}
 	return Groups{Names: names, Sent: true}
 }

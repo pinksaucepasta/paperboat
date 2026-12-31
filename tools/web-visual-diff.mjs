@@ -26,6 +26,8 @@ const wideTitles = [
   "tunnels-ended-menu-temporary",
 ];
 const extraNetworkLooks = ["light-1024", "dark-1024", "light-1440", "dark-1440", "light-390", "dark-390"];
+const tabletTitles = ["terminals", "terminal-tabs", "terminal-tabs-end"];
+const tabletLooks = ["light-768", "dark-768"];
 const takes = ["before", "again", "after"];
 
 async function compare(before, after, out) {
@@ -37,7 +39,9 @@ async function compare(before, after, out) {
       wideTitles.some((title) => only.test(`console-${title}-${look}`)),
     )
       ? [...looks, ...extraNetworkLooks]
-      : looks;
+      : [...looks];
+  if (only && tabletLooks.some((look) => tabletTitles.some((title) => only.test(`console-${title}-${look}`))))
+    activeLooks.push(...tabletLooks);
   const jobs = activeLooks.flatMap((look) => takes.map((take) => ({ look, take })));
   const failed = [];
   // Two looks at a time: the three takes of a look run side by side, under the same load.
@@ -214,6 +218,7 @@ async function shoot(tree, look, out, port) {
     await import("../admin/scripts/shots.mjs");
   const { stubMachines, stubInspector } =
     await import("../console/scripts/machine-stub.mjs");
+  const { terminalDetails } = await import("../console/scripts/pages-stub.mjs");
   const stub = await consoleStub();
   await new Promise((ready) => stub.listen(stubPort, "127.0.0.1", ready));
 
@@ -306,7 +311,7 @@ async function shoot(tree, look, out, port) {
           )
           .catch(() => notes.push("still loading"));
       await page.goto(origin + path, { timeout: 60_000 });
-      await page.locator("main, h1").first().waitFor();
+      await page.locator("main, h1, [role=tablist]").first().waitFor();
       await page
         .waitForLoadState("networkidle", { timeout: 5_000 })
         .catch(() => {});
@@ -334,7 +339,7 @@ async function shoot(tree, look, out, port) {
     await context.close();
   };
 
-  const onlyNetwork = width === 1024 || width === 1440 || width === 390;
+  const onlyNetwork = width === 1024 || width === 1440 || width === 390 || width === 768;
   for (const [title, path, act, before, as] of onlyNetwork ? [] : adminPages) {
     for (const [prefix, session] of Object.entries({
       "": as ?? "admin",
@@ -401,7 +406,7 @@ async function shoot(tree, look, out, port) {
     workspace,
     server,
     scenario = "rows",
-  ] of onlyNetwork ? consolePages.filter(([t]) => wideTitles.includes(t)) : consolePages)
+  ] of onlyNetwork ? consolePages.filter(([t]) => (width === 768 ? tabletTitles : wideTitles).includes(t)) : consolePages)
     await photograph(`console-${title}`, {
       origin: origins.console,
       path,
@@ -417,7 +422,22 @@ async function shoot(tree, look, out, port) {
       prepare: async (context) => {
         await (path.endsWith("/inspect")
           ? stubInspector(context)
-          : stubMachines(context, { inbox }));
+          : stubMachines(context, { inbox, terminals: terminalDetails }));
+        // Tabs this browser remembers, for the page of one terminal.
+        await context.addInitScript(
+          ([key, ids]) =>
+            localStorage.setItem(
+              key,
+              JSON.stringify({
+                tabs: ids.map((pane) => ({ tree: { pane }, pane })),
+                active: 0,
+              }),
+            ),
+          [
+            "pb-terminal-layout:acc_0:personal",
+            ["term_1", "term_5", "term_6", "term_7", "term_8", "term_9"],
+          ],
+        );
         await context.route("**/environment-vault/worker.js*", (route) =>
           route.fulfill({
             contentType: "text/javascript",
@@ -587,6 +607,8 @@ export const lists = [
   ["machine-environment", "/machines/m1/environment", unlock()],
   ["terminals", "/terminals"],
   ["terminals-many", "/terminals", undefined, false, "personal", "", "many"],
+  ["terminal-tabs", "/terminals/term_1"],
+  ["terminal-tabs-end", "/terminals/term_9"],
   ["terminals-recordings", "/terminals", recordings],
   ["terminals-recordings-team", "/terminals", recordings, false, "acme"],
   ["tunnels", "/tunnels"],
@@ -803,6 +825,7 @@ export const lists = [
   ["billing", "/billing"],
   ["billing-team", "/billing", undefined, false, "acme"],
   ["account", "/account"],
+  ["not-found", "/no-such-page"],
 ];
 
 /** pages-stub.mjs, with rows for the lists it has none for. */

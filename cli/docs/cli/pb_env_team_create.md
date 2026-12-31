@@ -8,7 +8,7 @@ Only the team's owner can do this. Afterwards set variables with pb env set <nam
 
 A team's variables are encrypted with a key that only the members you give it to hold.
 
-Global options () apply to this command too; see pb(1).
+Global options (--config, --json, --no-customization, --server, --workspace) apply to this command too; see pb(1).
 
 ```
 pb env team create <team> [flags]

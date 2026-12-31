@@ -3,17 +3,14 @@ package usermachines
 import (
 	"context"
 	"database/sql"
-	"errors"
 
 	"github.com/pinksaucepasta/paperboat/server/internal/auth"
 	"github.com/pinksaucepasta/paperboat/server/internal/db"
 	"github.com/pinksaucepasta/paperboat/server/internal/db/dbsqlc"
+	"github.com/pinksaucepasta/paperboat/server/internal/planlimits"
 	"github.com/pinksaucepasta/paperboat/server/internal/teams"
 	"github.com/pinksaucepasta/paperboat/server/internal/workspace"
 )
-
-// ErrSessionOfAnotherMachine means the pb session of a team's token is signed in on another machine.
-var ErrSessionOfAnotherMachine = errors.New("this session is signed in on another machine")
 
 // teamTokenTeam is the team whose API token the request runs with, else "". A recipe places its machine itself.
 func teamTokenTeam(ctx context.Context) string {
@@ -24,36 +21,78 @@ func teamTokenTeam(ctx context.Context) string {
 	return pin.TeamID
 }
 
-// refuseTeamTokenAdoptionTx refuses a team's token the setup of a machine outside the team, except the one its session
-// is signed in on, which may still wait for the team's approval.
-func refuseTeamTokenAdoptionTx(ctx context.Context, tx *db.Tx, account, machineID, session string) error {
-	team := teamTokenTeam(ctx)
+func pairingOrigin(pairing dbsqlc.UserMachinePairing) auth.Origin {
+	return auth.StoredOrigin(pairing.Origin, pairing.ApiTokenID, pairing.RecipeID)
+}
+
+// pairingTokenTeamTx is the team whose API token made the install command, else "". A command ends with its token.
+func pairingTokenTeamTx(ctx context.Context, tx *db.Tx, pairing dbsqlc.UserMachinePairing) (team string, err error) {
+	if !pairing.ApiTokenID.Valid {
+		return "", nil
+	}
+	err = tx.QueryRow(ctx, `SELECT coalesce(team_id,'') FROM api_tokens WHERE id=$1 AND revoked_at IS NULL AND expires_at>now()`, pairing.ApiTokenID.String).Scan(&team)
+	if exactNoRows(err) {
+		return "", ErrEnrollmentTokenExpired
+	}
+	return team, err
+}
+
+// withPairingToken is ctx as a request of the API token that made the pairing: a computer that pairs or fetches its
+// installation shows no credential, and what a team lets that token do does not wait for its person's company sign-in.
+func withPairingToken(ctx context.Context, account, apiToken sql.NullString) context.Context {
+	if !apiToken.Valid {
+		return ctx
+	}
+	return db.WithCredential(ctx, account.String, apiToken.String)
+}
+
+// refuseEndedOriginTx refuses the installation of verifier when its origin is unknown or has ended since, or the person
+// whose API token it is may no longer install on the machine.
+func refuseEndedOriginTx(ctx context.Context, tx *db.Tx, verifierHash []byte) error {
+	var ended bool
+	err := tx.QueryRow(ctx, `SELECT EXISTS(SELECT 1 FROM user_machine_pairings p LEFT JOIN api_tokens t ON t.id=p.api_token_id LEFT JOIN recipes r ON r.id=p.recipe_id
+ WHERE p.verifier_hash=$1 AND (p.origin IS NULL AND p.state IN ('approved','consumed') OR r.revoked_at IS NOT NULL OR t.revoked_at IS NOT NULL OR t.expires_at<=now()
+  OR t.id IS NOT NULL AND p.user_machine_id IS NOT NULL AND NOT machine_management_allowed(t.account_id,p.user_machine_id)))`, verifierHash).Scan(&ended)
+	if err == nil && ended {
+		return ErrInstallationExpired
+	}
+	return err
+}
+
+// refuseOutsideTokenTeamTx refuses team's token ("" is none) the setup of a machine outside the team.
+func refuseOutsideTokenTeamTx(ctx context.Context, tx *db.Tx, account, team, machineID string) error {
 	if team == "" {
 		return nil
 	}
-	var own bool
-	err := tx.QueryRow(ctx, `SELECT paperboat.workspace_sees_item($1,$2,'machine',$3)
-	 OR EXISTS(SELECT 1 FROM cli_client_sessions WHERE id=$4 AND user_id=$1 AND user_machine_id=$3)`, account, team, machineID, session).Scan(&own)
-	if err == nil && !own {
+	var here bool
+	err := tx.QueryRow(ctx, `SELECT paperboat.workspace_sees_item($1,$2,'machine',$3)`, account, team, machineID).Scan(&here)
+	if err == nil && !here {
 		return workspace.ErrForbidden
 	}
 	return err
 }
 
-// placeTeamTokenMachineTx puts a machine that a team's token set up into that team, as pairing for the team does, and
-// signs the session in on it, so it can finish the setup while the team's approval is pending.
-func placeTeamTokenMachineTx(ctx context.Context, tx *db.Tx, account, machineID, session string) error {
-	team := teamTokenTeam(ctx)
-	if team == "" {
-		return nil
-	}
-	bound, err := tx.Queries().BindCLIClientSessionToUserMachine(ctx, dbsqlc.BindCLIClientSessionToUserMachineParams{TargetMachineID: sql.NullString{String: machineID, Valid: true}, TargetCLISessionID: session, TargetUserID: account})
-	if err != nil {
+// mayAddToTokenTeamTx is whether account's token may add one more machine to its team. The right comes first: who has
+// none learns neither the team's names nor how many machines it has.
+func mayAddToTokenTeamTx(ctx context.Context, tx *db.Tx, account, team string) error {
+	if err := teams.MayMoveMachineTx(ctx, tx, account, team); err != nil {
 		return err
 	}
-	admission, err := teams.ShareEnrolledMachineTx(ctx, tx, account, team, machineID)
-	if err == nil && admission == teams.AdmissionPending && bound != 1 {
-		return ErrSessionOfAnotherMachine // it could not finish the setup of a machine the team has not approved
+	return planlimits.CheckTx(ctx, tx, planlimits.Scope{Team: team}, planlimits.Machines)
+}
+
+// giveToTokenTeamTx makes the machine that team's token just added the team's own, as moving one there does: the same
+// people may do it, and its number and its name (alias, or the next free one) are the team's.
+func giveToTokenTeamTx(ctx context.Context, tx *db.Tx, account, team string, machine dbsqlc.UserMachine, alias string, explicit bool) (dbsqlc.UserMachine, error) {
+	if err := mayAddToTokenTeamTx(ctx, tx, account, team); err != nil {
+		return machine, err
 	}
-	return err
+	alias, err := allocateMachineAlias(ctx, tx.Queries(), "team:"+team, alias, explicit)
+	if err != nil {
+		return machine, err
+	}
+	if err := teams.TakeOverMachineTx(ctx, tx, account, team, machine.ID, alias); err != nil {
+		return machine, err
+	}
+	return tx.Queries().GetUserMachineForUpdate(ctx, dbsqlc.GetUserMachineForUpdateParams{ID: machine.ID, UserID: account})
 }

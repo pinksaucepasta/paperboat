@@ -2,8 +2,10 @@ import 'dart:async';
 
 import 'package:material_ui/material_ui.dart';
 
+import '../core/events.dart';
 import '../core/models.dart';
 import '../state/app_models.dart';
+import '../state/errors.dart';
 import '../theme/motion.dart';
 import '../theme/space.dart';
 import '../widgets/search_field.dart';
@@ -35,6 +37,7 @@ class HomeShell extends StatefulWidget {
 
 class _HomeShellState extends State<HomeShell> {
   bool _prompting = false;
+  bool _switching = false;
 
   /// The shared files the open machine list is about; null when none is open.
   List<LocalFile>? _asking;
@@ -52,6 +55,8 @@ class _HomeShellState extends State<HomeShell> {
     _models.files.addListener(_files);
     _models.workspace.addListener(_workspace);
     _models.filesWanted.addListener(_openFiles);
+    _models.terminalWanted.addListener(_openWanted);
+    _models.machines.addListener(_openWanted);
     _models.serverLink.addListener(_refuseServerLink);
     WidgetsBinding.instance.addPostFrameCallback((_) => _refuseServerLink());
     _generation = _models.workspace.generation;
@@ -60,6 +65,7 @@ class _HomeShellState extends State<HomeShell> {
       final notice = _models.workspace.takeNotice();
       if (notice != null && mounted) showMessage(context, notice);
       _openFiles();
+      _openWanted();
       unawaited(_files());
     });
   }
@@ -69,6 +75,8 @@ class _HomeShellState extends State<HomeShell> {
     _models.files.removeListener(_files);
     _models.workspace.removeListener(_workspace);
     _models.filesWanted.removeListener(_openFiles);
+    _models.terminalWanted.removeListener(_openWanted);
+    _models.machines.removeListener(_openWanted);
     _models.serverLink.removeListener(_refuseServerLink);
     _search.dispose();
     super.dispose();
@@ -83,6 +91,9 @@ class _HomeShellState extends State<HomeShell> {
     final asking = _asking;
     if (asking != null) _models.files.addIncoming(asking);
     _generation = workspace.generation;
+    if (_models.terminalWanted.value?.workspace != workspace.current?.id) {
+      _models.terminalWanted.value = null; // another workspace was chosen since
+    }
     _models.routes.closeAboveFirst();
     _scaffold.currentState?.closeDrawer(); // a drawer is no route of its own
     _search.clear();
@@ -111,6 +122,48 @@ class _HomeShellState extends State<HomeShell> {
     _scaffold.currentState?.closeDrawer();
     _models.files.chooseScope(null);
     setState(() => _page = Destination.files);
+  }
+
+  /// "Claude needs you" was tapped: that terminal, whatever was open; once its machine is known, after a cold start.
+  void _openWanted() {
+    final wanted = _models.terminalWanted.value;
+    if (!mounted || wanted == null || _switching) return;
+    if (wanted.workspace != (_models.workspace.current?.id ?? 'personal')) {
+      unawaited(_switchFor(wanted));
+      return;
+    }
+    final machine = _models.machines.byId(wanted.machineId);
+    if (machine == null) {
+      if (!_models.machines.read) return;
+      _models.terminalWanted.value = null;
+      showMessage(context, 'That terminal is no longer available.');
+      return;
+    }
+    _models.terminalWanted.value = null;
+    _models.routes.closeAboveFirst();
+    _scaffold.currentState?.closeDrawer();
+    unawaited(
+      openTerminal(
+        context,
+        machine,
+        sessionId: wanted.sessionId,
+        name: wanted.name,
+      ),
+    );
+  }
+
+  /// The terminal is in another workspace: the app goes there, and opens it once that one's machines are read.
+  Future<void> _switchFor(OpenTerminalEvent wanted) async {
+    _switching = true;
+    try {
+      await _models.workspace.switchTo(wanted.workspace);
+    } catch (e) {
+      _models.terminalWanted.value = null;
+      if (mounted) showMessage(context, errorText(e));
+    } finally {
+      _switching = false;
+    }
+    _openWanted();
   }
 
   /// Files shared into the app: open Files and ask which device gets them.

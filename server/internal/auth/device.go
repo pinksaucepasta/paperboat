@@ -436,7 +436,7 @@ func (s *DeviceService) pollGrant(ctx context.Context, in DeviceTokenInput, held
 		if err != nil {
 			return err
 		}
-		if err = CreateClientSessionTx(ctx, tx, dbsqlc.CreateClientSessionParams{ID: sessionID, UserID: grant.UserID, ClientID: grant.ClientID, ClientLabel: grant.ClientLabel, DeviceType: grant.DeviceType, Os: grant.Os, Scopes: grant.Scopes, CreatedAt: now, ApprovedAt: approvedAt.Time, InstallationHash: grant.InstallationHash}, access, refresh, s.tokenPolicy()); err != nil {
+		if err = CreateClientSessionTx(ctx, tx, ByPerson(), dbsqlc.CreateClientSessionParams{ID: sessionID, UserID: grant.UserID, ClientID: grant.ClientID, ClientLabel: grant.ClientLabel, DeviceType: grant.DeviceType, Os: grant.Os, Scopes: grant.Scopes, CreatedAt: now, ApprovedAt: approvedAt.Time, InstallationHash: grant.InstallationHash}, access, refresh, s.tokenPolicy()); err != nil {
 			return err
 		}
 		if err := s.replaceInstallationSessionsTx(ctx, tx, grant.UserID, grant.InstallationHash, sessionID); err != nil {

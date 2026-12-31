@@ -141,7 +141,7 @@ for (const [name, options] of [
       "desktop: title and folder come from the machine, under the name a person chose",
       /vim main\.go/.test(await row("api server").innerText()) &&
         /\/home\/ana\/src\/api/.test(await row("api server").innerText()) &&
-        (await row("api server").locator("a span").first().innerText()) === "api server",
+        (await row("api server").locator("a").first().innerText()) === "api server",
     )
     await row("pairing with Ben").locator('[aria-label="Running"]').filter({ visible: true }).first().waitFor() // m2 answers nothing about it
   }

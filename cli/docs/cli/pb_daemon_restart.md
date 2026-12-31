@@ -8,7 +8,7 @@ Restart Paperboat's host on this machine: the Paperboat service stops and starts
 
 start, stop, restart and status act on this computer's one Paperboat service, which runs as root (LocalSystem on Windows) and starts Paperboat's host as the login user. pb daemon --foreground and pb daemon run are the processes themselves, for a container or service supervision.
 
-Global options () apply to this command too; see pb(1).
+Global options (--config, --json, --no-customization, --server, --workspace) apply to this command too; see pb(1).
 
 ```
 pb daemon restart [flags]

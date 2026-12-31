@@ -6,7 +6,7 @@ Approve the currently reviewed pull revision
 
 Approve the pull revision currently under review for the selected machine. This applies the reviewed revision; it does not approve an unrelated later repository change.
 
-Global options () apply to this command too; see pb(1).
+Global options (--config, --json, --no-customization, --server, --workspace) apply to this command too; see pb(1).
 
 ```
 pb config approve <machine> [flags]

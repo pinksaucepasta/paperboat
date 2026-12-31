@@ -6,7 +6,7 @@ Accept team keys other members gave you
 
 An owner or admin gives you a team's key with pb env team grant. pb env unlock accepts it by itself; sync does it without unlocking again.
 
-Global options () apply to this command too; see pb(1).
+Global options (--config, --json, --no-customization, --server, --workspace) apply to this command too; see pb(1).
 
 ```
 pb env grants [flags]

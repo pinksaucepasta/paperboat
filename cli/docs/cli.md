@@ -55,6 +55,10 @@ Every command in this reference also runs directly from the shell. Nested action
 `--config` and `--server` settings. Input validation appears beside the field.
 Long results can be scrolled with Page Up and Page Down.
 
+`pb session list` shows whether the program in a terminal is working, needs you, is done or failed, when
+the program reports it. On Windows, programs that first ask the terminal whether it can show a status get
+no answer and report none.
+
 `pb tunnel` without a target opens the Share a port screen: the ports in use here and your
 links, new links private unless you change it. `pb tunnel 3000` starts a
 foreground temporary tunnel console in a terminal. Its default keys are `o` to open the

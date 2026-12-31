@@ -119,6 +119,50 @@ Future<List<String>> screensFlow(
         state: 'detached',
         folder: '/var/log',
       ),
+      const TerminalRow(
+        id: 'claude',
+        name: 'sail-otter',
+        machineId: 'm1',
+        machine: 'nas',
+        state: 'detached',
+        folder: '/home/ada/projects/api',
+        title: 'Fix the sign-in test',
+        running: 'claude',
+        status: ProgramStatus(
+          ProgramState.needsYou,
+          'Allow running the tests?',
+        ),
+      ),
+      const TerminalRow(
+        id: 'codex',
+        name: 'calm-heron',
+        machineId: 'm2',
+        machine: 'laptop',
+        state: 'attached',
+        folder: '/home/ada/app',
+        running: 'codex',
+        status: ProgramStatus(ProgramState.working),
+      ),
+      const TerminalRow(
+        id: 'done',
+        name: 'brave-finch',
+        machineId: 'm1',
+        machine: 'nas',
+        state: 'detached',
+        folder: '/home/ada/site',
+        title: 'Upgrade every package of the site and run its checks',
+        running: 'pi',
+        status: ProgramStatus(ProgramState.done, 'Upgraded 12 packages'),
+      ),
+      const TerminalRow(
+        id: 'failed',
+        name: 'deploy',
+        machineId: 'm1',
+        machine: 'nas',
+        state: 'detached',
+        folder: '/home/ada/site',
+        status: ProgramStatus(ProgramState.failed),
+      ),
       TerminalRow(
         id: 'old',
         name: 'build',
@@ -909,6 +953,17 @@ Future<List<String>> screensFlow(
     void phase(TerminalPhase phase, [String? message]) =>
         core.emit(TerminalEvent(handle: 'h1', phase: phase, message: message));
     phase(TerminalPhase.attached);
+    void shows(TerminalDetails details) =>
+        core.emit(TerminalDetailsEvent('h1', details));
+    shows(
+      const TerminalDetails(
+        title: 'Fix the sign-in test of the console',
+        running: 'claude',
+        status: ProgramStatus(ProgramState.needsYou, 'Run the tests?'),
+      ),
+    );
+    await shot('29a-terminal-needs-you');
+    shows(const TerminalDetails());
     await tap(find.byTooltip('More'));
     await shot('29b-terminal-menu');
     await tap(find.text('Search'));

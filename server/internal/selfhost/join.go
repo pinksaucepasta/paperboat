@@ -16,6 +16,7 @@ import (
 	"github.com/pinksaucepasta/paperboat/server/internal/audit"
 	"github.com/pinksaucepasta/paperboat/server/internal/db"
 	"github.com/pinksaucepasta/paperboat/server/internal/edgeset"
+	"github.com/pinksaucepasta/paperboat/server/internal/emailpolicy"
 	"github.com/pinksaucepasta/paperboat/server/internal/teams"
 	"github.com/pinksaucepasta/paperboat/shared/edgeports"
 	"github.com/pinksaucepasta/paperboat/shared/installation"
@@ -95,6 +96,9 @@ func (s *Service) CreateJoin(ctx context.Context, actor string, scope Scope, reg
 	if scope, err = s.nodeScope(ctx, actor, scope, true, operator); err != nil {
 		return out, "", err
 	}
+	if err = s.confirmed(ctx, actor, scope); err != nil {
+		return out, "", err
+	}
 	out = Join{JoinID: "join_" + randomIdentity(), ExpiresAt: s.now().UTC().Add(joinLifetime)}
 	token = joinPrefix + randomToken(32)
 	err = s.withRegionTx(ctx, actor, scope, func(tx *sql.Tx) error {
@@ -144,6 +148,15 @@ func (s *Service) CreateJoin(ctx context.Context, actor string, scope Scope, reg
 		return Join{}, "", err
 	}
 	return out, token, nil
+}
+
+// confirmed refuses an account whose person has not signed in to it themselves yet (emailpolicy.ConfirmedTx): a node stays, whoever
+// added it. The nodes for everyone are staff's, who have no such account.
+func (s *Service) confirmed(ctx context.Context, actor string, scope Scope) error {
+	if scope.Kind == "global" {
+		return nil
+	}
+	return s.database.InTx(ctx, func(ctx context.Context, tx *db.Tx) error { return emailpolicy.ConfirmedTx(ctx, tx, actor) })
 }
 
 // GetJoin reads how far adding a server is.

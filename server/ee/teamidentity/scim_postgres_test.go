@@ -500,6 +500,11 @@ func TestPostgresSCIMMembership(t *testing.T) {
 	}
 	newcomer := "scim_new_" + f.x
 	f.person(newcomer, "new@"+f.domain)
+	f.exec(`UPDATE paperboat.team_invitations SET expires_at=now()-interval '1 minute' WHERE invitation_id=$1`, f.invitation(newID))
+	if accept(newcomer, "new@"+f.domain); f.role(newcomer) != "" {
+		t.Fatal("an invitation that ran out was accepted by signing in")
+	}
+	f.exec(`UPDATE paperboat.team_invitations SET expires_at=now()+interval '1 day' WHERE team_id=$1 AND directory_user_id=$2`, f.team, newID)
 	accept(newcomer, "new@"+f.domain)
 	accept(erin, "erin@"+elsewhere)
 	if f.role(newcomer) != "member" || f.role(erin) != "" || f.invitation(newID) != "" {
@@ -589,16 +594,64 @@ func TestPostgresSCIMKeepsTheRolePeopleHad(t *testing.T) {
 	f.sync()
 	kept("synced again")
 
+	// A role that no group gives is changed by hand, by the same people as anybody's.
+	people := teams.NewService(store)
+	set := func(actor, account, role string) error {
+		t.Helper()
+		current, err := people.Get(context.Background(), actor, f.team)
+		if err != nil {
+			t.Fatal(err)
+		}
+		_, err = people.Mutate(context.Background(), actor, f.team, teams.MutationRequest{OperationID: fmt.Sprint("op_role_", time.Now().UnixNano()), ExpectedGeneration: current.Generation, Action: "role", AccountID: account, Role: role})
+		return err
+	}
+	byGroup := func(account string) bool {
+		t.Helper()
+		page, err := people.Members(context.Background(), f.owner, f.team, "", true, "", 100)
+		if err != nil {
+			t.Fatal(err)
+		}
+		at := slices.IndexFunc(page.Items, func(m teams.Member) bool { return m.AccountID == account })
+		if at < 0 || !page.Items[at].DirectoryManaged {
+			t.Fatalf("%s is not listed as the directory's", account)
+		}
+		return page.Items[at].DirectoryRole
+	}
+	hand := "scim_member_" + f.x
+	if err := set("scim_admin_"+f.x, hand, "admin"); !errors.Is(err, teams.ErrForbidden) {
+		t.Fatalf("an admin makes an admin: %v", err)
+	}
+	if err := set(f.owner, hand, "auditor"); err != nil || byGroup(hand) {
+		t.Fatalf("a role given by hand: %v", err)
+	}
+	before[hand] = "auditor"
+	if err := set(f.owner, "scim_admin_"+f.x, "member"); err != nil {
+		t.Fatalf("a kept admin made a member: %v", err)
+	}
+	if err := set(f.owner, "scim_admin_"+f.x, "admin"); err != nil {
+		t.Fatal(err)
+	}
+	f.want(200, "PATCH", "/Users/"+ids["member"], patch(`{"op":"replace","value":{"displayName":"M"}}`))
+	f.sync()
+	kept("after changes by hand")
+
 	member := func(op, id string) string {
 		return patch(`{"op":"` + op + `","path":"members","value":[{"value":"` + id + `"}]}`)
 	}
 	group := f.want(201, "POST", "/Groups", `{"schemas":["urn:ietf:params:scim:schemas:core:2.0:Group"],"displayName":"Auditors"}`)["id"].(string)
 	f.maps(group, "auditor")
+	f.exec(`INSERT INTO paperboat.team_invitations(invitation_id,team_id,recipient_email,created_by,expires_at,role) VALUES($1,$2,'cy@else.test',$3,now()+interval '1 day','member')`, "inv_admin_"+f.x, f.team, "scim_admin_"+f.x)
 	f.want(204, "PATCH", "/Groups/"+group, member("add", ids["admin"]))
 	f.sync()
 	admin := "scim_admin_" + f.x
 	if f.role(admin) != "auditor" || f.role("scim_billing_"+f.x) != "billing" {
 		t.Fatalf("a group names one of them: %q, the other %q", f.role(admin), f.role("scim_billing_"+f.x))
+	}
+	if n := f.count(`SELECT count(*) FROM paperboat.team_invitations WHERE invitation_id=$1 AND cancelled_at IS NULL`, "inv_admin_"+f.x); n != 0 {
+		t.Fatal("an invitation of somebody who may invite nobody any more is open")
+	}
+	if err := set(f.owner, admin, "admin"); !errors.Is(err, teams.ErrDirectoryManaged) || !byGroup(admin) {
+		t.Fatalf("a role that a group gives, by hand: %v", err)
 	}
 	f.want(204, "PATCH", "/Groups/"+group, member("remove", ids["admin"]))
 	if f.sync(); f.role(admin) != "member" {
@@ -610,12 +663,89 @@ func TestPostgresSCIMKeepsTheRolePeopleHad(t *testing.T) {
 	annID := f.user("ann@elsewhere" + f.x + ".test")
 	f.want(204, "PATCH", "/Groups/"+group, member("add", annID))
 	f.sync()
-	if _, err := teams.NewService(store).Accept(context.Background(), ann, f.invitation(annID), teams.AcceptRequest{OperationID: "op_ann_" + f.x}); err != nil {
+	if _, err := people.Accept(context.Background(), ann, f.invitation(annID), teams.AcceptRequest{OperationID: "op_ann_" + f.x}); err != nil {
 		t.Fatal(err)
 	}
 	f.want(204, "PATCH", "/Groups/"+group, member("remove", annID))
 	if f.sync(); f.role(ann) != "member" {
 		t.Fatalf("invited by a group, out of it before the link: %q", f.role(ann))
+	}
+}
+
+// Turning somebody off ends the invitations of their address to this team, however they were written; a later one counts.
+func TestPostgresTurningOffEndsInvitations(t *testing.T) {
+	store := testStore(t)
+	f, other := newSCIMFixture(t, store, "ends"), newSCIMFixture(t, store, "ends2")
+	people := teams.NewService(store)
+	invite := func(at *scimFixture, id, email, account string) {
+		t.Helper()
+		f.exec(`INSERT INTO paperboat.team_invitations(invitation_id,team_id,recipient_email,recipient_account,created_by,expires_at,role) VALUES($1,$2,NULLIF($3,''),NULLIF($4,''),$5,now()+interval '1 day','member')`, id+f.x, at.team, email, account, at.owner)
+	}
+	open := func(id string) bool {
+		t.Helper()
+		return f.count(`SELECT count(*) FROM paperboat.team_invitations WHERE invitation_id=$1 AND accepted_at IS NULL AND cancelled_at IS NULL`, id+f.x) == 1
+	}
+	ann, bob := "scim_ann_"+f.x, "scim_bob_"+f.x
+	f.person(ann, "ann@"+f.domain)
+	f.person(bob, "bob@"+f.domain)
+	annID, bobID := f.user("ann@"+f.domain), f.user("bob@"+f.domain)
+	invite(f, "mail_", "ann@"+f.domain, "")
+	invite(f, "account_", "", bob)
+	invite(f, "somebody_", "cy@"+f.domain, "")
+	invite(other, "elsewhere_", "ann@"+f.domain, "")
+	f.want(200, "PATCH", "/Users/"+annID, patch(`{"op":"replace","value":{"active":false}}`))
+	if open("mail_") || !open("account_") || !open("somebody_") || !open("elsewhere_") {
+		t.Fatal("ann off: only her invitation to this team ends")
+	}
+	f.want(204, "DELETE", "/Users/"+bobID, "")
+	if open("account_") || !open("somebody_") {
+		t.Fatal("bob deleted: only his invitation ends")
+	}
+	if n := f.count(`SELECT count(*) FROM paperboat.audit_events WHERE resource_id=$1 AND event_type='invitation.cancelled' AND actor_type='directory'`, f.team); n != 2 {
+		t.Fatalf("%d entries in the log", n)
+	}
+
+	// Written afterwards: a new decision, which neither the provider's repeated word nor the sync takes back.
+	invite(f, "again_", "ann@"+f.domain, "")
+	f.want(200, "PATCH", "/Users/"+annID, patch(`{"op":"replace","value":{"active":false}}`))
+	f.sync()
+	if !open("again_") {
+		t.Fatal("a later invitation was ended")
+	}
+	if _, err := people.Accept(context.Background(), ann, "again_"+f.x, teams.AcceptRequest{OperationID: "op_again_" + f.x}); err != nil {
+		t.Fatal(err)
+	}
+	if f.sync(); f.role(ann) != "member" {
+		t.Fatalf("invited after she was turned off: %q", f.role(ann))
+	}
+}
+
+// An owner whom the company turned off stays, until somebody else owns the team.
+func TestPostgresAFormerOwnerTurnedOffLeaves(t *testing.T) {
+	store := testStore(t)
+	ctx := context.Background()
+	f := newSCIMFixture(t, store, "former")
+	people := teams.NewService(store)
+	next, guest := "scim_next_"+f.x, "scim_guest_"+f.x
+	for _, who := range []string{next, guest} {
+		f.person(who, who+"@"+f.domain)
+		f.exec(`INSERT INTO paperboat.team_members(team_id,account_id,membership_generation,role,active) VALUES($1,$2,1,'admin',true)`, f.team, who)
+	}
+	f.want(200, "PATCH", "/Users/"+f.user("owner@"+f.domain), patch(`{"op":"replace","value":{"active":false}}`))
+	// Turned off before an admin invited them after all: not touched by the transfer.
+	f.exec(`INSERT INTO paperboat.team_scim_users(team_id,id,user_name,email,active,attributes) VALUES($1,'scu_guest','guest',$2,false,'{}')`, f.team, strings.ToLower(guest+"@"+f.domain))
+	if f.sync(); f.role(f.owner) == "" {
+		t.Fatal("the owner was taken out")
+	}
+	current, err := people.Get(ctx, f.owner, f.team)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err = people.Mutate(ctx, f.owner, f.team, teams.MutationRequest{OperationID: "op_transfer_" + f.x, ExpectedGeneration: current.Generation, Action: "transfer", AccountID: next, Confirmation: f.team}); err != nil {
+		t.Fatal(err)
+	}
+	if f.sync(); f.role(f.owner) != "" || f.role(next) == "" || f.role(guest) == "" {
+		t.Fatalf("after the transfer: former %q, new %q, guest %q", f.role(f.owner), f.role(next), f.role(guest))
 	}
 }
 

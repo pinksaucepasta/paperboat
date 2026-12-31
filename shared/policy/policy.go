@@ -211,6 +211,9 @@ func (d Document) ConfigSyncFor(machineTags []string) (ConfigSyncRule, string, b
 		for _, t := range r.Dst {
 			if t == "machine:*" || slices.Contains(machineTags, t) {
 				label, _, _ := strings.Cut(t, ":#") // added-by:user, without the account's ID
+				if _, text := providerRef(strings.TrimPrefix(t, addedBy)); text != "" {
+					label += ":" + text
+				}
 				return r, label, true
 			}
 		}
@@ -235,7 +238,7 @@ type ConfigSyncRule struct {
 // Rule allows or denies actions: it has exactly one of Allow and Deny. A deny always wins
 // over an allow, so rule order never matters.
 type Rule struct {
-	Src   []string    `json:"src" required:"true" ref:"subject" minItems:"1" doc:"Who the rule covers: user:<email>, group:<name> (only in a team), role:owner, role:admin, role:billing, role:auditor, role:member or * for every member." examples:"[[\"user:bo@example.test\"], [\"user:ana@example.test\", \"role:admin\"]]"`
+	Src   []string    `json:"src" required:"true" ref:"subject" minItems:"1" doc:"Who the rule covers: user:<email>, group:<name> (only in a team), group:<name>@<domain> (a group of the team's identity provider), role:owner, role:admin, role:billing, role:auditor, role:member or * for every member." examples:"[[\"user:bo@example.test\"], [\"user:ana@example.test\", \"role:admin\"]]"`
 	Dst   []string    `json:"dst" required:"true" ref:"target" minItems:"1" doc:"What the rule covers: machine:<alias>, machine:*, tag:<name>, added-by:user:<email> or added-by:group:<name> (the machines these people added), tunnel:<name>, service:<machine>/<name>, service:<machine>/<network>/<IP or range>, service:<machine>/*, service:* or env:team; one rule names only machines (also by tag or who added them), only tunnels, only services, or only env:team." examples:"[[\"tag:ci\"], [\"machine:web\", \"machine:db\"]]"`
 	Allow []string    `json:"allow,omitempty" ref:"action" minItems:"1" doc:"The actions the rule gives, with exactly one of allow and deny per rule; * means every machine action but not record, recording_view, publish_service, public_tunnel, exit_node, terminal_watch, terminal_control or machine_manage." examples:"[[\"terminal\", \"exec\"], [\"*\"]]"`
 	Deny  []string    `json:"deny,omitempty" ref:"action" minItems:"1" doc:"The actions the rule takes away, with exactly one of allow and deny per rule; a deny wins over every allow." examples:"[[\"private_access\"]]"`

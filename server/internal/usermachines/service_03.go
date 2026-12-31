@@ -532,7 +532,3 @@ func (s *Service) terminalSession(ctx context.Context, userID, userMachineID, se
 	}
 	return row, err
 }
-
-func (s *Service) Approve(ctx context.Context, userID, userCode string) (UserMachine, error) {
-	return s.approve(ctx, userID, userCode)
-}

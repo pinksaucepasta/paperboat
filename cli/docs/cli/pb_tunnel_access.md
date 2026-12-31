@@ -12,7 +12,7 @@ on the list of people loses access at once.
 email. On a private tunnel they are the only ones who get in besides you. On a public one the list limits it
 to you and them. The list holds for every hostname and path of the tunnel.
 
-Global options () apply to this command too; see pb(1).
+Global options (--config, --json, --no-customization, --server, --workspace) apply to this command too; see pb(1).
 
 ```
 pb tunnel access <tunnel> [public|private|team] [flags]

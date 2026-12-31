@@ -13,6 +13,7 @@ import android.os.Environment
 import android.provider.MediaStore
 import android.provider.Settings
 import cloud.paperboat.app.notify.FilesOpenActivity
+import cloud.paperboat.app.terminal.AttentionOpenActivity
 import cloud.paperboat.app.notify.Notices
 import cloud.paperboat.app.notify.Transfers
 import cloud.paperboat.app.notify.Wake
@@ -64,12 +65,14 @@ class CorePlugin(private val activity: Activity, engine: FlutterEngine) : Method
                 CoreHolder.addListener(listener)
                 NetworkWatcher.current?.let(listener) // the watcher says only changes: this UI may be newer than the last
                 FilesOpenActivity.opener = { sink.success(mapOf("type" to "open", "page" to "files")) }
+                AttentionOpenActivity.opener = { sink.success(it + mapOf("type" to "open", "page" to "terminal")) }
                 serverLink?.let { serverLink = null; onServerLink(it) }
             }
 
             override fun onCancel(arguments: Any?) {
                 CoreHolder.removeListener(listener)
                 FilesOpenActivity.opener = null
+                AttentionOpenActivity.opener = null
                 events = null
             }
         })
@@ -78,6 +81,7 @@ class CorePlugin(private val activity: Activity, engine: FlutterEngine) : Method
     fun dispose() {
         CoreHolder.removeListener(listener)
         FilesOpenActivity.opener = null
+        AttentionOpenActivity.opener = null
         methods.setMethodCallHandler(null)
         pool.shutdown()
     }

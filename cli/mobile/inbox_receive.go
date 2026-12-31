@@ -261,11 +261,14 @@ func (c *Core) listDeliveries(ctx context.Context, s *session) ([]api.AppDeliver
 	}
 	ctx, cancel := context.WithTimeout(ctx, 30*time.Second)
 	defer cancel()
-	deliveries, unaddressed, err := client.AppDeliveries(ctx)
-	if unaddressed {
+	waiting, err := client.AppDeliveries(ctx)
+	if waiting.PushAddressMissing {
 		c.askForPushAddress()
 	}
-	return deliveries, err
+	if err == nil {
+		c.tellTerminals(ctx, s, client, waiting.Terminals)
+	}
+	return waiting.Deliveries, err
 }
 
 // collect downloads one delivery into the Inbox until every file of it has a receipt or it expires, then tells the

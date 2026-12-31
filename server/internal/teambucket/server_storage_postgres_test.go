@@ -15,6 +15,7 @@ import (
 	"github.com/google/uuid"
 	"github.com/pinksaucepasta/paperboat/server/internal/config"
 	"github.com/pinksaucepasta/paperboat/server/internal/db"
+	"github.com/pinksaucepasta/paperboat/server/internal/emailpolicy"
 	"github.com/pinksaucepasta/paperboat/server/internal/ownstorage"
 	"github.com/pinksaucepasta/paperboat/shared/recording"
 	shared "github.com/pinksaucepasta/paperboat/shared/teambucket"
@@ -99,6 +100,19 @@ func TestPostgresServerStorageAndPersonalBuckets(t *testing.T) {
 	}
 
 	input := shared.Input{Endpoint: "https://bucket.example.test", Region: "us-east-1", Bucket: "alice-bucket", Prefix: "mine", PathStyle: true, AccessKeyID: "AKIAEXAMPLE", SecretAccessKey: "secret"}
+	// An account that a company's sign-in made gets none before its person signed in to it themselves.
+	madeBy := func(team any) {
+		t.Helper()
+		if _, err := store.SQL().ExecContext(ctx, `UPDATE paperboat.users SET made_by_company=$2 WHERE id=$1`, alice, team); err != nil {
+			t.Fatal(err)
+		}
+	}
+	madeBy("team")
+	var first *emailpolicy.ConfirmFirstError
+	if _, err := without.PutPersonal(ctx, alice, input); !errors.As(err, &first) {
+		t.Fatalf("storage of an account nobody signed in to yet: %v", err)
+	}
+	madeBy(nil)
 	if _, err := without.PutPersonal(ctx, alice, input); err != nil {
 		t.Fatal(err)
 	}

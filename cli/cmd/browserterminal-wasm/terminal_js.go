@@ -734,6 +734,23 @@ func (connection *browserTerminal) sendActivity() error {
 	return connection.writes.enqueue(terminalWrite{kind: appKindBinary, payloads: [][]byte{encoded}, bytes: len(encoded) + 5})
 }
 
+// sendVisible says whether the window is on screen; only its owner's is asked for.
+func (connection *browserTerminal) sendVisible(visible bool) error {
+	connection.mu.Lock()
+	defer connection.mu.Unlock()
+	if connection.config.Role != "owner" {
+		return nil
+	}
+	if !connection.attached || connection.tls == nil || connection.stopping.Load() {
+		return net.ErrClosed
+	}
+	encoded, err := protocol.EncodeTerminalVisible(protocol.TerminalVisibleFrame{StreamID: connection.streamID, Visible: visible}, nil)
+	if err != nil {
+		return err
+	}
+	return connection.writes.enqueue(terminalWrite{kind: appKindBinary, payloads: [][]byte{encoded}, bytes: len(encoded) + 5})
+}
+
 func (connection *browserTerminal) sendAck(nextSequence uint64) error {
 	if connection.config.Mode != connectionModeTerminal {
 		return nil // only a terminal stream has an output window; a replay ticket may not ack

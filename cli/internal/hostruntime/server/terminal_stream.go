@@ -17,6 +17,7 @@ import (
 	"github.com/pinksaucepasta/paperboat/cli/internal/hostruntime/protocol"
 	"github.com/pinksaucepasta/paperboat/cli/internal/hostruntime/pty"
 	"github.com/pinksaucepasta/paperboat/cli/internal/hostruntime/session"
+	"github.com/pinksaucepasta/paperboat/shared/terminaldetails"
 )
 
 // terminalResumeGrace is how long a native owner attachment outlives its closed connection, so the client can move it
@@ -90,7 +91,11 @@ func (s *terminalOutputStream) changeEvent(snapshot session.Snapshot) error {
 	if err := s.recordingEvent(snapshot); err != nil {
 		return err
 	}
-	signature := strings.Join([]string{participantSignature(snapshot.Participants), snapshot.Title, snapshot.CurrentDirectory, snapshot.ForegroundProcess}, "\x02")
+	status := terminaldetails.Status{}
+	if snapshot.Status != nil {
+		status = *snapshot.Status
+	}
+	signature := strings.Join([]string{participantSignature(snapshot.Participants), snapshot.Title, snapshot.CurrentDirectory, snapshot.ForegroundProcess, status.State, status.Kind, status.App, status.Message}, "\x02")
 	if signature == s.participants {
 		return nil
 	}
@@ -107,7 +112,9 @@ func (s *terminalOutputStream) changeEvent(snapshot session.Snapshot) error {
 		StartedIn         string                `json:"started_in"`
 		CurrentDirectory  string                `json:"current_directory"`
 		ForegroundProcess string                `json:"foreground_process"`
-	}{"participants", snapshot.ID, participants, snapshot.Title, snapshot.CWD, snapshot.CurrentDirectory, snapshot.ForegroundProcess})
+
+		Status *terminaldetails.Status `json:"program_status,omitempty"`
+	}{"participants", snapshot.ID, participants, snapshot.Title, snapshot.CWD, snapshot.CurrentDirectory, snapshot.ForegroundProcess, snapshot.Status})
 	if err != nil {
 		return err
 	}

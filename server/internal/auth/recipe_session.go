@@ -113,10 +113,7 @@ func (s *DeviceService) StartRecipeSession(ctx context.Context, in RecipeSession
 		}
 		now := s.now()
 		session := dbsqlc.CreateClientSessionParams{ID: sessionID, UserID: account, ClientID: s.cfg.ClientID, ClientLabel: in.Label, DeviceType: in.DeviceType, Os: strings.TrimSpace(in.OS), Scopes: scopes, CreatedAt: now, ApprovedAt: now}
-		if err := CreateClientSessionTx(ctx, tx, session, access, refresh, s.tokenPolicy()); err != nil {
-			return err
-		}
-		if _, err := tx.Exec(ctx, `UPDATE cli_client_sessions SET recipe_id=$2 WHERE id=$1`, sessionID, out.RecipeID); err != nil {
+		if err := CreateClientSessionTx(ctx, tx, ByRecipe(out.RecipeID), session, access, refresh, s.tokenPolicy()); err != nil {
 			return err
 		}
 		if _, err := tx.Exec(ctx, `UPDATE recipes SET last_used_at=$2 WHERE id=$1`, out.RecipeID, now.UTC()); err != nil {

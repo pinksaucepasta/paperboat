@@ -181,7 +181,11 @@ func appDeliveryList(service *usermachines.Service) http.HandlerFunc {
 		if writeAppDeliveryError(w, r, err) {
 			return
 		}
-		data := map[string]any{"deliveries": deliveries}
+		terminals, err := service.PhoneTerminals(r.Context(), p.User.ID, p.Client.SessionID)
+		if writeAppDeliveryError(w, r, err) {
+			return
+		}
+		data := map[string]any{"deliveries": deliveries, "terminals": terminals}
 		if missing {
 			data["push_address_missing"] = true
 		}

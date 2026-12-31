@@ -139,9 +139,9 @@ func sessionList(c *command.Context) error {
 	defer writeListFooter(c.ErrWriter, len(sessions), total, "sessions")
 	w := tabwriter.NewWriter(c.Writer, 0, 4, 2, ' ', 0)
 	if c.Bool("wide") {
-		fmt.Fprintln(w, "NAME\tID\tTITLE / PROCESS\tDIRECTORY\tSTATE\tATTACHED\tLAST ACTIVE\tCREATED")
+		fmt.Fprintln(w, "NAME\tID\tTITLE / PROCESS\tSTATUS\tDIRECTORY\tSTATE\tATTACHED\tLAST ACTIVE\tCREATED")
 	} else {
-		fmt.Fprintln(w, "NAME\tTITLE / PROCESS\tDIRECTORY\tSTATE\tATTACHED\tLAST ACTIVE\tCREATED")
+		fmt.Fprintln(w, "NAME\tTITLE / PROCESS\tSTATUS\tDIRECTORY\tSTATE\tATTACHED\tLAST ACTIVE\tCREATED")
 	}
 	for _, s := range sessions {
 		attached := "-"
@@ -149,9 +149,9 @@ func sessionList(c *command.Context) error {
 			attached = fmt.Sprintf("%d", *s.AttachedCount)
 		}
 		if c.Bool("wide") {
-			fmt.Fprintf(w, "%s\t%s\t%s\t%s\t%s\t%s\t%s\t%s\n", selector.SanitizeText(s.Name), s.ID, sessionActivityLabel(s), sessionDirectoryLabel(s), s.State, attached, relativeTime(s.LastActiveAt), relativeTimestamp(s.CreatedAt))
+			fmt.Fprintf(w, "%s\t%s\t%s\t%s\t%s\t%s\t%s\t%s\t%s\n", selector.SanitizeText(s.Name), s.ID, sessionActivityLabel(s), sessionStatusLabel(s.Status), sessionDirectoryLabel(s), s.State, attached, relativeTime(s.LastActiveAt), relativeTimestamp(s.CreatedAt))
 		} else {
-			fmt.Fprintf(w, "%s\t%s\t%s\t%s\t%s\t%s\t%s\n", selector.SanitizeText(s.Name), sessionActivityLabel(s), sessionDirectoryLabel(s), s.State, attached, relativeTime(s.LastActiveAt), relativeTimestamp(s.CreatedAt))
+			fmt.Fprintf(w, "%s\t%s\t%s\t%s\t%s\t%s\t%s\t%s\n", selector.SanitizeText(s.Name), sessionActivityLabel(s), sessionStatusLabel(s.Status), sessionDirectoryLabel(s), s.State, attached, relativeTime(s.LastActiveAt), relativeTimestamp(s.CreatedAt))
 		}
 	}
 	return w.Flush()
@@ -173,9 +173,9 @@ func sessionListAll(c *command.Context, client *api.Client, maxItems int) error 
 	w := tabwriter.NewWriter(c.Writer, 0, 4, 2, ' ', 0)
 	wide := c.Bool("wide")
 	if wide {
-		fmt.Fprintln(w, "MACHINE\tNAME\tID\tTITLE / PROCESS\tDIRECTORY\tSTATE\tLAST ACTIVE\tCREATED")
+		fmt.Fprintln(w, "MACHINE\tNAME\tID\tTITLE / PROCESS\tSTATUS\tDIRECTORY\tSTATE\tLAST ACTIVE\tCREATED")
 	} else {
-		fmt.Fprintln(w, "MACHINE\tNAME\tTITLE / PROCESS\tDIRECTORY\tSTATE\tLAST ACTIVE\tCREATED")
+		fmt.Fprintln(w, "MACHINE\tNAME\tTITLE / PROCESS\tSTATUS\tDIRECTORY\tSTATE\tLAST ACTIVE\tCREATED")
 	}
 	for _, s := range sessions {
 		activity := sessionActivityLabel(api.TerminalSession{Title: s.Title, ForegroundProcess: s.ForegroundProcess})
@@ -184,7 +184,7 @@ func sessionListAll(c *command.Context, client *api.Client, maxItems int) error 
 		if wide {
 			columns = append(columns, s.ID)
 		}
-		columns = append(columns, activity, directory, s.State, relativeTime(s.LastActiveAt), relativeTimestamp(s.CreatedAt))
+		columns = append(columns, activity, sessionStatusLabel(s.Status), directory, s.State, relativeTime(s.LastActiveAt), relativeTimestamp(s.CreatedAt))
 		fmt.Fprintln(w, strings.Join(columns, "\t"))
 	}
 	return w.Flush()

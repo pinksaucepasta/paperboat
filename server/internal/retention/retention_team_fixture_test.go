@@ -52,6 +52,7 @@ func insertDeletedTeamRows(t *testing.T, exec func(string, ...any), team, user s
 	exec(`INSERT INTO paperboat.team_agents(team_id,consent_id,account_id,approved_at) VALUES($1,'consent_'||$1,$2,now())`, team, user)
 	exec(`INSERT INTO paperboat.team_identity_state(team_id) VALUES($1)`, team)
 	exec(`INSERT INTO paperboat.team_scim(team_id) VALUES($1)`, team)
+	exec(`INSERT INTO paperboat.team_setup_links(id,team_id,created_by,token_hash,expires_at) VALUES('setup_'||$1::text,$1,$2,sha256(convert_to($1,'UTF8')),now())`, team, user)
 	exec(`INSERT INTO paperboat.team_google_directory(team_id,client_email,key_cipher,saved_by) VALUES($1,'reader@example.test','x',$2)`, team, user)
 	exec(`INSERT INTO paperboat.team_scim_tokens(id,team_id,secret_hash,created_by) VALUES('sct_'||$1,$1,decode(md5($1),'hex'),$2)`, team, user)
 	exec(`INSERT INTO paperboat.team_scim_users(team_id,id,user_name,active,attributes) VALUES($1,'scu_1','a@example.test',true,'{}')`, team)

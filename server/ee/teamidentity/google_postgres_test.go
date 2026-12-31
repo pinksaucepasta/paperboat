@@ -261,7 +261,12 @@ func TestPostgresGoogleBringsPeopleOfMappedGroups(t *testing.T) {
 
 	// One suspended: out at the next read. Back: in again.
 	users[0]["suspended"] = true
+	f.exec(`INSERT INTO paperboat.team_invitations(invitation_id,team_id,recipient_email,created_by,expires_at,role) SELECT 'google_'||u.id,u.team_id,u.email,$2,now()+interval '1 day','member' FROM paperboat.team_scim_users u WHERE u.team_id=$1 AND u.id IN ('ggl_p1','ggl_p2')`, f.team, f.owner)
 	f.read()
+	if n := f.count(`SELECT count(*) FROM paperboat.team_invitations WHERE team_id=$1 AND invitation_id IN ('google_ggl_p1','google_ggl_p2') AND cancelled_at IS NULL`, f.team); n != 1 {
+		t.Fatalf("%d of two invitations are open after one was suspended", n)
+	}
+	f.exec(`DELETE FROM paperboat.team_invitations WHERE team_id=$1 AND invitation_id LIKE 'google_%'`, f.team)
 	if f.brought() != 5 || f.role("p1"+f.x) != "" {
 		t.Fatalf("%d people after one was suspended", f.brought())
 	}
@@ -309,5 +314,68 @@ func TestPostgresGoogleBringsPeopleOfMappedGroups(t *testing.T) {
 	f.read()
 	if f.brought() != 0 {
 		t.Fatalf("%d people after the yes", f.brought())
+	}
+}
+
+// Who was invited by hand and is in no mapped group leaves too when Google suspends or deletes them, by the rule for many at once.
+func TestPostgresGoogleTakesOutWhoWasNeverLinked(t *testing.T) {
+	f, g := googleFixture(t)
+	ctx := context.Background()
+	if _, err := f.s.StopSCIM(ctx, f.owner, f.team); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := f.s.SaveGoogle(ctx, f.owner, f.team, googleKeyFile(t)); err != nil {
+		t.Fatal(err)
+	}
+	g.members["g1"] = nil
+	for i := range 6 {
+		f.exec(`INSERT INTO paperboat.team_members(team_id,account_id,membership_generation,role,active) VALUES($1,$2,1,'admin',true)`, f.team, fmt.Sprintf("p%d%s", i+1, f.x))
+	}
+	stranger := "stranger_" + f.x
+	f.person(stranger, "stranger@else.test")
+	f.exec(`INSERT INTO paperboat.team_members(team_id,account_id,membership_generation,role,active) VALUES($1,$2,1,'member',true)`, f.team, stranger)
+	here := func() int {
+		return f.count(`SELECT count(*) FROM paperboat.team_members WHERE team_id=$1 AND active AND account_id<>$2`, f.team, f.owner)
+	}
+	if f.read(); here() != 7 || f.brought() != 0 {
+		t.Fatalf("%d are here, %d linked", here(), f.brought())
+	}
+	users := g.users
+	users[0]["suspended"] = true
+	if f.read(); here() != 6 || f.role("p1"+f.x) != "" || f.logged("directory.member_removed", "p1"+f.x, reasonDeactivated) != 1 {
+		t.Fatalf("one suspended: %d are here", here())
+	}
+	// All the others gone at once: five, which an admin has to confirm.
+	g.users = users[:1]
+	f.read()
+	if st, err := f.s.Status(ctx, f.owner, f.team); err != nil || st.Directory.Google.Held != 5 || here() != 6 {
+		t.Fatalf("held: %+v %v, %d are here", st.Directory.Google, err, here())
+	}
+	if _, err := f.s.ReadGoogleNow(ctx, f.owner, f.team, true); err != nil {
+		t.Fatal(err)
+	}
+	if f.read(); here() != 1 || f.role(stranger) == "" {
+		t.Fatalf("after the yes: %d are here", here())
+	}
+}
+
+// A domain that the team gave up is not read any more, which turns nobody of it off.
+func TestPostgresGoogleKeepsPeopleOfADomainTheTeamGaveUp(t *testing.T) {
+	f, _ := googleFixture(t)
+	ctx := context.Background()
+	if _, err := f.s.StopSCIM(ctx, f.owner, f.team); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := f.s.SaveGoogle(ctx, f.owner, f.team, googleKeyFile(t)); err != nil {
+		t.Fatal(err)
+	}
+	f.read()
+	old, email := "old_"+f.x, "old@old"+f.domain
+	f.person(old, email)
+	f.exec(`INSERT INTO paperboat.team_members(team_id,account_id,membership_generation,role,active) VALUES($1,$2,1,'member',true)`, f.team, old)
+	f.exec(`INSERT INTO paperboat.team_scim_users(team_id,id,user_name,email,active,attributes) VALUES($1,'ggl_old','ggl_old',$2,true,'{}')`, f.team, email)
+	f.read()
+	if f.role(old) != "member" || f.count(`SELECT count(*) FROM paperboat.team_scim_users WHERE team_id=$1 AND id='ggl_old'`, f.team) != 0 {
+		t.Fatalf("role %q", f.role(old))
 	}
 }

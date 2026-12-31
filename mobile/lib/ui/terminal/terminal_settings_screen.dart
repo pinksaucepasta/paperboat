@@ -59,8 +59,17 @@ class _TerminalSettingsScreenState extends State<TerminalSettingsScreen>
     }
   }
 
-  Future<void> _setNotify(TerminalPrefs prefs, bool on) async {
+  void _setBellNotify(TerminalPrefs prefs, bool on) {
     prefs.setBell(prefs.bell.copyWith(notify: on));
+    unawaited(_askPermission(on));
+  }
+
+  void _setNotices(TerminalPrefs prefs, bool on) {
+    prefs.setNotices(on);
+    unawaited(_askPermission(on));
+  }
+
+  Future<void> _askPermission(bool on) async {
     if (!on || _allowed != false) return;
     final core = AppScope.of(context).core;
     try {
@@ -112,6 +121,16 @@ class _TerminalSettingsScreenState extends State<TerminalSettingsScreen>
                     child: const Text('Use account default'),
                   ),
                 ),
+              const SectionHeader('Notifications'),
+              SwitchListTile(
+                contentPadding: padding,
+                title: const Text('Notify me'),
+                subtitle: const Text(
+                  'When a terminal needs you or finishes long work',
+                ),
+                value: prefs.notices && _allowed != false,
+                onChanged: (on) => _setNotices(prefs, on),
+              ),
               const SectionHeader('Bell'),
               SwitchListTile(
                 contentPadding: padding,
@@ -148,7 +167,7 @@ class _TerminalSettingsScreenState extends State<TerminalSettingsScreen>
                   'When a terminal rings its bell while it is not on screen',
                 ),
                 value: bell.notify && _allowed != false,
-                onChanged: (on) => _setNotify(prefs, on),
+                onChanged: (on) => _setBellNotify(prefs, on),
               ),
               const SectionHeader('Keys'),
               SwitchListTile(

@@ -251,8 +251,8 @@ VALUES($1,$2,$3,$4,$5,$6,1,$7,$8,$9,$10,$11,$12,$12)`, policy.ID, policy.Hostnam
 	}
 	if host.team != "" { // the team's, and open to whoever made it, as a tunnel there is
 		if _, err := tx.ExecContext(ctx, `WITH bound AS (INSERT INTO paperboat.team_resource_bindings(team_id,resource_kind,resource_id,owner_account) VALUES($1,'lazy_policy',$2,$3) RETURNING team_id,resource_kind,resource_id)
-INSERT INTO paperboat.team_resource_grants(team_id,account_id,resource_kind,resource_id,permission,generation,active)
-SELECT b.team_id,$4,b.resource_kind,b.resource_id,p.permission,1,true FROM bound b CROSS JOIN (VALUES ('use'),('manage')) p(permission)`, host.team, policy.ID, host.account, actor); err != nil {
+INSERT INTO paperboat.team_resource_grants(team_id,account_id,resource_kind,resource_id,permission,generation,active,automatic)
+SELECT b.team_id,$4,b.resource_kind,b.resource_id,p.permission,1,true,true FROM bound b CROSS JOIN (VALUES ('use'),('manage')) p(permission)`, host.team, policy.ID, host.account, actor); err != nil {
 			return Policy{}, mapWriteError(err)
 		}
 	}

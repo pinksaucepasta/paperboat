@@ -11,6 +11,7 @@ import (
 
 	"github.com/jackc/pgx/v5"
 
+	"github.com/pinksaucepasta/paperboat/server/internal/audit"
 	"github.com/pinksaucepasta/paperboat/server/internal/auth"
 	"github.com/pinksaucepasta/paperboat/server/internal/db"
 	"github.com/pinksaucepasta/paperboat/server/internal/oidclogin"
@@ -93,7 +94,7 @@ func (s *Service) entrance(ctx context.Context, tx *db.Tx, team, user, invitatio
 	if user == "" {
 		return out, nil // who comes is known only after the company's page
 	}
-	var member, connected, work, invited, signedIn, joining, off bool
+	var member, connected, work, invited, signedIn, joining, off, unwanted bool
 	if err = tx.QueryRow(ctx, `SELECT u.primary_email,
  EXISTS(SELECT 1 FROM team_members m WHERE m.team_id=$1 AND m.account_id=u.id AND m.active),
  EXISTS(SELECT 1 FROM team_company_identities i JOIN team_oidc_providers p ON p.team_id=i.team_id AND p.live AND p.issuer=i.issuer WHERE i.team_id=$1 AND i.account_id=u.id),
@@ -101,8 +102,9 @@ func (s *Service) entrance(ctx context.Context, tx *db.Tx, team, user, invitatio
  EXISTS(SELECT 1 FROM team_invitations i WHERE i.team_id=$1 AND i.accepted_at IS NULL AND i.cancelled_at IS NULL AND i.expires_at>now()
   AND (i.invitation_id=$3 OR i.recipient_account=u.id OR u.email_verified AND paperboat.canonical_email_address(i.recipient_email)=paperboat.canonical_email_address(u.primary_email))),
  EXISTS(SELECT 1 FROM team_members m JOIN teams t USING(team_id) WHERE m.team_id=$1 AND m.account_id=u.id AND m.active AND m.sso_verified_at>now()-make_interval(secs=>coalesce(t.sso_session_seconds,$4))),
- EXISTS(SELECT 1 FROM team_jit_requests j WHERE j.team_id=$1 AND j.account_id=u.id),`+accessOffSQL("$1", "u.id", "''")+`
- FROM users u WHERE u.id=$2 AND u.status='active'`, team, user, invitation, int(s.cfg.SSOSessionDefault.Seconds())).Scan(&out.Email, &member, &connected, &work, &invited, &signedIn, &joining, &off); err != nil {
+ EXISTS(SELECT 1 FROM team_jit_requests j WHERE j.team_id=$1 AND j.account_id=u.id),`+accessOffSQL("$1", "u.id", "''")+`,
+ (SELECT `+notWantedSQL("u.id", "''")+` FROM teams t WHERE t.team_id=$1)
+ FROM users u WHERE u.id=$2 AND u.status='active'`, team, user, invitation, int(s.cfg.SSOSessionDefault.Seconds())).Scan(&out.Email, &member, &connected, &work, &invited, &signedIn, &joining, &off, &unwanted); err != nil {
 		return Entrance{}, err
 	}
 	switch {
@@ -112,7 +114,7 @@ func (s *Service) entrance(ctx context.Context, tx *db.Tx, team, user, invitatio
 		out.Next = NextAccessOff
 	case !member && joining:
 		out.Next = StateJoining
-	case !member && !invited && !jit:
+	case !member && !invited && (!jit || unwanted):
 		out.Next = NextNoAccess
 	case out.Kind == "saml", work, connected:
 	case !private:
@@ -238,7 +240,7 @@ type SignedIn struct {
 }
 
 // FinishCompanySignIn takes the provider's answer. user is who is signed in in this browser, or empty: a trip that began with
-// an account ends with that account only.
+// an account ends with that account only. A test that a setup link began (ctx, Setup.Context) ends with that link.
 func (s *Service) FinishCompanySignIn(ctx context.Context, team, code, state, browser, user string) (SignedIn, error) {
 	var email string
 	var counts bool
@@ -258,8 +260,12 @@ func (s *Service) finishCompanySignIn(ctx context.Context, team, code, state, br
 	if err != nil {
 		return SignedIn{}, err
 	}
-	if trip.UserID != "" && trip.UserID != user {
+	if trip.UserID == "" || trip.UserID == user {
+		ctx = audit.WithSetupLink(context.WithValue(ctx, setupKey{}, (*Setup)(nil)), "") // the person's own trip
+	} else if setup := setupOf(ctx); setup == nil || trip.Purpose != purposeTest || setup.Team != team || setup.Maker != trip.UserID {
 		return SignedIn{}, oidclogin.ErrExpired
+	} else {
+		ctx = setup.Context(ctx)
 	}
 	*counts = trip.Purpose != purposeTest
 	var p *OIDCProvider
@@ -394,6 +400,9 @@ func (in *companySignIn) finish(ctx context.Context) (SignedIn, error) {
 		if join != nil {
 			out.State = StateJoining
 		}
+		if err = in.groupsChangedTx(ctx, tx, in.team); err != nil {
+			return err
+		}
 		if in.user == "" {
 			session, err := in.company.Auth.CreateCompanySessionTx(ctx, tx, account, in.team)
 			if err != nil {
@@ -458,6 +467,9 @@ func (in *companySignIn) promoteTx(ctx context.Context, tx *db.Tx) error {
 	if waiting == nil {
 		return in.countTestTx(ctx, tx)
 	}
+	if err = onlyMissingTx(ctx, tx, in.team, signInUsedSQL); err != nil {
+		return err
+	}
 	if err = mayReplaceTx(ctx, tx, t, in.team, waiting.Issuer, waiting.ClientID); err != nil {
 		return err
 	}
@@ -470,7 +482,7 @@ func (in *companySignIn) promoteTx(ctx context.Context, tx *db.Tx) error {
 			return err
 		}
 	}
-	if _, err = tx.Exec(ctx, `UPDATE team_oidc_providers SET live=true WHERE team_id=$1`, in.team); err != nil {
+	if _, err = tx.Exec(ctx, `UPDATE team_oidc_providers SET live=true,setup_link=NULL WHERE team_id=$1`, in.team); err != nil {
 		return err
 	}
 	if err = teams.AuditDirectoryChangeTx(ctx, tx, in.user, in.team, "sso.provider_live", map[string]any{"provider": waiting.Kind, "issuer": waiting.Issuer}); err != nil {
@@ -485,12 +497,18 @@ func (in *companySignIn) promoteTx(ctx context.Context, tx *db.Tx) error {
 			return err
 		}
 	}
+	if err = in.groupsChangedTx(ctx, tx, in.team); err != nil {
+		return err
+	}
 	return in.countTestTx(ctx, tx)
 }
 
 // countTestTx lets the admin's test count as their own sign-in where their account has the work address, so that Require SSO
 // does not lock them out. Any other account is only connected by the person's own choice.
 func (in *companySignIn) countTestTx(ctx context.Context, tx *db.Tx) error {
+	if setupOf(ctx) != nil {
+		return nil // somebody else tested, whatever address their provider says
+	}
 	var own bool
 	if err := tx.QueryRow(ctx, `SELECT email_verified AND lower(primary_email)=$2 FROM users WHERE id=$1`, in.user, in.person.Email).Scan(&own); err != nil || !own {
 		return err
@@ -616,7 +634,7 @@ func (in *companySignIn) newAccountTx(ctx context.Context, tx *db.Tx) (account s
 func (in *companySignIn) invitedTx(ctx context.Context, tx *db.Tx, account string) (member, may bool, err error) {
 	var everybody, invited, off bool
 	err = tx.QueryRow(ctx, `SELECT EXISTS(SELECT 1 FROM team_members WHERE team_id=$1 AND account_id=$2 AND active),
- t.sso_jit,EXISTS(SELECT 1 FROM team_invitations i WHERE `+teams.CompanyInvitationSQL+`),`+accessOffSQL("$1", "$2", "$3")+`
+ t.sso_jit AND NOT `+notWantedSQL("$2", "$3")+`,EXISTS(SELECT 1 FROM team_invitations i WHERE `+teams.CompanyInvitationSQL+`),`+accessOffSQL("$1", "$2", "$3")+`
  FROM teams t WHERE t.team_id=$1 AND t.deleted_at IS NULL`, in.team, account, in.person.Email).Scan(&member, &everybody, &invited, &off)
 	if err == nil && off && !member && !invited {
 		err = ErrAccessOff
@@ -641,7 +659,7 @@ func (in *companySignIn) enterTx(ctx context.Context, tx *db.Tx, account string)
 		}
 		if !joined {
 			r := joinRequest{team: in.team, account: account}
-			if _, err = tx.Exec(ctx, `INSERT INTO team_jit_requests(team_id,account_id) VALUES($1,$2) ON CONFLICT DO NOTHING`, in.team, account); err != nil {
+			if _, err = tx.Exec(ctx, `INSERT INTO team_jit_requests(team_id,account_id) VALUES($1,$2) ON CONFLICT(team_id,account_id) DO UPDATE SET signed_in_at=now()`, in.team, account); err != nil {
 				return nil, err
 			}
 			return &r, tx.QueryRow(ctx, `SELECT owner_account FROM teams WHERE team_id=$1`, in.team).Scan(&r.owner)

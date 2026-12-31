@@ -61,8 +61,7 @@ func userMachinePairings(service *usermachines.Service) http.HandlerFunc {
 				writeError(w, r, http.StatusForbidden, "machine_plan_inactive", "The machine plan is inactive or its billing period has ended. Update billing and create a new install command.")
 			case errors.Is(err, usermachines.ErrSeatUnavailable):
 				writeError(w, r, http.StatusConflict, "machine_seat_unavailable", "No machine seat is available. Free a seat or update the plan, then create a new install command.")
-			case errors.Is(err, teams.ErrSSORequired):
-				writeWorkspaceError(w, r, workspace.ErrSSORequired)
+			case writeTeamMachineRefusal(w, r, err):
 			case errors.Is(err, usermachines.ErrMachineIdentityConflict):
 				writeError(w, r, http.StatusConflict, "machine_identity_conflict", "This machine identity belongs to another account.")
 			case writeMachineNameTaken(w, r, err):
@@ -136,14 +135,7 @@ func machineSetup(service *usermachines.Service) http.HandlerFunc {
 			writeError(w, r, http.StatusUnauthorized, "recipe_invalid", "This recipe token is not valid: the recipe was revoked or the token was mistyped.")
 		case errors.Is(err, usermachines.ErrInvalidSetup):
 			writeError(w, r, http.StatusBadRequest, "invalid_machine_setup", "Machine setup details are invalid or unsupported.")
-		case errors.Is(err, teams.ErrSSORequired):
-			writeWorkspaceError(w, r, workspace.ErrSSORequired)
-		case errors.Is(err, usermachines.ErrSessionOfAnotherMachine):
-			writeError(w, r, http.StatusConflict, "session_conflict", "This API token session is signed in on another computer. Sign in with the token again, then retry.")
-		case errors.Is(err, teams.ErrLimit):
-			writeTeamLimit(w, r, err)
-		case errors.Is(err, workspace.ErrForbidden):
-			writeError(w, r, http.StatusForbidden, "workspace_unavailable", "This computer is already in Paperboat, outside the team of this API token. Add it to the team first, or use a token of its own workspace.")
+		case writeTeamMachineRefusal(w, r, err):
 		case errors.Is(err, usermachines.ErrMachineIdentityConflict):
 			writeError(w, r, http.StatusConflict, "machine_identity_conflict", "This machine identity is already registered to another account.")
 		case writeMachineNameTaken(w, r, err):
@@ -228,9 +220,12 @@ func userMachineEnrollmentStart(service *usermachines.Service) http.HandlerFunc 
 		if team == "personal" {
 			team = ""
 		}
-		result, err := service.StartEnrollmentWithOptions(r.Context(), p.User.ID, r.Header.Get("Idempotency-Key"), usermachines.EnrollmentOptions{WorkspaceTeamID: team})
+		result, err := service.StartEnrollmentWithOptions(r.Context(), p.User.ID, r.Header.Get("Idempotency-Key"), usermachines.EnrollmentOptions{Origin: p.origin(), WorkspaceTeamID: team})
 		if err != nil {
 			if writeConfirmEmailFirst(w, r, err) || writePlanLimitReached(w, r, err) {
+				return
+			}
+			if writeTeamMachineRefusal(w, r, err) {
 				return
 			}
 			if errors.Is(err, usermachines.ErrWorkspaceForbidden) {
@@ -239,6 +234,10 @@ func userMachineEnrollmentStart(service *usermachines.Service) http.HandlerFunc 
 			}
 			if errors.Is(err, usermachines.ErrIdempotencyKeyRequired) {
 				writeError(w, r, http.StatusBadRequest, "idempotency_key_required", "A valid Idempotency-Key header is required.")
+				return
+			}
+			if errors.Is(err, usermachines.ErrIdempotencyKeyConflict) {
+				writeError(w, r, http.StatusConflict, "idempotency_key_conflict", "This Idempotency-Key was already used for an install command of another sign-in. Use a new key.")
 				return
 			}
 			writeError(w, r, http.StatusInternalServerError, "user_machine_enrollment_start_failed", "Unable to start machine enrollment.", err)
@@ -297,7 +296,10 @@ func userMachineEnrollmentRetry(service *usermachines.Service) http.HandlerFunc 
 			writeError(w, r, http.StatusUnauthorized, "unauthenticated", "Authentication is required.")
 			return
 		}
-		result, err := service.RetryEnrollment(r.Context(), p.User.ID, r.PathValue("enrollment_id"))
+		result, err := service.RetryEnrollment(r.Context(), p.origin(), p.User.ID, r.PathValue("enrollment_id"))
+		if writePlanLimitReached(w, r, err) || writeTeamMachineRefusal(w, r, err) {
+			return
+		}
 		if errors.Is(err, usermachines.ErrWorkspaceForbidden) {
 			writeEnrollmentForbidden(w, r)
 			return
@@ -1198,6 +1200,25 @@ func writePairingRejection(w http.ResponseWriter, r *http.Request, err error) bo
 		writeError(w, r, http.StatusBadRequest, "enrollment_token_invalid", "This install command is invalid or revoked. Create a new install command.")
 	case expectedHTTPErrorOnly(err, usermachines.ErrPairingPlatformUnsupported):
 		writeError(w, r, http.StatusBadRequest, "pairing_platform_unsupported", "This operating system or CPU type isn’t supported. Paperboat supports Linux, macOS, and Windows.")
+	default:
+		return false
+	}
+	return true
+}
+
+// writeTeamMachineRefusal answers why a team does not get the machine.
+func writeTeamMachineRefusal(w http.ResponseWriter, r *http.Request, err error) bool {
+	switch {
+	case errors.Is(err, teams.ErrSSORequired): // also a workspace.ErrForbidden
+		writeWorkspaceError(w, r, workspace.ErrSSORequired)
+	case errors.Is(err, teams.ErrForbidden):
+		writeError(w, r, http.StatusForbidden, "forbidden", "Only an owner or admin adds a machine that belongs to the team. Use an API token one of them made, or sign in as yourself with pb login and add this computer to the team.")
+	case errors.Is(err, teams.ErrLimit):
+		writeTeamLimit(w, r, err)
+	case errors.Is(err, teams.ErrSuspended):
+		writeError(w, r, http.StatusConflict, "team_suspended", teamSuspendedMessage)
+	case errors.Is(err, workspace.ErrForbidden):
+		writeError(w, r, http.StatusForbidden, "workspace_unavailable", "This computer is already in Paperboat, outside the team of this API token. Add it to the team first, or use a token of its own workspace.")
 	default:
 		return false
 	}

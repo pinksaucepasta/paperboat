@@ -260,10 +260,14 @@ func apiTokenApprove(tokens *apitokens.Service) http.HandlerFunc {
 	}
 }
 
+func isPerson(r *http.Request) bool {
+	p, ok := principalFromContext(r.Context())
+	return ok && !p.MCP && db.Credential(r.Context()) == "" && (p.Client == nil || p.Client.RecipeID == "")
+}
+
 // personOnly refuses what only a person may say, in the console or in pb after their own sign-in.
 func personOnly(w http.ResponseWriter, r *http.Request) bool {
-	p, ok := principalFromContext(r.Context())
-	if !ok || p.MCP || db.Credential(r.Context()) != "" || p.Client != nil && p.Client.RecipeID != "" {
+	if !isPerson(r) {
 		writeError(w, r, http.StatusForbidden, "person_required", "Only you can approve this, signed in to the console or pb. API tokens and AI agents cannot.")
 		return false
 	}
@@ -392,7 +396,7 @@ type credentialReader interface {
 
 // ownMachineAction are the POST actions on a machine that decide its workspace themselves: those that are true record a
 // refusal and answer it as a missing machine (usermachines.machineForCapability). The last two finish the setup of the
-// computer the session runs on, which a token's scope may not name; a team's session is signed in on it by then.
+// computer the session runs on, which a token's scope may not name; one set up with a team's token is the team's by then.
 var ownMachineAction = map[string]bool{"exec-descriptor": true, "file-transfer-descriptor": true, "ssh-descriptor": true,
 	"connection-descriptor": true, "terminal-sessions": true, "machine-installations": false, "control-credentials": false}
 

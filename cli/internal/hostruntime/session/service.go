@@ -46,6 +46,7 @@ type Service interface {
 	Resize(sessionID, attachmentID string, dimensions pty.Dimensions) error
 	ResizeParticipantAtGeneration(sessionID, attachmentID, accountID, clientID string, expectedGeneration uint64, dimensions pty.Dimensions) error
 	ActivateParticipantAtGeneration(sessionID, attachmentID, accountID, clientID string, expectedGeneration uint64) error
+	ShowParticipant(sessionID, attachmentID, accountID, clientID string, expectedGeneration uint64, visible bool) error
 	Signal(sessionID string, generation uint64, signal pty.Signal) error
 	Clear(sessionID string) (uint64, error)
 	ClearAtGeneration(sessionID string, expectedGeneration uint64) (uint64, error)

@@ -34,12 +34,67 @@ type terminalQuestions struct {
 	mu     sync.Mutex
 	open   []terminalQuestion
 	timing bool // a goroutine will answer what is due
+	// ready are the host's answers to what it answers alone, at once and before all else: a program that asks for the
+	// status protocol takes any other answer first as a no.
+	ready   string
+	written chan struct{} // closed once ready is with the program; nil while there is nothing to write
+	writing sync.Mutex    // held from taking answers to having written them, so they keep their order
+}
+
+// reply has the host answer now, instead of any window. It never blocks: capture calls it with the session locked.
+func (s *managedSession) reply(answers string) {
+	q := &s.questions
+	q.mu.Lock()
+	defer q.mu.Unlock()
+	if answers == "" || len(q.ready) >= maxStatusAnswers*len(statusAnswer) { // a program that reads none of them gets no more
+		return
+	}
+	q.ready += answers
+	if q.written == nil { // else the goroutine of the last one writes this too
+		q.written = make(chan struct{})
+		go s.writeReady()
+	}
+}
+
+func (s *managedSession) writeReady() {
+	defer safego.Report()
+	q := &s.questions
+	for {
+		if live := s.liveProcess.Load(); live != nil {
+			s.answerDue(live.process)
+		}
+		q.mu.Lock()
+		if q.ready == "" || s.liveProcess.Load() == nil {
+			q.ready = ""
+			close(q.written)
+			q.written = nil
+			q.mu.Unlock()
+			return
+		}
+		q.mu.Unlock()
+	}
+}
+
+// afterReply waits, a moment at most, until what the host answers alone is written: a window's own answer goes after it.
+func (q *terminalQuestions) afterReply(ctx context.Context) {
+	q.mu.Lock()
+	written := q.written
+	q.mu.Unlock()
+	if written == nil {
+		return
+	}
+	ctx, cancel := context.WithTimeout(ctx, answerWait)
+	defer cancel()
+	select {
+	case <-written:
+	case <-ctx.Done():
+	}
 }
 
 // watch notes every question the screen reads in the program's output, with the screen's own answer to it.
 func (q *terminalQuestions) watch(screen *xterm.Terminal, windows func() int) {
 	q.mu.Lock()
-	q.open = nil
+	q.open, q.ready = nil, "" // the program that asked is gone
 	q.mu.Unlock()
 	ask := func(kind string) {
 		due := time.Now()
@@ -126,6 +181,7 @@ func (q *terminalQuestions) take(kind string) bool {
 func (q *terminalQuestions) due(now time.Time) (answers string) {
 	q.mu.Lock()
 	defer q.mu.Unlock()
+	answers, q.ready = q.ready, ""
 	for len(q.open) > 0 && !q.open[0].due.After(now) {
 		answers += q.open[0].answer
 		q.open = q.open[1:]
@@ -152,14 +208,21 @@ func (s *managedSession) answerInTime(process PTYProcess) {
 	}
 	time.AfterFunc(wait, func() {
 		defer safego.Report()
-		if answers := s.questions.due(time.Now()); answers != "" {
-			s.answer(process, answers)
-		}
+		s.answerDue(process)
 		s.questions.mu.Lock()
 		s.questions.timing = false
 		s.questions.mu.Unlock()
 		s.answerInTime(process)
 	})
+}
+
+func (s *managedSession) answerDue(process PTYProcess) {
+	defer safego.Report()
+	s.questions.writing.Lock()
+	defer s.questions.writing.Unlock()
+	if answers := s.questions.due(time.Now()); answers != "" {
+		s.answer(process, answers)
+	}
 }
 
 // answer writes the host's answers unless the program ended or reads nothing.

@@ -20,6 +20,7 @@ import {
   type TeamIdentity,
 } from "@/lib/identity"
 import { providerPage } from "@/lib/provider-page"
+import { rememberSetup } from "@/lib/team-sign-in"
 import { cn } from "@/lib/utils"
 import { Button } from "@/components/button"
 import { CommandBlock } from "@/components/command-block"
@@ -63,7 +64,6 @@ const titles: Record<(typeof steps)[number], string> = {
  * way back from the company's page and a reload land where they were.
  */
 export function CompanySetup() {
-  const router = useRouter()
   const params = useSearchParams()
   const workspace = useWorkspace()
   const workspaces = useApiQuery(workspacesQuery).data
@@ -74,20 +74,41 @@ export function CompanySetup() {
     return <LoadError what="company sign-in" error={identity.error} retry={() => identity.refetch()} />
   if (!identity.data) return <LoadingSetup />
   const data = identity.data
-  const { sso } = data
   const canManageBilling = role === "owner" || role === "billing"
   if (!data.paid)
     return <NeedsBilling canManageBilling={canManageBilling}>Company sign-in needs a paid plan.</NeedsBilling>
   if (!data.can_manage)
     return <p className="py-3 text-sm text-muted-foreground">Only the owner and admins set up company sign-in.</p>
+  return (
+    <CompanySteps team={team} identity={data} canManageBilling={canManageBilling} page={`/team/sign-in?team=${team}`} />
+  )
+}
 
+/** The steps, in the console or on the page of a setup link, where `leave` goes back to its overview. */
+export function CompanySteps({
+  team,
+  identity: data,
+  canManageBilling,
+  page,
+  leave,
+}: {
+  team: string
+  identity: TeamIdentity
+  canManageBilling: boolean
+  /** The address the steps are part of, with its first parameter. */
+  page: string
+  leave?: () => void
+}) {
+  const router = useRouter()
+  const params = useSearchParams()
+  const { sso } = data
   const saved = sso.oidc_untested ?? sso.oidc
   const asked = params.get("provider") as Choice | null
   const kind: Choice | undefined =
     choices.find((choice) => choice.kind === asked)?.kind ?? (sso.kind === "saml" ? "saml" : saved?.kind)
   const proved = sso.domains.some((domain) => domain.source === "dns" && ready(domain.state))
   const go = (step: Step, provider = kind) =>
-    router.push(`/team/sign-in?${new URLSearchParams({ team, step, ...(provider && { provider }) })}`)
+    router.push(`${page}&${new URLSearchParams({ step, ...(provider && { provider }) })}`)
   // The first step that is still open, unless the address names one that can be shown.
   const open: Step = !kind
     ? "provider"
@@ -103,7 +124,7 @@ export function CompanySetup() {
   const order: Step[] = ["provider", "domain", "settings", "test", "done"]
   const wanted = params.get("step") as Step | null
   const step = wanted && order.includes(wanted) && order.indexOf(wanted) <= order.indexOf(open) ? wanted : open
-  const shared = { team, identity: data, go }
+  const shared = { team, identity: data, go, leave }
 
   return (
     <Shown step={step}>
@@ -124,7 +145,7 @@ function Shown({ step, children }: { step?: Step; children?: React.ReactNode }) 
   return (
     <div className="flex flex-col gap-8">
       {at < steps.length && <Progress step={steps[at]} />}
-      <KeptPart name="step" first={240}>
+      <KeptPart name="step" first={240} className="gap-8">
         {children}
       </KeptPart>
     </div>
@@ -135,7 +156,7 @@ const isNumbered = (step: Step): step is (typeof steps)[number] => (steps as rea
 
 export const LoadingSetup = () => <Shown />
 
-type Shared = { team: string; identity: TeamIdentity; go: (step: Step, provider?: Choice) => void }
+type Shared = { team: string; identity: TeamIdentity; go: (step: Step, provider?: Choice) => void; leave?: () => void }
 
 function Progress({ step }: { step: (typeof steps)[number] }) {
   const at = steps.indexOf(step)
@@ -167,28 +188,31 @@ function Actions({ back, children }: { back?: () => void; children?: React.React
   )
 }
 
-function ProviderStep({ identity, go, chosen }: Shared & { chosen?: Choice }) {
+function ProviderStep({ identity, go, leave, chosen }: Shared & { chosen?: Choice }) {
   const { kind } = identity.sso
   return (
-    <Section title="Where do your people sign in?">
-      {choices.map((choice) => (
-        <SettingRow key={choice.kind} label={choice.title}>
-          <Button
-            variant="outline"
-            aria-label={`Choose ${choice.title}`}
-            // One kind at a time: the other is removed first.
-            disabled={kind !== "" && (kind === "saml") !== (choice.kind === "saml")}
-            onClick={() => go(choice.kind === "saml" ? "saml" : "domain", choice.kind)}
-          >
-            {chosen === choice.kind ? "Continue" : "Choose"}
-          </Button>
-        </SettingRow>
-      ))}
-    </Section>
+    <>
+      <Section title="Where do your people sign in?">
+        {choices.map((choice) => (
+          <SettingRow key={choice.kind} label={choice.title}>
+            <Button
+              variant="outline"
+              aria-label={`Choose ${choice.title}`}
+              // One kind at a time: the other is removed first.
+              disabled={kind !== "" && (kind === "saml") !== (choice.kind === "saml")}
+              onClick={() => go(choice.kind === "saml" ? "saml" : "domain", choice.kind)}
+            >
+              {chosen === choice.kind ? "Continue" : "Choose"}
+            </Button>
+          </SettingRow>
+        ))}
+      </Section>
+      {leave && <Actions back={leave} />}
+    </>
   )
 }
 
-function SamlStep({ team, identity, go, canManageBilling }: Shared & { canManageBilling: boolean }) {
+function SamlStep({ team, identity, go, leave, canManageBilling }: Shared & { canManageBilling: boolean }) {
   const { sso } = identity
   const back = sso.kind === "saml" ? undefined : () => go("provider", "saml")
   if (!identity.saml_addon)
@@ -229,19 +253,28 @@ function SamlStep({ team, identity, go, canManageBilling }: Shared & { canManage
         </Row>
       </Section>
       <Actions back={back}>
-        <ToSecurity team={team} />
+        <ToSecurity team={team} leave={leave} />
       </Actions>
     </>
   )
 }
 
-const ToSecurity = ({ team }: { team: string }) => (
-  <Button size="lg" nativeButton={false} render={<Link href={`/team?team=${encodeURIComponent(team)}&tab=security`} />}>
-    Done
-  </Button>
-)
+const ToSecurity = ({ team, leave }: { team: string; leave?: () => void }) =>
+  leave ? (
+    <Button size="lg" onClick={leave}>
+      Done
+    </Button>
+  ) : (
+    <Button
+      size="lg"
+      nativeButton={false}
+      render={<Link href={`/team?team=${encodeURIComponent(team)}&tab=security`} />}
+    >
+      Done
+    </Button>
+  )
 
-function DomainStep({ team, identity, go }: Shared) {
+function DomainStep({ team, identity, go, leave }: Shared) {
   const save = useSaveIdentity(team)
   const [domain, setDomain] = useState("")
   const [tried, setTried] = useState(false)
@@ -260,7 +293,7 @@ function DomainStep({ team, identity, go }: Shared) {
     <>
       <Section title="Your company’s email domain">
         {domains.map((entry) => (
-          <Domain key={entry.domain} team={team} domain={entry} />
+          <Domain key={entry.domain} team={team} domain={entry} fixed={Boolean(leave)} />
         ))}
         <form
           className="flex flex-col gap-2 py-3"
@@ -299,7 +332,7 @@ function DomainStep({ team, identity, go }: Shared) {
   )
 }
 
-function Domain({ team, domain }: { team: string; domain: SsoDomain }) {
+function Domain({ team, domain, fixed }: { team: string; domain: SsoDomain; fixed: boolean }) {
   const save = useSaveIdentity(team)
   const [removing, setRemoving] = useState(false)
   const verify = useMutation({ mutationFn: () => verifyDomain(team, domain.domain), onSuccess: save })
@@ -310,9 +343,11 @@ function Domain({ team, domain }: { team: string; domain: SsoDomain }) {
         <span className="min-w-0 truncate font-medium">{domain.domain}</span>
         <span className="flex shrink-0 items-center gap-2">
           <State ok={done}>{domainStates[domain.state] ?? "Not verified"}</State>
-          <Button variant="outline" onClick={() => setRemoving(true)} aria-label={`Remove ${domain.domain}`}>
-            Remove
-          </Button>
+          {!fixed && (
+            <Button variant="outline" onClick={() => setRemoving(true)} aria-label={`Remove ${domain.domain}`}>
+              Remove
+            </Button>
+          )}
         </span>
       </div>
       {!done && (
@@ -515,10 +550,14 @@ function SettingsStep({ team, identity, go, kind }: Shared & { kind: OidcKind })
   )
 }
 
-function TestStep({ team, identity, go }: Shared) {
+function TestStep({ team, identity, go, leave }: Shared) {
   const { sso } = identity
   const test = useMutation({
-    mutationFn: async () => window.location.assign(providerPage((await startOidcTest(team)).url)),
+    mutationFn: async () => {
+      const { url } = await startOidcTest(team)
+      rememberSetup(Boolean(leave))
+      window.location.assign(providerPage(url))
+    },
   })
   return (
     <>
@@ -544,7 +583,7 @@ function TestStep({ team, identity, go }: Shared) {
 }
 
 /** It works: the link for the team, and what can still be changed. */
-function Done({ team, identity, go }: Shared) {
+function Done({ team, identity, go, leave }: Shared) {
   const save = useSaveIdentity(team)
   const [removing, setRemoving] = useState(false)
   const { sso } = identity
@@ -576,25 +615,32 @@ function Done({ team, identity, go }: Shared) {
         </div>
       </Section>
       <div className="flex flex-wrap gap-2">
-        <Button variant="outline" size="lg" onClick={() => go("domain")}>
-          Edit domains
-        </Button>
-        <Button variant="outline" size="lg" onClick={() => go("settings")}>
-          Edit settings
-        </Button>
-        <ToSecurity team={team} />
+        {/* What works is changed by the owner and the admins, not with a setup link. */}
+        {!leave && (
+          <>
+            <Button variant="outline" size="lg" onClick={() => go("domain")}>
+              Edit domains
+            </Button>
+            <Button variant="outline" size="lg" onClick={() => go("settings")}>
+              Edit settings
+            </Button>
+          </>
+        )}
+        <ToSecurity team={team} leave={leave} />
       </div>
-      <DangerZone>
-        <DangerRow
-          title="Remove company sign-in"
-          description={
-            sso.required ? "Turn Require SSO off first." : "Members sign in with their Paperboat account again."
-          }
-          action="Remove"
-          disabled={sso.required}
-          onAction={() => setRemoving(true)}
-        />
-      </DangerZone>
+      {!leave && (
+        <DangerZone>
+          <DangerRow
+            title="Remove company sign-in"
+            description={
+              sso.required ? "Turn Require SSO off first." : "Members sign in with their Paperboat account again."
+            }
+            action="Remove"
+            disabled={sso.required}
+            onAction={() => setRemoving(true)}
+          />
+        </DangerZone>
+      )}
       <ConfirmAction
         open={removing}
         onOpenChange={setRemoving}

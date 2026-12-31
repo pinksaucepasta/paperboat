@@ -58,6 +58,9 @@ class MachinesModel extends ChangeNotifier {
       (to.teamOwned || to.sharedWithYou(_account())) &&
           machines.any((m) => m.filesReady && m.teamOwned && m.canManage);
 
+  /// The list is the server's: a machine it lacks is not in this workspace.
+  bool get read => state == LoadState.ready && !_fromKept;
+
   Machine? byId(String id) {
     for (final m in all) {
       if (m.id == id) return m;

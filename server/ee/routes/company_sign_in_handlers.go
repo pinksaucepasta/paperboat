@@ -37,6 +37,11 @@ var companyRefusals = map[error]refusal{
 	teamidentity.ErrStillRequired:     {409, "company_still_required", "The team requires its company sign-in. Turn Require SSO off first."},
 	teamidentity.ErrOneReviewAtATime:  {409, "company_one_review", "Change Require SSO and private accounts one after the other."},
 	teamidentity.ErrNoCompanyProvider: {404, "company_sign_in_off", "This team has no company sign-in."},
+	teamidentity.ErrSetupLinkEnded:    {410, "setup_link_ended", "This link has expired or was cancelled. Ask whoever sent it to you for a new one."},
+	teamidentity.ErrSetupLinkSoon:     {409, "setup_link_soon", "A setup link was made a moment ago. Wait a minute, then make another one."},
+	teamidentity.ErrSetupNotDone:      {409, "setup_not_done", "Nothing is set up yet. Finish the company sign-in or the directory first."},
+	teamidentity.ErrSetupOwnerOnly:    {409, "setup_link_owner_only", "The team already uses this. Its owner or an admin changes it in Paperboat."},
+	teamidentity.ErrSetupOtherTeam:    {409, "setup_link_other_team", "Another team’s setup link was opened in this browser. Open this team’s link again."},
 	oidclogin.ErrInvalid:              {400, "company_provider_invalid", "Check the provider's address, the client ID and the client secret."},
 	oidclogin.ErrUnreachable:          {409, "company_provider_unreachable", "The provider did not answer at this address. Check the address; it must be reachable from the internet."},
 	oidclogin.ErrRefused:              {401, "company_provider_refused", "The company's sign-in did not confirm who you are. Try again; if it stays, the team's admin checks the client ID and the client secret."},
@@ -173,7 +178,11 @@ func registerCompanySignIn(mux *http.ServeMux, opts httpapi.Options, s *teamiden
 		if err != nil {
 			return nil, err
 		}
-		out, err := s.FinishCompanySignIn(r.Context(), team, in.Code, in.State, opts.Auth.ProviderCookie(r), user)
+		ctx := r.Context()
+		if setup, err := s.SetupOf(ctx, opts.Auth.SetupCookie(r)); err == nil { // the way back of a test from the setup page
+			ctx = setup.Context(ctx)
+		}
+		out, err := s.FinishCompanySignIn(ctx, team, in.Code, in.State, opts.Auth.ProviderCookie(r), user)
 		opts.Auth.ClearOAuthStateCookie(w)
 		if err != nil {
 			return nil, err

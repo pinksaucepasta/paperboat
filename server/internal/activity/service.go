@@ -320,7 +320,7 @@ func OperatorView(e audit.Row) Event {
 		Actor:  Actor{Kind: actorKind(e.ActorType, e.ActorTokenID), ID: e.ActorUserID, Email: e.ActorEmail},
 		Target: Target{Kind: e.ResourceType, ID: e.ResourceID, Name: e.TargetName},
 		Result: e.Result, Reason: e.Reason, Note: e.Note, IP: e.IP, UserAgent: e.UserAgent, sequence: e.Sequence}
-	// actor_token_id holds an API token id (apitok_…), a recipe id (recipe_…) or the id of an AI agent's connection.
+	// actor_token_id holds an API token id (apitok_…), a recipe id (recipe_…), a setup link's (setup_…) or an AI agent's connection.
 	if strings.HasPrefix(e.ActorTokenID, "recipe_") {
 		event.Actor.RecipeID = e.ActorTokenID
 	} else {
@@ -403,6 +403,8 @@ func actorKind(actorType, tokenID string) string {
 	switch {
 	case actorType == "user" && strings.HasPrefix(tokenID, "recipe_"):
 		return "recipe"
+	case actorType == "user" && strings.HasPrefix(tokenID, "setup_"):
+		return "setup_link"
 	case actorType == "user" && tokenID != "":
 		return "api_token"
 	case actorType == "user", actorType == "directory", actorType == "agent":
