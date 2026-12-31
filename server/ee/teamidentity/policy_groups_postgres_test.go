@@ -299,6 +299,7 @@ func TestPostgresPolicyDeniesWhoseGroupsAreLeftOut(t *testing.T) {
 		t.Helper()
 		c.person("subject-"+who, who+c.x+"@"+c.domain)
 		c.issuer.Claims["_claim_names"] = map[string]string{"groups": "src1"}
+		c.issuer.Claims["_claim_sources"] = map[string]any{"src1": map[string]string{"endpoint": "https://graph.example.test"}}
 		out, err := c.signIn("")
 		if err != nil || out.Session == nil {
 			t.Fatalf("%s: %+v %v", who, out, err)
