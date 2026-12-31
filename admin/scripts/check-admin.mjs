@@ -280,11 +280,21 @@ try {
     },
   )
 
-  await step("what fails on the way in says so, and there is a way on", async () => {
-    const button = (name) => p.getByRole("button", { name, exact: true })
-    const password = "a sufficiently long password"
+  const button = (name) => p.getByRole("button", { name, exact: true })
+  const invitedWith = async (token) => {
     p = await signedIn()
-    // A server that does not answer is not "nobody is signed in".
+    await p.goto(`${ORIGIN}/login#invite=${token}&email=new%40example.test`)
+    await p.getByLabel("Your name").fill("Nadia Brandt")
+    await p.getByLabel("Choose a password").fill("a sufficiently long password")
+    await button("Set password and continue").click()
+  }
+  const done = async () => {
+    fixture.failing.clear()
+    fixture.pending.clear()
+    await p.context().close()
+  }
+  await step("a server that does not answer is not a sign-in page", async () => {
+    p = await signedIn()
     fixture.failing.add("/v1/operator/me")
     await p.goto(`${ORIGIN}/login`)
     await p.locator("[data-error-block]").waitFor()
@@ -292,35 +302,43 @@ try {
     fixture.failing.clear()
     await button("Retry").click()
     await p.getByLabel("Password").waitFor()
-    // A link that was used leads back to the sign-in, with its address.
-    await p.goto("about:blank") // else only the part after the # changes, and nothing loads
-    await p.goto(`${ORIGIN}/login#invite=used&email=new%40example.test`)
-    await p.getByLabel("Your name").fill("Nadia Brandt")
-    await p.getByLabel("Choose a password").fill(password)
-    await button("Set password and continue").click()
+    await done()
+  })
+  await step("a used invitation leads back to the sign-in, with its address", async () => {
+    await invitedWith("used")
     await button("Back to sign-in").click()
     await p.getByLabel("Password", { exact: true }).waitFor()
     expect((await p.getByLabel("Email").inputValue()) === "new@example.test", "the address is gone")
-    // The authenticator's key did not come: no code to type, but another try and the way out.
+    await done()
+  })
+  await step("without the authenticator's key there is no code to type, but another try", async () => {
     fixture.failing.add("/v1/operator/mfa/enroll")
-    await p.goto("about:blank")
-    await p.goto(`${ORIGIN}/login#invite=invite-FIXTURE-token&email=new%40example.test`)
-    await p.getByLabel("Your name").fill("Nadia Brandt")
-    await p.getByLabel("Choose a password").fill(password)
-    await button("Set password and continue").click()
-    await button("Retry").waitFor()
+    await invitedWith("invite-FIXTURE-token")
+    await button("Start again").waitFor()
     expect((await p.getByLabel("6-digit code").count()) === 0, "a code field without a key")
-    // Starting again fails: it says so, stays, and keeps what the next try needs.
-    fixture.failing.add("/v1/operator/logout")
-    await button("Start again").click()
-    await p.getByText("Couldn’t start again").waitFor()
-    const csrf = async () => (await p.context().cookies()).some((c) => c.name === "pb-admin-csrf" && c.value)
-    expect(await csrf(), "the session lost its CSRF token")
     fixture.failing.clear()
     await button("Retry").click()
     await p.getByAltText("Code for your authenticator app").waitFor()
-    fixture.pending.clear()
-    await p.context().close()
+    await done()
+  })
+  await step("starting again that fails says so, stays, and keeps what the next try needs", async () => {
+    p = await signedIn()
+    await p.goto(`${ORIGIN}/login`)
+    await p.getByLabel("Email").fill("root@example.test")
+    await p.getByLabel("Password").fill("correct horse battery")
+    await button("Sign in").click()
+    await p.getByLabel("6-digit code").waitFor()
+    fixture.failing.add("/v1/operator/logout")
+    await button("Start again").click()
+    await p.getByText("Couldn’t start again").waitFor()
+    expect(
+      (await p.context().cookies()).some((c) => c.name === "pb-admin-csrf" && c.value),
+      "the session lost its CSRF token",
+    )
+    fixture.failing.clear()
+    await button("Start again").click()
+    await p.getByLabel("Password").waitFor()
+    await done()
   })
 
   await step(
