@@ -13,6 +13,7 @@ export type DomainRecord = {
   record_status: "verified" | "wrong_address" | "missing" | "pending" | "not_checked" | "root_cname"
   observed_values: string[]
   apex_note?: string
+  note?: string
 }
 
 export type Domain = {

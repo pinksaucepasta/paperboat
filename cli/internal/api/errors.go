@@ -232,6 +232,9 @@ var teamLimitNouns = map[string]string{
 // TeamSSORequiredCode is the server's refusal while only the team's company sign-in is missing.
 const TeamSSORequiredCode = "team_sso_required"
 
+// TeamApprovalRequiredCode is its refusal of an API token whose person has not approved it for the team.
+const TeamApprovalRequiredCode = "team_approval_required"
+
 func PublicMessage(code string) string { return publicAPIMessages[code] }
 
 // PublicCode projects only audited protocol codes. The raw Code remains
@@ -320,6 +323,7 @@ var publicAPIMessages = map[string]string{
 	"outside_token_scope":             "This API token's scope does not cover this. Use a token whose scope includes it, or sign in with `pb login`.",
 	"viewer_policy_needs_person":      "Only a signed-in person can see or change the people who can open a tunnel. Sign in as yourself with `pb login`, or do it on the tunnel's page in the console.",
 	"team_sso_required":               "Your company sign-in for a team has run out. Run `pb switch` to see which one and sign in again.",
+	TeamApprovalRequiredCode:          "This team requires its company sign-in, and this API token was made before that. The person it belongs to approves it once in the console, under API tokens.",
 	"directory_managed":               "This member is managed by your company directory. Change their membership or role in your identity provider.",
 	"already_member":                  "Invite step: this person is already a member of the team, so no invitation was sent. Nothing to do; `pb team get <team>` lists the members.",
 	"invitation_domain_not_verified":  "This team requires SSO, so invitations go only to its verified domains. Invite an address at a verified domain, or verify the domain with `pb team sso setup <team> --step domain`.",

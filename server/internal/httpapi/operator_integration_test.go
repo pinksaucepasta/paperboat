@@ -25,6 +25,9 @@ import (
 	"github.com/pinksaucepasta/paperboat/server/internal/operatorinfra"
 	"github.com/pinksaucepasta/paperboat/server/internal/selfhost"
 	"github.com/pinksaucepasta/paperboat/server/internal/supportreport"
+	"github.com/pinksaucepasta/paperboat/server/internal/transactionalmail"
+	"github.com/pinksaucepasta/paperboat/shared/smtpmail"
+	"github.com/pinksaucepasta/paperboat/shared/smtpmail/smtpmailtest"
 )
 
 // passkeyVerifier answers every sign-in with one staff profile.
@@ -242,7 +245,14 @@ func TestOperatorConnectedAuthenticationDisclosureAndRevocation(t *testing.T) {
 	cfg.HTTP.AllowedOrigins = []string{"http://localhost:3000"}
 	cfg.HTTP.BrowserLoginOrigin = "http://localhost:3000"
 	infrastructureService := operatorinfra.NewService(store, strings.Repeat("infra-test-key", 3))
-	router := NewRouter(Options{OperatorInfrastructure: infrastructureService, Config: cfg, Auth: service, OperatorAuth: operatorService, Operator: operator.NewService(store), OperatorActions: operatoractions.NewService(store), OperatorAudit: audit.NewWriter(store), Selfhost: &SelfhostHandlers{Service: selfhost.New(store, strings.Repeat("k", 32))}, Logger: slog.New(slog.NewTextHandler(io.Discard, nil))})
+	store.SetEncryptionKey("operator-test-encryption-key")
+	fake := smtpmailtest.Start(t, false, nil)
+	mails := &transactionalmail.Service{DB: store, Policy: config.TransactionalMail{ConsoleOrigin: "https://console.example.test"},
+		Deliver: func(ctx context.Context, server smtpmail.Server, message smtpmail.Message) (string, error) {
+			server.Dial, server.RootCAs = fake.Dial, fake.Roots
+			return server.Send(ctx, message)
+		}}
+	router := NewRouter(Options{Mail: mails, OperatorInfrastructure: infrastructureService, Config: cfg, Auth: service, OperatorAuth: operatorService, Operator: operator.NewService(store), OperatorActions: operatoractions.NewService(store), OperatorAudit: audit.NewWriter(store), Selfhost: &SelfhostHandlers{Service: selfhost.New(store, strings.Repeat("k", 32))}, Logger: slog.New(slog.NewTextHandler(io.Discard, nil))})
 	request := func(method, path, body string, csrf bool, extra ...map[string]string) *httptest.ResponseRecorder {
 		r := httptest.NewRequest(method, path, strings.NewReader(body))
 		r.Header.Set("Origin", "http://localhost:3000")
@@ -336,6 +346,8 @@ func TestOperatorConnectedAuthenticationDisclosureAndRevocation(t *testing.T) {
 			t.Fatalf("connected operator evidence %s: %d %s", path, response.Code, response.Body.String())
 		}
 	}
+
+	testOperatorMail(t, store, request, fake, operatorID, operatorEmail)
 
 	regionID := "r" + strings.ReplaceAll(user.ID, "_", "-")
 	nodeID := "node_" + strings.ReplaceAll(user.ID, "-", "_")

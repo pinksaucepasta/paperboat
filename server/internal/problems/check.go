@@ -96,7 +96,11 @@ func (s *Service) Check(ctx context.Context) error {
 		return fmt.Errorf("check the installation: %w", err)
 	}
 	var to []string
-	if s.Mail.Enabled() {
+	mailOn, err := transactionalmail.On(ctx, s.Store.Pool())
+	if err != nil {
+		return fmt.Errorf("check the installation: %w", err)
+	}
+	if mailOn {
 		if to, err = s.recipients(ctx); err != nil {
 			return fmt.Errorf("check the installation: %w", err)
 		}

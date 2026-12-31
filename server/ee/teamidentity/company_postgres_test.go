@@ -41,7 +41,7 @@ func newCompany(t *testing.T) *company {
 	c := &company{t: t, ctx: context.Background(), x: x, team: "company-" + x, owner: "company_owner_" + x, domain: "acme" + x + ".test", issuer: oidclogintest.New(t), dns: map[string][]string{}}
 	c.Service = New(store, &fakeWorkOS{org: "org_company_" + x}, config.Default().Business, config.Default().Mail.InvitationLifetimeSeconds, "https://console.example.test/team", &fakeSeats{})
 	c.ConfigureCompany(Company{
-		OIDC: &oidclogin.Client{HTTP: c.issuer.Client(), Key: companyKey}, EncryptionKey: companyKey, ConsoleOrigin: "https://console.example.test",
+		OIDC: &oidclogin.Client{HTTP: c.issuer.Client(), Key: companyKey}, EncryptionKey: companyKey, ConsoleOrigin: "https://console.example.test", AgentLifetime: 30 * 24 * time.Hour,
 		Google: "https://google.example.test", Microsoft: "https://microsoft.example.test",
 		TXT: func(_ context.Context, name string) ([]string, error) { return c.dns[name], c.dnsErr },
 	})
@@ -621,7 +621,77 @@ func TestPostgresCompanyOutageAndEnd(t *testing.T) {
 	}); err != nil {
 		t.Fatal(err)
 	}
-	for _, table := range []string{"team_sso_domains", "team_domain_proofs", "team_oidc_providers", "team_company_identities"} {
+	for _, table := range []string{"team_sso_domains", "team_domain_proofs", "team_oidc_providers", "team_company_identities", "team_agents"} {
 		c.is(false, table, `SELECT EXISTS(SELECT 1 FROM paperboat.`+table+` WHERE team_id=$1)`, c.team)
+	}
+}
+
+// Before Require SSO is turned on its review lists the members' tokens and agents that wait for an approval then: not the
+// owner's, not one made after a company sign-in, not an ended one. One more than was reviewed is reviewed again.
+func TestPostgresRequireSSOReviewListsTokensAndAgents(t *testing.T) {
+	c := newCompany(t).live()
+	member := c.account("company_member_"+c.x, "member@"+c.domain, true)
+	c.member(c.team, member, "member")
+	token := func(id, account, more string) {
+		c.exec(`INSERT INTO paperboat.api_tokens(id,account_id,team_id,name,secret_hash,scope,permissions,created_at,expires_at,sso_approved_at,revoked_at,revoked_by)
+ SELECT $1,$2,$3,'ci-'||$1,sha256(convert_to($1,'UTF8')),'[]','{}',now(),now()+interval '1 day',CASE WHEN $4='approved' THEN now() END,CASE WHEN $4='revoked' THEN now() END,CASE WHEN $4='revoked' THEN $2 END`, id+c.x, account, c.team, more)
+	}
+	token("waits", member, "")
+	token("approved", member, "approved")
+	token("revoked", member, "revoked")
+	token("owners", c.owner, "")
+	c.exec(`INSERT INTO paperboat.mcp_authorizations(consent_id,user_id,subject,client_id,client_name) VALUES('agent'||$1,$2,'subject','client','Editor')`, c.x, member)
+	on := true
+	ask := func(confirm string) *ReviewRequired {
+		t.Helper()
+		_, err := c.UpdateSSO(c.ctx, c.owner, c.team, SSOSettings{Required: &on, Confirm: confirm})
+		var review *ReviewRequired
+		if err != nil && !errors.As(err, &review) {
+			t.Fatal(err)
+		}
+		return review
+	}
+	review := ask("")
+	if review == nil || len(review.Access) != 2 || review.Access[0].Kind != "token" || review.Access[0].ID != "waits"+c.x || review.Access[1].Kind != "agent" || review.Access[1].Name != "Editor" || review.Access[1].AccountID != member {
+		t.Fatalf("review = %+v", review)
+	}
+	token("later", member, "")
+	if again := ask(review.Digest); again == nil || len(again.Access) != 3 {
+		t.Fatalf("a token nobody reviewed: %+v", again)
+	} else if ask(again.Digest) != nil {
+		t.Fatal("the reviewed change was refused")
+	}
+}
+
+// The team's page says when nothing is due, and a SAML team's people go to its organization at the hosted sign-in.
+func TestPostgresEntranceAfterTheSignIn(t *testing.T) {
+	c := newCompany(t).live()
+	member := c.account("company_member_"+c.x, "member@"+c.domain, true)
+	next := func(what, want string) {
+		t.Helper()
+		if e, err := c.Entrance(c.ctx, c.team, member, ""); err != nil || e.Next != want {
+			t.Fatalf("%s: %+v %v, want %s", what, e, err, want)
+		}
+	}
+	c.exec(`INSERT INTO paperboat.team_jit_requests(team_id,account_id) VALUES($1,$2)`, c.team, member)
+	next("the seat is being bought", StateJoining)
+	c.exec(`DELETE FROM paperboat.team_jit_requests WHERE team_id=$1`, c.team)
+	c.member(c.team, member, "member")
+	next("a member", NextSignIn)
+	c.exec(`UPDATE paperboat.team_members SET sso_verified_at=now() WHERE team_id=$1 AND account_id=$2`, c.team, member)
+	next("signed in", StateSignedIn)
+	c.exec(`UPDATE paperboat.team_members SET sso_verified_at=now()-interval '31 days' WHERE team_id=$1 AND account_id=$2`, c.team, member)
+	next("ran out", NextSignIn)
+
+	if org, err := c.SAMLOrganization(c.ctx, c.team); err != nil || org != "" {
+		t.Fatalf("an OIDC team: %q %v", org, err)
+	}
+	c.exec(`DELETE FROM paperboat.team_oidc_providers WHERE team_id=$1`, c.team)
+	_, err := c.SAMLOrganization(c.ctx, c.team)
+	c.refused("no company sign-in", ErrNoCompanyProvider, err)
+	c.exec(`UPDATE paperboat.teams SET workos_organization_id=$2 WHERE team_id=$1`, c.team, "org_saml_"+c.x)
+	c.exec(`INSERT INTO paperboat.team_identity_state(team_id,connections) VALUES($1,'[{"id":"conn_1","state":"active"}]') ON CONFLICT (team_id) DO UPDATE SET connections=EXCLUDED.connections`, c.team)
+	if org, err := c.SAMLOrganization(c.ctx, c.team); err != nil || org != "org_saml_"+c.x {
+		t.Fatalf("a SAML team: %q %v", org, err)
 	}
 }

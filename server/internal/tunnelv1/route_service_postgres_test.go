@@ -28,8 +28,8 @@ func TestRoutesOfAServiceOnPostgres(t *testing.T) {
 		}
 	}
 	home, theirs := "pn_home_"+f.suffix, "pn_theirs_"+f.suffix
-	exec(`INSERT INTO paperboat.machine_port_names(id,scope,name,machine_id,created_by,kind,target,ports,address) VALUES($1,'machine','home',$2,$3,'host','192.168.31.144','80,443','127.100.128.1')`, home, host, account)
-	exec(`INSERT INTO paperboat.machine_port_names(id,scope,name,machine_id,created_by,kind,target,ports,address) VALUES($1,'machine','theirs',$2,$3,'host','192.168.31.9','80','127.100.128.1')`, theirs, strangerHost, stranger)
+	exec(`INSERT INTO paperboat.machine_port_names(id,scope,owner_account_id,name,machine_id,created_by,kind,target,ports,address) VALUES($1,'machine',$3,'home',$2,$3,'host','192.168.31.144','80,443','127.100.128.1')`, home, host, account)
+	exec(`INSERT INTO paperboat.machine_port_names(id,scope,owner_account_id,name,machine_id,created_by,kind,target,ports,address) VALUES($1,'machine',$3,'theirs',$2,$3,'host','192.168.31.9','80','127.100.128.1')`, theirs, strangerHost, stranger)
 	domain := "home-" + strings.ReplaceAll(f.suffix, "_", "-") + ".example.test"
 	testutil.VerifiedWorkspaceDomain(t, f.database.SQL(), account, "", domain)
 	tunnel := f.createTunnel(t, account, host, "tun_home_"+f.suffix, "home-"+f.suffix).Tunnel.ID

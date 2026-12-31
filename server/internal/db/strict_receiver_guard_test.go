@@ -36,6 +36,7 @@ var strictDecoders = map[string]string{
 	"internal/mint/mint.go:strictCredentialJSON":                          "server-minted credential claims",
 	"internal/tunnelapi/common.go:Decode":                                 "server-minted signed cursor",
 	"internal/releases/current.go:validAssetTargetCustom":                 "our own TUF publication; released updaters before 2026.11.18 refuse unknown fields",
+	"ee/routes/company_sign_in_handlers.go:smallJSON":                     "web-app bodies",
 	"ee/servernodes/enroll.go:ServeHTTP":                                  "server-node bootstrap between server builds of one deploy",
 	"internal/tunnelv1/cursor.go:Decode":                                  "server-minted signed cursor",
 	"internal/tunnelv1/resources_service.go:decode":                       "server-minted signed cursor",

@@ -1,11 +1,7 @@
 {
  "log_level": "INFO",
  "mail": {
-  "smtp_host": "smtp.example.test",
-  "smtp_port": 465,
-  "smtp_username": "mail-user",
   "smtp_idempotency_header": "Example-Idempotency-Key",
-  "from": "Paperboat <noreply@mail.example-site.test>",
   "console_origin": "https://app.example-site.test",
   "site_url": "https://example-site.test",
   "invitation_lifetime_seconds": 2592000,
@@ -454,7 +450,6 @@
  },
  "secrets": {
   "certificate_dns_settings": "{\"api_token\":\"dns-token\"}",
-  "smtp_password": "smtp-password-placeholder",
   "sentry_api_token": "sntrys_placeholder",
   "posthog_personal_api_key": "phx_placeholder",
   "status_nodes_token": "status-nodes-token-placeholder-0123456789",

@@ -16,9 +16,8 @@ import (
 )
 
 type Service struct {
-	db          *db.DB
-	mail        config.TransactionalMail
-	mailEnabled bool
+	db   *db.DB
+	mail config.TransactionalMail
 	// links: an invitation is a one-time link that also makes the account (package signinlinks).
 	links  bool
 	policy config.WorkspacePolicy
@@ -36,9 +35,8 @@ func (s *Service) ConfigurePolicy(p config.WorkspacePolicy) { s.policy = p }
 func (s *Service) UseLinks() { s.links = true }
 
 // ConfigureMail supplies deployment policy before serving requests.
-func (s *Service) ConfigureMail(policy config.TransactionalMail, enabled bool) {
+func (s *Service) ConfigureMail(policy config.TransactionalMail) {
 	s.mail = policy
-	s.mailEnabled = enabled
 }
 
 // Lock serializes team-touching writes; call it first in the transaction (see db.LockTeamWrites).
@@ -483,7 +481,7 @@ func (s *Service) Get(ctx context.Context, account, team string) (Team, error) {
 		}
 		return nil
 	})
-	if err != nil || !out.SSORequired {
+	if err != nil || !out.SSORequired && db.Credential(ctx) == "" {
 		return out, err
 	}
 	// The SSO check records a bypass when it allows one, so it writes in its own transaction.

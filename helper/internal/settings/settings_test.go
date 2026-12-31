@@ -18,15 +18,15 @@ func TestSetKeepsTheOwnersFile(t *testing.T) {
 			t.Fatal(err)
 		}
 	}
-	if err := f.Set("PAPERBOAT_MAIL_FROM", " padded "); err != nil {
+	if err := f.Set("PAPERBOAT_REGION_NAME", " padded "); err != nil {
 		t.Fatal(err)
 	}
-	want := "# my server\nPAPERBOAT_DOMAIN=boat.example.test\n\n# the key\nPAPERBOAT_DNS_API_TOKEN=\"\"quoted\"\"\nPAPERBOAT_MAIL_FROM=\" padded \"\n"
+	want := "# my server\nPAPERBOAT_DOMAIN=boat.example.test\n\n# the key\nPAPERBOAT_DNS_API_TOKEN=\"\"quoted\"\"\nPAPERBOAT_REGION_NAME=\" padded \"\n"
 	if f.Text() != want {
 		t.Fatalf("got\n%s\nwant\n%s", f.Text(), want)
 	}
 	again, err := Parse(f.Text())
-	if err != nil || again.Get("PAPERBOAT_DNS_API_TOKEN") != `"quoted"` || again.Get("PAPERBOAT_MAIL_FROM") != " padded " {
+	if err != nil || again.Get("PAPERBOAT_DNS_API_TOKEN") != `"quoted"` || again.Get("PAPERBOAT_REGION_NAME") != " padded " {
 		t.Fatalf("a written value reads differently: %v %v", again, err)
 	}
 	if f.Set("PAPERBOAT_DOMAIN", "a\nPAPERBOAT_EVIL=1") == nil {

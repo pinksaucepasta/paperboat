@@ -6,6 +6,7 @@ import (
 	"slices"
 
 	"github.com/pinksaucepasta/paperboat/server/internal/config"
+	"github.com/pinksaucepasta/paperboat/server/internal/transactionalmail"
 	"github.com/pinksaucepasta/paperboat/shared/serverfeature"
 )
 
@@ -58,16 +59,25 @@ type PurchaseConsent struct {
 	Text    string `json:"text"`
 }
 
-// features are what this server has now: an admin can make or remove its GitHub App while it runs.
+// features are what this server has now: an admin can set or remove its mail server and its GitHub App while it runs.
 func (o Options) features(ctx context.Context) ([]string, error) {
+	out := slices.Clone(o.Features)
+	if o.Mail != nil {
+		on, err := transactionalmail.On(ctx, o.Mail.DB.Pool())
+		if err != nil {
+			return nil, err
+		}
+		if on {
+			out = append(out, serverfeature.Mail)
+		}
+	}
 	if o.GitHub == nil {
-		return o.Features, nil
+		return out, nil
 	}
 	app, err := o.GitHub.HasStoredApp(ctx)
 	if err != nil || !app {
-		return o.Features, err
+		return out, err
 	}
-	out := slices.Clone(o.Features)
 	if i := slices.Index(out, serverfeature.GitHubToken); i >= 0 {
 		out[i] = serverfeature.GitHub
 	}

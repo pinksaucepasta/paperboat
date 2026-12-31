@@ -23,6 +23,7 @@ import (
 	"github.com/pinksaucepasta/paperboat/server/internal/config"
 	"github.com/pinksaucepasta/paperboat/server/internal/db"
 	"github.com/pinksaucepasta/paperboat/server/internal/secrets"
+	"github.com/pinksaucepasta/paperboat/server/internal/transactionalmail/mailtest"
 )
 
 func testStore(t *testing.T) *db.DB {
@@ -85,7 +86,8 @@ func TestPostgresAuditStreamDelivery(t *testing.T) {
 	}))
 	defer srv.Close()
 	log := activity.New(store, config.Default().Business)
-	s := New(store, log, config.Default().Business, "test-encryption-key-0123456789abcdef", config.TransactionalMail{From: "a@example.test", ConsoleOrigin: "https://console.example.test"}, true)
+	s := New(store, log, config.Default().Business, "test-encryption-key-0123456789abcdef", config.TransactionalMail{ConsoleOrigin: "https://console.example.test"})
+	t.Cleanup(mailtest.On(t, store))
 	s.client = func() httpDoer { return srv.Client() }
 	clock := time.Now()
 	s.now = func() time.Time { return clock }
@@ -225,7 +227,7 @@ func TestPostgresAuditStreamReachesPackedEvents(t *testing.T) {
 		_, _ = store.SQL().ExecContext(context.Background(), `DELETE FROM audit_stream_destinations WHERE team_id=$1`, team)
 	})
 	log := activity.New(store, config.Default().Business)
-	service := New(store, log, config.Default().Business, "key", config.TransactionalMail{}, false)
+	service := New(store, log, config.Default().Business, "key", config.TransactionalMail{})
 	// The seed has every kind; what only staff do is not the team's to get.
 	var waiting int
 	if err := store.SQL().QueryRowContext(ctx, `SELECT count(*) FROM audit_events WHERE activity_workspace_id='team:'||$1 AND event_type<>ALL($2::text[])

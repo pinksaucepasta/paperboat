@@ -1050,7 +1050,7 @@ func friendlyAPIError(err error) string {
 		// The authored message plus the vetted billing or console link from the response (apiErrorMessageFor).
 		return apiErr.Message
 	case "policy_version_conflict", "policy_changes_unconfirmed", "invalid_policy", "policy_refuses_change", "policy_edit_forbidden", "policy_read_forbidden", "policy_explain_forbidden", "api_token_name_taken", "invalid_api_token_scope", "api_token_invalid", "outside_token_scope", "outside_recipe_reach",
-		"directory_managed", "invitation_domain_not_verified":
+		api.TeamApprovalRequiredCode, "directory_managed", "invitation_domain_not_verified":
 		return api.PublicMessage(apiErr.Code)
 	case "machine_team_limit": // the server's sentence has the number
 		return sentence(cmp.Or(apiErr.ServerMessage, apiErr.Message))

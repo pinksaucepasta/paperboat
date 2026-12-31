@@ -43,7 +43,7 @@ AND a.state='active' AND a.revoked_at IS NULL AND a.expires_at>now()
 AND team_paid_entitled(a.team_id)
 AND host.revoked_at IS NULL AND host.deleted_at IS NULL AND host.online AND host.state='online'
 AND host.configured_capabilities @> ARRAY['terminal_host'] AND host.observed_capabilities @> ARRAY['terminal_host']
-AND a.terminal_role IN ('viewer','interactive') AND terminal_session_role(a.user_id,a.terminal_session_id)=a.terminal_role
+AND a.terminal_role IN ('viewer','interactive') AND login_terminal_session_role(a.cli_client_session_id,a.user_id,a.terminal_session_id)=a.terminal_role
 AND a.terminal_membership_generation=m.membership_generation AND a.terminal_binding_generation=b.generation
 AND a.terminal_grant_generation=CASE WHEN selected.account_id IS NOT NULL THEN selected.generation ELSE all_members.generation END
 AND a.terminal_team_generation=t.generation`, in.AccessSessionID, in.TerminalSessionID, machine, environment).Scan(&actor, &team, &role)

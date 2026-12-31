@@ -326,7 +326,7 @@ export function targetHref(target: ActivityEvent["target"] | undefined): string 
 const reasons: Record<string, string> = {
   policy: "Blocked by the access policy",
   machine_not_in_workspace: "Machine is not in this workspace",
-  team_sso_required: "Needs an SSO sign-in",
+  team_sso_required: "Needs company sign-in",
   not_found: "Not found",
   header_invalid: "Malformed request",
   deadline_passed: "Request expired",

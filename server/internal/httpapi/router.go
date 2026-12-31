@@ -20,6 +20,7 @@ import (
 	installed "github.com/pinksaucepasta/paperboat/server/internal/installation"
 	"github.com/pinksaucepasta/paperboat/server/internal/ratelimit"
 	"github.com/pinksaucepasta/paperboat/server/internal/recipes"
+	"github.com/pinksaucepasta/paperboat/server/internal/transactionalmail"
 	"github.com/pinksaucepasta/paperboat/server/internal/updates"
 	"github.com/pinksaucepasta/paperboat/server/internal/workspacedomain"
 
@@ -162,6 +163,7 @@ type Options struct {
 	AccountPreferences       *accountprefs.Service
 	Announcements            *announcements.Service
 	CustomerNotices          *customernotices.Service
+	Mail                     *transactionalmail.Service
 	ControlDiagnostics       *controlplane.DiagnosticsService
 	OperationRecovery        *controlplane.OperationRecoveryService
 	PeerIdentity             *peeridentity.Service
@@ -595,6 +597,9 @@ func NewRouter(opts Options) http.Handler {
 					mux.Handle("POST /v1/machines/{machine_id}/config-assignment/start", requireBrowserSession(opts.Auth, mcpBrowserOnly(requireCSRF(opts.Auth, requireWorkspaceSelection(opts.Workspaces, configSyncStart(opts.ConfigAssignments, opts.ConfigRepositoryAccess, opts.MachineConfig))))))
 				}
 				mux.Handle("GET /v1/machines/{machine_id}/config-rule", configAuth("machines:read", configMachineRule(opts.ConfigAssignments)))
+				// The answer lets a team write files on the person's own machine: only a signed-in person or their app gives it.
+				mux.Handle("GET /v1/config-sync/team-requests", configAuth("machines:read", teamSyncRequests(opts.ConfigAssignments)))
+				mux.Handle("PUT /v1/machines/{machine_id}/config-assignment/team-request", configAuth("machines:connect", requireCSRF(opts.Auth, teamSyncAnswer(opts.ConfigAssignments))))
 				mux.Handle("GET /v1/machines/{machine_id}/config-assignment/warning", configAuth("machines:read", configWarning(opts.ConfigAssignments)))
 				mux.Handle("POST /v1/machines/{machine_id}/config-assignment/consent", configAuth("machines:connect", requireCSRF(opts.Auth, configConsent(opts.ConfigAssignments))))
 				mux.Handle("DELETE /v1/machines/{machine_id}/config-assignment/consent", configAuth("machines:connect", requireCSRF(opts.Auth, configConsentRemove(opts.ConfigAssignments))))
@@ -1085,6 +1090,7 @@ func registerAuthRoutes(mux *http.ServeMux, opts Options) {
 	if opts.APITokens != nil {
 		mux.Handle("POST /v1/workspaces/{ws}/api-tokens", accountWrite(apiTokenCreate(opts.APITokens)))
 		mux.Handle("GET /v1/workspaces/{ws}/api-tokens", accountRead(apiTokenList(opts.APITokens)))
+		mux.Handle("POST /v1/workspaces/{ws}/api-tokens/{id}/approve", accountWrite(apiTokenApprove(opts.APITokens)))
 		mux.Handle("DELETE /v1/workspaces/{ws}/api-tokens/{id}", accountWrite(apiTokenRevoke(opts.APITokens)))
 		if opts.DeviceAuth != nil {
 			mux.Handle("POST /v1/auth/api-token-sessions", apiTokenSessionCreate(opts.DeviceAuth))

@@ -29,9 +29,6 @@ type answers struct {
 
 	places      []string
 	refusePlace int
-
-	mails      []string
-	refuseMail int
 }
 
 func (a *answers) next(title string) (string, error) {
@@ -122,14 +119,7 @@ func (a *answers) asker() asker {
 			}
 			return nil
 		},
-		testMail: func(_ context.Context, answers map[string]string, password, to string) error {
-			a.mails = append(a.mails, answers["PAPERBOAT_SMTP_PORT"]+" "+password+" "+to)
-			if a.refuseMail > 0 {
-				a.refuseMail--
-				return errors.New("sign-in refused")
-			}
-			return nil
-		},
+
 		hostKey: func(context.Context, string, int) (string, string, error) { return testHostKey, "SHA256:abc", nil },
 		tryDatabase: func(_ context.Context, value string) error {
 			if !strings.HasPrefix(value, "postgres://") {
@@ -157,7 +147,7 @@ func TestSetupWritesTheAnswersIntoTheSettingsFile(t *testing.T) {
 		{"What should run", "some"}, {"Which parts", "console,admin"},
 		{"What is the S3", "s3.example.com"}, {"Which region", "eu"}, {"What is the bucket", "boat"}, {"What is the access", "hidden-id"}, {"What is the secret", "hidden-secret"}, {"Does your storage", "ENTER"},
 		{"What is your database", "nonsense"}, {"What is your database", "postgres://u:hidden-pw@db.example.com/paperboat"},
-		{"Do you want to add", "no"}, {"Which email address should", "help@example.com"},
+		{"Which email address should", "help@example.com"},
 		{"Ready to install", "parts"}, {"What should run", "all"}, {"What is this region called", "Mumbai"}, {"What is the region's ID", "ENTER"}, {"What is this node's ID", "ENTER"}, // database and node join, so backups and region/node are asked
 		{"How often", "ENTER"}, {"Also save", "yes"}, {"How many days", "ENTER"}, {"Where should backups", "disk"}, {"Which folder", "/mnt/nas"}, {"Which subfolder", ""},
 		{"Ready to install", "email"}, {"What is your email", "ESC"}, // back to the summary
@@ -171,7 +161,7 @@ func TestSetupWritesTheAnswersIntoTheSettingsFile(t *testing.T) {
 		t.Errorf("left %v, tried %d keys, last at %q", a.given, a.tested, a.company)
 	}
 	for name, want := range map[string]string{"PAPERBOAT_DOMAIN": "boat.example.com", "PAPERBOAT_REGION_NAME": "Mumbai", "PAPERBOAT_REGION_ID": "mumbai", "PAPERBOAT_NODE_ID": "mumbai-1", "PAPERBOAT_DNS_PROVIDER": "cloudflare", "PAPERBOAT_OPERATOR_EMAIL": "you@example.com", "PAPERBOAT_SUPPORT_EMAIL": "help@example.com",
-		"PAPERBOAT_PARTS": "database,storage,server,console,admin,node,watcher", "PAPERBOAT_STORAGE_ENDPOINT": "", "PAPERBOAT_DATABASE_DSN": "", "PAPERBOAT_SMTP_HOST": "",
+		"PAPERBOAT_PARTS": "database,storage,server,console,admin,node,watcher", "PAPERBOAT_STORAGE_ENDPOINT": "", "PAPERBOAT_DATABASE_DSN": "",
 		"PAPERBOAT_BACKUP_SCHEDULE": "daily", "PAPERBOAT_BACKUP_ANY_SECOND": "true", "PAPERBOAT_BACKUP_KEEP_DAYS": "28", "PAPERBOAT_BACKUP_TO_DIR": "/mnt/nas"} {
 		if got := file.Get(name); got != want {
 			t.Errorf("%s is %q, not %q", name, got, want)
@@ -252,7 +242,7 @@ func TestSetupTakesTheProxyOfTheShell(t *testing.T) {
 	t.Cleanup(func() { shellProxy = before })
 	shellProxy = proxy
 	first := [][2]string{{"What should run", "all"}, {"Which domain", "boat.example.com"}, {"What is this region called", "Mumbai"}, {"What is the region's ID", "ENTER"}, {"What is this node's ID", "ENTER"}, {"Where is the DNS", "ENTER"}, {"Cloudflare API", "hidden-key"},
-		{"What is your email", "you@example.com"}, {"How often", "none"}, {"Do you want to add", "no"}, {"Which email address should", ""}}
+		{"What is your email", "you@example.com"}, {"How often", "none"}, {"Which email address should", ""}}
 	file, _ := newSettings(false)
 	a := &answers{t: t, given: append(slices.Clone(first), [2]string{"Ready to install", "save"})}
 	if _, err := a.asker().setup(t.Context(), file); err != nil || file.Get("PAPERBOAT_HTTPS_PROXY") != proxy || os.Getenv("HTTPS_PROXY") != proxy || shownProxy(file) != "proxy.example.test:3128" {
@@ -309,31 +299,6 @@ func TestSetupTakesAKeyFile(t *testing.T) {
 	}
 	if _, err := ask.setup(t.Context(), file); err != nil || file.Get("PAPERBOAT_DNS_PRIVATE_KEY_FILE") != path || len(a.given) != 0 {
 		t.Fatal(err, a.given, file.Text())
-	}
-}
-
-// The mail server is tried before it is kept, a wrong password is asked for again, and a later change keeps or removes it.
-func TestSetupTriesTheMailServer(t *testing.T) {
-	file, err := settings.Parse("PAPERBOAT_OPERATOR_EMAIL=you@example.com\n")
-	if err != nil {
-		t.Fatal(err)
-	}
-	server := [][2]string{{"What is your mail server's", "mail.example.com"}, {"Which port", "465"}, {"What is the username", "me"}}
-	a := &answers{t: t, refuseMail: 1, given: slices.Concat([][2]string{{"Do you want to add a mail", "yes"}}, server, [][2]string{{"What is the password", ""}, {"What is the password", "hidden-one"}, {"Which address should emails", "boat@example.com"}},
-		server, [][2]string{{"What is the password", "hidden-two"}, {"Which address should emails", "ENTER"}})}
-	if err := a.asker().mail(t.Context(), file); err != nil || len(a.given) != 0 {
-		t.Fatal(err, a.given)
-	}
-	if !slices.Equal(a.mails, []string{"465 hidden-one you@example.com", "465 hidden-two you@example.com"}) || file.Get("PAPERBOAT_SMTP_PASSWORD") != "hidden-two" || file.Get("PAPERBOAT_MAIL_FROM") != "boat@example.com" {
-		t.Fatalf("mails %q, file %q", a.mails, file.Text())
-	}
-	a = &answers{t: t, given: [][2]string{{"What about your mail server", "yes"}, {"What is your mail server's", "ENTER"}, {"Which port", "587"}, {"What is the username", "ENTER"}, {"What is the password", ""}, {"Which address should emails", "ENTER"}}}
-	if err := a.asker().mail(t.Context(), file); err != nil || file.Get("PAPERBOAT_SMTP_PASSWORD") != "hidden-two" || file.Get("PAPERBOAT_SMTP_PORT") != "587" || !slices.Equal(a.mails, []string{"587 hidden-two you@example.com"}) {
-		t.Fatalf("%v, mails %q, file %q", err, a.mails, file.Text())
-	}
-	a = &answers{t: t, given: [][2]string{{"What about your mail server", "no"}}}
-	if err := a.asker().mail(t.Context(), file); err != nil || strings.Contains(file.Text(), "SMTP") {
-		t.Fatalf("%v, file %q", err, file.Text())
 	}
 }
 

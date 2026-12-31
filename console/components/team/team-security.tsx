@@ -9,6 +9,7 @@ import { useState } from "react"
 import { ApiError, useApiQuery } from "@/lib/api"
 import {
   identityQuery,
+  oidcNames,
   openPortal,
   providerName,
   setExempt,
@@ -19,8 +20,10 @@ import {
   type SsoReview,
   type TeamIdentity,
 } from "@/lib/identity"
+import { agentName } from "@/lib/mcp-agents"
 import { roleLabels, type Team } from "@/lib/teams"
 import { useTimeFormat } from "@/lib/use-time-format"
+import { copyShown, CopyText } from "@/components/copy-button"
 import { MemberPicker } from "@/components/member-picker"
 import { SimpleSelect } from "@/components/select"
 import { Row, Section, SettingRow } from "@/components/section"
@@ -29,7 +32,6 @@ import {
   AlertDialogAction,
   AlertDialogCancel,
   AlertDialogContent,
-  AlertDialogDescription,
   AlertDialogFooter,
   AlertDialogHeader,
   AlertDialogTitle,
@@ -42,9 +44,8 @@ import { Switch } from "@/components/switch"
 import { ErrorMessage } from "@/components/error-reference"
 
 /**
- * Team → Security: verified domains, single sign-on (require it, session length, sign-up on first
- * sign-in, exemptions) and directory sync (which groups give which role). Setting up the identity
- * provider happens in WorkOS's Admin Portal, opened from here; it returns to this tab.
+ * Team → Security: how members sign in at the company (setting it up has its own page, company-setup.tsx), who has to and
+ * for how long it counts, and directory sync (which groups give which role).
  */
 export function TeamSecurity({
   team,
@@ -60,47 +61,54 @@ export function TeamSecurity({
   if (identity.isError)
     return <LoadError what="security settings" error={identity.error} retry={() => identity.refetch()} />
   const data = identity.data
-  const needs = (what: string, addon: string) => (
-    <p className="rounded-lg bg-surface px-4 py-3 text-sm text-muted-foreground">
-      {what} needs the {addon} add-on.{" "}
-      {canManageBilling ? (
-        <Link href="/billing" className="text-foreground underline underline-offset-4">
-          Add it in Billing
-        </Link>
-      ) : (
-        "Ask the owner or a billing admin to add it in Billing."
-      )}
-    </p>
-  )
+  if (!data.paid)
+    return <NeedsBilling canManageBilling={canManageBilling}>Company sign-in needs a paid plan.</NeedsBilling>
   return (
     <div className="flex flex-col gap-10">
-      {data.sso_addon ? (
-        <>
-          <Domains team={team} identity={data} />
-          <SingleSignOn team={team} identity={data} names={names} />
-        </>
-      ) : (
-        needs("Single sign-on", "SSO")
-      )}
-      {data.scim_addon ? <Directory team={team} identity={data} /> : needs("Directory sync", "SCIM")}
+      <CompanySignIn team={team} identity={data} names={names} />
+      <Directory team={team} identity={data} />
     </div>
   )
 }
 
-function usePortal(team: Team) {
+/** What is missing, and where it is bought. */
+export function NeedsBilling({ canManageBilling, children }: { canManageBilling: boolean; children: React.ReactNode }) {
+  return (
+    <p className="rounded-lg bg-surface px-4 py-3 text-sm text-muted-foreground">
+      {children}{" "}
+      {canManageBilling ? (
+        <Link href="/billing" className="text-foreground underline underline-offset-4">
+          Open Billing
+        </Link>
+      ) : (
+        "Ask the owner or a billing admin."
+      )}
+    </p>
+  )
+}
+
+function usePortal(team: string) {
   return useMutation({
-    mutationFn: (intent: PortalIntent) => openPortal(team.team_id, intent),
+    mutationFn: (intent: PortalIntent) => openPortal(team, intent),
     // The Admin Portal is WorkOS's page; a new tab keeps the console where it was.
     onSuccess: ({ url }) => window.open(url, "_blank", "noopener"),
   })
 }
 
-function useSaveIdentity(team: Team) {
+export function useSaveIdentity(team: string) {
   const queryClient = useQueryClient()
-  return (next: TeamIdentity) => queryClient.setQueryData(identityQuery(team.team_id).queryKey, next)
+  return (next: TeamIdentity) => queryClient.setQueryData(identityQuery(team).queryKey, next)
 }
 
-function PortalButton({ team, intent, children }: { team: Team; intent: PortalIntent; children: React.ReactNode }) {
+export function PortalButton({
+  team,
+  intent,
+  children,
+}: {
+  team: string
+  intent: PortalIntent
+  children: React.ReactNode
+}) {
   const portal = usePortal(team)
   return (
     <span className="flex items-center gap-2">
@@ -117,7 +125,7 @@ function PortalButton({ team, intent, children }: { team: Team; intent: PortalIn
   )
 }
 
-function State({ ok, children }: { ok: boolean; children: React.ReactNode }) {
+export function State({ ok, children }: { ok: boolean; children: React.ReactNode }) {
   return (
     <span className="inline-flex items-center gap-1.5">
       {ok ? (
@@ -130,58 +138,17 @@ function State({ ok, children }: { ok: boolean; children: React.ReactNode }) {
   )
 }
 
-const ready = (state: string) => state === "active" || state === "verified" || state === "linked"
-const domainStates: Record<string, string> = {
+export const ready = (state: string) => state === "active" || state === "verified" || state === "linked"
+export const domainStates: Record<string, string> = {
   verified: "Verified",
   pending: "Waiting for DNS",
   failed: "Couldn’t be verified",
 }
 
-function Domains({ team, identity }: { team: Team; identity: TeamIdentity }) {
-  const domains = identity.sso.domains
-  return (
-    <Section
-      title="Email domains"
-      action={
-        identity.can_manage && (
-          <PortalButton team={team} intent="domain_verification">
-            Verify a domain
-          </PortalButton>
-        )
-      }
-    >
-      <EmailDomainsAbout />
-      {domains.length ? (
-        domains.map((domain) => (
-          <Row
-            key={domain.domain}
-            label={
-              <WithDot dot={ready(domain.state) && <HoverTip label="Verified" content={<StatusDot online />} />}>
-                {domain.domain}
-              </WithDot>
-            }
-          >
-            {!ready(domain.state) && <State ok={false}>{domainStates[domain.state] ?? "Not verified"}</State>}
-          </Row>
-        ))
-      ) : (
-        <p className="py-3 text-sm text-muted-foreground">No verified domains yet.</p>
-      )}
-    </Section>
-  )
-}
-
-function EmailDomainsAbout() {
-  return (
-    <p className="border-b border-divider py-3 text-sm text-muted-foreground">
-      They decide who signs in through your company’s identity provider. They are not addresses for tunnels.
-    </p>
-  )
-}
-
 const hour = 3600
-const requireSsoAbout = "Members sign in only through your identity provider, except those you exempt."
-const joinAbout = "People from your verified domains become members the first time they sign in with SSO."
+const requireAbout = "Members reach the team only after signing in at your company, except those you exempt."
+const joinAbout = "People from your verified domains become members the first time they sign in."
+const privateAbout = "Members may connect your company to a Paperboat account with another email address."
 
 /** The sections, their titles and settings as they load, with placeholders for the values. */
 function SecuritySkeleton() {
@@ -189,13 +156,10 @@ function SecuritySkeleton() {
   const toggle = <Switch disabled aria-hidden tabIndex={-1} />
   return (
     <div className="flex flex-col gap-10">
-      <Section title="Email domains">
-        <EmailDomainsAbout />
-        <div className="flex min-h-11 items-center border-b border-divider py-1">{value}</div>
-      </Section>
-      <Section title="Single sign-on">
+      <Section title="Company sign-in">
         <Row label="Identity provider">{value}</Row>
-        <SettingRow label="Require SSO" description={requireSsoAbout}>
+        <Row label="Email domains">{value}</Row>
+        <SettingRow label="Require SSO" description={requireAbout}>
           {toggle}
         </SettingRow>
         <SettingRow label="Join on first sign-in" description={joinAbout}>
@@ -217,72 +181,83 @@ const sessionLabel = (seconds: number) =>
     ? `${seconds / (24 * hour)} ${seconds === 24 * hour ? "day" : "days"}`
     : `${seconds / hour} ${seconds === hour ? "hour" : "hours"}`
 
-function SingleSignOn({ team, identity, names }: { team: Team; identity: TeamIdentity; names: Map<string, string> }) {
-  const save = useSaveIdentity(team)
+type Review = { list: SsoReview; asked: SsoChange }
+
+function CompanySignIn({ team, identity, names }: { team: Team; identity: TeamIdentity; names: Map<string, string> }) {
+  const save = useSaveIdentity(team.team_id)
   const sso = identity.sso
-  const [review, setReview] = useState<SsoReview>()
+  const [review, setReview] = useState<Review>()
   const change = useMutation({
     mutationFn: (next: SsoChange) => updateSso(team.team_id, next),
     onSuccess: (next) => {
       setReview(undefined)
       save(next)
     },
-    onError: (error) => {
-      // Requiring SSO first lists who would lose access; the same request with the digest confirms.
-      if (error instanceof ApiError && error.code === "sso_review_required") setReview(error.details as SsoReview)
+    onError: (error, asked) => {
+      // Locking people out first lists them; the same request with the digest confirms.
+      if (error instanceof ApiError && error.code === "sso_review_required")
+        setReview({ list: error.details as SsoReview, asked })
     },
   })
-  const connected = sso.connections.some((connection) => ready(connection.state))
+  const connected = sso.kind !== ""
   const sessions = [...new Set([...sessionChoices, sso.session_seconds])]
     .filter((seconds) => seconds >= sso.session_min_seconds && seconds <= sso.session_max_seconds)
     .sort((a, b) => a - b)
   const failed = change.isError && !(change.error instanceof ApiError && change.error.code === "sso_review_required")
+  const off = !identity.can_manage || change.isPending
+  const verified = sso.domains.filter((domain) => ready(domain.state)).map((domain) => domain.domain)
 
   return (
     <Section
-      title="Single sign-on"
+      title="Company sign-in"
       action={
         identity.can_manage && (
-          <PortalButton team={team} intent="sso">
-            {connected ? "Edit SSO" : "Set up SSO"}
-          </PortalButton>
+          <Button
+            variant="outline"
+            nativeButton={false}
+            render={<Link href={`/team/sign-in?team=${encodeURIComponent(team.team_id)}`} />}
+          >
+            {connected || sso.oidc_untested ? "Edit" : "Set up"}
+          </Button>
         )
       }
     >
       <Row label="Identity provider">
-        {sso.connections.length ? (
-          <span className="flex flex-wrap items-center gap-x-3">
-            {sso.connections.map((connection, index) => (
-              <WithDot
-                capitals
-                key={index}
-                dot={
-                  <HoverTip
-                    label={connection.state === "active" ? "Active" : "Not active"}
-                    content={<StatusDot online={connection.state === "active"} />}
-                  />
-                }
-              >
-                {providerName(connection.type)}
-              </WithDot>
-            ))}
-          </span>
+        <Provider identity={identity} />
+      </Row>
+      <Row label="Email domains">
+        {verified.length ? (
+          <span title={verified.join(", ")}>{verified.join(", ")}</span>
         ) : (
-          <span className="text-muted-foreground">Not set up</span>
+          <span className="text-muted-foreground">None verified</span>
         )}
       </Row>
+      {connected && (
+        <Row label="Your team’s link">
+          <CopyText value={sso.sign_in_url} className={copyShown} />
+        </Row>
+      )}
       <Toggle
         label="Require SSO"
-        description={requireSsoAbout}
+        description={requireAbout}
         checked={sso.required}
-        disabled={!identity.can_manage || change.isPending || (!sso.required && !connected)}
+        disabled={off || (!sso.required && !connected)}
         onChange={(required) => change.mutate({ required })}
       />
+      {sso.kind === "oidc" && (
+        <Toggle
+          label="Allow private accounts"
+          description={privateAbout}
+          checked={sso.allow_private_accounts}
+          disabled={off}
+          onChange={(allow_private_accounts) => change.mutate({ allow_private_accounts })}
+        />
+      )}
       <Toggle
         label="Join on first sign-in"
         description={joinAbout}
         checked={sso.jit}
-        disabled={!identity.can_manage || change.isPending}
+        disabled={off}
         onChange={(jit) => change.mutate({ jit })}
       />
       <Row label="Session length" htmlFor="sso-session">
@@ -291,7 +266,7 @@ function SingleSignOn({ team, identity, names }: { team: Team; identity: TeamIde
           name="session_seconds"
           className="w-40 shrink-0"
           value={String(sso.session_seconds)}
-          disabled={!identity.can_manage || change.isPending}
+          disabled={off}
           onValueChange={(next) => change.mutate({ session_seconds: Number(next) })}
           options={sessions.map((seconds) => ({ value: String(seconds), label: sessionLabel(seconds) }))}
         />
@@ -302,32 +277,104 @@ function SingleSignOn({ team, identity, names }: { team: Team; identity: TeamIde
         </p>
       )}
       <Exemptions team={team} identity={identity} names={names} />
-
-      <AlertDialog open={Boolean(review)} onOpenChange={(open) => !open && setReview(undefined)}>
-        <AlertDialogContent>
-          <AlertDialogHeader>
-            <AlertDialogTitle>Require SSO?</AlertDialogTitle>
-            <AlertDialogDescription>
-              {review?.members.length === 1 ? "This member loses" : `These ${review?.members.length} members lose`}{" "}
-              access until they sign in with SSO:
-            </AlertDialogDescription>
-          </AlertDialogHeader>
-          <ul className="max-h-48 overflow-y-auto text-sm">
-            {review?.members.map((member) => (
-              <li key={member.account_id} className="py-0.5">
-                {names.get(member.account_id) ?? member.email}
-              </li>
-            ))}
-          </ul>
-          <AlertDialogFooter>
-            <AlertDialogCancel>Cancel</AlertDialogCancel>
-            <AlertDialogAction onClick={() => review && change.mutate({ required: true, confirm: review.digest })}>
-              Require SSO
-            </AlertDialogAction>
-          </AlertDialogFooter>
-        </AlertDialogContent>
-      </AlertDialog>
+      {review && (
+        <ReviewDialog
+          review={review}
+          names={names}
+          pending={change.isPending}
+          onClose={() => setReview(undefined)}
+          onConfirm={() => change.mutate({ ...review.asked, confirm: review.list.digest })}
+        />
+      )}
     </Section>
+  )
+}
+
+/** How members sign in now, and that newer settings wait for their test. */
+function Provider({ identity: { sso } }: { identity: TeamIdentity }) {
+  if (sso.oidc_untested)
+    return (
+      <State ok={false}>
+        {oidcNames[sso.oidc_untested.kind]} {sso.oidc ? "changes wait for a test" : "waits for a test"}
+      </State>
+    )
+  const active = sso.oidc
+    ? [oidcNames[sso.oidc.kind]]
+    : sso.connections.filter((connection) => ready(connection.state)).map((connection) => providerName(connection.type))
+  if (!active.length) return <span className="text-muted-foreground">Not set up</span>
+  return (
+    <WithDot capitals dot={<HoverTip label="Active" content={<StatusDot online />} />}>
+      {active.join(", ")}
+    </WithDot>
+  )
+}
+
+/** Who loses access, before it happens. */
+function ReviewDialog({
+  review: { list, asked },
+  names,
+  pending,
+  onClose,
+  onConfirm,
+}: {
+  review: Review
+  names: Map<string, string>
+  pending: boolean
+  onClose: () => void
+  onConfirm: () => void
+}) {
+  const requires = asked.required === true
+  const who = (entry: { account_id: string; email: string }) => names.get(entry.account_id) ?? entry.email
+  const { members, access } = list
+  return (
+    <AlertDialog open onOpenChange={(open) => !open && !pending && onClose()}>
+      <AlertDialogContent>
+        <AlertDialogHeader>
+          <AlertDialogTitle>{requires ? "Require SSO?" : "Stop allowing private accounts?"}</AlertDialogTitle>
+        </AlertDialogHeader>
+        <div className="flex max-h-72 flex-col gap-4 overflow-y-auto text-sm">
+          {members.length > 0 && (
+            <div className="flex flex-col gap-1">
+              <p className="text-muted-foreground">
+                {requires
+                  ? "No access until they sign in at your company:"
+                  : "No access until they sign in with a work account:"}
+              </p>
+              <ul>
+                {members.map((member) => (
+                  <li key={member.account_id} className="truncate py-0.5">
+                    {who(member)}
+                  </li>
+                ))}
+              </ul>
+            </div>
+          )}
+          {access.length > 0 && (
+            <div className="flex flex-col gap-1">
+              <p className="text-muted-foreground">Stop until their owner approves them:</p>
+              <ul>
+                {access.map((entry) => (
+                  <li key={entry.kind + entry.id} className="flex justify-between gap-4 py-0.5">
+                    <span className="min-w-0 truncate">
+                      {entry.kind === "token"
+                        ? `API token ${entry.name}`
+                        : `AI agent ${agentName({ client_name: entry.name })}`}
+                    </span>
+                    <span className="min-w-0 truncate text-muted-foreground">{who(entry)}</span>
+                  </li>
+                ))}
+              </ul>
+            </div>
+          )}
+        </div>
+        <AlertDialogFooter>
+          <AlertDialogCancel disabled={pending}>Cancel</AlertDialogCancel>
+          <AlertDialogAction disabled={pending} onClick={onConfirm}>
+            {pending ? "Saving…" : requires ? "Require SSO" : "Stop allowing"}
+          </AlertDialogAction>
+        </AlertDialogFooter>
+      </AlertDialogContent>
+    </AlertDialog>
   )
 }
 
@@ -353,7 +400,7 @@ function Toggle({
 
 /** Up to `exempt_max` members may still sign in without SSO (break-glass access). */
 function Exemptions({ team, identity, names }: { team: Team; identity: TeamIdentity; names: Map<string, string> }) {
-  const save = useSaveIdentity(team)
+  const save = useSaveIdentity(team.team_id)
   const exempt = identity.sso.exempt
   const change = useMutation({
     mutationFn: ({ account, on }: { account: string; on: boolean }) => setExempt(team.team_id, account, on),
@@ -367,7 +414,7 @@ function Exemptions({ team, identity, names }: { team: Team; identity: TeamIdent
         <div className="flex flex-1 basis-60 flex-col gap-0.5">
           <span>Exempt from SSO</span>
           <span className="text-xs text-muted-foreground">
-            Up to {identity.sso.exempt_max} members who can still sign in without SSO, for when the identity provider is
+            Up to {identity.sso.exempt_max} members who reach the team without it, for when the identity provider is
             down.
           </span>
         </div>
@@ -405,7 +452,7 @@ function Exemptions({ team, identity, names }: { team: Team; identity: TeamIdent
 const groupRoles = ["admin", "billing", "auditor", "member"]
 
 function Directory({ team, identity }: { team: Team; identity: TeamIdentity }) {
-  const save = useSaveIdentity(team)
+  const save = useSaveIdentity(team.team_id)
   const time = useTimeFormat()
   const directory = identity.directory
   const change = useMutation({
@@ -423,7 +470,7 @@ function Directory({ team, identity }: { team: Team; identity: TeamIdentity }) {
       }}
       action={
         identity.can_manage && (
-          <PortalButton team={team} intent="dsync">
+          <PortalButton team={team.team_id} intent="dsync">
             {directory.directory ? "Edit directory" : "Connect a directory"}
           </PortalButton>
         )

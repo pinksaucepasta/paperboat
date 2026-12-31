@@ -49,6 +49,8 @@ type WorkspaceDomainRecord struct {
 	Required bool   `json:"required"`
 	// ApexNote is, for an ANAME record, what to do or how the root name stands, in the server's words.
 	ApexNote string `json:"apex_note,omitempty"`
+	// Note is the server's guidance for a wrong record (for example, a Cloudflare-proxied address).
+	Note string `json:"note,omitempty"`
 }
 
 type WorkspaceDomainFailure struct {

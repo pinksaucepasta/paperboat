@@ -167,18 +167,19 @@ type AnnouncementReceipt struct {
 }
 
 type ApiToken struct {
-	ID          string
-	AccountID   string
-	TeamID      sql.NullString
-	Name        string
-	SecretHash  []byte
-	Scope       []byte
-	CreatedAt   time.Time
-	ExpiresAt   time.Time
-	LastUsedAt  sql.NullTime
-	RevokedAt   sql.NullTime
-	RevokedBy   sql.NullString
-	Permissions []byte
+	ID            string
+	AccountID     string
+	TeamID        sql.NullString
+	Name          string
+	SecretHash    []byte
+	Scope         []byte
+	CreatedAt     time.Time
+	ExpiresAt     time.Time
+	LastUsedAt    sql.NullTime
+	RevokedAt     sql.NullTime
+	RevokedBy     sql.NullString
+	Permissions   []byte
+	SsoApprovedAt sql.NullTime
 }
 
 type ApiTokenCreateRequest struct {
@@ -1803,6 +1804,7 @@ type InstallationSetting struct {
 	Value     []byte
 	UpdatedAt time.Time
 	UpdatedBy string
+	Sealed    []byte
 }
 
 type InstallationUpdate struct {
@@ -3272,6 +3274,14 @@ type Team struct {
 	AllowPrivateAccounts bool
 }
 
+type TeamAgent struct {
+	TeamID     string
+	ConsentID  string
+	AccountID  string
+	ApprovedAt sql.NullTime
+	RemovedAt  sql.NullTime
+}
+
 type TeamBucket struct {
 	TeamID      string
 	Endpoint    string
@@ -3283,6 +3293,17 @@ type TeamBucket struct {
 	Secret      []byte
 	CheckedAt   time.Time
 	UpdatedAt   time.Time
+}
+
+type TeamCompanyIdentity struct {
+	TeamID      string
+	Issuer      string
+	Subject     string
+	AccountID   string
+	Email       string
+	Work        bool
+	ConnectedAt time.Time
+	SignedInAt  time.Time
 }
 
 type TeamConfigRepository struct {
@@ -3300,10 +3321,28 @@ type TeamConfigRepository struct {
 	AppRemoved           bool
 }
 
+type TeamConfigSync struct {
+	MachineID     string
+	TeamID        string
+	OwnerAccount  sql.NullString
+	RepositoryID  sql.NullString
+	Accepted      sql.NullBool
+	AnsweredAt    sql.NullTime
+	Failure       string
+	NextAttemptAt time.Time
+}
+
 type TeamDirectoryGroupRole struct {
 	TeamID  string
 	GroupID string
 	Role    string
+}
+
+type TeamDomainProof struct {
+	TeamID    string
+	Domain    string
+	Token     string
+	CreatedAt time.Time
 }
 
 type TeamIdentityState struct {
@@ -3450,6 +3489,16 @@ type TeamMember struct {
 	SsoExempt            bool
 	SsoBypassRecordedAt  sql.NullTime
 	DirectoryUserID      sql.NullString
+}
+
+type TeamOidcProvider struct {
+	TeamID             string
+	Live               bool
+	Kind               string
+	Issuer             string
+	ClientID           string
+	ClientSecretCipher []byte
+	ChangedAt          time.Time
 }
 
 type TeamOperation struct {

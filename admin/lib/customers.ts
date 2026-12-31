@@ -10,7 +10,7 @@ export function planName(code: string): string {
   return `${plan.charAt(0).toUpperCase()}${plan.slice(1)}${period === "year" ? ", yearly" : ""}`
 }
 
-/** What a counted limit is called in the console. The add-ons are switched on or off and have no number. */
+/** What a counted limit is called in the console. The add-on is switched on or off and has no number. */
 export const limitNames: Record<string, string> = {
   machines: "Machines",
   publications: "Tunnels",
@@ -24,8 +24,7 @@ const allowances: Record<string, string> = {
   ...limitNames,
   bandwidth: "Extra traffic",
   throttle_lift: "Full speed",
-  sso: "SSO",
-  scim: "SCIM",
+  saml: "SAML",
 }
 export const allowanceName = (kind: string) => allowances[kind] ?? kind.replaceAll("_", " ")
 

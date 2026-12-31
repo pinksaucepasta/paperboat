@@ -31,7 +31,7 @@ export function AnnouncementDialog({ start, ...control }: { start?: Start } & Di
   const mail = useMail()
   const status = useApiQuery<Data<"/v1/admin/status">>(["server-status"], "/v1/admin/status").data
   // These mails are about our prices, terms and data: only for who sells, and only with a mail server.
-  const mails = useFeature("billing") && status?.configuration?.mail_mode !== "off"
+  const mails = useFeature("billing") && status?.configuration?.mail_mode === "normal"
   const { fields, ...shown } = place === "mail" ? mail : inConsole
   return (
     <ActionDialog {...control} {...shown} wide title="New announcement">

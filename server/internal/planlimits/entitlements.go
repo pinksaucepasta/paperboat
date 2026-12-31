@@ -69,18 +69,6 @@ func OverrideTx(ctx context.Context, q queryer, workspaceID string, kind Kind) (
 	return value, err == nil, err
 }
 
-// OverridesTx is the running override of each of kinds on the workspace, in one statement (the newest per kind).
-func OverridesTx(ctx context.Context, q queryer, workspaceID string, kinds ...Kind) (map[Kind]int64, error) {
-	names := make([]string, len(kinds))
-	for i, kind := range kinds {
-		names[i] = string(kind)
-	}
-	var found map[Kind]int64
-	err := q.QueryRow(ctx, `SELECT coalesce(jsonb_object_agg(kind,amount),'{}') FROM (SELECT DISTINCT ON (kind) kind,amount FROM billing_workspace_grants
- WHERE workspace_id=$1 AND kind=ANY($2) AND `+runningGrant+` ORDER BY kind,created_at DESC) g`, workspaceID, names).Scan(&found)
-	return found, err
-}
-
 // effective is the limit in force: the override while one runs, else the plan's value.
 func effective(override int64, ok bool, plan int) (limit int, granted bool) {
 	if ok {

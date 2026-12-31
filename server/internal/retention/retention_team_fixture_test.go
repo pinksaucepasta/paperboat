@@ -48,6 +48,8 @@ func insertDeletedTeamRows(t *testing.T, exec func(string, ...any), team, user s
 	exec(`INSERT INTO paperboat.team_domain_proofs(team_id,domain,token) VALUES($1,lower($2),'token')`, team, safe+".example.test")
 	exec(`INSERT INTO paperboat.team_oidc_providers(team_id,live,kind,issuer,client_id,client_secret_cipher) VALUES($1,true,'other','https://idp.example.test','client',decode('00','hex'))`, team)
 	exec(`INSERT INTO paperboat.team_company_identities(team_id,issuer,subject,account_id,email,work) VALUES($1,'https://idp.example.test','subject',$2,'a@example.test',true)`, team, user)
+	exec(`INSERT INTO paperboat.mcp_authorizations(consent_id,user_id,subject,client_id) VALUES('consent_'||$1,$2,'subject','client')`, team, user)
+	exec(`INSERT INTO paperboat.team_agents(team_id,consent_id,account_id,approved_at) VALUES($1,'consent_'||$1,$2,now())`, team, user)
 	exec(`INSERT INTO paperboat.team_identity_state(team_id) VALUES($1)`, team)
 	exec(`INSERT INTO paperboat.team_directory_group_roles(team_id,group_id,role) VALUES($1,$2,'member')`, team, "grp-"+safe)
 	// The session insert seeds a default 'owner' policy row via trigger; adopt it.

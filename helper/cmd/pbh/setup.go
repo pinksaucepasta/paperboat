@@ -3,7 +3,6 @@ package main
 import (
 	"cmp"
 	"context"
-	"crypto/rand"
 	"errors"
 	"fmt"
 	"io"
@@ -24,7 +23,6 @@ import (
 	"github.com/pinksaucepasta/paperboat/shared/installation"
 	"github.com/pinksaucepasta/paperboat/shared/prompt"
 	"github.com/pinksaucepasta/paperboat/shared/selector"
-	"github.com/pinksaucepasta/paperboat/shared/smtpmail"
 	"github.com/spf13/cobra"
 )
 
@@ -43,7 +41,6 @@ type asker struct {
 	testKey     func(ctx context.Context, company string, fields map[string]string, zone, domain string) error
 	testPlace   func(context.Context, database.Backups) error
 	testStorage func(ctx context.Context, server map[string]string) error // the server's settings for the owner's S3
-	testMail    func(ctx context.Context, answers map[string]string, password, to string) error
 	hostKey     func(ctx context.Context, host string, port int) (key, fingerprint string, err error)
 	tryDatabase func(ctx context.Context, value string) error
 	addresses   func() []string // of this machine
@@ -107,7 +104,6 @@ func terminalAsker(ctx context.Context, out io.Writer) asker {
 		},
 		testPlace:   tryPlace,
 		testStorage: tryStorage,
-		testMail:    tryMail,
 		hostKey:     database.HostKey,
 		tryDatabase: func(ctx context.Context, value string) error {
 			fmt.Fprintln(out, "Checking the database")
@@ -332,7 +328,6 @@ var questions = []question{
 	{"address", "Address for the server", databaseAlone, has(installation.Address), value(installation.Address), asker.address},
 	{"clients", "Server's machine", databaseAlone, has(installation.DatabaseClients), value(installation.DatabaseClients), asker.clients},
 	{"backups", "Backups", databaseIn, has(installation.BackupSchedule), shownBackups, asker.backups},
-	{"mail", "Mail server", serverIn, nil, shownMail, asker.mail},
 	{"support", "Support address", serverIn, nil, shownSupport, asker.support},
 }
 
@@ -907,110 +902,6 @@ func (a asker) clients(_ context.Context, file *settings.File) error {
 	return file.Set(installation.DatabaseClients, strings.TrimSpace(answer))
 }
 
-// mailSettings are the settings of the mail server, in the order they are asked.
-var mailSettings = []string{"PAPERBOAT_SMTP_HOST", "PAPERBOAT_SMTP_PORT", "PAPERBOAT_SMTP_USERNAME", "PAPERBOAT_SMTP_PASSWORD", "PAPERBOAT_MAIL_FROM"}
-
-func (a asker) mail(ctx context.Context, file *settings.File) error {
-	title, rows := "Do you want to add a mail server?", []selector.Item{{ID: "no", Title: "Skip for now"}, {ID: "yes", Title: "Add a mail server"}}
-	if file.Get(mailSettings[0]) != "" {
-		title, rows = "What about your mail server?", []selector.Item{{ID: "yes", Title: "Change it"}, {ID: "no", Title: "Remove it"}}
-	}
-	has, err := a.choose(title, "For invitations and password resets. Without one, you copy those links yourself.", "", rows)
-	if err != nil {
-		return err
-	}
-	password, err := file.Value(mailSettings[3])
-	if err != nil {
-		return commandError(err.Error())
-	}
-	answers := map[string]string{}
-	for _, name := range mailSettings {
-		answers[name] = file.Get(name)
-	}
-	for has == "yes" {
-		if err := a.mailAnswers(answers, &password); err != nil {
-			return err
-		}
-		fmt.Fprintln(a.out, "Sending a test email")
-		err := a.testMail(ctx, answers, password, file.Get("PAPERBOAT_OPERATOR_EMAIL"))
-		if err == nil {
-			break
-		}
-		if ctx.Err() != nil {
-			return ctx.Err()
-		}
-		a.refuse("The test email did not go out: " + sentence(err.Error()) + " Check the answers.")
-	}
-	for _, name := range mailSettings { // only now: Esc in between changes nothing
-		value := answers[name]
-		switch {
-		case has != "yes":
-			value = ""
-		case name == mailSettings[3] && value == "":
-			continue // still the one the file has, maybe as a path
-		}
-		if err := file.Set(name, value); err != nil {
-			return err
-		}
-	}
-	return nil
-}
-
-// mailAnswers asks for the mail server. The password's answer stays "" when the present one is kept.
-func (a asker) mailAnswers(answers map[string]string, password *string) error {
-	ask := func(name, title, about, wrong string, good func(string) bool) error {
-		answer, err := a.text(title, about, answers[name], func(v string) error {
-			if !good(strings.TrimSpace(v)) {
-				return errors.New(wrong)
-			}
-			return nil
-		})
-		answers[name] = strings.TrimSpace(answer)
-		return err
-	}
-	if err := ask(mailSettings[0], "What is your mail server's address?", "For example mail.example.com.", "write a name such as mail.example.com", func(v string) bool { return v != "" && !strings.ContainsAny(v, " :/") }); err != nil {
-		return err
-	}
-	// The two ports that encrypt the password; the server takes no other.
-	port, err := a.choose("Which port does it use?", "Paperboat sends email only over these two, both are encrypted.", cmp.Or(answers[mailSettings[1]], "587"), []selector.Item{{ID: "587", Title: "587", Description: "Most mail servers"}, {ID: "465", Title: "465"}})
-	if err != nil {
-		return err
-	}
-	answers[mailSettings[1]] = port
-	if err := ask(mailSettings[2], "What is the username?", "Often the whole email address.", "this answer is needed", func(v string) bool { return v != "" }); err != nil {
-		return err
-	}
-	about, wrong := "", ""
-	if *password != "" {
-		about = "Leave it empty to keep the present one."
-	}
-	for {
-		typed, err := a.secret("What is the password?", about, wrong)
-		if err != nil {
-			return err
-		}
-		if typed != "" {
-			*password, answers[mailSettings[3]] = typed, typed
-		}
-		if *password != "" {
-			break
-		}
-		wrong = "this answer is needed"
-	}
-	return ask(mailSettings[4], "Which address should emails come from?", "For example paperboat@example.com.", "write an address such as you@example.com", containers.ValidEmail)
-}
-
-// tryMail sends the admin one email the way the server will send its own.
-func tryMail(ctx context.Context, answers map[string]string, password, to string) error {
-	port, err := strconv.Atoi(answers[mailSettings[1]])
-	if err != nil {
-		return err
-	}
-	_, err = smtpmail.Server{Host: answers[mailSettings[0]], Port: port, ImplicitTLS: port == 465, Username: answers[mailSettings[2]], Password: password}.Send(ctx, smtpmail.Message{
-		ID: rand.Text(), Date: time.Now(), From: answers[mailSettings[4]], To: []string{to}, Subject: "Paperboat can send email", Text: "This is a test from pbh. Your mail server works."})
-	return err
-}
-
 func (a asker) support(_ context.Context, file *settings.File) error {
 	answer, err := a.text("Which email address should people write to for help?", "The console shows it to everyone, also before they sign in. Leave it empty to show none.", file.Get(installation.SupportEmail), func(v string) error {
 		if v = strings.TrimSpace(v); v != "" && !containers.ValidEmail(v) {
@@ -1027,13 +918,6 @@ func (a asker) support(_ context.Context, file *settings.File) error {
 func shownSupport(file *settings.File) string {
 	if address := file.Get(installation.SupportEmail); address != "" {
 		return address
-	}
-	return "none"
-}
-
-func shownMail(file *settings.File) string {
-	if host := file.Get("PAPERBOAT_SMTP_HOST"); host != "" {
-		return host
 	}
 	return "none"
 }
