@@ -1,5 +1,6 @@
 "use client"
 
+import { PlusIcon } from "@phosphor-icons/react"
 import { useState } from "react"
 import { ActionDialog } from "@/components/action-dialog"
 import { AnnouncementDialog, EditDialog, type Announcement } from "@/components/announcements/announcement-dialog"
@@ -12,7 +13,7 @@ import { Page } from "@/components/page"
 import type { RowAction } from "@/components/row-menu"
 import { Time } from "@/components/time"
 import { Button } from "@/components/button"
-import { operatorAction } from "@/lib/api"
+import { operatorAction, useFeature } from "@/lib/api"
 import { formatCount } from "@/lib/format"
 import { useAllPages } from "@/lib/paging"
 import { useUrlParam } from "@/lib/url-state"
@@ -79,6 +80,7 @@ const actionsFor = ({ item }: Row): RowAction[] =>
               target={item.id}
               destructive
               submitLabel="Take back"
+              pendingLabel="Taking back…"
               run={(h) =>
                 operatorAction("POST", `/v1/admin/announcements/${encodeURIComponent(item.id)}/retract`, h, {})
               }
@@ -89,15 +91,16 @@ const actionsFor = ({ item }: Row): RowAction[] =>
 
 /** What we told users, wherever they saw it: one list of the console's bell, its banners and our mails. */
 export default function AnnouncementsPage() {
+  const sells = useFeature("billing")
   const [place, setPlace] = useUrlParam("where")
   const [state, setState] = useUrlParam("state")
   const [adding, setAdding] = useState(false)
-  const shown = useAllPages<Announcement>("/v1/admin/announcements", "announcements", 60_000)
-  const mails = useAllPages<Mail>("/v1/admin/notices", "notices")
-  const failed = [shown, mails].find((q) => q.isError && !q.data)
+  const shown = useAllPages<Announcement>("/v1/admin/announcements", 60_000)
+  const mails = useAllPages<Mail>(sells ? "/v1/admin/notices" : null, 60_000)
+  const failed = [shown, ...(sells ? [mails] : [])].find((q) => q.isError && !q.data)
   const rows =
-    shown.data && mails.data
-      ? [...shown.data.map(ofConsole), ...mails.data.map(ofMail)]
+    shown.data && (!sells || mails.data)
+      ? [...shown.data.map(ofConsole), ...(sells && mails.data ? mails.data.map(ofMail) : [])]
           .filter((r) => (!place || r.place === place) && (!state || r.state === state))
           .sort((a, b) => b.at.localeCompare(a.at))
       : undefined
@@ -111,18 +114,19 @@ export default function AnnouncementsPage() {
               label: "Where",
               value: place || undefined,
               onChange: (v) => setPlace(v ?? ""),
-              options: places,
+              options: sells ? places : { notice: places.notice, banner: places.banner },
             },
             {
               key: "state",
               label: "State",
               value: state || undefined,
               onChange: (v) => setState(v ?? ""),
-              options: states,
+              options: sells ? states : Object.fromEntries(Object.entries(states).filter(([key]) => key !== "sent")),
             },
           ]}
         >
           <Button size="lg" onClick={() => setAdding(true)}>
+            <PlusIcon data-icon="inline-start" />
             New announcement
           </Button>
         </ListToolbar>
@@ -136,11 +140,11 @@ export default function AnnouncementsPage() {
             actions={actionsFor}
             columns={[
               { header: "Announcement", cell: (r) => <Name title={r.title} /> },
-              { header: "Text", className: "hidden w-48 2xl:table-cell", cell: (r) => r.below },
-              { header: "Where", className: "hidden w-24 sm:table-cell", cell: (r) => places[r.place] },
+              { header: "Text", className: "hidden w-40 2xl:table-cell", cell: (r) => r.below },
+              { header: "Where", className: "hidden w-20 sm:table-cell", cell: (r) => places[r.place] },
               {
                 header: "Who gets it",
-                className: "hidden w-44 md:table-cell",
+                className: "hidden w-32 md:table-cell",
                 cell: (r) => <AudienceName {...r.audience} />,
               },
               { header: "Reached", className: "hidden w-32 lg:table-cell", cell: (r) => r.reached },
@@ -158,7 +162,7 @@ export default function AnnouncementsPage() {
                   </>
                 ),
               },
-              { header: "When", className: "hidden w-32 sm:table-cell", cell: (r) => <Time iso={r.at} relative /> },
+              { header: "When", className: "hidden w-28 sm:table-cell", cell: (r) => <Time iso={r.at} relative /> },
             ]}
           />
         )}

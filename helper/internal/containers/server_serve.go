@@ -154,6 +154,13 @@ func ServeServer(ctx context.Context, dir string, out io.Writer) (result error) 
 	defer func() { stop(); s.retiring.Wait() }()
 	if c.Storage {
 		go s.keepStorage(ctx)
+	} else if err := stopOwned(ctx, serverContainer(s.owner, "storage"), s.owner, serverStopSeconds); err != nil { // it was taken away; its files stay
+		fmt.Fprintln(out, "The file storage was not stopped:", err)
+	}
+	if c.Tracker != "" {
+		go s.keepTracker(ctx)
+	} else if err := stopOwned(ctx, serverContainer(s.owner, "tracker"), s.owner, serverStopSeconds); err != nil { // likewise
+		fmt.Fprintln(out, "The error tracker was not stopped:", err)
 	}
 	if kept, err := s.takeBack(ctx); err != nil {
 		return err
@@ -447,7 +454,7 @@ func prepareServerFiles(dir string) error {
 		}
 	}
 	if info, err := os.Stat(filepath.Join(ReleasesRoot, "current")); err != nil || !info.IsDir() {
-		return errors.New("the release origin " + ReleasesRoot + "/current is missing; rerun pbh install")
+		return errors.New("the release origin " + ReleasesRoot + "/current is missing; run the release installer again, then pbh apply")
 	}
 	return nil
 }
@@ -619,8 +626,10 @@ func TeardownServer(ctx context.Context, dir string, removeData bool) error {
 		return err
 	}
 	// The files in StorageFolder stay or go with the state directory.
-	if err := stopOwned(ctx, serverContainer(owner, "storage"), owner, serverStopSeconds); err != nil {
-		return err
+	for _, role := range []string{"storage", "tracker", "maps"} {
+		if err := stopOwned(ctx, serverContainer(owner, role), owner, serverStopSeconds); err != nil {
+			return err
+		}
 	}
 	if removeData {
 		if err := removeProxyVolume(ctx, proxyVolume(owner)); err != nil {

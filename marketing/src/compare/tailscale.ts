@@ -142,7 +142,7 @@ export const tailscale: Product = {
     },
     {
       title: "Single sign-on on every plan",
-      body: "SSO with any identity provider is included on all plans, and SCIM from Standard. On Paperboat both are paid add-ons on Team.",
+      body: "SSO with any identity provider is included on all plans, and SCIM from Standard. On Paperboat both come with Team, and SAML is a paid add-on.",
       source: sources.pricing,
     },
   ],

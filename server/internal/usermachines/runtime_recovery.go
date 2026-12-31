@@ -38,7 +38,7 @@ func (s *Service) runtimeRecoveryMaterial(ctx context.Context, verifier, publicK
 		if pairing.State != "consumed" || !pairing.ApprovedByUserID.Valid || pairing.PublicIdentityKey.String != publicKey || pairing.UserMachineID.String != binding.MachineID {
 			return ErrInstallationUnavailable
 		}
-		row, err := tx.Queries().GetUserMachineForUser(ctx, dbsqlc.GetUserMachineForUserParams{ID: binding.MachineID, UserID: pairing.ApprovedByUserID.String})
+		row, err := tx.Queries().GetManagedUserMachine(ctx, dbsqlc.GetManagedUserMachineParams{ID: binding.MachineID, UserID: pairing.ApprovedByUserID.String})
 		if err != nil {
 			if errors.Is(err, sql.ErrNoRows) {
 				return ErrInstallationUnavailable

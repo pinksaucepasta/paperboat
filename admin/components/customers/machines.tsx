@@ -39,16 +39,19 @@ export function MachinesList({
   owned,
   empty = "No machines.",
 }: {
-  filters: Record<string, string>
+  /** Null while they are not known. */
+  filters: Record<string, string> | null
   owned?: boolean
   empty?: string
 }) {
-  const list = useCursorList<Data<"/v1/admin/machines">>("/v1/admin/machines", filters, { refetchMs: 30_000 })
+  const list = useCursorList<Data<"/v1/admin/machines">>(filters && "/v1/admin/machines", filters ?? {}, {
+    refetchMs: 30_000,
+  })
   return (
     <CursorTable
       what="machines"
       list={list}
-      rows={(d) => d.machines}
+      rows={(d) => d.items}
       rowKey={(m) => m.id}
       empty={empty}
       actions={(m) => [copyAction("machine ID", m.id)]}
@@ -62,7 +65,7 @@ export function MachinesList({
           : [
               {
                 header: "Owner",
-                className: "hidden w-56 sm:table-cell",
+                className: "hidden w-44 sm:table-cell xl:w-[17%]",
                 cell: (m: Machine) =>
                   m.team_id ? (
                     <Owner person={m.owner} team={{ id: m.team_id, name: m.team_name }} />
@@ -71,10 +74,10 @@ export function MachinesList({
                   ),
               },
             ]),
-        { header: "System", className: "hidden w-52 md:table-cell", cell: systemOf },
+        { header: "System", className: "hidden w-44 md:table-cell xl:w-[18%]", cell: systemOf },
         {
           header: "Version",
-          className: "hidden w-56 lg:table-cell",
+          className: "hidden w-60 lg:table-cell xl:w-[26%]",
           cell: (m) => (
             <>
               <span className="tabular-nums">{m.version || "Unknown"}</span>
@@ -90,7 +93,7 @@ export function MachinesList({
             </>
           ),
         },
-        { header: "Last seen", className: "w-36", cell: (m) => <LastSeen machine={m} /> },
+        { header: "Last seen", className: "w-32 xl:w-[11%]", cell: (m) => <LastSeen machine={m} /> },
       ]}
     />
   )

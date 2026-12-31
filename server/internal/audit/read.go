@@ -33,10 +33,13 @@ type Read struct {
 	terms     [][]int32          // a chunk holding a match has one of each group
 }
 
-// InWorkspace limits r to one workspace key (team:<id>, personal:<account>).
+// InWorkspace limits r to what the people of one workspace key (team:<id>, personal:<account>) may see: its events,
+// without those of what only Paperboat's own staff do.
 func (r *Read) InWorkspace(key string) {
 	r.workspace = &key
 	r.where = append(r.where, `activity_workspace_id=`+r.arg(key))
+	staff := TypesIn(Operators)
+	r.Filter(`event_type<>ALL(?::text[])`, staff, func(e *Head) bool { return !slices.Contains(staff, e.EventType) })
 }
 
 // Own limits a read to what one person did, and to what happened on machines of theirs since each is theirs.
@@ -77,6 +80,29 @@ func (r *Read) Filter(sql string, arg any, match func(*Head) bool, terms ...int3
 func (r *Read) OfRequest(id string) {
 	r.request = id
 	r.where = append(r.where, `coalesce(metadata->>'request_id',request_id)=`+r.arg(id))
+}
+
+// background are the connections and what runs by itself, and the second record of an action that has a row already.
+// Lists leave them out unless they are asked for; they stay recorded, exported and filterable (area Automatic). A
+// refused one stays in the list.
+var background = []string{
+	"agent.tool_called", "cli.approved", "device_sign_in.completed",
+	"config.lease_acquired", "config.lease_busy", "config.lease_lost", "config.lease_released", "config.lease_renewed",
+	"machine.access_ended", "machine.access_started", "machine.installation_prepared", "machine.installation_resumed",
+	"machine.installation_retried", "machine.setup_resumed",
+	"network_certificate.registered", "network_certificate.renewed", "network_certificate.revoked",
+	"network_identity.renewed", "network_identity.requested", "network_keys.registered", "network_keys.rotated",
+	"private_access.granted", "private_access.used", "sdk.authorized", "sdk.operation_ended",
+	"ssh.host_keys_seen", "ssh.registered", "ssh.registered_again", "ssh.user_key_rotated",
+	"terminal.deleted", "terminal.ended", "terminal.join_authorized", "terminal.started",
+}
+
+// LeaveOutBackground limits r to the other events, the refused ones and those of shown.
+func (r *Read) LeaveOutBackground(shown []string) {
+	left := slices.DeleteFunc(slices.Clone(background), func(t string) bool { return slices.Contains(shown, t) })
+	r.Filter(`(event_type<>ALL(?::text[]) OR result='denied')`, left, func(e *Head) bool {
+		return e.Result == ResultDenied || !slices.Contains(left, e.EventType)
+	})
 }
 
 // requestOf is the request that wrote the event, as the log shows it.
@@ -310,4 +336,25 @@ func (r Read) PackedTx(ctx context.Context, tx *db.Tx, visit func(Row)) error {
 		}
 		return true, err
 	})
+}
+
+// EachTx visits every selected event, in no order.
+func (r Read) EachTx(ctx context.Context, tx *db.Tx, visit func(Row)) error {
+	from, args := r.rows()
+	rows, err := tx.Query(ctx, `SELECT `+rowColumns+from, args...)
+	if err != nil {
+		return err
+	}
+	defer rows.Close()
+	for rows.Next() {
+		event, err := scanRow(rows)
+		if err != nil {
+			return err
+		}
+		visit(event)
+	}
+	if err := rows.Err(); err != nil {
+		return err
+	}
+	return r.PackedTx(ctx, tx, visit)
 }

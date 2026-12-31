@@ -10,6 +10,7 @@ import (
 	"io"
 	"net"
 	"net/http"
+	"net/http/httptest"
 	"net/netip"
 	"net/url"
 	"os"
@@ -32,6 +33,7 @@ import (
 	"github.com/pinksaucepasta/paperboat/cli/internal/auth"
 	"github.com/pinksaucepasta/paperboat/cli/internal/config"
 	hostserver "github.com/pinksaucepasta/paperboat/cli/internal/hostruntime/server"
+	"github.com/pinksaucepasta/paperboat/cli/internal/privatedomain"
 	"github.com/pinksaucepasta/paperboat/cli/internal/resolver"
 	"github.com/pinksaucepasta/paperboat/cli/internal/splitdns"
 	clientapi "github.com/pinksaucepasta/paperboat/shared/client/api"
@@ -83,11 +85,11 @@ func (ws *workspaceServer) serve(w http.ResponseWriter, r *http.Request) {
 	case r.URL.Path == "/v1/terminal-sessions/details":
 		_, _ = io.WriteString(w, `{"data":{"grants":[]}}`)
 	case r.URL.Path == "/v1/terminal-sessions":
-		_, _ = io.WriteString(w, `{"data":{"sessions":[],"pagination":{"limit":`+r.URL.Query().Get("limit")+`,"offset":0,"total":0,"next_offset":null}}}`)
+		_, _ = io.WriteString(w, `{"data":{"items":[],"pagination":{"limit":`+r.URL.Query().Get("limit")+`,"offset":0,"total":0,"next_offset":null}}}`)
 	case r.URL.Path == "/v1/tunnels":
 		_, _ = io.WriteString(w, `{"data":{"items":[],"total":0}}`)
 	case r.URL.Path == "/v1/team-inbox/requests":
-		_, _ = io.WriteString(w, `{"data":{"requests":[],"pagination":{"limit":200,"offset":0,"total":0,"next_offset":null}}}`)
+		_, _ = io.WriteString(w, `{"data":{"items":[],"pagination":{"limit":200,"offset":0,"total":0,"next_offset":null}}}`)
 	case r.URL.Path == "/v1/machines/mch_p/terminal-sessions":
 		_, _ = io.WriteString(w, `{"data":{"items":[],"pagination":{"limit":200,"offset":0,"total":0,"next_offset":null}}}`)
 	case r.URL.Path == "/v1/client-configuration":
@@ -132,7 +134,45 @@ func workspaceCore(t *testing.T) (*Core, *apiPlatform, *workspaceServer) {
 		t.Fatal(err)
 	}
 	networkDNS(t, c)
+	publicDNS(t, "home.example.org", "short.example")
 	return c, p, ws
+}
+
+// publicDNS answers for the two public resolvers: private domains have their records, every other name is another site's.
+func publicDNS(t *testing.T, private ...string) {
+	t.Helper()
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		body, _ := io.ReadAll(r.Body)
+		var m dnsmessage.Message
+		if err := m.Unpack(body); err != nil || len(m.Questions) != 1 {
+			http.Error(w, "bad query", http.StatusBadRequest)
+			return
+		}
+		m.Response = true
+		q := m.Questions[0]
+		label, domain, _ := strings.Cut(strings.TrimSuffix(q.Name.String(), "."), ".")
+		answer := func(kind dnsmessage.Type, body dnsmessage.ResourceBody) {
+			m.Answers = append(m.Answers, dnsmessage.Resource{Header: dnsmessage.ResourceHeader{Name: q.Name, Type: kind, Class: q.Class}, Body: body})
+		}
+		switch ours := slices.Contains(private, domain); {
+		case q.Type == dnsmessage.TypeA && ours:
+			answer(q.Type, &dnsmessage.AResource{A: netip.MustParseAddr(splitdns.BrowserGatewayIP).As4()})
+		case q.Type == dnsmessage.TypeA:
+			answer(q.Type, &dnsmessage.AResource{A: [4]byte{192, 0, 2, 7}})
+		case q.Type == dnsmessage.TypeCNAME && ours && label == "_paperboat":
+			answer(q.Type, &dnsmessage.CNAMEResource{CNAME: dnsmessage.MustNewName("owner.example.test.")})
+		}
+		packed, err := m.Pack()
+		if err != nil {
+			http.Error(w, err.Error(), http.StatusInternalServerError)
+			return
+		}
+		w.Header().Set("Content-Type", "application/dns-message")
+		_, _ = w.Write(packed)
+	}))
+	previous := privatedomain.Resolvers
+	privatedomain.Resolvers = []string{server.URL, server.URL}
+	t.Cleanup(func() { privatedomain.Resolvers = previous; server.Close() })
 }
 
 // networkDNS is the DNS server of the network the device is on: every name leads to the device itself, as the domains' public
@@ -202,6 +242,23 @@ func waitEvent(t *testing.T, p *eventPlatform, match func(map[string]any) bool) 
 	}
 }
 
+// What only waits for the company sign-in names the team in use and makes the app read the workspaces again.
+func TestARunOutCompanySignInIsSaidByTheTeamsName(t *testing.T) {
+	c, p, _ := workspaceCore(t)
+	call(t, c, "workspace.set", `{"id":"ws3"}`)
+	for team, want := range map[string]string{"ws3": "Workspace 3", "acme": "acme", "": "a team"} {
+		refused := &api.APIError{Status: http.StatusForbidden, Code: api.TeamSSORequiredCode, Details: map[string]any{"team_id": team}}
+		got := c.shown("machines", apiFailure("Paperboat could not load your machines", refused))
+		if got.code != companySignInCode || got.text() != "Your company sign-in for "+want+" has run out." {
+			t.Errorf("team %q: %s, %q", team, got.code, got.text())
+		}
+	}
+	waitEvent(t, &p.eventPlatform, func(e map[string]any) bool {
+		kinds, _ := e["kinds"].([]any)
+		return e["type"] == "data.changed" && len(kinds) == 1 && kinds[0] == "workspaces"
+	})
+}
+
 func TestWorkspaceSwitchMovesNamesAndScopesEveryRequest(t *testing.T) {
 	c, p, ws := workspaceCore(t)
 	call(t, c, "machines.list", "{}")
@@ -239,7 +296,7 @@ func TestWorkspaceSwitchMovesNamesAndScopesEveryRequest(t *testing.T) {
 	if sso := items[2].(map[string]any); sso["ssoRequired"] != true || sso["ssoSignedIn"] != false {
 		t.Fatalf("sso item = %v", sso)
 	}
-	for args, want := range map[string]string{`{"id":"sso"}`: "forbidden", `{"id":"gone"}`: "not_found", `{"id":"Not A Slug"}`: "invalid_request", `{}`: "invalid_request"} {
+	for args, want := range map[string]string{`{"id":"sso"}`: companySignInCode, `{"id":"gone"}`: "not_found", `{"id":"Not A Slug"}`: "invalid_request", `{}`: "invalid_request"} {
 		if code := callCode(c, "workspace.set", args); code != want {
 			t.Errorf("workspace.set %s = %q; want %q", args, code, want)
 		}

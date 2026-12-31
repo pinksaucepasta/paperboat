@@ -202,7 +202,7 @@ func (s *NetworkService) registerAttempt(ctx context.Context, in NetworkRegistra
 		}
 	} else {
 		var generation int64
-		err = tx.QueryRowContext(ctx, `SELECT m.installation_generation FROM paperboat.user_machines m JOIN paperboat.users u ON u.id=m.user_id AND u.status='active' JOIN paperboat.control_environments e ON e.id=m.environment_id AND e.owner_user_id=m.user_id AND e.desired_state='active' AND e.revoked_at IS NULL WHERE m.id=$1 AND m.user_id=$2 AND m.state IN ('online','offline') AND m.seat_state='occupied' AND m.revoked_at IS NULL AND m.deleted_at IS NULL`, in.EndpointID, in.UserID).Scan(&generation)
+		err = tx.QueryRowContext(ctx, `SELECT m.installation_generation FROM paperboat.user_machines m JOIN paperboat.users u ON u.id=m.user_id AND (u.status='active' OR m.owner_team_id IS NOT NULL) JOIN paperboat.control_environments e ON e.id=m.environment_id AND e.owner_user_id=m.user_id AND e.desired_state='active' AND e.revoked_at IS NULL WHERE m.id=$1 AND m.user_id=$2 AND m.state IN ('online','offline') AND m.seat_state='occupied' AND m.revoked_at IS NULL AND m.deleted_at IS NULL`, in.EndpointID, in.UserID).Scan(&generation)
 		if err == sql.ErrNoRows || err == nil && generation != in.MachineGeneration {
 			return NetworkRegistrationResult{}, ErrDenied
 		}
@@ -285,6 +285,10 @@ type networkScope = peernetwork.Scope
 type networkPeer struct {
 	Identity networkBinding
 	Scopes   []networkScope
+	// teams are the workspaces the connection to the peer belongs to when it is not the endpoint's own: the team of a team's machine, or
+	// the teams through which a personal machine is shared.
+	teams  []string
+	shared bool // the peer is a personal machine shared with teams
 }
 
 func (s *NetworkService) Configuration(ctx context.Context, in NetworkConfigRequest) (NetworkConfigResult, error) {
@@ -400,7 +404,7 @@ func (s *NetworkService) configuration(ctx context.Context, in NetworkConfigRequ
 			doc = nil
 			return nil
 		}
-		_, err = s.relayNodes(ctx, conn, in.UserID, now) // the answer reads them next, then without a connection
+		_, err = s.endpointRelays(ctx, conn, doc, now) // the answer reads them next, then without a connection
 		return err
 	})
 	if err != nil {
@@ -421,11 +425,12 @@ func (s *NetworkService) configuration(ctx context.Context, in NetworkConfigRequ
 		}
 	}
 	if maybeUnchanged {
-		nodes, err := s.relayNodes(ctx, s.store.SQL(), in.UserID, now)
+		nodes, err := s.endpointRelays(ctx, s.store.SQL(), doc, now)
 		if err != nil {
 			return NetworkConfigResult{}, err
 		}
-		digest := answerDigest(configurationClaims(s.issuer, now, doc.expiry, 0, doc.self, doc.peers, in.CapVersion), nodes, in.HomeRelay)
+		nodes, peers := meetOnTeamRelays(nodes, doc)
+		digest := answerDigest(configurationClaims(s.issuer, now, doc.expiry, 0, doc.self, peers, in.CapVersion), nodes, in.HomeRelay)
 		if s.sent.unchanged(in.EndpointID, in.BaseGeneration, uint64(generation), digest, now) {
 			return NetworkConfigResult{Unchanged: true}, nil
 		}
@@ -466,7 +471,7 @@ func (s *NetworkService) buildAndStorePolicy(ctx context.Context, in NetworkConf
 		if cacheable {
 			s.cache.put(in.EndpointID, doc, start)
 		}
-		_, err = s.relayNodes(ctx, conn, in.UserID, now) // the answer reads them next, then without a connection
+		_, err = s.endpointRelays(ctx, conn, doc, now) // the answer reads them next, then without a connection
 		return err
 	})
 	return doc, err
@@ -696,8 +701,8 @@ func (s *NetworkService) buildPolicy(ctx context.Context, conn dbConn, in Networ
 	if err = tx.Commit(); err != nil { // no snapshot is held while another endpoint's build of the hosts is awaited
 		return nil, err
 	}
-	// A host names no token session (offlineAccessPeers), so its scopes would be answered by none; a scoped token's
-	// session does not learn of the hosts at all. An open session may pair either with one all the same: the grant depends
+	// A host names no token session (offlineAccessPeers), so its scopes would be answered by none; the session of a
+	// token with a scope, or of a team's, does not learn of the hosts at all. An open session may pair either with one all the same: the grant depends
 	// on the teams of every host among the peers.
 	if named := untilRevoked && !scoped; self.Role == peernetwork.RoleCLI && (named || len(grants) > 0) {
 		hosts, err := s.teamHosts(ctx, conn, self.AccountID, basis.entitlement, now)
@@ -716,7 +721,7 @@ func (s *NetworkService) buildPolicy(ctx context.Context, conn dbConn, in Networ
 		for _, h := range hosts.hosts {
 			p := byPeer[h.binding.EndpointID]
 			if p != nil {
-				relayTeams = append(relayTeams, h.teams...)
+				relayTeams, p.teams = append(relayTeams, h.teams...), h.teams
 			}
 			if !named {
 				continue
@@ -726,7 +731,7 @@ func (s *NetworkService) buildPolicy(ctx context.Context, conn dbConn, in Networ
 					break
 				}
 				relayTeams = append(relayTeams, h.teams...)
-				p = &networkPeer{Identity: h.binding}
+				p = &networkPeer{Identity: h.binding, teams: h.teams}
 				byPeer[h.binding.EndpointID] = p
 				if h.certExpiry.After(now) && h.certExpiry.Before(expiry) {
 					expiry = h.certExpiry
@@ -748,6 +753,16 @@ func (s *NetworkService) buildPolicy(ctx context.Context, conn dbConn, in Networ
 		peerIDs = append(peerIDs, id)
 	}
 	sort.Strings(peerIDs)
+	machineTeams, err := teamsOfMachines(ctx, conn, append([]string{self.EndpointID}, peerIDs...))
+	if err != nil {
+		return nil, err
+	}
+	var loginTeams map[string][]string
+	if self.Role == peernetwork.RoleMachine && machineTeams[self.EndpointID] == "" && len(others) > 0 {
+		if loginTeams, err = sharedWith(ctx, conn, self.EndpointID, others); err != nil {
+			return nil, err
+		}
+	}
 	peers := make([]networkPeer, 0, len(peerIDs))
 	for _, id := range peerIDs {
 		p := byPeer[id]
@@ -757,6 +772,14 @@ func (s *NetworkService) buildPolicy(ctx context.Context, conn dbConn, in Networ
 			}
 			return p.Scopes[i].Capability < p.Scopes[j].Capability
 		})
+		switch team := machineTeams[id]; {
+		case team != "":
+			p.teams = []string{team}
+		case self.Role == peernetwork.RoleMachine:
+			p.teams = loginTeams[p.Identity.AccountID]
+		default:
+			p.shared = len(p.teams) > 0
+		}
 		peers = append(peers, *p)
 	}
 	// The document holds until its earliest time-based input: the refresh hint (certificates) and every grant expiry.
@@ -778,23 +801,24 @@ func (s *NetworkService) buildPolicy(ctx context.Context, conn dbConn, in Networ
 	}
 	keys := append(policyKeys(self, byPeer), teams...)
 	slices.Sort(keys)
-	return &policyDoc{self: self, peers: peers, expiry: expiry, validUntil: validUntil, keys: slices.Compact(keys), signals: signals, relayTeams: relayTeams}, nil
+	return &policyDoc{self: self, team: machineTeams[self.EndpointID], peers: peers, expiry: expiry, validUntil: validUntil, keys: slices.Compact(keys), signals: signals, relayTeams: relayTeams}, nil
 }
 
 // signConfiguration signs one request's answer from a policy document: the configuration under this request's
 // generation, the regional candidates and relay grants from the current relay nodes.
 func (s *NetworkService) signConfiguration(ctx context.Context, in NetworkConfigRequest, doc *policyDoc, generation int64, now time.Time) (NetworkConfigResult, error) {
-	claims := configurationClaims(s.issuer, now, doc.expiry, generation, doc.self, doc.peers, in.CapVersion)
+	nodes, err := s.endpointRelays(ctx, s.store.SQL(), doc, now)
+	if err != nil {
+		return NetworkConfigResult{}, err
+	}
+	nodes, peers := meetOnTeamRelays(nodes, doc)
+	claims := configurationClaims(s.issuer, now, doc.expiry, generation, doc.self, peers, in.CapVersion)
 	token, err := s.signer.SignNetworkConfiguration(claims)
 	if err != nil {
 		return NetworkConfigResult{}, err
 	}
 	if len(token) > networkConfigLimit {
 		return NetworkConfigResult{}, ErrResourceLimit
-	}
-	nodes, err := s.relayNodes(ctx, s.store.SQL(), in.UserID, now)
-	if err != nil {
-		return NetworkConfigResult{}, err
 	}
 	candidates, err := s.regionalCandidates(nodes, in.UserID, in.EndpointID, generation, now)
 	if err != nil {
@@ -903,8 +927,11 @@ const scopeKnowsMachine = `(m.id=c.user_machine_id
   OR (t.team_id IS NULL OR EXISTS(SELECT 1 FROM paperboat.team_resource_bindings b WHERE b.team_id=t.team_id AND b.resource_kind='machine' AND b.resource_id=m.id AND b.active))
    AND paperboat.api_token_scope_sees(t.id,m.id,NULL))`
 
-// scopedTokenPeers is mesh as the session of a scoped API token may know it: only the machines scopeKnowsMachine. Any
-// other session (scoped false) knows all of them. Peers of an open access session are not in question: each was opened
+// tokenIsNarrower is whether token t reaches less than its person: it has a scope, or it is a team's.
+const tokenIsNarrower = `(t.scope IS NOT NULL OR t.team_id IS NOT NULL)`
+
+// scopedTokenPeers is mesh as the session of an API token with a scope, or of a team's, may know it: only the machines
+// scopeKnowsMachine. Any other session (scoped false) knows all of them. Peers of an open access session are not in question: each was opened
 // under the scope.
 func scopedTokenPeers(ctx context.Context, tx *sql.Tx, session string, mesh []networkBinding) (scoped bool, _ []networkBinding, _ error) {
 	ids := make([]string, len(mesh))
@@ -912,7 +939,7 @@ func scopedTokenPeers(ctx context.Context, tx *sql.Tx, session string, mesh []ne
 		ids[i] = binding.MachineID
 	}
 	covered, err := stringSet(ctx, tx, `SELECT coalesce(m.id,'') FROM paperboat.cli_client_sessions c
- JOIN paperboat.api_tokens t ON t.id=c.api_token_id AND t.scope IS NOT NULL
+ JOIN paperboat.api_tokens t ON t.id=c.api_token_id AND `+tokenIsNarrower+`
  LEFT JOIN paperboat.user_machines m ON m.id=ANY($2::text[]) AND `+scopeKnowsMachine+`
  WHERE c.id=$1`, session, ids)
 	if err != nil || len(covered) == 0 {
@@ -921,7 +948,7 @@ func scopedTokenPeers(ctx context.Context, tx *sql.Tx, session string, mesh []ne
 	return true, slices.DeleteFunc(mesh, func(b networkBinding) bool { return !covered[b.MachineID] }), nil
 }
 
-// withoutUnknownTokens is mesh as machine may know it: without the sessions of scoped API tokens that do not know the
+// withoutUnknownTokens is mesh as machine may know it: without the sessions of API tokens that do not know the
 // machine. Their documents leave it out, so nothing could connect; it need not learn that they exist.
 func withoutUnknownTokens(ctx context.Context, tx *sql.Tx, machine string, mesh []networkBinding) ([]networkBinding, error) {
 	var sessions []string
@@ -934,7 +961,7 @@ func withoutUnknownTokens(ctx context.Context, tx *sql.Tx, machine string, mesh 
 		return mesh, nil
 	}
 	unknown, err := stringSet(ctx, tx, `SELECT c.id FROM paperboat.cli_client_sessions c
- JOIN paperboat.api_tokens t ON t.id=c.api_token_id AND t.scope IS NOT NULL
+ JOIN paperboat.api_tokens t ON t.id=c.api_token_id AND `+tokenIsNarrower+`
  JOIN paperboat.user_machines m ON m.id=$1
  WHERE c.id=ANY($2::text[]) AND `+scopeKnowsMachine+` IS NOT TRUE`, machine, sessions)
 	if err != nil {
@@ -960,8 +987,49 @@ func stringSet(ctx context.Context, tx *sql.Tx, query string, args ...any) (map[
 	return out, rows.Err()
 }
 
-// relayGrants signs one grant per eligible relay node, each for every peer: relay traffic is never refused
-// for bandwidth (a relay caps each account's speed instead, relay/derpquic).
+// teamsOfMachines is the team of each machine of ids that is a team's.
+func teamsOfMachines(ctx context.Context, conn dbConn, ids []string) (map[string]string, error) {
+	rows, err := conn.QueryContext(ctx, `SELECT id,owner_team_id FROM paperboat.user_machines WHERE id=ANY($1::text[]) AND owner_team_id IS NOT NULL`, ids)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	teams := map[string]string{}
+	for rows.Next() {
+		var id, team string
+		if err := rows.Scan(&id, &team); err != nil {
+			return nil, err
+		}
+		teams[id] = team
+	}
+	return teams, rows.Err()
+}
+
+// sharedWith is, for each of accounts, the teams through which its logins reach the personal machine.
+func sharedWith(ctx context.Context, conn dbConn, machine string, accounts []string) (map[string][]string, error) {
+	rows, err := conn.QueryContext(ctx, `SELECT member.account_id,b.team_id FROM paperboat.team_resource_bindings b
+ JOIN paperboat.team_members member ON member.team_id=b.team_id AND member.active AND member.account_id=ANY($2::text[])
+ WHERE b.resource_kind='machine' AND b.resource_id=$1 AND b.active AND paperboat.team_machine_bound_for(member.account_id,b.team_id,$1)
+ ORDER BY b.team_id`, machine, accounts)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	teams := map[string][]string{}
+	for rows.Next() {
+		var account, team string
+		if err := rows.Scan(&account, &team); err != nil {
+			return nil, err
+		}
+		teams[account] = append(teams[account], team)
+	}
+	return teams, rows.Err()
+}
+
+// relayGrants signs one grant per eligible relay node, each for every peer the relay may connect the endpoint with: the relay carries a
+// pair only when both hold a scope for it. A connection of a team goes only over the team's relays and any other only over those of the
+// endpoint's own workspace, so neither ever carries the other's.
+// Relay traffic is never refused for bandwidth (a relay caps each account's speed instead, relay/derpquic).
 func (s *NetworkService) relayGrants(nodes []relayNodeRow, self networkBinding, peers []networkPeer, generation int64, now time.Time) ([]string, error) {
 	grants := make([]string, 0, 4)
 	relays := 0
@@ -969,8 +1037,8 @@ func (s *NetworkService) relayGrants(nodes []relayNodeRow, self networkBinding, 
 		if !n.relay {
 			continue
 		}
-		if relays == 32 {
-			return nil, ErrResourceLimit
+		if relays == peernetwork.MaxRegionalCandidates {
+			break // the first ones of every list, as in regionalCandidates
 		}
 		relays++
 		nodeID, processEpoch, nodeGeneration := n.id, n.processEpoch, n.nodeGeneration
@@ -981,7 +1049,13 @@ func (s *NetworkService) relayGrants(nodes []relayNodeRow, self networkBinding, 
 		claims := peernetwork.RelayGrant{Version: peernetwork.RelayGrantVersion, Issuer: s.issuer, Audience: peernetwork.RelayGrantAudience, IssuedAt: now.Unix(), ExpiresAt: expires.Unix(),
 			Generation: uint64(generation), AccountID: self.AccountID, EndpointID: self.EndpointID, WireGuardPublicKey: self.WireGuardPublicKey, DiscoPublicKey: self.DiscoPublicKey,
 			CertificateFingerprint: self.QUICCertificateFingerprint, QUICPublicKey: self.QUICPublicKey, NodeID: nodeID, NodeGeneration: uint64(nodeGeneration), ProcessEpoch: processEpoch}
-		parts := relayGrantMembershipParts(relayGrantMemberships(self, peers, expires.Unix()))
+		carried := slices.DeleteFunc(slices.Clone(peers), func(p networkPeer) bool {
+			if len(p.teams) == 0 {
+				return n.onlyTeams
+			}
+			return !n.carries(p.teams)
+		})
+		parts := relayGrantMembershipParts(relayGrantMemberships(self, carried, expires.Unix()))
 		if len(parts) > peernetwork.MaxGrantParts { // the relay refuses a longer credential
 			slog.Warn("peer network authority unavailable", "site", "network.go:relayGrantParts")
 			return nil, ErrUnavailable
@@ -1046,7 +1120,7 @@ func (s *NetworkService) regionalCandidates(rows []relayNodeRow, accountID, endp
 		if i == peernetwork.MaxRegionalCandidates {
 			break
 		}
-		n := peernetwork.RegionalNode{NodeID: r.id, NodeGeneration: uint64(r.nodeGeneration), ProcessEpoch: r.processEpoch, Region: r.region, FailureDomain: r.failureDomain, EndpointHost: r.host, EndpointIPv4: r.ingressIPv4.String, EndpointIPv6: r.ingressIPv6.String, State: r.state, CapacityUsed: r.capacityUsed}
+		n := peernetwork.RegionalNode{NodeID: r.id, NodeGeneration: uint64(r.nodeGeneration), ProcessEpoch: r.processEpoch, Region: r.region, FailureDomain: r.failureDomain, EndpointHost: r.host, EndpointIPv4: r.ingressIPv4.String, EndpointIPv6: r.ingressIPv6.String, State: r.state, Partial: r.onlyTeams, Keep: r.keep}
 		roles, transports, pin, tcpPort, quicPort := r.roles, r.transports, r.pin, r.tcpPort, r.quicPort
 		observed, expires, capacityAt, drain, selfHosted := r.observed, r.expires, r.capacityAt, r.drain, r.selfHosted
 		// A node whose row clients would refuse is left out; it never withholds the other relays.

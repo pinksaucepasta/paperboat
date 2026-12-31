@@ -1,6 +1,8 @@
 package httpapi
 
 import (
+	"crypto/ed25519"
+	"encoding/base64"
 	"encoding/json"
 	"fmt"
 	"io"
@@ -19,7 +21,9 @@ import (
 	"github.com/pinksaucepasta/paperboat/server/internal/audit"
 	"github.com/pinksaucepasta/paperboat/server/internal/auth"
 	"github.com/pinksaucepasta/paperboat/server/internal/config"
+	"github.com/pinksaucepasta/paperboat/server/internal/controlplane"
 	"github.com/pinksaucepasta/paperboat/server/internal/db"
+	"github.com/pinksaucepasta/paperboat/server/internal/environment"
 	pbgithub "github.com/pinksaucepasta/paperboat/server/internal/github"
 	"github.com/pinksaucepasta/paperboat/server/internal/recipes"
 	"github.com/pinksaucepasta/paperboat/server/internal/teams"
@@ -285,5 +289,182 @@ func TestAnUnscopedAPITokenSeesNoIDOfAnotherWorkspace(t *testing.T) {
 				t.Errorf("another workspace's terminal's code access = %d %s", status, body)
 			}
 		}
+	}
+}
+
+// What is its person's own, in no team, is not for a team's token or a pb session made from it: personal ENV, sign-ins, repositories,
+// invitations, phones and other workspaces. A personal token keeps them.
+func TestATeamTokenReachesNothingOfItsPersonsAccount(t *testing.T) {
+	f := newTokenWorkspaceFixture(t, func(store *db.DB, o *Options) {
+		o.EnvironmentVariables = environment.NewService(store, "http://127.0.0.1:8080")
+		o.ConfigAssignments = controlplane.NewConfigAssignmentService(store, audit.NewWriter(store), "")
+	})
+	own, other := f.teams[0], f.teams[1]
+	document, phone, signIn := "sha256:"+strings.Repeat("a", 64), "machine_"+uuid.NewString(), "session_"+uuid.NewString()
+	f.exec(t, `INSERT INTO environment_password_vaults(account_id,generation,document_id,envelope) VALUES($1,1,$2,'sealed')`, f.user, document)
+	f.exec(t, `INSERT INTO environment_vault_scopes(workspace_id,owner_kind,owner_id,machine_id,key_epoch,revision,document_id,envelope,writer_public) VALUES('personal','personal',$1,'',1,1,$2,decode('01','hex'),decode(repeat('13',32),'hex'))`, f.user, document)
+	f.exec(t, `INSERT INTO phones(id,user_id,installation_hash,name,os,created_at) VALUES($1,$2,$1,'phone','ios',now())`, phone, f.user)
+	f.exec(t, `INSERT INTO cli_client_sessions(id,user_id,client_id,client_label,device_type,os,scopes,state,created_at,approved_at) VALUES($1,$2,'paperboat','laptop','desktop','linux','{machines:connect}','active',now(),now())`, signIn, f.user)
+	f.exec(t, `INSERT INTO control_config_repositories(id,owner_user_id,provider,external_ref,display_name) VALUES($1,$2,'github',$1,'dotfiles')`, "repo_own_"+f.user, f.user)
+	f.exec(t, `INSERT INTO control_config_repositories(id,owner_user_id,provider,external_ref,display_name,authorization_ref,credential_capability) VALUES($1,$2,'github',$1,'team-files',$3,'team_repository')`, "repo_team_"+f.user, f.user, own)
+
+	scope := "/v1/environment/scopes/personal/" + f.user
+	for name, bearer := range f.credentials(t, workspace.Scope{ID: own, TeamID: own}) {
+		for _, route := range [][3]string{
+			{http.MethodGet, "/v1/team-inbox/policy"},
+			{http.MethodPut, "/v1/environment-vault", `{"envelope":"AQ"}`}, {http.MethodPost, "/v1/environment-vault/reset", `{}`}, {http.MethodPost, "/v1/environment/rotate-personal", `{}`},
+			{http.MethodGet, "/v1/machines/overview"},
+			{http.MethodGet, "/v1/auth/cli-client-sessions"}, {http.MethodDelete, "/v1/auth/cli-client-sessions/" + signIn}, {http.MethodPost, "/v1/auth/cli-client-sessions/revoke-others", `{}`},
+			{http.MethodGet, "/v1/config-repositories/candidates"}, {http.MethodPost, "/v1/config-repositories", `{}`}, {http.MethodDelete, "/v1/config-repositories/repo_own_" + f.user}, {http.MethodGet, "/v1/config-sync/team-requests"},
+			{http.MethodGet, "/v1/github/repositories"}, {http.MethodPost, "/v1/team-invitations/invite_1/accept", `{}`}, {http.MethodPost, "/v1/team-invitations/invite_1/decline", `{}`},
+		} {
+			if status, code, body := f.do(t, route[0], route[1], bearer, route[2]); status != http.StatusForbidden || code != "workspace_unavailable" {
+				t.Errorf("%s: %s %s = %d %s", name, route[0], route[1], status, body)
+			}
+		}
+		for path, hidden := range map[string]string{scope: document, scope + "/records": `"workspace_id":"personal"`, "/v1/environment/records": `"workspace_id":"personal"`, "/v1/workspaces": other, "/v1/teams": other, "/v1/config-repositories": "dotfiles"} {
+			if status, _, body := f.do(t, http.MethodGet, path, bearer, ""); status >= 500 || strings.Contains(body, hidden) {
+				t.Errorf("%s: GET %s = %d %s", name, path, status, body)
+			}
+		}
+		// The team's own stay, and the sealed key that also opens the team's ENV.
+		for path, shown := range map[string]string{"/v1/workspaces": own, "/v1/teams": own, "/v1/config-repositories": "team-files", "/v1/environment-vault": document, "/v1/team-invitations": `"items":[]`, "/v1/environment/scopes": `"scopes":[]`, "/v1/machines/summary": "data"} {
+			if status, _, body := f.do(t, http.MethodGet, path, bearer, ""); status != http.StatusOK || !strings.Contains(body, shown) {
+				t.Errorf("%s: GET %s = %d %s", name, path, status, body)
+			}
+		}
+	}
+	for name, bearer := range f.credentials(t, workspace.Scope{ID: "personal"}) {
+		for path, shown := range map[string]string{"/v1/environment/scopes": document, scope: document, "/v1/workspaces": other, "/v1/teams": other, "/v1/config-repositories": "dotfiles", "/v1/auth/cli-client-sessions": signIn, "/v1/machines/overview": "data"} {
+			if status, _, body := f.do(t, http.MethodGet, path, bearer, ""); status != http.StatusOK || !strings.Contains(body, shown) {
+				t.Errorf("personal %s: GET %s = %d %s", name, path, status, body)
+			}
+		}
+	}
+	// An install line of another workspace is neither read nor renewed.
+	devices := auth.NewDeviceService(f.store, audit.NewWriter(f.store), config.Default().CLIAuth, []string{"test-key"})
+	for _, team := range []string{own, ""} {
+		pin := workspace.Scope{ID: "personal"}
+		if team != "" {
+			pin = workspace.Scope{ID: team, TeamID: team}
+		}
+		_, secret, err := f.tokens.Create(t.Context(), f.user, pin, apitokens.CreateInput{Name: "enroll"}, "")
+		if err != nil {
+			t.Fatal(err)
+		}
+		if status, _, body := f.do(t, http.MethodPost, "/v1/machine-enrollments", secret, `{}`); status != http.StatusCreated {
+			t.Fatalf("enrollment = %d %s", status, body)
+		}
+		var id string
+		if err := f.store.SQL().QueryRowContext(t.Context(), `SELECT id FROM user_machine_pairings WHERE bootstrap_owner_account=$1 AND coalesce(workspace_team_id,'')=$2`, f.user, team).Scan(&id); err != nil {
+			t.Fatal(err)
+		}
+		if sees, err := devices.CredentialSees(workspace.WithPin(t.Context(), workspace.Scope{ID: own, TeamID: own}), f.user, "enrollment", id); err != nil || sees != (team == own) {
+			t.Errorf("a team's token sees the install line of %q = %v %v", team, sees, err)
+		}
+	}
+	// A phone is its person's own machine, on every route that names it.
+	for _, team := range []string{own, ""} {
+		pin := workspace.Scope{ID: "personal"}
+		if team != "" {
+			pin = workspace.Scope{ID: team, TeamID: team}
+		}
+		r := httptest.NewRequestWithContext(workspace.WithPin(t.Context(), pin), http.MethodPost, "/v1/apps/x/file-transfer-descriptor", nil)
+		r.SetPathValue("app_id", phone)
+		if !holdToCredential(httptest.NewRecorder(), r, f.user, devices) || (r.PathValue("app_id") == phone) != (team == "") {
+			t.Errorf("a request pinned to %s sees the phone %v", pin.ID, r.PathValue("app_id") == phone)
+		}
+	}
+}
+
+// A computer set up with a team's token joins that team, and the token sets up none of its person's own again.
+func TestATeamTokenSetsUpMachinesInItsTeam(t *testing.T) {
+	f := newTokenWorkspaceFixture(t, func(store *db.DB, o *Options) {
+		o.Machines = usermachines.New(store, audit.NewWriter(store), usermachines.Policy{PairingLifetime: time.Minute, AllowedPlatforms: []string{"linux"}}, nil)
+		o.Machines.ConfigureMachineControl(nil, "https://api.example.test")
+		if err := o.Machines.ConfigureRuntimeRoute("runtime.example.test", 38080); err != nil {
+			t.Fatal(err)
+		}
+	})
+	own := f.teams[0]
+	setup := func(bearer, alias, key string) (int, string, string) {
+		t.Helper()
+		status, code, body := f.do(t, http.MethodPost, "/v1/machines/setup", bearer, `{"alias":"`+alias+`","platform":"linux","architecture":"amd64","workspace_root":"/workspace","public_identity_key":"`+key+`","runtime_versions":{"pb":"test"}}`)
+		var out struct {
+			Data struct {
+				ID string `json:"id"`
+			} `json:"data"`
+		}
+		_ = json.Unmarshal([]byte(body), &out)
+		return status, code, out.Data.ID
+	}
+	newKey := func() string {
+		pub, _, err := ed25519.GenerateKey(nil)
+		if err != nil {
+			t.Fatal(err)
+		}
+		return base64.RawURLEncoding.EncodeToString(pub)
+	}
+	teamOf := func(id string) (team string) {
+		t.Helper()
+		if err := f.store.SQL().QueryRowContext(t.Context(), `SELECT coalesce((SELECT team_id FROM team_resource_bindings WHERE resource_kind='machine' AND resource_id=$1 AND active),'')`, id).Scan(&team); err != nil {
+			t.Fatal(err)
+		}
+		return team
+	}
+	personal, team := f.credentials(t, workspace.Scope{ID: "personal"})["pb session"], f.credentials(t, workspace.Scope{ID: own, TeamID: own})["pb session"]
+	laptopKey, serverKey := newKey(), newKey()
+	status, code, laptop := setup(personal, "laptop", laptopKey)
+	if status != http.StatusOK || teamOf(laptop) != "" {
+		t.Fatalf("a personal token's machine = %d %s, team %q", status, code, teamOf(laptop))
+	}
+	if status, code, _ := setup(team, "renamed", laptopKey); status != http.StatusForbidden || code != "workspace_unavailable" {
+		t.Errorf("a team's token sets up its person's laptop again = %d %s", status, code)
+	}
+	status, code, server := setup(team, "server", serverKey)
+	if status != http.StatusOK || teamOf(server) != own {
+		t.Fatalf("a team token's machine = %d %s, team %q", status, code, teamOf(server))
+	}
+	if status, code, again := setup(team, "server", serverKey); status != http.StatusOK || again != server {
+		t.Errorf("the same setup again = %d %s", status, code)
+	}
+	// Finishing the setup: the session's own machine, not the laptop.
+	devices := auth.NewDeviceService(f.store, audit.NewWriter(f.store), config.Default().CLIAuth, []string{"test-key"})
+	for id, kept := range map[string]bool{server: true, laptop: false} {
+		r := httptest.NewRequestWithContext(workspace.WithPin(t.Context(), workspace.Scope{ID: own, TeamID: own}), http.MethodPost, "/v1/machines/x/machine-installations", nil)
+		r.SetPathValue("machine_id", id)
+		if !holdToCredential(httptest.NewRecorder(), r, f.user, devices, server) || (r.PathValue("machine_id") == id) != kept {
+			t.Errorf("a team's session finishes the setup of %s = %v", id, !kept)
+		}
+	}
+	// Naming the laptop as the computer the token signs in on does not make it the session's own.
+	_, secret, err := f.tokens.Create(t.Context(), f.user, workspace.Scope{ID: own, TeamID: own}, apitokens.CreateInput{Name: "named"}, "")
+	if err != nil {
+		t.Fatal(err)
+	}
+	for id, bound := range map[string]int{laptop: 0, server: 1} {
+		if status, code, _ := f.do(t, http.MethodPost, "/v1/auth/api-token-sessions", secret, `{"client_label":"named","device_type":"server","os":"linux","enrolled_machine_id":"`+id+`"}`); status >= 300 {
+			t.Fatalf("session on %s = %d %s", id, status, code)
+		}
+		var count int
+		if err := f.store.SQL().QueryRowContext(t.Context(), `SELECT count(*) FROM cli_client_sessions WHERE client_label='named' AND user_id=$1 AND user_machine_id=$2`, f.user, id).Scan(&count); err != nil || count != bound {
+			t.Errorf("sessions of a team's token signed in on %s = %d, want %d: %v", id, count, bound, err)
+		}
+	}
+	// A team that asks for approval: the session finishes the machine it set up, and starts no second one.
+	asks, boss := f.teams[1], "boss_"+f.user
+	f.exec(t, `INSERT INTO users(id,workos_subject,primary_email,status) VALUES($1,$1,$1||'@example.test','active')`, boss)
+	f.exec(t, `INSERT INTO team_members(team_id,account_id,membership_generation,role,active) VALUES($1,$2,1,'member',true)`, asks, boss)
+	f.exec(t, `UPDATE teams SET owner_account=$2,approve_new_machines=true WHERE team_id=$1`, asks, boss)
+	waiting, key := f.credentials(t, workspace.Scope{ID: asks, TeamID: asks})["pb session"], newKey()
+	status, code, pending := setup(waiting, "pending", key)
+	if status != http.StatusOK || teamOf(pending) != "" {
+		t.Fatalf("a machine waiting for approval = %d %s, team %q", status, code, teamOf(pending))
+	}
+	if status, code, again := setup(waiting, "pending", key); status != http.StatusOK || again != pending {
+		t.Errorf("the waiting machine's setup again = %d %s", status, code)
+	}
+	if status, code, _ := setup(waiting, "second", newKey()); status != http.StatusConflict || code != "session_conflict" {
+		t.Errorf("a second waiting machine = %d %s", status, code)
 	}
 }

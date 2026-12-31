@@ -253,7 +253,7 @@ export const paperboat = {
       encryption_native: ["End to end; direct when possible"],
       encryption_public: ["TLS at Paperboat's edge, or passed through to you"],
       teams: ["Yes, on Team: five roles"],
-      sso: ["SAML, OIDC and SCIM, Team add-ons"],
+      sso: ["OIDC and SCIM on Team; SAML is an add-on"],
       audit_log: ["Yes, on every plan; network flow logs on Pro and Team"],
       audit_stream: ["Yes, CSV and JSON, your server or S3, on Team"],
       record_archive: ["Yes, by rule, encrypted, on Team"],

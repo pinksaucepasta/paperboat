@@ -71,11 +71,12 @@ function sampleAt(samples: Sample[], t: number): Sample {
   return { t, x: a.x + (b.x - a.x) * k, v: a.v + (b.v - a.v) * k }
 }
 
-export function BrandBar({ onNavigate }: { onNavigate?: () => void }) {
+export function BrandBar({ tag, onNavigate }: { tag?: string; onNavigate?: () => void }) {
   const link = useRef<HTMLAnchorElement>(null)
   const boat = useRef<SVGSVGElement>(null)
   const blur = useRef<SVGFEGaussianBlurElement>(null)
   const name = useRef<HTMLSpanElement>(null)
+  const label = useRef<HTMLSpanElement>(null)
   const frame = useRef(0)
 
   const play = useCallback(() => {
@@ -94,9 +95,12 @@ export function BrandBar({ onNavigate }: { onNavigate?: () => void }) {
       const units = width ? (px * 600) / width : 0
       blurEl.setAttribute("stdDeviation", `${units.toFixed(2)} 0`)
     }
+    const revealAll = () => {
+      for (const el of [nameEl, label.current]) if (el) el.style.maskImage = "none"
+    }
     const finish = () => {
       boatEl.style.transform = "none"
-      nameEl.style.maskImage = "none"
+      revealAll()
       setBlur(0)
     }
     if (matchMedia("(prefers-reduced-motion: reduce)").matches) return finish()
@@ -113,8 +117,11 @@ export function BrandBar({ onNavigate }: { onNavigate?: () => void }) {
     const out = path[path.length - 1].t
 
     const setReveal = (edge: number) => {
-      const local = edge - nameLeft
-      nameEl.style.maskImage = `linear-gradient(to right, #000 ${local - feather}px, transparent ${local}px)`
+      for (const el of [nameEl, label.current]) {
+        if (!el) continue
+        const local = edge - el.offsetLeft
+        el.style.maskImage = `linear-gradient(to right, #000 ${local - feather}px, transparent ${local}px)`
+      }
     }
 
     // Bow lift grows a little faster than speed (nearly level while cruising, clearly lifted when
@@ -140,12 +147,12 @@ export function BrandBar({ onNavigate }: { onNavigate?: () => void }) {
       const phase = elapsed < out ? 0 : elapsed < out + pause ? 1 : 2
       if (elapsed < out) {
         ;({ x, v } = sampleAt(path, elapsed))
-        // The name appears in the boat's wake, up to the boat's middle.
+        // The name, and then the label, appear in the boat's wake, up to the boat's middle.
         setReveal(x + boatWidth / 2)
       } else if (elapsed < out + pause) {
         x = offRight
         v = 0
-        nameEl.style.maskImage = "none"
+        revealAll()
       } else if (elapsed < out + pause + back) {
         const k = (elapsed - out - pause) / back
         x = offLeft * (1 - easeOutCubic(k))
@@ -186,7 +193,7 @@ export function BrandBar({ onNavigate }: { onNavigate?: () => void }) {
       ref={link}
       href="/"
       data-brand-bar
-      className="relative flex w-full items-center gap-3 outline-none after:absolute after:-inset-x-4 after:-inset-y-8 focus-visible:ring-2 focus-visible:ring-white/50"
+      className="relative flex w-full items-center gap-3 outline-none after:absolute after:-inset-x-4 after:-inset-y-8 focus-visible:ring-2 focus-visible:ring-current/50"
       onClick={() => {
         play()
         onNavigate?.()
@@ -204,6 +211,15 @@ export function BrandBar({ onNavigate }: { onNavigate?: () => void }) {
       >
         paperboat
       </span>
+      {tag && (
+        <span
+          ref={label}
+          className="ml-auto rounded-md border border-current/35 px-2 text-xs leading-5"
+          style={{ maskImage: "linear-gradient(transparent, transparent)" }}
+        >
+          {tag}
+        </span>
+      )}
     </Link>
   )
 }

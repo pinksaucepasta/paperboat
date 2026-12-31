@@ -1,0 +1,396 @@
+package main
+
+import (
+	"context"
+	"crypto/rand"
+	"encoding/json"
+	"errors"
+	"fmt"
+	"net/http"
+	"net/url"
+	"os"
+	"os/exec"
+	"path/filepath"
+	"runtime"
+	"slices"
+	"strings"
+	"sync"
+	"syscall"
+	"time"
+
+	"github.com/pinksaucepasta/paperboat/server/internal/db"
+	"github.com/pinksaucepasta/paperboat/shared/edgeports"
+	"github.com/pinksaucepasta/paperboat/shared/safego"
+)
+
+const postgresImage = "postgres:17"
+
+// stack is what runs, in the order it was started.
+type stack struct {
+	*settings
+	dsn   string
+	parts []*part
+	node  *part // nil until it is started
+}
+
+func (s *stack) start(ctx context.Context, name string, ending syscall.Signal, command func() *exec.Cmd) *part {
+	p := start(context.WithoutCancel(ctx), name, ending, command) // stop ends the parts in order, not all at once
+	s.parts = append(s.parts, p)
+	return p
+}
+
+func (s *stack) stop() {
+	for _, p := range slices.Backward(s.parts) {
+		p.stop()
+	}
+	removeContainers(context.Background(), s.dir)
+}
+
+// up runs everything until ctx ends.
+func up(ctx context.Context, root, dir string) error {
+	began := time.Now()
+	lock, err := hold(dir)
+	if err != nil {
+		return err
+	}
+	defer lock.Close()
+	found, err := load(ctx, root, dir)
+	if err != nil {
+		return err
+	}
+	if err := os.MkdirAll(found.certificates(), 0o700); err != nil {
+		return err
+	}
+	s := &stack{settings: found}
+	defer s.stop()
+	groups := s.groups()
+	if err := s.prepare(ctx, groups); err != nil {
+		return stopped(ctx, err)
+	}
+	server, err := s.startServer(ctx)
+	if err != nil {
+		return stopped(ctx, err)
+	}
+	groups[0].changed = server.restart
+	groups[1].changed = func() { s.node.restart() }
+	groups[2].changed = func() { say("pb", "install the new %s where you test it", s.bin("pb")) }
+	if err := s.proxy(ctx); err != nil {
+		return err
+	}
+	s.startPages(ctx)
+	a, err := s.people(ctx)
+	if err == nil {
+		err = s.startNode(ctx, a)
+	}
+	if err == nil {
+		err = s.awaitPages(ctx)
+	}
+	if err != nil {
+		return stopped(ctx, err)
+	}
+	s.welcome(a, time.Since(began))
+	s.watch(ctx, groups)
+	say("dev", "stopping")
+	return nil
+}
+
+// stopped is err, or nothing when Ctrl+C caused it.
+func stopped(ctx context.Context, err error) error {
+	if ctx.Err() != nil {
+		return nil
+	}
+	return err
+}
+
+// prepare builds the programs and installs the web packages, all at once.
+func (s *stack) prepare(ctx context.Context, groups []*group) error {
+	say("dev", "building (the first time takes some minutes)")
+	failed := make([]error, len(groups)+1)
+	var all sync.WaitGroup
+	for i, g := range groups {
+		all.Go(func() {
+			defer safego.Report()
+			if g.built, failed[i] = s.source(g); failed[i] == nil {
+				g.waiting = g.built
+				_, failed[i] = s.build(ctx, g)
+			}
+		})
+	}
+	all.Go(func() {
+		defer safego.Report()
+		install := exec.CommandContext(ctx, "bun", "install", "--frozen-lockfile")
+		install.Dir = s.root
+		if out, err := install.CombinedOutput(); err != nil {
+			failed[len(groups)] = fmt.Errorf("bun install: %w\n%s", err, out)
+		}
+	})
+	all.Wait()
+	return errors.Join(failed...)
+}
+
+// environment is this process's without the settings of another Paperboat, and with values.
+func environment(values ...string) []string {
+	own := slices.DeleteFunc(os.Environ(), func(v string) bool {
+		for _, prefix := range []string{"PAPERBOAT_", "ADMIN_", "WORKOS_", "STRIPE_", "PORT="} {
+			if strings.HasPrefix(v, prefix) {
+				return true
+			}
+		}
+		return false
+	})
+	return append(own, values...)
+}
+
+// startServer starts the database, when none was given, and the server, and waits until the server answers.
+func (s *stack) startServer(ctx context.Context) (*part, error) {
+	s.dsn = s.database
+	if s.dsn == "" {
+		if err := s.startDatabase(ctx); err != nil {
+			return nil, err
+		}
+	}
+	if err := s.checkDatabase(ctx); err != nil {
+		return nil, err
+	}
+	values := []string{"PAPERBOAT_ENV=development", "PAPERBOAT_DOMAIN=" + s.domain, "PAPERBOAT_HTTP_ADDRESS=" + serverAddress,
+		"PAPERBOAT_DATABASE_DSN=" + s.dsn, "PAPERBOAT_STATE_DIRECTORY=" + filepath.Join(s.dir, "server"),
+		"PAPERBOAT_RELEASE_BASE_URL=" + s.api(), "PAPERBOAT_BROWSER_LOGIN_ORIGIN=" + s.console(), "PAPERBOAT_ADMIN_ORIGIN=" + s.admin(),
+		"PAPERBOAT_OPERATOR_EMAIL=" + adminEmail, "PAPERBOAT_TRUSTED_PROXY_CIDRS=127.0.0.1/32",
+		"PAPERBOAT_SELFHOST_ALLOW_PRIVATE_INGRESS=true", "PAPERBOAT_CERTIFICATES_ENABLED=true",
+		certificatesEnv + "=" + s.certificates(), "PAPERBOAT_LOG_LEVEL=" + logLevel()}
+	if s.publicCertificates() {
+		values = append(values, dnsKeyEnv+"="+os.Getenv(dnsKeyEnv), dnsCompanyEnv+"="+os.Getenv(dnsCompanyEnv))
+	} else { // the development authority issues; dns-01 would need a DNS company
+		values = append(values, "PAPERBOAT_CERTIFICATES_CHALLENGE=http-01", "PAPERBOAT_CERTIFICATES_ISSUER=development")
+	}
+	server := s.start(ctx, "server", syscall.SIGTERM, func() *exec.Cmd {
+		cmd := exec.Command(s.bin("paperboat-dev-server"), "server")
+		cmd.Env = environment(values...)
+		return cmd
+	})
+	return server, await(ctx, 5*time.Minute, "the server does not start", func() error { return answers(ctx, "http://"+serverAddress+"/healthz") })
+}
+
+func logLevel() string {
+	if level := os.Getenv("PAPERBOAT_LOG_LEVEL"); level != "" {
+		return level
+	}
+	return "warn"
+}
+
+func (s *stack) startDatabase(ctx context.Context) error {
+	password, err := kept(filepath.Join(s.dir, "database-password"))
+	if err != nil {
+		return err
+	}
+	data := filepath.Join(s.dir, "database")
+	if err := os.MkdirAll(data, 0o700); err != nil {
+		return err
+	}
+	if exec.CommandContext(ctx, "docker", "image", "inspect", postgresImage).Run() != nil {
+		say("dev", "downloading PostgreSQL")
+		if out, err := exec.CommandContext(ctx, "docker", "pull", "-q", postgresImage).CombinedOutput(); err != nil {
+			return fmt.Errorf("docker pull %s: %w: %s", postgresImage, err, out)
+		}
+	}
+	// SIGINT is PostgreSQL's fast shutdown: SIGTERM waits for every connection to leave.
+	s.start(ctx, "database", syscall.SIGINT, func() *exec.Cmd {
+		cmd := exec.Command("docker", "run", "--rm", "--name", container(s.dir, "database"), "--user", fmt.Sprintf("%d:%d", os.Getuid(), os.Getgid()),
+			"-p", databaseAddress+":5432", "-v", data+":/var/lib/postgresql/data", "-e", "POSTGRES_PASSWORD", "-e", "POSTGRES_DB=paperboat",
+			postgresImage, "-c", "log_min_messages=fatal", "-c", "log_checkpoints=off")
+		cmd.Env = append(os.Environ(), "POSTGRES_PASSWORD="+password)
+		return cmd
+	})
+	s.dsn = "postgres://postgres:" + url.QueryEscape(password) + "@" + databaseAddress + "/paperboat?sslmode=disable"
+	return nil
+}
+
+// checkDatabase waits for the database, refuses one that is somebody else's, and checks the ports of its TCP and UDP tunnels: of the
+// whole range (edgeports.PublicTCPMin to PublicTCPMax) the node opens only those.
+func (s *stack) checkDatabase(ctx context.Context) error {
+	store, err := db.Open(databaseConfig(s.dsn))
+	if err != nil {
+		return err
+	}
+	defer store.Close()
+	if err := await(ctx, 2*time.Minute, "the database does not answer", func() error { return store.SQL().PingContext(ctx) }); err != nil {
+		return err
+	}
+	var used bool
+	if err := store.SQL().QueryRowContext(ctx, `SELECT to_regnamespace('paperboat') IS NOT NULL`).Scan(&used); err != nil {
+		return err
+	}
+	a, _ := readAccounts(s.dir) // none: this checkout never got this far
+	if !used {
+		return accounts{Domain: s.domain, Database: s.database}.save(s.dir) // from here on the database is this checkout's
+	}
+	if a.Domain == "" {
+		return errors.New("the database already holds a Paperboat that this checkout did not make: give PAPERBOAT_DEV_DATABASE an empty one")
+	}
+	if a.TOTPSecret == "" {
+		return errors.New("the first start did not finish: run make dev-reset, then make dev")
+	}
+	rows, err := store.SQL().QueryContext(ctx, `SELECT port FROM paperboat.tunnel_public_ports WHERE released_at IS NULL`)
+	if err != nil {
+		return err
+	}
+	defer rows.Close()
+	var ports []port
+	for rows.Next() {
+		var number int
+		if err := rows.Scan(&number); err != nil {
+			return err
+		}
+		for _, network := range []string{"tcp", "udp"} {
+			ports = append(ports, port{network, s.nodeListen(), number, "node, for a tunnel,"})
+		}
+	}
+	return errors.Join(rows.Err(), refuseTaken(ports))
+}
+
+// startPages starts the console and the admin panel, which reload by themselves (next dev).
+func (s *stack) startPages(ctx context.Context) {
+	page := func(name, address string, values ...string) {
+		host, number, _ := strings.Cut(address, ":")
+		s.start(ctx, name, syscall.SIGTERM, func() *exec.Cmd {
+			cmd := exec.Command("bun", "run", "dev", "--hostname", host, "--port", number)
+			cmd.Dir, cmd.Env = filepath.Join(s.root, name), environment(append(values, "NEXT_TELEMETRY_DISABLED=1")...)
+			return cmd
+		})
+	}
+	page("console", consoleAddress, "PAPERBOAT_SERVER_URL=http://"+serverAddress, "WORKOS_REDIRECT_URI="+s.console()+"/auth/callback")
+	page("admin", adminAddress, "ADMIN_PAPERBOAT_SERVER_URL=http://"+serverAddress, "ADMIN_ORIGIN="+s.admin())
+}
+
+func (s *stack) awaitPages(ctx context.Context) error {
+	for name, address := range map[string]string{"console": consoleAddress, "admin panel": adminAddress} {
+		if err := await(ctx, 5*time.Minute, "the "+name+" does not start", func() error { return answers(ctx, "http://"+address+"/runtime-config.js") }); err != nil {
+			return err
+		}
+	}
+	return nil
+}
+
+var client = &http.Client{Timeout: 2 * time.Minute} // the first request of a page compiles it
+
+func answers(ctx context.Context, address string) error {
+	request, err := http.NewRequestWithContext(ctx, http.MethodGet, address, nil)
+	if err != nil {
+		return err
+	}
+	response, err := client.Do(request)
+	if err != nil {
+		return err
+	}
+	_ = response.Body.Close()
+	if response.StatusCode != http.StatusOK {
+		return fmt.Errorf("GET %s: %s", address, response.Status)
+	}
+	return nil
+}
+
+// nodeCommand runs the node as this user. Where that user may not open 80 and 443 it runs in a container of the PostgreSQL image,
+// which has setpriv, on this computer's own network, and with the one right to open those ports.
+func (s *stack) nodeCommand(settings string) *exec.Cmd {
+	names := []string{s.name("api")}
+	if !s.local() {
+		names = append(names, s.name("app"), s.name("admin"))
+	}
+	rule := edgeports.LocalHTTPSEnv + "=" + strings.Join(append([]string{proxyAddress()}, names...), " ")
+	arguments := []string{s.bin("paperboat-dev-node"), "-state", s.nodeState(), "-binaries", s.bin(""), "-settings", settings}
+	if s.nodeListen() != "" {
+		arguments = append(arguments, "-loopback", "127.0.0.1")
+	}
+	if s.lowPorts {
+		cmd := exec.Command(arguments[0], arguments[1:]...)
+		cmd.Env = environment(rule)
+		return cmd
+	}
+	const right = "+net_bind_service"
+	return exec.Command("docker", slices.Concat([]string{"run", "--rm", "--name", container(s.dir, "node"), "--network", "host",
+		"--add-host", s.name("api") + ":" + s.address.String(), "-v", s.dir + ":" + s.dir, "-e", rule, "--entrypoint", "setpriv", postgresImage,
+		"--reuid", fmt.Sprint(os.Getuid()), "--regid", fmt.Sprint(os.Getgid()), "--clear-groups", "--inh-caps", right, "--ambient-caps", right}, arguments)...)
+}
+
+func (s *stack) nodeState() string { return filepath.Join(s.dir, "node") }
+
+// kept is the secret in file, made the first time.
+func kept(file string) (string, error) {
+	raw, err := os.ReadFile(file)
+	if errors.Is(err, os.ErrNotExist) {
+		raw = []byte(rand.Text())
+		err = os.WriteFile(file, raw, 0o600)
+	}
+	return string(raw), err
+}
+
+func (s *stack) welcome(a accounts, took time.Duration) {
+	code, err := a.code()
+	if err != nil {
+		code = err.Error()
+	}
+	pb := s.bin("pb")
+	inContainer := pb
+	if runtime.GOOS != "linux" {
+		inContainer = s.bin("pb-linux")
+	}
+	authority := filepath.Join(s.certificates(), "ca.pem")
+	trust := fmt.Sprintf("-v %s:/opt/ca.pem:ro -e SSL_CERT_FILE=/opt/ca.pem", authority)
+	if s.publicCertificates() {
+		trust = "-v /etc/ssl/certs:/etc/ssl/certs:ro"
+	}
+	text := []string{"", fmt.Sprintf("Paperboat runs (%s). Ctrl+C stops it; the data stays.", took.Round(time.Second)), "",
+		"  Console      " + s.console(), "  Admin panel  " + s.admin(), "  API          " + s.api(), "",
+		fmt.Sprintf("  Admin        %s   password %s   authenticator code %s (make dev-code prints the next)", a.AdminEmail, a.AdminPassword, code),
+		fmt.Sprintf("  Member       %s   password %s", a.MemberEmail, a.MemberPassword), "",
+		"  Join a container of this computer:",
+		fmt.Sprintf("    docker run -it --hostname box --add-host %s:%s -v %s:/opt/pb:ro %s ubuntu:24.04 bash -c '/opt/pb install && pb login; exec bash'", s.name("api"), s.address, inContainer, trust)}
+	if s.local() {
+		text = append(text, "", "  With .localhost names no other computer and no phone can reach this Paperboat: set PAPERBOAT_DEV_DOMAIN for that (README.md).",
+			"  Tunnel links and browser terminals are https: your browser warns until it trusts "+authority+".",
+			fmt.Sprintf("  TCP and UDP tunnels answer at %s, not at their .localhost name, on Linux.", s.address))
+	} else {
+		text = append(text, "", "  Join another computer: copy "+pb+" to it (built for this kind of computer), then: ./pb install && pb login",
+			"  Join a phone: on the app's sign-in page choose the server "+s.api())
+		if !s.publicCertificates() {
+			text = append(text, "  Every browser, computer and phone must first trust "+authority+". With the key of your DNS company nothing has to (README.md).")
+		}
+	}
+	terminal.Lock()
+	defer terminal.Unlock()
+	fmt.Println(strings.Join(append(text, ""), "\n"))
+}
+
+// accounts is who can sign in, and the node, as .dev/accounts.json keeps them.
+type accounts struct {
+	Domain, Database            string // what the data belongs to
+	AdminEmail, AdminPassword   string
+	MemberEmail, MemberPassword string
+	TOTPSecret                  string
+	NodeNumber                  int    // of the last node
+	Node                        string // where it was set up for
+}
+
+func readAccounts(dir string) (accounts, error) {
+	var a accounts
+	raw, err := os.ReadFile(filepath.Join(dir, "accounts.json"))
+	if errors.Is(err, os.ErrNotExist) {
+		return a, errors.New("there are no accounts yet: run make dev first")
+	}
+	if err != nil {
+		return a, err
+	}
+	return a, json.Unmarshal(raw, &a)
+}
+
+func (a accounts) save(dir string) error {
+	raw, err := json.MarshalIndent(a, "", "  ")
+	if err != nil {
+		return err
+	}
+	file := filepath.Join(dir, "accounts.json")
+	if err := os.WriteFile(file+".new", raw, 0o600); err != nil {
+		return err
+	}
+	return os.Rename(file+".new", file)
+}

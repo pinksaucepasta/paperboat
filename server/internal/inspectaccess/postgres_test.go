@@ -144,6 +144,33 @@ func TestInspectorAuthorizationPostgres(t *testing.T) {
 	if err != nil {
 		t.Fatalf("owner issue inspect: %v", err)
 	}
+	inspectorOpens := func(account, tunnelID string) int {
+		t.Helper()
+		rows, err := store.SQL().QueryContext(ctx, `SELECT actor_type,coalesce(actor_user_id,''),result,resource_type,coalesce(metadata->>'action','')
+ FROM paperboat.audit_events WHERE event_type='inspector.opened' AND actor_user_id=$1 AND resource_id=$2`, account, tunnelID)
+		if err != nil {
+			t.Fatal(err)
+		}
+		defer rows.Close()
+		count := 0
+		for rows.Next() {
+			var actorType, actorID, result, resourceType, action string
+			if err := rows.Scan(&actorType, &actorID, &result, &resourceType, &action); err != nil {
+				t.Fatal(err)
+			}
+			if actorType != "user" || actorID != account || result != "success" || resourceType != "tunnel" || action != "inspect" {
+				t.Fatalf("inspector.opened = actor_type=%q actor_user_id=%q result=%q resource_type=%q action=%q", actorType, actorID, result, resourceType, action)
+			}
+			count++
+		}
+		if rows.Err() != nil {
+			t.Fatal(rows.Err())
+		}
+		return count
+	}
+	if got := inspectorOpens(owner, lease); got != 1 {
+		t.Fatalf("inspector.opened after first issue = %d, want 1", got)
+	}
 	ownerDecision, err := authorize(owner, ownerLeased.Token, "tunnel", lease, leasedRoute, "inspect")
 	if err != nil {
 		t.Fatalf("owner authorize: %v", err)
@@ -258,14 +285,21 @@ func TestInspectorAuthorizationPostgres(t *testing.T) {
 	exec(`UPDATE paperboat.tunnels SET desired_state='active' WHERE id=$1`, tunnel)
 
 	// Renewal keeps an open channel's credential alive in place: same ID and token, later expiry; others and the dead are refused.
+	opensBefore := inspectorOpens(owner, lease)
 	renewable, err := issue(owner, "tunnel", lease, leasedRoute, "inspect")
 	if err != nil {
 		t.Fatal(err)
+	}
+	if got := inspectorOpens(owner, lease); got != opensBefore+1 {
+		t.Fatalf("inspector.opened after issue = %d, want %d", got, opensBefore+1)
 	}
 	svc.now = func() time.Time { return now.Add(4 * time.Minute) }
 	renewed, err := svc.Renew(ctx, owner, renewable.CredentialID, 5*time.Minute)
 	if err != nil || !renewed.After(renewable.ExpiresAt) {
 		t.Fatalf("renew=%v err=%v, original expiry %v", renewed, err, renewable.ExpiresAt)
+	}
+	if got := inspectorOpens(owner, lease); got != opensBefore+1 {
+		t.Fatalf("renewal wrote inspector.opened: got %d, want %d", got, opensBefore+1)
 	}
 	if _, err = svc.Renew(ctx, stranger, renewable.CredentialID, 5*time.Minute); err != ErrNotAuthorized {
 		t.Fatalf("another user renewed a credential: %v", err)

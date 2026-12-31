@@ -922,6 +922,44 @@ func TestNetworkAuthorityProductionIdentityAndAccessLifecycle(t *testing.T) {
 	if networkGeneration(t, revoked.Configuration) <= networkGeneration(t, cliConfig.Configuration) {
 		t.Fatal("revocation did not advance configuration generation")
 	}
+	// The team's machine goes on when its enroller's account ends; a personal one stops with the account.
+	enroller := func(status, owningTeam string) {
+		t.Helper()
+		if _, err := store.SQL().ExecContext(ctx, `UPDATE paperboat.users SET status=$2 WHERE id=$1`, userID, status); err != nil {
+			t.Fatal(err)
+		}
+		if _, err := store.SQL().ExecContext(ctx, `UPDATE paperboat.user_machines SET owner_team_id=nullif($2,'') WHERE id=$1`, machineID, owningTeam); err != nil {
+			t.Fatal(err)
+		}
+	}
+	for _, status := range []string{"suspended", "deleted"} {
+		enroller(status, teamID)
+		machineGoesOn, err := service.Configuration(ctx, NetworkConfigRequest{OperationID: "operation_enroller_" + status + suffix, UserID: userID, EndpointID: machineID})
+		if err != nil {
+			t.Fatalf("the team's machine, its enroller %s: %v", status, err)
+		}
+		assertNetworkPeerAccount(t, machineGoesOn.Configuration, sharedCLI, sharedUser)
+		memberGoesOn, err := service.Configuration(ctx, NetworkConfigRequest{OperationID: "operation_enroller_member_" + status + suffix, UserID: sharedUser, EndpointID: sharedCLI})
+		if err != nil {
+			t.Fatal(err)
+		}
+		assertNetworkPeerAccount(t, memberGoesOn.Configuration, machineID, userID)
+		refreshRuntimeCarrier()
+		if _, err := machineService.ExecDescriptor(sharedScope, sharedUser, "network_shared_source_"+suffix, machineID, sharedCLI, "operation_enroller_exec_"+status+suffix); err != nil {
+			t.Errorf("exec on the team's machine, its enroller %s: %v", status, err)
+		}
+		if _, err := identityService.MachineTransportSigner(ctx, userID, machineID, time.Now().UTC()); err != nil {
+			t.Errorf("the machine's key, its enroller %s: %v", status, err)
+		}
+		if keys, err := identityService.TransportKeys(ctx, userID, time.Now().UTC()); err != nil || len(keys.Keys) != 1 {
+			t.Errorf("signers with the enroller %s: %d, %v; want the machine's only", status, len(keys.Keys), err)
+		}
+		enroller(status, "")
+		if _, err := service.Configuration(ctx, NetworkConfigRequest{OperationID: "operation_enroller_own_" + status + suffix, UserID: userID, EndpointID: machineID}); err == nil {
+			t.Errorf("a personal machine of a %s account still gets its peers", status)
+		}
+	}
+	enroller("active", teamID)
 	if _, err = identityService.Revoke(ctx, "operation_machine_revoke_"+suffix, userID, machineID, 1, 1, "endpoint_removed", time.Now().UTC()); err != nil {
 		t.Fatal(err)
 	}

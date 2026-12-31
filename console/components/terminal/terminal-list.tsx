@@ -21,7 +21,7 @@ import { ListPager } from "@/components/list-pager"
 import { terminalCanAttach, type TerminalSession } from "@/lib/terminal/use-terminal-connection"
 import { useCurrentMachine } from "@/components/machine-shell"
 import { NewTerminalButton } from "@/components/terminal/new-terminal"
-import { StatusDot } from "@/components/status-dot"
+import { StatusDot, WithDot } from "@/components/status-dot"
 import { useListScope } from "@/components/list-scope"
 import { ConfirmAction, ListToolbar, useUrlValue } from "@/components/list-toolbar"
 import { PageTabs, tabPanelProps } from "@/components/page-tabs"
@@ -30,13 +30,14 @@ import { RowMenus, type Entry } from "@/components/row-menus"
 import { Badge } from "@/components/ui/badge"
 import { Empty, EmptyContent, EmptyDescription, EmptyHeader, EmptyMedia, EmptyTitle } from "@/components/ui/empty"
 import { LoadError } from "@/components/load-error"
-import { RememberedEmpty } from "@/components/remembered-empty"
+import { ListOrEmpty } from "@/components/list-or-empty"
 import { Skeleton } from "@/components/ui/skeleton"
 import { Head, Rows, type Column } from "@/components/data-table"
 import { ListTable } from "@/components/list-table"
+import { Time } from "@/components/time"
 import { copyWithToast } from "@/lib/clipboard"
 import { useTimeFormat } from "@/lib/use-time-format"
-import { useLastCount } from "@/lib/last-count"
+import { useCount, useLastCount } from "@/lib/last-count"
 import { cn } from "@/lib/utils"
 import { useShellState } from "@/lib/use-shell-state"
 import { useViewTotals } from "@/lib/use-view-totals"
@@ -51,6 +52,12 @@ function lastUsed(session: TerminalSession, now: number): number {
   if (terminalCanAttach(session)) return now
   const ended = session.closed_at ?? session.last_active_at
   return ended ? Date.parse(ended) : 0
+}
+
+/** "3 hours ago" within a day, then the day. */
+function lastUsedLabel(time: number, now: number, date: ReturnType<typeof useTimeFormat>["date"]): string {
+  const iso = new Date(time).toISOString()
+  return now - time < day ? formatRelative(iso, now) : date(iso, "day")
 }
 
 /** Google Photos-style groups: Today, Yesterday, earlier this week, earlier this month, then months. */
@@ -120,8 +127,8 @@ export function TerminalList({ machine: tabMachine }: { machine?: Machine }) {
   const shown = (query.data?.items ?? []).map((session) => ({ session, time: lastUsed(session, now) }))
   const told = useTerminalDetails(query.data?.items ?? [], ws)
 
-  // Open terminals are current: live ones first, then those whose machine isn't reporting them (shown
-  // as last reported). Closed ones group by when they were used.
+  // Open terminals are current: live ones first (the server lists those somebody is in before the rest), then those
+  // whose machine isn't reporting them (shown as last reported). Closed ones group by when they were used.
   const groups: { key: string; label?: string; rows: typeof shown }[] = []
   if (view === "open") {
     const live = shown.filter(({ session }) => session.state !== "unavailable")
@@ -147,16 +154,29 @@ export function TerminalList({ machine: tabMachine }: { machine?: Machine }) {
   // room otherwise. The first page is read on the server (terminals/page.tsx); before any data (the static shell) the
   // last visit's answer decides.
   const running = view === "open" && shown.some(({ session }) => session.state === "running")
-  const lastQuiet = useLastCount(
-    `terminals-quiet:${workspaceId}:${scope ?? ""}`,
-    query.data && view === "open" ? Number(!running) : undefined,
+  const quietKey = "terminals-quiet:{workspace}:{machine}"
+  useLastCount(quietKey, query.data && view === "open" ? Number(!running) : undefined)
+
+  // What the rows say depends on the machines' own answers: the placeholders say as much as the rows did the last time.
+  const some = (has: (row: (typeof shown)[number]) => boolean) => query.data && Number(shown.some(has))
+  const named = useCount(
+    `${view}-named`,
+    some(({ session }) => terminalLabel(session, told[session.id]) !== session.name),
+    1,
+  )
+  const answered = useCount(
+    `${view}-answered`,
+    some(({ session }) => Boolean(told[session.id]?.folder)),
+    1,
+  )
+  // Closed ones: how many rows each group had, as the digits of one number (a page has at most 50; the first eight groups).
+  const sizes = useLastCount(
+    `${remembered}:groups`,
+    query.data && view === "closed" && now > 0
+      ? groups.slice(0, 8).reduce((sum, group) => sum * 51 + group.rows.length, 0)
+      : undefined,
   )
 
-  // Whether there were no terminals last time: then the page loads as its empty state, not as a table.
-  const lastEmpty = useLastCount(
-    `terminals-empty:${workspaceId}:${scope ?? ""}`,
-    everything === undefined ? undefined : Number(everything === 0),
-  )
   // Recordings are the team's, across machines: only on the Terminals page, where the machine page has its own tab.
   const views = [
     { id: "open" as const, title: "Open", count: counted(openTotal) },
@@ -185,8 +205,6 @@ export function TerminalList({ machine: tabMachine }: { machine?: Machine }) {
       </Empty>
     </section>
   )
-  if (view !== "recordings" && !q && (everything === undefined ? lastEmpty === 1 : everything === 0)) return empty
-
   if (view === "recordings")
     return (
       <section className="flex flex-col gap-6">
@@ -203,6 +221,7 @@ export function TerminalList({ machine: tabMachine }: { machine?: Machine }) {
     {
       header: "Terminal",
       bar: "w-48",
+      second: named ? "w-32" : undefined,
       cell: ({ session }) => (
         <TerminalName session={session} details={told[session.id]} machines={machines} now={now} />
       ),
@@ -218,7 +237,7 @@ export function TerminalList({ machine: tabMachine }: { machine?: Machine }) {
       header: "Running",
       className: "hidden w-[18%] xl:table-cell",
       bar: "w-16",
-      empty: offline,
+      empty: offline || !answered,
       // Unknown stays blank: what an unreachable terminal runs isn't known while its machine is away.
       cell: ({ session }) => {
         const details = told[session.id]
@@ -233,7 +252,7 @@ export function TerminalList({ machine: tabMachine }: { machine?: Machine }) {
       header: "Folder",
       className: "hidden w-[20%] lg:table-cell",
       bar: "w-28",
-      empty: offline,
+      empty: offline || !answered,
       cell: ({ session }) =>
         isAsking(session, told[session.id]) ? (
           <Skeleton className="h-2.5 w-28" />
@@ -241,12 +260,23 @@ export function TerminalList({ machine: tabMachine }: { machine?: Machine }) {
           !isAway(session) && <span className="block truncate font-mono text-code">{told[session.id]?.folder}</span>
         ),
     },
+    {
+      header: "Started",
+      className: "hidden w-36 xl:table-cell",
+      bar: "w-28",
+      cell: ({ session }) => session.created_at && <Time iso={session.created_at} relative />,
+    },
+    view === "closed" && {
+      header: "State",
+      className: "hidden w-36 sm:table-cell",
+      bar: "w-20",
+      cell: ({ session }) => <ClosedState session={session} />,
+    },
     view === "closed" && {
       header: "Ended",
-      className: "hidden w-52 sm:table-cell",
-      cellClassName: "whitespace-nowrap",
-      bar: "w-24",
-      cell: ({ session, time }) => <Ended session={session} time={time} now={now} />,
+      className: "hidden w-32 sm:table-cell",
+      bar: "w-20",
+      cell: ({ time }) => (time && now > 0 ? lastUsedLabel(time, now, date) : ""),
     },
   ]
   const rowsOf = {
@@ -257,6 +287,8 @@ export function TerminalList({ machine: tabMachine }: { machine?: Machine }) {
       <TerminalMenu session={session} details={told[session.id]} row={draw} />
     ),
   }
+  const lastGroups: number[] = []
+  for (let rest = sizes ?? 0; rest > 0; rest = Math.floor(rest / 51)) lastGroups.unshift(rest % 51)
   const loading = (quiet: boolean) => {
     const running = view === "open" && !quiet
     const rows = (count: number, list: string, offline = false) => (
@@ -271,7 +303,21 @@ export function TerminalList({ machine: tabMachine }: { machine?: Machine }) {
     return (
       <ListTable>
         <Head columns={columnsOf(running)} menu />
-        {rows(lastRows ?? Math.min((view === "open" ? openTotal : closedTotal) ?? 5, terminalPageSize), view)}
+        {view === "closed" &&
+          lastGroups.map((size, group) => (
+            <Fragment key={group}>
+              <tbody>
+                <tr>
+                  <SpanShown scope={Boolean(scope)} running={false} ended>
+                    <GroupLabel />
+                  </SpanShown>
+                </tr>
+              </tbody>
+              {rows(size, view)}
+            </Fragment>
+          ))}
+        {!(view === "closed" && lastGroups.length > 0) &&
+          rows(lastRows ?? Math.min((view === "open" ? openTotal : closedTotal) ?? 5, terminalPageSize), view)}
         {view === "open" && (
           <>
             {/* Shown only over rows. */}
@@ -300,12 +346,12 @@ export function TerminalList({ machine: tabMachine }: { machine?: Machine }) {
         </ListToolbar>
         <div>
           {query.isPending &&
-            (view === "open" && lastQuiet === undefined ? (
-              <RememberedEmpty name="terminals-quiet" empty={loading(true)}>
+            (view === "open" ? (
+              <ListOrEmpty name={quietKey} isEmpty={undefined} empty={loading(true)}>
                 {loading(false)}
-              </RememberedEmpty>
+              </ListOrEmpty>
             ) : (
-              loading(lastQuiet === 1)
+              loading(false)
             ))}
           {query.data && (
             <ListTable>
@@ -337,12 +383,13 @@ export function TerminalList({ machine: tabMachine }: { machine?: Machine }) {
       </div>
     </section>
   )
-  return everything === undefined && lastEmpty === undefined && query.isPending && !q ? (
-    <RememberedEmpty name="terminals-empty" empty={empty}>
+  return (
+    <ListOrEmpty
+      isEmpty={q || query.isError ? false : everything === undefined ? undefined : everything === 0}
+      empty={empty}
+    >
       {list}
-    </RememberedEmpty>
-  ) : (
-    list
+    </ListOrEmpty>
   )
 }
 
@@ -358,7 +405,8 @@ type Machines = ReturnType<typeof useMachines>
 
 /**
  * The dot behind an open terminal's name. Green: a tab or a `pb` client is in it; grey: it runs with nobody in it, or its
- * machine is offline; amber: the machine is online but doesn’t answer for it. Nothing until the machine says.
+ * machine is offline; amber: the machine is online but doesn’t answer for it. Until the machine says, the server's
+ * in-use value stands.
  */
 function TerminalDot({
   session,
@@ -373,12 +421,12 @@ function TerminalDot({
 }) {
   const { date } = useTimeFormat()
   const dot = (label: string, color: { online: boolean; warn?: boolean }, more?: React.ReactNode) => (
-    <HoverTip label={label} content={<StatusDot {...color} letters="mixed" />}>
+    <HoverTip label={label} content={<StatusDot {...color} />}>
       {label}
       {more}
     </HoverTip>
   )
-  if (details?.participants?.length) return dot("In use", { online: true })
+  if (details?.participants ? details.participants.length : session.in_use) return dot("In use", { online: true })
   if (session.state === "unavailable") {
     if (session.target.status !== "offline") return dot("Machine not answering", { online: false, warn: true })
     const seen = machines.data?.find((machine) => machine.id === session.target.machine_id)?.last_seen_at
@@ -391,35 +439,44 @@ function TerminalDot({
       </span>,
     )
   }
-  if (details === undefined) return null
   return dot(details?.participants ? "Idle" : "Running", { online: false })
 }
 
-/** A group's name above its rows, like a table section header; the count is a placeholder while loading. */
-function GroupLabel({ label, count }: { label: string; count?: number }) {
+/** A group's name above its rows, like a table section header; placeholders while loading. */
+function GroupLabel({ label, count }: { label?: string; count?: number }) {
   return (
-    <span className="flex items-center gap-1.5 text-xs text-muted-foreground">
-      {label}
+    <span className="flex h-[1lh] items-center gap-1.5 text-xs text-muted-foreground">
+      {label ?? <Skeleton className="h-2.5 w-24" />}
       {count === undefined ? <Skeleton className="h-2.5 w-3" /> : <span className="tabular-nums">· {count}</span>}
     </span>
   )
 }
 
-/** Why a closed terminal ended (`closed_reason`, absent on terminals closed before the server kept it). */
-function closedReason(session: TerminalSession): string | undefined {
+/**
+ * Why a closed terminal ended (`closed_reason`, absent on terminals closed before the server kept it): a word for the
+ * list, and the whole of it on hover.
+ */
+function closedReason(session: TerminalSession): [word: string, whole: string] | undefined {
   switch (session.closed_reason) {
     case "user_closed":
       // Anyone who may manage it can close it; only the owner's own close is certainly "you".
-      return session.role === "owner" ? "Closed by you" : "Closed"
+      return session.role === "owner" ? ["Closed by you", "Closed by you"] : ["Closed", "Closed"]
     case "host_closed":
-      return "Ended on the machine"
+      return ["Ended", "Ended on the machine"]
     case "exited":
-      return "Program exited"
+      return ["Exited", "Program exited"]
     case "host_gone":
-      return "Gone from the machine"
+      return ["Lost", "Gone from the machine"]
     case "unreachable_timeout":
-      return "Machine unreachable for 30 days"
+      return ["Timed out", "Machine unreachable for 30 days"]
   }
+}
+
+function ClosedState({ session }: { session: TerminalSession }) {
+  const reason = closedReason(session)
+  if (!reason) return null
+  const [word, whole] = reason
+  return <span title={whole}>{word}</span>
 }
 
 /** Open, but its machine isn't reporting it: nothing to attach to until the machine is back. */
@@ -430,24 +487,6 @@ type Details = TerminalDetails | null | undefined
 
 const isAsking = (session: TerminalSession, details: Details) =>
   terminalCanAttach(session) && !isAway(session) && details === undefined
-
-/** Why and when a closed terminal ended. */
-function Ended({ session, time: used, now }: { session: TerminalSession; time: number; now: number }) {
-  const time = useTimeFormat()
-  const lastUsedLabel =
-    used && now > 0
-      ? now - used < day
-        ? formatRelative(new Date(used).toISOString(), now)
-        : time.date(new Date(used).toISOString(), "day")
-      : ""
-  const reason = closedReason(session)
-  if (!reason) return lastUsedLabel
-  return (
-    <span className="block truncate" title={`${reason} · ${lastUsedLabel}`}>
-      {reason} · {lastUsedLabel}
-    </span>
-  )
-}
 
 function TerminalName({
   session,
@@ -462,23 +501,34 @@ function TerminalName({
 }) {
   const open = terminalCanAttach(session)
   const name = terminalLabel(session, details)
+  const ownName = name !== session.name ? session.name : undefined
+  // The made-up name under the shell's title, small and muted, as the app's list shows it: inline it widened the
+  // name column until other columns had no room. The second line is always there (blank without a made-up name),
+  // so every row keeps the same height.
+  const label = (muted?: boolean) => (
+    <>
+      <span className={cn("truncate-x min-w-0 font-medium trim-cap", muted && "text-muted-foreground")}>{name}</span>
+      <span className="truncate text-xs font-normal text-muted-foreground">{ownName ?? "\u00a0"}</span>
+    </>
+  )
   return (
     <div className="flex min-w-0 items-center gap-2">
-      {open && !isAway(session) ? (
-        // Terminals open in their own tab, like a meeting from a calendar.
-        <a
-          href={hrefOf(session)}
-          target="_blank"
-          rel="noopener"
-          className="truncate-x min-w-0 font-medium trim-cap after:absolute after:inset-0"
-        >
-          {name}
-        </a>
-      ) : (
-        // A closed terminal's shell is gone, and an unreachable one can't be opened until its machine is back.
-        <span className="truncate-x min-w-0 font-medium text-muted-foreground">{name}</span>
-      )}
-      {open && <TerminalDot session={session} details={details} now={now} machines={machines} />}
+      <WithDot capitals dot={open && <TerminalDot session={session} details={details} now={now} machines={machines} />}>
+        {open && !isAway(session) ? (
+          // Terminals open in their own tab, like a meeting from a calendar.
+          <a
+            href={hrefOf(session)}
+            target="_blank"
+            rel="noopener"
+            className="flex min-w-0 flex-col after:absolute after:inset-0"
+          >
+            {label()}
+          </a>
+        ) : (
+          // A closed terminal's shell is gone, and an unreachable one can't be opened until its machine is back.
+          <span className="flex min-w-0 flex-col">{label(true)}</span>
+        )}
+      </WithDot>
       {/* Someone else's terminal; your own need no label. */}
       {session.role !== "owner" && (
         <Badge variant="outline" className="font-normal text-muted-foreground trim-cap">
@@ -568,7 +618,7 @@ function TerminalMenu({
 
 /**
  * A group heading's cell, spanning just the columns shown at each width (Terminal and the "…" on a
- * phone, then Status, Machine, Folder and Running as they appear). One cell spanning every column,
+ * phone, then Status, Machine, Folder, Running and Started as they appear). One cell spanning every column,
  * hidden ones included, gave the table phantom columns that squeezed the names to "smok…" on a phone.
  */
 function SpanShown({
@@ -582,14 +632,14 @@ function SpanShown({
   ended: boolean
   children: React.ReactNode
 }) {
-  const sm = ended ? 3 : 2
+  const sm = ended ? 4 : 2
   const md = sm + (scope ? 0 : 1)
   const spans: [string, number][] = [
     ["sm:hidden", 2],
     ["hidden sm:table-cell md:hidden", sm],
     ["hidden md:table-cell lg:hidden", md],
     ["hidden lg:table-cell xl:hidden", md + 1],
-    ["hidden xl:table-cell", md + 1 + (running ? 1 : 0)],
+    ["hidden xl:table-cell", md + 2 + (running ? 1 : 0)],
   ]
   return spans.map(([display, span]) => (
     <th key={display} colSpan={span} className={cn("px-3 pt-4 pb-2 text-left text-xs font-normal", display)}>

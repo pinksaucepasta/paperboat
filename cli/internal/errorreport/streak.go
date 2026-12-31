@@ -3,7 +3,6 @@ package errorreport
 import (
 	"context"
 	"maps"
-	"path/filepath"
 	"runtime"
 	"time"
 
@@ -74,7 +73,7 @@ func serverAnswer(f Fault) bool { return f.HTTPStatus == 429 || f.HTTPStatus >= 
 func (r *Reporter) captureRecovery(ctx context.Context, f Fault) {
 	f.Outcome, f.Severity = "success", "info"
 	if pc, file, line, ok := runtime.Caller(2); ok {
-		f.SourceFile, f.SourceLine = filepath.Base(file), line
+		f.SourceFile, f.SourceLine = reporting.SafeSourceFile(file), line
 		if function := runtime.FuncForPC(pc); function != nil {
 			f.SourceFunction = reporting.SafeSourceFunction(function.Name())
 		}

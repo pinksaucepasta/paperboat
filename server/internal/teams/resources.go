@@ -57,19 +57,20 @@ func (s *Service) Attach(ctx context.Context, account, team string, r AttachRequ
 		if !Allowed(m.Role, PermissionSettingsManage) {
 			return ErrForbidden
 		}
-		query := `SELECT t.account_id FROM tunnels t WHERE t.id=$1 AND (t.owner_team_id IS NULL OR t.owner_team_id=$2) AND t.deleted_at IS NULL AND ` + endpoints.UnlapsedTunnel + ` FOR UPDATE`
+		query := `SELECT t.account_id,EXISTS(SELECT 1 FROM user_machines m WHERE m.id=t.created_by_host_id AND m.owner_team_id=$2 AND t.owner_team_id=$2) FROM tunnels t WHERE t.id=$1 AND (t.owner_team_id IS NULL OR t.owner_team_id=$2) AND t.deleted_at IS NULL AND ` + endpoints.UnlapsedTunnel + ` FOR UPDATE`
 		if r.ResourceKind == "lazy_policy" {
-			query = `SELECT account_id FROM lazy_access_policies WHERE id=$1 AND $2::text IS NOT NULL AND deleted_at IS NULL AND expires_at>now() FOR UPDATE`
+			query = `SELECT account_id,EXISTS(SELECT 1 FROM user_machines m WHERE m.id=machine_id AND m.owner_team_id=$2) FROM lazy_access_policies WHERE id=$1 AND $2::text IS NOT NULL AND deleted_at IS NULL AND expires_at>now() FOR UPDATE`
 		}
 		var owner string
-		err := tx.QueryRow(ctx, query, r.ResourceID, team).Scan(&owner)
+		var teamMachine bool // what runs on the team's machine is the team's, whoever made it
+		err := tx.QueryRow(ctx, query, r.ResourceID, team).Scan(&owner, &teamMachine)
 		if err == pgx.ErrNoRows {
 			return ErrNotFound
 		}
 		if err != nil {
 			return err
 		}
-		if owner != account {
+		if owner != account && !teamMachine {
 			return ErrForbidden
 		}
 		var exists bool

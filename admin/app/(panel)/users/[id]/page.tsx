@@ -24,6 +24,7 @@ import { Time } from "@/components/time"
 import { Button } from "@/components/button"
 import { operatorAction, useApiQuery, useCan, useFeature, type Data, type Schemas } from "@/lib/api"
 import { planName } from "@/lib/customers"
+import { useCount } from "@/lib/last-count"
 import { useTab } from "@/lib/url-state"
 
 type User = Schemas["OperatorAccountRecord"]
@@ -58,6 +59,7 @@ export default function UserPage() {
   const [tab, setTab] = useTab(shown)
   const [dialog, setDialog] = useState<Dialog>()
   const u = user.data
+  const active = useCount("active", u && Number(u.status === "active"), 1) === 1
   const title = u && (u.display_name || u.primary_email || "Deleted user")
   const control = { open: true, onOpenChange: () => setDialog(undefined) }
   const name = title ?? ""
@@ -86,41 +88,37 @@ export default function UserPage() {
                 : []
             }
           >
-            {sells && admin && billing && u?.status === "active" && (
-              <Button size="lg" onClick={() => setDialog("give")}>
+            {sells && admin && billing && active && (
+              <Button size="lg" disabled={!u} onClick={() => setDialog("give")}>
                 Give plan or allowance
               </Button>
             )}
-            {u && (
-              <ActionMenu
-                label="More"
-                actions={[
-                  ...(own && admin && u.status === "active" && !u.email_verified
-                    ? [
-                        {
-                          key: "confirm",
-                          label: "Confirm email",
-                          dialog: (c: DialogControl) => <ConfirmEmail {...c} id={id} email={u.primary_email} />,
-                        },
-                      ]
-                    : []),
-                  copyAction("email", u.primary_email),
-                  copyAction("user ID", id),
-                ]}
-              />
-            )}
-          </RecordHeader>
-          {u && (
-            <CustomerAttention
-              scope="personal"
-              id={id}
-              customer={u}
-              banned={u.status === "suspended"}
-              entitlements={entitlements.data}
-              unban={() => setDialog("unban")}
-              give={() => setDialog("give")}
+            <ActionMenu
+              label="More"
+              actions={[
+                ...(u && own && admin && u.status === "active" && !u.email_verified
+                  ? [
+                      {
+                        key: "confirm",
+                        label: "Confirm email",
+                        dialog: (c: DialogControl) => <ConfirmEmail {...c} id={id} email={u.primary_email} />,
+                      },
+                    ]
+                  : []),
+                ...(u ? [copyAction("email", u.primary_email)] : []),
+                copyAction("user ID", id),
+              ]}
             />
-          )}
+          </RecordHeader>
+          <CustomerAttention
+            scope="personal"
+            id={id}
+            customer={u}
+            banned={u?.status === "suspended"}
+            entitlements={entitlements.data ?? (entitlements.isLoading || !u ? undefined : null)}
+            unban={() => setDialog("unban")}
+            give={() => setDialog("give")}
+          />
           <Tabbed
             label="User"
             value={tab}
@@ -136,20 +134,22 @@ export default function UserPage() {
                     <Allowances entitlements={entitlements.data} plan={u?.billing && { billing: u.billing, name }} />
                   </>
                 )}
-                {u && u.teams.length > 0 && <Teams teams={u.teams} />}
-                {admin && u && u.status !== "deleted" && (
+                <Teams teams={u?.teams} />
+                {admin && u?.status !== "deleted" && (
                   <DangerZone>
                     <DangerRow
                       title="Sign out everywhere"
                       description="Every browser, app and pb is signed out. They can sign in again."
                       action="Sign out"
+                      disabled={!u}
                       onAction={() => setDialog("sign-out")}
                     />
-                    {own && u.status === "active" && (
+                    {own && active && (
                       <DangerRow
                         title="New password"
                         description="Makes a link with which they choose another one."
                         action="Make a reset link"
+                        disabled={!u}
                         onAction={() => setDialog("reset")}
                       />
                     )}
@@ -157,12 +157,18 @@ export default function UserPage() {
                       title="Replace SSH keys"
                       description="Their machines get new keys within minutes. Open SSH sessions stay."
                       action="Replace keys"
+                      disabled={!u}
                       onAction={() => setDialog("keys")}
                     />
-                    {u.status === "active" && (
+                    {active && (
                       <DangerRow
                         title="Ban"
-                        description="They can’t sign in, and everything of theirs stops. Their data is kept."
+                        description={
+                          u?.operator
+                            ? "They can open this panel. Shut them out under Settings, Operators first."
+                            : "They can’t sign in, and everything of theirs stops. Their data is kept."
+                        }
+                        disabled={!u || u.operator}
                         action="Ban"
                         onAction={() => setDialog("ban")}
                       />
@@ -174,7 +180,7 @@ export default function UserPage() {
             {tab === "machines" && <MachinesList filters={{ account: id }} owned />}
             {tab === "tunnels" && <TunnelsList filters={{ account: id }} />}
             {tab === "servers" && <OwnServers scope="personal" id={id} />}
-            {tab === "sign-ins" && u && <SignIns id={id} name={name} version={u.version} />}
+            {tab === "sign-ins" && <SignIns id={id} name={name} version={u?.version} />}
             {tab === "errors" && <ErrorsList account={id} />}
             {tab === "history" && <AuditList filters={{ about: id }} />}
           </Tabbed>
@@ -203,6 +209,7 @@ export default function UserPage() {
               destructive
               reason
               submitLabel="Sign out everywhere"
+              pendingLabel="Signing out everywhere…"
               run={(h) =>
                 operatorAction("POST", `/v1/admin/accounts/${encodeURIComponent(id)}/sessions/revoke`, h, {
                   revision: u.version,
@@ -220,6 +227,7 @@ export default function UserPage() {
               destructive
               reason
               submitLabel="Replace keys"
+              pendingLabel="Replacing keys…"
               run={(h) =>
                 operatorAction("POST", `/v1/admin/managed-ssh/accounts/${encodeURIComponent(id)}/rotate-user-ca`, h)
               }
@@ -231,15 +239,18 @@ export default function UserPage() {
   )
 }
 
-function Teams({ teams }: { teams: User["teams"] }) {
+function Teams({ teams }: { teams?: User["teams"] }) {
+  const count = useCount("teams", teams?.length)
+  if (count === 0) return null
   return (
     <Panel title="Teams">
       <Table
         items={teams}
+        placeholders={count}
         rowKey={(t) => t.id}
         empty=""
         columns={[
-          { header: "Team", cell: (t) => <Name href={teamHref(t.id)} title={t.name || "Unnamed team"} /> },
+          { header: "Team", cell: (t) => <Name href={teamHref(t.id)} title={t.name || t.id} /> },
           {
             header: "Role",
             className: "w-36",

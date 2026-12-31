@@ -1,25 +1,27 @@
 "use client"
 
-import { useQuery } from "@tanstack/react-query"
+import { useMutation, useQuery } from "@tanstack/react-query"
 import dynamic from "next/dynamic"
 import { useRouter, useSearchParams } from "next/navigation"
 import { useEffect, useState } from "react"
 import { Button } from "@/components/button"
-import { ErrorReference } from "@/components/error-reference"
+import { ErrorBlock } from "@/components/error-block"
+import { Failed } from "@/components/error-reference"
 import { TextField } from "@/components/fields"
+import { LoadError } from "@/components/load-error"
 import { NewPassword } from "@/components/new-password"
-import { ApiError, api, post, type Data, type MfaState, type Operator } from "@/lib/api"
+import { ProviderButtons } from "@/components/provider-buttons"
+import { SignInCard, SignInSkeleton } from "@/components/sign-in-card"
+import { BackToSignIn, ForgotPassword, PasswordForm } from "@/components/sign-in-form"
+import { api, ApiError, post, type Data, type MfaState, type Operator } from "@/lib/api"
 import { orReload } from "@/lib/load-later"
 import { providerPage } from "@/lib/provider-page"
-import { Logo } from "@/components/logo"
-import { ProviderButtons } from "@/components/provider-buttons"
+import { publicConfig } from "@/lib/runtime-config"
 
 // The second factor's parts (code boxes, QR code, recovery codes) load when its step is reached, not with the page.
-const CodeField = dynamic(orReload(() => import("@/components/code-field").then((m) => m.CodeField)))
-const AuthenticatorCode = dynamic(
-  orReload(() => import("@/components/authenticator-code").then((m) => m.AuthenticatorCode)),
-)
-const OneTimeSecret = dynamic(orReload(() => import("@/components/one-time-secret").then((m) => m.OneTimeSecret)))
+const secondFactor = () => import("@/components/second-factor")
+const SecondFactorForm = dynamic(orReload(() => secondFactor().then((m) => m.SecondFactorForm)))
+const SecondFactorSetup = dynamic(orReload(() => secondFactor().then((m) => m.SecondFactorSetup)))
 
 /** Only an in-panel absolute path may follow sign-in, never another origin. */
 function safeReturn(value: string | null): string {
@@ -32,11 +34,20 @@ function safeReturn(value: string | null): string {
     : "/"
 }
 
-type Step = "email" | "password" | "setup_password" | "invited" | "verify" | "enroll" | "codes"
-type Enrollment = { secret: string; otpauth_uri: string }
+type View = "sign_in" | "forgot" | "invited" | "verify" | "enroll"
+type Session = { mfa: MfaState }
+type Invitation = { token: string; email: string }
 
-/** What an invitation link carries after its #, which browsers send to no server (components/settings/operators.tsx). */
-function invitation() {
+const titles: Record<View, string> = {
+  sign_in: "Sign in",
+  forgot: "Forgot password",
+  invited: "Welcome",
+  verify: "Second factor",
+  enroll: "Set up a second factor",
+}
+
+/** What the link of an invited operator, or of the very first one, carries after its #, which browsers send to no server. */
+function invitation(): Invitation | undefined {
   const params = new URLSearchParams(window.location.hash.slice(1))
   const token = params.get("invite")
   const email = params.get("email")
@@ -44,22 +55,16 @@ function invitation() {
 }
 
 /**
- * Operator sign-in: email, password (chosen first by an invited operator, and by the very first one with the server's setup
- * token), then the second factor: a code from the authenticator, or on the first sign-in its set-up and the recovery codes.
+ * Operator sign-in, with the steps of the console: email and password, then the authenticator. Every operator needs one, so
+ * the first sign-in sets it up. An invited operator, and the very first one, choose the password first.
  */
 export function LoginForm() {
   const router = useRouter()
   const returnTo = safeReturn(useSearchParams().get("return_to"))
-  const [step, setStep] = useState<Step>("email")
+  const [view, setView] = useState<View>("sign_in")
   const [email, setEmail] = useState("")
-  const [name, setName] = useState("")
-  const [password, setPassword] = useState("")
-  const [code, setCode] = useState("")
-  const [token, setToken] = useState("")
-  const [enrollment, setEnrollment] = useState<Enrollment>()
-  const [recovery, setRecovery] = useState<string[]>([])
-  const [busy, setBusy] = useState(false)
-  const [error, setError] = useState<ApiError | Error>()
+  const [invited, setInvited] = useState<Invitation>()
+  const [unanswered, setUnanswered] = useState<Error>()
 
   // An invitation comes first; else a reload mid-sign-in keeps its session and resumes at the step it still needs.
   useEffect(() => {
@@ -68,200 +73,175 @@ export function LoginForm() {
   }, [])
 
   async function arrive() {
-    const invited = invitation()
-    const me = invited ? undefined : await api<Operator>("/v1/operator/me").catch(() => undefined)
-    if (invited) {
+    const link = invitation()
+    if (link) {
       // The link works once and is a secret: it leaves the address bar and the history.
       window.history.replaceState(null, "", window.location.pathname)
-      setEmail(invited.email)
-      setToken(invited.token)
-      setStep("invited")
-    } else if (me?.mfa === "verified") router.replace(returnTo)
-    else if (me) {
-      setEmail(me.email)
-      await startMfa(me.mfa)
+      setInvited(link)
+      return setView("invited")
     }
-  }
-
-  async function startMfa(state: MfaState) {
-    if (state === "verify") return setStep("verify")
-    setEnrollment(await post<Enrollment>("/v1/operator/mfa/enroll"))
-    setStep("enroll")
-  }
-
-  const choosing = step === "setup_password" || step === "invited"
-  async function submit(event: React.FormEvent) {
-    event.preventDefault()
-    setBusy(true)
-    setError(undefined)
     try {
-      if (step === "email") {
-        const answer = await post<{ next: "password" | "setup_password" }>("/v1/operator/email", { email })
-        setStep(answer.next)
-      } else if (step === "password" || choosing) {
-        const session = await post<{ mfa: MfaState }>(
-          step === "password" ? "/v1/operator/login" : "/v1/operator/setup",
-          choosing ? { email, token: token.trim(), password, name } : { email, password },
-        )
-        setPassword("")
-        setToken("")
-        await startMfa(session.mfa)
-      } else if (step === "verify") {
-        await post("/v1/operator/mfa/verify", { code })
-        router.replace(returnTo)
-      } else if (step === "enroll") {
-        const done = await post<{ recovery_codes: string[] }>("/v1/operator/mfa/enroll/confirm", { code })
-        setRecovery(done.recovery_codes)
-        setStep("codes")
-      }
-      setCode("")
-    } catch (e) {
-      setError(e as Error)
-    } finally {
-      setBusy(false)
+      accept(await api<Operator>("/v1/operator/me"))
+      setUnanswered(undefined)
+    } catch (error) {
+      // Only a 401 says that nobody is signed in; anything else says that signing in would fail too.
+      setUnanswered(error instanceof ApiError && error.status === 401 ? undefined : (error as Error))
     }
   }
 
-  const credentials = step === "email" || step === "password" || choosing
+  function accept({ mfa }: Session) {
+    if (mfa === "verified") router.replace(returnTo)
+    else setView(mfa)
+  }
+
+  async function startAgain() {
+    await post("/v1/operator/logout")
+    window.location.reload()
+  }
+
   return (
-    <form onSubmit={submit} className="flex w-full max-w-sm flex-col gap-4" data-login-step={step}>
-      <div className="flex flex-col gap-6">
-        <div className="flex items-center gap-3">
-          <Logo className="h-[18px]" />
-          <span className="font-heading text-[18px] leading-none font-semibold tracking-[-0.025em]">paperboat</span>
-        </div>
-        <h1 className="font-heading text-2xl font-semibold tracking-tight">
-          {step === "invited" ? "Welcome" : "Admin sign-in"}
-        </h1>
-      </div>
-      {credentials && (
-        <TextField
-          id="email"
-          label="Email"
-          type="email"
-          autoComplete="username"
-          required
-          value={email}
-          disabled={step !== "email" || busy}
-          onChange={setEmail}
+    <SignInCard admin title={titles[view]}>
+      {view === "invited" && invited ? (
+        <InvitedForm
+          invitation={invited}
+          onDone={accept}
+          back={() => {
+            setEmail(invited.email)
+            setView("sign_in")
+            void arrive()
+          }}
+        />
+      ) : view === "verify" ? (
+        <SecondFactorForm
+          verify={(code) => post("/v1/operator/mfa/verify", { code })}
+          onVerified={() => router.replace(returnTo)}
+          startAgain={startAgain}
+        />
+      ) : view === "enroll" ? (
+        <SecondFactorSetup
+          start={async () => {
+            const { secret, otpauth_uri: uri } = await post<{ secret: string; otpauth_uri: string }>(
+              "/v1/operator/mfa/enroll",
+            )
+            return { secret, uri }
+          }}
+          confirm={(code) => post<{ recovery_codes: string[] }>("/v1/operator/mfa/enroll/confirm", { code })}
+          onDone={() => router.replace(returnTo)}
+          startAgain={startAgain}
+        />
+      ) : view === "sign_in" && unanswered ? (
+        <ErrorBlock what="the sign-in page" error={unanswered} retry={arrive} className="py-0" />
+      ) : (
+        <SignInForm
+          email={email}
+          setEmail={setEmail}
+          forgot={view === "forgot"}
+          setForgot={(on) => setView(on ? "forgot" : "sign_in")}
+          onSignedIn={accept}
         />
       )}
-      {step === "setup_password" && (
-        <TextField
-          id="token"
-          label="Setup token"
-          autoComplete="off"
-          required
-          autoFocus
-          value={token}
-          onChange={setToken}
-          hint={
-            <>
-              You are the first here. Run <code className="font-mono">paperboat-server admin operator-setup-token</code>{" "}
-              on the server to see it.
-            </>
-          }
-        />
-      )}
-      {choosing && (
-        <>
-          <TextField
-            id="name"
-            label="Your name"
-            autoComplete="name"
-            required
-            maxLength={80}
-            autoFocus={step === "invited"}
-            value={name}
-            onChange={setName}
-            hint="Your colleagues see it."
-          />
-          <NewPassword id="password" label="Choose a password" value={password} onChange={setPassword} />
-        </>
-      )}
-      {step === "password" && (
-        <TextField
-          id="password"
-          label="Password"
-          type="password"
-          autoComplete="current-password"
-          required
-          autoFocus
-          value={password}
-          onChange={setPassword}
-        />
-      )}
-      {step === "enroll" && enrollment && (
-        <div className="flex flex-col gap-3">
-          <p className="text-sm text-balance text-muted-foreground">
-            Scan this with an authenticator app, or type the key.
-          </p>
-          <AuthenticatorCode secret={enrollment.secret} uri={enrollment.otpauth_uri} />
-        </div>
-      )}
-      {(step === "verify" || step === "enroll") && (
-        <CodeField recovery={step === "verify"} autoFocus value={code} onChange={setCode} error={error} />
-      )}
-      {step === "codes" && (
-        <div className="flex flex-col gap-2" data-recovery-codes>
-          <p className="text-sm text-muted-foreground">
-            Save these recovery codes. Each opens the panel once when your authenticator is lost.
-          </p>
-          <OneTimeSecret
-            secrets={[
-              {
-                value: recovery.join("\n"),
-                copyLabel: "Copy the recovery codes",
-                file: "paperboat-admin-recovery-codes.txt",
-              },
-            ]}
-            action="Open the panel"
-            onDone={() => router.replace(returnTo)}
-          />
-        </div>
-      )}
-      {error && (
-        <div role="alert" className="flex flex-col gap-1 text-sm text-destructive" data-login-error>
-          <span>
-            {error instanceof ApiError && error.status === 401 && credentials
-              ? "Sign-in failed. Check the email and password."
-              : error instanceof ApiError && error.code === "invalid_request" && step === "invited"
-                ? "This link no longer works. Ask for a new one."
-                : error.message}
-          </span>
-          <ErrorReference error={error} />
-        </div>
-      )}
-      {step !== "codes" && (
-        <Button type="submit" size="lg" disabled={busy}>
-          {step === "email"
-            ? "Continue"
-            : choosing
-              ? "Set password and continue"
-              : step === "password"
-                ? "Continue"
-                : step === "enroll"
-                  ? "Confirm and finish"
-                  : "Sign in"}
-        </Button>
-      )}
-      {(step === "email" || step === "password") && <Providers />}
-    </form>
+    </SignInCard>
   )
 }
 
-/** The sign-in providers an admin connected. A server without any shows nothing. */
-function Providers() {
+/** Email and password; on a self-hosted server also its sign-in providers and the way to a new password. */
+function SignInForm({
+  email,
+  setEmail,
+  forgot,
+  setForgot,
+  onSignedIn,
+}: {
+  email: string
+  setEmail: (email: string) => void
+  forgot: boolean
+  setForgot: (on: boolean) => void
+  onSignedIn: (session: Session) => void
+}) {
+  const own = Boolean(publicConfig().selfHosted)
   const options = useQuery({
     queryKey: ["sign-in-options"],
     queryFn: () => api<Data<"/v1/auth/options">>("/v1/auth/options"),
-    retry: false,
+    enabled: own,
   })
-  const start = async (id: string) => {
-    const { url } = await post<{ url: string }>(`/v1/auth/providers/${encodeURIComponent(id)}/start`, {
-      purpose: "admin_panel",
-    })
-    window.location.assign(providerPage(url))
-  }
-  return <ProviderButtons providers={options.data?.providers ?? []} start={start} />
+  if (options.isError)
+    return <LoadError what="the sign-in page" error={options.error} retry={() => options.refetch()} />
+  if (own && !options.data) return <SignInSkeleton />
+  if (forgot && options.data)
+    return (
+      <ForgotPassword
+        mail={options.data.mail}
+        email={email}
+        setEmail={setEmail}
+        ask={() => post("/v1/auth/password/forgot", { email })}
+        back={() => setForgot(false)}
+      />
+    )
+  const password = options.data?.password ?? true
+  return (
+    <div className="flex flex-col gap-4">
+      {password && (
+        <PasswordForm
+          email={email}
+          setEmail={setEmail}
+          signIn={(password) => post<Session>("/v1/operator/login", { email, password })}
+          onSignedIn={onSignedIn}
+          forgot={own ? () => setForgot(true) : undefined}
+        />
+      )}
+      <ProviderButtons providers={options.data?.providers ?? []} start={startProvider} or={password} />
+    </div>
+  )
+}
+
+async function startProvider(id: string) {
+  const { url } = await post<{ url: string }>(`/v1/auth/providers/${encodeURIComponent(id)}/start`, {
+    purpose: "admin_panel",
+  })
+  window.location.assign(providerPage(url))
+}
+
+/** The name and the password of somebody who came by a link. */
+function InvitedForm({
+  invitation: { token, email },
+  onDone,
+  back,
+}: {
+  invitation: Invitation
+  onDone: (session: Session) => void
+  back: () => void
+}) {
+  const [name, setName] = useState("")
+  const [password, setPassword] = useState("")
+  const setUp = useMutation({
+    mutationFn: () => post<Session>("/v1/operator/setup", { email, token, password, name }),
+    onSuccess: onDone,
+  })
+  return (
+    <form
+      className="flex flex-col gap-4"
+      onSubmit={(event) => {
+        event.preventDefault()
+        setUp.mutate()
+      }}
+    >
+      <TextField label="Email" type="email" autoComplete="username" disabled value={email} onChange={() => {}} />
+      <TextField
+        label="Your name"
+        autoComplete="name"
+        required
+        maxLength={80}
+        autoFocus
+        value={name}
+        onChange={setName}
+        hint="Your colleagues see it."
+      />
+      <NewPassword label="Choose a password" value={password} onChange={setPassword} />
+      <Failed error={setUp.error} />
+      <Button type="submit" size="lg" disabled={setUp.isPending}>
+        {setUp.isPending ? "Setting password…" : "Set password and continue"}
+      </Button>
+      {setUp.isError && <BackToSignIn onClick={back} />}
+    </form>
+  )
 }

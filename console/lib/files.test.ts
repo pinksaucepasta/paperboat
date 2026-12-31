@@ -10,6 +10,7 @@ import {
   sharedTooLarge,
   shareNewFiles,
   storedNames,
+  teamMachineCarries,
   waitingText,
   type InboxFile,
   type InboxRequest,
@@ -79,7 +80,7 @@ test("the Inbox file is found under the name the machine gave it, not the upload
 
 test("a file missing from the Inbox or a failed upload is a sentence, and nothing is shared", async () => {
   const missing = steps({ items: [item("other", "other.txt")] })
-  await expect(shareNewFiles(input, () => undefined, missing.steps).done).rejects.toThrow(/isn't in its Inbox yet/)
+  await expect(shareNewFiles(input, () => undefined, missing.steps).done).rejects.toThrow(/isn’t in its Inbox yet/)
   expect(missing.calls.shared).toEqual([])
   const failed = steps({ uploadFails: "The browser terminal limit is reached." })
   await expect(shareNewFiles(input, () => undefined, failed.steps).done).rejects.toThrow(/browser terminal limit/)
@@ -529,4 +530,11 @@ test("a folder on a machine that is not signed in as the person is not carried b
   )
   await expect(send.done).rejects.toThrow(/Run pb login there/)
   expect(uploads).toEqual([])
+})
+
+test("a team's machine carries files for the team's computers and teammates', not for one's own", () => {
+  expect(teamMachineCarries({ owner_team_id: "team-1", owner_account: "me" }, "me")).toBe(true)
+  expect(teamMachineCarries({ owner_account: "mate" }, "me")).toBe(true)
+  expect(teamMachineCarries({ owner_account: "me" }, "me")).toBe(false)
+  expect(teamMachineCarries({}, "me")).toBe(false)
 })

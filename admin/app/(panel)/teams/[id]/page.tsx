@@ -66,7 +66,7 @@ export default function TeamPage() {
               t
                 ? [
                     <>
-                      Owned by <Owner key="o" person={t.owner} />
+                      Owned by <Owner key="o" person={t.owner} withEmail />
                     </>,
                     sells && planName(t.plan),
                     <>
@@ -77,24 +77,22 @@ export default function TeamPage() {
                 : []
             }
           >
-            {sells && admin && billing && t && !t.suspended && !t.deleted_at && (
-              <Button size="lg" onClick={() => setDialog("give")}>
+            {sells && admin && billing && !t?.suspended && !t?.deleted_at && (
+              <Button size="lg" disabled={!t} onClick={() => setDialog("give")}>
                 Give plan or allowance
               </Button>
             )}
-            {t && <ActionMenu label="More" actions={[copyAction("team ID", id)]} />}
+            <ActionMenu label="More" actions={[copyAction("team ID", id)]} />
           </RecordHeader>
-          {t && (
-            <CustomerAttention
-              scope="team"
-              id={id}
-              customer={t}
-              banned={Boolean(t.banned_at)}
-              entitlements={entitlements.data}
-              unban={() => setDialog("unban")}
-              give={() => setDialog("give")}
-            />
-          )}
+          <CustomerAttention
+            scope="team"
+            id={id}
+            customer={t}
+            banned={Boolean(t?.banned_at)}
+            entitlements={entitlements.data ?? (entitlements.isLoading || !t ? undefined : null)}
+            unban={() => setDialog("unban")}
+            give={() => setDialog("give")}
+          />
           <Tabbed
             label="Team"
             value={tab}
@@ -117,12 +115,13 @@ export default function TeamPage() {
                     />
                   </>
                 )}
-                {admin && t && !t.deleted_at && !t.banned_at && (
+                {admin && !t?.deleted_at && !t?.banned_at && (
                   <DangerZone>
                     <DangerRow
                       title="Ban"
                       description="Its members lose access and its tunnels stop. Its data is kept."
                       action="Ban"
+                      disabled={!t}
                       onAction={() => setDialog("ban")}
                     />
                   </DangerZone>

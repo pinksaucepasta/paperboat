@@ -41,35 +41,6 @@ func TestPrepareStorageMakesKeysOnce(t *testing.T) {
 	}
 }
 
-func TestOwnStorage(t *testing.T) {
-	good := map[string]string{"PAPERBOAT_STORAGE_ENDPOINT": "s3.example.test", "PAPERBOAT_STORAGE_REGION": "eu-1",
-		"PAPERBOAT_STORAGE_BUCKET": "boat", "PAPERBOAT_STORAGE_ACCESS_KEY": "abc", "PAPERBOAT_STORAGE_SECRET_KEY": "12345678"}
-	read := func(m map[string]string) (map[string]string, error) {
-		return OwnStorage(func(name string) (string, error) { return m[name], nil })
-	}
-	got, err := read(good)
-	if err != nil || got["PAPERBOAT_DIAGNOSTICS_OBJECT_ENDPOINT"] != "https://s3.example.test" || got["PAPERBOAT_DIAGNOSTICS_FORCE_PATH_STYLE"] != "false" {
-		t.Fatal(got, err)
-	}
-	if got, err := read(nil); got != nil || err != nil {
-		t.Fatal("nothing set is no storage", got, err)
-	}
-	for field, value := range map[string]string{"ENDPOINT": "http://s3.example.test", "REGION": "a b", "BUCKET": "x",
-		"PATH_STYLE": "yes", "ACCESS_KEY": "", "SECRET_KEY": "1234\n5678"} {
-		bad := map[string]string{}
-		for k, v := range good {
-			bad[k] = v
-		}
-		bad["PAPERBOAT_STORAGE_"+field] = value
-		if _, err := read(bad); err == nil || !strings.Contains(err.Error(), "PAPERBOAT_STORAGE_"+field) {
-			t.Errorf("%s=%q: %v", field, value, err)
-		}
-	}
-	if !KnownStorageSetting("PAPERBOAT_STORAGE_BUCKET") || KnownStorageSetting("PAPERBOAT_STORAGE_BUKET") {
-		t.Error("known settings")
-	}
-}
-
 // TestStorageIntegration starts Garage for deploy/test_selfhost_database.sh, which runs this as root.
 func TestStorageIntegration(t *testing.T) {
 	dir := os.Getenv("PB_IT_STORAGE")

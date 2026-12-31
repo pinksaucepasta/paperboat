@@ -5,7 +5,15 @@ import { useInfiniteQuery, useMutation, useQueryClient } from "@tanstack/react-q
 import Link from "next/link"
 import { useState } from "react"
 import { meQuery, useApiQuery, useWorkspace } from "@/lib/api"
-import { apiTokensQuery, madeBy, notOnServer, PolicyError, revokeApiToken, type APIToken } from "@/lib/policy"
+import {
+  approveApiToken,
+  apiTokensQuery,
+  madeBy,
+  notOnServer,
+  PolicyError,
+  revokeApiToken,
+  type APIToken,
+} from "@/lib/policy"
 import { queryKeys } from "@/lib/query-keys"
 import { accessSummary, permissionLines } from "@/lib/token-scope"
 import { useDebounced } from "@/hooks/use-debounced"
@@ -21,11 +29,12 @@ import {
   AlertDialogTitle,
 } from "@/components/alert-dialog"
 import { Button } from "@/components/button"
+import { ListOrEmpty } from "@/components/list-or-empty"
 import { Empty, EmptyContent, EmptyDescription, EmptyHeader, EmptyMedia, EmptyTitle } from "@/components/ui/empty"
 import { ListToolbar, useUrlFilter } from "@/components/list-toolbar"
 import { LoadError } from "@/components/load-error"
 import { LogDrawer } from "@/components/logs/log-table"
-import { ErrorMessage } from "@/components/error-reference"
+import { ErrorMessage, errorToast } from "@/components/error-reference"
 import { Table } from "@/components/data-table"
 import { useShellState } from "@/lib/use-shell-state"
 
@@ -63,64 +72,68 @@ export function ApiTokens() {
       </Empty>
     )
   }
-  if (workspace && counts && !q && !active.isPlaceholderData && counts.total + counts.ended_total === 0)
-    return (
-      <Empty className="py-16">
-        <EmptyHeader>
-          <EmptyMedia variant="icon">
-            <KeyIcon />
-          </EmptyMedia>
-          <EmptyTitle>No API tokens yet</EmptyTitle>
-          <EmptyDescription>
-            A token lets a script or agent act as you in {workspace.name}, limited to what you allow.
-          </EmptyDescription>
-        </EmptyHeader>
-        <EmptyContent>{create}</EmptyContent>
-      </Empty>
-    )
+  const none = (
+    <Empty className="py-16">
+      <EmptyHeader>
+        <EmptyMedia variant="icon">
+          <KeyIcon />
+        </EmptyMedia>
+        <EmptyTitle>No API tokens yet</EmptyTitle>
+        <EmptyDescription>
+          A token lets a script or agent act as you in {workspace?.name ?? "this workspace"}, limited to what you allow.
+        </EmptyDescription>
+      </EmptyHeader>
+      <EmptyContent>{create}</EmptyContent>
+    </Empty>
+  )
   const query = state === "active" ? active : ended
-  const tokens = query.data?.pages.flatMap((page) => page.api_tokens) ?? []
+  const tokens = query.data?.pages.flatMap((page) => page.items) ?? []
   const total = state === "active" ? counts?.total : counts?.ended_total
   return (
     <>
-      <div className="flex flex-col gap-3">
-        <ListToolbar
-          search={{ value: search, onChange: setSearch, placeholder: "Search tokens" }}
-          filters={[
-            {
-              key: "status",
-              label: "Status",
-              value: status || undefined,
-              options: { ended: "Revoked and expired" },
-              onChange: (value) => setStatus(value ?? ""),
-            },
-          ]}
-        >
-          {create}
-        </ListToolbar>
-        {query.isError ? (
-          <LoadError what="these tokens" error={query.error} retry={() => query.refetch()} />
-        ) : (
-          <TokenTable
-            tokens={query.isPending ? undefined : tokens}
-            state={state}
-            searching={q !== ""}
-            team={workspace?.kind === "team"}
-            onRevoke={setRevoking}
-          />
-        )}
-        {query.hasNextPage && (
-          <div className="flex items-center gap-3 text-sm text-muted-foreground">
-            <span>
-              {tokens.length} of {total} loaded
-            </span>
-            <Button variant="secondary" onClick={() => query.fetchNextPage()} disabled={query.isFetchingNextPage}>
-              {query.isFetchingNextPage ? "Loading…" : "Load more"}
-            </Button>
-            {query.isFetchNextPageError && <span className="text-destructive">Couldn’t load more. Try again.</span>}
-          </div>
-        )}
-      </div>
+      <ListOrEmpty
+        isEmpty={q || active.isPlaceholderData ? false : counts && counts.total + counts.ended_total === 0}
+        empty={none}
+      >
+        <div className="flex flex-col gap-3">
+          <ListToolbar
+            search={{ value: search, onChange: setSearch, placeholder: "Search tokens" }}
+            filters={[
+              {
+                key: "status",
+                label: "Status",
+                value: status || undefined,
+                options: { ended: "Revoked and expired" },
+                onChange: (value) => setStatus(value ?? ""),
+              },
+            ]}
+          >
+            {create}
+          </ListToolbar>
+          {query.isError ? (
+            <LoadError what="these tokens" error={query.error} retry={() => query.refetch()} />
+          ) : (
+            <TokenTable
+              tokens={query.isPending ? undefined : tokens}
+              state={state}
+              searching={q !== ""}
+              team={workspace?.kind === "team"}
+              onRevoke={setRevoking}
+            />
+          )}
+          {query.hasNextPage && (
+            <div className="flex items-center gap-3 text-sm text-muted-foreground">
+              <span>
+                {tokens.length} of {total} loaded
+              </span>
+              <Button variant="secondary" onClick={() => query.fetchNextPage()} disabled={query.isFetchingNextPage}>
+                {query.isFetchingNextPage ? "Loading…" : "Load more"}
+              </Button>
+              {query.isFetchNextPageError && <span className="text-destructive">Couldn’t load more. Try again.</span>}
+            </div>
+          )}
+        </div>
+      </ListOrEmpty>
       {workspace && revoking && (
         <RevokeToken workspace={workspace.id} token={revoking} onClose={() => setRevoking(null)} />
       )}
@@ -129,6 +142,8 @@ export function ApiTokens() {
 }
 
 const soon = 7 * 86_400_000
+/** Its team requires the company sign-in, and its person has not approved it after one. */
+export const needsApproval = (mine: boolean) => (mine ? "Needs approval" : "Needs its owner’s approval")
 
 function TokenTable({
   tokens,
@@ -150,6 +165,15 @@ function TokenTable({
   const ownerOf = (token: APIToken) => madeBy(token.created_by, token.created_by_name, me?.email)
   const active = state === "active"
   const [open, setOpen] = useState<APIToken>()
+  const queryClient = useQueryClient()
+  const workspace = useWorkspace()?.id ?? ""
+  const approve = useMutation({
+    mutationFn: (token: APIToken) => approveApiToken(workspace, token.id),
+    onSuccess: () => queryClient.invalidateQueries({ queryKey: queryKeys.apiTokens(workspace) }),
+    onError: (error) => errorToast("Couldn’t approve the token", error),
+  })
+  const waits = (token: APIToken) => active && token.needs_approval
+  const approving = tokens?.some((token) => waits(token) && token.mine)
   return (
     <>
       <Table
@@ -174,6 +198,9 @@ function TokenTable({
                 >
                   {token.name}
                 </button>
+                {waits(token) && (
+                  <span className="block truncate text-xs text-warning">{needsApproval(token.mine)}</span>
+                )}
                 {/* On a narrow screen one line under the name says what the hidden columns would. */}
                 <span className="block truncate text-xs text-muted-foreground lg:hidden">
                   <span className="md:hidden">{accessSummary(token)}</span>
@@ -184,7 +211,7 @@ function TokenTable({
           },
           {
             header: "Access",
-            className: "hidden w-[34%] md:table-cell",
+            className: approving ? "hidden w-[22%] md:table-cell" : "hidden w-[34%] md:table-cell",
             cellClassName: "text-foreground",
             bar: "w-48",
             cell: accessSummary,
@@ -192,13 +219,13 @@ function TokenTable({
           team && { header: "Owner", className: "hidden w-[18%] lg:table-cell", bar: "w-28", cell: ownerOf },
           {
             header: "Last used",
-            className: "hidden w-36 sm:table-cell",
+            className: "hidden w-36 sm:table-cell xl:w-[15%]",
             bar: "w-20",
             cell: (token) => (token.last_used_at ? <Time iso={token.last_used_at} relative /> : "Never"),
           },
           {
             header: active ? "Expires" : "Ended",
-            className: active ? "w-24 sm:w-32" : "w-44",
+            className: active ? "w-24 sm:w-32 xl:w-[13%]" : "w-44 xl:w-[18%]",
             cellClassName: "whitespace-nowrap",
             bar: "w-20",
             cell: (token) =>
@@ -219,18 +246,25 @@ function TokenTable({
           active && {
             header: "Actions",
             head: null,
-            className: "w-22 text-right sm:w-24",
-            cellClassName: "whitespace-nowrap text-foreground",
+            className: approving ? "w-26 text-right xl:w-44" : "w-22 text-right sm:w-24",
+            cellClassName: approving ? "py-2 whitespace-nowrap text-foreground" : "whitespace-nowrap text-foreground",
             empty: true,
             cell: (token) => (
-              <Button
-                className="relative z-10"
-                variant="outline"
-                onClick={() => onRevoke(token)}
-                aria-label={`Revoke ${token.name}`}
-              >
-                Revoke
-              </Button>
+              <span className="relative z-10 inline-flex gap-2 max-xl:flex-col">
+                {waits(token) && token.mine && (
+                  <Button
+                    variant="outline"
+                    disabled={approve.isPending}
+                    onClick={() => approve.mutate(token)}
+                    aria-label={`Approve ${token.name}`}
+                  >
+                    Approve
+                  </Button>
+                )}
+                <Button variant="outline" onClick={() => onRevoke(token)} aria-label={`Revoke ${token.name}`}>
+                  Revoke
+                </Button>
+              </span>
             ),
           },
         ]}
@@ -273,7 +307,9 @@ function Permissions({ label, lines }: { label: string; lines: [name: string, va
         {lines.map(([name, value]) => (
           <li key={name} className="flex justify-between gap-6 border-b border-divider py-1.5">
             <span className="shrink-0">{name}</span>
-            <span className="min-w-0 text-right break-words text-muted-foreground">{value}</span>
+            <span className="min-w-0 truncate text-right text-muted-foreground" title={value}>
+              {value}
+            </span>
           </li>
         ))}
       </ul>

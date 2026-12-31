@@ -14,7 +14,8 @@ import { consoleClientIpHeaders } from "@/lib/client-ip"
 // The panel talks to the operator and admin APIs only, and on a server with its own accounts to the few sign-in
 // requests below; everything else on the control plane stays out of reach.
 const allowedRoots = new Set(["operator", "admin"])
-const signInRoutes = /^auth\/(options|links\/(inspect|use)|providers\/[A-Za-z0-9_-]{1,64}\/(start|callback))$/
+const signInRoutes =
+  /^auth\/(options|password\/forgot|links\/(inspect|use)|providers\/[A-Za-z0-9_-]{1,64}\/(start|callback))$/
 const segment = /^[A-Za-z0-9._:~%-]{1,256}$/
 const forwardedRequestHeaders = ["content-type", "accept", "idempotency-key", "operator-target", "operator-reason"]
 const forwardedResponseHeaders = ["content-type", "request-id", "correlation-id", "support-reference", "retry-after"]
@@ -34,7 +35,15 @@ async function relay(request: NextRequest, { params }: { params: Promise<{ path:
   }
   const unsafe = request.method !== "GET" && request.method !== "HEAD"
   if (unsafe && !isSameOrigin(request)) {
-    return NextResponse.json({ error: { code: "origin_failed", message: "Origin is not allowed." } }, { status: 403 })
+    return NextResponse.json(
+      {
+        error: {
+          code: "origin_failed",
+          message: "This request didn’t come from the admin panel. Reload the panel and try again.",
+        },
+      },
+      { status: 403 },
+    )
   }
   const cookies = request.headers.get("cookie")
   // The server counts sign-in tries and applies the admins' address rule by the visitor's address, not the panel's.
@@ -96,7 +105,8 @@ async function relay(request: NextRequest, { params }: { params: Promise<{ path:
   response.headers.set("cache-control", "no-store")
   for (const cookie of upstream.headers.getSetCookie()) response.headers.append("set-cookie", cookie)
   if (csrfToken) response.headers.append("set-cookie", csrfCookieHeader(csrfToken, sessionSeconds))
-  if (signOut) response.headers.append("set-cookie", csrfCookieHeader("", 0))
+  // Only once the session is over: without its CSRF token a living one can do nothing, not even end.
+  if (signOut && upstream.ok) response.headers.append("set-cookie", csrfCookieHeader("", 0))
   return response
 }
 

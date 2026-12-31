@@ -12,29 +12,40 @@ import (
 	"time"
 
 	"github.com/pinksaucepasta/paperboat/server/internal/db"
-	"github.com/pinksaucepasta/paperboat/server/internal/edgeset"
 	"github.com/pinksaucepasta/paperboat/shared/connectorprotocol"
 )
 
 var ErrInvalid = errors.New("invalid edge placement")
 
-// Candidates returns only currently usable edges in the owning workspace's
-// browser-edge pool. Addresses are for bounded latency probes, never bearer authority.
-func Candidates(ctx context.Context, tx *db.Tx, accountID string, teamID sql.NullString, now time.Time) ([]runtimewire.EdgeCandidate, error) {
-	if ctx == nil || tx == nil || connectorprotocol.ValidateIdentifier(accountID) != nil || now.IsZero() {
+// Candidates returns the edges this machine holds carriers to (migration 1230, machine_edge_nodes_v1), and to measure only, one that
+// visitors can reach of each other region its workspace may use. A machine that is a relay too is
+// measured at the relay, once for both. Addresses are for bounded latency probes, never bearer authority.
+func Candidates(ctx context.Context, tx *db.Tx, machineID, accountID string, teamID sql.NullString, now time.Time) ([]runtimewire.EdgeCandidate, error) {
+	if ctx == nil || tx == nil || connectorprotocol.ValidateIdentifier(accountID) != nil || connectorprotocol.ValidateIdentifier(machineID) != nil || now.IsZero() {
 		return nil, ErrInvalid
 	}
-	rows, err := tx.Query(ctx, `SELECT n.id,n.process_epoch,coalesce(n.region,''),coalesce(n.failure_domain,''),coalesce(nullif(paperboat.own_edge_address_v1(n.id),''),n.carrier_endpoint_host),n.carrier_endpoint_tcp_port
+	rows, err := tx.Query(ctx, `WITH held AS MATERIALIZED (SELECT m.node_id FROM paperboat.machine_edge_nodes_v1($5,$1,$4) m), usable AS MATERIALIZED (
+SELECT n.id,n.process_epoch,coalesce(paperboat.node_region_v1(n.id,CASE WHEN $4::text IS NULL THEN 'account' ELSE 'team' END,coalesce($4::text,$1)),'') AS region,coalesce(n.failure_domain,'') AS failure_domain,
+ n.carrier_endpoint_host,n.carrier_endpoint_tcp_port,n.id IN (SELECT node_id FROM held) AS held
 FROM control_tunnel_nodes n
 WHERE n.ready AND n.state='ready' AND n.roles @> ARRAY['edge']::text[]
 AND n.transports @> ARRAY['http2','http3']::text[]
 AND n.last_heartbeat_at>$2::timestamptz-interval '30 seconds'
 AND n.registry_expires_at>$2 AND n.capacity_observed_at>$2::timestamptz-interval '30 seconds'
-AND n.drain_deadline IS NULL AND paperboat.node_workspace_edge_eligible(n.id,$1,$4)
-AND paperboat.workspace_edge_set_allows(n.id,$1,$4) AND `+edgeset.ServingOnly+`
+AND n.drain_deadline IS NULL AND (n.id IN (SELECT node_id FROM held) OR n.public_ingress_verified_at IS NOT NULL AND paperboat.node_workspace_edge_candidate(n.id,$1,$4))
 AND n.carrier_endpoint_host IS NOT NULL AND n.carrier_endpoint_tcp_port IS NOT NULL
 AND n.carrier_server_spki_sha256 IS NOT NULL AND n.carrier_server_certificate_chain_pem IS NOT NULL
-ORDER BY n.id LIMIT $3`, accountID, now, runtimewire.MaximumEdgeCandidates, teamID)
+), others AS (
+SELECT DISTINCT ON (u.region) u.id FROM usable u WHERE u.region<>'' AND NOT EXISTS(SELECT 1 FROM usable h WHERE h.held AND h.region=u.region)
+ ORDER BY u.region,hashtextextended($5||':'||u.id,0)
+)
+SELECT u.id,u.process_epoch,u.region,u.failure_domain,coalesce(r.host,nullif(paperboat.own_edge_address_v1(u.id),''),u.carrier_endpoint_host),coalesce(r.port,u.carrier_endpoint_tcp_port),NOT u.held,coalesce(r.id,'')
+FROM usable u LEFT JOIN LATERAL (SELECT r.id,coalesce(nullif(paperboat.own_edge_address_v1(r.id),''),r.endpoint_host) AS host,r.endpoint_tcp_port AS port
+ FROM selfhost_installations e JOIN selfhost_installations i ON i.server_id=e.server_id AND i.capability='relay' AND i.state='active' JOIN control_tunnel_nodes r ON r.id=i.node_id
+ WHERE e.node_id=u.id AND e.state='active' AND r.roles @> ARRAY['relay']::text[] AND r.ready AND r.state='ready' AND r.last_heartbeat_at>$2::timestamptz-interval '30 seconds'
+ AND r.endpoint_host IS NOT NULL AND r.endpoint_tcp_port IS NOT NULL AND paperboat.relay_workspace_eligible_v1(r.id,$1,$4) LIMIT 1) r ON true
+WHERE u.held OR u.id IN (SELECT id FROM others)
+ORDER BY u.held DESC,u.id LIMIT $3`, accountID, now, runtimewire.MaximumEdgeCandidates, teamID, machineID)
 	if err != nil {
 		return nil, err
 	}
@@ -44,7 +55,7 @@ ORDER BY n.id LIMIT $3`, accountID, now, runtimewire.MaximumEdgeCandidates, team
 		var item runtimewire.EdgeCandidate
 		var host string
 		var port int32
-		if err := rows.Scan(&item.NodeID, &item.ProcessEpoch, &item.Region, &item.FailureDomain, &host, &port); err != nil {
+		if err := rows.Scan(&item.NodeID, &item.ProcessEpoch, &item.Region, &item.FailureDomain, &host, &port, &item.MeasureOnly, &item.RelayNodeID); err != nil {
 			rows.Close()
 			if rowErr := rows.Err(); rowErr != nil {
 				return nil, errors.Join(err, rowErr)
@@ -76,6 +87,9 @@ func Save(ctx context.Context, tx *db.Tx, accountID, machineID string, installat
 	}
 	lookup := make(map[string]runtimewire.EdgeCandidate, len(candidates))
 	for _, candidate := range candidates {
+		if candidate.MeasureOnly {
+			continue
+		}
 		lookup[candidate.NodeID+"\x00"+candidate.ProcessEpoch] = candidate
 	}
 	primary, ok := lookup[preference.PrimaryNodeID+"\x00"+preference.PrimaryProcessEpoch]

@@ -22,6 +22,7 @@ import (
 	"github.com/pinksaucepasta/paperboat/server/internal/db"
 	"github.com/pinksaucepasta/paperboat/server/internal/db/dbsqlc"
 	serverdiagnostics "github.com/pinksaucepasta/paperboat/server/internal/diagnostics"
+	"github.com/pinksaucepasta/paperboat/server/internal/emailpolicy"
 	"github.com/pinksaucepasta/paperboat/server/internal/ipblocks"
 	"github.com/pinksaucepasta/paperboat/server/internal/machineevents"
 	"github.com/pinksaucepasta/paperboat/server/internal/secrets"
@@ -625,6 +626,16 @@ func (s *DeviceService) Decide(ctx context.Context, userCode, userID string, app
 	return s.Request(ctx, userCode)
 }
 
+// ConfirmFirst reports whether the account must confirm its email before it can add this computer.
+func (s *DeviceService) ConfirmFirst(ctx context.Context, userID string) (bool, error) {
+	err := s.db.InTx(ctx, func(ctx context.Context, tx *db.Tx) error { return emailpolicy.ConfirmedTx(ctx, tx, userID) })
+	var confirm *emailpolicy.ConfirmFirstError
+	if errors.As(err, &confirm) {
+		return true, nil
+	}
+	return false, err
+}
+
 // approvedWorkspace resolves the destination of an approval into the team to enroll into
 // (invalid for Personal). A device that is not joining takes no destination.
 func (s *DeviceService) approvedWorkspace(ctx context.Context, tx *db.Tx, enroll bool, userID, workspaceID string) (sql.NullString, error) {
@@ -634,6 +645,9 @@ func (s *DeviceService) approvedWorkspace(ctx context.Context, tx *db.Tx, enroll
 			return sql.NullString{}, &DeviceError{Code: "validation_failed"}
 		}
 		return sql.NullString{}, nil
+	}
+	if err := emailpolicy.ConfirmedTx(ctx, tx, userID); err != nil {
+		return sql.NullString{}, err
 	}
 	if workspaceID == "" {
 		return sql.NullString{}, &DeviceError{Code: "workspace_required"}
@@ -696,10 +710,9 @@ func (s *DeviceService) Refresh(ctx context.Context, token, attemptID string) (T
 		q := tx.Queries()
 		stored, err := q.GetClientRefreshTokenForUpdate(ctx, s.hashList(token))
 		if errors.Is(err, sql.ErrNoRows) {
-			// A recipe session that was revoked (the recipe revoked, the machine removed) is told so: the
-			// machine then drops the recipe's vault ENV at once instead of after the client's 2-minute
-			// confirmation of a bare 401, which a server swap can also answer (P-21).
-			if ended, endedErr := recipeSessionEndedTx(ctx, tx, s.hashList(token)); endedErr != nil {
+			// A revoked session is told it is final (invalid_grant, RFC 6749 5.2), so the client signs out at once
+			// instead of after its 2-minute confirmation of a bare 401, which a server swap can also answer.
+			if ended, endedErr := sessionRevokedTx(ctx, tx, s.hashList(token)); endedErr != nil {
 				return endedErr
 			} else if ended {
 				return &DeviceError{Code: "invalid_grant"}
@@ -804,6 +817,10 @@ func (s *DeviceService) revokeTx(ctx context.Context, tx *db.Tx, sid, reason str
 	if _, err = q.ExpireAuthenticatedMachineInstallationPairingsForCLISession(ctx, dbsqlc.ExpireAuthenticatedMachineInstallationPairingsForCLISessionParams{Now: now, CLIClientSessionID: sql.NullString{String: sid, Valid: true}}); err != nil {
 		return err
 	}
+	// One action is one line: signing out everywhere else writes one for all, a new sign-in of an installation has its own.
+	if reason == "user_revoked_others" || reason == "replaced" {
+		return nil
+	}
 	return s.audit.WriteTx(ctx, tx, audit.Event{ActorUserID: identity.UserID, ActorType: audit.ActorUser, EventType: "cli.signed_out", ResourceType: "client_session", ResourceID: sid, IdempotencyKey: "cli.signed_out:" + sid, Metadata: map[string]any{"client_id": identity.ClientID, "reason": reason}})
 }
 
@@ -837,7 +854,11 @@ func (s *DeviceService) RevokeOtherClients(ctx context.Context, userID, keep str
 			}
 			revoked++
 		}
-		return nil
+		if revoked == 0 {
+			return nil
+		}
+		return s.audit.WriteTx(ctx, tx, audit.Event{ActorUserID: userID, ActorType: audit.ActorUser, EventType: "user.signed_out_elsewhere",
+			ResourceType: "user", ResourceID: userID, Metadata: map[string]any{"count": revoked}})
 	})
 	return revoked, err
 }
@@ -865,7 +886,7 @@ func (s *DeviceService) replaceInstallationSessionsTx(ctx context.Context, tx *d
 func signInPhoneTx(ctx context.Context, tx *db.Tx, userID, installationHash, sessionID, label, os string, now time.Time) (string, error) {
 	var id string
 	err := tx.QueryRow(ctx, `INSERT INTO phones(id,user_id,installation_hash,session_id,name,os,created_at) VALUES($1,$2,$3,$4,$5,$6,$7)
- ON CONFLICT (user_id,installation_hash) DO UPDATE SET session_id=excluded.session_id,os=excluded.os,
+ ON CONFLICT (user_id,installation_hash) DO UPDATE SET session_id=excluded.session_id,os=excluded.os,presence_server=NULL,seen_at=NULL,
   name=CASE WHEN EXISTS(SELECT 1 FROM cli_client_sessions last WHERE last.id=phones.session_id AND last.client_label<>excluded.name) THEN excluded.name ELSE phones.name END
  RETURNING id`, newID("machine"), userID, installationHash, sessionID, label, os, now).Scan(&id)
 	if err != nil {
@@ -1051,12 +1072,11 @@ func randomUserCode() string {
 
 func nullText(value string) sql.NullString { return sql.NullString{String: value, Valid: value != ""} }
 
-// recipeSessionEndedTx reports a refresh token of a recipe session that no longer refreshes because the
-// session or its recipe was revoked. Other sessions keep the bare 401.
-func recipeSessionEndedTx(ctx context.Context, tx *db.Tx, hashes string) (bool, error) {
+// sessionRevokedTx reports a refresh token whose session was revoked, or whose recipe was: neither comes back.
+func sessionRevokedTx(ctx context.Context, tx *db.Tx, hashes string) (bool, error) {
 	var ended bool
 	err := tx.QueryRow(ctx, `SELECT EXISTS(SELECT 1 FROM cli_refresh_tokens rt JOIN cli_client_sessions cs ON cs.id=rt.cli_client_session_id
 LEFT JOIN recipes r ON r.id=cs.recipe_id
-WHERE rt.token_hash = ANY(string_to_array($1,' ')) AND cs.recipe_id IS NOT NULL AND (cs.state <> 'active' OR r.revoked_at IS NOT NULL))`, hashes).Scan(&ended)
+WHERE rt.token_hash = ANY(string_to_array($1,' ')) AND (cs.state = 'revoked' OR r.revoked_at IS NOT NULL))`, hashes).Scan(&ended)
 	return ended, err
 }

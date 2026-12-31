@@ -58,9 +58,23 @@ func covR3win09ProcessHandleCount(t *testing.T) uint32 {
 	return count
 }
 
-// covR3win09RunningAsSystem reports whether this test process is LocalSystem: the
-// supervisor pipe's client end opens by name under a SYSTEM-only DACL, which only
-// paperboatd running as LocalSystem can do.
+// covR3win09SupervisorPipeSDDL matches the sibling supervisor-pipe tests: the
+// production pipe allows only SYSTEM, so a non-SYSTEM test process adds its own
+// account to open the child end by name.
+func covR3win09SupervisorPipeSDDL(t *testing.T) string {
+	t.Helper()
+	user, err := windows.GetCurrentProcessToken().GetTokenUser()
+	if err != nil {
+		t.Fatal(err)
+	}
+	if user.User.Sid.IsWellKnown(windows.WinLocalSystemSid) {
+		return supervisorPipeSDDL
+	}
+	return supervisorPipeSDDL + "(A;;GA;;;" + user.User.Sid.String() + ")"
+}
+
+// covR3win09RunningAsSystem reports whether this test process is LocalSystem:
+// prepareChildIO (user_child_windows.go:237) hardcodes supervisorPipeSDDL.
 func covR3win09RunningAsSystem() bool {
 	var token windows.Token
 	if err := windows.OpenProcessToken(windows.CurrentProcess(), windows.TOKEN_QUERY, &token); err != nil {
@@ -167,10 +181,8 @@ func TestCovR3Win09CloseAllZeroesParentEnds(t *testing.T) {
 }
 
 func TestCovR3Win09NewSupervisorPipeConnectsAndRoundTrips(t *testing.T) {
-	if !covR3win09RunningAsSystem() {
-		t.Skip("needs a SYSTEM test process: newSupervisorPipe opens the pipe's client end by name under a SYSTEM-only DACL, which only paperboatd running as LocalSystem can do")
-	}
-	server, child, err := newSupervisorPipe(supervisorPipeSDDL)
+	sddl := covR3win09SupervisorPipeSDDL(t)
+	server, child, err := newSupervisorPipe(sddl)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -193,7 +205,7 @@ func TestCovR3Win09NewSupervisorPipeConnectsAndRoundTrips(t *testing.T) {
 	}
 	// While the first pipe is open, a second must succeed (FILE_FLAG_FIRST_PIPE_INSTANCE
 	// refuses an already-taken random name) with distinct handles and payload.
-	server2, child2, err := newSupervisorPipe(supervisorPipeSDDL)
+	server2, child2, err := newSupervisorPipe(sddl)
 	if err != nil {
 		t.Fatalf("second newSupervisorPipe: %v", err)
 	}
@@ -213,12 +225,16 @@ func TestCovR3Win09NewSupervisorPipeConnectsAndRoundTrips(t *testing.T) {
 	}
 }
 
-func TestCovR3Win09PrepareChildIOInheritsOnlyChildEnds(t *testing.T) {
-	if !covR3win09RunningAsSystem() {
-		t.Skip("needs a SYSTEM test process: prepareChildIO's supervisor pipe opens under a SYSTEM-only DACL, which only paperboatd running as LocalSystem can do")
-	}
+func checkCovR3Win09PrepareChildIO(t *testing.T, supervisorPipe bool) {
+	t.Helper()
 	logPath := filepath.Join(t.TempDir(), "child.log")
-	spec := UserChildSpec{Stdin: []byte("x"), CaptureStdout: 4096, SupervisorPipe: true, LogPath: logPath}
+	// Pre-create the log as the sibling test does: openServiceLog gives a newly
+	// created file a SYSTEM+Administrators-only DACL the unelevated test cannot read.
+	if err := os.WriteFile(logPath, nil, 0o600); err != nil {
+		t.Fatal(err)
+	}
+	// Size Stdin to the payload written below: prepareChildIO sizes the pipe to len(Stdin)+1.
+	spec := UserChildSpec{Stdin: []byte("hello"), CaptureStdout: 4096, SupervisorPipe: supervisorPipe, LogPath: logPath}
 	cio, err := prepareChildIO(spec)
 	if err != nil {
 		t.Fatal(err)
@@ -227,12 +243,19 @@ func TestCovR3Win09PrepareChildIOInheritsOnlyChildEnds(t *testing.T) {
 	if cio.attributes == nil {
 		t.Fatal("prepareChildIO left attributes nil")
 	}
-	if len(cio.inherit) != 4 {
-		t.Fatalf("len(inherit) = %d, want 4 (stdin, stdout, stderr, pipe child)", len(cio.inherit))
+	want := map[windows.Handle]bool{cio.stdin: true, cio.stdout: true, cio.stderr: true}
+	parents := map[string]windows.Handle{"stdinWrite": cio.stdinWrite, "stdoutRead": cio.stdoutRead}
+	if supervisorPipe {
+		want[cio.pipeChild] = true
+		parents["pipeServer"] = cio.pipeServer
+	} else if cio.pipeChild != 0 || cio.pipeServer != 0 {
+		t.Fatalf("without SupervisorPipe, pipe handles should be zero: server=%#x child=%#x", uintptr(cio.pipeServer), uintptr(cio.pipeChild))
 	}
-	want := map[windows.Handle]bool{cio.stdin: true, cio.stdout: true, cio.stderr: true, cio.pipeChild: true}
-	if len(want) != 4 {
-		t.Fatalf("child handles are not four distinct handles: stdin=%#x stdout=%#x stderr=%#x pipeChild=%#x", uintptr(cio.stdin), uintptr(cio.stdout), uintptr(cio.stderr), uintptr(cio.pipeChild))
+	if len(want) != len(parents)+1 {
+		t.Fatalf("child handles collide: stdin=%#x stdout=%#x stderr=%#x pipeChild=%#x", uintptr(cio.stdin), uintptr(cio.stdout), uintptr(cio.stderr), uintptr(cio.pipeChild))
+	}
+	if len(cio.inherit) != len(want) {
+		t.Fatalf("len(inherit) = %d, want %d", len(cio.inherit), len(want))
 	}
 	for _, handle := range cio.inherit {
 		if !want[handle] {
@@ -248,7 +271,7 @@ func TestCovR3Win09PrepareChildIOInheritsOnlyChildEnds(t *testing.T) {
 			t.Fatalf("child end %#x is not inheritable", uintptr(handle))
 		}
 	}
-	for name, handle := range map[string]windows.Handle{"stdinWrite": cio.stdinWrite, "stdoutRead": cio.stdoutRead, "pipeServer": cio.pipeServer} {
+	for name, handle := range parents {
 		if handle == 0 {
 			t.Fatalf("%s is zero", name)
 		}
@@ -282,8 +305,10 @@ func TestCovR3Win09PrepareChildIOInheritsOnlyChildEnds(t *testing.T) {
 	write(cio.stdout, "world")
 	read(cio.stdoutRead, "world")
 	write(cio.stderr, "log-line\n")
-	write(cio.pipeChild, "ready\n")
-	read(cio.pipeServer, "ready\n")
+	if supervisorPipe {
+		write(cio.pipeChild, "ready\n")
+		read(cio.pipeServer, "ready\n")
+	}
 	cio.closeAll()
 	contents, err := os.ReadFile(logPath)
 	if err != nil {
@@ -292,6 +317,18 @@ func TestCovR3Win09PrepareChildIOInheritsOnlyChildEnds(t *testing.T) {
 	if string(contents) != "log-line\n" {
 		t.Fatalf("log contents = %q, want %q", contents, "log-line\n")
 	}
+}
+
+func TestCovR3Win09PrepareChildIOInheritsOnlyChildEnds(t *testing.T) {
+	t.Run("standard_handles", func(t *testing.T) {
+		checkCovR3Win09PrepareChildIO(t, false)
+	})
+	t.Run("with_supervisor_pipe", func(t *testing.T) {
+		if !covR3win09RunningAsSystem() {
+			t.Skip("prepareChildIO (user_child_windows.go:237) hardcodes supervisorPipeSDDL; testing SupervisorPipe:true as a non-SYSTEM user needs an sddl parameter in product code")
+		}
+		checkCovR3Win09PrepareChildIO(t, true)
+	})
 }
 
 func TestCovR3Win09PrepareChildIOErrorRollsBackHandles(t *testing.T) {

@@ -80,7 +80,7 @@ func WaitInstallationReady(ctx context.Context, dir string, previous map[string]
 	return pollInstallationReady(ctx, owner, want, previous, inspectContainer, probes)
 }
 
-var errForeignContainer = errors.New("runtime container belongs to another installation")
+var errForeignContainer = errors.New("this container belongs to another Paperboat installation")
 
 // pollInstallationReady retries every inspect or readiness failure until ctx ends: during a
 // handover the old process resets connections and a loaded host answers slowly, and one failed

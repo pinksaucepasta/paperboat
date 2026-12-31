@@ -7,7 +7,7 @@ import (
 	"github.com/pinksaucepasta/paperboat/server/ee/billing"
 )
 
-// workspaceAddonChange sets the team's SSO/SCIM add-on ("" removes it) and returns the team's billing overview.
+// workspaceAddonChange sets the team's SAML add-on ("" removes it) and returns the team's billing overview.
 func workspaceAddonChange(s *billing.WorkspaceService) http.HandlerFunc {
 	return func(w http.ResponseWriter, r *http.Request) {
 		p, ok := principalFromContext(r.Context())

@@ -16,6 +16,11 @@ describe("consoleClientIpHeaders (G-02)", () => {
     })
   })
   test("sends nothing without a key or a valid IP", () => {
+    expect(
+      consoleClientIpHeaders(new Headers({ "x-forwarded-for": "198.51.100.7", "user-agent": "Safari" }), "k")[
+        "user-agent"
+      ],
+    ).toBe("Safari")
     expect(consoleClientIpHeaders(new Headers({ "x-forwarded-for": "198.51.100.7" }), "")).toEqual({})
     expect(consoleClientIpHeaders(new Headers({ "x-forwarded-for": "not-an-ip" }), "k")).toEqual({})
     expect(consoleClientIpHeaders(new Headers(), "k")).toEqual({})

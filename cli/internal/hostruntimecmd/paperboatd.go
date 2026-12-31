@@ -263,7 +263,9 @@ func (d *paperboatd) superviseHost(ctx context.Context) {
 				select {
 				case <-ready:
 					d.mu.Lock()
-					if d.enrollment != nil && d.enrollmentConfirmed != nil {
+					if _, pins := d.platform.(supervisor.SSHKeys); pins && d.enrollment != nil {
+						go d.enrolled(ctx, d.enrollment)
+					} else if d.enrollment != nil && d.enrollmentConfirmed != nil {
 						d.enrollmentConfirmed()
 					}
 					d.enrollment = nil

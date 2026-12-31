@@ -1,5 +1,8 @@
 "use client"
 
+import { Skeleton } from "@/components/ui/skeleton"
+import { MachineTags, noTagsLine } from "@/components/machine-tags"
+import { ListOrEmpty } from "@/components/list-or-empty"
 import { LaptopIcon, PlusIcon, ShareNetworkIcon } from "@phosphor-icons/react"
 import Link from "next/link"
 import { useParams, usePathname, useRouter, useSelectedLayoutSegment } from "next/navigation"
@@ -14,17 +17,16 @@ import { LoadError } from "@/components/load-error"
 import { MachineAddressStack } from "@/components/machine-address"
 import { MachinePicker } from "@/components/machine-picker"
 import { MachineTitle } from "@/components/machine-identity"
-import { MachineTags } from "@/components/machine-tags"
 import { ShareMachineDialog, useReadTeams } from "@/components/share-machine-dialog"
 import { CrumbLink, PageHeader } from "@/components/page-header"
-import { PhonePage } from "@/components/phone-page"
+import { LoadingPhone, PhonePage, usePhoneBefore } from "@/components/phone-page"
 import { PageTabs } from "@/components/page-tabs"
 import { NewTerminalButton } from "@/components/terminal/new-terminal"
 import { Button } from "@/components/button"
 import { Empty, EmptyContent, EmptyHeader, EmptyMedia, EmptyTitle } from "@/components/ui/empty"
-import { Skeleton } from "@/components/ui/skeleton"
 import { useShellState } from "@/lib/use-shell-state"
 import { PageTitle } from "@/components/page-main"
+import { TextSkeleton } from "@/components/skeletons"
 
 /** The stand-in id a machine's views get in the prerendered shell, which can't know the real one. */
 export const pendingMachine = "pending"
@@ -89,7 +91,7 @@ export function MachineShell({ machineId, children }: { machineId: string; child
               <EmptyTitle>
                 {gone && error.status === 410
                   ? "This machine was removed"
-                  : "This machine doesn’t exist or isn’t shared with you"}
+                  : "We couldn’t find that machine. Check the name or ask its owner to share it with you."}
               </EmptyTitle>
             </EmptyHeader>
             <EmptyContent>
@@ -145,7 +147,7 @@ export function MachineShell({ machineId, children }: { machineId: string; child
                 Share
               </Button>
             )}
-            <NewTerminalButton machine={machine} variant="secondary" />
+            <NewTerminalButton machine={machine} />
           </div>
         </div>
         <MachineTabs base={base} tab={tab} />
@@ -218,15 +220,23 @@ export function MachineSkeleton({ machineId, children }: { machineId?: string; c
   const id = machineId ?? routeId
   const known = useMachine(id).data
   const alias = known?.alias
+  const phone = usePhoneBefore()
   // One the list already has opens as its own page: these two have none of the buttons and tabs below.
   if (known && isPhone(known)) return <PhonePage phone={known} />
   if (known?.reach) return <ReachPage machine={known} reach={known.reach} />
+  if (!known && phone) return <LoadingPhone />
   return (
     <>
       <div className="mx-auto flex w-full max-w-6xl flex-col gap-6 px-4 pt-6 md:px-8 md:pt-8">
         <div className="flex flex-wrap items-start gap-4">
           <div className="flex min-w-0 flex-1 basis-60 flex-col gap-2">
-            {alias ? <PageTitle>{alias}</PageTitle> : <Skeleton className="my-1 h-6 w-48" />}
+            <div className="flex min-w-0 items-center gap-1">
+              <Skeleton className="mr-1 size-6 shrink-0" />
+              {alias ? <PageTitle>{alias}</PageTitle> : <TextSkeleton line="text-2xl" className="w-48" />}
+            </div>
+            <ListOrEmpty name={noTagsLine} isEmpty={undefined} empty={null}>
+              <TextSkeleton className="w-16" />
+            </ListOrEmpty>
           </div>
           <div className="flex gap-4">
             {/* Share is there for your own machines in Personal, the usual case. */}
@@ -236,7 +246,7 @@ export function MachineSkeleton({ machineId, children }: { machineId?: string; c
                 Share
               </Button>
             )}
-            <Button variant="secondary" size="lg" tabIndex={-1} aria-hidden className="pointer-events-none">
+            <Button size="lg" tabIndex={-1} aria-hidden className="pointer-events-none">
               <PlusIcon data-icon="inline-start" />
               New terminal
             </Button>

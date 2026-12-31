@@ -7,12 +7,15 @@ import { queryKeys } from "@/lib/query-keys"
 
 /*
  * Config sync keeps chosen files on each machine (dotfiles and the like) in a Git repository. The
- * machines report their state; the console only shows it. Conflicts are resolved on the machine
- * (`pb config conflict`), never here.
+ * machines report their state; the console shows it, and starts, changes and stops the sync. Conflicts are resolved on the
+ * machine (`pb config conflict`), never here.
  */
 
-/** One reported path: a conflict, a change waiting for approval, or a skipped file. */
-export type ConfigPath = { path: string; bytes?: number; reason: string; revision?: string }
+/** One reported path: a conflict, a change waiting for approval, a skipped file, or one the repository replaced (detail says where the machine kept its own). */
+export type ConfigPath = { path: string; bytes?: number; reason: string; detail?: string; revision?: string }
+
+/** Team config sync request waiting for a machine's owner to accept or decline. */
+export type ConfigTeamSyncRequest = Schemas["ConfigTeamSyncRequest"]
 
 /** controlplane.ConfigAccountEnvironment: one machine's sync. */
 export type ConfigEnvironment = {
@@ -29,6 +32,8 @@ export type ConfigEnvironment = {
   consent_state?: string
   remote_revision?: string
   adopted_team_id?: string
+  team_request?: ConfigTeamSyncRequest
+  team_failure?: string
   automatic_updates: boolean
   managed_path_count: number
   conflicts: ConfigPath[] | null
@@ -40,14 +45,6 @@ export type ConfigEnvironment = {
   last_attempt_at?: string
   updated_at?: string
 }
-
-type StatusPage = { environments: ConfigEnvironment[] | null; pagination: { total: number; next_cursor?: string } }
-
-const readStatus = (raw: StatusPage) => ({
-  items: raw.environments,
-  total: raw.pagination.total,
-  next_cursor: raw.pagination.next_cursor,
-})
 
 /**
  * One page of a workspace's machines' sync, searched and filtered by the server (`machine` is one machine's row). A team
@@ -63,7 +60,7 @@ export const configStatusQuery = (options: {
   queryOptions({
     queryKey: queryKeys.configStatus(options),
     queryFn: ({ signal }) =>
-      cursorPage<ConfigEnvironment, StatusPage>(
+      cursorPage<ConfigEnvironment>(
         "config-sync/status",
         {
           workspace: options.workspace,
@@ -73,7 +70,6 @@ export const configStatusQuery = (options: {
         },
         options.page ?? 1,
         signal,
-        readStatus,
       ),
     // Keep the last page while paging or searching, never to another workspace, machine or list (state).
     placeholderData: (previous, previousQuery) => {
@@ -106,6 +102,7 @@ const reasons: Record<string, string> = {
   file_changing: "Still being written",
   max_batch_bytes: "Too much to sync at once",
   max_file_bytes: "Too large",
+  repository_won: "Replaced by the repository's version",
   special_file: "Not a regular file",
   unsafe_permissions: "Readable by others",
   unsafe_symlink: "Link points outside the folder",
@@ -138,7 +135,6 @@ const errors: Record<string, string> = {
   access_decrypt_failed: "Couldn’t read the repository credentials",
   config_conflict: "Conflict",
   config_sync_failed: "Couldn’t sync",
-  config_writes_disabled: "Writing config is turned off",
   credential_expired: "Repository access expired",
   network_error: "Couldn’t reach the repository",
   provider_outcome_uncertain: "Couldn’t confirm the last sync",
@@ -178,6 +174,8 @@ export function syncState(environment: ConfigEnvironment): {
       danger: false,
     }
   if (review) return { ok: false, label: "Waiting for approval", attention: true, danger: false }
+  if (environment.team_request) return { ok: false, label: "Waiting for you", attention: true, danger: false }
+  if (environment.team_failure) return { ok: false, label: "Couldn’t start", attention: true, danger: false }
   switch (environment.state) {
     case "healthy":
     case "watching":
@@ -213,13 +211,35 @@ const post = <T>(path: string, body: unknown) =>
   api<T>(path, { method: "POST", headers: json, body: JSON.stringify(body) })
 const machinePath = (machineId: string) => `machines/${encodeURIComponent(machineId)}/config-assignment`
 
-/** What the person agrees to before a machine syncs; the sentences are the server's. */
+/** What the person agrees to before a machine syncs; the sentence is the server's. */
 export type ConfigWarning = Schemas["ConfigWarning"]
+
+/** Says what a start, change or accepted request takes the place of; pb says it in the same words (configSyncReplaces). */
+export function replacesText(
+  machine: string,
+  from: { name: string; branch: string },
+  to: { name: string; branch?: string },
+) {
+  // The same name is another branch, or another team's connection.
+  const same = from.name === to.name
+  const old = same ? `${from.name} (${from.branch})` : from.name
+  const next = same && to.branch ? `${to.name} (${to.branch})` : to.name
+  return `${machine} now syncs from ${old}. It will sync from ${next} instead. Files already on it stay until the new repository changes them.`
+}
 export const configWarningQuery = (machineId: string) =>
   queryOptions({
     queryKey: ["config-sync", "warning", machineId] as const,
     queryFn: ({ signal }) => api<ConfigWarning>(`${machinePath(machineId)}/warning?workspace=personal`, { signal }),
   })
+
+/** Names the chosen repository in the server's warning sentence when no assignment exists yet (or it is changing). */
+export function warningText(text: string, repository?: string, currentRepository?: string) {
+  if (!repository) return text
+  const from = [currentRepository, "this repository"].find(
+    (name) => name && text.startsWith(`Anyone who can open ${name} `),
+  )
+  return from ? `Anyone who can open ${repository} ${text.slice(`Anyone who can open ${from} `.length)}` : text
+}
 
 /** The fences (`assignment_version`, `warning_revision`, `remote_revision`) come from the machine's status row. */
 export const acceptConfigConsent = (environment: ConfigEnvironment, warningRevision: string) =>
@@ -232,6 +252,11 @@ export const approveConfigRevision = (environment: ConfigEnvironment) =>
     remote_revision: environment.remote_revision,
     expected_version: environment.assignment_version,
   })
+/** Starts syncing, or changes the repository or direction; without a repository, the policy rule's. The machine must be online. */
+export const startConfigSync = (
+  machineId: string,
+  body: { repository_id?: string; mode?: string; warning_revision: string; expected_version: number },
+) => post(`${machinePath(machineId)}/start?workspace=personal`, body)
 export const removeConfigConsent = (environment: ConfigEnvironment) =>
   apiAction(
     `${machinePath(environment.machine_id)}/consent?${new URLSearchParams({
@@ -240,6 +265,21 @@ export const removeConfigConsent = (environment: ConfigEnvironment) =>
     })}`,
     { method: "DELETE" },
   )
+
+/** The repository line shown for a team's config sync request. */
+export const teamRequestDetail = (request: Pick<ConfigTeamSyncRequest, "repository_name" | "branch" | "changed">) =>
+  request.changed ? `${request.repository_name} · its paths changed` : `${request.repository_name} · ${request.branch}`
+
+/** Accepts or declines a team's request to sync its config to your own machine. */
+export const answerTeamSyncRequest = (
+  request: Pick<ConfigTeamSyncRequest, "machine_id" | "repository_id">,
+  accept: boolean,
+) =>
+  apiAction(`${machinePath(request.machine_id)}/team-request`, {
+    method: "PUT",
+    headers: json,
+    body: JSON.stringify({ repository_id: request.repository_id, accept }),
+  })
 
 export type ForceAction = "force_pull" | "force_push"
 export const forceWords: Record<ForceAction, string> = { force_pull: "FORCE PULL", force_push: "FORCE PUSH" }
@@ -270,6 +310,12 @@ export const configRepositoriesQuery = (page: number) =>
       ),
     placeholderData: (previous) => previous,
   })
+/** Your repositories to choose from in one select. */
+export const configRepositoryChoicesQuery = queryOptions({
+  queryKey: ["config-sync", "repository-choices"] as const,
+  queryFn: ({ signal }) =>
+    api<Data<"/v1/config-repositories">>("config-repositories?workspace=personal&limit=100&offset=0", { signal }),
+})
 export type RepositoryCandidate = Schemas["ConfigRepositoryCandidate"]
 /** One page of the GitHub repositories you could connect, by cursor (the list has no total). */
 export const repositoryCandidatesQuery = (cursor: string) =>
@@ -290,7 +336,7 @@ export const connectRepository = (body: {
 export const disconnectRepository = (id: string) =>
   apiAction(`config-repositories/${encodeURIComponent(id)}?workspace=personal`, { method: "DELETE" })
 
-/** A GitHub repository the team connected, read through the team's own connection. */
+/** A repository the team connected: read through its GitHub connection, or by each machine at its address (git). */
 export type TeamRepository = Schemas["TeamConfigRepository"]
 const teamRepositories = (teamId: string) => `teams/${encodeURIComponent(teamId)}/config-repositories`
 export const teamRepositoriesQuery = (teamId: string) =>
@@ -301,6 +347,59 @@ export const teamRepositoriesQuery = (teamId: string) =>
 /** Connects a repository by GitHub's id, or repairs an ended connection. */
 export const connectTeamRepository = (teamId: string, repositoryId: string) =>
   apiAction(`${teamRepositories(teamId)}/${encodeURIComponent(repositoryId)}`, { method: "PUT" })
+/**
+ * Where a person who first has to connect their own GitHub account comes back to (`return_to`): it names the team's repository
+ * the connect was for, and the person, so that nobody else signed in by then goes on with it.
+ */
+export const teamReconnectPath = (team: string, repository: string, person: string) =>
+  `/config?${new URLSearchParams({ workspace: team, repository, person })}`
+/** The team's repository a finished connect goes on with. `returnTo` is the server's answer, never this page's address. */
+export function teamReconnect(returnTo?: string, person?: string) {
+  const query = new URL(returnTo ?? "/", "http://console.invalid").searchParams
+  const [team, repository] = [query.get("workspace"), query.get("repository")]
+  return team && repository && person && query.get("person") === person ? { team, repository } : undefined
+}
+/** Goes on once, and only with a repository the team already has. A refusal is an answer: it is said with the name. */
+export const teamReconnectQuery = (target: ReturnType<typeof teamReconnect>) =>
+  queryOptions({
+    queryKey: ["team-reconnect", target] as const,
+    queryFn: async () => {
+      if (!target) return null
+      let name = "the team’s repository"
+      try {
+        const { items } = await api<{ items: TeamRepository[] }>(teamRepositories(target.team))
+        const repository = items.find((each) => each.repository_id === target.repository)
+        if (!repository) return null
+        name = repository.display_name
+        await connectTeamRepository(target.team, target.repository)
+        return { name }
+      } catch (error) {
+        return { name, error: error as Error }
+      }
+    },
+    enabled: Boolean(target),
+    retry: false,
+    staleTime: Infinity,
+    refetchOnWindowFocus: false,
+    refetchOnReconnect: false,
+  })
+/** Connects a repository by its address; each machine reads it with its own credentials. */
+export const connectTeamAddress = (
+  teamId: string,
+  { external_ref, display_name, branch }: Parameters<typeof connectRepository>[0],
+) =>
+  apiAction(`${teamRepositories(teamId)}/git`, {
+    method: "POST",
+    headers: json,
+    body: JSON.stringify({ external_ref, display_name, branch }),
+  })
+/** Connects the repository an access token reads (`GitHubStatus.team_token_url`), or gives a connected one a new token. */
+export const connectTeamToken = (teamId: string, token: string, repositoryId?: string) =>
+  apiAction(teamRepositories(teamId), {
+    method: "POST",
+    headers: json,
+    body: JSON.stringify({ token, repository_id: repositoryId }),
+  })
 export const removeTeamRepository = (teamId: string, repositoryId: string) =>
   apiAction(`${teamRepositories(teamId)}/${encodeURIComponent(repositoryId)}`, { method: "DELETE" })
 

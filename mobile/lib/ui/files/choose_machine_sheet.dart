@@ -35,7 +35,7 @@ Future<void> chooseMachineAndSend(
       startSendingToAll(context, machines, phones, files),
 );
 
-/// The console's Share a file or folder: [files], or what is picked now, go to a machine and one link leads to them.
+/// The console's Share files: [files], or what is picked now, go to a machine and one link leads to them.
 /// [machine] is the page's own; without it the person chooses, unless only one can hold them.
 Future<void> shareNew(
   BuildContext context, {
@@ -52,7 +52,11 @@ Future<void> shareNew(
       context,
       machine == null
           ? 'No machine can host files right now. Bring a machine online to share.'
-          : '${machine.alias} cannot host files right now. Bring it online to share.',
+          : !machine.online
+          ? '${machine.alias} cannot host files right now. Bring it online to share.'
+          : machine.filesWhy == Blocked.none
+          ? '${machine.alias} cannot host files right now.'
+          : filesReason(machine, AppScope.of(context).workspace.current),
     );
   }
   final List<LocalFile> chosen;

@@ -26,7 +26,7 @@
   const button = (label) => [...document.querySelectorAll("button")].find((b) => b.textContent.trim() === label)
   const page = () => document.body.innerText
 
-  const field = await until(() => document.querySelector('input[aria-label="Environment password"]'))
+  const field = await until(() => document.querySelector('input[name="vault-password"]'))
   pass("unlock form shown", Boolean(field))
   type(field, password)
   await sleep(100)
@@ -63,7 +63,7 @@
     menu.dispatchEvent(new PointerEvent(type, { bubbles: true, cancelable: true, button: 0, pointerType: "mouse" }))
   ;(
     await until(() =>
-      [...document.querySelectorAll("[role=menuitem]")].find((item) => item.textContent.trim() === "Remove…"),
+      [...document.querySelectorAll("[role=menuitem]")].find((item) => item.textContent.trim() === "Remove"),
     )
   )?.click()
   const confirm = await until(() =>

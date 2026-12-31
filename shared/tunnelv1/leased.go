@@ -21,7 +21,8 @@ type Lease struct {
 	OwnerSessionKind string    `json:"owner_session_kind"`
 	Deadline         time.Time `json:"deadline"`
 	LastRenewedAt    time.Time `json:"last_renewed_at"`
-	// State is connecting, ready, origin_unavailable, owner_disconnected, expired or stopped.
+	// State is connecting, ready, origin_unavailable, paused (over the plan's limit; nothing else pauses it),
+	// owner_disconnected, expired or stopped.
 	State string `json:"state"`
 	// EndpointState is ready, custom_domain_not_ready or ended: the last two have no address.
 	EndpointState string `json:"endpoint_state"`
@@ -121,3 +122,7 @@ func (t Tunnel) Leased() (Leased, error) {
 // EndLeaseHeader marks a DELETE of a tunnel by the machine that holds its lease: it ends a temporary tunnel, and never
 // deletes one that was made lasting in the meantime.
 const EndLeaseHeader = "X-Paperboat-End-Lease"
+
+// AskedByHeader carries, on a machine's create request, the credential the control plane asked the machine with: a machine
+// a team owns then makes the tunnel for that person instead of for its team.
+const AskedByHeader = "X-Paperboat-Asked-By"

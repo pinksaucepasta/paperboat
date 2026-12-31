@@ -1,5 +1,5 @@
 // Help (Docs, Support, Status) in the account menu and ⌘K, and API tokens as a tab of Access, against scripts/pages-stub.mjs (its header says how to start the stub and the console).
-// The console is built with PAPERBOAT_DOCS_URL and PAPERBOAT_SUPPORT_EMAIL set.
+// The console is built with PAPERBOAT_DOCS_URL set.
 //   ORIGIN=http://127.0.0.1:3171 PW_CHROMIUM=<chromium> [PW_MODULE=<playwright-core index.mjs>] [OUT=<dir for pictures>] \
 //     node scripts/check-help-and-access.mjs
 import { mkdirSync } from "node:fs"
@@ -51,7 +51,7 @@ async function run(name, options, workspace = "personal") {
     await page.locator('[data-slot="sidebar-footer"] button').filter({ visible: true }).click()
     await page.getByRole("menuitem").first().waitFor()
   }
-  await step("Help has Docs and Support with their addresses", async () => {
+  await step("Help has Docs, Support and Status with their addresses", async () => {
     await openHelp()
     await page.waitForTimeout(300)
     await shot("help")
@@ -59,7 +59,12 @@ async function run(name, options, workspace = "personal") {
       .getByRole("menuitem")
       .evaluateAll((list) => list.map((item) => `${item.textContent.trim()} ${item.href}`))
     const at = links.findIndex((link) => link.startsWith("Docs http"))
-    return (at > 0 && links[at + 1].startsWith("Support mailto:")) || JSON.stringify(links)
+    return (
+      (at > 0 &&
+        links[at + 1].startsWith("Support mailto:help@") &&
+        links[at + 2].startsWith("Status https://status.")) ||
+      JSON.stringify(links)
+    )
   })
   if (phone) {
     await page.reload()

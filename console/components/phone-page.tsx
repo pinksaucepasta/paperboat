@@ -1,23 +1,22 @@
 "use client"
 
-import { CheckIcon, CircleNotchIcon, PencilSimpleIcon, XIcon } from "@phosphor-icons/react"
-import { useRouter } from "next/navigation"
 import { useOwnerName } from "@/lib/api"
-import { addressTips, phoneAddress } from "@/lib/machine-addresses"
+import type { Machine } from "@/lib/api"
 import { phoneSystem, type PhoneMachine } from "@/lib/phones"
-import { useShellState } from "@/lib/use-shell-state"
-import { PhoneDot, RemovePhone, useRenamePhone } from "@/components/phone-rows"
 import { Detail } from "@/components/detail"
-import { DeviceIcon } from "@/components/device-icon"
 import { SendFilesButton } from "@/components/files/file-dialogs"
 import { Transfers } from "@/components/files/transfers"
-import { InfoTip } from "@/components/info-tip"
-import { DangerRow, DangerZone, SectionHeading } from "@/components/section"
+import { MachineTags } from "@/components/machine-tags"
+import { SectionHeading } from "@/components/section"
 import { Time } from "@/components/time"
+import { IpDetails, IpTip, LastSeenDetail } from "@/components/machine-address"
+import { DangerZone, MachineTitle } from "@/components/machine-identity"
 import { Button } from "@/components/button"
-import { Input } from "@/components/input"
-import { ErrorMessage } from "@/components/error-reference"
-import { PageTitle } from "@/components/page-main"
+import { KeptPart } from "@/components/kept"
+import { TextSkeleton } from "@/components/skeletons"
+import { useLastCount } from "@/lib/last-count"
+import { phoneAddress } from "@/lib/machine-addresses"
+import { UploadSimpleIcon } from "@phosphor-icons/react"
 
 function Details({ children }: { children: React.ReactNode }) {
   return (
@@ -28,158 +27,96 @@ function Details({ children }: { children: React.ReactNode }) {
   )
 }
 
-/**
- * A phone's page, laid out like a computer's Overview with only what applies to a phone: its name (renamed in place),
- * Send files where a computer has New terminal, what it is and what waits for it, and removing it. A phone hosts
- * nothing, so it has no tabs.
- */
-export function PhonePage({ phone }: { phone: PhoneMachine }) {
-  const router = useRouter()
-  const [confirming, setConfirming] = useShellState("phone-page.tsx:confirming", false)
-  const owner = useOwnerName(phone)
-  const computerIp = phone.assigned_ip
-  const phoneIp = phoneAddress(computerIp)
+/** Which of the first three rows below this phone has and whether it may be removed, a bit each. */
+const detailsKey = "phone:{machine}"
+/** Whether the machine of the open page was a phone, before it is loaded. */
+export const usePhoneBefore = () => useLastCount(detailsKey, undefined) !== undefined
+
+const tips = { "Computer IP": <IpTip name="Computer IP" />, "App IP": <IpTip name="App IP" /> }
+
+/** That page before the phone is known. */
+export function LoadingPhone() {
+  const has = useLastCount(detailsKey, undefined) ?? 14
+  const rows = ["Name", "Owner", "Tags", "Computer IP", "App IP", "OS", "Model", "Version", "Added", "Last seen"]
   return (
-    <div className="mx-auto flex w-full max-w-6xl flex-col gap-10 px-4 py-6 md:px-8 md:py-8">
+    <div className="mx-auto flex w-full max-w-6xl flex-col gap-10 px-4 py-6 md:px-8 md:py-8" inert>
       <div className="flex flex-wrap items-start gap-4">
-        <div className="flex min-w-0 flex-1 basis-60 flex-col">
-          <PhoneTitle phone={phone} />
+        <div className="flex min-w-0 flex-1 basis-60 flex-col gap-2">
+          <TextSkeleton line="text-2xl" className="w-48" />
+          <TextSkeleton className="w-16" />
         </div>
-        <SendFilesButton phone={phone} variant="secondary" />
+        <Button size="lg">
+          <UploadSimpleIcon data-icon="inline-start" />
+          Send files
+        </Button>
       </div>
       <Details>
-        <Detail label="Name">{phone.alias}</Detail>
-        {owner && <Detail label="Owner">{owner}</Detail>}
-        {computerIp && (
-          <Detail
-            label="Computer IP"
-            tip={<InfoTip label="About Computer IP">{addressTips.computer}</InfoTip>}
-            mono
-            copy={computerIp}
-          >
-            {computerIp}
-          </Detail>
-        )}
-        {phoneIp && (
-          <Detail
-            label="Phone IP"
-            tip={<InfoTip label="About Phone IP">{addressTips.phone}</InfoTip>}
-            mono
-            copy={phoneIp}
-          >
-            {phoneIp}
-          </Detail>
-        )}
-        <Detail label="OS">{phoneSystem(phone)}</Detail>
-        {/* What the app reports itself; a phone that has not yet leaves the row out rather than empty. */}
-        {phone.phone.model && <Detail label="Model">{phone.phone.model}</Detail>}
-        {phone.phone.app_version && (
-          <Detail label="Version" mono>
-            {phone.phone.app_version}
-          </Detail>
-        )}
-        <Detail label="Added">
-          <Time iso={phone.phone.signed_in_at} />
-        </Detail>
-        {(phone.online || phone.last_seen_at) && (
-          <Detail label="Last seen">{phone.online ? "Connected" : <Time iso={phone.last_seen_at!} relative />}</Detail>
-        )}
-        <Detail label="Machine ID" mono copy={phone.id}>
-          {phone.id}
-        </Detail>
+        {[...rows, "Machine ID"]
+          .filter((label, index) => index < 2 || index > 4 || has & (1 << (index - 2)))
+          .map((label) => (
+            <Detail key={label} label={label} tip={tips[label as keyof typeof tips]}>
+              <TextSkeleton className="w-32" />
+            </Detail>
+          ))}
       </Details>
-      <Transfers scope={phone.id} />
-      <DangerZone>
-        <DangerRow
-          title="Remove machine"
-          description="It is signed out right away. To use it again, sign in from the app."
-          action="Remove machine"
-          onAction={() => setConfirming(true)}
-        />
-        {confirming && (
-          <RemovePhone phone={phone} onClose={() => setConfirming(false)} onDone={() => router.push("/")} />
-        )}
-      </DangerZone>
+      <KeptPart name="below" />
+      {(has & 8) > 0 && <DangerZone machine={{ can_manage: true, app: {} } as Machine} />}
     </div>
   )
 }
 
-const inPlace =
-  "h-auto rounded-none border-0 border-b border-dashed border-border bg-transparent px-0 shadow-none focus-visible:border-ring focus-visible:ring-0 dark:bg-transparent"
-
-/** The icon, the name (a pencil on hover renames it in place) and the status dot. */
-function PhoneTitle({ phone }: { phone: PhoneMachine }) {
-  const [editing, setEditing] = useShellState("phone-page.tsx:editing", false)
-  const [name, setName] = useShellState("phone-page.tsx:name", phone.alias)
-  const final = name.trim()
-  const save = useRenamePhone(phone, () => setEditing(false))
-  const submit = () => (final === phone.alias ? setEditing(false) : final && save.mutate(final))
-  if (!editing)
-    return (
-      <div className="group/title flex min-w-0 items-center gap-1">
-        <DeviceIcon type={phone.device_type} className="mr-1 size-6" />
-        <PageTitle>{phone.alias}</PageTitle>
-        <PhoneDot
-          phone={phone}
-          letters={/^[a-z]/.test(phone.alias) ? "small" : undefined}
-          className="ml-1.5 text-2xl"
-        />
-        <Button
-          variant="ghost"
-          size="icon-lg"
-          aria-label="Rename"
-          onClick={() => {
-            setName(phone.alias)
-            setEditing(true)
-          }}
-          className="text-muted-foreground opacity-0 transition-opacity group-hover/title:opacity-100 focus-visible:opacity-100 pointer-coarse:opacity-100"
-        >
-          <PencilSimpleIcon className="size-4" />
-        </Button>
-      </div>
-    )
+/**
+ * A phone's page, laid out like a computer's Overview with only what applies to a phone: its name and icon (edited in
+ * place) and tags,
+ * Send files where a computer has New terminal, what it is and what waits for it, and removing it. A phone hosts
+ * nothing, so it has no tabs.
+ */
+export function PhonePage({ phone }: { phone: PhoneMachine }) {
+  const owner = useOwnerName(phone)
+  const shown = {
+    Tags: phone.tags?.length,
+    "Computer IP": phone.assigned_ip,
+    "App IP": phoneAddress(phone.assigned_ip),
+    "Danger zone": phone.can_manage,
+  }
+  useLastCount(
+    detailsKey,
+    Object.values(shown).reduce<number>((sum, value, bit) => sum + (value ? 1 << bit : 0), 0),
+  )
   return (
-    <form
-      className="flex min-w-0 flex-col gap-1"
-      onSubmit={(event) => {
-        event.preventDefault()
-        submit()
-      }}
-      onKeyDown={(event) => event.key === "Escape" && !save.isPending && setEditing(false)}
-    >
-      <div className="flex min-w-0 items-center gap-1">
-        <DeviceIcon type={phone.device_type} className="mr-1 size-6" />
-        <Input
-          autoFocus
-          aria-label="Name"
-          value={name}
-          maxLength={120}
-          onChange={(event) => setName(event.target.value)}
-          aria-invalid={!final}
-          size={Math.max(name.length, 4)}
-          className={`${inPlace} w-auto max-w-full min-w-0 py-0 font-heading text-2xl font-semibold tracking-tight md:text-2xl`}
-          autoComplete="off"
-          spellCheck={false}
-        />
-        <Button type="submit" variant="ghost" size="icon-lg" aria-label="Save" disabled={!final || save.isPending}>
-          {save.isPending ? <CircleNotchIcon className="size-4 animate-spin" /> : <CheckIcon className="size-4" />}
-        </Button>
-        <Button
-          type="button"
-          variant="ghost"
-          size="icon-lg"
-          aria-label="Cancel"
-          onClick={() => setEditing(false)}
-          disabled={save.isPending}
-        >
-          <XIcon className="size-4" />
-        </Button>
+    <div className="mx-auto flex w-full max-w-6xl flex-col gap-10 px-4 py-6 md:px-8 md:py-8">
+      <div className="flex flex-wrap items-start gap-4">
+        <div className="flex min-w-0 flex-1 basis-60 flex-col gap-2">
+          <MachineTitle machine={phone} />
+          <MachineTags machine={phone} />
+        </div>
+        <SendFilesButton phone={phone} />
       </div>
-      {save.isError && (
-        <p className="text-xs text-destructive">
-          <ErrorMessage error={save.error} />
-        </p>
-      )}
-    </form>
+      <Details>
+        <Detail label="Name">{phone.alias}</Detail>
+        {owner && <Detail label="Owner">{owner}</Detail>}
+        {phone.tags && phone.tags.length > 0 && <Detail label="Tags">{phone.tags.join(", ")}</Detail>}
+        <IpDetails machine={phone} />
+        <Detail label="OS">{phoneSystem(phone)}</Detail>
+        {/* What the app reports itself; a phone that has not yet leaves the row out rather than empty. */}
+        {phone.app.model && <Detail label="Model">{phone.app.model}</Detail>}
+        {phone.app.app_version && (
+          <Detail label="Version" mono>
+            {phone.app.app_version}
+          </Detail>
+        )}
+        <Detail label="Added">
+          <Time iso={phone.app.signed_in_at} />
+        </Detail>
+        <LastSeenDetail machine={phone} />
+        <Detail label="Machine ID" mono copy={phone.id}>
+          {phone.id}
+        </Detail>
+      </Details>
+      <KeptPart name="below">
+        <Transfers scope={phone.id} />
+      </KeptPart>
+      <DangerZone machine={phone} />
+    </div>
   )
 }

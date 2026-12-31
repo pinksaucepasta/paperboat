@@ -11,7 +11,7 @@ import (
 	"github.com/pinksaucepasta/paperboat/server/internal/config"
 )
 
-// TestStripeSandboxAddon runs the add-on calls against a Stripe test-mode account: add, switch, seat purchase with the add-on
+// TestStripeSandboxAddon runs the add-on calls against a Stripe test-mode account: add, seat purchase with the add-on
 // item present, and remove, reading the subscription back through the same parser the webhook reconcile uses. It needs
 // PB_STRIPE_SANDBOX_KEY (a test key; live keys are refused by the client) and PAPERBOAT_STRIPE_BASE_URL.
 func TestStripeSandboxAddon(t *testing.T) {
@@ -42,9 +42,8 @@ func TestStripeSandboxAddon(t *testing.T) {
 		return post("/v1/prices", url.Values{"product": {product}, "currency": {"usd"}, "unit_amount": {strconv.FormatInt(cents, 10)}, "recurring[interval]": {"month"}}).ID
 	}
 	b := config.Default().Business
-	ssoCents, _ := b.AddonPriceCents("sso", "month")
-	bothCents, _ := b.AddonPriceCents("sso_scim", "month")
-	plan, sso, both := price(1500), price(ssoCents), price(bothCents)
+	cents, _ := b.AddonPriceCents("saml", "month")
+	plan, saml := price(1500), price(cents)
 	created := post("/v1/subscriptions", url.Values{"customer": {customer}, "items[0][price]": {plan}, "items[0][quantity]": {"2"}})
 	defer func() {
 		_ = c.do(context.Background(), "DELETE", "/v1/subscriptions/"+created.ID, "", nil, &struct{ ID string }{})
@@ -71,20 +70,16 @@ func TestStripeSandboxAddon(t *testing.T) {
 		}
 		return s
 	}
-	added := change(AddonChange{PriceID: sso, Addon: "sso"}, "add")
-	if added.AddonPriceID != sso || added.AddonItemID == "" || added.PriceID != plan || added.ItemID != base0.ItemID {
+	added := change(AddonChange{PriceID: saml, Addon: "saml"}, "add")
+	if added.AddonPriceID != saml || added.AddonItemID == "" || added.PriceID != plan || added.ItemID != base0.ItemID {
 		t.Fatalf("after add = %+v", added)
-	}
-	switched := change(AddonChange{AddonItemID: added.AddonItemID, PriceID: both, Addon: "sso_scim"}, "switch")
-	if switched.AddonPriceID != both || switched.AddonItemID != added.AddonItemID {
-		t.Fatalf("after switch = %+v", switched)
 	}
 	// A seat purchase keeps working with the add-on item on the subscription.
 	seats, err := c.UpdateSubscriptionSeats(ctx, created.ID, base0.ItemID, 3, "addon-seats-"+x)
-	if err != nil || seats.Quantity != 3 || seats.AddonPriceID != both {
+	if err != nil || seats.Quantity != 3 || seats.AddonPriceID != saml {
 		t.Fatalf("seat purchase = %+v, %v", seats, err)
 	}
-	removed := change(AddonChange{AddonItemID: switched.AddonItemID}, "remove")
+	removed := change(AddonChange{AddonItemID: added.AddonItemID}, "remove")
 	if removed.AddonItemID != "" || removed.PriceID != plan || get().AddonItemID != "" {
 		t.Fatalf("after remove = %+v", removed)
 	}

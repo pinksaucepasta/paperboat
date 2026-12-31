@@ -1,12 +1,15 @@
 import { CommandSearch } from "@/components/command-search"
+import { CopyText, copyShown } from "@/components/copy-button"
 import { Detail } from "@/components/detail"
 import { Crumb, CrumbLink, HeaderBar } from "@/components/header-bar"
+import { ProblemsBell } from "@/components/problems/bell"
 import { PageMain, PageTitle } from "@/components/page-main"
 import { PageTabs, tabPanelProps, type PageTab } from "@/components/page-tabs"
 import { SectionHeading } from "@/components/section"
-import { Skeleton } from "@/components/ui/skeleton"
-import { loadAhead } from "@/lib/load-later"
+import { useKeptHeight } from "@/components/kept"
+import { useCount } from "@/lib/last-count"
 import { cn } from "@/lib/utils"
+import { TextSkeleton } from "@/components/skeletons"
 
 /** A page: its crumbs and search, and the one content column. A record's page passes `parent`. */
 export function Page({
@@ -20,9 +23,16 @@ export function Page({
 }) {
   return (
     <>
-      <HeaderBar actions={<CommandSearch />}>
+      <HeaderBar
+        actions={
+          <>
+            <ProblemsBell />
+            <CommandSearch />
+          </>
+        }
+      >
         {parent && <CrumbLink href={parent.href}>{parent.title}</CrumbLink>}
-        <Crumb>{title ?? <Skeleton className="my-0.5 h-4 w-24" />}</Crumb>
+        <Crumb>{title ?? <TextSkeleton className="w-24" />}</Crumb>
       </HeaderBar>
       <PageMain className="flex flex-col gap-8">{children}</PageMain>
     </>
@@ -33,33 +43,47 @@ export function Page({
 export function RecordHeader({
   title,
   facts,
+  known = title !== undefined,
+  titleLine = "text-2xl",
   children,
 }: {
   title?: React.ReactNode
   facts: React.ReactNode[]
+  /** All facts are there; usually when the title is. */
+  known?: boolean
+  /** The line of a title that is no PageTitle. */
+  titleLine?: string
   children?: React.ReactNode
 }) {
   const shown = facts.filter(Boolean)
+  const loading = !known
+  // On a phone they take more than one line.
+  const [line, height = 22] = useKeptHeight("facts", !loading)
   return (
     <header className="flex flex-wrap items-start gap-x-4 gap-y-3">
       <div className="flex min-w-0 flex-1 basis-60 flex-col gap-1">
-        <PageTitle>{title ?? <Skeleton className="my-1 h-6 w-48" />}</PageTitle>
-        <div className="flex flex-wrap items-center gap-x-2 gap-y-0.5 text-sm text-muted-foreground">
-          {title === undefined ? (
-            <Skeleton className="my-0.5 h-4 w-72 max-w-full" />
-          ) : (
-            shown.map((fact, index) => (
-              // The dot is part of the fact's text, so on a wrapped fact it follows the last word.
-              <span key={index} className="min-w-0 wrap-anywhere">
-                {fact}
-                {index < shown.length - 1 && (
-                  <span aria-hidden className="ml-2">
-                    ·
+        {typeof title === "string" || !title ? (
+          <PageTitle>{title ?? <TextSkeleton line={titleLine} className="w-48" />}</PageTitle>
+        ) : (
+          title
+        )}
+        <div ref={line} className="flex flex-wrap items-center gap-x-2 gap-y-0.5 text-sm text-muted-foreground">
+          {loading
+            ? Array.from({ length: Math.max(1, Math.round((height + 2) / 24)) }, (_, row) => (
+                <TextSkeleton key={row} line="w-full" className="w-72" />
+              ))
+            : shown.map((fact, index) => (
+                <span key={index} className="flex max-w-full min-w-0 items-center">
+                  <span className="min-w-0 truncate" title={typeof fact === "string" ? fact : undefined}>
+                    {fact}
                   </span>
-                )}
-              </span>
-            ))
-          )}
+                  {index < shown.length - 1 && (
+                    <span aria-hidden className="ml-2 shrink-0">
+                      ·
+                    </span>
+                  )}
+                </span>
+              ))}
         </div>
       </div>
       {children && <div className="flex shrink-0 items-center gap-2">{children}</div>}
@@ -67,23 +91,46 @@ export function RecordHeader({
   )
 }
 
-export type Attention = { key: string; title: string; detail?: React.ReactNode; action?: React.ReactNode }
+export type Attention = { key: string; title: React.ReactNode; detail?: React.ReactNode; action?: React.ReactNode }
 
-/** What is wrong with a record, above everything else; nothing when nothing is. */
-export function NeedsAttention({ items }: { items: (Attention | false | undefined | null)[] }) {
-  const shown = items.filter((item): item is Attention => Boolean(item))
-  if (shown.length === 0) return null
+/**
+ * What is wrong with a record, above everything else; nothing when nothing is. Until all of it is known (`ready`) it keeps
+ * the room of what was wrong last time.
+ */
+export function NeedsAttention({
+  items,
+  ready,
+  name = "attention",
+}: {
+  items: (Attention | false | undefined | null)[]
+  ready: boolean
+  /** Where a page has more than one. */
+  name?: string
+}) {
+  const known = items.filter((item): item is Attention => Boolean(item))
+  const count = useCount(name, ready ? known.length : undefined)
+  const [box, height] = useKeptHeight(name, ready && count > 0)
+  if (count === 0) return null
+  const shown: Attention[] = ready
+    ? known
+    : Array.from({ length: count }, (_, n) => ({
+        key: `${n}`,
+        title: <TextSkeleton className="w-40" />,
+        detail: <TextSkeleton className="w-72" />,
+      }))
   return (
     <section
-      className="flex flex-col divide-y divide-warning/15 rounded-lg bg-warning/10"
+      ref={box}
+      style={ready ? undefined : { height }}
+      className="flex flex-col divide-y divide-warning/15 overflow-hidden rounded-lg bg-warning/10"
       aria-label="Needs attention"
       data-needs-attention
     >
       {shown.map((item) => (
         <div key={item.key} className="flex flex-wrap items-center gap-x-4 gap-y-2 px-4 py-3 text-sm">
           <div className="flex min-w-0 flex-1 basis-60 flex-col gap-0.5">
-            <span className="font-medium">{item.title}</span>
-            {item.detail && <span className="text-muted-foreground">{item.detail}</span>}
+            <div className="font-medium">{item.title}</div>
+            {item.detail && <div className="text-muted-foreground">{item.detail}</div>}
           </div>
           {item.action}
         </div>
@@ -92,31 +139,23 @@ export function NeedsAttention({ items }: { items: (Attention | false | undefine
   )
 }
 
-/** A tab bar and what it switches. `ahead` loads a tab that comes after the page, once the pointer or focus reaches it. */
+/** A tab bar and what it switches. */
 export function Tabbed<Id extends string>({
   label,
   tabs,
   value,
   onChange,
-  ahead,
   children,
 }: {
   label: string
   tabs: readonly PageTab<Id>[]
   value: Id
   onChange: (id: Id) => void
-  ahead?: Partial<Record<Id, () => Promise<unknown>>>
   children: React.ReactNode
 }) {
-  const reach = (event: React.SyntheticEvent) => {
-    const load = ahead?.[(event.target as HTMLElement).closest<HTMLElement>("[data-tab]")?.dataset.tab as Id]
-    if (load) loadAhead(load)
-  }
   return (
     <div className="flex flex-col gap-6">
-      <div onPointerOver={reach} onFocus={reach}>
-        <PageTabs label={label} tabs={tabs} value={value} onChange={onChange} />
-      </div>
+      <PageTabs label={label} tabs={tabs} value={value} onChange={onChange} />
       <div {...tabPanelProps(value)} className="flex min-w-0 flex-col gap-10">
         {children}
       </div>
@@ -144,21 +183,34 @@ export function Panel({
   )
 }
 
-export type Fact = [label: string, value: React.ReactNode] | false | undefined | null
+/** An ID, a code or a path among the facts: one line, whole on hover, copied with a click. */
+export const Copied = ({ value }: { value: string }) => (
+  <CopyText value={value} title={value} className={`font-mono text-code ${copyShown}`} />
+)
 
-/** Label and value rows of one record, two columns on a wide screen unless they stand in a dialog (`single`). */
+/** A value of a record that is still loading, on the line of the value. */
+export const FactSkeleton = ({ className = "w-32" }: { className?: string }) => <TextSkeleton className={className} />
+
+/** `count` lines of a record whose labels depend on it. */
+export const loadingFacts = (count: number): Fact[] =>
+  Array.from({ length: count }, (_, n) => [
+    `${n}`,
+    <FactSkeleton key={n} />,
+    false,
+    <FactSkeleton key={n} className="w-24" />,
+  ])
+
+export type Fact =
+  [label: string, value: React.ReactNode, sentence?: boolean, shown?: React.ReactNode] | false | undefined | null
+
+/** Label and value rows of one record (a fourth part stands for the label while that is unknown), two columns on a wide screen unless they stand in a dialog (`single`). */
 export function Facts({ rows, single }: { rows: Fact[]; single?: boolean }) {
   return (
-    <dl
-      className={cn(
-        "grid border-t border-divider max-sm:[&_time]:whitespace-normal",
-        !single && "sm:grid-cols-2 sm:gap-x-10",
-      )}
-    >
+    <dl className={cn("grid border-t border-divider", !single && "sm:grid-cols-2 sm:gap-x-10")}>
       {rows.map(
         (row) =>
           row && (
-            <Detail key={row[0]} label={row[0]}>
+            <Detail key={row[0]} label={row[3] ?? row[0]} sentence={row[2]}>
               {row[1]}
             </Detail>
           ),

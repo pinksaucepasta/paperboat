@@ -1,16 +1,18 @@
 package policy
 
 import (
+	"fmt"
 	"slices"
 	"strconv"
 	"strings"
 
+	"github.com/pinksaucepasta/paperboat/shared/jsonfile"
 	"github.com/tailscale/hujson"
 )
 
 // Parse reads a policy file: JSON with comments and trailing commas (HuJSON). Unknown keys,
-// duplicate keys and wrong types are errors with the path where they occur. Parse checks
-// only the shape; Compile checks names against a workspace.
+// duplicate keys and wrong types are errors with the path where they occur. Every message
+// starts with the line and column. Parse checks only the shape; Compile checks names against a workspace.
 func Parse(src []byte) (Document, Errors) {
 	var c collector
 	v, err := hujson.Parse(src)
@@ -21,7 +23,7 @@ func Parse(src []byte) (Document, Errors) {
 	var d Document
 	obj, ok := object(&c, "", v)
 	if !ok {
-		return Document{}, c.errs.sorted()
+		return Document{}, located(src, v, c.errs.sorted())
 	}
 	for _, m := range members(&c, "", obj) {
 		p := pointer("", m.name)
@@ -40,9 +42,7 @@ func Parse(src []byte) (Document, Errors) {
 				d.HoldFiles = who
 			}
 		case "approve_new_machines":
-			if b, ok := boolean(&c, p, m.value); ok {
-				d.ApproveNewMachines = &b
-			}
+			d.ApproveNewMachines = parseApproveNewMachines(&c, p, m.value)
 		case "default_access":
 			d.DefaultAccess = parseDefaultAccess(&c, p, m.value)
 		case "recording_sharing":
@@ -51,6 +51,13 @@ func Parse(src []byte) (Document, Errors) {
 				c.add(p, "unknown_access", "%q is not a recording sharing; use anyone, emails or off", mode)
 			} else {
 				d.RecordingSharing = mode
+			}
+		case "terminal_sharing":
+			mode, ok := str(&c, p, m.value)
+			if ok && mode != RecordingSharingAnyone && mode != RecordingSharingEmails && mode != RecordingSharingOff {
+				c.add(p, "unknown_access", "%q is not a terminal sharing; use anyone, emails or off", mode)
+			} else {
+				d.TerminalSharing = mode
 			}
 		case "recording_start":
 			who, ok := str(&c, p, m.value)
@@ -70,10 +77,48 @@ func Parse(src []byte) (Document, Errors) {
 		case "config_sync":
 			d.ConfigSync = parseConfigSync(&c, p, m.value)
 		default:
-			c.add(p, "unknown_field", "unknown field %q; allowed: $schema, allow_private_access, hold_files, approve_new_machines, default_access, recording_sharing, recording_start, groups, tags, rules, tests, config_sync", m.name)
+			c.unknownField(p, m.name, "$schema", "allow_private_access", "hold_files", "approve_new_machines", "default_access", "recording_sharing", "recording_start", "terminal_sharing", "groups", "tags", "rules", "tests", "config_sync")
 		}
 	}
-	return d, c.errs.sorted()
+	return d, located(src, v, c.errs.sorted())
+}
+
+// located writes the line and column of each error's path before its message.
+func located(src []byte, v hujson.Value, errs Errors) Errors {
+	if len(errs) == 0 {
+		return errs
+	}
+	loc := jsonfile.Locate(src, v)
+	for i, e := range errs {
+		path := strings.Split(e.Path, "/")[1:]
+		if e.Path == "" {
+			path = nil
+		}
+		for j, part := range path {
+			path[j] = strings.ReplaceAll(strings.ReplaceAll(part, "~1", "/"), "~0", "~")
+		}
+		line, col, valueCol := loc.Key(path)
+		if e.Code != "unknown_field" && valueCol > 0 {
+			col = valueCol
+		}
+		if e.Code == "duplicate_key" {
+			for _, d := range loc.Duplicates {
+				if slices.Equal(d.Path, path) {
+					line, col = loc.LineCol(d.Offset)
+				}
+			}
+		}
+		errs[i].Message = fmt.Sprintf("line %d, column %d: %s", line, col, e.Message)
+	}
+	return errs
+}
+
+func (c *collector) unknownField(path, name string, allowed ...string) {
+	hint := ""
+	if s := jsonfile.Suggest(name, allowed); s != "" {
+		hint = fmt.Sprintf(". Did you mean %q?", s)
+	}
+	c.add(path, "unknown_field", "unknown field %q; allowed: %s%s", name, strings.Join(allowed, ", "), hint)
 }
 
 func syntaxMessage(err error) string {
@@ -163,6 +208,31 @@ func stringListMap(c *collector, path string, v hujson.Value) map[string][]strin
 	return out
 }
 
+func parseApproveNewMachines(c *collector, path string, v hujson.Value) *ApproveNewMachines {
+	if l, ok := v.Value.(hujson.Literal); ok && (l.Kind() == 't' || l.Kind() == 'f') {
+		return &ApproveNewMachines{Off: !l.Bool()}
+	}
+	o, ok := v.Value.(*hujson.Object)
+	if !ok {
+		c.add(path, "wrong_type", "must be true, false or {\"except\": [...]}")
+		return nil
+	}
+	var out ApproveNewMachines
+	have := false
+	for _, m := range members(c, path, o) {
+		if m.name != "except" {
+			c.unknownField(pointer(path, m.name), m.name, "except")
+			continue
+		}
+		have = true
+		out.Except = stringList(c, pointer(path, "except"), m.value)
+	}
+	if !have {
+		c.add(pointer(path, "except"), "required", "approve_new_machines needs \"except\", or is true or false")
+	}
+	return &out
+}
+
 func parseDefaultAccess(c *collector, path string, v hujson.Value) *DefaultAccess {
 	o, ok := object(c, path, v)
 	if !ok {
@@ -172,7 +242,7 @@ func parseDefaultAccess(c *collector, path string, v hujson.Value) *DefaultAcces
 	for _, m := range members(c, path, o) {
 		fp := pointer(path, m.name)
 		if m.name != "tunnels" {
-			c.add(fp, "unknown_field", "unknown field %q; allowed: tunnels", m.name)
+			c.unknownField(fp, m.name, "tunnels")
 			continue
 		}
 		mode, ok := str(c, fp, m.value)
@@ -219,7 +289,7 @@ func parseRules(c *collector, path string, v hujson.Value) []Rule {
 			case "note":
 				r.Note, _ = str(c, fp, m.value)
 			default:
-				c.add(fp, "unknown_field", "unknown field %q; allowed: src, dst, allow, deny, ports, note", m.name)
+				c.unknownField(fp, m.name, "src", "dst", "allow", "deny", "ports", "note")
 			}
 		}
 		for _, k := range []string{"src", "dst"} {
@@ -262,7 +332,7 @@ func parseTests(c *collector, path string, v hujson.Value) []Test {
 			case "deny":
 				t.Deny = stringList(c, fp, m.value)
 			default:
-				c.add(fp, "unknown_field", "unknown field %q; allowed: src, dst, allow, deny", m.name)
+				c.unknownField(fp, m.name, "src", "dst", "allow", "deny")
 			}
 		}
 		for _, k := range []string{"src", "dst"} {
@@ -351,10 +421,14 @@ func parseConfigSync(c *collector, path string, v hujson.Value) []ConfigSyncRule
 				if allow, ok := boolean(c, fp, m.value); ok {
 					r.AllowOtherRepository = &allow
 				}
+			case "sync":
+				if r.Sync, ok = str(c, fp, m.value); ok && r.Sync != "pull_only" {
+					c.add(fp, "invalid_sync", "sync is \"pull_only\": a team's repository is read only, so its machines only take files from it, not %q", r.Sync)
+				}
 			case "note":
 				r.Note, _ = str(c, fp, m.value)
 			default:
-				c.add(fp, "unknown_field", "unknown field %q; allowed: dst, repository, branch, allow_other_repository, note", m.name)
+				c.unknownField(fp, m.name, "dst", "repository", "branch", "allow_other_repository", "sync", "note")
 			}
 		}
 		for _, k := range []string{"dst", "repository"} {

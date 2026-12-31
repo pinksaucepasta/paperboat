@@ -1,0 +1,27 @@
+"use client"
+
+import { useQueryClient } from "@tanstack/react-query"
+import { usePathname } from "next/navigation"
+import { useMemo, useState } from "react"
+import { operatorQuery, type Operator } from "@/lib/api"
+import { CountsFromCookie } from "@/lib/last-count"
+
+/** What the server read for this page load (app/(panel)/layout.tsx), so that its HTML is already the page the operator gets. */
+export function OperatorFromServer({
+  operator,
+  counts: read,
+  children,
+}: {
+  operator?: Operator
+  counts: [string, number][]
+  children: React.ReactNode
+}) {
+  const client = useQueryClient()
+  const path = usePathname()
+  const [counts] = useState(() => {
+    if (operator && !client.getQueryData(operatorQuery.key)) client.setQueryData(operatorQuery.key, operator)
+    return new Map(read)
+  })
+  const known = useMemo(() => ({ counts, path }), [counts, path])
+  return <CountsFromCookie value={known}>{children}</CountsFromCookie>
+}

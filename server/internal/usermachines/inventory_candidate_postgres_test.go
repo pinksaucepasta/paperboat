@@ -100,10 +100,10 @@ WHERE p.team_id=$1`, team, member, m("team_all"), admin)
 	// The access rule alone, as the inventory evaluated it before the candidate clause.
 	expected := func(actor string, scoped bool, teamID any) []string {
 		rows, err := store.SQL().QueryContext(ctx, `SELECT m.id FROM paperboat.user_machines m WHERE m.id LIKE 'ic_machine_%_'||$4 AND m.deleted_at IS NULL AND (
- (NOT $2::boolean AND (paperboat.machine_management_allowed($1,m.id) OR EXISTS(SELECT 1 FROM unnest(ARRAY['terminal','exec','managed_ssh','files','tunnel_manage']) cap WHERE paperboat.machine_capability_allowed($1,m.id,cap))))
+ (NOT $2::boolean AND (paperboat.machine_upkeep_allowed($1,m.id) OR EXISTS(SELECT 1 FROM unnest(ARRAY['terminal','exec','managed_ssh','files','tunnel_manage']) cap WHERE paperboat.machine_capability_allowed($1,m.id,cap))))
  OR ($2::boolean AND $3::text IS NULL AND m.user_id=$1 AND m.owner_team_id IS NULL)
  OR ($2::boolean AND $3::text IS NOT NULL AND EXISTS(SELECT 1 FROM paperboat.teams t JOIN paperboat.team_members member USING(team_id) WHERE t.team_id=$3 AND t.deleted_at IS NULL AND NOT t.suspended AND member.account_id=$1 AND member.active)
- AND ((m.owner_team_id=$3 AND paperboat.machine_management_allowed($1,m.id))
+ AND ((m.owner_team_id=$3 AND paperboat.machine_upkeep_allowed($1,m.id))
   OR (paperboat.team_machine_bound_for($1,$3,m.id) AND ((m.owner_team_id IS NULL AND m.user_id=$1) OR EXISTS(SELECT 1 FROM paperboat.teams mt JOIN paperboat.team_members mm ON mm.team_id=mt.team_id AND mm.account_id=$1 AND mm.active WHERE mt.team_id=$3 AND (mt.owner_account=$1 OR mm.role='admin'))))
   OR EXISTS(SELECT 1 FROM unnest(ARRAY['terminal','exec','managed_ssh','files','tunnel_manage']) cap WHERE paperboat.team_machine_capability_allowed($1,$3,m.id,cap)))))
  ORDER BY m.id`, actor, scoped, teamID, s)

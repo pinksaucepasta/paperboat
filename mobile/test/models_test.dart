@@ -157,8 +157,31 @@ void main() {
       expect(m.canReceiveFiles, isFalse);
       expect(m.lastSeenAt, isNotNull);
       expect(m.terminalWhy, Blocked.none);
-      expect(m.services, isEmpty);
     });
+
+    test(
+      'shared with you is another account’s machine, as the console decides',
+      () {
+        Machine machine({String ownerAccount = '', bool teamOwned = false}) =>
+            Machine.fromJson({
+              'id': 'm',
+              'alias': 'm',
+              'ownerAccount': ownerAccount,
+              'teamOwned': teamOwned,
+            });
+        // Signed in as a1. My own machine, and my own machine shared into a team (the same row in Personal
+        // and in the team: ownerAccount is mine, no team owns it), are mine.
+        expect(machine(ownerAccount: 'a1').sharedWithYou('a1'), isFalse);
+        expect(machine(ownerAccount: 'a2').sharedWithYou('a1'), isTrue);
+        expect(
+          machine(ownerAccount: 'a2', teamOwned: true).sharedWithYou('a1'),
+          isFalse,
+        ); // a team's machine is the team's, not shared with me
+        expect(machine().sharedWithYou('a1'), isFalse); // owner not sent
+        expect(machine(ownerAccount: 'a2').sharedWithYou(null), isFalse);
+        expect(machine(ownerAccount: 'a2').ownerAccount, 'a2');
+      },
+    );
 
     test(
       'a machine parses its device type, the detected one and the choice',
@@ -192,7 +215,7 @@ void main() {
       },
     );
 
-    test('a machine parses why it is blocked and its published ports', () {
+    test('a machine parses why it is blocked', () {
       final m = Machine.fromJson({
         'id': 'm3',
         'alias': 'desk',
@@ -201,23 +224,11 @@ void main() {
         'canReceiveFiles': false,
         'terminalBlocked': 'not_allowed',
         'filesBlocked': 'starting',
-        'services': [
-          {
-            'port': 3000,
-            'host': '3000.desk.example.test',
-            'names': ['grafana.example.test', ''],
-          },
-          {'port': 22, 'host': '22.desk.example.test'},
-        ],
       });
       expect(m.terminalBlocked, Blocked.notAllowed);
       expect(m.filesBlocked, Blocked.starting);
       expect(m.terminalWhy, Blocked.notAllowed);
       expect(m.filesWhy, Blocked.starting);
-      expect(m.services.map((s) => s.port), [3000, 22]);
-      expect(m.services.first.host, '3000.desk.example.test');
-      expect(m.services.first.names, ['grafana.example.test']);
-      expect(m.services.last.names, isEmpty);
     });
 
     test(
@@ -252,7 +263,9 @@ void main() {
         'machineId': 'm1',
         'access': 'people',
         'endsAt': '2026-12-20T10:00:00Z',
+        'pausedByPlan': true,
       });
+      expect(t.pausedByPlan, isTrue);
       expect(t.target, 'localhost:80');
       expect(t.url, '');
       expect(t.machineId, 'm1');

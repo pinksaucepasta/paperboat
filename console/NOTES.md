@@ -181,13 +181,13 @@ Product decisions so far, and what the console will show:
   with `pb team machine approve|decline`; the member sees it waiting, can withdraw it, and sees a
   decline. Activity records the request and the answer. Access still needs separate grants.
 - **Team settings are lines of the policy file** (`approve_new_machines`, `allow_private_access`, `record`,
-  `recording_view`, `recording_sharing`, `recording_start`). The team page only renames (the name in its header),
+  `recording_view`, `recording_sharing`, `recording_start`, `terminal_sharing`). The team page only renames (the name in its header),
   and leaves or deletes. Saving a policy that records makes the first recording key; the recordings list shows the
   key only when it needs a person (copies to give, a key nobody holds) and has "Replace key" in its "…" menu.
 - **Machine access** (team page, owners/admins and a machine's owner): per team machine, "Manage
-  access" sets what everyone in the team, or one member, may use: terminal, run commands, SSH/SCP/SFTP,
-  files, tunnels and Private network access (`POST /v1/teams/{team}/machine-grants`). Nothing
-  is allowed until granted; unticking everything switches the grant off.
+  access" sets what everyone in the team, or some members, may use: terminal, run commands, SSH/SCP/SFTP,
+  files, tunnels and Private network access (`POST /v1/teams/{team}/machine-access`, only what was touched). The list
+  and the dialog also show what the policy file's other rules give (`GET /v1/teams/{team}/machine-access`).
 - **Default access is shown while enrolling:** "Who can use it: everyone in the team" with what
   they can do (terminal, files, SSH, tunnels), changeable there and later on the
   machine's Access section.
@@ -312,10 +312,16 @@ inspects, changes and stops them (`lib/tunnels.ts`, `components/tunnels/`). Gaps
   somebody shares with you, where only the owner's machine could make one, a web app becomes a temporary tunnel.
 - **Its Address field**, for a web app, is the subdomain (or the name under your domain) and the tunnel's name in one. The suffix shown is the
   `domain` of `GET …/subdomain-availability`, which also says whether the name is free; the console builds no address itself.
+- **Requests** (`components/tunnels/inspector-*`, `lib/inspector/`): captures come from the machine over the encrypted channel and
+  stay in the page's memory. The search field's filters and the HAR file are the same as `pb tunnel inspect --filter` and
+  `--har`; both sides are held to `cli/cmd/pb/testdata/inspector_shared.json`. A webhook secret is React state only. A tree is drawn
+  only for JSON it can show exactly (`bodyView`); anything longer or odder is text, of which only what is in view is drawn.
 - **TCP / UDP**: "Both" is one tunnel with `udp_origin` beside its TCP `origin`, on one public port. Its address is
   the region's name and the port, given by the server when it is created, so many tunnels share the host name
-  (`default_hostname` of `GET /v1/regions/own`). Address is asked only where the workspace has a domain that can stand in front. Anyone with the address can connect: private use needs no tunnel. Where the plan has no public
-  ports, the tab shows the machine's private address (`assigned_ip`, and the same x.y as 100.127.x.y on a phone) instead of a form.
+  (`default_hostname` of `GET /v1/regions/own`, empty while no domain is ready). On own nodes a tunnel is always at
+  `<region>.<own domain>:<port>`; without that domain it is refused (409 `tunnel_domain_required`) with a link to Domains. The Region field shows only when `GET /v1/regions/own` returns
+  regions (a hand-picked own pair, at most two). Address is asked only where the workspace has a domain that can stand in front. Anyone with the address can connect: private use needs no tunnel. Where the plan has no public
+  ports, the tab shows the machine's private address (`assigned_ip`, and the same x.y as 100.127.x.y on an app machine) instead of a form.
 - **"Only me"** covers a private link and a Free workspace's public one, which is closed to everyone else too (`linkAudience`).
   Choosing it always asks for `private`, so the link stays closed after an upgrade. A team's private link without a list
   is not that: "Its owner, and whoever an access rule allows" (`open_to_access_rules`).
@@ -333,7 +339,7 @@ inspects, changes and stops them (`lib/tunnels.ts`, `components/tunnels/`). Gaps
   (`components/files/folder-rows.ts`), one level per question to the machine, refreshed like the Inbox. Every file and folder
   at any depth has its own id that every call takes, so a nested one is downloaded, shared, sent and deleted like a
   top-level one. A ticked folder stands for all it holds (`lib/inbox-selection.ts`). A folder downloads as a zip.
-  A folder goes to a phone as it does to a computer: uploaded as a tar marked as a directory, with Linux's naming rules.
+  A folder goes to an app machine as it does to a computer: uploaded as a tar marked as a directory, with Linux's naming rules.
 - **Share a file (drop.new-style) lives on the Files page.**
   Files has "Share a file" next to Send files and "Share link…" in each Inbox row's menu (`components/files/share-dialog.tsx`,
   one dialog for both); the links are temporary tunnels, so Tunnels keeps listing them. The server stays out of the file's
@@ -376,12 +382,12 @@ end-to-end encrypted channel (`lib/terminal/machine-channel.ts`; the contract is
 The server can still ask a machine for one Inbox file's size (the limit of a share link) and ask it to hold one for the app.
 
 **Sending files is one dialog** (`SendFilesDialog`; destinations in `components/files/destinations.tsx`) for the Files page,
-files dropped on it, an Inbox file's "Send to…", and a phone's row and page. Its one list holds every machine, phones
+files dropped on it, an Inbox file's "Send to…", and an app machine's row and page. Its one list holds every machine, app machines
 included; what can't be sent to now is listed with the reason. Tags above the list and the search narrow it (two tags: machines with
 both) and "Add all" adds what is left. Each machine is its own send, a few at a time (`lib/send-many.ts`); files are hashed once. To a machine, files go over the terminal's encrypted
 browser connection, not the server: `lib/terminal/inbox-upload.ts` opens a shell session per machine only to carry them, uploads
-through `FilePasteUploader` and closes the session (it counts toward the plan's browser-terminal limit). A phone never listens, so a
-machine holds its files until the app collects them: the page's machine or the first that can, changeable as "Held on". The phone
+through `FilePasteUploader` and closes the session (it counts toward the plan's browser-terminal limit). An app machine never listens, so a
+machine holds its files until the app collects them: the page's machine or the first that can, changeable as "Held on". The app machine
 may be closed. The upload ends with `POST /v1/apps/{app_id}/deliveries/{id}/held`, which makes the delivery last as long as
 machines keep transfers (7 days) instead of 30 minutes. A file already in an Inbox is held by its own machine
 (`POST /v1/machines/{id}/inbox/{file_id}/send`); to another machine that machine sends it itself (`inbox-send` on the machine
@@ -415,7 +421,7 @@ Full access only when it has neither `scope` (machine actions) nor `permissions`
 
 ## Config sync
 
-Read-only (`lib/config-sync.ts`, `components/config/`), from the existing
+Status (`lib/config-sync.ts`, `components/config/`) is from
 `GET /v1/config-sync/status`: per machine the repository, direction (`bidirectional`, `pull_only`,
 `push_only`), managed file count, state, and the `conflicts`, `review` and `skipped` paths with
 their reasons. By decision, conflicts are only reported; they're resolved on the machine
@@ -423,9 +429,14 @@ their reasons. By decision, conflicts are only reported; they're resolved on the
 `reason` and `recovery_actions` values aren't enumerated in the OpenAPI document, so the console
 shows them humanized (`changed_both_sides` → "Changed both sides").
 
+Start, and a change of repository or direction, is one form (`start-sync.tsx`) and one request
+(`POST /v1/machines/{id}/config-assignment/start`): the machine works it out with its own config file, so an offline
+machine's form is disabled and says so; nothing is queued. The command stays as the second way, folded below.
+
 Layout: the GitHub block is only the account link; your repositories (any Git URL, GitHub ones pickable once
 linked) are their own list in Personal. A team's owners and admins see "Team repositories"
-(`/v1/teams/{id}/config-repositories`): GitHub repositories the team reads through its own connection, read only.
+(`/v1/teams/{id}/config-repositories`): GitHub repositories the team reads through its own connection, read only,
+and others by their address (`POST .../git`), which each machine reads with its own credentials.
 
 Policy-chosen repositories (FEAT-CONFIGREPOS): `config_sync` rules are edited in the policy file like every other section (Access → Policy file;
 its errors read in plain words, and the hint under the file names the section). A machine's
@@ -433,6 +444,14 @@ Config sync tab shows `GET /v1/machines/{id}/config-rule` as a Policy rule secti
 detail and the all-machines table) is the status row's `source`: `machine`, `tag_rule`, `recipe`,
 `team`. Each repository says "Used by N machines" (`machine_count`). Which machines use a team repository is the
 policy's `config_sync`; `allow_other_repository: false` there takes the choice away from the machine's owner.
+
+Policy-started sync: a team policy's `config_sync` rule with `"sync": "pull_only"` starts config sync automatically on
+team-owned machines, which hide "Start syncing", "Repository and direction", and "Stop syncing". On a member's own
+machine it waits for the owner's one-time acceptance in the header bell (`GET /v1/config-sync/team-requests`, "Config
+sync" tab) or at the top of the machine's Config sync page (`PUT /v1/machines/{id}/config-assignment/team-request`);
+Stop syncing stays there and says files stay. Rows with `team_request` or `team_failure` count as needing attention
+(amber dot) and are lifted out of the first page of `state=disabled` because the server's `state=configured` filter
+excludes disabled rows before attaching them.
 
 ## Domains page
 
@@ -442,8 +461,8 @@ records are in `packages/ui`, which the admin panel uses for the private access 
 (`purpose`, at most one private per workspace). Record names are shown relative to the DNS zone they go in, which
 `/api/dns-zone` finds by the nearest SOA record. A domain is added once; a tunnels domain's panel
 shows the DNS records (the `_acme-challenge` CNAME that proves control, the `*.domain` record that
-routes names to Paperboat through the one `domains.<tunnel base>` target, an optional apex ALIAS/ANAME
-record with an A/AAAA fallback note), live verification (polled every 5 s while DNS or
+routes names through the workspace's one `own-<32 hex>.<tunnel base>` target (on Paperboat's edges and on own edges alike, with no A/AAAA records on the customer's domain), an optional apex ALIAS/ANAME
+record with a setup/status note, live verification (polled every 5 s while DNS or
 the certificate is pending), the one wildcard certificate, and the tunnel hostnames that
 use it. Removing is refused while anything uses it. Tunnels ("Add a public hostname") and new
 tunnels pick a name under a verified domain (`HostnameInput`); there is no DNS step per hostname.
@@ -470,13 +489,15 @@ listed first.
   `POST .../port-check` checks again.
 - One own region is enough; a backup region is optional, and with two both serve at once, every machine stays connected to
   both, and neither is called primary or backup.
-- The two pools: relays `mixed | self-hosted-only` (account scope always), edges `managed-only | self-hosted-only`
-  (workspace scope). The workspace's pair (`GET/PUT /v1/edges/pair`, Routing) is Paperboat's or your own (`kind`).
+- The two pools: relays `mixed | self-hosted-only | managed-only` (account scope always; PUT sends only `mode`, GET lists every usable own relay in `installation_ids`), edges `managed-only | self-hosted-only`
+  (workspace scope). The workspace's pair (`GET/PUT /v1/edges/pair`, Routing) is Paperboat's or your own (`kind`), with `automatic` when no region ids are sent (the server keeps the closest two regions; on own edges every own server stays in the pool so TCP/UDP ports outlive a pair change). Routing shows both Tunnels and Relays in every workspace; a kind with no own nodes shows the global choice with no Change button.
 - The server rejects switching tunnel servers while tunnels run (409 `tunnels_running`, `details.items` names them;
-  browser terminals always use Paperboat's and never block it). `switch-edges` lists them and, after a typed
-  confirmation, stops them and switches, then shows the tunnel hostnames with their DNS and certificate state (the first
-  ten tunnels': there is no workspace-wide hostname list).
-- Gap: per-tunnel placement (`/v1/selfhost/placements/...`) isn't in the console yet.
+  browser terminals always use Paperboat's and never block it). A taken port gets a free number instead of refusing the
+  switch. Before confirming a switch between global/Paperboat nodes and own nodes, the dialog calls
+  `POST /v1/edges/pair/preview` and lists `new_addresses` (TCP and UDP tunnels that get a new address) and, when
+  switching to own nodes, `need_domain` (web tunnels that need your own domain). After switching, `switch-edges` shows
+  the PUT answer's `new_addresses` (noting when an address is still empty), what to start again, and the tunnel
+  hostnames with their DNS and certificate state (the first ten tunnels': there is no workspace-wide hostname list).
 
 ## Services
 
@@ -527,9 +548,8 @@ Tailscale-grade machine page would also need, reported by the daemon and stored 
 
 ## Product analytics (PostHog)
 
-`lib/analytics.ts`: explicit events, no SDK, no autocapture, no session replay, no cookies. Run-time env:
-`PAPERBOAT_POSTHOG_KEY` and `PAPERBOAT_POSTHOG_HOST` (public browser key, handed to the browser by
-`/runtime-config.js`, `packages/ui/lib/runtime-config.ts`; in `.env.local`, never in git).
+`lib/analytics.ts`: explicit events, no SDK, no autocapture, no session replay, no cookies. The project's
+host and public key are what an admin set on the server (`usage_statistics` of `/v1/client-configuration`).
 Without them, with Do Not Track or Global Privacy Control, or with Settings → Privacy → "Share usage
 statistics" off (per browser), nothing is sent; a blocked request is ignored. The marketing site, the console and the
 server send to the same PostHog project; every event carries `app` = `site`, `console` or `server` to split them.
@@ -561,8 +581,13 @@ IP data capture configuration; the console no longer sends `$geoip_disable`).
 
 The server sends `signed_in`, `machine_enrolled`, `team_created`, `plan_changed` and the tunnel/env/recipe `feature_used` events by
 reading its audit log (`server/internal/posthogcapture`, one worker, replay-safe by event id) and the terminal, exec,
-transfer and ssh ones when a host reports usage; `PAPERBOAT_POSTHOG_CAPTURE_HOST` and `_KEY` turn it on. The admin
+transfer and ssh ones when a host reports usage; the same setting turns it on. The admin
 Analytics page (Website / Console) reads these through `server/internal/posthogquery`.
+
+Without PostHog the page has the server's own numbers (`server/internal/productusage`): one row per person, UTC day and
+feature, from the same audit log and usage reports. For them the console says `POST /v1/me/activity` with an event, at
+most once a minute and under the same switches; it holds no page and nothing else. The server ignores it
+while the page reads PostHog. This is why the Settings switch is there on every server.
 
 Verified end to end on 2026-11-16: `scripts/check-analytics.mjs` pairs a machine through the Add machine dialog and creates a
 tunnel through the New tunnel dialog on the live console, and records that the browser sent `add_machine_started`,

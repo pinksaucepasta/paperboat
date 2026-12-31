@@ -15,6 +15,7 @@ import (
 	"github.com/jackc/pgx/v5"
 	"github.com/pinksaucepasta/paperboat/server/internal/audit"
 	"github.com/pinksaucepasta/paperboat/server/internal/db"
+	"github.com/pinksaucepasta/paperboat/server/internal/ownstorage"
 	"github.com/pinksaucepasta/paperboat/server/internal/publicdial"
 	"github.com/pinksaucepasta/paperboat/server/internal/secrets"
 	"github.com/pinksaucepasta/paperboat/server/internal/teams"
@@ -38,7 +39,7 @@ type Service struct {
 	client func() *http.Client
 	// Set by WithoutPlans only.
 	noPlans bool
-	own     *ServerStorage
+	own     *ownstorage.Storage
 }
 
 func New(store *db.DB, encryptionKey string) *Service {
@@ -46,14 +47,23 @@ func New(store *db.DB, encryptionKey string) *Service {
 }
 
 // WithoutPlans is called on a server without plans, before it serves: a person may connect a bucket of their own, and
-// every workspace without one keeps its files in own (nil when the server has no S3).
-func (s *Service) WithoutPlans(own *ServerStorage) { s.noPlans, s.own = true, own }
+// every workspace without one keeps its files in own.
+func (s *Service) WithoutPlans(own *ownstorage.Storage) { s.noPlans, s.own = true, own }
 
 // PersonalBuckets reports whether a person may connect their own bucket here.
 func (s *Service) PersonalBuckets() bool { return s.noPlans }
 
 // DefaultStorage reports whether every workspace without its own bucket has a store.
-func (s *Service) DefaultStorage() bool { return s.own != nil }
+func (s *Service) DefaultStorage(ctx context.Context, tx *db.Tx) (bool, error) {
+	if s.own == nil {
+		return false, nil
+	}
+	place, err := s.own.Current(ctx, tx)
+	if errors.Is(err, ownstorage.ErrKeyLost) { // it has one; uploads wait until its key is entered again
+		return true, nil
+	}
+	return place != nil, err
+}
 
 // place is the row of one workspace's own bucket: a team's, or a person's.
 type place struct {
@@ -290,11 +300,11 @@ func auditPersonalTx(ctx context.Context, tx *db.Tx, account, action string) err
 		ResourceType: "personal_bucket", ResourceID: account, IdempotencyKey: account + ":" + action + ":" + uuid.NewString(), Metadata: map[string]any{}})
 }
 
-// PublishPersonalRecordingPolicyTx tells the account's machines that record under its own workspace to refetch their
+// PublishPersonalRecordingPolicyTx tells the account's own machines, which record its personal sessions, to refetch their
 // recording policy.
 func PublishPersonalRecordingPolicyTx(ctx context.Context, tx *db.Tx, account string) error {
 	_, err := tx.Exec(ctx, `SELECT paperboat.publish_machine_topic(coalesce((SELECT array_agg(m.id) FROM user_machines m
- WHERE m.user_id = $1 AND m.deleted_at IS NULL AND m.revoked_at IS NULL AND paperboat.recording_team(m.id) IS NULL), '{}'::text[]), 'recording_policy')`, account)
+ WHERE m.user_id = $1 AND m.deleted_at IS NULL AND m.revoked_at IS NULL AND m.owner_team_id IS NULL), '{}'::text[]), 'recording_policy')`, account)
 	return err
 }
 
@@ -304,7 +314,7 @@ func PublishPersonalRecordingPolicyTx(ctx context.Context, tx *db.Tx, account st
 func (s *Service) StoreFor(ctx context.Context, tx *db.Tx, scope string) (ObjectStore, error) {
 	store, err := s.OwnStore(ctx, tx, scope)
 	if errors.Is(err, ErrNotFound) {
-		return s.ServerStore(ctx, scope)
+		return s.ServerStore(ctx, tx, scope)
 	}
 	return store, err
 }
@@ -342,12 +352,20 @@ func (s *Service) OwnStore(ctx context.Context, tx *db.Tx, scope string) (Object
 	return store, nil
 }
 
-// ServerStore opens scope's folder of the server's storage: ErrNotFound when the server has none (or has plans).
-func (s *Service) ServerStore(ctx context.Context, scope string) (ObjectStore, error) {
+// ServerStore opens scope's folder of the server's storage, as it is in the caller's transaction: ErrNotFound when the server
+// has none (or has plans).
+func (s *Service) ServerStore(ctx context.Context, tx *db.Tx, scope string) (ObjectStore, error) {
 	if s.own == nil {
 		return nil, ErrNotFound
 	}
-	store, err := s.own.store(ctx, scope)
+	place, err := s.own.Current(ctx, tx)
+	if err != nil {
+		return nil, err
+	}
+	if place == nil {
+		return nil, ErrNotFound
+	}
+	store, err := OpenServer(ctx, *place, s.own.Client(*place), scope)
 	if err != nil {
 		return nil, err
 	}

@@ -2,7 +2,9 @@ package signin
 
 import (
 	"context"
+	"encoding/json"
 	"errors"
+	"fmt"
 	"net/url"
 	"os"
 	"strings"
@@ -16,11 +18,14 @@ import (
 	"github.com/pinksaucepasta/paperboat/server/internal/config"
 	"github.com/pinksaucepasta/paperboat/server/internal/credentials"
 	"github.com/pinksaucepasta/paperboat/server/internal/db"
+	"github.com/pinksaucepasta/paperboat/server/internal/oidclogin"
+	"github.com/pinksaucepasta/paperboat/server/internal/oidclogin/oidclogintest"
 	"github.com/pinksaucepasta/paperboat/server/internal/operatorauth"
 	"github.com/pinksaucepasta/paperboat/server/internal/planlimits"
 	"github.com/pinksaucepasta/paperboat/server/internal/signinlinks"
 	"github.com/pinksaucepasta/paperboat/server/internal/signinrules"
 	"github.com/pinksaucepasta/paperboat/server/internal/teams"
+	"github.com/pinksaucepasta/paperboat/server/internal/transactionalmail/mailtest"
 )
 
 const (
@@ -61,7 +66,7 @@ func testService(t *testing.T) (*Service, context.Context) {
 	teamService := teams.NewService(store)
 	teamService.UseLinks()
 	s := &Service{Store: store, Auth: authService, Devices: devices, Operators: &operatorauth.Service{Store: store, SecretKey: testKey, OwnAccounts: true},
-		Teams: teamService, Key: testKey, ConsoleOrigin: console, AdminOrigin: panel, HTTP: ProviderClient()}
+		Teams: teamService, Key: testKey, ConsoleOrigin: console, AdminOrigin: panel, OIDC: &oidclogin.Client{HTTP: ProviderClient(), Key: testKey}}
 	s.Operators.Changed = s.OperatorChangedTx
 	t.Cleanup(func() {
 		_, _ = store.Pool().Exec(context.Background(), `DELETE FROM paperboat.installation_settings WHERE name='sign_in'`)
@@ -311,7 +316,7 @@ func TestSignUpWithMailSaysTheSameForAnAddressThatHasAnAccount(t *testing.T) {
 	s, ctx := testService(t)
 	_, taken := s.account(t, ctx)
 	s.Mail = config.Default().Mail
-	s.Mail.SMTPHost, s.Mail.From = "smtp.example.test", "Paperboat <noreply@example.test>"
+	t.Cleanup(mailtest.On(t, s.Store))
 	s.set(t, func(r *signinrules.Rules) { r.Registrations = signinrules.RegistrationsEveryone })
 	fresh := address("fresh")
 	for _, email := range []string{taken, fresh} {
@@ -485,7 +490,7 @@ func (s *Service) count(t *testing.T, query string, args ...any) (n int) {
 // the person, and nothing of the other's opens it any more.
 func TestTheFirstConfirmedAddressEndsEverythingFromBefore(t *testing.T) {
 	s, ctx := testService(t)
-	f := newIssuer(t)
+	f := oidclogintest.New(t)
 	p := s.provider(t, ctx, f, false, true)
 	id, email := s.account(t, ctx)
 	s.enroll(t, ctx, Person{UserID: id})
@@ -524,6 +529,30 @@ func TestTheFirstConfirmedAddressEndsEverythingFromBefore(t *testing.T) {
  +(SELECT count(*) FROM paperboat.cli_client_sessions WHERE user_id=$1 AND state='active')+(SELECT count(*) FROM paperboat.user_machine_access_sessions WHERE user_id=$1 AND state='active')
  +(SELECT count(*) FROM paperboat.peer_endpoint_certificates WHERE user_id=$1 AND revoked_at IS NULL)`, id); n != 0 {
 		t.Fatalf("%d ways in from before are left", n)
+	}
+}
+
+// An admin whose address was never confirmed keeps the authenticator: a mail to the address alone does not open the admin panel.
+func TestAMailedLinkKeepsAnAdminsAuthenticator(t *testing.T) {
+	s, ctx := testService(t)
+	id, email := s.account(t, ctx)
+	s.enroll(t, ctx, Person{UserID: id})
+	s.grant(t, ctx, id)
+	var link string
+	if err := s.Store.InTx(ctx, func(ctx context.Context, tx *db.Tx) (err error) {
+		link, err = signinlinks.CreateTx(ctx, tx, signinlinks.Link{Kind: signinlinks.Reset, Email: email, UserID: id, Mailed: true, CreatedBy: "forgot", ExpiresAt: time.Now().Add(time.Minute)})
+		return err
+	}); err != nil {
+		t.Fatal(err)
+	}
+	if out, err := s.UseLink(ctx, LinkUse{Token: link, Password: "another long test password"}); err != nil || out.State != stepFactor {
+		t.Fatalf("the authenticator is not asked for: %+v %v", out, err)
+	}
+	if n := s.count(t, `SELECT count(*) FROM paperboat.user_totp WHERE user_id=$1`, id); n != 1 {
+		t.Fatalf("%d authenticators, want the admin's own", n)
+	}
+	if n := s.count(t, `SELECT count(*) FROM paperboat.users WHERE id=$1 AND email_verified`, id); n != 1 {
+		t.Fatal("the link did not confirm the address")
 	}
 }
 
@@ -572,7 +601,7 @@ func TestAForgottenPasswordFindsEveryFormOfTheAddress(t *testing.T) {
 		t.Fatal(err)
 	}
 	s.Mail = config.Default().Mail
-	s.Mail.SMTPHost, s.Mail.From = "smtp.example.test", "Paperboat <noreply@example.test>"
+	t.Cleanup(mailtest.On(t, s.Store))
 	if err := s.Forgot(ctx, email); err != nil {
 		t.Fatal(err)
 	}
@@ -583,7 +612,7 @@ func TestAForgottenPasswordFindsEveryFormOfTheAddress(t *testing.T) {
 
 func TestSigningOutElsewhereEndsOpenLinksAndTrips(t *testing.T) {
 	s, ctx := testService(t)
-	f := newIssuer(t)
+	f := oidclogintest.New(t)
 	p := s.provider(t, ctx, f, false, true)
 	id, _ := s.account(t, ctx)
 	link, err := s.ResetLink(ctx, "operator_test", "admin", id)
@@ -593,6 +622,30 @@ func TestSigningOutElsewhereEndsOpenLinksAndTrips(t *testing.T) {
 	state, browser := s.trip(t, ctx, f, p.ID, PurposeConnect, id)
 	if err = s.EndOtherSignIns(ctx, id, ""); err != nil {
 		t.Fatal(err)
+	}
+	rows, err := s.Store.Pool().Query(ctx, `SELECT actor_type,coalesce(actor_user_id,''),result,resource_type,coalesce(metadata->>'count','')
+ FROM paperboat.audit_events WHERE event_type='user.signed_out_elsewhere' AND resource_id=$1`, id)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer rows.Close()
+	signedOutCount := 0
+	for rows.Next() {
+		var actorType, actorID, result, resourceType, rawCount string
+		if err = rows.Scan(&actorType, &actorID, &result, &resourceType, &rawCount); err != nil {
+			t.Fatal(err)
+		}
+		var n int64
+		if err = json.Unmarshal([]byte(rawCount), &n); err != nil {
+			t.Fatal(err)
+		}
+		if actorType != "user" || actorID != id || result != "success" || resourceType != "user" || n != 1 {
+			t.Fatalf("user.signed_out_elsewhere = actor_type=%q actor_user_id=%q result=%q resource_type=%q count=%d", actorType, actorID, result, resourceType, n)
+		}
+		signedOutCount++
+	}
+	if rows.Err() != nil || signedOutCount != 1 {
+		t.Fatalf("user.signed_out_elsewhere count = %d, want 1 (%v)", signedOutCount, rows.Err())
 	}
 	if _, err = s.InspectLink(ctx, token(t, link.URL), ""); !errors.Is(err, signinlinks.ErrInvalid) {
 		t.Fatalf("an open link: %v", err)
@@ -620,5 +673,59 @@ func TestSignUpDoesNotUseUpTheMailsForAForgottenPassword(t *testing.T) {
 	}
 	if may("sign-up") || !may("forgot") {
 		t.Fatal("each form has its own count")
+	}
+}
+
+// whileMailIsRemoved runs act while another transaction takes the mail server away, and ends that one once act waits for it.
+func (s *Service) whileMailIsRemoved(t *testing.T, ctx context.Context, act func() error) {
+	t.Helper()
+	t.Cleanup(mailtest.On(t, s.Store))
+	tx, err := s.Store.Pool().Begin(ctx)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer func() { _ = tx.Rollback(context.Background()) }()
+	if _, err = tx.Exec(ctx, `DELETE FROM paperboat.installation_settings WHERE name='mail_server'`); err != nil {
+		t.Fatal(err)
+	}
+	done := make(chan error, 1)
+	go func() { done <- act() }()
+	for deadline := time.Now().Add(20 * time.Second); s.count(t, `SELECT count(*) FROM pg_stat_activity WHERE datname=current_database() AND wait_event_type='Lock'`) == 0; {
+		if time.Now().After(deadline) {
+			t.Fatal("nothing waited for the removal")
+		}
+		time.Sleep(20 * time.Millisecond)
+	}
+	if err = tx.Commit(ctx); err != nil {
+		t.Fatal(err)
+	}
+	if err = <-done; err != nil {
+		t.Fatal(err)
+	}
+}
+
+// An invitation or a sign-up that meets the removal of the mail server ends as without mail: no mail stays behind, and nobody
+// waits for one.
+func TestTheMailServerIsRemovedDuringAnInvitationAndASignUp(t *testing.T) {
+	s, ctx := testService(t)
+	s.Mail = config.Default().Mail
+	s.set(t, func(r *signinrules.Rules) { r.Registrations = signinrules.RegistrationsEveryone })
+	invited, fresh := address("invited"), address("fresh")
+	s.whileMailIsRemoved(t, ctx, func() error {
+		out, err := s.Invite(ctx, "operator_test", invited, "", "")
+		if err == nil && (out.Mailed || out.URL == "") {
+			err = fmt.Errorf("invitation: %+v", out)
+		}
+		return err
+	})
+	s.whileMailIsRemoved(t, ctx, func() error {
+		out, _, err := s.SignUp(ctx, fresh, "New", testPassword)
+		if err == nil && out.State != StateSignedIn {
+			err = fmt.Errorf("sign-up: %+v", out)
+		}
+		return err
+	})
+	if n := s.count(t, `SELECT count(*) FROM paperboat.transactional_mail_outbox WHERE payload::text LIKE '%'||$1||'%' OR payload::text LIKE '%'||$2||'%'`, invited, fresh); n != 0 {
+		t.Fatalf("%d mails stayed behind", n)
 	}
 }

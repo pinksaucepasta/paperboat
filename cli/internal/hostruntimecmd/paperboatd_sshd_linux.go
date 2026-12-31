@@ -237,6 +237,7 @@ func prepareUserSSHD(ctx context.Context, target sshdTarget) (string, error) {
 		"Port " + port, "ListenAddress 127.0.0.1", "ListenAddress ::1", "HostKey " + key,
 		"PidFile " + filepath.Join(target.keyDir, "sshd.pid"), "UsePAM no", "PasswordAuthentication no",
 		"KbdInteractiveAuthentication no", "PubkeyAuthentication yes", "AuthorizedKeysFile .ssh/authorized_keys",
+		"Subsystem sftp internal-sftp", // scp and sftp need it; a config of our own has none of the distribution's
 	}, "\n") + "\n"
 	// sshd refuses every key file below a home others can write, and the home of a runAsNonRoot pod with a read-only
 	// root file system can only be a volume its runtime made so (ownerpath.ContainerVolume). There sshd asks pb, which

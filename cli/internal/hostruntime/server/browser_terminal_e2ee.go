@@ -278,7 +278,14 @@ func (h *BrowserTerminalWebSocketHandler) ServeHTTP(writer http.ResponseWriter, 
 		}
 		// The authorization's revocation ends the flow revoked.
 		revocable := revocableConn{Conn: tlsConnection, revoked: func() bool { return authorization.Revoked != nil && authorization.Revoked.Load() }}
-		plaintext = h.config.Bandwidth.Wrap(revocable, bandwidth.Binding{AccessSessionID: bindingID, StreamID: bindingID, Consumer: consumer, Session: request.Context()}, bandwidth.Edge{})
+		// The machine channel also carries what a terminals list shows, which is no connection: it is logged once it
+		// reaches the Inbox.
+		quiet := channel == BrowserChannelMachine
+		plaintext = h.config.Bandwidth.Wrap(revocable, bandwidth.Binding{AccessSessionID: bindingID, StreamID: bindingID, Consumer: consumer, SessionAccountID: authorization.AccountID, Workspace: authorization.WorkspaceID, Quiet: quiet, Session: request.Context()}, bandwidth.Edge{})
+		if user, ok := authorizer.(interface{ BindChannelUse(func()) }); ok && quiet {
+			metered := plaintext
+			user.BindChannelUse(func() { bandwidth.Used(metered) })
+		}
 	}
 	endAuthorize(nil)
 	diagnostics.ReconnectEvent(traced, "redial_step", "serving", nil)

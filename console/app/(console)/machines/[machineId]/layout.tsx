@@ -1,7 +1,7 @@
 import { Suspense } from "react"
 import { MachineShell, MachineSkeleton } from "@/components/machine-shell"
 import { MachineTabView } from "@/components/machine-tab-view"
-import { Skeleton } from "@/components/ui/skeleton"
+import { MachineCrumbSkeleton } from "@/components/machine-picker"
 import { CrumbLink, PageHeader } from "@/components/page-header"
 import { WorkspaceFromLink } from "@/components/usage/workspace-from-link"
 import { WithSession } from "@/components/with-session"
@@ -47,7 +47,7 @@ function MachineFallback() {
     <ShellScope>
       <PageHeader>
         <CrumbLink href="/">Machines</CrumbLink>
-        <Skeleton className="my-1.5 h-4 w-28" />
+        <MachineCrumbSkeleton />
       </PageHeader>
       <MachineSkeleton>
         <MachineTabView />

@@ -19,12 +19,16 @@ import (
 	"github.com/pinksaucepasta/paperboat/server/internal/auth"
 	"github.com/pinksaucepasta/paperboat/server/internal/config"
 	"github.com/pinksaucepasta/paperboat/server/internal/db"
+	"github.com/pinksaucepasta/paperboat/server/internal/filestorage/filestoragetest"
 	"github.com/pinksaucepasta/paperboat/server/internal/operator"
 	"github.com/pinksaucepasta/paperboat/server/internal/operatoractions"
 	"github.com/pinksaucepasta/paperboat/server/internal/operatorauth"
 	"github.com/pinksaucepasta/paperboat/server/internal/operatorinfra"
 	"github.com/pinksaucepasta/paperboat/server/internal/selfhost"
 	"github.com/pinksaucepasta/paperboat/server/internal/supportreport"
+	"github.com/pinksaucepasta/paperboat/server/internal/transactionalmail"
+	"github.com/pinksaucepasta/paperboat/shared/smtpmail"
+	"github.com/pinksaucepasta/paperboat/shared/smtpmail/smtpmailtest"
 )
 
 // passkeyVerifier answers every sign-in with one staff profile.
@@ -239,13 +243,23 @@ func TestOperatorConnectedAuthenticationDisclosureAndRevocation(t *testing.T) {
 		cookies[cookie.Name] = cookie
 	}
 	cfg := config.Default()
+	cfg.Business = cfg.WithoutPlans().Business // the times of its logs are its admin's
 	cfg.HTTP.AllowedOrigins = []string{"http://localhost:3000"}
 	cfg.HTTP.BrowserLoginOrigin = "http://localhost:3000"
+	cfg.HTTP.AdminOrigin = "http://localhost:3200"
 	infrastructureService := operatorinfra.NewService(store, strings.Repeat("infra-test-key", 3))
-	router := NewRouter(Options{OperatorInfrastructure: infrastructureService, Config: cfg, Auth: service, OperatorAuth: operatorService, Operator: operator.NewService(store), OperatorActions: operatoractions.NewService(store), OperatorAudit: audit.NewWriter(store), Selfhost: &SelfhostHandlers{Service: selfhost.New(store, strings.Repeat("k", 32))}, Logger: slog.New(slog.NewTextHandler(io.Discard, nil))})
+	store.SetEncryptionKey("operator-test-encryption-key")
+	fake := smtpmailtest.Start(t, false, nil)
+	mails := &transactionalmail.Service{DB: store, Policy: config.TransactionalMail{ConsoleOrigin: "https://console.example.test"},
+		Deliver: func(ctx context.Context, server smtpmail.Server, message smtpmail.Message) (string, error) {
+			server.Dial, server.RootCAs = fake.Dial, fake.Roots
+			return server.Send(ctx, message)
+		}}
+	files, _ := filestoragetest.New(t, store)
+	router := NewRouter(Options{Mail: mails, SettingsStore: store, FileStorage: files, OperatorInfrastructure: infrastructureService, Config: cfg, Auth: service, OperatorAuth: operatorService, Operator: operator.NewService(store), OperatorActions: operatoractions.NewService(store), OperatorAudit: audit.NewWriter(store), Selfhost: &SelfhostHandlers{Service: selfhost.New(store, strings.Repeat("k", 32))}, Logger: slog.New(slog.NewTextHandler(io.Discard, nil))})
 	request := func(method, path, body string, csrf bool, extra ...map[string]string) *httptest.ResponseRecorder {
 		r := httptest.NewRequest(method, path, strings.NewReader(body))
-		r.Header.Set("Origin", "http://localhost:3000")
+		r.Header.Set("Origin", "http://localhost:3200")
 		r.Header.Set("Content-Type", "application/json")
 		for _, cookie := range cookies {
 			r.AddCookie(cookie)
@@ -336,9 +350,13 @@ func TestOperatorConnectedAuthenticationDisclosureAndRevocation(t *testing.T) {
 			t.Fatalf("connected operator evidence %s: %d %s", path, response.Code, response.Body.String())
 		}
 	}
-	if response := request("GET", "/v1/admin/release-authority/requests", "", false); response.Code != 503 || !strings.Contains(response.Body.String(), "release_authority_not_configured") {
-		t.Fatalf("release authority disabled state %d %s", response.Code, response.Body.String())
-	}
+
+	testOperatorMail(t, store, request, fake, operatorID, operatorEmail)
+	testOperatorAnalytics(t, store, request, operatorID)
+	testOperatorBackupPlan(t, store, request, operatorID)
+	testOperatorFileStorage(t, store, request, operatorID, files)
+	testOperatorLinks(t, store, request, operatorID)
+	testOperatorLogDays(t, store, request, operatorID)
 
 	regionID := "r" + strings.ReplaceAll(user.ID, "_", "-")
 	nodeID := "node_" + strings.ReplaceAll(user.ID, "-", "_")
@@ -371,30 +389,18 @@ func TestOperatorConnectedAuthenticationDisclosureAndRevocation(t *testing.T) {
 		t.Fatal(err)
 	}
 	// Ours are one list, a customer's are part of their record: the first cannot be asked for the second.
-	for path, want := range map[string]int{"/v1/admin/selfhost/servers": 200, "/v1/admin/selfhost/servers?scope_kind=account&scope_id=" + user.ID: 400,
+	for path, want := range map[string]int{"/v1/admin/selfhost/servers?limit=200": 200, "/v1/admin/selfhost/servers?scope_kind=account&scope_id=" + user.ID: 400,
 		"/v1/admin/accounts/" + user.ID + "/servers?limit=5": 200, "/v1/admin/teams/team_none/servers": 200} {
 		listed := request("GET", path, "", false)
-		if ours := strings.Contains(listed.Body.String(), nodeID); listed.Code != want || ours != (path == "/v1/admin/selfhost/servers") {
+		if ours := strings.Contains(listed.Body.String(), nodeID); listed.Code != want || ours != (path == "/v1/admin/selfhost/servers?limit=200") {
 			t.Fatalf("%s: %d %s", path, listed.Code, listed.Body.String())
 		}
 	}
+	if rejected := request("PATCH", "/v1/admin/selfhost/servers/srv_"+nodeID, `{"id":"other-id"}`, true); rejected.Code != 400 {
+		t.Fatalf("changing a node's ID was not rejected: %d %s", rejected.Code, rejected.Body.String())
+	}
 	if listed := request("GET", "/v1/admin/nodes", "", false); listed.Code != 200 || !strings.Contains(listed.Body.String(), nodeID) || strings.Contains(listed.Body.String(), "credential") {
 		t.Fatal("node list", listed.Code, listed.Body.String())
-	}
-	infraHeaders["Operator-Target"] = nodeID
-	infraHeaders["Idempotency-Key"] = "node-site-" + user.ID
-	if response := request("POST", "/v1/admin/nodes/"+nodeID+"/site", `{"site":"Mumbai","region_id":"x"}`, true, infraHeaders); response.Code != 400 {
-		t.Fatalf("site action with region: %d %s", response.Code, response.Body.String())
-	}
-	if response := request("POST", "/v1/admin/nodes/"+nodeID+"/site", `{"site":"Mumbai","revision":1}`, true, infraHeaders); response.Code != 400 || !strings.Contains(response.Body.String(), "Only site is accepted") {
-		t.Fatalf("site action with revision: %d %s", response.Code, response.Body.String())
-	}
-	if response := request("POST", "/v1/admin/nodes/"+nodeID+"/site", `{"site":"Mumbai"}`, true, infraHeaders); response.Code != 200 {
-		t.Fatalf("site action %d %s", response.Code, response.Body.String())
-	}
-	var site string
-	if err = store.Pool().QueryRow(ctx, `SELECT coalesce(site,'') FROM control_tunnel_nodes WHERE id=$1`, nodeID).Scan(&site); err != nil || site != "Mumbai" {
-		t.Fatalf("stored site %q %v", site, err)
 	}
 	infraHeaders["Operator-Target"] = regionID
 	infraHeaders["Idempotency-Key"] = "region-disable-" + user.ID
@@ -502,6 +508,9 @@ func TestOperatorConnectedAuthenticationDisclosureAndRevocation(t *testing.T) {
 	}
 	if r := request("POST", "/v1/operator/logout", "{}", true); r.Code != 200 {
 		t.Fatalf("operator logout: %d %s", r.Code, r.Body.String())
+	}
+	if r := request("POST", "/v1/operator/logout", "{}", true); r.Code != 200 {
+		t.Fatalf("signing out of a session that already ended: %d %s", r.Code, r.Body.String())
 	}
 	if r := request("GET", path, "", false); r.Code != 403 {
 		t.Fatal("logged-out operator session retained access")
