@@ -55,6 +55,7 @@ class ListItem {
     this.subtitleLines = 1,
     this.state = '',
     this.tone = Tone.idle,
+    this.says = false,
     this.note = '',
     this.url = '',
     this.onTap,
@@ -72,6 +73,9 @@ class ListItem {
 
   /// What it is doing, in the console's words: a dot in [tone] behind the title, and on a line when it says more.
   final String state;
+
+  /// [state] is a word beside the dot: what a terminal's program says.
+  final bool says;
   final Tone tone;
   final String note;
 
@@ -605,7 +609,7 @@ class ListRow extends StatelessWidget {
     final enabled = item.onTap != null;
     final opens = item.url.startsWith('https://');
     final line = [
-      if (!_dotOnly.contains(item.state)) item.state,
+      if (!_dotOnly.contains(item.state) && !item.says) item.state,
       item.note,
     ].where((s) => s.isNotEmpty).join(' · ');
     return TapRow(
@@ -678,6 +682,7 @@ class ListRow extends StatelessWidget {
                       child: DotName(
                         item.title,
                         state: item.state,
+                        says: item.says,
                         // A row with no menu has no other place for the word.
                         tapSays: item.url.isEmpty,
                         on: item.tone == Tone.good,

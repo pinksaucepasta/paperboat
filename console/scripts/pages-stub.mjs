@@ -399,6 +399,7 @@ const openTerminals = [
   terminal("6", "calm-heron", { named: false, in_use: true }),
   terminal("7", "brave-finch", { named: false }),
   terminal("8", "deploy"),
+  terminal("9", "quiet-lynx", { named: false }),
   terminal("4", "backup job", {
     machine_id: "m4",
     state: "unavailable",
@@ -455,6 +456,19 @@ export const terminalDetails = {
       current_directory: "/home/ana/src/site",
       foreground_process: "sh",
       status: { state: "failed" },
+      participants: [],
+    },
+    // Longer than any column: the name is cut before its dot and word.
+    term_9: {
+      title: "Refactor the deployment so that every environment is built from one definition",
+      current_directory: "/home/ana/src/deployment-of-every-environment",
+      foreground_process: "claude",
+      status: {
+        state: "needs_you",
+        kind: "question",
+        app: "claude-code",
+        message: "Remove the old deployment scripts and everything that still refers to them?",
+      },
       participants: [],
     },
   },

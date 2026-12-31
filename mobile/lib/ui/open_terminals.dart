@@ -208,16 +208,13 @@ class _Card extends StatelessWidget {
                 DotName(
                   terminal.label,
                   state: state,
+                  says: state == terminal.status?.state.word,
                   on: tone == Tone.good,
                   color: tone.color(cs),
                   style: text.titleSmall,
                 ),
                 Text(
-                  [
-                    if (terminal.status case final status?) status.state.word,
-                    machine.alias,
-                    ?terminal.activity,
-                  ].join(' · '),
+                  [machine.alias, ?terminal.activity].join(' · '),
                   maxLines: 1,
                   overflow: TextOverflow.ellipsis,
                   style: text.bodySmall?.copyWith(color: cs.onSurfaceVariant),

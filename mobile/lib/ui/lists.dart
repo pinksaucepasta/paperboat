@@ -186,6 +186,7 @@ class TerminalsList extends StatelessWidget {
             ].join(' · '),
             state: state,
             tone: tone,
+            says: state == t.status?.state.word,
             // As the folder: a line its machine may be about to fill keeps the row's height.
             note: note.isEmpty && t.folder.isEmpty && t.state != 'closed'
                 ? ' '

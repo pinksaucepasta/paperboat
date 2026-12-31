@@ -16,6 +16,7 @@ import type { DragSource } from "@/components/terminal/drag"
 import { MachineMenuContent } from "@/components/terminal/new-terminal"
 import type { Target } from "@/components/terminal/pane-state"
 import { ProgramDot } from "@/components/terminal/program-status"
+import { WithDot } from "@/components/status-dot"
 import { SplitItems } from "@/components/terminal/split-menu"
 import { chipId, panelId } from "@/components/terminal/use-terminals"
 import { Button } from "@/components/button"
@@ -139,13 +140,12 @@ export function TabChip({
           }}
           className="flex h-full min-w-0 flex-1 items-center gap-1.5 rounded-md px-2.5 text-left outline-none focus-visible:ring-2 focus-visible:ring-ring/30 focus-visible:ring-inset"
         >
-          {status && (
-            <>
-              <ProgramDot status={status} />
-              <span className="sr-only">{statusWords[status.state]}: </span>
-            </>
-          )}
-          <span className="truncate">{name}</span>
+          <span className="flex min-w-0 items-baseline gap-1.5">
+            <WithDot capitals dot={status && <ProgramDot status={status} />}>
+              <span className="truncate">{name}</span>
+            </WithDot>
+            {status && <span className="shrink-0 text-xs text-muted-foreground">{statusWords[status.state]}</span>}
+          </span>
           {showMachine && machine && (
             <span className="min-w-0 flex-1 truncate text-xs text-muted-foreground">{machine.name}</span>
           )}

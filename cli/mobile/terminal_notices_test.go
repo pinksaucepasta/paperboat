@@ -60,7 +60,7 @@ func TestTerminalsThatNeedThePersonAreToldOncePerChange(t *testing.T) {
 	waiting := []api.AppTerminal{{ID: "t1", Name: "api", MachineID: "m1", MachineName: "nas", State: "needs_you", Since: time.UnixMilli(5), Workspace: "acme"}}
 	c.tellTerminals(ctx, s, client, waiting)
 	c.tellTerminals(ctx, s, client, waiting)
-	event := nextEvent(t, p)
+	event := waitEvent(t, p, func(map[string]any) bool { return true })
 	rows, _ := event["terminals"].([]any)
 	if event["type"] != "terminal.attention" || len(rows) != 1 || len(p.events) != 0 {
 		t.Fatalf("told %v, %d more", event, len(p.events))
@@ -72,7 +72,7 @@ func TestTerminalsThatNeedThePersonAreToldOncePerChange(t *testing.T) {
 		t.Fatalf("asked for the words in workspace %q", workspace)
 	}
 	c.tellTerminals(ctx, s, client, nil)
-	if event := nextEvent(t, p); len(event["terminals"].([]any)) != 0 {
+	if event := waitEvent(t, p, func(map[string]any) bool { return true }); len(event["terminals"].([]any)) != 0 {
 		t.Fatalf("seen, yet told %v", event)
 	}
 }

@@ -612,15 +612,15 @@ class _TabChip extends StatelessWidget {
           child: Row(
             mainAxisSize: MainAxisSize.min,
             children: [
-              StatusDot(on: true, color: dot, letters: DotLetters.mixed),
-              const SizedBox(width: Space.x2),
               // One width, so that a title that changes moves no tab.
               SizedBox(
-                width: 140,
-                child: Text(
+                width: 180,
+                child: DotName(
                   tab.label,
-                  maxLines: 1,
-                  overflow: TextOverflow.ellipsis,
+                  state: status?.state.word ?? _phaseWord(tab.phase),
+                  says: status != null,
+                  on: true,
+                  color: dot,
                   style: AppText.mono(size: 13, weight: selected ? 600 : 400)
                       .copyWith(
                         color: selected ? cs.onSurface : cs.onSurfaceVariant,
