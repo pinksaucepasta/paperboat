@@ -7,6 +7,7 @@ import (
 	"math"
 	"net"
 	"os"
+	"slices"
 	"sort"
 	"strings"
 	"testing"
@@ -693,7 +694,7 @@ func providerAddresses(provider *fakeAddressProvider) []string {
 
 func reconcilePass(t *testing.T, reconciler *AddressReconciler, desired DesiredAddressPublication) {
 	t.Helper()
-	if err := reconciler.Reconcile(context.Background(), desired); !isAddressErrorKind(err, AddressPublicationPending) {
+	if err := reconciler.reconcile(context.Background(), desired, false, &addressFailures{writes: map[string]bool{}}); !isAddressErrorKind(err, AddressPublicationPending) {
 		t.Fatalf("a changing pass must end pending on readback: %v", err)
 	}
 }
@@ -731,5 +732,62 @@ func TestReconcileNeverLeavesTheProviderEmptyWhileAnAddressIsMissing(t *testing.
 	}
 	if got := providerAddresses(provider); strings.Join(got, ",") != "1.1.1.1" || provider.creates != 1 || provider.deletes != 2 {
 		t.Fatalf("final records %v creates=%d deletes=%d", got, provider.creates, provider.deletes)
+	}
+}
+
+// refusingAddressProvider refuses one address and notes how many dead ones were left at each creation.
+type refusingAddressProvider struct {
+	fakeAddressProvider
+	refused string
+	dead    []int
+}
+
+func (p *refusingAddressProvider) CreateAddressRecord(ctx context.Context, record AddressRecord, verified bool) (AddressRecord, error) {
+	dead := 0
+	for _, r := range p.records {
+		if r.Generation == 1 {
+			dead++
+		}
+	}
+	p.dead = append(p.dead, dead)
+	if record.Address == p.refused {
+		return AddressRecord{}, addressErrorWithCauses(AddressPublicationPending, "refused", 400)
+	}
+	return p.fakeAddressProvider.CreateAddressRecord(ctx, record, verified)
+}
+
+// A full set of both kinds is replaced in one run: the dead ones go as soon as one address of their kind is there, and one address
+// the provider refuses stops neither that nor the others.
+func TestAFullSetIsReplacedAlthoughOneAddressIsRefused(t *testing.T) {
+	var old, now []string
+	for i := range MaxDesiredAddressRecords {
+		old = append(old, fmt.Sprintf("8.8.8.%d", i+1), fmt.Sprintf("2606:4700::%d", i+1))
+		now = append(now, fmt.Sprintf("1.1.1.%d", i+1), fmt.Sprintf("2620:fe::%d", i+1))
+	}
+	reconciler, seeded, desired := replacementFixture(t, old...)
+	provider := &refusingAddressProvider{fakeAddressProvider: *seeded, refused: "1.1.1.5"}
+	reconciler.provider = provider
+	desired.IPv6ReachabilityVerified = true
+	// The first publication makes generation 1, which the seeded records are of; this one is the second.
+	desired.Addresses = old
+	if err := reconciler.Publish(context.Background(), desired); err != nil {
+		t.Fatal(err)
+	}
+	desired.Addresses, desired.ReadinessVersion, desired.ObservedAt = now, "ready_2", desired.ObservedAt.Add(time.Second)
+	if err := reconciler.Reconcile(context.Background(), desired); err == nil || WaitingForDNS(err) {
+		t.Fatalf("the refused address was not reported: %v", err)
+	}
+	want := slices.DeleteFunc(slices.Clone(now), func(address string) bool { return address == provider.refused })
+	sort.Strings(want)
+	if got := providerAddresses(&provider.fakeAddressProvider); !slices.Equal(got, want) {
+		t.Fatalf("after one run %v, want %v", got, want)
+	}
+	if provider.dead[0] != 32 || provider.dead[1] != 16 || provider.dead[2] != 0 {
+		t.Fatalf("dead addresses left at each creation: %v, want them gone after the first of each kind", provider.dead)
+	}
+	provider.refused = ""
+	desired.ObservedAt = desired.ObservedAt.Add(time.Second)
+	if err := reconciler.Reconcile(context.Background(), desired); !WaitingForDNS(err) || len(provider.records) != 32 {
+		t.Fatalf("once it is accepted: %d records, %v", len(provider.records), err)
 	}
 }
