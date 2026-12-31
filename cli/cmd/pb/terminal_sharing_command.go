@@ -205,6 +205,12 @@ func terminalSharingCommand(action string) *cobra.Command {
 	return c
 }
 
+// ownSharedInput gives every redial of one join the same input. A direct link takes the queue; the local API carries
+// none, so pb's service keeps one for the owner. attachment is made for this join alone, so no two share an owner.
+func ownSharedInput(target *resolver.TerminalTarget, attachment string, queue *resolver.TerminalInputQueue) {
+	target.InputAttachmentID, target.InputOwner, target.InputQueue = attachment, attachment, queue
+}
+
 type sharedInputSink struct{ io.Writer }
 
 func (sharedInputSink) Close() error { return nil }
@@ -262,8 +268,7 @@ func joinSharedTerminal(c *cobra.Command, args []string) error {
 			return info, err
 		}
 		info.Terminal.AfterSequence = int(cursor.Load())
-		info.Terminal.InputAttachmentID = attachment
-		info.Terminal.InputQueue = inputQueue
+		ownSharedInput(info.Terminal, attachment, inputQueue)
 		info.Terminal.SequenceSink = func(n int) {
 			for {
 				old := cursor.Load()

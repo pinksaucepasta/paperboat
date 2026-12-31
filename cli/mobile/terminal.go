@@ -76,7 +76,7 @@ const (
 	maxPendingInput  = 64 << 10
 	pendingInputAge  = 3 * time.Second
 	unsentShown      = 6 * time.Second
-	unsentMessage    = "What you typed while disconnected was not sent. Type it again."
+	unsentMessage    = "The last keys you typed were not sent. Check the screen before typing again."
 	pathCheckEvery   = 2 * time.Second
 )
 

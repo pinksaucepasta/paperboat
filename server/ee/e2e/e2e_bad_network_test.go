@@ -286,7 +286,10 @@ func TestE2EBadNetwork(t *testing.T) {
 	mend := in(clients, "iptables -w -D INPUT -i eth0 -j DROP && iptables -w -D OUTPUT -o eth0 -j DROP")
 	run("no network for 1 s", limits{goesOn: 10 * second}, cut, second, mend, 5*second)
 	run("no network for 15 s", limits{goesOn: 30 * second}, cut, 15*second, mend, 8*second)
-	run("no network for 90 s", limits{goesOn: 60 * second}, cut, 90*second, mend, 8*second)
+	// Slow as well: the history's answer then comes well behind the live output.
+	slowCut := func() error { return errors.Join(netem("delay 100ms")(), cut()) }
+	run("no network for 90 s, then slow", limits{goesOn: 60 * second}, slowCut, 90*second, mend, 8*second)
+	e.step("a fast network again", noNetem)
 	run("another address", limits{goesOn: 60 * second}, in(clients,
 		`read -r _ _ _ old _ < <(ip -o -4 addr show dev eth0) && gateway=$(ip route show default | cut -d' ' -f3) &&
 		new=$(echo "$old" | sed -E 's/^([0-9]+\.[0-9]+)\.[0-9]+\./\1.200./') &&
