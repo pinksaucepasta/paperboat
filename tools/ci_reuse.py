@@ -105,8 +105,8 @@ def shards(name, count):
     return [f"{name}-shard-{n}" for n in range(1, count + 1)]
 
 
-# A group that proves one part against programs of others, and runs only when that part (or its job) changes: its whole input.
-ONLY = {"scim": ("server/ee/teamidentity", "server/go.mod", "tools/ci-job.sh")}
+# A group that proves one part against programs of others: its whole input, with the packages that part is built from.
+ONLY = {"scim": ("server/ee/teamidentity", "server/internal", "shared", "server/go.mod", "tools/ci-job.sh")}
 
 # group -> (areas it reads, the jobs that must all be green: CircleCI job names, GitHub job names)
 GROUPS = {
