@@ -4365,6 +4365,7 @@ type WorkspacePolicy struct {
 	UpdatedWithApiToken sql.NullString
 	Message             string
 	UpdatedWithRecipe   sql.NullString
+	TerminalSharing     string
 }
 
 type WorkspacePolicyGroup struct {

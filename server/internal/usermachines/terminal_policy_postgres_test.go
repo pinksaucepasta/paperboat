@@ -3,9 +3,11 @@ package usermachines
 import (
 	"context"
 	"errors"
+	"reflect"
 	"strings"
 	"testing"
 
+	"github.com/pinksaucepasta/paperboat/server/internal/db"
 	"github.com/pinksaucepasta/paperboat/server/internal/teams"
 )
 
@@ -53,7 +55,7 @@ SELECT x,$2,$3,$4,x,'open','running',1 FROM unnest($1::text[]) x`, []string{nati
 		t.Fatal(err)
 	}
 
-	save := func(workspace, rules string) {
+	save := func(workspace, rules string, settings ...string) {
 		t.Helper()
 		service := teams.NewService(f.store)
 		cur, err := service.Policy(f.ctx, f.account, workspace, 0)
@@ -64,7 +66,7 @@ SELECT x,$2,$3,$4,x,'open','running',1 FROM unnest($1::text[]) x`, []string{nati
 		if workspace == "personal" {
 			groups = ""
 		}
-		in := teams.PolicySaveRequest{ExpectedVersion: cur.Version, Policy: `{` + groups + `"tags": {"tag:testing": ["machine:box"]}, "rules": [` + rules + `]}`}
+		in := teams.PolicySaveRequest{ExpectedVersion: cur.Version, Policy: `{` + strings.Join(settings, "") + groups + `"tags": {"tag:testing": ["machine:box"]}, "rules": [` + rules + `]}`}
 		_, err = service.SavePolicy(f.ctx, f.account, workspace, in)
 		var changes *teams.PolicyUnconfirmedError
 		if errors.As(err, &changes) {
@@ -195,4 +197,82 @@ SELECT 'control_plane_signed',$1,$2,$3,$4,$1,'https://machine.invalid',$1,ARRAY[
 	save(f.teamOne, opens+`, {"src": ["group:devs"], "dst": ["machine:*"], "allow": ["terminal_control"]}`)
 	save("personal", `{"src": ["*"], "dst": ["machine:box"], "deny": ["terminal_control"]}`)
 	check("the home policy lets nobody type", "viewer viewer viewer viewer viewer viewer viewer")
+	save("personal", "")
+
+	// terminal_sharing: whom a terminal may be shared with at all, also what is shared already.
+	set := func(session, audience string) error {
+		t.Helper()
+		cur, err := f.service.TerminalBrowserAccessPolicy(f.ctx, f.account, session)
+		if err != nil {
+			t.Fatal(err)
+		}
+		in := TerminalBrowserAccessPolicyMutation{ExpectedGeneration: cur.Generation, Audience: audience}
+		if audience == "team" {
+			in.TeamID = f.teamOne
+		} else if audience == "specific_emails" {
+			in.AllowedEmails = []string{dev + "@invalid.test"}
+		}
+		_, err = f.service.SetTerminalBrowserAccessPolicy(f.ctx, f.account, session, in)
+		return err
+	}
+	setCode := func() error {
+		t.Helper()
+		cur, err := f.service.TerminalCodeAccess(f.ctx, f.account, native)
+		if err != nil {
+			t.Fatal(err)
+		}
+		_, err = f.service.SetTerminalCodeAccess(f.ctx, f.account, native, TerminalCodeAccessMutation{ExpectedGeneration: cur.Generation, Enabled: true, Reset: true, Role: TerminalBrowserRoleViewer, ExpiresInSeconds: 3600})
+		return err
+	}
+	share := func() error {
+		return f.store.InTx(f.ctx, func(ctx context.Context, tx *db.Tx) error {
+			return teams.CheckTerminalSharingTx(ctx, tx, native, f.teamOne, false)
+		})
+	}
+	save(f.teamOne, opens, `"terminal_sharing": "emails", `)
+	check("only people who sign in", "viewer viewer viewer viewer interactive interactive none")
+	if err := setCode(); !errors.Is(err, teams.ErrTerminalSharingRefused) {
+		t.Errorf("a code with emails only: %v", err)
+	}
+	if err := errors.Join(share(), set(private, "specific_emails"), set(private, "owner")); err != nil {
+		t.Errorf("sharing with people who sign in: %v", err)
+	}
+	live("tp_c_" + f.suffix)
+	save(f.teamOne, opens, `"terminal_sharing": "off", `)
+	check("no sharing", "none none none none none none none")
+	ended("no sharing", "tp_c_"+f.suffix)
+	for what, err := range map[string]error{"code": setCode(), "team": set(private, "team"), "addresses": set(private, "specific_emails"), "team in pb": share()} {
+		if !errors.Is(err, teams.ErrTerminalSharingRefused) {
+			t.Errorf("sharing by %s while it is off: %v", what, err)
+		}
+	}
+	if err := set(browser, "owner"); err != nil {
+		t.Errorf("stop sharing while it is off: %v", err)
+	}
+	save(f.teamOne, opens)
+	save("personal", "", `"terminal_sharing": "off", `)
+	if r := role(dev, native); r != "viewer" {
+		t.Errorf("the personal setting reaches a terminal of the team: %s", r)
+	}
+	exec(`UPDATE user_machine_terminal_sessions SET owner_team_id=NULL WHERE id=$1`, named)
+	if r := role(other, named); r != "none" {
+		t.Errorf("a personal terminal with sharing off is open to a named person as %s", r)
+	}
+	exec(`UPDATE user_machine_terminal_sessions SET owner_team_id=$2 WHERE id=$1`, named, f.teamOne)
+	save("personal", "")
+
+	// What the opener's share dialog says of it.
+	says := func(when, session string, want TerminalWorkspacePolicy) {
+		t.Helper()
+		got, err := f.service.TerminalBrowserAccessPolicy(f.ctx, f.account, session)
+		if err != nil || !reflect.DeepEqual(got.WorkspacePolicy, want) {
+			t.Errorf("%s: %+v %v, want %+v", when, got.WorkspacePolicy, err, want)
+		}
+	}
+	says("no rule", named, TerminalWorkspacePolicy{Sharing: "anyone", CanType: []string{}, People: map[string]string{}})
+	save(f.teamOne, opens+`, {"src": ["group:devs", "role:admin"], "dst": ["tag:testing"], "allow": ["terminal_control"]},
+		{"src": ["user:`+other+`@invalid.test"], "dst": ["machine:*"], "deny": ["terminal_control"]}`, `"terminal_sharing": "emails", `)
+	says("devs type, other does not", named, TerminalWorkspacePolicy{Sharing: "emails", CanType: []string{"group:devs", "role:admin"}, People: map[string]string{other + "@invalid.test": "viewer"}})
+	save(f.teamOne, opens+`, {"src": ["group:devs"], "dst": ["machine:*"], "allow": ["terminal_control"]}, {"src": ["*"], "dst": ["machine:*"], "deny": ["terminal_control"]}`)
+	says("nobody types", named, TerminalWorkspacePolicy{Sharing: "anyone", CanType: []string{}, Everyone: "viewer", People: map[string]string{}})
 }

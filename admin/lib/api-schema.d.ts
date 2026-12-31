@@ -12112,6 +12112,25 @@ export interface components {
             generation: number;
             /** Format: date-time */
             updated_at: string;
+            /** @description What the workspace's access policy decides of this terminal's sharing. */
+            workspace_policy: {
+                /**
+                 * @description Whom the terminal may be shared with (terminal_sharing).
+                 * @enum {string}
+                 */
+                sharing: "anyone" | "emails" | "off";
+                /** @description Who types in it once its team may join, as a rule's src names them (terminal_control). */
+                can_type: string[];
+                /**
+                 * @description What deny rules for everybody leave people: viewer (only watch) or none; empty without such a rule.
+                 * @enum {string}
+                 */
+                everyone: "" | "viewer" | "none";
+                /** @description The allowed addresses that deny rules leave less than everyone, each with what is left. */
+                people: {
+                    [key: string]: "viewer" | "none";
+                };
+            };
         };
         TerminalBrowserAccessPolicyMutation: {
             expected_generation: number;

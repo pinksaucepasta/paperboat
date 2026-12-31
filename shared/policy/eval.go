@@ -10,7 +10,7 @@ import (
 // Decision answers one access question.
 type Decision struct {
 	Allowed bool `json:"allowed"`
-	// Reason is owner, manager (publish_service), rule, denied_by_rule, no_rule, port_not_allowed, private_access_off,
+	// Reason is owner, manager (publish_service), opener (who shares the terminal decides), rule, denied_by_rule, no_rule, port_not_allowed, private_access_off,
 	// outside_token_scope, outside_recipe_reach or unknown_subject.
 	Reason string `json:"reason"`
 	// Rules are the JSON Pointers of the rules that decided ("/rules/2"): the deny rules for
@@ -226,6 +226,9 @@ func (c Compiled) decide(account string, t Target, action string, port int) Deci
 	if denied {
 		return Decision{Reason: "denied_by_rule", Rules: rulePaths(denies)}
 	}
+	if len(allows) == 0 && t.Kind == "machine" && slices.Contains(SharedTerminalActions, action) {
+		return Decision{Allowed: action == ActionTerminalWatch, Reason: "opener"}
+	}
 	if len(allows) == 0 {
 		return Decision{Reason: "no_rule"}
 	}
@@ -328,6 +331,8 @@ func describe(d Decision) string {
 		return "allowed (owner)"
 	case "manager":
 		return "allowed (machine managers may publish)"
+	case "opener":
+		return map[bool]string{true: "allowed", false: "denied"}[d.Allowed] + " (no rule; who shares the terminal decides)"
 	case "rule":
 		return "allowed by " + strings.Join(d.Rules, ", ")
 	case "no_rule":

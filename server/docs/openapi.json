@@ -1723,7 +1723,8 @@
           "allowed_emails",
           "interactive_emails",
           "generation",
-          "updated_at"
+          "updated_at",
+          "workspace_policy"
         ],
         "properties": {
           "terminal_session_id": {
@@ -1769,6 +1770,55 @@
           "updated_at": {
             "type": "string",
             "format": "date-time"
+          },
+          "workspace_policy": {
+            "type": "object",
+            "additionalProperties": false,
+            "required": [
+              "sharing",
+              "can_type",
+              "everyone",
+              "people"
+            ],
+            "description": "What the workspace's access policy decides of this terminal's sharing.",
+            "properties": {
+              "sharing": {
+                "type": "string",
+                "enum": [
+                  "anyone",
+                  "emails",
+                  "off"
+                ],
+                "description": "Whom the terminal may be shared with (terminal_sharing)."
+              },
+              "can_type": {
+                "type": "array",
+                "items": {
+                  "type": "string"
+                },
+                "description": "Who types in it once its team may join, as a rule's src names them (terminal_control)."
+              },
+              "everyone": {
+                "type": "string",
+                "enum": [
+                  "",
+                  "viewer",
+                  "none"
+                ],
+                "description": "What deny rules for everybody leave people: viewer (only watch) or none; empty without such a rule."
+              },
+              "people": {
+                "type": "object",
+                "additionalProperties": {
+                  "type": "string",
+                  "enum": [
+                    "viewer",
+                    "none"
+                  ]
+                },
+                "description": "The allowed addresses that deny rules leave less than everyone, each with what is left."
+              }
+            }
           }
         }
       },

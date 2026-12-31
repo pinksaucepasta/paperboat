@@ -35,6 +35,8 @@ type Compiled struct {
 	AllowPrivateAccess bool
 	// ApproveNewMachines and RecordingAdminsOnly are the team's approve_new_machines and recording_start.
 	ApproveNewMachines, RecordingAdminsOnly bool
+	// TerminalSharing is the file's terminal_sharing.
+	TerminalSharing string
 	// addedBy are the machines of each added-by: target the file names, by the target's stored form (addedByKey);
 	// approveExcept are the accounts whose machines do not wait.
 	addedBy       map[string][]string
@@ -127,7 +129,7 @@ func Compile(d Document, inv Inventory, limits Limits) (Compiled, Errors) {
 	sortRows(rows)
 	out := Compiled{Allows: allow.list(), Denies: deny.list(), x: x, tags: tags, groups: groups, rows: rows,
 		AllowPrivateAccess: !inv.Team || (d.AllowPrivateAccess != nil && *d.AllowPrivateAccess),
-		ApproveNewMachines: d.ApproveNewMachines == nil || !d.ApproveNewMachines.Off, RecordingAdminsOnly: d.RecordingStart == RecordingStartAdmins,
+		ApproveNewMachines: d.ApproveNewMachines == nil || !d.ApproveNewMachines.Off, RecordingAdminsOnly: d.RecordingStart == RecordingStartAdmins, TerminalSharing: d.TerminalShares(),
 		addedBy: addedByTargets(d, x, groups), approveExcept: except}
 	out.Grants = subtract(out.Allows, out.Denies)
 	out.Scopes = map[string][]Grant{}
@@ -176,6 +178,9 @@ func (c Compiled) compileScope(scope []ScopeEntry, reach bool) ([]Grant, Errors)
 		}
 		family, targets := ruleTargets(e, c.x, nil, tags, pointer(p, "dst"), s.Dst, false)
 		actions := ruleActions(e, c.x.inv.Team, family, pointer(p, "allow"), s.Allow, false)
+		if slices.Contains(actions, ActionTerminalControl) {
+			e.add(pointer(p, "allow"), "action_not_for_target", "a token or recipe joins shared terminals with \"terminal\"; terminal_control is for rules only")
+		}
 		ports := rulePorts(e, p, family, actions, s.Ports, false)
 		if len(e.errs) > before {
 			continue

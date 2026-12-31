@@ -43,11 +43,7 @@ func symbolicRows(x *index, idx int, r Rule) []Row {
 	list, deny := r.Actions()
 	var actions []string
 	for _, a := range list {
-		if a == "*" {
-			actions = append(actions, MachineActions...)
-		} else {
-			actions = append(actions, a)
-		}
+		actions = append(actions, expandAction(a, deny)...)
 	}
 	family := ""
 	if len(r.Dst) > 0 && strings.HasPrefix(r.Dst[0], "service:") {

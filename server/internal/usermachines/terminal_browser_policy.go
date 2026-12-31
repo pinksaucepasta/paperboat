@@ -30,6 +30,8 @@ const (
 	TerminalBrowserRoleOwner       TerminalBrowserRole = "owner"
 	TerminalBrowserRoleViewer      TerminalBrowserRole = "viewer"
 	TerminalBrowserRoleInteractive TerminalBrowserRole = "interactive"
+	// terminalPolicyNone is terminal_policy_role's answer for somebody the access policy keeps out.
+	terminalPolicyNone TerminalBrowserRole = "none"
 )
 
 // TerminalBrowserAccessPolicy is owner-managed browser access for one exact
@@ -42,6 +44,41 @@ type TerminalBrowserAccessPolicy struct {
 	InteractiveEmails []string  `json:"interactive_emails"`
 	Generation        uint64    `json:"generation"`
 	UpdatedAt         time.Time `json:"updated_at"`
+	// WorkspacePolicy is what the access policy decides of this terminal's sharing.
+	WorkspacePolicy TerminalWorkspacePolicy `json:"workspace_policy"`
+}
+
+// TerminalWorkspacePolicy is the access policy's part in sharing one terminal: whom it may be shared with
+// (terminal_sharing), and what terminal_watch and terminal_control rules make of the people it is shared with.
+type TerminalWorkspacePolicy struct {
+	Sharing string `json:"sharing"` // anyone, emails or off
+	// CanType are who types in it once its team may join, as a rule's src names them ("group:devs", "role:admin", "*").
+	CanType []string `json:"can_type"`
+	// Everyone is what rules for everybody leave people: viewer (only watch), none, or "" (no rule).
+	Everyone string `json:"everyone"`
+	// People are the allowed addresses rules leave less than that, each with viewer or none.
+	People map[string]string `json:"people"`
+}
+
+// terminalWorkspacePolicy reads it for the terminal's opener. '*' is an account nobody has: only rules for everybody match it.
+func (s *Service) terminalWorkspacePolicy(ctx context.Context, p TerminalBrowserAccessPolicy) (TerminalWorkspacePolicy, error) {
+	out := TerminalWorkspacePolicy{CanType: []string{}, People: map[string]string{}}
+	var people []string
+	err := s.db.Pool().QueryRow(ctx, `WITH terminal AS (SELECT s.id,s.owner_account,s.user_machine_id,coalesce(nullif($2,''),s.owner_team_id) team FROM user_machine_terminal_sessions s WHERE s.id=$1),
+ everyone AS (SELECT coalesce(terminal_policy_role('*',t.id,t.team,false),'') AS role FROM terminal t),
+ rules AS (SELECT DISTINCT r.deny,CASE r.subject_kind WHEN 'all' THEN '*' WHEN 'role' THEN 'role:'||r.subject_id WHEN 'account' THEN 'user:'||(SELECT u.primary_email FROM users u WHERE u.id=r.subject_id) ELSE r.subject_id END AS src
+  FROM terminal t JOIN workspace_policies w ON w.team_id=t.team JOIN workspace_policy_rules r ON r.policy_id=w.id AND r.action='terminal_control'
+  WHERE r.subject_id<>t.owner_account AND team_machine_bound_for(t.owner_account,t.team,t.user_machine_id) AND (r.target_kind='all_machines' OR (r.target_kind='machine' AND r.target_id=t.user_machine_id)
+   OR (r.target_kind='tag' AND EXISTS(SELECT 1 FROM workspace_policy_tags tg WHERE tg.policy_id=w.id AND tg.tag=r.target_id AND tg.machine_id=t.user_machine_id))))
+SELECT terminal_sharing_mode(t.id,t.team),e.role,
+ ARRAY(SELECT src FROM rules WHERE NOT deny AND src IS NOT NULL AND e.role='' EXCEPT SELECT src FROM rules WHERE deny ORDER BY 1),
+ ARRAY(SELECT x FROM unnest($3::text[]) a JOIN users u ON lower(u.primary_email)=a AND u.email_verified CROSS JOIN LATERAL (SELECT terminal_policy_role(u.id,t.id,NULL,false) AS role) d
+  CROSS JOIN LATERAL unnest(ARRAY[a,d.role]) WITH ORDINALITY o(x,n) WHERE d.role IS NOT NULL AND d.role<>e.role ORDER BY a,n)
+FROM terminal t CROSS JOIN everyone e`, p.TerminalSessionID, p.TeamID, p.AllowedEmails).Scan(&out.Sharing, &out.Everyone, &out.CanType, &people)
+	for i := 0; i+1 < len(people); i += 2 {
+		out.People[people[i]] = people[i+1]
+	}
+	return out, err
 }
 
 type TerminalBrowserAccessPolicyMutation struct {
@@ -109,7 +146,8 @@ WHERE p.terminal_session_id=$1 AND s.owner_account=$2 AND s.deleted_at IS NULL
 	if policy.InteractiveEmails == nil {
 		policy.InteractiveEmails = []string{}
 	}
-	return policy, nil
+	policy.WorkspacePolicy, err = s.terminalWorkspacePolicy(ctx, policy)
+	return policy, err
 }
 
 func (s *Service) SetTerminalBrowserAccessPolicy(ctx context.Context, accountID, sessionID string, mutation TerminalBrowserAccessPolicyMutation) (TerminalBrowserAccessPolicy, error) {
@@ -136,6 +174,11 @@ func (s *Service) SetTerminalBrowserAccessPolicy(ctx context.Context, accountID,
 		}
 		if mutation.ExpectedGeneration != current.Generation {
 			return ErrTerminalBrowserPolicyConflict
+		}
+		if requested.Audience != "owner" {
+			if err = teams.CheckTerminalSharingTx(ctx, tx, sessionID, requested.TeamID, false); err != nil {
+				return err
+			}
 		}
 		if requested.Audience == "team" {
 			var associated bool
@@ -196,7 +239,8 @@ WHERE terminal_session_id=$1 AND generation=$7`, sessionID, requested.Audience, 
 	if err != nil {
 		return TerminalBrowserAccessPolicy{}, err
 	}
-	return saved, nil
+	saved.WorkspacePolicy, err = s.terminalWorkspacePolicy(ctx, saved)
+	return saved, err
 }
 
 // ResolveTerminalBrowserRole is the account's current role on the terminal. Like a native connect it asks whether the
@@ -208,12 +252,14 @@ func (s *Service) ResolveTerminalBrowserRole(ctx context.Context, accountID, ses
 	var actorEmail, audience, desiredState, runtimeState string
 	var actorVerified, actorIsOwner, member, teamPaid, signedIn, ownerMember bool
 	var allowed, interactive []string
+	var decided TerminalBrowserRole // by the access policy; "" leaves it to the opener
 	err := s.db.Pool().QueryRow(ctx, `
 SELECT s.id,s.owner_account,m.user_id,coalesce(s.owner_team_id,'personal'),m.id,m.environment_id,s.desired_state,s.runtime_state,
        actor.primary_email,actor.email_verified,
        p.audience,coalesce(p.team_id,''),p.allowed_emails,p.interactive_emails,p.generation,
        (s.owner_account=actor.id),
-       coalesce(tm.active,false),coalesce(team_paid_entitled(p.team_id),false),coalesce(team_member_sso_ok(p.team_id,actor.id),false),coalesce(t.generation,0),coalesce(tm.membership_generation,0),coalesce(b.generation,0),coalesce(owner_member.active,false)
+       coalesce(tm.active,false),coalesce(team_paid_entitled(p.team_id),false),coalesce(team_member_sso_ok(p.team_id,actor.id),false),coalesce(t.generation,0),coalesce(tm.membership_generation,0),coalesce(b.generation,0),coalesce(owner_member.active,false),
+       CASE WHEN s.owner_account=actor.id THEN '' ELSE coalesce(terminal_policy_role(actor.id,s.id,p.team_id,p.audience='team'),'') END
 FROM user_machine_terminal_sessions s
 JOIN user_machines m ON m.id=s.user_machine_id AND m.deleted_at IS NULL AND m.revoked_at IS NULL
 JOIN users owner ON owner.id=s.owner_account AND owner.status='active'
@@ -226,7 +272,7 @@ LEFT JOIN team_resource_bindings b ON b.team_id=p.team_id AND b.resource_kind='t
 WHERE s.id=$1 AND s.deleted_at IS NULL AND machine_capability_allowed(s.owner_account,m.id,'terminal')`, sessionID, accountID).Scan(
 		&decision.SessionID, &decision.OwnerAccountID, &decision.MachineAccountID, &decision.WorkspaceID, &decision.MachineID, &decision.EnvironmentID, &desiredState, &runtimeState,
 		&actorEmail, &actorVerified, &audience, &decision.TeamID, &allowed, &interactive, &decision.PolicyGeneration,
-		&actorIsOwner, &member, &teamPaid, &signedIn, &decision.TeamGeneration, &decision.MembershipGeneration, &decision.BindingGeneration, &ownerMember)
+		&actorIsOwner, &member, &teamPaid, &signedIn, &decision.TeamGeneration, &decision.MembershipGeneration, &decision.BindingGeneration, &ownerMember, &decided)
 	if errors.Is(err, pgx.ErrNoRows) || errors.Is(err, sql.ErrNoRows) {
 		return TerminalBrowserDecision{}, ErrTerminalSessionNotFound
 	}
@@ -254,7 +300,10 @@ WHERE s.id=$1 AND s.deleted_at IS NULL AND machine_capability_allowed(s.owner_ac
 		if decision.Role == TerminalBrowserRoleViewer && actorVerified && emailOK && slices.Contains(interactive, verifiedEmail) {
 			decision.Role = TerminalBrowserRoleInteractive
 		}
-		if decision.Role == "" {
+		if decision.Role != "" && decided != "" {
+			decision.Role = decided
+		}
+		if decision.Role == "" || decision.Role == terminalPolicyNone {
 			return TerminalBrowserDecision{}, ErrTerminalSessionNotFound
 		}
 	}

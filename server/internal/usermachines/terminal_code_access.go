@@ -21,6 +21,7 @@ import (
 	"github.com/pinksaucepasta/paperboat/server/internal/db"
 	"github.com/pinksaucepasta/paperboat/server/internal/naming"
 	"github.com/pinksaucepasta/paperboat/server/internal/secrets"
+	"github.com/pinksaucepasta/paperboat/server/internal/teams"
 	"github.com/pinksaucepasta/paperboat/shared/base64url"
 	"github.com/pinksaucepasta/paperboat/shared/terminaldetails"
 )
@@ -142,6 +143,11 @@ func (s *Service) SetTerminalCodeAccess(ctx context.Context, accountID, sessionI
 		if in.Enabled && (state != "open" || runtime == "closed" || runtime == "exited" || runtime == "deleted") {
 			return ErrTerminalBrowserSessionClosed
 		}
+		if in.Enabled {
+			if err = teams.CheckTerminalSharingTx(ctx, tx, sessionID, "", true); err != nil {
+				return err
+			}
+		}
 		out = TerminalCodeAccess{TerminalSessionID: sessionID, Role: TerminalBrowserRoleViewer}
 		err = tx.QueryRow(ctx, `SELECT enabled,generation,role,expires_at FROM terminal_code_access WHERE terminal_session_id=$1 FOR UPDATE`, sessionID).Scan(&out.Enabled, &out.Generation, &out.Role, &out.ExpiresAt)
 		if err != nil && !errors.Is(err, pgx.ErrNoRows) {
@@ -226,7 +232,7 @@ func (s *Service) JoinTerminalWithCode(ctx context.Context, sessionID, code, dis
   JOIN user_machines m ON m.id=t.user_machine_id AND m.deleted_at IS NULL AND m.revoked_at IS NULL
   JOIN users owner ON owner.id=t.owner_account AND owner.status='active'
   WHERE c.terminal_session_id=$1 AND c.enabled AND c.expires_at>now() AND t.deleted_at IS NULL AND t.desired_state='open' AND t.runtime_state NOT IN ('closed','exited','deleted')
-  AND machine_capability_allowed(t.owner_account,m.id,'terminal') FOR UPDATE OF c`, sessionID).Scan(&hash, &generation, &expires)
+  AND machine_capability_allowed(t.owner_account,m.id,'terminal') AND terminal_policy_role('',t.id,NULL,false) IS DISTINCT FROM 'none' FOR UPDATE OF c`, sessionID).Scan(&hash, &generation, &expires)
 		if errors.Is(err, pgx.ErrNoRows) {
 			return ErrTerminalCodeInvalid
 		}
@@ -290,7 +296,7 @@ func (s *Service) AuthenticateTerminalGuest(ctx context.Context, sessionID, toke
 func (s *Service) ResolveTerminalGuestRole(ctx context.Context, guestID, sessionID string) (TerminalBrowserDecision, error) {
 	var decision TerminalBrowserDecision
 	decision.GuestSessionID = guestID
-	err := s.db.Pool().QueryRow(ctx, `SELECT t.id,t.owner_account,m.user_id,coalesce(t.owner_team_id,'personal'),m.id,m.environment_id,c.role,c.generation
+	err := s.db.Pool().QueryRow(ctx, `SELECT t.id,t.owner_account,m.user_id,coalesce(t.owner_team_id,'personal'),m.id,m.environment_id,coalesce(terminal_policy_role('',t.id,NULL,false),c.role),c.generation
  FROM terminal_guest_sessions g JOIN terminal_code_access c ON c.terminal_session_id=g.terminal_session_id
  JOIN user_machine_terminal_sessions t ON t.id=g.terminal_session_id
  JOIN user_machines m ON m.id=t.user_machine_id AND m.deleted_at IS NULL AND m.revoked_at IS NULL
@@ -303,6 +309,9 @@ func (s *Service) ResolveTerminalGuestRole(ctx context.Context, guestID, session
 	}
 	if err != nil {
 		return TerminalBrowserDecision{}, err
+	}
+	if decision.Role == terminalPolicyNone {
+		return TerminalBrowserDecision{}, ErrTerminalSessionNotFound
 	}
 	return s.completeTerminalBrowserRoute(ctx, decision)
 }

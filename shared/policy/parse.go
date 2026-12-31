@@ -52,6 +52,13 @@ func Parse(src []byte) (Document, Errors) {
 			} else {
 				d.RecordingSharing = mode
 			}
+		case "terminal_sharing":
+			mode, ok := str(&c, p, m.value)
+			if ok && mode != RecordingSharingAnyone && mode != RecordingSharingEmails && mode != RecordingSharingOff {
+				c.add(p, "unknown_access", "%q is not a terminal sharing; use anyone, emails or off", mode)
+			} else {
+				d.TerminalSharing = mode
+			}
 		case "recording_start":
 			who, ok := str(&c, p, m.value)
 			if ok && who != RecordingStartAnyone && who != RecordingStartAdmins {
@@ -70,7 +77,7 @@ func Parse(src []byte) (Document, Errors) {
 		case "config_sync":
 			d.ConfigSync = parseConfigSync(&c, p, m.value)
 		default:
-			c.unknownField(p, m.name, "$schema", "allow_private_access", "hold_files", "approve_new_machines", "default_access", "recording_sharing", "recording_start", "groups", "tags", "rules", "tests", "config_sync")
+			c.unknownField(p, m.name, "$schema", "allow_private_access", "hold_files", "approve_new_machines", "default_access", "recording_sharing", "recording_start", "terminal_sharing", "groups", "tags", "rules", "tests", "config_sync")
 		}
 	}
 	return d, located(src, v, c.errs.sorted())

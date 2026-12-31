@@ -307,11 +307,14 @@ export const actionLabels: Record<string, string> = {
   recording_view: "Watch recordings",
   publish_service: "Publish a service",
   exit_node: "Use as exit node",
+  terminal_watch: "Watch shared terminals",
+  terminal_control: "Type in shared terminals",
 }
 
 export const reasonLabels: Record<string, string> = {
   owner: "The machine’s owner always has access",
   manager: "Managers can publish services unless denied",
+  opener: "The person who shares the terminal decides",
   rule: "Allowed by a rule",
   denied_by_rule: "Denied by a rule",
   no_rule: "No rule allows it",
