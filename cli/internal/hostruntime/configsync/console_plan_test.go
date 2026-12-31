@@ -2,6 +2,7 @@ package configsync
 
 import (
 	"context"
+	"encoding/json"
 	"errors"
 	"os"
 	"path/filepath"
@@ -104,7 +105,11 @@ func TestPlanForConsoleRefusesAndLeavesTheFile(t *testing.T) {
 // turn it into another direction, and neither may name a place outside the home folder. The worker asks the same again.
 func TestTeamPolicyPlanOnlyPullsIntoTheHomeFolder(t *testing.T) {
 	home := canonicalDir(t)
-	outside := filepath.ToSlash(filepath.Join(canonicalDir(t), "hosts"))
+	quoted, err := json.Marshal(filepath.Join(canonicalDir(t), "hosts")) // as this system writes it: C:\hosts on Windows
+	if err != nil {
+		t.Fatal(err)
+	}
+	outside := strings.Trim(string(quoted), `"`)
 	plan := func(path, shared string) (wire.Plan, error) {
 		return PlanForConsole(context.Background(), path, home, canonicalDir(t), canonicalDir(t), wire.PlanRequest{
 			MachineName: "laptop", RepositoryID: "cfgrepo_1", RepositoryName: "me/dotfiles", CloneURL: "https://git.example.test/acme/config.git", Branch: "main", Transport: "https",
