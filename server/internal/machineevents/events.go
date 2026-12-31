@@ -120,7 +120,7 @@ func Publish(ctx context.Context, tx Execer, machineIDs []string, topic string) 
 }
 
 // PublishAudience moves topic for the machines themselves and for every account that sees any of them (its owner, its
-// team's members, the people a rule lets reach it): paperboat.machines_audience_accounts, the set the inventory triggers
+// team's owner and admins, the people a rule lets reach it): paperboat.machines_audience_accounts, the set the inventory triggers
 // use. An account's topic wakes its machines and its own waits, so a member with no machine of their own hears it too.
 // Used for real transitions only (a goodbye, a tag), never for heartbeats: per heartbeat fan-out woke
 // every daemon (PLAN machine topic fan-out, ~107 updates/s).

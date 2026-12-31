@@ -792,8 +792,10 @@ function ownServer(w: World): World {
     update_state: undefined,
     update_error: undefined,
   }))
-  const users = w.users.slice(0, 6).map((u, i) => ({
+  const users = w.users.slice(0, 8).map((u, i) => ({
     ...u,
+    // The last two signed up by themselves and wait for an admin.
+    status: i < 6 ? u.status : "waiting",
     plan: "",
     billing_state: "free" as const,
     machines: machines.filter((m) => m.owner?.id === u.id).length,
@@ -929,7 +931,7 @@ export const emergencyRun = (at: (typeof stageNames)[number] | "done", own = fal
   })),
   started_at: ago(14 * minute),
   updated_at: ago(5000),
-  ...(at === "done" && { finished_at: ago(minute) }),
+  ...(at === "done" && { finished_at: ago(3 * hour) }),
   ...(at === "pickup" && {
     pickups: {
       pickup: {
@@ -1048,7 +1050,7 @@ function read(w: World, url: URL, session: string): unknown {
               (!q("state") ||
                 (q("state") === "unpaid"
                   ? u.billing_state === "past_due"
-                  : (q("state") === "banned") === (u.status === "suspended"))) &&
+                  : u.status === { banned: "suspended", waiting: "waiting" }[q("state")!])) &&
               (!q("plan") || (q("plan") === "free") === !u.plan),
           ),
           url,
@@ -2335,7 +2337,12 @@ export function startFixture(port: number) {
         return send(200, { data: { mfa: "verified", recovery_codes } })
       }
       if (pending.has(session)) return refused(403, "forbidden", "Operator sign-in is required.")
-      if (own && url.pathname in selfhostReads) return answer(selfhostReads[url.pathname])
+      if (own && url.pathname in selfhostReads) {
+        // A question it is asked by POST names no target; what it is told to do does.
+        const target = String(req.headers["operator-target"] ?? "")
+        if (target) writes.push({ method: req.method ?? "", path: url.pathname, target, reason: "", body })
+        return answer(selfhostReads[url.pathname])
+      }
       if (url.pathname === "/v1/client-configuration") return answer({ local_access_base_domain: "boats.example.test" })
       const policy = policies.find((x) => x.method === req.method && x.path.test(url.pathname))
       if (!policy || !allowed(me.role, policy.may))

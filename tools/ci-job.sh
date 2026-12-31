@@ -75,10 +75,10 @@ start_pocket_id() { # a real sign-in provider for TestPocketID, with a certifica
   mkdir -p $dir/data && chmod 777 $dir/data
   openssl req -x509 -newkey rsa:2048 -nodes -days 2 -subj /CN=localhost -addext subjectAltName=DNS:localhost -keyout $dir/key.pem -out $dir/cert.pem 2>/dev/null
   chmod 644 $dir/key.pem
-  docker run -d --name pocket-id -p 127.0.0.1:1411:1411 -v $dir:/tls:ro -v $dir/data:/app/data -e APP_URL=https://localhost:1411 \
+  docker run -d --name pocket-id --add-host host.docker.internal:host-gateway -p 127.0.0.1:1411:1411 -v $dir:/tls:ro -v $dir/data:/app/data -e APP_URL=https://localhost:1411 \
     -e ENCRYPTION_KEY="$(openssl rand -hex 32)" -e STATIC_API_KEY="$key" -e DISABLE_RATE_LIMITING=true -e TLS_CERT_FILE=/tls/cert.pem -e TLS_KEY_FILE=/tls/key.pem \
     -e ANALYTICS_DISABLED=true -e VERSION_CHECK_DISABLED=true \
-    pocketid/pocket-id:v3.3.0@sha256:61e663242502fd0db1207219b3837ac08e6cfa3b82c5391b22852a5fd758aa75 >/dev/null
+    pocketid/pocket-id:v3.6.0@sha256:ac9641f9d6edf9f98f02aa946706206fea63ffe18e8d7c05fe142c8f03b9de21 >/dev/null
   export PAPERBOAT_TEST_POCKET_ID_URL=https://localhost:1411 PAPERBOAT_TEST_POCKET_ID_CA=$dir/cert.pem PAPERBOAT_TEST_POCKET_ID_KEY=$key
   for _ in $(seq 60); do curl -fsS --cacert $dir/cert.pem https://localhost:1411/healthz >/dev/null 2>&1 && return 0; sleep 1; done
   docker logs pocket-id; return 1
@@ -354,16 +354,16 @@ bun_module() { # console and admin
     step "build $job" && (cd "$job" && bun run build) >/tmp/ci-output/build.log 2>&1 || { tail -n 60 /tmp/ci-output/build.log; failed=1; return 0; }
     install_chromium; loading_check; return 0
   fi
-  # The console's shards (SHARD=1..4): 1 the check and what pages show while they load, 2 to 4 the scripted browser checks.
+  # The console's shards (SHARD=1..4): 1 the check, 2 to 4 the scripted browser checks, each a quarter of what pages show while they load.
   if in_shard 1; then
     step "check of $job and the shared parts (packages/ui)" && check bun run check --continue=always --filter="./$job"
     step "formatted (prettier)"; in_dir "$job" bun run format:check; in_dir packages/ui bun run format:check
   fi
   [ -n "${CIRCLECI:-}" ] || return 0 # the browser step: the machine image has none
   # The check builds last: after a failed test the browser checks still get their build, so that one run shows everything.
-  if in_shard 1 && [ ! -f "$job/.next/BUILD_ID" ]; then in_dir "$job" bun run build; fi
+  if [ ! -f "$job/.next/BUILD_ID" ]; then in_dir "$job" bun run build; fi
   step "$job in a browser" && install_chromium
-  if in_shard 1; then loading_check; fi
+  loading_check # SHARD and SHARDS are its own too
   mkdir -p /tmp/ci-output/shots
   if [ "$job" = admin ]; then SHOTS=/tmp/ci-output/shots in_dir admin node scripts/check-admin.mjs; SHOTS=/tmp/ci-output/shots/passkeys in_dir admin timeout 600 node scripts/check-passkeys.mjs; elif [ "$SHARD" != 1 ]; then console_browser; fi
 }

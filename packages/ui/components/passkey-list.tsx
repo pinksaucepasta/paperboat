@@ -4,11 +4,11 @@ import { PencilSimpleIcon, PlusIcon, TrashIcon } from "@phosphor-icons/react"
 import { useQueryClient, type QueryKey, type UseQueryResult } from "@tanstack/react-query"
 import { useState } from "react"
 import { Button } from "@/components/button"
-import { CodeField } from "@/components/code-field"
 import { TextField } from "@/components/fields"
 import { FormDialog } from "@/components/form-dialog"
 import { ConfirmAction } from "@/components/list-toolbar"
 import { LoadError } from "@/components/load-error"
+import { useProof, type ProofValue, type SignInProof } from "@/components/proof-fields"
 import { ActionMenu, type DialogControl } from "@/components/row-menu"
 import { Section, SettingRow } from "@/components/section"
 import { TextSkeleton } from "@/components/skeletons"
@@ -156,13 +156,11 @@ export function PasskeyCount({ count, maximum }: { count: number; maximum: numbe
 
 /** How the app asks its server about the passkeys that sign the person in; every change answers with all of them. */
 export type PasskeyServer = {
-  start: (proof: { password?: string; code?: string }) => Promise<CreationOptions>
+  start: (proof: ProofValue) => Promise<CreationOptions>
   add: (credential: PasskeyAnswer) => Promise<PasskeyList>
   rename: (id: string, name: string) => Promise<PasskeyList>
   remove: (id: string) => Promise<PasskeyList>
 }
-/** What adding one asks for first, as a new password does. */
-export type PasskeyProof = { password: boolean; code: boolean }
 
 /** The passkeys that sign the person in. `on`: whether one may be added; without that and without any, nothing. */
 export function SignInPasskeys({
@@ -177,7 +175,7 @@ export function SignInPasskeys({
   queryKey: QueryKey
   server: PasskeyServer
   /** Undefined while the page is still loading. */
-  proof?: PasskeyProof
+  proof?: SignInProof
   on?: boolean
   removeSays?: (id: string) => string
 }) {
@@ -253,12 +251,11 @@ export function AddSignInPasskey({
   close,
 }: {
   server: PasskeyServer
-  proof: PasskeyProof
+  proof: SignInProof
   added: (list: PasskeyList) => Promise<unknown>
   close: () => void
 }) {
-  const [password, setPassword] = useState("")
-  const [code, setCode] = useState("")
+  const { ready, value, fields } = useProof(proof)
   const [proven, setProven] = useState<CreationOptions>()
   const asks = !proven && (proof.password || proof.code)
   return (
@@ -267,10 +264,9 @@ export function AddSignInPasskey({
       action="Continue"
       pending="Continuing…"
       close={close}
-      valid={!asks || ((!proof.password || password !== "") && (!proof.code || code !== ""))}
+      valid={!asks || ready}
       run={async () => {
-        const options =
-          proven ?? (await server.start({ ...(proof.password && { password }), ...(proof.code && { code }) }))
+        const options = proven ?? (await server.start(value))
         setProven(options)
         const made = await createPasskey(options)
         if (!made) return false
@@ -279,20 +275,7 @@ export function AddSignInPasskey({
     >
       {(error) =>
         asks ? (
-          <>
-            {proof.password && (
-              <TextField
-                label="Password"
-                type="password"
-                autoComplete="current-password"
-                required
-                autoFocus
-                value={password}
-                onChange={setPassword}
-              />
-            )}
-            {proof.code && <CodeField autoFocus={!proof.password} value={code} onChange={setCode} error={error} />}
-          </>
+          fields(error)
         ) : (
           <p className="text-sm text-muted-foreground">Your browser asks for your fingerprint, face or PIN.</p>
         )

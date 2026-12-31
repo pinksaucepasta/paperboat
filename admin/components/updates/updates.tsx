@@ -26,6 +26,7 @@ import { useAllPages } from "@/lib/paging"
 import { behind, inOrder, stepStates } from "@/lib/updates"
 import { useCount } from "@/lib/last-count"
 import { useSave } from "@/lib/use-save"
+import { KeptWidth } from "@/components/kept"
 import { TextSkeleton } from "@/components/skeletons"
 
 type Updates = Data<"/v1/admin/updates">
@@ -46,6 +47,16 @@ export function UpdatesSettings() {
   // What of it there was last time.
   const newer = useCount("newer", data && Number(Boolean(data.available))) > 0
   const steps = useCount("steps", data && (data.run?.steps.length ?? 0))
+  // What stands at the end of each: its state and its button, a bit each.
+  const kinds = useCount(
+    "kinds",
+    data &&
+      (data.run?.steps ?? []).reduce(
+        (sum, step, n) =>
+          sum + (Number(saysState(step)) + 2 * Number(admin && !running && behind(step, data.version))) * 4 ** n,
+        0,
+      ),
+  )
   const nodes = useCount("behind", data && data.own_nodes_behind) > 0
   const again = useCount("again", data && Number(data.run?.can_continue ?? 0) + 2 * Number(data.run?.can_retry ?? 0))
   const value = (of: (data: Updates) => React.ReactNode) => (data ? of(data) : <TextSkeleton className="w-32" />)
@@ -62,7 +73,11 @@ export function UpdatesSettings() {
               newer &&
               !running && (
                 <Button size="lg" disabled={!data} onClick={() => setOpen(true)}>
-                  {data?.available ? `Update to ${data.available.version}` : "Update"}
+                  {data?.available ? (
+                    <KeptWidth name="update">Update to {data.available.version}</KeptWidth>
+                  ) : (
+                    <KeptWidth name="update" className="h-[0.8em] w-28 bg-current/20" />
+                  )}
                 </Button>
               )
             }
@@ -93,7 +108,10 @@ export function UpdatesSettings() {
           {!data && steps > 0 && (
             <section className="flex min-w-0 flex-col gap-3">
               <div className="flex min-h-8 flex-wrap items-center gap-x-1.5 gap-y-3">
-                <TextSkeleton className="w-48" />
+                {/* As high as a heading, which stands on its capitals. */}
+                <div className="-my-[5.5px]">
+                  <TextSkeleton className="w-48" />
+                </div>
                 {admin && again > 0 && (
                   <div className="ml-auto max-sm:w-full">
                     <span className={runActions}>
@@ -113,9 +131,17 @@ export function UpdatesSettings() {
               </div>
               <ul className="border-t border-divider">
                 {Array.from({ length: steps }, (_, n) => (
-                  <li key={n} className="flex min-h-12 items-center justify-between border-b border-divider">
-                    <Skeleton className="h-4 w-32" />
-                    <Skeleton className="hidden h-3 w-20 sm:block" />
+                  <li key={n} className="flex min-h-12 items-center gap-3 border-b border-divider py-2">
+                    <span className="flex flex-1">
+                      <TextSkeleton className="w-32" />
+                    </span>
+                    <TextSkeleton className="hidden w-20 sm:flex" />
+                    {Math.floor(kinds / 4 ** n) % 2 === 1 && <TextSkeleton className="w-12" />}
+                    {Math.floor(kinds / 4 ** n) % 4 > 1 && (
+                      <Button variant="outline" disabled>
+                        Update
+                      </Button>
+                    )}
                   </li>
                 ))}
               </ul>
@@ -129,6 +155,8 @@ export function UpdatesSettings() {
     </>
   )
 }
+
+const saysState = (step: Run["steps"][number]) => step.state !== "updated" && step.state !== "waiting"
 
 const runActions = "grid w-full auto-cols-fr grid-flow-col gap-2 sm:flex sm:w-auto"
 
@@ -221,9 +249,7 @@ function RunPanel({ run, version, admin }: { run: Run; version: string; admin: b
             {step.version && (
               <span className="hidden font-mono text-xs text-muted-foreground sm:inline">{step.version}</span>
             )}
-            {step.state !== "updated" && step.state !== "waiting" && (
-              <span className="shrink-0 text-muted-foreground">{stepStates[step.state]}</span>
-            )}
+            {saysState(step) && <span className="shrink-0 text-muted-foreground">{stepStates[step.state]}</span>}
             {admin && !running && behind(step, version) && (
               <Button
                 variant="outline"

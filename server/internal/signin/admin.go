@@ -30,9 +30,11 @@ type Settings struct {
 	Mail        bool              `json:"mail"`
 	// PasswordOnly is how many people could not sign in any more with passwords off.
 	PasswordOnly int `json:"password_only"`
+	// Waiting is how many people wait for approval.
+	Waiting int `json:"waiting"`
 }
 
-const countPasswordOnly = `SELECT count(*) FROM paperboat.users u WHERE ` + signinrules.PasswordOnly
+const countPeople = `SELECT count(*) FILTER (WHERE ` + signinrules.PasswordOnly + `),count(*) FILTER (WHERE u.status='waiting') FROM paperboat.users u`
 
 func (s *Service) Settings(ctx context.Context) (Settings, error) {
 	rules, err := signinrules.Read(ctx, s.Store.Pool())
@@ -43,7 +45,7 @@ func (s *Service) Settings(ctx context.Context) (Settings, error) {
 	if out.Mail, err = transactionalmail.On(ctx, s.Store.Pool()); err != nil {
 		return Settings{}, err
 	}
-	err = s.Store.Pool().QueryRow(ctx, countPasswordOnly).Scan(&out.PasswordOnly)
+	err = s.Store.Pool().QueryRow(ctx, countPeople).Scan(&out.PasswordOnly, &out.Waiting)
 	return out, err
 }
 
@@ -105,7 +107,7 @@ func (s *Service) SaveRules(ctx context.Context, admin string, rules signinrules
 				return err
 			}
 		}
-		if err = tx.QueryRow(ctx, countPasswordOnly).Scan(&out.PasswordOnly); err != nil {
+		if err = tx.QueryRow(ctx, countPeople).Scan(&out.PasswordOnly, &out.Waiting); err != nil {
 			return err
 		}
 		return adminEventTx(ctx, tx, admin, "sign_in.rules_changed", "sign_in", "sign-in", ruleChanges(before, rules)...)
@@ -127,6 +129,7 @@ func ruleChanges(before, after signinrules.Rules) (out []audit.Change) {
 	}
 	for _, c := range [][3]string{
 		{"registrations", before.Registrations, after.Registrations}, {"registration_list", list(before.RegistrationList), list(after.RegistrationList)},
+		{"automatic_approval", yes[before.AutomaticApproval], yes[after.AutomaticApproval]},
 		{"join_team", before.JoinTeamID, after.JoinTeamID}, {"team_creation", before.TeamCreation, after.TeamCreation},
 		{"password", yes[before.Password], yes[after.Password]}, {"second_factor_required", yes[before.SecondFactorRequired], yes[after.SecondFactorRequired]},
 		{"session_length", before.Lifetime().String(), after.Lifetime().String()},
@@ -151,11 +154,12 @@ type ProviderInput struct {
 	TrustsEmail   bool    `json:"trusts_email"`
 }
 
-// NextProvider is a fresh ID with the two callback addresses it gives, so an admin can register them before saving.
+// NextProvider is a fresh ID with the addresses it gives, so an admin can register them before saving.
 type NextProvider struct {
 	ID               string `json:"provider_id"`
 	CallbackURL      string `json:"callback_url"`
 	AdminCallbackURL string `json:"admin_callback_url"`
+	SignOutURL       string `json:"sign_out_url"`
 }
 
 // ProviderList is the configured providers and a fresh ID for the next one.
@@ -183,7 +187,7 @@ func validProviderID(id string) bool {
 	return true
 }
 
-// Provider is a provider without its secret, with the two addresses to enter there.
+// Provider is a provider without its secret, with the addresses to enter there.
 type Provider struct {
 	ID               string `json:"provider_id"`
 	Name             string `json:"name"`
@@ -194,11 +198,12 @@ type Provider struct {
 	TrustsEmail      bool   `json:"trusts_email"`
 	CallbackURL      string `json:"callback_url"`
 	AdminCallbackURL string `json:"admin_callback_url"`
+	SignOutURL       string `json:"sign_out_url"`
 }
 
 func (s *Service) view(p provider) Provider {
 	return Provider{ID: p.id, Name: p.name, Issuer: p.issuer, ClientID: p.clientID, On: p.enabled, Registrations: p.registrations, TrustsEmail: p.trustsEmail,
-		CallbackURL: s.callbackURL(p.id, PurposeSignIn), AdminCallbackURL: s.callbackURL(p.id, PurposeAdminPanel)}
+		CallbackURL: s.callbackURL(p.id, PurposeSignIn), AdminCallbackURL: s.callbackURL(p.id, PurposeAdminPanel), SignOutURL: s.signOutURL(p.id)}
 }
 
 func (s *Service) Providers(ctx context.Context) (ProviderList, error) {
@@ -222,6 +227,7 @@ func (s *Service) Providers(ctx context.Context) (ProviderList, error) {
 			ID:               id,
 			CallbackURL:      s.callbackURL(id, PurposeSignIn),
 			AdminCallbackURL: s.callbackURL(id, PurposeAdminPanel),
+			SignOutURL:       s.signOutURL(id),
 		},
 	}, rows.Err()
 }

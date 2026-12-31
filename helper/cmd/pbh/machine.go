@@ -6,9 +6,7 @@ import (
 	"fmt"
 	"io"
 	"io/fs"
-	"net/http"
 	"net/netip"
-	"net/url"
 	"os"
 	"os/exec"
 	"path/filepath"
@@ -194,16 +192,6 @@ func servePages(ctx context.Context, in machineInstall, out io.Writer) error {
 // storageNameWait is how long the server may take to reach a new file storage under its name, which was just made.
 const storageNameWait = 10 * time.Minute
 
-// serverAway reports whether err says that the server gave no answer of its own: it restarts, or its database does.
-func serverAway(err error) bool {
-	var answer containers.ResponseError
-	if errors.As(err, &answer) {
-		return answer.Status >= http.StatusInternalServerError
-	}
-	var unanswered *url.Error
-	return errors.As(err, &unanswered)
-}
-
 // claimPages asks again while the server cannot use the storage of this machine yet, or is away.
 func claimPages(ctx context.Context, dir string, out io.Writer) error {
 	said := ""
@@ -211,7 +199,7 @@ func claimPages(ctx context.Context, dir string, out io.Writer) error {
 		err := containers.ClaimPages(ctx, dir)
 		var refused containers.JoinRefused
 		waitsFor := "Waiting until the server reaches the file storage"
-		if serverAway(err) {
+		if containers.ServerAway(err) {
 			waitsFor = "Waiting until the server answers"
 		} else if !errors.As(err, &refused) || refused.Code != "join_storage" {
 			return err

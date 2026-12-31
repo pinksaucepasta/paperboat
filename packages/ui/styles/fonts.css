@@ -61,7 +61,7 @@
 
 @font-face {
   font-family: "Geist Fallback";
-  src: local("Arial");
+  src: local("Arial"), local("Liberation Sans");
   size-adjust: 104.76%;
   ascent-override: 92.12%;
   descent-override: 23.39%;
@@ -158,7 +158,7 @@
 
 @font-face {
   font-family: "JetBrains Mono Fallback";
-  src: local("Arial");
+  src: local("Arial"), local("Liberation Sans");
   size-adjust: 134.59%;
   ascent-override: 71.7%;
   descent-override: 18.95%;

@@ -9980,7 +9980,7 @@ export interface paths {
         put?: never;
         /**
          * Sign in with a password
-         * @description A wrong password, an unknown address and an account that is locked after five wrong tries get the same answer. Error codes: wrong_credentials, address_not_allowed, password_sign_in_off.
+         * @description A wrong password, an unknown address and an account or a network that is locked after wrong tries get the same answer. Error codes: wrong_credentials, address_not_allowed, password_sign_in_off.
          */
         post: operations["post_v1_auth_password_sign_in"];
         delete?: never;
@@ -10000,7 +10000,7 @@ export interface paths {
         put?: never;
         /**
          * Make an account
-         * @description With a mail server an address that already has an account gets the same answer as a new one, and a mail; the account is made when the mailed link is used. Without one the account is made at once. Error codes: registrations_off, not_on_registration_list, password_rules, password_common, name_required, address_not_allowed, password_sign_in_off, account_exists.
+         * @description With a mail server an address that already has an account gets the same answer as a new one, and a mail; the account is made when the mailed link is used. Without one the account is made at once. Where an admin approves new people, the state is waiting then and at every later sign-in. Error codes: registrations_off, not_on_registration_list, registrations_full (too many people wait for approval), password_rules, password_common, name_required, address_not_allowed, password_sign_in_off, account_exists.
          */
         post: operations["post_v1_auth_password_sign_up"];
         delete?: never;
@@ -10039,7 +10039,7 @@ export interface paths {
         get?: never;
         /**
          * Change the password
-         * @description Every other sign-in ends. AI agents, API tokens and joined computers stay connected. Error codes: wrong_credentials, wrong_code, sign_in_locked, password_rules, password_common.
+         * @description Every other sign-in ends. AI agents, API tokens and joined computers stay connected. Somebody with neither a password nor a second factor needs a sign-in of the last 15 minutes. Error codes: wrong_credentials, wrong_code, sign_in_locked, reauthentication_required, password_rules, password_common.
          */
         put: operations["put_v1_auth_password"];
         post?: never;
@@ -10120,7 +10120,7 @@ export interface paths {
         put?: never;
         /**
          * Start setting up a second factor
-         * @description For somebody signed in, and for a sign-in at second_factor_setup, whose cookie and CSRF token count here. Error codes: second_factor_on.
+         * @description For somebody signed in, and for a sign-in at second_factor_setup, whose cookie and CSRF token count here. Somebody signed in sends the password; without one they need a sign-in of the last 15 minutes. Error codes: second_factor_on, wrong_credentials, sign_in_locked, reauthentication_required.
          */
         post: operations["post_v1_auth_second_factor_setup"];
         delete?: never;
@@ -10220,7 +10220,7 @@ export interface paths {
         put?: never;
         /**
          * Sign in to the console with a passkey
-         * @description The browser must have checked the person (fingerprint, face or PIN); a passkey then stands for the password and the second factor. Someone who must have an authenticator and has none sets one up first (state second_factor_setup). Whatever is wrong with a passkey, and for a disabled account, the answer is passkey_refused. Error codes: passkey_refused, address_not_allowed, password_sign_in_off.
+         * @description The browser must have checked the person (fingerprint, face or PIN); a passkey then stands for the password and the second factor. Someone who must have an authenticator and has none sets one up first (state second_factor_setup). Whatever is wrong with a passkey, and for a disabled account, the answer is passkey_refused; passkey_unknown for one the server does not have, which the password manager may forget. Error codes: passkey_refused, passkey_unknown, address_not_allowed, password_sign_in_off.
          */
         post: operations["v1_auth_passkeys_sign_in"];
         delete?: never;
@@ -10261,7 +10261,7 @@ export interface paths {
         put?: never;
         /**
          * Start adding a passkey for the console
-         * @description Needs the password and, when the second factor is on, a code. Error codes: wrong_credentials, wrong_code, sign_in_locked, passkey_limit.
+         * @description Needs the password and, when the second factor is on, a code; with neither, a sign-in of the last 15 minutes. Error codes: wrong_credentials, wrong_code, sign_in_locked, reauthentication_required, passkey_limit.
          */
         post: operations["v1_auth_passkeys_start"];
         delete?: never;
@@ -10316,9 +10316,29 @@ export interface paths {
         put?: never;
         /**
          * Start a sign-in with a provider
-         * @description It sets a cookie that binds the way back to this browser. connect needs a session and its CSRF token. Error codes: address_not_allowed, provider_unreachable.
+         * @description It sets a cookie that binds the way back to this browser. connect needs a session and its CSRF token, the password and a code where the person has them, and with neither a sign-in of the last 15 minutes. Error codes: address_not_allowed, provider_unreachable, wrong_credentials, wrong_code, sign_in_locked, reauthentication_required.
          */
         post: operations["post_v1_auth_providers_provider_id_start"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/v1/auth/providers/{provider_id}/sign-out": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * A sign-in provider ended somebody's session
+         * @description OpenID Connect Back-Channel Logout 1.0. Ends the console and admin panel sessions this provider began: the one the token's sid names, else all of its sub. Error codes: logout_token_invalid; provider_unreachable (503): its keys could not be read, send it again.
+         */
+        post: operations["post_v1_auth_providers_provider_id_sign_out"];
         delete?: never;
         options?: never;
         head?: never;
@@ -10766,6 +10786,66 @@ export interface paths {
         put?: never;
         /** Confirm the email address of a person */
         post: operations["post_v1_admin_users_user_id_confirm_email"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/v1/admin/users/{user_id}/approve": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Let in a person who waits for approval
+         * @description They join the team for new people, and get a mail where the server sends mail. Error codes: not_waiting.
+         */
+        post: operations["post_v1_admin_users_user_id_approve"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/v1/admin/users/{user_id}/decline": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Decline a person who waits for approval
+         * @description Deletes the account, so its address is free again. Error codes: not_waiting.
+         */
+        post: operations["post_v1_admin_users_user_id_decline"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/v1/admin/users/decline-waiting": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Decline everybody who waits for approval
+         * @description Deletes the accounts of the first who wait. Call it again until nobody waits.
+         */
+        post: operations["post_v1_admin_users_decline_waiting"];
         delete?: never;
         options?: never;
         head?: never;
@@ -11356,7 +11436,7 @@ export interface paths {
         put?: never;
         /**
          * Sign in to the admin panel with a passkey
-         * @description The browser must have checked the person (fingerprint, face or PIN); a passkey then stands for the password and the second factor. An operator without an authenticator sets one up first (mfa enroll). Whatever is wrong with a passkey, and for a disabled account, the answer is passkey_refused. Error codes: passkey_refused, address_not_allowed, password_sign_in_off.
+         * @description The browser must have checked the person (fingerprint, face or PIN); a passkey then stands for the password and the second factor. An operator without an authenticator sets one up first (mfa enroll). Whatever is wrong with a passkey, and for a disabled account, the answer is passkey_refused; passkey_unknown for one the server does not have, which the password manager may forget. Error codes: passkey_refused, passkey_unknown, address_not_allowed, password_sign_in_off.
          */
         post: operations["v1_operator_passkeys_sign_in"];
         delete?: never;
@@ -12371,6 +12451,26 @@ export interface paths {
          * @description It sets a cookie that binds the way back to this browser. account this needs a session and its CSRF token and keeps that account; work opens or makes the account of the work address. The answer has url, or organization for a SAML team: the hosted sign-in page is opened with it. Error codes: company_no_access, company_access_off, company_work_only, company_sign_in_off, company_provider_unreachable.
          */
         post: operations["post_v1_auth_teams_team_id_start"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/v1/auth/teams/{team_id}/sign-out": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * A team's company provider ended somebody's session
+         * @description OpenID Connect Back-Channel Logout 1.0. Ends the browser sessions the company opened, and with Require SSO on the team asks the member for the company sign-in again; nothing else of the person changes. Error codes: logout_token_invalid; provider_unreachable (503): its keys could not be read, send it again.
+         */
+        post: operations["post_v1_auth_teams_team_id_sign_out"];
         delete?: never;
         options?: never;
         head?: never;
@@ -15892,10 +15992,10 @@ export interface components {
             primary_email: string;
             display_name: string;
             /**
-             * @description active, suspended (banned) or deleted
+             * @description active, waiting (for an admin to approve them), suspended (banned) or deleted
              * @enum {string}
              */
-            status: "active" | "suspended" | "deleted";
+            status: "active" | "waiting" | "suspended" | "deleted";
             version: number;
             /** @description Plan is the plan they pay for or were given now, empty for Free. BillingState is what Stripe says about it. */
             plan: string;
@@ -17428,6 +17528,11 @@ export interface components {
                 callback_url: string;
                 /** @description The team's direct link. */
                 sign_in_url: string;
+                /**
+                 * Format: uri
+                 * @description To enter at the provider as its back-channel logout address.
+                 */
+                sign_out_url: string;
             };
             directory: {
                 /** @description SCIM is on. */
@@ -19264,10 +19369,10 @@ export interface components {
             email_verified: boolean;
             display_name: string;
             /**
-             * @description active, suspended (banned) or deleted
+             * @description active, waiting (for an admin to approve them), suspended (banned) or deleted
              * @enum {string}
              */
-            status: "active" | "suspended" | "deleted";
+            status: "active" | "waiting" | "suspended" | "deleted";
             version: number;
             /** @description Plan is the plan they pay for or were given now, empty for Free. BillingState is what Stripe says about it. */
             plan: string;
@@ -19500,10 +19605,10 @@ export interface components {
         };
         SignInStep: {
             /**
-             * @description What comes next. The session cookie holds how far this sign-in is; signed_in makes it a full one. A sign-in that opened the admin panel goes on at /v1/operator/mfa.
+             * @description What comes next. The session cookie holds how far this sign-in is; signed_in makes it a full one. A sign-in that opened the admin panel goes on at /v1/operator/mfa. waiting: an admin of the server has to approve the account first; there is no session.
              * @enum {string}
              */
-            state: "signed_in" | "second_factor" | "second_factor_setup" | "confirm_email";
+            state: "signed_in" | "second_factor" | "second_factor_setup" | "confirm_email" | "waiting";
             /** @description The team a new person joined by itself. */
             joined_team?: {
                 team_id: string;
@@ -19561,6 +19666,8 @@ export interface components {
             registrations: "off" | "list" | "everyone";
             /** @description Addresses (lisa@example.com), domains (*@company.com) and IP ranges (203.0.113.0/24); one match is enough. */
             registration_list: string[];
+            /** @description Who makes an account by themselves is in at once. Off: they wait for an admin (GET /v1/admin/accounts?state=waiting). Invited people never wait. */
+            automatic_approval: boolean;
             /** @description The team new people join as a member; absent: no team. */
             join_team_id?: string;
             /** @enum {string} */
@@ -19595,6 +19702,11 @@ export interface components {
              * @description To enter at the provider too, for signing in to the admin panel.
              */
             admin_callback_url: string;
+            /**
+             * Format: uri
+             * @description To enter at the provider as its back-channel logout address.
+             */
+            sign_out_url: string;
         };
         SignInProviderCallbacks: {
             provider_id: string;
@@ -19608,6 +19720,11 @@ export interface components {
              * @description To enter at the provider too, for signing in to the admin panel.
              */
             admin_callback_url: string;
+            /**
+             * Format: uri
+             * @description To enter at the provider as its back-channel logout address.
+             */
+            sign_out_url: string;
         };
         SignInProviderInput: {
             /** @description Optional pre-allocated ID for creating a provider so its callback addresses can be registered first. */
@@ -31691,7 +31808,7 @@ export interface operations {
                 limit?: number;
                 cursor?: string;
                 q?: string;
-                state?: "active" | "banned" | "deleted" | "password_only";
+                state?: "active" | "waiting" | "banned" | "deleted" | "password_only";
                 plan?: "free" | "pro";
             };
             header?: never;
@@ -42170,6 +42287,8 @@ export interface operations {
                 content: {
                     "application/json": {
                         data: {
+                            /** @description The session is a new one, with this value and the cookie of the answer. */
+                            csrf_token: string;
                             mfa: components["schemas"]["OperatorMfaState"];
                             recovery_codes: string[];
                         };
@@ -42237,6 +42356,8 @@ export interface operations {
                 content: {
                     "application/json": {
                         data: {
+                            /** @description The session is a new one, with this value and the cookie of the answer. */
+                            csrf_token: string;
                             mfa: components["schemas"]["OperatorMfaState"];
                             passkeys?: components["schemas"]["PasskeysAfterSignIn"];
                         };
@@ -44711,7 +44832,14 @@ export interface operations {
             path?: never;
             cookie?: never;
         };
-        requestBody?: never;
+        requestBody: {
+            content: {
+                "application/json": {
+                    /** @description Left out during a sign-in, and by someone who has none. */
+                    password?: string;
+                };
+            };
+        };
         responses: {
             /** @description Result in a data envelope. */
             200: {
@@ -45120,6 +45248,10 @@ export interface operations {
                 "application/json": {
                     /** @enum {string} */
                     purpose: "sign_in" | "connect" | "admin_panel";
+                    /** @description For connect. Left out by someone who has none. */
+                    password?: string;
+                    /** @description For connect, with the second factor on: a code of the authenticator. */
+                    code?: string;
                 };
             };
         };
@@ -45143,6 +45275,35 @@ export interface operations {
             403: components["responses"]["Error"];
             404: components["responses"]["Error"];
             409: components["responses"]["Error"];
+            429: components["responses"]["Error"];
+            503: components["responses"]["Error"];
+        };
+    };
+    post_v1_auth_providers_provider_id_sign_out: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                provider_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/x-www-form-urlencoded": {
+                    logout_token: string;
+                };
+            };
+        };
+        responses: {
+            /** @description Done, also when nobody here is meant. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            400: components["responses"]["Error"];
             429: components["responses"]["Error"];
             503: components["responses"]["Error"];
         };
@@ -46039,6 +46200,8 @@ export interface operations {
                             mail: boolean;
                             /** @description People who could not sign in any more with passwords off: GET /v1/admin/accounts?state=password_only lists them. */
                             password_only: number;
+                            /** @description People who wait for approval. */
+                            waiting: number;
                         };
                     };
                 };
@@ -46068,6 +46231,8 @@ export interface operations {
                     rules: components["schemas"]["SignInRules"];
                     /** @description Everyone together with a team needs it. */
                     everyone_joins_confirmed?: boolean;
+                    /** @description With automatic_approval: also let in everybody who waits. Without it they go on waiting. */
+                    approve_waiting?: boolean;
                 };
             };
         };
@@ -46085,6 +46250,8 @@ export interface operations {
                             mail: boolean;
                             /** @description People who could not sign in any more with passwords off: GET /v1/admin/accounts?state=password_only lists them. */
                             password_only: number;
+                            /** @description People who wait for approval. */
+                            waiting: number;
                         };
                     };
                 };
@@ -46304,6 +46471,101 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content?: never;
+            };
+            400: components["responses"]["Error"];
+            401: components["responses"]["Error"];
+            403: components["responses"]["Error"];
+            404: components["responses"]["Error"];
+            409: components["responses"]["Error"];
+            429: components["responses"]["Error"];
+            503: components["responses"]["Error"];
+        };
+    };
+    post_v1_admin_users_user_id_approve: {
+        parameters: {
+            query?: never;
+            header: {
+                "Operator-Target": string;
+                "Operator-Reason": string;
+            };
+            path: {
+                user_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Approved. They can sign in. */
+            204: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            400: components["responses"]["Error"];
+            401: components["responses"]["Error"];
+            403: components["responses"]["Error"];
+            404: components["responses"]["Error"];
+            409: components["responses"]["Error"];
+            429: components["responses"]["Error"];
+            503: components["responses"]["Error"];
+        };
+    };
+    post_v1_admin_users_user_id_decline: {
+        parameters: {
+            query?: never;
+            header: {
+                "Operator-Target": string;
+                "Operator-Reason": string;
+            };
+            path: {
+                user_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Declined. The account is deleted. */
+            204: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            400: components["responses"]["Error"];
+            401: components["responses"]["Error"];
+            403: components["responses"]["Error"];
+            404: components["responses"]["Error"];
+            409: components["responses"]["Error"];
+            429: components["responses"]["Error"];
+            503: components["responses"]["Error"];
+        };
+    };
+    post_v1_admin_users_decline_waiting: {
+        parameters: {
+            query?: never;
+            header: {
+                "Operator-Target": string;
+                "Operator-Reason": string;
+            };
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Result in a data envelope. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": {
+                        data: {
+                            /** @description How many still wait. */
+                            waiting: number;
+                        };
+                    };
+                };
             };
             400: components["responses"]["Error"];
             401: components["responses"]["Error"];
@@ -50013,6 +50275,35 @@ export interface operations {
             403: components["responses"]["Error"];
             404: components["responses"]["Error"];
             409: components["responses"]["Error"];
+            429: components["responses"]["Error"];
+            503: components["responses"]["Error"];
+        };
+    };
+    post_v1_auth_teams_team_id_sign_out: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                team_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/x-www-form-urlencoded": {
+                    logout_token: string;
+                };
+            };
+        };
+        responses: {
+            /** @description Done, also when nobody here is meant. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            400: components["responses"]["Error"];
             429: components["responses"]["Error"];
             503: components["responses"]["Error"];
         };

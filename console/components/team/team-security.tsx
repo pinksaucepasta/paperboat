@@ -39,7 +39,8 @@ import { Button } from "@/components/button"
 import { Skeleton } from "@/components/ui/skeleton"
 import { Switch } from "@/components/switch"
 import { ErrorMessage } from "@/components/error-reference"
-import { SetupLink } from "@/components/team/setup-link"
+import { useKeptHeight } from "@/components/kept"
+import { SetupLink, setupLinkAbout } from "@/components/team/setup-link"
 import { TextSkeleton } from "@/components/skeletons"
 import { useCount } from "@/lib/last-count"
 import { LoadingLog } from "@/components/team/directory-log"
@@ -168,6 +169,7 @@ function useShape(identity?: TeamIdentity) {
     manage: useCount("manage", flag(identity?.can_manage), 1) === 1,
     connected: useCount("connected", flag(sso?.kind)) === 1,
     oidc: useCount("oidc", flag(sso?.kind === "oidc")) === 1,
+    link: useCount("setup-link", flag(identity?.setup_link)) === 1,
     exempt: useCount("exempt", sso?.exempt.length),
     directory: useCount("directory", directory && (!directory.enabled ? 0 : directory.google ? 2 : 1)),
     tokens: useCount("tokens", directory?.tokens.length),
@@ -179,6 +181,8 @@ function useShape(identity?: TeamIdentity) {
 /** The sections, their titles and settings as they load, with placeholders for the values. */
 export function SecuritySkeleton() {
   const has = useShape()
+  const [, linkHeight = 0] = useKeptHeight("link", false)
+  const wraps = linkHeight > 50
   const value = <TextSkeleton className="w-32" />
   const toggle = <Switch disabled aria-hidden tabIndex={-1} />
   const button = (label: string) =>
@@ -198,7 +202,9 @@ export function SecuritySkeleton() {
       <Section title="Company sign-in" action={button(has.connected ? "Edit" : "Set up")}>
         <Row label="Identity provider">{value}</Row>
         <Row label="Email domains">{value}</Row>
-        {has.connected && <Row label="Your team’s link">{value}</Row>}
+        {has.connected && (
+          <Row label={<span className={wraps ? "block w-min" : undefined}>Your team’s link</span>}>{value}</Row>
+        )}
         <SettingRow label="Require SSO" description={requireAbout}>
           {toggle}
         </SettingRow>
@@ -226,6 +232,25 @@ export function SecuritySkeleton() {
           ))}
         </div>
       </Section>
+      {has.manage && (
+        <Section
+          title="Setup link"
+          info={setupLinkAbout}
+          action={
+            <span className="flex gap-2">
+              {has.link && button("Cancel link")}
+              {button(has.link ? "New link" : "Send a setup link")}
+            </span>
+          }
+        >
+          {has.link &&
+            ["Made by", "Works until", "Opened"].map((label) => (
+              <Row key={label} label={label}>
+                {value}
+              </Row>
+            ))}
+        </Section>
+      )}
       <Section
         title="Directory sync"
         info={directoryAbout}
@@ -308,6 +333,8 @@ function CompanySignIn({ team, identity, names }: { team: Team; identity: TeamId
     },
   })
   const connected = sso.kind !== ""
+  // On a phone the long link takes its label's room, which then wraps.
+  const [linkRow] = useKeptHeight("link", connected)
   const sessions = [...new Set([...sessionChoices, sso.session_seconds])]
     .filter((seconds) => seconds >= sso.session_min_seconds && seconds <= sso.session_max_seconds)
     .sort((a, b) => a - b)
@@ -341,9 +368,11 @@ function CompanySignIn({ team, identity, names }: { team: Team; identity: TeamId
         )}
       </Row>
       {connected && (
-        <Row label="Your team’s link">
-          <CopyText value={sso.sign_in_url} className={copyShown} />
-        </Row>
+        <div ref={linkRow}>
+          <Row label="Your team’s link">
+            <CopyText value={sso.sign_in_url} className={copyShown} />
+          </Row>
+        </div>
       )}
       <Toggle
         label="Require SSO"

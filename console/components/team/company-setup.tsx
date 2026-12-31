@@ -25,12 +25,13 @@ import { cn } from "@/lib/utils"
 import { Button } from "@/components/button"
 import { CommandBlock } from "@/components/command-block"
 import { Failed } from "@/components/error-reference"
-import { TextField } from "@/components/fields"
+import { FieldName, TextField } from "@/components/fields"
 import { ConfirmAction } from "@/components/list-toolbar"
 import { LoadError } from "@/components/load-error"
 import { DangerRow, DangerZone, Row, Section, SettingRow } from "@/components/section"
 import { KeptPart } from "@/components/kept"
 import { useCount } from "@/lib/last-count"
+import { Field } from "@/components/ui/field"
 import {
   domainStates,
   NeedsBilling,
@@ -495,8 +496,15 @@ function SettingsStep({ team, identity, go, kind }: Shared & { kind: OidcKind })
         <ol className="flex flex-col gap-3 py-3 text-sm">
           {guide.steps.map((step, index) =>
             step === "callback" ? (
-              <li key={step} className="list-none">
+              <li key={step} className="flex list-none flex-col gap-3">
                 <CommandBlock command={sso.callback_url} label="Copy callback address" />
+                {/* Okta, Entra and Google never send a logout token. */}
+                {kind === "other" && (
+                  <Field className="gap-1.5">
+                    <FieldName>Sign-out address</FieldName>
+                    <CommandBlock command={sso.sign_out_url} label="Copy sign-out address" />
+                  </Field>
+                )}
               </li>
             ) : (
               <li key={step} className="flex gap-2">

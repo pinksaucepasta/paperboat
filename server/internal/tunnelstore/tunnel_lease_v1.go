@@ -38,8 +38,10 @@ var (
 	ErrTunnelLeaseExpired             = errors.New("tunnel lease deadline has passed")
 	ErrTunnelLeaseDeadlineExceeded    = errors.New("tunnel lease deadline exceeds user deadline")
 	ErrOwnerNotFound                  = errors.New("tunnel lease owner is not owned by this account")
-	ErrEndpointConflict               = errors.New("tunnel lease endpoint conflict")
-	ErrSelfhostLeaseDomainRequired    = fmt.Errorf("%w: self-hosted-only tunnel pools cannot serve a Paperboat-managed temporary tunnel URL; configure a custom tunnel domain, or select managed edge mode", ErrInvalidInput)
+	// ErrOwnerOffline: the account may open tunnels on the machine, which is not connected.
+	ErrOwnerOffline                = fmt.Errorf("the machine is offline: %w", ErrOwnerNotFound)
+	ErrEndpointConflict            = errors.New("tunnel lease endpoint conflict")
+	ErrSelfhostLeaseDomainRequired = fmt.Errorf("%w: self-hosted-only tunnel pools cannot serve a Paperboat-managed temporary tunnel URL; configure a custom tunnel domain, or select managed edge mode", ErrInvalidInput)
 )
 
 // TunnelLeaseRecord combines the stable lease row with its lifecycle sidecar.
@@ -76,6 +78,8 @@ type CreateTunnelLeaseV1Input struct {
 	Domains          []string
 	// OnTeamHost: the machine is its team's. AccountID is then the account its carrier runs under, and the rights are ActorID's.
 	OnTeamHost bool
+	// SignedByOwner: the owner machine itself sent the request, so it need not be marked online yet.
+	SignedByOwner bool
 }
 
 // authority is whose rights the create rests on: an account, or a team's machine acting for its team.
@@ -151,7 +155,7 @@ type ReconcileTunnelLeasesV1Result struct {
 
 var ErrLeasePublicationDenied = errors.New("machine management does not authorize public publication")
 
-// Twin of tunnelv1 verifyHostWithQueries, kept separate: a tunnel host must be online, a tunnel host needs an identity key; the creation transaction locks the machine before evaluating this predicate.
+// Twin of tunnelv1 verifyHostWithQueries, kept separate: with $3 a tunnel host must be online, a tunnel host needs an identity key; the creation transaction locks the machine before evaluating this predicate.
 // $1 is the account, or a team's machine itself. The second column: it may open tunnels there to everyone.
 const leaseMachineAuthoritySQL = `SELECT m.user_id<>$1 OR m.owner_team_id IS NOT NULL,paperboat.tunnel_public_allowed($1,m.owner_team_id,m.id)
  FROM paperboat.user_machines m WHERE m.id=$2 AND (NOT $3::boolean OR (m.state='online' AND m.online))
@@ -176,12 +180,26 @@ func (s *Store) VerifyTunnelLeaseOwnerV1(ctx context.Context, accountID, ownerMa
 	if strings.TrimSpace(accountID) == "" || strings.TrimSpace(ownerMachineID) == "" {
 		return false, ErrInvalidInput
 	}
-	return verifyWorkspaceLeaseMachine(ctx, s.db.Pool(), accountID, ownerMachineID, accessMode, true)
+	return orOffline(func(online bool) (bool, error) {
+		return verifyWorkspaceLeaseMachine(ctx, s.db.Pool(), accountID, ownerMachineID, accessMode, online)
+	})
 }
 
-// VerifyTunnelLeaseRenewOwnerV1 is the renewal check for a lease that already exists: the owner machine
-// may be offline (asleep) and not yet back online when its first renew after a wake arrives; revoked,
-// deleted or unauthorized owners are still refused.
+// orOffline is verify for an online machine; one refused only for not being online is ErrOwnerOffline.
+func orOffline(verify func(online bool) (bool, error)) (bool, error) {
+	shared, err := verify(true)
+	if !errors.Is(err, ErrOwnerNotFound) {
+		return shared, err
+	}
+	if _, err = verify(false); err == nil {
+		err = ErrOwnerOffline
+	}
+	return false, err
+}
+
+// VerifyTunnelLeaseRenewOwnerV1 is the check for a request the owner machine signed itself, which may come before its first
+// report has marked it online: the renewal of a lease after a wake, a tunnel opened right after pairing. Revoked, deleted or
+// unauthorized owners are still refused.
 func (s *Store) VerifyTunnelLeaseRenewOwnerV1(ctx context.Context, accountID, ownerMachineID, accessMode string) (bool, error) {
 	if strings.TrimSpace(accountID) == "" || strings.TrimSpace(ownerMachineID) == "" {
 		return false, ErrInvalidInput
@@ -304,8 +322,19 @@ func (s *Store) CreateTunnelLeaseV1(ctx context.Context, input CreateTunnelLease
 			if _, err := VerifyLazyTunnelLeaseTx(ctx, tx, LazyLeaseAuthority{AccountID: input.AccountID, MachineID: input.OwnerMachineID, OwnerSessionID: input.OwnerSessionID, OwnerSessionKind: input.OwnerSessionKind, TargetScheme: input.TargetScheme, TargetAddress: input.TargetAddress, Endpoint: input.Endpoint, ActivationID: input.IdempotencyKey}); err != nil {
 				return err
 			}
-		} else if _, err := verifyLeaseMachineAuthority(tx.QueryRow(ctx, leaseMachineAuthoritySQL, input.authority(), input.OwnerMachineID, true), input.AccessMode); err != nil {
-			return err
+		} else {
+			verify := func(online bool) (bool, error) {
+				return verifyLeaseMachineAuthority(tx.QueryRow(ctx, leaseMachineAuthoritySQL, input.authority(), input.OwnerMachineID, online), input.AccessMode)
+			}
+			var err error
+			if input.SignedByOwner {
+				_, err = verify(false)
+			} else {
+				_, err = orOffline(verify)
+			}
+			if err != nil {
+				return err
+			}
 		}
 		q := tx.Queries()
 		operation, replayed, err := BeginOperation(ctx, q, dbsqlc.CreateTunnelOperationParams{

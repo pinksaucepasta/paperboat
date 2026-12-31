@@ -1,8 +1,8 @@
 import type { Metadata } from "next"
 import { notFound } from "next/navigation"
-import { Suspense } from "react"
 import { machineTabs } from "@/lib/sections"
 import { MachineTabView } from "@/components/machine-tab-view"
+import { Part } from "@/components/part"
 
 export const metadata: Metadata = { title: "Machine" }
 
@@ -13,9 +13,9 @@ export const instant = false
 /** A machine-scoped view of a section. Sections not built yet render nothing here. */
 export default function MachineTabPage({ params }: PageProps<"/machines/[machineId]/[tab]">) {
   return (
-    <Suspense fallback={<MachineTabView />}>
+    <Part fallback={<MachineTabView />}>
       <Tab params={params} />
-    </Suspense>
+    </Part>
   )
 }
 

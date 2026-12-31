@@ -97,15 +97,16 @@ func DeleteStoppedSession(ctx context.Context, root, id string) (found bool, res
 }
 
 // BoundedSessionMetadata reads the records that fit both bounds, in one read transaction. The oldest sessions that are
-// over (closed or exited) are left out first; only the others can be too many.
-func (s *Store) BoundedSessionMetadata(ctx context.Context, maximum, maximumBytes int) (_ []Session, resultErr error) {
+// over (closed or exited) are left out first; only the others can be too many. all is false when
+// the bytes left some out; the count leaves out the same ones in every list of terminals.
+func (s *Store) BoundedSessionMetadata(ctx context.Context, maximum, maximumBytes int) (_ []Session, all bool, resultErr error) {
 	defer protectStoreError(&resultErr)
 	if maximum < 1 || maximumBytes < 1 {
-		return nil, ErrResultTooLarge
+		return nil, false, ErrResultTooLarge
 	}
 	tx, err := s.db.BeginTx(ctx, &sql.TxOptions{ReadOnly: true})
 	if err != nil {
-		return nil, err
+		return nil, false, err
 	}
 	defer func() {
 		if err := tx.Rollback(); err != nil && !errors.Is(err, sql.ErrTxDone) {
@@ -116,14 +117,14 @@ func (s *Store) BoundedSessionMetadata(ctx context.Context, maximum, maximumByte
  FROM sessions WINDOW newest AS (ORDER BY state IN ('closed','exited'),COALESCE(exited_at,updated_at) DESC,id ROWS UNBOUNDED PRECEDING))`
 	var tooLarge bool
 	if err := tx.QueryRowContext(ctx, `SELECT EXISTS(SELECT 1`+bounded+` WHERE state NOT IN ('closed','exited') AND (position>? OR bytes>?))`, maximum, maximumBytes).Scan(&tooLarge); err != nil {
-		return nil, err
+		return nil, false, err
 	}
 	if tooLarge {
-		return nil, ErrResultTooLarge
+		return nil, false, ErrResultTooLarge
 	}
 	rows, err := tx.QueryContext(ctx, `SELECT id,name,cwd,columns,rows,state,generation,exit_code,COALESCE(exit_signal,''),exited_at,earliest_sequence,latest_sequence`+bounded+` WHERE position<=? AND bytes<=? ORDER BY name,id`, maximum, maximumBytes)
 	if err != nil {
-		return nil, err
+		return nil, false, err
 	}
 	defer func() { resultErr = errors.Join(resultErr, rows.Close()) }()
 	records := []Session{}
@@ -132,10 +133,10 @@ func (s *Store) BoundedSessionMetadata(ctx context.Context, maximum, maximumByte
 		var columns, lines, generation, earliest, latest int64
 		var exitCode, exitedAt sql.NullInt64
 		if err := rows.Scan(&record.ID, &record.Name, &record.CWD, &columns, &lines, &record.State, &generation, &exitCode, &record.ExitSignal, &exitedAt, &earliest, &latest); err != nil {
-			return nil, err
+			return nil, false, err
 		}
 		if columns < 1 || columns > 65535 || lines < 1 || lines > 65535 || generation < 1 || earliest < 0 || latest < earliest {
-			return nil, ErrCorrupt
+			return nil, false, ErrCorrupt
 		}
 		record.Columns, record.Rows = uint16(columns), uint16(lines)
 		record.Generation, record.EarliestSequence, record.LatestSequence = uint64(generation), uint64(earliest), uint64(latest)
@@ -150,10 +151,13 @@ func (s *Store) BoundedSessionMetadata(ctx context.Context, maximum, maximumByte
 		records = append(records, record)
 	}
 	if err := rows.Err(); err != nil {
-		return nil, err
+		return nil, false, err
 	}
 	if err := rows.Close(); err != nil {
-		return nil, err
+		return nil, false, err
 	}
-	return records, tx.Commit()
+	if err := tx.QueryRowContext(ctx, `SELECT NOT EXISTS(SELECT 1`+bounded+` WHERE position<=? AND bytes>?)`, maximum, maximumBytes).Scan(&all); err != nil {
+		return nil, false, err
+	}
+	return records, all, tx.Commit()
 }

@@ -1,6 +1,6 @@
 "use client"
 
-import { ConfirmEmail, ResetLink } from "@/components/customers/accounts"
+import { ConfirmEmail, ResetLink, waitingActions } from "@/components/customers/accounts"
 import { useParams } from "next/navigation"
 import { useState } from "react"
 import { ActionDialog } from "@/components/action-dialog"
@@ -59,6 +59,7 @@ export default function UserPage() {
   const [tab, setTab] = useTab(shown)
   const [dialog, setDialog] = useState<Dialog>()
   const u = user.data
+  const allowed = entitlements.data ?? (entitlements.isLoading || !u ? undefined : null)
   const active = useCount("active", u && Number(u.status === "active"), 1) === 1
   const title = u && (u.display_name || u.primary_email || "Deleted user")
   const control = { open: true, onOpenChange: () => setDialog(undefined) }
@@ -76,6 +77,7 @@ export default function UserPage() {
               u
                 ? [
                     u.primary_email,
+                    u.status === "waiting" && "Waiting for approval",
                     own && u.status === "active" && !u.email_verified && "Email not confirmed",
                     sells && planName(u.plan),
                     <>
@@ -107,6 +109,7 @@ export default function UserPage() {
                   : []),
                 ...(u ? [copyAction("email", u.primary_email)] : []),
                 copyAction("user ID", id),
+                ...(admin && u?.status === "waiting" ? waitingActions(id, name) : []),
               ]}
             />
           </RecordHeader>
@@ -115,7 +118,7 @@ export default function UserPage() {
             id={id}
             customer={u}
             banned={u?.status === "suspended"}
-            entitlements={entitlements.data ?? (entitlements.isLoading || !u ? undefined : null)}
+            entitlements={allowed}
             unban={() => setDialog("unban")}
             give={() => setDialog("give")}
           />
@@ -131,11 +134,11 @@ export default function UserPage() {
                   <>
                     {admin && u?.status !== "deleted" && <Usage query={entitlements} />}
                     <Plan record={u} />
-                    <Allowances entitlements={entitlements.data} plan={u?.billing && { billing: u.billing, name }} />
+                    <Allowances entitlements={allowed} plan={u && (u.billing ? { billing: u.billing, name } : null)} />
                   </>
                 )}
                 <Teams teams={u?.teams} />
-                {admin && u?.status !== "deleted" && (
+                {admin && u?.status !== "deleted" && u?.status !== "waiting" && (
                   <DangerZone>
                     <DangerRow
                       title="Sign out everywhere"

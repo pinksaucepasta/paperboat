@@ -54,6 +54,8 @@ export function MachinesList({
       rows={(d) => d.items}
       rowKey={(m) => m.id}
       empty={empty}
+      // One person has a few machines, not a page of them.
+      placeholders={owned ? 3 : undefined}
       actions={(m) => [copyAction("machine ID", m.id)]}
       columns={[
         {

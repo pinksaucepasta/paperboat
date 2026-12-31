@@ -181,12 +181,9 @@ export function TunnelHostnames({ tunnel }: { tunnel: Tunnel }) {
 
   return (
     <Section title="Public hostnames" action={addHostname(() => setAdding(true))}>
-      {routes.isPending ? (
-        Array.from({ length: Math.max(1, last) }, (_, index) => (
-          <div key={index} className="flex h-12 items-center border-b border-divider">
-            <TextSkeleton className="w-1/3" />
-          </div>
-        ))
+      {/* A hostname of one's own is a row only once both are here. */}
+      {routes.isPending || domains.isPending ? (
+        <HostnamesLoading rows={last} />
       ) : routes.isError ? (
         <p className="border-b border-divider py-3 text-sm text-muted-foreground">
           Couldn’t load hostnames. <ErrorMessage error={routes.error} />
@@ -201,6 +198,18 @@ export function TunnelHostnames({ tunnel }: { tunnel: Tunnel }) {
       {adding && <RouteDialog tunnel={tunnel} managed={managed} onClose={() => setAdding(false)} />}
     </Section>
   )
+}
+
+export function HostnamesLoading({ rows }: { rows: number }) {
+  return Array.from({ length: Math.max(1, rows) }, (_, index) => (
+    <RouteLine
+      key={index}
+      address={<TextSkeleton line="" className="w-48" />}
+      off={false}
+      service={<TextSkeleton line="" className="w-32" />}
+      actions={null}
+    />
+  ))
 }
 
 function HostnameRow({ route, domain, alias, tunnel, managed }: AddressRow & { tunnel: Tunnel; managed: string }) {
@@ -324,7 +333,7 @@ export function RouteLine({
   badge?: ReactNode
   /** What only the service says, for a phone, which has no room for that. */
   phoneBadge?: string
-  service: string
+  service: ReactNode
   actions: ReactNode
   children?: ReactNode
 }) {

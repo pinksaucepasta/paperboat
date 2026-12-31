@@ -9,6 +9,7 @@ import {
   canOfferPasskey,
   createPasskey,
   signalAccepted,
+  signalUnknown,
   type AfterSignIn,
   type CreationOptions,
   type PasskeyAnswer,
@@ -57,7 +58,13 @@ export function PasskeyButton<T>({
       // eslint-disable-next-line no-restricted-syntax -- after a click or once on the page, never in a server render
       const fresh = ready && Date.now() - ready.at < freshMs
       const credential = chosen ?? (await askPasskey(fresh ? ready.options : await start()))
-      return credential && { result: await finish(credential) }
+      if (!credential) return undefined
+      try {
+        return { result: await finish(credential) }
+      } catch (error) {
+        signalUnknown(error, credential.id)
+        throw error
+      }
     },
     onSuccess: (done) => done && onSignedIn(done.result),
     // Suggestions again, after a closed prompt or a refusal.

@@ -55,18 +55,20 @@ var (
 type Rules struct {
 	Registrations string `json:"registrations"`
 	// RegistrationList holds addresses (lisa@example.com), domains (*@company.com) and IP ranges; one match is enough.
-	RegistrationList     []string `json:"registration_list"`
-	JoinTeamID           string   `json:"join_team_id,omitempty"`
-	TeamCreation         string   `json:"team_creation"`
-	Password             bool     `json:"password"`
-	SecondFactorRequired bool     `json:"second_factor_required"`
-	SessionDays          int      `json:"session_days"`
+	RegistrationList []string `json:"registration_list"`
+	// AutomaticApproval: who makes an account by themselves is in at once. Off, the zero value, they wait for an admin.
+	AutomaticApproval    bool   `json:"automatic_approval"`
+	JoinTeamID           string `json:"join_team_id,omitempty"`
+	TeamCreation         string `json:"team_creation"`
+	Password             bool   `json:"password"`
+	SecondFactorRequired bool   `json:"second_factor_required"`
+	SessionDays          int    `json:"session_days"`
 	// SignInRanges and AdminRanges are IP ranges; empty: everywhere.
 	SignInRanges []string `json:"sign_in_ranges"`
 	AdminRanges  []string `json:"admin_ranges"`
 }
 
-// Default is a fresh server: only invited people, no team by itself, only admins make teams, 30 days, from everywhere.
+// Default is a fresh server: only invited people, an admin lets in whoever else could come, no team by itself, only admins make teams, 30 days, from everywhere.
 func Default() Rules {
 	return Rules{Registrations: RegistrationsOff, RegistrationList: []string{}, TeamCreation: TeamsByAdmins, Password: true, SessionDays: 30,
 		SignInRanges: []string{}, AdminRanges: []string{}}

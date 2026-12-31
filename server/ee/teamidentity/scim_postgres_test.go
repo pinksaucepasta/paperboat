@@ -249,7 +249,15 @@ func TestPostgresSCIMEntra(t *testing.T) {
 			t.Fatalf("%s: %v", query, out)
 		}
 	}
-	f.want(400, "GET", "/Users?filter="+url.QueryEscape(`userName co "b"`), "")
+	off := f.want(201, "POST", "/Users", `{"schemas":["urn:ietf:params:scim:schemas:core:2.0:User"],"userName":"off@`+f.domain+`","active":false}`)["id"]
+	for query, who := range map[string]any{"active eq true": id, "active eq false": off, `active eq false and userName eq "off@` + f.domain + `"`: off} {
+		if out := f.want(200, "GET", "/Users?filter="+url.QueryEscape(query), ""); out["totalResults"] != 1.0 || out["Resources"].([]any)[0].(map[string]any)["id"] != who {
+			t.Fatalf("%s: %v", query, out)
+		}
+	}
+	for _, query := range []string{`userName co "b"`, "active ne true", `active eq "true"`, "userName eq true"} {
+		f.want(400, "GET", "/Users?filter="+url.QueryEscape(query), "")
+	}
 	f.want(200, "PATCH", "/Users/"+id, patch(`{"op":"Replace","path":"name.familyName","value":"New"},{"op":"Add","path":"title","value":"Boss"},
 	 {"op":"Add","path":"urn:ietf:params:scim:schemas:extension:enterprise:2.0:User:department","value":"X"}`))
 	if out := f.want(200, "GET", "/Users/"+id, ""); out["name"].(map[string]any)["familyName"] != "New" {
@@ -750,6 +758,75 @@ func TestPostgresAFormerOwnerTurnedOffLeaves(t *testing.T) {
 }
 
 // Thousands of people go in in batches, one page at a time comes out, and somebody whose removal has to wait keeps nobody else in.
+// What a sync that is under way finds is decided in the transaction that removes: whoever the provider lists again meanwhile, also
+// under a new id, keeps what they made for the team, and whoever comes back by an admin's invitation stays.
+func TestPostgresSCIMListedAgainOrInvitedDuringARemoval(t *testing.T) {
+	f := newSCIMFixture(t, testStore(t), "again")
+	ctx := context.Background()
+	same, anew, hand := "scim_same_"+f.x, "scim_anew_"+f.x, "scim_hand_"+f.x
+	ids := map[string]string{}
+	for _, who := range []string{same, anew, hand} {
+		f.connected(who, who+"@"+f.domain)
+		ids[who] = f.user(who + "@" + f.domain)
+	}
+	f.sync()
+	for _, who := range []string{same, anew} {
+		f.exec(`INSERT INTO paperboat.recipes(id,token_id,account_id,team_id,name,source,canonical,auth_hash,expires_at) VALUES($1,substr(md5($1),1,10),$2,$3,$2,'','{"expires":"90d"}',sha256(convert_to($1,'UTF8')),now()+interval '1 day')`, "recipe_"+who, who, f.team)
+	}
+	people := teams.NewService(f.store)
+	generation := uint64(f.count(`SELECT generation FROM paperboat.teams WHERE team_id=$1`, f.team))
+	if _, err := people.Mutate(ctx, hand, f.team, teams.MutationRequest{OperationID: "op_leave_" + f.x, ExpectedGeneration: generation, Action: "leave"}); err != nil {
+		t.Fatal(err)
+	}
+
+	// The sync has read whom to remove and waits for the team's lock, while the provider lists them again.
+	f.exec(`UPDATE paperboat.team_scim_users SET active=false WHERE team_id=$1 AND id=$2`, f.team, ids[same])
+	lock, err := f.store.SQL().BeginTx(ctx, nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer func() { _ = lock.Rollback() }()
+	if _, err = lock.Exec(fmt.Sprintf(`LOCK TABLE paperboat.team_write_fence_%02d IN EXCLUSIVE MODE`, db.TeamWriteFenceBucket(f.team))); err != nil {
+		t.Fatal(err)
+	}
+	done := make(chan error, 1)
+	go func() { done <- f.s.departSCIM(ctx, f.team) }()
+	for deadline := time.Now().Add(10 * time.Second); f.count(`SELECT count(*) FROM pg_locks WHERE NOT granted AND relation=$1::regclass`, fmt.Sprintf("paperboat.team_write_fence_%02d", db.TeamWriteFenceBucket(f.team))) == 0; time.Sleep(20 * time.Millisecond) {
+		if time.Now().After(deadline) {
+			t.Fatal("the removal never waited for the team's lock")
+		}
+	}
+	if _, err = lock.Exec(`UPDATE paperboat.team_scim_users SET active=true WHERE team_id=$1 AND id=$2`, f.team, ids[same]); err != nil {
+		t.Fatal(err)
+	}
+	if err = errors.Join(lock.Commit(), <-done); err != nil {
+		t.Fatal(err)
+	}
+
+	// Deleted and made again at the provider, read in one go: another id for the same person.
+	f.exec(`UPDATE paperboat.team_scim_users SET id='scu_new_'||id WHERE team_id=$1 AND id=$2`, f.team, ids[anew])
+
+	// Gone at the provider, but an admin invited them, and they accept before the sync comes to them.
+	f.exec(`DELETE FROM paperboat.team_scim_users WHERE team_id=$1 AND id=$2`, f.team, ids[hand])
+	f.exec(`INSERT INTO paperboat.team_invitations(invitation_id,team_id,recipient_account,created_by,expires_at,role) VALUES($1,$2,$3,$4,now()+interval '1 day','member')`, "inv_"+hand, f.team, hand, f.owner)
+	if _, err = people.Accept(ctx, hand, "inv_"+hand, teams.AcceptRequest{OperationID: "op_accept_" + f.x}); err != nil {
+		t.Fatal(err)
+	}
+	f.sync()
+	f.sync()
+	for _, who := range []string{same, anew, hand} {
+		if f.role(who) != "member" {
+			t.Errorf("%s is no member any more", who)
+		}
+	}
+	if n := f.count(`SELECT count(*) FROM paperboat.recipes WHERE team_id=$1 AND revoked_at IS NULL`, f.team); n != 2 {
+		t.Errorf("%d of 2 recipes are left", n)
+	}
+	if n := f.count(`SELECT count(*) FROM paperboat.team_members WHERE team_id=$1 AND account_id=$2 AND directory_user_id=$3`, f.team, anew, "scu_new_"+ids[anew]); n != 1 {
+		t.Error("the person listed anew is not linked to the new entry")
+	}
+}
+
 func TestPostgresSCIMManyPeople(t *testing.T) {
 	store := testStore(t)
 	f := newSCIMFixture(t, store, "many")

@@ -1,14 +1,14 @@
 import type { Metadata } from "next"
-import { Suspense } from "react"
 import { InspectorPage } from "@/components/tunnels/inspector-page"
+import { Part } from "@/components/part"
 
 export const metadata: Metadata = { title: "Requests" }
 
 export default function Page({ params }: PageProps<"/tunnels/[id]/inspect">) {
   return (
-    <Suspense fallback={<InspectorPage />}>
+    <Part fallback={<InspectorPage />}>
       <Inspect params={params} />
-    </Suspense>
+    </Part>
   )
 }
 

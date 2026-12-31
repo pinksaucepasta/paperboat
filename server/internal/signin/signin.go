@@ -15,6 +15,7 @@ import (
 
 	"github.com/jackc/pgx/v5"
 
+	"github.com/pinksaucepasta/paperboat/server/internal/accountdeletion"
 	"github.com/pinksaucepasta/paperboat/server/internal/audit"
 	"github.com/pinksaucepasta/paperboat/server/internal/auth"
 	"github.com/pinksaucepasta/paperboat/server/internal/config"
@@ -52,9 +53,12 @@ const (
 	ErrName             Error = "name_required"
 	ErrInvalid          Error = "invalid_request"
 	ErrForbidden        Error = "forbidden"
+	ErrSignInAgain      Error = "reauthentication_required"
 	ErrPasskeyRefused   Error = "passkey_refused"
+	ErrPasskeyUnknown   Error = "passkey_unknown"
 	ErrPasskeyLimit     Error = "passkey_limit"
 	ErrPasskeyKnown     Error = "passkey_known"
+	ErrNotWaiting       Error = "not_waiting"
 
 	ErrLocksYouOut         Error = "would_lock_you_out"
 	ErrLastAdminSignIn     Error = "last_admin_sign_in"
@@ -69,6 +73,7 @@ const (
 const (
 	StateSignedIn     = "signed_in"
 	StateConfirmEmail = "confirm_email"
+	StateWaiting      = "waiting"
 	stepFactor        = "second_factor"
 	stepFactorSetup   = "second_factor_setup"
 
@@ -93,10 +98,14 @@ type Service struct {
 	Mail config.TransactionalMail
 	// ConsoleOrigin and AdminOrigin are where links lead and the only addresses a provider sends people back to.
 	ConsoleOrigin, AdminOrigin string
+	// PublicBaseURL is this API as providers reach it.
+	PublicBaseURL string
 	// OIDC asks the providers (ProviderClient).
 	OIDC *oidclogin.Client
 	// Passkeys are the console's; nil where none can belong to its address.
 	Passkeys *passkeys.App
+	// Accounts deletes who is declined.
+	Accounts *accountdeletion.Service
 }
 
 // Outcome is how far a sign-in is, and the cookies that hold it.
@@ -113,9 +122,16 @@ type identity struct{ provider, subject, email string }
 
 func (i identity) name() string { return "oidc:" + i.provider }
 
-// beginTx continues a sign-in that proved who the person is: to the second factor, to setting one up, or to the session.
+// beginTx continues a sign-in that proved who the person is: to waiting for an admin, to the second factor, to setting one up, or to the session.
 func (s *Service) beginTx(ctx context.Context, tx *db.Tx, userID, method string) (Outcome, error) {
-	if err := s.Auth.MaySignInTx(ctx, tx, userID); err != nil {
+	err := s.Auth.MaySignInTx(ctx, tx, userID)
+	if errors.Is(err, auth.ErrWaiting) {
+		var in bool
+		if in, err = letInvitedInTx(ctx, tx, userID); err == nil && !in {
+			return Outcome{State: StateWaiting}, nil
+		}
+	}
+	if err != nil {
 		return Outcome{}, err
 	}
 	enrolled, err := credentials.People.Enrolled(ctx, tx, userID)
@@ -123,7 +139,7 @@ func (s *Service) beginTx(ctx context.Context, tx *db.Tx, userID, method string)
 		return Outcome{}, err
 	}
 	if enrolled && method != methodPasskey { // a passkey is both factors
-		// Wrong codes share the count of wrong passwords, so only the right code clears it.
+		// Only the right code clears the count of wrong ones.
 		return s.pendingTx(ctx, tx, userID, stepFactor, method)
 	}
 	required, err := factorRequiredTx(ctx, tx, userID)
@@ -203,12 +219,17 @@ func dropWaitingTx(ctx context.Context, tx *db.Tx, cookie string) error {
 	return err
 }
 
-// failTx counts a wrong password or code and records it.
-func (s *Service) failTx(ctx context.Context, tx *db.Tx, userID, what string) (locked bool, err error) {
-	if locked, err = credentials.People.Fail(ctx, tx, userID); err != nil {
-		return locked, err
+// failTx counts a wrong code and records it.
+func (s *Service) failTx(ctx context.Context, tx *db.Tx, userID string) error {
+	locked, err := credentials.People.Fail(ctx, tx, userID)
+	if err != nil {
+		return err
 	}
-	return locked, s.eventTx(ctx, tx, userID, "user.sign_in_failed", map[string]any{"wrong": what, "locked": locked})
+	return s.failedTx(ctx, tx, userID, "code", locked)
+}
+
+func (s *Service) failedTx(ctx context.Context, tx *db.Tx, userID, what string, locked bool) error {
+	return s.eventTx(ctx, tx, userID, "user.sign_in_failed", map[string]any{"wrong": what, "locked": locked})
 }
 
 func (s *Service) eventTx(ctx context.Context, tx *db.Tx, userID, event string, metadata map[string]any) error {

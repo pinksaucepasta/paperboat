@@ -13,6 +13,7 @@ export const selfhostFeatures = ["own_accounts", "mail", "server_storage", "pers
 const rules = {
   registrations: "list",
   registration_list: ["*@example.test", "203.0.113.0/24"],
+  automatic_approval: false,
   team_creation: "admins",
   password: true,
   second_factor_required: false,
@@ -31,6 +32,7 @@ const provider = {
   trusts_email: true,
   callback_url: "https://app.boat.example.test/login/provider/company",
   admin_callback_url: "https://admin.boat.example.test/login/provider/company",
+  sign_out_url: "https://api.boat.example.test/v1/auth/providers/company/sign-out",
 }
 
 const disks = (used) => [{ path: "/", used_bytes: used * GB, bytes: 80 * GB }]
@@ -63,13 +65,14 @@ export const selfhostReads = {
     mail: true,
     passkeys: true,
   },
-  "/v1/admin/settings/sign-in": { rules, your_address: "203.0.113.24", mail: true, password_only: 3 },
+  "/v1/admin/settings/sign-in": { rules, your_address: "203.0.113.24", mail: true, password_only: 3, waiting: 2 },
   "/v1/admin/settings/sign-in/providers": {
     items: [provider],
     next: {
       provider_id: "0123456789abcdef",
       callback_url: "https://app.boat.example.test/login/provider/0123456789abcdef",
       admin_callback_url: "https://admin.boat.example.test/login/provider/0123456789abcdef",
+      sign_out_url: "https://api.boat.example.test/v1/auth/providers/0123456789abcdef/sign-out",
     },
   },
   "/v1/admin/settings/github": { source: "none", people: 3, teams: 1 },
@@ -183,6 +186,14 @@ export const selfhostReads = {
         link: "/servers",
         level: "today",
         since: ago(5 * hour),
+      },
+      {
+        problem_id: "p4",
+        title: "2 people wait for approval",
+        detail: "Users. Approve or decline them.",
+        link: "/users?state=waiting",
+        level: "later",
+        since: ago(20 * minute),
       },
       {
         problem_id: "p2",

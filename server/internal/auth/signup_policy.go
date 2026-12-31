@@ -4,15 +4,18 @@ import (
 	"context"
 	"errors"
 	"strings"
+	"time"
 
 	"github.com/jackc/pgx/v5"
 
 	"github.com/pinksaucepasta/paperboat/server/internal/audit"
 	"github.com/pinksaucepasta/paperboat/server/internal/db"
+	"github.com/pinksaucepasta/paperboat/server/internal/db/dbsqlc"
 	"github.com/pinksaucepasta/paperboat/server/internal/emailpolicy"
 	"github.com/pinksaucepasta/paperboat/server/internal/ipblocks"
 	"github.com/pinksaucepasta/paperboat/server/internal/signinrules"
 	"github.com/pinksaucepasta/paperboat/server/internal/teams"
+	"github.com/pinksaucepasta/paperboat/shared/addrlimit"
 )
 
 // EmailAlreadyRegisteredError refuses a new provider identity whose canonical
@@ -107,6 +110,20 @@ var (
 	// ErrRegistrationsOff and ErrNotOnList: the sign-in rules let nobody, or not this person, make an account.
 	ErrRegistrationsOff = errors.New("this server takes only invited people")
 	ErrNotOnList        = errors.New("this address is not on the list of who may make an account")
+	// ErrRegistrationsFull: maxWaiting people wait for an admin already, or this network made maxWaitingFrom of them today.
+	ErrRegistrationsFull = errors.New("too many people wait for approval")
+	// ErrWaiting: the account is theirs, and an admin has to let them in first.
+	ErrWaiting = errors.New("the account waits for approval")
+)
+
+// StatusWaiting is the users.status of somebody who made an account by themselves until an admin lets them in. Whatever acts for
+// an account asks for the status active, so it is no session, token, team or machine.
+const (
+	StatusWaiting = "waiting"
+	maxWaiting    = 1000
+	// maxWaitingFrom is how many of them one network makes in a day (UTC), so that a stranger cannot take every place; an office
+	// that signs up together stays far below it.
+	maxWaitingFrom = 200
 )
 
 // NewAccount is a person who gets an account on a server with its own accounts.
@@ -139,14 +156,32 @@ func MayRegister(rules signinrules.Rules, email string, proven bool, address str
 	return nil
 }
 
+// CheckRoom refuses one more person who would have to wait for approval.
+func CheckRoom(ctx context.Context, q interface {
+	QueryRow(ctx context.Context, sql string, args ...any) pgx.Row
+}, rules signinrules.Rules) error {
+	if rules.AutomaticApproval {
+		return nil
+	}
+	var waiting int
+	if err := q.QueryRow(ctx, `SELECT count(*) FROM paperboat.users WHERE status='waiting'`).Scan(&waiting); err != nil {
+		return err
+	}
+	if waiting >= maxWaiting {
+		return ErrRegistrationsFull
+	}
+	return nil
+}
+
 // CreateAccountTx is the one place where a server with its own accounts makes an account, whichever way the person came: the
-// registration rules, the bans, one account per address, and joining the team for new people. It takes the team's lock, so
+// registration rules, the bans, one account per address, whether they wait for approval, and joining the team for new people. It takes the team's lock, so
 // call it before anything else that locks teams.
 func CreateAccountTx(ctx context.Context, tx *db.Tx, in NewAccount) (userID string, joined *JoinedTeam, err error) {
 	rules, err := signinrules.Read(ctx, tx)
 	if err != nil {
 		return "", nil, err
 	}
+	status := "active"
 	address := audit.ClientFrom(ctx).IP
 	if err = ipblocks.Check(ctx, tx, address); err != nil {
 		return "", nil, mapIPBlocked(err)
@@ -155,7 +190,12 @@ func CreateAccountTx(ctx context.Context, tx *db.Tx, in NewAccount) (userID stri
 		if err = MayRegister(rules, in.Email, in.Proven, address); err != nil && !(in.Admitted && errors.Is(err, ErrNotOnList)) {
 			return "", nil, err
 		}
-		if rules.JoinTeamID != "" && in.Proven {
+		if !rules.AutomaticApproval {
+			status = StatusWaiting
+			if err = CheckRoom(ctx, tx, rules); err != nil {
+				return "", nil, err
+			}
+		} else if rules.JoinTeamID != "" && in.Proven {
 			if err = teams.LockTeam(ctx, tx, rules.JoinTeamID); err != nil {
 				return "", nil, err
 			}
@@ -179,9 +219,22 @@ func CreateAccountTx(ctx context.Context, tx *db.Tx, in NewAccount) (userID stri
 	if taken {
 		return "", nil, ErrAccountExists
 	}
+	if status == StatusWaiting {
+		// Only accounts that are made count: a refusal rolls its own count back. The row is named by the end of its day, because
+		// every other counter in this table deletes rows older than a minute.
+		now := time.Now().UTC()
+		made, err := tx.Queries().TakeAuthRateLimit(ctx, dbsqlc.TakeAuthRateLimitParams{BucketKey: "sign-up-waiting:from:" + addrlimit.Key(address),
+			RateWindow: now.Truncate(24 * time.Hour).Add(24 * time.Hour), Cutoff: now.Add(-time.Minute)})
+		if err != nil {
+			return "", nil, err
+		}
+		if made > maxWaitingFrom {
+			return "", nil, ErrRegistrationsFull
+		}
+	}
 	// The account is its own sign-in subject: no provider stands behind it.
-	if _, err = tx.Exec(ctx, `INSERT INTO users(id,workos_subject,primary_email,canonical_email,email_verified,display_name,status) VALUES($1,$1,$2,$3,$4,$5,'active')`,
-		userID, strings.ToLower(strings.TrimSpace(in.Email)), canonical, in.Proven, in.Name); err != nil {
+	if _, err = tx.Exec(ctx, `INSERT INTO users(id,workos_subject,primary_email,canonical_email,email_verified,display_name,status) VALUES($1,$1,$2,$3,$4,$5,$6)`,
+		userID, strings.ToLower(strings.TrimSpace(in.Email)), canonical, in.Proven, in.Name, status); err != nil {
 		return "", nil, err
 	}
 	if _, err = tx.Exec(ctx, `INSERT INTO user_credentials(user_id,joins_team) VALUES($1,$2)`, userID, !in.Invited); err != nil {
@@ -191,7 +244,7 @@ func CreateAccountTx(ctx context.Context, tx *db.Tx, in NewAccount) (userID stri
 		IdempotencyKey: "user.registered:" + userID, Metadata: map[string]any{"method": in.Method, "invited": in.Invited}}); err != nil {
 		return "", nil, err
 	}
-	if in.Proven && !in.Invited {
+	if in.Proven && !in.Invited && status == "active" {
 		joined, err = joinChosenTeamTx(ctx, tx, rules, userID)
 	}
 	return userID, joined, err
@@ -210,7 +263,36 @@ func joinChosenTeamTx(ctx context.Context, tx *db.Tx, rules signinrules.Rules, u
 	return &JoinedTeam{ID: rules.JoinTeamID, Name: name}, nil
 }
 
-// ConfirmAddressTx notes that the account's address is theirs, and lets a new person join the team for new people now.
+// ApproveTx lets in somebody who waits; false: they do not wait. invited: an invitation did it, so only the team that invited them
+// takes them in. Like CreateAccountTx it takes the team's lock.
+func ApproveTx(ctx context.Context, tx *db.Tx, userID string, invited bool) (bool, error) {
+	rules, err := signinrules.Read(ctx, tx)
+	if err != nil {
+		return false, err
+	}
+	if rules.JoinTeamID != "" && !invited {
+		if err = teams.LockTeam(ctx, tx, rules.JoinTeamID); err != nil {
+			return false, err
+		}
+	}
+	var proven bool
+	err = tx.QueryRow(ctx, `UPDATE users SET status='active',updated_at=now(),version=version+1 WHERE id=$1 AND status='waiting' RETURNING email_verified`, userID).Scan(&proven)
+	if errors.Is(err, pgx.ErrNoRows) {
+		return false, nil
+	}
+	if err != nil {
+		return false, err
+	}
+	if invited {
+		_, err = tx.Exec(ctx, `UPDATE user_credentials SET joins_team=false WHERE user_id=$1`, userID)
+	} else if proven {
+		_, err = joinChosenTeamTx(ctx, tx, rules, userID)
+	}
+	return err == nil, err
+}
+
+// ConfirmAddressTx notes that the account's address is theirs, and lets a new person join the team for new people now, or with
+// their approval.
 func ConfirmAddressTx(ctx context.Context, tx *db.Tx, userID string) (*JoinedTeam, error) {
 	rules, err := signinrules.Read(ctx, tx)
 	if err != nil {
@@ -221,8 +303,12 @@ func ConfirmAddressTx(ctx context.Context, tx *db.Tx, userID string) (*JoinedTea
 			return nil, err
 		}
 	}
-	tag, err := tx.Exec(ctx, `UPDATE users SET email_verified=true,updated_at=now(),version=version+1 WHERE id=$1 AND NOT email_verified`, userID)
-	if err != nil || tag.RowsAffected() == 0 {
+	var active bool
+	err = tx.QueryRow(ctx, `UPDATE users SET email_verified=true,updated_at=now(),version=version+1 WHERE id=$1 AND NOT email_verified RETURNING status='active'`, userID).Scan(&active)
+	if errors.Is(err, pgx.ErrNoRows) {
+		return nil, nil
+	}
+	if err != nil || !active {
 		return nil, err
 	}
 	return joinChosenTeamTx(ctx, tx, rules, userID)

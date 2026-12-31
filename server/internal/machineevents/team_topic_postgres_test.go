@@ -98,7 +98,10 @@ func TestTeamTopicAnswersTheWaitsOfItsMembersOnPostgres(t *testing.T) {
 	if m, a, c := answered(member, 20*time.Second, []string{account, teamKey}, publish); !m || !a || !c {
 		t.Fatalf("the team's topic did not answer a member: machine %v, app %v, console %v", m, a, c)
 	}
-	// The update state of a team's machine is one row for the team too, and only the console hears it.
+	// The update state of a team's machine is one row for a team whose members all see it, and only the console hears it.
+	exec(`INSERT INTO paperboat.workspace_policies(team_id,version,source,digest) VALUES($1,1,'{}','sha256:x')`, team)
+	exec(`INSERT INTO paperboat.workspace_policy_rules(policy_id,rule,deny,subject_kind,subject_id,target_kind,target_id,action,ports)
+SELECT id,0,false,'all','','all_machines','','terminal','[1,65536)'::int4range FROM paperboat.workspace_policies WHERE team_id=$1`, team)
 	exec(`INSERT INTO paperboat.user_machines(id,user_id,environment_id,platform,architecture,workspace_root,state,seat_state,online,owner_team_id)
 VALUES($1,$2,$1,'linux','amd64','/w','online','occupied',true,$1)`, team, f.other)
 	eventually(t, "the hub to hear of the machine", func() bool { // a machine's generations come from memory until then

@@ -7,6 +7,7 @@ import { Button } from "@/components/button"
 import { CodeField } from "@/components/code-field"
 import { errorToast, Failed } from "@/components/error-reference"
 import { LoadError } from "@/components/load-error"
+import { needsSignIn } from "@/lib/api-error"
 import { RecoveryCodes } from "@/components/recovery-codes"
 
 // The authenticator's part of a sign-in, the same in the console and the admin panel. The app says how it asks its server.
@@ -94,7 +95,11 @@ export function SecondFactorSetup<T extends { recovery_codes: string[] }>({
   if (setup.isError)
     return (
       <div role="alert" className="flex flex-col gap-4">
-        <LoadError what="the key" error={setup.error} retry={() => setup.refetch()} className="py-0" />
+        {needsSignIn(setup.error) ? (
+          <Failed error={setup.error} />
+        ) : (
+          <LoadError what="the key" error={setup.error} retry={() => setup.refetch()} className="py-0" />
+        )}
         {startAgain && <StartAgainButton startAgain={startAgain} />}
       </div>
     )

@@ -19,6 +19,8 @@ import { SimpleSelect } from "@/components/select"
 import { SettingRow } from "@/components/section"
 import { Button } from "@/components/button"
 import { Collapsible, CollapsibleContent, CollapsibleTrigger } from "@/components/ui/collapsible"
+import { TextSkeleton } from "@/components/skeletons"
+import { useCount } from "@/lib/last-count"
 import { Skeleton } from "@/components/ui/skeleton"
 
 const directions = ["bidirectional", "pull_only", "push_only"]
@@ -48,6 +50,7 @@ export function useOwnMachine(machine?: Machine) {
 
 /** That form while it loads. */
 export function LoadingStartSync({ syncing }: { syncing?: boolean }) {
+  const problem = useCount("sync-problem", undefined) > 0
   return (
     <div inert className="flex w-full flex-col gap-3 text-left">
       <div className={syncing ? undefined : "border-t border-divider"}>
@@ -57,6 +60,7 @@ export function LoadingStartSync({ syncing }: { syncing?: boolean }) {
           </SettingRow>
         ))}
       </div>
+      {problem && <TextSkeleton className="w-80" />}
       <Button size="lg" className="self-start">
         {syncing ? "Review and change" : "Review and start"}
       </Button>
@@ -66,6 +70,12 @@ export function LoadingStartSync({ syncing }: { syncing?: boolean }) {
       </span>
     </div>
   )
+}
+
+/** Why it can't start now; the form loads with a line for it the next time. */
+function Problem({ children }: { children?: string }) {
+  useCount("sync-problem", Number(Boolean(children)))
+  return children && <p className="text-sm text-muted-foreground">{children}</p>
 }
 
 /**
@@ -166,7 +176,7 @@ export function StartSync({
           />
         </SettingRow>
       </div>
-      {problem && <p className="text-sm text-muted-foreground">{problem}</p>}
+      <Problem>{problem}</Problem>
       <div className="flex gap-2">
         <Button variant="default" size="lg" disabled={Boolean(problem)} onClick={() => setReading(true)}>
           {syncing ? "Review and change" : "Review and start"}

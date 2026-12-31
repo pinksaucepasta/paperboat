@@ -188,10 +188,17 @@ func TestThePagesMoveWithoutAGapOnPostgres(t *testing.T) {
 	early := line("operator_1", "console")
 	used := line(CommandLine, "console", "watcher") // as from the admin panel: the page gets the key too
 	joined, err := other.join(ctx, machines, used)
-	if err != nil || joined.ClientAddressKey != "the-key" || !slices.Equal(joined.Parts, []string{"console", "watcher"}) {
+	if err != nil || joined.ClientAddressKey != installation.PageKey("the-key", other.id) || joined.ClientAddressKey == installation.PageKey("the-key", server.id) || !slices.Equal(joined.Parts, []string{"console", "watcher"}) {
 		t.Fatalf("%+v %v", joined, err)
 	}
 	named(server.id)
+	keys := func(want ...string) {
+		t.Helper()
+		if got, err := machines.PageKeys(ctx); err != nil || !slices.Equal(got, want) {
+			t.Fatalf("%d keys count, want %d (%v)", len(got), len(want), err)
+		}
+	}
+	keys(joined.ClientAddressKey)
 	if err := other.pages(ctx, machines, PagesRequest{}); err != nil {
 		t.Fatalf("a machine with a page may not ask for its settings: %v", err)
 	}
@@ -240,6 +247,7 @@ func TestThePagesMoveWithoutAGapOnPostgres(t *testing.T) {
 	if err := other.pages(ctx, machines, PagesRequest{Leave: []string{"console"}}); err != nil {
 		t.Fatal(err)
 	}
+	keys()
 	if joined, err = other.join(ctx, machines, used); err != nil || !slices.Equal(joined.Parts, []string{"watcher"}) || joined.ClientAddressKey != "" {
 		t.Fatalf("the used line gave %+v %v", joined, err)
 	}

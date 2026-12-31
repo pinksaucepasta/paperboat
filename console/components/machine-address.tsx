@@ -1,7 +1,7 @@
 "use client"
 
-import type { Machine } from "@/lib/api"
-import { useMachineHostnames } from "@/lib/machine-domains"
+import { clientConfigQuery, useApiQuery, type Machine } from "@/lib/api"
+import { useMachineHostnames, useServerDomain } from "@/lib/machine-domains"
 import { addressTips, computerTitle, phoneAddress } from "@/lib/machine-addresses"
 import { CopyRow, CopyText } from "@/components/copy-button"
 import { Detail } from "@/components/detail"
@@ -40,6 +40,11 @@ export function MachineAddressStack({ machine }: { machine: Machine }) {
 /** The machine details' Address: the default-domain address and "+N"; clicking opens every address. */
 export function MachineAddressDetail({ machine }: { machine: Machine }) {
   const hostnames = useMachineHostnames(machine.alias)
+  const server = useServerDomain()
+  const { isPending } = useApiQuery(clientConfigQuery)
+  // As high as the copied address that comes.
+  if (!hostnames.length && (server || isPending))
+    return <TextSkeleton line="my-1.5 font-mono text-code" className="w-40" />
   if (hostnames.length <= 1)
     return hostnames[0] ? (
       <CopyRow value={hostnames[0]} className="-ml-2.5 font-mono text-code">

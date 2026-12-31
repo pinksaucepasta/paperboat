@@ -101,7 +101,7 @@ export function MachineTable() {
   }
   const failed = { direct: direct.isError, recipes: recipe.isError, services: services.isError }
   // Until its list answers, or when it does not, the recipes tab is there if it was the last time: the tabs hold still.
-  const lastRecipes = useLastCount(`machines-recipes:${workspace?.id ?? ""}`, filtered ? undefined : totals.recipes)
+  const lastRecipes = useLastCount("machines-recipes:{workspace}", filtered ? undefined : totals.recipes)
   const tabs = shownTabs(tab, filtered, totals.recipes ?? lastRecipes).map((id) => ({
     id,
     title: titles[id],

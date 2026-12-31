@@ -1,12 +1,13 @@
 "use client"
 
+import { CheckIcon, XIcon } from "@phosphor-icons/react"
 import { useAllPages } from "@/lib/paging"
 import { useState } from "react"
 import { toast } from "sonner"
 import { ActionDialog } from "@/components/action-dialog"
 import { ChoiceField, TextField } from "@/components/fields"
 import { teamName } from "@/components/links"
-import type { DialogControl } from "@/components/row-menu"
+import type { DialogControl, RowAction } from "@/components/row-menu"
 import { operatorAction, useApiQuery, type Data, type Schemas } from "@/lib/api"
 
 // Only on a server with its own accounts: inviting a person, a link for a forgotten password, and a team made for someone.
@@ -84,6 +85,64 @@ export function ConfirmEmail({ id, email, ...control }: { id: string; email: str
       submitLabel="Confirm email"
       pendingLabel="Confirming email…"
       run={(h) => operatorAction("POST", `/v1/admin/users/${encodeURIComponent(id)}/confirm-email`, h)}
+    />
+  )
+}
+
+/** What an admin does with somebody who made an account by themselves. */
+export const waitingActions = (id: string, name: string): RowAction[] => [
+  {
+    key: "approve",
+    label: "Approve",
+    icon: CheckIcon,
+    dialog: (c) => (
+      <ActionDialog
+        {...c}
+        title={`Approve ${name}?`}
+        description="They can sign in from now on."
+        target={id}
+        submitLabel="Approve"
+        pendingLabel="Approving…"
+        run={(h) => operatorAction("POST", `/v1/admin/users/${encodeURIComponent(id)}/approve`, h)}
+      />
+    ),
+  },
+  {
+    key: "decline",
+    label: "Decline",
+    icon: XIcon,
+    destructive: true,
+    dialog: (c) => (
+      <ActionDialog
+        {...c}
+        title={`Decline ${name}?`}
+        description="Their account is deleted. The email can be used for a new one."
+        target={id}
+        destructive
+        submitLabel="Decline"
+        pendingLabel="Declining…"
+        run={(h) => operatorAction("POST", `/v1/admin/users/${encodeURIComponent(id)}/decline`, h)}
+      />
+    ),
+  },
+]
+
+export function DeclineWaiting(control: DialogControl) {
+  return (
+    <ActionDialog
+      {...control}
+      title="Decline everybody who waits?"
+      description="Their accounts are deleted. The emails can be used for new ones."
+      target="users"
+      destructive
+      submitLabel="Decline all"
+      pendingLabel="Declining…"
+      run={async (h) => {
+        // The server declines some of them each time and says how many are left.
+        let left: number
+        do left = (await operatorAction<{ waiting: number }>("POST", "/v1/admin/users/decline-waiting", h)).waiting
+        while (left > 0)
+      }}
     />
   )
 }

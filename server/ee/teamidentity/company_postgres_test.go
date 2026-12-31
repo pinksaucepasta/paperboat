@@ -18,6 +18,7 @@ import (
 	"github.com/pinksaucepasta/paperboat/server/internal/oidclogin"
 	"github.com/pinksaucepasta/paperboat/server/internal/oidclogin/oidclogintest"
 	"github.com/pinksaucepasta/paperboat/server/internal/publicdial"
+	"github.com/pinksaucepasta/paperboat/server/internal/ratelimit"
 	"github.com/pinksaucepasta/paperboat/server/internal/secrets"
 	"github.com/pinksaucepasta/paperboat/server/internal/teams"
 	"github.com/pinksaucepasta/paperboat/server/internal/transactionalmail/mailtest"
@@ -43,7 +44,7 @@ func newCompany(t *testing.T) *company {
 	c := &company{t: t, ctx: context.Background(), x: x, team: "company-" + x, owner: "company_owner_" + x, domain: "acme" + x + ".test", issuer: oidclogintest.New(t), dns: map[string][]string{}}
 	c.Service = New(store, &fakeWorkOS{org: "org_company_" + x}, config.Default().Business, config.Default().Mail.InvitationLifetimeSeconds, "https://console.example.test/team", &fakeSeats{db: store})
 	c.ConfigureCompany(Company{
-		OIDC: &oidclogin.Client{HTTP: c.issuer.Client(), Key: companyKey}, EncryptionKey: companyKey, ConsoleOrigin: "https://console.example.test", AgentLifetime: 30 * 24 * time.Hour,
+		OIDC: &oidclogin.Client{HTTP: c.issuer.Client(), Key: companyKey}, EncryptionKey: companyKey, ConsoleOrigin: "https://console.example.test", PublicBaseURL: "https://api.example.test", AgentLifetime: 30 * 24 * time.Hour,
 		Google: "https://google.example.test", Microsoft: "https://microsoft.example.test",
 		TXT: func(_ context.Context, name string) ([]string, error) { return c.dns[name], c.dnsErr },
 	})
@@ -770,6 +771,72 @@ func TestPostgresCompanySignInOfSomebodyTurnedOff(t *testing.T) {
 		t.Fatalf("active again: %+v %v", out, err)
 	}
 	c.has(account, "member")
+}
+
+// Somebody the company deleted there is out like somebody it turned off, also where it deletes them long after that, until it
+// names them again, an admin invites them, or the sync is turned off.
+func TestPostgresCompanySignInOfSomebodyDeleted(t *testing.T) {
+	c := newCompany(t).live()
+	c.exec(`UPDATE paperboat.teams SET sso_jit=true WHERE team_id=$1`, c.team)
+	c.ConfigureSCIM("https://api.example.test")
+	f := &scimFixture{t: t, store: c.db, s: c.Service, team: c.team, owner: c.owner, domain: c.domain, x: c.x}
+	var err error
+	if f.server, err = c.SCIMHandler(SCIMLimits{Failures: ratelimit.New(60, 5, 100), Requests: ratelimit.New(60000, 10000, 100), Address: func(*http.Request) string { return "client" }}); err != nil {
+		t.Fatal(err)
+	}
+	made, err := c.CreateSCIMToken(c.ctx, c.owner, c.team)
+	if err != nil {
+		t.Fatal(err)
+	}
+	f.token = made.Token
+
+	email := "gone" + c.x + "@" + c.domain
+	id := f.user(email)
+	f.want(200, "PATCH", "/Users/"+id, patch(`{"op":"replace","value":{"active":false}}`))
+	f.want(200, "PATCH", "/Users/"+id, patch(`{"op":"replace","value":{"userName":"0a21`+email+`","emails":[{"primary":true,"type":"work","value":"0a21`+email+`"}]}}`)) // as Entra renames whom it deletes
+	f.want(204, "DELETE", "/Users/"+id, "")
+	f.want(404, "GET", "/Users/"+id, "")
+	c.person("gone", email)
+	_, err = c.signIn("")
+	c.refused("turned off and deleted, without an account", ErrAccessOff, err)
+	c.is(false, "an account was made", `SELECT EXISTS(SELECT 1 FROM paperboat.users WHERE primary_email=$1)`, email)
+	account := c.account("company_gone_"+c.x, email, true)
+	out := func(when string) {
+		t.Helper()
+		c.has(account, "")
+		if e, err := c.Entrance(c.ctx, c.team, account, ""); err != nil || e.Next != NextAccessOff {
+			t.Fatalf("%s, the page: %+v %v", when, e, err)
+		}
+		c.exec(`INSERT INTO paperboat.team_jit_requests(team_id,account_id) VALUES($1,$2)`, c.team, account)
+		c.refused(when+", a request that waits", ErrAccessOff, c.join(c.ctx, joinRequest{team: c.team, account: account, owner: c.owner}))
+	}
+	comes := func(when string) {
+		t.Helper()
+		if out, err := c.signIn(account); err != nil || out.State != StateSignedIn {
+			t.Fatalf("%s: %+v %v", when, out, err)
+		}
+		c.has(account, "member")
+	}
+	out("turned off and deleted")
+	id = f.user(email)
+	comes("named again")
+	f.want(204, "DELETE", "/Users/"+id, "")
+	out("deleted at once")
+	c.invite(email)
+	comes("invited by hand")
+	if err = c.db.InTx(c.ctx, func(ctx context.Context, tx *db.Tx) error {
+		if err := teams.LockFor(ctx, tx, c.team); err != nil {
+			return err
+		}
+		return teams.RemoveMemberTx(ctx, tx, c.team, account)
+	}); err != nil {
+		t.Fatal(err)
+	}
+	out("removed again")
+	if _, err = c.StopSCIM(c.ctx, c.owner, c.team); err != nil {
+		t.Fatal(err)
+	}
+	comes("the sync is off")
 }
 
 // With "Only people in mapped groups" on, joining on first sign-in takes nobody whom the directory does not want in the team.

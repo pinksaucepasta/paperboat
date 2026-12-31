@@ -164,10 +164,11 @@ func (s *Service) syncGroups(ctx context.Context) error {
 	return errors.Join(errs...)
 }
 
-// accessOffSQL: over SCIM the company deactivated the person with this account, or with the address email (SQL expressions), and
+// accessOffSQL: the company's directory turned off or deleted the person with this account, or with the address email (SQL expressions), and
 // lists them nowhere else as active.
 func accessOffSQL(team, account, email string) string {
-	return `coalesce((SELECT NOT bool_or(s.active) FROM paperboat.team_scim_users s WHERE s.team_id=` + team + ` AND s.email<>'' AND s.email IN (SELECT lower(` + email + `)
+	return `coalesce((SELECT NOT bool_or(s.active) FROM (SELECT team_id,email,active FROM paperboat.team_scim_users UNION ALL SELECT team_id,email,false FROM paperboat.team_directory_removed) s
+ WHERE s.team_id=` + team + ` AND s.email<>'' AND s.email IN (SELECT lower(` + email + `)
  UNION ALL SELECT lower(primary_email) FROM paperboat.users WHERE id=` + account + ` UNION ALL SELECT lower(email) FROM paperboat.team_company_identities WHERE team_id=` + team + ` AND account_id=` + account + `)),false)`
 }
 

@@ -192,6 +192,9 @@ func registerCompanySignIn(mux *http.ServeMux, opts httpapi.Options, s *teamiden
 		}
 		return out, nil
 	})
+	mux.HandleFunc("POST /v1/auth/teams/{team_id}/sign-out", httpapi.ProviderSignOut(func(r *http.Request, token string) error {
+		return s.CompanySignOut(r.Context(), r.PathValue("team_id"), token)
+	}))
 	// The test of the settings begins in the console, signed in, and comes back to the same address as every sign-in.
 	mux.Handle("POST /v1/teams/{team_id}/identity/oidc/test", requireAuth(opts.Auth, requireCSRF(opts.Auth, http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		account, ok := vaultScopePrincipal(w, r)

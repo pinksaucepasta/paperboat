@@ -1,11 +1,14 @@
 "use client"
 
 import { hashKey, hydrate, useQueryClient, type DehydratedState, type QueryClient } from "@tanstack/react-query"
-import { useContext, useEffect, useMemo, useState } from "react"
+import { useCallback, useContext, useEffect, useMemo, useRef, useState } from "react"
+import { PartDrawn, partsLeft } from "@/components/part"
 import { ServerQueries } from "@/lib/api"
 import { ServerWorkspace } from "@/lib/workspace"
 import type { Viewer } from "@/lib/format"
+import { useHydrated } from "@/lib/use-hydrated"
 import { ViewerTime } from "@/lib/use-time-format"
+import { cn } from "@/lib/utils"
 
 type LateRead = { key: readonly unknown[]; value: Promise<unknown> }
 
@@ -37,7 +40,8 @@ export function follow(client: QueryClient, { key, value }: LateRead) {
  * `hydrate` only overwrites older data, so a fresher browser result is kept.
  *
  * What the server is still waiting for (`late`) arrives in the same response: its queries are being fetched already, so
- * nobody asks twice. The browser alone knows how the page looked last time, so its HTML stays unseen until it has.
+ * nobody asks twice. The browser alone knows how the page looked last time, so its HTML stays unseen until all of it is
+ * the browser's own.
  */
 export function ServerData({
   state,
@@ -62,14 +66,28 @@ export function ServerData({
     if (typeof window !== "undefined") for (const read of late) follow(queryClient, read)
     return new Set([...outer, ...state.queries.map((query) => query.queryHash)])
   }, [queryClient, state, late, outer])
-  const [drawn, setDrawn] = useState(late.length === 0)
-  // eslint-disable-next-line react-hooks/set-state-in-effect -- the first moment the browser has drawn the page itself
-  useEffect(() => setDrawn(true), [])
+  const [drawn, setDrawn] = useState(useHydrated())
+  const page = useRef<HTMLDivElement>(null)
+  // A page this one is in waits for the parts that were in this one's shell.
+  const outerDrawn = useContext(PartDrawn)
+  const partDrawn = useCallback(() => {
+    if (page.current && !partsLeft(page.current)) setDrawn(true)
+    outerDrawn()
+  }, [outerDrawn])
+  useEffect(partDrawn, [partDrawn])
   return (
     <ServerWorkspace value={workspace}>
       <ServerQueries value={hashes}>
         <ViewerTime value={viewer ?? outerViewer}>
-          <div className={drawn ? "contents" : "invisible contents"}>{children}</div>
+          <PartDrawn value={partDrawn}>
+            <div
+              ref={page}
+              data-page-parts
+              className={cn("contents", !drawn && (late.length ? "invisible" : "has-data-[slot=skeleton]:invisible"))}
+            >
+              {children}
+            </div>
+          </PartDrawn>
         </ViewerTime>
       </ServerQueries>
     </ServerWorkspace>

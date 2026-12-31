@@ -21,7 +21,7 @@ import (
 // UseOwnAccounts makes sign-ins last as long as the sign-in rules say, counted from the sign-in.
 func (s *Service) UseOwnAccounts() { s.ownAccounts = true }
 
-// CreateOwnSessionTx signs userID in on this browser.
+// CreateOwnSessionTx signs userID in on this browser. method is that of sessions.method (migration 1349).
 func (s *Service) CreateOwnSessionTx(ctx context.Context, tx *db.Tx, userID, method string) (Session, error) {
 	rules, err := signinrules.Read(ctx, tx)
 	if err != nil {
@@ -48,14 +48,15 @@ func (s *Service) createSessionTx(ctx context.Context, tx *db.Tx, userID, method
 		return Session{}, err
 	}
 	client := audit.ClientFrom(ctx)
-	if _, err := tx.Exec(ctx, `UPDATE sessions SET client=$2,address=$3,last_seen_at=now() WHERE id=$1`, session.ID, BrowserName(client.UserAgent), client.IP); err != nil {
+	if _, err := tx.Exec(ctx, `UPDATE sessions SET client=$2,address=$3,method=$4,last_seen_at=now() WHERE id=$1`, session.ID, BrowserName(client.UserAgent), client.IP, method); err != nil {
 		return Session{}, err
 	}
+	provider, _, _ := strings.Cut(method, ":") // without the session's name there
 	return session, s.audit.WriteTx(ctx, tx, audit.Event{ActorUserID: userID, ActorType: audit.ActorUser, EventType: "user.signed_in", ResourceType: "user", ResourceID: userID,
-		IdempotencyKey: "user.signed_in:" + userID + ":" + hash, Metadata: map[string]any{"provider": method}})
+		IdempotencyKey: "user.signed_in:" + userID + ":" + hash, Metadata: map[string]any{"provider": provider}})
 }
 
-// MaySignInTx refuses a person who proved who they are but may not sign in: from here, or at all.
+// MaySignInTx refuses a person who proved who they are but may not sign in: from here, not yet (ErrWaiting), or at all.
 func (s *Service) MaySignInTx(ctx context.Context, tx *db.Tx, userID string) error {
 	if err := signinrules.CheckAddress(ctx, tx); err != nil {
 		return err
@@ -67,10 +68,16 @@ func (s *Service) MaySignInTx(ctx context.Context, tx *db.Tx, userID string) err
 	if err := tx.QueryRow(ctx, `SELECT status,paperboat.canonical_email_address(primary_email) FROM users WHERE id=$1`, userID).Scan(&status, &canonical); err != nil {
 		return err
 	}
-	if status != "active" {
+	if status != "active" && status != StatusWaiting {
 		return ErrAccountBanned
 	}
-	return checkNotBanned(ctx, tx, userID, canonical, userID)
+	if err := checkNotBanned(ctx, tx, userID, canonical, userID); err != nil {
+		return err
+	}
+	if status == StatusWaiting {
+		return ErrWaiting
+	}
+	return nil
 }
 
 // MapIPBlocked is mapIPBlocked for package signin.

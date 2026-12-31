@@ -26,7 +26,7 @@ const reads = (workspace: string) => [
   { key: queryKeys.githubStatus, path: "github/status" },
   status({ workspace, q: "", state: "configured", page: 1 }),
   status({ workspace, q: "", state: "disabled", page: 1 }),
-  status({ workspace, state: "conflict" }),
+  { ...status({ workspace, state: "conflict" }), above: true as const },
   { key: queryKeys.configRepositories(1), path: "config-repositories?workspace=personal&limit=20&offset=0" },
 ]
 

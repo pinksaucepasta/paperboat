@@ -66,7 +66,7 @@ func newTunnelLeaseFake() *tunnelLeaseFake {
 
 func (f *tunnelLeaseFake) VerifyTunnelLeaseOwnerV1(ctx context.Context, accountID, ownerMachineID, accessMode string) (bool, error) {
 	if f.offline[accountID+":"+ownerMachineID] {
-		return false, tunnelstore.ErrOwnerNotFound
+		return false, tunnelstore.ErrOwnerOffline
 	}
 	return f.VerifyTunnelLeaseRenewOwnerV1(ctx, accountID, ownerMachineID, accessMode)
 }
@@ -310,6 +310,26 @@ func TestCreateBindsSignedMachineAndAllowsBrowserMachineSelection(t *testing.T) 
 	}
 	if fake.createInput[1].AccessMode != "private" || fake.createInput[1].TargetScheme != "https" {
 		t.Fatalf("private create input = %#v", fake.createInput[1])
+	}
+}
+
+// A machine that has just paired signs its request before its first report marks it online: its tunnel opens. Somebody else's
+// request for an offline machine is told so, and a machine without the right is still refused.
+func TestCreateOnAMachineNotYetOnline(t *testing.T) {
+	fake := newTunnelLeaseFake()
+	fake.owners["acct_1:machine_a"], fake.offline["acct_1:machine_a"] = true, true
+	service := testTunnelLeaseService(t, fake, time.Date(2026, 8, 30, 12, 0, 0, 0, time.UTC))
+	if _, err := service.Create(context.Background(), browserRequest(), createInput("machine_a")); !errors.Is(err, tunnelstore.ErrOwnerOffline) {
+		t.Fatalf("a browser's create on an offline machine = %v, want ErrOwnerOffline", err)
+	}
+	if _, err := service.Create(context.Background(), machineRequest("machine_b"), createInput("machine_b")); !errors.Is(err, tunnelstore.ErrOwnerNotFound) || errors.Is(err, tunnelstore.ErrOwnerOffline) {
+		t.Fatalf("a create without the right = %v, want ErrOwnerNotFound", err)
+	}
+	if _, err := service.Create(context.Background(), machineRequest("machine_a"), createInput("machine_a")); err != nil {
+		t.Fatalf("the machine's own create before it is online: %v", err)
+	}
+	if len(fake.createInput) != 1 || !fake.createInput[0].SignedByOwner {
+		t.Fatalf("stored %+v, want one create signed by its machine", fake.createInput)
 	}
 }
 

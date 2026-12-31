@@ -1,5 +1,4 @@
 import type { Metadata } from "next"
-import { Suspense } from "react"
 import { machineUrl, type MachineUrl } from "@/lib/machine-tab"
 import { prefetchSession, readMachinesPage } from "@/lib/server/prefetch"
 import { ShellScope } from "@/lib/use-shell-state"
@@ -8,6 +7,7 @@ import { MachineTable, MachineTableShell } from "@/components/machine-table"
 import { Crumb, PageHeader } from "@/components/page-header"
 import { ServerData } from "@/components/server-data"
 import { UsageLimits } from "@/components/usage-limits"
+import { Part } from "@/components/part"
 
 export const metadata: Metadata = { title: "Machines" }
 
@@ -42,7 +42,7 @@ async function Prefetched({ searchParams }: Pick<PageProps<"/">, "searchParams">
 export default function HomePage({ searchParams }: PageProps<"/">) {
   // The shell renders at once; the prefetched page streams into the same response.
   return (
-    <Suspense
+    <Part
       fallback={
         <ShellScope>
           <MachinesPage shell />
@@ -50,6 +50,6 @@ export default function HomePage({ searchParams }: PageProps<"/">) {
       }
     >
       <Prefetched searchParams={searchParams} />
-    </Suspense>
+    </Part>
   )
 }

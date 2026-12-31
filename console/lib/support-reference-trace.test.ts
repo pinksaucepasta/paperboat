@@ -98,7 +98,7 @@ test("a failed sign-in callback hands the server's reference to the failed page,
   const generic = location(await callback(new Request(callbackUrl)))
   expect(generic.pathname).toBe("/auth/failed")
   expect(generic.searchParams.get("ref")).toBe(server)
-  expect(events).toEqual([{ site: "auth-callback", support_reference: server }])
+  expect(events).toEqual([]) // the server reports what it answered
 
   answer(() => Response.json({ error: { code: "account_banned", support_reference: other } }, { status: 403 }))
   const banned = location(await callback(new Request(callbackUrl)))
@@ -106,12 +106,12 @@ test("a failed sign-in callback hands the server's reference to the failed page,
   expect(banned.searchParams.get("ref")).toBe(other)
 })
 
-test("a sign-in start the server failed reports and shows the server's reference", async () => {
+test("a sign-in start the server failed shows the server's reference", async () => {
   answer(headerOnly(503))
   const events: Record<string, string>[] = []
   useOutageSink((_error, tags) => events.push(tags))
   const failed = location(await signIn(new Request("http://console.example.test/auth/sign-in")))
   expect(failed.pathname).toBe("/auth/failed")
   expect(failed.searchParams.get("ref")).toBe(server)
-  expect(events).toEqual([{ site: "auth-sign-in", support_reference: server }])
+  expect(events).toEqual([]) // the server reports what it answered
 })

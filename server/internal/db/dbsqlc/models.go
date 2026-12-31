@@ -1756,13 +1756,15 @@ type InstallationEdition struct {
 }
 
 type InstallationHealth struct {
-	Singleton     bool
-	CheckedAt     time.Time
-	MailedNowAt   sql.NullTime
-	MailedMorning sql.NullTime
-	Disks         []byte
-	Elsewhere     []byte
-	Errors        []byte
+	Singleton           bool
+	CheckedAt           time.Time
+	MailedNowAt         sql.NullTime
+	MailedMorning       sql.NullTime
+	Disks               []byte
+	Elsewhere           []byte
+	Errors              []byte
+	MailedWaitingAt     sql.NullTime
+	MailedWaitingNewest sql.NullTime
 }
 
 type InstallationJoinCode struct {
@@ -2500,6 +2502,7 @@ type OperatorSession struct {
 	RevokedAt  sql.NullTime
 	MfaPending bool
 	AnyAddress bool
+	Method     sql.NullString
 }
 
 type OperatorTotp struct {
@@ -3149,6 +3152,7 @@ type Session struct {
 	Client                       string
 	Address                      string
 	LastSeenAt                   sql.NullTime
+	Method                       sql.NullString
 	CompanyTeamID                sql.NullString
 	ByCompany                    bool
 }
@@ -3421,6 +3425,12 @@ type TeamDirectoryGroupRole struct {
 	Role    string
 }
 
+type TeamDirectoryRemoved struct {
+	TeamID    string
+	Email     string
+	RemovedAt time.Time
+}
+
 type TeamDomainProof struct {
 	TeamID    string
 	Domain    string
@@ -3444,16 +3454,13 @@ type TeamGoogleDirectory struct {
 }
 
 type TeamIdentityState struct {
-	TeamID          string
-	Domains         []byte
-	Connections     []byte
-	Directory       []byte
-	DirectoryGroups []byte
-	DirectoryUsers  int32
-	SyncedAt        sql.NullTime
-	SyncError       sql.NullString
-	Dirty           bool
-	RetryAfter      sql.NullTime
+	TeamID      string
+	Domains     []byte
+	Connections []byte
+	SyncedAt    sql.NullTime
+	SyncError   sql.NullString
+	Dirty       bool
+	RetryAfter  sql.NullTime
 }
 
 type TeamInboxManifestGrant struct {

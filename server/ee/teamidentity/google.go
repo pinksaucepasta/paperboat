@@ -301,6 +301,14 @@ func (s *Service) applyGoogle(ctx context.Context, team string, saved, began tim
 		}); err != nil {
 			return err
 		}
+		rows, err = tx.Query(ctx, `SELECT email FROM team_scim_users WHERE team_id=$1 AND NOT id=ANY($2) AND split_part(email,'@',2)=ANY($3)`, team, users, read.domains)
+		if err != nil {
+			return err
+		}
+		gone, err := pgx.CollectRows(rows, pgx.RowTo[string])
+		if err != nil {
+			return err
+		}
 		// An address can move from one group to another between two reads, so names go before they come.
 		for _, change := range []struct {
 			query string
@@ -320,6 +328,9 @@ func (s *Service) applyGoogle(ctx context.Context, team string, saved, began tim
 			if _, err = tx.Exec(ctx, change.query, change.args...); err != nil {
 				return err
 			}
+		}
+		if err = removedTx(ctx, tx, team, gone); err != nil {
+			return err
 		}
 		// Members in no mapped group are not linked; who is gone at Google leaves all the same, and counts below.
 		if err = teams.LinkTurnedOffTx(ctx, tx, team, off, offEmails); err != nil {

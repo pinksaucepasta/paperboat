@@ -89,11 +89,15 @@ type Client struct {
 
 	mu    sync.Mutex
 	known map[string]knownIssuer
+	// logouts asks on behalf of logout tokens (forLogouts).
+	logouts *Client
 }
 
 type knownIssuer struct {
-	provider *oidc.Provider
-	until    time.Time
+	provider   *oidc.Provider
+	keys       *oidc.RemoteKeySet // for logout tokens (VerifyLogout)
+	algorithms []string           // what it signs with
+	until      time.Time
 }
 
 // Check reads what the issuer publishes about itself (ErrUnreachable).
@@ -104,22 +108,28 @@ func (c *Client) Check(ctx context.Context, issuer string) error {
 
 // issuer reads what the provider publishes about itself, at most once an hour. Its signing keys are read when needed.
 func (c *Client) issuer(ctx context.Context, address string) (*oidc.Provider, error) {
+	known, err := c.find(ctx, address)
+	return known.provider, err
+}
+
+func (c *Client) find(ctx context.Context, address string) (knownIssuer, error) {
 	c.mu.Lock()
 	known, ok := c.known[address]
 	c.mu.Unlock()
 	if ok && time.Now().Before(known.until) {
-		return known.provider, nil
+		return known, nil
 	}
 	found, err := oidc.NewProvider(oidc.ClientContext(ctx, c.HTTP), address)
 	if err != nil {
-		return nil, fmt.Errorf("%w: %w", ErrUnreachable, err)
+		return knownIssuer{}, fmt.Errorf("%w: %w", ErrUnreachable, err)
 	}
 	var claims struct {
-		Keys     string `json:"jwks_uri"`
-		UserInfo string `json:"userinfo_endpoint"`
+		Keys       string   `json:"jwks_uri"`
+		UserInfo   string   `json:"userinfo_endpoint"`
+		Algorithms []string `json:"id_token_signing_alg_values_supported"`
 	}
 	if err = found.Claims(&claims); err != nil {
-		return nil, fmt.Errorf("%w: %w", ErrUnreachable, err)
+		return knownIssuer{}, fmt.Errorf("%w: %w", ErrUnreachable, err)
 	}
 	endpoints := []string{found.Endpoint().AuthURL, found.Endpoint().TokenURL, claims.Keys}
 	if claims.UserInfo != "" {
@@ -127,7 +137,7 @@ func (c *Client) issuer(ctx context.Context, address string) (*oidc.Provider, er
 	}
 	for _, endpoint := range endpoints {
 		if u, err := url.Parse(endpoint); err != nil || u.Scheme != "https" || u.Host == "" || u.User != nil {
-			return nil, fmt.Errorf("%w: it names an address without HTTPS, or with a user name", ErrUnreachable)
+			return knownIssuer{}, fmt.Errorf("%w: it names an address without HTTPS, or with a user name", ErrUnreachable)
 		}
 	}
 	c.mu.Lock()
@@ -135,8 +145,9 @@ func (c *Client) issuer(ctx context.Context, address string) (*oidc.Provider, er
 	if c.known == nil || len(c.known) > 100 {
 		c.known = map[string]knownIssuer{}
 	}
-	c.known[address] = knownIssuer{found, time.Now().Add(issuerLifetime)}
-	return found, nil
+	known = knownIssuer{found, oidc.NewRemoteKeySet(oidc.ClientContext(context.Background(), c.HTTP), claims.Keys), claims.Algorithms, time.Now().Add(issuerLifetime)}
+	c.known[address] = known
+	return known, nil
 }
 
 func (c *Client) exchange(p Provider, found *oidc.Provider) (oauth2.Config, error) {
@@ -209,6 +220,8 @@ func Take(ctx context.Context, q querier, to Trip, state, browser string) (Trip,
 // Person is what a provider says about who signed in.
 type Person struct {
 	Subject string
+	// Session is the provider's name for the person's session there (sid), "" when it gives none.
+	Session string
 	Email   string // lower case; "" when it gives none
 	Name    string
 	// EmailVerified is the provider's word on the address; EmailVerifiedSaid is false when it says nothing about it.
@@ -225,6 +238,7 @@ type claims struct {
 	Name          string          `json:"name"`
 	Username      string          `json:"preferred_username"`
 	HostedDomain  string          `json:"hd"`
+	Session       any             `json:"sid"`
 	groupClaims
 }
 
@@ -278,7 +292,7 @@ func (c *Client) Finish(ctx context.Context, p Provider, t Trip, code string) (P
 	if err = signed.Claims(&said); err != nil {
 		return refuse(err)
 	}
-	groups := said.groupClaims
+	groups, session := said.groupClaims, sessionName(said.Session)
 	if said.Email == "" {
 		info, err := found.UserInfo(ctx, oauth2.StaticTokenSource(token))
 		if err != nil {
@@ -301,7 +315,7 @@ func (c *Client) Finish(ctx context.Context, p Provider, t Trip, code string) (P
 		more.HostedDomain = said.HostedDomain
 		said = more
 	}
-	out := Person{Subject: signed.Subject, Email: strings.ToLower(strings.TrimSpace(said.Email)), Name: said.Name, Username: said.Username, HostedDomain: strings.ToLower(said.HostedDomain)}
+	out := Person{Subject: signed.Subject, Session: session, Email: strings.ToLower(strings.TrimSpace(said.Email)), Name: said.Name, Username: said.Username, HostedDomain: strings.ToLower(said.HostedDomain)}
 	out.EmailVerified, out.EmailVerifiedSaid = said.verified()
 	if p.Groups {
 		out.Groups = readGroups(ctx, found, token, signed.Subject, groups)

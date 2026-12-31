@@ -240,6 +240,7 @@ aes
 affected
 after
 after_backoff
+after_days
 after_sequence
 afterwards
 again
@@ -434,6 +435,7 @@ approval_required
 approval_url
 approve
 approve_new_machines
+approve_waiting
 approved
 approved_at
 approved_bytes
@@ -603,6 +605,7 @@ auto
 auto-proxy
 auto_https
 automatic
+automatic_approval
 automatic_discovery_enabled
 automatic_max_batch_bytes
 automatic_off
@@ -3285,6 +3288,7 @@ icon
 id
 id_key
 id_token
+id_token_signing_alg_values_supported
 idempotency
 idempotency-key
 idempotency_conflict
@@ -4076,7 +4080,10 @@ login_refused
 login_rotate_before
 login_user
 logon
+logout
 logout_survival
+logout_token
+logout_token_invalid
 logout_url
 logs
 logs_dropped
@@ -4881,6 +4888,7 @@ not_started
 not_team_owned
 not_tunnel
 not_upgrade
+not_waiting
 note
 nothing
 notice
@@ -5486,6 +5494,7 @@ passkey
 passkey_known
 passkey_limit
 passkey_refused
+passkey_unknown
 passkeys
 passphrase
 password
@@ -5610,6 +5619,7 @@ pending_invites
 pending_revocation
 pending_usage
 people
+people_waiting
 per
 per-address
 per-process
@@ -6492,6 +6502,7 @@ registration
 registration_action_unavailable
 registration_endpoint
 registration_list
+registrations_full
 registrations_off
 registry
 registry_expires_at
@@ -7554,6 +7565,7 @@ sign_in_saved
 sign_in_unavailable
 sign_in_url
 sign_ms
+sign_out_url
 signal
 signature
 signature_invalid
@@ -8071,6 +8083,7 @@ team_created
 team_creation
 team_creation_admins_only
 team_directory_group_roles
+team_directory_removed
 team_domain_proofs
 team_entitlement_expiry
 team_entitlement_required
@@ -9189,6 +9202,7 @@ worker_operational_health
 worker_panic
 worker_peer_endpoints
 worker_peer_policy
+worker_people_waiting
 worker_plans
 worker_platform_certificates
 worker_presence

@@ -28,6 +28,8 @@ export type Column<R> =
       /** What the header shows instead of its name; null shows nothing, and the name is its label. */
       head?: React.ReactNode
       cell: (row: R) => React.ReactNode
+      /** What the cell of the row with this number shows while it loads, when that is more than the bar and its lines. */
+      loading?: (row: number) => React.ReactNode
       /** On the header and every cell (width, hiding on phones, alignment). */
       className?: string
       /** On the cells only. They are muted, except the first column's, and cut to one line unless they set `whitespace-normal`. */
@@ -192,8 +194,9 @@ function PlaceholderRows<R>({ rows, columns, menu }: { rows: number; columns: Co
         const end = c.className?.includes("text-right")
         return (
           <ListCell key={c.header} className={cn(c.className, c.cellClassName)}>
+            {c.loading?.(row)}
             {c.track && <div className="h-1.5 rounded-full bg-muted" />}
-            {!c.empty && !c.track && (
+            {!c.empty && !c.track && !c.loading && (
               <>
                 <div className={cn("flex h-5 items-center gap-2", end && "justify-end")}>
                   <Skeleton className={cn("h-3 max-w-full", c.bar ?? (index ? "w-16" : "w-36"))} />

@@ -3,10 +3,10 @@
 import { useSearchParams } from "next/navigation"
 import { parseAsString, useQueryState } from "nuqs"
 import { NuqsAdapter } from "nuqs/adapters/next/app"
-import { Suspense } from "react"
 import { sections } from "@/lib/sections"
 import { MachineCrumbSkeleton, MachinePicker } from "@/components/machine-picker"
 import { Crumb, CrumbLink, PageHeader } from "@/components/page-header"
+import { Part } from "@/components/part"
 import { PageMain } from "@/components/page-main"
 
 /**
@@ -27,16 +27,16 @@ export function SectionPage({
   return (
     <>
       <PageHeader>
-        <Suspense fallback={<Crumb>{section.title}</Crumb>}>
+        <Part fallback={<Crumb>{section.title}</Crumb>}>
           <SectionCrumb href={section.href} title={section.title} />
-        </Suspense>
+        </Part>
         {machineScoped && (
-          <Suspense fallback={<MachineCrumbSkeleton />}>
+          <Part fallback={<MachineCrumbSkeleton />}>
             {/* URL state reads search params, so it lives inside this boundary, not at the root. */}
             <NuqsAdapter>
               <MachineScope allowAll={!("oneMachine" in section && section.oneMachine)} />
             </NuqsAdapter>
-          </Suspense>
+          </Part>
         )}
       </PageHeader>
       <PageMain>{children}</PageMain>

@@ -29,7 +29,7 @@ func noEdgeTerminal(t *testing.T) (workspaceMachineFixture, string, string) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if orders, err := f.service.RecordTerminalStates(f.ctx, environmentID, f.machine, []TerminalStateObservation{{ID: created.ID, State: "running", Generation: 1}}); err != nil || len(orders) != 0 {
+	if orders, err := f.service.RecordTerminalStates(f.ctx, environmentID, f.machine, false, []TerminalStateObservation{{ID: created.ID, State: "running", Generation: 1}}); err != nil || len(orders) != 0 {
 		t.Fatalf("a running open session: orders %+v, %v; want none", orders, err)
 	}
 	return f, environmentID, created.ID
@@ -43,7 +43,7 @@ func TestNoEdgeCloseAndDeleteReachTheHostPostgres(t *testing.T) {
 	personal := workspace.WithContext(f.ctx, workspace.Scope{ID: "personal"})
 	report := func(in ...TerminalStateObservation) []TerminalSessionOrder {
 		t.Helper()
-		orders, err := f.service.RecordTerminalStates(f.ctx, environmentID, f.machine, in)
+		orders, err := f.service.RecordTerminalStates(f.ctx, environmentID, f.machine, false, in)
 		if err != nil {
 			t.Fatal(err)
 		}
@@ -167,7 +167,15 @@ func TestNoEdgeCloseOfASessionTheHostNeverHadSettlesPostgres(t *testing.T) {
 	if _, err := f.service.CloseTerminalSession(personal, f.account, f.machine, never.ID); err != nil {
 		t.Fatal(err)
 	}
-	orders, err := f.service.RecordTerminalStates(f.ctx, environmentID, f.machine, []TerminalStateObservation{{ID: started, State: "running", Generation: 1}})
+	// A report the host could not make whole says nothing about it: its shell may run in a process that did not answer.
+	if _, err := f.service.RecordTerminalStates(f.ctx, environmentID, f.machine, true, []TerminalStateObservation{{ID: started, State: "running", Generation: 1}}); err != nil {
+		t.Fatal(err)
+	}
+	var waits bool
+	if err := f.store.SQL().QueryRowContext(f.ctx, `SELECT o.state='pending' AND s.runtime_state<>'closed' FROM paperboat.user_machine_terminal_session_operations o JOIN paperboat.user_machine_terminal_sessions s ON s.id=o.terminal_session_id WHERE s.id=$1 AND o.operation='close'`, never.ID).Scan(&waits); err != nil || !waits {
+		t.Fatalf("a partial report settled the close of a terminal it lacks (%v)", err)
+	}
+	orders, err := f.service.RecordTerminalStates(f.ctx, environmentID, f.machine, false, []TerminalStateObservation{{ID: started, State: "running", Generation: 1}})
 	if err != nil || len(orders) != 0 {
 		t.Fatalf("report without the never-started session: orders %+v, %v; want none", orders, err)
 	}
@@ -213,7 +221,7 @@ func TestAReportSettlesOnlyDeletesTheHostNamesPostgres(t *testing.T) {
 	}
 	report := func(in []TerminalStateObservation) []TerminalSessionOrder {
 		t.Helper()
-		orders, err := f.service.RecordTerminalStates(f.ctx, environmentID, f.machine, in)
+		orders, err := f.service.RecordTerminalStates(f.ctx, environmentID, f.machine, false, in)
 		if err != nil {
 			t.Fatal(err)
 		}

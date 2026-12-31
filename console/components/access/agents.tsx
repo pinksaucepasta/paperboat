@@ -17,6 +17,7 @@ import {
   writeToolsets,
   type McpClient,
 } from "@/lib/mcp-agents"
+import { useCount } from "@/lib/last-count"
 import { queryKeys } from "@/lib/query-keys"
 import { needsApproval } from "@/components/access/api-tokens"
 import { ConnectAgent } from "@/components/access/agent-connect"
@@ -27,6 +28,7 @@ import { Dialog, DialogContent, DialogFooter, DialogHeader, DialogTitle } from "
 import { ErrorMessage, errorToast } from "@/components/error-reference"
 import { ConfirmAction, ListToolbar } from "@/components/list-toolbar"
 import { LoadError } from "@/components/load-error"
+import { TextSkeleton } from "@/components/skeletons"
 import { Time } from "@/components/time"
 import { ListOrEmpty } from "@/components/list-or-empty"
 import { Empty, EmptyContent, EmptyDescription, EmptyHeader, EmptyMedia, EmptyTitle } from "@/components/ui/empty"
@@ -39,6 +41,11 @@ export function Agents() {
   const [connecting, setConnecting] = useState(false)
   const [editing, setEditing] = useState<McpClient>()
   const agents = clients.data?.items
+  // Which rows have the line that says so, a bit each.
+  const approvals = useCount(
+    "approvals",
+    agents?.slice(0, 30).reduce((sum, agent, row) => sum + (agent.needs_approval ? 1 << row : 0), 0),
+  )
   const approve = useMutation({
     mutationFn: (agent: McpClient) => approveMcpClient(agent.id),
     onSuccess: () => queryClient.invalidateQueries({ queryKey: queryKeys.mcpClients }),
@@ -84,8 +91,14 @@ export function Agents() {
                 {
                   header: "Agent",
                   cellClassName: "py-2",
-                  bar: "w-28",
-                  second: ["w-40 sm:hidden", "w-20 sm:hidden"],
+                  loading: (row) => (
+                    <>
+                      <TextSkeleton line="h-5" className="w-28" />
+                      {row < 30 && (approvals & (1 << row)) !== 0 && <TextSkeleton line="text-xs" className="w-36" />}
+                      <TextSkeleton line="text-xs sm:hidden" className="w-40" />
+                      <TextSkeleton line="text-xs sm:hidden" className="w-20" />
+                    </>
+                  ),
                   cell: (agent) => (
                     <>
                       <Name title={agentName(agent)} onOpen={() => setEditing(agent)} />

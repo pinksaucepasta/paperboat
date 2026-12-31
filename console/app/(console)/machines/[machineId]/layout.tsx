@@ -1,4 +1,3 @@
-import { Suspense } from "react"
 import { MachineShell, MachineSkeleton } from "@/components/machine-shell"
 import { MachineTabView } from "@/components/machine-tab-view"
 import { MachineCrumbSkeleton } from "@/components/machine-picker"
@@ -8,17 +7,18 @@ import { WithSession } from "@/components/with-session"
 import { ShellScope } from "@/lib/use-shell-state"
 import { queryKeys } from "@/lib/query-keys"
 import { readGeneration, readMachine } from "@/lib/server/prefetch"
+import { Part } from "@/components/part"
 
 export default function MachineLayout({ params, children }: LayoutProps<"/machines/[machineId]">) {
   return (
     <>
       {/* Outside the machine: in another workspace there is none to show until this has switched. */}
-      <Suspense>
+      <Part>
         <WorkspaceFromLink />
-      </Suspense>
-      <Suspense fallback={<MachineFallback />}>
+      </Part>
+      <Part fallback={<MachineFallback />}>
         <Machine params={params}>{children}</Machine>
-      </Suspense>
+      </Part>
     </>
   )
 }
