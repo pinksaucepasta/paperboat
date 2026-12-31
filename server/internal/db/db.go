@@ -109,7 +109,7 @@ func Open(cfg config.Database) (*DB, error) {
 	}
 	// A failed lookup keeps the configured sizes: a database that is down now must not keep the server from starting.
 	if usable, err := usableConnections(directConfig.ConnConfig); err != nil {
-		slog.Warn("database_connection_limit_unknown", "request_connections", poolConfig.MaxConns, "direct_connections", directConfig.MaxConns, "error", err)
+		slog.Warn("database connection limit unknown; the configured pool sizes stay", "request_connections", poolConfig.MaxConns, "direct_connections", directConfig.MaxConns, "error", err)
 	} else {
 		poolConfig.MaxConns, directConfig.MaxConns = fitPoolSizes(poolConfig.MaxConns, directConfig.MaxConns, usable)
 	}

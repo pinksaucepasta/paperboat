@@ -20,7 +20,7 @@ func TestAnUnknownConnectionLimitIsLogged(t *testing.T) {
 		t.Fatal(err)
 	}
 	defer database.Close()
-	if out := logged.String(); !strings.Contains(out, "database_connection_limit_unknown") || strings.Contains(out, "hidden") {
+	if out := logged.String(); !strings.Contains(out, "database connection limit unknown") || strings.Contains(out, "hidden") {
 		t.Fatalf("logged %q", out)
 	}
 }

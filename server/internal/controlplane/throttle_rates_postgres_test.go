@@ -49,7 +49,7 @@ func TestThrottleRatesFollowThePlanAndTheEdgesCarryingTheWorkspacePostgres(t *te
 		exec(`INSERT INTO usage_accounting_authorities(authority_id,edge_node_id,environment_id,route_id,route_revision,workspace_id,admitted_at,admission_expires_at,retain_until)
  VALUES($1,$2,$3,$4,1,$5,now()-interval '1 hour',now()+interval '1 minute',now()+interval '1 day')`, "tr_a_"+route+"_"+x, node, "env_"+x, route, workspace)
 	}
-	service := &EdgeService{store: store}
+	service := &EdgeService{store: store, clock: time.Now}
 	service.SetFairUse(config.Default().Billing.FairUse)
 	rates := func(workspace string) int64 {
 		t.Helper()
