@@ -6,6 +6,8 @@ import (
 	"time"
 
 	//paperboat:allow-source-policy tailscale-import owner=peer-networking reason=open-flow-liveness
+	"tailscale.com/tailcfg"
+	//paperboat:allow-source-policy tailscale-import owner=peer-networking reason=open-flow-liveness
 	"tailscale.com/types/key"
 )
 
@@ -16,10 +18,16 @@ import (
 // connection is heard every 3 s (its keepalive); the rest is for a relay connection made again.
 const SessionHeld = 4 * time.Second
 
-// peerFlows are this engine's open flows to one peer: how many, and when one last received something.
+// sessionHeldElsewhere is SessionHeld for an answer that came over another relay than the peer's home. Only the home relay knows
+// which process has a computer; another one may have a connection of the newer process alone. When the home is lost, this is
+// the time until the servers have noticed and both processes are on the next one.
+const sessionHeldElsewhere = 30 * time.Second
+
+// peerFlows are this engine's open flows to one peer: how many, when one last received something, and when the peer's home relay
+// last changed: its two processes do not get to the new one at the same moment.
 type peerFlows struct {
-	open  int
-	heard time.Time
+	open         int
+	heard, moved time.Time
 }
 
 // inUse reports whether an open flow to peer received something within SessionHeld: the process that has the peer's
@@ -30,7 +38,31 @@ func (s *Server) inUse(peer key.NodePublic) bool {
 	s.flowsMu.Lock()
 	defer s.flowsMu.Unlock()
 	flows := s.flows[peer]
-	return flows != nil && !flows.heard.IsZero() && min(time.Since(flows.heard), time.Since(s.relayConnected)) < SessionHeld
+	return flows != nil && !flows.heard.IsZero() && min(time.Since(flows.heard), time.Since(flows.moved), time.Since(s.relayConnected)) < SessionHeld
+}
+
+// fromElsewhere reports whether an answer over region says nothing about the process that has peer's session: a flow to peer is
+// open, and region is not the peer's home relay (sessionHeldElsewhere).
+func (s *Server) fromElsewhere(peer key.NodePublic, region tailcfg.DERPRegionID) bool {
+	s.lb.mu.Lock()
+	home := s.lb.contacts[peer].Home
+	s.lb.mu.Unlock()
+	if home == 0 || home == region {
+		return false
+	}
+	s.flowsMu.Lock()
+	defer s.flowsMu.Unlock()
+	flows := s.flows[peer]
+	return flows != nil && time.Since(flows.heard) < sessionHeldElsewhere
+}
+
+// homeMoved notes that peer has another home relay.
+func (s *Server) homeMoved(peer key.NodePublic) {
+	s.flowsMu.Lock()
+	defer s.flowsMu.Unlock()
+	if flows := s.flows[peer]; flows != nil {
+		flows.moved = time.Now()
+	}
 }
 
 // connected reports whether an open flow to peer has ever received something and the peer did not say it is leaving, however

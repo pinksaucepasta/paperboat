@@ -119,3 +119,35 @@ func TestAPartialRelayIsNeverHome(t *testing.T) {
 		}
 	}
 }
+
+// The two processes of an update lose their common home relay and each looks at its own copy of the list, whose order goes by
+// load: both land on the same relay, in the region they were in.
+func TestBothProcessesLandOnTheSameRelayWhenTheirHomeIsLost(t *testing.T) {
+	relay := func(id, region string) RegionalNode { return RegionalNode{NodeID: id, Region: region} }
+	listed := []RegionalNode{relay("home", "eu"), relay("one", "eu"), relay("two", "eu"), relay("three", "eu"), relay("far", "asia")}
+	landed := map[string]bool{}
+	for _, machine := range []string{"m1", "m2", "m3", "m4", "m5", "m6", "m7", "m8", "m9", "m10", "m11", "m12"} {
+		process := func(left ...RegionalNode) string {
+			a := &Authority{}
+			a.options.Self.EndpointID = machine
+			nodes := map[tailcfg.DERPRegionID]RegionalNode{}
+			for _, n := range listed {
+				nodes[regionalID(n.NodeID)] = n
+			}
+			a.setRelayNodesLocked(nodes)
+			a.relay.home = regionalID("home")
+			return a.homeFor(left, "")
+		}
+		old := process(listed[4], listed[1], listed[2], listed[3])
+		if next := process(listed[3], listed[2], listed[4], listed[1]); next != old || old == "far" {
+			t.Fatalf("%s: the old process went to %q, the new one to %q", machine, old, next)
+		}
+		landed[old] = true
+		if got := process(listed[4]); got != "far" {
+			t.Fatalf("with no relay left in the region: %q", got)
+		}
+	}
+	if len(landed) < 2 {
+		t.Fatalf("every machine of the lost relay went to %v", landed)
+	}
+}

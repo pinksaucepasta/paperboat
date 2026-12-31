@@ -92,6 +92,9 @@ func (s *Server) SetPeerContacts(contacts map[key.NodePublic]PeerContact) error 
 	changed := false
 	for k, c := range next {
 		if c.Home != 0 && c.Home != previous[k].Home {
+			if previous[k].Home != 0 {
+				s.homeMoved(k)
+			}
 			b.dropReplyRouteLocked(k) // a new home is newer than any route heard before it (magicsock updateFromNode); no home is no news
 		}
 		addr, allowed := b.allowedPeers[k]
@@ -382,6 +385,16 @@ func (b *locoBackend) dropReplyRouteLocked(peer key.NodePublic) {
 		route.timer.Stop()
 	}
 	delete(b.replyRoutes, peer)
+}
+
+// leaveReplyRoute returns peer to its home at once.
+func (b *locoBackend) leaveReplyRoute(peer key.NodePublic) {
+	b.mu.Lock()
+	defer b.mu.Unlock()
+	b.dropReplyRouteLocked(peer)
+	if !b.closed && b.syncClientRegionLocked(peer) {
+		b.updateServerMapLocked()
+	}
 }
 
 // expireReplyRoute returns peer to its home when route, its reply route when the timer was set, ran out unrenewed.

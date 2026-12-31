@@ -9,6 +9,8 @@ import (
 	"time"
 
 	//paperboat:allow-source-policy tailscale-import owner=peer-networking reason=upstream-engine-behavior
+	"tailscale.com/tailcfg"
+	//paperboat:allow-source-policy tailscale-import owner=peer-networking reason=upstream-engine-behavior
 	"tailscale.com/tstest/integration"
 	//paperboat:allow-source-policy tailscale-import owner=peer-networking reason=upstream-engine-behavior
 	"tailscale.com/types/key"
@@ -223,5 +225,57 @@ func TestAnOpenFlowIsWaitedForAfterTheRelayConnectionIsMadeAnew(t *testing.T) {
 	s.flows[peer].heard, s.relayConnected = silent, silent
 	if s.inUse(peer) {
 		t.Fatal("the flow holds the session for good")
+	}
+}
+
+// Another relay than the machine's home may have a connection of the newer worker alone, so its answer there says nothing about
+// the older one, which an open flow last heard some seconds ago: it does not take the session, and the home is asked again. The
+// same answer over the home counts, and over any relay once the flow has been silent for long.
+func TestAnAnswerOverAnotherRelayThanTheHomeDoesNotTakeAnOpenFlow(t *testing.T) {
+	const home, other = tailcfg.DERPRegionID(1), tailcfg.DERPRegionID(2)
+	region := integration.RunDERPAndSTUN(t, logger.Discard, "127.0.0.1").Regions[1]
+	peer, old, next := key.NewNode().Public(), [meowNonceLen]byte{1}, [meowNonceLen]byte{2}
+	for _, step := range []struct {
+		name  string
+		over  tailcfg.DERPRegionID
+		heard time.Duration
+		moves bool
+	}{
+		{"another relay", other, 2 * SessionHeld, false},
+		{"the home", home, 2 * SessionHeld, true},
+		{"another relay, long silent", other, 2 * sessionHeldElsewhere, true},
+	} {
+		s := &Server{Key: key.NewNode(), LocalAddr: netip.MustParseAddr("fd7a:115c:a1e0::7c"), AllowedPeers: map[key.NodePublic]netip.Addr{peer: netip.MustParseAddr("fd7a:115c:a1e0::7d")}}
+		if err := s.SetRelayRegions([]*tailcfg.DERPRegion{region, relayRegionCopy(region, other)}); err != nil {
+			t.Fatal(err)
+		}
+		if err := s.Start(); err != nil {
+			t.Fatal(err)
+		}
+		t.Cleanup(func() { _ = s.Close() })
+		if err := s.SetPeerContacts(map[key.NodePublic]PeerContact{peer: {Disco: key.NewDisco().Public(), Home: home}}); err != nil {
+			t.Fatal(err)
+		}
+		s.recordPeerStart(peer, old)
+		s.flowsMu.Lock()
+		s.flows = map[key.NodePublic]*peerFlows{peer: {open: 1, heard: time.Now().Add(-step.heard)}}
+		s.flowsMu.Unlock()
+		if err := s.lb.setPeerRelayRegion(peer, other); err != nil {
+			t.Fatal(err)
+		}
+		w := &meowWait{ready: make(chan struct{}), nonce: [meowNonceLen]byte{9}}
+		s.peerReadyMu.Lock()
+		s.peerReady = map[key.NodePublic]*meowWait{peer: w}
+		s.peerReadyMu.Unlock()
+		s.meowed(peer, step.over, w.nonce, next)
+		s.peerReadyMu.Lock()
+		moved, answered := s.peerStarts[peer] == next, w.claimed
+		s.peerReadyMu.Unlock()
+		if moved != step.moves || answered != step.moves {
+			t.Errorf("%s: the session moved %v, the question is answered %v, want %v", step.name, moved, answered, step.moves)
+		}
+		if !step.moves && s.lb.peerDERPRegion(peer) != home {
+			t.Errorf("%s: the machine is not asked at its home again", step.name)
+		}
 	}
 }

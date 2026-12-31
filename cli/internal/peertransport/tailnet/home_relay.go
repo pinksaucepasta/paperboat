@@ -1,6 +1,8 @@
 package tailnet
 
 import (
+	"bytes"
+	"crypto/sha256"
 	"fmt"
 	"maps"
 	"slices"
@@ -111,17 +113,21 @@ func relayScores(probed []string, rtts map[string]time.Duration) string {
 // homeFor is the relay to publish first (the home) among nodes: this machine's preferred relay while its probes are
 // fresh and it is listed, otherwise fallback (the per-pair selection), or the first one that carries every connection when that does not.
 // A listener has no pair to select for (no fallback): it stays on its home while that is listed. The list's order goes by load, so its
-// first relay changes by itself, and during an update the two pb processes of a machine would be homed on different relays.
+// first relay changes by itself, and during an update the two pb processes of a machine would be homed on different relays. For the
+// same reason a home that is gone is followed by one of its region that depends on nothing but this machine and the list's relays.
 func (a *Authority) homeFor(nodes []RegionalNode, fallback string) string {
 	if a == nil {
 		return fallback
 	}
 	a.relay.mu.Lock()
+	lost := a.relay.listed[a.relay.home]
 	home, preferred, at := a.relay.home, a.relay.probes.preferred, a.relay.probes.at
 	a.relay.mu.Unlock()
 	if fallback == "" {
 		if i := slices.IndexFunc(nodes, func(n RegionalNode) bool { return regionalID(n.NodeID) == home }); i >= 0 {
 			fallback = nodes[i].NodeID
+		} else if lost.NodeID != "" {
+			fallback = a.nextHome(nodes, lost.Region)
 		}
 	}
 	if slices.ContainsFunc(nodes, func(n RegionalNode) bool { return n.Partial && (n.NodeID == fallback || fallback == "") }) {
@@ -138,6 +144,23 @@ func (a *Authority) homeFor(nodes []RegionalNode, fallback string) string {
 		}
 	}
 	return fallback
+}
+
+// nextHome is the relay of region that comes first for this machine (rendezvous hashing: every machine has its own order, so
+// those of a lost relay spread over the others), of any region when it has none left; empty without one that carries everything.
+func (a *Authority) nextHome(nodes []RegionalNode, region string) string {
+	usable := slices.DeleteFunc(slices.Clone(nodes), func(n RegionalNode) bool { return n.Partial })
+	if slices.ContainsFunc(usable, func(n RegionalNode) bool { return n.Region == region }) {
+		usable = slices.DeleteFunc(usable, func(n RegionalNode) bool { return n.Region != region })
+	}
+	next, first := "", [sha256.Size]byte{}
+	for _, n := range usable {
+		rank := sha256.Sum256([]byte(a.options.Self.EndpointID + "\x00" + n.NodeID))
+		if next == "" || bytes.Compare(rank[:], first[:]) < 0 {
+			next, first = n.NodeID, rank
+		}
+	}
+	return next
 }
 
 // preferredRegion is the region of this machine's fresh preferred relay, or empty.

@@ -433,11 +433,19 @@ func (s *Server) prepareAuthorizedPeer(ctx context.Context, peer key.NodePublic,
 // on, as magicsock learns a peer's derpRoute from where it was heard (derp.go addDerpPeerRoute). A duplicate, a late
 // answer to an earlier handshake, or a second answer from a peer still on two relays does nothing. The region is
 // recorded before the dial is released, so its first packets take it. An answer from another process while the one that has
-// the session lives (strangerLocked) only releases the dial, which goes on with that session.
+// the session lives (strangerLocked) only releases the dial, which goes on with that session; over another relay than the peer's
+// home it does nothing, and the peer is asked at its home again (fromElsewhere).
 func (s *Server) meowed(src key.NodePublic, regionID tailcfg.DERPRegionID, nonce, start [meowNonceLen]byte) {
 	// The waiter is claimed under peerReadyMu and the region set without it: setPeerRelayRegion takes policyMu, which
 	// SetPeerContacts and InvalidateAuthorizedPeer hold while they take peerReadyMu (ABBA, review of b6eb2018c).
+	elsewhere := s.fromElsewhere(src, regionID)
 	s.peerReadyMu.Lock()
+	if prev, known := s.peerStarts[src]; elsewhere && known && prev != start && !s.inUse(src) {
+		s.peerReadyMu.Unlock()
+		diagnosticlog.TryInfo("native underlay session", "stage", "other_process_elsewhere")
+		s.lb.leaveReplyRoute(src)
+		return
+	}
 	w := s.peerReady[src]
 	if w != nil && w.probe != ([meowNonceLen]byte{}) && nonce == w.probe {
 		w.probe = [meowNonceLen]byte{}
