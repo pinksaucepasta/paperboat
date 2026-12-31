@@ -91,6 +91,7 @@ internal class TerminalView(
   }
   private val frameHold = FrameHold()
   private val heldRender = Runnable { render() }
+  private val sizeCheck = Runnable { model.settleSize() }
 
   // The keyboard covers the lower part of this view, which keeps its size: resizing a platform view on every frame
   // lags behind the keyboard, so the prompt hid under it and jumped at the end. While the keyboard moves, the canvas
@@ -143,6 +144,7 @@ internal class TerminalView(
     model.detach(this)
     removeCallbacks(renderRunnable)
     removeCallbacks(heldRender)
+    removeCallbacks(sizeCheck)
     removeCallbacks(settled)
     super.onDetachedFromWindow()
   }
@@ -231,6 +233,8 @@ internal class TerminalView(
     }
     val frame = model.snapshot()?.let(TerminalFrame::decode) ?: return
     val hosted = model.hosted()
+    removeCallbacks(sizeCheck)
+    model.sizeDoubt().let { if (it > 0) postDelayed(sizeCheck, it) }
     canvas.hosted = hosted
     hostedHint.visibility = if (hosted) View.VISIBLE else View.GONE
     canvas.setFrame(frame)

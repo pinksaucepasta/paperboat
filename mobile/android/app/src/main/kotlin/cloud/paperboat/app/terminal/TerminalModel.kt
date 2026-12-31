@@ -191,6 +191,17 @@ class TerminalModel internal constructor(val handle: String) {
   /** Another window sets the PTY size: the screen is drawn at the host's grid, with a hint to take the size back. */
   internal fun hosted(): Boolean = synchronized(lock) { grid.hosted }
 
+  /** Milliseconds until [settleSize] is worth a call, 0 for never (see [TerminalGrid.doubt]). */
+  internal fun sizeDoubt(): Long = synchronized(lock) { if (session == 0L) 0 else grid.doubt() }
+
+  internal fun settleSize() {
+    val responses = synchronized(lock) {
+      if (session == 0L || !grid.settle()) return
+      GhosttyBridge.nativeResize(session, grid.cols, grid.rows, cellWidth, cellHeight)
+    }
+    changed(responses)
+  }
+
   /** Asks the host to size the PTY to this view again; its size request comes back through [feed]. */
   internal fun fit() {
     sink?.fit()
@@ -338,6 +349,7 @@ class TerminalModel internal constructor(val handle: String) {
 
   /** Output in order with the host's size requests: the grid follows each one (see HostSize.kt). */
   private fun feedLocked(data: ByteArray): ByteArray? {
+    grid.heard()
     var replies: ByteArray? = null
     for (piece in hostSizes.scan(data)) {
       val reply = when (piece) {
