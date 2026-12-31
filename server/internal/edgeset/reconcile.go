@@ -62,12 +62,10 @@ var retainedRegionsSQL = `SELECT DISTINCT ` + scopeRegion + ` FROM control_tunne
 WHERE ` + retainsRegion("$1", "$4") + `
 AND paperboat.node_workspace_edge_candidate(n.id,$2,$3)`
 
-// ReconcileScope makes the workspace's stored pair of regions current: a pair keeps its regions while one of
-// their nodes stays eligible and recently seen, a gone region is replaced, and a change of mode (managed pool
-// versus the workspace's own servers) starts over. It returns whether the stored pair changed. rtt is the
-// latency ranking from ReadLatency, read before the transaction: its SIREAD locks over every machine's
-// samples would otherwise exhaust Postgres's predicate-lock memory and fail writes to those machines
-// (a revoke). The ranking is advisory, so a stale or empty one only changes which edges fill free places.
+// ReconcileScope makes the workspace's stored pair of regions current: a region stays while one of its nodes is eligible
+// and recently seen, a gone one is replaced, and a change of mode (managed pool or own servers) starts over. It reports
+// whether the pair changed. rtt comes from ReadLatency, read before the transaction: its SIREAD locks over every
+// machine's samples would exhaust Postgres's predicate-lock memory. A stale or empty ranking is fine.
 func ReconcileScope(ctx context.Context, tx *db.Tx, scope Scope, rtt map[string]int, now time.Time) (bool, error) {
 	return reconcileScope(ctx, tx, scope, rtt, now, "", false)
 }
@@ -271,17 +269,15 @@ func equal(a, b []string) bool {
 }
 
 // scopesSQL lists, after ($1,$2), the workspaces whose stored pair ReconcileScope would change: no pair yet or a mode
-// that moved (and an edge that can serve it exists: with none, ReconcileScope keeps whatever it had), a region with no
-// node retained (silent past $6, or all drained past their deadline: retainsRegion), more regions than Size, or a free place with a usable edge in another region to fill it.
-// Every other workspace keeps its pair (choose keeps retained regions), so it costs nothing: walking every workspace
-// each second was ~7 queries per workspace and grew with accounts, not machines.
+// that moved (with an edge that can serve it), a region with no node retained (silent past $6, or all drained past
+// their deadline), more regions than Size, or a free place another region's usable edge can fill. Every other
+// workspace costs nothing, so the pass grows with the changes, not with accounts.
 //
-// A pair nobody chose is ranked again (Rebalance, nearestFirst) once its machines measured another region than its first after the
-// assignment; machines repeat samples every machinelatency.Refresh, so a quiet workspace costs one cheap pass. The quick form does that only
-// for a pair of the last 10 minutes: a new workspace's first pair was chosen before anything was measured.
+// A pair nobody chose is ranked again (Rebalance, nearestFirst) once its machines measured another region than its
+// first after the assignment; the quick form does that only for a pair of the last 10 minutes.
 //
-// full adds the per-workspace eligibility of nodes (node_workspace_edge_candidate, ~1 ms per call and node): a region that stopped being
-// eligible without going silent is found by the next full pass. Mode is read from the pool policy row, not through workspace_edge_mode.
+// full adds the per-workspace eligibility of nodes (node_workspace_edge_candidate, ~1 ms per call and node): a region
+// that stops being eligible without going silent is found by the next full pass.
 func scopesSQL(full bool) string {
 	// node is the test that one of the workspace's nodes meets test. This is the one place where the two kinds of workspace differ, because
 	// their nodes never mix: its own are the ones in its pool, each in the region the workspace has it in.
@@ -333,7 +329,7 @@ const SweepEvery = 15 * time.Second
 const FullSweepEvery = 20
 
 // Sweep reconciles the workspaces whose set would change: with full false only by the quick test (SweepEvery), with
-// full true by every test (the worker's every FullSweepEvery-th run, and ReconcileAll).
+// full true by every test (the worker's every FullSweepEvery-th run).
 func Sweep(ctx context.Context, database *db.DB, now time.Time, full bool) (int, error) {
 	const page = 100
 	query := quickScopesSQL

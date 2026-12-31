@@ -13,6 +13,7 @@ import (
 
 	"github.com/pinksaucepasta/paperboat/cli/internal/hostruntime/auth"
 	"github.com/pinksaucepasta/paperboat/cli/internal/hostruntime/protocol"
+	"github.com/pinksaucepasta/paperboat/cli/internal/inbox"
 	"github.com/pinksaucepasta/paperboat/shared/machinechannel"
 	"github.com/pinksaucepasta/paperboat/shared/recording"
 	"github.com/pinksaucepasta/paperboat/shared/terminaldetails"
@@ -151,6 +152,7 @@ func (a *CredentialAuthorizer) Authorize(ctx context.Context, frame protocol.Fra
 		TransferDirection:   claims.TransferDirection,
 		UserID:              claims.UserID,
 		AccountID:           accountID,
+		Sender:              inbox.Sender{Name: claims.Name, Machine: claims.SourceMachineName},
 		ClientID:            clientID,
 		SessionID:           claims.SessionID,
 		TerminalRole:        role,

@@ -229,7 +229,7 @@ jobs:
           fi
 
   # ---- The release chain. Event-driven; no GitHub job waits for a deploy or connects to our hosts. ----
-  # `deploy/release.py <version>` on oracle runs it end to end (deploy/README.md "Release deploy"):
+  # `deploy/release.py <version>` runs it end to end (deploy/README.md "Release deploy"):
   # 1. It waits for main's CI to be green, then tags and pushes the tag. The tag run, in parallel: the five platform builds and the Android APK (candidates kept for
   #    30 days), the server/relay/edge images (ghcr), the commit's CI verdict (ci-gate: read, not re-run), the release
   #    rehearsal and the skew check (both on CircleCI, recorded as commit statuses, not repeated when already green), and
@@ -440,7 +440,7 @@ jobs:
   # Server and fleet first, then client: the pb CLI is not published before every component that understands it runs
   # this release. Only the publish run (dispatch) has this job. It reads public version endpoints only
   # (tools/check_fleet_deployed.py, repository variable PAPERBOAT_FLEET): the server, each region's edge and relay, and
-  # the console must report the tag's commit. If oracle's deploy has not finished, it goes red after a few minutes;
+  # the console must report the tag's commit. If the deploy has not finished, it goes red after a few minutes;
   # dispatch the publish run again once deploy/release.py has exited 0.
   # The next channel's publish run (channel=next) comes before the rollout and skips this gate: it signs only next/…
   # targets (paperboat-tuf publish -channel next) and never marks the release Latest.

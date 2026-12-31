@@ -1,6 +1,7 @@
 "use client"
 
 import { useCount } from "@/lib/last-count"
+import { Email } from "@/components/email"
 import { TextSkeleton } from "@/components/skeletons"
 import { usePageParam } from "@/lib/use-page-param"
 import { signInSessionRow } from "@/lib/session-rows"
@@ -134,11 +135,7 @@ export function SignInMethodsSection() {
                 </WithDot>
               }
               description={
-                connected.get(id)?.email && (
-                  <span className="block truncate" title={connected.get(id)!.email!}>
-                    {connected.get(id)!.email}
-                  </span>
-                )
+                connected.get(id)?.email && <Email value={connected.get(id)!.email!} className="block truncate" />
               }
             >
               {connected.has(id) ? (

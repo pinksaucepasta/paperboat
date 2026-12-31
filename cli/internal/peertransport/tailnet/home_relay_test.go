@@ -108,6 +108,11 @@ func TestAPartialRelayIsNeverHome(t *testing.T) {
 		t.Fatalf("home relay %q", got)
 	}
 	nodes := []RegionalNode{{NodeID: "team", Partial: true}, {NodeID: "all"}}
+	listener := &Authority{}
+	listener.relay.home = regionalID("team")
+	if got := listener.homeFor(nodes, ""); got != "all" {
+		t.Fatalf("home relay %q of a listener whose home became partial", got)
+	}
 	for _, fallback := range []string{"", "team", "all"} { // before the first probes
 		if got := (&Authority{}).homeFor(nodes, fallback); got != "all" {
 			t.Fatalf("home relay %q with the fallback %q", got, fallback)

@@ -34,7 +34,7 @@ pb service publish <machine> <port|ip|host|subnet> [flags]
 
 ```
   pb service publish homelab 3000 --name app
-  pb service publish homelab 8000 --name coolify --on nas
+  pb service publish homelab 8000 --name lanapp --on nas
   pb service publish homelab 192.168.1.20 --name nas --ports 22,80,443
   pb service publish homelab 192.168.1.20 --name nas --scope machine
   pb service publish homelab 192.168.1.0/24

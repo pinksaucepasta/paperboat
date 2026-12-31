@@ -113,7 +113,7 @@ func TestNftApplySucceedsWhenTheReadBackFails(t *testing.T) {
 }
 
 // An idle machine's check starts no nft while the kernel's change counter stands still, and compares the table again as
-// soon as it moves: another program's flush is found at the next check, as before.
+// soon as it moves: another program's flush is found at the next check.
 func TestNftProtectionIntactStartsNftOnlyAfterAChange(t *testing.T) {
 	table, log := fakeNft(t)
 	generation := uint32(7)

@@ -46,7 +46,7 @@ func sealForTest(t *testing.T, files []wire.File) []byte {
 	return aead.Seal(append(make([]byte, 32), nonce...), nonce, plain, nil)
 }
 
-// L12: a stored (team bucket) request never puts a file name, size or hash where the server stores, logs or returns
+// A stored (team bucket) request never puts a file name, size or hash where the server stores, logs or returns
 // it. The sender seals the list; the server keeps the sealed bytes, the count and the total only.
 func TestPostgresStoredRequestHoldsNoPlaintextFileMetadata(t *testing.T) {
 	f := newStoredFixture(t)

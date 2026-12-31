@@ -368,9 +368,13 @@ class ChannelCore implements Core {
       asText((await _call('console.url'))['url']) ?? '';
 
   @override
-  Future<Set<String>> serverFeatures() async {
-    final names = (await _call('server.features'))['features'];
-    return {if (names is List) ...names.whereType<String>()};
+  Future<({Set<String> names, String notice})> serverFeatures() async {
+    final answer = await _call('server.features');
+    final names = answer['features'];
+    return (
+      names: {if (names is List) ...names.whereType<String>()},
+      notice: asText(answer['notice']) ?? '',
+    );
   }
 
   @override
@@ -663,6 +667,14 @@ class ChannelCore implements Core {
   @override
   Future<void> setTerminalTheme(String id) =>
       _call('terminal.setTheme', {'id': id});
+
+  @override
+  Future<bool> hideEmail() async =>
+      (await _call('account.hideEmail'))['on'] == true;
+
+  @override
+  Future<void> setHideEmail(bool on) =>
+      _call('account.setHideEmail', {'on': on});
 
   TransferMode _mode(Json j) => TransferMode.values.firstWhere(
     (m) => m.name == j['mode'],

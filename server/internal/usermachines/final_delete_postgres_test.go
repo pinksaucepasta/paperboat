@@ -253,10 +253,9 @@ func TestFinalDeleteSkipsMachineThatCannotBeDeleted(t *testing.T) {
 	}
 }
 
-// TestFinalDeleteUnderConcurrentMachineTraffic is the 11-16 prod storm: 34 removed machines were final-deleted in one
-// serializable transaction while the owner's other machines heartbeat and the machine list is read. The batch became a
-// pivot, PostgreSQL doomed it, and every later machine's statements failed in it (1,993 on InsertAuditEvent) before the
-// batch replayed. Each machine now commits alone, so the tick deletes all of them and retries stay few.
+// TestFinalDeleteUnderConcurrentMachineTraffic final-deletes 34 removed machines while the owner's other machines
+// heartbeat and the machine list is read. In one serializable batch PostgreSQL would doom the transaction and fail
+// every later machine's statements, so each machine commits alone: the tick deletes all of them and retries stay few.
 func TestFinalDeleteUnderConcurrentMachineTraffic(t *testing.T) {
 	store, traffic := testStore(t), testStore(t)
 	ctx := context.Background()
@@ -316,9 +315,9 @@ func TestFinalDeleteUnderConcurrentMachineTraffic(t *testing.T) {
 	}
 }
 
-// TestFinalDeleteTwoWorkersDrain is two replicas ticking at once over 66 removed machines (the 11-16 .32 rollout): the
-// shared batch transaction exceeded max_pred_locks_per_transaction (53200) and failed with 40001 on every tick. Per-row
-// SKIP LOCKED transactions let both workers drain the set with no errors and exactly one final_deleted event each.
+// TestFinalDeleteTwoWorkersDrain is two replicas ticking at once over 66 removed machines. A shared batch transaction
+// would exceed max_pred_locks_per_transaction (53200) and fail with 40001; per-row SKIP LOCKED transactions let both
+// workers drain the set with no errors and exactly one final_deleted event each.
 func TestFinalDeleteTwoWorkersDrain(t *testing.T) {
 	ctx := context.Background()
 	owner := "final_workers_" + fmt.Sprint(time.Now().UnixNano())

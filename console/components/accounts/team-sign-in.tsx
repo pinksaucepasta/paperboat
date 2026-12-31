@@ -17,6 +17,7 @@ import {
   type Entrance,
 } from "@/lib/team-sign-in"
 import { setWorkspace } from "@/lib/workspace"
+import { Email } from "@/components/email"
 import { AccountFirst } from "@/components/accounts/account-first"
 import { AccountCard } from "@/components/accounts/parts"
 import { Button } from "@/components/button"
@@ -143,9 +144,7 @@ function Account({ email, page }: { email?: string; page: string }) {
   if (!email) return null
   return (
     <div className="flex min-h-8 items-center justify-between gap-3 text-sm">
-      <span className="truncate" title={email}>
-        {email}
-      </span>
+      <Email value={email} revealable className="truncate" />
       <Button
         variant="outline"
         nativeButton={false}

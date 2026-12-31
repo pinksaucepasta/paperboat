@@ -220,7 +220,7 @@ func requestShellEnvironment(ctx context.Context, endpoint, token, path string, 
 	case "names_listing_disabled":
 		return envHookResult{disabled: true}
 	case "environment_pending":
-		return envHookResult{reason: "ENV needs Paperboat online, or run `pb env unlock` (delivery to this machine is pending)"}
+		return envHookResult{reason: "this machine has not been given its ENV yet; unlock your variables in the console or with `pb env unlock`, or check `pb status`"}
 	case envinject.LaunchNoticeOffline:
 		return envHookResult{reason: "Paperboat is unreachable and ENV needs it online; try again when this machine is online"}
 	case "environment_undeliverable":

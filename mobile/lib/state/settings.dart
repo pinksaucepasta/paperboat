@@ -74,6 +74,10 @@ class Settings extends ChangeNotifier {
       'off' => false,
       _ => null,
     };
+    s._emailShown = {
+      for (final id in (await store.read('emailShown') ?? '').split(','))
+        if (id.isNotEmpty) id,
+    };
     s._filesSeen = DateTime.tryParse(await store.read('filesSeen') ?? '');
     return s;
   }
@@ -85,6 +89,7 @@ class Settings extends ChangeNotifier {
   bool _haptics = true;
   bool _vpnExplained = false;
   bool? _errorReports;
+  Set<String> _emailShown = {};
   DateTime? _filesSeen;
   ThemeMode get themeMode => _themeMode;
   double get fontSize => _fontSize;
@@ -100,6 +105,14 @@ class Settings extends ChangeNotifier {
   /// The one switch for both the app and its core: the app's reporting reads it, and [AppModels] hands every change
   /// to the core.
   bool get errorReports => _errorReports ?? true;
+
+  /// Whether the account [accountId] hides its email, as last read. One not read yet counts as hiding it, so no
+  /// address shows before the server answers.
+  bool hideEmail(String accountId) => !_emailShown.contains(accountId);
+
+  /// [email] of the account [accountId] as the app shows it.
+  String shownEmail(String accountId, String email) =>
+      hideEmail(accountId) && email.isNotEmpty ? 'Hidden email' : email;
 
   /// When the newest file the person has seen in the Inbox arrived; null before the first.
   DateTime? get filesSeen => _filesSeen;
@@ -122,6 +135,13 @@ class Settings extends ChangeNotifier {
   void setErrorReports(bool on) {
     if (on == _errorReports) return;
     _set('errorReports', on ? 'on' : 'off', () => _errorReports = on);
+  }
+
+  void setHideEmail(String accountId, bool on) {
+    if (accountId.isEmpty || on == hideEmail(accountId)) return;
+    final next = {..._emailShown};
+    on ? next.remove(accountId) : next.add(accountId);
+    _set('emailShown', next.join(','), () => _emailShown = next);
   }
 
   void markVpnExplained() =>

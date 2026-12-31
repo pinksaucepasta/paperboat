@@ -18,7 +18,7 @@ import (
 	"github.com/pinksaucepasta/paperboat/edge/internal/edgehttp"
 )
 
-// a test VM feat9: at pb update the old worker's carrier closed while the edge still routed to it, and 21 GETs failed. The handover is make-before-break: the old
+// The handover is make-before-break: the old
 // worker sends a goaway and keeps serving, the server names the new worker's carrier, the edge
 // keeps the old one serving until the new one attaches, then the old one closes. A GET every
 // 50 ms through all of it never fails.

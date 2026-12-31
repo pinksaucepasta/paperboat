@@ -31,6 +31,38 @@ void main() {
     expect(find.text('ada@example.test'), findsOneWidget);
   });
 
+  testWidgets('hiding the email is kept on the account and hides it here', (
+    tester,
+  ) async {
+    final core = FakeCore();
+    await pumpApp(tester, core);
+    await openSettings(tester);
+    await reveal(tester, find.text('Hide my email'));
+    await tester.tap(find.text('Hide my email'));
+    await settle(tester);
+    expect(core.calls, contains('account.setHideEmail true'));
+    await tester.scrollUntilVisible(find.text('Hidden email'), -200);
+    expect(find.text('ada@example.test'), findsNothing);
+
+    // Changed in the console: the app reads it again.
+    core
+      ..emailHidden = false
+      ..emit(const DataChangedEvent({'preferences'}));
+    await settle(tester);
+    expect(find.text('ada@example.test'), findsOneWidget);
+  });
+
+  testWidgets('a failed read of Hide my email shows no address', (
+    tester,
+  ) async {
+    final core = FakeCore()
+      ..hideEmailError = failure('unavailable', 'Offline.');
+    await pumpApp(tester, core);
+    await openSettings(tester);
+    expect(find.text('Hidden email'), findsOneWidget);
+    expect(find.text('ada@example.test'), findsNothing);
+  });
+
   testWidgets('the theme follows the system and can be set', (tester) async {
     final models = await pumpApp(tester, FakeCore());
     expect(scaffoldColor(tester), brandScheme(Brightness.light).surface);

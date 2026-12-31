@@ -96,6 +96,7 @@ const me = {
   status: "active",
   role: "user",
   workos_subject: "sub_1",
+  hide_email: false,
 }
 const cap = { configured: true, observed: true }
 /** Real names and IDs are long: one machine of the rows has them, so a line that wraps shows in the checks. */
@@ -762,7 +763,7 @@ const syncs = [
     managed_path_count: 14,
     source: "tag_rule",
     last: 3 * hour,
-    conflicts: [{ path: ".config/nvim/init.lua", bytes: 2210, reason: "both_changed" }],
+    conflicts: [{ path: ".config/nvim/init.lua", bytes: 2210, reason: "merge_conflict" }],
   },
   {
     machine_id: longMachine,
@@ -1770,7 +1771,7 @@ function answer(path, url, scenario, wrote, workspace = "personal", teamEmpty = 
       found && {
         ...found,
         ...(many && { alias: longName(found.alias, 1) }),
-        shared: state.shares.some((s) => s.machine === m[1] && !s.pending),
+        in_team: state.shares.some((s) => s.machine === m[1] && !s.pending),
       }
     )
   }
@@ -1880,7 +1881,8 @@ function answer(path, url, scenario, wrote, workspace = "personal", teamEmpty = 
       routeDomains.filter((row) => row.tunnel_id === m[1]),
       url,
     )
-  if (/^machines\/[^/]+\/network-latency$/.test(path)) return { items: many ? latencies : [] }
+  if (/^machines\/[^/]+\/network-latency$/.test(path))
+    return many ? { items: latencies } : { items: [], relays_missing: "pending" }
   if ((m = path.match(/^tunnels\/([^/]+)\/status$/)))
     return named("TunnelHealth", {
       overall_code: m[1] === "tunnel_t3" ? "origin_unreachable" : "ready",
@@ -2361,6 +2363,15 @@ export const server = createServer((request, response) => {
           }),
         )
     }
+    // pb-seats=<JSON>: laid over Acme's billing.
+    const seats = request.headers.cookie?.match(/pb-seats=([^;]+)/)?.[1]
+    if (seats && path === "billing/workspaces/teams/acme")
+      return send(
+        200,
+        complete(schemaOf(path), {
+          data: { ...answer(path, url, scenario, wrote), ...JSON.parse(decodeURIComponent(seats)) },
+        }),
+      )
     if (scenario === "slow" && !essential.test(path)) return
     if (scenario === "failing" && !essential.test(path))
       return send(503, {

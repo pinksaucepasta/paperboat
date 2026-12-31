@@ -432,7 +432,7 @@ func requestIDFromContext(ctx context.Context) string {
 func newRequestID() string { return "request_" + uuid.NewString() }
 
 // markResendable gives proof verification the request's Idempotency-Key: a repeated proof nonce is
-// accepted only with the same key it was first used with (F21-13).
+// accepted only with the same key it was first used with.
 func markResendable(next http.Handler) http.Handler {
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		if key := r.Header.Get("Idempotency-Key"); key != "" {
@@ -541,8 +541,8 @@ func providerSignOut(r *http.Request) bool {
 	return r.Method == http.MethodPost && strings.HasPrefix(r.URL.Path, "/v1/auth/") && strings.HasSuffix(r.URL.Path, "/sign-out")
 }
 
-// signInLimit limits sign-in requests per client network in memory, before any database work
-// (PLAN F21-14 #15), and failed secret exchanges the same way.
+// signInLimit limits sign-in requests per client network in memory, before any database work,
+// and failed secret exchanges the same way.
 func signInLimit(limiter *ratelimit.Limiter, next http.Handler) http.Handler {
 	return signInLimitWith(limiter, newRenewalRefusals(nil, nil), next)
 }

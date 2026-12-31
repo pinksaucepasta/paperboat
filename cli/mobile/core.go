@@ -4,9 +4,7 @@
 //
 // The device is a signed-in cli identity: it signs in with the device-code flow without becoming a machine, opens
 // terminals and private connections to machines over the peer network, and sends files. The layer contract with the
-// Kotlin side is in mobile/CONTRACT.md. Prior art for the binding shape: tailscale-android's
-// libtailscale (~/ref/tailscale-android/libtailscale/interfaces.go:88-123: a narrow Go<->Kotlin interface, the OS objects
-// stay on the Kotlin side).
+// Kotlin side is in mobile/CONTRACT.md.
 package mobile
 
 import (
@@ -99,7 +97,7 @@ type Core struct {
 	dns         []string                        // the underlying network's DNS servers, for forwarding
 	// privateDNS is the hostname Android's Private DNS is set to on the underlying network (strict mode), or "": Android
 	// then sends every query to it over TLS and none to the VPN, so machine names cannot resolve (AOSP
-	// DnsManager.java 384-390; tailscale/tailscale#915). The VPN state says so, on or off.
+	// DnsManager.java). The VPN state says so, on or off.
 	privateDNS string
 	exitState  string // the exit node's state last told to the app (exit.go)
 	// network and networkInterface are the device's default network last reported (Android Network.getNetworkHandle,
@@ -120,6 +118,9 @@ type Core struct {
 	signingOut bool
 	// updateRequired: the server refused this app version; the app says so until it is updated.
 	updateRequired bool
+	// olderNotice is what olderServer found at olderAsked.
+	olderNotice string
+	olderAsked  time.Time
 	// device is what the app runs on (SetDevice), reported to the server with each session opened.
 	device atomic.Pointer[api.AppDevice]
 	push   atomic.Pointer[api.AppDevice] // the last push address being reported (wake.go)
@@ -273,6 +274,8 @@ func (c *Core) methods() map[string]handler {
 		"terminal.end":           c.terminalEnd,
 		"terminal.theme":         c.terminalTheme,
 		"terminal.setTheme":      c.terminalSetTheme,
+		"account.hideEmail":      c.accountHideEmail,
+		"account.setHideEmail":   c.accountSetHideEmail,
 		"phones.list":            c.phonesList, // files_phones.go
 		"files.cancel":           c.transferCancel,
 		"files.retry":            c.transferRetry,
@@ -455,8 +458,7 @@ func (c *Core) reportingEvent(a arguments) (any, error) {
 func (c *Core) ReportsAllowed() bool { return reportsAllowed.Load() }
 
 // reportCrash sends the crash the previous run left in path, then has the runtime write the next one there
-// (debug.SetCrashOutput covers a panic in any goroutine, and fatal runtime errors). Tailscale only logs the panicking
-// call's stack before re-panicking (libtailscale/backend.go:70), which reaches nobody once the process is gone.
+// (debug.SetCrashOutput covers a panic in any goroutine, and fatal runtime errors).
 func reportCrash(reporter *errorreport.Reporter, path string) {
 	if f, err := os.Open(path); err == nil {
 		out, _ := io.ReadAll(io.LimitReader(f, maxCrashOutput))
@@ -554,7 +556,7 @@ func (c *Core) report(area string, err error) (reference string, sent bool) {
 }
 
 // observe acts on what a failed call says about the whole app: the server no longer accepts this app version (said
-// once, as Mullvad's unsupported-version notice: VersionNotificationUseCase.kt), or it refused the sign-in, which is
+// once), or it refused the sign-in, which is
 // then confirmed by renewing it (revoked: auth.go).
 func (c *Core) observe(err error) {
 	var u *userError
@@ -610,6 +612,11 @@ func (c *Core) shown(area string, err error) *userError {
 		u.code, u.message, u.reference = companySignInCode, "Your company sign-in for "+cmp.Or(team, "a team")+" has run out.", ""
 		c.emit("data.changed", map[string]any{"kinds": []string{"workspaces"}})
 		return u
+	}
+	if api.OlderServerMayCause(u) {
+		if notice := c.olderServer(); notice != "" {
+			u.message = strings.TrimSuffix(u.message, ".") + ". " + notice
+		}
 	}
 	if reference, _ := c.report(area, u); u.reference == "" { // user outcomes get none: they are not reported
 		u.reference = reference

@@ -42,6 +42,7 @@ const (
 // regionError is a refusal that carries the sentence the user is shown, and the sentinel the HTTP layer maps.
 type regionError struct {
 	message string
+	full    string // of a limit that was met: which one, for a node that is added without that role
 	base    error
 }
 

@@ -234,7 +234,7 @@ func TestResumedBrowserStreamReplaysTheMissedOutputThenFollowsTheFeed(t *testing
 }
 
 // Output that lands after the browser joined the shared feed and before its replay boundary is taken is on both: the
-// replay and the feed. With the page's rule (browserterminal-wasm readBroadcast: drop feed output before the
+// replay and the feed. With the page's rule (internal/browserterminal readBroadcast: drop feed output before the
 // boundary, trim a record that straddles it) the page gets every byte exactly once.
 func TestResumedBrowserJoinPointLosesAndRepeatsNothing(t *testing.T) {
 	f := newResumeFixture(t, "stty -echo; printf first; read l; printf missed; read l; printf join; read l; printf live; read l")

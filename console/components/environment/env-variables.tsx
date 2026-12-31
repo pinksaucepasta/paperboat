@@ -5,8 +5,9 @@ import { useMutation, useQueryClient } from "@tanstack/react-query"
 import { useDeferredValue, useMemo } from "react"
 import { useApiQuery, useWorkspace, type Machine, type Workspace } from "@/lib/api"
 import { lockVault } from "@/lib/envvault/crypto"
-import { byName, loadVariables, usedOn } from "@/lib/envvault/places"
-import { placesMissingOn, sendKeys } from "@/lib/envvault/vault"
+import { deliveryError, sendTo, useDelivery } from "@/lib/envvault/deliver"
+import { byName, inVault, loadVariables, samePlace, usedOn } from "@/lib/envvault/places"
+import { placesMissingOn, type EnvScope } from "@/lib/envvault/vault"
 import { EnvDialogs, type EnvDialog } from "@/components/environment/env-dialogs"
 import { EnvGate } from "@/components/environment/env-gate"
 import { usePlaceLabel, useTeamVariables } from "@/components/environment/env-place"
@@ -41,6 +42,13 @@ export function Variables({ machine: tabMachine }: { machine?: Machine }) {
     </EnvGate>
   )
 }
+
+/** Every place a machine's variables come from, each once. */
+const placesOf = (rows: Row[]) =>
+  rows
+    .flatMap((row) => [row.place, ...(row.replaces ?? [])])
+    .filter((place): place is EnvScope => !inVault(place))
+    .filter((place, index, all) => all.findIndex((other) => samePlace(other, place)) === index)
 
 function VariableList({
   workspace,
@@ -161,32 +169,45 @@ function VariableList({
           )}
         </p>
       )}
-      {machineId && list.data && rows.length > 0 && <Waiting workspace={workspace.id} machineId={machineId} />}
+      {machineId && list.data && rows.length > 0 && <NotDelivered machineId={machineId} places={placesOf(rows)} />}
       <EnvDialogs dialog={dialog} items={items} label={label} onOpen={setDialog} onClose={() => setDialog(null)} />
     </section>
   )
 }
 
-/** A machine added after its variables were set has no key to them until someone who does sends it. */
-function Waiting({ workspace, machineId }: { workspace: string; machineId: string }) {
+/**
+ * New machines get their keys by themselves (lib/envvault/deliver.ts). This shows when one still lacks a key after that,
+ * with the reason, and whoever may give it the key can do so here.
+ */
+function NotDelivered({ machineId, places }: { machineId: string; places: EnvScope[] }) {
   const client = useQueryClient()
-  const key = ["env-waiting", workspace, machineId]
-  const missing = useApiQuery({ queryKey: key, queryFn: ({ signal }) => placesMissingOn(machineId, workspace, signal) })
+  const delivery = useDelivery()
+  const key = ["env-waiting", machineId]
+  const missing = useApiQuery({
+    queryKey: [...key, delivery.rounds, places.map((place) => [place.workspace, place.kind, place.machine])],
+    queryFn: () => placesMissingOn(machineId, places),
+    enabled: delivery.rounds > 0,
+  })
   const send = useMutation({
-    mutationFn: () => sendKeys(missing.data!),
+    mutationFn: async () => sendTo(machineId, missing.data ?? (await placesMissingOn(machineId, places))),
     onSettled: () => client.invalidateQueries({ queryKey: key }),
   })
-  if (!missing.data?.length) return null
+  if (!missing.isError && !missing.data?.length) return null
+  const reason = send.error ?? missing.error ?? deliveryError(delivery, machineId, missing.data ?? [])
   return (
     <div className="flex flex-wrap items-center gap-3 surface rounded-lg p-4 text-sm" data-env-waiting>
-      <span className="min-w-0 flex-1">This machine hasn’t been given all of these yet.</span>
+      <span className="min-w-0 flex-1">
+        {missing.data
+          ? "This machine hasn’t been given all of these yet."
+          : "Couldn’t check what this machine was given."}
+      </span>
       <Button variant="outline" size="lg" disabled={send.isPending} onClick={() => send.mutate()}>
         {send.isPending ? "Sending…" : "Send them"}
       </Button>
-      {send.isError && (
-        <p className="w-full text-destructive">
-          <ErrorMessage error={send.error} />
-        </p>
+      {reason && (
+        <div className="w-full text-destructive">
+          <ErrorMessage error={reason} />
+        </div>
       )}
     </div>
   )

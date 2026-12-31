@@ -67,7 +67,7 @@ func TestUpdateFromSaysWhenItIsAlreadyOnThatVersion(t *testing.T) {
 	}
 }
 
-// AB4: with a corrupt pending.json the service answers with the state it could read and the failure; pb update
+// With a corrupt pending.json the service answers with the state it could read and the failure; pb update
 // status shows that state (JSON and text), then still fails.
 func TestUpdateStatusShowsPartialStateBesideTheFailure(t *testing.T) {
 	original := adminDo

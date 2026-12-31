@@ -192,7 +192,7 @@ func TestRecipeLifecycle(t *testing.T) {
 		t.Fatalf("update: %+v %v", after, err)
 	}
 	moved()
-	// The same file again is no new revision (F26-01 device check: "unchanged (revision 3)").
+	// The same file again is no new revision.
 	if same, again, err := f.service.Update(f.ctx, f.account, f.personal, Input{Name: "ci", Source: strings.Replace(ci, "\"max_machines\": 1", "\"max_machines\": 5", 1)}); err != nil || same.Revision != 2 || again.Revision != 2 {
 		t.Fatalf("unchanged update: %d -> %d %v", same.Revision, again.Revision, err)
 	}
@@ -300,11 +300,38 @@ func TestRecipeVaults(t *testing.T) {
 	if err != nil || len(state.Vaults) != 1 || string(state.Vaults[0].Envelope) != "values-1b" || string(state.Vaults[0].Wrapped) != "recipe-wrap" {
 		t.Fatalf("machine vaults: %+v %v", state, err)
 	}
+	// A machine reads them only while it is in the recipe's workspace.
+	team := "rct-" + f.account[3:]
+	f.exec(`INSERT INTO paperboat.teams(team_id,owner_account,generation) VALUES($1,$2,1)`, team, f.account)
+	t.Cleanup(func() {
+		for _, q := range []string{`UPDATE paperboat.user_machines SET owner_team_id=NULL WHERE owner_team_id=$1`, `UPDATE paperboat.recipes SET team_id=NULL WHERE team_id=$1`, `DELETE FROM paperboat.team_machine_requests WHERE team_id=$1`,
+			`DELETE FROM paperboat.team_resource_bindings WHERE team_id=$1`, `DELETE FROM paperboat.teams WHERE team_id=$1`} {
+			_, _ = f.store.SQL().ExecContext(context.Background(), q, team)
+		}
+	})
+	for _, c := range []struct {
+		change, state string
+		args          []any
+		vaults        int
+	}{
+		{`UPDATE paperboat.user_machines SET owner_team_id=$2 WHERE id=$1`, "a personal recipe's machine, now a team's", []any{f.web, team}, 0},
+		{`UPDATE paperboat.recipes SET team_id=$2 WHERE id=$1`, "a team recipe's machine, the team's own", []any{created.ID, team}, 1},
+		{`UPDATE paperboat.user_machines SET owner_team_id=NULL WHERE id=$1`, "a team recipe's machine, now personal", []any{f.web}, 0},
+		{`INSERT INTO paperboat.team_resource_bindings(team_id,resource_kind,resource_id,owner_account) VALUES($1,'machine',$2,$3)`, "shared with the team", []any{team, f.web, f.account}, 1},
+		{`UPDATE paperboat.team_resource_bindings SET active=false WHERE team_id=$1`, "no longer shared", []any{team}, 0},
+		{`INSERT INTO paperboat.team_machine_requests(team_id,machine_id,requested_by,state) VALUES($1,$2,$3,'pending')`, "waiting for the team's approval", []any{team, f.web, f.account}, 1},
+		{`UPDATE paperboat.recipes SET team_id=NULL WHERE id=$1`, "a personal recipe's machine", []any{created.ID}, 1},
+	} {
+		f.exec(c.change, c.args...)
+		if state, err := f.service.MachineRecipe(f.ctx, created.ID, f.web); err != nil || len(state.Vaults) != c.vaults {
+			t.Fatalf("%s: %d vaults, want %d (%v)", c.state, len(state.Vaults), c.vaults, err)
+		}
+	}
 	if err := f.service.DeleteVault(f.ctx, f.account, f.personal, "canary-env"); !errors.Is(err, ErrVaultInUse) {
 		t.Fatalf("delete in use: %v", err)
 	}
-	// Revoking the recipe drops its wrap; the vault keeps its key and members keep writing (user rule:
-	// removing one recipe never affects anyone else).
+	// Revoking the recipe drops its wrap; the vault keeps its key and members keep writing
+	// (removing one recipe never affects anyone else).
 	var confirm *ConfirmError
 	_, _, err = f.service.Revoke(f.ctx, f.account, f.personal, "ci", "")
 	if !errors.As(err, &confirm) {
@@ -380,7 +407,7 @@ func (f *fixture) topicWatch(machine string) func() {
 }
 
 // A recipe machine may read the config repository its recipe's [config] names (by display name or short
-// name) and no other; a revoked recipe reads none (F26-05 device check: config sync apply was refused).
+// name) and no other; a revoked recipe reads none.
 func TestRecipeReadsOnlyItsConfigRepository(t *testing.T) {
 	f := newFixture(t)
 	for id, name := range map[string]string{"cfgrepo_a_" + f.account: "octo/dotfiles", "cfgrepo_b_" + f.account: "octo/other"} {

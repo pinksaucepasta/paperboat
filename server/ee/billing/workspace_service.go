@@ -233,7 +233,7 @@ func (s *WorkspaceService) Checkout(ctx context.Context, account, email, team, p
 		return CheckoutSession{}, err
 	}
 	// The newest checkout's Stripe state is read before the transaction: WorkspaceTx holds the team write
-	// lock, and no provider call runs under a database lock (F21-20). The transaction uses it only if that
+	// lock, and no provider call runs under a database lock. The transaction uses it only if that
 	// checkout is still the newest.
 	priorState, err := s.priorCheckoutState(ctx, account, team, key)
 	if err != nil {
@@ -550,7 +550,7 @@ func (s *WorkspaceService) reconcileSubscription(ctx context.Context, subscripti
 func (s *WorkspaceService) reconcileSubscriptionWith(ctx context.Context, known StripeSubscription, event *StripeWebhook) (bool, error) {
 	subscriptionID := known.ID
 	// One reconcile per subscription at a time in this process: the Stripe read happens before any
-	// database lock (F21-20), and the snapshot applied is the one read after the previous reconcile.
+	// database lock, and the snapshot applied is the one read after the previous reconcile.
 	gate := &subscriptionReconcileGates[subscriptionGate(subscriptionID)]
 	gate.Lock()
 	defer gate.Unlock()
@@ -741,12 +741,9 @@ func (s *WorkspaceService) reconcileSubscriptionWith(ctx context.Context, known 
 		if _, err = tx.Exec(ctx, `UPDATE billing_workspaces SET scheduled_quantity=NULL,scheduled_quantity_at=NULL WHERE id=$1 AND (scheduled_quantity_at<=$2 OR scheduled_quantity>=quantity OR (team_id IS NULL AND $3))`, workspaceID, current.PeriodStart, current.CancelAtPeriodEnd); err != nil {
 			return err
 		}
-		// A reduction whose date has come (applied or not), one that reduces nothing, or a personal plan's on
-		// cancel, is over.
-		// A scheduled seat reduction is kept while the subscription is cancelling: Stripe releases the schedule
-		// on cancel, and if the customer keeps the plan reapplySeatReductionOnResume schedules it again (L37).
-		// It is dropped once it can no longer apply: the subscription ended or was replaced, or the cancel was
-		// lifted without the reduction being scheduled again (Stripe refused it, or the team uses more seats).
+		// A reduction whose date has come, one that reduces nothing, or a personal plan's on cancel is over. A scheduled seat
+		// reduction is kept while the subscription is cancelling (reapplySeatReductionOnResume schedules it again) and dropped
+		// once it can no longer apply.
 		if newSubscription || current.Status == "canceled" || current.Status == "incomplete_expired" ||
 			(!current.CancelAtPeriodEnd && current.ScheduleID == "" && (wasCancelling || dropReduction)) {
 			if _, err = tx.Exec(ctx, `UPDATE billing_workspaces SET scheduled_quantity=NULL,scheduled_quantity_at=NULL WHERE id=$1`, workspaceID); err != nil {
@@ -810,9 +807,9 @@ func (s *WorkspaceService) priorCheckoutState(ctx context.Context, account, team
 		return checkoutProviderState{}, err
 	}
 	out.session, out.err = s.stripe.GetCheckoutSession(ctx, prior.ProviderSessionID)
-	// An abandoned checkout (L38) stays open on Stripe for a day and would block every new checkout of the
-	// workspace. Expire our own recorded session first (never on a retry of that same checkout, which replays it); if it completed meanwhile Stripe refuses, and the
-	// re-read reports the completion, which still blocks a second subscription.
+	// An abandoned checkout stays open on Stripe for a day and would block every new checkout of the
+	// workspace. Expire our own recorded session first (never on a retry of that same checkout, which replays it); if it
+	// completed meanwhile Stripe refuses, and the re-read reports the completion, which still blocks a second subscription.
 	if expirer, ok := s.stripe.(checkoutSessionExpirer); ok && out.key != key && out.err == nil && out.session.Status == "open" &&
 		out.session.ID == prior.ProviderSessionID && out.session.CustomerID == prior.ProviderCustomerID && out.session.CheckoutOperation == out.key {
 		// Only a caller allowed to manage this workspace's billing may end its checkout.

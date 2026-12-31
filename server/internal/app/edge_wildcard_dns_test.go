@@ -7,6 +7,7 @@ import (
 	"log/slog"
 	"os"
 	"slices"
+	"strings"
 	"sync"
 	"testing"
 	"time"
@@ -557,19 +558,55 @@ func (f *wildcardFixture) manyRegions(count int, dual bool) (v4s []string) {
 	return v4s
 }
 
-// Nine dual-stack regions are 18 addresses, above what one name may hold: the answer fits the limit and keeps every region.
+// As many regions as a name has room for, each with both kinds: every address is in the answer.
 func TestEdgeWildcardFitsTheAddressLimitAndKeepsEveryRegion(t *testing.T) {
 	f := newWildcardFixture(t)
-	v4s := f.manyRegions(9, true)
+	f.wildcard.maxNodes = tunnelcert.MaxDesiredAddressRecords
+	v4s := f.manyRegions(tunnelcert.MaxDesiredAddressRecords, true)
 	f.sync()
 	got := f.published.calls[0].Addresses
-	if len(got) > tunnelcert.MaxDesiredAddressRecords {
-		t.Fatalf("published %d addresses, the limit is %d: %v", len(got), tunnelcert.MaxDesiredAddressRecords, got)
+	if len(got) != 2*tunnelcert.MaxDesiredAddressRecords {
+		t.Fatalf("published %d addresses, want %d of each kind: %v", len(got), tunnelcert.MaxDesiredAddressRecords, got)
 	}
 	for _, v4 := range v4s {
 		if !slices.Contains(got, v4) {
 			t.Fatalf("region with %s dropped: %v", v4, got)
 		}
+	}
+}
+
+// Each kind has its own room, and a region whose first edge has only IPv4 keeps the IPv6 address of a later one.
+func TestFitWildcardAnswerKeepsBothKindsOfEveryRegion(t *testing.T) {
+	const limit = tunnelcert.MaxDesiredAddressRecords
+	var nodes []wildcardNode
+	add := func(id, region string, addresses ...string) {
+		n := wildcardNode{addresses: addresses}
+		n.id, n.region = id, region
+		nodes = append(nodes, n)
+	}
+	add("a1", "a", "192.0.2.1")
+	for i := range limit - 1 {
+		add(fmt.Sprintf("b%d", i), "b", fmt.Sprintf("198.51.100.%d", i+1), fmt.Sprintf("2001:db8::%d", i+1))
+	}
+	add("b-last", "b", "198.51.100.200", "2001:db8::200")
+	add("a2", "a", "192.0.2.2", "2001:db8:a::2")
+	got, err := fitWildcardAnswer(nodes, 2*limit, limit)
+	if err != nil {
+		t.Fatal(err)
+	}
+	var v4, v6 int
+	var all []string
+	for _, n := range got {
+		for _, address := range n.addresses {
+			if all = append(all, address); strings.Contains(address, ":") {
+				v6++
+			} else {
+				v4++
+			}
+		}
+	}
+	if v4 != limit || v6 != limit || !slices.Contains(all, "192.0.2.1") || !slices.Contains(all, "2001:db8:a::2") {
+		t.Fatalf("%d IPv4 and %d IPv6 addresses, want %d of each with both of region a: %v", v4, v6, limit, all)
 	}
 }
 

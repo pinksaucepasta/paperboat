@@ -21,8 +21,8 @@ func TestSignatureIsHMACOfTimestampAndBody(t *testing.T) {
 	if want := "t=1761200000,v1=" + hex.EncodeToString(m.Sum(nil)); got != want {
 		t.Fatalf("signature = %s, want %s", got, want)
 	}
-	// The Paperboat tunnel edge strips Paperboat-* request headers as credentials; a receiver
-	// behind it lost the signature (live F19-10 check, 2026-10-23).
+	// The Paperboat tunnel edge strips Paperboat-* request headers as credentials, so a receiver
+	// behind it would lose the signature.
 	if strings.HasPrefix(strings.ToLower(SignatureHeader), "paperboat-") || strings.HasPrefix(strings.ToLower(SignatureHeader), "x-paperboat-") {
 		t.Fatalf("%s is in the namespace proxies strip", SignatureHeader)
 	}

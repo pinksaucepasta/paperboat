@@ -97,7 +97,7 @@ func (f *unwrittenFailure) RoundTrip(*http.Request) (*http.Response, error) {
 }
 
 // A read that fails before it is written (an unreachable server) is not repeated by this layer: the
-// transport already retries those, and stacking both turned one read into ~9 attempts (A3).
+// transport already retries those, and stacking both turned one read into ~9 attempts.
 func TestAReadThatWasNeverSentIsNotRetriedHere(t *testing.T) {
 	failing := &unwrittenFailure{}
 	client := New("https://api.example.test", config.Credential{AccessToken: "token"}, &http.Client{Transport: failing})

@@ -85,6 +85,18 @@ type PolicyExplainRequest struct {
 	// Recipe names a recipe of the workspace: the answer is for its machines (src defaults to
 	// its creator), narrowed by its reach.
 	Recipe string `json:"recipe,omitempty"`
+	// NewMachine asks, alone or with a draft, who could use a machine the caller adds to the workspace now.
+	NewMachine bool `json:"new_machine,omitempty"`
+}
+
+// NewMachineAccess is who the rules let use a machine the caller would add now, before anybody is given it.
+type NewMachineAccess struct {
+	// You: the caller could. Everyone: every member could; People counts them and Names has the first two e-mails.
+	// The last three are left out for a member who may not read the policy.
+	You      bool     `json:"you"`
+	Everyone bool     `json:"everyone,omitempty"`
+	People   *int     `json:"people,omitempty"`
+	Names    []string `json:"names,omitempty"`
 }
 
 type PolicyDecision struct {
@@ -101,6 +113,8 @@ type PolicyExplanation struct {
 	Decision *PolicyDecision `json:"decision,omitempty"`
 	WhoCan   []policy.Access `json:"who_can,omitempty"`
 	WhatCan  []policy.Access `json:"what_can,omitempty"`
+	// NewMachine answers new_machine.
+	NewMachine *NewMachineAccess `json:"new_machine,omitempty"`
 }
 
 type PolicyVersion struct {

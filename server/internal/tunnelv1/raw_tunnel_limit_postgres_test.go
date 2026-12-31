@@ -15,7 +15,7 @@ func TestRawTunnelLimitHoldsWhenPortsComeBackOnPostgres(t *testing.T) {
 	p := newPortPools(t)
 	t.Cleanup(grantProPlan(t, p.database, p.a))
 	limits.SetForTest(t, limits.Pro, func(l *limits.Limits) { l.RawTunnels = 1 })
-	host := "mch_trk07_primary_" + p.suffix
+	host := "mch_tunnel_primary_" + p.suffix
 	p.must(`UPDATE paperboat.user_machines SET online=true WHERE id=$1`, host)
 	one, two := "tun_pool_one_"+p.suffix, "tun_pool_two_"+p.suffix
 	p.createTunnel(t, p.a, host, one, "one-"+p.suffix)

@@ -42,9 +42,8 @@ func (s *Service) RetryPendingRevocations(ctx context.Context) error {
 	if err := s.revokeSessionCredentials(ctx, sessions); err != nil {
 		errs = append(errs, err)
 	}
-	// One machine per transaction, like headscale's per-node DeleteNode (hscontrol/db/node.go): a serialization
-	// failure dooms the whole transaction, so a shared batch transaction failed every later machine's statements
-	// (2,000 errors for 34 removals on 11-16) and replayed the batch. A machine that still fails is skipped for this
+	// One machine per transaction: a serialization failure dooms the whole transaction, so a shared batch would fail
+	// every later machine's statements and replay the batch. A machine that still fails is skipped for this
 	// tick, so one bad row never stalls the rest. Non-nil: pgx sends nil as NULL, and NOT (id = ANY(NULL)) is NULL.
 	skipped := []string{}
 	for range finalDeleteBatch {
@@ -90,8 +89,8 @@ const finalDeleteBatch = 100
 
 // finalDeleteChildren are the tables whose rows a machine can gather by the thousand (one access session per exec or
 // terminal); each final-delete transaction removes at most finalDeleteChildBatch of them, and the machine row only when
-// none is left. Deleting an 18k-session machine in one SERIALIZABLE statement ran Postgres out of predicate locks
-// (prod 2026-11-19, "out of shared memory" on DELETE FROM user_machines). Other children cascade with the machine row.
+// none is left. Deleting them in one SERIALIZABLE statement can run Postgres out of predicate locks. Other children
+// cascade with the machine row.
 var finalDeleteChildren = []struct{ table, column string }{
 	{"user_machine_access_sessions", "user_machine_id"},
 	{"user_machine_terminal_session_operations", "user_machine_id"},
@@ -197,7 +196,7 @@ func (s *Service) validatePairingPlatform(token, platform, architecture string) 
 
 func invalidMachineAlias(value string) bool { return !machinealias.Valid(strings.TrimSpace(value)) }
 
-// sanitizeMachineAlias turns any typed name or hostname into a valid alias, like Tailscale:
+// sanitizeMachineAlias turns any typed name or hostname into a valid alias:
 // "Zoë's_Build.local" becomes "zoes-build-local". Names reserved for commands get a
 // "-machine" suffix. The caller echoes the assigned name, never refuses the input.
 func sanitizeMachineAlias(value string) string { return machinealias.Candidate(value, 0) }
@@ -310,7 +309,7 @@ func applyDetectedDeviceType(ctx context.Context, tx *db.Tx, row dbsqlc.UserMach
 }
 
 func mapMachine(row dbsqlc.UserMachine) UserMachine {
-	if now := time.Now(); row.LastSeenAt.Time.After(now) { // a server holds its events wait (migration 796)
+	if now := time.Now(); row.LastSeenAt.Time.After(now) { // a server holds its events wait
 		row.LastSeenAt.Time = now
 	}
 	diagnostics := RuntimeDiagnostics{WorkerGeneration: uint64(row.WorkerGeneration), OSBootID: row.OsBootID.String, WorkerServiceScope: row.WorkerServiceScope, ConnectorState: row.ConnectorState, ConnectorGeneration: uint64(row.ConnectorGeneration)}
@@ -332,7 +331,7 @@ func mapMachine(row dbsqlc.UserMachine) UserMachine {
 		m.Ownership = "team"
 		m.OwnerTeamID = row.OwnerTeamID.String
 		m.OwnerAccount = ""
-		m.Shared = true
+		m.InTeam = true
 	}
 	if row.EnrolledAt.Valid {
 		v := row.EnrolledAt.Time
@@ -345,12 +344,10 @@ func mapMachine(row dbsqlc.UserMachine) UserMachine {
 	return m
 }
 
-// allocateMachineAlias names a machine being added. A fresh identity never takes over an existing machine
-// merely because its host has the same name. An explicit (user-typed) alias that is taken is refused with
-// a machinealias.TakenError (ErrMachineNameConflict). A derived (hostname) alias takes the first free name of alias, alias-1, alias-2, ...:
-// machines cloned from one image share a hostname. A retired record of the same computer is removed later,
-// when its SSH host keys prove it (ReplaceRetiredMachineTx), and the fresh machine then takes the name.
-// The per-user alias lock serializes allocations; the list of names (workspace_names) stays the backstop.
+// allocateMachineAlias names a machine being added; a fresh identity never takes over an existing one by host name.
+// A typed alias that is taken is refused (ErrMachineNameConflict); a hostname alias takes the first free of alias,
+// alias-1, ... A retired record of the same computer is removed later (ReplaceRetiredMachineTx). The per-user alias
+// lock serializes allocations; workspace_names is the backstop.
 func allocateMachineAlias(ctx context.Context, queries *dbsqlc.Queries, userID, alias string, explicit bool) (string, error) {
 	if err := queries.LockUserMachineAliases(ctx, userID); err != nil {
 		return "", err

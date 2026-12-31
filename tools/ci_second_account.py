@@ -2,7 +2,7 @@
 """A macOS or Windows job of test.yml that GitHub never gave a machine runs on our second GitHub account instead.
 
 GitHub limits hosted machines per account. A job it finds no machine for ends `cancelled`, with no runner and the annotation "The job was not
-acquired by Runner of type hosted" (2026-12-21, `package darwin-arm64` twice). A job that got a machine is never retried here: its result stands.
+acquired by Runner of type hosted". A job that got a machine is never retried here: its result stands.
 
   tools/ci_second_account.py --repo R --sha S --run-id ID    # the `CI` job of test.yml: runs those jobs there, waits, prints `<job id>=success`
                                                              # for every job of test.yml whose missing results all passed ($GITHUB_OUTPUT)

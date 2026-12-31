@@ -142,6 +142,7 @@ func TestHoldNamesTheAppAndDeliveryAndMapsAnswers(t *testing.T) {
 		t.Fatalf("size=%d err=%v", size, err)
 	}
 	for status, want := range map[int]error{
+		http.StatusAccepted:              ErrCopying,
 		http.StatusNotFound:              ErrFileNotFound,
 		http.StatusConflict:              ErrCapabilityDisabled,
 		http.StatusRequestEntityTooLarge: ErrFileTooLarge,

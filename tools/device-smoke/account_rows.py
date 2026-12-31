@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Rows that need an account of their own to break: CHECKLIST F10-07 and F1-03. recipe_checks.py's harness: one throwaway console
+"""Rows that need an account of their own to break. recipe_checks.py's harness: one throwaway console
 account and paired creator container per run (so the smoke account's ENV password never leaves the controller), apart from the
 recipe rows' account because a vault reset replaces the account's ENV keys.
 

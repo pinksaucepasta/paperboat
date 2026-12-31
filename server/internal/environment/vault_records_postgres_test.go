@@ -393,7 +393,7 @@ func assertWorkspaceRecords(ctx context.Context, t *testing.T, store *db.DB, ser
 			t.Error(err)
 		}
 	}()
-	const each = 1000 // F21-170: there is no limit on the number, only on the size
+	const each = 1000 // there is no limit on the number, only on the size
 	for _, machine := range machines {
 		if _, err := store.SQL().ExecContext(ctx, `INSERT INTO paperboat.user_machines (id,user_id,environment_id,platform,architecture,workspace_root,state,seat_state) VALUES ($1,$2,$3,'linux','amd64','/list','offline','released')`, machine, account, "environment_"+machine); err != nil {
 			t.Fatal(err)

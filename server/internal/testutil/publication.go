@@ -38,7 +38,7 @@ func VerifiedWorkspaceDomain(t testing.TB, store *sql.DB, account, team, hostnam
 }
 
 // OwnRegionDomain gives a workspace (team "" is the account's personal one) a verified domain whose DNS has the record of its own region,
-// which public TCP and UDP tunnels there need (migration 1238), and returns the region's name under it.
+// which public TCP and UDP tunnels there need, and returns the region's name under it.
 func OwnRegionDomain(t testing.TB, store *sql.DB, account, team, region string) (host string) {
 	t.Helper()
 	kind, id := "account", account

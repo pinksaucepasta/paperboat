@@ -15,7 +15,7 @@ import (
 const TokenScopeCode = "outside_token_scope"
 
 // RecipeReachCode is the same refusal for a machine paired from a recipe whose [[reach]] does not
-// cover the target (F26).
+// cover the target.
 const RecipeReachCode = "outside_recipe_reach"
 
 // UpdateRequiredCode is the control plane's refusal of a client below the minimum supported version (HTTP 426).

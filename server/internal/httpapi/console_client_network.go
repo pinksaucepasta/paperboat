@@ -17,7 +17,7 @@ import (
 )
 
 // The console calls the API from its own host, so without help every browser sign-in shares the
-// console's network bucket (G-02). The console forwards the visitor's IP with an HMAC over
+// console's network bucket. The console forwards the visitor's IP with an HMAC over
 // "ip|unix-seconds" keyed by the console client-IP key; the API trusts it only when the
 // signature matches and the time is within consoleClientIPSkew. Anyone else's header is dropped.
 const (

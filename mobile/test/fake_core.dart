@@ -728,8 +728,14 @@ class FakeCore implements Core {
 
   Set<String> features = {'billing'};
 
+  String olderServer = '';
+
   @override
-  Future<Set<String>> serverFeatures() async => features;
+  Future<({Set<String> names, String notice})> serverFeatures() async {
+    final notice = olderServer;
+    olderServer = ''; // the core says it once
+    return (names: features, notice: notice);
+  }
 
   @override
   Future<TerminalOpen> terminalOpen(
@@ -1106,6 +1112,22 @@ class FakeCore implements Core {
   Future<void> setTerminalTheme(String id) async {
     calls.add('terminal.setTheme $id');
     accountTheme = id;
+  }
+
+  bool emailHidden = false;
+
+  Object? hideEmailError;
+
+  @override
+  Future<bool> hideEmail() async {
+    if (hideEmailError case final error?) throw error;
+    return emailHidden;
+  }
+
+  @override
+  Future<void> setHideEmail(bool on) async {
+    calls.add('account.setHideEmail $on');
+    emailHidden = on;
   }
 
   @override

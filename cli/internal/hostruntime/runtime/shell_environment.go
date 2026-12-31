@@ -58,6 +58,8 @@ type ownerShellEnvironment interface {
 	// OwnerShellEnvironment's fresh is false for the last answer kept while Paperboat was unreachable.
 	OwnerShellEnvironment(ctx context.Context, workspace, account string) (values []string, fresh bool, err error)
 	OwnerEnvironmentNames(ctx context.Context, workspace, account string) ([]EnvironmentName, error)
+	// moves changes when this machine changes workspace: what was kept before that is not used.
+	moves() int64
 }
 
 type shellEnvironmentHandler struct {
@@ -74,6 +76,7 @@ type shellEnvironmentEntry struct {
 	values  []string
 	err     error
 	expires time.Time
+	moves   int64
 }
 
 type shellEnvironmentRequest struct {
@@ -229,7 +232,8 @@ func (h *shellEnvironmentHandler) entry(in shellEnvironmentRequest) *shellEnviro
 	key := in.WorkspaceID + "\x00" + in.AccountID
 	h.mu.Lock()
 	defer h.mu.Unlock()
-	if entry := h.cached[key]; entry != nil {
+	moves := h.source.moves()
+	if entry := h.cached[key]; entry != nil && entry.moves == moves {
 		select {
 		case <-entry.done:
 			if h.now().Before(entry.expires) {
@@ -239,7 +243,7 @@ func (h *shellEnvironmentHandler) entry(in shellEnvironmentRequest) *shellEnviro
 			return entry
 		}
 	}
-	entry := &shellEnvironmentEntry{done: make(chan struct{})}
+	entry := &shellEnvironmentEntry{done: make(chan struct{}), moves: moves}
 	h.cached[key] = entry
 	go func() {
 		ctx, cancel := context.WithTimeout(context.Background(), shellEnvironmentTimeout)

@@ -123,6 +123,22 @@ func TestMachinesAudienceIsToldExactlyOnPostgres(t *testing.T) {
 		}
 		exec(`DROP TABLE before`)
 	}
+	// Many machines of a large team at once: nobody is looked for, the team is told. One of them is told exactly.
+	big, bigOwner := "aud-big-"+s, "aud_big_"+s+"_1"
+	exec(`INSERT INTO paperboat.users(id,workos_subject,primary_email,status) SELECT u,u,u||'@example.test','active' FROM (SELECT 'aud_big_'||$1||'_'||g AS u FROM generate_series(1,1100) g) x`, s)
+	exec(`INSERT INTO paperboat.teams(team_id,owner_account,generation) VALUES($1,$2,1)`, big, bigOwner)
+	exec(`INSERT INTO paperboat.team_members(team_id,account_id,membership_generation,role,active) SELECT $1,'aud_big_'||$2||'_'||g,1,'member',true FROM generate_series(1,1100) g`, big, s)
+	exec(`INSERT INTO paperboat.control_environments(id,workspace_id,owner_user_id) SELECT id,id,$2 FROM (SELECT 'aud_bm_'||$1||'_'||g AS id FROM generate_series(1,100) g) x`, s, bigOwner)
+	exec(`INSERT INTO paperboat.user_machines(id,user_id,environment_id,alias,platform,architecture,workspace_root,state,seat_state,online,installation_generation,owner_team_id)
+ SELECT 'aud_bm_'||$1||'_'||g,$2,'aud_bm_'||$1||'_'||g,'box'||g,'linux','amd64','/w','online','occupied',true,1,$3 FROM generate_series(1,100) g`, s, bigOwner, big)
+	for machines, want := range map[int][2]int{100: {1, 0}, 1: {0, 1}} {
+		teamBumps := `SELECT id::text FROM paperboat.team_topic_bumps WHERE team_id=$1 AND topic='presence'`
+		teamRows, rows := len(list(teamBumps, big)), len(list(bumps))
+		exec(`SELECT paperboat.publish_machines_audience(ARRAY(SELECT 'aud_bm_'||$1||'_'||g FROM generate_series(1,$2::int) g),'presence')`, s, machines)
+		if got := [2]int{len(list(teamBumps, big)) - teamRows, len(list(bumps)) - rows}; got != want {
+			t.Fatalf("%d machines of a large team: %v team and account rows, want %v", machines, got, want)
+		}
+	}
 	// Who has just lost a service of the team's machine is in no rule any more and still hears of it.
 	before := len(list(`SELECT id::text FROM paperboat.team_topic_bumps WHERE team_id=$1`, team))
 	exec(`SELECT paperboat.publish_machines_audience(ARRAY[$1],'machine_services')`, teams)

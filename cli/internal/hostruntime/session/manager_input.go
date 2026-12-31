@@ -40,6 +40,10 @@ func (m *Manager) WriteContext(ctx context.Context, sessionID string, key InputK
 	} else if _, generation := session.lifecycle.Snapshot(); live != nil || !interruptKilledGeneration(interrupt, key, generation) {
 		return InputDecision{}, &StaleGenerationError{CurrentGeneration: generation}
 	}
+	held := func() error { return session.fanout.holds(key.AttachmentID, key.Lease) }
+	if err := held(); err != nil {
+		return InputDecision{}, err
+	}
 	if interrupt != nil && sameInputCursor(*interrupt, key) && key.InputSequence != 0 {
 		// Interrupt already delivered this key; input queued before it was discarded with the tty queue.
 		switch {
@@ -52,13 +56,9 @@ func (m *Manager) WriteContext(ctx context.Context, sessionID string, key InputK
 			session.interrupt.CompareAndSwap(interrupt, nil)
 		}
 	}
-	if attachmentState, _, err := session.fanout.Status(key.AttachmentID); err != nil || attachmentState != Attached {
-		return InputDecision{}, ErrInvalidInput
-	}
 	if byPerson {
 		m.noteWindowActivity(session, key.AttachmentID)
 	}
-	key, _ = normalizeInputKey(key)
 	if _, queryErr := session.inputs.Query(key); queryErr == nil {
 		return session.inputs.Write(key, data, contextInputWriter{ctx: ctx, writer: process})
 	} else if !errors.Is(queryErr, ErrInputUnknown) {
@@ -70,7 +70,7 @@ func (m *Manager) WriteContext(ctx context.Context, sessionID string, key InputK
 	if now := session.interrupt.Load(); now != nil && sameInputCursor(*now, key) && key.InputSequence != 0 && key.InputSequence < now.InputSequence {
 		process = discardedInput{}
 	}
-	decision, err := session.inputs.Write(key, data, session.inputWriter(contextInputWriter{ctx: ctx, writer: process}, byPerson))
+	decision, err := session.inputs.writeHeld(key, data, session.inputWriter(contextInputWriter{ctx: ctx, writer: process}, byPerson), held)
 	if err != nil {
 		return decision, err
 	}
@@ -93,7 +93,7 @@ type interrupter interface {
 // queued before key as discarded and key itself as delivered. It reports false when key must be written normally.
 func (m *Manager) Interrupt(sessionID string, key InputKey, data byte) bool {
 	session, err := m.get(sessionID)
-	if err != nil || key.InputSequence == 0 {
+	if err != nil || key.InputSequence == 0 || key.Lease != 0 && session.fanout.holds(key.AttachmentID, key.Lease) != nil {
 		return false
 	}
 	live := session.liveProcess.Load()

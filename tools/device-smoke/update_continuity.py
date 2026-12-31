@@ -68,7 +68,7 @@ def wait(predicate, seconds, step):
 
 
 def ssh_blocks_update(target, candidate, password):
-    """F14-02 (user decision): an update never silently ends an open `pb ssh` connection.
+    """An update never silently ends an open `pb ssh` connection.
 
     With a connection open, `pb update --from` refuses (busy, naming the connection) and changes nothing;
     once it is closed the update is allowed again (the caller runs it next)."""

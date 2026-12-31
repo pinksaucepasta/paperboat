@@ -7,7 +7,6 @@ import (
 	"encoding/json"
 	"errors"
 	"slices"
-	"sort"
 
 	"github.com/pinksaucepasta/paperboat/cli/internal/api"
 	"github.com/pinksaucepasta/paperboat/cli/internal/config"
@@ -71,6 +70,11 @@ func (v PasswordVault) readSourceRecipients(ctx context.Context, c VaultDataClie
 // RefreshSource delivers a complete encrypted source to its currently authorized
 // recipients. Recipient discovery grants no new device or Team access.
 func (v PasswordVault) RefreshSource(ctx context.Context, kind, owner, machine string) (int, error) {
+	return v.refreshSource(ctx, kind, owner, machine, true)
+}
+
+// refreshSource is RefreshSource; without create it makes no source that does not exist yet.
+func (v PasswordVault) refreshSource(ctx context.Context, kind, owner, machine string, create bool) (int, error) {
 	count := 0
 	var state api.VaultScopeState
 	var stateErr error
@@ -83,6 +87,9 @@ func (v PasswordVault) RefreshSource(ctx context.Context, kind, owner, machine s
 			func() { recipients = v.readSourceRecipients(ctx, c, kind, owner, machine) },
 		})
 	}, func(local *config.PasswordVaultRecord, keys *env.VaultKeys, c VaultDataClient) error {
+		if !create && stateErr != nil {
+			return stateErr
+		}
 		scope, err := v.ensureRecordAnchor(ctx, local, keys, state, stateErr, kind, owner, machine)
 		if err != nil {
 			return err
@@ -274,23 +281,7 @@ func (e *LayerPublicationPending) Unwrap() error { return e.Cause }
 // across all workspaces, then current Team globals. Server discovery restricts
 // read-only members to their own devices.
 func (v PasswordVault) ReconcileLayers(ctx context.Context) (int, error) {
-	data, err := v.dataClient()
-	if err != nil {
-		return 0, err
-	}
-	inventory, ok := v.Client.(interface {
-		GetVaultPersonalScopes(context.Context) (api.VaultPersonalScopes, error)
-	})
-	if !ok {
-		return 0, env.ErrInvalid
-	}
-	var grants []api.VaultGrantState
-	var heads api.VaultPersonalScopes
-	var grantsErr, headsErr error
-	together([]func(){
-		func() { grants, grantsErr = data.GetVaultGrants(ctx) },
-		func() { heads, headsErr = inventory.GetVaultPersonalScopes(ctx) },
-	})
+	grants, heads, grantsErr, headsErr := v.readPlaces(ctx)
 	if grantsErr != nil {
 		return 0, grantsErr
 	}
@@ -300,44 +291,125 @@ func (v PasswordVault) ReconcileLayers(ctx context.Context) (int, error) {
 	if headsErr != nil {
 		return 0, headsErr
 	}
+	places, err := v.places(grants, heads)
+	if err != nil {
+		return 0, err
+	}
 	count := 0
-	seen := map[string]bool{}
-	for _, head := range heads.Scopes {
-		coordinate := head.WorkspaceID + "\x00" + head.MachineID
-		if head.OwnerKind != "personal" || head.OwnerID != v.AccountID || seen[coordinate] {
-			return count, ErrIntegrity
-		}
-		seen[coordinate] = true
-		scoped := v
-		scoped.WorkspaceID = head.WorkspaceID
-		n, err := scoped.RefreshSource(ctx, "personal", v.AccountID, head.MachineID)
+	for _, place := range places {
+		n, err := v.in(place).RefreshSource(ctx, place.OwnerKind, place.OwnerID, place.MachineID)
 		count += n
-		if err != nil {
-			return count, err
-		}
-	}
-	teams := map[string]bool{}
-	for _, grant := range grants {
-		teams[grant.TeamID] = true
-	}
-	if v.WorkspaceID != "personal" {
-		teams[v.WorkspaceID] = true
-	}
-	teamIDs := make([]string, 0, len(teams))
-	for teamID := range teams {
-		teamIDs = append(teamIDs, teamID)
-	}
-	sort.Strings(teamIDs)
-	for _, teamID := range teamIDs {
-		scoped := v
-		scoped.WorkspaceID = teamID
-		n, err := scoped.RefreshSource(ctx, "team", teamID, "")
-		count += n
-		if err != nil && !vaultAPIResourceAbsentOnly(err) {
+		if err != nil && !(place.OwnerKind == "team" && vaultAPIResourceAbsentOnly(err)) {
 			return count, err
 		}
 	}
 	return count, nil
+}
+
+// DeliverMissing is ReconcileLayers for when nobody asked: it asks the server nothing while the vault is locked, changes
+// no key of the vault, and leaves no unfinished operation behind. One place that fails does not stop the others.
+func (v PasswordVault) DeliverMissing(ctx context.Context) (int, error) {
+	if err := v.dropLayerOperation(); err != nil {
+		return 0, err
+	}
+	v.WorkspaceID = "personal" // only teams whose key is held here
+	grants, heads, grantsErr, headsErr := v.readPlaces(ctx)
+	if err := errors.Join(grantsErr, headsErr); err != nil {
+		return 0, err
+	}
+	grants = slices.DeleteFunc(grants, func(grant api.VaultGrantState) bool { return !grant.Acknowledged })
+	places, err := v.places(grants, heads)
+	if err != nil {
+		return 0, err
+	}
+	count := 0
+	var failed error
+	for _, place := range places {
+		n, err := v.in(place).refreshSource(ctx, place.OwnerKind, place.OwnerID, place.MachineID, false)
+		count += n
+		if err == nil || vaultAPIResourceAbsentOnly(err) {
+			continue
+		}
+		failed = errors.Join(failed, err)
+		if err := v.dropLayerOperation(); err != nil {
+			return count, errors.Join(failed, err)
+		}
+	}
+	return count, failed
+}
+
+// dropLayerOperation forgets uploads that did not finish: the server still names their machines, so they are sealed again.
+func (v PasswordVault) dropLayerOperation() (resultErr error) {
+	unlock, err := v.lock()
+	if err != nil {
+		return err
+	}
+	defer func() { resultErr = joinUnlockError(resultErr, unlock) }()
+	local, err := v.Store.LoadPasswordVault(v.Issuer, v.AccountID)
+	if errors.Is(err, config.ErrSecretNotFound) {
+		return ErrVaultLocked
+	}
+	if err != nil {
+		return err
+	}
+	defer local.Clear()
+	switch {
+	case len(local.Payload) == 0:
+		return ErrVaultLocked
+	case local.Pending != nil || local.Operation != nil && local.Operation.Kind != "layer-put":
+		return ErrVaultPending
+	case local.Operation == nil:
+		return nil
+	}
+	local.Operation = nil
+	return v.Store.SavePasswordVault(local)
+}
+
+func (v PasswordVault) in(place api.VaultLayerCoordinate) PasswordVault {
+	v.WorkspaceID = place.WorkspaceID
+	return v
+}
+
+func (v PasswordVault) readPlaces(ctx context.Context) (grants []api.VaultGrantState, heads api.VaultPersonalScopes, grantsErr, headsErr error) {
+	data, err := v.dataClient()
+	if err != nil {
+		return nil, heads, err, nil
+	}
+	inventory, ok := v.Client.(interface {
+		GetVaultPersonalScopes(context.Context) (api.VaultPersonalScopes, error)
+	})
+	if !ok {
+		return nil, heads, env.ErrInvalid, nil
+	}
+	together([]func(){
+		func() { grants, grantsErr = data.GetVaultGrants(ctx) },
+		func() { heads, headsErr = inventory.GetVaultPersonalScopes(ctx) },
+	})
+	return grants, heads, grantsErr, headsErr
+}
+
+// places is every private place of the account, then every Team's.
+func (v PasswordVault) places(grants []api.VaultGrantState, heads api.VaultPersonalScopes) ([]api.VaultLayerCoordinate, error) {
+	var places []api.VaultLayerCoordinate
+	for _, head := range heads.Scopes {
+		place := api.VaultLayerCoordinate{WorkspaceID: head.WorkspaceID, OwnerKind: "personal", OwnerID: v.AccountID, MachineID: head.MachineID}
+		if head.OwnerKind != "personal" || head.OwnerID != v.AccountID || slices.Contains(places, place) {
+			return nil, ErrIntegrity
+		}
+		places = append(places, place)
+	}
+	var teams []string
+	for _, grant := range grants {
+		teams = append(teams, grant.TeamID)
+	}
+	if v.WorkspaceID != "personal" {
+		teams = append(teams, v.WorkspaceID)
+	}
+	slices.Sort(teams)
+	for _, team := range slices.Compact(teams) {
+		places = append(places, api.VaultLayerCoordinate{WorkspaceID: team, OwnerKind: "team", OwnerID: team})
+	}
+	return places, nil
 }
 
 // A typed CAS rejection is reconciled against the authorized current source and

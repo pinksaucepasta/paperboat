@@ -376,6 +376,7 @@ func tunnelResourceRouteDelete(service tunnelv1.ResourceAPI) http.HandlerFunc {
 		if !ok {
 			return
 		}
+		input.RemoveDomain = r.URL.Query().Get("remove_domain") == "true"
 		result, err := service.DeleteRoute(r.Context(), request, tunnelID, routeID, input)
 		if err != nil {
 			writeTunnelResourceError(w, r, err)

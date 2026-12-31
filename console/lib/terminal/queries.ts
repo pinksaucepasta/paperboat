@@ -90,7 +90,7 @@ export const terminalTotalQuery = (workspace: string, closed: boolean, machine?:
 /** How often a terminal's page reads its sharing again. What happens in it comes from its machine at once. */
 export const terminalRefreshMs = 60_000
 
-/** One terminal as the server knows it: its name, machine, sharing and, for its owner, the names of people in it. */
+/** One terminal as the server knows it: its name, machine, sharing and the names of people in it. */
 export const terminalQuery = (id: string) =>
   queryOptions({
     queryKey: terminalKeys.session(id),
@@ -160,6 +160,15 @@ export function removeParticipant(session: TerminalSession, accountId: string) {
   return api<TerminalSession>(
     `${sessionPath(session.id)}/participants/${encodeURIComponent(accountId)}/remove`,
     json("POST", { operation_id: idempotencyKey(), expected_generation: session.sharing.generation }),
+  )
+}
+
+/** Owner only: let someone who is in type or only watch, whatever audience they came in through. */
+export function changeRole(session: TerminalSession, accountId: string, role: CodeAccess["role"]) {
+  return api<TerminalSession>(
+    `${sessionPath(session.id)}/participants/${encodeURIComponent(accountId)}/role`,
+    // The person has said yes to typing in the dialog before this.
+    json("PUT", { role, confirm_interactive_access: role === "interactive" }),
   )
 }
 

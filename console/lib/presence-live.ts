@@ -1,5 +1,6 @@
 import type { QueryClient } from "@tanstack/react-query"
 import { api, ApiError, type Data } from "@/lib/api"
+import { subscribeVaultLock, vaultUnlocked } from "@/lib/envvault/crypto"
 import { queryKeys } from "@/lib/query-keys"
 import { presenceShown, readPresence, setPresenceLive } from "@/lib/presence"
 
@@ -16,7 +17,7 @@ const pause = (ms: number, signal: AbortSignal) =>
  * with them, and a page that is never quiet keeps every browser check that waits for "networkidle". Nothing is missed
  * meanwhile: the wait then names the generation read with the page.
  */
-async function quiet(client: QueryClient, signal: AbortSignal) {
+export async function quiet(client: QueryClient, signal: AbortSignal) {
   for (let tries = 0; tries < 20 && !signal.aborted; tries++) {
     await pause(second / 2, signal)
     const last = Math.max(
@@ -65,7 +66,7 @@ async function follow(client: QueryClient, signal: AbortSignal) {
   }
 }
 
-/** Keeps the wait while the tab is visible and shows a machine's presence or a preference. Returns the cleanup. */
+/** Keeps the wait while the tab is visible and shows a machine's presence or a preference, or could give a new machine its ENV. Returns the cleanup. */
 export function followPresence(client: QueryClient): () => void {
   let running: AbortController | undefined
   let leaving: ReturnType<typeof setTimeout> | undefined
@@ -80,7 +81,7 @@ export function followPresence(client: QueryClient): () => void {
       .getQueryCache()
       .findAll({ queryKey: queryKeys.preferences, type: "active" })
       .some(({ state }) => state.data)
-  const shown = () => presenceShown() || preferencesShown()
+  const shown = () => presenceShown() || preferencesShown() || vaultUnlocked()
   const check = () => {
     clearTimeout(leaving)
     if (document.visibilityState !== "visible") return stop()
@@ -102,11 +103,13 @@ export function followPresence(client: QueryClient): () => void {
     )
       check()
   })
+  const unsubscribeLock = subscribeVaultLock(check)
   document.addEventListener("visibilitychange", check)
   check()
   return () => {
     clearTimeout(leaving)
     unsubscribe()
+    unsubscribeLock()
     document.removeEventListener("visibilitychange", check)
     stop()
   }

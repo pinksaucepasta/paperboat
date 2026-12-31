@@ -12,9 +12,9 @@ import (
 // A route's rules survive the database: stored with the route on create, read back, replaced and cleared by a patch (a
 // same-rules patch changes nothing), encrypted in the table, which itself refuses rules on a route that is not http.
 func TestRouteRewriteRulesRoundTripOnPostgres(t *testing.T) {
-	f := newTRK07PostgresFixture(t)
+	f := newTunnelPostgresFixture(t)
 	ctx := context.Background()
-	account, host := f.accounts[0], "mch_trk07_primary_"+f.suffix
+	account, host := f.accounts[0], "mch_tunnel_primary_"+f.suffix
 	tunnelID, routeID := "tun_rules_"+f.suffix, "rte_rules_"+f.suffix
 	f.createTunnel(t, account, host, tunnelID, "rules-"+f.suffix)
 	canonical, err := tunnelrouterules.Canonical(*sampleRules())
@@ -22,7 +22,7 @@ func TestRouteRewriteRulesRoundTripOnPostgres(t *testing.T) {
 		t.Fatal(err)
 	}
 	testutil.VerifiedWorkspaceDomain(t, f.database.SQL(), account, "", strings.ReplaceAll("api-rules-"+f.suffix+".example.test", "_", "-"))
-	route := trk07RouteInput(f, account, host, tunnelID, routeID, "api", "api-rules-"+f.suffix+".example.test")
+	route := tunnelRouteInput(f, account, host, tunnelID, routeID, "api", "api-rules-"+f.suffix+".example.test")
 	route.RewriteRules = canonical
 	created, err := f.repository.CreateResourceRoute(ctx, route)
 	if err != nil || !sameRewriteRules(created.Route.Rules, canonical) {

@@ -152,6 +152,7 @@ describe("api() at the boundary", () => {
     status: "active",
     role: "user",
     workos_subject: "user_1",
+    hide_email: false,
   }
 
   test("returns the data of a right answer and ignores extra fields", async () => {

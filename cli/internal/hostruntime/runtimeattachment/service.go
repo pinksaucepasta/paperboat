@@ -87,7 +87,7 @@ type Service struct {
 	// and replaced whenever the set changes.
 	hubsMu sync.Mutex
 	hubs   map[string]*tunnellease.DataCarrierLeaseHub
-	// goaways tells each edge of a live carrier that it is going away (T10), keyed like hubs.
+	// goaways tells each edge of a live carrier that it is going away, keyed like hubs.
 	goaways map[string]func()
 	// edgeSessions is the session last attached to each edge node, so the log can say that it changed; guarded by hubsMu.
 	edgeSessions map[string]attachedSession

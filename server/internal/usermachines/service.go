@@ -260,6 +260,8 @@ type Policy struct {
 	Flows *flowlog.Service
 }
 type Service struct {
+	// Notice tells a person by mail, or in the console, what changed on their account (signin.Service.NoticeTx); nil: nobody is told.
+	Notice                      func(ctx context.Context, tx *db.Tx, userID, what string, more ...string) error
 	inventoryFlights            inventoryFlights
 	runtimeQuota                accountingauthority.QuotaChecker
 	nameRandom                  io.Reader
@@ -306,12 +308,9 @@ type HelperEnrollmentGrant struct {
 // then validated the same way and bound, under the same lock a downgrade or session revocation takes.
 type HelperEnrollmentAuthorityGuard func(context.Context, *db.Tx, string) error
 
-// PersistAuthenticatedHelperEnrollment checks the pairing, issues the helper grant and binds it to the pairing, each in
-// its own transaction: issuing commits its own, and holding the pairing's lock meanwhile held a second connection.
-// A grant is disclosed only once it is bound, and binding checks the pairing again. When that refuses (a downgrade or a
-// revocation came in between), the exact unbound pending grant is revoked before the error is returned. After any other
-// failure (no connection, say) it stays pending: a retry has the same operation key, is given it again and binds it,
-// and a revoked one would fail every retry.
+// PersistAuthenticatedHelperEnrollment checks the pairing, issues the helper grant and binds it, each in its own
+// transaction. A grant is disclosed only once bound; if binding refuses (downgrade, revocation) the pending grant is
+// revoked. After any other failure it stays pending, so a retry with the same operation key can bind it.
 func PersistAuthenticatedHelperEnrollment(ctx context.Context, store *db.DB, environmentID string, guard HelperEnrollmentAuthorityGuard, issue func(context.Context) (HelperEnrollmentGrant, error)) (HelperEnrollmentGrant, error) {
 	if store == nil || strings.TrimSpace(environmentID) == "" || guard == nil || issue == nil {
 		return HelperEnrollmentGrant{}, ErrProvisioningUnavailable
@@ -446,8 +445,8 @@ func (s *Service) retireExpiredAccessSessions(ctx context.Context) error {
 
 const retireBatchSize, retireBatches = 1000, 20
 
-// foldAccountTopicBumps moves account topic bumps into their base rows (migration 450), bounded batches per tick: a
-// publish appends a bump instead of updating the one hot row every event of the account used to fight over.
+// foldAccountTopicBumps moves account topic bumps into their base rows, bounded batches per tick: a
+// publish appends a bump instead of updating one hot row that every event of the account would fight over.
 func (s *Service) foldAccountTopicBumps(ctx context.Context) error {
 	for range retireBatches {
 		var folded int64
@@ -992,12 +991,9 @@ func (s *Service) authenticatedMachineInstallationMachineForUpdate(ctx context.C
 	return s.validateAuthenticatedMachineInstallationMachine(mapMachine(row), in)
 }
 
-// authenticatedMachineInstallationForPairingLock uses the pairing as the common
-// serialization row for issuance, host-authority revocation, entitlement loss,
-// machine removal, and CLI-session revocation. Session and machine reads stay
-// non-locking after that row is held, so a transition that already owns the
-// machine or session row can wait for issuance and then revoke its grant
-// without forming a lock cycle.
+// authenticatedMachineInstallationForPairingLock uses the pairing as the one serialization row for issuance, revocation,
+// entitlement loss and machine removal. Session and machine reads stay non-locking after it, so a transition that owns
+// those rows can wait and then revoke the grant without a lock cycle.
 func (s *Service) authenticatedMachineInstallationForPairingLock(ctx context.Context, tx *db.Tx, userID, cliClientSessionID, machineID, pairingID string, in AuthenticatedMachineInstallationInput, verifierHash []byte, requiredState string) (UserMachine, dbsqlc.UserMachinePairing, error) {
 	pairing, err := tx.Queries().GetUserMachinePairingForVerifier(ctx, verifierHash)
 	if err != nil || pairing.ID != pairingID || pairing.State != requiredState {

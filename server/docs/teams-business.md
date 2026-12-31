@@ -1,6 +1,6 @@
 # Teams for business: admin reference
 
-Reference for team owners and admins, and for agents working on Paperboat (PLAN.md F19). It is
+Reference for team owners and admins. It is
 written from the code; tests keep the tables below equal to it. Sections are added as each part
 ships.
 
@@ -117,7 +117,7 @@ requests, and neither can make or approve another. Machines set up with a recipe
 
 An AI agent signs in on the usual page, where a company with a SAML connection opens the accounts of its domains. So an agent
 of an address in such a domain, also one from before, waits once until its person approves it in the console
-(AI agents); its calls get `403 agent_approval_required` with the page in `details.console_url`.
+(Access, AI agents); its calls get `403 agent_approval_required` with the page in `details.console_url`.
 
 A member's open connections end at their next check once the sign-in runs out: browser terminals,
 recordings, the team's tunnels and their inspector, and private access to the team's machines within

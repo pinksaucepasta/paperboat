@@ -145,10 +145,6 @@ exercise a synthetic failure, look it up by the displayed PB reference, confirm 
 in Sentry and readable frames/source maps for that exact release, and check project volume
 and retention settings. Local SDK envelope tests do not establish SaaS acceptance.
 
-The design borrows support markers from [Tailscale](https://tailscale.com/docs/account/bug-report),
-explicit shareable diagnostics from [NetBird](https://docs.netbird.io/help/troubleshooting-client),
-and indexed request investigation from [Cloudflare](https://developers.cloudflare.com/fundamentals/reference/cloudflare-ray-id/).
-These are reference-ID patterns, not claims that those products use Sentry internally.
 Sentry handles issue grouping and stack inspection; PB owns operation correlation and access.
 
 ### Trace sampling and GlitchTip's budget
@@ -158,7 +154,7 @@ every component**; each component has one sampling value, and the numbers below 
 
 | Component | Value | Default | At the expected load |
 |---|---|---|---|
-| server | `reporting.traces_sample_rate` (`config.DefaultTracesSampleRate`) | 0.001 | 135 req/s today (PLAN.md PR-03): 0.14 tx/s, 11.7k a day. Ten times the traffic needs a rate ten times lower |
+| server | `reporting.traces_sample_rate` (`config.DefaultTracesSampleRate`) | 0.001 | 135 req/s: 0.14 tx/s, 11.7k a day. Ten times the traffic needs a rate ten times lower |
 | console, server and browser | `PAPERBOAT_SENTRY_TRACES_SAMPLE_RATE` | 0.01 | about 2 req/s plus as many page loads: 3.5k a day |
 | admin panel | `PAPERBOAT_SENTRY_TRACES_SAMPLE_RATE` | 0.1 | a few operators, about 0.1 req/s: under 1k a day |
 | relay, edge | `PAPERBOAT_SENTRY_TRACES_SAMPLE_RATE` (`reporting.DefaultTracesSampleRate`) | 0.005 | a process starts at most 128 spans a minute (`maxTraces`), so 128/60 x 0.005 = 0.011 tx/s per process however busy; with six relay and edge processes (an assumption: three regions, one relay and one edge each) that is under 0.07 tx/s, under 6k a day; each further relay or edge process adds 0.011 tx/s, so lower the rate if a region runs many slots |
@@ -172,7 +168,7 @@ never per packet, and the per-process cap of 128 a minute bounds them whatever t
 reach GlitchTip. They have no per-process budget left over for more: the sum is the server 0.14 + console 0.04 + admin 0.01 + relay
 and edge under 0.07 = under 0.3 tx/s.
 
-pb is off by default. A daemon's routine control requests (a settled idle machine makes about 0.58 requests a second, PLAN.md:2568) start
+pb is off by default. A daemon's routine control requests (a settled idle machine makes about 0.58 requests a second) start
 their span sampled whatever the rate (`cli/internal/errorreport/signals.go` `start`) and keep one success in ten plus every failure:
 about 0.06 tx/s a machine, so 4 machines already reach the whole budget and 10,000 would send about 600 tx/s. No rate per machine can
 keep an unbounded fleet inside a fixed budget, and a pb transaction holds only the operation name, outcome and duration, which its
@@ -180,7 +176,7 @@ metrics, logs and failure events (with the support reference) already carry. `PB
 one machine under investigation; any value above 0 also sends the kept routine requests, so use it on a single machine only.
 
 Log lines: a server, relay, edge or console process sends at most 60 a minute; what is left out is counted in the next line
-(`lines_dropped`) and stays in the journal. Measured on a small installation on 2026-12-31: 2,533 lines a day from the server, 1,140
+(`lines_dropped`) and stays in the journal. Measured on a small installation: 2,533 lines a day from the server, 1,140
 from the edge and 12 from the relay. The tracker pbh runs keeps them for seven days and takes at most 100,000 a day of one part.
 
 ### Hosted fleet attribution and metric meaning

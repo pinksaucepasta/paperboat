@@ -49,6 +49,8 @@ export type Join = {
   server_id?: string
   failure?: string
   command?: string
+  /** What differs for this node, such as that it will run a relay only. */
+  notice?: string
   /** Set while a needed port is closed, where a server is added only once they answer. */
   ports?: ServerPorts
 }

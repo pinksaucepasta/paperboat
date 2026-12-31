@@ -35,9 +35,8 @@ func running(process windows.Handle) bool {
 
 // WatchElevatingParent calls cancel when the unelevated pb that re-ran this one through UAC (RerunElevated) ends:
 // its Ctrl-C, its bound or its crash must not leave this elevated pb running unattended. That medium-integrity
-// caller cannot end or job this high-integrity process (AppInfo hands it a limited handle), so this side watches, as
-// tailscaled's subprocess watches its parent (cmd/tailscaled/tailscaled_windows.go, stdin EOF). Only an unelevated
-// parent running this same executable is watched: an elevated terminal, a service or Explorer never is.
+// caller cannot end or job this high-integrity process (AppInfo hands it a limited handle), so this side watches (stdin EOF).
+// Only an unelevated parent running this same executable is watched: an elevated terminal, a service or Explorer never is.
 func WatchElevatingParent(cancel func()) {
 	if !IsCurrentProcessElevated() {
 		return

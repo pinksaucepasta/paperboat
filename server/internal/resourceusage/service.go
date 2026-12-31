@@ -262,10 +262,6 @@ func (s *Service) Get(ctx context.Context, account string, scope workspace.Scope
 			if !found {
 				continue
 			}
-			// Legacy unmatched route rows stored route_<uuid> in resource_name; never expose a route id.
-			if r.Kind == "route" {
-				r.Name = ""
-			}
 			key := r.Kind + "\x00" + r.ID + "\x00" + r.RouteID + "\x00" + r.MachineID
 			index, ok := indexes[key]
 			if !ok {
@@ -323,16 +319,14 @@ var detailQuery = `WITH src AS MATERIALIZED (
           AND p.position>$16::bigint AND p.position<=$16::bigint+$15::bigint
         ORDER BY r.resource_kind,r.resource_id,r.resource_route_id,r.machine_id,p.mode,p.hosting,p.node_id`
 
-// Whole UTC days inside the window come from day rows of bandwidth_hourly, the remaining whole UTC hours from its hour rows;
-// a trigger keeps both current in the transaction that writes each usage report (pre-aggregated on write, as Stripe metering
-// and Cloudflare analytics do). Only the partial hours at the window's edges, at most two hours of rows, come from the reports
-// themselves, so a window that does not start or end on the hour is exact. Reports are kept for ResourceBandwidthExactWindow;
-// a partial hour before that is its whole hour row, placed by its last report (last_end). Bucket rows report their start as
-// interval_end, which every reader groups by. The hashes find a workspace's rows; its id on the path decides.
+// Whole UTC days of the window come from day rows of bandwidth_hourly and the remaining whole hours from hour rows,
+// kept by a trigger. Only the partial hours at the edges come from the reports themselves, so any window is exact.
+// Before ResourceBandwidthExactWindow a partial hour is its whole hour row, placed by last_end. Bucket rows report
+// their start as interval_end. The hashes find a workspace's rows; its id on the path decides.
 const usageFirstHour = `(date_trunc('hour',($2::timestamptz-interval '1 microsecond') AT TIME ZONE 'UTC') AT TIME ZONE 'UTC'+interval '1 hour')`
 const usageLastHour = `(date_trunc('hour',$3::timestamptz AT TIME ZONE 'UTC') AT TIME ZONE 'UTC')`
 
-// Day rows only when the series is by day (aggregateUsage: windows over 48 hours); a shorter window reads hour rows only.
+// Day rows only when the series is by day (Get: windows over 48 hours); a shorter window reads hour rows only.
 const usageDaySeries = `$3::timestamptz-$2::timestamptz>interval '48 hours'`
 const usageFirstDay = `(CASE WHEN ` + usageDaySeries + ` THEN date_trunc('day',($2::timestamptz-interval '1 microsecond') AT TIME ZONE 'UTC') AT TIME ZONE 'UTC'+interval '1 day' ELSE 'infinity'::timestamptz END)`
 const usageLastDay = `(CASE WHEN ` + usageDaySeries + ` THEN date_trunc('day',$3::timestamptz AT TIME ZONE 'UTC') AT TIME ZONE 'UTC' ELSE 'infinity'::timestamptz END)`

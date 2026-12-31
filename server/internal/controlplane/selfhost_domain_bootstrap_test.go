@@ -61,7 +61,7 @@ func checkFailedRenewalsKeepTheDomain(t *testing.T, database *db.DB, domain stri
 }
 
 func TestScopedTunnelDomainBootstrapOnPostgres(t *testing.T) {
-	database, f := newTRK35PostgresFixture(t)
+	database, f := newFaultPostgresFixture(t)
 	ctx := context.Background()
 	exec := func(query string, args ...any) {
 		t.Helper()

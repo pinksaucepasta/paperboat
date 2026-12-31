@@ -29,6 +29,7 @@ type s3HeadClient interface {
 
 type s3PresignClient interface {
 	PresignPutObject(context.Context, *s3.PutObjectInput, ...func(*s3.PresignOptions)) (*awsv4.PresignedHTTPRequest, error)
+	PresignGetObject(context.Context, *s3.GetObjectInput, ...func(*s3.PresignOptions)) (*awsv4.PresignedHTTPRequest, error)
 }
 
 type s3DeleteClient interface {
@@ -70,6 +71,14 @@ func (s ServerStorage) Stat(ctx context.Context, objectKey string) (ObjectMetada
 		return ObjectMetadata{}, err
 	}
 	return store.Stat(ctx, objectKey)
+}
+
+func (s ServerStorage) AuthorizeGet(ctx context.Context, objectKey, fileName string, lifetime time.Duration) (string, error) {
+	store, err := s.open(ctx)
+	if err != nil {
+		return "", err
+	}
+	return store.AuthorizeGet(ctx, objectKey, fileName, lifetime)
 }
 
 func (s ServerStorage) Delete(ctx context.Context, objectKey string) error {
@@ -129,6 +138,20 @@ func (s *S3ObjectStore) AuthorizePut(ctx context.Context, objectKey string, byte
 		headers[name] = values[0]
 	}
 	return UploadAuthority{URL: presigned.URL, Headers: headers}, nil
+}
+
+func (s *S3ObjectStore) AuthorizeGet(ctx context.Context, objectKey, fileName string, lifetime time.Duration) (string, error) {
+	if s == nil || s.presigner == nil || s.bucket == "" || !validObjectKey(objectKey) {
+		return "", ErrInvalid
+	}
+	presigned, err := s.presigner.PresignGetObject(ctx, &s3.GetObjectInput{
+		Bucket: aws.String(s.bucket), Key: aws.String(objectKey), ResponseContentType: aws.String("application/zip"),
+		ResponseContentDisposition: aws.String(fmt.Sprintf("attachment; filename=%q", fileName)),
+	}, func(options *s3.PresignOptions) { options.Expires = lifetime })
+	if err != nil {
+		return "", fmt.Errorf("authorize diagnostic download: %w", err)
+	}
+	return presigned.URL, nil
 }
 
 func (s *S3ObjectStore) Stat(ctx context.Context, objectKey string) (ObjectMetadata, error) {

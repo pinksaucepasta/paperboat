@@ -40,7 +40,7 @@ func retryConfig(client LeaseClient, stderr *bytes.Buffer, waits *[]time.Duratio
 		sleep: func(_ context.Context, d time.Duration) bool { *waits = append(*waits, d); return true }}
 }
 
-// L41: a retryable 409 machine_unreachable is retried with a new key per try.
+// A retryable 409 machine_unreachable is retried with a new key per try.
 func TestCreateRetriesMachineUnreachableWithNewKeys(t *testing.T) {
 	client := &scriptedCreateClient{errs: []error{unreachable(), unreachable()}}
 	var stderr bytes.Buffer

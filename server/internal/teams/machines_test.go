@@ -176,7 +176,7 @@ func TestPostgresTeamMachineAuthority(t *testing.T) {
 	grant(enroller, machine, "selected_member", memberID, []string{"terminal", "files"}, true, "selected")
 	check(memberID, team, machine, "terminal", true)
 	check(memberID, team, machine, "exec", false)
-	// The installer keeps its personal access to a shared machine after a selected_member grant (X-12 fleet report).
+	// The installer keeps its personal access to a shared machine after a selected_member grant.
 	check(enroller, "", machine, "exec", true)
 	check(owner, team, machine, "terminal", false)
 	check(outsider, team, machine, "terminal", false)
@@ -195,7 +195,7 @@ func TestPostgresTeamMachineAuthority(t *testing.T) {
 	check(memberID, team, machine, "files", false)
 	machineAction(enroller, personal, "unshare")
 	check(enroller, "", personal, "files", true)
-	// A real unshare leaves the team's count and machine page (X-12: machine_count stayed 3 and shared=true).
+	// A real unshare leaves the team's count and machine page.
 	if current.MachineCount != 1 {
 		t.Fatalf("machine_count after unshare = %d, want 1", current.MachineCount)
 	}

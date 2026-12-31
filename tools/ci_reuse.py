@@ -47,7 +47,7 @@ EXTRA = {"cli": ("server/docs", "helper/deploy"), "edge": ("cli",), "server": ("
 # The areas (or one path inside an area) whose *_test.go files a group reads: it runs their `go test` (or builds a test binary, or scans them).
 # A group not named here reads no test file; a module's tests are no input of a group that only builds or reads the module.
 TESTS = {"shared": ("shared",), "cli": ("cli",), "relay": ("relay",), "helper": ("helper",), "server": ("server",),
-         "edge": ("edge", "cli/cmd/browserterminal-wasm"),  # ci-job.sh edge_extras: the drain test binary is built in cli
+         "edge": ("edge", "cli/internal/browserterminal"),  # ci-job.sh edge_extras: the drain test binary is built in cli
          "e2e": ("server", "relay/selfhost"),  # TestE2ECore (server/ee/e2e) builds relay's selfhost test binary
          "e2e-multi": ("server",),  # tools/e2e/run.sh builds server/ee/e2e's test binary
          "policy": AREAS,  # check_domains.py scans every tracked file, test_ci_shards.py reads a server test
@@ -80,11 +80,11 @@ PACKAGE_KEYS = {
     "e2e-multi": ((PB._replace(targets=AMD64), Build("server", ("./ee/e2e",), AMD64, test=True, cgo="1")), (), None),
     # test_ssh_mac_rows.py reads these; the other smoke tests read no Go file
     "smoke": ((), ("cli/cmd/pb/ssh_command.go", "cli/internal/hostruntime/service/service.go", "cli/internal/hostruntime/hostinstall/tray_darwin.go"), None),
-    # cli/tools/package-smoke.sh and .ps1 build pb for the release targets (build-release-asset.sh:77 mkwinres for the Windows resources)
+    # cli/tools/package-smoke.sh and .ps1 build pb for the release targets (build-release-asset.sh mkwinres for the Windows resources)
     "package": ((Build("cli", ("./cmd/pb",), ALL_PB), Build("cli", ("./tools/mkwinres",), (("linux", "amd64"), ("windows", "amd64")))), (), None),
-    # tools/ci-job.sh edge_extras (:228): the drain machine's test binary is built in cli
-    "edge": ((Build("cli", ("./cmd/browserterminal-wasm",), AMD64, test=True, cgo="1"),), (), ("cli",)),
-    # console/scripts/build-terminal-wasm.sh:13 and build-environment-vault-wasm.sh:39
+    # tools/ci-job.sh edge_extras: the drain machine's test binary is built in cli
+    "edge": ((Build("cli", ("./internal/browserterminal",), AMD64, test=True, cgo="1"),), (), ("cli",)),
+    # console/scripts/build-terminal-wasm.sh and build-environment-vault-wasm.sh
     # and console/scripts/check-shared-page.mjs, which screenshots the page tunnelmanager's test writes
     "console": ((Build("cli", ("./cmd/browserterminal-wasm", "./cmd/environmentvault-wasm"), WASM),
                  Build("cli", ("./internal/hostruntime/tunnelmanager",), AMD64, test=True, cgo="1")),
@@ -96,7 +96,7 @@ PACKAGE_KEYS = {
     # tools/test-web-images.sh: the console image builds its WASM, the core image the server
     "core-web": ((Build("cli", ("./cmd/browserterminal-wasm", "./cmd/environmentvault-wasm"), WASM),
                   Build("server", ("./cmd/paperboat-server",), AMD64)), (), None),
-    # mobile.yml: the Go core's vet and tests (go: ./mobile; pages: ./internal/splitdns) and gomobile bind (mobile/tool/build-core.sh:24)
+    # mobile.yml: the Go core's vet and tests (go: ./mobile; pages: ./internal/splitdns) and gomobile bind (mobile/tool/build-core.sh)
     "mobile": ((Build("cli", ("./mobile", "./internal/splitdns"), AMD64, test=True, cgo="1"),
                 Build("cli", ("./mobile",), (("android", "arm64"), ("android", "amd64")), cgo="1")), (), GO),
 }
@@ -128,7 +128,7 @@ GROUPS = {
     "core-web": (("server", "shared", "console", "admin"), ["core-web"]),
     "smoke": (("cli", "shared"), ["smoke"]),  # test_ssh_mac_rows.py reads cli/cmd/pb/ssh_command.go, test_winhost.py shared/policy/schema.json
     "policy": (AREAS, ["policy"]),  # reads the whole repository: domains, doc links, migration numbers
-    "e2e": (("cli", "server", "edge", "relay", "helper", "shared"), [*shards("e2e", 5), "e2e-services", "e2e-team-services", "e2e-private-udp", "e2e-scoped-token", "e2e-console-tunnel", "e2e-edge-moves", "e2e-shared-node", "e2e-core-edition", "e2e-update-streams", "e2e-update-idle-streams", "e2e-update-access", "e2e-relay-restart"]),
+    "e2e": (("cli", "server", "edge", "relay", "helper", "shared"), [*shards("e2e", 5), "e2e-services", "e2e-team-services", "e2e-private-udp", "e2e-scoped-token", "e2e-console-tunnel", "e2e-edge-moves", "e2e-shared-node", "e2e-core-edition", "e2e-update-streams", "e2e-update-idle-streams", "e2e-update-access", "e2e-relay-restart", "e2e-bad-network"]),
     "e2e-multi": (("cli", "server", "edge", "relay", "helper", "shared"), ["e2e-multi"]),
     "skip-audit": (GO, ["skip-audit"]),
     "platform-shared": (("shared",), [f"shared on {os}" for os in OSES]),
@@ -356,7 +356,7 @@ def record(repo, sha, run_id, keys, fetch=ci_gate.gh, run=git, second_jobs=(), r
         except subprocess.SubprocessError as error:
             failed.append(group)
             print(f"::warning::ci reuse: could not record {group}: {error}")
-    for group, (_, jobs) in GROUPS.items():  # why a group is not recorded, in the log (a silent miss cost a whole rerun, 2026-12-18)
+    for group, (_, jobs) in GROUPS.items():  # why a group is not recorded, in the log (a silent miss costs a whole rerun)
         if group not in green_groups(states) and any(j in states for j in jobs):
             print(f"ci reuse: {group} not recorded, not green: " + ", ".join(f"{j}={states.get(j, 'missing')}" for j in jobs if states.get(j) != "success")[:300])
     return recorded, failed

@@ -236,8 +236,7 @@ func requestNode(ctx context.Context, c *http.Client, target, secret string, in,
 }
 
 // inspectNode retries a read-only inspection twice when the helper is briefly busy (503 "installation busy;
-// retry" while its state lock is held) or the connection fails before any response, the way headscale
-// retries its own startup fetches with backoff (~/ref/headscale/hscontrol/app.go:403). Claim is never retried.
+// retry" while its state lock is held) or the connection fails before any response. Claim is never retried.
 func inspectNode(ctx context.Context, c *http.Client, target, secret, nonce string, out *Inspection) error {
 	for attempt := 1; ; attempt++ {
 		e := requestNode(ctx, c, target, secret, map[string]string{"nonce": nonce}, out)
@@ -373,7 +372,7 @@ func (s *Service) inspect(ctx context.Context, actor string, in EnrollRequest, o
 }
 
 func (s *Service) Enroll(ctx context.Context, actor string, in EnrollRequest, operator bool) ([]Installation, error) {
-	// Inspect, port checks, publish, the nameservers serving the record (nodeServedTimeout) and the claim.
+	// Inspect, port checks, publish, the nameservers serving the record (AuthoritativeServed) and the claim.
 	ctx, cancel := context.WithTimeout(ctx, 45*time.Second)
 	defer cancel()
 	n, e := s.inspect(ctx, actor, in, operator)
@@ -429,7 +428,7 @@ func (s *Service) Enroll(ctx context.Context, actor string, in EnrollRequest, op
 		return nil, e
 	}
 	// A server enrolled into one of the workspace's pair regions serves it from now on.
-	if _, e = s.database.SQL().ExecContext(ctx, syncTunnelPoolSQL, scope.Kind, scope.ID, sharesPerScope); e != nil {
+	if _, e = s.database.SQL().ExecContext(ctx, syncTunnelPoolSQL, scope.Kind, scope.ID, nodesPerScope); e != nil {
 		return nil, portTaken(e)
 	}
 	return s.list(ctx, actor, scope, operator)
@@ -475,32 +474,27 @@ func (s *Service) reserve(ctx context.Context, actor string, scope Scope, i Insp
 	if existing != 0 && existing != len(i.Components) {
 		return nil, "", ErrUsed
 	}
-	// Only a per-scope bound: a server-wide total would let one scope's installations refuse every other scope's.
-	var scoped int
-	if e = tx.QueryRowContext(ctx, `SELECT count(*) FROM paperboat.selfhost_installations WHERE state='active' AND scope_kind=$1 AND scope_id=$2`, scope.Kind, scope.ID).Scan(&scoped); e != nil {
-		return nil, "", e
-	}
+	// Only per-scope bounds: a server-wide total would let one scope's installations refuse every other scope's.
+	has := place{tunnel: true, relay: true}
 	if existing == 0 {
-		if scoped+len(i.Components) > 256 {
-			return nil, "", ErrLimit
+		if has, e = placeFor(findSQL(ctx, tx), scope, ""); e != nil {
+			return nil, "", e
 		}
-		for _, c := range i.Components {
-			if e = regionHasRoom(findSQL(ctx, tx), scope, c.Region); e != nil {
-				return nil, "", e
-			}
+		if has.full != nil && join == nil && machine == nil { // no server, so no switch
+			return nil, "", has.full
 		}
 	}
 	name, server := i.Name, sql.NullString{}
 	if machine != nil {
 		name = machine.name
-		if server.String, e = s.addMachineServer(ctx, tx, machine, key, scope); e != nil {
+		if server.String, e = s.addMachineServer(ctx, tx, machine, key, scope, has); e != nil {
 			return nil, "", e
 		}
 		server.Valid = true
 	}
 	if join != nil {
 		name = join.name
-		if server.String, e = join.reserveServer(ctx, tx, key, claimAddress, s.now()); e != nil {
+		if server.String, e = join.reserveServer(ctx, tx, key, claimAddress, has, s.now()); e != nil {
 			return nil, "", e
 		}
 		server.Valid = true
@@ -582,7 +576,8 @@ FROM paperboat.selfhost_installations i JOIN paperboat.control_tunnel_nodes n ON
 			roles, transports = `["edge"]`, `["http3","http2"]`
 		}
 		now := s.now().UTC()
-		_, e = tx.ExecContext(ctx, `INSERT INTO paperboat.control_tunnel_nodes(id,edge_pool,protocol_version,process_epoch,endpoint_host,endpoint_tcp_port,endpoint_quic_port,state,ready,region,failure_domain,roles,transports,capacity_used,capacity_observed_at,registry_expires_at,allowed_account_ids,tls_spki_sha256) VALUES($1,$2,'1.0',$3,$4,$5,$6,'registered',false,$7,$8,ARRAY(SELECT jsonb_array_elements_text($9::jsonb)),ARRAY(SELECT jsonb_array_elements_text($10::jsonb)),0,$11,$11,NULL,$12)`, r.NodeID, r.InstallationID, "", i.EndpointHost, c.TCPPort, c.QUICPort, c.Region, c.FailureDomain, roles, transports, now, pin)
+		// A role that is switched off is out of service from the start, as after its drain.
+		_, e = tx.ExecContext(ctx, `INSERT INTO paperboat.control_tunnel_nodes(id,edge_pool,protocol_version,process_epoch,endpoint_host,endpoint_tcp_port,endpoint_quic_port,state,ready,region,failure_domain,roles,transports,capacity_used,capacity_observed_at,registry_expires_at,allowed_account_ids,tls_spki_sha256,drain_deadline) VALUES($1,$2,'1.0',$3,$4,$5,$6,CASE WHEN $13 THEN 'registered' ELSE 'draining' END,false,$7,$8,ARRAY(SELECT jsonb_array_elements_text($9::jsonb)),ARRAY(SELECT jsonb_array_elements_text($10::jsonb)),0,$11,$11,NULL,$12,CASE WHEN NOT $13 THEN now() END)`, r.NodeID, r.InstallationID, "", i.EndpointHost, c.TCPPort, c.QUICPort, c.Region, c.FailureDomain, roles, transports, now, pin, has.runs(c.Capability))
 		if e != nil {
 			return nil, "", e
 		}

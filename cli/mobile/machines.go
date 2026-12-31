@@ -22,7 +22,6 @@ import (
 	"github.com/pinksaucepasta/paperboat/shared/devicetype"
 	wire "github.com/pinksaucepasta/paperboat/shared/machineservices"
 	"github.com/pinksaucepasta/paperboat/shared/peernetwork"
-	"github.com/pinksaucepasta/paperboat/shared/releaseindex"
 	"github.com/pinksaucepasta/paperboat/shared/serverclock"
 	"github.com/pinksaucepasta/paperboat/shared/serverfeature"
 	"github.com/pinksaucepasta/paperboat/shared/sshnames"
@@ -143,11 +142,10 @@ func (i *inventory) clear(scope uint64, keepDomain bool) {
 }
 
 // browserRoutes names each online machine's published ports as the laptop gateway does
-// (cli/internal/daemoncmd/coordinator_routes.go:244-310): <port>.<machine>, the port's names <name>.<machine>, and the
+// (cli/internal/daemoncmd/coordinator_routes.go): <port>.<machine>, the port's names <name>.<machine>, and the
 // front desk *.<machine> for any other name, a LAN host's names (lanroute.Names) and a port's short one (<name>.<domain>, one of
 // lanroute.ShortNames). Like the laptop
-// it skips unapproved machines and expired listings (coordinator.go:270), keeps a name's first route
-// (coordinator_routes.go:301), and bounds the table (machineguard.MaxBrowserAliases).
+// it skips unapproved machines and expired listings, keeps a name's first route, and bounds the table (machineguard.MaxBrowserAliases).
 func browserRoutes(byAlias map[string]api.UserMachine, services []api.MachineServicesMachine, names map[string][]string, short []string, domain string) map[string]splitdns.BrowserRoute {
 	routes := map[string]splitdns.BrowserRoute{}
 	if domain == "" {
@@ -491,7 +489,7 @@ func (c *Core) loadInventory(parent context.Context) ([]api.UserMachine, string,
 	defer cancel()
 	machines, err := client.ListMachines(ctx, nil)
 	if err != nil {
-		return nil, "", nil, cmp.Or(c.tooOld(err), apiFailure("Paperboat could not load your machines", err))
+		return nil, "", nil, apiFailure("Paperboat could not load your machines", err)
 	}
 	domain := c.pinnedDomain()
 	if domain == "" {
@@ -561,22 +559,6 @@ func (c *Core) pinDomain(s *session, raw string) string {
 		return ""
 	}
 	return domain
-}
-
-// tooOld is the answer when the server has no endpoint for something the app cannot work without (sign-in, the list of
-// computers, opening a terminal), else nil. The rest of the app goes on, and each account is judged by its own server.
-func (c *Core) tooOld(err error) error {
-	var refused *api.APIError
-	if !errors.As(err, &refused) || refused.Code != serverfeature.MissingCode {
-		return nil
-	}
-	ctx, cancel := context.WithTimeout(c.lifetime, 5*time.Second)
-	defer cancel()
-	server := c.issuer
-	if policy, err := api.FetchUpdatePolicy(ctx, c.issuer, c.http); err == nil && releaseindex.IsVersion(policy.ServerVersion) {
-		server += " (version " + policy.ServerVersion + ")"
-	}
-	return failure("server_too_old", "Update your server. It is missing something this app needs. Server: "+server+".", err)
 }
 
 // apiFailure turns a server or network error into a sentence for the screen. Server codes never reach the user; a

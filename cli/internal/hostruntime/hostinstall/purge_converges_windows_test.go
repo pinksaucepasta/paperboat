@@ -41,7 +41,7 @@ func TestWindowsPurgeConvergesWhileAnOldCLIIsRunning(t *testing.T) {
 	if err := Uninstall(ctx); err != nil {
 		t.Fatalf("uninstall with an old CLI still running from the install: %v", err)
 	}
-	// L1/L2: the uninstall takes the command off the machine PATH and the firewall group away.
+	// The uninstall takes the command off the machine PATH and the firewall group away.
 	if len(machine.pathRemoved) != 1 || machine.pathRemoved[0] != bin || machine.firewallRemovals != 1 {
 		t.Fatalf("PATH removed %v, firewall removals %d; want %s and 1", machine.pathRemoved, machine.firewallRemovals, bin)
 	}

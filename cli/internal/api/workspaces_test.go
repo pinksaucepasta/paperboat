@@ -223,7 +223,7 @@ func TestWorkspaceListAcceptsTheTeamMachineApprovalFlag(t *testing.T) {
 	}
 }
 
-// Roles the server adds later (F19: billing, auditor) must not make the workspace list fail.
+// Roles the server adds later (billing, auditor) must not make the workspace list fail.
 func TestWorkspaceListAcceptsRolesAddedByTheServer(t *testing.T) {
 	for role, ok := range map[string]bool{"billing": true, "auditor": true, "future_role": true, "": false, "Admin": false, "x y": false} {
 		server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {

@@ -15,9 +15,9 @@ import (
 
 // Removing a team machine must not lose to the enroller's other machines refreshing their peer configuration: it
 // revokes the machine's enrollment CLI session and certificates, whose triggers bump those machines' peer identities,
-// and in one serializable transaction that lost every retry to their configuration requests (the personal revoke failed
-// 4/4 so on a restored prod dump, 2026-11-20). Here 4 writers bump them without pause while the team removes the machine.
-// Deleting the team removes its machines the same way and must not lose either.
+// and one serializable transaction would lose every retry to their configuration requests. Here 4 writers bump them
+// without pause while the team removes the machine. Deleting the team removes its machines the same way and must not
+// lose either.
 func TestPostgresTeamMachineRemoveWhileTheEnrollersMachinesRefreshTheirConfig(t *testing.T) {
 	for _, action := range []string{"remove", "delete"} {
 		t.Run(action, func(t *testing.T) { teamRemovalUnderPeerWriters(t, action) })

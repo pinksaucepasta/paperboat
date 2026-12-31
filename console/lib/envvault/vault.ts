@@ -18,19 +18,19 @@ export type Vault = Schemas["EnvironmentPasswordVault"]
  * one of them with `machine`.
  */
 export type EnvScope = { kind: "personal" | "team"; owner: string; machine: string; workspace: string }
-type Scope = Schemas["EnvironmentVaultScope"]
+export type Scope = Schemas["EnvironmentVaultScope"]
 export type EnvRecord = Schemas["VaultRecordState"]
 type RecordsPage = Data<"/v1/environment/scopes/{owner_kind}/{owner_id}/records">
 type WorkspaceRecords = Data<"/v1/environment/records">
-type Recipient = Schemas["EnvironmentVaultLayerRecipient"]
+export type Recipient = Schemas["EnvironmentVaultLayerRecipient"]
 type RecipientsPage = Data<"/v1/environment/layers">
-type Team = Data<"/v1/environment/teams/{team_id}">
+export type Team = Data<"/v1/environment/teams/{team_id}">
 
 /** Some machines still need their key for this scope; the saved change reaches them after a retry. */
 export class DeliveryPending extends Error {
   constructor(readonly failed: number) {
     super(
-      `Saved. ${failed === 1 ? "One machine" : `${failed} machines`} will receive it after your next change, or run pb env resume.`,
+      `Saved. ${failed === 1 ? "One machine" : `${failed} machines`} didn’t get it yet. Reload this page to try again.`,
     )
   }
 }
@@ -229,21 +229,21 @@ async function ensureAnchor(scope: EnvScope, vault: Vault): Promise<Scope> {
   }
 }
 
-async function recipients(scope: EnvScope): Promise<Recipient[]> {
+export async function recipients(scope: EnvScope): Promise<Recipient[]> {
   const items: Recipient[] = []
-  for (let offset = 0, pages = 0; pages < 100; pages++) {
+  for (let offset = 0; ;) {
     const params = new URLSearchParams({
       workspace: scope.workspace,
       owner_kind: scope.kind,
       owner_id: scope.owner,
       machine_id: scope.machine,
       state: "pending",
-      limit: "50",
+      limit: "200",
       offset: String(offset),
     })
     const page = await api<RecipientsPage>(`environment/layers?${params}`)
     const p = page.pagination
-    if (page.items.length > 50 || p.offset !== offset || p.total < offset + page.items.length) {
+    if (page.items.length > 200 || p.offset !== offset || p.total < offset + page.items.length) {
       throw new Error(loadFailed, { cause: "ENV recipient paging was invalid." })
     }
     items.push(...page.items)
@@ -257,23 +257,41 @@ async function recipients(scope: EnvScope): Promise<Recipient[]> {
     }
     offset = p.next_offset
   }
-  throw new Error("Too many ENV recipients.")
+}
+
+export const readTeam = (scope: EnvScope) =>
+  api<Team>(`environment/teams/${encodeURIComponent(scope.owner)}?workspace=${encodeURIComponent(scope.workspace)}`)
+
+/** Seals a place's key in the worker to one machine's registered key, and stores it for that machine. */
+export async function sendKey(vault: Vault, anchor: Scope, recipient: Recipient, team?: Team): Promise<void> {
+  const layer = await vaultCrypto<{ operation_id: string; envelope: string }>({
+    action: "host-layer",
+    vault,
+    scope: anchor,
+    workspace_id: anchor.workspace_id,
+    recipient_metadata: recipient,
+    operation_id: operationId(),
+    ...(team ? { team } : {}),
+  })
+  await api(
+    `environment/layers/${encodeURIComponent(recipient.machine_id)}?workspace=${encodeURIComponent(anchor.workspace_id)}`,
+    {
+      method: "PUT",
+      headers: json,
+      body: JSON.stringify({ operation_id: layer.operation_id, envelope: layer.envelope }),
+    },
+  )
 }
 
 /**
  * Like the CLI after every set: each machine allowed to receive this scope but holding no key
- * for it gets one, sealed in the worker to that machine's registered key. Machines that already
- * have the key read new records themselves at their next launch, so most edits seal nothing.
+ * for it gets one. Machines that already have the key read new records themselves at their next
+ * launch, so most edits seal nothing.
  */
 async function deliver(scope: EnvScope, vault: Vault, anchor: Scope): Promise<void> {
   const pending = await recipients(scope)
   if (pending.length === 0) return
-  const team =
-    scope.kind === "team"
-      ? await api<Team>(
-          `environment/teams/${encodeURIComponent(scope.owner)}?workspace=${encodeURIComponent(scope.workspace)}`,
-        )
-      : undefined
+  const team = scope.kind === "team" ? await readTeam(scope) : undefined
   if (team && team.entitled === false) {
     throw new ApiError(
       403,
@@ -284,23 +302,7 @@ async function deliver(scope: EnvScope, vault: Vault, anchor: Scope): Promise<vo
   let failed = 0
   for (const recipient of pending) {
     try {
-      const layer = await vaultCrypto<{ operation_id: string; envelope: string }>({
-        action: "host-layer",
-        vault,
-        scope: anchor,
-        workspace_id: scope.workspace,
-        recipient_metadata: recipient,
-        operation_id: operationId(),
-        ...(team ? { team } : {}),
-      })
-      await api(
-        `environment/layers/${encodeURIComponent(recipient.machine_id)}?workspace=${encodeURIComponent(scope.workspace)}`,
-        {
-          method: "PUT",
-          headers: json,
-          body: JSON.stringify({ operation_id: layer.operation_id, envelope: layer.envelope }),
-        },
-      )
+      await sendKey(vault, anchor, recipient, team)
     } catch {
       failed++
     }
@@ -365,28 +367,8 @@ export const saveVariables = (scope: EnvScope, source: Source, windows = false) 
 export const removeVariables = (scope: EnvScope, names: string[]) =>
   writeRecords(scope, { values: names.map((name) => ({ name, value: "" })), deleted: true })
 
-/** The places whose key one machine still lacks: it was added, or paired again, after they were last changed. */
-export async function placesMissingOn(machine: string, workspace: string, signal?: AbortSignal): Promise<EnvScope[]> {
-  const params = new URLSearchParams({ workspace })
-  const context = await api<Data<"/v1/environment/layers/{machine_id}">>(
-    `environment/layers/${encodeURIComponent(machine)}?${params}`,
-    { signal },
-  )
-  return context.layers
-    .filter((layer) => layer.state === "pending")
-    .map(({ source }) => ({
-      kind: source.owner_kind,
-      owner: source.owner_id,
-      machine: source.machine_id,
-      workspace: source.workspace_id,
-    }))
-}
-
-/** Gives every machine that still lacks a place's key that key. */
-export async function sendKeys(scopes: EnvScope[]): Promise<void> {
-  const vault = await currentVault()
-  for (const scope of scopes) {
-    const anchor = await readScope(scope)
-    if (anchor) await deliver(scope, vault, anchor)
-  }
+/** The places, of those given, whose key one machine lacks and this account may give it. */
+export async function placesMissingOn(machine: string, places: EnvScope[]): Promise<EnvScope[]> {
+  const lists = await Promise.all(places.map((place) => recipients(place)))
+  return places.filter((_, index) => lists[index].some((recipient) => recipient.machine_id === machine))
 }

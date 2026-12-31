@@ -72,7 +72,7 @@ func OpenResetting(ctx context.Context, config Config, now func() time.Time) (st
 	}
 	path := filepath.Join(config.Root, "state.db")
 	if info, statErr := os.Lstat(path); statErr != nil || !info.Mode().IsRegular() {
-		return nil, "", err // not a plain database file: refuse as before
+		return nil, "", err // not a plain database file: refuse
 	}
 	if now == nil {
 		now = time.Now

@@ -31,6 +31,7 @@ import (
 	"github.com/pinksaucepasta/paperboat/cli/internal/lanroute"
 	"github.com/pinksaucepasta/paperboat/cli/internal/peertransport/networkmonitor"
 	"github.com/pinksaucepasta/paperboat/cli/internal/peertransport/tailnet"
+	"github.com/pinksaucepasta/paperboat/cli/internal/resolver"
 	"github.com/pinksaucepasta/paperboat/cli/internal/tunnel"
 	wire "github.com/pinksaucepasta/paperboat/shared/machineservices"
 	"github.com/pinksaucepasta/paperboat/shared/supportref"
@@ -483,7 +484,7 @@ func TestNoSessionLoadsWhileSigningOut(t *testing.T) {
 }
 
 func TestTypedAheadInputOnlyReplaysIntoAQuickResume(t *testing.T) {
-	c := testCore(t)
+	c, events := sendCore(t)
 	term := &terminal{core: c, handle: "t_1"}
 	c.mu.Lock()
 	c.terminals[term.handle] = term
@@ -505,6 +506,11 @@ func TestTypedAheadInputOnlyReplaysIntoAQuickResume(t *testing.T) {
 		{"fresh attach after a drop", false, 0, ""},
 		{"late resume", true, 2 * pendingInputAge, ""},
 	} {
+		// Keys a silent link already took are in the queue, and the next link sends them: they are not "not sent".
+		term.queue = resolver.NewTerminalInputQueue(4)
+		if _, err := term.queue.Enqueue([]byte("sent by the next link")); err != nil {
+			t.Fatal(err)
+		}
 		term.mu.Lock()
 		term.conn, term.linked, term.pending, term.pendingAt = nil, false, []byte("ls\r"), time.Now().Add(-tc.age)
 		term.mu.Unlock()
@@ -514,6 +520,14 @@ func TestTypedAheadInputOnlyReplaysIntoAQuickResume(t *testing.T) {
 		if got := string(conn.written); got != tc.want {
 			t.Errorf("%s: replayed %q, want %q", tc.name, got, tc.want)
 		}
+		message := waitEvent(t, events, func(e map[string]any) bool { return e["state"] == "attached" })["message"]
+		if tc.want == "" && message != "The last keys you typed were not sent. Check the screen before typing again." || tc.want != "" && message != nil {
+			t.Errorf("%s: the person was told %q", tc.name, message)
+		}
+		if len(term.queue.After(0)) != 1 {
+			t.Errorf("%s: the queued keys did not stay for the next link", tc.name)
+		}
+		term.unsentAt = time.Time{}
 	}
 }
 
@@ -658,15 +672,15 @@ func TestSharedWithYouMeansAnotherAccountsMachine(t *testing.T) {
 		carries  bool
 	}{
 		{"own machine", api.UserMachine{OwnerAccount: "acct_me"}, false, true, true, true},
-		{"own machine in a team, in Personal", api.UserMachine{OwnerAccount: "acct_me", Shared: true}, false, true, true, true},
-		{"own machine in a team, in the team", api.UserMachine{OwnerAccount: "acct_me", Shared: true}, false, true, true, true},
-		{"someone else's machine", api.UserMachine{OwnerAccount: "acct_other", Shared: true}, true, false, false, false},
+		{"own machine in a team, in Personal", api.UserMachine{OwnerAccount: "acct_me", InTeam: true}, false, true, true, true},
+		{"own machine in a team, in the team", api.UserMachine{OwnerAccount: "acct_me", InTeam: true}, false, true, true, true},
+		{"someone else's machine", api.UserMachine{OwnerAccount: "acct_other", InTeam: true}, true, false, false, false},
 		{"someone else's machine in no team", api.UserMachine{OwnerAccount: "acct_other"}, true, false, false, false},
-		{"a team's machine", api.UserMachine{OwnerTeamID: "team_1", Shared: true}, false, false, false, false},
-		{"a team's machine I manage", api.UserMachine{OwnerTeamID: "team_1", Shared: true, CanManage: true}, false, true, false, true},
+		{"a team's machine", api.UserMachine{OwnerTeamID: "team_1", InTeam: true}, false, false, false, false},
+		{"a team's machine I manage", api.UserMachine{OwnerTeamID: "team_1", InTeam: true, CanManage: true}, false, true, false, true},
 	} {
 		m := base
-		m.OwnerAccount, m.OwnerTeamID, m.Shared, m.CanManage = tc.machine.OwnerAccount, tc.machine.OwnerTeamID, tc.machine.Shared, tc.machine.CanManage
+		m.OwnerAccount, m.OwnerTeamID, m.InTeam, m.CanManage = tc.machine.OwnerAccount, tc.machine.OwnerTeamID, tc.machine.InTeam, tc.machine.CanManage
 		if got := sharedWithYou(m, "acct_me"); got != tc.shared {
 			t.Errorf("%s: sharedWithYou = %v, want %v", tc.name, got, tc.shared)
 		}

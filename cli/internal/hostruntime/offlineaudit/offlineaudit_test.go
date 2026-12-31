@@ -136,7 +136,7 @@ func TestSSHEventsKeepTheirIDsAndUploadAtMostOncePerInterval(t *testing.T) {
 	var mu sync.Mutex
 	var uploads []time.Time
 	var bodies []string
-	// The first upload stays in flight until the burst is recorded (CI run 41998830882 interleaved so).
+	// The first upload stays in flight until the burst is recorded.
 	release := make(chan struct{})
 	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		body, _ := io.ReadAll(r.Body)

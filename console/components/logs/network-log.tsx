@@ -17,6 +17,8 @@ import { Empty, EmptyContent, EmptyDescription, EmptyHeader, EmptyMedia, EmptyTi
 import { Way } from "@/components/way"
 
 const minute = 60_000
+/** What leaves an event of its own in the activity log; private ports and exit nodes do not. */
+const hasActivity = new Set(["terminal", "exec", "ssh", "file_transfer"])
 
 /** Network: the connections to the workspace's machines, allowed and refused, newest first. A row opens its details. */
 export function NetworkLog({
@@ -199,11 +201,11 @@ function FlowDrawer({ flow, place, onClose }: { flow: Flow; place: LogPlace; onC
         ["Times", flow.count > 1 ? String(flow.count) : ""],
       ]}
     >
-      {flow.access_session_id && (
+      {flow.access_session_id && hasActivity.has(flow.protocol) && (
         <Button
           variant="outline"
           onClick={() => {
-            // The access events of this connection: its member, machine and time (events carry the session in their details).
+            // Its access can begin well before the connection; the time only keeps the search short.
             place.go(
               {
                 ...place.filters,
@@ -212,10 +214,11 @@ function FlowDrawer({ flow, place, onClose }: { flow: Flow; place: LogPlace; onC
                 denied: false,
                 q: "",
                 area: "all",
-                action: "machine.access_started,machine.access_ended",
-                member: flow.source.account_id || place.filters.member,
+                action: "",
+                connection: flow.access_session_id,
+                member: "",
                 range: "custom",
-                since: new Date(Date.parse(flow.started_at) - minute).toISOString(),
+                since: new Date(Date.parse(flow.started_at) - 24 * 60 * minute).toISOString(),
                 until: new Date(end + minute).toISOString(),
               },
               flow.destination.machine_id,

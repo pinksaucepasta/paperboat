@@ -49,7 +49,7 @@ WHERE id IN(SELECT edge_node_id FROM paperboat.control_connector_generations WHE
 		{"offline", `UPDATE paperboat.user_machines SET online=false WHERE id=$1`, `UPDATE paperboat.user_machines SET online=true WHERE id=$1`, ErrMachineOffline},
 		{"released seat", `UPDATE paperboat.user_machines SET seat_state='released' WHERE id=$1`, `UPDATE paperboat.user_machines SET seat_state='occupied' WHERE id=$1`, ErrMachineOffline},
 		// Gone for good answers not found before offline: a running send waits through machine_offline but must stop at
-		// once for these (F14-02). They run before "revoked", whose tombstone trigger cannot be undone by a restore.
+		// once for these. They run before "revoked", whose tombstone trigger cannot be undone by a restore.
 		// The first two write what RevokeUserMachine (disconnect) and DeleteUserMachine write; the third leaves the
 		// tombstone columns empty so only the state check's order decides.
 		{"disconnected while offline", `UPDATE paperboat.user_machines SET state='disconnected',online=false,revoked_at=now(),deleted_at=now(),disconnected_at=now() WHERE id=$1`, `UPDATE paperboat.user_machines SET state='online',online=true,revoked_at=NULL,deleted_at=NULL,disconnected_at=NULL WHERE id=$1`, ErrNotFound},

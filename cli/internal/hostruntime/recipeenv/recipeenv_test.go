@@ -539,7 +539,7 @@ func TestLimits(t *testing.T) {
 	if withinLimits("linux", map[string]string{"A": "1"}) != nil {
 		t.Fatal("small set refused")
 	}
-	// Windows builds every process environment from HKLM: far smaller limits, counted in UTF-16 units (P8 #3).
+	// Windows builds every process environment from HKLM: far smaller limits, counted in UTF-16 units.
 	big := map[string]string{"A": strings.Repeat("x", 6000), "B": strings.Repeat("x", 6000), "C": strings.Repeat("x", 6000)}
 	if withinLimits("linux", big) != nil || withinLimits("windows", big) == nil {
 		t.Fatal("18 KB in all must pass on Linux and fail on Windows")
@@ -568,7 +568,7 @@ func TestBindWritesNothingWhenEnrollmentDisagrees(t *testing.T) {
 		"other token":  func(e Enrollment) Enrollment { e.TokenID = "zzzzzzzzzz"; return e },
 		"no machine":   func(e Enrollment) Enrollment { e.MachineID = ""; return e },
 		"bad identity": func(e Enrollment) Enrollment { e.IdentityPublicKey = "short"; return e },
-		// L9 D2: the host child saved another machine key than the one root sent.
+		// The host child saved another machine key than the one root sent.
 		"other machine key": func(e Enrollment) Enrollment {
 			e.MachinePublicKey = base64.StdEncoding.EncodeToString(hybridkemtest.Public(1))
 			return e
@@ -612,7 +612,7 @@ func TestUserSideMachineProofSignsOnlyTheRecipeRequest(t *testing.T) {
 	}
 }
 
-// L9 #8: the pbr_ token never crosses the work socket; the host child gets a session and root's key only.
+// The pbr_ token never crosses the work socket; the host child gets a session and root's key only.
 func TestBindSendsTheHostChildASessionNotTheToken(t *testing.T) {
 	h := newHarness(t)
 	h.bind()
@@ -633,7 +633,7 @@ func TestBindSendsTheHostChildASessionNotTheToken(t *testing.T) {
 	}
 }
 
-// P8 #5: a removal that failed must not leave the old hash, or the next answer with the same values applies nothing.
+// A removal that failed must not leave the old hash, or the next answer with the same values applies nothing.
 func TestFailedRemovalReappliesOnTheNextAnswer(t *testing.T) {
 	h := newHarness(t)
 	h.bind()
@@ -652,7 +652,7 @@ func TestFailedRemovalReappliesOnTheNextAnswer(t *testing.T) {
 	}
 }
 
-// P8 #10: a hung login-user helper is cut off; Refresh returns and Bind/Remove are not blocked behind it.
+// A hung login-user helper is cut off; Refresh returns and Bind/Remove are not blocked behind it.
 func TestProofHelperIsBounded(t *testing.T) {
 	h := newHarness(t)
 	h.bind()
@@ -673,7 +673,7 @@ func TestProofHelperIsBounded(t *testing.T) {
 	}
 }
 
-// P8 #10: a flood of recipe events costs at most one refresh per EventGap.
+// A flood of recipe events costs at most one refresh per EventGap.
 func TestEventRefreshesAreSpaced(t *testing.T) {
 	h := newHarness(t)
 	h.bind()
@@ -705,7 +705,7 @@ func TestEventRefreshesAreSpaced(t *testing.T) {
 	}
 }
 
-// P8 #11: names the machine scope never takes are reported, not dropped in silence.
+// Names the machine scope never takes are reported, not dropped in silence.
 func TestSkippedNamesAreReported(t *testing.T) {
 	h := newHarness(t)
 	var logged []string
@@ -765,7 +765,7 @@ func TestBindWritesNothingOutsideRoot(t *testing.T) {
 	}
 }
 
-// L14: pb pair --name reaches the host child's enroll request; ValidName bounds it.
+// pb pair --name reaches the host child's enroll request; ValidName bounds it.
 func TestBindForwardsTheMachineName(t *testing.T) {
 	h := newHarness(t)
 	if err := h.service.Bind(context.Background(), h.token.String(), "web-1"); err != nil {

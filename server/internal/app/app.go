@@ -353,18 +353,7 @@ func New(opts Options) (*App, error) {
 	userMachineService.ConfigureTerminalSessions(mintKeys, helperHTTPClient(store, opts.Config.TerminalSessions.OperationTimeout))
 	userMachineService.ConfigureMachineControl(mintKeys, normalizeHelperIssuer(opts.Config.HTTP.PublicBaseURL))
 	publicBaseURL := strings.TrimRight(config.NormalizeIssuer(opts.Config.HTTP.PublicBaseURL), "/")
-	releaseBaseURL := strings.TrimRight(config.NormalizeIssuer(opts.Config.ReleaseBaseURL), "/")
-	if releaseBaseURL == "" {
-		releaseBaseURL = publicBaseURL
-	}
-	installerVariables := ""
-	if server, version := opts.Config.InstallerSelection(); server != "" {
-		installerVariables = "PB_SERVER='" + server + "' "
-		if version != "" {
-			installerVariables += "PB_VERSION='" + version + "' "
-		}
-	}
-	userMachineService.ConfigureBootstrapCommand("curl -fsSL " + releaseBaseURL + " | " + installerVariables + "sh")
+	userMachineService.ConfigureBootstrapCommand(opts.Config.InstallCommand())
 	if err := userMachineService.ConfigureRuntimeRoute(opts.Config.RuntimeBaseDomain, opts.Config.UserMachines.RuntimeListenPort); err != nil {
 		return nil, err
 	}
@@ -563,10 +552,6 @@ func New(opts Options) (*App, error) {
 	}
 	diagnosticUploadService, err := diagnosticuploads.New(diagnosticRepository, diagnosticuploads.ServerStorage{Storage: fileStorage})
 	if err != nil {
-		_ = store.Close()
-		return nil, err
-	}
-	if err = diagnosticUploadService.SetRetention(opts.Config.Diagnostics.Retention); err != nil {
 		_ = store.Close()
 		return nil, err
 	}
@@ -835,6 +820,7 @@ func New(opts Options) (*App, error) {
 		Tickets:             browserterminal.TicketStore{DB: store},
 		HoldsCarrier:        browserterminal.CarrierHolder{DB: store}.Holds,
 		Authorizer:          browserterminal.MachineAuthorizer{Service: userMachineService, Inspector: inspectorHandlers.Access, Recordings: recordingService},
+		SenderNames:         userMachineService.SenderNames,
 		Signer:              mintKeys,
 		Issuer:              normalizeHelperIssuer(opts.Config.HTTP.PublicBaseURL),
 		AllowedOrigins:      append([]string(nil), opts.Config.HTTP.AllowedOrigins...),
@@ -854,6 +840,7 @@ func New(opts Options) (*App, error) {
 		_ = store.Close()
 		return nil, fmt.Errorf("passkeys of the admin panel: %w", err)
 	}
+	userMachineService.Notice = (&signin.Service{Mail: opts.Config.Mail, ConsoleOrigin: opts.Config.HTTP.BrowserLoginOrigin, OutsideProvider: !ownAccounts}).NoticeTx
 	var signIn *signin.Service
 	if ownAccounts {
 		signIn = &signin.Service{Store: store, Auth: authService, Devices: deviceAuthService, Operators: operatorAuthService, Teams: teamService, Key: opts.Config.Secrets.EncryptionKey, Mail: opts.Config.Mail,

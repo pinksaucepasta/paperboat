@@ -121,7 +121,7 @@ func (s *Service) RecordUpdateObservation(ctx context.Context, environmentID, us
 		return ErrUpdateObservationInvalid
 	}
 	payloadHash := hashUpdateObservation(observation)
-	// As in RecordMachineCapabilitiesObservation: a repeated state is answered by one read. The same operation with
+	// As in RecordAvailabilityObservation: a repeated state is answered by one read. The same operation with
 	// another payload is a conflict and is left to the locked decision.
 	var unchanged bool
 	if err := s.db.Pool().QueryRow(ctx, `SELECT EXISTS(SELECT 1 FROM user_machine_update_observations o JOIN user_machines m ON m.id=o.user_machine_id

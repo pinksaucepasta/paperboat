@@ -61,7 +61,8 @@ export function NavigationGroups({
 }) {
   const { setOpenMobile } = useSidebar()
   const item = ({ href, title, icon: Icon }: NavigationItem) => (
-    <SidebarMenuItem key={href}>
+    // The console hides Billing with a script before React takes over (components/navigation.tsx).
+    <SidebarMenuItem key={href} suppressHydrationWarning>
       <SidebarMenuButton
         isActive={isActive(href)}
         render={<Link href={href} prefetch={prefetch} onClick={() => setOpenMobile(false)} />}

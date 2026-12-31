@@ -11,8 +11,8 @@ import (
 	"testing"
 )
 
-// 2026-11-06 00:10:05Z: a replaced edge process cancelled its in-flight call as it exited, and the
-// server reported a carrier_unavailable 503 (context_canceled) for a caller that was already gone.
+// A replaced edge process cancels its in-flight call as it exits; that must not report a
+// carrier_unavailable 503 (context_canceled) for a caller that is already gone.
 func TestServiceErrorOfAHungUpCallerIsNotReportedAsAnOutage(t *testing.T) {
 	var logs bytes.Buffer
 	previous := slog.Default()

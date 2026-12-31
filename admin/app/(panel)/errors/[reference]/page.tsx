@@ -1,5 +1,7 @@
 "use client"
 
+import { DownloadSimpleIcon } from "@phosphor-icons/react"
+import { useMutation } from "@tanstack/react-query"
 import Link from "next/link"
 import { useState } from "react"
 import { CopyButton, CopyText, copyShown } from "@/components/copy-button"
@@ -8,6 +10,7 @@ import { errorActions, errorWhile, errorWho, errorWords } from "@/components/cus
 import { MachinesList } from "@/components/customers/machines"
 import { Name, Table } from "@/components/data-table"
 import { ErrorBlock } from "@/components/error-block"
+import { ErrorMessage } from "@/components/error-reference"
 import { errorHref, RecordLink, userHref } from "@/components/links"
 import { ListPager } from "@/components/list-pager"
 import { Copied, Facts, FactSkeleton, Page, Panel, RecordHeader } from "@/components/page"
@@ -24,8 +27,8 @@ import {
   type TrackerDetail,
 } from "@/components/error-view"
 import { useCount } from "@/lib/last-count"
-import { useApiQuery, useFeature, type Data } from "@/lib/api"
-import { count } from "@/lib/format"
+import { api, useApiQuery, useFeature, type Data } from "@/lib/api"
+import { count, formatBytes } from "@/lib/format"
 import { sourceFrames } from "@/lib/tracker"
 
 type Lookup = Data<"/v1/admin/support/{reference}">
@@ -46,10 +49,9 @@ export default function ErrorPage() {
   const shown = useCount("people", e && (latest ? people.length : 0), 1)
   const who = useCount("who", e && people.length, 1)
   const tracked = useCount("tracked", e && Number(Boolean(e.sentry_search_url)), 1)
-  const bundle = useCount("bundle", e && Number(Boolean(e.diagnostic_bundle_uploaded)))
+  const bundle = useCount("bundle", e && Number(Boolean(e.diagnostic_bundle)))
   const failures = useCount("records", e && records.length, 1)
-  const title =
-    e && (latest ? errorWords(latest.code) : e.diagnostic_bundle_uploaded ? "Diagnostic bundle" : "Nothing recorded")
+  const title = e && (latest ? errorWords(latest.code) : e.diagnostic_bundle ? "Diagnostic bundle" : "Nothing recorded")
   return (
     <Page parent={{ href: "/errors", title: "Errors" }} title={title}>
       {query.isError && !e ? (
@@ -88,14 +90,12 @@ export default function ErrorPage() {
             )}
             <ActionMenu label="More" actions={[copyAction("reference", reference)]} />
           </RecordHeader>
-          {e && records.length === 0 && !e.diagnostic_bundle_uploaded && (
+          {e && records.length === 0 && !e.diagnostic_bundle && (
             <p className="py-12 text-center text-sm text-muted-foreground">
-              Nothing is recorded under this reference. Errors are kept for seven days.
+              Nothing is recorded under this reference. Errors are kept for seven days, diagnostic bundles for 14.
             </p>
           )}
-          {bundle > 0 && (
-            <p className="text-sm text-muted-foreground">They sent a diagnostic bundle with this reference.</p>
-          )}
+          {bundle > 0 && <Bundle reference={reference} bundle={e?.diagnostic_bundle ?? undefined} />}
           {!e && failures > 0 && <ErrorLoading labels={["When", "Seen", "First seen", "Version"]} />}
           {records.map((r, n) => (
             <Occurrence
@@ -119,6 +119,56 @@ export default function ErrorPage() {
         </>
       )}
     </Page>
+  )
+}
+
+/** What they sent with `pb bugreport`, or from the app or the menu bar. */
+function Bundle({
+  reference,
+  bundle: b,
+}: {
+  reference: string
+  /** Undefined while the error loads. */
+  bundle?: NonNullable<Lookup["diagnostic_bundle"]>
+}) {
+  const download = useMutation({
+    mutationFn: () =>
+      api<Data<"/v1/admin/support/{reference}/bundle">>(`/v1/admin/support/${encodeURIComponent(reference)}/bundle`),
+    // The storage answers with an attachment, so the page stays.
+    onSuccess: ({ url }) => window.location.assign(url),
+  })
+  const unfinished = b?.state === "unfinished"
+  return (
+    <Panel
+      title="Diagnostic bundle"
+      action={
+        !unfinished && (
+          <Button size="lg" variant="outline" disabled={!b || download.isPending} onClick={() => download.mutate()}>
+            <DownloadSimpleIcon data-icon="inline-start" />
+            Download
+          </Button>
+        )
+      }
+    >
+      {unfinished && (
+        <p className="text-sm text-muted-foreground">
+          The upload was started but has not finished, so there is nothing to download. If it stays like this, ask them
+          to send the report again.
+        </p>
+      )}
+      {download.isError && (
+        <div role="alert" className="text-sm text-destructive">
+          <ErrorMessage error={download.error} />
+        </div>
+      )}
+      <Facts
+        rows={[
+          [unfinished ? "Started" : "Sent", b ? <Time key="s" iso={b.sent_at} /> : <FactSkeleton key="s" />],
+          ["Size", b ? formatBytes(b.bytes) : <FactSkeleton key="b" className="w-16" />],
+          !unfinished && ["Kept until", b ? <Time key="k" iso={b.kept_until} /> : <FactSkeleton key="k" />],
+        ]}
+      />
+    </Panel>
   )
 }
 

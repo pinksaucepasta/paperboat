@@ -110,7 +110,7 @@ describe("connectingPoll", () => {
     for (const code of ["pending", "route_unavailable", "connecting"]) expect(connectingPoll(tunnel(code))).toBe(1_000)
     for (const code of ["origin_unreachable", "origin_unavailable"]) expect(connectingPoll(tunnel(code))).toBe(3_000)
     for (const code of ["ready", "region_down"]) expect(connectingPoll(tunnel(code))).toBe(10_000)
-    for (const code of ["stopped", "expired", "tunnel_expired", "owner_disconnected", "custom_domain_required"])
+    for (const code of ["stopped", "expired", "owner_disconnected", "custom_domain_required"])
       expect(connectingPoll(tunnel(code))).toBe(false)
   })
 })

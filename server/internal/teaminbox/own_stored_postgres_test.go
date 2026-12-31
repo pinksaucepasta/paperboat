@@ -70,7 +70,7 @@ func TestPostgresStoredForOneselfWhileOffline(t *testing.T) {
 		t.Fatal(err)
 	}
 	page, err := f.s.StoredDeliverable(f.ctx, mine)
-	if err != nil || len(page.Transfers) != 1 || page.Transfers[0].SenderAccount != f.sender {
+	if err != nil || len(page.Transfers) != 1 || page.Transfers[0].SenderAccount != f.sender || page.Transfers[0].SenderName == "" {
 		t.Fatalf("deliverable = %+v, %v", page, err)
 	}
 	if _, err := f.s.StoredDownloadURLs(f.ctx, f.destination, r.RequestID, wire.Range{First: 0, Count: 1}); !errors.Is(err, ErrNotFound) {

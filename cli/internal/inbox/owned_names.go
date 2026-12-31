@@ -58,7 +58,7 @@ func phoneNotesName(name string) bool {
 }
 
 // OwnedFileName reports a name Paperboat itself puts into an Inbox's top folder, by its exact
-// generated form (journal, locks, share links, temporaries, partial transfers, staging, probe, notes).
+// generated form (journal, locks, share links, senders, temporaries, partial transfers, staging, probe, notes).
 // Windows and macOS ignore case, so there every case counts. Only these, only in the top folder, are
 // special: not listed, pb uninstall removes an Inbox holding nothing else, and a received item of such
 // a name is stored under the next numbered one. Everything else is the user's.
@@ -67,7 +67,7 @@ func OwnedFileName(name string) bool {
 		name = strings.ToLower(strings.ToUpper(name)) // by way of upper case: "ſ" is an "s" to these file systems
 	}
 	switch {
-	case name == journalName, name == journalLockName, name == linksName, name == linksLockName, name == idKeyName:
+	case name == journalName, name == journalLockName, name == linksName, name == linksLockName, name == sendersName, name == idKeyName:
 		return true
 	case strings.HasPrefix(name, transferPartPrefix):
 		id := strings.TrimPrefix(name, transferPartPrefix)
@@ -83,7 +83,7 @@ func OwnedFileName(name string) bool {
 	case stagingFolderName(name), phoneNotesName(name):
 		return true
 	}
-	return atomicfile.IsTemporaryFor(journalName, name) || atomicfile.IsTemporaryFor(linksName, name) || atomicfile.IsTemporaryFor(idKeyName, name)
+	return atomicfile.IsTemporaryFor(journalName, name) || atomicfile.IsTemporaryFor(linksName, name) || atomicfile.IsTemporaryFor(sendersName, name) || atomicfile.IsTemporaryFor(idKeyName, name)
 }
 
 // fullMatch reports name == prefix + a suffix made only of alphabet (exactly length characters, or one or more when

@@ -37,8 +37,10 @@ const MaxActions = 20
 type Query struct {
 	Cursor, MachineID, Area, Search string
 	Actor, Action, Target, Result   string
-	Since, Until                    time.Time
-	Limit                           int
+	// AccessSession is one connection's access session.
+	AccessSession string
+	Since, Until  time.Time
+	Limit         int
 }
 type Actor struct {
 	Kind     string `json:"kind"`
@@ -104,7 +106,7 @@ func (q Query) Validate() error {
 	if q.Limit < 0 || q.Limit > MaxLimit || len(q.Cursor) > 512 || len(q.MachineID) > 256 || len(q.Search) > 200 || !utf8.ValidString(q.Search) {
 		return ErrInvalid
 	}
-	if len(q.Actor) > 320 || len(q.Target) > 256 || !utf8.ValidString(q.Actor+q.Action+q.Target) {
+	if len(q.Actor) > 320 || len(q.Target) > 256 || len(q.AccessSession) > 256 || !utf8.ValidString(q.Actor+q.Action+q.Target+q.AccessSession) {
 		return ErrInvalid
 	}
 	if q.Action != "" {
@@ -294,6 +296,9 @@ func (q Query) read(ws string, own *audit.Own, retention time.Duration, before i
 			},
 			audit.Term(audit.TermResource, q.Target), audit.Term(audit.TermMachine, q.Target))
 	}
+	if q.AccessSession != "" {
+		r.OfAccessSession(q.AccessSession)
+	}
 	if q.Result != "" {
 		r.Filter(`result=?`, q.Result, func(e *audit.Head) bool { return e.Result == q.Result }, audit.Term(audit.TermResult, q.Result))
 	}
@@ -443,7 +448,7 @@ func (s *Service) List(ctx context.Context, account string, scope workspace.Scop
 		}
 		out.RetentionDays = int(retention / (24 * time.Hour))
 		read := q.read(ws, own, retention, before)
-		if q.Action == "" && q.Area != audit.Automatic { // either one already says what is asked for
+		if q.Action == "" && q.AccessSession == "" && q.Area != audit.Automatic { // each one already says what is asked for
 			shown := audit.TypesSaying(q.Search)
 			if q.Area == "agents" {
 				shown = append(shown, "agent.tool_called")

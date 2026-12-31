@@ -13,6 +13,7 @@ import {
   type Server,
 } from "@/lib/network"
 import { ApiError } from "@/lib/api"
+import { tunnelsWithOwnNames, type WorkspaceDomain } from "@/lib/workspace-domains"
 
 const realFetch = globalThis.fetch
 afterEach(() => {
@@ -232,4 +233,20 @@ test("the ufw line names every port once per protocol", () => {
   expect(ufwLine([port("tcp", "443"), port("tcp", "10000-59999"), port("udp", "443"), port("tcp", "443")])).toBe(
     "sudo ufw allow proto tcp to any port 443,10000:59999 && sudo ufw allow proto udp to any port 443",
   )
+})
+
+test("after a switch every tunnel with a hostname of one's own is checked, each once", () => {
+  const use = (id: number, binding = `d${id}`): WorkspaceDomain["used_by"][number] => ({
+    kind: "tunnel",
+    id: `t${id}`,
+    name: `tunnel ${id}`,
+    hostname: `h${id}.example.test`,
+    domain_binding_id: binding,
+    certificate_state: "ready",
+  })
+  const first = Array.from({ length: 14 }, (_, index) => use(index))
+  // A port's tunnel only uses its region's name; one tunnel has names under two domains.
+  const found = tunnelsWithOwnNames([{ used_by: [...first, use(20, "")] }, { used_by: [use(3, "d3b"), use(15)] }])
+  expect(found.map(({ id }) => id)).toEqual([...first.map(({ id }) => id), "t15"])
+  expect(tunnelsWithOwnNames(undefined)).toEqual([])
 })

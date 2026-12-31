@@ -173,6 +173,37 @@ await context.route("**/api/v1/**", async (route) => {
     return ok(route, tunnel("paused"))
   }
   if (path === "tunnels") return ok(route, { items: [tunnel("paused")], total: 1 })
+  if (path === "domains" && method === "GET")
+    return ok(route, {
+      items: [
+        {
+          id: "wd1",
+          hostname: "myapp.example.test",
+          workspace: "personal",
+          purpose: "tunnels",
+          state: "verified",
+          records: [],
+          observed_records: [],
+          dns_health: "healthy",
+          next_check_at: now,
+          certificate: { state: "pending" },
+          used_by: [
+            {
+              kind: "tunnel",
+              id: "tn1",
+              name: "api tunnel",
+              hostname: "api.myapp.example.test",
+              domain_binding_id: "d1",
+              certificate_state: "pending",
+            },
+          ],
+          used_by_others: 0,
+          created_at: now,
+        },
+      ],
+      total: 1,
+      pagination: { limit: 200, offset: 0, total: 1, next_offset: null },
+    })
   if (path === "tunnels/tn1/domains")
     return ok(route, {
       items: [

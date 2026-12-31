@@ -15,8 +15,8 @@ import (
 	"golang.org/x/sys/windows"
 )
 
-// win-diff-1 W6: the UAC re-run releases its pin on pb.exe once the child is launched, so the child may rename its
-// own image aside (uninstall from the installed path). W5: a cancelled caller returns at once; it cannot end the
+// The UAC re-run releases its pin on pb.exe once the child is launched, so the child may rename its
+// own image aside (uninstall from the installed path). A cancelled caller returns at once; it cannot end the
 // high-integrity child itself, which stops when this process exits (TestWatchParentCancelsWhenTheParentEnds).
 func TestRerunElevatedReleasesThePinAndReturnsOnCancel(t *testing.T) {
 	executable := filepath.Join(t.TempDir(), "pb.exe")

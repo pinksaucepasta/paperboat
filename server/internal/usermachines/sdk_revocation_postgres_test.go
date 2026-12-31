@@ -147,7 +147,7 @@ func testSDKRevocationFeedBounds(t *testing.T, f workspaceMachineFixture, sessio
 		}
 	}
 	seed(time.Now().Add(time.Minute))
-	// cba4189ea removed the row ceiling: the global feed is complete and only the snapshot byte budget bounds it.
+	// There is no row ceiling: the global feed is complete and only the snapshot byte budget bounds it.
 	all, err := edge.Revocations(ctx)
 	if err != nil {
 		t.Fatal(err)

@@ -67,7 +67,7 @@ type Server struct {
 	TestOnlyPacketListener nettype.PacketListener
 	RelayControlPeers      []key.NodePublic
 	OnRelayControl         func(tailcfg.DERPRegionID, key.NodePublic, []byte) bool
-	DERPCarrierFactory     magicsock.DERPCarrierFactory
+	DERPCarrierFactory     CarrierFactory
 	Key                    key.NodePrivate
 	DiscoPrivate           key.DiscoPrivate
 	LocalAddr              netip.Addr
@@ -87,17 +87,28 @@ type Server struct {
 	// ServedUDPPorts restricts inbound ports. Empty denies all new inbound flows.
 	ServedUDPPorts []filter.PortRange
 	UDPIdleTimeout time.Duration
+	// Process is higher in every later process of this machine that serves the same key (newStartID). Zero takes the time, for a
+	// client, which never has two; the clock can be set back between two processes.
+	Process uint32
+	// ProcessDir, when set, is where the processes of this machine that serve the same key show each other that they live (holdProcess).
+	ProcessDir     string
+	releaseProcess func()
 	lb             *locoBackend
 	relayRegions   []*tailcfg.DERPRegion
 	peerReadyMu    sync.Mutex
 	peerReady      map[key.NodePublic]*meowWait
 	relayConnects  relayConnects
-	// startID is random per Start and goes out on every meowed, so a peer learns this engine restarted although its
+	// startID is another one per Start (newStartID) and goes out on every meowed, so a peer learns this engine restarted although its
 	// keys and port stayed (Tailscale's per-start disco key). peerStarts is each peer's last one; peerReadyMu guards it.
 	startID    [meowNonceLen]byte
 	peerStarts map[key.NodePublic][meowNonceLen]byte
-	flowsMu    sync.Mutex // guards flows; taken last
-	flows      map[key.NodePublic]*peerFlows
+	// spokenFor are the peers forgotten because another engine of them said goodbye, with their discovery keys: the engine in peerStarts
+	// brings its peer back when it is heard (heardAgain). peerReadyMu guards it.
+	spokenFor map[key.NodePublic]key.DiscoPublic
+	asking    map[key.NodePublic]bool // peers being asked in the background, true to ask once more (askAgain); peerReadyMu guards it
+	leaving   map[key.NodePublic]bool // peers whose goodbye waits for silence (peerLeft); peerReadyMu guards it
+	flowsMu   sync.Mutex              // guards flows; taken last
+	flows     map[key.NodePublic]*peerFlows
 	// closing ends the background handshakes (awaitRelayOrDirect) when the Server closes; background counts them so
 	// Close returns only after they stopped.
 	closingOnce  sync.Once
@@ -172,13 +183,21 @@ func (s *Server) Start() error {
 		return fmt.Errorf("missing RegionID in %v", logger.AsJSON(reg))
 	}
 
-	_, _ = rand.Read(s.startID[:]) // crypto/rand never fails
+	if s.Process == 0 {
+		s.Process = uint32(time.Now().Unix())
+	}
+	s.startID = newStartID(s.Process)
 	lb := newLocoBackend(priv)
 	if !s.DiscoPrivate.IsZero() {
 		lb.discoPrivate = s.DiscoPrivate
 		lb.discoPublic = sync.OnceValue(func() key.DiscoPublic { return lb.discoPrivate.Public() })
 	}
-	lb.derpCarrierFactory = s.DERPCarrierFactory
+	if factory := s.DERPCarrierFactory; factory != nil {
+		processes := PeerProcesses{Own: s.startID, Of: s.processOf, Accept: s.acceptFrom, Gone: s.processGone}
+		lb.derpCarrierFactory = func(private key.NodePrivate, region func() *tailcfg.DERPRegion) magicsock.DERPCarrier {
+			return factory(private, region, processes)
+		}
+	}
 	lb.testOnlyPacketListener = s.TestOnlyPacketListener
 	lb.addr, lb.addrPrefix = s.LocalAddr, pfxOf(s.LocalAddr)
 	lb.allowedPeers = maps.Clone(s.AllowedPeers)
@@ -231,42 +250,13 @@ func (s *Server) Start() error {
 			if s.dropMeowed.Load() > 0 && s.dropMeowed.Add(-1) >= 0 {
 				return true
 			}
-			if nonce, start, ok := meowedNonce(pkt); ok && nonce != [meowNonceLen]byte{} { // zero: a claim, for the relay (ClaimSessions); pkt is the receiver's buffer: read it before returning
-				go s.meowed(src, regionID, nonce, start)
+			if answer, ok := parseMeowed(pkt); ok {
+				go s.meowed(src, regionID, answer)
 			}
 			return true
 		}
-		if _, discoPub, nonce, ok := ParseMeowPing(pkt); ok {
-			start := meowPingStart(pkt) // pkt is the receiver's buffer: read it before returning
-			mc := lb.sys.MagicSock.Get()
-			go func() {
-				// Only reply once the client is fully added as a peer:
-				// "meowed" is the ack that tells the client it can
-				// start dialing. Disallowed clients get no reply.
-				if lb.onMeow(src, discoPub) {
-					restarted, stranger := s.recordPeerStart(src, start)
-					if stranger { // it gets its answer, and the process that has the session keeps the addresses and the route
-						diagnosticlog.TryInfo("native underlay session", "stage", "other_process_asked")
-					} else {
-						lb.peerAnsweredAs(src, start)
-						if restarted {
-							lb.forgetPeerPath(src)
-						}
-						// The peer reached us through regionID, so it is a rendezvous both ends hold: answer it there
-						// rather than on the peer's default region, which may be a relay this engine cannot reach
-						// (a test Mac 2026-11-05). Tailscale replies on the region it heard a peer from (magicsock
-						// derp.go derpRoute, issue 150).
-						// A reply route, kept apart from the signed home (magicsock derpRoute vs derpAddr); it expires back to the home.
-						_ = lb.setPeerRelayRegion(src, regionID)
-					}
-					if _, err := mc.SendDERPPacketTo(src, regionID, EncodeMeowed(nonce, s.startID)); err == nil {
-						// The client's peer map is installed before it sends the meow.
-						// Advertise after the acknowledgment on the same DERP route so
-						// it can process our endpoints before probing directly.
-						lb.advertiseEndpointsTo(src)
-					}
-				}
-			}()
+		if question, ok := parseMeowPing(pkt); ok {
+			go s.answerMeow(src, regionID, question)
 			return true
 		}
 		return false
@@ -296,7 +286,12 @@ func (s *Server) Start() error {
 		if h == nil {
 			return nil, true
 		}
-		return func(c nettype.ConnPacketConn) { h(newIdlePacketConn(newStallBoundedConn(c), s.udpIdleTimeout())) }, true
+		return func(c nettype.ConnPacketConn) {
+			if peer, ok := lb.peerByIP(src.Addr()); ok {
+				c = s.trackFlow(peer, c)
+			}
+			h(newIdlePacketConn(newStallBoundedConn(c), s.udpIdleTimeout()))
+		}, true
 	}
 	lb.ns = ns
 	sys.Set(ns)
@@ -316,8 +311,10 @@ func (s *Server) Start() error {
 
 	s.lb = lb
 	lb.setFilter(s.buildFilter())
+	s.holdProcess() // before any relay or peer hears of this start
 	if err := lb.Start(); err != nil {
 		s.lb = nil
+		s.leaveProcess()
 		lb.Close()
 		return err
 	}
@@ -376,17 +373,15 @@ func (s *Server) DialAuthorizedUDP(ctx context.Context, peer key.NodePublic, dis
 	if ap.Addr() != address {
 		return nil, errors.New("mesh: invalid authorized UDP peer")
 	}
+	s.leaveOldProcess(peer)
 	if err := s.prepareAuthorizedPeer(ctx, peer, disco); err != nil {
 		return nil, err
 	}
 	// A carrier that restarted kept its keys and port, so nothing says its WireGuard session died with it (Tailscale
 	// learns that from a new disco key: ipn/ipnlocal/local.go MarkDevicePeerForHandshake). This flow's first packets
 	// ask for a handshake: a live session keeps carrying them, a dead one is replaced within a round trip instead of
-	// wireguard-go's 15 s. wireguard-go sends at most one initiation per RekeyTimeout. A session heard a moment ago needs
-	// none, and over a relay another process of the peer could answer it.
-	if !s.inUse(peer) {
-		s.lb.sys.Engine.Get().MarkDevicePeerForHandshake(peer)
-	}
+	// wireguard-go's 15 s. wireguard-go sends at most one initiation per RekeyTimeout.
+	s.lb.sys.Engine.Get().MarkDevicePeerForHandshake(peer)
 	conn, err := s.lb.ns.DialContextUDPWithBind(ctx, s.lb.addr, ap)
 	if err != nil {
 		return nil, err
@@ -418,58 +413,114 @@ func (s *Server) prepareAuthorizedPeer(ctx context.Context, peer key.NodePublic,
 	return nil
 }
 
+// answerMeow answers a peer's question. One that wants to keep another process of this machine, which lives, is only told so: its session
+// and its addresses stay that one's.
+func (s *Server) answerMeow(src key.NodePublic, regionID tailcfg.DERPRegionID, question meowPing) {
+	lb := s.lb
+	if question.left {
+		s.peerLeft(src, question)
+		return
+	}
+	mc := lb.sys.MagicSock.Get()
+	answer := meowed{nonce: question.nonce, start: s.startID, to: question.start, keep: question.keep}
+	if question.keep != s.startID && s.lives(question.keep) {
+		if lb.allows(src) {
+			diagnosticlog.TryInfo("native underlay session", "stage", "other_process_lives")
+			answer.lives = true
+			_, _ = mc.SendDERPPacketTo(src, regionID, answer.encode())
+		}
+		return
+	}
+	// Only reply once the client is fully added as a peer:
+	// "meowed" is the ack that tells the client it can
+	// start dialing. Disallowed clients get no reply.
+	if !lb.onMeow(src, question.disco) {
+		return
+	}
+	restarted := s.recordPeerStart(src, question.start)
+	lb.peerAnsweredAs(src, question.start)
+	if restarted {
+		lb.forgetPeerPath(src)
+	}
+	// The peer reached us through regionID, so it is a rendezvous both ends hold: answer it there
+	// rather than on the peer's default region, which may be a relay this engine cannot reach
+	// (a test Mac 2026-11-05). Tailscale replies on the region it heard a peer from (magicsock
+	// derp.go derpRoute, issue 150).
+	// A reply route, kept apart from the signed home (magicsock derpRoute vs derpAddr); it expires back to the home.
+	_ = lb.setPeerRelayRegion(src, regionID)
+	// A question to every process has several answers and the peer takes one: another process's addresses would lead it away again.
+	if _, err := mc.SendDERPPacketTo(src, regionID, answer.encode()); err == nil && !question.all {
+		// The client's peer map is installed before it sends the meow.
+		// Advertise after the acknowledgment on the same DERP route so
+		// it can process our endpoints before probing directly.
+		lb.advertiseEndpointsTo(src)
+	}
+}
+
 // meowed handles a peer's answer to our handshake. Only the first answer that echoes the outstanding handshake's
 // nonce completes it, and records the region it arrived on: the peer is homed there, so send to it there from now
 // on, as magicsock learns a peer's derpRoute from where it was heard (derp.go addDerpPeerRoute). A duplicate, a late
 // answer to an earlier handshake, or a second answer from a peer still on two relays does nothing. The region is
-// recorded before the dial is released, so its first packets take it. An answer from another process while the one that has
-// the session lives (strangerLocked) only releases the dial, which goes on with that session.
-func (s *Server) meowed(src key.NodePublic, regionID tailcfg.DERPRegionID, nonce, start [meowNonceLen]byte) {
+// recorded before the dial is released, so its first packets take it. An answer that the process to keep lives, from a newer one,
+// only releases the dial, which goes on with the session it has.
+func (s *Server) meowed(src key.NodePublic, regionID tailcfg.DERPRegionID, answer meowed) {
 	// The waiter is claimed under peerReadyMu and the region set without it: setPeerRelayRegion takes policyMu, which
 	// SetPeerContacts and InvalidateAuthorizedPeer hold while they take peerReadyMu (ABBA, review of b6eb2018c).
 	s.peerReadyMu.Lock()
-	w := s.peerReady[src]
-	if w != nil && w.probe != ([meowNonceLen]byte{}) && nonce == w.probe {
-		w.probe = [meowNonceLen]byte{}
-		if w.probeAck != nil {
-			close(w.probeAck)
-			w.probeAck = nil
-		}
-		if s.strangerLocked(src, start) {
-			s.peerReadyMu.Unlock()
-			diagnosticlog.TryInfo("native underlay session", "stage", "other_process_ignored")
-			return
-		}
-		restarted := s.notePeerStartLocked(src, start)
+	// Asked before the open stream to the noted process was there, so it does not say that this one is dead. The question is repeated and
+	// names it now.
+	if noted, known := s.peerStarts[src]; known && !answer.lives && answer.start != noted && answer.keep != noted && s.connected(src) {
 		s.peerReadyMu.Unlock()
-		s.lb.peerAnsweredAs(src, start)
-		if restarted {
-			s.resetRestartedPeer(src)
-		}
+		diagnosticlog.TryInfo("native underlay session", "stage", "answer_before_stream")
 		return
 	}
-	if w == nil || w.claimed || nonce != w.nonce {
+	w := s.peerReady[src]
+	if w != nil && w.probe != ([meowNonceLen]byte{}) && answer.nonce == w.probe {
+		w.probe = [meowNonceLen]byte{}
+		if ack := w.probeAck; ack != nil {
+			defer close(ack) // after the reset below: the dial's first packets go to the process that answered
+			w.probeAck = nil
+		}
+		if answer.lives {
+			s.peerReadyMu.Unlock()
+			diagnosticlog.TryInfo("native underlay session", "stage", "process_kept")
+			return
+		}
+		s.answeredBy(src, regionID, answer.start)
+		return
+	}
+	if w == nil || w.claimed || answer.nonce != w.nonce {
 		s.peerReadyMu.Unlock()
 		return
 	}
 	w.claimed = true
-	if s.strangerLocked(src, start) {
+	if answer.lives {
 		s.peerReadyMu.Unlock()
-		diagnosticlog.TryInfo("native underlay session", "stage", "other_process_ignored")
+		diagnosticlog.TryInfo("native underlay session", "stage", "process_kept")
 		close(w.ready)
 		return
 	}
-	restarted := s.notePeerStartLocked(src, start)
-	s.peerReadyMu.Unlock()
-	s.lb.peerAnsweredAs(src, start)
-	if restarted {
-		s.resetRestartedPeer(src) // before the dial is released, so its first packets handshake at once
-	}
+	s.answeredBy(src, regionID, answer.start)  // before the dial is released, so its first packets handshake at once
 	_ = s.lb.setPeerRelayRegion(src, regionID) // a reply route, not the peer's home; takes policyMu and b.mu: never under peerReadyMu
 	// The claimant always releases the dial, even when an invalidation removed the waiter meanwhile: the dial
 	// re-checks admission after its wait (prepareAuthorizedPeer). A claimed waiter left open stalled it to its deadline,
 	// since awaitMeow puts that same waiter back and later answers skip a claimed one.
 	close(w.ready)
+}
+
+// answeredBy notes the process that answered a question of this engine. If it is another one than before, or the first, the others hear
+// that this engine is not theirs: after a crash it cannot know that it had one of them. It is called with peerReadyMu held and releases it.
+func (s *Server) answeredBy(peer key.NodePublic, regionID tailcfg.DERPRegionID, start [meowNonceLen]byte) {
+	_, known := s.peerStarts[peer]
+	restarted := s.notePeerStartLocked(peer, start)
+	s.peerReadyMu.Unlock()
+	s.lb.peerAnsweredAs(peer, start)
+	if restarted || !known {
+		s.sayLeft(peer, regionID, start)
+	}
+	if restarted {
+		s.resetRestartedPeer(peer)
+	}
 }
 
 // notePeerStartLocked records the start id from an answer to one of our own fresh nonces and reports whether it
@@ -482,18 +533,14 @@ func (s *Server) notePeerStartLocked(peer key.NodePublic, start [meowNonceLen]by
 
 // recordPeerStart notes the start id a peer's ping carries, so our own later dial to a peer that only ever dialed us
 // can tell it restarted. It never resets: the peer that pings is about to handshake with us, and dropping our end of
-// that fresh session would strand it. It reports whether the peer restarted since we last heard its start id. A stranger
-// (strangerLocked) is not noted.
-func (s *Server) recordPeerStart(peer key.NodePublic, start [meowNonceLen]byte) (restarted, stranger bool) {
+// that fresh session would strand it. It reports whether the peer restarted since we last heard its start id.
+func (s *Server) recordPeerStart(peer key.NodePublic, start [meowNonceLen]byte) (restarted bool) {
 	if start == ([meowNonceLen]byte{}) {
-		return false, false
+		return false
 	}
 	s.peerReadyMu.Lock()
 	defer s.peerReadyMu.Unlock()
-	if s.strangerLocked(peer, start) {
-		return false, true
-	}
-	return s.notePeerStartLocked(peer, start), false
+	return s.notePeerStartLocked(peer, start)
 }
 
 // resetRestartedPeer drops the WireGuard session held with a peer that restarted with the same keys and port: the
@@ -501,9 +548,14 @@ func (s *Server) recordPeerStart(peer key.NodePublic, start [meowNonceLen]byte) 
 // flow could lose QUIC's 1 s handshake (a test VM: 3 of 28 execs right after a target restart lost 1 s with
 // MarkDevicePeerForHandshake alone). The next packet re-creates the peer, which handshakes at once, as Tailscale
 // resets a peer whose per-start disco key changed (ipn/ipnlocal/local.go:2579, magicsock endpoint.go updateFromNode).
+//
+// The paths learned of the old process go too: during an update it still answers there. The new one's addresses came with its answer
+// and may have been turned away until now (acceptFrom), so it is asked once more.
 func (s *Server) resetRestartedPeer(peer key.NodePublic) {
 	diagnosticlog.TryInfo("native underlay session", "stage", "peer_restarted")
+	s.lb.dropPeerPaths(peer)
 	s.lb.resetPeerSession(peer)
+	s.askAgain(peer)
 }
 
 // resetUnheardPeer drops the WireGuard session held with a peer whose start id this engine never heard, before a new
@@ -537,7 +589,7 @@ func (s *Server) awaitMeow(ctx context.Context, peer key.NodePublic, sent func()
 	}
 	w := s.peerReady[peer]
 	_, heard := s.peerStarts[peer]
-	unheard := w == nil && !heard && !s.inUse(peer)
+	unheard := w == nil && !heard && !s.connected(peer)
 	if w == nil {
 		w = &meowWait{ready: make(chan struct{})}
 		if _, err := meowNonceRead(w.nonce[:]); err != nil {
@@ -578,7 +630,7 @@ func (s *Server) awaitMeow(ctx context.Context, peer key.NodePublic, sent func()
 		s.resetUnheardPeer(peer)
 	}
 	mc := s.lb.sys.MagicSock.Get()
-	packet := EncodeMeowPing(s.lb.pub, mc.DiscoPublicKey(), nonce, s.startID)
+	var packet []byte
 	// send delivers the handshake through region, connecting to it first when this engine has no carrier there: a
 	// peer's home is reached where it is, as magicsock opens a peer's home DERP on demand (derp.go
 	// derpWriteChanForRegion). Connects are shared by every handshake on this engine (relayConnects).
@@ -597,10 +649,12 @@ func (s *Server) awaitMeow(ctx context.Context, peer key.NodePublic, sent func()
 		if cur := s.peerReady[peer]; cur == nil {
 			s.peerReady[peer] = w
 		} else if cur != w {
-			w = cur
-			packet = EncodeMeowPing(s.lb.pub, mc.DiscoPublicKey(), cur.nonce, s.startID)
+			w, nonce = cur, cur.nonce
 		}
 		s.peerReadyMu.Unlock()
+		// The newest process first; one that does not answer (it hangs, or its machine crashed and its connection has not timed
+		// out yet) does not keep a dial from an older one that does.
+		packet = s.question(peer, nonce, attempt >= len(probeRetries))
 		// Regional recovery may promote a different rendezvous while bootstrap is
 		// waiting for admission. Retry on the current route, not the initial one.
 		region := s.lb.peerDERPRegion(peer)
@@ -635,8 +689,7 @@ func (s *Server) awaitMeow(ctx context.Context, peer key.NodePublic, sent func()
 		// whole second: the dial may already be released by a direct answer, and only this handshake's answer tells
 		// a restarted peer's start id before QUIC's 1 s handshake timeout (a test VM q3: a fresh dialer's first send
 		// failed, the answer came 1 s later and the exec lost 1 s).
-		// The first repeats leave as quickly as a probe's: the relay sends one to a crashed peer's new process when the old
-		// one's connection, not timed out yet, stays silent.
+		// The first repeats leave as quickly as a probe's: a crashed peer's new process may be a moment away.
 		wait := time.Second
 		if attempt < len(probeRetries) {
 			wait = probeRetries[attempt]
@@ -664,12 +717,17 @@ func (s *Server) awaitMeow(ctx context.Context, peer key.NodePublic, sent func()
 	}
 }
 
+// question is a handshake for peer under nonce, to its newest process or to all.
+func (s *Server) question(peer key.NodePublic, nonce [meowNonceLen]byte, all bool) []byte {
+	return meowPing{node: s.lb.pub, disco: s.lb.sys.MagicSock.Get().DiscoPublicKey(), nonce: nonce, start: s.startID, keep: s.kept(peer), all: all}.encode()
+}
+
 // awaitProbe sends a restart probe to an answered peer until it is answered or probeRetries run out. An unanswered
 // probe does not fail the dial: the peer answered this engine before and its session may well be alive.
 func (s *Server) awaitProbe(ctx context.Context, peer key.NodePublic, nonce [meowNonceLen]byte, ack <-chan struct{}) error {
 	mc := s.lb.sys.MagicSock.Get()
-	packet := EncodeMeowPing(s.lb.pub, mc.DiscoPublicKey(), nonce, s.startID)
 	for attempt, wait := range probeRetries {
+		packet := s.question(peer, nonce, attempt == len(probeRetries)-1)
 		region := s.lb.peerDERPRegion(peer)
 		err := s.relayConnects.ensure(ctx, region, s.lb.connectRelay)
 		if err == nil {
@@ -695,7 +753,7 @@ func (s *Server) awaitProbe(ctx context.Context, peer key.NodePublic, nonce [meo
 // initiation only after RekeyTimeout, 5 s (device/timers.go), and a restarted peer took its session with it. Removing the
 // peer instead restarted discovery and WireGuard cold on every attempt, which never converged on a loaded machine.
 func (s *Server) RestartUnansweredHandshake(peer key.NodePublic) {
-	if s.lb == nil || s.inUse(peer) || s.lb.sessionState(peer) == device.PeerSessionEstablished {
+	if s.lb == nil || s.connected(peer) || s.lb.sessionState(peer) == device.PeerSessionEstablished {
 		return
 	}
 	diagnosticlog.TryInfo("native underlay session", "stage", "handshake_restarted")
@@ -745,6 +803,7 @@ func (s *Server) Close() error {
 	}
 	err := s.lb.Close()
 	s.background.Wait()
+	s.leaveProcess()
 	return err
 }
 

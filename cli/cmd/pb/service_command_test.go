@@ -32,7 +32,7 @@ type serviceFake struct {
 	requests map[string][]map[string]any
 }
 
-const machineListJSON = `{"data":{"items":[{"id":"m_1","alias":"homelab","state":"online","ownership":"owned","permissions":[],"can_manage":true,"can_maintain":true,"shared":false,"environment_id":"e_1"}],"pagination":{"limit":200,"offset":0,"total":1,"next_offset":null}}}`
+const machineListJSON = `{"data":{"items":[{"id":"m_1","alias":"homelab","state":"online","ownership":"owned","permissions":[],"can_manage":true,"can_maintain":true,"in_team":false,"environment_id":"e_1"}],"pagination":{"limit":200,"offset":0,"total":1,"next_offset":null}}}`
 
 func newServiceFake(t *testing.T) (*serviceFake, string) {
 	t.Helper()
@@ -245,9 +245,9 @@ func TestAnAppOnAnotherDevice(t *testing.T) {
 	for on, want := range map[string][2]any{"nas": {"svc_1", nil}, "nas.homelab": {"svc_1", nil}, "192.168.1.20": {"svc_1", nil}, "10.1.0.7": {"svc_2", "10.1.0.7"}} {
 		fake, url := newServiceFake(t)
 		fake.on("GET /v1/services", 200, `{"data":{"items":[`+nasService+`,`+subnet+`]}}`)
-		fake.on("POST /v1/services", 200, `{"data":{"id":"svc_3","machine_id":"m_1","machine_alias":"homelab","name":"coolify","names":["coolify.nas","coolify.nas.homelab"],"fqdn":"coolify.nas.example.test","kind":"host_port","scope":"machine","target":"192.168.1.20","port":8000,"created_by":{"id":"u_1","display_name":"Ana"},"created_at":"2026-12-15T10:00:00Z"}}`)
-		code, out, errOut := runServiceCLI(t, url, "service", "publish", "homelab", "8000", "--name", "coolify", "--on", on)
-		if code != 0 || !strings.Contains(out, "Published port 8000 of 192.168.1.20: coolify.nas.") || !strings.Contains(out, "Open https://coolify.nas.example.test") {
+		fake.on("POST /v1/services", 200, `{"data":{"id":"svc_3","machine_id":"m_1","machine_alias":"homelab","name":"lanapp","names":["lanapp.nas","lanapp.nas.homelab"],"fqdn":"lanapp.nas.example.test","kind":"host_port","scope":"machine","target":"192.168.1.20","port":8000,"created_by":{"id":"u_1","display_name":"Ana"},"created_at":"2026-12-15T10:00:00Z"}}`)
+		code, out, errOut := runServiceCLI(t, url, "service", "publish", "homelab", "8000", "--name", "lanapp", "--on", on)
+		if code != 0 || !strings.Contains(out, "Published port 8000 of 192.168.1.20: lanapp.nas.") || !strings.Contains(out, "Open https://lanapp.nas.example.test") {
 			t.Errorf("--on %s: code=%d out=%s err=%s", on, code, out, errOut)
 		}
 		if sent := fake.sent("POST /v1/services"); len(sent) != 1 || sent[0]["kind"] != "host_port" || sent[0]["on"] != want[0] || sent[0]["target"] != want[1] || sent[0]["port"] != float64(8000) || sent[0]["scope"] != nil {
@@ -256,7 +256,7 @@ func TestAnAppOnAnotherDevice(t *testing.T) {
 	}
 	fake, url := newServiceFake(t)
 	fake.on("GET /v1/services", 200, `{"data":{"items":[`+nasService+`,`+subnet+`]}}`)
-	if code, _, errOut := runServiceCLI(t, url, "service", "publish", "homelab", "8000", "--name", "coolify", "--on", "10.2.0.7"); code == 0 || !strings.Contains(errOut, "publish it first") {
+	if code, _, errOut := runServiceCLI(t, url, "service", "publish", "homelab", "8000", "--name", "lanapp", "--on", "10.2.0.7"); code == 0 || !strings.Contains(errOut, "publish it first") {
 		t.Errorf("a device nothing publishes: code=%d err=%s", code, errOut)
 	}
 }

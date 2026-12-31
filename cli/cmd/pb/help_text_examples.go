@@ -49,13 +49,15 @@ var exampleHelpTexts = map[string]helpText{
 	"pb env vault delete": {Example: `
   pb env vault delete staging`},
 	"pb session join": {Example: `
-  pb session join session_abc123`},
+  pb session join session_abc123
+  pb session join https://console.example.com/terminal/session_abc123`},
 	"pb session participants": {Example: `
   pb session participants session_abc123`},
 	"pb session remove": {Example: `
   pb session remove session_abc123 account_abc123`},
 	"pb session share": {Example: `
-  pb session share session_abc123 --member account_abc123`},
+  pb session share session_abc123 --team acme --member account_abc123 --role viewer
+  pb session share session_abc123 --member account_abc123 --role interactive`},
 	"pb session unshare": {Example: `
   pb session unshare session_abc123`},
 	"pb team activity export": {Example: `

@@ -3,7 +3,7 @@
 package releaseindex
 
 // e2eDownloadHost is the end-to-end suite's local artifact server (host:port), linked in with
-// -X .../releaseindex.e2eDownloadHost=. Release builds never set the e2etest tag (TestReleaseBuildsNeverSetE2ETestTag).
+// -X .../releaseindex.e2eDownloadHost=. Release builds never set the e2etest tag.
 var e2eDownloadHost string
 
 // DownloadHost serves every release asset; signatures, digests and lengths are checked exactly as in release builds.

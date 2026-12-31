@@ -400,7 +400,7 @@ func TestPolicySimpleViewAndDepartures(t *testing.T) {
 	}
 }
 
-// F18-07: the team ENV follows the policy. A team starts with owners and admins on it; an ENV
+// The team ENV follows the policy. A team starts with owners and admins on it; an ENV
 // grant is a member's rule; explain says when a key has not been delivered yet; a save that
 // removes a key holder's read takes their key and requires a rotation, as pb env team revoke.
 func TestPolicyDecidesTeamENV(t *testing.T) {
@@ -628,8 +628,7 @@ func TestPolicyMachineTags(t *testing.T) {
 }
 
 // A save that changes a machine's tags tells every machine that lists it to refresh its
-// inventory, so pb status and the daemons' tags follow at once (F18-11 on device: a personal save
-// published nothing, and a team save only machine_access).
+// inventory, so pb status and the daemons' tags follow at once.
 func TestPolicyTagChangeRefreshesInventory(t *testing.T) {
 	f := newPolicyFixture(t)
 	generation := func(machine string) (g int64) {

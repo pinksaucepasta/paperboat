@@ -165,7 +165,7 @@ type Team struct {
 	AllowPrivateAccess bool `json:"allow_private_access"`
 	// ENVNamesListable: commands on the team's machines may list the names (never values) of the team workspace's ENV.
 	ENVNamesListable bool `json:"env_names_listable"`
-	// SSORequired: members reach the team only after a recent SSO sign-in (PLAN F19-04).
+	// SSORequired: members reach the team only after a recent SSO sign-in.
 	SSORequired bool `json:"sso_required"`
 	// SSOSignedIn tells the viewer whether their SSO sign-in currently satisfies the team.
 	SSOSignedIn *bool `json:"sso_signed_in,omitempty"`

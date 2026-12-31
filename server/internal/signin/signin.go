@@ -1,9 +1,7 @@
-// Package signin is how people sign in on a server with its own accounts: with a password, with an OIDC provider, or through
-// a one-time link, and then with the second factor. It also makes accounts from those, keeps the rules an admin sets, and
-// lets a person see and change how they sign in. A server whose edition brings a sign-in provider does not use it.
-//
-// Who may sign in is asked in one place (auth.Service.MaySignInTx), who may make an account in another
-// (auth.CreateAccountTx). A sign-in that still needs something is a row of pending_sign_ins, never a session.
+// Package signin is how people sign in on a server with its own accounts (password, OIDC or one-time link, then the
+// second factor), how accounts are made from those, and how a person manages their sign-in. Who may sign in is asked
+// only in auth.Service.MaySignInTx, who may make an account in auth.CreateAccountTx. An unfinished sign-in is a row of
+// pending_sign_ins, never a session.
 package signin
 
 import (
@@ -98,6 +96,8 @@ type Service struct {
 	Mail config.TransactionalMail
 	// ConsoleOrigin and AdminOrigin are where links lead and the only addresses a provider sends people back to.
 	ConsoleOrigin, AdminOrigin string
+	// OutsideProvider: people sign in elsewhere, so a notice names support, not a password or an admin of this server.
+	OutsideProvider bool
 	// PublicBaseURL is this API as providers reach it.
 	PublicBaseURL string
 	// OIDC asks the providers (ProviderClient).

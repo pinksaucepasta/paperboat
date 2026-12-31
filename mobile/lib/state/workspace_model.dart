@@ -87,8 +87,11 @@ class WorkspaceModel extends ChangeNotifier {
     }
   }
 
-  /// Adds a sentence to the message shown once at Home after this switch.
-  void addNotice(String text) => _notice = [?_notice, text].join(' ');
+  /// Adds a sentence to the message shown once at Home.
+  void addNotice(String text) {
+    _notice = [?_notice, text].join(' ');
+    notifyListeners();
+  }
 
   void onEvent(WorkspaceEvent e) {
     _apply(e.id, e.name, e.message, e.error);

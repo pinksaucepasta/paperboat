@@ -4,9 +4,9 @@
 #
 #   private-tcp      C126: CT_B serves a TCP echo behind a private tunnel with a tcp_private route; CT_A runs
 #                    tunnel_private_access.py against it (both selectors, exact bytes, listener closes).
-#   console-tunnels  F8-08: CT_A serves HTTP behind a tunnel; console/scripts/check-tunnels.js runs on the live
+#   console-tunnels  CT_A serves HTTP behind a tunnel; console/scripts/check-tunnels.js runs on the live
 #                    console (ORIGIN, STATE, PW_CHROMIUM from the caller).
-#   domain-binding   F8-02: as console-tunnels, then check-domain-binding-driver.mjs adds a fresh hostname under
+#   domain-binding   as console-tunnels, then check-domain-binding-driver.mjs adds a fresh hostname under
 #                    SMOKE_DNS_ZONE and creates/deletes its DNS records through the fixtures endpoint (FINAL_FIXTURES_URL, token in FINAL_FIXTURES_TOKEN_FILE, never printed).
 . "$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)/ct_env.sh"
 set -uo pipefail

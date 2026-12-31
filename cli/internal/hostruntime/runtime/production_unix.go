@@ -228,6 +228,9 @@ func newProductionHost(ctx context.Context, version string, environ func(string)
 	if err != nil {
 		return nil, err
 	}
+	if runtimeLayers != nil {
+		runtimeLayers.watchMoves(machineEvents)
+	}
 	revocationRefresh.signIn, revocationRefresh.push = machineSignIn, pushHeldFiles
 	// A rule that ends a held file or terminal moves the machine's config topic (teams policy_store.go). stored_files moves
 	// when files this machine keeps for an offline computer can go there, or are not wanted any more.
@@ -255,6 +258,7 @@ func newProductionHost(ctx context.Context, version string, environ func(string)
 	// No transfer is admitted until the authenticated heartbeat supplies policy.
 	transferPolicy := &filetransfer.PolicyStore{}
 	capabilityController := newMachineCapabilityController(nil)
+	capabilityController.transfers = transferPolicy
 	capabilityController.Persist(filepath.Join(runtimeConfig.StateRoot, "runtime", "machine-capabilities.json"), uint64(machineRegistration.InstallationGeneration))
 	networkHandler, err := newNetworkChangeHandler(metrics)
 	if err != nil {
@@ -430,7 +434,7 @@ func newProductionHost(ctx context.Context, version string, environ func(string)
 	dependencies.EngineTunnels = engineTunnels
 	if nativeDispatch == nil {
 		dependencies.NativePeerFactory = func(serve func(net.Conn) error, transferHandler http.Handler) (Service, error) {
-			return newProductionNativePeerService(productionNativePeerConfig{maintenance: brake.Maintenance, controlURL: controlURL.String(), issuer: issuer, stateRoot: runtimeConfig.StateRoot, machineID: machineID, generation: uint64(machineRegistration.InstallationGeneration), transport: transport, identity: managedSSHIdentity, keys: cache, authorizer: authorizer, serve: serve, transfer: transferHandler, ssh: managedSSHHost, privateCurrent: productionNativeCurrent(nativePrivateValidators...), privateDial: lanAccess.Dial, privateUDP: privateUDP, inspector: http.HandlerFunc(inspectorService.ServeAuthenticatedHTTP), usage: dependencies.Bandwidth, offlineAudit: offlineAudit, networkEvents: machineEvents.Subscribe(hostRenewalTopics...)})
+			return newProductionNativePeerService(productionNativePeerConfig{maintenance: brake.Maintenance, controlURL: controlURL.String(), issuer: issuer, stateRoot: runtimeConfig.StateRoot, machineID: machineID, generation: uint64(machineRegistration.InstallationGeneration), process: uint32(bootState.Generation), transport: transport, identity: managedSSHIdentity, keys: cache, authorizer: authorizer, serve: serve, transfer: transferHandler, ssh: managedSSHHost, privateCurrent: productionNativeCurrent(nativePrivateValidators...), privateDial: lanAccess.Dial, privateUDP: privateUDP, inspector: http.HandlerFunc(inspectorService.ServeAuthenticatedHTTP), usage: dependencies.Bandwidth, offlineAudit: offlineAudit, networkEvents: machineEvents.Subscribe(hostRenewalTopics...)})
 		}
 	}
 	if nativeDispatch != nil {

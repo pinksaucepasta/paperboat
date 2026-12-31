@@ -25,8 +25,6 @@ import (
 // An owner adds a server to a region of theirs, and an admin a node for everyone (scope global), with one install line. The line carries a join token: pbh sends it with its address and its own claim code, and
 // the control plane then claims the machine at that address as whoever made the token (Enroll). A token is for one server, is good for
 // joinLifetime, and only its hash is kept.
-//
-// Prior art: teleport's join tokens (lib/web/join_tokens.go), tailscale's one-off auth keys.
 
 const (
 	joinLifetime = time.Hour
@@ -70,6 +68,8 @@ type Join struct {
 	ExpiresAt time.Time `json:"expires_at"`
 	// ServerID is the server once it is added.
 	ServerID string `json:"server_id,omitempty"`
+	// Notice is what differs for this node, said before anything is installed; only when it is created.
+	Notice string `json:"notice,omitempty"`
 	// Failure says why the last try failed; pbh keeps trying while it can.
 	Failure string `json:"failure,omitempty"`
 	// Ports is what the last try saw from outside, when closed ports are why it failed: a node for everyone is added once they are open.
@@ -87,7 +87,8 @@ func fullNodeID(prefix, node string) (string, error) {
 }
 
 // CreateJoin makes the token for a new server called name in region, and returns it: it cannot be read again. node is the node
-// ID as typed: the server is stored under fullNodeID, which stays when the region gets another name.
+// ID as typed: the server is stored under fullNodeID, which stays when the region gets another name. What there is room
+// for is decided when it joins; what is full is told now.
 func (s *Service) CreateJoin(ctx context.Context, actor string, scope Scope, region, node, name string, operator bool) (out Join, token string, err error) {
 	name = strings.TrimSpace(name)
 	if !validLabel(name, serverNameMax) {
@@ -105,9 +106,11 @@ func (s *Service) CreateJoin(ctx context.Context, actor string, scope Scope, reg
 		if err := s.joinRegion(ctx, tx, scope, region); err != nil {
 			return err
 		}
-		if err := regionHasRoom(findSQL(ctx, tx), scope, region); err != nil {
+		has, err := placeFor(findSQL(ctx, tx), scope, "")
+		if err != nil {
 			return err
 		}
+		out.Notice = has.notice()
 		id, err := fullNodeID(NodePrefix(region), node)
 		if err != nil {
 			return err
@@ -190,6 +193,7 @@ func (s *Service) GetJoin(ctx context.Context, actor, id string, operator bool) 
 type joining struct {
 	id, maker, region, slug, name string
 	scope                         Scope
+	reserved                      bool // a machine has its place already, and only that one may still use the token
 }
 
 func (j *joining) global() bool { return j.scope.Kind == "global" }
@@ -205,13 +209,13 @@ func (s *Service) openJoin(ctx context.Context, token string) (*joining, error) 
 	}
 	var j joining
 	var expired, used, region, active bool
-	err := s.database.SQL().QueryRowContext(ctx, `SELECT t.id,coalesce(t.created_by,t.operator_id),t.region,t.slug,t.name,t.scope_kind,t.scope_id,t.expires_at<=$2,t.used_at IS NOT NULL,
+	err := s.database.SQL().QueryRowContext(ctx, `SELECT t.id,coalesce(t.created_by,t.operator_id),t.region,t.slug,t.name,t.scope_kind,t.scope_id,t.expires_at<=$2,t.used_at IS NOT NULL,t.installation_public_key IS NOT NULL,
  EXISTS(SELECT 1 FROM paperboat.selfhost_regions r WHERE r.scope_kind=t.scope_kind AND r.scope_id=t.scope_id AND r.slug=t.region)
   OR t.scope_kind<>'global' AND EXISTS(SELECT 1 FROM paperboat.selfhost_server_scopes v WHERE v.scope_kind=t.scope_kind AND v.scope_id=t.scope_id AND v.region=t.region)
   OR t.scope_kind='global' AND EXISTS(SELECT 1 FROM paperboat.operator_regions r WHERE r.id=t.region),
  coalesce(u.status='active',o.status='active' AND o.role='admin',false)
  FROM paperboat.selfhost_join_tokens t LEFT JOIN paperboat.users u ON u.id=t.created_by LEFT JOIN paperboat.operator_accounts o ON o.id=t.operator_id WHERE t.token_hash=$1`, digest(token), s.now().UTC()).
-		Scan(&j.id, &j.maker, &j.region, &j.slug, &j.name, &j.scope.Kind, &j.scope.ID, &expired, &used, &region, &active)
+		Scan(&j.id, &j.maker, &j.region, &j.slug, &j.name, &j.scope.Kind, &j.scope.ID, &expired, &used, &j.reserved, &region, &active)
 	switch {
 	case errors.Is(err, sql.ErrNoRows):
 		return nil, errJoinUnknown
@@ -258,6 +262,12 @@ func (s *Service) JoinTarget(ctx context.Context, token string) (JoinTarget, err
 	j, err := s.openJoin(ctx, token)
 	if err != nil {
 		return JoinTarget{}, err
+	}
+	// An interrupted install holds its place, which must not refuse the next run; reserve still refuses another machine.
+	if !j.reserved {
+		if _, err = placeFor(findSQL(ctx, s.database.SQL()), j.scope, ""); err != nil {
+			return JoinTarget{}, joinFailure(err, "")
+		}
 	}
 	out := JoinTarget{Region: j.region, Name: j.name}
 	if j.global() {
@@ -453,41 +463,38 @@ func (s *Service) joinNode(ctx context.Context, tx *db.Tx, j *joining, server st
 		}
 		return err
 	}
-	if err = mayTakeOver(ctx, tx, j); err != nil {
+	has, err := mayTakeOver(ctx, tx, j, server)
+	if err != nil {
 		return err
 	}
-	if _, err = tx.Exec(ctx, `UPDATE paperboat.selfhost_servers SET scope_kind=$2,scope_id=$3,slug=$4,name=$5,region=$6,runs_tunnels=true,runs_relay=true,ports_requested_at=now(),created_at=now() WHERE server_id=$1`,
-		server, j.scope.Kind, j.scope.ID, j.slug, j.name, j.region); err != nil {
+	if _, err = tx.Exec(ctx, `UPDATE paperboat.selfhost_servers SET scope_kind=$2,scope_id=$3,slug=$4,name=$5,region=$6,runs_tunnels=$7,runs_relay=$8,ports_requested_at=now(),created_at=now() WHERE server_id=$1`,
+		server, j.scope.Kind, j.scope.ID, j.slug, j.name, j.region, has.tunnel, has.relay); err != nil {
 		return err
 	}
 	if _, err = tx.Exec(ctx, `UPDATE paperboat.selfhost_installations SET scope_kind=$2,scope_id=$3,name=$4 WHERE server_id=$1`, server, j.scope.Kind, j.scope.ID, j.name); err != nil {
 		return err
 	}
 	for _, capability := range bothRoles {
-		if _, err = settleRole(ctx, tx, server, capability, j.scope, true); err != nil {
+		if _, err = settleRole(ctx, tx, server, capability, j.scope, has.runs(capability)); err != nil {
 			return err
 		}
 	}
 	return s.auditShare(ctx, tx, "server.enrolled", server, j.name, j.maker, j.scope)
 }
 
-// mayTakeOver checks what adding a new node checks, for a node that nobody has any more.
-func mayTakeOver(ctx context.Context, tx *db.Tx, j *joining) error {
+// mayTakeOver checks what adding a new node checks, for a node that nobody has any more, and says what it runs.
+func mayTakeOver(ctx context.Context, tx *db.Tx, j *joining, server string) (place, error) {
 	var known bool
-	var has int
-	if err := tx.QueryRow(ctx, `SELECT `+regionKnownSQL+`,(SELECT count(*) FROM paperboat.selfhost_server_scopes WHERE scope_kind=$1 AND scope_id=$2)`, j.scope.Kind, j.scope.ID, j.region).Scan(&known, &has); err != nil {
-		return err
+	if err := tx.QueryRow(ctx, `SELECT `+regionKnownSQL, j.scope.Kind, j.scope.ID, j.region).Scan(&known); err != nil {
+		return place{}, err
 	}
 	if !known {
-		return errJoinRegion
+		return place{}, errJoinRegion
 	}
-	if has >= sharesPerScope {
-		return &regionError{message: fmt.Sprintf("An account can use at most %d nodes.", sharesPerScope), base: ErrLimit}
+	if err := serverIDFree(findTx(ctx, tx), j.scope, j.slug, ""); err != nil {
+		return place{}, err
 	}
-	if err := regionHasRoom(findTx(ctx, tx), j.scope, j.region); err != nil {
-		return err
-	}
-	return serverIDFree(findTx(ctx, tx), j.scope, j.slug, "")
+	return placeFor(findTx(ctx, tx), j.scope, server)
 }
 
 // joinFailure says what to do about a claim that failed on the machine's side; any other error passes unchanged.
@@ -521,7 +528,7 @@ func joinFailure(err error, address string) error {
 
 // reserveServer marks the token as the machine's with key, and stores the server that machine becomes, or finds it on a retry: from here on
 // no other machine can use the token. The machine itself may try again until its claim is complete.
-func (j *joining) reserveServer(ctx context.Context, tx *sql.Tx, key []byte, claimAddress string, now time.Time) (string, error) {
+func (j *joining) reserveServer(ctx context.Context, tx *sql.Tx, key []byte, claimAddress string, has place, now time.Time) (string, error) {
 	address, err := netip.ParseAddrPort(claimAddress)
 	if err != nil {
 		return "", ErrInvalid
@@ -534,7 +541,7 @@ func (j *joining) reserveServer(ctx context.Context, tx *sql.Tx, key []byte, cla
 	if n, err := taken.RowsAffected(); err != nil || n == 0 {
 		return "", errors.Join(err, errJoinUsed)
 	}
-	server, err := addServer(ctx, tx, key, j.scope, j.slug, j.name, j.region, address.Addr().Unmap().String())
+	server, err := addServer(ctx, tx, key, j.scope, j.slug, j.name, j.region, address.Addr().Unmap().String(), has)
 	if err != nil {
 		return "", err
 	}
@@ -542,16 +549,16 @@ func (j *joining) reserveServer(ctx context.Context, tx *sql.Tx, key []byte, cla
 	return server, err
 }
 
-// addServer stores the server that the machine with key becomes, or finds it on a retry.
-func addServer(ctx context.Context, tx *sql.Tx, key []byte, scope Scope, slug, name, region, address string) (server string, err error) {
+// addServer stores the server that the machine with key becomes, running what has says, or finds it on a retry.
+func addServer(ctx context.Context, tx *sql.Tx, key []byte, scope Scope, slug, name, region, address string, has place) (server string, err error) {
 	err = tx.QueryRowContext(ctx, `SELECT server_id FROM paperboat.selfhost_installations WHERE installation_public_key=$1 AND state='active' AND server_id IS NOT NULL LIMIT 1`, key).Scan(&server)
 	if errors.Is(err, sql.ErrNoRows) {
 		if err = serverIDFree(findSQL(ctx, tx), scope, slug, ""); err != nil {
 			return "", err
 		}
 		server = "srv_" + randomIdentity()
-		_, err = tx.ExecContext(ctx, `INSERT INTO paperboat.selfhost_servers(server_id,scope_kind,scope_id,slug,name,region,address) VALUES($1,$2,$3,$4,$5,$6,$7)`,
-			server, scope.Kind, scope.ID, slug, name, region, address)
+		_, err = tx.ExecContext(ctx, `INSERT INTO paperboat.selfhost_servers(server_id,scope_kind,scope_id,slug,name,region,address,runs_tunnels,runs_relay) VALUES($1,$2,$3,$4,$5,$6,$7,$8,$9)`,
+			server, scope.Kind, scope.ID, slug, name, region, address, has.tunnel, has.relay)
 	}
 	return server, err
 }

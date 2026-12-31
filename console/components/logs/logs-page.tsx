@@ -295,6 +295,15 @@ function useLogFilters({
     },
     // Set from an event's details ("Show events like this"); the chip only removes it.
     { key: "action", label: "Event", value: filters.action, options: {}, onChange: () => set({ action: "" }) },
+    // Set by "Show activity" of a connection.
+    {
+      key: "connection",
+      label: "Connection",
+      value: filters.connection,
+      valueLabel: "One connection",
+      options: {},
+      onChange: () => set({ connection: "" }),
+    },
   ]
 }
 

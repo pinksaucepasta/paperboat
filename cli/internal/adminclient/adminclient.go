@@ -1,5 +1,5 @@
 // Package adminclient is the CLI side of paperboatd's admin socket: it sends one request and turns a role refusal
-// into the one escalation the design allows (ARCH-SIMPLIFY 1.5). The CLI never decides who may do what; the
+// into the one escalation the design allows. The CLI never decides who may do what; the
 // service does, from kernel credentials. On "needs an administrator" an interactive terminal re-runs the same
 // command with sudo (Unix) or a UAC prompt (Windows); otherwise the exact command is printed. Another local
 // account gets one sentence naming the login user.

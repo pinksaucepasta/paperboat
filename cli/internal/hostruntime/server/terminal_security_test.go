@@ -164,7 +164,7 @@ type interruptRecorder struct {
 	keys []uint64
 }
 
-func (h *interruptRecorder) InterruptTerminalInput(_ context.Context, _ Authorization, _, _ string, _, sequence uint64, _ byte) bool {
+func (h *interruptRecorder) InterruptTerminalInput(_ context.Context, _ Authorization, _, _ string, _, _, sequence uint64, _ byte) bool {
 	h.keys = append(h.keys, sequence)
 	return true
 }
@@ -179,7 +179,7 @@ func TestBusyStreamOffersALoneByteAsAnInterrupt(t *testing.T) {
 	for _, frame := range []protocol.TerminalInputFrame{
 		{StreamID: 7, Sequence: 5, Data: []byte{3}},
 		{StreamID: 7, Sequence: 5, Data: []byte("ls")},
-		{StreamID: 7, Sequence: 5, Data: []byte("x")}, // a printable key is never an interrupt (N11)
+		{StreamID: 7, Sequence: 5, Data: []byte("x")}, // a printable key is never an interrupt
 		{StreamID: 7, Sequence: 4, Data: []byte{3}},
 		{StreamID: 9, Sequence: 5, Data: []byte{3}},
 	} {

@@ -192,7 +192,7 @@ function FileRequest({ request }: { request: InboxRequest }) {
       <div className="flex min-w-0 flex-col gap-0.5">
         <RequestFileName request={request} />
         <span className="text-xs text-muted-foreground">
-          {size} from {request.source_machine_name || "a teammate’s machine"} to{" "}
+          {size} from {request.sender_name || "a teammate"} on {request.source_machine_name || "a removed machine"} to{" "}
           {request.destination_machine_name || "your machine"} · expires <Time iso={request.expires_at} relative />
         </span>
       </div>

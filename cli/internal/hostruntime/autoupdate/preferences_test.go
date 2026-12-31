@@ -129,8 +129,7 @@ func TestMachinePreferencesPreserveNativeAndDecodeFailuresAndRecover(t *testing.
 	}
 }
 
-// A version chosen by install or manual pb update stays until the next window (mp5, smoke 1126:
-// .21 installed 46 s after a manual update at 20:20); a machine asleep at its window still catches up.
+// A version chosen by install or manual pb update stays until the next window; a machine asleep at its window still catches up.
 func TestChosenVersionWaitsForNextWindow(t *testing.T) {
 	p := DefaultPreferences(true)
 	path := filepath.Join(t.TempDir(), "maintenance.json")

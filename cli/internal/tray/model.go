@@ -552,8 +552,8 @@ func updateItems(s State) []Item {
 	stays := func(title, tooltip string) []Item { return []Item{{Title: title, Tooltip: tooltip, Disabled: true}} }
 	switch u.State {
 	case "newer":
-		return stays("Newer than your server: ask your admin",
-			"pb "+u.Version+" is newer than your server ("+u.ServerVersion+"). Ask your admin to update it.")
+		return stays("Newer than your server",
+			"pb "+u.Version+" is newer than your server ("+u.ServerVersion+") and stays as it is.")
 	case "withdrawn":
 		return stays(u.ServerVersion+" was withdrawn: tell your admin",
 			u.ServerVersion+" was withdrawn. Your admin must update the server.")

@@ -145,9 +145,6 @@ func bindPeer(endpoint DataCarrierEndpointConfig, state tls.ConnectionState) (Da
 }
 
 // NetworkDialerConfig configures the two supported pool transports.
-//
-// NewNetworkDialer routes the two supported pool transports to their real
-// endpoint. It intentionally has no TCP-dedicated or implicit transport path.
 type NetworkDialerConfig struct {
 	TCPMux DataCarrierEndpointConfig
 	QUIC   DataCarrierEndpointConfig

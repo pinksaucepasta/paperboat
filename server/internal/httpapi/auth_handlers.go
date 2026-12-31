@@ -8,6 +8,7 @@ import (
 	"slices"
 	"strings"
 
+	"github.com/pinksaucepasta/paperboat/server/internal/accountprefs"
 	"github.com/pinksaucepasta/paperboat/server/internal/apitokens"
 	"github.com/pinksaucepasta/paperboat/server/internal/audit"
 	"github.com/pinksaucepasta/paperboat/server/internal/auth"
@@ -178,14 +179,25 @@ func csrf(service *auth.Service) http.HandlerFunc {
 	}
 }
 
-func me(_ *auth.Service) http.HandlerFunc {
+func me(preferences *accountprefs.Service) http.HandlerFunc {
 	return func(w http.ResponseWriter, r *http.Request) {
 		p, ok := principalFromContext(r.Context())
 		if !ok {
 			writeError(w, r, http.StatusUnauthorized, "unauthenticated", "Authentication is required.")
 			return
 		}
-		writeJSON(w, http.StatusOK, SuccessResponse{Data: mePayload(p.User)})
+		payload := mePayload(p.User)
+		payload["hide_email"] = false
+		if preferences != nil {
+			// In the same answer as the address, so that no page shows it first.
+			prefs, err := preferences.Get(r.Context(), p.User.ID)
+			if err != nil {
+				writeError(w, r, http.StatusInternalServerError, "preferences_unavailable", "Your preferences could not be read. Retry.", err)
+				return
+			}
+			payload["hide_email"] = prefs.HideEmail
+		}
+		writeJSON(w, http.StatusOK, SuccessResponse{Data: payload})
 	}
 }
 

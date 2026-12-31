@@ -103,15 +103,18 @@ func writeCLIJSON(writer io.Writer, data any) error {
 }
 
 func writeCLIJSONError(writer io.Writer, err error) error {
-	return writeCLIJSONErrorWithReference(writer, err, "", "")
+	return writeCLIJSONErrorWithReference(writer, err, "", "", nil)
 }
 
-func writeCLIJSONErrorWithReference(writer io.Writer, err error, reference, cause string) error {
+func writeCLIJSONErrorWithReference(writer io.Writer, err error, reference, cause string, withMore func(message string) string) error {
 	value := classifyCLIJSONError(err)
 	if value.SupportReference == "" && supportref.Valid(reference) {
 		value.SupportReference = reference
 	}
 	value.Cause = boundedCLIJSONMessage(cause)
+	if withMore != nil {
+		value.Message = withMore(value.Message)
+	}
 	encoder := json.NewEncoder(writer)
 	encoder.SetEscapeHTML(false)
 	return encoder.Encode(cliJSONEnvelope{SchemaVersion: cliJSONSchemaVersion, OK: false, Error: &value})
@@ -491,7 +494,7 @@ func classifyUpdateJSONFailure(err error, result *cliJSONError) {
 }
 
 // cliJSONMessageMax bounds error.message (cli output contract): long enough for every authored refusal, the
-// plan-limit texts with their links among them (R7: 240 cut "shows its 1...").
+// plan-limit texts with their links among them.
 const cliJSONMessageMax = 1000
 
 func boundedCLIJSONMessage(value string) string {

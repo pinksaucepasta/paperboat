@@ -1,4 +1,4 @@
-// Package accountprefs owns an account's preferences: its display name, default file transfer mode and terminal theme.
+// Package accountprefs owns an account's preferences: its display name, default file transfer mode, terminal theme and whether its email is hidden.
 package accountprefs
 
 import (
@@ -40,6 +40,8 @@ type Preferences struct {
 	ENVNamesListable bool `json:"env_names_listable"`
 	// TerminalTheme is a theme's id or "automatic"; a browser or phone may have its own choice instead.
 	TerminalTheme string `json:"terminal_theme"`
+	// HideEmail: the console and the phone app show a stand-in for the account's own email address.
+	HideEmail bool `json:"hide_email"`
 }
 
 // MaxDisplayNameLength bounds a display name in characters.
@@ -51,6 +53,7 @@ type Update struct {
 	FileTransferMode *string `json:"file_transfer_mode"`
 	ENVNamesListable *bool   `json:"env_names_listable"`
 	TerminalTheme    *string `json:"terminal_theme"`
+	HideEmail        *bool   `json:"hide_email"`
 }
 
 type Service struct {
@@ -65,7 +68,7 @@ func (s *Service) UseOwnRelays() { s.ownRelays = true }
 
 func (s *Service) Get(ctx context.Context, accountID string) (Preferences, error) {
 	var out Preferences
-	err := s.db.SQL().QueryRowContext(ctx, `SELECT file_transfer_mode,env_names_listable,terminal_theme FROM paperboat.users WHERE id=$1`, accountID).Scan(&out.FileTransferMode, &out.ENVNamesListable, &out.TerminalTheme)
+	err := s.db.SQL().QueryRowContext(ctx, `SELECT file_transfer_mode,env_names_listable,terminal_theme,hide_email FROM paperboat.users WHERE id=$1`, accountID).Scan(&out.FileTransferMode, &out.ENVNamesListable, &out.TerminalTheme, &out.HideEmail)
 	if errors.Is(err, sql.ErrNoRows) {
 		return Preferences{}, ErrNotFound
 	}
@@ -92,9 +95,9 @@ func (s *Service) Set(ctx context.Context, accountID string, update Update) (Pre
 		}
 		update.DisplayName = &name
 	}
-	if update.FileTransferMode != nil || update.ENVNamesListable != nil || update.DisplayName != nil || update.TerminalTheme != nil {
+	if update.FileTransferMode != nil || update.ENVNamesListable != nil || update.DisplayName != nil || update.TerminalTheme != nil || update.HideEmail != nil {
 		err := s.db.InReadCommittedTx(ctx, func(ctx context.Context, tx *db.Tx) error {
-			result, err := tx.Exec(ctx, `UPDATE paperboat.users SET file_transfer_mode=coalesce($2,file_transfer_mode),env_names_listable=coalesce($3,env_names_listable),display_name=coalesce($4,display_name),updated_at=CASE WHEN $4::text IS NULL THEN updated_at ELSE now() END,terminal_theme=coalesce($5,terminal_theme),preferences_generation=preferences_generation+1 WHERE id=$1`, accountID, update.FileTransferMode, update.ENVNamesListable, update.DisplayName, update.TerminalTheme)
+			result, err := tx.Exec(ctx, `UPDATE paperboat.users SET file_transfer_mode=coalesce($2,file_transfer_mode),env_names_listable=coalesce($3,env_names_listable),display_name=coalesce($4,display_name),updated_at=CASE WHEN $4::text IS NULL THEN updated_at ELSE now() END,terminal_theme=coalesce($5,terminal_theme),hide_email=coalesce($6,hide_email),preferences_generation=preferences_generation+1 WHERE id=$1`, accountID, update.FileTransferMode, update.ENVNamesListable, update.DisplayName, update.TerminalTheme, update.HideEmail)
 			if err != nil {
 				return err
 			}

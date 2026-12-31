@@ -1,6 +1,7 @@
 package main
 
 import (
+	"cmp"
 	"context"
 	"encoding/json"
 	"errors"
@@ -8,7 +9,6 @@ import (
 	"github.com/google/uuid"
 	"io"
 	"net/http"
-	"strings"
 	"sync/atomic"
 	"time"
 
@@ -52,7 +52,7 @@ func addTerminalSharingCommands(root *cobra.Command) {
 	for _, action := range []string{"shared", "participants", "share", "remove", "unshare"} {
 		root.AddCommand(terminalSharingCommand(action))
 	}
-	join := &cobra.Command{Use: "join <session-id>", Short: "Join an explicitly shared terminal with recent output", Args: commandArgs(cobra.ExactArgs(1)), RunE: joinSharedTerminal}
+	join := &cobra.Command{Use: "join <session-id|link>", Short: "Join a shared terminal with recent output", Args: commandArgs(cobra.ExactArgs(1)), RunE: joinSharedTerminal}
 	root.AddCommand(join)
 }
 func terminalSharingCommand(action string) *cobra.Command {
@@ -75,8 +75,8 @@ func terminalSharingCommand(action string) *cobra.Command {
 	}
 	if action == "share" {
 		c.Long = terminalSharingNotice
-		c.Flags().String("team", "", "team ID")
-		c.Flags().String("member", "", "selected teammate account ID")
+		c.Flags().String("team", "", "team ID; leave out to change the role of somebody who already has access")
+		c.Flags().String("member", "", "account ID of a teammate, or an ID that pb session participants shows")
 		c.Flags().Bool("all", false, "share with all team members")
 		c.Flags().String("role", "viewer", "viewer or interactive")
 	}
@@ -92,8 +92,10 @@ func terminalSharingCommand(action string) *cobra.Command {
 			in.AccountID, _ = c.Flags().GetString("member")
 			in.Role, _ = c.Flags().GetString("role")
 			all, _ := c.Flags().GetBool("all")
-			if !validTeamCLIIdentifier(in.TeamID) || (all == (in.AccountID != "")) || in.AccountID != "" && !validTeamCLIIdentifier(in.AccountID) || in.Role != "viewer" && in.Role != "interactive" {
-				return localArgumentError("share requires --team, exactly one of --all or --member, and --role viewer or interactive")
+			// Without a team it changes what somebody in the terminal may do; a default must not decide that.
+			change := in.TeamID == "" && in.AccountID != "" && c.Flags().Changed("role")
+			if !change && !validTeamCLIIdentifier(in.TeamID) || (all == (in.AccountID != "")) || in.AccountID != "" && !validTeamCLIIdentifier(in.AccountID) || in.Role != "viewer" && in.Role != "interactive" {
+				return localArgumentError("share requires --team, exactly one of --all or --member, and --role viewer or interactive; without --team, --member and --role change what somebody in the terminal can do")
 			}
 			in.Audience = "selected_member"
 			if all {
@@ -111,7 +113,7 @@ func terminalSharingCommand(action string) *cobra.Command {
 			if err != nil {
 				return err
 			}
-			sessions, total, err := sharedSessionsEverywhere(c.Context(), client, inventoryFilters(c), maxItems)
+			sessions, total, err := sharedSessionsEverywhere(c.Context(), c.ErrOrStderr(), client, inventoryFilters(c), maxItems)
 			if err != nil {
 				return err
 			}
@@ -141,7 +143,7 @@ func terminalSharingCommand(action string) *cobra.Command {
 			}
 			in.OperationID = newIdempotencyKey()
 			in.ExpectedGeneration = state.Sharing.Generation
-			if action == "share" && state.Sharing.TeamID == "" {
+			if action == "share" && in.TeamID != "" && state.Sharing.TeamID == "" {
 				team, teamErr := client.GetTeam(c.Context(), in.TeamID)
 				if teamErr != nil {
 					return teamErr
@@ -153,7 +155,11 @@ func terminalSharingCommand(action string) *cobra.Command {
 				if _, err := fmt.Fprintln(c.ErrOrStderr(), terminalSharingNotice); err != nil {
 					return terminalSharingOutputFailure(err)
 				}
-				state, err = client.GrantTerminalSharing(c.Context(), args[0], in)
+				if in.TeamID == "" {
+					state, err = client.SetTerminalParticipantRole(c.Context(), args[0], in.AccountID, in.Role)
+				} else {
+					state, err = client.GrantTerminalSharing(c.Context(), args[0], in)
+				}
 			case "remove":
 				state, err = client.RemoveTerminalParticipant(c.Context(), args[0], args[1], in)
 			case "unshare":
@@ -177,11 +183,20 @@ func terminalSharingCommand(action string) *cobra.Command {
 			return terminalSharingOutputFailure(err)
 		}
 		for _, p := range state.Participants {
-			guest := ""
-			if p.Kind == "guest" { // stays after the join code expires, until removed or unshared
-				guest = "\tguest " + selector.SanitizeText(p.DisplayName)
+			name := ""
+			if p.DisplayName != "" {
+				name = "\t" + selector.SanitizeText(p.DisplayName)
 			}
-			if _, err := fmt.Fprintf(c.OutOrStdout(), "%s\t%s\t%s\t%s%s\n", p.AccountID, p.Role, p.ClientID, p.AttachmentID, guest); err != nil {
+			if p.Kind == "guest" { // stays after the join code expires, until removed or unshared
+				name = "\tguest " + selector.SanitizeText(p.DisplayName)
+			}
+			if p.SignedIn {
+				name += " (signed in)"
+			}
+			if p.Typing {
+				name += "\ttyping"
+			}
+			if _, err := fmt.Fprintf(c.OutOrStdout(), "%s\t%s\t%s\t%s%s\n", p.AccountID, p.Role, p.ClientID, p.AttachmentID, name); err != nil {
 				return terminalSharingOutputFailure(err)
 			}
 		}
@@ -190,20 +205,22 @@ func terminalSharingCommand(action string) *cobra.Command {
 	return c
 }
 
+// ownSharedInput gives every redial of one join the same input. A direct link takes the queue; the local API carries
+// none, so pb's service keeps one for the owner. attachment is made for this join alone, so no two share an owner.
+func ownSharedInput(target *resolver.TerminalTarget, attachment string, queue *resolver.TerminalInputQueue) {
+	target.InputAttachmentID, target.InputOwner, target.InputQueue = attachment, attachment, queue
+}
+
 type sharedInputSink struct{ io.Writer }
 
 func (sharedInputSink) Close() error { return nil }
 
-func joinSharedTerminal(c *cobra.Command, args []string) (result error) {
-	id := strings.TrimSpace(args[0])
-	if !validTeamCLIIdentifier(id) {
-		return localArgumentError("use an exact shared session ID")
-	}
-	d, err := buildDeps(actionContext(c, nil))
+func joinSharedTerminal(c *cobra.Command, args []string) error {
+	id, site, err := sharedTerminalID(args[0])
 	if err != nil {
 		return err
 	}
-	source, err := configuredMachineID()
+	d, err := buildDeps(actionContext(c, nil))
 	if err != nil {
 		return err
 	}
@@ -211,9 +228,20 @@ func joinSharedTerminal(c *cobra.Command, args []string) (result error) {
 	if err != nil {
 		return err
 	}
-	workspace, err := sharedSessionWorkspace(c.Context(), lookup, id)
+	joiner, workspace, err := edgeJoiner(c, lookup, id, site)
 	if err != nil {
 		return err
+	} else if joiner != nil {
+		return joinThroughEdge(c, d, joiner)
+	}
+	source, err := configuredMachineID()
+	if err != nil {
+		return err
+	}
+	if workspace == "" {
+		if workspace, err = sharedSessionWorkspace(c.Context(), lookup, id); err != nil {
+			return err
+		}
 	}
 	var cursor atomic.Int64
 	attachment := "attachment_" + uuid.NewString()
@@ -240,8 +268,7 @@ func joinSharedTerminal(c *cobra.Command, args []string) (result error) {
 			return info, err
 		}
 		info.Terminal.AfterSequence = int(cursor.Load())
-		info.Terminal.InputAttachmentID = attachment
-		info.Terminal.InputQueue = inputQueue
+		ownSharedInput(info.Terminal, attachment, inputQueue)
 		info.Terminal.SequenceSink = func(n int) {
 			for {
 				old := cursor.Load()
@@ -279,12 +306,19 @@ func joinSharedTerminal(c *cobra.Command, args []string) (result error) {
 			return state.Role == "viewer", err
 		}, viewOnly.Load, func() { conn.Redial() })
 	}
+	return runSharedTerminal(c, d, conn, viewOnly.Load)
+}
+
+func runSharedTerminal(c *cobra.Command, d *deps, conn *tunnel.ReconnectingConn, viewOnly func() bool) (result error) {
 	defer func() { result = terminalSharingWithCleanup(result, conn.Close()) }()
 	opts := []session.RunOption{session.WithOutput(c.OutOrStdout()), session.WithOutputBufferBytes(d.cfg.Connect.TerminalOutputBufferBytes)}
-	opts = append(opts, session.WithReadOnlyWhile(viewOnly.Load))
-	code, err := session.Run(c.Context(), conn, sharedInputSink{conn}, opts...)
+	opts = append(opts, session.WithReadOnlyWhile(viewOnly))
+	// sharedInputSink offers only Write and Close of the escapes, which have no paste handling behind them here.
+	code, err := runEscapableSession(c.Context(), conn, func() { _ = conn.Close() }, func(detach func()) io.WriteCloser {
+		return sharedInputSink{&escapeInput{out: conn, reconnect: func() { conn.Redial() }, disconnect: detach, lineStart: true}}
+	}, opts...)
 	if err != nil {
-		return err
+		return joinedTerminalEnd(err)
 	}
 	if code != 0 {
 		return exitCodeError{code: code}
@@ -301,11 +335,7 @@ func dialSharedTerminal(ctx context.Context, w io.Writer, dial func(context.Cont
 	if err != nil {
 		return nil, err
 	}
-	role := "interactive"
-	if info.Terminal.ViewOnly() {
-		role = "view only; Ctrl-C detaches"
-	}
-	if _, err := fmt.Fprintf(w, "%s\nShared terminal %s · %s. Use `pb session participants %s` to see participants.\n", terminalSharingNotice, id, role, id); err != nil {
+	if _, err := fmt.Fprintf(w, "%s\nShared terminal %s · %s. Use `pb session participants %s` to see participants.\n", terminalSharingNotice, id, sharedRole(info.Terminal.ViewOnly()), id); err != nil {
 		_ = conn.Close()
 		return nil, terminalSharingOutputFailure(err)
 	}
@@ -333,11 +363,19 @@ func watchSharedRole(ctx context.Context, interval time.Duration, currentlyViewe
 	}
 }
 
+// sharedRole is a person's role in the line that says the terminal is joined, with the way out.
+func sharedRole(viewOnly bool) string {
+	if viewOnly {
+		return "view only; Ctrl-C detaches"
+	}
+	return "interactive; Enter ~ . detaches"
+}
+
 func sharedRoleNotice(viewOnly bool) string {
 	if viewOnly {
 		return "Your role on this shared terminal is now view only; typing stays local and Ctrl-C detaches."
 	}
-	return "Your role on this shared terminal is now interactive; typing reaches the shared shell."
+	return "Your role on this shared terminal is now interactive; typing reaches the shared shell and Enter ~ . detaches."
 }
 
 // reconnectResolveError ends a reconnecting terminal when Paperboat refuses the new grant: a 403 or 404 is definite
@@ -346,7 +384,11 @@ func sharedRoleNotice(viewOnly bool) string {
 func reconnectResolveError(err error) error {
 	var apiErr *api.APIError
 	if errors.As(err, &apiErr) && (apiErr.Status == http.StatusForbidden || apiErr.Status == http.StatusNotFound) {
-		return tunnel.Revoked(accessEndedError{reason: accessEndedReason(apiErr.Code), cause: err})
+		reason := "access ended: " + accessEndedReason(apiErr.Code)
+		if apiErr.Code == api.TeamSSORequiredCode { // still theirs once they have signed in again
+			reason = cmp.Or(apiErr.Message, api.PublicMessage(apiErr.Code))
+		}
+		return tunnel.Revoked(accessEndedError{reason: reason, cause: err})
 	}
 	return err
 }
@@ -356,11 +398,13 @@ type accessEndedError struct {
 	cause  error
 }
 
-func (e accessEndedError) Error() string { return "access ended: " + e.reason }
+func (e accessEndedError) Error() string { return e.reason }
 func (e accessEndedError) Unwrap() error { return e.cause }
 
 func accessEndedReason(code string) string {
 	switch code {
+	case "terminal_session_not_found", "terminal_code_unavailable":
+		return "this terminal has closed or is no longer shared with you. Ask its owner."
 	case "machine_revoked":
 		return "this machine was disconnected or revoked. Reconnect it from Machines in the console."
 	case "workspace_unavailable":

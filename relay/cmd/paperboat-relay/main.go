@@ -439,7 +439,7 @@ func failureStage(definition string) string {
 	}
 }
 
-// SDK drain is local completion of export attempts; receipt remains unconfirmed.
+// logReportingShutdown logs whether reporting finished flushing its queued events.
 func logReportingShutdown(ctx context.Context, reporter *reporting.Reporter) {
 	level := slog.LevelInfo
 	if reporter.FlushStatus() == "timed_out" || reporter.SDKSubmissionsDropped() != 0 || reporter.SDKHTTPFailures() != 0 {

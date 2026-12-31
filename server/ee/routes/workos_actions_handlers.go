@@ -18,7 +18,7 @@ import (
 const workOSActionTolerance = 5 * time.Minute
 
 // RegistrationAliasChecker reports the exact address of an existing account when the submitted address is
-// another spelling of its canonical address (F13-07, first sign-up wins).
+// another spelling of its canonical address (first sign-up wins).
 type RegistrationAliasChecker interface {
 	ExistingAccountForAlias(ctx context.Context, submitted string) (existing string, exists bool, err error)
 }

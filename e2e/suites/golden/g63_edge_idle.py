@@ -90,7 +90,7 @@ def plan_for(streams):
         timeout=2400, needs=['account', 'devices:2'],
         breaks={'quiet-fed': 'the quiet streams are fed one byte every 60 s, so the edge idle limit never fires and '
                              'they are still alive at the end of the hold'},
-        proof_pending='not run live yet: needs the configured environment\'s edges at a 120 s idle limit; coordinator runs it')
+        proof_pending='not run live yet: it needs edges with a 120 s idle limit')
 def run(t):
     account = t.account()
     origin = t.machine(account, 'origin')  # claimed first: the host budget walks this body with no processes allowed

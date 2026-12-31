@@ -223,6 +223,8 @@ func rejectDuplicateJSON(body []byte) error {
 type Answer struct {
 	Context LaunchContext         `json:"context"`
 	Bundle  api.VaultLayerContext `json:"bundle"`
+	// Moves is the machine's count of workspace changes when it asked.
+	Moves int64 `json:"moves"`
 }
 
 // WriteAnswers keeps answers over a restart, authenticated with this host's key as the layer state is.

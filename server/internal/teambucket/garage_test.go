@@ -205,6 +205,19 @@ func garageUploads(t *testing.T, endpoint, internal string) {
 	if err != nil || metadata.SHA256 != digest || metadata.Bytes != int64(len(original)) {
 		t.Fatalf("support Stat = %+v, %v", metadata, err)
 	}
+	link, err := support.AuthorizeGet(ctx, supportKey, "report.zip", time.Minute)
+	if err != nil {
+		t.Fatal(err)
+	}
+	downloaded, err := client.Get(link)
+	if err != nil {
+		t.Fatal(err)
+	}
+	body, err := io.ReadAll(downloaded.Body)
+	downloaded.Body.Close()
+	if err != nil || downloaded.StatusCode != 200 || !bytes.Equal(body, original) || downloaded.Header.Get("Content-Disposition") != `attachment; filename="report.zip"` {
+		t.Fatalf("support download: %d %v %v", downloaded.StatusCode, downloaded.Header, err)
+	}
 	if err := support.Delete(ctx, supportKey); err != nil {
 		t.Fatal(err)
 	}

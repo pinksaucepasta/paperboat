@@ -305,7 +305,7 @@ func (c *Client) ListUserMachineTerminalSessions(ctx context.Context, machineID 
 	return c.ListUserMachineTerminalSessionsFiltered(ctx, machineID, nil)
 }
 
-// ListUserMachineTerminalSessionsPage reads at most maxItems sessions and the server's total (PQ-04).
+// ListUserMachineTerminalSessionsPage reads at most maxItems sessions and the server's total.
 func (c *Client) ListUserMachineTerminalSessionsPage(ctx context.Context, machineID string, filters url.Values, maxItems int) ([]TerminalSession, int, error) {
 	return clientapi.CollectOffsetInventoryPage[TerminalSession](ctx, c.retryingInventoryRequest(), "/v1/machines/"+url.PathEscape(machineID)+"/terminal-sessions", filters, maxItems)
 }
@@ -382,6 +382,11 @@ func (c *Client) TerminalTheme(ctx context.Context) (string, error) {
 	}
 	err := c.do(ctx, http.MethodGet, "/v1/me/preferences", nil, &out)
 	return out.TerminalTheme, err
+}
+
+// SetHideEmail changes only whether the console and the phone app hide the account's email (PATCH /v1/me/preferences).
+func (c *Client) SetHideEmail(ctx context.Context, on bool) error {
+	return c.do(ctx, http.MethodPatch, "/v1/me/preferences", map[string]bool{"hide_email": on}, &struct{}{})
 }
 
 // SetTerminalTheme changes only the account's default terminal theme (PATCH /v1/me/preferences).

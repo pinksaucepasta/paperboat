@@ -99,7 +99,7 @@ export type BrowserTerminalAPI = {
   resize(id: string, columns: number, rows: number): Promise<void | { error: string; message: string }>
   ack(id: string, nextSequence: string): Promise<void | { error: string; message: string }>
   hashFile(file: File): Promise<{ sha256: string } | { error: string; message: string }>
-  /** The headers that make a folder's files the tar pb send makes (cli/cmd/browserterminal-wasm/folder.go). */
+  /** The headers that make a folder's files the tar pb send makes (cli/internal/browserterminal/folder.go). */
   packFolder(request: {
     platform: string
     name: string

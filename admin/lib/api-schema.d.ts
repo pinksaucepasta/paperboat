@@ -297,7 +297,7 @@ export interface paths {
         };
         /**
          * List owned and explicitly shared terminal sessions
-         * @description Returns a bounded catalog. Team membership or machine access alone does not expose sessions. Sessions are ordered by name; when closed=true (or state=closed) they are ordered by closed_at, newest first.
+         * @description Returns a bounded catalog. Team membership or machine access alone does not expose sessions. Sessions are ordered by name; when closed=true (or state=closed) they are ordered by closed_at, newest first. owner=shared without a workspace lists what is shared with the account in any way, also by email.
          */
         get: operations["get_v1_terminal_sessions"];
         put?: never;
@@ -398,7 +398,7 @@ export interface paths {
         put?: never;
         /**
          * Remove a terminal participant
-         * @description Owner-only. Installs a selected exclusion that overrides all-member access and fences prior credentials.
+         * @description Owner-only. Keeps one account or guest out until the terminal is shared with them again: excludes them from the team's share, takes their address off the browser share, ends their connections, and ends the join code for new people; everybody else stays. A browser share for a whole team or domain that lets them in refuses it (terminal_person_in_wider_share). terminal_access_half_changed says what holds when only one share changed.
          */
         post: operations["post_v1_terminal_session_participant_remove"];
         delete?: never;
@@ -3614,7 +3614,10 @@ export interface paths {
         };
         get?: never;
         put?: never;
-        /** Authorize one explicit redacted diagnostic bundle upload */
+        /**
+         * Authorize one explicit redacted diagnostic bundle upload
+         * @description The server deletes a bundle 14 days after its upload is authorized.
+         */
         post: operations["post_v1_diagnostic_upload_intent"];
         delete?: never;
         options?: never;
@@ -5064,6 +5067,26 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/v1/admin/support/{reference}/bundle": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Download the diagnostic bundle of a support reference
+         * @description Current active operator account and separate operator session required. See docs/runbooks/operator-admin.md. Each download is written to the operator audit log before the link is answered; unavailable auditing fails closed.
+         */
+        get: operations["admin_support_bundle_download"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/v1/admin/status": {
         parameters: {
             query?: never;
@@ -6156,7 +6179,7 @@ export interface paths {
         put?: never;
         /**
          * Issue one-use encrypted browser terminal ticket
-         * @description Authenticated, CSRF-protected. Binds a browser-generated ephemeral TLS public-key digest to the exact terminal, browser login, origin and live access role. The response includes the server-authorized machine public key used to verify the end-to-end encrypted stream.
+         * @description Authenticated, CSRF-protected. Binds a browser-generated ephemeral TLS public-key digest to the exact terminal, browser login, origin and live access role. The response includes the server-authorized machine public key used to verify the end-to-end encrypted stream. pb sends its person's own sign-in as bearer, without Origin or cookies, for a terminal shared with them; API tokens, recipes and agents are refused.
          */
         post: operations["post_v1_terminal_session_browser_ticket"];
         delete?: never;
@@ -6679,7 +6702,7 @@ export interface paths {
         put?: never;
         /**
          * Join a terminal using a code
-         * @description No account required. Exact trusted Origin required. Invalid/expired/stopped codes fail generically. At most120 attempts/minute and64 admitted guest sessions per terminal. Sets a terminal-specific __Host-pb-terminal-<id> Secure HttpOnly SameSite=Strict cookie on Path=/, expiring with code access. Code sent only in JSON body; never include in URLs.
+         * @description No account required. Exact trusted Origin required. Invalid/expired/stopped codes fail generically. At most120 attempts/minute and64 admitted guest sessions per terminal. Sets a terminal-specific __Host-pb-terminal-<id> Secure HttpOnly SameSite=Strict cookie on Path=/, expiring with code access. Code sent only in JSON body; never include in URLs. Somebody signed in joins under their account's display name, marked signed_in, instead of the one in the body; what they may do is the same. pb sends its person's own sign-in as bearer, without Origin or cookies, and only the code: the guest is named after the account and guest_token takes the place of the cookie. API tokens, recipes and agents are refused.
          */
         post: operations["post_v1_terminal_session_code_join"];
         delete?: never;
@@ -6701,7 +6724,7 @@ export interface paths {
         put?: never;
         /**
          * Issue one-use encrypted guest terminal ticket
-         * @description Requires exact trusted Origin and a valid terminal-scoped guest cookie. Keeps existing E2EE public-key, Origin, role and terminal fencing. Does not accept an account session as guest authority.
+         * @description Requires exact trusted Origin and a valid terminal-scoped guest cookie. Keeps existing E2EE public-key, Origin, role and terminal fencing. Does not accept an account session as guest authority. pb sends its person's own sign-in as bearer, without Origin or cookies, and guest_token in place of the cookie.
          */
         post: operations["post_v1_terminal_session_guest_browser_ticket"];
         delete?: never;
@@ -7311,7 +7334,10 @@ export interface paths {
         };
         get?: never;
         put?: never;
-        /** Owner purchase or scheduled reduction of seats */
+        /**
+         * Owner purchase or scheduled reduction of seats
+         * @description shown is the preview the buyer agreed to. 409 seats_changed, with nothing charged, when the plan, the seats or the billing date changed or the price rose since.
+         */
         post: operations["workspace_team_seat_change"];
         delete?: never;
         options?: never;
@@ -7437,7 +7463,7 @@ export interface paths {
         put?: never;
         /**
          * Send one Paperboat Inbox file to an app
-         * @description The machine keeps a copy of the file for one of the caller's signed-in apps, which collects it from the machine; the server and the browser never carry its bytes. The app may be closed. Errors: 404 inbox_file_not_found, user_machine_not_found or not_found, 409 machine_offline or machine_storage_full, 413 file_too_large, 429 app_delivery_limit.
+         * @description The machine keeps a copy of the file for one of the caller's signed-in apps, which collects it from the machine; the server and the browser never carry its bytes. The app may be closed. While a large file is copied the answer says copying after about 15 seconds: ask again with its delivery_id. Errors: 404 inbox_file_not_found, user_machine_not_found or not_found, 409 machine_offline or machine_storage_full, 413 file_too_large, 429 app_delivery_limit.
          */
         post: operations["send_inbox_file_to_app"];
         delete?: never;
@@ -7673,7 +7699,7 @@ export interface paths {
         put?: never;
         /**
          * Explain access
-         * @description src+dst+action: decision with the deciding rule or guardrail; dst+action: who can; src: what they can; empty: what you can. Optional draft policy and api_token. Members who may not read the policy ask only about themselves on the saved policy, and get no rule numbers.
+         * @description src+dst+action: decision with the deciding rule or guardrail; dst+action: who can (a published port also through what is allowed on its machine); src: what they can; empty: what you can; new_machine: who could use a machine you add now. Optional draft policy and api_token. Members who may not read the policy ask only about themselves on the saved policy, and get no rule numbers.
          */
         post: operations["post_v1_workspace_policy_explain"];
         delete?: never;
@@ -12724,6 +12750,49 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/v1/teams/{team_id}/invitations/check": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Say what inviting these addresses would do
+         * @description For each address, in order: whether its invitation takes a seat, and why the server would refuse it. Nothing is sent or kept.
+         */
+        post: operations["team_invitation_check"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/v1/terminal-sessions/{session_id}/participants/{account_id}/role": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                session_id: string;
+                account_id: string;
+            };
+            cookie?: never;
+        };
+        get?: never;
+        /**
+         * Change what one person in a terminal may do
+         * @description Owner-only. account_id is an account, or a guest of the join code, whom a share of the terminal lets in; it changes every share that does. Typing needs confirm_interactive_access. Their open connection ends and returns with the new role. Lowering anybody makes the join code watch only for new guests. terminal_access_half_changed says what holds when only one share changed.
+         */
+        put: operations["put_v1_terminal_session_participant_role"];
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
 }
 export type webhooks = Record<string, never>;
 export interface components {
@@ -13361,6 +13430,7 @@ export interface components {
              * @description Present for confirmed-closed non-default sessions; server metadata expires 30 days after close and host record deletion is queued. Updated hosts clear recent output when the process closes or exits, including during recovery, while preserving the default session identity. Offline or older hosts may retain prior output until updated and reconnected. Reserved default sessions omit this field.
              */
             expires_at?: string;
+            /** @description The opener's account; for a caller who does not manage the session, an ID that stands for them in this session alone. */
             owner_account: string;
             can_manage: boolean;
             /** @enum {unknown} */
@@ -13414,12 +13484,14 @@ export interface components {
              * @description When the session was closed; present only once it is closed.
              */
             closed_at?: string;
-            /** @description For the owner's view of one open session: the names of the accounts and guests who may be attached. The machine says who is, by account_id. */
+            /** @description In the view of one open session: the names of the accounts and guests who may be attached. The machine says who is, by account_id. A caller who does not manage the session gets no emails, and for everybody else an ID that stands for them in this session alone. */
             people?: {
                 account_id: string;
                 /** @enum {unknown} */
                 kind: "member" | "guest";
                 display_name: string;
+                /** @description A guest named by the account they were signed in to when they joined, not by themselves. */
+                signed_in?: boolean;
                 email?: string;
             }[];
         };
@@ -14080,7 +14152,11 @@ export interface components {
             created_by_actor_id: string;
             /** @description When it ends by itself, if its owner set a time. A temporary tunnel also ends with its lease. */
             expires_at?: string | null;
-            summary_code: string;
+            /**
+             * @description How the tunnel is going. connecting, origin_unavailable, owner_disconnected and stopped are said of temporary tunnels only.
+             * @enum {string}
+             */
+            summary_code: "address_pending" | "connecting" | "custom_domain_required" | "deleted" | "expired" | "origin_unavailable" | "origin_unreachable" | "owner_disconnected" | "paused" | "pending" | "ready" | "region_down" | "route_unavailable" | "service_unavailable" | "stopped";
             /** Format: date-time */
             created_at: string;
             /** Format: date-time */
@@ -14140,6 +14216,11 @@ export interface components {
             deadline: string;
             /** Format: date-time */
             last_renewed_at: string;
+            /**
+             * Format: date-time
+             * @description When the tunnel ended. Absent while it runs.
+             */
+            ended_at?: string;
             /** @enum {string} */
             state: "connecting" | "ready" | "origin_unavailable" | "paused" | "owner_disconnected" | "expired" | "stopped";
             /**
@@ -14542,7 +14623,11 @@ export interface components {
             path: string;
             /** Format: int64 */
             bytes?: number;
-            reason: string;
+            /**
+             * @description Why the path is listed.
+             * @enum {string}
+             */
+            reason: "added" | "case_collision" | "changed" | "concurrent_update" | "delete_modify" | "max_batch_bytes" | "max_file_bytes" | "merge_conflict" | "mode_change" | "owned_by_other_user" | "repository_won" | "source_changed" | "type_change" | "unsafe_permissions" | "unsupported_file_type" | "writable_by_other_users";
             revision?: string;
             /** @description More about the reason: the owner of a file somebody else owns, or, for repository_won, where the machine keeps the version the repository replaced. */
             detail?: string;
@@ -14591,7 +14676,7 @@ export interface components {
                 last_attempt_at?: string;
                 /** Format: date-time */
                 last_successful_sync_at?: string;
-                recovery_actions: string[];
+                recovery_actions: components["schemas"]["ConfigSyncRecoveryAction"][];
                 machine_id: string;
                 pull_repository_id?: string;
                 push_repository_id?: string;
@@ -15904,8 +15989,23 @@ export interface components {
                 sentry_search_url: string;
                 dropped_records: number;
                 message: string;
-                /** @description Someone (owner_id) sent a diagnostic bundle that holds this reference. */
-                diagnostic_bundle_uploaded: boolean;
+                /** @description The diagnostic bundle that someone (owner_id) sent with this reference, or null. */
+                diagnostic_bundle: {
+                    /**
+                     * @description unfinished: the upload was started and has not arrived.
+                     * @enum {string}
+                     */
+                    state: "uploaded" | "unfinished";
+                    /** Format: date-time */
+                    sent_at: string;
+                    /** Format: int64 */
+                    bytes: number;
+                    /**
+                     * Format: date-time
+                     * @description When the server deletes it.
+                     */
+                    kept_until: string;
+                } | null;
             };
         };
         SupportStatusResponse: {
@@ -16730,6 +16830,8 @@ export interface components {
                 session: components["schemas"]["SharedTerminalSession"];
                 /** @enum {string} */
                 access_method: "account" | "code";
+                /** @description Only for pb's join with a code; opens that terminal alone. */
+                guest_token?: string;
             };
         };
         Workspace: {
@@ -17124,6 +17226,8 @@ export interface components {
             status: string;
             role: string;
             workos_subject: string;
+            /** @description Whether the console and the phone app show a stand-in for this account's email address. Changed with PATCH /v1/me/preferences. */
+            hide_email: boolean;
         };
         Machine: {
             ownership: string;
@@ -17157,7 +17261,8 @@ export interface components {
             can_manage: boolean;
             /** @description Whether the caller may look after the machine: name, icon, keep awake, updates, SSH port, renaming and unpublishing its own ports, front desk and exit node. can_manage holds it; on a team's machine a policy rule with machine_manage gives it alone. */
             can_maintain: boolean;
-            shared: boolean;
+            /** @description Whether a team owns the machine or it was added to one. It does not say whose it is: see owner_account and owner_team_id. */
+            in_team: boolean;
             online: boolean;
             network_approved: boolean;
             permissions: string[];
@@ -17353,6 +17458,15 @@ export interface components {
             next_invoice_amount: number;
             /** Format: date-time */
             next_invoice_at: string;
+            /** @description The plan the preview is for. */
+            product_code: string;
+            /** @description The seats the team has before the change. */
+            seats_bought: number;
+            /**
+             * Format: int64
+             * @description The second the price is for, in Unix time. A purchase within an hour costs exactly this.
+             */
+            priced_at: number;
         };
         WorkspaceTopupRequest: {
             product_code: string;
@@ -17403,7 +17517,10 @@ export interface components {
              * @enum {string}
              */
             placement?: "primary" | "backup";
-            rtt_ms: number;
+            /** @description Present (true) on the relay region whose relay the online machine is connected to now. */
+            connected?: boolean;
+            /** @description Absent only on a connected relay region without a fresh time. */
+            rtt_ms?: number;
         };
         MachineNetworkLatencyList: {
             /**
@@ -17411,6 +17528,11 @@ export interface components {
              * @description No relay has answered the machine since then, as it reported; absent otherwise.
              */
             relays_silent_since?: string;
+            /**
+             * @description Why items has no relay; absent when it has one or relays_silent_since says it. offline: the machine is offline. no_relay: its workspace has no relay that is ready. signed_out: nobody who manages the machine is signed in on it, whose daemon would report. pending: it reported nothing in the last hour.
+             * @enum {string}
+             */
+            relays_missing?: "offline" | "no_relay" | "signed_out" | "pending";
             items: components["schemas"]["MachineNetworkLatencyItem"][];
         };
         /** @description A machine in the team. */
@@ -17696,6 +17818,8 @@ export interface components {
             env_names_listable: boolean;
             /** @description The account's default terminal theme: a theme's id, or automatic (Paperboat Dark or Light to suit the console's or app's appearance). A browser or Paperboat app with a choice of its own shows that instead; one that does not have the theme shows automatic. */
             terminal_theme: string;
+            /** @description The console and the phone app show a stand-in for the account's email address. Off by default. */
+            hide_email: boolean;
         };
         AccountPreferencesResponse: {
             data: components["schemas"]["AccountPreferences"];
@@ -17707,6 +17831,7 @@ export interface components {
             file_transfer_mode?: "automatic" | "unlimited";
             env_names_listable?: boolean;
             terminal_theme?: string;
+            hide_email?: boolean;
         };
         WorkspaceDomain: {
             id: string;
@@ -17974,6 +18099,7 @@ export interface components {
             decision?: components["schemas"]["PolicyDecision"];
             who_can?: components["schemas"]["PolicyAccess"][];
             what_can?: components["schemas"]["PolicyAccess"][];
+            new_machine?: components["schemas"]["NewMachineAccess"];
         };
         WorkspaceTags: {
             tags: {
@@ -18168,6 +18294,8 @@ export interface components {
             request_id: string;
             team_id: string;
             sender_account: string;
+            /** @description Who sends: their name, with the email address beside it when another member of the team has the same name, or the address alone. Empty unless sender and recipient are one person or both in the team now. */
+            sender_name: string;
             recipient_account: string;
             source_machine_id: string;
             destination_machine_id: string;
@@ -20054,6 +20182,8 @@ export interface components {
             failure?: string;
             /** @description The install command. Only in the answer that creates it. */
             command?: string;
+            /** @description What differs for this node, such as that it will run a relay only. Only in the answer that creates it. */
+            notice?: string;
             ports?: components["schemas"]["SelfhostServerPorts"];
         };
         SelfhostJoinCreate: {
@@ -20368,6 +20498,29 @@ export interface components {
             maximum: number;
             /** @description Adding one asks for the password beside the code. False for an operator who only signs in through a provider. */
             needs_password: boolean;
+        };
+        /**
+         * @description What the person can do about the state.
+         * @enum {string}
+         */
+        ConfigSyncRecoveryAction: "apply_configuration" | "check_repository_access" | "check_status" | "choose_repository" | "configure_repository_credentials" | "fix_configuration" | "fix_manifest" | "fix_path_rules" | "keep_local" | "keep_remote" | "observe_remote" | "reconnect_github" | "retry" | "review_revision" | "wait_for_lease" | "wait_for_rollout";
+        TeamInvitationChecks: {
+            items: {
+                email: string;
+                seat: boolean;
+                refused?: {
+                    code: string;
+                    message: string;
+                };
+            }[];
+        };
+        /** @description Who the rules let use a machine the caller would add now. A member who may not read the policy gets only you. */
+        NewMachineAccess: {
+            you: boolean;
+            everyone?: boolean;
+            people?: number;
+            /** @description The e-mails of the first two. */
+            names?: string[];
         };
     };
     responses: {
@@ -24532,6 +24685,8 @@ export interface operations {
     delete_v1_tunnels_tunnel_id_routes_route_id: {
         parameters: {
             query?: {
+                /** @description true also removes the route's own hostname from the tunnel, in the same step. A hostname another route still has stays. */
+                remove_domain?: boolean;
                 /** @description Explicit workspace: personal or canonical team slug. Validated against current authority; never falls back to Personal. Internal runtime requests without selection remain bound to their existing resource. Signed creation must carry the same selector in its signed JSON workspace field. */
                 workspace?: string;
             };
@@ -27878,7 +28033,14 @@ export interface operations {
             };
             cookie?: never;
         };
-        requestBody?: never;
+        requestBody: {
+            content: {
+                "application/json": {
+                    /** @description The terminal's name. Empty or left out: the server gives it one. */
+                    name?: string;
+                };
+            };
+        };
         responses: {
             /** @description Created. */
             201: {
@@ -31710,6 +31872,78 @@ export interface operations {
             };
         };
     };
+    admin_support_bundle_download: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                reference: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description A link that downloads the bundle from the file storage and works for one minute. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": {
+                        data: {
+                            /** Format: uri */
+                            url: string;
+                        };
+                    };
+                };
+            };
+            /** @description Invalid reference */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description Browser authentication required */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description Operator session or capability required */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description No finished bundle for this reference, or its file is no longer in the storage */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description File storage or audit unavailable */
+            503: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+        };
+    };
     get_v1_admin_status: {
         parameters: {
             query?: never;
@@ -35280,6 +35514,7 @@ export interface operations {
             };
             400: components["responses"]["Error"];
             401: components["responses"]["Error"];
+            403: components["responses"]["Error"];
             404: components["responses"]["Error"];
             409: components["responses"]["Error"];
             429: components["responses"]["Error"];
@@ -36354,7 +36589,8 @@ export interface operations {
             content: {
                 "application/json": {
                     code: string;
-                    display_name: string;
+                    /** @description Required from a browser; not taken from pb. */
+                    display_name?: string;
                 };
             };
         };
@@ -36392,6 +36628,8 @@ export interface operations {
         requestBody: {
             content: {
                 "application/json": {
+                    /** @description Only from pb: what code-join answered it with. */
+                    guest_token?: string;
                     /** @description Canonical unpadded base64url SHA-256 digest of ephemeral browser TLS public-key SPKI. */
                     browser_public_key_sha256: string;
                 };
@@ -36757,7 +36995,7 @@ export interface operations {
                             last_attempt_at?: string;
                             /** Format: date-time */
                             last_successful_sync_at?: string;
-                            recovery_actions: string[];
+                            recovery_actions: components["schemas"]["ConfigSyncRecoveryAction"][];
                             machine_id: string;
                             pull_repository_id?: string;
                             push_repository_id?: string;
@@ -37748,6 +37986,7 @@ export interface operations {
                 actor?: string;
                 action?: string;
                 target?: string;
+                access_session_id?: string;
                 result?: "success" | "denied";
                 since?: string;
                 until?: string;
@@ -37785,6 +38024,7 @@ export interface operations {
                 actor?: string;
                 action?: string;
                 target?: string;
+                access_session_id?: string;
                 result?: "success" | "denied";
                 since?: string;
                 until?: string;
@@ -37931,6 +38171,7 @@ export interface operations {
             content: {
                 "application/json": {
                     quantity: number;
+                    shown: components["schemas"]["SeatPreview"];
                 };
             };
         };
@@ -38228,6 +38469,7 @@ export interface operations {
             content: {
                 "application/json": {
                     app_id: string;
+                    delivery_id?: string;
                 };
             };
         };
@@ -38242,6 +38484,7 @@ export interface operations {
                         data: {
                             delivery_id: string;
                             machine_id: string;
+                            copying?: boolean;
                         };
                     };
                 };
@@ -50831,6 +51074,84 @@ export interface operations {
             410: components["responses"]["Error"];
             429: components["responses"]["Error"];
             503: components["responses"]["Error"];
+        };
+    };
+    team_invitation_check: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                team_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": {
+                    emails: string[];
+                    /**
+                     * @default member
+                     * @enum {string}
+                     */
+                    role?: "member" | "admin" | "billing" | "auditor";
+                };
+            };
+        };
+        responses: {
+            /** @description One answer for each address. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": {
+                        data: components["schemas"]["TeamInvitationChecks"];
+                    };
+                };
+            };
+            400: components["responses"]["Error"];
+            401: components["responses"]["Error"];
+            403: components["responses"]["Error"];
+            404: components["responses"]["Error"];
+            409: components["responses"]["Error"];
+        };
+    };
+    put_v1_terminal_session_participant_role: {
+        parameters: {
+            query?: {
+                /** @description Explicit workspace: personal or canonical team slug. Validated against current authority; never falls back to Personal. Internal runtime requests without selection remain bound to their existing resource. Signed creation must carry the same selector in its signed JSON workspace field. */
+                workspace?: string;
+            };
+            header?: never;
+            path: {
+                session_id: string;
+                account_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": {
+                    /** @enum {unknown} */
+                    role: "viewer" | "interactive";
+                    confirm_interactive_access?: boolean;
+                };
+            };
+        };
+        responses: {
+            /** @description Updated sharing state. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["SharedTerminalSessionResponse"];
+                };
+            };
+            400: components["responses"]["Error"];
+            403: components["responses"]["Error"];
+            404: components["responses"]["Error"];
+            409: components["responses"]["Error"];
         };
     };
 }

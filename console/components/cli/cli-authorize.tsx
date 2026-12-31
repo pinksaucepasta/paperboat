@@ -5,6 +5,7 @@ import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query"
 import { useRouter, useSearchParams } from "next/navigation"
 import { useState } from "react"
 import { api, ApiError, useApiQuery, workspacesQuery, type Data, type Workspace } from "@/lib/api"
+import { Email } from "@/components/email"
 import { BrandScreen, Heading, Outcome, brandPrimary, brandSecondary } from "@/components/brand-screen"
 import { Button } from "@/components/button"
 import { Field, FieldDescription, FieldLabel } from "@/components/ui/field"
@@ -107,7 +108,7 @@ function Request({ code }: { code: string }) {
         ) : (
           <>
             Return to your terminal; {data.client_label} is {data.enroll ? "added" : "signed in"} as{" "}
-            {data.account.email}. You can close this tab.
+            <Email value={data.account.email} revealable />. You can close this tab.
           </>
         )}
       </Outcome>
@@ -145,8 +146,8 @@ function ConfirmEmail({ email, code }: { email: string; code: string }) {
         title="Confirm your email first"
         text={
           <>
-            Sign in once with <span className="font-medium break-words text-white">{email}</span>. Then you can add this
-            computer.
+            Sign in once with <Email value={email} revealable className="font-medium break-words text-white" />. Then
+            you can add this computer.
           </>
         }
       />
@@ -194,7 +195,7 @@ function Pending({
           <>
             <span className="font-medium text-white">{device}</span>{" "}
             {data.enroll ? "wants to join your Paperboat account" : "wants to sign in to your Paperboat account"}{" "}
-            <span className="font-medium text-white">{data.account.email}</span>.
+            <Email value={data.account.email} revealable className="font-medium text-white" />.
           </>
         }
       />

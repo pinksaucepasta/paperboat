@@ -368,7 +368,7 @@ func TestPaperboatdBindOwnerRefusesAnotherServerAndAnInactiveAccount(t *testing.
 	}
 }
 
-// M2/M3: a pairing's token reaches the host child only after paperboatd fetched the server's signed statement about it
+// A pairing's token reaches the host child only after paperboatd fetched the server's signed statement about it
 // and that names the account (id and email) the administrator confirmed in the elevated pb pair; the owner is pinned
 // first. A swapped token, a forged confirmation or an unreachable server enrols nothing and pins nothing.
 func TestPaperboatdChecksThePairingOwnerBeforeTheHostChildGetsTheToken(t *testing.T) {
@@ -395,7 +395,7 @@ func TestPaperboatdChecksThePairingOwnerBeforeTheHostChildGetsTheToken(t *testin
 	start := func(t *testing.T) *paperboatd {
 		d, _ := sshKeysTestPaperboatd(t)
 		d.enrollment = pairing
-		// The owner stopped this machine (pb daemon stop) before it was revoked and paired again (S5).
+		// The owner stopped this machine (pb daemon stop) before it was revoked and paired again.
 		if err := os.WriteFile(statedir.OfflineFile(), nil, 0o600); err != nil {
 			t.Fatal(err)
 		}

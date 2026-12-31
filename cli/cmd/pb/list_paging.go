@@ -10,7 +10,7 @@ import (
 	"github.com/spf13/cobra"
 )
 
-// List commands show one bounded page with the server's total instead of loading everything (PQ-04).
+// List commands show one bounded page with the server's total instead of loading everything.
 // The paging caps come from the server (shared/clientcaps, server/internal/limits); built-in values
 // 50 / 200 / 10000 when the server sent none.
 func defaultListLimit() int { return clientcaps.Current().ListDefault }

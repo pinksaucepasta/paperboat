@@ -27,7 +27,6 @@ import (
 // claimed at and an AAAA record for the IPv6 it reported once that answered as the same node; withdrawn on removal.
 // A node that runs an edge also gets its carrier-tunnel name (carriertunnel.Host under RuntimeBaseDomain) with the
 // same addresses and lifecycle; an explicit record beats the runtime wildcard, so the edge's runtime certificate covers it.
-// Prior art: headscale publishes each node's MagicDNS name from its node list (hscontrol/mapper).
 type NodeNames struct {
 	DB     *db.DB
 	Domain string
@@ -197,8 +196,11 @@ func (n *NodeNames) syncRegionNames(ctx context.Context) error {
  WHERE n.state='ready' AND n.ready AND n.drain_deadline IS NULL
   AND n.last_heartbeat_at>now()-interval '15 seconds' AND n.public_ingress_verified_at IS NOT NULL AND n.public_ingress_failed_at IS NULL
 ), serving AS (
- SELECT replace(e.label,'_','-')||'.'||$1::text AS host,to_jsonb((array_agg(DISTINCT a.ip COLLATE "C"))[1:$2::int]) AS addresses FROM edges e JOIN paperboat.control_tunnel_nodes n ON n.id=e.node
- CROSS JOIN LATERAL (VALUES (host(n.public_ingress_ipv4)),(host(n.public_ingress_ipv6))) a(ip) WHERE a.ip IS NOT NULL GROUP BY 1
+ SELECT host,to_jsonb(array_agg(ip COLLATE "C" ORDER BY ip COLLATE "C")) AS addresses FROM (
+  SELECT d.*,row_number() OVER (PARTITION BY host,family(ip::inet) ORDER BY ip COLLATE "C") AS place FROM (
+   SELECT DISTINCT replace(e.label,'_','-')||'.'||$1::text AS host,a.ip FROM edges e JOIN paperboat.control_tunnel_nodes n ON n.id=e.node
+   CROSS JOIN LATERAL (VALUES (host(n.public_ingress_ipv4)),(host(n.public_ingress_ipv6))) a(ip) WHERE a.ip IS NOT NULL) d) listed
+ WHERE place<=$2::int GROUP BY 1
 ), regions AS (
  SELECT replace(o.id,'_','-')||'.'||$1::text AS host FROM paperboat.operator_regions o
  UNION SELECT paperboat.tunnel_region_label_v1(o.scope_kind,o.scope_id,o.region,true)||'.'||$1::text FROM paperboat.own_node_regions_v1 o
@@ -238,13 +240,12 @@ WHERE coalesce(s.addresses,published.desired_addresses) IS NOT NULL ORDER BY r.h
 
 type workspaceName struct{ label, addresses string }
 
-// workspaceNames are the names of the workspaces with own edges, where their domains point, and what each answers now: every
-// live edge of the workspace's region pair, or of its other regions while the pair has none, at most $2 addresses, one node of each
-// region first. One that is down, draining or removed leaves at
-// once; a new one enters as soon as it is linked to another edge, so that it can pass visitors on, or when no other could be listed.
-// When none is live, the last addresses that are still the workspace's stay: without the record the wildcard above would send
-// its visitors to Paperboat's edges.
-// shortcut: a link to any edge counts, also to one of another workspace; name the peers in the heartbeat if a shared node ever enters early.
+// workspaceNames are the names of the workspaces with own edges, where their domains point, and what each answers now:
+// every live edge of the workspace's region pair, or of its other regions while the pair has none, at most $2 IPv4 and
+// $2 IPv6 addresses, one node of each region first. One that is down, draining or removed leaves at once; a new one enters once linked to
+// another edge (so it can pass visitors on) or when no other could be listed. With none live, the last addresses that are
+// still the workspace's stay: without the record the wildcard above would send its visitors to Paperboat's edges.
+// A link to any edge counts, also to another workspace's.
 func (n *NodeNames) workspaceNames(ctx context.Context) ([]workspaceName, error) {
 	rows, err := n.DB.Pool().Query(ctx, `WITH pool AS MATERIALIZED (
  SELECT m.scope_kind AS kind,m.scope_id AS id,n.id AS node,paperboat.node_region_v1(n.id,m.scope_kind,m.scope_id) AS region,a.ip,
@@ -261,9 +262,9 @@ func (n *NodeNames) workspaceNames(ctx context.Context) ([]workspaceName, error)
   FROM pool p LEFT JOIN paperboat.workspace_edge_sets s ON s.scope_kind=p.kind AND s.scope_id=p.id AND s.mode='self-hosted-only' WHERE p.live IS TRUE) p
  WHERE paired OR NOT any_paired
 ), ranked AS (
- SELECT kind,id,node,region,ip,row_number() OVER (PARTITION BY kind,id,region ORDER BY family(ip::inet),node) AS place FROM live WHERE enters OR NOT any_enters
+ SELECT kind,id,node,region,ip,row_number() OVER (PARTITION BY kind,id,region,family(ip::inet) ORDER BY node) AS place FROM live WHERE enters OR NOT any_enters
 ), listed AS (
- SELECT kind,id,ip,row_number() OVER (PARTITION BY kind,id ORDER BY place,region,node) AS place FROM ranked
+ SELECT kind,id,ip,row_number() OVER (PARTITION BY kind,id,family(ip::inet) ORDER BY place,region,node) AS place FROM ranked
 )
 SELECT paperboat.own_workspace_label_v1(p.kind,p.id),coalesce(
  (SELECT to_jsonb(array_agg(DISTINCT l.ip COLLATE "C")) FROM listed l WHERE l.kind=p.kind AND l.id=p.id AND l.place<=$2),

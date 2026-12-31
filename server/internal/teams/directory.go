@@ -12,7 +12,7 @@ import (
 	"github.com/pinksaucepasta/paperboat/server/internal/db"
 )
 
-// Directory sync and SSO (PLAN F19-03..06) change membership through these functions only, inside
+// Directory sync and SSO change membership through these functions only, inside
 // the caller's transaction, which holds the team lock. Every change is audited with the directory
 // (or the signing-in account, for JIT) as the actor, and advances the team generation so active
 // sessions of a removed member end at once.
@@ -206,12 +206,9 @@ func UnlinkDirectoryTx(ctx context.Context, tx *db.Tx, team string) error {
 	return err
 }
 
-// HoldDirectoryInvitationTx keeps a seat for a directory user without a Paperboat account, or whose email is not in
-// a domain the team verified. The invitation has the normal lifetime (lifetimeSeconds); every directory reconcile
-// (each event and daily) renews it and moves its role with the group mapping while the user stays in the directory. In
-// a verified domain it turns into membership at their first sign-in with that email; anyone else accepts or declines it.
-// Somebody who has an account with that email gets the usual invitation mail and finds it in the console's bell; a whole
-// company without accounts gets no mail.
+// HoldDirectoryInvitationTx keeps a seat for a directory user with no account, or an email outside the team's verified
+// domains. Each directory reconcile renews the invitation and its role. In a verified domain it becomes membership at
+// first sign-in; anyone else accepts or declines. An existing account gets the invitation mail; others get none.
 func HoldDirectoryInvitationTx(ctx context.Context, tx *db.Tx, team, email, role, directoryUser string, lifetimeSeconds int64, mail config.TransactionalMail) (bool, error) {
 	var previous string
 	err := tx.QueryRow(ctx, `WITH held AS (SELECT invitation_id,role FROM team_invitations WHERE team_id=$1 AND directory_user_id=$2
@@ -343,7 +340,7 @@ func AuditDirectoryChangeTx(ctx context.Context, tx *db.Tx, account, team, actio
 	return directoryAudit(ctx, tx, account, team, action, metadata, changes...)
 }
 
-// SSOGuardTx is the SSO guardrail for one member (PLAN F19-04): with Require SSO on, the team is
+// SSOGuardTx is the SSO guardrail for one member: with Require SSO on, the team is
 // refused without an SSO sign-in within the session length. The owner and SSO-exempt members pass
 // (break-glass); each such access without SSO is recorded once a day.
 func SSOGuardTx(ctx context.Context, tx *db.Tx, team, account string) error {

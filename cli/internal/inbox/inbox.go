@@ -67,6 +67,7 @@ type Config struct {
 	SessionID   string
 	Path        string
 	Notify      func(string)
+	Sender      func(filetransfer.Manifest) Sender // who sent it; nil names nobody
 	PollSeconds int
 }
 
@@ -286,7 +287,7 @@ func New(config Config) (*Inbox, error) {
 
 // pendingRetryWait is the wait after the n-th consecutive failed pending poll: doubling from 1 s to
 // 60 s with jitter, so every pb connect session does not hit a recovering server once a second at the
-// same moment (audit P6: a fixed 1 s, 10k sessions = 10k requests/s at recovery).
+// same moment (with a fixed 1 s, 10k sessions would be 10k requests/s at recovery).
 var pendingRetryWait = func(n int) time.Duration { return backoff.Retry(n, time.Second, time.Minute) }
 
 func (i *Inbox) Run(ctx context.Context) error {
@@ -411,6 +412,9 @@ func (i *Inbox) Deliver(ctx context.Context, manifest filetransfer.Manifest) (pa
 		return err
 	}); err != nil {
 		return "", err
+	}
+	if i.config.Sender != nil {
+		_ = NoteSender(filepath.Join(root, filepath.Base(path)), i.config.Sender(manifest))
 	}
 	return path, nil
 }

@@ -2,7 +2,7 @@ package connectorprotocol
 
 // OriginFailureHeader carries why a host could not reach a route's origin to the edge, which shows
 // the matching page. The host sets it after stripping every X-Paperboat-* header the origin sent,
-// so the edge can trust it. Its values are the OriginFailure codes below.
+// so the edge can trust it. Its values are the origin-failure codes below.
 const OriginFailureHeader = "X-Paperboat-Origin-Failure"
 
 // Origin-failure codes: the host's origin-health result, also reported to the control plane.

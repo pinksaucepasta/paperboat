@@ -61,7 +61,7 @@ function lastUsedLabel(time: number, now: number, date: ReturnType<typeof useTim
   return now - time < day ? formatRelative(iso, now) : date(iso, "day")
 }
 
-/** Google Photos-style groups: Today, Yesterday, earlier this week, earlier this month, then months. */
+/** Groups: Today, Yesterday, earlier this week, earlier this month, then months. */
 function groupOf(
   time: number,
   now: number,
@@ -605,17 +605,12 @@ function TerminalMenu({
             icon: ArrowSquareOutIcon,
             onSelect: () => window.open(hrefOf(session), "_blank", "noopener"),
           },
-          // Terminals shared only through a browser link can't be joined from the CLI.
-          ...(session.browser_only
-            ? []
-            : ([
-                {
-                  kind: "item",
-                  label: "Continue in local terminal",
-                  icon: TerminalWindowIcon,
-                  onSelect: () => void copyWithToast(localCommand(session), "Command", "Run it in your terminal app."),
-                },
-              ] satisfies Entry[])),
+          {
+            kind: "item",
+            label: "Continue in local terminal",
+            icon: TerminalWindowIcon,
+            onSelect: () => void copyWithToast(localCommand(session), "Command", "Run it in your terminal app."),
+          },
           ...(close.length ? ([{ kind: "separator" }, ...close] satisfies Entry[]) : []),
         ]
       : []

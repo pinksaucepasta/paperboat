@@ -19,8 +19,7 @@ type commandTimings struct {
 	machineBlipInterval time.Duration
 	// execReattachAttempt bounds one exec reattach attempt; the daemon's own peer open takes up to 10 s.
 	execReattachAttempt time.Duration
-	// execReattachWindow bounds one recovery: it outlasts a machine restarting for an update (a Windows worker was
-	// unavailable 41 and 48 s through pb install on a Windows test VM; 40 s dropped the exec 2 s before it was back).
+	// execReattachWindow bounds one recovery: it outlasts a machine restarting for an update.
 	// Attempts alone do not bound time: 40 attempts that each hang to 15 s take 10 min.
 	execReattachWindow time.Duration
 	// tunnelOperationPoll is how often `--wait` on a tunnel operation or domain reads it again.

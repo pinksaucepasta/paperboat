@@ -15,7 +15,7 @@ import (
 )
 
 // Redactor anonymizes a support bundle's entries: public IP addresses, IPv6 ULA, MAC addresses and
-// domains get consistent placeholders; private and CGNAT IPv4 and the service's own domain stay.
+// domains get consistent placeholders; private, loopback, link-local and CGNAT IPv4 and the service's own domain stay.
 // Email addresses are always masked. Every JSON string value may hold a domain, except the fields
 // that name code. Plain text entries (profiles) hold code names, so only known domains are replaced.
 type Redactor struct {

@@ -327,8 +327,8 @@ func transferToPersonalTx(ctx context.Context, tx *db.Tx, t Team, team, owner, o
 	return unbindMachineTx(ctx, tx, team, r.MachineID)
 }
 
-// endBrowserPortTunnelsTx stops the tunnels machine's browser ports have open: the ports end when the machine changes hands
-// (migration 1342), and what they opened is the last owner's.
+// endBrowserPortTunnelsTx stops the tunnels machine's browser ports have open: the ports end when the machine changes
+// hands, and what they opened is the last owner's.
 func endBrowserPortTunnelsTx(ctx context.Context, tx *db.Tx, machine string) error {
 	var open []string
 	if err := tx.QueryRow(ctx, `SELECT coalesce(array_agg(l.tunnel_id ORDER BY l.tunnel_id),'{}') FROM tunnel_leases l JOIN tunnels t ON t.id=l.tunnel_id
@@ -341,7 +341,7 @@ func endBrowserPortTunnelsTx(ctx context.Context, tx *db.Tx, machine string) err
 
 // moveToTeamTx makes machine, owner's own, the team's, under alias when one is given.
 func moveToTeamTx(ctx context.Context, tx *db.Tx, team, owner, machine, alias string) error {
-	// The person's own tunnels do not become the team's; their browser ports end with the move (migration 1342).
+	// The person's own tunnels do not become the team's; their browser ports end with the move.
 	var published bool
 	if err := tx.QueryRow(ctx, `SELECT EXISTS(SELECT 1 FROM tunnels t WHERE t.created_by_host_id=$1 AND t.deleted_at IS NULL AND (t.access_mode='public' OR t.owner_team_id IS NULL
  AND NOT EXISTS(SELECT 1 FROM tunnel_leases l WHERE l.tunnel_id=t.id AND l.owner_session_kind='lazy_runtime')))`, machine).Scan(&published); err != nil {
@@ -391,8 +391,10 @@ func moveToTeamTx(ctx context.Context, tx *db.Tx, team, owner, machine, alias st
 		return err
 	}
 	// The owner's own terminal sessions follow the machine into the team, as they follow it back.
-	_, err = tx.Exec(ctx, `UPDATE user_machine_terminal_sessions SET owner_team_id=$3 WHERE user_machine_id=$1 AND owner_account=$2 AND owner_team_id IS NULL`, machine, owner, team)
-	return err
+	if _, err = tx.Exec(ctx, `UPDATE user_machine_terminal_sessions SET owner_team_id=$3 WHERE user_machine_id=$1 AND owner_account=$2 AND owner_team_id IS NULL`, machine, owner, team); err != nil {
+		return err
+	}
+	return publishWorkspaceTx(ctx, tx, machine)
 }
 
 // MayMoveMachineTx is whether account may make a machine of its own the team's.
@@ -489,8 +491,18 @@ func bindMachineTx(ctx context.Context, tx *db.Tx, team, machine, owner string) 
 	_, err := tx.Exec(ctx, `INSERT INTO team_resource_bindings(team_id,resource_kind,resource_id,owner_account,active,generation) VALUES($1,'machine',$2,$3,true,1) ON CONFLICT(team_id,resource_kind,resource_id) DO UPDATE SET active=true,generation=team_resource_bindings.generation+1`, team, machine, owner)
 	return err
 }
+
+// publishWorkspaceTx tells a machine that its workspace changed: it forgets the ENV it held, and a recipe's machine reads its
+// recipe again, whose vaults depend on the workspace.
+func publishWorkspaceTx(ctx context.Context, tx *db.Tx, machine string) error {
+	_, err := tx.Exec(ctx, `SELECT paperboat.publish_machine_topic(ARRAY[$1::text], 'recipe')`, machine)
+	return err
+}
 func unbindMachineTx(ctx context.Context, tx *db.Tx, team, machine string) error {
 	if _, err := tx.Exec(ctx, `UPDATE team_resource_bindings SET active=false,generation=generation+1 WHERE team_id=$1 AND resource_kind='machine' AND resource_id=$2 AND active`, team, machine); err != nil {
+		return err
+	}
+	if err := publishWorkspaceTx(ctx, tx, machine); err != nil {
 		return err
 	}
 	// The policy forgets the machine: sharing it again starts with no access, as before.

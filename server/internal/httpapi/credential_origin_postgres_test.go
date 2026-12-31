@@ -25,6 +25,7 @@ import (
 	"github.com/pinksaucepasta/paperboat/server/internal/audit"
 	"github.com/pinksaucepasta/paperboat/server/internal/auth"
 	"github.com/pinksaucepasta/paperboat/server/internal/browseraccess"
+	"github.com/pinksaucepasta/paperboat/server/internal/browserterminal"
 	"github.com/pinksaucepasta/paperboat/server/internal/config"
 	"github.com/pinksaucepasta/paperboat/server/internal/controlplane"
 	"github.com/pinksaucepasta/paperboat/server/internal/db"
@@ -163,7 +164,7 @@ var credentialTables = map[string]string{
 	"sign_in_links":                 "signing in to the console",
 	"github_app_setups":             "a console session alone",
 	"browser_access_sessions":       "a console session alone, for one address; ends with it",
-	"browser_terminal_tickets":      "a console session or a guest's, for one terminal, seconds",
+	"browser_terminal_tickets":      "a console session's, a person's pb sign-in's or a guest's, for one terminal, seconds",
 	"terminal_guest_sessions":       "the code of one shared terminal",
 	"inspector_credentials":         "any origin that may inspect the tunnel: that tunnel alone, at most five minutes, also after the origin ended",
 	"selfhost_join_tokens":          "a console session alone",
@@ -290,6 +291,8 @@ func newCredentialWorld(t *testing.T) credentialWorld {
 		}
 		o.BrowserAccess = &BrowserAccessHandlers{Access: access}
 		o.MCPAgents, o.MCPVerifier, o.MCPAuthorizer = noAgents{}, noMCP{}, noMCP{}
+		o.Config.HTTP.BrowserLoginOrigin = "https://login.example.test"
+		o.BrowserTerminal = &browserterminal.Gateway{Tickets: browserterminal.TicketStore{DB: store}, Authorizer: browserterminal.MachineAuthorizer{Service: m}, AllowedOrigins: []string{"https://login.example.test"}}
 	})
 	f.handler = authTestOriginHandler{next: f.handler}
 	w := credentialWorld{t: t, f: f, laptop: "laptop_" + uuid.NewString(), tunnel: "tun_" + uuid.NewString(), recording: "rec_" + uuid.NewString()}

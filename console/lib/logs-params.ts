@@ -63,6 +63,8 @@ export type LogFilters = {
   /** Activity only. */
   area: ActivityArea
   action: string
+  /** One connection (its access session). */
+  connection: string
   q: string
   /** Network only. */
   protocol: Protocol
@@ -77,6 +79,7 @@ export const defaultLogFilters: LogFilters = {
   denied: false,
   area: "all",
   action: "",
+  connection: "",
   q: "",
   protocol: "all",
 }
@@ -97,6 +100,7 @@ export function activityParams({ workspace, machineId, filters, since, until }: 
   if (filters.member) params.set("actor", filters.member)
   if (filters.area !== "all") params.set("area", filters.area)
   if (filters.action) params.set("action", filters.action)
+  if (filters.connection) params.set("access_session_id", filters.connection)
   if (filters.q) params.set("q", filters.q)
   if (filters.denied) params.set("result", "denied")
   if (since) params.set("since", since)

@@ -37,6 +37,7 @@ const oldEventsSQL = `WITH events AS (SELECT * FROM audit_reference WHERE activi
   AND ($10='' OR result=$10)
   AND ($11::timestamptz IS NULL OR created_at>=$11)
   AND ($12::timestamptz IS NULL OR created_at<$12)
+  AND ($17='' OR metadata->>'access_session_id'=$17)
  ORDER BY cursor_sequence DESC LIMIT $13`
 
 func oldDecode(rows interface{ Scan(...any) error }, ws string) (Event, error) {
@@ -104,7 +105,7 @@ func (f *packedFixture) old(ws string, retention time.Duration, before int64, q 
 		}
 		return t
 	}
-	return f.oldRows(ws, oldEventsSQL, ws, retention.Seconds(), before, q.MachineID, q.Area, q.Search, q.Actor, q.Action, q.Target, q.Result, when(q.Since), when(q.Until), limit, types, append([]string{}, audit.TypesSaying(q.Search)...), audit.TypesIn(audit.Operators))
+	return f.oldRows(ws, oldEventsSQL, ws, retention.Seconds(), before, q.MachineID, q.Area, q.Search, q.Actor, q.Action, q.Target, q.Result, when(q.Since), when(q.Until), limit, types, append([]string{}, audit.TypesSaying(q.Search)...), audit.TypesIn(audit.Operators), q.AccessSession)
 }
 
 func (f *packedFixture) oldRows(ws, query string, args ...any) []Event {
@@ -285,7 +286,12 @@ func (f *packedFixture) queries(random int) []Query {
 	if err := f.store.SQL().QueryRowContext(f.t.Context(), `SELECT resource_id FROM audit_reference WHERE resource_type='tunnel' AND activity_workspace_id=$1 ORDER BY cursor_sequence LIMIT 1 OFFSET 40`, "team:"+f.team).Scan(&tunnel); err != nil {
 		f.t.Fatal(err)
 	}
+	var session string
+	if err := f.store.SQL().QueryRowContext(f.t.Context(), `SELECT metadata->>'access_session_id' FROM audit_reference WHERE event_type='machine.access_started' AND activity_workspace_id=$1 ORDER BY cursor_sequence LIMIT 1 OFFSET 40`, "team:"+f.team).Scan(&session); err != nil {
+		f.t.Fatal(err)
+	}
 	values := map[string][]string{
+		"session": {session, "access_none"},
 		"machine": {audittest.Machine(1), "machine_none"}, "area": audit.Areas, "result": {"success", "denied"},
 		"search": {"ÉMILE", "αθηνα", "Über", "started build", "person.1@", "100%", "_", `\`, "ACCESS", "nothing like it", "staff@", "paperboat", "https://p-0"},
 		"actor":  {"pk_owner", "PERSON.1@example.TEST", audittest.Token(1), audittest.Token(2), "PK_OWNER", "nobody", "staff@example.test"},
@@ -293,10 +299,10 @@ func (f *packedFixture) queries(random int) []Query {
 		"target": {audittest.Machine(3), tunnel, "none"},
 	}
 	set := func(q *Query, kind, v string) {
-		*map[string]*string{"machine": &q.MachineID, "area": &q.Area, "result": &q.Result, "search": &q.Search, "actor": &q.Actor, "action": &q.Action, "target": &q.Target}[kind] = v
+		*map[string]*string{"machine": &q.MachineID, "area": &q.Area, "result": &q.Result, "search": &q.Search, "actor": &q.Actor, "action": &q.Action, "target": &q.Target, "session": &q.AccessSession}[kind] = v
 	}
 	out := []Query{{}, {Since: day(40)}, {Until: day(20)}, {Since: day(300), Until: day(9)}, {Since: day(12), Until: day(10)}}
-	kinds := []string{"machine", "area", "result", "search", "actor", "action", "target"}
+	kinds := []string{"machine", "area", "result", "search", "actor", "action", "target", "session"}
 	for _, kind := range kinds {
 		for _, v := range values[kind] {
 			var q Query
@@ -304,6 +310,7 @@ func (f *packedFixture) queries(random int) []Query {
 			out = append(out, q)
 		}
 	}
+	kinds = kinds[:len(kinds)-1] // a session has one or two events: with another filter it is mostly none
 	r := rand.New(rand.NewSource(2))
 	for range random {
 		var q Query

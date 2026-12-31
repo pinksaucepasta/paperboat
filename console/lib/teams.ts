@@ -196,6 +196,22 @@ export function inviteMember(team: TeamSummary, email: string, role: TeamRole = 
   })
 }
 
+/** What inviting each address would do now: whether it takes a seat, and why the server would refuse it. Nothing is sent. */
+export const invitationCheckQuery = (team: string, emails: string[], role: TeamRole) =>
+  queryOptions({
+    queryKey: ["invitation-check", team, role, ...emails],
+    queryFn: async ({ signal }) =>
+      (
+        await api<Data<"/v1/teams/{team_id}/invitations/check", "post">>(`${teamPath(team)}/invitations/check`, {
+          method: "POST",
+          headers: json,
+          body: JSON.stringify({ emails, role }),
+          signal,
+        })
+      ).items,
+    staleTime: 0,
+  })
+
 export async function cancelInvitation(team: TeamSummary, invitation: string) {
   const expected_generation = await freshGeneration(team)
   return api<unknown>(`${teamPath(team.team_id)}/invitations/${encodeURIComponent(invitation)}/cancel`, {

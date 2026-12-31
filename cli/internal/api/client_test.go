@@ -27,8 +27,7 @@ func writeData(w http.ResponseWriter, status int, data any) {
 	_ = json.NewEncoder(w).Encode(map[string]any{"data": data})
 }
 
-// userMachinePage is the fake-server shape ListUserMachines decodes (the
-// production UserMachinePage type was deleted as dead; the wire shape lives).
+// userMachinePage is the fake-server shape ListUserMachines decodes.
 type userMachinePage struct {
 	Items      []UserMachine `json:"items"`
 	Pagination Pagination    `json:"pagination"`

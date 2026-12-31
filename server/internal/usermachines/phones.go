@@ -87,7 +87,7 @@ func (s *Service) phoneField(ctx context.Context, query string, args ...any) (st
 	return value, err
 }
 
-// phoneOnline: a phone is online as a computer is (migration 796): a server process holds its account wait, or did a
+// phoneOnline: a phone is online as a computer is: a server process holds its account wait, or did a
 // moment ago, until the offline sweep. The open app holds that wait, and so does the app off screen while its VPN is on.
 const phoneOnline = `(p.presence_server IS NOT NULL OR p.seen_at IS NOT NULL)`
 

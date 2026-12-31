@@ -361,7 +361,7 @@ func (w *prefixWriter) emit(line []byte) {
 	fmt.Fprint(w.out, w.prefix+string(line))
 }
 
-// restartCommand is `pbh restart`: the whole service, or one component. A stopped component container is brought
+// restartCommandC is `pbh restart`: the whole service, or one component. A stopped component container is brought
 // back by the service itself (it waits for the node to be ready again), so restart waits for that.
 func restartCommandC() *cobra.Command {
 	command := &cobra.Command{

@@ -32,7 +32,8 @@ type File struct {
 	Size       int64  // 0 for a folder
 	ReceivedAt time.Time
 	Folder     bool
-	Items      int // what a folder holds, at most CountLimit; only in Entries and ListFolder
+	Items      int    // what a folder holds, at most CountLimit; only in Entries and ListFolder
+	Sender     Sender // who sent a delivered one, when that is known; only in Entries and Those
 }
 
 // deliveredName reports whether name can be a file or folder of the user in the Inbox folder: any name but those of the
@@ -104,6 +105,7 @@ func Entries(root string, offset, limit int) ([]File, int, error) {
 			files[i].Items = countItems(inbox, file.Name)
 		}
 	}
+	nameSenders(inbox, files)
 	return files, total, nil
 }
 
@@ -129,6 +131,7 @@ func Those(root string, ids []string) ([]File, error) {
 			files = append(files, file)
 		}
 	}
+	nameSenders(inbox, files)
 	slices.SortFunc(files, newestFirst)
 	return files, nil
 }
@@ -319,6 +322,9 @@ func Remove(root, id string) error {
 	}
 	if err == nil {
 		forget(root, file.Path)
+		if file.Path == file.Name {
+			_ = forgetSender(parent, file.Name) // the next arrival drops it too
+		}
 	}
 	return err
 }

@@ -8,9 +8,9 @@ for it and ended when it is over.
 A circlepool host lives 60 minutes, and a cell takes a host only while its lease covers the hold plus
 pool.TAKE_MARGIN_MINUTES (runner take). Past that it serves the cells it has and no new one, so it is not counted, and
 once nobody holds it it is ended: its CircleCI job is one of the 30 the plan runs at once, which its replacement needs.
-A host counts only when it is free or a golden cell holds it (another lane's is not ours to count) and its lease still
+A host counts only when it is free or a golden cell holds it (another job's is not ours to count) and its lease still
 covers the longest cell left. The end a host reports itself (pool.runner_lease_left) goes into N.end, which the runner
-tool and pool.lease_left read before the dispatch note: a job CircleCI queued behind lane CI ends that much later. SIGTERM and SIGHUP end the run through the same exit, so its runners are ended too.
+tool and pool.lease_left read before the dispatch note: a job CircleCI queued behind other jobs ends that much later. SIGTERM and SIGHUP end the run through the same exit, so its runners are ended too.
 """
 from concurrent import futures
 import math
@@ -231,7 +231,7 @@ class Starter:
         self.starts[pool_name].start()
 
     def end_all(self):
-        """The run is over: end every runner it started that nobody holds (one another lane took ends with its lease;
+        """The run is over: end every runner it started that nobody holds (one another job took ends with its lease;
         a circlepool one still queued is cancelled)."""
         names = sorted(path.name for path in self.ledger.glob('*')) if self.ledger.is_dir() else []
         if not names:

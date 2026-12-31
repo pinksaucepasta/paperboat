@@ -77,6 +77,8 @@ type Manifest struct {
 	ReceiptPath          string    `json:"receipt_path,omitempty"`
 	CreatedAt            time.Time `json:"created_at"`
 	ExpiresAt            time.Time `json:"expires_at"`
+	// Sender says who sent a file in this computer's own Inbox, when it knows ("Ana on laptop").
+	Sender string `json:"sender,omitempty"`
 }
 type Batch struct {
 	BatchID   string     `json:"batch_id"`
@@ -287,7 +289,7 @@ func (c *Client) sendBatchPlaintext(ctx context.Context, batchID, sessionID stri
 	// The create response already carries the receiver's durable offset per
 	// transfer: a fresh (non-replayed) create starts from it with no HEAD.
 	// A replayed create may carry a stale journal outcome (see
-	// serveCollection/recoverBatch), so it starts with one HEAD as before.
+	// serveCollection/recoverBatch), so it starts with one HEAD.
 	createHeader, err := c.retryJSONRequestHeader(ctx, http.MethodPost, c.Endpoint, operationID("create", batchID), "application/json", 0, payload, &batch)
 	replayedCreate := err == nil && createHeader.Get(replayedHeader) == "true"
 	if err != nil {

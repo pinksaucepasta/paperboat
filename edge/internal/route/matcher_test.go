@@ -9,8 +9,7 @@ import (
 	"time"
 )
 
-// newTestGenerationRegistry builds a registry through the live options constructor
-// (the plain NewGenerationRegistry wrapper was deleted as dead).
+// newTestGenerationRegistry builds a registry through the live options constructor.
 func newTestGenerationRegistry(tb testing.TB) *GenerationRegistry {
 	tb.Helper()
 	registry, err := NewGenerationRegistryWithOptions(GenerationRegistryOptions{})

@@ -10,13 +10,14 @@ import '../format.dart';
 import 'choose_machine_sheet.dart';
 import 'file_icon.dart';
 
-/// What a row says under a name: what a folder holds or a file's size, when it arrived, then [more].
+/// What a row says under a name: what a folder holds or a file's size, when it arrived, who sent it, then [more].
 String rowDetails(RemoteFile file, [List<String> more = const []]) => [
   if (file.folder && file.items > 0)
     '${file.items}${file.items >= 1000 ? '+' : ''} ${file.items == 1 ? 'item' : 'items'}'
   else if (!file.folder && formatBytes(file.size).isNotEmpty)
     formatBytes(file.size),
   if (file.receivedAt case final at?) relativeTime(at, DateTime.now()),
+  if (file.from.isNotEmpty) 'From ${file.from}',
   ...more,
 ].join(' · ');
 

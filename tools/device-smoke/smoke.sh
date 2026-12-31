@@ -1470,7 +1470,7 @@ $parent"
   rm -rf "$probe_root"
 }
 
-# fixture_check ID: the console-* rows (console_rows.py), billing-console, bandwidth-throttle-send, plus-alias-signup (billing_checks.py), free-plan, config-team-rule, team-business, recording-key-rotation (PB-R1: C307, C308, F25-11, F25-12; fixture_checks.py:
+# fixture_check ID: the console-* rows (console_rows.py), billing-console, bandwidth-throttle-send, plus-alias-signup (billing_checks.py), free-plan, config-team-rule, team-business, recording-key-rotation (fixture_checks.py:
 # their own throwaway machines on SMOKE_FIXTURE_HOST as the Free fixture account, the smoke team's owner or new throwaway accounts;
 # preflight_fixtures.py verified the fixtures).
 fixture_check() {
@@ -1487,8 +1487,8 @@ fixture_check() {
 # throwaway machine (SMOKE_RECIPE_<OS>_SSH, no Paperboat on it); without one it is NOT RUN.
 RECIPE_CHECKS="recipe-lifecycle recipe-errors recipe-vaults recipe-api-tokens recipe-lifetimes recipe-install:container recipe-apply:container"
 RECIPE_MACHINE_CHECKS="recipe-install:linux recipe-install:macos recipe-install:windows recipe-apply:windows"
-# account_rows.py (same harness, an account of its own: a vault reset replaces the account's ENV keys): F10-07
-# env-vault-reset-locked, F27-05 held-web-ports, F1-03 pair-token-refusals (waits out a token's 10 minute lifetime).
+# account_rows.py (same harness, an account of its own: a vault reset replaces the account's ENV keys):
+# env-vault-reset-locked, held-web-ports, pair-token-refusals (waits out a token's 10 minute lifetime).
 ACCOUNT_CHECKS="env-vault-reset-locked:container held-web-ports:container"
 ACCOUNT_MACHINE_CHECKS="env-vault-reset-locked:windows env-vault-reset-locked:macos pair-token-refusals:linux held-web-ports:macos held-web-ports:windows pair-token-refusals:macos pair-token-refusals:windows"
 harness_checks_run() { # harness_checks_run SCRIPT CONTAINER_IDS REAL_MACHINE_IDS
@@ -1632,7 +1632,7 @@ fixture_check free-plan
 fixture_check config-team-rule
 fixture_check team-business
 fixture_check recording-key-rotation
-# Console browser rows (console_rows.py), one headless browser at a time: F19-13, F2-07, F12-02-mail-live, F25-05.
+# Console browser rows (console_rows.py), one headless browser at a time.
 fixture_check console-team-admin
 fixture_check console-signout-switch
 fixture_check console-invite-mail
@@ -1652,7 +1652,7 @@ fixture_check billing-usage-categories
 fixture_check billing-sandbox-purchase
 fixture_check billing-declined-card
 fixture_check billing-topup
-# access_checks.py: F18 policy and API tokens, then F7-09 and F8 tunnel and temporary tunnel rows, each on throwaway accounts and containers.
+# access_checks.py: policy and API tokens, then tunnel and temporary tunnel rows, each on throwaway accounts and containers.
 fixture_check policy-capabilities
 fixture_check policy-cli
 fixture_check policy-token

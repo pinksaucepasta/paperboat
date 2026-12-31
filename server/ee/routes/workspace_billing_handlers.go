@@ -25,6 +25,10 @@ func workspaceBillingError(w http.ResponseWriter, r *http.Request, err error) {
 		writeError(w, r, http.StatusForbidden, "forbidden", "Your current workspace role does not permit this billing action.")
 	case errors.Is(err, billing.ErrSeatQuantity):
 		writeError(w, r, 409, "seats_in_use", "Seat quantity must cover the owner, active members and pending invitations.")
+	case errors.Is(err, billing.ErrSeatsChanged):
+		writeError(w, r, 409, "seats_changed", "The price or the seats just changed. Check the new price, then try again.")
+	case errors.Is(err, billing.ErrSeatReductionGone):
+		writeError(w, r, http.StatusPaymentRequired, "payment_required", "Payment failed, and the planned removal of seats was dropped. Update your payment method in Manage billing, then plan the removal again.")
 	case errors.Is(err, billing.ErrSeatSubscription):
 		writeError(w, r, 409, "subscription_required", "An active team subscription is required to change seats.")
 	case errors.Is(err, billing.ErrAddonInvalid):

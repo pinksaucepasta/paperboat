@@ -45,7 +45,7 @@ type SharedTerminalSharing struct {
 }
 
 // SharedTerminalSession is what the server knows of a terminal. Its title, current folder, foreground program and the
-// people attached are only the machine's to say, to the viewer itself (terminalDetailGrants).
+// people attached are only the machine's to say, to the viewer itself (TerminalDetailGrants).
 type SharedTerminalSession struct {
 	ID   string `json:"id"`
 	Name string `json:"name"`
@@ -63,7 +63,8 @@ type SharedTerminalSession struct {
 	ClosedAt     *time.Time           `json:"closed_at,omitempty"`
 	ClosedReason string               `json:"closed_reason,omitempty"`
 	Target       SharedTerminalTarget `json:"target"`
-	OwnerAccount string               `json:"owner_account"`
+	// OwnerAccount is the opener's account; for who does not manage the session, their terminaldetails.PersonID.
+	OwnerAccount string `json:"owner_account"`
 	// OwnerTeamID is the team that owns the session (set when it runs on a team machine in a team workspace); the
 	// console offers recording by hand to its owner only when it is set.
 	OwnerTeamID string                `json:"owner_team_id,omitempty"`
@@ -74,10 +75,17 @@ type SharedTerminalSession struct {
 	// InUse is whether anybody is attached to the running session, as its host last reported. It is false for a viewer
 	// who may not know who is attached (one with a browser link alone).
 	InUse bool `json:"in_use"`
-	// People name the accounts and guests who may be attached, for the owner's view of one session: the machine alone
-	// says who is (shared/terminaldetails), by id.
+	// People name the accounts and guests who may be attached, in the view of one session: the machine alone says who is
+	// (shared/terminaldetails), by id.
 	People            []SessionPerson `json:"people,omitempty"`
 	RuntimeGeneration uint64          `json:"-"`
+}
+
+// HideOwner keeps the opener's account from who does not manage the session.
+func (v *SharedTerminalSession) HideOwner() {
+	if !v.CanManage {
+		v.OwnerAccount = terminaldetails.PersonID(v.ID, v.OwnerAccount)
+	}
 }
 
 func (s *Service) TerminalSessionCatalog(ctx context.Context, account string) ([]SharedTerminalSession, error) {
@@ -337,9 +345,10 @@ func (s *Service) TerminalSessionSharing(ctx context.Context, account, sessionID
 	if item, err = s.observeTerminalState(ctx, item); err != nil {
 		return item, err
 	}
-	if item.CanManage && !terminalSessionRuntimeClosed(item.RuntimeState) {
-		item.People, err = s.terminalPeople(ctx, item.OwnerAccount, item.ID)
+	if !terminalSessionRuntimeClosed(item.RuntimeState) {
+		item.People, err = s.terminalPeople(ctx, item.OwnerAccount, account, item.ID)
 	}
+	item.HideOwner()
 	return item, err
 }
 
@@ -458,37 +467,6 @@ func (s *Service) EndTerminalSessionSharing(ctx context.Context, account, sessio
 		return SharedTerminalSession{}, err
 	}
 	if _, err := teams.NewService(s.db).EndTerminalSessionSharing(ctx, account, team, sessionID, operation, expected); err != nil && !(stopped && errors.Is(err, teams.ErrNotFound)) {
-		return SharedTerminalSession{}, err
-	}
-	return s.TerminalSessionSharing(ctx, account, sessionID)
-}
-func (s *Service) RemoveTerminalParticipant(ctx context.Context, account, sessionID, target, operation string, expected uint64) (SharedTerminalSession, error) {
-	// Personal owners can manage a Team grant on their Personal terminal, while
-	// exact catalog authorization still fences terminals from other workspaces.
-	current, err := s.TerminalSessionSharing(ctx, account, sessionID)
-	if err != nil {
-		return SharedTerminalSession{}, err
-	}
-	if !current.CanManage {
-		return SharedTerminalSession{}, ErrTerminalSessionNotFound
-	}
-
-	// A guest who joined with the join code is a session of this terminal, not an account: removing
-	// it deletes the session, which ends its connection at the next ticket check; no team is involved.
-	removed, err := s.db.SQL().ExecContext(ctx, `DELETE FROM terminal_guest_sessions WHERE terminal_session_id=$1 AND id=$2`, sessionID, target)
-	if err != nil {
-		return SharedTerminalSession{}, err
-	}
-	if n, _ := removed.RowsAffected(); n > 0 {
-		return s.TerminalSessionSharing(ctx, account, sessionID)
-	}
-
-	var team string
-	workspaceSet, workspaceTeamID := machineaccess.WorkspaceTeam(ctx)
-	if err := s.db.SQL().QueryRowContext(ctx, `SELECT team_id FROM team_resource_bindings WHERE resource_kind='terminal_session' AND resource_id=$1 AND active AND owner_account=$2 AND (NOT $3::boolean OR $4::text IS NULL OR team_id=$4)`, sessionID, account, workspaceSet, workspaceTeamID).Scan(&team); err != nil {
-		return SharedTerminalSession{}, ErrTerminalSessionNotFound
-	}
-	if _, err := teams.NewService(s.db).RemoveTerminalParticipant(ctx, account, team, sessionID, target, operation, expected); err != nil {
 		return SharedTerminalSession{}, err
 	}
 	return s.TerminalSessionSharing(ctx, account, sessionID)

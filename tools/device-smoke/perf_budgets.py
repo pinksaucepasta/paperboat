@@ -2,9 +2,9 @@
 
 Each entry is metric: (kind, bound) where kind 'max' fails above the bound and 'min' below it.
 A path without an entry fails the check; the 'cli' entry applies to every path. Bounds come from the first two device runs (Linux test machine,
-two containers on one Docker bridge, dev-f9e28273, 2026-10-23: exec median 4.8 / 2.9 s, max
+two containers on one Docker bridge: exec median 4.8 / 2.9 s, max
 12.6 / 3.9 s, send 57 / 68 Mbit/s, scp 61 / 40 Mbit/s, rsync 70 / 91 small files/s) with
-headroom for noise; they catch regressions. Exec latency is dominated by per-operation access sessions (PLAN 3b design note).
+headroom for noise; they catch regressions. Exec latency is dominated by per-operation access sessions.
 """
 BUDGETS = {
     # perf_idle.py: one machine, 10 min idle, all pb processes: per idle machine <= 1% of one core and <= 5 MB/h of API

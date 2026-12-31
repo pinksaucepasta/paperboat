@@ -25,7 +25,7 @@ type Health struct {
 }
 
 // offlineCodes are the health items of a computer cut off from the Paperboat server (down or in maintenance) or the network (its relay path
-// fails over then too): an update commits on them and the machine reconnects later (update matrix S11).
+// fails over then too): an update commits on them and the machine reconnects later.
 var offlineCodes = []string{"control_plane_unavailable", maintenance.Code, "network_down", "relay_failover"}
 
 // signedOutCodes are the health items of a signed-out host and nothing else (localdaemon signedOutSnapshot).

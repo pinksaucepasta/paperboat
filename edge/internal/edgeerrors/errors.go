@@ -1,5 +1,5 @@
 // Package edgeerrors defines the edge's typed errors: a stable Code, a message, and the recovery the
-// operator can take, with an optional wrapped cause. Callers branch on the Code (CodeOf) and never on
+// operator can take, with an optional wrapped cause. Callers branch on the Code and never on
 // error text.
 package edgeerrors
 

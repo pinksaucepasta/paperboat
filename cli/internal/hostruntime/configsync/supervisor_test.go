@@ -674,7 +674,7 @@ func TestSupervisorParksOnUnreachableRepository(t *testing.T) {
 	expectCall(t, factoryCalls, time.Second, "config topic wake")
 }
 
-// While the machine-events wait fails, nothing would wake a parked supervisor: it asks every Retry, as before.
+// While the machine-events wait fails, nothing would wake a parked supervisor: it asks every Retry.
 func TestSupervisorWithoutAssignmentPollsAtRetryWhileWakeIsUnhealthy(t *testing.T) {
 	credentials := &supervisorCredentials{err: ErrNotAssigned, calls: make(chan struct{}, 8)}
 	supervisor, err := NewSupervisor(SupervisorConfig{

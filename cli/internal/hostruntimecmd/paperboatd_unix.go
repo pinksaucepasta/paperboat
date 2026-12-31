@@ -224,7 +224,7 @@ func (p *unixPlatform) command(ctx context.Context, record statedir.Install, ext
 
 // PrepareDirs creates Base, root/ and RunDir() (root's: an existing one owned by another account or a link is
 // refused, never adopted) and creates or fchowns user/ and RunDir()/user to the login user through an fd opened
-// without following links. Nothing inside user/ is touched (AMENDMENT 1 A6, B8). A user/ or RunDir()/user owned by
+// without following links. Nothing inside user/ is touched. A user/ or RunDir()/user owned by
 // another account (a set-user cut short before the record changed) is parked, never adopted.
 func (p *unixPlatform) PrepareDirs(record statedir.Install) error {
 	if err := p.prepareRootSide(); err != nil {
@@ -313,7 +313,7 @@ func ensureDirByFD(path string, mode os.FileMode, uid, gid int, adopt bool) erro
 	return nil
 }
 
-// unixHost is a running host child and paperboatd's end of its pipe (fd 3 in the child, AMENDMENT 1 A1). The
+// unixHost is a running host child and paperboatd's end of its pipe (fd 3 in the child). The
 // child writes "ready\n" once it serves (daemoncmd hostChildReady); closing the pipe tells it to exit.
 type unixHost struct {
 	command  *exec.Cmd
@@ -337,8 +337,7 @@ func (h *unixHost) Leads(pid int) bool {
 
 // AnswerSessions writes paperboatd's answer to a sessions request; a host child that does not read within
 // sessionsAnswerLimit does not hold paperboatd. The deadline is cleared after the write: left set, it failed the
-// "retire" line of the next install (canary-t 2026-12-17: "telling the host child to hand over failed: write unix
-// @->@: i/o timeout"), and the new host child's handover failed.
+// "retire" line of the next install, and the new host child's handover failed.
 func (h *unixHost) AnswerSessions(err error) error {
 	if deadlineErr := h.channel.SetWriteDeadline(time.Now().Add(sessionsAnswerLimit)); deadlineErr != nil {
 		return deadlineErr
@@ -411,7 +410,7 @@ func waitGroupGone(group int, limit time.Duration) error {
 }
 
 // StartHost starts `pb daemon __host` as the login user with the pipe as fd 3 and, on a first container start,
-// the enrollment credential on stdin (AMENDMENT 1 A4).
+// the enrollment credential on stdin.
 func (p *unixPlatform) StartHost(ctx context.Context, record statedir.Install, enrollment []byte) (supervisor.HostChild, error) {
 	parent, child, err := hostservice.NewChannel()
 	if err != nil {
@@ -495,7 +494,7 @@ func (p *unixPlatform) readChannel(host *unixHost) {
 
 // StartSessions runs `pb daemon __sessions` as the login user in its own session and does not wait: the unit stops
 // only paperboatd (KillMode=process, AbandonProcessGroup), so terminals survive a restart or update. A second copy
-// exits 3 on its own lock (AMENDMENT 1 B10); paperboatd never probes the sessions child itself.
+// exits 3 on its own lock; paperboatd never probes the sessions child itself.
 func (p *unixPlatform) StartSessions(ctx context.Context, record statedir.Install) error {
 	command, err := p.command(context.Background(), record, nil, "daemon", "__sessions")
 	if err != nil {
@@ -527,7 +526,7 @@ func (p *unixPlatform) StopSessions(ctx context.Context, record statedir.Install
 }
 
 // RunUserDir runs `pb daemon __userdir <op>` as the login user and returns its stdout (bounded). paperboatd never
-// works inside user/ itself (AMENDMENT 1 B8).
+// works inside user/ itself.
 func (p *unixPlatform) RunUserDir(ctx context.Context, record statedir.Install, op string, stdin []byte) ([]byte, error) {
 	ctx, cancel := context.WithTimeout(ctx, userDirLimit)
 	defer cancel()
@@ -652,7 +651,7 @@ func (p *unixPlatform) KeepAwake(ctx context.Context, on bool) error {
 	return p.keepAwake.Apply(ctx, mode)
 }
 
-// Restart replaces this paperboatd in place (same PID: a container's PID 1 survives, AMENDMENT 1 A3). The host
+// Restart replaces this paperboatd in place (same PID: a container's PID 1 survives). The host
 // child's pipe and the lock are close-on-exec: the child sees EOF and exits; the sessions child stays. Under systemd
 // (paperboatd.service is Type=notify) it exits instead and Restart=always starts the new binary: only a process
 // systemd starts gets the machine guard's sockets back from the descriptor store, an exec'd one would drop them.
@@ -698,7 +697,7 @@ func containerControlURL(environ func(string) string) (string, error) {
 }
 
 // readOrCreateInstall reads root/install.json. Without one, a start with no service manager (a container,
-// --foreground, or user mode) records the starting account from its own environment (AMENDMENT 1 A4); a system
+// --foreground, or user mode) records the starting account from its own environment; a system
 // install without a record refuses: only the installer writes it.
 func readOrCreateInstall(createAllowed bool, environ func(string) string) (statedir.Install, error) {
 	record, err := statedir.ReadInstall()
@@ -855,7 +854,7 @@ func newUnixPlatform(executable string, root, container bool, stdout, stderr io.
 	return platform
 }
 
-// --- platformHooks: lock, root dirs, install record, user dirs, then the pending update (P7 review order) ---
+// --- platformHooks: lock, root dirs, install record, user dirs, then the pending update ---
 
 func (p *unixPlatform) output() (io.Writer, io.Writer) { return p.stdout, p.stderr }
 
@@ -926,8 +925,8 @@ const PairingFollowsEnv = "PAPERBOAT_PAIRING_FOLLOWS"
 
 // containerStartReady is a container's start check (the foreground supervisor's before paperboatd): the runtime
 // state root can be created, and a machine that is not enrolled yet has a token to enroll with. Without it a host
-// child that cannot start was restarted forever. A command that started the service to pair or reset through it says so
-// (PairingFollowsEnv). Same account only: paperboatd never opens another user's state (B8).
+// child that cannot start is restarted forever. A command that started the service to pair or reset through it says so
+// (PairingFollowsEnv). Same account only: paperboatd never opens another user's state.
 func containerStartReady(environ func(string) string) error {
 	root := helperconfig.RuntimeRoot()
 	if err := os.MkdirAll(root, 0o700); err != nil {

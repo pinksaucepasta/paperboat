@@ -56,7 +56,7 @@ func testHost(t *testing.T, platform string) (unixHost, *[]string) {
 		unitPath:  filepath.Join(root, "units", "paperboatd.service"),
 		readyWait: time.Second,
 		now:       func() time.Time { return time.Date(2026, 12, 9, 0, 0, 0, 0, time.UTC) },
-		// statedir.Ensure (P1) needs root; its own tests cover it. The installer only needs the layout to exist.
+		// statedir.Ensure needs root; its own tests cover it. The installer only needs the layout to exist.
 		ensure: func(statedir.Install) error {
 			for _, dir := range []string{statedir.RootDir(), statedir.ConfigDir(), statedir.RuntimeDir(), filepath.Dir(statedir.WorkSocket())} {
 				if err := os.MkdirAll(dir, 0o700); err != nil {
@@ -167,7 +167,7 @@ func TestDecodeServiceRequestValidates(t *testing.T) {
 		"other architecture":  other,
 		"multi-line PATH":     strings.Replace(good, `"source":`, `"path":"/usr/bin\nX=1","source":`, 1),
 		"PATH too long":       strings.Replace(good, `"source":`, `"path":"/`+strings.Repeat("a", maxRecordedPath)+`","source":`, 1),
-		// D15: every entry absolute and clean.
+		// Every entry absolute and clean.
 		"empty PATH entry":    strings.Replace(good, `"source":`, `"path":"/usr/bin::/bin","source":`, 1),
 		"trailing empty":      strings.Replace(good, `"source":`, `"path":"/usr/bin:","source":`, 1),
 		"relative PATH entry": strings.Replace(good, `"source":`, `"path":"bin:/usr/bin","source":`, 1),
@@ -402,9 +402,9 @@ func TestDarwinInstallBootstrapsOnlyOnceTheOldJobIsGone(t *testing.T) {
 	}
 }
 
-// S10/P1 (e2e update matrix): `pb install` over an installation the owner disabled (systemctl disable, launchctl
+// `pb install` over an installation the owner disabled (systemctl disable, launchctl
 // disable) replaces the binary and restarts paperboatd but leaves it disabled, also when the reinstall fails and the
-// previous service is started again; over an enabled one, and on a first install, it enables as before.
+// previous service is started again; over an enabled one, and on a first install, it enables.
 func TestReinstallKeepsTheOwnersDisable(t *testing.T) {
 	for _, test := range []struct {
 		platform  string
@@ -780,7 +780,7 @@ func TestUninstallRemovesNothingBelowAnUntrustedAncestor(t *testing.T) {
 	}
 }
 
-// A failed reinstall starts the previous service only after its binary and record are back (DeepSeek P5 #1).
+// A failed reinstall starts the previous service only after its binary and record are back.
 func TestFailedReinstallStartsThePreviousServiceOnItsOwnFiles(t *testing.T) {
 	h, commands := testHost(t, "linux")
 	request := ServiceRequest{Executable: sourceBinary(t), ControlURL: "https://pprbt.example", Source: installsource.Source{Version: "1"}}
@@ -823,7 +823,7 @@ func TestFailedReinstallStartsThePreviousServiceOnItsOwnFiles(t *testing.T) {
 	}
 }
 
-// A refused uninstall leaves the service running again, not stopped and disabled (DeepSeek P5 #5).
+// A refused uninstall leaves the service running again, not stopped and disabled.
 func TestRefusedUninstallStartsTheServiceAgain(t *testing.T) {
 	h, commands := testHost(t, "linux")
 	installed(t, h)
@@ -840,8 +840,7 @@ func TestRefusedUninstallStartsTheServiceAgain(t *testing.T) {
 	}
 }
 
-// KILL goes only to pids a fresh scan still finds running pb: a pid reused by another program is left alone
-// (DeepSeek P5 #4).
+// KILL goes only to pids a fresh scan still finds running pb: a pid reused by another program is left alone.
 func TestStopProcessesNeverKillsAReusedPid(t *testing.T) {
 	h, _ := testHost(t, "linux")
 	h.stopWait = 300 * time.Millisecond
@@ -913,7 +912,7 @@ func TestLinuxInstallAllowsACommandFolderOthersCanWrite(t *testing.T) {
 }
 
 // Linux: pb runs as root from the service binary, so a folder there that others can write is refused before anything
-// is written (L9 decision, same rule as rootupdate's checkBinaryLocation).
+// is written (same rule as rootupdate's checkBinaryLocation).
 func TestInstallRefusesABinaryFolderOthersCanWrite(t *testing.T) {
 	h, _ := testHost(t, "linux")
 	if err := os.Chmod(filepath.Dir(h.binary), 0o775); err != nil {
@@ -997,7 +996,7 @@ func TestFailedDarwinFirstInstallRemovesTheLinkAndTheFoldersItCreated(t *testing
 	}
 }
 
-// B3 (L6 e2e plan): an offline machine (the owner's `pb daemon stop`, signed out) has no host child to wait for;
+// An offline machine (the owner's `pb daemon stop`, signed out) has no host child to wait for;
 // paperboatd answering is ready enough, or pb install over it could never succeed.
 func TestReadyAcceptsAnOfflineMachine(t *testing.T) {
 	if err := readyFrom(adminapi.Status{Online: false}); err != nil {

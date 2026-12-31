@@ -464,11 +464,7 @@ func (r *ExpectedAdmissionRegistry) WaitForIdentity(ctx context.Context, identit
 	}
 }
 
-// PeerBinding maps the authenticated mTLS client certificate to an admission
-// identity. The enrolled public key proves the machine identity; the canonical
-// URI SAN selects the exact server-issued carrier session and generations.
-// This matters during replacement overlap, when the old and new short-lived
-// certificates intentionally use the same enrolled machine key.
+// keyThumbprint is the SHA-256 fingerprint of an ed25519 public key.
 func keyThumbprint(publicKey ed25519.PublicKey) string {
 	digest := sha256.Sum256(publicKey)
 	return "sha256:" + base64.RawURLEncoding.EncodeToString(digest[:])
@@ -485,6 +481,11 @@ func peerThumbprint(state tls.ConnectionState) string {
 	return ""
 }
 
+// PeerBinding maps the authenticated mTLS client certificate to an admission
+// identity. The enrolled public key proves the machine identity; the canonical
+// URI SAN selects the exact server-issued carrier session and generations.
+// This matters during replacement overlap, when the old and new short-lived
+// certificates intentionally use the same enrolled machine key.
 func (r *ExpectedAdmissionRegistry) PeerBinding(state tls.ConnectionState) (Identity, error) {
 	if r == nil {
 		return Identity{}, ErrAdmissionNotExpected

@@ -8,6 +8,7 @@ import (
 
 	"github.com/pinksaucepasta/paperboat/server/internal/config"
 	wire "github.com/pinksaucepasta/paperboat/shared/connectorprotocol"
+	"github.com/pinksaucepasta/paperboat/shared/relayshare"
 )
 
 // A throttled workspace's entry carries this edge's share of its plan's slow speed: Free's or a paid plan's rate, divided
@@ -48,12 +49,12 @@ func TestThrottleRatesFollowThePlanAndTheEdgesCarryingTheWorkspacePostgres(t *te
 		exec(`INSERT INTO usage_accounting_authorities(authority_id,edge_node_id,environment_id,route_id,route_revision,workspace_id,admitted_at,admission_expires_at,retain_until)
  VALUES($1,$2,$3,$4,1,$5,now()-interval '1 hour',now()+interval '1 minute',now()+interval '1 day')`, "tr_a_"+route+"_"+x, node, "env_"+x, route, workspace)
 	}
-	service := &EdgeService{store: store}
+	service := &EdgeService{store: store, clock: time.Now}
 	service.SetFairUse(config.Default().Billing.FairUse)
 	rates := func(workspace string) int64 {
 		t.Helper()
 		entries := []wire.IngressThrottle{{Hostname: "a.example.test", Workspace: workspace}, {Hostname: "b.example.test", Workspace: workspace}}
-		if err := service.assignThrottleRates(ctx, entries); err != nil {
+		if err := service.assignThrottleRates(ctx, "", nil, entries); err != nil {
 			t.Fatal(err)
 		}
 		if entries[0].BytesPerSecond != entries[1].BytesPerSecond {
@@ -80,5 +81,39 @@ func TestThrottleRatesFollowThePlanAndTheEdgesCarryingTheWorkspacePostgres(t *te
 	exec(`UPDATE usage_accounting_authorities SET admission_expires_at=now()-interval '1 second' WHERE route_id='r3' AND environment_id=$1`, "env_"+x)
 	if got := rates("personal:" + paid); got != 125_000 {
 		t.Fatalf("an expired admission still split the rate: %d", got)
+	}
+
+	// Two edges, one busy: once both have reported, the busy one gets nearly everything, and it follows when the other gets busy.
+	exec(`UPDATE usage_accounting_authorities SET admission_expires_at=now()+interval '1 minute' WHERE route_id='r3' AND environment_id=$1`, "env_"+x)
+	workspace := "personal:" + paid
+	asks := func(node string, d relayshare.Demand) int64 {
+		t.Helper()
+		entries := []wire.IngressThrottle{{Hostname: "a.example.test", Workspace: workspace}}
+		if err := service.assignThrottleRates(ctx, node, map[string]relayshare.Demand{workspace: d}, entries); err != nil {
+			t.Fatal(err)
+		}
+		return entries[0].BytesPerSecond
+	}
+	busy, idle := relayshare.Demand{Offered: 200_000, Held: 100_000}, relayshare.Demand{}
+	if got := asks(nodes[0], busy); got != 62_500 {
+		t.Fatalf("before the other edge reported: %d B/s, want the even share", got)
+	}
+	settle := func(first, second relayshare.Demand) (a, b int64) {
+		for range 3 {
+			a, b = asks(nodes[0], first), asks(nodes[1], second)
+			if a+b > 125_000+8_000 { // the start allowance on top, while a share moves
+				t.Fatalf("both edges together: %d + %d B/s", a, b)
+			}
+		}
+		return a, b
+	}
+	if a, b := settle(busy, idle); a < 100_000 || b < minThrottleBytesPerSecond || b > 10_000 {
+		t.Fatalf("one busy, one idle edge: %d and %d B/s", a, b)
+	}
+	if a, b := settle(idle, busy); b < 100_000 || a > 10_000 {
+		t.Fatalf("after the other got busy: %d and %d B/s", a, b)
+	}
+	if a, b := settle(busy, busy); a < 60_000 || b < 60_000 {
+		t.Fatalf("both busy: %d and %d B/s", a, b)
 	}
 }

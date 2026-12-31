@@ -14,7 +14,7 @@ import (
 	"github.com/pinksaucepasta/paperboat/cli/internal/machineguard"
 )
 
-// L19: a root paperboatd refreshes the manual pages at every start (an update restarts it into the new release); a
+// A root paperboatd refreshes the manual pages at every start (an update restarts it into the new release); a
 // failure is logged and the service goes on; a non-root one never writes the system manual directory.
 func TestPaperboatdRefreshesManualsAtRootStartOnly(t *testing.T) {
 	for _, root := range []bool{true, false} {

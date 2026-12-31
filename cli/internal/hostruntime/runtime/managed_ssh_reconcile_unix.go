@@ -377,7 +377,7 @@ const managedSSHKeyFallback = machineevents.DefaultFallbackInterval
 
 // observationGeneration is the worker generation for the keys read at start and, after the host keys
 // changed, a value no worker generation reaches (boot generations count worker starts, far below 2^20),
-// so the changed set is a new observation instead of a conflict with the first one (C066).
+// so the changed set is a new observation instead of a conflict with the first one.
 func (s *managedSSHKeyReconciler) observationGeneration() uint64 {
 	if s.keyChanges == 0 {
 		return s.workerGeneration

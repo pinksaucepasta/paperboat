@@ -22,8 +22,9 @@ import (
 	"github.com/pinksaucepasta/paperboat/server/internal/db/dbsqlc"
 )
 
-// MaxDesiredAddressRecords bounds one hostname's addresses; the wildcard names fit their answer to it (app edge_wildcard_dns.go).
-const MaxDesiredAddressRecords = 16
+// MaxDesiredAddressRecords bounds one hostname's IPv4 and its IPv6 addresses, each: they are two DNS answers,
+// and 32 IPv6 addresses are about 960 bytes, below the 1,232 that pass every network. The wildcard names fit their answer to it (app edge_wildcard_dns.go).
+const MaxDesiredAddressRecords = 32
 
 type AddressRecordProvider interface {
 	ListAddressRecords(context.Context, string, string) ([]AddressRecord, error)
@@ -171,7 +172,7 @@ func (a *databaseAddressAdmission) Reserve(ctx context.Context, count int) (cont
 	}
 	if slot < 0 {
 		conn.Release()
-		return nil, nil, addressError(AddressPublicationPending, "provider concurrency unavailable")
+		return nil, nil, addressError(AddressPublicationPending, stepSlotDetail)
 	}
 	release := databaseAdmissionRelease(conn, a.zoneID, slot)
 	var remaining float64
@@ -179,7 +180,7 @@ func (a *databaseAddressAdmission) Reserve(ctx context.Context, count int) (cont
 	if err != nil {
 		release()
 		if errors.Is(err, pgx.ErrNoRows) {
-			err = addressError(AddressPublicationPending, "provider step budget unavailable")
+			err = addressError(AddressPublicationPending, stepBudgetDetail)
 		}
 		return nil, nil, err
 	}
@@ -258,19 +259,21 @@ func (r *AddressReconciler) OwnedHostnames(ctx context.Context, owner string) ([
 // provider mutation and resolver verification. Provider errors are returned
 // unchanged so pending publication is never mistaken for readiness.
 func (r *AddressReconciler) Reconcile(ctx context.Context, desired DesiredAddressPublication) error {
-	return r.reconcile(ctx, desired, false)
+	return r.converge(ctx, desired, false)
 }
 
 // readbackRequiredDetail marks the pass that changed provider records and stopped to read them back.
 const (
 	readbackRequiredDetail = "provider changes require independent readback"
 	notConvergedDetail     = "provider records have not converged"
+	stepBudgetDetail       = "provider step budget unavailable"
+	stepSlotDetail         = "provider concurrency unavailable"
 	resolverWaitDetail     = "authoritative address results have not converged"
 	lookupFailedDetail     = "authoritative address lookup failed"
 )
 
-// maxPublishPasses covers replacing every record of a full set (one provider mutation per pass) plus the readback passes.
-const maxPublishPasses = 40
+// maxAddressPasses covers replacing every record of a full set of both kinds, one provider mutation per pass.
+const maxAddressPasses = 4*MaxDesiredAddressRecords + 8
 
 // WaitingForDNS reports whether err only means that DNS has not caught up with records the provider
 // holds yet (a normal state for about one TTL after every change), as opposed to a failure.
@@ -288,22 +291,42 @@ func WaitingForDNS(err error) bool {
 // tunnel) proceeds on the written record, and the periodic Reconcile verifies it afterwards. An
 // unchanged publication that is already written returns without touching the provider.
 func (r *AddressReconciler) Publish(ctx context.Context, desired DesiredAddressPublication) error {
-	for pass := 0; pass < maxPublishPasses; pass++ {
-		err := r.reconcile(ctx, desired, true)
-		var publicationError *AddressPublicationError
-		if err == nil {
-			return nil
-		}
-		// Each pass changes at most one record; both of these results mean "changed one, go on".
-		if !errors.As(err, &publicationError) || publicationError.Kind != AddressPublicationPending ||
-			publicationError.Detail != readbackRequiredDetail && publicationError.Detail != notConvergedDetail {
+	return r.converge(ctx, desired, true)
+}
+
+// converge runs passes until the provider holds the desired records, or, for the periodic Reconcile, its budget is used up: the next
+// one goes on from there.
+func (r *AddressReconciler) converge(ctx context.Context, desired DesiredAddressPublication, publishOnly bool) error {
+	failed := &addressFailures{writes: map[string]bool{}}
+	var last error
+	for range maxAddressPasses {
+		err := r.reconcile(ctx, desired, publishOnly, failed)
+		var typed *AddressPublicationError
+		if !errors.As(err, &typed) || err == failed.first {
 			return err
 		}
+		if last != nil && !publishOnly && (typed.Detail == stepBudgetDetail || typed.Detail == stepSlotDetail) {
+			if failed.first != nil {
+				return failed.first
+			}
+			return last
+		}
+		if typed.Kind != AddressPublicationPending || typed.Detail != notConvergedDetail {
+			return err
+		}
+		last = err
 	}
 	return addressError(AddressPublicationPending, "provider records did not converge")
 }
 
-func (r *AddressReconciler) reconcile(ctx context.Context, desired DesiredAddressPublication, publishOnly bool) error {
+// addressFailures are the writes the provider refused in this run: they are left out, so that the others go on.
+type addressFailures struct {
+	writes map[string]bool // addresses to create and provider IDs to delete
+	first  error
+}
+
+// reconcile is one pass, with at most one provider mutation.
+func (r *AddressReconciler) reconcile(ctx context.Context, desired DesiredAddressPublication, publishOnly bool, failed *addressFailures) error {
 	if r == nil || r.database == nil || r.provider == nil || r.resolver == nil {
 		return fmt.Errorf("%w: address reconciler is unavailable", ErrInvalid)
 	}
@@ -364,12 +387,15 @@ func (r *AddressReconciler) reconcile(ctx context.Context, desired DesiredAddres
 	fail := func(failed []AddressRecord, cause error) error {
 		return r.recordFailure(ctx, conn.Conn(), desired, generation, failed, cause)
 	}
-	records, mutated, err := r.applyAddressStep(ctx, desired, generation, records, wanted, fail)
+	records, mutated, err := r.applyAddressStep(ctx, desired, generation, records, wanted, failed, fail)
 	if err != nil {
 		return err
 	}
 	if !addressRecordsMatch(records, desired.Owner, generation, wanted) {
 		err = addressError(AddressPublicationPending, notConvergedDetail)
+		if !mutated && failed.first != nil {
+			err = failed.first // nothing is left but what was refused
+		}
 		return r.recordFailure(ctx, conn.Conn(), desired, generation, records, err)
 	}
 	if err := r.markState(ctx, conn.Conn(), desired, generation, records, "submitted", ""); err != nil {
@@ -388,52 +414,77 @@ func (r *AddressReconciler) reconcile(ctx context.Context, desired DesiredAddres
 	return r.markState(ctx, conn.Conn(), desired, generation, records, "verified", "")
 }
 
-// applyAddressStep makes at most one provider mutation. It creates a missing desired address before it deletes
-// any stale record, so replacing the only record of a name never leaves the name without an address; a stale
-// record is deleted only on a pass where no desired address is missing.
-func (r *AddressReconciler) applyAddressStep(ctx context.Context, desired DesiredAddressPublication, generation uint64, records []AddressRecord, wanted map[string]struct{}, fail func([]AddressRecord, error) error) ([]AddressRecord, bool, error) {
-	present := make(map[string]bool, len(records))
-	kept := make([]AddressRecord, 0, len(records))
+// nextAddressStep is the next write: the address to create, or the stale record to delete. Stale records go as soon as an address of
+// their kind that is wanted is there, so replacing a set never leaves the name without an address, and dead ones do not wait for the
+// whole set. What failed is left out.
+func nextAddressStep(desired []string, records []AddressRecord, wanted map[string]struct{}, failed map[string]bool) (create string, remove *AddressRecord) {
+	isIPv4 := func(address string) bool { return !strings.Contains(address, ":") }
+	present, serves := map[string]bool{}, map[bool]bool{}
 	var stale []AddressRecord
 	for _, record := range records {
-		if record.Generation > generation {
-			return records, false, fail(records, addressError(AddressPublicationConflict, "provider record has a future publication generation"))
-		}
 		if _, ok := wanted[record.Address]; ok && !present[record.Address] {
-			kept = append(kept, record)
-			present[record.Address] = true
+			present[record.Address], serves[isIPv4(record.Address)] = true, true
 		} else {
 			stale = append(stale, record)
 		}
 	}
-	for _, address := range desired.Addresses {
-		if present[address] {
-			continue
+	missing := map[bool]string{}
+	for _, address := range desired {
+		if ipv4 := isIPv4(address); !present[address] && !failed[address] && missing[ipv4] == "" {
+			missing[ipv4] = address
 		}
-		writeCtx, cancel, err := publicationWriteContext(ctx, desired)
-		if err != nil {
-			return records, false, err
-		}
-		created, err := r.provider.CreateAddressRecord(writeCtx, AddressRecord{Hostname: desired.Hostname, Address: address, Owner: desired.Owner, Generation: generation, Private: desired.AllowPrivate}, desired.IPv6ReachabilityVerified)
-		cancel()
-		if err != nil {
-			return records, false, fail(records, err)
-		}
-		return append(append(kept, stale...), created), true, nil
 	}
-	if len(stale) == 0 {
-		return kept, false, nil
+	for _, record := range stale {
+		ipv4 := isIPv4(record.Address)
+		if !failed[record.ProviderID] && (serves[ipv4] || missing[ipv4] == "" && (len(wanted) == 0 || len(present) > 0)) {
+			return "", &record
+		}
+	}
+	if missing[true] != "" && (!serves[true] || missing[false] == "" || serves[false]) {
+		return missing[true], nil
+	}
+	return missing[false], nil
+}
+
+// applyAddressStep makes at most one provider mutation (nextAddressStep). A write that failed is left out from then on; its error ends
+// the run only when no other write is left.
+func (r *AddressReconciler) applyAddressStep(ctx context.Context, desired DesiredAddressPublication, generation uint64, records []AddressRecord, wanted map[string]struct{}, failed *addressFailures, fail func([]AddressRecord, error) error) ([]AddressRecord, bool, error) {
+	for _, record := range records {
+		if record.Generation > generation {
+			return records, false, fail(records, addressError(AddressPublicationConflict, "provider record has a future publication generation"))
+		}
+	}
+	create, remove := nextAddressStep(desired.Addresses, records, wanted, failed.writes)
+	if create == "" && remove == nil {
+		return records, false, nil
 	}
 	writeCtx, cancel, err := publicationWriteContext(ctx, desired)
 	if err != nil {
 		return records, false, err
 	}
-	err = r.provider.DeleteAddressRecord(writeCtx, stale[0])
-	cancel()
-	if err != nil {
-		return records, false, fail(records, err)
+	defer cancel()
+	write := create
+	if remove != nil {
+		write = remove.ProviderID
+		if err = r.provider.DeleteAddressRecord(writeCtx, *remove); err == nil {
+			return slices.DeleteFunc(slices.Clone(records), func(record AddressRecord) bool { return record.ProviderID == remove.ProviderID }), true, nil
+		}
+	} else {
+		var created AddressRecord
+		if created, err = r.provider.CreateAddressRecord(writeCtx, AddressRecord{Hostname: desired.Hostname, Address: create, Owner: desired.Owner, Generation: generation, Private: desired.AllowPrivate}, desired.IPv6ReachabilityVerified); err == nil {
+			return append(slices.Clone(records), created), true, nil
+		}
 	}
-	return append(kept, stale[1:]...), true, nil
+	failed.writes[write] = true
+	if failed.first == nil {
+		failed.first = err
+	}
+	if create, remove = nextAddressStep(desired.Addresses, records, wanted, failed.writes); create != "" || remove != nil {
+		err = addressError(AddressPublicationPending, notConvergedDetail)
+	} else {
+		err = failed.first
+	}
+	return records, false, fail(records, err)
 }
 
 func (r *AddressReconciler) verifyAddressResolution(ctx context.Context, host string, wanted map[string]struct{}) error {
@@ -529,11 +580,11 @@ func (r *AddressReconciler) markState(ctx context.Context, conn *pgx.Conn, desir
 
 func validateDesiredAddressPublication(desired DesiredAddressPublication) (string, []string, error) {
 	host, _, err := normalizeHostname(desired.Hostname)
-	if err != nil || !validMetadata(desired.Owner, 128) || desired.ResourceGeneration == 0 || desired.ResourceGeneration > maxPlatformGeneration || desired.ObservedAt.IsZero() || len(desired.Addresses) > MaxDesiredAddressRecords {
+	if err != nil || !validMetadata(desired.Owner, 128) || desired.ResourceGeneration == 0 || desired.ResourceGeneration > maxPlatformGeneration || desired.ObservedAt.IsZero() {
 		return "", nil, fmt.Errorf("%w: desired address publication is invalid", ErrInvalid)
 	}
 	set := make(map[string]struct{}, len(desired.Addresses))
-	addresses := make([]string, 0, len(desired.Addresses))
+	addresses, ipv4 := make([]string, 0, len(desired.Addresses)), 0
 	for _, raw := range desired.Addresses {
 		ip, parseErr := netip.ParseAddr(raw)
 		if parseErr != nil || !allowedAddress(ip, desired.AllowPrivate) || ip.Is6() && !desired.IPv6ReachabilityVerified {
@@ -545,6 +596,12 @@ func validateDesiredAddressPublication(desired DesiredAddressPublication) (strin
 		}
 		set[canonical] = struct{}{}
 		addresses = append(addresses, canonical)
+		if ip.Unmap().Is4() {
+			ipv4++
+		}
+	}
+	if max(ipv4, len(addresses)-ipv4) > MaxDesiredAddressRecords {
+		return "", nil, fmt.Errorf("%w: too many desired addresses", ErrInvalid)
 	}
 	sort.Strings(addresses)
 	if len(addresses) > 0 && (!validMetadata(desired.ReadinessVersion, 256) || desired.ValidUntil.IsZero() || !desired.ValidUntil.After(time.Now())) {

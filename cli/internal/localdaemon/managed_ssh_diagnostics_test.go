@@ -25,7 +25,7 @@ func TestManagedSSHHealthCodeUsesOnlyGenuineAuthenticationRejections(t *testing.
 		{name: "unauthorized response", err: &api.APIError{Status: http.StatusUnauthorized}, want: "ssh_key_rejected"},
 		{name: "forbidden response", err: &api.APIError{Status: http.StatusForbidden}, want: "ssh_key_rejected"},
 		{name: "server failure", err: &api.APIError{Status: http.StatusBadGateway}, want: "ssh_target_not_ready"},
-		// A 409 from the server was hidden as "target not ready" on every fleet machine (FIX-SSHREG).
+		// A 409 from the server was hidden as "target not ready" on every fleet machine.
 		{name: "server refusal", err: fmt.Errorf("configure: %w", &api.APIError{Status: http.StatusConflict, Code: "operation_conflict"}), want: "ssh_server_refused"},
 		{name: "filesystem failure", err: fs.ErrPermission, want: "ssh_target_not_ready"},
 		{name: "unknown failure", err: operational, want: "ssh_target_not_ready"},

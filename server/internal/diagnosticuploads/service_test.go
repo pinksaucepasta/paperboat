@@ -3,7 +3,10 @@ package diagnosticuploads
 import (
 	"context"
 	"errors"
+	"fmt"
+	"os"
 	"slices"
+	"strings"
 	"syscall"
 	"testing"
 	"time"
@@ -29,11 +32,11 @@ func (r *memoryRepository) Get(_ context.Context, userID, intentID string) (Inte
 	}
 	return r.intent, nil
 }
-func (r *memoryRepository) UploadedForCorrelation(_ context.Context, userID, correlationID string) (string, error) {
-	if r.intent.UserID != userID || r.intent.CorrelationID != correlationID || r.intent.State != "uploaded" {
-		return "", nil
+func (r *memoryRepository) Find(_ context.Context, userID, reference string) (Intent, error) {
+	if userID != "" && r.intent.UserID != userID || r.intent.CorrelationID != reference {
+		return Intent{}, ErrNotFound
 	}
-	return userID, nil
+	return r.intent, nil
 }
 
 func (r *memoryRepository) Complete(_ context.Context, userID, intentID string, metadata ObjectMetadata, now time.Time) (Intent, error) {
@@ -60,6 +63,9 @@ func (m *memoryObjects) AuthorizePut(_ context.Context, _ string, _ int64, _ [32
 func (m *memoryObjects) Stat(_ context.Context, _ string) (ObjectMetadata, error) {
 	return m.metadata, m.statErr
 }
+func (m *memoryObjects) AuthorizeGet(_ context.Context, key, fileName string, _ time.Duration) (string, error) {
+	return "https://objects.example/" + key + "?name=" + fileName, nil
+}
 func (m *memoryObjects) Delete(_ context.Context, key string) error {
 	if m.deleteErr != nil {
 		return m.deleteErr
@@ -80,8 +86,8 @@ func (r *cleanupRepository) Reserve(context.Context, CreateRequest, [32]byte, In
 func (r *cleanupRepository) Get(context.Context, string, string) (Intent, error) {
 	return Intent{}, ErrInvalid
 }
-func (r *cleanupRepository) UploadedForCorrelation(context.Context, string, string) (string, error) {
-	return "", nil
+func (r *cleanupRepository) Find(context.Context, string, string) (Intent, error) {
+	return Intent{}, ErrNotFound
 }
 
 func (r *cleanupRepository) Complete(context.Context, string, string, ObjectMetadata, time.Time) (Intent, error) {
@@ -332,7 +338,7 @@ func TestCheckDailyLimits(t *testing.T) {
 	}
 }
 
-func TestDailyByteLimitsAndRetentionBounds(t *testing.T) {
+func TestDailyByteLimitBounds(t *testing.T) {
 	service, err := New(&memoryRepository{}, &memoryObjects{})
 	if err != nil {
 		t.Fatal(err)
@@ -344,8 +350,56 @@ func TestDailyByteLimitsAndRetentionBounds(t *testing.T) {
 	if err := service.SetDailyByteLimits(DailyByteLimits{Machine: MaximumBundleBytes, Account: MaximumBundleBytes}); err != nil {
 		t.Fatal(err)
 	}
-	// Retention shorter than the window would delete charges the daily limits still count.
-	if service.SetRetention(DailyWindow-time.Second) == nil {
-		t.Fatal("retention shorter than the daily window was accepted")
+}
+
+func TestDownloadNamesWhyThereIsNone(t *testing.T) {
+	now := time.Date(2026, 8, 4, 12, 0, 0, 0, time.UTC)
+	repository, objects := &memoryRepository{}, &memoryObjects{}
+	service, err := New(repository, objects)
+	if err != nil {
+		t.Fatal(err)
+	}
+	service.clock = func() time.Time { return now }
+	request := validRequest()
+	if _, _, err := service.Create(t.Context(), request); err != nil {
+		t.Fatal(err)
+	}
+	download := func(reference string, want error) {
+		t.Helper()
+		if _, link, err := service.Download(t.Context(), reference); !errors.Is(err, want) || (link == "") != (want != nil) {
+			t.Fatalf("link %q, error %v, want %v", link, err, want)
+		}
+	}
+	download(request.CorrelationID, ErrNotFound) // never finished
+	repository.intent.State = "uploaded"
+	download(request.CorrelationID, nil)
+	download("support_fedcba98-7654-4210-8edc-ba9876543210", ErrNotFound)
+	download("not a reference", ErrInvalid)
+	objects.statErr = ErrNotFound
+	download(request.CorrelationID, ErrFileMissing)
+	objects.statErr = syscall.ECONNREFUSED
+	download(request.CorrelationID, ErrUnavailable)
+	objects.statErr = nil
+	now = now.Add(Retention)
+	download(request.CorrelationID, ErrNotFound)
+}
+
+// Every text that says how long a bundle is kept says Retention.
+func TestTextsSayTheRetention(t *testing.T) {
+	days := fmt.Sprint(int(Retention.Hours() / 24))
+	for file, want := range map[string]string{
+		"marketing/src/pages/legal/privacy.astro":       "Bug report bundles: " + days + " days.",
+		"marketing/src/pages/docs.astro":                "deletes an uploaded bundle after " + days + " days",
+		"cli/cmd/pb/help_text_core.go":                  "deletes an uploaded bundle after " + days + " days",
+		"server/docs/openapi.json":                      "deletes a bundle " + days + " days after",
+		"admin/app/(panel)/errors/[reference]/page.tsx": "diagnostic bundles for " + days + ".",
+	} {
+		text, err := os.ReadFile("../../../" + file)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if !strings.Contains(string(text), want) {
+			t.Errorf("%s does not say %q", file, want)
+		}
 	}
 }

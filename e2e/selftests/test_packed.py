@@ -113,7 +113,7 @@ class Places(unittest.TestCase):
     def test_it_takes_all_or_nothing(self):
         for slot in (1, 2, 3):
             (self.world.locks / f'linuxpool-{slot}').mkdir(parents=True)
-            (self.world.locks / f'linuxpool-{slot}' / 'owner').write_text('another lane\n')
+            (self.world.locks / f'linuxpool-{slot}' / 'owner').write_text('another job\n')
         self.assertIsNone(self.take('a', 8))
         self.assertEqual(self.held(), ['linuxpool-1', 'linuxpool-2', 'linuxpool-3'])
 

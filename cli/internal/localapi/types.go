@@ -54,7 +54,7 @@ func (ResumeUnavailableError) Error() string        { return "no resume secret i
 func (ResumeUnavailableError) LocalAPICode() string { return "resume_unavailable" }
 
 // DiagnosticStatus marks the answer as the designed 409 resume_unavailable refusal: the CLI asks for a fresh grant, so
-// fault reporting records a rejection, not a failure (GlitchTip GO-6I).
+// fault reporting records a rejection, not a failure.
 func (ResumeUnavailableError) DiagnosticStatus() int { return 409 }
 
 // FileTransferUnknownHandleCode is the local API code for a file transfer stream whose lease handle this daemon does not
@@ -404,7 +404,7 @@ type TransportConsumer struct {
 }
 
 // OfflineOnly reports a daemon whose only health item is that the Paperboat server is down or in maintenance, or that this
-// computer's network is down: an update commits on it and the machine reconnects later (update matrix S11).
+// computer's network is down: an update commits on it and the machine reconnects later.
 func (s Snapshot) OfflineOnly() bool {
 	return len(s.Health) == 1 && oneOf(s.Health[0].Code, "control_plane_unavailable", maintenance.Code, "network_down")
 }
@@ -729,7 +729,7 @@ const (
 // so the host child's own answer arrives first; the admin operation that binds a recipe waits longer still.
 const recipeEnrollAnswerSlack = 30 * time.Second
 
-// RecipeEnrollRequest is POST /v1/local/recipe/enroll (contract A7 as amended for P8): paperboatd, as root, hands
+// RecipeEnrollRequest is POST /v1/local/recipe/enroll: paperboatd, as root, hands
 // the host child the recipe session it started from the token and root's recipe key, which the host child stores as
 // is. One JSON, recipeenv's: {session:{access_token, refresh_token, token_type, expires_in, cli_client_session_id,
 // scope}, recipe_key:{token_id, recipe_private_key, machine_private_key}}. It carries a session and private keys:

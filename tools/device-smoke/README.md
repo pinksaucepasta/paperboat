@@ -33,7 +33,7 @@ The settings live in the `smoke` object of `~/.config/paperboat-dev/targets.json
 | `SMOKE_OPERATOR_API`, `~/.config/paperboat-dev/operator-cred` (the API origin; mode 600: operator email, password, authenticator key; `forward_live.py` format) | the smoke team `paperboat-smoke-paid` keeps a running paid plan and the SAML add-on. They are comp grants that end (the plan after at most 366 days): when preflight says the plan is gone, run `python3 operator_fixture.py ensure` (idempotent; never touches a Stripe subscription) | `config-team-rule`, `team-business` |
 | the same operator credential | the personal workspace of the account the smoke machines are paired to has its public links open to anyone, once: `python3 operator_fixture.py public-links --account <account.id of pb auth status --json>`. It stays on the Free plan; without this a plain request to its links gets 401 | every check that fetches a tunnel by its public address |
 | `~/.f19-s3ak`, `~/.f19-s3sk` (mode 600) | the S3 keys of the audit-log stream store | `team-business` |
-| rsync on every Windows target (and `--peer` = the peer machine's **alias**: `pb scp`/`pb rsync` refuse a `machine_<id>` operand, a product bug recorded in the 2026-11-22 triage) | MSYS2 `rsync` on the machine `PATH` (`C:\msys64\usr\bin\pacman -S --noconfirm rsync`; `C:\msys64\usr\bin` on PATH) | `ssh-rsync` |
+| rsync on every Windows target (and `--peer` = the peer machine's **alias**: `pb scp`/`pb rsync` refuse a `machine_<id>` operand) | MSYS2 `rsync` on the machine `PATH` (`C:\msys64\usr\bin\pacman -S --noconfirm rsync`; `C:\msys64\usr\bin` on PATH) | `ssh-rsync` |
 
 `fixture_checks.py free-plan|config-team-rule|team-business|recording-key-rotation` (called by `smoke.sh`) gives each check its own throwaway
 machines in containers on `SMOKE_FIXTURE_HOST` (`fixture_machine.sh up HOST NAME BUILD STATE`: paired as the account of the
@@ -53,7 +53,7 @@ the owner's session) is on the controller: the container asks for it through fil
 (which cancels the subscription). Money safety: nothing is typed into a Stripe page unless it is a test-mode one (a `cs_test_` Checkout or a `test_`
 portal session AND the "Sandbox" badge, `stripe_pay.mjs`), and only the 4242 test card is used.
 
-| Check | CHECKLIST cells | What it does |
+| Check | Cells | What it does |
 |---|---|---|
 | `billing-console` | F13-04C, F13-06, F13-04B | live console: Free plan screen and allowance card, Checkout to Pro monthly, paid card, portal switch to yearly and back with seeded spend (bandwidth window, billing day, allowance and spent bytes unchanged) |
 | `bandwidth-throttle-send` | F13-03S, F13-06 | two containers, UDP blocked (relay only), fair-use amount used up: `pb send` finishes intact at 512 kbit/s and says why (the plan-limit cut was removed, 02e55fb13); the console card says "Slowed" |
@@ -90,8 +90,7 @@ with the credentials in `free-account/account.json` (Free account).
 
 ## Browser rows
 
-Real Chromium and WebKit, which meet the Free plan sign-in gate that curl and scripts never do (CHECKLIST F9-10,
-`browser_links.py`). One run serves all five rows: a throwaway Free account and a throwaway machine with the build under
+Real Chromium and WebKit, which meet the Free plan sign-in gate that curl and scripts never do (`browser_links.py`). One run serves all five rows: a throwaway Free account and a throwaway machine with the build under
 test (`SMOKE_FIXTURE_HOST`) make a public tunnel and a fresh temporary tunnel; the browsers run on that host in the Playwright
 image of the controller's `playwright-core` version (`PW_REAL_MODULE` or `SMOKE_PW_REAL_MODULE`; never on the
 controller). `SMOKE_EDGE_ADDRESSES` (every managed edge IPv4 address, space separated) is required: each link is
@@ -128,7 +127,7 @@ E2E gives every shard with these rows the `browser` lock. Every row keeps its st
 ## Console page rows (console_pages.py)
 
 `fixture_checks.py console-*` and `admin-panel` (also `smoke.sh` check ids) cover the signed-in console pages that the
-four rows above do not; `console_pages.py` lists each row with its CHECKLIST ids. Every row signs up its own throwaway
+four rows above do not; `console_pages.py` lists each row. Every row signs up its own throwaway
 account(s), pairs its own container machine(s) on `SMOKE_FIXTURE_HOST` (a Linux test host with the `test-systemd` image,
 `test-systemd.Dockerfile`; `SMOKE_FIXTURE_PB` is the build under test) and removes both again, on failure too. Only
 `console-public` (read only) and `console-terminal-fleet` use the smoke team owner's session.
@@ -151,10 +150,10 @@ of the smoke team owner). `console-announcements` and `admin-panel` use the oper
 (`~/.config/paperboat-dev/operator-cred`, `SMOKE_OPERATOR_CRED`); the admin panel origin is `SMOKE_ADMIN_ORIGIN`.
 Full redacted logs are in `results/fixture-checks/`.
 
-## Recipe rows (PLAN F26)
+## Recipe rows
 
 `recipe_checks.py` (smoke.sh `recipe-lifecycle`, `recipe-errors`, `recipe-vaults`, `recipe-api-tokens`, `recipe-lifetimes`,
-`recipe-install:{container,linux,macos,windows}`; CHECKLIST F26-01..04, F26-06..08, X-47). One run makes one throwaway console
+`recipe-install:{container,linux,macos,windows}`). One run makes one throwaway console
 account (so the smoke account's ENV password never leaves the controller, and deleting the account takes every recipe, vault,
 tag and machine with it) and a paired creator container on `SMOKE_FIXTURE_HOST` (`SMOKE_FIXTURE_PB`). Linux targets are
 containers there. The real-machine rows are NOT RUN unless the run names a throwaway machine **with no Paperboat on it**:
@@ -162,8 +161,7 @@ containers there. The real-machine rows are NOT RUN unless the run names a throw
 administrator, e.g. a Windows test machine). A machine that has Paperboat, a paired smoke machine or a personal PC is refused untouched;
 a used one is uninstalled at the end. The one-liner is the command `pb recipe create` prints (`curl -fsSL <installer> | sh`,
 `irm <installer> | iex`), with `PB_RECIPE` on stdin, pinned to `--expect-version` when that is a release. `recipe-lifetimes`
-takes about 10 minutes. Not automated: the console's offer to create a missing vault (its recipe editor was removed on
-2026-11-21; the CLI path is checked) and reading the server's stored vault bytes.
+takes about 10 minutes. Not automated: the console's offer to create a missing vault (it has no recipe editor; the CLI path is checked) and reading the server's stored vault bytes.
 
 `recipe-apply:{container,windows}` (F26-05) pairs a machine from one commented recipe file with every section and restarts its daemon; the
 config repository is a public HTTPS one (`SMOKE_RECIPE_CONFIG_URL`). A Windows target needs `python`. The script also takes
@@ -207,8 +205,7 @@ tools/win-remote-test.sh <windows-host> cli                 # whole module; also
 ```
 
 Never run `go test` in a plain SSH session: it is a network logon in session 0 (no console, some pipes and child
-processes refused, git cannot create folders), so a raw `go test ./...` of the cli failed 273 tests that pass for a user
-(2026-11-22). `win-remote-test.sh` syncs the committed HEAD, then runs `tools/win-test.sh` as a scheduled task of the
+processes refused, git cannot create folders), so a raw `go test ./...` of the cli failed 273 tests that pass for a user. `win-remote-test.sh` syncs the committed HEAD, then runs `tools/win-test.sh` as a scheduled task of the
 machine's own user (`/IT /RL HIGHEST`), which starts in the logged-on console session, the session GitHub's runner steps
 use. `win-test.sh` is also what test.yml's platform job runs, so a Windows test machine result and a CI result mean the same thing:
 every test binary runs through `cli/tools/win-test-exec` with an unelevated token and a private TEMP/APPDATA the token

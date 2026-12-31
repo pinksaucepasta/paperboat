@@ -42,6 +42,15 @@ Future<void> choose(WidgetTester tester, String name) async {
 }
 
 void main() {
+  testWidgets('an older server is said once at Home', (tester) async {
+    final core = coreIn(personal)..olderServer = 'Your server is older.';
+    final models = await pumpApp(tester, core);
+    await settle(tester);
+    expect(find.text('Your server is older.'), findsOneWidget);
+    expect(find.text(nas.alias), findsOneWidget);
+    expect(models.workspace.takeNotice(), isNull);
+  });
+
   testWidgets('a notice opens its terminal in the workspace it is in', (
     tester,
   ) async {

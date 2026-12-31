@@ -222,7 +222,7 @@ func tcpPair(t *testing.T) (*net.TCPConn, *net.TCPConn) {
 	return dialed.(*net.TCPConn), accepted.(*net.TCPConn)
 }
 
-// Audit T3: a public TCP stream stays open while data moves either way and is closed cleanly
+// A public TCP stream stays open while data moves either way and is closed cleanly
 // (EOF on both peers, never a reset) once both sides are silent for the idle timeout.
 func TestPublicTCPIdleTimeoutClosesQuietStreamsCleanly(t *testing.T) {
 	client, accepted := tcpPair(t)

@@ -85,12 +85,21 @@ func (s *Server) handleTerminalDataWithWriter(ctx context.Context, message []byt
 			var decision session.InputDecision
 			var inputErr error
 			if handler, ok := s.config.Handler.(TerminalInputHandler); ok {
-				decision, inputErr = handler.HandleTerminalInput(ctx, binding.authorization, binding.sessionID, binding.attachmentID, binding.generation, frame.Sequence, frame.Data)
+				decision, inputErr = handler.HandleTerminalInput(ctx, binding.authorization, binding.sessionID, binding.attachmentID, binding.attachment, binding.generation, frame.Sequence, frame.Data)
 			} else if handler, ok := s.config.Handler.(legacyTerminalInputHandler); ok {
 				inputErr = handler.HandleTerminalInput(ctx, binding.authorization, binding.sessionID, binding.attachmentID, binding.generation, frame.Data)
 				decision = session.InputDecision{Status: session.InputAccepted, InputSequence: frame.Sequence, BytesWritten: len(frame.Data)}
 			} else {
 				return ErrCapabilityUnavailable
+			}
+			// Input of a link that lost its attachment was not decided: any answer would make the client drop it from
+			// what its next link sends.
+			switch {
+			case errors.Is(inputErr, session.ErrAttachmentReplaced):
+				state.remove(streamID) // the stream reports the handover; later input here is ignored
+				return nil
+			case errors.Is(inputErr, session.ErrAttachmentUnknown), errors.Is(inputErr, session.ErrAttachmentEvicted):
+				return inputErr
 			}
 			if inputErr != nil {
 				if decision.Status == "" || decision.Status != session.InputUncertain {
@@ -414,6 +423,15 @@ func (s *terminalConnectionState) bind(authorization Authorization, frame protoc
 	return 0, errors.New("terminal stream id space exhausted")
 }
 
+// hold names the attach whose stream this is, before the client learns the stream's ID.
+func (s *terminalConnectionState) hold(streamID uint32, lease uint64) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	if binding := s.streams[streamID]; binding != nil {
+		binding.attachment = lease
+	}
+}
+
 func (s *terminalConnectionState) Close() error {
 	s.expireOnce.Do(func() { close(s.expired) })
 	return nil
@@ -465,7 +483,7 @@ func (s *Server) interruptTerminalInput(ctx context.Context, message []byte, sta
 	}
 	frame, err := protocol.DecodeTerminalInput(message)
 	// Only a control byte can be the tty's interrupt key (VINTR); probing every typed key cost an owner call and an
-	// ioctl on the read loop and slowed fast typing to ~80 keys/s (N11).
+	// ioctl on the read loop and slows fast typing.
 	if err != nil || len(frame.Data) != 1 || frame.Data[0] >= 0x20 && frame.Data[0] != 0x7f {
 		return
 	}
@@ -479,5 +497,5 @@ func (s *Server) interruptTerminalInput(ctx context.Context, message []byte, sta
 	if binding.kind != "" && binding.kind != "terminal" || frame.Sequence <= written || validateTerminalBinding(binding) != nil {
 		return
 	}
-	handler.InterruptTerminalInput(ctx, binding.authorization, binding.sessionID, binding.attachmentID, binding.generation, frame.Sequence, frame.Data[0])
+	handler.InterruptTerminalInput(ctx, binding.authorization, binding.sessionID, binding.attachmentID, binding.attachment, binding.generation, frame.Sequence, frame.Data[0])
 }

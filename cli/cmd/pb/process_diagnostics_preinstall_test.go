@@ -37,7 +37,7 @@ func TestPbCreatesNothingInTheStateDirectoryBeforeInstall(t *testing.T) {
 		t.Fatalf("state directory before install holds %v (%v), want nothing", entries, err)
 	}
 	if statedir.Privileged() {
-		return // the installed side below is the login user's; root keeps no cache (B8)
+		return // the installed side below is the login user's; root keeps no cache
 	}
 	if err := os.MkdirAll(statedir.RootDir(), 0o700); err != nil {
 		t.Fatal(err)

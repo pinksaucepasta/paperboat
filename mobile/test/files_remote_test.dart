@@ -16,6 +16,7 @@ import 'settings_test.dart' show openSettings, reveal;
 
 final request = FileRequest(
   id: 'r1',
+  senderName: 'Ana',
   sourceName: 'laptop',
   destinationId: 'm1',
   destinationName: 'nas',
@@ -32,6 +33,7 @@ final files = [
     name: 'backup.tar',
     size: 2048,
     receivedAt: DateTime.now().subtract(const Duration(hours: 2)),
+    from: 'Ana on laptop',
   ),
   const RemoteFile(id: 'f2', name: 'notes.txt', size: 12),
 ];
@@ -60,6 +62,7 @@ void main() {
     await pumpApp(tester, core);
     await openFiles(tester);
     expect(find.text('Waiting for you'), findsOneWidget);
+    expect(find.textContaining('From Ana on laptop to nas'), findsOneWidget);
     expect(find.text('invoice.pdf and 1 more'), findsOneWidget);
 
     await tester.tap(find.text('Approve'));
@@ -253,6 +256,7 @@ void main() {
     expect(core.calls, contains('machines.inbox m1 '));
     expect(find.text('backup.tar'), findsOneWidget);
     expect(find.text('notes.txt'), findsOneWidget);
+    expect(find.textContaining('From Ana on laptop'), findsOneWidget);
 
     await tester.enterText(find.byType(SearchBar), 'backup');
     await tester.pump(const Duration(milliseconds: 400));

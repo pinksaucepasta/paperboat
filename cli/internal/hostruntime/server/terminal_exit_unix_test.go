@@ -84,7 +84,7 @@ func TestAnExitedTerminalTakesSizesAndTellsEveryWindowItEnded(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if _, err := dispatcher.HandleTerminalInput(ctx, phone.auth, created.ID, "att_phone", snapshot.Generation, 1, []byte("exit\n")); err != nil {
+	if _, err := dispatcher.HandleTerminalInput(ctx, phone.auth, created.ID, "att_phone", 0, snapshot.Generation, 1, []byte("exit\n")); err != nil {
 		t.Fatal(err)
 	}
 	for snapshot.State != session.Exited {

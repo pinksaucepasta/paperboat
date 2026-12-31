@@ -35,7 +35,7 @@ const readers = [
     "The machine that sends and the one that receives, also when a file waits for a machine that is offline. An Inbox file you open in the web console goes from the machine to your browser, encrypted.",
   ],
   ["Private access to ports", "Yes", "The two machines, including the trusted HTTPS names."],
-  ["ENV values", "Yes", "The machine you set them on and the machines you send them to."],
+  ["ENV values", "Yes", "The machine you set them on, and your machines or your team's that may have them."],
   [
     "Recordings",
     "Yes",
@@ -356,6 +356,10 @@ const faq = [
             it on. Opened keys are kept in the system's credential store. Where there is none, as on a headless server,
             they stay in memory and are never written to disk. The console keeps them sealed in your browser until you
             lock it or sign out.
+          </p>
+          <p>
+            A machine you add later gets its keys by itself, from a browser or a machine where you have ENV unlocked. If
+            your team approves new machines, a member's machine gets the team's keys only once it is approved.
           </p>
           <p>
             A new key stops a removed machine or person from reading anything new. It cannot make them forget values

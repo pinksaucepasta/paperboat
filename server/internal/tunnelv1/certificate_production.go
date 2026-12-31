@@ -78,7 +78,7 @@ type CertificateRuntime struct {
 
 // NewCertificateRuntime constructs the complete durable certificate path:
 // SQL certificate state and issuance locks, authenticated distribution hub,
-// fenced edge identity lookup, coordinator, operation completer, and worker.
+// fenced edge identity lookup, coordinator and worker.
 // The caller must provide all provider boundaries explicitly.
 func NewCertificateRuntime(config CertificateRuntimeConfig) (*CertificateRuntime, error) {
 	if config.Database == nil || config.Issuer == nil || config.CAA == nil || config.Keys == nil || config.MasterKeyReference == "" || config.OwnerID == "" || len(config.DistributionCredential) == 0 {
@@ -91,10 +91,6 @@ func NewCertificateRuntime(config CertificateRuntimeConfig) (*CertificateRuntime
 	locks, err := tunnelcert.NewSQLIssuanceLock(config.Database)
 	if err != nil {
 		return nil, fmt.Errorf("%w: issuance lock: %w", ErrCertificateRuntimeUnavailable, err)
-	}
-	operations, err := tunnelcert.NewSQLOperationCompleter(config.Database)
-	if err != nil {
-		return nil, fmt.Errorf("%w: operation completer: %w", ErrCertificateRuntimeUnavailable, err)
 	}
 	identity := config.DistributionIdentity
 	if identity == nil {
@@ -147,7 +143,6 @@ func NewCertificateRuntime(config CertificateRuntimeConfig) (*CertificateRuntime
 		Issuer:                 config.Issuer,
 		CAA:                    config.CAA,
 		Distributor:            distributor,
-		Operations:             operations,
 		WorkspaceCertificates:  config.WorkspaceCertificates,
 		AdmitExactLeaf:         locks.AdmitExactLeaf,
 		MasterKeyReference:     config.MasterKeyReference,

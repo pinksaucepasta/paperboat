@@ -19,8 +19,7 @@ import (
 	"github.com/pinksaucepasta/paperboat/cli/internal/localapi"
 )
 
-// sealVaultForTest inlines the deleted env.SealPasswordVault: parse the payload keys, build the protection for
-// this head, and seal.
+// sealVaultForTest parses the payload keys, builds the protection for this head, and seals.
 func sealVaultForTest(t *testing.T, head env.VaultHead, previous env.DocumentID, password, payload []byte) ([]byte, env.VaultHead) {
 	t.Helper()
 	keys, err := env.ParseVaultKeys(payload)

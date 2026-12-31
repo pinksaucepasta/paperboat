@@ -80,6 +80,12 @@ export const settingsIndex: SettingEntry[] = [
     team: true,
   },
   { title: "Test access", page: "Access", href: "/access?tab=test", words: "policy try explain who can" },
+  {
+    title: "AI agents",
+    page: "Access",
+    href: "/access?tab=agents",
+    words: "mcp claude codex cursor chatgpt connect agent",
+  },
   { title: "Policy history", page: "Access", href: "/access?tab=history", words: "versions restore" },
 
   {

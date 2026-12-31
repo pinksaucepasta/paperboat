@@ -321,7 +321,7 @@ func TestKeepAwakeOpDrivesTheApplier(t *testing.T) {
 // account and the control URL from its own environment.
 func TestReadOrCreateInstall(t *testing.T) {
 	if os.Geteuid() != 0 {
-		t.Setenv(usermode.Env, "1") // declared first: statedir resolves user mode only once it is set (P1)
+		t.Setenv(usermode.Env, "1") // declared first: statedir resolves user mode only once it is set
 	}
 	t.Setenv(localtestroot.EnvName, t.TempDir())
 	environ := func(values map[string]string) func(string) string {

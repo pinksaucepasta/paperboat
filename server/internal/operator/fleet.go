@@ -13,10 +13,10 @@ import (
 	"github.com/pinksaucepasta/paperboat/server/internal/releases"
 )
 
-// The Releases page: which pb version every machine runs and how far each release rollout got. Everything but the rollout chart is read live from user_machines (reporter_version, written by every
-// heartbeat), its update observation and release_target_hashes; the chart reads fleet_version_daily, one row per
-// day, platform and version (SnapshotFleet). Prior art: teleport lib/web/managed_updates.go (agent version counts per
-// rollout) and tailscale tailcfg Hostinfo.IPNVersion (the client reports its own version).
+// The Releases page: which pb version every machine runs and how far each release rollout got. Everything but the
+// rollout chart is read live from user_machines (reporter_version, written by every heartbeat), its update
+// observation and release_target_hashes; the chart reads fleet_version_daily, one row per day, platform and version
+// (SnapshotFleet).
 
 // fleetMachines is the machine set the page counts: enrolled, not removed. version is what the machine reports; a
 // machine that never reported one falls back to its update agent's, then to "unknown". $1 is the offline cutoff in

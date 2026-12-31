@@ -145,7 +145,7 @@ func (s *Schedule) Plan(ctx context.Context, leaf *x509.Certificate, now time.Ti
 }
 
 // AuthorizeOrder starts an order. One that replaces a certificate says so (ARI "replaces"), which exempts it from the
-// CA's rate limits; a CA that refuses the replacement gets a plain order, like certmagic (acmeissuer.go doIssue).
+// CA's rate limits; a CA that refuses the replacement gets a plain order.
 func AuthorizeOrder(ctx context.Context, client *acme.Client, ids []acme.AuthzID, replaces *x509.Certificate, profile string) (*acme.Order, error) {
 	if replaces != nil {
 		if order, err := replacementOrder(ctx, client, ids, replaces, profile); err == nil {

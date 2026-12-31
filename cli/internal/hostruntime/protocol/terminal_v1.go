@@ -351,7 +351,8 @@ func EncodeOutput(gate *CompressionGate, streamID uint32, channel byte, startSeq
 	return EncodeTerminalOutputGated(TerminalOutputFrame{Channel: channel, StreamID: streamID, StartSequence: startSequence, Data: data}, nil, gate)
 }
 
-// EncodeTerminalOutputGated is EncodeTerminalOutputAdaptive with the stream's CompressionGate (nil tries every chunk).
+// EncodeTerminalOutputGated encodes a frame, compressing only when the stream's CompressionGate allows (nil tries
+// every chunk).
 func EncodeTerminalOutputGated(frame TerminalOutputFrame, dst []byte, gate *CompressionGate) ([]byte, error) {
 	started := time.Now()
 	frame.Encoding = TerminalOutputRaw
