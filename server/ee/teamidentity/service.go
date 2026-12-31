@@ -98,6 +98,8 @@ type Status struct {
 	CanManage    bool      `json:"can_manage"`
 	// CanMapAdmins: the account may give the Admin role through a group, and change who fills such a group.
 	CanMapAdmins bool `json:"can_map_admins"`
+	// SetupLink is the link that somebody at the company sets this up with, nil without one that works.
+	SetupLink *SetupLink `json:"setup_link"`
 }
 
 type SSO struct {
@@ -166,6 +168,9 @@ type teamRow struct {
 // authorizeTx returns the team and whether account may manage it (security.manage); auditors
 // may read the status. It holds the team lock for the rest of the transaction.
 func authorizeTx(ctx context.Context, tx *db.Tx, account, team string, manage bool) (teamRow, bool, error) {
+	if setup := setupOf(ctx); setup != nil {
+		return authorizeSetupTx(ctx, tx, setup, account, team)
+	}
 	t, canManage, err := teamRowTx(ctx, tx, account, team)
 	if err != nil {
 		return t, false, err
@@ -237,8 +242,14 @@ func (s *Service) status(ctx context.Context, team string, read func(context.Con
 		if err = s.readSCIMTx(ctx, tx, team, &out.Directory); err != nil {
 			return err
 		}
+		if out.SetupLink, err = readSetupLinkTx(ctx, tx, team); err != nil {
+			return err
+		}
 		return s.readCompanyTx(ctx, tx, team, &out)
 	})
+	if setupOf(ctx) != nil {
+		out = setupStatus(out)
+	}
 	return out, err
 }
 
@@ -301,6 +312,11 @@ func (s *Service) PortalLink(ctx context.Context, account, team, intent string) 
 		if live != nil {
 			return ErrOIDCActive
 		}
+		if setupOf(ctx) != nil { // WorkOS's page can also remove what works
+			if err := onlyMissingTx(ctx, tx, team, signInUsedSQL); err != nil {
+				return err
+			}
+		}
 		return tx.QueryRow(ctx, `SELECT coalesce(display_name,team_id) FROM teams WHERE team_id=$1`, team).Scan(&name)
 	})
 	if err != nil {
@@ -345,7 +361,11 @@ func (s *Service) PortalLink(ctx context.Context, account, team, intent string) 
 			return "", err
 		}
 	}
-	link, err := s.workos.PortalLink(ctx, t.organization, intent, s.returnURL+"?team="+url.QueryEscape(team)+"&tab=security")
+	back := s.returnURL + "?team=" + url.QueryEscape(team) + "&tab=security"
+	if setupOf(ctx) != nil {
+		back = strings.TrimRight(s.company.ConsoleOrigin, "/") + "/setup"
+	}
+	link, err := s.workos.PortalLink(ctx, t.organization, intent, back)
 	if err != nil {
 		return "", err
 	}

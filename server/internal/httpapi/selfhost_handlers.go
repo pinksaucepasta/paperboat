@@ -55,6 +55,9 @@ func selfhostError(w http.ResponseWriter, r *http.Request, e error) {
 		writeLiveEdgeChange(w, r, live)
 		return
 	}
+	if writeConfirmEmailFirst(w, r, e) {
+		return
+	}
 	var join *selfhost.JoinError
 	if errors.As(e, &join) {
 		writeError(w, r, joinStatus(join.Code), join.Code, join.Message, e)

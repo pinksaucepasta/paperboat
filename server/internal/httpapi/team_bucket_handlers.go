@@ -114,6 +114,7 @@ func writeBucketResult(w http.ResponseWriter, r *http.Request, out any, err erro
 	switch {
 	case err == nil:
 		writeJSON(w, http.StatusOK, SuccessResponse{Data: out})
+	case writeConfirmEmailFirst(w, r, err):
 	case errors.As(err, &probe):
 		writeError(w, r, http.StatusUnprocessableEntity, "bucket_check_failed", "The bucket was not saved: "+probe.Error()+".")
 	case errors.Is(err, secrets.ErrAddressChanged):

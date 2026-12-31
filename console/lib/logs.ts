@@ -156,6 +156,7 @@ export function actorName(event: ActivityEvent, meId?: string, memberNames?: Rea
   if (actor.kind === "machine") return actor.display_name || "A machine"
   const person = actor.id === meId ? "You" : (memberNames?.get(actor.id) ?? actor.display_name ?? actor.email)
   if (actor.kind === "api_token") return person ? `${person} (API token)` : "API token"
+  if (actor.kind === "setup_link") return person ? `Setup link made by ${person}` : "Setup link"
   if (actor.kind === "recipe") return person ? `${person} (recipe)` : "Recipe"
   if (actor.kind === "agent") return person ? `${person} (AI agent)` : "AI agent"
   return person ?? "Unknown user"

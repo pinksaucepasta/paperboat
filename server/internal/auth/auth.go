@@ -37,6 +37,8 @@ const (
 	SessionCookieName       = "__Host-pb-session"
 	CSRFCookieName          = "__Host-pb-csrf"
 	OAuthStateCookieName    = "__Host-pb-oauth-state"
+	SetupCookieName         = "__Host-pb-team-setup"
+	DevSetupCookieName      = "pb-dev-team-setup"
 	DevSessionCookieName    = "pb-dev-session"
 	DevCSRFCookieName       = "pb-dev-csrf"
 	DevOAuthStateCookieName = "pb-dev-oauth-state"
@@ -511,6 +513,32 @@ func (s *Service) ClearSessionCookies(w http.ResponseWriter) {
 
 func (s *Service) ClearOAuthStateCookie(w http.ResponseWriter) {
 	clearCookie(w, s.oauthStateCookieName(), true, s.cookieSecure)
+}
+
+// SetSetupCookie keeps the browser that a team's setup link was opened in (ee/teamidentity). It ends with the browser, and on
+// the server earlier. It is no sign-in: nothing but the link's own routes reads it.
+func (s *Service) SetSetupCookie(w http.ResponseWriter, value string) {
+	http.SetCookie(w, &http.Cookie{Name: s.setupCookieName(), Value: value, Path: "/", HttpOnly: true, Secure: s.cookieSecure, SameSite: http.SameSiteLaxMode})
+}
+
+func (s *Service) ClearSetupCookie(w http.ResponseWriter) {
+	clearCookie(w, s.setupCookieName(), true, s.cookieSecure)
+}
+
+// SetupCookie is that cookie's value, or empty.
+func (s *Service) SetupCookie(r *http.Request) string {
+	cookie, err := singleCookie(r, s.setupCookieName())
+	if err != nil {
+		return ""
+	}
+	return cookie.Value
+}
+
+func (s *Service) setupCookieName() string {
+	if s.cookieSecure {
+		return SetupCookieName
+	}
+	return DevSetupCookieName
 }
 
 func clearCookie(w http.ResponseWriter, name string, httpOnly bool, secure bool) {

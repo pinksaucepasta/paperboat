@@ -1654,6 +1654,7 @@ function answer(path, url, scenario, wrote, workspace = "personal", teamEmpty = 
         organization: true,
         can_manage: true,
         can_map_admins: true,
+        setup_link: null,
         paid: true,
         saml_addon: true,
         sso: {

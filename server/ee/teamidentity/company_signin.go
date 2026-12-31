@@ -11,6 +11,7 @@ import (
 
 	"github.com/jackc/pgx/v5"
 
+	"github.com/pinksaucepasta/paperboat/server/internal/audit"
 	"github.com/pinksaucepasta/paperboat/server/internal/auth"
 	"github.com/pinksaucepasta/paperboat/server/internal/db"
 	"github.com/pinksaucepasta/paperboat/server/internal/oidclogin"
@@ -239,7 +240,7 @@ type SignedIn struct {
 }
 
 // FinishCompanySignIn takes the provider's answer. user is who is signed in in this browser, or empty: a trip that began with
-// an account ends with that account only.
+// an account ends with that account only. A test that a setup link began (ctx, Setup.Context) ends with that link.
 func (s *Service) FinishCompanySignIn(ctx context.Context, team, code, state, browser, user string) (SignedIn, error) {
 	var email string
 	var counts bool
@@ -259,8 +260,12 @@ func (s *Service) finishCompanySignIn(ctx context.Context, team, code, state, br
 	if err != nil {
 		return SignedIn{}, err
 	}
-	if trip.UserID != "" && trip.UserID != user {
+	if trip.UserID == "" || trip.UserID == user {
+		ctx = audit.WithSetupLink(context.WithValue(ctx, setupKey{}, (*Setup)(nil)), "") // the person's own trip
+	} else if setup := setupOf(ctx); setup == nil || trip.Purpose != purposeTest || setup.Team != team || setup.Maker != trip.UserID {
 		return SignedIn{}, oidclogin.ErrExpired
+	} else {
+		ctx = setup.Context(ctx)
 	}
 	*counts = trip.Purpose != purposeTest
 	var p *OIDCProvider
@@ -462,6 +467,9 @@ func (in *companySignIn) promoteTx(ctx context.Context, tx *db.Tx) error {
 	if waiting == nil {
 		return in.countTestTx(ctx, tx)
 	}
+	if err = onlyMissingTx(ctx, tx, in.team, signInUsedSQL); err != nil {
+		return err
+	}
 	if err = mayReplaceTx(ctx, tx, t, in.team, waiting.Issuer, waiting.ClientID); err != nil {
 		return err
 	}
@@ -474,7 +482,7 @@ func (in *companySignIn) promoteTx(ctx context.Context, tx *db.Tx) error {
 			return err
 		}
 	}
-	if _, err = tx.Exec(ctx, `UPDATE team_oidc_providers SET live=true WHERE team_id=$1`, in.team); err != nil {
+	if _, err = tx.Exec(ctx, `UPDATE team_oidc_providers SET live=true,setup_link=NULL WHERE team_id=$1`, in.team); err != nil {
 		return err
 	}
 	if err = teams.AuditDirectoryChangeTx(ctx, tx, in.user, in.team, "sso.provider_live", map[string]any{"provider": waiting.Kind, "issuer": waiting.Issuer}); err != nil {
@@ -498,6 +506,9 @@ func (in *companySignIn) promoteTx(ctx context.Context, tx *db.Tx) error {
 // countTestTx lets the admin's test count as their own sign-in where their account has the work address, so that Require SSO
 // does not lock them out. Any other account is only connected by the person's own choice.
 func (in *companySignIn) countTestTx(ctx context.Context, tx *db.Tx) error {
+	if setupOf(ctx) != nil {
+		return nil // somebody else tested, whatever address their provider says
+	}
 	var own bool
 	if err := tx.QueryRow(ctx, `SELECT email_verified AND lower(primary_email)=$2 FROM users WHERE id=$1`, in.user, in.person.Email).Scan(&own); err != nil || !own {
 		return err
@@ -648,7 +659,7 @@ func (in *companySignIn) enterTx(ctx context.Context, tx *db.Tx, account string)
 		}
 		if !joined {
 			r := joinRequest{team: in.team, account: account}
-			if _, err = tx.Exec(ctx, `INSERT INTO team_jit_requests(team_id,account_id) VALUES($1,$2) ON CONFLICT DO NOTHING`, in.team, account); err != nil {
+			if _, err = tx.Exec(ctx, `INSERT INTO team_jit_requests(team_id,account_id) VALUES($1,$2) ON CONFLICT(team_id,account_id) DO UPDATE SET signed_in_at=now()`, in.team, account); err != nil {
 				return nil, err
 			}
 			return &r, tx.QueryRow(ctx, `SELECT owner_account FROM teams WHERE team_id=$1`, in.team).Scan(&r.owner)

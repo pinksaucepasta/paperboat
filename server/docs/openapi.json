@@ -78,6 +78,12 @@
         "type": "http",
         "scheme": "bearer",
         "description": "Dedicated status-page node inventory credential; not a user, staff, cookie, or CSRF credential."
+      },
+      "setupLink": {
+        "type": "apiKey",
+        "in": "cookie",
+        "name": "__Host-pb-team-setup",
+        "description": "The browser a team's setup link was opened in."
       }
     },
     "schemas": {
@@ -12496,6 +12502,7 @@
                 "enum": [
                   "user",
                   "api_token",
+                  "setup_link",
                   "recipe",
                   "agent",
                   "directory",
@@ -16550,6 +16557,7 @@
                 "enum": [
                   "user",
                   "api_token",
+                  "setup_link",
                   "recipe",
                   "agent",
                   "directory",
@@ -17415,7 +17423,8 @@
           "can_manage",
           "can_map_admins",
           "paid",
-          "saml_addon"
+          "saml_addon",
+          "setup_link"
         ],
         "properties": {
           "organization": {
@@ -17728,6 +17737,35 @@
           },
           "saml_addon": {
             "type": "boolean"
+          },
+          "setup_link": {
+            "description": "The link that somebody at the company sets this up with, null without one that works.",
+            "type": [
+              "object",
+              "null"
+            ],
+            "additionalProperties": false,
+            "required": [
+              "made_by",
+              "expires_at",
+              "opened_at"
+            ],
+            "properties": {
+              "made_by": {
+                "type": "string"
+              },
+              "expires_at": {
+                "type": "string",
+                "format": "date-time"
+              },
+              "opened_at": {
+                "type": [
+                  "string",
+                  "null"
+                ],
+                "format": "date-time"
+              }
+            }
           }
         }
       },
@@ -64199,6 +64237,172 @@
         }
       }
     },
+    "/v1/teams/{team_id}/identity/setup-link": {
+      "post": {
+        "operationId": "team_identity_setup_link",
+        "summary": "Make a setup link",
+        "description": "For somebody at the company who has no account. It replaces the one before, works for 7 days and is in this answer only; email, when not empty, gets it too. 409 setup_link_soon within a minute of the last one, sso_needs_plan.",
+        "security": [
+          {
+            "cookieSession": [],
+            "csrfHeader": []
+          },
+          {
+            "bearerAccess": []
+          }
+        ],
+        "x-required-bearer-scopes": [
+          "machines:connect"
+        ],
+        "parameters": [
+          {
+            "name": "team_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Result.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "required": [
+                    "data"
+                  ],
+                  "properties": {
+                    "data": {
+                      "type": "object",
+                      "additionalProperties": false,
+                      "required": [
+                        "url",
+                        "status"
+                      ],
+                      "properties": {
+                        "url": {
+                          "type": "string",
+                          "format": "uri"
+                        },
+                        "status": {
+                          "$ref": "#/components/schemas/TeamIdentityStatus"
+                        }
+                      }
+                    }
+                  }
+                }
+              }
+            }
+          },
+          "400": {
+            "$ref": "#/components/responses/Error"
+          },
+          "401": {
+            "$ref": "#/components/responses/Error"
+          },
+          "403": {
+            "$ref": "#/components/responses/Error"
+          },
+          "404": {
+            "$ref": "#/components/responses/Error"
+          },
+          "409": {
+            "$ref": "#/components/responses/Error"
+          },
+          "503": {
+            "$ref": "#/components/responses/Error"
+          }
+        },
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "additionalProperties": false,
+                "required": [
+                  "email"
+                ],
+                "properties": {
+                  "email": {
+                    "type": "string",
+                    "maxLength": 254
+                  }
+                }
+              }
+            }
+          }
+        }
+      },
+      "delete": {
+        "operationId": "team_identity_setup_link_cancel",
+        "summary": "Cancel the setup link",
+        "description": "It ends at once, in every browser it is open in.",
+        "security": [
+          {
+            "cookieSession": [],
+            "csrfHeader": []
+          },
+          {
+            "bearerAccess": []
+          }
+        ],
+        "x-required-bearer-scopes": [
+          "machines:connect"
+        ],
+        "parameters": [
+          {
+            "name": "team_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Result.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "required": [
+                    "data"
+                  ],
+                  "properties": {
+                    "data": {
+                      "$ref": "#/components/schemas/TeamIdentityStatus"
+                    }
+                  }
+                }
+              }
+            }
+          },
+          "400": {
+            "$ref": "#/components/responses/Error"
+          },
+          "401": {
+            "$ref": "#/components/responses/Error"
+          },
+          "403": {
+            "$ref": "#/components/responses/Error"
+          },
+          "404": {
+            "$ref": "#/components/responses/Error"
+          },
+          "409": {
+            "$ref": "#/components/responses/Error"
+          },
+          "503": {
+            "$ref": "#/components/responses/Error"
+          }
+        }
+      }
+    },
     "/v1/teams/{team_id}/identity/portal": {
       "post": {
         "operationId": "team_identity_portal",
@@ -77910,7 +78114,7 @@
       "put": {
         "operationId": "put_v1_me_bucket",
         "summary": "Set your own bucket",
-        "description": "Checked with a probe object first, as a team's.",
+        "description": "Checked with a probe object first, as a team's. 403 confirm_email_first: a company's sign-in made this account and its person has not signed in to it on the usual page yet; details.email is the address and details.console_url the sign-in.",
         "security": [
           {
             "cookieSession": [],
@@ -78573,7 +78777,7 @@
       "post": {
         "operationId": "post_v1_selfhost_servers_serverid_share_code",
         "summary": "Make a code that adds your server to another workspace",
-        "description": "One use, 15 minutes.",
+        "description": "One use, 15 minutes. 403 confirm_email_first: a company's sign-in made this account and its person has not signed in to it on the usual page yet; details.email is the address and details.console_url the sign-in.",
         "security": [
           {
             "cookieSession": [],
@@ -78772,7 +78976,7 @@
       "post": {
         "operationId": "post_v1_selfhost_shared_servers",
         "summary": "Add a server with a code",
-        "description": "The workspace has the server from now on, like everyone else who has it, under a name of its own, in a region of its own and under a node ID of its own there. Error codes: share_code_invalid, already_shared, region_not_found, server_exists, invalid_request.",
+        "description": "The workspace has the server from now on, like everyone else who has it, under a name of its own, in a region of its own and under a node ID of its own there. Error codes: share_code_invalid, already_shared, region_not_found, server_exists, invalid_request. 403 confirm_email_first: a company's sign-in made this account and its person has not signed in to it on the usual page yet; details.email is the address and details.console_url the sign-in.",
         "security": [
           {
             "cookieSession": [],
@@ -81946,7 +82150,7 @@
             "$ref": "#/components/responses/Error"
           }
         },
-        "description": "The command installs pbh and adds the server to the region. It carries a token for one server that is good for one hour; only its hash is stored, so the command cannot be read again.",
+        "description": "The command installs pbh and adds the server to the region. It carries a token for one server that is good for one hour; only its hash is stored, so the command cannot be read again. 403 confirm_email_first: a company's sign-in made this account and its person has not signed in to it on the usual page yet; details.email is the address and details.console_url the sign-in.",
         "requestBody": {
           "required": true,
           "content": {
@@ -85101,6 +85305,837 @@
             "$ref": "#/components/responses/Error"
           }
         }
+      }
+    },
+    "/v1/setup-link": {
+      "get": {
+        "operationId": "setup_link",
+        "summary": "The team of an open setup link",
+        "description": "With the cookie that opening the link gave. 410 setup_link_ended once the link is over.",
+        "security": [
+          {
+            "setupLink": []
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Result.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "required": [
+                    "data"
+                  ],
+                  "properties": {
+                    "data": {
+                      "type": "object",
+                      "additionalProperties": false,
+                      "required": [
+                        "team",
+                        "team_id",
+                        "expires_at"
+                      ],
+                      "properties": {
+                        "team": {
+                          "type": "string"
+                        },
+                        "team_id": {
+                          "type": "string"
+                        },
+                        "expires_at": {
+                          "type": "string",
+                          "format": "date-time"
+                        }
+                      }
+                    }
+                  }
+                }
+              }
+            }
+          },
+          "400": {
+            "$ref": "#/components/responses/Error"
+          },
+          "403": {
+            "$ref": "#/components/responses/Error"
+          },
+          "409": {
+            "$ref": "#/components/responses/Error"
+          },
+          "410": {
+            "$ref": "#/components/responses/Error"
+          },
+          "429": {
+            "$ref": "#/components/responses/Error"
+          },
+          "503": {
+            "$ref": "#/components/responses/Error"
+          }
+        }
+      },
+      "post": {
+        "operationId": "setup_link_open",
+        "summary": "Open a setup link",
+        "description": "Trades the link's token for a cookie that opens the setup-link routes only. From the console's origin. 410 setup_link_ended.",
+        "security": [],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "additionalProperties": false,
+                "required": [
+                  "token"
+                ],
+                "properties": {
+                  "token": {
+                    "type": "string",
+                    "maxLength": 128
+                  }
+                }
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "Result.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "required": [
+                    "data"
+                  ],
+                  "properties": {
+                    "data": {
+                      "type": "object",
+                      "additionalProperties": false,
+                      "required": [
+                        "team",
+                        "team_id",
+                        "expires_at"
+                      ],
+                      "properties": {
+                        "team": {
+                          "type": "string"
+                        },
+                        "team_id": {
+                          "type": "string"
+                        },
+                        "expires_at": {
+                          "type": "string",
+                          "format": "date-time"
+                        }
+                      }
+                    }
+                  }
+                }
+              }
+            }
+          },
+          "400": {
+            "$ref": "#/components/responses/Error"
+          },
+          "403": {
+            "$ref": "#/components/responses/Error"
+          },
+          "409": {
+            "$ref": "#/components/responses/Error"
+          },
+          "410": {
+            "$ref": "#/components/responses/Error"
+          },
+          "429": {
+            "$ref": "#/components/responses/Error"
+          },
+          "503": {
+            "$ref": "#/components/responses/Error"
+          }
+        }
+      }
+    },
+    "/v1/setup-link/finish": {
+      "post": {
+        "operationId": "setup_link_finish",
+        "summary": "Finish the setup",
+        "description": "Ends the link and tells the team's owner and admins. 409 setup_not_done while nothing is connected, 410 setup_link_ended.",
+        "security": [
+          {
+            "setupLink": []
+          }
+        ],
+        "responses": {
+          "204": {
+            "description": "The link is over."
+          },
+          "400": {
+            "$ref": "#/components/responses/Error"
+          },
+          "403": {
+            "$ref": "#/components/responses/Error"
+          },
+          "409": {
+            "$ref": "#/components/responses/Error"
+          },
+          "410": {
+            "$ref": "#/components/responses/Error"
+          },
+          "429": {
+            "$ref": "#/components/responses/Error"
+          },
+          "503": {
+            "$ref": "#/components/responses/Error"
+          }
+        },
+        "parameters": [
+          {
+            "name": "team",
+            "in": "query",
+            "required": true,
+            "schema": {
+              "type": "string"
+            },
+            "description": "The team the page shows. 409 setup_link_other_team when this browser opened another team's link since."
+          }
+        ]
+      }
+    },
+    "/v1/setup-link/identity": {
+      "get": {
+        "operationId": "setup_link_identity",
+        "summary": "Company settings of a setup link",
+        "description": "Without people, rules and roles. 410 setup_link_ended once the link is over.",
+        "security": [
+          {
+            "setupLink": []
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Result.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "required": [
+                    "data"
+                  ],
+                  "properties": {
+                    "data": {
+                      "$ref": "#/components/schemas/TeamIdentityStatus"
+                    }
+                  }
+                }
+              }
+            }
+          },
+          "400": {
+            "$ref": "#/components/responses/Error"
+          },
+          "403": {
+            "$ref": "#/components/responses/Error"
+          },
+          "409": {
+            "$ref": "#/components/responses/Error"
+          },
+          "410": {
+            "$ref": "#/components/responses/Error"
+          },
+          "429": {
+            "$ref": "#/components/responses/Error"
+          },
+          "503": {
+            "$ref": "#/components/responses/Error"
+          }
+        },
+        "parameters": [
+          {
+            "name": "team",
+            "in": "query",
+            "required": true,
+            "schema": {
+              "type": "string"
+            },
+            "description": "The team the page shows. 409 setup_link_other_team when this browser opened another team's link since."
+          }
+        ]
+      }
+    },
+    "/v1/setup-link/identity/portal": {
+      "post": {
+        "operationId": "setup_link_portal",
+        "summary": "Open the SAML setup",
+        "description": "409 setup_link_owner_only while SAML is connected. 410 setup_link_ended once the link is over.",
+        "security": [
+          {
+            "setupLink": []
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Result.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "required": [
+                    "data"
+                  ],
+                  "properties": {
+                    "data": {
+                      "type": "object",
+                      "required": [
+                        "url"
+                      ],
+                      "properties": {
+                        "url": {
+                          "type": "string",
+                          "format": "uri"
+                        }
+                      }
+                    }
+                  }
+                }
+              }
+            }
+          },
+          "400": {
+            "$ref": "#/components/responses/Error"
+          },
+          "403": {
+            "$ref": "#/components/responses/Error"
+          },
+          "409": {
+            "$ref": "#/components/responses/Error"
+          },
+          "410": {
+            "$ref": "#/components/responses/Error"
+          },
+          "429": {
+            "$ref": "#/components/responses/Error"
+          },
+          "503": {
+            "$ref": "#/components/responses/Error"
+          }
+        },
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "additionalProperties": false,
+                "required": [
+                  "intent"
+                ],
+                "properties": {
+                  "intent": {
+                    "type": "string",
+                    "enum": [
+                      "domain_verification",
+                      "sso"
+                    ]
+                  }
+                }
+              }
+            }
+          }
+        },
+        "parameters": [
+          {
+            "name": "team",
+            "in": "query",
+            "required": true,
+            "schema": {
+              "type": "string"
+            },
+            "description": "The team the page shows. 409 setup_link_other_team when this browser opened another team's link since."
+          }
+        ]
+      }
+    },
+    "/v1/setup-link/identity/oidc": {
+      "put": {
+        "operationId": "setup_link_oidc",
+        "summary": "Save the provider",
+        "description": "Nothing changes for members before a test sign-in. 410 setup_link_ended once the link is over. 409 setup_link_owner_only for what the team already uses.",
+        "security": [
+          {
+            "setupLink": []
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Result.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "required": [
+                    "data"
+                  ],
+                  "properties": {
+                    "data": {
+                      "$ref": "#/components/schemas/TeamIdentityStatus"
+                    }
+                  }
+                }
+              }
+            }
+          },
+          "400": {
+            "$ref": "#/components/responses/Error"
+          },
+          "403": {
+            "$ref": "#/components/responses/Error"
+          },
+          "409": {
+            "$ref": "#/components/responses/Error"
+          },
+          "410": {
+            "$ref": "#/components/responses/Error"
+          },
+          "429": {
+            "$ref": "#/components/responses/Error"
+          },
+          "503": {
+            "$ref": "#/components/responses/Error"
+          }
+        },
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "additionalProperties": false,
+                "required": [
+                  "kind",
+                  "client_id"
+                ],
+                "properties": {
+                  "kind": {
+                    "type": "string",
+                    "enum": [
+                      "okta",
+                      "microsoft",
+                      "google",
+                      "other"
+                    ]
+                  },
+                  "address": {
+                    "type": "string",
+                    "maxLength": 512
+                  },
+                  "client_id": {
+                    "type": "string",
+                    "maxLength": 256
+                  },
+                  "client_secret": {
+                    "type": "string",
+                    "maxLength": 4096,
+                    "writeOnly": true
+                  }
+                }
+              }
+            }
+          }
+        },
+        "parameters": [
+          {
+            "name": "team",
+            "in": "query",
+            "required": true,
+            "schema": {
+              "type": "string"
+            },
+            "description": "The team the page shows. 409 setup_link_other_team when this browser opened another team's link since."
+          }
+        ]
+      }
+    },
+    "/v1/setup-link/identity/oidc/test": {
+      "post": {
+        "operationId": "setup_link_oidc_test",
+        "summary": "Start a test sign-in",
+        "description": "It counts as a sign-in of nobody. 410 setup_link_ended once the link is over.",
+        "security": [
+          {
+            "setupLink": []
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Result.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "required": [
+                    "data"
+                  ],
+                  "properties": {
+                    "data": {
+                      "type": "object",
+                      "additionalProperties": false,
+                      "required": [
+                        "url"
+                      ],
+                      "properties": {
+                        "url": {
+                          "type": "string",
+                          "format": "uri"
+                        }
+                      }
+                    }
+                  }
+                }
+              }
+            }
+          },
+          "400": {
+            "$ref": "#/components/responses/Error"
+          },
+          "403": {
+            "$ref": "#/components/responses/Error"
+          },
+          "409": {
+            "$ref": "#/components/responses/Error"
+          },
+          "410": {
+            "$ref": "#/components/responses/Error"
+          },
+          "429": {
+            "$ref": "#/components/responses/Error"
+          },
+          "503": {
+            "$ref": "#/components/responses/Error"
+          }
+        },
+        "parameters": [
+          {
+            "name": "team",
+            "in": "query",
+            "required": true,
+            "schema": {
+              "type": "string"
+            },
+            "description": "The team the page shows. 409 setup_link_other_team when this browser opened another team's link since."
+          }
+        ]
+      }
+    },
+    "/v1/setup-link/identity/domains": {
+      "post": {
+        "operationId": "setup_link_domain_add",
+        "summary": "Add a company domain",
+        "description": "The answer names the TXT record that proves it. 410 setup_link_ended once the link is over. 409 setup_link_owner_only for what the team already uses.",
+        "security": [
+          {
+            "setupLink": []
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Result.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "required": [
+                    "data"
+                  ],
+                  "properties": {
+                    "data": {
+                      "$ref": "#/components/schemas/TeamIdentityStatus"
+                    }
+                  }
+                }
+              }
+            }
+          },
+          "400": {
+            "$ref": "#/components/responses/Error"
+          },
+          "403": {
+            "$ref": "#/components/responses/Error"
+          },
+          "409": {
+            "$ref": "#/components/responses/Error"
+          },
+          "410": {
+            "$ref": "#/components/responses/Error"
+          },
+          "429": {
+            "$ref": "#/components/responses/Error"
+          },
+          "503": {
+            "$ref": "#/components/responses/Error"
+          }
+        },
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "additionalProperties": false,
+                "required": [
+                  "domain"
+                ],
+                "properties": {
+                  "domain": {
+                    "type": "string",
+                    "maxLength": 253
+                  }
+                }
+              }
+            }
+          }
+        },
+        "parameters": [
+          {
+            "name": "team",
+            "in": "query",
+            "required": true,
+            "schema": {
+              "type": "string"
+            },
+            "description": "The team the page shows. 409 setup_link_other_team when this browser opened another team's link since."
+          }
+        ]
+      }
+    },
+    "/v1/setup-link/identity/domains/{domain}/verify": {
+      "post": {
+        "operationId": "setup_link_domain_verify",
+        "summary": "Check a company domain",
+        "description": "Looks for the TXT record. 410 setup_link_ended once the link is over. 409 setup_link_owner_only for what the team already uses.",
+        "security": [
+          {
+            "setupLink": []
+          }
+        ],
+        "parameters": [
+          {
+            "name": "domain",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "team",
+            "in": "query",
+            "required": true,
+            "schema": {
+              "type": "string"
+            },
+            "description": "The team the page shows. 409 setup_link_other_team when this browser opened another team's link since."
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Result.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "required": [
+                    "data"
+                  ],
+                  "properties": {
+                    "data": {
+                      "$ref": "#/components/schemas/TeamIdentityStatus"
+                    }
+                  }
+                }
+              }
+            }
+          },
+          "400": {
+            "$ref": "#/components/responses/Error"
+          },
+          "403": {
+            "$ref": "#/components/responses/Error"
+          },
+          "409": {
+            "$ref": "#/components/responses/Error"
+          },
+          "410": {
+            "$ref": "#/components/responses/Error"
+          },
+          "429": {
+            "$ref": "#/components/responses/Error"
+          },
+          "503": {
+            "$ref": "#/components/responses/Error"
+          }
+        }
+      }
+    },
+    "/v1/setup-link/identity/google": {
+      "put": {
+        "operationId": "setup_link_google",
+        "summary": "Save a Google key",
+        "description": "Turns on reading people and groups from Google. 410 setup_link_ended once the link is over. 409 setup_link_owner_only for what the team already uses.",
+        "security": [
+          {
+            "setupLink": []
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Result.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "required": [
+                    "data"
+                  ],
+                  "properties": {
+                    "data": {
+                      "$ref": "#/components/schemas/TeamIdentityStatus"
+                    }
+                  }
+                }
+              }
+            }
+          },
+          "400": {
+            "$ref": "#/components/responses/Error"
+          },
+          "403": {
+            "$ref": "#/components/responses/Error"
+          },
+          "409": {
+            "$ref": "#/components/responses/Error"
+          },
+          "410": {
+            "$ref": "#/components/responses/Error"
+          },
+          "429": {
+            "$ref": "#/components/responses/Error"
+          },
+          "503": {
+            "$ref": "#/components/responses/Error"
+          }
+        },
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "additionalProperties": false,
+                "required": [
+                  "key"
+                ],
+                "properties": {
+                  "key": {
+                    "type": "string",
+                    "maxLength": 16384,
+                    "description": "The whole key file."
+                  }
+                }
+              }
+            }
+          }
+        },
+        "parameters": [
+          {
+            "name": "team",
+            "in": "query",
+            "required": true,
+            "schema": {
+              "type": "string"
+            },
+            "description": "The team the page shows. 409 setup_link_other_team when this browser opened another team's link since."
+          }
+        ]
+      }
+    },
+    "/v1/setup-link/identity/scim/tokens": {
+      "post": {
+        "operationId": "setup_link_scim_token",
+        "summary": "Make a SCIM token",
+        "description": "The token is in this answer only. 410 setup_link_ended once the link is over. 409 setup_link_owner_only for what the team already uses.",
+        "security": [
+          {
+            "setupLink": []
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Result.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "required": [
+                    "data"
+                  ],
+                  "properties": {
+                    "data": {
+                      "type": "object",
+                      "required": [
+                        "token",
+                        "base_url",
+                        "status"
+                      ],
+                      "properties": {
+                        "token": {
+                          "type": "string"
+                        },
+                        "base_url": {
+                          "type": "string",
+                          "description": "The address of the SCIM server for the provider's settings."
+                        },
+                        "status": {
+                          "$ref": "#/components/schemas/TeamIdentityStatus"
+                        }
+                      }
+                    }
+                  }
+                }
+              }
+            }
+          },
+          "400": {
+            "$ref": "#/components/responses/Error"
+          },
+          "403": {
+            "$ref": "#/components/responses/Error"
+          },
+          "409": {
+            "$ref": "#/components/responses/Error"
+          },
+          "410": {
+            "$ref": "#/components/responses/Error"
+          },
+          "429": {
+            "$ref": "#/components/responses/Error"
+          },
+          "503": {
+            "$ref": "#/components/responses/Error"
+          }
+        },
+        "parameters": [
+          {
+            "name": "team",
+            "in": "query",
+            "required": true,
+            "schema": {
+              "type": "string"
+            },
+            "description": "The team the page shows. 409 setup_link_other_team when this browser opened another team's link since."
+          }
+        ]
       }
     }
   }
