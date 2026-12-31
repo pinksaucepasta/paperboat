@@ -146,12 +146,20 @@ func accessOffSQL(team, account, email string) string {
  UNION ALL SELECT lower(primary_email) FROM paperboat.users WHERE id=` + account + ` UNION ALL SELECT lower(email) FROM paperboat.team_company_identities WHERE team_id=` + team + ` AND account_id=` + account + `)),false)`
 }
 
+// notWantedSQL: "Only people in mapped groups" is on for the directory of team t, and by it the person is in none.
+func notWantedSQL(account, email string) string {
+	return `(t.directory_mapped_only AND EXISTS(SELECT 1 FROM paperboat.team_scim s WHERE s.team_id=t.team_id) AND NOT EXISTS(SELECT 1 FROM paperboat.team_scim_users s
+ JOIN paperboat.team_scim_members g ON g.team_id=s.team_id AND g.user_id=s.id JOIN paperboat.team_directory_group_roles r ON r.team_id=g.team_id AND r.group_id=g.group_id
+ WHERE s.team_id=t.team_id AND s.active AND s.email<>'' AND s.email IN (SELECT lower(` + email + `)
+ UNION ALL SELECT lower(primary_email) FROM paperboat.users WHERE id=` + account + ` UNION ALL SELECT lower(email) FROM paperboat.team_company_identities WHERE team_id=t.team_id AND account_id=` + account + `)))`
+}
+
 // joinsAsTx says how somebody who signed in at the company joins: with the role of their groups, or as anybody from there (""),
 // or that they may not.
 func joinsAsTx(ctx context.Context, tx *db.Tx, team, account string) (string, error) {
 	var role string
 	var everybody, off bool
-	if err := tx.QueryRow(ctx, `SELECT coalesce(CASE WHEN `+groupsMappedSQL+` THEN (SELECT `+roleOfGroupsSQL("i.team_id", "i.groups")+` FROM team_company_identities i WHERE i.team_id=t.team_id AND i.account_id=$2) END,''),t.sso_jit,
+	if err := tx.QueryRow(ctx, `SELECT coalesce(CASE WHEN `+groupsMappedSQL+` THEN (SELECT `+roleOfGroupsSQL("i.team_id", "i.groups")+` FROM team_company_identities i WHERE i.team_id=t.team_id AND i.account_id=$2) END,''),t.sso_jit AND NOT `+notWantedSQL("$2", "''")+`,
 	 `+accessOffSQL("t.team_id", "$2", "''")+` FROM teams t WHERE t.team_id=$1`, team, account).Scan(&role, &everybody, &off); err != nil {
 		return "", err
 	}

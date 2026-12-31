@@ -117,6 +117,28 @@ func TestPostgresGroupsAtSignIn(t *testing.T) {
 	c.in("guest", []string{"IT"})
 	c.in("guest", nil)
 	c.has(guest, "member")
+	// Also one a group had put in, who left by themselves and was invited by hand later.
+	people := teams.NewService(c.db)
+	dan := c.in("dan", []string{"IT"})
+	current, err := people.Get(c.ctx, dan, c.team)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err = people.Mutate(c.ctx, dan, c.team, teams.MutationRequest{OperationID: "op_dan_" + c.x, ExpectedGeneration: current.Generation, Action: "leave"}); err != nil {
+		t.Fatal(err)
+	}
+	c.exec(`UPDATE paperboat.users SET made_by_company=NULL,email_verified=true WHERE id=$1`, dan)
+	c.invite("dan" + c.x + "@" + c.domain)
+	for _, groups := range [][]string{nil, {"IT"}, nil} {
+		c.person("subject-dan", "dan"+c.x+"@"+c.domain)
+		if groups != nil {
+			c.issuer.Claims["groups"] = groups
+		}
+		if _, err = c.signIn(dan); err != nil {
+			t.Fatalf("dan, invited again, in %v: %v", groups, err)
+		}
+		c.has(dan, "member")
+	}
 	// So does the owner.
 	c.person("owner", "owner@"+c.domain)
 	c.issuer.Claims["groups"] = []string{"Engineering"}

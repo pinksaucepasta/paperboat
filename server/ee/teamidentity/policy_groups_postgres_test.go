@@ -166,8 +166,9 @@ func TestPostgresPolicyNamesGroupsOfTheDirectory(t *testing.T) {
 	p.may("the denied group is gone", bob, "exec", true)
 	f.sync()
 	p.may("synced again", bob, "files", false)
-	if bell, mail := told(f.count, f.owner, "A group in your access policy is gone"); bell != 1 || mail != 1 {
-		t.Fatalf("%d in the bell, %d mails", bell, mail)
+	bell, _ := told(f.count, f.owner, "A group in your access policy is gone")
+	if mails := f.count(`SELECT count(*) FROM paperboat.transactional_mail_outbox WHERE mail_id LIKE 'policy-group:'||$1||':%'`, f.team); bell != 1 || mails != 1 {
+		t.Fatalf("%d in the bell, %d mails", bell, mails)
 	}
 	p.refusedFor("saved with a group that is gone", strings.Replace(p.view().Policy, "builders build", "builders", 1), "unknown_group")
 	f.want(204, "DELETE", "/Groups/"+builders, "")

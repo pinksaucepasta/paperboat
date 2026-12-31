@@ -285,12 +285,16 @@ func (s *Service) applyGoogle(ctx context.Context, team string, saved, began tim
 		if err != nil {
 			return err
 		}
-		rows, err := tx.Query(ctx, `SELECT email FROM team_scim_users WHERE team_id=$1 AND active AND email<>'' AND id NOT IN (SELECT id FROM unnest($2::text[],$3::boolean[]) r(id,active) WHERE active)`, team, users, active)
+		rows, err := tx.Query(ctx, `SELECT id,email FROM team_scim_users WHERE team_id=$1 AND active AND email<>'' AND id NOT IN (SELECT id FROM unnest($2::text[],$3::boolean[]) r(id,active) WHERE active)`, team, users, active)
 		if err != nil {
 			return err
 		}
-		off, err := pgx.CollectRows(rows, pgx.RowTo[string])
-		if err != nil {
+		var offID, offEmail string
+		var off, offEmails []string
+		if _, err = pgx.ForEachRow(rows, []any{&offID, &offEmail}, func() error {
+			off, offEmails = append(off, offID), append(offEmails, offEmail)
+			return nil
+		}); err != nil {
 			return err
 		}
 		// An address can move from one group to another between two reads, so names go before they come.
@@ -313,6 +317,10 @@ func (s *Service) applyGoogle(ctx context.Context, team string, saved, began tim
 				return err
 			}
 		}
+		// Members in no mapped group are not linked; who is gone at Google leaves all the same, and counts below.
+		if err = teams.LinkTurnedOffTx(ctx, tx, team, off, offEmails); err != nil {
+			return err
+		}
 		var linked int
 		if err = tx.QueryRow(ctx, scimWantedSQL+` SELECT count(*),count(*) FILTER (WHERE NOT EXISTS(SELECT 1 FROM wanted w WHERE w.id=m.directory_user_id))
 		 FROM team_members m JOIN teams t USING(team_id) WHERE m.team_id=$1 AND m.active AND m.directory_user_id IS NOT NULL AND m.account_id<>t.owner_account`, team).Scan(&linked, &leaving); err != nil {
@@ -324,7 +332,7 @@ func (s *Service) applyGoogle(ctx context.Context, team string, saved, began tim
 		if _, err = tx.Exec(ctx, `UPDATE team_google_directory SET read_at=$2,read_error=NULL,held=0,confirmed=false WHERE team_id=$1`, team, began); err != nil {
 			return err
 		}
-		if err = teams.EndInvitationsTx(ctx, tx, team, off, reasonDeactivated); err != nil {
+		if err = teams.EndInvitationsTx(ctx, tx, team, offEmails, reasonDeactivated); err != nil {
 			return err
 		}
 		if err = changedSCIMTx(ctx, tx, team); err != nil {

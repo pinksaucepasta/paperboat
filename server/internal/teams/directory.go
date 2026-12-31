@@ -91,6 +91,11 @@ func ProvisionMemberTx(ctx context.Context, tx *db.Tx, team, account, role, dire
 	if *current == role {
 		return true, nil
 	}
+	if !Allowed(role, PermissionMembersManage) {
+		if err = endInvitationsOfTx(ctx, tx, team, account); err != nil {
+			return false, err
+		}
+	}
 	return true, directoryAudit(ctx, tx, actor, team, "directory.member_role_changed", map[string]any{"target_account": account, "role": role})
 }
 
@@ -108,6 +113,12 @@ func DeprovisionMemberTx(ctx context.Context, tx *db.Tx, team, account, reason s
 		return err
 	}
 	return directoryAudit(ctx, tx, "", team, "directory.member_removed", map[string]any{"target_account": account, "reason": reason})
+}
+
+// endInvitationsOfTx cancels what account invited people with, who may invite nobody any more.
+func endInvitationsOfTx(ctx context.Context, tx *db.Tx, team, account string) error {
+	_, err := tx.Exec(ctx, `UPDATE team_invitations SET cancelled_at=now() WHERE team_id=$1 AND created_by=$2 AND accepted_at IS NULL AND cancelled_at IS NULL`, team, account)
+	return err
 }
 
 // ReasonNoGroup is why somebody left whom a group had put into the team.
@@ -150,6 +161,39 @@ func EndInvitationsTx(ctx context.Context, tx *db.Tx, team string, emails []stri
 		return err
 	}
 	return advance(ctx, tx, team)
+}
+
+// LinkTurnedOffTx gives members whom the directory never listed as one of the team the entry (ids) that it turned off or no longer
+// has, by its address (emails), so that they leave like everybody else it took out. The owner stays.
+func LinkTurnedOffTx(ctx context.Context, tx *db.Tx, team string, ids, emails []string) error {
+	_, err := tx.Exec(ctx, `WITH off AS (SELECT DISTINCT ON (o.email) o.id,o.email FROM unnest($2::text[],$3::text[]) o(id,email) WHERE o.email<>''
+  AND NOT EXISTS(SELECT 1 FROM team_scim_users s WHERE s.team_id=$1 AND s.active AND s.email=o.email) AND NOT EXISTS(SELECT 1 FROM team_members l WHERE l.team_id=$1 AND l.active AND l.directory_user_id=o.id) ORDER BY o.email,o.id),
+ found AS (SELECT DISTINCT ON (off.id) off.id,m.account_id FROM off JOIN team_members m ON m.team_id=$1 AND m.active AND m.directory_user_id IS NULL JOIN users u ON u.id=m.account_id JOIN teams t ON t.team_id=$1 AND t.owner_account<>m.account_id
+  WHERE u.primary_email=off.email AND `+AddressCountsSQL("$1")+` OR EXISTS(SELECT 1 FROM team_company_identities i WHERE i.team_id=$1 AND i.account_id=m.account_id AND lower(i.email)=off.email) ORDER BY off.id,m.account_id)
+ UPDATE team_members m SET directory_user_id=f.id FROM (SELECT DISTINCT ON (account_id) id,account_id FROM found ORDER BY account_id,id) f WHERE m.team_id=$1 AND m.account_id=f.account_id`, team, ids, emails)
+	return err
+}
+
+// followTransferTx takes the former owner out, in the directory's next sync, whom the company had turned off while they were the
+// owner and stayed for that.
+func followTransferTx(ctx context.Context, tx *db.Tx, team, former string) error {
+	rows, err := tx.Query(ctx, `SELECT id,email FROM team_scim_users WHERE team_id=$1 AND NOT active AND email IN (SELECT primary_email FROM users WHERE id=$2 UNION SELECT lower(email) FROM team_company_identities WHERE team_id=$1 AND account_id=$2)`, team, former)
+	if err != nil {
+		return err
+	}
+	var ids, emails []string
+	var id, email string
+	if _, err = pgx.ForEachRow(rows, []any{&id, &email}, func() error {
+		ids, emails = append(ids, id), append(emails, email)
+		return nil
+	}); err != nil {
+		return err
+	}
+	if err = LinkTurnedOffTx(ctx, tx, team, ids, emails); err != nil {
+		return err
+	}
+	_, err = tx.Exec(ctx, `UPDATE team_scim SET revision=revision+1 WHERE team_id=$1`, team)
+	return err
 }
 
 // UnlinkDirectoryTx makes every directory-managed member an ordinary member again (the directory
@@ -215,7 +259,7 @@ func AcceptDirectoryInvitationsTx(ctx context.Context, tx *db.Tx, account, email
 	if err := Lock(ctx, tx); err != nil {
 		return err
 	}
-	rows, err := tx.Query(ctx, `SELECT invitation_id,team_id,role,directory_user_id FROM team_invitations WHERE recipient_email=lower($1) AND directory_user_id IS NOT NULL AND accepted_at IS NULL AND cancelled_at IS NULL
+	rows, err := tx.Query(ctx, `SELECT invitation_id,team_id,role,directory_user_id FROM team_invitations WHERE recipient_email=lower($1) AND directory_user_id IS NOT NULL AND accepted_at IS NULL AND cancelled_at IS NULL AND expires_at>now()
  AND EXISTS(SELECT 1 FROM team_sso_domains d WHERE d.team_id=team_invitations.team_id AND d.domain=split_part(lower($1),'@',2))
  AND EXISTS(SELECT 1 FROM users u WHERE u.id=$2 AND `+AddressCountsSQL("team_invitations.team_id")+`) FOR UPDATE`, email, account)
 	if err != nil {
