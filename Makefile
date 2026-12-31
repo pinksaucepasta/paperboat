@@ -1,4 +1,4 @@
-.PHONY: build test smoke gate hooks dev dev-code dev-reset
+.PHONY: build test smoke gate hooks dev start dev-code dev-reset
 
 # Linux host binaries in ignored .build/. Cross-platform device builds: see AGENTS.md.
 build:
@@ -20,11 +20,15 @@ DEV = mkdir -p .dev/bin && cd server && CGO_ENABLED=0 go build -trimpath -buildv
 dev:
 	@$(DEV) up
 
+# The same without development mode: console and admin panel are built, nothing is watched. Again: rebuilds what changed and restarts.
+start:
+	@$(DEV) start
+
 # The admin's authenticator code now.
 dev-code:
 	@$(DEV) code
 
-# Delete the development data and start over with the next make dev.
+# Delete the development data and start over with the next make dev or make start.
 dev-reset:
 	@$(DEV) reset
 

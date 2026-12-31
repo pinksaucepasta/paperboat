@@ -15,9 +15,9 @@
 *.tsbuildinfo
 coverage.*
 
-# make dev: data, accounts, certificates and programs
+# make dev and make start: data, accounts, certificates and programs
 /.dev/
-/.dev-check.log
+/.dev-check.log*
 
 # Dependencies and framework output
 **/node_modules/
