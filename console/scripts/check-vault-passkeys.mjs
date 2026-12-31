@@ -261,6 +261,10 @@ await section("the whole way", async () => {
 
   const { context, page, cdp, id } = await open(server)
   await visit(page, "/environment")
+  await field(page).fill("wrong")
+  await button(page, "Unlock").click()
+  pass("a wrong password on the card is said", await shown(page.getByText("That password isn’t right.")))
+  pass("without a reference", (await page.locator("[data-error-reference]").count()) === 0)
   await unlock(page)
   await bell(page, true).waitFor()
   pass("the bell offers a passkey once the vault is open", await offeredInBell(page))
@@ -353,6 +357,21 @@ await section("the whole way", async () => {
   await visit(page, "/environment/settings")
   await button(page, "Actions for Security key").waitFor()
   await page.getByRole("heading", { name: "Passkeys" }).scrollIntoViewIfNeeded()
+  await button(page, "Turn off").waitFor()
+  await page.setViewportSize(narrow)
+  const lines = await Promise.all(
+    [page.getByText("Last used"), page.getByText("Never used")].map(async (line) => (await line.boundingBox()).height),
+  )
+  pass(
+    "on a phone each passkey's description is one line, without the date",
+    lines.every((height) => height < 30) &&
+      !(await page
+        .getByText(/^Added/)
+        .first()
+        .isVisible()),
+    lines.join(" "),
+  )
+  await page.setViewportSize(wide)
   await picture(page, "list")
   await lock(page, "/environment/settings")
   await button(page, "Actions for Security key").waitFor()

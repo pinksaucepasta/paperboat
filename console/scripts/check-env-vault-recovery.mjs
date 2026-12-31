@@ -58,7 +58,11 @@ async function confirmSaved(label) {
   await page.getByRole("checkbox").check()
   await button(label).click()
 }
-const refused = () => page.getByText("That password or recovery code isn’t right.").first().waitFor(long)
+const refused = () =>
+  page
+    .getByText(/^That (password|recovery code) isn’t right\.$/)
+    .first()
+    .waitFor(long)
 const unlocked = () => button("Add variable").waitFor(long)
 const lockedCard = () => page.getByLabel("Environment password").filter({ visible: true }).waitFor(long)
 /** Opens one of the page's tabs without a page load. */

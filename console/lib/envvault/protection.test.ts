@@ -10,7 +10,7 @@ import {
   replaceRecoveryCode,
   setUpVault,
 } from "@/lib/envvault/protection"
-import { passkeyName, type VaultPasskey } from "@/lib/envvault/passkeys"
+import { checkPassword, passkeyName, type VaultPasskey } from "@/lib/envvault/passkeys"
 import { fixture, loadVaultWasm, WasmWorker } from "@/lib/envvault/testkit"
 import { unlockVault, type Vault } from "@/lib/envvault/vault"
 
@@ -122,6 +122,17 @@ test("neither a password nor a recovery code is ever sent to the server", async 
   ]) {
     expect(requests).not.toContain(secret)
   }
+})
+
+test("a wrong password or recovery code is a refusal, which shows no reference", async () => {
+  const wrongPassword = { status: 422, message: "That password isn’t right." }
+  await expect(unlockVault("wrong")).rejects.toMatchObject(wrongPassword)
+  await expect(checkPassword("wrong")).rejects.toMatchObject(wrongPassword)
+  await checkPassword(fixture.password)
+  await expect(unlockVault("wrong", "recovery")).rejects.toMatchObject({
+    status: 422,
+    message: "That recovery code isn’t right.",
+  })
 })
 
 test("a wrong recovery code opens nothing", async () => {

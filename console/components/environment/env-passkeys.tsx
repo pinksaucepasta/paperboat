@@ -70,7 +70,9 @@ function PasskeyRow({ passkey, locked }: { passkey: VaultPasskey; locked: boolea
       label={passkey.name}
       description={
         <>
-          Added <Time iso={passkey.created_at} day /> ·{" "}
+          <span className="max-md:hidden">
+            Added <Time iso={passkey.created_at} day /> ·{" "}
+          </span>
           {passkey.last_used_at ? (
             <>
               Last used <Time iso={passkey.last_used_at} relative />
