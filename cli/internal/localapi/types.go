@@ -431,11 +431,13 @@ type Snapshot struct {
 	Account *AccountStatus `json:"account,omitempty"`
 }
 
-// AccountStatus is the account's address, its console and every workspace it belongs to.
+// AccountStatus is the account's name and address, its console and every workspace it belongs to.
 type AccountStatus struct {
-	Email      string            `json:"email,omitempty"`
-	ConsoleURL string            `json:"console_url,omitempty"`
-	Workspaces []WorkspaceStatus `json:"workspaces"`
+	// Email is absent while the account hides it, or before that is known.
+	Email       string            `json:"email,omitempty"`
+	DisplayName string            `json:"display_name,omitempty"`
+	ConsoleURL  string            `json:"console_url,omitempty"`
+	Workspaces  []WorkspaceStatus `json:"workspaces"`
 	// ExitNodes are the machines this account may use as exit node now, in any workspace.
 	ExitNodes []ExitNode `json:"exit_nodes,omitempty"`
 }
@@ -471,7 +473,7 @@ type WorkspaceStatus struct {
 const maxWorkspaces = 64
 
 func (a AccountStatus) validate() bool {
-	if a.Email != "" && !safeText(a.Email) || a.ConsoleURL != "" && !validConsoleURL(a.ConsoleURL) || len(a.Workspaces) > maxWorkspaces || len(a.ExitNodes) > maxMachines {
+	if a.Email != "" && !safeText(a.Email) || a.DisplayName != "" && !safeText(a.DisplayName) || a.ConsoleURL != "" && !validConsoleURL(a.ConsoleURL) || len(a.Workspaces) > maxWorkspaces || len(a.ExitNodes) > maxMachines {
 		return false
 	}
 	for _, node := range a.ExitNodes {
@@ -495,9 +497,12 @@ func (a AccountStatus) validate() bool {
 // Sanitized is a copy the snapshot accepts: at most maxWorkspaces workspaces and none of the entries validate refuses
 // (a name the menu cannot show is left out), so menu-only data never makes the whole snapshot invalid.
 func (a AccountStatus) Sanitized() AccountStatus {
-	out := AccountStatus{Email: a.Email, ConsoleURL: a.ConsoleURL, Workspaces: []WorkspaceStatus{}}
+	out := AccountStatus{Email: a.Email, DisplayName: a.DisplayName, ConsoleURL: a.ConsoleURL, Workspaces: []WorkspaceStatus{}}
 	if out.Email != "" && !safeText(out.Email) {
 		out.Email = ""
+	}
+	if out.DisplayName != "" && !safeText(out.DisplayName) {
+		out.DisplayName = ""
 	}
 	if out.ConsoleURL != "" && !validConsoleURL(out.ConsoleURL) {
 		out.ConsoleURL = ""

@@ -268,7 +268,7 @@ func (f *trayFeed) showAccount() {
 		var current *localapi.WorkspaceStatus
 		s.Account, s.Workspace = "", nil
 		if f.account != nil {
-			s.Account = f.account.Email
+			s.Account = firstNonEmpty(f.account.Email, f.account.DisplayName)
 			for i, workspace := range f.account.Workspaces {
 				s.Workspace = append(s.Workspace, tray.Workspace{ID: workspace.ID, Name: workspace.Name, Kind: workspace.Kind, Active: workspace.ID == f.workspace, NeedsSignIn: workspace.NeedsSignIn, SignedInUntil: workspace.SignedInUntil})
 				if workspace.ID == f.workspace {

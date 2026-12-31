@@ -458,7 +458,8 @@ func runLocalDaemonService(ctx context.Context, command *cobra.Command, hooks lo
 		teamShared := &teamSharedMachines{}
 		// The menu bar app shows the account from this daemon's snapshot: the workspaces and machines of the team
 		// lookup below, the signed-in profile, the cached console address and each workspace's waiting Team Inbox
-		// requests (the only added reads, when one changed, and only on a computer with the app).
+		// requests and the account's "Hide my email" (the only added reads, with a full refresh or an Inbox change, and
+		// only on a computer with the app).
 		source.Account = func(ctx context.Context, readInbox bool) (*localapi.AccountStatus, error) {
 			if !menuBarAppInstalled() {
 				return nil, nil
@@ -479,11 +480,7 @@ func runLocalDaemonService(ctx context.Context, command *cobra.Command, hooks lo
 			if coordinatorConfig.ConsoleURL != nil {
 				console = strings.TrimRight(coordinatorConfig.ConsoleURL(ctx), "/")
 			}
-			email := profile.Account.Email
-			if email == "" {
-				email = profile.Account.DisplayName
-			}
-			account, err := teamShared.account(ctx, email, console, profile.Account.ID, readInbox, scoped)
+			account, err := teamShared.account(ctx, profile.Account, console, readInbox, scoped)
 			if account != nil { // this computer is no exit node of its own
 				account.ExitNodes = slices.DeleteFunc(exitNodes(), func(node localapi.ExitNode) bool { return node.ID == source.SourceMachineID })
 			}

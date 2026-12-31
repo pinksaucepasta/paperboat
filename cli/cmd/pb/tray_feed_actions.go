@@ -273,7 +273,7 @@ func (f *trayFeed) switchWorkspace(ctx context.Context, target string) error {
 	f.mu.Lock()
 	f.stopTeam = stop
 	if f.account != nil {
-		account = f.account.Email
+		account = firstNonEmpty(f.account.Email, f.account.DisplayName)
 		for _, workspace := range f.account.Workspaces {
 			if workspace.ID == target {
 				name = workspace.Name
@@ -425,7 +425,6 @@ func (f *trayFeed) signIn(ctx context.Context) error {
 			ApprovalURL string `json:"approval_url"`
 			SignedIn    bool   `json:"signed_in"`
 			Account     struct {
-				Email       string `json:"email"`
 				DisplayName string `json:"display_name"`
 			} `json:"account"`
 		}
@@ -439,7 +438,11 @@ func (f *trayFeed) signIn(ctx context.Context) error {
 			}
 		}
 		if line.SignedIn {
-			account = firstNonEmpty(line.Account.Email, line.Account.DisplayName)
+			// Whether a new sign-in hides its email is not known yet, so the address is not said.
+			account = line.Account.DisplayName
+			if account == "" || strings.Contains(account, "@") {
+				account = "Account"
+			}
 		}
 	}
 	if err := command.Wait(); err != nil {

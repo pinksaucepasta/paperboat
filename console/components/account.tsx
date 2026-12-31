@@ -76,7 +76,7 @@ export function Account() {
         <SettingRow
           label="Hide my email"
           htmlFor="hide-email"
-          description="Blurs your email in every browser and in the phone app, for screen sharing and screenshots."
+          description="Hides your email in browsers, the phone app and the menu bar, for screen sharing."
         >
           <Switch
             id="hide-email"

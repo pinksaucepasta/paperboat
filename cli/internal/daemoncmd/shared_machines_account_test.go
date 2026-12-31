@@ -7,6 +7,7 @@ import (
 	"net/http"
 	"net/http/httptest"
 	"sync"
+	"sync/atomic"
 	"testing"
 
 	"github.com/pinksaucepasta/paperboat/cli/internal/api"
@@ -29,6 +30,8 @@ func accountServer(t *testing.T) (*httptest.Server, func() int) {
 		w.Header().Set("Content-Type", "application/json")
 		workspace := r.URL.Query().Get("workspace")
 		switch r.URL.Path {
+		case "/v1/me":
+			_, _ = w.Write([]byte(`{"data":{"id":"account_1","email":"dev@example.test","display_name":"Dev","hide_email":false}}`))
 		case "/v1/workspaces":
 			_, _ = w.Write([]byte(`{"data":{"items":[{"id":"personal","name":"Personal","kind":"personal","role":"owner"},{"id":"team-a","name":"A","kind":"team","role":"member"},{"id":"team-b","name":"B","kind":"team","role":"member"}]}}`))
 		case "/v1/machines":
@@ -49,6 +52,43 @@ func accountServer(t *testing.T) (*httptest.Server, func() int) {
 	return server, func() int { mu.Lock(); defer mu.Unlock(); return inboxReads }
 }
 
+var devAccount = config.Account{ID: "account_1", Email: "dev@example.test", DisplayName: "Dev"}
+
+// The menu bar showed the address of an account that hides it. It is given only once the server says it may show.
+func TestAccountEmailIsGivenOnlyOnceItIsKnownToShow(t *testing.T) {
+	var hide, fail atomic.Bool
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		w.Header().Set("Content-Type", "application/json")
+		if r.URL.Path != "/v1/me" || fail.Load() {
+			w.WriteHeader(http.StatusServiceUnavailable)
+			return
+		}
+		fmt.Fprintf(w, `{"data":{"id":"account_1","email":"dev@example.test","display_name":"Dev","hide_email":%t}}`, hide.Load())
+	}))
+	t.Cleanup(server.Close)
+	lookup := &teamSharedMachines{workspaces: []clientapi.Workspace{}}
+	check := func(step string, signedIn config.Account, email, name string) {
+		t.Helper()
+		account, err := lookup.account(t.Context(), signedIn, "", true, func(string) (*api.Client, error) {
+			return api.New(server.URL, config.Credential{AccessToken: "session"}, server.Client()), nil
+		})
+		if err != nil || account.Email != email || account.DisplayName != name {
+			t.Fatalf("%s: %+v %v", step, account, err)
+		}
+	}
+	fail.Store(true)
+	check("never read", devAccount, "", "Dev")
+	check("never read, the name is an address", config.Account{ID: "account_1", DisplayName: "dev@example.test"}, "", "")
+	fail.Store(false)
+	check("shown", devAccount, "dev@example.test", "Dev")
+	fail.Store(true)
+	check("a failed read keeps it", devAccount, "dev@example.test", "Dev")
+	fail.Store(false)
+	hide.Store(true)
+	check("hidden", devAccount, "", "Dev")
+	check("another account", config.Account{ID: "account_2", Email: "two@example.test"}, "", "")
+}
+
 // The menu bar app's account comes from the lookup the daemon already makes for team machines: every workspace by
 // name, its machines under their names there (personal: the account's own); the only added reads are each
 // workspace's waiting Team Inbox requests, and the lookup itself reads no Team Inbox.
@@ -59,7 +99,7 @@ func TestTeamLookupGivesTheMenuBarAppItsAccount(t *testing.T) {
 		return client, client.SetWorkspace(workspace)
 	}
 	lookup := &teamSharedMachines{}
-	if account, err := lookup.account(context.Background(), "dev@example.test", "https://console.example.test", "account_1", true, scoped); account != nil || err != nil || inboxReads() != 0 {
+	if account, err := lookup.account(context.Background(), devAccount, "https://console.example.test", true, scoped); account != nil || err != nil || inboxReads() != 0 {
 		t.Fatalf("before any lookup answered: %+v %v (%d inbox reads)", account, err, inboxReads())
 	}
 	own := []api.UserMachine{{ID: "machine_own", Alias: "laptop"}}
@@ -69,7 +109,7 @@ func TestTeamLookupGivesTheMenuBarAppItsAccount(t *testing.T) {
 	if inboxReads() != 0 {
 		t.Fatalf("the team lookup read the Team Inbox %d times", inboxReads())
 	}
-	account, err := lookup.account(context.Background(), "dev@example.test", "https://console.example.test", "account_1", true, scoped)
+	account, err := lookup.account(context.Background(), devAccount, "https://console.example.test", true, scoped)
 	if err != nil || account == nil || account.Email != "dev@example.test" || account.ConsoleURL != "https://console.example.test" || len(account.Workspaces) != 3 {
 		t.Fatalf("account %+v: %v", account, err)
 	}
@@ -94,7 +134,7 @@ func TestAccountWithoutAnInboxForAScopedToken(t *testing.T) {
 	}))
 	t.Cleanup(server.Close)
 	lookup := &teamSharedMachines{own: []api.UserMachine{{ID: "machine_own", Alias: "laptop"}}, workspaces: []clientapi.Workspace{{ID: "personal", Name: "Personal", Kind: "personal"}}}
-	account, err := lookup.account(t.Context(), "dev@example.test", "", "account_1", true, func(workspace string) (*api.Client, error) {
+	account, err := lookup.account(t.Context(), devAccount, "", true, func(workspace string) (*api.Client, error) {
 		client := api.New(server.URL, config.Credential{AccessToken: "session"}, server.Client())
 		return client, client.SetWorkspace(workspace)
 	})
@@ -130,7 +170,7 @@ func TestATeamWhoseSignInIsDueDoesNotHoldUpTheOthers(t *testing.T) {
 		if _, err := lookup.join(t.Context(), nil, scoped, false); err != nil {
 			t.Fatal(err)
 		}
-		account, err := lookup.account(t.Context(), "dev@example.test", "", "account_1", true, scoped)
+		account, err := lookup.account(t.Context(), devAccount, "", true, scoped)
 		if err != nil || len(account.Workspaces) != 3 {
 			t.Fatalf("due %t: account %+v: %v", due, account, err)
 		}
@@ -174,13 +214,13 @@ func TestASignInThatRunsOutDuringThePassFailsNothing(t *testing.T) {
 	lookup.workspaces[1].SSOSignedIn = &signedIn
 	lookup.last = map[string][]api.UserMachine{"team-a": {{ID: "machine_a", Alias: "box", Permissions: []string{managedSSHPermission}}}}
 	_, before := lookup.held()
-	if account, err := lookup.account(t.Context(), "dev@example.test", "", "account_1", true, scoped); err != nil || len(account.Workspaces) != 2 || !account.Workspaces[1].NeedsSignIn || len(account.Workspaces[1].Machines) != 0 || account.Workspaces[0].NeedsSignIn {
+	if account, err := lookup.account(t.Context(), devAccount, "", true, scoped); err != nil || len(account.Workspaces) != 2 || !account.Workspaces[1].NeedsSignIn || len(account.Workspaces[1].Machines) != 0 || account.Workspaces[0].NeedsSignIn {
 		t.Fatalf("account %+v: %v", account, err)
 	}
 	if _, after := lookup.held(); len(after["team-a"]) != 0 || len(lookup.sshMachines()) != 0 || len(before["team-a"]) != 1 {
 		t.Fatalf("the team's machines stay listed: %+v, or were taken from who reads them: %+v", after, before)
 	}
-	if account, err := lookup.account(t.Context(), "dev@example.test", "", "account_1", false, scoped); err != nil || !account.Workspaces[1].NeedsSignIn || lookup.answers("team-a") {
+	if account, err := lookup.account(t.Context(), devAccount, "", false, scoped); err != nil || !account.Workspaces[1].NeedsSignIn || lookup.answers("team-a") {
 		t.Fatalf("the mark is lost with the next pass: %+v: %v", account, err)
 	}
 }
@@ -200,13 +240,13 @@ func TestInboxCountsAreReadOnlyWhenTheyCanHaveChanged(t *testing.T) {
 		readInbox bool
 		reads     int
 	}{{false, 3}, {false, 3}, {true, 6}} {
-		account, err := lookup.account(t.Context(), "dev@example.test", "", "account_1", want.readInbox, scoped)
+		account, err := lookup.account(t.Context(), devAccount, "", want.readInbox, scoped)
 		if err != nil || account.Workspaces[1].Inbox != 2 || inboxReads() != want.reads {
 			t.Fatalf("step %d: account %+v err=%v reads=%d, want %d", step, account, err, inboxReads(), want.reads)
 		}
 	}
 	delete(lookup.inbox, "team-b") // a team joined since
-	if _, err := lookup.account(t.Context(), "dev@example.test", "", "account_1", false, scoped); err != nil || inboxReads() != 7 {
+	if _, err := lookup.account(t.Context(), devAccount, "", false, scoped); err != nil || inboxReads() != 7 {
 		t.Fatalf("err=%v reads=%d, want one for the new team", err, inboxReads())
 	}
 }
