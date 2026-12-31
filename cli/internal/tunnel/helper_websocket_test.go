@@ -654,7 +654,7 @@ func TestCanonicalHelperStaleReconnectCursorReportsReplayGap(t *testing.T) {
 					writeHelperTestFrame(t, ws, helperFrame{Type: "error", RequestID: frame.RequestID, Version: helperProtocolVersion, Payload: json.RawMessage(`{"code":"replay_gap","message":"operation failed","retryable":false,"details":{"requested_sequence":2,"earliest_sequence":10,"latest_sequence":18}}`)})
 					continue
 				}
-				writeHelperTestFrame(t, ws, helperFrame{Type: "response", RequestID: frame.RequestID, Version: helperProtocolVersion, Payload: json.RawMessage(`{"result":{"stream_id":10,"attachment_lease":1,"attachment_id":"att_recovered","session":{"snapshot":{"generation":1}}},"replay":true}`)})
+				writeHelperTestFrame(t, ws, helperFrame{Type: "response", RequestID: frame.RequestID, Version: helperProtocolVersion, Payload: json.RawMessage(`{"result":{"stream_id":10,"attachment_lease":1,"attachment_id":"att_recovered","session":{"snapshot":{"generation":1,"terminal_modes":{"mouse_sgr":true}}}},"replay":true}`)})
 				writeHelperTestBinary(t, ws, 10, 18, []byte("fresh\n"))
 				writeHelperTestFrame(t, ws, helperFrame{Type: "event", RequestID: "stream", Version: helperProtocolVersion, Capability: "terminal.v1", Payload: json.RawMessage(`{"event":"terminal_stream_end","session_id":"ses_gap","state":"exited","final_sequence":24,"exit":{"code":0}}`)})
 			}
@@ -678,6 +678,10 @@ func TestCanonicalHelperStaleReconnectCursorReportsReplayGap(t *testing.T) {
 	}
 	if !strings.Contains(string(output), "Earlier terminal output is unavailable") || !strings.HasSuffix(string(output), "fresh\n") {
 		t.Fatalf("output=%q", output)
+	}
+	// What the lost output did to the modes is unknown: they are set as the host has them.
+	if !strings.HasSuffix(string(output), terminalModesOff+"\x1b[?1006hfresh\n") {
+		t.Fatalf("modes after the gap: %q", output)
 	}
 	if boundary := <-attachFrom; boundary != 2 {
 		t.Fatalf("initial attach boundary=%d", boundary)
