@@ -73,6 +73,18 @@ func TestPostgresWaitingJoinsEndWithTheCompanySignIn(t *testing.T) {
 	request()
 	write()
 	c.is(true, "the team's own provider is still there", waits, c.team)
+	in := c.settings()
+	in.ClientID = "second-app"
+	if _, err := c.SaveOIDC(c.ctx, c.owner, c.team, in); err != nil {
+		t.Fatal(err)
+	}
+	c.person("owner", "owner@"+c.domain)
+	c.issuer.Claims["aud"] = in.ClientID
+	if _, err := c.test(); err != nil {
+		t.Fatal(err)
+	}
+	c.is(false, "a join by the provider before waits", waits, c.team)
+	request()
 	if _, err := c.RemoveOIDC(c.ctx, c.owner, c.team); err != nil {
 		t.Fatal(err)
 	}
@@ -81,7 +93,13 @@ func TestPostgresWaitingJoinsEndWithTheCompanySignIn(t *testing.T) {
 	request()
 	write(Connection{ID: "conn_1", State: "active"})
 	c.is(true, "SAML is there", waits, c.team)
-	write(Connection{ID: "conn_1", State: "inactive"})
+	write(Connection{ID: "conn_1", State: "active"})
+	c.is(true, "the same SAML connection is read again", waits, c.team)
+	write(Connection{ID: "conn_2", State: "active"})
+	c.is(false, "a join by the SAML connection before waits", waits, c.team)
+	request()
+	write(Connection{ID: "conn_2", State: "active"})
+	write(Connection{ID: "conn_2", State: "inactive"})
 	c.is(false, "a join waits without SAML", waits, c.team)
 }
 

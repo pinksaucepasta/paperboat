@@ -213,6 +213,12 @@ func (s *Service) Reconcile(ctx context.Context, team string) error {
 func writeState(ctx context.Context, tx *db.Tx, team string, state OrganizationState) error {
 	domains, _ := json.Marshal(nonNil(state.Domains))
 	connections, _ := json.Marshal(nonNil(state.Connections))
+	// Whoever waits because of a SAML connection that is gone now, also when another one took its place, is no longer let in by it.
+	if _, err := tx.Exec(ctx, `DELETE FROM team_jit_requests WHERE team_id=$1 AND NOT EXISTS(SELECT 1 FROM team_oidc_providers WHERE team_id=$1 AND live)
+ AND EXISTS(SELECT 1 FROM team_identity_state s, jsonb_array_elements(s.connections) c WHERE s.team_id=$1 AND c->>'state'='active'
+  AND NOT $2::jsonb @> jsonb_build_array(jsonb_build_object('id',c->>'id','state','active')))`, team, connections); err != nil {
+		return err
+	}
 	if _, err := tx.Exec(ctx, `INSERT INTO team_identity_state(team_id,domains,connections,synced_at,sync_error,dirty)
  VALUES($1,$2,$3,now(),NULL,false) ON CONFLICT(team_id) DO UPDATE SET domains=EXCLUDED.domains,connections=EXCLUDED.connections,
  synced_at=now(),sync_error=NULL,retry_after=NULL,dirty=false`, team, domains, connections); err != nil {

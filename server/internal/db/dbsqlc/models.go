@@ -3366,16 +3366,16 @@ type TeamCompanyFailure struct {
 }
 
 type TeamCompanyIdentity struct {
-	TeamID        string
-	Issuer        string
-	Subject       string
-	AccountID     string
-	Email         string
-	Work          bool
-	ConnectedAt   time.Time
-	SignedInAt    time.Time
-	Groups        []string
-	GroupsLeftOut bool
+	TeamID      string
+	Issuer      string
+	Subject     string
+	AccountID   string
+	Email       string
+	Work        bool
+	ConnectedAt time.Time
+	SignedInAt  time.Time
+	Groups      []string
+	GroupsState string
 }
 
 type TeamCompanyLog struct {
@@ -3419,6 +3419,12 @@ type TeamDirectoryGroupRole struct {
 	TeamID  string
 	GroupID string
 	Role    string
+}
+
+type TeamDirectoryRemoved struct {
+	TeamID    string
+	Email     string
+	RemovedAt time.Time
 }
 
 type TeamDomainProof struct {

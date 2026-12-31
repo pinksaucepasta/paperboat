@@ -8071,6 +8071,7 @@ team_created
 team_creation
 team_creation_admins_only
 team_directory_group_roles
+team_directory_removed
 team_domain_proofs
 team_entitlement_expiry
 team_entitlement_required
@@ -8100,6 +8101,7 @@ team_invitations
 team_invite
 team_jit_requests
 team_limit
+team_machine
 team_machine_requests
 team_members
 team_name

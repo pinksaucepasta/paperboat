@@ -3,6 +3,7 @@ package teams
 import (
 	"context"
 	"errors"
+	"fmt"
 	"maps"
 	"net/url"
 	"slices"
@@ -45,7 +46,7 @@ var providerPeopleSQL = `WITH addresses AS (
    WHERE m.team_id=$1 AND m.active AND NOT EXISTS(SELECT 1 FROM team_scim_users l WHERE l.team_id=m.team_id AND l.id=m.directory_user_id))
  SELECT g.group_id,'',p.account_id FROM team_scim_members g JOIN people p ON p.id=g.user_id WHERE g.team_id=$1 AND g.group_id=ANY($2)
  UNION SELECT '',n.name,i.account_id FROM team_company_identities i JOIN team_members m ON m.team_id=i.team_id AND m.account_id=i.account_id AND m.active
-  CROSS JOIN LATERAL unnest(i.groups) n(name) WHERE i.team_id=$1 AND n.name=ANY($3) AND ` + signInGroupsSQL + ` ORDER BY 1,2,3`
+  CROSS JOIN LATERAL unnest(i.groups) n(name) WHERE i.team_id=$1 AND i.groups_state='known' AND n.name=ANY($3) AND ` + signInGroupsSQL + ` ORDER BY 1,2,3`
 
 // providerGroupsTx completes inv.ProviderGroups, which holds the groups the provider has: with those that the stored file still
 // names, and with the people of every group that it or a draft names.
@@ -99,24 +100,26 @@ func providerGroupsTx(ctx context.Context, tx *db.Tx, team string, inv *policy.I
 	}); err != nil {
 		return err
 	}
-	rows, err = tx.Query(ctx, `SELECT i.account_id FROM team_company_identities i JOIN team_members m ON m.team_id=i.team_id AND m.account_id=i.account_id AND m.active WHERE i.team_id=$1 AND i.groups_left_out ORDER BY 1`, team)
+	rows, err = tx.Query(ctx, `SELECT i.account_id FROM team_company_identities i JOIN team_members m ON m.team_id=i.team_id AND m.account_id=i.account_id AND m.active WHERE i.team_id=$1 AND i.groups_state='left_out' ORDER BY 1`, team)
 	if err != nil {
 		return err
 	}
 	if inv.Unlisted, err = pgx.CollectRows(rows, pgx.RowTo[string]); err != nil {
 		return err
 	}
-	// Who was in them until now: for a group that is gone, for who left the team, and for who has no company sign-in at the moment
-	// (another provider was set up, or they disconnected it) and so stays in their groups until the next one says otherwise.
-	rows, err = tx.Query(ctx, `SELECT g.group_name,g.account_id,m.account_id IS NOT NULL,EXISTS(SELECT 1 FROM team_company_identities i WHERE i.team_id=p.team_id AND i.account_id=g.account_id) FROM workspace_policies p JOIN workspace_policy_groups g ON g.policy_id=p.id
+	// Who was in them until now: for a group that is gone, for who left the team, and for whose groups were not read since
+	// (another provider was set up, or they disconnected it) and who so stays in their groups until the next one says otherwise.
+	rows, err = tx.Query(ctx, `SELECT g.group_name,g.account_id,m.account_id IS NOT NULL,EXISTS(SELECT 1 FROM team_company_identities i WHERE i.team_id=p.team_id AND i.account_id=g.account_id AND i.groups_state<>'never') FROM workspace_policies p JOIN workspace_policy_groups g ON g.policy_id=p.id
 	 LEFT JOIN team_members m ON m.team_id=p.team_id AND m.account_id=g.account_id AND m.active WHERE p.team_id=$1 AND (g.group_name LIKE 'group:#%' OR g.group_name='`+policy.UnlistedGroup+`') ORDER BY 1,2`, team)
 	if err != nil {
 		return err
 	}
-	var here, connected bool
-	_, err = pgx.ForEachRow(rows, []any{&name, &account, &here, &connected}, func() error {
+	var here, read bool
+	_, err = pgx.ForEachRow(rows, []any{&name, &account, &here, &read}, func() error {
 		if name == policy.UnlistedGroup {
-			if here && !connected {
+			if !here {
+				inv.UnlistedLeft = append(inv.UnlistedLeft, account)
+			} else if !read {
 				inv.Unlisted = append(inv.Unlisted, account)
 			}
 			return nil
@@ -128,7 +131,7 @@ func providerGroupsTx(ctx context.Context, tx *db.Tx, team string, inv *policy.I
 		}
 		if g := &inv.ProviderGroups[i]; !here {
 			g.Left = append(g.Left, account)
-		} else if g.Gone || !connected && strings.HasPrefix(g.ID, policy.SignInGroup) {
+		} else if g.Gone || !read && strings.HasPrefix(g.ID, policy.SignInGroup) {
 			g.Accounts = append(g.Accounts, account)
 		}
 		return nil
@@ -291,4 +294,34 @@ func PolicyGroups(ctx context.Context, database *db.DB, team string) (ids []stri
 		ids = append(ids, g.ID)
 	}
 	return ids, err
+}
+
+// notCoveredShown are the names in a warning about people whose groups are not known yet.
+const notCoveredShown = 5
+
+// policyWarningsTx is what whoever reads or saves the file must know: a rule names a group at sign-in, and these people never
+// signed in at the company, or not since something asks for groups, so nobody knows whether they are in it.
+func policyWarningsTx(ctx context.Context, tx *db.Tx, team, source string) ([]string, error) {
+	if team == "" || !slices.ContainsFunc(policy.StoredProviderGroups([]byte(source)), func(g policy.ProviderGroup) bool { return strings.HasPrefix(g.ID, policy.SignInGroup) }) {
+		return nil, nil
+	}
+	rows, err := tx.Query(ctx, `SELECT coalesce(nullif(u.display_name,''),u.primary_email),count(*) OVER () FROM team_members m JOIN users u ON u.id=m.account_id
+	 LEFT JOIN team_company_identities i ON i.team_id=m.team_id AND i.account_id=m.account_id WHERE m.team_id=$1 AND m.active AND coalesce(i.groups_state,'never')='never' AND `+signInGroupsSQL+` ORDER BY 1,u.id LIMIT $2`, team, notCoveredShown)
+	if err != nil {
+		return nil, err
+	}
+	var names []string
+	var name string
+	var all int
+	if _, err = pgx.ForEachRow(rows, []any{&name, &all}, func() error {
+		names = append(names, name)
+		return nil
+	}); err != nil || all == 0 {
+		return nil, err
+	}
+	text := "Not covered until they sign in at your company: " + strings.Join(names, ", ")
+	if more := all - len(names); more > 0 {
+		text += fmt.Sprintf(" and %d more", more)
+	}
+	return []string{text}, nil
 }

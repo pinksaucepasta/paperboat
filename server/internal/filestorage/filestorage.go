@@ -110,6 +110,8 @@ type Input struct {
 	SecretKey string `json:"secret_key"`
 	// LeaveFiles confirms that what is in the old place cannot be opened in the new one.
 	LeaveFiles bool `json:"leave_files"`
+	// given, when set, runs in the transaction that changes the place (UseMachine).
+	given func(context.Context, *db.Tx) error
 }
 
 // Service sets the place. Origins are the pages that read recordings straight from the storage, empty on a server with plans, which
@@ -220,6 +222,11 @@ func (s *Service) Save(ctx context.Context, admin string, in Input) (Settings, e
 		if _, err := tx.Exec(ctx, `SELECT pg_advisory_xact_lock(hashtextextended('file-storage',0))`); err != nil {
 			return err
 		}
+		if in.given != nil {
+			if err := in.given(ctx, tx); err != nil {
+				return err
+			}
+		}
 		before, set, err := s.read(ctx, tx)
 		if err != nil {
 			return err
@@ -270,9 +277,9 @@ func (s *Service) Save(ctx context.Context, admin string, in Input) (Settings, e
 
 // UseMachine changes to the storage pbh runs at endpoint on another machine. Files stay where they are: the storage beside the server was
 // taken away before a machine could get one.
-func (s *Service) UseMachine(ctx context.Context, admin, endpoint string, keys installation.StorageKeys) error {
+func (s *Service) UseMachine(ctx context.Context, admin, endpoint string, keys installation.StorageKeys, given func(context.Context, *db.Tx) error) error {
 	_, err := s.Save(ctx, admin, Input{Place: S3, Endpoint: endpoint, Region: keys.Region, Bucket: keys.Bucket, PathStyle: true,
-		AccessKey: keys.AccessKey, SecretKey: keys.SecretKey, LeaveFiles: true})
+		AccessKey: keys.AccessKey, SecretKey: keys.SecretKey, LeaveFiles: true, given: given})
 	var invalid Invalid
 	var probe *teambucket.ProbeError
 	if errors.As(err, &invalid) || errors.As(err, &probe) {

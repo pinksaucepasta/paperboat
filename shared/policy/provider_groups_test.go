@@ -198,4 +198,34 @@ func TestProviderGroupsUnlisted(t *testing.T) {
 			t.Errorf("%s: denies %v, allows %v, stored %+v", group, c.Denies, c.Allows, s)
 		}
 	}
+	// Of the machines he added, a deny on those of the group too.
+	inv.Machines[0].AddedBy = "bo"
+	c := mustCompile(t, `{"rules":[{"src":["role:member"],"dst":["added-by:group:interns@acme.test"],"deny":["files"]},{"src":["user:cy@example.test"],"dst":["added-by:group:interns@acme.test"],"allow":["exec"]}]}`, inv)
+	about := func(gs []Grant) bool {
+		return slices.ContainsFunc(gs, func(g Grant) bool { return g.Target.ID == inv.Machines[0].ID })
+	}
+	s := c.Store()
+	row := func(deny bool) bool {
+		return slices.ContainsFunc(s.Rows, func(r Row) bool { return r.Deny == deny && r.TargetID == addedBy+UnlistedGroup })
+	}
+	if !about(c.Denies) || about(c.Allows) || !row(true) || row(false) || !slices.Contains(s.Tags[addedBy+UnlistedGroup], inv.Machines[0].ID) || slices.Contains(s.Tags["added-by:group:#in:interns interns@acme.test"], inv.Machines[0].ID) || !slices.Equal(s.Groups[UnlistedGroup], []string{"bo"}) {
+		t.Errorf("machines: denies %v, allows %v, stored %+v", c.Denies, c.Allows, s)
+	}
+}
+
+// Whose groups were left out and who left the team stays who added a machine, in a deny only.
+func TestProviderGroupsUnlistedWhoLeft(t *testing.T) {
+	inv := company()
+	inv.ProviderGroups = append(inv.ProviderGroups, ProviderGroup{ID: "in:interns", Name: "interns"})
+	file := `{"rules":[{"src":["role:member"],"dst":["added-by:group:interns@acme.test"],"deny":["files"]},{"src":["role:member"],"dst":["added-by:group:interns@acme.test"],"allow":["exec"]},{"src":["role:member"],"dst":["added-by:group:it-ops@acme.test"],"deny":["files"]}]}`
+	internal, err := Internalize([]byte(file), inv)
+	if err != nil {
+		t.Fatal(err)
+	}
+	inv.Left, inv.Members = []Member{inv.Members[1]}, slices.Delete(slices.Clone(inv.Members), 1, 2)
+	inv.UnlistedLeft = []string{"bo"}
+	out, err := Externalize(internal, inv)
+	if err != nil || strings.Count(string(out), "added-by:user:bo@example.test") != 1 || !strings.Contains(string(out), `"added-by:user:bo@example.test"],"deny"`) {
+		t.Fatalf("%v: %s", err, out)
+	}
 }

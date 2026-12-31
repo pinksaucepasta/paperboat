@@ -97,7 +97,7 @@ func (s *Service) approve(ctx context.Context, by auth.Origin, userID, userCode 
 			if err != nil || row.State == "revoked" || row.State == "deleted" || row.SeatState != "released" && row.SeatState != "occupied" || row.Platform != pairing.Platform.String || row.Architecture != pairing.Architecture.String || row.WorkspaceRoot != pairing.WorkspaceRoot.String || row.Alias != pairing.RequestedAlias.String {
 				return ErrEnrollmentState
 			}
-			if err := refuseOutsideTokenTeamTx(ctx, tx, userID, tokenTeam, row.ID); err != nil {
+			if err := refuseOutsideTokenTeamTx(ctx, tx, tokenTeam, row.ID); err != nil {
 				return err
 			}
 			if row.SeatState == "released" {
@@ -153,7 +153,7 @@ func (s *Service) approve(ctx context.Context, by auth.Origin, userID, userCode 
 				if refusedID, err = mayInstallTx(ctx, tx, userID, existing); err != nil {
 					return err
 				}
-				if err := refuseOutsideTokenTeamTx(ctx, tx, userID, tokenTeam, existing.ID); err != nil {
+				if err := refuseOutsideTokenTeamTx(ctx, tx, tokenTeam, existing.ID); err != nil {
 					return err
 				}
 				if existing.Platform != pairing.Platform.String || existing.Architecture != pairing.Architecture.String || existing.WorkspaceRoot != pairing.WorkspaceRoot.String || existing.State == "revoked" || existing.State == "deleted" {

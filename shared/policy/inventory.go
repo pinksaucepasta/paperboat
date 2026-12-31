@@ -35,9 +35,11 @@ type Inventory struct {
 	// ProviderGroups are the groups of the team's identity provider, and those the stored file still names after they are gone.
 	// Accounts and Left are filled in for the groups that the files in question name (ProviderGroupIDs).
 	ProviderGroups []ProviderGroup
-	// Unlisted are the people whose groups the provider left out at sign-in, and of whom none are known from before. A rule that
-	// denies something to a group named at sign-in is about them too; one that allows is not.
+	// Unlisted are the people whose groups the provider left out at sign-in. A rule that denies something about a group named at
+	// sign-in is about them too; one that allows is not.
 	Unlisted []string
+	// UnlistedLeft are those who left the team meanwhile (ProviderGroup.Left).
+	UnlistedLeft []string
 	// Domains are the team's verified domains, in lowercase.
 	Domains []string
 	// KeepsGroups: the file is not one somebody writes, so a group that is gone does not refuse it (checkProviderGroups).

@@ -81,7 +81,9 @@ function Steps({ entrance, after, invitation }: { entrance: Entrance; after?: st
       <span className="truncate">{label}</span>
     </Button>
   )
-  const page = teamSignInPath(entrance.team_id, after)
+  // With the invitation, which another account needs too.
+  const invited = invitation ? `${after ? "&" : "?"}invitation=${encodeURIComponent(invitation)}` : ""
+  const page = teamSignInPath(entrance.team_id, after) + invited
   if (next === "signed_in")
     return (
       <AccountCard title={`You’re signed in to ${name}`}>

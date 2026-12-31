@@ -44,7 +44,8 @@ export function useVaultPasskeys(enabled = true) {
     hint,
     () => false,
   )
-  return { ...query, known: query.data ? query.data.passkeys.length > 0 : hinted }
+  // A list that can't be read opens nothing: then the password is the way.
+  return { ...query, known: query.data ? query.data.passkeys.length > 0 : hinted && !query.isError }
 }
 const knownKey = "pb-vault-passkeys"
 function hint() {

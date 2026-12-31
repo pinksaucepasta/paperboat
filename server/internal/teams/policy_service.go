@@ -43,6 +43,8 @@ type PolicyView struct {
 	CanEdit             string               `json:"can_edit"`
 	Names               PolicyNames          `json:"names"`
 	Actions             policy.PolicyActions `json:"actions"`
+	// Warnings are about the current file: rules that do not hold for everybody yet.
+	Warnings []string `json:"warnings,omitempty"`
 }
 
 type PolicyTests struct {
@@ -210,7 +212,10 @@ func (s *Service) Policy(ctx context.Context, account, ws string, version uint64
 			return err
 		}
 		out = viewOf(sc, p, inv)
-		return nil
+		if version == 0 {
+			out.Warnings, err = policyWarningsTx(ctx, tx, sc.w.TeamID, p.source)
+		}
+		return err
 	})
 	return out, err
 }
@@ -368,7 +373,8 @@ func (s *Service) writePolicy(ctx context.Context, account, ws, machine string, 
 			return err
 		}
 		out = viewOf(sc, p, inv)
-		return nil
+		out.Warnings, err = policyWarningsTx(ctx, tx, sc.w.TeamID, p.source)
+		return err
 	})
 	return out, err
 }
