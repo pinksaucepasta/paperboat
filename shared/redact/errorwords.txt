@@ -7416,7 +7416,6 @@ session
 session_change
 session_close
 session_closed
-session_conflict
 session_credentials_missing
 session_days
 session_ended

@@ -25,7 +25,9 @@ import (
 	"github.com/pinksaucepasta/paperboat/server/internal/db"
 	"github.com/pinksaucepasta/paperboat/server/internal/environment"
 	pbgithub "github.com/pinksaucepasta/paperboat/server/internal/github"
+	"github.com/pinksaucepasta/paperboat/server/internal/planlimits"
 	"github.com/pinksaucepasta/paperboat/server/internal/recipes"
+	"github.com/pinksaucepasta/paperboat/server/internal/teaminbox"
 	"github.com/pinksaucepasta/paperboat/server/internal/teams"
 	"github.com/pinksaucepasta/paperboat/server/internal/testutil"
 	"github.com/pinksaucepasta/paperboat/server/internal/usermachines"
@@ -297,6 +299,11 @@ func TestAnUnscopedAPITokenSeesNoIDOfAnotherWorkspace(t *testing.T) {
 func TestATeamTokenReachesNothingOfItsPersonsAccount(t *testing.T) {
 	f := newTokenWorkspaceFixture(t, func(store *db.DB, o *Options) {
 		o.EnvironmentVariables = environment.NewService(store, "http://127.0.0.1:8080")
+		inbox, err := teaminbox.New(store, config.Default().Access.FileTransfer)
+		if err != nil {
+			t.Fatal(err)
+		}
+		o.TeamInbox = inbox
 		o.ConfigAssignments = controlplane.NewConfigAssignmentService(store, audit.NewWriter(store), "")
 	})
 	own, other := f.teams[0], f.teams[1]
@@ -327,8 +334,14 @@ func TestATeamTokenReachesNothingOfItsPersonsAccount(t *testing.T) {
 				t.Errorf("%s: GET %s = %d %s", name, path, status, body)
 			}
 		}
-		// The team's own stay, and the sealed key that also opens the team's ENV.
-		for path, shown := range map[string]string{"/v1/workspaces": own, "/v1/teams": own, "/v1/config-repositories": "team-files", "/v1/environment-vault": document, "/v1/team-invitations": `"items":[]`, "/v1/environment/scopes": `"scopes":[]`, "/v1/machines/summary": "data"} {
+		// The sealed vault and the team keys open the team's ENV; this person has no vault that opens, so the service answers.
+		for _, route := range [][3]string{{http.MethodGet, "/v1/environment-vault"}, {http.MethodGet, "/v1/environment/grants"}, {http.MethodPost, "/v1/environment/grants/" + document + "/ack", `{"vault_document_id":"` + document + `"}`}} {
+			if _, code, body := f.do(t, route[0], route[1], bearer, route[2]); code == "workspace_target_conflict" || code == "workspace_unavailable" {
+				t.Errorf("%s: %s %s = %s", name, route[0], route[1], body)
+			}
+		}
+		// The team's own stay.
+		for path, shown := range map[string]string{"/v1/workspaces": own, "/v1/teams": own, "/v1/config-repositories": "team-files", "/v1/team-invitations": `"items":[]`, "/v1/environment/scopes": `"scopes":[]`, "/v1/machines/summary": "data"} {
 			if status, _, body := f.do(t, http.MethodGet, path, bearer, ""); status != http.StatusOK || !strings.Contains(body, shown) {
 				t.Errorf("%s: GET %s = %d %s", name, path, status, body)
 			}
@@ -380,7 +393,8 @@ func TestATeamTokenReachesNothingOfItsPersonsAccount(t *testing.T) {
 // A computer set up with a team's token joins that team, and the token sets up none of its person's own again.
 func TestATeamTokenSetsUpMachinesInItsTeam(t *testing.T) {
 	f := newTokenWorkspaceFixture(t, func(store *db.DB, o *Options) {
-		o.Machines = usermachines.New(store, audit.NewWriter(store), usermachines.Policy{PairingLifetime: time.Minute, AllowedPlatforms: []string{"linux"}}, nil)
+		o.Machines = usermachines.New(store, audit.NewWriter(store), usermachines.Policy{PairingLifetime: time.Minute, AllowedPlatforms: []string{"linux"}}, planlimits.Everything{})
+		o.Machines.ConfigureInstallationEncryption("test-installation-key")
 		o.Machines.ConfigureMachineControl(nil, "https://api.example.test")
 		if err := o.Machines.ConfigureRuntimeRoute("runtime.example.test", 38080); err != nil {
 			t.Fatal(err)
@@ -407,7 +421,7 @@ func TestATeamTokenSetsUpMachinesInItsTeam(t *testing.T) {
 	}
 	teamOf := func(id string) (team string) {
 		t.Helper()
-		if err := f.store.SQL().QueryRowContext(t.Context(), `SELECT coalesce((SELECT team_id FROM team_resource_bindings WHERE resource_kind='machine' AND resource_id=$1 AND active),'')`, id).Scan(&team); err != nil {
+		if err := f.store.SQL().QueryRowContext(t.Context(), `SELECT coalesce(owner_team_id,'') FROM user_machines WHERE id=$1`, id).Scan(&team); err != nil {
 			t.Fatal(err)
 		}
 		return team
@@ -415,15 +429,32 @@ func TestATeamTokenSetsUpMachinesInItsTeam(t *testing.T) {
 	personal, team := f.credentials(t, workspace.Scope{ID: "personal"})["pb session"], f.credentials(t, workspace.Scope{ID: own, TeamID: own})["pb session"]
 	laptopKey, serverKey := newKey(), newKey()
 	status, code, laptop := setup(personal, "laptop", laptopKey)
-	if status != http.StatusOK || teamOf(laptop) != "" {
-		t.Fatalf("a personal token's machine = %d %s, team %q", status, code, teamOf(laptop))
+	if status != http.StatusOK {
+		t.Fatalf("a personal token's machine = %d %s", status, code)
+	}
+	if in := teamOf(laptop); in != "" {
+		t.Fatalf("a personal token's machine is of team %q", in)
 	}
 	if status, code, _ := setup(team, "renamed", laptopKey); status != http.StatusForbidden || code != "workspace_unavailable" {
 		t.Errorf("a team's token sets up its person's laptop again = %d %s", status, code)
 	}
 	status, code, server := setup(team, "server", serverKey)
-	if status != http.StatusOK || teamOf(server) != own {
-		t.Fatalf("a team token's machine = %d %s, team %q", status, code, teamOf(server))
+	if status != http.StatusOK {
+		t.Fatalf("a team token's machine = %d %s", status, code)
+	}
+	if in := teamOf(server); in != own {
+		t.Fatalf("a team token's machine is of team %q", in)
+	}
+	// Its name is free in the team, whatever its person's own machines are called; a name taken there gets a number.
+	if status, code, _ = setup(personal, "worker", newKey()); status != http.StatusOK {
+		t.Fatalf("a personal worker = %d %s", status, code)
+	}
+	for _, want := range []string{"worker", "worker-1"} {
+		status, code, id := setup(team, "worker", newKey())
+		var alias string
+		if err := f.store.SQL().QueryRowContext(t.Context(), `SELECT alias FROM user_machines WHERE id=$1`, id).Scan(&alias); err != nil || status != http.StatusOK || alias != want || teamOf(id) != own {
+			t.Errorf("a team's worker = %d %s, named %q, want %q: %v", status, code, alias, want, err)
+		}
 	}
 	if status, code, again := setup(team, "server", serverKey); status != http.StatusOK || again != server {
 		t.Errorf("the same setup again = %d %s", status, code)
@@ -451,20 +482,62 @@ func TestATeamTokenSetsUpMachinesInItsTeam(t *testing.T) {
 			t.Errorf("sessions of a team's token signed in on %s = %d, want %d: %v", id, count, bound, err)
 		}
 	}
-	// A team that asks for approval: the session finishes the machine it set up, and starts no second one.
-	asks, boss := f.teams[1], "boss_"+f.user
+	// An install command made with the token adds the team's own machine too; one its person makes adds theirs, shared.
+	// The fixture hands out no installation, so a machine that was added answers machine_provisioning_unavailable.
+	pair := func(bearer, body, alias, key, replaces string) (string, string) {
+		t.Helper()
+		status, _, answer := f.do(t, http.MethodPost, "/v1/machine-enrollments", bearer, body)
+		var link struct {
+			Data struct {
+				Token string `json:"bootstrap_token"`
+			} `json:"data"`
+		}
+		if err := json.Unmarshal([]byte(answer), &link); err != nil || link.Data.Token == "" {
+			t.Fatalf("install command = %d %v", status, err)
+		}
+		_, code, _ := f.do(t, http.MethodPost, "/v1/machines/pairings", "", `{"enrollment_token":"`+link.Data.Token+`","verifier":"verifier-`+uuid.NewString()+`","alias":"`+alias+`","platform":"linux","architecture":"amd64","workspace_root":"/workspace","public_identity_key":"`+key+`","replaces_machine_id":"`+replaces+`"}`)
+		var id string
+		_ = f.store.SQL().QueryRowContext(t.Context(), `SELECT id FROM user_machines WHERE public_identity_key=$1`, key).Scan(&id)
+		return code, id
+	}
+	const added = "machine_provisioning_unavailable"
+	if code, id := pair(team, `{}`, "linked", newKey(), ""); code != added || id == "" || teamOf(id) != own {
+		t.Errorf("a machine paired with a team token's command = %s %q", code, id)
+	}
+	if code, id := pair(personal, `{}`, "linked", newKey(), ""); code != added || id == "" || teamOf(id) != "" {
+		t.Errorf("a machine paired with a personal token's command = %s %q", code, id)
+	}
+	if code, _ := pair(team, `{}`, "laptop", laptopKey, ""); code != "workspace_unavailable" || teamOf(laptop) != "" {
+		t.Errorf("a team token's command pairs its person's laptop again = %s", code)
+	}
+	// Nor does it take the place of a removed machine of theirs.
+	f.exec(t, `UPDATE user_machines SET state='disconnected' WHERE id=$1`, laptop)
+	if code, id := pair(team, `{}`, "laptop", newKey(), laptop); code != added || id == "" || teamOf(id) != own {
+		t.Errorf("a team token's command that names the person's old laptop = %s %q", code, id)
+	}
+	var state string
+	if err := f.store.SQL().QueryRowContext(t.Context(), `SELECT state FROM user_machines WHERE id=$1 AND deleted_at IS NULL`, laptop).Scan(&state); err != nil || state != "disconnected" {
+		t.Errorf("the person's old laptop is %q: %v", state, err)
+	}
+	// Who may not move a machine into the team adds none with its token either, and nothing is left behind.
+	member, boss := f.teams[1], "boss_"+f.user
 	f.exec(t, `INSERT INTO users(id,workos_subject,primary_email,status) VALUES($1,$1,$1||'@example.test','active')`, boss)
-	f.exec(t, `INSERT INTO team_members(team_id,account_id,membership_generation,role,active) VALUES($1,$2,1,'member',true)`, asks, boss)
-	f.exec(t, `UPDATE teams SET owner_account=$2,approve_new_machines=true WHERE team_id=$1`, asks, boss)
-	waiting, key := f.credentials(t, workspace.Scope{ID: asks, TeamID: asks})["pb session"], newKey()
-	status, code, pending := setup(waiting, "pending", key)
-	if status != http.StatusOK || teamOf(pending) != "" {
-		t.Fatalf("a machine waiting for approval = %d %s, team %q", status, code, teamOf(pending))
+	f.exec(t, `INSERT INTO team_members(team_id,account_id,membership_generation,role,active) VALUES($1,$2,1,'member',true)`, member, boss)
+	members := f.credentials(t, workspace.Scope{ID: member, TeamID: member})["pb session"]
+	if status, code, _ := setup(members, "prod", newKey()); status != http.StatusOK {
+		t.Fatalf("the owner's prod = %d %s", status, code)
 	}
-	if status, code, again := setup(waiting, "pending", key); status != http.StatusOK || again != pending {
-		t.Errorf("the waiting machine's setup again = %d %s", status, code)
+	f.exec(t, `UPDATE teams SET owner_account=$2 WHERE team_id=$1`, member, boss)
+	key := newKey()
+	// The name is taken in the team, which the answer does not tell.
+	if status, code, _ := f.do(t, http.MethodPost, "/v1/machines/setup", members, `{"alias":"prod","alias_explicit":true,"platform":"linux","architecture":"amd64","workspace_root":"/workspace","public_identity_key":"`+key+`","runtime_versions":{"pb":"test"}}`); status != http.StatusForbidden || code != "forbidden" {
+		t.Errorf("a plain member's team token adds a machine = %d %s", status, code)
 	}
-	if status, code, _ := setup(waiting, "second", newKey()); status != http.StatusConflict || code != "session_conflict" {
-		t.Errorf("a second waiting machine = %d %s", status, code)
+	if status, code, _ := f.do(t, http.MethodPost, "/v1/machine-enrollments", members, `{}`); status != http.StatusForbidden || code != "forbidden" {
+		t.Errorf("a plain member's team token makes an install command = %d %s", status, code)
+	}
+	var left int
+	if err := f.store.SQL().QueryRowContext(t.Context(), `SELECT count(*) FROM user_machines WHERE public_identity_key=$1`, key).Scan(&left); err != nil || left != 0 {
+		t.Errorf("the refused setup left %d machines: %v", left, err)
 	}
 }
