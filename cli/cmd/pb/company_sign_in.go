@@ -95,6 +95,29 @@ func companySignInPage(ctx context.Context, client *api.Client, team string) (st
 	return page, nil
 }
 
+// companySignInPageHere is companySignInPage for the login of this computer, for the menu bar.
+func companySignInPageHere(ctx context.Context, command *cobra.Command, team string) (string, error) {
+	client, err := backendForCommand(command)
+	if err != nil {
+		return "", err
+	}
+	page, err := companySignInPage(ctx, client, team)
+	if err != nil || page == "" {
+		return "", err
+	}
+	_, _, profile, err := e2eeWorkspaceIdentity(actionContext(command, nil))
+	if err != nil {
+		return "", err
+	}
+	return page, tokenNeedsApproval(profile)
+}
+
+// loginEnded is the server's refusal of this login itself, heard from a request or from the renewal.
+func loginEnded(err error) bool {
+	var signedOut *sessionauth.SignedOutError
+	return errors.Is(err, api.ErrUnauthenticated) || errors.As(err, &signedOut)
+}
+
 func needsCompanySignIn(ctx context.Context, client *api.Client, team string) (bool, error) {
 	listed, err := client.ListWorkspaces(ctx)
 	if err != nil {
@@ -118,13 +141,12 @@ func awaitCompanySignIn(ctx context.Context, client *api.Client, team string) er
 		needed, err := needsCompanySignIn(bounded, client, team)
 		var refused *api.APIError
 		var gone browserLoginFailure
-		var signedOut *sessionauth.SignedOutError
 		switch {
 		case err == nil && !needed:
 			return nil
 		case ctx.Err() != nil:
 			return ctx.Err()
-		case errors.Is(err, api.ErrUnauthenticated) || errors.As(err, &signedOut):
+		case loginEnded(err):
 			// The person made an account of their company their own in the browser, which ends its earlier logins: this one too.
 			return api.ErrUnauthenticated
 		case err != nil && (errors.As(err, &gone) || errors.As(err, &refused) && !refused.Retryable()):
