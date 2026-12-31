@@ -128,6 +128,11 @@ func (s *Service) consumeInstallation(ctx context.Context, verifier, publicIdent
 	}
 	hash := sha256.Sum256([]byte(verifier))
 	now := s.now().UTC()
+	var account, apiToken sql.NullString
+	if err := s.db.SQL().QueryRowContext(ctx, `SELECT t.account_id,t.id FROM paperboat.user_machine_pairings p JOIN paperboat.api_tokens t ON t.id=p.api_token_id WHERE p.verifier_hash=$1`, hash[:]).Scan(&account, &apiToken); err != nil && !errors.Is(err, sql.ErrNoRows) {
+		return nil, err
+	}
+	ctx = withPairingToken(ctx, account, apiToken)
 	var ciphertext []byte
 	var recoveryPairing dbsqlc.UserMachinePairing
 	var recoveryUserID string

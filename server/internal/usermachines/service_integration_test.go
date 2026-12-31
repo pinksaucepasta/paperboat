@@ -1100,7 +1100,7 @@ authenticated_setup_cli_session_id,authenticated_setup_operation_id,authenticate
 	if err := service.ConfigureRuntimeRoute("runtime.example.test", 38080); err != nil {
 		t.Fatal(err)
 	}
-	rolledBack, err := service.approve(ctx, userID, legacyUserCode)
+	rolledBack, err := service.approve(ctx, byPerson, userID, legacyUserCode)
 	if err != nil {
 		t.Fatal(err)
 	}

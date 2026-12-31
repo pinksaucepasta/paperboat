@@ -12,6 +12,7 @@ import (
 	"maps"
 	"net/http"
 	"net/http/httptest"
+	"os"
 	"path/filepath"
 	"regexp"
 	"slices"
@@ -30,6 +31,7 @@ import (
 	"github.com/pinksaucepasta/paperboat/server/internal/mcpauth"
 	"github.com/pinksaucepasta/paperboat/server/internal/mint"
 	"github.com/pinksaucepasta/paperboat/server/internal/planlimits"
+	"github.com/pinksaucepasta/paperboat/server/internal/recordings"
 	"github.com/pinksaucepasta/paperboat/server/internal/testauth"
 	"github.com/pinksaucepasta/paperboat/server/internal/testutil"
 	"github.com/pinksaucepasta/paperboat/server/internal/usermachines"
@@ -91,15 +93,15 @@ var credentialWays = []struct {
 	{"setup inside a session", []string{"PrepareAuthenticatedMachineInstallation"}, []string{byToken},
 		func(w credentialWorld, o credentialOrigin) sessionMaterial {
 			key, verifier := newMachineKey(w.t), "verifier-"+uuid.NewString()
-			_, _, body := w.f.do(w.t, http.MethodPost, "/v1/machines/setup", o.bearer, `{"alias":"setup","platform":"linux","architecture":"amd64","workspace_root":"/workspace","public_identity_key":"`+key+`","runtime_versions":{"pb":"test"}}`)
+			status, code, body := w.f.do(w.t, http.MethodPost, "/v1/machines/setup", o.bearer, `{"alias":"setup","platform":"linux","architecture":"amd64","workspace_root":"/workspace","public_identity_key":"`+key+`","runtime_versions":{"pb":"test"}}`)
+			if o.kind == byToken && status == http.StatusUnauthorized {
+				return sessionMaterial{} // the token itself is no session
+			}
 			var id, generation string
 			if err := w.f.store.SQL().QueryRowContext(w.t.Context(), `SELECT id,installation_generation FROM user_machines WHERE public_identity_key=$1`, key).Scan(&id, &generation); err != nil {
 				w.t.Fatalf("setup = %s: %v", body, err)
 			}
-			status, code, _ := w.f.do(w.t, http.MethodPost, "/v1/machines/"+id+"/machine-installations", o.bearer, `{"verifier":"`+verifier+`","public_identity_key":"`+key+`","installation_generation":`+generation+`}`)
-			if o.kind == byToken && status >= 400 && status < 500 {
-				return sessionMaterial{} // the token itself is no session
-			}
+			status, code, _ = w.f.do(w.t, http.MethodPost, "/v1/machines/"+id+"/machine-installations", o.bearer, `{"verifier":"`+verifier+`","public_identity_key":"`+key+`","installation_generation":`+generation+`}`)
 			if status >= 300 {
 				w.t.Fatalf("installation in a session = %d %s", status, code)
 			}
@@ -139,45 +141,55 @@ var credentialWays = []struct {
 
 // lastingCredentials are what outlives the credential that makes it, so only a person makes one.
 var lastingCredentials = map[string]struct{ path, body string }{
-	"access key":   {"/v1/tunnels/TUNNEL/access-keys", `{"name":"key"}`},
-	"hosted agent": {"/v1/teams/TEAM/agents/agent/approve", `{}`},
-	"API token":    {"/v1/workspaces/TEAM/api-tokens", `{"name":"made"}`},
-	"recipe":       {"/v1/workspaces/TEAM/recipes", `{}`},
+	"recording link": {"/v1/recordings/RECORDING/share", `{}`},
+	"access key":     {"/v1/tunnels/TUNNEL/access-keys", `{"name":"key"}`},
+	"hosted agent":   {"/v1/teams/TEAM/agents/agent/approve", `{}`},
+	"API token":      {"/v1/workspaces/TEAM/api-tokens", `{"name":"made"}`},
+	"recipe":         {"/v1/workspaces/TEAM/recipes", `{}`},
 }
 
 // credentialTables hold a secret that lets somebody in, and what may put one there.
 var credentialTables = map[string]string{
-	"cli_access_tokens":            "credentialWays",
-	"cli_refresh_tokens":           "credentialWays",
-	"client_refresh_redemptions":   "credentialWays: session refresh",
-	"user_machine_pairings":        "credentialWays",
-	"access_keys":                  "lastingCredentials",
-	"agent_tokens":                 "lastingCredentials: hosted agent",
-	"api_tokens":                   "lastingCredentials",
-	"recipes":                      "lastingCredentials",
-	"sessions":                     "signing in to the console",
-	"pending_sign_ins":             "signing in to the console",
-	"sign_in_links":                "signing in to the console",
-	"github_app_setups":            "a console session alone",
-	"browser_access_sessions":      "a console session alone, for one address; ends with it",
-	"browser_terminal_tickets":     "a console session or a guest's, for one terminal, seconds",
-	"terminal_guest_sessions":      "the code of one shared terminal",
-	"inspector_credentials":        "any origin that may inspect the tunnel: that tunnel alone, minutes, renewed only by a live origin",
-	"selfhost_join_tokens":         "a console session alone",
-	"team_scim_tokens":             "a signed-in person alone (tokenNever, recipeRoute)",
-	"operator_sessions":            "the operators' own sign-in",
-	"operator_invitations":         "the operators' own sign-in",
-	"breakglass_runs":              "the operators' own sign-in",
-	"browser_machine_credentials":  "nothing writes it",
-	"tunnel_connector_enrollments": "nothing writes it",
+	"cli_access_tokens":             "credentialWays",
+	"cli_refresh_tokens":            "credentialWays",
+	"client_refresh_redemptions":    "credentialWays: session refresh",
+	"user_machine_pairings":         "credentialWays",
+	"access_keys":                   "lastingCredentials",
+	"agent_tokens":                  "lastingCredentials: hosted agent",
+	"api_tokens":                    "lastingCredentials",
+	"recipes":                       "lastingCredentials",
+	"sessions":                      "signing in to the console",
+	"pending_sign_ins":              "signing in to the console",
+	"sign_in_links":                 "signing in to the console",
+	"github_app_setups":             "a console session alone",
+	"browser_access_sessions":       "a console session alone, for one address; ends with it",
+	"browser_terminal_tickets":      "a console session or a guest's, for one terminal, seconds",
+	"terminal_guest_sessions":       "the code of one shared terminal",
+	"inspector_credentials":         "any origin that may inspect the tunnel: that tunnel alone, at most five minutes, also after the origin ended",
+	"selfhost_join_tokens":          "a console session alone",
+	"team_scim_tokens":              "a signed-in person alone (tokenNever, recipeRoute)",
+	"operator_sessions":             "the operators' own sign-in",
+	"operator_invitations":          "the operators' own sign-in",
+	"breakglass_runs":               "the operators' own sign-in",
+	"recording_shares":              "lastingCredentials: recording link",
+	"device_grants":                 "credentialWays: pairing code; the console alone approves one",
+	"agent_consents":                "the console alone approves one",
+	"terminal_code_access":          "a console session alone",
+	"selfhost_share_codes":          "a console session alone",
+	"installation_join_codes":       "the operators' own sign-in",
+	"operator_recovery_codes":       "the operators' own sign-in",
+	"user_recovery_codes":           "signing in to the console",
+	"control_helper_enrollments":    "credentialWays: the computer's own identity, never its person's",
+	"control_connector_generations": "the computer's own identity, never its person's",
+	"browser_machine_credentials":   "nothing writes it",
 }
 
 type credentialWorld struct {
-	t       *testing.T
-	f       tokenWorkspaceFixture
-	cookies []*http.Cookie
-	laptop  string
-	tunnel  string // of the team
+	t                 *testing.T
+	f                 tokenWorkspaceFixture
+	cookies           []*http.Cookie
+	laptop            string
+	tunnel, recording string // of the team
 }
 
 // credentialOrigin is a credential that a way starts from. id is the token or recipe that its sessions must carry.
@@ -269,6 +281,7 @@ func newCredentialWorld(t *testing.T) credentialWorld {
 				})
 			}, nil)
 		o.Machines = m
+		o.Recordings = recordings.New(store, config.Default().Recordings, signer, "https://api.example.test")
 		access, err := browseraccess.NewService(store, "https://login.example.test")
 		if err != nil {
 			t.Fatal(err)
@@ -277,12 +290,13 @@ func newCredentialWorld(t *testing.T) credentialWorld {
 		o.MCPAgents, o.MCPVerifier, o.MCPAuthorizer = noAgents{}, noMCP{}, noMCP{}
 	})
 	f.handler = authTestOriginHandler{next: f.handler}
-	w := credentialWorld{t: t, f: f, laptop: "laptop_" + uuid.NewString(), tunnel: "tun_" + uuid.NewString()}
+	w := credentialWorld{t: t, f: f, laptop: "laptop_" + uuid.NewString(), tunnel: "tun_" + uuid.NewString(), recording: "rec_" + uuid.NewString()}
 	w.cookies = loginCookies(t, f.handler, f.user+":"+f.user+"@example.test:Person")
 	f.exec(t, `INSERT INTO control_environments(id,workspace_id,owner_user_id) VALUES($1,$1,$2)`, w.laptop, f.user)
 	f.exec(t, `INSERT INTO user_machines(id,user_id,environment_id,alias,platform,architecture,workspace_root,state,seat_state,public_identity_key) VALUES($1,$2,$1,'laptop','linux','amd64','/workspace','online','occupied',$3)`, w.laptop, f.user, newMachineKey(t))
 	endpoint := testutil.EndpointID(w.tunnel)
 	f.exec(t, `INSERT INTO tunnels(id,account_id,owner_team_id,name,stable_endpoint_id,stable_endpoint,created_by_host_id,created_by_actor_id) VALUES($1,$2,$3,$1,$4,$5,$6,$2)`, w.tunnel, f.user, f.teams[0], endpoint, "https://"+testutil.EndpointLabel(endpoint)+".example.test", w.laptop)
+	f.exec(t, `INSERT INTO session_recordings(id,team_id,machine_id,machine_name,session_id,trigger,key_generation,started_at) VALUES($1,$2,$3,'m','none','rule',1,now())`, w.recording, f.teams[0], w.laptop)
 	return w
 }
 
@@ -317,7 +331,7 @@ func (w credentialWorld) origin(kind string) credentialOrigin {
 	if kind == byPersonalSession {
 		team = workspace.Scope{ID: "personal"}
 	}
-	made, secret, err := w.f.tokens.Create(w.t.Context(), w.f.user, team, apitokens.CreateInput{Name: "ci"}, "")
+	made, secret, err := w.f.tokens.Create(w.t.Context(), w.f.user, team, apitokens.CreateInput{Name: "ci-" + uuid.NewString()}, "")
 	if err != nil {
 		w.t.Fatal(err)
 	}
@@ -424,7 +438,11 @@ func TestEveryWayToACredentialKeepsItsOrigin(t *testing.T) {
 				if kind != byPerson && !got.ServerAuthorized {
 					t.Error("its pb is not told to ask the server for every action")
 				}
-				status, code, list := w.f.do(t, http.MethodGet, "/v1/machines", got.AccessToken, "")
+				machines := "/v1/machines"
+				if kind == byRecipe {
+					machines += "?workspace=" + w.f.teams[0] // a recipe's session names it
+				}
+				status, code, list := w.f.do(t, http.MethodGet, machines, got.AccessToken, "")
 				if status != http.StatusOK || strings.Contains(list, w.laptop) != o.seesLaptop {
 					t.Errorf("machines = %d %s, with the person's laptop %v, want %v", status, code, strings.Contains(list, w.laptop), o.seesLaptop)
 				}
@@ -432,18 +450,18 @@ func TestEveryWayToACredentialKeepsItsOrigin(t *testing.T) {
 					return
 				}
 				o.end()
-				if status, code, _ := w.f.do(t, http.MethodGet, "/v1/machines", got.AccessToken, ""); status != http.StatusUnauthorized {
+				if status, code, _ := w.f.do(t, http.MethodGet, machines, got.AccessToken, ""); status != http.StatusUnauthorized {
 					t.Errorf("after its origin ended the session answers %d %s", status, code)
 				}
-				refreshDevice(t, w.f.handler, got.RefreshToken, http.StatusUnauthorized)
+				refreshDevice(t, w.f.handler, got.RefreshToken, http.StatusBadRequest)
 			})
 		}
 	}
 	for name, made := range lastingCredentials {
-		path := strings.NewReplacer("TEAM", w.f.teams[0], "TUNNEL", w.tunnel).Replace(made.path)
+		path := strings.NewReplacer("TEAM", w.f.teams[0], "TUNNEL", w.tunnel, "RECORDING", w.recording).Replace(made.path)
 		for _, kind := range []string{byPerson, byToken, bySession, byRecipe} {
 			status, code, _ := w.f.do(t, http.MethodPost, path, w.origin(kind).bearer, made.body)
-			if refused := status == http.StatusForbidden; refused != (kind != byPerson) || status == http.StatusUnauthorized || status >= 500 {
+			if refused := status == http.StatusForbidden; refused != (kind != byPerson) || status == http.StatusUnauthorized || code == "not_on_this_server" || status >= 500 {
 				t.Errorf("%s made by a %s = %d %s", name, kind, status, code)
 			}
 		}
@@ -508,8 +526,28 @@ func TestEveryWayToACredentialIsListed(t *testing.T) {
 		t.Errorf("sessions and pairings are made in %v; credentialWays has %v", got, listed)
 	}
 
+	queries, err := filepath.Glob("../db/queries/*.sql")
+	if err != nil || len(queries) == 0 {
+		t.Fatalf("no queries: %v", err)
+	}
+	for _, path := range queries {
+		source, err := os.ReadFile(path)
+		if err != nil {
+			t.Fatal(err)
+		}
+		name := ""
+		for line := range strings.Lines(string(source)) {
+			if after, ok := strings.CutPrefix(line, "-- name: "); ok {
+				name, _, _ = strings.Cut(after, " ")
+			}
+			if raw.MatchString(line) && !slices.Contains(append(makesCredential, "CreateClientAccessToken", "CreateClientRefreshToken"), name) {
+				t.Errorf("%s: query %s writes a session or a pairing; add it to makesCredential", path, name)
+			}
+		}
+	}
+
 	f := newTokenWorkspaceFixture(t)
-	rows, err := f.store.SQL().QueryContext(t.Context(), `SELECT DISTINCT table_name FROM information_schema.columns WHERE table_schema='paperboat' AND column_name ~ '(token|secret|auth|session|credential|key)_hash$'`)
+	rows, err := f.store.SQL().QueryContext(t.Context(), `SELECT DISTINCT table_name FROM information_schema.columns WHERE table_schema='paperboat' AND column_name ~ '((token|secret|auth|session|credential|key|code|jti)_hash|secret_sealed)$'`)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -577,6 +615,26 @@ func TestAnInstallCommandEndsWithItsToken(t *testing.T) {
 			}
 		}
 		w.f.exec(t, `UPDATE teams SET owner_account=$2 WHERE team_id=$1`, w.f.teams[0], w.f.user)
+	}
+}
+
+// A token that its team let in goes on setting up computers when its person's company sign-in has run out.
+func TestAnApprovedTokenInstallsWithoutItsPersonsCompanySignIn(t *testing.T) {
+	w := newCredentialWorld(t)
+	boss, team := "boss_"+w.f.user, w.f.teams[0]
+	w.f.exec(t, `INSERT INTO users(id,workos_subject,primary_email,status) VALUES($1,$1,$1||'@example.test','active')`, boss)
+	w.f.exec(t, `INSERT INTO team_members(team_id,account_id,membership_generation,role,active) VALUES($1,$2,1,'admin',true)`, team, boss)
+	o, unapproved := w.origin(byToken), w.origin(byToken)
+	_, early := w.enroll(unapproved.bearer)
+	w.f.exec(t, `UPDATE api_tokens SET sso_approved_at=CASE WHEN id=$1 THEN now() END WHERE team_id=$2`, o.id, team)
+	w.f.exec(t, `UPDATE team_members SET role='admin',sso_verified_at=now()-interval '2 days' WHERE team_id=$1 AND account_id=$2`, team, w.f.user)
+	w.f.exec(t, `UPDATE teams SET owner_account=$2,sso_required=true,sso_session_seconds=3600 WHERE team_id=$1`, team, boss)
+	verifier, key := w.pair(w.enroll(o.bearer))
+	w.install(verifier, key)
+	w.f.exec(t, `UPDATE user_machine_pairings SET expires_at=now()-interval '1 second' WHERE public_identity_key=$1`, key)
+	w.install(verifier, key)
+	if _, _, status, code := w.tryPair(early); status < 400 || status >= 500 {
+		t.Errorf("the install command of a token the team has not let in = %d %s", status, code)
 	}
 }
 

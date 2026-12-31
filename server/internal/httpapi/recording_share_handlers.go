@@ -26,6 +26,11 @@ func recordingShareHandler(s *recordings.Service, action string) http.HandlerFun
 		noStore(w)
 		limitEnvironmentJSON(w, r, 64<<10)
 		id, ctx := r.PathValue("recording_id"), r.Context()
+		// A link lasts until somebody stops it, so only a person makes or widens one, as an access key.
+		if (action == "create" || action == "update") && !isPerson(r) {
+			writeError(w, r, http.StatusForbidden, "person_required", "Only a signed-in person can share a recording. Do it in the console, or with pb signed in as yourself.")
+			return
+		}
 		var out any
 		var err error
 		switch action {

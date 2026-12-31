@@ -2,6 +2,7 @@ package usermachines
 
 import (
 	"context"
+	"database/sql"
 
 	"github.com/pinksaucepasta/paperboat/server/internal/auth"
 	"github.com/pinksaucepasta/paperboat/server/internal/db"
@@ -34,6 +35,15 @@ func pairingTokenTeamTx(ctx context.Context, tx *db.Tx, pairing dbsqlc.UserMachi
 		return "", ErrEnrollmentTokenExpired
 	}
 	return team, err
+}
+
+// withPairingToken is ctx as a request of the API token that made the pairing: a computer that pairs or fetches its
+// installation shows no credential, and what a team lets that token do does not wait for its person's company sign-in.
+func withPairingToken(ctx context.Context, account, apiToken sql.NullString) context.Context {
+	if !apiToken.Valid {
+		return ctx
+	}
+	return db.WithCredential(ctx, account.String, apiToken.String)
 }
 
 // refuseEndedOriginTx refuses the installation of verifier when its origin is unknown or has ended since, or the person
