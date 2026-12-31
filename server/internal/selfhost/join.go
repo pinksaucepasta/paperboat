@@ -25,8 +25,6 @@ import (
 // An owner adds a server to a region of theirs, and an admin a node for everyone (scope global), with one install line. The line carries a join token: pbh sends it with its address and its own claim code, and
 // the control plane then claims the machine at that address as whoever made the token (Enroll). A token is for one server, is good for
 // joinLifetime, and only its hash is kept.
-//
-// Prior art: teleport's join tokens (lib/web/join_tokens.go), tailscale's one-off auth keys.
 
 const (
 	joinLifetime = time.Hour

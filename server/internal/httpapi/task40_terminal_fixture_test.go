@@ -49,7 +49,7 @@ func TestTask40ServeTerminalSharing(t *testing.T) {
 	address := os.Getenv("PAPERBOAT_TASK40_BROWSER_LISTEN")
 	host, _, err := net.SplitHostPort(address)
 	if err != nil || net.ParseIP(host) == nil || !strings.HasPrefix(host, "100.") {
-		t.Fatal("private Tailscale listener required")
+		t.Fatal("private listener required")
 	}
 	runtimeHost := os.Getenv("PAPERBOAT_TASK40_RUNTIME_HOST")
 	dashboardHost := os.Getenv("PAPERBOAT_TASK40_DASHBOARD_HOST")

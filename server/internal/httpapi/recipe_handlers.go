@@ -17,7 +17,7 @@ import (
 	"github.com/pinksaucepasta/paperboat/shared/recipe"
 )
 
-// Recipes (PLAN F26). Byte fields (auth, wrapped, sealed, envelope) are standard base64 in JSON.
+// Recipes. Byte fields (auth, wrapped, sealed, envelope) are standard base64 in JSON.
 
 func teamOrPersonal(team string) workspace.Scope {
 	if team == "" {

@@ -28,7 +28,7 @@ func (e *eventsWorkOS) Organization(context.Context, string) (OrganizationState,
 	return OrganizationState{}, errors.New("workos down")
 }
 
-// F21-44: events mark their teams dirty in one statement, and a tick with nothing new (stale teams whose
+// Events mark their teams dirty in one statement, and a tick with nothing new (stale teams whose
 // reads keep failing) writes no row.
 func TestPostgresIdentitySyncWritesOncePerChange(t *testing.T) {
 	store := testStore(t)
@@ -95,7 +95,7 @@ func (f *failingOrgsWorkOS) Organization(ctx context.Context, id string) (Organi
 	return f.fakeWorkOS.Organization(ctx, id)
 }
 
-// F21-42: seven teams whose WorkOS read keeps failing do not hold the five slots of a tick: the eighth, healthy
+// Seven teams whose WorkOS read keeps failing do not hold the five slots of a tick: the eighth, healthy
 // team is reconciled by the second tick.
 func TestPostgresFailingTeamsDoNotStarveHealthyOnes(t *testing.T) {
 	store := testStore(t)

@@ -140,8 +140,7 @@ func TestSetupIsIdempotentAndPreservesCapabilities(t *testing.T) {
 		t.Fatal(err)
 	}
 	// A newly installed machine has its local-address lease at once: machine lists only read leases, and
-	// without one its daemon cannot bind the machine's local address (prod 2026-10-25: private access failed
-	// with EINVAL on 14 new machines).
+	// without one its daemon cannot bind the machine's local address.
 	var leaseSlot int
 	if err := store.SQL().QueryRowContext(ctx, `SELECT address_slot FROM paperboat.control_sync_leases WHERE machine_id=$1`, first.ID).Scan(&leaseSlot); err != nil {
 		t.Fatalf("new machine has no local-address lease: %v", err)
@@ -1871,7 +1870,7 @@ func TestFreshEnrollmentTakesTheNameOnceTheRetiredRecordIsRemoved(t *testing.T) 
 	if _, err := service.CreatePairing(ctx, PairingInput{EnrollmentToken: explicitStart.BootstrapToken, Verifier: "verifier-explicit-" + suffix, Alias: "studio", AliasExplicit: true, Platform: "linux", Architecture: "arm64", WorkspaceRoot: "/home/paperboat", RuntimeVersions: json.RawMessage(`{"pb":"test"}`), PublicIdentityKey: newIntegrationPublicIdentityKey(t)}); !errors.Is(err, ErrMachineNameConflict) {
 		t.Fatalf("explicit taken name pairing error = %v, want ErrMachineNameConflict", err)
 	}
-	// pb reset, then pb pair --name with the computer's own name (G-52): the record it replaces (offline, the reset
+	// pb reset, then pb pair --name with the computer's own name: the record it replaces (offline, the reset
 	// computer's own) holds the name, so the new machine is numbered until the cutover gives it the exact name.
 	if _, err := store.SQL().ExecContext(ctx, `INSERT INTO paperboat.user_machines (id,user_id,environment_id,alias,platform,architecture,workspace_root,state,seat_state) VALUES ($1,$2,$3,'fish','linux','arm64','/home/paperboat','offline','released')`, "mch_reset_"+suffix, userID, "env_reset_"+suffix); err != nil {
 		t.Fatal(err)
@@ -2889,7 +2888,7 @@ func TestMachineControlInitialReplayRotatesAfterExpiryWithoutCrossMachineCollisi
 	if err != nil {
 		t.Fatal("renewal with a fresh nonce-bearing proof rejected", err)
 	}
-	// F21-02: a correctly signed proof from a clock 10 minutes ahead is a clock_skew refusal, not a bad
+	// A correctly signed proof from a clock 10 minutes ahead is a clock_skew refusal, not a bad
 	// credential, so the machine corrects its time instead of being treated as signed out.
 	skewClaims := claims
 	skewClaims.OperationID, skewClaims.IssuedAt, skewClaims.ExpiresAt = "renew-skew-"+suffix, now.Add(10*time.Minute), now.Add(11*time.Minute)
@@ -3855,7 +3854,7 @@ func TestTerminalOperationsRescheduleQuietlyAndCreationEnds(t *testing.T) {
 	exec(`INSERT INTO paperboat.user_machine_terminal_session_operations (id,user_machine_id,terminal_session_id,operation,state,completed_at) VALUES ($1,$2,$3,'close','applied',now()-interval '8 days')`, old, machineID, closing)
 
 	// The worker takes the oldest 32 due operations; operations other tests left pending in this shared database
-	// would fill that batch before this test's own (red in CI runs of the whole package).
+	// would fill that batch before this test's own.
 	exec(`UPDATE paperboat.user_machine_terminal_session_operations SET next_attempt_at=now()+interval '1 day' WHERE user_machine_id<>$1 AND state='pending'`, machineID)
 	// No terminal control is configured, so every operation is a host that cannot be reached yet.
 	service := New(store, audit.NewWriter(store), Policy{TerminalCreateMaxAttempts: 4}, nil)
@@ -3928,7 +3927,7 @@ func TestTerminalOperationsRescheduleQuietlyAndCreationEnds(t *testing.T) {
 	}
 }
 
-// F3-20: a revoked or deleted machine never answers again, so its pending terminal operations end as failed
+// A revoked or deleted machine never answers again, so its pending terminal operations end as failed
 // (machine_removed) instead of being retried forever; a live machine's operation keeps pending.
 func TestTerminalOperationsOfRevokedAndDeletedMachinesEnd(t *testing.T) {
 	store := testStore(t)
@@ -3972,9 +3971,8 @@ func TestTerminalOperationsOfRevokedAndDeletedMachinesEnd(t *testing.T) {
 	}
 }
 
-// X-28: a second OS user of the same Windows host pairs into the same account. "Zoë Test" (space, non-ASCII) gets a
-// managed SSH target like any account (the machine_ssh_targets CHECK used to refuse it: HTTP 500); an account with a
-// quote in its name pairs without one.
+// A second OS user of the same Windows host pairs into the same account. "Zoë Test" (space, non-ASCII) gets a
+// managed SSH target like any account; an account with a quote in its name pairs without one.
 func TestSecondWindowsOSUserPairsWithAManagedSSHTarget(t *testing.T) {
 	store := testStore(t)
 	ctx := context.Background()

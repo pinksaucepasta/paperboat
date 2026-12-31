@@ -16,14 +16,9 @@ import (
 	"github.com/pinksaucepasta/paperboat/server/internal/teams"
 )
 
-// ReplaceRetiredMachineTx removes the disconnected or revoked record of a computer that was
-// added again. The caller has already proved it is the same computer (the new machine reports
-// SSH host keys the retired record owned) and that both records belong to userID.
-//
-// The removal is the normal machine removal: the ENV fence, peer authority, host-key claims,
-// sessions and control credentials of the retired record are released, and its audit history
-// stays (the row is soft-deleted and audit events are separate). The new machine then takes the
-// exact name the retired record held when it only got a numbered variant of it.
+// ReplaceRetiredMachineTx removes the disconnected or revoked record of a computer that was added again; the caller has
+// proved it is the same computer (SSH host keys) and that both records belong to userID. It is the normal removal, so
+// audit history stays. The new machine takes the retired record's exact name if it only got a numbered variant.
 func (s *Service) ReplaceRetiredMachineTx(ctx context.Context, tx *db.Tx, userID, retiredID, replacementID string) error {
 	_, err := s.replaceMachineTx(ctx, tx, userID, retiredID, replacementID, true)
 	return err
@@ -43,7 +38,6 @@ var ErrAlreadyReplaced = errors.New("the old machine record was already replaced
 // (make-before-break). The replacement takes the old record's local address and exact name in the same
 // transaction. The caller is the account owner, who may remove the old record anyway, so its state is not
 // checked; an old record that is already gone is a no-op, so a retry after a lost answer succeeds.
-// Prior art: Tailscale RegisterRequest.OldNodeKey (tailcfg/tailcfg.go) re-keys the same node, which keeps its address.
 func (s *Service) ReplaceMachine(ctx context.Context, userID, retiredID, replacementID string) error {
 	retiredID, replacementID = strings.TrimSpace(retiredID), strings.TrimSpace(replacementID)
 	if retiredID == "" || replacementID == "" || retiredID == replacementID {
@@ -209,14 +203,10 @@ func (s *Service) auditReplacedTx(ctx context.Context, tx *db.Tx, userID string,
 	return s.audit.WriteTx(ctx, tx, audit.Event{ActorUserID: userID, ActorType: audit.ActorUser, EventType: "machine.replaced", ResourceType: "user_machine", ResourceID: replacementID, IdempotencyKey: "machine.replaced:" + retired.ID + ":" + replacementID, Metadata: map[string]any{"replaced_machine_id": retired.ID, "alias": retired.Alias}})
 }
 
-// retireForFreshEnrollmentTx honours a pairing's replaces_machine_id hint when a fresh machine is
-// about to be created and the old record is already retired (removed in the dashboard, or revoked).
-// A record that may still work is replaced only after the new machine is verified (ReplaceMachine).
-// The hint is a request, never authority: only a retired (disconnected, revoked or already removed)
-// personal record of the same account is acted on, or a retired one of a team whose machines the account
-// manages; anything else, including live machines, other accounts' records and unknown ids, is ignored.
-// A record that is not yet removed is removed first, which frees its exact name. It returns the retired record,
-// whose local address the new machine adopts, and whose place in its team.
+// retireForFreshEnrollmentTx honours a pairing's replaces_machine_id hint. The hint is never authority: only a retired
+// personal record of the same account, or of a team whose machines it manages, is acted on. A record that may still work
+// is replaced only after the new machine is verified (ReplaceMachine). It returns the retired record, whose local
+// address and team place the new machine adopts.
 func (s *Service) retireForFreshEnrollmentTx(ctx context.Context, tx *db.Tx, userID, hint, newID string) (retired dbsqlc.UserMachine, err error) {
 	hint = strings.TrimSpace(hint)
 	if hint == "" || hint == newID {

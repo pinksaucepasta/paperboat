@@ -14,7 +14,7 @@ import (
 // What the database itself holds for a tunnel: one winner per operation key, names used once, and configuration and
 // audit rows that never change.
 func TestTunnelConstraintsOnPostgres(t *testing.T) {
-	f := newTRK07PostgresFixture(t)
+	f := newTunnelPostgresFixture(t)
 	ctx := context.Background()
 	account, host := f.accounts[0], "mch_trk07_primary_"+f.suffix
 	t.Cleanup(grantProPlan(t, f.database, account))

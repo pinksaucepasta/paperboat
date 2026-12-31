@@ -37,9 +37,8 @@ func noteRefusal(r *http.Request, code string) {
 // apiTokenAuth authenticates "Authorization: Bearer pbat_…" before routing. The request then
 // carries a principal acting as the token's creator, pinned to the token's workspace: no
 // selector selects it, another selector is 403 workspace_unavailable. Other credentials pass
-// through to the route's own authentication.
-// Failed authentications are limited per client network (F21-14): a network out of attempts is
-// refused before the database is asked.
+// through to the route's own authentication. Failed authentications are limited per client
+// network: a network out of attempts is refused before the database is asked.
 func apiTokenAuth(tokens *apitokens.Service, failures *ratelimit.Limiter, next http.Handler) http.Handler {
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		secret, ok := bearerToken(r)
@@ -185,7 +184,7 @@ func apiTokenCreate(tokens *apitokens.Service) http.HandlerFunc {
 				days = -1 // explicit 0 is out of range, not the default
 			}
 		}
-		// A retry with the same Idempotency-Key returns the same token and secret (F21-12).
+		// A retry with the same Idempotency-Key returns the same token and secret.
 		token, secret, err := tokens.Create(r.Context(), account, ws, apitokens.CreateInput{Name: in.Name, ExpiresInDays: days, Scope: in.Scope, Permissions: in.Permissions}, r.Header.Get("Idempotency-Key"))
 		if err != nil {
 			writeAPITokenError(w, r, tokens, err)
@@ -505,7 +504,7 @@ func missingID(id string) string {
 }
 
 // apiTokenSessionCreate exchanges an API token (the request's bearer) for a token-backed CLI
-// session of its creator: pb signs in with a token this way (PLAN F18-06).
+// session of its creator: pb signs in with a token this way.
 func apiTokenSessionCreate(machines *auth.DeviceService) http.HandlerFunc {
 	return func(w http.ResponseWriter, r *http.Request) {
 		noStore(w)

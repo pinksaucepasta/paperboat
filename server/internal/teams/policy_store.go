@@ -20,9 +20,9 @@ import (
 	"github.com/pinksaucepasta/paperboat/shared/policy"
 )
 
-// The workspace policy (PLAN F18) is part of team permissions: the store lives here so that a
+// The workspace policy is part of team permissions: the store lives here so that a
 // save is serialized with membership and machine changes (Lock) and fences decisions through
-// the team generation exactly as a grant change did.
+// the team generation exactly as a grant change does.
 
 var (
 	ErrPolicyConflict    = errors.New("the policy changed since it was read; reload it and try again")

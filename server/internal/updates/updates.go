@@ -2,8 +2,6 @@
 // admin panel and what is left. The database holds how far it is, so it goes on whichever server leads and after a restart. A
 // machine's pbh does its own part and goes back by itself when the new version does not become healthy; this package decides who is
 // next, watches a region before the next one, and takes a whole region back when one of its machines fails.
-//
-// Prior art: teleport's halt-on-error rollout by groups (lib/autoupdate/rollout/strategy_haltonerror.go).
 package updates
 
 import (

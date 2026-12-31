@@ -12,27 +12,13 @@ import (
 	"github.com/jackc/pgx/v5/pgxpool"
 )
 
-// The peer policy cache (PLAN 3b / WHITEBOARD "in-memory peer policy, computed on change"). Each endpoint's policy
-// part of its configuration (its own binding, every peer with its scopes, the refresh hint and the peers' owning
-// teams) is built once from PostgreSQL and then served from memory until something it depends on changes.
-//
-// One invalidation owner: the machine_events notifications named "policy:<key>". The topic publishers
-// (paperboat.publish_machine_topic / publish_account_topic, migrations 110, 150 and later) send one with the machine
-// id or "account:<id>" for every topic but private_routes, tunnels and machine_services (migration 453: a busy
-// account's route and temporary tunnel churn dropped all of its documents about once a second); migration 334 adds
-// paperboat.publish_peer_policy, which sends "policy:<key>" from a trigger on every table the
-// document reads (TestPeerPolicyInvalidationCoversEveryMutationPathOnPostgres checks each write). A cached document
-// depends on its own endpoint and account, on every peer's endpoint, machine and account, and on every team one of
-// these accounts or machines belongs to ("team:<id>", teamKeys); a notification naming any of them drops it.
-// Every server replica runs its own LISTEN session, so replicas stay in sync without talking
-// to each other. A document also ends at the earliest time-based input it was built from (a grant or certificate
-// expiry, a team's paid period) and after maxPolicyAge at most. Configuration requests still allocate their
-// generation (one row update) and sign per request; relay rows are reused for relayNodeTTL (relay_nodes.go).
-//
-// Prior art: headscale compiles the policy once per change and keeps per-node filter rules in memory
-// (hscontrol/policy/v2/policy.go, filterRulesMap/updateLocked); NetBird builds the account's network map in memory
-// and pushes it (management/server/types/account_components.go). Both invalidate on the write path; here the write
-// path is the database triggers, so writes from any replica, worker or migration are covered alike.
+// The peer policy cache: each endpoint's policy part of its configuration is built once from PostgreSQL and served from
+// memory until something it depends on changes. One invalidation owner: the "policy:<key>" notifications, sent by the
+// topic publishers (not for private_routes, tunnels, machine_services) and by paperboat.publish_peer_policy, a trigger
+// on every table the document reads, so writes from any replica, worker or migration count. A document depends on its
+// own and every peer's endpoint, machine and account and on their teams ("team:<id>", teamKeys). It also ends at the
+// earliest time-based input (grant, certificate, paid period) and after maxPolicyAge. Generations and signatures are
+// still made per request.
 
 // maxPolicyAge bounds a cached document whose inputs did not change: defence in depth behind the notifications, not
 // the mechanism. An idle daemon renews about once a minute, so this is roughly ten builds saved per endpoint.
@@ -215,7 +201,7 @@ func (c *policyCache) reset(listening bool) {
 
 // policyKeys are the notification keys a document depends on, besides its teams (teamKeys): its own endpoint and
 // account and every peer's endpoint, machine and account. "self:" keys are its own endpoint's only:
-// an access session is read by the documents of its two endpoints and no peer's (migration 513).
+// an access session is read by the documents of its two endpoints and no peer's.
 func policyKeys(self networkBinding, peers map[string]*networkPeer) []string {
 	keys := []string{self.EndpointID, "self:" + self.EndpointID, "account:" + self.AccountID}
 	if self.MachineID != "" {
@@ -231,7 +217,7 @@ func policyKeys(self networkBinding, peers map[string]*networkPeer) []string {
 }
 
 // teamKeys are the keys of the teams the accounts and machines among keys belong to, read from the snapshot tx the
-// document is built from: a team's change is notified once, as "team:<id>" (migration 817). A write that adds one of
+// document is built from: a team's change is notified once, as "team:<id>". A write that adds one of
 // these relations after the snapshot also names its account or machine, so the document falls with that.
 func teamKeys(ctx context.Context, tx *sql.Tx, keys []string) ([]string, error) {
 	var accounts, machines []string
@@ -316,9 +302,9 @@ func (s *NetworkService) ListenPolicy(ctx context.Context, direct policyListenPo
 	for {
 		n, err := s.policyConn.WaitForNotification(session)
 		if err == nil {
-			// Only "policy:<key>" drops documents: the peer policy triggers (migration 334) and the topic publishers send
-			// it (migration 453, except for the private_routes, tunnels and machine_services topics, which name nothing
-			// a document reads). A bare key is the daemons' wake-up.
+			// Only "policy:<key>" drops documents: the peer policy triggers and the topic publishers send it (except for the
+			// private_routes, tunnels and machine_services topics, which name nothing a document reads).
+			// A bare key is the daemons' wake-up.
 			if key, ok := strings.CutPrefix(n.Payload, "policy:"); ok {
 				s.cache.notify(key)
 			}

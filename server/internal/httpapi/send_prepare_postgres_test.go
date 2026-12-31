@@ -29,12 +29,9 @@ import (
 	"github.com/pinksaucepasta/paperboat/shared/terminalprotocol"
 )
 
-// sendPrepareFixture is the isolated PostgreSQL world one prepare test runs
-// in: a router with device auth, machines, team inbox and account
-// preferences, plus control-plane routes so descriptors mint without a live
-// runtime. Every test builds its own fixture; resetIntegrationTables (via
-// newSendPrepareRouter) wipes the isolated database first, like the auth
-// integration router.
+// sendPrepareFixture is the isolated PostgreSQL world of one prepare test: a router with device auth, machines, team
+// inbox, account preferences and control-plane routes, so descriptors mint without a live runtime. newSendPrepareRouter
+// wipes the database first.
 type sendPrepareFixture struct {
 	t         *testing.T
 	ctx       context.Context
@@ -149,12 +146,9 @@ func (f *sendPrepareFixture) machine(id, owner, alias string, fileReceive, onlin
 	f.exec(`INSERT INTO paperboat.control_environments(id,workspace_id,owner_user_id,desired_state) VALUES($1,$2,$3,'active') ON CONFLICT DO NOTHING`, "env_"+id, id, owner)
 }
 
-// route wires the destination environment's control-plane rows so the
-// descriptor mints without a live runtime. Every field the
-// runtime_carrier_current join checks is kept equal: tunnel process_epoch ==
-// carrier edge_process_epoch, machine public_identity_key == carrier
-// public_identity_key, machine worker/installation generations == carrier's,
-// route revisions == 1, heartbeats fresh.
+// route wires the destination's control-plane rows so the descriptor mints without a live runtime. Every field the
+// runtime_carrier_current join checks is kept equal (process epochs, identity key, generations), with route
+// revisions 1 and fresh heartbeats.
 func (f *sendPrepareFixture) route(env, machineID string) {
 	f.t.Helper()
 	edge := "edge_" + env

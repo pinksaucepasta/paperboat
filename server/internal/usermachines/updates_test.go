@@ -59,9 +59,8 @@ func TestUpdateObservationHashIsStable(t *testing.T) {
 	}
 }
 
-// Every heartbeat reports the update state under a new operation. Before, each report rewrote
-// user_machine_update_observations (~430 row versions an hour per machine on staging, PLAN 3b); now the same state
-// is rewritten only once the stored report is older than half the offline cutoff, and a new version at once.
+// Every heartbeat reports the update state under a new operation. The same state is rewritten only once the
+// stored report is older than half the offline cutoff, and a new version at once.
 func TestUnchangedUpdateObservationWritesNoRowPostgres(t *testing.T) {
 	f := newWorkspaceMachineFixture(t)
 	environment := "env_" + f.suffix

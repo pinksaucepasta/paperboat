@@ -26,9 +26,9 @@ import (
 	"github.com/pinksaucepasta/paperboat/server/internal/teams"
 )
 
-// Company sign-in against providers we did not write (tools/ci-job.sh names their images): Dex, and Vercel's emulator as Okta,
-// Google and Microsoft. Their pages are filled in as a person would. Each stands behind a test certificate, because our server
-// asks no provider without HTTPS.
+// Company sign-in against providers we did not write (tools/ci-job.sh names their images): Dex, and an emulator of Okta,
+// Google and Microsoft. Their pages are filled in as a person would. Each stands behind a test certificate, because our
+// server asks no provider without HTTPS.
 
 // front is an HTTPS address in front of a port of this machine where a provider will listen.
 func (c *company) front() (address string, port int) {

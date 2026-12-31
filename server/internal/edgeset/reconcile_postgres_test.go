@@ -329,10 +329,10 @@ func TestWorkspaceEdgeSetRanksByMedianMachineOnPostgres(t *testing.T) {
 	}
 }
 
-// The latency ranking is read before the serializable reconcile transaction: inside it, its SIREAD locks over
-// every machine's samples exhausted Postgres's predicate-lock memory (08:48Z 2026-11-19) and made revokes of
-// those machines fail. The reconcile holds no predicate lock on machines or samples, and a revoke of one of
-// the scope's machines commits while the reconcile is still open.
+// The latency ranking is read before the serializable reconcile transaction: inside it, SIREAD locks over
+// every machine's samples exhaust Postgres's predicate-lock memory and make revokes of those machines fail.
+// The reconcile holds no predicate lock on machines or samples, and a revoke of one of the scope's machines
+// commits while the reconcile is still open.
 func TestReconcileLeavesMachinesAloneAndARevokeCommitsOnPostgres(t *testing.T) {
 	f := newNearestFixture(t)
 	a, b := f.node("a"), f.node("b")
@@ -466,10 +466,9 @@ func TestReconcileKeepsRegionWithAnotherReadyNode(t *testing.T) {
 	}
 }
 
-// An assigned pair is blind (the first attach has nothing measured) and was never revisited, so a farther region kept a
-// place forever: production had {india 38 ms, us 286 ms} while europe (175 ms) was nearer. The machine measures every
-// region, so the full sweep re-ranks an assigned pair from those and leaves a pair a person chose: Paperboat's regions and a
-// workspace's own alike.
+// An assigned pair is blind (the first attach has nothing measured), so a farther region could keep a place
+// forever. The machine measures every region, so the full sweep re-ranks an assigned pair from those and leaves
+// a pair a person chose: Paperboat's regions and a workspace's own alike.
 func TestAssignedPairIsRerankedFromMeasurementsOnPostgres(t *testing.T) {
 	for mode, role := range map[string]string{"managed-only": "relay", "self-hosted-only": "edge"} {
 		t.Run(mode, func(t *testing.T) { testRerank(t, mode, role) })

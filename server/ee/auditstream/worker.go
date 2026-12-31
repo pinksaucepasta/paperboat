@@ -21,13 +21,9 @@ const settle = 30 * time.Second
 // another server process never sends the same batch at the same time.
 const claimLease = 3 * time.Minute
 
-// Deliver is one worker tick: every destination that is due gets the events after its cursor, in
-// order, in batches of at most business.audit_stream_batch_bytes, then (include_flows) the final
-// flow rows after its flow cursor. Each successful send moves its own cursor;
-// failure retries with exponential backoff up to business.audit_stream_max_backoff and, after
-// business.audit_stream_alert_after of failures, emails the team's owners and admins once.
-// A team that is unpaid, suspended or deleted gets nothing; its cursors stay, so what it missed is sent once it is
-// paid or active again.
+// Deliver is one worker tick: every due destination gets the events after its cursor, in order and in bounded batches,
+// then (include_flows) the final flow rows. Each successful send moves its own cursor; a failure backs off and alerts
+// the team's owners and admins once. An unpaid, suspended or deleted team gets nothing and keeps its cursors.
 func (s *Service) Deliver(ctx context.Context) error {
 	rows, err := s.db.SQL().QueryContext(ctx, `UPDATE paperboat.audit_stream_destinations d SET next_attempt_at=now()+make_interval(secs=>$1)
  FROM (SELECT team_id,kind FROM paperboat.audit_stream_destinations WHERE next_attempt_at<=now() AND paperboat.team_paid_entitled(team_id) ORDER BY next_attempt_at LIMIT 20 FOR UPDATE SKIP LOCKED) due

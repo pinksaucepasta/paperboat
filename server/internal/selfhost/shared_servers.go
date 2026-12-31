@@ -22,11 +22,12 @@ import (
 	"github.com/pinksaucepasta/paperboat/shared/relaylimits"
 )
 
-// Several accounts and teams can have one server, each for its own tunnels and relay traffic: whoever has it makes a code that works once,
-// and whoever uses the code has it too. All of them may do the same with it (serverScope): version, ports and address are the
-// server's; the name (node_name_v1, migration 1054), the region it is in (node_region_v1, migration 1052), its ID, the two
-// switches, when it was added and removing it are each one's own. One of them is in the server's own row (selfhost_servers), the others in selfhost_server_accounts; selfhost_server_scopes is all of them, and nothing but selfhost_hand_over_v1 depends on who is where. Traffic
-// passes one check (selfhost_node_usable_v1, migration 960). The machine itself is never told: it runs what any of them needs.
+// Several accounts and teams can have one server, each for its own tunnels and relay traffic: whoever has it makes a
+// code that works once, and whoever uses it has it too. All may do the same with it (serverScope). Version, ports and
+// address are the server's; name, region, ID, the two switches, when it was added and removing it are each one's own.
+// One holder is in selfhost_servers, the others in selfhost_server_accounts (selfhost_server_scopes is all of them), and
+// only selfhost_hand_over_v1 depends on who is where. Traffic passes one check (selfhost_node_usable_v1).
+// The machine is never told: it runs what any of them needs.
 //
 // Nobody learns who else has a server.
 

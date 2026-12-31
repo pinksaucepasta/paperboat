@@ -78,7 +78,7 @@ func TestNetworkApplicationExpiryOnPostgres(t *testing.T) {
 		if endpoint.role == wire.RoleMachine {
 			registration.MachineID, registration.MachineGeneration = machine, 1
 		}
-		// F21-157: the registration replays two serialization failures (40001) instead of failing.
+		// The registration replays two serialization failures (40001) instead of failing.
 		pending, restore := db.InjectSerializationFailures(2)
 		_, err := service.Register(ctx, registration)
 		restore()
@@ -149,9 +149,9 @@ func TestNetworkApplicationExpiryOnPostgres(t *testing.T) {
 			}
 		}
 	}
-	// F21-164: a client holds 100 terminals on one machine. Each terminal's session projects three scopes, and the bound
-	// of 96 access scopes held only 32 of them: the 33rd and later were refused with "virtual UDP requires explicit peer and
-	// port admission".
+	// A client holds 100 terminals on one machine. Each terminal's session projects three scopes, so the access scope
+	// bound must hold them all, or later terminals are refused with "virtual UDP requires explicit peer and port
+	// admission".
 	execute(`INSERT INTO user_machine_access_sessions(credential_kind,id,user_machine_id,user_id,environment_id,cli_client_session_id,http_base_url,helper_terminal_session_id,helper_file_session_id,capabilities,operation_id,expires_at)
  SELECT 'control_plane_signed',$1||'-term-'||i,$2,$3,$4,$5,'https://machine.example.test',$6||i,$7||i,ARRAY['terminal','files','private_access'],$8||i,$9 FROM generate_series(1,100) i`, access, machine, account, environment, cli, "terminal_hundred_"+suffix, "files_hundred_"+suffix, "operation_hundred_"+suffix, now.Add(2*time.Minute))
 	for _, endpoint := range []string{cli, machine} {

@@ -1264,29 +1264,29 @@ func TestAnAppOnAnotherDeviceOnPostgres(t *testing.T) {
 	f.addMachine(second, "lab")
 	nas := f.mustPublish(wire.ServicePublish{Kind: wire.KindHost, Name: "test", Target: "192.168.1.10", Ports: "22", MachineID: f.machine})
 	lan := f.mustPublish(wire.ServicePublish{Kind: wire.KindSubnet, Name: "lan", Target: "10.0.0.0/24", MachineID: f.machine})
-	app := wire.ServicePublish{Kind: wire.KindHostPort, Name: "coolify", Port: 8000, On: nas.ID, MachineID: f.machine}
+	app := wire.ServicePublish{Kind: wire.KindHostPort, Name: "dashboard", Port: 8000, On: nas.ID, MachineID: f.machine}
 	with := func(change func(*wire.ServicePublish)) wire.ServicePublish {
 		in := app
 		change(&in)
 		return in
 	}
-	coolify := f.mustPublish(app)
-	if !slices.Equal(coolify.Names, []string{"coolify.test", "coolify.test.office"}) || coolify.FQDN != "coolify.test.local.example.test" || coolify.Target != "192.168.1.10" ||
-		coolify.Port != 8000 || coolify.Address != "" || coolify.On == nil || *coolify.On != (wire.ServiceOn{ID: nas.ID, Name: "test", Kind: wire.KindHost}) || !coolify.ReachableByYou {
-		t.Fatalf("coolify %+v", coolify)
+	dashboard := f.mustPublish(app)
+	if !slices.Equal(dashboard.Names, []string{"dashboard.test", "dashboard.test.office"}) || dashboard.FQDN != "dashboard.test.local.example.test" || dashboard.Target != "192.168.1.10" ||
+		dashboard.Port != 8000 || dashboard.Address != "" || dashboard.On == nil || *dashboard.On != (wire.ServiceOn{ID: nas.ID, Name: "test", Kind: wire.KindHost}) || !dashboard.ReachableByYou {
+		t.Fatalf("dashboard %+v", dashboard)
 	}
 	// A name is unique under its parent, not across them; a short one across the workspace.
-	f.mustPublish(wire.ServicePublish{Kind: wire.KindPort, Name: "coolify", Port: 8080, MachineID: f.machine})
+	f.mustPublish(wire.ServicePublish{Kind: wire.KindPort, Name: "dashboard", Port: 8080, MachineID: f.machine})
 	plex := f.mustPublish(with(func(in *wire.ServicePublish) { in.Name, in.On, in.Target, in.Port = "plex", lan.ID, "10.0.0.7", 32400 }))
 	if !slices.Equal(plex.Names, []string{"plex.office"}) || plex.On.Kind != wire.KindSubnet {
 		t.Fatalf("plex %+v", plex)
 	}
-	if moved := f.mustPublish(with(func(in *wire.ServicePublish) { in.Port, in.Scope = 8443, wire.ScopeTopLevel })); moved.ID != coolify.ID || moved.Port != 8443 ||
-		!slices.Equal(moved.Names, []string{"coolify", "coolify.test", "coolify.test.office"}) {
+	if moved := f.mustPublish(with(func(in *wire.ServicePublish) { in.Port, in.Scope = 8443, wire.ScopeTopLevel })); moved.ID != dashboard.ID || moved.Port != 8443 ||
+		!slices.Equal(moved.Names, []string{"dashboard", "dashboard.test", "dashboard.test.office"}) {
 		t.Fatalf("moved %+v", moved)
 	}
 	var taken *machineservices.NameTakenError
-	if _, e := f.publish(f.owner, f.personal, with(func(in *wire.ServicePublish) { in.Name, in.On, in.Target = "coolify", lan.ID, "10.0.0.7" })); !errors.As(e, &taken) || taken.Holder() != "port 8080" {
+	if _, e := f.publish(f.owner, f.personal, with(func(in *wire.ServicePublish) { in.Name, in.On, in.Target = "dashboard", lan.ID, "10.0.0.7" })); !errors.As(e, &taken) || taken.Holder() != "port 8080" {
 		t.Errorf("a name of the machine: %v", e)
 	}
 	other := f.mustPublish(wire.ServicePublish{Kind: wire.KindHost, Name: "cam", Target: "192.168.1.11", MachineID: second})
@@ -1308,7 +1308,7 @@ func TestAnAppOnAnotherDeviceOnPostgres(t *testing.T) {
 			t.Errorf("%s: %v, want %v", name, e, c.want)
 		}
 	}
-	if _, e := f.s.ChangeService(f.ctx, f.owner, f.personal, coolify.ID, wire.ServiceChange{AddPorts: []string{"22"}}); !errors.Is(e, wire.ErrInvalid) {
+	if _, e := f.s.ChangeService(f.ctx, f.owner, f.personal, dashboard.ID, wire.ServiceChange{AddPorts: []string{"22"}}); !errors.Is(e, wire.ErrInvalid) {
 		t.Errorf("more ports: %v", e)
 	}
 	// Whom no rule lets in is not told of it, also with a rule on the device.
@@ -1343,7 +1343,7 @@ func TestAnAppOnAnotherDeviceOnPostgres(t *testing.T) {
 		t.Errorf("with a rule on the device a member sees %q", got)
 	}
 	allow(teamApp.ID)
-	if got := seen(); !slices.Equal(got, []string{"coolify", "test"}) {
+	if got := seen(); !slices.Equal(got, []string{"dashboard", "test"}) {
 		t.Errorf("with a rule on the app a member sees %q", got)
 	}
 	if item, _ := f.item(f.member); item.LANServices[0].Port != 8443 || item.LANServices[0].Address != "" {
@@ -1361,7 +1361,7 @@ func TestAnAppOnAnotherDeviceOnPostgres(t *testing.T) {
 	if e != nil || len(page.Items) != 1 || page.Items[0].Kind != wire.KindPort {
 		t.Fatalf("left after the device and the network went: %+v %v", page.Items, e)
 	}
-	if got := f.mustPublish(wire.ServicePublish{Kind: wire.KindHost, Name: "coolify", Target: "192.168.1.12", MachineID: second}); got.Names[0] != "coolify" {
+	if got := f.mustPublish(wire.ServicePublish{Kind: wire.KindHost, Name: "dashboard", Target: "192.168.1.12", MachineID: second}); got.Names[0] != "dashboard" {
 		t.Fatalf("its short name is not free again: %+v", got)
 	}
 }

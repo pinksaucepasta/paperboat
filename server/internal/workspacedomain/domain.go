@@ -1,5 +1,5 @@
 // Package workspacedomain owns the domains a workspace adds once and then uses for any tunnel
-// hostname under them (ngrok reserved domains, Vercel team domains). A domain is verified once by its
+// hostname under them. A domain is verified once by its
 // _acme-challenge CNAME, which also delegates DNS-01 for one wildcard certificate (the domain and *.domain)
 // that every hostname under it reuses. Tunnel hostnames point at the workspace domain.
 // A domain for private access (PurposePrivate) instead names the workspace's machines on its own computers and phones; it never
@@ -705,7 +705,7 @@ func (s *Service) Records(ctx context.Context, row dbsqlc.WorkspaceDomain, apexU
 
 // regionRecords send each region of the workspace's own edges its TCP and UDP visitors straight, at <region>.<domain>: the wildcard is
 // one answer for every region. Also while the workspace uses Paperboat's nodes: a TCP or UDP tunnel moves to own nodes only once DNS has
-// the region's record (migration 1238).
+// the region's record.
 // None for a name a web tunnel has.
 func (s *Service) regionRecords(ctx context.Context, row dbsqlc.WorkspaceDomain) ([]Record, error) {
 	kind, id := "account", row.AccountID.String

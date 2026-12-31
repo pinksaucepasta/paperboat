@@ -27,7 +27,6 @@ import (
 // claimed at and an AAAA record for the IPv6 it reported once that answered as the same node; withdrawn on removal.
 // A node that runs an edge also gets its carrier-tunnel name (carriertunnel.Host under RuntimeBaseDomain) with the
 // same addresses and lifecycle; an explicit record beats the runtime wildcard, so the edge's runtime certificate covers it.
-// Prior art: headscale publishes each node's MagicDNS name from its node list (hscontrol/mapper).
 type NodeNames struct {
 	DB     *db.DB
 	Domain string
@@ -238,13 +237,12 @@ WHERE coalesce(s.addresses,published.desired_addresses) IS NOT NULL ORDER BY r.h
 
 type workspaceName struct{ label, addresses string }
 
-// workspaceNames are the names of the workspaces with own edges, where their domains point, and what each answers now: every
-// live edge of the workspace's region pair, or of its other regions while the pair has none, at most $2 addresses, one node of each
-// region first. One that is down, draining or removed leaves at
-// once; a new one enters as soon as it is linked to another edge, so that it can pass visitors on, or when no other could be listed.
-// When none is live, the last addresses that are still the workspace's stay: without the record the wildcard above would send
-// its visitors to Paperboat's edges.
-// shortcut: a link to any edge counts, also to one of another workspace; name the peers in the heartbeat if a shared node ever enters early.
+// workspaceNames are the names of the workspaces with own edges, where their domains point, and what each answers now:
+// every live edge of the workspace's region pair, or of its other regions while the pair has none, at most $2 addresses,
+// one node of each region first. One that is down, draining or removed leaves at once; a new one enters once linked to
+// another edge (so it can pass visitors on) or when no other could be listed. With none live, the last addresses that are
+// still the workspace's stay: without the record the wildcard above would send its visitors to Paperboat's edges.
+// A link to any edge counts, also to another workspace's.
 func (n *NodeNames) workspaceNames(ctx context.Context) ([]workspaceName, error) {
 	rows, err := n.DB.Pool().Query(ctx, `WITH pool AS MATERIALIZED (
  SELECT m.scope_kind AS kind,m.scope_id AS id,n.id AS node,paperboat.node_region_v1(n.id,m.scope_kind,m.scope_id) AS region,a.ip,

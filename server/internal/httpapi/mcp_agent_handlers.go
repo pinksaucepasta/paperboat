@@ -18,8 +18,8 @@ import (
 
 // The person's side of the hosted MCP endpoint: which AI agents are connected and what each may change. Reading and
 // disconnecting are open to the person's CLI and API tokens (they only reduce access); the route that GIVES an agent more
-// (write toolsets, the approval) is the person's own browser session with CSRF, so nothing an agent holds (MCP token, CLI login, API
-// token) can turn writes on. Prior art: Fly's per-area scopes and its mcp-clients revoke page.
+// (write toolsets, the approval) is the person's own browser session with CSRF, so nothing an agent holds (MCP token,
+// CLI login, API token) can turn writes on.
 
 // MCPAgents is the account's AI agents (mcpauth.Authorizer).
 type MCPAgents interface {

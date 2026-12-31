@@ -22,7 +22,7 @@ import (
 	"github.com/pinksaucepasta/paperboat/server/internal/config"
 )
 
-// L11 B6: a destination streams final flow rows after the audit batch, only when include_flows is
+// A destination streams final flow rows after the audit batch, only when include_flows is
 // on, from the end of the flow log at the moment it was turned on, with its own cursor.
 func TestPostgresAuditStreamFlows(t *testing.T) {
 	store := testStore(t)

@@ -142,7 +142,7 @@ func normalizeRevoked(base, rows map[string]map[string]any) map[string]map[strin
 	return rows
 }
 
-// The per-machine revoke with the row triggers of before migration 813, the Down sections of 813-815.
+// The per-machine revoke with row triggers, as the Down sections of the migrations restore them.
 func oldRevoke(ctx context.Context, t *testing.T, tx *db.Tx, team, machine string, measure func(func())) {
 	t.Helper()
 	for _, file := range []string{"815_cli_session_statement_trigger", "814_peer_certificate_statement_trigger", "813_peer_identity_statement_triggers"} {

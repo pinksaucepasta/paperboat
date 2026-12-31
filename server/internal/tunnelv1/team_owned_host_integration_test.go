@@ -9,7 +9,7 @@ import (
 // A machine moved into a team (pb team machine transfer-to-team) belongs to the team: its owner can no longer create
 // tunnels from it until a team machine grant allows them, and the refusal says which team owns it. Moved back, it works.
 func TestTunnelCreateFromATeamOwnedMachineNamesTheTeamOnPostgres(t *testing.T) {
-	f := newTRK07PostgresFixture(t)
+	f := newTunnelPostgresFixture(t)
 	ctx := context.Background()
 	account, host := f.accounts[0], "mch_trk07_primary_"+f.suffix
 	team := "team_owned_" + f.suffix

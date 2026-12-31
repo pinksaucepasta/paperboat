@@ -1,6 +1,5 @@
-// Package retention bounds the tables that grow with traffic (PLAN 3b, storage): nothing deleted from them, so
-// every request, credential and report stayed forever (374 MB of test traffic on 2026-10-23; terabytes at 100k
-// users). Each policy deletes rows past its window (config.Retention, one place) in batches of Batch rows, each its
+// Package retention bounds the tables that grow with traffic, so requests, credentials and reports do not stay
+// forever. Each policy deletes rows past its window (config.Retention, one place) in batches of Batch rows, each its
 // own short statement (FOR UPDATE SKIP LOCKED, so it never waits on a live row), and a pass loops until every policy
 // is caught up or Budget is spent, so the pruning keeps up with any write rate.
 package retention
@@ -127,10 +126,10 @@ var policies = []policy{
 	{"control_reconciliation_attempts", batchOf("control_reconciliation_attempts",
 		`state IN ('succeeded','failed','cancelled') AND finished_at < now()-make_interval(secs=>$2)`),
 		seconds(func(c config.Retention) time.Duration { return c.FinishedOperations })},
-	// An edge's admission past the time its late usage reports are still accepted. Each admission used to delete its own
-	// node's rows, so a retired edge's stayed forever and every admission walked past them (87,000 on prod, 100 ms).
+	// An edge's admission past the time its late usage reports are still accepted. Deleting them only when the same node
+	// admits again would leave a retired edge's rows forever.
 	{"usage_accounting_authorities", batchOf("usage_accounting_authorities", `retain_until <= now()`), none},
-	// The same for the authorities of computers' own reports, which every report used to clear.
+	// The same for the authorities of computers' own reports.
 	{"native_usage_authorities", batchOf("native_usage_authorities", `retain_until < now()`), none},
 	// A removed self-hosted node, hard-deleted with its removed installations (its usage keys
 	// cascade) once nothing can use it: every installation removed and its removal audited (credentials are checked
@@ -155,8 +154,7 @@ var policies = []policy{
 	{"tunnel_routes", batchOf("tunnel_routes", `desired_state = 'deleted' AND deleted_at < now()-make_interval(secs=>$2)`),
 		seconds(func(c config.Retention) time.Duration { return c.EndedPublications })},
 	// A live tunnel's old configuration generations: superseded or rejected, past their retained_until, not the newest
-	// two (the next generation needs its predecessor). Nothing else references a generation since the connector stack
-	// was deleted (migration 201).
+	// two (the next generation needs its predecessor). Nothing else references a generation.
 	{"tunnel_config_generations", batchOf("tunnel_config_generations", `activation_state IN ('superseded','rejected') AND retained_until < now()
  AND generation < (SELECT t.generation-1 FROM paperboat.tunnels t WHERE t.id=tunnel_config_generations.tunnel_id)`), none},
 	{"tunnel_domains", batchOf("tunnel_domains",

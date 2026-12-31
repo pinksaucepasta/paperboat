@@ -916,12 +916,8 @@ func validLeaseDNSLabel(label string) bool {
 	return true
 }
 
-// ValidLeaseTargetV1 accepts only local origins. HTTP-family targets are
-// loopback host:port values, Unix targets are absolute socket paths, file
-// targets are Inbox file ids on the owner machine, and raw
-// TCP is deliberately private-only and may address only loopback or RFC1918/
-// RFC4193 IP space. The server never turns a public temporary tunnel into an arbitrary
-// network proxy.
+// ValidLeaseTargetV1 accepts only local origins: loopback host:port for HTTP, absolute Unix socket paths, Inbox file
+// ids, and private-only raw TCP to loopback or RFC1918/RFC4193 space. A public temporary tunnel is never a network proxy.
 func ValidLeaseTargetV1(scheme, raw, accessMode string) bool {
 	if strings.TrimSpace(scheme) != scheme || strings.TrimSpace(accessMode) != accessMode {
 		return false

@@ -60,7 +60,7 @@ func TestTask39ServeAuthenticatedEnrollment(t *testing.T) {
 	address, base := os.Getenv("PAPERBOAT_TASK39_BOOTSTRAP_LISTEN"), os.Getenv("PAPERBOAT_TASK39_BOOTSTRAP_URL")
 	host, _, err := net.SplitHostPort(address)
 	if err != nil || net.ParseIP(host) == nil || !strings.HasPrefix(host, "100.") || !strings.HasPrefix(base, "https://") {
-		t.Fatal("private Tailscale listener and HTTPS origin required")
+		t.Fatal("private listener and HTTPS origin required")
 	}
 	database, err := db.Open(config.Database{Driver: "postgres", DSN: dsn})
 	if err != nil {

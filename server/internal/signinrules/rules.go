@@ -1,9 +1,6 @@
 // Package signinrules is what an admin of a server with its own accounts decides about signing in: who may make an account,
 // which team new people join, who makes teams, the ways to sign in, how long a sign-in lasts, and from which addresses.
 // It is one row of installation_settings. The hosted service has no such row, so everything it reads there is Default.
-//
-// Prior art: appwrite (addresses and domains in one list), coder coderd/userauth.go (domains match exactly), grafana
-// conf/defaults.ini (allow_sign_up and allow_org_create are off on a fresh install).
 package signinrules
 
 import (

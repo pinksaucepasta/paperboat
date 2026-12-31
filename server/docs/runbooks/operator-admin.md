@@ -44,8 +44,7 @@ sets it up at its next sign-in, to the panel or to the console.
 The password step alone gives only a pending session (15 minutes) that the API
 refuses everywhere except the MFA routes; `login` and `setup` answer
 `"mfa": "enroll"` or `"verify"`. Every operator must use an authenticator app
-(RFC 6238 TOTP: 30-second steps, 6 digits, SHA-1, one step of clock skew;
-prior art: Teleport `lib/auth/password.go` checkOTP and its used-token store).
+(RFC 6238 TOTP: 30-second steps, 6 digits, SHA-1, one step of clock skew).
 
 - First sign-in: `POST /v1/operator/mfa/enroll` returns the key and an
   `otpauth://` URI; `POST /v1/operator/mfa/enroll/confirm` with `{"code":"…"}`

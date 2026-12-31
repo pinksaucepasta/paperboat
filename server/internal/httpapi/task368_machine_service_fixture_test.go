@@ -62,7 +62,7 @@ func TestTask368ServeMachineServices(t *testing.T) {
 	address := os.Getenv("PAPERBOAT_TASK368_MACHINE_LISTEN")
 	host, _, err := net.SplitHostPort(address)
 	if err != nil || net.ParseIP(host) == nil || !strings.HasPrefix(host, "100.") {
-		t.Fatal("private Tailscale listener and HTTPS origin required")
+		t.Fatal("private listener and HTTPS origin required")
 	}
 	listener, err := net.Listen("tcp", address)
 	if err != nil {

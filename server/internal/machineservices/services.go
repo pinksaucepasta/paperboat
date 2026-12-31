@@ -100,13 +100,11 @@ const insertServiceSQL = `INSERT INTO paperboat.machine_port_names(scope,owner_a
  (SELECT o.network FROM paperboat.machine_port_names o WHERE o.id=coalesce(nullif($10,''),nullif($11,''))),
  coalesce((SELECT o.elsewhere FROM paperboat.machine_port_names o WHERE o.id=coalesce(nullif($10,''),nullif($11,''))),false))`
 
-// serviceSelect lists services: one by id ($4, already authorized by the caller), or a page of the selected
-// workspace's ($1 actor, $2 team), optionally of one machine ($5) and matching $6 in the name, fqdn ($11 the domain),
-// target or machine alias, ordered by
-// machine alias, name and scope, then id; $7/$8 are the previous page's last key and id, $3 the limit, $9 the offset.
-// Owners, admins and a machine's managers (seen) see every service; another member sees the ones they reach,
-// and an all-machines or top-level name when they reach its port on a machine of the workspace.
-// A scoped API token ($13) sees the services its scope covers. $14 filters by kind when non-empty. total counts every match; $10 is how long a host's common-port check may run (probeAnswerWait, seconds).
+// serviceSelect lists services: one by id ($4, already authorized), or a page of workspace ($1 actor, $2 team),
+// optionally of one machine ($5) and matching $6 ($11 is the domain), ordered by machine alias, name, scope, id;
+// $7/$8 are the previous page's last key and id, $3 limit, $9 offset. Owners, admins and a machine's managers see every
+// service; other members those they reach. $13 is an API token's scope, $14 a kind filter, $10 how long a host's
+// common-port check may run (seconds). total counts every match.
 const serviceSelect = `WITH ws AS (` + workspaceMachines + `),
 seen AS MATERIALIZED (SELECT id FROM ws WHERE $4='' AND EXISTS(SELECT 1 FROM paperboat.machine_port_names n WHERE n.machine_id=ws.id)
  AND ($2='' OR $12 OR paperboat.machine_upkeep_allowed($1,ws.id))),

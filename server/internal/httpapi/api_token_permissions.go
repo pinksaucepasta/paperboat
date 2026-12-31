@@ -8,12 +8,9 @@ import (
 )
 
 // tokenAreas are the routes each permission of a limited API token opens (auth.TokenAreas): "read" those under Read,
-// "change" both lists. A route in no list is open to such a token only through its scope (scopedTokenRoute), so a new
-// route is refused until it is added. What the person may do is still decided by the route itself, on every request.
-//
-// Not here on purpose: what hands out another credential or widens one that outlives the token (making, changing or
-// rotating a recipe, access keys, own-server
-// enrollment), and the team's bucket, mail server and log streams, which hold secrets. The console does those.
+// "change" both lists. A route in no list is open only through the token's scope (scopedTokenRoute), so a new route is
+// refused until added. Deliberately absent: what hands out or widens a longer-lived credential (recipes, access keys,
+// own-server enrollment) and the team's bucket, mail server and log streams, which hold secrets.
 var tokenAreas = map[string]struct{ Read, Change []string }{
 	"machines": {
 		Read: []string{

@@ -12,7 +12,7 @@ import (
 // A route's rules survive the database: stored with the route on create, read back, replaced and cleared by a patch (a
 // same-rules patch changes nothing), encrypted in the table, which itself refuses rules on a route that is not http.
 func TestRouteRewriteRulesRoundTripOnPostgres(t *testing.T) {
-	f := newTRK07PostgresFixture(t)
+	f := newTunnelPostgresFixture(t)
 	ctx := context.Background()
 	account, host := f.accounts[0], "mch_trk07_primary_"+f.suffix
 	tunnelID, routeID := "tun_rules_"+f.suffix, "rte_rules_"+f.suffix

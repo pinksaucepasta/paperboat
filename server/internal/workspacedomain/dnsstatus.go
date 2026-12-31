@@ -48,7 +48,7 @@ const (
 )
 
 // cloudflareProxyRanges are Cloudflare's published proxy IP ranges.
-// Source: https://www.cloudflare.com/ips-v4 and https://www.cloudflare.com/ips-v6 (checked 2026-12-31).
+// Source: https://www.cloudflare.com/ips-v4 and https://www.cloudflare.com/ips-v6.
 var cloudflareProxyRanges = mustParsePrefixes(
 	// IPv4
 	"103.21.244.0/22",

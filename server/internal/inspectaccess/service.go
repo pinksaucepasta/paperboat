@@ -1,11 +1,6 @@
-// Package inspectaccess owns server-side inspector authorization: short-lived
-// opaque credentials binding a principal to one exact resource/action, and
-// per-use re-resolution against current owner/team authority. It reuses the
-// teams membership/binding/grant generations and mirrors the browseraccess
-// machine-credential pattern (opaque token, hashed storage, bounded cleanup,
-// 10-second decisions). Inspector actions are exact-match: login, team
-// membership, viewing (use), management (manage) and machine
-// connectivity imply neither inspect nor replay, and inspect does not imply
+// Package inspectaccess owns server-side inspector authorization: short-lived opaque credentials binding a principal to
+// one resource and action, re-checked at every use against current owner and team authority. Actions are exact-match:
+// login, membership, view, manage and machine connectivity imply neither inspect nor replay, and inspect does not imply
 // replay.
 package inspectaccess
 

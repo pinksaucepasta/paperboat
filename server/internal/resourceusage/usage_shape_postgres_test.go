@@ -14,12 +14,8 @@ import (
 	"github.com/pinksaucepasta/paperboat/server/internal/workspace"
 )
 
-// GET /v1/usage took 2.3-4.7 s for a workspace with 46,000 resources: the detail query grouped, ranked and sorted every path of
-// the window (78,000 wide rows) to return a page of 200. The window is now read once and only the page's resources are
-// summed, which takes 0.65 s there. This pins, on a month of 30,000 resources: the plan scans the bucket table once (reading
-// it twice doubled the blocks touched and made a cold call take 5 s), and the paths CTE holds the page's rows, not the
-// window's (the old query grouped every path there; only that second check separates it). It also bounds the whole read
-// far inside the console's 10 s deadline.
+// Pins GET /v1/usage on a month of 30,000 resources: the plan scans the bucket table once, the paths CTE holds only the
+// page's rows (not the window's), and the whole read stays far inside the console's 10 s deadline.
 func TestUsageDetailQueryReadsTheWindowOncePostgres(t *testing.T) {
 	dsn := os.Getenv("PAPERBOAT_TEST_DATABASE_DSN")
 	if dsn == "" {

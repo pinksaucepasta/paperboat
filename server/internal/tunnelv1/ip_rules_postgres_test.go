@@ -14,7 +14,7 @@ import (
 // Edge abuse plan 3.5: the tunnel's manager sets and reads normalized IP lists, another account cannot
 // see or change them, and empty lists remove the row.
 func TestTunnelIPRulesOwnerOnlyAndNormalizedOnPostgres(t *testing.T) {
-	f := newTRK07PostgresFixture(t)
+	f := newTunnelPostgresFixture(t)
 	ctx := context.Background()
 	owner, host := f.addAccount(t, "iprules")
 	stranger, _ := f.addAccount(t, "iprules_other")

@@ -743,7 +743,7 @@ func (s *Service) applyTerminalSessionOperationsForSession(ctx context.Context, 
 
 func (s *Service) processDueTerminalSessionOperations(ctx context.Context) error {
 	// A revoked or removed machine never answers again: its pending operations end as failed instead
-	// of being retried forever (prod held 133 such operations, some at 2,600 attempts).
+	// of being retried forever.
 	if _, err := s.db.SQL().ExecContext(ctx, `UPDATE paperboat.user_machine_terminal_session_operations o
  SET state='failed',completed_at=now(),updated_at=now(),last_error='machine_removed'
  FROM paperboat.user_machines m
@@ -1142,21 +1142,14 @@ func (s *Service) RevokeUserMachineSessions(ctx context.Context, userMachineID, 
 	return s.revokeSessionCredentials(ctx, rows)
 }
 
-// revokeMachinePeerCredentials revokes the machine's CLI sessions (its enrollment's) and its peer authority (its own
-// and those sessions' certificates) before the serializable revoke, in a short READ COMMITTED transaction under the
-// same account removal lock. Both bump the peer identities of the account's other machines (triggers
-// end_cli_sessions and advance_peer_network_for_certificates), rows those machines' configuration
-// requests update all the time: in the serializable revoke the bumps lost every retry to them (40001, a restored prod
-// dump, 2026-11-20); at READ COMMITTED they wait for the writers' row locks and apply. The serializable revoke then
-// finds no active CLI session and no unrevoked certificate left and writes none of those rows. Invariants:
-//   - the actor may manage the machine and it is not deleted: GetUserMachineForRemoval locks the machine row and checks
-//     both on its committed state (no machine: nothing here, the serializable revoke reports it);
-//   - every active CLI session and unrevoked certificate of the machine ends: each UPDATE re-checks its locked rows;
-//     one created after this step is revoked by the serializable revoke's cleanup (the same queries);
-//   - ordering with final deletes and other removals of the account: the account removal lock;
-//   - the identity bumps are increments on locked rows, with no read-then-write.
+// revokeMachinePeerCredentials revokes the machine's CLI sessions and peer authority before the serializable revoke, in
+// a short READ COMMITTED transaction under the account removal lock: those bumps hit rows that other machines'
+// configuration requests update constantly, and in the serializable revoke they would lose every retry (40001).
+//   - GetUserMachineForRemoval locks the machine row and checks the actor may manage it and it is not deleted;
+//   - each UPDATE re-checks its locked rows; anything created later is revoked by the serializable revoke;
+//   - the identity bumps are increments on locked rows.
 //
-// If the serializable revoke then fails, the credentials stay revoked: the safe side, and the user's retry completes it.
+// If the serializable revoke then fails, the credentials stay revoked: the safe side, and a retry completes it.
 func (s *Service) revokeMachinePeerCredentials(ctx context.Context, userID, userMachineID string) error {
 	return s.db.InReadCommittedTxUnderSessionLock(ctx, userID, machineRemovalLockSeed, func(ctx context.Context, tx *db.Tx) error {
 		machine, err := tx.Queries().GetUserMachineForRemoval(ctx, dbsqlc.GetUserMachineForRemovalParams{ID: userMachineID, UserID: userID})
