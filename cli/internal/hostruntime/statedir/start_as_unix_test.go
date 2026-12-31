@@ -8,6 +8,7 @@ import (
 	"os/exec"
 	"os/user"
 	"path/filepath"
+	"strconv"
 	"strings"
 	"syscall"
 	"testing"
@@ -37,8 +38,8 @@ func TestStartAsLeavesRootForGood(t *testing.T) {
 	if err != nil {
 		t.Skip(err)
 	}
-	if strings.HasPrefix(account.Uid, "-") {
-		account.Uid, account.Gid = "4242", "4242" // macOS: nobody is -2
+	if _, err := strconv.ParseUint(account.Uid, 10, 31); err != nil {
+		account.Uid, account.Gid = "4242", "4242" // macOS: nobody is -2, which Go reads as 4294967294
 	}
 	// The account must be able to start the test binary, which go test builds in a folder of root's own.
 	dir, err := os.MkdirTemp("/tmp", "pb-start-as-")
