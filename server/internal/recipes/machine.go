@@ -40,7 +40,7 @@ func (s *Service) MachineRecipe(ctx context.Context, recipeID, machineID string)
 	if err != nil {
 		return MachineRecipe{}, fmt.Errorf("read machine recipe: %w", err)
 	}
-	if out.Vaults, err = s.RecipeVaults(ctx, recipeID); err != nil {
+	if out.Vaults, err = s.RecipeVaults(ctx, recipeID, machineID); err != nil {
 		return MachineRecipe{}, err
 	}
 	if machineID != "" {

@@ -414,6 +414,8 @@ func (s *Service) ListVaultHostRecords(ctx context.Context, machineOwner, machin
 			if err := requireVaultTeamMachineTx(ctx, tx, machineOwner, machine, workspace); err != nil {
 				return err
 			}
+		} else if err := requireVaultWorkspaceOnMachineTx(ctx, tx, machineOwner, machine, workspace); err != nil {
+			return err
 		}
 		current, err := readVaultLayerTx(ctx, tx, machine, c)
 		if err != nil {

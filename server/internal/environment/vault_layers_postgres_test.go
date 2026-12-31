@@ -583,6 +583,17 @@ SELECT p.id,coalesce((SELECT max(rule)+1 FROM workspace_policy_rules WHERE polic
 	if err != nil {
 		t.Fatal("transfer recipient to Team", err)
 	}
+	// The values the enroller set for all their machines, and for this one, stay with them.
+	if left := list(owner, personal, "", 20, 0, 1); left[0].MachineID != ownerA {
+		t.Fatalf("personal values are still sent to the team's machine: %+v", left)
+	}
+	if _, err := service.PutVaultLayer(ctx, owner, "personal", ownerB, staleDeparting); !errors.Is(err, ErrKeyAuthorizationRequired) {
+		t.Fatalf("personal values were delivered to the team's machine: %v", err)
+	}
+	contextFor(owner, ownerB, owner, "personal", 0)
+	if _, err := service.ListVaultHostRecords(ctx, owner, ownerB, owner, "personal", personal, VaultRecordsQuery{Limit: 20}); !errors.Is(err, ErrKeyAuthorizationRequired) {
+		t.Fatalf("the team's machine read personal values: %v", err)
+	}
 	var fenceBefore uint64
 	if err := store.SQL().QueryRowContext(ctx, `SELECT generation FROM environment_vault_layer_fences WHERE workspace_id=$1 AND owner_kind='team' AND owner_id=$1 AND source_machine_id=''`, team).Scan(&fenceBefore); err != nil {
 		t.Fatal(err)
