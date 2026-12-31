@@ -1,5 +1,6 @@
 // The browser half of tools/dev-check.sh: node dev-check.mjs signin|token|reload|again (PW_MODULE: playwright-core).
 import { execFileSync } from "node:child_process"
+import { randomUUID } from "node:crypto"
 import { readFileSync, writeFileSync } from "node:fs"
 
 const { chromium } = await import(process.env.PW_MODULE ?? "playwright-core")
@@ -28,11 +29,12 @@ async function code() {
 /** A write as the page's own code makes it. */
 async function post(page, path, body) {
   const answer = await page.evaluate(
-    async ([path, body]) => {
-      const response = await fetch(path, { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify(body) })
+    async ([path, body, key]) => {
+      const headers = { "content-type": "application/json", "idempotency-key": key }
+      const response = await fetch(path, { method: "POST", headers, body: JSON.stringify(body) })
       return { status: response.status, text: await response.text() }
     },
-    [path, body],
+    [path, body, randomUUID()],
   )
   if (answer.status >= 300) throw new Error(`POST ${path}: ${answer.status} ${answer.text.slice(0, 200)}`)
   return answer.text ? JSON.parse(answer.text).data : {}
