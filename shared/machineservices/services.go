@@ -143,11 +143,13 @@ type Service struct {
 	// PortsMore: the device has more open ports than are listed.
 	PortsMore bool `json:"ports_more,omitempty"`
 	// Elsewhere: the machine is not in this host's or subnet's network now, so nothing in it is reached.
-	Elsewhere      bool           `json:"elsewhere,omitempty"`
-	CreatedBy      ServiceCreator `json:"created_by"`
-	CreatedAt      time.Time      `json:"created_at"`
-	CanManage      bool           `json:"can_manage"`
-	ReachableByYou bool           `json:"reachable_by_you"`
+	Elsewhere bool           `json:"elsewhere,omitempty"`
+	CreatedBy ServiceCreator `json:"created_by"`
+	CreatedAt time.Time      `json:"created_at"`
+	CanManage bool           `json:"can_manage"`
+	// CanMaintain: they may rename and unpublish it; CanManage also moves it to another port or address.
+	CanMaintain    bool `json:"can_maintain"`
+	ReachableByYou bool `json:"reachable_by_you"`
 }
 
 // LANService is a host, subnet or host_port service in the viewer snapshot (GET /v1/machine-services): only services the

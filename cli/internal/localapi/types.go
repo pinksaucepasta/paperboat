@@ -355,6 +355,7 @@ type MachineStatus struct {
 	State                string   `json:"state,omitempty"`
 	Permissions          []string `json:"permissions"`
 	CanManage            bool     `json:"can_manage,omitempty"`
+	CanMaintain          bool     `json:"can_maintain,omitempty"`
 	AvailabilityMode     string   `json:"availability_mode,omitempty"`
 	TerminalReadiness    string   `json:"terminal_readiness,omitempty"`
 	EnvironmentInjection bool     `json:"environment_injection,omitempty"`

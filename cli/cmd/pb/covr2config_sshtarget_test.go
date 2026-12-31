@@ -13,7 +13,7 @@ import (
 )
 
 // covR2ConfigSSHSetup starts a fake control plane serving the managed SSH target for machine_1
-// (reconciliation version 7 at serverPort), a test CLI profile pointing at it, and optionally the
+// (reconciliation version 7 at serverPort, without the OS user, as for somebody with only machine_manage), a test CLI profile pointing at it, and optionally the
 // local machine registration. It returns the recorder, the state root and the config path.
 func covR2ConfigSSHSetup(t *testing.T, serverPort uint16, seedRegistration bool) (*covR2ConfigRecorder, string, string) {
 	t.Helper()
@@ -27,7 +27,7 @@ func covR2ConfigSSHSetup(t *testing.T, serverPort uint16, seedRegistration bool)
 			recorder.addSSHGet(r.URL.Query().Get("machine_generation"))
 			writeAPIData(t, w, api.ManagedSSHTarget{
 				Type: "machine_target", Version: 1, MachineID: "machine_1", MachineGeneration: 1,
-				OSUser: "pb", Port: serverPort, ReconciliationVersion: 7,
+				Port: serverPort, ReconciliationVersion: 7,
 			})
 		case r.Method == http.MethodPut && r.URL.Path == "/v1/machines/machine_1/ssh-target":
 			var body struct {
@@ -46,7 +46,7 @@ func covR2ConfigSSHSetup(t *testing.T, serverPort uint16, seedRegistration bool)
 			})
 			writeAPIData(t, w, api.ManagedSSHTarget{
 				Type: "machine_target", Version: 1, MachineID: "machine_1", MachineGeneration: 1,
-				OSUser: "pb", Port: body.Port, ReconciliationVersion: body.ExpectedReconciliationVersion + 1,
+				Port: body.Port, ReconciliationVersion: body.ExpectedReconciliationVersion + 1,
 			})
 		default:
 			t.Errorf("unexpected request %s %s", r.Method, r.URL.Path)

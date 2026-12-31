@@ -12325,6 +12325,25 @@ export interface components {
             generation: number;
             /** Format: date-time */
             updated_at: string;
+            /** @description What the workspace's access policy decides of this terminal's sharing. */
+            workspace_policy: {
+                /**
+                 * @description Whom the terminal may be shared with (terminal_sharing).
+                 * @enum {string}
+                 */
+                sharing: "anyone" | "emails" | "off";
+                /** @description Who types in it once its team may join, as a rule's src names them (terminal_control). */
+                can_type: string[];
+                /**
+                 * @description What deny rules for everybody leave people: viewer (only watch) or none; empty without such a rule.
+                 * @enum {string}
+                 */
+                everyone: "" | "viewer" | "none";
+                /** @description The allowed addresses that deny rules leave less than everyone, each with what is left. */
+                people: {
+                    [key: string]: "viewer" | "none";
+                };
+            };
         };
         TerminalBrowserAccessPolicyMutation: {
             expected_generation: number;
@@ -16145,6 +16164,8 @@ export interface components {
             public_identity_key: string;
             assigned_ip?: string;
             can_manage: boolean;
+            /** @description Whether the caller may look after the machine: name, icon, keep awake, updates, SSH port, renaming and unpublishing its own ports, front desk and exit node. can_manage holds it; on a team's machine a policy rule with machine_manage gives it alone. */
+            can_maintain: boolean;
             shared: boolean;
             online: boolean;
             network_approved: boolean;
@@ -18020,6 +18041,8 @@ export interface components {
             /** Format: date-time */
             created_at: string;
             can_manage: boolean;
+            /** @description Whether the caller may rename and unpublish it; can_manage also moves it to another port or address. */
+            can_maintain: boolean;
             /** @description Whether policy lets you reach it; a new service is reachable only by its publisher until a rule allows others. */
             reachable_by_you: boolean;
             /** @description host and subnet, and the apps on them: the machine is not in this service's network now, so nothing in it is reached until it is back; absent when it is there. */

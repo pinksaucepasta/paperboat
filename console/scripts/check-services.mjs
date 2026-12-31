@@ -642,6 +642,7 @@ try {
           created_by: { id: "usr_1", display_name: "Ana" },
           created_at: new Date().toISOString(),
           can_manage: true,
+          can_maintain: true,
           reachable_by_you: true,
         }
         const items = cursor
@@ -694,6 +695,7 @@ try {
                   created_by: { id: "usr_1", display_name: "Ana" },
                   created_at: new Date().toISOString(),
                   can_manage: true,
+                  can_maintain: true,
                   reachable_by_you: true,
                   host_count: 1,
                 },
@@ -718,6 +720,7 @@ try {
         created_by: { id: "usr_1", display_name: "Ana" },
         created_at: new Date().toISOString(),
         can_manage: true,
+        can_maintain: true,
         reachable_by_you: true,
       }))
       return route.fulfill({

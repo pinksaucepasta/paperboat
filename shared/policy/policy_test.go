@@ -643,7 +643,7 @@ func TestActionsByTargetMatchesAllActions(t *testing.T) {
 	want := []string{
 		ActionTerminal, ActionExec, ActionManagedSSH, ActionFiles, ActionTunnelManage, ActionPrivateAccess,
 		ActionInspect, ActionReplay, ActionRecord, ActionRecordingView, ActionPublishService, ActionPublicTunnel, ActionExitNode,
-		ActionENVRead, ActionENVWrite,
+		ActionTerminalWatch, ActionTerminalControl, ActionENVRead, ActionENVWrite,
 	}
 	for _, action := range want {
 		if !slices.Contains(seen, action) {

@@ -34,6 +34,7 @@ const extra = {
         address: "127.100.128.7",
         created_at: at,
         can_manage: true,
+        can_maintain: true,
         reachable_by_you: true,
       }),
     ],

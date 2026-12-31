@@ -181,7 +181,7 @@ Product decisions so far, and what the console will show:
   with `pb team machine approve|decline`; the member sees it waiting, can withdraw it, and sees a
   decline. Activity records the request and the answer. Access still needs separate grants.
 - **Team settings are lines of the policy file** (`approve_new_machines`, `allow_private_access`, `record`,
-  `recording_view`, `recording_sharing`, `recording_start`). The team page only renames (the name in its header),
+  `recording_view`, `recording_sharing`, `recording_start`, `terminal_sharing`). The team page only renames (the name in its header),
   and leaves or deletes. Saving a policy that records makes the first recording key; the recordings list shows the
   key only when it needs a person (copies to give, a key nobody holds) and has "Replace key" in its "…" menu.
 - **Machine access** (team page, owners/admins and a machine's owner): per team machine, "Manage

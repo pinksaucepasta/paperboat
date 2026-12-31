@@ -121,7 +121,7 @@ func serviceMenuItems(s api.Service) []selector.Item {
 	default:
 		items = append(addressItems(s.Address, s.Ports), selector.Item{ID: "copy:https://" + s.FQDN, Title: "Copy browser address", Description: "https://" + s.FQDN})
 	}
-	if !s.CanManage {
+	if !s.CanMaintain {
 		return items
 	}
 	if s.Kind == wire.KindHost {

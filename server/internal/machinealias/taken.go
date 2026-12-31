@@ -63,7 +63,7 @@ LEFT JOIN paperboat.teams t ON 'team:'||t.team_id=n.workspace
 LEFT JOIN paperboat.team_members a ON a.team_id=t.team_id AND a.account_id=$1 AND a.active
 WHERE n.name=coalesce(nullif(lower($4),''),(SELECT lower(m.alias) FROM paperboat.user_machines m WHERE m.id=$2)) AND n.workspace=coalesce(nullif($3,''),(SELECT CASE WHEN m.owner_team_id IS NULL THEN m.user_id ELSE 'team:'||m.owner_team_id END FROM paperboat.user_machines m WHERE m.id=$2))
  AND ($5::text IS NULL OR paperboat.api_token_scope_sees($5,coalesce(n.machine_id,s.machine_id),NULL))
- AND (n.workspace=$1 OR a.account_id IS NOT NULL AND (t.owner_account=$1 OR a.role='admin' OR paperboat.machine_management_allowed($1,coalesce(n.machine_id,s.machine_id))
+ AND (n.workspace=$1 OR a.account_id IS NOT NULL AND (t.owner_account=$1 OR a.role='admin' OR paperboat.machine_upkeep_allowed($1,coalesce(n.machine_id,s.machine_id))
   OR CASE WHEN n.machine_id IS NULL THEN paperboat.viewer_reaches_service($1,s.id) ELSE paperboat.team_machine_reached($1,t.team_id,n.machine_id)
    OR paperboat.team_machine_bound_for($1,t.team_id,n.machine_id) AND EXISTS(SELECT 1 FROM unnest(ARRAY['terminal','exec','managed_ssh','files','tunnel_manage']) cap
     WHERE NOT isempty(paperboat.workspace_policy_rule_ports($1,t.team_id,n.machine_id,cap))) END))`

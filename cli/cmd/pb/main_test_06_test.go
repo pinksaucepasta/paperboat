@@ -249,8 +249,11 @@ func TestResolveSSHCommandTargetWarmFallsBackWithoutDaemon(t *testing.T) {
 			atomic.AddInt32(&machineListCalls, 1)
 			writeAPIData(t, w, map[string]any{"items": []map[string]any{{"id": "mch_1", "alias": "machine-ready", "state": "online", "online": true, "installation_generation": 4, "environment_id": "env_1", "workspace_root": "/root", "capabilities": map[string]any{"terminal_host": map[string]any{"configured": true, "observed": true}}}}, "pagination": map[string]any{"limit": 200, "offset": 0, "total": 1, "next_offset": nil}})
 		case r.Method == http.MethodGet && r.URL.Path == "/v1/machines/mch_1/ssh-target":
-			atomic.AddInt32(&sshTargetCalls, 1)
-			writeAPIData(t, w, map[string]any{"type": "machine_target", "version": 1, "machine_id": "mch_1", "machine_generation": 4, "os_user": "root", "port": 2222, "reconciliation_version": 1})
+			osUser := "root"
+			if atomic.AddInt32(&sshTargetCalls, 1) > 1 {
+				osUser = "" // what somebody gets who may change the port but not use SSH there
+			}
+			writeAPIData(t, w, map[string]any{"type": "machine_target", "version": 1, "machine_id": "mch_1", "machine_generation": 4, "os_user": osUser, "port": 2222, "reconciliation_version": 1})
 		default:
 			http.NotFound(w, r)
 		}
@@ -295,6 +298,10 @@ func TestResolveSSHCommandTargetWarmFallsBackWithoutDaemon(t *testing.T) {
 	}
 	if got := atomic.LoadInt32(&sshTargetCalls); got != 1 {
 		t.Fatalf("fallback path fetched SSH target %d times, want 1", got)
+	}
+	var refused *sshTargetNotReadyError
+	if _, _, _, err := resolveSSHCommandTargetWarm(commandContext, "machine-ready"); !errors.As(err, &refused) {
+		t.Fatalf("SSH with only the port readable: %v, want the refusal of a machine without a target", err)
 	}
 }
 

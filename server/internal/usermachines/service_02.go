@@ -453,13 +453,15 @@ type UserMachine struct {
 	// Recipe is the name of the recipe the machine was paired from; set only by the machine list.
 	Recipe string `json:"recipe,omitempty"`
 	// Update is the machine's latest update observation, null before its first report.
-	Update        *UpdateObservation `json:"update"`
-	CanManage     bool               `json:"can_manage"`
-	Shared        bool               `json:"shared"`
-	ID            string             `json:"id"`
-	EnvironmentID string             `json:"environment_id"`
-	Alias         string             `json:"alias"`
-	Platform      string             `json:"platform"`
+	Update    *UpdateObservation `json:"update"`
+	CanManage bool               `json:"can_manage"`
+	// CanMaintain: the viewer may look after the machine (policy action machine_manage); CanManage holds it too.
+	CanMaintain   bool   `json:"can_maintain"`
+	Shared        bool   `json:"shared"`
+	ID            string `json:"id"`
+	EnvironmentID string `json:"environment_id"`
+	Alias         string `json:"alias"`
+	Platform      string `json:"platform"`
 	// DeviceType is the machine's effective device type (shared/devicetype): the user's override, else what the
 	// daemon detected, else "". DeviceTypeOverride is null for Automatic.
 	DeviceType         string  `json:"device_type"`

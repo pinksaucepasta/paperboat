@@ -41,6 +41,14 @@ const (
 	// ActionPublicTunnel: open a tunnel on the machine to everyone. Who has tunnel_manage there may; a deny in the
 	// workspace's policy, or in the personal policy of the machine's owner, takes it away and stops the running ones.
 	ActionPublicTunnel = "public_tunnel"
+	// ActionTerminalWatch: watch a terminal somebody shared. Whoever it is shared with may; a deny takes it, and typing.
+	ActionTerminalWatch = "terminal_watch"
+	// ActionTerminalControl: type in a terminal somebody shared. Its opener says who may; an allow gives it in every
+	// terminal shared with the team, a deny takes it whatever the opener says.
+	ActionTerminalControl = "terminal_control"
+	// ActionMachineManage: look after a machine the team owns (name, icon, keep awake, updates, SSH port, renaming
+	// and unpublishing its own ports, front desk, exit node, config sync conflicts). It gives no access and no say in who has it.
+	ActionMachineManage = "machine_manage"
 )
 
 // MachineCapabilities are the actions that are machine capabilities on the server
@@ -61,6 +69,23 @@ var RecordingActions = []string{ActionRecord, ActionRecordingView}
 // deny-only and exit_node allow-only.
 var NetworkActions = []string{ActionPublishService, ActionPublicTunnel, ActionExitNode}
 
+// SharedTerminalActions apply to machine targets and are not part of "*": they are about terminals other people opened there.
+var SharedTerminalActions = []string{ActionTerminalWatch, ActionTerminalControl}
+
+// UpkeepActions apply to machines the team owns and are not part of "*".
+var UpkeepActions = []string{ActionMachineManage}
+
+// expandAction is what one entry of a rule's allow or deny stands for: "*", and a deny of watching, which takes typing too.
+func expandAction(a string, deny bool) []string {
+	switch {
+	case a == "*":
+		return MachineActions
+	case a == ActionTerminalWatch && deny:
+		return SharedTerminalActions
+	}
+	return []string{a}
+}
+
 // ServiceActions apply to service targets: private_access reaches the service.
 var ServiceActions = []string{ActionPrivateAccess}
 
@@ -77,10 +102,10 @@ type PolicyActions struct {
 
 // ActionsByTarget returns the actions the engine decides for each target kind in a personal or team workspace.
 func ActionsByTarget(team bool) PolicyActions {
-	machine := slices.Concat(MachineActions, NetworkActions)
+	machine := slices.Concat(MachineActions, NetworkActions, SharedTerminalActions)
 	env := []string{}
 	if team {
-		machine = slices.Concat(MachineActions, RecordingActions, NetworkActions)
+		machine = slices.Concat(MachineActions, RecordingActions, NetworkActions, SharedTerminalActions, UpkeepActions)
 		env = slices.Clone(ENVActions)
 	}
 	return PolicyActions{
@@ -106,6 +131,7 @@ type Document struct {
 	ApproveNewMachines *ApproveNewMachines `json:"approve_new_machines,omitempty" doc:"Whether machines that members add to the team wait until an owner or admin accepts them, or {\"except\": [...]} for everyone but the people and groups listed, whose machines join at once; a personal workspace refuses this key." default:"true" examples:"[false, {\"except\": [\"group:platform\"]}]"`
 	RecordingSharing   string              `json:"recording_sharing,omitempty" pattern:"^(anyone|emails|off)$" doc:"Who a recording may be shared with by link: anyone, only people who sign in (chosen by email, or the team), or off; it applies to the shares that exist too." default:"\"anyone\"" examples:"[\"emails\"]"`
 	RecordingStart     string              `json:"recording_start,omitempty" pattern:"^(anyone|admins)$" doc:"Who may start recording a team terminal by hand: anyone in it, or only owners and admins; rules with record do not need it, and a personal workspace refuses this key." default:"\"anyone\"" examples:"[\"admins\"]"`
+	TerminalSharing    string              `json:"terminal_sharing,omitempty" pattern:"^(anyone|emails|off)$" doc:"Who a terminal may be shared with: anyone, only people who sign in (chosen by email, or the team), or off; it applies to the shares that exist too." default:"\"anyone\"" examples:"[\"emails\"]"`
 	Groups             map[string][]string `json:"groups,omitempty" ref:"user" keys:"^group:[a-z0-9][a-z0-9._-]{0,62}$" doc:"Named sets of team members, used as group:<name> in a rule's src, each listing members as user:<email>; a personal workspace refuses this key." examples:"[{\"group:platform\": [\"user:ana@example.test\", \"user:bo@example.test\"]}]"`
 	Tags               map[string][]string `json:"tags,omitempty" pattern:"^machine:[^*]+$" keys:"^tag:[a-z0-9][a-z0-9._-]{0,62}$" doc:"Machine tags, used as tag:<name> in a rule's dst, each listing machines as machine:<alias> (in a personal workspace also apps, by name or ID)." examples:"[{\"tag:ci\": [\"machine:ci-1\", \"machine:ci-2\"]}]"`
 	Rules              []Rule              `json:"rules,omitempty" doc:"Who may do what on which targets; a deny wins over an allow, what no rule allows is denied, and the order carries no meaning." examples:"[[{\"src\": [\"user:ana@example.test\"], \"dst\": [\"tag:ci\"], \"allow\": [\"terminal\", \"exec\"]}]]"`
@@ -126,7 +152,7 @@ const (
 	AccessTeam    = "team"
 )
 
-// Who a recording may be shared with by link (recording_sharing).
+// Who a recording may be shared with by link (recording_sharing), and a terminal (terminal_sharing).
 const (
 	RecordingSharingAnyone = "anyone" // people with the link, chosen people, or the team
 	RecordingSharingEmails = "emails" // people who sign in only: chosen by verified email, or the team
@@ -154,6 +180,9 @@ func (d Document) Defaults() DefaultAccess {
 
 // RecordingShares is who a recording may be shared with; anyone when the file does not say.
 func (d Document) RecordingShares() string { return cmp.Or(d.RecordingSharing, RecordingSharingAnyone) }
+
+// TerminalShares is who a terminal may be shared with; anyone when the file does not say.
+func (d Document) TerminalShares() string { return cmp.Or(d.TerminalSharing, RecordingSharingAnyone) }
 
 // Which machines may hold files for an offline one (hold_files).
 const (
@@ -208,7 +237,7 @@ type ConfigSyncRule struct {
 type Rule struct {
 	Src   []string    `json:"src" required:"true" ref:"subject" minItems:"1" doc:"Who the rule covers: user:<email>, group:<name> (only in a team), role:owner, role:admin, role:billing, role:auditor, role:member or * for every member." examples:"[[\"user:bo@example.test\"], [\"user:ana@example.test\", \"role:admin\"]]"`
 	Dst   []string    `json:"dst" required:"true" ref:"target" minItems:"1" doc:"What the rule covers: machine:<alias>, machine:*, tag:<name>, added-by:user:<email> or added-by:group:<name> (the machines these people added), tunnel:<name>, service:<machine>/<name>, service:<machine>/<network>/<IP or range>, service:<machine>/*, service:* or env:team; one rule names only machines (also by tag or who added them), only tunnels, only services, or only env:team." examples:"[[\"tag:ci\"], [\"machine:web\", \"machine:db\"]]"`
-	Allow []string    `json:"allow,omitempty" ref:"action" minItems:"1" doc:"The actions the rule gives, with exactly one of allow and deny per rule; * means every machine action but not record, recording_view, publish_service, public_tunnel or exit_node." examples:"[[\"terminal\", \"exec\"], [\"*\"]]"`
+	Allow []string    `json:"allow,omitempty" ref:"action" minItems:"1" doc:"The actions the rule gives, with exactly one of allow and deny per rule; * means every machine action but not record, recording_view, publish_service, public_tunnel, exit_node, terminal_watch, terminal_control or machine_manage." examples:"[[\"terminal\", \"exec\"], [\"*\"]]"`
 	Deny  []string    `json:"deny,omitempty" ref:"action" minItems:"1" doc:"The actions the rule takes away, with exactly one of allow and deny per rule; a deny wins over every allow." examples:"[[\"private_access\"]]"`
 	Ports []PortRange `json:"ports,omitempty" minItems:"1" doc:"The ports the rule covers, only when allow or deny is exactly [\"private_access\"]; without it an allow on machines covers 80, 443 and 1024-65535, and an allow on services and every deny cover every port." examples:"[[5432, \"8000-8100\"]]"`
 	Note  string      `json:"note,omitempty" doc:"A reminder for people reading the file, which Paperboat ignores." examples:"[\"Platform team runs CI\"]"`

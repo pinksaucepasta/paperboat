@@ -422,7 +422,7 @@ function ServiceMenu({
     ...(url ? [entry("Open in browser", ArrowSquareOutIcon, () => window.open(url, "_blank", "noopener"))] : []),
     ...(service.kind === "host" ? [entry("Open on port", ArrowSquareOutIcon, () => setDialog("open-port"))] : []),
     ...(service.mac ? [{ ...entry("Wake", PowerIcon, () => wake.mutate()), disabled: sharing?.online === false }] : []),
-    ...(service.can_manage
+    ...(service.can_maintain
       ? ([
           ...(service.kind === "subnet" ? [] : [{ kind: "separator" as const }]),
           ...(service.kind === "host"
@@ -433,7 +433,7 @@ function ServiceMenu({
               ]
             : []),
           entry("Rename", PencilSimpleIcon, () => setDialog("rename")),
-          ...(service.port ? [entry("Change port", PlugsIcon, () => setDialog("port"))] : []),
+          ...(service.port && service.can_manage ? [entry("Change port", PlugsIcon, () => setDialog("port"))] : []),
           { ...entry("Unpublish", TrashIcon, () => setDialog("remove")), destructive: true },
         ] satisfies Entry[])
       : []),

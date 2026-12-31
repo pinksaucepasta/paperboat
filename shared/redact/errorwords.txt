@@ -945,9 +945,11 @@ can't
 can_continue
 can_create
 can_edit
+can_maintain
 can_manage
 can_retry
 can_reuse_runtime_identity
+can_type
 can_wake
 canary-env
 canary_failed
@@ -4128,6 +4130,7 @@ machine_limit_reached
 machine_list
 machine_list_busy
 machine_list_unavailable
+machine_manage
 machine_name
 machine_name_conflict
 machine_name_shared
@@ -4811,6 +4814,7 @@ not_set_up
 not_signed_in
 not_stable
 not_started
+not_team_owned
 not_tunnel
 not_upgrade
 note
@@ -8061,6 +8065,7 @@ terminal_closed
 terminal_code_access_changed
 terminal_code_rate_limited
 terminal_code_unavailable
+terminal_control
 terminal_create_failed
 terminal_details
 terminal_edge_node_ids
@@ -8110,6 +8115,7 @@ terminal_sessions_created_total
 terminal_sessions_deleted_total
 terminal_sessions_invalid
 terminal_sessions_unavailable
+terminal_sharing
 terminal_sharing_not_applied
 terminal_snapshot
 terminal_snapshot_failures_total
@@ -8119,6 +8125,7 @@ terminal_stream_end
 terminal_stream_id_failed
 terminal_theme
 terminal_unavailable
+terminal_watch
 terminaldetails
 terminalend
 terminalprotocol

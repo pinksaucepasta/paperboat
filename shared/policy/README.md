@@ -20,6 +20,8 @@ to the file. Design: PLAN.md F18.
   "recording_sharing": "emails",
   // Team workspaces only: who may start recording a terminal by hand, anyone in it (the default) or admins.
   "recording_start": "admins",
+  // Who terminals may be shared with: anyone (the default), emails or off.
+  "terminal_sharing": "emails",
   // Team workspaces only: names for sets of members.
   "groups": {"group:oncall": ["user:cy@example.test"]},
   "tags": {
@@ -38,6 +40,7 @@ to the file. Design: PLAN.md F18.
     {"src": ["role:member"], "dst": ["tag:ci"], "deny": ["publish_service"]},
     {"src": ["*"], "dst": ["tag:prod"], "deny": ["public_tunnel"], "note": "nothing on prod is open to everyone"},
     {"src": ["group:oncall"], "dst": ["machine:runner"], "allow": ["exit_node"]},
+    {"src": ["group:oncall"], "dst": ["tag:ci"], "allow": ["terminal_control"], "note": "types in terminals shared with the team"},
   ],
   "tests": [
     {"src": "user:cy@example.test", "dst": "machine:db1", "allow": ["exec", "private_access:5432"], "deny": ["managed_ssh"]},
@@ -85,6 +88,7 @@ its creator may do at that moment. No reach: it reaches nothing.
 | `default_access` | `tunnels`: `public`, `private` or `team`: who can open a new tunnel when the person creating it does not choose. Unset means `public`. An explicit choice wins, unless a rule forbids it. TCP serves no team, so a TCP port that would get `team` is `private`. Changing it changes nothing that exists already. |
 | `recording_sharing` | Who a session recording may be shared with by link: `anyone` (the default), `emails` (people who sign in: chosen by verified address, or the team) or `off`. It is checked when a recording is shared and every time a share is opened, so a stricter value ends the shares it forbids. |
 | `recording_start` | Team only. Who may start recording a terminal by hand: `anyone` in it (the default) or `admins` (the owner and admins). Terminals a `record` rule covers are recorded either way. |
+| `terminal_sharing` | Who a terminal may be shared with: `anyone` (the default: also by link and code), `emails` (people who sign in: chosen by verified address, or the team) or `off`. It is checked when a terminal is shared, at every join and for everybody in it, so a stricter value ends the shares it forbids. The policies of the terminal's workspace, of the team its machine belongs to and of the team it is shared with all hold. |
 | `groups` | Team only. `group:<name>` → list of `user:<email>`. |
 | `tags` | `tag:<name>` → list of `machine:<alias>`. A machine may carry many tags. In a personal workspace an app (the phone app) is tagged like a machine, by its name, or by its ID when a machine or another app has that name. An app hosts nothing: a rule on the tag gives nothing on it, and no rule may name it. |
 | `rules[]` | `src`, `dst`, exactly one of `allow` / `deny`, optional `ports`, optional `note`. |
@@ -147,7 +151,10 @@ lie in the Network's range and be written the usual short way (`10.1.0.50`, not 
 | `publish_service` | machines | deny only: the machine's managers may publish services on it unless a deny in the machine's home policy (its owner's personal policy, or the owning team's) matches; not part of `*` |
 | `public_tunnel` | machines | deny only: whoever has `tunnel_manage` may open a tunnel there to everyone (on a personal machine shared with a team only its owner) unless a deny in the workspace's policy, or in the personal policy of the machine's owner, matches; a deny also stops the public tunnels already running there; not part of `*` |
 | `exit_node` | machines | allow only: use the machine as an exit node (web browsing and apps that use the system proxy) once its managers offer it; the owner of a personal machine always may; not part of `*` |
-| `*` | machines | every machine action above except `record`, `recording_view`, `publish_service`, `public_tunnel` and `exit_node`, in allow and in deny rules alike (`deny ["*"]` does not stop recording; deny `record` or `recording_view` by name) |
+| `terminal_watch` | machines | deny only: watch terminals other people share there. Whoever a terminal is shared with may watch it; a deny closes it to them, and to typing |
+| `terminal_control` | machines | type in terminals other people share there. An allow (team only) gives it in every terminal shared with the whole team; a deny takes it whatever the opener chose, and they still watch. `"src": ["*"]` in a deny also covers people outside the team who come by address or by link and code. No rule: the opener decides. The opener always keeps their own terminal, and one that is not shared stays closed |
+| `machine_manage` | machines (team) | look after a machine the team owns without being an admin: its name, icon, keep awake, updates, SSH port, front desk, renaming and unpublishing its own ports, waking hosts, its offer as an exit node, and its config sync status and conflicts. It gives no access to the machine, and none of what decides access: removing, replacing or installing it, policy, groups and tags, ENV, recordings, its Inbox, SSH accounts and host keys, publishing or moving a service (a rule on all services opens whatever is published). Nothing on a member's own machine; owner and admins keep it whatever a deny says; not part of `*` |
+| `*` | machines | every machine action above except `record`, `recording_view`, `publish_service`, `public_tunnel`, `exit_node`, `terminal_watch`, `terminal_control` and `machine_manage`, in allow and in deny rules alike (`deny ["*"]` does not stop recording; deny `record` or `recording_view` by name) |
 | `env_read`, `env_write` | `env:team` | receive or change the team ENV |
 
 ## Error codes
@@ -179,15 +186,15 @@ are sorted by path, so the same file always gives the same list.
 | `unknown_tag` | the tag is not defined in `tags` |
 | `unknown_tunnel` | no tunnel with that name in this workspace |
 | `unknown_service` | the machine publishes no service with that name |
-| `deny_only` | `publish_service` or `public_tunnel` in an allow rule or a scope (managers may publish already, and `tunnel_manage` allows public tunnels) |
+| `deny_only` | `publish_service` (managers may publish already), `public_tunnel` (`tunnel_manage` allows public tunnels already) or `terminal_watch` (whoever a terminal is shared with may watch it) in an allow rule or a scope |
 | `allow_only` | `exit_node` in a deny rule |
 | `unknown_env_scope` | the ENV target is `env:team` |
 | `not_allowed_in_tag` | a tag lists something other than `machine:<alias>` |
-| `team_only` | `allow_private_access`, `hold_files`, `approve_new_machines`, `recording_start`, `groups`, `group:<name>`, `env:team`, an `added-by:` target, `record` or `recording_view` in a personal workspace |
+| `team_only` | `allow_private_access`, `hold_files`, `approve_new_machines`, `recording_start`, `groups`, `group:<name>`, `env:team`, an `added-by:` target, `record`, `recording_view`, `machine_manage` or an allow of `terminal_control` in a personal workspace |
 | `mixed_targets` | one rule mixes machines, tunnels, services and `env:team` |
-| `unknown_access` | a `default_access` value is not `public`, `private` or `team`, `recording_sharing` is not `anyone`, `emails` or `off`, or `recording_start` is not `anyone` or `admins` |
+| `unknown_access` | a `default_access` value is not `public`, `private` or `team`, `recording_sharing` or `terminal_sharing` is not `anyone`, `emails` or `off`, or `recording_start` is not `anyone` or `admins` |
 | `unknown_action` | not an action |
-| `action_not_for_target` | the action does not apply to the rule's targets |
+| `action_not_for_target` | the action does not apply to the rule's targets, or `terminal_control` (`terminal` covers shared terminals) or `machine_manage` in a scope |
 | `ports_need_private_access` | `ports` on a rule whose actions are not exactly `private_access` |
 | `unknown_subject` | a test's `src` is not a member |
 | `unknown_target` | a test's `dst` is not in this workspace, or a `config_sync` target is not `machine:*`, a defined tag or an `added-by:` target |
@@ -252,7 +259,7 @@ Version     {version, digest, created_at, author, api_token?, recipe?, message, 
   name, whether it is online, their own local address for it and `reach` (`{ports, exit_node, services}`: what they may
   use); system, folders, versions, tags and times are empty, and a filter on those does not find it. Without a rule it does
   not exist for them; the last rule removed takes it away again and ends open connections.
-- **Explain** with an empty request answers what the caller can do. Reasons: `owner`, `manager` (`publish_service` with no deny), `rule`, `denied_by_rule`, `no_rule`, `port_not_allowed`,
+- **Explain** with an empty request answers what the caller can do. Reasons: `owner`, `manager` (`publish_service` with no deny), `opener` (`terminal_watch` or `terminal_control` with no rule: who shares the terminal decides), `admin` (`machine_manage`: owner and admins have it), `not_team_owned` (`machine_manage` on a member's own machine), `rule`, `denied_by_rule`, `no_rule`, `port_not_allowed`,
   `private_access_off`, `outside_token_scope`, `outside_recipe_reach`; `guardrail` names a failed guardrail
   (`team_suspended`, `membership_inactive`, `machine_not_in_workspace`, `team_not_entitled`,
   `machine_service_off`). A member asking about someone else is 403 `policy_explain_forbidden`.

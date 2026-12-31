@@ -204,6 +204,7 @@ class Machine {
     this.deviceTypeDetected = '',
     this.deviceTypeOverride,
     this.canManage = false,
+    bool canMaintain = false,
     this.address,
     this.localAddress,
     this.dnsName,
@@ -222,7 +223,7 @@ class Machine {
     this.enrolledAt,
     this.tags = const [],
     this.phone,
-  });
+  }) : canMaintain = canMaintain || canManage;
 
   factory Machine.fromJson(Json j) => Machine(
     id: asText(j['id']) ?? '',
@@ -234,6 +235,7 @@ class Machine {
     deviceTypeDetected: asText(j['deviceTypeDetected']) ?? '',
     deviceTypeOverride: asText(j['deviceTypeOverride']),
     canManage: j['canManage'] == true,
+    canMaintain: j['canMaintain'] == true,
     address: asText(j['address']),
     localAddress: asText(j['localAddress']),
     dnsName: asText(j['dnsName']),
@@ -275,8 +277,11 @@ class Machine {
   /// The person's choice; null is Automatic (the detected type).
   final String? deviceTypeOverride;
 
-  /// The person may change the machine (its name and icon): the server decides.
+  /// The person manages the machine: the server decides.
   final bool canManage;
+
+  /// The person may change its name and icon: who manages it, or looks after it for their team.
+  final bool canMaintain;
 
   /// 100.127.x.y
   final String? address;

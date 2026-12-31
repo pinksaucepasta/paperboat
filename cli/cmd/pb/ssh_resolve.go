@@ -39,6 +39,9 @@ func resolveSSHCommandTarget(ctx *command.Context, requested string) (*api.Clien
 		return nil, api.UserMachine{}, api.ManagedSSHTarget{}, errors.New("machine has no active runtime generation")
 	}
 	target, err := client.ManagedSSHTarget(ctx.Context, machine.ID, uint64(machine.InstallationGeneration))
+	if err == nil && target.OSUser == "" { // this person may only read the port
+		err = &api.APIError{Status: http.StatusNotFound}
+	}
 	if err != nil {
 		return nil, machine, api.ManagedSSHTarget{}, sshTargetLookupError(requested, api.ForMachine(err, machine.Alias))
 	}

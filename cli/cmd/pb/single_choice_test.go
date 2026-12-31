@@ -61,7 +61,7 @@ func emptyAccountServer(t *testing.T, data map[string]any) *api.Client {
 func TestNoScreenOffersASingleChoice(t *testing.T) {
 	t.Setenv("XDG_CONFIG_HOME", t.TempDir())
 	online, second := testMachine("m_one", "homelab", true), testMachine("m_two", "office", true)
-	online.CanManage, second.CanManage = true, true
+	online.CanManage, second.CanManage, online.CanMaintain, second.CanMaintain = true, true, true, true
 	stranger := testMachine("m_theirs", "theirs", true)
 	stranger.Permissions = []string{"nothing"}
 	reachOnly := stranger
@@ -159,7 +159,7 @@ func TestNoScreenOffersASingleChoice(t *testing.T) {
 		"service without a right to it": serviceMenuItems(api.Service{Kind: machineservices.KindHost, Address: "127.100.128.5", FQDN: "nas.homelab.example.test"}),
 		"link of another computer":      linkItems(shareLink{temporary: true, url: "https://a.example.test"}),
 		"session of a teammate":         homeSessionActions(api.TerminalSession{State: "running"}),
-		"machine offline":               machineHomeActions(api.UserMachine{CanManage: true}),
+		"machine offline":               machineHomeActions(api.UserMachine{CanManage: true, CanMaintain: true}),
 		"variables, no machine":         environmentVariableScopePickerItemsFor(nil, "team_1"),
 	} {
 		if len(items) == 1 {
