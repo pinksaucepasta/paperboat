@@ -293,7 +293,7 @@ export const pages = [
       async (p) => {
         await p.getByRole("button", { name: "Change", exact: true }).first().click()
         await p.getByRole("dialog").getByLabel("Approval").click()
-        await p.getByRole("option", { name: "Automatic" }).click()
+        await p.getByRole("menuitemradio", { name: "Automatic" }).click()
         await p.getByText("Also approve the 2 people").waitFor()
       },
     ],
