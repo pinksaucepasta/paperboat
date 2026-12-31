@@ -4,6 +4,26 @@
 -- person, or the machine itself when it acts for its team.
 SET LOCAL lock_timeout = '5s';
 
+-- A grant somebody got for making the tunnel or browser port, not from an admin.
+ALTER TABLE paperboat.team_resource_grants ADD COLUMN automatic boolean NOT NULL DEFAULT false;
+
+-- Whether a grant counts now: on a machine the team owns, one got for making the thing does while its holder may make one there.
+-- +goose StatementBegin
+CREATE FUNCTION paperboat.grant_counts(g paperboat.team_resource_grants) RETURNS boolean
+ LANGUAGE plpgsql STABLE
+ SET search_path TO 'paperboat', 'pg_catalog'
+ SET plan_cache_mode TO 'force_generic_plan'
+AS $function$
+#variable_conflict use_column
+BEGIN
+ RETURN NOT g.automatic OR NOT EXISTS(SELECT 1 FROM user_machines m
+  WHERE m.id = CASE g.resource_kind WHEN 'tunnel' THEN (SELECT t.created_by_host_id FROM tunnels t WHERE t.id = g.resource_id)
+    WHEN 'lazy_policy' THEN (SELECT p.machine_id FROM lazy_access_policies p WHERE p.id = g.resource_id) END
+   AND m.owner_team_id = g.team_id AND isempty(workspace_policy_ports(g.account_id, g.team_id, m.id, 'tunnel_manage')));
+END
+$function$;
+-- +goose StatementEnd
+
 -- The account whose own tunnel this is; '' when that is nobody (the machine made it, or its maker left the team).
 -- +goose StatementBegin
 CREATE FUNCTION paperboat.tunnel_maker(tunnel text) RETURNS text
@@ -419,7 +439,8 @@ END
 $function$;
 -- +goose StatementEnd
 
--- 1015's function; new: the private TCP tunnels a team's machine made itself (machine_made_tunnel_open), and a team's machine
+-- 1015's function; new: the private TCP tunnels a team's machine made itself (machine_made_tunnel_open), a maker's own
+-- grant only while it counts (grant_counts), and a team's machine
 -- whose adder's account ended.
 -- +goose StatementBegin
 CREATE OR REPLACE FUNCTION paperboat.machine_service_authorities(actor text, machine text, port integer) RETURNS TABLE(source_kind text, source_id text, source_generation bigint, team_id text)
@@ -451,7 +472,7 @@ CREATE OR REPLACE FUNCTION paperboat.machine_service_authorities(actor text, mac
  JOIN team_resource_bindings b ON b.resource_kind=e.kind AND b.resource_id=e.id AND b.owner_account=m.user_id AND b.active
  JOIN teams t ON t.team_id=b.team_id AND t.deleted_at IS NULL
  JOIN team_members member ON member.team_id=b.team_id AND member.account_id=actor AND member.active
- WHERE (EXISTS(SELECT 1 FROM team_resource_grants g WHERE g.team_id=b.team_id AND g.account_id=actor AND g.resource_kind=e.kind AND g.resource_id=e.id AND g.active AND g.permission IN ('use','manage'))
+ WHERE (EXISTS(SELECT 1 FROM team_resource_grants g WHERE g.team_id=b.team_id AND g.account_id=actor AND g.resource_kind=e.kind AND g.resource_id=e.id AND g.active AND g.permission IN ('use','manage') AND grant_counts(g))
   OR (e.kind='tunnel' AND machine_made_tunnel_open(actor,b.team_id,e.id)))
  AND team_paid_entitled(b.team_id) AND team_member_sso_ok(b.team_id,actor) AND (e.owner_team_id IS NULL OR e.owner_team_id=b.team_id) AND (e.owner_team_id=b.team_id OR (m.owner_team_id IS NULL AND e.access_mode='team') OR m.owner_team_id=b.team_id)
  AND NOT EXISTS(SELECT 1 FROM service_denies(actor,b.team_id,m.id,machine_service_authorities.port) d WHERE d.kind='port')
@@ -466,6 +487,24 @@ CREATE OR REPLACE FUNCTION paperboat.machine_service_authorities(actor text, mac
  WHERE NOT EXISTS(SELECT 1 FROM service_denies(actor,b.team_id,m.id,machine_service_authorities.port) d WHERE d.kind='port')
   AND (team_machine_port_allowed(actor,b.team_id,m.id,port) OR EXISTS(SELECT 1 FROM named n WHERE service_reach_allowed(actor,b.team_id,n.id,port)))
  ;
+$$;
+-- +goose StatementEnd
+
+-- 602's function; new: whoever made a tunnel or port holds two grants on it, and one number stands for both.
+-- +goose StatementBegin
+CREATE OR REPLACE FUNCTION paperboat.machine_service_team_fence(actor text, machine text, kind text, source text, team text) RETURNS text
+    LANGUAGE sql STABLE
+    SET search_path TO 'paperboat', 'pg_catalog'
+    AS $$
+ SELECT CASE WHEN team IS NULL THEN 'personal' ELSE (
+ SELECT jsonb_build_array(t.generation,member.membership_generation,b.generation,
+ CASE WHEN kind IN ('automatic','lan_service','exit') THEN (SELECT p.version FROM workspace_policies p WHERE p.team_id=t.team_id)
+ ELSE (SELECT max(g.generation) FROM team_resource_grants g WHERE g.team_id=t.team_id AND g.account_id=actor AND g.resource_kind=kind AND g.resource_id=source AND g.active AND g.permission IN ('use','manage')) END)::text
+ FROM teams t JOIN team_members member ON member.team_id=t.team_id AND member.account_id=actor AND member.active
+ JOIN team_resource_bindings b ON b.team_id=t.team_id AND b.resource_kind=CASE WHEN kind IN ('automatic','lan_service','exit') THEN 'machine' ELSE kind END
+  AND b.resource_id=CASE WHEN kind IN ('automatic','lan_service','exit') THEN machine ELSE source END AND b.active
+ WHERE t.team_id=team AND t.deleted_at IS NULL
+ ) END;
 $$;
 -- +goose StatementEnd
 

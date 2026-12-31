@@ -320,8 +320,8 @@ func authorizeTx(ctx context.Context, tx *db.Tx, account, team, kind, id, permis
 		return d, nil
 	}
 	// The member's own grants on this resource (policy grants are only the env and inspect/replay, decided above).
-	rows, err := tx.Query(ctx, `SELECT permission,generation FROM team_resource_grants
- WHERE team_id=$1 AND account_id=$2 AND resource_kind=$3 AND resource_id=$4 AND active AND permission NOT IN ('inspect','replay')
+	rows, err := tx.Query(ctx, `SELECT permission,generation FROM team_resource_grants g
+ WHERE team_id=$1 AND account_id=$2 AND resource_kind=$3 AND resource_id=$4 AND active AND permission NOT IN ('inspect','replay') AND grant_counts(g)
  ORDER BY permission`, team, account, kind, id)
 	if err != nil {
 		return d, err
