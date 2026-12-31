@@ -46,9 +46,9 @@ func (s *Service) Logs(ctx context.Context, filter LogFilter, cursor string, lim
 	if !known || len(filter.Text) > 200 || filter.Hours < 0 || filter.Hours > 24*31 || filter.Part != "" && !slices.Contains(s.Projects, filter.Part) {
 		return page, ErrInvalid
 	}
-	of := *s
+	projects := s.Projects
 	if filter.Part != "" {
-		of.Projects = []string{filter.Part}
+		projects = []string{filter.Part}
 	}
 	query := url.Values{"level": levels}
 	if filter.Text != "" {
@@ -63,7 +63,7 @@ func (s *Service) Logs(ctx context.Context, filter LogFilter, cursor string, lim
 		ProjectID       int64
 		Data            map[string]any
 	}
-	ours, next, err := of.ofProjects(ctx, "logs", query, cursor, limit, &lines)
+	ours, next, err := s.ofProjects(ctx, projects, "logs", query, cursor, limit, &lines)
 	if errors.Is(err, ErrNotFound) {
 		return page, nil
 	}
