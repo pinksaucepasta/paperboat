@@ -142,6 +142,17 @@ func Sync(home, claude string, on bool) (folders []string, changed bool, err err
 	return append(folders, more...), changed || wrote, errors.Join(err, ownErr)
 }
 
+// Leave takes pb's own copy out of a folder that Claude Code used before (an earlier CLAUDE_CONFIG_DIR).
+func Leave(claude string) error {
+	root, err := openHome(claude)
+	if err != nil { // gone, a link or another account's: as in Sync
+		return nil
+	}
+	defer root.Close()
+	_, _, err = syncTargets(root, claude, []string{path.Join("skills", Name)}, false)
+	return err
+}
+
 func syncTargets(root *os.Root, home string, targets []string, on bool) (folders []string, changed bool, err error) {
 	files := Files()
 	for _, target := range targets {

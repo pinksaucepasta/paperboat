@@ -143,6 +143,17 @@ func TestConfigSetAgentSkill(t *testing.T) {
 	if _, err := os.Stat(filepath.Join(claude, "skills", agentskill.Name, "SKILL.md")); err != nil {
 		t.Fatal(err)
 	}
+	moved := t.TempDir()
+	t.Setenv("CLAUDE_CONFIG_DIR", moved)
+	if err := set("on"); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := os.Stat(filepath.Join(moved, "skills", agentskill.Name, "SKILL.md")); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := os.Stat(filepath.Join(claude, "skills")); !os.IsNotExist(err) {
+		t.Fatalf("the skill stayed in the folder used before: %v", err)
+	}
 	t.Setenv("CLAUDE_CONFIG_DIR", "")
 	if err := set("maybe"); err == nil {
 		t.Fatal("maybe was accepted")

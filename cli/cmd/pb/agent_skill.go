@@ -28,6 +28,11 @@ func syncAgentSkill(cfg *config.Config) (folders []string, changed bool, err err
 		return nil, false, err
 	}
 	if claude := os.Getenv("CLAUDE_CONFIG_DIR"); filepath.IsAbs(claude) && claude != cfg.ClaudeConfigDir {
+		if cfg.ClaudeConfigDir != "" { // before the old folder is forgotten: nothing else knows of it
+			if err := agentskill.Leave(cfg.ClaudeConfigDir); err != nil {
+				return nil, false, err
+			}
+		}
 		cfg.ClaudeConfigDir = claude
 		if err := cfg.Save(); err != nil {
 			return nil, false, err
