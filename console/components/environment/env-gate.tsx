@@ -19,11 +19,12 @@ export const useVault = () =>
  * locked. `children` mount only once the variables are unlocked, and setup has ended: it goes on after the vault exists.
  */
 export function EnvGate({
-  title,
+  reason,
   onSettingUp,
   children,
 }: {
-  title?: string
+  /** What unlocking is for, where the page or dialog does not say it. */
+  reason?: string
   onSettingUp?: (on: boolean) => void
   children: React.ReactNode
 }) {
@@ -44,7 +45,7 @@ export function EnvGate({
   if (workspace && me.data && unlocked && vault.data !== null) return children
   // Until it is known to be locked it loads as the unlock card (typing works, Unlock waits), in the static shell too,
   // before the session is known. In a browser where it is open the card is not shown (app/layout.tsx).
-  if (!workspace || !me.data || vault.isPending) return unlocked ? null : <EnvUnlock loading title={title} />
+  if (!workspace || !me.data || vault.isPending) return unlocked ? null : <EnvUnlock loading reason={reason} />
   // Only before the first answer: a refetch that fails (focus, a 429) must not replace a form being typed in.
   if (vault.isError && vault.data === undefined) {
     return (
@@ -52,10 +53,10 @@ export function EnvGate({
         what="your variables"
         error={vault.error}
         retry={() => vault.refetch()}
-        instead={<EnvUnlock loading title={title} />}
+        instead={<EnvUnlock loading reason={reason} />}
       />
     )
   }
   if (!vault.data) return setup
-  return <EnvUnlock title={title} />
+  return <EnvUnlock reason={reason} />
 }

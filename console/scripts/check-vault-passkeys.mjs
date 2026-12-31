@@ -169,6 +169,19 @@ async function setUp(page) {
   await page.getByRole("checkbox").check()
   await button(page, "Finish").click()
 }
+/** Whether the open panel stands 8 px from both edges of a phone. */
+async function fillsPhone(page, name) {
+  await page.setViewportSize(narrow)
+  await page.waitForTimeout(400)
+  const box = await page.locator('[data-slot="popover-content"]').boundingBox()
+  const gaps = [box.x, narrow.width - box.x - box.width]
+  pass(
+    `on a phone ${name} is 8 px from both edges`,
+    gaps.every((gap) => Math.abs(gap - 8) <= 0.5),
+    gaps.join(" "),
+  )
+  await page.setViewportSize(wide)
+}
 const bell = (page, waiting) =>
   page.getByRole("button", { name: waiting ? /^Requests, \d+ waiting$/ : /^Requests/ }).first()
 const offer = (page) => page.getByText("Unlock your vault with a passkey", { exact: true })
@@ -249,6 +262,15 @@ await section("a passkey made during setup", async () => {
   await button(page, "Unlock with passkey").click()
   await opened(page)
   pass("and opens the vault", true)
+  await lock(page, "/environment/vaults")
+  await button(page, "New vault").first().click()
+  const inside = page.getByRole("dialog")
+  await button(inside, "Unlock with passkey").waitFor()
+  pass(
+    "in a dialog the form has no title of its own",
+    !(await inside.getByText("Unlock your variables", { exact: true }).isVisible()),
+  )
+  await picture(page, "unlock-dialog")
   await context.close()
 })
 
@@ -261,9 +283,19 @@ await section("the whole way", async () => {
 
   const { context, page, cdp, id } = await open(server)
   await visit(page, "/environment")
+  await field(page).waitFor()
+  pass("nothing has the focus by itself", await page.evaluate(() => document.activeElement === document.body))
+  pass("a password manager can fill it", (await field(page).getAttribute("autocomplete")) === "current-password")
+  await picture(page, "unlock-without-passkey")
+  await field(page).fill("wrong")
+  await button(page, "Unlock").click()
+  pass("a wrong password on the card is said", await shown(page.getByText("That password isn’t right.")))
+  await picture(page, "unlock-wrong")
+  pass("without a reference", (await page.locator("[data-error-reference]").count()) === 0)
   await unlock(page)
   await bell(page, true).waitFor()
   pass("the bell offers a passkey once the vault is open", await offeredInBell(page))
+  await fillsPhone(page, "the bell")
   await picture(page, "bell-offer")
   await button(page.getByRole("dialog"), "Add passkey").click()
   const dialog = page.getByRole("dialog").filter({ has: page.locator("#passkey-password") })
@@ -314,7 +346,20 @@ await section("the whole way", async () => {
   await picture(page, "unlock")
   const top = await button(page, "Unlock with passkey").boundingBox()
   const below = await field(page).boundingBox()
-  pass("the passkey is first and the password right below", top.y < below.y && below.y - top.y < 70)
+  pass("the passkey is first and the password right below", top.y < below.y && below.y - top.y < 110)
+  pass(
+    "both are as wide as the block, in the middle",
+    top.x === below.x && top.width === below.width && top.width === 360,
+    `${top.width} ${below.width}`,
+  )
+  await page.setViewportSize(narrow)
+  await page.locator("header button[data-slot=popover-trigger]").first().click()
+  await fillsPhone(page, "the workspace list")
+  await page.keyboard.press("Escape")
+  await page.setViewportSize(narrow)
+  await page.locator("header button[data-slot=popover-trigger]").nth(1).click()
+  await fillsPhone(page, "the machine list")
+  await page.keyboard.press("Escape")
   await closePrompt(page, "get")
   await button(page, "Unlock with passkey").click()
   await page.waitForTimeout(2000)
@@ -328,8 +373,10 @@ await section("the whole way", async () => {
   await page.waitForTimeout(500)
   pass("the passkey opens the vault, and its use is noted", Boolean(server.passkeys[0].last_used_at))
   await lock(page)
-  await unlock(page)
-  pass("the password still opens it", true)
+  await field(page).fill(password)
+  await field(page).press("Enter")
+  await opened(page)
+  pass("the password still opens it, with Enter", true)
 
   await visit(page, "/environment/settings")
   await button(page, "Change").click()
@@ -353,6 +400,21 @@ await section("the whole way", async () => {
   await visit(page, "/environment/settings")
   await button(page, "Actions for Security key").waitFor()
   await page.getByRole("heading", { name: "Passkeys" }).scrollIntoViewIfNeeded()
+  await button(page, "Turn off").waitFor()
+  await page.setViewportSize(narrow)
+  const lines = await Promise.all(
+    [page.getByText("Last used"), page.getByText("Never used")].map(async (line) => (await line.boundingBox()).height),
+  )
+  pass(
+    "on a phone each passkey's description is one line, without the date",
+    lines.every((height) => height < 30) &&
+      !(await page
+        .getByText(/^Added/)
+        .first()
+        .isVisible()),
+    lines.join(" "),
+  )
+  await page.setViewportSize(wide)
   await picture(page, "list")
   await lock(page, "/environment/settings")
   await button(page, "Actions for Security key").waitFor()

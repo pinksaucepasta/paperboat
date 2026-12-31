@@ -26,6 +26,7 @@ import { Dialog, DialogContent, DialogTitle } from "@/components/dialog"
 import { Field, FieldLabel } from "@/components/ui/field"
 import { Input } from "@/components/input"
 import { ErrorMessage } from "@/components/error-reference"
+import { Skeleton } from "@/components/ui/skeleton"
 import { useShellState } from "@/lib/use-shell-state"
 
 type Change = "password" | "create" | "replace" | "off" | "key" | "reset"
@@ -85,9 +86,7 @@ function Locked({ onSettingUp }: { onSettingUp: (on: boolean) => void }) {
   const [resetting, setResetting] = useShellState("environment/env-password-settings.tsx:resetting", false)
   return (
     <>
-      <EnvGate title="Unlock your variables to change the password or the recovery code." onSettingUp={onSettingUp}>
-        {null}
-      </EnvGate>
+      <EnvGate onSettingUp={onSettingUp}>{null}</EnvGate>
       {/* Most accounts have a password, so it holds its place while that is read, or could not be. */}
       {vault.data !== null && (
         <Section title="Password">
@@ -120,17 +119,21 @@ function Unlocked({ onChange }: { onChange: (change: Change) => void }) {
       <SettingRow
         label="Recovery code"
         description={
-          recovery.isPending
-            ? undefined
-            : recovery.data
-              ? "On"
-              : passkeys.known
-                ? "Off"
-                : "Off. If you forget your password, your variables can’t be unlocked."
+          recovery.isPending ? (
+            <Skeleton className="my-0.5 h-4 w-8" />
+          ) : recovery.data ? (
+            "On"
+          ) : passkeys.known ? (
+            "Off"
+          ) : (
+            "Off. If you forget your password, your variables can’t be unlocked."
+          )
         }
       >
         <span className="flex gap-2">
-          {recovery.data ? (
+          {recovery.isPending ? (
+            <Skeleton className="h-8 w-36" /> // whether there is one to replace is not known yet
+          ) : recovery.data ? (
             <>
               <Button variant="outline" onClick={() => onChange("replace")}>
                 Replace
@@ -140,7 +143,7 @@ function Unlocked({ onChange }: { onChange: (change: Change) => void }) {
               </Button>
             </>
           ) : (
-            <Button variant="outline" disabled={recovery.isPending} onClick={() => onChange("create")}>
+            <Button variant="outline" onClick={() => onChange("create")}>
               Create
             </Button>
           )}

@@ -143,6 +143,13 @@ func (e *engine) clear() {
 	e.head = env.VaultHead{}
 }
 
+// wrongSecret is a mistyped password or recovery code: the person can solve it, so the page shows no reference for support.
+type wrongSecret string
+
+func (e wrongSecret) Error() string { return string(e) }
+
+const wrongPassword = wrongSecret("That password isn’t right.")
+
 // errVaultChanged: the keys held here open nothing any more, so the page locks (main_js.go).
 var errVaultChanged = errors.New("Your variables changed on another machine or are locked. Unlock them and try again.")
 
@@ -352,10 +359,10 @@ func (e *engine) run(ctx context.Context, r request) (any, error) {
 		if r.Action == "password-check" {
 			payload, err := env.OpenPasswordVault(ctx, h, password, raw)
 			clear(payload)
-			if err != nil && !errors.Is(err, env.ErrVaultUnlock) {
-				return nil, err
+			if errors.Is(err, env.ErrVaultUnlock) {
+				return nil, wrongPassword
 			}
-			return map[string]bool{"right": err == nil}, nil
+			return map[string]bool{"right": true}, err
 		}
 		return env.NewVaultPasskey(ctx, h, password, raw, r.Passkey.ID, r.PRF)
 	case "unlock", "recover", "passkey-unlock":
@@ -383,7 +390,13 @@ func (e *engine) run(ctx context.Context, r request) (any, error) {
 			if r.Action == "passkey-unlock" {
 				return nil, errors.New("This passkey can’t unlock your vault in this browser. Enter your password.")
 			}
-			return nil, errors.New("That password or recovery code isn’t right.")
+			if !errors.Is(err, env.ErrVaultUnlock) {
+				return nil, err
+			}
+			if r.Action == "recover" {
+				return nil, wrongSecret("That recovery code isn’t right.")
+			}
+			return nil, wrongPassword
 		}
 		keys, err := env.ParseVaultKeys(payload)
 		if err != nil {

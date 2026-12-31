@@ -377,7 +377,19 @@ try {
   await step("the first page is the Overview, and the menu opens every page", async () => {
     await p.goto(ORIGIN)
     await p.waitForURL(`${ORIGIN}/overview`)
-    await p.getByRole("button", { name: "Problems, 3 open" }).waitFor()
+    await p.getByRole("button", { name: "Problems, 3 open" }).click()
+    await shotPair("bell")
+    const size = p.viewportSize()
+    await p.setViewportSize({ width: 360, height: 780 })
+    await p.waitForTimeout(400)
+    const panel = await p.locator('[data-slot="popover-content"]').boundingBox()
+    const gaps = [panel.x, 360 - panel.x - panel.width]
+    expect(
+      gaps.every((gap) => Math.abs(gap - 8) <= 0.5),
+      `the bell's gaps on a phone: ${gaps}`,
+    )
+    await p.keyboard.press("Escape")
+    await p.setViewportSize(size)
     const titles = await p
       .locator("nav a, [data-sidebar] a")
       .evaluateAll((links) => [...new Set(links.map((a) => new URL(a.href).pathname))].filter((path) => path !== "/"))

@@ -163,7 +163,7 @@ function New({ id, state, onClose }: { id: string; state: ShareState; onClose: (
   return (
     <>
       {/* The link is made with the recording's key, so a locked vault is opened first. */}
-      {!unlocked && <EnvUnlock title="Recordings are encrypted. Enter your environment password to share this one." />}
+      {!unlocked && <EnvUnlock reason="Recordings are encrypted. Enter your environment password to share this one." />}
       <TermsFields
         state={state}
         terms={terms}
@@ -249,7 +249,7 @@ function Live({
   return (
     <>
       {!unlocked ? (
-        <EnvUnlock title="The link is encrypted. Enter your environment password to copy it." />
+        <EnvUnlock reason="The link is encrypted. Enter your environment password to copy it." />
       ) : link.isError ? (
         <Problem error={link.error} />
       ) : !link.data ? (
