@@ -58,6 +58,8 @@ import { Button } from "@/components/button"
 import { Empty, EmptyContent, EmptyDescription, EmptyHeader, EmptyMedia, EmptyTitle } from "@/components/ui/empty"
 import { Sheet, SheetContent } from "@/components/sheet"
 import { Table } from "@/components/data-table"
+import { useMachineLoading } from "@/components/machine-shell"
+import { TextSkeleton } from "@/components/skeletons"
 
 /**
  * Everything published in the workspace (the Machines page's Services tab) or through one machine (its own Services
@@ -364,6 +366,8 @@ function ServiceAddress({ service: listed, machine }: { service: Service; machin
   const address =
     service.address ??
     (machine?.assigned_ip && service.kind === "port" ? `${machine.assigned_ip}:${service.port}` : undefined)
+  // The list can come before the machine itself.
+  const waits = useMachineLoading() && service.kind === "port"
   return (
     <div className="flex min-w-0 flex-col items-start font-mono text-code">
       {service.kind === "subnet" ? (
@@ -373,7 +377,11 @@ function ServiceAddress({ service: listed, machine }: { service: Service; machin
       ) : (
         <>
           <CopyText value={readableName(service.fqdn)} />
-          {address && <CopyText value={address} title={computerTitle} className="text-xs text-muted-foreground" />}
+          {address ? (
+            <CopyText value={address} title={computerTitle} className="text-xs text-muted-foreground" />
+          ) : (
+            waits && <TextSkeleton line="text-xs" className="w-32" />
+          )}
         </>
       )}
     </div>

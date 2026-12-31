@@ -22,6 +22,7 @@ import { LogDrawer, LogTable, type LogQuery } from "@/components/logs/log-table"
 import { Badge } from "@/components/ui/badge"
 import { Button } from "@/components/button"
 import { Time } from "@/components/time"
+import { useCount } from "@/lib/last-count"
 
 const minute = 60_000
 
@@ -50,6 +51,8 @@ export function ActivityLog({
   }
   const events = query.data?.pages.flatMap((page) => page.items) ?? []
   const { filters, showMachine } = place
+  // Agents and account changes are about no machine: then that column stays empty.
+  const onMachines = useCount("on-machines", query.data && Number(events.some((event) => event.machine)), 1) === 1
   const filtered = Boolean(
     filters.q ||
     filters.area !== "all" ||
@@ -158,6 +161,7 @@ export function ActivityLog({
             header: "Machine",
             className: "hidden w-[16%] lg:table-cell",
             bar: "w-20",
+            empty: !onMachines,
             cell: ({ machine }) =>
               machine && (
                 <Link

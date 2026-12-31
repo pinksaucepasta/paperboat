@@ -56,7 +56,7 @@ import { ErrorMessage } from "@/components/error-reference"
 import { useRemember } from "@/lib/recents"
 import { useCount } from "@/lib/last-count"
 import { LinkActions, LinkAddress, LinkHeader, OnMachine } from "@/components/tunnels/link-page"
-import { KeptPart } from "@/components/kept"
+import { KeptPart, KeptWidth } from "@/components/kept"
 import { TextSkeleton } from "@/components/skeletons"
 
 /** A tunnel's page; a temporary one stops being one once it is made permanent, and its page follows. */
@@ -122,7 +122,11 @@ function LoadingTunnel() {
       <LinkHeader
         title={!temporary && <TextSkeleton line={over ? "text-xl" : "text-2xl"} className="w-48" />}
         link={<TextSkeleton line={temporary ? "text-xl" : over ? "text-base" : "h-8 text-base"} className="w-72" />}
-        state={<TextSkeleton className="w-28" />}
+        state={
+          <span className="flex h-[1lh] items-center">
+            <KeptWidth name="state" className="h-[0.8em] w-28" />
+          </span>
+        }
       >
         {!over && (
           <>
@@ -258,34 +262,36 @@ function Loaded({ tunnel }: { tunnel: Tunnel }) {
           )
         }
         state={
-          <>
-            {words && <span>{words}</span>}
-            {temporary ? (
-              <>
-                {words && <span aria-hidden>·</span>}
-                <span>
-                  <span className="font-mono text-code">{originLabel(tunnel.target)}</span>{" "}
-                  <OnMachine id={tunnel.created_by_host_id} />
-                </span>
-              </>
-            ) : (
-              <OnMachine id={tunnel.created_by_host_id} />
-            )}
-            {!over && (tunnel.expires_at || temporary) && (
-              <>
-                <span aria-hidden>·</span>
-                <span>
-                  {tunnel.expires_at ? (
-                    <>
-                      ends <Time iso={tunnel.expires_at} relative />
-                    </>
-                  ) : (
-                    "until stopped"
-                  )}
-                </span>
-              </>
-            )}
-          </>
+          <KeptWidth name="state">
+            <span className="inline-flex max-w-full flex-wrap items-center gap-x-2 gap-y-1">
+              {words && <span>{words}</span>}
+              {temporary ? (
+                <>
+                  {words && <span aria-hidden>·</span>}
+                  <span>
+                    <span className="font-mono text-code">{originLabel(tunnel.target)}</span>{" "}
+                    <OnMachine id={tunnel.created_by_host_id} />
+                  </span>
+                </>
+              ) : (
+                <OnMachine id={tunnel.created_by_host_id} />
+              )}
+              {!over && (tunnel.expires_at || temporary) && (
+                <>
+                  <span aria-hidden>·</span>
+                  <span>
+                    {tunnel.expires_at ? (
+                      <>
+                        ends <Time iso={tunnel.expires_at} relative />
+                      </>
+                    ) : (
+                      "until stopped"
+                    )}
+                  </span>
+                </>
+              )}
+            </span>
+          </KeptWidth>
         }
       >
         {!over && (

@@ -36,6 +36,8 @@ import { LoadError } from "@/components/load-error"
 import { LogDrawer } from "@/components/logs/log-table"
 import { ErrorMessage, errorToast } from "@/components/error-reference"
 import { Table } from "@/components/data-table"
+import { TextSkeleton } from "@/components/skeletons"
+import { useCount } from "@/lib/last-count"
 import { useShellState } from "@/lib/use-shell-state"
 
 type State = "active" | "ended"
@@ -52,6 +54,7 @@ export function ApiTokens() {
   const ended = useInfiniteQuery(apiTokensQuery(workspace?.id ?? "", "ended", q, state === "ended"))
   const [revoking, setRevoking] = useShellState<APIToken | null>("access/api-tokens.tsx:revoking", null)
   const counts = active.data?.pages[0]
+  const team = useCount("team", workspace && Number(workspace.kind === "team")) === 1
   const create = (
     <Button size="lg" nativeButton={false} render={<Link href="/access/tokens/new" />}>
       <PlusIcon data-icon="inline-start" />
@@ -117,7 +120,7 @@ export function ApiTokens() {
               tokens={query.isPending ? undefined : tokens}
               state={state}
               searching={q !== ""}
-              team={workspace?.kind === "team"}
+              team={team}
               onRevoke={setRevoking}
             />
           )}
@@ -141,6 +144,7 @@ export function ApiTokens() {
   )
 }
 
+const actions = "relative z-10 inline-flex gap-2 max-xl:flex-col"
 const soon = 7 * 86_400_000
 /** Its team requires the company sign-in, and its person has not approved it after one. */
 export const needsApproval = (mine: boolean) => (mine ? "Needs approval" : "Needs its owner’s approval")
@@ -173,7 +177,15 @@ function TokenTable({
     onError: (error) => errorToast("Couldn’t approve the token", error),
   })
   const waits = (token: APIToken) => active && token.needs_approval
-  const approving = tokens?.some((token) => waits(token) && token.mine)
+  // Which tokens wait and which of those are one's own, two bits each, and whether the team's owners stand beside them.
+  const waiting = useCount(
+    "waiting",
+    tokens?.slice(0, 26).reduce((sum, token, row) => sum + (waits(token) ? (token.mine ? 3 : 1) : 0) * 4 ** row, 0),
+  )
+  const waited = (row: number) => Math.floor(waiting / 4 ** row) % 4
+  const approving = tokens
+    ? tokens.some((token) => waits(token) && token.mine)
+    : Array.from({ length: 26 }, (_, row) => row).some((row) => waited(row) === 3)
   return (
     <>
       <Table
@@ -186,7 +198,13 @@ function TokenTable({
           {
             header: "Name",
             cellClassName: "py-2",
-            bar: "w-28",
+            loading: (row) => (
+              <>
+                <TextSkeleton className="w-28" />
+                {waited(row) > 0 && <TextSkeleton line="text-xs" className="w-24" />}
+                <TextSkeleton line={team ? "text-xs lg:hidden" : "text-xs md:hidden"} className="w-32" />
+              </>
+            ),
             cell: (token) => (
               <>
                 {/* The whole row opens the details; Revoke sits above this button. */}
@@ -248,9 +266,20 @@ function TokenTable({
             head: null,
             className: approving ? "w-26 text-right xl:w-44" : "w-22 text-right sm:w-24",
             cellClassName: approving ? "py-2 whitespace-nowrap text-foreground" : "whitespace-nowrap text-foreground",
-            empty: true,
+            loading: (row) => (
+              <span className={actions}>
+                {waited(row) === 3 && (
+                  <Button variant="outline" disabled>
+                    Approve
+                  </Button>
+                )}
+                <Button variant="outline" disabled>
+                  Revoke
+                </Button>
+              </span>
+            ),
             cell: (token) => (
-              <span className="relative z-10 inline-flex gap-2 max-xl:flex-col">
+              <span className={actions}>
                 {waits(token) && token.mine && (
                   <Button
                     variant="outline"

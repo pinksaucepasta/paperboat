@@ -325,8 +325,8 @@ function UsageSkeleton({ perMachine, rows }: { perMachine: boolean; rows: number
                 <dt className="text-xs">
                   <PathName path={path} />
                 </dt>
-                <dd>
-                  <KeptWidth name={path.mode} className="my-1 h-3 w-20 bg-foreground/10" />
+                <dd className="flex h-[1lh] items-center text-sm">
+                  <KeptWidth name={path.mode} className="h-3 w-20 bg-foreground/10" />
                 </dd>
               </div>
             ))}

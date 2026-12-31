@@ -150,7 +150,7 @@ export function LoadingVersions() {
             <TextSkeleton line="w-10 shrink-0" className="w-6" />
             <TextSkeleton line="min-w-0 flex-1" className="w-40" />
             <TextSkeleton line="hidden min-w-0 flex-[2] md:flex" className="w-56" />
-            <TextSkeleton line="w-40 shrink-0 justify-end" className="w-28" />
+            <TextSkeleton line="w-40 shrink-0 justify-end" className="w-32" />
           </div>
         </div>
       ))}
@@ -175,7 +175,6 @@ function VersionDiff({
   const phone = useIsMobile()
   const [style, setStyle] = useState("unified")
   // The diff library and the JSONC grammar arrive with the first diff opened, not with the page.
-  const [box, height = 96] = useKeptHeight("diff", true)
   const view = useQuery({
     queryKey: ["policy-diff", workspace, version, current.version],
     // Its worker and grammar are files of the release too, so they are inside.
@@ -189,14 +188,14 @@ function VersionDiff({
     gcTime: 0,
     retry: false,
   })
+  // As high as the last one that was opened.
+  const [box, height = 96] = useKeptHeight("diff", Boolean(view.data))
   const failed = old.isError ? old : view.isError ? view : null
   if (failed)
     return <LoadError what="the diff" error={failed.error} retry={() => void failed.refetch()} className="py-3" />
   if (before === current.policy) return <p className="pb-3 text-sm text-muted-foreground">Same as the current file.</p>
-  if (!view.data) return <Skeleton className="mb-3 w-full" style={{ height }} />
-  const { CodeDiff, diff } = view.data
   return (
-    <div ref={box} className="mb-3 overflow-hidden surface rounded-lg" data-policy-diff>
+    <div className="mb-3 overflow-hidden surface rounded-lg" data-policy-diff={view.data && ""}>
       <div className="flex min-h-9 flex-wrap items-center justify-between gap-2 px-3 py-1 text-xs text-muted-foreground">
         <span>
           v{version} compared with v{current.version} (current)
@@ -214,7 +213,13 @@ function VersionDiff({
           </ToggleGroup>
         )}
       </div>
-      <CodeDiff diff={diff} split={!phone && style === "split"} />
+      {view.data ? (
+        <div ref={box}>
+          <view.data.CodeDiff diff={view.data.diff} split={!phone && style === "split"} />
+        </div>
+      ) : (
+        <Skeleton className="rounded-none" style={{ height }} />
+      )}
     </div>
   )
 }

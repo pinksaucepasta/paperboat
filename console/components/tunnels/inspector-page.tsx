@@ -33,6 +33,8 @@ import { Button } from "@/components/button"
 import { Empty, EmptyDescription, EmptyHeader, EmptyTitle } from "@/components/ui/empty"
 import { KeptPart, KeptWidth } from "@/components/kept"
 import { useCount } from "@/lib/last-count"
+import { useLoadWhenIdle } from "@/lib/load-later"
+import { loadJsonTree } from "@/components/tunnels/inspector-body"
 import { routeHost } from "@/components/tunnels/tunnel-hostnames"
 import { isOver } from "@/components/tunnels/tunnel-status"
 import { useNow } from "@/lib/use-now"
@@ -88,6 +90,7 @@ const routeAddress = (route: TunnelRoute) => `${routeHost(route)}${route.path_pr
 
 /** A tunnel's requests are kept per route: with several, the toolbar picks the address. */
 function TunnelInspector({ id }: { id: string }) {
+  useLoadWhenIdle(loadJsonTree)
   const now = useNow(10_000)
   const query = useApiQuery(tunnelQuery(id))
   const routes = useApiQuery({ ...routesQuery(id), enabled: Boolean(query.data && !query.data.lease) })

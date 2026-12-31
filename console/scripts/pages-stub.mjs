@@ -1844,7 +1844,6 @@ function answer(path, url, scenario, wrote, workspace = "personal", teamEmpty = 
   // What the one who asks can do, without a question about somebody else.
   if (path.endsWith("/policy/explain"))
     return named("PolicyExplanation", {
-      decision: true,
       what_can: [
         ["machine:homelab", "terminal"],
         ["machine:homelab", "managed_ssh"],

@@ -86,7 +86,13 @@ if (app === "admin") {
       received_at: new Date(Date.now() - (i + 1) * 7_200_000).toISOString(),
     })),
   };
-  prepare = async (context, path) => {
+  prepare = async (context, { path, name }) => {
+    // What PAPERBOAT_SELF_HOSTED=true makes of this script.
+    if (name.startsWith("own-"))
+      await context.route("**/runtime-config.js", async (route) => {
+        const response = await route.fetch();
+        await route.fulfill({ response, body: `${await response.text()};document.documentElement.dataset.selfHosted=""` });
+      });
     await (path.endsWith("/inspect") ? stubInspector(context) : stubMachines(context, { inbox }));
     await context.route("**/environment-vault/worker.js*", (route) =>
       route.fulfill({ contentType: "text/javascript", body: `(${vaultWorker})(${JSON.stringify(variables)})` }),
@@ -118,6 +124,7 @@ function record() {
       const own = [...el.childNodes].filter((node) => node.nodeType === 3).map((node) => node.textContent);
       const text = own.join("").replace(/\s+/g, " ").trim();
       if (!text && !skeleton && !control && !["svg", "img", "canvas"].includes(tag)) continue;
+      if (el.closest(".sr-only")) continue;
       if (tag === "script" || tag === "style" || tag === "noscript" || (el.closest("svg") && tag !== "svg")) continue;
       // The sky of the card and the boat of the brand bar are decoration; toasts and tooltips come over the page.
       if (el.closest("[data-paperboat-card] > [aria-hidden], [data-brand-bar], [data-sonner-toaster], [role=tooltip], [aria-hidden=true][inert]"))
@@ -140,6 +147,7 @@ function record() {
         // A control's own small icon (a row's "…") comes with its control; it needs no placeholder.
         small: tag === "svg" && r.width <= 16 && Boolean(el.closest("button")),
         page: Boolean(el.closest("main")),
+        dialog: Boolean(el.closest("[role=dialog], [role=alertdialog]")),
       });
     }
     return items;
@@ -170,6 +178,7 @@ function record() {
       window.__shifts.push({
         t: entry.startTime,
         value: entry.value,
+        dialog: entry.sources.some(({ node }) => (node?.closest ? node : node?.parentElement)?.closest("[role=dialog], [role=alertdialog]")),
         nodes: entry.sources.map(({ node }) => (node?.outerHTML ?? node?.textContent ?? "?").slice(0, 110)),
       });
   }).observe({ type: "layout-shift", buffered: true });
@@ -222,6 +231,11 @@ const once = (items) => {
 /** Every frame of `frames` against the last one. */
 function judge(frames, shifts, since, way, page) {
   const result = { moved: 0, missing: 0, stray: 0, steps: 0, cls: 0, blank: 0, placeholder: 0, hidden: 0, notes: [] };
+  // A dialog that opens is what loads then; the page under it stands still, or goes on with what it did (a terminal that connects again).
+  if (way === "act" && frames.at(-1)?.view.dialogs) {
+    frames = frames.map((frame) => ({ ...frame, items: frame.items.filter((item) => item.dialog) }));
+    shifts = shifts.filter((shift) => shift.dialog);
+  }
   const loaded = frames.at(-1);
   if (!loaded) return { ...result, notes: ["nothing was drawn"] };
   const same = JSON.stringify(loaded.view);
@@ -255,16 +269,19 @@ function judge(frames, shifts, since, way, page) {
     // the quickest slow answer (delayOf), or it is a page that waits.
     const next = mine[index + 1];
     if (frame.reading && lasts < 400 && frame.items.every((item) => next.items.some((one) => unmoved(one, item)))) return;
+    const at = `, ${Math.round(frame.t - since)} ms in, for ${Math.round(lasts)} ms`;
+    let top;
     for (const [key, item] of once(frame.items)) {
       const now = there.get(key);
       const by = now ? Math.max(Math.abs(now.x - item.x), Math.abs(now.y - item.y)) : 0;
       if (by > result.moved) result.moved = by;
-      if (by > 2) note("moved", by, `${say(item)} moves to ${now.x},${now.y}`);
+      if (by > 2 && (!top || item.y < top.y)) top = item;
+      if (by > 2) note("moved", by, `${say(item)} moves to ${now.x},${now.y}${at}; the first that moves is ${say(top)}`);
     }
     const missing = counted.filter((item) => !frame.items.some((one) => overlap(one, item) > 0.3));
     const share = counted.length ? Math.round((missing.length / counted.length) * 100) : 0;
     result.missing = Math.max(result.missing, share);
-    if (share > 5) note("missing", share, `${share}% of the page not there yet: ${missing.slice(0, 4).map(say).join(", ")}`);
+    if (share > 5) note("missing", share, `${share}% of the page not there yet: ${missing.slice(0, 4).map(say).join(", ")}${at}`);
     const stray = placeholders.filter((item) => item.w >= 10 && !item.kept && !loaded.items.some((one) => overlap(one, item) > 0.3));
     result.stray = Math.max(result.stray, stray.length);
     if (stray.length) note("stray", stray.length, `${stray.length} placeholders where nothing loads: ${stray.slice(0, 3).map(say).join(", ")}`);
@@ -357,7 +374,7 @@ async function visit(page, look) {
     if (app === "console") on ? await cookies({ "pb-slow": "1" }) : await context.clearCookies({ name: "pb-slow" });
   };
   await cookies(page.cookies);
-  await prepare(context, page.path);
+  await prepare(context, page);
   if (app === "admin")
     await context.route("**/api/**", async (route) => {
       if (slow) await wait(delayOf(new URL(route.request().url()).pathname));
@@ -466,13 +483,14 @@ async function visit(page, look) {
   await context.close();
 }
 
+// One page per core: more of them wait for each other, and frames stand that an ordinary computer never shows.
 // Pages that put the fixture in a state of their own go last, one at a time.
 const jobs = looks.flatMap((look) => pages.map((page) => ({ page, look })));
 const alone = jobs.filter(({ page }) => page.before);
 const together = jobs.filter(({ page }) => !page.before);
 const started = Date.now();
 await Promise.all(
-  Array.from({ length: Number(process.env.WORKERS ?? 2 * availableParallelism()) }, async () => {
+  Array.from({ length: Number(process.env.WORKERS ?? availableParallelism()) }, async () => {
     for (let job; (job = together.shift()); ) await visit(job.page, job.look);
   }),
 );

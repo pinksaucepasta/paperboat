@@ -14,10 +14,9 @@ import { ListTable } from "@/components/list-table"
 import { formatBytes } from "@/lib/format"
 import { orReload } from "@/lib/load-later"
 
-const JsonTree = dynamic(
-  orReload(() => import("@/components/tunnels/inspector-json")),
-  { ssr: false, loading: () => <Skeleton className="h-24 w-full" /> },
-)
+/** The page fetches it before the first request is opened. */
+export const loadJsonTree = () => import("@/components/tunnels/inspector-json")
+const JsonTree = dynamic(orReload(loadJsonTree), { ssr: false, loading: () => <Skeleton className="h-24 w-full" /> })
 
 const bodyStates: Record<string, string> = {
   unsupported: "Not shown: a WebSocket, gRPC or private connection.",

@@ -34,6 +34,8 @@ export const usePhoneBefore = () => useLastCount(detailsKey, undefined) !== unde
 
 const tips = { "Computer IP": <IpTip name="Computer IP" />, "App IP": <IpTip name="App IP" /> }
 
+const mono = ["Computer IP", "App IP", "Version", "Machine ID"]
+
 /** That page before the phone is known. */
 export function LoadingPhone() {
   const has = useLastCount(detailsKey, undefined) ?? 14
@@ -55,7 +57,7 @@ export function LoadingPhone() {
           .filter((label, index) => index < 2 || index > 4 || has & (1 << (index - 2)))
           .map((label) => (
             <Detail key={label} label={label} tip={tips[label as keyof typeof tips]}>
-              <TextSkeleton className="w-32" />
+              <TextSkeleton line={mono.includes(label) ? "text-code" : undefined} className="w-32" />
             </Detail>
           ))}
       </Details>
