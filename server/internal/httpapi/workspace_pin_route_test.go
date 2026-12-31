@@ -72,6 +72,7 @@ func TestEveryWorkspaceInAPathIsHeldToThePin(t *testing.T) {
 		}{}, TeamInbox: &teaminbox.Service{}, Policy: struct{ policyAPI }{}, APITokens: &apitokens.Service{}, Recipes: &recipes.Service{},
 		Recordings: &recordings.Service{}, TeamBuckets: &teambucket.Service{},
 		ConfigAssignments: &controlplane.ConfigAssignmentService{}, EnvironmentVariables: &environment.Service{}, MCPAgents: &mcpauth.Authorizer{},
+		MCPVerifier: struct{ MCPTokenVerifier }{}, MCPAuthorizer: struct{ MCPAuthorizer }{},
 	})
 	answer := func(route, id string, pin workspace.Scope) (out string) {
 		defer func() {

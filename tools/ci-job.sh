@@ -530,7 +530,7 @@ scim_job() { # our SCIM server against scim2-tester and a real authentik, and ou
     docker run -d --name "authentik-$part" --shm-size 512m --add-host host.docker.internal:host-gateway $([ $part = worker ] || echo -p 127.0.0.1:9000:9000) \
       -e AUTHENTIK_POSTGRESQL__HOST=host.docker.internal -e AUTHENTIK_POSTGRESQL__NAME=authentik -e AUTHENTIK_POSTGRESQL__USER=postgres \
       -e AUTHENTIK_POSTGRESQL__PASSWORD=postgres -e AUTHENTIK_SECRET_KEY="$secret" -e AUTHENTIK_BOOTSTRAP_TOKEN="$key" -e AUTHENTIK_BOOTSTRAP_PASSWORD="$password" \
-      -e AUTHENTIK_BOOTSTRAP_EMAIL=admin@example.test -e AUTHENTIK_DISABLE_UPDATE_CHECK=true -e AUTHENTIK_ERROR_REPORTING__ENABLED=false \
+      -e AUTHENTIK_BOOTSTRAP_EMAIL=admin@example.test -e AUTHENTIK_WEB__BASE_URL=http://127.0.0.1:9000 -e AUTHENTIK_DISABLE_UPDATE_CHECK=true -e AUTHENTIK_ERROR_REPORTING__ENABLED=false \
       "$image" $part >/dev/null || failed=1
   done
   # Ready: the bootstrap token works and the worker made the default SCIM mappings.

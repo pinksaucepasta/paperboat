@@ -167,7 +167,7 @@ func TestPostgresSCIMProofScim2Tester(t *testing.T) {
 	address, seen := f.listen("127.0.0.1")
 	ctx, cancel := context.WithTimeout(context.Background(), 5*time.Minute)
 	defer cancel()
-	out, err := exec.CommandContext(ctx, python, "testdata/scim2_tester.py", address, f.token).CombinedOutput()
+	out, err := exec.CommandContext(ctx, python, "testdata/run_scim2_tester.py", address, f.token).CombinedOutput()
 	t.Logf("%s", out)
 	if err != nil {
 		t.Errorf("scim2-tester: %v\n%s", err, strings.Join(seen(), "\n"))
