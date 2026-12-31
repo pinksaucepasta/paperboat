@@ -63,7 +63,7 @@ func TestTheEdgeServesATeamsTunnelAfterTheAddersAccountEndedOnPostgres(t *testin
 	if err := tx.Commit(); err != nil {
 		t.Fatal(err)
 	}
-	expect("the team's", true)
+	expect("the team's, the adder no longer in the team", true) // they are no member above
 	for _, status := range []string{"suspended", "deleted"} {
 		ended(status)
 		expect("the team's, the adder "+status, true)
