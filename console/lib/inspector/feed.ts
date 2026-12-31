@@ -1,5 +1,6 @@
 "use client"
 
+import { useQueryClient } from "@tanstack/react-query"
 import { useCallback, useEffect, useMemo, useRef, useState } from "react"
 import { idempotencyKey } from "@/lib/api"
 import type { ReplayEdit } from "@/lib/inspector/capture"
@@ -65,10 +66,17 @@ const kind = "tunnel" // the only kind of resource the inspector has
  * The live request list (CaptureReader). Polls the daemon every second while the tab is visible and not paused.
  */
 export function useCaptureFeed(channel: Channel, { resource, route }: InspectorScope, paused: boolean) {
-  const [records, setRecords] = useState<Map<string, Capture>>(() => new Map())
+  // Kept in this tab's memory for as long as any answer, so that coming back shows the list at once.
+  const client = useQueryClient()
+  const [records, setRecords] = useState<Map<string, Capture>>(
+    () => client.getQueryData(["captures", resource, route]) ?? new Map(),
+  )
   const [refusal, setRefusal] = useState("")
   const [reader] = useState(() => new CaptureReader(setRecords, setRefusal))
   const [capture, setCapture] = useState<CaptureState>("unknown")
+  useEffect(() => {
+    if (capture !== "unknown") client.setQueryData(["captures", resource, route], records)
+  }, [client, resource, route, capture, records])
   const [bodies, setBodies] = useState(false)
   const [open, setOpen] = useState<OpenRequest[]>([])
   const [missed, setMissed] = useState(0)

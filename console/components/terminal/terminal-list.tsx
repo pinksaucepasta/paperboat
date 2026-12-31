@@ -16,7 +16,6 @@ import {
 } from "@/lib/terminal/queries"
 import { terminalLabel, useTerminalDetails, type TerminalDetails } from "@/lib/terminal/details"
 import { usePageParam } from "@/lib/use-page-param"
-import { useWorkspaceId } from "@/lib/workspace"
 import { ListPager } from "@/components/list-pager"
 import { terminalCanAttach, type TerminalSession } from "@/lib/terminal/use-terminal-connection"
 import { useCurrentMachine } from "@/components/machine-shell"
@@ -144,9 +143,8 @@ export function TerminalList({ machine: tabMachine }: { machine?: Machine }) {
       else groups.push({ key, label, rows: [row] })
     }
 
-  // The cookie's workspace: known in the browser before the session is (the prerendered shell).
-  const workspaceId = useWorkspaceId()
-  const remembered = `terminals:${workspaceId}:${scope ?? ""}`
+  // By the address: known before the session and the machine are (the prerendered shell).
+  const remembered = "terminals:{workspace}:{machine}"
   const offline = groups.find((group) => group.key === "away")?.rows.length ?? 0
   const lastRows = useLastCount(`${remembered}:${view}`, query.data ? shown.length - offline : undefined)
   const lastOffline = useLastCount(`${remembered}:offline`, query.data && view === "open" ? offline : undefined)
@@ -158,7 +156,9 @@ export function TerminalList({ machine: tabMachine }: { machine?: Machine }) {
   useLastCount(quietKey, query.data && view === "open" ? Number(!running) : undefined)
 
   // What the rows say depends on the machines' own answers: the placeholders say as much as the rows did the last time.
-  const some = (has: (row: (typeof shown)[number]) => boolean) => query.data && Number(shown.some(has))
+  const asking = shown.some(({ session }) => isAsking(session, told[session.id]))
+  const some = (has: (row: (typeof shown)[number]) => boolean) =>
+    query.data && (shown.some(has) ? 1 : asking ? undefined : 0)
   const named = useCount(
     `${view}-named`,
     some(({ session }) => terminalLabel(session, told[session.id]) !== session.name),
@@ -221,7 +221,8 @@ export function TerminalList({ machine: tabMachine }: { machine?: Machine }) {
     {
       header: "Terminal",
       bar: "w-48",
-      second: named ? "w-32" : undefined,
+      // The second line is always there, blank or not.
+      second: named ? "w-32" : "w-0",
       cell: ({ session }) => (
         <TerminalName session={session} details={told[session.id]} machines={machines} now={now} />
       ),
@@ -242,7 +243,7 @@ export function TerminalList({ machine: tabMachine }: { machine?: Machine }) {
       cell: ({ session }) => {
         const details = told[session.id]
         if (isAway(session)) return ""
-        if (isAsking(session, details)) return <Skeleton className="h-2.5 w-16" />
+        if (isAsking(session, details)) return answered > 0 && <Skeleton className="h-2.5 w-16" />
         // What's running, when the name does not say it already: the program's own window title, or the program.
         const name = terminalLabel(session, details)
         return [details?.title, details?.foreground_process].find((said) => said && !name.startsWith(said))
@@ -254,11 +255,9 @@ export function TerminalList({ machine: tabMachine }: { machine?: Machine }) {
       bar: "w-28",
       empty: offline || !answered,
       cell: ({ session }) =>
-        isAsking(session, told[session.id]) ? (
-          <Skeleton className="h-2.5 w-28" />
-        ) : (
-          !isAway(session) && <span className="block truncate font-mono text-code">{told[session.id]?.folder}</span>
-        ),
+        isAsking(session, told[session.id])
+          ? answered > 0 && <Skeleton className="h-2.5 w-28" />
+          : !isAway(session) && <span className="block truncate font-mono text-code">{told[session.id]?.folder}</span>,
     },
     {
       header: "Started",

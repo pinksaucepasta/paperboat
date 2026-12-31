@@ -382,6 +382,11 @@ html:has([data-slot="sidebar-wrapper"]) {
   animation-delay: 2s;
 }
 
+/* A button's own transition would keep it on screen for a moment after the shell around it is hidden. */
+.shell-delay:not([data-known]) * {
+  transition: none;
+}
+
 @keyframes shell-reveal {
   from {
     visibility: hidden;

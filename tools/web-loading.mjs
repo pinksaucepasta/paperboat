@@ -175,7 +175,8 @@ function record() {
   requestAnimationFrame(tick);
   new PerformanceObserver((list) => {
     for (const entry of list.getEntries())
-      window.__shifts.push({
+      // What moves in the half second after a click or a key is what the person asked for (web.dev, CLS).
+      if (!entry.hadRecentInput) window.__shifts.push({
         t: entry.startTime,
         value: entry.value,
         dialog: entry.sources.some(({ node }) => (node?.closest ? node : node?.parentElement)?.closest("[role=dialog], [role=alertdialog]")),
@@ -236,6 +237,8 @@ function judge(frames, shifts, since, way, page) {
     frames = frames.map((frame) => ({ ...frame, items: frame.items.filter((item) => item.dialog) }));
     shifts = shifts.filter((shift) => shift.dialog);
   }
+  // An answer to what was done there (a refusal, one more field) is a new state of it: only loading must hold still.
+  if (way === "act" && !frames.some((frame) => frame.items.some((item) => item.skeleton))) shifts = [];
   const loaded = frames.at(-1);
   if (!loaded) return { ...result, notes: ["nothing was drawn"] };
   const same = JSON.stringify(loaded.view);
@@ -281,7 +284,8 @@ function judge(frames, shifts, since, way, page) {
     const missing = counted.filter((item) => !frame.items.some((one) => overlap(one, item) > 0.3));
     const share = counted.length ? Math.round((missing.length / counted.length) * 100) : 0;
     result.missing = Math.max(result.missing, share);
-    if (share > 5) note("missing", share, `${share}% of the page not there yet: ${missing.slice(0, 4).map(say).join(", ")}${at}`);
+    if (share > 5) note("missing", share, `${share}% of the page not there yet: ${missing.slice(0, 4).map(say).join(", ")}${at}`
+        + (share > 50 ? `; there is ${frame.items.filter((item) => item.page).slice(0, 4).map(say).join(", ")}` : ""));
     const stray = placeholders.filter((item) => item.w >= 10 && !item.kept && !loaded.items.some((one) => overlap(one, item) > 0.3));
     result.stray = Math.max(result.stray, stray.length);
     if (stray.length) note("stray", stray.length, `${stray.length} placeholders where nothing loads: ${stray.slice(0, 3).map(say).join(", ")}`);

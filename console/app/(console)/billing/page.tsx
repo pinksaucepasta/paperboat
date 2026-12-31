@@ -1,5 +1,4 @@
 import type { Metadata } from "next"
-import { Suspense } from "react"
 import { sections } from "@/lib/sections"
 import { NeedsFeature } from "@/components/needs-feature"
 import { SectionPage } from "@/components/section-page"
@@ -8,6 +7,7 @@ import { queryKeys } from "@/lib/query-keys"
 import { billingPath } from "@/lib/server/prefetch"
 import { BillingPage } from "@/components/billing/billing-page"
 import { WorkspaceFromLink } from "@/components/usage/workspace-from-link"
+import { Part } from "@/components/part"
 
 export const metadata: Metadata = { title: sections.billing.title }
 
@@ -19,9 +19,9 @@ export default function Page() {
   return (
     <WithSession reads={reads}>
       <NeedsFeature name="billing">
-        <Suspense>
+        <Part>
           <WorkspaceFromLink />
-        </Suspense>
+        </Part>
         <SectionPage id="billing">
           <BillingPage />
         </SectionPage>

@@ -119,9 +119,11 @@ export function ConfigSync({ machine: tabMachine }: { machine?: Machine }) {
   const plainIdleTotal = idle.data ? Math.max(0, idle.data.total - lifted.length) : undefined
   // The cookie's workspace: known in the browser before the session is (the prerendered shell).
   const workspaceId = useWorkspaceId()
+  // The first page also has the machines a team's request or failure lifts out of the folded ones: it waits for both.
+  const listing = status.isPending || (!scope && pages.page === 1 && idle.isPending)
   const lastRows = useLastCount(
     `config:${workspaceId}:${scope ?? ""}:${q}:${pages.page}`,
-    status.data ? environments.length : undefined,
+    listing || !status.data ? undefined : shownEnvironments.length,
   )
 
   // Remembered, so the line below the list is there before the answer is.
@@ -150,7 +152,7 @@ export function ConfigSync({ machine: tabMachine }: { machine?: Machine }) {
         empty={<NotSetUp />}
       >
         <AllMachines
-          loading={status.isPending}
+          loading={listing}
           lastRows={lastRows}
           environments={shownEnvironments}
           total={shownTotal}
@@ -356,7 +358,8 @@ function MachineTable(props: {
           {
             header: "Status",
             className: "w-[45%] sm:w-[16%] xl:w-[15%]",
-            bar: "w-14",
+            // Most machines are in sync, which says nothing here.
+            empty: true,
             cell: (environment) => {
               const state = syncState(environment)
               return (
@@ -473,7 +476,9 @@ function MachineSync({ environment, machine }: { environment: ConfigEnvironment;
   useLastCount(offKey, Number(nothingSyncs))
   return (
     <div className="flex flex-col gap-10">
-      {environment.team_request && <TeamSyncRequestSection request={environment.team_request} />}
+      <KeptPart name="request">
+        {environment.team_request ? <TeamSyncRequestSection request={environment.team_request} /> : null}
+      </KeptPart>
       {(!nothingSyncs || detail || environment.team_failure || actions.length > 0) && (
         <div className="flex flex-col gap-1.5">
           {!nothingSyncs && (
@@ -588,6 +593,7 @@ function MachineSyncSkeleton({ machine }: { machine?: Machine }) {
   const off = useLastCount(offKey, undefined) === 1
   return (
     <div className="flex flex-col gap-10">
+      <KeptPart name="request" />
       {!off && <TextSkeleton className="w-48" />}
       <section className="flex flex-col gap-3">
         <SectionHeading title="Details" />

@@ -39,6 +39,7 @@ import { Button } from "@/components/button"
 import { Skeleton } from "@/components/ui/skeleton"
 import { Switch } from "@/components/switch"
 import { ErrorMessage } from "@/components/error-reference"
+import { useKeptHeight } from "@/components/kept"
 import { TextSkeleton } from "@/components/skeletons"
 import { useCount } from "@/lib/last-count"
 import { LoadingLog } from "@/components/team/directory-log"
@@ -177,6 +178,7 @@ function useShape(identity?: TeamIdentity) {
 /** The sections, their titles and settings as they load, with placeholders for the values. */
 export function SecuritySkeleton() {
   const has = useShape()
+  const [, linkHeight] = useKeptHeight("link", false)
   const value = <TextSkeleton className="w-32" />
   const toggle = <Switch disabled aria-hidden tabIndex={-1} />
   const button = (label: string) =>
@@ -196,7 +198,11 @@ export function SecuritySkeleton() {
       <Section title="Company sign-in" action={button(has.connected ? "Edit" : "Set up")}>
         <Row label="Identity provider">{value}</Row>
         <Row label="Email domains">{value}</Row>
-        {has.connected && <Row label="Your team’s link">{value}</Row>}
+        {has.connected && (
+          <div className="*:h-full" style={{ height: linkHeight }}>
+            <Row label="Your team’s link">{value}</Row>
+          </div>
+        )}
         <SettingRow label="Require SSO" description={requireAbout}>
           {toggle}
         </SettingRow>
@@ -306,6 +312,8 @@ function CompanySignIn({ team, identity, names }: { team: Team; identity: TeamId
     },
   })
   const connected = sso.kind !== ""
+  // On a phone the long link takes its label's room, which then wraps.
+  const [linkRow] = useKeptHeight("link", connected)
   const sessions = [...new Set([...sessionChoices, sso.session_seconds])]
     .filter((seconds) => seconds >= sso.session_min_seconds && seconds <= sso.session_max_seconds)
     .sort((a, b) => a - b)
@@ -339,9 +347,11 @@ function CompanySignIn({ team, identity, names }: { team: Team; identity: TeamId
         )}
       </Row>
       {connected && (
-        <Row label="Your team’s link">
-          <CopyText value={sso.sign_in_url} className={copyShown} />
-        </Row>
+        <div ref={linkRow}>
+          <Row label="Your team’s link">
+            <CopyText value={sso.sign_in_url} className={copyShown} />
+          </Row>
+        </div>
       )}
       <Toggle
         label="Require SSO"

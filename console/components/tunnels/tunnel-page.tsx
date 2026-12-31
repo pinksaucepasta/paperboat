@@ -185,8 +185,8 @@ function LoadingTunnel() {
           {["Forwards to", region && "Region", "Created", over ? "Ended" : "Ends", "ID"].map(
             (label) =>
               label && (
-                <Detail key={label} label={label}>
-                  <TextSkeleton className="w-32" />
+                <Detail key={label} label={label} mono={label === "Forwards to"}>
+                  <TextSkeleton line="" className="w-32" />
                 </Detail>
               ),
           )}
@@ -367,7 +367,7 @@ function Loaded({ tunnel }: { tunnel: Tunnel }) {
         <dl className="grid border-t border-divider sm:grid-cols-2 sm:gap-x-10">
           <Detail label="Forwards to" mono control={!web && !over}>
             {routes.isPending ? (
-              <Skeleton className="h-4 w-32 max-w-full" />
+              <TextSkeleton line="" className="w-32" />
             ) : !over && !listed && ports.length ? (
               <PortTarget tunnel={tunnel} row={ports[0]} />
             ) : (

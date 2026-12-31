@@ -1,6 +1,7 @@
 "use client"
 
 import { useLastCount } from "@/lib/last-count"
+import { KeptPart } from "@/components/kept"
 import { TextSkeleton } from "@/components/skeletons"
 import { StatusDot, WithDot } from "@/components/status-dot"
 import { HoverTip } from "@/components/hover-tip"
@@ -60,6 +61,7 @@ export function GitHubConnection() {
         }
       >
         {team && ownAccount}
+        <KeptPart name="github-changed" />
         {last === 0 ? (
           <div className={row}>
             <TextSkeleton className="w-64" />
@@ -93,11 +95,13 @@ export function GitHubConnection() {
       }
     >
       {team && ownAccount}
-      {accounts.some((account) => account.sign_in_changed) && (
-        <SignInChanged byToken={Boolean(byToken)}>
-          Connect your account again to go on syncing. Your repositories and the files on your machines stay.
-        </SignInChanged>
-      )}
+      <KeptPart name="github-changed">
+        {accounts.some((account) => account.sign_in_changed) && (
+          <SignInChanged byToken={Boolean(byToken)}>
+            Connect your account again to go on syncing. Your repositories and the files on your machines stay.
+          </SignInChanged>
+        )}
+      </KeptPart>
       {accounts.length === 0 && (
         <p className={`${row} text-muted-foreground`} data-github="disconnected">
           Connect GitHub to pick your private repositories.

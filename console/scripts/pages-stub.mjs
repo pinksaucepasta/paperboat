@@ -1260,6 +1260,7 @@ function answer(path, url, scenario, wrote, workspace = "personal", teamEmpty = 
               (!wanted || row.state === wanted) &&
               (!on || row.platform === (on === "macos" ? "darwin" : on)),
           )
+          .map((row) => (url.searchParams.get("source") === "recipe" ? { recipe: "web-app", ...row } : row))
           .map((row) => (big && row.online ? { ...row, last_seen_at: new Date().toISOString() } : row)),
         url,
       )
@@ -2347,6 +2348,7 @@ export const server = createServer((request, response) => {
       return send(data.refused, {
         error: { code: data.code ?? "expired", message: data.message ?? "This code expired." },
       })
+    if (data === null && path === "teams/acme/bucket") return send(200, { data })
     if (data === undefined || data === null) return send(404, { error: { code: "not_found", message: "Not found." } })
     send(200, wrote ? { data } : complete(schemaOf(path), { data }), { etag: '"1"' })
   })

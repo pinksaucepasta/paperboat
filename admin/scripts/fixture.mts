@@ -929,7 +929,7 @@ export const emergencyRun = (at: (typeof stageNames)[number] | "done", own = fal
   })),
   started_at: ago(14 * minute),
   updated_at: ago(5000),
-  ...(at === "done" && { finished_at: ago(minute) }),
+  ...(at === "done" && { finished_at: ago(3 * hour) }),
   ...(at === "pickup" && {
     pickups: {
       pickup: {

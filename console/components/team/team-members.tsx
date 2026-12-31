@@ -68,6 +68,7 @@ import { LoadError } from "@/components/load-error"
 import { Button } from "@/components/button"
 import { TitleInPlace } from "@/components/in-place"
 import { KeptWidth } from "@/components/kept"
+import { TextSkeleton } from "@/components/skeletons"
 import {
   DropdownMenu,
   DropdownMenuContent,
@@ -78,6 +79,7 @@ import {
 } from "@/components/dropdown-menu"
 import { ErrorMessage, errorToast } from "@/components/error-reference"
 import { useShellState } from "@/lib/use-shell-state"
+import { cn } from "@/lib/utils"
 import { PageTitle } from "@/components/page-main"
 import { Table, type Column } from "@/components/data-table"
 
@@ -137,6 +139,8 @@ function TeamTabs({ team, role, tab }: { team: string; role: TeamRole; tab: Team
   )
 }
 
+export const teamTabOf = (tab: string | null): TeamTab => (tab === "security" || tab === "storage" ? tab : "members")
+
 export function TeamManage({ workspace }: { workspace: Workspace }) {
   const team = useApiQuery(teamQuery(workspace.id))
   const invitations = useApiQuery(teamInvitationsQuery(workspace.id))
@@ -155,10 +159,10 @@ export function TeamManage({ workspace }: { workspace: Workspace }) {
     setSeenLink(linked)
     setSearch(linked)
   }
-  const tab = tabParam === "security" || tabParam === "storage" ? tabParam : "members"
+  const tab = teamTabOf(tabParam)
 
-  useCount("seated", billing.data && Number(Boolean(billing.data.seats_bought)))
-  if (team.isPending || me.isPending) return <TeamSkeleton workspace={workspace} tab={tab} />
+  const seated = useCount("seated", billing.data && Number(Boolean(billing.data.seats_bought))) > 0
+  if (team.isPending || me.isPending) return <TeamSkeleton id={workspace.id} workspace={workspace} tab={tab} />
   if (team.isError) return <LoadError what="the team" error={team.error} retry={() => team.refetch()} />
   if (!me.data) return null
 
@@ -211,7 +215,9 @@ export function TeamManage({ workspace }: { workspace: Workspace }) {
                   </Link>
                 </KeptWidth>
               </span>
-            ) : null}
+            ) : (
+              seated && <KeptWidth name="seats" className="h-2.5 max-sm:hidden" />
+            )}
             <TeamIdLine id={team.data.team_id} />
           </p>
         </div>
@@ -340,20 +346,25 @@ function SuspendedNotice() {
 }
 
 /** The team's name, your role and its tabs, which the workspace already says, over placeholders for the rest. */
-function TeamSkeleton({ workspace, tab }: { workspace: Workspace; tab: TeamTab }) {
-  const role = workspace.role as TeamRole
+const roles = Object.keys(roleLabels) as TeamRole[]
+
+/** The team's page before its data; `workspace` once the list of workspaces has it, your role is the last one until then. */
+export function TeamSkeleton({ id, workspace, tab }: { id: string; workspace?: Workspace; tab: TeamTab }) {
+  const role = roles[useCount("role", workspace && roles.indexOf(workspace.role as TeamRole), roles.indexOf("member"))]
   const admin = role === "owner" || role === "admin"
   const seated = useCount("seated", undefined) > 0
   return (
     <div className="flex flex-col gap-10">
       <header className="flex flex-wrap items-center gap-3">
-        <TeamAvatar name={workspace.name} />
+        <TeamAvatar name={workspace?.name ?? ""} />
         <div className="flex min-w-0 flex-1 basis-44 flex-col">
-          <PageTitle>{workspace.name}</PageTitle>
+          <div className={cn("flex items-center", admin && teamLive.rename && "min-h-8")}>
+            {workspace ? <PageTitle>{workspace.name}</PageTitle> : <TextSkeleton line="text-2xl" className="w-32" />}
+          </div>
           <div className="flex items-center gap-x-1.5 text-xs whitespace-nowrap text-muted-foreground">
             {roleLabels[role]} · <KeptWidth name="people" className="h-2.5 w-16" />
             {seated && <KeptWidth name="seats" className="h-2.5 max-sm:hidden" />}
-            <TeamIdLine id={workspace.id} />
+            <TeamIdLine id={id} />
           </div>
         </div>
         <div className="flex items-center gap-3">
@@ -363,10 +374,10 @@ function TeamSkeleton({ workspace, tab }: { workspace: Workspace; tab: TeamTab }
               Invite members
             </Button>
           )}
-          <TeamIdMenu id={workspace.id} />
+          <TeamIdMenu id={id} />
         </div>
       </header>
-      <TeamTabs team={workspace.id} role={role} tab={tab} />
+      <TeamTabs team={id} role={role} tab={tab} />
       {tab === "members" ? (
         <section className="flex flex-col gap-6">
           <PageTabs
@@ -383,7 +394,7 @@ function TeamSkeleton({ workspace, tab }: { workspace: Workspace; tab: TeamTab }
           </div>
         </section>
       ) : tab === "storage" ? (
-        <TeamStorage team={workspace.id} admin={admin} canManageBilling={admin} />
+        <TeamStorage team={id} admin={admin} canManageBilling={admin} />
       ) : (
         <SecuritySkeleton />
       )}

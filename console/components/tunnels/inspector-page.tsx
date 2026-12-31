@@ -273,7 +273,9 @@ function Inspector({
   const now = useNow(10_000)
   const { records, load } = feed
   useCount("address", routeFilter ? address.length : 0)
-  useCount("requests", channel.phase === "ready" ? Math.min(records.length, 20) : undefined)
+  // Connected, but the machine has not said yet what there is.
+  const reading = feed.capture === "unknown" && !feed.refusal
+  useCount("requests", channel.phase === "ready" && !reading ? Math.min(records.length, 20) : undefined)
   // Only a filter by time has to look at every request again as time passes.
   const clock = /(^|\s)(after|before):/i.test(text) ? now : 0
   const shown = useMemo(() => {
@@ -311,6 +313,8 @@ function Inspector({
     if (channel.phase === "connecting") return <Connecting title={title} detail={detail} />
     return <State title={title} detail={channel.phase === "denied" && channel.message ? channel.message : detail} />
   }
+
+  if (reading && feed.records.length === 0) return <Connecting title="Connecting" detail={phases.connecting[1]} />
 
   const filtered = Boolean(slower || response || request || text)
   /** Narrowing the list lets go of the picked request, so what is open is one of those listed; an edit stays open. */
@@ -403,7 +407,8 @@ function Inspector({
       data-capture={feed.capture}
       data-can-replay={channel.canReplay}
     >
-      {channel.phase !== "ready" && (
+      {/* The first connection brings the list back that was here before: nothing is lost that has to be said. */}
+      {channel.phase !== "ready" && channel.phase !== "connecting" && (
         <p className="text-sm text-muted-foreground" role="status">
           {routing ? phases[channel.phase][1] : waiting}
         </p>

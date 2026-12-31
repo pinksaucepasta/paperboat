@@ -124,8 +124,17 @@ function OverviewSkeleton({ labels }: { labels: string[] }) {
       <Section title="Details">
         <dl className={detailsGrid}>
           {labels.map((label) => (
-            <Detail key={label} label={label} tip={label === "Front desk" && <FrontDeskTip />}>
-              <TextSkeleton className="w-32" />
+            <Detail
+              key={label}
+              label={label}
+              tip={label === "Front desk" && <FrontDeskTip />}
+              mono={copied.includes(label)}
+            >
+              {/* What is copied is a button, with a little room around its text. */}
+              <TextSkeleton
+                line={copied.includes(label) ? "my-1.5" : label === "Front desk" ? "h-8" : ""}
+                className="w-32"
+              />
             </Detail>
           ))}
         </dl>
@@ -147,6 +156,8 @@ function OverviewSkeleton({ labels }: { labels: string[] }) {
 
 /** Two columns where a value has room: beside the sidebar (md) half a tablet is too narrow for an address or a port. */
 const detailsGrid = "grid border-t border-divider sm:gap-x-10 sm:max-md:grid-cols-2 lg:grid-cols-2"
+
+const copied = ["Address", "Computer IP", "App IP", "Home folder", "Machine ID"]
 
 const detailLabels = [
   "Name",

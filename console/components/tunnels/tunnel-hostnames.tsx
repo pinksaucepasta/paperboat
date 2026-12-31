@@ -181,10 +181,11 @@ export function TunnelHostnames({ tunnel }: { tunnel: Tunnel }) {
 
   return (
     <Section title="Public hostnames" action={addHostname(() => setAdding(true))}>
-      {routes.isPending ? (
+      {/* A hostname of one's own is a row only once both are here. */}
+      {routes.isPending || domains.isPending ? (
         Array.from({ length: Math.max(1, last) }, (_, index) => (
-          <div key={index} className="flex h-12 items-center border-b border-divider">
-            <TextSkeleton className="w-1/3" />
+          <div key={index} className="flex h-12.25 items-center border-b border-divider">
+            <TextSkeleton className="w-48" />
           </div>
         ))
       ) : routes.isError ? (
