@@ -68,7 +68,7 @@ func TestNativeRuntimeRebuildDoesNotHoldCallersPastTheirContext(t *testing.T) {
 				t.Fatalf("attempt %d returned after %s, want about its 200 ms context", attempt, took)
 			}
 		case <-time.After(3 * time.Second):
-			t.Fatalf("attempt %d is still parked behind the stalled rebuild (G-13)", attempt)
+			t.Fatalf("attempt %d is still parked behind the stalled rebuild", attempt)
 		}
 		cancel()
 	}

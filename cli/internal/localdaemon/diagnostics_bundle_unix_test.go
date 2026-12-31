@@ -53,7 +53,7 @@ func TestBugreportBundleStatusNamesNoOtherMachine(t *testing.T) {
 		}
 	}
 	if !strings.Contains(status, `"selected_path":"direct"`) {
-		t.Errorf("the bundle lost the selected path (F21-06): %s", status)
+		t.Errorf("the bundle lost the selected path: %s", status)
 	}
 }
 
