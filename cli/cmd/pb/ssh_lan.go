@@ -22,7 +22,6 @@ import (
 // SSH to published LAN hosts: the managed OpenSSH fragment sends `<service>.<machine>.<ending>` and, for a host of a
 // published subnet, `192.168.1.50.<machine>.<ending>` to `pb __ssh-proxy`, which asks the daemon's LAN route table for
 // one authorized stream to host:port (any port: the grant's policy check decides) and copies OpenSSH's bytes over it.
-// Prior art: tailscale/cmd/tailscale/cli/nc.go (a ProxyCommand that asks the local daemon to dial host:port).
 
 // lanSSHOpen opens one authorized stream to host:port through the daemon's route table (localapi.Client.OpenLAN).
 type lanSSHOpen func(ctx context.Context, host string, port uint16) (net.Conn, error)

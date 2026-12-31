@@ -139,7 +139,7 @@ func TestSSHDialRetriesTheFirstDialAfterAccessAppears(t *testing.T) {
 
 // A machine paired seconds ago: the first stream open waits its 10 s open timeout and answers peer_transport_unavailable
 // because the host and the relay have not learned this peer yet. The dial repeats within the 30 s bound instead of
-// failing the user's first `pb ssh` (FIX-FIRSTSSH; before, the 10 s handover grace ended the retry after that open).
+// failing the user's first `pb ssh`.
 func TestSSHDialWaitsPastTheFirstStreamOpenTimeoutForANewPeer(t *testing.T) {
 	t.Parallel()
 	calls := 0

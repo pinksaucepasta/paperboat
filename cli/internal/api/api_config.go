@@ -99,7 +99,7 @@ func (c *Client) ListConfigRepositories(ctx context.Context) ([]ConfigRepository
 	return collectOffsetInventory[ConfigRepository](ctx, c, "/v1/config-repositories", nil)
 }
 
-// ListConfigRepositoriesPage reads at most maxItems repositories and the server's total (PQ-04).
+// ListConfigRepositoriesPage reads at most maxItems repositories and the server's total.
 func (c *Client) ListConfigRepositoriesPage(ctx context.Context, filters url.Values, maxItems int) ([]ConfigRepository, int, error) {
 	return collectOffsetInventoryPage[ConfigRepository](ctx, c, "/v1/config-repositories", filters, maxItems)
 }
@@ -256,7 +256,7 @@ var ErrConfigStatusInvalid = errors.New("paperboat-server returned an invalid co
 // configStatusPageSize is the largest page the server serves; configStatusMaxPages bounds the walk.
 const configStatusPageSize, configStatusMaxPages = 200, 50
 
-// ConfigSyncStatus reads every machine's status. The server pages it (50 by default), so every page
+// ConfigSyncStatus reads every machine's status. The server pages it, so every page
 // is read: status, conflict, force and approve must reach any machine.
 func (c *Client) ConfigSyncStatus(ctx context.Context) (ConfigSyncStatus, error) {
 	var out ConfigSyncStatus

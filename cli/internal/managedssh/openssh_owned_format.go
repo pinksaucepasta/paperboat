@@ -66,8 +66,7 @@ type ownedOpenSSH struct {
 const maxOpenSSHConfigSize = 32 << 20
 
 // CanonicalizeHostname no: with it on, OpenSSH parses the config a second time (its final pass) and runs the Match exec
-// certificate helper again, a whole pb process per connection (P-15: 0.7-1.4 s); Tailscale turns it off for its own
-// ssh too (~/ref/tailscale/cmd/tailscale/cli/ssh.go:114, tailscale#10348).
+// certificate helper again, a whole pb process per connection.
 const ownedOpenSSHTransport = "    StrictHostKeyChecking yes\n    CheckHostIP no\n    UserKnownHostsFile none\n    GlobalKnownHostsFile none\n    CanonicalizeHostname no\n"
 
 const ownedOpenSSHManagedAuth = "    IdentitiesOnly yes\n    BatchMode yes\n    PasswordAuthentication no\n    KbdInteractiveAuthentication no\n"
@@ -117,7 +116,7 @@ func certificateMatchCommand(command, host string) string {
 
 // certificateHelperSkip is the Match criterion that skips the certificate helper for a connection `pb ssh` started: pb ssh
 // made the certificate file fresh in its own process and set CertificateReadyEnvironment, so OpenSSH starts no second pb
-// (P-15: each helper is a cold pb process). The managed options sit in their own Match group, which applies either way.
+// (each helper is a cold pb process). The managed options sit in their own Match group, which applies either way.
 // A plain ssh has no such variable and runs the helper, so its first connection and one after the certificate expired
 // still get a certificate (the daemon renews only certificates in use). Windows has no printenv, and pb ssh there
 // connects to 127.0.0.1, which no `Match host` group matches, so it has no skip.
@@ -228,7 +227,6 @@ func formatOwnedOpenSSH(endings sshnames.Endings, owned ownedOpenSSH) ([]byte, e
 		out.WriteString("Host" + shortHosts + "\n    ProxyCommand " + owned.ProxyCommand + ServiceArgument + "\n")
 		out.WriteString("    KnownHostsCommand " + owned.LANKnownHostsCommand + ServiceArgument + "\n")
 	}
-	// Prior art: teleport/lib/config/openssh/openssh.go:59 (`Host *.<cluster> !<proxy>` excludes hosts by negation).
 	out.WriteString("Host " + prefixed("*.", endings) + domainHosts("", endings) + " " + prefixed("!*.*.", endings) + notShort + "\n")
 	out.WriteString("    ProxyCommand " + owned.ProxyCommand + "\n")
 	out.WriteString("    KnownHostsCommand " + owned.KnownHostsCommand + "\n")

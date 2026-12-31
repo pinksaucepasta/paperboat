@@ -116,7 +116,7 @@ func (h *DataCarrierLeaseHub) Register(routeID string) (*DataCarrierLeaseRegistr
 }
 
 // DataCarrierLeaseRegistration is the route-scoped receive boundary used by
-// DataCarrierLeaseCarrier. It exposes no carrier-wide accept operation.
+// a DataCarrierLeaseHub. It exposes no carrier-wide accept operation.
 type DataCarrierLeaseRegistration struct {
 	registration *dataCarrierLeaseRegistration
 	closeOnce    sync.Once

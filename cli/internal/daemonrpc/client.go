@@ -43,8 +43,7 @@ func rpcContext(ctx context.Context) context.Context {
 // never accepts (a wedged daemon) fails the command instead of hanging it.
 var dialTimeout = 5 * time.Second
 
-// newReadyClient creates the client connection to target and waits until it is connected or ctx ends, as the
-// removed grpc.WithBlock did: grpc.NewClient itself connects lazily.
+// newReadyClient creates the client connection to target and waits until it is connected or ctx ends: grpc.NewClient itself connects lazily.
 func newReadyClient(ctx context.Context, target string, options ...grpc.DialOption) (*grpc.ClientConn, error) {
 	conn, err := grpc.NewClient(target, options...)
 	if err != nil {

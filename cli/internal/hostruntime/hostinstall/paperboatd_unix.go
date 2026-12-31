@@ -532,7 +532,7 @@ const launchdJobGoneLimit = 30 * time.Second
 // unit runs now but does not start at boot (systemd restarts a disabled unit; launchd refuses to bootstrap a disabled
 // job, so it is enabled for the bootstrap and disabled again, which keeps the loaded job running).
 func (h unixHost) startUnit(ctx context.Context, keepDisabled bool) error {
-	// A running paperboatd stopped by the restart below leaves its host child to hand over to the next one's (L15).
+	// A running paperboatd stopped by the restart below leaves its host child to hand over to the next one's.
 	// Nothing runs on a first install, and the next paperboatd removes the marker: an error here only costs that.
 	if h.restarting != "" {
 		_ = statedir.WriteRootFile(h.restarting, nil)

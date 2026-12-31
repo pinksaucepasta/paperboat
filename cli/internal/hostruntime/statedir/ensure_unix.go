@@ -149,7 +149,7 @@ func openBaseDir(path string, uid, gid int, mode uint32) (int, error) {
 			return -1, &os.PathError{Op: "open", Path: parentPath, Err: err}
 		}
 	} else if parent, err = openSystemDir(parentPath, true); err != nil {
-		// Every system ancestor (/var/lib, /run, /Library/Application Support) is root's and closed to others (D10).
+		// Every system ancestor (/var/lib, /run, /Library/Application Support) is root's and closed to others.
 		return -1, err
 	}
 	defer unix.Close(parent)

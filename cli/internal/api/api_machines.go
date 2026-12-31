@@ -352,7 +352,7 @@ func (c *Client) ListUserMachines(ctx context.Context) ([]UserMachine, error) {
 }
 
 // ListUserMachinesPage reads at most maxItems machines, phones included, by the server's keyset cursor, filtered on the server
-// (q, state, owner, tag), and the server's total (PQ-04).
+// (q, state, owner, tag), and the server's total.
 func (c *Client) ListUserMachinesPage(ctx context.Context, filters url.Values, maxItems int) ([]UserMachine, int, error) {
 	query := url.Values{"sort": {"alias"}}
 	for _, key := range []string{"q", "state", "owner", "tag"} {

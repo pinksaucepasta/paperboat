@@ -558,8 +558,8 @@ func TestPrivateAccessorRevocationReleasesCarrierOnce(t *testing.T) {
 	}
 }
 
-// P3: every active private TCP session checks its route every second, and each check fetched the whole
-// routes snapshot, so N sessions on one machine asked the server N times a second. One snapshot answers
+// Every active private TCP session checks its route every second; fetching the whole routes
+// snapshot per check would ask the server N times a second for N sessions. One snapshot answers
 // every caller for a second, which is the sessions' own revocation cadence.
 func TestRoutesSnapshotIsSharedByEverySessionForASecond(t *testing.T) {
 	now := time.Now().UTC()
@@ -619,7 +619,7 @@ func privateTestLeaseAdmission(t *testing.T, now time.Time, identity connector.D
 	return lease, admission
 }
 
-// Revocation is pushed (P1/P3): while the private_routes event stream is healthy an unchanged snapshot is
+// Revocation is pushed: while the private_routes event stream is healthy an unchanged snapshot is
 // not refetched every second, and a published route change refetches at once.
 func TestRoutesSnapshotIsPushDrivenWhileEventsAreHealthy(t *testing.T) {
 	now := time.Now().UTC()

@@ -17,7 +17,7 @@ type discardCloser struct{ io.Writer }
 
 func (discardCloser) Close() error { return nil }
 
-// GO-4D: a worker that dies between ready and active left hostd with a bare "runtime worker activation failed: EOF";
+// A worker that dies between ready and active would leave hostd with a bare "runtime worker activation failed: EOF";
 // the captured stderr tail must travel with it.
 func TestActivateEOFCarriesWorkerStderr(t *testing.T) {
 	stderr := &tailBuffer{limit: 2048}

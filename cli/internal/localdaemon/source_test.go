@@ -252,7 +252,7 @@ type standingAuthSource struct {
 
 func (s *standingAuthSource) ServerAuthorized() (bool, error) { return s.perOperation, nil }
 
-// FIX-EXECDB: an exec of a session with standing host rules asks Paperboat nothing (no access session, no peer
+// An exec of a session with standing host rules asks Paperboat nothing (no access session, no peer
 // configuration change per command); only an API token or recipe session asks for a descriptor per exec.
 func TestIssuePeerStreamSendsExecToTheHostRulesUnlessServerAuthorized(t *testing.T) {
 	var requests int

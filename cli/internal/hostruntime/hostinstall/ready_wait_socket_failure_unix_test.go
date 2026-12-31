@@ -28,7 +28,7 @@ func TestWaitDaemonReadyRetainsSocketFailureAndRecovers(t *testing.T) {
 	if !strings.Contains(err.Error(), "run `pb doctor`") {
 		t.Fatalf("readiness error does not name the retry: %v", err)
 	}
-	// The service comes up: a fresh wait recovers (the old test's second, healthy waitDaemonReady).
+	// The service comes up: a fresh wait recovers.
 	h.ready = func(context.Context) error { return nil }
 	if err := h.waitReady(context.Background()); err != nil {
 		t.Fatalf("fresh ready service did not recover: %v", err)

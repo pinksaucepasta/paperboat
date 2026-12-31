@@ -48,7 +48,7 @@ func TestForegroundLayoutRefusesALinkedXDGBase(t *testing.T) {
 }
 
 // The function above only protects production if RunDaemon actually runs it in user mode before creating
-// state (M7 SEC 8b wiring survivor: deleting the call from RunDaemon left every test green). Run the entry
+// state. Run the entry
 // point itself with a linked XDG_STATE_HOME: it must refuse with the XDG cause and the exit status for a bad
 // environment, before anything is created through the link. Root has no user-mode branch to exercise.
 func TestRunDaemonRefusesALinkedXDGBase(t *testing.T) {

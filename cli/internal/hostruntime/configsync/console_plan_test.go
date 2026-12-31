@@ -170,7 +170,7 @@ func TestTeamPolicyPlanOnlyPullsIntoTheHomeFolder(t *testing.T) {
 			t.Errorf("%s: %v", name, err)
 		}
 	}
-	// The same file started by its owner may name any place, as before.
+	// The same file started by its owner may name any place.
 	if _, err := consolePlan(t, machineSource(t, ""), at(outside), ModePullOnly); err != nil {
 		t.Errorf("started by its owner: %v", err)
 	}

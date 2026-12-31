@@ -41,9 +41,8 @@ func TestSSOSummaryReadsAsSettings(t *testing.T) {
 	}
 }
 
-// The F19 refusals say what to do (live: an invite outside the verified domains printed only
-// "The server rejected the request").
-func TestTeamF19RefusalsExplainThemselves(t *testing.T) {
+// These refusals say what to do.
+func TestTeamRefusalsExplainThemselves(t *testing.T) {
 	for code, want := range map[string]string{
 		"invitation_domain_not_verified": "verified domains",
 		"team_sso_required":              "company sign-in",

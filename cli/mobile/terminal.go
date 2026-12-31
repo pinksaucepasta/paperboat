@@ -23,7 +23,7 @@ import (
 // A device terminal is one attachment to a durable session on a machine. The session lives on the machine; this
 // attachment reconnects after network changes and app backgrounding with the host's resume secret first (no new grant),
 // then with a fresh descriptor, replaying only the output it missed — the same order as `pb terminal`
-// (cli/cmd/pb/connect_run.go:654-690, resumeConnectInfo :1096).
+// (cli/cmd/pb/connect_run.go).
 type terminal struct {
 	core        *Core
 	handle      string
@@ -329,8 +329,7 @@ func (t *terminal) state(state, message string) {
 }
 
 // refreshPath shows a new carrier under a live link. The engine starts every peer on the relay and moves the same
-// flow to a direct path once its probes get through, seconds after the attach (~/ref/tailscale/wgengine/magicsock/
-// endpoint.go:636 addrForSendLocked), so the path read at the attach stayed "Via relay" until the next reconnect.
+// flow to a direct path once its probes get through, seconds after the attach, so the path read at the attach stayed "Via relay" until the next reconnect.
 func (t *terminal) refreshPath() {
 	if t.core.background.Load() {
 		return // nothing is on screen; the app is told on its return, by the next tick
@@ -412,7 +411,7 @@ func refused(err error) bool {
 }
 
 // supervised puts an attachment under the reconnect supervisor of desktop pb (tunnel.ReconnectingConn, as
-// cli/cmd/pb/connect_run.go:653 does): a lost link is redialed at once (resume secret first, output from the cursor,
+// cli/cmd/pb/connect_run.go does): a lost link is redialed at once (resume secret first, output from the cursor,
 // input once by attachment id), a silent one is kept while a fresh one is probed, and a clean end of a link still
 // silent is a lost link, not the session's end. Its states are the terminal's. After a refusal, or with its budget
 // spent, it ends with the transport lost and run starts over.
@@ -465,8 +464,7 @@ func (t *terminal) supervisedBy(raw tunnel.Conn, reattach func(context.Context) 
 			}
 			t.dropped(message)
 		case tunnel.ReconnectStalled:
-			// The link is called silent StallAfter after the machine was last heard; the app counts up from then,
-			// as mosh shows "Last contact Ns ago" (~/ref/mosh/src/frontend/terminaloverlay.cc).
+			// The link is called silent StallAfter after the machine was last heard; the app counts up from then.
 			t.whileLinked(func() {
 				t.mu.Lock()
 				t.shown = "reconnecting"

@@ -66,8 +66,7 @@ func failingField(status adminapi.Status) string {
 	}
 }
 
-// waitHostReady polls paperboatd's status until the host answers or readyWait passes. Like the old waitDaemonReady,
-// a status that cannot be read is retried; the last one read names what failed.
+// waitHostReady polls paperboatd's status until the host answers or readyWait passes.// A status that cannot be read is retried; the last one read names what failed.
 func waitHostReady(ctx context.Context) error {
 	ctx, cancel := context.WithTimeout(ctx, readyWait)
 	defer cancel()

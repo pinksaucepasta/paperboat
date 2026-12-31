@@ -21,7 +21,7 @@ func doctorSSHSourceProbes() []doctorpkg.Probe {
 }
 
 // managedSSHInstallWarnings names a managed sshd that is not running after install or pair, which the OpenSSH step
-// (hostinstall.prepareWindowsSSHWithinAttempts) does not cover: the service can stop after it was prepared.
+// does not cover: the service can stop after it was prepared.
 func managedSSHInstallWarnings() []string {
 	return managedSSHInstallWarning(windowsManagedSSHCheck(context.Background()))
 }

@@ -36,7 +36,7 @@ const (
 //
 // Inspector is the optional shared daemon-local capture store for HTTP(S)
 // routes in both ephemeral and durable tunnels. When nil, forwarding runs
-// exactly as before. When set, enabled resources capture sanitized records
+// unchanged. When set, enabled resources capture sanitized records
 // without blocking, delaying or altering streaming; a full store drops the
 // capture, never the traffic. Raw TCP never captures bodies.
 //
@@ -60,7 +60,7 @@ type OriginStreamForwarder struct {
 	InspectorHTTP    AuthenticatedInspectorHTTP
 	Registry         *inspector.Registry
 	CaptureIdentity  *CaptureIdentity
-	// EngineRoutes: the routes ride the agent's runtime carrier (PLAN 3a step 4). The edge
+	// EngineRoutes: the routes ride the agent's runtime carrier. The edge
 	// confirms them with connector_ready streams; a public stream (HTTP or tcp_public) carries no
 	// ingress decision, and only an http_browser stream does, checked with IngressAuthority (4.4).
 	EngineRoutes bool
@@ -121,7 +121,7 @@ type RunningOriginStreams struct {
 }
 
 // StreamSource yields a carrier's inbound streams: the carrier itself, or one route's share of a
-// carrier whose streams are routed by a hub (the agent's runtime carrier, PLAN 3a).
+// carrier whose streams are routed by a hub (the agent's runtime carrier).
 type StreamSource interface {
 	AcceptStream(context.Context) (*connector.DataCarrierStream, connector.StreamOpen, error)
 }
@@ -311,7 +311,7 @@ func (f OriginStreamForwarder) serve(ctx context.Context, active StreamSource, i
 
 // routePermitWait is how long a stream offered to a full route waits for a permit before it is refused. A
 // route near its limit frees a permit within milliseconds when clients disconnect, so a second burst
-// that arrives right after a near-full one is served, not refused (F21-168). It matches the edge's
+// that arrives right after a near-full one is served, not refused. It matches the edge's
 // stream permit wait (edge/internal/datacarrier streamPermitWait).
 const routePermitWait = time.Second
 

@@ -112,7 +112,7 @@ func RenewalRefused(root string, now time.Time) bool {
 	return readStateFile(root, renewalRefusedFile, &recorded) && recorded.matches(identity)
 }
 
-// refusedRenewalError is the observed 401, returned without a request so callers classify it as before (a removed
+// refusedRenewalError is the observed 401, returned without a request so callers classify it (a removed
 // machine reads as refused, not as an unreachable control plane).
 func refusedRenewalError() error {
 	return renewalRefusedError{errorreport.HTTPStatusFailure(&http.Response{StatusCode: http.StatusUnauthorized})}

@@ -1,6 +1,6 @@
 package service
 
-// The one service (L9 contract): paperboatd runs as root, started by systemd or launchd, and is the only unit pb
+// The one service: paperboatd runs as root, started by systemd or launchd, and is the only unit pb
 // registers on Linux and macOS. The unit text is fixed: nothing in it comes from the installing account or its
 // environment, so paperboatd never runs anything a login user could have chosen.
 

@@ -273,8 +273,7 @@ func TestNativeSendCutsAStreamThatStopsMovingAndResumesFromWhatArrived(t *testin
 	}
 	state.mu.Lock()
 	defer state.mu.Unlock()
-	// The handler gives up after 10 s on its own: a resume sooner than that is the sender's stall cut (1 s timer; a
-	// loaded macOS runner under -race resumed at 4.39 s against the former 4 s bound, CI run 44670582274).
+	// The handler gives up after 10 s on its own: a resume sooner than that is the sender's stall cut (1 s timer).
 	if resumedAfter.Load() == 0 || time.Duration(resumedAfter.Load()) > 8*time.Second {
 		t.Fatalf("the stalled stream was not cut by the sender: resumed after %s", time.Duration(resumedAfter.Load()))
 	}

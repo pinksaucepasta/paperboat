@@ -85,8 +85,8 @@ func TestEmptyMachineSetReleasesNothing(t *testing.T) {
 	}
 }
 
-// smoke 1126 local access wp1: a re-paired machine (new record, same server address) got another address while
-// the removed record's claim was held, so pb machine list showed an address nothing listened on.
+// A re-paired machine (new record, same server address) must not get another address while the removed
+// record's claim is held, or pb machine list shows an address nothing listens on.
 func TestRepairedMachineTakesTheAddressOfItsReleasedRecord(t *testing.T) {
 	book, now := newClaimBook(), time.Now()
 	slot := netip.MustParseAddr("127.100.1.32")

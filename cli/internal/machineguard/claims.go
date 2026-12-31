@@ -145,7 +145,7 @@ func (b *claimBook) assign(key claimKey, preferred netip.Addr, now time.Time) (s
 	// The server gives each machine of an account one address; another record's claim of the same user and
 	// account at that address (a removed or re-paired machine record) yields it once released or once nothing is
 	// bound there, so the machine is reachable where pb shows it. pb reset re-pairs at once: the new record can
-	// arrive before the inventory that releases the old one (device check 1127: .35 while pb showed .29).
+	// arrive before the inventory that releases the old one.
 	if name, held := b.holder(want); held && name != key.String() {
 		if other, ok := parseClaimKey(name); ok && other.UID == key.UID && other.Account == key.Account &&
 			(b.Claims[name].HeldUntil.After(now) || !b.isBound(want)) {

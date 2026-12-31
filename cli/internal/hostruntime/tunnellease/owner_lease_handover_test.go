@@ -9,8 +9,8 @@ import (
 	"time"
 )
 
-// a test VM feat8: foreground temporary tunnels paused ~9 s at pb update until the CLI
-// reattached. The next generation must hold the lease, and pass its owner
+// Foreground temporary tunnels must not pause at pb update until the CLI
+// reattaches. The next generation must hold the lease, and pass its owner
 // session to the temporary tunnel restore, before the CLI talks to it.
 func TestForegroundLeaseIsTakenOverByTheNextGeneration(t *testing.T) {
 	now := time.Date(2026, 11, 5, 12, 0, 0, 0, time.UTC)

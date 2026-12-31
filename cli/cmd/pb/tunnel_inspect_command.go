@@ -23,7 +23,7 @@ import (
 
 var errInspectorDaemonUnavailable = errors.New("remote inspector unavailable: check the owner daemon and your native connection")
 
-// inspectorGrantError reports a denied grant without exposing token material.
+// errInspectorGrantDenied reports a denied grant without exposing token material.
 var errInspectorGrantDenied = errors.New("inspector access denied for this account and action: request an explicit inspect or replay grant for the exact resource")
 
 type inspectorCaller interface {

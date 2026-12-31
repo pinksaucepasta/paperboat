@@ -171,7 +171,7 @@ func testDataCarrierCertificates(t *testing.T) (clientTLS, serverTLS *tls.Config
 
 // The QUIC liveness values the HTTP/3 carrier dials with: a keepalive every 5 s and close after
 // 30 s without a packet from the edge, matched by the edge's own QUIC config since the lower
-// idle of the two peers applies (audit T6).
+// idle of the two peers applies.
 func TestDataCarrierQUICLivenessDefaults(t *testing.T) {
 	if quicMaxIdleTimeout != 30*time.Second || quicKeepAlivePeriod != 5*time.Second {
 		t.Fatalf("QUIC liveness keepalive %s idle %s, want 5 s and 30 s", quicKeepAlivePeriod, quicMaxIdleTimeout)

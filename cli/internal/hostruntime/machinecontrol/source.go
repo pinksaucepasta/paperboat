@@ -159,8 +159,7 @@ type Source struct {
 	recoverAfter time.Time
 	recoverDelay time.Duration
 	// rejected is a credential an API call reported refused (401 control credential invalid): the next Token
-	// recovers at once instead of serving it until its renewal window (stg-m1: a mint key rotation left
-	// machines offline with no recovery attempt).
+	// recovers at once instead of serving it until its renewal window.
 	rejected string
 }
 

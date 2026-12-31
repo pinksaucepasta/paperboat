@@ -48,7 +48,7 @@ func TestTransferCreateHoldsForTheSignedAppOnly(t *testing.T) {
 			t.Errorf("%s: create allowed", name)
 		}
 	}
-	// Without the claim, a held batch goes to the terminal session's writer as before, never to a named app.
+	// Without the claim, a held batch goes to the terminal session's writer, never to a named app.
 	plain := sender
 	plain.DeliveryClientID = ""
 	if _, err := deliveryClient(machine, plain, request, noWriter); err == nil {

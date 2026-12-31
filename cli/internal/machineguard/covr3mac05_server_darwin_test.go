@@ -60,7 +60,7 @@ func TestCovR3Mac05DarwinRunFeedsStdinAndStripsPFNoiseOnError(t *testing.T) {
 	}
 }
 
-// FailClosed (server_darwin.go:225-227) is only a composition: the default state
+// FailClosed is only a composition: the default state
 // directory, the default loopback CIDR, and no leases, handed to applyPolicy with
 // the caller's context. Swapping the applyPolicy seam proves the composition
 // without touching pf.

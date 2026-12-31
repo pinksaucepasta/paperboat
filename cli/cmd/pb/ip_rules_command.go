@@ -8,7 +8,7 @@ import (
 	"github.com/spf13/cobra"
 )
 
-// ipRulesCommand shows or changes a tunnel's owner IP lists (edge abuse plan 3.5). A
+// ipRulesCommand shows or changes a tunnel's owner IP lists. A
 // list given by flags replaces that list; the other is kept. --clear removes both.
 func ipRulesCommand() *cobra.Command {
 	command := &cobra.Command{Use: "ip-rules <tunnel>", Short: "Show or set which client addresses may open this tunnel",

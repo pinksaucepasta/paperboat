@@ -192,7 +192,7 @@ func TestInstallRequestValidation(t *testing.T) {
 		"newline user":  func(r *InstallRequest) { r.User = "ana\nroot" },
 		"relative home": func(r *InstallRequest) { r.Home = `Users\ana` },
 		"bad url":       func(r *InstallRequest) { r.ControlURL = "file:///c:/x" },
-		// L3: the Unix installer's control URL rule (ValidControlURL).
+		// The Unix installer's control URL rule (ValidControlURL).
 		"plain http remote":     func(r *InstallRequest) { r.ControlURL = "http://control.example" },
 		"userinfo in url":       func(r *InstallRequest) { r.ControlURL = "https://u:p@control.example" },
 		"query in url":          func(r *InstallRequest) { r.ControlURL = "https://control.example/?a=1" },
@@ -203,7 +203,7 @@ func TestInstallRequestValidation(t *testing.T) {
 		"local service":         func(r *InstallRequest) { r.UserSID = "S-1-5-19" },
 		"admins group":          func(r *InstallRequest) { r.UserSID = "S-1-5-32-544" },
 		"digest without length": func(r *InstallRequest) { r.SourceLength = 0 },
-		// D14: the digest is required and well formed, as on Unix.
+		// The digest is required and well formed, as on Unix.
 		"no digest":             func(r *InstallRequest) { r.SourceSHA256, r.SourceLength = "", 0 },
 		"length without digest": func(r *InstallRequest) { r.SourceSHA256 = "" },
 		"short digest":          func(r *InstallRequest) { r.SourceSHA256 = strings.Repeat("a", 63) },

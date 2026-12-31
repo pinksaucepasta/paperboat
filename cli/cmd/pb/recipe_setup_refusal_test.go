@@ -23,7 +23,7 @@ import (
 
 const recipeMachineExistsText = "a recipe install only adds new machines"
 
-// P06-B B2: the server refuses to add an already registered machine to a recipe (409 recipe_machine_exists). pb setup
+// The server refuses to add an already registered machine to a recipe (409 recipe_machine_exists). pb setup
 // shows that refusal itself, not "Machine setup did not finish... retry pb setup"; under a recipe pairing (--enroll-only)
 // it hands the same sentence to the host child as recipeenroll's refusal line and exit code.
 func TestSetupShowsTheServersRefusal(t *testing.T) {

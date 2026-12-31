@@ -109,7 +109,7 @@ func (w *windowSizes) controller() (id string, size pty.Dimensions, ok bool) {
 }
 
 // rankLocked picks the latest active attached window; sized limits it to windows that reported a size. Pacing follows
-// every window (an unsized one still paces a flood, N6); the PTY size only follows a window that has one.
+// every window (an unsized one still paces a flood); the PTY size only follows a window that has one.
 func (w *windowSizes) rankLocked(sized bool) (id string, best *sizeWindow) {
 	for candidate, win := range w.windows {
 		if !win.attached || sized && (win.size.Columns == 0 || win.size.Rows == 0) {

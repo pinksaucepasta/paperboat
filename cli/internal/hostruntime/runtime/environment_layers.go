@@ -45,7 +45,7 @@ func layerControlAnswer(response *http.Response, limit int64) ([]byte, error) {
 }
 
 // layerControlRefusal is the control plane refusing an ENV request: a pending delivery for launches
-// (ErrNotReady, as before), typed by status and code so the shell environment tells a final refusal (see
+// (ErrNotReady), typed by status and code so the shell environment tells a final refusal (see
 // environmentAccessEnded) from one that may pass.
 func layerControlRefusal(status int, raw []byte) error {
 	var envelope struct {
@@ -233,9 +233,8 @@ func newLayerLookup() *layerLookup {
 
 // currentLayerContext returns the layer context for a launch and whether Paperboat answered it now. When Paperboat
 // does not answer in time (known down, or a silently dead connection) the launch gets Paperboat's last answer for the
-// same launch context (its layer context, or its refusal), and the request keeps running to refresh it. Prior art:
-// tailscale keeps running on its last network map while control is unreachable
-// (ipn/ipnlocal/netmapcache/netmapcache.go). Only an outage falls back to the last answer (environmentUnanswered).
+// same launch context (its layer context, or its refusal), and the request keeps running to refresh it.
+// Only an outage falls back to the last answer (environmentUnanswered).
 // Every other launch waits for the answer: no machine-events topic moves when an ENV value or key changes, so a
 // held answer cannot be known to be current, and any validity would let a start miss a value just set or a withdrawn grant.
 // The last answers outlive a restart of the host process (environment_answers.go).
@@ -244,7 +243,7 @@ func (s *layerEnvironmentService) currentLayerContext(ctx context.Context, bindi
 	if err := ctx.Err(); err != nil {
 		return api.VaultLayerContext{}, false, err
 	}
-	// Paperboat refused this machine's credential for good (it must pair again): its last answer is not served (P-21).
+	// Paperboat refused this machine's credential for good (it must pair again): its last answer is not served.
 	if enrollment.RenewalRefused(s.stateRoot, time.Now().UTC()) {
 		return api.VaultLayerContext{}, false, fmt.Errorf("Paperboat refused this machine's credential: %w", enrollment.ErrRenewalRefused)
 	}

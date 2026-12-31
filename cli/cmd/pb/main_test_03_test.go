@@ -247,8 +247,7 @@ func TestResolveEnvironmentTargetRejectsAmbiguousMachineAlias(t *testing.T) {
 	}
 }
 
-// Ported from the deleted selectTerminalSession test onto the live resolve +
-// create path used by connect: resolving the alias "studio" then creating a
+// The resolve and create path used by connect: resolving the alias "studio" then creating a
 // session with no name/ref creates a fresh session by default.
 func TestSelectTerminalSessionCreatesFreshSessionByDefault(t *testing.T) {
 	created := false

@@ -120,8 +120,7 @@ func (c *Core) confirmSignedOut() {
 
 // revoked ends s once Paperboat confirmed it no longer accepts this device's sign-in: everything of the account stops
 // and is removed from the device as at sign-out (its secrets, keys and files; the other saved accounts stay), and the
-// app is told to show sign-in with the reason (a session event; CONTRACT.md). As NetBird's session-expired banner
-// (HomeFragment.java:867-940) and Tailscale's NeedsLogin state.
+// app is told to show sign-in with the reason (a session event; CONTRACT.md).
 func (c *Core) revoked(s *session) {
 	if _, err := c.endSession(s, false); errors.Is(err, errSessionGone) {
 		return // signed out or switched meanwhile: nothing of s is left to end
@@ -484,8 +483,8 @@ func (c *Core) endSession(only *session, revoke bool) (revokeErr, err error) {
 
 // signOut revokes this device's session on the server and removes the account from the device (endSession). The
 // device then moves to the account used last, or stays in its empty slot to sign in; Kotlin reopens the core there,
-// and wipes the Keystore only when {accounts: 0} are left. The server chosen for sign-in is kept, as Tailscale keeps
-// its alternate server. The local CA stays: it is the device's, not an account's, and may still be installed in Android.
+// and wipes the Keystore only when {accounts: 0} are left. The server chosen for sign-in is kept.
+// The local CA stays: it is the device's, not an account's, and may still be installed in Android.
 func (c *Core) signOut(arguments) (any, error) {
 	revokeErr, err := c.endSession(nil, true)
 	if err != nil {

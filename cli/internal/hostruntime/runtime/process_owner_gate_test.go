@@ -41,7 +41,7 @@ func TestProcessOwnerWithoutAWorkerAnswersNoTarget(t *testing.T) {
 
 // During a host-child handover both generations' workers accept on the shared runtime listener, each checking its own
 // capability: the other one's 403 (or a 404 before the gate is bound) is "not ready", never a refusal. A worker's real
-// refusal (503 from its gate) stays one. (S12 downgrade_then_upgrade, CircleCI 4154: refused 2 s after a restart.)
+// refusal (503 from its gate) stays one.
 func TestProcessOwnerReadsAnotherWorkersAnswerAsNotReady(t *testing.T) {
 	for status, wantNotReady := range map[int]bool{http.StatusForbidden: true, http.StatusNotFound: true, http.StatusServiceUnavailable: false} {
 		worker := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) { http.Error(w, "no", status) }))

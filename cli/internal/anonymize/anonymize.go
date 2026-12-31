@@ -1,9 +1,5 @@
 // Copyright (c) 2022-2026 NetBird GmbH & AUTHORS
 // SPDX-License-Identifier: BSD-3-Clause (see LICENSE in this directory)
-//
-// Ported from github.com/netbirdio/netbird client/anonymize/anonymize.go at 8397bed4afff8b2e554f8d6ccc5d5f6684972967.
-// Changed: the one domain kept readable is configuration (the build's API address, see NewRedactor). Only the default
-// level is ported: nothing selected the strict level, so it, AnonymizeUDPAddr and AnonymizeRoute are left out.
 package anonymize
 
 import (

@@ -2,7 +2,7 @@
 
 package hostinstall
 
-// The Windows installation of the one-service design (CONTRACT P6): exactly two services, Paperboat (paperboatd,
+// The Windows installation of the one-service design: exactly two services, Paperboat (paperboatd,
 // LocalSystem) and PaperboatSshd (unchanged role), the binary in Program Files\Paperboat\bin, and the state under
 // ProgramData\Paperboat (statedir). No generations, pinned copies, activator, updater or per-role services.
 
@@ -145,7 +145,7 @@ type InstallRequest struct {
 	SourceSHA256 string
 	// EnrollmentCredential is the one-shot dashboard enrollment token of a pairing. The installer hands it to
 	// paperboatd in root\enrollment.json (SYSTEM and Administrators only); paperboatd gives it to the host child on
-	// stdin and deletes the file (AMENDMENT 1 A4). Empty for an install without pairing.
+	// stdin and deletes the file. Empty for an install without pairing.
 	EnrollmentCredential string
 	// MachineID, when set, makes the host child refuse a state enrolled as another machine.
 	MachineID string
@@ -180,7 +180,7 @@ func validateInstallRequest(request InstallRequest) error {
 	if request.MachineName != "" && machinename.Validate(request.MachineName) != nil {
 		return fmt.Errorf("%w: the machine name is invalid", ErrInvalidRequest)
 	}
-	// Required, as on Unix: the pinned pb.exe must be the bytes the caller verified (D14).
+	// Required, as on Unix: the pinned pb.exe must be the bytes the caller verified.
 	if digest, err := hex.DecodeString(request.SourceSHA256); err != nil || len(digest) != sha256.Size || request.SourceSHA256 != strings.ToLower(request.SourceSHA256) || request.SourceLength < 1 || request.SourceLength > installsource.MaxBytes {
 		return fmt.Errorf("%w: the executable to install has no verified digest", ErrInvalidRequest)
 	}
@@ -281,7 +281,7 @@ func installWindows(ctx context.Context, manager *mgr.Mgr, request InstallReques
 	changes = append(changes, installChange{"the staged pb.exe", func(context.Context) error { return removeStaged(staged) }})
 	// Replacing the binary of a running service (an install over an install): stopped only once the new one is
 	// staged and verified, so a failed copy leaves it running. The marker first: the stopping paperboatd then tells
-	// its host child to hand over to the next one's instead of stopping it (L15); the next paperboatd removes it.
+	// its host child to hand over to the next one's instead of stopping it; the next paperboatd removes it.
 	_ = statedir.WriteRootFile(statedir.RestartingFile(), nil)
 	stopped, err := stopWindowsServiceIfRunning(ctx, manager, name)
 	if stopped {
@@ -701,7 +701,7 @@ func registerWindowsService(manager *mgr.Mgr, name, executable string) error {
 
 // ownsWindowsService: an existing registration is Paperboat's only when it runs this executable as LocalSystem. Only
 // administrators write that executable's folder; a same-name service running anything else is refused, not taken
-// over (the pre-L9 Enable did the same). The arguments are rewritten anyway.
+// over. The arguments are rewritten anyway.
 func ownsWindowsService(config mgr.Config, executable string) bool {
 	if strings.TrimSpace(config.BinaryPathName) == "" {
 		return false // CommandLineToArgvW reads a blank command line as this process's own image
@@ -905,7 +905,7 @@ func stopWindowsServiceIfRunning(ctx context.Context, manager *mgr.Mgr, name str
 			return true, nil
 		}
 		if status.State != svc.StopPending {
-			// A service mid-transition (start pending) refuses the stop: it is sent again on the next turn (GO-4J).
+			// A service mid-transition (start pending) refuses the stop: it is sent again on the next turn.
 			if _, refusal = current.Control(svc.Stop); refusal != nil && !service.WindowsStopRefusalIsTransient(refusal) {
 				return false, fmt.Errorf("stopping the %s service: %w", name, refusal)
 			}
@@ -991,8 +991,8 @@ func waitWindowsHostReady(ctx context.Context, timeout time.Duration) error {
 }
 
 // Uninstall removes Paperboat from this computer. The elevated CLI runs it after adminapi uninstall stopped both
-// children (amendment D15), and also when paperboatd is already down. It removes only fixed, owned paths: the two
-// services, the processes started from the installed pb.exe (sessions owners outlive the service, C14),
+// children, and also when paperboatd is already down. It removes only fixed, owned paths: the two
+// services, the processes started from the installed pb.exe (sessions owners outlive the service),
 // ProgramData\Paperboat and the binary directory. A file Windows keeps open (the running pb.exe) is renamed aside and
 // deleted at the next restart.
 func Uninstall(ctx context.Context) error {

@@ -92,7 +92,7 @@ func didNotAnswer(step string, err error) error {
 // downloadIdle is the window in which a download must bring downloadMinProgress bytes (a var so tests can shorten it).
 var downloadIdle = 30 * time.Second
 
-// remoteFailure is filesFailure for the server's Files routes: the server's error code first, then its status.
+// remoteFailure is the Files routes' failure: the server's error code first, then its status.
 func remoteFailure(step string, err error) error {
 	var refused *api.APIError
 	if errors.As(err, &refused) {

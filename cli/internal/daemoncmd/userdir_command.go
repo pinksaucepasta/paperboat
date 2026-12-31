@@ -18,7 +18,7 @@ import (
 // maxMachineProofRequest bounds what paperboatd may hand `__userdir machine-proof` on stdin.
 const maxMachineProofRequest = 64 << 10
 
-// userDirCommand is pb daemon __userdir ensure|wipe|machine-proof|home-cleanup|agent-skill (contract B8): the work inside user/ that
+// userDirCommand is pb daemon __userdir ensure|wipe|machine-proof|home-cleanup|agent-skill|authorized-keys: the work inside user/ that
 // paperboatd needs, run as the login user, because paperboatd as root never opens a path inside user/.
 func userDirCommand() *cobra.Command {
 	return &cobra.Command{

@@ -1089,7 +1089,7 @@ func (s *Server) Busy(ctx context.Context) LocalBusy {
 	if ssh > 0 {
 		return LocalBusy{Busy: true, Reason: BusySSHStream}
 	}
-	// An open access forward (pb tunnel, private access) ends with the host child too (win-diff-3 F1a).
+	// An open access forward (pb tunnel, private access) ends with the host child too.
 	if liveconnections.Current().Forwards > 0 {
 		return LocalBusy{Busy: true, Reason: BusyForward}
 	}
@@ -1377,7 +1377,7 @@ func recordPeerStreamStep(ctx context.Context, step string, value PeerStreamRequ
 }
 
 // peerReconnectRequired reports a peer connection that closed or was lost (the target restarted or updated). The caller
-// answers peer_transport_unavailable and the CLI reconnects, so it is not reported as a fault (GlitchTip GO-6M).
+// answers peer_transport_unavailable and the CLI reconnects, so it is not reported as a fault.
 func peerReconnectRequired(err error) bool {
 	var reconnect interface{ ReconnectRequired() bool }
 	return errors.As(err, &reconnect) && reconnect.ReconnectRequired()

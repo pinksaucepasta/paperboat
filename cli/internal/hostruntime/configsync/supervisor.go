@@ -27,7 +27,7 @@ type SupervisorConfig struct {
 	// never has an assignment holds no extra wait until the server first says so.
 	StartWake func(context.Context) error
 	// WakeHealthy reports whether Wake is being fed (the machine-events wait succeeds). While it is not, a parked wait
-	// lasts Retry, as before: a failing wait loop never makes a machine slower to see its assignment. Nil: healthy
+	// lasts Retry: a failing wait loop never makes a machine slower to see its assignment. Nil: healthy
 	// when Wake is set.
 	WakeHealthy func() bool
 	// ParkedRetry is the first fallback wait while parked (no assignment, or a repository the server says is gone);

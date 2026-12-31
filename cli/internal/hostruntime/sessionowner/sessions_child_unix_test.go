@@ -13,7 +13,7 @@ import (
 )
 
 // Catalog.ReadAll fails past MaxCatalogEntries and every owner connection with it, so a publish that would reach the
-// ceiling is refused (the old Catalog.Publish did): owners publish until MaxCatalogEntries-1 others exist, the next is
+// ceiling is refused: owners publish until MaxCatalogEntries-1 others exist, the next is
 // refused and leaves no descriptor.
 func TestPublishSessionsRefusesBeyondMaximum(t *testing.T) {
 	t.Cleanup(statedir.SetBaseForTest(t.TempDir(), shorttemp.Dir(t))) // the socket path stays under 100 bytes

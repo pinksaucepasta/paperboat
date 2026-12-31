@@ -23,7 +23,7 @@ import (
 	"github.com/pinksaucepasta/paperboat/shared/udpflow"
 )
 
-// Grant resource kinds a Target opens (CONTRACT §4).
+// Grant resource kinds a Target opens4)§4).
 const (
 	KindLANService = "machine_lan_service"
 	KindExit       = "machine_exit"
@@ -116,7 +116,7 @@ type Service struct {
 func HostID(serviceID, address string) string { return serviceID + "/" + address }
 
 // Target is what one stream asks the publishing machine to dial: the grant kind, the machine, the service (LAN
-// services only) and the host:port it dials after its own checks (CONTRACT §4).
+// services only) and the host:port it dials after its own checks4)§4).
 type Target struct {
 	Kind      string
 	MachineID string

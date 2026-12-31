@@ -152,7 +152,7 @@ func CancelDeviceLogin(ctx context.Context, baseURL, deviceCode string, hc *http
 }
 
 // StartAPITokenSession exchanges an API token for a CLI session of its creator that carries the
-// token (PLAN F18-06): the token is the request's bearer and is not stored by the caller.
+// token: the token is the request's bearer and is not stored by the caller.
 func StartAPITokenSession(ctx context.Context, baseURL, apiToken, label, deviceType, osName, machineID string, hc *http.Client) (clientapi.TokenSet, error) {
 	return (&clientapi.Client{BaseURL: baseURL, Options: publicCallOptions(hc)}).StartAPITokenSession(ctx, apiToken, label, deviceType, osName, machineID)
 }
@@ -167,7 +167,7 @@ func PairingOwner(ctx context.Context, baseURL, token string, enrolled bool, hc 
 	return out.Signed, err
 }
 
-// StartRecipeSession exchanges a recipe token for a CLI session limited to the recipe's machine (F26).
+// StartRecipeSession exchanges a recipe token for a CLI session limited to the recipe's machine.
 func StartRecipeSession(ctx context.Context, baseURL string, token recipe.Token, label, deviceType, osName string, hc *http.Client) (clientapi.RecipeSession, error) {
 	return (&clientapi.Client{BaseURL: baseURL, Options: publicCallOptions(hc)}).StartRecipeSession(ctx, token, label, deviceType, osName)
 }

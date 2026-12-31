@@ -48,8 +48,8 @@ func TestPairingWaitsForTheDaemonsFirstRefresh(t *testing.T) {
 	}
 }
 
-// C020 (round 9, Linux test machine): `pb setup` returned while its daemon was still starting, so `pb doctor` right
-// after it said degraded. Pairing waits, bounded, for a bound daemon to leave "starting", and says so
+// `pb setup` must not return while its daemon is still starting, or `pb doctor` right
+// after it says degraded. Pairing waits, bounded, for a bound daemon to leave "starting", and says so
 // when it has not instead of claiming the runtime is ready.
 func TestPairingWaitsForAStartingDaemonToSettle(t *testing.T) {
 	probeAfter := func(states ...string) func(context.Context) (localdaemon.UpdateProbe, error) {
@@ -92,7 +92,7 @@ func TestPairingOnADegradedDaemonNamesTheFailingStep(t *testing.T) {
 	}
 }
 
-// GO-6H: a pair bound to a daemon degraded for any reason still says so instead of claiming it is ready.
+// A pair bound to a daemon degraded for any reason still says so instead of claiming it is ready.
 func TestPairingOnAMachineListDegradedDaemonSaysDegraded(t *testing.T) {
 	title := "Paperboat could not read your machine list on this computer"
 	probe := func(context.Context) (localdaemon.UpdateProbe, error) {
