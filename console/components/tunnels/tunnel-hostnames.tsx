@@ -184,9 +184,13 @@ export function TunnelHostnames({ tunnel }: { tunnel: Tunnel }) {
       {/* A hostname of one's own is a row only once both are here. */}
       {routes.isPending || domains.isPending ? (
         Array.from({ length: Math.max(1, last) }, (_, index) => (
-          <div key={index} className="flex h-12.25 items-center border-b border-divider">
-            <TextSkeleton className="w-48" />
-          </div>
+          <RouteLine
+            key={index}
+            address={<TextSkeleton line="" className="w-48" />}
+            off={false}
+            service={<TextSkeleton line="" className="w-32" />}
+            actions={null}
+          />
         ))
       ) : routes.isError ? (
         <p className="border-b border-divider py-3 text-sm text-muted-foreground">
@@ -325,7 +329,7 @@ export function RouteLine({
   badge?: ReactNode
   /** What only the service says, for a phone, which has no room for that. */
   phoneBadge?: string
-  service: string
+  service: ReactNode
   actions: ReactNode
   children?: ReactNode
 }) {

@@ -11,6 +11,11 @@ import { useLastCount } from "@/lib/last-count"
 export function NeedsFeature({ name, children }: { name: string; children: React.ReactNode }) {
   const features = useFeatures()
   const has = useLastCount(`feature:${name}`, features && Number(features.includes(name)))
-  if (features ? !features.includes(name) : has === 0) return <NotOnThisServer href="/" home="Machines" />
+  if (features ? !features.includes(name) : has === 0)
+    return (
+      <main className="flex flex-1 flex-col">
+        <NotOnThisServer href="/" home="Machines" />
+      </main>
+    )
   return children
 }

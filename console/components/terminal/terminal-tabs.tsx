@@ -1,10 +1,11 @@
 "use client"
 
-import { WarningCircleIcon } from "@phosphor-icons/react"
+import { ListIcon, WarningCircleIcon } from "@phosphor-icons/react"
 import Link from "next/link"
 import { useState } from "react"
 import { createPortal } from "react-dom"
 import { meQuery, useApiQuery, useMachine } from "@/lib/api"
+import { useLastCount } from "@/lib/last-count"
 import { paneIds } from "@/lib/terminal/panes"
 import { useHydrated } from "@/lib/use-hydrated"
 import { cn } from "@/lib/utils"
@@ -25,6 +26,7 @@ import {
 } from "@/components/terminal/terminal-page"
 import { chipId, panelId, useTerminals } from "@/components/terminal/use-terminals"
 import { Button } from "@/components/button"
+import { TextSkeleton } from "@/components/skeletons"
 import { Skeleton } from "@/components/ui/skeleton"
 
 /** Height of the tab strip. */
@@ -47,24 +49,45 @@ export function TerminalTabs(props: Props) {
   const hydrated = useHydrated()
   const me = useApiQuery(meQuery)
   const workspace = useWorkspaceId()
-  if (!hydrated || me.isPending) {
-    return (
-      <Frame>
-        <TopBar>
-          <Skeleton className="h-4 w-32" />
-        </TopBar>
-        <div className="flex-1 bg-muted/40" />
-      </Frame>
-    )
-  }
+  if (!hydrated || me.isPending) return <TerminalLoading />
   return <Terminals {...props} layout={me.data && layoutKey(me.data.id, workspace)} />
 }
+
+/** The page before it knows which terminals are open: its bar and strip, with as many tabs as there were the last time. */
+export function TerminalLoading() {
+  const tabs = useLastCount(tabsKey, undefined) ?? 1
+  return (
+    <div className="flex h-svh flex-col bg-background">
+      <TopBar actions={<Skeleton className="h-8 w-14 shrink-0" />}>
+        <span>
+          <ListIcon aria-hidden className="size-4 sm:hidden" />
+          <span className="max-sm:sr-only">Terminals</span>
+        </span>
+        <TextSkeleton className="w-14" />
+        <TextSkeleton className="w-18" />
+      </TopBar>
+      <div
+        className="flex shrink-0 items-center gap-1 overflow-hidden border-b border-divider px-2"
+        style={{ height: stripHeight }}
+      >
+        {Array.from({ length: tabs }, (_, tab) => (
+          <span key={tab} className="flex h-7 w-44 shrink-0 items-center px-2.5 sm:w-56">
+            <TextSkeleton className="w-18" />
+          </span>
+        ))}
+      </div>
+    </div>
+  )
+}
+
+const tabsKey = "terminal-tabs:{workspace}"
 
 function Terminals({ id, start, layout }: Props & { layout?: string }) {
   const terminals = useTerminals(id, start, layout)
   const { open, tab: current, info, here, blocked, target, narrow } = terminals
   const [header, setHeader] = useState<HTMLElement | null>(null)
   const drag = useTerminalDrag(terminals.showTab, terminals.dropOnStrip)
+  useLastCount(tabsKey, narrow ? open.panes.length : open.tabs.length)
 
   if (!current) {
     return (

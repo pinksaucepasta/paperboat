@@ -4,6 +4,7 @@ import { ShieldCheckIcon } from "@phosphor-icons/react"
 import { useQueryClient } from "@tanstack/react-query"
 import { useLayoutEffect } from "react"
 import { useCount } from "@/lib/last-count"
+import { useWorkspaceId } from "@/lib/workspace"
 import { meQuery, useApiQuery, useWorkspace, workspacesQuery } from "@/lib/api"
 import { teamRepositoriesQuery } from "@/lib/config-sync"
 import { withAllowRule } from "@/lib/policy-rule"
@@ -53,13 +54,16 @@ export type AccessTab = (typeof tabs | typeof memberTabs)[number]["id"]
  */
 export function AccessPage() {
   const workspace = useWorkspace()
+  // The cookie's workspace: known in the browser before the session is (the prerendered shell).
+  const workspaceId = useWorkspaceId()
   const queryClient = useQueryClient()
   const policy = useApiQuery(policyQuery(workspace?.id ?? ""))
   const [wanted, setTab] = useUrlFilter("tab", "file")
   const hidden = useCount("hidden", policy.data || policy.error ? Number(policyHidden(policy.error)) : undefined) === 1
   const every: readonly { id: AccessTab; title: string }[] = hidden ? memberTabs : tabs
   // One's own agents are under Settings; here are the ones of a team's members.
-  const shown = workspace?.kind === "team" ? every : every.filter((entry) => entry.id !== "agents")
+  const team = workspace ? workspace.kind === "team" : workspaceId !== "personal"
+  const shown = team ? every : every.filter((entry) => entry.id !== "agents")
   const tab: AccessTab = (shown.find((entry) => entry.id === wanted) ?? shown[0]).id
   // "Allow others" and "Assign machines" open this page with their rule written, unsaved, until it is saved or
   // discarded.
@@ -108,10 +112,10 @@ export function AccessPage() {
       <div {...tabPanelProps(tab)}>
         {tab === "tokens" ? (
           <ApiTokens />
-        ) : workspace && tab === "agents" ? (
-          <TeamAgents team={workspace.id} />
-        ) : workspace && tab === "mine" ? (
-          <MyAccess workspace={workspace.id} />
+        ) : tab === "agents" ? (
+          <TeamAgents team={workspace?.id ?? workspaceId} />
+        ) : tab === "mine" ? (
+          <MyAccess workspace={workspace?.id ?? workspaceId} />
         ) : policy.isError ? (
           <PolicyUnavailable error={policy.error} />
         ) : !workspace || !data || text === undefined ? (

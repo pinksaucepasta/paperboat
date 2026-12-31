@@ -275,7 +275,7 @@ function Inspector({
   useCount("address", routeFilter ? address.length : 0)
   // Connected, but the machine has not said yet what there is.
   const reading = feed.capture === "unknown" && !feed.refusal
-  useCount("requests", channel.phase === "ready" && !reading ? Math.min(records.length, 20) : undefined)
+  useCount("requests", channel.phase === "ready" && !reading ? Math.min(records.length, 50) : undefined)
   // Only a filter by time has to look at every request again as time passes.
   const clock = /(^|\s)(after|before):/i.test(text) ? now : 0
   const shown = useMemo(() => {

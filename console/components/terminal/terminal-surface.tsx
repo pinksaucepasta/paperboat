@@ -102,6 +102,8 @@ export function TerminalSurface({
             aria-live="polite"
           >
             <div
+              // Another message is another pill: one that grows would push its words aside.
+              key={`${phase} ${Boolean(error)}`}
               className="flex items-center gap-2 rounded-2xl border px-3 py-1.5 text-xs shadow-sm backdrop-blur"
               style={overlay}
             >

@@ -18,7 +18,7 @@ import { toast } from "sonner"
 import { meQuery, useApiQuery, useMachine, useWorkspace, type Machine, type Workspace } from "@/lib/api"
 import { copyWithToast } from "@/lib/clipboard"
 import { cursorPageSize } from "@/lib/cursor-pages"
-import { useLastCount } from "@/lib/last-count"
+import { useCount, useLastCount } from "@/lib/last-count"
 import { useShownService } from "@/lib/machine-domains"
 import { connectLines, portsText } from "@/lib/service-commands"
 import {
@@ -100,7 +100,25 @@ export function ServicesView({ machine }: { machine?: Machine }) {
       ? offered.filter((each) => `exit node ${each.alias}`.includes(q.toLowerCase()))
       : []
   const count = items && items.length + shownExits.length
-  const lastRows = useLastCount(`services:${ws}:${machine?.id ?? ""}`, q || type ? undefined : count)
+  const counted = "services:{workspace}:{machine}"
+  useLastCount(counted, q || type ? undefined : count)
+  // Which of the first rows have a second line, a bit each: an exit node has none, and a machine's own port also has its address.
+  const loading = useMachineLoading()
+  const twoLines = (has: (service: Service) => unknown) =>
+    items?.slice(0, 30).reduce((sum, service, row) => sum + (has(service) ? 1 << row : 0), 0)
+  const every30 = 2 ** 30 - 1
+  const named = useCount("service-lines", q || type ? undefined : twoLines(() => true), every30)
+  const addressed = useCount(
+    "service-addresses",
+    q || type || loading ? undefined : twoLines((service) => addressOf(service, machine)),
+    every30,
+  )
+  const twoLine = (row: number, lines: number, className: string) => (
+    <>
+      <TextSkeleton line="h-5" className={className} />
+      {(row > 29 || (lines & (1 << row)) !== 0) && <TextSkeleton line="text-xs" className="w-28" />}
+    </>
+  )
   const found = list.data?.items.find((service) => service.id === openId)
   const settled = q === search.trim() && list.isSuccess && !list.isPlaceholderData && !list.isFetching
   if (fresh && shouldDropFreshService({ freshId: fresh.id, openId, foundInList: Boolean(found), settled }))
@@ -154,8 +172,8 @@ export function ServicesView({ machine }: { machine?: Machine }) {
         )
       }
       empty={empty ? undefined : "No services match"}
-      placeholders={lastRows || 5}
-      countKey={machine ? undefined : "services:{workspace}:"}
+      placeholders={5}
+      countKey={counted}
       columns={[
         {
           header: "Service",
@@ -166,8 +184,7 @@ export function ServicesView({ machine }: { machine?: Machine }) {
             </InfoTip>
           ),
           className: "sm:w-[34%] xl:w-[28%]",
-          bar: "w-24",
-          second: "w-28",
+          loading: (row) => twoLine(row, named, "w-24"),
           cell: (row) => (
             <div className="flex min-w-0 flex-col items-start">
               <span className="flex h-[1lh] max-w-full items-center gap-2">
@@ -198,7 +215,7 @@ export function ServicesView({ machine }: { machine?: Machine }) {
           className: "w-[52%] sm:w-[32%] xl:w-[33%]",
           cellClassName: "text-foreground",
           // The address over the name; in the whole workspace's list most services have only the name.
-          ...(machine ? { bar: "w-28", second: "w-40" } : { bar: "w-44" }),
+          ...(machine ? { loading: (row: number) => twoLine(row, addressed, "w-28") } : { bar: "w-44" }),
           cell: (row) =>
             row.exit ? (
               <div className="flex min-w-0 font-mono text-code">
@@ -360,12 +377,16 @@ function what(service: Service, through: boolean): string {
   return through && service.machine_alias ? `${it} via ${service.machine_alias}` : it
 }
 
+/** A machine's own port is reached at the machine's address, which only the machine's page has. */
+const addressOf = (service: Service, machine?: Machine) =>
+  service.kind === "subnet"
+    ? undefined
+    : (service.address ??
+      (machine?.assigned_ip && service.kind === "port" ? `${machine.assigned_ip}:${service.port}` : undefined))
+
 function ServiceAddress({ service: listed, machine }: { service: Service; machine?: Machine }) {
   const service = useShownService(listed)
-  // A machine's own port is reached at the machine's address, which only the machine's page has.
-  const address =
-    service.address ??
-    (machine?.assigned_ip && service.kind === "port" ? `${machine.assigned_ip}:${service.port}` : undefined)
+  const address = addressOf(service, machine)
   // The list can come before the machine itself.
   const waits = useMachineLoading() && service.kind === "port"
   return (

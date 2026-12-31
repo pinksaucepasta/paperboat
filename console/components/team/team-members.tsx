@@ -67,7 +67,7 @@ import { Badge } from "@/components/ui/badge"
 import { LoadError } from "@/components/load-error"
 import { Button } from "@/components/button"
 import { TitleInPlace } from "@/components/in-place"
-import { KeptWidth } from "@/components/kept"
+import { KeptPart, KeptWidth } from "@/components/kept"
 import { TextSkeleton } from "@/components/skeletons"
 import {
   DropdownMenu,
@@ -242,7 +242,9 @@ export function TeamManage({ workspace }: { workspace: Workspace }) {
         <TeamStorage team={team.data.team_id} admin={admin} canManageBilling={canManageBilling} />
       ) : (
         <>
-          <MachineRequests team={team.data} admin={admin} me={me.data} />
+          <KeptPart name="machines-waiting">
+            <MachineRequests team={team.data} admin={admin} me={me.data} />
+          </KeptPart>
 
           <section className="flex flex-col gap-6">
             <PageTabs
@@ -365,7 +367,10 @@ export function TeamSkeleton({ id, workspace, tab }: { id: string; workspace?: W
             {workspace ? <PageTitle>{workspace.name}</PageTitle> : <TextSkeleton line="text-2xl" className="w-32" />}
           </div>
           <div className="flex items-center gap-x-1.5 text-xs whitespace-nowrap text-muted-foreground">
-            <span>{roleLabels[role]} ·</span> <KeptWidth name="people" className="h-2.5 w-16" />
+            <span className="flex items-center">
+              <span className="whitespace-pre">{roleLabels[role]} · </span>
+              <KeptWidth name="people" className="h-2.5 w-16" />
+            </span>
             {seated && <KeptWidth name="seats" className="h-2.5 max-sm:hidden" />}
             <TeamIdLine id={id} />
           </div>
@@ -382,20 +387,23 @@ export function TeamSkeleton({ id, workspace, tab }: { id: string; workspace?: W
       </header>
       <TeamTabs team={id} role={role} tab={tab} />
       {tab === "members" ? (
-        <section className="flex flex-col gap-6">
-          <PageTabs
-            label="People"
-            value="members"
-            tabs={[
-              { id: "members", title: "Members", count: undefined },
-              ...(admin ? [{ id: "invitations", title: "Invitations", count: undefined }] : []),
-            ]}
-          />
-          <div className="flex flex-col gap-3">
-            <ListToolbar search={{ value: "", onChange: () => {}, placeholder: "Search by name or email" }} />
-            <Table items={undefined} columns={memberColumns} rowKey={memberKey} menu={memberMenu} placeholders={4} />
-          </div>
-        </section>
+        <>
+          <KeptPart name="machines-waiting" />
+          <section className="flex flex-col gap-6">
+            <PageTabs
+              label="People"
+              value="members"
+              tabs={[
+                { id: "members", title: "Members", count: undefined },
+                ...(admin ? [{ id: "invitations", title: "Invitations", count: undefined }] : []),
+              ]}
+            />
+            <div className="flex flex-col gap-3">
+              <ListToolbar search={{ value: "", onChange: () => {}, placeholder: "Search by name or email" }} />
+              <Table items={undefined} columns={memberColumns} rowKey={memberKey} menu={memberMenu} placeholders={4} />
+            </div>
+          </section>
+        </>
       ) : tab === "storage" ? (
         <TeamStorage team={id} admin={admin} canManageBilling={admin} />
       ) : (

@@ -223,7 +223,8 @@ const say = (item) => `"${item.text || item.label || item.tag}" ${item.w}x${item
 /** What can be found again in another frame: a text or control that is there once. */
 const once = (items) => {
   const groups = Map.groupBy(
-    items.filter((item) => item.text || item.label),
+    // The words of a placeholder (SentenceSkeleton) are not the page's.
+    items.filter((item) => !item.skeleton && (item.text || item.label)),
     (item) => `${item.control ? item.tag : ""}:${(item.label || item.text).replace(/\d+/g, "#")}`,
   );
   return new Map([...groups].filter(([, same]) => same.length === 1).map(([key, [item]]) => [key, item]));

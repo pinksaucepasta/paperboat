@@ -162,16 +162,16 @@ export function TerminalList({ machine: tabMachine }: { machine?: Machine }) {
   const some = (has: (row: (typeof shown)[number]) => boolean) =>
     query.data && (shown.some(has) ? 1 : asking ? undefined : 0)
   // Which of the first rows have a second line, a bit each.
-  const lines = useCount(
-    `${view}-lines`,
-    query.data && !asking
-      ? (groups[0]?.rows ?? [])
-          .slice(0, 30)
-          .reduce((sum, { session }, row) => sum + (secondLine(session, told[session.id]) ? 1 << row : 0), 0)
-      : undefined,
-    2 ** 30 - 1,
-  )
-  const hasLine = (row: number) => row >= 0 && row < 30 && (lines & (1 << row)) !== 0
+  const lastLines = useLastCount(`{path}:${view}-lines`, undefined) ?? 2 ** 30 - 1
+  const lines =
+    query.data &&
+    (groups[0]?.rows ?? []).slice(0, 30).reduce((sum, { session }, row) => {
+      const details = told[session.id]
+      const has = isAsking(session, details) ? lastLines & (1 << row) : secondLine(session, details)
+      return sum + (has ? 1 << row : 0)
+    }, 0)
+  useLastCount(`{path}:${view}-lines`, lines)
+  const hasLine = (row: number) => row >= 0 && row < 30 && ((lines ?? lastLines) & (1 << row)) !== 0
   const answered = useCount(
     `${view}-answered`,
     some(({ session }) => Boolean(told[session.id]?.folder)),

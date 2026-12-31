@@ -110,7 +110,7 @@ export function ActivityLog({
           {
             header: "Event",
             cellClassName: "text-foreground",
-            bar: "w-48",
+            bar: "w-72",
             // One sentence: "Deleted the tunnel web". What it is about gives way first, then the rest is cut.
             cell: (event) => {
               const { phrase, object } = eventParts(event)
