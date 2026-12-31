@@ -60,8 +60,8 @@ const place = ({ index, letter, size }) => {
   range.selectNodeContents(node)
   const box = ({ left, top, right, bottom }) => ({ left, top, right, bottom })
   const rect = range.getClientRects()[0]
-  // The page redraws as it polls: a name it replaced has no place any more.
-  if (!rect) return null
+  // The page redraws as it polls: a name or a dot it replaced has no place any more.
+  if (!rect || !dot.isConnected) return null
   const at = box(dot.getBoundingClientRect())
   return { dot: at, text: box(rect), gap: at.left >= rect.right ? at.left - rect.right : rect.left - at.right }
 }
@@ -85,6 +85,9 @@ const inkMiddle = async (png) => {
   return weight ? sum / weight : NaN
 }
 
+/** The machines have said what runs in their terminals: until then a row has the terminal's own name and another dot. */
+const saysNeedsYou = (page) => page.getByText("Needs you").filter({ visible: true }).first().waitFor()
+
 const places = [
   ["machines", "/"],
   ["machine", "/machines/m1"],
@@ -99,10 +102,13 @@ const places = [
   [
     "terminals",
     "/terminals",
-    async (page) => page.getByRole("button", { name: "New terminal" }).filter({ visible: true }).first().click(),
+    async (page) => {
+      await saysNeedsYou(page)
+      await page.getByRole("button", { name: "New terminal" }).filter({ visible: true }).first().click()
+    },
   ],
   // What a terminal's program says about its work: every state, a name that is cut, and a machine that is away.
-  ["terminal-states", "/terminals", undefined, undefined, 9],
+  ["terminal-states", "/terminals", saysNeedsYou, undefined, 9],
   [
     "terminal-tabs",
     "/terminals/term_5",
@@ -157,6 +163,8 @@ async function run(scale) {
     await page.goto(origin + path)
     await page.waitForLoadState("networkidle").catch(() => {})
     await open?.(page)
+    // The ink of a row's second line, right below its name, is not the name's.
+    await page.addStyleTag({ content: "td :has(> * > .dot-capital-letters) + * { visibility: hidden }" })
     await page.waitForTimeout(700)
     const dots = await page.evaluate(findDots)
     const seen = new Set()
