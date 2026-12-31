@@ -1042,7 +1042,7 @@ func friendlyAPIError(err error) string {
 	switch apiErr.Code {
 	case "team_subscription_required":
 		return "An active team subscription is required. " + teamSubscriptionRecovery + " No resource was created."
-	case "team_suspended", api.TeamSSORequiredCode, serverfeature.MissingCode:
+	case "team_suspended", api.TeamSSORequiredCode, api.ConfirmEmailFirstCode, serverfeature.MissingCode:
 		return apiErr.Error()
 	case "machine_limit_reached", "tunnel_limit_reached", "browser_terminal_limit_reached", "raw_tunnels_limit_reached", "tunnel_names_limit_reached", "account_deletion_console_only", "transfer_too_large", maintenance.Code, "team_limit",
 		"invalid_recipe", "invalid_recipe_reach", "unknown_vault", "unknown_repository", "vault_key_missing", "recipe_name_taken", "recipe_token_taken",

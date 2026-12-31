@@ -10,10 +10,12 @@ import (
 	"github.com/pinksaucepasta/paperboat/shared/serverfeature"
 	"github.com/pinksaucepasta/paperboat/shared/tunnelv1"
 	"net/http"
+	"net/mail"
 	"net/url"
 	"strconv"
 	"strings"
 	"time"
+	"unicode"
 )
 
 // ResponseDecodeError preserves the protocol cause without displaying response
@@ -110,6 +112,16 @@ func apiErrorMessageFor(code string, status int, details map[string]any) string 
 		if team, _ := details["team_id"].(string); team != "personal" && clientapi.ValidWorkspaceSelector(team) {
 			return "Your company sign-in for " + team + " has run out. Run `pb switch " + team + "` to sign in again."
 		}
+	case ConfirmEmailFirstCode:
+		address, _ := details["email"].(string)
+		if parsed, err := mail.ParseAddress(address); err != nil || parsed.Address != address || strings.ContainsFunc(address, unicode.IsControl) {
+			break
+		}
+		message := "Confirm your email first: sign in once with " + address + "."
+		if link := consoleURL(details); link != "" {
+			return message + " Then try again. Sign in here: " + link
+		}
+		return message + " Do it in the Paperboat console, then try again."
 	case "transfer_too_large":
 		total, _ := details["total_bytes"].(float64)
 		limit, _ := details["max_bytes"].(float64)
@@ -137,12 +149,11 @@ const (
 	BrowserPublicNeedsPro = "On the free plan, a link is open only to you and the people you add. Upgrade to Pro to open it to anyone. Or run it on your own edge: self-hosted edges have no plan limits (`pb edge --help`)."
 )
 
-// PlanLimitRefusal is the plan-limit refusal (machine_limit_reached, tunnel_limit_reached,
-// browser_terminal_limit_reached) as an APIError with its authored message, for clients outside this
+// AuthoredRefusal is a refusal that has a sentence of its own for the person (a plan limit, ConfirmEmailFirstCode) as an APIError with its authored message, for clients outside this
 // package that decode the server's error envelope themselves (machine bootstrap). Other codes: nil.
-func PlanLimitRefusal(status int, code string, details map[string]any) *APIError {
+func AuthoredRefusal(status int, code string, details map[string]any) *APIError {
 	switch code {
-	case "machine_limit_reached", "tunnel_limit_reached", "browser_terminal_limit_reached", "raw_tunnels_limit_reached", "tunnel_names_limit_reached":
+	case "machine_limit_reached", "tunnel_limit_reached", "browser_terminal_limit_reached", "raw_tunnels_limit_reached", "tunnel_names_limit_reached", ConfirmEmailFirstCode:
 		return &APIError{Status: status, Code: code, Message: apiErrorMessageFor(code, status, details), Details: details}
 	}
 	return nil
@@ -231,6 +242,10 @@ var teamLimitNouns = map[string]string{
 
 // TeamSSORequiredCode is the server's refusal while only the team's company sign-in is missing.
 const TeamSSORequiredCode = "team_sso_required"
+
+// ConfirmEmailFirstCode refuses a computer to an account that a company's sign-in made and whose person has not signed in
+// themselves yet.
+const ConfirmEmailFirstCode = "confirm_email_first"
 
 // TeamApprovalRequiredCode is its refusal of an API token whose person has not approved it for the team.
 const TeamApprovalRequiredCode = "team_approval_required"
@@ -323,6 +338,7 @@ var publicAPIMessages = map[string]string{
 	"outside_token_scope":             "This API token's scope does not cover this. Use a token whose scope includes it, or sign in with `pb login`.",
 	"viewer_policy_needs_person":      "Only a signed-in person can see or change the people who can open a tunnel. Sign in as yourself with `pb login`, or do it on the tunnel's page in the console.",
 	"team_sso_required":               "Your company sign-in for a team has run out. Run `pb switch` to see which one and sign in again.",
+	ConfirmEmailFirstCode:             "Confirm your email first: sign in once with your email address. Do it in the Paperboat console, then try again.",
 	TeamApprovalRequiredCode:          "This team requires its company sign-in, and this API token was made before that. The person it belongs to approves it once in the console, under API tokens.",
 	"directory_managed":               "This member is managed by your company directory. Change their membership or role in your identity provider.",
 	"already_member":                  "Invite step: this person is already a member of the team, so no invitation was sent. Nothing to do; `pb team get <team>` lists the members.",

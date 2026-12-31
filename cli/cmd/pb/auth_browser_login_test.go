@@ -721,6 +721,9 @@ type loginDeviceFixture struct {
 	// workspace_forbidden.
 	enrollWorkspaces []string
 	forbidTeam       bool
+	unconfirmed      bool // the login's poll answers 403 confirm_email_first; polls counts them
+	polls            int
+	canceled         bool
 }
 
 func loginDeviceServer(t *testing.T, f *loginDeviceFixture) *httptest.Server {
@@ -734,6 +737,11 @@ func loginDeviceServer(t *testing.T, f *loginDeviceFixture) *httptest.Server {
 			_ = json.NewDecoder(r.Body).Decode(&f.authorize)
 			writeAPIData(t, w, map[string]any{"device_code": code, "user_code": "ABCD-EFGH", "verification_uri": srv.URL + "/cli/authorize", "verification_uri_complete": srv.URL + "/cli/authorize?code=ABCD-EFGH", "expires_in": 600, "interval": 1})
 		case "/v1/auth/device/token", "/v1/auth/api-token-sessions": // an API-token sign-in issues the same session
+			if f.polls++; f.unconfirmed {
+				w.WriteHeader(403)
+				_ = json.NewEncoder(w).Encode(map[string]any{"error": map[string]any{"code": "confirm_email_first", "message": "SERVER_TEXT", "details": map[string]any{"email": "ada@example.test"}}})
+				return
+			}
 			token := map[string]any{"access_token": "test-access", "refresh_token": "test-refresh", "token_type": "Bearer", "expires_in": 3600, "cli_client_session_id": firstNonEmpty(f.session, "cls_browser")}
 			if f.enrollment != nil {
 				token["enrollment"] = f.enrollment
@@ -746,6 +754,7 @@ func loginDeviceServer(t *testing.T, f *loginDeviceFixture) *httptest.Server {
 			}
 			writeAPIData(t, w, map[string]string{"id": "usr_browser", "email": "browser@example.test", "status": "active"})
 		case "/v1/auth/device/cancel": // a refused approval cancels its device grant
+			f.canceled = true
 			w.WriteHeader(204)
 		case "/v1/e2ee/bootstrap":
 			user := "usr_browser"
@@ -954,6 +963,25 @@ func TestBrowserLoginSignsInEnrolledDeviceOnly(t *testing.T) {
 	again, err := runBrowserLogin(t, ctx, path, "login", "--no-browser")
 	if err != nil || !strings.Contains(again, "Already signed in as browser@example.test on Personal.") || strings.Contains(again, "pb login --fresh") {
 		t.Fatalf("login on an added, signed-in machine: %v %s", err, again)
+	}
+}
+
+// An account whose person has not confirmed their email adds no computer: the wait ends at once and says how.
+func TestLoginBeforeTheEmailIsConfirmedStopsAndSaysHow(t *testing.T) {
+	const want = "Confirm your email first: sign in once with ada@example.test. Do it in the Paperboat console, then try again."
+	f := &loginDeviceFixture{unconfirmed: true}
+	srv := loginDeviceServer(t, f)
+	ctx := loginDeviceContext(t, srv, func(d *authDependencies) {
+		d.localMachineID = func(*config.Config) (string, error) { return "", nil }
+	})
+	path, _ := browserLoginFixture(t, srv.URL)
+	out, err := runBrowserLogin(t, ctx, path, "login", "--no-browser")
+	if err == nil || userFacingError(err) != want || strings.Contains(out, "confirm_email_first") || f.polls != 1 || !f.canceled {
+		t.Fatalf("login: %v (%d polls, canceled %t)\n%s", err, f.polls, f.canceled, out)
+	}
+	refused := &api.APIError{Status: http.StatusForbidden, Code: api.ConfirmEmailFirstCode, Details: map[string]any{"email": "ada@example.test"}}
+	if failure := classifyCLIJSONError(refused); failure.Code != api.ConfirmEmailFirstCode || failure.Message != want || failure.Recovery != want || failure.StateChanged != false {
+		t.Fatalf("json failure %+v", failure)
 	}
 }
 

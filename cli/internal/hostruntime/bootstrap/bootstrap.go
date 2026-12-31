@@ -486,8 +486,8 @@ func requestOnce(ctx context.Context, client *http.Client, method, target string
 			} `json:"error"`
 		}
 		_ = json.Unmarshal(encoded, &envelope)
-		// A plan limit refuses pairing and enrollment with its own message (limit, way out, Billing).
-		if refused := api.PlanLimitRefusal(response.StatusCode, envelope.Error.Code, envelope.Error.Details); refused != nil {
+		// A plan limit or an email nobody confirmed refuses pairing and enrollment with its own message and way out.
+		if refused := api.AuthoredRefusal(response.StatusCode, envelope.Error.Code, envelope.Error.Details); refused != nil {
 			return joinBootstrapErrors(refused, closeBootstrapResponse(response))
 		}
 		if refused := api.MaintenanceRefusal(response.StatusCode, envelope.Error.Code, envelope.Error.Details); refused != nil {
