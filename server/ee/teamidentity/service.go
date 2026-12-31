@@ -133,8 +133,10 @@ type DirStatus struct {
 	// Google is the reading of a Google Workspace (source google).
 	Google *GoogleStatus `json:"google"`
 	// BaseURL and one of the tokens go into the provider's settings.
-	BaseURL    string      `json:"base_url"`
-	Tokens     []SCIMToken `json:"tokens"`
+	BaseURL string      `json:"base_url"`
+	Tokens  []SCIMToken `json:"tokens"`
+	// OthersMade names who made a token or the Google key in use and is not the owner: they may still have it.
+	OthersMade []string    `json:"others_made"`
 	Users      int         `json:"users"`
 	Groups     []GroupRole `json:"groups"`
 	MappedOnly bool        `json:"mapped_only"`
@@ -225,7 +227,7 @@ func (s *Service) status(ctx context.Context, team string, read func(context.Con
 		if t.sessionSeconds != nil {
 			out.SSO.SessionSeconds = *t.sessionSeconds
 		}
-		out.Directory = DirStatus{MappedOnly: t.mappedOnly, Tokens: []SCIMToken{}, Groups: []GroupRole{}}
+		out.Directory = DirStatus{MappedOnly: t.mappedOnly, Tokens: []SCIMToken{}, OthersMade: []string{}, Groups: []GroupRole{}}
 		if err = readExempt(ctx, tx, team, &out.SSO.Exempt); err != nil {
 			return err
 		}

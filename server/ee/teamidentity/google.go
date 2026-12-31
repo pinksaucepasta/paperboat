@@ -104,8 +104,8 @@ func (s *Service) SaveGoogle(ctx context.Context, account, team, file string) (S
 		} else if err = teams.AuditDirectoryChangeTx(ctx, tx, account, team, "directory.google_key_changed", nil); err != nil {
 			return err
 		}
-		_, err = tx.Exec(ctx, `INSERT INTO team_google_directory(team_id,client_email,key_cipher) VALUES($1,$2,$3)
-		 ON CONFLICT(team_id) DO UPDATE SET client_email=EXCLUDED.client_email,key_cipher=EXCLUDED.key_cipher,saved_at=clock_timestamp(),due_at=now(),read_error=NULL,held=0,confirmed=false`, team, key.Email, sealed)
+		_, err = tx.Exec(ctx, `INSERT INTO team_google_directory(team_id,client_email,key_cipher,saved_by) VALUES($1,$2,$3,$4)
+		 ON CONFLICT(team_id) DO UPDATE SET client_email=EXCLUDED.client_email,key_cipher=EXCLUDED.key_cipher,saved_by=EXCLUDED.saved_by,saved_at=clock_timestamp(),due_at=now(),read_error=NULL,held=0,confirmed=false`, team, key.Email, sealed, account)
 		return err
 	})
 	if err != nil {

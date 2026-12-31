@@ -3369,6 +3369,7 @@ type TeamGoogleDirectory struct {
 	TeamID      string
 	ClientEmail string
 	KeyCipher   []byte
+	SavedBy     string
 	SavedAt     time.Time
 	DueAt       time.Time
 	ReadAt      sql.NullTime
@@ -3616,6 +3617,7 @@ type TeamScimToken struct {
 	ID         string
 	TeamID     string
 	SecretHash []byte
+	CreatedBy  string
 	CreatedAt  time.Time
 	LastUsedAt sql.NullTime
 }

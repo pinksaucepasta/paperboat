@@ -6,6 +6,7 @@ CREATE TABLE paperboat.team_google_directory (
  team_id text PRIMARY KEY REFERENCES paperboat.team_scim(team_id) ON DELETE CASCADE,
  client_email text NOT NULL CHECK (char_length(client_email) <= 320),
  key_cipher bytea NOT NULL,
+ saved_by text NOT NULL,
  saved_at timestamptz NOT NULL DEFAULT clock_timestamp(),
  due_at timestamptz NOT NULL DEFAULT now(),
  -- When the last read that was applied began, and when a mapping changed: until a read began after it, the members of a newly

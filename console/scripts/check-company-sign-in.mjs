@@ -57,6 +57,7 @@ const identity = (sso = {}, over = {}) => ({
     tested: null,
     base_url: "https://api.example.test/scim/v2",
     tokens: [],
+    others_made: [],
     users: 0,
     groups: [],
     mapped_only: false,
@@ -400,6 +401,32 @@ await step(
     await option.waitFor()
     if ((await option.getAttribute("aria-disabled")) !== "true") throw new Error("Admin can be chosen")
     await picture("directory-admin")
+  },
+)
+await step(
+  "the owner hears who else may have the token before a group makes admins",
+  {
+    "GET teams/acme/identity": { ...scim, directory: { ...scim.directory, others_made: ["Ben Ito"] } },
+    "PUT teams/acme/identity/directory": scim,
+  },
+  async ({ page, sent, picture }) => {
+    await visit(page, "/team?team=acme&tab=security")
+    const choose = async (role) => {
+      await page.getByLabel("engineering@example.test").click()
+      await page.getByRole("option", { name: role, exact: true }).click()
+    }
+    const dialog = page.getByRole("alertdialog")
+    await choose("Admin")
+    await dialog.getByText("Ben Ito made the token in use").waitFor()
+    await picture("directory-others-token")
+    await dialog.getByRole("button", { name: "Create a new token" }).click()
+    await page.getByRole("dialog").getByText("Your provider").waitFor()
+    await page.getByRole("dialog").getByRole("button", { name: "Cancel" }).click()
+    same(sent, [])
+    await choose("Admin")
+    await dialog.getByRole("button", { name: "Make admins" }).click()
+    await dialog.waitFor({ state: "detached" })
+    same(sent, [["PUT teams/acme/identity/directory", { group_roles: { g1: "admin" }, mapped_only: false }]])
   },
 )
 await step(

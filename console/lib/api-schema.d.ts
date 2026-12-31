@@ -16496,6 +16496,8 @@ export interface components {
                 enabled: boolean;
                 /** @description The address of the SCIM server for the provider's settings. */
                 base_url: string;
+                /** @description Who made a token or the Google key in use and is not the owner, by name: they may still have it. */
+                others_made: string[];
                 tokens: {
                     id: string;
                     /** Format: date-time */

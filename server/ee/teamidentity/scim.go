@@ -81,7 +81,7 @@ func (s *Service) CreateSCIMToken(ctx context.Context, account, team string) (Ne
 		if tokens >= maxSCIMTokens {
 			return ErrSCIMTokens
 		}
-		if _, err = tx.Exec(ctx, `INSERT INTO team_scim_tokens(id,team_id,secret_hash) VALUES($1,$2,$3)`, "sct_"+uuid.NewString(), team, credentials.Hash(out.Token)); err != nil {
+		if _, err = tx.Exec(ctx, `INSERT INTO team_scim_tokens(id,team_id,secret_hash,created_by) VALUES($1,$2,$3,$4)`, "sct_"+uuid.NewString(), team, credentials.Hash(out.Token), account); err != nil {
 			return err
 		}
 		return teams.AuditDirectoryChangeTx(ctx, tx, account, team, "directory.token_created", nil)
@@ -193,7 +193,16 @@ func (s *Service) readSCIMTx(ctx context.Context, tx *db.Tx, team string, out *D
 	if problem != nil {
 		out.Error = *problem
 	}
-	rows, err := tx.Query(ctx, `SELECT id,created_at,last_used_at FROM team_scim_tokens WHERE team_id=$1 ORDER BY created_at,id`, team)
+	rows, err := tx.Query(ctx, `SELECT coalesce((SELECT coalesce(nullif(u.display_name,''),u.primary_email) FROM users u WHERE u.id=k.maker AND u.status<>'deleted'),'Somebody who left')
+	 FROM (SELECT created_by AS maker FROM team_scim_tokens WHERE team_id=$1 UNION SELECT saved_by FROM team_google_directory WHERE team_id=$1) k
+	 WHERE k.maker<>(SELECT owner_account FROM teams WHERE team_id=$1) ORDER BY 1`, team)
+	if err != nil {
+		return err
+	}
+	if out.OthersMade, err = pgx.CollectRows(rows, pgx.RowTo[string]); err != nil {
+		return err
+	}
+	rows, err = tx.Query(ctx, `SELECT id,created_at,last_used_at FROM team_scim_tokens WHERE team_id=$1 ORDER BY created_at,id`, team)
 	if err != nil {
 		return err
 	}

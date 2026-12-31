@@ -68,7 +68,7 @@ export function TeamDirectory({ team, identity }: Props) {
         ) : (
           directory.enabled && <Scim team={team} identity={identity} />
         )}
-        {directory.source !== "" && <Groups team={team} identity={identity} />}
+        {directory.source !== "" && <Groups team={team} identity={identity} renew={() => setSetup(true)} />}
         {directory.enabled && canManage && <TurnOff team={team} />}
       </Section>
       {(directory.enabled || sso.kind === "oidc") && <DirectoryLog team={team.team_id} />}
@@ -193,9 +193,10 @@ const roles = [
 ]
 
 /** Which group gives which role. The groups of a sign-in can be entered before anybody in them has come. */
-function Groups({ team, identity }: Props) {
+function Groups({ team, identity, renew }: Props & { renew: () => void }) {
   const save = useSaveIdentity(team.team_id)
   const [name, setName] = useState("")
+  const [admins, setAdmins] = useState<DirectoryGroup>()
   const { directory, can_manage: canManage } = identity
   const change = useMutation({
     mutationFn: ({
@@ -214,6 +215,7 @@ function Groups({ team, identity }: Props) {
       : role,
   )
   const scim = directory.enabled
+  const google = directory.source === "google"
   // A company has hundreds of groups; the ones that give a role are listed, the others are picked.
   const mapped = directory.groups.filter((group) => group.role)
   const others = directory.groups.filter((group) => !group.role)
@@ -244,7 +246,11 @@ function Groups({ team, identity }: Props) {
             className="w-28 sm:w-40"
             value={group.role || none}
             disabled={off || (group.role === "admin" && !identity.can_map_admins)}
-            onValueChange={(next) => change.mutate({ groups: { [group.id]: next === none ? "" : next } })}
+            onValueChange={(next) =>
+              next === "admin" && directory.others_made.length
+                ? setAdmins(group)
+                : change.mutate({ groups: { [group.id]: next === none ? "" : next } })
+            }
             options={options}
           />
         </Row>
@@ -281,6 +287,33 @@ function Groups({ team, identity }: Props) {
         </form>
       )}
       <Failed error={change.error} />
+      <ConfirmAction
+        open={Boolean(admins)}
+        onOpenChange={() => setAdmins(undefined)}
+        title={`Make everyone in ${admins?.name ?? "the group"} an admin?`}
+        description={
+          <>
+            {directory.others_made.join(" and ")} made the {google ? "key" : "token"} in use and may still have it.{" "}
+            <Button
+              variant="link"
+              className="h-auto p-0"
+              onClick={() => {
+                setAdmins(undefined)
+                renew()
+              }}
+            >
+              {google ? "Replace the key" : "Create a new token"}
+            </Button>
+          </>
+        }
+        action="Make admins"
+        pending="Saving…"
+        destructive={false}
+        mutation={{
+          mutationFn: () => updateDirectory(team.team_id, { [admins?.id ?? ""]: "admin" }, directory.mapped_only),
+          onSuccess: save,
+        }}
+      />
     </>
   )
 }

@@ -17,6 +17,7 @@ CREATE TABLE paperboat.team_scim_tokens (
  id text PRIMARY KEY,
  team_id text NOT NULL REFERENCES paperboat.team_scim(team_id) ON DELETE CASCADE,
  secret_hash bytea NOT NULL UNIQUE,
+ created_by text NOT NULL,
  created_at timestamptz NOT NULL DEFAULT now(),
  last_used_at timestamptz
 );

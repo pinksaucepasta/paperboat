@@ -17319,6 +17319,13 @@
                 "type": "string",
                 "description": "The address of the SCIM server for the provider's settings."
               },
+              "others_made": {
+                "type": "array",
+                "items": {
+                  "type": "string"
+                },
+                "description": "Who made a token or the Google key in use and is not the owner, by name: they may still have it."
+              },
               "tokens": {
                 "type": "array",
                 "items": {
@@ -17444,6 +17451,7 @@
               "enabled",
               "base_url",
               "tokens",
+              "others_made",
               "users",
               "groups",
               "mapped_only",

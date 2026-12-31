@@ -49,11 +49,27 @@ func TestPostgresOnlyTheOwnerMapsAGroupToAdmin(t *testing.T) {
 		t.Fatalf("boss is %q", f.role(boss))
 	}
 
+	// Who made the token in use is named while they are not the owner.
+	made := func(account string) []string {
+		t.Helper()
+		st, err := f.s.Status(ctx, account, f.team)
+		if err != nil {
+			t.Fatal(err)
+		}
+		return st.Directory.OthersMade
+	}
+	if names := made(f.owner); len(names) != 0 {
+		t.Fatalf("the owner's own token: %v", names)
+	}
+
 	// Another owner: whom the group made an admin stays one, and still follows the group.
 	f.exec(`UPDATE paperboat.teams SET owner_account=$2 WHERE team_id=$1`, f.team, admin)
 	f.want(204, "PATCH", "/Groups/"+group, patch(`{"op":"replace","path":"displayName","value":"IT staff"}`))
 	if f.sync(); f.role(boss) != "admin" {
 		t.Fatalf("boss is %q after the owner changed", f.role(boss))
+	}
+	if names := made(admin); len(names) != 1 || names[0] != "owner@"+f.domain {
+		t.Fatalf("the token of the owner before: %v", names)
 	}
 	refused("the owner of before", as(f.owner, "member"))
 	if _, err = f.s.CreateSCIMToken(ctx, admin, f.team); err != nil {
@@ -94,8 +110,11 @@ func TestPostgresOnlyTheOwnerReplacesAGoogleKeyThatMakesAdmins(t *testing.T) {
 	if _, err := f.s.SaveGoogle(ctx, admin, f.team, key); !errors.Is(err, ErrAdminGroup) {
 		t.Fatalf("an admin's key: %v", err)
 	}
-	if _, err := f.s.SaveGoogle(ctx, f.owner, f.team, key); err != nil {
-		t.Fatal(err)
+	if st, err := f.s.Status(ctx, f.owner, f.team); err != nil || len(st.Directory.OthersMade) != 1 || st.Directory.OthersMade[0] != "admin@"+f.domain {
+		t.Fatalf("who saved the key: %v %v", st.Directory.OthersMade, err)
+	}
+	if st, err := f.s.SaveGoogle(ctx, f.owner, f.team, key); err != nil || len(st.Directory.OthersMade) != 0 {
+		t.Fatalf("the owner's key: %v %v", st.Directory.OthersMade, err)
 	}
 }
 

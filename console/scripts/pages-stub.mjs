@@ -1661,6 +1661,7 @@ function answer(path, url, scenario, wrote, workspace = "personal", teamEmpty = 
           google: null,
           tested: null,
           base_url: "https://api.example.test/scim/v2",
+          others_made: [],
           tokens: [{ id: "sct_1", created_at: ago(40 * 24 * hour), last_used_at: ago(hour) }],
           users: 42,
           groups: [
