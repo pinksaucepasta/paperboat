@@ -131,7 +131,7 @@ func (c *teamSharedMachines) account(ctx context.Context, email, consoleURL, acc
 	wait.Wait()
 	for index, err := range failures {
 		if signInDue(err) { // it ran out since the lookup: this is the first to hear it
-			account.Workspaces[index].NeedsSignIn = true
+			account.Workspaces[index].NeedsSignIn, account.Workspaces[index].Machines = true, map[string]string{}
 			c.signInRanOut(account.Workspaces[index].ID)
 			continue
 		}
@@ -157,11 +157,15 @@ func (c *teamSharedMachines) account(ctx context.Context, email, consoleURL, acc
 	return account, nil
 }
 
-// signInRanOut marks team in the last lookup until the next one.
+// signInRanOut marks team in the last lookup until the next one, and lists none of its machines.
 func (c *teamSharedMachines) signInRanOut(team string) {
 	c.mu.Lock()
 	defer c.mu.Unlock()
 	c.workspaces = withoutSignIn(c.workspaces, team)
+	if _, known := c.last[team]; known {
+		c.last = maps.Clone(c.last) // readers of held have the old one
+		c.last[team] = nil
+	}
 }
 
 // withoutSignIn is workspaces with team's company sign-in due.
