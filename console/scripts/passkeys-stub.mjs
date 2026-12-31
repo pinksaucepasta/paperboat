@@ -113,7 +113,8 @@ export async function servePasskeys(context, server, at, signedIn) {
     if (step === "sign-in") {
       const used = server.passkeys.find(({ id }) => id === body.credential.id)
       const verified = Buffer.from(body.credential.response.authenticatorData, "base64url")[32] & 4
-      if (!answers(server, body.credential) || !used || !verified)
+      if (!used) return refuse(route, 401, "passkey_unknown", "This passkey was not accepted. Use another way to sign in.")
+      if (!answers(server, body.credential) || !verified)
         return refuse(route, 401, "passkey_refused", "This passkey was not accepted. Use another way to sign in.")
       used.last_used_at = new Date().toISOString()
       return route.fulfill(signedIn())
@@ -159,6 +160,7 @@ export async function open({ webauthn = true, credentials = [], cookies = [], se
     window.signalled = []
     PublicKeyCredential.isConditionalMediationAvailable = async () => true
     PublicKeyCredential.signalAllAcceptedCredentials = async (told) => void window.signalled.push(told)
+    PublicKeyCredential.signalUnknownCredential = async (told) => void window.signalled.push(told)
     const get = navigator.credentials.get.bind(navigator.credentials)
     navigator.credentials.get = ({ mediation, signal, publicKey }) => {
       window.asked.push(mediation ?? "prompt")
@@ -342,6 +344,8 @@ export async function checkSignIn({ start, server, name, login, inside, credenti
     server.passkeys = []
     await button(page, "Sign in with a passkey").click()
     pass(`${name}: a removed passkey is refused`, await shown(page.getByText(/This passkey was/)))
+    const forgotten = await page.evaluate(() => window.signalled.map((told) => told.credentialId))
+    pass(`${name}: the password manager hears that it is gone`, forgotten.join() === kept[0].id)
     await picture(page, `${name}-sign-in-refused`)
   })
   server.passkeys = kept

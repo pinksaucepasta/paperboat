@@ -2,14 +2,21 @@ package signin
 
 import (
 	"context"
+	"encoding/base64"
+	"encoding/binary"
+	"encoding/json"
 	"errors"
+	"slices"
 	"strings"
 	"testing"
 	"time"
 
+	"github.com/go-webauthn/webauthn/protocol/webauthncbor"
+
 	"github.com/pinksaucepasta/paperboat/server/internal/audit"
 	"github.com/pinksaucepasta/paperboat/server/internal/credentials"
 	"github.com/pinksaucepasta/paperboat/server/internal/db"
+	"github.com/pinksaucepasta/paperboat/server/internal/oidclogin/oidclogintest"
 	"github.com/pinksaucepasta/paperboat/server/internal/operatorauth"
 	"github.com/pinksaucepasta/paperboat/server/internal/passkeys"
 	"github.com/pinksaucepasta/paperboat/server/internal/passkeys/passkeystest"
@@ -99,9 +106,102 @@ func TestAPasskeyIsAddedWithProofAndSignsInForBothFactors(t *testing.T) {
 	if err = s.RemovePasskey(ctx, id, list.Passkeys[0].ID); err != nil {
 		t.Fatal(err)
 	}
-	if _, err = s.passkeySignIn(t, ctx, key); !errors.Is(err, ErrPasskeyRefused) {
+	if _, err = s.passkeySignIn(t, ctx, key); !errors.Is(err, ErrPasskeyUnknown) || !errors.Is(err, ErrPasskeyRefused) {
 		t.Fatalf("a removed passkey: %v", err)
 	}
+}
+
+// Somebody whose provider an admin switched off, and who has no password, keeps the last passkey.
+func TestTheLastWayToSignInIsNotRemoved(t *testing.T) {
+	s, ctx := testService(t)
+	id, _ := s.admin(t, ctx)
+	s.withPasskey(t, ctx, id)
+	if _, err := s.Store.Pool().Exec(ctx, `INSERT INTO paperboat.sign_in_passkeys(credential_id,user_id,name,credential) VALUES('second-'||$1,$1,'Second','{}')`, id); err != nil {
+		t.Fatal(err)
+	}
+	f := oidclogintest.New(t)
+	p := s.provider(t, ctx, f, false, true)
+	if _, err := s.Store.Pool().Exec(ctx, `UPDATE paperboat.user_credentials SET password_hash=NULL WHERE user_id=$1`, id); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := s.Store.Pool().Exec(ctx, `INSERT INTO paperboat.user_identities(user_id,provider,provider_subject,email) VALUES($1,'oidc:'||$2,$1,'')`, id, p.ID); err != nil {
+		t.Fatal(err)
+	}
+	provider := func(on bool) {
+		if _, err := s.Store.Pool().Exec(ctx, `UPDATE paperboat.sign_in_providers SET enabled=$2 WHERE id=$1`, p.ID, on); err != nil {
+			t.Fatal(err)
+		}
+	}
+	list, err := s.PasskeysOf(ctx, id)
+	if err != nil || len(list.Passkeys) != 2 {
+		t.Fatalf("%+v %v", list, err)
+	}
+	provider(false)
+	if err = s.RemovePasskey(ctx, id, list.Passkeys[0].ID); err != nil {
+		t.Fatalf("one of two: %v", err)
+	}
+	if err = s.RemovePasskey(ctx, id, list.Passkeys[1].ID); !errors.Is(err, ErrLastMethod) {
+		t.Fatalf("the last way in: %v", err)
+	}
+	if err = s.Disconnect(ctx, id, p.ID); !errors.Is(err, ErrLastMethod) {
+		t.Fatalf("a passkey does not count when a provider goes: %v", err)
+	}
+	if list, err = s.PasskeysOf(ctx, id); err != nil || len(list.Passkeys) != 1 {
+		t.Fatalf("it is gone all the same: %+v %v", list, err)
+	}
+	provider(true)
+	if err = s.RemovePasskey(ctx, id, list.Passkeys[0].ID); err != nil {
+		t.Fatalf("with a provider that is on: %v", err)
+	}
+}
+
+// An RSA key of any size fits into the browser's answer, and each sign-in with it would cost the server that much.
+func TestAPasskeyWithAHugeKeyIsRefused(t *testing.T) {
+	s, ctx := testService(t)
+	id, _ := s.account(t, ctx)
+	for bytes, fits := range map[int]bool{8192 / 8: true, 8192/8 + 1: false} {
+		options, err := s.StartPasskey(ctx, id, testPassword, "")
+		if err != nil {
+			t.Fatal(err)
+		}
+		if err = s.AddPasskey(ctx, id, withRSAKey(t, passkeystest.New(console).Make(options), bytes)); (err == nil) != fits || !fits && !errors.Is(err, ErrPasskeyRefused) {
+			t.Errorf("a key of %d bytes: %v", bytes, err)
+		}
+	}
+}
+
+// withRSAKey puts an RSA key with a modulus of this size into what the browser answered.
+func withRSAKey(t *testing.T, made []byte, modulus int) []byte {
+	t.Helper()
+	key, err := webauthncbor.Marshal(map[int]any{1: 3, 3: -257, -1: append([]byte{0x80}, make([]byte, modulus-1)...), -2: []byte{1, 0, 1}})
+	if err != nil {
+		t.Fatal(err)
+	}
+	var answer map[string]any
+	if err = json.Unmarshal(made, &answer); err != nil {
+		t.Fatal(err)
+	}
+	response := answer["response"].(map[string]any)
+	raw, err := base64.RawURLEncoding.DecodeString(strings.TrimRight(response["attestationObject"].(string), "="))
+	if err != nil {
+		t.Fatal(err)
+	}
+	var object map[string]any
+	if err = webauthncbor.Unmarshal(raw, &object); err != nil {
+		t.Fatal(err)
+	}
+	const head = 32 + 1 + 4 + 16 + 2 // the site, flags, counter, model and the length of the ID
+	data := object["authData"].([]byte)
+	object["authData"] = slices.Concat(data[:head+int(binary.BigEndian.Uint16(data[head-2:]))], key)
+	object["fmt"], object["attStmt"] = "none", map[string]any{}
+	if raw, err = webauthncbor.Marshal(object); err != nil {
+		t.Fatal(err)
+	}
+	response["attestationObject"] = base64.RawURLEncoding.EncodeToString(raw)
+	if made, err = json.Marshal(answer); err != nil {
+		t.Fatal(err)
+	}
+	return made
 }
 
 func TestAPasskeyThatIsNotRightIsRefused(t *testing.T) {

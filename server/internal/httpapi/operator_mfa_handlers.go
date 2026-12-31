@@ -147,6 +147,11 @@ func writeOperatorMFAError(w http.ResponseWriter, r *http.Request, err error) {
 		writeError(w, r, 409, "mfa_state", "That step does not apply to this session.")
 	case expectedHTTPErrorOnly(err, operatorauth.ErrMFAUnavailable):
 		writeError(w, r, 503, "mfa_unavailable", "Operator second factor is not available on this server.", err)
+	case errors.Is(err, passkeys.ErrUnknown):
+		logHTTPRejection(r, 401, "passkey_unknown", err)
+		writeError(w, r, 401, "passkey_unknown", passkeyRefusedMessage)
+	case errors.Is(err, passkeys.ErrLast):
+		writeError(w, r, 409, string(signin.ErrLastMethod), signInRefusals[signin.ErrLastMethod].message)
 	case errors.Is(err, passkeys.ErrRefused):
 		logHTTPRejection(r, 401, "passkey_refused", err)
 		writeError(w, r, 401, "passkey_refused", passkeyRefusedMessage)

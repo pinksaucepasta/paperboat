@@ -19,6 +19,7 @@ import (
 // passkeyError says a refusal of package passkeys in this package's words.
 func passkeyError(err error) error {
 	for _, known := range []struct{ is, says error }{
+		{passkeys.ErrUnknown, fmt.Errorf("%w: %w", ErrPasskeyUnknown, ErrPasskeyRefused)}, {passkeys.ErrLast, ErrLastMethod},
 		{passkeys.ErrRefused, ErrPasskeyRefused}, {passkeys.ErrLimit, ErrPasskeyLimit}, {passkeys.ErrKnown, ErrPasskeyKnown},
 		{passkeys.ErrExpired, ErrExpired}, {passkeys.ErrNotFound, ErrNotFound}, {passkeys.ErrName, ErrInvalid}, {passkeys.ErrOff, ErrNotFound},
 	} {
@@ -38,7 +39,7 @@ func (s *Service) StartPasskeySignIn(ctx context.Context) (any, error) {
 	return options, passkeyError(err)
 }
 
-// PasskeySignIn answers ErrPasskeyRefused for a passkey that is unknown or wrong, and for a disabled account.
+// PasskeySignIn answers ErrPasskeyRefused for a passkey that is wrong or unknown (then ErrPasskeyUnknown too), and for a disabled account.
 func (s *Service) PasskeySignIn(ctx context.Context, response []byte) (out Outcome, err error) {
 	if _, err = s.passwordRules(ctx); err != nil {
 		return Outcome{}, err

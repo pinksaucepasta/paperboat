@@ -53,6 +53,7 @@ const (
 	ErrInvalid          Error = "invalid_request"
 	ErrForbidden        Error = "forbidden"
 	ErrPasskeyRefused   Error = "passkey_refused"
+	ErrPasskeyUnknown   Error = "passkey_unknown"
 	ErrPasskeyLimit     Error = "passkey_limit"
 	ErrPasskeyKnown     Error = "passkey_known"
 

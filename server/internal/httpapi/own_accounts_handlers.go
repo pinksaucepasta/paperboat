@@ -50,6 +50,7 @@ var signInRefusals = map[signin.Error]signInRefusal{
 	signin.ErrInvalid:             {400, "Check what you entered."},
 	signin.ErrForbidden:           {403, "This account may not do that."},
 	signin.ErrPasskeyRefused:      {401, passkeyRefusedMessage},
+	signin.ErrPasskeyUnknown:      {401, passkeyRefusedMessage},
 	signin.ErrPasskeyLimit:        {409, passkeyLimitMessage},
 	signin.ErrPasskeyKnown:        {409, passkeyKnownMessage},
 	signin.ErrLocksYouOut:         {409, "This rule would lock you out. Add the address you are on first."},

@@ -34,6 +34,7 @@ const refusals: Record<string, string> = {
   link_expired: "This link has expired. Ask for a new one.",
   wrong_code: "Wrong code.",
   passkey_refused: "This passkey wasn’t accepted. Sign in another way.",
+  passkey_unknown: "This passkey wasn’t accepted. Sign in another way.",
   sign_in_expired: "This sign-in took too long. Start again.",
   provider_refused: "The provider refused the sign-in.",
   email_belongs_to_account:

@@ -10220,7 +10220,7 @@ export interface paths {
         put?: never;
         /**
          * Sign in to the console with a passkey
-         * @description The browser must have checked the person (fingerprint, face or PIN); a passkey then stands for the password and the second factor. Someone who must have an authenticator and has none sets one up first (state second_factor_setup). Whatever is wrong with a passkey, and for a disabled account, the answer is passkey_refused. Error codes: passkey_refused, address_not_allowed, password_sign_in_off.
+         * @description The browser must have checked the person (fingerprint, face or PIN); a passkey then stands for the password and the second factor. Someone who must have an authenticator and has none sets one up first (state second_factor_setup). Whatever is wrong with a passkey, and for a disabled account, the answer is passkey_refused; passkey_unknown for one the server does not have, which the password manager may forget. Error codes: passkey_refused, passkey_unknown, address_not_allowed, password_sign_in_off.
          */
         post: operations["v1_auth_passkeys_sign_in"];
         delete?: never;
@@ -11356,7 +11356,7 @@ export interface paths {
         put?: never;
         /**
          * Sign in to the admin panel with a passkey
-         * @description The browser must have checked the person (fingerprint, face or PIN); a passkey then stands for the password and the second factor. An operator without an authenticator sets one up first (mfa enroll). Whatever is wrong with a passkey, and for a disabled account, the answer is passkey_refused. Error codes: passkey_refused, address_not_allowed, password_sign_in_off.
+         * @description The browser must have checked the person (fingerprint, face or PIN); a passkey then stands for the password and the second factor. An operator without an authenticator sets one up first (mfa enroll). Whatever is wrong with a passkey, and for a disabled account, the answer is passkey_refused; passkey_unknown for one the server does not have, which the password manager may forget. Error codes: passkey_refused, passkey_unknown, address_not_allowed, password_sign_in_off.
          */
         post: operations["v1_operator_passkeys_sign_in"];
         delete?: never;

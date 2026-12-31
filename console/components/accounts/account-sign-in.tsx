@@ -192,8 +192,13 @@ export function PasskeysSection() {
   const options = useApiQuery(signInOptionsQuery).data
   const vault = useVaultPasskeys()
   const opensVault = (id: string) => vault.data?.passkeys.some((passkey) => passkey.id === id)
+  // The server keeps the last way in, so the vault keeps its passkey then too.
+  const only =
+    list.data?.passkeys.length === 1 &&
+    !methods?.password &&
+    !methods?.providers.some((mine) => options?.providers.some((on) => on.provider_id === mine.provider_id))
   const remove = async (id: string) => {
-    if (opensVault(id)) {
+    if (opensVault(id) && !only) {
       await removePasskey(id)
       void vault.refetch()
     }

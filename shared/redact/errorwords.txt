@@ -5486,6 +5486,7 @@ passkey
 passkey_known
 passkey_limit
 passkey_refused
+passkey_unknown
 passkeys
 passphrase
 password

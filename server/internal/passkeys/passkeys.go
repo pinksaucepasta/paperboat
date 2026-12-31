@@ -21,6 +21,7 @@ import (
 	"unicode/utf8"
 
 	"github.com/go-webauthn/webauthn/protocol"
+	"github.com/go-webauthn/webauthn/protocol/webauthncose"
 	"github.com/go-webauthn/webauthn/webauthn"
 	"github.com/jackc/pgx/v5"
 	"github.com/jackc/pgx/v5/pgconn"
@@ -35,12 +36,17 @@ const (
 	MaxResponse = 32 << 10
 
 	signInLifetime = 5 * time.Minute
+	maxModulus     = 8192 / 8         // bytes of an RSA key
 	addLifetime    = 15 * time.Minute // as long as an unfinished sign-in: the offer after it uses one
 )
 
 var (
 	// ErrRefused is the one answer to a passkey that does not sign in, whatever is wrong with it.
 	ErrRefused = errors.New("the passkey was not accepted")
+	// ErrUnknown is an ErrRefused for a passkey that is not here (any more): the page tells the password manager to forget it.
+	ErrUnknown = fmt.Errorf("%w: unknown passkey", ErrRefused)
+	// ErrLast: without this passkey its owner could not sign in any more.
+	ErrLast = errors.New("the last way to sign in")
 	// ErrExpired: the browser's answer to adding came too late, twice, or for somebody else.
 	ErrExpired  = errors.New("the passkey was made too late")
 	ErrLimit    = errors.New("the account has all the passkeys it can have")
@@ -203,7 +209,7 @@ func (a *App) Check(ctx context.Context, q queryer, response []byte) (Proof, err
 	var raw []byte
 	err = q.QueryRow(ctx, `SELECT `+a.owner+`,credential FROM paperboat.sign_in_passkeys WHERE credential_id=$1 AND `+a.owner+` IS NOT NULL`, proof.id).Scan(&proof.Owner, &raw)
 	if errors.Is(err, pgx.ErrNoRows) {
-		return Proof{}, fmt.Errorf("%w: unknown passkey", ErrRefused)
+		return Proof{}, ErrUnknown
 	}
 	if err != nil {
 		return Proof{}, err
@@ -229,7 +235,7 @@ func (a *App) Check(ctx context.Context, q queryer, response []byte) (Proof, err
 func (a *App) UseTx(ctx context.Context, tx *db.Tx, p Proof) error {
 	tag, err := tx.Exec(ctx, `UPDATE paperboat.sign_in_passkeys SET credential=$3,last_used_at=now() WHERE credential_id=$1 AND `+a.owner+`=$2`, p.id, p.Owner, p.credential)
 	if err == nil && tag.RowsAffected() == 0 {
-		return ErrRefused
+		return ErrUnknown
 	}
 	return err
 }
@@ -291,6 +297,9 @@ func (a *App) AddTx(ctx context.Context, tx *db.Tx, owner string, response []byt
 	if !found {
 		return "", ErrExpired
 	}
+	if !verifiable(answer.Response.AttestationObject.AuthData.AttData.CredentialPublicKey) {
+		return "", fmt.Errorf("%w: its key is not one to check at every sign-in", ErrRefused)
+	}
 	made, err := a.web.CreateCredential(user{id: owner}, session, answer)
 	if err != nil {
 		return "", fmt.Errorf("%w: %w", ErrRefused, err)
@@ -316,6 +325,17 @@ func (a *App) AddTx(ctx context.Context, tx *db.Tx, owner string, response []byt
 		err = ErrKnown
 	}
 	return name, err
+}
+
+// verifiable refuses an RSA key so large that each sign-in with it would keep this server busy. Prior art: pocket-id
+// backend/internal/service/webauthn_service.go.
+func verifiable(key []byte) bool {
+	parsed, err := webauthncose.ParsePublicKey(key)
+	if err != nil {
+		return false
+	}
+	rsa, is := parsed.(webauthncose.RSAPublicKeyData)
+	return !is || len(rsa.Modulus) <= maxModulus
 }
 
 // AnswerOfferTx: the owner added a passkey, or does not want to. No sign-in offers one again.
@@ -380,14 +400,33 @@ func (a *App) RenameTx(ctx context.Context, tx *db.Tx, owner, id, name string) (
 	return before, name, err
 }
 
-// RemoveTx answers the name of the passkey it removed.
+// RemoveTx answers the name of the passkey it removed. ErrLast: the account behind it has no password, no provider that is
+// on, and no other passkey here.
 func (a *App) RemoveTx(ctx context.Context, tx *db.Tx, owner, id string) (name string, err error) {
 	if a == nil {
 		return "", ErrOff
 	}
+	// The row's lock makes two that are removed at once see each other.
+	if _, err = tx.Exec(ctx, `SELECT 1 FROM paperboat.`+a.offer+` FOR UPDATE`, owner); err != nil {
+		return "", err
+	}
 	err = tx.QueryRow(ctx, `DELETE FROM paperboat.sign_in_passkeys WHERE credential_id=$1 AND `+a.owner+`=$2 RETURNING name`, id, owner).Scan(&name)
 	if errors.Is(err, pgx.ErrNoRows) {
 		err = ErrNotFound
+	}
+	if err != nil {
+		return "", err
+	}
+	account := `$1`
+	if a.owner == "operator_id" {
+		account = `(SELECT coalesce(user_id,'') FROM paperboat.operator_accounts WHERE id=$1)` // '': an operator of our cloud has a password
+	}
+	var left bool
+	err = tx.QueryRow(ctx, `SELECT EXISTS(SELECT 1 FROM paperboat.sign_in_passkeys WHERE `+a.owner+`=$1) OR `+account+`=''
+ OR EXISTS(SELECT 1 FROM paperboat.user_credentials WHERE user_id=`+account+` AND password_hash IS NOT NULL)
+ OR EXISTS(SELECT 1 FROM paperboat.user_identities i JOIN paperboat.sign_in_providers p ON i.provider='oidc:'||p.id AND p.enabled WHERE i.user_id=`+account+`)`, owner).Scan(&left)
+	if err == nil && !left {
+		err = ErrLast
 	}
 	return name, err
 }
