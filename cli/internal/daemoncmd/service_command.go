@@ -22,9 +22,8 @@ var (
 )
 
 // lifecycleCommands are `pb daemon start|stop|restart|status`: start/stop take this machine online/offline (paperboatd
-// starts or stops the host child and remembers the choice; the service itself keeps running, like `tailscale down`),
-// restart restarts the host child, status asks paperboatd. The CLI does not install or stop units: an administrator
-// uses the service manager for that, and the installer registers the one unit.
+// starts or stops the host child and remembers the choice; the service keeps running), restart restarts the host child,
+// status asks paperboatd. The CLI does not install or stop units: the installer registers the one unit.
 func lifecycleCommands() []*cobra.Command {
 	return []*cobra.Command{
 		daemonStartCommand(),

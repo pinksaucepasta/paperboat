@@ -35,7 +35,7 @@ func writeRecipeFile(t *testing.T, name, text string) string {
 }
 
 // create checks the file here, makes the token here (only id and auth are sent), prints it once
-// with install lines from discovery (F26-01).
+// with install lines from discovery.
 func TestRecipeCreateSendsIDAndAuthAndPrintsTheTokenOnce(t *testing.T) {
 	fake, url := newPolicyFake(t)
 	fake.on("POST "+recipeBase, 201, data(`{"recipe":`+recipeJSON(1, `{"tags":["ci"],"expires":"90d","max_machines":20,"remove_after_offline":"30m","tunnels":[{"target":"3000","ttl":"2h"}]}`)+`}`))
@@ -106,7 +106,7 @@ func TestRecipeListShowAndUpdate(t *testing.T) {
 	}
 }
 
-// rotate and revoke print the impact and a confirmation code first; with the code they run (F26-01).
+// Rotate and revoke print the impact and a confirmation code first; with the code they run.
 func TestRecipeRotateAndRevokeAskForConfirmation(t *testing.T) {
 	fake, url := newPolicyFake(t)
 	impact := `{"confirm":"K3M9QX","impact":{"machines":[{"id":"m1","name":"fv-1","online":true},{"id":"m2","name":"fv-2","online":false}],"vaults":[]}}`

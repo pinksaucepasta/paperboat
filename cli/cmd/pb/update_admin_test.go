@@ -40,8 +40,8 @@ func TestUpdateAsksTheServiceAndSendsNoSource(t *testing.T) {
 	}
 }
 
-// Restores main 15fc66e584 TestUpdateFromSaysWhenItIsAlreadyOnThatVersion: the service answers with its outcome
-// record (no message), and pb says in a sentence that nothing changed, or from which version to which it updated.
+// The service answers with its outcome record (no message), and pb says in a sentence that nothing changed, or from
+// which version to which it updated.
 func TestUpdateFromSaysWhenItIsAlreadyOnThatVersion(t *testing.T) {
 	release := filepath.Join(t.TempDir(), "pb")
 	if err := os.WriteFile(release, []byte("release"), 0o600); err != nil {

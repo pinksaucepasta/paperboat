@@ -87,12 +87,12 @@ func TestInstallerRunsOnlyTheVerifiedProduct(t *testing.T) {
 				if strings.Contains(output, "fixture-token") {
 					t.Fatal("installer exposed the enrollment token")
 				}
-				// A failed reset names pb's own reason (a test Mac F1-01 printed only "pb reset failed").
+				// A failed reset names pb's own reason.
 				if scenario == "reset-failure" && !strings.Contains(output, "pb reset failed: private fixture detail;") {
 					t.Fatalf("reset failure did not say why: %q", output)
 				}
-				// A failed install names pb's own reason and support reference (a Mac 2026-12-17 printed only "pb install
-				// failed"), never error.cause, which can carry a privileged step's captured details.
+				// A failed install names pb's own reason and support reference, never error.cause, which can carry a privileged step's
+				// captured details.
 				if scenario == "install-failure" && (!strings.Contains(output, "pb install failed: Starting the fixture service failed;") ||
 					!strings.Contains(output, "support reference: support_00000000-0000-4000-8000-000000000000") ||
 					strings.Contains(output, "private fixture detail")) {
@@ -216,8 +216,7 @@ func TestInstallerRefusesAReleaseWhoseSignatureOrIdentityIsWrong(t *testing.T) {
 	}
 }
 
-// F1-01 (a test Mac, 2026-11-06): macOS TMPDIR ends with "/", the installer staged its token file at ".../T//paperboat-install.X/enrollment-token"
-// and pb reset rejected the unclean path with a bare "could not finish the command".
+// macOS TMPDIR ends with "/": the path of the staged token file must be clean, or pb reset rejects it.
 func TestInstallerStagesACleanTokenFilePathWhenTMPDIRHasATrailingSlash(t *testing.T) {
 	skipOnWindows(t)
 	for name, tmpdir := range map[string]func(root string) string{
@@ -278,8 +277,8 @@ func TestInstallerPairsFromARecipeAndRefusesAMalformedToken(t *testing.T) {
 	}
 }
 
-// L30: pb install refuses a recipe install without root or passwordless sudo and prints why; the installer then
-// stops without its generic "approve administrator access" line, and never pairs.
+// pb install refuses a recipe install without root or passwordless sudo and prints why; the installer then stops
+// without its generic "approve administrator access" line, and never pairs.
 func TestInstallerPrintsPBInstallsRecipeRefusal(t *testing.T) {
 	skipOnWindows(t)
 	r := linuxRelease(t)

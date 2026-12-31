@@ -271,8 +271,8 @@ func TestPolicyExplainDecisionAndTables(t *testing.T) {
 	}
 }
 
-// The server sends ports as one string ("5432,8000-8080", shared/policy.Access); a client that read it as a list failed
-// `pb policy explain`/`test`/`set` with "could not finish the command" on every private_access rule (X-34).
+// The server sends ports as one string ("5432,8000-8080", shared/policy.Access), and `pb policy explain`, `test` and
+// `set` must read it.
 func TestPolicyExplainWhoCanReadsThePortsTheServerSends(t *testing.T) {
 	fake, url := newPolicyFake(t)
 	fake.on("POST "+policyBase+"/explain", 200, data(`{"who_can":[{"subject":"user:ana@example.test","target":"machine:db","action":"private_access","ports":"5432,8000-8080","reason":"rule","rules":["/rules/0"]}]}`))
@@ -390,9 +390,9 @@ func TestPolicyVersionsPagesWithTheServersTotal(t *testing.T) {
 	}
 }
 
-// X-34: PowerShell 5.1 writes UTF-16 with a byte order mark and CRLF line endings; a Windows editor may add a UTF-8 mark.
-// The same policy is accepted from every OS and the server receives UTF-8 text; a file cut in the middle of a character is
-// refused naming the file, before anything is sent or saved.
+// PowerShell 5.1 writes UTF-16 with a byte order mark and CRLF line endings; an editor may add a UTF-8 mark. The same
+// policy is accepted from every OS and the server receives UTF-8; a file cut in the middle of a character is refused
+// naming the file, before anything is sent or saved.
 func TestPolicySetAcceptsWindowsEncodedFiles(t *testing.T) {
 	crlf := strings.ReplaceAll(testPolicyText, "\n", "\r\n")
 	utf16le := []byte{0xFF, 0xFE}

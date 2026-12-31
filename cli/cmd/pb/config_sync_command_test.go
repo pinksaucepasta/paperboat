@@ -508,8 +508,7 @@ func TestConfigAssignmentAbsenceRequiresPureHTTPStatusCause(t *testing.T) {
 	}
 }
 
-// An empty repository or a missing branch used to surface only as the generic
-// "could not finish the command" message.
+// An empty repository or a missing branch has its own message.
 func TestConfigSyncProjectionExplainsEmptyRepositoryAndMissingBranch(t *testing.T) {
 	t.Setenv("PATH", "")
 	empty := filepath.Join(shorttemp.Dir(t), "empty.git")
@@ -531,7 +530,7 @@ func TestConfigSyncProjectionExplainsEmptyRepositoryAndMissingBranch(t *testing.
 	}
 }
 
-// F11-02 device finding: with an empty machine file and no assignment, validate
+// With an empty machine file and no assignment, validate
 // ended in the generic failure text because the missing selection was an
 // unclassified error.
 func TestConfigSyncProjectionWithoutARepositoryExplainsTheChoice(t *testing.T) {
@@ -562,9 +561,8 @@ func TestConfigSyncValidateNamesARepositoryThisMachineCannotReach(t *testing.T) 
 	}
 }
 
-// After the team removes a repository the machine keeps a revoked assignment naming it;
-// apply read shared config from it and the server refused read access with 404, so every
-// `pb config sync apply` on that machine failed (a test VM). Only the file decides now.
+// After the team removes a repository the machine keeps a revoked assignment naming it; reading shared config from it
+// answers 404, so apply must go by the machine's source file only.
 func TestConfigSyncSourceIgnoresARevokedAssignmentsRepositories(t *testing.T) {
 	t.Setenv("PATH", "")
 	backend := configSyncSourceBackendFixture(t, map[string]string{"one": ""})

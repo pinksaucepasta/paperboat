@@ -12,10 +12,8 @@ import (
 	"github.com/spf13/cobra"
 )
 
-// Same behaviour as main 15fc66e584 TestUpdateStatusNamesTheRestartingUpdater (the test host, 2026-10-27): when the
-// update state cannot be read because nothing answers, `pb update status` says so and gives the step to take, not
-// the generic "could not finish the command". The updater socket is gone in the one-service design; what can be
-// down now is paperboatd, and the sentence names the command that starts it.
+// When the update state cannot be read because nothing answers, `pb update status` says so and names the command that
+// starts paperboatd.
 func TestUpdateStatusNamesTheServiceThatIsNotAnswering(t *testing.T) {
 	original := adminDo
 	t.Cleanup(func() { adminDo = original })

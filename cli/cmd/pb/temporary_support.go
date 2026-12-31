@@ -104,8 +104,8 @@ func closeTemporaryCarrier(ctx context.Context, carrier tunnellease.Carrier, pri
 
 const (
 	temporaryMaximumTTL = 24 * time.Hour
-	// temporaryUntilStoppedTTL is the deadline of a background temporary tunnel started without --ttl:
-	// like `tailscale serve --bg` it runs until `pb tunnel delete` (the ceiling only bounds the lease).
+	// temporaryUntilStoppedTTL is the deadline of a background temporary tunnel started without --ttl: it runs until
+	// `pb tunnel delete` (the ceiling only bounds the lease).
 	temporaryUntilStoppedTTL = tunnellease.BackgroundLeaseMaximumTTL
 )
 

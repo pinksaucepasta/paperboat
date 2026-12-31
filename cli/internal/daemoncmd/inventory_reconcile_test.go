@@ -274,7 +274,7 @@ func TestNamesAppliedFromTheHeldCopyKeepPortsAndStay(t *testing.T) {
 	expect("after a service list")
 }
 
-// An unreadable saved workspace is reported by the pass, as before.
+// An unreadable saved workspace is reported by the pass.
 func TestReconcileReportsAnUnreadableWorkspace(t *testing.T) {
 	r := &inventoryReconciler{coordinator: startedCoordinator(t), teams: &teamSharedMachines{}, workspace: func() (string, error) { return personalWorkspace, errors.New("unreadable") }}
 	var pending localdaemon.LocalAccessPendingError

@@ -102,8 +102,8 @@ func TestCovR2ConfigForcePathScopeAndDirection(t *testing.T) {
 	})
 }
 
-// G-22 linux: right after a restart the machine has reported no remote revision yet; force must say so locally
-// instead of posting an empty expected_remote_revision the server refuses as "force_confirmation_required".
+// Right after a restart the machine has reported no remote revision yet; force must say so locally instead of posting
+// an empty expected_remote_revision the server refuses as "force_confirmation_required".
 func TestConfigForceBeforeTheMachineReportsARevisionIsRefusedLocally(t *testing.T) {
 	root := t.TempDir()
 	_ = testRuntimeRoot(t, filepath.Join(root, "state"))

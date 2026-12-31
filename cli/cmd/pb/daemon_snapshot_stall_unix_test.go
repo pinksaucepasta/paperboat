@@ -12,7 +12,7 @@ import (
 	"github.com/pinksaucepasta/paperboat/cli/internal/localapi"
 )
 
-// F2-05: a daemon that accepts the connection and never answers (paused, or stalled while a revoked machine turns
+// A daemon that accepts the connection and never answers (paused, or stalled while a revoked machine turns
 // signed out) must not hold exec's snapshot peeks forever: exec printed its message and never exited.
 func TestDaemonSnapshotPeeksAreBoundedByAStalledDaemon(t *testing.T) {
 	socket := filepath.Join(commandRuntimeTestRoot(t), "d.sock")

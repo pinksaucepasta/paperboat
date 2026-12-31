@@ -280,8 +280,8 @@ func runTemporaryWithDomains(command *cobra.Command, target tunnellease.LeaseTar
 				if foregroundCtx.Err() != nil {
 					return closeTemporaryCarrier(command.Context(), carrier, temporaryFailure("temporary tunnel origin check was interrupted", foregroundCtx.Err(), err))
 				}
-				// As ngrok does, an app that is not running yet does not hold the temporary tunnel back (the console
-				// publishes it the same way): the address answers "App not responding" until the app starts.
+				// An app that is not running yet does not hold the temporary tunnel back (the console publishes it the same way): the
+				// address answers "App not responding" until the app starts.
 				if !jsonOutput {
 					where := target.Address
 					if _, port, splitErr := net.SplitHostPort(where); splitErr == nil {
@@ -424,8 +424,8 @@ func runTemporaryWithDomains(command *cobra.Command, target tunnellease.LeaseTar
 		return temporaryFailure("temporary tunnel stopped with an error", consoleErr, outcome.err, waitErr, err)
 	}
 	if foreground.Lease.State == "origin_unavailable" {
-		// The URL is live but the app behind it is not answering: say so at once (stderr, so --json
-		// stdout stays one lease) instead of waiting, as ngrok and Tailscale serve report a dead origin.
+		// The URL is live but the app behind it is not answering: say so at once (stderr, so --json stdout stays one lease)
+		// instead of waiting.
 		if err := writeTemporaryOriginDown(command.Context(), command.ErrOrStderr(), carrier, target); err != nil {
 			cancel()
 			waitErr := foreground.Wait()

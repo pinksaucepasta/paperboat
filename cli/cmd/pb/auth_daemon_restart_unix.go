@@ -19,7 +19,7 @@ var (
 // restartDaemonForNewSignIn restarts the daemon so it starts from the new sign-in, the way pairing rebinds a new
 // enrollment: the system unit stays loaded and the service manager starts the daemon again. Stopping the unit and
 // then running the install step left the daemon stopped, because that step only checks the unit the privileged
-// install wrote; every pb command then said the local service was not running (F19-07). Without an installed
+// install wrote; every pb command then said the local service was not running. Without an installed
 // service, or with its daemon stopped (`pb daemon stop`), there is nothing to restart and no old identity serving;
 // the start that follows reports it at once instead of waiting out the restart window.
 func restartDaemonForNewSignIn(ctx context.Context, cfg *config.Config) error {

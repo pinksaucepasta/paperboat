@@ -15,7 +15,7 @@ import (
 	"github.com/spf13/cobra"
 )
 
-// Team business features (PLAN F19): the audit log (`pb team activity`), SSO (`pb team sso`) and
+// Team business features: the audit log (`pb team activity`), SSO (`pb team sso`) and
 // directory sync (`pb team scim`). Reference: server/docs/teams-business.md.
 
 func teamActivityCommand() *cobra.Command {

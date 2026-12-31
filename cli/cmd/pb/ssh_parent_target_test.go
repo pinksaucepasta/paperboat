@@ -30,8 +30,7 @@ func countingSnapshots(t *testing.T, reads *int) context.Context {
 	})
 }
 
-// P-15: each `pb __ssh-proxy` OpenSSH started for pb ssh read the daemon's snapshot twice more for the target pb ssh had
-// just resolved. Given pb ssh's values for its host, the proxy reads none; for any other host it resolves as before.
+// Given pb ssh's values for its host, `pb __ssh-proxy` reads no daemon snapshot; for any other host it resolves itself.
 func TestSSHProxyTakesItsTargetFromPbSSHWithoutASnapshotRead(t *testing.T) {
 	entry := sshParentTargetEntry("box.machines.example.test", "machines.example.test", parentTestMachine())
 	name, value, _ := strings.Cut(entry, "=")
@@ -82,8 +81,7 @@ func TestSSHParentTargetIsTakenOnlyForItsHost(t *testing.T) {
 	}
 }
 
-// P-15: pb ssh read the daemon's SSH health before every connection. It now asks only after a failed connection;
-// a remote command's own exit status is not one.
+// pb ssh asks the daemon's SSH health only after a failed connection; a remote command's own exit status is not one.
 func TestSSHAsksForTargetHealthOnlyAfterAFailedConnection(t *testing.T) {
 	for _, c := range []struct {
 		err  error
@@ -101,9 +99,8 @@ func TestSSHAsksForTargetHealthOnlyAfterAFailedConnection(t *testing.T) {
 	}
 }
 
-// P-15 finding 5: the proxy's 15 s budget started only when OpenSSH ran it, on top of what pb ssh had already spent, and
-// its 7 s attempts and 30 s dial bound sat inside it. The proxy now spends what is left of pb ssh's one deadline, never
-// more than a whole budget; a plain ssh's proxy (no parent) gets a whole budget.
+// The proxy spends what is left of pb ssh's one deadline, never more than a whole budget; a plain ssh's proxy (no
+// parent) gets a whole budget.
 func TestSSHProxySharesPbSSHsConnectionDeadline(t *testing.T) {
 	now := time.Now()
 	for _, c := range []struct {

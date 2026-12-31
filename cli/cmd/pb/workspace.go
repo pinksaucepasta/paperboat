@@ -495,8 +495,8 @@ func rememberWorkspaceEnvironment(commandContext *command.Context, cfg *config.C
 }
 
 func writeWorkspaceRecord(path string, value any) error {
-	// A plain MkdirAll on Windows gives the directory the creating token's default DACL: made from an elevated ssh session it
-	// excludes the user, and a normal console then fails with "Access is denied" (X-24, pb connect).
+	// A plain MkdirAll on Windows gives the directory the creating token's default DACL: made from an elevated ssh session
+	// it excludes the user, and a normal console then fails with "Access is denied".
 	if err := store.EnsurePrivateDirectory(filepath.Dir(path)); err != nil {
 		return fmt.Errorf("create workspace preference directory: %w", err)
 	}

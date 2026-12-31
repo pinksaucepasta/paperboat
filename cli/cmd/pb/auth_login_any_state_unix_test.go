@@ -20,9 +20,8 @@ import (
 	"github.com/pinksaucepasta/paperboat/cli/internal/config"
 )
 
-// pb login never depends on old local state and never stops to have the environment fixed (Tailscale model,
-// user decision 12-07, oracle after a revoked machine and an incomplete reset): from every broken state it
-// prints a new sign-in link.
+// pb login never depends on old local state and never stops to have the environment fixed: from every broken state
+// it prints a new sign-in link.
 func TestLoginPrintsSignInLinkFromAnyLocalState(t *testing.T) {
 	code := base64.RawURLEncoding.EncodeToString(bytes.Repeat([]byte{9}, 32))
 	states := map[string]func(t *testing.T, path string, store config.ProfileStore){
@@ -57,7 +56,7 @@ func TestLoginPrintsSignInLinkFromAnyLocalState(t *testing.T) {
 				t.Fatal(err)
 			}
 		},
-		// Update matrix S5 follow_up: revoked and stopped, untouched since the revoke; the server rejects the session.
+		// Revoked and stopped, untouched since the revoke; the server rejects the session.
 		"revoked on the server": func(*testing.T, string, config.ProfileStore) {},
 	}
 	for name, breakState := range states {
@@ -103,7 +102,7 @@ func TestLoginPrintsSignInLinkFromAnyLocalState(t *testing.T) {
 }
 
 // pb setup on a signed-out computer (after pb reset, or revoked) signs in instead of stopping with
-// "sign-in credentials are unavailable" (oracle 12-07, user decision).
+// "sign-in credentials are unavailable".
 func TestSetupSignedOutStartsSignIn(t *testing.T) {
 	code := base64.RawURLEncoding.EncodeToString(bytes.Repeat([]byte{10}, 32))
 	var srv *httptest.Server

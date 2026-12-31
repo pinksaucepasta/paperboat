@@ -605,8 +605,8 @@ func TestTunnelCreateWorkflowCanonicalReplayIdentity(t *testing.T) {
 	}
 }
 
-// L44: a create whose first reply was lost is replayed as the finished tunnel with no operation; the
-// journal must record it and complete instead of failing as tunnel_create_partial on every retry.
+// A create whose first reply was lost is replayed as the finished tunnel with no operation; the journal must record it
+// and complete instead of failing as tunnel_create_partial on every retry.
 func TestTunnelCreateWorkflowCompletesReplayedCreateWithoutOperation(t *testing.T) {
 	h := newWorkflowAcceptanceHarness(t)
 	h.loseFirstCreateReply, h.completedReplay = true, true

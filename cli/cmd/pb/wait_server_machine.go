@@ -14,7 +14,7 @@ import (
 
 // resolveWaitMachine names a machine the daemon's snapshot does not list the way exec does (resolveUserMachine:
 // --workspace honoured, team machines included). An unreachable server returns a nil client: the caller keeps
-// waiting on the daemon, which may still learn the name (F21-01). An unknown name is an error at once.
+// waiting on the daemon, which may still learn the name. An unknown name is an error at once.
 func resolveWaitMachine(ctx context.Context, command *cobra.Command, target string) (api.UserMachine, *api.Client, error) {
 	backend, err := backendClient(actionContext(command, []string{target}))
 	if err != nil {

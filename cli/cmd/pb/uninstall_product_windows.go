@@ -165,14 +165,12 @@ func platformUninstallSuccessMessage() string {
 
 func platformProductHandoffRequired() bool { return true }
 
-// platformUninstallPreflight refuses before anything is stopped or removed when the cleanup helper could not be
-// started later (golden G-26 12-17: in a Task Scheduler job the services and the installation were already gone when
-// the helper launch was denied, and the user state stayed with no pb left to retry).
+// platformUninstallPreflight refuses before anything is stopped or removed when the cleanup helper could not be started
+// later (a Task Scheduler job denies the launch).
 var platformUninstallPreflight = elevation.DetachedLaunchRefused
 
-// platformUserRemovalRoots leaves out what is in statedir.Base() (C:\ProgramData\Paperboat, user\ included): the
-// system runtime step (hostinstall.Uninstall) removes all of it. The helper removes only what is in the owner's
-// profile and refuses any other path, so a plan naming one failed the whole uninstall (G-13 12-14).
+// platformUserRemovalRoots leaves out what is in statedir.Base(): the system runtime step removes all of it. The helper
+// removes only what is in the owner's profile and refuses any other path.
 func platformUserRemovalRoots(paths []string) []string {
 	return slices.DeleteFunc(paths, func(path string) bool { return pathWithinOrEqual(statedir.Base(), path) })
 }

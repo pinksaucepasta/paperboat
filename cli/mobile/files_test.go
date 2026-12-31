@@ -160,8 +160,7 @@ func TestSendFilesFailsKeepsForRetryAndCancelFreesIt(t *testing.T) {
 	c, ap := apiCore(t, func(w http.ResponseWriter, _ *http.Request) { refuse(w, http.StatusBadRequest, "invalid_request") })
 	p := &ap.eventPlatform
 	fd := detachedFD(t, "photo.jpg", "hello")
-	// The result is the contract's {transferId} (phone test 2026-12-15: a bare id failed Dart's map decode and the
-	// app said "something went wrong" for a send that had started).
+	// The result is the contract's {transferId}: a bare id fails Dart's map decode.
 	id := transferID(t)(c.SendFiles("mch_1", fmt.Sprintf(`[{"fd":%d,"name":"photo.jpg","size":5}]`, fd)))
 	if event := waitTransfer(t, p, "failed"); event["transferId"] != id || event["machineId"] != "mch_1" || event["name"] != "photo.jpg" || event["message"] == "" {
 		t.Fatalf("failed event = %v", event)

@@ -8,8 +8,7 @@ import (
 	"github.com/pinksaucepasta/paperboat/cli/internal/api"
 )
 
-// P-03: `pb --workspace <not yours> machine list` said only "You do not have permission to perform this action"; the
-// refusal names the workspace that was given and how to get back.
+// The refusal for a workspace that is not yours names the workspace given and how to get back.
 func TestWorkspaceUnavailableNamesTheWorkspace(t *testing.T) {
 	for _, code := range []string{"workspace_unavailable", "invalid_workspace"} {
 		refusal := &api.APIError{Status: http.StatusForbidden, Code: code, Workspace: "team-not-mine"}

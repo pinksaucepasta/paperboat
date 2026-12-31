@@ -12,10 +12,9 @@ import (
 // context, never in package variables: a test shortens its own run and nothing another goroutine or test reads.
 // timingsOf is the one owner of the production values.
 type commandTimings struct {
-	// How long a command that has not started its work waits for a machine the server calls offline, and how often it
-	// asks again. A host restarting its runtime (pb update) is reported unobserved or offline for a few seconds; a test VM
-	// update checks failed sends with machine_offline for the whole network handover. The wait only covers the offline
-	// answer: any other error returns at once, and a machine that stays offline reports it when the grace ends.
+	// How long a command that has not started its work waits for a machine the server calls offline, and how often it asks
+	// again. A host restarting its runtime (pb update) is reported offline for a few seconds. Only the offline answer is
+	// waited for: any other error returns at once.
 	machineBlipGrace    time.Duration
 	machineBlipInterval time.Duration
 	// execReattachAttempt bounds one exec reattach attempt; the daemon's own peer open takes up to 10 s.
@@ -48,9 +47,9 @@ type commandTimings struct {
 	logoutRevocation time.Duration
 	// renewLimitFloor is the shortest wait after a 429 on a transfer renewal.
 	renewLimitFloor time.Duration
-	// A destination takes 2 transfers at once and refuses a third at once; a send queues behind them instead (F21-166: 6
-	// parallel sends to one machine all finish): it asks again every sendQueuePoll, says so once, and gives up with the
-	// busy refusal after sendQueueWait. Nothing is delivered by a refused attempt, so asking again is safe.
+	// A destination takes 2 transfers at once and refuses a third; a send queues behind them: it asks again every
+	// sendQueuePoll, says so once, and gives up with the busy refusal after sendQueueWait. Nothing is delivered by a
+	// refused attempt, so asking again is safe.
 	sendQueueWait time.Duration
 	sendQueuePoll time.Duration
 	// windowsHandoff bounds the uninstall helper's startup acknowledgement, not the five-minute teardown itself.

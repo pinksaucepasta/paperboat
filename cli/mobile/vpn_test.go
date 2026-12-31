@@ -33,10 +33,8 @@ import (
 	wire "github.com/pinksaucepasta/paperboat/shared/machineservices"
 )
 
-// A machine port is dialed before the app's TCP handshake completes, as tailscale's forwardTCP
-// (wgengine/netstack/netstack.go:1816-1853): a port the machine does not serve is refused at once with a RST, never
-// accepted and then closed with no bytes. Phone test 2026-12-15: a typed bare 100.127.x.y showed
-// ERR_SSL_PROTOCOL_ERROR after a long wait instead of falling back to http, as it does over Tailscale.
+// A machine port is dialed before the app's TCP handshake completes: a port the machine does not serve is refused at
+// once with a RST, never accepted and then closed with no bytes, so a typed bare address falls back to http.
 func TestVPNRefusesUnservedMachinePortsBeforeTheHandshake(t *testing.T) {
 	x := newVPNTest(t, map[int]func() (net.Conn, error){8000: answering("served")}) // homelab lists 8000 and 9000
 	// A listed port that answers carries the machine's bytes.
@@ -98,11 +96,8 @@ func TestVPNMachine443FrontDeskPassThroughAndFreshListing(t *testing.T) {
 	x.slotsReturned()
 }
 
-// A typed bare machine address opens the machine as its name does. Phone test 2026-12-16: a machine serving only
-// 8765 opened nothing at 100.127.x.y (Chrome's no-SNI https attempt is reset with no 443, and its http fallback was
-// refused).
-// http to a machine with nothing on 80 now gets the machine's page, the page https://<name> shows; a machine that
-// serves 80 still gets its own.
+// A typed bare machine address opens the machine as its name does: http to a machine with nothing on 80 gets the
+// machine's page, the page https://<name> shows; a machine that serves 80 still gets its own.
 func TestVPNBareAddressOpensTheMachineAsItsNameDoes(t *testing.T) {
 	site := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) { _, _ = io.WriteString(w, "machine-80") }))
 	defer site.Close()

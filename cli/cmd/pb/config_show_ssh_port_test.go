@@ -10,8 +10,7 @@ import (
 	"github.com/pinksaucepasta/paperboat/cli/internal/hostruntime/identity"
 )
 
-// `pb config set ssh-target-port` stores the port with the machine registration; config show
-// used to hide it, so the setting looked like it had not been saved.
+// `pb config set ssh-target-port` stores the port with the machine registration; config show shows it.
 func TestConfigShowReportsTheSSHTargetPortThatWasSet(t *testing.T) {
 	root := testRuntimeRoot(t, t.TempDir())
 	if port, ok := configuredSSHTargetPort(); ok || port != 0 {
@@ -30,7 +29,7 @@ func TestConfigShowReportsTheSSHTargetPortThatWasSet(t *testing.T) {
 	}
 }
 
-// A configured port nobody listens on used to leave pb doctor green while every pb ssh to the machine failed.
+// pb doctor is not green for a configured port nobody listens on.
 func TestDoctorWarnsWhenNothingAnswersOnTheConfiguredSSHPort(t *testing.T) {
 	root := testRuntimeRoot(t, t.TempDir())
 	listener, err := net.Listen("tcp", "127.0.0.1:0")

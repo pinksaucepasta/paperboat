@@ -77,8 +77,7 @@ func TestInstallSuppliesCurrentExecutableAndPropagatesFailure(t *testing.T) {
 	}
 }
 
-// A reinstall on a revoked computer printed "Enrollment is unchanged" while `pb status` said to sign in again
-// (2026-11-26). The message says whether the computer is signed in and what to run next.
+// The message after a reinstall says whether the computer is signed in and what to run next.
 func TestInstallSaysWhenTheComputerMustSignIn(t *testing.T) {
 	source := installsource.Source{Version: "custom-test", Distribution: installsource.Custom, SHA256: "source-digest"}
 	for _, awaiting := range []bool{true, false} {
@@ -139,8 +138,8 @@ func TestInstallShowsWhyTheSuppliedExecutableWasRefused(t *testing.T) {
 	}
 }
 
-// L30: a recipe install without root or passwordless sudo is refused by pb install itself, before anything is
-// installed, with pb pair's message in full on stderr (the installer runs pb install --json first).
+// A recipe install without root or passwordless sudo is refused by pb install itself, before anything is installed,
+// with pb pair's message in full on stderr (the installer runs pb install --json first).
 func TestInstallRefusesARecipeWithoutRootBeforeInstalling(t *testing.T) {
 	t.Setenv("PB_RECIPE", "pbr_"+strings.Repeat("a", 63))
 	noSystemd := hostruntimecmd.NoSystemd

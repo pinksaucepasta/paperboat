@@ -18,7 +18,7 @@ func stubExecListMachines(t *testing.T, list func(context.Context) error) {
 	execListMachines = func(ctx context.Context, _ *api.Client, _ string) error { return list(ctx) }
 }
 
-// F2-05: when the local service could not be readied, a server refusal (401) is what exec reports.
+// When the local service could not be readied, a server refusal (401) is what exec reports.
 func TestExecSessionRefusedReportsOnlyServerRefusal(t *testing.T) {
 	stubExecListMachines(t, func(context.Context) error {
 		return &api.APIError{Status: http.StatusUnauthorized, Code: "unauthenticated"}

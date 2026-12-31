@@ -28,9 +28,6 @@ import (
 // The tools for a person's terminals. The agent attaches over the machine's end-to-end encrypted connection like
 // `pb connect`, but without a window: it takes no part in the terminal's size and does not count as someone typing
 // (terminalprotocol.AgentAttachment). It stays attached between calls, so "what is new" needs no bookkeeping of its own.
-//
-// Prior art: VS Code's agent tools read a terminal through its emulator and wait for it to go idle after input
-// (chatAgentTools sendToTerminalTool, outputMonitor); tmux's capture-pane reads the drawn screen.
 
 const (
 	// mcpTerminalIdle is how long an agent stays attached to a terminal it does not use.

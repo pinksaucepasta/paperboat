@@ -13,10 +13,8 @@ import (
 	"github.com/pinksaucepasta/paperboat/cli/internal/api"
 )
 
-// A session shared with you lives in its owner's workspace (often a team you are a member of), so
-// `pb session shared` and `pb session join` look in every workspace the account can use unless the
-// user chose one explicitly. Prior art: Tailscale puts machines shared in from another tailnet into
-// the recipient's own netmap (tailcfg.Node.SharerUserID) instead of making them switch tailnets.
+// A session shared with you lives in its owner's workspace (often a team you are a member of), so `pb session shared`
+// and `pb session join` look in every workspace the account can use unless the user chose one explicitly.
 
 // sharedSessionWorkspaces is the client bound to each workspace a shared session may be in: only the
 // selected one when the user chose it, otherwise every workspace of the account.

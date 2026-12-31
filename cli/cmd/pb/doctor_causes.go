@@ -26,9 +26,7 @@ const (
 // doctorSnapshotWait rides through a restart hand-over without starting anything.
 const doctorSnapshotWait = 3 * time.Second
 
-// readDoctorSnapshot reads the local service's state and never starts it: of pb doctor, only --repair may
-// (a doctor run after `pb daemon stop` started the service and reported its own start as "starting",
-// 2026-11-30). Prior art: tailscale status and netbird status only read the daemon.
+// readDoctorSnapshot reads the local service's state and never starts it: of pb doctor, only --repair may.
 func readDoctorSnapshot(command *cobra.Command) (localapi.Snapshot, error) {
 	paths, err := hostDependenciesOf(command.Context()).daemonPaths()
 	if err != nil {
@@ -108,10 +106,9 @@ func doctorDaemonCheck(snapshot localapi.Snapshot) doctorpkg.Check {
 	return check
 }
 
-// doctorOneCauseEach leaves one line per cause: a check that fails only because of a cause another check already
-// names becomes "not checked" and is not counted. A check that would claim success without its prerequisite
-// (the account) loses that claim too. Prior art: tailscale hides health warnings behind the one they depend on
-// (health/state.go isEffectivelyHealthyLocked).
+// doctorOneCauseEach leaves one line per cause: a check that fails only because of a cause another check already names
+// becomes "not checked" and is not counted. A check that would claim success without its prerequisite (the account)
+// loses that claim too.
 func doctorOneCauseEach(checks []doctorpkg.Check) {
 	find := func(code string) doctorpkg.Check {
 		for _, check := range checks {

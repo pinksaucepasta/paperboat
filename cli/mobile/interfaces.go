@@ -10,9 +10,8 @@ import (
 	"github.com/pinksaucepasta/paperboat/cli/internal/peertransport/networkmonitor"
 )
 
-// Android denies net.Interfaces to apps, so the device published no endpoint and machines on its Wi-Fi could never
-// reach it (pbvm2 phone test 2026-12-15: endpoints_n=0). The app lists its interfaces (Platform.Interfaces) and the
-// peer transport reads them from there (networkmonitor.UseInterfaceList, as tailscale-android does).
+// Android denies net.Interfaces to apps, so the app lists its interfaces (Platform.Interfaces) and the peer transport
+// reads them from there; without them machines on the same Wi-Fi cannot reach the device.
 
 // interfacesPlatform is the open Core's platform; the interface getter is process-wide, so it reads whichever is
 // current.

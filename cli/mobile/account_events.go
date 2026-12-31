@@ -16,13 +16,11 @@ import (
 	"github.com/pinksaucepasta/paperboat/cli/internal/config"
 )
 
-// The signed-in session holds one long poll on the server's account events (POST /v1/account/events/wait), as
-// Tailscale's client holds one map poll (control/controlclient/map.go): the answer says only which topics moved, and
-// the app reads those lists again (the `data.changed` event) instead of polling each list on a timer.
-//
+// The signed-in session holds one long poll on the server's account events (POST /v1/account/events/wait): the answer
+// says only which topics moved, and the app reads those lists again (the `data.changed` event) instead of polling.
 // The wait is also what says the phone is online, so it is held while the app is on screen and, off screen, while the
-// VPN is on or a file is arriving: then for the inventory alone, which moves when a file waits for this phone. Off screen
-// with neither, nothing is held, and the phone says goodbye.
+// VPN is on or a file is arriving: then for the inventory alone, which moves when a file waits for this phone. Off
+// screen with neither, nothing is held, and the phone says goodbye.
 const (
 	// waitRequestTimeout is above the 55 s the server holds a wait (machineevents.MaxWait), with room for the round trip.
 	waitRequestTimeout = 70 * time.Second
@@ -35,11 +33,9 @@ const (
 )
 
 // topicKinds is what the app reads again when an account topic moves. stored_files is not waited on: the app's Inbox
-// screens read it when opened. The server has no terminals topic; the terminal list changes with a
-// machine's state and access, so those say "terminals" too.
-// shortcut: the server's wait covers the account's own personal machines only: a teammate's or a team's machine (their
-// tunnels, files and access) does not wake it (migration 470 publishes per machine), so the app also reads its
-// lists when it comes to the foreground; upgrade when the server's wait follows team machines.
+// screens read it when opened. The server has no terminals topic; the terminal list changes with a machine's state and
+// access, so those say "terminals" too. The server's wait covers only the account's own personal machines, so the app
+// also reads its lists when it comes to the foreground.
 var topicKinds = map[string][]string{
 	"inventory":        {"machines", "terminals"},
 	"presence":         {"machines"},
