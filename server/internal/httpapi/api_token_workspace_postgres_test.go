@@ -327,6 +327,12 @@ func TestATeamTokenReachesNothingOfItsPersonsAccount(t *testing.T) {
 				t.Errorf("%s: GET %s = %d %s", name, path, status, body)
 			}
 		}
+		// The keys of the team's ENV are read here; this person has no vault that opens, so the service answers.
+		for _, route := range [][3]string{{http.MethodGet, "/v1/environment/grants"}, {http.MethodPost, "/v1/environment/grants/" + document + "/ack", `{"vault_document_id":"` + document + `"}`}} {
+			if _, code, body := f.do(t, route[0], route[1], bearer, route[2]); code == "workspace_target_conflict" || code == "workspace_unavailable" {
+				t.Errorf("%s: %s %s = %s", name, route[0], route[1], body)
+			}
+		}
 		// The team's own stay, and the sealed key that also opens the team's ENV.
 		for path, shown := range map[string]string{"/v1/workspaces": own, "/v1/teams": own, "/v1/config-repositories": "team-files", "/v1/environment-vault": document, "/v1/team-invitations": `"items":[]`, "/v1/environment/scopes": `"scopes":[]`, "/v1/machines/summary": "data"} {
 			if status, _, body := f.do(t, http.MethodGet, path, bearer, ""); status != http.StatusOK || !strings.Contains(body, shown) {
@@ -466,9 +472,14 @@ func TestATeamTokenSetsUpMachinesInItsTeam(t *testing.T) {
 	member, boss := f.teams[1], "boss_"+f.user
 	f.exec(t, `INSERT INTO users(id,workos_subject,primary_email,status) VALUES($1,$1,$1||'@example.test','active')`, boss)
 	f.exec(t, `INSERT INTO team_members(team_id,account_id,membership_generation,role,active) VALUES($1,$2,1,'member',true)`, member, boss)
+	members := f.credentials(t, workspace.Scope{ID: member, TeamID: member})["pb session"]
+	if status, code, _ := setup(members, "prod", newKey()); status != http.StatusOK {
+		t.Fatalf("the owner's prod = %d %s", status, code)
+	}
 	f.exec(t, `UPDATE teams SET owner_account=$2 WHERE team_id=$1`, member, boss)
 	key := newKey()
-	if status, code, _ := setup(f.credentials(t, workspace.Scope{ID: member, TeamID: member})["pb session"], "members", key); status != http.StatusForbidden || code != "forbidden" {
+	// The name is taken in the team, which the answer does not tell.
+	if status, code, _ := f.do(t, http.MethodPost, "/v1/machines/setup", members, `{"alias":"prod","alias_explicit":true,"platform":"linux","architecture":"amd64","workspace_root":"/workspace","public_identity_key":"`+key+`","runtime_versions":{"pb":"test"}}`); status != http.StatusForbidden || code != "forbidden" {
 		t.Errorf("a plain member's team token adds a machine = %d %s", status, code)
 	}
 	var left int

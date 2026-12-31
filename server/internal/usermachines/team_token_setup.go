@@ -37,6 +37,10 @@ func refuseTeamTokenAdoptionTx(ctx context.Context, tx *db.Tx, account, machineI
 // giveToTokenTeamTx makes the machine that team's token just added the team's own, as moving one there does: the same
 // people may do it, and its number and its name (alias, or the next free one) are the team's.
 func giveToTokenTeamTx(ctx context.Context, tx *db.Tx, account, team string, machine dbsqlc.UserMachine, alias string, explicit bool) (dbsqlc.UserMachine, error) {
+	// First: who may not add a machine learns neither the team's names nor how many machines it has.
+	if err := teams.MayMoveMachineTx(ctx, tx, account, team); err != nil {
+		return machine, err
+	}
 	if err := planlimits.CheckTx(ctx, tx, planlimits.Scope{Team: team}, planlimits.Machines); err != nil {
 		return machine, err
 	}

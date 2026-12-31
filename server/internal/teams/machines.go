@@ -375,9 +375,8 @@ func moveToTeamTx(ctx context.Context, tx *db.Tx, team, owner, machine, alias st
 	return err
 }
 
-// TakeOverMachineTx moves account's own machine into team inside the transaction that adds it: in the place of a team's
-// machine that was just removed (their number stays), or one a team's API token set up. Only who may move one there otherwise may.
-func TakeOverMachineTx(ctx context.Context, tx *db.Tx, account, team, machine, alias string) error {
+// MayMoveMachineTx is whether account may make a machine of its own the team's.
+func MayMoveMachineTx(ctx context.Context, tx *db.Tx, account, team string) error {
 	if err := Lock(ctx, tx); err != nil {
 		return err
 	}
@@ -395,7 +394,13 @@ func TakeOverMachineTx(ctx context.Context, tx *db.Tx, account, team, machine, a
 	if !ok || !Allowed(actor.Role, PermissionSettingsManage) {
 		return ErrForbidden
 	}
-	if err := SSOGuardTx(ctx, tx, team, account); err != nil {
+	return SSOGuardTx(ctx, tx, team, account)
+}
+
+// TakeOverMachineTx moves account's own machine into team inside the transaction that adds it: in the place of a team's
+// machine that was just removed (their number stays), or one a team's API token set up. Only who may move one there otherwise may.
+func TakeOverMachineTx(ctx context.Context, tx *db.Tx, account, team, machine, alias string) error {
+	if err := MayMoveMachineTx(ctx, tx, account, team); err != nil {
 		return err
 	}
 	if err := moveToTeamTx(ctx, tx, team, account, machine, alias); err != nil {

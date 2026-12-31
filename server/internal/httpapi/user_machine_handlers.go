@@ -142,6 +142,8 @@ func machineSetup(service *usermachines.Service) http.HandlerFunc {
 			writeError(w, r, http.StatusForbidden, "forbidden", "Only an owner or admin adds a machine that belongs to the team. Use an API token one of them made, or sign in as yourself with pb login and add this computer to the team.")
 		case errors.Is(err, teams.ErrLimit):
 			writeTeamLimit(w, r, err)
+		case errors.Is(err, teams.ErrSuspended):
+			writeError(w, r, http.StatusConflict, "team_suspended", teamSuspendedMessage)
 		case errors.Is(err, workspace.ErrForbidden):
 			writeError(w, r, http.StatusForbidden, "workspace_unavailable", "This computer is already in Paperboat, outside the team of this API token. Add it to the team first, or use a token of its own workspace.")
 		case errors.Is(err, usermachines.ErrMachineIdentityConflict):
