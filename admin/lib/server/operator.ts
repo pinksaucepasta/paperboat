@@ -3,6 +3,7 @@ import { cookies, headers } from "next/headers"
 import type { Operator } from "@/lib/api"
 import { consoleClientIpHeaders } from "@/lib/client-ip"
 import { countsIn } from "@/lib/counts-cookie"
+import type { Count } from "@/lib/last-count"
 import { firstReads } from "@/lib/first-reads"
 import { adminOrigin, controlPlaneFetch, sessionCookie } from "@/lib/server/control-plane"
 
@@ -12,7 +13,7 @@ export type Read = { key: string[]; data: unknown }
 /** Who opens the panel, how long its lists were last time and what the page needs first. Without an answer the browser asks, and says what is wrong. */
 export async function readVisitor(): Promise<{
   operator?: Operator
-  counts: [string, number][]
+  counts: [string, Count][]
   reads?: Read[]
   now: number
 }> {
