@@ -118,7 +118,10 @@ function Body<R>({ busy, setBusy, hold, close, ...props }: BodyProps<R>) {
   return (
     <>
       <DialogHeader>
-        <DialogTitle>{props.title}</DialogTitle>
+        {/* Never cut, as in alert-dialog.tsx: it can ask for a yes, with a long name in it. */}
+        <DialogTitle className="overflow-visible wrap-anywhere whitespace-normal" data-sentence>
+          {props.title}
+        </DialogTitle>
       </DialogHeader>
       <form
         onSubmit={submit}

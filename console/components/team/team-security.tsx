@@ -13,7 +13,6 @@ import {
   openPortal,
   providerName,
   setExempt,
-  updateDirectory,
   updateSso,
   type PortalIntent,
   type SsoChange,
@@ -21,8 +20,7 @@ import {
   type TeamIdentity,
 } from "@/lib/identity"
 import { agentName } from "@/lib/mcp-agents"
-import { roleLabels, type Team } from "@/lib/teams"
-import { useTimeFormat } from "@/lib/use-time-format"
+import { type Team } from "@/lib/teams"
 import { copyShown, CopyText } from "@/components/copy-button"
 import { MemberPicker } from "@/components/member-picker"
 import { SimpleSelect } from "@/components/select"
@@ -36,12 +34,12 @@ import {
   AlertDialogHeader,
   AlertDialogTitle,
 } from "@/components/alert-dialog"
-import { Badge } from "@/components/ui/badge"
 import { LoadError } from "@/components/load-error"
 import { Button } from "@/components/button"
 import { Skeleton } from "@/components/ui/skeleton"
 import { Switch } from "@/components/switch"
 import { ErrorMessage } from "@/components/error-reference"
+import { TeamDirectory } from "@/components/team/team-directory"
 
 /**
  * Team → Security: how members sign in at the company (setting it up has its own page, company-setup.tsx), who has to and
@@ -66,7 +64,7 @@ export function TeamSecurity({
   return (
     <div className="flex flex-col gap-10">
       <CompanySignIn team={team} identity={data} names={names} />
-      <Directory team={team} identity={data} />
+      <TeamDirectory team={team} identity={data} />
     </div>
   )
 }
@@ -168,7 +166,7 @@ function SecuritySkeleton() {
         <Row label="Session length">{value}</Row>
       </Section>
       <Section title="Directory sync">
-        <Row label="Directory">{value}</Row>
+        <Row label="SCIM address">{value}</Row>
         <Row label="Last sync">{value}</Row>
       </Section>
     </div>
@@ -446,106 +444,5 @@ function Exemptions({ team, identity, names }: { team: Team; identity: TeamIdent
         </span>
       )}
     </div>
-  )
-}
-
-const groupRoles = ["admin", "billing", "auditor", "member"]
-
-function Directory({ team, identity }: { team: Team; identity: TeamIdentity }) {
-  const save = useSaveIdentity(team.team_id)
-  const time = useTimeFormat()
-  const directory = identity.directory
-  const change = useMutation({
-    mutationFn: ({ roles, mappedOnly }: { roles: Record<string, string>; mappedOnly: boolean }) =>
-      updateDirectory(team.team_id, roles, mappedOnly),
-    onSuccess: save,
-  })
-  const current = Object.fromEntries(directory.groups.map((group) => [group.id, group.role]))
-  return (
-    <Section
-      title="Directory sync"
-      info={{
-        title: "Directory sync",
-        body: "Your company directory adds and removes members, and its groups decide their roles.",
-      }}
-      action={
-        identity.can_manage && (
-          <PortalButton team={team.team_id} intent="dsync">
-            {directory.directory ? "Edit directory" : "Connect a directory"}
-          </PortalButton>
-        )
-      }
-    >
-      {!directory.directory ? (
-        <p className="py-3 text-sm text-muted-foreground">No directory connected.</p>
-      ) : (
-        <>
-          <Row label="Directory">
-            <span className="flex items-center gap-2">
-              <WithDot
-                capitals
-                dot={
-                  <HoverTip
-                    label={!directory.error && ready(directory.directory.state) ? "Connected" : "Not connected"}
-                    content={<StatusDot online={!directory.error && ready(directory.directory.state)} warn />}
-                  />
-                }
-              >
-                {providerName(directory.directory.type)}
-              </WithDot>
-              · {directory.users} {directory.users === 1 ? "person" : "people"}
-            </span>
-          </Row>
-          <Row label="Last sync">{directory.synced_at ? time.dateTime(directory.synced_at) : "Not yet"}</Row>
-          {directory.error && (
-            <p className="border-b border-divider py-3 text-sm text-destructive">{directory.error}</p>
-          )}
-          <Toggle
-            label="Only people in mapped groups"
-            description="Only members of a group below that gives a role join the team."
-            checked={directory.mapped_only}
-            disabled={!identity.can_manage || change.isPending}
-            onChange={(mappedOnly) => change.mutate({ roles: current, mappedOnly })}
-          />
-          {directory.groups.length ? (
-            directory.groups.map((group) => (
-              <Row key={group.id} label={group.name} htmlFor={`group-${group.id}`}>
-                <SimpleSelect
-                  id={`group-${group.id}`}
-                  className="w-40 shrink-0"
-                  value={group.role || "none"}
-                  disabled={!identity.can_manage || change.isPending}
-                  onValueChange={(next) =>
-                    change.mutate({
-                      roles: { ...current, [group.id]: next === "none" ? "" : next },
-                      mappedOnly: directory.mapped_only,
-                    })
-                  }
-                  options={[
-                    { value: "none", label: "No role" },
-                    ...groupRoles.map((role) => ({ value: role, label: roleLabels[role] })),
-                  ]}
-                />
-              </Row>
-            ))
-          ) : (
-            <p className="py-3 text-sm text-muted-foreground">The directory has no groups yet.</p>
-          )}
-          {change.isError && (
-            <p className="py-2 text-sm text-destructive">
-              <ErrorMessage error={change.error} />
-            </p>
-          )}
-        </>
-      )}
-      {directory.directory && (
-        <span className="pt-2 text-xs text-muted-foreground">
-          <Badge variant="outline" className="mr-1.5 font-normal">
-            Managed by directory
-          </Badge>
-          members change role or leave only through the directory.
-        </span>
-      )}
-    </Section>
   )
 }

@@ -7752,6 +7752,26 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/v1/teams/{team_id}/identity/log": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * What the team's company provider sent
+         * @description The last 30 days, newest first: what came over SCIM or was read from the directory, how it was answered, and sign-ins that failed. Owners and admins (security.manage) and auditors (audit.read).
+         */
+        get: operations["team_identity_log"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/v1/teams/{team_id}/identity/portal": {
         parameters: {
             query?: never;
@@ -7763,7 +7783,7 @@ export interface paths {
         put?: never;
         /**
          * Open the WorkOS Admin Portal
-         * @description Creates the team WorkOS organization on first use and returns a short-lived Admin Portal link. domain_verification and sso (SAML) need the SAML add-on: 409 sso_needs_saml_addon; dsync needs a paid Team plan: 409 sso_needs_plan. A removed add-on runs to the end of the paid period. 409 company_oidc_active: the team signs in with its own provider.
+         * @description Creates the team WorkOS organization on first use and returns a short-lived Admin Portal link. domain_verification and sso (SAML) need the SAML add-on: 409 sso_needs_saml_addon. A removed add-on runs to the end of the paid period. 409 company_oidc_active: the team signs in with its own provider.
          */
         post: operations["team_identity_portal"];
         delete?: never;
@@ -7822,11 +7842,111 @@ export interface paths {
         get?: never;
         /**
          * Directory group roles
-         * @description Map directory groups to roles ("" removes) and choose whether only mapped groups are provisioned.
+         * @description Map groups of the provider to roles ("" removes) and choose whether only members of mapped groups join.
          */
         put: operations["team_identity_directory"];
         post?: never;
         delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/v1/teams/{team_id}/identity/google": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        /**
+         * Read people and groups from Google Workspace
+         * @description Takes the JSON key file of a Google service account that may read users and groups. Google is asked with it before it is stored, encrypted. Read every 15 minutes. Error codes: google_key_invalid, google_refused, directory_scim_on, company_domain_missing, sso_needs_plan.
+         */
+        put: operations["team_identity_google_save"];
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/v1/teams/{team_id}/identity/google/read": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Read the Google Workspace now
+         * @description With confirm the next read may remove more than half of the people that Google brought.
+         */
+        post: operations["team_identity_google_read"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/v1/teams/{team_id}/identity/scim": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        post?: never;
+        /**
+         * Turn SCIM off
+         * @description Ends the tokens and forgets the people and groups the provider sent. Everybody stays, as an ordinary member.
+         */
+        delete: operations["team_identity_scim_off"];
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/v1/teams/{team_id}/identity/scim/tokens": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Create a SCIM token
+         * @description The token is shown once. The first one turns SCIM on. 409 scim_token_limit with two tokens, 409 sso_needs_plan without a paid Team plan.
+         */
+        post: operations["team_identity_scim_token"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/v1/teams/{team_id}/identity/scim/tokens/{token_id}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        post?: never;
+        /**
+         * Remove a SCIM token
+         * @description The provider gets no answer with it from then on.
+         */
+        delete: operations["team_identity_scim_token_remove"];
         options?: never;
         head?: never;
         patch?: never;
@@ -16084,6 +16204,8 @@ export interface components {
              * @description Only in the answer to a resend on a server without mail: the link to send by hand. Shown once.
              */
             url?: string;
+            /** @description The company's directory made it, in the name of the owner (created_by). */
+            from_directory: boolean;
             /** Format: date-time */
             created_at: string;
             /**
@@ -16484,10 +16606,12 @@ export interface components {
                 [key: string]: string[];
             };
         };
-        /** @description Team company sign-in and directory sync (PLAN F19): the team's own OpenID Connect provider, and SAML and the directory as last read from WorkOS. */
+        /** @description How a team's people come from their company (PLAN F19): the team's own OpenID Connect provider, SAML as last read from WorkOS, and the people and groups its provider sends over SCIM. */
         TeamIdentityStatus: {
             organization: boolean;
             can_manage: boolean;
+            /** @description Whether you may map a group to the role admin, or change or remove such a mapping: only the owner. While a group has that role, a new SCIM token, a new Google key and another sign-in provider need the owner too (403 admin_group_owner_only). */
+            can_map_admins: boolean;
             sso: {
                 connections: {
                     id: string;
@@ -16529,21 +16653,45 @@ export interface components {
                 sign_in_url: string;
             };
             directory: {
-                directory: null | {
+                /** @description SCIM is on. */
+                enabled: boolean;
+                /** @description The address of the SCIM server for the provider's settings. */
+                base_url: string;
+                /** @description Who made a token or the Google key in use and is not the owner, by name: they may still have it. */
+                others_made: string[];
+                tokens: {
                     id: string;
-                    type: string;
-                    state: string;
-                };
+                    /** Format: date-time */
+                    created_at: string;
+                    /** Format: date-time */
+                    last_used_at: string | null;
+                }[];
                 users: number;
                 groups: {
                     id: string;
                     name: string;
                     role: string;
+                    members: number;
                 }[];
                 mapped_only: boolean;
                 /** Format: date-time */
                 synced_at?: string;
                 error?: string;
+                /**
+                 * @description Where the groups come from: SCIM, the groups claim at sign-in, or nothing that can send any.
+                 * @enum {string}
+                 */
+                source: "" | "google" | "scim" | "sign_in";
+                tested: components["schemas"]["TeamTestedGroups"] | null;
+                /** @description The reading of a Google Workspace (source google). */
+                google: {
+                    /** @description The service account. */
+                    client_email: string;
+                    /** Format: date-time */
+                    read_at: string | null;
+                    /** @description How many people the last read would remove, when that is more than half and an admin has to confirm it; else 0. */
+                    held: number;
+                } | null;
             };
             /** @description The team is on a paid Team plan, which company sign-in with OpenID Connect and directory sync are part of. */
             paid: boolean;
@@ -19131,6 +19279,14 @@ export interface components {
             /** Format: date-time */
             changed_at: string;
         };
+        /** @description The groups the provider sent in the last test sign-in. */
+        TeamTestedGroups: {
+            /** Format: date-time */
+            at: string;
+            /** @description False when there was no groups claim. */
+            sent: boolean;
+            names: string[];
+        };
         TeamAgent: {
             id: string;
             /** @description What the agent calls itself; empty when it never said. */
@@ -19145,6 +19301,22 @@ export interface components {
             /** @description The team refuses the agent until its person approves it once after a company sign-in. */
             needs_approval: boolean;
             mine: boolean;
+        };
+        TeamCompanyLogPage: {
+            items: {
+                /** Format: date-time */
+                at: string;
+                /** @enum {string} */
+                source: "sign_in" | "directory";
+                /** @enum {string} */
+                action: "sign_in" | "directory_read" | "user_created" | "user_changed" | "user_deactivated" | "user_removed" | "user_read" | "group_created" | "group_changed" | "group_deactivated" | "group_removed" | "group_read" | "other_created" | "other_changed" | "other_deactivated" | "other_removed" | "other_read";
+                /** @description The person or group: a user name, a group's name, or the provider's id. */
+                subject: string;
+                ok: boolean;
+                /** @description Why it was refused; empty otherwise. */
+                answer: string;
+            }[];
+            next_cursor?: string;
         };
     };
     responses: {
@@ -37602,6 +37774,39 @@ export interface operations {
             503: components["responses"]["Error"];
         };
     };
+    team_identity_log: {
+        parameters: {
+            query?: {
+                /** @description Opaque cursor returned by the preceding page. */
+                cursor?: string;
+                /** @description Defaults to 50. */
+                limit?: number;
+            };
+            header?: never;
+            path: {
+                team_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description A page. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": {
+                        data: components["schemas"]["TeamCompanyLogPage"];
+                    };
+                };
+            };
+            400: components["responses"]["Error"];
+            401: components["responses"]["Error"];
+            403: components["responses"]["Error"];
+            404: components["responses"]["Error"];
+        };
+    };
     team_identity_portal: {
         parameters: {
             query?: never;
@@ -37615,7 +37820,7 @@ export interface operations {
             content: {
                 "application/json": {
                     /** @enum {string} */
-                    intent: "domain_verification" | "sso" | "dsync";
+                    intent: "domain_verification" | "sso";
                 };
             };
         };
@@ -37738,6 +37943,175 @@ export interface operations {
                 };
             };
         };
+        responses: {
+            /** @description Result. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": {
+                        data: components["schemas"]["TeamIdentityStatus"];
+                    };
+                };
+            };
+            400: components["responses"]["Error"];
+            401: components["responses"]["Error"];
+            403: components["responses"]["Error"];
+            404: components["responses"]["Error"];
+            409: components["responses"]["Error"];
+            503: components["responses"]["Error"];
+        };
+    };
+    team_identity_google_save: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                team_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": {
+                    /** @description The whole key file. */
+                    key: string;
+                };
+            };
+        };
+        responses: {
+            /** @description Result. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": {
+                        data: components["schemas"]["TeamIdentityStatus"];
+                    };
+                };
+            };
+            400: components["responses"]["Error"];
+            401: components["responses"]["Error"];
+            403: components["responses"]["Error"];
+            404: components["responses"]["Error"];
+            409: components["responses"]["Error"];
+            503: components["responses"]["Error"];
+        };
+    };
+    team_identity_google_read: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                team_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": {
+                    confirm: boolean;
+                };
+            };
+        };
+        responses: {
+            /** @description Result. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": {
+                        data: components["schemas"]["TeamIdentityStatus"];
+                    };
+                };
+            };
+            400: components["responses"]["Error"];
+            401: components["responses"]["Error"];
+            403: components["responses"]["Error"];
+            404: components["responses"]["Error"];
+            409: components["responses"]["Error"];
+            503: components["responses"]["Error"];
+        };
+    };
+    team_identity_scim_off: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                team_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Result. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": {
+                        data: components["schemas"]["TeamIdentityStatus"];
+                    };
+                };
+            };
+            400: components["responses"]["Error"];
+            401: components["responses"]["Error"];
+            403: components["responses"]["Error"];
+            404: components["responses"]["Error"];
+            409: components["responses"]["Error"];
+            503: components["responses"]["Error"];
+        };
+    };
+    team_identity_scim_token: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                team_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Result. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": {
+                        data: {
+                            token: string;
+                            /** @description The address of the SCIM server for the provider's settings. */
+                            base_url: string;
+                            status: components["schemas"]["TeamIdentityStatus"];
+                        };
+                    };
+                };
+            };
+            400: components["responses"]["Error"];
+            401: components["responses"]["Error"];
+            403: components["responses"]["Error"];
+            404: components["responses"]["Error"];
+            409: components["responses"]["Error"];
+            503: components["responses"]["Error"];
+        };
+    };
+    team_identity_scim_token_remove: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                team_id: string;
+                token_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
         responses: {
             /** @description Result. */
             200: {
@@ -47688,6 +48062,7 @@ export interface operations {
                             /** @enum {string} */
                             state: "signed_in" | "joining" | "tested";
                             team_id: string;
+                            groups?: components["schemas"]["TeamTestedGroups"];
                         };
                     };
                 };

@@ -193,6 +193,7 @@ export function selfhost(method, path, body, mail = true, me = "") {
       created_by_name: "Ben Osei",
       created_at: ago(2 * day),
       last_sent_at: null,
+      from_directory: false,
       delivery_state: "unconfigured",
     }
   if (path === "github/native-links/link_1/review")

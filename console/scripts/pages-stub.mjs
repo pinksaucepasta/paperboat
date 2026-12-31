@@ -681,6 +681,7 @@ const invitations = [
     expires_at: ahead(12 * day),
     created_at: ago(2 * day),
     last_sent_at: ago(2 * day),
+    from_directory: false,
     delivery_state: "sent",
   }),
   named("TeamInvitationSummary", {
@@ -695,6 +696,7 @@ const invitations = [
     expires_at: ahead(3 * day),
     created_at: ago(5 * day),
     last_sent_at: null,
+    from_directory: false,
     delivery_state: "failed",
   }),
 ]
@@ -1103,7 +1105,7 @@ function asRole(role, path, data) {
       })),
     }
   if (path === "billing/workspaces/teams/acme") return { ...data, can_manage: role === "billing" }
-  if (path === "teams/acme/identity") return { ...data, can_manage: admin }
+  if (path === "teams/acme/identity") return { ...data, can_manage: admin, can_map_admins: role === "owner" }
   if (path === "workspaces/acme/policy") return { ...data, can_edit: admin ? "all" : "none" }
   if (path === "workspaces/acme/tags") return { ...data, can_edit: admin ? "all" : "none" }
   if (path === "machines" && !admin)
@@ -1603,10 +1605,48 @@ function answer(path, url, scenario, wrote, workspace = "personal", teamEmpty = 
       return paged(empty ? [] : teamAgents, url)
     case "teams/acme/bucket":
       return null
+    case "teams/acme/identity/log":
+      return {
+        items: [
+          {
+            at: ago(hour),
+            source: "directory",
+            action: "user_created",
+            subject: "ana@example.test",
+            ok: true,
+            answer: "",
+          },
+          {
+            at: ago(2 * hour),
+            source: "directory",
+            action: "user_deactivated",
+            subject: "ben@example.test",
+            ok: true,
+            answer: "",
+          },
+          {
+            at: ago(3 * hour),
+            source: "directory",
+            action: "group_changed",
+            subject: "Engineering",
+            ok: true,
+            answer: "",
+          },
+          {
+            at: ago(26 * hour),
+            source: "sign_in",
+            action: "sign_in",
+            subject: "carol@other.test",
+            ok: false,
+            answer: "this address is not in one of the team's domains",
+          },
+        ],
+      }
     case "teams/acme/identity":
       return named("TeamIdentityStatus", {
         organization: true,
         can_manage: true,
+        can_map_admins: true,
         paid: true,
         saml_addon: true,
         sso: {
@@ -1630,11 +1670,17 @@ function answer(path, url, scenario, wrote, workspace = "personal", teamEmpty = 
           ],
         },
         directory: {
-          directory: { id: "dir1", type: "okta scim v2.0", state: "linked", name: "Okta" },
+          enabled: true,
+          source: "scim",
+          google: null,
+          tested: null,
+          base_url: "https://api.example.test/scim/v2",
+          others_made: [],
+          tokens: [{ id: "sct_1", created_at: ago(40 * 24 * hour), last_used_at: ago(hour) }],
           users: 42,
           groups: [
-            { id: "g1", name: "Engineering", role: "member" },
-            { id: "g2", name: "Platform", role: "admin" },
+            { id: "g1", name: "Engineering", role: "member", members: 31 },
+            { id: "g2", name: "Platform", role: "admin", members: 4 },
           ],
           mapped_only: false,
           synced_at: ago(hour),

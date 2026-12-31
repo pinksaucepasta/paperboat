@@ -536,6 +536,7 @@ function Done({ team, identity, go }: Shared) {
   const save = useSaveIdentity(team)
   const [removing, setRemoving] = useState(false)
   const { sso } = identity
+  const { tested } = identity.directory
   return (
     <>
       <Section title="Company sign-in">
@@ -548,6 +549,15 @@ function Done({ team, identity, go }: Shared) {
             .map((domain) => domain.domain)
             .join(", ")}
         </Row>
+        {tested && (
+          <Row label="Groups in the test">
+            {tested.sent ? (
+              <span title={tested.names.join(", ")}>{tested.names.join(", ") || "None"}</span>
+            ) : (
+              <span className="text-muted-foreground">Not sent</span>
+            )}
+          </Row>
+        )}
         <div className="flex flex-col gap-2 py-3 text-sm">
           <p>Your team’s link. Everybody signs in there with their work account.</p>
           <CommandBlock command={sso.sign_in_url} label="Copy your team’s link" />

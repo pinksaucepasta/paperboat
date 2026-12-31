@@ -47,7 +47,7 @@ pb team [flags]
 * [pb team machine](pb_team_machine.md)	 - Share machines and manage exact team access
 * [pb team remove](pb_team_remove.md)	 - Remove a team member
 * [pb team role](pb_team_role.md)	 - Change a team member's role
-* [pb team scim](pb_team_scim.md)	 - Directory sync (SCIM) for a team (owners and admins)
+* [pb team scim](pb_team_scim.md)	 - People and groups from your company (SCIM) for a team (owners and admins)
 * [pb team sso](pb_team_sso.md)	 - Single sign-on for a team (owners and admins)
 * [pb team transfer](pb_team_transfer.md)	 - Transfer team ownership
 

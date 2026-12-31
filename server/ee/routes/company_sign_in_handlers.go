@@ -25,6 +25,7 @@ type refusal struct {
 
 var companyRefusals = map[error]refusal{
 	teamidentity.ErrNeedsPlan:         {409, "sso_needs_plan", "This needs a paid Team plan. Choose one in Billing first."},
+	teamidentity.ErrAdminGroup:        {403, "admin_group_owner_only", "A group makes its members admins, so only the owner can change this."},
 	teamidentity.ErrNeedsSAMLAddon:    {409, "sso_needs_saml_addon", "SAML needs the SAML add-on. Add it in Billing first."},
 	teamidentity.ErrDomain:            {400, "company_domain_invalid", "Enter your company's domain, such as company.com."},
 	teamidentity.ErrDomainTaken:       {409, "company_domain_taken", "Another team has proved this domain. A domain belongs to one team."},

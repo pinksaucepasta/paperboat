@@ -15897,6 +15897,10 @@
             "format": "uri",
             "description": "Only in the answer to a resend on a server without mail: the link to send by hand. Shown once."
           },
+          "from_directory": {
+            "type": "boolean",
+            "description": "The company's directory made it, in the name of the owner (created_by)."
+          },
           "created_at": {
             "type": "string",
             "format": "date-time"
@@ -15933,6 +15937,7 @@
           "display_name",
           "created_by_email",
           "created_by_name",
+          "from_directory",
           "created_at",
           "last_sent_at",
           "delivery_state"
@@ -17384,13 +17389,14 @@
       },
       "TeamIdentityStatus": {
         "type": "object",
-        "description": "Team company sign-in and directory sync (PLAN F19): the team's own OpenID Connect provider, and SAML and the directory as last read from WorkOS.",
+        "description": "How a team's people come from their company (PLAN F19): the team's own OpenID Connect provider, SAML as last read from WorkOS, and the people and groups its provider sends over SCIM.",
         "additionalProperties": true,
         "required": [
           "organization",
           "sso",
           "directory",
           "can_manage",
+          "can_map_admins",
           "paid",
           "saml_addon"
         ],
@@ -17400,6 +17406,10 @@
           },
           "can_manage": {
             "type": "boolean"
+          },
+          "can_map_admins": {
+            "type": "boolean",
+            "description": "Whether you may map a group to the role admin, or change or remove such a mapping: only the owner. While a group has that role, a new SCIM token, a new Google key and another sign-in provider need the owner too (403 admin_group_owner_only)."
           },
           "sso": {
             "type": "object",
@@ -17546,31 +17556,47 @@
           "directory": {
             "type": "object",
             "properties": {
-              "directory": {
-                "oneOf": [
-                  {
-                    "type": "null"
-                  },
-                  {
-                    "type": "object",
-                    "properties": {
-                      "id": {
-                        "type": "string"
-                      },
-                      "type": {
-                        "type": "string"
-                      },
-                      "state": {
-                        "type": "string"
-                      }
+              "enabled": {
+                "type": "boolean",
+                "description": "SCIM is on."
+              },
+              "base_url": {
+                "type": "string",
+                "description": "The address of the SCIM server for the provider's settings."
+              },
+              "others_made": {
+                "type": "array",
+                "items": {
+                  "type": "string"
+                },
+                "description": "Who made a token or the Google key in use and is not the owner, by name: they may still have it."
+              },
+              "tokens": {
+                "type": "array",
+                "items": {
+                  "type": "object",
+                  "required": [
+                    "id",
+                    "created_at",
+                    "last_used_at"
+                  ],
+                  "properties": {
+                    "id": {
+                      "type": "string"
                     },
-                    "required": [
-                      "id",
-                      "type",
-                      "state"
-                    ]
+                    "created_at": {
+                      "type": "string",
+                      "format": "date-time"
+                    },
+                    "last_used_at": {
+                      "type": [
+                        "string",
+                        "null"
+                      ],
+                      "format": "date-time"
+                    }
                   }
-                ]
+                }
               },
               "users": {
                 "type": "integer"
@@ -17588,12 +17614,16 @@
                     },
                     "role": {
                       "type": "string"
+                    },
+                    "members": {
+                      "type": "integer"
                     }
                   },
                   "required": [
                     "id",
                     "name",
-                    "role"
+                    "role",
+                    "members"
                   ]
                 }
               },
@@ -17606,13 +17636,73 @@
               },
               "error": {
                 "type": "string"
+              },
+              "source": {
+                "type": "string",
+                "enum": [
+                  "",
+                  "google",
+                  "scim",
+                  "sign_in"
+                ],
+                "description": "Where the groups come from: SCIM, the groups claim at sign-in, or nothing that can send any."
+              },
+              "tested": {
+                "oneOf": [
+                  {
+                    "$ref": "#/components/schemas/TeamTestedGroups"
+                  },
+                  {
+                    "type": "null"
+                  }
+                ]
+              },
+              "google": {
+                "oneOf": [
+                  {
+                    "type": "object",
+                    "additionalProperties": false,
+                    "required": [
+                      "client_email",
+                      "read_at",
+                      "held"
+                    ],
+                    "properties": {
+                      "client_email": {
+                        "type": "string",
+                        "description": "The service account."
+                      },
+                      "read_at": {
+                        "type": [
+                          "string",
+                          "null"
+                        ],
+                        "format": "date-time"
+                      },
+                      "held": {
+                        "type": "integer",
+                        "description": "How many people the last read would remove, when that is more than half and an admin has to confirm it; else 0."
+                      }
+                    }
+                  },
+                  {
+                    "type": "null"
+                  }
+                ],
+                "description": "The reading of a Google Workspace (source google)."
               }
             },
             "required": [
-              "directory",
+              "enabled",
+              "base_url",
+              "tokens",
+              "others_made",
               "users",
               "groups",
-              "mapped_only"
+              "mapped_only",
+              "source",
+              "tested",
+              "google"
             ]
           },
           "paid": {
@@ -26559,6 +26649,31 @@
           }
         }
       },
+      "TeamTestedGroups": {
+        "type": "object",
+        "description": "The groups the provider sent in the last test sign-in.",
+        "required": [
+          "at",
+          "sent",
+          "names"
+        ],
+        "properties": {
+          "at": {
+            "type": "string",
+            "format": "date-time"
+          },
+          "sent": {
+            "type": "boolean",
+            "description": "False when there was no groups claim."
+          },
+          "names": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          }
+        }
+      },
       "TeamAgent": {
         "type": "object",
         "additionalProperties": false,
@@ -26604,6 +26719,80 @@
           },
           "mine": {
             "type": "boolean"
+          }
+        }
+      },
+      "TeamCompanyLogPage": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": [
+          "items"
+        ],
+        "properties": {
+          "items": {
+            "type": "array",
+            "maxItems": 200,
+            "items": {
+              "type": "object",
+              "additionalProperties": false,
+              "required": [
+                "at",
+                "source",
+                "action",
+                "subject",
+                "ok",
+                "answer"
+              ],
+              "properties": {
+                "at": {
+                  "type": "string",
+                  "format": "date-time"
+                },
+                "source": {
+                  "type": "string",
+                  "enum": [
+                    "sign_in",
+                    "directory"
+                  ]
+                },
+                "action": {
+                  "type": "string",
+                  "enum": [
+                    "sign_in",
+                    "directory_read",
+                    "user_created",
+                    "user_changed",
+                    "user_deactivated",
+                    "user_removed",
+                    "user_read",
+                    "group_created",
+                    "group_changed",
+                    "group_deactivated",
+                    "group_removed",
+                    "group_read",
+                    "other_created",
+                    "other_changed",
+                    "other_deactivated",
+                    "other_removed",
+                    "other_read"
+                  ]
+                },
+                "subject": {
+                  "type": "string",
+                  "description": "The person or group: a user name, a group's name, or the provider's id."
+                },
+                "ok": {
+                  "type": "boolean"
+                },
+                "answer": {
+                  "type": "string",
+                  "description": "Why it was refused; empty otherwise."
+                }
+              }
+            }
+          },
+          "next_cursor": {
+            "type": "string"
           }
         }
       }
@@ -63910,11 +64099,94 @@
         }
       }
     },
+    "/v1/teams/{team_id}/identity/log": {
+      "get": {
+        "operationId": "team_identity_log",
+        "summary": "What the team's company provider sent",
+        "description": "The last 30 days, newest first: what came over SCIM or was read from the directory, how it was answered, and sign-ins that failed. Owners and admins (security.manage) and auditors (audit.read).",
+        "security": [
+          {
+            "cookieSession": []
+          },
+          {
+            "bearerAccess": []
+          }
+        ],
+        "x-required-bearer-scopes": [
+          "machines:read"
+        ],
+        "parameters": [
+          {
+            "name": "team_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "cursor",
+            "in": "query",
+            "required": false,
+            "description": "Opaque cursor returned by the preceding page.",
+            "schema": {
+              "type": "string",
+              "maxLength": 512
+            }
+          },
+          {
+            "name": "limit",
+            "in": "query",
+            "required": false,
+            "description": "Defaults to 50.",
+            "schema": {
+              "type": "integer",
+              "minimum": 1,
+              "maximum": 200,
+              "default": 50
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "A page.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "additionalProperties": false,
+                  "required": [
+                    "data"
+                  ],
+                  "properties": {
+                    "data": {
+                      "$ref": "#/components/schemas/TeamCompanyLogPage"
+                    }
+                  }
+                }
+              }
+            }
+          },
+          "400": {
+            "$ref": "#/components/responses/Error"
+          },
+          "401": {
+            "$ref": "#/components/responses/Error"
+          },
+          "403": {
+            "$ref": "#/components/responses/Error"
+          },
+          "404": {
+            "$ref": "#/components/responses/Error"
+          }
+        }
+      }
+    },
     "/v1/teams/{team_id}/identity/portal": {
       "post": {
         "operationId": "team_identity_portal",
         "summary": "Open the WorkOS Admin Portal",
-        "description": "Creates the team WorkOS organization on first use and returns a short-lived Admin Portal link. domain_verification and sso (SAML) need the SAML add-on: 409 sso_needs_saml_addon; dsync needs a paid Team plan: 409 sso_needs_plan. A removed add-on runs to the end of the paid period. 409 company_oidc_active: the team signs in with its own provider.",
+        "description": "Creates the team WorkOS organization on first use and returns a short-lived Admin Portal link. domain_verification and sso (SAML) need the SAML add-on: 409 sso_needs_saml_addon. A removed add-on runs to the end of the paid period. 409 company_oidc_active: the team signs in with its own provider.",
         "security": [
           {
             "cookieSession": [],
@@ -63999,8 +64271,7 @@
                     "type": "string",
                     "enum": [
                       "domain_verification",
-                      "sso",
-                      "dsync"
+                      "sso"
                     ]
                   }
                 }
@@ -64199,7 +64470,7 @@
       "put": {
         "operationId": "team_identity_directory",
         "summary": "Directory group roles",
-        "description": "Map directory groups to roles (\"\" removes) and choose whether only mapped groups are provisioned.",
+        "description": "Map groups of the provider to roles (\"\" removes) and choose whether only members of mapped groups join.",
         "security": [
           {
             "cookieSession": [],
@@ -64287,6 +64558,406 @@
                 }
               }
             }
+          }
+        }
+      }
+    },
+    "/v1/teams/{team_id}/identity/google": {
+      "put": {
+        "operationId": "team_identity_google_save",
+        "summary": "Read people and groups from Google Workspace",
+        "description": "Takes the JSON key file of a Google service account that may read users and groups. Google is asked with it before it is stored, encrypted. Read every 15 minutes. Error codes: google_key_invalid, google_refused, directory_scim_on, company_domain_missing, sso_needs_plan.",
+        "security": [
+          {
+            "cookieSession": [],
+            "csrfHeader": []
+          },
+          {
+            "bearerAccess": []
+          }
+        ],
+        "x-required-bearer-scopes": [
+          "machines:connect"
+        ],
+        "parameters": [
+          {
+            "name": "team_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Result.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "required": [
+                    "data"
+                  ],
+                  "properties": {
+                    "data": {
+                      "$ref": "#/components/schemas/TeamIdentityStatus"
+                    }
+                  }
+                }
+              }
+            }
+          },
+          "400": {
+            "$ref": "#/components/responses/Error"
+          },
+          "401": {
+            "$ref": "#/components/responses/Error"
+          },
+          "403": {
+            "$ref": "#/components/responses/Error"
+          },
+          "404": {
+            "$ref": "#/components/responses/Error"
+          },
+          "409": {
+            "$ref": "#/components/responses/Error"
+          },
+          "503": {
+            "$ref": "#/components/responses/Error"
+          }
+        },
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "additionalProperties": false,
+                "required": [
+                  "key"
+                ],
+                "properties": {
+                  "key": {
+                    "type": "string",
+                    "maxLength": 16384,
+                    "description": "The whole key file."
+                  }
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/v1/teams/{team_id}/identity/google/read": {
+      "post": {
+        "operationId": "team_identity_google_read",
+        "summary": "Read the Google Workspace now",
+        "description": "With confirm the next read may remove more than half of the people that Google brought.",
+        "security": [
+          {
+            "cookieSession": [],
+            "csrfHeader": []
+          },
+          {
+            "bearerAccess": []
+          }
+        ],
+        "x-required-bearer-scopes": [
+          "machines:connect"
+        ],
+        "parameters": [
+          {
+            "name": "team_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Result.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "required": [
+                    "data"
+                  ],
+                  "properties": {
+                    "data": {
+                      "$ref": "#/components/schemas/TeamIdentityStatus"
+                    }
+                  }
+                }
+              }
+            }
+          },
+          "400": {
+            "$ref": "#/components/responses/Error"
+          },
+          "401": {
+            "$ref": "#/components/responses/Error"
+          },
+          "403": {
+            "$ref": "#/components/responses/Error"
+          },
+          "404": {
+            "$ref": "#/components/responses/Error"
+          },
+          "409": {
+            "$ref": "#/components/responses/Error"
+          },
+          "503": {
+            "$ref": "#/components/responses/Error"
+          }
+        },
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "additionalProperties": false,
+                "required": [
+                  "confirm"
+                ],
+                "properties": {
+                  "confirm": {
+                    "type": "boolean"
+                  }
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/v1/teams/{team_id}/identity/scim": {
+      "delete": {
+        "operationId": "team_identity_scim_off",
+        "summary": "Turn SCIM off",
+        "description": "Ends the tokens and forgets the people and groups the provider sent. Everybody stays, as an ordinary member.",
+        "security": [
+          {
+            "cookieSession": [],
+            "csrfHeader": []
+          },
+          {
+            "bearerAccess": []
+          }
+        ],
+        "x-required-bearer-scopes": [
+          "machines:connect"
+        ],
+        "parameters": [
+          {
+            "name": "team_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Result.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "required": [
+                    "data"
+                  ],
+                  "properties": {
+                    "data": {
+                      "$ref": "#/components/schemas/TeamIdentityStatus"
+                    }
+                  }
+                }
+              }
+            }
+          },
+          "400": {
+            "$ref": "#/components/responses/Error"
+          },
+          "401": {
+            "$ref": "#/components/responses/Error"
+          },
+          "403": {
+            "$ref": "#/components/responses/Error"
+          },
+          "404": {
+            "$ref": "#/components/responses/Error"
+          },
+          "409": {
+            "$ref": "#/components/responses/Error"
+          },
+          "503": {
+            "$ref": "#/components/responses/Error"
+          }
+        }
+      }
+    },
+    "/v1/teams/{team_id}/identity/scim/tokens": {
+      "post": {
+        "operationId": "team_identity_scim_token",
+        "summary": "Create a SCIM token",
+        "description": "The token is shown once. The first one turns SCIM on. 409 scim_token_limit with two tokens, 409 sso_needs_plan without a paid Team plan.",
+        "security": [
+          {
+            "cookieSession": [],
+            "csrfHeader": []
+          },
+          {
+            "bearerAccess": []
+          }
+        ],
+        "x-required-bearer-scopes": [
+          "machines:connect"
+        ],
+        "parameters": [
+          {
+            "name": "team_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Result.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "required": [
+                    "data"
+                  ],
+                  "properties": {
+                    "data": {
+                      "type": "object",
+                      "required": [
+                        "token",
+                        "base_url",
+                        "status"
+                      ],
+                      "properties": {
+                        "token": {
+                          "type": "string"
+                        },
+                        "base_url": {
+                          "type": "string",
+                          "description": "The address of the SCIM server for the provider's settings."
+                        },
+                        "status": {
+                          "$ref": "#/components/schemas/TeamIdentityStatus"
+                        }
+                      }
+                    }
+                  }
+                }
+              }
+            }
+          },
+          "400": {
+            "$ref": "#/components/responses/Error"
+          },
+          "401": {
+            "$ref": "#/components/responses/Error"
+          },
+          "403": {
+            "$ref": "#/components/responses/Error"
+          },
+          "404": {
+            "$ref": "#/components/responses/Error"
+          },
+          "409": {
+            "$ref": "#/components/responses/Error"
+          },
+          "503": {
+            "$ref": "#/components/responses/Error"
+          }
+        }
+      }
+    },
+    "/v1/teams/{team_id}/identity/scim/tokens/{token_id}": {
+      "delete": {
+        "operationId": "team_identity_scim_token_remove",
+        "summary": "Remove a SCIM token",
+        "description": "The provider gets no answer with it from then on.",
+        "security": [
+          {
+            "cookieSession": [],
+            "csrfHeader": []
+          },
+          {
+            "bearerAccess": []
+          }
+        ],
+        "x-required-bearer-scopes": [
+          "machines:connect"
+        ],
+        "parameters": [
+          {
+            "name": "team_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "token_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Result.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "required": [
+                    "data"
+                  ],
+                  "properties": {
+                    "data": {
+                      "$ref": "#/components/schemas/TeamIdentityStatus"
+                    }
+                  }
+                }
+              }
+            }
+          },
+          "400": {
+            "$ref": "#/components/responses/Error"
+          },
+          "401": {
+            "$ref": "#/components/responses/Error"
+          },
+          "403": {
+            "$ref": "#/components/responses/Error"
+          },
+          "404": {
+            "$ref": "#/components/responses/Error"
+          },
+          "409": {
+            "$ref": "#/components/responses/Error"
+          },
+          "503": {
+            "$ref": "#/components/responses/Error"
           }
         }
       }
@@ -84379,6 +85050,9 @@
                         },
                         "team_id": {
                           "type": "string"
+                        },
+                        "groups": {
+                          "$ref": "#/components/schemas/TeamTestedGroups"
                         }
                       }
                     }

@@ -169,6 +169,8 @@
   "tunnel_address_burst": 10,
   "search_per_minute": 300,
   "search_burst": 60,
+  "scim_per_minute": 3000,
+  "scim_burst": 300,
   "selfhost_port_probe_per_minute": 6,
   "selfhost_port_probe_burst": 12,
   "max_clients": 100000

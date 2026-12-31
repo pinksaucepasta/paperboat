@@ -28,6 +28,7 @@ var (
 	OperatorMutationError = operatorMutationError
 	OperatorMutation      = operatorMutation
 	OperatorRead          = operatorRead
+	LimitedAddress        = limitedAddress
 )
 
 // WithUser is ctx as an authenticated request of user carries it, with the API token that authenticated it (nil: a

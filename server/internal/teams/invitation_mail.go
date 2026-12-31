@@ -45,8 +45,9 @@ func (s *Service) enqueueInvitation(ctx context.Context, tx *db.Tx, id string, e
 		return "", nil
 	}
 	var address, name string
+	var directory bool // the company named them, no admin
 	var expires time.Time
-	err = tx.QueryRow(ctx, `SELECT coalesce(i.recipient_email,CASE WHEN u.email_verified AND u.status='active' THEN u.primary_email END,''),coalesce(t.display_name,t.team_id),i.expires_at FROM team_invitations i JOIN teams t USING(team_id) LEFT JOIN users u ON u.id=i.recipient_account WHERE i.invitation_id=$1`, id).Scan(&address, &name, &expires)
+	err = tx.QueryRow(ctx, `SELECT coalesce(i.recipient_email,CASE WHEN u.email_verified AND u.status='active' THEN u.primary_email END,''),coalesce(t.display_name,t.team_id),i.expires_at,i.directory_user_id IS NOT NULL FROM team_invitations i JOIN teams t USING(team_id) LEFT JOIN users u ON u.id=i.recipient_account WHERE i.invitation_id=$1`, id).Scan(&address, &name, &expires, &directory)
 	if err != nil {
 		return "", err
 	}
@@ -96,7 +97,7 @@ func (s *Service) enqueueInvitation(ctx context.Context, tx *db.Tx, id string, e
 		return "", err
 	}
 	mailID := "mail_" + uuid.NewString()
-	message := invitationMessage(s.mail, address, name, button, url, expires)
+	message := invitationMessage(s.mail, address, name, button, url, expires, directory)
 	if err = transactionalmail.EnqueueTx(ctx, tx, mailID, &id, message); err != nil {
 		return "", err
 	}
@@ -186,12 +187,16 @@ func (s *Service) ResendInvitation(ctx context.Context, account, team, id string
 	return out, err
 }
 
-func invitationMessage(policy config.TransactionalMail, address, team, button, url string, expires time.Time) transactionalmail.Message {
+func invitationMessage(policy config.TransactionalMail, address, team, button, url string, expires time.Time, directory bool) transactionalmail.Message {
+	heading, why := "You are invited to join "+team+" on Paperboat", "You got this because a team admin invited this address."
+	if directory {
+		heading, why = "Your company added you to "+team+" on Paperboat", "You got this because your company’s directory names this address."
+	}
 	return transactionalmail.Compose(policy, address, "Paperboat team invitation", transactionalmail.Content{
-		Heading:    "You are invited to join " + team + " on Paperboat",
+		Heading:    heading,
 		Paragraphs: []string{"This invitation expires " + transactionalmail.Time(expires) + "."},
 		Button:     &transactionalmail.Button{Label: button, URL: url},
-		Why:        "You got this because a team admin invited this address.",
+		Why:        why,
 	})
 }
 

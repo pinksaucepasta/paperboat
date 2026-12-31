@@ -17,9 +17,8 @@ import (
 	serverdiagnostics "github.com/pinksaucepasta/paperboat/server/internal/diagnostics"
 )
 
-// WorkOS is the part of the WorkOS API that team SSO and directory sync use (PLAN F19-02..06):
-// organizations, Admin Portal links, the Events API, and SSO connections and directories.
-// WorkOS owns IdP configuration; Paperboat reads state and never handles SAML or SCIM itself.
+// WorkOS is the part of the WorkOS API that SAML sign-in of a team uses: organizations, Admin Portal links, the Events API,
+// and SSO connections. WorkOS owns the SAML configuration; Paperboat reads its state.
 type WorkOS interface {
 	CreateOrganization(ctx context.Context, name, externalID, key string) (string, error)
 	DeleteOrganization(ctx context.Context, id string) error
@@ -33,16 +32,12 @@ type Event struct {
 	ID             string
 	Type           string
 	OrganizationID string
-	DirectoryID    string
 }
 
 // OrganizationState is everything Paperboat mirrors about one team's organization.
 type OrganizationState struct {
 	Domains     []Domain
 	Connections []Connection
-	Directory   *Directory
-	Users       []DirectoryUser
-	Groups      []DirectoryGroup
 }
 
 type Domain struct {
@@ -60,36 +55,11 @@ type Connection struct {
 	State string `json:"state"`
 }
 
-type Directory struct {
-	ID    string `json:"id"`
-	Type  string `json:"type"`
-	State string `json:"state"`
-}
-
-type DirectoryUser struct {
-	ID     string
-	Email  string
-	Active bool
-	Groups []string
-}
-
-type DirectoryGroup struct {
-	ID   string `json:"id"`
-	Name string `json:"name"`
-}
-
-// EventTypes are the WorkOS events that change a team's SSO or directory state.
+// EventTypes are the WorkOS events that change a team's SSO state.
 var EventTypes = []string{
 	"connection.activated", "connection.deactivated", "connection.deleted",
 	"organization.updated", "organization_domain.verified", "organization_domain.verification_failed",
-	"dsync.activated", "dsync.deleted",
-	"dsync.user.created", "dsync.user.updated", "dsync.user.deleted",
-	"dsync.group.created", "dsync.group.updated", "dsync.group.deleted",
-	"dsync.group.user_added", "dsync.group.user_removed",
 }
-
-// MaxDirectoryUsers bounds one organization reconcile.
-const MaxDirectoryUsers = 10000
 
 type HTTPWorkOS struct {
 	BaseURL, APIKey string
@@ -335,26 +305,12 @@ func (c HTTPWorkOS) Events(ctx context.Context, after string, limit int) ([]Even
 	for _, e := range out.Data {
 		var data struct {
 			OrganizationID string `json:"organization_id"`
-			DirectoryID    string `json:"directory_id"`
 			ID             string `json:"id"`
-			User           struct {
-				OrganizationID string `json:"organization_id"`
-				DirectoryID    string `json:"directory_id"`
-			} `json:"user"`
 		}
 		_ = json.Unmarshal(e.Data, &data)
-		ev := Event{ID: e.ID, Type: e.Event, OrganizationID: data.OrganizationID, DirectoryID: data.DirectoryID}
-		if ev.OrganizationID == "" {
-			ev.OrganizationID = data.User.OrganizationID
-		}
-		if ev.DirectoryID == "" {
-			ev.DirectoryID = data.User.DirectoryID
-		}
+		ev := Event{ID: e.ID, Type: e.Event, OrganizationID: data.OrganizationID}
 		if strings.HasPrefix(e.Event, "organization.") && ev.OrganizationID == "" {
 			ev.OrganizationID = data.ID
-		}
-		if strings.HasPrefix(e.Event, "dsync.") && !strings.HasPrefix(e.Event, "dsync.user") && !strings.HasPrefix(e.Event, "dsync.group") && ev.DirectoryID == "" {
-			ev.DirectoryID = data.ID
 		}
 		events = append(events, ev)
 		next = e.ID
@@ -362,7 +318,7 @@ func (c HTTPWorkOS) Events(ctx context.Context, after string, limit int) ([]Even
 	return events, next, nil
 }
 
-// Organization reads the current SSO and directory state of one organization.
+// Organization reads the current SSO state of one organization.
 func (c HTTPWorkOS) Organization(ctx context.Context, id string) (OrganizationState, error) {
 	var out OrganizationState
 	var org struct {
@@ -386,121 +342,5 @@ func (c HTTPWorkOS) Organization(ctx context.Context, id string) (OrganizationSt
 	for _, conn := range connections.Data {
 		out.Connections = append(out.Connections, Connection{ID: conn.ID, Type: conn.Type, State: conn.State})
 	}
-	var directories struct {
-		Data []Directory `json:"data"`
-	}
-	if err := c.do(ctx, "list directories", http.MethodGet, "/directories?limit=10&organization_id="+url.QueryEscape(id), "", nil, &directories); err != nil {
-		return out, err
-	}
-	for _, d := range directories.Data {
-		if d.State == "linked" || d.State == "active" {
-			dir := d
-			out.Directory = &dir
-			break
-		}
-	}
-	if out.Directory == nil {
-		return out, nil
-	}
-	if err := c.directoryGroups(ctx, out.Directory.ID, &out); err != nil {
-		return out, err
-	}
-	return out, c.directoryUsers(ctx, out.Directory.ID, &out)
-}
-
-func (c HTTPWorkOS) directoryGroups(ctx context.Context, directory string, out *OrganizationState) error {
-	after := ""
-	for {
-		var page struct {
-			Data         []DirectoryGroup `json:"data"`
-			ListMetadata struct {
-				After string `json:"after"`
-			} `json:"list_metadata"`
-		}
-		q := url.Values{"directory": {directory}, "limit": {"100"}}
-		if after != "" {
-			q.Set("after", after)
-		}
-		if err := c.do(ctx, "list directory groups", http.MethodGet, "/directory_groups?"+q.Encode(), "", nil, &page); err != nil {
-			return err
-		}
-		out.Groups = append(out.Groups, page.Data...)
-		if page.ListMetadata.After == "" || len(out.Groups) > MaxDirectoryUsers {
-			return nil
-		}
-		after = page.ListMetadata.After
-	}
-}
-
-// directoryUsers lists the directory's users, then each group's members: WorkOS no longer fills a
-// directory user's groups, so membership comes only from listing users by group.
-func (c HTTPWorkOS) directoryUsers(ctx context.Context, directory string, out *OrganizationState) error {
-	index := map[string]int{}
-	if err := c.eachDirectoryUser(ctx, url.Values{"directory": {directory}}, func(user DirectoryUser) error {
-		index[user.ID] = len(out.Users)
-		out.Users = append(out.Users, user)
-		if len(out.Users) > MaxDirectoryUsers {
-			return ErrDirectoryTooLarge
-		}
-		return nil
-	}); err != nil {
-		return err
-	}
-	for _, g := range out.Groups {
-		if err := c.eachDirectoryUser(ctx, url.Values{"group": {g.ID}}, func(user DirectoryUser) error {
-			if i, ok := index[user.ID]; ok {
-				out.Users[i].Groups = append(out.Users[i].Groups, g.ID)
-			}
-			return nil
-		}); err != nil {
-			return err
-		}
-	}
-	return nil
-}
-
-// eachDirectoryUser pages through GET /directory_users with filter (directory or group).
-func (c HTTPWorkOS) eachDirectoryUser(ctx context.Context, filter url.Values, visit func(DirectoryUser) error) error {
-	after := ""
-	for {
-		var page struct {
-			Data []struct {
-				ID     string `json:"id"`
-				Email  string `json:"email"`
-				State  string `json:"state"`
-				Emails []struct {
-					Primary bool   `json:"primary"`
-					Value   string `json:"value"`
-				} `json:"emails"`
-			} `json:"data"`
-			ListMetadata struct {
-				After string `json:"after"`
-			} `json:"list_metadata"`
-		}
-		q := url.Values{"limit": {"100"}}
-		for k, v := range filter {
-			q[k] = v
-		}
-		if after != "" {
-			q.Set("after", after)
-		}
-		if err := c.do(ctx, "list directory users", http.MethodGet, "/directory_users?"+q.Encode(), "", nil, &page); err != nil {
-			return err
-		}
-		for _, u := range page.Data {
-			user := DirectoryUser{ID: u.ID, Email: strings.ToLower(strings.TrimSpace(u.Email)), Active: u.State == "active"}
-			for _, e := range u.Emails {
-				if user.Email == "" && e.Primary {
-					user.Email = strings.ToLower(strings.TrimSpace(e.Value))
-				}
-			}
-			if err := visit(user); err != nil {
-				return err
-			}
-		}
-		if page.ListMetadata.After == "" {
-			return nil
-		}
-		after = page.ListMetadata.After
-	}
+	return out, nil
 }

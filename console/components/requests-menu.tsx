@@ -230,8 +230,10 @@ function InvitationRequest({ invitation }: { invitation: TeamInvitation }) {
           {roleLabels[invitation.role]?.toLowerCase() ?? invitation.role}
         </span>
         <span className="text-xs text-muted-foreground">
-          Invited by {invitation.created_by_name || invitation.created_by_email} · expires{" "}
-          <Time iso={invitation.expires_at} relative />
+          {invitation.from_directory
+            ? "Your company added you"
+            : `Invited by ${invitation.created_by_name || invitation.created_by_email}`}{" "}
+          · expires <Time iso={invitation.expires_at} relative />
         </span>
       </div>
       <Answer pending={answer.isPending} error={answer.error} answer={answer.mutate} accept="Join team" />

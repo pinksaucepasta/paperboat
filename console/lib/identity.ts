@@ -1,12 +1,12 @@
 "use client"
 
-import { queryOptions } from "@tanstack/react-query"
+import { infiniteQueryOptions, queryOptions } from "@tanstack/react-query"
 import { api, idempotencyKey, type Data, type Schemas } from "@/lib/api"
 
 /*
  * Team SSO and directory sync (F19, server/docs/teams-business.md). The shape is OpenAPI's
  * TeamIdentityStatus as the server sends it (teamidentity.Status): every list is present, possibly
- * empty; only `directory.directory` can be null. Owners and admins change it (`security.manage`);
+ * empty. Owners and admins change it (`security.manage`);
  * auditors see it.
  */
 
@@ -16,8 +16,8 @@ export type SsoDomain = TeamIdentity["sso"]["domains"][number]
 /** `role` "" means the group gives no role. */
 export type DirectoryGroup = TeamIdentity["directory"]["groups"][number]
 
-/** What the WorkOS Admin Portal opens for: verify a domain, set up SSO, connect a directory. */
-export type PortalIntent = "domain_verification" | "sso" | "dsync"
+/** What the WorkOS Admin Portal opens for: verify a domain, set up SAML. */
+export type PortalIntent = "domain_verification" | "sso"
 
 const path = (team: string) => `teams/${encodeURIComponent(team)}/identity`
 const json = { "content-type": "application/json" }
@@ -26,6 +26,23 @@ export const identityQuery = (team: string) =>
   queryOptions({
     queryKey: ["team", team, "identity"],
     queryFn: ({ signal }) => api<TeamIdentity>(path(team), { signal }),
+    staleTime: 30_000,
+  })
+
+type CompanyLog = Data<"/v1/teams/{team_id}/identity/log">
+export type CompanyLogEntry = CompanyLog["items"][number]
+
+/** What the company's provider sent and how it was answered, newest first. */
+export const companyLogQuery = (team: string, limit: number) =>
+  infiniteQueryOptions({
+    queryKey: ["team", team, "identity-log"],
+    queryFn: ({ pageParam, signal }) =>
+      api<CompanyLog>(
+        `${path(team)}/log?${new URLSearchParams({ limit: String(limit), ...(pageParam && { cursor: pageParam }) })}`,
+        { signal },
+      ),
+    initialPageParam: "",
+    getNextPageParam: (page) => page.next_cursor || undefined,
     staleTime: 30_000,
   })
 
@@ -85,6 +102,17 @@ export const setExempt = (team: string, accountId: string, exempt: boolean) =>
     body: JSON.stringify({ account_id: accountId, exempt }),
   })
 
+/** The token is in this answer only. */
+export const createScimToken = (team: string) =>
+  change<Data<"/v1/teams/{team_id}/identity/scim/tokens", "post">>(team, "POST", "scim/tokens")
+export const removeScimToken = (team: string, id: string) =>
+  change(team, "DELETE", `scim/tokens/${encodeURIComponent(id)}`)
+/** The JSON key file of the service account that reads the company's Google Workspace. */
+export const saveGoogle = (team: string, key: string) => change(team, "PUT", "google", { key })
+/** Reads it at once; confirm lets this read remove more than half of the people. */
+export const readGoogle = (team: string, confirm: boolean) => change(team, "POST", "google/read", { confirm })
+export const stopScim = (team: string) => change(team, "DELETE", "scim")
+
 export const updateDirectory = (team: string, groupRoles: Record<string, string>, mappedOnly: boolean) =>
   api<TeamIdentity>(`${path(team)}/directory`, {
     method: "PUT",
@@ -110,17 +138,13 @@ export function providerName(type: string): string {
     GoogleOAuth: "Google",
     MicrosoftOAuth: "Microsoft",
     AzureSAML: "Microsoft Entra ID (SAML)",
-    AzureSCIMV2_0: "Microsoft Entra ID",
-    OktaSCIMV2_0: "Okta",
-    GenericSCIMV2_0: "SCIM",
-    GoogleWorkspace: "Google Workspace",
   }
   // Vendor names keep their own spelling (OneLogin, JumpCloud); only the protocol is set apart.
   return (
     known[type] ??
     type
       .replace(/V\d_\d$/, "")
-      .replace(/(SAML|OIDC|SCIM|OAuth)$/, " $1")
+      .replace(/(SAML|OIDC|OAuth)$/, " $1")
       .trim()
   )
 }

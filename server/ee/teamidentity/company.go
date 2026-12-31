@@ -14,7 +14,6 @@ import (
 
 	"github.com/pinksaucepasta/paperboat/server/internal/audit"
 	"github.com/pinksaucepasta/paperboat/server/internal/auth"
-	"github.com/pinksaucepasta/paperboat/server/internal/config"
 	"github.com/pinksaucepasta/paperboat/server/internal/credentials"
 	"github.com/pinksaucepasta/paperboat/server/internal/db"
 	"github.com/pinksaucepasta/paperboat/server/internal/oidclogin"
@@ -58,8 +57,6 @@ type Company struct {
 	Auth          *auth.Service
 	OIDC          *oidclogin.Client
 	EncryptionKey string
-	// Mail tells the owner and the admins when the provider changes.
-	Mail config.TransactionalMail
 	// ConsoleOrigin has the page the provider sends people back to.
 	ConsoleOrigin string
 	// AgentLifetime ends the authorization of an AI agent (config MCP.MaxAuthorizationAge).
@@ -398,6 +395,9 @@ func (s *Service) SaveOIDC(ctx context.Context, account, team string, in OIDCSet
 		} else if saml {
 			return ErrSAMLActive
 		}
+		if err := mayReplaceTx(ctx, tx, t, team, issuer, in.ClientID); err != nil {
+			return err
+		}
 		var secret []byte
 		if in.ClientSecret != "" {
 			if secret, err = secrets.Encrypt(s.company.EncryptionKey, in.ClientSecret); err != nil {
@@ -422,6 +422,15 @@ func (s *Service) SaveOIDC(ctx context.Context, account, team string, in OIDCSet
 	})
 }
 
+// mayReplaceTx refuses another provider, or another registration at it, from an account that may not fill the mapped groups.
+func mayReplaceTx(ctx context.Context, tx *db.Tx, t teamRow, team, issuer, client string) error {
+	live, err := provider(ctx, tx, team, true)
+	if err != nil || live != nil && live.Issuer == issuer && live.ClientID == client {
+		return err
+	}
+	return mayFillGroupsTx(ctx, tx, t, team, false)
+}
+
 // RemoveOIDC removes the settings that wait for a test, or else the provider itself, which ends the company sign-in.
 func (s *Service) RemoveOIDC(ctx context.Context, account, team string) (Status, error) {
 	return s.companyTx(ctx, account, team, func(ctx context.Context, tx *db.Tx, t teamRow) error {
@@ -439,18 +448,33 @@ func (s *Service) RemoveOIDC(ctx context.Context, account, team string) (Status,
 		if tag.RowsAffected() == 0 {
 			return ErrNoCompanyProvider
 		}
+		if _, err = tx.Exec(ctx, `DELETE FROM team_company_failures WHERE team_id=$1 AND source=$2`, team, logSignIn); err != nil {
+			return err
+		}
+		// The next provider starts without the roles of this one's groups.
+		if _, err = tx.Exec(ctx, `DELETE FROM team_directory_group_roles WHERE team_id=$1 AND NOT EXISTS(SELECT 1 FROM team_scim WHERE team_id=$1)`, team); err != nil {
+			return err
+		}
 		if _, err = tx.Exec(ctx, `DELETE FROM sign_in_provider_trips WHERE team_id=$1`, team); err != nil {
 			return err
 		}
 		if _, err = tx.Exec(ctx, `DELETE FROM team_company_identities WHERE team_id=$1`, team); err != nil {
 			return err
 		}
-		if err = s.noticeTx(ctx, tx, account, team, "removed"); err != nil {
+		if err = s.noticeTx(ctx, tx, account, team, noticeSignIn, "removed"); err != nil {
 			return err
 		}
 		return teams.AuditDirectoryChangeTx(ctx, tx, account, team, "sso.provider_removed", nil)
 	})
 }
+
+// The parts of a team that whoever controls the company's provider decides about, as noticeTx names them.
+const (
+	noticeSignIn    = "company sign-in"
+	noticeDirectory = "directory sync"
+)
+
+var noticeDecides = map[string]string{noticeSignIn: "who signs in to the team", noticeDirectory: "who is in the team"}
 
 // samlNoticeTx mails the owner and the admins when the SAML connection in use becomes another one; connections is what WorkOS
 // has now, before the sync stores it. WorkOS does not say who changed it, only we know who went to its setup page.
@@ -478,17 +502,17 @@ func (s *Service) samlNoticeTx(ctx context.Context, tx *db.Tx, team string, conn
 	} else if len(now) == 0 {
 		what = "removed"
 	}
-	return s.mailNoticeTx(ctx, tx, opened, team, what, "It was done on the SAML setup page")
+	return s.mailNoticeTx(ctx, tx, opened, team, noticeSignIn, what, "It was done on the SAML setup page")
 }
 
-// noticeTx mails the owner and the admins that actor set up, changed or removed the team's company sign-in: whoever controls
-// the provider decides who enters the team.
-func (s *Service) noticeTx(ctx context.Context, tx *db.Tx, actor, team, what string) error {
-	return s.mailNoticeTx(ctx, tx, actor, team, what, "")
+// noticeTx mails the owner and the admins that actor set up, changed or removed the team's company sign-in or directory sync:
+// whoever controls the provider decides who enters the team.
+func (s *Service) noticeTx(ctx context.Context, tx *db.Tx, actor, team, part, what string) error {
+	return s.mailNoticeTx(ctx, tx, actor, team, part, what, "")
 }
 
 // mailNoticeTx: setup, when not empty, says where it was done, and actor is who last opened that page, if anybody did.
-func (s *Service) mailNoticeTx(ctx context.Context, tx *db.Tx, actor, team, what, setup string) error {
+func (s *Service) mailNoticeTx(ctx context.Context, tx *db.Tx, actor, team, part, what, setup string) error {
 	var name, who, id string
 	if err := tx.QueryRow(ctx, `SELECT coalesce(nullif(t.display_name,''),t.team_id),coalesce((SELECT coalesce(nullif(u.display_name,''),u.primary_email) FROM users u WHERE u.id=$2),''),gen_random_uuid()::text
  FROM teams t WHERE t.team_id=$1`, team, actor).Scan(&name, &who, &id); err != nil {
@@ -510,12 +534,12 @@ func (s *Service) mailNoticeTx(ctx context.Context, tx *db.Tx, actor, team, what
 	if err != nil {
 		return err
 	}
-	link := strings.TrimRight(s.company.ConsoleOrigin, "/") + "/team?team=" + url.QueryEscape(team) + "&tab=security"
+	link := strings.TrimRight(s.mail.ConsoleOrigin, "/") + "/team?team=" + url.QueryEscape(team) + "&tab=security"
 	for i, address := range addresses {
-		title := "The company sign-in of " + name + " was " + what
-		if _, err = transactionalmail.EnqueueOnceTx(ctx, tx, "company-sign-in:"+id+":"+strconv.Itoa(i), transactionalmail.Compose(s.company.Mail, address, "Paperboat: "+title, transactionalmail.Content{
+		title := "The " + part + " of " + name + " was " + what
+		if _, err = transactionalmail.EnqueueOnceTx(ctx, tx, strings.ReplaceAll(part, " ", "-")+":"+id+":"+strconv.Itoa(i), transactionalmail.Compose(s.mail, address, "Paperboat: "+title, transactionalmail.Content{
 			Heading:    title,
-			Paragraphs: []string{by + ". If you did not expect this, look at it now: the provider decides who signs in to the team."},
+			Paragraphs: []string{by + ". If you did not expect this, look at it now: the provider decides " + noticeDecides[part] + "."},
 			Button:     &transactionalmail.Button{Label: "Open the team", URL: link},
 			Why:        "You got this because you administer this team.",
 		})); err != nil {

@@ -29,6 +29,7 @@ const provider = (kind = "okta") => ({
 const identity = (sso = {}, over = {}) => ({
   organization: false,
   can_manage: true,
+  can_map_admins: true,
   paid: true,
   saml_addon: false,
   sso: {
@@ -49,7 +50,18 @@ const identity = (sso = {}, over = {}) => ({
     sign_in_url: `${origin}/login/team/acme`,
     ...sso,
   },
-  directory: { directory: null, users: 0, groups: [], mapped_only: false },
+  directory: {
+    enabled: false,
+    source: "",
+    google: null,
+    tested: null,
+    base_url: "https://api.example.test/scim/v2",
+    tokens: [],
+    others_made: [],
+    users: 0,
+    groups: [],
+    mapped_only: false,
+  },
   ...over,
 })
 const live = { kind: "oidc", oidc: provider(), domains: [{ ...domain, state: "verified" }] }
@@ -392,6 +404,144 @@ await step(
     same(sent, [
       ["PUT teams/acme/identity/sso", { required: true }],
       ["PUT teams/acme/identity/sso", { required: true, confirm: "digest-1" }],
+    ])
+  },
+)
+const groups = [
+  { id: "g1", name: "engineering@example.test", role: "member", members: 31 },
+  { id: "g2", name: "platform@example.test", role: "admin", members: 4 },
+  { id: "g3", name: "finance@example.test", role: "", members: 0 },
+]
+const none = identity(live).directory
+const directoryOf = (over) => identity(live, { directory: { ...none, ...over } })
+const scim = directoryOf({
+  enabled: true,
+  source: "scim",
+  tokens: [{ id: "sct_1", created_at: "2026-12-01T09:00:00Z", last_used_at: "2026-12-30T09:00:00Z" }],
+  users: 42,
+  groups,
+  synced_at: "2026-12-30T09:00:00Z",
+})
+const google = (held) =>
+  directoryOf({
+    enabled: true,
+    source: "google",
+    google: { client_email: "paperboat@company.iam.example.test", read_at: "2026-12-30T09:00:00Z", held },
+    users: 212,
+    groups,
+    mapped_only: true,
+    synced_at: "2026-12-30T09:00:00Z",
+  })
+const section = (page) => page.locator("#directory-sync").locator("..")
+await step(
+  "directory sync with a provider that sends",
+  {
+    "GET teams/acme/identity": identity(live),
+    "POST teams/acme/identity/scim/tokens": {
+      token: "pbscim_example",
+      base_url: "https://api.example.test/scim/v2",
+      status: scim,
+    },
+  },
+  async ({ page, sent, picture }) => {
+    await visit(page, "/team?team=acme&tab=security")
+    await section(page).getByRole("button", { name: "Set up" }).click()
+    const dialog = page.getByRole("dialog")
+    await dialog.getByText("Your provider").waitFor()
+    await picture("directory-setup")
+    await dialog.getByRole("button", { name: "Continue" }).click()
+    await dialog.getByText("pbscim_example").waitFor()
+    await dialog.getByText("Push Groups").waitFor()
+    await picture("directory-token")
+    await dialog.getByText("I saved it").click()
+    await dialog.getByRole("button", { name: "Done" }).click()
+    await page.getByText("engineering@example.test").waitFor()
+    await page.getByText("carol@other.test").waitFor()
+    await picture("directory-scim")
+    same(sent, [["POST teams/acme/identity/scim/tokens", null]])
+  },
+)
+await step(
+  "an admin who is not the owner gives no Admin role through a group",
+  { "GET teams/acme/identity": { ...scim, can_map_admins: false } },
+  async ({ page, picture }) => {
+    await visit(page, "/team?team=acme&tab=security")
+    await page.getByLabel("platform@example.test").waitFor()
+    if (await page.getByLabel("platform@example.test").isEnabled())
+      throw new Error("an admin can change the Admin group")
+    if (await section(page).getByRole("button", { name: "New token" }).isEnabled())
+      throw new Error("an admin can make a token while a group makes admins")
+    await page.getByLabel("engineering@example.test").click()
+    const option = page.getByRole("option", { name: "Admin (only the owner)" })
+    await option.waitFor()
+    if ((await option.getAttribute("aria-disabled")) !== "true") throw new Error("Admin can be chosen")
+    await picture("directory-admin")
+  },
+)
+await step(
+  "the owner hears who else may have the token before a group makes admins",
+  {
+    "GET teams/acme/identity": { ...scim, directory: { ...scim.directory, others_made: ["Ben Ito"] } },
+    "PUT teams/acme/identity/directory": scim,
+  },
+  async ({ page, sent, picture }) => {
+    await visit(page, "/team?team=acme&tab=security")
+    const choose = async (role) => {
+      await page.getByLabel("engineering@example.test").click()
+      await page.getByRole("option", { name: role, exact: true }).click()
+    }
+    const dialog = page.getByRole("alertdialog")
+    await choose("Admin")
+    await dialog.getByText("Ben Ito made the token in use").waitFor()
+    await picture("directory-others-token")
+    // A question with a long name in it is readable whole, and stays inside its box.
+    const title = dialog.locator('[data-slot="alert-dialog-title"]')
+    const whole = await title.evaluate((node) => {
+      const [text, box] = [node.textContent, node.closest('[role="alertdialog"]').getBoundingClientRect()]
+      node.textContent = `Delete ${"a-very-long-name".repeat(8)}’s variables?`
+      const [now, height] = [node.getBoundingClientRect(), parseFloat(getComputedStyle(node).lineHeight)]
+      const fits =
+        now.left >= box.left &&
+        now.right <= box.right &&
+        node.scrollWidth <= node.clientWidth &&
+        now.height > height * 1.5
+      node.textContent = text
+      return fits
+    })
+    same(whole, true)
+    await dialog.getByRole("button", { name: "Create a new token" }).click()
+    await page.getByRole("dialog").getByText("Your provider").waitFor()
+    await page.getByRole("dialog").getByRole("button", { name: "Cancel" }).click()
+    same(sent, [])
+    await choose("Admin")
+    await dialog.getByRole("button", { name: "Make admins" }).click()
+    await dialog.waitFor({ state: "detached" })
+    same(sent, [["PUT teams/acme/identity/directory", { group_roles: { g1: "admin" }, mapped_only: false }]])
+  },
+)
+await step(
+  "directory sync from Google, with removals that wait",
+  {
+    "GET teams/acme/identity": google(9),
+    "PUT teams/acme/identity/directory": google(9),
+    "POST teams/acme/identity/google/read": google(0),
+  },
+  async ({ page, sent, picture }) => {
+    await visit(page, "/team?team=acme&tab=security")
+    await section(page).getByRole("button", { name: "New key" }).click()
+    await page.getByRole("dialog").getByText("Key file").waitFor()
+    await picture("directory-google-key")
+    await page.getByRole("dialog").getByRole("button", { name: "Cancel" }).click()
+    await page.getByText("Choose a group").click()
+    await page.getByRole("option", { name: "finance@example.test" }).click()
+    await page.getByRole("button", { name: "Remove 9 people" }).waitFor()
+    await picture("directory-google")
+    await page.getByRole("button", { name: "Remove 9 people" }).click()
+    await page.getByRole("alertdialog").getByRole("button", { name: "Remove" }).click()
+    await page.getByRole("button", { name: "Remove 9 people" }).waitFor({ state: "detached" })
+    same(sent, [
+      ["PUT teams/acme/identity/directory", { group_roles: { g3: "member" }, mapped_only: true }],
+      ["POST teams/acme/identity/google/read", { confirm: true }],
     ])
   },
 )

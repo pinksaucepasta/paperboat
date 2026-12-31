@@ -85,12 +85,8 @@
         exempt.every((who) => t.includes(who)),
         exempt.join(", ") || "none",
       )
-      const directory = identity.directory.directory
-      if (directory) {
-        pass(
-          "the directory shows its type and how many people",
-          t.includes(`${directory.type} · ${identity.directory.users} people`),
-        )
+      if (identity.directory.enabled) {
+        pass("the SCIM address is there to copy", t.includes(identity.directory.base_url))
         pass(
           "Only people in mapped groups shows the server's setting",
           switchOn("Only people in mapped groups") === identity.directory.mapped_only,

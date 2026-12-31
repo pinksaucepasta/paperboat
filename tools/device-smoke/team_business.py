@@ -327,8 +327,7 @@ def identity_commands(c, team, member):
     setting; every change is undone before the next step."""
     redact = lambda text: re.sub(r'https://\S+', '<link>', text)
     for args, name in ((['sso', 'setup', team, '--step', 'domain'], 'pb team sso setup --step domain prints a portal link'),
-                       (['sso', 'setup', team, '--step', 'sso'], 'pb team sso setup --step sso prints a portal link'),
-                       (['scim', 'setup', team], 'pb team scim setup prints a portal link')):
+                       (['sso', 'setup', team, '--step', 'sso'], 'pb team sso setup --step sso prints a portal link')):
         rc, out, err = c.pb('team', *args)
         c.step(name, rc == 0 and 'https://' in out, redact(out + err))
     status = lambda: c.pbj('team', 'sso', 'status', team)
