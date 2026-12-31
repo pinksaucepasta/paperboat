@@ -1,6 +1,6 @@
 #!/bin/sh
-# # Fresh-host check of the one-line installer in a throwaway systemd container: install, health, repeat
-# # run, uninstall, reinstall, data removal.
+# Fresh-host check of the one-line installer in a throwaway systemd container: install, health, repeat
+# run, uninstall, reinstall, data removal.
 #   qualify-fresh-host.sh --base ubuntu:24.04 [--platform linux/amd64]
 #   qualify-fresh-host.sh --base ubuntu:20.04 --expect-refusal
 #   qualify-fresh-host.sh --base ubuntu:24.04 --published https://<get host>/selfhost

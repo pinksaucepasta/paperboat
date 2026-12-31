@@ -956,9 +956,9 @@ operator_edge_check() { # operator_edge_check GROUP SCRIPT-NAME FILE-VARIABLE
 test_region_drain() { operator_edge_check region-drain region_drain.py SMOKE_REGION_DRAIN_FILE; }
 test_forward_live() { operator_edge_check forward-live forward_live.py SMOKE_FORWARD_LIVE_FILE; }
 
-# # carrier-throughput:DEVICE: the carrier's throughput budget on real hardware. The connector's own test (one QUIC stream at
-# # 50 ms RTT, sender + delay line + receiver on the device) is cross-built, copied over and run with GITHUB_ACTIONS unset, so
-# # it asserts the full 150 Mbit/s that shared CI runners only floor. Not a container device: it shares its host's cores.
+# carrier-throughput:DEVICE: the carrier's throughput budget on real hardware. The connector's own test (one QUIC stream at
+# 50 ms RTT, sender + delay line + receiver on the device) is cross-built, copied over and run with GITHUB_ACTIONS unset, so
+# it asserts the full 150 Mbit/s that shared CI runners only floor. Not a container device: it shares its host's cores.
 test_carrier_throughput() {
   skipped carrier-throughput && return
   local device id t0 out goos=linux dest ext="" run
@@ -1144,11 +1144,11 @@ test_update_scheduled() {
   done
 }
 
-# # A signed release waits for the update window (no install right after an install, an updater restart or a manual
-# # pb update --from) and a missed window catches up on wake (update_window_hold.py).
-# # Runs only when SMOKE_UPDATE_WINDOW names the scenario (hold or missed) for this shard's device (Unix or the Windows target), a paired official
-# # install of SMOKE_RELEASE_OLD; it waits (SMOKE_UPDATE_WINDOW_WAIT s, default 3600) for SMOKE_RELEASE_NEW to be published.
-# # hold leaves the machine a custom install: give each scenario its own device.
+# A signed release waits for the update window (no install right after an install, an updater restart or a manual
+# pb update --from) and a missed window catches up on wake (update_window_hold.py).
+# Runs only when SMOKE_UPDATE_WINDOW names the scenario (hold or missed) for this shard's device (Unix or the Windows target), a paired official
+# install of SMOKE_RELEASE_OLD; it waits (SMOKE_UPDATE_WINDOW_WAIT s, default 3600) for SMOKE_RELEASE_NEW to be published.
+# hold leaves the machine a custom install: give each scenario its own device.
 test_update_window() {
   # the listed id carries the scenario (update-window-hold:DEVICE): either group selects the row
   [[ ",$SKIP," != *",update-window,"* && ",$SKIP," != *",update-window-${SMOKE_UPDATE_WINDOW:-},"* ]] || return 0
@@ -1186,10 +1186,10 @@ test_update_fresh_install() {
   fixture_check fresh-install-window
 }
 
-# # Device path legs with a Linux target (device_paths.py on the controller: rebind, relay and direct path; the Mac/Windows
-# # targets of the same script run by hand). Needs two paired containers on
-# # SMOKE_DEVICE_PATHS_HOST (tools/probe/canary-setup.sh); the relay leg also needs SMOKE_DEVICE_PATHS_RELAY
-# # (comma-separated relay addresses to drop). The script's host rules carry their own dead-man timers.
+# Device path legs with a Linux target (device_paths.py on the controller: rebind, relay and direct path; the Mac/Windows
+# targets of the same script run by hand). Needs two paired containers on
+# SMOKE_DEVICE_PATHS_HOST (tools/probe/canary-setup.sh); the relay leg also needs SMOKE_DEVICE_PATHS_RELAY
+# (comma-separated relay addresses to drop). The script's host rules carry their own dead-man timers.
 test_device_paths() {
   local id check out status t0 extra
   for id in device-paths-rebind:linux device-paths-relay:linux device-paths-direct:linux; do

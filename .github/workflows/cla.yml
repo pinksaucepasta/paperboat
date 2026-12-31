@@ -1,9 +1,9 @@
 name: CLA
 
-# # A pull request from outside stays red until the box of the Contributor License Agreement is ticked in its description
-# # (.github/pull_request_template.md). The pull request is the record: who, when, the ticked box and the commit. It reads
-# # only the description: no checkout, no secrets, no write access. pull_request_target runs the workflow of the target
-# # branch, so a pull request cannot change its own check; it stays safe only while nothing of the pull request is run.
+# A pull request from outside stays red until the box of the Contributor License Agreement is ticked in its description
+# (.github/pull_request_template.md). The pull request is the record: who, when, the ticked box and the commit. It reads
+# only the description: no checkout, no secrets, no write access. pull_request_target runs the workflow of the target
+# branch, so a pull request cannot change its own check; it stays safe only while nothing of the pull request is run.
 
 on:
   pull_request_target:

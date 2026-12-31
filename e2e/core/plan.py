@@ -244,8 +244,8 @@ def check_order(ids):
 
 
 
-# # `plan --modal`: a box cell's machines are Modal sandboxes (fixtures/modal_host.py), one each, not containers on a pool
-# # host. The workspace's concurrent-container limit is their pool.
+# `plan --modal`: a box cell's machines are Modal sandboxes (fixtures/modal_host.py), one each, not containers on a pool
+# host. The workspace's concurrent-container limit is their pool.
 MODAL = False
 MODAL_SLOTS = int(os.environ.get('E2E_MODAL_SLOTS') or 250)
 

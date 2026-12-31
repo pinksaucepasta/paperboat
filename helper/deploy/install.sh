@@ -18,8 +18,8 @@
 #   PB_REPO     owner/repo that publishes the releases
 #   PAPERBOAT_TELEMETRY  off: pbh sends Paperboat no reports of its own errors, from its first command on
 #
-# # Exit codes: 0 done, 1 a step failed (the message says which and what to do), 2 bad option or input,
-# # 130 interrupted.
+# Exit codes: 0 done, 1 a step failed (the message says which and what to do), 2 bad option or input,
+# 130 interrupted.
 
 set -eu
 

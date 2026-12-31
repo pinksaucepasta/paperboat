@@ -19,10 +19,10 @@ from pathlib import Path
 ROOT = Path(__file__).resolve().parent.parent
 DEFAULT = 2  # seconds of a package not in the weights file
 
-# # The cells of server/ee/e2e/e2e_update_matrix_test.go updateMatrix() (update-matrix/<id>_<name>_<path>; paths default to
-# # P1,P2, S1 runs P3 only) and the seconds each takes in CircleCI. A shard takes about 560 s of setup before its cells;
-# # S11_offline_P3 is the longest cell and fills a shard alone. tools/test_ci_shards.py fails when this table and the Go
-# # test's states differ.
+# The cells of server/ee/e2e/e2e_update_matrix_test.go updateMatrix() (update-matrix/<id>_<name>_<path>; paths default to
+# P1,P2, S1 runs P3 only) and the seconds each takes in CircleCI. A shard takes about 560 s of setup before its cells;
+# S11_offline_P3 is the longest cell and fills a shard alone. tools/test_ci_shards.py fails when this table and the Go
+# test's states differ.
 E2E_CELLS = {
     "S1_healthy_P3": 225, "S2_stopped_P1": 14, "S2_stopped_P2": 16, "S2_stopped_P3": 159, "S3_signed_out_P1": 25, "S3_signed_out_P2": 82,
     "S3_signed_out_P3": 177, "S4_revoked_P1": 24, "S4_revoked_P2": 84, "S4_revoked_P3": 166, "S5_revoked_stopped_P1": 25,
