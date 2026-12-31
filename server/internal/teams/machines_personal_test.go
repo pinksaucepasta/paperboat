@@ -153,9 +153,14 @@ func TestPostgresTransferToPersonal(t *testing.T) {
 		exec(`DELETE FROM paperboat.tunnels WHERE created_by_host_id=$1`, machine)
 		exec(`DELETE FROM paperboat.lazy_access_policies WHERE machine_id=$1`, machine)
 	}()
+	browserPort := func(id, host, target string) {
+		exec(`INSERT INTO paperboat.lazy_access_policies(id,hostname,account_id,environment_id,machine_id,installation_generation,generation,target_scheme,target_address,access_mode,ownership_mode,expires_at) VALUES($1,$2,$3,$4,$5,7,1,'http','127.0.0.1:'||$6::text,'private','persistent_port',now()+interval '1 hour')`, id, host, enroller, "env_"+machine, machine, target)
+	}
 	// openPort is the tunnel a visit to a browser port opened; it ends with the move, whoever the machine goes to.
-	openPort := func(id, of string) {
-		testutil.LeasedTunnel{ID: id, Host: strings.ReplaceAll(id, "_", "-") + ".tunnels.example.test", Account: enroller, Team: of, Machine: machine, SessionKind: "lazy_runtime", AccessMode: "private"}.Insert(t, store.SQL())
+	openPort := func(id, of, target string) {
+		host := strings.ReplaceAll(id, "_", "-") + ".tunnels.example.test"
+		browserPort("lap_"+id, host, target)
+		testutil.LeasedTunnel{ID: id, Host: host, Account: enroller, Team: of, Machine: machine, SessionKind: "lazy_runtime", Target: "127.0.0.1:" + target, AccessMode: "private"}.Insert(t, store.SQL())
 	}
 	portEnded := func(id string) {
 		t.Helper()
@@ -164,9 +169,9 @@ func TestPostgresTransferToPersonal(t *testing.T) {
 			t.Errorf("the tunnel of a browser port ended with the move = %v, %v", ended, e)
 		}
 	}
-	openPort("tp_open_own_"+suffix, "")
+	openPort("tp_open_own_"+suffix, "", "3001")
 	personal("tp_before_" + suffix)
-	exec(`INSERT INTO paperboat.lazy_access_policies(id,hostname,account_id,environment_id,machine_id,installation_generation,generation,target_scheme,target_address,access_mode,ownership_mode,expires_at) VALUES($1,replace($1,'_','-')||'.example.test',$2,$3,$4,7,1,'http','127.0.0.1:3000','private','persistent_port',now()+interval '1 hour')`, port, enroller, "env_"+machine, machine)
+	browserPort(port, strings.ReplaceAll(port, "_", "-")+".example.test", "3000")
 	if err = act(enroller, machine, "transfer_to_team", "to_team_with_tunnel"); !errors.Is(err, ErrMachinePublication) {
 		t.Fatalf("moved with a private tunnel of theirs: %v", err)
 	}
@@ -276,7 +281,7 @@ func TestPostgresTransferToPersonal(t *testing.T) {
 		t.Fatal(err)
 	}
 	// An admin returns it: same id, back to the account that enrolled it.
-	openPort("tp_open_team_"+suffix, team)
+	openPort("tp_open_team_"+suffix, team, "3002")
 	if err = act(enroller, machine, "transfer_to_personal", "back"); err != nil {
 		t.Fatal(err)
 	}
