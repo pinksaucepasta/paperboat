@@ -44,19 +44,43 @@ export class InspectorError extends Error {
   }
 }
 
-/** What the machine's refusals mean, by reason or code (inspectorapi.inspectorStatusLeaf). */
+/** Why a capture can't be replayed (inspector.IneligibleError), to go after "Can’t replay: ". */
+export const replayReasons: Record<string, string> = {
+  raw_disabled: "Bodies was off when it arrived. Turn it on for the next ones.",
+  raw_truncated: "its body was too large to keep. Send it again from the app it came from.",
+  raw_too_large: "its body is too long to send. Send it again from the app it came from.",
+  raw_missing: "the machine didn’t keep all of it. Send it again from the app it came from.",
+  request_incomplete: "it never finished arriving. Send it again from the app it came from.",
+  stream_unsupported: "WebSockets and gRPC can’t be repeated. Connect again from the app.",
+  unsupported: "this method can’t be repeated. Send it again from the app it came from.",
+}
+
+/** What the machine's other refusals mean, by reason or code (inspectorapi.inspectorStatusLeaf). */
 const refusals: Record<string, string> = {
   edit_path: "The path must start with / and stay on this address.",
   edit_path_outside: "That path belongs to another route of this tunnel.",
   edit_header: "A header is invalid or one Paperboat sets itself.",
-  unsupported: "This method can’t be replayed.",
+  invalid_inspector_request: "The machine couldn’t read this. Reload the page, then try again.",
+  inspector_audit_unavailable: "The machine can’t log replays right now, so nothing was sent. Try again in a moment.",
+  inspector_authority_stale: "The machine’s clock is wrong. Set it to the right time, then try again.",
+  inspector_busy: "The machine is busy with other requests. Try again in a moment.",
   inspector_expired: "The service isn’t being served right now. Try again when it’s back.",
-  inspector_generation_stale: "The route changed since this request was captured.",
-  inspector_replay_ambiguous: "The service didn’t answer. It may have received the request.",
-  inspector_not_found: "The machine no longer keeps this request.",
-  raw_too_large: "The body is too long to send.",
-  inspector_busy: "Another replay is still running. Try again in a moment.",
+  inspector_forbidden: "You can’t do this on this tunnel. Ask its owner for access.",
+  inspector_generation_stale: "The route changed since this request was captured. Pick a newer one.",
+  inspector_not_enabled: "Capture is off. Turn it on, then try again.",
+  inspector_not_found: "The machine no longer keeps this request. Pick a newer one.",
+  inspector_over_budget: "The machine has no room for more requests right now. Try again in a moment.",
+  inspector_replay_ambiguous:
+    "The service didn’t answer. It may have received the request, so check before sending it again.",
+  inspector_replay_conflict: "This replay was mixed up with another one. Send it again.",
+  inspector_replay_ineligible: "This request can’t be replayed. Send it again from the app it came from.",
+  inspector_unauthorized: "Your access to this tunnel ended. Reload the page.",
+  inspector_unavailable: "The machine couldn’t answer. Try again in a moment.",
 }
+
+/** A refusal in words; undefined for one this page doesn't know. */
+export const refusalOf = (code: string, reason = ""): string | undefined =>
+  replayReasons[reason] ? `Can’t replay: ${replayReasons[reason]}` : (refusals[reason] ?? refusals[code])
 
 type Grant = Data<"/v1/inspector/credentials", "post">
 type Grants = { inspect: Grant; replay?: Grant }
@@ -370,7 +394,7 @@ export function useInspectorChannel(
           (result.body as { code?: string; reason?: string } | null) ?? {}
         // The daemon re-checks the grant live: losing the right ends the view.
         if (code === "inspector_forbidden" || code === "inspector_unauthorized") refreshAccess()
-        throw new InspectorError(result.status, code, refusals[reason] ?? refusals[code] ?? code.replaceAll("_", " "))
+        throw new InspectorError(result.status, code, refusalOf(code, reason) ?? refusals.inspector_unavailable)
       }
       return result.body
     },

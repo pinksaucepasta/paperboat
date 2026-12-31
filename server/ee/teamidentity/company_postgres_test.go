@@ -645,6 +645,22 @@ func TestPostgresAnotherAppAtTheSameProvider(t *testing.T) {
 	if out, err := c.signIn(anna); err != nil || out.State != StateSignedIn {
 		t.Fatalf("anna: %+v %v", out, err)
 	}
+	// Okta, Google and Keycloak name a person the same in every app: the admin who tests is known already.
+	in.ClientID = "third-app"
+	if _, err := c.SaveOIDC(c.ctx, c.owner, c.team, in); err != nil {
+		t.Fatal(err)
+	}
+	c.person("owner-2", "owner@"+c.domain)
+	c.issuer.Claims["aud"] = "third-app"
+	if out, err := c.test(); err != nil || out.State != StateTested {
+		t.Fatalf("test with the same subject: %+v %v", out, err)
+	}
+	c.is(true, "the admin is connected, nobody else", `SELECT array_agg(account_id)=ARRAY[$2] FROM paperboat.team_company_identities WHERE team_id=$1`, c.team, c.owner)
+	c.person("new-app-anna", "anna@"+c.domain)
+	c.issuer.Claims["aud"] = "third-app"
+	if out, err := c.signIn(anna); err != nil || out.State != StateSignedIn {
+		t.Fatalf("anna, same subject: %+v %v", out, err)
+	}
 }
 
 // Who has no access gets no account, no session, and is not sent to the company when they are known.
