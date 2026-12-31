@@ -43,6 +43,9 @@ const (
 	// ActionTerminalControl: type in a terminal somebody shared. Its opener says who may; an allow gives it in every
 	// terminal shared with the team, a deny takes it whatever the opener says.
 	ActionTerminalControl = "terminal_control"
+	// ActionMachineManage: look after a machine the team owns (name, icon, keep awake, updates, SSH port, its own ports as
+	// services, front desk, exit node, config sync conflicts). It gives no access and no say in who has it.
+	ActionMachineManage = "machine_manage"
 )
 
 // MachineCapabilities are the actions that are machine capabilities on the server

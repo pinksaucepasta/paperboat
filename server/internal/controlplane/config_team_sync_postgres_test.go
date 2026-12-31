@@ -244,6 +244,19 @@ func TestTeamPolicyStartsConfigSyncOnTheTeamsMachine(t *testing.T) {
 	if _, err := conflicts.Request(ctx, f.admin, f.ownedEnvironment, a.Version, force); err != nil {
 		t.Errorf("an admin pulls over the team's machine: %v", err)
 	}
+	// machine_manage shows its sync and answers its conflicts. What it syncs with stays the policy's.
+	f.exec(`INSERT INTO paperboat.workspace_policy_rules(policy_id,rule,deny,subject_kind,subject_id,target_kind,target_id,action,ports)
+ SELECT id,99,false,'account',$2,'machine',$3,'machine_manage',int4range(0,65536) FROM paperboat.workspace_policies WHERE team_id=$1`, f.team, f.member, f.owned)
+	if status, err := statuses.AccountInventory(ctx, f.member, ConfigStatusInventoryOptions{Limit: 10, MachineID: f.owned}); err != nil || len(status.Items) != 1 {
+		t.Errorf("machine_manage sees %+v %v", status.Items, err)
+	}
+	if _, err := conflicts.Request(ctx, f.member, f.ownedEnvironment, a.Version, force); err != nil {
+		t.Errorf("machine_manage answers a conflict: %v", err)
+	}
+	if err := f.service.Clear(ctx, f.member, f.owned, a.Version); !errors.Is(err, ErrAssignmentForbidden) {
+		t.Errorf("machine_manage stops the policy's sync: %v", err)
+	}
+	f.exec(`DELETE FROM paperboat.workspace_policy_rules WHERE rule=99 AND policy_id=(SELECT id FROM paperboat.workspace_policies WHERE team_id=$1)`, f.team)
 
 	f.revision = strings.Repeat("b", 64)
 	f.pathsChanged(f.owned, f.ownedEnvironment)
