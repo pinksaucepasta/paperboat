@@ -89,8 +89,8 @@ var ErrIngressDenied = errors.New("connector ingress authority denied")
 type IngressThrottle struct {
 	Hostname  string `json:"hostname"`
 	Workspace string `json:"workspace"`
-	// BytesPerSecond is this edge's share of the workspace's throttled speed: the plan's rate divided by the
-	// number of edges that carry the workspace, so the workspace as a whole stays at the plan's rate.
+	// BytesPerSecond is this edge's share of the workspace's throttled speed: the plan's rate divided
+	// among the edges that carry the workspace by what is asked of each, so the workspace as a whole stays at the plan's rate.
 	BytesPerSecond int64 `json:"bytes_per_second"`
 	// ResetsAt is when the workspace's allowance period ends and full speed resumes; zero when unknown.
 	ResetsAt time.Time `json:"resets_at,omitzero"`

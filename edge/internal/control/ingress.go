@@ -8,6 +8,7 @@ import (
 
 	edgetelemetry "github.com/pinksaucepasta/paperboat/edge/internal/telemetry"
 	"github.com/pinksaucepasta/paperboat/shared/connectorprotocol"
+	"github.com/pinksaucepasta/paperboat/shared/relayshare"
 )
 
 // IngressSnapshot is one complete server snapshot for an edge process: the
@@ -36,7 +37,7 @@ const ingressDecisionsPath = "/v1/edge/ingress/desired-state"
 
 // IngressDecisions returns the current snapshot for this edge process; a non-empty version is the
 // one the edge holds (F21-38).
-func (c *HTTPClient) IngressDecisions(ctx context.Context, nodeID, epoch, version string) (IngressSnapshot, error) {
+func (c *HTTPClient) IngressDecisions(ctx context.Context, nodeID, epoch, version string, demand map[string]relayshare.Demand) (IngressSnapshot, error) {
 	if connectorprotocol.ValidateIdentifier(nodeID) != nil || connectorprotocol.ValidateOpaqueEpoch(epoch) != nil {
 		return IngressSnapshot{}, ErrControlInvalid
 	}
@@ -44,7 +45,9 @@ func (c *HTTPClient) IngressDecisions(ctx context.Context, nodeID, epoch, versio
 		NodeID  string `json:"edge_node_id"`
 		Epoch   string `json:"process_epoch"`
 		Version string `json:"version,omitempty"`
-	}{nodeID, epoch, version}
+
+		Demand map[string]relayshare.Demand `json:"throttle_demand,omitempty"`
+	}{nodeID, epoch, version, demand}
 	var output struct {
 		Version         string                                 `json:"version"`
 		Unchanged       bool                                   `json:"unchanged"`

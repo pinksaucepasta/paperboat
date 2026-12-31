@@ -65,6 +65,7 @@ type EdgeService struct {
 	ingressLimits           edgelimits.IngressLimits
 	fairUse                 config.FairUse
 	relayDemand             relayDemandBook // what each relay's accounts offered it, for dividing an account's relay speed (relayShare)
+	edgeDemand              relayDemandBook // the same for edges and the workspaces they slow down (assignThrottleRates)
 	speeds                  PlanSpeeds
 	audit                   *audit.Writer
 	signer                  *mint.Provider

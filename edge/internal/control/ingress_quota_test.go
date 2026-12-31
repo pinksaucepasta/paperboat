@@ -184,7 +184,7 @@ func TestIngressSnapshotDropsOnlyTheDecisionItCannotAccept(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	snapshot, err := client.IngressDecisions(context.Background(), good.EdgeNodeID, good.EdgeProcessEpoch, "")
+	snapshot, err := client.IngressDecisions(context.Background(), good.EdgeNodeID, good.EdgeProcessEpoch, "", nil)
 	if err != nil || len(snapshot.Decisions) != 1 || snapshot.Decisions[0].Binding.Hostname != good.Binding.Hostname || snapshot.Version != "" {
 		t.Fatalf("snapshot = %+v, %v; want only the good decision and no held version", snapshot, err)
 	}
@@ -258,7 +258,7 @@ func TestIngressSnapshotOfMoreThanFourThousandEntriesIsReadWhole(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	snapshot, err := client.IngressDecisions(context.Background(), base.EdgeNodeID, base.EdgeProcessEpoch, "")
+	snapshot, err := client.IngressDecisions(context.Background(), base.EdgeNodeID, base.EdgeProcessEpoch, "", nil)
 	if err != nil {
 		t.Fatalf("a %d-entry snapshot was refused: %v", entries, err)
 	}
