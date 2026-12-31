@@ -94,9 +94,9 @@ type Lease struct {
 	// PoolHandover lists accounts whose pool no longer includes this relay and when to close their carriers; nil
 	// (absent) keeps the list the relay holds, an empty list clears it.
 	PoolHandover *[]PoolHandover `json:"pool_handover,omitempty"`
-	// AccountMbit and AccountSpeeds are the speeds the control plane sets for this relay (none on a customer-owned relay, which is
-	// never limited): the relay caps each account at AccountMbit and the listed ones at their own Mbit/s (a slower plan tier, or a
-	// share of the speed among the relays that carry the account) until a later observation no longer lists them.
+	// AccountMbit and AccountSpeeds are the speeds the control plane sets for this relay (none on a
+	// customer-owned relay, which is never limited): each account is capped at AccountMbit, the listed ones at
+	// their own Mbit/s, until a later observation no longer lists them.
 	AccountMbit   float64        `json:"account_mbit"`
 	AccountSpeeds []AccountSpeed `json:"account_speeds,omitempty"`
 	// SubjectsRequired asks for the full subjects list on the next observation: the control plane has
@@ -269,8 +269,8 @@ func (c *Client) post(ctx context.Context, path string, in any) (out Lease, resu
 	if len(raw) > connectorprotocol.MaximumSnapshotBytes {
 		return out, failure(errors.New("relay lease exceeds size limit"), 0, false)
 	}
-	// A lease is control data over the authenticated channel, not a signed claim: a field the server
-	// adds later must not fence every relay (AGENTS.md, internal/wirejson).
+	// A lease is control data over the authenticated channel, not a signed claim: a field the server adds
+	// later must not fence every relay (internal/wirejson).
 	if err := wirejson.Decode(raw, &out); err != nil {
 		return Lease{}, failure(err, 0, true)
 	}
@@ -611,11 +611,10 @@ func (c *Client) reportLease(ctx context.Context, err error) {
 // observeTimeout bounds one heartbeat once the lease has run out.
 const observeTimeout = 10 * time.Second
 
-// Run keeps the relay serving while the control plane does not answer: admitted connections carry signed grants
-// and end-to-end encrypted traffic, so only an explicit fence (another process, a retired node, a refused authority)
-// drains it. Exiting when a 15 s lease ran out restarted the relay under a new process epoch whenever the control
-// plane was slow (staging 2026-11-12, after an API cut: every 25 s), which invalidated every grant at once and
-// ended live relayed sessions (F21-01). Tailscale's derper likewise serves without control-plane liveness.
+// Run keeps the relay serving while the control plane does not answer: admitted connections carry signed
+// grants and end-to-end encrypted traffic, so only an explicit fence (another process, a retired node, a
+// refused authority) drains it. Exiting on a run-out lease would end every live relayed session whenever
+// the control plane is slow.
 func (c *Client) Run(ctx context.Context, server *derpquic.Server) error {
 	timer := time.NewTimer(0)
 	defer timer.Stop()

@@ -31,13 +31,9 @@ var (
 	ErrAdmissionConflict    = errors.New("data carrier admission conflicts with current state")
 )
 
-// ExpectedAdmission is the edge's generation-fenced, server-issued temporary tunnel
-// attachment. It is routing and identity metadata only. In particular it has
-// no bearer credential or private key and cannot be used to mint one.
-//
-// The control-plane adapter deliberately converts its wire response into this
-// type before publishing it. This keeps TLS peer binding and stream
-// authorization dependent on one validated representation.
+// ExpectedAdmission is the edge's generation-fenced, server-issued temporary tunnel attachment: routing
+// and identity metadata only, with no credential or private key. TLS peer binding and stream
+// authorization both use this one validated form.
 type ExpectedAdmission struct {
 	Schema                               string
 	EdgeNodeID                           string
@@ -149,8 +145,8 @@ type ExpectedAdmissionRegistry struct {
 	closed  bool
 	byKey   map[string]ExpectedAdmission
 	pending map[string]ExpectedAdmission
-	// byIdentity indexes the admitted admissions by carrier identity (sorted by key); rebuilt with
-	// every change, so a carrier's lookup does not scan every admission (audit T2).
+	// byIdentity indexes the admissions by carrier identity (sorted by key), rebuilt on every change, so a
+	// carrier's lookup does not scan them all.
 	byIdentity map[Identity][]ExpectedAdmission
 	// superseded holds endpoint and runtime admissions a newer attachment of the same machine replaced,
 	// until the drain limit (see superseded.go); supersededByIdentity indexes them like byIdentity.

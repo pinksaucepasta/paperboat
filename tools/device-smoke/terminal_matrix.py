@@ -435,8 +435,8 @@ def leave_rejoin(a, sessions):
         c2.run(count('LR', 2000), 60)
         c1 = attach(a.target, s['id'])
         c1.settle(2)
-        # A fresh client joins at the live edge with a redraw and recent scrollback (as tmux does),
-        # so the replay is a tail: it must be contiguous, end at the newest line and repeat nothing.
+        # A fresh client joins at the live edge with a redraw and recent scrollback, so the replay is a tail: it must be
+        # contiguous, end at the newest line and repeat nothing.
         got = [int(n) for n in lines(bytes(c1.output), b'LR')]
         ok = bool(got) and got[-1] == 2000 and got == list(range(got[0], 2001))
         row('N2 rejoin: replay is a contiguous tail ending at the newest line, nothing repeated', ok,
@@ -798,7 +798,7 @@ def fast_output(a, sessions):
         c1.pending.clear()
         # The hardest real case at once: the foreground job floods output (yes) and never reads the
         # 256 KiB paste, which fills the tty queue, and the second viewer (c2) is stalled. The host
-        # delivers Ctrl-C ahead of the stuck paste and discards what is left of it (F3-11).
+        # delivers Ctrl-C ahead of the stuck paste and discards what is left of it.
         if DEVICE and not win():  # a Windows client's Ctrl-C is typed in a ConPTY on the device: the ssh -tt hop loses it under a flood
             c1.close()  # the driver is the session's client now; c2 stays attached and stalled
             windows_client_ctrl_c(a.target, s['id'])
@@ -864,9 +864,9 @@ def keystrokes(a, sessions):
         answered = time.monotonic() - t0  # before opens(): on a device that reads every diagnostics file over SSH
         reopened = opens() - before
         row('N11 2 000 keystrokes: no stream reopen', reopened == 0, f'{reopened} reopens')
-        # A Windows client reaches the target through the controller's ssh -tt and the device's ConPTY: about 12 ms per key against the 10 ms the
-        # keys are sent at (measured idle: marker round trip 0.5 s, 2000 keys then marker 0.6 s; matrix runs 4.6, 4.7 and 5.1 s), so up to ~5 s of
-        # the typing queue drains after the last key. The zero-reopen row above is the starvation proof; the bound is 10 s there, 2 s elsewhere.
+        # A Windows client reaches the target through the controller's ssh -tt and the device's ConPTY, about 12 ms per key against
+        # the 10 ms the keys are sent at, so seconds of typing queue drain after the last key. The zero-reopen row above is the
+        # starvation proof; the bound is 10 s there, 2 s elsewhere.
         bound = 10 if DEVICE else 2
         row('N11 the shell answers right after typing', answered < bound, f'{answered:.1f} s (bound {bound} s)')
     finally:

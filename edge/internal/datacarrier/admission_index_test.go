@@ -54,8 +54,7 @@ func TestExpectedAdmissionIndexByCarrierIdentity(t *testing.T) {
 	}
 }
 
-// F21-36: a carrier's lookup stays flat as the edge's total admissions grow from 10 to 4,096
-// (3 admissions per carrier); a scan of every admission would grow ~400x.
+// A carrier's lookup stays flat as the edge's admissions grow from 10 to 4,096 (3 per carrier).
 func BenchmarkForIdentityWithManyAdmissions(b *testing.B) {
 	for _, total := range []int{10, 4096} {
 		b.Run(fmt.Sprintf("admissions=%d", total), func(b *testing.B) {

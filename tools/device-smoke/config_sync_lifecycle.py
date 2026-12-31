@@ -384,7 +384,7 @@ def main():
         machine_root.mkdir()
     managed = machine_root / 'managed.txt'
     try:
-        # ---- F11-01: connect, list, credentials ----
+        # ---- Connect, list, credentials ----
         local_bare = new_bare('local', 'seed local\n')
         local_url = str(on_device(local_bare, machine_root) if DEVICE else local_bare)
         http_port = fixture.start_http(ROOT)
@@ -445,7 +445,7 @@ def main():
             results['F11-01 ssh repository validates with a key profile'] = 'SKIP'
             print('SKIP F11-01 ssh: ' + ssh_error)
 
-        # ---- F11-02 and F11-03 on the local repository, then the http one ----
+        # ---- Conflicts and review: the local repository, then the http one ----
         def assign(name, bare):
             managed.unlink(missing_ok=True)
             write_machine_file('lifecycle-' + name, managed)
@@ -514,11 +514,10 @@ def main():
         check('F11-03 conflict: list/show/resolve --keep machine',
               lambda: conflict_flow('machine', 'machine B\n', 'repository B\n', 'machine B\n'))
 
-        # ---- F11-04: force, unassign ----
-        # Both sides change while the daemon is stopped, as make_conflict does: with it running, a publish can land inside
-        # the edit (on Windows the repository is copied file by file for a minute or more), the repository edit then
-        # follows the published one and sync rightly pulls it over the machine, so force push had nothing to push
-        # (P-11, G-22 windows). The checks are about force winning over a change on the other side.
+        # ---- Force, unassign ----
+        # Both sides change while the daemon is stopped, as make_conflict does: with it running, a publish can land inside the
+        # edit, the repository edit then follows the published one and sync rightly pulls it over the machine, so force push
+        # had nothing to push. The checks are about force winning over a change on the other side.
         def both_sides(machine_text, repository_text):
             pause_sync()
             try:

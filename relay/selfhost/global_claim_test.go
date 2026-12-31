@@ -47,8 +47,8 @@ func TestActualTLSGlobalClaimExportsManagedRuntimeAndReappliesOnRestart(t *testi
 		}
 	}
 	check()
-	// A previously claimed installation already has files produced by the old
-	// exporter. Restart must converge those files without another ownership claim.
+	// An installation claimed earlier may hold files of another shape: a restart must converge them without
+	// another ownership claim.
 	old := read()
 	old["self_hosted"] = true
 	if err := writeJSON(path, old); err != nil {

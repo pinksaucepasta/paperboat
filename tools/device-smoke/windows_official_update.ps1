@@ -1,4 +1,4 @@
-# F14-05/08/09 on an official Windows install, run elevated on the machine after the published one-liner:
+# The official update checks on an official Windows install, run elevated on the machine after the published one-liner:
 # status, check, settings, bundle, tampered bundle refused, offline reinstall from the bundle.
 # Mirrors update_checks in official_update.py (Unix). Prints one JSON line; exits 1 on FAIL.
 param([Parameter(Mandatory)][string]$ExpectRelease)

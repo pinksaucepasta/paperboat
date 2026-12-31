@@ -179,7 +179,7 @@ class GatedDeployTest(unittest.TestCase):
         self.assertIsNone(fake.lock)
 
     def test_a_server_rollback_that_fails_is_loud_and_exits_2(self):
-        # 2026-11-12: a failed server rollback left prod on the failed build; it must be said and exit 2.
+        # A failed server rollback leaves prod on the failed build; it must be said and exit 2.
         fake = Fake([RED])
         fake.rollout_error = 'the server did not start: Replacement container name already exists'
         code, out = gate(fake)
@@ -190,7 +190,7 @@ class GatedDeployTest(unittest.TestCase):
         self.assertEqual([r[0] for r in fake.reports], ['not_rolled_back'])
 
     def test_red_after_migrations_without_schema_skew_pass_keeps_the_server_and_alerts(self):
-        # 2026-11-21 07:54 IST: the rollback put .917 on the migrated schema (503s, edge 401s).
+        # The rollback must not put an old server on the migrated schema.
         fake = Fake([RED] * 2)
         fake.migrated = True
         code, out = gate(fake)

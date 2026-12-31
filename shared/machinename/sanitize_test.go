@@ -5,7 +5,7 @@ import (
 	"testing"
 )
 
-func TestSanitizeLikeTailscale(t *testing.T) {
+func TestSanitizeHostAndTypedNames(t *testing.T) {
 	for in, want := range map[string]string{
 		"Zoë's_Build.local":       "zoes-build-local",
 		"My MacBook Pro":          "my-macbook-pro",

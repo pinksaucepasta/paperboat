@@ -119,6 +119,6 @@ daemon and the browser's `cli/cmd/environmentvault-wasm`): a vault key is wrappe
 MLKEM768-X25519 (`enc || ciphertext`, info `RecipientInfo(vault, "recipe:<token_id>" | "account:<id>")`), or to a
 team's ENV key with AES-256-GCM; values are one JSON object sealed with AES-256-GCM under the vault key.
 
-Removing access never re-keys (user rule 2026-11-16): revoking a recipe stops its token, revokes its
+Removing access never re-keys: revoking a recipe stops its token, revokes its
 machines and drops its wraps; rotating moves only the recipe's own wraps to the new key. A vault gets
 a new key only when someone asks for it (`rekey`).

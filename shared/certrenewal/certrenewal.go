@@ -1,9 +1,6 @@
-// Package certrenewal decides when a public certificate is renewed and starts the order that replaces it. It is the
-// one rule every component follows: the CA's suggested window (ARI, RFC 9773) when it offers one, otherwise a third of
-// the lifetime left (half below ten days), which is Let’s Encrypt's advice for lifetimes that keep getting shorter.
-//
-// Prior art: ~/ref/certmagic certificates.go currentlyInRenewalWindow and maintain.go updateARI; ARI and "replaces"
-// come from acmez, the ACME library certmagic and Caddy use (golang.org/x/crypto/acme has neither).
+// Package certrenewal decides when a public certificate is renewed and starts the order that replaces it:
+// the CA's suggested window (ARI, RFC 9773) when it offers one, otherwise a third of the lifetime left
+// (half below ten days).
 package certrenewal
 
 import (

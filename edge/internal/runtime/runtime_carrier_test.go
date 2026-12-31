@@ -204,9 +204,8 @@ func TestRuntimeCarrierReadinessRevocationExpiryAndRecovery(t *testing.T) {
 	}
 }
 
-// L42 (staging drill F21-17): after a control outage the first answer may omit carriers that still serve (the
-// reconnecting edge's pull raced its heartbeat). An omitted route keeps serving through reconnectGrace and is
-// detached only when the confirming pull still omits it; one the confirming pull lists again never drops.
+// After a control outage the first answer may omit carriers that still serve. An omitted route serves
+// through reconnectGrace and is detached only when the confirming pull still omits it.
 func TestRuntimeCarrierKeepsOmittedRoutesThroughReconnectGrace(t *testing.T) {
 	saved := reconnectGrace
 	reconnectGrace = 400 * time.Millisecond
@@ -349,8 +348,8 @@ func TestRuntimeCarrierRoutesStayOnHostGoaway(t *testing.T) {
 	if err := connectorprotocol.WriteStreamOpen(hostEnd, open); err != nil {
 		t.Fatal(err)
 	}
-	// A short goaway (whole seconds on the wire): the carrier stays open past it, as a shared
-	// carrier the agent keeps using does (audit T10, prod 2026-10-26).
+	// A short goaway (whole seconds on the wire): the carrier stays open past it, as a shared carrier the
+	// agent keeps using does.
 	if err := connectorprotocol.WriteGoawayNotice(hostEnd, connectorprotocol.GoawayHostDraining, time.Now().Add(runtimeExpiryHeadroom)); err != nil {
 		t.Fatal(err)
 	}

@@ -1,6 +1,5 @@
 #!/usr/bin/env python3
-"""The test origin and the stream holder of G-63 (F21-37), ported from the deleted device-smoke
-staging_edge_idle.py + idle_streams.py. Standard library only and no import from this directory: the row also
+"""The test origin and the stream holder of G-63 (F21-37). Standard library only and no import from this directory: the row also
 runs this file inside a cell machine.
 
 idle_streams.py origin DIR ECHO_PORT TLS_PORT HTTP_PORT MARKER [LIFETIME_SECONDS]

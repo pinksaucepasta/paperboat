@@ -85,8 +85,8 @@ func TestHostGoawayDrainsTheCarrierAndKeepsOpenStreams(t *testing.T) {
 	}
 }
 
-// Audit T10 (prod 2026-10-26): a goaway is never permanent. A carrier the host keeps open past the
-// goaway's deadline accepts new streams again; the deadline is capped at maximumHostDrain.
+// A goaway is never permanent: a carrier the host keeps open past its deadline accepts new streams again.
+// The deadline is capped at maximumHostDrain.
 func TestHostGoawayEndsAtItsDeadline(t *testing.T) {
 	edge, _ := dataCarrierPair(t, testCarrierConfig(4))
 	now := time.Now()
