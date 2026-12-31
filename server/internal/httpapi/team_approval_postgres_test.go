@@ -280,7 +280,7 @@ func TestAnAgentOfASAMLDomainWaitsForItsPersonPostgres(t *testing.T) {
 	team, domain := "mcp-saml-"+f.suffix, "saml-"+f.suffix+".example.test"
 	f.exec(`UPDATE users SET primary_email='person@'||$2::text, canonical_email='person@'||$2::text WHERE id=$1`, f.user, domain)
 	f.exec(`INSERT INTO teams(team_id,owner_account,generation,sso_required,sso_session_seconds) VALUES($1,$2,1,true,3600)`, team, f.user)
-	f.exec(`INSERT INTO team_members(team_id,account_id,membership_generation,role,active,sso_verified_at) VALUES($1,$2,1,'owner',true,now())`, team, f.user)
+	f.exec(`INSERT INTO team_members(team_id,account_id,membership_generation,role,active,sso_verified_at) VALUES($1,$2,1,'admin',true,now())`, team, f.user)
 	call := func(token string) (int, map[string]any) {
 		req := httptest.NewRequest(http.MethodPost, mcpPath, strings.NewReader(`{"jsonrpc":"2.0","id":1,"method":"tools/list"}`))
 		req.Header.Set("Content-Type", "application/json")
