@@ -280,66 +280,65 @@ try {
     },
   )
 
-  const button = (name) => p.getByRole("button", { name, exact: true })
-  const invitedWith = async (token) => {
+  const named = (name) => p.getByRole("button", { name, exact: true })
+  const visitor = async () => {
+    fixture.failing.clear()
+    fixture.pending.clear()
     p = await signedIn()
+  }
+  const invitedWith = async (token) => {
     await p.goto(`${ORIGIN}/login#invite=${token}&email=new%40example.test`)
     await p.getByLabel("Your name").fill("Nadia Brandt")
     await p.getByLabel("Choose a password").fill("a sufficiently long password")
-    await button("Set password and continue").click()
-  }
-  const done = async () => {
-    fixture.failing.clear()
-    fixture.pending.clear()
-    await p.context().close()
+    await named("Set password and continue").click()
   }
   await step("a server that does not answer is not a sign-in page", async () => {
-    p = await signedIn()
+    await visitor()
     fixture.failing.add("/v1/operator/me")
     await p.goto(`${ORIGIN}/login`)
     await p.locator("[data-error-block]").waitFor()
     expect((await p.getByLabel("Password").count()) === 0, "a sign-in page although the server does not answer")
     fixture.failing.clear()
-    await button("Retry").click()
+    await named("Retry").click()
     await p.getByLabel("Password").waitFor()
-    await done()
   })
   await step("a used invitation leads back to the sign-in, with its address", async () => {
+    await visitor()
     await invitedWith("used")
-    await button("Back to sign-in").click()
+    await named("Back to sign-in").click()
     await p.getByLabel("Password", { exact: true }).waitFor()
     expect((await p.getByLabel("Email").inputValue()) === "new@example.test", "the address is gone")
-    await done()
   })
   await step("without the authenticator's key there is no code to type, but another try", async () => {
+    await visitor()
     fixture.failing.add("/v1/operator/mfa/enroll")
     await invitedWith("invite-FIXTURE-token")
-    await button("Start again").waitFor()
+    await named("Start again").waitFor()
     expect((await p.getByLabel("6-digit code").count()) === 0, "a code field without a key")
     fixture.failing.clear()
-    await button("Retry").click()
+    await named("Retry").click()
     await p.getByAltText("Code for your authenticator app").waitFor()
-    await done()
   })
   await step("starting again that fails says so, stays, and keeps what the next try needs", async () => {
-    p = await signedIn()
+    await visitor()
     await p.goto(`${ORIGIN}/login`)
     await p.getByLabel("Email").fill("root@example.test")
     await p.getByLabel("Password").fill("correct horse battery")
-    await button("Sign in").click()
+    await named("Sign in").click()
     await p.getByLabel("6-digit code").waitFor()
     fixture.failing.add("/v1/operator/logout")
-    await button("Start again").click()
+    await named("Start again").click()
     await p.getByText("Couldn’t start again").waitFor()
     expect(
       (await p.context().cookies()).some((c) => c.name === "pb-admin-csrf" && c.value),
       "the session lost its CSRF token",
     )
     fixture.failing.clear()
-    await button("Start again").click()
+    await named("Start again").click()
     await p.getByLabel("Password").waitFor()
-    await done()
   })
+  fixture.failing.clear()
+  fixture.pending.clear()
 
   await step(
     "the sign-in card: the other theme's on our own cloud, the page's own on a self-hosted server",
