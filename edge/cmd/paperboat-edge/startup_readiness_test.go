@@ -299,8 +299,8 @@ func startEdgeAgainst(t *testing.T, fake *readinessControl, starting func(config
 	t.Cleanup(func() {
 		stop, cancelStop := context.WithTimeout(context.Background(), 10*time.Second)
 		defer cancelStop()
-		// shortcut: shutdown reports the HTTP/3 listener's http.ErrServerClosed (http3server.go);
-		// this test covers startup only, so it logs shutdown errors instead of failing on them.
+		// Shutdown reports the HTTP/3 listener's http.ErrServerClosed (http3server.go); this test covers
+		// startup only, so it logs shutdown errors instead of failing on them.
 		if err := service.Shutdown(stop); err != nil {
 			t.Logf("shutdown: %v", err)
 		}

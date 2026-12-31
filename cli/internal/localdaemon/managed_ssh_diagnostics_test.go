@@ -25,7 +25,7 @@ func TestManagedSSHHealthCodeUsesOnlyGenuineAuthenticationRejections(t *testing.
 		{name: "unauthorized response", err: &api.APIError{Status: http.StatusUnauthorized}, want: "ssh_key_rejected"},
 		{name: "forbidden response", err: &api.APIError{Status: http.StatusForbidden}, want: "ssh_key_rejected"},
 		{name: "server failure", err: &api.APIError{Status: http.StatusBadGateway}, want: "ssh_target_not_ready"},
-		// A 409 from the server was hidden as "target not ready" on every fleet machine (FIX-SSHREG).
+		// A 409 from the server was hidden as "target not ready" on every fleet machine.
 		{name: "server refusal", err: fmt.Errorf("configure: %w", &api.APIError{Status: http.StatusConflict, Code: "operation_conflict"}), want: "ssh_server_refused"},
 		{name: "filesystem failure", err: fs.ErrPermission, want: "ssh_target_not_ready"},
 		{name: "unknown failure", err: operational, want: "ssh_target_not_ready"},
@@ -64,8 +64,8 @@ func TestManagedSSHHealthCodeBoundsCyclicCause(t *testing.T) {
 	}
 }
 
-// A .ssh folder Windows OpenSSH would not trust is its own health item pointing at the doctor, not "SSH target is
-// not ready" on every peer (a Windows test VM 2026-11-11: the Windows client refused SSH to a healthy Linux machine).
+// A .ssh folder Windows OpenSSH would not trust is its own health item pointing at the doctor, not "SSH target is not
+// ready" on every peer.
 func TestManagedSSHUnsafeDirectoryIsNamed(t *testing.T) {
 	startup := fmt.Errorf("install config: %w", &managedssh.UnsafeSSHPathError{Path: `C:\Users\me\.ssh`, Problem: "Everyone can change it"})
 	if code := managedSSHHealthCode(startup); code != "ssh_directory_unsafe" {

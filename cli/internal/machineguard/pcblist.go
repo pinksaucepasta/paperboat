@@ -6,14 +6,11 @@ import (
 	"net/netip"
 )
 
-// parsePCBList finds the sockets with tuple in a macOS net.inet.tcp.pcblist_n buffer (F23-01/F23-02).
-// The buffer is walked the way netstat does it (Apple network_cmds netstat.tproj/inet.c protopr): an xinpgen
-// header, then records each led by its own length and kind, 8-byte aligned, until a trailing xinpgen; one
-// connection is an XSO_INPCB record followed by its XSO_SOCKET, XSO_TCPCB and buffer records. The fields read
-// inside a record follow xnu's xinpcb_n (bsd/netinet/in_pcb.h), xsocket_n (bsd/sys/socketvar.h) and xtcpcb_n
-// (bsd/netinet/tcp_var.h), checked against a live connection on macOS 26. Those layouts are not an API, so a
-// record of any other length, a broken buffer or a socket that does not belong to its connection is an error:
-// no attribution rather than a guess.
+// parsePCBList finds the sockets with tuple in a macOS net.inet.tcp.pcblist_n buffer: an xinpgen header, then records
+// each led by its own length and kind, 8-byte aligned, until a trailing xinpgen; one connection is an XSO_INPCB record
+// followed by its XSO_SOCKET, XSO_TCPCB and buffer records. The fields follow xnu's xinpcb_n, xsocket_n and xtcpcb_n.
+// Those layouts are not an API, so a record of any other length, a broken buffer or a socket that does not belong to
+// its connection is an error: no attribution rather than a guess.
 func parsePCBList(buf []byte, tuple socketTuple) ([]socketOwner, error) {
 	const (
 		xsoSocket, xsoInpcb, xsoTCPCB = 0x001, 0x010, 0x020

@@ -2,6 +2,5 @@
 
 package main
 
-// The browser terminal client is built for js/wasm. This native entry point
-// keeps its certificate, envelope, and framing rules testable with Go tests.
+// The page's terminal client is internal/browserterminal; as a program it exists for js/wasm only.
 func main() {}

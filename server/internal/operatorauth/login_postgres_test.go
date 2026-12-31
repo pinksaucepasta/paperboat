@@ -4,19 +4,19 @@ import (
 	"context"
 	"errors"
 	"fmt"
-	"github.com/pinksaucepasta/paperboat/server/internal/credentials"
 	"os"
 	"runtime"
 	"testing"
 	"time"
 
+	"github.com/pinksaucepasta/paperboat/server/internal/audit"
 	"github.com/pinksaucepasta/paperboat/server/internal/config"
+	"github.com/pinksaucepasta/paperboat/server/internal/credentials"
 	"github.com/pinksaucepasta/paperboat/server/internal/db"
 )
 
-// F21-14 (#15): the password is checked outside the row lock, and the per-email lockout
-// still trips after five failures, refuses even the right password while it lasts, and a success
-// resets the count.
+// The password is checked outside the row lock, and five wrong
+// passwords lock the network they came from, for the right password too, and no other network.
 func TestLoginLockoutWithThePasswordCheckedOutsideTheLock(t *testing.T) {
 	dsn := os.Getenv("PAPERBOAT_TEST_DATABASE_DSN")
 	if dsn == "" {
@@ -67,7 +67,10 @@ func TestLoginLockoutWithThePasswordCheckedOutsideTheLock(t *testing.T) {
 		}
 	}
 	if _, err := s.Login(ctx, email, password); !errors.Is(err, ErrLocked) {
-		t.Fatalf("locked account accepted the right password: %v", err)
+		t.Fatalf("a locked network got in with the right password: %v", err)
+	}
+	if _, err := s.Login(audit.WithClient(ctx, audit.Client{IP: "198.51.100.9"}), email, password); err != nil {
+		t.Fatalf("a stranger's wrong passwords kept the operator out on another network: %v", err)
 	}
 
 	// Every refusal hashes the password (19 MiB of argon2 memory), so its time does not tell which emails are

@@ -83,11 +83,10 @@ const dirFlags = unix.O_RDONLY | unix.O_DIRECTORY | unix.O_NOFOLLOW | unix.O_CLO
 // systemRoot is where openSystemDir's walk starts; tests point it at a directory they own.
 var systemRoot = "/"
 
-// openSystemDir opens dir by descriptor from /, refusing it unless every component, dir included, is owned by root
-// (trustedOwner in tests) and closed to group and others; a root-owned sticky directory such as /tmp passes, since
-// what is made in it is checked by owner. A link is followed only from a directory that passed (so only root put it
-// there) and its target is walked again (macOS's /var -> private/var). create makes missing components 0755. The
-// walk is the old lifecycle lock's (5de27f71b6 service/transaction_lock_unix.go).
+// openSystemDir opens dir by descriptor from /, refusing it unless every component is owned by root
+// (trustedOwner in tests) and closed to group and others; a root-owned sticky directory such as /tmp
+// passes. A link is followed only from a directory that passed, and its target walked again. create
+// makes missing components 0755.
 func openSystemDir(dir string, create bool) (int, error) {
 	if !filepath.IsAbs(dir) {
 		return -1, fmt.Errorf("%q is not an absolute path", dir)

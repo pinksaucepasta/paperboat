@@ -5,7 +5,7 @@ import (
 	"github.com/pinksaucepasta/paperboat/server/internal/clientupdate"
 	"github.com/pinksaucepasta/paperboat/server/internal/config"
 	"github.com/pinksaucepasta/paperboat/server/internal/db"
-	"github.com/pinksaucepasta/paperboat/server/internal/jobmonitor"
+	"github.com/pinksaucepasta/paperboat/server/internal/flowlog"
 	"github.com/pinksaucepasta/paperboat/server/internal/machineevents"
 	"github.com/pinksaucepasta/paperboat/server/internal/maintenance"
 	"github.com/pinksaucepasta/paperboat/server/internal/supportreport"
@@ -43,6 +43,8 @@ type Options struct {
 }
 
 type App struct {
+	// restart is closed when the server should start again in place (ErrRestart).
+	restart     <-chan struct{}
 	maintenance *maintenance.State
 	// updatePolicy names this server's version to pb and holds the oldest one it accepts.
 	updatePolicy *clientupdate.Service
@@ -54,10 +56,10 @@ type App struct {
 	machineEvents        *machineevents.Hub
 	serve                func(context.Context, Running, func()) // the edition's Parts.Serve
 	supportReports       *supportreport.Service
-	healthMonitor        *jobmonitor.Monitor
 	cfg                  config.Config
 	logger               *slog.Logger
 	db                   *db.DB
+	flowLog              *flowlog.Service // its writes run beside their answers
 	server               *http.Server
 	worker               *workers.Supervisor
 	listeners            *workers.Supervisor // per process, outlives a drain

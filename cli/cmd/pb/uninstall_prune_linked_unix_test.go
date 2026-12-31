@@ -8,10 +8,7 @@ import (
 	"testing"
 )
 
-// Restored from main TestPurgeSharedPayloadParentLifetime (hostruntimecmd/purge_unix_test.go:494),
-// adapted to the tip owner: pruneEmptyParent keeps a parent that is not a plain empty directory.
-// TestPruneEmptyParentRemovesOnlyAnEmptyDirectory covers empty, non-empty and missing parents;
-// a linked or non-directory parent must stay untouched (the Lstat/!IsDir guard).
+// pruneEmptyParent keeps a parent that is not a plain empty directory: a linked or non-directory parent stays untouched.
 func TestPruneEmptyParentKeepsALinkedOrNonDirectoryParent(t *testing.T) {
 	root := t.TempDir()
 

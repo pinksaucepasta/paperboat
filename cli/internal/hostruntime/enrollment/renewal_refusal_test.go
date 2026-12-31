@@ -94,8 +94,8 @@ func TestRenewalRefusedWith401IsAttemptedOnceUntilReEnrollment(t *testing.T) {
 	if !RenewalRefused(root, now) {
 		t.Fatal("doctor cannot see that the machine was refused")
 	}
-	// A new process (a restarted daemon, a one-shot pb command) reads the refusal from the state root: no request,
-	// however much later (rehearsal 2026-11-30: stale copies sent about one refused renewal a second).
+	// A new process (a restarted daemon, a one-shot pb command) reads the refusal from the state root and
+	// sends no request, however much later.
 	refusals.Delete(root)
 	backoffs.Delete(root)
 	restarted := renewalSourceFor(t, server.URL, root, now, server.Client().Transport)
@@ -202,8 +202,7 @@ func TestRenewalClockSkewIsTransientAndNeverARefusal(t *testing.T) {
 	}
 }
 
-// Every helper proof the CLI signs (an ordinary one and the renewal proof) carries a nonce and no two share one: the
-// server uses a proof once (F21-13).
+// Every helper proof the CLI signs carries a nonce and no two share one: the server uses a proof once.
 func TestHelperProofsCarryAFreshNonce(t *testing.T) {
 	now := time.Now().UTC().Truncate(time.Second)
 	root, _ := enrolledRoot(t, now, func(w http.ResponseWriter, r *http.Request) {})
@@ -279,8 +278,8 @@ func TestRenewalUnauthorizedWithSkewedDateIsNotARefusal(t *testing.T) {
 	}
 }
 
-// The backoff window is shared through the state root: a new process (empty memory) makes no request inside it, and a
-// 429's Retry-After sets its length (rehearsal 2026-11-30: 429s were retried at once by every new process).
+// The backoff window is shared through the state root: a new process makes no request inside it, and a
+// 429's Retry-After sets its length.
 func TestRenewalBackoffHonorsRetryAfterAcrossProcesses(t *testing.T) {
 	now := time.Now().UTC().Truncate(time.Second)
 	var requests atomic.Int32

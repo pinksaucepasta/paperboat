@@ -25,7 +25,7 @@ def make(platform, label, host, log):
 
 
 def ensure_clean(t, device):
-    """A fresh device has no pb and no state. What a finished lane left on a runner nobody holds is removed
+    """A fresh device has no pb and no state. What a finished run left on a runner nobody holds is removed
     (`pb uninstall`, then by hand) and recorded; a machine that stays dirty is rejected. Only on a golden host."""
     guard.require_wipeable(getattr(device, 'host', None))
     found = device.leftovers()

@@ -64,6 +64,9 @@ type Metadata struct {
 type Delivery struct {
 	SourceMachineID string `json:"source_machine_id"`
 	SenderAccount   string `json:"sender_account"`
+	// SenderName and SourceMachineName are what the Inbox says about where the files came from.
+	SenderName        string `json:"sender_name"`
+	SourceMachineName string `json:"source_machine_name"`
 	// Held: the sealed parts come from the machine that kept them, not from a bucket.
 	Held           bool   `json:"held,omitempty"`
 	RequestID      string `json:"request_id"`

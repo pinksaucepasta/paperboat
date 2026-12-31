@@ -8,7 +8,7 @@ from unittest.mock import patch
 import network_drop
 
 HERE = Path(__file__).resolve().parent
-# `lsof -nP -a -u UID -iTCP -sTCP:ESTABLISHED -Fcn` on a hosted Mac (2026-11-28), trimmed
+# `lsof -nP -a -u UID -iTCP -sTCP:ESTABLISHED -Fcn` on a hosted Mac, trimmed
 LSOF = '''p959
 chosted-compute-agent
 f6

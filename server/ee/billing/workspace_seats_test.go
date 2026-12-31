@@ -77,7 +77,7 @@ func TestPurchasedSeatChangesReserveInvitesAndDeferRemoval(t *testing.T) {
 	if _, err = invite("full", guest); !errors.Is(err, teams.ErrSeatRequired) {
 		t.Fatalf("full invite error=%v", err)
 	}
-	if _, err = service.ChangeSeats(ctx, admin, team, 3, "admin"+x); !errors.Is(err, billing.ErrWorkspaceForbidden) {
+	if _, err = service.ChangeSeats(ctx, admin, team, 3, "admin"+x, nil); !errors.Is(err, billing.ErrWorkspaceForbidden) {
 		t.Fatalf("admin bought seats: %v", err)
 	}
 	defer func() {
@@ -95,31 +95,31 @@ func TestPurchasedSeatChangesReserveInvitesAndDeferRemoval(t *testing.T) {
 		t.Fatalf("preview=%+v err=%v", quote, err)
 	}
 	fake.fail[sub.ID] = true
-	if _, err = service.ChangeSeats(ctx, owner, team, 3, "buy"+x); !errors.Is(err, billing.ErrProviderOutcomeUnknown) {
+	if _, err = service.ChangeSeats(ctx, owner, team, 3, "buy"+x, nil); !errors.Is(err, billing.ErrProviderOutcomeUnknown) {
 		t.Fatalf("lost response=%v", err)
 	}
-	if _, err = service.ChangeSeats(ctx, owner, team, 4, "second"+x); !errors.Is(err, billing.ErrCheckoutPending) {
+	if _, err = service.ChangeSeats(ctx, owner, team, 4, "second"+x, nil); !errors.Is(err, billing.ErrCheckoutPending) {
 		t.Fatalf("second purchase while uncertain=%v", err)
 	}
 	exec(`UPDATE paperboat.billing_workspace_operations SET provider_attempted_at=now()-interval '25 hours' WHERE idempotency_key=$1`, "buy"+x)
-	if _, err = service.ChangeSeats(ctx, owner, team, 3, "buy"+x); !errors.Is(err, billing.ErrStripeOperationExpired) {
+	if _, err = service.ChangeSeats(ctx, owner, team, 3, "buy"+x, nil); !errors.Is(err, billing.ErrStripeOperationExpired) {
 		t.Fatalf("expired safe retry window: %v", err)
 	}
 	if fake.updates[sub.ID] != 1 {
 		t.Fatal("expired retry duplicated provider charge")
 	}
 	exec(`UPDATE paperboat.billing_workspace_operations SET provider_attempted_at=now() WHERE idempotency_key=$1`, "buy"+x)
-	paid, err := service.ChangeSeats(ctx, owner, team, 3, "buy"+x)
+	paid, err := service.ChangeSeats(ctx, owner, team, 3, "buy"+x, nil)
 	if err != nil || (paid.AmountDueNow != quote.AmountDueNow || paid.NextInvoiceAmount != quote.NextInvoiceAmount || paid.Currency != quote.Currency || !paid.NextInvoiceAt.Equal(quote.NextInvoiceAt)) {
 		t.Fatalf("retry=%+v err=%v", paid, err)
 	}
-	if _, err = service.ChangeSeats(ctx, owner, team, 3, "buy"+x); err != nil {
+	if _, err = service.ChangeSeats(ctx, owner, team, 3, "buy"+x, nil); err != nil {
 		t.Fatal(err)
 	}
 	if fake.updates[sub.ID] != 1 {
 		t.Fatalf("duplicate charge: %d", fake.updates[sub.ID])
 	}
-	if _, err = service.ChangeSeats(ctx, owner, team, 4, "buy"+x); !errors.Is(err, billing.ErrIdempotencyConflict) {
+	if _, err = service.ChangeSeats(ctx, owner, team, 4, "buy"+x, nil); !errors.Is(err, billing.ErrIdempotencyConflict) {
 		t.Fatalf("key reuse=%v", err)
 	}
 	pending, err := invite("pending", guest)
@@ -130,7 +130,7 @@ func TestPurchasedSeatChangesReserveInvitesAndDeferRemoval(t *testing.T) {
 	if _, err = invite("reserved", extra); !errors.Is(err, teams.ErrSeatRequired) {
 		t.Fatalf("reservation not counted: %v", err)
 	}
-	if _, err = service.ChangeSeats(ctx, owner, team, 2, "too-low"+x); !errors.Is(err, billing.ErrSeatQuantity) {
+	if _, err = service.ChangeSeats(ctx, owner, team, 2, "too-low"+x, nil); !errors.Is(err, billing.ErrSeatQuantity) {
 		t.Fatalf("removed reserved seat: %v", err)
 	}
 	w, err := service.Overview(ctx, owner, team)
@@ -156,7 +156,7 @@ func TestPurchasedSeatChangesReserveInvitesAndDeferRemoval(t *testing.T) {
 	if err != nil || w.Quantity != 3 || w.SeatsUsed != 2 {
 		t.Fatalf("removal lowered paid quantity: %+v %v", w, err)
 	}
-	reduction, err := service.ChangeSeats(ctx, owner, team, 2, "reduce"+x)
+	reduction, err := service.ChangeSeats(ctx, owner, team, 2, "reduce"+x, nil)
 	if err != nil || reduction.AmountDueNow != 0 || reduction.NextInvoiceAmount != 3000 || !reduction.NextInvoiceAt.Equal(end) {
 		t.Fatalf("reduction=%+v err=%v", reduction, err)
 	}
@@ -168,7 +168,7 @@ func TestPurchasedSeatChangesReserveInvitesAndDeferRemoval(t *testing.T) {
 		t.Fatalf("reserved scheduled-away seat: %v", err)
 	}
 	// Cancel the reduction, reserve again, then expire the invitation: only used changes.
-	if _, err = service.ChangeSeats(ctx, owner, team, 3, "cancel-reduce"+x); err != nil {
+	if _, err = service.ChangeSeats(ctx, owner, team, 3, "cancel-reduce"+x, nil); err != nil {
 		t.Fatal(err)
 	}
 	pending, err = invite("expire", extra)
@@ -223,7 +223,7 @@ func TestPurchasedSeatChangesReserveInvitesAndDeferRemoval(t *testing.T) {
 	}
 
 	exec(`UPDATE paperboat.team_invitations SET expires_at=now()-interval '1 second' WHERE team_id=$1 AND accepted_at IS NULL AND cancelled_at IS NULL`, team)
-	if _, err = service.ChangeSeats(ctx, owner, team, 2, "renewal-reduce"+x); err != nil {
+	if _, err = service.ChangeSeats(ctx, owner, team, 2, "renewal-reduce"+x, nil); err != nil {
 		t.Fatal(err)
 	}
 	// The scheduled provider phase becomes authoritative at its original renewal.

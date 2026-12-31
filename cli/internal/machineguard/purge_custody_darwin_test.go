@@ -10,10 +10,8 @@ import (
 	"time"
 )
 
-// Restored from main 15fc66e584 purge_darwin_test.go TestPurgeDarwinPreservesResourcesUntilStoppedGuardCustody: purge
-// changes nothing (state, socket, proxy, PF anchor) until it holds the stopped guard's locks. The launchd print/stop
-// and foreign-plist cases went with the guard's own launch job (the guard runs inside paperboatd); a held state lock
-// is how a still-running guard shows itself now.
+// Purge changes nothing (state, socket, proxy, PF anchor) until it holds the stopped guard's locks; a held state lock
+// is how a still-running guard shows itself.
 func TestPurgeDarwinPreservesResourcesUntilStoppedGuardCustody(t *testing.T) {
 	for _, kind := range []string{"held-state", "held-lifecycle", "canceled"} {
 		t.Run(kind, func(t *testing.T) {

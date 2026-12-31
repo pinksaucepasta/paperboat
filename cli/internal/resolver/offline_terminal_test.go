@@ -11,9 +11,9 @@ import (
 	"github.com/pinksaucepasta/paperboat/cli/internal/api"
 )
 
-// F21-11: with Paperboat unreachable, a NEW terminal session on a machine the daemon resolved opens offline: no
-// credential, an environment from the daemon's snapshot, a fresh session id (the host names the session by the
-// stream's operation), and a bounded lifetime. Everything that needs the server stays refused.
+// With Paperboat unreachable, a NEW terminal session on a machine the daemon resolved opens offline: no credential, an
+// environment from the daemon's snapshot, a fresh session id (the host names the session by the stream's operation),
+// and a bounded lifetime. Everything that needs the server stays refused.
 func TestResolveOpensANewTerminalSessionOfflineWhenPaperboatIsUnreachable(t *testing.T) {
 	unreachable := &url.Error{Op: "Post", URL: "https://api.example.test/v1/machines/um_1/connect", Err: errors.New("network is unreachable")}
 	resolved := &ResolvedMachine{ID: "um_1", Name: "My App", State: "online", Generation: 3, EnvironmentID: "env_1"}
@@ -61,8 +61,8 @@ func TestResolveOpensANewTerminalSessionOfflineWhenPaperboatIsUnreachable(t *tes
 	}
 }
 
-// A daemon that already reports Paperboat unreachable spares a new terminal the request timeout (31-62 s in the
-// F21-01 W outage drill): the grant is never asked for. A terminal the host cannot admit offline still asks.
+// A daemon that already reports Paperboat unreachable spares a new terminal the request timeout: the grant is never
+// asked for. A terminal the host cannot admit offline still asks.
 func TestResolveOpensANewTerminalOfflineWithoutAskingWhenTheDaemonReportsAnOutage(t *testing.T) {
 	asked := errors.New("the grant was requested")
 	resolved := &ResolvedMachine{ID: "um_1", Name: "My App", State: "online", Generation: 3, EnvironmentID: "env_1"}
@@ -78,7 +78,7 @@ func TestResolveOpensANewTerminalOfflineWithoutAskingWhenTheDaemonReportsAnOutag
 	}
 }
 
-// X-24: `pb recordings start` prints the id of a session opened without Paperboat, and `pb connect --session <id>` must
+// `pb recordings start` prints the id of a session opened without Paperboat, and `pb connect --session <id>` must
 // re-open it from the host's own rules, never asking Paperboat (its session list has no such id).
 func TestResolveReopensAnOfflineSessionByIDWithoutAskingPaperboat(t *testing.T) {
 	resolved := &ResolvedMachine{ID: "um_1", Name: "My App", State: "online", Generation: 3, EnvironmentID: "env_1"}

@@ -83,7 +83,7 @@ func (s *ConfigConflictService) Request(ctx context.Context, userID, environment
 			}
 		}
 		current, queryErr := tx.Queries().GetOwnedControlConfigConflictContext(ctx, dbsqlc.GetOwnedControlConfigConflictContextParams{
-			EnvironmentID: environmentID, OwnerUserID: sql.NullString{String: userID, Valid: true},
+			EnvironmentID: environmentID, OwnerUserID: userID,
 		})
 		if errors.Is(queryErr, sql.ErrNoRows) {
 			return ErrConfigConflictResolutionStale

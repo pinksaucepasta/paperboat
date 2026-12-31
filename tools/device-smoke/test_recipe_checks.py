@@ -172,9 +172,14 @@ class NeverTouchesAMachineWithPaperboat(unittest.TestCase):
     def test_a_paired_smoke_machine_or_a_personal_pc_is_refused(self):
         check = check_of(Fake())
         for env, text in (({'SMOKE_RECIPE_WINDOWS_SSH': 'u@win', 'SMOKE_WINDOWS_SSH': 'u@win'}, 'paired smoke machine'),
-                          ({'SMOKE_RECIPE_WINDOWS_SSH': 'someone@victus'}, 'personal computer'), ({}, 'is not set')):
-            with patch.dict(rc.f.ENV, env, clear=True), self.assertRaisesRegex(AssertionError, text):
+                          ({'SMOKE_RECIPE_WINDOWS_SSH': 'someone@Desk'}, 'personal computer'), ({}, 'is not set')):
+            with patch.dict(rc.f.ENV, env, clear=True), self.assertRaisesRegex(AssertionError, text), \
+                    patch.object(rc.dev_targets, 'get_setting', return_value=['desk']):
                 rc.target_device(check, 'windows')
+        with patch.dict(rc.f.ENV, {'SMOKE_RECIPE_WINDOWS_SSH': 'u@other'}, clear=True), \
+                patch.object(rc.dev_targets, 'get_setting', return_value=[]), \
+                self.assertRaisesRegex(AssertionError, 'personal_hosts is not set'):
+            rc.target_device(check, 'windows')
 
     def test_a_leftover_shell_hook_is_not_a_clean_machine(self):
         check = check_of(Fake(), 'recipe-install:linux')

@@ -13,9 +13,8 @@ import (
 	"github.com/pinksaucepasta/paperboat/cli/internal/hostruntime/autoupdate"
 )
 
-// Restored from main 15fc66e584 (updated/automatic_optout_windows_test.go, automatic_handoff_windows_test.go): an
-// opt-out made while an automatic update waits for a busy machine wins; the settings are read again before the
-// install. Each case changes the settings from the busy probe, i.e. during waitIdle.
+// An opt-out made while an automatic update waits for a busy machine wins: the settings are read again
+// before the install.
 func TestAutomaticRechecksSettingsAfterBusyWait(t *testing.T) {
 	for _, tc := range []struct {
 		name     string

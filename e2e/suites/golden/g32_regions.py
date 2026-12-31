@@ -282,7 +282,7 @@ def judge(t, found, since, hosts):
                 'console-relays-down': "the console's relay list API answers 503",
                 'both-relays-blocked': "the other region's relay is cut off too, so the home has nowhere to move",
                 'survivor-edge-blocked': 'the surviving edge is cut off from the visitor too'},
-        proof_pending='not run live yet: waits for the launch coordinator\'s go')
+        proof_pending='not run live yet: nothing has shown that the two-region checks can fail')
 def run(t):
     with t.setup('which hosts, regions and nodes this run uses'):
         plan = settings()

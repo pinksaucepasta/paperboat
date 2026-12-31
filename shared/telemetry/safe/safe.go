@@ -120,7 +120,7 @@ func BoundedString(value string, maximum int, required bool) (string, error) {
 
 // plainWords reports text no rule of safeStringRedactions can match: ASCII letters, digits and spaces, with one full stop at the
 // end. Every rule needs another character, except the Bearer/Basic and AWS key ones, whose words are ruled out here. The fixed
-// sentences programs log pass it: running all fifteen rules on them was 29% of an edge's CPU per request.
+// sentences programs log pass it, which saves running every rule on them for each request.
 func plainWords(value string) bool {
 	value = strings.TrimSuffix(value, ".")
 	for i := range len(value) {

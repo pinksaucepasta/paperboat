@@ -18,10 +18,10 @@ import (
 	wire "github.com/pinksaucepasta/paperboat/shared/peeridentity"
 )
 
-// F21-11 (PLAN 3b offline-capable authority): a host's document carries, for a daemon that asks for
-// AuthorityUntilRevoked, one machine_access "accept" scope per capability each peer's account may start on it, and
-// those scopes equal the online descriptor decision (machine_capability_allowed) for every (account, capability).
-// Its mesh scopes are until revoked (expires_at 0, F21-01). A daemon that does not ask gets the earlier shape.
+// A host's document carries, for a daemon that asks for AuthorityUntilRevoked, one machine_access "accept" scope per
+// capability each peer's account may start on it, and those scopes equal the online descriptor decision
+// (machine_capability_allowed) for every (account, capability). Its mesh scopes are until revoked (expires_at 0).
+// A daemon that does not ask gets expiring scopes.
 func TestOfflineSessionRightsEqualTheDescriptorDecisionOnPostgres(t *testing.T) {
 	dsn := os.Getenv("PAPERBOAT_TEST_DATABASE_DSN")
 	if dsn == "" {
@@ -260,7 +260,7 @@ func TestOfflineSessionRightsEqualTheDescriptorDecisionOnPostgres(t *testing.T) 
 	}
 
 	// relayMemberships returns the machine_access memberships of the signed relay grants of one endpoint's document
-	// (PLAN 3b "Relay pair authorization by membership": a grant names resources, not peers).
+	// (a grant names resources, not peers).
 	relayMemberships := func(account, endpoint string) []map[string]any {
 		t.Helper()
 		result, err := service.Configuration(ctx, NetworkConfigRequest{OperationID: "grants_" + suffix + endpoint + fmt.Sprint(time.Now().UnixNano()), UserID: account, EndpointID: endpoint, Authority: AuthorityUntilRevoked})
@@ -293,7 +293,7 @@ func TestOfflineSessionRightsEqualTheDescriptorDecisionOnPostgres(t *testing.T) 
 			}
 		}
 	}
-	// F5-10: a team member's relayed path to a NAT'd shared host needs both relay grants to hold the pair. The standing
+	// A team member's relayed path to a NAT'd shared host needs both relay grants to hold the pair. The standing
 	// machine_access scopes (expires_at 0 in the documents) ride in them with the grant expiry, in opposite directions
 	// at one generation, for the relay capabilities the member holds; inspector is no relay capability.
 	hostGrants := relayMemberships(owner, host)
@@ -301,9 +301,8 @@ func TestOfflineSessionRightsEqualTheDescriptorDecisionOnPostgres(t *testing.T) 
 		pairs(account, relayMemberships(account, "offline_cli_"+account), hostGrants, "dial")
 	}
 
-	// FIX-TEAMREACH (prod 11-16): the owner of a team-owned machine, a member of its team, dialled it from its CLI and
-	// the host never answered. The host's accept scopes carried the owner's personal policy version (116), the CLI's
-	// dial scopes the team's (17), and the relay pairs scopes only at one generation, so it dropped every packet.
+	// The owner of a team-owned machine, a member of its team, dials it from its CLI: the host's accept scopes and the
+	// CLI's dial scopes must carry one policy generation, because the relay pairs scopes only at one generation.
 	exec(`INSERT INTO paperboat.workspace_policies(owner_account,version,source,digest) VALUES($1,1000,'{}','sha256:test')
  ON CONFLICT (owner_account) WHERE owner_account IS NOT NULL DO UPDATE SET version=1000`, owner)
 	teamstest.SetMachineAccess(t, store, team, host, owner, "exec")
@@ -318,7 +317,7 @@ func TestOfflineSessionRightsEqualTheDescriptorDecisionOnPostgres(t *testing.T) 
 			t.Fatalf("%s granted terminal only has %v", account, got)
 		}
 	}
-	// Each change that decides an offline right moves the host's peer_network topic (migration 196), so the host
+	// Each change that decides an offline right moves the host's peer_network topic, so the host
 	// refreshes its document; an update that leaves the deciding column as it was moves nothing (no flapping).
 	topic := func() int64 {
 		t.Helper()
@@ -430,9 +429,8 @@ func TestOfflineSessionRightsEqualTheDescriptorDecisionOnPostgres(t *testing.T) 
 	if got := after["offline_cli_"+suspendedMember]; len(got) != 1 {
 		t.Fatalf("an unaffected member lost its scopes: %v", got)
 	}
-	// A grant or the team's private access setting also moves machine_access (migration 206): on a carrier
-	// install the engine that admits native streams wakes on machine_access only (F9-04: a new grant waited for
-	// the next renewal, a setting change published nothing).
+	// A grant or the team's private access setting also moves machine_access: on a carrier install the engine that
+	// admits native streams wakes on machine_access only, so without it a new grant waits for the next renewal.
 	accessMoves := func(what string, want bool, change func()) {
 		t.Helper()
 		access := func() (g int64) {
@@ -454,9 +452,9 @@ func TestOfflineSessionRightsEqualTheDescriptorDecisionOnPostgres(t *testing.T) 
 		exec(`UPDATE paperboat.teams SET allow_private_access=allow_private_access WHERE team_id=$1`, team)
 	})
 	accessMoves("grant added", true, func() { teamstest.SetMachineAccess(t, store, team, host, revokedMember, "terminal") })
-	// The members' daemons learn of the change too (migration 207): their account inventory topic moves, or `pb access
-	// machine` did not know the shared machine for minutes after the grant (F9-04).
-	// machine_access too (migration 209): the daemon refreshes its machine list within a second on it.
+	// The members' daemons learn of the change too: their account inventory topic moves, or `pb access machine` does
+	// not know the shared machine for minutes after the grant. machine_access too: the daemon refreshes its machine
+	// list within a second on it.
 	memberInventory := func() (g int64) {
 		if err := store.SQL().QueryRowContext(ctx, `SELECT coalesce((SELECT generation FROM paperboat.account_topic_generations WHERE account_id=$1 AND topic='inventory'),0)
  * 1000000 + coalesce((SELECT generation FROM paperboat.account_topic_generations WHERE account_id=$1 AND topic='machine_access'),0)`, suspendedMember).Scan(&g); err != nil {
@@ -514,7 +512,7 @@ func TestOfflineSessionRightsEqualTheDescriptorDecisionOnPostgres(t *testing.T) 
 		_, _ = store.SQL().ExecContext(context.Background(), `UPDATE paperboat.cli_client_sessions SET recipe_id=NULL WHERE id=$1`, ownerCLI)
 		_, _ = store.SQL().ExecContext(context.Background(), `DELETE FROM paperboat.recipes WHERE id=$1`, token)
 	})
-	exec(`INSERT INTO paperboat.recipes(id,token_id,account_id,name,source,canonical,auth_hash,expires_at) VALUES($1,substr(md5($1),1,10),$2,'sdk','','{"expires":"90d","reach":[{"dst":["machine:*"],"allow":["exec"]}]}',decode(md5($1)||md5($1),'hex'),now()+interval '1 hour')`, token, owner)
+	exec(`INSERT INTO paperboat.recipes(id,token_id,account_id,name,auth_hash,expires_at) VALUES($1,substr(md5($1),1,10),$2,'sdk',decode(md5($1)||md5($1),'hex'),now()+interval '1 hour')`, token, owner)
 	exec(`UPDATE paperboat.cli_client_sessions SET recipe_id=$2 WHERE id=$1`, ownerCLI, token)
 	if tokenRights, _ := read(AuthorityUntilRevoked); len(tokenRights[ownerCLI]) != 0 {
 		t.Fatal("token-backed endpoint inherited persistent offline rights")

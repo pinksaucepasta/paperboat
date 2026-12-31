@@ -135,8 +135,7 @@ func BenchmarkBoundedStringFixedMessage(b *testing.B) {
 	}
 }
 
-// errorCodeOf returns the typed error code carried by err, or "" for other errors
-// (ErrorCodeOf before its removal).
+// errorCodeOf returns the typed error code carried by err, or "" for other errors.
 func errorCodeOf(err error) ErrorCode {
 	var typed *Error
 	if errors.As(err, &typed) && typed != nil {

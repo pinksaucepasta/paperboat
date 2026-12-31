@@ -26,7 +26,8 @@ func (s *stalledDetachService) DetachAllAttachments() error {
 	<-s.release
 	return nil
 }
-func (*stalledDetachService) List() []session.Snapshot { return nil }
+func (*stalledDetachService) List() []session.Snapshot            { return nil }
+func (*stalledDetachService) ListAll() ([]session.Snapshot, bool) { return nil, true }
 func (*stalledDetachService) Create(context.Context, session.CreateRequest) (session.Snapshot, error) {
 	return session.Snapshot{}, nil
 }

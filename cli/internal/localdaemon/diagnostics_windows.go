@@ -15,7 +15,7 @@ import (
 
 type diagnosticService struct {
 	recorder *diagnostics.Recorder
-	// snapshots is the daemon's snapshot source, so the bug report shows what pb status shows (F21-06).
+	// snapshots is the daemon's snapshot source, so the bug report shows what pb status shows.
 	snapshots interface {
 		Snapshot(context.Context) (localapi.Snapshot, error)
 	}

@@ -4,6 +4,7 @@ package mobile
 
 import (
 	"context"
+	"crypto/x509"
 	"errors"
 	"net/url"
 	"os"
@@ -19,9 +20,8 @@ import (
 )
 
 // A self-hosted or test server instead of the build's, chosen on the sign-in screen: the device's version of pb's
-// --server and Tailscale's "Use an alternate server". It is kept in the app's private storage, across sign-outs, and
-// used by New for the next sign-in; server.set "" goes back to the build's. A signed-in account stays on its own
-// server (its slot's, accounts.go).
+// --server. It is kept in the app's private storage, across sign-outs, and used by New for the next sign-in;
+// server.set "" goes back to the build's. A signed-in account stays on its own server (its slot's, accounts.go).
 const serverFile = "server-url"
 
 // serverAddress accepts an https origin only: no user info, path, query or fragment. Plain http would carry the
@@ -73,6 +73,11 @@ func (c *Core) serverSet(a arguments) (any, error) {
 	ctx, cancel := context.WithTimeout(c.lifetime, 15*time.Second)
 	defer cancel()
 	if err := checkServer(ctx, c, issuer); err != nil {
+		// A server with its own CA: installing that CA is the fix (user_cas.go), read when the app starts.
+		var unknown x509.UnknownAuthorityError
+		if errors.As(err, &unknown) {
+			return nil, failure("network", "This phone does not trust the certificate of "+issuer+". Install the server's CA certificate in Android's settings, then close and open Paperboat again.", err)
+		}
 		return nil, failure("network", "Paperboat could not reach a Paperboat server at "+issuer+". Check the address and the connection.", err)
 	}
 	if err := os.WriteFile(path, []byte(issuer+"\n"), 0o600); err != nil {

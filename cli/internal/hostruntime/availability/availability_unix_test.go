@@ -709,8 +709,8 @@ type policyEvents struct {
 func (e *policyEvents) Changed() <-chan struct{} { return e.changed }
 func (e *policyEvents) Healthy() bool            { return e.healthy.Load() }
 
-// PR-03: while policy changes are delivered, the host applies locally every interval but asks the
-// server only at start and on a change; when delivery is down it asks every interval again.
+// While policy changes are delivered, the host applies locally every interval but asks the server
+// only at start and on a change; when delivery is down it asks every interval.
 func TestServiceAsksForPolicyOnlyOnChangeWhileEventsAreHealthy(t *testing.T) {
 	resolver := &countingResolver{}
 	host := hostStub{applied: make(chan Resolution, 64)}

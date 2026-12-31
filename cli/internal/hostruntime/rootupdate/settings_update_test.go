@@ -42,8 +42,7 @@ func TestConcurrentSettingsUpdatesBothSurvive(t *testing.T) {
 	}
 }
 
-// anchorWindow with disabled settings records nothing: the early return at rootupdate.go:1103 keeps a
-// switched-off machine from gaining a maintenance record. Mutation: dropping the !Enabled return writes one.
+// anchorWindow with disabled settings records nothing.
 func TestAnchorMaintenanceWindowSkipsDisabled(t *testing.T) {
 	setup(t, oldVersion)
 	settings := autoupdate.Preferences{Schema: autoupdate.PreferencesSchema, Enabled: false, LocalTime: "04:00"}
@@ -56,11 +55,8 @@ func TestAnchorMaintenanceWindowSkipsDisabled(t *testing.T) {
 	}
 }
 
-// Retimed (or re-enabled) after the new time has passed today: anchorWindow records today's window as run for
-// the running version, so the next window is tomorrow, not an install at once. Mutation: anchorWindow writing
-// nothing leaves the old 04:00 record, and the retimed Due below is due today.
-// Restored from main's updated/preferences_anchor_test.go onto (Updater).anchorWindow (rootupdate.go:1103),
-// whose unchanged argument is false here because the retime changed LocalTime (UpdateSettings:1068).
+// Retimed after the new time has passed today: anchorWindow records today's window as run, so the next
+// window is tomorrow, not an install at once.
 func TestRetimeAfterTodaysWindowWaitsForTomorrow(t *testing.T) {
 	h := setup(t, oldVersion)
 	path := updatePath(maintenanceName)

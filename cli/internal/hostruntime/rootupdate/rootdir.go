@@ -19,7 +19,7 @@ var checkStateDir = platformCheckStateDir
 // ensureStateDir creates dir (inside statedir.RootDir()) and proves it and every directory up to RootDir is the
 // service's own: owned by root (SYSTEM/Administrators on Windows), not writable by others, not a link. A login user
 // who created root/update first would otherwise own every trust file in it (pb.previous, pending.json) and could
-// have paperboatd "restore" bytes of their choosing as root (P7 review).
+// have paperboatd "restore" bytes of their choosing as root.
 func ensureStateDir(dir string) error {
 	if err := os.MkdirAll(dir, 0o700); err != nil {
 		return err

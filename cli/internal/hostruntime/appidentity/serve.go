@@ -42,16 +42,60 @@ var errUnchecked = errors.New("an HTTP request began too late to be checked")
 // else passes byte for byte. dial opens a further connection to the app; app is the first one.
 //
 // TLS passes unread: an app that does its own TLS gets no headers and must not trust any.
-// shortcut: an Icecast source (SOURCE /x HTTP/1.0, then raw audio) and an HTTP client that closes its sending side before
-// the answer do not work; pass such requests as bytes with a checked head when somebody needs it.
+// A request ends when its client closes its sending side, on purpose: that is how a visitor who left looks.
 func Serve(ctx context.Context, client, app net.Conn, dial func(context.Context) (net.Conn, error), who Visitor) error {
 	held, greeting, request := opening(client, app)
 	if request {
+		var source *http.Request
+		var body io.Reader
+		if source, body, held = openSource(held, client); source != nil {
+			return serveSource(client, body, app, source, who)
+		}
 		return serveHTTP(ctx, client, held, app, dial, who)
 	}
 	return Join(
 		&conn{Conn: client, reader: newGuard(io.MultiReader(bytes.NewReader(held), client))},
 		&conn{Conn: app, reader: io.MultiReader(bytes.NewReader(greeting), app)})
+}
+
+// openSource reads the head of a request that is followed by a stream of no stated length, which no HTTP server reads as a
+// body: an Icecast source, SOURCE or, since 2.4, PUT with "Expect: 100-continue". It returns nil and the bytes it
+// read when this is another request.
+func openSource(held []byte, client net.Conn) (*http.Request, io.Reader, []byte) {
+	method, _, _ := bytes.Cut(bytes.TrimLeft(held, " \t\r\n"), []byte(" "))
+	if string(method) != "SOURCE" && string(method) != http.MethodPut {
+		return nil, nil, held
+	}
+	var read bytes.Buffer
+	_ = client.SetReadDeadline(time.Now().Add(requestPause))
+	reader := bufio.NewReader(io.TeeReader(io.MultiReader(bytes.NewReader(bytes.TrimLeft(held, " \t\r\n")), io.LimitReader(client, holdLimit)), &read))
+	r, err := http.ReadRequest(reader)
+	_ = client.SetReadDeadline(time.Time{})
+	if err != nil || r.ProtoMajor != 1 || !strings.HasPrefix(r.RequestURI, "/") || strings.ContainsAny(r.Host, "\r\n\x00") ||
+		len(r.TransferEncoding) > 0 || r.Header["Content-Length"] != nil ||
+		r.Method == http.MethodPut && !strings.EqualFold(r.Header.Get("Expect"), "100-continue") {
+		return nil, nil, read.Bytes()
+	}
+	ahead, _ := reader.Peek(reader.Buffered())
+	return r, io.MultiReader(bytes.NewReader(ahead), client), nil
+}
+
+// serveSource passes such a request on with its head written anew, and joins the rest. An app that reads no stream there
+// could take what follows for its next request, so that is watched as after any other first line.
+func serveSource(client net.Conn, body io.Reader, app net.Conn, r *http.Request, who Visitor) error {
+	Strip(r.Header)
+	who.Set(r.Header)
+	if r.Host != "" {
+		r.Header.Set("Host", r.Host)
+	}
+	var head bytes.Buffer
+	fmt.Fprintf(&head, "%s %s %s\r\n", r.Method, r.RequestURI, r.Proto)
+	_ = r.Header.Write(&head)
+	head.WriteString("\r\n")
+	if _, err := app.Write(head.Bytes()); err != nil {
+		return err
+	}
+	return Join(&conn{Conn: client, reader: newGuard(body)}, app)
 }
 
 // opening reads the client's first bytes until they show whether it speaks HTTP. It stops as soon as the app speaks
@@ -150,9 +194,6 @@ func notToken(b byte) bool {
 //   - a line some server takes for a request all the same keeps its connection, but no later line of it may begin with the
 //     name of a Paperboat-* header and a colon, which is how a header, of this or a later request, begins;
 //   - after any other line a server has to answer 400 and close (RFC 9112), so what follows passes unread.
-//
-// shortcut: waitress reads headers after a line like "FOO x", and an app could accept that method; closing this would
-// watch every SMTP client ("EHLO x"), so do it only if such an app turns up.
 type guard struct {
 	source io.Reader
 	next   func(byte) error // what the next byte is part of; nil once the rest passes unread
@@ -270,6 +311,8 @@ type requestLine struct {
 	ended   bool
 	words   int
 	inWord  bool
+	spaced  int    // words as waitress divides them: at the space alone
+	gap     bool   // a space came after the last of those
 	binary  bool   // the first word holds a character no method has
 	target  bool   // a later word could be a path, a URL or "*"
 	version bool   // the third word names an HTTP version
@@ -278,6 +321,11 @@ type requestLine struct {
 }
 
 func (l *requestLine) read(b byte) error {
+	if b == ' ' {
+		l.gap = true
+	} else if (b < '\t' || b > '\r') && (l.gap || l.spaced == 0) {
+		l.spaced, l.gap = l.spaced+1, false
+	}
 	if !blank(b) {
 		if !l.inWord {
 			l.words, l.inWord, l.word = l.words+1, true, l.word[:0]
@@ -298,14 +346,15 @@ func (l *requestLine) read(b byte) error {
 	if (b == '\r' || b == '\n') && l.words > 1 && (isVersion(l.word) || l.version) {
 		return errUnchecked
 	}
-	l.ended = b == '\n' && l.words > 0
+	l.ended = b == '\n' && (l.words > 0 || l.spaced == 2)
 	return nil
 }
 
 // request reports whether a server might read headers after this line, which names no HTTP version. Python and waitress
-// do after a common method, whatever follows it.
+// do after a common method, whatever follows it, and waitress after any two words ("FOO x"), whatever is in them: an app
+// that takes every method then answers. So an SMTP client ("EHLO x") is watched too, and may not send such a line.
 func (l *requestLine) request() bool {
-	return !l.binary && (l.target || slices.Contains(commonMethods, string(l.command)))
+	return l.spaced == 2 || !l.binary && (l.target || l.words > 1 || slices.Contains(commonMethods, string(l.command)))
 }
 
 // crlfLine reads a first line as gunicorn does: only CRLF ends it, so a line feed may be in it. Version 23 divides it at

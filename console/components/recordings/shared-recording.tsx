@@ -2,6 +2,7 @@
 
 import { useEffect, useMemo, useState, useSyncExternalStore } from "react"
 import { ApiError } from "@/lib/api"
+import { teamSignInPath, teamToSignIn } from "@/lib/api-error"
 import { formatBytes } from "@/lib/format"
 import { sharedReplay, validSecret, type SharedAbout } from "@/lib/recording-share"
 import { formatDuration, recordingMessage, type Cast } from "@/lib/recordings"
@@ -43,7 +44,7 @@ function useSecret(share: string) {
   return secret
 }
 
-function signIn(share: string, secret: string, where: "/auth/sign-in" | "/auth/switch") {
+function signIn(share: string, secret: string, where: string) {
   try {
     sessionStorage.setItem(kept(share), secret)
   } catch {
@@ -109,7 +110,9 @@ function About({ kind, name, started_at, ended_at, cast }: SharedAbout & { cast?
   const { title } = useRecordingTitle(kind, started_at, { name })
   return (
     <div className="flex flex-col gap-1" data-shared-recording-title>
-      <h1 className="min-w-0 text-base font-medium wrap-anywhere">{title}</h1>
+      <h1 className="min-w-0 truncate text-base font-medium" title={title}>
+        {title}
+      </h1>
       <p className="flex flex-wrap gap-x-1.5 text-sm text-muted-foreground">
         <Time iso={started_at} />
         <span aria-hidden>·</span>
@@ -126,10 +129,12 @@ function Failed({
   retry,
 }: {
   error: unknown
-  signIn: (where: "/auth/sign-in" | "/auth/switch") => void
+  /** Goes to a page that takes `return_to`. */
+  signIn: (where: string) => void
   retry: () => void
 }) {
   const code = error instanceof ApiError ? error.code : ""
+  const team = teamToSignIn(error)
   if (code === "recording_share_sign_in")
     return (
       <Notice
@@ -145,11 +150,11 @@ function Failed({
     return (
       <Notice
         code={code}
-        title="Sign in with your company’s SSO"
+        title="Company sign-in"
         action="Sign in"
-        onAction={() => signIn("/auth/switch")}
+        onAction={() => signIn(team ? teamSignInPath(team) : "/auth/switch")}
       >
-        The team this recording is shared with requires it. Use your work email.
+        The team this recording is shared with needs your company sign-in.
       </Notice>
     )
   if (code === "recording_share_not_allowed")
@@ -211,7 +216,7 @@ function Notice({
         <p className="text-sm text-muted-foreground">{children}</p>
       </div>
       {action && (
-        <Button size="lg" onClick={onAction}>
+        <Button variant="outline" size="lg" onClick={onAction}>
           {action}
         </Button>
       )}

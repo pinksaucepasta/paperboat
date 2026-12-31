@@ -186,7 +186,7 @@ func (r *SQLRepository) MachineTransportSigner(ctx context.Context, userID, mach
 	err := r.store.SQL().QueryRowContext(ctx, `SELECT c.key_id,c.signer_public_key
 		FROM paperboat.peer_endpoint_certificates c
 		JOIN paperboat.user_machines m ON m.id=c.endpoint_id AND m.user_id=c.user_id AND m.installation_generation=c.generation
-		JOIN paperboat.users u ON u.id=m.user_id AND u.status='active'
+		JOIN paperboat.users u ON u.id=m.user_id AND (u.status='active' OR m.owner_team_id IS NOT NULL)
 		JOIN paperboat.control_environments e ON e.id=m.environment_id AND e.owner_user_id=m.user_id AND e.desired_state='active' AND e.revoked_at IS NULL
 		WHERE c.user_id=$1 AND c.endpoint_id=$2 AND c.role='machine' AND c.revoked_at IS NULL AND c.issued_at<=$3 AND c.expires_at>$3
 		AND m.state IN ('online','offline') AND m.seat_state='occupied'

@@ -70,7 +70,7 @@ func TestIdleTerminalStreamsBackOffTheirSessionChecks(t *testing.T) {
 		}()
 	}
 	wait.Wait()
-	// Waits of 0.1, 0.2, 0.4, 0.8, 1.6 s fit in 3 s: about 6 snapshots per stream (the old loop took ~60).
+	// Waits of 0.1, 0.2, 0.4, 0.8, 1.6 s fit in 3 s: about 6 snapshots per stream.
 	if got := sessions.snapshots.Load(); got > viewers*10 {
 		t.Fatalf("%d session snapshots from %d idle streams in 3 s, want about %d", got, viewers, viewers*6)
 	}

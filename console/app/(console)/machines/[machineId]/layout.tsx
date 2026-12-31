@@ -1,24 +1,24 @@
-import { Suspense } from "react"
 import { MachineShell, MachineSkeleton } from "@/components/machine-shell"
 import { MachineTabView } from "@/components/machine-tab-view"
-import { Skeleton } from "@/components/ui/skeleton"
+import { MachineCrumbSkeleton } from "@/components/machine-picker"
 import { CrumbLink, PageHeader } from "@/components/page-header"
 import { WorkspaceFromLink } from "@/components/usage/workspace-from-link"
 import { WithSession } from "@/components/with-session"
 import { ShellScope } from "@/lib/use-shell-state"
 import { queryKeys } from "@/lib/query-keys"
 import { readGeneration, readMachine } from "@/lib/server/prefetch"
+import { Part } from "@/components/part"
 
 export default function MachineLayout({ params, children }: LayoutProps<"/machines/[machineId]">) {
   return (
     <>
       {/* Outside the machine: in another workspace there is none to show until this has switched. */}
-      <Suspense>
+      <Part>
         <WorkspaceFromLink />
-      </Suspense>
-      <Suspense fallback={<MachineFallback />}>
+      </Part>
+      <Part fallback={<MachineFallback />}>
         <Machine params={params}>{children}</Machine>
-      </Suspense>
+      </Part>
     </>
   )
 }
@@ -47,7 +47,7 @@ function MachineFallback() {
     <ShellScope>
       <PageHeader>
         <CrumbLink href="/">Machines</CrumbLink>
-        <Skeleton className="my-1.5 h-4 w-28" />
+        <MachineCrumbSkeleton />
       </PageHeader>
       <MachineSkeleton>
         <MachineTabView />

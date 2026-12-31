@@ -14,9 +14,9 @@ import (
 	"github.com/pinksaucepasta/paperboat/shared/serverclock"
 )
 
-// F21-02: the CLI's QUIC leaf is judged by the target on the server clock, so it is stamped on it. Stamped on
-// a local clock 10 min ahead it started 9 min in a correctly clocked target's future and the handshake was
-// refused; 10 min behind it expired 10 min early.
+// The CLI's QUIC leaf is judged by the target on the server clock, so it is stamped on it. Stamped on a local clock 10
+// min ahead it started 9 min in a correctly clocked target's future and the handshake was refused; 10 min behind it
+// expired 10 min early.
 func TestCLILeafIsStampedOnTheServerClock(t *testing.T) {
 	t.Cleanup(func() { serverclock.Observe(time.Now().UTC().Format(http.TimeFormat), time.Now(), time.Now()) })
 	rootPublic, rootPrivate, _ := ed25519.GenerateKey(rand.Reader)

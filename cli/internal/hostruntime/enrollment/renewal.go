@@ -62,7 +62,7 @@ func NewRenewingTokenSource(config RenewingTokenConfig) (*RenewingTokenSource, e
 		config.Timeout = 15 * time.Second
 	}
 	if config.Clock == nil {
-		// Expiry and the renewal proof are judged by the server, so they use its clock (F21-02).
+		// Expiry and the renewal proof are judged by the server, so they use its clock.
 		config.Clock = func() time.Time { return serverclock.Now().UTC() }
 	}
 	if config.RenewBefore <= 0 || config.RenewBefore >= time.Hour || config.Timeout <= 0 || config.Timeout > 30*time.Second {
@@ -91,8 +91,7 @@ func (s *RenewingTokenSource) Renew(ctx context.Context) (string, error) {
 	return s.token(ctx, renewalReasonForced)
 }
 
-// Why a renewal attempt started, logged with every attempt (G-32: a backoff file appeared with no renewal due and
-// none reaching the server, and nothing said why one had run).
+// Why a renewal attempt started, logged with every attempt.
 const (
 	renewalReasonExpiry     = "expiry"     // the credential is within RenewBefore of expiry
 	renewalReasonGeneration = "generation" // stored for another installation generation (stg-m1)
@@ -214,10 +213,8 @@ func (s *RenewingTokenSource) token(ctx context.Context, reason string) (token s
 	if err != nil {
 		slog.Warn("identity renewal failed locally", "reason", reason, "error_class", renewalErrorClass(err), "caller_canceled", ctx.Err() != nil)
 		// A request held back by controlbackoff never left this computer: another request with this machine's
-		// identity was answered 401 and the shared breaker is waiting it out (G-32: a removed machine wrote
-		// renewal-backoff.json with 5 failures and no renewal reached the server). It is not a failed renewal: no
-		// renewal backoff, so the breaker's own probe decides, and a renewal it lets through gets the server's final
-		// answer (401 needs_login records the refusal).
+		// identity was answered 401 and the breaker is waiting it out. It is not a failed renewal, so no
+		// renewal backoff: the breaker's own probe decides.
 		if ctx.Err() == nil && !errors.Is(err, controlbackoff.ErrIdentityRejected) { // the caller giving up is not the control plane failing
 			retry.fail(err, 0, false)
 		}
@@ -271,8 +268,7 @@ func (s *RenewingTokenSource) token(ctx context.Context, reason string) (token s
 }
 
 // fresh reports whether the stored credential can be used without renewal: it is not near expiry and
-// was stored for the current installation generation (stg-m1: an install moved the generation and the
-// carrier was refused with 401 for 35 min, until the scheduled renewal).
+// was stored for the current installation generation.
 func (s *RenewingTokenSource) fresh(current RuntimeIdentity, now time.Time) bool {
 	if !current.ExpiresAt.After(now.Add(s.config.RenewBefore)) {
 		return false

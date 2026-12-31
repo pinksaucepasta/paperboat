@@ -14,6 +14,24 @@ import (
 	"github.com/pinksaucepasta/paperboat/server/internal/retention"
 )
 
+func TestClipCutsOnRuneBoundary(t *testing.T) {
+	if got := Clip("hello", 5); got != "hello" {
+		t.Fatalf("exact length = %q", got)
+	}
+	if got := Clip("hello!", 5); got != "hell…" {
+		t.Fatalf("ascii clip = %q", got)
+	}
+	if got := Clip("日本語チーム名", 5); got != "日本語チ…" {
+		t.Fatalf("rune clip = %q", got)
+	}
+	if got := Clip("abc", 0); got != "" {
+		t.Fatalf("zero bound = %q", got)
+	}
+	if got := Clip("abc", 1); got != "…" {
+		t.Fatalf("one bound = %q", got)
+	}
+}
+
 func TestNormalizeRefusesWhatTheConsoleCannotShow(t *testing.T) {
 	ok := Input{Kind: KindNotice, Title: "Hello", AudienceKind: AudienceAll}
 	bad := map[string]func(*Input){
@@ -314,11 +332,11 @@ func TestPlanAudienceAndValidationPostgres(t *testing.T) {
 		t.Fatal("bob (pro) should see pro and not free")
 	}
 
-	page, err := f.svc.List(f.ctx, "live", 0, 2)
-	if err != nil || len(page.Announcements) != 2 || page.NextAfter == "" || page.Total < 3 {
-		t.Fatalf("list = %d rows next %q total %d, %v", len(page.Announcements), page.NextAfter, page.Total, err)
+	page, err := f.svc.List(f.ctx, "live", "", 2)
+	if err != nil || len(page.Items) != 2 || page.NextCursor == "" || page.Count() < 3 {
+		t.Fatalf("list = %d rows next %q total %d, %v", len(page.Items), page.NextCursor, page.Count(), err)
 	}
-	if _, err = f.svc.List(f.ctx, "sleeping", 0, 2); !errors.Is(err, ErrInvalid) {
+	if _, err = f.svc.List(f.ctx, "sleeping", "", 2); !errors.Is(err, ErrInvalid) {
 		t.Fatalf("list state = %v, want ErrInvalid", err)
 	}
 }

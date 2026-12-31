@@ -141,7 +141,7 @@ func TestSiteFailsWhenEverythingFailsAndDoesNotCacheIt(t *testing.T) {
 	now := time.Now()
 	f := &fakePostHog{status: 401}
 	s := newTestService(f, &now)
-	if _, err := s.Site(context.Background(), 7); !errors.Is(err, ErrProvider) || strings.Contains(err.Error(), "phx_test_key") {
+	if _, err := s.Site(context.Background(), 7); !errors.Is(err, ErrKeyRefused) || strings.Contains(err.Error(), "phx_test_key") {
 		t.Fatalf("err=%v", err)
 	}
 	f.status = 0

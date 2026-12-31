@@ -165,7 +165,7 @@ func TestAssumeYesAddsYesToTheRerun(t *testing.T) {
 	}
 }
 
-// win-diff-1 W5: the elevated re-run drops the admin call's deadline (a person may take a while at the prompt) but a
+// The elevated re-run drops the admin call's deadline (a person may take a while at the prompt) but a
 // cancel (Ctrl-C, the terminal closing) still reaches it, so it never runs on unattended.
 func TestRerunKeepsTheCallersCancelButNotItsDeadline(t *testing.T) {
 	for name, cancelled := range map[string]bool{"cancelled": true, "deadline": false} {

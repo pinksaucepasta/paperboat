@@ -216,19 +216,16 @@ func TestAccessorDiscoveryRejectsAmbiguousURLContentTypeAndDuplicates(t *testing
 	now := time.Now().UTC()
 	admission := validAccessorAdmission(t, now, "http")
 	stale := admission
-	stale.AssignmentID = "assignment_stale"
-	stale.RouteID = "route_stale"
-	stale.RouteName = admission.RouteName
 	stale.ExpiresAt = now
 	jsonResponse := func(snapshot accessorSnapshot) *http.Response {
 		raw, _ := json.Marshal(snapshot)
 		return &http.Response{StatusCode: http.StatusOK, Header: http.Header{"Content-Type": []string{"application/json"}}, Body: io.NopCloser(bytes.NewReader(raw))}
 	}
 	for name, response := range map[string]*http.Response{
-		"content type":         {StatusCode: http.StatusOK, Header: make(http.Header), Body: io.NopCloser(strings.NewReader(`{"schema":"paperboat.tunnel/v1","kind":"private_access_carrier_snapshot","complete":true,"admissions":[]}`))},
-		"duplicate":            jsonResponse(accessorSnapshot{Schema: connectorprotocol.PrivateAccessSchema, Kind: "private_access_carrier_snapshot", Complete: true, Admissions: []accessorAdmission{admission, admission}}),
-		"incomplete":           jsonResponse(accessorSnapshot{Schema: connectorprotocol.PrivateAccessSchema, Kind: "private_access_carrier_snapshot", Complete: false, Admissions: []accessorAdmission{admission}}),
-		"stale duplicate name": jsonResponse(accessorSnapshot{Schema: connectorprotocol.PrivateAccessSchema, Kind: "private_access_carrier_snapshot", Complete: true, Admissions: []accessorAdmission{admission, stale}}),
+		"content type": {StatusCode: http.StatusOK, Header: make(http.Header), Body: io.NopCloser(strings.NewReader(`{"schema":"paperboat.tunnel/v1","kind":"private_access_carrier_snapshot","complete":true,"admissions":[]}`))},
+		"duplicate":    jsonResponse(accessorSnapshot{Schema: connectorprotocol.PrivateAccessSchema, Kind: "private_access_carrier_snapshot", Complete: true, Admissions: []accessorAdmission{admission, admission}}),
+		"incomplete":   jsonResponse(accessorSnapshot{Schema: connectorprotocol.PrivateAccessSchema, Kind: "private_access_carrier_snapshot", Complete: false, Admissions: []accessorAdmission{admission}}),
+		"only ended":   jsonResponse(accessorSnapshot{Schema: connectorprotocol.PrivateAccessSchema, Kind: "private_access_carrier_snapshot", Complete: true, Admissions: []accessorAdmission{stale}}),
 	} {
 		t.Run(name, func(t *testing.T) {
 			client, err := newAccessorDiscoveryClient("https://api.example.test", privateAccessTestAuth{}, privateAccessRoundTripper(func(request *http.Request) (*http.Response, error) { response.Request = request; return response, nil }))
@@ -239,6 +236,51 @@ func TestAccessorDiscoveryRejectsAmbiguousURLContentTypeAndDuplicates(t *testing
 				t.Fatalf("error=%v", err)
 			}
 		})
+	}
+}
+
+// One tunnel that ended, or one admission this machine cannot take, never takes the other private tunnels away: neither in
+// a new list nor in one held since before the tunnel ended.
+func TestOneEndedOrInvalidAdmissionCostsOnlyItself(t *testing.T) {
+	now := time.Now().UTC()
+	named := func(name string) accessorAdmission {
+		a := validAccessorAdmission(t, now, "http")
+		a.RouteID, a.AssignmentID, a.Hostname = "route_"+name, "assignment_"+name, name+".example.test"
+		return a
+	}
+	good, ending, ended, invalid := named("good"), named("ending"), named("ended"), named("invalid")
+	good.ExpiresAt = now.Add(10 * time.Minute)
+	ended.ExpiresAt = now
+	invalid.ConfigContentHash = "bad"
+	body, err := json.Marshal(accessorSnapshot{Schema: connectorprotocol.PrivateAccessSchema, Kind: "private_access_carrier_snapshot", Complete: true, Admissions: []accessorAdmission{ended, invalid, ending, good}})
+	if err != nil {
+		t.Fatal(err)
+	}
+	discovery, err := newAccessorDiscoveryClient("https://api.example.test", privateAccessTestAuth{}, privateAccessRoundTripper(func(request *http.Request) (*http.Response, error) {
+		return &http.Response{StatusCode: http.StatusOK, Header: http.Header{"Content-Type": []string{"application/json"}}, Body: io.NopCloser(bytes.NewReader(body)), Request: request}, nil
+	}))
+	if err != nil {
+		t.Fatal(err)
+	}
+	source, err := newPrivateAccessSource(&privateAccessGrantClient{})
+	if err != nil {
+		t.Fatal(err)
+	}
+	source.discovery = discovery
+	for _, step := range []struct {
+		at   time.Time
+		want int
+	}{{now, 2}, {now.Add(2 * time.Minute), 1}} {
+		source.now = func() time.Time { return step.at }
+		routes, err := source.Snapshot(context.Background())
+		if err != nil || len(routes) != step.want {
+			t.Fatalf("routes at +%s = %+v, %v; want %d", step.at.Sub(now), routes, err, step.want)
+		}
+		for _, route := range routes {
+			if route.Hostname != "good.example.test" && route.Hostname != "ending.example.test" {
+				t.Fatalf("route %q is listed", route.Hostname)
+			}
+		}
 	}
 }
 
@@ -516,8 +558,8 @@ func TestPrivateAccessorRevocationReleasesCarrierOnce(t *testing.T) {
 	}
 }
 
-// P3: every active private TCP session checks its route every second, and each check fetched the whole
-// routes snapshot, so N sessions on one machine asked the server N times a second. One snapshot answers
+// Every active private TCP session checks its route every second; fetching the whole routes
+// snapshot per check would ask the server N times a second for N sessions. One snapshot answers
 // every caller for a second, which is the sessions' own revocation cadence.
 func TestRoutesSnapshotIsSharedByEverySessionForASecond(t *testing.T) {
 	now := time.Now().UTC()
@@ -577,7 +619,7 @@ func privateTestLeaseAdmission(t *testing.T, now time.Time, identity connector.D
 	return lease, admission
 }
 
-// Revocation is pushed (P1/P3): while the private_routes event stream is healthy an unchanged snapshot is
+// Revocation is pushed: while the private_routes event stream is healthy an unchanged snapshot is
 // not refetched every second, and a published route change refetches at once.
 func TestRoutesSnapshotIsPushDrivenWhileEventsAreHealthy(t *testing.T) {
 	now := time.Now().UTC()

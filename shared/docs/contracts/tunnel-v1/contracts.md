@@ -8,12 +8,12 @@ testdata and must not read the workspace copy at runtime.
 ## Declaration status and cutover
 
 The **Edge migration decisions** section is the frozen replacement v1 declaration
-from Task 3b (2026-09-05), not a claim that browser access, lazy activation, or capture
+of this contract, not a claim that browser access, lazy activation, or capture
 exists. Earlier wire schemas/fixtures and the remaining current-runtime sections
 below describe the preserved installation. In particular, current `access_mode`
 accepts public/private and private uses machine-assisted access; these are not the
-replacement audience/method semantics. Tasks 24–32 replace their owning schemas,
-producers, consumers, OpenAPI, and positive/negative vectors together at the gates
+replacement audience/method semantics. Each owning schema changes with its
+producers, consumers, OpenAPI, and positive/negative vectors together, at the gates
 listed below. Do not teach the old runtime to accept unsupported fields, add a v2,
 or retain compatibility readers after cutover. This document in paperboat-server
 owns product policy; identical copies in paperboat, paperboat-edge, and
@@ -26,7 +26,9 @@ paperboat-web give each consumer the same declaration.
   target, is bound to an owner machine and owner session, is never restored after reboot, and
   may request up to eight normalized exact, apex, or one-label wildcard domain aliases. A
   tunnel's stable identity is not a connector session.
-- A `route` maps protocol, hostname and optional path to an origin.
+- A `route` maps protocol, hostname and optional path to an origin. An origin with a `service` (id and port) is an app or
+  device the tunnel's machine publishes: the server fills in and follows its address, the route serves only while the tunnel's
+  owner reaches it, and every read says its name and port (`home:80`) as the address.
 - A public `tls` route uses an exact managed hostname, a `tcp` origin, and the
   server-owned shared TCP443 listener (`listener_tls_443`, port `443`). A canonical
   hostname has one mode across HTTP routes and domain aliases; conflicting
@@ -176,6 +178,11 @@ attackers bounce floods off (DNS, NTP, SNMP, Memcached and similar) is refused w
 409 `confirm_abused_service` until the request carries
 `origin.acknowledge_abuse_risk: true`; the question is asked when the target is set
 or changed.
+
+A target that is cloud metadata, link-local, multicast, reserved, unspecified or a translated address
+(`shared/lanaddr.TunnelBlocked`) is refused with 400 `target_refused` when it is an IP address. Every tunnel except private TCP
+serves the machine itself: a target other than `localhost` or a loopback address is refused the same way, and the
+machine does not probe one. The machine checks every target again at each connection, after resolving a name, and reports a refused route as `blocked`.
 
 The server's response to `POST /v1/tunnels` with a `lease` includes the durable create operation ID in
 the safe `X-Paperboat-Operation-ID` header on both the 202 operation response and an
@@ -340,7 +347,7 @@ Public is the explicit-create default and requires authenticated publication.
 Private authorizes the resource owner; team additionally permits current members
 with an explicit resource grant. Membership alone, account discovery, email suffix,
 URL knowledge, a ready carrier, and the application's own login grant nothing.
-`native` supports private/team and uses Task 2's common pair/resource authority;
+`native` supports private/team and uses the common pair/resource authority;
 public/native is invalid. Native is end-to-end encrypted. Edge is browser HTTP
 with TLS termination at paperboat-edge, including private/team; it never claims
 end-to-end encryption. Neither method silently falls back to the other. HTTP/3 to
@@ -366,7 +373,7 @@ relevant generation before reuse. Heartbeat-only lease extension does not replac
 the target identity. Native pair generation remains owned by the p2p-v1 contract;
 these resource generations cannot mint or replace pair authority.
 
-Task 26's implemented temporary tunnel authorization binds `route_generation` from
+Temporary tunnel authorization binds `route_generation` from
 the ready attachment and rechecks it for each browser decision. The lease
 heartbeat extends liveness through its own current lease ETag; it neither supplies
 route authority nor substitutes for the attachment's route generation. Production
@@ -394,8 +401,11 @@ connector metadata, never client-supplied headers or reusable browser credential
 ### Browser origin and session isolation
 
 Managed tunnel and lazy labels use the random three-word/four-digit
-format defined above. Display names are not DNS identity. No managed label is ever
-reassigned to another resource/account, including after deletion.
+format defined above. Display names are not DNS identity. A managed label belongs to its
+tunnel while that exists, running or paused. Once the tunnel is deleted or expired, or its
+last route at the label is removed, anyone may take it; for two minutes only the workspace
+that had it can, while an edge may still route it to the old machine. The next owner starts
+without policies, keys, certificates or logs of the one before.
 
 The chosen deployment prerequisite is Public Suffix List PRIVATE entries for
 the public base domain (`pprbt.app` in production). It prevents
@@ -403,13 +413,13 @@ application cookies scoped to the hosting suffix or its parent and makes
 individual managed hosts separate browser sites. No untrusted content is served
 at these suffix apexes or at trusted API/login/dashboard origins. Reserve internal
 hostnames in server configuration. DNS/TLS readiness alone does not satisfy this
-gate: Task 3c records DNS/PSL submission authority, and Task 26 must demonstrate
+gate: DNS/PSL submission authority is recorded, and browser access must demonstrate
 browser cookie/site behavior in the supported browser matrix after distribution.
 This is a selected prerequisite, not an assertion of PSL acceptance or deployment.
 Do not enable replacement browser access before the isolation gate passes.
 The PSL's current submission guidelines say small/beta services are likely to be
 declined; Paperboat is unreleased. Acceptance/distribution is therefore an unresolved
-rollout dependency, not a routine DNS step. Task 3c must retain that blocker unless
+rollout dependency, not a routine DNS step. That blocker stays unless
 there is acceptance evidence or an explicit revision of this hostname strategy;
 there is no automatic weaker-isolation fallback.
 
@@ -447,7 +457,7 @@ Paperboat access endpoints accept no application service-worker-controlled ident
 a compromised application can act only within its own already-authorized origin.
 Never issue a trusted login credential to an application origin.
 
-Custom domains at Task 29 retain exact-host cookies and must not overlap trusted
+Custom domains retain exact-host cookies and must not overlap trusted
 Paperboat origins or another account's ancestor/descendant binding. Domain ownership
 covers the registrable domain for cookie-trust purposes; show that sibling content
 under a customer-controlled site shares that customer's browser trust boundary.
@@ -470,13 +480,13 @@ application verifies provider signatures. No restricted-to-public recovery or au
 
 Replacement edge authorization freshness is at most **10 seconds**, including
 cache propagation and clock uncertainty, from the server's authoritative read.
-This replaces the current privateaccess 45-second default/2-minute maximum only at
-Task 26. The server publishes ordered policy/resource/membership invalidations;
+This replaces the current privateaccess 45-second default/2-minute maximum only for
+browser access. The server publishes ordered policy/resource/membership invalidations;
 a gap or reconnect requires an authoritative snapshot before extending decisions.
 Every cache key includes principal, action, full binding and policy/grant generations.
 A cache hit never resets issued_at; renewal rechecks authoritative state.
 
-The current Task 26 browser implementation keeps no per-principal permission cache
+The current browser implementation keeps no per-principal permission cache
 or replicated permission state at the edge. Every request and each five-second
 active-stream refresh reads the server's authoritative database and receives a
 decision expiring within ten seconds, enforced by a monotonic local deadline. The
@@ -493,9 +503,9 @@ Do not drain privileged traffic after revoked authority or retry broken requests
 If authorization cannot refresh, expire it; a long-lived browser cookie, healthy
 origin or stale edge snapshot cannot extend access. Use monotonic local deadlines
 capped by server lifetime, subtract bounded clock uncertainty, and fail closed if
-the uncertainty cannot fit the 10-second freshness budget. Task 3c must carry these
-bounds into regional placement/partition scenarios; they are requirements, not SLO
-measurements from Task 3a. Graceful operational drain applies only while authority
+the uncertainty cannot fit the 10-second freshness budget. Regional placement/partition
+scenarios carry these bounds; they are requirements, not SLO
+measurements. Graceful operational drain applies only while authority
 remains valid and cannot extend any security deadline.
 
 ### Lazy ownership and lifecycle
@@ -523,7 +533,7 @@ a new lease. Machine re-enrollment or transfer requires owner reapproval; an old
 reservation or still-valid team membership cannot adopt a new machine. Current
 owner/team grants, exact target authorization, revocation and lease deadlines remain
 mandatory. It never starts apps, scans, wakes machines, or restores a forwarder during
-boot. Durable tunnel reboot reconciliation remains Task 28.
+boot. Durable tunnel reboot reconciliation is separate work.
 
 | Lazy policy budget | Fixed v1 value and exhaustion behavior |
 | --- | --- |
@@ -583,7 +593,7 @@ grant denies that subject without deleting records still authorized to the owner
 Record opaque capture/request IDs, exact resource/target generations, method,
 URL, status/timing (start, first response byte, end), sizes and typed errors (why the
 service did not answer). Headers, query and bodies are shown as sent to people allowed to
-inspect (user decision 2026-10-23). Raw bytes are never part of ordinary
+inspect. Raw bytes are never part of ordinary
 list/detail/export, diagnostics or audit records.
 
 Capture states are `complete`, `truncated`, `dropped`, `unsupported`, `expired`;
@@ -637,7 +647,7 @@ a prerequisite. Native admission binds the short-lived inspector credential to t
 requesting CLI and authoritative owner machine, with an inspector-only network scope.
 Owner routing is resolved by the server; callers cannot supply daemon addresses.
 Native retrieval remains available without a ready edge connection. The local dashboard uses an
-explicit authenticated edge inspection channel to the daemon at Task 32: it displays
+explicit authenticated edge inspection channel to the daemon: it displays
 that edge TLS termination exposes retrieved capture data to the edge. Nothing is
 archived at the control plane/edge, responses are no-store, and native private
 forwarding remains end-to-end encrypted. There is no silent inspection trust-boundary
@@ -648,31 +658,31 @@ separate records governed by the same limits.
 
 ### Replacement ownership and deletion gates
 
-Task numbers refer to the workspace TRACKER.md; names below are repository-relative.
+Names below are repository-relative.
 Keep runtime-backed vectors until their replacement passes, then remove obsolete
-assertions rather than weakening them. Task 34 verifies no residual wiring after
-these owning cutovers, not a license to retain two production paths.
+assertions rather than weakening them. No residual wiring stays after
+these owning cutovers; they are not a license to retain two production paths.
 
 | Existing surface | Replacement and gate |
 | --- | --- |
-| Server `internal/tunnelstore/tunnel_lease_v1.go`, `internal/tunnelapi`, `internal/httpapi/tunnel_lease_handlers.go`, attachment adapters/queries; all copies of resources/dispatch/attachment schemas and fixtures | Tasks 24–25: resource/target generations and explicit publication; Task 27: reserved lazy identity and ownership policy; Task 28: durable ownership |
-| Server `internal/privateaccess` and `internal/db/queries/private_access_routes.sql`; `/v1/private-access/routes`, `/v1/edge/private-access/carrier-admissions`, `/v1/edge/private-access/grants`, `/v1/edge/private-access/authorize` and OpenAPI definitions | Task 26 replaces browser machine-proof/accessor discovery authority with browser/scoped access. Native pair/resource consumers move at Task 19; remove old endpoints once both replacements pass |
-| All `tunnel-v1/schemas/private_access.schema.json` and `fixtures/private_access.ndjson`; `internal/contracttest/private_access_v1_test.go`, server machine/grant tests, OpenAPI tests | Task 26 replaces machine/PAC browser vectors with handoff, isolation, team/revocation vectors; native coverage belongs to Task 19 |
-| Server `internal/auth/auth.go` cookie names and browser CSRF/session consumers/tests, web login/session consumers | Task 26 replaces non-prefixed cookies and exact-origin handling together; no old-cookie reader survives cutover |
-| paperboat `internal/privatetunnelproxy`, `internal/hostruntime/privateproxyconfig`, `internal/hostruntime/tunnellease/private_access.go`, `accessor_discovery.go`, private TCP manager, `cmd/pb/access_tunnel_command.go` and their tests/config wiring | Tasks 19/26 replace native access and browser PAC/local-daemon paths respectively; remove PAC/system-proxy setup and cleanup its installed state at cutover |
-| Tunnel `internal/edgehttp/private_access_stream.go`, `internal/edgehttp/private_connection.go` and Caddy binding in policy, `internal/control/private_access_grant.go`, `Config.PrivateAccessToken`, `internal/config/deployment.go` (`caddy_private_access_listen_address`) and corresponding tests | Tasks 24/26 replace carrier and browser ingress authority; Task 19 owns native private TCP. Remove the shared listener secret and accessor carrier path after those gates |
-| All connector-v1 private_access_http/private_access_tcp kinds, StreamOpen access frames, schemas/vectors and `internal/connectorprotocol/access_stream.go` copies | Task 24 replaces edge connector framing; old accessor frames removed when native/browser replacements pass Tasks 19/26; never relabel them as browser login |
-| Current “random lease only” URL and public/private-only `access_mode` declarations, validation and connector snapshots | Tasks 25–27 replace with explicit/lazy endpoint identity and separate audience/method in server, daemon, edge and web projections; existing explicit managed URL shape stays |
-| Inspector and replay declarations in this section | Tasks 31–32 implement daemon store, authenticated retrieval, redaction, audit and replay with positive/negative budget/authority tests; current log_entry is not evidence of an inspector |
+| Server `internal/tunnelstore/tunnel_lease_v1.go`, `internal/tunnelapi`, `internal/httpapi/tunnel_lease_handlers.go`, attachment adapters/queries; all copies of resources/dispatch/attachment schemas and fixtures | Resource/target generations and explicit publication; reserved lazy identity and ownership policy; durable ownership |
+| Server `internal/privateaccess` and `internal/db/queries/private_access_routes.sql`; `/v1/private-access/routes`, `/v1/edge/private-access/carrier-admissions`, `/v1/edge/private-access/grants`, `/v1/edge/private-access/authorize` and OpenAPI definitions | Browser/scoped access replaces browser machine-proof/accessor discovery authority. Native pair/resource consumers move with native private TCP; remove old endpoints once both replacements pass |
+| All `tunnel-v1/schemas/private_access.schema.json` and `fixtures/private_access.ndjson`; `internal/contracttest/private_access_v1_test.go`, server machine/grant tests, OpenAPI tests | Handoff, isolation, team/revocation vectors replace machine/PAC browser vectors; native coverage belongs to native private TCP |
+| Server `internal/auth/auth.go` cookie names and browser CSRF/session consumers/tests, web login/session consumers | Browser access replaces non-prefixed cookies and exact-origin handling together; no old-cookie reader survives cutover |
+| paperboat `internal/privatetunnelproxy`, `internal/hostruntime/privateproxyconfig`, `internal/hostruntime/tunnellease/private_access.go`, `accessor_discovery.go`, private TCP manager, `cmd/pb/access_tunnel_command.go` and their tests/config wiring | Native access and browser access replace the native and browser PAC/local-daemon paths respectively; remove PAC/system-proxy setup and cleanup its installed state at cutover |
+| Tunnel `internal/edgehttp/private_access_stream.go`, `internal/edgehttp/private_connection.go` and Caddy binding in policy, `internal/control/private_access_grant.go`, `Config.PrivateAccessToken`, `internal/config/deployment.go` (`caddy_private_access_listen_address`) and corresponding tests | The data carrier and browser access replace carrier and browser ingress authority; native private TCP has its own owner. Remove the shared listener secret and accessor carrier path after those gates |
+| All connector-v1 private_access_http/private_access_tcp kinds, StreamOpen access frames, schemas/vectors and `internal/connectorprotocol/access_stream.go` copies | The data carrier replaces edge connector framing; old accessor frames removed when native/browser replacements pass; never relabel them as browser login |
+| Current “random lease only” URL and public/private-only `access_mode` declarations, validation and connector snapshots | Replaced with explicit/lazy endpoint identity and separate audience/method in server, daemon, edge and web projections; existing explicit managed URL shape stays |
+| Inspector and replay declarations in this section | Inspection and replay implement daemon store, authenticated retrieval, redaction, audit and replay with positive/negative budget/authority tests; current log_entry is not evidence of an inspector |
 
-Task 3c owns the broader historical edge deployment/binary inventory and regional budgets.
-Task 26 gates cross-account/sibling-domain cookies, forged return/Origin/state,
+The edge deployment/binary inventory and regional budgets are kept separately.
+Browser access gates cross-account/sibling-domain cookies, forged return/Origin/state,
 duplicate handoff/cookies, team removal, active-stream expiry, partitions and alias
-fencing. Task 27 gates cancellation, coalescing across nodes, replacement/reboot,
-idle versus active streams and capacity exhaustion. Tasks 31–32 gate memory under
+fencing. Lazy activation gates cancellation, coalescing across nodes, replacement/reboot,
+idle versus active streams and capacity exhaustion. Inspection and replay gate memory under
 streaming load, redaction failures, raw expiry, unavailable audit capacity,
 unauthorized reads/replays and duplicate/ambiguous replay actions on real connected
-paths. These are required future acceptance cases, not tests run by Task 3b.
+paths. These are required acceptance cases, not tests run by this declaration.
 
 ### Security rationale sources
 
@@ -682,6 +692,5 @@ upstream project implements this product policy. The
 boundaries; its [submission guidelines](https://github.com/publicsuffix/list/wiki/Guidelines)
 make acceptance and distribution a real prerequisite. Mozilla's
 [Set-Cookie reference](https://developer.mozilla.org/en-US/docs/Web/HTTP/Reference/Headers/Set-Cookie)
-defines host-prefixed cookie attributes; Task 26 must verify them in supported browsers.
-Workspace reference paths and implementation/test findings are recorded under Task 3b
-in TRACKER.md. No upstream source code is copied by this declaration change.
+defines host-prefixed cookie attributes; browser access must verify them in supported browsers.
+No upstream source code is copied by this declaration change.

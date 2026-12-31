@@ -101,7 +101,7 @@ func runDaemonStart(command *cobra.Command) error {
 			return err
 		}
 	} else {
-		// An administrator's systemctl/launchctl/SCM stop is undone too (P-14).
+		// An administrator's systemctl/launchctl/SCM stop is undone too.
 		if _, err := AdminDoStarting(ctx, adminapi.Request{Op: adminapi.OpOnline}); err != nil {
 			return err
 		}

@@ -157,7 +157,7 @@ func actionPing(command *cobra.Command, args []string) error {
 }
 
 // explainPingLoss names why no sample was answered when this computer's daemon knows (its own health: a control plane
-// it cannot reach, a certificate it does not trust). "lost" alone named nothing (golden G-59).
+// it cannot reach, a certificate it does not trust).
 func explainPingLoss(ctx context.Context, out io.Writer) {
 	ctx, cancel := context.WithTimeout(ctx, daemonSnapshotLookupTimeout)
 	defer cancel()

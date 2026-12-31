@@ -3,18 +3,20 @@
 import { CheckCircleIcon, WarningCircleIcon } from "@phosphor-icons/react"
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query"
 import Link from "next/link"
-import { useState } from "react"
-import { api, ApiError, clientConfigQuery } from "@/lib/api"
-import { billingKey, notLiveTitle } from "@/lib/billing"
+import { useRef, useState } from "react"
+import { ApiError, clientConfigQuery, useApiQuery, type Workspace } from "@/lib/api"
+import { formatPrice, notLiveTitle, seatPreviewQuery, type BillingWorkspace } from "@/lib/billing"
 import {
-  inviteMember,
-  teamInvitationsQuery,
-  teamLive,
-  teamQuery,
-  type Team,
-  type TeamRole,
-  type TeamSummary,
-} from "@/lib/teams"
+  freeSeats,
+  inviteAll,
+  seatNeed,
+  type InviteResult,
+  type Outcome,
+  type SeatNeed,
+  type SeatPurchase,
+} from "@/lib/invite-seats"
+import { invitationCheckQuery, memberNames, teamLive, type Team, type TeamRole } from "@/lib/teams"
+import { PreviewLine } from "@/components/billing/billing-sections"
 import { CopyRow } from "@/components/copy-button"
 import { Button } from "@/components/button"
 import { Dialog, DialogContent, DialogFooter, DialogHeader, DialogTitle } from "@/components/dialog"
@@ -23,8 +25,11 @@ import { Textarea } from "@/components/ui/textarea"
 import { ToggleGroup, ToggleGroupItem } from "@/components/toggle-group"
 import { ErrorMessage } from "@/components/error-reference"
 import { useShellState } from "@/lib/use-shell-state"
+import { useDebounced } from "@/hooks/use-debounced"
+import { useTimeFormat } from "@/lib/use-time-format"
 
-const emailPattern = /^[^\s@]+@[^\s@]+\.[^\s@]+$/
+// No "*": people type *@company.com to mean everyone there, and no mail reaches that.
+const emailPattern = /^[^\s@*]+@[^\s@*]+\.[^\s@*]+$/
 const maxInvites = 20
 
 /** Emails pasted or typed, split on commas, spaces and new lines, without duplicates. */
@@ -39,51 +44,65 @@ function parseEmails(text: string) {
   ]
 }
 
-type Outcome = { email: string; url?: string; error?: ApiError | Error }
+/** The addresses typed when the window went to Billing, for when it opens again in this tab. */
+const draftKey = (team: string) => `pb-invite:${team}`
 
-/**
- * Invite several people at once, as Vercel and Cloudflare do. Each invite changes the team's
- * generation, so they are sent one after another, each against the team as it now is.
- */
-export function InviteDialog({
-  team,
-  owner,
-  freeSeats,
-  open,
-  onOpenChange,
-}: {
+type InviteTo = {
+  workspace: Workspace
   team: Team
   owner: boolean
-  /** Seats not used by members or pending invitations; undefined when the server does not say. */
-  freeSeats?: number
-  open: boolean
-  onOpenChange: (open: boolean) => void
-}) {
-  const [made, setMade] = useState<Outcome[]>()
+  /** Undefined where no seats are sold, and until it is read. */
+  billing?: BillingWorkspace
+}
+
+/** Invite several people at once, with the seats they need. */
+export function InviteDialog({
+  open,
+  onOpenChange,
+  ...form
+}: InviteTo & { open: boolean; onOpenChange: (open: boolean) => void }) {
+  const [made, setMade] = useState<InviteResult>()
+  // Kept here: sending goes on when the window is closed meanwhile, and what failed is said then too.
+  const [failed, setFailed] = useState<InviteResult>()
   if (made)
     return (
       <InvitationLinks
-        made={made}
+        made={made.outcomes}
+        seats={made.seats}
         onDone={() => {
           setMade(undefined)
           onOpenChange(false)
         }}
       />
     )
+  if (failed && !open)
+    return (
+      <Dialog open onOpenChange={() => setFailed(undefined)}>
+        <DialogContent className="gap-4 sm:max-w-md">
+          <DialogHeader>
+            <DialogTitle>{failed.error ? "No invitation was sent" : "Some invitations failed"}</DialogTitle>
+          </DialogHeader>
+          <InviteFailure result={failed} />
+          <DialogFooter>
+            <Button variant="secondary" size="lg" onClick={() => setFailed(undefined)}>
+              Done
+            </Button>
+          </DialogFooter>
+        </DialogContent>
+      </Dialog>
+    )
+  const change = (next: boolean) => {
+    setFailed(undefined)
+    onOpenChange(next)
+  }
   return (
-    <Dialog open={open} onOpenChange={onOpenChange}>
+    <Dialog open={open} onOpenChange={change}>
       <DialogContent className="gap-4 sm:max-w-md">
         <DialogHeader>
           <DialogTitle>Invite members</DialogTitle>
         </DialogHeader>
         {open && (
-          <InviteForm
-            team={team}
-            owner={owner}
-            freeSeats={freeSeats}
-            onLinks={setMade}
-            onDone={() => onOpenChange(false)}
-          />
+          <InviteForm {...form} failed={failed} onFailed={setFailed} onLinks={setMade} onDone={() => change(false)} />
         )}
       </DialogContent>
     </Dialog>
@@ -91,7 +110,7 @@ export function InviteDialog({
 }
 
 /** The links of a server that sends no email. They are shown once, so only Done closes this. */
-export function InvitationLinks({ made, onDone }: { made: Outcome[]; onDone: () => void }) {
+export function InvitationLinks({ made, seats = 0, onDone }: { made: Outcome[]; seats?: number; onDone: () => void }) {
   const links = made.filter((each) => each.url)
   const failed = made.filter((each) => each.error)
   return (
@@ -113,14 +132,35 @@ export function InvitationLinks({ made, onDone }: { made: Outcome[]; onDone: () 
             </li>
           ))}
         </ul>
-        {failed.length > 0 && <Outcomes outcomes={failed} />}
+        {failed.length > 0 && <InviteFailure result={{ outcomes: failed, seats }} />}
         <DialogFooter>
-          <Button size="lg" onClick={onDone}>
+          <Button variant="secondary" size="lg" onClick={onDone}>
             Done
           </Button>
         </DialogFooter>
       </DialogContent>
     </Dialog>
+  )
+}
+
+/** What went wrong with an attempt, and that seats bought for it stay. */
+function InviteFailure({ result: { outcomes, seats, error } }: { result: InviteResult }) {
+  return (
+    <>
+      {error && (
+        <p className="text-sm text-destructive">
+          <ErrorMessage error={error} />
+        </p>
+      )}
+      {seats > 0 && (
+        <p className="text-sm">
+          {seats === 1
+            ? "1 seat was bought. It stays with the team."
+            : `${seats} seats were bought. They stay with the team.`}
+        </p>
+      )}
+      {outcomes.length > 0 && <Outcomes outcomes={outcomes} />}
+    </>
   )
 }
 
@@ -150,63 +190,158 @@ function Outcomes({ outcomes }: { outcomes: Outcome[] }) {
   )
 }
 
+/** What stands between the invitations and their seats, one line; what it costs when the seats are bought here. */
+function SeatLine({
+  need,
+  billing,
+  team,
+  preview,
+  priced,
+}: {
+  /** Undefined while the server counts. */
+  need: SeatNeed | undefined
+  billing: BillingWorkspace
+  team: Team
+  preview: { data?: Parameters<typeof PreviewLine>[0]["preview"]; isFetching: boolean; error: Error | null }
+  /** Nothing is offered while an address cannot be invited. */
+  priced: boolean
+}) {
+  const seats = (count: number) => `${count} ${count === 1 ? "seat" : "seats"}`
+  const free = freeSeats(billing)
+  if (!need) return <p className="text-sm text-muted-foreground">Calculating…</p>
+  if (!need.missing)
+    return (
+      <p className="text-sm text-muted-foreground">
+        {`${free} free ${free === 1 ? "seat" : "seats"}. Each invitation holds one until it is accepted or cancelled.`}
+      </p>
+    )
+  const active = team.members.filter((member) => member.active)
+  const teamOwner = active.find((member) => member.role === "owner")
+  const says = {
+    ask: `Ask ${(teamOwner && memberNames(team).get(teamOwner.account_id)) ?? "the owner"}${active.some((member) => member.role === "billing") ? " or a billing admin" : ""} to add seats.`,
+    granted: `${seats(billing.seats_granted ?? billing.seats_bought)} granted. Subscribe to change seats.`,
+    fixed: `${seats(billing.seats_granted ?? 0)} granted. Contact support to change them.`,
+    plan: "Seats come with a Team plan. Choose one in Billing.",
+  }
+  return (
+    <div className="flex flex-col gap-1 text-sm">
+      <p>
+        {`${need.invitations} ${need.invitations === 1 ? "invitation needs" : "invitations need"} ${need.missing} more ${need.missing === 1 ? "seat" : "seats"}.`}
+        {need.way !== "buy" && ` ${says[need.way]}`}
+      </p>
+      {need.way !== "buy" || !priced ? null : preview.error ? (
+        <p className="text-destructive">
+          <ErrorMessage error={preview.error} />
+        </p>
+      ) : (
+        <p className="text-muted-foreground">
+          <PreviewLine preview={preview.data} pending={preview.isFetching} />
+          {billing.product && ` · ${formatPrice(billing.product)} per seat each ${billing.product.interval}`}
+        </p>
+      )}
+    </div>
+  )
+}
+
 function InviteForm({
+  workspace,
   team,
   owner,
-  freeSeats,
+  billing,
+  failed,
+  onFailed,
   onLinks,
   onDone,
-}: {
-  team: Team
-  owner: boolean
-  freeSeats?: number
-  onLinks: (made: Outcome[]) => void
+}: InviteTo & {
+  failed?: InviteResult
+  onFailed: (result: InviteResult | undefined) => void
+  onLinks: (made: InviteResult) => void
   onDone: () => void
 }) {
   const queryClient = useQueryClient()
-  const [text, setText] = useShellState("team/invite-dialog.tsx:text", "")
+  const [text, setText] = useShellState(
+    "team/invite-dialog.tsx:text",
+    () => sessionStorage.getItem(draftKey(team.team_id)) ?? "",
+  )
+  const change = (next: string) => {
+    sessionStorage.removeItem(draftKey(team.team_id))
+    setText(next)
+  }
   const [role, setRole] = useShellState<TeamRole>("team/invite-dialog.tsx:role", "member")
-  const [outcomes, setOutcomes] = useState<Outcome[]>([])
   const mailOff = useQuery(clientConfigQuery).data?.features.includes("mail") === false
+  const time = useTimeFormat()
   const emails = parseEmails(text)
   const invalid = emails.filter((email) => !emailPattern.test(email))
+  const ready = emails.length > 0 && !invalid.length && emails.length <= maxInvites
+  // Only when they might not all fit does the server say who needs a seat and who cannot be invited.
+  const count = emails.length - invalid.length
+  const tight = billing !== undefined && ready && count > freeSeats(billing)
+  const asked = useDebounced(emails.join(","), 300)
+  const check = useApiQuery({
+    ...invitationCheckQuery(team.team_id, emails, role),
+    enabled: tight && asked === emails.join(","),
+  })
+  const seated = tight
+    ? check.data?.filter(({ seat }) => seat).length
+    : Math.min(count, billing ? freeSeats(billing) : 0)
+  const need = billing && seated !== undefined ? seatNeed(billing, seated, time.now) : undefined
+  const refused: Outcome[] = tight
+    ? (check.data ?? []).flatMap(({ email, refused }) =>
+        refused ? [{ email, error: new ApiError(409, refused.code, refused.message) }] : [],
+      )
+    : []
+  const buys = Boolean(need?.missing) && need?.way === "buy" && !refused.length
+  const preview = useApiQuery({
+    ...seatPreviewQuery(workspace, need?.quantity ?? 0),
+    enabled: buys && ready,
+    staleTime: 0,
+  })
+  const purchase = useRef<SeatPurchase>(undefined)
+  // One at a time, also for a second click before the button is drawn disabled.
+  const running = useRef(false)
   const send = useMutation({
-    mutationFn: async () => {
-      const results: Outcome[] = []
-      for (const email of emails) {
-        try {
-          const current = await api<TeamSummary>(`teams/${encodeURIComponent(team.team_id)}`)
-          const { url } = await inviteMember(current, email, role)
-          results.push({ email, url })
-        } catch (error) {
-          results.push({ email, error: error as Error })
-        }
-      }
-      return results
-    },
-    onSuccess: async (results) => {
-      await queryClient.invalidateQueries({ queryKey: teamQuery(team.team_id).queryKey })
-      await queryClient.invalidateQueries({ queryKey: teamInvitationsQuery(team.team_id).queryKey })
-      await queryClient.invalidateQueries({ queryKey: billingKey(team.team_id) })
-      setText(
+    mutationFn: () =>
+      inviteAll(
+        queryClient,
+        workspace,
+        emails,
+        role,
+        buys ? { quantity: need!.quantity, preview: preview.data! } : undefined,
+        purchase,
+      ),
+    onMutate: () => onFailed(undefined),
+    onError: (error) => onFailed({ outcomes: [], seats: 0, error }),
+    onSuccess: (result) => {
+      const results = result.outcomes
+      change(
         results
           .filter((result) => result.error)
           .map((result) => result.email)
           .join("\n"),
       )
-      if (results.some((result) => result.url)) return onLinks(results)
+      if (results.some((result) => result.url)) return onLinks(result)
       if (results.every((result) => !result.error)) return onDone()
-      setOutcomes(results)
+      onFailed(result)
+    },
+    onSettled: () => {
+      running.current = false
     },
   })
-  const seatShort = freeSeats !== undefined && emails.length > freeSeats
-  const seatRequired = outcomes.some((o) => o.error instanceof ApiError && o.error.code === "seat_required")
+  const seatRequired = failed?.outcomes.some((o) => o.error instanceof ApiError && o.error.code === "seat_required")
+  const toBilling =
+    billing?.can_manage &&
+    (need?.missing ? need.way === "granted" || need.way === "plan" || preview.isError || failed?.error : seatRequired)
+  const blocked =
+    (tight && (!check.data || check.isFetching)) ||
+    (Boolean(need?.missing) && (!buys || !preview.data || preview.isFetching || preview.isError))
   return (
     <form
       className="flex flex-col gap-4"
       onSubmit={(event) => {
         event.preventDefault()
-        if (emails.length && !invalid.length) send.mutate()
+        if (!ready || blocked || running.current) return
+        running.current = true
+        send.mutate()
       }}
     >
       <Field className="gap-1.5">
@@ -217,7 +352,7 @@ function InviteForm({
           rows={3}
           placeholder="ana@company.com, sam@company.com"
           value={text}
-          onChange={(event) => setText(event.target.value)}
+          onChange={(event) => change(event.target.value)}
           spellCheck={false}
         />
         <span className={invalid.length ? "text-xs text-destructive" : "text-xs text-muted-foreground"}>
@@ -249,30 +384,43 @@ function InviteForm({
         </span>
       </Field>
       {mailOff && <p className="text-sm">Mail is off. You get a link for each person to send yourself.</p>}
-      {freeSeats !== undefined && (
-        <p className={seatShort ? "text-sm text-destructive" : "text-sm text-muted-foreground"}>
-          {seatShort
-            ? `${emails.length} invitations need ${emails.length - freeSeats} more ${emails.length - freeSeats === 1 ? "seat" : "seats"}.`
-            : `${freeSeats} free ${freeSeats === 1 ? "seat" : "seats"}. Each invitation holds one until it is accepted or cancelled.`}
+      {check.isError && tight ? (
+        <p className="text-sm text-destructive">
+          <ErrorMessage error={check.error} />
         </p>
+      ) : (
+        billing && <SeatLine need={need} billing={billing} team={team} preview={preview} priced={buys} />
       )}
-      {outcomes.length > 0 && <Outcomes outcomes={outcomes} />}
+      {refused.length > 0 && <Outcomes outcomes={refused} />}
+      {failed && !refused.length && <InviteFailure result={failed} />}
+      {failed?.error && <p className="text-sm">No invitation was sent.</p>}
       <DialogFooter>
-        {seatShort || seatRequired ? (
-          <Button size="lg" nativeButton={false} render={<Link href="/billing" onClick={onDone} />}>
-            Add seats
+        {toBilling && (
+          <Button
+            variant="outline"
+            size="lg"
+            nativeButton={false}
+            render={
+              <Link
+                href="/billing"
+                onClick={() => {
+                  sessionStorage.setItem(draftKey(team.team_id), text)
+                  onDone()
+                }}
+              />
+            }
+          >
+            Open Billing
           </Button>
-        ) : null}
-        <Button
-          type="submit"
-          size="lg"
-          disabled={!emails.length || invalid.length > 0 || emails.length > maxInvites || send.isPending}
-        >
+        )}
+        <Button type="submit" size="lg" disabled={!ready || blocked || send.isPending}>
           {send.isPending
             ? mailOff
               ? "Inviting…"
               : "Sending…"
-            : `${mailOff ? "Create" : "Send"} ${emails.length > 1 ? `${emails.length} invitations` : "invitation"}`}
+            : need?.missing && buys
+              ? `Add ${need.missing} ${need.missing === 1 ? "seat" : "seats"} and invite`
+              : `${mailOff ? "Create" : "Send"} ${emails.length > 1 ? `${emails.length} invitations` : "invitation"}`}
         </Button>
       </DialogFooter>
     </form>

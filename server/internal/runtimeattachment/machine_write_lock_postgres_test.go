@@ -16,10 +16,10 @@ import (
 	runtimewire "github.com/pinksaucepasta/paperboat/shared/runtimeattachment"
 )
 
-// Prod 2026-11-20: a machine's carrier row (10 in 30 min) and its route assignments (18) were written by two
-// transactions at once, and the later one failed its serializable commit with 40001. Writers of a machine now queue on
-// its write lock before their snapshot. Here another writer holds the lock and an uncommitted change of the contended
-// row while the machine attaches: the attach must wait for it and commit without a single serialization retry.
+// Writers of a machine queue on its write lock before their snapshot, so two transactions never write its carrier row
+// or route assignments at once and fail a serializable commit with 40001. Here another writer holds the lock and an
+// uncommitted change of the contended row while the machine attaches: the attach must wait for it and commit without
+// a single serialization retry.
 func TestAttachQueuesBehindAnotherWriterOfTheMachineOnPostgres(t *testing.T) {
 	for _, c := range []struct{ name, change string }{
 		{"carrier row", `UPDATE runtime_carrier_attachments SET generation=generation WHERE machine_id=$1`},

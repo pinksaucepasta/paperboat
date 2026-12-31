@@ -18,14 +18,13 @@ const maxDiagnosticNodes = 16
 // maxDetailRunes bounds the leaf text a start failure may print.
 const maxDetailRunes = 200
 
-// secretWords make a leaf text unprintable: a start failure's text goes to the journal, which must
-// hold no credentials, tokens or key material (AGENTS.md, Security and privacy).
+// secretWords make a leaf text unprintable: a start failure's text goes to the journal, which must hold
+// no credentials, tokens or key material.
 var secretWords = []string{"secret", "token", "password", "passwd", "bearer", "credential", "authorization", "private key", "begin "}
 
 // serviceDiagnostic is the operator-readable summary of a service failure. Besides the content-free
-// projection it names the failing components of a start failure, and the text of a leaf error whose
-// type is known to hold only addresses, paths and syscall errors (the test host, 2026-11-05: three failed
-// handovers showed only "StartError, StartError, errorString").
+// projection it names the failing components of a start failure, and the text of a leaf error whose type
+// is known to hold only addresses, paths and syscall errors.
 func serviceDiagnostic(err error) string {
 	cause, errorType, httpStatus := reporting.SafeFailureDetails(err)
 	detail := fmt.Sprintf("cause=%s error_type=%s", cause, errorType)

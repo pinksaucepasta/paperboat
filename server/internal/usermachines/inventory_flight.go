@@ -10,14 +10,9 @@ import (
 	"github.com/pinksaucepasta/paperboat/shared/safego"
 )
 
-// One inventory change wakes the daemon of every machine in the account, and each lists the account's machines:
-// an account with N machines asked for the same list N times at once (19 concurrent 2-5 s lists for a 265-machine
-// account on production). Identical requests share a computation that started at most inventoryShareWindow before
-// them, and at most inventoryMaxRunning computations of one key run at once: past that a request joins the newest
-// running one. A burst costs one computation, and one account's lists can never hold more than a few database
-// connections (unbounded, 50 daemons of one account held all 20 pool connections and every other request on the
-// server waited for one at authentication). Queueing behind the *next* computation is what the first version did,
-// and it serialized an account's lists into 15 s timeouts; a request here waits for at most one computation.
+// One inventory change wakes every daemon of an account and each lists its machines. Identical requests share a
+// computation that started at most inventoryShareWindow before them, and at most inventoryMaxRunning run per key, so one
+// account cannot hold the whole connection pool. A request waits for at most one computation, never a queued next one.
 const (
 	inventoryShareWindow = time.Second
 	inventoryMaxRunning  = 2

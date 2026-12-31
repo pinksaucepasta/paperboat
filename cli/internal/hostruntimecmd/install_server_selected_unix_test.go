@@ -43,8 +43,8 @@ func TestInstallServiceMarksOnlyAGivenServerAsSelected(t *testing.T) {
 	previousRoot := runningAsRoot
 	runningAsRoot = func() bool { return true }
 	t.Cleanup(func() { runningAsRoot = previousRoot })
-	recorder := &covHostCmdInstallRecorder{}
-	covHostCmdSwapInstallSeams(t, recorder)
+	recorder := &installRecorder{}
+	swapInstallSeams(t, recorder)
 	for _, test := range []struct {
 		given, want string
 		selected    bool

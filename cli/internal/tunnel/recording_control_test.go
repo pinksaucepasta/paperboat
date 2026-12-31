@@ -61,8 +61,8 @@ func TestCursorTerminalControlsItsSessionsRecording(t *testing.T) {
 	}
 }
 
-// The REC state of a link reaches an observer synchronously, so the local API can send it before the first output
-// (CHECKLIST F25-02). Through the reconnect supervisor it arrived after the first output on a device.
+// The REC state of a link reaches an observer synchronously, so the local API can send it before the first output.
+// Through the reconnect supervisor it arrived after the first output on a device.
 func TestCursorTerminalTellsARecordingObserverAtOnce(t *testing.T) {
 	message := newEarlyOutputMessageConnection()
 	helper, err := newInitializedHelperTerminalConn(context.Background(), message, &resolver.TerminalTarget{SessionID: "ses_rec", CWD: "/workspace"}, 4)

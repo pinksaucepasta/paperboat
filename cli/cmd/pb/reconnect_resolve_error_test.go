@@ -12,8 +12,8 @@ import (
 	"github.com/pinksaucepasta/paperboat/cli/internal/tunnel"
 )
 
-// X-21: after a team grant was revoked the member's `pb connect` kept reconnecting for minutes, because only
-// machine_revoked ended it while Paperboat answers a lost grant, unshare or removal with 404/403.
+// A revoked team grant, unshare or removal is answered with 404/403, not only machine_revoked, and each must end
+// `pb connect` instead of reconnecting.
 func TestReconnectResolveErrorEndsTheTerminalOnARefusedGrant(t *testing.T) {
 	revoked := reflect.TypeOf(errors.Unwrap(tunnel.Revoked(errors.New("x"))))
 	for _, refusal := range []*api.APIError{
@@ -51,7 +51,7 @@ func (a adoptAnswer) AdoptOfflineTerminalSession(context.Context, string, string
 	return api.TerminalSession{}, a.err
 }
 
-// A redial of a session opened offline and not registered yet got 404 and ended the terminal for good (F3-18).
+// A redial of a session opened offline and not registered yet got 404 and ended the terminal for good.
 func TestUnregisteredOfflineSessionKeepsReconnecting(t *testing.T) {
 	missing := &api.APIError{Status: http.StatusNotFound, Code: "terminal_session_not_found"}
 	for name, test := range map[string]struct {

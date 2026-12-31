@@ -1,7 +1,7 @@
 """The pre-push hook refuses a pushed commit that does not build on a clean checkout.
 
 With PB_PREPUSH_HOST the build runs through the real tools/remote-test.sh; `ssh` and `rsync` are stand-ins that make a local
-directory the remote host, so these tests compile here: run them where `go build` is allowed (not on oracle).
+directory the remote host, so these tests compile here: run them where `go build` is allowed (not on the pushing machine).
 """
 import atexit
 import shutil
@@ -216,16 +216,16 @@ class PrePushTest(unittest.TestCase):
         self.assertIn(f"Reverts: {recent}", result.stderr)
 
     def test_a_commit_already_on_an_origin_branch_is_not_judged_again(self):
-        # A lane branch already on origin went through a stale tree and back (merges of the 12-16 mobile lane did); its
-        # tip keeps main's change. Pushing it to main checks only what is new, not the lane's already-pushed history.
+        # A branch already on origin went through a stale tree and back; its tip keeps main's change. Pushing it to main checks
+        # only what is new, not the already-pushed history.
         self.write("cli/a/a.go", "package a\n\nfunc A() int { return 2 }\n")
         recent = self.commit("change A")
         git(self.repo, "update-ref", "refs/remotes/origin/main", recent)
         self.write("cli/a/a.go", "package a\n\nfunc A() int { return 1 }\n")
         self.commit("stale tree")
         self.write("cli/a/a.go", "package a\n\nfunc A() int { return 2 }\n")
-        lane = self.commit("main's change back")
-        git(self.repo, "update-ref", "refs/remotes/origin/lane", lane)
+        other = self.commit("main's change back")
+        git(self.repo, "update-ref", "refs/remotes/origin/side", other)
         self.write("README.md", "new\n")
         head = self.commit("new work on top")
         result = self.push(head, recent, PB_PREPUSH_SKIP="1")
@@ -242,7 +242,7 @@ class PrePushTest(unittest.TestCase):
         gone = git(self.repo, "rev-parse", "HEAD").strip()
         tree = git(self.repo, "rev-parse", "HEAD^{tree}").strip()
 
-        def merge(first):  # its other parent is a lane that still has the file
+        def merge(first):  # its other parent is a branch that still has the file
             return git(self.repo, "commit-tree", tree, "-p", first, "-p", added, "-m", "merge").strip()
 
         kept = self.push(merge(gone), added, PB_PREPUSH_SKIP="1")

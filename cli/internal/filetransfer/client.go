@@ -77,6 +77,8 @@ type Manifest struct {
 	ReceiptPath          string    `json:"receipt_path,omitempty"`
 	CreatedAt            time.Time `json:"created_at"`
 	ExpiresAt            time.Time `json:"expires_at"`
+	// Sender says who sent a file in this computer's own Inbox, when it knows ("Ana on laptop").
+	Sender string `json:"sender,omitempty"`
 }
 type Batch struct {
 	BatchID   string     `json:"batch_id"`
@@ -287,7 +289,7 @@ func (c *Client) sendBatchPlaintext(ctx context.Context, batchID, sessionID stri
 	// The create response already carries the receiver's durable offset per
 	// transfer: a fresh (non-replayed) create starts from it with no HEAD.
 	// A replayed create may carry a stale journal outcome (see
-	// serveCollection/recoverBatch), so it starts with one HEAD as before.
+	// serveCollection/recoverBatch), so it starts with one HEAD.
 	createHeader, err := c.retryJSONRequestHeader(ctx, http.MethodPost, c.Endpoint, operationID("create", batchID), "application/json", 0, payload, &batch)
 	replayedCreate := err == nil && createHeader.Get(replayedHeader) == "true"
 	if err != nil {
@@ -757,8 +759,8 @@ func (c *Client) retryJSONRequestHeader(ctx context.Context, method, url, operat
 	}
 }
 
-// 499 is the daemon answering "canceled": its own context ended when its peer stream died (a peer asleep or a
-// path that dropped), not a refusal. A resumable transfer waits it out (X-26); a user cancel ends it on the next try.
+// 499 is the daemon answering "canceled": its peer stream died (a peer asleep or a dropped path), not
+// a refusal. A resumable transfer waits it out; a user cancel ends it on the next try.
 func transientHTTPStatus(status int) bool {
 	switch status {
 	case http.StatusBadGateway, http.StatusServiceUnavailable, http.StatusGatewayTimeout, 499:
@@ -888,9 +890,8 @@ func (c *Client) afterTransportLoss(ctx context.Context, previous Auth, err erro
 	if c.currentAuth() != previous {
 		return err
 	}
-	// A refused stream (the host closes it, the sender sees an EOF) looks like a lost connection, and each renewal opens
-	// an access session: without a pause and a bound the sender renewed until the server's operations cap answered 429
-	// (X-15). The first renewal is immediate; later ones without a committed chunk between them back off and then stop.
+	// A refused stream looks like a lost connection, and each renewal opens an access session: the first
+	// renewal is immediate, later ones without a committed chunk between them back off and then stop.
 	clock := c.now
 	if clock == nil {
 		clock = time.Now
@@ -916,17 +917,15 @@ func (c *Client) afterTransportLoss(ctx context.Context, previous Auth, err erro
 	return err
 }
 
-// maxRenewalsWithoutProgress and minRenewingWithoutProgress bound renewals in a row that no committed chunk followed:
-// the send ends after at least 8 of them and 5 minutes (about 17 with the backoff below), far shorter than the recovery
-// window. The time floor outlasts a peer that sleeps while the server still lists it online (75-104 s until it is
-// shown offline; then renewals fail and are not counted): 8 renewals alone were ~40 s and ended sends across a
-// sleep (X-26) or a relay path that dropped for a few minutes (X-37).
+// maxRenewalsWithoutProgress and minRenewingWithoutProgress bound renewals in a row with no committed
+// chunk: the send ends after both, far sooner than the recovery window. The time floor outlasts a
+// sleeping peer the server still lists as online, and a relay path that drops for a few minutes.
 const (
 	maxRenewalsWithoutProgress = 8
 	minRenewingWithoutProgress = 5 * time.Minute
 )
 
-// renewalDelay is n^2 * 250 ms capped at 30 s, jittered 0.5-1.5x (prior art: ~/ref/tailscale/util/backoff/backoff.go).
+// renewalDelay is n^2 * 250 ms capped at 30 s, jittered 0.5-1.5x.
 func renewalDelay(n int) time.Duration {
 	d := min(time.Duration(n*n)*250*time.Millisecond, 30*time.Second)
 	return time.Duration(float64(d) * (rand.Float64() + 0.5))

@@ -310,7 +310,7 @@ func TestRegionalCarrierSilentPeerIsClosedOnStaleness(t *testing.T) {
 
 // A single-edge pool (a temporary tunnel or agent runtime carrier) stamps its edge process epoch on every
 // accepted stream: ingress authority requires the stream's edge target to equal the decision's edge
-// node and epoch, so a missing epoch refused every restricted browser stream (F7-03).
+// node and epoch, so a missing epoch refuses every restricted browser stream.
 func TestSingleEdgePoolStreamsCarryTheEdgeProcessEpoch(t *testing.T) {
 	ctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
 	defer cancel()
@@ -358,9 +358,8 @@ func TestSingleEdgePoolStreamsCarryTheEdgeProcessEpoch(t *testing.T) {
 	}
 }
 
-// A carrier that misses its health pings while a stream is open (a browser's websocket) drains instead of closing:
-// it takes no new streams, a replacement dials, and the open stream may end first. Before, it was closed at once
-// and the websocket dropped with 1006 (12-04 canaries).
+// A carrier that misses its health pings while a stream is open drains instead of closing: it takes no
+// new streams, a replacement dials, and the open stream may end first.
 func TestRegionalCarrierSilentPeerWithOpenStreamDrainsFirst(t *testing.T) {
 	ctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
 	defer cancel()

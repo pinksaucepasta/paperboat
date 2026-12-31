@@ -12,7 +12,7 @@ import (
 
 // An incoming transfer whose sender stopped (killed pb send) must not hold a receive slot for the
 // whole retention: with no progress for the delivery timeout it expires and frees the slot, while a
-// batch that keeps making progress on any member stays alive (tus expiration, S3 abort-incomplete-multipart).
+// batch that keeps making progress on any member stays alive.
 func TestAbandonedIncomingTransferFreesItsSlotAfterIdleTimeout(t *testing.T) {
 	now := time.Date(2026, 1, 1, 0, 0, 0, 0, time.UTC)
 	root := t.TempDir()

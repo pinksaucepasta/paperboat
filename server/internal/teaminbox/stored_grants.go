@@ -9,6 +9,7 @@ import (
 	"github.com/pinksaucepasta/paperboat/server/internal/db"
 	"github.com/pinksaucepasta/paperboat/server/internal/environment"
 	"github.com/pinksaucepasta/paperboat/server/internal/teams"
+	"github.com/pinksaucepasta/paperboat/server/internal/workspace"
 	"github.com/pinksaucepasta/paperboat/shared/hybridkem"
 	"github.com/pinksaucepasta/paperboat/shared/storedfiles"
 )
@@ -168,10 +169,11 @@ func (s *Service) ManifestGrants(ctx context.Context, account string, ids []stri
 	out := []ManifestGrant{}
 	err := s.db.InReadOnlySnapshot(ctx, func(ctx context.Context, tx *db.Tx) error {
 		out = out[:0]
+		pin, _ := workspace.Pinned(ctx)
 		rows, err := tx.Query(ctx, `SELECT g.request_id,g.sealed,r.stored_metadata FROM paperboat.team_inbox_manifest_grants g
  JOIN paperboat.team_inbox_requests r USING(request_id)
  WHERE g.account_id=$1 AND g.request_id=ANY($2) AND (r.sender_account=$1 OR r.recipient_account=$1) AND NOT `+RecipientSSODue+`
- AND r.stored_prefix IS NOT NULL AND r.stored_metadata IS NOT NULL ORDER BY g.request_id`, account, ids)
+ AND r.stored_prefix IS NOT NULL AND r.stored_metadata IS NOT NULL AND ($3='' OR r.team_id=$3) ORDER BY g.request_id`, account, ids, pin.TeamID)
 		if err != nil {
 			return err
 		}

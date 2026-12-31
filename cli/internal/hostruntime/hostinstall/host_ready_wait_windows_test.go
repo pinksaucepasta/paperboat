@@ -13,7 +13,7 @@ import (
 	"github.com/pinksaucepasta/paperboat/cli/internal/hostruntime/adminapi"
 )
 
-// L4: a host that is switched off (`pb daemon stop`, signed out) is serving once paperboatd answers; an online
+// A host that is switched off (`pb daemon stop`, signed out) is serving once paperboatd answers; an online
 // host must have its host child ready. The Unix rule (readyFrom).
 func TestWindowsHostServing(t *testing.T) {
 	for _, test := range []struct {
@@ -51,9 +51,8 @@ func TestWaitWindowsHostReadyAcceptsAnOfflineMachineAndTimesOutOnAnOnlineOneThat
 	}
 }
 
-// Restored from main 15fc66e584 TestWaitWindowsLocalDaemonReadyNamesAMissingDaemon, adapted to the one-service
-// model: the wait for the host to be ready ends with the step it waited for and the last thing it saw (here: the
-// service is not running), not a bare deadline (paperboat_service_windows.go waitWindowsHostReady).
+// The wait for the host to be ready ends with the step it waited for and the last thing it saw, not a
+// bare deadline.
 func TestWaitWindowsHostReadyNamesAMissingService(t *testing.T) {
 	probe, cancel := context.WithTimeout(context.Background(), 2*time.Second)
 	_, err := adminapi.Call(probe, adminapi.Request{Op: adminapi.OpStatus})

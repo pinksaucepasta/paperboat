@@ -60,12 +60,9 @@ func publicIngressIP(ip netip.Addr) bool {
 	return ip.Is4() || netip.MustParsePrefix("2000::/3").Contains(ip)
 }
 
-// VerifyIngress probes only the installation's registered public hostname on
-// HTTPS 443. Its certificate must be the node's enrolled identity (tls_spki_sha256), for a
-// global installation as for a customer's: no publicly trusted certificate is needed.
-// Resolution is pinned before dialing,
-// redirects/proxies are disabled, and every advertised address must prove possession of
-// this node's credential.
+// VerifyIngress probes only the installation's registered public hostname on HTTPS 443. Its certificate must be the
+// node's enrolled identity (tls_spki_sha256); no publicly trusted certificate is needed. Resolution is pinned before
+// dialing, redirects and proxies are off, and every advertised address must prove possession of the node's credential.
 func (s *Service) VerifyIngress(ctx context.Context, id string) error {
 	ctx, cancel := context.WithTimeout(ctx, 12*time.Second)
 	defer cancel()

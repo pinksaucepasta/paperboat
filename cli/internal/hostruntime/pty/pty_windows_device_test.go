@@ -12,9 +12,9 @@ import (
 	"time"
 )
 
-// F3-11 for a Windows client without a controller-side ssh hop in the input path: `pb connect` runs on the device in a local ConPTY (what a user at that console
-// has), the shell on a peer floods with `yes`, a second viewer of the session never reads its output, a 256 KiB paste is typed and then Ctrl-C. The output the
-// user sees must go quiet within 5 s and the shell must answer. It needs a paired device: PB_E2E_PB (its pb.exe) and PB_E2E_PEER (another machine of the account).
+// Ctrl-C from a Windows client: `pb connect` runs in a local ConPTY, the shell on a peer floods with
+// `yes`, a second viewer never reads, a large paste is typed and then Ctrl-C. Output must go quiet
+// within 5 s and the shell must answer. Needs a paired device: PB_E2E_PB (its pb.exe) and PB_E2E_PEER.
 func TestDeviceClientCtrlCUnderFlood(t *testing.T) {
 	pb, peer := os.Getenv("PB_E2E_PB"), os.Getenv("PB_E2E_PEER")
 	if pb == "" || peer == "" {

@@ -1,5 +1,5 @@
 #!/bin/bash
-# Server load run for the PLAN 3b scale matrix, on a dedicated staging VM (never the production host or database).
+# Server load run, on a dedicated staging VM (never the production host or database).
 # Starts a throwaway PostgreSQL 17 on tmpfs, runs the server load test binary against it (it migrates and seeds the
 # perf data set on first use), then removes the database container.
 #

@@ -14,12 +14,9 @@ import (
 	"github.com/pinksaucepasta/paperboat/cli/internal/localtestroot"
 )
 
-// Main 15fc66e584 TestExplicitUpdateWaitsForAnotherInstallsRootStep and TestSuppliedUpdateCommitSaysWhatItWaitsForAndIsBounded
-// (hostinstall/supplied_lock_unix_test.go:52,91). The updater and pb install both replaced pb: the updater now takes
-// the install lock pb install and pb uninstall hold. Held, it says once what it waits for, waits at most
-// installLockWait and then refuses with installlock.ErrBusy before staging anything; let go of meanwhile, the update
-// goes on, and releases the lock when it ends. Mutation that fails it: install without lockInstall (the update goes
-// on to ErrNoRestart while the lock is held), or lockInstall without installLockWait (the first call never returns).
+// The updater takes the install lock pb install and pb uninstall hold. While held it says once what it
+// waits for, waits at most installLockWait, then refuses with installlock.ErrBusy before staging; if
+// released meanwhile, the update goes on.
 func TestAnUpdateWaitsForAnInstallAndIsBounded(t *testing.T) {
 	root := t.TempDir()
 	t.Setenv(localtestroot.EnvName, filepath.Clean(root))

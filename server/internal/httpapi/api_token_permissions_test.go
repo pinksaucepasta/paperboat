@@ -13,6 +13,7 @@ import (
 	"github.com/pinksaucepasta/paperboat/server/internal/auth"
 	"github.com/pinksaucepasta/paperboat/server/internal/db"
 	"github.com/pinksaucepasta/paperboat/server/internal/environment"
+	"github.com/pinksaucepasta/paperboat/server/internal/tunnelv1"
 	"github.com/pinksaucepasta/paperboat/server/internal/workspace"
 )
 
@@ -64,6 +65,9 @@ func TestNoTokenBuysOrChangesSignIn(t *testing.T) {
 	}
 	for _, route := range registeredRoutes(routerSource(t)) {
 		method, path, _ := strings.Cut(route, " ")
+		if strings.HasPrefix(path, "/v1/setup-link/") {
+			continue // reads the link's own cookie, never a token
+		}
 		if method == http.MethodGet || route != "POST /v1/teams" && !strings.HasPrefix(path, "/v1/billing/") && !strings.Contains(path, "/identity/") {
 			continue
 		}
@@ -85,6 +89,7 @@ func TestTokenPermissionsPostgres(t *testing.T) {
 	f := newTokenWorkspaceFixture(t, func(store *db.DB, o *Options) {
 		o.Activity = activity.New(store, o.Config.Business)
 		o.EnvironmentVariables = environment.NewService(store, "http://127.0.0.1:8080")
+		o.Tunnels, o.TunnelAPI = struct{ tunnelv1.API }{}, struct{ TunnelAPI }{}
 	})
 	team, other := f.teams[0], f.teams[1]
 	scope := workspace.Scope{ID: team, TeamID: team}
@@ -133,6 +138,8 @@ func TestTokenPermissionsPostgres(t *testing.T) {
 		}
 	}
 	check(f.credentials(t, scope), call{"POST", action, `{"action":"delete"}`, 403, never}, call{"POST", action, `{"action":"transfer"}`, 403, never}, call{"GET", policy, "", 200, ""})
+	// Who can open a tunnel changes only with Tunnels: Change.
+	check(issue(`{"tunnels":"read","machines":"change"}`), call{"PATCH", "/v1/tunnels/tun_1?workspace=" + team, `{"access_mode":"public"}`, 403, outside})
 	// An env token of the team writes neither its person's own ENV nor another team's.
 	check(issue(`{"env":"change"}`), call{"PUT", "/v1/environment/scopes/personal/" + f.user, `{}`, 403, elsewhere},
 		call{"PUT", "/v1/environment/scopes/team/" + other, `{}`, 403, elsewhere}, call{"PUT", "/v1/environment/layers/mch_elsewhere", `{}`, 403, elsewhere},

@@ -1,4 +1,4 @@
-// F2-06, the console half: the machine page's Keep awake menu sets the policy the server holds and shows what the machine
+// The machine page's Keep awake menu sets the policy the server holds and shows what the machine
 // reports. On a machine that cannot keep itself awake the page must say so and offer no menu. Restores "Off".
 // usage: ORIGIN=... STATE=... [PW_MODULE=...] node console_keep_awake.mjs <machine id>
 const { chromium } = await import(process.env.PW_MODULE ?? "playwright-core")

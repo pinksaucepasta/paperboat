@@ -124,8 +124,7 @@ func (r *Reporter) sampleMetrics() {
 }
 
 // metricRefreshInterval is how often every series is sent again even when unchanged, so a gauge
-// does not disappear from dashboards; between refreshes only changed values are sent (P7:
-// every 30 s tick sent up to 68 unchanged gauges per process).
+// does not disappear from dashboards; between refreshes only changed values are sent.
 const metricRefreshInterval = 15 * time.Minute
 
 // changedMetricSamples keeps the four diagnostic health gauges and the samples whose value differs from

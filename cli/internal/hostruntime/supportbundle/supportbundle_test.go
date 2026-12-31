@@ -605,8 +605,7 @@ func TestWriteRejectsTamperedPreviewAndCancellation(t *testing.T) {
 	}
 }
 
-// errorCode extracts the typed code of a bundle error for assertions. It is the deleted
-// production helper, kept test-only: these are the only remaining callers.
+// errorCode extracts the typed code of a bundle error for assertions.
 func errorCode(err error) ErrorCode {
 	var typed *Error
 	if errors.As(err, &typed) {
@@ -615,8 +614,7 @@ func errorCode(err error) ErrorCode {
 	return ""
 }
 
-// previewBytes returns a copy of a preview's exact bytes for assertions, the deleted
-// Preview.Bytes accessor kept test-only.
+// previewBytes returns a copy of a preview's exact bytes for assertions.
 func previewBytes(preview Preview) []byte { return append([]byte(nil), preview.body...) }
 
 func mustBuilder(t *testing.T, collectors ...Collector) *Builder {

@@ -1,6 +1,7 @@
 import 'package:flutter_test/flutter_test.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:paperboat/core/events.dart';
+import 'package:paperboat/core/models.dart';
 import 'package:paperboat/ui/terminal/terminal_settings_screen.dart';
 
 import 'fake_core.dart';
@@ -48,25 +49,35 @@ void main() {
     expect(core.errorReports, isTrue);
   });
 
-  // The switch said "on" with a server that is not Paperboat's, although nothing was sent.
-  testWidgets('with another server the error reports switch is off and fixed', (
+  // With a server of one's own the switch was greyed out and nothing was reported anywhere.
+  testWidgets('with an own server the error reports switch works', (
     tester,
   ) async {
-    const why = 'Your server isn’t run by Paperboat, so nothing is sent to us.';
+    const own =
+        'Crash and error reports go to your server. They never hold your files or terminal text.';
     final core = FakeCore();
-    final models = await pumpApp(tester, core, stored: {'errorReports': 'on'});
+    final models = await pumpApp(tester, core);
     await openSettingsAt(tester, 'Send error reports');
     SwitchListTile row() => tester.widget(
       find.widgetWithText(SwitchListTile, 'Send error reports'),
     );
+    expect(find.text(own), findsNothing);
+    core.emit(const ReportsEvent(ReportsTo.server));
+    await settle(tester);
+    expect(find.text(own), findsOneWidget);
     expect(row().value, isTrue);
-    expect(find.text(why), findsNothing);
-    core.emit(const ReportsEvent(false));
+    await tester.tap(find.text('Send error reports'));
     await settle(tester);
     expect(row().value, isFalse);
-    expect(row().onChanged, isNull);
-    expect(find.text(why), findsOneWidget);
-    expect(models.settings.errorReports, isTrue, reason: 'the choice is kept');
+    expect(core.errorReports, isFalse);
+    expect(models.sendsReports, ReportsTo.nobody);
+    // Another account of this phone is on a server of its own: the text says that nothing is sent.
+    core.emit(const ReportsEvent(ReportsTo.nobody));
+    await settle(tester);
+    expect(
+      find.textContaining('Nothing is sent from this account'),
+      findsOneWidget,
+    );
   });
 
   testWidgets(

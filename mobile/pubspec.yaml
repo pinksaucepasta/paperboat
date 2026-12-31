@@ -31,6 +31,7 @@ flutter:
     - assets/icons/
     - assets/fonts/OFL-Figtree.txt
     - assets/fonts/OFL-JetBrainsMono.txt
+    - assets/licenses/
   fonts:
     - family: Figtree
       fonts:

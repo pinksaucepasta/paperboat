@@ -2,8 +2,8 @@ package connectorprotocol
 
 import "testing"
 
-// Edge and host update independently: a field or minor version one side adds must not drop the
-// message (the 2026-11-04 control-HTTP outage), while authorization claims stay strict.
+// Edge and host update independently: a field or minor version one side adds must not drop the message,
+// while authorization claims stay strict.
 func TestWireToleratesUnknownFieldsAndMinorVersions(t *testing.T) {
 	var envelope struct {
 		Type string `json:"type"`

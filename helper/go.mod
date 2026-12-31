@@ -6,6 +6,8 @@ require (
 	github.com/pinksaucepasta/paperboat/relay v0.0.0
 	github.com/pinksaucepasta/paperboat/shared v0.0.0
 	github.com/sigstore/sigstore v1.10.6
+	github.com/spf13/cobra v1.10.2
+	github.com/spf13/pflag v1.0.10
 	github.com/theupdateframework/go-tuf/v2 v2.4.2
 )
 

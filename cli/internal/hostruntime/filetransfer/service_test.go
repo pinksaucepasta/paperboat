@@ -1096,8 +1096,8 @@ func TestInboxChangeKeepsPublishedHistoryAndUsesNewDestination(t *testing.T) {
 	}
 }
 
-// PLAN 3b File transfer modes: an Automatic credential signs max_bytes = the declared batch total; a batch that
-// declares more than that is refused (a sender cannot declare less to the server and send more).
+// An Automatic credential signs max_bytes = the declared batch total; a batch that declares more is
+// refused, so a sender cannot declare less to the server and send more.
 func TestCreateHonorsTheSignedMaxBytes(t *testing.T) {
 	service, _, _ := newService(t)
 	files := []File{{Basename: "a.bin", Size: 600, SHA256: digest(nil)}, {Basename: "b.bin", Size: 400, SHA256: digest(nil)}}
@@ -1109,8 +1109,8 @@ func TestCreateHonorsTheSignedMaxBytes(t *testing.T) {
 	}
 }
 
-// PLAN 3b File transfer modes: without claims the Automatic bound of the policy applies; a credential that carries
-// the transfer claims sets this batch's bound.
+// Without claims the policy's Automatic bound applies; a credential with transfer claims sets this
+// batch's bound.
 func TestTransferClaimsReplaceThePolicyCaps(t *testing.T) {
 	service, _, _ := newService(t)
 	create := func(id string, size, maxBytes int64, mode string) error {
@@ -1236,7 +1236,7 @@ func TestPublishedFileLeavesNoSpoolCopyAndRepublishingStaysIdempotent(t *testing
 	if err != nil || published != filepath.Join(inbox, "data.bin") {
 		t.Fatalf("published=%q err=%v", published, err)
 	}
-	// X-37: taildrop keeps nothing after the rename; neither do we. The record stays published for its retention.
+	// Nothing is kept after the rename. The record stays published for its retention.
 	content := filepath.Join(spool, id+".content")
 	if _, err := os.Stat(content); !errors.Is(err, os.ErrNotExist) {
 		t.Fatalf("the spool still holds the received content after publishing: %v", err)
@@ -1332,8 +1332,8 @@ func TestSpoolPublishedCollisionCopyIsRemovedAtExpiry(t *testing.T) {
 	}
 }
 
-// A Windows receiver admits only names Windows can store: a batch with one it cannot is refused whole with invalid_path
-// before any byte moves, instead of failing at publication (the sender used to wait for an Inbox that could never be written).
+// A Windows receiver admits only names Windows can store: a batch with one it cannot is refused whole
+// with invalid_path before any byte moves.
 func TestReceiverRefusesNamesItsOwnPlatformCannotStore(t *testing.T) {
 	data := []byte("x")
 	for _, test := range []struct {
@@ -1362,8 +1362,7 @@ func TestReceiverRefusesNamesItsOwnPlatformCannotStore(t *testing.T) {
 	}
 }
 
-// X-14: a 254-byte name that is already in the Inbox gets its collision number inside the 255-byte limit; the old
-// 'name (2).txt' was 258 bytes, the file system refused it, and the send never finished.
+// A name at the 255-byte limit that is already in the Inbox gets its collision number inside the limit.
 func TestPublishedNameStaysWithinTheFileNameLimitOnCollision(t *testing.T) {
 	service, _, root := newService(t)
 	inbox := filepath.Join(root, "Paperboat Inbox")

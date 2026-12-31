@@ -11,8 +11,8 @@ import (
 	"time"
 )
 
-// X-37: an Inbox copy that fails (a full disk) delivered nothing, so the record says failed with the reason, not
-// published. The spool stays for a repeated complete, and goes with the retention deadline when nobody retries.
+// An Inbox copy that fails delivered nothing, so the record says failed with the reason, not
+// published. The spool stays for a repeated complete and goes with the retention deadline.
 func TestFailedInboxCopyIsRecordedAsFailedAndCanBePublishedAgain(t *testing.T) {
 	service, durable, spool := newService(t)
 	inbox := t.TempDir()

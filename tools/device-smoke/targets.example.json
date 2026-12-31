@@ -24,6 +24,9 @@
     "SMOKE_OPERATOR_API": "https://api.example.test"
   },
   "live_hosts": ["build", "database-test"],
+  "build_hosts": ["build"],
+  "rehearsal_edges": ["edge-1", "edge-2"],
+  "personal_hosts": ["my-laptop"],
   "remote_hosts": {
     "build": "tester@build.example.test",
     "database-test": "tester@database-test.example.test",

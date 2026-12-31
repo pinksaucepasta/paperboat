@@ -104,16 +104,6 @@ func TestPeerNetworkConfigDerivesIdentityAndBindsLiveScopes(t *testing.T) {
 			t.Fatalf("capability version %d reached the service as cli=%d machine=%d", want, got, stub.config.CapVersion)
 		}
 	}
-	// Admitted certificates are gone (no client sent them, and the claim they produced was refused by clients and
-	// relays); a request naming them is invalid like any unknown field.
-	stale := httptest.NewRequest(http.MethodPost, "/v1/peer-network/config", bytes.NewReader([]byte(`{"operation_id":"operation_123","admitted_certificates":[]}`)))
-	stale = stale.WithContext(context.WithValue(stale.Context(), authContextKey{}, principal{User: auth.User{ID: "account_2"}, Client: &auth.ClientPrincipal{SessionID: "cli_2"}}))
-	w = httptest.NewRecorder()
-	peerNetworkConfig(stub).ServeHTTP(w, stale)
-	if w.Code != http.StatusBadRequest {
-		t.Fatalf("a request with admitted_certificates answered %d", w.Code)
-	}
-
 }
 
 func TestPeerNetworkStableErrors(t *testing.T) {
@@ -126,23 +116,23 @@ func TestPeerNetworkStableErrors(t *testing.T) {
 	}
 }
 
-func TestPeerNetworkRegistrationRejectsUnknownFields(t *testing.T) {
-	fingerprint := hex.EncodeToString(bytes.Repeat([]byte{8}, 32))
-	principalRequest := func(body string) *http.Request {
+// A pb newer than its server may send fields the server does not know: it still registers and connects, as the machine
+// routes already do. Who registers is the signed-in session, whatever the body names.
+func TestPeerNetworkIgnoresUnknownFields(t *testing.T) {
+	stub := &peerNetworkStub{}
+	send := func(handler http.HandlerFunc, body string) int {
 		r := httptest.NewRequest(http.MethodPost, "/v1/peer-network/register", strings.NewReader(body))
-		return r.WithContext(context.WithValue(r.Context(), authContextKey{}, principal{User: auth.User{ID: "account_1"}, Client: &auth.ClientPrincipal{SessionID: "cli_1"}}))
+		w := httptest.NewRecorder()
+		handler.ServeHTTP(w, r.WithContext(context.WithValue(r.Context(), authContextKey{}, principal{User: auth.User{ID: "account_1"}, Client: &auth.ClientPrincipal{SessionID: "cli_1"}})))
+		return w.Code
 	}
-	for name, body := range map[string]string{
-		"unknown field": `{"operation_id":"operation_123","wireguard_public_key":"` + base64.RawURLEncoding.EncodeToString(bytes.Repeat([]byte{7}, 32)) + `","disco_public_key":"` + base64.RawURLEncoding.EncodeToString(bytes.Repeat([]byte{9}, 32)) + `","expected_key_generation":0,"quic_certificate_fingerprint":"` + fingerprint + `","account_id":"attacker"}`,
-	} {
-		t.Run(name, func(t *testing.T) {
-			stub := &peerNetworkStub{}
-			w := httptest.NewRecorder()
-			peerNetworkRegister(stub).ServeHTTP(w, principalRequest(body))
-			if w.Code != http.StatusBadRequest || stub.register.EndpointID != "" {
-				t.Fatalf("status=%d registration=%+v body=%s", w.Code, stub.register, w.Body.String())
-			}
-		})
+	key := func(b byte) string { return base64.RawURLEncoding.EncodeToString(bytes.Repeat([]byte{b}, 32)) }
+	register := `{"operation_id":"operation_123","wireguard_public_key":"` + key(7) + `","disco_public_key":"` + key(9) + `","expected_key_generation":0,"quic_certificate_fingerprint":"` + hex.EncodeToString(bytes.Repeat([]byte{8}, 32)) + `","account_id":"attacker"}`
+	if code := send(peerNetworkRegister(stub), register); code != http.StatusOK || stub.register.UserID != "account_1" || stub.register.EndpointID != "cli_1" {
+		t.Fatalf("status=%d registration=%+v", code, stub.register)
+	}
+	if code := send(peerNetworkConfig(stub), `{"operation_id":"operation_123","account_id":"attacker"}`); code != http.StatusOK || stub.config.UserID != "account_1" || stub.config.EndpointID != "cli_1" {
+		t.Fatalf("status=%d configuration=%+v", code, stub.config)
 	}
 }
 

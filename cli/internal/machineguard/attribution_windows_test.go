@@ -79,8 +79,8 @@ func TestTCP6TableAnswersForTheConnectingSocketOnly(t *testing.T) {
 	}
 }
 
-// F23-02: no row, two rows, a closing socket, a failed read and a process that cannot be the one that bound the
-// connection are all refused; the user is looked up only for a single established owner.
+// No row, two rows, a closing socket, a failed read and a process that cannot be the one that bound the connection are
+// all refused; the user is looked up only for a single established owner.
 func TestWindowsAttributionFailsClosed(t *testing.T) {
 	listener, err := net.Listen("tcp4", "127.0.0.1:0")
 	if err != nil {
@@ -263,9 +263,9 @@ func TestConnectionOwnerSIDOnTheLiveKernel(t *testing.T) {
 	}
 }
 
-// F23-02: the Windows twin of the Linux/darwin churn tests. A client port reused after a reset reaches the
-// gateway as the same tuple: the live connection is attributed to this user's SID and the reset one is
-// refused, never another SID. 100 rounds on tcp4 and tcp6 loopback.
+// The Windows twin of the Linux/darwin churn tests. A client port reused after a reset reaches the gateway as the same
+// tuple: the live connection is attributed to this user's SID and the reset one is refused, never another SID. 100
+// rounds on tcp4 and tcp6 loopback.
 func TestConnectionOwnerSIDUnderTupleReuseChurn(t *testing.T) {
 	self := currentUserSID(t)
 	for _, network := range []string{"tcp4", "tcp6"} {
@@ -320,3 +320,5 @@ func attributedToSelf(accepted net.Conn) error {
 	_, err := ConnectionOwnerSID(accepted)
 	return err
 }
+
+func portInUse(err error) bool { return errors.Is(windowsProtectedListenError(err), ErrPortInUse) }

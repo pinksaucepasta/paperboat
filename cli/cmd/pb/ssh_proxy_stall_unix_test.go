@@ -24,9 +24,8 @@ type stallTestConn struct{ net.Conn }
 func (stallTestConn) Resize(uint16, uint16) error { return nil }
 func (stallTestConn) Wait() (int, error)          { return 0, nil }
 
-// stallingLocalAPI serves peer-stream requests on a Unix socket. The first answered request number is answerFrom;
-// every request before it is read and then left without any reply, as the daemon did while a stalled native runtime
-// rebuild held the open (G-13).
+// stallingLocalAPI serves peer-stream requests on a Unix socket. The first answered request number is answerFrom; every
+// request before it is read and then left without any reply, like a daemon stalled in a native runtime rebuild.
 func stallingLocalAPI(t *testing.T, answerFrom int64) (*localapi.Client, *atomic.Int64) {
 	t.Helper()
 	dir, err := os.MkdirTemp("", "pbssh")
@@ -100,8 +99,7 @@ func TestSSHProxyRedialsAStalledStreamOpenAndConnects(t *testing.T) {
 	if got := requests.Load(); got != 2 {
 		t.Fatalf("stream requests = %d, want the stalled one and one redial", got)
 	}
-	// Restored tight bound from 5de27f71b6 (took > 2s failed): with the merged single budget the deadline
-	// check below is the tighter one, and the 2s bound keeps a future budget widening from loosening it.
+	// The 2s bound keeps a future budget widening from loosening the deadline check below.
 	if took := time.Since(started); took >= sshConnectBudget || took > 2*time.Second {
 		t.Fatalf("connected after %s, want inside the %s connection deadline and about one attempt bound", took, sshConnectBudget)
 	}

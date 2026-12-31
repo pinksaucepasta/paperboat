@@ -16,15 +16,13 @@ import (
 	"github.com/quic-go/quic-go/http3"
 )
 
-// TestLiveTunnelEdgeProtocols qualifies a deployed public edge (PLAN S1-09). It
+// TestLiveTunnelEdgeProtocols qualifies a deployed public edge and prints one result per protocol. It
 // needs a published address whose origin answers GET / with a success status:
 //
 //	PAPERBOAT_LIVE_EDGE_URL=https://<generated-address>.<public base domain>/ \
 //	PAPERBOAT_LIVE_EDGE_WEBSOCKET_PATH=/ws   (optional: an origin path that accepts WebSocket)
-//	PAPERBOAT_LIVE_EDGE_IP=192.0.2.1         (optional: dial this edge instead of the DNS answer, one run per edge)
+//	PAPERBOAT_LIVE_EDGE_IP=192.0.2.1         (optional: dial this edge instead of the DNS answer)
 //	go test ./internal/edgehttp -run TestLiveTunnelEdgeProtocols -v
-//
-// It prints one result per protocol; the run is the evidence recorded in CHECKLIST.md.
 func TestLiveTunnelEdgeProtocols(t *testing.T) {
 	address := strings.TrimSpace(os.Getenv("PAPERBOAT_LIVE_EDGE_URL"))
 	if address == "" {

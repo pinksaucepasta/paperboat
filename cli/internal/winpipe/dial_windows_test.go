@@ -15,7 +15,7 @@ import (
 )
 
 // A hostd generation handover leaves its fixed pipes unbound for milliseconds: a client dialing then reaches the
-// new generation instead of failing (W21 Part B). A pipe that never appears is reported after AbsentWait.
+// new generation instead of failing. A pipe that never appears is reported after AbsentWait.
 func TestDialWaitsForAPipeThatAppears(t *testing.T) {
 	path := fmt.Sprintf(`\\.\pipe\paperboat-winpipe-test-%d`, os.Getpid())
 	sddl := "D:P(A;;GA;;;SY)(A;;GA;;;" + currentUser(t) + ")"
@@ -44,7 +44,7 @@ func TestDialWaitsForAPipeThatAppears(t *testing.T) {
 }
 
 // An older session owner's pipe is never re-bound in place: absent means stopped. Probing ten of them must not wait
-// AbsentWait each (exec into a Windows machine updated ten times took 20 s, Windows test machine 2026-11-16).
+// AbsentWait each.
 func TestDialAbsentNowDoesNotWait(t *testing.T) {
 	path := fmt.Sprintf(`\\.\pipe\paperboat-winpipe-gone-%d`, os.Getpid())
 	began := time.Now()
@@ -63,7 +63,7 @@ func currentUser(t *testing.T) string {
 }
 
 // A pipe the caller created but whose DACL lets every user create instances could be served by any account: Dial
-// refuses it before a byte is written (tailscale safesocket checkPipeExclusiveToCurrentUser).
+// refuses it before a byte is written.
 func TestDialRefusesAPipeAnyAccountCouldServe(t *testing.T) {
 	path := fmt.Sprintf(`\\.\pipe\paperboat-winpipe-open-%d`, os.Getpid())
 	listener, err := winio.ListenPipe(path, &winio.PipeConfig{SecurityDescriptor: "D:P(A;;GA;;;" + currentUser(t) + ")(A;;GRGW;;;WD)"})

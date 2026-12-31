@@ -325,7 +325,7 @@ func TestLayerStateAcceptsMoreThan8MiB(t *testing.T) {
 	}
 }
 
-// F21-170: a launch gets every variable of a place that holds 1,000, read page by page.
+// A launch gets every variable of a place that holds 1,000, read page by page.
 func TestLaunchGetsAThousandVariables(t *testing.T) {
 	ctx := context.Background()
 	store, bundle := newLayerErrorFixture(t, filepath.Join(t.TempDir(), "layers.json"), false)

@@ -189,6 +189,8 @@ type helperTerminalConn struct {
 	readLinear         bool
 	current            *helperOutput
 	out                chan helperOutput
+	gap                *outputGap     // readMu, from the first Read on
+	shown              []helperOutput // what Read gives before more of out; readMu
 	done               chan struct{}
 	inputWrites        chan helperWrite
 	controlWrites      chan helperWrite
@@ -362,18 +364,29 @@ func (c *helperTerminalConn) initialize(ctx context.Context) error {
 		}
 		// Once compaction has passed the committed cursor, a numeric retry can
 		// race a high-output terminal and become stale again before it arrives.
-		// Join at the helper's atomic live boundary, make the loss explicit once,
-		// and request a coherent redraw.
-		if c.target.SequenceSink != nil {
+		// Join at the helper's atomic live boundary; Read fills the gap or makes the loss explicit once.
+		// The phone starts its screen over and loads the history itself.
+		loadsHistory := c.target.OutputSink != nil
+		if !loadsHistory && c.gap == nil {
+			c.gap = &outputGap{helperReplayGapDetails: *remote.Details}
+		}
+		if loadsHistory && c.target.SequenceSink != nil {
 			c.target.SequenceSink(int(remote.Details.LatestSequence))
 		}
-		if attempt == 0 {
-			if c.target.ReplayGapSink != nil {
-				c.target.ReplayGapSink(remote.Details.RequestedSequence, remote.Details.EarliestSequence, remote.Details.LatestSequence)
-			}
+		if attempt == 0 && c.target.ReplayGapSink != nil {
+			c.target.ReplayGapSink(remote.Details.RequestedSequence, remote.Details.EarliestSequence, remote.Details.LatestSequence)
+		}
+		if loadsHistory && attempt == 0 {
 			c.initial = append(c.initial, helperOutput{data: []byte(terminalprotocol.ReplayGapMarker), endSequence: remote.Details.LatestSequence})
 		}
 		frame, err = attach(remote.Details.LatestSequence, true)
+		switch { // the lost output may have switched any of them on or off
+		case err != nil:
+		case c.gap != nil:
+			c.gap.modes, c.gap.LatestSequence = helperResponseTerminalModes(frame), remote.Details.LatestSequence
+		default:
+			c.initial = append(c.initial, helperOutput{data: []byte(terminalModesOff + helperResponseTerminalModes(frame))})
+		}
 	}
 	return c.finishAttachment(frame, existingSession, snapshotLatest, fromSequence)
 }
@@ -534,10 +547,9 @@ func (c *helperTerminalConn) nextWrite() (helperWrite, bool) {
 	}
 }
 
-// helperStallAfter is how long the host may send nothing before the terminal shows it is reconnecting. The host sends
-// a heartbeat every 5 s (hostruntime runtime terminalHeartbeatInterval); two missed ones, like ET's 11 s server bound
-// for a 5 s keepalive (~/ref/EternalTerminal/src/base/Headers.hpp:226). The link is kept: it resumes on its own when the network
-// returns, with the input it queued, so a stall only changes what the user sees.
+// helperStallAfter is how long the host may send nothing before the terminal shows it is reconnecting: two missed
+// heartbeats (one every 5 s). The link is kept and resumes on its own when the network returns, with its queued input,
+// so a stall only changes what the user sees.
 var helperStallAfter = terminalprotocol.StallAfter
 
 func (c *helperTerminalConn) ObserveRecording(observer func(recordingID string)) {
@@ -581,10 +593,8 @@ func (c *helperTerminalConn) watchSilence() {
 }
 
 // checkSilence reports the host silent once nothing came from it for stallAfter. A tick far later than the ticker's
-// interval means this process was not running (Android freezes an app in the background), so nothing could be heard
-// meanwhile: that time is left out of the silence, or switching apps for a moment made every terminal reconnect.
-// Silence before and after it still counts. Tailscale's netmon also reads a late timer as a process that slept
-// (~/ref/tailscale/net/netmon/netmon.go:736 checkWallTimeAdvanceLocked).
+// interval means this process was not running (Android freezes an app in the background), so that time is left out of
+// the silence, or switching apps would reconnect every terminal. Silence before and after it still counts.
 func (c *helperTerminalConn) checkSilence(now, previousTick time.Time, interval time.Duration) {
 	if away := now.Sub(previousTick) - interval; away > 2*interval {
 		for { // forward only, never past now: readLoop may have stored a newer message meanwhile
@@ -688,9 +698,12 @@ func (c *helperTerminalConn) handleEvent(frame helperFrame) bool {
 		StartedIn          string      `json:"started_in"`
 		CurrentDirectory   string      `json:"current_directory"`
 		ForegroundProcess  string      `json:"foreground_process"`
-		State              string      `json:"state"`
-		FinalSequence      uint64      `json:"final_sequence"`
-		Exit               *struct {
+
+		ProgramStatus *terminaldetails.Status `json:"program_status"`
+
+		State         string `json:"state"`
+		FinalSequence uint64 `json:"final_sequence"`
+		Exit          *struct {
 			Code   int    `json:"code"`
 			Signal string `json:"signal"`
 		} `json:"exit"`
@@ -726,7 +739,7 @@ func (c *helperTerminalConn) handleEvent(frame helperFrame) bool {
 		return false
 	}
 	if event.Event == "participants" {
-		c.describedState.report(event.Title, event.StartedIn, event.CurrentDirectory, event.ForegroundProcess)
+		c.describedState.report(event.Title, event.StartedIn, event.CurrentDirectory, event.ForegroundProcess, event.ProgramStatus)
 		return false
 	}
 	if event.Event != "terminal_stream_end" {
@@ -754,7 +767,7 @@ func (c *helperTerminalConn) Read(p []byte) (int, error) {
 	if len(p) == 0 {
 		return 0, nil
 	}
-	if c.current != nil { // a cut that came while this chunk was half painted drops its rest too (X-24)
+	if c.current != nil { // a cut that came while this chunk was half painted drops its rest too
 		if kept, ok := c.skipDropped(*c.current); ok {
 			c.current = &kept
 		} else {
@@ -762,7 +775,14 @@ func (c *helperTerminalConn) Read(p []byte) (int, error) {
 		}
 	}
 	for c.current == nil {
-		output, ok := <-c.out
+		var output helperOutput
+		ok := len(c.shown) > 0
+		if ok {
+			output, c.shown = c.shown[0], c.shown[1:]
+		} else if output, ok = <-c.out; ok && c.gap != nil {
+			c.shown = c.closeGap(output)
+			continue
+		}
 		if !ok {
 			if sequence := c.finalSequence.Swap(0); sequence > 0 && c.target.SequenceSink != nil {
 				c.target.SequenceSink(int(sequence))
@@ -881,25 +901,9 @@ func (c *helperTerminalConn) Write(p []byte) (int, error) {
 	}
 	// Every chunk is queued first: what is not answered before a transport loss
 	// is sent again by the next attachment, so nothing typed is lost.
-	var chunks []resolver.TerminalInput
-	for rest := p; len(rest) > 0; {
-		size := min(len(rest), helperInputChunkBytes)
-		// Ctrl-C goes in a record of its own: the host delivers a lone interrupt ahead of input the program has not
-		// read (a paste into a flood), however stdin reads joined it to the bytes before it (F3-11 N6).
-		if at := bytes.IndexByte(rest[:size], 0x03); at == 0 {
-			size = 1
-		} else if at > 0 {
-			size = at
-		}
-		sequence, queueErr := c.inputQueue.EnqueueWait(c.done, rest[:size])
-		if queueErr != nil {
-			if len(chunks) == 0 {
-				return 0, queueErr
-			}
-			break
-		}
-		chunks = append(chunks, resolver.TerminalInput{Sequence: sequence, Data: rest[:size]})
-		rest = rest[size:]
+	chunks, err := c.enqueueInput(p, c.inputQueue.EnqueueWait)
+	if err != nil {
+		return 0, err
 	}
 	owner := c.inputQueue.Owner(c)
 	sent, err := owner.SendPending()
@@ -920,6 +924,30 @@ func (c *helperTerminalConn) Write(p []byte) (int, error) {
 		return written, resolver.ErrTerminalInputQueueFull
 	}
 	return written, nil
+}
+
+// enqueueInput queues p in records of at most helperInputChunkBytes; it fails only when none could be queued.
+func (c *helperTerminalConn) enqueueInput(p []byte, enqueue func(<-chan struct{}, []byte) (uint64, error)) (chunks []resolver.TerminalInput, err error) {
+	for rest := p; len(rest) > 0; {
+		size := min(len(rest), helperInputChunkBytes)
+		// Ctrl-C goes in a record of its own: the host delivers a lone interrupt ahead of input the program has not
+		// read (a paste into a flood), however stdin reads joined it to the bytes before it.
+		if at := bytes.IndexByte(rest[:size], 0x03); at == 0 {
+			size = 1
+		} else if at > 0 {
+			size = at
+		}
+		sequence, queueErr := enqueue(c.done, rest[:size])
+		if queueErr != nil {
+			if len(chunks) == 0 {
+				return nil, queueErr
+			}
+			break
+		}
+		chunks = append(chunks, resolver.TerminalInput{Sequence: sequence, Data: rest[:size]})
+		rest = rest[size:]
+	}
+	return chunks, nil
 }
 
 // SendPending implements resolver.TerminalInputSender.
@@ -973,6 +1001,15 @@ func (c *helperTerminalConn) Activate() error {
 		return ErrTerminalViewOnly
 	}
 	message, err := protocol.EncodeTerminalActivity(protocol.TerminalActivityFrame{StreamID: c.streamID}, nil)
+	if err != nil {
+		return err
+	}
+	return c.queueWrite(c.controlWrites, helperWrite{messageType: helperBinaryMessage, data: message, result: make(chan error, 1)})
+}
+
+// Show says whether this window is on screen: what a program finished counts as seen there.
+func (c *helperTerminalConn) Show(visible bool) error {
+	message, err := protocol.EncodeTerminalVisible(protocol.TerminalVisibleFrame{StreamID: c.streamID, Visible: visible}, nil)
 	if err != nil {
 		return err
 	}

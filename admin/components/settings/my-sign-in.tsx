@@ -1,16 +1,19 @@
 "use client"
 
+import { useQuery } from "@tanstack/react-query"
 import { useState } from "react"
 import { ActionDialog } from "@/components/action-dialog"
 import { CodeField, isCode } from "@/components/code-field"
 import { TextField } from "@/components/fields"
 import { NewPassword, passwordMin, passwordRule } from "@/components/new-password"
 import { Panel } from "@/components/page"
+import { SignInPasskeys, type PasskeyServer } from "@/components/passkey-list"
 import { AuthenticatorCode } from "@/components/authenticator-code"
 import type { DialogControl } from "@/components/row-menu"
 import { SettingRow } from "@/components/section"
 import { Button } from "@/components/button"
-import { post, useOperator } from "@/lib/api"
+import { api, post, send, useApiQuery, useOperator, type Data } from "@/lib/api"
+import { publicConfig } from "@/lib/runtime-config"
 
 const codesOf = (result: { recovery_codes: string[] }) => [
   { label: "Recovery codes", value: result.recovery_codes.join("\n"), file: "paperboat-admin-recovery-codes.txt" },
@@ -25,6 +28,7 @@ function NameDialog({ present, ...control }: { present: string } & DialogControl
       description="Your colleagues see it."
       target="me"
       submitLabel="Change name"
+      pendingLabel="Changing name…"
       valid={name.trim() !== "" && name.trim() !== present}
       run={() => post("/v1/operator/name", { name })}
     >
@@ -44,6 +48,7 @@ function PasswordDialog(control: DialogControl) {
       description="You are signed out everywhere else."
       target="me"
       submitLabel="Change password"
+      pendingLabel="Changing password…"
       valid={present !== "" && next.length >= passwordMin && isCode(code)}
       run={() => post("/v1/operator/password", { password: present, new_password: next, code })}
     >
@@ -73,6 +78,7 @@ function CodesDialog(control: DialogControl) {
       description="Your present codes stop working."
       target="me"
       submitLabel="Make new codes"
+      pendingLabel="Making new codes…"
       valid={isCode(code)}
       run={() => post("/v1/operator/mfa/recovery-codes", { code })}
       secrets={codesOf}
@@ -95,6 +101,7 @@ function AuthenticatorDialog(control: DialogControl) {
         description="The present one keeps working until the new one is set up."
         target="me"
         submitLabel="Continue"
+        pendingLabel="Continuing…"
         keepOpen
         valid={isCode(code)}
         run={async () => {
@@ -115,6 +122,7 @@ function AuthenticatorDialog(control: DialogControl) {
       description="Scan this with the app, or type the key. You are signed out everywhere else and get new recovery codes."
       target="me"
       submitLabel="Replace"
+      pendingLabel="Replacing…"
       valid={isCode(code)}
       run={() => post("/v1/operator/mfa/replace/confirm", { code })}
       secrets={codesOf}
@@ -157,7 +165,7 @@ export function MySignIn() {
             Change
           </Button>
         </SettingRow>
-        <SettingRow label="Authenticator" description="Asked for at every sign-in.">
+        <SettingRow label="Authenticator" description="Asked for after your password.">
           <Button variant="outline" size="lg" onClick={() => setOpen("authenticator")}>
             Replace
           </Button>
@@ -173,5 +181,36 @@ export function MySignIn() {
       {open === "authenticator" && <AuthenticatorDialog {...control} />}
       {open === "codes" && <CodesDialog {...control} />}
     </Panel>
+  )
+}
+
+const passkeysPath = "/v1/operator/passkeys"
+const passkeyPath = (id: string) => `${passkeysPath}/${encodeURIComponent(id)}`
+const passkeyServer: PasskeyServer = {
+  start: (proof) => post(`${passkeysPath}/start`, proof),
+  add: (credential) => post(passkeysPath, { credential }),
+  rename: (id, name) => send("PATCH", passkeyPath(id), { name }),
+  remove: (id) => send("DELETE", passkeyPath(id)),
+}
+
+/** The operator's passkeys, each in place of the password and the authenticator. */
+export function MyPasskeys() {
+  const queryKey = ["my-passkeys"]
+  const list = useApiQuery<Data<"/v1/operator/passkeys">>(queryKey, passkeysPath)
+  const own = Boolean(publicConfig().selfHosted)
+  // A self-hosted server's admins may have switched them off, with the passwords.
+  const options = useQuery({
+    queryKey: ["sign-in-options"],
+    queryFn: () => api<Data<"/v1/auth/options">>("/v1/auth/options"),
+    enabled: own,
+  })
+  return (
+    <SignInPasskeys
+      query={list}
+      queryKey={queryKey}
+      server={passkeyServer}
+      proof={list.data && { password: list.data.needs_password, code: true }}
+      on={options.data?.passkeys}
+    />
   )
 }

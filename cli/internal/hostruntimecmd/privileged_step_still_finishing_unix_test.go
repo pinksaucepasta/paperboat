@@ -9,13 +9,8 @@ import (
 	"testing"
 )
 
-// Main 15fc66e584 TestAPrivilegedStepPastItsBoundSaysStillFinishing (install_slow_step_unix_test.go:51). Past the
-// outer bound pb kills sudo and stops waiting; the root step it started is still finishing, so the message says so
-// instead of "failed" (install_unix.go:144). Cmd.Wait reports the kill (signal: killed) in preference to the
-// exec.ErrWaitDelay of the pipe the step's child still held, so a guard on ErrWaitDelay alone never fired.
-// Mutation: the guard back to `errors.Is(err, exec.ErrWaitDelay) && stepCtx.Err() != nil` makes the message
-// "installing the Paperboat service failed; ..." and this test fails; built with runtimeFailure, StillFinishing is
-// false and pb prefixed "Paperboat could not finish" (cmd/pb/command_failure_message.go:205).
+// Past the outer bound pb kills sudo and stops waiting while the root step still finishes, so the
+// message says so instead of "failed". Cmd.Wait reports the kill rather than exec.ErrWaitDelay.
 func TestAPrivilegedStepPastItsBoundSaysStillFinishing(t *testing.T) {
 	_, err := stepPastItsBound(t)
 	message := runtimeFailureMessage(err)

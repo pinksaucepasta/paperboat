@@ -8,21 +8,11 @@ import (
 	"github.com/pinksaucepasta/paperboat/server/internal/db"
 )
 
-// revokePeerCredentialsFirst runs the part of removing team machines that bumps other machines' peer identities (their
-// CLI sessions and peer authority, db.RevokeMachinesPeerCredentialsTx) in a short READ COMMITTED transaction before the
-// serializable action: there those bumps lost every retry to the bumped machines' configuration requests (40001), here
-// they wait for the writers' row locks. machine "" means every live machine the team owns (team delete). Invariants:
-//   - only an action that would be allowed revokes anything: the checks mutate makes (team not suspended, actor a current
-//     member at the expected generation, SSO) and the action's own rule (allowed, the same function the action calls),
-//     read on committed state under the team's row lock; otherwise nothing happens here and the action reports the
-//     error. The serializable action re-checks all of them and stays the authority;
-//   - ordering with the team's other writes: the membership session lock and the team lock, as mutate takes them;
-//   - every active CLI session and unrevoked certificate of the machines ends: the UPDATEs re-check their rows under the
-//     machine row locks; one created after this step is revoked by the action's own cleanup (the same queries);
-//   - the identity bumps are increments on locked rows, with no read-then-write.
-//
-// If the action then fails (a concurrent change moved the generation), the credentials stay revoked: the safe side,
-// and the retry completes the action.
+// revokePeerCredentialsFirst bumps the peer identities that removing team machines touches (CLI sessions and peer
+// authority) in a short READ COMMITTED transaction before the serializable action, where those bumps would lose every
+// retry to configuration requests (40001). machine "" means every live machine of the team. It revokes only if the
+// action would be allowed (same checks, under the team row lock, in mutate's lock order); the action re-checks and stays
+// the authority. If the action then fails, the credentials stay revoked: the safe side, and a retry completes it.
 func (s *Service) revokePeerCredentialsFirst(ctx context.Context, account, team string, expected uint64, machine string, allowed func(context.Context, *db.Tx, Team, Member) error) error {
 	if !validID(team) {
 		return nil

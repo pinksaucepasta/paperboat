@@ -23,7 +23,7 @@ func mustController(t *testing.T, w *windowSizes, wantID string, want pty.Dimens
 	}
 }
 
-// F3-17: the PTY follows the controller window that was last active; attaching and reconnecting never take control.
+// The PTY follows the controller window last active; attaching and reconnecting never take control.
 func TestWindowSizesFollowTheLatestActiveController(t *testing.T) {
 	w := newWindowSizes()
 	if _, _, ok := w.controller(); ok {
@@ -115,7 +115,7 @@ func TestEqualActivityNeverFlaps(t *testing.T) {
 	}
 }
 
-// A window that has not reported its size still controls (it paces output, N6), but the PTY keeps its size.
+// A window that has not reported its size still controls (it paces output), but the PTY keeps its size.
 func TestAnUnreportedSizeIsNeverAControllerSize(t *testing.T) {
 	w := newWindowSizes()
 	w.attach("a", dims(0, 0), sizeNow)
@@ -162,8 +162,8 @@ func TestWindowSizesAreRaceFree(t *testing.T) {
 	wg.Wait()
 }
 
-// A participant's window size stays off its public JSON (the server decodes snapshot participants strictly; a
-// "dimensions" field there refused every second browser window, F3-14) but crosses the owner boundary.
+// A participant's window size stays off its public JSON (the server decodes snapshot participants
+// strictly) but crosses the owner boundary.
 func TestParticipantDimensionsStayPrivate(t *testing.T) {
 	participant := Participant{AttachmentID: "a", Role: "owner", Browser: true, Dimensions: dims(120, 40)}
 	public, err := json.Marshal(participant)

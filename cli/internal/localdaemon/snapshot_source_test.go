@@ -35,9 +35,9 @@ func TestSnapshotWrapperExposesTheInventoryRefresh(t *testing.T) {
 	}
 }
 
-// F21-06: the native runtime's paths and relay failover reach the daemon snapshot that pb status, pb doctor
-// and the bug report read: a machine nobody reported gets its live path and relay region, and a relay
-// failover or an unusable relay is a health item with its reason and probe failures.
+// The native runtime's paths and relay failover reach the daemon snapshot that pb status, pb doctor and the bug report
+// read: a machine nobody reported gets its live path and relay region, and a relay failover or an unusable relay is a
+// health item with its reason and probe failures.
 func TestNativeTransportReachesTheSnapshot(t *testing.T) {
 	now := time.Date(2026, 10, 26, 10, 0, 0, 0, time.UTC)
 	machines := []api.UserMachine{
@@ -87,7 +87,7 @@ func TestNativeTransportReachesTheSnapshot(t *testing.T) {
 		t.Fatalf("unusable relay health = %+v", snapshot.Health)
 	}
 	// The network itself is down (no interface up): after 5 s that one item shows and the relay warning that follows
-	// from it does not; when the network returns, it clears (Tailscale's NetworkStatusWarnable).
+	// from it does not; when the network returns, it clears.
 	up, clock := false, now
 	source.network = &networkStatus{up: func() bool { return up }, now: func() time.Time { return clock }}
 	if snapshot, _ = source.Snapshot(context.Background()); len(snapshot.Health) != 1 || snapshot.Health[0].Code != RelayFailoverCode {
@@ -175,8 +175,8 @@ func TestFailingStepsReachTheSnapshotUntilTheyRecover(t *testing.T) {
 	}
 }
 
-// a test Mac 2026-11-05: pb status said Path none for a machine every connection to which failed, and pb doctor said
-// healthy. A machine whose last dial failed is a no_path error health item; an idle machine is not.
+// A machine whose last dial failed is a no_path error health item, so pb status and pb doctor do not report healthy; an
+// idle machine is not.
 func TestFailedDialMakesANoPathHealthItem(t *testing.T) {
 	now := time.Date(2026, 11, 5, 9, 20, 0, 0, time.UTC)
 	machines := []api.UserMachine{
@@ -233,8 +233,8 @@ func TestFailedDialMakesANoPathHealthItem(t *testing.T) {
 	}
 }
 
-// G-32: the home relay is this machine's own nearest relay, not the relay its current peer pair uses. An EU machine
-// talking to a US peer through the US relay still shows home relay eu, and the peer's path shows the US relay.
+// The home relay is this machine's own nearest relay, not the relay its current peer pair uses. An EU machine talking
+// to a US peer through the US relay still shows home relay eu, and the peer's path shows the US relay.
 func TestHomeRelayIsTheMachinesOwnNotThePairRelay(t *testing.T) {
 	snapshot := localapi.Snapshot{Machines: []localapi.MachineStatus{{ID: "machine_us", Alias: "us", SelectedPath: "none"}}}
 	applyNativeTransport(&snapshot, tunnel.NativeTransport{

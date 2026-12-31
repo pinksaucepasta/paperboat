@@ -8,9 +8,8 @@ import (
 	"testing"
 )
 
-// Restored from main 15fc66e584 (purge_shared_native_windows_test.go) onto the one-service Uninstall, which removes
-// ProgramData\Paperboat and Program Files\Paperboat with removeOwnedTree: what it may remove is decided by the root's
-// owner, and nothing outside the tree is reached through a link in it.
+// Uninstall removes the two Paperboat folders with removeOwnedTree: what it may remove is decided by
+// the root's owner, and nothing outside the tree is reached through a link in it.
 
 // A tree another account owns is not Paperboat's to remove: it is refused and left as it is.
 func TestRemoveOwnedTreeRefusesARootAnotherAccountOwns(t *testing.T) {

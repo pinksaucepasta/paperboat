@@ -136,7 +136,7 @@ func (a *NativePrivateTCPAccess) openStream(ctx context.Context, operationID str
 	}
 	stopCancel := context.AfterFunc(ctx, func() { _ = connection.Close(); _ = session.Close() })
 	defer stopCancel()
-	// A socket deadline runs on the local clock; the grant's expiry is the server's (F21-02).
+	// A socket deadline runs on the local clock; the grant's expiry is the server's.
 	wait := grant.ExpiresAt.Sub(a.config.Now())
 	if wait > 10*time.Second {
 		wait = 10 * time.Second
@@ -244,6 +244,17 @@ func (a *NativePrivateTCPAccess) DialMachine(ctx context.Context, machineID stri
 	return a.openGrant(ctx, operation, grant)
 }
 
+// BlockedPort asks the server, once, whether an access rule closes a machine's port to this user; nil for every other answer.
+func BlockedPort(ctx context.Context, grants NativePrivateGrantIssuer, machineID string, port int) *lanroute.Refusal {
+	_, err := grants.IssueNativePrivateGrant(ctx, api.NativePrivateGrantRequest{OperationID: nativePrivateOperationID(), ResourceKind: "machine_service", ResourceID: machineID, RouteID: "tcp:" + strconv.Itoa(port), Protocol: "tcp"})
+	return lanroute.PortBlocked(err, port)
+}
+
+// BlockedPort is BlockedPort with this access's own grants.
+func (a *NativePrivateTCPAccess) BlockedPort(ctx context.Context, machineID string, port int) *lanroute.Refusal {
+	return BlockedPort(ctx, a.config.Grants, machineID, port)
+}
+
 // machineGrant obtains access to one port of a machine, in one protocol.
 func (a *NativePrivateTCPAccess) machineGrant(ctx context.Context, machineID string, port int, protocol string) (string, api.NativePrivateGrant, error) {
 	var none api.NativePrivateGrant
@@ -272,6 +283,9 @@ func (a *NativePrivateTCPAccess) machineGrant(ctx context.Context, machineID str
 		if due := lanroute.SignInDue(failure); due != nil {
 			return "", none, due
 		}
+		if blocked := lanroute.PortBlocked(failure, port); blocked != nil {
+			return "", none, blocked
+		}
 		return "", none, failure
 	}
 	raw, err := grant.Binding()
@@ -286,7 +300,7 @@ func (a *NativePrivateTCPAccess) machineGrant(ctx context.Context, machineID str
 }
 
 // DialLAN obtains a fresh grant for one LAN target (a published service's host:port, or an exit node's destination) and
-// opens a stream through its machine, which checks and dials it (CONTRACT §4). It is the route table's lanroute.Dialer.
+// opens a stream through its machine, which checks and dials it. It is the route table's lanroute.Dialer.
 func (a *NativePrivateTCPAccess) DialLAN(ctx context.Context, target lanroute.Target) (net.Conn, error) {
 	operation, grant, err := a.lanGrant(ctx, target, "tcp")
 	if err != nil {
@@ -307,7 +321,7 @@ func (a *NativePrivateTCPAccess) lanGrant(ctx context.Context, target lanroute.T
 		return "", none, ErrPrivateTCPClientInvalid
 	}
 	operation := nativePrivateOperationID()
-	request := api.NativePrivateGrantRequest{OperationID: operation, ResourceKind: target.Kind, ResourceID: target.MachineID, RouteID: protocol + ":" + port, Protocol: protocol, ServiceID: target.ServiceID, TargetAddress: target.Address}
+	request := api.NativePrivateGrantRequest{OperationID: operation, ResourceKind: target.Kind, ResourceID: target.MachineID, RouteID: protocol + ":" + port, Protocol: protocol, ServiceID: target.ServiceID, TargetAddress: target.Address, Workspace: target.Workspace}
 	grant, err := a.issue(ctx, request)
 	if err != nil {
 		return "", none, lanDialError(nativePrivateTCPFailed(ctx, "grant_issue", err))
@@ -337,6 +351,12 @@ func lanDialError(err error) error {
 		return errors.Join(err, lanroute.ErrBlocked)
 	case errors.As(err, &refused) && refused.Status == http.StatusForbidden:
 		return errors.Join(err, lanroute.ErrNoAccess)
+	case errors.As(err, &target) && target == nativeprivate.TargetMoved:
+		return errors.Join(err, lanroute.ErrMoved)
+	case errors.As(err, &target) && target == nativeprivate.TargetElsewhere:
+		return errors.Join(err, lanroute.ErrElsewhere)
+	case errors.As(err, &target) && target == nativeprivate.TargetTwoNetworks:
+		return errors.Join(err, lanroute.ErrTwoNetworks)
 	case errors.As(err, &target) && target == nativeprivate.TargetRefused:
 		return errors.Join(err, lanroute.ErrPortClosed)
 	case errors.As(err, &target):

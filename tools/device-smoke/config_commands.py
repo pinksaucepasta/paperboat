@@ -111,7 +111,7 @@ class Suite:
         return [item for item in self.call('conflict', 'list', self.machine)['conflicts']
                 if item['environment_id'] == self.machine]
 
-    def credentials(self, repository, path):
+    def credentials(self, name, repository, path):
         profile = json.dumps({'transport': 'local', 'auth': 'anonymous'})
         source = path.parent.parent.parent / ('config-commands-' + uuid.uuid4().hex + '.json')
         if winhost.device():
@@ -122,20 +122,20 @@ class Suite:
                 output.write(profile)
         try:
             for filename, stdin in [(str(source), ''), ('-', profile)]:
-                saved = self.call('repository', 'credentials', 'set', repository, '--file', filename, stdin=stdin)
+                saved = self.call('repository', 'credentials', 'set', name, '--file', filename, stdin=stdin)
                 require(saved['repository_id'] == repository and saved['state'] == 'saved', 'wrong saved credential receipt')
                 require(owner_only(path), 'credential profile is not owner-only')
                 require(json.loads(path.read_text()) == json.loads(profile), 'saved profile differs from input')
         finally:
             source.unlink()
         self.rows['C180']['main'] = True
-        removed = self.call('repository', 'credentials', 'remove', repository)
+        removed = self.call('repository', 'credentials', 'remove', name)
         require(removed['repository_id'] == repository and removed['state'] == 'removed' and not path.exists(),
                 'credential removal did not remove the selected profile')
         self.rows['C179']['main'] = True
 
-    def approval(self, repository, bare, managed):
-        sync.write_machine_file(repository, managed, automatic='false')
+    def approval(self, name, bare, managed):
+        sync.write_machine_file(name, managed, automatic='false')
         confirmed_command(self.pb, 'config', 'sync', 'apply')
         def reviewed():
             state = self.state()
@@ -149,8 +149,8 @@ class Suite:
         sync.wait('approved status healthy', lambda: self.state()['state'] == 'healthy')
         self.rows['C169']['main'] = True
 
-    def populated_conflicts(self, repository, bare, managed):
-        sync.write_machine_file(repository, managed)
+    def populated_conflicts(self, name, bare, managed):
+        sync.write_machine_file(name, managed)
         confirmed_command(self.pb, 'config', 'sync', 'apply')
         require(sync.systemctl('stop', sync.UNIT).returncode == 0, 'could not stop fixture config worker')
         try:
@@ -196,10 +196,10 @@ class Suite:
             self.rows['C181']['main'] = True
             profile = (runtime_root() / 'config-sync/repository-credentials'
                        / ('repository-' + hashlib.sha256(repository.encode()).hexdigest() + '.json'))
-            self.credentials(repository, profile)
+            self.credentials(name, repository, profile)
             applied = True
-            self.approval(repository, bare, machine_root / 'managed.txt')
-            self.populated_conflicts(repository, bare, machine_root / 'managed.txt')
+            self.approval(name, bare, machine_root / 'managed.txt')
+            self.populated_conflicts(name, bare, machine_root / 'managed.txt')
         finally:
             failure_command = self.last if sys.exc_info()[0] else None
             clean = True
@@ -221,7 +221,7 @@ class Suite:
                     self.cleanup_errors.append('unassign: ' + str(error))
             if repository and clean:
                 try:
-                    self.call('repository', 'credentials', 'remove', repository)
+                    self.call('repository', 'credentials', 'remove', name)
                     require(sync.api_token_request('/v1/config-repositories/' + repository, 'DELETE') == 204,
                             'repository cleanup did not confirm deletion')
                 except Exception as error:

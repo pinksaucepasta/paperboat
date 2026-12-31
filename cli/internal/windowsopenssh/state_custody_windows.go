@@ -24,9 +24,8 @@ func stateDirectoryDACL(ownerSID string) string {
 }
 
 // prepareStateDirectories creates ssh\, hostkeys\, logs\ and authorized_keys\ and gives each, by a handle that never
-// follows a reparse point, an owner of SYSTEM or Administrators and stateDirectoryDACL. They used to be bare
-// MkdirAll folders whose access list was whatever the creating token's default was: an elevated installer left the
-// owner unable to traverse ssh\, a SYSTEM repair left administrators unable to write it.
+// follows a reparse point, an owner of SYSTEM or Administrators and stateDirectoryDACL. The creating token's default
+// access list could lock out either the owner or the administrators.
 func prepareStateDirectories(stateRoot, ownerSID string) error {
 	if !validOwnerSID(ownerSID) {
 		return ErrInvalidConfig

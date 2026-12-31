@@ -15,7 +15,7 @@ Free plan a public tunnel is open only to you and the people you add, who sign i
 one, --allow adds people by email, and pb tunnel access changes it later. --ttl sets how long the
 link stays up, at most 24h. --domain serves it at a
 verified custom domain too, and waits up to 15 minutes for its certificate. --host-header sends a
-different Host to the app, for servers that allow-list one (a bare name without a port).
+different Host to the app, for servers that allow-list one (a bare name without a port). Plan limits apply only on a server with plans.
 
 To keep it without the terminal, --background hands it to this computer's background service and returns once it is ready; it
 runs until pb tunnel delete (or --ttl) or until the computer restarts. For an address that stays, use pb tunnel create, or
@@ -23,7 +23,7 @@ pb tunnel make-permanent to keep the link you already have.
 
 The commands below work on every tunnel, whichever way it was made.
 
-JSON output is supported with --json.
+Global options (--config, --json, --no-customization, --server, --workspace) apply to this command too; see pb(1).
 
 ```
 pb tunnel [port|url|path] [flags]
@@ -53,15 +53,6 @@ pb tunnel [port|url|path] [flags]
       --background           hand it to this computer's background service and return once ready (runs until stopped, --ttl, or the computer restarts; pb tunnel create makes one that stays)
       --json                 print the tunnel as JSON
   -h, --help                 help for tunnel
-```
-
-### Options inherited from parent commands
-
-```
-      --config string      path to the CLI config file
-      --no-customization   ignore local shortcuts, command defaults, and TUI preferences
-      --server string      paperboat-server base URL override
-      --workspace string   resource workspace selector: personal or a team slug
 ```
 
 ### SEE ALSO

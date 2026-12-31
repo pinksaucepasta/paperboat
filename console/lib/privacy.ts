@@ -2,10 +2,7 @@
 
 import { useSyncExternalStore } from "react"
 
-/**
- * Per-browser privacy preferences, until the control plane stores them for every client; only this
- * module needs to change then. Each is a flag in localStorage, false when storage is unavailable.
- */
+/** A privacy preference of this browser alone: a flag in localStorage, false when storage is unavailable. */
 function browserFlag(key: string) {
   const listeners = new Set<() => void>()
   const read = () => {
@@ -38,11 +35,6 @@ function browserFlag(key: string) {
     },
   }
 }
-
-/** "Hide my email" for screen sharing and streaming. */
-const hideEmail = browserFlag("pb-hide-email")
-export const useHideEmail = hideEmail.use
-export const setHideEmail = hideEmail.set
 
 /** "Share usage statistics" switched off (lib/analytics.ts sends nothing then). */
 const analyticsOff = browserFlag("pb-analytics-off")

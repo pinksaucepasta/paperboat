@@ -18,6 +18,7 @@ import (
 	"github.com/pinksaucepasta/paperboat/server/internal/config"
 	"github.com/pinksaucepasta/paperboat/server/internal/controlplane"
 	"github.com/pinksaucepasta/paperboat/server/internal/supportreport"
+	"github.com/pinksaucepasta/paperboat/shared/reporting"
 )
 
 func TestSupportSignalsConnectedHTTPOutcomesAndParent(t *testing.T) {
@@ -163,7 +164,7 @@ func TestSupportSignalsConnectedHTTPOutcomesAndParent(t *testing.T) {
 	if unavailable == nil || unavailable.Cause != "network_timeout" || unavailable.Severity != "error" || unavailable.HTTPStatus != 503 || unavailable.CorrelationID != ref {
 		t.Fatalf("503 diagnostic cause/reference was not stored: %+v", records)
 	}
-	if unavailable.SourceFile == "" || strings.ContainsAny(unavailable.SourceFile, "/\\") || unavailable.SourceFunction == "" || strings.Contains(unavailable.SourceFunction, "/") || unavailable.SourceLine < 1 {
+	if !reporting.ValidSourceFile(unavailable.SourceFile) || unavailable.SourceFunction == "" || strings.Contains(unavailable.SourceFunction, "/") || unavailable.SourceLine < 1 {
 		t.Fatalf("support record has no safe source identity: %+v", unavailable)
 	}
 	mu.Lock()

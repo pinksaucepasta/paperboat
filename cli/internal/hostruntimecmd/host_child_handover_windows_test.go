@@ -23,7 +23,7 @@ import (
 	hostruntime "github.com/pinksaucepasta/paperboat/cli/internal/hostruntime/runtime"
 )
 
-// L15: a Windows hostd generation records its random handover pipe and token for the next host child, which reads
+// A Windows hostd generation records its random handover pipe and token for the next host child, which reads
 // them back; a damaged record is refused (the next generation then starts fresh).
 func TestWindowsHandoverRecord(t *testing.T) {
 	dir := t.TempDir()
@@ -109,12 +109,9 @@ func testWindowsPipe(t *testing.T) string {
 
 const windowsGenerationHelperEnv = "PAPERBOAT_TEST_HOSTD_OLD_GENERATION"
 
-// L15 on Windows: a host child restarted for an update or reinstall takes over from the generation still serving,
-// which runs in its own process (its own job, as after paperboatd restarts). As tmux, EternalTerminal and mosh keep
-// the old server for its sessions, the old generation keeps every connection it accepted until it finishes and then
-// exits; new connections reach the new generation. Unlike Unix (TestHostdUpdateKeepsConnectionsAndAcceptsThroughout)
-// the loopback port itself cannot be shared between two accepting processes on Windows, so it moves: connections dialed
-// in the milliseconds between are refused and retried by their clients, as across Tailscale's Windows service restart.
+// A host child restarted for an update takes over from the generation still serving, which keeps every
+// connection it accepted until it finishes; new connections reach the new one. The loopback port cannot
+// be shared on Windows, so it moves, and connections dialed in between are retried by clients.
 func TestWindowsHostdUpdateKeepsConnectionsAndServesNewOnes(t *testing.T) {
 	t.Setenv(hostruntime.ListenAddressEnv, "") // hostd sets it
 	root := windowsGenerationRoot(t)

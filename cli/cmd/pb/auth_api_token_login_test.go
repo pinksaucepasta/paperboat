@@ -46,8 +46,7 @@ func TestAPITokenLoginStartsATokenSession(t *testing.T) {
 	}))
 	defer srv.Close()
 	path, store := browserLoginFixture(t, srv.URL)
-	// A headless Mac or container has no usable credential store: the session goes to owner-only files
-	// (a test Mac over SSH refused the Keychain write, exit 36).
+	// A headless Mac or container has no usable credential store: the session goes to owner-only files.
 	headless, _ := config.Load(path)
 	headless.Auth.AllowFileFallback = false
 	if err := headless.Save(); err != nil {
@@ -63,7 +62,7 @@ func TestAPITokenLoginStartsATokenSession(t *testing.T) {
 		t.Fatalf("login: %v %s", err, out)
 	}
 	// On Windows the service pins the token's account for managed SSH with the session it issued (bind-owner).
-	if len(*pinned) != 1 || (*pinned)[0] != (adminapi.BindOwnerArgs{AccountID: "usr_token", Email: "agent@example.test", AccessToken: "tok-access", Issuer: srv.URL}) {
+	if len(*pinned) != 1 || (*pinned)[0] != (adminapi.BindOwnerArgs{AccountID: "usr_token", Email: "agent@example.test", AccessToken: "tok-access", Issuer: srv.URL, MachineID: "machine_abc"}) {
 		t.Fatalf("pinned %+v", *pinned)
 	}
 	if saved, _ := config.Load(path); !saved.Auth.AllowFileFallback {

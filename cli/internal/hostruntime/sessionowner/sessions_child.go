@@ -16,7 +16,7 @@ import (
 	"github.com/pinksaucepasta/paperboat/cli/internal/hostruntime/statedir"
 )
 
-// One-service design (contract C13): the login user's terminals are held by session owners, one per build version,
+// One-service design: the login user's terminals are held by session owners, one per build version,
 // each a `pb daemon __sessions` process with no service unit. An owner survives restarts of paperboatd and of the
 // host child and updates; the host child reattaches to every owner in the catalog for its terminals and starts new
 // terminals in the owner of its own version. An owner of an older version exits with its last terminal.
@@ -116,8 +116,7 @@ func PublishSessions(d Descriptor) error {
 	if err := os.MkdirAll(SessionsRunDir(), 0o700); err != nil {
 		return err
 	}
-	// Catalog.ReadAll fails past MaxCatalogEntries, which would cut every owner connection: refuse before that
-	// (the old Catalog.Publish did).
+	// Catalog.ReadAll fails past MaxCatalogEntries, which would cut every owner connection: refuse before that.
 	if others, err := OtherSessions(d.Generation); err != nil || len(others) >= MaxCatalogEntries-1 {
 		return errors.Join(ErrInvalid, err)
 	}

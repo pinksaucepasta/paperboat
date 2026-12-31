@@ -39,7 +39,7 @@ func installRuntimeImages(ctx context.Context, dir string, c selfhost.Config, im
 		before, err = containers.InstallationEpochs(snapshot, dir)
 		cancel()
 		if err != nil {
-			return fmt.Errorf("%w: %w", commandError("read existing runtime readiness failed; installation unchanged"), err)
+			return fmt.Errorf("%w: %w", commandError("could not check the running node; nothing was changed. Run pbh status"), err)
 		}
 	}
 	if claimed {
@@ -72,10 +72,10 @@ func installRuntimeImages(ctx context.Context, dir string, c selfhost.Config, im
 	if oldErr != nil {
 		// A fresh install has no previous images to restore. Install discards the
 		// partial installation once this error is returned.
-		primary := fmt.Errorf("%w: %w", commandError("runtime install failed; nothing was kept; check pbh status, fix the cause and rerun pbh install"), err)
+		primary := fmt.Errorf("%w: %w", commandError("the install failed and nothing was kept; check pbh status, fix the cause and run the install command again"), err)
 		return errors.Join(primary, stopInstallation(recovery))
 	}
-	primary := fmt.Errorf("%w: %w", commandError("runtime upgrade failed; restoring previous images"), err)
+	primary := fmt.Errorf("%w: %w", commandError("the upgrade failed; restoring the previous version"), err)
 	if claimed {
 		if _, err := containers.PrepareHandoff(recovery, dir, old); err != nil {
 			return errors.Join(primary, err)
@@ -93,7 +93,7 @@ func installRuntimeImages(ctx context.Context, dir string, c selfhost.Config, im
 		}
 	}
 	if recoveryErr := restartInstallation(recovery, dir, c, claimed, before); recoveryErr != nil {
-		return errors.Join(primary, fmt.Errorf("%w: %w", commandError("previous images restored but service recovery failed; restart the service"), recoveryErr))
+		return errors.Join(primary, fmt.Errorf("%w: %w", commandError("the previous version is restored but did not start; run pbh restart"), recoveryErr))
 	}
 	return primary
 }
@@ -170,7 +170,7 @@ func ensureRuntimeImages(ctx context.Context, images containers.Images, capabili
 		err = containers.EnsureImage(pull, image, nil)
 		cancel()
 		if err != nil {
-			return fmt.Errorf("%w: %w", commandError("runtime image is not available; check network access to the image registry and rerun, nothing was changed"), err)
+			return fmt.Errorf("%w: %w", commandError("could not download the container image; check network access to the registry and run the command again, nothing was changed"), err)
 		}
 	}
 	return nil

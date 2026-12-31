@@ -150,10 +150,9 @@ func (s *Server) handler() http.Handler {
 		}
 		pathParts := strings.Split(strings.Trim(r.URL.Path, "/"), "/")
 		if len(pathParts) == 2 && isLongPoll(pathParts[0], pathParts[1]) {
-			// An attachment's output wait holds its request for up to 25 s. In the request limit, 90 terminals and
-			// ~35 viewers of a shared one filled all 256 slots, and every further create or attach was refused with
-			// the terminal ceiling message (F21-164). Waits are bounded by the attachments themselves (MaxAttachments
-			// per session, the host connection limiter; exec readers by MaxConcurrentOps).
+			// An attachment's output wait holds its request for up to 25 s. Counted in the request limit, many
+			// terminals and viewers would fill it and every further create or attach would be refused. Waits are
+			// bounded by the attachments themselves (MaxAttachments, the connection limiter, MaxConcurrentOps).
 			s.requests.Add(1)
 			defer s.requests.Add(-1)
 		} else {
@@ -429,12 +428,9 @@ type Client struct {
 	http      *http.Client
 }
 
-// NewClient dials the bridge at endpoint; ownerSID is the Windows account whose process serves it ("" for hostd,
-// a SYSTEM service, and on Unix).
-// The session owner closes a connection idle for ownerIdleTimeout. A worker that kept its idle connections as long
-// reused one at the instant the owner closed it, got a connection reset on its health call and exited, and hostd
-// with it (canary-a 17:53 and 19:33 2026-11-11: 6 s of 404 on both edges). The worker drops idle connections well
-// before the owner does, the rule for every HTTP keep-alive client (client idle timeout below the server's).
+// NewClient dials the bridge at endpoint; ownerSID is the Windows account whose process serves it (""
+// for hostd and on Unix). The session owner closes a connection idle for ownerIdleTimeout, so the
+// worker drops idle connections well before: otherwise it can reuse one as it closes and get a reset.
 const (
 	ownerIdleTimeout  = 30 * time.Second
 	workerIdleTimeout = ownerIdleTimeout / 2

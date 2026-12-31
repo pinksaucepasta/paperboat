@@ -11,7 +11,7 @@ import { atSignIn, settled } from "./pages.mjs"
 
 export const NAV_HREFS = [
   "/", "/terminals", "/tunnels", "/files", "/recipes", "/environment", "/config", "/network",
-  "/usage", "/logs", "/team", "/access", "/settings/agents", "/billing",
+  "/usage", "/logs", "/team", "/access", "/billing",
 ]
 
 const ERROR_BOUNDARY = /Something went wrong/

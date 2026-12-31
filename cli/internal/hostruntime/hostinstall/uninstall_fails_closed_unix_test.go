@@ -12,12 +12,8 @@ import (
 	"github.com/pinksaucepasta/paperboat/cli/internal/hostruntime/statedir"
 )
 
-// Restored from main 15fc66e584 (install_unix_test.go:219
-// TestFinalizeUninstallFailsClosedBeforeRemovingState). Main's finalizeUninstall halted before removing any
-// state when native service removal failed, naming the stage ("uninstall_services"). The one-service uninstall
-// (paperboatd_uninstall_unix.go) replaced error propagation with the answering check: a stop failure the
-// service manager reports is only safe because the socket check then refuses, removes nothing and names the
-// still-answering socket (lines 95-105, ErrStillAnswering). Guard: paperboatd_uninstall_unix.go:96-105.
+// A stop failure the service manager reports is only safe because the socket check then refuses,
+// removes nothing and names the still-answering socket.
 func TestFinalizeUninstallFailsClosedBeforeRemovingState(t *testing.T) {
 	h, commands := testHost(t, "linux")
 	installed(t, h)

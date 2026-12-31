@@ -34,7 +34,7 @@ class PoolRevokeTest(unittest.TestCase):
         (binary / 'ssh').chmod(0o755)
         targets = root / 'targets.json'
         targets.write_text(json.dumps({'database_host': 'db', 'pool_jump': 'jump', 'cleanup_accounts': ['user_x'],
-                                       'cleanup_protected': '(pbvm|^canary-)'}))
+                                       'cleanup_protected': '(own|^canary-)'}))
         self.sql = root / 'sql'
         self.env = dict(os.environ, HOME=str(self.home), PATH=f'{binary}:{os.environ["PATH"]}', CIRCLEPOOL_OWNER='/work/a',
                         CIRCLEPOOL_CONFIG_DIR=str(root), STUB_LOG=str(root / 'log'), STUB_SQL=str(self.sql),
@@ -52,7 +52,7 @@ class PoolRevokeTest(unittest.TestCase):
         self.assertIn(f'circlepool: revoked 1 machine(s): {ID1}', done.stderr)
         sql = self.sql.read_text()
         self.assertIn("m.alias ~ '^circlepool-(.+-)?(3)$'", sql)
-        self.assertIn("m.alias !~* '(pbvm|^canary-)'", sql)
+        self.assertIn("m.alias !~* '(own|^canary-)'", sql)
         self.assertIn('circlepool-|', sql)  # a throwaway name too, or nothing would be selected
         self.assertIn('UPDATE paperboat.user_machines', sql)
 

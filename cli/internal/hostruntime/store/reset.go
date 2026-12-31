@@ -56,14 +56,10 @@ func RemoveSetAside(root string) error {
 	return failed
 }
 
-// OpenResetting opens the runtime state store. When the existing database fails schema validation or is corrupt
-// it is moved aside as state.db.reset-<UTC time> (replacing an earlier copy, so one is kept), together with its
-// WAL and shared-memory files, and a fresh store is opened. The store holds only rebuildable runtime state
-// (sessions, their output, operation results, file transfers); machine identity and credentials live elsewhere
-// (identitystore, the credential store) and are never touched. 2026.12.01.1: a Mac with a 2026.11.19 store
-// ("Remove table input_decisions") made the new hostd exit at start, so install rolled back and every retry failed.
-//
-// reset is the set-aside path ("" when nothing was reset).
+// OpenResetting opens the runtime state store. A database that fails schema validation or is corrupt
+// is moved aside as state.db.reset-<UTC time> (one is kept), with its WAL and shared-memory files, and
+// a fresh store is opened. It holds only rebuildable runtime state; machine identity and credentials
+// live elsewhere. reset is the set-aside path ("" when nothing was reset).
 func OpenResetting(ctx context.Context, config Config, now func() time.Time) (store *Store, reset string, err error) {
 	store, err = openOnce(ctx, config)
 	if err == nil || !errors.Is(err, ErrCorrupt) || !filepath.IsAbs(config.Root) {
@@ -76,7 +72,7 @@ func OpenResetting(ctx context.Context, config Config, now func() time.Time) (st
 	}
 	path := filepath.Join(config.Root, "state.db")
 	if info, statErr := os.Lstat(path); statErr != nil || !info.Mode().IsRegular() {
-		return nil, "", err // not a plain database file: refuse as before
+		return nil, "", err // not a plain database file: refuse
 	}
 	if now == nil {
 		now = time.Now

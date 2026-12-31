@@ -7,7 +7,7 @@ State lives in CANARY_STATE (default ~/.local/state/paperboat-canary):
   account-history.jsonl  independently bounded account runs; they never replace access deploy evidence
   browser-history.jsonl  independently bounded browser runs (browser_canary.py, run on another host)
   status.json    the last run, consecutive failures per step, red/green, and the steps already alerted
-  alerts.log     every alert and recovery line, also sent to the coordinator thread (CANARY_ALERT_THREAD)
+  alerts.log     every alert and recovery line, also sent to the operator thread (CANARY_ALERT_THREAD)
   failures.jsonl every failed step with its evidence (status, headers, body, support reference, edge, UTC time; no
                  credentials), newest last, at most FAILURES_MAX; kept after history.jsonl has moved on
 A temporary tunnel step (temporary tunnel, edge_<address>, ws_<address>) alerts on its first failure: it judges the first visit of a

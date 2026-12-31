@@ -15,10 +15,10 @@ import (
 	"github.com/pinksaucepasta/paperboat/cli/internal/peertransport/tailnet"
 )
 
-// G-13: the first SSH after the previous native runtime ended rebuilt the runtime while holding nativeMu, and closing
-// the old runtime (or registering the new one) stalled with no regard for the dial's context. The stream open never
-// returned, nothing reached the client, and OpenSSH timed out during the banner exchange. A caller must get its own
-// context's error back on time, and the rebuild must go on for the next attempt.
+// The first SSH after the previous native runtime ended rebuilt the runtime while holding nativeMu, and closing the old
+// runtime (or registering the new one) stalled with no regard for the dial's context. The stream open never returned,
+// nothing reached the client, and OpenSSH timed out during the banner exchange. A caller must get its own context's
+// error back on time, and the rebuild must go on for the next attempt.
 func TestNativeRuntimeRebuildDoesNotHoldCallersPastTheirContext(t *testing.T) {
 	issuer, accountID, endpointID := "https://api.example.test", "account_connected", "cli_connected"
 	identity, _, _ := connectedEndpointAuthority(t, connectedStore(t), issuer, accountID, endpointID, "machine_connected")
@@ -29,7 +29,7 @@ func TestNativeRuntimeRebuildDoesNotHoldCallersPastTheirContext(t *testing.T) {
 	nativeRuntimeBuildTimeout = time.Second // the fixture server never registers; the build ends at its own bound
 	t.Cleanup(func() { nativeRuntimeBuildTimeout = previousBound })
 	oldRunEnded := make(chan struct{})
-	// A real (idle) owner, so the old code's Close gets past it and parks on the run, as in G-13.
+	// A real (idle) owner, so a Close made under the mutex would park on the run.
 	networkAuthority, err := tailnet.NewAuthority(tailnet.AuthorityOptions{Store: connectedStore(t), Issuer: issuer, Self: tailnet.NetworkBinding{AccountID: accountID, EndpointID: endpointID, Role: "cli", EndpointGeneration: identity.LocalCertificate.Claims.Generation, QUICCertificateFingerprint: identity.LocalCertificate.Fingerprint(), QUICPublicKey: base64.RawURLEncoding.EncodeToString(identity.LocalCertificate.Claims.QUICPublicKey)}, Keys: connectedNetworkKeys{public: identity.RootPublic}})
 	if err != nil {
 		t.Fatal(err)
@@ -68,7 +68,7 @@ func TestNativeRuntimeRebuildDoesNotHoldCallersPastTheirContext(t *testing.T) {
 				t.Fatalf("attempt %d returned after %s, want about its 200 ms context", attempt, took)
 			}
 		case <-time.After(3 * time.Second):
-			t.Fatalf("attempt %d is still parked behind the stalled rebuild (G-13)", attempt)
+			t.Fatalf("attempt %d is still parked behind the stalled rebuild", attempt)
 		}
 		cancel()
 	}

@@ -1,10 +1,9 @@
 # Temporary Linux test hosts: each job is a hosted runner kept alive for hours, with Go, gcc and a postgres:17 service
 # container ready, whose sshd the controller reaches through a reverse SSH tunnel to our jump host's loopback
-# (tools/device-smoke/linuxpool.sh starts, lists and stops them; tools/remote-test.sh linuxpool-N runs suites on them).
+# (tools/remote-test.sh linuxpool-N runs suites on them).
 # Same design as winpool.yml and macpool.yml and the same tunnel secrets. Manual dispatch only, so a fork or pull
 # request can never run it with the tunnel key.
 name: linuxpool
-# keep reads the lease length from the "(Nh)" here (tools/device-smoke/pool_keep.sh).
 run-name: linuxpool ${{ inputs.slots }} (${{ inputs.hours }}h)
 
 on:

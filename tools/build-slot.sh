@@ -6,7 +6,7 @@
 # tickets sort first). Tickets of exited callers are pruned, so a killed job never blocks the queue.
 # Broad work (./..., several modules, -race, full packages) belongs on GitHub: tools/ci-test.sh.
 set -eu
-# Already inside a slot (e.g. lanebtest.sh run by a slotted job): run directly, so nesting never deadlocks.
+# Already inside a slot (e.g. a slotted job): run directly, so nesting never deadlocks.
 [ -n "${PB_IN_BUILD_SLOT:-}" ] && exec nice -n 15 "$@"
 n=${PB_BUILD_SLOTS:-4}
 dir=$(python3 "$(dirname "$0")/device-smoke/dev_targets.py" build_queue_dir)

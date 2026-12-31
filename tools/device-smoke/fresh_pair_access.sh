@@ -5,7 +5,7 @@
 # user `pb` is signed in to the test account and only mints enrollment tokens) with BINARY, then runs
 # `pb access machine <target> --port N` from the client container to a marker origin on the target, end to end,
 # with no daemon restart in between. Machines paired before a
-# regression never show a missing local-address lease (the private-access P0 of 2026-10-26); only a fresh pair
+# regression never show a missing local-address lease; only a fresh pair
 # does. Prints one JSON line {"check":"fresh-pair-access","status":"PASS"|"FAIL",...}; the machine is revoked by
 # exact id and the container removed on every exit path. The enrollment token stays in files.
 . "$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)/ct_env.sh"

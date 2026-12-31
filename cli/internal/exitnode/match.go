@@ -1,9 +1,7 @@
-// Package exitnode keeps this computer's exit node choice (per OS user) and decides which hosts the one
-// PAC + local proxy sends through it: web browsing, apps that use the system proxy, and apps set to the SOCKS5 address.
-// While it cannot carry that traffic it is blocked, never sent direct. Other apps are untouched, and no text may claim otherwise.
-//
-// Prior art: tailscale ipn/prefs.go (ExitNodeID: the choice is the machine's stable ID, not an address)
-// and cmd/tailscale/cli/exitnode.go; netbird client/ui/tray_exitnodes.go (one selected exit at a time).
+// Package exitnode keeps this computer's exit node choice (per OS user) and decides which hosts the
+// one PAC + local proxy sends through it: web browsing, apps that use the system proxy, and apps set
+// to the SOCKS5 address. While it cannot carry that traffic it is blocked, never sent direct. Other
+// apps are untouched, and no text may claim otherwise.
 package exitnode
 
 import (
@@ -16,7 +14,7 @@ import (
 )
 
 // localPrefixes never go through an exit node: they are this computer's own network, and the exit's
-// remote dial refuses private targets anyway (CONTRACT.md §4).
+// remote dial refuses private targets anyway.
 var localPrefixes = []netip.Prefix{
 	netip.MustParsePrefix("0.0.0.0/8"),
 	netip.MustParsePrefix("10.0.0.0/8"),

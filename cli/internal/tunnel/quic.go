@@ -171,7 +171,7 @@ func (e *errNotAdmitted) Unwrap() error { return e.cause }
 func (c *pipelinedWelcome) ReadMessage(ctx context.Context) (helperMessageType, []byte, error) {
 	c.once.Do(func() {
 		_, c.err = readNativeWelcome(ctx, c.helperMessageConnection, c.helloID)
-		// The host's refusal reset can arrive bare (P-25): it is a refusal all the same, sent before the host read the
+		// The host's refusal reset can arrive bare: it is a refusal all the same, sent before the host read the
 		// request, so the command never ran.
 		c.err = native.TypedAdmissionRefusal(c.err)
 		var remote *helperRemoteError
@@ -341,8 +341,8 @@ func (c *nativeMessageConnection) Close() error {
 			if graceful, ok := stream.(interface{ WaitWriteClosed(context.Context) error }); ok {
 				_ = graceful.WaitWriteClosed(closeCtx)
 			}
-			// Also stop reading: the host's unread output on a FIN-only stream held the peer's shared QUIC
-			// connection window, and 10 terminals closed mid-burst stalled every other one (F21-164).
+			// Also stop reading: the host's unread output on a FIN-only stream held the peer's shared QUIC connection
+			// window, and 10 terminals closed mid-burst stalled every other one.
 			_ = stream.Close()
 		}
 		c.cancel()

@@ -99,8 +99,7 @@ func TestRaiseGaugeKeepsTheHighWaterMark(t *testing.T) {
 	}
 }
 
-// errorCodeOf returns the typed safe error code carried by err, or "" for other errors
-// (safe.ErrorCodeOf before its removal).
+// errorCodeOf returns the typed safe error code carried by err, or "" for other errors.
 func errorCodeOf(err error) safe.ErrorCode {
 	var typed *safe.Error
 	if errors.As(err, &typed) && typed != nil {

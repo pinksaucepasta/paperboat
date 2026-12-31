@@ -3,11 +3,11 @@ package main
 import (
 	"archive/tar"
 	"bytes"
+	"cmp"
 	"compress/gzip"
 	"context"
 	"encoding/json"
 	"errors"
-	"flag"
 	"fmt"
 	"io"
 	"net/http"
@@ -16,6 +16,7 @@ import (
 	"path/filepath"
 	"runtime"
 	"slices"
+	"strconv"
 	"strings"
 	"time"
 
@@ -25,8 +26,10 @@ import (
 	"github.com/pinksaucepasta/paperboat/shared/installation"
 	"github.com/pinksaucepasta/paperboat/shared/nodemetrics"
 	"github.com/pinksaucepasta/paperboat/shared/releaseindex"
+	"github.com/pinksaucepasta/paperboat/shared/reporting"
 	"github.com/pinksaucepasta/paperboat/shared/supportref"
 	"github.com/pinksaucepasta/paperboat/shared/tufroot"
+	"github.com/spf13/cobra"
 )
 
 // updateUnit is the transient systemd unit an update runs in: it outlives the service restart the update causes.
@@ -47,13 +50,14 @@ type updateSteps struct {
 // errNotSwapped is an install that failed before it changed anything: the service runs on, and there is nothing to restore.
 var errNotSwapped = errors.New("the new version could not be written")
 
-const servesUnfinished = "the new version serves, but its upgrade did not finish; nothing was rolled back, fix forward"
+const servesUnfinished = "the new version serves, but its upgrade did not finish; nothing was rolled back. Fix what the error says and run pbh apply, or update to a newer release"
 
 // runUpdate downloads and verifies the release before changing anything; swaps keeping the old version; and
 // restores it when the new one fails its health check. Every step and the exact failure reach the console/admin.
 func runUpdate(ctx context.Context, s updateSteps) error {
 	fail := func(state, step string, err error) error {
-		reference := supportref.New()
+		// The invocation's own reference, so one failed update has one: here, in the console and in the error report.
+		reference := cmp.Or(reporting.SupportReference(ctx), supportref.New())
 		s.report(state, fmt.Sprintf("%s: %v", step, err), reference)
 		return fmt.Errorf("%s (support reference %s): %w", step, reference, err)
 	}
@@ -65,6 +69,9 @@ func runUpdate(ctx context.Context, s updateSteps) error {
 	}
 	s.report("verifying", "", "")
 	if err := s.verify(ctx, bundle); err != nil {
+		if errors.Is(err, selfupdate.ErrFetch) { // nothing was verified either way
+			return fail("failed", "check the release; nothing was changed", err)
+		}
 		return fail("failed", "signature verification refused the release; nothing was changed", err)
 	}
 	binary, err := s.extract(bundle)
@@ -97,34 +104,60 @@ func runUpdate(ctx context.Context, s updateSteps) error {
 	return nil
 }
 
-// updateApply runs one requested update (pbh update-apply, inside updateUnit).
-func updateApply(ctx context.Context, args []string, out io.Writer) error {
-	fs := flag.NewFlagSet("update-apply", flag.ContinueOnError)
-	dir := fs.String("state-dir", defaultState, "installation state directory")
-	request := fs.String("request", "", "update request id")
-	target := fs.String("to", "", "release version")
-	if done, err := parseFlags(fs, args, out); done {
-		return err
+func updateApplyCommandC() *cobra.Command {
+	command := &cobra.Command{
+		Use:   "update-apply",
+		Short: "Run the update an Update button asked for (the service starts this)",
+		Long: `Run the update the console or the admin panel requested for this node, reporting each step to it. The service starts this in
+its own systemd unit; run pbh update to update by hand.`,
+		Example: "  pbh update-apply --request REQUEST --to VERSION",
+		Args:    noArgsUsage("unexpected update-apply arguments"),
+		RunE: func(cmd *cobra.Command, args []string) error {
+			dir, _ := cmd.Flags().GetString("state-dir")
+			request, _ := cmd.Flags().GetString("request")
+			target, _ := cmd.Flags().GetString("to")
+			hours, _ := cmd.Flags().GetInt("way-back-hours")
+			return updateApply(cmd.Context(), updateApplyOptions{dir: dir, request: request, target: target, wayBack: time.Duration(min(max(hours, 0), maxWayBackHours)) * time.Hour}, cmd.OutOrStdout())
+		},
 	}
-	if *request == "" || *target == "" || fs.NArg() != 0 {
+	command.Flags().String("state-dir", defaultState, "installation state directory")
+	command.Flags().String("request", "", "update request id")
+	command.Flags().String("to", "", "release version")
+	command.Flags().Int("way-back-hours", 0, "how long the server may take this update back")
+	_ = command.Flags().MarkHidden("way-back-hours")
+	return command
+}
+
+type updateApplyOptions struct {
+	dir, request, target string
+	wayBack              time.Duration
+}
+
+// updateApply runs one requested update (pbh update-apply, inside updateUnit).
+func updateApply(ctx context.Context, o updateApplyOptions, out io.Writer) error {
+	dir, request, target := o.dir, o.request, o.target
+	if dir == "" {
+		dir = defaultState
+	}
+	if request == "" || target == "" {
 		return usage("usage: pbh update-apply --request ID --to VERSION")
 	}
-	node, err := containers.OpenUpdateNode(*dir)
+	node, err := containers.OpenUpdateNode(dir)
 	if err != nil {
 		return err
 	}
-	report := requestReport(node, *request, *target, out)
-	unlock, err := beginUpdate(*dir)
+	report := requestReport(node, request, target, out)
+	unlock, err := beginUpdate(dir)
 	if err != nil {
 		report("failed", err.Error(), supportref.New())
 		return err
 	}
 	defer unlock()
-	if *target == version { // a try before this one got that far
+	if target == version { // a try before this one got that far
 		report("succeeded", "", "")
 		return nil
 	}
-	if err := serverMayAsk(*dir, *target, time.Now()); err != nil {
+	if err := serverMayAsk(dir, target, time.Now()); err != nil {
 		report("failed", err.Error(), supportref.New())
 		return err
 	}
@@ -132,7 +165,7 @@ func updateApply(ctx context.Context, args []string, out io.Writer) error {
 	if err != nil {
 		return err
 	}
-	steps, err := updateStepsFor(feed, *dir, unfinishedUpdate{To: *target, Request: *request, Args: installArgs(*dir), Limit: installReleaseTimeout}, report)
+	steps, err := updateStepsFor(feed, dir, unfinishedUpdate{To: target, Request: request, WayBack: o.wayBack, Args: installArgs(dir), Limit: installReleaseTimeout}, report)
 	if err != nil {
 		return err
 	}
@@ -151,17 +184,16 @@ func requestReport(node *containers.UpdateNode, request, target string, out io.W
 	}
 }
 
-// wayBack is the update a server asked this machine for last: until wayBackFor has passed the same server may take it back, because
-// the update of the other machines of the region failed.
+// wayBack is the update a server asked this machine for last: until then the same server may take it back, because the update of
+// the other machines of the region failed.
 type wayBack struct {
-	From string    `json:"from"`
-	To   string    `json:"to"`
-	At   time.Time `json:"at"`
+	From  string    `json:"from"`
+	To    string    `json:"to"`
+	Until time.Time `json:"until"`
 }
 
-// A region goes back only after each of its nodes was watched for the hold (at most 24h), one after the other.
-// shortcut: enough for six nodes at the longest hold, when a larger region has one the server has to name a deadline.
-const wayBackFor = 7 * 24 * time.Hour
+// maxWayBackHours bounds what a server may name with the update: about 40 nodes at the longest hold, one after the other.
+const maxWayBackHours = 90 * 24
 
 func wayBackFile(dir string) string { return filepath.Join(dir, "update", "way-back.json") }
 
@@ -174,21 +206,21 @@ func serverMayAsk(dir, target string, now time.Time) error {
 	}
 	var last wayBack
 	data, err := os.ReadFile(wayBackFile(dir))
-	if err == nil && json.Unmarshal(data, &last) == nil && releaseindex.IsVersion(target) && last.From == target && last.To == version && now.Before(last.At.Add(wayBackFor)) {
+	if err == nil && json.Unmarshal(data, &last) == nil && releaseindex.IsVersion(target) && last.From == target && last.To == version && now.Before(last.Until) {
 		return nil
 	}
 	return commandError(fmt.Sprintf("the server asked for version %s, but this machine runs %s and a server can only ask for a newer one; nothing was changed. To go there anyway, run pbh update --to %s on this machine", installation.Line(target, 40), version, installation.Line(target, 40)))
 }
 
 // keepWayBack notes an update that a server asked for; after going back there is no further way back.
-func keepWayBack(dir, from, target string, now time.Time) error {
+func keepWayBack(dir, from, target string, until time.Time) error {
 	if !selfupdate.Newer(target, from) {
 		if err := os.Remove(wayBackFile(dir)); err != nil && !errors.Is(err, os.ErrNotExist) {
 			return err
 		}
 		return nil
 	}
-	data, err := json.Marshal(wayBack{From: from, To: target, At: now.UTC()})
+	data, err := json.Marshal(wayBack{From: from, To: target, Until: until.UTC()})
 	if err != nil {
 		return err
 	}
@@ -239,7 +271,7 @@ func wantedVersion(ctx context.Context, feed releaseFeed, dir string) (string, e
 	}
 	node, err := containers.OpenUpdateNode(dir)
 	if err != nil {
-		return "", withMessage("this node is not claimed yet: add it in the console first (Network, your region, Add node), then run pbh update again", err)
+		return "", withMessage("this node is not added yet: add it in the console (Network, your region, Add node) or the admin panel (Regions, the region, Add node), then run pbh update again", err)
 	}
 	wanted, err = node.ServerVersion(ctx)
 	if err != nil {
@@ -624,7 +656,7 @@ func updateLoop(ctx context.Context, dir string, out io.Writer, roles chan<- str
 		}
 		if request.State == "requested" {
 			start := exec.CommandContext(ctx, "systemd-run", "--unit="+updateUnit, "--collect", "--quiet",
-				filepath.Join(defaultBinaries, "pbh"), "update-apply", "--state-dir", dir, "--request", request.ID, "--to", request.TargetVersion)
+				filepath.Join(defaultBinaries, "pbh"), "update-apply", "--state-dir", dir, "--request", request.ID, "--to", request.TargetVersion, "--way-back-hours", strconv.Itoa(request.WayBackHours))
 			if output, err := start.CombinedOutput(); err != nil {
 				reference := supportref.New()
 				_ = node.Report(ctx, request.ID, "failed", "start the update: "+lastLine(string(output)), reference)
@@ -632,7 +664,7 @@ func updateLoop(ctx context.Context, dir string, out io.Writer, roles chan<- str
 			continue
 		}
 		if exec.CommandContext(ctx, "systemctl", "is-active", "--quiet", updateUnit).Run() != nil {
-			_ = node.Report(ctx, request.ID, "failed", "the update stopped before it finished (pbh restarted or the host rebooted); press Update again", supportref.New())
+			_ = node.Report(ctx, request.ID, "failed", "the update stopped before it finished (pbh restarted or the host rebooted); start the update again in the console or the admin panel", supportref.New())
 		}
 	}
 }

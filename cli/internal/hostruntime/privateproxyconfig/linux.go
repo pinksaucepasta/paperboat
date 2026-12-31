@@ -18,12 +18,10 @@ const envCommand = "/usr/bin/env"
 const systemctl = "/usr/bin/systemctl"
 const gnomeProxySchema = "org.gnome.system.proxy"
 
-// LinuxAdapter sets the GNOME proxy setting (org.gnome.system.proxy, which GNOME-family desktops, Chrome and
-// Firefox read) of the login user's desktop session. hostd's worker runs with a fresh environment, so the
-// session bus is found the way systemd places it ($XDG_RUNTIME_DIR/bus, else /run/user/<uid>/bus) when the
-// environment does not name it, and the desktop is the one the user's systemd manager was told about at login
-// (XDG_CURRENT_DESKTOP, which desktop sessions export to it). No bus, no desktop or no writable GNOME proxy
-// setting means no desktop to configure yet.
+// LinuxAdapter sets the GNOME proxy setting (org.gnome.system.proxy, which Chrome and Firefox also
+// read) of the login user's desktop session. The worker runs with a fresh environment, so the session
+// bus is found where systemd places it, and the desktop from the user manager's XDG_CURRENT_DESKTOP.
+// No bus, desktop or writable proxy setting means there is no desktop to configure yet.
 type LinuxAdapter struct {
 	runner CommandRunner
 	getenv func(string) string

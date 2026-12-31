@@ -76,7 +76,7 @@ func TestRuntimeFailureMessageNamesLockedCredentialStore(t *testing.T) {
 	if got := credentialStoreUnavailableMessage("darwin"); !strings.Contains(got, "security unlock-keychain") {
 		t.Fatalf("macOS message = %q", got)
 	}
-	// oracle 12-07: Linux showed the macOS keychain text.
+	// Linux must not show the macOS keychain text.
 	for _, goos := range []string{"linux", "windows"} {
 		if got := credentialStoreUnavailableMessage(goos); strings.Contains(got, "keychain") || strings.Contains(got, "macOS") {
 			t.Fatalf("%s message = %q", goos, got)
@@ -84,7 +84,7 @@ func TestRuntimeFailureMessageNamesLockedCredentialStore(t *testing.T) {
 	}
 }
 
-// a test VM: `pb update` said "its reason is printed above" while the privileged
+// `pb update` must not say "its reason is printed above" while the privileged
 // step printed only the generic line. An unclassified failure of that step
 // must print its cause; classified ones keep their own message.
 func TestPrivilegedInstallStepPrintsUnclassifiedCause(t *testing.T) {
@@ -100,7 +100,7 @@ func TestPrivilegedInstallStepPrintsUnclassifiedCause(t *testing.T) {
 	}
 }
 
-// F13-02: `pb login --fresh` printed only the generic runtime failure because bootstrap wrapped the authored step.
+// `pb login --fresh` must print the authored step bootstrap wrapped, not only the generic failure.
 func TestRuntimeFailureMessageNamesAWrappedStep(t *testing.T) {
 	err := fmt.Errorf("initialize Paperboat CLI session: %w", runtimeFailure("Paperboat could not start its CLI session", errors.New("private cause")))
 	if got := runtimeFailureMessage(err); got != "Paperboat could not start its CLI session" {
@@ -123,8 +123,7 @@ func TestPairNamesWhyThePrivilegedInstallStepFailed(t *testing.T) {
 	}
 }
 
-// dadape 11-26: the privileged runtime commit after readiness failed and pair said only "confirming system service
-// readiness", hiding the commit's own reason.
+// A privileged runtime commit failing after readiness must show the commit's own reason.
 func TestPairNamesWhyThePrivilegedCommitFailed(t *testing.T) {
 	output := "pb: cause: install inventory: lock held\n"
 	err := &installationStageError{Stage: "service_readiness", Cause: &privilegedStepError{Err: errors.New("exit status 1"), Output: output}}
@@ -177,8 +176,7 @@ type stageCauseError struct{ cause error }
 func (e stageCauseError) Error() string { return "stage failed" }
 func (e stageCauseError) Unwrap() error { return e.cause }
 
-// dadape 11-26: a comparable struct type holding an unhashable error (the purge stage around a leftover list)
-// panicked in runtimeCausesOnly and hid the commit's real failure.
+// A comparable struct type holding an unhashable error must not panic in runtimeCausesOnly.
 func TestRuntimeCausesOnlyAcceptsUnhashableErrors(t *testing.T) {
 	sentinel := errors.New("sentinel")
 	err := errors.Join(stageCauseError{cause: sliceCauseError{items: []string{"x"}}}, sentinel)

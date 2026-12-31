@@ -18,15 +18,18 @@ machine's. --archive plays what the bucket holds of a recording that is not all 
 the machine is offline.
 
 .PP
-This command does not support --json output; it rejects that mode before execution. Use --help --json for structured command help.
+On a server without plans the bucket is the server's own storage.
+
+.PP
+Global options (--config, --json, --no-customization, --server, --workspace) apply to this command too; see pb(1).
 
 
 .SH OPTIONS
-\fB--archive\fP[=false]
+\fB--archive\fP
 	replay what the bucket holds, also when it is not the whole recording
 
 .PP
-\fB-h\fP, \fB--help\fP[=false]
+\fB-h\fP, \fB--help\fP
 	help for play
 
 .PP
@@ -36,27 +39,6 @@ This command does not support --json output; it rejects that mode before executi
 .PP
 \fB--speed\fP=1
 	playback speed
-
-
-.SH OPTIONS INHERITED FROM PARENT COMMANDS
-\fB--config\fP=""
-	path to the CLI config file
-
-.PP
-\fB--json\fP[=false]
-	print machine-readable JSON
-
-.PP
-\fB--no-customization\fP[=false]
-	ignore local shortcuts, command defaults, and TUI preferences
-
-.PP
-\fB--server\fP=""
-	paperboat-server base URL override
-
-.PP
-\fB--workspace\fP=""
-	resource workspace selector: personal or a team slug
 
 
 .SH EXAMPLE
