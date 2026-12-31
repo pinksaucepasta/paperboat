@@ -300,7 +300,7 @@ func (a *NativePrivateTCPAccess) machineGrant(ctx context.Context, machineID str
 }
 
 // DialLAN obtains a fresh grant for one LAN target (a published service's host:port, or an exit node's destination) and
-// opens a stream through its machine, which checks and dials it4)§4). It is the route table's lanroute.Dialer.
+// opens a stream through its machine, which checks and dials it. It is the route table's lanroute.Dialer.
 func (a *NativePrivateTCPAccess) DialLAN(ctx context.Context, target lanroute.Target) (net.Conn, error) {
 	operation, grant, err := a.lanGrant(ctx, target, "tcp")
 	if err != nil {

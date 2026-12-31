@@ -450,7 +450,7 @@ func TestInventoryNamesTheWindowsStepForAMachineWithoutManagedSSH(t *testing.T) 
 }
 
 // A Windows machine that paired without OpenSSH and has no host keys yet is told the Windows step, never to
-// "start an SSH server (sshd)" .
+// "start an SSH server (sshd)".
 func TestInventoryNamesTheWindowsStepWhileHostKeysAreUnpublished(t *testing.T) {
 	machine := api.UserMachine{ID: "machine_1", Alias: "studio", Online: true, InstallationGeneration: 4, SSHLocalReady: true}
 	machine.SSHAuthority.TargetGeneration = 4

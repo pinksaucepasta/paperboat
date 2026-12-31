@@ -9,7 +9,7 @@ import (
 	"time"
 )
 
-// underSSH reports a session over SSH from the environment,, or,
+// underSSH reports a session over SSH from the environment, or,
 // under sudo, which drops those variables, from the processes above this one. A variable for tests.
 var underSSH = func(ctx context.Context) bool {
 	if os.Getenv("SSH_CLIENT") != "" || os.Getenv("SSH_CONNECTION") != "" || os.Getenv("SSH_TTY") != "" {

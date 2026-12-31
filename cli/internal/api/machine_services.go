@@ -49,7 +49,7 @@ type MachineServicesMachine struct {
 	TopLevelNames []PortName `json:"top_level_names"`
 	// FrontDesks are the ones set on the machine, one per workspace.
 	FrontDesks []wire.WorkspaceFrontDesk `json:"front_desks"`
-	// LANServices are the machine's published LAN services the viewer may reach2)§2), and ExitNode
+	// LANServices are the machine's published LAN services the viewer may reach, and ExitNode
 	// whether the machine offers itself as an exit node the viewer may use.
 	LANServices []LANService `json:"lan_services"`
 	ExitNode    bool         `json:"exit_node"`

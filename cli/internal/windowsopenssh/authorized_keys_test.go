@@ -102,7 +102,7 @@ func TestReconcileAuthorizedKeysRejectsMoreThanMaxUserCAsWithoutChangingFile(t *
 	root := filepath.Join(t.TempDir(), "ssh")
 	key := strings.TrimSpace(string(ssh.MarshalAuthorizedKey(testQualificationSigner(t).PublicKey())))
 	// Seed the trusted file directly: the length guard fires before any lock or write, and a real reconcile
-	// fixture would need the SYSTEM-owned descriptor (the elevated-listed siblings' problem, §4 T2 fix).
+	// fixture would need the SYSTEM-owned descriptor (the elevated-listed siblings' problem).
 	path := filepath.Join(root, "authorized_keys", "paperboat")
 	if err := os.MkdirAll(filepath.Dir(path), 0o700); err != nil {
 		t.Fatal(err)
