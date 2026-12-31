@@ -25,7 +25,7 @@ import {
   type CodeAccess,
 } from "@/lib/terminal/queries"
 import type { TerminalSession } from "@/lib/terminal/use-terminal-connection"
-import { limitOf, typists } from "@/lib/terminal/workspace-policy"
+import { limitOf, typists, undecidedText } from "@/lib/terminal/workspace-policy"
 import {
   AlertDialog,
   AlertDialogAction,
@@ -251,18 +251,25 @@ function Share({
                 : "Leave empty to let anyone with the link and code join."
           }
           rowAction={(email) => (
-            <RoleMenu
-              value={shown.typists.includes(email) ? "interactive" : "viewer"}
-              limit={limitOf(rules, email)}
-              policyName={policyName}
-              disabled={email.startsWith("*@") || save.isPending}
-              onChange={(role) => {
-                const typists =
-                  role === "interactive" ? [...shown.typists, email] : shown.typists.filter((entry) => entry !== email)
-                if (role === "interactive") setConfirm({ who: email, apply: () => setPeople(shown.emails, typists) })
-                else setPeople(shown.emails, typists)
-              }}
-            />
+            <span className="flex shrink-0 flex-col items-end">
+              <RoleMenu
+                value={shown.typists.includes(email) ? "interactive" : "viewer"}
+                limit={limitOf(rules, email)}
+                policyName={policyName}
+                disabled={email.startsWith("*@") || save.isPending}
+                onChange={(role) => {
+                  const typists =
+                    role === "interactive"
+                      ? [...shown.typists, email]
+                      : shown.typists.filter((entry) => entry !== email)
+                  if (role === "interactive") setConfirm({ who: email, apply: () => setPeople(shown.emails, typists) })
+                  else setPeople(shown.emails, typists)
+                }}
+              />
+              {undecidedText(rules, email, policyName) && (
+                <span className="text-xs text-muted-foreground">{undecidedText(rules, email, policyName)}</span>
+              )}
+            </span>
           )}
           whenEmpty={
             !signInOnly && (

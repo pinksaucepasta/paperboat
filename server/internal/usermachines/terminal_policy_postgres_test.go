@@ -290,12 +290,13 @@ SELECT 'control_plane_signed',$1,$2,$3,$4,$1,'https://machine.invalid',$1,ARRAY[
 			t.Errorf("%s: %+v %v, want %+v", when, got.WorkspacePolicy, err, want)
 		}
 	}
-	says("no rule", named, TerminalWorkspacePolicy{Sharing: "anyone", CanType: []string{}, People: map[string]string{}})
+	exec(`UPDATE terminal_browser_access_policies SET allowed_emails=$2 WHERE terminal_session_id=$1`, named, []string{other + "@invalid.test", "*@company.test", outsider + "@invalid.test"})
+	says("no rule", named, TerminalWorkspacePolicy{Sharing: "anyone", CanType: []string{}, People: map[string]string{}, Undecided: []string{}})
 	save(f.teamOne, opens+`, {"src": ["group:devs", "role:admin"], "dst": ["tag:testing"], "allow": ["terminal_control"]},
 		{"src": ["user:`+other+`@invalid.test"], "dst": ["machine:*"], "deny": ["terminal_control"]}`, `"terminal_sharing": "emails", `)
-	says("devs type, other does not", named, TerminalWorkspacePolicy{Sharing: "emails", CanType: []string{"group:devs"}, People: map[string]string{other + "@invalid.test": "viewer"}})
+	says("devs type, other does not", named, TerminalWorkspacePolicy{Sharing: "emails", CanType: []string{"group:devs"}, People: map[string]string{other + "@invalid.test": "viewer"}, Undecided: []string{"*@company.test", outsider + "@invalid.test"}})
 	save(f.teamOne, opens+`, {"src": ["group:devs"], "dst": ["machine:*"], "allow": ["terminal_control"]}, {"src": ["role:member"], "dst": ["machine:*"], "deny": ["terminal_control"]}`)
-	says("a wider deny", browser, TerminalWorkspacePolicy{Sharing: "anyone", CanType: []string{}, People: map[string]string{}})
+	says("a wider deny", browser, TerminalWorkspacePolicy{Sharing: "anyone", CanType: []string{}, People: map[string]string{}, Undecided: []string{}})
 	save(f.teamOne, opens+`, {"src": ["group:devs"], "dst": ["machine:*"], "allow": ["terminal_control"]}, {"src": ["*"], "dst": ["machine:*"], "deny": ["terminal_control"]}`)
-	says("nobody types", named, TerminalWorkspacePolicy{Sharing: "anyone", CanType: []string{}, Everyone: "viewer", People: map[string]string{}})
+	says("nobody types", named, TerminalWorkspacePolicy{Sharing: "anyone", CanType: []string{}, Everyone: "viewer", People: map[string]string{}, Undecided: []string{}})
 }

@@ -14,3 +14,7 @@ export function typists(canType: AccessPolicy["workspace_policy"]["can_type"]): 
 /** What the policy leaves an address of the share: "viewer" (only watch), "none", or "" (the owner decides). */
 export const limitOf = (policy: AccessPolicy["workspace_policy"], email: string) =>
   policy.people[email] ?? policy.everyone
+
+/** Beside a domain or an address outside the team, while the policy has rules about some people; "" for the others. */
+export const undecidedText = (policy: AccessPolicy["workspace_policy"], entry: string, policyName: string) =>
+  policy.undecided.includes(entry) ? `${policyName} decides when they join` : ""
