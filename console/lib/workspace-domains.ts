@@ -32,6 +32,15 @@ export const checkWorkspaceDomain = (workspace: string, id: string) =>
 export const removeWorkspaceDomain = (workspace: string, id: string) =>
   apiAction(path(workspace, id), { method: "DELETE" })
 
+/** The tunnels with a hostname of the workspace's own, each once. */
+export const tunnelsWithOwnNames = (domains: Pick<WorkspaceDomain, "used_by">[] | undefined) => [
+  ...new Map(
+    (domains ?? []).flatMap((domain) =>
+      domain.used_by.filter((use) => use.domain_binding_id).map((use) => [use.id, { id: use.id, name: use.name }]),
+    ),
+  ).values(),
+]
+
 /** The domains a tunnel hostname can use: verified ones. */
 export const usableDomains = (domains: WorkspaceDomain[] | undefined) =>
   (domains ?? [])
