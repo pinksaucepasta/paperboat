@@ -140,7 +140,7 @@ func TestServicesListAndWakeRefusals(t *testing.T) {
 		w.Header().Set("Content-Type", "application/json")
 		_, _ = io.WriteString(w, `{"data":{"items":[`+
 			`{"id":"svc_app","name":"apple","kind":"port","scope":"machine","port":5000,"fqdn":"apple.nas.example.test","reachable_by_you":true},`+
-			`{"id":"svc_a","name":"printer","kind":"host","scope":"machine","fqdn":"printer.nas.example.test","target":"192.168.1.20","ports":"80","address":"127.100.128.5","mac":"3c:5a:b4:12:9f:01","wake":{"state":"not_sent","error":"no route"}},`+
+			`{"id":"svc_a","name":"printer","kind":"host","scope":"machine","fqdn":"printer.nas.example.test","target":"192.168.1.20","ports":[80],"address":"127.100.128.5","mac":"3c:5a:b4:12:9f:01","wake":{"state":"not_sent","error":"no route"}},`+
 			`{"id":"svc_net","name":"office","kind":"subnet","scope":"machine","fqdn":"office.nas.example.test","target":"192.168.1.0/24","host_count":1,"reachable_by_you":true}]}}`)
 	})
 	c.inventory.set(0, []api.UserMachine{{ID: "mch_nas", Alias: "nas", AssignedIP: "127.100.1.7", ExitNodeOffered: true}}, []api.MachineServicesMachine{{MachineID: "mch_nas", Alias: "nas",

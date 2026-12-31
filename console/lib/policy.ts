@@ -437,6 +437,7 @@ export const configSyncProblems: Record<string, string> = {
   unknown_target: "Use machine:* or a tag this policy defines.",
   unknown_repository: "Use the name of a connected repository.",
   invalid_branch: "Not a valid Git branch name.",
-  invalid_sync: "Only pull_only, and only for a GitHub repository the team connected.",
+  invalid_start: "Only automatic, and only for a GitHub repository the team connected.",
+  duplicate_target: "Another config_sync rule already has this target.",
   team_only: "Only in a team's policy.",
 }

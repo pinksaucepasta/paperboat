@@ -97,7 +97,7 @@ func devicePageData(domain string, device api.LANService, listing api.MachineSer
 		return s.Kind != wire.KindHostPort || s.Target != device.Target
 	})
 	data.Services = publishedRows(listing, domain, routes, phone, link)
-	for _, port := range wire.FirstTCPPorts(device.Ports, wire.MaxServicePorts) {
+	for _, port := range wire.FirstTCPPorts(string(device.Ports), wire.MaxServicePorts) {
 		number := strconv.Itoa(port)
 		data.Ports = append(data.Ports, pagePort{Label: "Port " + number, Addrs: []pageAddr{link(number + "." + host)}})
 	}
@@ -156,7 +156,7 @@ func (p *Proxy) serveDevicePage(w http.ResponseWriter, r *http.Request, host, en
 	}
 	listing, _ := p.listing(alias, route.MachineID)
 	at := slices.IndexFunc(listing.LANServices, func(s api.LANService) bool { return s.ID == route.ServiceID && s.Kind == wire.KindHost })
-	if at < 0 || wire.HasPort(listing.LANServices[at].Ports, 80) || wire.HasPort(listing.LANServices[at].Ports, 443) {
+	if at < 0 || wire.HasPort(string(listing.LANServices[at].Ports), 80) || wire.HasPort(string(listing.LANServices[at].Ports), 443) {
 		return false
 	}
 	if !localPageRequest(w, r) {

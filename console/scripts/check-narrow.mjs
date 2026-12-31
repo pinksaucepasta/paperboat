@@ -259,7 +259,7 @@ const service = (id, name, over) => ({
 
 async function search(context, page, view) {
   const published = [
-    service("svc_nas", "nas", { kind: "host", target: "192.168.31.30", address: "127.100.128.7", ports: "22" }),
+    service("svc_nas", "nas", { kind: "host", target: "192.168.31.30", address: "127.100.128.7", ports: [22] }),
     service("svc_web", "jellyfin", { kind: "port", port: 8096 }),
     service("svc_office", "office", { kind: "subnet", target: "192.168.31.0/24" }),
   ]

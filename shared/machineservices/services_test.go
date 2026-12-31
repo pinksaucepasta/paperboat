@@ -1,6 +1,7 @@
 package machineservices
 
 import (
+	"encoding/json"
 	"errors"
 	"strconv"
 	"strings"
@@ -280,6 +281,22 @@ func TestValidateDiscoveryReport(t *testing.T) {
 	} {
 		if _, err := ValidateDiscoveryReport(in); !errors.Is(err, ErrInvalid) {
 			t.Errorf("%s: %v, want ErrInvalid", name, err)
+		}
+	}
+}
+
+func TestPortListIsAListInJSON(t *testing.T) {
+	for text, want := range map[PortList]string{"": `[]`, "22": `[22]`, "22,8000-8100,53/udp": `[22,"8000-8100","53/udp"]`} {
+		got, err := json.Marshal(text)
+		var back PortList
+		if err != nil || string(got) != want || json.Unmarshal(got, &back) != nil || back != text {
+			t.Errorf("%q: %s %v, back %q", text, got, err, back)
+		}
+	}
+	for _, bad := range []string{`"22,80"`, `22`, `["22,80"]`, `[""]`, `[null]`, `[1.5]`, `[{}]`} {
+		var ports PortList
+		if err := json.Unmarshal([]byte(bad), &ports); err == nil || !strings.Contains(err.Error(), `like [22, 80, "8000-8100", "53/udp"]`) {
+			t.Errorf("%s: %q %v", bad, ports, err)
 		}
 	}
 }

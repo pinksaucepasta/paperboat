@@ -8,7 +8,7 @@ import (
 	"strings"
 
 	"github.com/pinksaucepasta/paperboat/cli/internal/api"
-	"github.com/pinksaucepasta/paperboat/shared/connectorprotocol"
+	"github.com/pinksaucepasta/paperboat/shared/tunnelrouterules"
 	"github.com/pinksaucepasta/paperboat/shared/tunnelv1"
 	"github.com/pinksaucepasta/paperboat/shared/viewerallow"
 	"github.com/spf13/cobra"
@@ -51,13 +51,22 @@ func hostHeaderFlag(command *cobra.Command, scheme string) (string, error) {
 	if host == "" {
 		return "", nil
 	}
-	if !connectorprotocol.ValidOriginHostName(host) {
-		return "", temporaryInvalid(ErrTemporaryInvalidTarget, "--host-header must be a bare host name (no port)")
-	}
-	if scheme != "http" && scheme != "https" && scheme != "h2c" {
-		return "", temporaryInvalid(ErrTemporaryInvalidTarget, "--host-header is for http, https and h2c targets")
+	if problem := tunnelFlagProblem(tunnelrouterules.NewTunnel{Scheme: scheme, HostHeader: host}); problem != "" {
+		return "", temporaryInvalid(ErrTemporaryInvalidTarget, problem)
 	}
 	return strings.ToLower(host), nil
+}
+
+// tunnelFlagProblem names the flag a tunnel of this kind cannot have, and why; empty when there is none.
+func tunnelFlagProblem(t tunnelrouterules.NewTunnel) string {
+	choice, why := t.Problem()
+	switch choice {
+	case "":
+		return ""
+	case "access":
+		choice = t.Access
+	}
+	return "--" + strings.ReplaceAll(choice, "_", "-") + ": " + why
 }
 
 // chosenAccess is the access mode the flags name, or "" to take the workspace's default. --allow starts from a private

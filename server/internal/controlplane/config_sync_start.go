@@ -63,7 +63,7 @@ func (s *ConfigAssignmentService) StartSync(ctx context.Context, access *ConfigR
 	if !rule.allows(repository) {
 		return none, repositoryRefused(ctx, s.store, userID, repository)
 	}
-	teamPolicy := rule.Sync != "" && in.RepositoryID == rule.RepositoryID && ConfigRepositoryTeam(repository) != ""
+	teamPolicy := rule.Start != "" && in.RepositoryID == rule.RepositoryID && ConfigRepositoryTeam(repository) != ""
 	if teamPolicy {
 		source = ConfigSourceTeamPolicy
 	}

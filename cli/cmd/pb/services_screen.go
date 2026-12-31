@@ -119,7 +119,7 @@ func serviceMenuItems(s api.Service) []selector.Item {
 	case wire.KindSubnet:
 		items = []selector.Item{{ID: "hosts", Title: "Hosts", Description: "Found on it, each with its own address"}}
 	default:
-		items = append(addressItems(s.Address, s.Ports), selector.Item{ID: "copy:https://" + s.FQDN, Title: "Copy browser address", Description: "https://" + s.FQDN})
+		items = append(addressItems(s.Address, string(s.Ports)), selector.Item{ID: "copy:https://" + s.FQDN, Title: "Copy browser address", Description: "https://" + s.FQDN})
 	}
 	if s.Kind == wire.KindHost && s.CanMaintain {
 		items = append(items, selector.Item{ID: namePortRow, Title: "Name a port", Description: "An app on it gets its own address"})
@@ -292,7 +292,7 @@ func actionSubnetHosts(command *cobra.Command, client *api.Client, subnet api.Se
 			host := hosts[index]
 			action := "copy:" + host.Address
 			if selection.Action != "copy" {
-				choice, _, err := pickIn(command, selector.Options{Title: cmp.Or(host.Name, host.IP), Subtitle: host.IP + " on " + subnet.MachineAlias, Items: addressItems(host.Address, host.Ports)})
+				choice, _, err := pickIn(command, selector.Options{Title: cmp.Or(host.Name, host.IP), Subtitle: host.IP + " on " + subnet.MachineAlias, Items: addressItems(host.Address, string(host.Ports))})
 				if err != nil {
 					return err
 				}

@@ -8,7 +8,7 @@ import { toast } from "sonner"
 import { ApiError, clientConfigQuery, meQuery, useApiQuery, useMachine, useWorkspace, type Machine } from "@/lib/api"
 import { useAddresses, useShownService } from "@/lib/machine-domains"
 import { allowRuleHref } from "@/lib/policy-rule"
-import { connectLines, hasPort, portEntries, portsText } from "@/lib/service-commands"
+import { connectLines, hasPort, portEntries, portsText, type ServicePorts } from "@/lib/service-commands"
 import {
   addPortsProblem,
   addSubnetHost,
@@ -232,7 +232,12 @@ export function ServicePanel({
               pattern={service.scope === "all_machines" ? `https://${readableName(service.fqdn)}` : undefined}
             />
             {machine?.assigned_ip && (
-              <Connect address={machine.assigned_ip} ports={String(service.port)} checking={false} known />
+              <Connect
+                address={machine.assigned_ip}
+                ports={service.port ? [service.port] : []}
+                checking={false}
+                known
+              />
             )}
             {tunnels}
           </>
@@ -468,7 +473,7 @@ function Connect({
   without,
 }: {
   address?: string
-  ports?: string
+  ports?: ServicePorts
   checking: boolean
   machine?: string
   /** The port is the user's own: with no command for it, the address says it all. */
@@ -477,7 +482,7 @@ function Connect({
   without?: number
 }) {
   const lines = connectLines(address, ports).filter((line) => line.port !== without)
-  if (!lines.length && (known || (without && ports && !checking))) return null
+  if (!lines.length && (known || (without && ports?.length && !checking))) return null
   return (
     <PanelSection title="Connect">
       {lines.length > 0 && (
@@ -501,7 +506,7 @@ function Connect({
           {machine ? `${machine} is checking which ports are open…` : "Checking which ports are open…"}
         </p>
       ) : (
-        !ports && <p className="text-muted-foreground">No common port is open. It may be asleep.</p>
+        !ports?.length && <p className="text-muted-foreground">No common port is open. It may be asleep.</p>
       )}
     </PanelSection>
   )
@@ -846,7 +851,7 @@ function SubnetHosts({ service, onOpen }: { service: Service; onOpen: (host: Sub
                       </span>
                     ) : (
                       <span
-                        className={`max-w-[45%] truncate ${host.ports ? "font-mono text-code" : "text-muted-foreground"}`}
+                        className={`max-w-[45%] truncate ${host.ports.length ? "font-mono text-code" : "text-muted-foreground"}`}
                       >
                         {portsText(host.ports, host.ports_checking, host.ports_more)}
                       </span>
@@ -926,7 +931,7 @@ function SubnetHostDetail({
         machine={service.machine_alias}
         without={sshByIp ? 22 : undefined}
       />
-      {host.ports && (
+      {host.ports.length > 0 && (
         <PanelSection title="Ports">
           <div className="flex flex-wrap gap-1.5">
             {portEntries(host.ports).map((entry) => (

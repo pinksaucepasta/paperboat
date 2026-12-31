@@ -244,7 +244,7 @@ def shared_file(a_alias, sections, platforms=('linux',)):
 
 def machine_file(repository, paths=None, url=None):
     target = {'repository': repository, **({'url': url} if url else {})}
-    return json.dumps({'version': 1, 'enabled': True, 'automatic_updates': True, 'mode': 'bidirectional',
+    return json.dumps({'automatic_updates': True, 'mode': 'bidirectional',
                        'pull': target, 'push': target, **(paths or {})})
 
 
