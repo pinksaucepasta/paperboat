@@ -797,3 +797,35 @@ func TestAQuestionWaitsForAWorkerThatLostItsConnection(t *testing.T) {
 		t.Fatal("a worker that does not come back is waited for")
 	}
 }
+
+// The order is the processes', whatever the connections' is: the old one's packets on the earlier connection count for nothing
+// once the peer has moved, the new one's claim of a session on a direct route holds, and an engine the old process made anew is
+// not a newer process.
+func TestThePeerStaysWithTheNewerProcess(t *testing.T) {
+	k, now := key.NewNode().Public(), time.Now()
+	data := packet{data: append([]byte{4, 0, 0, 0}, make([]byte, 60)...)}
+	message := func(nonce, process, engine string) packet {
+		return control("meow\x02" + strings.Repeat(nonce, 8) + strings.Repeat(process, 4) + strings.Repeat(engine, 4))
+	}
+	for name, step := range map[string]struct{ takes, late packet }{
+		"answered, the old one on its first connection": {message("n", "2", "a"), packet{}},
+		"claimed, the old one on a new connection":      {message("\x00", "2", "a"), message("\x00", "1", "z")},
+		"claimed, the old one with a new engine":        {message("\x00", "2", "a"), message("\x00", "1", "y")},
+	} {
+		s, peer := bareServer(), key.NewNode().Public()
+		p := conns(s, k, 2)
+		s.knowProcessLocked(p[0], message("\x00", "1", "z")) // a random half above the new one's
+		s.knowProcessLocked(p[1], message("\x00", "2", "a"))
+		s.noteSentLocked(p[1], peer, step.takes)
+		old := p[0]
+		if step.late.data != nil {
+			old = &peerConn{key: k}
+			s.registerLocked(k, old)
+			s.knowProcessLocked(old, step.late)
+		}
+		s.noteSentLocked(old, peer, data)
+		if got := s.memberForLocked(s.dups[k], k, peer, data, now, func(*peerConn) bool { return true }); got != p[1] {
+			t.Errorf("%s: a late packet took the peer back", name)
+		}
+	}
+}

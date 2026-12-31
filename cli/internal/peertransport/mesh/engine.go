@@ -87,11 +87,14 @@ type Server struct {
 	// ServedUDPPorts restricts inbound ports. Empty denies all new inbound flows.
 	ServedUDPPorts []filter.PortRange
 	UDPIdleTimeout time.Duration
-	lb             *locoBackend
-	relayRegions   []*tailcfg.DERPRegion
-	peerReadyMu    sync.Mutex
-	peerReady      map[key.NodePublic]*meowWait
-	relayConnects  relayConnects
+	// Process is higher in every later process of this machine that serves the same key (newStartID). Zero takes the time, for a
+	// client, which never has two; the clock can be set back between two processes.
+	Process       uint32
+	lb            *locoBackend
+	relayRegions  []*tailcfg.DERPRegion
+	peerReadyMu   sync.Mutex
+	peerReady     map[key.NodePublic]*meowWait
+	relayConnects relayConnects
 	// startID is another one per Start (newStartID) and goes out on every meowed, so a peer learns this engine restarted although its
 	// keys and port stayed (Tailscale's per-start disco key). peerStarts is each peer's last one; peerReadyMu guards it.
 	startID        [meowNonceLen]byte
@@ -173,7 +176,10 @@ func (s *Server) Start() error {
 		return fmt.Errorf("missing RegionID in %v", logger.AsJSON(reg))
 	}
 
-	s.startID = newStartID(time.Now())
+	if s.Process == 0 {
+		s.Process = uint32(time.Now().Unix())
+	}
+	s.startID = newStartID(s.Process)
 	lb := newLocoBackend(priv)
 	if !s.DiscoPrivate.IsZero() {
 		lb.discoPrivate = s.DiscoPrivate

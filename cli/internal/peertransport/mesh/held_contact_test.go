@@ -165,11 +165,11 @@ func TestNewAddressesWaitForAnotherProcess(t *testing.T) {
 	}
 }
 
-// The relay orders a machine's two processes by their start ids (relay/derpquic/dupset.go leftLocked).
-func TestAStartIDSortsByStartTime(t *testing.T) {
-	now := time.Now()
-	older, newer := newStartID(now), newStartID(now.Add(time.Second))
-	if older == ([meowNonceLen]byte{}) || slices.Compare(older[:], newer[:]) >= 0 {
-		t.Fatalf("start ids %x and %x do not sort by time", older, newer)
+// The relay orders a machine's two processes by the first half of their start ids (relay/derpquic/dupset.go leftLocked): an
+// engine the old process made anew after the new one started is still the old process's.
+func TestAStartIDNamesItsProcess(t *testing.T) {
+	older, newer, rebuilt := newStartID(255), newStartID(256), newStartID(255)
+	if slices.Compare(older[:4], newer[:4]) >= 0 || !slices.Equal(older[:4], rebuilt[:4]) || older == rebuilt {
+		t.Fatalf("start ids %x, then %x, and %x rebuilt", older, newer, rebuilt)
 	}
 }

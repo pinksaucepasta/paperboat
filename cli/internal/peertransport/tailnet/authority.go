@@ -93,6 +93,8 @@ type AuthorityOptions struct {
 	// SingleEndpointStore says Store holds this endpoint's files only (the host runtime's state root), so those an
 	// earlier enrollment left there are removed once this one's are written.
 	SingleEndpointStore bool
+	// Process is the listener's mesh.Server.Process: higher in every later process of this machine.
+	Process uint32
 	// IdleRefresh is the average renewal when no change was announced; zero is the default IdleRefresh. An engine
 	// that does not hear every change (the carrier wakes on machine_access only) sets a shorter one.
 	IdleRefresh time.Duration

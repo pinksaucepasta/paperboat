@@ -4,8 +4,8 @@
 package mesh
 
 import (
+	"crypto/rand"
 	"encoding/binary"
-	"time"
 
 	"go4.org/mem"
 	//paperboat:allow-source-policy tailscale-import owner=peer-networking reason=upstream-engine-assembly
@@ -36,11 +36,12 @@ func IsMeowPacket(pkt []byte) bool {
 // and the start id is not a handshake message.
 const meowNonceLen = 8
 
-// newStartID is the start id of an engine started at now: the time in nanoseconds, big endian, so the relay can tell which of
-// a machine's two processes during an update is the older one, on whatever connection (relay/derpquic/dupset.go leftLocked).
-// It is no secret: an answer is tied to its question by the nonce.
-func newStartID(now time.Time) (start [meowNonceLen]byte) {
-	binary.BigEndian.PutUint64(start[:], uint64(now.UnixNano()))
+// newStartID is the start id of an engine of process number process, then random: the relay tells by the number which of a
+// machine's two processes during an update is the older one, on whatever connection (relay/derpquic/dupset.go leftLocked). An
+// engine made anew in the same process has another id and the same number.
+func newStartID(process uint32) (start [meowNonceLen]byte) {
+	_, _ = rand.Read(start[:]) // crypto/rand never fails
+	binary.BigEndian.PutUint32(start[:], process)
 	return start
 }
 

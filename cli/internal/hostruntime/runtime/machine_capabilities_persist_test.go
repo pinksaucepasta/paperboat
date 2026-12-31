@@ -133,6 +133,15 @@ func TestARetiredWorkerFollowsTheFileTransferLimits(t *testing.T) {
 			t.Fatalf("the retired worker has %+v", old.transfers.Current())
 		}
 	}
+	for _, broken := range []string{"{", `{"installation_generation":4,"desired":{"files":true}}`} {
+		if err := os.WriteFile(path, []byte(broken), 0o600); err != nil {
+			t.Fatal(err)
+		}
+		time.Sleep(2 * retiredPolicyPoll)
+		if old.transfers.Current() != limits || !old.Enabled("file-transfer.v1") {
+			t.Fatalf("the file %q changed the retired worker: %+v", broken, old.transfers.Current())
+		}
+	}
 	if err := service.Shutdown(t.Context()); err != nil {
 		t.Fatal(err)
 	}
