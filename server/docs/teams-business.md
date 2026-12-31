@@ -79,7 +79,7 @@ person gets an account with their work address, only for the team's verified dom
 confirms. The company opens only accounts it made itself: whoever already has an account signs in to that one first and
 then to the company, which connects the two. An account the company made becomes the person's own when they first sign in
 on Paperboat's usual page; until then invitations of other teams for that address stay closed and it can add no
-machine (`403 confirm_email_first`), and afterwards the company no longer opens it. That first sign-in ends every earlier
+machine, add or share no node (`403 confirm_email_first`), and afterwards the company no longer opens it. That first sign-in ends every earlier
 login, API token, access key and agent of the account. With another provider everybody connects their account once more, and the owner and admins
 get a mail whenever the provider is set up, changed or removed. Only members, invited people and, with **Join on first
 sign-in**, people of the verified domains come in; everybody else is told that they have no access.

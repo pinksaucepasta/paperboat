@@ -67,6 +67,9 @@ func (s *Service) CreateShareCode(ctx context.Context, actor string, scope Scope
 	if err != nil {
 		return ShareCode{}, err
 	}
+	if err = s.confirmed(ctx, actor, scope); err != nil {
+		return ShareCode{}, err
+	}
 	raw := make([]byte, shareCodeBytes)
 	rand.Read(raw)
 	code := shareCodeEncoding.EncodeToString(raw)
@@ -225,6 +228,9 @@ func (s *Service) AddSharedServer(ctx context.Context, actor string, scope Scope
 	}
 	scope, err := s.regionScope(ctx, actor, scope, true)
 	if err != nil {
+		return Server{}, err
+	}
+	if err = s.confirmed(ctx, actor, scope); err != nil {
 		return Server{}, err
 	}
 	if !validRegion(region) {

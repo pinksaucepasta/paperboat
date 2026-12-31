@@ -461,6 +461,9 @@ func (s *Service) RemoveOIDC(ctx context.Context, account, team string) (Status,
 		if _, err = tx.Exec(ctx, `DELETE FROM team_company_identities WHERE team_id=$1`, team); err != nil {
 			return err
 		}
+		if _, err = tx.Exec(ctx, `DELETE FROM team_jit_requests WHERE team_id=$1`, team); err != nil {
+			return err
+		}
 		if err = s.noticeTx(ctx, tx, account, team, noticeSignIn, "removed"); err != nil {
 			return err
 		}
