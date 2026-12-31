@@ -231,6 +231,7 @@ const client = {
   client_id: "https://a.test/x",
   connected_at: "2026-12-01T00:00:00Z",
   write_toolsets: ["machines"],
+  needs_approval: false,
 }
 test("choosing toolsets sends one PATCH with write_toolsets for that client", async () => {
   const calls = capture({ client })
