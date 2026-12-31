@@ -46,6 +46,11 @@ const toCode = async (p) => {
   await p.getByRole("button", { name: "Continue", exact: true }).click()
   await p.getByLabel("6-digit code").waitFor()
 }
+const addTracker = async (p) => {
+  await press("Add server")(p)
+  await p.getByRole("checkbox", { name: "Error tracker" }).click()
+  await p.getByText("Paperboat is away for a few seconds").waitFor()
+}
 const emergency = (change) => () => Object.assign(fixture.world("admin").emergency, change)
 
 /** Name, path, what to do before the picture, what the fixture must be in first, and who looks when it is not the admin. */
@@ -183,6 +188,16 @@ export const pages = [
       async (p) => {
         await p.getByRole("button", { name: /^Problems/ }).click()
         await p.getByText("Version 2027.01.06 is available").waitFor()
+      },
+    ],
+    ["selfhost-server-add", "/servers", addTracker],
+    [
+      "selfhost-server-command",
+      "/servers",
+      async (p) => {
+        await addTracker(p)
+        await p.getByRole("button", { name: "Get install command" }).click()
+        await p.getByText("Run this command on the new server").waitFor()
       },
     ],
     ["selfhost-users", "/users"],
