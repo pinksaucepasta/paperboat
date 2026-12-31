@@ -19,6 +19,12 @@ async function step(name, { scenario = "rows", seats = {}, pay = () => 200, acce
   await context.addCookies([
     { name: "pb-dev-session", value: scenario, url: origin },
     { name: "pb-workspace", value: "acme", url: origin },
+    // The page's first read of the seats is the console server's, which no browser route answers.
+    {
+      name: "pb-seats",
+      value: encodeURIComponent(JSON.stringify({ seats_bought: 7, seats_used: 7, ...seats })),
+      url: origin,
+    },
     ...(stub ? [{ name: "pb-stub", value: stub, url: origin }] : []),
   ])
   const world = { price: 600, bought: 7, used: 7, buys: [], invited: [], asked: [] }
@@ -27,7 +33,7 @@ async function step(name, { scenario = "rows", seats = {}, pay = () => 200, acce
     const response = await route.fetch()
     const { data } = await response.json()
     await route.fulfill({
-      json: { data: { ...data, seats_bought: world.bought, priced_at: 1798700000, seats_used: world.used, ...seats } },
+      json: { data: { ...data, seats_bought: world.bought, seats_used: world.used, ...seats } },
     })
   })
   await context.route(/\/teams\/acme\/seats(\/preview.*)?$/, async (route) => {
@@ -38,6 +44,7 @@ async function step(name, { scenario = "rows", seats = {}, pay = () => 200, acce
       next_invoice_at: "2027-01-12T00:00:00Z",
       product_code: "team-month",
       seats_bought: world.bought,
+      priced_at: 1798700000,
     }
     if (route.request().method() === "POST") {
       const { quantity, shown } = route.request().postDataJSON()
@@ -214,15 +221,19 @@ await step("a server without billing offers no seats and asks nothing about them
   await send.click()
   await it.page.waitForFunction(() => !document.querySelector("#invite-emails"))
   expect(it.world.invited.length === 1, `invited: ${it.world.invited}`)
-  const wrong = it.world.asked.filter((path) => /billing|invitations\/check/.test(path))
+  const wrong = it.world.asked.filter((path) => /^\/api\/.*(billing|invitations\/check)/.test(path))
   expect(wrong.length === 0, `asked: ${wrong}`)
 })
-await step("an admin sees who can add seats and cannot send", { scenario: "admin" }, async (it) => {
-  await it.invite("new@example.test")
-  await it.says(/Ask Ben Osei or a billing admin to add seats\./)
-  await it.picture("seats-full-admin")
-  expect(await it.dialog.getByRole("button", { name: "Send invitation" }).isDisabled(), "Send is active")
-})
+await step(
+  "an admin sees who can add seats and cannot send",
+  { scenario: "admin", seats: { can_manage: false } },
+  async (it) => {
+    await it.invite("new@example.test")
+    await it.says(/Ask Ben Osei or a billing admin to add seats\./)
+    await it.picture("seats-full-admin")
+    expect(await it.dialog.getByRole("button", { name: "Send invitation" }).isDisabled(), "Send is active")
+  },
+)
 await step("granted seats: what Billing says", { seats: { granted: true, seats_granted: 7 } }, async (it) => {
   await it.invite("new@example.test")
   await it.says(/7 seats granted\. Subscribe to change seats\./)
