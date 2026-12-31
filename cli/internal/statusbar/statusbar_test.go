@@ -319,7 +319,8 @@ func TestScrollMarginIsClearedBeforeTheChunkThatEntersTheAlternateScreen(t *test
 		IsTerminal: func(int) bool { return true }, GetSize: func(int) (int, int, error) { return 80, 24, nil },
 	})
 	_, _ = bar.Write([]byte("main row\r\n"))
-	_, _ = bar.Write([]byte("\x1b[?1049h\x1b[HALT_ROW\r\nrow2"))
+	_, _ = bar.Write([]byte("\x1b[?10")) // split between two reads
+	_, _ = bar.Write([]byte("49h\x1b[HALT_ROW\r\nrow2"))
 	_ = bar.Close()
 	_ = output.Close()
 	raw, _ := io.ReadAll(reader)
@@ -371,7 +372,7 @@ func TestWriteDefersRedrawUntilSplitANSICompletes(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if got := strings.Count(string(raw), "\x1b[3;1H"); got != 3 { // initial draw, reset redraw, cleanup
+	if got := strings.Count(string(raw), "\x1b[3;1H"); got != 4 { // initial draw, erase before the clear, reset redraw, cleanup
 		t.Fatalf("bottom-row operations = %d, raw=%q", got, raw)
 	}
 	if !strings.Contains(string(raw), "\x1b[2Jhello") {
@@ -991,7 +992,8 @@ func TestBarRowIsErasedBeforeAClearOfTheMainScreen(t *testing.T) {
 		bar.RemoteSize()
 		time.Sleep(200 * time.Millisecond)
 		readPipe(reader)
-		_, _ = bar.Write([]byte("\x1b[H\x1b[2Jprompt"))
+		_, _ = bar.Write([]byte("\x1b[H\x1b[2")) // split between two reads
+		_, _ = bar.Write([]byte("Jprompt"))
 		time.Sleep(300 * time.Millisecond)
 		out := readPipe(reader)
 		erase, clear := strings.Index(out, row), strings.Index(out, "\x1b[2J")

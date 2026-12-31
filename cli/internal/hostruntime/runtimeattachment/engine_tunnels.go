@@ -9,6 +9,7 @@ import (
 	"github.com/pinksaucepasta/paperboat/shared/backoff"
 	"github.com/pinksaucepasta/paperboat/shared/safego"
 	"io"
+	"log/slog"
 	"net/http"
 	"reflect"
 	"slices"
@@ -42,41 +43,42 @@ func (s *Service) TunnelEndpointsServed() (bool, <-chan struct{}) {
 }
 
 // FetchEngineTunnels returns the active configuration of each of this machine's tunnels that the
-// server serves on the endpoint engine (PLAN 3a step 4).
-func (s *Service) FetchEngineTunnels(ctx context.Context) (out []runtimewire.EngineTunnel, returnErr error) {
+// server serves on the endpoint engine (PLAN 3a step 4), and which of the captured routes are gone.
+func (s *Service) FetchEngineTunnels(ctx context.Context, captured []string) (out []runtimewire.EngineTunnel, gone []string, returnErr error) {
 	op, err := randomID("operation")
 	if err != nil {
-		return nil, controlFailure(err)
+		return nil, nil, controlFailure(err)
 	}
-	res, err := s.post(ctx, runtimewire.HostTunnelsPath, op, runtimewire.TunnelsRequest{OperationID: op})
+	res, err := s.post(ctx, runtimewire.HostTunnelsPath, op, runtimewire.TunnelsRequest{OperationID: op, Captured: captured})
 	if err != nil {
-		return nil, err
+		return nil, nil, err
 	}
 	defer func() {
 		if closeErr := res.Body.Close(); closeErr != nil && returnErr == nil {
-			out, returnErr = nil, controlFailure(closeErr)
+			out, gone, returnErr = nil, nil, controlFailure(closeErr)
 		}
 	}()
 	if res.StatusCode != http.StatusOK {
 		_, _ = io.Copy(io.Discard, io.LimitReader(res.Body, 4096))
-		return nil, controlFailure(errorreport.HTTPStatusFailure(res))
+		return nil, nil, controlFailure(errorreport.HTTPStatusFailure(res))
 	}
 	var envelope struct {
 		Data struct {
-			Tunnels []runtimewire.EngineTunnel `json:"tunnels"`
+			Tunnels    []runtimewire.EngineTunnel `json:"tunnels"`
+			GoneRoutes []string                   `json:"gone_routes"`
 		} `json:"data"`
 	}
 	raw, err := io.ReadAll(io.LimitReader(res.Body, connectorprotocol.MaximumSnapshotBytes+1))
 	if err != nil || len(raw) > connectorprotocol.MaximumSnapshotBytes {
-		return nil, controlFailure(errors.Join(tunnellease.ErrMachineAttachmentSessionInvalid, err))
+		return nil, nil, controlFailure(errors.Join(tunnellease.ErrMachineAttachmentSessionInvalid, err))
 	}
 	if err := json.Unmarshal(raw, &envelope); err != nil {
-		return nil, controlFailure(errors.Join(tunnellease.ErrMachineAttachmentSessionInvalid, err))
+		return nil, nil, controlFailure(errors.Join(tunnellease.ErrMachineAttachmentSessionInvalid, err))
 	}
 	if envelope.Data.Tunnels == nil {
-		return nil, controlFailure(tunnellease.ErrMachineAttachmentSessionInvalid)
+		return nil, nil, controlFailure(tunnellease.ErrMachineAttachmentSessionInvalid)
 	}
-	return envelope.Data.Tunnels, nil
+	return envelope.Data.Tunnels, envelope.Data.GoneRoutes, nil
 }
 
 // ReportOriginHealth tells the server whether one engine tunnel's route origins are reachable.
@@ -354,11 +356,22 @@ func (e *EngineTunnels) refresh(ctx context.Context, served bool) bool {
 	undecodable := false
 	if served {
 		fetchCtx, cancel := context.WithTimeout(ctx, attachmentCheckTimeout)
-		list, err := e.Service.FetchEngineTunnels(fetchCtx)
+		var captured []string
+		if e.Forwarder.Inspector != nil {
+			captured = e.Forwarder.Inspector.Captured()
+		}
+		list, gone, err := e.Service.FetchEngineTunnels(fetchCtx, captured)
 		cancel()
 		if err != nil {
 			e.fail(ctx, "control_request", err)
 			return false
+		}
+		for _, route := range gone {
+			if slices.Contains(captured, route) {
+				if err := e.Forwarder.Inspector.Forget(route); err != nil {
+					slog.Warn("inspector policy file was not rewritten for a deleted tunnel", "route", route, "error", err)
+				}
+			}
 		}
 		for _, item := range list {
 			tunnel, err := decodeEngineTunnel(item)

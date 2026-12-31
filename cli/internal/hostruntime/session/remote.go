@@ -361,6 +361,11 @@ func (m *RemoteManager) CloseAtGeneration(ctx context.Context, sessionID string,
 	}{sessionID, expectedGeneration}, &out)
 	return out.V0, err
 }
+func (m *RemoteManager) CloseUnattended(ctx context.Context, sessionID string) (Snapshot, error) {
+	var out struct{ V0 Snapshot }
+	err := m.invoke(ctx, "CloseUnattended", struct{ Sessionid string }{sessionID}, &out)
+	return out.V0, err
+}
 func (m *RemoteManager) Restart(id string) (Snapshot, error) {
 	return m.RestartContext(context.Background(), id)
 }

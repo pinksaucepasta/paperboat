@@ -376,6 +376,10 @@ VALUES ($1,$2,$3,decode(repeat('43',32),'hex'),'tunnel.create','tunnel',$4,'conn
 	if served[0].RouteGenerations[route] != routeGeneration {
 		t.Fatalf("engine tunnel generations = %v, want %s:%d", served[0].RouteGenerations, route, routeGeneration)
 	}
+	// Asked about the routes it keeps a capture setting for, the server names only those that are gone.
+	if gone, err := f.service.GoneRoutes(f.ctx, f.proof, []string{route, "route_deleted_" + f.prefix}); err != nil || len(gone) != 1 || gone[0] != "route_deleted_"+f.prefix {
+		t.Fatalf("gone routes = %q, %v", gone, err)
+	}
 	if _, err := f.service.Tunnels(f.ctx, f.proof, runtimewire.TunnelsRequest{OperationID: "other"}); err != ErrInvalid {
 		t.Fatalf("tunnels request not bound to its proof: %v", err)
 	}
