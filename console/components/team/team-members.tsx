@@ -1,5 +1,6 @@
 "use client"
 
+import { Email } from "@/components/email"
 import { StatusDot, WithDot } from "@/components/status-dot"
 import { HoverTip } from "@/components/hover-tip"
 import {
@@ -424,12 +425,14 @@ function TeamAvatar({ name }: { name: string }) {
 }
 
 function Person({ email, name, you, dot }: { email?: string; name?: string; you?: boolean; dot?: React.ReactNode }) {
-  const label = name || email || "Pending sign-in"
+  // The viewer's own address follows "Hide my email"; other people's show.
+  const hidden = useApiQuery(meQuery).data?.hide_email !== false
+  const label = name || (you && email ? <Email value={email} /> : email) || "Pending sign-in"
   return (
-    <div className="flex min-w-0 items-center gap-3" title={email}>
+    <div className="flex min-w-0 items-center gap-3" title={you ? undefined : email}>
       <Avatar className="size-8 max-sm:hidden">
         <AvatarFallback className="bg-muted text-xs font-medium">
-          {(name || email || "?").slice(0, 2).toUpperCase()}
+          {(name || (you && hidden ? "" : email) || "?").slice(0, 2).toUpperCase()}
         </AvatarFallback>
       </Avatar>
       <span className="flex min-w-0 items-center gap-2 font-medium">
@@ -464,7 +467,7 @@ const memberColumns: Column<Member>[] = [
     header: "Email",
     className: "hidden w-[36%] lg:table-cell",
     bar: "w-40",
-    cell: ({ member, email }) => (member.display_name ? email : ""),
+    cell: ({ member, email, you }) => (member.display_name ? you && email ? <Email value={email} /> : email : ""),
   },
   { header: "Role", className: "w-32 sm:w-36 xl:w-[16%]", bar: "w-16", cell: (row) => <MemberRole {...row} /> },
   {

@@ -7,6 +7,7 @@ import { useRouter } from "next/navigation"
 import { useEffect, useState } from "react"
 import { ApiError, type Me } from "@/lib/api"
 import { browserSessionQuery, guestApi, terminalRefreshMs, type BrowserSession } from "@/lib/terminal/queries"
+import { Email } from "@/components/email"
 import { Frame, TerminalRoom, TopBar } from "@/components/terminal/terminal-page"
 import { Button } from "@/components/button"
 import { Field, FieldDescription, FieldLabel } from "@/components/ui/field"
@@ -92,8 +93,9 @@ function NoAccess({
                 "The team this terminal is shared with needs your company sign-in."
               ) : signedIn ? (
                 <>
-                  You’re signed in as <span className="font-medium text-foreground">{signedIn.email}</span>. Ask the
-                  person who shared it to add this email, or join with a code.
+                  You’re signed in as{" "}
+                  <Email value={signedIn.email} revealable className="font-medium text-foreground" />. Ask the person
+                  who shared it to add this email, or join with a code.
                 </>
               ) : (
                 "Use the account the terminal was shared with."
@@ -175,11 +177,16 @@ function JoinForm({
           <div className="flex flex-col gap-1.5">
             <h1 className="text-xl font-semibold">Join a terminal</h1>
             <p className="text-sm text-muted-foreground">
-              {ssoDue
-                ? "Enter the code you were sent to join as a guest."
-                : signedIn
-                  ? `Enter the code you were sent. You’ll join as a guest${accountName && `, shown as ${accountName}`}, since ${signedIn.email} isn’t on this terminal.`
-                  : "Enter the code you were sent. No account needed."}
+              {ssoDue ? (
+                "Enter the code you were sent to join as a guest."
+              ) : signedIn ? (
+                <>
+                  Enter the code you were sent. You’ll join as a guest{accountName && `, shown as ${accountName}`},
+                  since <Email value={signedIn.email} revealable /> isn’t on this terminal.
+                </>
+              ) : (
+                "Enter the code you were sent. No account needed."
+              )}
             </p>
           </div>
           <Field className="gap-1.5">
