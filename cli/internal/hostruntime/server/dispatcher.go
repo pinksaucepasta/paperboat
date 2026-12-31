@@ -302,6 +302,17 @@ func (d *Dispatcher) HandleTerminalActivity(_ context.Context, authorization Aut
 	return d.config.Sessions.ActivateParticipantAtGeneration(sessionID, attachmentID, "", "", 0)
 }
 
+// HandleTerminalVisible is a window's word on whether it is on screen.
+func (d *Dispatcher) HandleTerminalVisible(_ context.Context, authorization Authorization, sessionID, attachmentID string, visible bool) error {
+	if authorization.ClientID == "" || sessionID == "" || attachmentID == "" || (authorization.SessionID != "" && authorization.SessionID != sessionID) || isGenerationBoundTerminal(authorization) && !browserAttachmentMatches(authorization, attachmentID) {
+		return session.ErrInvalidInput
+	}
+	if isGenerationBoundTerminal(authorization) {
+		return d.config.Sessions.ShowParticipant(sessionID, attachmentID, authorization.AccountID, authorization.ClientID, authorization.TerminalGeneration, visible)
+	}
+	return d.config.Sessions.ShowParticipant(sessionID, attachmentID, "", "", 0, visible)
+}
+
 // HandleExecInput gives an execution the stdin chunk that starts at byte offset; bytes it already received are dropped.
 func (d *Dispatcher) HandleExecInput(ctx context.Context, authorization Authorization, operationID string, offset uint64, data []byte) error {
 	if d.config.Exec == nil || authorization.ClientID == "" || operationID == "" || len(data) == 0 {

@@ -249,6 +249,34 @@ func (m *Manager) ActivateParticipantAtGeneration(sessionID, attachmentID, accou
 	return m.resize(sessionID, attachmentID, accountID, clientID, expectedGeneration, nil)
 }
 
+// ShowParticipant records whether the attachment's window is on screen: what a program finished counts as seen there,
+// and nobody is called to a terminal they look at.
+func (m *Manager) ShowParticipant(sessionID, attachmentID, accountID, clientID string, expectedGeneration uint64, visible bool) error {
+	session, err := m.get(sessionID)
+	if err != nil {
+		return err
+	}
+	session.opMu.Lock()
+	defer session.opMu.Unlock()
+	_, generation := session.lifecycle.Snapshot()
+	p, ok := session.participants[attachmentID]
+	if !ok {
+		return ErrInvalidInput
+	}
+	if expectedGeneration != 0 && (generation != expectedGeneration || p.AccountID != accountID || p.ClientID != clientID) {
+		return ErrStaleGeneration
+	}
+	if p.Role != "owner" {
+		return nil
+	}
+	session.snapshotLocked() // what this window showed until now is seen
+	if session.visible == nil {
+		session.visible = map[string]bool{}
+	}
+	session.visible[attachmentID] = visible
+	return nil
+}
+
 // resize applies a window's reported size (nil: only its activity) under the rule of windowSizes: the PTY follows the
 // controller window that was last active, so a resize from any other window is stored and not applied.
 func (m *Manager) resize(sessionID, attachmentID, accountID, clientID string, expectedGeneration uint64, dimensions *pty.Dimensions) error {

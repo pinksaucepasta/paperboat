@@ -11,6 +11,7 @@ import (
 	"github.com/pinksaucepasta/paperboat/cli/internal/hostruntime/pty"
 	"github.com/pinksaucepasta/paperboat/cli/internal/hostruntime/store"
 	"github.com/pinksaucepasta/paperboat/shared/sessionname"
+	"github.com/pinksaucepasta/paperboat/shared/terminaldetails"
 	"github.com/pinksaucepasta/paperboat/shared/terminalprotocol"
 )
 
@@ -117,7 +118,8 @@ func (s *managedSession) snapshotLocked() Snapshot {
 	snapshot.Title = s.identification.title
 	if state == Running || state == Closing {
 		snapshot.CurrentDirectory = s.identification.directory
-
+	} else {
+		s.identification.status.programEnded()
 	}
 	for _, participant := range s.participants {
 		state, _, err := s.fanout.Status(participant.AttachmentID)
@@ -128,6 +130,7 @@ func (s *managedSession) snapshotLocked() Snapshot {
 	sort.Slice(snapshot.Participants, func(i, j int) bool {
 		return snapshot.Participants[i].AttachmentID < snapshot.Participants[j].AttachmentID
 	})
+	snapshot.Status, snapshot.Notice = s.statusLocked(snapshot.Participants, time.Now())
 	if s.exit != nil {
 		exit := *s.exit
 		snapshot.Exit = &exit
@@ -136,6 +139,34 @@ func (s *managedSession) snapshotLocked() Snapshot {
 		snapshot.Recording = s.recordings.State(s.id)
 	}
 	return snapshot
+}
+
+// statusLocked is what the program says about its work, after what ended or was looked at since. Only the owner's eyes
+// count: a teammate who watches does not answer for them. attached is who is attached now.
+func (s *managedSession) statusLocked(attached []Participant, now time.Time) (*terminaldetails.Status, string) {
+	status := &s.identification.status
+	if len(status.records) == 0 {
+		status.notice = ""
+		return nil, ""
+	}
+	if groups, ok := s.process.(interface{ GroupEnded(int) bool }); ok {
+		status.endGroups(groups.GroupEnded)
+	}
+	looking, present, typedAt := false, false, time.Time{}
+	for _, participant := range attached {
+		if participant.Role != "owner" {
+			continue
+		}
+		typed := s.sizes.inputTime(participant.AttachmentID)
+		if typed.After(typedAt) {
+			typedAt = typed
+		}
+		visible, says := s.visible[participant.AttachmentID]
+		looking = looking || visible
+		present = present || !says && now.Sub(typed) < typedRecently
+	}
+	status.lookedAt(looking, typedAt)
+	return status.shown(), status.noticeAt(now, present)
 }
 
 func (s *managedSession) storeRecordLocked() store.Session {

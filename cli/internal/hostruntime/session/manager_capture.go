@@ -35,6 +35,7 @@ func (m *Manager) capture(session *managedSession, process PTYProcess) {
 				modes := session.modes.Modes() // as they are where this output starts
 				session.modes.Consume(buffer[:n])
 				session.identification.Consume(buffer[:n])
+				session.questions.reply(session.identification.status.takeAnswers())
 				event, appendErr := session.history.AppendBuffer(1, buffer[:n])
 				if appendErr == nil {
 					session.archive.append(event.StartSequence, event.Data, session.command.Dimensions, modes)
@@ -46,8 +47,8 @@ func (m *Manager) capture(session *managedSession, process PTYProcess) {
 					if session.screen != nil {
 						_, _ = session.screen.Write(event.Data)
 						session.continuation.feed(event.Data)
-						session.answerInTime(process)
 					}
+					session.answerInTime(process)
 					if session.recordings != nil {
 						session.recordings.Output(session.id, readAt, event.Data) // copies; never blocks
 						session.recordings.Title(session.id, session.identification.title)

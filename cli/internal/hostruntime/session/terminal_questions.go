@@ -34,6 +34,19 @@ type terminalQuestions struct {
 	mu     sync.Mutex
 	open   []terminalQuestion
 	timing bool // a goroutine will answer what is due
+	// ready are the host's answers to what it answers alone, at once and before all else: a program that asks for the
+	// status protocol takes any other answer first as a no.
+	ready   string
+	writing sync.Mutex // held from taking answers to having written them, so they keep their order
+}
+
+// reply has the host answer now, instead of any window.
+func (q *terminalQuestions) reply(answers string) {
+	q.mu.Lock()
+	defer q.mu.Unlock()
+	if len(q.ready) < maxStatusAnswers*len(statusAnswer) { // a program that reads none of them gets no more
+		q.ready += answers
+	}
 }
 
 // watch notes every question the screen reads in the program's output, with the screen's own answer to it.
@@ -126,6 +139,7 @@ func (q *terminalQuestions) take(kind string) bool {
 func (q *terminalQuestions) due(now time.Time) (answers string) {
 	q.mu.Lock()
 	defer q.mu.Unlock()
+	answers, q.ready = q.ready, ""
 	for len(q.open) > 0 && !q.open[0].due.After(now) {
 		answers += q.open[0].answer
 		q.open = q.open[1:]
@@ -146,20 +160,33 @@ func (q *terminalQuestions) next(now time.Time) (time.Duration, bool) {
 
 // answerInTime has the host answer what no window answers. It never blocks: capture calls it with the session locked.
 func (s *managedSession) answerInTime(process PTYProcess) {
+	s.questions.mu.Lock()
+	ready := s.questions.ready != ""
+	s.questions.mu.Unlock()
+	if ready {
+		go s.answerDue(process)
+	}
 	wait, ok := s.questions.next(time.Now())
 	if !ok {
 		return
 	}
 	time.AfterFunc(wait, func() {
 		defer safego.Report()
-		if answers := s.questions.due(time.Now()); answers != "" {
-			s.answer(process, answers)
-		}
+		s.answerDue(process)
 		s.questions.mu.Lock()
 		s.questions.timing = false
 		s.questions.mu.Unlock()
 		s.answerInTime(process)
 	})
+}
+
+func (s *managedSession) answerDue(process PTYProcess) {
+	defer safego.Report()
+	s.questions.writing.Lock()
+	defer s.questions.writing.Unlock()
+	if answers := s.questions.due(time.Now()); answers != "" {
+		s.answer(process, answers)
+	}
 }
 
 // answer writes the host's answers unless the program ended or reads nothing.
