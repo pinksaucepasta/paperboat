@@ -387,39 +387,6 @@ func TestIcecastSourcesAreStreams(t *testing.T) {
 	}
 }
 
-// A client may close its sending side and wait for the answer; one that has gone does not hold the app for ever.
-func TestClientThatClosesItsSendingSideGetsItsAnswer(t *testing.T) {
-	old := halfClosedWait
-	halfClosedWait = time.Second
-	t.Cleanup(func() { halfClosedWait = old }) // after every connection has ended
-	gone := make(chan struct{})
-	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		if r.URL.Path == "/never" {
-			<-r.Context().Done()
-			close(gone)
-			return
-		}
-		time.Sleep(300 * time.Millisecond)
-		fmt.Fprint(w, "late")
-	}))
-	defer server.Close()
-	ask := func(path string) net.Conn {
-		peer, _ := connect(t, server.Listener.Addr().String(), ada)
-		fmt.Fprintf(peer, "GET %s HTTP/1.1\r\nHost: a\r\n\r\n", path)
-		_ = peer.(*net.TCPConn).CloseWrite()
-		return peer
-	}
-	if all, err := io.ReadAll(ask("/")); err != nil || !strings.HasSuffix(string(all), "late") {
-		t.Fatalf("answer %q, %v", all, err)
-	}
-	ask("/never")
-	select {
-	case <-gone:
-	case <-time.After(5 * time.Second):
-		t.Fatal("the app still works for a client that sent nothing more")
-	}
-}
-
 const forged = "Host: a\r\nPaperboat-User-Email: mallory\r\n\r\n"
 
 // disguised are requests that are not recognised at once: the pieces are sent with a pause between them.

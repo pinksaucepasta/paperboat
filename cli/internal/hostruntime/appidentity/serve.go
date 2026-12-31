@@ -42,6 +42,7 @@ var errUnchecked = errors.New("an HTTP request began too late to be checked")
 // else passes byte for byte. dial opens a further connection to the app; app is the first one.
 //
 // TLS passes unread: an app that does its own TLS gets no headers and must not trust any.
+// A request ends when its client closes its sending side, on purpose: that is how a visitor who left looks.
 func Serve(ctx context.Context, client, app net.Conn, dial func(context.Context) (net.Conn, error), who Visitor) error {
 	held, greeting, request := opening(client, app)
 	if request {
@@ -507,9 +508,7 @@ func serveHTTP(ctx context.Context, client net.Conn, held []byte, app net.Conn, 
 			}
 		}),
 	}
-	connection := &patientConn{closed: closed, wake: make(chan struct{}),
-		conn: conn{Conn: client, reader: io.MultiReader(bytes.NewReader(held), client), closed: sync.OnceFunc(func() { close(closed) })}}
-	server.ConnState = func(_ net.Conn, state http.ConnState) { connection.setBusy(state == http.StateActive) }
+	connection := &conn{Conn: client, reader: io.MultiReader(bytes.NewReader(held), client), closed: sync.OnceFunc(func() { close(closed) })}
 	err := server.Serve(&oneConn{conn: connection, closed: closed})
 	select {
 	case app := <-first: // no request came through
@@ -674,94 +673,6 @@ type conn struct {
 }
 
 func (c *conn) Read(p []byte) (int, error) { return c.reader.Read(p) }
-
-// halfClosedWait is how long a client that closed its sending side is waited on after the last bytes of its answer: it
-// looks the same as one that has gone. A variable for tests.
-var halfClosedWait = 30 * time.Second
-
-// patientConn keeps the end of the client's sending side from http.Server while it answers a request: the server takes it
-// for a client that has gone and cancels the request, but such a client (`printf ... | nc`) may be waiting for the answer.
-type patientConn struct {
-	conn
-	closed <-chan struct{}
-	ended  time.Time // when the client's side ended; only Read uses it, one at a time
-
-	mu       sync.Mutex
-	busy     bool
-	wrote    time.Time
-	deadline time.Time
-	wake     chan struct{} // closed when busy or deadline changes
-}
-
-func (c *patientConn) Read(p []byte) (int, error) {
-	if c.ended.IsZero() {
-		n, err := c.conn.Read(p)
-		if err != io.EOF {
-			return n, err
-		}
-		if c.ended = time.Now(); n > 0 {
-			return n, nil
-		}
-	}
-	for {
-		c.mu.Lock()
-		busy, deadline, wake, until := c.busy, c.deadline, c.wake, c.ended
-		if c.wrote.After(until) {
-			until = c.wrote
-		}
-		c.mu.Unlock()
-		until = until.Add(halfClosedWait)
-		now := time.Now()
-		if !busy || !until.After(now) {
-			return 0, io.EOF
-		}
-		if !deadline.IsZero() {
-			if !deadline.After(now) {
-				return 0, os.ErrDeadlineExceeded
-			}
-			if deadline.Before(until) {
-				until = deadline
-			}
-		}
-		timer := time.NewTimer(until.Sub(now))
-		select {
-		case <-timer.C:
-		case <-wake:
-		case <-c.closed:
-			timer.Stop()
-			return 0, net.ErrClosed
-		}
-		timer.Stop()
-	}
-}
-
-func (c *patientConn) Write(p []byte) (int, error) {
-	n, err := c.conn.Write(p)
-	c.mu.Lock()
-	c.wrote = time.Now()
-	c.mu.Unlock()
-	return n, err
-}
-
-func (c *patientConn) setBusy(busy bool) { c.change(func() { c.busy = busy }) }
-
-func (c *patientConn) SetReadDeadline(t time.Time) error {
-	c.change(func() { c.deadline = t })
-	return c.conn.SetReadDeadline(t)
-}
-
-func (c *patientConn) SetDeadline(t time.Time) error {
-	c.change(func() { c.deadline = t })
-	return c.conn.SetDeadline(t)
-}
-
-func (c *patientConn) change(set func()) {
-	c.mu.Lock()
-	defer c.mu.Unlock()
-	set()
-	close(c.wake)
-	c.wake = make(chan struct{})
-}
 
 func (c *conn) Close() error {
 	if c.closed != nil {
