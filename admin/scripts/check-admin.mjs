@@ -390,6 +390,8 @@ try {
     )
     await p.keyboard.press("Escape")
     await p.setViewportSize(size)
+    // The menu is a closed sheet on a phone; it stands beside the page again a frame after the window is wide.
+    await p.locator('[data-sidebar] a[href="/settings"]').first().waitFor()
     const titles = await p
       .locator("nav a, [data-sidebar] a")
       .evaluateAll((links) => [...new Set(links.map((a) => new URL(a.href).pathname))].filter((path) => path !== "/"))
@@ -2122,14 +2124,17 @@ try {
     await dialog().waitFor({ state: "detached" })
     await button("Invite person")
     await dialog().getByRole("heading", { name: "Invite" }).waitFor()
-    // The Problems tab lists what is watched only where the status service is ours.
-    p = await signedIn("admin")
-    await open("/overview")
+    // The second factor's step is the part that is fetched only when it is reached.
+    p = await signedIn()
+    await p.goto(`${ORIGIN}/login`)
+    await p.getByLabel("Email").fill("root@example.test")
+    await p.getByLabel("Password").fill("correct horse battery")
+    await p.waitForTimeout(1000)
     let gone = true
     await p.route(files, (route) => (gone ? route.abort() : route.continue()))
     p.on("request", (request) => request.isNavigationRequest() && (gone = false))
-    await p.getByRole("tab", { name: "Problems" }).click()
-    await main().getByText("What is watched").first().waitFor()
+    await p.getByRole("button", { name: "Sign in", exact: true }).click()
+    await p.getByLabel("6-digit code").waitFor()
     expect(!gone, "the page was not loaded again")
   })
   await step(

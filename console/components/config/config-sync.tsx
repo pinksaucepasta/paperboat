@@ -28,7 +28,7 @@ import {
   type ConfigTeamSyncRequest,
 } from "@/lib/config-sync"
 import { formatBytes } from "@/lib/format"
-import { useLastCount } from "@/lib/last-count"
+import { useCount, useLastCount } from "@/lib/last-count"
 import { GitHubConnection } from "@/components/config/github-connection"
 import { ConfigRepositories, ConnectDialog } from "@/components/config/repositories"
 import { ApplyCommand, LoadingStartSync, StartSync, useOwnMachine } from "@/components/config/start-sync"
@@ -67,9 +67,12 @@ export function ConfigSync({ machine: tabMachine }: { machine?: Machine }) {
   const { scope, machine } = useListScope(tabMachine)
   // Your GitHub accounts and repositories belong to Personal; a team shows the ones it connected instead.
   const workspace = useWorkspace()
-  const personal = workspace?.kind !== "team"
+  // The cookie's workspace: known in the browser before the session is (the prerendered shell).
+  const workspaceId = useWorkspaceId()
+  const personal = workspace ? workspace.kind !== "team" : workspaceId === "personal"
   // A team's owners and admins connect its repositories with their own GitHub accounts, so they see them here too.
-  const teamAdmin = workspace?.kind === "team" && (workspace.role === "owner" || workspace.role === "admin")
+  const teamAdmin =
+    useCount("team-admin", workspace && Number(!personal && ["owner", "admin"].includes(workspace.role ?? ""))) === 1
   // Without a GitHub app a person, and a team, connects with an access token.
   const github = useFeature("github")
   const byToken = useFeature("github_token")
@@ -117,11 +120,11 @@ export function ConfigSync({ machine: tabMachine }: { machine?: Machine }) {
   const shownEnvironments = pages.page === 1 ? [...lifted, ...environments] : environments
   const shownTotal = (status.data?.total ?? 0) + lifted.length
   const plainIdleTotal = idle.data ? Math.max(0, idle.data.total - lifted.length) : undefined
-  // The cookie's workspace: known in the browser before the session is (the prerendered shell).
-  const workspaceId = useWorkspaceId()
+  // The first page also has the machines a team's request or failure lifts out of the folded ones: it waits for both.
+  const listing = status.isPending || (!scope && pages.page === 1 && idle.isPending)
   const lastRows = useLastCount(
     `config:${workspaceId}:${scope ?? ""}:${q}:${pages.page}`,
-    status.data ? environments.length : undefined,
+    listing || !status.data ? undefined : shownEnvironments.length,
   )
 
   // Remembered, so the line below the list is there before the answer is.
@@ -150,7 +153,7 @@ export function ConfigSync({ machine: tabMachine }: { machine?: Machine }) {
         empty={<NotSetUp />}
       >
         <AllMachines
-          loading={status.isPending}
+          loading={listing}
           lastRows={lastRows}
           environments={shownEnvironments}
           total={shownTotal}
@@ -167,7 +170,7 @@ export function ConfigSync({ machine: tabMachine }: { machine?: Machine }) {
           }}
         />
       </ListOrEmpty>
-      {(github || byToken) && teamAdmin && <TeamRepositories team={workspace.id} />}
+      {(github || byToken) && teamAdmin && <TeamRepositories team={workspaceId} />}
       {personal && <ConfigRepositories />}
       {(github ? personal || teamAdmin : byToken && personal) && <GitHubConnection />}
     </div>
@@ -356,7 +359,8 @@ function MachineTable(props: {
           {
             header: "Status",
             className: "w-[45%] sm:w-[16%] xl:w-[15%]",
-            bar: "w-14",
+            // Most machines are in sync, which says nothing here.
+            empty: true,
             cell: (environment) => {
               const state = syncState(environment)
               return (
@@ -473,7 +477,9 @@ function MachineSync({ environment, machine }: { environment: ConfigEnvironment;
   useLastCount(offKey, Number(nothingSyncs))
   return (
     <div className="flex flex-col gap-10">
-      {environment.team_request && <TeamSyncRequestSection request={environment.team_request} />}
+      <KeptPart name="request">
+        {environment.team_request ? <TeamSyncRequestSection request={environment.team_request} /> : null}
+      </KeptPart>
       {(!nothingSyncs || detail || environment.team_failure || actions.length > 0) && (
         <div className="flex flex-col gap-1.5">
           {!nothingSyncs && (
@@ -588,6 +594,7 @@ function MachineSyncSkeleton({ machine }: { machine?: Machine }) {
   const off = useLastCount(offKey, undefined) === 1
   return (
     <div className="flex flex-col gap-10">
+      <KeptPart name="request" />
       {!off && <TextSkeleton className="w-48" />}
       <section className="flex flex-col gap-3">
         <SectionHeading title="Details" />

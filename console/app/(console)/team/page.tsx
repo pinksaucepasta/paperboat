@@ -1,10 +1,10 @@
 import type { Metadata } from "next"
-import { Suspense } from "react"
 import { queryKeys } from "@/lib/query-keys"
 import { sections } from "@/lib/sections"
 import { SectionPage } from "@/components/section-page"
 import { TeamPage, Teams } from "@/components/team/team-page"
 import { WithSession } from "@/components/with-session"
+import { Part } from "@/components/part"
 
 export const metadata: Metadata = { title: sections.team.title }
 
@@ -29,9 +29,9 @@ export default function Page() {
     <WithSession reads={reads}>
       <SectionPage id="team">
         {/* TeamPage reads ?team= and ?tab= (useSearchParams), which a prerender can't know. */}
-        <Suspense fallback={<Teams />}>
+        <Part fallback={<Teams />}>
           <TeamPage />
-        </Suspense>
+        </Part>
       </SectionPage>
     </WithSession>
   )

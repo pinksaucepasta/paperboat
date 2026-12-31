@@ -79,7 +79,7 @@ export const billingPath = (workspace: string) =>
   workspace === "personal" ? "billing/workspaces/personal" : `billing/workspaces/teams/${encodeURIComponent(workspace)}`
 
 /** One read: its query key and what the query keeps, or undefined when the browser has to ask itself. */
-type Read = { key: readonly unknown[]; value: Promise<unknown> }
+type Read = { key: readonly unknown[]; value: Promise<unknown>; above?: true }
 
 /**
  * What every page shows (the user menu, the workspace crumb, the quota banner), fetched once per
@@ -137,6 +137,8 @@ export type PageRead = {
   select?: (data: Record<string, unknown>) => unknown
   /** Lists the browser query reads with it, by the field each fills (a team's members). A list longer than one page is left to the browser. */
   lists?: Record<string, string>
+  /** It decides whether something stands above the page: on a slow server the page waits longer for it. */
+  above?: true
 }
 
 /** A page's first reads, for the selected workspace and the page's own query (`?machine=`). */
@@ -186,6 +188,7 @@ export const readMachinesPage = (workspace: string): PageRead[] => {
 
 /** How long the page waits for its data. A slower answer follows in the same response, into a page that already stands. */
 const patience = 300
+const patienceAbove = 1_000
 
 /** The session data, plus a page's own reads (see `WithSession`), for every console page. */
 export async function prefetchSession(reads?: PageReads): Promise<{
@@ -215,7 +218,10 @@ export async function prefetchSession(reads?: PageReads): Promise<{
     if (value === undefined) return
     return read.infinite ? { pages: [value], pageParams: [""] } : value
   }
-  const all: Read[] = [...(await session()), ...list.map((read) => ({ key: read.key, value: own(read) }))]
+  const all: Read[] = [
+    ...(await session()),
+    ...list.map((read) => ({ key: read.key, value: own(read), above: read.above })),
+  ]
   const queryClient = new QueryClient()
   const answered = new Set<Read>()
   const settled = Promise.all(
@@ -226,7 +232,9 @@ export async function prefetchSession(reads?: PageReads): Promise<{
     }),
   )
   // A terminal connects with its data; every other page can stand without it.
-  await (bare ? settled : Promise.race([settled, new Promise((done) => setTimeout(done, patience))]))
-  const late = all.filter((read) => !answered.has(read))
+  const within = (time: number) => new Promise((done) => setTimeout(done, time))
+  const above = Promise.race([Promise.all(all.map((read) => read.above && read.value)), within(patienceAbove)])
+  await (bare ? settled : Promise.race([settled, Promise.all([within(patience), above])]))
+  const late = all.flatMap((read) => (answered.has(read) ? [] : [{ key: read.key, value: read.value }]))
   return { state: dehydrate(queryClient), late, workspace, viewer, ended: auth.ended }
 }

@@ -18,7 +18,7 @@ import { Label } from "@/components/label"
 import { send, useApiQuery } from "@/lib/api"
 import { useCount } from "@/lib/last-count"
 import { cn } from "@/lib/utils"
-import { useKeptHeight } from "@/components/kept"
+import { useKeptHeight, useKeptRows } from "@/components/kept"
 import type { Problem } from "@/lib/problems"
 import { TextSkeleton } from "@/components/skeletons"
 
@@ -96,7 +96,7 @@ export function StatusPage() {
       ? page.public.components.reduce((bits, c, n) => bits + (c.state === "operational" ? 0 : 2 ** n), 0)
       : undefined,
   )
-  const [list, height] = useKeptHeight<HTMLUListElement>("components", Boolean(page))
+  const [list, heightOf] = useKeptRows("components", Boolean(page))
   if (query.isError && !page)
     return <ErrorBlock what="the status page" error={query.error} retry={() => query.refetch()} />
   if (page && !page.configured)
@@ -104,18 +104,31 @@ export function StatusPage() {
   return (
     <>
       <Panel title="What users see now">
-        <ul
-          ref={list}
-          style={page ? undefined : { height }}
-          className={cn("border-t border-divider text-sm", !page && "grid auto-rows-fr")}
-        >
+        <ul ref={list} className="border-t border-divider text-sm">
           {!page &&
-            Array.from({ length }, (_, n) => (
-              <li key={n} className="flex min-h-12 items-center border-b border-divider">
-                <Skeleton className="h-4 w-48" />
-                {Math.floor(bad / 2 ** n) % 2 === 1 && <Skeleton className="ml-auto h-3 w-20" />}
-              </li>
-            ))}
+            Array.from({ length }, (_, n) => {
+              const unwell = Math.floor(bad / 2 ** n) % 2 === 1
+              // Under it the parts of it that are not well, a line (18 px) each.
+              const units = unwell ? Math.max(0, Math.round(((heightOf(n) ?? 0) - 39) / 18)) : 0
+              return (
+                <li
+                  key={n}
+                  style={{ height: heightOf(n) }}
+                  className="flex min-h-12 flex-col justify-center border-b border-divider py-2"
+                >
+                  <span className="flex justify-between gap-4">
+                    <TextSkeleton className="w-48" />
+                    {unwell && <TextSkeleton className="w-20" />}
+                  </span>
+                  {Array.from({ length: units }, (_, line) => (
+                    <span key={line} className="flex justify-between gap-4 text-xs">
+                      <TextSkeleton line="text-xs" className="w-32" />
+                      <TextSkeleton line="text-xs" className="w-16" />
+                    </span>
+                  ))}
+                </li>
+              )
+            })}
           {page?.public.components.map((c) => (
             <li
               key={c.id}

@@ -28,14 +28,19 @@ import { Time } from "@/components/time"
 import { Button } from "@/components/button"
 import { Dialog, DialogContent, DialogTitle } from "@/components/dialog"
 import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuTrigger } from "@/components/dropdown-menu"
+import { KeptPart } from "@/components/kept"
 import { TextSkeleton } from "@/components/skeletons"
+import { Skeleton } from "@/components/ui/skeleton"
 
 /** The repositories a team's policy can give its machines (owners and admins). */
 export function TeamRepositories({ team }: { team: string }) {
   const queryClient = useQueryClient()
   const query = useApiQuery(teamRepositoriesQuery(team))
   // Without a GitHub app the team gives an access token, for a new repository or again for a connected one.
-  const github = useApiQuery(githubStatusQuery).data
+  const status = useApiQuery(githubStatusQuery)
+  const github = status.data
+  // How a repository stands, and the notice above them, take both.
+  const loading = query.isPending || status.isPending
   const tokenUrl = github?.team_token_url
   // Connected before the server got its GitHub app, or lost it.
   const changed = (repository: TeamRepository) =>
@@ -68,17 +73,27 @@ export function TeamRepositories({ team }: { team: string }) {
         </p>
       </div>
       <div className="flex flex-col border-t border-divider">
-        {items.some(changed) && (
-          <SignInChanged byToken={Boolean(tokenUrl)}>
-            Connect the team’s repositories again so that they go on syncing. The files on machines stay.
-          </SignInChanged>
-        )}
+        <KeptPart name="team-changed">
+          {loading
+            ? undefined
+            : items.some(changed) && (
+                <SignInChanged byToken={Boolean(tokenUrl)}>
+                  Connect the team’s repositories again so that they go on syncing. The files on machines stay.
+                </SignInChanged>
+              )}
+        </KeptPart>
         {query.isError ? (
           <LoadError what="team repositories" error={query.error} retry={() => query.refetch()} />
-        ) : !query.data ? (
+        ) : loading ? (
           Array.from({ length: Math.max(1, last) }, (_, index) => (
-            <div key={index} className="flex min-h-14 items-center border-b border-divider">
-              <TextSkeleton className="w-48" />
+            <div key={index} className="flex h-14.25 items-center gap-3 border-b border-divider">
+              <div className="min-w-0 flex-1">
+                <TextSkeleton className="w-48" />
+              </div>
+              <TextSkeleton line="max-lg:hidden" className="w-60" />
+              <TextSkeleton line="max-sm:hidden" className="w-20" />
+              <Skeleton className="h-8 w-32" />
+              <div className="w-8" />
             </div>
           ))
         ) : items.length === 0 ? (

@@ -5,6 +5,7 @@ import { DownloadSimpleIcon } from "@phosphor-icons/react"
 import { useInfiniteQuery } from "@tanstack/react-query"
 import { useMemo, useState } from "react"
 import { useFeature } from "@/lib/features"
+import { useCount } from "@/lib/last-count"
 import { replaceParams } from "@/lib/replace-params"
 import { ApiError, meQuery, useApiQuery, useWorkspace, type Machine } from "@/lib/api"
 import { useBilling } from "@/lib/billing"
@@ -94,7 +95,8 @@ export function LogsPage({ machine: tabMachine }: { machine?: Machine }) {
     [teamData, me],
   )
   // Owners, admins and auditors of a team read its streams and all of its logs (teams-business.md).
-  const auditor = team && ["owner", "admin", "auditor"].includes(workspace.role ?? "")
+  const auditor =
+    useCount("auditor", workspace && Number(team && ["owner", "admin", "auditor"].includes(workspace.role ?? ""))) === 1
   // The server gives everyone else what they did and what happened on their own machines.
   const ownOnly = team && !auditor
   const sendable = useFeature("audit_streams")
@@ -189,8 +191,8 @@ export function LogsPage({ machine: tabMachine }: { machine?: Machine }) {
         )}
         {view === "activity" && <ActivityLog place={place} query={activity} onReadingChange={setReading} />}
         {view === "network" && <NetworkLog place={place} query={flows} onReadingChange={setReading} />}
-        {view === "streaming" && workspace && (
-          <AuditStreams team={workspace.id} canConfigure={workspace.role !== "auditor"} />
+        {view === "streaming" && (
+          <AuditStreams team={workspace?.id ?? workspaceId} canConfigure={workspace?.role !== "auditor"} />
         )}
       </div>
     </section>

@@ -23,7 +23,8 @@ import { Button } from "@/components/button"
 import { DangerButton } from "@/components/danger-button"
 import { Dialog, DialogContent, DialogFooter, DialogHeader, DialogTitle } from "@/components/dialog"
 import { Switch } from "@/components/switch"
-import { Skeleton } from "@/components/ui/skeleton"
+import { TextSkeleton } from "@/components/skeletons"
+import { useCount } from "@/lib/last-count"
 import { ErrorMessage } from "@/components/error-reference"
 import { useShellState } from "@/lib/use-shell-state"
 
@@ -47,7 +48,8 @@ const kinds: Record<StreamKind, { title: string; about: string }> = {
 
 export function AuditStreams({ team, canConfigure }: { team: string; canConfigure: boolean }) {
   const streams = useApiQuery(auditStreamsQuery(team))
-  if (streams.isPending) return <Skeleton className="h-40 w-full" />
+  // Without the plan the page is one line, also while it loads.
+  const offered = useCount("streams", streams.isPending ? undefined : Number(!streams.isError), 1) > 0
   if (streams.isError) {
     const plan = streams.error instanceof ApiError && streams.error.code === "team_plan_required"
     return (
@@ -56,6 +58,12 @@ export function AuditStreams({ team, canConfigure }: { team: string; canConfigur
       </p>
     )
   }
+  if (!offered)
+    return (
+      <div className="py-6">
+        <TextSkeleton className="w-80" />
+      </div>
+    )
   return (
     <div className="flex flex-col gap-10">
       <p className="max-w-2xl text-sm text-muted-foreground">Events arrive within about a minute, in order.</p>
@@ -64,7 +72,8 @@ export function AuditStreams({ team, canConfigure }: { team: string; canConfigur
           key={kind}
           team={team}
           kind={kind}
-          stream={streams.data.find((stream) => stream.kind === kind)}
+          loading={!streams.data}
+          stream={streams.data?.find((stream) => stream.kind === kind)}
           canConfigure={canConfigure}
         />
       ))}
@@ -75,15 +84,24 @@ export function AuditStreams({ team, canConfigure }: { team: string; canConfigur
 function Destination({
   team,
   kind,
+  loading,
   stream,
   canConfigure,
 }: {
   team: string
   kind: StreamKind
+  loading: boolean
   stream?: AuditStream
   canConfigure: boolean
 }) {
   const time = useTimeFormat()
+  // 0 without one; else 1, 2 more when something waits, 4 more after an error.
+  const last = useCount(
+    `stream-${kind}`,
+    loading ? undefined : stream ? 1 + (stream.pending > 0 ? 2 : 0) + (stream.last_error ? 4 : 0) : 0,
+  )
+  const has = last > 0
+  const value = <TextSkeleton className="w-40" />
   const queryClient = useQueryClient()
   const [editing, setEditing] = useShellState(`logs/audit-streams.tsx:editing:${kind}`, false)
   const [removing, setRemoving] = useState(false)
@@ -102,29 +120,35 @@ function Destination({
       action={
         canConfigure && (
           <span className="flex gap-2">
-            {stream && (
-              <Button variant="outline" disabled={test.isPending} onClick={() => test.mutate()}>
+            {has && (
+              <Button variant="outline" disabled={loading || test.isPending} onClick={() => test.mutate()}>
                 {test.isPending ? "Sending…" : "Send test event"}
               </Button>
             )}
-            <Button variant={stream ? "outline" : "default"} onClick={() => setEditing(true)}>
-              {stream ? "Edit" : "Set up"}
+            <Button variant={has ? "outline" : "default"} disabled={loading} onClick={() => setEditing(true)}>
+              {has ? "Edit" : "Set up"}
             </Button>
           </span>
         )
       }
     >
-      {!stream ? (
+      {!has ? (
         <p className="py-3 text-sm text-muted-foreground">Not set up.</p>
       ) : (
         <>
           <Row label={kind === "s3" ? "Bucket" : "Endpoint"}>
-            <span className="font-mono text-code">
-              {kind === "s3" ? `${stream.bucket}/${stream.prefix ?? ""}` : stream.url}
-            </span>
+            {!stream ? (
+              value
+            ) : (
+              <span className="font-mono text-code">
+                {kind === "s3" ? `${stream.bucket}/${stream.prefix ?? ""}` : stream.url}
+              </span>
+            )}
           </Row>
           <Row label="Status">
-            {stream.failing_since ? (
+            {!stream ? (
+              value
+            ) : stream.failing_since ? (
               <span className="text-destructive">Failing since {time.dateTime(stream.failing_since)}</span>
             ) : stream.last_delivered_at ? (
               `Delivered ${time.relative(stream.last_delivered_at)}`
@@ -132,7 +156,7 @@ function Destination({
               "Waiting for the first event"
             )}
           </Row>
-          {stream.pending > 0 && <Row label="Waiting to be sent">{stream.pending} events</Row>}
+          {(last & 2) > 0 && <Row label="Waiting to be sent">{stream ? `${stream.pending} events` : value}</Row>}
           <SettingRow
             label="Include network flows"
             htmlFor={`stream-${kind}-flows`}
@@ -147,13 +171,15 @@ function Destination({
             <Switch
               id={`stream-${kind}-flows`}
               data-stream-flows={kind}
-              checked={flows.isPending ? flows.variables : stream.include_flows}
-              disabled={!canConfigure || flows.isPending}
+              checked={flows.isPending ? flows.variables : (stream?.include_flows ?? false)}
+              disabled={!canConfigure || loading || flows.isPending}
               onCheckedChange={(checked) => flows.mutate(checked)}
             />
           </SettingRow>
-          {stream.last_error && (
-            <p className="border-b border-divider py-3 text-sm text-destructive">Last error: {stream.last_error}</p>
+          {(last & 4) > 0 && (
+            <div className="border-b border-divider py-3 text-sm text-destructive">
+              {stream ? `Last error: ${stream.last_error}` : value}
+            </div>
           )}
           {test.isSuccess && <p className="py-2 text-sm text-muted-foreground">Test event delivered.</p>}
           {test.isError && (
@@ -162,7 +188,7 @@ function Destination({
             </p>
           )}
           {canConfigure && (
-            <DangerButton className="mt-2 self-start" onClick={() => setRemoving(true)}>
+            <DangerButton className="mt-2 self-start" disabled={loading} onClick={() => setRemoving(true)}>
               Stop streaming
             </DangerButton>
           )}

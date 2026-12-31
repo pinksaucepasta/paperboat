@@ -1,3 +1,4 @@
+import { useEffect } from "react"
 import { CommandSearch } from "@/components/command-search"
 import { CopyText, copyShown } from "@/components/copy-button"
 import { Detail } from "@/components/detail"
@@ -6,8 +7,8 @@ import { ProblemsBell } from "@/components/problems/bell"
 import { PageMain, PageTitle } from "@/components/page-main"
 import { PageTabs, tabPanelProps, type PageTab } from "@/components/page-tabs"
 import { SectionHeading } from "@/components/section"
-import { useKeptHeight } from "@/components/kept"
-import { useCount } from "@/lib/last-count"
+import { KeptWidth, useKeptHeight } from "@/components/kept"
+import { useCount, useKeepCount } from "@/lib/last-count"
 import { cn } from "@/lib/utils"
 import { TextSkeleton } from "@/components/skeletons"
 
@@ -59,6 +60,14 @@ export function RecordHeader({
   const loading = !known
   // On a phone they take more than one line.
   const [line, height = 22] = useKeptHeight("facts", !loading)
+  // How far to the right they reach, which KeptWidth reads.
+  const keepCount = useKeepCount()
+  useEffect(() => {
+    const el = line.current
+    if (loading || !el?.childElementCount) return
+    const right = Math.max(...[...el.children].map((fact) => fact.getBoundingClientRect().right))
+    keepCount("{path}:width-facts", Math.round(right - el.getBoundingClientRect().left))
+  })
   return (
     <header className="flex flex-wrap items-start gap-x-4 gap-y-3">
       <div className="flex min-w-0 flex-1 basis-60 flex-col gap-1">
@@ -70,7 +79,9 @@ export function RecordHeader({
         <div ref={line} className="flex flex-wrap items-center gap-x-2 gap-y-0.5 text-sm text-muted-foreground">
           {loading
             ? Array.from({ length: Math.max(1, Math.round((height + 2) / 24)) }, (_, row) => (
-                <TextSkeleton key={row} line="w-full" className="w-72" />
+                <span key={`loading-${row}`} className="flex h-[1lh] w-full items-center">
+                  <KeptWidth name="facts" className="h-[0.8em] w-72 max-w-full" />
+                </span>
               ))
             : shown.map((fact, index) => (
                 <span key={index} className="flex max-w-full min-w-0 items-center">

@@ -18,8 +18,8 @@ import {
   roleLabels,
   teamIdProblem,
 } from "@/lib/teams"
-import { setWorkspace } from "@/lib/workspace"
-import { TeamManage } from "@/components/team/team-members"
+import { setWorkspace, useWorkspaceId } from "@/lib/workspace"
+import { TeamManage, TeamSkeleton, teamTabOf } from "@/components/team/team-members"
 import { Time } from "@/components/time"
 import { Avatar, AvatarFallback } from "@/components/ui/avatar"
 import { Button } from "@/components/button"
@@ -43,6 +43,7 @@ export function TeamPage() {
   // `?team=<id>` (the WorkOS Admin Portal returns to /team?team=<id>&tab=security) opens that
   // team when it is one of yours; the server still checks every request.
   const params = useSearchParams()
+  const chosen = useWorkspaceId()
   const wanted = params.get("team")
   const create = params.get("create") === "1"
   const workspaces = useApiQuery(workspacesQuery).data
@@ -52,8 +53,9 @@ export function TeamPage() {
     if (wanted && wanted !== workspace?.id && workspaces?.some((item) => item.kind === "team" && item.id === wanted))
       setWorkspace(wanted)
   }, [wanted, workspace?.id, workspaces])
-  // Before the workspace is known (the prerendered shell) the page draws the Teams view, whose
-  // buttons and headings are fixed; only its rows are placeholders.
+  // Before the workspace is known the cookie says which of the two pages it is; the prerendered shell draws the Teams
+  // view, whose buttons and headings are fixed: only its rows are placeholders.
+  if (!workspace && chosen !== "personal") return <TeamSkeleton id={chosen} tab={teamTabOf(params.get("tab"))} />
   if (!workspace) return <Teams createRequested={create} />
   return workspace.kind === "team" ? <TeamManage workspace={workspace} /> : <Teams createRequested={create} />
 }

@@ -13,6 +13,11 @@ import { Row, Section } from "@/components/section"
 import { useSaveIdentity } from "@/components/team/team-security"
 import { Time } from "@/components/time"
 
+export const setupLinkAbout = {
+  title: "Setup link",
+  body: "Lets your IT person connect the company sign-in and directory sync without a Paperboat account.",
+}
+
 /** A link for somebody at the company who sets up the sign-in and the directory without an account here. */
 export function SetupLink({ team, link }: { team: string; link: TeamIdentity["setup_link"] }) {
   const save = useSaveIdentity(team)
@@ -20,10 +25,7 @@ export function SetupLink({ team, link }: { team: string; link: TeamIdentity["se
   return (
     <Section
       title="Setup link"
-      info={{
-        title: "Setup link",
-        body: "Lets your IT person connect the company sign-in and directory sync without a Paperboat account.",
-      }}
+      info={setupLinkAbout}
       action={
         <span className="flex gap-2">
           {link && (

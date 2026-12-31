@@ -2,7 +2,7 @@
 
 import { useLastCount } from "@/lib/last-count"
 import Link from "next/link"
-import { useEffect, useRef } from "react"
+import { useLayoutEffect, useRef } from "react"
 import { formatCount } from "@/lib/format"
 import { useHydrated } from "@/lib/use-hydrated"
 import { cn } from "@/lib/utils"
@@ -58,7 +58,7 @@ export function PageTabs<Id extends string>({
 }) {
   // On a phone the open tab can start outside the sideways-scrolling row: bring it into view.
   const bar = useRef<HTMLElement>(null)
-  useEffect(() => {
+  useLayoutEffect(() => {
     const show = () => bar.current && showOpen(bar.current)
     show()
     // The web font is wider than its stand-in: a tab that fitted can end up cut.

@@ -48,6 +48,7 @@ export default function TeamPage() {
       ? `/v1/admin/billing/workspaces/${encodeURIComponent(`team:${id}`)}/entitlements`
       : null,
   )
+  const allowed = entitlements.data ?? (entitlements.isLoading || !t ? undefined : null)
   const shown = tabs.filter((tab) => admin || !adminTabs.includes(tab))
   const [tab, setTab] = useTab(shown)
   const [dialog, setDialog] = useState<"ban" | "unban" | "give">()
@@ -89,7 +90,7 @@ export default function TeamPage() {
             id={id}
             customer={t}
             banned={Boolean(t?.banned_at)}
-            entitlements={entitlements.data ?? (entitlements.isLoading || !t ? undefined : null)}
+            entitlements={allowed}
             unban={() => setDialog("unban")}
             give={() => setDialog("give")}
           />
@@ -110,8 +111,8 @@ export default function TeamPage() {
                     {admin && !t?.deleted_at && <Usage query={entitlements} />}
                     <Plan record={t} team />
                     <Allowances
-                      entitlements={entitlements.data}
-                      plan={t?.billing && { billing: t.billing, name: teamName(t) }}
+                      entitlements={allowed}
+                      plan={t && (t.billing ? { billing: t.billing, name: teamName(t) } : null)}
                     />
                   </>
                 )}

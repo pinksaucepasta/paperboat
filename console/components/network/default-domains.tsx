@@ -35,7 +35,7 @@ export function DefaultDomains() {
           </div>
           <div className="min-w-0 sm:w-1/2">
             {domain === undefined ? (
-              <TextSkeleton line="my-2 text-sm" className="w-40" />
+              <TextSkeleton line="my-1.5 font-mono text-code" className="w-40" />
             ) : (
               domain && <CopyRow value={domain} className="-ml-2.5 font-mono text-code sm:ml-0" />
             )}

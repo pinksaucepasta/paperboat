@@ -48,7 +48,9 @@ import {
   DropdownMenuTrigger,
 } from "@/components/dropdown-menu"
 import { Field, FieldLabel } from "@/components/ui/field"
+import { KeptPart } from "@/components/kept"
 import { Skeleton } from "@/components/ui/skeleton"
+import { useCount } from "@/lib/last-count"
 import { Switch } from "@/components/switch"
 import { CopyButton, useCopy } from "@/components/copy-button"
 import { ErrorMessage, errorToast } from "@/components/error-reference"
@@ -94,6 +96,16 @@ export function TerminalShareDialog({
       </DialogContent>
     </Dialog>
   )
+}
+
+/** Whether it can be stopped and whether an invite can be copied. */
+const offersOf = (policy: AccessPolicy, code: CodeAccess) => {
+  const rules = policy.workspace_policy
+  const refused = rules.sharing === "off" || rules.everyone === "none"
+  return [
+    policy.audience !== "owner" || codeInUse(code),
+    !refused && (policy.audience !== "owner" || rules.sharing !== "emails"),
+  ]
 }
 
 type Audience = { audience: AccessPolicy["audience"]; emails: string[]; typists: string[] }
@@ -155,7 +167,35 @@ function Share({
     },
   })
 
-  if (policy.isPending || access.isPending) return <Skeleton className="h-40" />
+  // The buttons it had: Stop sharing and Copy invite, a bit each.
+  const known = policy.data && access.data
+  const buttons = useCount(
+    "share-buttons",
+    known && offersOf(policy.data, access.data).reduce((bits, offered, bit) => bits + (offered ? 1 << bit : 0), 0),
+    3,
+  )
+  if (policy.isPending || access.isPending)
+    return (
+      <>
+        <KeptPart name="share" first={254} />
+        <DialogFooter>
+          {(buttons & 1) > 0 && (
+            <DangerButton className="sm:mr-auto sm:-ml-2.5" disabled>
+              Stop sharing
+            </DangerButton>
+          )}
+          <Button variant="secondary" size="lg" onClick={onDone}>
+            Done
+          </Button>
+          {(buttons & 2) > 0 && (
+            <Button size="lg" disabled>
+              <CopyIcon data-icon="inline-start" />
+              Copy invite
+            </Button>
+          )}
+        </DialogFooter>
+      </>
+    )
   if (policy.isError || access.isError)
     return (
       <LoadError
@@ -198,17 +238,19 @@ function Share({
   if (rules.sharing === "off" || rules.everyone === "none")
     return (
       <>
-        <p className="text-sm" data-terminal-share-refused>
-          Your{" "}
-          <Link
-            href="/access"
-            className="underline underline-offset-4"
-            onClick={() => session.owner_team_id && setWorkspace(session.owner_team_id)}
-          >
-            policy
-          </Link>{" "}
-          doesn’t allow sharing {rules.sharing === "off" ? "terminals" : "this terminal"}.
-        </p>
+        <KeptPart name="share">
+          <p className="text-sm" data-terminal-share-refused>
+            Your{" "}
+            <Link
+              href="/access"
+              className="underline underline-offset-4"
+              onClick={() => session.owner_team_id && setWorkspace(session.owner_team_id)}
+            >
+              policy
+            </Link>{" "}
+            doesn’t allow sharing {rules.sharing === "off" ? "terminals" : "this terminal"}.
+          </p>
+        </KeptPart>
         <DialogFooter>
           {stopButton}
           <Button variant="secondary" size="lg" onClick={onDone}>
@@ -223,66 +265,70 @@ function Share({
     save.mutate({ audience: emails.length ? "specific_emails" : "owner", emails, typists })
 
   return (
-    <div className="flex min-w-0 flex-col gap-4">
-      {team && (
-        <Label className="flex items-center justify-between gap-4 text-sm">
-          <span>
-            Everyone in {team} can join
-            <span className="block text-xs text-muted-foreground">{teamRights}</span>
-          </span>
-          <Switch
-            checked={shown.audience === "team"}
-            disabled={save.isPending}
-            onCheckedChange={(on) => save.mutate({ audience: on ? "team" : "owner", emails: [], typists: [] })}
-          />
-        </Label>
-      )}
-
-      {shown.audience !== "team" && (
-        <AccessList
-          entries={shown.emails}
-          disabled={save.isPending}
-          onChange={(emails) =>
-            setPeople(
-              emails,
-              shown.typists.filter((entry) => emails.includes(entry)),
-            )
-          }
-          hint={
-            shown.emails.length
-              ? "Only these people can join, after signing in."
-              : signInOnly
-                ? `Only people you add can join, after signing in (${policyName}).`
-                : "Leave empty to let anyone with the link and code join."
-          }
-          rowAction={(email) => (
-            <RoleMenu
-              value={shown.typists.includes(email) ? "interactive" : "viewer"}
-              limit={limitOf(rules, email)}
-              policyName={policyName}
-              disabled={email.startsWith("*@") || save.isPending}
-              onChange={(role) => {
-                const typists =
-                  role === "interactive" ? [...shown.typists, email] : shown.typists.filter((entry) => entry !== email)
-                if (role === "interactive") setConfirm({ who: email, apply: () => setPeople(shown.emails, typists) })
-                else setPeople(shown.emails, typists)
-              }}
+    <>
+      <KeptPart name="share" className="min-w-0 gap-4">
+        {team && (
+          <Label className="flex items-center justify-between gap-4 text-sm">
+            <span>
+              Everyone in {team} can join
+              <span className="block text-xs text-muted-foreground">{teamRights}</span>
+            </span>
+            <Switch
+              checked={shown.audience === "team"}
+              disabled={save.isPending}
+              onCheckedChange={(on) => save.mutate({ audience: on ? "team" : "owner", emails: [], typists: [] })}
             />
-          )}
-          rowNote={(entry) => undecidedText(rules, entry, policyName)}
-          whenEmpty={
-            !signInOnly && (
-              <JoiningInfo
-                session={session}
-                access={code}
-                watchOnly={rules.everyone === "viewer" ? policyName : undefined}
-                now={now}
-                onConfirm={setConfirm}
+          </Label>
+        )}
+
+        {shown.audience !== "team" && (
+          <AccessList
+            entries={shown.emails}
+            disabled={save.isPending}
+            onChange={(emails) =>
+              setPeople(
+                emails,
+                shown.typists.filter((entry) => emails.includes(entry)),
+              )
+            }
+            hint={
+              shown.emails.length
+                ? "Only these people can join, after signing in."
+                : signInOnly
+                  ? `Only people you add can join, after signing in (${policyName}).`
+                  : "Leave empty to let anyone with the link and code join."
+            }
+            rowAction={(email) => (
+              <RoleMenu
+                value={shown.typists.includes(email) ? "interactive" : "viewer"}
+                limit={limitOf(rules, email)}
+                policyName={policyName}
+                disabled={email.startsWith("*@") || save.isPending}
+                onChange={(role) => {
+                  const typists =
+                    role === "interactive"
+                      ? [...shown.typists, email]
+                      : shown.typists.filter((entry) => entry !== email)
+                  if (role === "interactive") setConfirm({ who: email, apply: () => setPeople(shown.emails, typists) })
+                  else setPeople(shown.emails, typists)
+                }}
               />
-            )
-          }
-        />
-      )}
+            )}
+            rowNote={(entry) => undecidedText(rules, entry, policyName)}
+            whenEmpty={
+              !signInOnly && (
+                <JoiningInfo
+                  session={session}
+                  access={code}
+                  watchOnly={rules.everyone === "viewer" ? policyName : undefined}
+                  now={now}
+                  onConfirm={setConfirm}
+                />
+              )
+            }
+          />
+        )}
+      </KeptPart>
 
       <DialogFooter>
         {stopButton}
@@ -315,7 +361,7 @@ function Share({
           </AlertDialogFooter>
         </AlertDialogContent>
       </AlertDialog>
-    </div>
+    </>
   )
 }
 

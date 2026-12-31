@@ -188,8 +188,10 @@ export function Allowances({
   entitlements,
   plan,
 }: {
-  entitlements?: Entitlements
-  plan?: { billing: Schemas["OperatorBilling"]; name: string }
+  /** Undefined while they load, null when they are not asked for or did not come. */
+  entitlements?: Entitlements | null
+  /** Undefined while the record loads, null without a plan. */
+  plan?: { billing: Schemas["OperatorBilling"]; name: string } | null
 }) {
   const running = entitlements?.grants.filter((g) => g.running) ?? []
   const given = plan?.billing.granted ? plan : undefined

@@ -18,6 +18,7 @@ import { Field, FieldLabel } from "@/components/ui/field"
 import { Input } from "@/components/input"
 import { InputGroup, InputGroupAddon, InputGroupInput } from "@/components/input-group"
 import { ErrorMessage } from "@/components/error-reference"
+import { Part } from "@/components/part"
 import { FilterChip, FilterMenu, type ListFilter } from "@/components/filters"
 import { TextButton } from "@/components/text-button"
 import { replaceParams } from "@/lib/replace-params"
@@ -41,9 +42,9 @@ export const useUrlValue = (key: string) => useContext(UrlParams)?.get(key) ?? n
  */
 export function UrlScope({ children }: { children: React.ReactNode }) {
   return (
-    <Suspense fallback={children}>
+    <Part fallback={children}>
       <FromUrl>{children}</FromUrl>
-    </Suspense>
+    </Part>
   )
 }
 

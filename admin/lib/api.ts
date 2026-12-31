@@ -5,6 +5,7 @@ import { ApiError } from "@/lib/api-error"
 import { noteBuildHeader } from "@/lib/app-version"
 import type { components, paths } from "@/lib/api-schema"
 import { traceFrom } from "@/lib/error-reference"
+import { can, type Role } from "@/lib/roles"
 import { answered, bounded, idempotencyKey, readAnswer, refusal, type Answer } from "@/lib/request"
 
 /** Server schemas, generated from server/docs/openapi.json (`bun run api:types`). */
@@ -149,15 +150,7 @@ export function useOperator(): Operator | undefined {
   return useApiQuery<Operator>(operatorQuery.key, operatorQuery.path, undefined, Infinity).data
 }
 
-export type Role = Operator["role"]
-
-/** The roles that may do what, as the server decides it; here they only hide what would be refused. */
-export const can = {
-  admin: ["admin"],
-  people: ["admin", "support", "billing"],
-  billing: ["admin", "billing"],
-  operate: ["admin", "operations"],
-} satisfies Record<string, Role[]>
+export type { Role }
 
 /** Whether the server has something for this part of the panel: a server someone runs themselves sells no plans, publishes no releases and has no status page. */
 export function useFeature(name: Operator["features"][number]): boolean {

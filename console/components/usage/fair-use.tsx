@@ -101,7 +101,8 @@ export function FairUse() {
 /** The card with its fixed words, and placeholders for the figures. */
 function FairUseSkeleton() {
   return (
-    <section aria-label="Included traffic" className="flex flex-col gap-2 surface px-4 py-3">
+    // A server someone runs themselves includes no traffic, which its first HTML can say already.
+    <section aria-label="Included traffic" className="flex flex-col gap-2 surface px-4 py-3 in-data-self-hosted:hidden">
       <div className="flex flex-wrap items-center justify-between gap-x-4 gap-y-1 text-sm">
         <Skeleton className="my-1 h-3 w-36" />
         <span className="flex flex-wrap items-center gap-x-4 gap-y-1 text-xs text-muted-foreground">

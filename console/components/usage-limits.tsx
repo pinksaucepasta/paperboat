@@ -166,7 +166,7 @@ function Machines({ summary }: { summary?: MachineSummary }) {
               aria-label={`${name}: ${counts[key] ?? 0}`}
               {...filter("os", key, counts[key] ?? 0, name)}
             >
-              <span className="flex items-center gap-1">
+              <span className="flex min-h-[1lh] items-center gap-1">
                 <SystemIcon weight="fill" className="size-4" />
                 {summary ? (
                   <KeptWidth name={`os-${key}`}>
