@@ -32,6 +32,16 @@ func TestWaitNodeConfigNamesTheLockHolder(t *testing.T) {
 	if !errors.As(err, &said) || !strings.Contains(said.Error(), fmt.Sprintf("(process %d)", os.Getpid())) {
 		t.Fatalf("a held node lock says %v", err)
 	}
+	// pbh apply without named parts says the same, not that the parts are missing.
+	if _, err := nodeAdded(context.Background(), dir, 200*time.Millisecond); !errors.As(err, &said) || !strings.Contains(said.Error(), "still changing this machine's node") {
+		t.Fatalf("pbh apply beside another pbh says %v", err)
+	}
+	if err := held.Close(); err != nil {
+		t.Fatal(err)
+	}
+	if added, err := nodeAdded(context.Background(), dir, 200*time.Millisecond); added || err != nil {
+		t.Fatalf("a machine without a node: %t, %v", added, err)
+	}
 }
 
 func TestAnUnknownSystemErrorIsNamed(t *testing.T) {

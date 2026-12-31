@@ -161,7 +161,11 @@ func applySettings(ctx context.Context, o applyOptions, out io.Writer) error {
 		return err
 	}
 	if installArgs(dir)[0] == "install" { // no parts are named: a node that was added with an install command has none
-		if _, err := waitNodeConfig(ctx, dir, nodeLockWait); err == nil {
+		added, err := nodeAdded(ctx, dir, nodeLockWait)
+		if err != nil {
+			return err
+		}
+		if added {
 			return applyNode(ctx, o, dir, file, node, check, noService, out)
 		}
 	}
