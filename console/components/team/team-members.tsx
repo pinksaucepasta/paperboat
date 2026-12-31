@@ -83,12 +83,12 @@ import { Table, type Column } from "@/components/data-table"
 
 /**
  * Who can do what, from the server's rules (teams/service.go Mutate, teams-business.md). A member
- * managed by the company directory changes role only through the directory, and can always leave.
+ * managed by the company directory is removed only there, and can always leave; a role that a group gives changes only there.
  */
 function permissions(actor: TeamRole, target: TeamMember, you: boolean, sells: boolean) {
   const owner = actor === "owner"
   const managed = Boolean(target.directory_managed)
-  const roles = you || managed ? [] : assignableRoles(actor, target.role, sells)
+  const roles = you || target.directory_role ? [] : assignableRoles(actor, target.role, sells)
   return {
     roles,
     transfer: owner && !you && !managed,
@@ -515,7 +515,7 @@ function MemberRole({ team, member, you, actor }: Member) {
       ) : (
         <span className="text-muted-foreground">{roleLabels[member.role] ?? member.role}</span>
       )}
-      {member.directory_managed && (
+      {member.directory_role && (
         <Badge variant="outline" className="mt-1 block w-fit font-normal text-muted-foreground">
           Managed by directory
         </Badge>

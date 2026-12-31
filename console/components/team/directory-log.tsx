@@ -75,7 +75,7 @@ export function DirectoryLog({ team }: { team: string }) {
                 <Time iso={entry.at} relative />
               </span>
             </div>
-            {!entry.ok && <span className="text-destructive">{entry.answer}</span>}
+            {!entry.ok && <span className="block text-destructive first-letter:uppercase">{entry.answer}</span>}
           </div>
         ))
       )}

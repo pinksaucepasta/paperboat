@@ -234,7 +234,7 @@ const grantedPortsSQL = `WITH pair AS (
  JOIN paperboat.team_resource_bindings b ON b.resource_kind=e.kind AND b.resource_id=e.id AND b.owner_account=h.user_id AND b.active
  JOIN team ON team.team_id=b.team_id AND team.sso_ok
  JOIN paperboat.team_resource_grants g ON g.team_id=b.team_id AND g.account_id=$1 AND g.resource_kind=e.kind AND g.resource_id=e.id
-  AND g.active AND g.permission IN ('use','manage')
+  AND g.active AND g.permission IN ('use','manage') AND paperboat.grant_counts(g)
  WHERE (e.owner_team_id IS NULL OR e.owner_team_id=b.team_id)
   AND (e.owner_team_id=b.team_id OR (h.owner_team_id IS NULL AND e.access_mode='team') OR h.owner_team_id=b.team_id)
   AND NOT EXISTS(SELECT 1 FROM paperboat.service_denies($1,b.team_id,e.machine,e.port) d WHERE d.kind='port')
@@ -351,7 +351,7 @@ const ssoDueSQL = `SELECT EXISTS(SELECT 1 FROM paperboat.team_members member JOI
     UNION ALL SELECT 'lazy_policy',p.id,p.access_mode,NULL FROM paperboat.lazy_access_policies p JOIN paperboat.user_machines i ON i.id=p.machine_id AND i.installation_generation=p.installation_generation
      WHERE p.machine_id=$2 AND p.authorization_source='explicit' AND p.deleted_at IS NULL AND p.expires_at>now() AND p.target_address IN ('127.0.0.1:'||$3::int,'[::1]:'||$3::int)) e
    JOIN paperboat.user_machines m ON m.id=$2 AND m.user_id=b.owner_account
-   JOIN paperboat.team_resource_grants g ON g.team_id=t.team_id AND g.account_id=$1 AND g.resource_kind=e.kind AND g.resource_id=e.id AND g.active AND g.permission IN ('use','manage')
+   JOIN paperboat.team_resource_grants g ON g.team_id=t.team_id AND g.account_id=$1 AND g.resource_kind=e.kind AND g.resource_id=e.id AND g.active AND g.permission IN ('use','manage') AND paperboat.grant_counts(g)
    WHERE e.kind=b.resource_kind AND e.id=b.resource_id
    AND (e.owner_team_id=t.team_id OR e.owner_team_id IS NULL AND (m.owner_team_id=t.team_id OR m.owner_team_id IS NULL AND e.access_mode='team')))))`
 

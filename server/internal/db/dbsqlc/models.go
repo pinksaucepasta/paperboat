@@ -3567,8 +3567,8 @@ type TeamMember struct {
 	SsoExempt            bool
 	SsoBypassRecordedAt  sql.NullTime
 	DirectoryUserID      sql.NullString
-	DirectoryReturns     sql.NullString
 	DirectoryRoleKept    bool
+	DirectoryReturns     sql.NullString
 }
 
 type TeamOidcProvider struct {
@@ -3622,6 +3622,7 @@ type TeamResourceGrant struct {
 	Permission   string
 	Generation   int64
 	Active       bool
+	Automatic    bool
 }
 
 type TeamScim struct {

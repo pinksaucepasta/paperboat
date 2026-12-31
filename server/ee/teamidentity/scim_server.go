@@ -162,7 +162,10 @@ func (s *Service) scimChange(r *http.Request, change func(ctx context.Context, t
 		if err := change(ctx, tx, team); err != nil {
 			return err
 		}
-		return changedSCIMTx(ctx, tx, team)
+		if err := changedSCIMTx(ctx, tx, team); err != nil {
+			return err
+		}
+		return s.groupsChangedTx(ctx, tx, team)
 	}))
 }
 
@@ -337,6 +340,9 @@ func (h scimUsers) store(r *http.Request, id string, change func(doc scimDoc) (s
 			if err = departTx(ctx, tx, team, id, address, reasonDeactivated); err != nil {
 				return err
 			}
+			if err = teams.EndInvitationsTx(ctx, tx, team, []string{address}, reasonDeactivated); err != nil {
+				return err
+			}
 		}
 		out, err = scimUser(ctx, tx, team, id)
 		return err
@@ -368,7 +374,10 @@ func (h scimUsers) Delete(r *http.Request, id string) error {
 		if err != nil {
 			return err
 		}
-		return departTx(ctx, tx, team, id, address, reasonDeleted)
+		if err = departTx(ctx, tx, team, id, address, reasonDeleted); err != nil {
+			return err
+		}
+		return teams.EndInvitationsTx(ctx, tx, team, []string{address}, reasonDeleted)
 	})
 }
 
