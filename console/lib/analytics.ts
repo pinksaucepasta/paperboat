@@ -132,8 +132,10 @@ let seenAt = 0
 function seen() {
   if (Date.now() - seenAt < 60_000) return
   seenAt = Date.now()
-  // Not keepalive: lost with the page it is no loss.
-  void fetch("/api/v1/me/activity", { method: "POST" }).catch(() => {})
+  // Not keepalive: lost with the page it is no loss. The answer is read, or Chromium holds the request open.
+  void fetch("/api/v1/me/activity", { method: "POST" })
+    .then((answer) => answer.text())
+    .catch(() => {})
 }
 
 function send(account: string, event: string, properties: Properties) {
