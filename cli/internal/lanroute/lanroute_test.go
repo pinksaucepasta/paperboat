@@ -114,7 +114,7 @@ func TestResolveTakesAPaperboatAddressUnderItsMachine(t *testing.T) {
 func TestResolveSaysOfflineAndBlocked(t *testing.T) {
 	r := testRouter()
 	r.SetExit(testExit{})
-	r.SetRefused(map[string]string{"attic.example.test": "Attic"}, map[string]bool{"secret.home.example.test": true})
+	r.SetRefused(map[string]string{"attic.example.test": "Attic"}, nil, map[string]bool{"secret.home.example.test": true})
 	for host, want := range map[string]error{"nas.attic.example.test": ErrOffline, "192.168.1.50.attic.example.test": ErrOffline, "secret.home.example.test": ErrBlocked, "nas.home.example.test": nil} {
 		if _, err := r.Resolve(host, 22); !errors.Is(err, want) {
 			t.Errorf("%s = %v, want %v", host, err, want)
