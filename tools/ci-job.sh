@@ -13,6 +13,7 @@
 #   smoke                                 the device harness's and quick-update's Python unit tests
 #   policy                                the repository's own checks (tools, deploy, probe, status, migration numbers, domains, doc links)
 #   e2e | e2e-multi                       the end-to-end core / three server instances
+#   dev                                   make dev from the first start to the reset (tools/dev-check.sh); only when named
 #   prepush                               build, vet and lint of a push's Go packages, and its generated files (tools/hooks/pre-push --check-tree; its plan is .pb-prepush-plan.json, added to the ci/ branch by circle-test.sh); only when named
 #   release                               tools/release-rehearsal.sh (the whole release deploy on one machine; only when named)
 #   skew                                  the previous release's pb/edge/relay/pbh, console, admin panel and server against this commit, client and schema skew
@@ -463,6 +464,13 @@ prepush_job() { # the pre-push hook's checks of the changed packages, on a CI ma
   check python3 tools/hooks/pre-push --check-tree @.pb-prepush-plan.json
 }
 
+dev_job() {
+  install_go; install_bun console; install_node
+  npm install --silent --prefix /tmp/pw playwright-core@1.65.1
+  node /tmp/pw/node_modules/playwright-core/cli.js install --with-deps chromium >/tmp/pw-install.log 2>&1 || tail -n 20 /tmp/pw-install.log
+  PW_MODULE=/tmp/pw/node_modules/playwright-core/index.mjs check tools/dev-check.sh
+}
+
 e2e_job() { # e2e (TestE2ECore, with the PR-06 throughput run when THROUGHPUT is set) or e2e-multi (tools/e2e/run.sh)
   shard_plan # SHARD/SHARDS (a shard job) set RUN to the shard's update-matrix cells
   install_go
@@ -559,6 +567,7 @@ case $job in
   smoke) smoke_job ;;
   visual) visual_job ;; # two commits' console and admin, pixel by pixel; only when named
   policy) policy_job ;;
+  dev) dev_job ;; # make dev, only when named
   prepush) prepush_job ;;
   e2e | e2e-multi) e2e_job ;;
   skip-audit) skip_audit ;;
