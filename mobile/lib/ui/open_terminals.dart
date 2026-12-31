@@ -179,7 +179,11 @@ class _Card extends StatelessWidget {
   Widget build(BuildContext context) {
     final cs = Theme.of(context).colorScheme;
     final text = Theme.of(context).textTheme;
-    final (state, tone) = terminalState(terminal.state, machine);
+    final (state, tone) = terminalState(
+      terminal.state,
+      machine,
+      terminal.status,
+    );
     return Semantics(
       button: true,
       child: Card.outlined(
@@ -205,11 +209,15 @@ class _Card extends StatelessWidget {
                   terminal.label,
                   state: state,
                   on: tone == Tone.good,
-                  color: tone == Tone.warn ? cs.warning : null,
+                  color: tone.color(cs),
                   style: text.titleSmall,
                 ),
                 Text(
-                  [machine.alias, ?terminal.activity].join(' · '),
+                  [
+                    if (terminal.status case final status?) status.state.word,
+                    machine.alias,
+                    ?terminal.activity,
+                  ].join(' · '),
                   maxLines: 1,
                   overflow: TextOverflow.ellipsis,
                   style: text.bodySmall?.copyWith(color: cs.onSurfaceVariant),

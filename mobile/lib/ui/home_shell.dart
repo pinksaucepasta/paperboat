@@ -51,6 +51,8 @@ class _HomeShellState extends State<HomeShell> {
     _models.files.addListener(_files);
     _models.workspace.addListener(_workspace);
     _models.filesWanted.addListener(_openFiles);
+    _models.terminalWanted.addListener(_openWanted);
+    _models.machines.addListener(_openWanted);
     _models.serverLink.addListener(_refuseServerLink);
     WidgetsBinding.instance.addPostFrameCallback((_) => _refuseServerLink());
     _generation = _models.workspace.generation;
@@ -59,6 +61,7 @@ class _HomeShellState extends State<HomeShell> {
       final notice = _models.workspace.takeNotice();
       if (notice != null && mounted) showMessage(context, notice);
       _openFiles();
+      _openWanted();
       unawaited(_files());
     });
   }
@@ -68,6 +71,8 @@ class _HomeShellState extends State<HomeShell> {
     _models.files.removeListener(_files);
     _models.workspace.removeListener(_workspace);
     _models.filesWanted.removeListener(_openFiles);
+    _models.terminalWanted.removeListener(_openWanted);
+    _models.machines.removeListener(_openWanted);
     _models.serverLink.removeListener(_refuseServerLink);
     _search.dispose();
     super.dispose();
@@ -110,6 +115,25 @@ class _HomeShellState extends State<HomeShell> {
     _scaffold.currentState?.closeDrawer();
     _models.files.chooseScope(null);
     setState(() => _page = Destination.files);
+  }
+
+  /// "Claude needs you" was tapped: that terminal, whatever was open; once its machine is known, after a cold start.
+  void _openWanted() {
+    final wanted = _models.terminalWanted.value;
+    if (!mounted || wanted == null) return;
+    final machine = _models.machines.byId(wanted.machineId);
+    if (machine == null) return;
+    _models.terminalWanted.value = null;
+    _models.routes.closeAboveFirst();
+    _scaffold.currentState?.closeDrawer();
+    unawaited(
+      openTerminal(
+        context,
+        machine,
+        sessionId: wanted.sessionId,
+        name: wanted.name,
+      ),
+    );
   }
 
   /// Files shared into the app: open Files and ask which device gets them.

@@ -39,6 +39,9 @@ abstract class Core {
   /// Turns the core's error reports on or off (the app's Settings switch).
   Future<void> setErrorReports(bool on);
 
+  /// Whether the server may wake this phone when a terminal needs its person or finishes long work.
+  Future<void> setTerminalNotices(bool on);
+
   /// Hands an error of the app's own code to the core, which sends it to the account's own server: its type, where it
   /// was thrown and the [reference] the person was shown, if any.
   Future<void> reportError({

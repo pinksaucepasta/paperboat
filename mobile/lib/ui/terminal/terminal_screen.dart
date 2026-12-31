@@ -579,8 +579,16 @@ class _TabChip extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final cs = Theme.of(context).colorScheme;
+    final status = tab.phase == TerminalPhase.attached
+        ? tab.shows?.status
+        : null;
     final dot = switch (tab.phase) {
-      TerminalPhase.attached => cs.success,
+      TerminalPhase.attached => switch (status?.state) {
+        null || ProgramState.working => cs.success,
+        ProgramState.needsYou => cs.warning,
+        ProgramState.done => cs.primary,
+        ProgramState.failed => cs.error,
+      },
       TerminalPhase.connecting || TerminalPhase.reconnecting => cs.warning,
       TerminalPhase.failed => cs.error,
       _ => cs.outline,
@@ -588,7 +596,7 @@ class _TabChip extends StatelessWidget {
     return Semantics(
       button: true,
       selected: selected,
-      label: '${tab.label}, ${_phaseWord(tab.phase)}',
+      label: '${tab.label}, ${status?.state.word ?? _phaseWord(tab.phase)}',
       excludeSemantics: true,
       onTap: onTap,
       child: InkWell(

@@ -7086,6 +7086,13 @@
                 "in_use": {
                   "type": "boolean",
                   "description": "Somebody is attached. Who it is stays on the machine."
+                },
+                "attention": {
+                  "enum": [
+                    "needs_you",
+                    "done"
+                  ],
+                  "description": "The terminal's owner is to be told on their phone that a program needs them, or that its long work is over. Left out, neither. What the program says stays on the machine."
                 }
               }
             }
@@ -40146,6 +40153,10 @@
                     "maxLength": 1024,
                     "description": "Where the server wakes this app when files wait and it is closed: the Web Push address Google Play services gave the app for push_public_key (GET /v1/client-configuration). It starts with https://fcm.googleapis.com/fcm/send/. Left out, the one reported before stays."
                   },
+                  "terminal_notices": {
+                    "type": "boolean",
+                    "description": "Whether the server wakes this phone when a terminal needs its person or finishes long work. Left out, it stays; true at first."
+                  },
                   "offline": {
                     "type": "boolean",
                     "description": "The app's goodbye, sent alone: it left the screen with its VPN off. The machine reads offline a few seconds later unless its account events wait comes back."
@@ -40199,9 +40210,51 @@
                       "type": "object",
                       "additionalProperties": false,
                       "required": [
-                        "deliveries"
+                        "deliveries",
+                        "terminals"
                       ],
                       "properties": {
+                        "terminals": {
+                          "type": "array",
+                          "maxItems": 20,
+                          "description": "The person's own terminals that need them or finished long work, newest first; none when the phone wants no terminal notices. The phone asks their machines for the words.",
+                          "items": {
+                            "type": "object",
+                            "additionalProperties": false,
+                            "required": [
+                              "id",
+                              "name",
+                              "machine_id",
+                              "machine_name",
+                              "state",
+                              "since"
+                            ],
+                            "properties": {
+                              "id": {
+                                "type": "string"
+                              },
+                              "name": {
+                                "type": "string"
+                              },
+                              "machine_id": {
+                                "type": "string"
+                              },
+                              "machine_name": {
+                                "type": "string"
+                              },
+                              "state": {
+                                "enum": [
+                                  "needs_you",
+                                  "done"
+                                ]
+                              },
+                              "since": {
+                                "type": "string",
+                                "format": "date-time"
+                              }
+                            }
+                          }
+                        },
                         "push_address_missing": {
                           "type": "boolean",
                           "description": "The server wakes closed apps but has no address for this one: the app registers with the push service again, as a new address."

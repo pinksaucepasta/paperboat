@@ -153,6 +153,8 @@ export type BrowserTerminalAPI = {
   ): Promise<{ result?: InboxRange; data?: Uint8Array<ArrayBuffer>; error?: string; message?: string }>
   /** This window gained focus: the machine sizes the shell to the typing window that was last active. */
   activity(id: string): Promise<void | { error: string; message: string }>
+  /** Whether this window is on screen: the machine calls nobody to a terminal they look at. */
+  visible(id: string, visible: boolean): Promise<void | { error: string; message: string }>
   /** Asks the machine for its screen again, which comes as another `attached` event. */
   resync(id: string): Promise<void | { error: string; message: string }>
   /** Asks the machine for a heartbeat reply, delivered as a `probe` event carrying the returned request id. */
@@ -377,6 +379,7 @@ async function startRuntime(): Promise<BrowserTerminalAPI> {
     },
     resize: (id, columns, rows) => call("resize", [id, columns, rows]),
     activity: (id) => call("activity", [id]),
+    visible: (id, visible) => call("visible", [id, visible]),
     resync: (id) => call("resync", [id]),
     probe: (id) => call("probe", [id]),
     ack: (id, next) => call("ack", [id, next]),

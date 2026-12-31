@@ -125,6 +125,7 @@ type Core struct {
 	// pushAsked and pushAgain space out asking the app to register for push again (askForPushAddress); under mu.
 	pushAsked int
 	pushAgain time.Time
+	told      atomic.Pointer[string] // the terminals the app was last told of (tellTerminals)
 	// background: the app is not on screen (app.foreground), so sessions hold no account long poll.
 	background atomic.Bool
 	// eventsAfter, when set, is the account events loop's clock for its delays; tests use it.
@@ -301,6 +302,7 @@ func (c *Core) methods() map[string]handler {
 		"push.key":               c.pushKey, // wake.go
 		"push.address":           c.pushAddress,
 		"push.wake":              c.pushWake,
+		"terminal.notices":       c.terminalNotices, // terminal_notices.go
 	}
 }
 

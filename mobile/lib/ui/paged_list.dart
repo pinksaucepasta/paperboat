@@ -19,8 +19,24 @@ import '../widgets/status_dot.dart';
 import '../widgets/tap_row.dart';
 import 'format.dart';
 
-/// How a row's state dot looks: working, nothing going on, or something to look at.
-enum Tone { good, idle, warn }
+/// How a row's state dot looks: working, nothing going on, something to look at, or what a terminal's program says: it
+/// asks for the person, is done, or failed.
+enum Tone {
+  good,
+  idle,
+  warn,
+  asks,
+  done,
+  failed;
+
+  /// The dot's own color; null for [StatusDot]'s online and offline ones.
+  Color? color(ColorScheme cs) => switch (this) {
+    good || idle => null,
+    warn || asks => cs.warning,
+    done => cs.primary,
+    failed => cs.error,
+  };
+}
 
 /// States the dot behind a row's name says in full; any other word says why or what to do, and takes the line.
 const _dotOnly = {
@@ -665,7 +681,7 @@ class ListRow extends StatelessWidget {
                         // A row with no menu has no other place for the word.
                         tapSays: item.url.isEmpty,
                         on: item.tone == Tone.good,
-                        color: item.tone == Tone.warn ? cs.warning : null,
+                        color: item.tone.color(cs),
                         style: text.titleMedium?.copyWith(
                           color: enabled ? null : cs.onSurfaceVariant,
                         ),

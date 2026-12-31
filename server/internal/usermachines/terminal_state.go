@@ -22,6 +22,8 @@ type TerminalStateObservation struct {
 	Generation uint64 `json:"generation"`
 	// InUse is whether anybody is attached; the host never says who to the server.
 	InUse bool `json:"in_use"`
+	// Attention is "needs_you" or "done" while the terminal's owner is to be told so, else empty.
+	Attention string `json:"attention,omitempty"`
 }
 
 // TerminalSessionOrder is what the server wants done to a session: "close" (someone closed one the host reported) or
@@ -40,6 +42,13 @@ const maxTerminalStateObservations = terminalprotocol.MaxListedTerminals + termi
 // hostTerminalStates are the host's session states (session/state.go); a session being deleted is still listed.
 var hostTerminalStates = []string{"creating", "running", "exited", "restarting", "closing", "closed", "deleted"}
 
+// terminalAttentions are what a machine may say of a terminal's program: nothing, that it needs the owner, that long work is over.
+var terminalAttentions = []string{"", "needs_you", "done"}
+
+// attentionGap is the least time between two wake-ups for one terminal. The machine keeps a longer one (30 s,
+// session/program_status.go noticeGap); this one holds a machine that does not.
+const attentionGap = "20 seconds"
+
 // RecordTerminalStates stores the signed host's report of its own sessions, so lists show them without an edge
 // probe, and answers with what the host must still do. Only that machine's sessions change. A session someone closed
 // (desired_state) is never reopened by a live report; one the server presumed gone that the host still runs shows
@@ -54,16 +63,16 @@ func (s *Service) RecordTerminalStates(ctx context.Context, environment, machine
 		return nil, ErrTerminalStatesInvalid
 	}
 	ids, states, generations := make([]string, 0, len(in)), make([]string, 0, len(in)), make([]int64, 0, len(in))
-	inUse := make([]bool, 0, len(in))
+	inUse, attention := make([]bool, 0, len(in)), make([]string, 0, len(in))
 	for _, o := range in {
-		if !terminalJoinID.MatchString(o.ID) || !slices.Contains(hostTerminalStates, o.State) || o.Generation > math.MaxInt64 {
+		if !terminalJoinID.MatchString(o.ID) || !slices.Contains(hostTerminalStates, o.State) || o.Generation > math.MaxInt64 || !slices.Contains(terminalAttentions, o.Attention) {
 			return nil, ErrTerminalStatesInvalid
 		}
 		ids, states, generations = append(ids, o.ID), append(states, o.State), append(generations, int64(o.Generation))
-		inUse = append(inUse, o.InUse)
+		inUse, attention = append(inUse, o.InUse), append(attention, o.Attention)
 	}
 	closedReason := strings.ReplaceAll(terminalSnapshotClosedReasonSQL, "$2", "o.state")
-	_, err := s.db.Pool().Exec(ctx, `WITH settled AS (UPDATE user_machine_terminal_session_operations op SET state='applied',completed_at=now(),updated_at=now(),last_error=NULL
+	rows, err := s.db.Pool().Query(ctx, `WITH settled AS (UPDATE user_machine_terminal_session_operations op SET state='applied',completed_at=now(),updated_at=now(),last_error=NULL
  WHERE op.user_machine_id=$2 AND op.state='pending'
  AND EXISTS(SELECT 1 FROM user_machines m WHERE m.id=$2 AND m.environment_id=$1 AND m.deleted_at IS NULL)
  AND (op.operation='create' AND op.terminal_session_id=ANY($3::text[])
@@ -78,17 +87,26 @@ func (s *Service) RecordTerminalStates(ctx context.Context, environment, machine
  AND EXISTS(SELECT 1 FROM user_machines m WHERE m.id=$2 AND m.environment_id=$1 AND m.deleted_at IS NULL))
  UPDATE user_machine_terminal_sessions s SET runtime_state=o.state,
  closed_at=CASE WHEN o.state IN ('closed','exited','deleted') THEN coalesce(s.closed_at,now()) ELSE NULL END,
- closed_reason=`+closedReason+`,runtime_generation=nullif(o.generation,0),last_runtime_sync_at=now(),updated_at=now(),in_use=o.in_use
- FROM unnest($3::text[],$4::text[],$5::bigint[],$6::boolean[]) AS o(id,state,generation,in_use)
+ closed_reason=`+closedReason+`,runtime_generation=nullif(o.generation,0),last_runtime_sync_at=now(),updated_at=now(),in_use=o.in_use,
+ attention=o.attention,attention_at=CASE WHEN o.attention NOT IN ('',s.attention) AND coalesce(s.attention_at<now()-interval '`+attentionGap+`',true) THEN now() ELSE s.attention_at END
+ FROM unnest($3::text[],$4::text[],$5::bigint[],$6::boolean[],$7::text[]) AS o(id,state,generation,in_use,attention)
  WHERE s.id=o.id AND s.user_machine_id=$2 AND s.deleted_at IS NULL
  AND EXISTS(SELECT 1 FROM user_machines m WHERE m.id=$2 AND m.environment_id=$1 AND m.deleted_at IS NULL)
  AND (s.desired_state='open' OR o.state IN ('closed','exited','deleted'))
  AND o.generation >= coalesce(s.runtime_generation,0)
- AND (s.runtime_state IS DISTINCT FROM o.state OR s.runtime_generation IS DISTINCT FROM nullif(o.generation,0) OR s.in_use<>o.in_use
-  OR s.last_runtime_sync_at IS NULL OR s.last_runtime_sync_at < now()-interval '5 minutes')`,
-		environment, machine, ids, states, generations, inUse)
+ AND (s.runtime_state IS DISTINCT FROM o.state OR s.runtime_generation IS DISTINCT FROM nullif(o.generation,0) OR s.in_use<>o.in_use OR s.attention<>o.attention
+  OR s.last_runtime_sync_at IS NULL OR s.last_runtime_sync_at < now()-interval '5 minutes')
+ RETURNING CASE WHEN s.attention<>'' AND s.attention_at=now() THEN s.owner_account ELSE '' END`,
+		environment, machine, ids, states, generations, inUse, attention)
 	if err != nil {
 		return nil, fmt.Errorf("record terminal session states: %w", err)
+	}
+	owners, err := pgx.CollectRows(rows, pgx.RowTo[string])
+	if err != nil {
+		return nil, fmt.Errorf("record terminal session states: %w", err)
+	}
+	if err := s.wakeForTerminals(ctx, machine, owners); err != nil {
+		return nil, fmt.Errorf("wake the phones of terminals that need their owner: %w", err)
 	}
 	// After the new generation is stored, so a share granted meanwhile binds it rather than the one ended here.
 	if err := s.endRestartedTerminalShares(ctx, environment, machine, ids, generations); err != nil {

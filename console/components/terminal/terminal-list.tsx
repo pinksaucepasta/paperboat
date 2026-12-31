@@ -14,13 +14,14 @@ import {
   terminalPageSize,
   terminalsPageQuery,
 } from "@/lib/terminal/queries"
-import { terminalLabel, useTerminalDetails, type TerminalDetails } from "@/lib/terminal/details"
+import { statusWords, terminalLabel, useTerminalDetails, type TerminalDetails } from "@/lib/terminal/details"
 import { usePageParam } from "@/lib/use-page-param"
 import { useWorkspaceId } from "@/lib/workspace"
 import { ListPager } from "@/components/list-pager"
 import { terminalCanAttach, type TerminalSession } from "@/lib/terminal/use-terminal-connection"
 import { useCurrentMachine } from "@/components/machine-shell"
 import { NewTerminalButton } from "@/components/terminal/new-terminal"
+import { ProgramTip } from "@/components/terminal/program-status"
 import { StatusDot, WithDot } from "@/components/status-dot"
 import { useListScope } from "@/components/list-scope"
 import { ConfirmAction, ListToolbar, useUrlValue } from "@/components/list-toolbar"
@@ -378,7 +379,7 @@ type Machines = ReturnType<typeof useMachines>
 /**
  * The dot behind an open terminal's name. Green: a tab or a `pb` client is in it; grey: it runs with nobody in it, or its
  * machine is offline; amber: the machine is online but doesn’t answer for it. Until the machine says, the server's
- * in-use value stands.
+ * in-use value stands. A program that says how its work goes has the dot instead.
  */
 function TerminalDot({
   session,
@@ -398,6 +399,7 @@ function TerminalDot({
       {more}
     </HoverTip>
   )
+  if (details?.status && session.state === "running") return <ProgramTip status={details.status} />
   if (details?.participants ? details.participants.length : session.in_use) return dot("In use", { online: true })
   if (session.state === "unavailable") {
     if (session.target.status !== "offline") return dot("Machine not answering", { online: false, warn: true })
@@ -474,17 +476,19 @@ function TerminalName({
   const open = terminalCanAttach(session)
   const name = terminalLabel(session, details)
   const ownName = name !== session.name ? session.name : undefined
-  // The made-up name under the shell's title, small and muted, as the app's list shows it: inline it widened the
+  const status = open && !isAway(session) ? details?.status : undefined
+  // What the program says, or the made-up name under the shell's title, small and muted, as the app's list shows it: inline it widened the
   // name column until other columns had no room. The second line is always there (blank without a made-up name),
   // so every row keeps the same height.
   const label = (muted?: boolean) => (
     <>
       <span className={cn("truncate-x min-w-0 font-medium trim-cap", muted && "text-muted-foreground")}>{name}</span>
-      <span className="truncate text-xs font-normal text-muted-foreground">{ownName ?? "\u00a0"}</span>
+      <span className="truncate text-xs font-normal text-muted-foreground">{status?.message || ownName || "\u00a0"}</span>
     </>
   )
   return (
     <div className="flex min-w-0 items-center gap-2">
+      <span className="flex min-w-0 items-baseline gap-1.5">
       <WithDot capitals dot={open && <TerminalDot session={session} details={details} now={now} machines={machines} />}>
         {open && !isAway(session) ? (
           // Terminals open in their own tab, like a meeting from a calendar.
@@ -501,6 +505,12 @@ function TerminalName({
           <span className="flex min-w-0 flex-col">{label(true)}</span>
         )}
       </WithDot>
+      {status && (
+        <span className="hidden shrink-0 text-xs text-muted-foreground sm:inline" aria-hidden>
+          {statusWords[status.state]}
+        </span>
+      )}
+      </span>
       {/* Someone else's terminal; your own need no label. */}
       {session.role !== "owner" && (
         <Badge variant="outline" className="font-normal text-muted-foreground trim-cap">

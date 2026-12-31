@@ -76,6 +76,7 @@ class TerminalPrefs extends ChangeNotifier {
       notify: await store.read(_bellNotifyKey) == 'on',
       volume: (volume ?? BellPrefs.defaultVolume).clamp(0.0, 1.0),
     );
+    p._notices = await store.read(_noticesKey) != 'off';
     p._volumeKeys = await store.read(_volumeKeysKey) != 'off';
     final theme = await store.read(_themeKey);
     p._ownTheme =
@@ -93,6 +94,7 @@ class TerminalPrefs extends ChangeNotifier {
   static const _bellVibrateKey = 'terminal.bellVibrate';
   static const _bellNotifyKey = 'terminal.bellNotify';
   static const _bellVolumeKey = 'terminal.bellVolume';
+  static const _noticesKey = 'terminal.notices';
   static const _volumeKeysKey = 'terminal.volumeKeys';
   static const _extraKeysKey = 'terminal.extraKeys';
   static const _keyScaleKey = 'terminal.keyScale';
@@ -106,6 +108,7 @@ class TerminalPrefs extends ChangeNotifier {
 
   final SettingsStore _store;
   BellPrefs _bell = const BellPrefs();
+  bool _notices = true;
   bool _volumeKeys = true;
   List<ExtraKeyDef> _extraKeys = defaultExtraKeys;
   double _keyScale = 1.0;
@@ -113,6 +116,9 @@ class TerminalPrefs extends ChangeNotifier {
   String _accountTheme = automaticTheme;
 
   BellPrefs get bell => _bell;
+
+  /// A notification when a terminal needs the person or finishes long work.
+  bool get notices => _notices;
 
   /// True when the volume keys make the text larger and smaller (ConnectBot's volumefont, on by default).
   bool get volumeKeys => _volumeKeys;
@@ -160,6 +166,13 @@ class TerminalPrefs extends ChangeNotifier {
     _save(_bellVibrateKey, bell.vibrate ? 'on' : 'off');
     _save(_bellNotifyKey, bell.notify ? 'on' : 'off');
     _save(_bellVolumeKey, '${bell.volume}');
+  }
+
+  void setNotices(bool on) {
+    if (on == _notices) return;
+    _notices = on;
+    notifyListeners();
+    _save(_noticesKey, on ? 'on' : 'off');
   }
 
   void setVolumeKeys(bool on) {
