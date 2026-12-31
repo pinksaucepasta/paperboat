@@ -3,7 +3,7 @@ import { Suspense } from "react"
 import { queryKeys } from "@/lib/query-keys"
 import { sections } from "@/lib/sections"
 import { SectionPage } from "@/components/section-page"
-import { TeamPage, TeamsSkeleton } from "@/components/team/team-page"
+import { TeamPage, Teams } from "@/components/team/team-page"
 import { WithSession } from "@/components/with-session"
 
 export const metadata: Metadata = { title: sections.team.title }
@@ -29,7 +29,7 @@ export default function Page() {
     <WithSession reads={reads}>
       <SectionPage id="team">
         {/* TeamPage reads ?team= and ?tab= (useSearchParams), which a prerender can't know. */}
-        <Suspense fallback={<TeamsSkeleton />}>
+        <Suspense fallback={<Teams />}>
           <TeamPage />
         </Suspense>
       </SectionPage>

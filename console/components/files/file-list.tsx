@@ -1,5 +1,6 @@
 "use client"
 
+import { ListOrEmpty } from "@/components/list-or-empty"
 import {
   DownloadSimpleIcon,
   FolderIcon,
@@ -194,20 +195,23 @@ function MachineInbox({ machineId }: { machineId: string }) {
   return (
     <>
       {dropped}
-      {empty ? (
-        <Empty className="py-16">
-          <EmptyHeader>
-            <EmptyMedia variant="icon">
-              <FolderIcon />
-            </EmptyMedia>
-            <EmptyTitle>{machine ? `${machine.alias}’s Inbox is empty` : "The Inbox is empty"}</EmptyTitle>
-          </EmptyHeader>
-          <EmptyContent className="flex-row justify-center">
-            <ShareFileButton machine={machine} />
-            <SendFilesButton machine={machine} />
-          </EmptyContent>
-        </Empty>
-      ) : (
+      <ListOrEmpty
+        isEmpty={loading ? undefined : empty}
+        empty={
+          <Empty className="py-16">
+            <EmptyHeader>
+              <EmptyMedia variant="icon">
+                <FolderIcon />
+              </EmptyMedia>
+              <EmptyTitle>{machine ? `${machine.alias}’s Inbox is empty` : "The Inbox is empty"}</EmptyTitle>
+            </EmptyHeader>
+            <EmptyContent className="flex-row justify-center">
+              <ShareFileButton machine={machine} />
+              <SendFilesButton machine={machine} />
+            </EmptyContent>
+          </Empty>
+        }
+      >
         <div className="flex flex-col gap-3">
           <ListToolbar search={{ value: search, onChange: setSearch, placeholder: "Search files" }}>
             {/* What is selected takes the place of what starts with a new file. */}
@@ -287,7 +291,7 @@ function MachineInbox({ machineId }: { machineId: string }) {
             <LoadError what={`${owner.alias}’s Inbox`} error={inbox.error} retry={() => inbox.refetch()} />
           )}
         </div>
-      )}
+      </ListOrEmpty>
 
       {together === "share" && picked.length > 0 && (
         <ShareDialog source={{ kind: "inbox", machine: owner, files: picked }} onClose={() => setTogether(null)} />

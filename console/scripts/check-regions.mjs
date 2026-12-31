@@ -421,7 +421,7 @@ try {
   // 4. Add node: name and ID, the ports, then one line.
   await card.getByRole("button", { name: "Add node" }).click()
   await dialog.getByRole("heading", { name: "Add node to Home lab" }).waitFor()
-  await dialog.locator("[data-protocol]").first().waitFor(slow)
+  await dialog.locator("[data-protocol] dd").filter({ hasText: /\d/ }).first().waitFor(slow)
   const lines = await dialog.locator("[data-protocol] dd").allInnerTexts()
   check(
     "add server: two lines, TCP and UDP, ascending with neighbours joined",

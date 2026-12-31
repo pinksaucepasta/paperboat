@@ -7,6 +7,7 @@ import { ActionDialog } from "@/components/action-dialog"
 import { ErrorBlock } from "@/components/error-block"
 import { Choice } from "@/components/choice"
 import { optionsOf } from "@/components/fields"
+import { KeptPart } from "@/components/kept"
 import { OneLine } from "@/components/one-line"
 import { Facts, Panel } from "@/components/page"
 import type { DialogControl } from "@/components/row-menu"
@@ -23,7 +24,9 @@ import { operatorAction, post, useApiQuery, useCan, type Data, type Schemas } fr
 import type { paths } from "@/lib/api-schema"
 import { useAllPages } from "@/lib/paging"
 import { behind, inOrder, stepStates } from "@/lib/updates"
+import { useCount } from "@/lib/last-count"
 import { useSave } from "@/lib/use-save"
+import { TextSkeleton } from "@/components/skeletons"
 
 type Updates = Data<"/v1/admin/updates">
 type Run = Schemas["UpdateRun"]
@@ -40,7 +43,12 @@ export function UpdatesSettings() {
   const data = updates.data
   const control = { open: true, onOpenChange: setOpen }
   const running = data?.run?.state === "running"
-  const value = (of: (data: Updates) => React.ReactNode) => (data ? of(data) : <Skeleton className="my-0.5 h-4 w-32" />)
+  // What of it there was last time.
+  const newer = useCount("newer", data && Number(Boolean(data.available))) > 0
+  const steps = useCount("steps", data && (data.run?.steps.length ?? 0))
+  const nodes = useCount("behind", data && data.own_nodes_behind) > 0
+  const again = useCount("again", data && Number(data.run?.can_continue ?? 0) + 2 * Number(data.run?.can_retry ?? 0))
+  const value = (of: (data: Updates) => React.ReactNode) => (data ? of(data) : <TextSkeleton className="w-32" />)
   return (
     <>
       {updates.isError && !data ? (
@@ -51,10 +59,10 @@ export function UpdatesSettings() {
             title="Version"
             action={
               admin &&
-              data?.available &&
+              newer &&
               !running && (
-                <Button size="lg" onClick={() => setOpen(true)}>
-                  Update to {data.available.version}
+                <Button size="lg" disabled={!data} onClick={() => setOpen(true)}>
+                  {data?.available ? `Update to ${data.available.version}` : "Update"}
                 </Button>
               )
             }
@@ -62,18 +70,59 @@ export function UpdatesSettings() {
             <Facts
               rows={[
                 ["Running version", value((d) => <span className="font-mono text-code">{d.version}</span>)],
-                data !== undefined && [
+                [
                   "New version",
-                  data.available ? <NewVersion key="new" available={data.available} /> : "None, you have the newest",
+                  !data ? (
+                    newer ? (
+                      <NewVersion key="new" />
+                    ) : (
+                      <TextSkeleton className="w-48" />
+                    )
+                  ) : data.available ? (
+                    <NewVersion key="new" available={data.available} />
+                  ) : (
+                    "None, you have the newest"
+                  ),
                 ],
-                data?.available && ["Released", <Time key="released" iso={data.available.published_at} relative />],
+                newer && ["Released", value((d) => d.available && <Time iso={d.available.published_at} relative />)],
                 data?.channel === "next" && ["Channel", "next"],
-                data !== undefined && data.own_nodes_behind > 0 && ["Nodes behind", data.own_nodes_behind],
+                nodes && ["Nodes behind", value((d) => d.own_nodes_behind)],
               ]}
             />
           </Panel>
+          {!data && steps > 0 && (
+            <section className="flex min-w-0 flex-col gap-3">
+              <div className="flex min-h-8 flex-wrap items-center gap-x-1.5 gap-y-3">
+                <TextSkeleton className="w-48" />
+                {admin && again > 0 && (
+                  <div className="ml-auto max-sm:w-full">
+                    <span className={runActions}>
+                      {again % 2 === 1 && (
+                        <Button size="lg" variant="outline" disabled>
+                          Continue with the others
+                        </Button>
+                      )}
+                      {again > 1 && (
+                        <Button size="lg" variant="outline" disabled>
+                          Retry
+                        </Button>
+                      )}
+                    </span>
+                  </div>
+                )}
+              </div>
+              <ul className="border-t border-divider">
+                {Array.from({ length: steps }, (_, n) => (
+                  <li key={n} className="flex min-h-12 items-center justify-between border-b border-divider">
+                    <Skeleton className="h-4 w-32" />
+                    <Skeleton className="hidden h-3 w-20 sm:block" />
+                  </li>
+                ))}
+              </ul>
+            </section>
+          )}
           {data?.run && <RunPanel run={data.run} version={data.version} admin={admin} />}
-          {data && <When settings={data.settings} admin={admin} />}
+          <When settings={data?.settings} admin={admin} />
         </>
       )}
       {open && data?.available && <UpdateDialog {...control} version={data.available.version} />}
@@ -81,13 +130,20 @@ export function UpdatesSettings() {
   )
 }
 
-function NewVersion({ available }: { available: NonNullable<Updates["available"]> }) {
+const runActions = "grid w-full auto-cols-fr grid-flow-col gap-2 sm:flex sm:w-auto"
+
+/** Without `available` while it loads. */
+function NewVersion({ available }: { available?: NonNullable<Updates["available"]> }) {
   return (
     <span className="flex items-center gap-3 whitespace-nowrap">
-      <span className="min-w-0 truncate font-mono text-code">{available.version}</span>
-      {available.notes_url && (
+      {available ? (
+        <span className="min-w-0 truncate font-mono text-code">{available.version}</span>
+      ) : (
+        <TextSkeleton className="w-24" />
+      )}
+      {(!available || available.notes_url) && (
         <a
-          href={available.notes_url}
+          href={available?.notes_url}
           target="_blank"
           rel="noopener noreferrer"
           className="ml-auto shrink-0 underline underline-offset-4"
@@ -114,7 +170,7 @@ function RunPanel({ run, version, admin }: { run: Run; version: string; admin: b
       title={title}
       action={
         admin && (
-          <span data-full className="grid w-full auto-cols-fr grid-flow-col gap-2 sm:flex sm:w-auto">
+          <span data-full className={runActions}>
             {run.can_continue && (
               <Button
                 size="lg"
@@ -232,21 +288,23 @@ function UpdateDialog({ version, ...control }: { version: string } & DialogContr
       {check.isError ? (
         <ErrorBlock what="the check" error={check.error} retry={() => check.refetch()} />
       ) : !result ? (
-        <Skeleton className="h-16 w-full" />
+        <KeptPart name="check" first={104} />
       ) : (
-        <ul className="flex flex-col gap-1.5 text-sm">
-          {result.checks.map((each) => (
-            <li key={each.name}>
-              <WithDot
-                capitals
-                before
-                dot={<StatusDot online={each.ok} className={each.ok ? undefined : "bg-destructive"} />}
-              >
-                <span className="min-w-0 wrap-anywhere">{each.message}</span>
-              </WithDot>
-            </li>
-          ))}
-        </ul>
+        <KeptPart name="check">
+          <ul className="flex flex-col gap-1.5 text-sm">
+            {result.checks.map((each) => (
+              <li key={each.name}>
+                <WithDot
+                  capitals
+                  before
+                  dot={<StatusDot online={each.ok} className={each.ok ? undefined : "bg-destructive"} />}
+                >
+                  <span className="min-w-0 wrap-anywhere">{each.message}</span>
+                </WithDot>
+              </li>
+            ))}
+          </ul>
+        </KeptPart>
       )}
       <Label className="flex items-center gap-2 text-sm">
         <Checkbox checked={stop} onCheckedChange={(on) => setStop(on === true)} />
@@ -261,14 +319,16 @@ const hours = Object.fromEntries(Array.from({ length: 24 }, (_, hour) => [`${hou
 type Region = Schemas["OperatorRegion"]
 
 /** When updates run by themselves and which region is first; each is changed in its row. */
-function When({ settings, admin }: { settings: Settings; admin: boolean }) {
+function When({ settings, admin }: { settings?: Settings; admin: boolean }) {
   const regions = useAllPages<Region>("/v1/admin/regions")
   const { save, shown } = useSave<Settings>("/v1/admin/updates/settings", "updates", ["updates"])
   const now = shown ?? settings
-  const set = (change: Partial<Settings>) => save({ ...now, ...change })
-  const order = inOrder(regions.data ?? [], now.region_order)
+  const set = (change: Partial<Settings>) => now && save({ ...now, ...change })
+  const automatic = useCount("automatic", now && Number(now.automatic)) > 0
+  const order = now && regions.data && inOrder(regions.data, now.region_order)
+  const ordered = useCount("order", order?.length)
   const move = (from: number, to: number) => {
-    const next = order.map((region) => region.id)
+    const next = (order ?? []).map((region) => region.id)
     next.splice(to, 0, ...next.splice(from, 1))
     set({ region_order: next })
   }
@@ -284,29 +344,35 @@ function When({ settings, admin }: { settings: Settings; admin: boolean }) {
             <Switch
               id="automatic-updates"
               aria-label="Update by itself"
-              checked={now.automatic}
-              disabled={!admin}
+              checked={automatic}
+              disabled={!admin || !now}
               onCheckedChange={(automatic) => set({ automatic })}
             />
           </SettingRow>
-          {now.automatic && (
+          {automatic && (
             <SettingRow label="Time">
               <Choice
                 name="update-hour"
                 title="Time"
-                value={`${now.hour ?? 0}`}
+                value={`${now?.hour ?? 0}`}
                 options={optionsOf(hours)}
                 onChange={(hour) => set({ hour: Number(hour) })}
-                disabled={!admin}
+                disabled={!admin || !now}
               />
             </SettingRow>
           )}
         </div>
       </Panel>
-      {order.length > 1 && (
+      {ordered > 1 && (
         <Panel title="Region order" info="Regions are updated one after the other, from the top.">
           <ul className="border-t border-divider" data-region-order>
-            {order.map((region, index) => (
+            {!order &&
+              Array.from({ length: ordered }, (_, n) => (
+                <li key={n} className="flex min-h-12 items-center border-b border-divider">
+                  <Skeleton className="h-4 w-32" />
+                </li>
+              ))}
+            {order?.map((region, index) => (
               <li key={region.id} className="flex min-h-12 items-center gap-2 border-b border-divider text-sm">
                 <span className="min-w-0 flex-1 truncate">{region.display_name}</span>
                 {admin && (

@@ -14,6 +14,7 @@ import {
 import { CommandBlock } from "@/components/command-block"
 import { ErrorMessage } from "@/components/error-reference"
 import { PanelSection } from "@/components/panel-section"
+import { TextSkeleton } from "@/components/skeletons"
 import { Time } from "@/components/time"
 import { Button } from "@/components/button"
 import { ListTable } from "@/components/list-table"
@@ -39,19 +40,33 @@ const listed = (names: string[]) =>
   names.length < 2 ? names.join("") : `${names.slice(0, -1).join(", ")} and ${names.at(-1)}`
 
 /** What a server's firewall must let in: TCP and UDP, the closed ones named; what each port is for opens below. */
-export function PortList({ ports, checked, checking }: { ports: ServerPort[]; checked?: boolean; checking?: boolean }) {
+export function PortList({
+  ports: known,
+  checked,
+  checking,
+}: {
+  /** Undefined while loading. */
+  ports: ServerPort[] | undefined
+  checked?: boolean
+  checking?: boolean
+}) {
+  const ports = known ?? []
   return (
     <div className="flex min-w-0 flex-col gap-2" data-ports>
       <dl className="divide-y divide-divider border-y border-divider">
         {(["tcp", "udp"] as const).map((protocol) => {
           const mine = ports.filter((port) => port.protocol === protocol)
           const closed = closedPorts(mine)
-          if (!mine.length) return null
+          if (known && !mine.length) return null
           return (
             <div key={protocol} className="flex flex-col py-2 sm:flex-row sm:gap-4" data-protocol={protocol}>
               <dt className="w-8 shrink-0 text-muted-foreground">{protocol.toUpperCase()}</dt>
               <dd className="min-w-0 overflow-x-auto whitespace-nowrap">
-                <span className="font-mono text-xs sm:text-code">{portList(mine)}</span>
+                {known ? (
+                  <span className="font-mono text-xs sm:text-code">{portList(mine)}</span>
+                ) : (
+                  <TextSkeleton className="w-64" />
+                )}
                 {closed.length > 0 && <span className="block text-destructive">Closed: {portList(closed)}</span>}
               </dd>
             </div>

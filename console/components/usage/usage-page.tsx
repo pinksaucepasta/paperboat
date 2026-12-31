@@ -13,18 +13,19 @@ import { useListScope } from "@/components/list-scope"
 import { useUrlFilter } from "@/components/list-toolbar"
 import { useCurrentMachine } from "@/components/machine-shell"
 import { Button } from "@/components/button"
-import { Skeleton } from "@/components/ui/skeleton"
 import { LoadError } from "@/components/load-error"
 import { StripedPanel } from "@/components/striped-panel"
 import { SectionHeading } from "@/components/section"
 import { FairUse } from "@/components/usage/fair-use"
 import { BarChartFrame } from "@/components/bar-chart"
-import { bucketsOf, namedPaths, PathName, paths, TrafficChart, useTraffic } from "@/components/usage/traffic"
+import { bucketsOf, useNamedPaths, PathName, paths, TrafficChart, useTraffic } from "@/components/usage/traffic"
 import { Table } from "@/components/data-table"
 import { Way } from "@/components/way"
 import { useLastCount } from "@/lib/last-count"
 import { useWorkspaceId } from "@/lib/workspace"
 import { useShellState } from "@/lib/use-shell-state"
+import { KeptWidth } from "@/components/kept"
+import { TextSkeleton } from "@/components/skeletons"
 
 /*
  * How much traffic Paperboat carried and which way it went: directly between machines, through a
@@ -144,7 +145,7 @@ function Loaded({
   const { upload, download, byPath } = trafficBreakdown(usage.totals, source)
   const total = upload + download
   const rows = usageRows(usage, perMachine, source, kindLabels)
-  const named = namedPaths(byPath).filter((path) => source === "all" || path.mode !== "direct")
+  const named = useNamedPaths(byPath).filter((path) => source === "all" || path.mode !== "direct")
   // The biggest few answer "what used my bandwidth"; the long tail opens on request.
   const [all, setAll] = useShellState("usage/usage-page.tsx:all", false)
   const shown = all ? rows : rows.slice(0, topRows)
@@ -176,12 +177,14 @@ function Loaded({
                   <PathName path={path} />
                 </dt>
                 <dd className="text-sm">
-                  {formatBytes(byPath[path.mode])}
-                  {total > 0 && (
-                    <span className="ml-1.5 text-xs text-muted-foreground">
-                      {Math.round((byPath[path.mode] / total) * 100)}%
-                    </span>
-                  )}
+                  <KeptWidth name={path.mode}>
+                    {formatBytes(byPath[path.mode])}
+                    {total > 0 && (
+                      <span className="ml-1.5 text-xs text-muted-foreground">
+                        {Math.round((byPath[path.mode] / total) * 100)}%
+                      </span>
+                    )}
+                  </KeptWidth>
                 </dd>
               </div>
             ))}
@@ -306,23 +309,24 @@ function PathBar({ paths: entries }: { paths: UsageRow["paths"] }) {
 
 /** The loaded page's panel and table header, with placeholders for the numbers. */
 function UsageSkeleton({ perMachine, rows }: { perMachine: boolean; rows: number }) {
+  const named = useNamedPaths(undefined)
   return (
     <>
       <StripedPanel className="flex flex-col gap-4 p-5">
         <div className="flex flex-wrap items-end justify-between gap-x-8 gap-y-4">
           <div className="flex flex-col gap-1.5">
             <span className="text-xs font-medium text-muted-foreground">Total</span>
-            <Skeleton className="my-1 h-6 w-24 bg-foreground/10" />
-            <Skeleton className="my-[3px] h-3 w-28 bg-foreground/10" />
+            <TextSkeleton line="text-2xl" className="w-24 bg-foreground/10" />
+            <TextSkeleton line="text-xs" className="w-28 bg-foreground/10" />
           </div>
-          <dl className="flex gap-6">
-            {namedPaths().map((path) => (
+          <dl className="flex flex-wrap gap-x-6 gap-y-3">
+            {named.map((path) => (
               <div key={path.mode} className="flex flex-col gap-1">
                 <dt className="text-xs">
                   <PathName path={path} />
                 </dt>
                 <dd>
-                  <Skeleton className="my-1 h-3 w-20 bg-foreground/10" />
+                  <KeptWidth name={path.mode} className="my-1 h-3 w-20 bg-foreground/10" />
                 </dd>
               </div>
             ))}

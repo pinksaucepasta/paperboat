@@ -5,10 +5,9 @@ import { parseAsString, useQueryState } from "nuqs"
 import { NuqsAdapter } from "nuqs/adapters/next/app"
 import { Suspense } from "react"
 import { sections } from "@/lib/sections"
-import { MachinePicker } from "@/components/machine-picker"
+import { MachineCrumbSkeleton, MachinePicker } from "@/components/machine-picker"
 import { Crumb, CrumbLink, PageHeader } from "@/components/page-header"
 import { PageMain } from "@/components/page-main"
-import { Skeleton } from "@/components/ui/skeleton"
 
 /**
  * Frame for a sidebar section: the page's one content column. Machine-scoped sections keep the
@@ -32,7 +31,7 @@ export function SectionPage({
           <SectionCrumb href={section.href} title={section.title} />
         </Suspense>
         {machineScoped && (
-          <Suspense fallback={<Skeleton className="my-1.5 h-4 w-28" />}>
+          <Suspense fallback={<MachineCrumbSkeleton />}>
             {/* URL state reads search params, so it lives inside this boundary, not at the root. */}
             <NuqsAdapter>
               <MachineScope allowAll={!("oneMachine" in section && section.oneMachine)} />
