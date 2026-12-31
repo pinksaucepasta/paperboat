@@ -13,6 +13,7 @@ const email = "owner@example.test"
 const password = "core web correct horse battery"
 const hosted = /\b(Stripe|Billing|Upgrade|subscriptions?|invoices?|WorkOS)\b/i
 const findings = []
+const tracker = "https://errors.example.test:9443/**"
 
 /** The six digits of an authenticator for this base32 secret, now (RFC 6238). */
 function totp(secret) {
@@ -22,6 +23,22 @@ function totp(secret) {
   counter.writeBigUInt64BE(BigInt(Math.floor(Date.now() / 30000)))
   const mac = createHmac("sha1", key).update(counter).digest()
   return String((mac.readUInt32BE(mac[19] & 15) & 0x7fffffff) % 1e6).padStart(6, "0")
+}
+
+/** Pages open and move on while everything this browser reported to the error tracker waits for an answer that never comes. */
+async function silentTracker(page, app, origin, paths) {
+  let waiting = 0
+  await page.context().unroute(tracker)
+  await page.context().route(tracker, () => { waiting++ })
+  for (const path of paths) {
+    const start = Date.now()
+    await page.goto(origin + path, { timeout: 15000 })
+    await page.locator("h1").first().waitFor({ timeout: 15000 })
+    console.log(`${app} ${path}: open after ${Date.now() - start} ms with a silent error tracker`)
+    await page.evaluate(() => { setTimeout(() => { throw new Error("silent tracker check") }) })
+    await page.waitForTimeout(1000)
+  }
+  if (!waiting) findings.push(`${app}: the browser reported nothing, so the silent tracker proved nothing`)
 }
 
 /** A write from the page itself, as the app's own code makes it: same origin, the app's relay, its cookies. */
@@ -55,6 +72,7 @@ async function read(page, app) {
 const browser = await chromium.launch({ executablePath: process.env.PW_CHROMIUM })
 try {
   const admin = await (await browser.newContext()).newPage()
+  await admin.context().route(tracker, (route) => route.abort()) // or no page's network would ever be idle
   await admin.goto(ADMIN + "/login")
   const token = new URL(LINK).hash.slice("#token=".length)
   await post(admin, "/api/v1/auth/links/use", { token, name: "Owner", password })
@@ -62,6 +80,7 @@ try {
   const { recovery_codes: recovery } = await post(admin, "/api/v1/operator/mfa/enroll/confirm", { code: totp(secret) })
 
   const console_ = await (await browser.newContext({ viewport: { width: 1280, height: 900 } })).newPage()
+  await console_.context().route(tracker, (route) => route.abort())
   await console_.goto(CONSOLE + "/login")
   await post(console_, "/api/v1/auth/password/sign-in", { email, password })
   await post(console_, "/api/v1/auth/second-factor/verify", { code: recovery[0] })
@@ -88,6 +107,8 @@ try {
     await console_.goto(CONSOLE + path)
     await read(console_, "console")
   }
+  await silentTracker(await admin.context().newPage(), "admin", ADMIN, pages.slice(0, 3))
+  await silentTracker(await console_.context().newPage(), "console", CONSOLE, routes.slice(0, 3))
   console.log(`opened ${pages.length} admin and ${routes.length} console pages`)
 } catch (error) {
   findings.push(`the check stopped: ${String(error.message).split("\n")[0]}`)

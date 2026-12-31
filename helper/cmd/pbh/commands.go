@@ -103,7 +103,7 @@ func newRootCommand(observe func(context.Context, string, error)) *cobra.Command
 your own Paperboat (the parts in /etc/paperboat/paperboat.env), be a node of
 one, or hold its database.
 
-Settings parts (PAPERBOAT_PARTS): database, storage, server, console, admin, node, watcher.
+Settings parts (PAPERBOAT_PARTS): database, storage, tracker, server, console, admin, node, watcher.
 Log and restart parts: ` + strings.Join(everyPart, ", ") + ` (the database when pbh runs it).
 
 Add --debug to any command to also print its structured diagnostic records.
@@ -205,7 +205,7 @@ after the new server took every request (do not roll back).`,
 
 	root.AddCommand(setup, install, apply, restore, admin, checkHost,
 		serve, status, logs, journal, restart, update, updateApply, maintenance, doctor,
-		uninstall, versionCmd, databaseCommandC(), updateTaskCommandC(), updateSettleCommandC())
+		uninstall, versionCmd, databaseCommandC(), updateTaskCommandC(), updateSettleCommandC(), trackerMachineCommandC())
 	root.InitDefaultCompletionCmd()
 	for _, child := range root.Commands() {
 		if child.Name() == "completion" {

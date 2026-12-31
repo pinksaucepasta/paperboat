@@ -702,6 +702,46 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/v1/nodes/error-reports": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Take one error report of a relay or an edge
+         * @description Sent with the node's own credential, which says which node and which of the two programs it is. The report holds fixed words only; one outside them is refused. It goes to the error tracker.
+         */
+        post: operations["post_v1_node_error_report"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/v1/nodes/log-lines": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Take log lines of a relay or an edge
+         * @description Sent with the node's own credential, which says which node and which of the two programs it is. A line holds fixed words and the fields a line may have; anything else is left out. They go to the error tracker.
+         */
+        post: operations["post_v1_node_log_lines"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/v1/edge/routes/desired-state": {
         parameters: {
             query?: never;
@@ -5759,6 +5799,46 @@ export interface paths {
          * @description Current active operator account and separate operator session required. See docs/runbooks/operator-admin.md. Audited before disclosure; unavailable auditing fails closed.
          */
         get: operations["get_v1_admin_sentry_issues"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/v1/admin/sentry/slow-requests": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * The requests and pages the error tracker has recorded times of, the slowest first
+         * @description Current active operator account and separate operator session required. See docs/runbooks/operator-admin.md. Audited before disclosure; unavailable auditing fails closed.
+         */
+        get: operations["get_v1_admin_sentry_slow_requests"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/v1/admin/sentry/logs": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * The log lines of the programs that the error tracker has, the newest first
+         * @description Current active operator account and separate operator session required. See docs/runbooks/operator-admin.md. Audited before disclosure; unavailable auditing fails closed.
+         */
+        get: operations["get_v1_admin_sentry_logs"];
         put?: never;
         post?: never;
         delete?: never;
@@ -15244,6 +15324,46 @@ export interface components {
             items: components["schemas"]["SentryIssue"][];
             next_cursor?: string;
         };
+        SlowRequest: {
+            project: string;
+            name: string;
+            /** @description Its page in the error tracker. */
+            url: string;
+            /** @description Half of the recorded ones took less. */
+            typical_ms: number;
+            /** @description One in twenty of the recorded ones took longer. */
+            slow_ms: number;
+            /**
+             * Format: int64
+             * @description How many were recorded, a sample of all.
+             */
+            count: number;
+            /** Format: date-time */
+            last_seen: string;
+        };
+        SlowRequestPage: {
+            items: components["schemas"]["SlowRequest"][];
+            next_cursor?: string;
+        };
+        LogLine: {
+            id: string;
+            project: string;
+            /** Format: date-time */
+            at: string;
+            level: string;
+            text: string;
+            fields: {
+                [key: string]: string;
+            };
+            /** @description The reference of the error of the same request. */
+            support_reference?: string;
+            /** @description The logs in the error tracker, searched for this text. */
+            url: string;
+        };
+        LogPage: {
+            items: components["schemas"]["LogLine"][];
+            next_cursor?: string;
+        };
         SentryDetail: {
             project: string;
             id: string;
@@ -18562,7 +18682,7 @@ export interface components {
         MainServer: {
             machine_id: string;
             name: string;
-            parts: ("server" | "console" | "admin" | "database" | "storage" | "node" | "watcher")[];
+            parts: ("server" | "console" | "admin" | "database" | "storage" | "tracker" | "node" | "watcher")[];
             version: string;
             address: string;
             /** Format: date-time */
@@ -20965,6 +21085,90 @@ export interface operations {
                 };
             };
             401: components["responses"]["Error"];
+        };
+    };
+    post_v1_node_error_report: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": {
+                    support_reference: string;
+                    /** @enum {string} */
+                    component: "paperboat-relay" | "paperboat-edge";
+                    release: string;
+                    /** @description One of the fixed operations of shared/reporting, as are stage, code and cause. */
+                    operation: string;
+                    stage: string;
+                    code: string;
+                    cause: string;
+                    error_type: string;
+                    error_chain?: string[];
+                    errno?: number;
+                    http_status?: number;
+                    /** @description A source file of the program, never a path on the device. */
+                    source_file?: string;
+                    source_function?: string;
+                    source_line?: number;
+                    /** @description How long ago the failure was: a report waits while the server is away. */
+                    age_seconds?: number;
+                };
+            };
+        };
+        responses: {
+            /** @description The report was taken. */
+            204: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            400: components["responses"]["Error"];
+            401: components["responses"]["Error"];
+            429: components["responses"]["Error"];
+            503: components["responses"]["Error"];
+        };
+    };
+    post_v1_node_log_lines: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": {
+                    lines: {
+                        /** Format: date-time */
+                        at: string;
+                        /** @enum {string} */
+                        level: "info" | "warn" | "error";
+                        message: string;
+                        support_reference?: string;
+                        fields?: {
+                            [key: string]: string;
+                        };
+                    }[];
+                };
+            };
+        };
+        responses: {
+            /** @description The report was taken. */
+            204: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            400: components["responses"]["Error"];
+            401: components["responses"]["Error"];
+            429: components["responses"]["Error"];
+            503: components["responses"]["Error"];
         };
     };
     post_v1_edge_routes_desired_state: {
@@ -32932,6 +33136,132 @@ export interface operations {
                 content: {
                     "application/json": {
                         data: components["schemas"]["SentryIssuePage"];
+                    };
+                };
+            };
+            /** @description Invalid target, body, pagination or confirmation */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description Browser authentication required */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description Operator session or capability required */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description Evidence, provider or audit unavailable; outcome may require checking target state */
+            503: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+        };
+    };
+    get_v1_admin_sentry_slow_requests: {
+        parameters: {
+            query?: {
+                cursor?: string;
+                limit?: number;
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Audited result. Cache-Control: no-store. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": {
+                        data: components["schemas"]["SlowRequestPage"];
+                    };
+                };
+            };
+            /** @description Invalid target, body, pagination or confirmation */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description Browser authentication required */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description Operator session or capability required */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description Evidence, provider or audit unavailable; outcome may require checking target state */
+            503: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+        };
+    };
+    get_v1_admin_sentry_logs: {
+        parameters: {
+            query?: {
+                q?: string;
+                part?: string;
+                level?: "info" | "warn" | "error";
+                hours?: number;
+                cursor?: string;
+                limit?: number;
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Audited result. Cache-Control: no-store. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": {
+                        data: components["schemas"]["LogPage"];
                     };
                 };
             };

@@ -150,7 +150,7 @@ func TestSetupWritesTheAnswersIntoTheSettingsFile(t *testing.T) {
 		t.Errorf("left %v, tried %d keys, last at %q", a.given, a.tested, a.company)
 	}
 	for name, want := range map[string]string{"PAPERBOAT_DOMAIN": "boat.example.com", "PAPERBOAT_REGION_NAME": "Mumbai", "PAPERBOAT_REGION_ID": "mumbai", "PAPERBOAT_NODE_ID": "mumbai-1", "PAPERBOAT_DNS_PROVIDER": "cloudflare", "PAPERBOAT_OPERATOR_EMAIL": "you@example.com",
-		"PAPERBOAT_PARTS": "database,storage,server,console,admin,node,watcher", "PAPERBOAT_DATABASE_DSN": "",
+		"PAPERBOAT_PARTS": "database,storage,tracker,server,console,admin,node,watcher", "PAPERBOAT_DATABASE_DSN": "",
 		"PAPERBOAT_BACKUP_TO_DIR": "/mnt/nas"} {
 		if got := file.Get(name); got != want {
 			t.Errorf("%s is %q, not %q", name, got, want)

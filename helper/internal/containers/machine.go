@@ -183,7 +183,7 @@ func JoinInstallation(ctx context.Context, dir string, m Machine, code, name, ad
 		}
 	}
 	for _, part := range out.Data.Parts {
-		if IsPage(part) && !slices.Contains(m.Parts, part) {
+		if (IsPage(part) || CanLeave(part) && !slices.Contains(out.Data.Parts, installation.Server)) && !slices.Contains(m.Parts, part) {
 			m.Taking = append(m.Taking, part)
 		}
 	}

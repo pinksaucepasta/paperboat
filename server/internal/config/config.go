@@ -48,7 +48,6 @@ const DefaultTracesSampleRate float64 = 0.001
 
 type Reporting struct {
 	WorkerStallTimeout time.Duration `json:"worker_stall_timeout"`
-	HealthMonitor      string        `json:"health_monitor"`
 	Region             string        `json:"region"`
 	Instance           string        `json:"instance"`
 	APIBaseURL         string        `json:"api_base_url"`
@@ -60,6 +59,10 @@ type Reporting struct {
 	TracesSampleRate   *float64      `json:"traces_sample_rate,omitempty"`
 	Release            string        `json:"release"`
 	IssueURL           string        `json:"issue_url"`
+	// TrackerHost is the public name of the error tracker pbh runs, and InternalAddress (host:port) where the server reaches it
+	// on its own machine, over plain HTTP.
+	TrackerHost     string `json:"tracker_host,omitempty"`
+	InternalAddress string `json:"internal_address,omitempty"`
 }
 
 type Config struct {
@@ -561,12 +564,14 @@ type Diagnostics struct {
 }
 
 type Secrets struct {
-	SentryAPIToken    string   `json:"sentry_api_token"`
-	StatusNodesToken  string   `json:"status_nodes_token"`
-	TestFixturesToken string   `json:"test_fixtures_token"`
-	SentryDSN         string   `json:"sentry_dsn"`
-	SessionKeys       []string `json:"session_keys"`
-	EncryptionKey     string   `json:"encryption_key"`
+	SentryAPIToken    string `json:"sentry_api_token"`
+	StatusNodesToken  string `json:"status_nodes_token"`
+	TestFixturesToken string `json:"test_fixtures_token"`
+	SentryDSN         string `json:"sentry_dsn"`
+	// SentryProjectDSNs are the projects of their own that pb, app, relay and edge have in the tracker pbh runs.
+	SentryProjectDSNs map[string]string `json:"sentry_project_dsns,omitempty"`
+	SessionKeys       []string          `json:"session_keys"`
+	EncryptionKey     string            `json:"encryption_key"`
 	// ConsoleClientIPKey signs the browser client IP the console forwards (X-Paperboat-Client-IP),
 	// so per-network limits key on the visitor instead of the console host. Empty: header ignored.
 	ConsoleClientIPKey string `json:"console_client_ip_key"`
@@ -676,9 +681,8 @@ func Default() Config {
 		Reporting: Reporting{
 			Enabled: reportingEnabled,
 			Release: DefaultSentryRelease,
-			// Logs and metrics stay off (the server's own logs already go to journald, and the log bridge sends its Error records as
-			// events): errors and sampled traces only.
-			LogsEnabled: new(false), MetricsEnabled: new(false), TracesSampleRate: new(DefaultTracesSampleRate),
+			// Metrics stay off: nothing shows them.
+			LogsEnabled: new(true), MetricsEnabled: new(false), TracesSampleRate: new(DefaultTracesSampleRate),
 		},
 		Environment:     EnvironmentDevelopment,
 		BrowserSessions: DefaultBrowserSessions(),
@@ -797,9 +801,6 @@ func (c Config) Validate() error {
 	if c.Reporting.WorkerStallTimeout != 0 && (c.Reporting.WorkerStallTimeout < time.Minute || c.Reporting.WorkerStallTimeout > 24*time.Hour) {
 		errs = append(errs, errors.New("reporting.worker_stall_timeout must be between one minute and 24 hours"))
 	}
-	if c.Reporting.HealthMonitor != "" && (!c.Reporting.Enabled || !regexp.MustCompile(`^[a-z][a-z0-9-]{0,63}$`).MatchString(c.Reporting.HealthMonitor)) {
-		errs = append(errs, errors.New("reporting.health_monitor requires enabled reporting and a valid public monitor slug"))
-	}
 	if (c.Reporting.Region != "" || c.Reporting.Instance != "") && (!regexp.MustCompile(`^[a-z][a-z0-9-]{0,23}$`).MatchString(c.Reporting.Region) || !regexp.MustCompile(`^slot-(0[1-9]|[1-5][0-9]|6[0-4])$`).MatchString(c.Reporting.Instance)) {
 		errs = append(errs, errors.New("reporting region and instance require a public region and slot-01 through slot-64"))
 	}
@@ -813,6 +814,18 @@ func (c Config) Validate() error {
 		u, err := url.Parse(c.Secrets.SentryDSN)
 		if err != nil || u.Scheme != "https" || u.Host == "" || u.User == nil || c.Reporting.Release == "" {
 			errs = append(errs, errors.New("enabled reporting requires an HTTPS Sentry DSN and release"))
+		}
+	}
+	for project, dsn := range c.Secrets.SentryProjectDSNs {
+		if u, err := url.Parse(dsn); !slices.Contains([]string{"pb", "app", "relay", "edge"}, project) || err != nil || u.Scheme != "https" || u.Host == "" || u.User == nil {
+			errs = append(errs, errors.New("PAPERBOAT_SENTRY_PROJECT_DSNS must hold HTTPS DSNs for pb, app, relay and edge, such as pb=https://key@host/1"))
+			break
+		}
+	}
+	if c.Reporting.InternalAddress != "" {
+		to, err := netip.ParseAddrPort(c.Reporting.InternalAddress)
+		if err != nil || !to.Addr().IsLoopback() || c.Reporting.TrackerHost == "" {
+			errs = append(errs, errors.New("PAPERBOAT_SENTRY_INTERNAL_ADDRESS must be a loopback address of the tracker PAPERBOAT_ERROR_TRACKER_HOST names"))
 		}
 	}
 	if (c.Secrets.SentryDSN == "") != (c.Reporting.Release == "") {

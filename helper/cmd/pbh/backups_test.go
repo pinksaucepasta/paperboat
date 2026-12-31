@@ -162,8 +162,11 @@ func TestBackupsFollowTheFile(t *testing.T) {
 // The database's own machine prints one line; the server's machine needs nothing else.
 func TestADatabaseOnItsOwnMachine(t *testing.T) {
 	f := useFakeBackups(t)
-	install, check := installDatabaseFor, checkExisting
-	t.Cleanup(func() { installDatabaseFor, checkExisting = install, check })
+	install, check, tracker := installDatabaseFor, checkExisting, installTracker
+	t.Cleanup(func() { installDatabaseFor, checkExisting, installTracker = install, check, tracker })
+	installTracker = func(_ context.Context, connection string) (string, error) {
+		return strings.ReplaceAll(connection, "paperboat", "glitchtip"), nil
+	}
 	installDatabaseFor = func(_ context.Context, _ io.Writer, listen netip.Addr, _ string, from []netip.Addr) (string, []byte, error) {
 		return "postgres://paperboat:secret@" + listen.String() + ":5432/paperboat?sslmode=verify-full&application_name=" + from[0].String(), []byte("the-ca"), nil
 	}

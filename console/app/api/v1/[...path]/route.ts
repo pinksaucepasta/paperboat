@@ -10,6 +10,7 @@ import { maintenanceFrom } from "@/lib/maintenance"
 import { consoleClientIpHeaders } from "@/lib/client-ip"
 import { withDeadline } from "@/lib/deadline"
 import { outageOver, reportOutage } from "@/lib/outage-report"
+import { logFailureLine } from "@/lib/log-line"
 
 /**
  * Same-origin relay to the control plane. The control plane authenticates and authorizes
@@ -54,16 +55,13 @@ const routeOf = (path: string[]) => path.map((part) => (/^[a-z]+(-[a-z]+)*$/.tes
  */
 function logFailure(reference: string, status: number, method: string, path: string[], requestId?: string | null) {
   if (status < 500 && status !== 403) return
-  console.error(
-    JSON.stringify({
-      msg: "console api failure",
-      support_reference: reference,
-      request_id: requestId,
-      status,
-      method,
-      route: routeOf(path),
-    }),
-  )
+  logFailureLine("console api failure", {
+    support_reference: reference,
+    request_id: requestId,
+    status,
+    method,
+    route: routeOf(path),
+  })
 }
 
 async function relay(request: Request, { params }: Context): Promise<Response> {
@@ -153,9 +151,7 @@ async function relay(request: Request, { params }: Context): Promise<Response> {
     logFailure(reference, 503, request.method, path)
     // The control plane cannot report its own absence; the reference ties this event to the log line and the page.
     reportOutage("relay-upstream", error, reference)
-    console.error(
-      JSON.stringify({ msg: "control plane unreachable", support_reference: reference, cause: String(error) }),
-    )
+    logFailureLine("control plane unreachable", { support_reference: reference, cause: String(error) })
     return problem(503, "unavailable", "Paperboat is temporarily unavailable.", reference)
   }
   outageOver("relay-upstream")

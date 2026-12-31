@@ -13263,6 +13263,133 @@
           }
         }
       },
+      "SlowRequest": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": [
+          "project",
+          "name",
+          "url",
+          "typical_ms",
+          "slow_ms",
+          "count",
+          "last_seen"
+        ],
+        "properties": {
+          "project": {
+            "type": "string"
+          },
+          "name": {
+            "type": "string",
+            "maxLength": 512
+          },
+          "url": {
+            "type": "string",
+            "description": "Its page in the error tracker."
+          },
+          "typical_ms": {
+            "type": "number",
+            "description": "Half of the recorded ones took less."
+          },
+          "slow_ms": {
+            "type": "number",
+            "description": "One in twenty of the recorded ones took longer."
+          },
+          "count": {
+            "type": "integer",
+            "format": "int64",
+            "description": "How many were recorded, a sample of all."
+          },
+          "last_seen": {
+            "type": "string",
+            "format": "date-time"
+          }
+        }
+      },
+      "SlowRequestPage": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": [
+          "items"
+        ],
+        "properties": {
+          "items": {
+            "type": "array",
+            "maxItems": 200,
+            "items": {
+              "$ref": "#/components/schemas/SlowRequest"
+            }
+          },
+          "next_cursor": {
+            "type": "string",
+            "maxLength": 4096
+          }
+        }
+      },
+      "LogLine": {
+        "type": "object",
+        "required": [
+          "id",
+          "project",
+          "at",
+          "level",
+          "text",
+          "fields",
+          "url"
+        ],
+        "properties": {
+          "id": {
+            "type": "string"
+          },
+          "project": {
+            "type": "string"
+          },
+          "at": {
+            "type": "string",
+            "format": "date-time"
+          },
+          "level": {
+            "type": "string"
+          },
+          "text": {
+            "type": "string"
+          },
+          "fields": {
+            "type": "object",
+            "additionalProperties": {
+              "type": "string"
+            }
+          },
+          "support_reference": {
+            "type": "string",
+            "description": "The reference of the error of the same request."
+          },
+          "url": {
+            "type": "string",
+            "description": "The logs in the error tracker, searched for this text."
+          }
+        }
+      },
+      "LogPage": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": [
+          "items"
+        ],
+        "properties": {
+          "items": {
+            "type": "array",
+            "maxItems": 200,
+            "items": {
+              "$ref": "#/components/schemas/LogLine"
+            }
+          },
+          "next_cursor": {
+            "type": "string",
+            "maxLength": 4096
+          }
+        }
+      },
       "SentryDetail": {
         "type": "object",
         "additionalProperties": false,
@@ -24821,7 +24948,7 @@
           },
           "parts": {
             "type": "array",
-            "maxItems": 7,
+            "maxItems": 8,
             "items": {
               "type": "string",
               "enum": [
@@ -24830,6 +24957,7 @@
                 "admin",
                 "database",
                 "storage",
+                "tracker",
                 "node",
                 "watcher"
               ]
@@ -29822,6 +29950,211 @@
           }
         },
         "operationId": "post_v1_nodes_heartbeat"
+      }
+    },
+    "/v1/nodes/error-reports": {
+      "post": {
+        "summary": "Take one error report of a relay or an edge",
+        "description": "Sent with the node's own credential, which says which node and which of the two programs it is. The report holds fixed words only; one outside them is refused. It goes to the error tracker.",
+        "operationId": "post_v1_node_error_report",
+        "security": [
+          {
+            "bearerEdgeControl": []
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "required": [
+                  "support_reference",
+                  "component",
+                  "release",
+                  "operation",
+                  "stage",
+                  "code",
+                  "cause",
+                  "error_type"
+                ],
+                "properties": {
+                  "support_reference": {
+                    "type": "string",
+                    "pattern": "^support_[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$"
+                  },
+                  "component": {
+                    "type": "string",
+                    "enum": [
+                      "paperboat-relay",
+                      "paperboat-edge"
+                    ]
+                  },
+                  "release": {
+                    "type": "string",
+                    "pattern": "^[A-Za-z0-9._+:-]{1,128}$"
+                  },
+                  "operation": {
+                    "type": "string",
+                    "description": "One of the fixed operations of shared/reporting, as are stage, code and cause."
+                  },
+                  "stage": {
+                    "type": "string"
+                  },
+                  "code": {
+                    "type": "string"
+                  },
+                  "cause": {
+                    "type": "string"
+                  },
+                  "error_type": {
+                    "type": "string",
+                    "pattern": "^[A-Za-z0-9_]{1,64}$"
+                  },
+                  "error_chain": {
+                    "type": "array",
+                    "maxItems": 8,
+                    "items": {
+                      "type": "string",
+                      "pattern": "^[A-Za-z0-9_]{1,64}$"
+                    }
+                  },
+                  "errno": {
+                    "type": "integer",
+                    "minimum": 0,
+                    "maximum": 65535
+                  },
+                  "http_status": {
+                    "type": "integer",
+                    "minimum": 400,
+                    "maximum": 599
+                  },
+                  "source_file": {
+                    "type": "string",
+                    "maxLength": 128,
+                    "pattern": "^[A-Za-z0-9_./-]*$",
+                    "description": "A source file of the program, never a path on the device."
+                  },
+                  "source_function": {
+                    "type": "string",
+                    "maxLength": 64,
+                    "pattern": "^[A-Za-z0-9_.]*$"
+                  },
+                  "source_line": {
+                    "type": "integer",
+                    "minimum": 0,
+                    "maximum": 1000000
+                  },
+                  "age_seconds": {
+                    "type": "integer",
+                    "minimum": 0,
+                    "description": "How long ago the failure was: a report waits while the server is away."
+                  }
+                }
+              }
+            }
+          }
+        },
+        "responses": {
+          "204": {
+            "description": "The report was taken."
+          },
+          "400": {
+            "$ref": "#/components/responses/Error"
+          },
+          "401": {
+            "$ref": "#/components/responses/Error"
+          },
+          "429": {
+            "$ref": "#/components/responses/Error"
+          },
+          "503": {
+            "$ref": "#/components/responses/Error"
+          }
+        }
+      }
+    },
+    "/v1/nodes/log-lines": {
+      "post": {
+        "summary": "Take log lines of a relay or an edge",
+        "description": "Sent with the node's own credential, which says which node and which of the two programs it is. A line holds fixed words and the fields a line may have; anything else is left out. They go to the error tracker.",
+        "operationId": "post_v1_node_log_lines",
+        "security": [
+          {
+            "bearerEdgeControl": []
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "required": [
+                  "lines"
+                ],
+                "properties": {
+                  "lines": {
+                    "type": "array",
+                    "maxItems": 100,
+                    "items": {
+                      "type": "object",
+                      "required": [
+                        "at",
+                        "level",
+                        "message"
+                      ],
+                      "properties": {
+                        "at": {
+                          "type": "string",
+                          "format": "date-time"
+                        },
+                        "level": {
+                          "type": "string",
+                          "enum": [
+                            "info",
+                            "warn",
+                            "error"
+                          ]
+                        },
+                        "message": {
+                          "type": "string",
+                          "maxLength": 200
+                        },
+                        "support_reference": {
+                          "type": "string"
+                        },
+                        "fields": {
+                          "type": "object",
+                          "additionalProperties": {
+                            "type": "string"
+                          }
+                        }
+                      }
+                    }
+                  }
+                }
+              }
+            }
+          }
+        },
+        "responses": {
+          "204": {
+            "description": "The report was taken."
+          },
+          "400": {
+            "$ref": "#/components/responses/Error"
+          },
+          "401": {
+            "$ref": "#/components/responses/Error"
+          },
+          "429": {
+            "$ref": "#/components/responses/Error"
+          },
+          "503": {
+            "$ref": "#/components/responses/Error"
+          }
+        }
       }
     },
     "/v1/edge/routes/desired-state": {
@@ -53060,6 +53393,237 @@
                   "properties": {
                     "data": {
                       "$ref": "#/components/schemas/SentryIssuePage"
+                    }
+                  }
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/v1/admin/sentry/slow-requests": {
+      "get": {
+        "operationId": "get_v1_admin_sentry_slow_requests",
+        "summary": "The requests and pages the error tracker has recorded times of, the slowest first",
+        "security": [
+          {
+            "operatorCookie": []
+          }
+        ],
+        "x-operator-capability": "support",
+        "description": "Current active operator account and separate operator session required. See docs/runbooks/operator-admin.md. Audited before disclosure; unavailable auditing fails closed.",
+        "parameters": [
+          {
+            "name": "cursor",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "string",
+              "maxLength": 256
+            }
+          },
+          {
+            "name": "limit",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "integer",
+              "minimum": 1,
+              "maximum": 200,
+              "default": 50
+            }
+          }
+        ],
+        "responses": {
+          "400": {
+            "description": "Invalid target, body, pagination or confirmation",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Browser authentication required",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Operator session or capability required",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "503": {
+            "description": "Evidence, provider or audit unavailable; outcome may require checking target state",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "200": {
+            "description": "Audited result. Cache-Control: no-store.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "required": [
+                    "data"
+                  ],
+                  "properties": {
+                    "data": {
+                      "$ref": "#/components/schemas/SlowRequestPage"
+                    }
+                  }
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/v1/admin/sentry/logs": {
+      "get": {
+        "operationId": "get_v1_admin_sentry_logs",
+        "summary": "The log lines of the programs that the error tracker has, the newest first",
+        "security": [
+          {
+            "operatorCookie": []
+          }
+        ],
+        "x-operator-capability": "support",
+        "description": "Current active operator account and separate operator session required. See docs/runbooks/operator-admin.md. Audited before disclosure; unavailable auditing fails closed.",
+        "parameters": [
+          {
+            "name": "q",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "string",
+              "maxLength": 200
+            }
+          },
+          {
+            "name": "part",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "string",
+              "maxLength": 64
+            }
+          },
+          {
+            "name": "level",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "string",
+              "enum": [
+                "info",
+                "warn",
+                "error"
+              ]
+            }
+          },
+          {
+            "name": "hours",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "integer",
+              "minimum": 1,
+              "maximum": 744
+            }
+          },
+          {
+            "name": "cursor",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "string",
+              "maxLength": 256
+            }
+          },
+          {
+            "name": "limit",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "integer",
+              "minimum": 1,
+              "maximum": 200,
+              "default": 50
+            }
+          }
+        ],
+        "responses": {
+          "400": {
+            "description": "Invalid target, body, pagination or confirmation",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Browser authentication required",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Operator session or capability required",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "503": {
+            "description": "Evidence, provider or audit unavailable; outcome may require checking target state",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "200": {
+            "description": "Audited result. Cache-Control: no-store.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "required": [
+                    "data"
+                  ],
+                  "properties": {
+                    "data": {
+                      "$ref": "#/components/schemas/LogPage"
                     }
                   }
                 }

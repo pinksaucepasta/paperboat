@@ -55,7 +55,6 @@ import (
 	"github.com/pinksaucepasta/paperboat/server/internal/httpapi"
 	"github.com/pinksaucepasta/paperboat/server/internal/inboxdispatch"
 	"github.com/pinksaucepasta/paperboat/server/internal/inspectaccess"
-	"github.com/pinksaucepasta/paperboat/server/internal/jobmonitor"
 	"github.com/pinksaucepasta/paperboat/server/internal/lazyaccess"
 	"github.com/pinksaucepasta/paperboat/server/internal/machineevents"
 	"github.com/pinksaucepasta/paperboat/server/internal/machinelatency"
@@ -107,6 +106,7 @@ import (
 	"github.com/pinksaucepasta/paperboat/server/internal/workspace"
 	"github.com/pinksaucepasta/paperboat/server/internal/workspacedomain"
 	"github.com/pinksaucepasta/paperboat/shared/configsync"
+	installed "github.com/pinksaucepasta/paperboat/shared/installation"
 	"github.com/pinksaucepasta/paperboat/shared/serverfeature"
 )
 
@@ -723,22 +723,19 @@ func New(opts Options) (*App, error) {
 		_ = store.Close()
 		return nil, err
 	}
-	supportService, err := supportreport.New(supportStore, supportreport.Config{Enabled: opts.Config.Reporting.Enabled, DSN: opts.Config.Secrets.SentryDSN, Release: opts.Config.Reporting.Release, Environment: string(opts.Config.Environment), Region: opts.Config.Reporting.Region, Instance: opts.Config.Reporting.Instance, LogsEnabled: opts.Config.Reporting.LogsEnabled, MetricsEnabled: opts.Config.Reporting.MetricsEnabled, TracesSampleRate: opts.Config.Reporting.TracesSampleRate, PlatformMetricNames: serverdiagnostics.MetricNames()})
+	trackerTransport := operatorreporting.Inside(opts.Config.Reporting.TrackerHost, opts.Config.Reporting.InternalAddress)
+	supportService, err := supportreport.New(supportStore, supportreport.Config{Transport: trackerTransport, Projects: opts.Config.Secrets.SentryProjectDSNs, Enabled: opts.Config.Reporting.Enabled, DSN: opts.Config.Secrets.SentryDSN, Release: opts.Config.Reporting.Release, Environment: string(opts.Config.Environment), Region: opts.Config.Reporting.Region, Instance: opts.Config.Reporting.Instance, LogsEnabled: opts.Config.Reporting.LogsEnabled, MetricsEnabled: opts.Config.Reporting.MetricsEnabled, TracesSampleRate: opts.Config.Reporting.TracesSampleRate, PlatformMetricNames: serverdiagnostics.MetricNames()})
 	if err != nil {
 		_ = store.Close()
 		return nil, err
 	}
 	supportService.SetLogger(opts.Logger)
-	reporterTransferred := false
-	healthMonitor, err := jobmonitor.New(jobmonitor.Config{Enabled: opts.Config.Reporting.Enabled && opts.Config.Reporting.HealthMonitor != "", DSN: opts.Config.Secrets.SentryDSN, Release: opts.Config.Reporting.Release, Environment: string(opts.Config.Environment), Slug: opts.Config.Reporting.HealthMonitor, Logger: opts.Logger})
-	if err != nil {
-		supportService.Close()
-		_ = store.Close()
-		return nil, err
+	if edgeControlService != nil {
+		edgeControlService.SetNodeReports(supportService)
 	}
+	reporterTransferred := false
 	defer func() {
 		if !reporterTransferred {
-			healthMonitor.Close()
 			supportService.Close()
 		}
 	}()
@@ -904,7 +901,11 @@ func New(opts Options) (*App, error) {
 		mcpAuthorizer, mcpAgents = authorizer, authorizer
 	}
 	installationMachines := &installation.Machines{Store: store, Nodes: selfhostService, Now: time.Now,
-		TunnelDomain: opts.Config.Tunnel.BaseDomain, RuntimeDomain: opts.Config.RuntimeBaseDomain, ClientAddressKey: opts.Config.Secrets.ConsoleClientIPKey}
+		TunnelDomain: opts.Config.Tunnel.BaseDomain, RuntimeDomain: opts.Config.RuntimeBaseDomain, ClientAddressKey: opts.Config.Secrets.ConsoleClientIPKey,
+		OwnTracker: opts.Config.Secrets.SentryDSN != "" && opts.Config.Reporting.TrackerHost == "",
+		UseStorage: func(ctx context.Context, operator string, keys installed.StorageKeys) error {
+			return fileStorageSetting.UseMachine(ctx, operator, "https://"+installationNames(opts.Config)[installed.Storage], keys)
+		}}
 	installationCertificates, err := newInstallationCertificates(opts.Config, installationMachines)
 	if err != nil {
 		_ = store.Close()
@@ -922,7 +923,7 @@ func New(opts Options) (*App, error) {
 		accountPreferences.UseOwnRelays()
 		peerNetworkService.UseOwnRelays()
 	}
-	errorTracker := operatorreporting.New(operatorreporting.Config{BaseURL: opts.Config.Reporting.APIBaseURL, Organization: opts.Config.Reporting.Organization, Projects: opts.Config.Reporting.Projects, Token: opts.Config.Secrets.SentryAPIToken})
+	errorTracker := operatorreporting.New(operatorreporting.Config{Transport: trackerTransport, BaseURL: opts.Config.Reporting.APIBaseURL, Organization: opts.Config.Reporting.Organization, Projects: opts.Config.Reporting.Projects, Token: opts.Config.Secrets.SentryAPIToken})
 	if errorTracker != nil {
 		installationProblems.Tracker = errorTracker.Latest
 	}
@@ -1049,7 +1050,7 @@ func New(opts Options) (*App, error) {
 	serverWorkers := []workers.Worker{
 		observedWorker(supportService, "worker_transactional_mail", mailService.Run, progress),
 		observedWorker(supportService, "worker_account_deletion", accountDeletionOutbox.Run, progress),
-		observedWorker(supportService, "worker_operational_health", operationalHealthWorker(supportService, healthMonitor, progress), progress),
+		observedWorker(supportService, "worker_operational_health", operationalHealthWorker(supportService, progress), progress),
 		observedWorker(supportService, "worker_breakglass", func(ctx context.Context) error { return breakGlass.Run(ctx, opts.Config.BreakGlass.Interval) }, progress),
 		observedWorker(supportService, "worker_machines", userMachineService.Worker(opts.Config.TerminalSessions.WorkerInterval), progress),
 		observedWorker(supportService, "worker_config_warnings", configAssignmentService.WarningReconciliationWorker(opts.Config.TerminalSessions.WorkerInterval), progress),
@@ -1299,7 +1300,6 @@ func New(opts Options) (*App, error) {
 		warm:                 warmUp(store, edgeControlService, peerNetworkService, opts.Logger),
 		machineEvents:        machineEventHub,
 		supportReports:       supportService,
-		healthMonitor:        healthMonitor,
 		cfg:                  opts.Config,
 		logger:               opts.Logger,
 		db:                   store,

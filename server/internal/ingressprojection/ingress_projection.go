@@ -52,7 +52,7 @@ func (s SQLIngressSource) rowFailed(ctx context.Context, stage, routeID, hostnam
 		return err
 	}
 	if !(errors.Is(err, wire.ErrIngressDenied) || errors.Is(err, wire.ErrInvalidInput) || errors.Is(err, accountingauthority.ErrUnavailable) || errors.Is(err, sql.ErrNoRows)) {
-		slog.WarnContext(ctx, "ingress snapshot failed", "component", "paperboat-server", "operation", "edge_ingress", "stage", stage, "route_id", routeID, "cause", err.Error())
+		slog.WarnContext(ctx, "ingress snapshot failed", "component", "paperboat-server", "operation", "edge_ingress", "stage", stage, "route_id", routeID, "error", err)
 		return err
 	}
 	// A denial or invalid route is the route's own data. Accounting that cannot retain its binding, or a payer row the
@@ -64,7 +64,7 @@ func (s SQLIngressSource) rowFailed(ctx context.Context, stage, routeID, hostnam
 			*s.Unavailable = append(*s.Unavailable, wire.IngressUnavailable{Hostname: hostname})
 		}
 	}
-	slog.WarnContext(ctx, "ingress decision withheld", "component", "paperboat-server", "operation", "edge_ingress", "stage", stage, "route_id", routeID, "cause", err.Error())
+	slog.WarnContext(ctx, "ingress decision withheld", "component", "paperboat-server", "operation", "edge_ingress", "stage", stage, "route_id", routeID, "error", err)
 	return nil
 }
 

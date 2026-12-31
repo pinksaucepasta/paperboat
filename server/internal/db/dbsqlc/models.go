@@ -1765,13 +1765,14 @@ type InstallationHealth struct {
 }
 
 type InstallationJoinCode struct {
-	CodeHash  []byte
-	Parts     []string
-	CreatedBy string
-	CreatedAt time.Time
-	ExpiresAt time.Time
-	MachineID sql.NullString
-	UsedAt    sql.NullTime
+	CodeHash     []byte
+	Parts        []string
+	CreatedBy    string
+	CreatedAt    time.Time
+	ExpiresAt    time.Time
+	MachineID    sql.NullString
+	UsedAt       sql.NullTime
+	StorageGiven bool
 }
 
 type InstallationMachine struct {

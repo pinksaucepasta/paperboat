@@ -1,9 +1,10 @@
-package jobmonitor
+package commandreport
 
 import (
 	"bufio"
 	"context"
 	"encoding/json"
+	"errors"
 	"io/fs"
 	"log/slog"
 	"net/http"
@@ -16,11 +17,11 @@ import (
 	"github.com/pinksaucepasta/paperboat/shared/reporting"
 )
 
-// fakeSentry answers every envelope with status and returns the error events and check-ins it received.
-func fakeSentry(t *testing.T, status int) (dsn string, received func() (events, checkIns []map[string]any)) {
+// fakeSentry answers every envelope with status and returns the error events it received.
+func fakeSentry(t *testing.T, status int) (dsn string, received func() []map[string]any) {
 	t.Helper()
 	var mu sync.Mutex
-	var events, checkIns []map[string]any
+	var events []map[string]any
 	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		scanner := bufio.NewScanner(r.Body)
 		scanner.Buffer(nil, 1<<20)
@@ -30,9 +31,7 @@ func fakeSentry(t *testing.T, status int) (dsn string, received func() (events, 
 				continue
 			}
 			mu.Lock()
-			if line["monitor_slug"] != nil {
-				checkIns = append(checkIns, line)
-			} else if line["tags"] != nil {
+			if line["tags"] != nil {
 				events = append(events, line)
 			}
 			mu.Unlock()
@@ -40,10 +39,10 @@ func fakeSentry(t *testing.T, status int) (dsn string, received func() (events, 
 		w.WriteHeader(status)
 	}))
 	t.Cleanup(server.Close)
-	return strings.Replace(server.URL, "http://", "http://public@", 1) + "/1", func() ([]map[string]any, []map[string]any) {
+	return strings.Replace(server.URL, "http://", "http://public@", 1) + "/1", func() []map[string]any {
 		mu.Lock()
 		defer mu.Unlock()
-		return events, checkIns
+		return events
 	}
 }
 
@@ -72,7 +71,7 @@ func (l *lockedBuffer) String() string {
 	return l.b.String()
 }
 
-func TestLogsOnlyMonitorSendsAnErrorRecordAsOneFilteredEvent(t *testing.T) {
+func TestAnErrorRecordIsOneFilteredEvent(t *testing.T) {
 	dsn, received := fakeSentry(t, http.StatusOK)
 	output := &lockedBuffer{}
 	t.Setenv("PAPERBOAT_SENTRY_ENABLED", "true")
@@ -82,27 +81,23 @@ func TestLogsOnlyMonitorSendsAnErrorRecordAsOneFilteredEvent(t *testing.T) {
 	previous := slog.Default()
 	slog.SetDefault(slog.New(logging.Wrap(slog.NewTextHandler(output, nil))))
 	defer slog.SetDefault(previous)
-	m := LogsFromEnv()
+	m := FromEnv()
 	if !m.LogReporting() {
-		t.Fatal("a configured logs-only monitor reports nothing")
+		t.Fatal("a configured reporter reports nothing")
 	}
 	stop := logging.Start(m)
-	m.Start()(false)
 	slog.Error("restore of customer-database failed", "error", fs.ErrPermission, "path", "/srv/customer-database")
 	stop()
 	m.Close()
-	events, checkIns := received()
-	if codes := eventCodes(events); len(codes) != 1 || codes[0] != "error_log" || len(checkIns) != 0 {
-		t.Fatalf("events=%v check-ins=%d", codes, len(checkIns))
+	events := received()
+	if codes := eventCodes(events); len(codes) != 1 || codes[0] != "error_log" {
+		t.Fatalf("events=%v", codes)
 	}
 	encoded, _ := json.Marshal(events)
 	for _, leaked := range []string{"customer-database", "restore of"} {
 		if strings.Contains(string(encoded), leaked) {
 			t.Errorf("exported events carry %q: %s", leaked, encoded)
 		}
-	}
-	if strings.Contains(output.String(), "shutdown complete") {
-		t.Errorf("a logs-only monitor printed a job monitor shutdown line: %s", output.String())
 	}
 }
 
@@ -118,35 +113,34 @@ func (s *countingSink) CaptureLog(reporting.LogEvent) {
 	s.count++
 }
 
-// The monitor's records about its own delivery are never events: sending them is what is failing.
+// The reporter's records about its own delivery are never events: sending them is what is failing.
 func TestDeliveryFailureRecordsAreNotEvents(t *testing.T) {
 	dsn, _ := fakeSentry(t, http.StatusInternalServerError)
 	output := &lockedBuffer{}
-	m, err := New(Config{Enabled: true, DSN: dsn, Release: "paperboat-server:test", Environment: "test", Slug: "pb-test-backup",
+	m, err := New(Config{Enabled: true, DSN: dsn, Release: "paperboat-server:test", Environment: "test",
 		Logger: slog.New(logging.Wrap(slog.NewTextHandler(output, nil)))})
 	if err != nil {
 		t.Fatal(err)
 	}
 	sink := &countingSink{}
 	stop := logging.Start(sink)
-	m.Start()(false)
-	m.logDeliveryFailure(context.DeadlineExceeded)
+	m.Capture("service_lifecycle", "service_error", "service_failed", errors.New("refused"))
 	m.Close()
 	logging.Flush(context.Background())
 	stop()
-	if !strings.Contains(output.String(), "Sentry job monitor delivery failed") {
+	if !strings.Contains(output.String(), "error reports are not delivered") {
 		t.Fatalf("no delivery failure was logged: %s", output.String())
 	}
 	if sink.count != 0 {
-		t.Fatalf("%d events about the monitor's own delivery", sink.count)
+		t.Fatalf("%d events about the reporter's own delivery", sink.count)
 	}
 }
 
-func TestLogsOnlyMonitorIsDisabledWithoutConfiguration(t *testing.T) {
+func TestReporterIsDisabledWithoutConfiguration(t *testing.T) {
 	for _, enabled := range []string{"", "false", "true"} {
 		t.Setenv("PAPERBOAT_SENTRY_ENABLED", enabled)
 		t.Setenv("PAPERBOAT_SENTRY_DSN", "")
-		m := LogsFromEnv()
+		m := FromEnv()
 		if m.LogReporting() {
 			t.Fatalf("enabled=%q without a DSN reports", enabled)
 		}

@@ -2,6 +2,7 @@ package httpapi
 
 import (
 	"bytes"
+	"cmp"
 	"context"
 	"encoding/json"
 	"errors"
@@ -10,6 +11,7 @@ import (
 	"io"
 	"net/http"
 	"net/url"
+	"strconv"
 	"strings"
 	"time"
 	"unicode"
@@ -128,6 +130,8 @@ var operatorPolicies = map[string]operatorPolicy{
 	"GET /v1/admin/overview":                                                        {"machines", "", "overview", "", false},
 	"GET /v1/admin/support":                                                         {"support", "", "support-references", "", false},
 	"GET /v1/admin/sentry/issues":                                                   {"support", "", "sentry-issues", "", false},
+	"GET /v1/admin/sentry/slow-requests":                                            {"support", "", "sentry-slow-requests", "", false},
+	"GET /v1/admin/sentry/logs":                                                     {"support", "", "sentry-logs", "", false},
 	"GET /v1/admin/sentry/issues/{project}/{issue_id}":                              {"support", "issue_id", "", "", false},
 	"GET /v1/admin/sentry/events/{event_id}":                                        {"support", "event_id", "", "", false},
 	"GET /v1/admin/status":                                                          {"operations", "", "status", "", false},
@@ -400,7 +404,20 @@ func registerOperatorRoutes(mux *http.ServeMux, opts Options) {
 	registerOperatorMutations(mux, opts)
 	registerOperatorAnalytics(mux, opts)
 	if opts.OperatorReporting != nil {
-		mux.Handle("GET /v1/admin/sentry/issues", operatorRoute(opts, trackerIssues(opts.OperatorReporting)))
+		mux.Handle("GET /v1/admin/sentry/issues", operatorRoute(opts, trackerList("admin-issues", func(r *http.Request, cursor string, limit int) (operatorreporting.IssuePage, error) {
+			return opts.OperatorReporting.ListIssues(r.Context(), cursor, limit)
+		})))
+		mux.Handle("GET /v1/admin/sentry/slow-requests", operatorRoute(opts, trackerList("admin-slow-requests", func(r *http.Request, cursor string, limit int) (operatorreporting.SlowRequestPage, error) {
+			return opts.OperatorReporting.SlowRequests(r.Context(), cursor, limit)
+		})))
+		mux.Handle("GET /v1/admin/sentry/logs", operatorRoute(opts, trackerList("admin-logs", func(r *http.Request, cursor string, limit int) (operatorreporting.LogPage, error) {
+			q := r.URL.Query()
+			hours, err := strconv.Atoi(cmp.Or(q.Get("hours"), "0"))
+			if err != nil {
+				return operatorreporting.LogPage{}, operatorreporting.ErrInvalid
+			}
+			return opts.OperatorReporting.Logs(r.Context(), operatorreporting.LogFilter{Text: q.Get("q"), Part: q.Get("part"), Level: q.Get("level"), Hours: hours}, cursor, limit)
+		})))
 		mux.Handle("GET /v1/admin/sentry/issues/{project}/{issue_id}", operatorRoute(opts, trackerDetail(func(r *http.Request) (operatorreporting.Detail, error) {
 			return opts.OperatorReporting.IssueDetail(r.Context(), r.PathValue("project"), r.PathValue("issue_id"))
 		})))
@@ -462,20 +479,20 @@ func registerOperatorRoutes(mux *http.ServeMux, opts Options) {
 	mux.Handle("GET /v1/admin/status", operatorRoute(opts, operatorStatus(opts)))
 }
 
-// trackerIssues lists what the error tracker has collected, also what no customer was shown.
-func trackerIssues(service *operatorreporting.Service) http.Handler {
+// trackerList is one page of what the error tracker has collected, also what no customer was shown.
+func trackerList[T any](name string, list func(*http.Request, string, int) (paging.Page[T], error)) http.Handler {
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		limit, ok := operatorPageLimit(w, r)
 		if !ok {
 			return
 		}
-		cursors := paging.List{Name: "admin-issues"}
+		cursors := paging.List{Name: name}
 		from, cursorErr := cursors.Key(r.URL.Query().Get("cursor"))
 		if cursorErr != nil {
 			writeError(w, r, 400, "invalid_request", "Use a valid page.")
 			return
 		}
-		page, err := service.ListIssues(r.Context(), from, limit)
+		page, err := list(r, from, limit)
 		if errors.Is(err, operatorreporting.ErrInvalid) {
 			writeError(w, r, 400, "invalid_request", "Use a valid page.")
 			return

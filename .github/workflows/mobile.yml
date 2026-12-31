@@ -111,7 +111,7 @@ jobs:
         if: ${{ !cancelled() }}
         continue-on-error: true
         run: mobile/tool/test-terminal-resize.sh
-      # Upload the APK the moment it is built, so it can be downloaded before symbols and unit tests finish.
+      # Upload the APK the moment it is built, so it can be downloaded before the unit tests finish.
       - id: collect
         if: ${{ !cancelled() }}
         continue-on-error: true
@@ -131,13 +131,6 @@ jobs:
           if-no-files-found: error
           compression-level: 0
           retention-days: 30
-      - id: symbols
-        if: ${{ !cancelled() }}
-        continue-on-error: true
-        env:
-          SENTRY_AUTH_TOKEN: ${{ secrets.GLITCHTIP_MOBILE_UPLOAD_TOKEN }}
-          DSN: ${{ vars.SENTRY_DSN_MOBILE }}
-        run: mobile/tool/upload-symbols.sh mobile/build/crash
       - id: junit
         if: ${{ !cancelled() }}
         continue-on-error: true
@@ -160,7 +153,7 @@ jobs:
         if: ${{ !cancelled() }}
         run: |
           status=0
-          for result in '${{ steps.build.outcome }}' '${{ steps.resize.outcome }}' '${{ steps.symbols.outcome }}' '${{ steps.junit.outcome }}' '${{ steps.collect.outcome }}'; do
+          for result in '${{ steps.build.outcome }}' '${{ steps.resize.outcome }}' '${{ steps.junit.outcome }}' '${{ steps.collect.outcome }}'; do
             [ "$result" = failure ] && status=1
           done
           exit "$status"

@@ -50,6 +50,7 @@ import (
 	"github.com/pinksaucepasta/paperboat/edge/internal/tlscert"
 	"github.com/pinksaucepasta/paperboat/edge/internal/usage"
 	"github.com/pinksaucepasta/paperboat/relay/selfhost"
+	"github.com/pinksaucepasta/paperboat/shared/clientreport"
 	"github.com/pinksaucepasta/paperboat/shared/connectorprotocol"
 	"github.com/pinksaucepasta/paperboat/shared/reporting"
 	"github.com/pinksaucepasta/paperboat/shared/runtimeattachment"
@@ -61,7 +62,7 @@ var version = "development"
 var commit string
 
 func main() {
-	reporter, err := reporting.NewOrDisabled("paperboat-edge")
+	reporter, err := reporting.NewNode(clientreport.Edge, clientreport.NewNodeSender())
 	if err != nil {
 		fmt.Fprintln(os.Stderr, "error reporting is off:", err)
 	}
@@ -357,6 +358,7 @@ func buildServiceAssembly(cfg config.Config, deployment config.Deployment, carri
 	if err != nil {
 		return nil, fmt.Errorf("create control client: %w", err)
 	}
+	reporter.UseServer(deployment.ControlURL, credential, client.HTTP(), filepath.Join(filepath.Dir(cfg.StatePath), reporting.ServerQueueFile))
 	queue, err := restoreQueue(cfg.StatePath)
 	if err != nil {
 		return nil, fmt.Errorf("restore edge state: %w", err)

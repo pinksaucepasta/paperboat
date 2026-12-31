@@ -19,6 +19,7 @@ import (
 	"strings"
 	"time"
 
+	"github.com/pinksaucepasta/paperboat/shared/clientreport"
 	"github.com/pinksaucepasta/paperboat/shared/httpaccess"
 	sharedmetrics "github.com/pinksaucepasta/paperboat/shared/metrics"
 	"github.com/pinksaucepasta/paperboat/shared/nodemesh"
@@ -69,6 +70,7 @@ type EdgeService struct {
 	signer                  *mint.Provider
 	certificateDistribution http.Handler
 	missing                 http.Handler
+	nodeReports             *nodeReports
 	http01                  HTTP01Source
 	browserTerminal         interface {
 		ServeEdgeControl(http.ResponseWriter, *http.Request, string, string)
@@ -605,6 +607,8 @@ func (s *EdgeService) Handler() http.Handler {
 	mux.HandleFunc("POST /v1/nodes/register", s.handleRegister)
 	mux.HandleFunc("POST /v1/nodes/heartbeat", s.handleHeartbeat)
 	mux.HandleFunc("POST "+nodemesh.PeersPath, s.handlePeers)
+	mux.HandleFunc("POST "+clientreport.NodePath, s.handleNodeReport)
+	mux.HandleFunc("POST "+clientreport.NodeLinesPath, s.handleNodeLines)
 	mux.HandleFunc("POST /v1/edge/routes/desired-state", s.handleRoutes)
 	mux.HandleFunc("POST /v1/edge/ingress/desired-state", s.handleIngress)
 	mux.HandleFunc("POST /v1/edge/inspector/access", s.handleInspectorAccess)

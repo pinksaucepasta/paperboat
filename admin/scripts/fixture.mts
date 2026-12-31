@@ -1571,6 +1571,46 @@ function read(w: World, url: URL, session: string): unknown {
         const issue = p.split("/")[3]
         return issue === "9199" ? down : trackerDetail(issue)
       }
+      if (id === "logs") {
+        const q = url.searchParams
+        const lines = Array.from({ length: w.size === "none" ? 0 : 6 }, (_, i): S["LogLine"] => ({
+          id: `019b0000-0000-7000-8000-00000000000${i}`,
+          project: pick(["server", "edge", "console"], i),
+          at: ago(i * 7 * 60_000 + 30_000),
+          level: pick(["warn", "info", "error"], i),
+          text: pick(["http_end", "draining edge connection", "console api failure"], i),
+          fields: pick<Record<string, string>>(
+            [{ status: "503", route: "GET /v1/machines" }, { reason: "shutdown" }, { status: "502", method: "GET" }],
+            i,
+          ),
+          support_reference: i === 0 ? reference("err") : undefined,
+          url: `https://errors.example.test/org/logs?query=${i}`,
+        }))
+        return paged(
+          lines.filter(
+            (l) =>
+              (!q.get("part") || l.project === q.get("part")) &&
+              (!q.get("level") || l.level === "error" || l.level === q.get("level")) &&
+              (!q.get("q") || `${l.text} ${l.support_reference}`.includes(q.get("q") ?? "")),
+          ),
+          url,
+          (x) => x.id,
+        )
+      }
+      if (id === "slow-requests")
+        return paged(
+          Array.from({ length: w.size === "none" ? 0 : 4 }, (_, i): S["SlowRequest"] => ({
+            project: pick(["server", "console", "admin"], i),
+            name: pick(["GET /v1/machines", "/machines/[id]", "/overview", "worker_operational_health"], i),
+            url: `https://errors.example.test/org/performance/transaction-groups/${i + 1}`,
+            typical_ms: [1840.4, 610, 320.2, 90][i],
+            slow_ms: [9200, 2400, 870.6, 410][i],
+            count: [48, 1204, 31, 7][i],
+            last_seen: ago(i * 2 * hour + 4 * minute),
+          })),
+          url,
+          (x) => x.url,
+        )
       return paged(
         Array.from({ length: w.size === "none" ? 0 : 7 }, (_, i): S["SentryIssue"] => ({
           project: pick(["paperboat-server", "paperboat-native", "paperboat-console"], i),

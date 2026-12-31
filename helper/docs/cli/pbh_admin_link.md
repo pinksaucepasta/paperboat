@@ -5,7 +5,8 @@ Print a one-time link into the admin panel, for the first or a locked-out admin
 ### Synopsis
 
 Print a one-time link into the admin panel: for the first admin while there is none, otherwise for an admin who is
-locked out. It works once, for one hour. Run it on the machine of the server. Needs root (it re-runs itself with sudo).
+locked out. It works once, for one hour. With the error tracker on this machine it also prints the link to choose a password there,
+which works once, for three days. Run it on the machine of the server. Needs root (it re-runs itself with sudo).
 
 Global options () apply to this command too; see pbh(1).
 

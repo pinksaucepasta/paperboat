@@ -36,8 +36,8 @@ pbh install [flags]
       --no-service             initialize without systemd (isolated testing)
       --proxy-file string      file with this network's internet proxy, such as http://proxy.example.test:3128; the installer writes it (pbh install saves it in the settings file)
       --relay-image string     relay container image (default: this release's own)
-      --remove-sentry-dsn      stop reporting errors: delete the stored DSN
-      --sentry-dsn string      DSN URL of your GlitchTip project to report errors to (a rerun replaces it; without one the relay and the edge report nothing)
+      --remove-sentry-dsn      delete the stored DSN: errors go to the server the node is connected to again
+      --sentry-dsn string      DSN URL of your GlitchTip project to report errors to (a rerun replaces it; without one the relay and the edge report to the server they are connected to)
       --state-dir string       protected installation directory (default "/var/lib/paperboat-selfhost")
 ```
 

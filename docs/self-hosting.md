@@ -78,7 +78,7 @@ sudo install -m 0600 /dev/stdin /etc/paperboat/dns-token <<'EOF'
 your Cloudflare API token
 EOF
 sudo install -m 0600 /dev/stdin /etc/paperboat/paperboat.env <<'EOF'
-PAPERBOAT_PARTS=server,console,admin,storage,database,node,watcher
+PAPERBOAT_PARTS=server,console,admin,storage,database,node,tracker,watcher
 PAPERBOAT_DOMAIN=boat.example.com
 PAPERBOAT_OPERATOR_EMAIL=you@example.com
 PAPERBOAT_DNS_PROVIDER=cloudflare
@@ -163,9 +163,16 @@ pb tunnel 3000                  # a public address for port 3000 here, until you
 
 **Routing and regions**: a new machine measures all regions first so the workspace's first pair starts with the closest two. On **Network**, **Routing** shows **Tunnels** and **Relays**. For your own tunnel nodes, **Automatic (closest)** keeps the closest two regions; picking by hand chooses one region and an optional backup. A TCP or UDP tunnel keeps its region, address and port. Only switching between global nodes and your own gives it a new address, and a new port when the number is taken. The switch first shows those tunnels and the web tunnels that need your own domain. On your own nodes a TCP or UDP tunnel is always at `<region>.<own domain>:<port>`, which leads to every node of the region. Add the domain and the region's DNS record on **Domains** first: without them, creating such a tunnel or switching with one is refused. You can choose a region for a new TCP or UDP tunnel only when you picked your own region pair by hand (at most two).
 
-**The console, the admin panel or the watcher elsewhere**: in the admin panel open
+**The console, the admin panel, the file storage, the error tracker or the watcher elsewhere**: in the admin panel open
 **Servers**, choose **Add server**, tick what it runs, and run the command it gives you on the new machine.
 If the admin panel is to go there from the start, run `pbh admin machine console,admin` on the server's machine: it prints that command.
+For the file storage, first take `storage` out of `PAPERBOAT_PARTS` on the server's machine and run `pbh apply`. Paperboat then stores new
+files on the new machine by itself. Files stored before stay on the server's machine, in `/var/lib/paperboat-selfhost/storage`, and can't be opened any more.
+For the error tracker, first take `tracker` out in the same way. Its data stays: it is in Paperboat's database, which now also lets in
+that one machine, over TLS and only into the tracker's part. The database restarts for it, so Paperboat is away for a few seconds. When
+the new machine can't reach port 5432 of the database's machine, its command says so: open it in the firewall, for that machine only.
+**Remove server** closes the database again. With the database on a machine of its own, first add the new machine's address to
+`PAPERBOAT_DATABASE_CLIENTS` there and run `pbh apply`, and take it out again after **Remove server**.
 
 **The database on its own machine**: run the install command there first, choose **Join my existing
 installation** and **Database**. It ends with a **connection string**, which also contains the certificate and
@@ -277,18 +284,39 @@ their repositories and the files on machines stay. Removing the app there goes b
 
 ### Error tracker
 
-Your server, relays and edges send no error reports unless you give it an address of your own, from Sentry or anything that speaks
-its protocol (such as GlitchTip):
+With everything on this machine, `pbh` also runs an error tracker, GlitchTip, at `errors.<domain>`. There is nothing more to set: the
+server, the console, the admin panel, the relays and edges, `pb` and the app report to it, and the admin panel shows the errors, the
+slow requests and the logs under **Errors**. `pbh` gives it the source maps of the console and the admin panel, so an error there
+names the real file and line. To sign in to the tracker itself, run `pbh admin link` on its machine: it prints a link to choose a password.
+
+It has a database of its own beside Paperboat's and can never hold Paperboat up. It takes at most 512 MB of memory and 5 GB of
+database, stops while less than 2 GB of the disk are free, and takes 5,000 errors and 100,000 log lines a day of each part. Errors stay
+30 days, log lines seven. It sends no mail: the admin panel's Problems do that. A database backup holds its data too. Its files, the
+source maps, are not in it; `pbh` gives them again after a restore.
+
+A log line holds the programs' own words and a fixed list of fields such as a status or a duration, never an address, a name, an ID
+or a path. The journal of each machine keeps the whole line.
+
+To give it another address, set `PAPERBOAT_ERROR_TRACKER_HOST`; it must be under your domain. To run none, take `tracker` out of
+`PAPERBOAT_PARTS`; its data stays until `pbh uninstall`. To use a tracker of your own, take it out and give the address, from Sentry
+or anything that speaks its protocol:
 
 ```sh
 PAPERBOAT_SENTRY_DSN=https://key@tracker.example.com/1
 ```
 
-Put it into the settings file of each machine and run `pbh apply` there. On a node that was added with an install command, taking the
-line out is not enough to stop the reports: run `pbh install --remove-sentry-dsn` too.
+Put it into the settings file of the server's machine and run `pbh apply` there. Your own tracker does not get the source maps, so
+errors of the console and the admin panel show shortened code there.
 
-The admin panel can also show what the tracker collected, under Errors, with a link to each error there. For that the server has to
-read from it. On the machine of the server add:
+Relays and edges, also those a person or team brings, need no address: they send their own program errors to the server they are
+connected to, and it passes them on to your tracker. A report says what failed and where in the program. It holds no visitor's
+address, no host or tunnel name and no error text. Their log lines go the same way. While the server is away, reports wait on the node. To turn them off, put
+`PAPERBOAT_TELEMETRY=off` into the settings file of the node's machine and run `pbh apply` there. A node with a
+`PAPERBOAT_SENTRY_DSN` in its own settings file, or installed with `--sentry-dsn`, reports there instead; `pbh install
+--remove-sentry-dsn` takes an installed one away.
+
+The admin panel can also show what your own tracker collected. For that the server has to read from it. On the machine of the server
+add:
 
 ```sh
 # the tracker's own address, as you open it in a browser
@@ -303,8 +331,8 @@ PAPERBOAT_SENTRY_API_TOKEN_FILE=/etc/paperboat/tracker-token
 Without these four the Errors page shows only what Paperboat itself recorded.
 
 `pb` and the Paperboat app send their error reports to your server, never to us. You find them in the admin panel under Errors,
-with the program, its version and the person whose computer or phone it was; no tracker is needed. With `PAPERBOAT_SENTRY_DSN`
-set on the server they go to your tracker too. A report says what failed and where in the program. It holds no error text, no
+with the program, its version and the person whose computer or phone it was; no tracker is needed. With an error
+tracker they go there too. A report says what failed and where in the program. It holds no error text, no
 names, addresses, files or terminal text, and it is kept for seven days. The first ones are sent once the person has signed in or
 the computer is paired. To turn them off, run `pb config set telemetry off` on a computer, or turn off Send error reports in the
 app's settings. A computer that uses both your server and ours sends its reports nowhere when it cannot tell which one they are about.
@@ -314,7 +342,7 @@ what failed and where in `pbh`, its version, and a random number for the machine
 name, domain, address, email, path or setting; like any connection it comes from your IP address. To switch it off put
 `PAPERBOAT_TELEMETRY=off` into the settings file, or, before there is one, add `--no-telemetry` to `pbh setup` or
 `PAPERBOAT_TELEMETRY=off` before the `sh` of the install command. Without these reports we can help you less when something
-breaks. With `PAPERBOAT_SENTRY_DSN` set, `pbh` reports there and not to us.
+breaks. With `PAPERBOAT_SENTRY_DSN` set, `pbh` reports there and not to us; the tracker `pbh` runs changes nothing here.
 
 ### PostHog
 
