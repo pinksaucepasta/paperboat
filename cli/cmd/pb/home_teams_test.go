@@ -54,7 +54,7 @@ func TestTeamsListInvitationsFirst(t *testing.T) {
 	if ids := itemIDs(script.menus[1].Items); !slices.Equal(ids, []string{"members", "access", "leave"}) {
 		t.Errorf("team menu = %v", ids)
 	}
-	if about := script.menus[3].Subtitle; !strings.HasPrefix(about, "from Ana · expires ") {
+	if about := script.menus[3].Subtitle; !strings.HasPrefix(about, "from ana@example.test · expires ") {
 		t.Errorf("invitation says %q, want who invited and the expiry", about)
 	}
 	received := slices.IndexFunc(fake.recorded(), func(path string) bool { return strings.HasPrefix(path, "/v1/team-invitations") })

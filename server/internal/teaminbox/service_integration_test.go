@@ -423,7 +423,7 @@ func checkTransferProgress(t *testing.T, ctx context.Context, service *Service, 
 	// A request names its sender: the address alone, the name, and both once another member has that name.
 	email := sender + "@invalid.test"
 	for _, named := range []struct{ sender, recipient, want string }{{"", "", email}, {"Ana", "", "Ana"}, {"Ana", "ana", "Ana (" + email + ")"}} {
-		if _, err := store.SQL().ExecContext(ctx, `UPDATE paperboat.users SET display_name=CASE id WHEN $1 THEN $3 ELSE $4 END WHERE id IN ($1,$2)`, sender, recipient, named.sender, named.recipient); err != nil {
+		if _, err := service.db.SQL().ExecContext(ctx, `UPDATE paperboat.users SET display_name=CASE id WHEN $1 THEN $3 ELSE $4 END WHERE id IN ($1,$2)`, sender, recipient, named.sender, named.recipient); err != nil {
 			t.Fatal(err)
 		}
 		if got, err := service.Get(ctx, recipient, requestID); err != nil || got.SenderName != named.want {
