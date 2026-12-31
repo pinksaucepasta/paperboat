@@ -41,6 +41,22 @@ func TestPrepareStorageMakesKeysOnce(t *testing.T) {
 	}
 }
 
+// pbh runs as root, and there the containers keep the users they always had; as anybody else (make dev) they are the caller's.
+func TestContainerUsers(t *testing.T) {
+	defer func(user, group func() int) { userID, groupID = user, group }(userID, groupID)
+	dir := t.TempDir()
+	run := func(id int) (storage, tracker string) {
+		userID, groupID = func() int { return id }, func() int { return id }
+		return strings.Join(storageArgs(dir, "owner", false), " "), strings.Join(trackerArgs(dir, "owner", "", false), " ")
+	}
+	if storage, tracker := run(0); !strings.Contains(storage, " --user 0:0 ") || strings.Contains(tracker, "--user") {
+		t.Errorf("as root: %s\n%s", storage, tracker)
+	}
+	if storage, tracker := run(1001); !strings.Contains(storage, " --user 1001:1001 ") || !strings.Contains(tracker, " --user 1001:1001 ") {
+		t.Errorf("as a user: %s\n%s", storage, tracker)
+	}
+}
+
 // TestStorageIntegration starts Garage for deploy/test_selfhost_database.sh, which runs this as root.
 func TestStorageIntegration(t *testing.T) {
 	dir := os.Getenv("PB_IT_STORAGE")

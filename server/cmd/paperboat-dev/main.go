@@ -1,5 +1,5 @@
-// Command paperboat-dev is `make dev`: it starts everything Paperboat needs on this computer (PostgreSQL, the server without
-// server/ee, console, admin panel, one node), rebuilds what changes, and stops it all with Ctrl+C. It is in no release.
+// Command paperboat-dev is `make dev`: it starts everything a self-hosted Paperboat has on this computer (PostgreSQL, the
+// server without server/ee, console, admin panel, one node, file storage, error tracker, watcher), rebuilds what changes, and stops it all with Ctrl+C. It is in no release.
 //
 // Prior art: coder scripts/develop (one Go program that builds, starts and seeds the parts), headscale cmd/dev.
 package main
@@ -120,6 +120,9 @@ func reset(ctx context.Context, dir string) error {
 		defer store.Close()
 		if _, err := store.SQL().ExecContext(ctx, `DROP SCHEMA IF EXISTS paperboat CASCADE`); err != nil {
 			return fmt.Errorf("empty the database of PAPERBOAT_DEV_DATABASE: %w", err)
+		}
+		if err := dropTrackerDatabase(ctx, store); err != nil {
+			return fmt.Errorf("delete the error tracker's database beside PAPERBOAT_DEV_DATABASE: %w", err)
 		}
 	}
 	entries, err := os.ReadDir(dir)
