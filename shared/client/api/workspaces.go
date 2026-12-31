@@ -30,6 +30,11 @@ type Workspace struct {
 	MachineDomains []string `json:"machine_domains,omitempty"`
 }
 
+// NeedsSignIn says that the team wants a company sign-in the account does not have, or whose time has run out.
+func (w Workspace) NeedsSignIn() bool {
+	return w.SSORequired && (w.SSOSignedIn == nil || !*w.SSOSignedIn)
+}
+
 // WorkspacePage is the authenticated workspace inventory returned by the
 // control plane.
 type WorkspacePage struct {

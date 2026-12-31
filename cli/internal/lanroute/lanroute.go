@@ -39,8 +39,8 @@ var (
 	ErrNoAccess = errors.New("no access rule allows this port")
 	// ErrBlocked is ErrNoAccess when a deny rule covers the host, by whichever route it is reached.
 	ErrBlocked = fmt.Errorf("%w: an access rule blocks it", ErrNoAccess)
-	// ErrSignInDue is ErrNoAccess when only the team's SSO sign-in is missing.
-	ErrSignInDue = fmt.Errorf("%w: the team's SSO sign-in is due", ErrNoAccess)
+	// ErrSignInDue is ErrNoAccess when only the team's company sign-in is missing.
+	ErrSignInDue = fmt.Errorf("%w: the team's company sign-in is due", ErrNoAccess)
 	// ErrOffline: the publishing machine could not be reached.
 	ErrOffline = errors.New("the publishing machine is offline or unreachable")
 	// ErrNotAnswering: the publishing machine could not reach the address: refused, timed out or unreachable.
@@ -81,7 +81,7 @@ func (r *Refusal) DiagnosticStage() string {
 func (r *Refusal) Title() string {
 	switch r.Err {
 	case ErrSignInDue:
-		return "Sign in with your company's SSO"
+		return "Needs company sign-in"
 	case ErrNoAccess, ErrBlocked:
 		return "No access"
 	case ErrOffline:
@@ -535,13 +535,13 @@ func explain(err error, target Target, machine, host string, port uint16) error 
 	return err
 }
 
-// SignInDue is err as a refusal that says what to do when the server refused the grant for the team's SSO sign-in only, else nil.
+// SignInDue is err as a refusal that says what to do when the server refused the grant for the team's company sign-in only, else nil.
 func SignInDue(err error) error {
 	var refused *api.APIError
 	if !errors.As(err, &refused) || refused.Code != api.TeamSSORequiredCode {
 		return nil
 	}
-	return &Refusal{Err: ErrSignInDue, Message: api.PublicMessage(api.TeamSSORequiredCode), cause: err}
+	return &Refusal{Err: ErrSignInDue, Message: refused.Error(), cause: err}
 }
 
 // PortBlocked is err as a refusal that says who can change it when a deny rule closes this port of a machine the user may

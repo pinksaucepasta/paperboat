@@ -463,6 +463,8 @@ type WorkspaceStatus struct {
 	Kind     string            `json:"kind"`
 	Machines map[string]string `json:"machines"`
 	Inbox    int               `json:"inbox"`
+	// NeedsSignIn: the team wants a company sign-in the account does not have.
+	NeedsSignIn bool `json:"needs_sign_in,omitempty"`
 }
 
 // maxWorkspaces bounds an account's workspaces in a snapshot.

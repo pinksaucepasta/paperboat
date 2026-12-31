@@ -55,11 +55,20 @@ func TestPlanLimitRefusalsNameTheLimitAndTheWayOut(t *testing.T) {
 		if (&APIError{Code: code}).PublicCode() != code {
 			t.Fatalf("%s is not a public code", code)
 		}
-		if refused := PlanLimitRefusal(http.StatusForbidden, code, details); refused == nil || refused.Code != code || !strings.Contains(refused.Message, "100") {
+		if refused := AuthoredRefusal(http.StatusForbidden, code, details); refused == nil || refused.Code != code || !strings.Contains(refused.Message, "100") {
 			t.Fatalf("%s refusal = %+v", code, refused)
 		}
 	}
-	if PlanLimitRefusal(http.StatusForbidden, "forbidden", details) != nil {
+	first := AuthoredRefusal(http.StatusForbidden, ConfirmEmailFirstCode, map[string]any{"email": "ada@example.test", "console_url": "https://console.example.test/auth/sign-in?reauth=1"})
+	if first == nil || first.Error() != "Confirm your email first: sign in once with ada@example.test. Sign in at https://console.example.test/auth/sign-in?reauth=1 and try again." {
+		t.Fatalf("an unconfirmed email: %v", first)
+	}
+	for _, email := range []any{nil, "", "ada\x1b[2J@example.test", "Ada <ada@example.test>"} {
+		if bare := apiErrorMessageFor(ConfirmEmailFirstCode, http.StatusForbidden, map[string]any{"email": email}); bare != publicAPIMessages[ConfirmEmailFirstCode] {
+			t.Fatalf("email %q: %q", email, bare)
+		}
+	}
+	if AuthoredRefusal(http.StatusForbidden, "forbidden", details) != nil {
 		t.Fatal("an unrelated code became a plan-limit refusal")
 	}
 }

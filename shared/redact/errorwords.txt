@@ -1358,6 +1358,7 @@ company_provider_invalid
 company_provider_refused
 company_provider_unreachable
 company_saml_active
+company_sign_in
 company_sign_in_expired
 company_sign_in_off
 company_still_required

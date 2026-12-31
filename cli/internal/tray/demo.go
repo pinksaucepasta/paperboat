@@ -12,7 +12,7 @@ import (
 // DemoNames lists DemoStates in a stable order: the golden menu tests and the screenshot runs (pb-tray -demo) cover
 // exactly these.
 var DemoNames = []string{
-	"connected", "connected-team", "many-machines", "loading-machines", "empty-workspace", "inbox", "update-available",
+	"connected", "connected-team", "team-sign-in", "many-machines", "loading-machines", "empty-workspace", "inbox", "update-available",
 	"updating", "update-rolled-back", "trust-pending", "health-error", "reconnecting", "maintenance", "connecting", "disconnected",
 	"signed-out", "not-running", "other-account", "report-sending", "report-sent", "report-failed",
 	"exit-node", "exit-node-offline", "exit-node-withdrawn", "exit-node-other-proxy", "exit-node-unreadable",
@@ -68,6 +68,7 @@ func DemoStates() map[string]State {
 			s.Workspace[0].Active, s.Workspace[1].Active = false, true
 			s.Machines = machines[:2]
 		}),
+		"team-sign-in":     with(func(s *State) { s.Workspace[1].NeedsSignIn = true }),
 		"many-machines":    with(func(s *State) { s.Machines = many }),
 		"loading-machines": with(func(s *State) { s.Machines, s.MachinesKnown = nil, false }),
 		"empty-workspace":  with(func(s *State) { s.Machines = nil }),

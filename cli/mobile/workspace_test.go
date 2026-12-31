@@ -242,6 +242,23 @@ func waitEvent(t *testing.T, p *eventPlatform, match func(map[string]any) bool) 
 	}
 }
 
+// What only waits for the company sign-in names the team in use and makes the app read the workspaces again.
+func TestARunOutCompanySignInIsSaidByTheTeamsName(t *testing.T) {
+	c, p, _ := workspaceCore(t)
+	call(t, c, "workspace.set", `{"id":"ws3"}`)
+	for team, want := range map[string]string{"ws3": "Workspace 3", "acme": "acme", "": "a team"} {
+		refused := &api.APIError{Status: http.StatusForbidden, Code: api.TeamSSORequiredCode, Details: map[string]any{"team_id": team}}
+		got := c.shown("machines", apiFailure("Paperboat could not load your machines", refused))
+		if got.code != companySignInCode || got.text() != "Your company sign-in for "+want+" has run out." {
+			t.Errorf("team %q: %s, %q", team, got.code, got.text())
+		}
+	}
+	waitEvent(t, &p.eventPlatform, func(e map[string]any) bool {
+		kinds, _ := e["kinds"].([]any)
+		return e["type"] == "data.changed" && len(kinds) == 1 && kinds[0] == "workspaces"
+	})
+}
+
 func TestWorkspaceSwitchMovesNamesAndScopesEveryRequest(t *testing.T) {
 	c, p, ws := workspaceCore(t)
 	call(t, c, "machines.list", "{}")
@@ -279,7 +296,7 @@ func TestWorkspaceSwitchMovesNamesAndScopesEveryRequest(t *testing.T) {
 	if sso := items[2].(map[string]any); sso["ssoRequired"] != true || sso["ssoSignedIn"] != false {
 		t.Fatalf("sso item = %v", sso)
 	}
-	for args, want := range map[string]string{`{"id":"sso"}`: "forbidden", `{"id":"gone"}`: "not_found", `{"id":"Not A Slug"}`: "invalid_request", `{}`: "invalid_request"} {
+	for args, want := range map[string]string{`{"id":"sso"}`: companySignInCode, `{"id":"gone"}`: "not_found", `{"id":"Not A Slug"}`: "invalid_request", `{}`: "invalid_request"} {
 		if code := callCode(c, "workspace.set", args); code != want {
 			t.Errorf("workspace.set %s = %q; want %q", args, code, want)
 		}

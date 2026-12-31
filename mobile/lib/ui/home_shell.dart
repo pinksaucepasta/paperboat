@@ -12,6 +12,7 @@ import '../widgets/drawer_swipe.dart';
 import '../widgets/fade_on_change.dart';
 import '../widgets/states.dart';
 import 'app_drawer.dart';
+import 'company_sign_in.dart';
 import 'files/choose_machine_sheet.dart';
 import 'files/files_screen.dart';
 import 'lists.dart';
@@ -391,6 +392,7 @@ class _HomeShellState extends State<HomeShell> {
           if (_models.session.updateRequired) const UpdateBanner(),
           if (_models.session.maintenance case final m?)
             MaintenanceBanner(text: m.text, expectedEnd: m.expectedEnd),
+          CompanySignInBanner(_models),
           Expanded(
             child: DrawerSwipe(
               child: Center(
