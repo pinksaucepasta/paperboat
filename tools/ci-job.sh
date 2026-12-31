@@ -89,8 +89,8 @@ company_providers() { # the providers a team signs in at in server/ee/teamidenti
   mkdir -p "$PAPERBOAT_TEST_EMULATE_DIR"
   docker pull -q "$PAPERBOAT_TEST_DEX_IMAGE" & local dex=$!
   docker run --rm --user "$(id -u)" -e HOME=/tmp -v "$PAPERBOAT_TEST_EMULATE_DIR:/app" -w /app "$PAPERBOAT_TEST_NODE_IMAGE" \
-    npm install --ignore-scripts --no-audit --no-fund --before=2026-12-30 emulate@0.15.0 &&
-      wait $dex
+    npm install --ignore-scripts --no-audit --no-fund --before=2026-12-30 emulate@0.15.0
+  [ $? = 0 ] && wait $dex
 }
 # start_garage: the S3 service a self-hosted server runs, one node with one bucket and key, on 127.0.0.1:3900
 start_garage() {
