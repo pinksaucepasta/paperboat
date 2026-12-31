@@ -361,9 +361,9 @@ func (r *PlaintextWorkspaceReconciler) Reconcile(ctx context.Context, repository
 			return PreparedPublication{}, err
 		}
 	}
-	// What a person already chose goes first; the repository wins what is left at the next sync.
+	// What a person already chose goes first, also when the push half carries it out; the repository wins what is left at the next sync.
 	chosen := slices.ContainsFunc(resolutions, func(resolution ConflictResolution) bool {
-		return r.applies(resolution, remote.Revision) && (resolution.Scope == "config" ||
+		return resolution.currentAt(remote.Revision) && (resolution.Scope == "config" ||
 			slices.ContainsFunc(plan.Conflicts, func(conflict PathSummary) bool { return conflict.Path == resolution.Path }))
 	})
 	var won []PathSummary
@@ -387,7 +387,7 @@ func (r *PlaintextWorkspaceReconciler) Reconcile(ctx context.Context, repository
 		forcedMode := AssignmentMode("")
 		if r.resolutions != nil {
 			for _, resolution := range resolutions {
-				if !r.applies(resolution, remote.Revision) {
+				if r.leavesToOtherDirection(resolution) || !resolution.currentAt(remote.Revision) {
 					continue
 				}
 				if resolution.Scope == "config" {

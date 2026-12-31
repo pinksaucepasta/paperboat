@@ -250,9 +250,9 @@ func (r *PlaintextWorkspaceReconciler) targetsMatch(config EffectiveConfig) bool
 	return true
 }
 
-// applies reports that this sync carries out the resolution. A path resolution names one disagreement at one remote head, so a
+// currentAt reports that the resolution is about the repository as it is at head. A path resolution names one disagreement at one remote head, so a
 // stale one waits. A confirmed force of the whole configuration takes whatever the remote is now: the head the user saw may
 // already have moved, and waiting for it never ends.
-func (r *PlaintextWorkspaceReconciler) applies(resolution ConflictResolution, head string) bool {
-	return !r.leavesToOtherDirection(resolution) && resolution.Valid() && (resolution.Scope == "config" || resolution.ExpectedRemoteRevision == head)
+func (resolution ConflictResolution) currentAt(head string) bool {
+	return resolution.Valid() && (resolution.Scope == "config" || resolution.ExpectedRemoteRevision == head)
 }

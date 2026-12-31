@@ -102,6 +102,12 @@ func TestAKeptCopyIsNotLeftOut(t *testing.T) {
 
 // A person's own answer goes before the rule, and a copy that cannot be recorded leaves the machine's file in place.
 func TestRepositoryWinsAfterAPersonsChoiceAndOnlyWithACopy(t *testing.T) {
+	t.Run("pull only", func(t *testing.T) { repositoryWinsAfterAChoice(t, "", 0) })
+	// The pull half of a sync in both directions leaves "keep mine" to the push half, and the file with it.
+	t.Run("pull half", func(t *testing.T) { repositoryWinsAfterAChoice(t, "repository", 1) })
+}
+
+func repositoryWinsAfterAChoice(t *testing.T, push string, conflicts int) {
 	home, state, repoRoot := resolvedTempDir(t), resolvedTempDir(t), resolvedTempDir(t)
 	local, wins := filepath.Join(home, "bashrc"), wire.ConflictRepositoryWins
 	machine := SourceConfig{Mode: modePointer(ModePullOnly), AutomaticUpdates: boolPointer(true), OnConflict: &wins, Paths: map[string]RuleConfig{"bashrc": completeRule(local, "file")}}
@@ -111,6 +117,9 @@ func TestRepositoryWinsAfterAPersonsChoiceAndOnlyWithACopy(t *testing.T) {
 	}
 	descriptor := testRuntimeDescriptor()
 	descriptor.Mode, descriptor.AutomaticUpdates, descriptor.PathRules, descriptor.ConfigurationRevision = effective.Mode, true, effective.PathRules, effective.Revision
+	if push != "" {
+		descriptor.PullRepositoryID, descriptor.PushRepositoryID = push, push
+	}
 	chosen := &testResolutionAuthority{}
 	r, err := NewPlaintextWorkspaceReconciler(WorkspaceReconcilerConfig{HomeRoot: home, StateRoot: state, Descriptor: descriptor, MachineSource: machine, Resolutions: chosen})
 	if err != nil {
@@ -129,7 +138,7 @@ func TestRepositoryWinsAfterAPersonsChoiceAndOnlyWithACopy(t *testing.T) {
 		return err
 	}
 	chosen.items = []ConflictResolution{{ID: "r1", Path: "bashrc", ConflictRevision: strings.Repeat("a", 64), ExpectedRemoteRevision: head, Scope: "path", Action: "keep_local"}}
-	if err := reconcile("the machine's own"); err != nil || len(r.Diagnostics().Skipped) != 0 {
+	if err := reconcile("the machine's own"); err != nil || len(r.Diagnostics().Skipped) != 0 || len(r.Diagnostics().Conflicts) != conflicts {
 		t.Fatalf("%v %+v", err, r.Diagnostics())
 	}
 	chosen.items = nil
