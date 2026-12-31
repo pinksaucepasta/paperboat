@@ -12,9 +12,6 @@ import (
 	"github.com/pinksaucepasta/paperboat/shared/serverfeature"
 )
 
-// A newer pb or app works with an older self-hosted server as far as it can. It says once that the server is older, and
-// again with a failure that may come from it (as coder's cli/root.go names both versions; Tailscale refuses to go on).
-
 // OlderServerNotice says that the server is older than product ("pb", "This app"), "" when it is not or when either
 // version is no release. Paperboat's own server gets none: it is older only while a release goes out, and nobody who uses
 // it can update it. It is the one whose discovery names no server for the installer.
