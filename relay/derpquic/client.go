@@ -27,7 +27,11 @@ type ClientConfig struct {
 	RenewCredential func(context.Context) (string, error) // nil uses Credential for live renewals
 	Namespace       [32]byte
 	GenerationDisco key.DiscoPublic
-	Connected       func() // when set, called on its own goroutine for every connection made
+	Process         Process // the process this client is of; zero when its key never has two
+	// PeerProcess, when set, is the process of peer that b, a packet to it, is for; nil is always NewestProcess.
+	PeerProcess func(peer key.NodePublic, b []byte) Process
+	// Gone, when set, is called when a peer's process that packets went to is connected nowhere; it must not block.
+	Gone func(peer key.NodePublic, process Process)
 	// Outdated, when set, is called when a peer's grant is newer than this client's of the generation; it must not block.
 	Outdated func(generation uint64)
 }
@@ -56,6 +60,15 @@ type clientConn struct {
 	pingMu          sync.Mutex
 	pings           map[[8]byte]chan struct{}
 	workers         sync.WaitGroup
+}
+
+// packetTo is b for the peer k, naming the process of it that is meant.
+func packetTo(k key.NodePublic, b []byte, control bool, process func(key.NodePublic, []byte) Process) packet {
+	p := packet{peer: k, data: b, control: control}
+	if process != nil {
+		p.process = process(k, b)
+	}
+	return p
 }
 
 func NewClient(config ClientConfig) *Client {
@@ -157,6 +170,9 @@ func (c *Client) ensure(ctx context.Context) (*clientConn, error) {
 		return fail(err)
 	}
 	stream.SetDeadline(time.Now().Add(5 * time.Second))
+	if err = writeProcess(stream, c.config.Process); err != nil {
+		return fail(err)
+	}
 	if err = writeAuthRequest(stream, parts, c.config.Namespace, c.config.GenerationDisco); err != nil {
 		return fail(err)
 	}
@@ -177,9 +193,6 @@ func (c *Client) ensure(ctx context.Context) (*clientConn, error) {
 	go c.readControl(cc)
 	go c.readData(cc)
 	go c.refresh(cc)
-	if c.config.Connected != nil {
-		go func() { defer safego.Report(); c.config.Connected() }()
-	}
 	return cc, nil
 }
 func (c *Client) Connect(ctx context.Context) error { _, err := c.ensure(ctx); return err }
@@ -235,7 +248,7 @@ func (c *Client) Send(k key.NodePublic, b []byte) error {
 	if e != nil {
 		return e
 	}
-	return classify(sendPacket(cc.conn, &cc.sequence, packet{k, b, false}))
+	return classify(sendPacket(cc.conn, &cc.sequence, packetTo(k, b, false, c.config.PeerProcess)))
 }
 func (c *Client) SendControl(k key.NodePublic, b []byte) error {
 	if len(b) == 0 || len(b) > MaxPacket {
@@ -245,7 +258,7 @@ func (c *Client) SendControl(k key.NodePublic, b []byte) error {
 	if e != nil {
 		return e
 	}
-	return cc.frame(frameControl, encodeControl(packet{k, b, true}))
+	return cc.frame(frameControl, encodeControl(packetTo(k, b, true, c.config.PeerProcess)))
 }
 func (c *Client) RecvDetail() (derp.ReceivedMessage, int, error) {
 	cc, e := c.ensure(c.ctx)
@@ -347,6 +360,15 @@ func (c *Client) readControl(cc *clientConn) {
 			}
 			if c.config.Outdated != nil {
 				c.config.Outdated(binary.BigEndian.Uint64(b))
+			}
+		case frameGone:
+			peer, process, e := decodeGone(b)
+			if e != nil {
+				cc.conn.CloseWithError(2, "invalid relay frame")
+				return
+			}
+			if c.config.Gone != nil {
+				c.config.Gone(peer, process)
 			}
 		case framePong:
 			if len(b) != 8 {

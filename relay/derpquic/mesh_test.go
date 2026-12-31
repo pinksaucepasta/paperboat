@@ -116,7 +116,7 @@ func (m *Mesh) holder(k key.NodePublic) *meshLink {
 	m.mu.RLock()
 	defer m.mu.RUnlock()
 	if links := m.holders[k]; len(links) > 0 {
-		return links[0]
+		return links[0].link
 	}
 	return nil
 }
@@ -535,7 +535,7 @@ func TestMeshQueueFullDrops(t *testing.T) {
 	l := &meshLink{m: m, out: newSendQueue()}
 	l.out.push(queued{packet: packet{data: make([]byte, sendQueueBytes-2)}}) // two bytes of room
 	p, dst := &peerConn{key: key.NewNode().Public()}, key.NewNode().Public()
-	s.peers[p.key], m.holders[dst] = p, []*meshLink{l}
+	s.peers[p.key], m.holders[dst] = p, []meshHolder{{link: l}}
 	for range 5 {
 		if !s.forwardLocked(p, dst, packet{peer: dst, data: []byte("x")}) {
 			t.Fatal("a held destination is forwarded, queue full or not")
@@ -543,5 +543,72 @@ func TestMeshQueueFullDrops(t *testing.T) {
 	}
 	if l.out.bytes != sendQueueBytes || m.drops[dropQueueFull].Load() != 3 || m.unreachable.Load() != 3 {
 		t.Fatalf("queued %d bytes, dropped %d, unreachable %d", l.out.bytes, m.drops[dropQueueFull].Load(), m.unreachable.Load())
+	}
+}
+
+// A peer finds the process it names on whichever of two linked relays it is, also after it has moved to the other one, and without a
+// name the newest of both. Before, a relay that had a connection of the key kept every packet for it.
+func TestLinkedRelaysFindTheProcess(t *testing.T) {
+	a, b := meshPair(t, true)
+	ka, kb := key.NewNode().Public(), key.NewNode().Public()
+	certA, certB := certificate(t), certificate(t)
+	ga, gbA, gbB := a.f.grant(ka, certA, "a"), a.f.grant(kb, certB, "b"), b.f.grant(kb, certB, "b")
+	pairScopes(&ga, &gbA)
+	gbB.Memberships = gbA.Memberships
+	var to Process
+	gone := make(chan Process, 1024)
+	ca := sender(a.f.client(a.addr, certA, ga), &to, gone)
+	connect(t, ca)
+	first, second := process(1, 1), process(2, 1)
+	old, next := is(a.f.client(a.addr, certB, gbA), first), is(b.f.client(b.addr, certB, gbB), second)
+	connect(t, old)
+	connect(t, next)
+	eventually(t, func() bool { return a.mesh.holds(kb, second) })
+	to = second
+	deliverEventually(t, ca, kb, next, ka, payloadOf(200))
+	to = first
+	deliverEventually(t, ca, kb, old, ka, payloadOf(201))
+	to = NewestProcess
+	deliverEventually(t, ca, kb, next, ka, payloadOf(202))
+	if len(gone) != 0 {
+		t.Fatalf("told that %x is gone", <-gone)
+	}
+
+	_ = old.Close()
+	eventually(t, func() bool {
+		a.server.mu.Lock()
+		defer a.server.mu.Unlock()
+		return len(a.server.membersLocked(kb)) == 0
+	})
+	to = first
+	if err := ca.Send(kb, payloadOf(203)); err != nil {
+		t.Fatal(err)
+	}
+	select {
+	case p := <-gone:
+		if p != first {
+			t.Fatalf("told of %x", p)
+		}
+	case <-time.After(waitBound):
+		t.Fatal("the other relay has the peer's other process, and the sender was not told that its own is gone")
+	}
+	moved := is(b.f.client(b.addr, certB, gbB), first)
+	connect(t, moved)
+	eventually(t, func() bool { return a.mesh.holds(kb, first) })
+	deliverEventually(t, ca, kb, moved, ka, payloadOf(204))
+	_ = moved.Close()
+	eventually(t, func() bool { return !a.mesh.holds(kb, first) && a.mesh.holds(kb, second) })
+}
+
+// The two processes of a machine are on two relays, and each relay vouches for its own: neither grant takes the other's place.
+func TestARemoteSendersGrantsAreKeptPerRelay(t *testing.T) {
+	cache, now := newRemoteCache(10), time.Now()
+	one, two, route := &meshLink{}, &meshLink{}, randomPublic()
+	for _, l := range []*meshLink{one, two} {
+		cache.put(&remoteSource{route: route, via: l, expires: now.Add(time.Hour).Unix()})
+	}
+	cache.removeVia(one)
+	if cache.get(remoteKey{route, one}, now) != nil || cache.get(remoteKey{route, two}, now) == nil || cache.list.Len() != 1 {
+		t.Fatal("a broken link took the other relay's grant along, or left its own")
 	}
 }

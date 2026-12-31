@@ -21,12 +21,14 @@ const ALPN = "paperboat-derp-v1"
 const MaxControl = 128 << 10
 const MaxPacket = 2048
 const fragmentPayload = 1024
-const fragmentHeader = 43
+
+// fragmentHeader is the sequence number (8), the peer (32), the process of it the packet is for (8), the size (2) and the index (1).
+const fragmentHeader = 51
 
 // A mesh datagram names the destination as well as the source (a second 32-byte key), so a relay that holds neither
-// can forward it: header 75 bytes + 1024 payload still fits one QUIC datagram. Bit 7 of the index byte marks a
+// can forward it: header 83 bytes + 1024 payload still fits one QUIC datagram. Bit 7 of the index byte marks a
 // control packet (discovery), which the delivering relay authorizes by the network rule, not the pair rule.
-const meshFragmentHeader = 75
+const meshFragmentHeader = 83
 const meshControlFlag = 0x80
 const maxAssemblies = 64
 const (
@@ -39,6 +41,8 @@ const (
 	frameAuthGeneration
 	frameAuthBatch
 	frameOutdated // to a client: a peer holds a right at a later generation than its grant does (Server.tellOutdatedLocked)
+	frameProcess  // from a client, before its first grant: the Process it is a connection of
+	frameGone     // to a client: the peer's process it sends to is connected nowhere (Server.tellGoneLocked)
 )
 
 func writeFrame(w io.Writer, kind byte, b []byte) error {
@@ -78,32 +82,43 @@ func readFrame(r io.Reader) (byte, []byte, error) {
 
 type packet struct {
 	peer    key.NodePublic
+	process Process // of the destination; NewestProcess on what a relay delivers
 	data    []byte
 	control bool
 }
 
+// controlHeader is the peer and its process before the data of a frameControl or framePacket.
+const controlHeader = 40
+
+// addressed reads the peer and its process b begins with.
+func addressed(b []byte) (key.NodePublic, Process) {
+	var raw [32]byte
+	copy(raw[:], b)
+	return key.NodePublicFromRaw32(mem.B(raw[:])), Process(b[32:controlHeader])
+}
+
 func encodeControl(p packet) []byte {
-	return append(p.peer.AppendTo(make([]byte, 0, 32+len(p.data))), p.data...)
+	b := append(p.peer.AppendTo(make([]byte, 0, controlHeader+len(p.data))), p.process[:]...)
+	return append(b, p.data...)
 }
 func decodeControl(b []byte) (packet, error) {
-	if len(b) < 33 || len(b) > 32+MaxPacket {
+	if len(b) <= controlHeader || len(b) > controlHeader+MaxPacket {
 		return packet{}, ErrProtocol
 	}
-	var k [32]byte
-	copy(k[:], b[:32])
-	return packet{key.NodePublicFromRaw32(mem.B(k[:])), b[32:], true}, nil
+	peer, process := addressed(b)
+	return packet{peer, process, b[controlHeader:], true}, nil
 }
 
 // sendPacket sends p as one datagram when the carrier's path MTU allows it now (quic-go's path MTU discovery grows it; losing
 // either of two fragments loses the whole packet, which doubled the loss the inner connection saw), and as fragments of
 // fragmentPayload only when it does not fit. Prior art: quic-go Conn.SendDatagram reports DatagramTooLargeError instead of fragmenting.
 func sendPacket(c *quic.Conn, sequence *atomic.Uint64, p packet) error {
-	return sendFragments(c, sequence, p.peer, nil, p.data, false)
+	return sendFragments(c, sequence, p.peer, nil, p.process, p.data, false)
 }
 
 // sendFragments sends data as one datagram when the carrier's path MTU allows it, else as two fragments of fragmentPayload. A nil dst is the client wire
-// (the destination is the peer the datagram is addressed to); a dst is a mesh forward from src to dst.
-func sendFragments(c *quic.Conn, sequence *atomic.Uint64, src key.NodePublic, dst *key.NodePublic, data []byte, control bool) error {
+// (the destination is the peer the datagram is addressed to); a dst is a mesh forward from src to dst. process is the destination's.
+func sendFragments(c *quic.Conn, sequence *atomic.Uint64, src key.NodePublic, dst *key.NodePublic, process Process, data []byte, control bool) error {
 	if len(data) == 0 || len(data) > MaxPacket {
 		return ErrProtocol
 	}
@@ -115,6 +130,7 @@ func sendFragments(c *quic.Conn, sequence *atomic.Uint64, src key.NodePublic, ds
 		header = meshFragmentHeader
 		dst.AppendTo(buf[:40])
 	}
+	copy(buf[header-11:], process[:])
 	datagram := func(off, end int) []byte {
 		b := buf[:header+end-off]
 		binary.BigEndian.PutUint64(b, id)
@@ -143,6 +159,7 @@ func sendFragments(c *quic.Conn, sequence *atomic.Uint64, src key.NodePublic, ds
 
 type assembly struct {
 	peer, dst key.NodePublic
+	process   Process
 	control   bool
 	size      int
 	parts     [2][]byte
@@ -155,15 +172,11 @@ type reassembler struct {
 	completed [128]uint64
 }
 
-// fragmentPeer is the peer a datagram is for (b is at least fragmentHeader long).
-func fragmentPeer(b []byte) key.NodePublic {
-	var raw [32]byte
-	copy(raw[:], b[8:40])
-	return key.NodePublicFromRaw32(mem.B(raw[:]))
-}
+// fragmentPeer is the peer a datagram is for and its process (b is at least fragmentHeader long).
+func fragmentPeer(b []byte) (key.NodePublic, Process) { return addressed(b[8:]) }
 
 // accept takes ownership of b: a packet that came whole is returned as a part of it.
-func (r *reassembler) accept(b []byte, now time.Time, authorize func(key.NodePublic) bool) (packet, bool, error) {
+func (r *reassembler) accept(b []byte, now time.Time, authorize func(key.NodePublic, Process) bool) (packet, bool, error) {
 	m, ok, err := r.acceptFragment(b, now, authorize)
 	return m.packet, ok, err
 }
@@ -174,7 +187,7 @@ type meshPacket struct {
 	dst key.NodePublic
 }
 
-func (r *reassembler) acceptFragment(b []byte, now time.Time, authorize func(key.NodePublic) bool) (meshPacket, bool, error) {
+func (r *reassembler) acceptFragment(b []byte, now time.Time, authorize func(key.NodePublic, Process) bool) (meshPacket, bool, error) {
 	header := fragmentHeader
 	if r.mesh {
 		header = meshFragmentHeader
@@ -188,12 +201,10 @@ func (r *reassembler) acceptFragment(b []byte, now time.Time, authorize func(key
 	if r.mesh {
 		control, index = index&meshControlFlag != 0, index&^meshControlFlag
 	}
-	peer := fragmentPeer(b)
+	peer, process := fragmentPeer(b)
 	var dst key.NodePublic
 	if r.mesh {
-		var rawDst [32]byte
-		copy(rawDst[:], b[40:72])
-		dst = key.NodePublicFromRaw32(mem.B(rawDst[:]))
+		dst, process = addressed(b[40:])
 	}
 	part := len(b) - header
 	// A packet is one datagram carrying all of it (index 0), or two fragments of fragmentPayload and the rest.
@@ -201,7 +212,7 @@ func (r *reassembler) acceptFragment(b []byte, now time.Time, authorize func(key
 	if id == 0 || size < 1 || size > MaxPacket || index > 1 || index*fragmentPayload >= size || !whole && part != min(fragmentPayload, size-index*fragmentPayload) {
 		return meshPacket{}, false, ErrProtocol
 	}
-	if authorize != nil && !authorize(peer) {
+	if authorize != nil && !authorize(peer, process) {
 		return meshPacket{}, false, nil
 	}
 	if id <= r.highest && r.highest-id >= 128 || r.completed[id%128] == id {
@@ -212,7 +223,7 @@ func (r *reassembler) acceptFragment(b []byte, now time.Time, authorize func(key
 	}
 	if whole {
 		r.completed[id%128] = id
-		return meshPacket{packet{peer, b[header:], control}, dst}, true, nil
+		return meshPacket{packet{peer, process, b[header:], control}, dst}, true, nil
 	}
 	if r.pending == nil {
 		r.pending = make(map[uint64]*assembly)
@@ -227,10 +238,10 @@ func (r *reassembler) acceptFragment(b []byte, now time.Time, authorize func(key
 		if len(r.pending) >= maxAssemblies {
 			return meshPacket{}, false, nil
 		}
-		a = &assembly{peer: peer, dst: dst, control: control, size: size, expires: now.Add(2 * time.Second)}
+		a = &assembly{peer: peer, dst: dst, process: process, control: control, size: size, expires: now.Add(2 * time.Second)}
 		r.pending[id] = a
 	}
-	if a.peer != peer || a.dst != dst || a.control != control || a.size != size {
+	if a.peer != peer || a.dst != dst || a.process != process || a.control != control || a.size != size {
 		return meshPacket{}, false, ErrProtocol
 	}
 	if a.parts[index] != nil {
@@ -245,7 +256,7 @@ func (r *reassembler) acceptFragment(b []byte, now time.Time, authorize func(key
 	data = append(data, a.parts[1]...)
 	delete(r.pending, id)
 	r.completed[id%128] = id
-	return meshPacket{packet{peer: peer, data: data, control: control}, dst}, true, nil
+	return meshPacket{packet{peer: peer, process: process, data: data, control: control}, dst}, true, nil
 }
 
 // Forwarding budgets bound authenticated work per carrier and per account. Every

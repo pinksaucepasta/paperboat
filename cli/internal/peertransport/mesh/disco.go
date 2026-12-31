@@ -36,74 +36,95 @@ func IsMeowPacket(pkt []byte) bool {
 // and the start id is not a handshake message.
 const meowNonceLen = 8
 
-// newStartID is the start id of an engine of process number process, then random: the relay tells by the number which of a
-// machine's two processes during an update is the older one, on whatever connection (relay/derpquic/dupset.go leftLocked). An
-// engine made anew in the same process has another id and the same number.
+// newStartID is the start id of an engine of process number process, then random: the number tells which of a machine's two processes
+// during an update is the newer one (relay/derpquic Process), whatever the clock says. An engine made anew in the same process has
+// another id and the same number.
 func newStartID(process uint32) (start [meowNonceLen]byte) {
 	_, _ = rand.Read(start[:]) // crypto/rand never fails
 	binary.BigEndian.PutUint32(start[:], process)
 	return start
 }
 
-// EncodeMeowPing encodes a meow ping packet containing the sender's node public key, disco public key, handshake
-// nonce and start id (as on the meowed).
-func EncodeMeowPing(nodeKey key.NodePublic, discoKey key.DiscoPublic, nonce, start [meowNonceLen]byte) []byte {
-	b := make([]byte, 0, 4+1+key.NodePublicRawLen+key.DiscoPublicRawLen+2*meowNonceLen)
+// meowPing is the question before a dial.
+type meowPing struct {
+	node  key.NodePublic
+	disco key.DiscoPublic
+	nonce [meowNonceLen]byte
+	start [meowNonceLen]byte // the asking engine's start id
+	keep  [meowNonceLen]byte // the process of the asked machine the asker stays with while it lives; zero for none
+	all   bool               // it goes to every process of the machine: the newest one did not answer
+}
+
+const (
+	meowPingKeys = 4 + 1 + key.NodePublicRawLen + key.DiscoPublicRawLen
+	meowPingLen  = meowPingKeys + 3*meowNonceLen + 1
+	meowedLen    = 4 + 1 + 3*meowNonceLen + 1
+)
+
+func (p meowPing) encode() []byte {
+	b := make([]byte, 0, meowPingLen)
 	b = append(b, meowMagic[:]...)
 	b = append(b, meowTypePing)
-	b = nodeKey.AppendTo(b)
-	b = discoKey.AppendTo(b)
-	b = append(b, nonce[:]...)
-	return append(b, start[:]...)
+	b = p.node.AppendTo(b)
+	b = p.disco.AppendTo(b)
+	b = append(b, p.nonce[:]...)
+	b = append(b, p.start[:]...)
+	b = append(b, p.keep[:]...)
+	return append(b, flag(p.all))
 }
 
-// meowPingStart is the sender's start id a parsed meow ping carries.
-func meowPingStart(pkt []byte) (start [meowNonceLen]byte) {
-	const at = 4 + 1 + key.NodePublicRawLen + key.DiscoPublicRawLen + meowNonceLen
-	copy(start[:], pkt[at:])
-	return start
+// parseMeowPing parses a question. It copies what it needs: pkt is the receiver's buffer.
+func parseMeowPing(pkt []byte) (p meowPing, ok bool) {
+	if len(pkt) != meowPingLen || !IsMeowPacket(pkt) || pkt[4] != meowTypePing {
+		return meowPing{}, false
+	}
+	p.disco = key.DiscoPublicFromRaw32(mem.B(pkt[5+key.NodePublicRawLen : meowPingKeys]))
+	// Sealing to a low-order key panics (x/crypto nacl/box), and magicsock refuses such a peer.
+	if p.disco.IsLowOrder() {
+		return meowPing{}, false
+	}
+	p.node = key.NodePublicFromRaw32(mem.B(pkt[5 : 5+key.NodePublicRawLen]))
+	copy(p.nonce[:], pkt[meowPingKeys:])
+	copy(p.start[:], pkt[meowPingKeys+meowNonceLen:])
+	copy(p.keep[:], pkt[meowPingKeys+2*meowNonceLen:])
+	p.all = pkt[meowPingLen-1] != 0
+	return p, true
 }
 
-// EncodeMeowed encodes a meowed (acknowledgment) packet echoing the ping's nonce, then the answering engine's start
-// id (another one per engine start, so a dialer learns the peer restarted with the same keys).
-func EncodeMeowed(nonce, start [meowNonceLen]byte) []byte {
-	b := make([]byte, 0, 4+1+2*meowNonceLen)
+// meowed is the answer to a meowPing.
+type meowed struct {
+	nonce [meowNonceLen]byte // the question's
+	start [meowNonceLen]byte // the answering engine's start id: another one per start, so a dialer learns the peer restarted with the same keys
+	to    [meowNonceLen]byte // the start id that asked
+	lives bool               // the process the asker wants to keep is another one than this, and it lives
+}
+
+func (a meowed) encode() []byte {
+	b := make([]byte, 0, meowedLen)
 	b = append(b, meowMagic[:]...)
 	b = append(b, meowTypePong)
-	b = append(b, nonce[:]...)
-	return append(b, start[:]...)
+	b = append(b, a.nonce[:]...)
+	b = append(b, a.start[:]...)
+	b = append(b, a.to[:]...)
+	return append(b, flag(a.lives))
 }
 
-// ParseMeowPing parses a meow ping packet, returning the sender's
-// node public key, disco public key and nonce; a ping without the nonce and start id is not accepted. The pkt must have already
-// been verified with IsMeowPacket.
-func ParseMeowPing(pkt []byte) (nodeKey key.NodePublic, discoKey key.DiscoPublic, nonce [meowNonceLen]byte, ok bool) {
-	const keys = 4 + 1 + key.NodePublicRawLen + key.DiscoPublicRawLen
-	if len(pkt) < keys+2*meowNonceLen {
-		return nodeKey, discoKey, nonce, false
+func parseMeowed(pkt []byte) (a meowed, ok bool) {
+	if len(pkt) != meowedLen || !IsMeowedPacket(pkt) {
+		return meowed{}, false
 	}
-	if pkt[4] != meowTypePing {
-		return nodeKey, discoKey, nonce, false
-	}
-	discoKey = key.DiscoPublicFromRaw32(mem.B(pkt[5+key.NodePublicRawLen : keys]))
-	// Sealing to a low-order key panics (x/crypto nacl/box), and magicsock refuses such a peer.
-	if discoKey.IsLowOrder() {
-		return key.NodePublic{}, key.DiscoPublic{}, nonce, false
-	}
-	nodeKey = key.NodePublicFromRaw32(mem.B(pkt[5 : 5+key.NodePublicRawLen]))
-	copy(nonce[:], pkt[keys:])
-	return nodeKey, discoKey, nonce, true
+	copy(a.nonce[:], pkt[5:])
+	copy(a.start[:], pkt[5+meowNonceLen:])
+	copy(a.to[:], pkt[5+2*meowNonceLen:])
+	a.lives = pkt[meowedLen-1] != 0
+	return a, true
 }
 
-// meowedNonce is the nonce a meowed packet echoes and the answering engine's start id; false when it lacks either
-// (not an answer to a handshake).
-func meowedNonce(pkt []byte) (nonce, start [meowNonceLen]byte, ok bool) {
-	if len(pkt) < 5+2*meowNonceLen {
-		return nonce, start, false
+func flag(set bool) byte {
+	if set {
+		return 1
 	}
-	copy(nonce[:], pkt[5:])
-	copy(start[:], pkt[5+meowNonceLen:])
-	return nonce, start, true
+	return 0
 }
 
 // IsMeowedPacket reports whether pkt is a meowed (acknowledgment) packet.

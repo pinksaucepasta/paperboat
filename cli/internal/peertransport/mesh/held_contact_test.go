@@ -106,7 +106,6 @@ func TestAnOpenFlowKeepsItsWorkerWhileANewOneStarts(t *testing.T) {
 	if err := old.Close(); err != nil {
 		t.Fatal(err)
 	}
-	time.Sleep(SessionHeld)
 	unanswered, cancel := context.WithTimeout(t.Context(), heldContactWait+2*time.Second)
 	defer cancel()
 	if c, err := client.DialAuthorizedUDP(unanswered, hostKey.Public(), next.lb.discoPublic(), netip.AddrPortFrom(hostAddr, 443)); err == nil {
@@ -166,7 +165,7 @@ func TestNewAddressesWaitForAnotherProcess(t *testing.T) {
 	}
 }
 
-// The relay orders a machine's two processes by the first half of their start ids (relay/derpquic/dupset.go leftLocked): an
+// A relay takes the process with the higher first half of its start id for the newer one (relay/derpquic Process): an
 // engine the old process made anew after the new one started is still the old process's.
 func TestAStartIDNamesItsProcess(t *testing.T) {
 	older, newer, rebuilt := newStartID(255), newStartID(256), newStartID(255)
@@ -207,12 +206,15 @@ func TestADialAfterTheLastFlowLeavesTheOldWorker(t *testing.T) {
 	client.lb.peerAnsweredAs(host, old)
 	leaves := func(what string, want bool, endpoints []netip.AddrPort) {
 		t.Helper()
-		before := client.askingStart(host)
+		client.recordPeerStart(host, old)
 		client.leaveOldProcess(host)
+		client.peerReadyMu.Lock()
+		_, kept := client.peerStarts[host]
+		client.peerReadyMu.Unlock()
 		client.lb.mu.Lock()
 		got := client.lb.contacts[host].Endpoints
 		client.lb.mu.Unlock()
-		if left := client.askingStart(host) != before; left != want || !slices.Equal(got, endpoints) {
+		if left := !kept; left != want || !slices.Equal(got, endpoints) {
 			t.Fatalf("%s: left the old worker %v, want %v; the machine is at %v, want %v", what, left, want, got, endpoints)
 		}
 	}
@@ -231,7 +233,4 @@ func TestADialAfterTheLastFlowLeavesTheOldWorker(t *testing.T) {
 	}
 	leaves("the last stream has ended", true, at(2))
 	leaves("asked again", false, at(2))
-	if start := client.askingStart(key.NewNode().Public()); start != client.startID {
-		t.Fatal("another machine is asked with another start id")
-	}
 }

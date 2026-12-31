@@ -502,6 +502,13 @@ func (b *locoBackend) Start() error {
 // disco key discoPub, adding it as a WireGuard peer. It reports
 // whether the client is allowed and configured, meaning a "meowed"
 // acknowledgment may be sent.
+// allows reports whether src may be a peer.
+func (b *locoBackend) allows(src key.NodePublic) bool {
+	b.mu.Lock()
+	defer b.mu.Unlock()
+	return b.allowedPeers[src].IsValid()
+}
+
 func (b *locoBackend) onMeow(src key.NodePublic, discoPub key.DiscoPublic) bool {
 	if src.IsZero() || discoPub.IsLowOrder() {
 		return false

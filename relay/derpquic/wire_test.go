@@ -21,9 +21,9 @@ func fragment(id uint64, k key.NodePublic, data []byte, index int) []byte {
 	b := make([]byte, fragmentHeader+end-off)
 	binary.BigEndian.PutUint64(b, id)
 	copy(b[8:40], k.AppendTo(nil))
-	binary.BigEndian.PutUint16(b[40:42], uint16(len(data)))
-	b[42] = byte(index)
-	copy(b[43:], data[off:end])
+	binary.BigEndian.PutUint16(b[fragmentHeader-3:], uint16(len(data)))
+	b[fragmentHeader-1] = byte(index)
+	copy(b[fragmentHeader:], data[off:end])
 	return b
 }
 func TestReassemblyReorderDuplicateReplay(t *testing.T) {
@@ -58,7 +58,7 @@ func TestReassemblyAuthorizationAndBounds(t *testing.T) {
 	k := key.NewNode().Public()
 	data := make([]byte, MaxPacket)
 	var r reassembler
-	if _, ok, e := r.accept(fragment(1, k, data, 0), now, func(key.NodePublic) bool { return false }); e != nil || ok || len(r.pending) != 0 || r.highest != 0 {
+	if _, ok, e := r.accept(fragment(1, k, data, 0), now, func(key.NodePublic, Process) bool { return false }); e != nil || ok || len(r.pending) != 0 || r.highest != 0 {
 		t.Fatal("unauthorized fragment allocated state")
 	}
 	for id := uint64(1); id <= maxAssemblies+1; id++ {
@@ -114,7 +114,7 @@ func TestFrameAndControlBounds(t *testing.T) {
 			t.Fatalf("control size %d accepted", n)
 		}
 	}
-	p := packet{peer: key.NewNode().Public(), data: []byte("control"), control: true}
+	p := packet{peer: key.NewNode().Public(), process: process(1, 2), data: []byte("control"), control: true}
 	decoded, e := decodeControl(encodeControl(p))
 	if e != nil || decoded.peer != p.peer || !bytes.Equal(decoded.data, p.data) || !decoded.control {
 		t.Fatal("control round trip failed")
@@ -148,7 +148,7 @@ func TestBudgetBoundAndRecovery(t *testing.T) {
 
 func wholeDatagram(id uint64, k key.NodePublic, data []byte) []byte {
 	b := fragment(id, k, data[:1], 0)[:fragmentHeader]
-	binary.BigEndian.PutUint16(b[40:42], uint16(len(data)))
+	binary.BigEndian.PutUint16(b[fragmentHeader-3:], uint16(len(data)))
 	return append(b, data...)
 }
 
@@ -266,6 +266,33 @@ func TestSendPacketFragmentsOnlyWhenItDoesNotFit(t *testing.T) {
 				t.Fatal("path MTU discovery never let a 1312-byte packet go in one datagram")
 			}
 			time.Sleep(50 * time.Millisecond)
+		}
+	})
+	t.Run("fits between two relays", func(t *testing.T) {
+		conn, datagrams := carrierPair(t, false)
+		var seq atomic.Uint64
+		dst, to := key.NewNode().Public(), process(1, 2)
+		for deadline := time.Now().Add(10 * time.Second); ; time.Sleep(50 * time.Millisecond) {
+			if err := sendFragments(conn, &seq, k, &dst, to, data, true); err != nil {
+				t.Fatal(err)
+			}
+			r, count := reassembler{mesh: true}, 0
+			for ok := false; !ok; count++ {
+				var p meshPacket
+				var err error
+				if p, ok, err = r.acceptFragment(<-datagrams, time.Now(), nil); err != nil {
+					t.Fatal(err)
+				}
+				if ok && (p.peer != k || p.dst != dst || p.process != to || !p.control || !bytes.Equal(p.data, data)) {
+					t.Fatal("packet changed in transit")
+				}
+			}
+			if count == 1 {
+				return
+			}
+			if time.Now().After(deadline) {
+				t.Fatal("path MTU discovery never let a 1312-byte packet go in one datagram")
+			}
 		}
 	})
 }

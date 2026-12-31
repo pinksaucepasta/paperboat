@@ -31,9 +31,6 @@ type Carrier interface {
 }
 
 type FallbackCarrier struct {
-	// Switched, when set, is called on its own goroutine each time the other carrier became the one in use. ClientConfig.Connected
-	// says too little here: a carrier connects before the switch, and what is sent then still goes over the one before.
-	Switched    func()
 	preferred   Carrier
 	fallback    Carrier
 	recovery    time.Duration
@@ -154,12 +151,6 @@ func (c *FallbackCarrier) startRecoverLocked() {
 	go c.recoverPreferred()
 }
 
-func (c *FallbackCarrier) switched() {
-	if c.Switched != nil {
-		go func() { defer safego.Report(); c.Switched() }()
-	}
-}
-
 func (c *FallbackCarrier) latch(err error) {
 	c.mu.Lock()
 	if c.fatal == nil {
@@ -230,7 +221,6 @@ func (c *FallbackCarrier) recoverPreferred() {
 			if c.active == c.fallback && c.fatal == nil {
 				c.active = c.preferred
 				c.mu.Unlock()
-				c.switched()
 				_ = disconnectCarrier(c.fallback)
 				releaseConnect(c.connectGate)
 				return
@@ -351,7 +341,6 @@ func (c *FallbackCarrier) switchToFallback(ctx context.Context, expected Carrier
 	if c.active == expected && c.fatal == nil {
 		c.active = c.fallback
 		c.startRecoverLocked()
-		c.switched()
 	}
 	c.mu.Unlock()
 	_ = disconnectCarrier(expected)

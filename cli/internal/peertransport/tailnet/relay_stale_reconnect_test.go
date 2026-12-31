@@ -14,6 +14,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/pinksaucepasta/paperboat/cli/internal/peertransport/mesh"
 	"github.com/pinksaucepasta/paperboat/shared/peernetwork"
 
 	"github.com/pinksaucepasta/paperboat/relay/derpquic"
@@ -79,7 +80,7 @@ func (f *unlistedRelayFixture) carrier(t *testing.T) interface{ Connect(context.
 	f.a.relay.mu.Lock()
 	factory := f.a.relay.factory
 	f.a.relay.mu.Unlock()
-	carrier := factory(key.NewNode(), func() *tailcfg.DERPRegion { return f.region })
+	carrier := factory(key.NewNode(), func() *tailcfg.DERPRegion { return f.region }, mesh.PeerProcesses{})
 	t.Cleanup(func() { _ = carrier.Close() })
 	return carrier
 }
