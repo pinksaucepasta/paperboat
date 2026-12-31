@@ -59,13 +59,14 @@ func refuseEndedOriginTx(ctx context.Context, tx *db.Tx, verifierHash []byte) er
 	return err
 }
 
-// refuseOutsideTokenTeamTx refuses team's token ("" is none) the setup of a machine outside the team.
-func refuseOutsideTokenTeamTx(ctx context.Context, tx *db.Tx, account, team, machineID string) error {
+// refuseOutsideTokenTeamTx refuses team's token ("" is none) the setup of a machine that is not the team's own: one that
+// is only shared with it stays its person's.
+func refuseOutsideTokenTeamTx(ctx context.Context, tx *db.Tx, team, machineID string) error {
 	if team == "" {
 		return nil
 	}
 	var here bool
-	err := tx.QueryRow(ctx, `SELECT paperboat.workspace_sees_item($1,$2,'machine',$3)`, account, team, machineID).Scan(&here)
+	err := tx.QueryRow(ctx, `SELECT EXISTS(SELECT 1 FROM user_machines WHERE id=$1 AND owner_team_id=$2)`, machineID, team).Scan(&here)
 	if err == nil && !here {
 		return workspace.ErrForbidden
 	}
