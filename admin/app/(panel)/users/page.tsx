@@ -1,7 +1,7 @@
 "use client"
 
 import { useState } from "react"
-import { InvitePerson } from "@/components/customers/accounts"
+import { InvitePerson, waitingActions } from "@/components/customers/accounts"
 import { Button } from "@/components/button"
 import { PlusIcon, ProhibitIcon } from "@phosphor-icons/react"
 import { BanDialog, UnbanDialog } from "@/components/customers/ban"
@@ -27,6 +27,7 @@ const banAction = (a: Schemas["OperatorAccount"]): RowAction[] => {
     revision: a.version,
   } as const
   if (a.status === "deleted") return []
+  if (a.status === "waiting") return waitingActions(a.id, customer.name)
   // Whoever can open this panel is shut out of it before a ban; the user's page says so.
   if (a.operator) return []
   return a.status === "suspended"
@@ -69,6 +70,7 @@ export default function UsersPage() {
               onChange: (v) => setState(v ?? ""),
               options: {
                 active: "Active",
+                ...(own && { waiting: "Waiting" }),
                 ...(sells && { unpaid: "Payment failed" }),
                 banned: "Banned",
                 ...(own && { password_only: "Password only" }),
@@ -110,7 +112,13 @@ export default function UsersPage() {
                 <Name
                   href={userHref(a.id)}
                   title={a.display_name || a.primary_email || "Deleted user"}
-                  state={a.status === "suspended" ? { label: "Banned", bad: true } : undefined}
+                  state={
+                    a.status === "suspended"
+                      ? { label: "Banned", bad: true }
+                      : a.status === "waiting"
+                        ? { label: "Waiting" }
+                        : undefined
+                  }
                 />
               ),
             },

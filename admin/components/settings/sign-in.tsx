@@ -41,6 +41,7 @@ const registrations = {
 }
 const creators = { admins: "Admins only", everyone: "Everyone" }
 const sessions = { "1": "1 day", "7": "7 days", "30": "30 days" }
+const approvals = { admin: "An admin approves them", auto: "Automatic" }
 const onOff = { on: "On", off: "Off" }
 const none = "none"
 
@@ -82,6 +83,7 @@ export function SignIn() {
               "Allowed emails and IP ranges",
               value((r) => <OneLine>{r.registration_list.join(", ")}</OneLine>),
             ],
+            ["Approval", value((r) => approvals[r.automatic_approval ? "auto" : "admin"])],
             ["New people join", value((r) => (r.join_team_id ? joined(teams.data, r.join_team_id) : "No team"))],
             ["Create teams", value((r) => creators[r.team_creation])],
           ]}
@@ -103,10 +105,15 @@ export function SignIn() {
   )
 }
 
-const saveRules = (rules: Rules, h: Parameters<typeof operatorAction>[2], confirmed?: boolean) =>
+const saveRules = (
+  rules: Rules,
+  h: Parameters<typeof operatorAction>[2],
+  { confirmed, approveWaiting }: { confirmed?: boolean; approveWaiting?: boolean } = {},
+) =>
   operatorAction("PUT", "/v1/admin/settings/sign-in", h, {
     rules,
     ...(confirmed && { everyone_joins_confirmed: true }),
+    ...(approveWaiting && { approve_waiting: true }),
   })
 
 function JoinDialog({
@@ -114,11 +121,13 @@ function JoinDialog({
   teams,
   ...control
 }: { settings: Settings; teams: Schemas["OperatorTeam"][] } & DialogControl) {
-  const { rules, mail } = settings
+  const { rules, mail, waiting } = settings
   const [who, setWho] = useState<string>(rules.registrations)
   const [list, setList] = useState(rules.registration_list.join("\n"))
   const [team, setTeam] = useState(rules.join_team_id ?? none)
   const [creation, setCreation] = useState<string>(rules.team_creation)
+  const [approval, setApproval] = useState(rules.automatic_approval ? "auto" : "admin")
+  const [approveWaiting, setApproveWaiting] = useState(false)
   // The server refuses "everyone" together with a team until the admin says so.
   const [asked, setAsked] = useState<string>()
   const [confirmed, setConfirmed] = useState(false)
@@ -137,11 +146,12 @@ function JoinDialog({
               ...rules,
               registrations: who as Rules["registrations"],
               registration_list: entries(list),
+              automatic_approval: approval === "auto",
               join_team_id: team === none ? undefined : team,
               team_creation: creation as Rules["team_creation"],
             },
             h,
-            confirmed,
+            { confirmed, approveWaiting: approval === "auto" && approveWaiting },
           )
         } catch (error) {
           if (error instanceof ApiError && error.code === "everyone_joins_team") setAsked(error.message)
@@ -169,6 +179,23 @@ function JoinDialog({
               : "One per line: lisa@example.com or *@company.com. Without a mail server nobody can confirm an email, so these work only through a sign-in provider."
           }
         />
+      )}
+      <ChoiceField
+        label="Approval"
+        value={approval}
+        onChange={setApproval}
+        options={optionsOf(approvals)}
+        hint={approval === "admin" ? "Until then they can’t sign in. People you invite don’t wait." : undefined}
+      />
+      {approval === "auto" && waiting > 0 && (
+        <Label className="flex items-start gap-2 text-sm">
+          <Checkbox checked={approveWaiting} onCheckedChange={(on) => setApproveWaiting(on === true)} />
+          <span>
+            {waiting === 1
+              ? "Also approve the 1 person who waits now"
+              : `Also approve the ${waiting} people who wait now`}
+          </span>
+        </Label>
       )}
       <ChoiceField
         label="New people join"

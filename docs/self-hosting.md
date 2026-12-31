@@ -127,6 +127,11 @@ At first only invited people can join. Change that, and add sign-in providers, i
 **Sign-in**. For a provider you need its issuer address, and a client ID and secret from an app you create there; the
 admin panel shows the callback addresses to enter.
 
+Whoever then makes an account by themselves, with a password or through a provider, waits until an admin approves them. The
+bell of the admin panel says how many wait; approve or decline them under **Users**. Declining deletes the account, and
+who still waits after 30 days is declined. With a mail server set, admins get a mail about new people, and a person gets one once
+approved. People you invite never wait. To let everybody in at once, set **Approval** to **Automatic** under **Sign-in**.
+
 Locked out, or the link ran out? Run `pbh admin link` on the server. It prints a new link that works once, for
 one hour.
 

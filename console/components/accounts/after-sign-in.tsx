@@ -1,13 +1,15 @@
 "use client"
 
+import { useQuery } from "@tanstack/react-query"
 import { useRef, useState } from "react"
-import { accountCall, passkeyServer, type SignInResult } from "@/lib/accounts"
+import { accountCall, passkeyServer, signInOptionsQuery, type SignInResult } from "@/lib/accounts"
 import { setWorkspace } from "@/lib/workspace"
 import { SecondFactorSetup } from "@/components/accounts/second-factor"
 import { PasskeyOffer, passkeyOffer } from "@/components/passkey-sign-in"
 import { SecondFactorForm } from "@/components/second-factor"
 import { Button } from "@/components/button"
 import { SignInCard } from "@/components/sign-in-card"
+import { BackToSignIn } from "@/components/sign-in-form"
 
 /** A full load, so the console reads the new session; someone who just joined a team lands in it. */
 export function enterConsole(returnTo: string, result?: SignInResult) {
@@ -33,7 +35,20 @@ export function useSignInResult(returnTo: string) {
   return { pending, accept, acceptNewPassword }
 }
 
-/** The second factor, its set-up, the offer of a passkey, the passkeys that a new password kept, or an address still to confirm. */
+/** The account is made, and an admin has to approve it. */
+function WaitingForApproval({ back }: { back: () => void }) {
+  const mail = useQuery(signInOptionsQuery).data?.mail
+  return (
+    <SignInCard title="Waiting for approval">
+      <p className="text-sm text-muted-foreground">
+        An admin of this server has to let you in.{mail && " You get an email then."}
+      </p>
+      <BackToSignIn onClick={back} />
+    </SignInCard>
+  )
+}
+
+/** Waiting for an admin, the second factor, its set-up, the offer of a passkey, the passkeys that a new password kept, or an address still to confirm. */
 export function AfterSignIn({
   result,
   accept,
@@ -44,6 +59,7 @@ export function AfterSignIn({
   returnTo: string
 }) {
   const startAgain = () => window.location.assign("/login")
+  if (result.state === "waiting") return <WaitingForApproval back={startAgain} />
   if (result.state === "second_factor")
     return (
       <SignInCard title="Second factor">

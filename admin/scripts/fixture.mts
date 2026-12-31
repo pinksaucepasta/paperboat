@@ -792,8 +792,10 @@ function ownServer(w: World): World {
     update_state: undefined,
     update_error: undefined,
   }))
-  const users = w.users.slice(0, 6).map((u, i) => ({
+  const users = w.users.slice(0, 8).map((u, i) => ({
     ...u,
+    // The last two signed up by themselves and wait for an admin.
+    status: i < 6 ? u.status : "waiting",
     plan: "",
     billing_state: "free" as const,
     machines: machines.filter((m) => m.owner?.id === u.id).length,
@@ -1048,7 +1050,7 @@ function read(w: World, url: URL, session: string): unknown {
               (!q("state") ||
                 (q("state") === "unpaid"
                   ? u.billing_state === "past_due"
-                  : (q("state") === "banned") === (u.status === "suspended"))) &&
+                  : u.status === { banned: "suspended", waiting: "waiting" }[q("state")!])) &&
               (!q("plan") || (q("plan") === "free") === !u.plan),
           ),
           url,

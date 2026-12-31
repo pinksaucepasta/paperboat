@@ -13,6 +13,7 @@ import (
 
 	"github.com/google/uuid"
 
+	"github.com/pinksaucepasta/paperboat/server/internal/accountdeletion"
 	"github.com/pinksaucepasta/paperboat/server/internal/audit"
 	"github.com/pinksaucepasta/paperboat/server/internal/auth"
 	"github.com/pinksaucepasta/paperboat/server/internal/config"
@@ -27,6 +28,7 @@ import (
 	"github.com/pinksaucepasta/paperboat/server/internal/signinrules"
 	"github.com/pinksaucepasta/paperboat/server/internal/teams"
 	"github.com/pinksaucepasta/paperboat/server/internal/transactionalmail/mailtest"
+	"github.com/pinksaucepasta/paperboat/server/internal/usermachines"
 )
 
 const (
@@ -67,7 +69,8 @@ func testService(t *testing.T) (*Service, context.Context) {
 	teamService := teams.NewService(store)
 	teamService.UseLinks()
 	s := &Service{Store: store, Auth: authService, Devices: devices, Operators: &operatorauth.Service{Store: store, SecretKey: testKey, OwnAccounts: true},
-		Teams: teamService, Key: testKey, ConsoleOrigin: console, AdminOrigin: panel, OIDC: &oidclogin.Client{HTTP: ProviderClient(), Key: testKey}}
+		Accounts: accountdeletion.New(store, usermachines.New(store, audit.NewWriter(store), usermachines.Policy{}, nil), config.Default().Mail),
+		Teams:    teamService, Key: testKey, ConsoleOrigin: console, AdminOrigin: panel, OIDC: &oidclogin.Client{HTTP: ProviderClient(), Key: testKey}}
 	s.Operators.Changed, s.Operators.Notice = s.OperatorChangedTx, s.NoticeTx
 	if s.Passkeys, err = passkeys.Console(console); err != nil {
 		t.Fatal(err)
@@ -393,7 +396,7 @@ func TestRegistrationFollowsTheRules(t *testing.T) {
 		t.Fatalf("a domain needs a proven address, and without mail nothing proves it: %v", err)
 	}
 	s.set(t, func(r *signinrules.Rules) {
-		r.Registrations, r.RegistrationList = signinrules.RegistrationsList, []string{"203.0.113.0/24"}
+		r.Registrations, r.RegistrationList, r.AutomaticApproval = signinrules.RegistrationsList, []string{"203.0.113.0/24"}, true
 	})
 	email := address("office")
 	out, _, err := s.SignUp(ctx, email, "New", testPassword)
@@ -419,7 +422,9 @@ func TestSignUpWithMailSaysTheSameForAnAddressThatHasAnAccount(t *testing.T) {
 	_, taken := s.account(t, ctx)
 	s.Mail = config.Default().Mail
 	t.Cleanup(mailtest.On(t, s.Store))
-	s.set(t, func(r *signinrules.Rules) { r.Registrations = signinrules.RegistrationsEveryone })
+	s.set(t, func(r *signinrules.Rules) {
+		r.Registrations, r.AutomaticApproval = signinrules.RegistrationsEveryone, true
+	})
 	fresh := address("fresh")
 	for _, email := range []string{taken, fresh} {
 		out, browser, err := s.SignUp(ctx, email, "New", testPassword)
@@ -846,7 +851,9 @@ func (s *Service) whileMailIsRemoved(t *testing.T, ctx context.Context, act func
 func TestTheMailServerIsRemovedDuringAnInvitationAndASignUp(t *testing.T) {
 	s, ctx := testService(t)
 	s.Mail = config.Default().Mail
-	s.set(t, func(r *signinrules.Rules) { r.Registrations = signinrules.RegistrationsEveryone })
+	s.set(t, func(r *signinrules.Rules) {
+		r.Registrations, r.AutomaticApproval = signinrules.RegistrationsEveryone, true
+	})
 	invited, fresh := address("invited"), address("fresh")
 	s.whileMailIsRemoved(t, ctx, func() error {
 		out, err := s.Invite(ctx, "operator_test", invited, "", "")

@@ -264,7 +264,9 @@ export function selfhost(method, path, body, mail = true, me = "") {
           ? "second_factor_setup"
           : body.email?.startsWith("confirm")
             ? "confirm_email"
-            : "signed_in",
+            : body.email?.startsWith("waiting")
+              ? "waiting"
+              : "signed_in",
     }
   if (path === "auth/second-factor/verify" && body.code === "000000")
     return { refused: 401, code: "wrong_code", message: "That code was not accepted." }

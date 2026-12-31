@@ -1,6 +1,6 @@
 "use client"
 
-import { ConfirmEmail, ResetLink } from "@/components/customers/accounts"
+import { ConfirmEmail, ResetLink, waitingActions } from "@/components/customers/accounts"
 import { useParams } from "next/navigation"
 import { useState } from "react"
 import { ActionDialog } from "@/components/action-dialog"
@@ -76,6 +76,7 @@ export default function UserPage() {
               u
                 ? [
                     u.primary_email,
+                    u.status === "waiting" && "Waiting for approval",
                     own && u.status === "active" && !u.email_verified && "Email not confirmed",
                     sells && planName(u.plan),
                     <>
@@ -107,6 +108,7 @@ export default function UserPage() {
                   : []),
                 ...(u ? [copyAction("email", u.primary_email)] : []),
                 copyAction("user ID", id),
+                ...(admin && u?.status === "waiting" ? waitingActions(id, name) : []),
               ]}
             />
           </RecordHeader>
@@ -135,7 +137,7 @@ export default function UserPage() {
                   </>
                 )}
                 <Teams teams={u?.teams} />
-                {admin && u?.status !== "deleted" && (
+                {admin && u?.status !== "deleted" && u?.status !== "waiting" && (
                   <DangerZone>
                     <DangerRow
                       title="Sign out everywhere"
