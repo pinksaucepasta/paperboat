@@ -13,8 +13,15 @@ import { ListPager } from "@/components/list-pager"
 import { Copied, Facts, FactSkeleton, Page, Panel, RecordHeader } from "@/components/page"
 import { ActionMenu, copyAction } from "@/components/row-menu"
 import { Time } from "@/components/time"
-import { ErrorLoading, ErrorView, ShownTo, tagRows, TrackerLink, type TrackerDetail } from "@/components/error-view"
-import { TextSkeleton } from "@/components/skeletons"
+import {
+  ErrorLoading,
+  ErrorView,
+  ShownTo,
+  ShownToLoading,
+  tagRows,
+  TrackerLink,
+  type TrackerDetail,
+} from "@/components/error-view"
 import { useCount } from "@/lib/last-count"
 import { useApiQuery, useFeature, type Data } from "@/lib/api"
 import { count } from "@/lib/format"
@@ -61,9 +68,8 @@ export default function ErrorPage() {
               ...(e
                 ? []
                 : Array.from({ length: shown }, (_, n) => (
-                    <span key={n} className="flex">
-                      Shown to&nbsp;
-                      <TextSkeleton className="w-80" />
+                    <span key={n}>
+                      Shown to <ShownToLoading />
                     </span>
                   ))),
             ]}

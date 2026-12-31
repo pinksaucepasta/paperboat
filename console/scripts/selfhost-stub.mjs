@@ -179,6 +179,16 @@ export function selfhost(method, path, body, mail = true, me = "") {
     },
     "server-version": { version: "26.12.4", commit: "a".repeat(40) },
     "selfhost/regions": [{ id: "eu", name: "Europe", node_prefix: "eu", machines: 1 }],
+    "selfhost/ports": [
+      ["tcp", "7277", "pairing"],
+      ["tcp", "443", "https"],
+      ["udp", "443", "http3"],
+      ["tcp", "80", "http"],
+      ["tcp", "7272", "carrier"],
+      ["udp", "7273", "carrier"],
+      ["tcp", "7274", "relay"],
+      ["udp", "7274", "relay_address"],
+    ].map(([protocol, ports, use]) => ({ protocol, ports, use })),
     "selfhost/servers": { items: [server, added], total: 2, pagination: { total: 2, next_offset: null } },
   }
   if (method === "GET") return gets[path]

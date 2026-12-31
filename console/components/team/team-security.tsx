@@ -40,6 +40,8 @@ import { Button } from "@/components/button"
 import { Switch } from "@/components/switch"
 import { ErrorMessage } from "@/components/error-reference"
 import { TextSkeleton } from "@/components/skeletons"
+import { Skeleton } from "@/components/ui/skeleton"
+import { useCount } from "@/lib/last-count"
 
 /**
  * Team → Security: verified domains, single sign-on (require it, session length, sign-up on first
@@ -56,6 +58,7 @@ export function TeamSecurity({
   canManageBilling: boolean
 }) {
   const identity = useApiQuery(identityQuery(team.team_id))
+  useShape(identity.data)
   if (identity.isPending) return <SecuritySkeleton />
   if (identity.isError)
     return <LoadError what="security settings" error={identity.error} retry={() => identity.refetch()} />
@@ -181,32 +184,100 @@ function EmailDomainsAbout() {
 
 const hour = 3600
 const requireSsoAbout = "Members sign in only through your identity provider, except those you exempt."
+const mappedAbout = "Only members of a group below that gives a role join the team."
+const directoryAbout = {
+  title: "Directory sync",
+  body: "Your company directory adds and removes members, and its groups decide their roles.",
+}
 const joinAbout = "People from your verified domains become members the first time they sign in with SSO."
+
+/** What this page has, for its next loading: its add-ons, buttons, domains, exempt members and groups (none: -1). */
+function useShape(identity?: TeamIdentity) {
+  const directory = identity?.directory
+  return {
+    sso: useCount("sso", identity && Number(identity.sso_addon), 1) === 1,
+    scim: useCount("scim", identity && Number(identity.scim_addon), 1) === 1,
+    manage: useCount("manage", identity && Number(identity.can_manage), 1) === 1,
+    domains: useCount("domains", identity?.sso.domains.length, 1),
+    exempt: useCount("exempt", identity?.sso.exempt.length),
+    groups: useCount("groups", directory && (directory.directory ? directory.groups.length : -1), -1),
+  }
+}
 
 /** The sections, their titles and settings as they load, with placeholders for the values. */
 export function SecuritySkeleton() {
+  const has = useShape()
   const value = <TextSkeleton className="w-32" />
   const toggle = <Switch disabled aria-hidden tabIndex={-1} />
+  const button = (label: string) => has.manage && <Button disabled>{label}</Button>
+  const needs = (
+    <div className="rounded-lg bg-surface px-4 py-3">
+      <TextSkeleton className="w-80" />
+    </div>
+  )
+  const rows = (count: number) =>
+    Array.from({ length: count }, (_, row) => (
+      <Row key={row} label={<TextSkeleton className="w-32" />}>
+        <TextSkeleton className="w-24" />
+      </Row>
+    ))
   return (
-    <div className="flex flex-col gap-10">
-      <Section title="Email domains">
-        <EmailDomainsAbout />
-        <div className="flex min-h-11 items-center border-b border-divider py-1">{value}</div>
-      </Section>
-      <Section title="Single sign-on">
-        <Row label="Identity provider">{value}</Row>
-        <SettingRow label="Require SSO" description={requireSsoAbout}>
-          {toggle}
-        </SettingRow>
-        <SettingRow label="Join on first sign-in" description={joinAbout}>
-          {toggle}
-        </SettingRow>
-        <Row label="Session length">{value}</Row>
-      </Section>
-      <Section title="Directory sync">
-        <Row label="Directory">{value}</Row>
-        <Row label="Last sync">{value}</Row>
-      </Section>
+    <div className="flex flex-col gap-10" inert>
+      {has.sso ? (
+        <>
+          <Section title="Email domains" action={button("Verify a domain")}>
+            <EmailDomainsAbout />
+            {has.domains ? rows(has.domains) : <div className="py-3">{value}</div>}
+          </Section>
+          <Section title="Single sign-on" action={button("Set up SSO")}>
+            <Row label="Identity provider">{value}</Row>
+            <SettingRow label="Require SSO" description={requireSsoAbout}>
+              {toggle}
+            </SettingRow>
+            <SettingRow label="Join on first sign-in" description={joinAbout}>
+              {toggle}
+            </SettingRow>
+            <Row label="Session length">
+              <Skeleton className="h-8 w-40" />
+            </Row>
+            <div className="flex flex-col gap-2 border-b border-divider py-3 text-sm">
+              <div className="flex flex-wrap items-center justify-between gap-x-6 gap-y-2">
+                <ExemptAbout />
+                {has.manage && <Skeleton className="h-8 w-48 shrink-0" />}
+              </div>
+              {Array.from({ length: has.exempt }, (_, row) => (
+                <div key={row} className="flex items-center justify-between gap-4 pl-1">
+                  {value}
+                  {button("Remove")}
+                </div>
+              ))}
+            </div>
+          </Section>
+        </>
+      ) : (
+        needs
+      )}
+      {has.scim ? (
+        <Section title="Directory sync" info={directoryAbout} action={button("Connect a directory")}>
+          {has.groups < 0 ? (
+            <div className="py-3">{value}</div>
+          ) : (
+            <>
+              <Row label="Directory">{value}</Row>
+              <Row label="Last sync">{value}</Row>
+              <SettingRow label="Only people in mapped groups" description={mappedAbout}>
+                {toggle}
+              </SettingRow>
+              {rows(has.groups)}
+              <span className="flex h-7.5 items-end pt-2 text-xs">
+                <Skeleton className="h-3 w-80" />
+              </span>
+            </>
+          )}
+        </Section>
+      ) : (
+        needs
+      )}
     </div>
   )
 }
@@ -351,6 +422,18 @@ function Toggle({
   )
 }
 
+function ExemptAbout({ max }: { max?: number }) {
+  return (
+    <div className="flex flex-1 basis-60 flex-col gap-0.5">
+      <span>Exempt from SSO</span>
+      <span className="text-xs text-muted-foreground">
+        Up to {max ?? <Skeleton className="inline-block h-2 w-[1ch]" />} members who can still sign in without SSO, for
+        when the identity provider is down.
+      </span>
+    </div>
+  )
+}
+
 /** Up to `exempt_max` members may still sign in without SSO (break-glass access). */
 function Exemptions({ team, identity, names }: { team: Team; identity: TeamIdentity; names: Map<string, string> }) {
   const save = useSaveIdentity(team)
@@ -364,13 +447,7 @@ function Exemptions({ team, identity, names }: { team: Team; identity: TeamIdent
   return (
     <div className="flex flex-col gap-2 border-b border-divider py-3 text-sm">
       <div className="flex flex-wrap items-center justify-between gap-x-6 gap-y-2">
-        <div className="flex flex-1 basis-60 flex-col gap-0.5">
-          <span>Exempt from SSO</span>
-          <span className="text-xs text-muted-foreground">
-            Up to {identity.sso.exempt_max} members who can still sign in without SSO, for when the identity provider is
-            down.
-          </span>
-        </div>
+        <ExemptAbout max={identity.sso.exempt_max} />
         {identity.can_manage && exempt.length < identity.sso.exempt_max && others.length > 0 && (
           <div className="w-48 shrink-0">
             <MemberPicker
@@ -417,10 +494,7 @@ function Directory({ team, identity }: { team: Team; identity: TeamIdentity }) {
   return (
     <Section
       title="Directory sync"
-      info={{
-        title: "Directory sync",
-        body: "Your company directory adds and removes members, and its groups decide their roles.",
-      }}
+      info={directoryAbout}
       action={
         identity.can_manage && (
           <PortalButton team={team} intent="dsync">
@@ -455,7 +529,7 @@ function Directory({ team, identity }: { team: Team; identity: TeamIdentity }) {
           )}
           <Toggle
             label="Only people in mapped groups"
-            description="Only members of a group below that gives a role join the team."
+            description={mappedAbout}
             checked={directory.mapped_only}
             disabled={!identity.can_manage || change.isPending}
             onChange={(mappedOnly) => change.mutate({ roles: current, mappedOnly })}

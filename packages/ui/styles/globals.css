@@ -328,16 +328,16 @@ html.dark[data-self-hosted] [data-slot="sidebar-header"].brand-bar::before {
   }
 }
 
-/*
- * The prerendered shell a page shows until its per-request render streams in (WithSession) stays
- * invisible for 300 ms: when the server answers sooner, which is the usual case, the first thing
- * on screen is the real page; on a slow connection the shell (its matching skeleton) appears then.
- */
 /* A list that grows past the window must not push the page aside for its scrollbar, where that takes room. */
 html:has([data-slot="sidebar-wrapper"]) {
   scrollbar-gutter: stable;
 }
 
+/*
+ * The prerendered shell a page shows until its per-request render streams in (WithSession) stays
+ * invisible for 300 ms: when the server answers sooner, which is the usual case, the first thing
+ * on screen is the real page; on a slow connection the shell (its matching skeleton) appears then.
+ */
 .shell-delay:not([data-known]) {
   animation: shell-reveal 0s linear 300ms both;
 }

@@ -1,8 +1,8 @@
 "use client"
 
 import { Skeleton } from "@/components/ui/skeleton"
-import { MachineTags, tagsLine } from "@/components/machine-tags"
-import { useLastCount } from "@/lib/last-count"
+import { MachineTags, noTagsLine } from "@/components/machine-tags"
+import { ListOrEmpty } from "@/components/list-or-empty"
 import { LaptopIcon, PlusIcon, ShareNetworkIcon } from "@phosphor-icons/react"
 import Link from "next/link"
 import { useParams, usePathname, useRouter, useSelectedLayoutSegment } from "next/navigation"
@@ -220,7 +220,6 @@ export function MachineSkeleton({ machineId, children }: { machineId?: string; c
   const id = machineId ?? routeId
   const known = useMachine(id).data
   const alias = known?.alias
-  const tagged = useLastCount(tagsLine, undefined) !== 0
   const phone = usePhoneBefore()
   // One the list already has opens as its own page: these two have none of the buttons and tabs below.
   if (known && isPhone(known)) return <PhonePage phone={known} />
@@ -235,7 +234,9 @@ export function MachineSkeleton({ machineId, children }: { machineId?: string; c
               <Skeleton className="mr-1 size-6 shrink-0" />
               {alias ? <PageTitle>{alias}</PageTitle> : <TextSkeleton line="text-2xl" className="w-48" />}
             </div>
-            {tagged && <TextSkeleton className="w-16" />}
+            <ListOrEmpty name={noTagsLine} isEmpty={undefined} empty={null}>
+              <TextSkeleton className="w-16" />
+            </ListOrEmpty>
           </div>
           <div className="flex gap-4">
             {/* Share is there for your own machines in Personal, the usual case. */}

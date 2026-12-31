@@ -9,6 +9,7 @@ import { StatusDot, WithDot } from "@/components/status-dot"
 import { useApiQuery, useCan, useFeature, type Data, type Schemas } from "@/lib/api"
 import { count, formatBytes, formatCount } from "@/lib/format"
 import { useCount } from "@/lib/last-count"
+import { useKeptHeight } from "@/components/kept"
 import { useAllPages } from "@/lib/paging"
 import { serviceMachines, type ServicePart } from "@/lib/main-servers"
 import { regionState, regionStateLabel } from "@/lib/selfhost"
@@ -156,6 +157,26 @@ function Regions() {
 
 type Figure = { title: string; href: string; value?: string; wrong?: boolean; notes: React.ReactNode[] }
 
+/** What stands under a figure, which can take two lines on a phone. */
+function Notes({ of, loading, notes }: { of: string; loading: boolean; notes: React.ReactNode[] }) {
+  const [box, height] = useKeptHeight(`notes-${of}`, !loading)
+  return (
+    <div
+      ref={box}
+      style={loading ? { height } : undefined}
+      className="flex min-h-4 flex-wrap gap-x-1 text-xs text-muted-foreground"
+    >
+      {loading && !notes.length && <TextSkeleton line="text-xs" className="w-24" />}
+      {notes.map((note, i) => (
+        <span key={i}>
+          {note}
+          {i < notes.length - 1 && ","}
+        </span>
+      ))}
+    </div>
+  )
+}
+
 /** What there is of everything, as far as the role may see it. */
 function Numbers() {
   const query = useApiQuery<Data<"/v1/admin/overview">>(["overview"], "/v1/admin/overview", 60_000)
@@ -270,15 +291,7 @@ function Numbers() {
             >
               {f.value ?? <TextSkeleton line="text-xl" className="w-20" />}
             </div>
-            <div className="flex min-h-4 flex-wrap gap-x-1 text-xs text-muted-foreground">
-              {!d && !f.notes.some(Boolean) && <TextSkeleton line="text-xs" className="w-24" />}
-              {f.notes.filter(Boolean).map((note, i, all) => (
-                <span key={i}>
-                  {note}
-                  {i < all.length - 1 && ","}
-                </span>
-              ))}
-            </div>
+            <Notes of={f.title} loading={!d} notes={f.notes.filter(Boolean)} />
           </li>
         ))}
       </ul>

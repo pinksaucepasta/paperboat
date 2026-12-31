@@ -20,6 +20,8 @@ import { ApiError, operatorAction, useApiQuery, useCan, type Data, type Schemas 
 import { formatBytes } from "@/lib/format"
 import { fullestDisk, machineProblemState, partNames, runs, sortedProblems } from "@/lib/main-servers"
 import { useUrlParam } from "@/lib/url-state"
+import { useCount } from "@/lib/last-count"
+import { TextSkeleton } from "@/components/skeletons"
 
 type Machine = Schemas["MainServer"]
 type Part = Machine["parts"][number]
@@ -35,6 +37,7 @@ export function InstallationMachines() {
   const servers = useApiQuery<Servers>(["main-servers"], "/v1/admin/main-servers", 30_000)
   const [opened, setOpened] = useUrlParam("machine")
   const [adding, setAdding] = useState(false)
+  const elsewhere = useCount("elsewhere", servers.data?.elsewhere.length)
   // A server without reports from its machines has no such list.
   if (servers.error instanceof ApiError && servers.error.code === "not_on_this_server") return null
   const machine = servers.data?.machines.find((each) => each.machine_id === opened)
@@ -131,6 +134,16 @@ export function InstallationMachines() {
         />
       )}
       {servers.data && servers.data.elsewhere.length > 0 && <ElsewhereList items={servers.data.elsewhere} />}
+      {servers.isPending && elsewhere > 0 && (
+        <div>
+          {Array.from({ length: elsewhere }, (_, n) => (
+            <div key={n} className="flex h-12 items-center gap-3 border-b border-divider">
+              <TextSkeleton className="w-24" />
+              <TextSkeleton className="w-28" />
+            </div>
+          ))}
+        </div>
+      )}
       {machine && <MachineDialog machine={machine} admin={admin} close={() => setOpened("")} />}
       {adding && <AddMachine open onOpenChange={setAdding} />}
     </Panel>

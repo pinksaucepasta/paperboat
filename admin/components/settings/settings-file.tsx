@@ -27,8 +27,8 @@ export function SettingsFile() {
                 key={n}
                 className="grid min-h-11 content-center border-b border-divider py-1.5 sm:col-span-2 sm:grid-cols-subgrid sm:items-center"
               >
-                <TextSkeleton className="w-56" />
-                <TextSkeleton className="w-32" />
+                <TextSkeleton line="font-mono text-code" className="w-56" />
+                <TextSkeleton line="font-mono text-code" className="w-32" />
               </div>
             ))}
           {file.data?.settings.map((setting) => (

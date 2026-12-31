@@ -170,9 +170,19 @@ function State({ title, detail, children }: { title: string; detail: React.React
   )
 }
 
+const filterLabels = {
+  method: "Method",
+  status: "Status",
+  duration: "Duration",
+  response: "Response size",
+  request: "Request size",
+}
+
 /** The connection being opened: the list as it was the last time, or a line that says so. */
 function Connecting({ title, detail }: { title: string; detail: string }) {
   const rows = useCount("requests", undefined)
+  // As long as the address that was picked, where there are several.
+  const address = useCount("address", undefined)
   if (!rows) return <State title={title} detail={detail} />
   return (
     <section className="flex flex-col gap-3" data-inspector-state={title}>
@@ -182,13 +192,10 @@ function Connecting({ title, detail }: { title: string; detail: string }) {
       <div inert className="contents">
         <ListToolbar
           search={{ value: "", onChange: () => {}, placeholder: "Search path, headers, body" }}
-          filters={["method", "status"].map((key) => ({
-            key,
-            label: key,
-            value: undefined,
-            options: {},
-            onChange: () => {},
-          }))}
+          filters={[
+            ...(address ? [{ key: "route", label: "Address", value: "any", required: true }] : []),
+            ...Object.entries(filterLabels).map(([key, label]) => ({ key, label, value: undefined })),
+          ].map((filter) => ({ ...filter, options: { any: "\u2007".repeat(address) }, onChange: () => {} }))}
         >
           <div className="flex items-center gap-2 text-sm sm:gap-3">
             {["Capture", "Bodies"].map((label) => (
@@ -291,6 +298,7 @@ function Inspector({
   const [search, setSearch] = useShellState("tunnels/inspector-page.tsx:search", "")
   const text = useDeferredValue(search.trim())
   const [clearing, setClearing] = useShellState("tunnels/inspector-page.tsx:clearing", false)
+  useCount("address", routeFilter ? address.length : 0)
   useCount("requests", channel.phase === "ready" ? Math.min(feed.records.length, 20) : undefined)
   // Until one is picked the newest request at that moment is shown; it stays while others arrive.
   if (feed.records.length > 0 && !feed.records.some((record) => record.id === first)) setFirst(feed.records[0].id)
@@ -356,15 +364,39 @@ function Inspector({
             ...(routeFilter ? [routeFilter] : []),
             {
               key: "method",
-              label: "Method",
+              label: filterLabels.method,
               value: method,
               options: Object.fromEntries(METHODS.map((name) => [name, name])),
               onChange: narrow(setMethod),
             },
-            { key: "status", label: "Status", value: status, options: STATUSES, onChange: narrow(setStatus) },
-            { key: "duration", label: "Duration", value: slower, options: DURATIONS, onChange: narrow(setSlower) },
-            { key: "response", label: "Response size", value: response, options: SIZES, onChange: narrow(setResponse) },
-            { key: "request", label: "Request size", value: request, options: SIZES, onChange: narrow(setRequest) },
+            {
+              key: "status",
+              label: filterLabels.status,
+              value: status,
+              options: STATUSES,
+              onChange: narrow(setStatus),
+            },
+            {
+              key: "duration",
+              label: filterLabels.duration,
+              value: slower,
+              options: DURATIONS,
+              onChange: narrow(setSlower),
+            },
+            {
+              key: "response",
+              label: filterLabels.response,
+              value: response,
+              options: SIZES,
+              onChange: narrow(setResponse),
+            },
+            {
+              key: "request",
+              label: filterLabels.request,
+              value: request,
+              options: SIZES,
+              onChange: narrow(setRequest),
+            },
           ]}
           summary={filtered ? `${shown.length} of ${feed.records.length}` : undefined}
         >

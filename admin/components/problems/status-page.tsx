@@ -17,6 +17,8 @@ import { Skeleton } from "@/components/ui/skeleton"
 import { Label } from "@/components/label"
 import { send, useApiQuery } from "@/lib/api"
 import { useCount } from "@/lib/last-count"
+import { cn } from "@/lib/utils"
+import { useKeptHeight } from "@/components/kept"
 import type { Problem } from "@/lib/problems"
 import { TextSkeleton } from "@/components/skeletons"
 
@@ -87,6 +89,7 @@ export function StatusPage() {
   const query = useStatusPage()
   const page = query.data
   const length = useCount("components", page?.configured ? page.public.components.length : undefined, 4)
+  const [list, height] = useKeptHeight<HTMLUListElement>("components", Boolean(page))
   if (query.isError && !page)
     return <ErrorBlock what="the status page" error={query.error} retry={() => query.refetch()} />
   if (page && !page.configured)
@@ -94,7 +97,11 @@ export function StatusPage() {
   return (
     <>
       <Panel title="What users see now">
-        <ul className="border-t border-divider text-sm">
+        <ul
+          ref={list}
+          style={page ? undefined : { height }}
+          className={cn("border-t border-divider text-sm", !page && "grid auto-rows-fr")}
+        >
           {!page &&
             Array.from({ length }, (_, n) => (
               <li key={n} className="flex min-h-12 items-center border-b border-divider">
@@ -262,6 +269,7 @@ function Incidents({ page }: { page?: Shown }) {
   const [updating, setUpdating] = useState<Incident>()
   const names = Object.fromEntries((page?.public.components ?? []).map((c) => [c.id, c.name]))
   const length = useCount("incidents", page?.public.incidents.length)
+  const [list, height] = useKeptHeight<HTMLUListElement>("incidents", Boolean(page))
   return (
     <Panel
       title="Incidents"
@@ -271,7 +279,11 @@ function Incidents({ page }: { page?: Shown }) {
         </Button>
       }
     >
-      <ul className="border-t border-divider text-sm">
+      <ul
+        ref={list}
+        style={page ? undefined : { height }}
+        className={cn("border-t border-divider text-sm", !page && "grid auto-rows-fr")}
+      >
         {!page && (length ? Array.from({ length }, (_, n) => <LoadingRow key={n} />) : <NoneLoading />)}
         {page?.public.incidents.length === 0 && (
           <li className="border-b border-divider py-3 text-muted-foreground">None in the last 14 days.</li>

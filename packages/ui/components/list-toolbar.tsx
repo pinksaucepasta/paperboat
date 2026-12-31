@@ -125,6 +125,7 @@ export function useUrlState<T>(
     const next = read(new URLSearchParams(window.location.search))
     if (JSON.stringify(next) !== JSON.stringify(value)) setValue(next)
   })
+  // eslint-disable-next-line react-hooks/set-state-in-effect -- the address is another one than when this was drawn
   useLayoutEffect(() => shown(), [])
   return [
     value,

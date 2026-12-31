@@ -69,7 +69,7 @@ export function GitHubConnection() {
             <div key={index} className={row}>
               <Skeleton className="size-6 shrink-0 rounded-full" />
               <TextSkeleton className="w-28" />
-              <Skeleton className="ml-auto h-7 w-20" />
+              <Skeleton className="ml-auto h-8 w-20" />
             </div>
           ))
         )}

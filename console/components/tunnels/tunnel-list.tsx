@@ -105,10 +105,6 @@ function TunnelListBody({ machine: tabMachine, onNew }: { machine?: Machine; onN
     paused: query.data?.counts.paused ?? (q ? undefined : lastPaused),
     ended: ended ?? (q ? undefined : lastEnded),
   }
-  const lastRows = useLastCount(
-    `tunnels:${workspaceId}:${scope ?? ""}:${state}`,
-    query.data && !q ? shown.length : undefined,
-  )
   // Nothing at all, ended ones included.
   const current = query.data && query.data.counts.live + query.data.counts.paused
   const everything = current === 0 ? ended : current
@@ -159,8 +155,7 @@ function TunnelListBody({ machine: tabMachine, onNew }: { machine?: Machine; onN
             rowProps={(tunnel) => ({ "data-type": typeOf(tunnel) })}
             menu={(tunnel, draw) => <TunnelMenu tunnel={tunnel} row={draw} />}
             menuClassName="w-14"
-            placeholders={lastRows ?? 5}
-            countKey="tunnels:{workspace}:{machine}:"
+            placeholders={5}
             columns={[
               {
                 header: "Tunnel",

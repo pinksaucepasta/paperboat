@@ -25,6 +25,7 @@ import { Sheet, SheetContent } from "@/components/sheet"
 import { PageMain, PageTitle } from "@/components/page-main"
 import { KeptWidth } from "@/components/kept"
 import { TextSkeleton } from "@/components/skeletons"
+import { Skeleton } from "@/components/ui/skeleton"
 
 /** One of your own regions: its servers, a way to add one, Rename and Remove. A row opens the server. */
 export function RegionPage({ id }: { id?: string }) {
@@ -75,13 +76,17 @@ export function RegionPage({ id }: { id?: string }) {
               <PageTitle
                 capitals
                 dot={
-                  state && (
-                    <span data-region-status={regionStateLabel[state]}>
-                      <HoverTip
-                        label={regionStateLabel[state]}
-                        content={<StatusDot online={state === "ready"} warn={state === "degraded"} />}
-                      />
-                    </span>
+                  loading && !region ? (
+                    <Skeleton className="size-2 rounded-full" />
+                  ) : (
+                    state && (
+                      <span data-region-status={regionStateLabel[state]}>
+                        <HoverTip
+                          label={regionStateLabel[state]}
+                          content={<StatusDot online={state === "ready"} warn={state === "degraded"} />}
+                        />
+                      </span>
+                    )
                   )
                 }
               >

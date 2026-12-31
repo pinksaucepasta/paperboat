@@ -78,6 +78,7 @@ export function Agents() {
                   header: "Agent",
                   cellClassName: "py-2",
                   bar: "w-28",
+                  second: ["w-40 sm:hidden", "w-20 sm:hidden"],
                   cell: (agent) => (
                     <>
                       <Name title={agentName(agent)} onOpen={() => setEditing(agent)} />

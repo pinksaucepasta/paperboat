@@ -23,16 +23,19 @@ export function KeptWidth({
   const keepCount = useKeepCount()
   const last = useLastCount(key, undefined)
   useEffect(() => {
-    if (value.current?.offsetWidth) keepCount(key, value.current.offsetWidth)
+    const measure = () => value.current?.offsetWidth && keepCount(key, value.current.offsetWidth)
+    measure()
+    // The web font is wider than its stand-in.
+    if (document.fonts.status === "loading") void document.fonts.ready.then(measure)
   })
   if (children === undefined) return <Skeleton className={className} style={last ? { width: last } : undefined} />
   return <span ref={value}>{children}</span>
 }
 
 /** The height an element (`ref`) had on this page the last time; it is kept while `drawn`. */
-export function useKeptHeight(name: string, drawn: boolean) {
+export function useKeptHeight<Element extends HTMLElement = HTMLDivElement>(name: string, drawn: boolean) {
   const key = `{path}:height-${name}`
-  const ref = useRef<HTMLDivElement>(null)
+  const ref = useRef<Element>(null)
   const keepCount = useKeepCount()
   const last = useLastCount(key, undefined)
   useEffect(() => {
@@ -43,6 +46,27 @@ export function useKeptHeight(name: string, drawn: boolean) {
     return () => size.disconnect()
   }, [key, drawn, keepCount])
   return [ref, last] as const
+}
+
+/** Text that may wrap (`text-sm`): without `children` as many lines as it took, each as `className` says. */
+export function KeptLines({
+  name,
+  className = "w-64",
+  children,
+}: {
+  name: string
+  className?: string
+  children?: React.ReactNode
+}) {
+  const [text, height = 22] = useKeptHeight(name, children !== undefined)
+  return (
+    <div ref={text}>
+      {children ??
+        Array.from({ length: Math.max(1, Math.round(height / 22)) }, (_, line) => (
+          <TextSkeleton key={line} className={className} />
+        ))}
+    </div>
+  )
 }
 
 /**
@@ -71,7 +95,7 @@ export function KeptPart({
     )
   if (!last) return null
   return (
-    <div className="overflow-hidden" style={{ height: last }}>
+    <div className="overflow-hidden" style={{ height: last }} data-kept>
       <TextSkeleton line="min-h-8 mb-3" className="w-32" />
       {Array.from({ length: Math.ceil(last / 65) }, (_, row) => (
         <div key={row} className="flex h-16 items-center justify-between gap-6 border-t border-divider">

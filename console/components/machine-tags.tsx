@@ -51,8 +51,8 @@ export function TagChips({ tags, className }: { tags?: string[]; className?: str
   )
 }
 
-/** The key of whether a machine's page has a line for its tags. */
-export const tagsLine = "machine-tags:{machine}"
+/** The key of whether a machine's page has no line for its tags. */
+export const noTagsLine = "machine-untagged:{machine}"
 
 /** Whether the signed-in person may change this machine's tags (owners/admins any; members their own); undefined while not known. */
 function useCanEdit(machine: Machine) {
@@ -69,8 +69,8 @@ export function MachineTags({ machine }: { machine: Machine }) {
   const [editing, setEditing] = useShellState(`machine-tags.tsx:editing:${machine.id}`, false)
   const canEdit = useCanEdit(machine)
   const has = Boolean(machine.tags?.length)
-  const last = useLastCount(tagsLine, has ? 1 : canEdit === undefined ? undefined : Number(canEdit))
-  if (!tagsLive || (!has && (canEdit === undefined ? last === 0 : !canEdit))) return null
+  const last = useLastCount(noTagsLine, has ? 0 : canEdit === undefined ? undefined : Number(!canEdit))
+  if (!tagsLive || (!has && (canEdit === undefined ? last === 1 : !canEdit))) return null
   if (!has && !canEdit) return <TextSkeleton className="w-16" />
   return (
     <span className="flex flex-wrap items-center gap-1.5 text-sm text-muted-foreground" data-machine-tags>

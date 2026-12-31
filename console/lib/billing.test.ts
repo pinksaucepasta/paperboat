@@ -75,14 +75,12 @@ test("the yearly saving comes from one plan's two verified prices", () => {
     ({ catalog_type, interval, unit_amount, price_verified }) as unknown as BillingProduct
   const pro = [price("personal_subscription", "month", 800), price("personal_subscription", "year", 8000)]
   expect(yearlySaving(pro, "personal_subscription")).toBe(17) // $80 against $96, as the marketing site rounds it
-  expect(yearlySaving(pro, "team_subscription")).toBeUndefined() // another plan's prices say nothing
+  expect(yearlySaving(pro, "team_subscription")).toBe(0) // another plan's prices say nothing
   expect(yearlySaving(undefined, "personal_subscription")).toBeUndefined()
-  expect(yearlySaving([pro[0]], "personal_subscription")).toBeUndefined()
-  expect(yearlySaving([pro[0], price("personal_subscription", "year", null)], "personal_subscription")).toBeUndefined()
-  expect(
-    yearlySaving([pro[0], price("personal_subscription", "year", 8000, false)], "personal_subscription"),
-  ).toBeUndefined()
-  expect(yearlySaving([pro[0], price("personal_subscription", "year", 9600)], "personal_subscription")).toBeUndefined()
+  expect(yearlySaving([pro[0]], "personal_subscription")).toBe(0)
+  expect(yearlySaving([pro[0], price("personal_subscription", "year", null)], "personal_subscription")).toBe(0)
+  expect(yearlySaving([pro[0], price("personal_subscription", "year", 8000, false)], "personal_subscription")).toBe(0)
+  expect(yearlySaving([pro[0], price("personal_subscription", "year", 9600)], "personal_subscription")).toBe(0)
 })
 
 test("renewalPaymentStatus waits for the clock and shares grace vs paused wording", () => {

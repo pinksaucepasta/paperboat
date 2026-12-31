@@ -8,7 +8,7 @@ import { errorWords } from "@/components/customers/errors"
 import { Details } from "@/components/details"
 import { RecordLink, userHref } from "@/components/links"
 import { Facts, FactSkeleton, loadingFacts, type Fact } from "@/components/page"
-import { KeptPart } from "@/components/kept"
+import { KeptPart, KeptWidth, useKeptHeight } from "@/components/kept"
 import { Time } from "@/components/time"
 import { useApiQuery, type Data, type Schemas } from "@/lib/api"
 import { firstFrames } from "@/lib/tracker"
@@ -74,11 +74,16 @@ export function ErrorView({
       : undefined,
   )
   const saying = pending ? Math.max(0, last.said - said.length) : 0
+  const [says, height] = useKeptHeight<HTMLUListElement>("said", Boolean(main) && !pending)
   return (
     <div className="flex min-w-0 flex-col gap-4">
       <Facts rows={glance} />
       {said.length + saying > 0 && (
-        <ul className="surface rounded-lg px-3 py-2 font-mono text-code wrap-anywhere">
+        <ul
+          ref={says}
+          style={main && pending ? { height } : undefined}
+          className="surface rounded-lg px-3 py-2 font-mono text-code wrap-anywhere"
+        >
           {said.map((line, i) => (
             <li key={i}>{line}</li>
           ))}
@@ -182,6 +187,12 @@ export const tagRows = (tags: Record<string, string>, said: ReadonlySet<string>)
       </span>,
     ])
 
+export const ShownToLoading = () => (
+  <span className="inline-flex h-[1lh] items-center align-bottom">
+    <KeptWidth name="shown-to" className="h-3 w-80" />
+  </span>
+)
+
 /** Who was shown the error, for the line under its title. */
 export function ShownTo({ id }: { id: string }) {
   const user = useApiQuery<Data<"/v1/admin/accounts/{account_id}">>(
@@ -193,15 +204,15 @@ export function ShownTo({ id }: { id: string }) {
     <>
       Shown to{" "}
       {u || user.isError ? (
-        <RecordLink href={userHref(id)}>
-          {u ? u.display_name || u.primary_email || "Deleted user" : "a user"}
-        </RecordLink>
+        <KeptWidth name="shown-to">
+          <RecordLink href={userHref(id)}>
+            {u ? u.display_name || u.primary_email || "Deleted user" : "a user"}
+          </RecordLink>
+          {u?.display_name && u.primary_email && <span className="text-muted-foreground"> ({u.primary_email})</span>}
+        </KeptWidth>
       ) : (
-        <span className="inline-flex align-bottom">
-          <TextSkeleton className="w-80" />
-        </span>
+        <ShownToLoading />
       )}
-      {u?.display_name && u.primary_email && <span className="text-muted-foreground"> ({u.primary_email})</span>}
     </>
   )
 }

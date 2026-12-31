@@ -147,6 +147,7 @@ export function inboxColumns(options: Options): Column<Row>[] {
       header: "Name",
       cellClassName: "text-foreground",
       bar: "w-48",
+      second: "w-24 sm:hidden",
       cell: (row) => (row.note ? <Note row={row} /> : <Name row={row} options={options} />),
     },
     {

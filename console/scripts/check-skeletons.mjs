@@ -269,7 +269,12 @@ const describe = (label, c) => {
       `${label}: ${Math.round(c.coverage * 100)}% of the loaded page has something in place; missing ${sample.join(", ")}`,
     )
   }
-  if (c.stray.length > 2) lines.push(`${label}: ${c.stray.length} placeholders where nothing loads`)
+  if (c.stray.length > 2) {
+    const at = c.stray
+      .slice(0, 5)
+      .map((s) => `${Math.round(s.w)}x${Math.round(s.h)}@${Math.round(s.x)},${Math.round(s.y)}`)
+    lines.push(`${label}: ${c.stray.length} placeholders where nothing loads: ${at.join(", ")}`)
+  }
   for (const t of c.texts.slice(0, 3)) lines.push(`${label}: ${t}`)
   if (c.placeholdered.length) {
     const sample = [...new Set(c.placeholdered)].slice(0, 6).map((t) => `"${t}"`)

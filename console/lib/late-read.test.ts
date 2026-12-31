@@ -32,8 +32,8 @@ test("the server's late answer fills the page, and the browser asks for nothing"
 })
 
 test("without an answer the browser asks itself, once, and no error shows", async () => {
-  for (const value of [Promise.resolve(undefined), Promise.reject(new Error("the connection broke"))]) {
-    const { result, asked } = page(value)
+  for (const value of [() => Promise.resolve(undefined), () => Promise.reject(new Error("the connection broke"))]) {
+    const { result, asked } = page(value())
     await moment()
     expect(result().data).toBe("asked 1")
     expect(result().error).toBeNull()

@@ -104,26 +104,25 @@ The brand guidelines live in the Paper file "Intuitive zephyr", page "Brand guid
   loading state: labels, section titles, card titles, column headers, button labels, tab names,
   radio choices, footnotes. Only values get placeholders, each sized like its value (width and
   line height), so the loaded value lands where its placeholder was. A placeholder for a line of
-  text is a `TextSkeleton`, which is as high as that line in its own font (`line="text-xs"`). Text that depends on data ("No tags" against a list of tags) is a
-  value.
+  text is a `TextSkeleton`, which is as high as that line in its own font (`line="text-xs"`). Text
+  that depends on data ("No tags" against a list of tags) is a value.
 - Draw the real component without its data: a `Table` without `items` (one placeholder per column, as many rows as
   it had the last time), a section with its own heading and buttons. `packages/ui/components/skeletons.tsx`
   has `TextSkeleton`, `SentenceSkeleton` (wraps like the sentence) and `ListSkeleton`. Never a generic grey box, and
   never a second placeholder after the first.
 - What only the data decides (whether a list is empty, how many rows it has, whether a section is there) loads as it
-  was the last time: `ListOrEmpty` for a list or its empty state, `useCount` for the rest
-  (`packages/ui/lib/last-count.ts`: numbers in this browser, never names or content).
+  was the last time: `ListOrEmpty` for a list or its empty state, `KeptPart` for sections only some records have,
+  `KeptWidth` for a value others stand beside, `useCount` for the rest (`packages/ui/lib/last-count.ts`: numbers in this
+  browser, never names or content).
 - What every page needs (user, workspaces, billing) is read on the server in the layout
   (`WithSession`); a page may add its own first reads (`<WithSession reads={…}>`) so its first HTML is
-  filled in. Data already in the query cache never shows a skeleton again.
+  filled in. The server waits 300 ms for them; what takes longer follows in the same response, into a page that
+  already stands. Data already in the query cache never shows a skeleton again.
 - `tools/web-loading.mjs` opens every page, tab and dialog of the console and the admin panel with slow answers and
   fails when a frame on the way is laid out differently from the loaded page, when something jumps, or when a page the
   browser already knows shows a placeholder. CI runs it with the console and admin jobs;
   `tools/circle-test.sh console -run loading` runs it alone.
-- `scripts/check-skeletons.mjs` covers the static shell without JavaScript and refused reads: it holds every API read, then releases it: zero layout shift after the
-  data lands, no control may move, and no placeholder may sit where fixed text loads (text written
-  in the source outside a conditional). Run it at 1440 and 390 wide, light and dark, before pushing a
-  page change.
+- `scripts/check-skeletons.mjs` covers the static shell without JavaScript, and reads that are refused.
 
 ## Aligning things with text
 

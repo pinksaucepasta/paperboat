@@ -1,6 +1,7 @@
 "use client"
 
 import { useOwnerName } from "@/lib/api"
+import type { Machine } from "@/lib/api"
 import { phoneSystem, type PhoneMachine } from "@/lib/phones"
 import { Detail } from "@/components/detail"
 import { SendFilesButton } from "@/components/files/file-dialogs"
@@ -26,7 +27,7 @@ function Details({ children }: { children: React.ReactNode }) {
   )
 }
 
-/** Which of the first three rows below this phone has, a bit each. */
+/** Which of the first three rows below this phone has and whether it may be removed, a bit each. */
 const detailsKey = "phone:{machine}"
 /** Whether the machine of the open page was a phone, before it is loaded. */
 export const usePhoneBefore = () => useLastCount(detailsKey, undefined) !== undefined
@@ -35,7 +36,7 @@ const tips = { "Computer IP": <IpTip name="Computer IP" />, "App IP": <IpTip nam
 
 /** That page before the phone is known. */
 export function LoadingPhone() {
-  const has = useLastCount(detailsKey, undefined) ?? 6
+  const has = useLastCount(detailsKey, undefined) ?? 14
   const rows = ["Name", "Owner", "Tags", "Computer IP", "App IP", "OS", "Model", "Version", "Added", "Last seen"]
   return (
     <div className="mx-auto flex w-full max-w-6xl flex-col gap-10 px-4 py-6 md:px-8 md:py-8" inert>
@@ -59,6 +60,7 @@ export function LoadingPhone() {
           ))}
       </Details>
       <KeptPart name="below" />
+      {(has & 8) > 0 && <DangerZone machine={{ can_manage: true, app: {} } as Machine} />}
     </div>
   )
 }
@@ -75,6 +77,7 @@ export function PhonePage({ phone }: { phone: PhoneMachine }) {
     Tags: phone.tags?.length,
     "Computer IP": phone.assigned_ip,
     "App IP": phoneAddress(phone.assigned_ip),
+    "Danger zone": phone.can_manage,
   }
   useLastCount(
     detailsKey,
@@ -110,10 +113,10 @@ export function PhonePage({ phone }: { phone: PhoneMachine }) {
           {phone.id}
         </Detail>
       </Details>
-      <KeptPart name="below" className="gap-10">
+      <KeptPart name="below">
         <Transfers scope={phone.id} />
-        <DangerZone machine={phone} />
       </KeptPart>
+      <DangerZone machine={phone} />
     </div>
   )
 }

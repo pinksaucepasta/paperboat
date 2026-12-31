@@ -52,7 +52,8 @@ export function SignInMethodsSection() {
   const providers = new Map(
     [...(options.data?.providers ?? []), ...(data?.providers ?? [])].map((each) => [each.provider_id, each.name]),
   )
-  const rows = useCount("methods", data && options.data && 2 + Number(data.second_factor.on) + providers.size, 2)
+  const factor = useCount("factor", data && Number(data.second_factor.on)) === 1
+  const others = useCount("providers", data && options.data && providers.size)
   return (
     <Section title="Sign-in">
       {!data && methods.isError ? (
@@ -61,18 +62,23 @@ export function SignInMethodsSection() {
         <>
           {/* Password first, then the second factor, then what this account has. */}
           <SettingRow label="Password">
-            <Skeleton className="h-7 w-16" />
+            <Skeleton className="h-8 w-16" />
           </SettingRow>
-          <SettingRow label="Second factor" description={<TextSkeleton className="w-8" />}>
-            <Skeleton className="h-7 w-16" />
+          <SettingRow label="Second factor" description={<TextSkeleton line="" className="w-8" />}>
+            <Skeleton className="h-8 w-16" />
           </SettingRow>
-          {Array.from({ length: Math.max(0, rows - 2) }, (_, index) => (
+          {factor && (
+            <SettingRow label="Recovery codes" description={<TextSkeleton line="" className="w-20" />}>
+              <Skeleton className="h-8 w-20" />
+            </SettingRow>
+          )}
+          {Array.from({ length: others }, (_, index) => (
             <SettingRow
               key={index}
               label={<TextSkeleton className="w-24" />}
-              description={<TextSkeleton className="w-32" />}
+              description={<TextSkeleton line="" className="w-32" />}
             >
-              <Skeleton className="h-7 w-20" />
+              <Skeleton className="h-8 w-20" />
             </SettingRow>
           ))}
         </>

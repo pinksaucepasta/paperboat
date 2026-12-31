@@ -108,12 +108,14 @@ function LoadingTunnel() {
   const temporary = useCount("temporary", undefined) === 1
   const web = useCount("web", undefined, 1) === 1
   const region = useCount("region", undefined, 1) === 1
-  const line = (key: number) => (
-    <div key={key} className="flex h-12 items-center border-b border-divider">
+  const line = (key: number, height = "h-12", beside?: React.ReactNode) => (
+    <div key={key} className={`flex ${height} items-center justify-between gap-4 border-b border-divider`}>
       <TextSkeleton className="w-48" />
+      {beside}
     </div>
   )
-  const lines = (count: number) => Array.from({ length: count }, (_, index) => line(index))
+  const lines = (count: number, height?: string, beside?: React.ReactNode) =>
+    Array.from({ length: count }, (_, index) => line(index, height, beside))
   return (
     // The real buttons and headings, which answer once the tunnel is here.
     <div inert className="contents">
@@ -150,7 +152,7 @@ function LoadingTunnel() {
         <>
           {web && !temporary && (
             <Section title="Public hostnames" action={addHostname()}>
-              {lines(Math.max(1, hostnames))}
+              {lines(Math.max(1, hostnames), "h-12.25")}
             </Section>
           )}
           {web && <Section title="Who can open it">{line(0)}</Section>}
@@ -162,7 +164,7 @@ function LoadingTunnel() {
           <p className="border-b border-divider py-3 text-sm text-muted-foreground">
             For scripts and webhooks that can’t sign in.
           </p>
-          {lines(keys - 1)}
+          {lines(keys - 1, "h-12", <TextSkeleton className="mr-11 w-28" />)}
         </Section>
       )}
       {!over && <IpRules />}

@@ -191,7 +191,7 @@ function PlaceholderRows<R>({ rows, columns, menu }: { rows: number; columns: Co
       {shownOf(columns).map((c, index) => {
         const end = c.className?.includes("text-right")
         return (
-          <ListCell key={c.header} className={c.className}>
+          <ListCell key={c.header} className={cn(c.className, c.cellClassName)}>
             {c.track && <div className="h-1.5 rounded-full bg-muted" />}
             {!c.empty && !c.track && (
               <>
@@ -199,13 +199,14 @@ function PlaceholderRows<R>({ rows, columns, menu }: { rows: number; columns: Co
                   <Skeleton className={cn("h-3 max-w-full", c.bar ?? (index ? "w-16" : "w-36"))} />
                   {c.dot && <Skeleton className="size-2 shrink-0 rounded-full" />}
                 </div>
-                {c.second && (
+                {[c.second ?? []].flat().map((second, line) => (
                   // Where the line is only on some widths ("w-24 sm:hidden"), so is its place.
                   <TextSkeleton
-                    line={cn("text-xs", end && "justify-end", c.second.match(/\S*hidden/)?.[0])}
-                    className={c.second}
+                    key={line}
+                    line={cn("text-xs", end && "justify-end", second.match(/\S*hidden/)?.[0])}
+                    className={second}
                   />
-                )}
+                ))}
               </>
             )}
           </ListCell>

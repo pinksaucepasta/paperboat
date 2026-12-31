@@ -110,7 +110,10 @@ function record() {
     const items = [];
     for (const el of document.body?.querySelectorAll("*") ?? []) {
       const tag = el.tagName.toLowerCase();
-      const skeleton = el.dataset?.slot === "skeleton";
+      // A part some records have (KeptPart), which keeps its height only: what is in it is not compared.
+      const part = el.closest("[data-kept]");
+      if (part && part !== el) continue;
+      const skeleton = Boolean(part) || el.dataset?.slot === "skeleton";
       const control = ["input", "textarea", "button"].includes(tag) || el.getAttribute("role") === "tab";
       const own = [...el.childNodes].filter((node) => node.nodeType === 3).map((node) => node.textContent);
       const text = own.join("").replace(/\s+/g, " ").trim();
@@ -133,6 +136,7 @@ function record() {
         tag,
         control,
         skeleton,
+        kept: Boolean(part),
         // A control's own small icon (a row's "…") comes with its control; it needs no placeholder.
         small: tag === "svg" && r.width <= 16 && Boolean(el.closest("button")),
         page: Boolean(el.closest("main")),
@@ -252,13 +256,13 @@ function judge(frames, shifts, since, way) {
     const share = counted.length ? Math.round((missing.length / counted.length) * 100) : 0;
     result.missing = Math.max(result.missing, share);
     if (share > 5) note("missing", share, `${share}% of the page not there yet: ${missing.slice(0, 4).map(say).join(", ")}`);
-    const stray = placeholders.filter((item) => item.w >= 10 && !loaded.items.some((one) => overlap(one, item) > 0.3));
+    const stray = placeholders.filter((item) => item.w >= 10 && !item.kept && !loaded.items.some((one) => overlap(one, item) > 0.3));
     result.stray = Math.max(result.stray, stray.length);
     if (stray.length) note("stray", stray.length, `${stray.length} placeholders where nothing loads: ${stray.slice(0, 3).map(say).join(", ")}`);
     const covered = loaded.items.filter(
       (item) =>
         fixed.has(item.text) &&
-        placeholders.some((one) => overlap(one, item) > 0.5) &&
+        placeholders.some((one) => !one.kept && overlap(one, item) > 0.5) &&
         !frame.items.some((one) => one.text === item.text && overlap(one, item) > 0.3),
     );
     result.hidden = Math.max(result.hidden, covered.length);
@@ -294,7 +298,8 @@ function faults(way, r) {
     !first && r.stray > 2 && `stray ${r.stray}`,
     r.hidden > 0 && `fixed text hidden ${r.hidden}`,
     r.steps > 0 && `${r.steps + 1} placeholders in a row`,
-    r.cls >= 0.001 && `shift ${r.cls}`,
+    // What web.dev calls good, for a list as long as nobody could know.
+    r.cls >= (first ? 0.1 : 0.001) && `shift ${r.cls}`,
     way === "back" && !down && r.placeholder > 50 && `placeholder on a known page ${Math.round(r.placeholder)}ms`,
     r.failed && r.failed,
   ].filter(Boolean);
@@ -356,6 +361,8 @@ async function visit(page, look) {
   const asked = new Set();
   tab.on("request", (request) => /machines\/events/.test(request.url()) || asked.add(request));
   for (const over of ["requestfinished", "requestfailed"]) tab.on(over, (request) => asked.delete(request));
+  const said = [];
+  tab.on("pageerror", (error) => said.push(`error: ${String(error).slice(0, 200)}`));
   /** Until something was drawn after `since`, everything asked for has come, and nothing has changed for a moment. */
   const settled = async (since = 0) => {
     for (let quiet = 0, tries = 0; quiet < 3 && tries < 120; tries++) {
@@ -394,7 +401,10 @@ async function visit(page, look) {
       [since, way === "act"],
     );
     const result = { page: page.name, path: page.path, look, way, ...judge(frames, shifts, since, way), ...(failed && { failed }) };
-    if (frames.at(-1)?.items.some((item) => item.skeleton)) result.failed ??= "still loading after 12 s";
+    if (frames.at(-1)?.items.some((item) => item.skeleton)) {
+      result.failed ??= "still loading after 12 s";
+      result.notes.push(`not answered: ${[...asked].map((request) => new URL(request.url()).pathname).join(", ") || "nothing"}`, ...said);
+    }
     result.faults = faults(way, result);
     results.push(result);
   };
@@ -405,6 +415,7 @@ async function visit(page, look) {
       await settled();
       await page.act(tab).catch(() => {});
       await settled();
+      await tab.goto("about:blank"); // an address with a # would not load again
       await tab.goto(origin + page.path);
       await settled();
       await slowly(true);

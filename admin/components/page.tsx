@@ -53,6 +53,9 @@ export function RecordHeader({
   children?: React.ReactNode
 }) {
   const shown = facts.filter(Boolean)
+  const loading = title === undefined && !known
+  // On a phone they take more than one line.
+  const [line, height = 22] = useKeptHeight("facts", !loading)
   return (
     <header className="flex flex-wrap items-start gap-x-4 gap-y-3">
       <div className="flex min-w-0 flex-1 basis-60 flex-col gap-1">
@@ -61,23 +64,23 @@ export function RecordHeader({
         ) : (
           title
         )}
-        <div className="flex flex-wrap items-center gap-x-2 gap-y-0.5 text-sm text-muted-foreground">
-          {title === undefined && !known ? (
-            <TextSkeleton className="w-72" />
-          ) : (
-            shown.map((fact, index) => (
-              <span key={index} className="flex max-w-full min-w-0 items-center">
-                <span className="min-w-0 truncate" title={typeof fact === "string" ? fact : undefined}>
-                  {fact}
-                </span>
-                {index < shown.length - 1 && (
-                  <span aria-hidden className="ml-2 shrink-0">
-                    ·
+        <div ref={line} className="flex flex-wrap items-center gap-x-2 gap-y-0.5 text-sm text-muted-foreground">
+          {loading
+            ? Array.from({ length: Math.max(1, Math.round((height + 2) / 24)) }, (_, row) => (
+                <TextSkeleton key={row} line="w-full" className="w-72" />
+              ))
+            : shown.map((fact, index) => (
+                <span key={index} className="flex max-w-full min-w-0 items-center">
+                  <span className="min-w-0 truncate" title={typeof fact === "string" ? fact : undefined}>
+                    {fact}
                   </span>
-                )}
-              </span>
-            ))
-          )}
+                  {index < shown.length - 1 && (
+                    <span aria-hidden className="ml-2 shrink-0">
+                      ·
+                    </span>
+                  )}
+                </span>
+              ))}
         </div>
       </div>
       {children && <div className="flex shrink-0 items-center gap-2">{children}</div>}

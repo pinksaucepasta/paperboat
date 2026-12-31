@@ -535,49 +535,54 @@ function PolicyRule(props: {
 }) {
   const { machineId, workspace, source, mine, apply } = props
   const [connecting, setConnecting] = useState(false)
-  const rule = useQuery(configRuleQuery(machineId, workspace)).data
-  if (!rule?.matched) return null
+  const { data: rule, isPending } = useQuery(configRuleQuery(machineId, workspace))
+  if (isPending) return <KeptPart name="rule" />
+  if (!rule?.matched) return <KeptPart name="rule">{null}</KeptPart>
   return (
-    <section className="flex flex-col gap-3">
-      <SectionHeading title="Policy rule" />
-      <dl className="grid border-t border-divider sm:grid-cols-2 sm:gap-x-10">
-        <Detail label="Applies to">{rule.target}</Detail>
-        <Detail label="Repository">{rule.repository}</Detail>
-        <Detail label="Branch">{rule.branch || "main"}</Detail>
-        <Detail label="Policy">{rule.team_id ? "Team policy" : "Your policy"}</Detail>
-      </dl>
-      {rule.read_only && <p className="text-sm text-muted-foreground">From the team, read only.</p>}
-      {!rule.allow_other_repository && (
-        <p className="text-sm text-muted-foreground">The team’s access policy chooses this machine’s repository.</p>
-      )}
-      {source === "machine" && (
-        <p className="text-sm text-muted-foreground">This machine uses its own choice, which comes before the rule.</p>
-      )}
-      {source === "recipe" && (
-        <p className="text-sm text-muted-foreground">
-          This machine uses its recipe’s repository, which comes before the rule.
-        </p>
-      )}
-      {rule.state === "connect_on_apply" && !mine && (
-        <p className="text-sm text-muted-foreground">
-          The repository isn’t connected yet. Its owner’s apply connects it.
-        </p>
-      )}
-      {rule.state === "connect_on_apply" && mine && (
-        <>
+    <KeptPart name="rule">
+      <section className="flex flex-col gap-3">
+        <SectionHeading title="Policy rule" />
+        <dl className="grid border-t border-divider sm:grid-cols-2 sm:gap-x-10">
+          <Detail label="Applies to">{rule.target}</Detail>
+          <Detail label="Repository">{rule.repository}</Detail>
+          <Detail label="Branch">{rule.branch || "main"}</Detail>
+          <Detail label="Policy">{rule.team_id ? "Team policy" : "Your policy"}</Detail>
+        </dl>
+        {rule.read_only && <p className="text-sm text-muted-foreground">From the team, read only.</p>}
+        {!rule.allow_other_repository && (
+          <p className="text-sm text-muted-foreground">The team’s access policy chooses this machine’s repository.</p>
+        )}
+        {source === "machine" && (
           <p className="text-sm text-muted-foreground">
-            The repository isn’t connected yet. Applying connects it, or connect it first.
+            This machine uses its own choice, which comes before the rule.
           </p>
-          <Button variant="outline" size="lg" className="self-start" onClick={() => setConnecting(true)}>
-            Connect a repository
-          </Button>
-          {connecting && (
-            <ConnectDialog url={rule.repository} branch={rule.branch} onClose={() => setConnecting(false)} />
-          )}
-          {apply && <ApplyCommand machine={apply} />}
-        </>
-      )}
-    </section>
+        )}
+        {source === "recipe" && (
+          <p className="text-sm text-muted-foreground">
+            This machine uses its recipe’s repository, which comes before the rule.
+          </p>
+        )}
+        {rule.state === "connect_on_apply" && !mine && (
+          <p className="text-sm text-muted-foreground">
+            The repository isn’t connected yet. Its owner’s apply connects it.
+          </p>
+        )}
+        {rule.state === "connect_on_apply" && mine && (
+          <>
+            <p className="text-sm text-muted-foreground">
+              The repository isn’t connected yet. Applying connects it, or connect it first.
+            </p>
+            <Button variant="outline" size="lg" className="self-start" onClick={() => setConnecting(true)}>
+              Connect a repository
+            </Button>
+            {connecting && (
+              <ConnectDialog url={rule.repository} branch={rule.branch} onClose={() => setConnecting(false)} />
+            )}
+            {apply && <ApplyCommand machine={apply} />}
+          </>
+        )}
+      </section>
+    </KeptPart>
   )
 }
 

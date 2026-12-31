@@ -66,7 +66,7 @@ import { Badge } from "@/components/ui/badge"
 import { LoadError } from "@/components/load-error"
 import { Button } from "@/components/button"
 import { TitleInPlace } from "@/components/in-place"
-import { TextSkeleton } from "@/components/skeletons"
+import { KeptWidth } from "@/components/kept"
 import {
   DropdownMenu,
   DropdownMenuContent,
@@ -187,6 +187,7 @@ export function TeamManage({ workspace }: { workspace: Workspace }) {
   const freeSeats = billing.data ? Math.max(0, billing.data.seats_bought - billing.data.seats_used) : undefined
   const name = team.data.display_name || team.data.team_id
   const tabs = teamTabs(actor, sso)
+  useCount("seated", Number(Boolean(seats)))
   const shows = (id: TeamTab) => tab === id && tabs.includes(id)
 
   return (
@@ -197,14 +198,19 @@ export function TeamManage({ workspace }: { workspace: Workspace }) {
           <TeamTitle team={team.data} canRename={admin && teamLive.rename} />
           <p className="flex min-w-0 items-center gap-x-1.5 text-xs whitespace-nowrap text-muted-foreground">
             <span className="truncate">
-              {roleLabels[actor]} · {members.length} {members.length === 1 ? "member" : "members"}
+              {roleLabels[actor]} ·{" "}
+              <KeptWidth name="people">
+                {members.length} {members.length === 1 ? "member" : "members"}
+              </KeptWidth>
             </span>
             {seats ? (
               <span className="max-sm:hidden">
-                ·{" "}
-                <Link href="/billing" className="hover:text-foreground hover:underline">
-                  {seatsUsedLabel(usedSeats, seats)}
-                </Link>
+                <KeptWidth name="seats">
+                  ·{" "}
+                  <Link href="/billing" className="hover:text-foreground hover:underline">
+                    {seatsUsedLabel(usedSeats, seats)}
+                  </Link>
+                </KeptWidth>
               </span>
             ) : null}
             <TeamIdLine id={team.data.team_id} />
@@ -338,6 +344,7 @@ function SuspendedNotice() {
 function TeamSkeleton({ workspace, tab }: { workspace: Workspace; tab: TeamTab }) {
   const role = workspace.role as TeamRole
   const admin = role === "owner" || role === "admin"
+  const seated = useCount("seated", undefined) > 0
   return (
     <div className="flex flex-col gap-10">
       <header className="flex flex-wrap items-center gap-3">
@@ -345,7 +352,8 @@ function TeamSkeleton({ workspace, tab }: { workspace: Workspace; tab: TeamTab }
         <div className="flex min-w-0 flex-1 basis-44 flex-col">
           <PageTitle>{workspace.name}</PageTitle>
           <div className="flex items-center gap-x-1.5 text-xs whitespace-nowrap text-muted-foreground">
-            {roleLabels[role]} · <TextSkeleton line="text-xs" className="w-20" />
+            {roleLabels[role]} · <KeptWidth name="people" className="h-2.5 w-16" />
+            {seated && <KeptWidth name="seats" className="h-2.5 max-sm:hidden" />}
             <TeamIdLine id={workspace.id} />
           </div>
         </div>

@@ -224,7 +224,7 @@ export function GitHubPicker({
           <CommandList className="max-h-72">
             <CommandGroup>
               {Array.from({ length: found }, (_, row) => (
-                <CommandItem key={row} value={String(row)}>
+                <CommandItem key={row} value={String(row)} className={pickerOption}>
                   <TextSkeleton line="" className="w-40" />
                 </CommandItem>
               ))}

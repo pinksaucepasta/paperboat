@@ -2,6 +2,7 @@
 
 import { SentenceSkeleton, TextSkeleton } from "@/components/skeletons"
 import { useCount } from "@/lib/last-count"
+import { KeptLines } from "@/components/kept"
 import { CheckCircleIcon, CircleIcon, CircleNotchIcon, WarningCircleIcon } from "@phosphor-icons/react"
 import { useQueryClient, type QueryClient } from "@tanstack/react-query"
 import Link from "next/link"
@@ -86,7 +87,13 @@ export function Emergency() {
   // Which part it was in the last time: it loads as that one.
   const part = !run ? 0 : run.state === "running" ? 1 : run.state === "done" && closed !== run.id ? 2 : 0
   const last = useCount("part", latest.isPending ? undefined : part)
-  const stepCount = useCount("steps", run?.stages.filter((s) => s.state !== "skipped").length, 7)
+  const doing = run?.stages.filter((s) => s.state !== "skipped")
+  const stepCount = useCount("steps", doing?.length, 7)
+  const at = useCount(
+    "step",
+    doing?.findIndex((s) => s.state === "running"),
+  )
+  const things = useCount("things", run && run.preview.third_party_checklist.length + 3, 7)
   if (latest.isPending && last > 0)
     return (
       <Panel
@@ -101,8 +108,29 @@ export function Emergency() {
           )
         }
       >
-        <TextSkeleton className="w-64" />
-        <LoadingRows rows={last === 1 ? stepCount : 7} second={(n) => last === 2 || n === 0} />
+        <KeptLines name="intro" />
+        <LoadingRows
+          rows={
+            last === 1
+              ? (Object.keys(steps) as StepName[])
+                  .filter((name) => stepCount > 6 || name !== "floor")
+                  .map((name, n) => [steps[name].title, n === at && steps[name].detail])
+              : Array.from({ length: things }, (_, n) =>
+                  n === 0
+                    ? ["Take the old keys off the server", afterOldKeys]
+                    : n === things - 2
+                      ? ["Tell the data protection authority", afterAuthority]
+                      : n === things - 1
+                        ? ["Tell customers", <SentenceSkeleton key="c">Within 48 hours, by mail.</SentenceSkeleton>]
+                        : [
+                            <TextSkeleton key="t" className="w-40" />,
+                            <SentenceSkeleton key="d">
+                              API key and webhook signing secret. Stripe dashboard, Developers.
+                            </SentenceSkeleton>,
+                          ],
+                )
+          }
+        />
       </Panel>
     )
   // No run yet is a 404; anything else is a failure.
@@ -118,16 +146,16 @@ export function Emergency() {
   )
 }
 
-/** The rows of a list of steps while it loads: a mark, a line, and under some a `second` one. */
-function LoadingRows({ rows, second }: { rows: number; second: (row: number) => boolean }) {
+/** A list of steps while it loads: a mark, what it is, and what goes with it. */
+function LoadingRows({ rows }: { rows: [title: React.ReactNode, detail: React.ReactNode][] }) {
   return (
     <ul className="border-t border-divider text-sm">
-      {Array.from({ length: rows }, (_, n) => (
+      {rows.map(([title, detail], n) => (
         <li key={n} className="flex min-h-14 items-center gap-3 border-b border-divider py-2.5">
           <Skeleton className="size-5 shrink-0 rounded-full" />
           <span className="flex min-w-0 flex-1 flex-col gap-0.5">
-            <TextSkeleton className="w-48" />
-            {second(n) && <TextSkeleton className="w-80" />}
+            <span className="font-medium">{title}</span>
+            {detail && <span className="text-muted-foreground">{detail}</span>}
           </span>
         </li>
       ))}
@@ -367,9 +395,11 @@ function Running({ run }: { run: Run }) {
           />
         }
       >
-        <p className="text-sm text-muted-foreground">
-          Started <Time iso={run.started_at} relative />. {run.reason}
-        </p>
+        <KeptLines name="intro">
+          <p className="text-sm text-muted-foreground">
+            Started <Time iso={run.started_at} relative />. {run.reason}
+          </p>
+        </KeptLines>
         <Steps run={run} />
         {run.last_error && (
           <p role="alert" className="flex items-center gap-2 text-sm text-destructive">
@@ -445,6 +475,9 @@ function Steps({ run }: { run: Run }) {
   )
 }
 
+const afterOldKeys = "Leave only the new ones in its settings, then deploy."
+const afterAuthority = "Within 72 hours of learning of it, when personal data was affected."
+
 /** What only people can do once the server is done, to tick off. */
 function After({ run, close }: { run: Run; close: () => void }) {
   const queryClient = useQueryClient()
@@ -456,9 +489,7 @@ function After({ run, close }: { run: Run; close: () => void }) {
     {
       id: "old-keys",
       title: "Take the old keys off the server",
-      detail: ownKeys
-        ? "The server removes them and starts again, which takes a few seconds."
-        : "Leave only the new ones in its settings, then deploy.",
+      detail: ownKeys ? "The server removes them and starts again, which takes a few seconds." : afterOldKeys,
     },
     ...run.preview.third_party_checklist.map((p) => ({
       id: p.name,
@@ -469,7 +500,7 @@ function After({ run, close }: { run: Run; close: () => void }) {
     {
       id: "authority",
       title: "Tell the data protection authority",
-      detail: "Within 72 hours of learning of it, when personal data was affected.",
+      detail: afterAuthority,
     },
     {
       id: "customers",
@@ -502,10 +533,12 @@ function After({ run, close }: { run: Run; close: () => void }) {
         </Button>
       }
     >
-      <p className="text-sm text-muted-foreground">
-        Done <Time iso={run.finished_at ?? run.updated_at} relative />.{" "}
-        {left > 0 ? `${count(left, "thing", "things")} left to do by hand.` : "Nothing left to do."}
-      </p>
+      <KeptLines name="intro">
+        <p className="text-sm text-muted-foreground">
+          Done <Time iso={run.finished_at ?? run.updated_at} relative />.{" "}
+          {left > 0 ? `${count(left, "thing", "things")} left to do by hand.` : "Nothing left to do."}
+        </p>
+      </KeptLines>
       <ul className="border-t border-divider text-sm">
         {items.map((i) => (
           <li key={i.id} className="border-b border-divider">

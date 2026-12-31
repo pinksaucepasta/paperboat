@@ -14,6 +14,7 @@ import { useCount } from "@/lib/last-count"
 import { useTab, useUrlParam } from "@/lib/url-state"
 import { useTimeFormat } from "@/lib/use-time-format"
 import { TextSkeleton } from "@/components/skeletons"
+import { KeptWidth } from "@/components/kept"
 
 type Site = Data<"/v1/admin/analytics/site">
 type Console = Data<"/v1/admin/analytics/console">
@@ -115,28 +116,34 @@ function View({ app, days, period }: { app: "site" | "console"; days: string; pe
     return <ErrorBlock what="analytics" error={query.error} retry={() => query.refetch()} />
   const data = query.data
   const failed = Object.keys(data?.errors ?? {})
+  const linked = useCount("linked", data && Number(Boolean(data.url)), 1) === 1
   return (
     <>
       <div className="flex flex-wrap items-center gap-x-4 gap-y-2 text-xs text-muted-foreground">
         {period}
-        {!data && <TextSkeleton line="text-xs" className="w-44" />}
-        {data && (
-          <>
-            <span>{formatCount(data.online)} here now</span>
-            <span>
-              Updated <Time iso={data.observed_at} relative />
-            </span>
-            {data.url && (
-              <a
-                href={data.url}
-                target="_blank"
-                rel="noreferrer"
-                className="underline-offset-4 hover:text-foreground hover:underline"
-              >
-                Open in PostHog
-              </a>
+        <span className="flex h-[1lh] items-center">
+          <KeptWidth name="online" className="h-2.5 w-16">
+            {data && <>{formatCount(data.online)} here now</>}
+          </KeptWidth>
+        </span>
+        <span className="flex h-[1lh] items-center">
+          <KeptWidth name="updated" className="h-2.5 w-32">
+            {data && (
+              <>
+                Updated <Time iso={data.observed_at} relative />
+              </>
             )}
-          </>
+          </KeptWidth>
+        </span>
+        {linked && (
+          <a
+            href={data?.url || undefined}
+            target="_blank"
+            rel="noreferrer"
+            className="underline-offset-4 hover:text-foreground hover:underline"
+          >
+            Open in PostHog
+          </a>
         )}
       </div>
       {failed.length > 0 && (

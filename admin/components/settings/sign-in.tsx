@@ -51,11 +51,11 @@ export function SignIn() {
   const settings = useApiQuery<Settings>(["sign-in-rules"], "/v1/admin/settings/sign-in")
   const teams = useAllPages<Schemas["OperatorTeam"]>("/v1/admin/teams?state=active")
   const [editing, setEditing] = useState<Edit>()
-  if (settings.isError && !settings.data)
-    return <ErrorBlock what="the sign-in rules" error={settings.error} retry={() => settings.refetch()} />
   const data = settings.data
   const rules = data?.rules
   const listed = useCount("listed", rules && Number(rules.registrations === "list")) > 0
+  if (settings.isError && !data)
+    return <ErrorBlock what="the sign-in rules" error={settings.error} retry={() => settings.refetch()} />
   const value = (of: (rules: Rules) => React.ReactNode) => (rules ? of(rules) : <TextSkeleton className="w-32" />)
   const ranges = (list: string[]) => (list.length > 0 ? list.join(", ") : "Everywhere")
   const change = (what: Edit) => (

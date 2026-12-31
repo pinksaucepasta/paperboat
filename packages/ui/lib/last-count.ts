@@ -46,7 +46,7 @@ export function fillKey(key: string): string {
     path:
       workspace +
       location.pathname +
-      ["machine", "tab", "view", "state", "status"].map((name) => params.get(name) || "").join("&"),
+      ["machine", "tab", "view", "state", "status", "q"].map((name) => params.get(name) || "").join("&"),
     machine: params.get("machine") || (/^\/machines\/([^/]+)/.exec(location.pathname) || ["", ""])[1],
     q: params.get("q") || "",
     page: params.get("page") || "1",

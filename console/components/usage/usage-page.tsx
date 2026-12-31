@@ -319,7 +319,7 @@ function UsageSkeleton({ perMachine, rows }: { perMachine: boolean; rows: number
             <TextSkeleton line="text-2xl" className="w-24 bg-foreground/10" />
             <TextSkeleton line="text-xs" className="w-28 bg-foreground/10" />
           </div>
-          <dl className="flex gap-6">
+          <dl className="flex flex-wrap gap-x-6 gap-y-3">
             {named.map((path) => (
               <div key={path.mode} className="flex flex-col gap-1">
                 <dt className="text-xs">

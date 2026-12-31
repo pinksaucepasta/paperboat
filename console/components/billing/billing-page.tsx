@@ -38,6 +38,8 @@ import { ToggleGroup, ToggleGroupItem } from "@/components/toggle-group"
 import { confirmFor, PaymentConfirming, PaymentLate } from "@/components/billing/payment-pending"
 import { PurchaseTerms, usePurchaseTerms } from "@/components/billing/purchase-terms"
 import { YearlyLabel } from "@/components/billing/yearly-label"
+import { KeptPart, KeptWidth } from "@/components/kept"
+import { SentenceSkeleton } from "@/components/skeletons"
 import { useTimeFormat } from "@/lib/use-time-format"
 import { ErrorMessage } from "@/components/error-reference"
 import { ListOrEmpty } from "@/components/list-or-empty"
@@ -99,8 +101,14 @@ export function BillingPage() {
         <p className="-mt-6 text-sm text-muted-foreground">Only the owner and billing admins can change the plan.</p>
       )}
       {offered && <Plans workspace={workspace} billing={billing.data} products={products} />}
-      {subscribed && workspace.kind === "team" && <Seats workspace={workspace} billing={billing.data} />}
-      {subscribed && workspace.kind === "team" && <Addons workspace={workspace} billing={billing.data} />}
+      <KeptPart name="team" className="gap-10">
+        {subscribed && workspace.kind === "team" && (
+          <>
+            <Seats workspace={workspace} billing={billing.data} />
+            <Addons workspace={workspace} billing={billing.data} />
+          </>
+        )}
+      </KeptPart>
       <TopUps workspace={workspace} billing={billing.data} />
     </div>
   )
@@ -269,7 +277,7 @@ function Plans({
     yearlySaving(products.data, workspace.kind === "team" ? "team_subscription" : "personal_subscription"),
   )
   const terms = usePurchaseTerms()
-  const loading = <PlansSkeleton team={workspace.kind === "team"} />
+  const loading = <PlansSkeleton team={workspace.kind === "team"} billing={billing} />
   if (products.isPending) return loading
   if (products.isError || !products.data)
     return <LoadError what="the plans" error={products.error} retry={() => products.refetch()} instead={loading} />
@@ -387,7 +395,7 @@ function PlanCard({
 
 const productCard = (product: BillingProduct) => ({
   name: planName(product),
-  price: formatPrice(product),
+  price: <KeptWidth name={`price-${product.catalog_type}`}>{formatPrice(product)}</KeptWidth>,
   per: `${product.catalog_type === "team_subscription" ? "a seat " : ""}a ${product.interval}`,
   rows: productRows(product),
   extras: extras[product.catalog_type as keyof typeof extras] ?? [],
@@ -481,17 +489,24 @@ function stateLabel(state: string): string | undefined {
 }
 
 /** The plan cards while the plans load: their own words, with placeholders for what the server says. */
-function PlansSkeleton({ team }: { team?: boolean }) {
+function PlansSkeleton({ team, billing }: { team?: boolean; billing?: BillingWorkspace }) {
   const [interval, intervalToggle] = usePlanInterval()
+  // The Free card says what is used of its traffic, which can take two lines.
+  const used = <SentenceSkeleton>1.3 GB of 8.0 GB used</SentenceSkeleton>
   const card = (name: string, per: string, kind: keyof typeof extras, action: string) => (
     <PlanCard
       name={name}
-      price={<Skeleton className="h-6 w-10" />}
+      price={kind === "free" ? "$0" : <KeptWidth name={`price-${kind}`} className="h-6 w-10" />}
       per={per}
-      rows={planLabels.map((label) => ({ label, value: planValue("w-14") }))}
+      rows={
+        kind === "free" && billing
+          ? currentPlanRows(billing)
+          : planLabels.map((label, row) => ({ label, value: kind === "free" && !row ? used : planValue("w-14") }))
+      }
       extras={extras[kind]}
     >
       <Button size="lg" variant={action === "Upgrade" ? "default" : "outline"} className="w-full" disabled>
+        {action === "Create team" && <PlusIcon data-icon="inline-start" />}
         {action}
       </Button>
     </PlanCard>
@@ -529,7 +544,7 @@ function FreeSkeleton({ team }: { team?: boolean }) {
  * buttons as a subscribed plan shows them, with placeholders where the plan's own values go.
  */
 function BillingSkeleton() {
-  const button = (width: string) => <Skeleton className={`ml-auto h-7 ${width}`} />
+  const button = (width: string) => <Skeleton className={`ml-auto h-8 ${width}`} />
   return (
     <div className="flex flex-col gap-10">
       <Section title="Plan" action={<Skeleton className="h-8 w-28" />}>
@@ -541,6 +556,7 @@ function BillingSkeleton() {
         <Row label="Billing period">{button("w-40")}</Row>
         <Row label="Cancel">{button("w-24")}</Row>
       </Section>
+      <KeptPart name="team" />
       <Section title="Add bandwidth">
         <div className="flex min-h-14 items-center justify-between gap-x-6 border-b border-divider py-2 text-sm">
           <span className="flex items-center gap-2">

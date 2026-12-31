@@ -59,6 +59,7 @@ export default function UserPage() {
   const [tab, setTab] = useTab(shown)
   const [dialog, setDialog] = useState<Dialog>()
   const u = user.data
+  const active = useCount("active", u && Number(u.status === "active"), 1) === 1
   const title = u && (u.display_name || u.primary_email || "Deleted user")
   const control = { open: true, onOpenChange: () => setDialog(undefined) }
   const name = title ?? ""
@@ -87,7 +88,7 @@ export default function UserPage() {
                 : []
             }
           >
-            {sells && admin && billing && (!u || u.status === "active") && (
+            {sells && admin && billing && active && (
               <Button size="lg" disabled={!u} onClick={() => setDialog("give")}>
                 Give plan or allowance
               </Button>
@@ -143,7 +144,7 @@ export default function UserPage() {
                       disabled={!u}
                       onAction={() => setDialog("sign-out")}
                     />
-                    {own && (!u || u.status === "active") && (
+                    {own && active && (
                       <DangerRow
                         title="New password"
                         description="Makes a link with which they choose another one."
@@ -159,7 +160,7 @@ export default function UserPage() {
                       disabled={!u}
                       onAction={() => setDialog("keys")}
                     />
-                    {(!u || u.status === "active") && (
+                    {active && (
                       <DangerRow
                         title="Ban"
                         description={
