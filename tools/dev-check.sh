@@ -5,24 +5,49 @@
 # end the run: the steps after it still say what they find.
 set -euo pipefail
 cd "$(dirname "$0")/.."
-root=$PWD log=$PWD/.dev-check.log box=dev-check-box pid="" failed=""
+root=$PWD log=$PWD/.dev-check.log box=dev-check-box second=dev-check-second pid="" failed=""
 browser() { node tools/dev-check.mjs "$@"; }
 fail() { echo "DEV CHECK FAILED: $*" >&2; grep '^server ' "$log" | grep -E 'WARN|ERROR' | tail -n 20 >&2; tail -n 60 "$log" >&2; exit 1; }
 cleanup() {
   git checkout -q -- server/internal/httpapi/operator_auth_handlers.go packages/ui/components/sign-in-form.tsx
-  docker rm -f "$box" >/dev/null 2>&1 || true
+  docker rm -f "$box" "$second" >/dev/null 2>&1 || true
   [ -z "$pid" ] || kill -TERM "$pid" 2>/dev/null || true
 }
 trap cleanup EXIT
 step() { printf '\n== %s\n' "$*"; }
 until_true() { local bound=$1; shift; for _ in $(seq "$bound"); do "$@" >/dev/null 2>&1 && return 0; sleep 1; done; return 1; }
 
-box_state() { # what the container's Paperboat says of itself
-  echo "-- pb status of the box"; docker exec "$box" pb status --json || true
+box_state() { # what the container's ($1, or the first one's) Paperboat says of itself
+  local box=${1:-$box}
+  echo "-- pb status of $box"; docker exec "$box" pb status --json || true
   echo "-- the end of its daemon's log"
   docker exec "$box" sh -c 'find /root /tmp /run /var -name "*.log" -path "*aperboat*" -size +0 2>/dev/null | while read -r log; do echo "$log"; tail -n 40 "$log"; done' |
     sed -E 's/(eyJ|pbt?_|Bearer )[A-Za-z0-9._-]+/<redacted>/g' || true
 } >&2
+
+join_box() { # container, name: a new container pairs with the owner's account
+  local add_host
+  browser token >.dev/check-token || fail "no enrollment token"
+  add_host=$(grep -o 'api.localhost:[0-9.]* ' "$log" | head -n1)
+  docker run -d --name "$1" --hostname "$2" --add-host "${add_host% }" -v "$root/.dev/bin/pb:/opt/pb:ro" -v "$root/.dev/certificates/ca.pem:/opt/ca.pem:ro" \
+    -v "$root/.dev/check-token:/opt/token:ro" -e SSL_CERT_FILE=/opt/ca.pem python:3.13-slim sleep infinity >/dev/null || fail "no container"
+  docker exec "$1" /opt/pb install || fail "pb install"
+  docker exec "$1" sh -c "install -m 0600 /opt/token /root/token && pb pair --enrollment-token-file /root/token --name $2 --json" || fail "pb pair"
+}
+
+execs() { # container: pb exec there reaches the machine box within 15 s; when it does not, how long it takes is said as well
+  local began=$SECONDS took tries=0 said
+  while ! said=$(timeout 60 docker exec "$1" pb exec box -- true 2>&1); do
+    tries=$((tries + 1))
+    [ "$tries" -gt 3 ] || echo "pb exec from $1 after $((SECONDS - began)) s: $said"
+    [ $((SECONDS - began)) -lt 480 ] || break
+    sleep 1
+  done
+  took=$((SECONDS - began))
+  [ "$took" -gt 15 ] || { echo "pb exec from $1 to box works after $took s"; return 0; }
+  box_state "$box"; [ "$1" = "$box" ] || box_state "$1"
+  fail "pb exec from $1 to box took $took s and $tries refusals, the last answer: $said"
+}
 
 start() { # prints how long it took; the program itself, so that the signal of stop reaches it as Ctrl+C does
   local began=$SECONDS
@@ -64,12 +89,11 @@ step "sign in to the console and the admin panel"
 if [ "$(uname)" = Linux ]; then
   step "join a container and open a tunnel through the node"
   (
-  browser token >.dev/check-token || fail "no enrollment token"
-  add_host=$(grep -o 'api.localhost:[0-9.]* ' "$log" | head -n1)
-  docker run -d --name "$box" --hostname box --add-host "${add_host% }" -v "$root/.dev/bin/pb:/opt/pb:ro" -v "$root/.dev/certificates/ca.pem:/opt/ca.pem:ro" \
-    -v "$root/.dev/check-token:/opt/token:ro" -e SSL_CERT_FILE=/opt/ca.pem python:3.13-slim sleep infinity >/dev/null
-  docker exec "$box" /opt/pb install || fail "pb install"
-  docker exec "$box" sh -c 'install -m 0600 /opt/token /root/token && pb pair --enrollment-token-file /root/token --name box --json' || fail "pb pair"
+  join_box "$box" box
+  # Now, while it is the account's only machine that is there (the sample ones are rows without a peer): what a new customer has.
+  bad=""
+  ( execs "$box" ) || bad=1
+  ( join_box "$second" second && execs "$second" ) || bad=1
   docker exec "$box" sh -c 'mkdir -p /srv/site && echo "tunnel works" >/srv/site/index.html'
   docker exec -d "$box" python3 -m http.server 8000 --bind 127.0.0.1 --directory /srv/site
   opened="" url=""
@@ -80,6 +104,7 @@ if [ "$(uname)" = Linux ]; then
   url=$(grep -o 'https://[a-z0-9.-]*\.tunnel\.localhost' <<<"$opened" | head -n1) || { box_state; fail "no tunnel: $opened"; }
   until_true 60 sh -c "curl -fsSL --cacert .dev/certificates/ca.pem $url/ | grep -q 'tunnel works'" || { box_state; fail "$url does not answer: $(curl -sSi --cacert .dev/certificates/ca.pem "$url/" 2>&1 | head -n 20)"; }
   echo "$url answers"
+  [ -z "$bad" ]
   ) || failed=1
 fi
 

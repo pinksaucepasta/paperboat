@@ -15,6 +15,7 @@ import (
 	"net/netip"
 	"net/url"
 	"path/filepath"
+	"strings"
 	"sync"
 	"time"
 
@@ -69,7 +70,7 @@ func (s *settings) proxy(ctx context.Context) error {
 	server := &http.Server{ReadHeaderTimeout: 10 * time.Second, ErrorLog: log.New(io.Discard, "", 0),
 		TLSConfig: &tls.Config{MinVersion: tls.VersionTLS12, GetCertificate: certificate},
 		Handler: http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-			if targets[r.Host] == "" {
+			if targets[r.Host] == "" || s.public() && developersOnly(r.URL.Path) {
 				http.NotFound(w, r)
 				return
 			}
@@ -78,6 +79,12 @@ func (s *settings) proxy(ctx context.Context) error {
 	context.AfterFunc(ctx, func() { _ = server.Close() })
 	go func() { defer safego.Report(); _ = server.ServeTLS(visitors{listener}, "", "") }()
 	return nil
+}
+
+// developersOnly are the paths of next dev that show or change what only a developer should: files, an editor or an inspector on
+// this computer, a restart. The page's own reloading (/_next/webpack-hmr) is not one.
+func developersOnly(path string) bool {
+	return strings.Contains(path, "/__nextjs") || strings.Contains(path, "/_next/mcp")
 }
 
 func proxyAddress() string { return fmt.Sprintf("127.0.0.1:%d", edgeports.LocalHTTPS) }
