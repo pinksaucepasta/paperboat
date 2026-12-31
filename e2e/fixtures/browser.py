@@ -58,7 +58,7 @@ CONSOLE_RELEASE = re.compile(r'sentry-release=([0-9a-f]{40})(?![0-9a-f])')
 CONSOLE_INPUTS = (
     'console', 'server/docs/openapi.json', 'cli/go.mod', 'cli/go.sum', 'shared/go.mod', 'shared/go.sum',
     'cli/cmd/browserterminal-wasm', 'cli/cmd/environmentvault-wasm', 'cli/internal/environmente2ee',
-    'cli/internal/dotenv', 'cli/internal/hostruntime/browserbroadcast', 'cli/internal/hostruntime/protocol', 'cli/internal/recording',
+    'cli/internal/browserterminal', 'cli/internal/dotenv', 'cli/internal/hostruntime/browserbroadcast', 'cli/internal/hostruntime/protocol', 'cli/internal/recording',
     'cli/internal/storedmanifest', 'cli/internal/transfername',
     'shared/addrlimit', 'shared/base64url', 'shared/capver', 'shared/carriertunnel', 'shared/clientcaps',
     'shared/clockleeway', 'shared/configsync',

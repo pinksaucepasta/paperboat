@@ -47,7 +47,7 @@ EXTRA = {"cli": ("server/docs", "helper/deploy"), "edge": ("cli",), "server": ("
 # The areas (or one path inside an area) whose *_test.go files a group reads: it runs their `go test` (or builds a test binary, or scans them).
 # A group not named here reads no test file; a module's tests are no input of a group that only builds or reads the module.
 TESTS = {"shared": ("shared",), "cli": ("cli",), "relay": ("relay",), "helper": ("helper",), "server": ("server",),
-         "edge": ("edge", "cli/cmd/browserterminal-wasm"),  # ci-job.sh edge_extras: the drain test binary is built in cli
+         "edge": ("edge", "cli/internal/browserterminal"),  # ci-job.sh edge_extras: the drain test binary is built in cli
          "e2e": ("server", "relay/selfhost"),  # TestE2ECore (server/ee/e2e) builds relay's selfhost test binary
          "e2e-multi": ("server",),  # tools/e2e/run.sh builds server/ee/e2e's test binary
          "policy": AREAS,  # check_domains.py scans every tracked file, test_ci_shards.py reads a server test
@@ -83,7 +83,7 @@ PACKAGE_KEYS = {
     # cli/tools/package-smoke.sh and .ps1 build pb for the release targets (build-release-asset.sh:77 mkwinres for the Windows resources)
     "package": ((Build("cli", ("./cmd/pb",), ALL_PB), Build("cli", ("./tools/mkwinres",), (("linux", "amd64"), ("windows", "amd64")))), (), None),
     # tools/ci-job.sh edge_extras (:228): the drain machine's test binary is built in cli
-    "edge": ((Build("cli", ("./cmd/browserterminal-wasm",), AMD64, test=True, cgo="1"),), (), ("cli",)),
+    "edge": ((Build("cli", ("./internal/browserterminal",), AMD64, test=True, cgo="1"),), (), ("cli",)),
     # console/scripts/build-terminal-wasm.sh:13 and build-environment-vault-wasm.sh:39
     # and console/scripts/check-shared-page.mjs, which screenshots the page tunnelmanager's test writes
     "console": ((Build("cli", ("./cmd/browserterminal-wasm", "./cmd/environmentvault-wasm"), WASM),

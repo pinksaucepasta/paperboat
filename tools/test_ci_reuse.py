@@ -33,7 +33,7 @@ class Keys(unittest.TestCase):
         files = {f"{a}/file.txt": "1" for a in ci_reuse.AREAS} | {"tools/x.sh": "1", "go.work": "1", "package.json": "1", "bun.lock": "1", "turbo.json": "1", "CHECKLIST.md": "1", "WHITEBOARD.md": "1",
                                                                    "server/docs/openapi.json": "1", "helper/deploy/install.sh": "1",
                                                                    "server/internal/httpapi/operator_handlers.go": "1"} | {f"{d}/a_test.go": "1" for d in (
-            "cli/cmd/pb", "cli/cmd/browserterminal-wasm", "shared", "relay", "relay/selfhost", "server", "edge")}
+            "cli/cmd/pb", "cli/internal/browserterminal", "shared", "relay", "relay/selfhost", "server", "edge")}
         files |= {f"{m}/go.mod": subprocess.run(["git", "show", f"HEAD:{m}/go.mod"], cwd=ROOT, capture_output=True, text=True, check=True).stdout for m in GO_MODULES}
         self.cwd = os.getcwd()
         os.chdir(self.dir.name)
@@ -64,7 +64,7 @@ class Keys(unittest.TestCase):
                 sh("git", "reset", "-q", "--hard", self.base, cwd=self.dir.name)
 
     def test_edge_builds_the_browser_terminal_drain_test_binary_in_cli(self):
-        self.assertEqual(self.changed("cli/cmd/browserterminal-wasm/a_test.go"), self.CLI_TESTERS | {"edge"})
+        self.assertEqual(self.changed("cli/internal/browserterminal/a_test.go"), self.CLI_TESTERS | {"edge"})
 
     def test_a_test_file_of_another_module_reruns_only_the_groups_that_run_that_module_tests(self):
         for path, readers in (("shared/a_test.go", {"shared", "platform-shared", "policy", "skip-audit"}),
@@ -182,7 +182,7 @@ def go_tree(repo):
     imports = lambda *packages: "package main\n\nimport (\n" + "".join(f'\t_ "{names[p.split("/")[0]]}/{p.split("/", 1)[1]}"\n' for p in packages) + ")\n\nfunc main() {}\n"
     files |= {"cli/cmd/pb/main.go": imports("cli/internal/core", "shared/lib", "shared/redact"), "cli/mobile/main.go": imports("shared/lib", "shared/redact"),
               "shared/redact/redact.go": 'package redact\n\nimport _ "embed"\n\n//go:embed errorwords.txt\nvar Words string\n', "shared/redact/errorwords.txt": "1",
-              "cli/cmd/browserterminal-wasm/main.go": imports("shared/lib"), "cli/cmd/pb/ssh_command.go": "package main\n",
+              "cli/cmd/browserterminal-wasm/main.go": imports("shared/lib"), "cli/internal/browserterminal/main.go": imports("shared/lib"), "cli/cmd/pb/ssh_command.go": "package main\n",
               "cli/internal/core/core.go": 'package core\n\nimport _ "embed"\n\n//go:embed embed.txt\nvar Text string\n', "cli/internal/core/embed.txt": "1",
               "cli/internal/unused/unused.go": "package unused\n", "shared/lib/lib.go": "package lib\n",
               "cli/cmd/pb/a_test.go": "package main\n", "cli/mobile/a_test.go": "package main\n"}

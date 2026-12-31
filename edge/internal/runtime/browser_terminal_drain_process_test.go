@@ -26,7 +26,7 @@ import (
 )
 
 // TestBrowserTerminalDrainAcrossUpdates runs a machine update's browser terminal drain across real
-// processes: this edge, wired as cmd/paperboat-edge wires it, and the machine (cli cmd/browserterminal-wasm
+// processes: this edge, wired as cmd/paperboat-edge wires it, and the machine (cli internal/browserterminal
 // TestBrowserTerminalDrainMachine: one PTY session, three worker generations, the console's terminal
 // client). The browser sees no close and no pause through two handovers, then exactly one 4301 reattach at
 // the drain cap with no output lost or repeated.
@@ -35,7 +35,7 @@ import (
 func TestBrowserTerminalDrainAcrossUpdates(t *testing.T) {
 	binary := os.Getenv("PAPERBOAT_DRAIN_MACHINE_TEST_BINARY")
 	if binary == "" {
-		t.Skip("needs the machine test binary: cd cli && go test -c -o drain-machine.test ./cmd/browserterminal-wasm")
+		t.Skip("needs the machine test binary: cd cli && go test -c -o drain-machine.test ./internal/browserterminal")
 	}
 	ctx, cancel := context.WithTimeout(context.Background(), 150*time.Second)
 	defer cancel()
