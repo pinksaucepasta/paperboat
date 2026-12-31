@@ -258,8 +258,9 @@ func TestSQLRepositoryManagedSSHAuthorityLifecycle(t *testing.T) {
 	if _, err := service.GetTarget(ctx, GetTargetRequest{ActorUserID: userA, UserMachineID: machineA, MachineGeneration: 2}); !errors.Is(err, ErrUnavailable) {
 		t.Fatalf("stale-generation target read=%v", err)
 	}
+	// 5: testSharedSSHAuthority moved the port from version 2 and back, then this enrolment. Each change raises it once.
 	reenrolledTarget, err := service.RegisterTarget(ctx, RegisterTargetRequest{OperationID: "operation_target_reenroll" + suffix, ActorUserID: userA, UserMachineID: machineA, MachineGeneration: 2, OSUser: "paperboat", TargetPort: 2200, Now: now.Add(4 * time.Second)})
-	if err != nil || reenrolledTarget.MachineGeneration != 2 || reenrolledTarget.OSUser != "paperboat" || reenrolledTarget.TargetPort != 2200 || reenrolledTarget.ReconciliationVersion != 3 {
+	if err != nil || reenrolledTarget.MachineGeneration != 2 || reenrolledTarget.OSUser != "paperboat" || reenrolledTarget.TargetPort != 2200 || reenrolledTarget.ReconciliationVersion != 5 {
 		t.Fatalf("reenrolled target=%+v error=%v", reenrolledTarget, err)
 	}
 	reenrolledRequest := pendingRequest
@@ -417,7 +418,7 @@ func testSharedSSHAuthority(t *testing.T, ctx context.Context, store *db.DB, ser
 		t.Fatal(err)
 	}
 	moved, err := service.UpdateTargetPort(ctx, move)
-	if err != nil || moved.TargetPort != 2200 || moved.OSUser != "deploy" {
+	if err != nil || moved.TargetPort != 2200 || moved.OSUser != "deploy" || moved.ReconciliationVersion != 3 {
 		t.Fatalf("machine_manage moves the SSH port: %+v %v", moved, err)
 	}
 	useSSH(true)
@@ -425,7 +426,7 @@ func testSharedSSHAuthority(t *testing.T, ctx context.Context, store *db.DB, ser
 	if err != nil || port.TargetPort != 2200 || port.ReconciliationVersion != moved.ReconciliationVersion || port.OSUser != "" {
 		t.Fatalf("machine_manage without SSH reads the port and nothing else: %+v %v", port, err)
 	}
-	if again, err := service.UpdateTargetPort(ctx, move); err != nil || again.TargetPort != 2200 || again.OSUser != "" {
+	if again, err := service.UpdateTargetPort(ctx, move); err != nil || again.TargetPort != 2200 || again.OSUser != "" || again.ReconciliationVersion != moved.ReconciliationVersion {
 		t.Fatalf("machine_manage without SSH changes the port and learns nothing else: %+v %v", again, err)
 	}
 	if _, err := service.GetActiveHost(ctx, GetHostKeySetRequest{ActorUserID: member, UserMachineID: machine, MachineGeneration: 1}); !errors.Is(err, ErrUnavailable) {

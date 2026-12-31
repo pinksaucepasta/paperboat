@@ -4,6 +4,7 @@ import (
 	"context"
 	"database/sql"
 	"errors"
+	"github.com/pinksaucepasta/paperboat/server/internal/endpoints"
 	"github.com/pinksaucepasta/paperboat/server/internal/machinealias"
 	"github.com/pinksaucepasta/paperboat/server/internal/planlimits"
 	"slices"
@@ -285,15 +286,19 @@ func transferToPersonalTx(ctx context.Context, tx *db.Tx, t Team, team, owner, o
 	if _, ok := member(t, owner); !ok {
 		return ErrMachineOwnerLeft
 	}
-	// Team-owned tunnels served by this machine would be left belonging to the team.
+	// Team-owned tunnels served by this machine would be left belonging to the team; those of its browser ports end below.
 	var served bool
-	if err := tx.QueryRow(ctx, `SELECT EXISTS(SELECT 1 FROM tunnels WHERE created_by_host_id=$1 AND owner_team_id=$2 AND deleted_at IS NULL)`, r.MachineID, team).Scan(&served); err != nil {
+	if err := tx.QueryRow(ctx, `SELECT EXISTS(SELECT 1 FROM tunnels t WHERE t.created_by_host_id=$1 AND t.owner_team_id=$2 AND t.deleted_at IS NULL
+ AND NOT EXISTS(SELECT 1 FROM tunnel_leases l WHERE l.tunnel_id=t.id AND l.owner_session_kind='lazy_runtime'))`, r.MachineID, team).Scan(&served); err != nil {
 		return err
 	}
 	if served {
 		return ErrMachineTeamResources
 	}
 	if err := planlimits.CheckTx(ctx, tx, planlimits.Scope{Account: owner}, planlimits.Machines); err != nil {
+		return err
+	}
+	if err := endBrowserPortTunnelsTx(ctx, tx, r.MachineID); err != nil {
 		return err
 	}
 	// The owner change comes first so the inventory topic still reaches the team's members.
@@ -322,6 +327,18 @@ func transferToPersonalTx(ctx context.Context, tx *db.Tx, t Team, team, owner, o
 	return unbindMachineTx(ctx, tx, team, r.MachineID)
 }
 
+// endBrowserPortTunnelsTx stops the tunnels machine's browser ports have open: the ports end when the machine changes hands
+// (migration 1342), and what they opened is the last owner's.
+func endBrowserPortTunnelsTx(ctx context.Context, tx *db.Tx, machine string) error {
+	var open []string
+	if err := tx.QueryRow(ctx, `SELECT coalesce(array_agg(l.tunnel_id ORDER BY l.tunnel_id),'{}') FROM tunnel_leases l JOIN tunnels t ON t.id=l.tunnel_id
+ WHERE t.created_by_host_id=$1 AND l.owner_session_kind='lazy_runtime' AND l.end_reason IS NULL`, machine).Scan(&open); err != nil {
+		return err
+	}
+	_, err := endpoints.EndLeasesTx(ctx, tx, open, "stopped", time.Now().UTC())
+	return err
+}
+
 // moveToTeamTx makes machine, owner's own, the team's, under alias when one is given.
 func moveToTeamTx(ctx context.Context, tx *db.Tx, team, owner, machine, alias string) error {
 	// The person's own tunnels do not become the team's; their browser ports end with the move (migration 1342).
@@ -341,6 +358,9 @@ func moveToTeamTx(ctx context.Context, tx *db.Tx, team, owner, machine, alias st
 	}
 	if served {
 		return ErrMachineOtherTeam
+	}
+	if err := endBrowserPortTunnelsTx(ctx, tx, machine); err != nil {
+		return err
 	}
 	if err := bindMachineTx(ctx, tx, team, machine, owner); err != nil {
 		return err

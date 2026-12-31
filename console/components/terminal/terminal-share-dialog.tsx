@@ -25,7 +25,7 @@ import {
   type CodeAccess,
 } from "@/lib/terminal/queries"
 import type { TerminalSession } from "@/lib/terminal/use-terminal-connection"
-import { limitOf, typists } from "@/lib/terminal/workspace-policy"
+import { limitOf, typists, undecidedText } from "@/lib/terminal/workspace-policy"
 import {
   AlertDialog,
   AlertDialogAction,
@@ -264,6 +264,7 @@ function Share({
               }}
             />
           )}
+          rowNote={(entry) => undecidedText(rules, entry, policyName)}
           whenEmpty={
             !signInOnly && (
               <JoiningInfo

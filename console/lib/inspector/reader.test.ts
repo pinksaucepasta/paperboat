@@ -9,14 +9,18 @@ const refused = (code: string) => () => Promise.reject(new InspectorError(400, c
 
 function reading() {
   let shown: string[] = []
-  const reader = new CaptureReader((records) => (shown = [...records.keys()]))
+  let said = ""
+  const reader = new CaptureReader(
+    (records) => (shown = [...records.keys()]),
+    (refusal) => (said = refusal),
+  )
   const poll = (list: (cursor: string) => Promise<Page>) =>
     reader.poll(
       list,
       () => false,
       () => {},
     )
-  return { reader, poll, shown: () => shown }
+  return { reader, poll, shown: () => shown, said: () => said }
 }
 
 test("a page asked for before Clear doesn’t bring its requests back", async () => {
@@ -56,4 +60,19 @@ test("a lost connection keeps the rows", async () => {
   await poll(refused("not_connected"))
   await poll(async () => page([]))
   expect(shown()).toEqual(["a"])
+})
+
+test("a refusal is said once it lasts, and goes when a read works", async () => {
+  const { poll, said } = reading()
+  const stale = refused("inspector_authority_stale")
+  await poll(stale)
+  expect(said()).toBe("")
+  await poll(async () => page([]))
+  await poll(stale)
+  await poll(stale)
+  expect(said()).toBe("")
+  await poll(stale)
+  expect(said()).toBe("inspector_authority_stale")
+  await poll(async () => page([]))
+  expect(said()).toBe("")
 })
