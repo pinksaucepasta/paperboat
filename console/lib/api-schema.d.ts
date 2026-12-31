@@ -10812,6 +10812,26 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/v1/admin/users/decline-waiting": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Decline everybody who waits for approval
+         * @description Deletes the accounts of the first who wait. Call it again until nobody waits.
+         */
+        post: operations["post_v1_admin_users_decline_waiting"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/v1/admin/users/{user_id}/reset-link": {
         parameters: {
             query?: never;
@@ -46427,6 +46447,41 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content?: never;
+            };
+            400: components["responses"]["Error"];
+            401: components["responses"]["Error"];
+            403: components["responses"]["Error"];
+            404: components["responses"]["Error"];
+            409: components["responses"]["Error"];
+            429: components["responses"]["Error"];
+            503: components["responses"]["Error"];
+        };
+    };
+    post_v1_admin_users_decline_waiting: {
+        parameters: {
+            query?: never;
+            header: {
+                "Operator-Target": string;
+                "Operator-Reason": string;
+            };
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Result in a data envelope. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": {
+                        data: {
+                            /** @description How many still wait. */
+                            waiting: number;
+                        };
+                    };
+                };
             };
             400: components["responses"]["Error"];
             401: components["responses"]["Error"];

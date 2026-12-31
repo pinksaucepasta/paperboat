@@ -253,6 +253,7 @@ export const pages = [
     ["selfhost-users-waiting-menu", "/users?state=waiting", menu(0)],
     ["selfhost-users-approve", "/users?state=waiting", choose(0, "Approve")],
     ["selfhost-users-decline", "/users?state=waiting", choose(0, "Decline")],
+    ["selfhost-users-decline-waiting", "/users?state=waiting", press("Decline all")],
     ["selfhost-invite", "/users", press("Invite person")],
     [
       "selfhost-invite-link",

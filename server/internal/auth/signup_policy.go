@@ -4,15 +4,18 @@ import (
 	"context"
 	"errors"
 	"strings"
+	"time"
 
 	"github.com/jackc/pgx/v5"
 
 	"github.com/pinksaucepasta/paperboat/server/internal/audit"
 	"github.com/pinksaucepasta/paperboat/server/internal/db"
+	"github.com/pinksaucepasta/paperboat/server/internal/db/dbsqlc"
 	"github.com/pinksaucepasta/paperboat/server/internal/emailpolicy"
 	"github.com/pinksaucepasta/paperboat/server/internal/ipblocks"
 	"github.com/pinksaucepasta/paperboat/server/internal/signinrules"
 	"github.com/pinksaucepasta/paperboat/server/internal/teams"
+	"github.com/pinksaucepasta/paperboat/shared/addrlimit"
 )
 
 // EmailAlreadyRegisteredError refuses a new provider identity whose canonical
@@ -107,7 +110,7 @@ var (
 	// ErrRegistrationsOff and ErrNotOnList: the sign-in rules let nobody, or not this person, make an account.
 	ErrRegistrationsOff = errors.New("this server takes only invited people")
 	ErrNotOnList        = errors.New("this address is not on the list of who may make an account")
-	// ErrRegistrationsFull: maxWaiting people wait for an admin already.
+	// ErrRegistrationsFull: maxWaiting people wait for an admin already, or this network made maxWaitingFrom of them today.
 	ErrRegistrationsFull = errors.New("too many people wait for approval")
 	// ErrWaiting: the account is theirs, and an admin has to let them in first.
 	ErrWaiting = errors.New("the account waits for approval")
@@ -118,6 +121,9 @@ var (
 const (
 	StatusWaiting = "waiting"
 	maxWaiting    = 1000
+	// maxWaitingFrom is how many of them one network makes in a day (UTC), so that a stranger cannot take every place; an office
+	// that signs up together stays far below it.
+	maxWaitingFrom = 200
 )
 
 // NewAccount is a person who gets an account on a server with its own accounts.
@@ -212,6 +218,19 @@ func CreateAccountTx(ctx context.Context, tx *db.Tx, in NewAccount) (userID stri
 	}
 	if taken {
 		return "", nil, ErrAccountExists
+	}
+	if status == StatusWaiting {
+		// Only accounts that are made count: a refusal rolls its own count back. The row is named by the end of its day, because
+		// every other counter in this table deletes rows older than a minute.
+		now := time.Now().UTC()
+		made, err := tx.Queries().TakeAuthRateLimit(ctx, dbsqlc.TakeAuthRateLimitParams{BucketKey: "sign-up-waiting:from:" + addrlimit.Key(address),
+			RateWindow: now.Truncate(24 * time.Hour).Add(24 * time.Hour), Cutoff: now.Add(-time.Minute)})
+		if err != nil {
+			return "", nil, err
+		}
+		if made > maxWaitingFrom {
+			return "", nil, ErrRegistrationsFull
+		}
 	}
 	// The account is its own sign-in subject: no provider stands behind it.
 	if _, err = tx.Exec(ctx, `INSERT INTO users(id,workos_subject,primary_email,canonical_email,email_verified,display_name,status) VALUES($1,$1,$2,$3,$4,$5,$6)`,

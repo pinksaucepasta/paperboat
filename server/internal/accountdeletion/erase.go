@@ -35,6 +35,9 @@ var ErrLastAdmin = errors.New("the last admin of the server cannot delete their 
 // teamsMachines are the machines the account added to a team: they, their identity and their ENV key go on for the team.
 const teamsMachines = `SELECT id FROM live_user_machines WHERE user_id=$1 AND owner_team_id IS NOT NULL`
 
+// waits: the account waits for approval. Whoever made it need not own the address, so invitations for the address stay.
+const waits = `(SELECT status FROM users WHERE id=$1)='waiting'`
+
 // eraseSteps are the personal rows the deletion removes, revokes or stops. Each is scoped to the
 // account in $1. Order matters: a row is removed after the rows that reference it.
 var eraseSteps = []struct{ name, query string }{
@@ -93,7 +96,7 @@ var eraseSteps = []struct{ name, query string }{
 	{"config environments", `UPDATE control_environments SET owner_user_id=NULL, desired_state='revoked', revoked_at=coalesce(revoked_at,now()), updated_at=now() WHERE owner_user_id=$1 AND NOT EXISTS (SELECT 1 FROM live_user_machines m WHERE m.environment_id=control_environments.id AND m.owner_team_id IS NOT NULL)`},
 	{"config compare admissions", `DELETE FROM config_compare_admissions WHERE account_id=$1`},
 
-	{"mail not sent", `DELETE FROM transactional_mail_outbox WHERE state<>'sent' AND payload->'to' ? (SELECT primary_email FROM users WHERE id=$1)`},
+	{"mail not sent", `DELETE FROM transactional_mail_outbox WHERE state<>'sent' AND payload->'to' ? (SELECT primary_email FROM users WHERE id=$1) AND NOT (invitation_id IS NOT NULL AND ` + waits + `)`},
 	{"team inbox receipts", `DELETE FROM team_inbox_receipt_outbox WHERE recipient_account=$1`},
 	{"team inbox requests", `DELETE FROM team_inbox_requests WHERE sender_account=$1 OR recipient_account=$1`},
 	{"team inbox policies", `DELETE FROM team_inbox_policies WHERE account_id=$1`},
@@ -130,7 +133,7 @@ var eraseSteps = []struct{ name, query string }{
 	{"company accounts", `DELETE FROM team_company_identities WHERE account_id=$1`},
 	{"company log", `UPDATE team_company_log SET subject='' WHERE lower(subject)=(SELECT lower(primary_email) FROM users WHERE id=$1)`},
 	{"provider trips", `DELETE FROM sign_in_provider_trips WHERE user_id=$1`},
-	{"sign-in links", `DELETE FROM sign_in_links WHERE user_id=$1 OR paperboat.canonical_email_address(email)=(SELECT paperboat.canonical_email_address(primary_email) FROM users WHERE id=$1)`},
+	{"sign-in links", `DELETE FROM sign_in_links WHERE user_id=$1 OR paperboat.canonical_email_address(email)=(SELECT paperboat.canonical_email_address(primary_email) FROM users WHERE id=$1) AND NOT (kind='invitation' AND ` + waits + `)`},
 	{"second factor", `DELETE FROM user_totp WHERE user_id=$1`},
 	{"recovery codes", `DELETE FROM user_recovery_codes WHERE user_id=$1`},
 	{"passkeys", `DELETE FROM sign_in_passkeys WHERE user_id=$1 OR operator_id=(SELECT id FROM operator_accounts WHERE user_id=$1)`},

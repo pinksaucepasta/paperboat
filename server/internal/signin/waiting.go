@@ -3,6 +3,7 @@ package signin
 import (
 	"context"
 	"errors"
+	"time"
 
 	"github.com/jackc/pgx/v5"
 
@@ -18,6 +19,7 @@ import (
 const (
 	waitingDays  = 30 // then they are declined by themselves
 	waitingBatch = 50
+	declineFor   = 5 * time.Second // of one request; each account is deleted on its own
 )
 
 // invitedTx says whether an open invitation, into a team or to the server, is for this address.
@@ -104,6 +106,21 @@ func (s *Service) Decline(ctx context.Context, admin, userID string) error {
 	return s.decline(ctx, userID, func(ctx context.Context, tx *db.Tx) error {
 		return adminEventTx(ctx, tx, admin, "user.declined", "account", userID)
 	})
+}
+
+// DeclineWaiting declines the first of everybody who waits and says how many still do: the panel asks again until nobody does.
+func (s *Service) DeclineWaiting(ctx context.Context, admin string) (left int, err error) {
+	ids, err := waitingIDs(ctx, s.Store.Pool(), 0)
+	if err != nil {
+		return 0, err
+	}
+	for start := time.Now(); len(ids) > 0 && time.Since(start) < declineFor; ids = ids[1:] {
+		if err = s.Decline(ctx, admin, ids[0]); err != nil && !errors.Is(err, ErrNotWaiting) {
+			return 0, err
+		}
+	}
+	err = s.Store.Pool().QueryRow(ctx, `SELECT count(*) FROM paperboat.users WHERE status='waiting'`).Scan(&left)
+	return left, err
 }
 
 func (s *Service) decline(ctx context.Context, userID string, record func(context.Context, *db.Tx) error) error {

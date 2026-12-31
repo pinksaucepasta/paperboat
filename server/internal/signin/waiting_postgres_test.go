@@ -3,11 +3,13 @@ package signin
 import (
 	"context"
 	"errors"
+	"strings"
 	"testing"
 	"time"
 
 	"github.com/google/uuid"
 
+	"github.com/pinksaucepasta/paperboat/server/internal/audit"
 	"github.com/pinksaucepasta/paperboat/server/internal/auth"
 	"github.com/pinksaucepasta/paperboat/server/internal/config"
 	"github.com/pinksaucepasta/paperboat/server/internal/credentials"
@@ -18,6 +20,7 @@ import (
 	"github.com/pinksaucepasta/paperboat/server/internal/signinrules"
 	"github.com/pinksaucepasta/paperboat/server/internal/teams"
 	"github.com/pinksaucepasta/paperboat/server/internal/transactionalmail/mailtest"
+	"github.com/pinksaucepasta/paperboat/shared/addrlimit"
 )
 
 func everyoneWaits(r *signinrules.Rules) { r.Registrations = signinrules.RegistrationsEveryone }
@@ -296,4 +299,64 @@ func TestWaitingIsBounded(t *testing.T) {
 		t.Fatalf("full: %v", err)
 	}
 	s.account(t, ctx) // an invitation still works
+}
+
+// A team invites somebody who waits: they have an account, perhaps without a password, so they sign in, and are let in. Whoever made
+// the account need not own the address, so declining it leaves the invitations for the address.
+func TestInvitationsAndPeopleWhoWait(t *testing.T) {
+	s, ctx := testService(t)
+	s.set(t, everyoneWaits)
+	admin, operator := s.admin(t, ctx)
+	team := "waiting-" + uuid.NewString()[:8]
+	if _, err := s.Teams.Create(ctx, admin, teams.CreateRequest{OperationID: uuid.NewString(), TeamID: team, Name: "Team"}); err != nil {
+		t.Fatal(err)
+	}
+	id, email := s.waiting(t, ctx)
+	out, err := s.Invite(ctx, operator, email, team, "member")
+	if err != nil {
+		t.Fatal(err)
+	}
+	link := token(t, out.URL) // the address is not confirmed
+	if err = s.Decline(ctx, "operator_test", id); err != nil {
+		t.Fatal(err)
+	}
+	if used, err := s.UseLink(ctx, LinkUse{Token: link, Name: "Owner", Password: testPassword}); err != nil || used.State != StateSignedIn || used.JoinedTeam == nil {
+		t.Fatalf("the invitation after the decline: %+v %v", used, err)
+	}
+
+	id, email = s.waiting(t, ctx)
+	if _, err = s.Store.Pool().Exec(ctx, `UPDATE paperboat.users SET email_verified=true WHERE id=$1`, id); err != nil {
+		t.Fatal(err)
+	}
+	if out, err = s.Invite(ctx, operator, email, team, "member"); err != nil || strings.Contains(out.URL, "token=") {
+		t.Fatalf("a confirmed address signs in instead: %+v %v", out, err)
+	}
+	if in, err := s.PasswordSignIn(ctx, email, testPassword); err != nil || in.State != StateSignedIn {
+		t.Fatalf("invited: %+v %v", in, err)
+	}
+}
+
+func TestOneNetworkCannotTakeEveryPlace(t *testing.T) {
+	s, ctx := testService(t)
+	s.set(t, everyoneWaits)
+	from := func(ip string) context.Context { return audit.WithClient(ctx, audit.Client{IP: ip}) }
+	stranger := from("2001:db8:" + uuid.NewString()[:4] + ":1::1")
+	s.waiting(t, stranger)
+	if _, err := s.Store.Pool().Exec(ctx, `UPDATE paperboat.auth_rate_limits SET request_count=200 WHERE bucket_key='sign-up-waiting:from:'||$1`, addrlimit.Key(audit.ClientFrom(stranger).IP)); err != nil {
+		t.Fatal(err)
+	}
+	if _, _, err := s.SignUp(stranger, address("many"), "Many", testPassword); !errors.Is(err, auth.ErrRegistrationsFull) {
+		t.Fatalf("one network: %v", err)
+	}
+	s.waiting(t, from("192.0.2.7"))
+
+	for left := 1; left > 0; {
+		var err error
+		if left, err = s.DeclineWaiting(ctx, "operator_test"); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if n := s.count(t, `SELECT count(*) FROM paperboat.users WHERE status='waiting'`); n != 0 {
+		t.Fatalf("%d still wait", n)
+	}
 }

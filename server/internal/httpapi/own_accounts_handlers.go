@@ -646,6 +646,13 @@ func registerOwnAccountAdmin(mux *http.ServeMux, opts Options) {
 		}
 		return done(w)
 	})
+	admin("POST /v1/admin/users/decline-waiting", func(w http.ResponseWriter, r *http.Request, p principal) error {
+		left, err := s.DeclineWaiting(r.Context(), p.User.ID)
+		if err != nil {
+			return err
+		}
+		return data(w, map[string]int{"waiting": left})
+	})
 	admin("POST /v1/admin/teams", func(w http.ResponseWriter, r *http.Request, p principal) error {
 		var in struct {
 			Name  string `json:"name"`

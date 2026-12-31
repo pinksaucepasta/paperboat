@@ -127,6 +127,26 @@ export const waitingActions = (id: string, name: string): RowAction[] => [
   },
 ]
 
+export function DeclineWaiting(control: DialogControl) {
+  return (
+    <ActionDialog
+      {...control}
+      title="Decline everybody who waits?"
+      description="Their accounts are deleted. The emails can be used for new ones."
+      target="users"
+      destructive
+      submitLabel="Decline all"
+      pendingLabel="Declining…"
+      run={async (h) => {
+        // The server declines some of them each time and says how many are left.
+        let left: number
+        do left = (await operatorAction<{ waiting: number }>("POST", "/v1/admin/users/decline-waiting", h)).waiting
+        while (left > 0)
+      }}
+    />
+  )
+}
+
 export function NewTeam(control: DialogControl) {
   const [name, setName] = useState("")
   const [email, setEmail] = useState("")

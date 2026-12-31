@@ -106,6 +106,7 @@ var operatorPolicies = map[string]operatorPolicy{
 	"POST /v1/admin/users/{user_id}/confirm-email":                    {"admin", "user_id", "", "user.address_confirmed", false},
 	"POST /v1/admin/users/{user_id}/approve":                          {"admin", "user_id", "", "user.approved", false},
 	"POST /v1/admin/users/{user_id}/decline":                          {"admin", "user_id", "", "user.declined", false},
+	"POST /v1/admin/users/decline-waiting":                            {"admin", "", "users", "user.declined", false},
 	"POST /v1/admin/teams":                                            {"admin", "", "teams", "team.created_for", false},
 	"GET /v1/admin/regions":                                           {"operations", "", "regions", "", false},
 	"GET /v1/admin/nodes":                                             {"operations", "", "nodes", "", false},
@@ -365,7 +366,7 @@ func operatorTargetKind(pattern string) string {
 var operatorTargetKinds = map[string]string{
 	"accounts": "account", "managed-ssh/accounts": "account", "teams": "team", "machines": "machine", "tunnels": "tunnel", "support": "support_reference",
 	"billing/workspaces": "billing_workspace", "billing/workspace-operations": "billing_workspace_operation", "publications": "hostname", "operators": "operator_account",
-	"settings/sign-in": "sign_in", "settings/sign-in/providers": "sign_in_provider", "settings/github/app": "github_app", "settings/mail": "mail_server", "settings/logs": "log_days", "settings/links": "links", "settings/backups": "backup_plan", "settings/storage": "file_storage", "settings/analytics": "analytics", "users": "account", "users/invitations": "sign_in",
+	"settings/sign-in": "sign_in", "settings/sign-in/providers": "sign_in_provider", "settings/github/app": "github_app", "settings/mail": "mail_server", "settings/logs": "log_days", "settings/links": "links", "settings/backups": "backup_plan", "settings/storage": "file_storage", "settings/analytics": "analytics", "users": "account", "users/invitations": "sign_in", "users/decline-waiting": "sign_in",
 	"regions": "region", "nodes": "node", "private-domains": "workspace_domain", "server-nodes": "node", "abuse-reports": "abuse_report", "ip-blocks": "ip_block", "announcements": "announcement",
 	"notices": "customer_notice", "breakglass/runs": "emergency_run", "breakglass/keys": "emergency_run", "breakglass/keys/drop-old": "emergency_run", "mint/signing-keys": "signing_key",
 	"selfhost/servers": "selfhost_installation", "selfhost/joins": "region", "server-nodes/enrollments": "node",
