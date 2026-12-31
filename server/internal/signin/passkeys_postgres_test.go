@@ -3,9 +3,11 @@ package signin
 import (
 	"context"
 	"errors"
+	"strings"
 	"testing"
 	"time"
 
+	"github.com/pinksaucepasta/paperboat/server/internal/audit"
 	"github.com/pinksaucepasta/paperboat/server/internal/credentials"
 	"github.com/pinksaucepasta/paperboat/server/internal/db"
 	"github.com/pinksaucepasta/paperboat/server/internal/operatorauth"
@@ -392,13 +394,20 @@ func TestAPasskeySignsInWhereASecondFactorIsRequired(t *testing.T) {
 // Passkeys stay after a new password, so the notice about it names them and where to remove one.
 func TestTheNoticeOfANewPasswordNamesThePasskeysThatStay(t *testing.T) {
 	s, ctx := testService(t)
-	with, _ := s.admin(t, ctx)
+	const ip = "2001:db8:1111:2222:3333:4444:5555:6666" // the longest address: the bell takes 280 characters
+	ctx = audit.WithClient(ctx, audit.Client{IP: ip})
+	both, _ := s.admin(t, ctx)
+	panel, _ := s.admin(t, ctx)
+	console, _ := s.account(t, ctx)
 	without, _ := s.account(t, ctx)
-	s.withPasskey(t, ctx, with)
-	if _, err := s.Store.Pool().Exec(ctx, `INSERT INTO paperboat.sign_in_passkeys(credential_id,operator_id,name,credential) SELECT 'panel-'||id,id,'Panel','{}' FROM paperboat.operator_accounts WHERE user_id=$1`, with); err != nil {
+	s.withPasskey(t, ctx, both)
+	s.withPasskey(t, ctx, console)
+	if _, err := s.Store.Pool().Exec(ctx, `INSERT INTO paperboat.sign_in_passkeys(credential_id,operator_id,name,credential) SELECT 'panel-'||id,id,'Panel','{}' FROM paperboat.operator_accounts WHERE user_id IN ($1,$2)`, both, panel); err != nil {
 		t.Fatal(err)
 	}
-	for _, id := range []string{with, without} {
+	for id, where := range map[string]string{
+		both: "under Account and in the admin panel.", panel: "in the admin panel, under My sign-in.", console: "under Account.", without: "",
+	} {
 		if err := s.ChangePassword(ctx, id, "", testPassword, "", testPassword+" 2"); err != nil {
 			t.Fatal(err)
 		}
@@ -413,14 +422,12 @@ func TestTheNoticeOfANewPasswordNamesThePasskeysThatStay(t *testing.T) {
 			t.Fatal(err)
 		}
 		for _, title := range []string{"Your password was changed", "A new password was set through a link", "Your password or second factor was changed"} {
-			for _, says := range []string{"%passkeys still sign you in%under Account.%", "%passkeys for the admin panel still work%My sign-in.%"} {
-				want := 0
-				if id == with {
-					want = 1
-				}
-				if n := s.count(t, `SELECT count(*) FROM paperboat.announcements WHERE audience_value=$1 AND title=$2 AND body LIKE $3`, id, title, says); n != want {
-					t.Errorf("%q says %q %d times, want %d", title, says, n, want)
-				}
+			var body string
+			if err := s.Store.Pool().QueryRow(ctx, `SELECT body FROM paperboat.announcements WHERE audience_value=$1 AND title=$2`, id, title).Scan(&body); err != nil {
+				t.Fatalf("%q: %v", title, err)
+			}
+			if strings.Contains(body, "Your passkeys still work.") != (where != "") || !strings.Contains(body, where) || !strings.HasSuffix(body, "From "+ip+".") {
+				t.Errorf("%q says %q, want %q", title, body, where)
 			}
 		}
 	}

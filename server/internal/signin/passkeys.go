@@ -80,16 +80,24 @@ func (s *Service) afterPasskeysTx(ctx context.Context, tx *db.Tx, userID string,
 }
 
 // keptPasskeysTx is what the notice of a new password says about the passkeys, which stay.
-func keptPasskeysTx(ctx context.Context, tx *db.Tx, userID string) (says []string, err error) {
+func keptPasskeysTx(ctx context.Context, tx *db.Tx, userID string) ([]string, error) {
 	var console, panel bool
-	err = tx.QueryRow(ctx, `SELECT EXISTS(SELECT 1 FROM sign_in_passkeys WHERE user_id=$1),EXISTS(SELECT 1 FROM sign_in_passkeys p JOIN operator_accounts o ON o.id=p.operator_id WHERE o.user_id=$1)`, userID).Scan(&console, &panel)
-	if console {
-		says = append(says, "Your passkeys still sign you in. Remove any that is not yours under Account.")
+	err := tx.QueryRow(ctx, `SELECT EXISTS(SELECT 1 FROM sign_in_passkeys WHERE user_id=$1),EXISTS(SELECT 1 FROM sign_in_passkeys p JOIN operator_accounts o ON o.id=p.operator_id WHERE o.user_id=$1)`, userID).Scan(&console, &panel)
+	if err != nil {
+		return nil, err
 	}
-	if panel {
-		says = append(says, "Your passkeys for the admin panel still work. Remove any that is not yours in its settings, under My sign-in.")
+	where := ""
+	switch {
+	case console && panel:
+		where = "under Account and in the admin panel"
+	case console:
+		where = "under Account"
+	case panel:
+		where = "in the admin panel, under My sign-in"
+	default:
+		return nil, nil
 	}
-	return says, err
+	return []string{"Your passkeys still work. Remove any not yours " + where + "."}, nil
 }
 
 func emailTx(ctx context.Context, tx *db.Tx, userID string) (email string, err error) {
