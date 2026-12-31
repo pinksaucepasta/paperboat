@@ -310,8 +310,10 @@ func (s *Service) Inventory(ctx context.Context, account, q, state, owner string
 }
 
 // senderName is who sends: their name, with the email address beside it when another member of the team has the same name,
-// and the address alone without a name.
-const senderName = `coalesce((SELECT CASE WHEN u.display_name='' THEN u.primary_email
+// and the address alone without a name. It is empty unless sender and recipient are one person or both in the team now.
+const senderName = `coalesce((SELECT CASE WHEN r.sender_account<>r.recipient_account AND (SELECT count(*) FROM paperboat.team_members tm
+  WHERE tm.team_id=r.team_id AND tm.active AND tm.account_id IN (r.sender_account,r.recipient_account))<2 THEN ''
+ WHEN u.display_name='' THEN u.primary_email
  WHEN EXISTS(SELECT 1 FROM paperboat.team_members tm JOIN paperboat.users other ON other.id=tm.account_id
   WHERE tm.team_id=r.team_id AND tm.active AND other.id<>u.id AND lower(other.display_name)=lower(u.display_name))
  THEN u.display_name||' ('||u.primary_email||')' ELSE u.display_name END FROM paperboat.users u WHERE u.id=r.sender_account),'')`

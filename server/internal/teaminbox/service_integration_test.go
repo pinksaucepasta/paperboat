@@ -430,6 +430,20 @@ func checkTransferProgress(t *testing.T, ctx context.Context, service *Service, 
 			t.Errorf("sender %q, recipient %q: the request is from %q (%v), want %q", named.sender, named.recipient, got.SenderName, err, named.want)
 		}
 	}
+	// Nobody reads the name or address of a person they share no team with any more.
+	for _, left := range []string{sender, recipient} {
+		tx, err := service.db.SQL().BeginTx(ctx, nil)
+		if err != nil {
+			t.Fatal(err)
+		}
+		name := "not read"
+		if _, err = tx.ExecContext(ctx, `UPDATE paperboat.team_members SET active=false WHERE account_id=$1 AND team_id=(SELECT team_id FROM paperboat.team_inbox_requests WHERE request_id=$2)`, left, requestID); err == nil {
+			err = tx.QueryRowContext(ctx, `SELECT `+senderName+` FROM paperboat.team_inbox_requests r WHERE r.request_id=$1`, requestID).Scan(&name)
+		}
+		if err = errors.Join(err, tx.Rollback()); err != nil || name != "" {
+			t.Errorf("after %s left the team the request is from %q (%v)", left, name, err)
+		}
+	}
 	for _, listed := range page.Requests {
 		if listed.RequestID == requestID && (listed.TransferMode != "unlimited" || listed.TransferState != "done" || listed.CommittedBytes != 5 || listed.TotalBytes != 5) {
 			t.Fatalf("listed progress: %+v", listed)

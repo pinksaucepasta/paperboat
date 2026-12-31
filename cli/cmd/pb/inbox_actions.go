@@ -98,7 +98,7 @@ func inboxRequestsCommand(c *command.Context) error {
 	w := tabwriter.NewWriter(c.Writer, 0, 4, 2, ' ', 0)
 	fmt.Fprintln(w, "REQUEST\tSENDER\tFILES\tSTATUS\tEXPIRES")
 	for _, request := range requests {
-		fmt.Fprintf(w, "%s\t%s\t%d\t%s\t%s\n", request.RequestID, request.SenderName, request.FileCount, request.Status, relativeTimestamp(request.ExpiresAt))
+		fmt.Fprintf(w, "%s\t%s\t%d\t%s\t%s\n", request.RequestID, request.From(), request.FileCount, request.Status, relativeTimestamp(request.ExpiresAt))
 	}
 	return w.Flush()
 }

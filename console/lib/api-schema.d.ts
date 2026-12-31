@@ -18173,7 +18173,7 @@ export interface components {
             request_id: string;
             team_id: string;
             sender_account: string;
-            /** @description Who sends: their name, with the email address beside it when another member of the team has the same name, or the address alone. Empty for an account that is gone. */
+            /** @description Who sends: their name, with the email address beside it when another member of the team has the same name, or the address alone. Empty unless sender and recipient are one person or both in the team now. */
             sender_name: string;
             recipient_account: string;
             source_machine_id: string;

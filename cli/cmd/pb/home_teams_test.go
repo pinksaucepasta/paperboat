@@ -217,6 +217,11 @@ func TestInboxNamesSenderAndFiles(t *testing.T) {
 	if !strings.HasPrefix(row.Title, "report.pdf and 1 more, ") || !strings.HasPrefix(row.Description, "from Ana · expires ") {
 		t.Errorf("row = %+v", row)
 	}
+	unnamed := request
+	unnamed.SenderName = ""
+	if row := teamInboxItems([]api.TeamInboxRequest{unnamed})[0]; !strings.HasPrefix(row.Description, "from a teammate · ") {
+		t.Errorf("a request without a name reads %q", row.Description)
+	}
 	other := request
 	other.FileCount, other.TotalBytes = 1, 1<<20
 	other.Name(request.Files)

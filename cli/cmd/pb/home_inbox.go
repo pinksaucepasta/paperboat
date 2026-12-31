@@ -56,7 +56,7 @@ func loadTeamInbox(ctx context.Context, client *api.Client, account *string) ([]
 func teamInboxItems(pending []api.TeamInboxRequest) []selector.Item {
 	items := make([]selector.Item, len(pending))
 	for i, request := range pending {
-		items[i] = selector.Item{ID: request.RequestID, Title: inboxFilesSummary(request), Description: "from " + request.SenderName + " · expires " + relativeTimestamp(request.ExpiresAt)}
+		items[i] = selector.Item{ID: request.RequestID, Title: inboxFilesSummary(request), Description: "from " + request.From() + " · expires " + relativeTimestamp(request.ExpiresAt)}
 	}
 	return items
 }
@@ -86,7 +86,7 @@ func answerInboxRequest(command *cobra.Command, client *api.Client, request api.
 	}
 	destination := firstNonEmpty(request.DestinationMachineName, "this computer")
 	for {
-		action, err := chooseHomeActionIn(command, "Files from "+request.SenderName, inboxFilesSummary(request), []selector.Item{
+		action, err := chooseHomeActionIn(command, "Files from "+request.From(), inboxFilesSummary(request), []selector.Item{
 			{ID: "approve", Title: "Accept", Description: "Save them in the Inbox of " + destination},
 			{ID: "decline", Title: "Decline", Description: "Nothing is received"},
 			{ID: "details", Title: "Details", Description: "Every name, size and SHA-256"},
@@ -95,7 +95,7 @@ func answerInboxRequest(command *cobra.Command, client *api.Client, request api.
 			return err
 		}
 		if action.ID == "details" {
-			if err := showHomeText(command, "Files from "+request.SenderName, strings.Join(lines, "\n")); err != nil {
+			if err := showHomeText(command, "Files from "+request.From(), strings.Join(lines, "\n")); err != nil {
 				return err
 			}
 			continue
