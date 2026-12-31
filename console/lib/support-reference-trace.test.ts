@@ -118,12 +118,13 @@ test("a sign-in start the server failed shows the server's reference", async () 
 
 test("a proxy's 502 while the server is down is an outage, reported once", async () => {
   const proxy = () => new Response("Bad Gateway", { status: 502 })
+  const events: Record<string, string>[] = []
+  useOutageSink((_error, tags) => events.push(tags))
   for (const [site, visit] of [
     ["auth-sign-in", () => signIn(new Request("http://console.example.test/auth/sign-in"))],
     ["auth-callback", () => callback(new Request(callbackUrl))],
   ] as const) {
-    const events: Record<string, string>[] = []
-    useOutageSink((_error, tags) => events.push(tags))
+    events.length = 0
     answer(proxy, proxy)
     expect(location(await visit()).pathname).toBe("/auth/failed")
     await visit()
