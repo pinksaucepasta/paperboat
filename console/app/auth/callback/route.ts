@@ -47,9 +47,8 @@ export async function GET(request: Request): Promise<Response> {
   // The code was not used, but it is too old once maintenance is over: that page starts a new sign-in.
   if (await maintenanceFrom(callback)) return maintenancePage(returnTo)
   const refusal = callback.ok ? undefined : await refusalOf(callback)
-  // An answered fault is reported under the server's own reference, the one the failed page shows.
-  if (callback.status >= 500) reportOutage("auth-callback", null, refusal?.reference)
-  else outageOver("auth-callback")
+  // It answered. A fault it answered with is the server's to report, under the reference the failed page shows.
+  outageOver("auth-callback")
 
   // The rate limit runs before the code is exchanged, so the same code can be tried again (G-02).
   if (callback.status === 429) {
