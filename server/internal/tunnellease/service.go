@@ -242,7 +242,14 @@ func (s *Service) Create(ctx context.Context, request tunnelapi.RequestContext, 
 		binding.PolicyGeneration = input.Lazy.PolicyGeneration
 		binding.InstallationGeneration = input.Lazy.InstallationGeneration
 	}
-	shared, err := s.verifyOwner(ctx, request.Actor.Authority(), binding, normalizedAccessMode(input.AccessMode))
+	signedByOwner := request.Actor.HostID != "" && request.Actor.HostID == binding.MachineID && input.OwnerSessionKind != "lazy_runtime"
+	verifyOwner := s.verifyOwner
+	if signedByOwner {
+		verifyOwner = func(ctx context.Context, actor string, b tunnelstore.LazyLeaseAuthority, mode string) (bool, error) {
+			return s.repository.VerifyTunnelLeaseRenewOwnerV1(ctx, actor, b.MachineID, mode)
+		}
+	}
+	shared, err := verifyOwner(ctx, request.Actor.Authority(), binding, normalizedAccessMode(input.AccessMode))
 	if err != nil {
 		return CreateResult{}, err
 	}
@@ -298,7 +305,7 @@ func (s *Service) Create(ctx context.Context, request tunnelapi.RequestContext, 
 			Endpoint: endpoint, LeaseDeadline: leaseDeadline, UserDeadline: userDeadline,
 			RequestHash: requestHash[:], IdempotencyKey: input.IdempotencyKey, CorrelationID: request.CorrelationID,
 			RequestID: request.RequestID, SourceMachineID: request.Actor.MachineID, Now: now,
-			Domains: input.Domains, OnTeamHost: request.Actor.HostTeamID != "",
+			Domains: input.Domains, OnTeamHost: request.Actor.HostTeamID != "", SignedByOwner: signedByOwner,
 		})
 		if err == nil {
 			view, viewErr := s.view(ctx, result.Lease.ID)

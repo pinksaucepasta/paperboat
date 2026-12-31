@@ -33,6 +33,8 @@ func TestTunnelErrorPureTypedDomainOutcomes(t *testing.T) {
 		{name: "host actor required", err: tunnelapi.ErrHostActorRequired, status: http.StatusForbidden, code: "forbidden", outcome: "unchanged", repairAction: "authenticate_with_required_host"},
 		{name: "forbidden", err: tunnelapi.ErrForbidden, status: http.StatusForbidden, code: "forbidden", outcome: "unchanged", repairAction: "authenticate_with_required_host"},
 		{name: "host not found", err: tunnelv1.ErrHostNotFound, status: http.StatusForbidden, code: "forbidden", outcome: "unchanged", repairAction: "authenticate_with_required_host"},
+		{name: "machine offline", err: tunnelstore.ErrOwnerOffline, status: http.StatusConflict, code: "machine_offline", outcome: "unchanged", retryable: true, repairAction: "refresh_and_retry"},
+		{name: "no right on the machine", err: tunnelstore.ErrOwnerNotFound, status: http.StatusForbidden, code: "forbidden", outcome: "unchanged", repairAction: "authenticate_with_required_host"},
 		{name: "machine owned by a team", err: &tunnelv1.HostTeamOwnedError{Team: "team-x"}, status: http.StatusForbidden, code: "machine_team_owned", outcome: "unchanged", repairAction: "grant_machine_tunnel_access"},
 		{name: "not found", err: tunnelv1.ErrNotFound, status: http.StatusNotFound, code: "tunnel_not_found", outcome: "unchanged", repairAction: "refresh"},
 		{name: "generation conflict", err: tunnelv1.ErrGenerationConflict, status: http.StatusPreconditionFailed, code: "generation_conflict", outcome: "unchanged", repairAction: "fetch_current_tunnel"},

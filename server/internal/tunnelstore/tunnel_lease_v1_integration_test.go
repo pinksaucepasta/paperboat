@@ -395,6 +395,21 @@ INSERT INTO paperboat.workspace_policy_rules(policy_id,rule,deny,subject_kind,su
 	check(member, "private", true, nil)
 	check(member, "team", true, nil)
 	check(member, "public", false, ErrLeasePublicationDenied)
+	// Not online: whoever may open tunnels there hears that, a stranger does not.
+	if _, err = tx.Exec(ctx, `UPDATE paperboat.user_machines SET state='offline',online=false WHERE id=$1`, machine); err != nil {
+		t.Fatal(err)
+	}
+	for actor, offline := range map[string]bool{owner: true, member: true, "stranger-" + suffix: false} {
+		_, e := orOffline(func(online bool) (bool, error) {
+			return verifyLeaseMachineAuthority(tx.QueryRow(ctx, leaseMachineAuthoritySQL, actor, machine, online), "private")
+		})
+		if !errors.Is(e, ErrOwnerNotFound) || errors.Is(e, ErrOwnerOffline) != offline {
+			t.Fatalf("%s on an offline machine: %v, offline %v", actor, e, offline)
+		}
+	}
+	if _, err = tx.Exec(ctx, `UPDATE paperboat.user_machines SET state='online',online=true WHERE id=$1`, machine); err != nil {
+		t.Fatal(err)
+	}
 	if _, err = tx.Exec(ctx, `UPDATE paperboat.user_machines SET owner_team_id=$1 WHERE id=$2`, team, machine); err != nil {
 		t.Fatal(err)
 	}
