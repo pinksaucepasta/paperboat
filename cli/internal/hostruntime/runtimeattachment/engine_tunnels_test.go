@@ -27,6 +27,7 @@ import (
 	"github.com/pinksaucepasta/paperboat/cli/internal/hostruntime/hoststate"
 	"github.com/pinksaucepasta/paperboat/cli/internal/hostruntime/tunnellease"
 	"github.com/pinksaucepasta/paperboat/cli/internal/hostruntime/tunnelmanager"
+	"github.com/pinksaucepasta/paperboat/cli/internal/inspector"
 	"github.com/pinksaucepasta/paperboat/shared/connectorprotocol"
 )
 
@@ -509,7 +510,7 @@ func TestFetchEngineTunnelsAcceptsLargeList(t *testing.T) {
 		}
 		return &http.Response{StatusCode: http.StatusOK, Body: io.NopCloser(bytes.NewReader(body))}, nil
 	}))
-	got, err := service.FetchEngineTunnels(t.Context())
+	got, _, err := service.FetchEngineTunnels(t.Context(), nil)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -578,5 +579,30 @@ func TestATunnelIsServedOnItsOwnEdgesOnly(t *testing.T) {
 	fetch.ask()
 	if got := served(hubs); got != "team route_mine, team route_theirs" {
 		t.Fatalf("after the move: served %q", got)
+	}
+}
+
+// The capture setting of a tunnel deleted while this machine was away goes with the next list; every other one stays.
+func TestTheCaptureSettingOfADeletedTunnelGoes(t *testing.T) {
+	service := newRuntimeAttachmentTestService(t, roundTripperFunc(func(request *http.Request) (*http.Response, error) {
+		var asked runtimewire.TunnelsRequest
+		if err := json.NewDecoder(request.Body).Decode(&asked); err != nil || len(asked.Captured) != 2 {
+			return nil, fmt.Errorf("asked about %q: %v", asked.Captured, err)
+		}
+		return &http.Response{StatusCode: http.StatusOK, Body: io.NopCloser(strings.NewReader(`{"data":{"tunnels":[],"gone_routes":["route_deleted"]}}`))}, nil
+	}))
+	store := inspector.NewStore()
+	for _, route := range []string{"route_deleted", "route_paused"} {
+		if err := store.SetPolicy(route, inspector.ResourcePolicy{Enabled: true}); err != nil {
+			t.Fatal(err)
+		}
+	}
+	engine := &EngineTunnels{Service: service, Forwarder: tunnelmanager.OriginStreamForwarder{Inspector: store}}
+	engine.labelFailures()
+	if !engine.refresh(t.Context(), true) {
+		t.Fatal("the list was not taken")
+	}
+	if left := store.Captured(); len(left) != 1 || left[0] != "route_paused" {
+		t.Fatalf("capture settings left: %q", left)
 	}
 }

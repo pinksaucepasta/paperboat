@@ -930,6 +930,23 @@ ORDER BY g.tunnel_id`, proof.MachineID)
 	return out, rows.Err()
 }
 
+// GoneRoutes returns those of routes that are no route of the calling machine's tunnels any more, paused ones included.
+func (s *Service) GoneRoutes(ctx context.Context, proof carrierauth.MachineProof, routes []string) ([]string, error) {
+	if proof.Validate() != nil || len(routes) > runtimewire.MaximumCapturedRoutes {
+		return nil, ErrInvalid
+	}
+	if len(routes) == 0 {
+		return nil, nil
+	}
+	rows, err := s.DB.Pool().Query(ctx, `SELECT asked.id FROM unnest($1::text[]) AS asked(id)
+WHERE NOT EXISTS(SELECT 1 FROM tunnel_routes r JOIN tunnels t ON t.id=r.tunnel_id
+ WHERE r.id=asked.id AND r.deleted_at IS NULL AND t.deleted_at IS NULL AND t.created_by_host_id=$2)`, routes, proof.MachineID)
+	if err != nil {
+		return nil, err
+	}
+	return pgx.CollectRows(rows, pgx.RowTo[string])
+}
+
 // edgeSelectQuery reads up to 32 live edges for a machine, its preferred ones first, then its workspace's primary
 // region before the backup, then spread by machine. Which edges those are is machine_edge_nodes_v1's choice (migration 1230);
 // the order only decides which carrier is first. It locks no node row: every edge

@@ -56303,6 +56303,14 @@
                 "properties": {
                   "operation_id": {
                     "type": "string"
+                  },
+                  "captured": {
+                    "type": "array",
+                    "maxItems": 2000,
+                    "items": {
+                      "type": "string"
+                    },
+                    "description": "Routes the machine keeps a capture setting for."
                   }
                 }
               }
@@ -56311,7 +56319,7 @@
         },
         "responses": {
           "200": {
-            "description": "Engine tunnels with their active config snapshots."
+            "description": "Engine tunnels with their active config snapshots, and which of the captured routes are gone (gone_routes)."
           },
           "400": {
             "$ref": "#/components/responses/Error"

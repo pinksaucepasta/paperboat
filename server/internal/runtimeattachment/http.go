@@ -104,7 +104,7 @@ func (h *Handler) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	maximum := int64(1 << 20)
-	if r.URL.Path == runtimewire.HostPath || r.URL.Path == runtimewire.HostTunnelsPath {
+	if r.URL.Path == runtimewire.HostPath {
 		maximum = 4096
 	}
 	if r.URL.Path == runtimewire.HostTunnelOriginHealthPath {
@@ -192,7 +192,12 @@ func (h *Handler) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 			serviceError(w, r, err)
 			return
 		}
-		raw, err := json.Marshal(map[string]any{"data": map[string]any{"tunnels": tunnels}})
+		gone, err := h.Service.GoneRoutes(r.Context(), proof, request.Captured)
+		if err != nil {
+			serviceError(w, r, err)
+			return
+		}
+		raw, err := json.Marshal(map[string]any{"data": map[string]any{"tunnels": tunnels, "gone_routes": gone}})
 		if err != nil || len(raw) > connectorprotocol.MaximumSnapshotBytes {
 			serviceError(w, r, errors.Join(ErrUnavailable, err, errors.New("engine tunnel list could not be encoded within the size limit")))
 			return

@@ -35461,11 +35461,13 @@ export interface operations {
             content: {
                 "application/json": {
                     operation_id: string;
+                    /** @description Routes the machine keeps a capture setting for. */
+                    captured?: string[];
                 };
             };
         };
         responses: {
-            /** @description Engine tunnels with their active config snapshots. */
+            /** @description Engine tunnels with their active config snapshots, and which of the captured routes are gone (gone_routes). */
             200: {
                 headers: {
                     [name: string]: unknown;
