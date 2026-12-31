@@ -138,7 +138,7 @@ export function ApiTokens() {
 
 const soon = 7 * 86_400_000
 /** Its team requires the company sign-in, and its person has not approved it after one. */
-export const needsApproval = (mine: boolean) => (mine ? "Needs your approval" : "Needs its owner’s approval")
+export const needsApproval = (mine: boolean) => (mine ? "Needs approval" : "Needs its owner’s approval")
 
 function TokenTable({
   tokens,
@@ -241,8 +241,8 @@ function TokenTable({
           active && {
             header: "Actions",
             head: null,
-            className: approving ? "w-24 text-right xl:w-44" : "w-22 text-right sm:w-24",
-            cellClassName: "whitespace-nowrap text-foreground",
+            className: approving ? "w-26 text-right xl:w-44" : "w-22 text-right sm:w-24",
+            cellClassName: approving ? "py-2 whitespace-nowrap text-foreground" : "whitespace-nowrap text-foreground",
             empty: true,
             cell: (token) => (
               <span className="relative z-10 inline-flex gap-2 max-xl:flex-col">
