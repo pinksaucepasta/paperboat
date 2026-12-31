@@ -43,6 +43,9 @@ type layerEnvironmentService struct {
 	lookups                map[envinject.LaunchContext]*layerLookup // in-flight layer-context requests
 	lookupOrder            uint64                                   // of the last lookup sent
 	lastLayers             map[envinject.LaunchContext]layerAnswer  // Paperboat's last answer, per launch context
+	restore                sync.Once                                // of lastLayers from the disk
+	saveMu                 sync.Mutex                               // one write of the kept answers at a time
+	savedLayers            []byte                                   // what the file holds
 }
 
 func newLayerEnvironmentService(stateRoot string, base *url.URL, transport http.RoundTripper, registration runtimeidentity.Registration, credentials, observationCredentials managedSSHIdentitySource) *layerEnvironmentService {

@@ -1,0 +1,98 @@
+//go:build darwin || linux || windows
+
+package runtime
+
+import (
+	"bytes"
+	"cmp"
+	"context"
+	"encoding/json"
+	"log/slog"
+	"os"
+	"path/filepath"
+	"slices"
+
+	"github.com/pinksaucepasta/paperboat/cli/internal/hostruntime/envinject"
+)
+
+// maximumKeptAnswers bounds the file: one per workspace and person who starts something on this machine.
+const maximumKeptAnswers = 32
+
+func (s *layerEnvironmentService) answersFile() string {
+	return filepath.Join(s.stateRoot, "environment", "last-answers.json")
+}
+
+// restoreAnswers takes over the answers of the host process before this one, so that a machine that starts again while
+// Paperboat cannot be reached still delivers ENV. They hold sealed keys only; the sealed values are in the layer store.
+func (s *layerEnvironmentService) restoreAnswers(ctx context.Context) {
+	s.restore.Do(func() {
+		keys, err := productionEnvironmentKeySourceForState(s.stateRoot, s.registration)
+		if err != nil {
+			return // the lookup says so
+		}
+		answers, err := envinject.ReadAnswers(context.WithoutCancel(ctx), s.answersFile(), keys)
+		if err != nil {
+			slog.Warn("the ENV answers kept from before the restart cannot be used", "error", err.Error())
+			return
+		}
+		s.lookupMu.Lock()
+		for _, answer := range answers {
+			if _, newer := s.lastLayers[answer.Context]; !newer {
+				if s.lastLayers == nil {
+					s.lastLayers = map[envinject.LaunchContext]layerAnswer{}
+				}
+				s.lastLayers[answer.Context] = layerAnswer{bundle: answer.Bundle, restored: true}
+			}
+		}
+		s.lookupMu.Unlock()
+		if len(answers) == 0 {
+			return
+		}
+		// Who this machine's ENV is for, until it can register again.
+		s.mu.Lock()
+		if s.layerRecipient.RecipientAccount == "" {
+			s.layerRecipient = answers[0].Bundle.Recipient
+		}
+		s.mu.Unlock()
+	})
+}
+
+// saveAnswers writes the good answers when they changed. A refusal is left out, which takes the answer before it away.
+func (s *layerEnvironmentService) saveAnswers() {
+	s.saveMu.Lock()
+	defer s.saveMu.Unlock()
+	s.lookupMu.Lock()
+	contexts := make([]envinject.LaunchContext, 0, len(s.lastLayers))
+	for binding, answer := range s.lastLayers {
+		if answer.err == nil {
+			contexts = append(contexts, binding)
+		}
+	}
+	slices.SortFunc(contexts, func(a, b envinject.LaunchContext) int { // the newest first
+		return cmp.Or(cmp.Compare(s.lastLayers[b].order, s.lastLayers[a].order), cmp.Compare(a.WorkspaceID, b.WorkspaceID), cmp.Compare(a.ActorAccountID, b.ActorAccountID))
+	})
+	contexts = contexts[:min(len(contexts), maximumKeptAnswers)]
+	slices.SortFunc(contexts, func(a, b envinject.LaunchContext) int { // the same answers are the same file
+		return cmp.Or(cmp.Compare(a.WorkspaceID, b.WorkspaceID), cmp.Compare(a.ActorAccountID, b.ActorAccountID))
+	})
+	answers := make([]envinject.Answer, 0, len(contexts))
+	for _, binding := range contexts {
+		answers = append(answers, envinject.Answer{Context: binding, Bundle: s.lastLayers[binding].bundle})
+	}
+	s.lookupMu.Unlock()
+	raw, err := json.Marshal(answers)
+	if err != nil || bytes.Equal(raw, s.savedLayers) {
+		return
+	}
+	keys, err := productionEnvironmentKeySourceForState(s.stateRoot, s.registration)
+	if err == nil {
+		err = envinject.WriteAnswers(context.Background(), s.answersFile(), keys, answers)
+	}
+	if err != nil {
+		slog.Warn("the ENV answers could not be kept for a restart", "error", err.Error())
+		_ = os.Remove(s.answersFile()) // an older answer must not come back
+		s.savedLayers = nil
+		return
+	}
+	s.savedLayers = raw
+}

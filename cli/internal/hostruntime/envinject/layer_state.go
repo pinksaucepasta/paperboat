@@ -2,6 +2,7 @@ package envinject
 
 import (
 	"bytes"
+	"context"
 	"crypto/hmac"
 	"crypto/sha256"
 	"encoding/base64"
@@ -12,7 +13,9 @@ import (
 	"path/filepath"
 	"strings"
 
+	"github.com/pinksaucepasta/paperboat/cli/internal/api"
 	"github.com/pinksaucepasta/paperboat/cli/internal/atomicfile"
+	"github.com/pinksaucepasta/paperboat/cli/internal/hostruntime/environmentkey"
 	"github.com/pinksaucepasta/paperboat/shared/connectorprotocol"
 )
 
@@ -213,4 +216,45 @@ func rejectDuplicateJSON(body []byte) error {
 		return ErrInvalidSnapshot
 	}
 	return nil
+}
+
+// Answer is what Paperboat last sent for one launch context: sealed layer keys (vault envelopes) and what they are for,
+// never a value.
+type Answer struct {
+	Context LaunchContext         `json:"context"`
+	Bundle  api.VaultLayerContext `json:"bundle"`
+}
+
+// WriteAnswers keeps answers over a restart, authenticated with this host's key as the layer state is.
+func WriteAnswers(ctx context.Context, path string, keys environmentkey.Source, answers []Answer) error {
+	return withIntegrityKey(ctx, keys, func(key []byte) error { return writeLayerState(path, key, answers) })
+}
+
+// ReadAnswers reads what WriteAnswers kept; none is no error.
+func ReadAnswers(ctx context.Context, path string, keys environmentkey.Source) (answers []Answer, err error) {
+	if _, err := os.Lstat(path); errors.Is(err, os.ErrNotExist) {
+		return nil, nil
+	}
+	err = withIntegrityKey(ctx, keys, func(key []byte) error {
+		_, err := readLayerState(path, key, &answers)
+		return err
+	})
+	if err != nil {
+		return nil, err
+	}
+	return answers, nil
+}
+
+func withIntegrityKey(ctx context.Context, keys environmentkey.Source, use func([]byte) error) error {
+	material, err := keys.Load(ctx)
+	if err != nil {
+		return err
+	}
+	defer material.Destroy()
+	key, err := material.StateIntegrityKey()
+	if err != nil {
+		return err
+	}
+	defer clear(key[:])
+	return use(key[:])
 }

@@ -196,6 +196,8 @@ type layerAnswer struct {
 	bundle api.VaultLayerContext
 	err    error
 	order  uint64 // the lookup's
+	// restored: from before this process started, so it may be old; a launch gives Paperboat its whole budget first.
+	restored bool
 }
 
 // layerLookup is one layer-context request, shared by every launch of the same launch context that came before it was
@@ -221,7 +223,7 @@ func newLayerLookup() *layerLookup {
 // (ipn/ipnlocal/netmapcache/netmapcache.go). Only a network failure falls back to the last answer.
 // Every other launch waits for the answer: no machine-events topic moves when an ENV value or key changes, so a
 // held answer cannot be known to be current, and any validity would let a start miss a value just set or a withdrawn grant.
-// shortcut: kept in memory only, so a restarted host process waits its unproven budget; persist it if that case matters.
+// The last answers outlive a restart of the host process (environment_answers.go).
 func (s *layerEnvironmentService) currentLayerContext(ctx context.Context, binding envinject.LaunchContext) (api.VaultLayerContext, bool, error) {
 	// The lookup outlives the launch that starts it, so a launch already cancelled must not start one.
 	if err := ctx.Err(); err != nil {
@@ -231,6 +233,7 @@ func (s *layerEnvironmentService) currentLayerContext(ctx context.Context, bindi
 	if enrollment.RenewalRefused(s.stateRoot, time.Now().UTC()) {
 		return api.VaultLayerContext{}, false, fmt.Errorf("Paperboat refused this machine's credential: %w", enrollment.ErrRenewalRefused)
 	}
+	s.restoreAnswers(ctx)
 	s.lookupMu.Lock()
 	last, cached := s.lastLayers[binding]
 	if controlKnownDown(s.transport) { // no ENV lookup waits out a control plane the host's own requests just failed to reach
@@ -256,7 +259,7 @@ func (s *layerEnvironmentService) currentLayerContext(ctx context.Context, bindi
 		return api.VaultLayerContext{}, false, ctx.Err()
 	}
 	budget := environmentBudget(s.transport)
-	if _, cached = s.lastAnswer(binding); cached {
+	if last, cached = s.lastAnswer(binding); cached && !last.restored {
 		budget = min(budget, cachedLookupBudget)
 	}
 	timer := time.NewTimer(budget)
@@ -329,7 +332,6 @@ func (s *layerEnvironmentService) runLayerLookup(launch context.Context, budget 
 		lookup.bundle, lookup.err = s.fetchLayerContext(ctx, binding)
 	}
 	s.lookupMu.Lock()
-	defer s.lookupMu.Unlock()
 	// a refusal (pending, or final) is an answer; a failure to read or verify one is not, and must not replace a good answer.
 	// A later good answer replaces a kept refusal the same way, so a user added back to the workspace is seen at once.
 	// A slow lookup's answer never replaces that of one sent after it.
@@ -339,8 +341,14 @@ func (s *layerEnvironmentService) runLayerLookup(launch context.Context, budget 
 		if s.lastLayers == nil {
 			s.lastLayers = map[envinject.LaunchContext]layerAnswer{}
 		}
-		s.lastLayers[binding] = layerAnswer{lookup.bundle, lookup.err, lookup.order}
+		s.lastLayers[binding] = layerAnswer{bundle: lookup.bundle, err: lookup.err, order: lookup.order}
 	}
+	s.lookupMu.Unlock()
+	if answered {
+		s.saveAnswers()
+	}
+	s.lookupMu.Lock()
+	defer s.lookupMu.Unlock()
 	close(lookup.done)
 	s.releaseLayerLookup(launch, binding, lookup)
 }
