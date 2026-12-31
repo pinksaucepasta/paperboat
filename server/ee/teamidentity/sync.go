@@ -329,6 +329,9 @@ func (s *Service) joinOnce(ctx context.Context, r joinRequest) error {
 		if _, err := tx.Exec(ctx, `DELETE FROM team_jit_requests WHERE team_id=$1 AND account_id=$2`, r.team, r.account); err != nil {
 			return err
 		}
+		if err := s.groupsChangedTx(ctx, tx, r.team); err != nil {
+			return err
+		}
 		return teams.AdvanceTx(ctx, tx, r.team)
 	})
 }

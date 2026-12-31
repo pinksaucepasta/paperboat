@@ -82,6 +82,9 @@ func (s *Service) CreateSCIMToken(ctx context.Context, account, team string) (Ne
 		if err = s.noticeTx(ctx, tx, account, team, noticeDirectory, what); err != nil {
 			return err
 		}
+		if err = s.groupsChangedTx(ctx, tx, team); err != nil { // those named at sign-in count no more
+			return err
+		}
 		var tokens int
 		if err = tx.QueryRow(ctx, `SELECT count(*) FROM team_scim_tokens WHERE team_id=$1`, team).Scan(&tokens); err != nil {
 			return err
@@ -169,6 +172,9 @@ func (s *Service) changeSCIM(ctx context.Context, account, team, action string, 
 			}
 		}
 		if err = s.noticeTx(ctx, tx, account, team, noticeDirectory, what); err != nil {
+			return err
+		}
+		if err = s.groupsChangedTx(ctx, tx, team); err != nil {
 			return err
 		}
 		return teams.AuditDirectoryChangeTx(ctx, tx, account, team, action, nil)

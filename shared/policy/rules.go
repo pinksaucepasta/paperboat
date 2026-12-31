@@ -19,7 +19,7 @@ func compileRule(c *collector, allow, deny *builder, x *index, groups map[string
 			c.add(pointer(p, f.name), "empty", "%q must list at least one entry", f.name)
 		}
 	}
-	accounts := ruleSubjects(c, x, groups, pointer(p, "src"), r.Src)
+	accounts := ruleSubjects(c, x, groups, pointer(p, "src"), r.Src, denies)
 	family, targets := ruleTargets(c, x, groups, tags, pointer(p, "dst"), r.Dst, denies)
 	actions := ruleActions(c, x.inv.Team, family, pointer(p, field), list, denies)
 	ports := rulePorts(c, p, family, actions, r.Ports, denies)
@@ -58,7 +58,7 @@ func defaultPorts(family string, deny bool) []PortRange {
 	return slices.Clone(DefaultPrivatePorts)
 }
 
-func ruleSubjects(c *collector, x *index, groups map[string][]string, p string, src []string) []string {
+func ruleSubjects(c *collector, x *index, groups map[string][]string, p string, src []string, deny bool) []string {
 	seen := map[string]bool{}
 	var out []string
 	add := func(a string) {
@@ -80,8 +80,10 @@ func ruleSubjects(c *collector, x *index, groups map[string][]string, p string, 
 				add(a)
 			}
 		case kind == "group":
-			for _, a := range groupMembers(c, x, groups, ep, e) {
-				add(a)
+			for _, a := range groupMembers(c, x, groups, ep, e, deny) {
+				if _, here := x.byAccount[a]; here { // the inventory may leave out who differs from another only by name
+					add(a)
+				}
 			}
 		case kind == "role":
 			if !slices.Contains(Roles, name) {
@@ -103,8 +105,11 @@ func ruleSubjects(c *collector, x *index, groups map[string][]string, p string, 
 // addedBy starts a target that covers the machines a member, or the members of a group, added to the team.
 const addedBy = "added-by:"
 
-// groupMembers are the accounts of group:<name>, which only a team has.
-func groupMembers(c *collector, x *index, groups map[string][]string, p, name string) []string {
+// groupMembers are the accounts of group:<name>, which only a team has, for a rule that denies or anything else.
+func groupMembers(c *collector, x *index, groups map[string][]string, p, name string, deny bool) []string {
+	if isProviderGroup(name) {
+		return providerMembers(c, x, p, name, deny)
+	}
 	members, ok := groups[name]
 	if !x.inv.Team {
 		c.add(p, "team_only", "groups are a team setting; in a personal workspace there is only you")
@@ -115,9 +120,9 @@ func groupMembers(c *collector, x *index, groups map[string][]string, p, name st
 }
 
 // people are the accounts of user:<email> or group:<name>.
-func people(c *collector, x *index, groups map[string][]string, p, who string) []string {
+func people(c *collector, x *index, groups map[string][]string, p, who string, deny bool) []string {
 	if strings.HasPrefix(who, "group:") {
-		return groupMembers(c, x, groups, p, who)
+		return groupMembers(c, x, groups, p, who, deny)
 	}
 	if a, ok := resolveUser(c, p, x, who, "name user:<email> or group:<name>"); ok {
 		return []string{a}
@@ -126,7 +131,7 @@ func people(c *collector, x *index, groups map[string][]string, p, who string) [
 }
 
 // machinesAddedBy are the machines of an added-by: target; who is what follows it.
-func machinesAddedBy(c *collector, x *index, groups map[string][]string, p, who string) (ids []string) {
+func machinesAddedBy(c *collector, x *index, groups map[string][]string, p, who string, deny bool) (ids []string) {
 	if !x.inv.Team {
 		c.add(p, "team_only", "added-by targets exist only in a team workspace; use machine:* for all your machines")
 		return nil
@@ -135,7 +140,7 @@ func machinesAddedBy(c *collector, x *index, groups map[string][]string, p, who 
 	if a, ok := x.adder(who); ok {
 		accounts = []string{a}
 	} else {
-		accounts = people(c, x, groups, p, who)
+		accounts = people(c, x, groups, p, who, deny)
 	}
 	for _, m := range x.inv.Machines {
 		if slices.Contains(accounts, m.AddedBy) {
@@ -147,6 +152,9 @@ func machinesAddedBy(c *collector, x *index, groups map[string][]string, p, who 
 
 // addedByKey is an added-by: target as it is stored: the account in place of the address, as in Internalize.
 func addedByKey(x *index, target string) string {
+	if who := strings.TrimPrefix(target, addedBy); isProviderGroup(who) {
+		return addedBy + x.groupKey(who)
+	}
 	if a, ok := x.adder(strings.TrimPrefix(target, addedBy)); ok {
 		return addedBy + "user:#" + a
 	}
@@ -197,7 +205,7 @@ func ruleTargets(c *collector, x *index, groups, tags map[string][]string, p str
 				c.add(ep, "invalid_target", "an API token or a recipe cannot name machines by who added them (%q); name the machines or a tag", e)
 				continue
 			}
-			for _, id := range machinesAddedBy(c, x, groups, ep, name) {
+			for _, id := range machinesAddedBy(c, x, groups, ep, name, deny) {
 				add(Target{Kind: "machine", ID: id})
 			}
 		case "tunnel":

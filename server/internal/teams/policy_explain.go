@@ -27,10 +27,15 @@ func (s *Service) ExplainPolicy(ctx context.Context, account, ws string, r Polic
 		if err != nil {
 			return err
 		}
-		inv, err := policyInventoryTx(ctx, tx, sc.w)
+		var drafts []string
+		if r.Policy != nil {
+			drafts = append(drafts, *r.Policy)
+		}
+		inv, err := policyInventoryTx(ctx, tx, sc.w, drafts...)
 		if err != nil {
 			return err
 		}
+		inv.KeepsGroups = r.Policy == nil // the saved file goes on when a group of the provider is gone
 		if r.Src == "" && r.Dst == "" && r.Recipe == "" {
 			r.Src = userLabel(inv, account) // no question at all: what may I do
 		}

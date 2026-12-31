@@ -169,6 +169,7 @@ func each[T any](ctx context.Context, g googleSession, path string, query url.Va
 // googleRead is a whole Workspace as far as it counts here: the people and groups of the team's domains, and who is in the
 // wanted groups, through other groups too.
 type googleRead struct {
+	domains []string // whose people were asked for
 	users   map[string]googleUser
 	groups  map[string]string // the address by id
 	members map[string][]string
@@ -185,7 +186,7 @@ type googleUser struct {
 func googleID(id string) string { return "ggl_" + id }
 
 func (g googleSession) read(ctx context.Context, domains, wanted []string) (googleRead, error) {
-	out := googleRead{users: map[string]googleUser{}, groups: map[string]string{}, members: map[string][]string{}}
+	out := googleRead{domains: domains, users: map[string]googleUser{}, groups: map[string]string{}, members: map[string][]string{}}
 	for _, domain := range domains {
 		inDomain := func(address string) bool { return strings.HasSuffix(address, "@"+domain) }
 		if err := each(ctx, g, "users", url.Values{"domain": {domain}, "maxResults": {"500"}, "fields": {"nextPageToken,users(id,primaryEmail,suspended,archived)"}}, func(list []googleUser) error {

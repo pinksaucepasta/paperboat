@@ -41,6 +41,7 @@ type Compiled struct {
 	// approveExcept are the accounts whose machines do not wait.
 	addedBy       map[string][]string
 	approveExcept []string
+	goneGroups    []string // IDs of the provider's groups the file names and the provider has no more
 	// Scopes holds each scoped API token's scope, keyed by token ID, with Account empty.
 	// A scope entry whose names no longer resolve matches nothing.
 	Scopes map[string][]Grant
@@ -66,6 +67,7 @@ func Validate(src []byte, inv Inventory, limits Limits) (Document, Compiled, Err
 	c, errs := Compile(d, inv, limits)
 	named := &collector{errs: errs}
 	checkRepositories(named, d, newIndex(inv))
+	checkProviderGroups(named, d, newIndex(inv))
 	if len(named.errs) > 0 {
 		if v, err := hujson.Parse(src); err == nil { // Parse read it above
 			return d, c, located(src, v, named.errs.sorted())
@@ -111,7 +113,7 @@ func Compile(d Document, inv Inventory, limits Limits) (Compiled, Errors) {
 	var except []string
 	if d.ApproveNewMachines != nil {
 		for i, e := range d.ApproveNewMachines.Except {
-			except = append(except, people(c, x, groups, pointer("/approve_new_machines/except", i), e)...)
+			except = append(except, people(c, x, groups, pointer("/approve_new_machines/except", i), e, false)...)
 		}
 	}
 	allow, deny := newBuilder(), newBuilder()
@@ -127,10 +129,13 @@ func Compile(d Document, inv Inventory, limits Limits) (Compiled, Errors) {
 		rows = append(rows, symbolicRows(x, i, r)...)
 	}
 	sortRows(rows)
+	addedBy := addedByTargets(d, x, groups)
+	ofProvider, gone := x.providerRows(d)
+	maps.Copy(groups, ofProvider)
 	out := Compiled{Allows: allow.list(), Denies: deny.list(), x: x, tags: tags, groups: groups, rows: rows,
 		AllowPrivateAccess: !inv.Team || (d.AllowPrivateAccess != nil && *d.AllowPrivateAccess),
 		ApproveNewMachines: d.ApproveNewMachines == nil || !d.ApproveNewMachines.Off, RecordingAdminsOnly: d.RecordingStart == RecordingStartAdmins, TerminalSharing: d.TerminalShares(),
-		addedBy: addedByTargets(d, x, groups), approveExcept: except}
+		addedBy: addedBy, approveExcept: except, goneGroups: gone}
 	out.Grants = subtract(out.Allows, out.Denies)
 	out.Scopes = map[string][]Grant{}
 	for _, t := range inv.Tokens {
@@ -464,7 +469,7 @@ func compileConfigSync(c *collector, d Document, x *index, groups, tags map[stri
 		}
 		for j, t := range r.Dst {
 			if who, ok := strings.CutPrefix(t, addedBy); ok {
-				machinesAddedBy(c, x, groups, pointer(p, "dst", j), who)
+				machinesAddedBy(c, x, groups, pointer(p, "dst", j), who, false)
 			} else if _, ok := tags[t]; t != "machine:*" && !ok {
 				c.add(pointer(p, "dst", j), "unknown_target", "config_sync targets are machine:*, a tag defined in \"tags\", added-by:user:<email> or added-by:group:<name>, not %q", t)
 			}
@@ -481,18 +486,22 @@ func compileConfigSync(c *collector, d Document, x *index, groups, tags map[stri
 // addedByTargets are the machines of every added-by: target of the rules and config_sync, by addedByKey.
 func addedByTargets(d Document, x *index, groups map[string][]string) map[string][]string {
 	out := map[string][]string{}
-	add := func(dst []string) {
+	add := func(dst []string, deny bool) {
 		for _, t := range dst {
 			if who, ok := strings.CutPrefix(t, addedBy); ok {
-				out[addedByKey(x, t)] = machinesAddedBy(&collector{}, x, groups, "", who)
+				// Of a provider's group that is gone, a deny still knows the machines and an allow none.
+				if key, ids := addedByKey(x, t), machinesAddedBy(&collector{}, x, groups, "", who, deny); len(ids) >= len(out[key]) {
+					out[key] = ids
+				}
 			}
 		}
 	}
 	for _, r := range d.Rules {
-		add(r.Dst)
+		_, deny := r.Actions()
+		add(r.Dst, deny)
 	}
 	for _, r := range d.ConfigSync {
-		add(r.Dst)
+		add(r.Dst, false)
 	}
 	return out
 }

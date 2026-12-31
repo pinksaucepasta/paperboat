@@ -93,7 +93,7 @@ func (s *Service) entrance(ctx context.Context, tx *db.Tx, team, user, invitatio
 	if user == "" {
 		return out, nil // who comes is known only after the company's page
 	}
-	var member, connected, work, invited, signedIn, joining, off bool
+	var member, connected, work, invited, signedIn, joining, off, unwanted bool
 	if err = tx.QueryRow(ctx, `SELECT u.primary_email,
  EXISTS(SELECT 1 FROM team_members m WHERE m.team_id=$1 AND m.account_id=u.id AND m.active),
  EXISTS(SELECT 1 FROM team_company_identities i JOIN team_oidc_providers p ON p.team_id=i.team_id AND p.live AND p.issuer=i.issuer WHERE i.team_id=$1 AND i.account_id=u.id),
@@ -101,8 +101,9 @@ func (s *Service) entrance(ctx context.Context, tx *db.Tx, team, user, invitatio
  EXISTS(SELECT 1 FROM team_invitations i WHERE i.team_id=$1 AND i.accepted_at IS NULL AND i.cancelled_at IS NULL AND i.expires_at>now()
   AND (i.invitation_id=$3 OR i.recipient_account=u.id OR u.email_verified AND paperboat.canonical_email_address(i.recipient_email)=paperboat.canonical_email_address(u.primary_email))),
  EXISTS(SELECT 1 FROM team_members m JOIN teams t USING(team_id) WHERE m.team_id=$1 AND m.account_id=u.id AND m.active AND m.sso_verified_at>now()-make_interval(secs=>coalesce(t.sso_session_seconds,$4))),
- EXISTS(SELECT 1 FROM team_jit_requests j WHERE j.team_id=$1 AND j.account_id=u.id),`+accessOffSQL("$1", "u.id", "''")+`
- FROM users u WHERE u.id=$2 AND u.status='active'`, team, user, invitation, int(s.cfg.SSOSessionDefault.Seconds())).Scan(&out.Email, &member, &connected, &work, &invited, &signedIn, &joining, &off); err != nil {
+ EXISTS(SELECT 1 FROM team_jit_requests j WHERE j.team_id=$1 AND j.account_id=u.id),`+accessOffSQL("$1", "u.id", "''")+`,
+ (SELECT `+notWantedSQL("u.id", "''")+` FROM teams t WHERE t.team_id=$1)
+ FROM users u WHERE u.id=$2 AND u.status='active'`, team, user, invitation, int(s.cfg.SSOSessionDefault.Seconds())).Scan(&out.Email, &member, &connected, &work, &invited, &signedIn, &joining, &off, &unwanted); err != nil {
 		return Entrance{}, err
 	}
 	switch {
@@ -112,7 +113,7 @@ func (s *Service) entrance(ctx context.Context, tx *db.Tx, team, user, invitatio
 		out.Next = NextAccessOff
 	case !member && joining:
 		out.Next = StateJoining
-	case !member && !invited && !jit:
+	case !member && !invited && (!jit || unwanted):
 		out.Next = NextNoAccess
 	case out.Kind == "saml", work, connected:
 	case !private:
@@ -394,6 +395,9 @@ func (in *companySignIn) finish(ctx context.Context) (SignedIn, error) {
 		if join != nil {
 			out.State = StateJoining
 		}
+		if err = in.groupsChangedTx(ctx, tx, in.team); err != nil {
+			return err
+		}
 		if in.user == "" {
 			session, err := in.company.Auth.CreateCompanySessionTx(ctx, tx, account, in.team)
 			if err != nil {
@@ -484,6 +488,9 @@ func (in *companySignIn) promoteTx(ctx context.Context, tx *db.Tx) error {
 		if err = in.noticeTx(ctx, tx, in.user, in.team, noticeSignIn, what); err != nil {
 			return err
 		}
+	}
+	if err = in.groupsChangedTx(ctx, tx, in.team); err != nil {
+		return err
 	}
 	return in.countTestTx(ctx, tx)
 }
@@ -616,7 +623,7 @@ func (in *companySignIn) newAccountTx(ctx context.Context, tx *db.Tx) (account s
 func (in *companySignIn) invitedTx(ctx context.Context, tx *db.Tx, account string) (member, may bool, err error) {
 	var everybody, invited, off bool
 	err = tx.QueryRow(ctx, `SELECT EXISTS(SELECT 1 FROM team_members WHERE team_id=$1 AND account_id=$2 AND active),
- t.sso_jit,EXISTS(SELECT 1 FROM team_invitations i WHERE `+teams.CompanyInvitationSQL+`),`+accessOffSQL("$1", "$2", "$3")+`
+ t.sso_jit AND NOT `+notWantedSQL("$2", "$3")+`,EXISTS(SELECT 1 FROM team_invitations i WHERE `+teams.CompanyInvitationSQL+`),`+accessOffSQL("$1", "$2", "$3")+`
  FROM teams t WHERE t.team_id=$1 AND t.deleted_at IS NULL`, in.team, account, in.person.Email).Scan(&member, &everybody, &invited, &off)
 	if err == nil && off && !member && !invited {
 		err = ErrAccessOff
