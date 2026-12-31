@@ -282,13 +282,15 @@ func nameLeftAdders(src []byte, x *index) ([]byte, error) {
 				return
 			}
 			for _, r := range all.Elements {
+				denies := false
+				eachMember(r, "deny", func(hujson.Value) { denies = true })
 				eachMember(r, "dst", func(dst hujson.Value) {
 					a, _ := dst.Value.(*hujson.Array)
 					if a == nil {
 						return
 					}
 					for _, e := range a.Elements {
-						for _, who := range append(x.leftProviderGroup(literal(e)), left[literal(e)]...) {
+						for _, who := range append(x.leftProviderGroup(literal(e), denies), left[literal(e)]...) {
 							if !slices.ContainsFunc(a.Elements, func(e hujson.Value) bool { return literal(e) == who }) {
 								a.Elements, changed = append(a.Elements, hujson.Value{BeforeExtra: hujson.Extra(" "), Value: hujson.String(who)}), true
 							}
@@ -304,17 +306,23 @@ func nameLeftAdders(src []byte, x *index) ([]byte, error) {
 	return v.Pack(), nil
 }
 
-// leftProviderGroup are the added-by: targets of who left the team while they were in the provider's group target names.
-func (x *index) leftProviderGroup(target string) (out []string) {
-	id, _ := providerRef(strings.TrimPrefix(target, addedBy))
-	for _, g := range x.inv.ProviderGroups {
-		if id == "" || g.ID != id {
-			continue
-		}
-		for _, account := range g.Left {
+// leftProviderGroup are the added-by: targets of who left the team while they were in the provider's group target names, and in
+// a deny on a group at sign-in also of whose groups were left out.
+func (x *index) leftProviderGroup(target string, denies bool) (out []string) {
+	add := func(accounts []string) {
+		for _, account := range accounts {
 			if _, ok := x.left["user:#"+account]; ok {
 				out = append(out, addedBy+"user:#"+account)
 			}
+		}
+	}
+	if denies && strings.HasPrefix(target, addedBy) && x.countsUnlisted(target) {
+		add(x.inv.UnlistedLeft)
+	}
+	id, _ := providerRef(strings.TrimPrefix(target, addedBy))
+	for _, g := range x.inv.ProviderGroups {
+		if id != "" && g.ID == id {
+			add(g.Left)
 		}
 	}
 	return out

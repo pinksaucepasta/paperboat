@@ -38,6 +38,8 @@ type Inventory struct {
 	// Unlisted are the people whose groups the provider left out at sign-in. A rule that denies something about a group named at
 	// sign-in is about them too; one that allows is not.
 	Unlisted []string
+	// UnlistedLeft are those who left the team meanwhile (ProviderGroup.Left).
+	UnlistedLeft []string
 	// Domains are the team's verified domains, in lowercase.
 	Domains []string
 	// KeepsGroups: the file is not one somebody writes, so a group that is gone does not refuse it (checkProviderGroups).

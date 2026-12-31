@@ -2,7 +2,7 @@
 -- The groups a team's own provider names at sign-in: those of each person, and what the last test sign-in brought.
 SET LOCAL lock_timeout = '5s';
 ALTER TABLE paperboat.team_company_identities ADD COLUMN groups text[] NOT NULL DEFAULT '{}',
- -- never: no sign-in asked for them yet. known: groups are those of the last answer, also none. left_out: the provider said that it
+ -- never: the last sign-in did not ask for them, or there was none. known: groups are those of the last answer, also none. left_out: the provider said that it
  -- left them out, and groups are older ones.
  ADD COLUMN groups_state text NOT NULL DEFAULT 'never' CHECK (groups_state IN ('never','known','left_out'));
 ALTER TABLE paperboat.team_oidc_providers

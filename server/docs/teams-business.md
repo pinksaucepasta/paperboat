@@ -202,8 +202,8 @@ came.
   membership stay, every rule in the access policy that denies a sign-in group something is about them, and none that allows one
   something; the owner and the admins are told once to send only the groups assigned to the application. A provider that does not
   answer when asked for the groups changes nothing.
-- Somebody who signed in before any group was mapped or named in the access policy counts as in none until their next company
-  sign-in; the access policy names them in a warning when it is saved.
+- Somebody who never signed in at the company, or not since a group is mapped or named in the access policy, counts as in none until
+  they do; the access policy names them in a warning when it is saved.
 - A person deactivated at the company cannot sign in there, but only SCIM ends a session that is open.
 
 ### WorkOS dashboard settings (Paperboat operators)
