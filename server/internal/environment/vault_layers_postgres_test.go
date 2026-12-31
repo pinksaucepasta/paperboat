@@ -448,12 +448,13 @@ SELECT p.id,coalesce((SELECT max(rule)+1 FROM workspace_policy_rules WHERE polic
 	// Where the team approves new machines, only a shared one is listed, given a key or read for, whatever became of its
 	// request and also with a key sent earlier.
 	exec(`UPDATE teams SET approve_new_machines=true WHERE team_id=$1`, team)
+	approves := true
 	taken := func(step string, want bool) {
 		t.Helper()
 		listed := false
 		items, _, err := service.VaultLayerRecipients(ctx, owner, sharedCoordinate, "", 20, 0)
 		for _, r := range items {
-			if r.MachineID == noVaultHost {
+			if approves && r.MachineID == noVaultHost {
 				t.Fatalf("%s: a machine nobody asked to share is listed", step)
 			}
 			listed = listed || r.MachineID == memberHost
@@ -480,7 +481,20 @@ SELECT p.id,coalesce((SELECT max(rule)+1 FROM workspace_policy_rules WHERE polic
 	exec(`DELETE FROM team_machine_requests WHERE machine_id=$1`, memberHost)
 	exec(`UPDATE team_resource_bindings SET active=true WHERE team_id=$1 AND resource_id=$2`, team, memberHost)
 	taken("approved again", true)
+	// Without approval a machine that was never shared is taken, but not one the team removed or declined.
 	exec(`UPDATE teams SET approve_new_machines=false WHERE team_id=$1`, team)
+	approves = false
+	exec(`UPDATE team_resource_bindings SET active=false WHERE team_id=$1 AND resource_id=$2`, team, memberHost)
+	taken("unshared, no approval", false)
+	exec(`DELETE FROM team_resource_bindings WHERE team_id=$1 AND resource_id=$2`, team, memberHost)
+	if _, err := service.VaultLayerContext(ctx, member, memberHost, member, team); err != nil {
+		t.Fatalf("never shared, no approval: %v", err)
+	}
+	exec(`INSERT INTO team_machine_requests(team_id,machine_id,requested_by,state) VALUES($1,$2,$3,'declined')`, team, memberHost, member)
+	taken("declined, no approval", false)
+	exec(`INSERT INTO team_resource_bindings(team_id,resource_kind,resource_id,owner_account) VALUES($1,'machine',$2,$3)`, team, memberHost, member)
+	taken("shared again, no approval", true)
+	exec(`DELETE FROM team_machine_requests WHERE machine_id=$1`, memberHost)
 	if _, err := hostContext(member, memberHost, owner, team); !errors.Is(err, ErrKeyAuthorizationRequired) {
 		t.Fatalf("member without a grant on the machine: %v", err)
 	}

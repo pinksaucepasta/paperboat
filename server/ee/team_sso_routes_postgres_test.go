@@ -277,6 +277,7 @@ func ssoBodies() map[string]string {
 		"PUT /v1/terminal-sessions/{session_id}/code-access":                       `{"expected_generation":1,"enabled":true,"role":"viewer","expires_in_seconds":3600}`,
 		"POST /v1/terminal-sessions/{session_id}/connection-descriptor":            `{"source_machine_id":"ssowalk_own"}`,
 		"POST /v1/terminal-sessions/{session_id}/participants/{account_id}/remove": `{` + op + `,"expected_generation":1}`,
+		"PUT /v1/terminal-sessions/{session_id}/participants/{account_id}/role":    `{"role":"viewer"}`,
 		"POST /v1/terminal-sessions/{session_id}/sharing":                          `{` + op + `,"expected_generation":1,"team_id":"` + ssoTeam + `","audience":"all_members","role":"viewer","active":true}`,
 		"DELETE /v1/terminal-sessions/{session_id}/sharing":                        `{` + op + `,"expected_generation":1}`,
 		"PUT /v1/terminal-sessions/{session_id}/transfer-destination":              `{"machine_id":"` + ssoMachine + `"}`,

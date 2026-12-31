@@ -193,6 +193,7 @@ func (s *Service) GetJoin(ctx context.Context, actor, id string, operator bool) 
 type joining struct {
 	id, maker, region, slug, name string
 	scope                         Scope
+	reserved                      bool // a machine has its place already, and only that one may still use the token
 }
 
 func (j *joining) global() bool { return j.scope.Kind == "global" }
@@ -208,13 +209,13 @@ func (s *Service) openJoin(ctx context.Context, token string) (*joining, error) 
 	}
 	var j joining
 	var expired, used, region, active bool
-	err := s.database.SQL().QueryRowContext(ctx, `SELECT t.id,coalesce(t.created_by,t.operator_id),t.region,t.slug,t.name,t.scope_kind,t.scope_id,t.expires_at<=$2,t.used_at IS NOT NULL,
+	err := s.database.SQL().QueryRowContext(ctx, `SELECT t.id,coalesce(t.created_by,t.operator_id),t.region,t.slug,t.name,t.scope_kind,t.scope_id,t.expires_at<=$2,t.used_at IS NOT NULL,t.installation_public_key IS NOT NULL,
  EXISTS(SELECT 1 FROM paperboat.selfhost_regions r WHERE r.scope_kind=t.scope_kind AND r.scope_id=t.scope_id AND r.slug=t.region)
   OR t.scope_kind<>'global' AND EXISTS(SELECT 1 FROM paperboat.selfhost_server_scopes v WHERE v.scope_kind=t.scope_kind AND v.scope_id=t.scope_id AND v.region=t.region)
   OR t.scope_kind='global' AND EXISTS(SELECT 1 FROM paperboat.operator_regions r WHERE r.id=t.region),
  coalesce(u.status='active',o.status='active' AND o.role='admin',false)
  FROM paperboat.selfhost_join_tokens t LEFT JOIN paperboat.users u ON u.id=t.created_by LEFT JOIN paperboat.operator_accounts o ON o.id=t.operator_id WHERE t.token_hash=$1`, digest(token), s.now().UTC()).
-		Scan(&j.id, &j.maker, &j.region, &j.slug, &j.name, &j.scope.Kind, &j.scope.ID, &expired, &used, &region, &active)
+		Scan(&j.id, &j.maker, &j.region, &j.slug, &j.name, &j.scope.Kind, &j.scope.ID, &expired, &used, &j.reserved, &region, &active)
 	switch {
 	case errors.Is(err, sql.ErrNoRows):
 		return nil, errJoinUnknown
@@ -262,8 +263,11 @@ func (s *Service) JoinTarget(ctx context.Context, token string) (JoinTarget, err
 	if err != nil {
 		return JoinTarget{}, err
 	}
-	if _, err = placeFor(findSQL(ctx, s.database.SQL()), j.scope, ""); err != nil {
-		return JoinTarget{}, joinFailure(err, "")
+	// An interrupted install holds its place, which must not refuse the next run; reserve still refuses another machine.
+	if !j.reserved {
+		if _, err = placeFor(findSQL(ctx, s.database.SQL()), j.scope, ""); err != nil {
+			return JoinTarget{}, joinFailure(err, "")
+		}
 	}
 	out := JoinTarget{Region: j.region, Name: j.name}
 	if j.global() {

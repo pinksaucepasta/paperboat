@@ -245,7 +245,7 @@ func TestTerminalCodeBrowserAuthorizationPostgres(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	gateway.Authorizer, gateway.Signer, gateway.Issuer = routedAuthorizer{browserterminal.MachineAuthorizer{Service: machines}}, signer, "https://api.example.test"
+	gateway.Authorizer, gateway.Signer, gateway.Issuer = guestAuthorizer{browserterminal.MachineAuthorizer{Service: machines}}, signer, "https://api.example.test"
 	gateway.HoldsCarrier = func(context.Context, browserterminal.Decision, string, string) (bool, error) { return true, nil }
 	edge := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) { gateway.ServeEdgeControl(w, r, "edge_1", "epoch_1") }))
 	defer edge.Close()
@@ -306,18 +306,18 @@ func TestTerminalCodeBrowserAuthorizationPostgres(t *testing.T) {
 	check(call("GET", path+"/browser-session", nil, ownerCookies, "", ""), 200)
 }
 
-// routedAuthorizer decides as the server does and stands in for the machine: its route and its terminal process.
-type routedAuthorizer struct {
+// guestAuthorizer decides as the server does and stands in for the machine: its route and its terminal process.
+type guestAuthorizer struct {
 	browserterminal.MachineAuthorizer
 }
 
-func (a routedAuthorizer) ResolveGuestRole(ctx context.Context, guest, terminal string) (browserterminal.Decision, error) {
+func (a guestAuthorizer) ResolveGuestRole(ctx context.Context, guest, terminal string) (browserterminal.Decision, error) {
 	decision, err := a.MachineAuthorizer.ResolveGuestRole(ctx, guest, terminal)
 	decision.HostWSSURL = "wss://machine.runtime.example.test/v1/browser-terminal"
 	return decision, err
 }
 
-func (routedAuthorizer) SnapshotProcess(context.Context, browserterminal.Decision) (int64, error) {
+func (guestAuthorizer) SnapshotProcess(context.Context, browserterminal.Decision) (int64, error) {
 	return 1, nil
 }
 

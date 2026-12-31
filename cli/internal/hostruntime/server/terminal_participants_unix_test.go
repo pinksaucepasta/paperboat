@@ -231,7 +231,7 @@ func TestTerminalStreamReportsWhoIsTyping(t *testing.T) {
 		t.Fatal(err)
 	}
 	defer sessions.Shutdown(context.Background())
-	created, err := sessions.Create(context.Background(), session.CreateRequest{Name: "typing", Command: pty.Command{Path: "/bin/sh", Args: []string{"-c", "exec cat"}, CWD: root, Dimensions: pty.Dimensions{Columns: 80, Rows: 24}}})
+	created, err := sessions.Create(context.Background(), session.CreateRequest{Name: "typing", Command: pty.Command{Path: "/bin/cat", CWD: root, Dimensions: pty.Dimensions{Columns: 80, Rows: 24}}})
 	if err != nil {
 		t.Fatal(err)
 	}
