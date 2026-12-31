@@ -557,7 +557,7 @@ func pruneInvitationsTx(ctx context.Context, tx *db.Tx, team string) error {
 
 // directoryRoleSQL: a mapped group gives the member m their role, one of the directory or one named at their last sign-in.
 const directoryRoleSQL = `(EXISTS(SELECT 1 FROM team_scim_members g JOIN team_directory_group_roles r ON r.team_id=g.team_id AND r.group_id=g.group_id WHERE g.team_id=m.team_id AND g.user_id=m.directory_user_id)
- OR m.directory_user_id='grp:'||m.account_id AND EXISTS(SELECT 1 FROM team_company_identities i JOIN team_directory_group_roles r ON r.team_id=i.team_id AND r.group_id=ANY(i.groups) WHERE i.team_id=m.team_id AND i.account_id=m.account_id))`
+ OR m.directory_user_id IS NOT DISTINCT FROM 'grp:'||m.account_id AND EXISTS(SELECT 1 FROM team_company_identities i JOIN team_directory_group_roles r ON r.team_id=i.team_id AND r.group_id=ANY(i.groups) WHERE i.team_id=m.team_id AND i.account_id=m.account_id))`
 
 // readMembersAndGrantsTx reads every member row, or only accounts' when accounts is not nil.
 func readMembersAndGrantsTx(ctx context.Context, tx *db.Tx, id string, accounts []string, out *Team) error {

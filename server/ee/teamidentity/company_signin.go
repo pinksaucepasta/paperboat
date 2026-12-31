@@ -523,8 +523,15 @@ func (in *companySignIn) countTestTx(ctx context.Context, tx *db.Tx) error {
 	if err != nil {
 		return err
 	}
-	_, err = in.enterTx(ctx, tx, account)
-	return err
+	if in.provider.Kind != KindGoogle && in.person.Groups.Problem == "" { // a test always asks for them
+		if err = in.keepGroupsTx(ctx, tx); err != nil {
+			return err
+		}
+	}
+	if _, err = in.enterTx(ctx, tx, account); err != nil {
+		return err
+	}
+	return in.groupsChangedTx(ctx, tx, in.team)
 }
 
 // accountTx finds the person's account, or makes it, and connects it to the company account for this team.

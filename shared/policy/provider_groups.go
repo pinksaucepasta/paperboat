@@ -166,7 +166,7 @@ func (x *index) externalGroup(ref string) string {
 
 // countsUnlisted reports whether a deny on ref is about Inventory.Unlisted too.
 func (x *index) countsUnlisted(ref string) bool {
-	if !isProviderGroup(ref) {
+	if ref = strings.TrimPrefix(ref, addedBy); !isProviderGroup(ref) {
 		return false
 	}
 	g, ok := x.providerGroup(ref)
@@ -264,7 +264,7 @@ func (x *index) providerRows(d Document) (out map[string][]string, gone []string
 		}
 	})
 	for _, r := range d.Rules {
-		if _, deny := r.Actions(); deny && slices.ContainsFunc(r.Src, x.countsUnlisted) {
+		if _, deny := r.Actions(); deny && slices.ContainsFunc(slices.Concat(r.Src, r.Dst), x.countsUnlisted) {
 			out[UnlistedGroup] = x.inv.Unlisted
 		}
 	}

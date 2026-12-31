@@ -17775,6 +17775,8 @@ export interface components {
             names: components["schemas"]["PolicyNames"];
             actions: components["schemas"]["PolicyActions"];
             updated_with_api_token?: string;
+            /** @description What does not hold yet of the current file, such as people whose groups at the company sign-in are not known until they sign in again. */
+            warnings?: string[];
         };
         PolicyVersion: {
             version: number;

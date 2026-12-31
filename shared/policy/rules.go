@@ -154,6 +154,16 @@ func machinesAddedBy(c *collector, x *index, groups map[string][]string, p, who 
 	return ids
 }
 
+// addedByUnlisted are the machines that the people of Inventory.Unlisted added.
+func (x *index) addedByUnlisted() (ids []string) {
+	for _, m := range x.inv.Machines {
+		if slices.Contains(x.inv.Unlisted, m.AddedBy) {
+			ids = append(ids, m.ID)
+		}
+	}
+	return ids
+}
+
 // addedByKey is an added-by: target as it is stored: the account in place of the address, as in Internalize.
 func addedByKey(x *index, target string) string {
 	if who := strings.TrimPrefix(target, addedBy); isProviderGroup(who) {
@@ -211,6 +221,11 @@ func ruleTargets(c *collector, x *index, groups, tags map[string][]string, p str
 			}
 			for _, id := range machinesAddedBy(c, x, groups, ep, name, deny) {
 				add(Target{Kind: "machine", ID: id})
+			}
+			if deny && x.countsUnlisted(name) {
+				for _, id := range x.addedByUnlisted() {
+					add(Target{Kind: "machine", ID: id})
+				}
 			}
 		case "tunnel":
 			f = "resource"

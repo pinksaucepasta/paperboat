@@ -198,9 +198,12 @@ came.
   the groups, and somebody in none of them leaves the team (reason "no longer in a group"); a missing claim counts as none.
   A changed mapping counts within seconds, by the groups of each person's last sign-in.
 - Members an admin invited keep the role the admin gave. The owner is never changed.
-- Where the provider leaves the list out because it is too long (Microsoft Entra, over 200 groups), the person's last known groups
-  stay, and without any a rule in the access policy that denies a sign-in group something is about them too; the owner and the admins
-  are told once to send only the groups assigned to the application.
+- Where the provider leaves the list out because it is too long (Microsoft Entra, over 200 groups), the person's role and
+  membership stay, every rule in the access policy that denies a sign-in group something is about them, and none that allows one
+  something; the owner and the admins are told once to send only the groups assigned to the application. A provider that does not
+  answer when asked for the groups changes nothing.
+- Somebody who signed in before any group was mapped or named in the access policy counts as in none until their next company
+  sign-in; the access policy names them in a warning when it is saved.
 - A person deactivated at the company cannot sign in there, but only SCIM ends a session that is open.
 
 ### WorkOS dashboard settings (Paperboat operators)

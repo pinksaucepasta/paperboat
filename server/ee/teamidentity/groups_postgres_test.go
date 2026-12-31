@@ -117,6 +117,11 @@ func TestPostgresGroupsAtSignIn(t *testing.T) {
 	c.in("guest", []string{"IT"})
 	c.in("guest", nil)
 	c.has(guest, "member")
+	c.in("guest", []string{"IT"})
+	if page, err := teams.NewService(c.db).Members(c.ctx, c.owner, c.team, "", true, "", 100); err != nil || !slices.ContainsFunc(page.Items, func(m teams.Member) bool { return m.AccountID == guest && !m.DirectoryRole }) {
+		t.Fatalf("the members with a guest in a mapped group: %+v %v", page.Items, err)
+	}
+	c.in("guest", nil)
 	// Also one a group had put in, who left by themselves and was invited by hand later.
 	people := teams.NewService(c.db)
 	dan := c.in("dan", []string{"IT"})
