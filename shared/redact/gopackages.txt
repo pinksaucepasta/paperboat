@@ -290,6 +290,7 @@ github.com/pinksaucepasta/paperboat/server/internal/buildinfo
 github.com/pinksaucepasta/paperboat/server/internal/canonicaljson
 github.com/pinksaucepasta/paperboat/server/internal/carrierauth
 github.com/pinksaucepasta/paperboat/server/internal/clientupdate
+github.com/pinksaucepasta/paperboat/server/internal/commandreport
 github.com/pinksaucepasta/paperboat/server/internal/config
 github.com/pinksaucepasta/paperboat/server/internal/controlplane
 github.com/pinksaucepasta/paperboat/server/internal/credentials

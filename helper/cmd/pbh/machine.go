@@ -33,7 +33,7 @@ type machineInstall struct {
 	code        string // of the install command; the server's own machine makes one itself
 	parts       []installation.Part
 	images      containers.Images
-	pages       *containers.ServerConfig // the console, the admin panel or both, on a machine without the server
+	pages       *containers.ServerConfig // the console, the admin panel, the file storage or several of them, on a machine without the server
 	file        *settings.File
 	removeNode  bool // the settings file no longer names the node, which the machine record lists: take it off
 }
@@ -139,6 +139,11 @@ func applyPages(ctx context.Context, in machineInstall, m containers.Machine, re
 		}
 	}
 	in.pages.Console = consoleHost(file)
+	if in.pages.Storage {
+		if _, err := containers.PrepareStorage(in.dir); err != nil {
+			return withMessage(err.Error(), err)
+		}
+	}
 	if err := containers.SavePages(in.dir, *in.pages, in.controlCA); err != nil {
 		return withMessage("the pages could not be set up: "+err.Error(), err)
 	}
@@ -167,7 +172,7 @@ func servePages(ctx context.Context, in machineInstall, out io.Writer) error {
 	if err := waitPublicHTTPS(ctx, in.dir, *in.pages, address, serverHTTPSTimeout); err != nil {
 		return err
 	}
-	if err := containers.ClaimPages(ctx, in.dir); err != nil {
+	if err := claimPages(ctx, in.dir, out); err != nil {
 		return joinError(err)
 	}
 	for _, host := range in.pages.Hosts() {
@@ -176,7 +181,27 @@ func servePages(ctx context.Context, in machineInstall, out io.Writer) error {
 	return nil
 }
 
-// pagesHere is what a machine without the server needs for the pages among parts, nil without any.
+// storageNameWait is how long the server may take to reach a new file storage under its name, which was just made.
+const storageNameWait = 10 * time.Minute
+
+// claimPages asks again while the server cannot use the storage of this machine yet.
+func claimPages(ctx context.Context, dir string, out io.Writer) error {
+	for deadline := time.Now().Add(storageNameWait); ; {
+		err := containers.ClaimPages(ctx, dir)
+		var refused containers.JoinRefused
+		if !errors.As(err, &refused) || refused.Code != "join_storage" || time.Now().After(deadline) {
+			return err
+		}
+		steps.Say(out, "Waiting until the server reaches the file storage")
+		select {
+		case <-ctx.Done():
+			return ctx.Err()
+		case <-time.After(10 * time.Second):
+		}
+	}
+}
+
+// pagesHere is what a machine without the server needs for the pages and the file storage among parts, nil without any.
 func pagesHere(server, controlCA string, parts []installation.Part, images containers.ServerImages) (*containers.ServerConfig, error) {
 	wanted := map[string]*string{}
 	for part, image := range map[installation.Part]*string{installation.Console: &images.Console, installation.Admin: &images.Admin} {
@@ -186,7 +211,8 @@ func pagesHere(server, controlCA string, parts []installation.Part, images conta
 			*image = ""
 		}
 	}
-	if len(wanted) == 0 {
+	storage := slices.Contains(parts, installation.Storage)
+	if len(wanted) == 0 && !storage {
 		return nil, nil
 	}
 	wanted["caddy"] = &images.Proxy
@@ -199,7 +225,7 @@ func pagesHere(server, controlCA string, parts []installation.Part, images conta
 		}
 	}
 	images.Server = ""
-	c, err := containers.PagesConfig(server, images, controlCA != "", slices.Contains(parts, installation.Node))
+	c, err := containers.PagesConfig(server, images, storage, controlCA != "", slices.Contains(parts, installation.Node))
 	if err != nil {
 		return nil, commandError(err.Error())
 	}

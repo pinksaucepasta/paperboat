@@ -105,6 +105,7 @@ import (
 	"github.com/pinksaucepasta/paperboat/server/internal/workspace"
 	"github.com/pinksaucepasta/paperboat/server/internal/workspacedomain"
 	"github.com/pinksaucepasta/paperboat/shared/configsync"
+	installed "github.com/pinksaucepasta/paperboat/shared/installation"
 	"github.com/pinksaucepasta/paperboat/shared/serverfeature"
 )
 
@@ -895,7 +896,10 @@ func New(opts Options) (*App, error) {
 		mcpAuthorizer, mcpAgents = authorizer, authorizer
 	}
 	installationMachines := &installation.Machines{Store: store, Nodes: selfhostService, Now: time.Now,
-		TunnelDomain: opts.Config.Tunnel.BaseDomain, RuntimeDomain: opts.Config.RuntimeBaseDomain, ClientAddressKey: opts.Config.Secrets.ConsoleClientIPKey}
+		TunnelDomain: opts.Config.Tunnel.BaseDomain, RuntimeDomain: opts.Config.RuntimeBaseDomain, ClientAddressKey: opts.Config.Secrets.ConsoleClientIPKey,
+		UseStorage: func(ctx context.Context, operator string, keys installed.StorageKeys) error {
+			return fileStorageSetting.UseMachine(ctx, operator, "https://"+installationNames(opts.Config)[installed.Storage], keys)
+		}}
 	installationCertificates, err := newInstallationCertificates(opts.Config, installationMachines)
 	if err != nil {
 		_ = store.Close()

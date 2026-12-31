@@ -22,7 +22,7 @@ trap 'rc=$?; [ $rc -eq 0 ] || diagnose; docker rm -fv machine-b pb-test-postgres
 step "build pbh, the server and the console"
 (cd "$root/server" && CGO_ENABLED=0 go build -trimpath -ldflags "-X github.com/pinksaucepasta/paperboat/server/internal/buildinfo.Version=$version -X github.com/pinksaucepasta/paperboat/server/internal/config.DefaultReleaseBaseURL=https://get.example.test" -o "$work/server/paperboat-server" ./cmd/paperboat-server)
 (cd "$root/helper" && CGO_ENABLED=0 go build -trimpath -ldflags "-X main.version=$version" -o "$work/pbh" ./cmd/pbh)
-printf 'FROM debian:bookworm-slim\nRUN apt-get update && apt-get install -y --no-install-recommends ca-certificates tini\nCOPY paperboat-server /usr/local/bin/\nENTRYPOINT ["/usr/bin/tini", "--"]\n' >"$work/server/Dockerfile"
+printf 'FROM debian:bookworm-slim\nRUN apt-get update && apt-get install -y --no-install-recommends ca-certificates tini && ln -s %s /etc/ssl/certs/test-ca.pem\nCOPY paperboat-server /usr/local/bin/\nENTRYPOINT ["/usr/bin/tini", "--"]\n' "$state/server/data/test-ca.crt" >"$work/server/Dockerfile" # the last test puts a CA there
 docker run -d --name pb-test-registry -p 127.0.0.1:5000:5000 registry:2 >/dev/null
 registry=127.0.0.1:5000/pb-test
 docker build -q -t "$registry/server:1" "$work/server" >/dev/null
@@ -70,9 +70,9 @@ address() { docker inspect -f '{{.NetworkSettings.Networks.bridge.IPAddress}}' "
 there systemd-run --quiet --unit=registry socat TCP-LISTEN:5000,bind=127.0.0.1,fork,reuseaddr "TCP:$(address pb-test-registry):5000"
 there install -d "$lib"
 docker cp -q "$work/pbh" "machine-b:$lib/pbh"; docker cp -q "$work/images.json" "machine-b:$lib/images.json"; docker cp -q "$work/ca.crt" machine-b:/root/ca.crt
-line() { # what the admin panel's line does on the machine
+line() { # [PART]: what the admin panel's line does on the machine
   local code; code=pbm_$(head -c 32 /dev/urandom | base64 -w0 | tr '+/' '-_' | tr -d =)
-  sql "insert into paperboat.installation_join_codes(code_hash,parts,created_by,expires_at) values(sha256('$code'),array['console'],'operator_1',now()+interval '1 hour')"
+  sql "insert into paperboat.installation_join_codes(code_hash,parts,created_by,expires_at) values(sha256('$code'),array['${1:-console}'],'operator_1',now()+interval '1 hour')"
   printf %s "$code" | there sh -c 'umask 077; cat >/root/join'
   there "$lib/pbh" install --api "https://api.$domain" --join-file /root/join --control-ca /root/ca.crt --endpoint-host "$(address machine-b)"
 }
@@ -146,6 +146,22 @@ sudo "$lib/pbh" apply
 opens "$work/ca.crt" 127.0.0.1 || fail "the console does not open here again"
 }
 part back
+
+files() {
+step "the file storage alone on the second machine"
+ip=$(address machine-b)
+echo "$ip s3.$domain" | sudo tee -a /etc/hosts >/dev/null # the test domain has no DNS, and the server's container uses this machine's names
+line storage >"$work/files" 2>&1 & joining=$!
+for _ in $(seq 90); do there test -s "$state/server/internal-ca.crt" && there sh -c 'docker ps -qf name=-storage' | grep -q . && break; sleep 2; done
+# Its certificate comes from its own test CA, which the server has to trust. Real ones come from a public one.
+there cat "$state/server/internal-ca.crt" | sudo tee "$state/server/data/test-ca.crt" >/dev/null
+sudo "$lib/pbh" restart server
+wait "$joining" || fail "the storage was not added: $(cat "$work/files")"
+[ "$(sql "select value->>'endpoint' from paperboat.installation_settings where name='file_storage'")" = "https://s3.$domain" ] || fail "the server keeps its files elsewhere"
+there grep -q storage "$settings" || fail "the settings file there does not name it"
+[ "$(sql "select count(*) from paperboat.installation_machines where 'storage'=any(parts) and name='machine-b'")" = 1 ] || fail "the list of servers does not have it"
+}
+part files
 
 uninstalled() {
 step "uninstall leaves nothing on the second machine"

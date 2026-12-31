@@ -17,6 +17,49 @@ func (m testMachine) pages(ctx context.Context, machines *Machines, in PagesRequ
 
 // The console moves from the server's machine to another one and back: the machine that had it keeps the name until the other one
 // serves the page, and nobody else can take it.
+// A new file storage on another machine becomes the server's, for the admin who made its line; nobody else can change it.
+func TestAMachineGivesItsFileStorageOnPostgres(t *testing.T) {
+	ctx, machines := machinesOnPostgres(t)
+	var gave []string
+	machines.UseStorage = func(_ context.Context, operator string, keys installation.StorageKeys) error {
+		gave = append(gave, operator+" "+keys.AccessKey)
+		return nil
+	}
+	line := func(operator string, parts ...string) string {
+		t.Helper()
+		code, _, err := machines.CreateCode(ctx, operator, parts)
+		if err != nil {
+			t.Fatal(err)
+		}
+		return code
+	}
+	server, other, watcher := newTestMachine(t), newTestMachine(t), newTestMachine(t)
+	keys := PagesRequest{Storage: &installation.StorageKeys{Region: "garage", Bucket: "paperboat", AccessKey: "GK1", SecretKey: "s"}}
+	if _, err := server.join(ctx, machines, line("", "server", "storage")); err != nil {
+		t.Fatal(err)
+	}
+	if _, _, err := machines.CreateCode(ctx, "operator_1", []string{"storage"}); !errors.Is(err, ErrRunsElsewhere) {
+		t.Fatalf("a second storage beside the server's: %v", err)
+	}
+	if err := server.pages(ctx, machines, PagesRequest{Leave: []string{"storage"}}); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := other.join(ctx, machines, line("operator_1", "storage")); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := watcher.join(ctx, machines, line("operator_1", "watcher")); err != nil {
+		t.Fatal(err)
+	}
+	for _, m := range []testMachine{server, watcher} {
+		if err := m.pages(ctx, machines, keys); !errors.Is(err, ErrMachine) {
+			t.Fatalf("a machine without the storage gave its keys: %v", err)
+		}
+	}
+	if err := other.pages(ctx, machines, keys); err != nil || !slices.Equal(gave, []string{"operator_1 GK1"}) {
+		t.Fatalf("%v %v", gave, err)
+	}
+}
+
 func TestThePagesMoveWithoutAGapOnPostgres(t *testing.T) {
 	ctx, machines := machinesOnPostgres(t)
 	machines.ClientAddressKey = "the-key"

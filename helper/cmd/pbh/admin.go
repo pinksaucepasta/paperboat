@@ -45,7 +45,7 @@ which works once, for three days. Run it on the machine of the server. Needs roo
 	machine := &cobra.Command{
 		Use:   "machine <parts>",
 		Short: "Print the install command for the machine of the console, admin panel or watcher",
-		Long: `Print the command that adds another machine for the console, the admin panel or the watcher, as "Add server" in the
+		Long: `Print the command that adds another machine for the console, the admin panel, the file storage or the watcher, as "Add server" in the
 admin panel does: for when the admin panel itself goes there. It works once, for one hour. Run it on the machine of the server.
 Needs root (it re-runs itself with sudo).`,
 		Example: "  pbh admin machine console,admin",

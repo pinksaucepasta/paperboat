@@ -44,10 +44,10 @@ PAPERBOAT_DNS_API_TOKEN_FILE=/root/secrets/cloudflare-token
 ```
 
 - **A database elsewhere:** take `database` out of `PAPERBOAT_PARTS` and give `PAPERBOAT_DATABASE_DSN`.
-- **File storage elsewhere:** set your S3 storage in the admin panel (Settings, Server), then take `storage` out of
+- **Your own file storage:** set your S3 storage in the admin panel (Settings, Server), then take `storage` out of
   `PAPERBOAT_PARTS`.
-- **The console, the admin panel or the watcher on a machine of its own:** in the admin panel, Servers, Add server,
-  choose it and run the command it shows on the machine. The console and the admin panel need ports 80 and 443 open there;
+- **The console, the admin panel, the file storage or the watcher on a machine of its own:** in the admin panel, Servers, Add server,
+  choose it and run the command it shows on the machine. All but the watcher need ports 80 and 443 open there;
   nothing else of the server runs on it. A node is added under Regions; a database of its own is set up before the server
   (`docs/self-hosting.md`).
 - **Moving the console or the admin panel:** 1. Run that command on the new machine; the old one keeps the name until the page

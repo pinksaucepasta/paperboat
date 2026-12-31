@@ -17,8 +17,10 @@ import (
 	"github.com/pinksaucepasta/paperboat/server/internal/db"
 	"github.com/pinksaucepasta/paperboat/server/internal/ownstorage"
 	"github.com/pinksaucepasta/paperboat/server/internal/secrets"
+	"github.com/pinksaucepasta/paperboat/server/internal/selfhost"
 	"github.com/pinksaucepasta/paperboat/server/internal/serversettings"
 	"github.com/pinksaucepasta/paperboat/server/internal/teambucket"
+	"github.com/pinksaucepasta/paperboat/shared/installation"
 )
 
 // ErrKeyNeeded: the stored secret key must not go to another host.
@@ -235,7 +237,11 @@ func (s *Service) Save(ctx context.Context, admin string, in Input) (Settings, e
 		if in.SecretKey != "" {
 			changes = append(changes, audit.Change{Field: "secret_key", After: "changed"})
 		}
-		return audit.NewWriter(nil).WriteTx(ctx, tx, audit.Event{ActorUserID: admin, ActorType: audit.ActorAdmin, EventType: "file_storage.changed",
+		actor := audit.ActorAdmin
+		if admin == "" { // pbh on the server's machine
+			actor = audit.ActorSystem
+		}
+		return audit.NewWriter(nil).WriteTx(ctx, tx, audit.Event{ActorUserID: admin, ActorType: actor, EventType: "file_storage.changed",
 			ResourceType: "file_storage", ResourceID: "file-storage", Changes: changes})
 	})
 	if err != nil {
@@ -243,6 +249,19 @@ func (s *Service) Save(ctx context.Context, admin string, in Input) (Settings, e
 	}
 	s.allowBrowsers(ctx, store)
 	return out, nil
+}
+
+// UseMachine changes to the storage pbh runs at endpoint on another machine. Files stay where they are: the storage beside the server was
+// taken away before a machine could get one.
+func (s *Service) UseMachine(ctx context.Context, admin, endpoint string, keys installation.StorageKeys) error {
+	_, err := s.Save(ctx, admin, Input{Place: S3, Endpoint: endpoint, Region: keys.Region, Bucket: keys.Bucket, PathStyle: true,
+		AccessKey: keys.AccessKey, SecretKey: keys.SecretKey, LeaveFiles: true})
+	var invalid Invalid
+	var probe *teambucket.ProbeError
+	if errors.As(err, &invalid) || errors.As(err, &probe) {
+		return &selfhost.JoinError{Code: "join_storage", Message: fmt.Sprintf("Paperboat can’t use the file storage at %s yet: %s", endpoint, err)}
+	}
+	return err
 }
 
 // leaveTx is a *LeftError when files stay in the old place unless leave, and has every upload that is not finished start again in

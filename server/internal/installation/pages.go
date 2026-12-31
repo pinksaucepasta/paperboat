@@ -13,6 +13,8 @@ import (
 	"slices"
 	"time"
 
+	"github.com/jackc/pgx/v5"
+
 	"github.com/pinksaucepasta/paperboat/server/internal/selfhost"
 	"github.com/pinksaucepasta/paperboat/shared/installation"
 )
@@ -39,6 +41,8 @@ func pagesOf(parts []string) []string {
 type PagesRequest struct {
 	Serve []string `json:"serve,omitempty"`
 	Leave []string `json:"leave,omitempty"`
+	// Storage is from a machine without the server that got the file storage with its last line.
+	Storage *installation.StorageKeys `json:"storage,omitempty"`
 }
 
 // PagesAnswer is what the pages of a machine read, by the names of the settings file.
@@ -84,6 +88,14 @@ func (m *Machines) Pages(ctx context.Context, r *http.Request, body []byte) erro
 	if json.Unmarshal(body, &in) != nil {
 		return ErrMachine
 	}
+	if in.Storage != nil {
+		if len(in.Leave) > 0 || !slices.Contains(parts, string(installation.Storage)) || slices.Contains(parts, string(installation.Server)) {
+			return ErrMachine
+		}
+		if err := m.useStorage(ctx, id, *in.Storage); err != nil || len(in.Serve) == 0 {
+			return err
+		}
+	}
 	asked := slices.Concat(in.Serve, in.Leave)
 	if len(asked) == 0 && len(pagesOf(parts)) > 0 { // it only asks for PageSettings
 		return nil
@@ -125,6 +137,22 @@ func (m *Machines) Pages(ctx context.Context, r *http.Request, body []byte) erro
  parts=ARRAY(SELECT p FROM unnest(parts) p WHERE p<>ALL($2::text[]) ORDER BY 1) WHERE machine_id=$1 AND NOT parts <@ $2::text[]`, id, in.Leave)
 		return err
 	})
+}
+
+// useStorage changes the server's file storage to that of machine id, for the operator who made its line.
+func (m *Machines) useStorage(ctx context.Context, id string, keys installation.StorageKeys) error {
+	var operator string
+	err := m.Store.Pool().QueryRow(ctx, `SELECT created_by FROM paperboat.installation_join_codes WHERE machine_id=$1 AND 'storage'=ANY(parts) ORDER BY used_at DESC LIMIT 1`, id).Scan(&operator)
+	if errors.Is(err, pgx.ErrNoRows) {
+		return ErrMachine
+	}
+	if err != nil {
+		return err
+	}
+	if operator == CommandLine {
+		operator = ""
+	}
+	return m.UseStorage(ctx, operator, keys)
 }
 
 // serve gives machine id the name of page p. Only the server's machine gives one away, and only it takes one from any machine.

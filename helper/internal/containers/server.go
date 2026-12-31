@@ -73,7 +73,7 @@ type ServerConfig struct {
 	Tracker string `json:"tracker_host,omitempty"`
 	// TrackerPages are the console and admin images whose source maps the tracker gets, also when the pages run on another machine.
 	TrackerPages []string `json:"tracker_pages,omitempty"`
-	// PagesOnly: the server runs on another machine; here are only the console, the admin panel or both, and their proxy (pages.go).
+	// PagesOnly: the server runs on another machine; here are only the console, the admin panel, the file storage or several of them, and their proxy (pages.go).
 	PagesOnly bool `json:"pages_only,omitempty"`
 }
 
@@ -214,8 +214,8 @@ func (c ServerConfig) Validate() error {
 	if !ValidDomain(c.Domain) {
 		return errors.New("PAPERBOAT_DOMAIN must be a lowercase DNS name such as paperboat.example.com")
 	}
-	if c.PagesOnly && c.Images.Console == "" && c.Images.Admin == "" {
-		return errors.New("neither the console nor the admin panel runs here")
+	if c.PagesOnly && c.Images.Console == "" && c.Images.Admin == "" && !c.Storage {
+		return errors.New("neither the console, the admin panel nor the file storage runs here")
 	}
 	if !c.PagesOnly && !ValidEmail(c.Email) {
 		return errors.New("PAPERBOAT_OPERATOR_EMAIL must be a plain address such as ops@example.com")

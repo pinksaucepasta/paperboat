@@ -39,6 +39,8 @@ type Machines struct {
 	TunnelDomain, RuntimeDomain string
 	// ClientAddressKey is what a console or admin panel signs its visitors' addresses with (config ConsoleClientIPKey).
 	ClientAddressKey string
+	// UseStorage has the server keep its files in the storage that a machine of the installation runs from now on, for operator.
+	UseStorage func(ctx context.Context, operator string, keys installation.StorageKeys) error
 }
 
 const (
@@ -71,7 +73,7 @@ func many(part string) bool {
 
 // notOffered reports a part that no command under Servers adds: a node is added under Regions, the database before the server is set up.
 func notOffered(part string) bool {
-	return part != string(installation.Watcher) && !page(part)
+	return part != string(installation.Watcher) && part != string(installation.Storage) && !page(part)
 }
 
 func validParts(parts []string) bool {
@@ -82,7 +84,7 @@ func validParts(parts []string) bool {
 		}
 		seen[part] = true
 	}
-	return len(parts) > 0 && (!seen[string(installation.Storage)] && !seen[string(installation.Tracker)] || seen[string(installation.Server)])
+	return len(parts) > 0 && (!seen[string(installation.Tracker)] || seen[string(installation.Server)])
 }
 
 // CommandLine made a code with `pbh admin machine` on the server’s machine, before anybody can sign in to the admin panel. The code is

@@ -1332,6 +1332,7 @@ command
 command_failed
 command_sealed
 commandhint
+commandreport
 commands
 commas
 commented
@@ -3664,6 +3665,7 @@ join_id
 join_not_allowed
 join_refused
 join_region_removed
+join_storage
 join_team
 join_unknown
 join_unreachable

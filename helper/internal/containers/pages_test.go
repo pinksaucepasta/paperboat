@@ -14,13 +14,16 @@ import (
 func TestAPageAloneRunsWithoutAnythingOfTheServer(t *testing.T) {
 	dir := t.TempDir()
 	images := ServerImages{Proxy: "registry.example.test/caddy:2", Console: "registry.example.test/console:1"}
-	if _, err := PagesConfig("https://boat.example.test", images, false, false); err == nil {
+	if _, err := PagesConfig("https://boat.example.test", images, false, false, false); err == nil {
 		t.Error("a server without api. in its name was accepted")
 	}
-	if _, err := PagesConfig("https://api.boat.example.test", ServerImages{Proxy: images.Proxy}, false, false); err == nil {
+	if _, err := PagesConfig("https://api.boat.example.test", ServerImages{Proxy: images.Proxy}, false, false, false); err == nil {
 		t.Error("a machine without a page was accepted")
 	}
-	c, err := PagesConfig("https://api.boat.example.test", images, false, true)
+	if files, err := PagesConfig("https://api.boat.example.test", ServerImages{Proxy: images.Proxy}, true, false, false); err != nil || SavePages(t.TempDir(), files, "") != nil || !slices.Equal(files.Hosts(), []string{"s3.boat.example.test"}) {
+		t.Errorf("a file storage alone: %+v %v", files, err)
+	}
+	c, err := PagesConfig("https://api.boat.example.test", images, false, false, true)
 	if err != nil {
 		t.Fatal(err)
 	}

@@ -12,7 +12,7 @@ const (
 	Console  Part = "console"
 	Admin    Part = "admin"
 	Database Part = "database"
-	Storage  Part = "storage" // Garage; only beside the server
+	Storage  Part = "storage" // Garage
 	Tracker  Part = "tracker" // the error tracker, GlitchTip; only beside the server
 	Node     Part = "node"    // tunnels, relay or both; which of them is a switch in the admin panel
 	Watcher  Part = "watcher"
@@ -22,7 +22,7 @@ const (
 var Parts = []Part{Database, Storage, Tracker, Server, Console, Admin, Node, Watcher}
 
 // AwayParts are the parts a machine without the server can run.
-var AwayParts = []Part{Database, Console, Admin, Node, Watcher}
+var AwayParts = []Part{Database, Storage, Console, Admin, Node, Watcher}
 
 // SettingsFile is the one settings file: owner root, mode 0600, KEY=VALUE lines with comments. A secret is NAME=value or
 // NAME_FILE=path.
@@ -111,6 +111,14 @@ const ShownSettingsFile = "settings-file.json"
 // that runs a page without it.
 var PageSettings = []string{"PAPERBOAT_BROWSER_LOGIN_ORIGIN", "PAPERBOAT_WORKOS_CLIENT_ID", "PAPERBOAT_MAIL_SITE_URL",
 	ConsoleSentryDSN, AdminSentryDSN, StatusAdminURL, StripeDashboard}
+
+// StorageKeys are how the server signs in to the file storage pbh runs on another machine, which made them and gives them to the server.
+type StorageKeys struct {
+	Region    string `json:"region"`
+	Bucket    string `json:"bucket"`
+	AccessKey string `json:"access_key"`
+	SecretKey string `json:"secret_key"`
+}
 
 // ShownSetting is one setting as the admin panel shows it; a secret comes without its value.
 type ShownSetting struct {

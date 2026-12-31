@@ -118,7 +118,7 @@ func installationError(w http.ResponseWriter, r *http.Request, err error) {
 	case errors.Is(err, installed.ErrParts), errors.Is(err, installed.ErrMachine):
 		writeError(w, r, http.StatusBadRequest, "validation_failed", sentence(err))
 	case errors.Is(err, installed.ErrRunsElsewhere):
-		writeError(w, r, http.StatusConflict, "part_runs_elsewhere", "Another machine already runs this part. Remove it there first.")
+		writeError(w, r, http.StatusConflict, "part_runs_elsewhere", "Another machine already runs this part. Take it out of PAPERBOAT_PARTS there and run pbh apply first.")
 	case errors.Is(err, installed.ErrCertificateNames):
 		writeError(w, r, http.StatusConflict, "certificate_names_changed", "The signing request is not for this machine's names. Ask for the names and send a new one.")
 	case errors.Is(err, installed.ErrRunsServer):
