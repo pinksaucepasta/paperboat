@@ -29,6 +29,7 @@ type TerminalInputQueue struct {
 	next    uint64
 	limit   int
 	pending map[uint64]TerminalInput
+	taken   uint64        // the last sequence a link was given to send: nothing is added to it or an earlier one
 	room    chan struct{} // closed when an answer frees space; nil while nobody waits
 	owner   TerminalInputSender
 }
@@ -119,6 +120,22 @@ func (q *TerminalInputQueue) WaitEmpty(ctx context.Context) error {
 	}
 }
 
+// EnqueueMerged is EnqueueWait that adds data to the last input while no link has taken it, so keys typed while the
+// network is away take one place in the queue, up to max bytes, and never make their sender wait. A lone Ctrl-C stays
+// alone: the host treats it apart.
+func (q *TerminalInputQueue) EnqueueMerged(done <-chan struct{}, data []byte, max int) (uint64, error) {
+	q.mu.Lock()
+	last, ok := q.pending[q.next]
+	if ok && q.next > q.taken && string(last.Data) != "\x03" && string(data) != "\x03" && len(last.Data)+len(data) <= max {
+		last.Data = append(last.Data, data...)
+		q.pending[q.next] = last
+		defer q.mu.Unlock()
+		return q.next, nil
+	}
+	q.mu.Unlock()
+	return q.EnqueueWait(done, data)
+}
+
 // Complete removes input the host has answered, whatever its status.
 func (q *TerminalInputQueue) Complete(sequence uint64) {
 	if q == nil {
@@ -155,6 +172,9 @@ func (q *TerminalInputQueue) After(sequence uint64) []TerminalInput {
 		}
 	}
 	slices.SortFunc(items, func(a, b TerminalInput) int { return cmp.Compare(a.Sequence, b.Sequence) })
+	if len(items) > 0 {
+		q.taken = max(q.taken, items[len(items)-1].Sequence)
+	}
 	return items
 }
 
@@ -172,7 +192,7 @@ func (q *TerminalInputQueue) Reconcile(hostSequence uint64, owner TerminalInputS
 	q.mu.Lock()
 	defer q.mu.Unlock()
 	defer q.freedLocked()
-	q.owner = owner
+	q.owner, q.taken = owner, q.next // what is resent goes as it went
 	for sequence, item := range q.pending {
 		if sequence < hostSequence {
 			decided = append(decided, item)

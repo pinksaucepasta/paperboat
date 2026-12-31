@@ -901,25 +901,9 @@ func (c *helperTerminalConn) Write(p []byte) (int, error) {
 	}
 	// Every chunk is queued first: what is not answered before a transport loss
 	// is sent again by the next attachment, so nothing typed is lost.
-	var chunks []resolver.TerminalInput
-	for rest := p; len(rest) > 0; {
-		size := min(len(rest), helperInputChunkBytes)
-		// Ctrl-C goes in a record of its own: the host delivers a lone interrupt ahead of input the program has not
-		// read (a paste into a flood), however stdin reads joined it to the bytes before it.
-		if at := bytes.IndexByte(rest[:size], 0x03); at == 0 {
-			size = 1
-		} else if at > 0 {
-			size = at
-		}
-		sequence, queueErr := c.inputQueue.EnqueueWait(c.done, rest[:size])
-		if queueErr != nil {
-			if len(chunks) == 0 {
-				return 0, queueErr
-			}
-			break
-		}
-		chunks = append(chunks, resolver.TerminalInput{Sequence: sequence, Data: rest[:size]})
-		rest = rest[size:]
+	chunks, err := c.enqueueInput(p, c.inputQueue.EnqueueWait)
+	if err != nil {
+		return 0, err
 	}
 	owner := c.inputQueue.Owner(c)
 	sent, err := owner.SendPending()
@@ -940,6 +924,30 @@ func (c *helperTerminalConn) Write(p []byte) (int, error) {
 		return written, resolver.ErrTerminalInputQueueFull
 	}
 	return written, nil
+}
+
+// enqueueInput queues p in records of at most helperInputChunkBytes; it fails only when none could be queued.
+func (c *helperTerminalConn) enqueueInput(p []byte, enqueue func(<-chan struct{}, []byte) (uint64, error)) (chunks []resolver.TerminalInput, err error) {
+	for rest := p; len(rest) > 0; {
+		size := min(len(rest), helperInputChunkBytes)
+		// Ctrl-C goes in a record of its own: the host delivers a lone interrupt ahead of input the program has not
+		// read (a paste into a flood), however stdin reads joined it to the bytes before it.
+		if at := bytes.IndexByte(rest[:size], 0x03); at == 0 {
+			size = 1
+		} else if at > 0 {
+			size = at
+		}
+		sequence, queueErr := enqueue(c.done, rest[:size])
+		if queueErr != nil {
+			if len(chunks) == 0 {
+				return nil, queueErr
+			}
+			break
+		}
+		chunks = append(chunks, resolver.TerminalInput{Sequence: sequence, Data: rest[:size]})
+		rest = rest[size:]
+	}
+	return chunks, nil
 }
 
 // SendPending implements resolver.TerminalInputSender.

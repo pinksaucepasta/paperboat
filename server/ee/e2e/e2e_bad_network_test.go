@@ -199,15 +199,21 @@ func TestE2EBadNetwork(t *testing.T) {
 	}
 	type limits struct {
 		goesOn, median, p99 time.Duration
-		marked              bool // output may be missing where the mark says so
 	}
 	var table strings.Builder
 	fmt.Fprintf(&table, "%-34s %-15s %6s %6s %9s %8s %5s %8s %8s %8s\n", "case", "path", "keys", "lines", "missing", "marks", "again", "goes on", "median", "99th")
-	typed := map[string]int{}
+	typed, got := map[string]int{}, map[string]int{} // keys typed and keys the program had before the case
 	// One case: the fault, held for as long as it lasts, then healed, and typing for a while after it.
 	run := func(name string, limit limits, fault func() error, lasts time.Duration, heal func() error, after time.Duration) {
 		e.step(name, func() error {
-			if err := all(func(p *person) error { _, err := p.ask("begin", time.Minute); return err }); err != nil {
+			if err := all(func(p *person) error {
+				keys, err := e.docker(machine, "cat", keysOf(p))
+				if err != nil {
+					return err
+				}
+				_, err = p.ask(fmt.Sprintf("begin %d", len(keys)), time.Minute)
+				return err
+			}); err != nil {
 				return err
 			}
 			time.Sleep(time.Second)
@@ -242,20 +248,20 @@ func TestE2EBadNetwork(t *testing.T) {
 					goesOn = c.longest()
 				}
 				fmt.Fprintf(&table, "%-34s %-15s %6d %6d %9d %8d %5d %7.1fs %6dms %6dms\n", name, p.path, len(c.Sent)-typed[p.client], c.Lines, c.Missing, c.Marks, c.Again, goesOn.Seconds(), c.Median, c.P99)
-				typed[p.client] = len(c.Sent)
 				t.Logf("%s, %s: silences %.3f, pb said %q, strange %q", name, p.path, c.Silences, c.Notices, c.Strange)
-				got, readErr := e.docker(machine, "cat", keysOf(p))
+				keys, readErr := e.docker(machine, "cat", keysOf(p))
 				if readErr != nil {
 					err = errors.Join(err, readErr)
-				} else if got != c.Sent {
-					err = errors.Join(err, fmt.Errorf("%s: %d keys typed, the program got %d: they part at key %d", p.path, len(c.Sent), len(got), partAt(c.Sent, got)))
+				} else if sent, arrived := c.Sent[typed[p.client]:], keys[got[p.client]:]; arrived != sent {
+					err = errors.Join(err, fmt.Errorf("%s: %d keys typed, the program got %d: they part at key %d", p.path, len(sent), len(arrived), partAt(sent, arrived)))
 				}
+				typed[p.client], got[p.client] = len(c.Sent), len(keys)
 				switch {
 				case !c.OK:
 					err = errors.Join(err, fmt.Errorf("%s: %d keys were never answered", p.path, c.Unanswered))
 				case c.Again > 0 || len(c.Strange) > 0:
 					err = errors.Join(err, fmt.Errorf("%s: %d lines came twice, and %q", p.path, c.Again, c.Strange))
-				case (c.Missing > 0 || c.Marks > 0) && !limit.marked:
+				case c.Missing > 0 || c.Marks > 0:
 					err = errors.Join(err, fmt.Errorf("%s: %d lines are missing, %d marks", p.path, c.Missing, c.Marks))
 				case goesOn > limit.goesOn:
 					err = errors.Join(err, fmt.Errorf("%s: went on after %s, limit %s", p.path, goesOn, limit.goesOn))
