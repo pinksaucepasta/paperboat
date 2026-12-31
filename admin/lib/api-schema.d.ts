@@ -10120,7 +10120,7 @@ export interface paths {
         put?: never;
         /**
          * Start setting up a second factor
-         * @description For somebody signed in, and for a sign-in at second_factor_setup, whose cookie and CSRF token count here. Somebody signed in without a password needs a sign-in of the last 15 minutes. Error codes: second_factor_on, reauthentication_required.
+         * @description For somebody signed in, and for a sign-in at second_factor_setup, whose cookie and CSRF token count here. Somebody signed in sends the password; without one they need a sign-in of the last 15 minutes. Error codes: second_factor_on, wrong_credentials, sign_in_locked, reauthentication_required.
          */
         post: operations["post_v1_auth_second_factor_setup"];
         delete?: never;
@@ -44713,7 +44713,14 @@ export interface operations {
             path?: never;
             cookie?: never;
         };
-        requestBody?: never;
+        requestBody: {
+            content: {
+                "application/json": {
+                    /** @description Left out during a sign-in, and by someone who has none. */
+                    password?: string;
+                };
+            };
+        };
         responses: {
             /** @description Result in a data envelope. */
             200: {

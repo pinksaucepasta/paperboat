@@ -47,6 +47,9 @@ func TestAddingAWayToSignInNeedsProof(t *testing.T) {
 	f := oidclogintest.New(t)
 	p := s.provider(t, ctx, f, false, true)
 	id, _ := s.account(t, ctx)
+	if _, err := s.SetupFactor(ctx, Person{UserID: id}, Proof{SignedInAt: time.Now()}); err != ErrWrongCredentials {
+		t.Fatalf("an authenticator that would lock the owner out: %v", err)
+	}
 	secret, _, _ := s.enroll(t, ctx, Person{UserID: id})
 	connect := func(proof Proof) error {
 		_, _, err := s.ConnectProvider(ctx, p.ID, id, proof)
@@ -81,7 +84,7 @@ func TestAddingAWayToSignInNeedsProof(t *testing.T) {
 			return passkeyError(err)
 		},
 		"an authenticator": func(at time.Time) error {
-			_, err := s.SetupFactor(ctx, Person{UserID: id, SignedInAt: at})
+			_, err := s.SetupFactor(ctx, Person{UserID: id}, Proof{SignedInAt: at})
 			return err
 		},
 	}
@@ -100,6 +103,27 @@ func TestAddingAWayToSignInNeedsProof(t *testing.T) {
 	}
 	if err := s.ChangePassword(ctx, id, "", Proof{SignedInAt: time.Now()}, testPassword); err != nil {
 		t.Errorf("a first password after a sign-in just now: %v", err)
+	}
+}
+
+// Where passwords are switched off nobody is asked for theirs: it signs in nowhere and cannot be reset.
+func TestAPasswordThatIsSwitchedOffIsNoProof(t *testing.T) {
+	s, ctx := testService(t)
+	f := oidclogintest.New(t)
+	p := s.provider(t, ctx, f, false, true)
+	id, _ := s.account(t, ctx)
+	s.set(t, func(r *signinrules.Rules) { r.Password = false })
+	if m, err := s.Methods(ctx, id); err != nil || m.Password {
+		t.Fatalf("the page asks for it: %+v %v", m, err)
+	}
+	if _, _, err := s.ConnectProvider(ctx, p.ID, id, Proof{SignedInAt: time.Now()}); err != nil {
+		t.Fatalf("after a sign-in just now: %v", err)
+	}
+	if _, _, err := s.ConnectProvider(ctx, p.ID, id, Proof{Password: testPassword}); err != ErrSignInAgain {
+		t.Fatalf("with the password and an old sign-in: %v", err)
+	}
+	if err := s.ChangePassword(ctx, id, "", Proof{Password: testPassword, SignedInAt: time.Now()}, testPassword+" 2"); err != ErrPasswordOff {
+		t.Fatalf("a new password nobody can use: %v", err)
 	}
 }
 

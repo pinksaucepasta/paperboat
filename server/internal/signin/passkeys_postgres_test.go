@@ -111,6 +111,26 @@ func TestAPasskeyIsAddedWithProofAndSignsInForBothFactors(t *testing.T) {
 	}
 }
 
+// The browser offers the vault's passkeys at the sign-in too. The answer must not make it forget one.
+func TestAPasskeyOfTheVaultIsNotUnknown(t *testing.T) {
+	s, ctx := testService(t)
+	id, _ := s.account(t, ctx)
+	key := s.withPasskey(t, ctx, id)
+	if _, err := s.Store.Pool().Exec(ctx, `INSERT INTO paperboat.environment_password_vaults(account_id,generation,document_id,envelope) VALUES($1,1,'sha256:'||repeat('0',64),'x')`, id); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := s.Store.Pool().Exec(ctx, `INSERT INTO paperboat.environment_vault_passkeys(account_id,credential_id,name,salt,public_key,signature,wrapped_key)
+ SELECT user_id,credential_id,'Mac',decode(repeat('00',32),'hex'),'x',decode(repeat('00',64),'hex'),'x' FROM paperboat.sign_in_passkeys WHERE user_id=$1`, id); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := s.Store.Pool().Exec(ctx, `DELETE FROM paperboat.sign_in_passkeys WHERE user_id=$1`, id); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := s.passkeySignIn(t, ctx, key); !errors.Is(err, ErrPasskeyRefused) || errors.Is(err, ErrPasskeyUnknown) {
+		t.Fatal(err)
+	}
+}
+
 // Somebody whose provider an admin switched off, and who has no password, keeps the last passkey.
 func TestTheLastWayToSignInIsNotRemoved(t *testing.T) {
 	s, ctx := testService(t)

@@ -123,6 +123,29 @@ await section("connecting a provider", async () => {
     await it.context.close()
   }
 })
+await section("setting up an authenticator", async () => {
+  const it = await start({}, [own, ...session])
+  const sent = []
+  const second_factor = { on: false, required: false, recovery_codes_left: 0 }
+  await it.context.route(/\/api\/v1\/auth\/methods/, (route) =>
+    route.fulfill({ json: { data: { password: true, second_factor, providers: [] } } }),
+  )
+  await it.context.route(/\/api\/v1\/auth\/second-factor\/setup$/, (route) => {
+    sent.push(route.request().postDataJSON())
+    const secret = "JBSWY3DPEHPK3PXP"
+    return route.fulfill({ json: { data: { secret, otpauth_url: `otpauth://totp/Paperboat:lisa?secret=${secret}` } } })
+  })
+  await it.page.goto(`${origin}/account`, { timeout: 90_000 })
+  await it.page.waitForFunction(() => !document.querySelector(".shell-delay"))
+  await button(it.page, "Set up").click()
+  const dialog = it.page.getByRole("dialog")
+  await dialog.getByLabel("Password").fill(password)
+  await picture(it.page, "console-set-up")
+  await button(dialog, "Continue").click()
+  pass("setting up an authenticator: the key comes after the password", await shown(dialog.getByLabel("6-digit code")))
+  pass("setting up an authenticator asks once", sent.length === 1 && sent[0].password === password)
+  await it.context.close()
+})
 await section("our own cloud, where WorkOS does the sign-in", async () => {
   server = account([listed("Mac", 9)])
   const { context, page } = await start({ selfHosted: false }, session)

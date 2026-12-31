@@ -18,17 +18,18 @@ import {
   signInSessionsPageSize,
   signInSessionsQuery,
   startProvider,
+  type FactorSetup,
   type RecoveryCodes as Codes,
 } from "@/lib/accounts"
 import { useApiQuery } from "@/lib/api"
 import { removePasskey, useVaultPasskeys } from "@/lib/envvault/passkeys"
-import { Failed } from "@/components/error-reference"
+import { errorToast, Failed } from "@/components/error-reference"
 import { FormDialog } from "@/components/form-dialog"
 import { TextField } from "@/components/fields"
 import { NewPassword } from "@/components/new-password"
 import { SignInPasskeys } from "@/components/passkey-list"
 import { useProof, type SignInProof } from "@/components/proof-fields"
-import { SecondFactorSetup } from "@/components/accounts/second-factor"
+import { SecondFactorSetup, setupFactor } from "@/components/accounts/second-factor"
 import { ConfirmAction } from "@/components/list-toolbar"
 import { LoadError } from "@/components/load-error"
 import { RecoveryCodes } from "@/components/recovery-codes"
@@ -157,16 +158,7 @@ export function SignInMethodsSection() {
         <PasswordDialog has={data.password} factor={data.second_factor.on} close={close} />
       )}
       {(open === "off" || open === "codes") && <CodeDialog what={open} close={close} />}
-      {open === "setup" && (
-        <Dialog open onOpenChange={(next) => !next && close()}>
-          <DialogContent className="max-h-[90svh] gap-4 overflow-y-auto sm:max-w-sm">
-            <DialogHeader>
-              <DialogTitle>Set up a second factor</DialogTitle>
-            </DialogHeader>
-            <SecondFactorSetup onDone={close} />
-          </DialogContent>
-        </Dialog>
-      )}
+      {open === "setup" && data && <SetupDialog password={data.password} close={close} />}
       {typeof open === "object" && "connect" in open && data && (
         <ConnectDialog
           provider={open.connect}
@@ -189,6 +181,39 @@ export function SignInMethodsSection() {
         />
       )}
     </Section>
+  )
+}
+
+/** The password, where there is one, then the key and its first code. */
+function SetupDialog({ password, close }: { password: boolean; close: () => void }) {
+  const title = "Set up a second factor"
+  const { ready, value, fields } = useProof({ password, code: false })
+  const [made, setMade] = useState<FactorSetup>()
+  if (password && !made)
+    return (
+      <FormDialog
+        title={title}
+        action="Continue"
+        pending="Continuing…"
+        close={close}
+        valid={ready}
+        run={async () => {
+          setMade(await setupFactor(value))
+          return false
+        }}
+      >
+        {fields}
+      </FormDialog>
+    )
+  return (
+    <Dialog open onOpenChange={(next) => !next && close()}>
+      <DialogContent className="max-h-[90svh] gap-4 overflow-y-auto sm:max-w-sm">
+        <DialogHeader>
+          <DialogTitle>{title}</DialogTitle>
+        </DialogHeader>
+        <SecondFactorSetup made={made} onDone={close} />
+      </DialogContent>
+    </Dialog>
   )
 }
 
@@ -221,17 +246,14 @@ export function PasskeysSection() {
   const options = useApiQuery(signInOptionsQuery).data
   const vault = useVaultPasskeys()
   const opensVault = (id: string) => vault.data?.passkeys.some((passkey) => passkey.id === id)
-  // The server keeps the last way in, so the vault keeps its passkey then too.
-  const only =
-    list.data?.passkeys.length === 1 &&
-    !methods?.password &&
-    !methods?.providers.some((mine) => options?.providers.some((on) => on.provider_id === mine.provider_id))
   const remove = async (id: string) => {
-    if (opensVault(id) && !only) {
-      await removePasskey(id)
+    const inVault = opensVault(id)
+    const left = await passkeyServer.remove(id) // first: the server keeps the last way in
+    if (inVault) {
+      await removePasskey(id).catch((error) => errorToast("Couldn’t remove the passkey from your vault", error))
       void vault.refetch()
     }
-    return passkeyServer.remove(id)
+    return left
   }
   return (
     <SignInPasskeys

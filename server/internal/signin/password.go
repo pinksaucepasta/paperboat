@@ -269,6 +269,11 @@ func mayMailTx(ctx context.Context, tx *db.Tx, form, email string) (bool, error)
 // ChangePassword is for a signed-in person who proves who they are (proveTx; never with a recovery code, as in the admin panel). Every other
 // sign-in ends; joined computers, API tokens and AI agents stay.
 func (s *Service) ChangePassword(ctx context.Context, userID, sessionID string, p Proof, next string) error {
+	if rules, err := signinrules.Read(ctx, s.Store.Pool()); err != nil {
+		return err
+	} else if !rules.Password {
+		return ErrPasswordOff
+	}
 	c, err := s.check(ctx, byID, userID, p.Password)
 	if err != nil {
 		return err
@@ -345,9 +350,16 @@ func (s *Service) proven(ctx context.Context, userID string, p Proof, apply func
 }
 
 // proveTx is the fresh proof that a change of how somebody signs in needs, so that a stolen open session is not enough: the
-// password (c, of userID) where there is one, and a code of the authenticator when the second factor is on; with neither, a
+// password (c, of userID) where there is one that signs in here, and a code of the authenticator when the second factor is on; with neither, a
 // sign-in just now. refused says what was wrong; the caller commits, so that it counts.
 func (s *Service) proveTx(ctx context.Context, tx *db.Tx, c checked, userID string, p Proof) (refused, err error) {
+	rules, err := signinrules.Read(ctx, tx)
+	if err != nil {
+		return nil, err
+	}
+	if !rules.Password {
+		c.stored = "" // switched off: nobody can be expected to know it, and it cannot be reset
+	}
 	if c.stored != "" {
 		if right, err := s.spendTx(ctx, tx, c, true); err != nil {
 			return nil, err

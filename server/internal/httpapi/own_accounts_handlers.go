@@ -322,22 +322,26 @@ func registerOwnAccountFactor(open openRoute, mine mineRoute, opts Options) {
 		return nil
 	})
 	// person is who sets the factor up: signed in, or on the way and required to. Either way with the CSRF token.
-	person := func(r *http.Request) (signin.Person, error) {
+	person := func(r *http.Request) (signin.Person, time.Time, error) {
 		user, session, err := opts.Auth.AuthenticateRequest(r.Context(), r)
 		if errors.Is(err, auth.ErrUnauthenticated) {
-			return signin.Person{Cookie: opts.Auth.SessionCookie(r), CSRF: r.Header.Get(auth.CSRFHeaderName)}, nil
+			return signin.Person{Cookie: opts.Auth.SessionCookie(r), CSRF: r.Header.Get(auth.CSRFHeaderName)}, time.Time{}, nil
 		}
 		if err == nil {
 			err = opts.Auth.ValidateCSRF(r.Context(), r)
 		}
-		return signin.Person{UserID: user.ID, SessionID: session.ID, SignedInAt: session.SignedInAt}, err
+		return signin.Person{UserID: user.ID, SessionID: session.ID}, session.SignedInAt, err
 	}
 	open("POST /v1/auth/second-factor/setup", func(w http.ResponseWriter, r *http.Request) error {
-		who, err := person(r)
+		password, _, ok := passkeyProofBody(w, r)
+		if !ok {
+			return signin.ErrInvalid
+		}
+		who, at, err := person(r)
 		if err != nil {
 			return err
 		}
-		out, err := s.SetupFactor(r.Context(), who)
+		out, err := s.SetupFactor(r.Context(), who, signin.Proof{Password: password, SignedInAt: at})
 		if err != nil {
 			return err
 		}
@@ -348,7 +352,7 @@ func registerOwnAccountFactor(open openRoute, mine mineRoute, opts Options) {
 		if err != nil {
 			return err
 		}
-		who, err := person(r)
+		who, _, err := person(r)
 		if err != nil {
 			return err
 		}

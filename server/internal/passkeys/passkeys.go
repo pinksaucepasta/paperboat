@@ -209,6 +209,14 @@ func (a *App) Check(ctx context.Context, q queryer, response []byte) (Proof, err
 	var raw []byte
 	err = q.QueryRow(ctx, `SELECT `+a.owner+`,credential FROM paperboat.sign_in_passkeys WHERE credential_id=$1 AND `+a.owner+` IS NOT NULL`, proof.id).Scan(&proof.Owner, &raw)
 	if errors.Is(err, pgx.ErrNoRows) {
+		// The console's vault has passkeys of the same address, which the browser offers here too: those must not be forgotten.
+		var vault bool
+		if err = q.QueryRow(ctx, `SELECT EXISTS(SELECT 1 FROM paperboat.environment_vault_passkeys WHERE credential_id=$1)`, proof.id).Scan(&vault); err != nil {
+			return Proof{}, err
+		}
+		if vault {
+			return Proof{}, fmt.Errorf("%w: it opens a vault only", ErrRefused)
+		}
 		return Proof{}, ErrUnknown
 	}
 	if err != nil {

@@ -129,7 +129,7 @@ func token(t *testing.T, link string) string {
 // enroll turns the second factor on and returns a clock-free way to make its codes.
 func (s *Service) enroll(t *testing.T, ctx context.Context, p Person) (secret string, recovery []string, out Outcome) {
 	t.Helper()
-	setup, err := s.SetupFactor(ctx, p)
+	setup, err := s.SetupFactor(ctx, p, Proof{Password: testPassword})
 	if err != nil {
 		t.Fatal(err)
 	}

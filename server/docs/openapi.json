@@ -75266,13 +75266,32 @@
       "post": {
         "operationId": "post_v1_auth_second_factor_setup",
         "summary": "Start setting up a second factor",
-        "description": "For somebody signed in, and for a sign-in at second_factor_setup, whose cookie and CSRF token count here. Somebody signed in without a password needs a sign-in of the last 15 minutes. Error codes: second_factor_on, reauthentication_required.",
+        "description": "For somebody signed in, and for a sign-in at second_factor_setup, whose cookie and CSRF token count here. Somebody signed in sends the password; without one they need a sign-in of the last 15 minutes. Error codes: second_factor_on, wrong_credentials, sign_in_locked, reauthentication_required.",
         "security": [
           {
             "cookieSession": [],
             "csrfHeader": []
           }
         ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "additionalProperties": false,
+                "required": [],
+                "properties": {
+                  "password": {
+                    "type": "string",
+                    "maxLength": 1024,
+                    "description": "Left out during a sign-in, and by someone who has none."
+                  }
+                }
+              }
+            }
+          }
+        },
         "responses": {
           "200": {
             "description": "Result in a data envelope.",
