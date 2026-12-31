@@ -174,15 +174,17 @@ class SelectionBar extends StatelessWidget {
 }
 
 /// Says that [what], hidden already, is deleted, everywhere in Files: Undo shows it again, and it is deleted for good
-/// when the message goes away. [commit] answers why something could not be deleted.
-void deleteWithUndo(
+/// when the message goes away or the app leaves the screen, which may be its end. Returns when it is undone or done.
+/// [commit] answers why something could not be deleted.
+Future<void> deleteWithUndo(
   BuildContext context,
   String what, {
   required VoidCallback undo,
   required Future<String?> Function() commit,
 }) {
   final messenger = ScaffoldMessenger.of(context)..removeCurrentSnackBar();
-  messenger
+  final app = AppLifecycleListener(onHide: messenger.removeCurrentSnackBar);
+  return messenger
       .showSnackBar(
         SnackBar(
           content: Text('Deleted $what'),
@@ -192,6 +194,7 @@ void deleteWithUndo(
       )
       .closed
       .then((reason) async {
+        app.dispose();
         if (reason == SnackBarClosedReason.action) return;
         String? failed;
         try {

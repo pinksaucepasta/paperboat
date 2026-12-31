@@ -84,6 +84,19 @@ class ListingModel extends ChangeNotifier {
     notifyListeners();
   }
 
+  /// The deletes that can still be undone, or are under way; null when there is none.
+  Future<void>? pendingDeletes;
+
+  /// Keeps [delete] in [pendingDeletes] until it has ended, undone or done.
+  void waitFor(Future<void> delete) {
+    final earlier = pendingDeletes;
+    late final Future<void> all;
+    all = Future.wait([?earlier, delete]).whenComplete(() {
+      if (identical(pendingDeletes, all)) pendingDeletes = null;
+    });
+    pendingDeletes = all;
+  }
+
   /// Hides files while their delete can still be undone.
   void hide(Iterable<String> ids) {
     _hidden.addAll(ids);

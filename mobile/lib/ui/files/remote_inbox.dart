@@ -81,16 +81,18 @@ class _ListingSectionState extends State<ListingSection> {
   void _delete(BuildContext context, List<RemoteFile> files) {
     final ids = [for (final f in files) f.id];
     _model.hide(ids);
-    deleteWithUndo(
-      context,
-      namesOf(files),
-      undo: () => _model.unhide(ids),
-      commit: () async {
-        final failed = (await _model.delete(ids)).failed;
-        return failed.isEmpty
-            ? null
-            : 'Couldn’t delete ${failed.length} of ${ids.length}: ${failed.first.message}';
-      },
+    _model.waitFor(
+      deleteWithUndo(
+        context,
+        namesOf(files),
+        undo: () => _model.unhide(ids),
+        commit: () async {
+          final failed = (await _model.delete(ids)).failed;
+          return failed.isEmpty
+              ? null
+              : 'Couldn’t delete ${failed.length} of ${ids.length}: ${failed.first.message}';
+        },
+      ),
     );
   }
 
@@ -482,19 +484,25 @@ class _Note extends StatelessWidget {
   }
 }
 
-/// A folder of an Inbox on a screen of its own, over a machine's ([machineId]) or this phone's (null).
+/// A folder of an Inbox on a screen of its own, over a machine's ([machineId]) or this phone's (null). Leaving it ends
+/// Undo there: this returns when what was deleted in it is gone, so what is read next is right.
 Future<void> openFolder(
   BuildContext context,
   String? machineId,
   RemoteFile folder,
-) {
+) async {
   final listing = AppScope.read(context).files.folderOf(machineId, folder.id);
-  return Navigator.of(context).push(
+  final messenger = ScaffoldMessenger.of(context);
+  await Navigator.of(context).push(
     MaterialPageRoute<void>(
       builder: (_) =>
           FolderScreen(machineId: machineId, folder: folder, listing: listing),
     ),
   );
+  if (listing.pendingDeletes case final pending?) {
+    messenger.removeCurrentSnackBar();
+    await pending;
+  }
 }
 
 /// One level of a folder, with everything the Inbox's own rows have.

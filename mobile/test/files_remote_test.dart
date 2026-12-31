@@ -287,6 +287,57 @@ void main() {
     expect(find.text('notes.txt'), findsNothing);
   });
 
+  const project = RemoteFile(id: 'd1', name: 'project', folder: true, items: 2);
+
+  testWidgets('leaving a folder ends Undo and deletes first', (tester) async {
+    final core = FakeCore()
+      ..remoteFiles = [project]
+      ..remoteFolders = {'d1': files};
+    await pumpApp(tester, core);
+    await openFiles(tester);
+    await openNasInbox(tester);
+    await tester.tap(find.text('project'));
+    await settle(tester);
+    await pickAction(tester, 'notes.txt', 'Delete');
+    expect(core.calls, isNot(contains('machines.inboxDelete m1 f2')));
+
+    core.calls.clear();
+    await tester.pageBack();
+    await settle(tester);
+    expect(find.text('Undo'), findsNothing);
+    final deleted = core.calls.indexOf('machines.inboxDelete m1 f2');
+    expect(deleted, isNonNegative);
+    expect(core.calls.lastIndexOf('machines.inbox m1 '), greaterThan(deleted));
+
+    await tester.tap(find.text('project'));
+    await settle(tester);
+    expect(find.text('backup.tar'), findsOneWidget);
+    expect(find.text('notes.txt'), findsNothing);
+  });
+
+  testWidgets('a delete is done when the app is left', (tester) async {
+    final core = FakeCore()..remoteFiles = files;
+    await pumpApp(tester, core);
+    await openFiles(tester);
+    await openNasInbox(tester);
+    await pickAction(tester, 'notes.txt', 'Delete');
+    for (final state in [
+      AppLifecycleState.inactive,
+      AppLifecycleState.hidden,
+    ]) {
+      tester.binding.handleAppLifecycleStateChanged(state);
+    }
+    await tester.pump();
+    expect(core.calls, contains('machines.inboxDelete m1 f2'));
+    for (final state in [
+      AppLifecycleState.inactive,
+      AppLifecycleState.resumed,
+    ]) {
+      tester.binding.handleAppLifecycleStateChanged(state);
+    }
+    await settle(tester);
+  });
+
   testWidgets('long press selects files and deletes them together', (
     tester,
   ) async {
@@ -307,8 +358,6 @@ void main() {
     await settle(tester);
     expect(core.calls, contains('machines.inboxDelete m1 f1,f2'));
   });
-
-  const project = RemoteFile(id: 'd1', name: 'project', folder: true, items: 2);
 
   testWidgets('a folder opens level by level, and a file in it downloads', (
     tester,

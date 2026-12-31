@@ -396,6 +396,7 @@ html:has([data-slot="sidebar-wrapper"]) {
 /*
  * In the server's HTML a button has no handler until the page's code runs, and in the prerendered shell it never gets
  * one: a click would be lost, so until then every button looks and is disabled, as Button is by itself. Links work.
+ * AppProviders keeps the keyboard off them.
  */
 body:has([data-waiting]) button,
 .shell-delay[data-html] button {
