@@ -177,6 +177,7 @@ type Router struct {
 	ranges  map[string]subnet    // subnet services by ID
 	exit    ExitRule
 	offline map[string]string // <machine>.<domain> of a machine that is not online, to its name
+	away    map[string]string // <name>.<domain> of a host whose machine is offline, to the machine's name
 	blocked map[string]bool   // names an access rule closes to this user
 	moved   map[string]string
 	short   []string      // hosts named <name>.<domain>, sorted (Service.Short)
@@ -247,18 +248,29 @@ func (r *Router) SetServices(services []Service) {
 	r.mu.Unlock()
 }
 
-// Short are the names of the hosts reached without a machine's name, sorted. The slice is not changed afterwards.
+// Short are the names of the hosts reached without a machine's name, sorted, those of an offline machine included.
 func (r *Router) Short() []string {
 	r.mu.RLock()
 	defer r.mu.RUnlock()
-	return r.short
+	return r.shortNames()
+}
+
+func (r *Router) shortNames() []string {
+	short := slices.Clone(r.short)
+	for name := range r.away {
+		label, _, _ := strings.Cut(name, ".")
+		short = append(short, label)
+	}
+	slices.Sort(short)
+	return slices.Compact(short)
 }
 
 // SetRefused says why names the snapshot gives no route for are refused, instead of as not published: offline has the
-// machines that are not online, by <machine>.<domain>, and blocked the service names an access rule closes.
-func (r *Router) SetRefused(offline map[string]string, blocked map[string]bool) {
+// machines that are not online, by <machine>.<domain>, away the hosts they published as <name>.<domain>, and blocked
+// the service names an access rule closes.
+func (r *Router) SetRefused(offline, away map[string]string, blocked map[string]bool) {
 	r.mu.Lock()
-	r.offline, r.blocked = offline, blocked
+	r.offline, r.away, r.blocked = offline, away, blocked
 	r.mu.Unlock()
 }
 
@@ -287,7 +299,7 @@ func (r *Router) SetMoved(moved map[string]string) {
 func (r *Router) LANRoutes(context.Context) (Routes, error) {
 	r.mu.RLock()
 	defer r.mu.RUnlock()
-	routes := Routes{Moved: r.moved, Short: r.short}
+	routes := Routes{Moved: r.moved, Short: r.shortNames()}
 	if r.exit != nil {
 		routes.Exit = r.exit.PAC()
 	}
@@ -330,8 +342,11 @@ func (r *Router) resolve(host string, port uint16) (Target, string, error) {
 		}
 		for machine, alias := range r.offline {
 			if strings.HasSuffix(name, "."+machine) {
-				return Target{}, "", &Refusal{Err: ErrOffline, Message: alias + " is offline, so what it publishes cannot be reached. Bring it back online, then retry."}
+				return Target{}, "", offlineRefusal(alias)
 			}
+		}
+		if alias, ok := r.away[name]; ok {
+			return Target{}, "", offlineRefusal(alias)
 		}
 	} else {
 		return Target{}, "", notRouted(host)
@@ -349,6 +364,10 @@ func (s Service) target(host string, port uint16) Target {
 
 func blockedRefusal(what string) *Refusal {
 	return &Refusal{Err: ErrBlocked, Message: "An access rule blocks " + what + ". Ask a workspace admin."}
+}
+
+func offlineRefusal(machine string) *Refusal {
+	return &Refusal{Err: ErrOffline, Message: machine + " is offline, so what it publishes cannot be reached. Bring it back online, then retry."}
 }
 
 func notRouted(host string) *Refusal {

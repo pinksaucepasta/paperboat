@@ -76,8 +76,8 @@ func TestE2EServices(t *testing.T) {
 		return waitFor(90*time.Second, func() error { return e.pbJSON(&nas, user, "service", "publish", publisher, lanNAS, "--name", "nas") })
 	})
 	t.Logf("published host: address %s, ports %s, name %s", nas.Address, nas.Ports, nas.FQDN)
-	if nas.Ports != "22,80" || nas.FQDN != "nas."+publisher+"."+domain {
-		t.Errorf("published host = %+v, want ports 22,80 found and the name nas.%s.%s", nas, publisher, domain)
+	if nas.Ports != "22,80" || nas.FQDN != "nas."+domain {
+		t.Errorf("published host = %+v, want ports 22,80 found and the name nas.%s", nas, domain)
 	}
 	use("web on e2e-nas", "curl -fsS -m 10 http://"+nas.Address+"/")
 	use("e2e-nas", ssh+nas.Address+" hostname")
