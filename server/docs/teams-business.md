@@ -137,7 +137,8 @@ provider. The token is shown once and stored as a hash; a team can have two, so 
 goes. A token reaches the people and groups of its own team only. Users and groups can be created, read, listed (`eq` filters,
 100 per page, `attributes` and `excludedAttributes`), replaced, patched and deleted; ETags, sorting, bulk requests and
 `POST /.search` are not supported. `/Schemas` names what is kept of a person (names, addresses, active); anything else a provider
-sends is accepted and not stored. Limits: 10,000 people,
+sends, the enterprise extension too, is accepted and not stored. A group's members are people, each with its `$ref`; one the
+provider has not sent yet joins the group when it does. Limits: 10,000 people,
 1,000 groups, 100,000 memberships, 1 MB per request, 3,000 requests a minute per team.
 
 - The provider says who is in the team; it never opens, confirms, renames or takes over an account. Active people with an email in
@@ -148,7 +149,8 @@ sends is accepted and not stored. Limits: 10,000 people,
 - The owner and the admins get a mail when somebody sets up or removes the sync, makes or removes a token, or saves a Google
   key.
 - **Group and role:** map groups to `admin`, `billing`, `auditor` or `member` (`pb team scim map <team> <group> <role>`).
-  Someone in several mapped groups gets the highest role (admin, billing, auditor, member); everybody else is a member. With
+  Someone in several mapped groups gets the highest role (admin, billing, auditor, member); everybody else is a member. Who was
+  in the team before the provider listed them keeps their role until a mapped group gives them one. With
   "only people in mapped groups" on, the others do not join. Only the owner maps a group to admin, changes or removes such a
   mapping, like making an admin by hand. While there is one, a new token, a new Google key and another sign-in provider need
   the owner too, because they decide who is in the group.
@@ -158,7 +160,9 @@ sends is accepted and not stored. Limits: 10,000 people,
 - **Leaving:** a person the provider deactivates or deletes leaves the team in the same request, with everything that ends
   when somebody leaves; their private account stays. Active again, they come back with the role of their groups. Changes of
   groups count within seconds. The owner is never removed or changed by the provider.
-- Seats are added automatically when people are added (a normal seat change). Without a paid plan nobody is added, and leaving
+- A person the provider deactivated who signs in at the company is told that it turned their access off: no account, no seat.
+- Seats are added automatically when people are added (a normal seat change). A declined card is asked again after an hour, or
+  once the owner buys a seat; a team that waits for its seats keeps no other team's people out. Without a paid plan nobody is added, and leaving
   still works.
 - Turning SCIM off keeps everyone; they become ordinary members.
 

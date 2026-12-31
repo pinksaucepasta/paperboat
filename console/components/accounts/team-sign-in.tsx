@@ -113,6 +113,11 @@ function Steps({ entrance, after, invitation }: { entrance: Entrance; after?: st
           This account has no access to {name}. Ask one of its admins for an invitation.
         </p>
       )}
+      {next === "access_off" && (
+        <p className="text-sm text-muted-foreground">
+          Your company turned off your access to {name}. If that is a mistake, ask its IT team.
+        </p>
+      )}
       {next === "work_only" && (
         <>
           <p className="text-sm text-muted-foreground">{name} only allows work accounts.</p>

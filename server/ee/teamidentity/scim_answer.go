@@ -33,11 +33,19 @@ func standardAnswers(next http.Handler) http.Handler {
 				writeSCIMError(w, http.StatusMethodNotAllowed, "This can only be read.")
 				return
 			}
-			mend = map[string]func(map[string]any){"ServiceProviderConfig": withoutEmptyAddresses, "Schemas": keptAttributes}[kind]
+			mend = map[string]func(map[string]any){"ServiceProviderConfig": withoutEmptyAddresses, "Schemas": keptAttributes,
+				"ResourceTypes": func(published map[string]any) { delete(published, "schemaExtensions") }}[kind]
 		case "Users", "Groups":
 			wanted, unwanted := askedAttributes(r)
-			if len(wanted)+len(unwanted) > 0 {
-				mend = func(answer map[string]any) { onlyAsked(answer, wanted, unwanted) }
+			if kind == "Users" || len(wanted)+len(unwanted) > 0 {
+				mend = func(answer map[string]any) {
+					if named, ok := answer["schemas"].([]any); ok && kind == "Users" { // the library names the extension for everybody
+						answer["schemas"] = slices.DeleteFunc(named, func(id any) bool { return id == enterpriseUser })
+					}
+					if len(wanted)+len(unwanted) > 0 {
+						onlyAsked(answer, wanted, unwanted)
+					}
+				}
 			}
 		}
 		if mend == nil {
@@ -50,6 +58,13 @@ func standardAnswers(next http.Handler) http.Handler {
 		var answer map[string]any
 		if held.status < 300 && json.Unmarshal(body, &answer) == nil {
 			resources, isList := answer["Resources"].([]any)
+			if all := len(resources); isList && kind == "Schemas" { // nothing is kept of the extension, so it is not offered
+				resources = slices.DeleteFunc(resources, func(item any) bool { one, _ := item.(map[string]any); return one["id"] == enterpriseUser })
+				answer["Resources"] = resources
+				if total, ok := answer["totalResults"].(float64); ok {
+					answer["totalResults"] = int(total) - all + len(resources)
+				}
+			}
 			if !isList {
 				resources = []any{answer}
 			}
@@ -84,9 +99,8 @@ func withoutEmptyAddresses(config map[string]any) {
 // same, so that a provider's standard settings work.
 func keptAttributes(published map[string]any) {
 	kept := map[any]map[string][]string{
-		schema.CoreUserSchema().ID:          {"userName": nil, "externalId": nil, "active": nil, "displayName": nil, "name": scimNameParts, "emails": scimEmailParts},
-		schema.ExtensionEnterpriseUser().ID: {},
-		schema.CoreGroupSchema().ID:         {"displayName": nil, "externalId": nil, "members": {"value"}},
+		schema.CoreUserSchema().ID:  {"userName": nil, "externalId": nil, "active": nil, "displayName": nil, "name": scimNameParts, "emails": scimEmailParts},
+		schema.CoreGroupSchema().ID: {"displayName": nil, "externalId": nil, "members": {"value", "$ref", "type"}},
 	}[published["id"]]
 	if kept == nil {
 		return
@@ -103,6 +117,9 @@ func keptAttributes(published map[string]any) {
 			attribute["subAttributes"] = slices.DeleteFunc(subs, func(item any) bool {
 				sub, _ := item.(map[string]any)
 				name, _ := sub["name"].(string)
+				if kinds := map[string]string{"$ref": "referenceTypes", "type": "canonicalValues"}[name]; attribute["name"] == "members" && kinds != "" {
+					sub[kinds] = []string{"User"} // a group has people in it, no groups
+				}
 				return !slices.Contains(parts, name)
 			})
 		}

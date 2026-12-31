@@ -49,7 +49,7 @@ func TestPostgresIdentitySyncWritesOncePerChange(t *testing.T) {
 			t.Fatal(err)
 		}
 	}
-	s := New(store, w, config.Default().Business, config.Default().Mail.InvitationLifetimeSeconds, "https://console.example.test/team", &fakeSeats{})
+	s := New(store, w, config.Default().Business, config.Default().Mail.InvitationLifetimeSeconds, "https://console.example.test/team", &fakeSeats{db: store})
 	if err := s.readEvents(ctx); err != nil {
 		t.Fatal(err)
 	}
@@ -123,7 +123,7 @@ func TestPostgresFailingTeamsDoNotStarveHealthyOnes(t *testing.T) {
 			t.Fatal(err)
 		}
 	}
-	s := New(store, w, config.Default().Business, config.Default().Mail.InvitationLifetimeSeconds, "https://console.example.test/team", &fakeSeats{})
+	s := New(store, w, config.Default().Business, config.Default().Mail.InvitationLifetimeSeconds, "https://console.example.test/team", &fakeSeats{db: store})
 	for range 2 {
 		_ = s.syncTick(ctx)
 	}

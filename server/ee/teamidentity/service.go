@@ -64,9 +64,9 @@ func (r *ReviewRequired) Error() string {
 	return "this change locks people out; review and confirm"
 }
 
-// SeatChanger buys seats as the team owner when provisioning needs them (billing.ChangeSeats).
+// SeatChanger buys seats as the team owner until the team has quantity, when provisioning needs them (billing.EnsureSeats).
 type SeatChanger interface {
-	EnsureSeats(ctx context.Context, owner, team string, quantity int, key string) error
+	EnsureSeats(ctx context.Context, owner, team string, quantity int) error
 }
 
 type Service struct {

@@ -41,7 +41,7 @@ func newCompany(t *testing.T) *company {
 	store := testStore(t)
 	x := fmt.Sprint(time.Now().UnixNano())
 	c := &company{t: t, ctx: context.Background(), x: x, team: "company-" + x, owner: "company_owner_" + x, domain: "acme" + x + ".test", issuer: oidclogintest.New(t), dns: map[string][]string{}}
-	c.Service = New(store, &fakeWorkOS{org: "org_company_" + x}, config.Default().Business, config.Default().Mail.InvitationLifetimeSeconds, "https://console.example.test/team", &fakeSeats{})
+	c.Service = New(store, &fakeWorkOS{org: "org_company_" + x}, config.Default().Business, config.Default().Mail.InvitationLifetimeSeconds, "https://console.example.test/team", &fakeSeats{db: store})
 	c.ConfigureCompany(Company{
 		OIDC: &oidclogin.Client{HTTP: c.issuer.Client(), Key: companyKey}, EncryptionKey: companyKey, ConsoleOrigin: "https://console.example.test", AgentLifetime: 30 * 24 * time.Hour,
 		Google: "https://google.example.test", Microsoft: "https://microsoft.example.test",
@@ -709,6 +709,111 @@ func TestPostgresCompanySignInIsForMembersAndInvited(t *testing.T) {
 		t.Fatalf("join on first sign-in: %+v %v", out, err)
 	}
 	c.is(true, "joined", `SELECT EXISTS(SELECT 1 FROM paperboat.team_members WHERE team_id=$1 AND account_id=$2 AND active)`, c.team, out.Session.UserID)
+}
+
+// Whom the company turned off over SCIM gets no account and no seat by signing in, and is told why.
+func TestPostgresCompanySignInOfSomebodyTurnedOff(t *testing.T) {
+	c := newCompany(t).live()
+	seats := c.seats.(*fakeSeats)
+	c.exec(`UPDATE paperboat.teams SET sso_jit=true WHERE team_id=$1`, c.team)
+	c.exec(`INSERT INTO paperboat.team_scim(team_id) VALUES($1)`, c.team)
+	listed := func(id, email string, active bool) {
+		c.exec(`INSERT INTO paperboat.team_scim_users(team_id,id,user_name,email,active,attributes) VALUES($1,$2,$2,$3,$4,'{}')`, c.team, id, email, active)
+	}
+	email := "off" + c.x + "@" + c.domain
+	listed("off", email, false)
+	c.person("off", email)
+	_, err := c.signIn("")
+	c.refused("turned off, without an account", ErrAccessOff, err)
+	c.is(false, "an account was made", `SELECT EXISTS(SELECT 1 FROM paperboat.users WHERE primary_email=$1)`, email)
+	c.is(true, "the log says why", `SELECT EXISTS(SELECT 1 FROM paperboat.team_company_log WHERE team_id=$1 AND subject=$2 AND NOT ok AND answer=$3)`, c.team, email, ErrAccessOff.Error())
+
+	account := c.account("company_off_"+c.x, email, true)
+	if e, err := c.Entrance(c.ctx, c.team, account, ""); err != nil || e.Next != NextAccessOff {
+		t.Fatalf("the page: %+v %v", e, err)
+	}
+	_, _, err = c.StartCompanySignIn(c.ctx, c.team, AccountThis, account, "")
+	c.refused("turned off, with an account", ErrAccessOff, err)
+
+	// Asked for over SAML, or turned off since: the request ends, and nothing is bought.
+	c.exec(`INSERT INTO paperboat.team_jit_requests(team_id,account_id) VALUES($1,$2)`, c.team, account)
+	c.refused("the request", ErrAccessOff, c.join(c.ctx, joinRequest{team: c.team, account: account, owner: c.owner}))
+	c.is(false, "the request is left", `SELECT EXISTS(SELECT 1 FROM paperboat.team_jit_requests WHERE team_id=$1)`, c.team)
+	c.is(false, "a membership was made", `SELECT EXISTS(SELECT 1 FROM paperboat.team_members WHERE team_id=$1 AND account_id=$2 AND active)`, c.team, account)
+	if len(seats.calls) != 0 {
+		t.Fatalf("seats were bought: %v", seats.calls)
+	}
+
+	// Listed a second time as active, they come in.
+	listed("on", email, true)
+	if out, err := c.signIn(account); err != nil || out.State != StateSignedIn {
+		t.Fatalf("active again: %+v %v", out, err)
+	}
+	c.has(account, "member")
+}
+
+// A team whose card is declined waits with its joins; everybody else's go on, and its own once the card works.
+func TestPostgresADeclinedCardKeepsNobodyElseOut(t *testing.T) {
+	c := newCompany(t)
+	seats := c.seats.(*fakeSeats)
+	seats.declined = c.team
+	other, late := "company-other-"+c.x, "company_late_"+c.x
+	c.newTeam(other, c.owner)
+	c.exec(`UPDATE paperboat.teams SET sso_jit=true WHERE team_id=ANY($1)`, []string{c.team, other})
+	c.exec(`INSERT INTO paperboat.users(id,workos_subject,primary_email,status,email_verified) SELECT 'declined_'||i||$1,'declined_'||i||$1,'declined'||i||'@'||$2,'active',true FROM generate_series(1,25) i`, c.x, c.domain)
+	c.exec(`INSERT INTO paperboat.team_jit_requests(team_id,account_id,created_at) SELECT $1,'declined_'||i||$2,'2000-01-01' FROM generate_series(1,25) i`, c.team, c.x)
+	c.account(late, "late@"+c.domain, true)
+	c.exec(`INSERT INTO paperboat.team_jit_requests(team_id,account_id,created_at) VALUES($1,$2,'2000-01-02')`, other, late)
+	if err := c.processJIT(c.ctx); !errors.Is(err, errDeclined) {
+		t.Fatalf("a declined card: %v", err)
+	}
+	c.is(true, "the other team's person joined", `SELECT EXISTS(SELECT 1 FROM paperboat.team_members WHERE team_id=$1 AND account_id=$2 AND active)`, other, late)
+	c.is(true, "all of the team's requests wait", `SELECT count(*)=25 AND bool_and(retry_after>now()) FROM paperboat.team_jit_requests WHERE team_id=$1`, c.team)
+	asked := func() (n int) {
+		for _, quantity := range seats.calls {
+			if quantity == 2 {
+				n++
+			}
+		}
+		return n
+	}
+	if n := asked(); n != 2 { // once for each team
+		t.Fatalf("%d purchases: %v", n, seats.calls)
+	}
+	if err := c.processJIT(c.ctx); err != nil {
+		t.Fatalf("while it waits: %v", err)
+	}
+	seats.declined = ""
+	c.exec(`UPDATE paperboat.team_jit_requests SET retry_after=now() WHERE team_id=$1`, c.team)
+	for range 2 {
+		if err := c.processJIT(c.ctx); err != nil {
+			t.Fatal(err)
+		}
+	}
+	c.is(true, "they joined", `SELECT count(*)=26 FROM paperboat.team_members WHERE team_id=$1 AND active`, c.team)
+}
+
+// People who sign in at the same moment each have a seat of their own.
+func TestPostgresJoinsAtOnceHaveASeatEach(t *testing.T) {
+	c := newCompany(t)
+	c.exec(`UPDATE paperboat.teams SET sso_jit=true WHERE team_id=$1`, c.team)
+	c.exec(`UPDATE paperboat.billing_workspaces SET quantity=1 WHERE team_id=$1`, c.team)
+	const n = 3
+	done := make(chan error, n)
+	for i := range n {
+		account := c.account(fmt.Sprintf("company_once_%d_%s", i, c.x), fmt.Sprintf("once%d@%s", i, c.domain), true)
+		c.exec(`INSERT INTO paperboat.team_jit_requests(team_id,account_id) VALUES($1,$2)`, c.team, account)
+		go func() { done <- c.join(c.ctx, joinRequest{team: c.team, account: account, owner: c.owner}) }()
+	}
+	for range n {
+		if err := <-done; err != nil && !errors.Is(err, teams.ErrSeatRequired) { // then the worker tries again
+			t.Error(err)
+		}
+	}
+	if err := c.processJIT(c.ctx); err != nil {
+		t.Fatal(err)
+	}
+	c.is(true, "a seat for each of the four", `SELECT quantity=4 AND (SELECT count(*) FROM paperboat.team_members m WHERE m.team_id=$1 AND m.active)=4 FROM paperboat.billing_workspaces WHERE team_id=$1`, c.team)
 }
 
 // A private account joins only where the team allows it, and the company never opens it.

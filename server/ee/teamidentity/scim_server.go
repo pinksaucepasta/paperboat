@@ -9,6 +9,7 @@ import (
 	"log/slog"
 	"math"
 	"net/http"
+	"net/url"
 	"slices"
 	"strconv"
 	"strings"
@@ -398,8 +399,8 @@ func withoutMembers(r *http.Request) bool {
 	return len(wanted) > 0 && !names(wanted) || len(wanted) == 0 && names(unwanted)
 }
 
-// readGroups reads the groups of rows, with their members where the provider wants them.
-func readGroups(ctx context.Context, tx *db.Tx, r *http.Request, rows pgx.Rows) ([]scim.Resource, error) {
+// read reads the groups of rows, with their members where the provider wants them.
+func (h scimGroups) read(ctx context.Context, tx *db.Tx, r *http.Request, rows pgx.Rows) ([]scim.Resource, error) {
 	groups, err := pgx.CollectRows(rows, scanSCIMGroup)
 	if err != nil || len(groups) == 0 || withoutMembers(r) {
 		return groups, err
@@ -414,9 +415,10 @@ func readGroups(ctx context.Context, tx *db.Tx, r *http.Request, rows pgx.Rows) 
 	if err != nil {
 		return nil, err
 	}
+	here := h.s.scimURL + "/Users/"
 	var group, user string
 	if _, err = pgx.ForEachRow(rows, []any{&group, &user}, func() error {
-		members[at[group]] = append(members[at[group]], map[string]any{"value": user})
+		members[at[group]] = append(members[at[group]], map[string]any{"value": user, "$ref": here + url.PathEscape(user), "type": "User"})
 		return nil
 	}); err != nil {
 		return nil, err
@@ -427,12 +429,12 @@ func readGroups(ctx context.Context, tx *db.Tx, r *http.Request, rows pgx.Rows) 
 	return groups, nil
 }
 
-func scimGroup(ctx context.Context, tx *db.Tx, r *http.Request, id string) (scim.Resource, error) {
+func (h scimGroups) one(ctx context.Context, tx *db.Tx, r *http.Request, id string) (scim.Resource, error) {
 	rows, err := tx.Query(ctx, `SELECT `+scimGroupColumns+` FROM team_scim_groups WHERE team_id=$1 AND id=$2`, scimTeam(r), id)
 	if err != nil {
 		return scim.Resource{}, err
 	}
-	groups, err := readGroups(ctx, tx, r, rows)
+	groups, err := h.read(ctx, tx, r, rows)
 	if err == nil && len(groups) == 0 {
 		err = scimerrors.ScimErrorResourceNotFound(id)
 	}
@@ -444,7 +446,7 @@ func scimGroup(ctx context.Context, tx *db.Tx, r *http.Request, id string) (scim
 
 func (h scimGroups) Get(r *http.Request, id string) (out scim.Resource, err error) {
 	err = scimFailure(r, h.s.db.InTx(r.Context(), func(ctx context.Context, tx *db.Tx) error {
-		out, err = scimGroup(ctx, tx, r, id)
+		out, err = h.one(ctx, tx, r, id)
 		return err
 	}))
 	return out, err
@@ -455,7 +457,7 @@ func (h scimGroups) GetAll(r *http.Request, params scim.ListRequestParams) (scim
 	return scimPage(r, h.s, params, "team_scim_groups", scimGroupColumns, map[string]string{
 		"id": "id=$n", "displayname": "lower(name)=lower($n)", "externalid": "external_id=$n", "members": member, "members.value": member,
 	}, func(ctx context.Context, tx *db.Tx, rows pgx.Rows) ([]scim.Resource, error) {
-		return readGroups(ctx, tx, r, rows)
+		return h.read(ctx, tx, r, rows)
 	})
 }
 
@@ -565,7 +567,7 @@ func (h scimGroups) Create(r *http.Request, attributes scim.ResourceAttributes) 
 		if err := addMembers(ctx, tx, team, id, members); err != nil {
 			return err
 		}
-		out, err = scimGroup(ctx, tx, r, id)
+		out, err = h.one(ctx, tx, r, id)
 		return err
 	})
 	return out, err
@@ -583,7 +585,7 @@ func (h scimGroups) change(r *http.Request, id string, change func(ctx context.C
 		if err = change(ctx, tx, team); err != nil {
 			return err
 		}
-		out, err = scimGroup(ctx, tx, r, id)
+		out, err = h.one(ctx, tx, r, id)
 		return err
 	})
 	return out, err
