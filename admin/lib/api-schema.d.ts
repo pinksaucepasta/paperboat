@@ -7334,7 +7334,10 @@ export interface paths {
         };
         get?: never;
         put?: never;
-        /** Owner purchase or scheduled reduction of seats */
+        /**
+         * Owner purchase or scheduled reduction of seats
+         * @description shown is the preview the buyer agreed to. 409 seats_changed, with nothing charged, when the plan, the seats or the billing date changed or the price rose since.
+         */
         post: operations["workspace_team_seat_change"];
         delete?: never;
         options?: never;
@@ -7696,7 +7699,7 @@ export interface paths {
         put?: never;
         /**
          * Explain access
-         * @description src+dst+action: decision with the deciding rule or guardrail; dst+action: who can (a published port also through what is allowed on its machine); src: what they can; empty: what you can. Optional draft policy and api_token. Members who may not read the policy ask only about themselves on the saved policy, and get no rule numbers.
+         * @description src+dst+action: decision with the deciding rule or guardrail; dst+action: who can (a published port also through what is allowed on its machine); src: what they can; empty: what you can; new_machine: who could use a machine you add now. Optional draft policy and api_token. Members who may not read the policy ask only about themselves on the saved policy, and get no rule numbers.
          */
         post: operations["post_v1_workspace_policy_explain"];
         delete?: never;
@@ -12747,6 +12750,26 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/v1/teams/{team_id}/invitations/check": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Say what inviting these addresses would do
+         * @description For each address, in order: whether its invitation takes a seat, and why the server would refuse it. Nothing is sent or kept.
+         */
+        post: operations["team_invitation_check"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
 }
 export type webhooks = Record<string, never>;
 export interface components {
@@ -17409,6 +17432,15 @@ export interface components {
             next_invoice_amount: number;
             /** Format: date-time */
             next_invoice_at: string;
+            /** @description The plan the preview is for. */
+            product_code: string;
+            /** @description The seats the team has before the change. */
+            seats_bought: number;
+            /**
+             * Format: int64
+             * @description The second the price is for, in Unix time. A purchase within an hour costs exactly this.
+             */
+            priced_at: number;
         };
         WorkspaceTopupRequest: {
             product_code: string;
@@ -18038,6 +18070,7 @@ export interface components {
             decision?: components["schemas"]["PolicyDecision"];
             who_can?: components["schemas"]["PolicyAccess"][];
             what_can?: components["schemas"]["PolicyAccess"][];
+            new_machine?: components["schemas"]["NewMachineAccess"];
         };
         WorkspaceTags: {
             tags: {
@@ -20442,6 +20475,24 @@ export interface components {
          * @enum {string}
          */
         ConfigSyncRecoveryAction: "apply_configuration" | "check_repository_access" | "check_status" | "choose_repository" | "configure_repository_credentials" | "fix_configuration" | "fix_manifest" | "fix_path_rules" | "keep_local" | "keep_remote" | "observe_remote" | "reconnect_github" | "retry" | "review_revision" | "wait_for_lease" | "wait_for_rollout";
+        TeamInvitationChecks: {
+            items: {
+                email: string;
+                seat: boolean;
+                refused?: {
+                    code: string;
+                    message: string;
+                };
+            }[];
+        };
+        /** @description Who the rules let use a machine the caller would add now. A member who may not read the policy gets only you. */
+        NewMachineAccess: {
+            you: boolean;
+            everyone?: boolean;
+            people?: number;
+            /** @description The e-mails of the first two. */
+            names?: string[];
+        };
     };
     responses: {
         /** @description Structured API error. */
@@ -38091,6 +38142,7 @@ export interface operations {
             content: {
                 "application/json": {
                     quantity: number;
+                    shown: components["schemas"]["SeatPreview"];
                 };
             };
         };
@@ -50993,6 +51045,46 @@ export interface operations {
             410: components["responses"]["Error"];
             429: components["responses"]["Error"];
             503: components["responses"]["Error"];
+        };
+    };
+    team_invitation_check: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                team_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": {
+                    emails: string[];
+                    /**
+                     * @default member
+                     * @enum {string}
+                     */
+                    role?: "member" | "admin" | "billing" | "auditor";
+                };
+            };
+        };
+        responses: {
+            /** @description One answer for each address. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": {
+                        data: components["schemas"]["TeamInvitationChecks"];
+                    };
+                };
+            };
+            400: components["responses"]["Error"];
+            401: components["responses"]["Error"];
+            403: components["responses"]["Error"];
+            404: components["responses"]["Error"];
+            409: components["responses"]["Error"];
         };
     };
 }

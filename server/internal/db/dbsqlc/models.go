@@ -695,7 +695,7 @@ type BrowserTerminalTicket struct {
 	RecordingID            sql.NullString
 	MachineID              sql.NullString
 	RecordingShareID       sql.NullString
-	CliClientSessionID     sql.NullString
+	CLIClientSessionID     sql.NullString
 }
 
 type BrowserViewerPolicy struct {

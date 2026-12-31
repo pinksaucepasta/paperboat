@@ -2718,6 +2718,7 @@ file_transfer_release_unavailable
 file_transfer_stream_unavailable
 file_transfer_unavailable
 file_transfer_unknown_handle
+file_transfers
 file_upload_end
 file_upload_progress
 file_write
@@ -2985,6 +2986,7 @@ going
 gone
 gone_routes
 good
+goodbye_not_sent
 google
 google_cloud_dns
 google_directory
@@ -3128,6 +3130,7 @@ hex
 hh
 hidden
 hide
+hide_email
 higher
 hijack
 histogram
@@ -3344,6 +3347,7 @@ in
 in-memory
 in_app
 in_portal
+in_team
 in_use
 inbound
 inbox
@@ -4579,6 +4583,7 @@ minutes
 misconfigured
 mismatch
 mismatched
+missed
 missing
 missing_label
 missing_refresh_token
@@ -4790,6 +4795,7 @@ no_path
 no_proxy
 no_reader
 no_ready_edge_targets
+no_relay
 no_relay_answered
 no_rule
 no_scope
@@ -4970,6 +4976,7 @@ oidclogin
 old
 old_close
 old_connection
+old_process_left
 old_read_join
 old_region
 old_set_id
@@ -5155,8 +5162,7 @@ other_network
 other_node
 other_operator_sessions_to_revoke
 other_process
-other_process_asked
-other_process_ignored
+other_process_lives
 other_proxy
 other_server
 other_user
@@ -5583,6 +5589,7 @@ peer_endpoints_failed
 peer_found
 peer_identity
 peer_label
+peer_left
 peer_lookup
 peer_mesh_log
 peer_mesh_log_removed
@@ -5975,8 +5982,10 @@ process-bound
 process-startup
 process_epoch
 process_generation
+process_gone
 process_id
 process_ids
+process_kept
 process_panic
 process_runtime
 processes
@@ -6569,6 +6578,7 @@ relay_wss
 relaylimits
 relayload
 relays
+relays_missing
 relays_silent_since
 relayshare
 release
@@ -6615,6 +6625,7 @@ remove-data
 remove_account_ids
 remove_after_offline
 remove_at
+remove_domain
 remove_installation
 remove_machine
 remove_people
@@ -7324,6 +7335,8 @@ send_valid_idempotency_key
 sender
 sender_account
 sender_generation
+sender_machine
+sender_name
 sender_writer_public
 sending
 sendlist
