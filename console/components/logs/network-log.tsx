@@ -17,6 +17,8 @@ import { Empty, EmptyContent, EmptyDescription, EmptyHeader, EmptyMedia, EmptyTi
 import { Way } from "@/components/way"
 
 const minute = 60_000
+/** What leaves an event of its own in the activity log; private ports and exit nodes do not. */
+const hasActivity = new Set(["terminal", "exec", "ssh", "file_transfer"])
 
 /** Network: the connections to the workspace's machines, allowed and refused, newest first. A row opens its details. */
 export function NetworkLog({
@@ -199,7 +201,7 @@ function FlowDrawer({ flow, place, onClose }: { flow: Flow; place: LogPlace; onC
         ["Times", flow.count > 1 ? String(flow.count) : ""],
       ]}
     >
-      {flow.access_session_id && (
+      {flow.access_session_id && hasActivity.has(flow.protocol) && (
         <Button
           variant="outline"
           onClick={() => {

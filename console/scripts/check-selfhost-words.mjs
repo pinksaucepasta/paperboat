@@ -35,7 +35,6 @@ const personal = [
   // The machine with a real length of name and ID (scripts/pages-stub.mjs).
   ...machineTabs.map((tab) => `/machines/${longMachine}${tab}`),
   "/logs?view=network",
-  "/settings/agents",
   "/terminals",
   "/tunnels",
   "/files",

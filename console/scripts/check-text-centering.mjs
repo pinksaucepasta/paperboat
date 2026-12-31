@@ -36,7 +36,7 @@ const paths = [
   "/access/tokens/new",
   "/recipes",
   "/recipes/new",
-  "/settings/agents",
+  "/access?tab=agents",
   "/machines/m1",
   "/machines/m1/tunnels",
   "/machines/m1/environment",
