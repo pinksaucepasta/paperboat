@@ -87,6 +87,7 @@ export const NOT_SWEPT = {
   "/access-login": "sign-in of a tunnel's visitor (G-18)",
   "/auth/deleted": "sign-in outcome page (G-01, G-22)",
   "/auth/failed": "sign-in outcome page (G-01, G-22)",
+  "/auth/sign-out-failed": "only a sign-out that could not end the session leads here (console/lib/outage-report.test.ts)",
   "/cli/authorize": "needs a CLI approval code (G-03)",
   "/github/callback": "GitHub redirect target (G-34)",
   "/github/connect": "starts the GitHub connection (G-34)",

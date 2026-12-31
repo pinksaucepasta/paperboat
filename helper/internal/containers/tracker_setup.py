@@ -4,9 +4,11 @@ import sys
 from uuid import UUID
 
 from allauth.account.models import EmailAddress
+from django.core.cache import cache
 from django.db import connection, transaction
 
 from apps.api_tokens.models import APIToken
+from apps.event_ingest.constants import EVENT_BLOCK_CACHE_KEY
 from apps.organizations_ext.models import Organization
 from apps.projects.models import Project, ProjectKey
 from apps.teams.models import Team
@@ -37,4 +39,6 @@ with transaction.atomic():
         APIToken.objects.filter(pk=token.pk).update(token=wanted["token"])
         token.refresh_from_db()
     token.add_permissions(["org:read", "project:read", "event:read"])
+# A key that sent something before it was made is refused for 30 seconds.
+cache.delete_many([f"{EVENT_BLOCK_CACHE_KEY}{number}:{UUID(wanted['keys'][name])}" for number, name in enumerate(wanted["order"], 1)])
 print("tracker is set up")

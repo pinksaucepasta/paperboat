@@ -14,10 +14,10 @@ import (
 var ErrSeatQuantity = errors.New("seat quantity must cover members and pending invitations")
 var ErrSeatSubscription = errors.New("an active team subscription is required to change seats")
 
-// ErrSeatsChanged: what the buyer was shown no longer holds, so nothing was changed or charged.
+// ErrSeatsChanged says that what the buyer was shown no longer holds, so nothing was changed or charged.
 var ErrSeatsChanged = errors.New("the price or the seats changed since they were shown")
 
-// ErrSeatReductionGone: the payment for more seats failed, and the planned removal could not be put back.
+// ErrSeatReductionGone says that the payment for more seats failed and the planned removal could not be put back.
 var ErrSeatReductionGone = errors.New("the planned removal of seats is gone")
 
 // SeatProvider keeps the purchased-seat contract separate from checkout/portal.
