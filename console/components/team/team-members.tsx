@@ -189,7 +189,6 @@ export function TeamManage({ workspace }: { workspace: Workspace }) {
   const seats = billing.data && billing.data.seats_bought
   // The server counts seats (members plus invitations that hold one).
   const usedSeats = billing.data?.seats_used ?? members.length
-  const freeSeats = billing.data ? Math.max(0, billing.data.seats_bought - billing.data.seats_used) : undefined
   const name = team.data.display_name || team.data.team_id
   const tabs = teamTabs(actor, sso)
   const shows = (id: TeamTab) => tab === id && tabs.includes(id)
@@ -275,9 +274,11 @@ export function TeamManage({ workspace }: { workspace: Workspace }) {
         </>
       )}
       <InviteDialog
+        workspace={workspace}
         team={team.data}
         owner={actor === "owner"}
-        freeSeats={freeSeats}
+        billing={billing.data}
+        invitations={invitations.data}
         open={inviting}
         onOpenChange={setInviting}
       />

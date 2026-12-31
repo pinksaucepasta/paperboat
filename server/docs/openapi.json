@@ -19089,8 +19089,37 @@
             "items": {
               "$ref": "#/components/schemas/PolicyAccess"
             }
+          },
+          "new_machine": {
+            "$ref": "#/components/schemas/NewMachineAccess"
           }
         }
+      },
+      "NewMachineAccess": {
+        "type": "object",
+        "additionalProperties": false,
+        "description": "Who the rules let use a machine the caller would add now. A member who may not read the policy gets only you.",
+        "properties": {
+          "you": {
+            "type": "boolean"
+          },
+          "everyone": {
+            "type": "boolean"
+          },
+          "people": {
+            "type": "integer"
+          },
+          "names": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            },
+            "description": "The e-mails of the first two."
+          }
+        },
+        "required": [
+          "you"
+        ]
       },
       "WorkspaceTags": {
         "type": "object",
@@ -63752,7 +63781,7 @@
             "application/json": {
               "schema": {
                 "type": "object",
-                "description": "{policy?, src?, dst?, action?, port?, api_token?}"
+                "description": "{policy?, src?, dst?, action?, port?, api_token?, new_machine?}"
               }
             }
           }
@@ -63792,7 +63821,7 @@
             "$ref": "#/components/responses/Error"
           }
         },
-        "description": "src+dst+action: decision with the deciding rule or guardrail; dst+action: who can; src: what they can; empty: what you can. Optional draft policy and api_token. Members who may not read the policy ask only about themselves on the saved policy, and get no rule numbers."
+        "description": "src+dst+action: decision with the deciding rule or guardrail; dst+action: who can; src: what they can; empty: what you can; new_machine: who could use a machine you add now. Optional draft policy and api_token. Members who may not read the policy ask only about themselves on the saved policy, and get no rule numbers."
       }
     },
     "/v1/workspaces/{ws}/policy/versions": {

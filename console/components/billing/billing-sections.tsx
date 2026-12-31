@@ -43,7 +43,7 @@ function useRefreshBilling(workspace: Workspace) {
 }
 
 /** "Charged now $X · then $Y on Nov 18": the line every paid change shows before it is confirmed. */
-function PreviewLine({ preview, pending }: { preview?: ChangePreview; pending: boolean }) {
+export function PreviewLine({ preview, pending }: { preview?: ChangePreview; pending: boolean }) {
   const time = useTimeFormat()
   if (!billingLive.seats) return null
   if (pending || !preview) return <span className="text-muted-foreground">Calculating…</span>

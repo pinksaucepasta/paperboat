@@ -68,15 +68,24 @@
     pass("no line about access while Personal is chosen", !note())
 
     pass("the dialog offers the team", await choose(team.name))
-    const shown = await until(() => note())
+    const shown = await until(() => note()?.dataset.newMachineAccess === "" && note())
     const text = shown?.innerText.replace(/\s+/g, " ") ?? ""
     pass("choosing the team shows who can use the machine", Boolean(shown), text)
+    // What it must say is the server's own answer for a machine added now.
+    const explained = await realFetch(`/api/v1/workspaces/${encodeURIComponent(team.id)}/policy/explain`, {
+      method: "POST",
+      headers: { "content-type": "application/json" },
+      body: JSON.stringify({ new_machine: true }),
+    })
+    const access = (await explained.json()).data?.new_machine
+    pass("the server says who can use it", Boolean(access), JSON.stringify(access))
+    const some = access?.people === undefined ? access?.you : access.people > 0
     pass(
-      "it says nobody yet, until an owner or admin grants access",
-      /Nobody yet/.test(text) && /owner or admin/.test(text),
+      "it says what the server says",
+      some
+        ? /by the team’s access policy/.test(text) && !/yet/.test(text)
+        : /(Nobody|Not you) yet/.test(text) && /owner or admin/.test(text) && /Machine access/.test(text),
     )
-    pass("it names the team and Machine access", text.includes(team.name) && /Machine access/.test(text))
-    pass("it does not promise access", !/everyone|all members can/i.test(text))
 
     await choose("Personal")
     pass("choosing Personal removes the line", Boolean(await until(() => !note())))

@@ -7673,7 +7673,7 @@ export interface paths {
         put?: never;
         /**
          * Explain access
-         * @description src+dst+action: decision with the deciding rule or guardrail; dst+action: who can; src: what they can; empty: what you can. Optional draft policy and api_token. Members who may not read the policy ask only about themselves on the saved policy, and get no rule numbers.
+         * @description src+dst+action: decision with the deciding rule or guardrail; dst+action: who can; src: what they can; empty: what you can; new_machine: who could use a machine you add now. Optional draft policy and api_token. Members who may not read the policy ask only about themselves on the saved policy, and get no rule numbers.
          */
         post: operations["post_v1_workspace_policy_explain"];
         delete?: never;
@@ -17974,6 +17974,15 @@ export interface components {
             decision?: components["schemas"]["PolicyDecision"];
             who_can?: components["schemas"]["PolicyAccess"][];
             what_can?: components["schemas"]["PolicyAccess"][];
+            new_machine?: components["schemas"]["NewMachineAccess"];
+        };
+        /** @description Who the rules let use a machine the caller would add now. A member who may not read the policy gets only you. */
+        NewMachineAccess: {
+            you: boolean;
+            everyone?: boolean;
+            people?: number;
+            /** @description The e-mails of the first two. */
+            names?: string[];
         };
         WorkspaceTags: {
             tags: {

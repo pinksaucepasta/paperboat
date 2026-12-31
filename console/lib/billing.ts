@@ -308,17 +308,20 @@ const post = (path: string, body: object, key = idempotencyKey()) =>
     body: JSON.stringify(body),
   })
 
+/** Every preview of the workspace's seats: they change with the seats it has. */
+export const seatPreviewKey = (workspace: Workspace) => ["billing-seats-preview", workspace.id]
+
 export const seatPreviewQuery = (workspace: Workspace, quantity: number) =>
   queryOptions({
-    queryKey: ["billing-seats-preview", workspace.id, quantity],
+    queryKey: [...seatPreviewKey(workspace), quantity],
     queryFn: ({ signal }) =>
       api<ChangePreview>(`${billingPath(workspace)}/seats/preview?quantity=${quantity}`, { signal }),
     enabled: billingLive.seats,
   })
 
 /** Buys or removes seats. Added seats are invoiced now; removed ones stay paid until the billing date. */
-export const setSeats = (workspace: Workspace, quantity: number) =>
-  post(`${billingPath(workspace)}/seats`, { quantity })
+export const setSeats = (workspace: Workspace, quantity: number, key?: string) =>
+  post(`${billingPath(workspace)}/seats`, { quantity }, key)
 
 /** The SAML add-on a team on this interval would buy, with its price. */
 export const samlProduct = (products: BillingProduct[] | undefined, interval: string) =>
