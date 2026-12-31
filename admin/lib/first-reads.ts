@@ -50,6 +50,8 @@ export function firstReads(pathAndQuery: string, operator: Operator): { key: str
   if (section === "errors" && id && !more) return [{ key: ["error", plain], path: `/v1/admin/support/${id}` }]
   if (section === "settings" && tab === "updates" && may("operate"))
     return [{ key: ["updates"], path: "/v1/admin/updates" }]
+  if (section === "settings" && tab === "sign-in" && operator.features.includes("own_accounts") && may("admin"))
+    return [{ key: ["sign-in-rules"], path: "/v1/admin/settings/sign-in" }]
   if (section === "overview" && tab === "problems" && may("operate"))
     return [
       { key: ["failed-mails"], path: "/v1/admin/transactional-mails?limit=20" },

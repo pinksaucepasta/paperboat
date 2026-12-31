@@ -2065,7 +2065,9 @@ function write(w: World, { method, path, body, reason }: Write): unknown {
   // One at a time, as a server with many does; the second request has to name the first one's moment.
   if (area === "users" && (id === "approve-waiting" || id === "decline-waiting")) {
     const waits = w.users.filter((u) => u.status === "waiting")
-    w.users = w.users.flatMap((u) => (u !== waits[0] ? u : id === "approve-waiting" ? { ...u, status: "active" as const } : []))
+    w.users = w.users.flatMap((u) =>
+      u !== waits[0] ? u : id === "approve-waiting" ? { ...u, status: "active" as const } : [],
+    )
     return { waiting: waits.length - 1, before: body.before ?? "2026-12-31T10:00:00.123456Z" }
   }
   if (area === "users" && id === "invitations")

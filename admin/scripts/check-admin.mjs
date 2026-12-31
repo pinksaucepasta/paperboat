@@ -548,7 +548,8 @@ try {
     p = await signedIn("admin-selfhost")
     try {
       await open("/overview")
-      await p.getByRole("button", { name: "Problems, 2 open" }).waitFor()
+      const problems = selfhostReads["/v1/admin/problems"].open.length
+      await p.getByRole("button", { name: `Problems, ${problems} open`, exact: true }).waitFor()
       expect((await main().locator("[data-open-problems]").count()) === 0, "overview still has a Problems section")
       expect((await p.getByRole("tab", { name: "Status page" }).count()) === 0, "a status page")
       expect(
