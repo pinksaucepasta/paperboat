@@ -141,7 +141,7 @@ export function TabChip({
           className="flex h-full min-w-0 flex-1 items-center gap-1.5 rounded-md px-2.5 text-left outline-none focus-visible:ring-2 focus-visible:ring-ring/30 focus-visible:ring-inset"
         >
           {/* The name has the room first: a word that does not fit beside it falls on the next line, which is cut off. */}
-          <span className="flex h-5 min-w-0 flex-wrap items-baseline gap-x-1.5 overflow-hidden">
+          <span className="flex h-[1lh] min-w-0 flex-wrap items-baseline gap-x-1.5 overflow-hidden">
             <WithDot capitals dot={status && <ProgramDot status={status} />} className="max-w-full">
               <span className="truncate">{name}</span>
             </WithDot>
