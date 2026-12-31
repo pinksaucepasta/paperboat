@@ -50,8 +50,23 @@ func (e *e2eCore) joinSharedTerminals(host, guest string) {
 	})
 	open := func(name string) (string, error) {
 		created, err := api(http.MethodPost, "/v1/machines/"+machineID+"/terminal-sessions", map[string]any{"name": name})
+		if err != nil {
+			return "", err
+		}
 		id, _ := created["id"].(string)
-		return id, err
+		return id, waitFor(time.Minute, func() error {
+			listed, err := api(http.MethodGet, "/v1/machines/"+machineID+"/terminal-sessions", nil)
+			if err != nil {
+				return err
+			}
+			items, _ := listed["items"].([]any)
+			for _, item := range items {
+				if session, _ := item.(map[string]any); session["id"] == id && session["state"] == "running" {
+					return nil
+				}
+			}
+			return fmt.Errorf("terminal %s does not run: %v", id, items)
+		})
 	}
 	// allow shares terminal id with the guest's email, or with nobody.
 	allow := func(id string, shared bool) error {
@@ -89,8 +104,14 @@ func (e *e2eCore) joinSharedTerminals(host, guest string) {
 		if err := allow(id, true); err != nil {
 			return err
 		}
-		if out, err := e.pb(guest, "session", "shared", "--json"); err != nil || !strings.Contains(out, id) {
-			return fmt.Errorf("pb does not list it (%v): %s", err, lastBytes(out, 400))
+		if err := waitFor(time.Minute, func() error {
+			out, err := e.pb(guest, "session", "shared", "--json")
+			if err == nil && !strings.Contains(out, id) {
+				err = fmt.Errorf("pb does not list it: %s", lastBytes(out, 400))
+			}
+			return err
+		}); err != nil {
+			return err
 		}
 		if out, err := e.pb(guest, "exec", host, "--", "true"); err == nil {
 			return fmt.Errorf("the invitation gave access to the machine: %s", lastBytes(out, 200))

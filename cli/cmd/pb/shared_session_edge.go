@@ -149,11 +149,15 @@ func joinCode(c *cobra.Command) (string, error) {
 	return code, nil
 }
 
-// joinedTerminalEnd is a refusal alone, whatever was lost before it.
+// joinedTerminalEnd is the refusal that ended a terminal alone, without the lost connections before it.
 func joinedTerminalEnd(err error) error {
 	var refusal browserterminal.Refusal
 	if errors.As(err, &refusal) {
 		return refusal
+	}
+	var ended accessEndedError
+	if errors.As(err, &ended) {
+		return ended
 	}
 	return err
 }
@@ -161,8 +165,7 @@ func joinedTerminalEnd(err error) error {
 // edgeDialRetries is how often a terminal that is not open yet is dialed again after its connection was lost.
 const edgeDialRetries = 3
 
-func joinThroughEdge(c *cobra.Command, d *deps, joiner *browserterminal.Joiner) (result error) {
-	defer func() { result = joinedTerminalEnd(result) }()
+func joinThroughEdge(c *cobra.Command, d *deps, joiner *browserterminal.Joiner) error {
 	ctx, w := c.Context(), c.ErrOrStderr()
 	endDial := hostruntimecmd.StartWaitStep(w, fmt.Sprintf("Connecting to shared terminal %s...", joiner.SessionID))
 	first, err := joiner.Dial(ctx)
@@ -174,7 +177,7 @@ func joinThroughEdge(c *cobra.Command, d *deps, joiner *browserterminal.Joiner) 
 	}
 	endDial(err == nil)
 	if err != nil {
-		return err
+		return joinedTerminalEnd(err)
 	}
 	var viewOnly atomic.Bool
 	viewOnly.Store(first.ViewOnly())

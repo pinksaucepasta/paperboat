@@ -298,7 +298,7 @@ func runSharedTerminal(c *cobra.Command, d *deps, conn *tunnel.ReconnectingConn,
 		return sharedInputSink{&escapeInput{out: conn, reconnect: func() { conn.Redial() }, disconnect: detach, lineStart: true}}
 	}, opts...)
 	if err != nil {
-		return err
+		return joinedTerminalEnd(err)
 	}
 	if code != 0 {
 		return exitCodeError{code: code}

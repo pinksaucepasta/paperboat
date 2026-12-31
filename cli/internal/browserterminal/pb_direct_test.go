@@ -285,6 +285,7 @@ func TestPBJoinsASharedTerminal(t *testing.T) {
 
 	say(terminal, "before")
 	seen.wait(t, ctx, "said-before")
+	time.Sleep(time.Second) // its last output, such as the prompt, is no answer to what is typed next
 	edge.deaf.Store(true)
 	say(terminal, "lost")
 	time.Sleep(200 * time.Millisecond) // it leaves pb

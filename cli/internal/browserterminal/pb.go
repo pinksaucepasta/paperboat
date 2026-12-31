@@ -78,6 +78,7 @@ func (j *Joiner) attached(t *Terminal) string {
 	}
 	if last.client.writes.lostInput.Load() {
 		notice += "\r\n[" + inputNotSent + "]"
+		// shortcut: output that was under way hides lost typing, until the machine says which input it took.
 	} else if last.typed.Load() > max(last.shown.Load(), last.client.heard.Load()) {
 		notice += "\r\n[" + inputUncertain + "]"
 	}
