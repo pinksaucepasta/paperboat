@@ -5,21 +5,25 @@ import { usePathname } from "next/navigation"
 import { useMemo, useState } from "react"
 import { operatorQuery, type Operator } from "@/lib/api"
 import { CountsFromCookie } from "@/lib/last-count"
+import type { Read } from "@/lib/server/operator"
 
 /** What the server read for this page load (app/(panel)/layout.tsx), so that its HTML is already the page the operator gets. */
 export function OperatorFromServer({
   operator,
   counts: read,
+  reads = [],
   children,
 }: {
   operator?: Operator
   counts: [string, number][]
+  reads?: Read[]
   children: React.ReactNode
 }) {
   const client = useQueryClient()
   const path = usePathname()
   const [counts] = useState(() => {
     if (operator && !client.getQueryData(operatorQuery.key)) client.setQueryData(operatorQuery.key, operator)
+    for (const { key, data } of reads) if (!client.getQueryData(key)) client.setQueryData(key, data)
     return new Map(read)
   })
   const known = useMemo(() => ({ counts, path }), [counts, path])

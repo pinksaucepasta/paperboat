@@ -2323,7 +2323,12 @@ export function startFixture(port: number) {
         return send(200, { data: { mfa: "verified", recovery_codes } })
       }
       if (pending.has(session)) return refused(403, "forbidden", "Operator sign-in is required.")
-      if (own && url.pathname in selfhostReads) return answer(selfhostReads[url.pathname])
+      if (own && url.pathname in selfhostReads) {
+        // A question it is asked by POST names no target; what it is told to do does.
+        const target = String(req.headers["operator-target"] ?? "")
+        if (target) writes.push({ method: req.method ?? "", path: url.pathname, target, reason: "", body })
+        return answer(selfhostReads[url.pathname])
+      }
       if (url.pathname === "/v1/client-configuration") return answer({ local_access_base_domain: "boats.example.test" })
       const policy = policies.find((x) => x.method === req.method && x.path.test(url.pathname))
       if (!policy || !allowed(me.role, policy.may))

@@ -82,12 +82,12 @@ export function ErrorView({
         <ul
           ref={says}
           style={main && pending ? { height } : undefined}
-          className="surface rounded-lg px-3 py-2 font-mono text-code wrap-anywhere"
+          className="flex flex-col surface rounded-lg px-3 py-2 font-mono text-code wrap-anywhere"
         >
           {/* The error tracker's own words come before what the server recorded. */}
           {Array.from({ length: saying }, (_, i) => (
-            <li key={`held-${i}`}>
-              <TextSkeleton className="w-80" />
+            <li key={`held-${i}`} className="flex-1">
+              <TextSkeleton line="text-code" className="w-80" />
             </li>
           ))}
           {said.map((line, i) => (
@@ -112,7 +112,7 @@ export function ErrorView({
             {pending &&
               Array.from({ length: Math.max(last.stack - first.length, 0) }, (_, i) => (
                 <li key={`held-${i}`}>
-                  <TextSkeleton className="w-60" />
+                  <TextSkeleton line="text-code" className="w-60" />
                 </li>
               ))}
           </Lines>

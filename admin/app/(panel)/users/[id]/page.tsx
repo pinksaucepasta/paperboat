@@ -59,6 +59,7 @@ export default function UserPage() {
   const [tab, setTab] = useTab(shown)
   const [dialog, setDialog] = useState<Dialog>()
   const u = user.data
+  const allowed = entitlements.data ?? (entitlements.isLoading || !u ? undefined : null)
   const active = useCount("active", u && Number(u.status === "active"), 1) === 1
   const title = u && (u.display_name || u.primary_email || "Deleted user")
   const control = { open: true, onOpenChange: () => setDialog(undefined) }
@@ -115,7 +116,7 @@ export default function UserPage() {
             id={id}
             customer={u}
             banned={u?.status === "suspended"}
-            entitlements={entitlements.data ?? (entitlements.isLoading || !u ? undefined : null)}
+            entitlements={allowed}
             unban={() => setDialog("unban")}
             give={() => setDialog("give")}
           />
@@ -131,7 +132,7 @@ export default function UserPage() {
                   <>
                     {admin && u?.status !== "deleted" && <Usage query={entitlements} />}
                     <Plan record={u} />
-                    <Allowances entitlements={entitlements.data} plan={u?.billing && { billing: u.billing, name }} />
+                    <Allowances entitlements={allowed} plan={u && (u.billing ? { billing: u.billing, name } : null)} />
                   </>
                 )}
                 <Teams teams={u?.teams} />

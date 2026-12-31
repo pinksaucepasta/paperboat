@@ -114,7 +114,7 @@ function record() {
       const part = el.closest("[data-kept]");
       if (part && part !== el) continue;
       const skeleton = Boolean(part) || el.dataset?.slot === "skeleton";
-      const control = ["input", "textarea", "button"].includes(tag) || el.getAttribute("role") === "tab";
+      const control = ["input", "textarea", "button"].includes(tag) || ["tab", "checkbox", "switch", "radio"].includes(el.getAttribute("role"));
       const own = [...el.childNodes].filter((node) => node.nodeType === 3).map((node) => node.textContent);
       const text = own.join("").replace(/\s+/g, " ").trim();
       if (!text && !skeleton && !control && !["svg", "img", "canvas"].includes(tag)) continue;
