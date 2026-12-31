@@ -1,5 +1,5 @@
 import { expect, test } from "bun:test"
-import { isTelling, plainName, reason } from "@/lib/setup-settings"
+import { isTelling, plainName, reason, withTracker } from "@/lib/setup-settings"
 
 test("a setting has a plain name", () => {
   for (const [name, plain] of [
@@ -9,6 +9,7 @@ test("a setting has a plain name", () => {
     ["PAPERBOAT_DATABASE_DSN_FILE", "Database"],
     ["PAPERBOAT_BACKUP_TO_TYPE", "Backups go to"],
     ["PAPERBOAT_GITHUB_APP_ID", "GitHub app ID"],
+    ["PAPERBOAT_SENTRY_DSN", "Error tracker"],
   ])
     expect(plainName(name)).toBe(plain)
 })
@@ -30,4 +31,17 @@ test("a setting says why it is in the file", () => {
   expect(reason("PAPERBOAT_ENCRYPTION_KEY")).toContain("protects")
   expect(reason("PAPERBOAT_SERVER_URL")).toContain("Names and certificates")
   expect(reason("PAPERBOAT_ENV")).toContain("when it starts")
+})
+
+test("the error tracker says where it runs", () => {
+  const main = { name: "main", parts: ["server"] }
+  const where = (machines: { name: string; parts: string[] }[], value?: string) =>
+    withTracker(value ? [{ name: "PAPERBOAT_ERROR_TRACKER_HOST", value, secret: false }] : [], machines).map(
+      (setting) => setting.value,
+    )
+  expect(where([{ name: "main", parts: ["server", "tracker"] }])).toEqual(["On this machine"])
+  expect(where([main, { name: "rack 2", parts: ["tracker"] }], "bugs.example.test")).toEqual([
+    "rack 2, bugs.example.test",
+  ])
+  expect(where([main])).toEqual([])
 })

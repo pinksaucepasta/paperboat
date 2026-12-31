@@ -1443,6 +1443,21 @@ try {
       Object.assign(list, before)
     }
   })
+  await step("Add server says before the command is made that the error tracker stops Paperboat shortly", async () => {
+    await open("/servers")
+    await button("Add server")
+    const away = dialog().getByText("Paperboat is away for a few seconds")
+    await dialog().getByLabel("Console").click()
+    expect((await away.count()) === 0, "said for the console too")
+    await dialog().getByLabel("Console").click()
+    await dialog().getByLabel("Error tracker").click()
+    await away.waitFor()
+    await shot("add-server-tracker")
+    await dialog().getByRole("button", { name: "Get install command" }).click()
+    await dialog().getByRole("heading", { name: "Run this command on the new server" }).waitFor()
+    expect(JSON.stringify(sentLast().body) === JSON.stringify({ parts: ["tracker"] }), JSON.stringify(sentLast()))
+    await shot("add-server-command")
+  })
   await step("settings that are one choice are changed in their row, and the regions can be put in order", async () => {
     await open("/settings?tab=updates")
     await p.getByRole("switch", { name: "Update by itself" }).click()
@@ -1581,7 +1596,9 @@ try {
           .locator("xpath=ancestor::section[1]")
           .innerText()
         expect(
-          said.includes("DNS provider") && !/PAPERBOAT_|Error reports|token|channel/i.test(said),
+          said.includes("DNS provider") &&
+            /Error tracker[^]*tracker\.example\.test/.test(said) &&
+            !/PAPERBOAT_|Error reports|token|channel/i.test(said),
           said.replaceAll("\n", " | "),
         )
         expect(await fits(), `the page is wider than ${width}`)

@@ -546,6 +546,9 @@ func shownSettings(file *settings.File, known containers.ServerSettingNames) []i
 			}
 			s.Value, hidden = describePlace(file, strings.TrimSuffix(name, "TYPE")), false
 		}
+		if name == sentryDSN { // where it is, without its key
+			s.Value, hidden = shownTracker(file), false
+		}
 		if hidden {
 			s.Value = ""
 		}

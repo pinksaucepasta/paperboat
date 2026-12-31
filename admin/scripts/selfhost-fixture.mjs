@@ -106,7 +106,7 @@ export const selfhostReads = {
       { name: "PAPERBOAT_DNS_PROVIDER", value: "cloudflare", secret: false },
       { name: "PAPERBOAT_DNS_CLOUDFLARE_TOKEN", secret: true },
       { name: "PAPERBOAT_RELEASE_CHANNEL", value: "beta", secret: false },
-      { name: "PAPERBOAT_SENTRY_DSN", secret: true },
+      { name: "PAPERBOAT_SENTRY_DSN", value: "tracker.example.test", secret: false },
       { name: "PAPERBOAT_BACKUP_TO_TYPE", value: "S3 bucket acme-backups at s3.eu.example.test", secret: false },
       { name: "PAPERBOAT_TELEMETRY", value: "on", secret: false },
     ],
