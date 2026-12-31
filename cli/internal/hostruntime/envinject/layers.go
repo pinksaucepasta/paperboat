@@ -5,6 +5,7 @@ import (
 	"context"
 	"encoding/base64"
 	"errors"
+	"io/fs"
 	"path/filepath"
 	"slices"
 	"sort"
@@ -149,14 +150,7 @@ func (s *LayerStore) environment(ctx context.Context, binding LaunchContext, bun
 	for _, delivery := range bundle.Layers {
 		active[layerCoordinate(delivery.Source)] = true
 	}
-	var kept []string
-	if c.Kept != nil {
-		for _, answer := range c.Kept() {
-			for _, delivery := range answer.Layers {
-				kept = append(kept, layerCoordinate(delivery.Source))
-			}
-		}
-	}
+	kept := c.keptCoordinates()
 	for coordinate, previous := range floor.Floors {
 		if !active[coordinate] && !slices.Contains(kept, coordinate) {
 			previous.Records = nil
@@ -331,6 +325,47 @@ func (s *LayerStore) pendingState(ctx context.Context) (layerHighWater, []byte, 
 		return floor, nil, err
 	}
 	return floor, bytes.Clone(integrity[:]), nil
+}
+
+// keptCoordinates are the layers of the contexts in Kept.
+func (c LayerConfig) keptCoordinates() []string {
+	var kept []string
+	if c.Kept != nil {
+		for _, answer := range c.Kept() {
+			for _, delivery := range answer.Layers {
+				kept = append(kept, layerCoordinate(delivery.Source))
+			}
+		}
+	}
+	return kept
+}
+
+// ForgetRecords removes the sealed values no kept context needs from the state on disk. The floors stay: an older value
+// is still refused.
+func (s *LayerStore) ForgetRecords(ctx context.Context) error {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	floor, key, err := s.pendingState(ctx)
+	if errors.Is(err, fs.ErrNotExist) {
+		return nil
+	}
+	if err != nil {
+		return err
+	}
+	defer clear(key)
+	held, kept := false, s.config.keptCoordinates()
+	for coordinate, value := range floor.Floors {
+		if value.Records == nil || slices.Contains(kept, coordinate) {
+			continue
+		}
+		held = true
+		value.Records = nil
+		floor.Floors[coordinate] = value
+	}
+	if !held {
+		return nil
+	}
+	return s.write(s.config.Path, key, floor)
 }
 func (s *LayerStore) PendingObservations(ctx context.Context) ([]api.VaultLayerObservation, error) {
 	s.mu.Lock()

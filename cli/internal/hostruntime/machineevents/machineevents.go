@@ -53,7 +53,8 @@ const (
 	// TopicRecordingPolicy moves when the machine's team recording policy or key changed.
 	TopicRecordingPolicy Topic = recording.Topic
 	TopicStoredFiles     Topic = "stored_files"
-	// TopicRecipe moves when what a machine paired from a recipe applies changed (GET /v1/recipe-machine).
+	// TopicRecipe moves when what a machine paired from a recipe applies changed (GET /v1/recipe-machine), and when
+	// any machine changes workspace.
 	TopicRecipe Topic = "recipe"
 	// TopicTeamInbox moves when a Team Inbox request arrives for this account or changes state.
 	TopicTeamInbox Topic = "team_inbox"
@@ -202,6 +203,13 @@ func (h *Hub) Subscribe(topics ...Topic) *Subscription {
 		h.subs[topic] = append(h.subs[topic], sub)
 	}
 	return sub
+}
+
+// Generation is the last one heard for topic, 0 before the first answer. It moves before the topic's subscribers wake.
+func (h *Hub) Generation(topic Topic) int64 {
+	h.mu.Lock()
+	defer h.mu.Unlock()
+	return h.known[topic]
 }
 
 // Healthy reports whether the last wait request succeeded.

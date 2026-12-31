@@ -511,6 +511,11 @@ func (r *SQLRepository) DeleteResourceRoute(ctx context.Context, input RouteReco
 		if err := handOverDomainsTx(ctx, tx, input.TunnelID, current.ID, "", input.Now); err != nil {
 			return err
 		}
+		if input.RemoveDomain {
+			if err := removeRouteDomainTx(ctx, tx, input, op.ID); err != nil {
+				return err
+			}
+		}
 		if err := releaseUnusedNamesTx(ctx, tx, input.TunnelID); err != nil {
 			return err
 		}
@@ -1210,6 +1215,50 @@ func domainClaimError(existing dbsqlc.TunnelDomain, workspaceDomainID string, no
 	return nil
 }
 
+// removeDomainTx ends a hostname's binding and its certificates, and writes down who did.
+func removeDomainTx(ctx context.Context, tx *db.Tx, input DomainRecord, operationID string) (dbsqlc.TunnelDomain, error) {
+	q := tx.Queries()
+	_, err := q.DeleteTunnelDomainV1(ctx, dbsqlc.DeleteTunnelDomainV1Params{Now: sql.NullTime{Time: input.Now, Valid: true}, QuarantineUntil: sql.NullTime{Time: input.Now.Add(db.DomainQuarantine), Valid: true}, DomainID: input.DomainID, AccountID: input.AccountID, TunnelID: input.TunnelID, ExpectedGeneration: input.ExpectedGeneration})
+	if errors.Is(err, pgx.ErrNoRows) {
+		return dbsqlc.TunnelDomain{}, ErrGenerationConflict
+	}
+	if err != nil {
+		return dbsqlc.TunnelDomain{}, translate(err)
+	}
+	if err := tunnelcert.RevokeDomainCertificatesTx(ctx, tx, input.AccountID, input.TunnelID, input.DomainID, input.Now); err != nil {
+		return dbsqlc.TunnelDomain{}, err
+	}
+	current, err := q.GetTunnelDomainV1(ctx, dbsqlc.GetTunnelDomainV1Params{DomainID: input.DomainID, AccountID: input.AccountID, TunnelID: input.TunnelID})
+	if err != nil {
+		return dbsqlc.TunnelDomain{}, err
+	}
+	return current, recordResourceChange(ctx, q, resourceAuditInput{AuditEventID: input.AuditEventID, AccountID: input.AccountID,
+		ActorID: auditActorID(input.ActorID, input.AuditActorID), ActorType: input.ActorType, EventType: "tunnel.domain_deleted",
+		ResourceType: "domain_binding", ResourceID: current.ID, TunnelID: input.TunnelID, OperationID: operationID, IdempotencyKey: input.IdempotencyKey,
+		RequestID: input.RequestID, CorrelationID: input.CorrelationID, SourceMachineID: input.SourceMachineID, Now: input.Now,
+		Metadata: map[string]any{"state": "quarantined"}, Message: "domain binding and certificates revoked; user DNS preserved"})
+}
+
+// removeRouteDomainTx removes the binding of a deleted route's own hostname, whichever route of the tunnel holds it: with
+// the other paths off it stays with one deleted before. A name another route still has keeps it.
+func removeRouteDomainTx(ctx context.Context, tx *db.Tx, input RouteRecord, operationID string) error {
+	record := DomainRecord{AuditEventID: input.AuditEventID + "_domain", AccountID: input.AccountID, TunnelID: input.TunnelID,
+		IdempotencyKey: input.IdempotencyKey, ActorID: input.ActorID, AuditActorID: input.AuditActorID, ActorType: input.ActorType,
+		RequestID: input.RequestID, CorrelationID: input.CorrelationID, SourceMachineID: input.SourceMachineID, Now: input.Now}
+	err := tx.QueryRow(ctx, `SELECT d.id,d.generation FROM paperboat.tunnel_domains d JOIN paperboat.tunnel_routes gone ON gone.tunnel_id=d.tunnel_id
+ WHERE d.tunnel_id=$1 AND gone.id=$2 AND d.deleted_at IS NULL AND d.hostname=COALESCE(gone.match_hostname,'*.'||gone.wildcard_suffix)
+ AND NOT EXISTS(SELECT 1 FROM paperboat.tunnel_routes r WHERE r.tunnel_id=d.tunnel_id AND r.id<>gone.id AND r.deleted_at IS NULL
+  AND COALESCE(r.match_hostname,'*.'||r.wildcard_suffix)=d.hostname) FOR UPDATE OF d`, input.TunnelID, input.RouteID).Scan(&record.DomainID, &record.ExpectedGeneration)
+	if errors.Is(err, pgx.ErrNoRows) {
+		return nil
+	}
+	if err != nil {
+		return translate(err)
+	}
+	_, err = removeDomainTx(ctx, tx, record, operationID)
+	return err
+}
+
 func (r *SQLRepository) DeleteResourceDomain(ctx context.Context, input DomainRecord) (ResourceMutationRecord, error) {
 	if err := validateDomainRecord(input, true); err != nil {
 		return ResourceMutationRecord{}, err
@@ -1256,29 +1305,12 @@ func (r *SQLRepository) DeleteResourceDomain(ctx context.Context, input DomainRe
 		if current.Generation != input.ExpectedGeneration {
 			return ErrGenerationConflict
 		}
-		current, err = q.DeleteTunnelDomainV1(ctx, dbsqlc.DeleteTunnelDomainV1Params{Now: sql.NullTime{Time: input.Now, Valid: true}, QuarantineUntil: sql.NullTime{Time: input.Now.Add(db.DomainQuarantine), Valid: true}, DomainID: input.DomainID, AccountID: input.AccountID, TunnelID: input.TunnelID, ExpectedGeneration: input.ExpectedGeneration})
-		if errors.Is(err, pgx.ErrNoRows) {
-			return ErrGenerationConflict
-		}
-		if err != nil {
-			return translate(err)
-		}
-		if err := tunnelcert.RevokeDomainCertificatesTx(ctx, tx, input.AccountID, input.TunnelID, input.DomainID, input.Now); err != nil {
-			return err
-		}
-		current, err = q.GetTunnelDomainV1(ctx, dbsqlc.GetTunnelDomainV1Params{DomainID: input.DomainID, AccountID: input.AccountID, TunnelID: input.TunnelID})
+		current, err = removeDomainTx(ctx, tx, input, op.ID)
 		if err != nil {
 			return err
 		}
 		op, err = completeResourceOperation(ctx, q, op.ID, current.ID, "ready", "changed", input.Now)
 		if err != nil {
-			return err
-		}
-		if err := recordResourceChange(ctx, q, resourceAuditInput{AuditEventID: input.AuditEventID, AccountID: input.AccountID,
-			ActorID: auditActorID(input.ActorID, input.AuditActorID), ActorType: input.ActorType, EventType: "tunnel.domain_deleted",
-			ResourceType: "domain_binding", ResourceID: current.ID, TunnelID: input.TunnelID, OperationID: op.ID, IdempotencyKey: input.IdempotencyKey,
-			RequestID: input.RequestID, CorrelationID: input.CorrelationID, SourceMachineID: input.SourceMachineID, Now: input.Now,
-			Metadata: map[string]any{"state": "quarantined"}, Message: "domain binding and certificates revoked; user DNS preserved"}); err != nil {
 			return err
 		}
 		result = ResourceMutationRecord{Domain: current, Operation: op, Changed: true}

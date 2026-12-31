@@ -273,11 +273,16 @@ type MachineVault struct {
 }
 
 // RecipeVaults returns the vaults a live recipe reads, with nobody online. A vault whose wrap is of
-// an older epoch (re-keyed without this recipe) is left out.
-func (s *Service) RecipeVaults(ctx context.Context, recipeID string) ([]MachineVault, error) {
+// an older epoch (re-keyed without this recipe) is left out, and so are all once machineID ("" before pairing) has left the
+// recipe's workspace.
+func (s *Service) RecipeVaults(ctx context.Context, recipeID, machineID string) ([]MachineVault, error) {
 	rows, err := s.db.SQL().QueryContext(ctx, `SELECT v.name, v.key_epoch, v.revision, coalesce(v.envelope,''::bytea), w.wrapped
 	 FROM recipe_vault_wraps w JOIN recipes r ON r.id=w.recipe_id JOIN environment_named_vaults v ON v.id=w.vault_id
-	 WHERE w.recipe_id=$1 AND r.revoked_at IS NULL AND v.deleted_at IS NULL AND w.key_epoch=v.key_epoch ORDER BY v.name`, recipeID)
+	 WHERE w.recipe_id=$1 AND r.revoked_at IS NULL AND v.deleted_at IS NULL AND w.key_epoch=v.key_epoch
+	 AND ($2='' OR EXISTS(SELECT 1 FROM user_machines m WHERE m.id=$2 AND (m.owner_team_id IS NOT DISTINCT FROM r.team_id OR m.owner_team_id IS NULL AND (
+	  EXISTS(SELECT 1 FROM team_resource_bindings b WHERE b.team_id=r.team_id AND b.resource_kind='machine' AND b.resource_id=m.id AND b.active)
+	  OR EXISTS(SELECT 1 FROM team_machine_requests q WHERE q.team_id=r.team_id AND q.machine_id=m.id AND q.state='pending')))))
+	 ORDER BY v.name`, recipeID, machineID)
 	if err != nil {
 		return nil, err
 	}

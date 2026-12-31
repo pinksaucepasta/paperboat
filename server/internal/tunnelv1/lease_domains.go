@@ -111,12 +111,13 @@ func (r *SQLRepository) leaseDomains(ctx context.Context, tunnelIDs []string) (m
 
 // leaseFacts is what keeps a temporary tunnel, and whether it can be opened now.
 type leaseFacts struct {
-	OwnerSessionID   string    `json:"owner_session_id"`
-	OwnerSessionKind string    `json:"owner_session_kind"`
-	Deadline         time.Time `json:"deadline"`
-	LastRenewedAt    time.Time `json:"last_renewed_at"`
-	EndReason        string    `json:"end_reason"`
-	HostHeader       string    `json:"host_header"`
+	OwnerSessionID   string     `json:"owner_session_id"`
+	OwnerSessionKind string     `json:"owner_session_kind"`
+	Deadline         time.Time  `json:"deadline"`
+	LastRenewedAt    time.Time  `json:"last_renewed_at"`
+	EndReason        string     `json:"end_reason"`
+	EndedAt          *time.Time `json:"ended_at"`
+	HostHeader       string     `json:"host_header"`
 	// Served: every edge a visitor may reach serves the route.
 	Served bool `json:"served"`
 	// Domains: it has, or had, custom domains.
@@ -134,6 +135,10 @@ func (l leaseFacts) describe(view *TunnelView, domains []DomainView) {
 			lease.State = "expired"
 		} else if l.EndReason == "owner_lost" {
 			lease.State = "owner_disconnected"
+		}
+		if l.EndedAt != nil {
+			ended := l.EndedAt.UTC()
+			lease.EndedAt = &ended
 		}
 	case view.StableEndpoint == "":
 		lease.EndpointState = "custom_domain_not_ready"

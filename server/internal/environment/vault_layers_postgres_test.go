@@ -579,9 +579,45 @@ SELECT p.id,coalesce((SELECT max(rule)+1 FROM workspace_policy_rules WHERE polic
 	if err != nil {
 		t.Fatal(err)
 	}
+	told := func(times int) { // the machine hears that its workspace changed
+		t.Helper()
+		var got int
+		if err := store.SQL().QueryRowContext(ctx, `SELECT coalesce(sum(generation),0) FROM machine_topic_generations WHERE machine_id=$1 AND topic='recipe'`, ownerB).Scan(&got); err != nil || got < times {
+			t.Fatalf("the machine was told of %d moves (%v), want %d", got, err, times)
+		}
+	}
 	transferred, err := authority.Machine(ctx, owner, team, teams.MachineRequest{OperationID: nextOperation(), ExpectedGeneration: currentTeam.Generation, MachineID: ownerB, Action: "transfer_to_team", Confirmation: ownerB})
 	if err != nil {
 		t.Fatal("transfer recipient to Team", err)
+	}
+	told(1)
+	// The values the enroller set for all their machines, and for this one, stay with them.
+	if left := list(owner, personal, "", 20, 0, 1); left[0].MachineID != ownerA {
+		t.Fatalf("personal values are still sent to the team's machine: %+v", left)
+	}
+	if _, err := service.PutVaultLayer(ctx, owner, "personal", ownerB, staleDeparting); !errors.Is(err, ErrKeyAuthorizationRequired) {
+		t.Fatalf("personal values were delivered to the team's machine: %v", err)
+	}
+	contextFor(owner, ownerB, owner, "personal", 0)
+	if _, err := service.ListVaultHostRecords(ctx, owner, ownerB, owner, "personal", personal, VaultRecordsQuery{Limit: 20}); !errors.Is(err, ErrKeyAuthorizationRequired) {
+		t.Fatalf("the team's machine read personal values: %v", err)
+	}
+	// Back in Personal it has the person's values again, and reads nothing of the team it left.
+	transferred, err = authority.Machine(ctx, owner, team, teams.MachineRequest{OperationID: nextOperation(), ExpectedGeneration: transferred.Generation, MachineID: ownerB, Action: "transfer_to_personal", Confirmation: ownerB})
+	if err != nil {
+		t.Fatal("transfer back to Personal", err)
+	}
+	told(2)
+	contextFor(owner, ownerB, owner, "personal", 1)
+	if _, err := hostContext(owner, ownerB, owner, team); !errors.Is(err, ErrKeyAuthorizationRequired) {
+		t.Fatalf("a machine got the ENV of the team it left: %v", err)
+	}
+	if _, err := service.ListVaultHostRecords(ctx, owner, ownerB, owner, team, sharedCoordinate, VaultRecordsQuery{Limit: 20}); !errors.Is(err, ErrKeyAuthorizationRequired) {
+		t.Fatalf("a machine read the records of the team it left: %v", err)
+	}
+	transferred, err = authority.Machine(ctx, owner, team, teams.MachineRequest{OperationID: nextOperation(), ExpectedGeneration: transferred.Generation, MachineID: ownerB, Action: "transfer_to_team", Confirmation: ownerB})
+	if err != nil {
+		t.Fatal("transfer recipient to Team again", err)
 	}
 	var fenceBefore uint64
 	if err := store.SQL().QueryRowContext(ctx, `SELECT generation FROM environment_vault_layer_fences WHERE workspace_id=$1 AND owner_kind='team' AND owner_id=$1 AND source_machine_id=''`, team).Scan(&fenceBefore); err != nil {

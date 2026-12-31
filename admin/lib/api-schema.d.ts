@@ -14163,6 +14163,11 @@ export interface components {
             deadline: string;
             /** Format: date-time */
             last_renewed_at: string;
+            /**
+             * Format: date-time
+             * @description When the tunnel ended. Absent while it runs.
+             */
+            ended_at?: string;
             /** @enum {string} */
             state: "connecting" | "ready" | "origin_unavailable" | "paused" | "owner_disconnected" | "expired" | "stopped";
             /**
@@ -18206,6 +18211,8 @@ export interface components {
             request_id: string;
             team_id: string;
             sender_account: string;
+            /** @description Who sends: their name, with the email address beside it when another member of the team has the same name, or the address alone. Empty unless sender and recipient are one person or both in the team now. */
+            sender_name: string;
             recipient_account: string;
             source_machine_id: string;
             destination_machine_id: string;
@@ -24570,6 +24577,8 @@ export interface operations {
     delete_v1_tunnels_tunnel_id_routes_route_id: {
         parameters: {
             query?: {
+                /** @description true also removes the route's own hostname from the tunnel, in the same step. A hostname another route still has stays. */
+                remove_domain?: boolean;
                 /** @description Explicit workspace: personal or canonical team slug. Validated against current authority; never falls back to Personal. Internal runtime requests without selection remain bound to their existing resource. Signed creation must carry the same selector in its signed JSON workspace field. */
                 workspace?: string;
             };

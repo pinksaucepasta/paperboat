@@ -45,7 +45,8 @@ const (
 	// TopicStoredFiles moves when a stored (offline) team file becomes deliverable to a machine.
 	TopicStoredFiles = "stored_files"
 	// TopicRecipe moves when what a recipe machine applies changed: a new revision, a rotated key, or a
-	// vault the recipe reads (GET /v1/recipe-machine).
+	// vault the recipe reads (GET /v1/recipe-machine). It also moves when any machine changes workspace: the host then
+	// forgets the ENV it held.
 	TopicRecipe = "recipe"
 	// TopicTeamInbox moves when a Team Inbox request arrives for the machine's account or changes state (trigger
 	// 579): the daemon reads its Inbox counts again for the menu bar app.

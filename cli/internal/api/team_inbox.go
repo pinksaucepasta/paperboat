@@ -1,6 +1,7 @@
 package api
 
 import (
+	"cmp"
 	"context"
 	"errors"
 	"net/http"
@@ -27,6 +28,7 @@ type TeamInboxRequest struct {
 	RequestID              string `json:"request_id"`
 	TeamID                 string `json:"team_id"`
 	SenderAccount          string `json:"sender_account"`
+	SenderName             string `json:"sender_name"`
 	RecipientAccount       string `json:"recipient_account"`
 	SourceMachineID        string `json:"source_machine_id"`
 	SourceMachineName      string `json:"source_machine_name"`
@@ -51,6 +53,9 @@ type TeamInboxRequest struct {
 	PauseReason    string `json:"pause_reason,omitempty"`
 	CommittedBytes int64  `json:"committed_bytes"`
 }
+
+// From is who sends, in words; the server names nobody who is not in the team with this person any more.
+func (r TeamInboxRequest) From() string { return cmp.Or(r.SenderName, "a teammate") }
 
 type TeamInboxPolicy struct {
 	Acceptance   string `json:"acceptance"`

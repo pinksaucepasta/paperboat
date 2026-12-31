@@ -12,6 +12,7 @@ import (
 	"github.com/pinksaucepasta/paperboat/cli/internal/hostruntime/operation"
 	"github.com/pinksaucepasta/paperboat/cli/internal/hostruntime/protocol"
 	"github.com/pinksaucepasta/paperboat/cli/internal/hostruntime/session"
+	"github.com/pinksaucepasta/paperboat/cli/internal/inbox"
 	"github.com/pinksaucepasta/paperboat/shared/admission"
 )
 
@@ -73,7 +74,8 @@ type Authorization struct {
 	TransferDirection  string // file_transfer: "receive" only downloads (an app's collection)
 	UserID             string
 	AccountID          string
-	Offline            bool // admitted from the host's own signed rules while Paperboat was unreachable
+	Sender             inbox.Sender // who sends files, by the server's signature
+	Offline            bool         // admitted from the host's own signed rules while Paperboat was unreachable
 	ClientID           string
 	SessionID          string
 	TerminalRole       TerminalRole

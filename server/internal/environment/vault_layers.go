@@ -122,6 +122,19 @@ func requireVaultTeamMachineTx(ctx context.Context, tx *db.Tx, machineOwner, mac
 	}
 	return nil
 }
+
+// requireVaultWorkspaceOnMachineTx says ENV of workspace may be on a machine as far as its owner goes: a team's own machine
+// holds that team's ENV only, so the person who enrolled it leaves their personal values behind.
+func requireVaultWorkspaceOnMachineTx(ctx context.Context, tx *db.Tx, machineOwner, machine, workspace string) error {
+	owned, err := machineWorkspaceTx(ctx, tx, machineOwner, machine)
+	if err != nil {
+		return err
+	}
+	if owned != "personal" && owned != workspace {
+		return ErrKeyAuthorizationRequired
+	}
+	return nil
+}
 func vaultLayerWriterTx(ctx context.Context, tx *db.Tx, account string, c VaultLayerCoordinate) (bool, error) {
 	if !validLayerCoordinate(c) {
 		return false, ErrInvalidScope
@@ -197,8 +210,13 @@ func (s *Service) PutVaultLayer(ctx context.Context, account, workspace, machine
 		if err != nil {
 			return err
 		}
-		if c.OwnerKind == "personal" && current.Recipient.RecipientAccount != account {
-			return ErrKeyAuthorizationRequired
+		if c.OwnerKind == "personal" {
+			if current.Recipient.RecipientAccount != account {
+				return ErrKeyAuthorizationRequired
+			}
+			if err := requireVaultWorkspaceOnMachineTx(ctx, tx, account, machine, workspace); err != nil {
+				return err
+			}
 		}
 		if c.OwnerKind == "team" {
 			if err := requireVaultTeamMachineTx(ctx, tx, current.Recipient.RecipientAccount, machine, workspace); err != nil {
@@ -247,7 +265,7 @@ func (s *Service) VaultLayerRecipients(ctx context.Context, account string, sour
 		if _, err := readVaultScopeWorkspaceTx(ctx, tx, source.WorkspaceID, source.OwnerKind, source.OwnerID, source.MachineID); err != nil {
 			return err
 		}
-		const from = ` FROM user_machines m JOIN users u ON u.id=m.user_id JOIN environment_vault_hosts h ON h.machine_id=m.id AND h.account_id=m.user_id AND h.installation_generation=m.installation_generation JOIN environment_vault_layer_fences f ON f.workspace_id=$2 AND f.owner_kind=$3 AND f.owner_id=$4 AND f.source_machine_id=$5 LEFT JOIN environment_vault_layers l ON l.machine_id=m.id AND l.workspace_id=f.workspace_id AND l.owner_kind=f.owner_kind AND l.owner_id=f.owner_id AND l.source_machine_id=f.source_machine_id WHERE m.deleted_at IS NULL AND m.revoked_at IS NULL AND m.state NOT IN('deleted','revoked','disconnected') AND 'environment_injection'=ANY(m.configured_capabilities) AND (($3='personal' AND u.status='active' AND m.user_id=$4 AND ($5='' OR m.id=$5)) OR ($3='team' AND ($6 OR m.owner_team_id IS NULL AND m.user_id=$1) AND EXISTS(SELECT 1 FROM teams t WHERE t.team_id=$2 AND t.deleted_at IS NULL AND NOT t.suspended AND team_paid_entitled(t.team_id)) AND (m.owner_team_id=$2 OR (m.owner_team_id IS NULL AND u.status='active' AND EXISTS(SELECT 1 FROM team_members member WHERE member.team_id=$2 AND member.account_id=m.user_id AND member.active)))))`
+		const from = ` FROM user_machines m JOIN users u ON u.id=m.user_id JOIN environment_vault_hosts h ON h.machine_id=m.id AND h.account_id=m.user_id AND h.installation_generation=m.installation_generation JOIN environment_vault_layer_fences f ON f.workspace_id=$2 AND f.owner_kind=$3 AND f.owner_id=$4 AND f.source_machine_id=$5 LEFT JOIN environment_vault_layers l ON l.machine_id=m.id AND l.workspace_id=f.workspace_id AND l.owner_kind=f.owner_kind AND l.owner_id=f.owner_id AND l.source_machine_id=f.source_machine_id WHERE m.deleted_at IS NULL AND m.revoked_at IS NULL AND m.state NOT IN('deleted','revoked','disconnected') AND 'environment_injection'=ANY(m.configured_capabilities) AND (($3='personal' AND u.status='active' AND m.user_id=$4 AND ($5='' OR m.id=$5) AND coalesce(m.owner_team_id,$2)=$2) OR ($3='team' AND ($6 OR m.owner_team_id IS NULL AND m.user_id=$1) AND EXISTS(SELECT 1 FROM teams t WHERE t.team_id=$2 AND t.deleted_at IS NULL AND NOT t.suspended AND team_paid_entitled(t.team_id)) AND (m.owner_team_id=$2 OR (m.owner_team_id IS NULL AND u.status='active' AND EXISTS(SELECT 1 FROM team_members member WHERE member.team_id=$2 AND member.account_id=m.user_id AND member.active)))))`
 		const current = `(coalesce(l.installation_generation,0)=m.installation_generation AND coalesce(l.host_key_generation,0)=h.host_key_generation AND coalesce(l.applied_fence_generation,0)=f.generation AND coalesce(octet_length(l.envelope),0)>0)`
 		filter := ` AND ($7='' OR ($7='ready' AND ` + current + `) OR ($7='pending' AND NOT ` + current + `))`
 		args := []any{account, source.WorkspaceID, source.OwnerKind, source.OwnerID, source.MachineID, writable, state}
@@ -292,6 +310,14 @@ func (s *Service) VaultHostLayerContext(ctx context.Context, machineOwner, machi
 	if workspace == "" || workspace == "personal" || !validIdentifier(actor) || !validIdentifier(workspace) {
 		return s.layerContext(ctx, machineOwner, machine, actor, workspace)
 	}
+	if err := s.requireLaunchGrant(ctx, machine, actor, workspace); err != nil {
+		return VaultLayerContext{WorkspaceID: workspace, ActorAccountID: actor, MachineID: machine, Layers: []VaultLayerDelivery{}}, err
+	}
+	return s.layerContext(ctx, machineOwner, machine, actor, workspace)
+}
+
+// requireLaunchGrant says actor may run commands on machine in the team workspace.
+func (s *Service) requireLaunchGrant(ctx context.Context, machine, actor, workspace string) error {
 	var granted bool
 	err := s.db.InReadCommittedTx(ctx, func(ctx context.Context, tx *db.Tx) error {
 		return tx.QueryRow(ctx, `SELECT team_machine_capability_allowed($1,$2,$3,'exec') OR team_machine_capability_allowed($1,$2,$3,'terminal')`, actor, workspace, machine).Scan(&granted)
@@ -299,10 +325,7 @@ func (s *Service) VaultHostLayerContext(ctx context.Context, machineOwner, machi
 	if err == nil && !granted {
 		err = ErrKeyAuthorizationRequired
 	}
-	if err != nil {
-		return VaultLayerContext{WorkspaceID: workspace, ActorAccountID: actor, MachineID: machine, Layers: []VaultLayerDelivery{}}, err
-	}
-	return s.layerContext(ctx, machineOwner, machine, actor, workspace)
+	return err
 }
 
 // VaultLayerContext is layerContext for the person actor themself, who needs the SSO sign-in of a team they name.
@@ -374,6 +397,12 @@ func (s *Service) layerContext(ctx context.Context, machineOwner, machine, actor
 		if workspace == "personal" {
 			if actor != machineOwner {
 				return ErrKeyAuthorizationRequired
+			}
+			// A launch on a team's machine that names the personal workspace starts without ENV.
+			if err := requireVaultWorkspaceOnMachineTx(ctx, tx, machineOwner, machine, workspace); errors.Is(err, ErrKeyAuthorizationRequired) {
+				return nil
+			} else if err != nil {
+				return err
 			}
 		} else {
 			if err := requireVaultWorkspaceMemberTx(ctx, tx, actor, workspace); err != nil {

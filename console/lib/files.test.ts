@@ -1,6 +1,7 @@
 import { expect, test } from "bun:test"
 import {
   displayRequestFiles,
+  inboxFrom,
   inboxNames,
   inboxSize,
   liveNames,
@@ -21,6 +22,13 @@ import type { MachineChannels } from "@/lib/terminal/machine-channel"
 
 const item = (id: string, name: string): InboxFile => ({ id, name, size: 1, received_at: "2026-11-11T00:00:00Z" })
 const file = { name: "report.html", size: 100 } as File
+
+test("a row says who sent it as far as the machine knows", () => {
+  expect(inboxFrom({ sender_name: "Ana", sender_machine: "laptop" })).toBe("From Ana on laptop")
+  expect(inboxFrom({ sender_name: "Ana" })).toBe("From Ana") // from a browser
+  expect(inboxFrom({ sender_machine: "laptop" })).toBe("From laptop")
+  expect(inboxFrom({})).toBe("")
+})
 
 /** The three calls, recording how they were used. */
 function steps(options: { receipt?: string; items?: InboxFile[]; uploadFails?: string } = {}) {

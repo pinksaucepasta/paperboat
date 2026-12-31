@@ -1,5 +1,5 @@
 import { expect, test } from "bun:test"
-import { codeInUse, withGuestsStillIn } from "@/lib/terminal/invite"
+import { codeInUse, guestsStillIn, withGuestsStillIn } from "@/lib/terminal/invite"
 import type { CodeAccess } from "@/lib/terminal/queries"
 
 const access = (enabled: boolean, guests: string[]): CodeAccess => ({
@@ -22,4 +22,15 @@ test("after its expiry a code's guests are the ones the machine still has", () =
   expect(names(withGuestsStillIn(access(false, ["Ana", "Ben"]), [{ account_id: "Ben" }]))).toEqual(["Ben"])
   expect(names(withGuestsStillIn(access(false, ["Ana"]), undefined))).toEqual(["Ana"])
   expect(names(withGuestsStillIn(access(true, ["Ana"]), []))).toEqual(["Ana"])
+})
+
+test("while a code is open only the guests who are there count as joined", () => {
+  const joined = (attached?: string[]) =>
+    guestsStillIn(
+      access(true, ["Ana", "Ben"]),
+      attached?.map((id) => ({ account_id: id })),
+    ).map((guest) => guest.id)
+  expect(joined(["Ben", "owner"])).toEqual(["Ben"])
+  expect(joined([])).toEqual([])
+  expect(joined()).toEqual(["Ana", "Ben"])
 })

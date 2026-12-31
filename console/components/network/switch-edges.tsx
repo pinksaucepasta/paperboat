@@ -3,7 +3,8 @@
 import { useQueries } from "@tanstack/react-query"
 import { useApiQuery } from "@/lib/api"
 import { type LiveItem, type NewAddress, type TunnelChanges } from "@/lib/network"
-import { domainsQuery, tunnelsPageQuery } from "@/lib/tunnels"
+import { domainsQuery } from "@/lib/tunnels"
+import { tunnelsWithOwnNames, workspaceDomainsQuery } from "@/lib/workspace-domains"
 import { State } from "@/components/domains/domain-list"
 import { domainStates } from "@/components/tunnels/tunnel-hostnames"
 import { DomainsLink } from "@/components/domains/domains-link"
@@ -150,9 +151,6 @@ export function StopAndSwitch({
   )
 }
 
-/** Tunnels past the first ten are on their own pages; the cutover list stays short. */
-const listed = 10
-
 /**
  * After the regions changed: what to start again, and per hostname of the workspace's tunnels whether its DNS
  * and certificate are ready (the workspace's DNS target stays the same; Paperboat updates what it resolves to).
@@ -170,8 +168,7 @@ export function SwitchedEdges({
   toOwnServers: boolean
   onClose: () => void
 }) {
-  const tunnels = useApiQuery(tunnelsPageQuery({ workspace, q: "", page: 1 }))
-  const shown = (tunnels.data?.items ?? []).slice(0, listed)
+  const shown = tunnelsWithOwnNames(useApiQuery(workspaceDomainsQuery(workspace)).data)
   const domains = useQueries({ queries: shown.map((tunnel) => domainsQuery(tunnel.id)) })
   const rows = shown.flatMap((tunnel, index) =>
     (domains[index]?.data ?? []).map((domain) => ({ tunnel: tunnel.name, ...domain })),

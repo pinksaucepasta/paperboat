@@ -427,8 +427,13 @@ export const patchRoute = (
     etag: route.etag,
     body: patch,
   })
-export const deleteRoute = (route: TunnelRoute) =>
-  change(`${tunnelPath(route.tunnel_id)}/routes/${encodeURIComponent(route.id)}`, "DELETE", { etag: route.etag })
+/** Deletes a route; `withDomain` takes its own hostname off the tunnel in the same step. */
+export const deleteRoute = (route: TunnelRoute, withDomain = false) =>
+  change(
+    `${tunnelPath(route.tunnel_id)}/routes/${encodeURIComponent(route.id)}${withDomain ? "?remove_domain=true" : ""}`,
+    "DELETE",
+    { etag: route.etag },
+  )
 
 /** A route name from its hostname and path, readable in `pb tunnel route list`. */
 export const routeName = (hostname: string | null, path: string | null) =>

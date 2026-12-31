@@ -3,8 +3,10 @@
 import { TextSkeleton } from "@/components/skeletons"
 import { phoneAddress } from "@/lib/machine-addresses"
 import { CaretDownIcon, HardDrivesIcon } from "@phosphor-icons/react"
+import { useEffect, useState } from "react"
 import { useOwnerName, edgesQuery, machineLatencyQuery, useApiQuery, type Machine } from "@/lib/api"
 import { formatPlatform } from "@/lib/format"
+import { answersWithin, keepAwakeNote } from "@/lib/keep-awake"
 import { IpDetails, LastSeenDetail, MachineAddressDetail } from "@/components/machine-address"
 import { Time } from "@/components/time"
 import { useLastCount } from "@/lib/last-count"
@@ -427,18 +429,26 @@ function Section({ title, children }: { title: string; children: React.ReactNode
  * Reads like the other details ("On"); those who manage the machine change it from the same
  * caret menu the address uses. Until the machine confirms a change, a muted note says so.
  */
+/** Whether `waiting` for this version has lasted longer than an answer takes. */
+function useWaited(waiting: boolean, version: number) {
+  const [over, setOver] = useState<number>()
+  useEffect(() => {
+    if (!waiting) return
+    const timer = setTimeout(() => setOver(version), answersWithin)
+    return () => {
+      clearTimeout(timer)
+      setOver(undefined)
+    }
+  }, [waiting, version])
+  return waiting && over === version
+}
+
 function KeepAwake({ machine }: { machine: Machine }) {
   const keepAwake = useKeepAwake(machine)
   const availability = machine.availability!
+  const waited = useWaited(availability.status === "pending" && machine.online, availability.desired_version)
   const on = availability.desired_mode === "keep_awake"
-  const note =
-    availability.status === "unsupported"
-      ? "Not supported on this machine"
-      : availability.status === "error"
-        ? "Couldn’t apply"
-        : availability.status === "pending"
-          ? `Waiting for ${machine.alias}`
-          : undefined
+  const note = keepAwakeNote(availability.status, machine.alias, waited)
   const value = on ? "On" : "Off"
   return (
     <span className="flex min-w-0 items-center gap-2">
@@ -465,7 +475,7 @@ function KeepAwake({ machine }: { machine: Machine }) {
         <span
           className={cn(
             "min-w-0 truncate text-muted-foreground",
-            availability.status === "error" && "text-destructive",
+            (availability.status === "error" || waited) && "text-destructive",
           )}
           title={note}
         >

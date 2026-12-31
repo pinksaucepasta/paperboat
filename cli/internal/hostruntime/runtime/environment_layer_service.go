@@ -4,6 +4,7 @@ package runtime
 
 import (
 	"context"
+	"maps"
 	"net/http"
 	"net/url"
 	"sync"
@@ -11,8 +12,11 @@ import (
 	"time"
 
 	"github.com/pinksaucepasta/paperboat/cli/internal/api"
+	"github.com/pinksaucepasta/paperboat/cli/internal/errorreport"
 	"github.com/pinksaucepasta/paperboat/cli/internal/hostruntime/envinject"
 	runtimeidentity "github.com/pinksaucepasta/paperboat/cli/internal/hostruntime/identity"
+	"github.com/pinksaucepasta/paperboat/cli/internal/hostruntime/machineevents"
+	"github.com/pinksaucepasta/paperboat/shared/safego"
 )
 
 // layerEnvironmentService owns only host recipient custody and ciphertext
@@ -32,7 +36,7 @@ type layerEnvironmentService struct {
 	// Runtime observations require the installation machine-control identity.
 	observationCredentials managedSSHIdentitySource
 	run                    context.Context // the started service's lifetime; nil before Start
-	reports                sync.WaitGroup  // layer reports being sent after their launch
+	reports                sync.WaitGroup  // layer reports being sent after their launch, and forgetAfterMoves
 	reportQueued           atomic.Bool     // a report waits for flushMu and has not read what to send
 	flushMu                sync.Mutex      // one flush of saved layer reports at a time
 	cancel                 context.CancelFunc
@@ -43,14 +47,75 @@ type layerEnvironmentService struct {
 	lookups                map[envinject.LaunchContext]*layerLookup // in-flight layer-context requests
 	lookupOrder            uint64                                   // of the last lookup sent
 	lastLayers             map[envinject.LaunchContext]layerAnswer  // Paperboat's last answer, per launch context
-	restore                sync.Once                                // of lastLayers from the disk
-	saveMu                 sync.Mutex                               // one write of the kept answers at a time
-	savedLayers            []byte                                   // what the file holds
+	// events says when this machine changed workspace; nil before pairing is done. An answer from before that is not used.
+	events      *machineevents.Hub
+	moved       *machineevents.Subscription
+	restore     sync.Once  // of lastLayers from the disk
+	saveMu      sync.Mutex // one write of the kept answers at a time
+	savedLayers []byte     // what the file holds
 }
 
 func newLayerEnvironmentService(stateRoot string, base *url.URL, transport http.RoundTripper, registration runtimeidentity.Registration, credentials, observationCredentials managedSSHIdentitySource) *layerEnvironmentService {
 	return &layerEnvironmentService{stateRoot: stateRoot, base: base, transport: transport, registration: registration, credentials: credentials, observationCredentials: observationCredentials, done: make(chan struct{}), refresh: make(chan struct{}, 1)}
 }
+
+// watchMoves is called before Start.
+func (s *layerEnvironmentService) watchMoves(events *machineevents.Hub) {
+	s.events, s.moved = events, events.Subscribe(machineevents.TopicRecipe)
+}
+
+// moves is a number that changes when this machine changes workspace.
+func (s *layerEnvironmentService) moves() int64 {
+	if s.events == nil {
+		return 0
+	}
+	return s.events.Generation(machineevents.TopicRecipe)
+}
+
+const forgetRetry = 30 * time.Second
+
+// forgetAfterMoves drops what this machine holds of the workspace it left: the answers, in memory and on disk, and their
+// sealed values. What it may still read is fetched again by the next launch.
+func (s *layerEnvironmentService) forgetAfterMoves(ctx context.Context) {
+	forgotten := int64(0)
+	for {
+		if moves := s.moves(); moves != forgotten {
+			s.restoreAnswers(ctx)
+			s.lookupMu.Lock()
+			maps.DeleteFunc(s.lastLayers, func(_ envinject.LaunchContext, last layerAnswer) bool { return !last.current(moves) })
+			s.lookupMu.Unlock()
+			s.saveAnswers()
+			if err := s.forgetRecords(ctx); err != nil {
+				if ctx.Err() == nil {
+					errorreport.Current().ObserveFailure(ctx, "paperboat-daemon", "environment_observation", "reconciliation", "internal_failure", err)
+				}
+				if !s.moved.Retry(ctx, forgetRetry) {
+					return
+				}
+				continue
+			}
+			forgotten = moves
+		}
+		select {
+		case <-ctx.Done():
+			return
+		case <-s.moved.Changed():
+		}
+	}
+}
+
+func (s *layerEnvironmentService) forgetRecords(ctx context.Context) error {
+	if err := s.registerLayerRecipient(ctx); err != nil {
+		return err
+	}
+	s.layerMu.Lock()
+	defer s.layerMu.Unlock()
+	if err := s.openLayers(); err != nil {
+		return err
+	}
+	return s.layers.ForgetRecords(ctx)
+}
+
 func (s *layerEnvironmentService) Start(ctx context.Context) error {
 	if ctx == nil || s == nil || s.credentials == nil || s.observationCredentials == nil {
 		return ErrProductionInvalid
@@ -68,6 +133,9 @@ func (s *layerEnvironmentService) Start(ctx context.Context) error {
 		return ErrProductionInvalid
 	}
 	s.run, s.cancel = run, cancel
+	if s.moved != nil {
+		s.reports.Go(func() { defer safego.Report(); s.forgetAfterMoves(run) })
+	}
 	s.mu.Unlock()
 	go func() {
 		defer close(s.done)

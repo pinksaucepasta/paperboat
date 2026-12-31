@@ -5,18 +5,11 @@ import (
 	"fmt"
 	"slices"
 	"strings"
-	"sync"
 
 	"github.com/pinksaucepasta/paperboat/cli/internal/api"
 	"github.com/pinksaucepasta/paperboat/shared/selector"
 	"github.com/spf13/cobra"
 )
-
-// teamInboxView is what waits for this account, with the senders' names.
-type teamInboxView struct {
-	pending []api.TeamInboxRequest
-	sender  func(api.TeamInboxRequest) string
-}
 
 func actionHomeInbox(command *cobra.Command) error {
 	client, err := homeDependenciesOf(command.Context()).backend(command)
@@ -24,76 +17,46 @@ func actionHomeInbox(command *cobra.Command) error {
 		return err
 	}
 	account := signedInAccount(command).ID
-	return listScreen[teamInboxView]{
+	return listScreen[[]api.TeamInboxRequest]{
 		id: "inbox", title: "Team Inbox", detail: "Loading file requests", pick: true,
-		load: func(ctx context.Context) (teamInboxView, error) { return loadTeamInbox(ctx, client, &account) },
-		menu: func(view teamInboxView) selector.Options {
-			return selector.Options{Title: "Team Inbox", Subtitle: "Files teammates want to send you", Items: teamInboxItems(view), Empty: "Nothing is waiting for you. Files a teammate wants to send you show up here."}
+		load: func(ctx context.Context) ([]api.TeamInboxRequest, error) { return loadTeamInbox(ctx, client, &account) },
+		menu: func(pending []api.TeamInboxRequest) selector.Options {
+			return selector.Options{Title: "Team Inbox", Subtitle: "Files teammates want to send you", Items: teamInboxItems(pending), Empty: "Nothing is waiting for you. Files a teammate wants to send you show up here."}
 		},
-		act: func(view teamInboxView, selection selector.Result) error {
-			request := view.pending[slices.IndexFunc(view.pending, func(request api.TeamInboxRequest) bool { return request.RequestID == selection.Item.ID })]
-			return answerInboxRequest(command, client, request, view.sender(request))
+		act: func(pending []api.TeamInboxRequest, selection selector.Result) error {
+			request := pending[slices.IndexFunc(pending, func(request api.TeamInboxRequest) bool { return request.RequestID == selection.Item.ID })]
+			return answerInboxRequest(command, client, request)
 		},
 	}.run(command)
 }
 
-func loadTeamInbox(ctx context.Context, client *api.Client, account *string) (teamInboxView, error) {
+func loadTeamInbox(ctx context.Context, client *api.Client, account *string) ([]api.TeamInboxRequest, error) {
 	if *account == "" {
 		me, err := client.Me(ctx)
 		if err != nil {
-			return teamInboxView{}, err
+			return nil, err
 		}
 		*account = me.ID
 	}
 	unscoped, err := client.ForWorkspace("")
 	if err != nil {
-		return teamInboxView{}, err
+		return nil, err
 	}
 	requests, err := unscoped.PendingTeamInboxRequests(ctx)
 	if err != nil {
-		return teamInboxView{}, err
+		return nil, err
 	}
 	pending := slices.DeleteFunc(requests, func(request api.TeamInboxRequest) bool {
 		return request.RecipientAccount != *account || request.Status != "pending"
 	})
 	nameRequests(ctx, client, pending)
-	return teamInboxView{pending: pending, sender: inboxSenders(ctx, client, pending)}, nil
+	return pending, nil
 }
 
-// inboxSenders names senders by email address; the requests carry only account IDs. A team whose members cannot be
-// read leaves the ID.
-func inboxSenders(ctx context.Context, client *api.Client, requests []api.TeamInboxRequest) func(api.TeamInboxRequest) string {
-	teams := map[string]bool{}
-	names := map[string]string{}
-	var mu sync.Mutex
-	var wait sync.WaitGroup
-	for _, request := range requests {
-		if request.TeamID == "" || teams[request.TeamID] {
-			continue
-		}
-		teams[request.TeamID] = true
-		wait.Go(func() {
-			members, err := client.ListTeamMembers(ctx, request.TeamID)
-			if err != nil {
-				return
-			}
-			mu.Lock()
-			defer mu.Unlock()
-			for _, member := range members {
-				names[member.AccountID] = firstNonEmpty(member.Email, member.DisplayName)
-			}
-		})
-	}
-	wait.Wait()
-	return func(request api.TeamInboxRequest) string {
-		return firstNonEmpty(names[request.SenderAccount], request.SenderAccount)
-	}
-}
-
-func teamInboxItems(view teamInboxView) []selector.Item {
-	items := make([]selector.Item, len(view.pending))
-	for i, request := range view.pending {
-		items[i] = selector.Item{ID: request.RequestID, Title: inboxFilesSummary(request), Description: "from " + view.sender(request) + " · expires " + relativeTimestamp(request.ExpiresAt)}
+func teamInboxItems(pending []api.TeamInboxRequest) []selector.Item {
+	items := make([]selector.Item, len(pending))
+	for i, request := range pending {
+		items[i] = selector.Item{ID: request.RequestID, Title: inboxFilesSummary(request), Description: "from " + request.From() + " · expires " + relativeTimestamp(request.ExpiresAt)}
 	}
 	return items
 }
@@ -113,7 +76,7 @@ func inboxFilesSummary(request api.TeamInboxRequest) string {
 	return name + ", " + transferSize(request.TotalBytes)
 }
 
-func answerInboxRequest(command *cobra.Command, client *api.Client, request api.TeamInboxRequest, sender string) error {
+func answerInboxRequest(command *cobra.Command, client *api.Client, request api.TeamInboxRequest) error {
 	lines := make([]string, len(request.Files))
 	for i, file := range request.Files {
 		lines[i] = fmt.Sprintf("%s\n  %s · SHA-256 %s", file.Basename, transferSize(file.Size), file.SHA256)
@@ -123,7 +86,7 @@ func answerInboxRequest(command *cobra.Command, client *api.Client, request api.
 	}
 	destination := firstNonEmpty(request.DestinationMachineName, "this computer")
 	for {
-		action, err := chooseHomeActionIn(command, "Files from "+sender, inboxFilesSummary(request), []selector.Item{
+		action, err := chooseHomeActionIn(command, "Files from "+request.From(), inboxFilesSummary(request), []selector.Item{
 			{ID: "approve", Title: "Accept", Description: "Save them in the Inbox of " + destination},
 			{ID: "decline", Title: "Decline", Description: "Nothing is received"},
 			{ID: "details", Title: "Details", Description: "Every name, size and SHA-256"},
@@ -132,7 +95,7 @@ func answerInboxRequest(command *cobra.Command, client *api.Client, request api.
 			return err
 		}
 		if action.ID == "details" {
-			if err := showHomeText(command, "Files from "+sender, strings.Join(lines, "\n")); err != nil {
+			if err := showHomeText(command, "Files from "+request.From(), strings.Join(lines, "\n")); err != nil {
 				return err
 			}
 			continue

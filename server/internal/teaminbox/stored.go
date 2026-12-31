@@ -381,7 +381,7 @@ func (s *Service) StoredDeliverable(ctx context.Context, machine string) (wire.P
 	out := wire.Page{Transfers: []wire.Delivery{}}
 	err := s.db.InReadOnlySnapshot(ctx, func(ctx context.Context, tx *db.Tx) error {
 		out.Transfers = out.Transfers[:0] // a replay starts over (InReadOnlySnapshot)
-		rows, err := tx.Query(ctx, `SELECT r.request_id,r.manifest_digest,r.sealed_manifest,coalesce(r.file_count,0),coalesce(r.total_bytes,0),r.stored_metadata,r.source_machine_id,r.sender_account,r.held_machine_id IS NOT NULL FROM team_inbox_requests r
+		rows, err := tx.Query(ctx, `SELECT r.request_id,r.manifest_digest,r.sealed_manifest,coalesce(r.file_count,0),coalesce(r.total_bytes,0),r.stored_metadata,r.source_machine_id,r.sender_account,`+senderName+`,r.source_machine_name,r.held_machine_id IS NOT NULL FROM team_inbox_requests r
  WHERE r.stored_uploaded AND r.stored_deleted_at IS NULL AND r.expires_at>$2
  AND (r.status='approved' AND r.stored_machine_id=$1 OR r.status='consumed' AND r.stored_machine_id=$1)
  AND `+storedMachineAllowed+` AND `+storedAuthorized+` ORDER BY r.created_at LIMIT 8`, machine, s.now())
@@ -392,7 +392,7 @@ func (s *Service) StoredDeliverable(ctx context.Context, machine string) (wire.P
 		for rows.Next() {
 			var d wire.Delivery
 			var meta []byte
-			if err := rows.Scan(&d.RequestID, &d.ManifestDigest, &d.SealedManifest, &d.FileCount, &d.TotalBytes, &meta, &d.SourceMachineID, &d.SenderAccount, &d.Held); err != nil {
+			if err := rows.Scan(&d.RequestID, &d.ManifestDigest, &d.SealedManifest, &d.FileCount, &d.TotalBytes, &meta, &d.SourceMachineID, &d.SenderAccount, &d.SenderName, &d.SourceMachineName, &d.Held); err != nil {
 				return err
 			}
 			if err := json.Unmarshal(meta, &d.Metadata); err != nil {

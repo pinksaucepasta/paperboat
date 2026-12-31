@@ -487,6 +487,14 @@ func TestMachineAvailabilityKeepAwakeNotesBatteryAndReturnsAppliedJSON(t *testin
 	}
 }
 
+func TestAvailabilityNotAppliedSaysWhyAndWhatToDo(t *testing.T) {
+	for status, want := range map[string]string{"offline": "when it is back", "unsupported": "does not support", "error": "pb doctor", "pending": "pb doctor"} {
+		if got := availabilityPending(status); !strings.Contains(got, want) {
+			t.Errorf("%s: %q does not say %q", status, got, want)
+		}
+	}
+}
+
 func TestMachineRevokeRequiresConfirmationBeforeBackend(t *testing.T) {
 	root := newRootCommand()
 	command, _, err := root.Find([]string{"machine", "revoke"})

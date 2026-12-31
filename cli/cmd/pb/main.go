@@ -823,10 +823,7 @@ func addSendManagementCommands(root *cobra.Command) {
 			return json.NewEncoder(command.OutOrStdout()).Encode(map[string]any{"schema_version": "1.0", "ok": true, "data": page})
 		}
 		writer := tabwriter.NewWriter(command.OutOrStdout(), 0, 4, 2, ' ', 0)
-		fmt.Fprintln(writer, "TRANSFER\tSTATE\tFILE\tDESTINATION")
-		for _, item := range page.Items {
-			fmt.Fprintf(writer, "%s\t%s\t%s\t%s\n", item.TransferID, item.State, item.Basename, item.DestinationMachineID)
-		}
+		writeTransfers(writer, page.Items)
 		if err := writer.Flush(); err != nil {
 			return err
 		}
@@ -857,6 +854,23 @@ func addSendManagementCommands(root *cobra.Command) {
 		command.Flags().Bool("json", false, "print JSON")
 	}
 	root.AddCommand(destination, list, status, cancelTransfer)
+}
+
+// writeTransfers names who sent the files only where that is known: in this computer's own Inbox.
+func writeTransfers(w io.Writer, items []filetransfer.Manifest) {
+	named := slices.ContainsFunc(items, func(item filetransfer.Manifest) bool { return item.Sender != "" })
+	header := "TRANSFER\tSTATE\tFILE\tDESTINATION"
+	if named {
+		header += "\tFROM"
+	}
+	fmt.Fprintln(w, header)
+	for _, item := range items {
+		fmt.Fprintf(w, "%s\t%s\t%s\t%s", item.TransferID, item.State, item.Basename, item.DestinationMachineID)
+		if named {
+			fmt.Fprint(w, "\t"+item.Sender)
+		}
+		fmt.Fprintln(w)
+	}
 }
 
 func transferClientForCommand(cobraCommand *cobra.Command, args []string) (transferHistory, api.UserMachine, io.Closer, error) {

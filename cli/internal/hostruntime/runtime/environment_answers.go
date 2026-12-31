@@ -7,6 +7,7 @@ import (
 	"cmp"
 	"context"
 	"encoding/json"
+	"errors"
 	"log/slog"
 	"os"
 	"path/filepath"
@@ -42,7 +43,7 @@ func (s *layerEnvironmentService) restoreAnswers(ctx context.Context) {
 				if s.lastLayers == nil {
 					s.lastLayers = map[envinject.LaunchContext]layerAnswer{}
 				}
-				s.lastLayers[answer.Context] = layerAnswer{bundle: answer.Bundle, restored: true}
+				s.lastLayers[answer.Context] = layerAnswer{bundle: answer.Bundle, moves: answer.Moves, restored: true}
 			}
 		}
 		s.lookupMu.Unlock()
@@ -60,9 +61,9 @@ func (s *layerEnvironmentService) restoreAnswers(ctx context.Context) {
 
 // keptContexts are the launch contexts whose good answer is kept, the newest first. The caller holds lookupMu.
 func (s *layerEnvironmentService) keptContexts() []envinject.LaunchContext {
-	contexts := make([]envinject.LaunchContext, 0, len(s.lastLayers))
+	contexts, moves := make([]envinject.LaunchContext, 0, len(s.lastLayers)), s.moves()
 	for binding, answer := range s.lastLayers {
-		if answer.err == nil {
+		if answer.err == nil && answer.current(moves) {
 			contexts = append(contexts, binding)
 		}
 	}
@@ -94,11 +95,19 @@ func (s *layerEnvironmentService) saveAnswers() {
 	})
 	answers := make([]envinject.Answer, 0, len(contexts))
 	for _, binding := range contexts {
-		answers = append(answers, envinject.Answer{Context: binding, Bundle: s.lastLayers[binding].bundle})
+		answers = append(answers, envinject.Answer{Context: binding, Bundle: s.lastLayers[binding].bundle, Moves: s.lastLayers[binding].moves})
 	}
 	s.lookupMu.Unlock()
 	raw, err := json.Marshal(answers)
 	if err != nil || bytes.Equal(raw, s.savedLayers) {
+		return
+	}
+	if len(answers) == 0 {
+		if err := os.Remove(s.answersFile()); err != nil && !errors.Is(err, os.ErrNotExist) {
+			slog.Warn("the ENV answers kept for a restart could not be removed", "error", err.Error())
+			return
+		}
+		s.savedLayers = raw
 		return
 	}
 	keys, err := productionEnvironmentKeySourceForState(s.stateRoot, s.registration)

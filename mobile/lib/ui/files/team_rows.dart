@@ -50,7 +50,7 @@ class _RequestRowState extends State<RequestRow> {
     final r = widget.request;
     final expires = r.expiresAt;
     final details = [
-      'From ${r.sourceName} to ${r.destinationName}',
+      'From ${r.senderName} on ${r.sourceName} to ${r.destinationName}',
       if (formatBytes(r.totalBytes).isNotEmpty) formatBytes(r.totalBytes),
       if (expires != null) 'expires ${untilText(expires, DateTime.now())}',
     ].join(' · ');

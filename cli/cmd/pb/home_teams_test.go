@@ -212,11 +212,15 @@ func TestReceivedInvitationAnswers(t *testing.T) {
 }
 
 func TestInboxNamesSenderAndFiles(t *testing.T) {
-	request := api.TeamInboxRequest{RequestID: "req_1", SenderAccount: "acct_2", DecisionGeneration: 4, FileCount: 2, TotalBytes: 2 << 20, Files: []api.TeamInboxFile{{Basename: "report.pdf", Size: 1 << 20}, {Basename: "b.txt", Size: 1 << 20}}}
-	view := teamInboxView{pending: []api.TeamInboxRequest{request}, sender: func(api.TeamInboxRequest) string { return "ana@example.test" }}
-	row := teamInboxItems(view)[0]
-	if !strings.HasPrefix(row.Title, "report.pdf and 1 more, ") || !strings.HasPrefix(row.Description, "from ana@example.test · expires ") {
+	request := api.TeamInboxRequest{RequestID: "req_1", SenderAccount: "acct_2", SenderName: "Ana", DecisionGeneration: 4, FileCount: 2, TotalBytes: 2 << 20, Files: []api.TeamInboxFile{{Basename: "report.pdf", Size: 1 << 20}, {Basename: "b.txt", Size: 1 << 20}}}
+	row := teamInboxItems([]api.TeamInboxRequest{request})[0]
+	if !strings.HasPrefix(row.Title, "report.pdf and 1 more, ") || !strings.HasPrefix(row.Description, "from Ana · expires ") {
 		t.Errorf("row = %+v", row)
+	}
+	unnamed := request
+	unnamed.SenderName = ""
+	if row := teamInboxItems([]api.TeamInboxRequest{unnamed})[0]; !strings.HasPrefix(row.Description, "from a teammate · ") {
+		t.Errorf("a request without a name reads %q", row.Description)
 	}
 	other := request
 	other.FileCount, other.TotalBytes = 1, 1<<20
@@ -225,7 +229,7 @@ func TestInboxNamesSenderAndFiles(t *testing.T) {
 		t.Errorf("a list that is not what was declared reads %q", got)
 	}
 	script, command := teamsScript(t, &homeAPI{}, menuStep{pick: "details"}, menuStep{pick: "approve"})
-	if err := answerInboxRequest(command, nil, request, "ana@example.test"); err != nil {
+	if err := answerInboxRequest(command, nil, request); err != nil {
 		t.Fatal(err)
 	}
 	if want := [][]string{{"inbox", "approve", "req_1", "--generation", "4"}}; !reflect.DeepEqual(script.runs, want) || len(script.shown) != 1 {
