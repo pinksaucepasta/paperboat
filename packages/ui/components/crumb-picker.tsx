@@ -1,19 +1,60 @@
 "use client"
 
 import { CaretUpDownIcon } from "@phosphor-icons/react"
+import { useEffect, useRef } from "react"
 import { Button } from "@/components/button"
+import { withCount } from "@/components/shell-scripts"
+import { Skeleton } from "@/components/ui/skeleton"
+import { useKeepCount, useLastCount } from "@/lib/last-count"
+import { useShellHtml } from "@/lib/use-shell-state"
+import { cn } from "@/lib/utils"
 import { PopoverTrigger } from "@/components/ui/popover"
+
+const crumb = "flex h-7 max-w-full min-w-0 items-center gap-2 text-sm"
 
 /**
  * The trigger every breadcrumb picker uses (workspace, machine): the crumb itself, which
  * brightens on hover and while open, with no box. Keeping one trigger keeps the pickers alike.
+ * Its width (not its name) is kept under `name` for CrumbSkeleton.
  */
-export function CrumbPickerTrigger({ children }: { children: React.ReactNode }) {
+export function CrumbPickerTrigger({ name, children }: { name: string; children: React.ReactNode }) {
+  const trigger = useRef<HTMLButtonElement>(null)
+  const keepCount = useKeepCount()
+  useEffect(() => {
+    const width = trigger.current?.offsetWidth
+    if (width) keepCount(`crumb-${name}`, width)
+  })
   return (
-    <PopoverTrigger className="flex h-7 max-w-full min-w-0 items-center gap-2 rounded-sm text-sm font-medium text-muted-foreground transition-colors outline-none hover:text-foreground focus-visible:ring-2 focus-visible:ring-ring/30 data-popup-open:text-foreground">
+    <PopoverTrigger
+      ref={trigger}
+      className={cn(
+        crumb,
+        "rounded-sm font-medium text-muted-foreground transition-colors outline-none hover:text-foreground focus-visible:ring-2 focus-visible:ring-ring/30 data-popup-open:text-foreground",
+      )}
+    >
       {children}
       <CaretUpDownIcon className="size-3.5 shrink-0" />
     </PopoverTrigger>
+  )
+}
+
+/** That trigger while its name is not known: as wide as it was last time, else as `className` says. */
+export function CrumbSkeleton({ name, className }: { name: string; className: string }) {
+  const key = `crumb-${name}`
+  const width = useLastCount(key, undefined)
+  const shell = useShellHtml()
+  return (
+    <>
+      <span suppressHydrationWarning className={cn(crumb, className)} style={width ? { width } : undefined}>
+        <Skeleton className="h-4 min-w-0 flex-1" />
+        <CaretUpDownIcon className="size-3.5 shrink-0 text-muted-foreground" />
+      </span>
+      {shell && (
+        <script
+          dangerouslySetInnerHTML={{ __html: withCount(key, `if(n)s.previousElementSibling.style.width=n+"px"`) }}
+        />
+      )}
+    </>
   )
 }
 

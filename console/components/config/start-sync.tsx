@@ -46,6 +46,28 @@ export function useOwnMachine(machine?: Machine) {
   return !(me && machine?.owner_account && machine.owner_account !== me.id)
 }
 
+/** That form while it loads. */
+export function LoadingStartSync({ syncing }: { syncing?: boolean }) {
+  return (
+    <div inert className="flex w-full flex-col gap-3 text-left">
+      <div className={syncing ? undefined : "border-t border-divider"}>
+        {["Repository", "Direction"].map((label) => (
+          <SettingRow key={label} label={label}>
+            <Skeleton className="h-8 w-48 sm:w-64" />
+          </SettingRow>
+        ))}
+      </div>
+      <Button size="lg" className="self-start">
+        {syncing ? "Review and change" : "Review and start"}
+      </Button>
+      <span className="flex items-center gap-1.5 text-sm text-muted-foreground">
+        <CaretRightIcon className="size-3.5" aria-hidden />
+        Use the command instead
+      </span>
+    </div>
+  )
+}
+
 /**
  * Starts config sync on a machine, or changes its repository or direction (`environment` syncs already). The machine works
  * its files out with its own config file, so it has to be online.
@@ -73,7 +95,7 @@ export function StartSync({
   const [reading, setReading] = useState(false)
   if (!mine)
     return <p className="text-sm text-muted-foreground">Its owner starts config sync from their own account.</p>
-  if (rule.isPending || repositories.isPending) return <Skeleton className="h-24 w-full" />
+  if (rule.isPending || repositories.isPending) return <LoadingStartSync syncing={syncing} />
   if (rule.isError) return <LoadError what="the policy rule" error={rule.error} retry={() => rule.refetch()} />
   if (!repositories.data)
     return <LoadError what="repositories" error={repositories.error} retry={() => repositories.refetch()} />

@@ -28,16 +28,16 @@ func TestPoliciesOfATeamsMachinePostgres(t *testing.T) {
 	if err := db.ValidateIsolatedTestDSN(dsn, os.Getenv("PAPERBOAT_DATABASE_DSN")); err != nil {
 		t.Fatal(err)
 	}
-	ctx, cancel := context.WithTimeout(context.Background(), time.Minute)
-	defer cancel()
 	database, err := db.Open(config.Database{Driver: "postgres", DSN: dsn})
 	if err != nil {
 		t.Fatal(err)
 	}
 	t.Cleanup(func() { database.Close() })
-	if err = db.Migrate(ctx, database); err != nil {
+	if err = db.Migrate(context.Background(), database); err != nil {
 		t.Fatal(err)
 	}
+	ctx, cancel := context.WithTimeout(context.Background(), time.Minute)
+	defer cancel()
 	exec := func(query string, args ...any) {
 		t.Helper()
 		if _, err := database.SQL().ExecContext(context.Background(), query, args...); err != nil {

@@ -19,7 +19,7 @@ import { useListScope, useMachineAlias } from "@/components/list-scope"
 import { ListToolbar, UrlScope, useUrlFilter } from "@/components/list-toolbar"
 import { LoadError } from "@/components/load-error"
 import { useCurrentMachine } from "@/components/machine-shell"
-import { RememberedEmpty } from "@/components/remembered-empty"
+import { ListOrEmpty } from "@/components/list-or-empty"
 import { PageTabs, tabPanelProps } from "@/components/page-tabs"
 import { RowMenus } from "@/components/row-menus"
 import { linkAudience, madeBy, whoOpens } from "@/components/tunnels/free-browser-gate"
@@ -105,19 +105,11 @@ function TunnelListBody({ machine: tabMachine, onNew }: { machine?: Machine; onN
     paused: query.data?.counts.paused ?? (q ? undefined : lastPaused),
     ended: ended ?? (q ? undefined : lastEnded),
   }
-  const lastRows = useLastCount(
-    `tunnels:${workspaceId}:${scope ?? ""}:${state}`,
-    query.data && !q ? shown.length : undefined,
-  )
-  // Whether there was nothing at all last time, ended ones included: then the page loads as its empty state.
+  // Nothing at all, ended ones included.
   const current = query.data && query.data.counts.live + query.data.counts.paused
   const everything = current === 0 ? ended : current
   // Nothing runs, and whether anything ended is not known yet: the list or its empty state.
   const undecided = !filtered && current === 0 && endedPending
-  const lastEmpty = useLastCount(
-    `tunnels-empty:${workspaceId}:${scope ?? ""}`,
-    filtered || everything === undefined ? undefined : Number(everything === 0),
-  )
   const newButton = (
     <Button size="lg" onClick={onNew}>
       <PlusIcon data-icon="inline-start" />
@@ -138,9 +130,6 @@ function TunnelListBody({ machine: tabMachine, onNew }: { machine?: Machine; onN
       <EmptyContent>{newButton}</EmptyContent>
     </Empty>
   )
-  if (!filtered && (everything === undefined ? (query.isPending || undecided) && lastEmpty === 1 : everything === 0))
-    return empty
-
   const list = (
     <section className="flex flex-col gap-6">
       <PageTabs
@@ -166,13 +155,13 @@ function TunnelListBody({ machine: tabMachine, onNew }: { machine?: Machine; onN
             rowProps={(tunnel) => ({ "data-type": typeOf(tunnel) })}
             menu={(tunnel, draw) => <TunnelMenu tunnel={tunnel} row={draw} />}
             menuClassName="w-14"
-            placeholders={lastRows ?? 5}
-            countKey="tunnels:{workspace}:{machine}:"
+            placeholders={5}
             columns={[
               {
                 header: "Tunnel",
                 cellClassName: "py-2",
-                bar: "w-36",
+                // The name and, until it has a column of its own, who can open it.
+                bar: "w-56 min-[1400px]:w-36",
                 cell: (tunnel) => <TunnelName tunnel={tunnel} who={who(tunnel)} />,
               },
               {
@@ -272,12 +261,13 @@ function TunnelListBody({ machine: tabMachine, onNew }: { machine?: Machine; onN
       </div>
     </section>
   )
-  return lastEmpty === undefined && query.isPending && !filtered && state === "live" ? (
-    <RememberedEmpty name="tunnels-empty" empty={empty}>
+  return (
+    <ListOrEmpty
+      isEmpty={filtered || query.isError ? false : everything === undefined ? undefined : everything === 0}
+      empty={empty}
+    >
       {list}
-    </RememberedEmpty>
-  ) : (
-    list
+    </ListOrEmpty>
   )
 }
 

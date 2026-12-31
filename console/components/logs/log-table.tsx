@@ -5,6 +5,7 @@ import type { InfiniteData, UseInfiniteQueryResult } from "@tanstack/react-query
 import { LoadError } from "@/components/load-error"
 import { Button } from "@/components/button"
 import { copyWithToast } from "@/lib/clipboard"
+import { ListOrEmpty } from "@/components/list-or-empty"
 import { Empty, EmptyDescription, EmptyHeader, EmptyMedia, EmptyTitle } from "@/components/ui/empty"
 import { Sheet, SheetContent, SheetHeader, SheetTitle } from "@/components/sheet"
 import { Table, type Column } from "@/components/data-table"
@@ -34,46 +35,47 @@ export function LogTable<Page, Row extends { id: string }>({
   filtered: boolean
 }) {
   if (query.isError && !query.data) return <LoadError what={what} error={query.error} retry={() => query.refetch()} />
-  if (query.isSuccess && !items.length && !filtered)
-    return (
-      <Empty className="py-16">
-        <EmptyHeader>
-          <EmptyMedia variant="icon">
-            <ClockCounterClockwiseIcon />
-          </EmptyMedia>
-          <EmptyTitle className="flex items-center gap-1.5">
-            {empty.title}
-            {empty.info}
-          </EmptyTitle>
-          <EmptyDescription>{empty.description}</EmptyDescription>
-        </EmptyHeader>
-      </Empty>
-    )
+  const none = (
+    <Empty className="py-16">
+      <EmptyHeader>
+        <EmptyMedia variant="icon">
+          <ClockCounterClockwiseIcon />
+        </EmptyMedia>
+        <EmptyTitle className="flex items-center gap-1.5">
+          {empty.title}
+          {empty.info}
+        </EmptyTitle>
+        <EmptyDescription>{empty.description}</EmptyDescription>
+      </EmptyHeader>
+    </Empty>
+  )
   return (
-    <div className="flex flex-col">
-      <Table
-        lastLine
-        items={query.isPending ? undefined : items}
-        columns={columns}
-        rowKey={(row) => row.id}
-        rowProps={(row) => ({ "data-log-row": row.id })}
-        empty="Nothing matches these filters"
-        placeholders={15}
-      />
-      {query.hasNextPage && (
-        <Button
-          variant="secondary"
-          className="mt-4 self-center"
-          onClick={() => query.fetchNextPage()}
-          disabled={query.isFetchingNextPage}
-        >
-          {query.isFetchingNextPage ? "Loading…" : "Load more"}
-        </Button>
-      )}
-      {query.isFetchNextPageError && (
-        <p className="mt-2 text-center text-sm text-destructive">Couldn’t load more. Try again.</p>
-      )}
-    </div>
+    <ListOrEmpty isEmpty={filtered ? false : query.isSuccess ? !items.length : undefined} empty={none}>
+      <div className="flex flex-col">
+        <Table
+          lastLine
+          items={query.isPending ? undefined : items}
+          columns={columns}
+          rowKey={(row) => row.id}
+          rowProps={(row) => ({ "data-log-row": row.id })}
+          empty="Nothing matches these filters"
+          placeholders={15}
+        />
+        {query.hasNextPage && (
+          <Button
+            variant="secondary"
+            className="mt-4 self-center"
+            onClick={() => query.fetchNextPage()}
+            disabled={query.isFetchingNextPage}
+          >
+            {query.isFetchingNextPage ? "Loading…" : "Load more"}
+          </Button>
+        )}
+        {query.isFetchNextPageError && (
+          <p className="mt-2 text-center text-sm text-destructive">Couldn’t load more. Try again.</p>
+        )}
+      </div>
+    </ListOrEmpty>
   )
 }
 

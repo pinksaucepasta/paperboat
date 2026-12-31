@@ -12,6 +12,7 @@ import {
   StopIcon,
   WarningCircleIcon,
 } from "@phosphor-icons/react"
+import { useQueryClient } from "@tanstack/react-query"
 import Link from "next/link"
 import { useRouter } from "next/navigation"
 import { useEffect, useRef } from "react"
@@ -34,7 +35,7 @@ import { BindingDns } from "@/components/domains/binding-dns"
 import { Detail } from "@/components/detail"
 import { CrumbLink, Crumb, PageHeader } from "@/components/page-header"
 import { Time } from "@/components/time"
-import { AccessKeys } from "@/components/tunnels/access-keys"
+import { AccessKeys, createKey } from "@/components/tunnels/access-keys"
 import { AccessValue } from "@/components/tunnels/access-value"
 import { isPort } from "@/components/tunnels/free-browser-gate"
 import { isPortRoute } from "@/components/tunnels/port-service"
@@ -43,21 +44,34 @@ import { ChangeAddress } from "@/components/tunnels/tunnel-address"
 import { TunnelTitle } from "@/components/tunnels/tunnel-rename"
 import { IpRules } from "@/components/tunnels/ip-rules"
 import { ShareWithTeam } from "@/components/tunnels/share-with-team"
-import { RenewalFailed, TunnelHostnames } from "@/components/tunnels/tunnel-hostnames"
+import { addHostname, RenewalFailed, TunnelHostnames } from "@/components/tunnels/tunnel-hostnames"
 import { portRows, portService, PortTarget, TunnelPorts } from "@/components/tunnels/tunnel-ports"
 import { TrustCertificate } from "@/components/tunnels/trust-certificate"
 import { endedAt, TunnelDot, tunnelWords, tunnelState } from "@/components/tunnels/tunnel-status"
 import { Button } from "@/components/button"
 import { DangerButton } from "@/components/danger-button"
 import { Skeleton } from "@/components/ui/skeleton"
-import { DangerRow, DangerZone, Section, SectionHeading } from "@/components/section"
+import { DangerRow, DangerZone, Section, SectionHeading, SettingRow } from "@/components/section"
 import { ErrorMessage } from "@/components/error-reference"
 import { useRemember } from "@/lib/recents"
-import { LinkActions, LinkAddress, LinkHeader, LinkPageSkeleton, OnMachine } from "@/components/tunnels/link-page"
+import { useCount } from "@/lib/last-count"
+import { LinkActions, LinkAddress, LinkHeader, OnMachine } from "@/components/tunnels/link-page"
+import { KeptPart } from "@/components/kept"
+import { TextSkeleton } from "@/components/skeletons"
 
 /** A tunnel's page; a temporary one stops being one once it is made permanent, and its page follows. */
-export function TunnelPage({ id }: { id: string }) {
-  const query = useApiQuery(tunnelQuery(id))
+export function TunnelPage({ id }: { /** Undefined in the static shell. */ id?: string }) {
+  const client = useQueryClient()
+  const query = useApiQuery({
+    ...tunnelQuery(id ?? ""),
+    enabled: Boolean(id),
+    // Opened from a list, it is known already.
+    placeholderData: () =>
+      client
+        .getQueriesData<{ items: Tunnel[] }>({ queryKey: ["tunnels"] })
+        .flatMap(([, page]) => page?.items ?? [])
+        .find((each) => each.id === id),
+  })
   const tunnel = query.data
   useRemember(tunnel && { type: "tunnel", id: tunnel.id, name: tunnel.name, href: `/tunnels/${tunnel.id}` })
 
@@ -65,7 +79,7 @@ export function TunnelPage({ id }: { id: string }) {
     <>
       <PageHeader>
         <CrumbLink href="/tunnels">Tunnels</CrumbLink>
-        {tunnel ? <Crumb>{tunnel.name}</Crumb> : <Skeleton className="my-0.5 h-4 w-24" />}
+        {tunnel ? <Crumb>{tunnel.name}</Crumb> : <TextSkeleton className="w-24" />}
       </PageHeader>
       <main className="mx-auto flex w-full max-w-6xl flex-1 flex-col gap-10 px-4 py-6 md:px-8 md:py-8">
         {query.isError ? (
@@ -76,12 +90,105 @@ export function TunnelPage({ id }: { id: string }) {
             </Button>
           </div>
         ) : !tunnel ? (
-          <LinkPageSkeleton titled details={["Forwards to", "Created", "Ends", "ID"]} />
+          <LoadingTunnel />
         ) : (
           <Loaded tunnel={tunnel} />
         )}
       </main>
     </>
+  )
+}
+
+/** The kind of tunnel this one was the last time, with the sections it had; a lasting website's is the usual one. */
+function LoadingTunnel() {
+  const hostnames = useCount("hostnames", undefined, 1)
+  const keys = useCount("keys", undefined)
+  const teams = useCount("teams", undefined)
+  const over = useCount("over", undefined) === 1
+  const temporary = useCount("temporary", undefined) === 1
+  const web = useCount("web", undefined, 1) === 1
+  const region = useCount("region", undefined, 1) === 1
+  const line = (key: number, height = "h-12", beside?: React.ReactNode) => (
+    <div key={key} className={`flex ${height} items-center justify-between gap-4 border-b border-divider`}>
+      <TextSkeleton className="w-48" />
+      {beside}
+    </div>
+  )
+  const lines = (count: number, height?: string, beside?: React.ReactNode) =>
+    Array.from({ length: count }, (_, index) => line(index, height, beside))
+  return (
+    // The real buttons and headings, which answer once the tunnel is here.
+    <div inert className="contents">
+      <LinkHeader
+        title={!temporary && <TextSkeleton line={over ? "text-xl" : "text-2xl"} className="w-48" />}
+        link={<TextSkeleton line={temporary ? "text-xl" : over ? "text-base" : "h-8 text-base"} className="w-72" />}
+        state={<TextSkeleton className="w-28" />}
+      >
+        {!over && (
+          <>
+            {temporary ? (
+              <DangerButton>
+                <StopIcon data-icon="inline-start" />
+                Stop
+              </DangerButton>
+            ) : (
+              <Button variant="outline" size="lg">
+                <PauseIcon data-icon="inline-start" />
+                Pause
+              </Button>
+            )}
+            {web && (
+              <Button variant="outline" size="lg">
+                <MagnifyingGlassIcon data-icon="inline-start" />
+                See requests
+              </Button>
+            )}
+            <LinkActions href="https://" />
+          </>
+        )}
+      </LinkHeader>
+      <KeptPart name="notices" />
+      {!over && (
+        <>
+          {web && !temporary && (
+            <Section title="Public hostnames" action={addHostname()}>
+              {lines(Math.max(1, hostnames), "h-12.25")}
+            </Section>
+          )}
+          {web && <Section title="Who can open it">{line(0)}</Section>}
+          <KeptPart name="ports" />
+        </>
+      )}
+      {!over && keys > 0 && (
+        <Section title="Access keys" action={createKey()}>
+          <p className="border-b border-divider py-3 text-sm text-muted-foreground">
+            For scripts and webhooks that can’t sign in.
+          </p>
+          {lines(keys - 1, "h-12", <TextSkeleton className="mr-11 w-28" />)}
+        </Section>
+      )}
+      {!over && <IpRules />}
+      {!over && teams > 0 && (
+        <Section title="Team">
+          <SettingRow label={<TextSkeleton className="w-40" />} description={<TextSkeleton className="w-64" />}>
+            <Skeleton className="h-8 w-16" />
+          </SettingRow>
+        </Section>
+      )}
+      <section className="flex flex-col gap-3">
+        <SectionHeading title="Details" />
+        <dl className="grid border-t border-divider sm:grid-cols-2 sm:gap-x-10">
+          {["Forwards to", region && "Region", "Created", over ? "Ended" : "Ends", "ID"].map(
+            (label) =>
+              label && (
+                <Detail key={label} label={label}>
+                  <TextSkeleton className="w-32" />
+                </Detail>
+              ),
+          )}
+        </dl>
+      </section>
+    </div>
   )
 }
 
@@ -105,6 +212,11 @@ function Loaded({ tunnel }: { tunnel: Tunnel }) {
   const listed = ports.length > 1 || ports.some(({ route }) => web || route.desired_state === "disabled")
 
   const words = tunnelWords(tunnel, over, true)
+  // For LoadingTunnel the next time.
+  useCount("over", Number(over))
+  useCount("temporary", Number(temporary))
+  useCount("web", routes.data && Number(web))
+  useCount("region", Number(Boolean(tunnel.region)))
 
   return (
     <>
@@ -212,14 +324,19 @@ function Loaded({ tunnel }: { tunnel: Tunnel }) {
         )}
       </LinkHeader>
 
-      {temporary && <TemporaryHostnames tunnel={tunnel} over={over} />}
+      <KeptPart name="notices" className="gap-10">
+        {temporary && <TemporaryHostnames tunnel={tunnel} over={over} />}
+        {!over && (
+          <>
+            <PlanPauseNotice tunnel={tunnel} />
+            <HealthNotice tunnel={tunnel} />
+            <FloodNotice tunnel={tunnel} />
+          </>
+        )}
+      </KeptPart>
 
       {!over && (
         <>
-          <PlanPauseNotice tunnel={tunnel} />
-          <HealthNotice tunnel={tunnel} />
-          <FloodNotice tunnel={tunnel} />
-
           {/* A TCP or UDP address has no hostnames, and nobody signs in to it: both are a website's. */}
           {web && (
             <>
@@ -229,7 +346,7 @@ function Loaded({ tunnel }: { tunnel: Tunnel }) {
               </Section>
             </>
           )}
-          {listed && <TunnelPorts tunnel={tunnel} rows={ports} />}
+          <KeptPart name="ports">{listed && <TunnelPorts tunnel={tunnel} rows={ports} />}</KeptPart>
 
           <AccessKeys link={tunnel} />
 

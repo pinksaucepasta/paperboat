@@ -106,7 +106,7 @@ class Keys(unittest.TestCase):
 
     def test_a_group_with_a_whole_input_of_its_own_runs_only_when_that_changes(self):
         before = ci_reuse.key("scim")
-        for path, reruns in (("server/ee/teamidentity/scim.go", True), ("tools/ci-job.sh", True), ("server/ee/routes/x.go", False), ("tools/x.sh", False), ("cli/file.txt", False)):
+        for path, reruns in (("server/ee/teamidentity/scim.go", True), ("server/internal/teams/x.go", True), ("shared/policy/x.go", True), ("tools/ci-job.sh", True), ("server/ee/routes/x.go", False), ("tools/x.sh", False), ("cli/file.txt", False)):
             with self.subTest(path=path):
                 commit(self.dir.name, {path: "2"})
                 self.assertEqual(ci_reuse.key("scim") != before, reruns)
