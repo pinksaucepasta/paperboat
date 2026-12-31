@@ -37,7 +37,8 @@ type Machines struct {
 	Now   func() time.Time
 	// The names tunnels get, which a node must know before it starts.
 	TunnelDomain, RuntimeDomain string
-	// ClientAddressKey is what a console or admin panel signs its visitors' addresses with (config ConsoleClientIPKey).
+	// ClientAddressKey is what the pages beside the server sign their visitors' addresses with (config ConsoleClientIPKey). A page on
+	// another machine has a key made from it for that machine (installation.PageKey).
 	ClientAddressKey string
 	// UseStorage has the server keep its files in the storage that a machine of the installation runs from now on, for operator. given
 	// runs in the transaction that changes it; its error leaves everything as it was.
@@ -332,8 +333,8 @@ func (m *Machines) Join(ctx context.Context, r *http.Request, body []byte, in Jo
 		if err := json.Unmarshal(now, &out.Parts); err != nil {
 			return err
 		}
-		if code.operator != "" && withPages {
-			out.ClientAddressKey = m.ClientAddressKey
+		if code.operator != "" && withPages && !slices.Contains(out.Parts, string(installation.Server)) { // the server's machine has the key itself
+			out.ClientAddressKey = installation.PageKey(m.ClientAddressKey, id)
 		}
 		if out.Node, err = m.node(ctx, tx, id, out.Parts, strings.TrimSpace(in.RegionName), in.RegionID, in.NodeID); err != nil || again {
 			return err
