@@ -265,19 +265,23 @@ void main() {
     expect(find.text('From nas · Preparing'), findsOneWidget);
   });
 
-  testWidgets('delete asks first, then removes the file', (tester) async {
+  testWidgets('delete hides the file, and Undo shows it again', (tester) async {
     final core = FakeCore()..remoteFiles = files;
     await pumpApp(tester, core);
     await openFiles(tester);
     await openNasInbox(tester);
 
     await pickAction(tester, 'notes.txt', 'Delete');
-    expect(find.text('Delete notes.txt?'), findsOneWidget);
-    expect(
-      find.text('It’s removed from nas’s Inbox. This can’t be undone.'),
-      findsOneWidget,
-    );
-    await tester.tap(find.widgetWithText(TextButton, 'Delete'));
+    expect(find.text('Deleted notes.txt'), findsOneWidget);
+    expect(find.text('notes.txt'), findsNothing);
+    await tester.tap(find.text('Undo'));
+    await settle(tester);
+    expect(find.text('notes.txt'), findsOneWidget);
+    await tester.pump(const Duration(seconds: 6));
+    expect(core.calls, isNot(contains('machines.inboxDelete m1 f2')));
+
+    await pickAction(tester, 'notes.txt', 'Delete');
+    await tester.pump(const Duration(seconds: 6));
     await settle(tester);
     expect(core.calls, contains('machines.inboxDelete m1 f2'));
     expect(find.text('notes.txt'), findsNothing);
@@ -298,8 +302,8 @@ void main() {
     expect(find.text('2 selected'), findsOneWidget);
     await tester.tap(find.byTooltip('Delete selected files'));
     await settle(tester);
-    expect(find.text('Delete 2 files?'), findsOneWidget);
-    await tester.tap(find.widgetWithText(TextButton, 'Delete'));
+    expect(find.text('Deleted 2 files'), findsOneWidget);
+    await tester.pump(const Duration(seconds: 6));
     await settle(tester);
     expect(core.calls, contains('machines.inboxDelete m1 f1,f2'));
   });
@@ -408,7 +412,7 @@ void main() {
     await settle(tester);
 
     await pickAction(tester, 'readme.md', 'Delete');
-    await tester.tap(find.widgetWithText(TextButton, 'Delete'));
+    await tester.pump(const Duration(seconds: 6));
     await settle(tester);
     expect(core.calls, contains('machines.inboxDelete m1 f3'));
     expect(find.text('readme.md'), findsNothing);
