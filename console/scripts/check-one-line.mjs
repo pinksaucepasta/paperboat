@@ -347,7 +347,7 @@ async function network(context, page, view) {
     machine_alias: "homelab",
     fqdn: "office.homelab.boats.example.test",
     target: "192.168.31.0/24",
-    ports: "",
+    ports: [],
     host_count: 1,
     can_manage: true,
     can_maintain: true,
@@ -359,7 +359,7 @@ async function network(context, page, view) {
     ip: "192.168.31.30",
     name: "nas",
     address: "127.100.128.7",
-    ports: "22,5068,53/udp",
+    ports: [22, 5068, "53/udp"],
     ports_checking: false,
   }
   const apple = { ...device, ip: "192.168.31.40", name: "apple", address: "127.100.128.8", service_id: "svc_apple" }
@@ -370,7 +370,7 @@ async function network(context, page, view) {
     address: "127.100.128.9",
     last_seen: service.created_at,
   }
-  const published = { ...service, id: "svc_apple", name: "apple", kind: "host", target: apple.ip, ports: "22" }
+  const published = { ...service, id: "svc_apple", name: "apple", kind: "host", target: apple.ip, ports: [22] }
   await context.route(/\/api\/v1\/services\?/, (route) =>
     json(route, "services", "get", {
       items: [service, published],
@@ -429,8 +429,8 @@ async function table(context, page, view) {
   }
   const named = (name) => ({ name, id: `svc_${name}`, fqdn: `${name}.victus-win.boats.example.test` })
   const items = [
-    { ...base, ...named("cameras"), kind: "host", target: "192.168.31.133", ports: "22,5000,5001,8080" },
-    { ...base, ...named("office"), kind: "subnet", target: "192.168.31.0/24", ports: "", host_count: 3 },
+    { ...base, ...named("cameras"), kind: "host", target: "192.168.31.133", ports: [22, 5000, 5001, 8080] },
+    { ...base, ...named("office"), kind: "subnet", target: "192.168.31.0/24", ports: [], host_count: 3 },
   ]
   await context.route(/\/api\/v1\/services\?/, (route) =>
     json(route, "services", "get", {
@@ -755,7 +755,7 @@ async function search(context, page, view) {
       fqdn: "nas.homelab.boats.test",
       kind: "host",
       target: "192.168.31.133",
-      ports: "22",
+      ports: [22],
       address: "127.100.128.7",
     },
     { ...base, name: "jellyfin", id: "svc_jelly", fqdn: "jellyfin.homelab.boats.test", kind: "port", port: 8096 },

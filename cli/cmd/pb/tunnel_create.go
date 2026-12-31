@@ -18,6 +18,7 @@ import (
 	"github.com/pinksaucepasta/paperboat/cli/internal/api"
 	"github.com/pinksaucepasta/paperboat/cli/internal/hostruntimecmd"
 	"github.com/pinksaucepasta/paperboat/shared/prompt"
+	"github.com/pinksaucepasta/paperboat/shared/tunnelrouterules"
 	"github.com/spf13/cobra"
 )
 
@@ -295,13 +296,16 @@ func tunnelCreateCommand() *cobra.Command {
 		if region != "" && mode != "" && mode != "public" {
 			return localArgumentError("--region is for public TCP and UDP tunnels")
 		}
-		if subdomain != "" && (scheme == "tcp" || scheme == "udp") {
-			return localArgumentError("--subdomain is for web apps; a TCP or UDP tunnel is at its region's address and port")
+		domains, _ := command.Flags().GetStringSlice("domain")
+		asked := tunnelrouterules.NewTunnel{Scheme: scheme, Access: mode, People: len(allowed) > 0, Subdomain: subdomain != "", Domain: len(domains) > 0, HostHeader: hostHeader}
+		_, problem := asked.Problem()
+		if asked.Scheme = "udp"; problem == "" && udpAddress != "" {
+			_, problem = asked.Problem()
+		}
+		if problem != "" {
+			return localArgumentError(problem)
 		}
 		if scheme == "udp" || udpAddress != "" {
-			if mode != "" && mode != "public" || len(allowed) > 0 {
-				return localArgumentError("a UDP tunnel is public: anyone can send to its port. Limit the addresses with `pb tunnel ip-rules`")
-			}
 			mode = "public"
 			fmt.Fprintln(command.ErrOrStderr(), "This address will be open to everyone: anyone can send to a UDP tunnel, without signing in, whatever your workspace's default access is. Limit who can with `pb tunnel ip-rules`.")
 		}
@@ -312,20 +316,10 @@ func tunnelCreateCommand() *cobra.Command {
 		if err != nil {
 			return err
 		}
-		if len(allowed) > 0 && scheme == "tcp" {
-			return localArgumentError("--allow is for HTTP tunnels. Open a private TCP tunnel with `pb access tunnel <tunnel>`.")
-		}
-		if mode == "team" && scheme == "tcp" {
-			return localArgumentError("a team tunnel serves HTTP; create a TCP tunnel with --private")
-		}
 		var expires *time.Time
 		if expiry > 0 {
 			value := time.Now().UTC().Add(expiry)
 			expires = &value
-		}
-		domains, _ := command.Flags().GetStringSlice("domain")
-		if len(domains) > 0 && (scheme == "tcp" || scheme == "udp") {
-			return localArgumentError("--domain is for web apps; a TCP or UDP tunnel is at its region's address and port")
 		}
 		seenDomains := make(map[string]struct{}, len(domains))
 		for i, hostname := range domains {

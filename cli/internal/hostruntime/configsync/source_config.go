@@ -36,13 +36,11 @@ type SourceConfig struct {
 	Schema           string                  `json:"$schema,omitempty" doc:"The address of this file's JSON Schema, so editors check and complete it; Paperboat ignores it." examples:"[\"https://example.test/config-sync.schema.json\"]"`
 	OS               map[string]SourceConfig `json:"os,omitempty" keys:"^(linux|darwin|windows)$" doc:"Settings for one operating system, keyed linux, darwin or windows, overriding the file's top-level settings on that system; a section holds the same keys except os and machine." examples:"[{\"windows\": {\"paths\": {\"editor/settings.json\": {\"local_path\": \"%APPDATA%/editor/settings.json\"}}}}]"`
 	Machine          map[string]SourceConfig `json:"machine,omitempty" keys:"^[a-z0-9]([a-z0-9-]{0,61}[a-z0-9])?$" doc:"Settings for one machine, keyed by its Paperboat name, overriding the os section; only in the repository's shared file, never in a machine's own file, and a section holds the same keys except os and machine." examples:"[{\"laptop\": {\"mode\": \"pull_only\"}}]"`
-	Enabled          *bool                   `json:"enabled,omitempty" default:"true" doc:"Whether config sync runs on this machine." examples:"[false]"`
 	Pull             *RepositoryTarget       `json:"pull,omitempty" doc:"The repository this machine pulls from." examples:"[{\"repository\": \"dotfiles\"}]"`
 	Push             *RepositoryTarget       `json:"push,omitempty" doc:"The repository this machine pushes to; the pull repository when left out." examples:"[{\"repository\": \"dotfiles\", \"branch\": \"laptop\"}]"`
-	Version          *int                    `json:"version,omitempty" minimum:"1" maximum:"1" doc:"The file format version; only 1 exists." default:"1" examples:"[1]"`
 	Mode             *AssignmentMode         `json:"mode,omitempty" ref:"mode" doc:"Which way files move: pull_only, push_only or bidirectional." default:"\"bidirectional\"" examples:"[\"pull_only\"]"`
 	AutomaticUpdates *bool                   `json:"automatic_updates,omitempty" default:"false" doc:"Whether changes found in the repository are applied without asking." examples:"[true]"`
-	OnConflict       *wire.ConflictRule      `json:"on_conflict,omitempty" ref:"onConflict" doc:"What happens when a file differs on the machine and in the repository, also at the first sync: ask changes neither side until a person chooses, repository_wins writes the repository's version and keeps the machine's as a copy (pb config status says where)." default:"\"ask\"" examples:"[\"repository_wins\"]"`
+	OnConflict       *wire.ConflictRule      `json:"on_conflict,omitempty" ref:"onConflict" doc:"What happens when a file differs on the machine and in the repository, also at the first sync: ask changes neither side until a person chooses, repository_wins writes the repository's version and keeps the machine's as a copy (pb config status says where); later changes still wait for approval unless automatic_updates is true." default:"\"ask\"" examples:"[\"repository_wins\"]"`
 	Paths            map[string]RuleConfig   `json:"paths,omitempty" keys:"^[^\\\\\\x00]+$" doc:"The files and directories that sync, keyed by their path inside the repository (relative, with / separators, no .. and no Windows reserved names, like editor/settings.json); two paths may not contain one another." examples:"[{\"shell/zshrc\": {\"local_path\": \"~/.zshrc\", \"kind\": \"file\"}}]"`
 }
 type RuleConfig struct {
@@ -58,7 +56,6 @@ func DefaultSourceConfigLimits() SourceConfigLimits {
 }
 
 type EffectiveConfig struct {
-	Enabled          bool
 	Pull, Push       *RepositoryTarget
 	Mode             AssignmentMode
 	AutomaticUpdates bool
@@ -102,6 +99,11 @@ func ParseSourceConfig(data []byte, limits SourceConfigLimits) (SourceConfig, er
 		return SourceConfig{}, fmt.Errorf("%w: %w", ErrSourceConfigInvalid, err)
 	}
 	loc := jsonfile.Locate(data, value)
+	if len(loc.Duplicates) > 0 {
+		twice := loc.Duplicates[0]
+		line, col := loc.LineCol(twice.Offset)
+		return SourceConfig{}, fmt.Errorf("%w: line %d, column %d: %q appears more than once", ErrSourceConfigInvalid, line, col, twice.Path[len(twice.Path)-1])
+	}
 	value.Standardize() // the offsets stay
 	standard := value.Pack()
 	var raw any
@@ -211,8 +213,8 @@ func checkShape(value any, t reflect.Type, path []string) error {
 		}
 		for _, key := range slices.Sorted(maps.Keys(object)) {
 			field, known := fields[key]
-			if !known && key == "repository_id" {
-				return badKey(child(path, key), "unknown key %q. Write the repository's name: \"repository\": \"dotfiles\"", key)
+			if instead := sourceInstead[key]; !known && instead != "" {
+				return badKey(child(path, key), "unknown key %q. %s", key, instead)
 			}
 			if !known {
 				hint := ". Keys: " + strings.Join(names, ", ")
@@ -229,11 +231,15 @@ func checkShape(value any, t reflect.Type, path []string) error {
 	return nil
 }
 
+// sourceInstead is what to do about a key people may expect.
+var sourceInstead = map[string]string{
+	"repository_id": "Write the repository's name: \"repository\": \"dotfiles\"",
+	"enabled":       "Remove it; `pb config unassign <machine>` stops config sync there",
+	"version":       "Remove it; the file has one format",
+}
+
 // validateSourceConfig checks the values of the file, or of its section at path.
 func validateSourceConfig(config SourceConfig, limits SourceConfigLimits, path []string) error {
-	if config.Version != nil && *config.Version != 1 {
-		return badValue(child(path, "version"), "\"version\" is 1; no other exists")
-	}
 	if config.Mode != nil && !config.Mode.Valid() {
 		return badValue(child(path, "mode"), "%q is not a mode; use pull_only, push_only or bidirectional", *config.Mode)
 	}
@@ -429,7 +435,7 @@ func MergeSourceConfigsForOS(shared, machine SourceConfig, goos, machineName str
 	if goos != "linux" && goos != "darwin" && goos != "windows" {
 		return EffectiveConfig{}, ErrSourceConfigInvalid
 	}
-	config := EffectiveConfig{Enabled: true, Mode: ModeBidirectional, AutomaticUpdates: false, PathRules: []PathRule{}}
+	config := EffectiveConfig{Mode: ModeBidirectional, AutomaticUpdates: false, PathRules: []PathRule{}}
 	rules := map[string]RuleConfig{}
 	origins := map[string]string{}
 	for _, layer := range []struct {
@@ -444,9 +450,6 @@ func MergeSourceConfigsForOS(shared, machine SourceConfig, goos, machineName str
 		if c.Push != nil {
 			target := *c.Push
 			config.Push = &target
-		}
-		if c.Enabled != nil {
-			config.Enabled = *c.Enabled
 		}
 		if c.Mode != nil {
 			config.Mode = *c.Mode
@@ -536,10 +539,9 @@ func LoadSharedSourceConfig(repositoryRoot string, limits SourceConfigLimits) (S
 func EffectiveConfigRevision(config EffectiveConfig) string {
 	data, _ := json.Marshal(struct {
 		Projection string
-		Enabled    bool
 		Pull, Push *RepositoryTarget
 		// Left out while it asks.
 		RepositoryWins bool `json:",omitempty"`
-	}{ProjectionRevision(config.Mode, config.AutomaticUpdates, config.PathRules), config.Enabled, config.Pull, config.Push, config.RepositoryWins})
+	}{ProjectionRevision(config.Mode, config.AutomaticUpdates, config.PathRules), config.Pull, config.Push, config.RepositoryWins})
 	return hashSnapshotBytes(data)
 }

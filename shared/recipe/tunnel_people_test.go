@@ -19,8 +19,15 @@ func TestTunnelPeopleAndSubdomain(t *testing.T) {
 	for doc, want := range map[string]string{
 		`{"tunnels": [{"target": "3000", "access": "public", "allow": ["a@example.test"]}]}`:                              `allow names the people of a private tunnel`,
 		`{"tunnels": [{"target": "3000", "access": "team", "allow": ["a@example.test"]}]}`:                                `allow names the people of a private tunnel`,
-		`{"tunnels": [{"target": "tcp://localhost:22", "allow": ["a@example.test"]}]}`:                                    `allow is for a web tunnel`,
-		`{"tunnels": [{"target": "udp://localhost:53", "subdomain": "my-dns"}]}`:                                          `subdomain is for a web tunnel`,
+		`{"tunnels": [{"target": "tcp://localhost:22", "allow": ["a@example.test"]}]}`:                                    `only a web app has a list of people`,
+		`{"tunnels": [{"target": "udp://localhost:53", "subdomain": "my-dns"}]}`:                                          `only a web app has a subdomain`,
+		`{"tunnels": [{"target": "udp://localhost:53", "access": "private"}]}`:                                            `a UDP tunnel is public`,
+		`{"tunnels": [{"target": "udp://localhost:53", "access": "team"}]}`:                                               `a UDP tunnel is public`,
+		`{"tunnels": [{"target": "udp://localhost:53", "allow": ["a@example.test"]}]}`:                                    `a UDP tunnel is public`,
+		`{"tunnels": [{"target": "tcp://localhost:22", "access": "team"}]}`:                                               `only a web app can be for the team`,
+		`{"tunnels": [{"target": "tcp://localhost:22", "domain": "db.example.test"}]}`:                                    `only a web app has its own domain`,
+		`{"tunnels": [{"target": "3000", "domain": "https://app.example.test"}]}`:                                         `domain is a full host name`,
+		`{"tunnels": [{"target": "3000", "host_header": "localhost:3000"}]}`:                                              `without a port`,
 		`{"tunnels": [{"target": "3000", "allow": ["a@example.test"]}, {"target": "3000", "allow": ["b@example.test"]}]}`: `in the list twice`,
 		`{"tunnels": [{"target": "3000", "allow": ["not an address"]}]}`:                                                  `allow is a list of email addresses`,
 	} {

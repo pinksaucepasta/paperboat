@@ -73,11 +73,11 @@ def main():
         assert run('config', 'sync', 'path')
         machine_file.parent.mkdir(parents=True, exist_ok=True)
         machine_file.write_text(json.dumps({
-            'version': 1, 'enabled': True, 'mode': 'bidirectional',
+            'mode': 'bidirectional',
             'pull': {'repository': FIXTURE_NAME}, 'push': {'repository': FIXTURE_NAME},
             'paths': {'aliases': {'local_path': str(local), 'kind': 'file'}}}))
         projection = run('config', 'sync', 'validate')
-        assert projection['pull_repository_id'] == repository_id and projection['enabled']
+        assert projection['pull_repository_id'] == repository_id
         assert projection['mode'] == 'bidirectional'
         assert [r['id'] for r in projection['path_rules']] == ['machine:aliases']
         applied = confirmed('config', 'sync', 'apply')

@@ -20,7 +20,7 @@
       "properties": {
         "on_conflict": {
           "$ref": "#/$defs/onConflict",
-          "description": "What happens when a file differs on the machine and in the repository, also at the first sync: ask, or repository_wins, which keeps the machine's version as a copy.",
+          "description": "What happens when a file differs on the machine and in the repository, also at the first sync: ask, or repository_wins, which keeps the machine's version as a copy; later changes still wait for approval unless the repository's config sync file sets automatic_updates.",
           "examples": [
             "repository_wins"
           ]
@@ -113,7 +113,7 @@
       "type": "object"
     },
     "onConflict": {
-      "description": "What happens when a file differs on the machine and in the repository: ask changes neither side until a person chooses, repository_wins writes the repository's version and keeps the machine's as a copy.",
+      "description": "What happens when a file differs on the machine and in the repository: ask changes neither side until a person chooses, repository_wins writes the repository's version and keeps the machine's as a copy. Changes that come later wait for approval unless automatic_updates is true.",
       "enum": [
         "ask",
         "repository_wins"
@@ -265,14 +265,22 @@
           "type": "string"
         },
         "ports": {
-          "description": "The ports of a LAN host or range, like 22,80,8000-8100,53/udp; left out, a host gets the common ports its machine finds open and you add the rest.",
+          "description": "The ports of a LAN host or range, each a port or a range, a UDP one with /udp; left out, a host gets the common ports its machine finds open and you add the rest.",
           "examples": [
-            "22,443",
-            "8000-8100"
+            [
+              22,
+              443
+            ],
+            [
+              "8000-8100",
+              "53/udp"
+            ]
           ],
-          "maxLength": 253,
-          "minLength": 1,
-          "type": "string"
+          "items": {
+            "$ref": "#/$defs/servicePort"
+          },
+          "minItems": 1,
+          "type": "array"
         },
         "target": {
           "description": "What the service points at: one of the machine's ports, a LAN IP address or DNS name, or a LAN range in CIDR form.",
@@ -290,6 +298,25 @@
         "target"
       ],
       "type": "object"
+    },
+    "servicePort": {
+      "description": "A port (22) or an inclusive range (\"8000-8100\"), from 1 to 65535; with /udp for UDP (\"53/udp\").",
+      "examples": [
+        22,
+        "8000-8100",
+        "53/udp"
+      ],
+      "oneOf": [
+        {
+          "maximum": 65535,
+          "minimum": 1,
+          "type": "integer"
+        },
+        {
+          "pattern": "^[0-9]{1,5}(-[0-9]{1,5})?(/udp)?$",
+          "type": "string"
+        }
+      ]
     },
     "target": {
       "description": "What a rule covers: machine:<alias>, machine:*, tag:<name>, tunnel:<name> or env:team.",
@@ -341,9 +368,9 @@
           "type": "string"
         },
         "host_header": {
-          "description": "The Host header sent to the local server, for servers that check it.",
+          "description": "The host name sent to the local server in the Host header, for servers that check it, without a port.",
           "examples": [
-            "localhost:3000"
+            "localhost"
           ],
           "maxLength": 253,
           "minLength": 1,
@@ -535,7 +562,10 @@
           {
             "target": "192.168.1.10",
             "name": "nas",
-            "ports": "22,443"
+            "ports": [
+              22,
+              443
+            ]
           }
         ]
       ],

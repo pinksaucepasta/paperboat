@@ -15,6 +15,7 @@ import (
 
 	"github.com/pinksaucepasta/paperboat/shared/jsonfile"
 	"github.com/pinksaucepasta/paperboat/shared/lazyre"
+	"github.com/pinksaucepasta/paperboat/shared/machineservices"
 	"github.com/pinksaucepasta/paperboat/shared/policy"
 	"github.com/tailscale/hujson"
 )
@@ -44,7 +45,7 @@ type Recipe struct {
 	Env                *Env                `json:"env,omitempty" doc:"The ENV vaults machines paired from this recipe read." examples:"[{\"vaults\": [\"canary-env\"]}]"`
 	Config             *Config             `json:"config,omitempty" doc:"The config sync repository these machines pull; a machine with this section only pulls, never pushes." examples:"[{\"repository\": \"dotfiles\"}]"`
 	Tunnels            []Tunnel            `json:"tunnels,omitempty" maxItems:"16" doc:"Tunnels opened on each machine when it pairs." examples:"[[{\"target\": \"8123\", \"access\": \"private\"}]]"`
-	Services           []Service           `json:"services,omitempty" maxItems:"16" doc:"Services each machine publishes when it pairs: one of its ports, a LAN host or a LAN range reached through it." examples:"[[{\"target\": \"192.168.1.10\", \"name\": \"nas\", \"ports\": \"22,443\"}]]"`
+	Services           []Service           `json:"services,omitempty" maxItems:"16" doc:"Services each machine publishes when it pairs: one of its ports, a LAN host or a LAN range reached through it." examples:"[[{\"target\": \"192.168.1.10\", \"name\": \"nas\", \"ports\": [22, 443]}]]"`
 	ExitNode           bool                `json:"exit_node,omitempty" doc:"Whether each machine is offered as an exit node when it pairs; policy decides who may use it." examples:"[true]"`
 }
 
@@ -55,7 +56,7 @@ type Env struct {
 
 type Config struct {
 	Repository string `json:"repository" required:"true" minLength:"1" maxLength:"253" doc:"The name of a config sync repository of this workspace." examples:"[\"dotfiles\"]"`
-	OnConflict string `json:"on_conflict,omitempty" ref:"onConflict" doc:"What happens when a file differs on the machine and in the repository, also at the first sync: ask, or repository_wins, which keeps the machine's version as a copy." examples:"[\"repository_wins\"]"`
+	OnConflict string `json:"on_conflict,omitempty" ref:"onConflict" doc:"What happens when a file differs on the machine and in the repository, also at the first sync: ask, or repository_wins, which keeps the machine's version as a copy; later changes still wait for approval unless the repository's config sync file sets automatic_updates." examples:"[\"repository_wins\"]"`
 }
 
 type Tunnel struct {
@@ -66,13 +67,16 @@ type Tunnel struct {
 	Subdomain  string   `json:"subdomain,omitempty" pattern:"^[a-z0-9][a-z0-9-]{1,61}[a-z0-9]$" doc:"For a web tunnel: the name its address starts with, instead of a random one. One tunnel at a time has a name, so of several machines from this recipe only the first gets it." examples:"[\"my-shop\"]"`
 	TTL        string   `json:"ttl,omitempty" ref:"durationTunnel" doc:"How long the tunnel stays open; until the machine is removed when left out." examples:"[\"2h\", \"7d\"]"`
 	Domain     string   `json:"domain,omitempty" minLength:"1" maxLength:"253" doc:"A custom domain of this workspace to serve the tunnel on." examples:"[\"tunnel.example.test\"]"`
-	HostHeader string   `json:"host_header,omitempty" minLength:"1" maxLength:"253" doc:"The Host header sent to the local server, for servers that check it." examples:"[\"localhost:3000\"]"`
+	HostHeader string   `json:"host_header,omitempty" minLength:"1" maxLength:"253" doc:"The host name sent to the local server in the Host header, for servers that check it, without a port." examples:"[\"localhost\"]"`
 }
 
-// Web reports that the tunnel serves a website, and not TCP or UDP.
-func (t Tunnel) Web() bool {
-	_, origin := t.Origin()
-	return !strings.HasPrefix(origin, "tcp://") && !strings.HasPrefix(origin, "udp://")
+func (t Tunnel) scheme() string {
+	port, origin := t.Origin()
+	if port != 0 {
+		return "http"
+	}
+	scheme, _, _ := strings.Cut(origin, "://")
+	return scheme
 }
 
 // Key names this entry of a recipe's tunnels. A machine keeps the tunnel it made from an entry while the entry's key stays;
@@ -97,9 +101,9 @@ func (t Tunnel) Origin() (port int, origin string) {
 // Service is published from the pairing machine: target is a port, an IP address, a DNS name or a CIDR, as in
 // pb service publish.
 type Service struct {
-	Target string `json:"target" required:"true" minLength:"1" maxLength:"253" doc:"What the service points at: one of the machine's ports, a LAN IP address or DNS name, or a LAN range in CIDR form." examples:"[\"192.168.1.10\", \"10.0.0.0/24\", \"3000\"]"`
-	Name   string `json:"name,omitempty" pattern:"^[a-z0-9]([a-z0-9-]{0,61}[a-z0-9])?$" doc:"The service's name, <name>.<machine>.<domain>: lowercase letters, digits and -, not a number; derived from the target when left out, required for a port." examples:"[\"nas\"]"`
-	Ports  string `json:"ports,omitempty" minLength:"1" maxLength:"253" doc:"The ports of a LAN host or range, like 22,80,8000-8100,53/udp; left out, a host gets the common ports its machine finds open and you add the rest." examples:"[\"22,443\", \"8000-8100\"]"`
+	Target string                   `json:"target" required:"true" minLength:"1" maxLength:"253" doc:"What the service points at: one of the machine's ports, a LAN IP address or DNS name, or a LAN range in CIDR form." examples:"[\"192.168.1.10\", \"10.0.0.0/24\", \"3000\"]"`
+	Name   string                   `json:"name,omitempty" pattern:"^[a-z0-9]([a-z0-9-]{0,61}[a-z0-9])?$" doc:"The service's name, <name>.<machine>.<domain>: lowercase letters, digits and -, not a number; derived from the target when left out, required for a port." examples:"[\"nas\"]"`
+	Ports  machineservices.PortList `json:"ports,omitempty" minItems:"1" ref:"servicePort" doc:"The ports of a LAN host or range, each a port or a range, a UDP one with /udp; left out, a host gets the common ports its machine finds open and you add the rest." examples:"[[22, 443], [\"8000-8100\", \"53/udp\"]]"`
 }
 
 // Canonical is the JSON the client sends and the server stores.

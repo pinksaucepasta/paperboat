@@ -60,8 +60,8 @@ type ConfigMachineRule struct {
 	AllowOtherRepository bool `json:"allow_other_repository"`
 	// ReadOnly: the team's GitHub connection reads the repository, and nothing is written to it.
 	ReadOnly bool `json:"read_only"`
-	// Sync: the team's policy starts config sync here; applying it on one's own machine accepts that.
-	Sync string `json:"sync"`
+	// Start: the team's policy starts config sync here; applying it on one's own machine accepts that.
+	Start string `json:"start"`
 }
 
 type ConfigWarningFacts struct {

@@ -216,7 +216,7 @@ func (r *PlaintextWorkspaceReconciler) loadComparisonState(ctx context.Context, 
 		return status, nil, err
 	}
 	approved := r.approvedConfiguration
-	if !effective.Enabled || effective.Revision != approved.ConfigurationRevision || ProjectionRevision(effective.Mode, effective.AutomaticUpdates, effective.PathRules) != ProjectionRevision(approved.Mode, approved.AutomaticUpdates, approved.PathRules) || !r.targetsMatch(effective) {
+	if effective.Revision != approved.ConfigurationRevision || ProjectionRevision(effective.Mode, effective.AutomaticUpdates, effective.PathRules) != ProjectionRevision(approved.Mode, approved.AutomaticUpdates, approved.PathRules) || !r.targetsMatch(effective) {
 		return status, nil, ErrConfigurationChanged
 	}
 	mapping, err := ResolveEffectiveConfig(r.homeRoot, effective)

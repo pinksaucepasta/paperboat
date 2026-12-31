@@ -42,7 +42,7 @@ const service = (over: Partial<Service> = {}): Service => ({
   kind: "host",
   scope: "machine",
   target: "192.168.1.20",
-  ports: "22",
+  ports: [22],
   ports_checking: false,
   created_by: { id: "u1", display_name: "A" },
   created_at: "2026-12-15T00:00:00Z",
@@ -86,7 +86,7 @@ test("the ready commands are the ones pb prints", () => {
 })
 
 test("a host's ports become commands to copy and pages to open", () => {
-  expect(connectLines("127.100.128.5", "22,445,5432,8000-8100")).toEqual([
+  expect(connectLines("127.100.128.5", [22, 445, 5432, "8000-8100"])).toEqual([
     { port: 22, text: "ssh user@127.100.128.5" },
     { port: 5432, text: "psql -h 127.100.128.5 -U postgres" },
     { port: 445, text: "smb://127.100.128.5" },
@@ -94,16 +94,16 @@ test("a host's ports become commands to copy and pages to open", () => {
     { port: 8080, text: "http://127.100.128.5:8080", href: "http://127.100.128.5:8080" },
   ])
   expect(connectLines("127.100.128.5", undefined)).toEqual([])
-  expect(hasPort("22,8000-8100", 8050)).toBe(true)
-  expect(hasPort("22,8000-8100", 80)).toBe(false)
-  expect(hasPort("22,53/udp,8000-8100/udp", 53)).toBe(false)
-  expect(connectLines("127.100.128.5", "8080/udp")).toEqual([])
-  expect(portEntries("")).toEqual([])
+  expect(hasPort([22, "8000-8100"], 8050)).toBe(true)
+  expect(hasPort([22, "8000-8100"], 80)).toBe(false)
+  expect(hasPort([22, "53/udp", "8000-8100/udp"], 53)).toBe(false)
+  expect(connectLines("127.100.128.5", ["8080/udp"])).toEqual([])
+  expect(portEntries([])).toEqual([])
   expect([
-    portsText("22,80", true),
-    portsText("", true),
+    portsText([22, 80], true),
+    portsText([], true),
     portsText(undefined, false),
-    portsText("22", false, true),
+    portsText([22], false, true),
   ]).toEqual(["22, 80, checking…", "checking…", "No ports yet", "22 and more"])
 })
 
@@ -120,16 +120,16 @@ test("ports are written the way the server stores them", () => {
 })
 
 test("ports typed to add say when they are out of range or already in the list", () => {
-  expect(addPortsProblem("", "22")).toBeUndefined()
-  expect(addPortsProblem("   ", "22")).toBeUndefined()
-  expect(addPortsProblem("8096", "22")).toBeUndefined()
-  expect(addPortsProblem("53", "53/udp")).toBeUndefined()
-  expect(addPortsProblem("8050/udp", "8000-8100")).toBeUndefined()
-  expect(addPortsProblem("8050-8150", "8000-8100")).toBeUndefined()
-  expect(addPortsProblem("22,80", "22")).toBeUndefined()
+  expect(addPortsProblem("", [22])).toBeUndefined()
+  expect(addPortsProblem("   ", [22])).toBeUndefined()
+  expect(addPortsProblem("8096", [22])).toBeUndefined()
+  expect(addPortsProblem("53", ["53/udp"])).toBeUndefined()
+  expect(addPortsProblem("8050/udp", ["8000-8100"])).toBeUndefined()
+  expect(addPortsProblem("8050-8150", ["8000-8100"])).toBeUndefined()
+  expect(addPortsProblem("22,80", [22])).toBeUndefined()
   for (const dup of ["22", "8050", "8000-8050", "53/UDP", "22, 8050, 53/udp"])
-    expect(addPortsProblem(dup, "22,8000-8100,53/udp")).toBe("Already in the list.")
-  for (const bad of ["0", "65536", "90-80", "abc", "53/tcp"]) expect(addPortsProblem(bad, "22")).toContain("1 to 65535")
+    expect(addPortsProblem(dup, [22, "8000-8100", "53/udp"])).toBe("Already in the list.")
+  for (const bad of ["0", "65536", "90-80", "abc", "53/tcp"]) expect(addPortsProblem(bad, [22])).toContain("1 to 65535")
 })
 
 test("names are one lowercase label that is not a number", () => {
@@ -166,7 +166,7 @@ test("listening ports are offered once each, the known apps first, with a name f
 })
 
 test("a device's TCP ports are offered one by one, long ranges left out", () => {
-  expect(singlePorts("22,80-81,8000-8100,53/udp")).toEqual([22, 80, 81])
+  expect(singlePorts([22, "80-81", "8000-8100", "53/udp"])).toEqual([22, 80, 81])
   expect(singlePorts(undefined)).toEqual([])
 })
 

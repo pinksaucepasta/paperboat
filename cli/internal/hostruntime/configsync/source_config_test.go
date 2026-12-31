@@ -20,7 +20,7 @@ func completeRule(local, kind string) RuleConfig {
 	return RuleConfig{LocalPath: stringPointer(local), Kind: stringPointer(kind)}
 }
 func TestSourceConfigStrictPresentAndOptionalMissing(t *testing.T) {
-	for _, data := range []string{`[]`, `{"paths": null}`, `{"version": 2}`, `{"secret": "password"}`, `{"paths": {"a": {"include": 1}}}`, `{"os": {"plan9": {}}}`, `{"os": {"linux": {"os": {}}}}`, `{"paths": {"a": {"include": ["["]}}}`, `{"enabled": "true"}`, `{"version": 1.5}`, `{"paths": 3}`, `{"os": 3}`, `{"pull": 3}`, `{"Paths": {"a": {}}}`, `{"paths": {"a": {"exclude": [1]}}}`, `{"paths": {"a": {"kind": "file"},}`} {
+	for _, data := range []string{`[]`, `{"paths": null}`, `{"version": 1}`, `{"secret": "password"}`, `{"paths": {"a": {"include": 1}}}`, `{"os": {"plan9": {}}}`, `{"os": {"linux": {"os": {}}}}`, `{"paths": {"a": {"include": ["["]}}}`, `{"enabled": true}`, `{"automatic_updates": "true"}`, `{"paths": 3}`, `{"os": 3}`, `{"pull": 3}`, `{"Paths": {"a": {}}}`, `{"paths": {"a": {"exclude": [1]}}}`, `{"paths": {"a": {"kind": "file"},}`} {
 		if _, err := ParseSourceConfig([]byte(data), DefaultSourceConfigLimits()); !errors.Is(err, ErrSourceConfigInvalid) {
 			t.Fatalf("accepted invalid config %s: %v", data, err)
 		}
@@ -63,7 +63,7 @@ func TestSourceConfigPresenceInheritanceAndOSPrecedence(t *testing.T) {
 		t.Fatalf("presence override %#v", effective)
 	}
 	defaults, err := MergeSourceConfigsForOS(SourceConfig{}, SourceConfig{}, "linux", "")
-	if err != nil || defaults.Mode != ModeBidirectional || defaults.AutomaticUpdates || !defaults.Enabled || len(defaults.PathRules) != 0 {
+	if err != nil || defaults.Mode != ModeBidirectional || defaults.AutomaticUpdates || len(defaults.PathRules) != 0 {
 		t.Fatalf("empty defaults %#v %v", defaults, err)
 	}
 	if _, err := MergeSourceConfigsForOS(shared, SourceConfig{OS: map[string]SourceConfig{"linux": {}}}, "linux", ""); !errors.Is(err, ErrSourceConfigInvalid) {
@@ -400,7 +400,6 @@ func TestSourceCommentsTrailingCommasQuotedPathsAndLiteralWindowsStrings(t *test
 		t.Fatalf("comment-only source: %#v %v", source, err)
 	}
 	data := `{
-  "version": 1,
   // Backslashes are escaped, as in any JSON string.
   "os": {"windows": {"paths": {"editor/settings.json": {
     "local_path": "C:\\Users\\Sailor\\AppData\\Roaming\\editor\\settings.json",
@@ -570,8 +569,10 @@ func TestSourceConfigErrorsSayWhereAndWhatWasMeant(t *testing.T) {
 		{"{\"paths\": {\n  \"a\": {\"localpath\": \"~/a\", \"kind\": \"file\"}}}", `line 2, column 9: unknown key "localpath". Did you mean "local_path"?`},
 		{"// mine\n{\"colour\": 1}", `line 2, column 2: unknown key "colour". Keys: $schema, os,`},
 		{"{\"mode\":\n  \"sideways\"}", `line 1, column 2: "sideways" is not a mode; use pull_only, push_only or bidirectional`},
-		{"{\"enabled\": true, \"automatic_updates\": \"yes\"}", `line 1, column 40: "automatic_updates" must be true or false`},
-		{"{\"version\": 1.5}", `line 1, column 13: "version" must be a whole number`},
+		{"{\"mode\": \"pull_only\", \"automatic_updates\": \"yes\"}", `line 1, column 46: "automatic_updates" must be true or false`},
+		{"{\"paths\": {\"a\": {}},\n \"mode\": \"pull_only\",\n \"paths\": {}}", `line 3, column 2: "paths" appears more than once`},
+		{"{\"version\": 1}", `line 1, column 2: unknown key "version". Remove it; the file has one format`},
+		{"{\"enabled\": false}", "line 1, column 2: unknown key \"enabled\". Remove it; `pb config unassign <machine>` stops config sync there"},
 		{"{\"pull\": {}}", `line 1, column 10: "pull" needs the name of a connected repository, like "repository": "dotfiles"`},
 		{"{\"pull\": {\"repository\": \"#cfgrepo_1\"}}", `line 1, column 25: a repository is named by its name, not by an ID`},
 		{"{\"os\": {\n  \"macos\": {}}}", `line 2, column 3: "macos" is not an operating system; use linux, darwin (macOS) or windows`},

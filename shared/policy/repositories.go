@@ -1,10 +1,12 @@
 package policy
 
 import (
+	"fmt"
 	"slices"
 	"strings"
 
 	"github.com/pinksaucepasta/paperboat/shared/configsync"
+	"github.com/pinksaucepasta/paperboat/shared/jsonfile"
 	"github.com/tailscale/hujson"
 )
 
@@ -12,7 +14,7 @@ import (
 type Repository struct {
 	ID   string
 	Name string
-	// ServerReads: the team's own connection reads it, so config sync can start without the machine's owner ("sync").
+	// ServerReads: the team's own connection reads it, so config sync can start without the machine's owner ("start").
 	ServerReads bool
 	// Gone: no longer connected, but the stored file names it. The rule stays and gives nobody anything, also when
 	// another repository gets the name.
@@ -124,8 +126,27 @@ func checkRepositories(c *collector, d Document, x *index) {
 			c.add(path, "unknown_repository", "repository is the name of a connected repository, like \"repository\": \"acme/config\", not its address; %s, then write its name", where)
 		case !ok:
 			c.add(path, "unknown_repository", "no connected repository is called %q; %s", rule.Repository, where)
-		case rule.Sync != "" && !r.ServerReads && !r.Gone:
-			c.add(pointer("/config_sync", i, "sync"), "invalid_sync", "sync starts only from a GitHub repository the team connected: the machines read %q with credentials of their own, so each owner starts it with `pb config sync apply`", r.Name)
+		case rule.Start != "" && !r.ServerReads && !r.Gone:
+			c.add(pointer("/config_sync", i, "start"), "invalid_start", "config sync starts by itself only from a GitHub repository the team connected: the machines read %q with credentials of their own, so each owner starts it with `pb config sync apply`", r.Name)
+		}
+	}
+}
+
+// checkConfigSyncTargets refuses a file somebody saves that gives one target two repositories: the second rule never applies.
+func checkConfigSyncTargets(c *collector, src []byte, d Document) {
+	first := map[string]string{}
+	for i, rule := range d.ConfigSync {
+		for j, target := range rule.Dst {
+			path := pointer("/config_sync", i, "dst", j)
+			if before, ok := first[target]; ok {
+				line := 0
+				if v, err := hujson.Parse(src); err == nil { // Parse read it above
+					line, _, _ = jsonfile.Locate(src, v).Key(strings.Split(before, "/")[1:])
+				}
+				c.add(path, "duplicate_target", "line %d already chooses a repository for %s; one target has one config_sync rule, so remove one of the two", line, target)
+				continue
+			}
+			first[target] = path
 		}
 	}
 }

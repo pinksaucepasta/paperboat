@@ -196,7 +196,7 @@ def run(t):
 
     with t.step('the repository\'s file lands on the machine', independent=True):
         machine_file, current = machine_config(target)
-        current.update({'version': 1, 'enabled': True, 'mode': 'pull_only',
+        current.update({'mode': 'pull_only',
                         'pull': {'repository': repository_name}})
         current['paths'] = {tracked: {'local_path': landing, 'kind': 'file'}}
         target.write(machine_file, json.dumps(current).encode())

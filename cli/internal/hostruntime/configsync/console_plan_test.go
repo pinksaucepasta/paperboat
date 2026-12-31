@@ -83,7 +83,6 @@ func TestPlanForConsoleRefusesAndLeavesTheFile(t *testing.T) {
 	for name, tc := range map[string]struct{ file, shared, says string }{
 		"another repository in the file":   {`{"pull": {"repository": "other"}}`, `{}`, "name another repository"},
 		"a short name others may have too": {`{"pull": {"repository": "dotfiles"}}`, `{}`, `the whole name "me/dotfiles"`},
-		"turned off":                       {`{"enabled": false}`, `{}`, "turned off"},
 		"the direction twice":              {`{"mode": "pull_only", "mode": "pull_only"}`, `{}`, "twice"},
 		"a path too long":                  {`{"paths": {"` + strings.Repeat("a", 125) + `": {"local_path": "~/a", "kind": "file"}}}`, `{}`, "too long"},
 		"a broken file":                    {`{"mode": 3}`, `{}`, "This machine's config-sync.jsonc"},
@@ -143,7 +142,6 @@ func TestTeamPolicyPlanOnlyPullsIntoTheHomeFolder(t *testing.T) {
 		"up and out":                        {``, at("~/../x"), "unsupported_destination"},
 		"the machine's file names it":       {at(outside), `{}`, "outside_home"},
 		"only the include is the machine's": {`{"paths": {"x": {"include": ["a"]}}}`, `{"paths": {"x": {"local_path": "` + outside + `", "kind": "directory"}}}`, "outside_home"},
-		"turned off on the machine":         {`{"enabled": false}`, `{}`, "turned off"},
 	} {
 		var refused *PlanRefusal
 		if _, err := plan(machineSource(t, tc.file), tc.shared); !errors.As(err, &refused) || !strings.Contains(refused.Message, tc.says) {

@@ -8,7 +8,7 @@ import (
 	"strings"
 
 	"github.com/pinksaucepasta/paperboat/cli/internal/api"
-	"github.com/pinksaucepasta/paperboat/shared/connectorprotocol"
+	"github.com/pinksaucepasta/paperboat/shared/tunnelrouterules"
 	"github.com/pinksaucepasta/paperboat/shared/tunnelv1"
 	"github.com/pinksaucepasta/paperboat/shared/viewerallow"
 	"github.com/spf13/cobra"
@@ -51,11 +51,8 @@ func hostHeaderFlag(command *cobra.Command, scheme string) (string, error) {
 	if host == "" {
 		return "", nil
 	}
-	if !connectorprotocol.ValidOriginHostName(host) {
-		return "", temporaryInvalid(ErrTemporaryInvalidTarget, "--host-header must be a bare host name (no port)")
-	}
-	if scheme != "http" && scheme != "https" && scheme != "h2c" {
-		return "", temporaryInvalid(ErrTemporaryInvalidTarget, "--host-header is for http, https and h2c targets")
+	if _, problem := (tunnelrouterules.NewTunnel{Scheme: scheme, HostHeader: host}).Problem(); problem != "" {
+		return "", temporaryInvalid(ErrTemporaryInvalidTarget, problem)
 	}
 	return strings.ToLower(host), nil
 }

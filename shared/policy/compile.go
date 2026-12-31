@@ -66,6 +66,7 @@ func Validate(src []byte, inv Inventory, limits Limits) (Document, Compiled, Err
 	c, errs := Compile(d, inv, limits)
 	named := &collector{errs: errs}
 	checkRepositories(named, d, newIndex(inv))
+	checkConfigSyncTargets(named, src, d)
 	if len(named.errs) > 0 {
 		if v, err := hujson.Parse(src); err == nil { // Parse read it above
 			return d, c, located(src, v, named.errs.sorted())
@@ -104,8 +105,8 @@ func Compile(d Document, inv Inventory, limits Limits) (Compiled, Errors) {
 		if r.AllowOtherRepository != nil && !inv.Team {
 			c.add(pointer("/config_sync", i, "allow_other_repository"), "team_only", "allow_other_repository is a team setting; in a personal workspace you choose for your machines")
 		}
-		if r.Sync != "" && !inv.Team {
-			c.add(pointer("/config_sync", i, "sync"), "team_only", "sync is a team setting; on your own machines you start config sync yourself")
+		if r.Start != "" && !inv.Team {
+			c.add(pointer("/config_sync", i, "start"), "team_only", "start is a team setting; on your own machines you start config sync yourself")
 		}
 	}
 	var except []string

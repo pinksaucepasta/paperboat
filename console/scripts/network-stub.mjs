@@ -127,11 +127,11 @@ export async function startNetworkStub() {
       service("svc1", "jellyfin", "port", { port: 8096 }),
       service("svc2", "nas", "host", {
         target: "192.168.1.20",
-        ports: "22,80,445,5432",
+        ports: [22, 80, 445, 5432],
         address: "127.100.128.7",
         mac: "00:11:22:33:44:20",
       }),
-      service("svc3", "office", "subnet", { target: "192.168.1.0/24", ports: "" }),
+      service("svc3", "office", "subnet", { target: "192.168.1.0/24", ports: [] }),
       service("svc4", "grafana", "port", {
         port: 3000,
         scope: "all_machines",
@@ -143,7 +143,7 @@ export async function startNetworkStub() {
       service("svc6", "db", "host", {
         workspace: "acme",
         target: "10.0.0.5",
-        ports: "5432",
+        ports: [5432],
         address: "127.100.129.2",
         created_by: { id: "usr_2", display_name: "Bo" },
         reachable_by_you: false,
@@ -152,7 +152,7 @@ export async function startNetworkStub() {
         machine_id: "m2",
         machine_alias: "victus",
         target: "192.168.2.15",
-        ports: "8080",
+        ports: [8080],
         address: "127.100.128.15",
       }),
     ],

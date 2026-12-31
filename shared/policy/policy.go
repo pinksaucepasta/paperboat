@@ -219,7 +219,7 @@ func (d Document) ConfigSyncFor(machineTags []string) (ConfigSyncRule, string, b
 }
 
 // ConfigSyncRule picks the config sync repository for the machines in Dst (tag:<name>, machine:* or
-// added-by:<user or group>). The first matching rule wins. Without Sync it only chooses the repository: the machine
+// added-by:<user or group>). The first matching rule wins. Without Start it only chooses the repository: the machine
 // owner still applies it, and an explicit per-machine choice comes first.
 type ConfigSyncRule struct {
 	Dst        []string `json:"dst" required:"true" ref:"configSyncTarget" minItems:"1" doc:"The machines the rule covers: machine:*, a tag:<name> defined in tags, added-by:user:<email> or added-by:group:<name>." examples:"[[\"tag:ci\"], [\"machine:*\"]]"`
@@ -227,10 +227,13 @@ type ConfigSyncRule struct {
 	Branch     string   `json:"branch,omitempty" doc:"The Git branch to sync; in a personal policy, left out, the one the repository is connected with." default:"\"main\"" examples:"[\"main\", \"machines\"]"`
 	// AllowOtherRepository nil is the default, true.
 	AllowOtherRepository *bool `json:"allow_other_repository,omitempty" doc:"Whether the owner of a machine may choose another repository for it: false refuses that; a team setting." default:"true" examples:"[false]"`
-	// Sync empty: a machine's owner starts config sync.
-	Sync string `json:"sync,omitempty" pattern:"^pull_only$" doc:"Starts config sync by itself: on machines the team owns at once, on a member's own machine after that member accepts. pull_only, the only mode, takes files from a GitHub repository the team connected and writes nothing back; a team setting." examples:"[\"pull_only\"]"`
-	Note string `json:"note,omitempty" doc:"A reminder for people reading the file, which Paperboat ignores." examples:"[\"CI machines share one config repository\"]"`
+	// Start empty: a machine's owner starts config sync.
+	Start string `json:"start,omitempty" pattern:"^automatic$" doc:"automatic starts config sync by itself: on machines the team owns at once, on a member's own machine after that member accepts; left out, the machine's owner starts it. It takes files from a GitHub repository the team connected and writes nothing back; a team setting." examples:"[\"automatic\"]"`
+	Note  string `json:"note,omitempty" doc:"A reminder for people reading the file, which Paperboat ignores." examples:"[\"CI machines share one config repository\"]"`
 }
+
+// ConfigSyncStartAutomatic is ConfigSyncRule.Start's one value.
+const ConfigSyncStartAutomatic = "automatic"
 
 // Rule allows or denies actions: it has exactly one of Allow and Deny. A deny always wins
 // over an allow, so rule order never matters.
