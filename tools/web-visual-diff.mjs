@@ -480,7 +480,9 @@ const allOffline = async (page) => {
     await route.fulfill({ response, json: body });
   });
   await opened("New terminal")(page);
-  await page.waitForTimeout(1500);
+  // The page came with the machines online; their next read says otherwise.
+  await page.waitForResponse(/\/v1\/machines\?/, { timeout: 15000 });
+  await page.waitForTimeout(500);
 };
 const unlock = (then) => async (page) => {
   await page
