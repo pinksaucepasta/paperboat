@@ -5,9 +5,7 @@ Object.assign(globalThis, {
   location: { host: "console.example.test", origin: "https://console.example.test" },
   sessionStorage: { getItem: (k: string) => store.get(k) ?? null, setItem: (k: string, v: string) => store.set(k, v) },
 })
-// What /runtime-config.js sets in a browser; the tests have a `window` (lib/test-setup.ts).
-globalThis.__PB_CONFIG__ = { posthogKey: "phc_test", posthogHost: "https://analytics.example.test" }
-const { client, pageleave, pageview, projectOf, routePath, track } = await import("@/lib/analytics")
+const { client, pageleave, pageview, routePath, track } = await import("@/lib/analytics")
 
 const sent: { url: string; body: Record<string, unknown> }[] = []
 const realFetch = globalThis.fetch
@@ -18,8 +16,10 @@ const settled = () => new Promise((resolve) => setTimeout(resolve, 5))
 beforeEach(() => {
   sent.length = 0
   globalThis.fetch = (async (url: URL, init: RequestInit) => {
-    // The hosted service's answer: events go to the build's project.
-    if (String(url).endsWith("/client-configuration")) return Response.json({ data: { features: [] } })
+    if (String(url).endsWith("/client-configuration"))
+      return Response.json({
+        data: { features: [], usage_statistics: { host: "https://analytics.example.test", key: "phc_test" } },
+      })
     sent.push({ url: String(url), body: JSON.parse(String(init.body)) })
     return new Response("{}")
   }) as unknown as typeof fetch
@@ -102,12 +102,4 @@ test("sends nothing when the Settings switch is off", async () => {
 test("a failing request does not throw", () => {
   globalThis.fetch = (() => Promise.reject(new Error("blocked"))) as unknown as typeof fetch
   expect(() => track("acct_1", "tunnel_created")).not.toThrow()
-})
-
-test("a server with its own accounts sends only to its owner's project, and nowhere without one", () => {
-  const own = { host: "https://stats.owner.example.test", key: "phc_owner" }
-  expect(projectOf({ features: ["own_accounts"], usage_statistics: own })).toEqual(own)
-  expect(projectOf({ features: ["own_accounts"] })).toBeUndefined()
-  expect(projectOf({ features: [] })).toEqual({ host: "https://analytics.example.test", key: "phc_test" })
-  expect(projectOf(null)).toBeUndefined()
 })

@@ -18,12 +18,12 @@ import (
 var rawTime = regexp.MustCompile(`\d{4}-\d{2}-\d{2}[T ]\d{2}:\d{2}`)
 
 // Policy is the mail configuration every layout test renders with.
-var Policy = config.TransactionalMail{ConsoleOrigin: "https://console.example.test", SiteURL: "https://site.example.test", SupportEmail: "contact@mail.example.test"}
+var Policy = config.TransactionalMail{ConsoleOrigin: "https://console.example.test", SiteURL: "https://site.example.test"}
 
 // Password is the mail server's in tests.
 const Password = "not-a-real-password"
 
-// On gives store a mail server and returns what removes it: run that before the store closes. Nothing reaches that server;
+// On gives store a mail server and a support email and returns what removes it: run that before the store closes. Nothing reaches that server;
 // tests look at the queue, or set transactionalmail.Service.Deliver.
 func On(t *testing.T, store *db.DB) (off func()) {
 	t.Helper()
@@ -34,13 +34,14 @@ func On(t *testing.T, store *db.DB) (off func()) {
 	}
 	if err == nil {
 		_, err = store.Pool().Exec(context.Background(), `INSERT INTO paperboat.installation_settings(name,value,sealed,updated_by)
- VALUES('mail_server','{"host":"smtp.example.test","port":587,"username":"sender","sender":"Paperboat <mail@example.test>"}',$1,'operator_test') ON CONFLICT DO NOTHING`, sealed)
+ VALUES('mail_server','{"host":"smtp.example.test","port":587,"username":"sender","sender":"Paperboat <mail@example.test>"}',$1,'operator_test'),
+ ('links','{"support_email":"contact@mail.example.test"}',NULL,'operator_test') ON CONFLICT DO NOTHING`, sealed)
 	}
 	if err != nil {
 		t.Fatal(err)
 	}
 	return func() {
-		if _, err := store.Pool().Exec(context.Background(), `DELETE FROM paperboat.installation_settings WHERE name='mail_server'`); err != nil {
+		if _, err := store.Pool().Exec(context.Background(), `DELETE FROM paperboat.installation_settings WHERE name IN ('mail_server','links')`); err != nil {
 			t.Error(err)
 		}
 	}

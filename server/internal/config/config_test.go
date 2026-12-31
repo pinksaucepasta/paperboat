@@ -154,6 +154,7 @@ func validProductionConfig() Config {
 	cfg.Diagnostics.ObjectEndpoint = "https://diagnostics.example.test"
 	cfg.Diagnostics.ObjectRegion = "fsn1"
 	cfg.Diagnostics.ObjectBucket = "paperboat-diagnostics"
+	cfg.Diagnostics.ObjectInternalAddress = "127.0.0.1:3900"
 	cfg.Secrets.DiagnosticsAccessKey = "diagnostics-access-key"
 	cfg.Secrets.DiagnosticsSecretKey = "diagnostics-secret-key"
 	cfg.Secrets.CertificateDNSSettings = `{"api_token":"dns-secret-value"}`
@@ -571,7 +572,7 @@ func TestMailSiteURLIsChecked(t *testing.T) {
 func TestDiagnosticsInternalAddressIsLoopbackOrPrivate(t *testing.T) {
 	for address, ok := range map[string]bool{
 		"127.0.0.1:3900": true, "[::1]:3900": true, "10.1.2.3:3900": true, "[fd00::2]:3900": true,
-		"203.0.113.7:3900": false, "127.0.0.1": false, "127.0.0.1:0": false, "localhost:3900": false, "0.0.0.0:3900": false, "http://127.0.0.1:3900": false,
+		"203.0.113.7:3900": false, "": false, "127.0.0.1": false, "127.0.0.1:0": false, "localhost:3900": false, "0.0.0.0:3900": false, "http://127.0.0.1:3900": false,
 	} {
 		cfg := validProductionConfig()
 		cfg.Diagnostics.ObjectInternalAddress = address

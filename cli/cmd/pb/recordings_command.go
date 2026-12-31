@@ -640,6 +640,9 @@ func downloadSegment(ctx context.Context, client *nethttp.Client, download teamb
 		return nil, err
 	}
 	defer response.Body.Close()
+	if response.StatusCode == nethttp.StatusNotFound {
+		return nil, errors.New("it was not found in the storage")
+	}
 	if response.StatusCode != nethttp.StatusOK {
 		return nil, fmt.Errorf("Could not download the recording from the bucket. Check the bucket settings and access, then try again (HTTP %d).", response.StatusCode)
 	}

@@ -11,7 +11,6 @@ import (
 	"time"
 
 	"github.com/google/uuid"
-	"github.com/pinksaucepasta/paperboat/server/internal/config"
 	"github.com/pinksaucepasta/paperboat/server/internal/db"
 	"github.com/pinksaucepasta/paperboat/server/internal/ownstorage"
 	"github.com/pinksaucepasta/paperboat/server/internal/secrets"
@@ -36,8 +35,8 @@ func TestPostgresRecordingsOnTheServersStorage(t *testing.T) {
 	}))
 	t.Cleanup(s3.Close)
 	endpoint := "https://files.example.test"
-	own := &teambucket.ServerStorage{Config: config.Diagnostics{ObjectEndpoint: endpoint, ObjectRegion: "test-region", ObjectBucket: "server-bucket", ForcePathStyle: true},
-		AccessKey: "server-access", SecretKey: "server-secret", Client: ownstorage.Client(endpoint, strings.TrimPrefix(s3.URL, "http://"), 10*time.Second)}
+	own := &ownstorage.Storage{DB: f.store, Timeout: 10 * time.Second, Here: &ownstorage.Place{Endpoint: endpoint, Region: "test-region", Bucket: "server-bucket", PathStyle: true,
+		AccessKey: "server-access", SecretKey: "server-secret", InternalAddress: strings.TrimPrefix(s3.URL, "http://")}}
 
 	// A personal machine of the member records under their own workspace.
 	machine := "mown_" + f.member

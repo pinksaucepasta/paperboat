@@ -210,21 +210,27 @@ func shownBackups(file *settings.File) string {
 	if err != nil {
 		return err.Error()
 	}
-	if b.Schedule == "" {
+	if len(b.Places) == 0 {
 		return "none"
-	}
-	when := map[string]string{"hourly": "every hour", "daily": "every day at 01:00", "weekly": "every Sunday at 01:00"}[file.Get(installation.BackupSchedule)]
-	if when == "" {
-		when = "at " + b.Schedule
-	}
-	if b.AnySecond {
-		when += " and every change"
 	}
 	var places []string
 	for _, p := range b.Places {
 		places = append(places, p.Describe())
 	}
-	return fmt.Sprintf("%s, %d days, %s", when, b.KeepDays, strings.Join(places, " and the "))
+	return strings.Join(places, " and the ")
+}
+
+// describePlace is the place whose settings start with prefix, in words.
+func describePlace(file *settings.File, prefix string) string {
+	b, err := database.ParseBackups(file.Value)
+	i := 0
+	if prefix == installation.BackupAlsoPrefix {
+		i = 1
+	}
+	if err != nil || i >= len(b.Places) {
+		return ""
+	}
+	return b.Places[i].Describe()
 }
 
 // placeLabels are the kinds of place, as the question names them.

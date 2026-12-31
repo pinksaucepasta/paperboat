@@ -43,9 +43,9 @@ PAPERBOAT_DNS_PROVIDER=cloudflare
 PAPERBOAT_DNS_API_TOKEN_FILE=/root/secrets/cloudflare-token
 ```
 
-- **A database or file storage elsewhere:** take `database` or `storage` out of `PAPERBOAT_PARTS` and give
-  `PAPERBOAT_DATABASE_DSN`, or `PAPERBOAT_STORAGE_ENDPOINT`, `_REGION`, `_BUCKET`, `_ACCESS_KEY`, `_SECRET_KEY` and
-  `_PATH_STYLE`.
+- **A database elsewhere:** take `database` out of `PAPERBOAT_PARTS` and give `PAPERBOAT_DATABASE_DSN`.
+- **File storage elsewhere:** set your S3 storage in the admin panel (Settings, Server), then take `storage` out of
+  `PAPERBOAT_PARTS`.
 - **The console, the admin panel or the watcher on a machine of its own:** in the admin panel, Servers, Add server,
   choose it and run the command it shows on the machine. The console and the admin panel need ports 80 and 443 open there;
   nothing else of the server runs on it. A node is added under Regions; a database of its own is set up before the server
@@ -58,7 +58,7 @@ PAPERBOAT_DNS_API_TOKEN_FILE=/root/secrets/cloudflare-token
   so no secret is in the container's environment or on a command line.
 - **What pbh sets itself** is refused in the file: `PAPERBOAT_ENV`, `PAPERBOAT_HTTP_ADDRESS`,
   `PAPERBOAT_STATE_DIRECTORY`, `PAPERBOAT_RELEASE_DIRECTORY`,
-  `PAPERBOAT_TRUSTED_PROXY_CIDRS` and `PAPERBOAT_SENTRY_ENABLED` (on only when the file gives `PAPERBOAT_SENTRY_DSN`,
+  `PAPERBOAT_TRUSTED_PROXY_CIDRS`, `PAPERBOAT_DIAGNOSTICS_*` (the storage it runs) and `PAPERBOAT_SENTRY_ENABLED` (on only when the file gives `PAPERBOAT_SENTRY_DSN`,
   your own Sentry or GlitchTip; pbh's own switch is `PAPERBOAT_TELEMETRY`). A name neither pbh nor
   the server image reads is refused too, so a typo stops there; pbh asks the image (`paperboat-server settings`).
 - **Another server image:** `PAPERBOAT_SERVER_IMAGE` names it without a version; it must be one this release lists, and

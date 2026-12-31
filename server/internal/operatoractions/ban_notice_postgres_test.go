@@ -8,7 +8,6 @@ import (
 	"time"
 
 	"github.com/google/uuid"
-	"github.com/pinksaucepasta/paperboat/server/internal/config"
 	"github.com/pinksaucepasta/paperboat/server/internal/transactionalmail/mailtest"
 )
 
@@ -18,7 +17,6 @@ func TestBanMailsTheBannedPersonOnce(t *testing.T) {
 	store := testDB(t)
 	ctx := context.Background()
 	s := NewService(store)
-	s.ConfigureMail(config.TransactionalMail{SupportEmail: "contact@mail.example.test"})
 	t.Cleanup(mailtest.On(t, store))
 	x := fmt.Sprint(time.Now().UnixNano())
 	admin, user, unverified := "operator_"+uuid.NewString(), "ban_mail_"+x, "ban_nomail_"+x
@@ -80,7 +78,6 @@ func TestTeamBanMailsOnlyActiveOwnersAndAdminsOnce(t *testing.T) {
 	store := testDB(t)
 	ctx := context.Background()
 	s := NewService(store)
-	s.ConfigureMail(config.TransactionalMail{SupportEmail: "contact@mail.example.test"})
 	t.Cleanup(mailtest.On(t, store))
 	x := fmt.Sprint(time.Now().UnixNano())
 	operator := "operator_" + uuid.NewString()

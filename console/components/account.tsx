@@ -32,9 +32,8 @@ export function Account() {
   const lockAfter = useVaultLockAfter()
   const ownAccounts = useFeature("own_accounts")
   const ownBucket = useFeature("personal_bucket")
-  // Offered only where statistics go somewhere: the hosted service, or a server whose owner connected their PostHog.
-  const server = useApiQuery(clientConfigQuery).data
-  const statistics = server && (!server.features.includes("own_accounts") || Boolean(server.usage_statistics))
+  // Offered only where statistics go somewhere: an admin set the PostHog project they go to.
+  const statistics = Boolean(useApiQuery(clientConfigQuery).data?.usage_statistics)
   return (
     <>
       <Section title="Profile">

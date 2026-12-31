@@ -77,6 +77,26 @@ func New(cfg Config) *Service {
 	return s
 }
 
+// Live is the service of the project that is set now: with another project come another service and an empty cache.
+type Live struct {
+	Current func(context.Context) (Config, error)
+	mu      sync.Mutex
+	last    *Service
+}
+
+func (l *Live) Service(ctx context.Context) (*Service, error) {
+	cfg, err := l.Current(ctx)
+	if err != nil {
+		return nil, err
+	}
+	l.mu.Lock()
+	defer l.mu.Unlock()
+	if last := l.last; last == nil || last.cfg.Host != cfg.Host || last.cfg.ProjectID != cfg.ProjectID || last.cfg.Key != cfg.Key {
+		l.last = New(cfg)
+	}
+	return l.last, nil
+}
+
 // projectURL is the PostHog page for the operator to dig deeper (path is relative to the project).
 func (s *Service) projectURL(path string) string {
 	if !analyticsProject.MatchString(s.cfg.ProjectID) {

@@ -121,9 +121,8 @@ also carries `total` (rows matching the filters, capped at 100000 with `total_ca
 - `/v1/admin/analytics/site` and `/console`, both with `?days=7|30|90` (admin): product
   analytics read from PostHog's Query API by the server (visits, page views,
   console users, funnel, top pages, referrers, countries, devices). Aggregates
-  only, cached for ten minutes. Configure `PAPERBOAT_POSTHOG_HOST` (https origin),
-  `PAPERBOAT_POSTHOG_PROJECT_ID` and `PAPERBOAT_POSTHOG_PERSONAL_API_KEY` (or
-  `_FILE`; a personal key with `query:read` only). Unset: status says not
+  only, cached for ten minutes. Set it under Settings, Server
+  (a personal key with `query:read` only). Unset: status says not
   configured and overview answers `analytics_not_configured`. Retention and
   console country/device views need events the sites do not send yet.
 - `/v1/admin/infrastructure/capacity` (operations): every edge, relay and control-plane

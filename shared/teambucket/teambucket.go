@@ -87,6 +87,9 @@ type ArchivedRequest struct {
 // CodePersonal refuses uploads for a personal recording on a server with plans: it is never copied to a bucket.
 const CodePersonal = "recording_is_personal"
 
+// CodeRestart answers an upload that began before the server's file storage changed: it starts again at its first part.
+const CodeRestart = "file_storage_changed"
+
 // UploadURLsPath and the other path helpers name the machine-credential endpoints.
 func UploadURLsPath(recordingID string) string {
 	return "/v1/machine/recordings/" + recordingID + "/upload-urls"
