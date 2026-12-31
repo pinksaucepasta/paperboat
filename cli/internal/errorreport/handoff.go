@@ -16,23 +16,20 @@ import (
 	"github.com/getsentry/sentry-go"
 )
 
-// Exit hand-off. A short-lived `pb` used to wait at exit for the HTTPS POST of its diagnostics (~0.68 s to Sentry from
-// staging). A process that called HoldForHandoff keeps the SDK's envelope POSTs at the HTTP layer instead (exitHold),
-// and at exit the CLI gives the bytes to the local daemon, which forwards them with its own client (AcceptHandoff).
-// Only when no daemon takes them (not installed, refused, too slow, too large) does the process send them itself,
-// bounded as before: that is the one path without a daemon, not a hidden fallback. A held request is never kept
-// longer than heldReleaseAfter, so a long command and a killed process lose nothing they did not lose before.
+// Exit hand-off. So a short-lived `pb` need not wait at exit for the POST of its diagnostics, a
+// process that called HoldForHandoff holds the SDK's envelopes (exitHold) and at exit gives them to
+// the local daemon, which forwards them (AcceptHandoff). Only when no daemon takes them does the
+// process send them itself, within the same bound. A held request is released after
+// heldReleaseAfter, so a long command or a killed process loses nothing extra.
 const (
 	// MaxHandoffBytes bounds the envelope bytes of one hand-off; more is posted in-process.
 	MaxHandoffBytes = 128 << 10
 	// MaxHandoffEnvelopes bounds the envelopes of one hand-off (one process queues at most queueCapacity).
 	MaxHandoffEnvelopes = 8
-	// handoffQueue and handoffQueueBytes bound what the daemon holds (envelopes queued or being posted, and their
-	// bytes), and handoffEnvelopesPerMinute and handoffBytesPerMinute what it forwards, for all CLI processes together;
-	// past any of them it refuses and the CLI sends in-process. A burst of 60 back-to-back commands (2-3 envelopes of
-	// ~5 KB each, ~180 envelopes) fits all four; handoffWorkers post at once because one poster (~165 ms per POST)
-	// drains slower than quick exits arrive. The rate counts envelopes and bytes, not hand-offs: one hand-off may carry
-	// MaxHandoffEnvelopes envelopes and MaxHandoffBytes bytes.
+	// handoffQueue and handoffQueueBytes bound what the daemon holds, and handoffEnvelopesPerMinute and
+	// handoffBytesPerMinute what it forwards, for all CLI processes together; past any of them it refuses
+	// and the CLI sends in-process. Several handoffWorkers post at once, because one drains slower than
+	// quick exits arrive. The rate counts envelopes and bytes, not hand-offs.
 	handoffQueue              = 256
 	handoffQueueBytes         = 16 * MaxHandoffBytes
 	handoffWorkers            = 4

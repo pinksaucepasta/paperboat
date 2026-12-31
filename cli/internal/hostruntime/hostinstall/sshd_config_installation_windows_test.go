@@ -10,10 +10,9 @@ import (
 	"github.com/pinksaucepasta/paperboat/cli/internal/windowsopenssh"
 )
 
-// Restored from main 15fc66e584 (install_windows_test.go TestWindowsSSHServiceSetPreservesUnifiedInstallation) onto
-// the one-service design: install, repair and uninstall all name PaperboatSshd through windowsSSHDConfig, so it must
-// run the installed pb.exe (RemoveServiceOwned removes only a service whose image is that file) and keep its host keys
-// and authorized keys in the machine's state root, where a reinstall finds them again.
+// Install, repair and uninstall name PaperboatSshd through windowsSSHDConfig, so it must run the
+// installed pb.exe (RemoveServiceOwned removes only such a service) and keep its host and authorized
+// keys in the machine's state root, where a reinstall finds them.
 func TestWindowsSSHDConfigRunsTheInstalledBinaryWithTheMachineState(t *testing.T) {
 	const owner = "S-1-5-21-1-2-3-1001"
 	config := windowsSSHDConfig(owner)

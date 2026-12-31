@@ -11,9 +11,8 @@ import (
 	"github.com/pinksaucepasta/paperboat/cli/internal/localdaemon"
 )
 
-// Pairing waited for the new daemon to be "ready" and reported "Machine pairing failed while binding the
-// local daemon" when its first inventory refresh could not reach a slow control plane, though the machine
-// was bound and worked (a test VM/a test VM containers, 2026-10-22).
+// Pairing must not fail because the new daemon's first inventory refresh cannot reach a slow control
+// plane: the machine is bound and works.
 func TestBoundDaemonServesWhenOnlyTheControlPlaneIsUnreachable(t *testing.T) {
 	const version = "dev-test"
 	for name, test := range map[string]struct {
@@ -23,10 +22,10 @@ func TestBoundDaemonServesWhenOnlyTheControlPlaneIsUnreachable(t *testing.T) {
 		"ready":                     {localdaemon.UpdateProbe{Running: true, Version: version, State: "ready"}, true},
 		"control plane unreachable": {localdaemon.UpdateProbe{Running: true, Version: version, State: "degraded", ControlPlaneUnavailableOnly: true}, true},
 		"degraded otherwise":        {localdaemon.UpdateProbe{Running: true, Version: version, State: "degraded"}, true},
-		// a test VM, 2026-11-05: a second OS user's pair failed on a daemon whose only item was its local access.
+		// A second OS user's pair on a daemon whose only item is its local access.
 		"local access only":      {localdaemon.UpdateProbe{Running: true, Version: version, State: "degraded", Health: []string{"local_access_unavailable"}}, true},
 		"local access and other": {localdaemon.UpdateProbe{Running: true, Version: version, State: "degraded", Health: []string{"local_access_unavailable", "machine_list_unavailable"}}, true},
-		// GO-6H/GO-67, 2026-12-07: pair failed after 60 s on an enrolled daemon retrying its local machine list.
+		// Pairing an enrolled daemon that is retrying its local machine list.
 		"machine list unavailable": {localdaemon.UpdateProbe{Running: true, Version: version, State: "degraded", Health: []string{"machine_list_unavailable", "machine_services"}, HealthTitles: []string{"Paperboat could not read your machine list on this computer", "Reading the services your machines publish"}}, true},
 		"degraded, old version":    {localdaemon.UpdateProbe{Running: true, Version: "dev-old", State: "degraded", Health: []string{"machine_list_unavailable"}}, false},
 		"still starting":           {localdaemon.UpdateProbe{Running: true, Version: version, State: "starting"}, true},
@@ -80,8 +79,8 @@ func TestPairingWaitsForAStartingDaemonToSettle(t *testing.T) {
 	}
 }
 
-// a test VM, 2026-11-05: a pair bound to a daemon degraded in its local access names the failing step instead of
-// claiming the runtime is ready (or failing as an unexpected error).
+// A pair bound to a daemon degraded in its local access names the failing step instead of claiming the
+// runtime is ready.
 func TestPairingOnADegradedDaemonNamesTheFailingStep(t *testing.T) {
 	title := "Local machine access is unavailable: the machine names step failed"
 	probe := func(context.Context) (localdaemon.UpdateProbe, error) {

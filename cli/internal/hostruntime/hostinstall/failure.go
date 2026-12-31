@@ -102,12 +102,9 @@ func FailureMessage(err error) (string, bool) {
 // MaxFailureDetail bounds FailureDetail.
 const MaxFailureDetail = 1024
 
-// FailureDetail names every failed step of an error tree and its cause as one line, for a status file or log the
-// user reads after the command is gone. Only text written in this program or by the operating system is kept:
-// curated step messages, a file error's operation and native error, and the well-known causes below. Any other
-// error may hold private text (a path, a command's payload), so it is never formatted: it is stood for by what
-// it wraps, or by its type.
-// knownFailureCauses are fixed public messages, safe to show as they are.
+// FailureDetail names every failed step of an error tree and its cause as one line, for a status file
+// or log. Only text written in this program or by the operating system is kept: any other error may
+// hold private text, so it stands as what it wraps, or its type.
 var knownFailureCauses = []error{fs.ErrPermission, fs.ErrNotExist, fs.ErrExist, context.DeadlineExceeded, context.Canceled, ErrInvalidRequest, ErrNotPrivileged}
 
 func FailureDetail(err error) (detail string) {

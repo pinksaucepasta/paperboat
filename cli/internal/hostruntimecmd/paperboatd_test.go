@@ -590,9 +590,8 @@ func TestPaperboatdSSHKeysAndUpdateSettings(t *testing.T) {
 	}
 }
 
-// With no root/update/settings.json, automatic updates follow the running build: on for an official release, off for a
-// custom build (PLAN F14-06, what pb install prints). `pb update settings --time` on a fresh machine keeps that default,
-// and an owner's saved off stays off on an official build.
+// With no update settings, automatic updates follow the build: on for an official release, off for a
+// custom one. `pb update settings --time` keeps that default, and a saved off stays off.
 func TestPaperboatdAutomaticUpdatesDefaultByDistribution(t *testing.T) {
 	t.Setenv(usermode.Env, "1") // the test's root/update is this user's: user mode trusts it as the service's own
 	previous := buildinfo.Distribution
@@ -939,7 +938,7 @@ func (w *syncWriter) Write(p []byte) (int, error) {
 }
 func (w *syncWriter) String() string { w.mu.Lock(); defer w.mu.Unlock(); return w.b.String() }
 
-// A host child that runs but never says ready is logged (Windows 2026-12-14: its line was lost and nothing said so).
+// A host child that runs but never says ready is logged.
 func TestPaperboatdLogsAHostChildThatNeverReportsReady(t *testing.T) {
 	platform := &fakePlatform{root: true}
 	d := testPaperboatd(t, platform)
@@ -979,10 +978,8 @@ func TestPaperboatdStopFitsTheServiceManagerLimit(t *testing.T) {
 	}
 }
 
-// G-08 (golden 2026-12-17): a container given a spent PAPERBOAT_ENROLLMENT_CREDENTIAL restarted its host child with
-// the same token forever (1 s .. 30 s), so pb daemon --foreground neither served nor exited. A final refusal
-// (EnrollmentRefusedExitCode) ends a container's supervision with a failure; elsewhere the credential is dropped
-// and the next host child starts without it.
+// A container given a spent enrollment credential must not restart its host child forever: a final
+// refusal ends a container's supervision with a failure; elsewhere the credential is dropped.
 func TestPaperboatdStopsOfferingARefusedEnrollment(t *testing.T) {
 	for _, container := range []bool{true, false} {
 		platform := &fakePlatform{}

@@ -49,9 +49,9 @@ func imageBase(pid uint32) string {
 	return filepath.Base(windows.UTF16ToString(buffer[:size]))
 }
 
-// processesHeldBy returns the pids of the processes the process shell holds an open handle to, or nil when the handle table cannot be
-// read. cmd.exe waiting for a foreground program holds a process handle to it (for the wait and %ERRORLEVEL%); at an idle prompt and
-// for `start /b` children it holds none (measured on Windows 11, 5 of 5 states).
+// processesHeldBy returns the pids of the processes shell holds an open handle to, or nil when the
+// handle table cannot be read. cmd.exe waiting for a foreground program holds its handle; at an idle
+// prompt and for `start /b` children it holds none.
 func processesHeldBy(shell uint32) map[uint32]bool {
 	own, err := windows.OpenProcess(windows.PROCESS_QUERY_LIMITED_INFORMATION, false, windows.GetCurrentProcessId())
 	if err != nil {

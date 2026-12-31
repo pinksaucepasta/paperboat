@@ -14,17 +14,9 @@ import (
 	"github.com/pinksaucepasta/paperboat/cli/internal/hostruntime/statedir"
 )
 
-// Restored from main 15fc66e584 TestKilledFirstEnrollmentLeavesNoCandidateSessionOwnerOrPin
-// (recover_interrupted_linux_test.go:144), ported to the one-service tip. On main a killed first enrollment
-// left a candidate session-owner descriptor and pin that journal recovery withdrew; the tip's installer stages
-// neither (the multi-unit machinery, session-owner units and pins, was deleted in 7e7743aea6, and session owners
-// are paperboatd runtime children, not installer artifacts). What a killed first install still leaves is
-// candidate files: the binary, the install record and the unit in place, stale kept-previous asides beside them
-// (replaceFile, paperboatd_unix.go:522), and the state directory it created. A SIGKILL has no automatic rollback
-// (writer G4's note); the next install is the recovery: it removes each stale aside before linking the current
-// file (paperboatd_unix.go:532), overwrites the candidate files, and finishReplace (paperboatd_unix.go:423,559)
-// drops the asides, leaving no candidate debris - and no pin or session-owner artifact, because the installer
-// creates none.
+// A killed first install leaves candidate files (binary, record, unit), stale kept copies and the
+// state directory. The next install is the recovery: it removes the stale copies, overwrites the
+// files and leaves no debris.
 func TestKilledFirstEnrollmentLeavesNoCandidateSessionOwnerOrPin(t *testing.T) {
 	h, _ := testHost(t, "linux")
 	source := sourceBinary(t)

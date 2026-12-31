@@ -60,9 +60,8 @@ func runHostdWith(ctx context.Context, output io.Writer, config HostChildHostd, 
 	if err := errors.Join(hostdproto.ClearGoodbye(goodbyePath), os.Setenv(hostruntime.GoodbyeFileEnv, goodbyePath)); err != nil {
 		return err
 	}
-	// The generation this one replaces (after paperboatd restarted for an update or reinstall) still serves the
-	// worker's loopback address; it gives it up only once this generation's worker is ready to take it (hostdproto
-	// handover_windows.go). Without one, start fresh. Ported from 5de27f71b6 worker_windows.go.
+	// The generation this one replaces still serves the worker's loopback address; it gives it up only
+	// once this one's worker is ready to take it. Without one, start fresh.
 	var handover *hostdproto.Handover
 	if previous, secret, readErr := readWindowsHandover(stateDir); readErr == nil {
 		handover, err = hostdproto.DialHandover(ctx, previous, secret)

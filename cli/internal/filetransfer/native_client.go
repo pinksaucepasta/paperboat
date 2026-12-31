@@ -170,7 +170,7 @@ func receiverBusy(err error) bool {
 }
 
 // patchNative streams the next segment from offset in one request with no acknowledgement inside it (flow control
-// belongs to the transport, as in taildrop's PUT and rsync's pipeline) and returns the receiver's committed offset.
+// belongs to the transport) and returns the receiver's committed offset.
 // The receiver commits checkpoints while the body is still arriving; report is told the offset as bytes are handed
 // to the transport (once per MiB), and the caller reports the confirmed offset when the receiver answers.
 func (c *Client) patchNative(ctx context.Context, id string, offset int64, source Source, report func(int64)) (committed int64, resultErr error) {
@@ -339,11 +339,9 @@ func closeFolderSource(source Source) {
 	}
 }
 
-// Thirty minutes of signed stability plus the bounded two-minute drain is the
-// longest planned maintenance interruption. The same deadline spans batch RPCs;
-// repeated failures never restart it, and a committed chunk ends it: a 1 GiB send at
-// 0.5 MiB/s (a hosted runner, F14-02) outlives any window started by one update.
-// Credential expiry is separate. A var only so tests can shorten it.
+// The longest planned maintenance interruption. The deadline spans batch RPCs; repeated failures
+// never restart it, and a committed chunk ends it, so a slow send survives an update. Credential
+// expiry is separate. A var only so tests can shorten it.
 var nativeRecoveryWindow = 32 * time.Minute
 
 type nativeRecoveryKey struct{}

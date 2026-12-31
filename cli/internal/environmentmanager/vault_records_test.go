@@ -199,8 +199,9 @@ func TestDeniedRecordWriteIsReportedAndNotLeftPending(t *testing.T) {
 	}
 }
 
-// F21-170: the server refuses the byte after 256 KiB with 409 record_capacity_exceeded; that is
-// a definite refusal, so the staged write is dropped and the next edit is not blocked behind `pb env resume`.
+// The server refuses the byte past the size limit with 409 record_capacity_exceeded; that is a
+// definite refusal, so the staged write is dropped and the next edit is not blocked behind
+// `pb env resume`.
 func TestScopeLimitRefusalIsReportedAndNotLeftPending(t *testing.T) {
 	ctx := context.Background()
 	v, c, store := newVaultScopesFixture(t)
@@ -255,8 +256,8 @@ func TestWindowsScopeRefusesNamesDifferingOnlyByCase(t *testing.T) {
 	}
 }
 
-// F21-170: the number of variables in one place has no limit; 1,000 are written at once, changed, listed and given a
-// new key (a team's and one's own), and only the size refuses a write, before anything is sent.
+// The number of variables in one place has no limit: 1,000 are written, changed, listed and rekeyed.
+// Only the size refuses a write, before anything is sent.
 func TestThousandVariablesAreWrittenChangedListedAndRotated(t *testing.T) {
 	ctx := context.Background()
 	v, base, store := newVaultScopesFixture(t)

@@ -19,8 +19,8 @@ import (
 	"golang.org/x/sys/windows"
 )
 
-// The Windows logged-out launch gate, run by tools/windows-s4u-qualification.ps1 on a GitHub Windows runner as LocalSystem
-// (a scheduled task) with a throwaway local user that has no session. Nothing else sets these flags.
+// The Windows logged-out launch test, run by tools/windows-s4u-qualification.ps1 on a CI runner as
+// LocalSystem with a throwaway local user that has no session. Nothing else sets these flags.
 var (
 	s4uOwnerSIDFlag = flag.String("s4u-owner-sid", "", "SID of the throwaway owner that has no session")
 	s4uReportFlag   = flag.String("s4u-report", "", "absolute path the launch report is written to")

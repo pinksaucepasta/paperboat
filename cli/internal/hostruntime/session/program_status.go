@@ -11,10 +11,10 @@ import (
 	"github.com/pinksaucepasta/paperboat/shared/terminaldetails"
 )
 
-// A program says what it does with OSC 7501 (https://www.superlogical.com/rex/docs/build/program-status, revision 0.4).
-// Programs that do not know it yet are read from the older signals: a notification (OSC 9, 777, 99) is "needs you" until
-// a person looks, and progress (OSC 9;4) is "working" or "failed" until the program takes it back or ends. The host reads
-// them once, for every viewer. All of it is untrusted text.
+// A program says what it does with OSC 7501 (program status, revision 0.4). Programs that do not know
+// it are read from older signals: a notification (OSC 9, 777, 99) is "needs you" until a person looks,
+// and progress (OSC 9;4) is "working" or "failed" until the program takes it back or ends. The host
+// reads them once for every viewer. All of it is untrusted text.
 const (
 	maxStatusSequence = 4096 // ESC ] to its terminator
 	maxStatusRecords  = 256

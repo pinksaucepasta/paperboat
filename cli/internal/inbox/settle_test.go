@@ -57,8 +57,8 @@ func TestUninstallLeavesDownloads(t *testing.T) {
 	}
 }
 
-// Each kind of non-user file is removed with the Inbox; each kind of user file keeps it (coordinator list 2026-12-01).
-// The Inbox's own names are its own in the top folder only: deeper, inside something received, they are the user's.
+// Each kind of non-user file is removed with the Inbox; each kind of user file keeps it. The Inbox's
+// own names are its own in the top folder only.
 func TestInboxRuleClassifiesEachKindOfFile(t *testing.T) {
 	system := []string{".DS_Store", "._report.pdf", ".localized", "Icon\r", "desktop.ini", "Thumbs.db"}
 	own := []string{".paperboat-receipts.json", ".paperboat-receipts.lock", ".paperboat-transfer-transfer_0f8e2c1a-9b3d-4e5f-a617-28394a5b6c7d.part", "..paperboat-receipts.json5577006791947779410", ".paperboat-0123456789abcdef0123456789abcdef", ".paperboat-inbox-probe-123", ".paperboat-delivery-0123456789abcdef", ".paperboat-receipts.json.rejected-1733035200000000000"}

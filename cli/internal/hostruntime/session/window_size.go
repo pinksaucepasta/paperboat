@@ -11,15 +11,13 @@ import (
 // same attachment id comes back) returns to the control it had.
 const sizeWindowRetention = 10 * time.Minute
 
-// windowSizes decides one session's PTY size when several windows are attached (F3-17 terminal plan item 4).
+// windowSizes decides one session's PTY size when several windows are attached: the PTY has the size of
+// the controller window that was last active. Activity is typing and a click; attaching, reconnecting
+// and automatic terminal answers (terminal_reply.go) do not count. A window is its attachment id, kept
+// across reconnects. Viewers never resize or count.
 //
-// The rule is tmux's `window-size latest` (~/ref/tmux/options-table.c, resize.c): the PTY has the size of the controller
-// window that was last active. Activity is typing and a click; attaching, reconnecting and what a terminal answers by itself
-// (terminal_reply.go) do not count, so none of them takes control. A window is its attachment id, which a client keeps across its reconnects. Viewers never take
-// part: they neither resize nor count.
-//
-// With no activity yet, the earliest attached controller sets the size (the session's first attachment).
-// It is safe for concurrent use; input touches it from the hot path without any session lock.
+// With no activity yet, the earliest attached controller sets the size. Safe for concurrent use; input
+// touches it from the hot path without any session lock.
 type windowSizes struct {
 	mu      sync.Mutex
 	windows map[string]*sizeWindow

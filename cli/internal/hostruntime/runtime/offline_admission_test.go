@@ -22,9 +22,8 @@ import (
 	"github.com/pinksaucepasta/paperboat/cli/internal/peertransport/tailnet"
 )
 
-// Every offline decision is recorded before the host acts: a start with a scope is admitted, a
-// start without one is refused and recorded as a refusal (F21-11). A carrier decides the same way: it forwards the
-// admitted peer to its worker (TestNativeDispatchCarriesAnOfflineSessionsPeerToTheWorker).
+// Every offline decision is recorded before the host acts: a start with a scope is admitted, one
+// without is refused and recorded. A carrier forwards the admitted peer to its worker.
 func TestOfflineAdmissionRecordsEveryDecisionFirst(t *testing.T) {
 	queue, err := offlineaudit.Open(filepath.Join(t.TempDir(), "offline-audit.json"), nil)
 	if err != nil {
@@ -61,9 +60,8 @@ func TestOfflineAdmissionRecordsEveryDecisionFirst(t *testing.T) {
 	}
 }
 
-// F5-12: a managed SSH session is queued for the workspace audit log whether or not Paperboat was reachable:
-// the host's own audit queues the start, refusal and end (with bytes and the start's id), origin online or offline;
-// the offline admission records no offline_session_* for SSH, only a refusal as ssh_session_refused.
+// A managed SSH session is queued for the audit log whether or not Paperboat was reachable; the
+// offline admission records no offline_session_* for SSH, only a refusal as ssh_session_refused.
 func TestManagedSSHSessionsAreQueuedForAuditOnlineAndOffline(t *testing.T) {
 	queue, err := offlineaudit.Open(filepath.Join(t.TempDir(), "offline-audit.json"), nil)
 	if err != nil {
@@ -143,8 +141,7 @@ func TestManagedSSHSessionsAreQueuedForAuditOnlineAndOffline(t *testing.T) {
 
 func offlineHost() bool { return false }
 
-// Audit fails closed (F21-11): with the backlog full, a start the signed scopes allow is refused, because its record
-// could not be kept; nothing is dropped.
+// Audit fails closed: with the backlog full, an allowed start is refused and nothing is dropped.
 func TestOfflineAdmissionRefusesAScopedStartWhenTheBacklogIsFull(t *testing.T) {
 	path := filepath.Join(t.TempDir(), "offline-audit.json")
 	events := make([]offlineaudit.Event, offlineaudit.MaxEvents)

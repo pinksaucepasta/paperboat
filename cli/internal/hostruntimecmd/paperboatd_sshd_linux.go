@@ -24,13 +24,10 @@ import (
 	"time"
 )
 
-// A container has no init to run sshd, and stock images ship without it, so pb ssh found nothing to reach. Before
-// hostd starts, the supervisor installs openssh-server with the distribution's package manager when it is
-// missing, creates host keys and runs sshd for as long as the container runs. Root and user mode share this one
-// path, parameterized by sshdTarget: root uses :22 and the system keys; a non-root user its own sshd on
-// usermode.UserSSHPort (loopback) with host keys and config under its state, installing through sudo -n. hostd (unprivileged) keeps
-// doing the rest: probing the port, publishing the host keys and writing the per-user certificate trust. Set
-// PAPERBOAT_SSHD=off to leave SSH alone.
+// A container has no init to run sshd, and stock images ship without it. Before hostd starts, the
+// supervisor installs openssh-server if missing, creates host keys and runs sshd while the container
+// runs. Root uses :22 and the system keys; a non-root user its own sshd on usermode.UserSSHPort
+// (loopback), installing through sudo -n. Set PAPERBOAT_SSHD=off to leave SSH alone.
 const foregroundSSHDInstallLimit = 5 * time.Minute
 
 // Variables so tests choose the answers without a package manager or root.
@@ -107,9 +104,8 @@ func startContainerSSHD(ctx context.Context, container bool, stderr io.Writer) m
 	return map[string]string{usermode.SSHHostKeyEnv: target.keyDir}
 }
 
-// sshServerInstallCommands is the non-interactive install of openssh-server for this distribution. It waits for the
-// package manager's lock (dnf does by itself): at a first start the machine guard installs its certificate tools at the
-// same moment, and the container's own setup may be installing too.
+// sshServerInstallCommands is the non-interactive install of openssh-server. It waits for the package
+// manager's lock, since the machine guard or the container's setup may be installing at the same time.
 func sshServerInstallCommands(ids []string) ([][]string, []string, error) {
 	for _, id := range ids {
 		switch strings.ToLower(id) {

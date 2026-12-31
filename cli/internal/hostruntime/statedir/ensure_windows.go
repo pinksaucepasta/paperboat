@@ -15,11 +15,10 @@ import (
 
 const rootDACL = "D:P(A;OICI;FA;;;SY)(A;OICI;FA;;;BA)"
 
-// UserDirEnsure creates config\ runtime\ logs\ inside user\; it runs as the login user (pb daemon __userdir
-// ensure). Each gets the login user as owner and the protected owner-only DACL the session catalog and the store
-// check (an inherited copy of user\'s DACL was refused: "session owner identity or custody is invalid", fresh Windows
-// installs 2026-12-14). The owner is set because an administrator's token (an S4U one too) creates objects owned
-// by Administrators, and the catalog requires runtime\ to be the login user's own.
+// UserDirEnsure creates config\ runtime\ logs\ inside user\ as the login user (pb daemon __userdir
+// ensure), each with that user as owner and the protected owner-only DACL the session catalog and
+// store require. The owner is set because an administrator token creates objects owned by
+// Administrators.
 func UserDirEnsure() error {
 	info, err := os.Lstat(UserDir())
 	if err != nil {

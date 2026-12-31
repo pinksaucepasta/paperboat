@@ -31,9 +31,8 @@ import (
 	"github.com/pinksaucepasta/paperboat/shared/connectorprotocol"
 )
 
-// PLAN 3a step 4.3: once every edge serves this agent's tunnels, the agent serves each engine
-// tunnel's routes on its runtime carrier: a stream the edge opens for the route on that carrier
-// reaches the route's origin, and a tunnel the server takes off the engine stops being served.
+// Once every edge serves this agent's tunnels, a stream the edge opens for a route on the runtime
+// carrier reaches the route's origin, and a tunnel taken off the engine stops being served.
 func TestEngineTunnelRouteRidesOnTheAgentRuntimeCarrier(t *testing.T) {
 	ctx, cancel := context.WithTimeout(t.Context(), 20*time.Second)
 	defer cancel()
@@ -151,9 +150,8 @@ func waitFor(t *testing.T, ctx context.Context, condition func() bool) {
 	}
 }
 
-// PLAN 3a step 4.4: a public TCP route on the engine gets the edge's tcp_public stream with no
-// decision preface and reaches its tcp origin; on a private engine tunnel a plain stream (no
-// browser decision) is refused before the origin.
+// A public TCP route on the engine gets the edge's tcp_public stream with no decision preface; on a
+// private tunnel a plain stream is refused before the origin.
 func TestEngineTunnelServesPublicTCPAndRefusesPlainStreamsOnPrivateTunnels(t *testing.T) {
 	ctx, cancel := context.WithTimeout(t.Context(), 20*time.Second)
 	defer cancel()
@@ -283,8 +281,8 @@ func TestEngineTunnelProbesAnotherDeviceOnlyForAServiceOrPrivateTCP(t *testing.T
 	}
 }
 
-// PLAN 3a step 5: the agent probes each engine tunnel route's local app and reports a stopped one
-// as unreachable on the server's origin-health path, so `pb tunnel status` can name it.
+// The agent probes each engine tunnel route's local app and reports a stopped one as unreachable, so
+// `pb tunnel status` can name it.
 func TestEngineTunnelReportsAStoppedOriginAsUnreachable(t *testing.T) {
 	ctx, cancel := context.WithTimeout(t.Context(), 20*time.Second)
 	defer cancel()
@@ -406,8 +404,7 @@ func TestEngineTunnelReportsAnOriginRedirectLoop(t *testing.T) {
 	}
 }
 
-// dev-099c1c94 (2026-10-26): the daemon built EngineTunnels without an origin transport, so every
-// engine route was refused and no tunnel was served; Start refuses that configuration.
+// Start refuses an EngineTunnels without an origin transport: every route would be refused.
 func TestEngineTunnelsRefuseToStartWithoutAnOriginTransport(t *testing.T) {
 	engine := &EngineTunnels{Service: &Service{}}
 	if err := engine.Start(t.Context()); err == nil {
@@ -416,9 +413,8 @@ func TestEngineTunnelsRefuseToStartWithoutAnOriginTransport(t *testing.T) {
 	}
 }
 
-// a test VM 2026-10-26: `pb tunnel replay` answered inspector_expired on engine tunnels because their
-// captures had no replay identity. Each route now carries the route generation the
-// server's inspector credential binds.
+// Each engine route carries the route generation the server's inspector credential binds, so
+// `pb tunnel replay` works.
 func TestEngineTunnelRoutesCarryTheirInspectorIdentity(t *testing.T) {
 	payload := `{"schema":"paperboat.tunnel/v1","kind":"tunnel_config_snapshot","tunnel_id":"tunnel_cap","generation":2,"name":"cap","desired_state":"active","access_mode":"public","stable_endpoint":"https://brave-blue-beacon-0421.tunnel.example.test","stable_endpoint_id":"endpoint_123e4567-e89b-42d3-a456-426614174000","expires_at":null,"routes":[{"id":"route_cap","name":"default","protocol":"http","match_type":"catch_all","path_prefix":null,"origin_scheme":"http","origin_address":"127.0.0.1:3000","preserve_host":true,"host_override":null,"tls_verification":"not_applicable","tls_server_name":null,"mtls_credential_reference":null,"connect_timeout_ms":1000,"idle_timeout_ms":90000,"max_concurrent_streams":16,"desired_state":"active"}]}`
 	snapshot, err := hoststate.NewConfigSnapshot("tunnel_cap", 2, []byte(payload))
@@ -462,11 +458,8 @@ func TestEngineTunnelRoutesCarryTheirInspectorIdentity(t *testing.T) {
 	}
 }
 
-// Prod 2026-11-17 (canary-a, then reproduced on a throwaway host): after an in-place update the new
-// worker's first round saw served=false; the served flag and its hubs then changed together, the run
-// loop's select took the hub wake and dropped the fetch, so the worker registered no engine route and
-// every edge stream on its carrier was refused (durable tunnels 502 for minutes, until the 5-minute
-// poll). A served change is seen even when only the hub wake was taken.
+// The served flag and its hubs can change together and the select take only the hub wake: a served
+// change must still be seen, or the worker registers no engine route.
 func TestEngineFetchSeesAServedChangeThatCameWithAHubChange(t *testing.T) {
 	var fetch engineFetch
 	if !fetch.due(false) {

@@ -45,9 +45,8 @@ type runtimeObservationService struct {
 	mu       sync.Mutex
 	sender   *runtimeObservationSender
 	interval time.Duration
-	// heartbeat is the wait after a successful observation (zero uses interval): a change is sent at once, so an
-	// unchanged machine reports only this slowly; its presence comes from the held machine-events wait, not from
-	// these posts (PR-03: every 10 s was 0.1 req/s, the whole idle budget).
+	// heartbeat is the wait after a successful observation (zero uses interval): a change is sent at once,
+	// so an unchanged machine reports only this slowly; presence comes from the machine-events wait.
 	heartbeat time.Duration
 	// wake sends an observation at once: a machine event that moved a policy this POST's response carries.
 	wake <-chan struct{}
@@ -451,7 +450,7 @@ type observationSnapshot struct {
 
 // snapshot reads the local state an observation carries; the port scan it reuses is at most within old.
 func (s *runtimeObservationSender) snapshot(ctx context.Context, within time.Duration) (observationSnapshot, error) {
-	// The server compares these times with its own clock (X-27): a machine whose clock is off reports the server's.
+	// The server compares these times with its own clock, so a skewed machine reports the server's.
 	now := serverclock.Now().UTC()
 	availabilityState := availabilityObservation(ctx, s.availability)
 	if availabilityState != nil {
@@ -826,14 +825,11 @@ func (s *runtimeObservationSender) forgetDeletedTerminals(reported []string) {
 	s.deletedTerminals = slices.DeleteFunc(s.deletedTerminals, func(id string) bool { return slices.Contains(reported, id) })
 }
 
-// applyTerminalSessionOrders closes or deletes the sessions the server's answer names (a user closed or deleted them;
-// the server asks no edge to do it). A close is for a session the observation listed; a delete also for one it left out,
-// and the next report names what was deleted. Orders run in parallel, at most
-// maxParallelTerminalOrders at a time, and the wait ends with ctx (the observation's timeout): an order still running
-// then finishes on its own, and its session is not ordered again meanwhile. A session that is starting or restarting
-// is left for a later answer (Close refuses it). A failure is reported, and the server orders it again in its next
-// answer; a session that changes later is reported by the next state poll. It reports whether any session changed
-// within the wait.
+// applyTerminalSessionOrders closes or deletes the sessions the server's answer names. A close is for
+// a session the observation listed; a delete also for one it left out. Orders run in parallel, at
+// most maxParallelTerminalOrders, and the wait ends with ctx; an order still running finishes on its
+// own and is not repeated meanwhile. A starting or restarting session is left for a later answer. It
+// reports whether any session changed within the wait.
 func (s *runtimeObservationSender) applyTerminalSessionOrders(ctx context.Context, body []byte, listed map[string]session.State) bool {
 	if s.terminals == nil {
 		return false
@@ -1109,9 +1105,8 @@ func availabilityObservation(ctx context.Context, source interface {
 	return source.Observation(ctx)
 }
 
-// startedOnServerClock is the process start time on the server's clock. The server accepts a changed started_at
-// within one boot only as a restart, so once the offset is known the value never changes: a clock stepped later
-// moves the offset, not the moment the process started (X-27: every observation after a +10 min jump was refused 409).
+// startedOnServerClock is the process start time on the server's clock. The server takes a changed
+// started_at within one boot only as a restart, so once the offset is known the value never changes.
 func (s *runtimeObservationSender) startedOnServerClock() time.Time {
 	s.startedMu.Lock()
 	defer s.startedMu.Unlock()

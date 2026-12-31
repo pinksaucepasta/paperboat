@@ -12,12 +12,10 @@ import (
 	"github.com/pinksaucepasta/paperboat/shared/supportref"
 )
 
-// While `pb bugreport --record` records, this machine's pb, daemon and workers trace every operation (the fleet
-// default stays DefaultTracesSampleRate), tagged with the bug report's support reference. The window is a short lease
-// file in the config directory that every process on the machine reads (Prior art: tailscale's bugreport --record
-// marks a window in the same logs everyone writes, cmd/tailscale/cli/bugreport.go): pb renews it while recording
-// and removes it when recording ends, on error and on interrupt; if pb is killed or crashes it lapses by itself.
-// Vars so a test can shorten them.
+// While `pb bugreport --record` records, this machine's pb, daemon and workers trace every operation,
+// tagged with the bug report's support reference. The window is a short lease file in the config
+// directory that every process reads: pb renews it while recording and removes it at the end; if pb
+// is killed it lapses by itself. Vars so a test can shorten them.
 var (
 	recordingLeaseTTL   = 30 * time.Second
 	recordingRenewEvery = 10 * time.Second

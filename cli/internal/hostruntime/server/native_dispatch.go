@@ -44,8 +44,9 @@ type NativeDispatchConfig struct {
 	// AuthorizeResume admits a credential-free terminal resume the carrier already proved from its current
 	// authority; it only gates the feature. Unset, every resume is refused.
 	AuthorizeResume func(context.Context, streamauth.Header) (string, error)
-	// AuthorizeOffline admits a credential-free terminal or exec session the carrier already admitted from its signed
-	// session scopes while Paperboat is unreachable (F21-11); it only gates the feature. Unset, every one is refused.
+	// AuthorizeOffline admits a credential-free terminal or exec session the carrier already admitted from
+	// its signed session scopes while Paperboat is unreachable; it only gates the feature. Unset, every
+	// one is refused.
 	AuthorizeOffline func(context.Context, streamauth.Header) (string, error)
 	ServeStream      func(context.Context, streamauth.Header, net.Conn) error
 	Current          NativePrivateTCPCurrent
@@ -173,11 +174,9 @@ func (h *NativeDispatchHandler) Close(ctx context.Context) error {
 	}
 }
 
-// DrainTransfers is a retiring generation's graceful stop for file transfers (nginx's QUIT,
-// ngx_process_cycle.c ngx_worker_process_cycle; Teleport sshserver.go Shutdown): every accepted transfer stream
-// keeps sending its file here, each connection closing once it holds no unfinished transfer, while new streams
-// already reach the next generation. It returns when none is open or ctx ends; Close then cuts what remains.
-// Revocation still closes a stream at once (httpAdmission binds it to the authorization).
+// DrainTransfers is a retiring generation's graceful stop for file transfers: accepted streams keep
+// sending here while new ones reach the next generation. It returns when none is open or ctx ends;
+// Close then cuts the rest. Revocation still closes a stream at once.
 func (h *NativeDispatchHandler) DrainTransfers(ctx context.Context) error {
 	h.drainingOnce.Do(func() { close(h.draining) })
 	ticker := time.NewTicker(10 * time.Millisecond)

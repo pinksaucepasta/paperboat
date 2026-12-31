@@ -7,8 +7,8 @@ package service
 const (
 	// PaperboatdBinary is the pb command on every PATH: a link to the binary the service runs.
 	PaperboatdBinary = "/usr/local/bin/pb"
-	// PaperboatdLinuxBinary is the binary systemd runs on Linux: below the distribution's root-only /usr/lib (FHS:
-	// internal binaries). GitHub's Ubuntu image leaves /usr/local/bin and /opt mode 777, so a user could swap pb there.
+	// PaperboatdLinuxBinary is the binary systemd runs on Linux, below the root-only /usr/lib: some images
+	// leave /usr/local/bin and /opt writable by everyone.
 	PaperboatdLinuxBinary = "/usr/lib/paperboat/pb"
 	// PaperboatdDarwinBinary is the binary launchd runs on macOS: below folders only root can change (Homebrew makes
 	// /usr/local/bin user-owned on Intel Macs, so a user could swap a file root runs there).
@@ -23,24 +23,15 @@ const (
 	PaperboatdLaunchdPath = "/Library/LaunchDaemons/" + DaemonLabel + ".plist"
 )
 
-// PaperboatdSystemdUnitText is the whole systemd unit. Type=notify with Before=systemd-user-sessions.service: no
-// login starts before paperboatd's READY, sent once the machine guard's fail-closed rules are loaded (the old deny
-// unit's guarantee). So paperboatd never waits for network-online (tailscaled.service's network-pre ordering): its
-// children retry until the network is up. KillMode=process: paperboatd stops the host child itself and the sessions
-// child must outlive a restart of the service. StartLimitIntervalSec=0: a short crash loop must never leave the unit
-// failed for good (that would also defeat the updater's rollback). FileDescriptorStoreMax: the machine guard keeps its
-// listening sockets in systemd's store, so a restart or an update hands them to the next paperboatd (machineguard
-// lease_handoff_linux.go). The store is released when the unit stops (FileDescriptorStorePreserve's default), before
-// uninstall removes the unit file: systemd 255.4 aborts in daemon-reload on a unit with stored descriptors and no file
-// (systemd #35288). WatchdogSec: paperboatd pings systemd every half of it (hostruntimecmd paperboatd_watchdog.go),
-// so a hung paperboatd is restarted, not only a crashed one (Restart=always acts on exit). TimeoutStopSec and
-// TimeoutAbortSec bound a stop that hangs: SIGKILL after 60 s, and after 10 s more for a stuck abort.
-//
-// Hardening: EnvironmentFile is the administrator's (proxy policy, control CA; optional, root's to write).
-// UMask=0077 keeps what paperboatd writes private; the children that run the user's programs set the usual login
-// umask themselves (hostruntimecmd.UserUmask). LimitCORE=0:infinity: no core dump of root's memory, while a user can
-// still allow dumps in a terminal. Not set, because terminals start below paperboatd: NoNewPrivileges (sudo),
-// PrivateTmp (the machine's /tmp, as over ssh), ProtectSystem/ProtectHome (the user's files, package installs).
+// PaperboatdSystemdUnitText is the whole systemd unit.
+// Type=notify, Before=systemd-user-sessions: no login before the machine guard's rules are loaded, so
+// paperboatd never waits for network-online. KillMode=process: the sessions child outlives a restart.
+// StartLimitIntervalSec=0: a crash loop must not leave the unit failed for good.
+// FileDescriptorStoreMax keeps the guard's listening sockets across restarts; the store is released at
+// stop, before uninstall removes the unit file. WatchdogSec restarts a hung paperboatd.
+// EnvironmentFile is the administrator's (proxy, control CA). UMask=0077 for paperboatd's own files;
+// user programs set their own. LimitCORE=0:infinity: no core dump of root's memory.
+// Not set, because terminals start below paperboatd: NoNewPrivileges, PrivateTmp, ProtectSystem/Home.
 func PaperboatdSystemdUnitText() []byte {
 	return []byte(`[Unit]
 Description=Paperboat

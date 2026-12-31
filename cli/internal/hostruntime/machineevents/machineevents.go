@@ -67,10 +67,9 @@ const (
 )
 
 const (
-	// DefaultFallbackInterval is how often a subscriber still refreshes while the wait loop is healthy. A topic's
-	// generation is stored and every wait compares it, so no change is missed, not even one made while waits failed:
-	// this is only the net under a mistake in that (Tailscale and Headscale send no refresh at all while a map stream is
-	// up). A refresh that failed is repeated with Retry, not after this.
+	// DefaultFallbackInterval is how often a subscriber still refreshes while the wait loop is healthy.
+	// Every wait compares a stored generation, so no change is missed; this is only a safety net. A
+	// refresh that failed is repeated with Retry, not after this.
 	DefaultFallbackInterval = time.Hour
 	// requestTimeout exceeds the 55 s the server holds a request (machineevents.MaxWait), with room for the round trip.
 	requestTimeout = 70 * time.Second
@@ -315,10 +314,8 @@ func (h *Hub) run(ctx context.Context) {
 	}
 }
 
-// reconnectSpread is the window a first retry is spread over. A server rollout ends every held wait at once; with
-// the old 1-1.5 s retry ~300 daemons came back in the same half second, each followed by its consumers' refreshes
-// (68 req/s against 20 steady, 2026-11-16). Tailscale jitters its control client retries the same way
-// (util/backoff/backoff.go, used by control/controlclient/auto.go).
+// reconnectSpread is the window a first retry is spread over: a server rollout ends every held wait at
+// once, and without jitter all daemons would come back together.
 const reconnectSpread = 5 * time.Second
 
 // retryDelay is how long the wait loop sleeps after a failed wait: the first failure after a healthy stream is

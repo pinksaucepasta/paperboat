@@ -328,8 +328,7 @@ func TestKeeperOfARemovedMachineAsksOnce(t *testing.T) {
 	}
 }
 
-// X-26: a host just back from sleep is refused (401 expired credential, 403 presence, 412 generation) for a few
-// seconds; the lease survives it.
+// A host just back from sleep is refused (401, 403, 412) for a few seconds; the lease survives it.
 func TestKeeperRenewalSurvivesRefusalsUntilThePresenceReturns(t *testing.T) {
 	refusals := []int{http.StatusUnauthorized, http.StatusForbidden, http.StatusPreconditionFailed}
 	leases := &keeperLeases{renew: func(n int) (LeaseTerm, error) {

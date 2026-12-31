@@ -114,7 +114,7 @@ type managedSession struct {
 	inputs           *InputJournal
 	process          PTYProcess
 	exit             *pty.ExitResult
-	sizes            *windowSizes  // which attached window sets the PTY size (F3-17)
+	sizes            *windowSizes  // which attached window sets the PTY size
 	sizeApplying     atomic.Bool   // an asynchronous size application is queued or running
 	sizeGeneration   atomic.Uint64 // generation that requested asynchronous sizing
 	sizeDirty        atomic.Bool   // window state changed since the last application

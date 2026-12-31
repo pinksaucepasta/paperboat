@@ -160,8 +160,8 @@ func (s *Store) writePrivateDocument(name, _ string, encoded []byte) error {
 	return atomicfile.Write(path, encoded, atomicfile.CurrentOwnerOptions(0o600))
 }
 
-// ProofNonce is the one-use value every signed request proof carries: the server reserves it until
-// the proof expires, so a captured proof cannot be replayed (F21-13).
+// ProofNonce is the one-use value every signed request proof carries: the server reserves it until the
+// proof expires, so a captured proof cannot be replayed.
 func ProofNonce() string {
 	b := make([]byte, 16)
 	_, _ = rand.Read(b) // never fails since Go 1.24

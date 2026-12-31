@@ -48,8 +48,8 @@ func TestPaperboatdRefreshesManualsAtRootStartOnly(t *testing.T) {
 	}
 }
 
-// A container's first recipe pair starts paperboatd and binds at once: RecipeBind waits for the recipe service to
-// start instead of answering "not running yet" (G-34 proof in a debian container).
+// A container's first recipe pair starts paperboatd and binds at once: RecipeBind waits for the recipe
+// service to start.
 func TestRecipeBindWaitsForTheRecipeServiceToStart(t *testing.T) {
 	previous := recipeStartPoll
 	t.Cleanup(func() { recipeStartPoll = previous })

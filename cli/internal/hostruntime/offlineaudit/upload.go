@@ -51,18 +51,16 @@ type Uploader struct {
 	Wake <-chan struct{}
 }
 
-// UploadInterval is the host's cadence for the audit backlog (F5-12).
+// UploadInterval is the host's cadence for the audit backlog.
 const UploadInterval = 30 * time.Second
 
 // recordingInterval is the spacing while a recording's start or stop is queued: the recordings lists show it. The first
 // leaves at once; a host that records every command still uploads at most once a second.
 const recordingInterval = time.Second
 
-// An upload that never opened a connection to the server (DNS, route or connect failed) costs the server nothing, and
-// the backlog of sessions started while Paperboat was unreachable must go up within seconds of the network coming
-// back, not after the 5 min backoff of a failing server (measured: 5 min late). Those failures retry from
-// unreachableRetry doubling up to unreachableMax (a machine offline for hours settles at the cap), and Wake ends the wait
-// at once. Variables so a test can shorten them.
+// An upload that never opened a connection (DNS, route or connect failed) costs the server nothing,
+// and the backlog must go up soon after the network returns. Those failures retry from
+// unreachableRetry doubling to unreachableMax, and Wake ends the wait at once. Vars for tests.
 var (
 	unreachableRetry = 2 * time.Second
 	unreachableMax   = 30 * time.Second

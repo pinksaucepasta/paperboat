@@ -305,9 +305,9 @@ func (p *Process) Terminate(ctx context.Context, grace time.Duration) (ExitResul
 		return result, err
 	default:
 	}
-	// Closing a terminal hangs up its shell, as tmux and ttyd do (ttyd's default close signal is SIGHUP): an interactive
-	// shell ignores SIGTERM, so SIGTERM alone sat out the whole grace before SIGKILL on every close. What ignores SIGHUP
-	// (nohup) gets SIGTERM after hangupWindow, so a child that handles TERM for cleanup is not hit by both at once.
+	// Closing a terminal hangs up its shell: an interactive shell ignores SIGTERM, so SIGTERM alone would
+	// sit out the whole grace before SIGKILL. What ignores SIGHUP (nohup) gets SIGTERM after
+	// hangupWindow, so a child that handles TERM for cleanup is not hit by both at once.
 	signalErr := p.Signal(Hangup)
 	if signalErr == nil || errors.Is(signalErr, syscall.EPERM) {
 		select {

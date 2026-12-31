@@ -6,11 +6,9 @@ import (
 	"time"
 )
 
-// secretCache remembers keychain reads for ttl: the macOS daemon ran `security find-generic-password` for the account
-// credential on every API request, 16 process spawns a minute on an idle machine (PR-03). Another process's rewrite
-// is seen after ttl; this process's own Set and Delete take effect at once. Refresh tokens are never cached: a refresh
-// rewrites the same reference, and a token another process had already rotated, sent with a new attempt id, made the
-// server revoke the session as refresh_replay (test-m 2026-11-16, twice).
+// secretCache remembers keychain reads for ttl, so the macOS daemon does not spawn `security` on
+// every API request. Another process's rewrite is seen after ttl. Refresh tokens are never cached: a
+// token another process already rotated would revoke the session as refresh_replay.
 type secretCache struct {
 	mu      sync.Mutex
 	ttl     time.Duration

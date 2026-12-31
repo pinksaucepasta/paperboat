@@ -8,8 +8,8 @@ import (
 	"testing"
 )
 
-// Restores main 15fc66e584 TestRollbackRecordsCandidateHostdOutput (hostinstall/baseline_hostd_unix_test.go:136): a
-// rollback keeps the failed version's last output for the failure record (last.json, read by `pb update status`).
+// A rollback keeps the failed version's last output for the failure record (last.json, read by
+// `pb update status`).
 func TestRollbackRecordsCandidateHostdOutput(t *testing.T) {
 	h := setup(t, oldVersion)
 	original := candidateOutput

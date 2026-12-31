@@ -501,8 +501,8 @@ func TestSupervisorMachineFileChangesStopOldRuntimeWithoutFlushOffline(t *testin
 	}
 }
 
-// A rename (the server credential carries the machine's new name) restarts the runtime so its factory re-reads the
-// descriptor: X-02 "sync pauses after pb machine rename".
+// A rename (the server credential carries the machine's new name) restarts the runtime so its factory
+// re-reads the descriptor.
 func TestSupervisorRestartsRuntimeWhenMachineAliasChanges(t *testing.T) {
 	credentials := &supervisorCredentials{
 		calls: make(chan struct{}, 64),
@@ -648,8 +648,8 @@ func TestSupervisorWithoutAssignmentFallsBackWithBackoff(t *testing.T) {
 	}
 }
 
-// P-09: a repository the server says is gone fails the runtime start; the supervisor parks instead of rebuilding the
-// runtime (credential, descriptor and repository-access requests) every Retry.
+// A repository the server says is gone fails the runtime start; the supervisor parks instead of
+// rebuilding the runtime every Retry.
 func TestSupervisorParksOnUnreachableRepository(t *testing.T) {
 	credentials := &supervisorCredentials{credential: Credential{Value: "credential", EnvironmentID: "env", MachineID: "machine", AssignmentID: "assignment", WarningRevision: "warning", ExpiresAt: time.Now().Add(time.Hour)}, calls: make(chan struct{}, 8)}
 	wake := make(chan struct{}, 1)
