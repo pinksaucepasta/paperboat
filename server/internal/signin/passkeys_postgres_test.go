@@ -369,3 +369,96 @@ func TestTheConsoleAndTheAdminPanelHaveTheirOwnPasskeys(t *testing.T) {
 		t.Fatalf("after a reset, at the console: %v", err)
 	}
 }
+
+// Whoever has the authenticator that the rules ask for signs in with a passkey; only somebody without one sets it up.
+func TestAPasskeySignsInWhereASecondFactorIsRequired(t *testing.T) {
+	s, ctx := testService(t)
+	admin, _ := s.admin(t, ctx)
+	person, _ := s.account(t, ctx)
+	for who, id := range map[string]string{"an admin": admin, "with the factor required for everybody": person} {
+		key := s.withPasskey(t, ctx, id)
+		s.enroll(t, ctx, Person{UserID: id})
+		s.set(t, func(r *signinrules.Rules) { r.SecondFactorRequired = id == person })
+		if out, err := s.passkeySignIn(t, ctx, key); err != nil || out.State != StateSignedIn {
+			t.Errorf("%s: %+v %v", who, out, err)
+		}
+	}
+}
+
+// Passkeys stay after a new password, so the notice about it names them and where to remove one.
+func TestTheNoticeOfANewPasswordNamesThePasskeysThatStay(t *testing.T) {
+	s, ctx := testService(t)
+	with, _ := s.admin(t, ctx)
+	without, _ := s.account(t, ctx)
+	s.withPasskey(t, ctx, with)
+	if _, err := s.Store.Pool().Exec(ctx, `INSERT INTO paperboat.sign_in_passkeys(credential_id,operator_id,name,credential) SELECT 'panel-'||id,id,'Panel','{}' FROM paperboat.operator_accounts WHERE user_id=$1`, with); err != nil {
+		t.Fatal(err)
+	}
+	for _, id := range []string{with, without} {
+		if err := s.ChangePassword(ctx, id, "", testPassword, "", testPassword+" 2"); err != nil {
+			t.Fatal(err)
+		}
+		reset, err := s.ResetLink(ctx, "operator_test", "admin", id)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if _, err = s.UseLink(ctx, LinkUse{Token: token(t, reset.URL), Password: testPassword}); err != nil {
+			t.Fatal(err)
+		}
+		for _, title := range []string{"Your password was changed", "A new password was set through a link"} {
+			for _, says := range []string{"%passkeys still sign you in%under Account.%", "%passkeys for the admin panel still work%My sign-in.%"} {
+				want := 0
+				if id == with {
+					want = 1
+				}
+				if n := s.count(t, `SELECT count(*) FROM paperboat.announcements WHERE audience_value=$1 AND title=$2 AND body LIKE $3`, id, title, says); n != want {
+					t.Errorf("%q says %q %d times, want %d", title, says, n, want)
+				}
+			}
+		}
+	}
+}
+
+// A recovery code says that the authenticator is not at hand: no moment to ask for something new.
+func TestNoPasskeyIsOfferedAfterARecoveryCode(t *testing.T) {
+	s, ctx := testService(t)
+	id, email := s.account(t, ctx)
+	secret, recovery, _ := s.enroll(t, ctx, Person{UserID: id})
+	code, _ := credentials.TOTPCode(secret, time.Now())
+	for _, step := range []struct {
+		code   string
+		offers bool
+	}{{recovery[0], false}, {code, true}} {
+		waits, err := s.PasswordSignIn(ctx, email, testPassword)
+		if err != nil || waits.State != stepFactor {
+			t.Fatalf("password: %+v %v", waits, err)
+		}
+		out, err := s.VerifyFactor(ctx, waits.Session.Token, waits.Session.CSRFToken, step.code)
+		if err != nil || out.Passkeys == nil || (out.Passkeys.Offer != nil) != step.offers {
+			t.Fatalf("offers %v: %+v %v", step.offers, out.Passkeys, err)
+		}
+	}
+}
+
+// Where admins switched passwords off, the panel takes no passkey, so it neither offers nor makes one.
+func TestThePanelMakesNoPasskeyItWouldNotTake(t *testing.T) {
+	s, ctx := testService(t)
+	id, operatorID := s.admin(t, ctx)
+	secret, _, _ := s.enroll(t, ctx, Person{UserID: id})
+	code, _ := credentials.TOTPCode(secret, time.Now())
+	var session operatorauth.Session
+	if err := s.Store.InTx(ctx, func(ctx context.Context, tx *db.Tx) (err error) {
+		session, err = s.Operators.BeginTx(ctx, tx, operatorID, false)
+		return err
+	}); err != nil {
+		t.Fatal(err)
+	}
+	s.set(t, func(r *signinrules.Rules) { r.Password = false })
+	verified, err := s.Operators.Verify(ctx, session.Token, session.CSRF, code)
+	if err != nil || verified.Passkeys != nil {
+		t.Fatalf("after the code: %+v %v", verified.Passkeys, err)
+	}
+	if _, err = s.Operators.StartPasskey(ctx, session.Token, session.CSRF, testPassword, code); !errors.Is(err, operatorauth.ErrPasswordOff) {
+		t.Fatalf("adding one: %v", err)
+	}
+}

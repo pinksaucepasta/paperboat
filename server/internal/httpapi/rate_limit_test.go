@@ -44,6 +44,26 @@ func TestSignInLimitAppliesToSignInRoutesOnly(t *testing.T) {
 	}
 }
 
+// Every open sign-in page asks for a passkey's challenge, which proves nothing: that has a count of its own.
+func TestOpeningTheSignInPageUsesUpNoTries(t *testing.T) {
+	handler := signInLimit(ratelimit.New(60, 2, 1000), http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) { w.WriteHeader(http.StatusNoContent) }))
+	send := func(path string) int {
+		rec := httptest.NewRecorder()
+		handler.ServeHTTP(rec, httptest.NewRequest("POST", path, nil))
+		return rec.Code
+	}
+	for i, want := range []int{204, 204, 429} {
+		if got := send([]string{"/v1/auth/passkeys/sign-in/start", "/v1/operator/passkeys/sign-in/start"}[i%2]); got != want {
+			t.Fatalf("page %d: %d, want %d", i+1, got, want)
+		}
+	}
+	for i, path := range []string{"/v1/auth/password/sign-in", "/v1/operator/passkeys/sign-in", "/v1/auth/passkeys/sign-in"} {
+		if got, want := send(path), []int{204, 204, 429}[i]; got != want {
+			t.Fatalf("%s: %d, want %d", path, got, want)
+		}
+	}
+}
+
 // Secret-exchange routes (pairing, helper enrollment, guest join code and ticket) charge the
 // network only for rejected attempts, and guesses spread across terminal sessions share one budget.
 func TestFailedSecretExchangesAreLimitedPerNetwork(t *testing.T) {

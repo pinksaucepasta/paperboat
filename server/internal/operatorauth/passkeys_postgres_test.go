@@ -68,8 +68,16 @@ func TestAnOperatorSignsInWithAPasskey(t *testing.T) {
 		}
 		return text
 	}
-	if _, _, err = s.EnrollConfirm(ctx, first.Token, first.CSRF, code()); err != nil {
+	recovery, _, err := s.EnrollConfirm(ctx, first.Token, first.CSRF, code())
+	if err != nil {
 		t.Fatal(err)
+	}
+	lost, err := s.Login(ctx, email, password)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if out, err := s.Verify(ctx, lost.Token, lost.CSRF, recovery[0]); err != nil || out.Passkeys == nil || out.Passkeys.Offer != nil {
+		t.Fatalf("after a recovery code nothing is offered: %+v %v", out.Passkeys, err)
 	}
 	second, err := s.Login(ctx, email, password)
 	if err != nil {
