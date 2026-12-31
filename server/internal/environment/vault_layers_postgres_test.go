@@ -585,6 +585,8 @@ SELECT p.id,coalesce((SELECT max(rule)+1 FROM workspace_policy_rules WHERE polic
 	if err != nil {
 		t.Fatal(err)
 	}
+	// The grant below saves the policy, and with it the default that new machines need approval: this one is shared.
+	exec(`INSERT INTO team_resource_bindings(team_id,resource_kind,resource_id,owner_account) VALUES($1,'machine',$2,$3)`, team, noVaultHost, noVault)
 	authority := teams.NewService(store)
 	writerTeam, err := authority.Get(ctx, owner, team)
 	if err != nil {
