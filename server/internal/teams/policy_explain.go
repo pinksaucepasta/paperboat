@@ -107,7 +107,8 @@ func (s *Service) ExplainPolicy(ctx context.Context, account, ws string, r Polic
 			}
 			if g, err := guardrailTx(ctx, tx, sc); err != nil {
 				return err
-			} else if g != "" && d.Reason != "owner" {
+			} else if g != "" && d.Reason != "owner" && (g != "team_not_entitled" || d.Reason != "admin") {
+				// "admin" is looking after the team's machines, which needs no plan (machine_management_allowed).
 				d.Allowed, d.Guardrail = false, g
 			}
 			if d.Allowed && sc.w.TeamID != "" {

@@ -197,6 +197,13 @@ AND m.installation_generation=sqlc.arg(machine_generation)
 AND machine_capability_allowed(sqlc.arg(user_id),m.id,'managed_ssh')
 AND m.state NOT IN ('revoked','disconnected','deleted');
 
+-- name: ResolveMachineSSHPortAuthority :one
+-- ResolveMachineSSHPortAuthorityForUpdate without the lock: whoever may change the SSH port reads it, also without managed_ssh.
+SELECT m.id FROM user_machines m WHERE m.id=sqlc.arg(machine_id)
+AND m.installation_generation=sqlc.arg(machine_generation)
+AND machine_upkeep_allowed(sqlc.arg(user_id),m.id)
+AND m.state NOT IN ('revoked','disconnected','deleted');
+
 -- name: GetMachineSSHTarget :one
 SELECT * FROM machine_ssh_targets WHERE user_machine_id = sqlc.arg(user_machine_id);
 
