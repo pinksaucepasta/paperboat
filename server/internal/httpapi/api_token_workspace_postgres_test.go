@@ -19,7 +19,9 @@ import (
 	"github.com/pinksaucepasta/paperboat/server/internal/audit"
 	"github.com/pinksaucepasta/paperboat/server/internal/auth"
 	"github.com/pinksaucepasta/paperboat/server/internal/config"
+	"github.com/pinksaucepasta/paperboat/server/internal/controlplane"
 	"github.com/pinksaucepasta/paperboat/server/internal/db"
+	"github.com/pinksaucepasta/paperboat/server/internal/environment"
 	pbgithub "github.com/pinksaucepasta/paperboat/server/internal/github"
 	"github.com/pinksaucepasta/paperboat/server/internal/recipes"
 	"github.com/pinksaucepasta/paperboat/server/internal/teams"
@@ -284,6 +286,70 @@ func TestAnUnscopedAPITokenSeesNoIDOfAnotherWorkspace(t *testing.T) {
 			if status, _, body := f.do(t, http.MethodGet, "/v1/terminal-sessions/"+personal["terminal"]+"/code-access", bearer, ""); status != http.StatusNotFound {
 				t.Errorf("another workspace's terminal's code access = %d %s", status, body)
 			}
+		}
+	}
+}
+
+// What is its person's own, in no team, is not for a team's token or a pb session made from it: personal ENV, sign-ins, repositories,
+// invitations, phones and other workspaces. A personal token keeps them.
+func TestATeamTokenReachesNothingOfItsPersonsAccount(t *testing.T) {
+	f := newTokenWorkspaceFixture(t, func(store *db.DB, o *Options) {
+		o.EnvironmentVariables = environment.NewService(store, "http://127.0.0.1:8080")
+		o.ConfigAssignments = controlplane.NewConfigAssignmentService(store, audit.NewWriter(store), "")
+	})
+	own, other := f.teams[0], f.teams[1]
+	document, phone, signIn := "sha256:"+strings.Repeat("a", 64), "machine_"+uuid.NewString(), "session_"+uuid.NewString()
+	f.exec(t, `INSERT INTO environment_password_vaults(account_id,generation,document_id,envelope) VALUES($1,1,$2,'sealed')`, f.user, document)
+	f.exec(t, `INSERT INTO environment_vault_scopes(workspace_id,owner_kind,owner_id,machine_id,key_epoch,revision,document_id,envelope,writer_public) VALUES('personal','personal',$1,'',1,1,$2,decode('01','hex'),decode(repeat('13',32),'hex'))`, f.user, document)
+	f.exec(t, `INSERT INTO phones(id,user_id,installation_hash,name,os,created_at) VALUES($1,$2,$1,'phone','ios',now())`, phone, f.user)
+	f.exec(t, `INSERT INTO cli_client_sessions(id,user_id,client_id,client_label,device_type,os,scopes,state,created_at,approved_at) VALUES($1,$2,'paperboat','laptop','desktop','linux','{machines:connect}','active',now(),now())`, signIn, f.user)
+	f.exec(t, `INSERT INTO control_config_repositories(id,owner_user_id,provider,external_ref,display_name) VALUES($1,$2,'github',$1,'dotfiles')`, "repo_own_"+f.user, f.user)
+	f.exec(t, `INSERT INTO control_config_repositories(id,owner_user_id,provider,external_ref,display_name,authorization_ref,credential_capability) VALUES($1,$2,'github',$1,'team-files',$3,'team_repository')`, "repo_team_"+f.user, f.user, own)
+
+	scope := "/v1/environment/scopes/personal/" + f.user
+	for name, bearer := range f.credentials(t, workspace.Scope{ID: own, TeamID: own}) {
+		for _, route := range [][3]string{
+			{http.MethodGet, "/v1/environment/scopes"}, {http.MethodGet, "/v1/environment/grants"},
+			{http.MethodPut, "/v1/environment-vault", `{"envelope":"AQ"}`}, {http.MethodPost, "/v1/environment-vault/reset", `{}`}, {http.MethodPost, "/v1/environment/rotate-personal", `{}`},
+			{http.MethodGet, "/v1/machines/overview"},
+			{http.MethodGet, "/v1/auth/cli-client-sessions"}, {http.MethodDelete, "/v1/auth/cli-client-sessions/" + signIn}, {http.MethodPost, "/v1/auth/cli-client-sessions/revoke-others", `{}`},
+			{http.MethodGet, "/v1/config-repositories/candidates"}, {http.MethodPost, "/v1/config-repositories", `{}`}, {http.MethodDelete, "/v1/config-repositories/repo_own_" + f.user}, {http.MethodGet, "/v1/config-sync/team-requests"},
+			{http.MethodGet, "/v1/github/repositories"}, {http.MethodPost, "/v1/team-invitations/invite_1/accept", `{}`}, {http.MethodPost, "/v1/team-invitations/invite_1/decline", `{}`},
+		} {
+			if status, code, body := f.do(t, route[0], route[1], bearer, route[2]); status != http.StatusForbidden || code != "workspace_unavailable" {
+				t.Errorf("%s: %s %s = %d %s", name, route[0], route[1], status, body)
+			}
+		}
+		for path, hidden := range map[string]string{scope: document, scope + "/records": `"workspace_id":"personal"`, "/v1/environment/records": `"workspace_id":"personal"`, "/v1/workspaces": other, "/v1/teams": other, "/v1/config-repositories": "dotfiles"} {
+			if status, _, body := f.do(t, http.MethodGet, path, bearer, ""); status >= 500 || strings.Contains(body, hidden) {
+				t.Errorf("%s: GET %s = %d %s", name, path, status, body)
+			}
+		}
+		// The team's own stay, and the sealed key that also opens the team's ENV.
+		for path, shown := range map[string]string{"/v1/workspaces": own, "/v1/teams": own, "/v1/config-repositories": "team-files", "/v1/environment-vault": document, "/v1/team-invitations": `"items":[]`, "/v1/machines/summary": "data"} {
+			if status, _, body := f.do(t, http.MethodGet, path, bearer, ""); status != http.StatusOK || !strings.Contains(body, shown) {
+				t.Errorf("%s: GET %s = %d %s", name, path, status, body)
+			}
+		}
+	}
+	for name, bearer := range f.credentials(t, workspace.Scope{ID: "personal"}) {
+		for path, shown := range map[string]string{"/v1/environment/scopes": document, scope: document, "/v1/workspaces": other, "/v1/teams": other, "/v1/config-repositories": "dotfiles", "/v1/auth/cli-client-sessions": signIn, "/v1/machines/overview": "data"} {
+			if status, _, body := f.do(t, http.MethodGet, path, bearer, ""); status != http.StatusOK || !strings.Contains(body, shown) {
+				t.Errorf("personal %s: GET %s = %d %s", name, path, status, body)
+			}
+		}
+	}
+	// A phone is its person's own machine, on every route that names it.
+	for _, team := range []string{own, ""} {
+		pin := workspace.Scope{ID: "personal"}
+		if team != "" {
+			pin = workspace.Scope{ID: team, TeamID: team}
+		}
+		r := httptest.NewRequestWithContext(workspace.WithPin(t.Context(), pin), http.MethodPost, "/v1/apps/x/file-transfer-descriptor", nil)
+		r.SetPathValue("app_id", phone)
+		devices := auth.NewDeviceService(f.store, audit.NewWriter(f.store), config.Default().CLIAuth, []string{"test-key"})
+		if !holdToCredential(httptest.NewRecorder(), r, f.user, devices) || (r.PathValue("app_id") == phone) != (team == "") {
+			t.Errorf("a request pinned to %s sees the phone %v", pin.ID, r.PathValue("app_id") == phone)
 		}
 	}
 }
