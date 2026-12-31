@@ -137,22 +137,42 @@ func TestConfigSetAgentSkill(t *testing.T) {
 	if err := set("on"); err != nil {
 		t.Fatal(err)
 	}
-	if cfg, err := config.Load(path); err != nil || cfg.ClaudeConfigDir != claude {
-		t.Fatalf("saved Claude folder %q, %v", cfg.ClaudeConfigDir, err)
+	if cfg, err := config.Load(path); err != nil || !slices.Equal(cfg.ClaudeConfigDirs, []string{claude}) {
+		t.Fatalf("saved Claude folder %q, %v", cfg.ClaudeConfigDirs, err)
 	}
 	if _, err := os.Stat(filepath.Join(claude, "skills", agentskill.Name, "SKILL.md")); err != nil {
 		t.Fatal(err)
 	}
-	moved := t.TempDir()
-	t.Setenv("CLAUDE_CONFIG_DIR", moved)
-	if err := set("on"); err != nil {
-		t.Fatal(err)
+	// A second Claude account has its own folder: both have the skill while it is on, neither when it is off.
+	second := t.TempDir()
+	t.Setenv("CLAUDE_CONFIG_DIR", second)
+	both := func(value string, present bool) {
+		t.Helper()
+		if err := set(value); err != nil {
+			t.Fatal(err)
+		}
+		for _, folder := range []string{claude, second} {
+			if _, err := os.Stat(filepath.Join(folder, "skills", agentskill.Name, "SKILL.md")); (err == nil) != present {
+				t.Fatalf("%s: %s: %v", value, folder, err)
+			}
+		}
 	}
-	if _, err := os.Stat(filepath.Join(moved, "skills", agentskill.Name, "SKILL.md")); err != nil {
-		t.Fatal(err)
+	both("on", true)
+	t.Setenv("CLAUDE_CONFIG_DIR", "")
+	both("off", false)
+	both("on", true)
+	// The list is short: the folder that leaves it is cleared.
+	for range maxClaudeFolders - 1 {
+		t.Setenv("CLAUDE_CONFIG_DIR", t.TempDir())
+		if err := set("on"); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if cfg, err := config.Load(path); err != nil || len(cfg.ClaudeConfigDirs) != maxClaudeFolders || cfg.ClaudeConfigDirs[0] != second {
+		t.Fatalf("saved Claude folders %q, %v", cfg.ClaudeConfigDirs, err)
 	}
 	if _, err := os.Stat(filepath.Join(claude, "skills")); !os.IsNotExist(err) {
-		t.Fatalf("the skill stayed in the folder used before: %v", err)
+		t.Fatalf("the skill stayed in a folder pb has forgotten: %v", err)
 	}
 	t.Setenv("CLAUDE_CONFIG_DIR", "")
 	if err := set("maybe"); err == nil {

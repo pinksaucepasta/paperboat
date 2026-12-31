@@ -122,34 +122,36 @@ func digest(files map[string]string) string {
 
 // Sync writes the skill into home (on) or takes pb's own copies out (off). It returns the skill folders that hold
 // pb's current copy afterwards, and whether anything was written now. A folder that is not pb's stays as it is.
-// claude is the folder Claude Code uses instead of ~/.claude (CLAUDE_CONFIG_DIR), or empty; it may be outside home.
-func Sync(home, claude string, on bool) (folders []string, changed bool, err error) {
+// claude are the folders Claude Code uses instead of ~/.claude (CLAUDE_CONFIG_DIR); they may be outside home.
+func Sync(home string, claude []string, on bool) (folders []string, changed bool, err error) {
 	root, err := openHome(home)
 	if err != nil {
 		return nil, false, err
 	}
 	defer root.Close()
 	folders, changed, err = syncTargets(root, home, targets(root), on)
-	if claude == "" || filepath.Clean(claude) == filepath.Join(home, ".claude") {
-		return folders, changed, err
+	for _, folder := range claude {
+		if filepath.Clean(folder) == filepath.Join(home, ".claude") {
+			continue
+		}
+		more, wrote, ownErr := syncClaude(folder, on)
+		folders, changed, err = append(folders, more...), changed || wrote, errors.Join(err, ownErr)
 	}
-	own, openErr := openHome(claude)
-	if openErr != nil { // not there (yet), a link or another account's: as for an agent that is not in use
-		return folders, changed, err
-	}
-	defer own.Close()
-	more, wrote, ownErr := syncTargets(own, claude, []string{path.Join("skills", Name)}, on)
-	return append(folders, more...), changed || wrote, errors.Join(err, ownErr)
+	return folders, changed, err
 }
 
-// Leave takes pb's own copy out of a folder that Claude Code used before (an earlier CLAUDE_CONFIG_DIR).
-func Leave(claude string) error {
-	root, err := openHome(claude)
-	if err != nil { // gone, a link or another account's: as in Sync
-		return nil
+func syncClaude(folder string, on bool) (folders []string, changed bool, err error) {
+	root, err := openHome(folder)
+	if err != nil { // not there (yet), a link or another account's: as for an agent that is not in use
+		return nil, false, nil
 	}
 	defer root.Close()
-	_, _, err = syncTargets(root, claude, []string{path.Join("skills", Name)}, false)
+	return syncTargets(root, folder, []string{path.Join("skills", Name)}, on)
+}
+
+// Leave takes pb's own copy out of a Claude Code folder that is no longer kept in mind.
+func Leave(claude string) error {
+	_, _, err := syncClaude(claude, false)
 	return err
 }
 
