@@ -716,12 +716,14 @@ func TestPacketsFollowAProcessToItsLastRelay(t *testing.T) {
 	}
 	goes := func(what, want string) {
 		t.Helper()
-		if !s.forwardLocked(sender, k, packet{peer: k, process: p, data: []byte("x")}) {
-			t.Fatalf("%s: not forwarded", what)
-		}
-		for name, l := range links {
-			if _, ok := l.out.pop(); ok != (name == want) {
-				t.Fatalf("%s: relay %s got the packet: %v, want it on %s", what, name, ok, want)
+		for _, named := range []Process{p, NewestProcess} {
+			if !s.forwardLocked(sender, k, packet{peer: k, process: named, data: []byte("x")}) {
+				t.Fatalf("%s: not forwarded", what)
+			}
+			for name, l := range links {
+				if _, ok := l.out.pop(); ok != (name == want) {
+					t.Fatalf("%s: relay %s got the packet for %x: %v, want it on %s", what, name, named, ok, want)
+				}
 			}
 		}
 	}

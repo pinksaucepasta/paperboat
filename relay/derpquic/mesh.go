@@ -794,7 +794,7 @@ func (s *Server) forwardLocked(p *peerConn, dst key.NodePublic, msg packet) bool
 		case msg.process == h.process && msg.process != NewestProcess:
 			links, named = append(links[:0], h.link), true // the last one it connected to
 		case !named:
-			if len(links) == 0 || h.process.number() > newest.number() {
+			if len(links) == 0 || h.process.number() >= newest.number() { // of two relays with it, the last one it connected to
 				links, newest = append(links[:0], h.link), h.process
 			}
 		}
