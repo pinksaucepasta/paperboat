@@ -285,7 +285,8 @@ func webSites(c ServerConfig, dir string, web map[string]string, sites ...Site) 
 	}
 	if c.Tracker != "" {
 		// /healthz only says that the name and its certificate work: GlitchTip has no such page, and nothing waits until it runs.
-		fmt.Fprintf(&out, "%s {\n\t%s\n\trespond /healthz 200\n\trequest_body {\n\t\tmax_size 40MB\n\t}\n\treverse_proxy %s\n}\n", c.Tracker, tls, TrackerAddress)
+		// Until pbh made its first account, GlitchTip lets anybody sign up, whatever its settings say.
+		fmt.Fprintf(&out, "%s {\n\t%s\n\trespond /healthz 200\n\t@signup path /_allauth/browser/v1/auth/signup* /_allauth/browser/v1/auth/*/signup\n\trespond @signup 403\n\trequest_body {\n\t\tmax_size 40MB\n\t}\n\treverse_proxy %s\n}\n", c.Tracker, tls, TrackerAddress)
 	}
 	return out.String()
 }

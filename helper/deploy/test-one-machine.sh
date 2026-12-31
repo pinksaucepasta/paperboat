@@ -570,6 +570,7 @@ answering() {
 step "the error tracker answers"
 for _ in $(seq 150); do tracker issues/ >/dev/null 2>&1 && break; sleep 2; done # its first start makes its tables
 tracker issues/ >/dev/null || { pbh logs tracker | tail -n 30; fail "the error tracker does not answer"; }
+[ "$(sudo curl -sS -o /dev/null -w '%{http_code}' --max-time 10 --cacert /etc/ssl/certs/ca-certificates.crt -d '{}' "https://errors.$domain/_allauth/browser/v1/auth/signup")" = 403 ] || fail "strangers can sign up to the tracker"
 }
 sends() { # an error to each address, as the parts send: by the tracker's public name and certificate
 step "every part's address takes an error, with nothing typed"
