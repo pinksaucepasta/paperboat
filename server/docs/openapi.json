@@ -16883,7 +16883,8 @@
                 "account_id",
                 "granted",
                 "policy",
-                "blocked"
+                "blocked",
+                "always"
               ],
               "properties": {
                 "account_id": {
@@ -16934,6 +16935,21 @@
                     ]
                   },
                   "description": "Taken away by a deny, given or not."
+                },
+                "always": {
+                  "type": "array",
+                  "items": {
+                    "type": "string",
+                    "enum": [
+                      "terminal",
+                      "exec",
+                      "managed_ssh",
+                      "files",
+                      "tunnel_manage",
+                      "private_access"
+                    ]
+                  },
+                  "description": "The machine owner's, whatever the team's policy says."
                 }
               }
             }

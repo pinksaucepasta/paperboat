@@ -16162,6 +16162,8 @@ export interface components {
                 policy: ("terminal" | "exec" | "managed_ssh" | "files" | "tunnel_manage" | "private_access")[];
                 /** @description Taken away by a deny, given or not. */
                 blocked: ("terminal" | "exec" | "managed_ssh" | "files" | "tunnel_manage" | "private_access")[];
+                /** @description The machine owner's, whatever the team's policy says. */
+                always: ("terminal" | "exec" | "managed_ssh" | "files" | "tunnel_manage" | "private_access")[];
             }[];
         };
         TeamMachineAccessChange: {
