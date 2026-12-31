@@ -178,12 +178,7 @@ func registerTeamRoutes(mux *http.ServeMux, service teamAPI, read, write func(ht
 			case expectedHTTPErrorOnly(err, teams.ErrSeatRequired):
 				writeError(w, r, http.StatusConflict, "seat_required", teams.ErrSeatRequired.Error())
 			case expectedHTTPErrorOnly(err, teams.ErrLimit):
-				var limit *teams.LimitError
-				if errors.As(err, &limit) {
-					writeErrorDetails(w, r, http.StatusConflict, "team_limit", fmt.Sprintf("Team limit reached: %d of %d %s. Remove one the team no longer uses before retrying.", limit.Used, limit.Limit, limit.Noun()), map[string]any{"kind": limit.Kind, "used": limit.Used, "limit": limit.Limit})
-				} else {
-					writeError(w, r, http.StatusConflict, "team_limit", "Team capacity reached. Remove unused entries before retrying.")
-				}
+				writeTeamLimit(w, r, err)
 			case expectedHTTPErrorOnly(err, teams.ErrReceiptTooLarge):
 				writeError(w, r, http.StatusInternalServerError, "team_receipt_too_large", "This team change was not made: its result is too large to record. Make the change in smaller steps.", err)
 			case err != nil:
@@ -244,4 +239,13 @@ func teamViewFor(out any, account string) any {
 		return views
 	}
 	return out
+}
+
+func writeTeamLimit(w http.ResponseWriter, r *http.Request, err error) {
+	var limit *teams.LimitError
+	if errors.As(err, &limit) {
+		writeErrorDetails(w, r, http.StatusConflict, "team_limit", fmt.Sprintf("Team limit reached: %d of %d %s. Remove one the team no longer uses before retrying.", limit.Used, limit.Limit, limit.Noun()), map[string]any{"kind": limit.Kind, "used": limit.Used, "limit": limit.Limit})
+	} else {
+		writeError(w, r, http.StatusConflict, "team_limit", "Team capacity reached. Remove unused entries before retrying.")
+	}
 }

@@ -12,9 +12,11 @@ import (
 	"testing"
 	"time"
 
+	"github.com/pinksaucepasta/paperboat/server/internal/auth"
 	"github.com/pinksaucepasta/paperboat/server/internal/config"
 	"github.com/pinksaucepasta/paperboat/server/internal/db"
 	"github.com/pinksaucepasta/paperboat/server/internal/teams"
+	"github.com/pinksaucepasta/paperboat/server/internal/workspace"
 	"github.com/pinksaucepasta/paperboat/shared/hybridkem/hybridkemtest"
 	"github.com/pinksaucepasta/paperboat/shared/vaultprotocol"
 )
@@ -260,6 +262,17 @@ func TestPostgresVaultScopesTeamRotationAndReconciliation(t *testing.T) {
 	inbox, err := service.ListVaultGrants(ctx, member)
 	if err != nil || len(inbox) != 1 {
 		t.Fatal("missing individual grant", err)
+	}
+	for pin, want := range map[string]int{team: 1, "another-team": 0} { // a team's API token sees that team's key only
+		token := auth.WithAPIToken(workspace.WithPin(ctx, workspace.Scope{ID: pin, TeamID: pin}), "token")
+		if got, err := service.ListVaultGrants(token, member); err != nil || len(got) != want {
+			t.Fatalf("grants listed to a token of %s: count=%d err=%v", pin, len(got), err)
+		}
+		if want == 0 {
+			if err := service.AcknowledgeVaultGrant(token, member, inbox[0].DocumentID, DocumentID(memberRaw)); !errors.Is(err, ErrNotFound) {
+				t.Fatalf("another team's token acknowledged the grant: %v", err)
+			}
+		}
 	}
 	setPaidPeriod(`now()-interval '1 second'`)
 	if expired, err := service.ListVaultGrants(ctx, member); err != nil || len(expired) != 0 {

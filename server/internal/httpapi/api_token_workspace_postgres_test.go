@@ -311,7 +311,7 @@ func TestATeamTokenReachesNothingOfItsPersonsAccount(t *testing.T) {
 	scope := "/v1/environment/scopes/personal/" + f.user
 	for name, bearer := range f.credentials(t, workspace.Scope{ID: own, TeamID: own}) {
 		for _, route := range [][3]string{
-			{http.MethodGet, "/v1/environment/scopes"}, {http.MethodGet, "/v1/environment/grants"},
+			{http.MethodGet, "/v1/team-inbox/policy"},
 			{http.MethodPut, "/v1/environment-vault", `{"envelope":"AQ"}`}, {http.MethodPost, "/v1/environment-vault/reset", `{}`}, {http.MethodPost, "/v1/environment/rotate-personal", `{}`},
 			{http.MethodGet, "/v1/machines/overview"},
 			{http.MethodGet, "/v1/auth/cli-client-sessions"}, {http.MethodDelete, "/v1/auth/cli-client-sessions/" + signIn}, {http.MethodPost, "/v1/auth/cli-client-sessions/revoke-others", `{}`},
@@ -328,7 +328,7 @@ func TestATeamTokenReachesNothingOfItsPersonsAccount(t *testing.T) {
 			}
 		}
 		// The team's own stay, and the sealed key that also opens the team's ENV.
-		for path, shown := range map[string]string{"/v1/workspaces": own, "/v1/teams": own, "/v1/config-repositories": "team-files", "/v1/environment-vault": document, "/v1/team-invitations": `"items":[]`, "/v1/machines/summary": "data"} {
+		for path, shown := range map[string]string{"/v1/workspaces": own, "/v1/teams": own, "/v1/config-repositories": "team-files", "/v1/environment-vault": document, "/v1/team-invitations": `"items":[]`, "/v1/environment/scopes": `"scopes":[]`, "/v1/machines/summary": "data"} {
 			if status, _, body := f.do(t, http.MethodGet, path, bearer, ""); status != http.StatusOK || !strings.Contains(body, shown) {
 				t.Errorf("%s: GET %s = %d %s", name, path, status, body)
 			}
@@ -437,9 +437,34 @@ func TestATeamTokenSetsUpMachinesInItsTeam(t *testing.T) {
 			t.Errorf("a team's session finishes the setup of %s = %v", id, !kept)
 		}
 	}
-	// The session is signed in on its machine, so it finishes even while a team that asks for approval has not answered.
-	var bound string
-	if err := f.store.SQL().QueryRowContext(t.Context(), `SELECT user_machine_id FROM cli_client_sessions WHERE user_id=$1 AND user_machine_id IS NOT NULL`, f.user).Scan(&bound); err != nil || bound != server {
-		t.Errorf("the session is signed in on %q, want %q: %v", bound, server, err)
+	// Naming the laptop as the computer the token signs in on does not make it the session's own.
+	_, secret, err := f.tokens.Create(t.Context(), f.user, workspace.Scope{ID: own, TeamID: own}, apitokens.CreateInput{Name: "named"}, "")
+	if err != nil {
+		t.Fatal(err)
+	}
+	for id, bound := range map[string]int{laptop: 0, server: 1} {
+		if status, code, _ := f.do(t, http.MethodPost, "/v1/auth/api-token-sessions", secret, `{"client_label":"named","device_type":"server","os":"linux","enrolled_machine_id":"`+id+`"}`); status >= 300 {
+			t.Fatalf("session on %s = %d %s", id, status, code)
+		}
+		var count int
+		if err := f.store.SQL().QueryRowContext(t.Context(), `SELECT count(*) FROM cli_client_sessions WHERE client_label='named' AND user_id=$1 AND user_machine_id=$2`, f.user, id).Scan(&count); err != nil || count != bound {
+			t.Errorf("sessions of a team's token signed in on %s = %d, want %d: %v", id, count, bound, err)
+		}
+	}
+	// A team that asks for approval: the session finishes the machine it set up, and starts no second one.
+	asks, boss := f.teams[1], "boss_"+f.user
+	f.exec(t, `INSERT INTO users(id,workos_subject,primary_email,status) VALUES($1,$1,$1||'@example.test','active')`, boss)
+	f.exec(t, `INSERT INTO team_members(team_id,account_id,membership_generation,role,active) VALUES($1,$2,1,'member',true)`, asks, boss)
+	f.exec(t, `UPDATE teams SET owner_account=$2,approve_new_machines=true WHERE team_id=$1`, asks, boss)
+	waiting, key := f.credentials(t, workspace.Scope{ID: asks, TeamID: asks})["pb session"], newKey()
+	status, code, pending := setup(waiting, "pending", key)
+	if status != http.StatusOK || teamOf(pending) != "" {
+		t.Fatalf("a machine waiting for approval = %d %s, team %q", status, code, teamOf(pending))
+	}
+	if status, code, again := setup(waiting, "pending", key); status != http.StatusOK || again != pending {
+		t.Errorf("the waiting machine's setup again = %d %s", status, code)
+	}
+	if status, code, _ := setup(waiting, "second", newKey()); status != http.StatusConflict || code != "session_conflict" {
+		t.Errorf("a second waiting machine = %d %s", status, code)
 	}
 }

@@ -115,14 +115,13 @@ var tokenNever = []string{
 // A team's API token is refused them as those of another workspace (pathWorkspace).
 var accountRoutes = []string{
 	"GET /v1/machines/overview",
-	"PUT /v1/environment-vault", "POST /v1/environment-vault/reset", "GET /v1/environment/scopes", "GET /v1/environment/users/{account_id}/sharing",
+	"PUT /v1/environment-vault", "POST /v1/environment-vault/reset", "GET /v1/environment/users/{account_id}/sharing",
 	"POST /v1/environment/rotate-personal", "PUT /v1/environment/rotate-personal/{operation_id}/scopes", "DELETE /v1/environment/rotate-personal/{operation_id}",
-	"GET /v1/environment/grants", "POST /v1/environment/grants/{document_id}/ack",
 	"GET /v1/auth/cli-client-sessions", "DELETE /v1/auth/cli-client-sessions/{cli_client_session_id}", "POST /v1/auth/cli-client-sessions/revoke-others",
 	"GET /v1/config-repositories/candidates", "POST /v1/config-repositories", "DELETE /v1/config-repositories/{repository_id}", "GET /v1/config-sync/team-requests",
 	"GET /v1/github/status", "GET /v1/github/repositories", "POST /v1/github/native-links", "GET /v1/github/native-links/{link_id}", "DELETE /v1/github/native-links/{link_id}",
 	"GET /v1/team-invitations/{invitation_id}", "POST /v1/team-invitations/{invitation_id}/accept", "POST /v1/team-invitations/{invitation_id}/decline",
-	"PUT /v1/team-inbox/policy", "GET /v1/mcp-clients", "DELETE /v1/mcp-clients/{id}",
+	"GET /v1/team-inbox/policy", "PUT /v1/team-inbox/policy", "GET /v1/mcp-clients", "DELETE /v1/mcp-clients/{id}",
 	"GET /v1/announcements", "POST /v1/announcements/read", "POST /v1/announcements/{announcement_id}/dismiss",
 }
 

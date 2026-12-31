@@ -65,6 +65,16 @@ func (s *DeviceService) StartAPITokenSession(ctx context.Context, in APITokenSes
 			return err
 		}
 		// Same rule as a browser login on a paired machine: a stale or foreign machine id leaves an account login.
+		// So does, for a team's token, a machine outside the team.
+		if in.EnrolledMachineID != "" {
+			var here bool
+			if err := tx.QueryRow(ctx, `SELECT team_id IS NULL OR paperboat.workspace_sees_item(account_id,team_id,'machine',$2) FROM api_tokens WHERE id=$1`, in.TokenID, in.EnrolledMachineID).Scan(&here); err != nil {
+				return err
+			}
+			if !here {
+				in.EnrolledMachineID = ""
+			}
+		}
 		if in.EnrolledMachineID != "" {
 			if _, err := tx.Queries().BindCLIClientSessionToUserMachine(ctx, dbsqlc.BindCLIClientSessionToUserMachineParams{TargetMachineID: sql.NullString{String: in.EnrolledMachineID, Valid: true}, TargetCLISessionID: sessionID, TargetUserID: in.Account}); err != nil {
 				return err

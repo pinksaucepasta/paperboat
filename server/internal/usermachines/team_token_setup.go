@@ -3,6 +3,7 @@ package usermachines
 import (
 	"context"
 	"database/sql"
+	"errors"
 
 	"github.com/pinksaucepasta/paperboat/server/internal/auth"
 	"github.com/pinksaucepasta/paperboat/server/internal/db"
@@ -10,6 +11,9 @@ import (
 	"github.com/pinksaucepasta/paperboat/server/internal/teams"
 	"github.com/pinksaucepasta/paperboat/server/internal/workspace"
 )
+
+// ErrSessionOfAnotherMachine means the pb session of a team's token is signed in on another machine.
+var ErrSessionOfAnotherMachine = errors.New("this session is signed in on another machine")
 
 // teamTokenTeam is the team whose API token the request runs with, else "". A recipe places its machine itself.
 func teamTokenTeam(ctx context.Context) string {
@@ -43,9 +47,13 @@ func placeTeamTokenMachineTx(ctx context.Context, tx *db.Tx, account, machineID,
 	if team == "" {
 		return nil
 	}
-	if _, err := tx.Queries().BindCLIClientSessionToUserMachine(ctx, dbsqlc.BindCLIClientSessionToUserMachineParams{TargetMachineID: sql.NullString{String: machineID, Valid: true}, TargetCLISessionID: session, TargetUserID: account}); err != nil {
+	bound, err := tx.Queries().BindCLIClientSessionToUserMachine(ctx, dbsqlc.BindCLIClientSessionToUserMachineParams{TargetMachineID: sql.NullString{String: machineID, Valid: true}, TargetCLISessionID: session, TargetUserID: account})
+	if err != nil {
 		return err
 	}
-	_, err := teams.ShareEnrolledMachineTx(ctx, tx, account, team, machineID)
+	admission, err := teams.ShareEnrolledMachineTx(ctx, tx, account, team, machineID)
+	if err == nil && admission == teams.AdmissionPending && bound != 1 {
+		return ErrSessionOfAnotherMachine // it could not finish the setup of a machine the team has not approved
+	}
 	return err
 }

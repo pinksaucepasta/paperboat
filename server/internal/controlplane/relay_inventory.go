@@ -21,7 +21,7 @@ type HostedRelayPage struct {
 	ObservedAt time.Time `json:"observed_at"`
 }
 
-// ListHostedRelays lists, by region id, the regions of the relay nodes the account's own workspace may use
+// ListHostedRelays lists, by region id, the regions of the relay nodes the account's own workspace, or the team of its API token, may use
 // (paperboat.relay_workspace_eligible_v1, the same rule that signs relay grants), ready only on the grant rules' freshness
 // (relayGrants in peersessions).
 func (s *EdgeService) ListHostedRelays(ctx context.Context, accountID, after string, limit int) (HostedRelayPage, error) {
@@ -40,11 +40,11 @@ FROM (
            AND n.registry_expires_at>$3::timestamptz
            AND n.transports @> ARRAY['derp_quic']::text[]
            THEN 'ready' ELSE 'unavailable' END AS status
-  FROM control_tunnel_nodes n CROSS JOIN LATERAL (SELECT paperboat.node_region_v1(n.id,'account',$1) AS region) x
+  FROM control_tunnel_nodes n CROSS JOIN LATERAL (SELECT paperboat.node_region_v1(n.id,CASE WHEN $5::text='' THEN 'account' ELSE 'team' END,coalesce(nullif($5,''),$1)) AS region) x
   WHERE n.roles @> ARRAY['relay']::text[] AND x.region>$2 AND n.state<>'retired'
-    AND paperboat.relay_workspace_eligible_v1(n.id,$1,NULL)
+    AND paperboat.relay_workspace_eligible_v1(n.id,$1,nullif($5,''))
 ) v
-GROUP BY v.region ORDER BY v.region LIMIT $4`, accountID, after, at, limit+1)
+GROUP BY v.region ORDER BY v.region LIMIT $4`, accountID, after, at, limit+1, tokenTeam(ctx))
 	if err != nil {
 		return HostedRelayPage{}, err
 	}

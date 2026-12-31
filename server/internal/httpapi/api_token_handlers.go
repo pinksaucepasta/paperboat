@@ -412,8 +412,8 @@ func holdToCredential(w http.ResponseWriter, r *http.Request, account string, re
 	}
 	hide := func(name, kind string) bool {
 		id := r.PathValue(name)
-		decides, ownAction := ownMachineAction[path[strings.LastIndexByte(path, '/')+1:]]
-		ownAction = ownAction && (decides || pin.TeamID == "") && name == "machine_id" && r.Method == http.MethodPost
+		always, listed := ownMachineAction[path[strings.LastIndexByte(path, '/')+1:]]
+		ownAction := listed && (always || pin.TeamID == "") && name == "machine_id" && r.Method == http.MethodPost
 		if id == "" || kind == "workspace" || kind == "machine" && (slices.Contains(own, id) || ownAction) {
 			return true
 		}
