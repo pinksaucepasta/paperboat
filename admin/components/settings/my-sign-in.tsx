@@ -1,16 +1,19 @@
 "use client"
 
+import { useQuery } from "@tanstack/react-query"
 import { useState } from "react"
 import { ActionDialog } from "@/components/action-dialog"
 import { CodeField, isCode } from "@/components/code-field"
 import { TextField } from "@/components/fields"
 import { NewPassword, passwordMin, passwordRule } from "@/components/new-password"
 import { Panel } from "@/components/page"
+import { SignInPasskeys, type PasskeyServer } from "@/components/passkey-list"
 import { AuthenticatorCode } from "@/components/authenticator-code"
 import type { DialogControl } from "@/components/row-menu"
 import { SettingRow } from "@/components/section"
 import { Button } from "@/components/button"
-import { post, useOperator } from "@/lib/api"
+import { api, post, send, useApiQuery, useOperator, type Data } from "@/lib/api"
+import { publicConfig } from "@/lib/runtime-config"
 
 const codesOf = (result: { recovery_codes: string[] }) => [
   { label: "Recovery codes", value: result.recovery_codes.join("\n"), file: "paperboat-admin-recovery-codes.txt" },
@@ -178,5 +181,36 @@ export function MySignIn() {
       {open === "authenticator" && <AuthenticatorDialog {...control} />}
       {open === "codes" && <CodesDialog {...control} />}
     </Panel>
+  )
+}
+
+const passkeysPath = "/v1/operator/passkeys"
+const passkeyPath = (id: string) => `${passkeysPath}/${encodeURIComponent(id)}`
+const passkeyServer: PasskeyServer = {
+  start: (proof) => post(`${passkeysPath}/start`, proof),
+  add: (credential) => post(passkeysPath, { credential }),
+  rename: (id, name) => send("PATCH", passkeyPath(id), { name }),
+  remove: (id) => send("DELETE", passkeyPath(id)),
+}
+
+/** The operator's passkeys, each in place of the password and the authenticator. */
+export function MyPasskeys() {
+  const queryKey = ["my-passkeys"]
+  const list = useApiQuery<Data<"/v1/operator/passkeys">>(queryKey, passkeysPath)
+  const own = Boolean(publicConfig().selfHosted)
+  // A self-hosted server's admins may have switched them off, with the passwords.
+  const options = useQuery({
+    queryKey: ["sign-in-options"],
+    queryFn: () => api<Data<"/v1/auth/options">>("/v1/auth/options"),
+    enabled: own,
+  })
+  return (
+    <SignInPasskeys
+      query={list}
+      queryKey={queryKey}
+      server={passkeyServer}
+      proof={list.data && { password: list.data.needs_password, code: true }}
+      on={options.data?.passkeys}
+    />
   )
 }

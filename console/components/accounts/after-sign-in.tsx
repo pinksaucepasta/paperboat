@@ -1,9 +1,10 @@
 "use client"
 
 import { useState } from "react"
-import { accountCall, type SignInResult } from "@/lib/accounts"
+import { accountCall, passkeyServer, type SignInResult } from "@/lib/accounts"
 import { setWorkspace } from "@/lib/workspace"
 import { SecondFactorSetup } from "@/components/accounts/second-factor"
+import { PasskeyOffer, passkeyOffer } from "@/components/passkey-sign-in"
 import { SecondFactorForm } from "@/components/second-factor"
 import { SignInCard } from "@/components/sign-in-card"
 
@@ -13,15 +14,17 @@ export function enterConsole(returnTo: string, result?: SignInResult) {
   window.location.assign(returnTo)
 }
 
-/** Takes a sign-in's answer: straight into the console, or the step it still needs. */
+/** Takes a sign-in's answer: into the console, or first the step it still needs or the offer of a passkey. */
 export function useSignInResult(returnTo: string) {
   const [pending, setPending] = useState<SignInResult>()
-  const accept = (result: SignInResult) =>
-    result.state === "signed_in" ? enterConsole(returnTo, result) : setPending(result)
+  const accept = async (result: SignInResult) =>
+    result.state === "signed_in" && !(await passkeyOffer(result.passkeys))
+      ? enterConsole(returnTo, result)
+      : setPending(result)
   return { pending, accept }
 }
 
-/** The second factor, its set-up, or an address still to confirm. */
+/** The second factor, its set-up, the offer of a passkey, or an address still to confirm. */
 export function AfterSignIn({
   result,
   accept,
@@ -46,6 +49,17 @@ export function AfterSignIn({
     return (
       <SignInCard title="Set up a second factor">
         <SecondFactorSetup onDone={() => enterConsole(returnTo, result)} startAgain={startAgain} />
+      </SignInCard>
+    )
+  if (result.passkeys?.offer)
+    return (
+      <SignInCard title="Add a passkey">
+        <PasskeyOffer
+          options={result.passkeys.offer}
+          add={passkeyServer.add}
+          skip={() => accountCall("POST", "passkey-offer/answer")}
+          onDone={() => enterConsole(returnTo, result)}
+        />
       </SignInCard>
     )
   return (

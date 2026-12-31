@@ -3,6 +3,8 @@
 import { keepPreviousData, queryOptions } from "@tanstack/react-query"
 import { api, offsetPage, checked, send, unavailable, type Data } from "@/lib/api"
 import { providerPage } from "@/lib/provider-page"
+import type { PasskeyServer } from "@/components/passkey-list"
+import type { PasskeyList } from "@/lib/passkeys"
 import { readAnswer, refusal } from "@/lib/request"
 import { safeReturnPath } from "@/lib/return-path"
 
@@ -30,6 +32,7 @@ const refusals: Record<string, string> = {
   link_invalid: "This link does not work. Ask for a new one.",
   link_expired: "This link has expired. Ask for a new one.",
   wrong_code: "Wrong code.",
+  passkey_refused: "This passkey wasn’t accepted. Sign in another way.",
   sign_in_expired: "This sign-in took too long. Start again.",
   provider_refused: "The provider refused the sign-in.",
   email_belongs_to_account:
@@ -50,7 +53,7 @@ const refusals: Record<string, string> = {
  * A sign-in request. Unlike `api()`, a 401 here is an answer (a wrong password), not an ended session that sends the
  * page away.
  */
-export async function accountCall<T>(method: "POST" | "PUT" | "DELETE", path: string, body?: object): Promise<T> {
+export async function accountCall<T>(method: "POST" | "PUT" | "PATCH" | "DELETE", path: string, body?: object): Promise<T> {
   const response = await send(`/api/v1/auth/${path}`, {
     method,
     headers: { accept: "application/json", ...(body && { "content-type": "application/json" }) },
@@ -71,6 +74,19 @@ export const signInMethodsQuery = queryOptions({
   queryKey: ["sign-in-methods"],
   queryFn: ({ signal }) => api<SignInMethods>("auth/methods", { signal }),
 })
+
+export const signInPasskeysQuery = queryOptions({
+  queryKey: ["sign-in-passkeys"],
+  queryFn: ({ signal }) => api<PasskeyList>("auth/passkeys", { signal }),
+})
+
+const passkey = (id: string) => `passkeys/${encodeURIComponent(id)}`
+export const passkeyServer: PasskeyServer = {
+  start: (proof) => accountCall("POST", "passkeys/start", proof),
+  add: (credential) => accountCall("POST", "passkeys", { credential }),
+  rename: (id, name) => accountCall("PATCH", passkey(id), { name }),
+  remove: (id) => accountCall("DELETE", passkey(id)),
+}
 
 export const signInSessionsPageSize = 10
 

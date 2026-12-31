@@ -10,10 +10,12 @@ import { Failed } from "@/components/error-reference"
 import { TextField } from "@/components/fields"
 import { LoadError } from "@/components/load-error"
 import { NewPassword } from "@/components/new-password"
+import { PasskeyButton, PasskeyOffer, passkeyOffer } from "@/components/passkey-sign-in"
 import { ProviderButtons } from "@/components/provider-buttons"
 import { SignInCard, SignInSkeleton } from "@/components/sign-in-card"
 import { BackToSignIn, ForgotPassword, PasswordForm } from "@/components/sign-in-form"
 import { api, ApiError, post, type Data, type MfaState, type Operator } from "@/lib/api"
+import { usePasskeysWork, type AfterSignIn, type CreationOptions, type RequestOptions } from "@/lib/passkeys"
 import { orReload } from "@/lib/load-later"
 import { providerPage } from "@/lib/provider-page"
 import { publicConfig } from "@/lib/runtime-config"
@@ -34,8 +36,8 @@ function safeReturn(value: string | null): string {
     : "/"
 }
 
-type View = "sign_in" | "forgot" | "invited" | "verify" | "enroll"
-type Session = { mfa: MfaState }
+type View = "sign_in" | "forgot" | "invited" | "verify" | "enroll" | "offer"
+type Session = { mfa: MfaState; passkeys?: AfterSignIn }
 type Invitation = { token: string; email: string }
 
 const titles: Record<View, string> = {
@@ -44,6 +46,7 @@ const titles: Record<View, string> = {
   invited: "Welcome",
   verify: "Second factor",
   enroll: "Set up a second factor",
+  offer: "Add a passkey",
 }
 
 /** What the link of an invited operator, or of the very first one, carries after its #, which browsers send to no server. */
@@ -64,6 +67,7 @@ export function LoginForm() {
   const [view, setView] = useState<View>("sign_in")
   const [email, setEmail] = useState("")
   const [invited, setInvited] = useState<Invitation>()
+  const [offer, setOffer] = useState<CreationOptions>()
   const [unanswered, setUnanswered] = useState<Error>()
 
   // An invitation comes first; else a reload mid-sign-in keeps its session and resumes at the step it still needs.
@@ -89,9 +93,12 @@ export function LoginForm() {
     }
   }
 
-  function accept({ mfa }: Session) {
-    if (mfa === "verified") router.replace(returnTo)
-    else setView(mfa)
+  async function accept({ mfa, passkeys }: Session) {
+    if (mfa !== "verified") return setView(mfa)
+    const offered = await passkeyOffer(passkeys)
+    if (!offered) return router.replace(returnTo)
+    setOffer(offered)
+    setView("offer")
   }
 
   async function startAgain() {
@@ -113,8 +120,8 @@ export function LoginForm() {
         />
       ) : view === "verify" ? (
         <SecondFactorForm
-          verify={(code) => post("/v1/operator/mfa/verify", { code })}
-          onVerified={() => router.replace(returnTo)}
+          verify={(code) => post<Session>("/v1/operator/mfa/verify", { code })}
+          onVerified={accept}
           startAgain={startAgain}
         />
       ) : view === "enroll" ? (
@@ -128,6 +135,13 @@ export function LoginForm() {
           confirm={(code) => post<{ recovery_codes: string[] }>("/v1/operator/mfa/enroll/confirm", { code })}
           onDone={() => router.replace(returnTo)}
           startAgain={startAgain}
+        />
+      ) : view === "offer" && offer ? (
+        <PasskeyOffer
+          options={offer}
+          add={(credential) => post("/v1/operator/passkeys", { credential })}
+          skip={() => post("/v1/operator/passkey-offer/answer")}
+          onDone={() => router.replace(returnTo)}
         />
       ) : view === "sign_in" && unanswered ? (
         <ErrorBlock what="the sign-in page" error={unanswered} retry={arrive} className="py-0" />
@@ -164,6 +178,7 @@ function SignInForm({
     queryFn: () => api<Data<"/v1/auth/options">>("/v1/auth/options"),
     enabled: own,
   })
+  const passkeys = usePasskeysWork()
   if (options.isError)
     return <LoadError what="the sign-in page" error={options.error} retry={() => options.refetch()} />
   if (own && !options.data) return <SignInSkeleton />
@@ -189,7 +204,21 @@ function SignInForm({
           forgot={own ? () => setForgot(true) : undefined}
         />
       )}
-      <ProviderButtons providers={options.data?.providers ?? []} start={startProvider} or={password} />
+      <ProviderButtons
+        providers={options.data?.providers ?? []}
+        start={startProvider}
+        passkey={
+          passkeys &&
+          (options.data?.passkeys ?? true) && (
+            <PasskeyButton
+              start={() => post<RequestOptions>("/v1/operator/passkeys/sign-in/start")}
+              finish={(credential) => post<Session>("/v1/operator/passkeys/sign-in", { credential })}
+              onSignedIn={onSignedIn}
+            />
+          )
+        }
+        or={password}
+      />
     </div>
   )
 }

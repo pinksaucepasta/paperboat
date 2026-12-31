@@ -1,31 +1,38 @@
 "use client"
 
-import { PencilSimpleIcon, PlusIcon, TrashIcon } from "@phosphor-icons/react"
-import { useMutation } from "@tanstack/react-query"
-import { useState } from "react"
+import { useMutation, useQueryClient } from "@tanstack/react-query"
+import { useRef, useState } from "react"
+import { passkeyServer, signInMethodsQuery, signInOptionsQuery, signInPasskeysQuery } from "@/lib/accounts"
+import { useApiQuery } from "@/lib/api"
 import {
   checkPassword,
   makePasskey,
   maximumPasskeys,
+  passkeysQuery,
   removePasskey,
   renamePasskey,
   savePasskey,
+  sharePasskey,
   usePasskeyChange,
   usePasskeySupport,
   useVaultPasskeys,
   type NewPasskey,
-  type VaultPasskey,
 } from "@/lib/envvault/passkeys"
 import { Button } from "@/components/button"
 import { Dialog, DialogContent, DialogFooter, DialogTitle } from "@/components/dialog"
 import { ErrorMessage } from "@/components/error-reference"
 import { Input } from "@/components/input"
-import { ConfirmAction } from "@/components/list-toolbar"
 import { LoadError } from "@/components/load-error"
-import { ActionMenu, type DialogControl } from "@/components/row-menu"
-import { Section, SettingRow } from "@/components/section"
-import { Time } from "@/components/time"
+import {
+  AddPasskeyButton,
+  AddSignInPasskey,
+  PasskeyCount,
+  PasskeyRow,
+  usePasskeyListChange,
+} from "@/components/passkey-list"
+import { Section } from "@/components/section"
 import { Field, FieldError, FieldLabel } from "@/components/ui/field"
+import { useFeature } from "@/lib/features"
 
 /** The passkeys that unlock the vault, under its password. While it is locked they can only be removed. */
 export function EnvPasskeys({ locked = false }: { locked?: boolean }) {
@@ -34,107 +41,31 @@ export function EnvPasskeys({ locked = false }: { locked?: boolean }) {
   const { data, known, isError, error, refetch } = useVaultPasskeys()
   const passkeys = data?.passkeys
   if (locked ? !known && !isError : support === "no" && !passkeys?.length) return null
+  const { loading } = useSignInPasskeys() // before it is asked for
   const full = passkeys?.length === maximumPasskeys
+  const rename = usePasskeyChange(({ id, name }: { id: string; name: string }) => renamePasskey(id, name))
+  const remove = usePasskeyChange(removePasskey)
   return (
     <Section
       title="Passkeys"
       action={
         !locked &&
-        support !== "no" && (
-          <Button size="lg" variant="outline" disabled={!passkeys || full} onClick={() => setAdding(true)}>
-            <PlusIcon data-icon="inline-start" />
-            Add passkey
-          </Button>
-        )
+        support !== "no" && <AddPasskeyButton disabled={!passkeys || full || loading} onClick={() => setAdding(true)} />
       }
     >
       {isError && !passkeys && <LoadError what="your passkeys" error={error} retry={() => refetch()} />}
-      {passkeys?.length === 0 && <p className="py-3 text-sm text-muted-foreground">No passkeys</p>}
       {passkeys?.map((passkey) => (
-        <PasskeyRow key={passkey.id} passkey={passkey} locked={locked} />
+        <PasskeyRow
+          key={passkey.id}
+          passkey={passkey}
+          rename={locked ? undefined : (name) => rename.mutateAsync({ id: passkey.id, name })}
+          remove={() => remove.mutateAsync(passkey.id)}
+          removeSays="It no longer unlocks your vault. Your password still does."
+        />
       ))}
-      {full && !locked && (
-        <p className="py-3 text-sm text-muted-foreground">
-          You can have {maximumPasskeys} passkeys. Remove one to add another.
-        </p>
-      )}
+      {passkeys && !(locked && full) && <PasskeyCount count={passkeys.length} maximum={maximumPasskeys} />}
       {adding && <AddPasskeyDialog onClose={() => setAdding(false)} />}
     </Section>
-  )
-}
-
-function PasskeyRow({ passkey, locked }: { passkey: VaultPasskey; locked: boolean }) {
-  const remove = usePasskeyChange(removePasskey)
-  return (
-    <SettingRow
-      label={passkey.name}
-      description={
-        <>
-          <span className="max-md:hidden">
-            Added <Time iso={passkey.created_at} day /> ·{" "}
-          </span>
-          {passkey.last_used_at ? (
-            <>
-              Last used <Time iso={passkey.last_used_at} relative />
-            </>
-          ) : (
-            "Never used"
-          )}
-        </>
-      }
-    >
-      <ActionMenu
-        label={`Actions for ${passkey.name}`}
-        actions={[
-          ...(locked
-            ? []
-            : [
-                {
-                  key: "rename",
-                  label: "Rename",
-                  icon: PencilSimpleIcon,
-                  dialog: ({ onOpenChange }: DialogControl) => (
-                    <RenameDialog passkey={passkey} onClose={() => onOpenChange(false)} />
-                  ),
-                },
-              ]),
-          {
-            key: "remove",
-            label: "Remove",
-            icon: TrashIcon,
-            destructive: true,
-            dialog: (control) => (
-              <ConfirmAction
-                {...control}
-                title={`Remove ${passkey.name}?`}
-                description="It no longer unlocks your vault. Your password still does."
-                action="Remove"
-                pending="Removing…"
-                mutation={{ mutationFn: () => remove.mutateAsync(passkey.id) }}
-              />
-            ),
-          },
-        ]}
-      />
-    </SettingRow>
-  )
-}
-
-function RenameDialog({ passkey, onClose }: { passkey: VaultPasskey; onClose: () => void }) {
-  const rename = usePasskeyChange((name: string) => renamePasskey(passkey.id, name), onClose)
-  return (
-    <Dialog open onOpenChange={(open) => !open && !rename.isPending && onClose()}>
-      <DialogContent className="gap-4 sm:max-w-md">
-        <DialogTitle>Rename {passkey.name}</DialogTitle>
-        <NameForm
-          name={passkey.name}
-          pending={rename.isPending}
-          error={rename.error}
-          onSubmit={(name) => (name === passkey.name ? onClose() : rename.mutate(name))}
-          onCancel={onClose}
-        />
-      </DialogContent>
-    </Dialog>
   )
 }
 
@@ -211,17 +142,70 @@ export function NamePasskey({
   )
 }
 
+/**
+ * On a server with its own accounts: the sign-in passkeys that do not open the vault yet, and how to add one. Undefined
+ * where the vault has passkeys of its own; `loading` until that is known.
+ */
+export function useSignInPasskeys() {
+  const own = useFeature("own_accounts")
+  const options = useApiQuery({ ...signInOptionsQuery, enabled: own })
+  const on = own && options.data?.passkeys !== false
+  const list = useApiQuery({ ...signInPasskeysQuery, enabled: on })
+  const methods = useApiQuery({ ...signInMethodsQuery, enabled: on })
+  const vault = useVaultPasskeys()
+  if (!on) return { loading: false }
+  if (!options.data || !list.data || !methods.data || !vault.data) return { loading: true }
+  const has = new Set(vault.data.passkeys.map(({ id }) => id))
+  return {
+    loading: false,
+    usable: list.data.passkeys.filter(({ id }) => !has.has(id)),
+    proof: { password: methods.data.password, code: methods.data.second_factor.on },
+  }
+}
+
+/** The passkey for the sign-in, which the vault then uses too. */
+export function SignInPasskeyFirst({
+  proof,
+  onAdded,
+  onClose,
+}: {
+  proof: { password: boolean; code: boolean }
+  onAdded?: () => void
+  onClose: () => void
+}) {
+  const change = usePasskeyListChange(signInPasskeysQuery.queryKey)
+  const done = useRef(false)
+  return (
+    <AddSignInPasskey
+      server={passkeyServer}
+      proof={proof}
+      added={(list) => {
+        done.current = true
+        return change(list)
+      }}
+      close={() => (done.current ? onAdded?.() : onClose())}
+    />
+  )
+}
+
 /** The password (also while the vault is open: whoever sits at an open screen adds nothing), the browser's prompt, a name. */
 export function AddPasskeyDialog({ onClose }: { onClose: () => void }) {
   const [password, setPassword] = useState("")
+  const client = useQueryClient()
+  const { loading, usable, proof } = useSignInPasskeys()
   const make = useMutation({
     mutationFn: async () => {
       await checkPassword(password)
-      return makePasskey(password)
+      if (!usable) return makePasskey(password)
+      const passkeys = await sharePasskey(password, usable)
+      if (!passkeys) return undefined
+      onClose()
+      client.setQueryData(passkeysQuery.queryKey, passkeys)
     },
     // A closed prompt leaves the form as it was.
     onSuccess: (passkey) => passkey && setPassword(""),
   })
+  if (usable?.length === 0 && proof && !make.isPending) return <SignInPasskeyFirst proof={proof} onClose={onClose} />
   return (
     <Dialog open onOpenChange={(open) => !open && !make.isPending && onClose()}>
       <DialogContent className="gap-4 sm:max-w-md">

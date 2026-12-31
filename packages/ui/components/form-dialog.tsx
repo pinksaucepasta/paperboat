@@ -5,7 +5,7 @@ import { Button } from "@/components/button"
 import { Dialog, DialogContent, DialogFooter, DialogHeader, DialogTitle } from "@/components/dialog"
 import { Failed } from "@/components/error-reference"
 
-/** A dialog with a few fields that are sent together. */
+/** A dialog with a few fields that are sent together. It closes when `run` is through, unless that says false. */
 export function FormDialog({
   title,
   action,
@@ -37,7 +37,7 @@ export function FormDialog({
           className="flex flex-col gap-4"
           onSubmit={(event) => {
             event.preventDefault()
-            submit.mutate(undefined, { onSuccess: close })
+            submit.mutate(undefined, { onSuccess: (done) => done !== false && close() })
           }}
         >
           {children(submit.error)}

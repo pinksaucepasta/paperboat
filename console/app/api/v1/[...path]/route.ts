@@ -32,7 +32,7 @@ const guestWrites =
  * CSRF token when there is none. The control plane checks the console origin, and counts tries per visitor address.
  */
 const signInWrites =
-  /^auth\/(password\/(sign-in|sign-up|forgot)|links\/(inspect|use)|second-factor\/(verify|setup|setup\/confirm)|(providers|teams)\/[A-Za-z0-9_-]{1,128}\/(start|callback))$/
+  /^auth\/(password\/(sign-in|sign-up|forgot)|passkeys\/sign-in(\/start)?|links\/(inspect|use)|second-factor\/(verify|setup|setup\/confirm)|(providers|teams)\/[A-Za-z0-9_-]{1,128}\/(start|callback))$/
 const forwardedRequestHeaders = ["accept", "content-type", "idempotency-key", "if-match", "last-event-id"]
 const forwardedResponseHeaders = [
   "support-reference",

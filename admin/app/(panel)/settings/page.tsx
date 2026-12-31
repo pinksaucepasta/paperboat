@@ -4,7 +4,7 @@ import { Page, Tabbed } from "@/components/page"
 import { Emergency } from "@/components/settings/emergency"
 import { GitHubApp } from "@/components/settings/github-app"
 import { Maintenance } from "@/components/settings/maintenance"
-import { MySignIn } from "@/components/settings/my-sign-in"
+import { MyPasskeys, MySignIn } from "@/components/settings/my-sign-in"
 import { Operators } from "@/components/settings/operators"
 import { Plans } from "@/components/settings/plans"
 import { PrivateDomains } from "@/components/settings/private-domains"
@@ -70,7 +70,10 @@ export default function SettingsPage() {
         ) : tab === "plans" ? (
           <Plans />
         ) : tab === "me" ? (
-          <MySignIn />
+          <>
+            <MySignIn />
+            <MyPasskeys />
+          </>
         ) : (
           <>
             <Maintenance />
