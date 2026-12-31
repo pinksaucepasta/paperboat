@@ -358,7 +358,8 @@ func (s *Service) joinOnce(ctx context.Context, r joinRequest) error {
 				}
 			}
 		}
-		if _, err := tx.Exec(ctx, `UPDATE team_members m SET sso_verified_at=greatest(m.sso_verified_at,j.signed_in_at) FROM team_jit_requests j
+		if _, err := tx.Exec(ctx, `UPDATE team_members m SET sso_verified_at=greatest(m.sso_verified_at,j.signed_in_at),
+ sso_session=CASE WHEN m.sso_verified_at>j.signed_in_at THEN m.sso_session ELSE j.sso_session END FROM team_jit_requests j
  WHERE j.team_id=m.team_id AND j.account_id=m.account_id AND m.team_id=$1 AND m.account_id=$2`, r.team, r.account); err != nil {
 			return err
 		}

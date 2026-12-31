@@ -58,7 +58,7 @@ func TestPostgresHostedSignInFindsACompanyAccount(t *testing.T) {
 		if _, err = tx.Exec(ctx, `UPDATE users SET made_by_company='team' WHERE id=$1`, id); err != nil {
 			return err
 		}
-		before, err = s.CreateCompanySessionTx(ctx, tx, id, "team")
+		before, err = s.CreateCompanySessionTx(ctx, tx, id, "team", "")
 		return err
 	}); err != nil {
 		t.Fatal(err)
@@ -238,7 +238,7 @@ func TestPostgresAClaimedAccountEndsEarlierAccess(t *testing.T) {
 		if _, err = tx.Exec(ctx, `UPDATE users SET made_by_company='team' WHERE id=$1`, id); err != nil {
 			return err
 		}
-		_, err = s.CreateCompanySessionTx(ctx, tx, id, "team")
+		_, err = s.CreateCompanySessionTx(ctx, tx, id, "team", "")
 		return err
 	}); err != nil {
 		t.Fatal(err)
