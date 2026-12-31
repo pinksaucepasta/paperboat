@@ -7,6 +7,8 @@ import android.content.Intent
 import android.net.Uri
 import android.graphics.Color
 import android.graphics.Typeface
+import android.os.Handler
+import android.os.Looper
 import android.text.Editable
 import android.text.InputType
 import android.text.TextWatcher
@@ -22,10 +24,14 @@ import android.widget.EditText
 import android.widget.FrameLayout
 import android.widget.TextView
 import cloud.paperboat.app.R
+import java.util.concurrent.Executors
 import java.util.concurrent.atomic.AtomicBoolean
 import kotlin.math.ceil
 import kotlin.math.max
 import kotlin.math.min
+
+private val searcher = Executors.newSingleThreadExecutor { Thread(it, "terminal-search").apply { isDaemon = true } }
+private val mainThread = Handler(Looper.getMainLooper())
 
 // Adapted from T3 Code (MIT): apps/mobile/modules/t3-terminal/android/src/main/java/expo/modules/t3terminal/T3TerminalView.kt
 // Changes: a plain FrameLayout over a TerminalModel (no Expo props/events), hardware keyboard through
@@ -200,10 +206,13 @@ internal class TerminalView(
     model.label = label
   }
 
-  fun search(text: String, step: Int): Map<String, Int> {
-    val found = model.search(text, step)
-    render()
-    return mapOf("total" to found[0], "index" to found[1])
+  /** Searches beside the UI thread, one after another; [done] is called on it. */
+  fun search(text: String, step: Int, done: (Map<String, Int>) -> Unit) {
+    model.wantSearch(text)
+    searcher.execute {
+      val found = model.search(text, step)
+      mainThread.post { done(mapOf("total" to found[0], "index" to found[1])) }
+    }
   }
 
   /** The web links on the screen and in its scrollback, newest first. */

@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 # Replays recorded ConPTY output through the app's emulator library and its resize code (native/test/conpty_resize_test.cpp),
-# and runs its selection code on that library (native/test/selection_test.cpp).
+# and runs its selection and search code on that library (native/test/selection_test.cpp, search_test.cpp).
 # Needs the host library tool/build-libghostty-android.sh makes, and g++.
 set -euo pipefail
 cd "$(dirname "${BASH_SOURCE[0]}")/.."
@@ -13,7 +13,9 @@ build() {
 }
 build conpty_resize_test
 build selection_test
+build search_test
 status=0
 "$out/conpty_resize_test" ../cli/internal/hostruntime/session/testdata/conpty || status=1
 "$out/selection_test" || status=1
+"$out/search_test" || status=1
 exit "$status"

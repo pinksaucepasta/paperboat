@@ -113,7 +113,7 @@ internal class TerminalPlatformView(
       "search" -> {
         val text = call.argument<String>("text")
         val step = call.argument<Int>("step")
-        if (text == null || step == null || text.length > MAX_SEARCH) badArguments(call, result) else result.success(terminalView.search(text, step))
+        if (text == null || step == null || text.length > MAX_SEARCH) badArguments(call, result) else terminalView.search(text, step, result::success)
       }
       "links" -> result.success(mapOf("links" to terminalView.links()))
       "openLink" -> {
