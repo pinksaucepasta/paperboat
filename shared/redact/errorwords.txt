@@ -4677,6 +4677,7 @@ needs_login
 needs_name
 needs_password
 needs_short_stop
+needs_you
 negative
 negotiate
 neighbour
@@ -5980,6 +5981,7 @@ profile_incomplete
 profiles
 program
 program_files_sshd
+program_status
 programs
 progress
 project
@@ -9018,6 +9020,7 @@ violating
 violation
 virtual
 virtual_address
+visible_failed
 visitor
 visitor_http
 visitor_tcp
