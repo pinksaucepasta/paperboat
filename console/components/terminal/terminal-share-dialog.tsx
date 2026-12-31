@@ -400,7 +400,7 @@ function JoiningInfo({
       change.mutate({ role: "viewer" })
     } else if (!code) {
       prepared.current = true
-      change.mutate({ reset: true, role: watchOnly && "viewer" })
+      change.mutate({ reset: true, role: watchOnly ? "viewer" : undefined })
     }
   }, [live, code, access.guests.length, now, change, watchOnly])
 
@@ -437,7 +437,7 @@ function JoiningInfo({
             <Button
               variant="outline"
               disabled={change.isPending}
-              onClick={() => change.mutate({ reset: true, role: watchOnly && "viewer" })}
+              onClick={() => change.mutate({ reset: true, role: watchOnly ? "viewer" : undefined })}
             >
               {change.isPending ? "Creating…" : "New code"}
             </Button>
