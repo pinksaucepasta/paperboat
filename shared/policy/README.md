@@ -151,7 +151,8 @@ lie in the Network's range and be written the usual short way (`10.1.0.50`, not 
 | `exit_node` | machines | allow only: use the machine as an exit node (web browsing and apps that use the system proxy) once its managers offer it; the owner of a personal machine always may; not part of `*` |
 | `terminal_watch` | machines | deny only: watch terminals other people share there. Whoever a terminal is shared with may watch it; a deny closes it to them, and to typing |
 | `terminal_control` | machines | type in terminals other people share there. An allow (team only) gives it in every terminal shared with the whole team; a deny takes it whatever the opener chose, and they still watch. `"src": ["*"]` in a deny also covers people outside the team who come by address or by link and code. No rule: the opener decides. The opener always keeps their own terminal, and one that is not shared stays closed |
-| `*` | machines | every machine action above except `record`, `recording_view`, `publish_service`, `exit_node`, `terminal_watch` and `terminal_control`, in allow and in deny rules alike (`deny ["*"]` does not stop recording; deny `record` or `recording_view` by name) |
+| `machine_manage` | machines (team) | look after a machine the team owns without being an admin: its name, icon, keep awake, updates, SSH port, front desk, its own ports as services (on, off, rename), its offer as an exit node, and its config sync status and conflicts. It gives no access to the machine, and none of what decides access: removing, replacing or installing it, policy, groups and tags, ENV, recordings, its Inbox, SSH accounts and host keys, hosts and networks behind it, another port for a service. Nothing on a member's own machine; owner and admins keep it whatever a deny says; not part of `*` |
+| `*` | machines | every machine action above except `record`, `recording_view`, `publish_service`, `exit_node`, `terminal_watch`, `terminal_control` and `machine_manage`, in allow and in deny rules alike (`deny ["*"]` does not stop recording; deny `record` or `recording_view` by name) |
 | `env_read`, `env_write` | `env:team` | receive or change the team ENV |
 
 ## Error codes
@@ -187,11 +188,11 @@ are sorted by path, so the same file always gives the same list.
 | `allow_only` | `exit_node` in a deny rule |
 | `unknown_env_scope` | the ENV target is `env:team` |
 | `not_allowed_in_tag` | a tag lists something other than `machine:<alias>` |
-| `team_only` | `allow_private_access`, `hold_files`, `approve_new_machines`, `recording_start`, `groups`, `group:<name>`, `env:team`, an `added-by:` target, `record`, `recording_view` or an allow of `terminal_control` in a personal workspace |
+| `team_only` | `allow_private_access`, `hold_files`, `approve_new_machines`, `recording_start`, `groups`, `group:<name>`, `env:team`, an `added-by:` target, `record`, `recording_view`, `machine_manage` or an allow of `terminal_control` in a personal workspace |
 | `mixed_targets` | one rule mixes machines, tunnels, services and `env:team` |
 | `unknown_access` | a `default_access` value is not `public`, `private` or `team`, `recording_sharing` or `terminal_sharing` is not `anyone`, `emails` or `off`, or `recording_start` is not `anyone` or `admins` |
 | `unknown_action` | not an action |
-| `action_not_for_target` | the action does not apply to the rule's targets, or `terminal_control` in a scope (`terminal` covers shared terminals) |
+| `action_not_for_target` | the action does not apply to the rule's targets, or `terminal_control` (`terminal` covers shared terminals) or `machine_manage` in a scope |
 | `ports_need_private_access` | `ports` on a rule whose actions are not exactly `private_access` |
 | `unknown_subject` | a test's `src` is not a member |
 | `unknown_target` | a test's `dst` is not in this workspace, or a `config_sync` target is not `machine:*`, a defined tag or an `added-by:` target |
@@ -256,7 +257,7 @@ Version     {version, digest, created_at, author, api_token?, recipe?, message, 
   name, whether it is online, their own local address for it and `reach` (`{ports, exit_node, services}`: what they may
   use); system, folders, versions, tags and times are empty, and a filter on those does not find it. Without a rule it does
   not exist for them; the last rule removed takes it away again and ends open connections.
-- **Explain** with an empty request answers what the caller can do. Reasons: `owner`, `manager` (`publish_service` with no deny), `opener` (`terminal_watch` or `terminal_control` with no rule: who shares the terminal decides), `rule`, `denied_by_rule`, `no_rule`, `port_not_allowed`,
+- **Explain** with an empty request answers what the caller can do. Reasons: `owner`, `manager` (`publish_service` with no deny), `opener` (`terminal_watch` or `terminal_control` with no rule: who shares the terminal decides), `admin` (`machine_manage`: owner and admins have it), `not_team_owned` (`machine_manage` on a member's own machine), `rule`, `denied_by_rule`, `no_rule`, `port_not_allowed`,
   `private_access_off`, `outside_token_scope`, `outside_recipe_reach`; `guardrail` names a failed guardrail
   (`team_suspended`, `membership_inactive`, `machine_not_in_workspace`, `team_not_entitled`,
   `machine_service_off`). A member asking about someone else is 403 `policy_explain_forbidden`.

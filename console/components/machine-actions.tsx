@@ -104,7 +104,7 @@ function useMachineMenu(machine: Machine) {
   const entries: Entry[] = app
     ? [{ kind: "item", label: "Send files", icon: UploadSimpleIcon, onSelect: () => setDialog("send") }]
     : computer
-  if (machine.can_manage) {
+  if (machine.can_maintain) {
     entries.push(
       { kind: "separator" },
       { kind: "item", label: "Edit", icon: PencilSimpleIcon, onSelect: () => setDialog("edit") },
@@ -119,6 +119,8 @@ function useMachineMenu(machine: Machine) {
         onChange: availability.set,
       })
     }
+  }
+  if (machine.can_manage) {
     entries.push(
       { kind: "separator" },
       {

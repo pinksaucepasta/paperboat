@@ -234,9 +234,9 @@ export const setExitNode = (workspace: string, machineId: string, offered: boole
 export const exitOffered = (machine: Machine, workspace: string) =>
   machine.exit_workspaces ? machine.exit_workspaces.includes(workspace) : machine.exit_node_offered
 
-/** Who may offer it in the selected workspace: who manages it there, and the owner of a machine shared into a team. */
+/** Who may offer it in the selected workspace: who looks after it there, and the owner of a machine shared into a team. */
 export const mayOfferExit = (machine: Machine, me: Me | undefined) =>
-  machine.can_manage || machineOwner(machine, me) === "you"
+  machine.can_maintain || machineOwner(machine, me) === "you"
 
 /** `?service=` of an exit node's row, beside the services' own ids. */
 export const exitId = (machineId: string) => `exit:${machineId}`

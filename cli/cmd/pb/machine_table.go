@@ -62,6 +62,8 @@ func machineAccessLabel(machine api.UserMachine, wide bool) string {
 	allowed := slices.Clone(machine.Permissions)
 	if machine.CanManage {
 		allowed = append(allowed, "manage")
+	} else if machine.CanMaintain {
+		allowed = append(allowed, "look after")
 	}
 	return firstNonEmpty(strings.ReplaceAll(strings.Join(allowed, ", "), "_", " "), "nothing")
 }

@@ -15902,6 +15902,8 @@ export interface components {
             public_identity_key: string;
             assigned_ip?: string;
             can_manage: boolean;
+            /** @description Whether the caller may look after the machine: name, icon, keep awake, updates, SSH port, its own ports as services, front desk and exit node. can_manage holds it; on a team's machine a policy rule with machine_manage gives it alone. */
+            can_maintain: boolean;
             shared: boolean;
             online: boolean;
             network_approved: boolean;
@@ -17778,6 +17780,8 @@ export interface components {
             /** Format: date-time */
             created_at: string;
             can_manage: boolean;
+            /** @description Whether the caller may rename and unpublish it; can_manage also moves it to another port or address. */
+            can_maintain: boolean;
             /** @description Whether policy lets you reach it; a new service is reachable only by its publisher until a rule allows others. */
             reachable_by_you: boolean;
             /** @description host and subnet, and the apps on them: the machine is not in this service's network now, so nothing in it is reached until it is back; absent when it is there. */

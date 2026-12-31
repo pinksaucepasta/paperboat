@@ -300,8 +300,8 @@ func (s *Service) SetDeviceType(ctx context.Context, userID, userMachineID, devi
 }
 
 // Update applies the alias and/or the device type override (devicetype.Valid; "" = Automatic) in one transaction:
-// all of it or none. The permission is the SQL's machine_management_allowed in both statements, so a machine the
-// caller may not manage is ErrNotFound.
+// all of it or none. The permission is the SQL's machine_upkeep_allowed in both statements, so a machine the
+// caller may not look after is ErrNotFound.
 func (s *Service) Update(ctx context.Context, userID, userMachineID string, alias, deviceType *string) (UserMachine, error) {
 	userID, userMachineID = strings.TrimSpace(userID), strings.TrimSpace(userMachineID)
 	if alias != nil {

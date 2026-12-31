@@ -966,6 +966,26 @@ func (q *Queries) ResolveMachineSSHManagementAuthorityForUpdate(ctx context.Cont
 	return id, err
 }
 
+const resolveMachineSSHPortAuthorityForUpdate = `-- name: ResolveMachineSSHPortAuthorityForUpdate :one
+SELECT m.id FROM user_machines m WHERE m.id=$1
+AND m.installation_generation=$2
+AND machine_upkeep_allowed($3,m.id)
+AND m.state NOT IN ('revoked','disconnected','deleted') FOR UPDATE
+`
+
+type ResolveMachineSSHPortAuthorityForUpdateParams struct {
+	MachineID         string
+	MachineGeneration int64
+	UserID            string
+}
+
+func (q *Queries) ResolveMachineSSHPortAuthorityForUpdate(ctx context.Context, arg ResolveMachineSSHPortAuthorityForUpdateParams) (string, error) {
+	row := q.db.QueryRow(ctx, resolveMachineSSHPortAuthorityForUpdate, arg.MachineID, arg.MachineGeneration, arg.UserID)
+	var id string
+	err := row.Scan(&id)
+	return id, err
+}
+
 const resolveMachineSSHUseAuthority = `-- name: ResolveMachineSSHUseAuthority :one
 SELECT m.id FROM user_machines m WHERE m.id=$1
 AND m.installation_generation=$2

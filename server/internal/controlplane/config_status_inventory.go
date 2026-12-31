@@ -77,7 +77,7 @@ JOIN live_user_machines machine
   ON machine.environment_id = environment.id
 WHERE environment.id IN (SELECT own.environment_id FROM live_user_machines own WHERE own.user_id = $1 AND own.owner_team_id IS NULL
   UNION ALL SELECT m.environment_id FROM team_members member JOIN live_user_machines m ON m.owner_team_id = member.team_id
-  WHERE member.account_id = $1 AND member.active AND machine_management_allowed($1, m.id))
+  WHERE member.account_id = $1 AND member.active AND machine_upkeep_allowed($1, m.id))
   AND environment.desired_state <> 'revoked'`
 
 // ConfigStatusStates are the states one machine's config sync can be in.

@@ -47,6 +47,7 @@ const service = (over: Partial<Service> = {}): Service => ({
   created_by: { id: "u1", display_name: "A" },
   created_at: "2026-12-15T00:00:00Z",
   can_manage: true,
+  can_maintain: true,
   reachable_by_you: true,
   ...over,
 })

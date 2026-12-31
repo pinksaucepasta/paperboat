@@ -188,7 +188,7 @@ List<Widget> _details(
         m.tags.map((t) => t.replaceFirst('tag:', '')).join(', '),
       ),
     CopyRow(label: 'Machine ID', value: m.id),
-    if (m.canManage) ...[
+    if (m.canMaintain) ...[
       NavRow(
         icon: Icons.edit_outlined,
         title: 'Rename',

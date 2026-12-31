@@ -136,7 +136,10 @@ export function PublishDialog({
   const typed = nameText?.trim()
   const name = typed || suggested
   const nameIssue = typed && !serviceNamePattern.test(typed) ? nameRule : undefined
-  const may = machine && (kind === "exit" ? mayOfferExit(machine, me) : machine.can_manage)
+  // Whoever only looks after the machine names its own ports; what is behind it stays with who manages it.
+  const own = machine?.can_maintain && !machine.can_manage
+  const may =
+    machine && (kind === "exit" ? mayOfferExit(machine, me) : app && !place ? machine.can_maintain : machine.can_manage)
   const denied = machine && !everywhere && !may ? `You can’t manage ${machine.alias}.` : undefined
   const offered = kind === "exit" && machine && exitOffered(machine, workspace?.id ?? "")
   const ready =
@@ -223,7 +226,7 @@ export function PublishDialog({
             <Segmented
               label="What"
               value={kind}
-              options={typeLabels}
+              options={own ? { port: typeLabels.port, exit: typeLabels.exit } : typeLabels}
               onChange={(next) => {
                 setKind(next)
                 setScope(null)

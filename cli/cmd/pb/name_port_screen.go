@@ -26,7 +26,7 @@ var usualApps = map[int]string{
 // actionNamePort gives a port of a machine an address of its own, such as https://app.homelab.<domain>.
 func actionNamePort(command *cobra.Command, machine *api.UserMachine) error {
 	machine, err := managedMachine(command, machine, selector.Options{Title: "Name a port of which machine?", Subtitle: "The machine the app runs on",
-		Empty: "You manage no machine yet. Add one with pb machine add."}, func(m api.UserMachine) bool { return m.CanManage })
+		Empty: "You manage no machine yet. Add one with pb machine add."}, func(m api.UserMachine) bool { return m.CanMaintain })
 	if err != nil {
 		return err
 	}

@@ -117,6 +117,7 @@ const machine = (id, alias, platform, online, over = {}) =>
     architecture: "arm64",
     runtime_versions: { paperboatd: "0.9.0" },
     can_manage: true,
+    can_maintain: true,
     network_approved: true,
     permissions: ["terminal", "files", "ssh", "tunnel", "config", "access"],
     capabilities: {
@@ -1085,8 +1086,9 @@ function asRole(role, path, data) {
   if (path === "teams/acme/identity") return { ...data, can_manage: admin }
   if (path === "workspaces/acme/policy") return { ...data, can_edit: admin ? "all" : "none" }
   if (path === "workspaces/acme/tags") return { ...data, can_edit: admin ? "all" : "none" }
-  if (path === "machines" && !admin) return { ...data, items: data.items.map((row) => ({ ...row, can_manage: false })) }
-  if (/^machines\/[^/]+$/.test(path) && !admin) return { ...data, can_manage: false }
+  if (path === "machines" && !admin)
+    return { ...data, items: data.items.map((row) => ({ ...row, can_manage: false, can_maintain: false })) }
+  if (/^machines\/[^/]+$/.test(path) && !admin) return { ...data, can_manage: false, can_maintain: false }
   return data
 }
 

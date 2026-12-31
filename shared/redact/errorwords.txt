@@ -942,6 +942,7 @@ can't
 can_continue
 can_create
 can_edit
+can_maintain
 can_manage
 can_retry
 can_reuse_runtime_identity
@@ -4104,6 +4105,7 @@ machine_limit_reached
 machine_list
 machine_list_busy
 machine_list_unavailable
+machine_manage
 machine_name
 machine_name_conflict
 machine_name_shared
@@ -4787,6 +4789,7 @@ not_set_up
 not_signed_in
 not_stable
 not_started
+not_team_owned
 not_tunnel
 not_upgrade
 note

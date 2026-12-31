@@ -15829,6 +15829,7 @@
           "seat_state",
           "public_identity_key",
           "can_manage",
+          "can_maintain",
           "shared",
           "online",
           "network_approved",
@@ -15942,6 +15943,10 @@
           },
           "can_manage": {
             "type": "boolean"
+          },
+          "can_maintain": {
+            "type": "boolean",
+            "description": "Whether the caller may look after the machine: name, icon, keep awake, updates, SSH port, its own ports as services, front desk and exit node. can_manage holds it; on a team's machine a policy rule with machine_manage gives it alone."
           },
           "shared": {
             "type": "boolean"
@@ -22444,6 +22449,10 @@
           "can_manage": {
             "type": "boolean"
           },
+          "can_maintain": {
+            "type": "boolean",
+            "description": "Whether the caller may rename and unpublish it; can_manage also moves it to another port or address."
+          },
           "reachable_by_you": {
             "type": "boolean",
             "description": "Whether policy lets you reach it; a new service is reachable only by its publisher until a rule allows others."
@@ -22468,6 +22477,7 @@
           "created_by",
           "created_at",
           "can_manage",
+          "can_maintain",
           "reachable_by_you"
         ]
       },

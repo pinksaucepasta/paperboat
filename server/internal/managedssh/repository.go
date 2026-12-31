@@ -128,7 +128,7 @@ func (r *SQLRepository) UpdateTargetPort(ctx context.Context, request UpdateTarg
 			return err
 		}
 		q := tx.Queries()
-		if _, err := q.ResolveMachineSSHManagementAuthorityForUpdate(ctx, dbsqlc.ResolveMachineSSHManagementAuthorityForUpdateParams{MachineID: request.UserMachineID, UserID: request.ActorUserID, MachineGeneration: int64(request.MachineGeneration)}); err != nil {
+		if _, err := q.ResolveMachineSSHPortAuthorityForUpdate(ctx, dbsqlc.ResolveMachineSSHPortAuthorityForUpdateParams{MachineID: request.UserMachineID, UserID: request.ActorUserID, MachineGeneration: int64(request.MachineGeneration)}); err != nil {
 			return authorityError(err)
 		}
 		operation, err := managedOperationReplay(ctx, q, request.OperationID, request.ActorUserID, "target_update", requestHash)

@@ -10,7 +10,7 @@ import (
 // Decision answers one access question.
 type Decision struct {
 	Allowed bool `json:"allowed"`
-	// Reason is owner, manager (publish_service), opener (who shares the terminal decides), rule, denied_by_rule, no_rule, port_not_allowed, private_access_off,
+	// Reason is owner, manager (publish_service), opener (who shares the terminal decides), admin and not_team_owned (machine_manage), rule, denied_by_rule, no_rule, port_not_allowed, private_access_off,
 	// outside_token_scope, outside_recipe_reach or unknown_subject.
 	Reason string `json:"reason"`
 	// Rules are the JSON Pointers of the rules that decided ("/rules/2"): the deny rules for
@@ -211,6 +211,14 @@ func (c Compiled) decide(account string, t Target, action string, port int) Deci
 		}
 		return Decision{Allowed: true, Reason: "manager"}
 	}
+	if action == ActionMachineManage && t.Kind == "machine" {
+		switch role := c.x.byAccount[account].Role; {
+		case c.x.byMachineID[t.ID].PersonalOwner != "":
+			return Decision{Reason: "not_team_owned"}
+		case role == "owner" || role == "admin": // they manage the team's machines; a deny does not lock them out
+			return Decision{Allowed: true, Reason: "admin"}
+		}
+	}
 	denied := len(denies) > 0 && (action != ActionPrivateAccess || (port != 0 && portsContain(ports(denies), port)))
 	// The owner loses a service on their machine to a deny, as the server decides it: private_access on one port to a
 	// deny covering that port (machine_policy_denies_port), any port (port 0) only to one covering every port. The
@@ -331,6 +339,10 @@ func describe(d Decision) string {
 		return "allowed (owner)"
 	case "manager":
 		return "allowed (machine managers may publish)"
+	case "admin":
+		return "allowed (owners and admins manage the team's machines)"
+	case "not_team_owned":
+		return "denied (the machine is a member's own)"
 	case "opener":
 		return map[bool]string{true: "allowed", false: "denied"}[d.Allowed] + " (no rule; who shares the terminal decides)"
 	case "rule":

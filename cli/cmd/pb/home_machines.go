@@ -395,13 +395,13 @@ func machineHomeActions(machine api.UserMachine) []selector.Item {
 	if machineSupportsEnvironmentInjection(machine) {
 		actions = append(actions, selector.Item{ID: "environment-variables", Title: "Environment variables", Description: "Variables for new processes on this machine"})
 	}
-	if machine.CanManage {
+	if machine.CanMaintain {
 		actions = append(actions, selector.Item{ID: namePortRow, Title: "Name a port", Description: "An app on it gets its own address"})
 	}
 	if machine.CanManage && machine.Online {
 		actions = append(actions, selector.Item{ID: "publish", Title: "Publish a host or subnet", Description: "Reach something on its network, such as a NAS"})
 	}
-	if !machine.CanManage {
+	if !machine.CanMaintain {
 		return actions
 	}
 	// One toggle row: selecting it switches to the other mode.

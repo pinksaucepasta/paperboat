@@ -181,6 +181,9 @@ func (c Compiled) compileScope(scope []ScopeEntry, reach bool) ([]Grant, Errors)
 		if slices.Contains(actions, ActionTerminalControl) {
 			e.add(pointer(p, "allow"), "action_not_for_target", "a token or recipe joins shared terminals with \"terminal\"; terminal_control is for rules only")
 		}
+		if slices.Contains(actions, ActionMachineManage) {
+			e.add(pointer(p, "allow"), "action_not_for_target", "a token or recipe does not look after machines; machine_manage is for rules only")
+		}
 		ports := rulePorts(e, p, family, actions, s.Ports, false)
 		if len(e.errs) > before {
 			continue

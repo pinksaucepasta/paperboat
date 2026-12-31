@@ -69,6 +69,9 @@ var NetworkActions = []string{ActionPublishService, ActionExitNode}
 // SharedTerminalActions apply to machine targets and are not part of "*": they are about terminals other people opened there.
 var SharedTerminalActions = []string{ActionTerminalWatch, ActionTerminalControl}
 
+// UpkeepActions apply to machines the team owns and are not part of "*".
+var UpkeepActions = []string{ActionMachineManage}
+
 // expandAction is what one entry of a rule's allow or deny stands for: "*", and a deny of watching, which takes typing too.
 func expandAction(a string, deny bool) []string {
 	switch {
@@ -99,7 +102,7 @@ func ActionsByTarget(team bool) PolicyActions {
 	machine := slices.Concat(MachineActions, NetworkActions, SharedTerminalActions)
 	env := []string{}
 	if team {
-		machine = slices.Concat(MachineActions, RecordingActions, NetworkActions, SharedTerminalActions)
+		machine = slices.Concat(MachineActions, RecordingActions, NetworkActions, SharedTerminalActions, UpkeepActions)
 		env = slices.Clone(ENVActions)
 	}
 	return PolicyActions{
@@ -231,7 +234,7 @@ type ConfigSyncRule struct {
 type Rule struct {
 	Src   []string    `json:"src" required:"true" ref:"subject" minItems:"1" doc:"Who the rule covers: user:<email>, group:<name> (only in a team), role:owner, role:admin, role:billing, role:auditor, role:member or * for every member." examples:"[[\"user:bo@example.test\"], [\"user:ana@example.test\", \"role:admin\"]]"`
 	Dst   []string    `json:"dst" required:"true" ref:"target" minItems:"1" doc:"What the rule covers: machine:<alias>, machine:*, tag:<name>, added-by:user:<email> or added-by:group:<name> (the machines these people added), tunnel:<name>, service:<machine>/<name>, service:<machine>/<network>/<IP or range>, service:<machine>/*, service:* or env:team; one rule names only machines (also by tag or who added them), only tunnels, only services, or only env:team." examples:"[[\"tag:ci\"], [\"machine:web\", \"machine:db\"]]"`
-	Allow []string    `json:"allow,omitempty" ref:"action" minItems:"1" doc:"The actions the rule gives, with exactly one of allow and deny per rule; * means every machine action but not record, recording_view, publish_service, exit_node, terminal_watch or terminal_control." examples:"[[\"terminal\", \"exec\"], [\"*\"]]"`
+	Allow []string    `json:"allow,omitempty" ref:"action" minItems:"1" doc:"The actions the rule gives, with exactly one of allow and deny per rule; * means every machine action but not record, recording_view, publish_service, exit_node, terminal_watch, terminal_control or machine_manage." examples:"[[\"terminal\", \"exec\"], [\"*\"]]"`
 	Deny  []string    `json:"deny,omitempty" ref:"action" minItems:"1" doc:"The actions the rule takes away, with exactly one of allow and deny per rule; a deny wins over every allow." examples:"[[\"private_access\"]]"`
 	Ports []PortRange `json:"ports,omitempty" minItems:"1" doc:"The ports the rule covers, only when allow or deny is exactly [\"private_access\"]; without it an allow on machines covers 80, 443 and 1024-65535, and an allow on services and every deny cover every port." examples:"[[5432, \"8000-8100\"]]"`
 	Note  string      `json:"note,omitempty" doc:"A reminder for people reading the file, which Paperboat ignores." examples:"[\"Platform team runs CI\"]"`

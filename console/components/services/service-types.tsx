@@ -31,7 +31,7 @@ export function Segmented<T extends string>({
 }: {
   label: string
   value: T
-  options: Record<T, string>
+  options: Partial<Record<T, string>>
   onChange: (value: T) => void
 }) {
   return (

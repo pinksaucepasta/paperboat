@@ -45,6 +45,7 @@ const machineFixture = {
   seat_state: "x",
   public_identity_key: "x",
   can_manage: true,
+  can_maintain: true,
   shared: true,
   online: true,
   network_approved: true,

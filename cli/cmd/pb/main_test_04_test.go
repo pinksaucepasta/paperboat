@@ -32,7 +32,7 @@ import (
 
 func TestMachineHomeActionsFollowConfiguredCapabilities(t *testing.T) {
 	shorttemp.LocalRoot(t) // machineHomeActions reads the machine identity (configuredMachineID) when FileReceive is configured
-	machine := api.UserMachine{ID: "machine_actions", CanManage: true, Capabilities: api.MachineCapabilities{
+	machine := api.UserMachine{ID: "machine_actions", CanManage: true, CanMaintain: true, Capabilities: api.MachineCapabilities{
 		FileReceive: api.MachineCapability{Configured: true}, TunnelHost: api.MachineCapability{Configured: true},
 	}}
 	actions := machineHomeActions(machine)
@@ -63,9 +63,14 @@ func TestMachineHomeActionsFollowConfiguredCapabilities(t *testing.T) {
 		t.Fatalf("policy-denied actions=%v", ids)
 	}
 	// Only who manages a machine may rename it or keep it awake.
-	machine.CanManage = false
+	machine.CanManage, machine.CanMaintain = false, false
 	if actions := itemIDs(machineHomeActions(machine)); !slices.Equal(actions, []string{"environment-variables"}) {
 		t.Fatalf("actions without the right to manage=%v", actions)
+	}
+	// Who only looks after it (machine_manage) gets that, and nothing on its network.
+	machine.CanMaintain, machine.Online = true, true
+	if actions := itemIDs(machineHomeActions(machine)); !slices.Equal(actions, []string{"environment-variables", "name-port", "keep-awake", "front-desk", "rename"}) {
+		t.Fatalf("actions of who looks after the machine=%v", actions)
 	}
 	if err := terminalHostError(machine); err == nil {
 		t.Fatal("a terminal the policy denies must not be offered")
@@ -80,7 +85,7 @@ func TestMachineStatusSummaryShowsIncomingCapabilityCount(t *testing.T) {
 	}{
 		{
 			name:    "own machine",
-			machine: api.UserMachine{Online: true, CanManage: true, Permissions: []string{"terminal"}},
+			machine: api.UserMachine{Online: true, CanManage: true, CanMaintain: true, Permissions: []string{"terminal"}},
 			want:    "Online",
 		},
 		{
