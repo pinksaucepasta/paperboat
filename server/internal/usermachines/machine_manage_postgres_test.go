@@ -89,6 +89,27 @@ func TestMachineManagePostgres(t *testing.T) {
 	save(`{"src": ["group:it"], "dst": ["tag:lab"], "allow": ["machine_manage"]}`)
 	check("machine_manage by tag", mate, true)
 
+	// An approved update waits while the team's plan is over, and runs again with it.
+	ended, err := f.service.RequestMaintenanceApproval(f.ctx, mate, f.machine, "machine-manage-ended"+f.suffix, "update", "2026.12.31", "", 0)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := f.service.DecideMaintenanceApproval(f.ctx, mate, f.machine, ended.ID, "approved"); err != nil {
+		t.Fatal(err)
+	}
+	take := func() error {
+		_, err := f.store.Queries().ConsumeUserMachineMaintenanceApproval(f.ctx, dbsqlc.ConsumeUserMachineMaintenanceApprovalParams{ID: ended.ID, UserMachineID: f.machine})
+		return err
+	}
+	exec(`UPDATE billing_workspaces SET state='canceled' WHERE team_id=$1`, f.teamOne)
+	if err := take(); !errors.Is(err, sql.ErrNoRows) {
+		t.Errorf("the machine takes an update approved with machine_manage in an unpaid team: %v", err)
+	}
+	exec(`UPDATE billing_workspaces SET state='active' WHERE team_id=$1`, f.teamOne)
+	if err := take(); err != nil {
+		t.Errorf("the machine does not take the update once the plan runs again: %v", err)
+	}
+
 	// What gives access stays with the owner and admins.
 	m, err := f.service.Get(f.ctx, mate, f.machine)
 	if err != nil || m.CanManage || len(m.Permissions) != 0 {

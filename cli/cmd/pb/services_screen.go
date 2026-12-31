@@ -121,14 +121,16 @@ func serviceMenuItems(s api.Service) []selector.Item {
 	default:
 		items = append(addressItems(s.Address, s.Ports), selector.Item{ID: "copy:https://" + s.FQDN, Title: "Copy browser address", Description: "https://" + s.FQDN})
 	}
+	if s.Kind == wire.KindHost && s.CanMaintain {
+		items = append(items, selector.Item{ID: namePortRow, Title: "Name a port", Description: "An app on it gets its own address"})
+	}
+	if s.Kind == wire.KindHost && s.MAC != "" { // whoever sees the host may wake it
+		items = append(items, selector.Item{ID: "wake", Title: "Wake", Description: "Send Wake-on-LAN from " + s.MachineAlias})
+	}
 	if !s.CanMaintain {
 		return items
 	}
 	if s.Kind == wire.KindHost {
-		items = append(items, selector.Item{ID: namePortRow, Title: "Name a port", Description: "An app on it gets its own address"})
-		if s.MAC != "" {
-			items = append(items, selector.Item{ID: "wake", Title: "Wake", Description: "Send Wake-on-LAN from " + s.MachineAlias})
-		}
 		items = append(items, selector.Item{ID: "ports", Title: "Add ports", Description: "Now: " + strings.TrimPrefix(servicePortsText(s), "ports ")})
 	}
 	return append(items,

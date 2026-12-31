@@ -22,14 +22,15 @@ END
 $$;
 -- +goose StatementEnd
 
--- 1016's: the machine also takes an update approved by somebody the policy still lets look after it. It asks no sign-in.
+-- 1016's: the machine also takes an update approved by somebody the policy still lets look after it, while the team's plan
+-- runs. It asks no sign-in.
 -- +goose StatementBegin
 CREATE OR REPLACE FUNCTION paperboat.machine_approval_stands(actor text, machine text) RETURNS boolean
     LANGUAGE sql STABLE
     SET search_path TO 'paperboat', 'pg_catalog'
     AS $$
  SELECT (machine_removal_allowed(actor, machine) OR EXISTS(SELECT 1 FROM user_machines m WHERE m.id = machine AND m.deleted_at IS NULL AND m.owner_team_id IS NOT NULL
-   AND NOT isempty(workspace_policy_rule_ports(actor, m.owner_team_id, m.id, 'machine_manage'))))
+   AND team_paid_entitled(m.owner_team_id) AND NOT isempty(workspace_policy_rule_ports(actor, m.owner_team_id, m.id, 'machine_manage'))))
   AND NOT EXISTS(SELECT 1 FROM user_machines m JOIN teams t ON t.team_id = m.owner_team_id WHERE m.id = machine AND t.suspended)
 $$;
 -- +goose StatementEnd
