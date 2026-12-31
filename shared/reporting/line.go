@@ -52,8 +52,8 @@ var lineFields = func() map[string]*regexp.Regexp {
 		"old_version": regexp.MustCompile(`^20[0-9]{2}\.[0-9]{1,2}\.[0-9]{1,2}\.[0-9]{1,4}$`),
 		"error":       regexp.MustCompile(`^[^\x00-\x1f]{1,1000}$`), // reduced to the programs' own words, as an error report's
 	}
-	for _, name := range strings.Fields(`action cause class code component delivery error_type flush_status kind method operation outcome phase
-		reason refusal resource_kind role server sqlstate stage state step topic worker`) {
+	for _, name := range strings.Fields(`action cause class code delivery error_type flush_status kind method operation outcome phase
+		reason resource_kind role server sqlstate stage state step topic worker`) {
 		fields[name] = word
 	}
 	for _, name := range strings.Fields(`aborted absorbed attempt attempts build_ms cache_hit canceled candidates client_gone connectable count

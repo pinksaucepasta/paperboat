@@ -5,9 +5,7 @@ import (
 	"encoding/json"
 	"errors"
 	"io"
-	"math"
 	"net/http"
-	"strconv"
 	"time"
 
 	"github.com/pinksaucepasta/paperboat/server/internal/ratelimit"
@@ -20,9 +18,12 @@ import (
 const (
 	nodeReportsBurst      = 30
 	nodeReportsPerHour    = 4 // about 100 a day
-	peoplesReportsBurst   = 60
+	peoplesReportsBurst   = 30
 	peoplesReportsPerHour = 10 // about 250 a day
-	reportLimitKeys       = 10000
+	// Of all people's nodes together: under half of the 5,000 a day that the tracker takes of relays or edges, so the owner's nodes are heard.
+	allPeoplesReportsBurst   = 60
+	allPeoplesReportsPerHour = 80
+	reportLimitKeys          = 10000
 	// A node sends its log lines six times a minute at most.
 	nodeLinesPerHour, peoplesLinesPerHour = 400, 1200
 )
@@ -33,6 +34,7 @@ type nodeReports struct {
 	service                 *supportreport.Service
 	nodes, peoples          *ratelimit.Limiter
 	nodeLines, peoplesLines *ratelimit.Limiter
+	allPeoples              *ratelimit.Limiter
 }
 
 // SetNodeReports is where the relays' and edges' own error reports go.
@@ -41,45 +43,47 @@ func (s *EdgeService) SetNodeReports(service *supportreport.Service) {
 		nodes:        ratelimit.NewPerHour(nodeReportsPerHour, nodeReportsBurst, reportLimitKeys),
 		peoples:      ratelimit.NewPerHour(peoplesReportsPerHour, peoplesReportsBurst, reportLimitKeys),
 		nodeLines:    ratelimit.NewPerHour(nodeLinesPerHour, nodeReportsBurst, reportLimitKeys),
-		peoplesLines: ratelimit.NewPerHour(peoplesLinesPerHour, peoplesReportsBurst, reportLimitKeys)}
+		peoplesLines: ratelimit.NewPerHour(peoplesLinesPerHour, peoplesReportsBurst, reportLimitKeys),
+		allPeoples:   ratelimit.NewPerHour(allPeoplesReportsPerHour, allPeoplesReportsBurst, 1)}
 }
 
-// reportingNode is the node whose credential the request carries, and which of the two programs it runs. It answers the request and is
+// reportingNode is the node whose credential the request carries, and which of the two programs it runs; peoples is
+// whether it is not the server owner's. It answers the request and is
 // false when there is none or it, or its owner's nodes together, sent too much.
-func (s *EdgeService) reportingNode(w http.ResponseWriter, r *http.Request, nodes, peoples *ratelimit.Limiter) (node, component string, ok bool) {
+func (s *EdgeService) reportingNode(w http.ResponseWriter, r *http.Request, perNode, perOwner *ratelimit.Limiter) (node, component string, peoples, ok bool) {
 	node, _ = r.Context().Value(reportingNodeKey{}).(string)
 	if node == "" {
 		writeEdgeError(w, r, http.StatusUnauthorized, "unauthenticated", false, 0)
-		return "", "", false
+		return "", "", false, false
 	}
 	limited := func(l *ratelimit.Limiter, key string) bool {
 		ok, wait := l.Allow(key)
 		if !ok {
-			w.Header().Set("Retry-After", strconv.Itoa(int(math.Ceil(wait.Seconds()))))
 			writeEdgeError(w, r, http.StatusTooManyRequests, "rate_limited", true, int(wait/time.Millisecond))
 		}
 		return !ok
 	}
-	if limited(nodes, node) {
-		return "", "", false
+	if limited(perNode, node) {
+		return "", "", false, false
 	}
 	var capability, scope, scopeID string
 	err := s.store.SQL().QueryRowContext(r.Context(), `SELECT capability,scope_kind,scope_id FROM paperboat.selfhost_installations WHERE node_id=$1 AND state='active'`, node).Scan(&capability, &scope, &scopeID)
 	if errors.Is(err, sql.ErrNoRows) {
 		writeEdgeError(w, r, http.StatusUnauthorized, "unauthenticated", false, 0)
-		return "", "", false
+		return "", "", false, false
 	}
 	if err != nil {
 		writeEdgeError(w, r, http.StatusServiceUnavailable, "control_unavailable", true, 1000, err)
-		return "", "", false
+		return "", "", false, false
 	}
-	if scope != "global" && limited(peoples, scope+"/"+scopeID) {
-		return "", "", false
+	peoples = scope != "global"
+	if peoples && limited(perOwner, scope+"/"+scopeID) {
+		return "", "", false, false
 	}
 	if capability == "tunnel" {
-		return node, clientreport.Edge, true
+		return node, clientreport.Edge, peoples, true
 	}
-	return node, clientreport.Relay, true
+	return node, clientreport.Relay, peoples, true
 }
 
 func readNodeBody(w http.ResponseWriter, r *http.Request, limit int64, into any) bool {
@@ -98,7 +102,7 @@ func (s *EdgeService) handleNodeReport(w http.ResponseWriter, r *http.Request) {
 		writeEdgeError(w, r, http.StatusUnauthorized, "unauthenticated", false, 0)
 		return
 	}
-	node, component, ok := s.reportingNode(w, r, s.nodeReports.nodes, s.nodeReports.peoples)
+	node, component, peoples, ok := s.reportingNode(w, r, s.nodeReports.nodes, s.nodeReports.peoples)
 	var report clientreport.NodeReport
 	if !ok || !readNodeBody(w, r, clientreport.MaxBytes, &report) {
 		return
@@ -107,6 +111,12 @@ func (s *EdgeService) handleNodeReport(w http.ResponseWriter, r *http.Request) {
 	if !report.ValidNode() {
 		writeEdgeError(w, r, http.StatusBadRequest, "invalid_request", false, 0)
 		return
+	}
+	if peoples {
+		if ok, wait := s.nodeReports.allPeoples.Allow("all"); !ok {
+			writeEdgeError(w, r, http.StatusTooManyRequests, "rate_limited", true, int(wait/time.Millisecond))
+			return
+		}
 	}
 	s.nodeReports.service.CaptureNode(r.Context(), node, report)
 	w.WriteHeader(http.StatusNoContent)
@@ -118,7 +128,7 @@ func (s *EdgeService) handleNodeLines(w http.ResponseWriter, r *http.Request) {
 		writeEdgeError(w, r, http.StatusUnauthorized, "unauthenticated", false, 0)
 		return
 	}
-	node, component, ok := s.reportingNode(w, r, s.nodeReports.nodeLines, s.nodeReports.peoplesLines)
+	node, component, peoples, ok := s.reportingNode(w, r, s.nodeReports.nodeLines, s.nodeReports.peoplesLines)
 	var sent clientreport.NodeLines
 	if !ok || !readNodeBody(w, r, clientreport.MaxNodeLinesBytes, &sent) {
 		return
@@ -127,6 +137,6 @@ func (s *EdgeService) handleNodeLines(w http.ResponseWriter, r *http.Request) {
 		writeEdgeError(w, r, http.StatusBadRequest, "invalid_request", false, 0)
 		return
 	}
-	s.nodeReports.service.CaptureNodeLines(node, component, sent.Lines)
+	s.nodeReports.service.CaptureNodeLines(node, component, peoples, sent.Lines)
 	w.WriteHeader(http.StatusNoContent)
 }

@@ -80,7 +80,7 @@ func (s *Service) Logs(ctx context.Context, filter LogFilter, cursor string, lim
 			line.Text, line.Reference = before, last
 		}
 		for name, value := range v.Data {
-			if said, ok := value.(string); ok && reporting.IsLineField(name) && name != "component" {
+			if said, ok := value.(string); ok && reporting.IsLineField(name) {
 				line.Fields[name] = text(said)
 			}
 		}

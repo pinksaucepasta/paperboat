@@ -5,6 +5,7 @@ import (
 	"io"
 	"net/http"
 	"net/http/httptest"
+	"slices"
 	"strings"
 	"sync"
 	"testing"
@@ -50,8 +51,9 @@ func TestReportsReachTheirOwnProjects(t *testing.T) {
 		s.CaptureNode(t.Context(), "node_a", node(clientreport.Relay))
 	}
 	s.CaptureNode(t.Context(), "node_b", node(clientreport.Edge))
-	s.CaptureNode(t.Context(), "node_b", node("paperboat-server")) // not a node's program
-	s.CaptureNodeLines("node_a", clientreport.Relay, []reporting.Line{
+	s.CaptureNode(t.Context(), "node_b", node("paperboat-server"))                                                                          // not a node's program
+	s.CaptureNodeLines("node_c", clientreport.Relay, true, slices.Repeat([]reporting.Line{{Level: "info", Message: "relay started"}}, 100)) // other people's: they take nothing of the owner's
+	s.CaptureNodeLines("node_a", clientreport.Relay, false, []reporting.Line{
 		{Level: "warn", Message: "connection refused zoe@example.test", Fields: map[string]string{"status": "503", "error": "timeout", "machine_id": "machine_secret", "component": "paperboat-server"}},
 		{Level: "nonsense", Message: "never_sent"}})
 	if s.AdmitLine() {
@@ -79,6 +81,9 @@ func TestReportsReachTheirOwnProjects(t *testing.T) {
 	}
 	if strings.Contains(got["1"], "node_") || strings.Contains(got["4"], "node_a") {
 		t.Error("a node's report is in another project")
+	}
+	if n := strings.Count(got["5"], "relay started"); n != 30 {
+		t.Errorf("%d lines of other people's nodes, want 30", n)
 	}
 	if hour := time.Now().UTC().Add(-time.Hour).Format("2006-01-02T15:"); !strings.Contains(got["5"], hour) && time.Now().Minute() != 0 {
 		t.Error("a report that waited does not say when the failure was")

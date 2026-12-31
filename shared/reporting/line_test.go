@@ -67,7 +67,7 @@ func TestCleanLogDropsWhatTheSDKAdds(t *testing.T) {
 var (
 	logCall   = regexp.MustCompile(`(?:slog|[lL]og|[lL]ogger|[lL]ogger\(\))\.(?:Info|Warn|Error)(?:Context\(\s*[^,"\n]+,|\()\s*"((?:[^"\\]|\\.)*)"((?:[^()\n]|\([^()\n]*\)|\n)*)\)`)
 	logField  = regexp.MustCompile(`"([a-z][a-z0-9_]*)",\s*([^",]+)`)
-	personal  = regexp.MustCompile(`(?i)e-?mail|hostname|\.Host\b|addr|\bip\b|url|\.path|token|secret|password|displayname|username`)
+	personal  = regexp.MustCompile(`(?i)e-?mail|hostname|\.Host\b|addr|\bip\b|url|\.path|token|secret|password|displayname|username|\.Error\(\)`)
 	mustStand = regexp.MustCompile(`[A-Za-z]`)
 )
 

@@ -166,10 +166,15 @@ func (s *NodeSender) run() {
 			}
 			continue
 		}
-		select {
-		case <-time.After(retry):
-		case <-s.ended:
-			return
+		for again := time.After(retry); again != nil; {
+			select {
+			case <-again:
+				again = nil
+			case <-s.wake:
+				s.save()
+			case <-s.ended:
+				return
+			}
 		}
 		retry = min(2*retry, longestRetry)
 	}

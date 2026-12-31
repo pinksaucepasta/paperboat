@@ -56,8 +56,10 @@ func TestAMachineGivesItsFileStorageOnPostgres(t *testing.T) {
 			t.Fatalf("a machine without the storage gave its keys: %v", err)
 		}
 	}
-	if err := other.pages(ctx, machines, keys); err != nil || !slices.Equal(gave, []string{"operator_1 GK1"}) {
-		t.Fatalf("%v %v", gave, err)
+	for range 2 { // the first answer may get lost; an admin may have chosen another storage since
+		if err := other.pages(ctx, machines, keys); err != nil || !slices.Equal(gave, []string{"operator_1 GK1"}) {
+			t.Fatalf("%v %v", gave, err)
+		}
 	}
 }
 

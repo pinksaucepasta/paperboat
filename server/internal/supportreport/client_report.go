@@ -34,8 +34,9 @@ func (s *Service) CaptureClient(ctx context.Context, owner string, report client
 	s.queueRecord(ctx, recordFromFault(fault, NewReference(), owner, "", report.Release, now), fault, nil, true)
 }
 
-// maxNodeReportsPerMinute bounds what all nodes together report per server process.
-const maxNodeReportsPerMinute = 60
+// maxNodeReportsPerMinute bounds what all nodes together report per server process: 60 at most are other people's
+// (controlplane.allPeoplesReportsBurst), so there is room for the owner's.
+const maxNodeReportsPerMinute = 120
 
 // CaptureNode sends a failure the relay or edge node reported to the tracker; without one it is dropped. The caller has
 // set report.Component from the node's credential and bounded how much the node may send.

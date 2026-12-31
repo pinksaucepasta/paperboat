@@ -16,6 +16,7 @@ import (
 	"regexp"
 	"strconv"
 	"strings"
+	"sync"
 	"time"
 )
 
@@ -67,6 +68,7 @@ func (i inside) RoundTrip(r *http.Request) (*http.Response, error) {
 type Service struct {
 	Config
 	client *http.Client
+	known  sync.Map // the projects by slug: their IDs never change
 }
 
 // New returns nil for a server without a tracker.
@@ -174,6 +176,9 @@ func (s *Service) ofProjects(ctx context.Context, list string, query url.Values,
 
 // project is the tracker's own id for one of the configured projects.
 func (s *Service) project(ctx context.Context, slug string) (trackerProject, error) {
+	if known, ok := s.known.Load(slug); ok {
+		return known.(trackerProject), nil
+	}
 	var p trackerProject
 	_, err := s.get(ctx, "/api/0/projects/"+url.PathEscape(s.Organization)+"/"+url.PathEscape(slug)+"/", nil, &p)
 	if err != nil && !errors.Is(err, ErrNotFound) {
@@ -182,6 +187,7 @@ func (s *Service) project(ctx context.Context, slug string) (trackerProject, err
 	if _, numberErr := strconv.ParseUint(p.ID, 10, 64); err != nil || numberErr != nil || p.Slug != slug {
 		return p, fmt.Errorf("%w: it does not know the project %s", ErrUnavailable, slug)
 	}
+	s.known.Store(slug, p)
 	return p, nil
 }
 

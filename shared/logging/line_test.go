@@ -35,7 +35,7 @@ func TestLinesFromInfoUpGoToTheSink(t *testing.T) {
 		t.Fatalf("%+v", sink.lines)
 	}
 	first, second := sink.lines[0], sink.lines[1]
-	if first.Level != "info" || first.Message != "started" || first.Reference != reference || len(first.Fields) != 2 || first.Fields["count"] != "3" || first.Fields["component"] != "paperboat-edge" {
+	if first.Level != "info" || first.Message != "started" || first.Reference != reference || len(first.Fields) != 1 || first.Fields["count"] != "3" {
 		t.Errorf("%+v", first)
 	}
 	if second.Level != "error" || second.Fields["error"] != "connection refused" || second.Fields["cause"] == "" || second.Fields["error_type"] == "" {

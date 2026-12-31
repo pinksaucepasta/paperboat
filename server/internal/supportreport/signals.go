@@ -28,7 +28,7 @@ type signalState struct {
 	logs, metrics    bool
 	sampleRate       float64
 	mu               sync.Mutex
-	minutes          [6]reporting.MinuteCounter // under mu; one window per kind, each rolled when it is next used
+	minutes          [7]reporting.MinuteCounter // under mu; one window per kind, each rolled when it is next used
 	dropped          [6]atomic.Uint64
 	toldLogs         atomic.Uint64
 	metricRules      map[string]sharedmetrics.Descriptor
@@ -97,9 +97,9 @@ func (s *Service) configureSignals(cfg Config, options *sentry.ClientOptions) er
 	return nil
 }
 
-// Per minute: the server's log lines, traces, snapshot gauges, operation metrics (two items each), and the log lines of all relays
-// and of all edges together. The snapshot interval, not the gauge cap, bounds gauges (100 per 2 min).
-var signalLimitsPerMinute = [6]uint64{reporting.MaxLinesPerMinute, 300, 6000, 60, reporting.MaxLinesPerMinute, reporting.MaxLinesPerMinute}
+// Per minute: the server's log lines, traces, snapshot gauges, operation metrics (two items each), and the log lines of the
+// owner's relays, of the owner's edges, and of all other people's nodes together. The snapshot interval, not the gauge cap, bounds gauges (100 per 2 min).
+var signalLimitsPerMinute = [7]uint64{reporting.MaxLinesPerMinute, 300, 6000, 60, reporting.MaxLinesPerMinute, reporting.MaxLinesPerMinute, 30}
 
 func (s *Service) admitSignal(kind int) bool {
 	if s == nil || s.client == nil || s.signals == nil || s.closed.Load() {
@@ -378,7 +378,7 @@ func (s *Service) SignalStatus() map[string]any {
 		}
 		return map[string]any{"enabled": false, "cleanup_failures": s.CleanupFailures(), "storage_failures": s.StoreFailures(), "dropped_records": s.Dropped(), "sdk_http_failures": s.SDKHTTPFailures(), "sdk_http_refused": s.ExportRefusal(), "sdk_submissions_dropped": s.SDKSubmissionsDropped(), "flush_status": s.FlushStatus(), "delivery": "unconfirmed"}
 	}
-	return map[string]any{"enabled": true, "logs_enabled": s.signals.logs, "metrics_enabled": s.signals.metrics, "traces_sample_rate": s.signals.sampleRate, "logs_dropped": s.signals.dropped[0].Load() + s.signals.dropped[4].Load() + s.signals.dropped[5].Load(), "traces_dropped": s.signals.dropped[1].Load(), "metrics_dropped": s.signals.dropped[2].Load() + s.signals.dropped[3].Load(), "snapshot_deferred": s.signals.snapshotDeferred.Load(), "snapshot_interval_seconds": int(snapshotInterval / time.Second), "snapshot_batch_limit": snapshotBatchLimit, "cleanup_failures": s.CleanupFailures(), "storage_failures": s.StoreFailures(), "dropped_records": s.Dropped(), "sdk_http_failures": s.SDKHTTPFailures(), "sdk_http_refused": s.ExportRefusal(), "sdk_submissions_dropped": s.SDKSubmissionsDropped(), "flush_status": s.FlushStatus(), "delivery": "unconfirmed"}
+	return map[string]any{"enabled": true, "logs_enabled": s.signals.logs, "metrics_enabled": s.signals.metrics, "traces_sample_rate": s.signals.sampleRate, "logs_dropped": s.signals.dropped[0].Load() + s.signals.dropped[4].Load() + s.signals.dropped[5].Load() + s.signals.dropped[6].Load(), "traces_dropped": s.signals.dropped[1].Load(), "metrics_dropped": s.signals.dropped[2].Load() + s.signals.dropped[3].Load(), "snapshot_deferred": s.signals.snapshotDeferred.Load(), "snapshot_interval_seconds": int(snapshotInterval / time.Second), "snapshot_batch_limit": snapshotBatchLimit, "cleanup_failures": s.CleanupFailures(), "storage_failures": s.StoreFailures(), "dropped_records": s.Dropped(), "sdk_http_failures": s.SDKHTTPFailures(), "sdk_http_refused": s.ExportRefusal(), "sdk_submissions_dropped": s.SDKSubmissionsDropped(), "flush_status": s.FlushStatus(), "delivery": "unconfirmed"}
 }
 
 // AdmitLine implements reporting.LineSink.
@@ -395,24 +395,30 @@ func (s *Service) CaptureLine(line reporting.Line) {
 	line.WithDropped(s.signals.dropped[0].Load(), &s.signals.toldLogs).Emit(s.signalContext(context.Background(), ""))
 }
 
-// CaptureNodeLines passes on log lines of a relay's or an edge's own program (component). node is where they came from. What a
+// CaptureNodeLines passes on log lines of a relay's or an edge's own program (component). node is where they came from, peoples that
+// it is not the server owner's. What a
 // line may hold is checked again here, and they have no error text, as the node's error reports.
-func (s *Service) CaptureNodeLines(node, component string, lines []reporting.Line) {
+func (s *Service) CaptureNodeLines(node, component string, peoples bool, lines []reporting.Line) {
 	if s == nil || s.signals == nil || !s.signals.logs || !tokenPattern.MatchString(node) || !s.beginAdmission() {
 		return
 	}
 	defer s.endAdmission()
 	kind := 4
-	if component == clientreport.Edge {
+	if peoples {
+		kind = 6
+	} else if component == clientreport.Edge {
 		kind = 5
 	}
 	ctx := sentry.SetHubOnContext(context.Background(), sentry.NewHub(s.trackerFor(component), sentry.NewScope()))
 	for _, line := range lines {
-		clean, ok := line.Clean()
-		if !ok || !s.admitSignal(kind) {
+		if !s.admitSignal(kind) {
 			continue
 		}
-		delete(clean.Fields, "error")
+		delete(line.Fields, "error")
+		clean, ok := line.Clean()
+		if !ok {
+			continue
+		}
 		clean.Fields["component"], clean.Fields["node"] = component, node
 		clean.Emit(ctx)
 	}
@@ -431,8 +437,9 @@ func (s *Service) cleanLog(l *sentry.Log) *sentry.Log {
 		}
 	}
 	s.signalIdentity(attrs)
-	s.fleetAttributes(attrs)
-	if attrs["component"].AsString() != "paperboat-server" {
+	if attrs["component"].AsString() == "paperboat-server" {
+		s.fleetAttributes(attrs)
+	} else {
 		delete(attrs, "sentry.release") // the server's
 	}
 	return reporting.CleanLog(l, attrs)
