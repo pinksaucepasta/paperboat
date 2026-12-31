@@ -29,6 +29,7 @@ import (
 	"github.com/pinksaucepasta/paperboat/server/internal/accountprefs"
 	"github.com/pinksaucepasta/paperboat/server/internal/activity"
 	"github.com/pinksaucepasta/paperboat/server/internal/agenttokens"
+	"github.com/pinksaucepasta/paperboat/server/internal/analytics"
 	"github.com/pinksaucepasta/paperboat/server/internal/announcements"
 	"github.com/pinksaucepasta/paperboat/server/internal/apitokens"
 	"github.com/pinksaucepasta/paperboat/server/internal/audit"
@@ -49,6 +50,7 @@ import (
 	"github.com/pinksaucepasta/paperboat/server/internal/edgeset"
 	"github.com/pinksaucepasta/paperboat/server/internal/environment"
 	"github.com/pinksaucepasta/paperboat/server/internal/favorites"
+	"github.com/pinksaucepasta/paperboat/server/internal/filestorage"
 	"github.com/pinksaucepasta/paperboat/server/internal/flowlog"
 	pbgithub "github.com/pinksaucepasta/paperboat/server/internal/github"
 	"github.com/pinksaucepasta/paperboat/server/internal/httpapi"
@@ -125,10 +127,6 @@ func New(opts Options) (*App, error) {
 	}
 	if certificateRuntime != nil && (opts.CertificateWorker != nil || opts.CertificateDistribution != nil) {
 		return nil, fmt.Errorf("certificate runtime cannot be combined with legacy certificate options")
-	}
-	// Plan times decide what is deleted: only a server without plans takes them from the settings file.
-	if b := opts.Config.Business; opts.Edition.Parts != nil && (b.AuditLog != 0 || b.NetworkLog != 0) {
-		return nil, errors.New("PAPERBOAT_AUDIT_LOG_DAYS and PAPERBOAT_NETWORK_LOG_DAYS are for a server without plans; this one keeps each plan's own times, so remove them")
 	}
 	store, err := db.Open(opts.Config.Database)
 	if err != nil {
@@ -251,7 +249,10 @@ func New(opts Options) (*App, error) {
 		authService.RequireProviderSessions(opts.Config.Secrets.EncryptionKey)
 	}
 	// Product analytics: off unless a capture host and key are configured; never blocks a request.
-	analyticsCapture := posthogcapture.New(posthogcapture.Config{Host: opts.Config.Analytics.PostHogCaptureHost, Key: opts.Config.Analytics.PostHogCaptureKey})
+	analyticsCapture := posthogcapture.New(posthogcapture.Config{Current: func(ctx context.Context) (string, string, error) {
+		s, err := analytics.Read(ctx, store.Pool())
+		return s.EventsHost, s.EventsKey, err
+	}})
 	authService.SetAnalytics(analyticsCapture)
 	if err := authService.ConfigureSessions(opts.Config.BrowserSessions); err != nil {
 		_ = store.Close()
@@ -548,33 +549,28 @@ func New(opts Options) (*App, error) {
 	if err != nil {
 		return nil, err
 	}
-	var diagnosticUploadService *diagnosticuploads.Service
-	if opts.Config.Diagnostics.ObjectEndpoint != "" {
-		diagnosticRepository, repositoryErr := diagnosticuploads.NewSQLRepository(store, auditWriter)
-		if repositoryErr != nil {
-			_ = store.Close()
-			return nil, repositoryErr
-		}
-		objectContext, cancelObjects := context.WithTimeout(context.Background(), opts.Config.HTTP.RequestTimeout)
-		objectStore, objectErr := diagnosticuploads.NewS3ObjectStore(objectContext, opts.Config.Diagnostics, opts.Config.Secrets.DiagnosticsAccessKey, opts.Config.Secrets.DiagnosticsSecretKey, ownstorage.Client(opts.Config.Diagnostics.ObjectEndpoint, opts.Config.Diagnostics.ObjectInternalAddress, opts.Config.HTTP.RequestTimeout))
-		cancelObjects()
-		if objectErr != nil {
-			_ = store.Close()
-			return nil, objectErr
-		}
-		diagnosticUploadService, err = diagnosticuploads.New(diagnosticRepository, objectStore)
-		if err != nil {
-			_ = store.Close()
-			return nil, err
-		}
-		if err = diagnosticUploadService.SetRetention(opts.Config.Diagnostics.Retention); err != nil {
-			_ = store.Close()
-			return nil, err
-		}
-		if err = diagnosticUploadService.SetDailyByteLimits(diagnosticuploads.DailyByteLimits{Machine: opts.Config.RateLimits.DiagnosticUploadMachineBytesPerDay, Account: opts.Config.RateLimits.DiagnosticUploadAccountBytesPerDay}); err != nil {
-			_ = store.Close()
-			return nil, fmt.Errorf("diagnostic upload daily byte limits must each fit one %d-byte bundle: %w", diagnosticuploads.MaximumBundleBytes, err)
-		}
+	fileStorage := &ownstorage.Storage{DB: store, Timeout: opts.Config.HTTP.RequestTimeout}
+	if d := opts.Config.Diagnostics; d.ObjectEndpoint != "" {
+		fileStorage.Here = &ownstorage.Place{Endpoint: d.ObjectEndpoint, Region: d.ObjectRegion, Bucket: d.ObjectBucket, PathStyle: d.ForcePathStyle,
+			AccessKey: opts.Config.Secrets.DiagnosticsAccessKey, SecretKey: opts.Config.Secrets.DiagnosticsSecretKey, InternalAddress: d.ObjectInternalAddress}
+	}
+	diagnosticRepository, err := diagnosticuploads.NewSQLRepository(store, auditWriter)
+	if err != nil {
+		_ = store.Close()
+		return nil, err
+	}
+	diagnosticUploadService, err := diagnosticuploads.New(diagnosticRepository, diagnosticuploads.ServerStorage{Storage: fileStorage})
+	if err != nil {
+		_ = store.Close()
+		return nil, err
+	}
+	if err = diagnosticUploadService.SetRetention(opts.Config.Diagnostics.Retention); err != nil {
+		_ = store.Close()
+		return nil, err
+	}
+	if err = diagnosticUploadService.SetDailyByteLimits(diagnosticuploads.DailyByteLimits{Machine: opts.Config.RateLimits.DiagnosticUploadMachineBytesPerDay, Account: opts.Config.RateLimits.DiagnosticUploadAccountBytesPerDay}); err != nil {
+		_ = store.Close()
+		return nil, fmt.Errorf("diagnostic upload daily byte limits must each fit one %d-byte bundle: %w", diagnosticuploads.MaximumBundleBytes, err)
 	}
 	selfhostService := selfhost.New(store, opts.Config.Secrets.EncryptionKey)
 	if opts.Config.SelfhostAllowPrivateIngress {
@@ -793,22 +789,13 @@ func New(opts Options) (*App, error) {
 	resourceUsageService.Debiter = parts.Billing
 	recordingService := recordings.New(store, opts.Config.Recordings, mintKeys, config.NormalizeIssuer(opts.Config.HTTP.PublicBaseURL))
 	teamBuckets := teambucket.New(store, opts.Config.Secrets.EncryptionKey)
+	fileStorageSetting := &filestorage.Service{Storage: fileStorage, Logger: opts.Logger}
 	if opts.Config.Billing.Limits.NoPlans {
-		diagnostics := opts.Config.Diagnostics
-		var own *teambucket.ServerStorage
-		if diagnostics.ObjectEndpoint != "" {
-			own = &teambucket.ServerStorage{Config: diagnostics, AccessKey: opts.Config.Secrets.DiagnosticsAccessKey, SecretKey: opts.Config.Secrets.DiagnosticsSecretKey,
-				Client: ownstorage.Client(diagnostics.ObjectEndpoint, diagnostics.ObjectInternalAddress, opts.Config.HTTP.RequestTimeout)}
-		}
-		teamBuckets.WithoutPlans(own)
-		if own != nil {
-			// Browsers read recordings straight from the bucket.
-			corsContext, cancelCORS := context.WithTimeout(context.Background(), opts.Config.HTTP.RequestTimeout)
-			if err := own.AllowBrowsers(corsContext, opts.Config.HTTP.AllowedOrigins); err != nil {
-				opts.Logger.Warn("the storage bucket does not allow the console's browser requests yet; recordings will not play in the console until the server starts again with the storage reachable", "error", err)
-			}
-			cancelCORS()
-		}
+		teamBuckets.WithoutPlans(fileStorage)
+		fileStorageSetting.Origins = opts.Config.HTTP.AllowedOrigins // browsers read recordings straight from the bucket
+		corsContext, cancelCORS := context.WithTimeout(context.Background(), opts.Config.HTTP.RequestTimeout)
+		fileStorageSetting.AllowBrowsers(corsContext)
+		cancelCORS()
 	}
 	recordingService.SetBuckets(teamBuckets)
 	teamInboxService.SetBuckets(teamBuckets)
@@ -922,7 +909,8 @@ func New(opts Options) (*App, error) {
 		return nil, err
 	}
 	installationProblems := &problems.Service{Store: store, Audit: auditWriter, Mail: opts.Config.Mail,
-		Counts: operatorService.StatusCounts, ConsoleOrigin: opts.Config.HTTP.BrowserLoginOrigin, StorageEndpoint: opts.Config.Diagnostics.ObjectEndpoint, DatabaseDSN: opts.Config.Database.DSN, Version: buildinfo.Version}
+		Counts: operatorService.StatusCounts, ConsoleOrigin: opts.Config.HTTP.BrowserLoginOrigin, Files: fileStorage, DatabaseDSN: opts.Config.Database.DSN, Version: buildinfo.Version,
+		Plans: !opts.Config.Billing.Limits.NoPlans}
 	if edgeControlService != nil {
 		installationProblems.Managed = edgeControlService.ListStatusMachines
 	}
@@ -955,7 +943,7 @@ func New(opts Options) (*App, error) {
 		SupportReports:           supportService,
 		OperatorInfrastructure:   infrastructureService,
 		Middleware:               parts.Middleware,
-		OperatorAnalytics:        posthogquery.New(posthogquery.Config{Host: opts.Config.Analytics.PostHogHost, ProjectID: opts.Config.Analytics.PostHogProjectID, Key: opts.Config.Secrets.PostHogPersonalKey}),
+		OperatorAnalytics:        &posthogquery.Live{Current: func(ctx context.Context) (posthogquery.Config, error) { return analytics.Query(ctx, store) }},
 		OperatorReporting:        errorTracker,
 		Operator:                 operatorService,
 		OperatorAuth:             operatorAuthService,
@@ -1004,6 +992,7 @@ func New(opts Options) (*App, error) {
 		Announcements:            announcements.New(store),
 		CustomerNotices:          customerNotices,
 		Mail:                     mailService,
+		SettingsStore:            store,
 		ControlDiagnostics:       controlDiagnostics,
 		OperationRecovery:        operationRecovery,
 		PeerIdentity:             peerIdentityService,
@@ -1023,6 +1012,7 @@ func New(opts Options) (*App, error) {
 		NativePrivateAccess:      nativePrivateService,
 		ManagedSSH:               managedSSHService,
 		DiagnosticUploads:        diagnosticUploadService,
+		FileStorage:              fileStorageSetting,
 		ReleaseFiles:             releaseFileHandler,
 		TunnelAPI:                tunnelAPI,
 		LazyPolicies:             lazyPolicyService,
@@ -1283,9 +1273,7 @@ func New(opts Options) (*App, error) {
 			return ctx.Err()
 		}), progress))
 	}
-	if diagnosticUploadService != nil {
-		serverWorkers = append(serverWorkers, observedWorker(supportService, "worker_diagnostic_uploads", diagnosticUploadService.Worker(time.Minute), progress))
-	}
+	serverWorkers = append(serverWorkers, observedWorker(supportService, "worker_diagnostic_uploads", diagnosticUploadService.Worker(time.Minute), progress))
 	if opts.CertificateWorker != nil {
 		serverWorkers = append(serverWorkers, observedWorker(supportService, "worker_certificates", opts.CertificateWorker.Worker(opts.Config.TerminalSessions.WorkerInterval, 100), progress))
 	}

@@ -119,6 +119,8 @@ async function loadArchive<A extends Answer>(
     let file: ArrayBuffer
     try {
       const response = await fetch(segment.url, { headers: segment.headers, cache: "no-store", redirect: "error" })
+      if (response.status === 404)
+        throw new ApiError(404, "recording_not_in_storage", "This recording was not found in the storage.")
       if (!response.ok)
         throw new ApiError(
           response.status,

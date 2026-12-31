@@ -329,6 +329,7 @@ amount_total
 an
 analytics
 analytics_capture
+analytics_key_needed
 analytics_not_configured
 analytics_tail
 analytics_unavailable
@@ -356,6 +357,7 @@ answered
 answering
 answers
 any
+any_second
 anyone
 anyway
 apart
@@ -515,6 +517,7 @@ audience_kind
 audience_value
 audit
 audit_chunks
+audit_days
 audit_event_id
 audit_export_max_rows
 audit_log
@@ -632,8 +635,11 @@ backup
 backup_archiver
 backup_fresh
 backup_passphrase
+backup_plan
 backup_wal
+backupplan
 backups
+backups_deleted
 backwards
 bad
 bad_refresh_token
@@ -653,7 +659,6 @@ bandwidthgate
 banned
 banner
 bar
-bare
 base
 base64url
 base_bindings_invalid
@@ -1841,6 +1846,7 @@ delete
 delete_ack_invalid
 delete_history
 delete_modify
+delete_older
 delete_or_pause_tunnels
 deleted
 deleted_teams
@@ -2468,6 +2474,8 @@ event
 event_id
 event_type
 events
+events_host
+events_key
 events_unavailable
 every
 everybody
@@ -2653,6 +2661,8 @@ file_read_failed
 file_receive
 file_request
 file_send
+file_storage
+file_storage_changed
 file_system
 file_timeout
 file_too_large
@@ -2673,6 +2683,7 @@ fileindex
 filelock
 files
 files_high
+filestorage
 filesystem
 filetransfer
 fill
@@ -3011,6 +3022,7 @@ handshakes
 hard
 has
 has_grant
+has_here
 has_more
 hash
 hashes
@@ -3155,7 +3167,6 @@ hosts
 hostservice
 hoststate
 hour
-hourly
 hours
 how
 html_url
@@ -3689,6 +3700,7 @@ kas_username
 keep
 keep-awake
 keep_awake
+keep_days
 keep_local
 keep_remote
 keepalive
@@ -3821,6 +3833,7 @@ lease_recovery
 leases
 least
 leave
+leave_files
 ledger
 left
 left_in_place
@@ -3982,8 +3995,11 @@ locked
 locks
 log
 log_budget
+log_days
+log_days_deletes
 log_entry
 log_level
+logdays
 logged
 logged-in
 logged_out
@@ -4611,6 +4627,7 @@ network
 network_approved
 network_change_pending
 network_cost
+network_days
 network_down
 network_generation
 network_monitor
@@ -5192,7 +5209,6 @@ paperboat_addon
 paperboat_address
 paperboat_admin_origin
 paperboat_approved_winget
-paperboat_audit_log_days
 paperboat_billing_stripe_tax
 paperboat_browser_login_origin
 paperboat_certificates_challenge
@@ -5259,9 +5275,7 @@ paperboat_maintenance
 paperboat_mint_active_key_id
 paperboat_mint_signing_keys_file
 paperboat_mint_withdrawn
-paperboat_network_log_days
 paperboat_operator_email
-paperboat_privacy_url
 paperboat_pro
 paperboat_relay_admissions_total
 paperboat_relay_admissions_total_snapshot
@@ -5547,6 +5561,7 @@ personal_auto_enabled
 personal_bucket
 personal_buckets
 personal_inbox
+personal_key
 personal_recording
 personal_subscription
 pf
@@ -5601,7 +5616,6 @@ plan_sha256
 plan_unpriced
 plane
 planlimits
-plans
 plans_load
 plans_load_failed
 planspeeds
@@ -5691,11 +5705,6 @@ postgres_unique_violation
 postgresql
 postgresql-common
 posthog
-posthog_capture_host
-posthog_capture_key
-posthog_host
-posthog_personal_api_key
-posthog_project_id
 posthogcapture
 posthogquery
 powerclearrequest
@@ -5769,6 +5778,7 @@ printed
 prior
 priority
 privacy
+privacy_missing
 privacy_url
 private
 private-key
@@ -7339,6 +7349,7 @@ setconsolectrlhandler
 sets
 setsockopt
 setting
+setting_unavailable
 settings
 settle
 setup
@@ -7665,6 +7676,7 @@ status_page
 status_path
 status_revision_stale
 status_transitions
+status_url
 statusbar
 stay
 stayed
@@ -7687,9 +7699,14 @@ stopped_by_owner
 stopping
 stops
 storage
+storage_check_failed
 storage_down
 storage_failures
+storage_files_left
 storage_high
+storage_key_lost
+storage_key_needed
+storage_missing
 storage_unavailable
 store
 store_capacity_exceeded
@@ -7916,7 +7933,6 @@ team_buckets
 team_changed
 team_company_identities
 team_config_repositories
-team_config_syncs
 team_create
 team_created
 team_creation
@@ -8916,7 +8932,6 @@ website
 websites
 websocket
 websocket_ticket
-weekly
 weekly_active
 welcome
 welcome_invalid

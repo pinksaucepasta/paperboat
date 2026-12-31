@@ -6,7 +6,8 @@ import (
 	"errors"
 	"strings"
 	"testing"
-	"time"
+
+	"github.com/pinksaucepasta/paperboat/shared/installation"
 )
 
 const testPEM = "-----BEGIN OPENSSH PRIVATE KEY-----\nAAAA\n-----END OPENSSH PRIVATE KEY-----"
@@ -45,59 +46,49 @@ func s3Place(prefix string) map[string]string {
 		"ACCESS_KEY", "key", "SECRET_KEY", "secret", "PATH_STYLE", "true")
 }
 
-func schedule(v string) map[string]string {
-	return map[string]string{"PAPERBOAT_BACKUP_SCHEDULE": v}
-}
-
 func TestParseBackups(t *testing.T) {
 	sftp := values(to, "TYPE", "sftp", "HOST", "nas.example.test", "PORT", "23", "USER", "u1", "PRIVATE_KEY", testPEM+"\n",
 		"HOST_KEY", hostKeyLine("ssh-ed25519"), "PATH", "/boat/db")
 	good := map[string]map[string]string{
-		"nothing":      {},
-		"none":         schedule("none"),
-		"s3":           merge(schedule("daily"), s3Place(to)),
-		"two":          merge(schedule("hourly"), s3Place(to), values(also, "TYPE", "disk", "DIR", "/mnt/nas")),
-		"sftp":         merge(schedule("*/30 * * * *"), sftp),
-		"azure":        merge(schedule("weekly"), values(to, "TYPE", "azure", "ACCOUNT", "acct1", "CONTAINER", "boat", "KEY", "a2V5")),
-		"gcs":          merge(schedule("daily"), values(to, "TYPE", "gcs", "BUCKET", "boat", "KEY", "{\n\"type\":\"service_account\",\"private_key\":\"k\",\"client_email\":\"a@b\"}")),
-		"off w/ place": s3Place(to),
+		"nothing": {},
+		"none":    values(to, "TYPE", "none"),
+		"s3":      s3Place(to),
+		"two":     merge(s3Place(to), values(also, "TYPE", "disk", "DIR", "/mnt/nas")),
+		"sftp":    sftp,
+		"azure":   values(to, "TYPE", "azure", "ACCOUNT", "acct1", "CONTAINER", "boat", "KEY", "a2V5"),
+		"gcs":     merge(values(to, "TYPE", "gcs", "BUCKET", "boat", "KEY", "{\n\"type\":\"service_account\",\"private_key\":\"k\",\"client_email\":\"a@b\"}")),
 	}
 	for name, settings := range good {
 		if _, err := ParseBackups(getter(settings)); err != nil {
 			t.Errorf("%s: %v", name, err)
 		}
 	}
-	b, err := ParseBackups(getter(merge(schedule("daily"), s3Place(to))))
-	if err != nil || b.Schedule != "0 1 * * *" || b.KeepDays != 14 || b.AnySecond || b.Places[0].Fields["ENDPOINT"] != "s3.example.test:9000" {
+	b, err := ParseBackups(getter(s3Place(to)))
+	if err != nil || b.BackupPlan != installation.DefaultBackupPlan || b.Places[0].Fields["ENDPOINT"] != "s3.example.test:9000" {
 		t.Fatalf("daily s3: %+v %v", b, err)
 	}
-	b, err = ParseBackups(getter(merge(schedule("daily"), s3Place(to), map[string]string{"PAPERBOAT_BACKUP_ANY_SECOND": "true"})))
-	if err != nil || b.KeepDays != 28 {
-		t.Fatalf("any second keeps 28 days: %+v %v", b, err)
+	if b, err = ParseBackups(getter(values(to, "TYPE", "none"))); err != nil || b.Schedule != "" {
+		t.Fatalf("no place means no backups: %+v %v", b, err)
 	}
 
 	bad := map[string]struct {
 		settings map[string]string
 		want     string
 	}{
-		"no place":          {schedule("daily"), "PAPERBOAT_BACKUP_TO_TYPE"},
-		"unknown type":      {merge(schedule("daily"), values(to, "TYPE", "ftp")), "must be one of"},
-		"missing bucket":    {merge(schedule("daily"), s3Place(to), map[string]string{to + "BUCKET": ""}), to + "BUCKET is missing"},
-		"other type field":  {merge(schedule("daily"), s3Place(to), values(to, "DIR", "/mnt")), to + "DIR does not belong"},
-		"field, no type":    {merge(schedule("daily"), s3Place(to), values(also, "BUCKET", "x")), also + "BUCKET is set but"},
+		"unknown type":      {values(to, "TYPE", "ftp"), "one of s3"},
+		"missing bucket":    {merge(s3Place(to), map[string]string{to + "BUCKET": ""}), to + "BUCKET is missing"},
+		"other type field":  {merge(s3Place(to), values(to, "DIR", "/mnt")), to + "DIR does not belong"},
+		"none and a field":  {values(to, "TYPE", "none", "BUCKET", "x"), to + "BUCKET is set but"},
+		"field, no type":    {merge(s3Place(to), values(also, "BUCKET", "x")), also + "BUCKET is set but"},
 		"only second":       {s3Place(also), "is not"},
-		"same twice":        {merge(schedule("daily"), s3Place(to), s3Place(also)), "same as the first"},
-		"newline injection": {merge(schedule("daily"), s3Place(to), values(to, "SECRET_KEY", "a\nrepo1-type=posix")), "line break"},
-		"http endpoint":     {merge(schedule("daily"), s3Place(to), values(to, "ENDPOINT", "http://s3.example.test")), "ENDPOINT"},
-		"path escape":       {merge(schedule("daily"), s3Place(to), values(to, "PATH", "/a/../b")), "PATH"},
-		"relative dir":      {merge(schedule("daily"), values(to, "TYPE", "disk", "DIR", "mnt")), "DIR"},
-		"bad host key":      {merge(schedule("daily"), sftp, values(to, "HOST_KEY", "ssh-ed25519 AAAA")), "HOST_KEY"},
-		"bad private key":   {merge(schedule("daily"), sftp, values(to, "PRIVATE_KEY", "secret")), "PRIVATE_KEY"},
-		"bad gcs":           {merge(schedule("daily"), values(to, "TYPE", "gcs", "BUCKET", "boat", "KEY", "{}")), "KEY"},
-		"second off":        {map[string]string{"PAPERBOAT_BACKUP_ANY_SECOND": "true"}, "needs a schedule"},
-		"any second yes":    {map[string]string{"PAPERBOAT_BACKUP_ANY_SECOND": "yes"}, "true or false"},
-		"keep zero":         {map[string]string{"PAPERBOAT_BACKUP_KEEP_DAYS": "0"}, "1 to 3650"},
-		"keep huge":         {map[string]string{"PAPERBOAT_BACKUP_KEEP_DAYS": "3651"}, "1 to 3650"},
+		"same twice":        {merge(s3Place(to), s3Place(also)), "same as the first"},
+		"newline injection": {merge(s3Place(to), values(to, "SECRET_KEY", "a\nrepo1-type=posix")), "line break"},
+		"http endpoint":     {merge(s3Place(to), values(to, "ENDPOINT", "http://s3.example.test")), "ENDPOINT"},
+		"path escape":       {merge(s3Place(to), values(to, "PATH", "/a/../b")), "PATH"},
+		"relative dir":      {values(to, "TYPE", "disk", "DIR", "mnt"), "DIR"},
+		"bad host key":      {merge(sftp, values(to, "HOST_KEY", "ssh-ed25519 AAAA")), "HOST_KEY"},
+		"bad private key":   {merge(sftp, values(to, "PRIVATE_KEY", "secret")), "PRIVATE_KEY"},
+		"bad gcs":           {values(to, "TYPE", "gcs", "BUCKET", "boat", "KEY", "{}"), "KEY"},
 	}
 	for name, c := range bad {
 		if _, err := ParseBackups(getter(c.settings)); err == nil || !strings.Contains(err.Error(), c.want) {
@@ -110,34 +101,9 @@ func TestParseBackups(t *testing.T) {
 	}
 }
 
-func TestParseSchedule(t *testing.T) {
-	for v, want := range map[string]time.Duration{
-		"hourly": time.Hour, "daily": 24 * time.Hour, "weekly": 7 * 24 * time.Hour, "*/15 * * * *": 15 * time.Minute,
-		"0 1,13 * * *": 12 * time.Hour, "0 2 * * 1-5": 72 * time.Hour, "0 2 1 * *": 31 * 24 * time.Hour, "0 0 * * 7": 7 * 24 * time.Hour,
-		"0 9-17/4 * * *": 16 * time.Hour,
-	} {
-		line, err := parseSchedule(v)
-		if err != nil {
-			t.Errorf("%s: %v", v, err)
-			continue
-		}
-		c, _ := parseCron(line)
-		if got := c.interval(); got != want {
-			t.Errorf("%s: interval %v, want %v", v, got, want)
-		}
-	}
-	for _, v := range []string{"yearly", "* * * *", "* * * * * root", "60 * * * *", "* 24 * * *", "* * 0 * *", "* * * 13 *",
-		"* * * * 8", "5/2 * * * *", "*/0 * * * *", "5-1 * * * *", "* * * * mon", "@daily", "0 1 * * *\n* * * * * root x",
-		"0 1 * * *\t", "%", "0 0 30 2 *"} {
-		if line, err := parseSchedule(v); err == nil {
-			t.Errorf("%q was taken as %q", v, line)
-		}
-	}
-}
-
 func TestKnownBackupSetting(t *testing.T) {
-	for name, want := range map[string]bool{"PAPERBOAT_BACKUP_SCHEDULE": true, to + "BUCKET": true, also + "HOST_KEY": true,
-		to + "BUKET": false, "PAPERBOAT_BACKUP_TYPO": false} {
+	for name, want := range map[string]bool{to + "BUCKET": true, also + "HOST_KEY": true,
+		to + "BUKET": false, "PAPERBOAT_BACKUP_SCHEDULE": false} {
 		if KnownBackupSetting(name) != want {
 			t.Errorf("KnownBackupSetting(%s) = %v", name, !want)
 		}
@@ -145,7 +111,7 @@ func TestKnownBackupSetting(t *testing.T) {
 }
 
 func TestPlaceOptions(t *testing.T) {
-	b, err := ParseBackups(getter(merge(schedule("daily"), s3Place(to), values(also, "TYPE", "disk", "DIR", "/mnt/nas", "PATH", "/db"))))
+	b, err := ParseBackups(getter(merge(s3Place(to), values(also, "TYPE", "disk", "DIR", "/mnt/nas", "PATH", "/db"))))
 	if err != nil {
 		t.Fatal(err)
 	}

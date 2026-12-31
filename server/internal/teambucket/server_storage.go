@@ -14,19 +14,9 @@ import (
 	"github.com/aws/aws-sdk-go-v2/service/s3"
 	"github.com/aws/aws-sdk-go-v2/service/s3/types"
 	"github.com/aws/smithy-go"
-	"github.com/pinksaucepasta/paperboat/server/internal/config"
+	"github.com/pinksaucepasta/paperboat/server/internal/ownstorage"
 	shared "github.com/pinksaucepasta/paperboat/shared/teambucket"
 )
-
-// ServerStorage is the server's own S3 (the one support files go to), the default place of every workspace on a server
-// without plans. Client must be ownstorage.Client: it may connect to a private address, which a workspace's own bucket
-// never may.
-type ServerStorage struct {
-	Config    config.Diagnostics
-	AccessKey string
-	SecretKey string
-	Client    *http.Client
-}
 
 // workspacePrefix is the folder of one workspace. All are equally long, so none contains another, and none is under
 // the support files' "diagnostics/".
@@ -35,10 +25,12 @@ func workspacePrefix(scope string) string {
 	return "workspaces/" + hex.EncodeToString(sum[:])
 }
 
-func (o *ServerStorage) store(ctx context.Context, scope string) (*Store, error) {
-	return newStore(ctx, shared.Config{Endpoint: strings.TrimRight(strings.TrimSpace(o.Config.ObjectEndpoint), "/"),
-		Region: o.Config.ObjectRegion, Bucket: o.Config.ObjectBucket, Prefix: workspacePrefix(scope), PathStyle: o.Config.ForcePathStyle,
-		AccessKeyID: o.AccessKey}, o.SecretKey, o.Client)
+// OpenServer opens scope's folder of the server's own S3 (the one support files go to), the default place of every workspace on a
+// server without plans. client must be ownstorage.Storage's: it may connect to a private address, which a workspace's own
+// bucket never may.
+func OpenServer(ctx context.Context, place ownstorage.Place, client *http.Client, scope string) (*Store, error) {
+	return newStore(ctx, shared.Config{Endpoint: strings.TrimRight(strings.TrimSpace(place.Endpoint), "/"), Region: place.Region,
+		Bucket: place.Bucket, Prefix: workspacePrefix(scope), PathStyle: place.PathStyle, AccessKeyID: place.AccessKey}, place.SecretKey, client)
 }
 
 // corsRule is the ID of the one CORS rule the server keeps in its bucket.
@@ -55,14 +47,10 @@ func paperboatRule(origins []string) types.CORSRule {
 // AllowBrowsers lets pages of origins (the console's) use presigned GET and PUT requests. Only the rule named
 // "paperboat" is written; the bucket may be the operator's own, so every other rule stays, nothing is written when the
 // rule is already right, and nothing when the rules cannot be read.
-func (o *ServerStorage) AllowBrowsers(ctx context.Context, origins []string) error {
-	store, err := o.store(ctx, "")
-	if err != nil {
-		return err
-	}
+func (s *Store) AllowBrowsers(ctx context.Context, origins []string) error {
 	want := paperboatRule(origins)
 	var rules []types.CORSRule
-	present, err := store.client.GetBucketCors(ctx, &s3.GetBucketCorsInput{Bucket: aws.String(o.Config.ObjectBucket)})
+	present, err := s.client.GetBucketCors(ctx, &s3.GetBucketCorsInput{Bucket: aws.String(s.cfg.Bucket)})
 	var api smithy.APIError
 	switch {
 	case err == nil:
@@ -79,7 +67,7 @@ func (o *ServerStorage) AllowBrowsers(ctx context.Context, origins []string) err
 	default:
 		rules[at] = want
 	}
-	if _, err = store.client.PutBucketCors(ctx, &s3.PutBucketCorsInput{Bucket: aws.String(o.Config.ObjectBucket), CORSConfiguration: &types.CORSConfiguration{CORSRules: rules}}); err != nil {
+	if _, err = s.client.PutBucketCors(ctx, &s3.PutBucketCorsInput{Bucket: aws.String(s.cfg.Bucket), CORSConfiguration: &types.CORSConfiguration{CORSRules: rules}}); err != nil {
 		return fmt.Errorf("write the bucket's CORS rules: %w", err)
 	}
 	return nil

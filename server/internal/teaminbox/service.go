@@ -43,12 +43,14 @@ var (
 	ErrForbidden = errors.New("team inbox request is forbidden")
 	ErrNotFound  = errors.New("team inbox request was not found")
 	ErrConflict  = errors.New("team inbox request changed")
-	ErrPending   = errors.New("team inbox request awaits recipient approval")
-	ErrDeclined  = errors.New("team inbox request was declined")
-	ErrExpired   = errors.New("team inbox request expired")
-	ErrRevoked   = errors.New("team inbox authorization was revoked")
-	ErrLimit     = errors.New("too many pending team inbox requests")
-	ErrOffline   = errors.New("team inbox recipient is offline")
+	// ErrRestart: the server's storage changed during the upload, which starts again at its first part.
+	ErrRestart  = errors.New("the file storage changed during the upload")
+	ErrPending  = errors.New("team inbox request awaits recipient approval")
+	ErrDeclined = errors.New("team inbox request was declined")
+	ErrExpired  = errors.New("team inbox request expired")
+	ErrRevoked  = errors.New("team inbox authorization was revoked")
+	ErrLimit    = errors.New("too many pending team inbox requests")
+	ErrOffline  = errors.New("team inbox recipient is offline")
 	// ErrNoKey: files cannot wait for the machine yet, it has not registered the key they are sealed for.
 	ErrNoKey = errors.New("team inbox recipient's machine has no key")
 	// ErrNoStorage is ErrOffline for a teammate's machine whose team has no storage to keep the files in.

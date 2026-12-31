@@ -82,17 +82,10 @@ PAPERBOAT_DATABASE_DSN_FILE=$work/secrets/db
 PAPERBOAT_WORKOS_CLIENT_ID=client_rehearsal
 PAPERBOAT_WORKOS_API_KEY_FILE=$work/secrets/workos
 PAPERBOAT_WORKOS_ACTIONS_SECRET=rehearsal-actions
-PAPERBOAT_PRIVACY_URL=https://$domain/legal/privacy/
 PAPERBOAT_STRIPE_API_KEY=sk_test_rehearsal
 PAPERBOAT_STRIPE_WEBHOOK_SECRET=whsec_rehearsal
 PAPERBOAT_CERTIFICATES_DNS_PROVIDER=cloudflare
 PAPERBOAT_CERTIFICATES_DNS_SETTINGS_FILE=$work/secrets/dns
-PAPERBOAT_DIAGNOSTICS_OBJECT_ENDPOINT=https://objects.$domain
-PAPERBOAT_DIAGNOSTICS_OBJECT_REGION=us-east-1
-PAPERBOAT_DIAGNOSTICS_OBJECT_BUCKET=rehearsal
-PAPERBOAT_DIAGNOSTICS_FORCE_PATH_STYLE=true
-PAPERBOAT_DIAGNOSTICS_ACCESS_KEY_FILE=$work/secrets/access
-PAPERBOAT_DIAGNOSTICS_SECRET_KEY_FILE=$work/secrets/secret
 EOF
 sudo install -D -m 0600 server.env /etc/paperboat/paperboat.env && rm server.env
 sudo pbh apply --tls internal || fail "pbh apply"

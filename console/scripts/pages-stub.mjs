@@ -1223,6 +1223,9 @@ function answer(path, url, scenario, wrote, workspace = "personal", teamEmpty = 
       return {
         ...answerFor(path),
         issuer: "https://api.example.test",
+        support_email: "help@example.test",
+        usage_statistics: { host: "https://stats.example.test", key: "phc_check" },
+        status_url: "https://status.example.test",
         installer_base_url: "https://get.example.test",
         shared_file_max_bytes: 2 ** 31,
         features: ["billing", "team_sso", "team_scim", "audit_streams", "config_sync", "github", "mail"],
@@ -2218,6 +2221,7 @@ export const server = createServer((request, response) => {
           complete(schemaOf(path), {
             data: {
               ...answer(path, url, scenario, wrote),
+              usage_statistics: undefined,
               features: selfhostFeatures
                 .filter((name) => mail || name !== "mail")
                 .map((name) => (newApp && name === "github_token" ? "github" : name)),

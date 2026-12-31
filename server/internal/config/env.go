@@ -20,13 +20,8 @@ func overlayEnv(c *Config, lookup func(string) (string, bool), readFile func(str
 		}
 	}
 
-	if err := overlayLogDays(&c.Business, lookup); err != nil {
-		return err
-	}
 	setString("PAPERBOAT_SMTP_IDEMPOTENCY_HEADER", &c.Mail.SMTPIdempotencyHeader)
 	setDerived("PAPERBOAT_MAIL_SITE_URL", &c.Mail.SiteURL)
-	setString("PAPERBOAT_SUPPORT_EMAIL", &c.Mail.SupportEmail)
-	setString("PAPERBOAT_PRIVACY_URL", &c.Mail.PrivacyURL)
 
 	if v, ok := lookup("PAPERBOAT_LOG_LEVEL"); ok && strings.TrimSpace(v) != "" {
 		if err := c.LogLevel.UnmarshalText([]byte(v)); err != nil {
@@ -58,13 +53,6 @@ func overlayEnv(c *Config, lookup func(string) (string, bool), readFile func(str
 		}
 	}
 	if err := setSecret("PAPERBOAT_SENTRY_API_TOKEN", &c.Secrets.SentryAPIToken); err != nil {
-		return err
-	}
-	setString("PAPERBOAT_POSTHOG_HOST", &c.Analytics.PostHogHost)
-	setString("PAPERBOAT_POSTHOG_PROJECT_ID", &c.Analytics.PostHogProjectID)
-	setString("PAPERBOAT_POSTHOG_CAPTURE_HOST", &c.Analytics.PostHogCaptureHost)
-	setString("PAPERBOAT_POSTHOG_CAPTURE_KEY", &c.Analytics.PostHogCaptureKey)
-	if err := setSecret("PAPERBOAT_POSTHOG_PERSONAL_API_KEY", &c.Secrets.PostHogPersonalKey); err != nil {
 		return err
 	}
 	if err := setSecret("PAPERBOAT_TEST_FIXTURES_TOKEN", &c.Secrets.TestFixturesToken); err != nil {

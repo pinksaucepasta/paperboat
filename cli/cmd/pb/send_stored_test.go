@@ -348,6 +348,49 @@ func TestStoredSendGoesOnAfterTheSSOSignIn(t *testing.T) {
 	}
 }
 
+// An upload that a change of the server's file storage cut goes again from its first part.
+func TestStoredSendStartsAgainAfterAStorageChange(t *testing.T) {
+	_, _ = localDaemonReadinessTestConfig(t, true)
+	host, err := hybridkemtest.NewKey()
+	if err != nil {
+		t.Fatal(err)
+	}
+	puts, reports := 0, 0
+	bucket := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) { puts++ }))
+	defer bucket.Close()
+	backend := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		switch r.URL.Path[strings.LastIndex(r.URL.Path, "/")+1:] {
+		case "recipients":
+			writeAPIData(t, w, map[string]any{"recipients": []wire.Recipient{{MachineID: "machine_destination", HostPublic: host.Public}}})
+		case "metadata":
+			writeAPIData(t, w, map[string]bool{"stored": true})
+		case "viewers":
+			writeAPIData(t, w, map[string]any{"viewers": []api.StoredManifestViewer{}})
+		case "upload-urls":
+			writeAPIData(t, w, wire.URLs{URLs: []teambucket.Authority{{URL: bucket.URL + "/ciphertext"}}})
+		case "uploaded":
+			if reports++; reports == 1 {
+				w.Header().Set("Content-Type", "application/json")
+				w.WriteHeader(http.StatusConflict)
+				_, _ = io.WriteString(w, `{"error":{"code":"`+teambucket.CodeRestart+`","message":"changed"}}`)
+				return
+			}
+			writeAPIData(t, w, map[string]bool{"uploaded": true})
+		}
+	}))
+	defer backend.Close()
+	content := []byte("file bytes")
+	client := api.New(backend.URL, config.Credential{AccessToken: "test-access", ExpiresAt: time.Now().Add(time.Hour)}, backend.Client())
+	command := &cobra.Command{}
+	command.SetOut(io.Discard)
+	command.SetErr(io.Discard)
+	err = sendStoredFiles(t.Context(), command, client, api.TeamInboxRequest{RequestID: "request_1", ManifestDigest: strings.Repeat("ab", 32), Stored: true},
+		[]filetransfer.Source{{Basename: "file.bin", Size: int64(len(content)), SHA256: sha256.Sum256(content), Reader: bytes.NewReader(content)}}, bytes.Repeat([]byte{3}, 32), api.UserMachine{Alias: "recipient"}, false, nil)
+	if err != nil || puts != 2 || reports != 2 {
+		t.Fatalf("%v after %d uploads and %d reports", err, puts, reports)
+	}
+}
+
 // A send to a teammate names no file to the server; one to an own machine says only how many and how large.
 func TestPrepareSendSendsNoFileNames(t *testing.T) {
 	_, _ = localDaemonReadinessTestConfig(t, true)

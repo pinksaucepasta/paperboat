@@ -6,7 +6,7 @@ import { OneLine } from "@/components/one-line"
 import { Panel } from "@/components/page"
 import { Skeleton } from "@/components/ui/skeleton"
 import { useApiQuery, type Data } from "@/lib/api"
-import { isTelling, plainName } from "@/lib/setup-settings"
+import { isTelling, plainName, reason } from "@/lib/setup-settings"
 
 /** What was set when the server was set up, from the settings file on its machine: read only and without its secrets. */
 export function SetupSettings() {
@@ -34,7 +34,10 @@ export function SetupSettings() {
                   className="max-sm:max-w-full"
                   content={<span className="whitespace-nowrap max-sm:truncate">{plainName(setting.name)}</span>}
                 >
-                  <span className="font-mono">{setting.name}</span>
+                  <span className="flex flex-col">
+                    <span className="font-mono">{setting.name}</span>
+                    <span>{reason(setting.name)}</span>
+                  </span>
                 </HoverTip>
               </dt>
               <dd className="min-w-0">

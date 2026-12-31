@@ -572,16 +572,20 @@ func TestAnalyticsRoutesAreAdminOnlyAndSayWhenNotConfigured(t *testing.T) {
 			t.Errorf("%s must be admin only", route)
 		}
 	}
+	set := func(cfg posthogquery.Config) *posthogquery.Live {
+		return &posthogquery.Live{Current: func(context.Context) (posthogquery.Config, error) { return cfg, nil }}
+	}
+	off, on := set(posthogquery.Config{}), set(posthogquery.Config{Host: "https://posthog.example.test", ProjectID: "1", Key: "k"})
 	for _, tc := range []struct {
 		handler http.Handler
 		path    string
 		code    int
 		body    string
 	}{
-		{analyticsRead(nil, siteRead), "/x", 503, `analytics_not_configured`},
-		{analyticsRead(nil, consoleRead), "/x", 503, `analytics_not_configured`},
-		{analyticsRead(nil, siteRead), "/x?days=nope", 400, `invalid_request`},
-		{analyticsRead(posthogquery.New(posthogquery.Config{Host: "https://posthog.example.test", ProjectID: "1", Key: "k"}), consoleRead), "/x?days=5", 400, `invalid_request`},
+		{analyticsRead(off, siteRead), "/x", 503, `analytics_not_configured`},
+		{analyticsRead(off, consoleRead), "/x", 503, `analytics_not_configured`},
+		{analyticsRead(off, siteRead), "/x?days=nope", 400, `invalid_request`},
+		{analyticsRead(on, consoleRead), "/x?days=5", 400, `invalid_request`},
 	} {
 		w := httptest.NewRecorder()
 		tc.handler.ServeHTTP(w, httptest.NewRequest("GET", tc.path, nil))

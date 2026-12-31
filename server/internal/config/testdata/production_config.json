@@ -5,15 +5,7 @@
   "console_origin": "https://app.example-site.test",
   "site_url": "https://example-site.test",
   "invitation_lifetime_seconds": 2592000,
-  "invitation_mail_dedup_seconds": 86400,
-  "support_email": "contact@mail.example-site.test",
-  "privacy_url": "https://example-site.test/legal/privacy/"
- },
- "analytics": {
-  "posthog_host": "https://eu.posthog.com",
-  "posthog_project_id": "12345",
-  "posthog_capture_host": "https://eu.i.posthog.com",
-  "posthog_capture_key": "phc_placeholder"
+  "invitation_mail_dedup_seconds": 86400
  },
  "operator_bootstrap_email": "operator@example.test",
  "reporting": {
@@ -394,7 +386,7 @@
   "object_endpoint": "https://objects.example.test",
   "object_region": "fsn1",
   "object_bucket": "paperboat-diagnostics",
-  "object_internal_address": "",
+  "object_internal_address": "127.0.0.1:3900",
   "force_path_style": true,
   "retention": 1209600000000000
  },
@@ -451,7 +443,6 @@
  "secrets": {
   "certificate_dns_settings": "{\"api_token\":\"dns-token\"}",
   "sentry_api_token": "sntrys_placeholder",
-  "posthog_personal_api_key": "phx_placeholder",
   "status_nodes_token": "status-nodes-token-placeholder-0123456789",
   "test_fixtures_token": "test-fixtures-token-placeholder-0123456789",
   "sentry_dsn": "https://public@sentry.example.test/1",

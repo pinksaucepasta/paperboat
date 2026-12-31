@@ -333,7 +333,7 @@ var deletedTeamTables = []string{
 	"team_receipt_smtp", "team_machine_requests", "team_jit_requests", "team_sso_domains", "team_identity_state",
 	"team_domain_proofs", "team_oidc_providers", "team_company_identities", "team_agents",
 	"team_directory_group_roles", "terminal_browser_access_policies", "browser_viewer_policies", "audit_stream_destinations",
-	"team_buckets", "workspace_policies", "team_config_syncs",
+	"team_buckets", "workspace_policies",
 	"team_topic_bumps", "team_topic_base", // last: deleting members and bindings above publishes, and reads what the team's topics gave
 }
 
