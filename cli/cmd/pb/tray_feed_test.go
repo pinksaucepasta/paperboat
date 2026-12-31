@@ -344,6 +344,14 @@ func readyFeed(t *testing.T) (*trayFeed, *feedFake, *syncBuffer) {
 	return f, fake, out
 }
 
+// click is one click the app sent, run to its end.
+func (f *trayFeed) click(ctx context.Context, action string) {
+	if action == tray.ActionConnect || action == tray.ActionDisconnect {
+		f.wantSwitch(action == tray.ActionConnect, 0)
+	}
+	f.do(ctx, action)
+}
+
 func (f *trayFeed) setState(change func(*tray.State)) {
 	f.mu.Lock()
 	defer f.mu.Unlock()
@@ -391,8 +399,8 @@ func oneNotification(t *testing.T, out *syncBuffer) tray.Notification {
 
 func TestTrayFeedConnectAndDisconnectUseTheOnlineAndOfflineOperations(t *testing.T) {
 	f, fake, out := readyFeed(t)
-	f.do(t.Context(), tray.ActionConnect)
-	f.do(t.Context(), tray.ActionDisconnect)
+	f.click(t.Context(), tray.ActionConnect)
+	f.click(t.Context(), tray.ActionDisconnect)
 	if got := fake.ops(); !slices.Equal(got, []adminapi.Op{adminapi.OpOnline, adminapi.OpOffline}) {
 		t.Fatalf("operations %v", got)
 	}
@@ -421,15 +429,9 @@ func TestTrayFeedAFailedActionNotifiesWithItsOwnTitleAndTheError(t *testing.T) {
 				}
 				return true, adminapi.Response{}, errors.New("paperboatd said no")
 			}
-			before := out.menuCount(t)
-			f.do(t.Context(), action)
+			f.click(t.Context(), action)
 			if note := oneNotification(t, out); note.Title != title || note.Body != "paperboatd said no" || note.Action != "" {
 				t.Fatalf("notification %+v, want %q", note, title)
-			}
-			// The app's switch moved when it was clicked: a failed Connect or Disconnect sends the menu again so the
-			// switch is drawn back, though the menu itself did not change.
-			if switchAction := action == tray.ActionConnect || action == tray.ActionDisconnect; switchAction && out.menuCount(t) <= before {
-				t.Fatalf("no menu was sent after the failed %s (%d menus before and after)", action, before)
 			}
 		})
 	}
@@ -538,7 +540,7 @@ func TestTrayFeedARoleRefusalTurnsTheControlsOffSoTheMenuShowsStatusOnly(t *test
 	if text := out.menuText(t); !strings.Contains(text, "<disconnect>") || !strings.Contains(text, "<update>") {
 		t.Fatalf("fixture: the owner's menu offers the controls:\n%s", text)
 	}
-	f.do(t.Context(), tray.ActionConnect)
+	f.click(t.Context(), tray.ActionConnect)
 	text := out.menuText(t)
 	for _, controlled := range []string{"<connect>", "<disconnect>", "<update>", "<auto-update>"} {
 		if strings.Contains(text, controlled) {
@@ -1555,27 +1557,167 @@ func TestTrayFeedExitNodeOfflineFromTheStartIsNoNews(t *testing.T) {
 func TestTrayFeedActionsAreSingleFlight(t *testing.T) {
 	f, fake, _ := readyFeed(t)
 	started, release := make(chan struct{}, 2), make(chan struct{})
-	fake.override = func(request adminapi.Request) (bool, adminapi.Response, error) {
-		if request.Op == adminapi.OpOnline {
-			started <- struct{}{}
-			<-release
-			return true, adminapi.Response{OK: true}, nil
-		}
-		return false, adminapi.Response{}, nil
+	fake.pbFn = func([]string) ([]byte, error) {
+		started <- struct{}{}
+		<-release
+		return nil, nil
 	}
 	first := make(chan struct{})
-	go func() { f.do(t.Context(), tray.ActionConnect); close(first) }()
+	go func() { f.do(t.Context(), tray.ActionSignOut); close(first) }()
 	<-started
-	f.do(t.Context(), tray.ActionConnect) // a second click while the first runs returns at once and does nothing
-	f.do(t.Context(), tray.ActionDisconnect)
-	if got := fake.ops(); !slices.Equal(got, []adminapi.Op{adminapi.OpOnline, adminapi.OpOffline}) {
-		t.Fatalf("operations while the first connect runs: %v (the repeated click must not start another; another action may run)", got)
+	f.do(t.Context(), tray.ActionSignOut) // a second click while the first runs returns at once and does nothing
+	f.click(t.Context(), tray.ActionDisconnect)
+	if runs, ops := fake.pbRuns(), fake.ops(); len(runs) != 1 || !slices.Equal(ops, []adminapi.Op{adminapi.OpOffline}) {
+		t.Fatalf("while the first sign-out runs: pb runs %v, operations %v (the repeated click must not start another; another action may run)", runs, ops)
 	}
 	close(release)
 	<-first
-	f.do(t.Context(), tray.ActionConnect) // finished: a new click runs again
-	if n := fake.count(adminapi.OpOnline); n != 2 {
-		t.Fatalf("online ran %d times, want 2 (the first, and one after it finished)", n)
+	f.do(t.Context(), tray.ActionSignOut) // finished: a new click runs again
+	if runs := fake.pbRuns(); len(runs) != 2 {
+		t.Fatalf("sign-out ran %d times, want 2 (the first, and one after it finished)", len(runs))
+	}
+}
+
+// switchRow is the connection row of the last menu the feed sent: its status and whether the switch is on.
+func (s *syncBuffer) switchRow(t *testing.T) string {
+	t.Helper()
+	text := s.menuText(t)
+	line := strings.Split(text, "\n")[1]
+	line, _, _ = strings.Cut(line, "  <")
+	return line
+}
+
+const (
+	rowConnected     = "[switch on] Paperboat  (Connected)"
+	rowConnecting    = "[switch on] Paperboat  (Connecting…)"
+	rowDisconnecting = "[switch off] Paperboat  (Disconnecting…)"
+	rowDisconnected  = "[switch off] Paperboat  (Disconnected)"
+)
+
+// paperboatdSwitch makes the fake paperboatd follow the switch operations, as the real one does.
+func (f *feedFake) paperboatdSwitch(before func(adminapi.Op)) {
+	f.override = func(request adminapi.Request) (bool, adminapi.Response, error) {
+		if request.Op == adminapi.OpOnline || request.Op == adminapi.OpOffline {
+			before(request.Op)
+			f.mu.Lock()
+			f.offline = request.Op == adminapi.OpOffline
+			f.mu.Unlock()
+		}
+		return false, adminapi.Response{}, nil
+	}
+}
+
+// The line follows the switch from the click to the state it asked for, and nothing older moves it back on the way.
+func TestTrayFeedSwitchAndLineMoveTogether(t *testing.T) {
+	f, fake, out := readyFeed(t)
+	expect := func(step, want string) {
+		t.Helper()
+		if got := out.switchRow(t); got != want {
+			t.Fatalf("%s: %s, want %s", step, got, want)
+		}
+	}
+	expect("at first", rowConnected)
+	fake.paperboatdSwitch(func(op adminapi.Op) {
+		if op == adminapi.OpOffline {
+			expect("while it stops", rowDisconnecting)
+			f.readLocal(t.Context()) // still online
+			f.observeSnapshot(localapi.Snapshot{DaemonState: "ready"})
+			expect("after the old state was read again", rowDisconnecting)
+			return
+		}
+		expect("while it starts", rowConnecting)
+	})
+	f.click(t.Context(), tray.ActionDisconnect)
+	expect("stopped", rowDisconnected)
+	f.observeSnapshot(localapi.Snapshot{DaemonState: "ready"}) // sent before the daemon stopped
+	expect("after a late snapshot", rowDisconnected)
+	f.setState(func(s *tray.State) { s.Snapshot = localapi.Snapshot{} }) // its stream ended
+	f.click(t.Context(), tray.ActionConnect)
+	expect("started, the daemon not there yet", rowConnecting)
+	f.observeSnapshot(localapi.Snapshot{DaemonState: "ready"})
+	expect("the daemon answers", rowConnected)
+}
+
+// A status read that began before the click and ends after it says nothing about the connection.
+func TestTrayFeedAStatusReadBeforeTheClickIsOldNews(t *testing.T) {
+	f, fake, out := readyFeed(t)
+	reading, answer, slow := make(chan struct{}), make(chan struct{}), true
+	fake.override = func(request adminapi.Request) (bool, adminapi.Response, error) {
+		fake.mu.Lock()
+		first := slow && request.Op == adminapi.OpStatus
+		if first {
+			slow = false
+		}
+		if request.Op == adminapi.OpOffline {
+			fake.offline = true
+		}
+		fake.mu.Unlock()
+		if first {
+			close(reading)
+			<-answer
+			result, _ := json.Marshal(adminapi.Status{Version: buildinfo.Version, Online: true, HostReady: true})
+			return true, adminapi.Response{OK: true, Result: result}, nil
+		}
+		return false, adminapi.Response{}, nil
+	}
+	read := make(chan struct{})
+	go func() { f.readLocal(t.Context()); close(read) }()
+	<-reading
+	f.click(t.Context(), tray.ActionDisconnect)
+	close(answer)
+	<-read
+	if got := out.switchRow(t); got != rowDisconnected {
+		t.Fatalf("%s, want %s", got, rowDisconnected)
+	}
+}
+
+// Clicks made while a change runs end in the last one, never in two changes at once.
+func TestTrayFeedQuickClicksEndInTheLastOne(t *testing.T) {
+	f, fake, out := readyFeed(t)
+	started, release := make(chan struct{}, 4), make(chan struct{})
+	fake.paperboatdSwitch(func(adminapi.Op) { started <- struct{}{}; <-release })
+	var runs sync.WaitGroup
+	for click, on := range []bool{false, true, false, true, false} {
+		f.wantSwitch(on, click+1)
+		runs.Go(func() { f.do(t.Context(), tray.SwitchAction(on)) })
+		if click == 0 {
+			<-started
+		}
+	}
+	if got := out.switchRow(t); got != rowDisconnecting {
+		t.Fatalf("while the first change runs: %s", got)
+	}
+	close(release)
+	runs.Wait()
+	if got, ops := out.switchRow(t), fake.ops(); got != rowDisconnected || len(ops) != 2 || ops[1] != adminapi.OpOffline {
+		t.Fatalf("%s after %v, want %s after the first and the last change", got, ops, rowDisconnected)
+	}
+	messages := out.messages(t)
+	for i := len(messages) - 1; i >= 0; i-- {
+		if messages[i].Menu != nil {
+			if messages[i].Menu.Click != 5 {
+				t.Fatalf("the last menu knows of click %d, want 5", messages[i].Menu.Click)
+			}
+			return
+		}
+	}
+}
+
+// A failed click puts the switch back and says why.
+func TestTrayFeedAFailedSwitchGoesBackAndSaysWhy(t *testing.T) {
+	f, fake, out := readyFeed(t)
+	fake.override = func(request adminapi.Request) (bool, adminapi.Response, error) {
+		return request.Op == adminapi.OpOffline, adminapi.Response{}, errors.New("paperboatd said no")
+	}
+	f.runSwitch(t.Context()) // nothing clicked: nothing to do
+	f.wantSwitch(false, 1)
+	f.runSwitch(t.Context())
+	if text := out.menuText(t); !strings.Contains(text, "[switch on] Paperboat  (Couldn't disconnect)  <disconnect>\npaperboatd said no  (disabled)\n") {
+		t.Fatalf("menu after the failure:\n%s", text)
+	}
+	f.readLocal(t.Context())
+	if text := out.menuText(t); !strings.Contains(text, "paperboatd said no") {
+		t.Fatalf("the reason was gone at the next read:\n%s", text)
 	}
 }
 
