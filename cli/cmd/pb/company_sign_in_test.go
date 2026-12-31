@@ -185,7 +185,7 @@ func TestAnAPITokenIsNotAskedToSignInAtTheCompany(t *testing.T) {
 		t.Fatal(err)
 	}
 	profile.ServerAuthorized = true
-	if err := store.Save(profile, credential); err != nil {
+	if err := store.Replace(profile, credential); err != nil {
 		t.Fatal(err)
 	}
 	code, output := team.run(t.Context(), "switch", "team-a")

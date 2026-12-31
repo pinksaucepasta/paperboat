@@ -969,15 +969,19 @@ func TestBrowserLoginSignsInEnrolledDeviceOnly(t *testing.T) {
 // An account whose person has not confirmed their email adds no computer: the wait ends at once and says how.
 func TestLoginBeforeTheEmailIsConfirmedStopsAndSaysHow(t *testing.T) {
 	const want = "Confirm your email first: sign in once with ada@example.test. Do it in the Paperboat console, then try again."
-	f := &loginDeviceFixture{unconfirmed: true}
-	srv := loginDeviceServer(t, f)
-	ctx := loginDeviceContext(t, srv, func(d *authDependencies) {
-		d.localMachineID = func(*config.Config) (string, error) { return "", nil }
-	})
-	path, _ := browserLoginFixture(t, srv.URL)
-	out, err := runBrowserLogin(t, ctx, path, "login", "--no-browser")
-	if err == nil || userFacingError(err) != want || strings.Contains(out, "confirm_email_first") || f.polls != 1 || !f.canceled {
-		t.Fatalf("login: %v (%d polls, canceled %t)\n%s", err, f.polls, f.canceled, out)
+	for name, args := range map[string][]string{"browser": {"login", "--no-browser"}, "access key": {"login", "--api-token", "pbat_" + strings.Repeat("a", 40)}} {
+		t.Run(name, func(t *testing.T) {
+			f := &loginDeviceFixture{unconfirmed: true}
+			srv := loginDeviceServer(t, f)
+			ctx := loginDeviceContext(t, srv, func(d *authDependencies) {
+				d.localMachineID = func(*config.Config) (string, error) { return "", nil }
+			})
+			path, _ := browserLoginFixture(t, srv.URL)
+			out, err := runBrowserLogin(t, ctx, path, args...)
+			if err == nil || userFacingError(err) != want || strings.Contains(out, "confirm_email_first") || f.polls != 1 || f.canceled != (name == "browser") {
+				t.Fatalf("login: %v (%d requests, canceled %t)\n%s", err, f.polls, f.canceled, out)
+			}
+		})
 	}
 	refused := &api.APIError{Status: http.StatusForbidden, Code: api.ConfirmEmailFirstCode, Details: map[string]any{"email": "ada@example.test"}}
 	if failure := classifyCLIJSONError(refused); failure.Code != api.ConfirmEmailFirstCode || failure.Message != want || failure.Recovery != want || failure.StateChanged != false {

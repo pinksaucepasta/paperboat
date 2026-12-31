@@ -151,6 +151,10 @@ func TestASignInThatRunsOutDuringThePassFailsNothing(t *testing.T) {
 			_, _ = w.Write([]byte(`{"data":{"items":[{"id":"personal","name":"Personal","kind":"personal","role":"owner"},{"id":"team-a","name":"A","kind":"team","role":"member","sso_required":true,"sso_signed_in":true}]}}`))
 			return
 		}
+		if r.URL.Query().Get("workspace") != "team-a" {
+			_, _ = w.Write([]byte(`{"data":{"items":[],"pagination":{"limit":200,"offset":0,"total":0,"next_offset":null}}}`))
+			return
+		}
 		w.WriteHeader(http.StatusForbidden)
 		_, _ = w.Write([]byte(`{"error":{"code":"team_sso_required","message":"sign in"}}`))
 	}))
