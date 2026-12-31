@@ -7,7 +7,7 @@ import { api, meQuery, useApiQuery, type Me } from "@/lib/api"
 import { accountDeletionLive } from "@/lib/account-deletion"
 import { setVaultLockAfter, useVaultLockAfter } from "@/lib/envvault/crypto"
 import { setAnalyticsOff, setHideEmail, useAnalyticsOff, useHideEmail } from "@/lib/privacy"
-import { SignInMethodsSection, SignInSessionsSection } from "@/components/accounts/account-sign-in"
+import { PasskeysSection, SignInMethodsSection, SignInSessionsSection } from "@/components/accounts/account-sign-in"
 import { PersonalStorage } from "@/components/team/team-storage"
 import { CliSessions } from "@/components/cli-sessions"
 import { useFeature } from "@/lib/features"
@@ -102,6 +102,7 @@ export function Account() {
         </SettingRow>
       </Section>
       {ownAccounts && <SignInMethodsSection />}
+      {ownAccounts && <PasskeysSection />}
       {ownBucket && <PersonalStorage />}
       <TerminalThemeSection />
       {/* Over relays that are all the owner's own, transfers are always Unlimited. */}

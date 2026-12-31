@@ -86,7 +86,9 @@ async function relay(request: NextRequest, { params }: { params: Promise<{ path:
   // What opens an operator session answers with its CSRF token.
   const signIn =
     request.method === "POST" &&
-    /^(operator\/(login|setup)|auth\/links\/use|auth\/providers\/[^/]+\/callback)$/.test(path.join("/"))
+    /^(operator\/(login|setup|passkeys\/sign-in)|auth\/links\/use|auth\/providers\/[^/]+\/callback)$/.test(
+      path.join("/"),
+    )
   const signOut = request.method === "POST" && path.join("/") === "operator/logout"
   let body: BodyInit | null = upstream.status === 204 ? null : await upstream.arrayBuffer()
   let csrfToken: string | undefined

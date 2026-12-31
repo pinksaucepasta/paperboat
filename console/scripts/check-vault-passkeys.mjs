@@ -5,6 +5,7 @@
 import { createHash } from "node:crypto"
 import { mkdirSync } from "node:fs"
 import { complete, schemaOf } from "./pages-stub.mjs"
+import { account as signInAccount, servePasskeys } from "./passkeys-stub.mjs"
 
 const { chromium } = await import(process.env.PW_MODULE ?? "playwright-core")
 const origin = process.env.ORIGIN ?? "http://localhost:3171"
@@ -75,7 +76,7 @@ const narrow = { width: 360, height: 780 }
 const browser = await chromium.launch({ executablePath: process.env.PW_CHROMIUM })
 
 /** A new browser of the account, with an authenticator of its own (`prf: null`: none). */
-async function open(server, { prf = true, webauthn = true } = {}) {
+async function open(server, { prf = true, webauthn = true, own } = {}) {
   const context = await browser.newContext({ viewport: wide, colorScheme: "light", reducedMotion: "reduce" })
   await context.addCookies([
     { name: "pb-dev-session", value: "rows", url: origin },
@@ -83,6 +84,10 @@ async function open(server, { prf = true, webauthn = true } = {}) {
   ])
   if (!webauthn) await context.addInitScript(() => delete window.PublicKeyCredential)
   await serve(context, server)
+  if (own) {
+    await context.addCookies([{ name: "pb-stub", value: "selfhost", url: origin }])
+    await servePasskeys(context, own, "auth")
+  }
   const page = await context.newPage()
   page.setDefaultTimeout(30_000)
   page.on("pageerror", (error) => pass("no page error", false, error.message.slice(0, 200)))
@@ -455,6 +460,58 @@ await section("the whole way", async () => {
   await page.waitForTimeout(1500)
   pass("a removed passkey opens nothing", (await button(page, "Unlock with passkey").count()) === 0)
   pass("no secret left the browser", !server.sent.some((request) => request.includes(password)))
+  await context.close()
+})
+
+await section("one passkey for the sign-in and the vault", async () => {
+  const server = account()
+  const own = signInAccount()
+  const { context, page, cdp, id } = await open(server, { own })
+  const kept = async () => (await cdp.send("WebAuthn.getCredentials", { authenticatorId: id })).credentials.length
+  const proof = async () => {
+    const dialog = page.getByRole("dialog").filter({ hasText: "Add passkey" })
+    await dialog.getByLabel("Password", { exact: true }).fill(password)
+    await dialog.getByLabel("6-digit code").fill("123456")
+  }
+  await setUp(page)
+  await button(page, "Add passkey").click()
+  await proof()
+  await opened(page)
+  pass(
+    "the vault's setup makes one passkey for both",
+    (await kept()) === 1 && server.passkeys[0]?.id === own.passkeys[0]?.id && server.passkeys[0].name === "Mac",
+  )
+  pass("the bell offers no other", !(await offeredInBell(page)))
+  await lock(page)
+  await button(page, "Unlock with passkey").click()
+  await opened(page)
+  pass("it opens the vault", true)
+  await visit(page, "/account")
+  await button(page, "Actions for Mac").click()
+  await page.getByRole("menuitem", { name: "Remove" }).click()
+  pass(
+    "removing it says what both lose",
+    await shown(page.getByText("You can no longer sign in or unlock your vault with it.")),
+  )
+  await button(page.getByRole("alertdialog"), "Remove").click()
+  await page.getByRole("alertdialog").waitFor({ state: "detached" })
+  await button(page, "Actions for Mac").waitFor({ state: "detached" })
+  pass("and removes it from both", !server.passkeys.length && !own.passkeys.length)
+
+  await cdp.send("WebAuthn.clearCredentials", { authenticatorId: id }) // as the password manager does when told
+  await visit(page, "/environment/settings")
+  await button(page, "Add passkey").click()
+  await proof()
+  const dialog = page.getByRole("dialog").filter({ has: page.locator("#passkey-password") })
+  await dialog.locator("#passkey-password").fill(password)
+  await button(dialog, "Continue").click()
+  await button(page, "Actions for Mac").waitFor()
+  pass("in Settings too", (await kept()) === 1 && server.passkeys[0].id === own.passkeys[0].id)
+  const answers = server.sent.filter((request) => request.includes('"clientExtensionResults"'))
+  pass(
+    "the passkey's value stays in the browser",
+    answers.length === 2 && answers.every((request) => request.includes('"clientExtensionResults":{}')),
+  )
   await context.close()
 })
 

@@ -54,7 +54,8 @@ func (s *Service) VerifyFactor(ctx context.Context, cookie, csrf, code string) (
 		if err = dropWaitingTx(ctx, tx, cookie); err != nil {
 			return err
 		}
-		out, err = s.finishTx(ctx, tx, w.userID, w.method)
+		// Somebody who needs a recovery code has lost something: no moment to offer more.
+		out, err = s.finishTx(ctx, tx, w.userID, w.method, w.method == methodPassword && credentials.IsTOTPCode(credentials.NormalizeCode(code)))
 		return err
 	})
 	if err == nil && !right {
@@ -149,7 +150,7 @@ func (s *Service) ConfirmFactor(ctx context.Context, p Person, code string) (cod
 			if err = s.Auth.MaySignInTx(ctx, tx, userID); err != nil {
 				return err
 			}
-			out, err = s.finishTx(ctx, tx, userID, w.method)
+			out, err = s.finishTx(ctx, tx, userID, w.method, false)
 		}
 		return err
 	})

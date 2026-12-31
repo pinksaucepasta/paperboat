@@ -5485,6 +5485,7 @@ passing
 passkey
 passkey_known
 passkey_limit
+passkey_refused
 passkeys
 passphrase
 password
@@ -8879,6 +8880,7 @@ user_code
 user_cpu_ms
 user_credentials
 user_data
+user_handle
 user_id
 user_machine
 user_machine_access_sessions

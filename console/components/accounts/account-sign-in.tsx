@@ -11,18 +11,22 @@ import { useMutation, useQueryClient } from "@tanstack/react-query"
 import { useState } from "react"
 import {
   accountCall,
+  passkeyServer,
   signInMethodsQuery,
   signInOptionsQuery,
+  signInPasskeysQuery,
   signInSessionsPageSize,
   signInSessionsQuery,
   startProvider,
   type RecoveryCodes as Codes,
 } from "@/lib/accounts"
 import { useApiQuery } from "@/lib/api"
+import { removePasskey, useVaultPasskeys } from "@/lib/envvault/passkeys"
 import { Failed } from "@/components/error-reference"
 import { FormDialog } from "@/components/form-dialog"
 import { TextField } from "@/components/fields"
 import { NewPassword } from "@/components/new-password"
+import { SignInPasskeys } from "@/components/passkey-list"
 import { SecondFactorSetup } from "@/components/accounts/second-factor"
 import { ConfirmAction } from "@/components/list-toolbar"
 import { LoadError } from "@/components/load-error"
@@ -178,6 +182,36 @@ export function SignInMethodsSection() {
         />
       )}
     </Section>
+  )
+}
+
+/** Passkeys, each in place of the password and the second factor. One that also opens the vault stops doing that with it. */
+export function PasskeysSection() {
+  const list = useApiQuery(signInPasskeysQuery)
+  const methods = useApiQuery(signInMethodsQuery).data
+  const options = useApiQuery(signInOptionsQuery).data
+  const vault = useVaultPasskeys()
+  const opensVault = (id: string) => vault.data?.passkeys.some((passkey) => passkey.id === id)
+  const remove = async (id: string) => {
+    if (opensVault(id)) {
+      await removePasskey(id)
+      void vault.refetch()
+    }
+    return passkeyServer.remove(id)
+  }
+  return (
+    <SignInPasskeys
+      query={list}
+      queryKey={signInPasskeysQuery.queryKey}
+      server={{ ...passkeyServer, remove }}
+      proof={methods && { password: methods.password, code: methods.second_factor.on }}
+      on={options?.passkeys}
+      removeSays={(id) =>
+        opensVault(id)
+          ? "You can no longer sign in or unlock your vault with it."
+          : "You can no longer sign in with it."
+      }
+    />
   )
 }
 
