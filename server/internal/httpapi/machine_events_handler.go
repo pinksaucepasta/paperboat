@@ -217,16 +217,14 @@ type accountEventWaiter interface {
 	WaitAccount(ctx context.Context, account string, known map[string]int64, maxWait time.Duration) (map[string]int64, error)
 }
 
-// accountEventsWait answers 200 with the topics whose generation differs from the caller's, or 204 after
-// machineevents.MaxWait. The account is the authenticated principal's: nothing in the request names another. It covers
-// the whole account, never a workspace, so a workspace selector is refused, and so is an API token (directly or as a
-// session started from one): a token is pinned to a workspace this answer would not honor.
 // accountPresence is what a phone's presence hangs on (metering.RuntimeRepository), by its sign-in's session id.
 type accountPresence interface {
 	TouchMachinePresence(ctx context.Context, id string) error
 	ForgetPresence(id string)
 }
 
+// accountEventsWait answers 200 with the account's topics whose generation differs from the caller's, or 204 after
+// machineevents.MaxWait. A workspace selector and an API token are refused: the answer covers the whole account.
 func accountEventsWait(waiter accountEventWaiter, presence accountPresence) http.HandlerFunc {
 	return func(w http.ResponseWriter, r *http.Request) {
 		principal, ok := principalFromContext(r.Context())

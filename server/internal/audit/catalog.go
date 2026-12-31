@@ -22,8 +22,8 @@ const Automatic = "automatic"
 const Operators = "operators"
 
 // catalog names every event type the server writes: the thing it is about, a dot, and what happened to it in the past tense.
-// audit.Writer refuses an unknown type under test, and TestCatalogCoversSource checks the writers, so a new event type must
-// be added here.
+// audit.Writer refuses an unknown type under test, and TestCatalogMatchesSource checks the writers, so a new
+// event type must be added here.
 var catalog = map[string]Kind{}
 
 func init() {

@@ -1095,9 +1095,9 @@ func relayGrantMembershipParts(memberships []networkScope) [][]networkScope {
 // a per-pair machine_network scope per peer in the configuration, becomes the account's one network
 // (peernetwork.AccountNetworkID) in each direction this endpoint holds; the relay pairs two endpoints of one account
 // holding it in opposite directions (derpquic membership.go). A peer without a mesh scope (a team or another
-// account's endpoint) adds its relay scopes (relayGrantScopes), each once. A grant is then O(memberships), not
-// O(peers): a mesh endpoint of any account size carries one or two. None is left out: relayGrantMembershipParts splits
-// them into as many parts as the relay's token bound needs.
+// account's endpoint) adds its relay scopes, each once (peernetwork.RelayGrantMemberships). A grant is then
+// O(memberships), not O(peers): a mesh endpoint of any account size carries one or two. None is left out:
+// relayGrantMembershipParts splits them into as many parts as the relay's token bound needs.
 func relayGrantMemberships(self networkBinding, peers []networkPeer, grantExpiry int64) []networkScope {
 	relayable := make([][]networkScope, 0, len(peers))
 	for _, peer := range peers {

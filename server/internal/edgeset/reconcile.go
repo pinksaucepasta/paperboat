@@ -329,7 +329,7 @@ const SweepEvery = 15 * time.Second
 const FullSweepEvery = 20
 
 // Sweep reconciles the workspaces whose set would change: with full false only by the quick test (SweepEvery), with
-// full true by every test (the worker's every FullSweepEvery-th run, and ReconcileAll).
+// full true by every test (the worker's every FullSweepEvery-th run).
 func Sweep(ctx context.Context, database *db.DB, now time.Time, full bool) (int, error) {
 	const page = 100
 	query := quickScopesSQL

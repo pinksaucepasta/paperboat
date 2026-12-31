@@ -1218,7 +1218,7 @@ func routePattern(r *http.Request, routes *http.ServeMux) string {
 	return pattern
 }
 
-// accessLogWithHealth is accessLog that also counts each request towards its route's health.
+// accessLogWithHealth logs each request and counts it towards its route's health.
 func accessLogWithHealth(logger *slog.Logger, routes *http.ServeMux, health *routeHealth, next http.Handler) http.Handler {
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		start := time.Now()

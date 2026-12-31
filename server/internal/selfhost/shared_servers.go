@@ -376,7 +376,7 @@ func (s *Service) changeShare(ctx context.Context, actor string, scope Scope, id
 	return nil
 }
 
-// serverRunsSQL is whether anyone who has the server aliased v needs a role of it.
+// serverRunsTunnelsSQL and serverRunsRelaySQL are whether anyone who has the server aliased v needs that role of it.
 const (
 	serverRunsTunnelsSQL = `(v.runs_tunnels OR EXISTS(SELECT 1 FROM paperboat.selfhost_server_accounts sa WHERE sa.server_id=v.server_id AND sa.runs_tunnels))`
 	serverRunsRelaySQL   = `(v.runs_relay OR EXISTS(SELECT 1 FROM paperboat.selfhost_server_accounts sa WHERE sa.server_id=v.server_id AND sa.runs_relay))`

@@ -142,8 +142,6 @@ func resourceUsageNative(identities machineRequestVerifier, service *resourceusa
 	}
 }
 
-// machineAuditBacklog accepts a host's offline session events. The
-// machine proof signs the whole body; the path names the same machine.
 // offlineTerminalAdopter is what the host's registration needs from the machines service.
 type offlineTerminalAdopter interface {
 	AdoptOfflineTerminalSession(ctx context.Context, userID, userMachineID, sessionID string) (usermachines.TerminalSession, error)
@@ -194,6 +192,8 @@ func machineOfflineTerminalSession(identities machineRequestVerifier, machines o
 	}
 }
 
+// machineAuditBacklog accepts a host's offline session events. The machine proof signs the whole body; the path
+// names the same machine.
 func machineAuditBacklog(identities machineRequestVerifier, machines *usermachines.Service) http.HandlerFunc {
 	return func(w http.ResponseWriter, r *http.Request) {
 		noStore(w)
