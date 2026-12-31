@@ -483,33 +483,38 @@ function TerminalName({
   const label = (muted?: boolean) => (
     <>
       <span className={cn("truncate-x min-w-0 font-medium trim-cap", muted && "text-muted-foreground")}>{name}</span>
-      <span className="truncate text-xs font-normal text-muted-foreground">{status?.message || ownName || "\u00a0"}</span>
+      <span className="truncate text-xs font-normal text-muted-foreground">
+        {status?.message || ownName || "\u00a0"}
+      </span>
     </>
   )
   return (
     <div className="flex min-w-0 items-center gap-2">
       <span className="flex min-w-0 items-baseline gap-1.5">
-      <WithDot capitals dot={open && <TerminalDot session={session} details={details} now={now} machines={machines} />}>
-        {open && !isAway(session) ? (
-          // Terminals open in their own tab, like a meeting from a calendar.
-          <a
-            href={hrefOf(session)}
-            target="_blank"
-            rel="noopener"
-            className="flex min-w-0 flex-col after:absolute after:inset-0"
-          >
-            {label()}
-          </a>
-        ) : (
-          // A closed terminal's shell is gone, and an unreachable one can't be opened until its machine is back.
-          <span className="flex min-w-0 flex-col">{label(true)}</span>
+        <WithDot
+          capitals
+          dot={open && <TerminalDot session={session} details={details} now={now} machines={machines} />}
+        >
+          {open && !isAway(session) ? (
+            // Terminals open in their own tab, like a meeting from a calendar.
+            <a
+              href={hrefOf(session)}
+              target="_blank"
+              rel="noopener"
+              className="flex min-w-0 flex-col after:absolute after:inset-0"
+            >
+              {label()}
+            </a>
+          ) : (
+            // A closed terminal's shell is gone, and an unreachable one can't be opened until its machine is back.
+            <span className="flex min-w-0 flex-col">{label(true)}</span>
+          )}
+        </WithDot>
+        {status && (
+          <span className="hidden shrink-0 text-xs text-muted-foreground sm:inline" aria-hidden>
+            {statusWords[status.state]}
+          </span>
         )}
-      </WithDot>
-      {status && (
-        <span className="hidden shrink-0 text-xs text-muted-foreground sm:inline" aria-hidden>
-          {statusWords[status.state]}
-        </span>
-      )}
       </span>
       {/* Someone else's terminal; your own need no label. */}
       {session.role !== "owner" && (
