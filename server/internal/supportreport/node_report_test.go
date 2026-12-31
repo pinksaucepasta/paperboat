@@ -79,8 +79,12 @@ func TestReportsReachTheirOwnProjects(t *testing.T) {
 			t.Errorf("a node's line holds %q", private)
 		}
 	}
-	if strings.Contains(got["1"], "node_") || strings.Contains(got["4"], "node_a") {
-		t.Error("a node's report is in another project")
+	for project, others := range map[string][]string{"1": {"node_a", "node_b", "node_c"}, "4": {"node_a", "node_c"}, "5": {"node_b"}, "6": {"node_a", "node_b", "node_c"}} {
+		for _, node := range others { // whole IDs: the server's own failure names this file, node_report_test.go
+			if strings.Contains(got[project], `"`+node+`"`) {
+				t.Errorf("project %s holds something of %s: %s", project, node, got[project])
+			}
+		}
 	}
 	if n := strings.Count(got["5"], "relay started"); n != 30 {
 		t.Errorf("%d lines of other people's nodes, want 30", n)
