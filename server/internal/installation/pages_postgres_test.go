@@ -45,10 +45,16 @@ func TestThePagesMoveWithoutAGapOnPostgres(t *testing.T) {
 		}
 	}
 	server, other, third := newTestMachine(t), newTestMachine(t), newTestMachine(t)
-	if joined, err := server.join(ctx, machines, line("", "server", "console", "admin")); err != nil || joined.ClientAddressKey != "" {
+	if joined, err := server.join(ctx, machines, line("", "server", "console", "admin", "storage", "tracker")); err != nil || joined.ClientAddressKey != "" {
 		t.Fatalf("%+v %v", joined, err)
 	}
 	named(server.id)
+	if err := server.pages(ctx, machines, PagesRequest{Leave: []string{"storage", "tracker"}}); err != nil {
+		t.Fatalf("the storage and the tracker cannot be taken away: %v", err)
+	}
+	if err := server.pages(ctx, machines, PagesRequest{Serve: []string{"tracker"}}); !errors.Is(err, ErrMachine) {
+		t.Fatalf("a part that is no page was served: %v", err)
+	}
 
 	early := line("operator_1", "console")
 	used := line(CommandLine, "console", "watcher") // as from the admin panel: the page gets the key too

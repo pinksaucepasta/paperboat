@@ -24,6 +24,11 @@ func IsPage(part installation.Part) bool {
 	return part == installation.Console || part == installation.Admin
 }
 
+// CanLeave reports whether part can be taken out of the settings file again: a page, and what the server also has elsewhere or goes without.
+func CanLeave(part installation.Part) bool {
+	return IsPage(part) || part == installation.Storage || part == installation.Tracker
+}
+
 // PagesInstalled reports whether dir runs pages without the server.
 func PagesInstalled(dir string) bool { return fileExists(filepath.Join(dir, pagesFile)) }
 
@@ -175,12 +180,12 @@ func (m Machine) ForgetNode(dir string) (Machine, error) {
 	return m, m.save(dir)
 }
 
-// LeavePages tells the server that this machine no longer runs pages.
-func (m Machine) LeavePages(ctx context.Context, dir string, pages []installation.Part) (Machine, error) {
-	if err := m.post(ctx, dir, pagesPath, map[string][]installation.Part{"leave": pages}, &struct{}{}); err != nil {
+// LeaveParts tells the server that this machine no longer runs parts that CanLeave.
+func (m Machine) LeaveParts(ctx context.Context, dir string, parts []installation.Part) (Machine, error) {
+	if err := m.post(ctx, dir, pagesPath, map[string][]installation.Part{"leave": parts}, &struct{}{}); err != nil {
 		return m, err
 	}
-	gone := func(part installation.Part) bool { return slices.Contains(pages, part) }
+	gone := func(part installation.Part) bool { return slices.Contains(parts, part) }
 	m.Parts, m.Taking = slices.DeleteFunc(m.Parts, gone), slices.DeleteFunc(m.Taking, gone)
 	return m, m.save(dir)
 }

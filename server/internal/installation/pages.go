@@ -24,13 +24,18 @@ func page(part string) bool {
 	return part == string(installation.Console) || part == string(installation.Admin)
 }
 
+// canLeave: a machine may also stop running these, while the rest of it stays.
+func canLeave(part string) bool {
+	return page(part) || part == string(installation.Storage) || part == string(installation.Tracker)
+}
+
 func withoutPages(parts []string) []string { return slices.DeleteFunc(slices.Clone(parts), page) }
 
 func pagesOf(parts []string) []string {
 	return slices.DeleteFunc(slices.Clone(parts), func(part string) bool { return !page(part) })
 }
 
-// PagesRequest names the pages that answer on this machine with their certificate, and those it no longer runs.
+// PagesRequest names the pages that answer on this machine with their certificate, and the parts it no longer runs.
 type PagesRequest struct {
 	Serve []string `json:"serve,omitempty"`
 	Leave []string `json:"leave,omitempty"`
@@ -69,7 +74,7 @@ var dialPage = func(ctx context.Context, address string) error {
 	return connection.Close()
 }
 
-// Pages gives the machine that sent r the names of the pages it serves, or takes pages from it. It may be sent again.
+// Pages gives the machine that sent r the names of the pages it serves, or takes parts from it. It may be sent again.
 func (m *Machines) Pages(ctx context.Context, r *http.Request, body []byte) error {
 	id, parts, err := m.Signer(ctx, r, body)
 	if err != nil {
@@ -83,8 +88,8 @@ func (m *Machines) Pages(ctx context.Context, r *http.Request, body []byte) erro
 	if len(asked) == 0 && len(pagesOf(parts)) > 0 { // it only asks for PageSettings
 		return nil
 	}
-	if len(asked) == 0 || len(asked) > 2 || len(withoutPages(asked)) > 0 || len(asked) == 2 && asked[0] == asked[1] ||
-		slices.ContainsFunc(in.Serve, func(p string) bool { return !slices.Contains(parts, p) }) {
+	if len(asked) == 0 || slices.ContainsFunc(in.Leave, func(p string) bool { return !canLeave(p) || slices.Contains(in.Serve, p) }) ||
+		slices.ContainsFunc(in.Serve, func(p string) bool { return !page(p) || !slices.Contains(parts, p) }) {
 		return ErrMachine
 	}
 	in.Serve = append([]string{}, in.Serve...) // nil would be NULL in the queries

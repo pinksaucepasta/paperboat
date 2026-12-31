@@ -38,8 +38,8 @@ type machineInstall struct {
 	removeNode  bool // the settings file no longer names the node, which the machine record lists: take it off
 }
 
-// joinedMachine is who this machine is, nil before it joined. A part that runs here and is not in parts any more is refused; only a
-// page, or the node, can be taken away (pbh apply removes the node then).
+// joinedMachine is who this machine is, nil before it joined. A part that runs here and is not in parts any more is refused; only
+// a page, the file storage, the error tracker or the node can be taken away (pbh apply removes the node then).
 func joinedMachine(dir, server string, parts []installation.Part) (*containers.Machine, error) {
 	m, err := containers.LoadMachine(dir)
 	if errors.Is(err, fs.ErrNotExist) {
@@ -55,7 +55,7 @@ func joinedMachine(dir, server string, parts []installation.Part) (*containers.M
 		return nil, commandError(fmt.Sprintf("this machine belongs to %s; run pbh uninstall before it joins another server", m.ServerURL))
 	}
 	for _, part := range m.Parts {
-		if !slices.Contains(parts, part) && !containers.IsPage(part) && part != installation.Node {
+		if !slices.Contains(parts, part) && !containers.CanLeave(part) && part != installation.Node {
 			return nil, commandError(fmt.Sprintf("the %s runs on this machine and pbh cannot take a single part away: put it back into %s, or run pbh uninstall", part, installation.PartsHere))
 		}
 	}
@@ -255,9 +255,11 @@ func joinMachine(ctx context.Context, in *machineInstall, out io.Writer) (m cont
 		}
 		fmt.Fprintf(out, "Machine added as %s\n", name)
 	}
-	gone := slices.DeleteFunc(slices.Clone(m.Parts), func(part installation.Part) bool { return !containers.IsPage(part) || slices.Contains(in.parts, part) })
+	gone := slices.DeleteFunc(slices.Clone(m.Parts), func(part installation.Part) bool {
+		return !containers.CanLeave(part) || slices.Contains(in.parts, part)
+	})
 	if len(gone) > 0 {
-		if m, err = m.LeavePages(ctx, in.dir, gone); err != nil {
+		if m, err = m.LeaveParts(ctx, in.dir, gone); err != nil {
 			return m, ready, joinError(err)
 		}
 	}

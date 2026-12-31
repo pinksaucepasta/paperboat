@@ -83,6 +83,13 @@ func TestAJoinedMachineIsHeldToWhatItRuns(t *testing.T) {
 	if _, err := joinedMachine(dir2, server2.url, []installation.Part{installation.Node}); err == nil {
 		t.Error("the server taken away was accepted")
 	}
+	server3, dir3 := newMainServer(t, `["server","storage","tracker"]`), t.TempDir()
+	if _, err := containers.JoinInstallation(t.Context(), dir3, containers.Machine{ServerURL: server3.url, ControlCA: server3.ca}, "pbm_1", "a", "203.0.113.7", "1", "", "", ""); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := joinedMachine(dir3, server3.url, []installation.Part{installation.Server}); err != nil {
+		t.Errorf("the file storage and the error tracker cannot be taken away: %v", err)
+	}
 	if _, err := joinedMachine(dir, "https://other.example.test", []installation.Part{installation.Node}); err == nil {
 		t.Error("another server was accepted")
 	}
