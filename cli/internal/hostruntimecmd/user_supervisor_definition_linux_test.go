@@ -58,8 +58,7 @@ func TestUserSupervisorDefinitionNamesThePairingStateRoot(t *testing.T) {
 	}
 }
 
-// Ported from the deleted renderSystemd service test onto the live
-// userSupervisorDefinition writer: a spaced executable and state root must stay
+// A spaced executable and state root must stay
 // one quoted ExecStart word and one quoted Environment value.
 func TestServiceDefinitionsSafelyPreservePathsWithSpaces(t *testing.T) {
 	path, err := userSupervisorDefinition(userSupervisorEnvironment(t),
@@ -77,8 +76,7 @@ func TestServiceDefinitionsSafelyPreservePathsWithSpaces(t *testing.T) {
 	}
 }
 
-// Ported from the deleted renderSystemd escaping test onto
-// userSupervisorDefinition: % and $ in the executable and state root are doubled
+// % and $ in the executable and state root are doubled
 // so systemd neither expands specifiers nor environment variables in them.
 func TestSystemdDefinitionEscapesSpecifiersAndEnvironmentExpansion(t *testing.T) {
 	path, err := userSupervisorDefinition(userSupervisorEnvironment(t),

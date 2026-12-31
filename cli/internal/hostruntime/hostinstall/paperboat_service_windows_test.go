@@ -155,7 +155,7 @@ func TestStateDirectoryDACLs(t *testing.T) {
 	if strings.Contains(base, "OICI;FA;;;"+testSID) || !strings.Contains(base, testSID) {
 		t.Fatalf("base DACL must let the login user traverse, not own: %q", base)
 	}
-	if !strings.HasPrefix(base, "D:P(A;OICI;FA;;;SY)(A;OICI;FA;;;BA)") { // W2-3: ssh\ inherits them
+	if !strings.HasPrefix(base, "D:P(A;OICI;FA;;;SY)(A;OICI;FA;;;BA)") { // ssh\ inherits them
 		t.Fatalf("base DACL must pass SYSTEM and Administrators on to what is made in it: %q", base)
 	}
 	for _, sddl := range []string{windowsRootDACL(), user, base} {

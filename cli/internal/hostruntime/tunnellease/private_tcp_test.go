@@ -24,7 +24,6 @@ func TestStartPrivateTCPProxyBoundsLifecycleAndRejectsInvalidTarget(t *testing.T
 	}
 }
 
-// Ported from the deleted TestStartPrivateTCPProxyRejectsNilContext: the successor
 // StartPrivateTCPAccess rejects a nil context (and a nil runtime) as invalid.
 func TestStartPrivateTCPProxyRejectsNilContext(t *testing.T) {
 	var nilContext context.Context

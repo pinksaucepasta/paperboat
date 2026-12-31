@@ -5,6 +5,9 @@
 // The decisions are pure functions over file contents or command output (below and in winprobe.go);
 // detect_<os>.go only reads the host. Windows uses syscalls and the registry only: no PowerShell or
 // WMI, and no console windows.
+//
+// The chassis, model and virtualization tables are adapted from T3 Code (MIT License,
+// Copyright (c) 2026 T3 Tools Inc.).
 package devicedetect
 
 import (

@@ -12,8 +12,8 @@ import (
 	"golang.org/x/sys/windows"
 )
 
-// queryHelperFlags: the helper runs 10-40 ms inside the session's console, which can receive a real Ctrl+C now that
-// session shells no longer inherit the host's ignore flag (ctrlc_windows.go). CREATE_NEW_PROCESS_GROUP makes the helper
+// queryHelperFlags: the helper runs 10-40 ms inside the session's console, which can receive a real Ctrl+C, since
+// session shells do not inherit the host's ignore flag (ctrlc_windows.go). CREATE_NEW_PROCESS_GROUP makes the helper
 // ignore it, so a Ctrl+C typed meanwhile cannot kill it and read as a failed probe.
 const queryHelperFlags = uint32(windows.CREATE_UNICODE_ENVIRONMENT | windows.EXTENDED_STARTUPINFO_PRESENT | windows.CREATE_NEW_PROCESS_GROUP)
 

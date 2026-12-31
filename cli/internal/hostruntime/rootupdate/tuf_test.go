@@ -11,8 +11,6 @@ import (
 	"github.com/pinksaucepasta/paperboat/shared/releasepolicy"
 )
 
-// Ported from the deleted workerupdate package: the same eligibility rules now live in TUFSource here.
-
 type deferralFunc func(context.Context) (releasepolicy.Deferral, bool, error)
 
 func (f deferralFunc) CurrentDeferral(ctx context.Context) (releasepolicy.Deferral, bool, error) {

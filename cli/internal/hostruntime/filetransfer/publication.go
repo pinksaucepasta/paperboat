@@ -117,7 +117,7 @@ func (s *Service) copyToInbox(content, root, path string, id string) error {
 	linkErr := linkFile(temporary, path)
 	if linkErr != nil && !errors.Is(linkErr, os.ErrExist) {
 		// exFAT and FAT have no hard links (macOS: ENOTSUP, Linux: EPERM). The finished copy is renamed into place
-		// instead of copied again after the failure; like taildrop, the check and the rename share one lock.
+		// instead of copied again after the failure (the check and the rename share one lock).
 		if renameErr := folderunpack.RenameNoReplace(temporary, path); renameErr == nil {
 			return removeIfExists(content) // the copy path left the spool content behind; a moved one has none
 		} else {

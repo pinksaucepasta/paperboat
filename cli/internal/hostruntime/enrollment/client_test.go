@@ -253,9 +253,8 @@ func TestRuntimeIdentityRejectsExpiredAndMismatchedKey(t *testing.T) {
 	}
 }
 
-// Ported from the deleted LoadConfig test onto the live
-// decodeResponseJSON/rejectDuplicateJSON path (enroll response, identity load,
-// renewal): a duplicate control_url key must be rejected, not last-one-wins.
+// The decodeResponseJSON/rejectDuplicateJSON path (enroll response, identity
+// load, renewal): a duplicate control_url key must be rejected, not last-one-wins.
 func TestLoadConfigRejectsDuplicateKeys(t *testing.T) {
 	body := `{"control_url":"https://api.test","control_url":"https://attacker.test","state_root":"/tmp/state","enrollment_credential":"` + strings.Repeat("x", 32) + `"}`
 	var target struct {

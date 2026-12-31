@@ -170,7 +170,7 @@ func receiverBusy(err error) bool {
 }
 
 // patchNative streams the next segment from offset in one request with no acknowledgement inside it (flow control
-// belongs to the transport, as in taildrop's PUT and rsync's pipeline) and returns the receiver's committed offset.
+// belongs to the transport) and returns the receiver's committed offset.
 // The receiver commits checkpoints while the body is still arriving; report is told the offset as bytes are handed
 // to the transport (once per MiB), and the caller reports the confirmed offset when the receiver answers.
 func (c *Client) patchNative(ctx context.Context, id string, offset int64, source Source, report func(int64)) (committed int64, resultErr error) {

@@ -253,7 +253,7 @@ func (s *HTTPService) Shutdown(ctx context.Context) error {
 		// http.Server.Shutdown drops a connection whose request is read after it starts (net/http
 		// conn.serve returns when shuttingDown after readRequest) and misses one Serve accepted but has
 		// not tracked yet, such as one still sending the protocol prefix. A retiring generation must
-		// answer every connection it accepted, as Envoy's hot-restart drain does: stop accepting, let
+		// answer every connection it accepted: stop accepting, let
 		// Serve return, then close idle connections and keep-alives until every accepted one is done.
 		if err := listener.Close(); err != nil && !errors.Is(err, net.ErrClosed) {
 			shutdownErr = err

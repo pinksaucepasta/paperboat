@@ -23,9 +23,8 @@ import (
 const (
 	TunnelLeaseDefaultRenewInterval = 10 * time.Second
 	// TunnelLeaseBackgroundRenewInterval: a background temporary tunnel (host-owned local lease with a deadline) survives 5 minutes
-	// without a renewal on the server (tunnellease.DefaultBackgroundOwnerGrace), so a minute still leaves four attempts. At 10 s
-	// 1,000 temporary tunnels cost the server 100 renewal transactions a second and renewals fell behind: 299 of 365 temporary tunnels
-	// were marked owner_lost on staging (F21-168).
+	// without a renewal on the server (tunnellease.DefaultBackgroundOwnerGrace), so a minute still leaves four attempts and
+	// keeps the server's renewal load low with many tunnels.
 	TunnelLeaseBackgroundRenewInterval = time.Minute
 	TunnelLeaseDefaultShutdown         = 10 * time.Second
 	TunnelLeaseDefaultReconnect        = 250 * time.Millisecond

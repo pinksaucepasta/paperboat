@@ -871,8 +871,7 @@ func (s *Service) connect(ctx context.Context, a admissionBinding, key string, t
 	}
 	// One hub owns the carrier's inbound streams and routes them by route id: the runtime route
 	// to the origin forwarder, endpoint routes (temporary tunnels) to their route carriers.
-	// A stream the hub refuses (a route not registered on it) is logged: a silent refusal hid that a new worker
-	// served none of its engine tunnels (prod 2026-11-17).
+	// A stream the hub refuses (a route not registered on it) is logged, never refused silently.
 	observe := func(err error) {
 		errorreport.Current().ObserveFailure(ctx, "paperboat-daemon", "runtime_attachment", "stream_open", "transport_failed", err)
 	}
@@ -1060,7 +1059,7 @@ func (s *Service) closeLive(l *live, reason string) error {
 	l.active.LogEvent(connector.CarrierEvent{Event: "detach", Route: l.route, Reason: reason})
 	// No goaway here: the carrier is shared and refcounted (temporary tunnels hold it too), so retiring
 	// this live does not close it; a goaway would leave the edge treating a carrier still in use as
-	// going away (prod 2026-10-26). Shutdown sends the goaways, when every carrier closes.
+	// going away. Shutdown sends the goaways, when every carrier closes.
 	s.setHub(l.key, nil, nil)
 	if l.hub != nil {
 		_ = l.hub.Close()
