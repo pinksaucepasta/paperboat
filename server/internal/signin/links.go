@@ -12,6 +12,7 @@ import (
 	"github.com/pinksaucepasta/paperboat/server/internal/credentials"
 	"github.com/pinksaucepasta/paperboat/server/internal/db"
 	"github.com/pinksaucepasta/paperboat/server/internal/operatorauth"
+	"github.com/pinksaucepasta/paperboat/server/internal/passkeys"
 	"github.com/pinksaucepasta/paperboat/server/internal/signinlinks"
 	"github.com/pinksaucepasta/paperboat/server/internal/teams"
 	"github.com/pinksaucepasta/paperboat/server/internal/transactionalmail"
@@ -316,6 +317,10 @@ func (s *Service) useAdminTx(ctx context.Context, tx *db.Tx, use linkUse) (Outco
 	}
 	if use.link.ResetsFactor {
 		if err = credentials.People.RemoveFactor(ctx, tx, use.userID); err != nil {
+			return Outcome{}, err
+		}
+		// A passkey is a second factor too, and may be on what was lost.
+		if err = passkeys.RemoveAccountsTx(ctx, tx, use.userID); err != nil {
 			return Outcome{}, err
 		}
 		if err = s.endSignInsTx(ctx, tx, use.userID, ""); err != nil {

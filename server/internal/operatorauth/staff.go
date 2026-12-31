@@ -11,6 +11,7 @@ import (
 	"github.com/google/uuid"
 	"github.com/pinksaucepasta/paperboat/server/internal/credentials"
 	"github.com/pinksaucepasta/paperboat/server/internal/db"
+	"github.com/pinksaucepasta/paperboat/server/internal/passkeys"
 	"github.com/pinksaucepasta/paperboat/server/internal/signinrules"
 )
 
@@ -265,6 +266,10 @@ func ResetMFATx(ctx context.Context, tx *db.Tx, actor, target string) error {
 	// A lockout from failed codes ends with the factor it guarded, so the operator can enrol at their next sign-in.
 	kind, holder := holderOf(target, userID)
 	if err := kind.RemoveFactor(ctx, tx, holder); err != nil {
+		return err
+	}
+	// A passkey is a second factor too, and may be on what was lost.
+	if err := passkeys.RemoveOperatorsTx(ctx, tx, target); err != nil {
 		return err
 	}
 	_, err := revokeAll(ctx, tx, target)

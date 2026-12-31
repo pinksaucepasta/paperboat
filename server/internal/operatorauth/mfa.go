@@ -173,8 +173,8 @@ func (s *Service) EnrollConfirm(ctx context.Context, token, csrf, code string) (
 	return codes, expires, nil
 }
 
-// Verify completes a pending session with a TOTP code or an unused recovery code.
-func (s *Service) Verify(ctx context.Context, token, csrf, code string) (expires time.Time, err error) {
+// Verify completes a pending session with a TOTP code or an unused recovery code. It answers what is new about the session.
+func (s *Service) Verify(ctx context.Context, token, csrf, code string) (out Session, err error) {
 	var invalid bool
 	err = s.Store.InTx(ctx, func(ctx context.Context, tx *db.Tx) error {
 		// A replayed transaction (40001) starts from the state before the first attempt.
@@ -203,21 +203,32 @@ func (s *Service) Verify(ctx context.Context, token, csrf, code string) (expires
 			invalid = true
 			return s.fail(ctx, tx, p, "operator.sign_in_failed")
 		}
-		if err = p.kind.Clear(ctx, tx, p.holder); err != nil {
+		out = Session{Token: token, MFA: MFAVerified}
+		if out.ExpiresAt, err = s.signedInTx(ctx, tx, p, token, event, metadata); err != nil {
 			return err
 		}
-		if expires, err = complete(ctx, tx, token); err != nil {
-			return err
-		}
-		return s.audit().WriteTx(ctx, tx, audit.Event{ActorUserID: p.operatorID, ActorType: audit.ActorAdmin, EventType: event, ResourceType: "operator_mfa", ResourceID: p.operatorID, Metadata: metadata})
+		out.Passkeys, err = s.Passkeys.AfterSignInTx(ctx, tx, p.operatorID, p.email, true)
+		return err
 	})
 	if err == nil && invalid {
 		err = ErrMFAInvalid
 	}
 	if err != nil {
+		return Session{}, err
+	}
+	return out, nil
+}
+
+// signedInTx completes a pending session once both factors are proven, and records it.
+func (s *Service) signedInTx(ctx context.Context, tx *db.Tx, p pendingSession, token, event string, metadata map[string]any) (time.Time, error) {
+	if err := p.kind.Clear(ctx, tx, p.holder); err != nil {
 		return time.Time{}, err
 	}
-	return expires, nil
+	expires, err := complete(ctx, tx, token)
+	if err != nil {
+		return time.Time{}, err
+	}
+	return expires, s.audit().WriteTx(ctx, tx, audit.Event{ActorUserID: p.operatorID, ActorType: audit.ActorAdmin, EventType: event, ResourceType: "operator_mfa", ResourceID: p.operatorID, Metadata: metadata})
 }
 
 func (s *Service) audit() *audit.Writer { return audit.NewWriter(s.Store) }

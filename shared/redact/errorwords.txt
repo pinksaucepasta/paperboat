@@ -5477,6 +5477,7 @@ passing
 passkey
 passkey_known
 passkey_limit
+passkey_refused
 passkeys
 passphrase
 password

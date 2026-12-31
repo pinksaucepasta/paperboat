@@ -2,10 +2,13 @@ package httpapi
 
 import (
 	"encoding/json"
+	"errors"
 	"net/http"
 	"time"
 
 	"github.com/pinksaucepasta/paperboat/server/internal/operatorauth"
+	"github.com/pinksaucepasta/paperboat/server/internal/passkeys"
+	"github.com/pinksaucepasta/paperboat/server/internal/signin"
 )
 
 // registerOperatorMFA serves the second-factor routes. Each needs the session cookie and its CSRF token, and an
@@ -53,8 +56,12 @@ func registerOperatorMFA(mux *http.ServeMux, opts Options) {
 		return map[string]any{"mfa": operatorauth.MFAVerified, "recovery_codes": codes}, expires, err
 	})
 	step("POST /v1/operator/mfa/verify", true, func(w http.ResponseWriter, r *http.Request, token, csrf, code string) (any, time.Time, error) {
-		expires, err := service.Verify(r.Context(), token, csrf, code)
-		return map[string]any{"mfa": operatorauth.MFAVerified}, expires, err
+		session, err := service.Verify(r.Context(), token, csrf, code)
+		out := map[string]any{"mfa": operatorauth.MFAVerified}
+		if session.Passkeys != nil {
+			out["passkeys"] = session.Passkeys
+		}
+		return out, session.ExpiresAt, err
 	})
 	step("POST /v1/operator/mfa/recovery-codes", true, func(w http.ResponseWriter, r *http.Request, token, csrf, code string) (any, time.Time, error) {
 		codes, err := service.RegenerateRecoveryCodes(r.Context(), token, csrf, code)
@@ -140,6 +147,19 @@ func writeOperatorMFAError(w http.ResponseWriter, r *http.Request, err error) {
 		writeError(w, r, 409, "mfa_state", "That step does not apply to this session.")
 	case expectedHTTPErrorOnly(err, operatorauth.ErrMFAUnavailable):
 		writeError(w, r, 503, "mfa_unavailable", "Operator second factor is not available on this server.", err)
+	case errors.Is(err, passkeys.ErrRefused):
+		logHTTPRejection(r, 401, "passkey_refused", err)
+		writeError(w, r, 401, "passkey_refused", passkeyRefusedMessage)
+	case errors.Is(err, passkeys.ErrExpired):
+		writeError(w, r, 401, "sign_in_expired", signInRefusals[signin.ErrExpired].message)
+	case errors.Is(err, passkeys.ErrLimit):
+		writeError(w, r, 409, "passkey_limit", passkeyLimitMessage)
+	case errors.Is(err, passkeys.ErrKnown):
+		writeError(w, r, 409, "passkey_known", passkeyKnownMessage)
+	case errors.Is(err, passkeys.ErrName):
+		writeError(w, r, 400, "invalid_request", "Enter a name of 1 to 64 characters.")
+	case errors.Is(err, passkeys.ErrNotFound), errors.Is(err, passkeys.ErrOff):
+		writeError(w, r, 404, "not_found", "Not found.")
 	default:
 		writeError(w, r, 503, "operator_unavailable", "Operator authentication is unavailable.", err)
 	}

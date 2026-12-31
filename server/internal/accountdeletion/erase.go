@@ -132,6 +132,7 @@ var eraseSteps = []struct{ name, query string }{
 	{"sign-in links", `DELETE FROM sign_in_links WHERE user_id=$1 OR paperboat.canonical_email_address(email)=(SELECT paperboat.canonical_email_address(primary_email) FROM users WHERE id=$1)`},
 	{"second factor", `DELETE FROM user_totp WHERE user_id=$1`},
 	{"recovery codes", `DELETE FROM user_recovery_codes WHERE user_id=$1`},
+	{"passkeys", `DELETE FROM sign_in_passkeys WHERE user_id=$1 OR operator_id=(SELECT id FROM operator_accounts WHERE user_id=$1)`},
 	{"password", `DELETE FROM user_credentials WHERE user_id=$1`},
 	{"session origins", `UPDATE sessions SET client='',address='' WHERE user_id=$1 AND (client<>'' OR address<>'')`},
 	{"agent tokens", `DELETE FROM agent_tokens WHERE user_id=$1`},

@@ -2422,17 +2422,18 @@ type Operation struct {
 }
 
 type OperatorAccount struct {
-	ID             string
-	Email          string
-	PasswordHash   string
-	Role           string
-	Status         string
-	FailedAttempts int32
-	LockedUntil    sql.NullTime
-	CreatedAt      time.Time
-	UpdatedAt      time.Time
-	DisplayName    string
-	UserID         sql.NullString
+	ID                   string
+	Email                string
+	PasswordHash         string
+	Role                 string
+	Status               string
+	FailedAttempts       int32
+	LockedUntil          sql.NullTime
+	CreatedAt            time.Time
+	UpdatedAt            time.Time
+	DisplayName          string
+	UserID               sql.NullString
+	PasskeyOfferAnswered bool
 }
 
 type OperatorAction struct {
@@ -2522,6 +2523,14 @@ type OwnNodeRegionsV1 struct {
 	ScopeID   string
 	NodeID    string
 	Region    string
+}
+
+type PasskeyChallenge struct {
+	Challenge string
+	App       string
+	OwnerID   string
+	Session   []byte
+	ExpiresAt time.Time
 }
 
 type PeerEndpointCertificate struct {
@@ -3192,6 +3201,16 @@ type SignInLink struct {
 	PasswordHash   sql.NullString
 	BrowserHash    []byte
 	ResetsFactor   bool
+}
+
+type SignInPasskey struct {
+	CredentialID string
+	UserID       sql.NullString
+	OperatorID   sql.NullString
+	Name         string
+	Credential   []byte
+	CreatedAt    time.Time
+	LastUsedAt   sql.NullTime
 }
 
 type SignInProvider struct {
@@ -4118,11 +4137,12 @@ type User struct {
 }
 
 type UserCredential struct {
-	UserID         string
-	PasswordHash   sql.NullString
-	FailedAttempts int32
-	LockedUntil    sql.NullTime
-	JoinsTeam      bool
+	UserID               string
+	PasswordHash         sql.NullString
+	FailedAttempts       int32
+	LockedUntil          sql.NullTime
+	JoinsTeam            bool
+	PasskeyOfferAnswered bool
 }
 
 type UserFavorite struct {
