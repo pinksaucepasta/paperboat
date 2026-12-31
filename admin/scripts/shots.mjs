@@ -238,9 +238,9 @@ export const pages = [
         await p.getByText("Version 2027.01.06 is available").waitFor()
       },
     ],
-    ["selfhost-server-add", "/servers", addTracker],
+    ["selfhost-add-tracker", "/servers", addTracker],
     [
-      "selfhost-server-command",
+      "selfhost-add-tracker-command",
       "/servers",
       async (p) => {
         await addTracker(p)
