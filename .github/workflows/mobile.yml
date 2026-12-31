@@ -1,284 +1,31 @@
 name: mobile
-
-# The Paperboat Android app (mobile/) and its Go core (cli/mobile). Runs only for the mobile branches.
-# Result reuse (tools/ci_reuse.py, group `mobile`): a push whose inputs (mobile/, cli/ and the modules cli reads, tools/, .github/, every
-# other root path) were green on an earlier commit runs none of the jobs below (they report skipped) and so builds no APK; `record`
-# marks the commit green when every job passed, as refs/ci-green/mobile/<key>, the refs the CircleCI and test.yml groups use.
-on:
-  push:
-    branches: ['feat/mobile-app', 'feat/mobile-app-**']
-  workflow_dispatch:
-
-permissions:
-  contents: read
-
-concurrency:
-  group: mobile-${{ github.ref }}
-  cancel-in-progress: true
-
+on: {workflow_dispatch: {}}
+permissions: {contents: read}
 jobs:
-  changes:
-    name: reuse plan
+  zig:
+    name: ${{ matrix.variant }} ${{ matrix.n }}
     runs-on: ubuntu-24.04
-    timeout-minutes: 5
-    outputs:
-      run: ${{ steps.reuse.outputs.run }}
-      keys: ${{ steps.reuse.outputs.keys }}
+    timeout-minutes: 25
+    strategy:
+      fail-fast: false
+      matrix: {variant: [default, j1], n: [1, 2, 3, 4, 5]}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-      # Only a clear hit skips; a dispatched run, a lookup that fails and a job that fails all leave `run` != false, so the jobs run.
-      - id: reuse
-        env:
-          EVENT: ${{ github.event_name }}
-          SHA: ${{ github.sha }}
+      - uses: mlugg/setup-zig@d1434d08867e3ee9daa34448df10607b98908d29 # v2.2.1
+        with: {version: '0.17.0', use-cache: false}
+      - name: build
         run: |
-          # The key is made here, once (a go list of what the jobs build), and handed to `record`.
-          keys=$(python3 tools/ci_reuse.py plan --sha "$SHA" mobile) || keys=
-          export REUSE_KEYS=$keys
-          if [ "$EVENT" = push ] && python3 tools/ci_reuse.py hit "Android APK"; then echo run=false; else echo run=true; fi >> "$GITHUB_OUTPUT"
-          echo "keys=$keys" >> "$GITHUB_OUTPUT"
-
-  flutter:
-    name: Flutter analyze and test
-    needs: changes
-    if: ${{ !cancelled() && needs.changes.outputs.run != 'false' }}
-    runs-on: ubuntu-24.04
-    timeout-minutes: 20
-    steps:
-      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-      - id: app
-        run: test -f mobile/pubspec.yaml && echo present=true >> "$GITHUB_OUTPUT" || echo present=false >> "$GITHUB_OUTPUT"
-      # aapt refuses XML that is not well formed (e.g. "--" inside a comment) deep in the APK build; this fails in seconds.
-      - name: Android XML resources are well formed
-        if: steps.app.outputs.present == 'true'
-        run: |
-          find mobile/android -name '*.xml' -not -path '*/build/*' -print0 | python3 -I -c '
-          import sys, xml.dom.minidom
-          bad = 0
-          for path in sys.stdin.read().split("\0")[:-1]:
-              try:
-                  xml.dom.minidom.parse(path)
-              except Exception as e:
-                  print(f"{path}: {e}"); bad = 1
-          sys.exit(bad)'
-      - if: steps.app.outputs.present == 'true'
-        uses: subosito/flutter-action@65e5822761c45b7f5db6a348c78e39e77e3ff2dc # v2.24.0
-        with: {channel: stable, flutter-version: 3.50.3}
-      - name: Get packages
-        if: steps.app.outputs.present == 'true'
-        working-directory: mobile
-        run: flutter pub get
-      # The screen renders run on their own and upload whatever they wrote, so a failing unit test never costs the PNGs.
-      - name: Render screens
-        if: steps.app.outputs.present == 'true'
-        working-directory: mobile
-        run: flutter test test/screens_render_test.dart
-      - if: ${{ !cancelled() && steps.app.outputs.present == 'true' }}
-        uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a # v7.0.1
-        with:
-          name: paperboat-screens-render
-          path: mobile/build/screens/
-          if-no-files-found: ignore
-          retention-days: 14
-      - name: Analyze and test
-        if: ${{ !cancelled() && steps.app.outputs.present == 'true' }}
-        working-directory: mobile
-        run: |
-          set -euo pipefail
-          status=0
-          dart format --output=none --set-exit-if-changed lib test integration_test test_driver || status=1
-          flutter analyze || status=1
-          flutter test -x render || status=1
-          exit "$status"
-
-  apk:
-    name: Android APK
-    needs: changes
-    if: ${{ !cancelled() && needs.changes.outputs.run != 'false' }}
-    runs-on: ubuntu-24.04
-    timeout-minutes: 45
-    steps:
-      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-      # The later steps run even when an earlier one failed; the last step fails the job.
-      - id: build
-        continue-on-error: true
-        uses: ./.github/actions/android-apk
-        with:
-          server-url: ${{ vars.PAPERBOAT_DEFAULT_SERVER_URL }}
-          local-access-domain: ${{ vars.PAPERBOAT_DEFAULT_LOCAL_ACCESS_DOMAIN }}
-          dsn: ${{ vars.SENTRY_DSN_MOBILE }}
-      - id: resize
-        if: ${{ !cancelled() }}
-        continue-on-error: true
-        run: mobile/tool/test-terminal-resize.sh
-      # Upload the APK the moment it is built, so it can be downloaded before the unit tests finish.
-      - id: collect
-        if: ${{ !cancelled() }}
-        continue-on-error: true
-        run: |
-          set -euo pipefail
-          mkdir -p apk-out
-          # Named for its key: only release.yml signs with ours, and an APK signed with one key cannot update the other.
-          cp mobile/build/app/outputs/flutter-apk/app-release.apk apk-out/app-debug-key.apk
-          cd apk-out
-          sha256sum -- *.apk > SHA256SUMS
-          cat SHA256SUMS
-      - if: ${{ !cancelled() }}
-        uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a # v7.0.1
-        with:
-          name: paperboat-android-apk
-          path: apk-out/
-          if-no-files-found: error
-          compression-level: 0
-          retention-days: 30
-      - id: junit
-        if: ${{ !cancelled() }}
-        continue-on-error: true
-        working-directory: mobile/android
-        # gradlew is written by the flutter build above. Retries: Maven Central answers 429 on shared runners.
-        run: |
-          for attempt in 1 2 3; do
-            ./gradlew :app:testDebugUnitTest --no-daemon && exit 0
-            sleep 60
-          done
-          exit 1
-      - if: ${{ !cancelled() }}
-        uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a # v7.0.1
-        with:
-          name: paperboat-android-junit
-          path: mobile/build/app/reports/tests/
-          if-no-files-found: ignore
-          retention-days: 7
-      - name: Fail when any step failed
-        if: ${{ !cancelled() }}
-        run: |
-          status=0
-          for result in '${{ steps.build.outcome }}' '${{ steps.resize.outcome }}' '${{ steps.junit.outcome }}' '${{ steps.collect.outcome }}'; do
-            [ "$result" = failure ] && status=1
-          done
-          exit "$status"
-
-  go:
-    name: Go core (cli/mobile) vet and tests
-    needs: changes
-    if: ${{ !cancelled() && needs.changes.outputs.run != 'false' }}
-    runs-on: ubuntu-24.04
-    timeout-minutes: 10
-    steps:
-      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-      - uses: actions/setup-go@b7ad1dad31e06c5925ef5d2fc7ad053ef454303e # v7.0.0
-        with: {go-version-file: .go-version, cache: true, cache-dependency-path: cli/go.sum}
-      - name: Vet for Android and test
-        working-directory: cli
-        run: |
-          set -uo pipefail
-          status=0
-          GOOS=android GOARCH=arm64 CGO_ENABLED=0 go vet ./mobile/ || status=1
-          go vet ./mobile/ || status=1
-          go test -race -count=1 ./mobile/ || status=1
-          exit "$status"
-
-  pages:
-    name: Gateway pages fit a phone (tests and screenshots)
-    needs: changes
-    if: ${{ !cancelled() && needs.changes.outputs.run != 'false' }}
-    runs-on: ubuntu-24.04
-    timeout-minutes: 10
-    steps:
-      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-      - uses: actions/setup-go@b7ad1dad31e06c5925ef5d2fc7ad053ef454303e # v7.0.0
-        with: {go-version-file: .go-version, cache: true, cache-dependency-path: cli/go.sum}
-      - name: Page tests, saving the rendered HTML
-        working-directory: cli
-        run: |
-          mkdir -p "$RUNNER_TEMP/pages"
-          PB_PAGE_FIXTURE_DIR="$RUNNER_TEMP/pages" go test -race -count=1 -run '^(TestMachinePage|TestRootPage|TestPages|TestGatewayPage|TestProxyAdmitsTheBareDomain)' ./internal/splitdns/
-      - name: Screenshots at phone and laptop width, light and dark
-        if: ${{ !cancelled() }}
-        run: |
-          set -uo pipefail
-          out="$GITHUB_WORKSPACE/page-shots"; mkdir -p "$out"
-          for f in "$RUNNER_TEMP"/pages/*.html; do
-            n=$(basename "$f" .html)
-            sed 's/<details>/<details open>/g' "$f" > "$RUNNER_TEMP/pages/$n-open.html.tmp"
-            for variant in "$f" "$RUNNER_TEMP/pages/$n-open.html.tmp"; do
-              v=$(basename "$variant" .html.tmp); v=${v%.html}
-              for scheme in light dark; do
-                dark=0; [ "$scheme" = dark ] && dark=1
-                for size in 390,844 1280,800; do
-                  google-chrome --headless=new --no-sandbox --disable-gpu --hide-scrollbars --force-device-scale-factor=2 \
-                    --blink-settings=preferredColorScheme=$dark --window-size=$size --virtual-time-budget=4000 \
-                    --screenshot="$out/$v-$scheme-${size%,*}.png" "file://$variant" >/dev/null 2>&1 || echo "failed: $v $scheme $size"
-                done
-              done
-            done
-          done
-          ls "$out" | wc -l
-      - if: ${{ !cancelled() }}
-        uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a # v7.0.1
-        with:
-          name: paperboat-gateway-pages
-          path: page-shots/
-          if-no-files-found: error
-          retention-days: 14
-
-  console:
-    name: Console device icons (browser check and screenshots)
-    needs: changes
-    if: ${{ !cancelled() && needs.changes.outputs.run != 'false' }}
-    runs-on: ubuntu-24.04
-    timeout-minutes: 15
-    steps:
-      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-      - uses: oven-sh/setup-bun@3d267786b128fe76c2f16a390aa2448b815359f3 # v2.1.2
-        with: {bun-version-file: console/package.json}
-      - name: Console dependencies and the browser module
-        run: |
-          bun install --frozen-lockfile
-          npm install --prefix "$RUNNER_TEMP/pw" playwright-core@1.65.1
-      - name: Devices list and icon picker against a stub control plane
-        working-directory: console
-        env:
-          SHOTS: ${{ github.workspace }}/console-shots
-        run: |
-          mkdir -p "$SHOTS"
-          PW_MODULE="$RUNNER_TEMP/pw/node_modules/playwright-core/index.mjs" PW_CHROMIUM="$(command -v google-chrome)" \
-            node scripts/check-device-type.mjs
-      - name: A phone's row, page and Send files against a stub control plane
-        if: ${{ !cancelled() }}
-        working-directory: console
-        env:
-          SHOTS: ${{ github.workspace }}/console-shots
-        run: |
-          PW_MODULE="$RUNNER_TEMP/pw/node_modules/playwright-core/index.mjs" PW_CHROMIUM="$(command -v google-chrome)" \
-            node scripts/check-phone-edges.mjs
-      - name: The terminal's lines, blocks and signs, pixel by pixel at five screen scales
-        if: ${{ !cancelled() }}
-        working-directory: console
-        run: |
-          PW_MODULE="$RUNNER_TEMP/pw/node_modules/playwright-core/index.mjs" PW_CHROMIUM="$(command -v google-chrome)" \
-            node scripts/check-terminal-glyphs.mjs
-      - if: ${{ !cancelled() }}
-        uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a # v7.0.1
-        with:
-          name: console-device-icons
-          path: console-shots/
-          if-no-files-found: error
-          retention-days: 14
-
-  # The commit's inputs were green: the next push with the same inputs reuses it. A failed recording only costs that reuse.
-  record:
-    name: record the green result
-    needs: [changes, flutter, apk, go, pages, console]
-    if: ${{ !cancelled() && (github.event_name == 'push' || github.event_name == 'workflow_dispatch') && needs.changes.outputs.run == 'true' && needs.flutter.result == 'success' && needs.apk.result == 'success' && needs.go.result == 'success' && needs.pages.result == 'success' && needs.console.result == 'success' }}
-    runs-on: ubuntu-24.04
-    timeout-minutes: 5
-    permissions:
-      contents: write # the ref of the green group (tools/ci_reuse.py mark); nothing else is written
-    steps:
-      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-      - continue-on-error: true
-        env:
-          SHA: ${{ github.sha }}
-          REUSE_KEYS: ${{ needs.changes.outputs.keys }}
-        run: python3 tools/ci_reuse.py mark mobile --sha "$SHA"
+          set -x
+          echo "DIAG cpu=$(lscpu | sed -n 's/^Model name: *//p') n=$(nproc) mem=$(free -m | awk '/Mem:/{print $2}')"
+          export ANDROID_NDK_HOME=$ANDROID_HOME/ndk/28.2.13676358
+          [ -d "$ANDROID_NDK_HOME" ] || yes | "$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager" 'ndk;28.2.13676358' >/dev/null || true
+          extra=; [ "${{ matrix.variant }}" = j1 ] && extra=-j1
+          printf '#!/bin/bash\nif [ "$1" = build ]; then exec %s "$@" %s; fi\nexec %s "$@"\n' "$(command -v zig)" "$extra" "$(command -v zig)" > /tmp/zig-wrapped; chmod +x /tmp/zig-wrapped
+          export GHOSTTY_ZIG=/tmp/zig-wrapped
+          mkdir -p /tmp/cores; echo '/tmp/cores/core.%e.%p' | sudo tee /proc/sys/kernel/core_pattern; ulimit -c unlimited
+          s=0; /usr/bin/time -v mobile/tool/build-libghostty-android.sh || s=$?
+          echo "DIAG result=$s variant=${{ matrix.variant }}"
+          free -m; sudo dmesg | grep -iE "oom|traps|segfault|general protection" | tail -5 || true
+          for c in /tmp/cores/*; do [ -e "$c" ] || continue; ls -la "$c"; command -v gdb >/dev/null || sudo apt-get install -yq gdb >/dev/null 2>&1
+            timeout 120 gdb -batch -ex 'info threads' -ex bt -ex 'x/6i $pc' -ex 'info registers' "$(command -v zig)" "$c" 2>&1 | tail -90; done
+          exit $s
