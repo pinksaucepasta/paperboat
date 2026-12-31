@@ -390,6 +390,8 @@ try {
     )
     await p.keyboard.press("Escape")
     await p.setViewportSize(size)
+    // The menu is a closed sheet on a phone; it stands beside the page again a frame after the window is wide.
+    await p.locator('[data-sidebar] a[href="/settings"]').first().waitFor()
     const titles = await p
       .locator("nav a, [data-sidebar] a")
       .evaluateAll((links) => [...new Set(links.map((a) => new URL(a.href).pathname))].filter((path) => path !== "/"))
