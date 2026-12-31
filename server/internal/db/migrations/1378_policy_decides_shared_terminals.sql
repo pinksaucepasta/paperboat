@@ -75,6 +75,10 @@ DECLARE
  sharing text := terminal_sharing_mode(session, deciding);
 BEGIN
  IF sharing = 'off' OR (sharing = 'emails' AND actor = '') THEN RETURN 'none'; END IF;
+ -- Most teams have no such rule, and lists ask for every shared terminal: two lookups instead of every deny below.
+ IF NOT EXISTS(SELECT 1 FROM workspace_policies w JOIN workspace_policy_rules r ON r.policy_id = w.id AND r.action IN ('terminal_watch', 'terminal_control') WHERE w.team_id = ANY(deciding))
+  AND NOT EXISTS(SELECT 1 FROM user_machines m JOIN workspace_policies w ON w.owner_account = m.user_id
+   JOIN workspace_policy_rules r ON r.policy_id = w.id AND r.action IN ('terminal_watch', 'terminal_control') WHERE m.id = host AND m.owner_team_id IS NULL) THEN RETURN NULL; END IF;
  IF machine_policy_denies(actor, host, 'terminal_watch')
   OR EXISTS(SELECT 1 FROM unnest(deciding) d WHERE workspace_policy_denies(actor, d, host, 'terminal_watch')) THEN RETURN 'none'; END IF;
  IF machine_policy_denies(actor, host, 'terminal_control')

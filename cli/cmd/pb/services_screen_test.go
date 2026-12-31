@@ -52,7 +52,7 @@ func TestServicesScreenCopiesTheAddressFirst(t *testing.T) {
 // Someone who may only use a service gets no row that the server would refuse.
 func TestServiceMenuFollowsPermission(t *testing.T) {
 	rows := itemIDs(serviceMenuItems(api.Service{Kind: "host", Address: "127.100.128.5", FQDN: "nas.homelab.example.test", MAC: "aa:bb:cc:00:11:22"}))
-	if !slices.Equal(rows, []string{"copy:127.100.128.5", "copy:https://nas.homelab.example.test"}) {
+	if !slices.Equal(rows, []string{"copy:127.100.128.5", "copy:https://nas.homelab.example.test", "wake"}) {
 		t.Fatalf("rows %q", rows)
 	}
 }
