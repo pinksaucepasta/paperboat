@@ -17,7 +17,7 @@ func TestNewMachinesAreGivenENVOncePerChangeAndAFailureIsNotRepeated(t *testing.
 		go deliverEnvironment(ctx, func(context.Context, ...string) ([]byte, error) {
 			runs++
 			return nil, errors.New("no network")
-		}, changed, environmentDeliverGap)
+		}, changed)
 		time.Sleep(time.Hour)
 		synctest.Wait()
 		if runs != 0 {
@@ -28,6 +28,18 @@ func TestNewMachinesAreGivenENVOncePerChangeAndAFailureIsNotRepeated(t *testing.
 		synctest.Wait()
 		if runs != 1 {
 			t.Fatalf("ran %d times for one change", runs)
+		}
+		for range 30 { // a busy minute: one run at its start, and one after the gap for what came meanwhile
+			select {
+			case changed <- struct{}{}:
+			default:
+			}
+			time.Sleep(2 * time.Second)
+		}
+		time.Sleep(time.Hour)
+		synctest.Wait()
+		if runs != 3 {
+			t.Fatalf("ran %d times in all, want 3", runs)
 		}
 	})
 }

@@ -272,9 +272,24 @@ func TestOnlineMachinePairingPreservesIdentity(t *testing.T) {
 	if err := service.ConfigureRuntimeRoute("runtime.example.test", 38080); err != nil {
 		t.Fatal(err)
 	}
-	machine, err := service.Setup(ctx, userID, SetupInput{Alias: "studio", Platform: "linux", Architecture: "amd64", WorkspaceRoot: "/home/paperboat", PublicIdentityKey: publicKey, RuntimeVersions: json.RawMessage(`{"pb":"test"}`)})
+	var notices []string
+	service.Notice = func(_ context.Context, _ *db.Tx, user, what string, more ...string) error {
+		notices = append(notices, user+": "+what+". "+strings.Join(more, " "))
+		return nil
+	}
+	setup := SetupInput{Alias: "studio", Platform: "linux", Architecture: "amd64", WorkspaceRoot: "/home/paperboat", PublicIdentityKey: publicKey, RuntimeVersions: json.RawMessage(`{"pb":"test"}`)}
+	machine, err := service.Setup(ctx, userID, setup)
 	if err != nil {
 		t.Fatal(err)
+	}
+	if _, err := service.Setup(ctx, userID, setup); err != nil { // the same machine signs in again
+		t.Fatal(err)
+	}
+	byToken := setup
+	byToken.Alias, byToken.PublicIdentityKey, byToken.SignedInWithToken = "token", newIntegrationPublicIdentityKey(t), true
+	_, _ = service.Setup(ctx, userID, byToken)
+	if len(notices) != 1 || !strings.HasPrefix(notices[0], userID+": A new machine was added") || !strings.Contains(notices[0], "studio") {
+		t.Fatalf("notices %q, want one for the machine the person added", notices)
 	}
 	if _, err := store.SQL().ExecContext(ctx, `UPDATE paperboat.user_machines SET state='online', online=true, observed_capabilities=configured_capabilities WHERE id=$1`, machine.ID); err != nil {
 		t.Fatal(err)

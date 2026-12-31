@@ -101,14 +101,24 @@ func requireVaultWorkspaceMemberTx(ctx context.Context, tx *db.Tx, account, work
 }
 
 // requireVaultTeamMachineTx says a team's ENV may be on a machine: on the team's own, whoever enrolled it, and on a
-// personal one of an active member. Never on another team's.
+// personal one of an active member that the team takes (teams.MachineAcceptedSQL). Never on another team's.
 func requireVaultTeamMachineTx(ctx context.Context, tx *db.Tx, machineOwner, machine, team string) error {
 	workspace, err := machineWorkspaceTx(ctx, tx, machineOwner, machine)
 	if err != nil {
 		return err
 	}
 	if workspace == "personal" {
-		return requireVaultWorkspaceMemberTx(ctx, tx, machineOwner, team)
+		if err := requireVaultWorkspaceMemberTx(ctx, tx, machineOwner, team); err != nil {
+			return err
+		}
+		var accepted bool
+		if err := tx.QueryRow(ctx, `SELECT `+teams.MachineAcceptedSQL("$1", "$3")+` FROM teams t WHERE t.team_id=$2`, machineOwner, team, machine).Scan(&accepted); err != nil {
+			return err
+		}
+		if !accepted {
+			return ErrKeyAuthorizationRequired
+		}
+		return nil
 	}
 	var live, paid bool
 	if err := tx.QueryRow(ctx, `SELECT EXISTS(SELECT 1 FROM teams WHERE team_id=$1 AND deleted_at IS NULL AND NOT suspended),team_paid_entitled($1)`, team).Scan(&live, &paid); err != nil {
@@ -247,7 +257,7 @@ func (s *Service) VaultLayerRecipients(ctx context.Context, account string, sour
 		if _, err := readVaultScopeWorkspaceTx(ctx, tx, source.WorkspaceID, source.OwnerKind, source.OwnerID, source.MachineID); err != nil {
 			return err
 		}
-		const from = ` FROM user_machines m JOIN users u ON u.id=m.user_id JOIN environment_vault_hosts h ON h.machine_id=m.id AND h.account_id=m.user_id AND h.installation_generation=m.installation_generation JOIN environment_vault_layer_fences f ON f.workspace_id=$2 AND f.owner_kind=$3 AND f.owner_id=$4 AND f.source_machine_id=$5 LEFT JOIN environment_vault_layers l ON l.machine_id=m.id AND l.workspace_id=f.workspace_id AND l.owner_kind=f.owner_kind AND l.owner_id=f.owner_id AND l.source_machine_id=f.source_machine_id WHERE m.deleted_at IS NULL AND m.revoked_at IS NULL AND m.state NOT IN('deleted','revoked','disconnected') AND 'environment_injection'=ANY(m.configured_capabilities) AND (($3='personal' AND u.status='active' AND m.user_id=$4 AND ($5='' OR m.id=$5)) OR ($3='team' AND ($6 OR m.owner_team_id IS NULL AND m.user_id=$1) AND EXISTS(SELECT 1 FROM teams t WHERE t.team_id=$2 AND t.deleted_at IS NULL AND NOT t.suspended AND team_paid_entitled(t.team_id)) AND (m.owner_team_id=$2 OR (m.owner_team_id IS NULL AND u.status='active' AND EXISTS(SELECT 1 FROM team_members member WHERE member.team_id=$2 AND member.account_id=m.user_id AND member.active)))))`
+		from := ` FROM user_machines m JOIN users u ON u.id=m.user_id JOIN environment_vault_hosts h ON h.machine_id=m.id AND h.account_id=m.user_id AND h.installation_generation=m.installation_generation JOIN environment_vault_layer_fences f ON f.workspace_id=$2 AND f.owner_kind=$3 AND f.owner_id=$4 AND f.source_machine_id=$5 LEFT JOIN environment_vault_layers l ON l.machine_id=m.id AND l.workspace_id=f.workspace_id AND l.owner_kind=f.owner_kind AND l.owner_id=f.owner_id AND l.source_machine_id=f.source_machine_id WHERE m.deleted_at IS NULL AND m.revoked_at IS NULL AND m.state NOT IN('deleted','revoked','disconnected') AND 'environment_injection'=ANY(m.configured_capabilities) AND (($3='personal' AND u.status='active' AND m.user_id=$4 AND ($5='' OR m.id=$5)) OR ($3='team' AND ($6 OR m.owner_team_id IS NULL AND m.user_id=$1) AND EXISTS(SELECT 1 FROM teams t WHERE t.team_id=$2 AND t.deleted_at IS NULL AND NOT t.suspended AND team_paid_entitled(t.team_id)) AND (m.owner_team_id=$2 OR (m.owner_team_id IS NULL AND u.status='active' AND EXISTS(SELECT 1 FROM team_members member WHERE member.team_id=$2 AND member.account_id=m.user_id AND member.active) AND EXISTS(SELECT 1 FROM teams t WHERE t.team_id=$2 AND ` + teams.MachineAcceptedSQL("m.user_id", "m.id") + `)))))`
 		const current = `(coalesce(l.installation_generation,0)=m.installation_generation AND coalesce(l.host_key_generation,0)=h.host_key_generation AND coalesce(l.applied_fence_generation,0)=f.generation AND coalesce(octet_length(l.envelope),0)>0)`
 		filter := ` AND ($7='' OR ($7='ready' AND ` + current + `) OR ($7='pending' AND NOT ` + current + `))`
 		args := []any{account, source.WorkspaceID, source.OwnerKind, source.OwnerID, source.MachineID, writable, state}

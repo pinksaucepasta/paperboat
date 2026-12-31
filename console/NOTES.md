@@ -233,8 +233,8 @@ uses and what it replaces.
   (`records-write`) however many variables it sets. Nothing polls.
 - After a change the browser seals a key for each machine that has none for that place yet (the CLI's
   `refreshENVRecordScope`). A machine added or paired later gets its keys by itself while the variables
-  are unlocked in a visible tab (`lib/envvault/deliver.ts`, on the machine events); "Send them" shows on its list only
-  after a failure.
+  are unlocked in a visible tab (`lib/envvault/deliver.ts`, on the machine events, at most one round a minute). While it
+  still lacks one after that, its list says why, with "Send them".
 - A key someone gave the user for a team is taken in when the team's variables are opened, as the CLI does on unlock.
 - Browser checks: `scripts/check-env-places.mjs`, `check-environment.js`, `check-named-vaults.mjs`,
   `check-env-vault-recovery.mjs`, `check-env-team-vault.mjs`, `check-env-form-and-rotate-error.mjs`.

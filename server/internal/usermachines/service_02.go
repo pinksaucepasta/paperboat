@@ -131,6 +131,8 @@ type SetupInput struct {
 	AliasExplicit bool
 	// CLIClientSessionID is the session doing the setup; a recipe session is bound to the machine.
 	CLIClientSessionID string
+	// SignedInWithToken: an API token signed the machine in, not a person.
+	SignedInWithToken bool
 }
 
 func optInUserMachineKeepAwake(ctx context.Context, tx *db.Tx, userID string, row dbsqlc.UserMachine, keepAwake bool) (dbsqlc.UserMachine, error) {
@@ -274,6 +276,11 @@ func (s *Service) Setup(ctx context.Context, userID string, in SetupInput) (User
 		}
 		if err := attachRecipeMachineTx(ctx, tx, userID, row.ID, in.CLIClientSessionID); err != nil {
 			return err
+		}
+		if _, recipe := auth.RecipeFromContext(ctx); s.Notice != nil && !recipe && !in.SignedInWithToken {
+			if err := s.Notice(ctx, tx, userID, "A new machine was added to your account", "Its name is "+row.Alias+". If you do not know it, remove it under Machines first."); err != nil {
+				return err
+			}
 		}
 		result = mapMachine(row)
 		return s.audit.WriteTx(ctx, tx, audit.Event{ActorUserID: userID, ActorType: audit.ActorUser, EventType: "machine.set_up", ResourceType: "machine", ResourceID: row.ID, IdempotencyKey: "machine.set_up:" + row.ID})

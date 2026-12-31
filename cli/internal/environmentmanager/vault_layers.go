@@ -70,12 +70,11 @@ func (v PasswordVault) readSourceRecipients(ctx context.Context, c VaultDataClie
 // RefreshSource delivers a complete encrypted source to its currently authorized
 // recipients. Recipient discovery grants no new device or Team access.
 func (v PasswordVault) RefreshSource(ctx context.Context, kind, owner, machine string) (int, error) {
-	return v.refreshSource(ctx, kind, owner, machine, nil)
+	return v.refreshSource(ctx, kind, owner, machine, true)
 }
 
-// refreshSource is RefreshSource; with leaveOut, which takes machines out of the recipients the server named, it also
-// creates no source that does not exist yet.
-func (v PasswordVault) refreshSource(ctx context.Context, kind, owner, machine string, leaveOut func([]api.VaultLayerRecipient) ([]api.VaultLayerRecipient, error)) (int, error) {
+// refreshSource is RefreshSource; without create it makes no source that does not exist yet.
+func (v PasswordVault) refreshSource(ctx context.Context, kind, owner, machine string, create bool) (int, error) {
 	count := 0
 	var state api.VaultScopeState
 	var stateErr error
@@ -88,7 +87,7 @@ func (v PasswordVault) refreshSource(ctx context.Context, kind, owner, machine s
 			func() { recipients = v.readSourceRecipients(ctx, c, kind, owner, machine) },
 		})
 	}, func(local *config.PasswordVaultRecord, keys *env.VaultKeys, c VaultDataClient) error {
-		if leaveOut != nil && stateErr != nil {
+		if !create && stateErr != nil {
 			return stateErr
 		}
 		scope, err := v.ensureRecordAnchor(ctx, local, keys, state, stateErr, kind, owner, machine)
@@ -97,9 +96,6 @@ func (v PasswordVault) refreshSource(ctx context.Context, kind, owner, machine s
 		}
 		if stateErr != nil { // the scope is new: the server had no recipients to name for it before
 			recipients = v.readSourceRecipients(ctx, c, kind, owner, machine)
-		}
-		if leaveOut != nil && recipients.err == nil {
-			recipients.machines, recipients.err = leaveOut(recipients.machines)
 		}
 		count, err = v.deliverSource(ctx, local, keys, scope, recipients)
 		return err
@@ -311,7 +307,7 @@ func (v PasswordVault) ReconcileLayers(ctx context.Context) (int, error) {
 }
 
 // DeliverMissing is ReconcileLayers for when nobody asked: it asks the server nothing while the vault is locked, changes
-// no key of the vault, leaves out machines that wait for a team's approval, and leaves no unfinished operation behind.
+// no key of the vault, and leaves no unfinished operation behind. One place that fails does not stop the others.
 func (v PasswordVault) DeliverMissing(ctx context.Context) (int, error) {
 	if err := v.dropLayerOperation(); err != nil {
 		return 0, err
@@ -329,9 +325,7 @@ func (v PasswordVault) DeliverMissing(ctx context.Context) (int, error) {
 	count := 0
 	var failed error
 	for _, place := range places {
-		n, err := v.in(place).refreshSource(ctx, place.OwnerKind, place.OwnerID, place.MachineID, func(machines []api.VaultLayerRecipient) ([]api.VaultLayerRecipient, error) {
-			return v.withoutWaiting(ctx, place.WorkspaceID, machines)
-		})
+		n, err := v.in(place).refreshSource(ctx, place.OwnerKind, place.OwnerID, place.MachineID, false)
 		count += n
 		if err == nil || vaultAPIResourceAbsentOnly(err) {
 			continue
@@ -369,35 +363,6 @@ func (v PasswordVault) dropLayerOperation() (resultErr error) {
 	}
 	local.Operation = nil
 	return v.Store.SavePasswordVault(local)
-}
-
-// teamReader is the part of the API client that names the machines waiting for a team's approval.
-type teamReader interface {
-	GetTeam(context.Context, string) (api.Team, error)
-}
-
-var _ teamReader = (*api.Client)(nil)
-
-// withoutWaiting leaves out the machines that wait for the team's approval. Only its owner and admins see everyone's
-// requests, so from anyone else other people's own machines are left out too.
-func (v PasswordVault) withoutWaiting(ctx context.Context, team string, machines []api.VaultLayerRecipient) ([]api.VaultLayerRecipient, error) {
-	if len(machines) == 0 || team == "personal" {
-		return machines, nil
-	}
-	reader, ok := v.Client.(teamReader)
-	if !ok {
-		return nil, env.ErrInvalid
-	}
-	state, err := reader.GetTeam(ctx, team)
-	if err != nil {
-		return nil, err
-	}
-	seesAll := state.MyRole == "owner" || state.MyRole == "admin"
-	return slices.DeleteFunc(machines, func(machine api.VaultLayerRecipient) bool {
-		return !seesAll && !machine.TeamOwned && machine.RecipientAccount != v.AccountID || slices.ContainsFunc(state.MachineRequests, func(request api.TeamMachineAdmission) bool {
-			return request.State == "pending" && request.MachineID == machine.MachineID
-		})
-	}), nil
 }
 
 func (v PasswordVault) in(place api.VaultLayerCoordinate) PasswordVault {

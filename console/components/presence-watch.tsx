@@ -21,18 +21,15 @@ export function PresenceWatch() {
   return null
 }
 
-/** While the variables are unlocked, new machines get theirs: once now, and after each change the server tells of. */
+/** While the variables are unlocked, new machines get theirs: once now, and after the changes the server tells of. */
 function useEnvDelivery(client: QueryClient) {
   const unlocked = useSyncExternalStore(subscribeVaultLock, vaultUnlocked, () => false)
   const { data: generation } = useQuery<string>({ queryKey: queryKeys.presence, enabled: false })
   useEffect(() => {
     if (!unlocked) return
-    const left = new AbortController()
     void (async () => {
-      await quiet(client, left.signal)
-      if (left.signal.aborted) return
-      const { deliverMissing } = await import("@/lib/envvault/deliver")
-      const { given } = await deliverMissing()
+      const { deliverSoon } = await import("@/lib/envvault/deliver")
+      const given = await deliverSoon(() => quiet(client, new AbortController().signal))
       if (given.length === 0) return
       const name =
         given.length > 1
@@ -43,6 +40,5 @@ function useEnvDelivery(client: QueryClient) {
             )
       toast.success(`${name} now ${given.length > 1 ? "have" : "has"} your ENV`)
     })().catch(() => undefined) // the page's code could not load: the next change tries again
-    return () => left.abort()
   }, [client, unlocked, generation])
 }

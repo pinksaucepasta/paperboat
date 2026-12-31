@@ -1,7 +1,8 @@
-import { afterEach, beforeEach, expect, test } from "bun:test"
+import { afterEach, beforeEach, expect, jest, test } from "bun:test"
 import { sampleFor } from "@/lib/api-sample"
 import { lockVault, vaultCrypto } from "@/lib/envvault/crypto"
-import { deliverMissing, retryDelivery } from "@/lib/envvault/deliver"
+import { deliverMissing, deliverSoon, deliveryError, sendTo, subscribeDelivery } from "@/lib/envvault/deliver"
+import { placesMissingOn, type EnvScope } from "@/lib/envvault/vault"
 
 // The engine is a worker and the server a fetch; stand-ins that say who lacks a key and record who is given one.
 const real = { fetch: globalThis.fetch, Worker: (globalThis as { Worker?: unknown }).Worker }
@@ -11,7 +12,7 @@ let team: Machine[]
 let sealed: string[]
 let calls: string[]
 let refuse: boolean
-let role: string
+let broken: { status: number; code: string } | undefined // the personal place's list
 
 const machine = (machine_id: string, recipient_account = "me", team_owned = false): Machine => ({
   machine_id,
@@ -31,7 +32,7 @@ class FakeWorker {
 }
 
 beforeEach(async () => {
-  ;[personal, team, sealed, calls, refuse, role] = [[], [], [], [], false, "admin"]
+  ;[personal, team, sealed, calls, refuse, broken] = [[], [], [], [], false, undefined]
   ;(globalThis as { Worker: unknown }).Worker = FakeWorker
   ;(globalThis as { addEventListener?: unknown }).addEventListener ??= () => {}
   globalThis.fetch = (async (input: string | URL, init?: RequestInit) => {
@@ -40,7 +41,6 @@ beforeEach(async () => {
     calls.push(`${init?.method ?? "GET"} ${path}`)
     const answer = (data: unknown) => Response.json({ data })
     const place = { workspace_id: "personal", owner_kind: "personal", owner_id: "me", machine_id: "" }
-    if (path === "me") return answer(sampleFor("GET /v1/me", { id: "me" }))
     if (path === "environment-vault") return answer(sampleFor("GET /v1/environment-vault"))
     if (path === "environment/scopes") {
       const { scopes } = sampleFor("GET /v1/environment/scopes") as { scopes: object[] }
@@ -59,23 +59,9 @@ beforeEach(async () => {
       ]
       return answer({ ...sampleFor("GET /v1/environment/teams/{team_id}"), team_id: "acme", members })
     }
-    if (path === "teams/acme")
-      return answer(
-        sampleFor("GET /v1/teams/{team_id}", {
-          team_id: "acme",
-          my_role: role,
-          machine_requests: [
-            {
-              machine_id: "waits",
-              alias: "waits",
-              requested_by: "me",
-              state: "pending",
-              requested_at: "2027-01-01T00:00:00Z",
-            },
-          ],
-        } as never),
-      )
     if (path === "environment/layers") {
+      if (broken && url.searchParams.get("owner_kind") === "personal")
+        return Response.json({ error: { code: broken.code, message: "No." } }, { status: broken.status })
       const items = (url.searchParams.get("owner_kind") === "team" ? team : personal).map((item) => ({
         ...item,
         installation_generation: 1,
@@ -123,46 +109,75 @@ afterEach(() => {
   Object.assign(globalThis, real)
 })
 
+const mine: EnvScope = { kind: "personal", owner: "me", machine: "", workspace: "personal" }
+
 test("a new machine gets its keys by itself, once", async () => {
   personal = [machine("studio")]
-  expect(await deliverMissing()).toEqual({ given: ["studio"], error: undefined })
-  expect((await deliverMissing()).given).toEqual([])
+  expect(await deliverMissing()).toEqual(["studio"])
+  expect(await deliverMissing()).toEqual([])
   expect(sealed).toEqual(["studio"])
-})
-
-test("in a team, a machine that waits for approval or whose person may not read gets nothing", async () => {
-  team = [
-    machine("waits"),
-    machine("theirs", "none"),
-    machine("gone", "left"),
-    machine("laptop", "reader"),
-    machine("server", "left", true),
-  ]
-  expect((await deliverMissing()).given).toEqual(["laptop", "server"])
-  expect(sealed).toEqual(["laptop", "server"])
-})
-
-test("a member who can’t see everyone’s requests gives keys to their own and the team’s machines only", async () => {
-  role = "member"
-  team = [machine("laptop", "reader"), machine("mine"), machine("server", "left", true)]
-  expect((await deliverMissing()).given).toEqual(["mine", "server"])
 })
 
 test("locked variables ask the server nothing", async () => {
   lockVault()
   personal = [machine("studio")]
-  expect((await deliverMissing()).given).toEqual([])
+  expect(await deliverMissing()).toEqual([])
   expect(calls).toEqual([])
 })
 
 test("a failure is not tried again until someone asks", async () => {
   personal = [machine("studio")]
   refuse = true
-  expect((await deliverMissing()).given).toEqual([])
+  await deliverMissing()
   await deliverMissing()
   expect(sealed).toEqual(["studio"])
+  expect(await placesMissingOn("studio", [mine])).toEqual([mine])
+  await expect(sendTo("studio", [mine])).rejects.toThrow("No.")
   refuse = false
-  await retryDelivery("studio")
-  expect(sealed).toEqual(["studio", "studio"])
-  expect(personal).toEqual([])
+  await sendTo("studio", [mine])
+  expect(await placesMissingOn("studio", [mine])).toEqual([])
+})
+
+test("a place that fails, as when a company sign-in is due, does not stop the others and says why", async () => {
+  for (const status of [403, 404, 503]) {
+    team = [machine("server", "left", true)]
+    broken = { status, code: "x" }
+    expect(await deliverMissing()).toEqual(["server"])
+    lockVault()
+    await vaultCrypto({ action: "unlock" })
+  }
+  team = []
+  let seen: Error | undefined
+  const stop = subscribeDelivery((outcome) => (seen = deliveryError(outcome, "studio", [mine])))
+  await deliverMissing()
+  stop()
+  expect(seen?.message).toBe("No.")
+})
+
+test("many changes make one round now and one after a minute, and the last is not lost", async () => {
+  jest.useFakeTimers()
+  try {
+    const rounds = () => calls.filter((call) => call === "GET environment/scopes").length
+    const pass = async (ms: number) => {
+      for (let t = 0; t < ms; t += 1000) {
+        jest.advanceTimersByTime(1000)
+        for (let i = 0; i < 100; i++) await Promise.resolve()
+      }
+    }
+    const change = () => void deliverSoon(async () => {})
+    change()
+    await pass(2000)
+    expect(rounds()).toBe(1)
+    for (let i = 0; i < 10; i++) {
+      change()
+      await pass(3000)
+    }
+    expect(rounds()).toBe(1)
+    await pass(40_000)
+    expect(rounds()).toBe(2)
+    await pass(300_000)
+    expect(rounds()).toBe(2)
+  } finally {
+    jest.useRealTimers()
+  }
 })

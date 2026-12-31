@@ -439,7 +439,7 @@ func runLocalDaemonService(ctx context.Context, command *cobra.Command, hooks lo
 		}
 		defer events.stop(context.WithoutCancel(ctx))
 		if profileErr == nil {
-			go deliverEnvironment(ctx, pbRunner(cfg.Path()), environmentEvents.Changed(), environmentDeliverGap)
+			go deliverEnvironment(ctx, pbRunner(cfg.Path()), environmentEvents.Changed())
 		}
 		go refreshMachineServices(ctx, steps, coordinator, machineServicesFetcher(cfg.ServerURL, authSource, controlTransport), servicesEvents.Changed(), coordinator.ServicesNudge())
 		// Only a machine paired from a recipe has a recipe key file; no file, no recipe loop or step.

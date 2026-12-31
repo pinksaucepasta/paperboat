@@ -9,6 +9,7 @@ import (
 	"testing"
 
 	"github.com/pinksaucepasta/paperboat/cli/internal/api"
+	"github.com/pinksaucepasta/paperboat/cli/internal/config"
 	env "github.com/pinksaucepasta/paperboat/cli/internal/environmente2ee"
 	"github.com/pinksaucepasta/paperboat/shared/hybridkem/hybridkemtest"
 )
@@ -363,25 +364,27 @@ func TestVaultLayerRefreshSealsTeamKeysOnlyToActiveReaders(t *testing.T) {
 	}
 }
 
-type admissionControl struct {
+type placesControl struct {
 	*countedControl
-	waiting string
-	role    string
+	broken bool // the personal place cannot be read
 }
 
-func (c admissionControl) GetTeam(context.Context, string) (api.Team, error) {
-	return api.Team{MyRole: c.role, MachineRequests: []api.TeamMachineAdmission{{MachineID: c.waiting, State: "pending"}}}, nil
-}
-func (c admissionControl) GetVaultPersonalScopes(context.Context) (api.VaultPersonalScopes, error) {
+func (c placesControl) GetVaultPersonalScopes(context.Context) (api.VaultPersonalScopes, error) {
 	return api.VaultPersonalScopes{Scopes: []api.VaultScopeState{{WorkspaceID: "personal", OwnerKind: "personal", OwnerID: c.account}}}, nil
+}
+func (c placesControl) VaultLayerRecipients(ctx context.Context, source api.VaultLayerCoordinate) ([]api.VaultLayerRecipient, error) {
+	if c.broken && source.OwnerKind == "personal" {
+		return nil, &api.APIError{Status: 503}
+	}
+	return c.countedControl.VaultLayerRecipients(ctx, source)
 }
 
 func TestANewMachineIsGivenItsKeysAndAFailureLeavesNothingUnfinished(t *testing.T) {
 	v, c := newCountedVault(t, 2)
-	v.Client = admissionControl{countedControl: c}
+	v.Client = placesControl{countedControl: c}
 	c.refuse["machine_1"] = func(func()) error { return errors.New("no network") }
-	if n, err := v.DeliverMissing(t.Context()); err == nil || n != 0 || c.deliveries["machine_0"].Envelope == "" {
-		t.Fatalf("delivered %d, err %v", n, err)
+	if _, err := v.DeliverMissing(t.Context()); err == nil || c.deliveries["machine_0"].Envelope == "" {
+		t.Fatalf("err %v", err)
 	}
 	record, err := c.store.LoadPasswordVault(v.Issuer, v.AccountID)
 	if err != nil {
@@ -399,7 +402,7 @@ func TestANewMachineIsGivenItsKeysAndAFailureLeavesNothingUnfinished(t *testing.
 
 func TestLockedVariablesAskTheServerNothing(t *testing.T) {
 	v, c := newCountedVault(t, 1)
-	v.Client = admissionControl{countedControl: c}
+	v.Client = placesControl{countedControl: c}
 	if err := v.Store.LockPasswordVault(v.Issuer, v.AccountID); err != nil {
 		t.Fatal(err)
 	}
@@ -412,20 +415,45 @@ func TestLockedVariablesAskTheServerNothing(t *testing.T) {
 	}
 }
 
-func TestAMachineWaitingForApprovalIsLeftOut(t *testing.T) {
-	v, c := newCountedVault(t, 0)
-	for role, want := range map[string][]string{"admin": {"mine", "theirs", "team"}, "member": {"mine", "team"}} {
-		v.Client = admissionControl{countedControl: c, waiting: "waits", role: role}
-		left, err := v.withoutWaiting(t.Context(), "team_sync", []api.VaultLayerRecipient{
-			{MachineID: "waits", RecipientAccount: v.AccountID}, {MachineID: "mine", RecipientAccount: v.AccountID},
-			{MachineID: "theirs", RecipientAccount: "account_other"}, {MachineID: "team", RecipientAccount: "account_other", TeamOwned: true},
-		})
-		var got []string
-		for _, machine := range left {
-			got = append(got, machine.MachineID)
-		}
-		if err != nil || !slices.Equal(got, want) {
-			t.Fatalf("%s: left %q, err %v", role, got, err)
-		}
+func TestAPersonsUnfinishedChangeOfValuesIsLeftAlone(t *testing.T) {
+	v, c := newCountedVault(t, 1)
+	v.Client = placesControl{countedControl: c}
+	record, err := c.store.LoadPasswordVault(v.Issuer, v.AccountID)
+	if err != nil {
+		t.Fatal(err)
+	}
+	record.Operation = &config.VaultOperation{WorkspaceID: "personal", Kind: "records-put", OwnerKind: "personal", OwnerID: v.AccountID, Request: []byte(`{}`)}
+	if err := c.store.SavePasswordVault(record); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := v.DeliverMissing(t.Context()); !errors.Is(err, ErrVaultPending) || len(c.deliveries) != 0 {
+		t.Fatalf("err=%v", err)
+	}
+	after, err := c.store.LoadPasswordVault(v.Issuer, v.AccountID)
+	if err != nil || after.Operation == nil || after.Operation.Kind != "records-put" {
+		t.Fatalf("the unfinished change is gone: %v", err)
+	}
+	after.Clear()
+}
+
+func TestAPlaceThatFailsDoesNotKeepTheTeamsKeyFromAMachine(t *testing.T) {
+	v, control, store := newVaultScopesFixture(t)
+	teamKey := configureIncomingGrant(t, control, store, true, 1)
+	defer clear(teamKey)
+	if err := v.SyncTeamGrants(t.Context()); err != nil {
+		t.Fatal(err)
+	}
+	v.WorkspaceID = "team_sync"
+	if err := v.SetScopeVariable(t.Context(), "team", "team_sync", "", "TEAM_GLOBAL", []byte("test-global")); err != nil {
+		t.Fatal(err)
+	}
+	host, err := hybridkemtest.NewKey()
+	if err != nil {
+		t.Fatal(err)
+	}
+	c := &countedControl{layerControl: &layerControl{vaultScopesControl: control, deliveries: map[string]api.VaultLayerDelivery{}, operations: map[string]api.VaultLayerDelivery{}, recipients: []api.VaultLayerRecipient{{RecipientAccount: v.AccountID, MachineID: "machine_team", InstallationGeneration: 1, HostKeyGeneration: 1, HostPublic: base64.RawURLEncoding.EncodeToString(host.Public), FenceGeneration: 1}}}}
+	v.Client = placesControl{countedControl: c, broken: true}
+	if n, err := v.DeliverMissing(t.Context()); err == nil || n != 1 || c.deliveries["machine_team"].Source.OwnerKind != "team" {
+		t.Fatalf("delivered %d, err %v", n, err)
 	}
 }

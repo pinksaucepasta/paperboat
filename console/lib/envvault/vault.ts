@@ -231,19 +231,19 @@ async function ensureAnchor(scope: EnvScope, vault: Vault): Promise<Scope> {
 
 export async function recipients(scope: EnvScope): Promise<Recipient[]> {
   const items: Recipient[] = []
-  for (let offset = 0, pages = 0; pages < 100; pages++) {
+  for (let offset = 0; ;) {
     const params = new URLSearchParams({
       workspace: scope.workspace,
       owner_kind: scope.kind,
       owner_id: scope.owner,
       machine_id: scope.machine,
       state: "pending",
-      limit: "50",
+      limit: "200",
       offset: String(offset),
     })
     const page = await api<RecipientsPage>(`environment/layers?${params}`)
     const p = page.pagination
-    if (page.items.length > 50 || p.offset !== offset || p.total < offset + page.items.length) {
+    if (page.items.length > 200 || p.offset !== offset || p.total < offset + page.items.length) {
       throw new Error(loadFailed, { cause: "ENV recipient paging was invalid." })
     }
     items.push(...page.items)
@@ -257,7 +257,6 @@ export async function recipients(scope: EnvScope): Promise<Recipient[]> {
     }
     offset = p.next_offset
   }
-  throw new Error("Too many ENV recipients.")
 }
 
 export const readTeam = (scope: EnvScope) =>
@@ -367,3 +366,9 @@ export const saveVariables = (scope: EnvScope, source: Source, windows = false) 
 
 export const removeVariables = (scope: EnvScope, names: string[]) =>
   writeRecords(scope, { values: names.map((name) => ({ name, value: "" })), deleted: true })
+
+/** The places, of those given, whose key one machine lacks and this account may give it. */
+export async function placesMissingOn(machine: string, places: EnvScope[]): Promise<EnvScope[]> {
+  const lists = await Promise.all(places.map((place) => recipients(place)))
+  return places.filter((_, index) => lists[index].some((recipient) => recipient.machine_id === machine))
+}
