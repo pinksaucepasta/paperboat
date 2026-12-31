@@ -59,7 +59,7 @@ type meowPing struct {
 const (
 	meowPingKeys = 4 + 1 + key.NodePublicRawLen + key.DiscoPublicRawLen
 	meowPingLen  = meowPingKeys + 3*meowNonceLen + 1
-	meowedLen    = 4 + 1 + 3*meowNonceLen + 1
+	meowedLen    = 4 + 1 + 4*meowNonceLen + 1
 )
 
 func (p meowPing) encode() []byte {
@@ -97,6 +97,7 @@ type meowed struct {
 	nonce [meowNonceLen]byte // the question's
 	start [meowNonceLen]byte // the answering engine's start id: another one per start, so a dialer learns the peer restarted with the same keys
 	to    [meowNonceLen]byte // the start id that asked
+	keep  [meowNonceLen]byte // the question's: lives is about this process
 	lives bool               // the process the asker wants to keep is another one than this, and it lives
 }
 
@@ -107,6 +108,7 @@ func (a meowed) encode() []byte {
 	b = append(b, a.nonce[:]...)
 	b = append(b, a.start[:]...)
 	b = append(b, a.to[:]...)
+	b = append(b, a.keep[:]...)
 	return append(b, flag(a.lives))
 }
 
@@ -117,6 +119,7 @@ func parseMeowed(pkt []byte) (a meowed, ok bool) {
 	copy(a.nonce[:], pkt[5:])
 	copy(a.start[:], pkt[5+meowNonceLen:])
 	copy(a.to[:], pkt[5+2*meowNonceLen:])
+	copy(a.keep[:], pkt[5+3*meowNonceLen:])
 	a.lives = pkt[meowedLen-1] != 0
 	return a, true
 }

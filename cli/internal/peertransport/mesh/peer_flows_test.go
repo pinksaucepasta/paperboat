@@ -73,9 +73,10 @@ func TestAnotherWorkersAnswerDoesNotTakeASessionInUse(t *testing.T) {
 				} else if w != nil && w.nonce != before[0] {
 					asked = w.nonce
 				}
+				keep := client.peerStarts[host]
 				client.peerReadyMu.Unlock()
 				if asked != [meowNonceLen]byte{} {
-					client.meowed(host, 1, meowed{nonce: asked, start: start, to: client.startID, lives: lives})
+					client.meowed(host, 1, meowed{nonce: asked, start: start, to: client.startID, keep: keep, lives: lives})
 					return
 				}
 				time.Sleep(time.Millisecond)

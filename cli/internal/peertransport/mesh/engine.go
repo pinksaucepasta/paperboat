@@ -102,9 +102,13 @@ type Server struct {
 	// keys and port stayed (Tailscale's per-start disco key). peerStarts is each peer's last one; peerReadyMu guards it.
 	startID    [meowNonceLen]byte
 	peerStarts map[key.NodePublic][meowNonceLen]byte
-	asking     map[key.NodePublic]bool // peers being asked in the background, true to ask once more (askAgain); peerReadyMu guards it
-	flowsMu    sync.Mutex              // guards flows; taken last
-	flows      map[key.NodePublic]*peerFlows
+	// spokenFor are the peers forgotten because another engine of them said goodbye, with their discovery keys: the engine in peerStarts
+	// brings its peer back when it is heard (heardAgain). peerReadyMu guards it.
+	spokenFor map[key.NodePublic]key.DiscoPublic
+	asking    map[key.NodePublic]bool // peers being asked in the background, true to ask once more (askAgain); peerReadyMu guards it
+	leaving   map[key.NodePublic]bool // peers whose goodbye waits for silence (peerLeft); peerReadyMu guards it
+	flowsMu   sync.Mutex              // guards flows; taken last
+	flows     map[key.NodePublic]*peerFlows
 	// closing ends the background handshakes (awaitRelayOrDirect) when the Server closes; background counts them so
 	// Close returns only after they stopped.
 	closingOnce  sync.Once
@@ -418,7 +422,7 @@ func (s *Server) answerMeow(src key.NodePublic, regionID tailcfg.DERPRegionID, q
 		return
 	}
 	mc := lb.sys.MagicSock.Get()
-	answer := meowed{nonce: question.nonce, start: s.startID, to: question.start}
+	answer := meowed{nonce: question.nonce, start: s.startID, to: question.start, keep: question.keep}
 	if question.keep != s.startID && s.lives(question.keep) {
 		if lb.allows(src) {
 			diagnosticlog.TryInfo("native underlay session", "stage", "other_process_lives")
@@ -463,6 +467,13 @@ func (s *Server) meowed(src key.NodePublic, regionID tailcfg.DERPRegionID, answe
 	// The waiter is claimed under peerReadyMu and the region set without it: setPeerRelayRegion takes policyMu, which
 	// SetPeerContacts and InvalidateAuthorizedPeer hold while they take peerReadyMu (ABBA, review of b6eb2018c).
 	s.peerReadyMu.Lock()
+	// Asked before the open stream to the noted process was there, so it does not say that this one is dead. The question is repeated and
+	// names it now.
+	if noted, known := s.peerStarts[src]; known && !answer.lives && answer.start != noted && answer.keep != noted && s.connected(src) {
+		s.peerReadyMu.Unlock()
+		diagnosticlog.TryInfo("native underlay session", "stage", "answer_before_stream")
+		return
+	}
 	w := s.peerReady[src]
 	if w != nil && w.probe != ([meowNonceLen]byte{}) && answer.nonce == w.probe {
 		w.probe = [meowNonceLen]byte{}

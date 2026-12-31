@@ -71,9 +71,30 @@ func (s *Server) acceptFrom(peer key.NodePublic, process derpquic.Process, packe
 		return true
 	}
 	s.peerReadyMu.Lock()
-	defer s.peerReadyMu.Unlock()
 	noted, heard := s.peerStarts[peer]
+	disco, back := s.spokenFor[peer]
+	if back = back && noted == process; back {
+		delete(s.spokenFor, peer)
+	}
+	s.peerReadyMu.Unlock()
+	if back && s.startBackground() {
+		go s.heardAgain(peer, disco) // the relay's reader does not wait for the peer map
+	}
 	return !heard || noted == process
+}
+
+// heardAgain adds a peer back that another engine of it said goodbye for, as the engine that has its session here is heard: its network
+// was gone for longer than leftSilence, and its open streams are here.
+func (s *Server) heardAgain(peer key.NodePublic, disco key.DiscoPublic) {
+	defer s.background.Done()
+	s.lb.policyMu.Lock() // after peerLeft is done
+	defer s.lb.policyMu.Unlock()
+	s.lb.mu.Lock()
+	left := s.lb.left[peer]
+	s.lb.mu.Unlock()
+	if left && s.lb.onMeow(peer, disco) {
+		diagnosticlog.TryInfo("native underlay session", "stage", "peer_heard_again")
+	}
 }
 
 // sayLeft tells every process of peer but the one that stays that this engine is not theirs any more (peerLeft).
@@ -108,7 +129,25 @@ func (s *Server) peerLeft(peer key.NodePublic, goodbye meowPing) {
 	}
 	defer s.background.Done()
 	if had != goodbye.start {
-		for wait := time.After(leftWait); s.silence(peer) < leftSilence; {
+		s.peerReadyMu.Lock()
+		waiting := s.leaving[peer]
+		mak.Set(&s.leaving, peer, true)
+		s.peerReadyMu.Unlock()
+		if waiting {
+			return // one goodbye waits for all
+		}
+		defer func() {
+			s.peerReadyMu.Lock()
+			defer s.peerReadyMu.Unlock()
+			delete(s.leaving, peer)
+		}()
+		for wait := time.After(leftWait); ; {
+			if now, _ := noted(); now != had {
+				return // it asked meanwhile
+			}
+			if s.silence(peer) >= leftSilence {
+				break
+			}
 			select {
 			case <-time.After(leftSilence / 8):
 			case <-wait:
@@ -117,15 +156,23 @@ func (s *Server) peerLeft(peer key.NodePublic, goodbye meowPing) {
 				return
 			}
 		}
-		if now, _ := noted(); now != had {
-			return // it asked meanwhile
-		}
 	}
 	diagnosticlog.TryInfo("native underlay session", "stage", "peer_left")
+	s.forgetHeard(peer)
+	s.lb.policyMu.Lock()
+	defer s.lb.policyMu.Unlock()
 	s.lb.mu.Lock()
 	mak.Set(&s.lb.left, peer, true)
+	client := s.lb.clients[peer]
 	s.lb.mu.Unlock()
-	s.InvalidateAuthorizedPeer(peer)
+	s.peerReadyMu.Lock()
+	if had == goodbye.start {
+		delete(s.spokenFor, peer)
+	} else if client != nil { // else it is forgotten already
+		mak.Set(&s.spokenFor, peer, client.DiscoKey)
+	}
+	s.peerReadyMu.Unlock()
+	s.invalidateAuthorizedPeerLocked(peer)
 }
 
 // kept is the process of peer a dial stays with while it lives: the one that has an open flow, or the one at the only addresses this

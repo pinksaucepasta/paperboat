@@ -109,4 +109,5 @@ func (s *Server) leaveOldProcess(peer key.NodePublic) {
 	s.peerReadyMu.Lock()
 	defer s.peerReadyMu.Unlock()
 	delete(s.peerStarts, peer)
+	delete(s.spokenFor, peer)
 }
