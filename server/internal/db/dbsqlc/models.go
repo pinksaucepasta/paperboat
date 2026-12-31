@@ -3444,16 +3444,13 @@ type TeamGoogleDirectory struct {
 }
 
 type TeamIdentityState struct {
-	TeamID          string
-	Domains         []byte
-	Connections     []byte
-	Directory       []byte
-	DirectoryGroups []byte
-	DirectoryUsers  int32
-	SyncedAt        sql.NullTime
-	SyncError       sql.NullString
-	Dirty           bool
-	RetryAfter      sql.NullTime
+	TeamID      string
+	Domains     []byte
+	Connections []byte
+	SyncedAt    sql.NullTime
+	SyncError   sql.NullString
+	Dirty       bool
+	RetryAfter  sql.NullTime
 }
 
 type TeamInboxManifestGrant struct {
