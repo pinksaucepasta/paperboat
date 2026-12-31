@@ -12,9 +12,9 @@ func TestRelayListShowsThisMachinesLatencyPerRegion(t *testing.T) {
 		{RelayID: "own", Region: "frankfurt", Source: "self-hosted"}, {RelayID: "other", Region: "home", Source: "self-hosted"},
 	}
 	setRelayLatency(results, []api.MachineLatency{
-		{Region: "frankfurt", Role: "relay", RTTMillis: 42},
-		{Region: "frankfurt", Role: "relay", SelfHosted: true, RTTMillis: 9},
-		{Region: "mumbai", Role: "edge", RTTMillis: 7}, // an edge never fills a relay row
+		{Region: "frankfurt", Role: "relay", RTTMillis: new(int64(42))},
+		{Region: "frankfurt", Role: "relay", SelfHosted: true, RTTMillis: new(int64(9))},
+		{Region: "mumbai", Role: "edge", RTTMillis: new(int64(7))}, // an edge never fills a relay row
 	})
 	if results[0].LatencyMillis == nil || *results[0].LatencyMillis != 42 {
 		t.Fatalf("Paperboat region = %+v", results[0])

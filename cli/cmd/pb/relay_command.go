@@ -206,8 +206,8 @@ func setRelayLatency(results []relayListResult, items []api.MachineLatency) {
 	}
 	best := make(map[key]int64, len(items))
 	for _, item := range items {
-		if item.Role == "relay" {
-			best[key{item.Region, item.SelfHosted}] = item.RTTMillis
+		if item.Role == "relay" && item.RTTMillis != nil {
+			best[key{item.Region, item.SelfHosted}] = *item.RTTMillis
 		}
 	}
 	for i := range results {

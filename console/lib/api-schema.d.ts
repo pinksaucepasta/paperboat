@@ -17414,7 +17414,10 @@ export interface components {
              * @enum {string}
              */
             placement?: "primary" | "backup";
-            rtt_ms: number;
+            /** @description Present (true) on the relay region whose relay the online machine is connected to now. */
+            connected?: boolean;
+            /** @description Absent only on a connected relay region without a fresh time. */
+            rtt_ms?: number;
         };
         MachineNetworkLatencyList: {
             /**
