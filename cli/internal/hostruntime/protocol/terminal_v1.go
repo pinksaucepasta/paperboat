@@ -66,6 +66,8 @@ const (
 	// TerminalInputZstdOpcode is input whose data is one zstd frame: the input header, then the uncompressed length
 	// (uint32). Exec stdin uses it when compression pays, like output (EncodeTerminalInputAdaptive).
 	TerminalInputZstdOpcode byte = 7
+	// TerminalVisibleOpcode says whether the sending window is on screen: what a program finished counts as seen there.
+	TerminalVisibleOpcode byte = 8
 
 	TerminalStdout byte = 1
 	TerminalStderr byte = 2
@@ -97,6 +99,7 @@ const (
 	terminalResizeLen                     = 17
 	terminalEOFLen                        = 13
 	terminalActivityLen                   = 5
+	terminalVisibleLen                    = terminalActivityLen + 1
 )
 
 type TerminalInputFrame struct {
@@ -159,6 +162,11 @@ type TerminalResizeFrame struct {
 }
 
 type TerminalActivityFrame struct{ StreamID uint32 }
+
+type TerminalVisibleFrame struct {
+	StreamID uint32
+	Visible  bool
+}
 
 type TerminalEOFFrame struct {
 	StreamID uint32
@@ -501,6 +509,30 @@ func DecodeTerminalActivity(message []byte) (TerminalActivityFrame, error) {
 	frame := TerminalActivityFrame{StreamID: binary.BigEndian.Uint32(message[1:5])}
 	if frame.StreamID == 0 {
 		return TerminalActivityFrame{}, &Error{Code: InvalidFrame}
+	}
+	return frame, nil
+}
+
+func EncodeTerminalVisible(frame TerminalVisibleFrame, dst []byte) ([]byte, error) {
+	if frame.StreamID == 0 {
+		return nil, &Error{Code: InvalidFrame}
+	}
+	dst = growFrame(dst, terminalVisibleLen)
+	dst[0], dst[5] = TerminalVisibleOpcode, 0
+	binary.BigEndian.PutUint32(dst[1:5], frame.StreamID)
+	if frame.Visible {
+		dst[5] = 1
+	}
+	return dst, nil
+}
+
+func DecodeTerminalVisible(message []byte) (TerminalVisibleFrame, error) {
+	if len(message) != terminalVisibleLen || message[0] != TerminalVisibleOpcode || message[5] > 1 {
+		return TerminalVisibleFrame{}, &Error{Code: InvalidFrame}
+	}
+	frame := TerminalVisibleFrame{StreamID: binary.BigEndian.Uint32(message[1:5]), Visible: message[5] == 1}
+	if frame.StreamID == 0 {
+		return TerminalVisibleFrame{}, &Error{Code: InvalidFrame}
 	}
 	return frame, nil
 }

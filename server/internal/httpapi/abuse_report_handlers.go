@@ -8,8 +8,6 @@ package httpapi
 import (
 	"errors"
 	"net/http"
-	"strconv"
-	"time"
 
 	"github.com/pinksaucepasta/paperboat/server/internal/abusereports"
 	"github.com/pinksaucepasta/paperboat/server/internal/ratelimit"
@@ -40,39 +38,16 @@ func abuseReportSubmit(service *abusereports.Service, limiter *ratelimit.Limiter
 	}
 }
 
-// abuseReportList is the operators' queue: newest first, optionally one hostname and one reason, paged by
-// (created_at, id): the cursor, or before and before_id.
+// abuseReportList is the operators' queue: newest first, optionally one hostname and one reason.
 func abuseReportList(service *abusereports.Service) http.Handler {
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		limit := 50
-		if raw := r.URL.Query().Get("limit"); raw != "" {
-			n, err := strconv.Atoi(raw)
-			if err != nil || n < 1 || n > 100 {
-				writeError(w, r, http.StatusBadRequest, "invalid_request", "Limit must be between 1 and 100.")
-				return
-			}
-			limit = n
+		limit, ok := operatorPageLimit(w, r)
+		if !ok {
+			return
 		}
-		var before time.Time
-		if raw := r.URL.Query().Get("before"); raw != "" {
-			parsed, err := time.Parse(time.RFC3339Nano, raw)
-			if err != nil {
-				writeError(w, r, http.StatusBadRequest, "invalid_request", "before must be an RFC 3339 time.")
-				return
-			}
-			before = parsed
-		}
-		beforeID := r.URL.Query().Get("before_id")
-		if raw := r.URL.Query().Get("cursor"); raw != "" {
-			var err error
-			if before, beforeID, err = abusereports.ParseCursor(raw); err != nil {
-				writeError(w, r, http.StatusBadRequest, "invalid_request", "Use the cursor from the previous page.")
-				return
-			}
-		}
-		reports, err := service.List(r.Context(), r.URL.Query().Get("hostname"), r.URL.Query().Get("reason"), r.URL.Query().Get("status"), before, beforeID, limit)
+		reports, err := service.List(r.Context(), r.URL.Query().Get("hostname"), r.URL.Query().Get("reason"), r.URL.Query().Get("status"), r.URL.Query().Get("cursor"), limit)
 		if errors.Is(err, abusereports.ErrInvalid) {
-			writeError(w, r, http.StatusBadRequest, "invalid_request", "Use a known reason and status, and the cursor (or before and before_id) from the previous page.")
+			writeError(w, r, http.StatusBadRequest, "invalid_request", "Use a known reason and status, and the cursor of the previous page.")
 			return
 		}
 		if err != nil {

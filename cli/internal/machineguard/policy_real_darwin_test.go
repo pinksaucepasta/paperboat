@@ -12,22 +12,23 @@ import (
 )
 
 // On real PF: the guard notices its anchor flushed (pfctl -a <anchor> -F all, what a pf.conf reload or another
-// firewall app does to it) and a lease's lo0 alias removed, and puts both back within its check bound with no daemon
+// firewall app does to it) and its lo0 alias removed, and puts both back within its check bound with no daemon
 // apply. The GitHub "cli root on macOS" job runs it as root. It uses its own anchor and blocks only its own address.
 func TestRealPFPolicyRestoredAfterAnotherProgramRemovesIt(t *testing.T) {
 	if os.Geteuid() != 0 {
 		t.Skip("needs root for pfctl and ifconfig")
 	}
-	const address = "127.100.253.80"
+	const address = redirectListenIP
 	previousAnchor, previousPrefix := darwinAnchor, darwinPrefix
-	darwinAnchor, darwinPrefix = "com.apple/000.paperboat-watch-test", "{ "+address+" }"
+	darwinAnchor, darwinPrefix = "com.apple/000.paperboat-watch-test", "{ 127.100.253.80 "+address+" }"
 	if existing, err := exec.Command("/sbin/pfctl", "-a", darwinAnchor, "-sr").Output(); err != nil || strings.TrimSpace(string(existing)) != "" {
 		t.Fatalf("test anchor already holds rules or cannot be read: %v", err)
 	}
 	if exists, _ := darwinAliasExists(address); exists {
 		t.Skip("the test address is already configured on lo0")
 	}
-	covR3mac03ResetDarwinPlatform(t, "", nil, nil)
+	state := t.TempDir()
+	resetDarwinPlatform(t, state)
 	t.Cleanup(func() {
 		darwinPlatform.Lock()
 		darwinPlatform.applied = ""
@@ -40,19 +41,12 @@ func TestRealPFPolicyRestoredAfterAnotherProgramRemovesIt(t *testing.T) {
 		}
 		darwinAnchor, darwinPrefix = previousAnchor, previousPrefix
 	})
-	lease := &guardedLease{ip: address, port: 47080, uid: "501"}
-	state := t.TempDir()
-	darwinPlatform.Lock()
-	err := darwinLoadAliases(Config{StateDir: state})
-	if err == nil {
-		err = darwinEnsureAliasLocked(t.Context(), address)
-	}
-	darwinPlatform.Unlock()
-	if err != nil {
+	lease := &guardedLease{ip: "127.100.253.80", port: 47080, uid: "501"}
+	if err := darwinEnsureAlias(t.Context()); err != nil {
 		t.Fatal(err)
 	}
-	// Registered before the watch starts, so it runs after the watch stops: aliases and the PF enable token go.
-	t.Cleanup(func() { retirePlatformWithin(Config{StateDir: state}, 10*time.Second) })
+	// Registered before the watch starts, so it runs after the watch stops: the address and the PF enable token go.
+	t.Cleanup(func() { retirePlatform(Config{StateDir: state}) })
 	g := realPolicyGuard(t, state, lease)
 
 	if _, err := darwinRun(t.Context(), "", "/sbin/pfctl", "-a", darwinAnchor, "-F", "all"); err != nil {

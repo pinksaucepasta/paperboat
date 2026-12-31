@@ -113,8 +113,24 @@ func (s *Service) signDetails(account string, grant terminaldetails.Grant, scope
 	return grant, err
 }
 
-// namingMachine is the account's own machine m, when it can be asked for names.
-const namingMachine = `m.user_id=$1 AND m.deleted_at IS NULL AND m.revoked_at IS NULL AND m.state='online' AND m.online`
+// namingMachine is the account's own machine m, or a team's machine it has files on, when it can be asked for names.
+const namingMachine = `(m.owner_team_id IS NULL AND m.user_id=$1 OR paperboat.team_machine_capability_allowed($1,m.owner_team_id,m.id,'files')) AND m.deleted_at IS NULL AND m.revoked_at IS NULL AND m.state='online' AND m.online`
+
+// namedRequest is a send r to or from account $1 whose file names machine m has: the receiving machine for the
+// recipient, the sending one for the sender.
+const namedRequest = `m.id=CASE WHEN r.recipient_account=$1 THEN r.destination_machine_id ELSE r.source_machine_id END
+ AND (r.recipient_account=$1 OR r.sender_account=$1) AND r.sealed_keys ? m.id AND NOT ` + teaminbox.RecipientSSODue
+
+// namedDelivery is a delivery d that waits for a phone of account $1 on machine m.
+const namedDelivery = `m.id=d.source_machine_id AND d.user_id=$1 AND d.expires_at>now()`
+
+// namesFilesOf is whether a team's machine has file names of userID's own sends to tell them.
+func (s *Service) namesFilesOf(ctx context.Context, userID, machineID string) (bool, error) {
+	var names bool
+	err := s.db.SQL().QueryRowContext(ctx, `SELECT EXISTS(SELECT 1 FROM paperboat.user_machines m WHERE m.id=$2 AND m.owner_team_id IS NOT NULL AND `+namingMachine+`
+ AND (EXISTS(SELECT 1 FROM paperboat.team_inbox_requests r WHERE `+namedRequest+`) OR EXISTS(SELECT 1 FROM paperboat.phone_deliveries d WHERE `+namedDelivery+`)))`, userID, machineID).Scan(&names)
+	return names, err
+}
 
 // FileListGrants lets a person's own client have their machines open the sealed file lists of sends to or from them:
 // the receiving machine for the recipient, the sending one for the sender. A request that is not the person's, or whose
@@ -126,12 +142,11 @@ func (s *Service) FileListGrants(ctx context.Context, account string, requests [
 		return grants, nil
 	}
 	rows, err := s.db.SQL().QueryContext(ctx, `SELECT m.id,m.environment_id,m.installation_generation,r.request_id,r.manifest_digest,r.sealed_manifest,decode(r.sealed_keys->>m.id,'base64'),r.writer_public,'',r.created_at AS at
- FROM paperboat.team_inbox_requests r JOIN paperboat.user_machines m ON m.id=CASE WHEN r.recipient_account=$1 THEN r.destination_machine_id ELSE r.source_machine_id END
- WHERE r.request_id=ANY($2) AND (r.recipient_account=$1 OR r.sender_account=$1) AND r.sealed_keys ? m.id AND NOT `+teaminbox.RecipientSSODue+`
-  AND `+namingMachine+`
+ FROM paperboat.team_inbox_requests r JOIN paperboat.user_machines m ON `+namedRequest+`
+ WHERE r.request_id=ANY($2) AND `+namingMachine+`
  UNION ALL SELECT m.id,m.environment_id,m.installation_generation,d.id,'',NULL,NULL,NULL,d.phone_id,d.created_at
- FROM paperboat.phone_deliveries d JOIN paperboat.user_machines m ON m.id=d.source_machine_id
- WHERE d.id=ANY($2) AND d.user_id=$1 AND d.expires_at>now() AND `+namingMachine+`
+ FROM paperboat.phone_deliveries d JOIN paperboat.user_machines m ON `+namedDelivery+`
+ WHERE d.id=ANY($2) AND `+namingMachine+`
  ORDER BY 1,at DESC,4`, account, requests)
 	if err != nil {
 		return nil, err

@@ -2,41 +2,30 @@ package signin
 
 import (
 	"context"
-	"crypto/subtle"
-	"encoding/json"
 	"errors"
 	"fmt"
-	"io"
 	"net/http"
 	"net/url"
 	"strings"
-	"time"
 
-	"github.com/coreos/go-oidc/v3/oidc"
 	"github.com/jackc/pgx/v5"
-	"golang.org/x/oauth2"
 
 	"github.com/pinksaucepasta/paperboat/server/internal/audit"
 	"github.com/pinksaucepasta/paperboat/server/internal/auth"
 	"github.com/pinksaucepasta/paperboat/server/internal/credentials"
 	"github.com/pinksaucepasta/paperboat/server/internal/db"
+	"github.com/pinksaucepasta/paperboat/server/internal/oidclogin"
 	"github.com/pinksaucepasta/paperboat/server/internal/operatorauth"
-	"github.com/pinksaucepasta/paperboat/server/internal/secrets"
 	"github.com/pinksaucepasta/paperboat/server/internal/signinrules"
 )
 
-// Signing in with an OIDC provider: the authorization code flow with PKCE, a state used once by the browser that began, and a
-// nonce in the signed ID token. A person is known by the provider's own subject, never by their address.
+// Signing in with an OIDC provider (package oidclogin). A person is known by the provider's own subject, never by their address.
 
 // The purposes of a trip to a provider.
 const (
 	PurposeSignIn     = "sign_in"
 	PurposeConnect    = "connect"
 	PurposeAdminPanel = "admin_panel"
-
-	tripLifetime   = 10 * time.Minute
-	issuerLifetime = time.Hour
-	maxReply       = 1 << 20
 )
 
 type provider struct {
@@ -55,68 +44,24 @@ func scanProvider(row pgx.Row) (p provider, err error) {
 	return p, err
 }
 
-// boundedReply ends a provider's answer that is larger than any real one.
-type boundedReply struct{ next http.RoundTripper }
-
-func (b boundedReply) RoundTrip(r *http.Request) (*http.Response, error) {
-	response, err := b.next.RoundTrip(r)
-	if err == nil {
-		response.Body = struct {
-			io.Reader
-			io.Closer
-		}{io.LimitReader(response.Body, maxReply), response.Body}
-	}
-	return response, err
-}
-
-// ProviderClient reaches providers: ten seconds, no redirects, bounded answers. A provider on a private address is fine: on a
-// self-hosted server it often stands next to it, and only an admin adds one.
+// ProviderClient reaches providers. A provider on a private address is fine: on a self-hosted server it often stands next to
+// it, and only an admin adds one.
 func ProviderClient() *http.Client {
 	//paperboat:allow-source-policy default-http owner=signin reason=bounded_reply_timeout_and_no_redirects
-	return &http.Client{Timeout: 10 * time.Second, Transport: boundedReply{http.DefaultTransport},
-		CheckRedirect: func(*http.Request, []*http.Request) error { return http.ErrUseLastResponse }}
+	return oidclogin.HTTPClient(http.DefaultTransport)
 }
 
-type knownIssuer struct {
-	provider *oidc.Provider
-	until    time.Time
-}
-
-// issuer reads what the provider publishes about itself, at most once an hour. Its signing keys are read when needed.
-func (s *Service) issuer(ctx context.Context, address string) (*oidc.Provider, error) {
-	s.mu.Lock()
-	known, ok := s.known[address]
-	s.mu.Unlock()
-	if ok && time.Now().Before(known.until) {
-		return known.provider, nil
-	}
-	found, err := oidc.NewProvider(oidc.ClientContext(ctx, s.HTTP), address)
-	if err != nil {
-		return nil, fmt.Errorf("%w: %w", ErrProviderUnreachable, err)
-	}
-	var claims struct {
-		Keys     string `json:"jwks_uri"`
-		UserInfo string `json:"userinfo_endpoint"`
-	}
-	if err = found.Claims(&claims); err != nil {
-		return nil, fmt.Errorf("%w: %w", ErrProviderUnreachable, err)
-	}
-	endpoints := []string{found.Endpoint().AuthURL, found.Endpoint().TokenURL, claims.Keys}
-	if claims.UserInfo != "" {
-		endpoints = append(endpoints, claims.UserInfo)
-	}
-	for _, endpoint := range endpoints {
-		if u, err := url.Parse(endpoint); err != nil || u.Scheme != "https" || u.Host == "" || u.User != nil {
-			return nil, fmt.Errorf("%w: it names an address without HTTPS, or with a user name", ErrProviderUnreachable)
+// providerError gives a refusal of package oidclogin this package's code.
+func providerError(err error) error {
+	for from, to := range map[error]Error{oidclogin.ErrUnreachable: ErrProviderUnreachable, oidclogin.ErrRefused: ErrProviderRefused} {
+		if errors.Is(err, from) {
+			return fmt.Errorf("%w: %w", to, err)
 		}
 	}
-	s.mu.Lock()
-	defer s.mu.Unlock()
-	if s.known == nil || len(s.known) > 100 {
-		s.known = map[string]knownIssuer{}
+	if errors.Is(err, oidclogin.ErrExpired) {
+		return ErrExpired
 	}
-	s.known[address] = knownIssuer{found, time.Now().Add(issuerLifetime)}
-	return found, nil
+	return err
 }
 
 // callbackURL is one of two addresses: the console's or the admin panel's.
@@ -128,20 +73,27 @@ func (s *Service) callbackURL(id, purpose string) string {
 	return strings.TrimRight(origin, "/") + "/login/provider/" + id
 }
 
-func (s *Service) exchange(p provider, found *oidc.Provider, purpose string) (oauth2.Config, error) {
-	config := oauth2.Config{ClientID: p.clientID, Endpoint: found.Endpoint(), RedirectURL: s.callbackURL(p.id, purpose), Scopes: []string{oidc.ScopeOpenID, "profile", "email"}}
-	if len(p.secret) == 0 {
-		return config, nil
-	}
-	secret, err := secrets.Decrypt(s.Key, p.secret)
-	config.ClientSecret = secret
-	return config, err
+// signOutURL is where the provider says that somebody's session there ended (ProviderSignOut).
+func (s *Service) signOutURL(id string) string {
+	return strings.TrimRight(s.PublicBaseURL, "/") + "/v1/auth/providers/" + id + "/sign-out"
 }
 
-// StartProvider begins a trip: the provider's page to open, and the cookie that binds the way back to this browser. userID is
-// who connects the provider.
-func (s *Service) StartProvider(ctx context.Context, id, purpose, userID string) (address, browser string, err error) {
-	if purpose != PurposeSignIn && purpose != PurposeAdminPanel && (purpose != PurposeConnect || userID == "") {
+func (s *Service) client(p provider, purpose string) oidclogin.Provider {
+	return oidclogin.Provider{Issuer: p.issuer, ClientID: p.clientID, Secret: p.secret, RedirectURL: s.callbackURL(p.id, purpose)}
+}
+
+// ConnectProvider begins the trip of a signed-in person who connects the provider, as StartProvider does. It adds a way in, so
+// it needs the proof that a new password and a passkey need.
+func (s *Service) ConnectProvider(ctx context.Context, id, userID string, p Proof) (address, browser string, err error) {
+	if err = s.proven(ctx, userID, p, func(context.Context, *db.Tx) error { return nil }); err != nil {
+		return "", "", err
+	}
+	return s.start(ctx, id, PurposeConnect, userID)
+}
+
+// StartProvider begins a trip: the provider's page to open, and the cookie that binds the way back to this browser.
+func (s *Service) StartProvider(ctx context.Context, id, purpose string) (address, browser string, err error) {
+	if purpose != PurposeSignIn && purpose != PurposeAdminPanel {
 		return "", "", ErrInvalid
 	}
 	if purpose == PurposeSignIn {
@@ -149,148 +101,54 @@ func (s *Service) StartProvider(ctx context.Context, id, purpose, userID string)
 			return "", "", err
 		}
 	}
+	return s.start(ctx, id, purpose, "")
+}
+
+func (s *Service) start(ctx context.Context, id, purpose, userID string) (address, browser string, err error) {
 	p, err := scanProvider(s.Store.Pool().QueryRow(ctx, `SELECT `+providerColumns+` FROM paperboat.sign_in_providers WHERE id=$1 AND enabled`, id))
 	if err != nil {
 		return "", "", err
 	}
-	found, err := s.issuer(ctx, p.issuer)
-	if err != nil {
-		return "", "", err
-	}
-	config, err := s.exchange(p, found, purpose)
-	if err != nil {
-		return "", "", err
-	}
-	state, nonce, verifier := credentials.Token(), credentials.Token(), oauth2.GenerateVerifier()
-	browser = credentials.Token()
-	if _, err = s.Store.Pool().Exec(ctx, `DELETE FROM paperboat.sign_in_provider_trips WHERE expires_at<now()`); err != nil {
-		return "", "", err
-	}
-	if _, err = s.Store.Pool().Exec(ctx, `INSERT INTO paperboat.sign_in_provider_trips(state_hash,browser_hash,provider_id,purpose,user_id,nonce,code_verifier,expires_at) VALUES($1,$2,$3,$4,nullif($5,''),$6,$7,$8)`,
-		credentials.Hash(state), credentials.Hash(browser), id, purpose, userID, nonce, verifier, time.Now().Add(tripLifetime)); err != nil {
-		return "", "", err
-	}
-	return config.AuthCodeURL(state, oidc.Nonce(nonce), oauth2.S256ChallengeOption(verifier)), browser, nil
-}
-
-type trip struct{ purpose, userID, nonce, verifier string }
-
-// takeTrip uses the state up, whatever comes after it.
-func (s *Service) takeTrip(ctx context.Context, id, state, browser string) (trip, error) {
-	var t trip
-	var bound []byte
-	var provider string
-	err := s.Store.Pool().QueryRow(ctx, `DELETE FROM paperboat.sign_in_provider_trips WHERE state_hash=$1 AND expires_at>now() RETURNING provider_id,purpose,coalesce(user_id,''),nonce,code_verifier,browser_hash`, credentials.Hash(state)).
-		Scan(&provider, &t.purpose, &t.userID, &t.nonce, &t.verifier, &bound)
-	if errors.Is(err, pgx.ErrNoRows) {
-		return trip{}, ErrExpired
-	}
-	if err != nil {
-		return trip{}, err
-	}
-	if provider != id || browser == "" || subtle.ConstantTimeCompare(credentials.Hash(browser), bound) != 1 {
-		return trip{}, ErrExpired
-	}
-	return t, nil
+	address, browser, err = s.OIDC.Begin(ctx, s.Store.Pool(), s.client(p, purpose), oidclogin.Trip{ProviderID: id, Purpose: purpose, UserID: userID})
+	return address, browser, providerError(err)
 }
 
 // person is what a provider says about who signed in.
 type person struct {
 	identity
 	name string
+	// session is the provider's name for the person's session there.
+	session string
 	// confirmed: the provider says so, or the admin trusts its addresses and it does not say otherwise.
 	confirmed bool
 }
 
-type providerClaims struct {
-	Email         string          `json:"email"`
-	EmailVerified json.RawMessage `json:"email_verified"`
-	Name          string          `json:"name"`
-	Username      string          `json:"preferred_username"`
+// method is how a session that this sign-in begins is known: ProviderSignOut finds it by that, also when the person has
+// disconnected the provider since. Escaped, neither name has a colon.
+func (p person) method() string {
+	return p.provider + ":" + url.QueryEscape(p.session) + ":" + url.QueryEscape(p.subject)
 }
 
-// verified reads true, false, and the same as text, which some providers send. said: the claim is there.
-func (c providerClaims) verified() (yes, said bool) {
-	switch strings.Trim(string(c.EmailVerified), `"`) {
-	case "true":
-		return true, true
-	case "", "null":
-		return false, false
-	}
-	return false, true
-}
-
-// ask exchanges the code and checks the signed answer: issuer, audience, expiry, signature, nonce.
-func (s *Service) ask(ctx context.Context, p provider, t trip, code string) (person, error) {
-	refuse := func(err error) (person, error) { return person{}, fmt.Errorf("%w: %w", ErrProviderRefused, err) }
-	found, err := s.issuer(ctx, p.issuer)
+// ask reads who came back.
+func (s *Service) ask(ctx context.Context, p provider, t oidclogin.Trip, code string) (person, error) {
+	who, err := s.OIDC.Finish(ctx, s.client(p, t.Purpose), t, code)
 	if err != nil {
-		return refuse(err)
+		return person{}, providerError(err)
 	}
-	config, err := s.exchange(p, found, t.purpose)
-	if err != nil {
-		return person{}, err
-	}
-	ctx = oidc.ClientContext(ctx, s.HTTP)
-	token, err := config.Exchange(ctx, code, oauth2.VerifierOption(t.verifier))
-	if err != nil {
-		var answer *oauth2.RetrieveError
-		if errors.As(err, &answer) { // its text holds the provider's whole answer
-			err = fmt.Errorf("the token endpoint answered %q", answer.ErrorCode)
-		}
-		return refuse(err)
-	}
-	raw, _ := token.Extra("id_token").(string)
-	signed, err := found.Verifier(&oidc.Config{ClientID: p.clientID}).Verify(ctx, raw)
-	if err != nil {
-		return refuse(err)
-	}
-	if subtle.ConstantTimeCompare([]byte(signed.Nonce), []byte(t.nonce)) != 1 {
-		return refuse(errors.New("the ID token is for another sign-in"))
-	}
-	if signed.Subject == "" || len(signed.Subject) > 255 {
-		return refuse(errors.New("the ID token names nobody"))
-	}
-	var claims providerClaims
-	if err = signed.Claims(&claims); err != nil {
-		return refuse(err)
-	}
-	if claims.Email == "" {
-		info, err := found.UserInfo(ctx, oauth2.StaticTokenSource(token))
-		if err != nil {
-			return refuse(err)
-		}
-		if info.Subject != signed.Subject {
-			return refuse(errors.New("the provider answered about somebody else"))
-		}
-		// The address and whether it is confirmed count only together, from the same answer.
-		var more providerClaims
-		if err = info.Claims(&more); err != nil {
-			return refuse(err)
-		}
-		if more.Name == "" {
-			more.Name = claims.Name
-		}
-		if more.Username == "" {
-			more.Username = claims.Username
-		}
-		claims = more
-	}
-	yes, said := claims.verified()
-	out := person{identity: identity{provider: p.id, subject: signed.Subject, email: canonicalInput(claims.Email)}, name: claims.Name, confirmed: yes || p.trustsEmail && !said}
-	if out.name, err = cleanName(out.name); err != nil {
-		out.name, _ = cleanName(claims.Username)
+	out := person{identity: identity{provider: p.id, subject: who.Subject, email: who.Email}, session: who.Session, confirmed: who.EmailVerified || p.trustsEmail && !who.EmailVerifiedSaid}
+	if out.name, err = cleanName(who.Name); err != nil {
+		out.name, _ = cleanName(who.Username)
 	}
 	return out, nil
 }
 
 // FinishProvider ends the trip. userID is who is signed in on this browser, for connecting a provider.
 func (s *Service) FinishProvider(ctx context.Context, id, code, state, browser, userID string) (Outcome, error) {
-	t, err := s.takeTrip(ctx, id, state, browser)
+	t, err := oidclogin.Take(ctx, s.Store.Pool(), oidclogin.Trip{ProviderID: id}, state, browser)
 	if err != nil {
-		return Outcome{}, err
+		return Outcome{}, providerError(err)
 	}
-	if t.purpose == PurposeConnect && (userID == "" || t.userID != userID) {
+	if t.Purpose == PurposeConnect && (userID == "" || t.UserID != userID) {
 		return Outcome{}, ErrExpired
 	}
 	p, err := scanProvider(s.Store.Pool().QueryRow(ctx, `SELECT `+providerColumns+` FROM paperboat.sign_in_providers WHERE id=$1 AND enabled`, id))
@@ -318,14 +176,14 @@ func (s *Service) FinishProvider(ctx context.Context, id, code, state, browser, 
 			return err
 		}
 		switch {
-		case t.purpose == PurposeConnect:
+		case t.Purpose == PurposeConnect:
 			out = Outcome{State: StateSignedIn}
 			return s.connectTx(ctx, tx, userID, who.identity)
-		case t.purpose == PurposeAdminPanel:
-			out, err = s.providerAdminTx(ctx, tx, known)
+		case t.Purpose == PurposeAdminPanel:
+			out, err = s.providerAdminTx(ctx, tx, known, who.method())
 			return err
 		case known != "":
-			out, err = s.beginTx(ctx, tx, known, id)
+			out, err = s.beginTx(ctx, tx, known, who.method())
 			return err
 		}
 		out, err = s.newAtProviderTx(ctx, tx, now, who)
@@ -334,7 +192,7 @@ func (s *Service) FinishProvider(ctx context.Context, id, code, state, browser, 
 	return out, err
 }
 
-func (s *Service) providerAdminTx(ctx context.Context, tx *db.Tx, userID string) (Outcome, error) {
+func (s *Service) providerAdminTx(ctx context.Context, tx *db.Tx, userID, method string) (Outcome, error) {
 	if userID == "" {
 		return Outcome{}, ErrForbidden
 	}
@@ -352,7 +210,12 @@ func (s *Service) providerAdminTx(ctx context.Context, tx *db.Tx, userID string)
 	if err != nil {
 		return Outcome{}, err
 	}
-	return s.beginAdminTx(ctx, tx, operatorID, false)
+	out, err := s.beginAdminTx(ctx, tx, operatorID, false)
+	if err != nil {
+		return Outcome{}, err
+	}
+	_, err = tx.Exec(ctx, `UPDATE operator_sessions SET method=$2 WHERE token_hash=$1`, credentials.Hash(out.Operator.Token), method)
+	return out, err
 }
 
 // newAtProviderTx is a first sign-in through a provider, with an address that the provider or the admin vouches for: the account with this address when both sides confirm it and the
@@ -374,9 +237,9 @@ func (s *Service) newAtProviderTx(ctx context.Context, tx *db.Tx, p provider, wh
 			if err = s.connectTx(ctx, tx, userID, who.identity); err != nil {
 				return Outcome{}, err
 			}
-			return s.beginTx(ctx, tx, userID, p.id)
+			return s.beginTx(ctx, tx, userID, who.method())
 		}
-		if err = s.Auth.MaySignInTx(ctx, tx, userID); err != nil {
+		if err = s.Auth.MaySignInTx(ctx, tx, userID); err != nil && !errors.Is(err, auth.ErrWaiting) {
 			return Outcome{}, err
 		}
 		return Outcome{}, ErrEmailTaken
@@ -384,10 +247,8 @@ func (s *Service) newAtProviderTx(ctx context.Context, tx *db.Tx, p provider, wh
 	if !errors.Is(err, pgx.ErrNoRows) {
 		return Outcome{}, err
 	}
-	var invited bool
-	if err = tx.QueryRow(ctx, `SELECT EXISTS(SELECT 1 FROM team_invitations i JOIN teams t USING(team_id) WHERE paperboat.canonical_email_address(i.recipient_email)=paperboat.canonical_email_address($1)
-  AND i.accepted_at IS NULL AND i.cancelled_at IS NULL AND i.expires_at>now() AND t.deleted_at IS NULL AND NOT t.suspended)
- OR EXISTS(SELECT 1 FROM sign_in_links WHERE kind='invitation' AND invitation_id IS NULL AND email=$1 AND expires_at>now())`, who.email).Scan(&invited); err != nil {
+	invited, err := invitedTx(ctx, tx, who.email)
+	if err != nil {
 		return Outcome{}, err
 	}
 	if !invited && !p.registrations {
@@ -409,7 +270,7 @@ func (s *Service) newAtProviderTx(ctx context.Context, tx *db.Tx, p provider, wh
 	if _, err = tx.Exec(ctx, `INSERT INTO user_identities(user_id,provider,provider_subject,email) VALUES($1,$2,$3,$4)`, userID, who.identity.name(), who.subject, who.email); err != nil {
 		return Outcome{}, err
 	}
-	out, err = s.beginTx(ctx, tx, userID, p.id)
+	out, err = s.beginTx(ctx, tx, userID, who.method())
 	out.JoinedTeam = joined
 	return out, err
 }

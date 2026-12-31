@@ -4,7 +4,6 @@ package mobile
 
 import (
 	"context"
-	"fmt"
 	"math"
 	"net/url"
 	"strings"
@@ -12,6 +11,7 @@ import (
 
 	"github.com/pinksaucepasta/paperboat/cli/internal/api"
 	"github.com/pinksaucepasta/paperboat/cli/internal/tunnel"
+	"github.com/pinksaucepasta/paperboat/shared/serverclock"
 	"github.com/pinksaucepasta/paperboat/shared/terminaldetails"
 	"github.com/pinksaucepasta/paperboat/shared/tunnelv1"
 )
@@ -95,7 +95,11 @@ func (c *Core) terminalsList(a arguments) (any, error) {
 func terminalRows(sessions []api.SharedTerminalSession) []map[string]any {
 	rows := make([]map[string]any, 0, len(sessions))
 	for _, s := range sessions {
-		row := map[string]any{"id": s.ID, "name": s.Name, "named": s.Named, "machineId": s.Target.MachineID, "machine": s.Machine, "state": s.State,
+		state := s.State
+		if s.InUse && state == "running" {
+			state = "attached" // as after the machine's details
+		}
+		row := map[string]any{"id": s.ID, "name": s.Name, "named": s.Named, "machineId": s.Target.MachineID, "machine": s.Machine, "state": state,
 			"createdAt": s.CreatedAt.UTC().Format(time.RFC3339), "shared": !s.CanManage}
 		if s.LastActiveAt != nil {
 			row["lastActiveAt"] = s.LastActiveAt.UTC().Format(time.RFC3339)
@@ -150,7 +154,7 @@ func (c *Core) terminalsDetails(a arguments) (any, error) {
 func terminalDetailRows(details map[string]terminaldetails.Session) map[string]any {
 	rows := map[string]any{}
 	for id, d := range details {
-		row := map[string]any{"title": d.Title, "folder": firstNonEmpty(d.CurrentDirectory, d.StartedIn), "running": d.ForegroundProcess}
+		row := map[string]any{"title": d.Title, "folder": firstNonEmpty(d.CurrentDirectory, d.StartedIn), "running": d.ForegroundProcess, "status": d.Status}
 		if d.Participants != nil {
 			row["attached"] = len(*d.Participants)
 		}
@@ -174,6 +178,10 @@ func (c *Core) tunnelsList(a arguments) (any, error) {
 		return nil, err
 	}
 	defer cancel()
+	s, err := c.currentSession()
+	if err != nil {
+		return nil, err
+	}
 	page, err := client.ListTunnelsV1(ctx, a.str("cursor"), limit, filters)
 	if err != nil {
 		return nil, apiFailure("Paperboat could not list your tunnels", err)
@@ -183,30 +191,47 @@ func (c *Core) tunnelsList(a arguments) (any, error) {
 	}
 	items := make([]map[string]any, 0, len(page.Items))
 	for _, t := range page.Items {
-		items = append(items, tunnelRow(t, ended))
+		items = append(items, tunnelRow(t, ended, s.profile.Account.ID))
 	}
 	return map[string]any{"items": items, "total": page.Total, "nextCursor": page.NextCursor, "workspace": client.Workspace()}, nil
 }
 
-func tunnelRow(t api.Tunnel, ended bool) map[string]any {
+// tunnelRow is one tunnel as the app shows it to the account me.
+func tunnelRow(t api.Tunnel, ended bool, me string) map[string]any {
 	address, target, name, status := t.StableEndpoint, "", t.Name, t.SummaryCode // host:port when it serves only TCP or UDP ports, which no browser opens
 	if strings.Contains(address, "://") {
 		address = publicURL(address)
 	}
-	port := false
+	port, files := false, false
 	if t.Target != nil {
 		target, port = t.Target.Address, t.Target.Scheme == "tcp" || t.Target.Scheme == "udp"
-		if shared := strings.Count(target, ",") + 1; t.Target.Scheme == "file" && shared > 1 {
-			target = fmt.Sprintf("%d shared from the Inbox", shared) // as the console says it: their ids say nothing
+		if t.Target.Scheme == "file" { // files of the machine: the app says so, their ids say nothing
+			files, target = true, ""
 		}
 	}
 	if t.Lease != nil {
 		name, status, port = "", leaseStatus(t.Lease.State), false
 	}
+	access, maker := whoOpens(t.AccessMode, t.EffectiveAccess, t.AllowedViewers, t.OpenToAccessRules, port), t.AccountID
+	if t.OwnerTeamID != "" {
+		maker = t.CreatedByActorID
+	}
+	if access == "me" && !port && maker != me { // console free-browser-gate.tsx, madeBy and audienceWords
+		access = "owner"
+	}
 	row := map[string]any{"id": t.ID, "name": name, "url": address, "target": target, "state": t.DesiredState, "status": status, "machineId": t.CreatedByHostID,
-		"access": whoOpens(t.AccessMode, t.EffectiveAccess, t.AllowedViewers, t.OpenToAccessRules, port)}
+		"access": access}
+	if files {
+		row["files"] = true
+	}
+	ended = ended || t.DesiredState == "deleted" || t.ExpiresAt != nil && !t.ExpiresAt.After(serverclock.Now()) ||
+		t.Lease == nil && (t.SummaryCode == "expired" || t.SummaryCode == "stopped" || t.SummaryCode == "tunnel_expired") ||
+		t.Lease != nil && (t.Lease.EndpointState == "ended" || t.Lease.State == "expired" || t.Lease.State == "stopped" || t.Lease.State == "owner_disconnected")
+	if t.PausedByPlan && !ended {
+		row["pausedByPlan"] = true
+	}
 	if ended {
-		row["state"], row["url"] = "ended", ""
+		row["state"] = "ended"
 	}
 	if t.ExpiresAt != nil {
 		row["endsAt"] = t.ExpiresAt.UTC().Format(time.RFC3339)

@@ -117,7 +117,7 @@ func runSendCommand(cobraCommand *cobra.Command, paths []string) error {
 				destination = eligible[0]
 			default:
 				if jsonOutput || !term.IsTerminal(int(os.Stdin.Fd())) {
-					return localArgumentError("More than one machine can receive this transfer; name one with --to <machine> (`pb machine list` shows them).")
+					return localArgumentError("More than one machine can receive this transfer; name one with --to <machine> (`pb ls` shows them).")
 				}
 				index, promptErr := chooseIndex(cobraCommand.Context(), "Choose a transfer destination", "Eligible machines for this session", len(eligible), func(index int) selector.Item {
 					machine := eligible[index]
@@ -301,8 +301,8 @@ func (run sendRun) send(destination api.UserMachine, known bool) error {
 		if err != nil {
 			return friendlyCommandError(err)
 		}
-		return sendStoredFiles(ctx.Context, cobraCommand, client, acceptance, prepared.Sources, list.key, destination, jsonOutput, func(ctx context.Context, sealed filetransfer.Source, output *sendTransferOutput) error {
-			return moveSealed(ctx, holderClient, dependencies.peerLocal, acceptance.RequestID, "", acceptance.HeldMachineName, sealed, output.committed, output.waiting)
+		return sendStoredFiles(ctx.Context, cobraCommand, client, acceptance, prepared.Sources, list.key, destination, jsonOutput, func(ctx context.Context, sealed filetransfer.Source, output *sendTransferOutput, waiting func(string)) error {
+			return moveSealed(ctx, holderClient, dependencies.peerLocal, acceptance.RequestID, "", acceptance.HeldMachineName, sealed, output.committed, waiting)
 		})
 	}
 	if noWait, _ := cobraCommand.Flags().GetBool("no-wait"); noWait && acceptance.Status == "pending" {

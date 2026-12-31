@@ -42,20 +42,23 @@ type TerminalSharingGrant struct {
 // SharedTerminalSession is a session of the catalog. Its title, folders, program and participants come from its machine
 // (Describe); the server does not know them.
 type SharedTerminalSession struct {
-	Title             string     `json:"title"`
-	CurrentDirectory  string     `json:"current_directory,omitempty"`
-	ForegroundProcess string     `json:"foreground_process,omitempty"`
-	StartedIn         string     `json:"started_in"`
-	Machine           string     `json:"machine"`
-	ID                string     `json:"id"`
-	Name              string     `json:"name"`
-	Named             bool       `json:"named"` // a person chose Name
-	State             string     `json:"state"`
-	IsDefault         bool       `json:"is_default"`
-	LastActiveAt      *time.Time `json:"last_active_at"`
-	CreatedAt         time.Time  `json:"created_at"`
-	UpdatedAt         time.Time  `json:"updated_at"`
-	Target            struct {
+	Title             string `json:"title"`
+	CurrentDirectory  string `json:"current_directory,omitempty"`
+	ForegroundProcess string `json:"foreground_process,omitempty"`
+	// Status is what its program says about its work; absent when it says nothing.
+	Status       *terminaldetails.Status `json:"status,omitempty"`
+	StartedIn    string                  `json:"started_in"`
+	Machine      string                  `json:"machine"`
+	ID           string                  `json:"id"`
+	Name         string                  `json:"name"`
+	Named        bool                    `json:"named"` // a person chose Name
+	State        string                  `json:"state"`
+	InUse        bool                    `json:"in_use"` // somebody is attached, where this account may know
+	IsDefault    bool                    `json:"is_default"`
+	LastActiveAt *time.Time              `json:"last_active_at"`
+	CreatedAt    time.Time               `json:"created_at"`
+	UpdatedAt    time.Time               `json:"updated_at"`
+	Target       struct {
 		Kind              string `json:"kind"`
 		ID                string `json:"id"`
 		Name              string `json:"name"`
@@ -65,6 +68,7 @@ type SharedTerminalSession struct {
 		Reason            string `json:"reason"`
 	} `json:"target"`
 	OwnerAccount string `json:"owner_account"`
+	OwnerTeamID  string `json:"owner_team_id"` // the team it was opened in; empty: Personal
 	CanManage    bool   `json:"can_manage"`
 	Role         string `json:"role"`
 	Sharing      struct {
@@ -82,6 +86,7 @@ type SharedTerminalSession struct {
 
 // Describe adds what the machine says about the session.
 func (s *SharedTerminalSession) Describe(details terminaldetails.Session) {
+	s.Status = details.Status
 	s.Title, s.StartedIn, s.CurrentDirectory, s.ForegroundProcess = details.Title, details.StartedIn, details.CurrentDirectory, details.ForegroundProcess
 	if details.Participants == nil {
 		return
@@ -98,6 +103,7 @@ func (s *SharedTerminalSession) Describe(details terminaldetails.Session) {
 
 // Describe adds what the machine says about the session.
 func (s *TerminalSession) Describe(details terminaldetails.Session) {
+	s.Status = details.Status
 	s.Title, s.StartedIn, s.CurrentDirectory, s.ForegroundProcess = details.Title, details.StartedIn, details.CurrentDirectory, details.ForegroundProcess
 	if details.Columns > 0 && details.Rows > 0 {
 		s.Columns, s.Rows = &details.Columns, &details.Rows
@@ -151,11 +157,11 @@ func (c *Client) SharedTerminalSessions(ctx context.Context) ([]SharedTerminalSe
 
 // SharedTerminalSessionsPage reads at most maxItems catalog sessions and the server's total (PQ-04).
 func (c *Client) SharedTerminalSessionsPage(ctx context.Context, filters url.Values, maxItems int) ([]SharedTerminalSession, int, error) {
-	return collectOffsetInventoryPage[SharedTerminalSession](ctx, c, "/v1/terminal-sessions", "sessions", filters, maxItems)
+	return collectOffsetInventoryPage[SharedTerminalSession](ctx, c, "/v1/terminal-sessions", filters, maxItems)
 }
 
 func (c *Client) SharedTerminalSessionsFiltered(ctx context.Context, filters url.Values) ([]SharedTerminalSession, error) {
-	return collectOffsetInventory[SharedTerminalSession](ctx, c, "/v1/terminal-sessions", "sessions", filters)
+	return collectOffsetInventory[SharedTerminalSession](ctx, c, "/v1/terminal-sessions", filters)
 }
 
 func (c *Client) TerminalSharing(ctx context.Context, id string) (SharedTerminalSession, error) {

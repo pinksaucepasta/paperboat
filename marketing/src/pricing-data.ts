@@ -2,7 +2,7 @@
  * What the pricing page compares (user pricing decisions 2026-10-22). Free and Pro have everything
  * for personal use and differ in limits, bandwidth (`plans` in site.ts) and who can open a public link; Team adds people.
  */
-import { auditRetention, flowLogRetention, plans, rawTunnels, speeds, addonPrices, addons, topUp } from "./site"
+import { auditRetention, flowLogRetention, plans, rawTunnels, speeds, samlAddon, topUp } from "./site"
 
 const limitCells = (key: "machines" | "publications" | "browserTerminals"): [PlanCell, PlanCell, PlanCell] => [
   plans[0][key],
@@ -77,10 +77,8 @@ export const featureGroups: { title: string; rows: { feature: string; cells: [Pl
       { feature: "Network flow logs kept for", cells: [false, flowLogRetention[1], flowLogRetention[2]] },
       { feature: "Team members with lasting access to shared machines", cells: [false, false, true] },
       { feature: "Roles: owner, admin, billing, auditor, member", cells: [false, false, true] },
-      {
-        feature: "Single sign-on (SAML, OIDC) and directory sync (SCIM), as add-ons",
-        cells: [false, false, "From $" + addons.sso + "/mo"],
-      },
+      { feature: "Company sign-in (OpenID Connect) and directory sync (SCIM)", cells: [false, false, true] },
+      { feature: "Company sign-in over SAML, as an add-on", cells: [false, false, samlAddon.price] },
       {
         feature: "Audit log export (CSV, JSON), and sending it to your server or S3 bucket",
         cells: [false, false, true],
@@ -111,7 +109,7 @@ export const faq = [
   },
   {
     q: "Are features locked behind a paid plan?",
-    a: `Some. Terminals, SSH, files, private access, ENV, config sync, recordings and tunnels work on Free, within its limits. Pro opens public links to everyone and adds TCP and UDP tunnels, network flow logs and extra bandwidth. Team adds what a company needs: members, roles and audit log export, and, for any team size, single sign-on and directory sync as paid add-ons (${addonPrices}). A year of an add-on costs ${addons.yearlyMonths} months.`,
+    a: `Some. Terminals, SSH, files, private access, ENV, config sync, recordings and tunnels work on Free, within its limits. Pro opens public links to everyone and adds TCP and UDP tunnels, network flow logs and extra bandwidth. Team adds what a company needs: members, roles, audit log export, company sign-in with OpenID Connect and directory sync. SAML is a paid add-on (${samlAddon.price}); a year of it costs ${samlAddon.yearlyMonths} months.`,
   },
   {
     q: "Do I need Team to share with someone?",

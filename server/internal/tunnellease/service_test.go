@@ -17,6 +17,7 @@ import (
 	"github.com/pinksaucepasta/paperboat/server/internal/tunnelapi"
 	"github.com/pinksaucepasta/paperboat/server/internal/tunnelstore"
 	"github.com/pinksaucepasta/paperboat/server/internal/tunnelv1"
+	"github.com/pinksaucepasta/paperboat/server/internal/workspace"
 	tunnelshared "github.com/pinksaucepasta/paperboat/shared/tunnelv1"
 )
 
@@ -24,6 +25,7 @@ type tunnelLeaseFake struct {
 	madePermanent bool // between a renewal's or a stop's read and its write
 	owners        map[string]bool
 	offline       map[string]bool // owner is known but not online: create refuses, renew of an existing lease accepts
+	publicDenied  string          // the team whose rule denies public tunnels
 	stands        bool            // a team's tunnel whose maker only misses the SSO sign-in
 	shared        map[string]bool
 	issuers       map[string]string
@@ -64,12 +66,15 @@ func newTunnelLeaseFake() *tunnelLeaseFake {
 
 func (f *tunnelLeaseFake) VerifyTunnelLeaseOwnerV1(ctx context.Context, accountID, ownerMachineID, accessMode string) (bool, error) {
 	if f.offline[accountID+":"+ownerMachineID] {
-		return false, tunnelstore.ErrOwnerNotFound
+		return false, tunnelstore.ErrOwnerOffline
 	}
 	return f.VerifyTunnelLeaseRenewOwnerV1(ctx, accountID, ownerMachineID, accessMode)
 }
 
-func (f *tunnelLeaseFake) VerifyTunnelLeaseRenewOwnerV1(_ context.Context, accountID, ownerMachineID, accessMode string) (bool, error) {
+func (f *tunnelLeaseFake) VerifyTunnelLeaseRenewOwnerV1(ctx context.Context, accountID, ownerMachineID, accessMode string) (bool, error) {
+	if ws, _ := workspace.FromContext(ctx); f.publicDenied != "" && ws.TeamID == f.publicDenied && accessMode == "public" {
+		return false, tunnelstore.ErrLeasePublicationDenied
+	}
 	if len(f.owners) > 0 && !f.owners[accountID+":"+ownerMachineID] {
 		return false, tunnelstore.ErrOwnerNotFound
 	}
@@ -308,6 +313,26 @@ func TestCreateBindsSignedMachineAndAllowsBrowserMachineSelection(t *testing.T) 
 	}
 }
 
+// A machine that has just paired signs its request before its first report marks it online: its tunnel opens. Somebody else's
+// request for an offline machine is told so, and a machine without the right is still refused.
+func TestCreateOnAMachineNotYetOnline(t *testing.T) {
+	fake := newTunnelLeaseFake()
+	fake.owners["acct_1:machine_a"], fake.offline["acct_1:machine_a"] = true, true
+	service := testTunnelLeaseService(t, fake, time.Date(2026, 8, 30, 12, 0, 0, 0, time.UTC))
+	if _, err := service.Create(context.Background(), browserRequest(), createInput("machine_a")); !errors.Is(err, tunnelstore.ErrOwnerOffline) {
+		t.Fatalf("a browser's create on an offline machine = %v, want ErrOwnerOffline", err)
+	}
+	if _, err := service.Create(context.Background(), machineRequest("machine_b"), createInput("machine_b")); !errors.Is(err, tunnelstore.ErrOwnerNotFound) || errors.Is(err, tunnelstore.ErrOwnerOffline) {
+		t.Fatalf("a create without the right = %v, want ErrOwnerNotFound", err)
+	}
+	if _, err := service.Create(context.Background(), machineRequest("machine_a"), createInput("machine_a")); err != nil {
+		t.Fatalf("the machine's own create before it is online: %v", err)
+	}
+	if len(fake.createInput) != 1 || !fake.createInput[0].SignedByOwner {
+		t.Fatalf("stored %+v, want one create signed by its machine", fake.createInput)
+	}
+}
+
 func TestCreateRejectsLiveCLIClientSessionAsLeaseOwnerMachine(t *testing.T) {
 	now := time.Date(2026, 8, 30, 12, 0, 0, 0, time.UTC)
 	fake := newTunnelLeaseFake()
@@ -536,6 +561,23 @@ func (f *tunnelLeaseFake) ResolveTunnelLeaseMachineAccountV1(_ context.Context, 
 
 func (f *tunnelLeaseFake) TunnelLeaseStandsV1(context.Context, string, bool) (bool, bool, error) {
 	return true, f.stands, nil
+}
+
+// A machine renews its tunnels in a request that names no workspace: a team's deny of public tunnels refuses the renewal of its
+// own, foreground or not, as it refuses a new one, and says nothing about the others.
+func TestRenewalAsksTheTunnelsOwnTeam(t *testing.T) {
+	fake := newTunnelLeaseFake()
+	fake.publicDenied = "team-one"
+	service := testTunnelLeaseService(t, fake, time.Now().UTC().Truncate(time.Second))
+	for _, kind := range []string{"foreground", "local_lease"} {
+		for team, want := range map[string]error{"": nil, "team-one": tunnelstore.ErrLeasePublicationDenied, "team-two": nil} {
+			lease := tunnelstore.TunnelLeaseRecord{LeasedTunnel: dbsqlc.LeasedTunnel{ID: "tunnel_1", AccountID: "acct_1", OwnerMachineID: "machine_1", OwnerSessionKind: kind,
+				AccessMode: "public", OwnerTeamID: sql.NullString{String: team, Valid: team != ""}, UserDeadline: sql.NullTime{Time: time.Now().Add(time.Hour), Valid: kind == "local_lease"}}}
+			if _, err := service.verifyRenewOwner(context.Background(), lease); !errors.Is(err, want) {
+				t.Errorf("%s in %q: %v, want %v", kind, team, err, want)
+			}
+		}
+	}
 }
 
 // A team's tunnel is renewed while its maker only misses the SSO sign-in; a lazy one never by that way.

@@ -91,7 +91,7 @@
   // The table lists the machines that sync; the ones that don't are folded under "Not syncing".
   const status = await get("config-sync/status?limit=200&state=configured")
   const idle = await get("config-sync/status?limit=1&state=disabled")
-  const environments = status?.environments ?? []
+  const environments = status?.items ?? []
   const idleTotal = idle?.pagination?.total ?? 0
   pass("the server reports config sync", Boolean(status), `${environments.length} sync, ${idleTotal} don't`)
   if (idleTotal)

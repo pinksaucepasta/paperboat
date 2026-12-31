@@ -16,9 +16,8 @@ import (
 )
 
 type Service struct {
-	db          *db.DB
-	mail        config.TransactionalMail
-	mailEnabled bool
+	db   *db.DB
+	mail config.TransactionalMail
 	// links: an invitation is a one-time link that also makes the account (package signinlinks).
 	links  bool
 	policy config.WorkspacePolicy
@@ -36,9 +35,8 @@ func (s *Service) ConfigurePolicy(p config.WorkspacePolicy) { s.policy = p }
 func (s *Service) UseLinks() { s.links = true }
 
 // ConfigureMail supplies deployment policy before serving requests.
-func (s *Service) ConfigureMail(policy config.TransactionalMail, enabled bool) {
+func (s *Service) ConfigureMail(policy config.TransactionalMail) {
 	s.mail = policy
-	s.mailEnabled = enabled
 }
 
 // Lock serializes team-touching writes; call it first in the transaction (see db.LockTeamWrites).
@@ -79,7 +77,12 @@ func (s *Service) invitationTeam(ctx context.Context, id string) (string, error)
 const membershipLockKey, membershipLockSeed = "team-membership", 1885687002
 
 func (s *Service) inMembershipTx(ctx context.Context, fn func(context.Context, *db.Tx) error) error {
-	return s.db.InTxUnderSessionLock(ctx, membershipLockKey, membershipLockSeed, fn)
+	return MembershipTx(ctx, s.db, fn)
+}
+
+// MembershipTx is that transaction for a package without a Service (server/ee/teamidentity).
+func MembershipTx(ctx context.Context, store *db.DB, fn func(context.Context, *db.Tx) error) error {
+	return store.InTxUnderSessionLock(ctx, membershipLockKey, membershipLockSeed, fn)
 }
 
 // InMembershipTx is the transaction for making an account that may join a team with it (package signin).
@@ -317,8 +320,8 @@ func authorizeTx(ctx context.Context, tx *db.Tx, account, team, kind, id, permis
 		return d, nil
 	}
 	// The member's own grants on this resource (policy grants are only the env and inspect/replay, decided above).
-	rows, err := tx.Query(ctx, `SELECT permission,generation FROM team_resource_grants
- WHERE team_id=$1 AND account_id=$2 AND resource_kind=$3 AND resource_id=$4 AND active AND permission NOT IN ('inspect','replay')
+	rows, err := tx.Query(ctx, `SELECT permission,generation FROM team_resource_grants g
+ WHERE team_id=$1 AND account_id=$2 AND resource_kind=$3 AND resource_id=$4 AND active AND permission NOT IN ('inspect','replay') AND grant_counts(g)
  ORDER BY permission`, team, account, kind, id)
 	if err != nil {
 		return d, err
@@ -337,6 +340,18 @@ func authorizeTx(ctx context.Context, tx *db.Tx, account, team, kind, id, permis
 	}
 	if err = rows.Err(); err != nil {
 		return d, err
+	}
+	rows.Close()
+	if kind == "tunnel" && permission == "use" {
+		var open bool
+		var version uint64
+		if err = tx.QueryRow(ctx, `SELECT machine_made_tunnel_open($1,$2,$3),coalesce((SELECT version FROM workspace_policies WHERE team_id=$2),0)`, account, team, id).Scan(&open, &version); err != nil {
+			return d, err
+		}
+		if open {
+			d.GrantGeneration = version // a policy save takes it away, as it does an inspect right
+			return d, nil
+		}
 	}
 	return d, ErrForbidden
 }
@@ -478,7 +493,7 @@ func (s *Service) Get(ctx context.Context, account, team string) (Team, error) {
 		}
 		return nil
 	})
-	if err != nil || !out.SSORequired {
+	if err != nil || !out.SSORequired && db.Credential(ctx) == "" {
 		return out, err
 	}
 	// The SSO check records a bypass when it allows one, so it writes in its own transaction.
@@ -540,9 +555,13 @@ func pruneInvitationsTx(ctx context.Context, tx *db.Tx, team string) error {
 	return err
 }
 
+// directoryRoleSQL: a mapped group gives the member m their role, one of the directory or one named at their last sign-in.
+const directoryRoleSQL = `(EXISTS(SELECT 1 FROM team_scim_members g JOIN team_directory_group_roles r ON r.team_id=g.team_id AND r.group_id=g.group_id WHERE g.team_id=m.team_id AND g.user_id=m.directory_user_id)
+ OR m.directory_user_id IS NOT DISTINCT FROM 'grp:'||m.account_id AND EXISTS(SELECT 1 FROM team_company_identities i JOIN team_directory_group_roles r ON r.team_id=i.team_id AND r.group_id=ANY(i.groups) WHERE i.team_id=m.team_id AND i.account_id=m.account_id))`
+
 // readMembersAndGrantsTx reads every member row, or only accounts' when accounts is not nil.
 func readMembersAndGrantsTx(ctx context.Context, tx *db.Tx, id string, accounts []string, out *Team) error {
-	query, args := `SELECT m.account_id,m.membership_generation,CASE WHEN m.account_id=$2 THEN 'owner' ELSE m.role END,m.active,u.primary_email,u.display_name,m.joined_at,m.directory_user_id IS NOT NULL,m.sso_exempt FROM team_members m JOIN users u ON u.id=m.account_id WHERE m.team_id=$1`, []any{id, out.OwnerAccount}
+	query, args := `SELECT m.account_id,m.membership_generation,CASE WHEN m.account_id=$2 THEN 'owner' ELSE m.role END,m.active,u.primary_email,u.display_name,m.joined_at,m.directory_user_id IS NOT NULL,`+directoryRoleSQL+`,m.sso_exempt FROM team_members m JOIN users u ON u.id=m.account_id WHERE m.team_id=$1`, []any{id, out.OwnerAccount}
 	if accounts != nil {
 		query, args = query+` AND m.account_id=ANY($3::text[])`, append(args, accounts)
 	}
@@ -552,7 +571,7 @@ func readMembersAndGrantsTx(ctx context.Context, tx *db.Tx, id string, accounts 
 	}
 	for rows.Next() {
 		var m Member
-		if err = rows.Scan(&m.AccountID, &m.MembershipGeneration, &m.Role, &m.Active, &m.Email, &m.DisplayName, &m.JoinedAt, &m.DirectoryManaged, &m.SSOExempt); err != nil {
+		if err = rows.Scan(&m.AccountID, &m.MembershipGeneration, &m.Role, &m.Active, &m.Email, &m.DisplayName, &m.JoinedAt, &m.DirectoryManaged, &m.DirectoryRole, &m.SSOExempt); err != nil {
 			rows.Close()
 			return err
 		}

@@ -37,21 +37,26 @@ type Machines struct {
 	Now   func() time.Time
 	// The names tunnels get, which a node must know before it starts.
 	TunnelDomain, RuntimeDomain string
-	// ClientAddressKey is what a console or admin panel signs its visitors' addresses with (config ConsoleClientIPKey).
+	// ClientAddressKey is what the pages beside the server sign their visitors' addresses with (config ConsoleClientIPKey). A page on
+	// another machine has a key made from it for that machine (installation.PageKey).
 	ClientAddressKey string
+	// UseStorage has the server keep its files in the storage that a machine of the installation runs from now on, for operator. given
+	// runs in the transaction that changes it; its error leaves everything as it was.
+	UseStorage func(ctx context.Context, operator string, keys installation.StorageKeys, given func(context.Context, *db.Tx) error) error
+	// OwnTracker: the server reports to an error tracker of its owner, so no machine can run one for it.
+	OwnTracker bool
 }
 
 const (
 	CodePrefix = "pbm_"
 	codeLife   = time.Hour
 	codesOpen  = 20
-
-	defaultRegion = "main"
 )
 
 var (
 	ErrParts           = errors.New("name the parts the machine runs, each once; a command of the admin panel adds the console, the admin panel or the watcher")
 	ErrRunsElsewhere   = errors.New("another machine runs this part")
+	ErrOwnTracker      = errors.New("the server reports to an error tracker of its owner")
 	ErrRunsServer      = selfhost.ErrMachineRunsServer
 	ErrMachineNotFound = selfhost.ErrMachineNotFound
 	ErrMachine         = errors.New("the machine's description is invalid")
@@ -64,16 +69,16 @@ var (
 	versionPattern = regexp.MustCompile(`^[A-Za-z0-9._+-]{1,64}$`)
 )
 
-const joinAgain = "In the admin panel open Main servers, choose Add a machine and run the new command."
+const joinAgain = "In the admin panel open Servers, choose Add server and run the new command."
 
 // many reports a part that several machines may run at once; every other part has one place.
 func many(part string) bool {
 	return part == string(installation.Node) || part == string(installation.Watcher)
 }
 
-// notOffered reports a part that no line of Main servers adds: a node is added under Regions, the database before the server is set up.
+// notOffered reports a part that no command under Servers adds: a node is added under Regions, the database before the server is set up.
 func notOffered(part string) bool {
-	return part != string(installation.Watcher) && !page(part)
+	return part != string(installation.Watcher) && !canLeave(part)
 }
 
 func validParts(parts []string) bool {
@@ -84,10 +89,10 @@ func validParts(parts []string) bool {
 		}
 		seen[part] = true
 	}
-	return len(parts) > 0 && (!seen[string(installation.Storage)] || seen[string(installation.Server)])
+	return len(parts) > 0
 }
 
-// CommandLine made a code with `pbh admin machine` on the server's machine, before anybody can sign in to the admin panel. The code is
+// CommandLine made a code with `pbh admin machine` on the server’s machine, before anybody can sign in to the admin panel. The code is
 // checked and works like one from the admin panel.
 const CommandLine = "pbh admin machine"
 
@@ -102,6 +107,9 @@ func InstallCommand(releaseURL, code, apiURL string) string {
 func (m *Machines) CreateCode(ctx context.Context, operator string, parts []string) (text string, expires time.Time, err error) {
 	if !validParts(parts) || operator != "" && slices.ContainsFunc(parts, notOffered) {
 		return "", expires, ErrParts
+	}
+	if operator != "" && m.OwnTracker && slices.Contains(parts, string(installation.Tracker)) {
+		return "", expires, ErrOwnTracker
 	}
 	secret := make([]byte, 32)
 	_, _ = rand.Read(secret) // never fails
@@ -215,11 +223,14 @@ func record(ctx context.Context, tx *sql.Tx, operator, event, id, name string) e
 
 // JoinRequest is what a new machine says about itself. Without a PublicKey it only asks what the code is for.
 type JoinRequest struct {
-	Code      string `json:"code"`
-	PublicKey string `json:"public_key,omitempty"`
-	Name      string `json:"name,omitempty"`
-	Address   string `json:"address,omitempty"`
-	Version   string `json:"version,omitempty"`
+	Code       string `json:"code"`
+	PublicKey  string `json:"public_key,omitempty"`
+	Name       string `json:"name,omitempty"`
+	Address    string `json:"address,omitempty"`
+	Version    string `json:"version,omitempty"`
+	RegionName string `json:"region_name,omitempty"`
+	RegionID   string `json:"region_id,omitempty"`
+	NodeID     string `json:"node_id,omitempty"`
 }
 
 // Joined is what the machine runs and, for a node, how it is set up.
@@ -242,8 +253,14 @@ func (in JoinRequest) valid() (ed25519.PublicKey, bool) {
 	key, err := base64url.Decode(in.PublicKey)
 	named := in.Name != "" && in.Name == strings.TrimSpace(in.Name) && utf8.ValidString(in.Name) && utf8.RuneCountInString(in.Name) <= 80 &&
 		!strings.ContainsFunc(in.Name, func(r rune) bool { return !unicode.IsPrint(r) })
+	regionNameOK := in.RegionName == ""
+	if !regionNameOK {
+		_, err := installation.ValidRegionName(in.RegionName)
+		regionNameOK = err == nil
+	}
+	regionIDOK := in.RegionID == "" || installation.ValidNodeID(in.RegionID) && len(in.RegionID) <= installation.NodeIDMax-2
 	return key, err == nil && len(key) == ed25519.PublicKeySize && named && installation.ValidAddress(in.Address) &&
-		versionPattern.MatchString(in.Version)
+		versionPattern.MatchString(in.Version) && regionNameOK && regionIDOK && (in.NodeID == "" || installation.ValidNodeID(in.NodeID))
 }
 
 // Join adds the machine that sent r with body. It may send the same request again as long as the code is good.
@@ -277,8 +294,11 @@ func (m *Machines) Join(ctx context.Context, r *http.Request, body []byte, in Jo
 		}
 		whole := code.operator == "" && slices.Contains(code.parts, string(installation.Server)) // set up as one, or restored
 		standby := pagesOf(code.parts)
+		withPages := len(standby) > 0
 		if whole {
 			standby = []string{}
+		} else if code.operator != "" && slices.Contains(code.parts, string(installation.Tracker)) { // until it answers there (Pages)
+			standby = append(standby, string(installation.Tracker))
 		}
 		switch {
 		case err != nil:
@@ -313,10 +333,10 @@ func (m *Machines) Join(ctx context.Context, r *http.Request, body []byte, in Jo
 		if err := json.Unmarshal(now, &out.Parts); err != nil {
 			return err
 		}
-		if code.operator != "" && len(standby) > 0 {
-			out.ClientAddressKey = m.ClientAddressKey
+		if code.operator != "" && withPages && !slices.Contains(out.Parts, string(installation.Server)) { // the server's machine has the key itself
+			out.ClientAddressKey = installation.PageKey(m.ClientAddressKey, id)
 		}
-		if out.Node, err = m.node(ctx, tx, id, out.Parts); err != nil || again {
+		if out.Node, err = m.node(ctx, tx, id, out.Parts, strings.TrimSpace(in.RegionName), in.RegionID, in.NodeID); err != nil || again {
 			return err
 		}
 		if _, err := tx.ExecContext(ctx, `UPDATE paperboat.installation_join_codes SET machine_id=$2,used_at=$3 WHERE code_hash=$1`, hash(in.Code), id, m.Now().UTC()); err != nil {
@@ -385,29 +405,38 @@ func (m *Machines) code(ctx context.Context, from rowReader, text string) (c cod
 	return c, err
 }
 
-// node is how the machine's node is set up. Its DNS name carries a piece of the machine's id, so it is the same on every try and
-// never the name of another machine.
-func (m *Machines) node(ctx context.Context, tx *sql.Tx, id string, parts []string) (*Node, error) {
+// node is how the machine's node is set up. An existing claimed node keeps its region and address; a new node requires
+// regionName, regionID and nodeID (never inventing a region or ID).
+func (m *Machines) node(ctx context.Context, tx *sql.Tx, id string, parts []string, regionName, regionID, nodeID string) (*Node, error) {
 	if !slices.Contains(parts, string(installation.Node)) {
 		return nil, nil
 	}
-	// The region stays once the node is there.
 	var region string
 	if err := tx.QueryRowContext(ctx, `SELECT coalesce(node_region,'') FROM paperboat.installation_machines WHERE machine_id=$1 AND node_public_key IS NOT NULL`, id).Scan(&region); err != nil && !errors.Is(err, sql.ErrNoRows) {
 		return nil, err
 	}
 	if region == "" {
-		err := tx.QueryRowContext(ctx, `SELECT id FROM paperboat.operator_regions WHERE enabled ORDER BY created_at,id LIMIT 1`).Scan(&region)
-		if errors.Is(err, sql.ErrNoRows) {
-			region = defaultRegion
-		} else if err != nil {
+		switch {
+		case regionName == "":
+			return nil, &selfhost.JoinError{Code: "join_refused", Message: "Set " + installation.RegionName + " in " + installation.SettingsFile + " and run pbh apply again."}
+		case regionID == "":
+			return nil, &selfhost.JoinError{Code: "join_refused", Message: "Set " + installation.RegionID + " in " + installation.SettingsFile + " and run pbh apply again."}
+		case nodeID == "":
+			return nil, &selfhost.JoinError{Code: "join_refused", Message: "Set " + installation.NodeID + " in " + installation.SettingsFile + " and run pbh apply again."}
+		}
+		if _, err := tx.ExecContext(ctx, `INSERT INTO paperboat.operator_regions(id,display_name,enabled) VALUES($1,$2,true) ON CONFLICT (id) DO NOTHING`, regionID, regionName); err != nil {
+			return nil, err
+		}
+		region = regionID
+		if _, err := tx.ExecContext(ctx, `UPDATE paperboat.installation_machines SET node_region=$2,node_region_name=$3 WHERE machine_id=$1`, id, region, regionName); err != nil {
 			return nil, err
 		}
 	}
-	if _, err := tx.ExecContext(ctx, `UPDATE paperboat.installation_machines SET node_region=$2 WHERE machine_id=$1`, id, region); err != nil {
+	host, err := m.Nodes.NextMachineHost(ctx, tx, region, id, nodeID)
+	if err != nil {
 		return nil, err
 	}
-	node := &Node{Region: region, TunnelDomain: m.TunnelDomain, RuntimeDomain: m.RuntimeDomain, EndpointHost: m.Nodes.MachineHost(region, id)}
+	node := &Node{Region: region, TunnelDomain: m.TunnelDomain, RuntimeDomain: m.RuntimeDomain, EndpointHost: host}
 	return node, nil
 }
 

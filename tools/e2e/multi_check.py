@@ -19,11 +19,11 @@ fail = []
 HANDOVER = 20
 REQUIRED = """worker_machines worker_config_warnings worker_config_revocation worker_tunnel_leases worker_tunnel_expiry
 worker_workspace_domains worker_domain_certificates worker_team_retention worker_transactional_mail worker_team_entitlements
-worker_team_inbox worker_edge_sets worker_peer_endpoints worker_selfhost_ingress worker_operational_health
-worker_account_deletion worker_audit_streams""".split()
+worker_team_inbox worker_team_config_sync worker_edge_sets worker_peer_endpoints worker_selfhost_ingress worker_operational_health
+worker_account_deletion worker_audit_streams worker_tunnel_limits""".split()
 # Per-process loops, leader or not (app.go processListeners, F21-04): every instance must run them.
 LISTENERS = ["worker_mint_withdrawals", "worker_machine_events", "worker_peer_policy", "worker_presence",
-             "worker_node_capacity", "worker_node_load", "worker_plans", "worker_maintenance"]
+             "worker_node_capacity", "worker_node_load", "worker_plans", "worker_maintenance", "worker_product_usage"]
 WOKEN = ["worker_installation_updates"]  # server/internal/updates/advance.go Worker: its interval is the longest wait
 
 start = None

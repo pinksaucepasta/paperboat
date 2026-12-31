@@ -5,6 +5,7 @@ import (
 	"encoding/json"
 	"errors"
 	"net/url"
+	"slices"
 	"strings"
 	"time"
 
@@ -198,6 +199,8 @@ type RelayCandidate struct {
 	// (netlatency.Watcher); absent while the relay has not answered a probe.
 	RTTMillis int64 `json:"rtt_ms,omitempty"`
 	ProbedAt  int64 `json:"probed_at,omitempty"`
+	// Unmeasured: this machine measures another relay of the region, so having no time says nothing about this one.
+	Unmeasured bool `json:"unmeasured,omitempty"`
 }
 
 type RelayInventory struct {
@@ -352,6 +355,7 @@ type MachineStatus struct {
 	State                string   `json:"state,omitempty"`
 	Permissions          []string `json:"permissions"`
 	CanManage            bool     `json:"can_manage,omitempty"`
+	CanMaintain          bool     `json:"can_maintain,omitempty"`
 	AvailabilityMode     string   `json:"availability_mode,omitempty"`
 	TerminalReadiness    string   `json:"terminal_readiness,omitempty"`
 	EnvironmentInjection bool     `json:"environment_injection,omitempty"`
@@ -443,9 +447,13 @@ type ExitNode struct {
 	ID     string `json:"id"`
 	Name   string `json:"name"`
 	Online bool   `json:"online"`
+	// Workspaces are the ones that offer it, "personal" or a team.
+	Workspaces []string `json:"workspaces"`
 }
 
-func (n ExitNode) valid() bool { return safeValue(n.ID) && safeText(n.Name) }
+func (n ExitNode) valid() bool {
+	return safeValue(n.ID) && safeText(n.Name) && len(n.Workspaces) <= maxWorkspaces && !slices.ContainsFunc(n.Workspaces, func(id string) bool { return !safeValue(id) })
+}
 
 // WorkspaceStatus is one workspace (personal or a team) as `pb switch` names it, its machines under their names
 // there (id: name) and the Team Inbox requests waiting for this account in it.
@@ -455,6 +463,10 @@ type WorkspaceStatus struct {
 	Kind     string            `json:"kind"`
 	Machines map[string]string `json:"machines"`
 	Inbox    int               `json:"inbox"`
+	// NeedsSignIn: the team wants a company sign-in the account does not have.
+	NeedsSignIn bool `json:"needs_sign_in,omitempty"`
+	// SignedInUntil is when the one it has runs out.
+	SignedInUntil *time.Time `json:"signed_in_until,omitempty"`
 }
 
 // maxWorkspaces bounds an account's workspaces in a snapshot.

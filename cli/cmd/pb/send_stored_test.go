@@ -309,7 +309,7 @@ func TestStoredSendGoesOnAfterTheSSOSignIn(t *testing.T) {
 		}
 		w.Header().Set("Content-Type", "application/json")
 		w.WriteHeader(http.StatusForbidden)
-		_, _ = io.WriteString(w, `{"error":{"code":"team_sso_required","message":"sign in"}}`)
+		_, _ = io.WriteString(w, `{"error":{"code":"team_sso_required","message":"sign in","details":{"team_id":"acme"}}}`)
 		return true
 	}
 	backend := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
@@ -343,8 +343,89 @@ func TestStoredSendGoesOnAfterTheSSOSignIn(t *testing.T) {
 	ctx := withTimings(t.Context(), func(timings *commandTimings) { timings.sendQueuePoll = time.Millisecond })
 	err = sendStoredFiles(ctx, command, client, api.TeamInboxRequest{RequestID: "request_1", ManifestDigest: strings.Repeat("ab", 32), Stored: true},
 		[]filetransfer.Source{{Basename: "file.bin", Size: int64(len(content)), SHA256: sha256.Sum256(content), Reader: bytes.NewReader(content)}}, bytes.Repeat([]byte{3}, 32), api.UserMachine{Alias: "recipient"}, false, nil)
-	if err != nil || puts != 1 || !strings.Contains(out.String(), "waiting for recipient to accept") || !strings.Contains(stderr.String(), "pb login") {
+	if err != nil || puts != 1 || !strings.Contains(out.String(), "waiting for recipient to accept") || !strings.Contains(stderr.String(), "`pb switch acme`") {
 		t.Fatalf("%v after %d uploads\n%s%s", err, puts, out.String(), stderr.String())
+	}
+}
+
+// An upload that a change of the server's file storage cut goes again from its first part.
+func TestStoredSendStartsAgainAfterAStorageChange(t *testing.T) {
+	_, _ = localDaemonReadinessTestConfig(t, true)
+	host, err := hybridkemtest.NewKey()
+	if err != nil {
+		t.Fatal(err)
+	}
+	puts, reports := 0, 0
+	bucket := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) { puts++ }))
+	defer bucket.Close()
+	backend := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		switch r.URL.Path[strings.LastIndex(r.URL.Path, "/")+1:] {
+		case "recipients":
+			writeAPIData(t, w, map[string]any{"recipients": []wire.Recipient{{MachineID: "machine_destination", HostPublic: host.Public}}})
+		case "metadata":
+			writeAPIData(t, w, map[string]bool{"stored": true})
+		case "viewers":
+			writeAPIData(t, w, map[string]any{"viewers": []api.StoredManifestViewer{}})
+		case "upload-urls":
+			writeAPIData(t, w, wire.URLs{URLs: []teambucket.Authority{{URL: bucket.URL + "/ciphertext"}}})
+		case "uploaded":
+			if reports++; reports == 1 {
+				w.Header().Set("Content-Type", "application/json")
+				w.WriteHeader(http.StatusConflict)
+				_, _ = io.WriteString(w, `{"error":{"code":"`+teambucket.CodeRestart+`","message":"changed"}}`)
+				return
+			}
+			writeAPIData(t, w, map[string]bool{"uploaded": true})
+		}
+	}))
+	defer backend.Close()
+	content := []byte("file bytes")
+	client := api.New(backend.URL, config.Credential{AccessToken: "test-access", ExpiresAt: time.Now().Add(time.Hour)}, backend.Client())
+	command := &cobra.Command{}
+	command.SetOut(io.Discard)
+	command.SetErr(io.Discard)
+	err = sendStoredFiles(t.Context(), command, client, api.TeamInboxRequest{RequestID: "request_1", ManifestDigest: strings.Repeat("ab", 32), Stored: true},
+		[]filetransfer.Source{{Basename: "file.bin", Size: int64(len(content)), SHA256: sha256.Sum256(content), Reader: bytes.NewReader(content)}}, bytes.Repeat([]byte{3}, 32), api.UserMachine{Alias: "recipient"}, false, nil)
+	if err != nil || puts != 2 || reports != 2 {
+		t.Fatalf("%v after %d uploads and %d reports", err, puts, reports)
+	}
+}
+
+// A server that keeps saying so ends the send after a few uploads, with its own words.
+func TestStoredSendGivesUpWhenTheStorageKeepsChanging(t *testing.T) {
+	_, _ = localDaemonReadinessTestConfig(t, true)
+	host, err := hybridkemtest.NewKey()
+	if err != nil {
+		t.Fatal(err)
+	}
+	asked := 0
+	backend := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		switch r.URL.Path[strings.LastIndex(r.URL.Path, "/")+1:] {
+		case "recipients":
+			writeAPIData(t, w, map[string]any{"recipients": []wire.Recipient{{MachineID: "machine_destination", HostPublic: host.Public}}})
+		case "metadata":
+			writeAPIData(t, w, map[string]bool{"stored": true})
+		case "viewers":
+			writeAPIData(t, w, map[string]any{"viewers": []api.StoredManifestViewer{}})
+		case "upload-urls":
+			asked++
+			w.Header().Set("Content-Type", "application/json")
+			w.WriteHeader(http.StatusConflict)
+			_, _ = io.WriteString(w, `{"error":{"code":"`+teambucket.CodeRestart+`","message":"Send the files again."}}`)
+		}
+	}))
+	defer backend.Close()
+	ctx, cancel := context.WithTimeout(t.Context(), 30*time.Second)
+	defer cancel()
+	content := []byte("file bytes")
+	client := api.New(backend.URL, config.Credential{AccessToken: "test-access", ExpiresAt: time.Now().Add(time.Hour)}, backend.Client())
+	command := &cobra.Command{}
+	command.SetOut(io.Discard)
+	command.SetErr(io.Discard)
+	err = sendStoredFiles(ctx, command, client, api.TeamInboxRequest{RequestID: "request_1", ManifestDigest: strings.Repeat("ab", 32), Stored: true},
+		[]filetransfer.Source{{Basename: "file.bin", Size: int64(len(content)), SHA256: sha256.Sum256(content), Reader: bytes.NewReader(content)}}, bytes.Repeat([]byte{3}, 32), api.UserMachine{Alias: "recipient"}, false, nil)
+	if !storageChanged(err) || asked != 1+maximumStorageRestarts {
+		t.Fatalf("%v after %d tries", err, asked)
 	}
 }
 

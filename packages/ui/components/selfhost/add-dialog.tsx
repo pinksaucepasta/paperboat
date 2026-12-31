@@ -9,17 +9,16 @@ import { CommandBlock } from "@/components/command-block"
 import { ErrorMessage } from "@/components/error-reference"
 import { PanelSection } from "@/components/panel-section"
 import { ServerLabelFields } from "@/components/selfhost/server-panel"
-import { PortTable, ServerPortsSection } from "@/components/selfhost/server-ports"
+import { PortList, ServerPortsSection } from "@/components/selfhost/server-ports"
 import { ServerRuns } from "@/components/selfhost/server-runs"
 import { Button } from "@/components/button"
 import { Dialog, DialogContent, DialogFooter, DialogHeader, DialogTitle } from "@/components/dialog"
-import { Skeleton } from "@/components/ui/skeleton"
 
 /** The dialog scrolls; its buttons stay at the bottom edge. */
 const pinned = "sticky -bottom-4 z-10 -mx-4 -mb-4 border-t border-divider bg-popover p-4"
 
 /** The first number that is free as a node ID behind the region part of the address. */
-function nextNumber(prefix: string, servers: Server[]) {
+export function nextNumber(prefix: string, servers: Server[]) {
   const taken = new Set(servers.map((server) => server.id))
   let n = 1
   while (taken.has(`${prefix}-${n}`)) n++
@@ -35,11 +34,14 @@ export function AddServerDialog({
   source,
   region,
   servers,
+  onCode,
   onClose,
 }: {
   source: Selfhost
   region: { id: string; name: string; node_prefix: string }
   servers: Server[]
+  /** Where nodes are shared with a code. */
+  onCode?: () => void
   onClose: () => void
 }) {
   const [join, setJoin] = useState<Join>()
@@ -78,6 +80,14 @@ export function AddServerDialog({
             <p className="text-muted-foreground">
               A Linux machine with a public IP address: Ubuntu 22.04 or newer, or Debian 12 or newer.
             </p>
+            {onCode && (
+              <p className="text-xs text-muted-foreground">
+                Did someone give you a code for their node?{" "}
+                <Button type="button" variant="link" className="h-auto p-0 text-xs" onClick={onCode}>
+                  Enter the code
+                </Button>
+              </p>
+            )}
             <ServerLabelFields
               name={name}
               id={id}
@@ -91,13 +101,11 @@ export function AddServerDialog({
                 setId(value)
               }}
             />
-            <PanelSection title="Ports it needs">
-              {ports ? <PortTable ports={ports} /> : <Skeleton className="h-[25rem] w-full" />}
+            <PanelSection title="Ports to open at your provider">
               <p className="text-muted-foreground">
-                The installer opens these in the node’s own firewall. If your cloud provider has one too (security
-                group), allow them there, from any address. To open them yourself with ufw:
+                If your cloud provider has its own firewall, allow these there from any address.
               </p>
-              {ports ? <CommandBlock command={ufwLine(ports)} /> : <Skeleton className="h-11 w-full" />}
+              <PortList ports={ports} />
             </PanelSection>
             {create.isError && (
               <p className="text-destructive">
@@ -105,7 +113,7 @@ export function AddServerDialog({
               </p>
             )}
             <DialogFooter className={pinned}>
-              <Button type="button" variant="secondary" size="lg" onClick={onClose} disabled={create.isPending}>
+              <Button type="button" variant="outline" size="lg" onClick={onClose} disabled={create.isPending}>
                 Cancel
               </Button>
               <Button type="submit" size="lg" disabled={!ready || create.isPending}>
@@ -154,7 +162,7 @@ function Adding({
         <ServerRuns source={source} server={server} servers={servers} />
         <ServerPortsSection source={source} server={server} />
         <DialogFooter className={pinned}>
-          <Button size="lg" onClick={onClose}>
+          <Button variant="secondary" size="lg" onClick={onClose}>
             Done
           </Button>
         </DialogFooter>
@@ -182,9 +190,6 @@ function Adding({
               <p className="text-muted-foreground" data-join-failure={progress?.failure ? "" : undefined}>
                 {progress?.failure || "This takes a few minutes. Then you choose here what it runs."}
               </p>
-              {progress?.ports && !added && (
-                <p className="text-muted-foreground">It checks again by itself every few seconds.</p>
-              )}
             </div>
           </div>
           {progress?.ports && !added && <WaitingPorts ports={progress.ports} />}
@@ -213,12 +218,12 @@ function WaitingPorts({ ports }: { ports: ServerPorts }) {
   return (
     <>
       {closed.length > 0 && (
-        <div className="flex flex-col gap-2" data-closed>
+        <div className="flex flex-col gap-2" data-closed-ports>
           <p>To open {closed.length > 1 ? "them" : "it"} in the node’s own firewall with ufw:</p>
           <CommandBlock command={ufwLine(closed)} />
         </div>
       )}
-      <PortTable ports={ports.rules} checked />
+      <PortList ports={ports.rules} checked />
     </>
   )
 }

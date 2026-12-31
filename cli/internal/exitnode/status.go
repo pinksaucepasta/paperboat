@@ -14,6 +14,8 @@ const (
 	Offline State = "offline"
 	// NotAllowed: selected but no longer offered to this user (exit_node policy or offer withdrawn); refused too.
 	NotAllowed State = "not_allowed"
+	// SignInDue: selected in a team whose company sign-in has run out; refused too, until the person signs in.
+	SignInDue State = "sign_in_due"
 )
 
 // Browser setting of this computer, as privateproxyconfig.Browser names it.
@@ -35,6 +37,14 @@ type Status struct {
 	SOCKS5 string `json:"socks5,omitempty"`
 	// OtherApps says what every other app does and how to send one through the exit node.
 	OtherApps string `json:"other_apps,omitempty"`
+	signIn    string // with SignInDue: how to sign in again
+}
+
+const blocked = " Web browsing and apps that use the system proxy are blocked, not sent directly. Run `pb exit off` to use your own network."
+
+// WaitsForSignIn is the status of a selection while its team's company sign-in has run out; signIn says how to do it again.
+func WaitsForSignIn(selection Selection, signIn string) Status {
+	return Status{State: SignInDue, MachineID: selection.MachineID, Machine: selection.Alias, Line: signIn + blocked, signIn: signIn}
 }
 
 // Evaluate decides the state of a selection: allowed is the viewer snapshot's exit_node for the machine
@@ -45,7 +55,6 @@ func Evaluate(selection Selection, selected, allowed, online bool) Status {
 		return status
 	}
 	status.MachineID, status.Machine = selection.MachineID, selection.Alias
-	const blocked = " Web browsing and apps that use the system proxy are blocked, not sent directly. Run `pb exit off` to use your own network."
 	switch {
 	case !allowed:
 		status.State = NotAllowed
@@ -80,6 +89,9 @@ func (s Status) OnThisComputer(browser, socks5 string) Status {
 	}
 	if browser != browserPaperboat && s.State == NotAllowed {
 		s.Line += " You may also no longer use " + s.Machine + " as an exit node."
+	}
+	if browser != browserPaperboat && s.State == SignInDue {
+		s.Line += " " + s.signIn
 	}
 	s.OtherApps = "Other apps use your own network."
 	if socks5 != "" {

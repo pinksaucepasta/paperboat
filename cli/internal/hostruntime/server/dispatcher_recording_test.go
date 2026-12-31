@@ -32,7 +32,8 @@ type fakeRecordingControl struct {
 	execAsked   []string
 }
 
-func (f *fakeRecordingControl) StartRecording(sessionID, name, actor string) (recordings.State, error) {
+func (f *fakeRecordingControl) StartRecording(sessionID, name string, caller recordingcontrol.Caller) (recordings.State, error) {
+	actor := caller.AccountID
 	f.actor = actor
 	return recordings.State{ID: "rec_1", Trigger: recordings.TriggerManual, StartedBy: actor, StartedAt: time.Unix(1, 0)}, f.refusal
 }
@@ -40,9 +41,9 @@ func (f *fakeRecordingControl) StopRecording(sessionID, actor string) (recording
 	f.actor = actor
 	return recordings.Meta{}, f.refusal
 }
-func (f *fakeRecordingControl) Attached(string, string, string) bool { return false }
-func (f *fakeRecordingControl) ExecRecording(account string, manual bool) (*recordings.StartRequest, error) {
-	f.execAsked = append(f.execAsked, fmt.Sprintf("%s %v", account, manual))
+func (f *fakeRecordingControl) Attached(string, string, recordingcontrol.Caller) bool { return false }
+func (f *fakeRecordingControl) ExecRecording(caller recordingcontrol.Caller, manual bool) (*recordings.StartRequest, error) {
+	f.execAsked = append(f.execAsked, fmt.Sprintf("%s %v", caller.AccountID, manual))
 	return f.execRequest, f.execRefusal
 }
 
@@ -99,6 +100,18 @@ func TestExecStartCarriesTheRecordingDecisionBesideTheRequest(t *testing.T) {
 	d.config.Recordings = nil
 	if outcome := start(true); outcome.ErrorCode != wire.ErrorUnavailable || len(exec.starts) != 3 {
 		t.Fatalf("--record on a host that cannot record: %+v", outcome)
+	}
+}
+
+// Only a credential the server signed vouches for the workspace; a stream the host's own rules admitted says what the
+// client asked for, and a resumed one nothing.
+func TestRecordingCallerSaysWhoNamedTheWorkspace(t *testing.T) {
+	signed := recordingCaller(Authorization{WorkspaceID: "team-a", Value: auth.Claims{WorkspaceID: "team-a"}}, "acct_1")
+	asked := recordingCaller(Authorization{WorkspaceID: "team-a", Offline: true}, "acct_1")
+	resumed := recordingCaller(Authorization{Resume: &TerminalResume{}}, "acct_1")
+	if signed != (recordingcontrol.Caller{AccountID: "acct_1", Workspace: "team-a", Signed: true}) || asked != (recordingcontrol.Caller{AccountID: "acct_1", Workspace: "team-a"}) ||
+		resumed != (recordingcontrol.Caller{AccountID: "acct_1", Resumed: true}) {
+		t.Fatalf("signed %+v, asked %+v, resumed %+v", signed, asked, resumed)
 	}
 }
 

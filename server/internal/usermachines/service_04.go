@@ -7,19 +7,22 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
-	"github.com/jackc/pgx/v5/pgconn"
 	"github.com/pinksaucepasta/paperboat/server/internal/audit"
 	"github.com/pinksaucepasta/paperboat/server/internal/auth"
 	"github.com/pinksaucepasta/paperboat/server/internal/db"
 	"github.com/pinksaucepasta/paperboat/server/internal/db/dbsqlc"
+	"github.com/pinksaucepasta/paperboat/server/internal/emailpolicy"
+	"github.com/pinksaucepasta/paperboat/server/internal/machinealias"
 	"github.com/pinksaucepasta/paperboat/server/internal/managedssh"
 	"github.com/pinksaucepasta/paperboat/server/internal/planlimits"
 	"github.com/pinksaucepasta/paperboat/server/internal/secrets"
+	"github.com/pinksaucepasta/paperboat/server/internal/teams"
 	"strings"
 	"time"
 )
 
-func (s *Service) approve(ctx context.Context, userID, userCode string) (UserMachine, error) {
+// approve adds the machine of a pairing for userID. The pairing knows its origin; by is that of one that names none.
+func (s *Service) approve(ctx context.Context, by auth.Origin, userID, userCode string) (UserMachine, error) {
 
 	var out UserMachine
 	var pairingID string
@@ -29,10 +32,26 @@ func (s *Service) approve(ctx context.Context, userID, userCode string) (UserMac
 	// Approvals of one account queue on its machine lock before their snapshot (planlimits.InTxHolding): taken
 	// inside, concurrent pairings exhausted their serialization retries as each other's pivots.
 	err := planlimits.InTxHolding(ctx, s.db, planlimits.Scope{Account: userID}, planlimits.Machines, func(ctx context.Context, tx *db.Tx) error {
+		if err := teams.Lock(ctx, tx); err != nil { // before the machine's row, as every writer of a team
+			return err
+		}
 		pairing, err := tx.Queries().GetUserMachinePairingForCode(ctx, sql.NullString{String: strings.TrimSpace(userCode), Valid: true})
 		if errors.Is(err, sql.ErrNoRows) {
 			return ErrNotFound
 		}
+		if err != nil {
+			return err
+		}
+		if !pairing.Origin.Valid {
+			origin, apiToken, recipeID, err := by.Columns()
+			if err != nil {
+				return err
+			}
+			if _, err := tx.Exec(ctx, `UPDATE user_machine_pairings SET origin=$2,api_token_id=$3,recipe_id=$4 WHERE id=$1`, pairing.ID, origin, apiToken, recipeID); err != nil {
+				return err
+			}
+		}
+		tokenTeam, err := pairingTokenTeamTx(ctx, tx, pairing)
 		if err != nil {
 			return err
 		}
@@ -70,16 +89,19 @@ func (s *Service) approve(ctx context.Context, userID, userCode string) (UserMac
 		if pairing.BootstrapOwnerAccount.Valid && pairing.BootstrapOwnerAccount.String != userID || pairing.InstallationState != "awaiting_approval" {
 			return ErrNotFound
 		}
+		if err := emailpolicy.ConfirmedTx(ctx, tx, userID); err != nil {
+			return err
+		}
 		if enrollment.UserMachineID.Valid {
-			row, err := tx.Queries().GetUserMachineForUser(ctx, dbsqlc.GetUserMachineForUserParams{ID: enrollment.UserMachineID.String, UserID: userID})
+			row, err := tx.Queries().GetManagedUserMachine(ctx, dbsqlc.GetManagedUserMachineParams{ID: enrollment.UserMachineID.String, UserID: userID})
 			if err != nil || row.State == "revoked" || row.State == "deleted" || row.SeatState != "released" && row.SeatState != "occupied" || row.Platform != pairing.Platform.String || row.Architecture != pairing.Architecture.String || row.WorkspaceRoot != pairing.WorkspaceRoot.String || row.Alias != pairing.RequestedAlias.String {
 				return ErrEnrollmentState
 			}
+			if err := refuseOutsideTokenTeamTx(ctx, tx, tokenTeam, row.ID); err != nil {
+				return err
+			}
 			if row.SeatState == "released" {
-				if s.seats == nil {
-					return ErrSeatUnavailable
-				}
-				if err := s.seats.ReserveUserMachineSeat(ctx, tx, userID); err != nil {
+				if err := s.reserveSeat(ctx, tx, userID, row.OwnerTeamID); err != nil {
 					return err
 				}
 				if n, err := occupySeat(ctx, tx, row.ID, userID); err != nil || n != 1 {
@@ -128,17 +150,17 @@ func (s *Service) approve(ctx context.Context, userID, userCode string) (UserMac
 		if pairing.BootstrapOwnerAccount.Valid {
 			existing, identityErr := tx.Queries().GetUserMachineByPublicIdentityForUpdate(ctx, sql.NullString{String: pairing.PublicIdentityKey.String, Valid: true})
 			if identityErr == nil {
-				if existing.UserID != userID {
-					return ErrMachineIdentityConflict
+				if refusedID, err = mayInstallTx(ctx, tx, userID, existing); err != nil {
+					return err
+				}
+				if err := refuseOutsideTokenTeamTx(ctx, tx, tokenTeam, existing.ID); err != nil {
+					return err
 				}
 				if existing.Platform != pairing.Platform.String || existing.Architecture != pairing.Architecture.String || existing.WorkspaceRoot != pairing.WorkspaceRoot.String || existing.State == "revoked" || existing.State == "deleted" {
 					return ErrEnrollmentState
 				}
 				if existing.SeatState == "released" {
-					if s.seats == nil {
-						return ErrSeatUnavailable
-					}
-					if err := s.seats.ReserveUserMachineSeat(ctx, tx, userID); err != nil {
+					if err := s.reserveSeat(ctx, tx, userID, existing.OwnerTeamID); err != nil {
 						return err
 					}
 					if n, err := occupySeat(ctx, tx, existing.ID, userID); err != nil || n != 1 {
@@ -158,10 +180,6 @@ func (s *Service) approve(ctx context.Context, userID, userCode string) (UserMac
 					alias = strings.TrimSpace(pairing.RequestedAlias.String)
 				}
 				row, err := tx.Queries().UpdateUserMachineInstallation(ctx, dbsqlc.UpdateUserMachineInstallationParams{ID: existing.ID, UserID: userID, Alias: alias, WorkspaceRoot: pairing.WorkspaceRoot.String, RuntimeVersions: pairing.RuntimeVersions})
-				if errors.Is(err, sql.ErrNoRows) {
-					refusedID = existing.ID // a team machine this account may not manage now, as Setup refuses it
-					return ErrMachineIdentityConflict
-				}
 				if err != nil {
 					return err
 				}
@@ -189,8 +207,10 @@ func (s *Service) approve(ctx context.Context, userID, userCode string) (UserMac
 				if err != nil {
 					return err
 				}
-				if err := placeEnrolledMachine(ctx, tx, userID, pairing, row.ID); err != nil {
-					return err
+				if !row.OwnerTeamID.Valid { // a team's machine stays that team's, whatever workspace the install command names
+					if err := placeEnrolledMachine(ctx, tx, userID, pairing, row.ID); err != nil {
+						return err
+					}
 				}
 				out, pairingID = mapMachine(row), pairing.ID
 				return s.audit.WriteTx(ctx, tx, audit.Event{ActorUserID: userID, ActorType: audit.ActorUser, EventType: "machine.enrollment_restarted", ResourceType: "user_machine", ResourceID: row.ID, IdempotencyKey: "machine.enrollment_restarted:" + pairing.ID, Metadata: map[string]any{"environment_id": row.EnvironmentID, "generation": enrollment.Generation}})
@@ -198,22 +218,33 @@ func (s *Service) approve(ctx context.Context, userID, userCode string) (UserMac
 			if !errors.Is(identityErr, sql.ErrNoRows) {
 				return identityErr
 			}
-			if s.seats == nil {
-				return ErrSeatUnavailable
-			}
-			if err := s.seats.ReserveUserMachineSeat(ctx, tx, userID); err != nil {
-				return err
+			if tokenTeam != "" && pairing.ReplacesMachineID.Valid {
+				// A team's token replaces no record but one of the team.
+				if err := tx.QueryRow(ctx, `SELECT EXISTS(SELECT 1 FROM user_machines WHERE id=$1 AND owner_team_id=$2)`, pairing.ReplacesMachineID.String, tokenTeam).Scan(&pairing.ReplacesMachineID.Valid); err != nil {
+					return err
+				}
+				if !pairing.ReplacesMachineID.Valid {
+					pairing.ReplacesMachineID.String = ""
+				}
 			}
 			machineID := newID("machine")
-			retiredID, err := s.retireForFreshEnrollmentTx(ctx, tx, userID, pairing.ReplacesMachineID.String, machineID)
+			retired, err := s.retireForFreshEnrollmentTx(ctx, tx, userID, pairing.ReplacesMachineID.String, machineID)
 			if err != nil {
+				return err
+			}
+			given := tokenTeam != "" && !retired.OwnerTeamID.Valid // else it takes the place of the team's old record
+			seatOf := retired.OwnerTeamID
+			if given {
+				seatOf = pairing.WorkspaceTeamID
+			}
+			if err := s.reserveSeat(ctx, tx, userID, seatOf); err != nil {
 				return err
 			}
 			ownName, err := heldByReplacedRecord(ctx, tx, userID, pairing.RequestedAlias.String, pairing.ReplacesMachineID.String)
 			if err != nil {
 				return err
 			}
-			alias, err := allocateMachineAlias(ctx, tx.Queries(), userID, pairing.RequestedAlias.String, pairing.AliasExplicit && !ownName)
+			alias, err := allocateMachineAlias(ctx, tx.Queries(), userID, pairing.RequestedAlias.String, pairing.AliasExplicit && !ownName && !seatOf.Valid)
 			if err != nil {
 				return err
 			}
@@ -224,14 +255,20 @@ func (s *Service) approve(ctx context.Context, userID, userCode string) (UserMac
 				PublicIdentityKey:  sql.NullString{String: pairing.PublicIdentityKey.String, Valid: true},
 				DeviceTypeDetected: pairing.DeviceTypeDetected,
 			})
-			if userMachineTerminalSessionUniqueViolation(err) {
-				return ErrMachineNameConflict
+			if taken := machinealias.Taken(err, ErrMachineNameConflict, alias); taken != nil {
+				return taken
 			}
 			if err != nil {
 				return err
 			}
 			if _, err := tx.Queries().CreateControlEnvironment(ctx, dbsqlc.CreateControlEnvironmentParams{ID: row.ID, WorkspaceID: row.ID, OwnerUserID: sql.NullString{String: userID, Valid: true}, DesiredState: "active"}); err != nil {
 				return err
+			}
+			if given {
+				if row, err = giveToTokenTeamTx(ctx, tx, userID, tokenTeam, row, pairing.RequestedAlias.String, pairing.AliasExplicit); err != nil {
+					return err
+				}
+				alias = row.Alias
 			}
 			if n, err := occupySeat(ctx, tx, row.ID, userID); err != nil || n != 1 {
 				if err != nil {
@@ -243,8 +280,14 @@ func (s *Service) approve(ctx context.Context, userID, userCode string) (UserMac
 			if err != nil {
 				return err
 			}
-			if retiredID != "" {
-				if err := s.finishFreshReplacementTx(ctx, tx, userID, retiredID, row); err != nil {
+			if retired.OwnerTeamID.Valid {
+				// It takes the retired record's place and name, whatever the install command says.
+				if row, err = moveToTeamOfTx(ctx, tx, userID, retired, row); err != nil {
+					return err
+				}
+			}
+			if retired.ID != "" {
+				if err := s.finishFreshReplacementTx(ctx, tx, userID, retired.ID, row); err != nil {
 					return err
 				}
 			}
@@ -265,25 +308,24 @@ func (s *Service) approve(ctx context.Context, userID, userCode string) (UserMac
 			if err != nil {
 				return err
 			}
-			if err := placeEnrolledMachine(ctx, tx, userID, pairing, row.ID); err != nil {
-				return err
+			if !row.OwnerTeamID.Valid {
+				if err := placeEnrolledMachine(ctx, tx, userID, pairing, row.ID); err != nil {
+					return err
+				}
 			}
 			out, pairingID = mapMachine(row), pairing.ID
 			return s.audit.WriteTx(ctx, tx, audit.Event{ActorUserID: userID, ActorType: audit.ActorUser, EventType: "machine.added", ResourceType: "user_machine", ResourceID: row.ID, IdempotencyKey: "machine.added:" + pairing.ID, Metadata: map[string]any{"environment_id": row.EnvironmentID, "generation": enrollment.Generation}})
 		}
 		existing, identityErr := tx.Queries().GetUserMachineByPublicIdentityForUpdate(ctx, sql.NullString{String: pairing.PublicIdentityKey.String, Valid: true})
 		if identityErr == nil {
-			if existing.UserID != userID {
-				return ErrMachineIdentityConflict
+			if refusedID, err = mayInstallTx(ctx, tx, userID, existing); err != nil {
+				return err
 			}
 			if existing.Platform != pairing.Platform.String || existing.Architecture != pairing.Architecture.String || existing.WorkspaceRoot != pairing.WorkspaceRoot.String {
 				return ErrInvalidPairing
 			}
 			if existing.SeatState == "released" {
-				if s.seats == nil {
-					return ErrSeatUnavailable
-				}
-				if err := s.seats.ReserveUserMachineSeat(ctx, tx, userID); err != nil {
+				if err := s.reserveSeat(ctx, tx, userID, existing.OwnerTeamID); err != nil {
 					return err
 				}
 				if n, err := occupySeat(ctx, tx, existing.ID, userID); err != nil || n != 1 {
@@ -304,10 +346,6 @@ func (s *Service) approve(ctx context.Context, userID, userCode string) (UserMac
 				ID: existing.ID, UserID: userID, Alias: alias,
 				WorkspaceRoot: pairing.WorkspaceRoot.String, RuntimeVersions: pairing.RuntimeVersions,
 			})
-			if errors.Is(err, sql.ErrNoRows) {
-				refusedID = existing.ID
-				return ErrMachineIdentityConflict
-			}
 			if err != nil {
 				return err
 			}
@@ -346,9 +384,8 @@ func (s *Service) approve(ctx context.Context, userID, userCode string) (UserMac
 	if refusedID != "" {
 		return UserMachine{}, s.nameSSORefusal(ctx, userID, refusedID, err)
 	}
-	var aliasConflict *pgconn.PgError
-	if errors.As(err, &aliasConflict) && aliasConflict.Code == "23505" && (aliasConflict.ConstraintName == "user_machines_owner_alias" || aliasConflict.ConstraintName == "user_machines_active_alias") {
-		return UserMachine{}, ErrMachineNameConflict
+	if taken := machinealias.Taken(err, ErrMachineNameConflict, ""); taken != nil {
+		return UserMachine{}, taken
 	}
 
 	if err != nil || alreadyProvisioned {
@@ -466,23 +503,17 @@ type installationClientSession struct {
 	TokenType    string `json:"token_type"`
 	ExpiresIn    int    `json:"expires_in"`
 	Scope        string `json:"scope"`
+	// ServerAuthorized is buildInstallationMaterial's.
+	ServerAuthorized bool `json:"server_authorized,omitempty"`
 }
 
-func (s *Service) persistInstallationCLISessionTx(ctx context.Context, tx *db.Tx, userID string, machine UserMachine, build installationMaterialBuild, parentSessionID string) error {
+func (s *Service) persistInstallationCLISessionTx(ctx context.Context, tx *db.Tx, userID string, machine UserMachine, build installationMaterialBuild, origin auth.Origin) error {
 	if build.cliSessionID == "" {
 		return nil
 	}
 	now := s.now().UTC()
-	if err := auth.CreateClientSessionTx(ctx, tx, dbsqlc.CreateClientSessionParams{ID: build.cliSessionID, UserID: userID, ClientID: s.cliClientID, ClientLabel: "Paperboat enrollment: " + machine.Alias, DeviceType: "desktop", Os: machine.Platform, Scopes: s.cliScopes, CreatedAt: now, ApprovedAt: now}, build.cliAccessToken, build.cliRefreshToken, s.cliTokenPolicy()); err != nil {
+	if err := auth.CreateClientSessionTx(ctx, tx, origin, dbsqlc.CreateClientSessionParams{ID: build.cliSessionID, UserID: userID, ClientID: s.cliClientID, ClientLabel: "Paperboat enrollment: " + machine.Alias, DeviceType: "desktop", Os: machine.Platform, Scopes: s.cliScopes, CreatedAt: now, ApprovedAt: now}, build.cliAccessToken, build.cliRefreshToken, s.cliTokenPolicy()); err != nil {
 		return err
-	}
-	// A machine session minted from a recipe or API-token session keeps that restriction: it never
-	// becomes a plain session of the creator (F26 security fix).
-	if parentSessionID != "" {
-		if _, err := tx.Exec(ctx, `UPDATE cli_client_sessions n SET recipe_id=p.recipe_id, api_token_id=p.api_token_id
-		 FROM cli_client_sessions p WHERE n.id=$1 AND p.id=$2 AND p.user_id=n.user_id`, build.cliSessionID, parentSessionID); err != nil {
-			return err
-		}
 	}
 	if err := tx.Queries().MarkFreshE2EEBootstrapSession(ctx, build.cliSessionID); err != nil {
 		return err
@@ -497,7 +528,7 @@ func (s *Service) persistInstallationCLISessionTx(ctx context.Context, tx *db.Tx
 	return nil
 }
 
-func (s *Service) buildInstallationMaterial(ctx context.Context, userID string, pairing dbsqlc.UserMachinePairing, machine UserMachine, operationKey string, existingClientSession json.RawMessage, issueCLICredentials, reuseRuntimeIdentity bool, expectedHelperID string, authorityGuard HelperEnrollmentAuthorityGuard, serverAuthorized bool) (installationMaterialBuild, error) {
+func (s *Service) buildInstallationMaterial(ctx context.Context, userID string, pairing dbsqlc.UserMachinePairing, machine UserMachine, operationKey string, existingClientSession json.RawMessage, issueCLICredentials, reuseRuntimeIdentity bool, expectedHelperID string, authorityGuard HelperEnrollmentAuthorityGuard) (installationMaterialBuild, error) {
 	if strings.TrimSpace(s.encryptionKey) == "" {
 		return installationMaterialBuild{}, errors.New("user-machine provisioning encryption is not configured")
 	}
@@ -584,7 +615,7 @@ func (s *Service) buildInstallationMaterial(ctx context.Context, userID string, 
 			"access_token": cliAccessToken, "refresh_token": cliRefreshToken,
 			"token_type": "Bearer", "expires_in": int(s.cliAccessLifetime / time.Second), "scope": s.cliScopes,
 		}
-		if serverAuthorized {
+		if pairingOrigin(pairing).Restricted() {
 			// The session is authorized by the server per operation (recipe or API token): its pb must
 			// ask the server for every machine action instead of relying on standing host rules.
 			materialMap["client_session"].(map[string]any)["server_authorized"] = true
@@ -612,12 +643,12 @@ func (s *Service) provisionApprovedUserMachineWithOperation(ctx context.Context,
 	if err != nil {
 		return err
 	}
-	build, err := s.buildInstallationMaterial(ctx, userID, pairing, machine, operationKey, nil, true, pairing.CanReuseRuntimeIdentity, "", nil, false)
+	build, err := s.buildInstallationMaterial(ctx, userID, pairing, machine, operationKey, nil, true, pairing.CanReuseRuntimeIdentity, "", nil)
 	if err != nil {
 		return err
 	}
 	return s.db.InTx(ctx, func(ctx context.Context, tx *db.Tx) error {
-		if err := s.persistInstallationCLISessionTx(ctx, tx, userID, machine, build, ""); err != nil {
+		if err := s.persistInstallationCLISessionTx(ctx, tx, userID, machine, build, pairingOrigin(pairing)); err != nil {
 			return err
 		}
 		n, err := tx.Queries().SetUserMachineInstallationConfig(ctx, dbsqlc.SetUserMachineInstallationConfigParams{ID: pairingID, Ciphertext: build.ciphertext})
@@ -688,7 +719,7 @@ func (s *Service) provisionRecoveredUserMachine(ctx context.Context, userID stri
 	if authenticatedBinding != nil {
 		authorityGuard = s.authenticatedMachineInstallationRecoveryAuthorityGuard(userID, pairing, *authenticatedBinding, materialSessionID)
 	}
-	build, err := s.buildInstallationMaterial(ctx, userID, pairing, machine, operationKey, existingClientSession, !runtimeEnrolled, runtimeEnrolled, expectedHelperID, authorityGuard, false)
+	build, err := s.buildInstallationMaterial(ctx, userID, pairing, machine, operationKey, existingClientSession, !runtimeEnrolled, runtimeEnrolled, expectedHelperID, authorityGuard)
 	if err != nil {
 		return nil, err
 	}
@@ -769,7 +800,7 @@ func (s *Service) provisionRecoveredUserMachine(ctx context.Context, userID stri
 			}
 		}
 		if build.cliSessionID != "" {
-			if err := s.persistInstallationCLISessionTx(ctx, tx, userID, machine, build, ""); err != nil {
+			if err := s.persistInstallationCLISessionTx(ctx, tx, userID, machine, build, pairingOrigin(pairing)); err != nil {
 				return err
 			}
 		}
@@ -868,7 +899,7 @@ func (s *Service) authenticatedMachineInstallationRecoveryAuthorityGuard(userID 
 			}
 			return ErrInstallationUnavailable
 		}
-		row, err := tx.Queries().GetUserMachineForUser(ctx, dbsqlc.GetUserMachineForUserParams{ID: binding.MachineID, UserID: userID})
+		row, err := tx.Queries().GetManagedUserMachine(ctx, dbsqlc.GetManagedUserMachineParams{ID: binding.MachineID, UserID: userID})
 		if err != nil {
 			if !errors.Is(err, sql.ErrNoRows) {
 				return err
@@ -945,6 +976,30 @@ func replaceInstallationClientSession(material []byte, session installationClien
 func ensureMachineAddressLease(ctx context.Context, tx *db.Tx, machineID string) error {
 	_, err := tx.Exec(ctx, `SELECT paperboat.ensure_machine_address_leases(m.user_id, ARRAY[m.id]) FROM paperboat.user_machines m WHERE m.id=$1`, machineID)
 	return err
+}
+
+// mayInstallTx refuses an account that may not install on machine again: only its owner may, for a team's machine whoever
+// manages it. It comes before anything the machine's record would tell. refused names a team's machine, for the reason.
+func mayInstallTx(ctx context.Context, tx *db.Tx, userID string, machine dbsqlc.UserMachine) (refused string, err error) {
+	var allowed bool
+	if err := tx.QueryRow(ctx, `SELECT machine_management_allowed($1,$2)`, userID, machine.ID).Scan(&allowed); err != nil || allowed {
+		return "", err
+	}
+	if machine.OwnerTeamID.Valid {
+		refused = machine.ID
+	}
+	return refused, ErrMachineIdentityConflict
+}
+
+// reserveSeat admits one more machine to the account's plan. A team's machine counts to its team, released or not.
+func (s *Service) reserveSeat(ctx context.Context, tx *db.Tx, userID string, team sql.NullString) error {
+	if team.Valid {
+		return nil
+	}
+	if s.seats == nil {
+		return ErrSeatUnavailable
+	}
+	return s.seats.ReserveUserMachineSeat(ctx, tx, userID)
 }
 
 // occupySeat takes the machine's seat at pairing together with its local-address lease: every approve path

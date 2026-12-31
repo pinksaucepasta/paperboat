@@ -12,6 +12,7 @@ import (
 	"errors"
 	"fmt"
 	"github.com/pinksaucepasta/paperboat/shared/nodemetrics"
+	"github.com/pinksaucepasta/paperboat/shared/supportref"
 	"io"
 	"log/slog"
 	"net/http"
@@ -34,8 +35,8 @@ import (
 	"github.com/pinksaucepasta/paperboat/shared/wirejson"
 )
 
-var ErrControl = errors.New("relay control authority unavailable or expired")
-var ErrFenced = errors.New("relay node authority rejected")
+var ErrControl = errors.New("could not reach the server, or the relay's permission from it expired")
+var ErrFenced = errors.New("the server refused this relay node")
 
 // ErrUndrained ends a process the operator drained once the drain is lifted: a drained server never admits again, so
 // the relay restarts to serve. It is a fence (Run stops on it).
@@ -43,7 +44,7 @@ var ErrUndrained = fmt.Errorf("%w: operator drain lifted, restarting to serve", 
 
 // ErrUpdateRequired means the server answered 426, this release is below the minimum supported version. The relay
 // keeps serving and asks again every updateRequiredRetry; the server's answer says why.
-var ErrUpdateRequired = errors.New("this Paperboat relay release is below the minimum supported version: press Update for this node in the console (self-hosted) or admin (Paperboat-managed), or run the pbh install command on the host again")
+var ErrUpdateRequired = errors.New("this Paperboat relay release is below the minimum supported version: press Update for this node in the console (self-hosted) or admin panel (Paperboat-managed), or run pbh update on the machine")
 
 // ErrMaintenance means the server is in maintenance mode. The relay closes its connections, keeps asking, and serves again
 // with the first lease.
@@ -190,6 +191,9 @@ func New(cfg Config) (*Client, error) {
 	return &Client{cfg: cfg, sampler: nodemetrics.NewSampler()}, nil
 }
 
+// HTTP is the client that reaches the server, for the node's other requests.
+func (c *Client) HTTP() *http.Client { return c.cfg.HTTP }
+
 func (c *Client) post(ctx context.Context, path string, in any) (out Lease, resultErr error) {
 	trace := ""
 	reference := ""
@@ -256,7 +260,7 @@ func (c *Client) post(ctx context.Context, path string, in any) (out Lease, resu
 		if _, ok := maintenance.FromResponse(resp.StatusCode, raw); ok {
 			return out, failure(ErrMaintenance, resp.StatusCode, false)
 		}
-		return out, failure(nil, resp.StatusCode, false)
+		return out, &RequestFailure{Status: resp.StatusCode, answered: supportref.Answered(resp.Header)}
 	}
 	raw, err := io.ReadAll(io.LimitReader(resp.Body, connectorprotocol.MaximumSnapshotBytes+1))
 	if err != nil {

@@ -24,9 +24,8 @@ const (
 	Seats Kind = "seats"
 	// ViewersPerTerminal overrides the viewer cap of one shared terminal.
 	ViewersPerTerminal Kind = "viewers_per_terminal"
-	// SSO and SCIM grant a team the SAML single sign-on or directory sync add-on without a subscription item (amount 1).
-	SSO  Kind = "sso"
-	SCIM Kind = "scim"
+	// SAML grants a team the SAML add-on without a subscription item (amount 1).
+	SAML Kind = "saml"
 	// PublicBrowser lets a Free workspace open its HTTP tunnels to anyone (amount 1): no visitor or script
 	// needs a sign-in or an access key (SQL workspace_navigation_gated).
 	PublicBrowser Kind = "public_browser"
@@ -42,8 +41,7 @@ var GrantKinds = map[Kind]struct{ Personal, Team bool }{
 	RawTunnels:         {true, true},
 	Seats:              {false, true},
 	ViewersPerTerminal: {true, true},
-	SSO:                {false, true},
-	SCIM:               {false, true},
+	SAML:               {false, true},
 	PublicBrowser:      {true, false},
 }
 
@@ -69,18 +67,6 @@ func OverrideTx(ctx context.Context, q queryer, workspaceID string, kind Kind) (
 		return 0, false, nil
 	}
 	return value, err == nil, err
-}
-
-// OverridesTx is the running override of each of kinds on the workspace, in one statement (the newest per kind).
-func OverridesTx(ctx context.Context, q queryer, workspaceID string, kinds ...Kind) (map[Kind]int64, error) {
-	names := make([]string, len(kinds))
-	for i, kind := range kinds {
-		names[i] = string(kind)
-	}
-	var found map[Kind]int64
-	err := q.QueryRow(ctx, `SELECT coalesce(jsonb_object_agg(kind,amount),'{}') FROM (SELECT DISTINCT ON (kind) kind,amount FROM billing_workspace_grants
- WHERE workspace_id=$1 AND kind=ANY($2) AND `+runningGrant+` ORDER BY kind,created_at DESC) g`, workspaceID, names).Scan(&found)
-	return found, err
 }
 
 // effective is the limit in force: the override while one runs, else the plan's value.
@@ -129,26 +115,15 @@ func paidAddonSQL(team string) string {
  AND (w.addon_until IS NULL OR w.addon_until>now()) AND team_paid_entitled(` + team + `)),'')`
 }
 
-// addonsOf combines the paid add-on with the operator's running grants.
-func addonsOf(addon string, granted map[Kind]int64) (sso, scim bool) {
-	_, grantedSSO := granted[SSO]
-	_, grantedSCIM := granted[SCIM]
-	return addon == "sso" || addon == "sso_scim" || grantedSSO, addon == "scim" || addon == "sso_scim" || grantedSCIM
-}
-
-// AddonsTx says whether the team may use SAML single sign-on and directory sync: it has the paid add-on (or its removal has not
-// reached the end of the paid period) while its plan is paid, or an operator granted it.
-func AddonsTx(ctx context.Context, q queryer, team string) (sso, scim bool, err error) {
+// SAMLTx says whether the team may set up SAML at WorkOS: it has the paid add-on (or its removal has not reached the end of the
+// paid period) while its plan is paid, or an operator granted it.
+func SAMLTx(ctx context.Context, q queryer, team string) (bool, error) {
 	var addon string
-	if err = q.QueryRow(ctx, `SELECT `+paidAddonSQL("$1"), team).Scan(&addon); err != nil {
-		return false, false, err
+	if err := q.QueryRow(ctx, `SELECT `+paidAddonSQL("$1"), team).Scan(&addon); err != nil || addon == "saml" {
+		return err == nil, err
 	}
-	granted, err := OverridesTx(ctx, q, "team:"+team, SSO, SCIM)
-	if err != nil {
-		return false, false, err
-	}
-	sso, scim = addonsOf(addon, granted)
-	return sso, scim, nil
+	_, granted, err := OverrideTx(ctx, q, "team:"+team, SAML)
+	return granted, err
 }
 
 // Grant is one row of billing_workspace_grants.

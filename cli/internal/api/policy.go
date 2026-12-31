@@ -40,6 +40,7 @@ type Policy struct {
 	Message             string      `json:"message"`
 	CanEdit             string      `json:"can_edit"`
 	Names               PolicyNames `json:"names"`
+	Warnings            []string    `json:"warnings,omitempty"`
 }
 
 type PolicyChange struct {
@@ -82,6 +83,7 @@ type PolicyAccess struct {
 	Ports   string   `json:"ports,omitempty"`
 	Reason  string   `json:"reason"`
 	Rules   []string `json:"rules,omitempty"`
+	Except  []string `json:"except,omitempty"` // what denies close inside a published network
 }
 
 type PolicyExplanation struct {
@@ -212,7 +214,7 @@ func (c *Client) ExplainPolicy(ctx context.Context, ws string, in PolicyExplainR
 
 // PolicyVersionPage is one keyset page of a policy's saved versions, newest first; Total counts all of them.
 type PolicyVersionPage struct {
-	Versions   []PolicyVersion `json:"versions"`
+	Versions   []PolicyVersion `json:"items"`
 	Total      int             `json:"total"`
 	NextCursor string          `json:"next_cursor"`
 }
@@ -253,7 +255,7 @@ func (c *Client) CreateAPIToken(ctx context.Context, ws string, in APITokenCreat
 
 // APITokenPage is one keyset page of a workspace's tokens, newest first; Total counts all of them.
 type APITokenPage struct {
-	APITokens  []APIToken `json:"api_tokens"`
+	APITokens  []APIToken `json:"items"`
 	Total      int        `json:"total"`
 	NextCursor string     `json:"next_cursor"`
 }

@@ -67,7 +67,7 @@ func terminalCodeJoin(service *usermachines.Service, authentication *auth.Servic
 	return func(w http.ResponseWriter, r *http.Request) {
 		w.Header().Set("Cache-Control", "no-store")
 		if authentication.ValidateBrowserRequest(r) != nil {
-			writeError(w, r, http.StatusForbidden, "origin_failed", "Browser origin validation failed.")
+			writeError(w, r, http.StatusForbidden, "origin_failed", "This request didn’t come from Paperboat. Open the console and try again.")
 			return
 		}
 		sessionID := r.PathValue("session_id")
@@ -156,7 +156,7 @@ func terminalGuestBrowserTicket(service *usermachines.Service, authentication *a
 	return func(w http.ResponseWriter, r *http.Request) {
 		w.Header().Set("Cache-Control", "no-store")
 		if authentication.ValidateBrowserRequest(r) != nil {
-			writeError(w, r, http.StatusForbidden, "origin_failed", "Browser origin validation failed.")
+			writeError(w, r, http.StatusForbidden, "origin_failed", "This request didn’t come from Paperboat. Open the console and try again.")
 			return
 		}
 		var input struct {
@@ -190,6 +190,8 @@ func writeTerminalCodeError(w http.ResponseWriter, r *http.Request, err error) {
 		writeError(w, r, http.StatusNotFound, "terminal_code_unavailable", "This code is invalid, expired, or no longer available. Ask the owner for a current code.")
 	case errors.Is(err, usermachines.ErrTerminalBrowserPolicyInvalid):
 		writeError(w, r, http.StatusBadRequest, "invalid_terminal_code_access", "Choose view-only or interactive access and an expiry of 1, 8, or 24 hours.")
+	case errors.Is(err, teams.ErrTerminalSharingRefused):
+		writeTerminalSharingRefused(w, r)
 	case errors.Is(err, usermachines.ErrTerminalBrowserInteractionConfirmationRequired):
 		writeError(w, r, http.StatusBadRequest, "interactive_confirmation_required", "Confirm that people with the code can run commands in this terminal.")
 	case errors.Is(err, usermachines.ErrTerminalBrowserPolicyConflict):

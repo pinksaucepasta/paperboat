@@ -118,3 +118,11 @@ func TestThePagesFollowTheirSettings(t *testing.T) {
 		t.Error("an address without TLS was accepted")
 	}
 }
+
+// pbh asks every name for ProbePath after an install; GlitchTip itself answers 404 there.
+func TestTheProxyAnswersForTheTracker(t *testing.T) {
+	c := ServerConfig{Domain: "boat.example.test", Tracker: "errors.boat.example.test"}
+	if sites := webSites(c, t.TempDir(), nil); !slices.Contains(c.Hosts(), c.Tracker) || !strings.Contains(sites, "respond "+c.ProbePath(c.Tracker)+" 200\n") || !strings.Contains(sites, "respond @signup 403\n") {
+		t.Error(sites)
+	}
+}

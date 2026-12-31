@@ -12,7 +12,7 @@ key is generated unless you pass --idempotency-key; reuse one key to retry safel
 --request, --path, --header and --data change the request first; the rest is sent as captured.
 It always goes to the same service.
 
-JSON output is supported with --json.
+Global options (--config, --json, --no-customization, --server, --workspace) apply to this command too; see pb(1).
 
 ```
 pb tunnel replay <tunnel> <capture-id> [flags]
@@ -37,15 +37,6 @@ pb tunnel replay <tunnel> <capture-id> [flags]
       --path string              send it to another path of the same service, with its query
   -X, --request string           send it with another method
       --route string             replay a capture from one route ID (required when the tunnel has several routes)
-```
-
-### Options inherited from parent commands
-
-```
-      --config string      path to the CLI config file
-      --no-customization   ignore local shortcuts, command defaults, and TUI preferences
-      --server string      paperboat-server base URL override
-      --workspace string   resource workspace selector: personal or a team slug
 ```
 
 ### SEE ALSO

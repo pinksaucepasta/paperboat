@@ -38,7 +38,7 @@ func TestPostgresAuditStreamStopsForAnUnpaidTeamAndCatchesUp(t *testing.T) {
 		got += string(body)
 	}))
 	defer srv.Close()
-	s := New(store, activity.New(store, config.Default().Business), config.Default().Business, "test-encryption-key-0123456789abcdef", config.TransactionalMail{From: "a@example.test", ConsoleOrigin: "https://console.example.test"}, false)
+	s := New(store, activity.New(store, config.Default().Business), config.Default().Business, "test-encryption-key-0123456789abcdef", config.TransactionalMail{ConsoleOrigin: "https://console.example.test"})
 	s.client = func() httpDoer { return srv.Client() }
 	if _, err := s.Configure(ctx, owner, team, "https", Input{URL: "https://siem.example.test/hook"}); err != nil {
 		t.Fatal(err)

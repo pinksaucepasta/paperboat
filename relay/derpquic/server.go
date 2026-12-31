@@ -441,7 +441,7 @@ func (s *Server) reject(p *peerConn, err error) {
 	}
 	// A refusal is never silent: one bounded line per second names its typed code.
 	if oncePerSecond(&s.lastRefusalLog) {
-		attrs := []slog.Attr{slog.Uint64("code", e.Code), slog.String("reason", err.Error()), slog.Uint64("refused_total", s.denied.Load())}
+		attrs := []slog.Attr{slog.Uint64("code", e.Code), slog.Any("error", err), slog.Uint64("refused_total", s.denied.Load())}
 		var subject *grantAdmissionError
 		if errors.As(err, &subject) {
 			attrs = append(attrs, slog.String("account_id", subject.accountID), slog.String("endpoint_id", subject.endpointID))

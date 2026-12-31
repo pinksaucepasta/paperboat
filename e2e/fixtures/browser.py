@@ -59,13 +59,13 @@ CONSOLE_INPUTS = (
     'console', 'server/docs/openapi.json', 'cli/go.mod', 'cli/go.sum', 'shared/go.mod', 'shared/go.sum',
     'cli/cmd/browserterminal-wasm', 'cli/cmd/environmentvault-wasm', 'cli/internal/environmente2ee',
     'cli/internal/dotenv', 'cli/internal/hostruntime/browserbroadcast', 'cli/internal/hostruntime/protocol', 'cli/internal/recording',
-    'cli/internal/storedmanifest',
+    'cli/internal/storedmanifest', 'cli/internal/transfername',
     'shared/addrlimit', 'shared/base64url', 'shared/capver', 'shared/carriertunnel', 'shared/clientcaps',
-    'shared/clockleeway',
-    'shared/connectorprotocol', 'shared/diagnosticlog', 'shared/dnscap', 'shared/envname', 'shared/httptransport',
-    'shared/lanaddr', 'shared/lazyre', 'shared/machinechannel', 'shared/machineservices', 'shared/nodemesh',
+    'shared/clockleeway', 'shared/configsync',
+    'shared/connectorprotocol', 'shared/diagnosticlog', 'shared/dnscap', 'shared/envname', 'shared/httptransport', 'shared/hybridkem',
+    'shared/jsonfile', 'shared/lanaddr', 'shared/lazyre', 'shared/machinechannel', 'shared/machineservices', 'shared/nodemesh', 'shared/paging',
     'shared/peernetwork', 'shared/peertransport/endpointidentity', 'shared/policy', 'shared/recipe', 'shared/recording',
-    'shared/relaylimits', 'shared/schemagen', 'shared/serverclock', 'shared/storedfiles', 'shared/supportref',
+    'shared/relaylimits', 'shared/safego', 'shared/schemagen', 'shared/serverclock', 'shared/storedfiles', 'shared/supportref',
     'shared/strictjson', 'shared/teambucket', 'shared/terminaldetails',
     'shared/terminalend', 'shared/terminalprotocol', 'shared/vaultprotocol')
 

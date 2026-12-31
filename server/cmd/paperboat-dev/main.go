@@ -1,0 +1,147 @@
+// Command paperboat-dev is `make dev`: it starts everything Paperboat needs on this computer (PostgreSQL, the server without
+// server/ee, console, admin panel, one node), rebuilds what changes, and stops it all with Ctrl+C. It is in no release.
+//
+// Prior art: coder scripts/develop (one Go program that builds, starts and seeds the parts), headscale cmd/dev.
+package main
+
+import (
+	"bufio"
+	"context"
+	"errors"
+	"fmt"
+	"os"
+	"os/signal"
+	"path/filepath"
+	"syscall"
+	"time"
+
+	"github.com/pinksaucepasta/paperboat/server/internal/credentials"
+	"github.com/pinksaucepasta/paperboat/server/internal/db"
+	"github.com/pinksaucepasta/paperboat/shared/safego"
+)
+
+func main() {
+	err := run(os.Args[1:])
+	safego.Hold()
+	if err != nil {
+		fmt.Fprintln(os.Stderr, "\n"+err.Error())
+		os.Exit(1)
+	}
+}
+
+func run(args []string) error {
+	ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
+	defer stop()
+	if len(args) != 1 {
+		return errors.New("usage: paperboat-dev up|code|reset (make dev, make dev-code, make dev-reset)")
+	}
+	if args[0] == "server" { // started by up
+		return runServer(ctx)
+	}
+	root, err := checkout()
+	if err != nil {
+		return err
+	}
+	dir := filepath.Join(root, ".dev")
+	switch args[0] {
+	case "up":
+		return up(ctx, root, dir)
+	case "code":
+		a, err := readAccounts(dir)
+		if err != nil {
+			return err
+		}
+		code, err := a.code()
+		fmt.Println(code)
+		return err
+	case "reset":
+		return reset(ctx, dir)
+	}
+	return fmt.Errorf("unknown command %q", args[0])
+}
+
+// checkout is the directory of go.work, here or above.
+func checkout() (string, error) {
+	dir, err := os.Getwd()
+	if err != nil {
+		return "", err
+	}
+	for ; ; dir = filepath.Dir(dir) {
+		if _, err := os.Stat(filepath.Join(dir, "go.work")); err == nil {
+			return dir, nil
+		}
+		if dir == filepath.Dir(dir) {
+			return "", errors.New("run make dev in a checkout of Paperboat")
+		}
+	}
+}
+
+// code is what the authenticator of the admin shows now.
+func (a accounts) code() (string, error) {
+	if a.TOTPSecret == "" {
+		return "", errors.New("the first start did not finish: there is no authenticator yet")
+	}
+	return credentials.TOTPCode(a.TOTPSecret, time.Now())
+}
+
+// hold keeps a second `make dev`, or a reset, out of dir while one runs.
+func hold(dir string) (*os.File, error) {
+	if err := os.MkdirAll(dir, 0o700); err != nil {
+		return nil, err
+	}
+	file, err := os.OpenFile(filepath.Join(dir, "lock"), os.O_CREATE|os.O_RDWR, 0o600)
+	if err != nil {
+		return nil, err
+	}
+	if err := syscall.Flock(int(file.Fd()), syscall.LOCK_EX|syscall.LOCK_NB); err != nil {
+		_ = file.Close()
+		return nil, fmt.Errorf("make dev is running in this checkout (%s): stop it first with Ctrl+C", dir)
+	}
+	return file, nil
+}
+
+// reset deletes the data. The certificates stay: whoever trusts the development authority goes on doing so, and a public
+// issuer gives only a few certificates a week for the same names.
+func reset(ctx context.Context, dir string) error {
+	lock, err := hold(dir)
+	if err != nil {
+		return err
+	}
+	defer lock.Close()
+	removeContainers(ctx, dir)
+	if a, err := readAccounts(dir); err == nil && a.Database != "" {
+		store, err := db.Open(databaseConfig(a.Database))
+		if err != nil {
+			return err
+		}
+		defer store.Close()
+		if _, err := store.SQL().ExecContext(ctx, `DROP SCHEMA IF EXISTS paperboat CASCADE`); err != nil {
+			return fmt.Errorf("empty the database of PAPERBOAT_DEV_DATABASE: %w", err)
+		}
+	}
+	entries, err := os.ReadDir(dir)
+	if err != nil {
+		return err
+	}
+	for _, entry := range entries {
+		if entry.Name() != "certificates" && entry.Name() != "lock" {
+			if err := os.RemoveAll(filepath.Join(dir, entry.Name())); err != nil {
+				return err
+			}
+		}
+	}
+	fmt.Println("The development data is gone. make dev starts anew.")
+	return nil
+}
+
+// lines calls each for every line of file; a file that is not there has none.
+func lines(path string, each func(string)) {
+	file, err := os.Open(path)
+	if err != nil {
+		return
+	}
+	defer file.Close()
+	for scanner := bufio.NewScanner(file); scanner.Scan(); {
+		each(scanner.Text())
+	}
+}

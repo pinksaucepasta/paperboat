@@ -20,7 +20,7 @@ func lockSignInTx(ctx context.Context, tx *db.Tx, account string) error {
 
 // banAccount is what an operator's ban of an account adds to the suspension accountAction already made (status suspended,
 // sessions, tokens and access ended): the ban record with the identity that may not sign in or sign up again, the account's
-// peer certificates revoked so its machines lose their network access, the teams it owns suspended with it, its paid
+// peer certificates revoked so its own machines lose their network access (a team's machine it added goes on), the teams it owns suspended with it, its paid
 // subscriptions scheduled to end (when the operator chose), and the networks the operator chose to block. Its data stays; a
 // machine's tunnels stop being served because the edge answers the taken-down page for the owner's hostnames.
 func (s *Service) banAccount(ctx context.Context, tx *db.Tx, actor, target, reason string, in Input, out *Result) error {
@@ -44,7 +44,8 @@ func (s *Service) banAccount(ctx context.Context, tx *db.Tx, actor, target, reas
 	if err = s.noticeBannedTx(ctx, tx, target, banID, "your account", reason); err != nil {
 		return err
 	}
-	if _, err = tx.Exec(ctx, `UPDATE peer_endpoint_certificates SET revoked_at=now(),revocation_reason='account_revoked' WHERE user_id=$1 AND revoked_at IS NULL`, target); err != nil {
+	if _, err = tx.Exec(ctx, `UPDATE peer_endpoint_certificates SET revoked_at=now(),revocation_reason='account_revoked' WHERE user_id=$1 AND revoked_at IS NULL
+ AND NOT EXISTS (SELECT 1 FROM user_machines m WHERE m.id=endpoint_id AND m.owner_team_id IS NOT NULL)`, target); err != nil {
 		return err
 	}
 	owned, err := ownedTeamsTx(ctx, tx, target)
@@ -158,7 +159,7 @@ func (s *Service) banTeam(ctx context.Context, tx *db.Tx, actor, target, reason 
 	if err = tx.QueryRow(ctx, `SELECT owner_account FROM teams WHERE team_id=$1`, target).Scan(&owner); err != nil {
 		return err
 	}
-	if err = s.noticeBannedTx(ctx, tx, owner, banID, "your team "+target, reason); err != nil {
+	if err = s.noticeBannedTeamTx(ctx, tx, target, banID, "your team "+target, reason); err != nil {
 		return err
 	}
 	return scheduleSubscriptionsTx(ctx, tx, owner, []string{target}, in.Subscriptions)

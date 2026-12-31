@@ -9,6 +9,7 @@ import (
 	"encoding/base64"
 	"encoding/json"
 	"encoding/pem"
+	"errors"
 	"net/http"
 	"net/http/httptest"
 	"os"
@@ -112,14 +113,13 @@ func TestSelfhostRegisteredRelayProcessOnPostgres(t *testing.T) {
 			t.Fatalf("pool eligibility %v want %v: %v", actual, want, e)
 		}
 	}
-	if _, e = s.SetPool(ctx, account, "relay", selfhost.Policy{Mode: "mixed", InstallationIDs: []string{}}); e != nil {
-		t.Fatal(e)
-	}
-	assertEligible(false)
-	if _, e = s.SetPool(ctx, account, "relay", selfhost.Policy{Mode: "mixed", InstallationIDs: []string{installed.InstallationID}}); e != nil {
+	if _, e = s.SetPool(ctx, account, "relay", selfhost.Policy{Mode: "mixed"}); e != nil {
 		t.Fatal(e)
 	}
 	assertEligible(true)
+	if _, e = s.SetPool(ctx, account, "relay", selfhost.Policy{Mode: "mixed", InstallationIDs: []string{installed.InstallationID}}); !errors.Is(e, selfhost.ErrInvalid) {
+		t.Fatalf("relay pool accepted named installation: %v", e)
+	}
 	edge := NewEdgeService(database, strings.Repeat("managed", 8))
 	edge.SetNodeCredentials(s)
 	control := edge.Handler()
@@ -129,7 +129,12 @@ func TestSelfhostRegisteredRelayProcessOnPostgres(t *testing.T) {
 				http.Error(w, "denied", http.StatusForbidden)
 				return
 			}
-			if _, e := s.SetPool(r.Context(), account, "relay", selfhost.Policy{Mode: "mixed", InstallationIDs: []string{}}); e != nil {
+			// A relay pool includes every own relay, so make the relay belong to another account while keeping its runtime credential active.
+			if _, e := database.SQL().ExecContext(r.Context(), `UPDATE paperboat.selfhost_installations SET scope_id=$2 WHERE id=$1`, installed.InstallationID, "revoked_"+account); e != nil {
+				http.Error(w, "revocation setup failed", http.StatusServiceUnavailable)
+				return
+			}
+			if _, e := s.SetPool(r.Context(), account, "relay", selfhost.Policy{Mode: "mixed"}); e != nil {
 				http.Error(w, "revocation failed", http.StatusServiceUnavailable)
 				return
 			}
@@ -166,11 +171,15 @@ func TestSelfhostRegisteredRelayProcessOnPostgres(t *testing.T) {
 		if e = database.SQL().QueryRowContext(ctx, `SELECT relay_revocation_generation FROM paperboat.peer_network_identities WHERE user_id=$1 AND endpoint_id=$2`, account, endpoint).Scan(&floor); e != nil || floor <= int64(subjectGeneration) {
 			t.Fatalf("revocation floor not persisted: %d %v", floor, e)
 		}
-		// Restoring selection preserves the previous grant floor across restart.
-		restarted = selfhost.New(database, strings.Repeat("s", 32))
-		if _, e = restarted.SetPool(ctx, account, "relay", selfhost.Policy{Mode: "mixed", InstallationIDs: []string{installed.InstallationID}}); e != nil {
+		// Restoring ownership preserves the previous grant floor across restart.
+		if _, e = database.SQL().ExecContext(ctx, `UPDATE paperboat.selfhost_installations SET scope_id=$2 WHERE id=$1`, installed.InstallationID, account); e != nil {
 			t.Fatal(e)
 		}
+		restarted = selfhost.New(database, strings.Repeat("s", 32))
+		if _, e = restarted.SetPool(ctx, account, "relay", selfhost.Policy{Mode: "mixed"}); e != nil {
+			t.Fatal(e)
+		}
+		assertEligible(true)
 		var after int64
 		if e = database.SQL().QueryRowContext(ctx, `SELECT relay_revocation_generation FROM paperboat.peer_network_identities WHERE user_id=$1 AND endpoint_id=$2`, account, endpoint).Scan(&after); e != nil || after <= floor {
 			t.Fatalf("restored pool reset old-token fence: %d %v", after, e)

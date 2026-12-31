@@ -68,7 +68,7 @@ func (a *Authority) SetRelayLatencies(now time.Time, probed []string, rtts map[s
 	a.relay.mu.Lock()
 	listed := make(map[string]bool, len(a.relay.nodes))
 	for _, node := range a.relay.nodes {
-		listed[node.NodeID] = true
+		listed[node.NodeID] = !node.Partial
 	}
 	old := a.relay.probes.preferred
 	if !a.relay.probes.at.IsZero() && now.Sub(a.relay.probes.at) > HomeRelayMaxAge {
@@ -109,10 +109,15 @@ func relayScores(probed []string, rtts map[string]time.Duration) string {
 }
 
 // homeFor is the relay to publish first (the home) among nodes: this machine's preferred relay while its probes are
-// fresh and it is listed, otherwise fallback (the per-pair selection).
+// fresh and it is listed, otherwise fallback (the per-pair selection), or the first one that carries every connection when that does not.
 func (a *Authority) homeFor(nodes []RegionalNode, fallback string) string {
 	if a == nil {
 		return fallback
+	}
+	if slices.ContainsFunc(nodes, func(n RegionalNode) bool { return n.Partial && (n.NodeID == fallback || fallback == "") }) {
+		if i := slices.IndexFunc(nodes, func(n RegionalNode) bool { return !n.Partial }); i >= 0 {
+			fallback = nodes[i].NodeID
+		}
 	}
 	a.relay.mu.Lock()
 	preferred, at := a.relay.probes.preferred, a.relay.probes.at

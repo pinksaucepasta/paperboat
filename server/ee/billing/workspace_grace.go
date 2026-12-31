@@ -33,7 +33,8 @@ func updateRenewalGraceTx(ctx context.Context, tx *db.Tx, id string, current Str
  ELSE least(renewal_grace_until,$3::timestamptz + make_interval(secs=>p.renewal_grace_seconds)) END
  ELSE NULL END,
  renewal_grace_invoice_id=CASE WHEN $2='active' THEN NULL
- WHEN $2 IN ('past_due','unpaid') THEN coalesce(renewal_grace_invoice_id,NULLIF($4,'')) ELSE NULL END
+ WHEN $2 IN ('past_due','unpaid') THEN coalesce(NULLIF($4,''),renewal_grace_invoice_id) ELSE NULL END,
+ renewal_grace_expired_invoice_id=CASE WHEN $2 IN ('past_due','unpaid') THEN renewal_grace_expired_invoice_id ELSE '' END
 FROM billing_operator_policy p WHERE w.id=$1 AND p.singleton`, id, current.Status, failed, current.RenewalInvoiceID, int64(minDelayedFailureGrace/time.Second))
 	return err
 }

@@ -56,6 +56,7 @@ func NewArchiveReader(root string, active Descriptor) (func(context.Context, str
 			return out, err
 		}
 		defer func() { resultErr = errors.Join(resultErr, unlock()) }()
+		out.Ended = true
 		durable, err := store.OpenReadOnly(ctx, d.StoreRoot())
 		if errors.Is(err, fs.ErrNotExist) {
 			// An owner that never started has no store and so no history.

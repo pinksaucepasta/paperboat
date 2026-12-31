@@ -451,7 +451,6 @@ var signInRoutes = map[string]bool{
 	"POST /v1/auth/device/cancel":      true,
 	"POST /v1/auth/api-token-sessions": true,
 	"POST /v1/operator/login":          true,
-	"POST /v1/operator/email":          true,
 	"POST /v1/operator/setup":          true,
 	// Second-factor codes are guessable at six digits, so they are limited like passwords.
 	"POST /v1/operator/mfa/verify":          true,
@@ -471,12 +470,24 @@ var signInRoutes = map[string]bool{
 	"POST /v1/auth/second-factor/setup/confirm":  true,
 	"POST /v1/auth/second-factor/recovery-codes": true,
 	"POST /v1/auth/second-factor/turn-off":       true,
+	"POST /v1/auth/passkeys/sign-in":             true,
+	"POST /v1/auth/passkeys/start":               true,
+	"POST /v1/operator/passkeys/sign-in":         true,
+	"POST /v1/operator/passkeys/start":           true,
 	"POST /oauth2/register":                      true,
 	"GET /oauth2/authorize":                      true,
 	"POST /oauth2/token":                         true,
 	"POST /oauth2/revoke":                        true,
+	// Each try asks GitHub whose the pasted token is.
+	"POST /v1/github/accounts": true,
 	// Each join with a good token makes this server dial an address.
 	"POST /v1/selfhost/join": true, "POST /v1/selfhost/installation/join": true, "POST /v1/selfhost/installation/node": true, "POST /v1/selfhost/installation/pages": true,
+}
+
+// pageLimitedRoutes are asked when a sign-in page opens. They prove nothing, so they count apart from the tries.
+var pageLimitedRoutes = map[string]bool{
+	"POST /v1/auth/passkeys/sign-in/start":     true,
+	"POST /v1/operator/passkeys/sign-in/start": true,
 }
 
 // failureLimitedRoutes exchange a secret (enrollment token, pairing verifier, join code) before
@@ -505,6 +516,13 @@ var secretProvenRefusals = map[string]bool{
 	"enrollment_token_expired":      true,
 }
 
+// signInLimited covers the routes above, the providers', a team's company sign-in and setup link, and a team's pasted GitHub token, whose path carries the team's id.
+func signInLimited(r *http.Request) bool {
+	team, ok := strings.CutPrefix(r.URL.Path, "/v1/teams/")
+	return signInRoutes[r.Method+" "+r.URL.Path] || strings.HasPrefix(r.URL.Path, "/v1/auth/providers/") || strings.HasPrefix(r.URL.Path, "/v1/auth/teams/") || r.Method != http.MethodGet && strings.HasPrefix(r.URL.Path, "/v1/setup-link") ||
+		ok && r.Method == http.MethodPost && strings.HasSuffix(team, "/config-repositories")
+}
+
 type refusalCodeKey struct{}
 
 // failureLimited covers the routes above plus the guest terminal join-code and ticket routes,
@@ -519,6 +537,12 @@ func failureLimited(r *http.Request) bool {
 
 // signInLimit limits sign-in requests per client network in memory, before any database work
 // (PLAN F21-14 #15), and failed secret exchanges the same way.
+// providerSignOut is where sign-in providers send logout tokens (ProviderSignOut). A provider sends many at once, so only the
+// refused ones count.
+func providerSignOut(r *http.Request) bool {
+	return r.Method == http.MethodPost && strings.HasPrefix(r.URL.Path, "/v1/auth/") && strings.HasSuffix(r.URL.Path, "/sign-out")
+}
+
 func signInLimit(limiter *ratelimit.Limiter, next http.Handler) http.Handler {
 	return signInLimitWith(limiter, newRenewalRefusals(nil, nil), next)
 }
@@ -534,13 +558,21 @@ func signInLimitWith(limiter *ratelimit.Limiter, renewals *renewalRefusals, next
 				writeRateLimited(w, r, wait)
 				return
 			}
-		} else if signInRoutes[r.Method+" "+r.URL.Path] || strings.HasPrefix(r.URL.Path, "/v1/auth/providers/") {
+		} else if signInLimited(r) && !providerSignOut(r) {
 			if ok, wait := limiter.Allow("sign-in:" + limitedAddress(r)); !ok {
 				writeRateLimited(w, r, wait)
 				return
 			}
-		} else if failureLimited(r) {
+		} else if pageLimitedRoutes[r.Method+" "+r.URL.Path] {
+			if ok, wait := limiter.Allow("sign-in-page:" + limitedAddress(r)); !ok {
+				writeRateLimited(w, r, wait)
+				return
+			}
+		} else if failureLimited(r) || providerSignOut(r) {
 			key := "exchange-failure:" + limitedAddress(r)
+			if providerSignOut(r) {
+				key = "provider-sign-out:" + limitedAddress(r)
+			}
 			if ok, wait := limiter.Check(key); !ok {
 				writeRateLimited(w, r, wait)
 				return

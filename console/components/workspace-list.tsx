@@ -24,7 +24,7 @@ export function WorkspaceList({
   workspaces,
   value,
   onSelect,
-  note = (workspace) => (needsSso(workspace) ? "Needs SSO sign-in" : roleLabels[workspace.role]),
+  note = (workspace) => (needsSso(workspace) ? "Needs company sign-in" : roleLabels[workspace.role]),
   disabled,
 }: {
   /** Names this list's search among those on a page. */

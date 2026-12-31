@@ -2,6 +2,7 @@ package httpapi
 
 import (
 	"errors"
+	"github.com/pinksaucepasta/paperboat/shared/paging"
 	"net/http"
 	"time"
 
@@ -10,6 +11,7 @@ import (
 	"github.com/pinksaucepasta/paperboat/server/internal/teams"
 	"github.com/pinksaucepasta/paperboat/server/internal/usermachines"
 	"github.com/pinksaucepasta/paperboat/server/internal/workspace"
+	"github.com/pinksaucepasta/paperboat/shared/teambucket"
 )
 
 func teamInboxError(w http.ResponseWriter, r *http.Request, err error) {
@@ -38,6 +40,8 @@ func teamInboxError(w http.ResponseWriter, r *http.Request, err error) {
 		writeError(w, r, http.StatusGone, "team_inbox_expired", "The transfer request expired.")
 	case errors.Is(err, teaminbox.ErrRevoked):
 		writeError(w, r, http.StatusForbidden, "team_inbox_revoked", "Team access for this transfer was revoked.")
+	case errors.Is(err, teaminbox.ErrRestart):
+		writeError(w, r, http.StatusConflict, teambucket.CodeRestart, "The file storage changed during the upload. Send the files again.")
 	case errors.Is(err, teaminbox.ErrSendModeChanged):
 		writeError(w, r, http.StatusConflict, "send_mode_changed", "How the recipient's team receives files changed. Check the send mode and retry.")
 	case errors.Is(err, teaminbox.ErrConflict):
@@ -60,15 +64,17 @@ func teamInboxError(w http.ResponseWriter, r *http.Request, err error) {
 }
 
 // holdRefusedText names the policy key that keeps a machine from holding files for an offline computer.
-const holdRefusedText = "The destination machine is offline, and the team's policy (hold_files) does not allow this machine to hold files for it. Retry when it is online."
+const holdRefusedText = "The destination machine is offline, and your team’s access rules don’t allow this machine to hold files for it. Try again when it is online."
 
 // teamStorageHint is what a sender can do about a teammate's offline machine.
 const teamStorageHint = "Retry when it is online, or ask a team owner or admin to connect storage for the team: files then wait there for up to 30 days."
 
-func registerTeamInboxRoutes(mux *http.ServeMux, service *teaminbox.Service, read, write func(http.Handler) http.Handler) {
+// registerTeamInboxRoutes adds the inbox's routes. ownRead and ownWrite ask for no workspace: one's own setting, and taking
+// one's own send back, wait for no team's SSO sign-in.
+func registerTeamInboxRoutes(mux *http.ServeMux, service *teaminbox.Service, read, write, ownRead, ownWrite func(http.Handler) http.Handler) {
 	registerStoredSenderRoutes(mux, service, read, write)
 	principal := func(w http.ResponseWriter, r *http.Request) (string, bool) { return vaultScopePrincipal(w, r) }
-	mux.Handle("GET /v1/team-inbox/policy", read(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+	mux.Handle("GET /v1/team-inbox/policy", ownRead(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		account, ok := principal(w, r)
 		if !ok {
 			return
@@ -80,7 +86,7 @@ func registerTeamInboxRoutes(mux *http.ServeMux, service *teaminbox.Service, rea
 		}
 		writeJSON(w, http.StatusOK, SuccessResponse{Data: out})
 	})))
-	mux.Handle("PUT /v1/team-inbox/policy", write(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+	mux.Handle("PUT /v1/team-inbox/policy", ownWrite(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		account, ok := principal(w, r)
 		if !ok {
 			return
@@ -106,7 +112,7 @@ func registerTeamInboxRoutes(mux *http.ServeMux, service *teaminbox.Service, rea
 		if !ok {
 			return
 		}
-		query, valid := readInventoryQuery(w, r, []string{"pending", "approved", "rejected", "revoked", "expired", "completed", "consumed"}, false)
+		query, valid := readInventoryQuery(w, r, []string{"pending", "approved", "rejected", "revoked", "expired", "completed", "consumed", "transfer"}, false)
 		if !valid {
 			return
 		}
@@ -115,7 +121,7 @@ func registerTeamInboxRoutes(mux *http.ServeMux, service *teaminbox.Service, rea
 			teamInboxError(w, r, err)
 			return
 		}
-		writeJSON(w, http.StatusOK, SuccessResponse{Data: map[string]any{"requests": out.Requests, "pagination": inventoryPagination(query.Limit, query.Offset, total, len(out.Requests))}})
+		writeJSON(w, http.StatusOK, SuccessResponse{Data: paging.ByOffset(out.Requests, query.Limit, query.Offset, total)})
 	})))
 	mux.Handle("GET /v1/team-inbox/send-mode", read(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		account, ok := principal(w, r)
@@ -145,7 +151,7 @@ func registerTeamInboxRoutes(mux *http.ServeMux, service *teaminbox.Service, rea
 		}
 		writeJSON(w, http.StatusOK, SuccessResponse{Data: holders})
 	})))
-	mux.Handle("POST /v1/team-inbox/requests/{request_id}/cancel", write(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+	mux.Handle("POST /v1/team-inbox/requests/{request_id}/cancel", ownWrite(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		account, ok := principal(w, r)
 		if !ok {
 			return

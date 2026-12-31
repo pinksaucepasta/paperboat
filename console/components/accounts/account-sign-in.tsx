@@ -1,34 +1,46 @@
 "use client"
 
-import { StatusDot } from "@/components/status-dot"
+import { useCount } from "@/lib/last-count"
+import { TextSkeleton } from "@/components/skeletons"
+import { usePageParam } from "@/lib/use-page-param"
+import { signInSessionRow } from "@/lib/session-rows"
+import { StatusDot, WithDot } from "@/components/status-dot"
 import { HoverTip } from "@/components/hover-tip"
+import { SessionsList } from "@/components/sessions-list"
 import { useMutation, useQueryClient } from "@tanstack/react-query"
 import { useState } from "react"
 import {
   accountCall,
+  passkeyServer,
   signInMethodsQuery,
   signInOptionsQuery,
+  signInPasskeysQuery,
+  signInSessionsPageSize,
   signInSessionsQuery,
   startProvider,
+  type FactorSetup,
   type RecoveryCodes as Codes,
-  type SignInSession,
 } from "@/lib/accounts"
 import { useApiQuery } from "@/lib/api"
-import { Failed } from "@/components/error-reference"
+import { removePasskey, useVaultPasskeys } from "@/lib/envvault/passkeys"
+import { errorToast, Failed } from "@/components/error-reference"
+import { FormDialog } from "@/components/form-dialog"
 import { TextField } from "@/components/fields"
 import { NewPassword } from "@/components/new-password"
-import { SecondFactorSetup } from "@/components/accounts/second-factor"
+import { SignInPasskeys } from "@/components/passkey-list"
+import { useProof, type SignInProof } from "@/components/proof-fields"
+import { SecondFactorSetup, setupFactor } from "@/components/accounts/second-factor"
 import { ConfirmAction } from "@/components/list-toolbar"
 import { LoadError } from "@/components/load-error"
 import { RecoveryCodes } from "@/components/recovery-codes"
 import { Section, SettingRow } from "@/components/section"
-import { Time } from "@/components/time"
 import { Button } from "@/components/button"
 import { CodeField } from "@/components/code-field"
 import { Dialog, DialogContent, DialogFooter, DialogHeader, DialogTitle } from "@/components/dialog"
 import { Skeleton } from "@/components/ui/skeleton"
 
-type Open = "password" | "setup" | "off" | "codes" | { disconnect: { id: string; name: string } }
+type Provider = { id: string; name: string }
+type Open = "password" | "setup" | "off" | "codes" | { disconnect: Provider } | { connect: Provider }
 
 /** How you sign in to a server with its own accounts: password, second factor and connected providers. */
 export function SignInMethodsSection() {
@@ -36,7 +48,6 @@ export function SignInMethodsSection() {
   const options = useApiQuery(signInOptionsQuery)
   const queryClient = useQueryClient()
   const [open, setOpen] = useState<Open>()
-  const connect = useMutation({ mutationFn: (id: string) => startProvider(id, "connect", "/account") })
   const close = () => {
     setOpen(undefined)
     void queryClient.invalidateQueries({ queryKey: signInMethodsQuery.queryKey })
@@ -47,18 +58,35 @@ export function SignInMethodsSection() {
   const providers = new Map(
     [...(options.data?.providers ?? []), ...(data?.providers ?? [])].map((each) => [each.provider_id, each.name]),
   )
+  const factor = useCount("factor", data && Number(data.second_factor.on)) === 1
+  const others = useCount("providers", data && options.data && providers.size)
   return (
     <Section title="Sign-in">
       {!data && methods.isError ? (
         <LoadError what="how you sign in" error={methods.error} retry={() => methods.refetch()} />
       ) : !data ? (
         <>
+          {/* Password first, then the second factor, then what this account has. */}
           <SettingRow label="Password">
-            <Skeleton className="h-7 w-20" />
+            <Skeleton className="h-8 w-16" />
           </SettingRow>
-          <SettingRow label="Second factor">
-            <Skeleton className="h-7 w-20" />
+          <SettingRow label="Second factor" description={<TextSkeleton line="" className="w-8" />}>
+            <Skeleton className="h-8 w-16" />
           </SettingRow>
+          {factor && (
+            <SettingRow label="Recovery codes" description={<TextSkeleton line="" className="w-20" />}>
+              <Skeleton className="h-8 w-20" />
+            </SettingRow>
+          )}
+          {Array.from({ length: others }, (_, index) => (
+            <SettingRow
+              key={index}
+              label={<TextSkeleton className="w-24" />}
+              description={<TextSkeleton line="" className="w-32" />}
+            >
+              <Skeleton className="h-8 w-20" />
+            </SettingRow>
+          ))}
         </>
       ) : (
         <>
@@ -93,13 +121,17 @@ export function SignInMethodsSection() {
             <SettingRow
               key={id}
               label={
-                <span className="flex items-center gap-2">
+                <WithDot
+                  capitals
+                  dot={
+                    <HoverTip
+                      label={connected.has(id) ? "Connected" : "Not connected"}
+                      content={<StatusDot online={connected.has(id)} />}
+                    />
+                  }
+                >
                   {name}
-                  <HoverTip
-                    label={connected.has(id) ? "Connected" : "Not connected"}
-                    content={<StatusDot online={connected.has(id)} />}
-                  />
-                </span>
+                </WithDot>
               }
               description={
                 connected.get(id)?.email && (
@@ -114,30 +146,27 @@ export function SignInMethodsSection() {
                   Disconnect
                 </Button>
               ) : (
-                <Button variant="outline" disabled={connect.isPending} onClick={() => connect.mutate(id)}>
+                <Button variant="outline" onClick={() => setOpen({ connect: { id, name } })}>
                   Connect
                 </Button>
               )}
             </SettingRow>
           ))}
-          <Failed error={connect.error} />
         </>
       )}
       {open === "password" && data && (
         <PasswordDialog has={data.password} factor={data.second_factor.on} close={close} />
       )}
       {(open === "off" || open === "codes") && <CodeDialog what={open} close={close} />}
-      {open === "setup" && (
-        <Dialog open onOpenChange={(next) => !next && close()}>
-          <DialogContent className="max-h-[90svh] gap-4 overflow-y-auto sm:max-w-sm">
-            <DialogHeader>
-              <DialogTitle>Set up a second factor</DialogTitle>
-            </DialogHeader>
-            <SecondFactorSetup onDone={close} />
-          </DialogContent>
-        </Dialog>
+      {open === "setup" && data && <SetupDialog password={data.password} close={close} />}
+      {typeof open === "object" && "connect" in open && data && (
+        <ConnectDialog
+          provider={open.connect}
+          proof={{ password: data.password, code: data.second_factor.on }}
+          close={close}
+        />
       )}
-      {typeof open === "object" && (
+      {typeof open === "object" && "disconnect" in open && (
         <ConfirmAction
           open
           onOpenChange={(next) => !next && close()}
@@ -155,56 +184,90 @@ export function SignInMethodsSection() {
   )
 }
 
-function FormDialog({
-  title,
-  action,
-  run,
-  close,
-  valid,
-  destructive,
-  children,
-}: {
-  title: string
-  action: string
-  run: () => Promise<unknown>
-  close: () => void
-  valid: boolean
-  destructive?: boolean
-  /** The fields; a code field needs to know what failed. */
-  children: (error: Error | null) => React.ReactNode
-}) {
-  const submit = useMutation({ mutationFn: run })
+/** The password, where there is one, then the key and its first code. */
+function SetupDialog({ password, close }: { password: boolean; close: () => void }) {
+  const title = "Set up a second factor"
+  const { ready, value, fields } = useProof({ password, code: false })
+  const [made, setMade] = useState<FactorSetup>()
+  if (password && !made)
+    return (
+      <FormDialog
+        title={title}
+        action="Continue"
+        pending="Continuing…"
+        close={close}
+        valid={ready}
+        run={async () => {
+          setMade(await setupFactor(value))
+          return false
+        }}
+      >
+        {fields}
+      </FormDialog>
+    )
   return (
-    <Dialog open onOpenChange={(next) => !next && !submit.isPending && close()}>
-      <DialogContent className="gap-4 sm:max-w-md">
+    <Dialog open onOpenChange={(next) => !next && close()}>
+      <DialogContent className="max-h-[90svh] gap-4 overflow-y-auto sm:max-w-sm">
         <DialogHeader>
           <DialogTitle>{title}</DialogTitle>
         </DialogHeader>
-        <form
-          className="flex flex-col gap-4"
-          onSubmit={(event) => {
-            event.preventDefault()
-            submit.mutate(undefined, { onSuccess: close })
-          }}
-        >
-          {children(submit.error)}
-          <Failed error={submit.error} />
-          <DialogFooter>
-            <Button type="button" size="lg" variant="outline" disabled={submit.isPending} onClick={close}>
-              Cancel
-            </Button>
-            <Button
-              type="submit"
-              size="lg"
-              variant={destructive ? "destructive" : "default"}
-              disabled={!valid || submit.isPending}
-            >
-              {action}
-            </Button>
-          </DialogFooter>
-        </form>
+        <SecondFactorSetup made={made} onDone={close} />
       </DialogContent>
     </Dialog>
+  )
+}
+
+/** The proof, then the provider's own page. */
+function ConnectDialog({ provider, proof, close }: { provider: Provider; proof: SignInProof; close: () => void }) {
+  const { ready, value, fields } = useProof(proof)
+  return (
+    <FormDialog
+      title={`Connect ${provider.name}`}
+      action="Continue"
+      pending="Continuing…"
+      close={close}
+      valid={ready}
+      run={() => startProvider(provider.id, "connect", "/account", value).then(() => false)}
+    >
+      {(error) => (
+        <>
+          {fields(error)}
+          <p className="text-sm text-muted-foreground">You go on at {provider.name}.</p>
+        </>
+      )}
+    </FormDialog>
+  )
+}
+
+/** Passkeys, each in place of the password and the second factor. One that also opens the vault stops doing that with it. */
+export function PasskeysSection() {
+  const list = useApiQuery(signInPasskeysQuery)
+  const methods = useApiQuery(signInMethodsQuery).data
+  const options = useApiQuery(signInOptionsQuery).data
+  const vault = useVaultPasskeys()
+  const opensVault = (id: string) => vault.data?.passkeys.some((passkey) => passkey.id === id)
+  const remove = async (id: string) => {
+    const inVault = opensVault(id)
+    const left = await passkeyServer.remove(id) // first: the server keeps the last way in
+    if (inVault) {
+      await removePasskey(id).catch((error) => errorToast("Couldn’t remove the passkey from your vault", error))
+      void vault.refetch()
+    }
+    return left
+  }
+  return (
+    <SignInPasskeys
+      query={list}
+      queryKey={signInPasskeysQuery.queryKey}
+      server={{ ...passkeyServer, remove }}
+      proof={methods && { password: methods.password, code: methods.second_factor.on }}
+      on={options?.passkeys}
+      removeSays={(id) =>
+        opensVault(id)
+          ? "You can no longer sign in or unlock your vault with it."
+          : "You can no longer sign in with it."
+      }
+    />
   )
 }
 
@@ -219,6 +282,7 @@ function PasswordDialog({ has, factor, close }: { has: boolean; factor: boolean;
     <FormDialog
       title={title}
       action={title}
+      pending={has ? "Changing password…" : "Setting a password…"}
       close={close}
       valid={proven && next !== ""}
       run={() =>
@@ -258,6 +322,7 @@ function CodeDialog({ what, close }: { what: "off" | "codes"; close: () => void 
       <FormDialog
         title="Turn off the second factor"
         action="Turn off"
+        pending="Turning off…"
         destructive
         close={close}
         valid={code !== ""}
@@ -297,7 +362,7 @@ function CodeDialog({ what, close }: { what: "off" | "codes"; close: () => void 
                 Cancel
               </Button>
               <Button type="submit" size="lg" disabled={!code || make.isPending}>
-                New codes
+                {make.isPending ? "Creating…" : "New codes"}
               </Button>
             </DialogFooter>
           </form>
@@ -307,81 +372,30 @@ function CodeDialog({ what, close }: { what: "off" | "codes"; close: () => void 
   )
 }
 
-/** Every sign-in of the account, in the browser, pb and the phone app. */
+/** Every sign-in of the account, in the browser, pb and the phone app, grouped on the server. */
 export function SignInSessionsSection() {
-  const sessions = useApiQuery(signInSessionsQuery)
+  const pages = usePageParam("")
+  const sessions = useApiQuery(signInSessionsQuery(pages.page))
   const queryClient = useQueryClient()
-  const [ending, setEnding] = useState<SignInSession | "others">()
-  const rows = sessions.data
+  const rows = sessions.data?.items.map(signInSessionRow)
+  const total = sessions.data?.total ?? 0
   return (
-    <Section
-      title="Where you’re signed in"
-      action={
-        rows && rows.length > 1 ? (
-          <Button variant="outline" size="lg" onClick={() => setEnding("others")}>
-            Sign out others
-          </Button>
-        ) : undefined
+    <SessionsList
+      rows={rows}
+      error={sessions.error}
+      retry={() => sessions.refetch()}
+      page={sessions.data?.page ?? pages.page}
+      pageSize={signInSessionsPageSize}
+      total={total}
+      go={pages.go}
+      showSignOutOthers={total > 1 || (total === 1 && Boolean(rows?.[0] && !rows[0].current))}
+      signOutOthersDescription="It has to sign in again."
+      signOutOneDescription={(row) => (row.count > 1 ? "They have to sign in again." : "It has to sign in again.")}
+      onSignOut={(row) =>
+        accountCall("DELETE", `sessions/${encodeURIComponent(row.ids[0])}${row.count > 1 ? "?group=1" : ""}`)
       }
-    >
-      {!rows && sessions.isError ? (
-        <LoadError what="your sign-ins" error={sessions.error} retry={() => sessions.refetch()} />
-      ) : !rows ? (
-        <div className="flex min-h-12 items-center border-b border-divider">
-          <Skeleton className="h-4 w-48" />
-        </div>
-      ) : (
-        rows.map((session) => (
-          <div
-            key={session.session_id}
-            className="flex min-h-12 items-center justify-between gap-4 border-b border-divider text-sm"
-          >
-            <div className="flex min-w-0 flex-1 items-baseline gap-3">
-              <span className="truncate font-medium">
-                {session.current ? `${session.client} (this one)` : session.client}
-              </span>
-              {session.address && (
-                <span className="hidden truncate text-muted-foreground sm:inline">{session.address}</span>
-              )}
-              <span className="ml-auto shrink-0 text-muted-foreground">
-                {session.last_seen_at ? "used " : "since "}
-                <Time iso={session.last_seen_at ?? session.created_at} relative />
-              </span>
-            </div>
-            {session.current ? (
-              <form action="/auth/sign-out" method="post">
-                <Button type="submit" variant="outline">
-                  Sign out
-                </Button>
-              </form>
-            ) : (
-              <Button variant="outline" onClick={() => setEnding(session)}>
-                Sign out
-              </Button>
-            )}
-          </div>
-        ))
-      )}
-      {ending && (
-        <ConfirmAction
-          open
-          onOpenChange={(next) => !next && setEnding(undefined)}
-          title={ending === "others" ? "Sign out everywhere else?" : `Sign out ${ending.client}?`}
-          description="It has to sign in again."
-          action="Sign out"
-          pending="Signing out…"
-          mutation={{
-            mutationFn: () =>
-              ending === "others"
-                ? accountCall("POST", "sessions/revoke-others")
-                : accountCall("DELETE", `sessions/${encodeURIComponent(ending.session_id)}`),
-            onSuccess: () => {
-              setEnding(undefined)
-              void queryClient.invalidateQueries({ queryKey: signInSessionsQuery.queryKey })
-            },
-          }}
-        />
-      )}
-    </Section>
+      onSignOutOthers={() => accountCall("POST", "sessions/revoke-others")}
+      onSignedOut={() => queryClient.invalidateQueries({ queryKey: ["sign-in-sessions"] })}
+    />
   )
 }

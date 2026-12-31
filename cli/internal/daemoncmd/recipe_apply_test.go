@@ -9,6 +9,7 @@ import (
 	"net/http"
 	"os"
 	"path/filepath"
+	"slices"
 	"sort"
 	"strings"
 	"testing"
@@ -39,8 +40,9 @@ func TestRecipeApplyEnsuresSectionsWithPBCommands(t *testing.T) {
 		return []byte(`{"ok":true,"data":{}}`), nil
 	}
 	source := filepath.Join(t.TempDir(), "paperboat", "config-sync.jsonc")
-	a := &recipeApplier{statePath: filepath.Join(t.TempDir(), "recipe-apply.json"), machine: func() string { return "runner-7" }, machineSource: source, run: run}
-	r := recipe.Recipe{Tunnel: []recipe.Tunnel{{Port: 8123, Private: true, TTL: "7d", HostHeader: "app.example.test"}},
+	a := &recipeApplier{statePath: filepath.Join(t.TempDir(), "recipe-apply.json"), machine: func() string { return "runner-7" }, machineSource: source, run: run,
+		linkTunnel: func(context.Context, string, string) error { return nil }}
+	r := recipe.Recipe{Tunnels: []recipe.Tunnel{{Target: "8123", Access: "private", TTL: "7d", HostHeader: "app.example.test"}},
 		Config: &recipe.Config{Repository: "dotfiles"}, Env: &recipe.Env{Vaults: []string{"canary-env"}, Shell: true}}
 	sections, err := a.apply(context.Background(), 1, r)
 	if err != nil {
@@ -61,7 +63,7 @@ func TestRecipeApplyEnsuresSectionsWithPBCommands(t *testing.T) {
 	if data, err := os.ReadFile(source); err != nil || !strings.Contains(string(data), `"mode": "pull_only"`) {
 		t.Fatalf("machine source %q %v", data, err)
 	}
-	if err := os.WriteFile(source, []byte("{\"mode\": \"push_only\"}\n"), 0o600); err != nil || ensurePullOnlySource(source) != nil {
+	if err := os.WriteFile(source, []byte("{\"mode\": \"push_only\"}\n"), 0o600); err != nil || ensureRecipeSource(source, recipe.Config{OnConflict: "repository_wins"}) != nil {
 		t.Fatal(err)
 	}
 	if data, _ := os.ReadFile(source); string(data) != "{\"mode\": \"push_only\"}\n" {
@@ -75,9 +77,114 @@ func TestRecipeApplyEnsuresSectionsWithPBCommands(t *testing.T) {
 	}
 
 	ran = nil
-	r.Tunnel = nil
+	r.Tunnels = nil
 	if _, err := a.apply(context.Background(), 2, r); err != nil || strings.Join(ran, "\n") != "tunnel delete runner-7 --json\nenv hook --install --system" {
 		t.Fatalf("removed tunnel: ran %v (%v)", ran, err)
+	}
+}
+
+// A changed list of people is the same tunnel, which the server is told about until it answers; a changed address name is
+// another one, made when the old one is gone.
+func TestRecipeApplyKeepsATunnelWhosePeopleChange(t *testing.T) {
+	var ran, linked []string
+	refuse := errors.New("not now")
+	a := &recipeApplier{statePath: filepath.Join(t.TempDir(), "s.json"), machine: func() string { return "runner-7" },
+		run: func(_ context.Context, args ...string) ([]byte, error) {
+			if args[0] == "tunnel" {
+				ran = append(ran, strings.Join(args, " "))
+			}
+			return []byte(`{"tunnel":{"id":"tunnel_1","name":"runner-7"}}`), nil
+		},
+		linkTunnel: func(_ context.Context, id, entry string) error {
+			linked = append(linked, id+" "+entry)
+			return refuse
+		}}
+	tunnel := recipe.Tunnel{Target: "3000", Access: "private", Allow: []string{"ana@example.test"}, Subdomain: "my-shop"}
+	apply := func() error {
+		_, err := a.apply(context.Background(), 1, recipe.Recipe{Tunnels: []recipe.Tunnel{tunnel}})
+		return err
+	}
+	if err := apply(); !errors.Is(err, refuse) {
+		t.Fatalf("an unanswered server is no success: %v", err)
+	}
+	refuse = nil
+	tunnel.Allow = []string{"ben@example.test"}
+	if err := errors.Join(apply(), apply()); err != nil {
+		t.Fatal(err)
+	}
+	if want := "tunnel create runner-7 --json --port 3000 --private --subdomain my-shop"; strings.Join(ran, "\n") != want {
+		t.Fatalf("ran:\n%s", strings.Join(ran, "\n"))
+	}
+	if want := "tunnel_1 " + tunnel.Key(); len(linked) != 2 || linked[0] != want || linked[1] != want {
+		t.Fatalf("told the server %v", linked)
+	}
+	ran, tunnel.Subdomain = nil, "shop-2"
+	if err := apply(); err != nil {
+		t.Fatal(err)
+	}
+	if want := "tunnel delete runner-7 --json\ntunnel create runner-7 --json --port 3000 --private --subdomain shop-2"; strings.Join(ran, "\n") != want {
+		t.Fatalf("ran:\n%s", strings.Join(ran, "\n"))
+	}
+}
+
+// Without "config" the machine stops syncing what the recipe started, and only that; a new conflict rule is applied again.
+func TestRecipeApplyFollowsItsConfig(t *testing.T) {
+	for name, tc := range map[string]struct{ now, own, want string }{
+		"still the recipe's":          {"cfgrepo_1", "", "config unassign m_1 --json"},
+		"another one chosen since":    {"cfgrepo_2", "", ""},
+		"already stopped by somebody": {"", "", ""},
+		"somebody's own settings now": {"cfgrepo_1", `{"mode": "bidirectional"}`, ""},
+	} {
+		t.Run(name, func(t *testing.T) {
+			var ran []string
+			source, broken := filepath.Join(t.TempDir(), "config-sync.jsonc"), false
+			a := &recipeApplier{statePath: filepath.Join(t.TempDir(), "s.json"), machineID: "m_1", machine: func() string { return "runner-7" }, machineSource: source,
+				run: func(_ context.Context, args ...string) ([]byte, error) {
+					if args[0] == "config" {
+						ran = append(ran, strings.Join(args, " "))
+						if broken {
+							return nil, errors.New("offline")
+						}
+					}
+					return []byte(`{"ok":true,"data":{"pull_repository_id":"cfgrepo_1"}}`), nil
+				},
+				configRepository: func(context.Context) (string, error) { return tc.now, nil }}
+			apply := func(config *recipe.Config) {
+				t.Helper()
+				if _, err := a.apply(context.Background(), 1, recipe.Recipe{Config: config}); err != nil {
+					t.Fatal(err)
+				}
+			}
+			apply(&recipe.Config{Repository: "dotfiles"})
+			broken = true // the rule is written, its apply fails, and the recipe takes it back
+			if _, err := a.apply(context.Background(), 1, recipe.Recipe{Config: &recipe.Config{Repository: "dotfiles", OnConflict: "repository_wins"}}); err == nil {
+				t.Fatal("a failed apply counts as done")
+			}
+			broken = false
+			apply(&recipe.Config{Repository: "dotfiles"})
+			if data, _ := os.ReadFile(source); len(ran) != 3 || strings.Contains(string(data), "repository_wins") {
+				t.Fatalf("ran %v, file %s", ran, data)
+			}
+			apply(&recipe.Config{Repository: "dotfiles", OnConflict: "repository_wins"})
+			if data, _ := os.ReadFile(source); len(ran) != 4 || !strings.Contains(string(data), `"on_conflict": "repository_wins"`) {
+				t.Fatalf("ran %v, file %s", ran, data)
+			}
+			if tc.own != "" {
+				if err := os.WriteFile(source, []byte(tc.own), 0o600); err != nil {
+					t.Fatal(err)
+				}
+			}
+			ran = nil
+			apply(nil)
+			apply(nil)
+			if strings.Join(ran, "\n") != tc.want {
+				t.Fatalf("ran %v, want %q", ran, tc.want)
+			}
+			apply(&recipe.Config{Repository: "dotfiles"}) // back without the rule: the old one does not stay
+			if data, _ := os.ReadFile(source); strings.Contains(string(data), "repository_wins") || tc.own != "" && string(data) != tc.own {
+				t.Fatalf("file %s", data)
+			}
+		})
 	}
 }
 
@@ -94,7 +201,7 @@ func TestRecipeApplyPublishesServicesAndOffersExitNode(t *testing.T) {
 	}
 	a := &recipeApplier{statePath: filepath.Join(t.TempDir(), "recipe-apply.json"), machine: func() string { return "runner-7" }, run: run}
 	var r recipe.Recipe
-	if err := json.Unmarshal([]byte(`{"services":[{"target":"192.168.1.20","name":"nas","ports":"22,80"},{"target":"3000","name":"app"}],"exit_node":true}`), &r); err != nil {
+	if err := json.Unmarshal([]byte(`{"services":[{"target":"192.168.1.20","name":"nas","ports":[22,80]},{"target":"3000","name":"app"}],"exit_node":true}`), &r); err != nil {
 		t.Fatal(err)
 	}
 	sections, err := a.apply(context.Background(), 1, r)
@@ -130,25 +237,60 @@ func TestRecipeApplyReportsAFailedSection(t *testing.T) {
 		return []byte(`{"ok":false,"error":{"message":"tunnel limit reached"}}`), recipeCommandError(args, []byte(`{"ok":false,"error":{"message":"tunnel limit reached"}}`), nil, errors.New("exit status 3"))
 	}
 	a := &recipeApplier{statePath: filepath.Join(t.TempDir(), "s.json"), run: run}
-	sections, err := a.apply(context.Background(), 1, recipe.Recipe{Tunnel: []recipe.Tunnel{{Name: "web", Port: 3000, TTL: "1h"}}})
+	sections, err := a.apply(context.Background(), 1, recipe.Recipe{Tunnels: []recipe.Tunnel{{Name: "web", Target: "3000", TTL: "1h"}}})
 	v, _ := sections["tunnel"].(map[string]any)
 	if err == nil || v["error"] != "pb tunnel create web: tunnel limit reached" {
 		t.Fatalf("err=%v sections=%v", err, sections)
 	}
-	if again, _ := a.apply(context.Background(), 1, recipe.Recipe{Tunnel: []recipe.Tunnel{{Name: "web", Port: 3000, TTL: "1h"}}}); again["tunnel"] == nil {
+	if again, _ := a.apply(context.Background(), 1, recipe.Recipe{Tunnels: []recipe.Tunnel{{Name: "web", Target: "3000", TTL: "1h"}}}); again["tunnel"] == nil {
 		t.Fatal("a failed tunnel is tried again")
 	}
 }
 
 // Tunnels the recipe gives no name are named after the machine, so several also need their port.
 func TestRecipeTunnelNamesDoNotCollide(t *testing.T) {
-	specs := tunnelSpecs([]recipe.Tunnel{{Port: 3000}, {Port: 8080}, {Port: 9000, Name: "dash"}}, "runner-7")
+	specs := tunnelSpecs([]recipe.Tunnel{{Target: "3000"}, {Target: "8080"}, {Target: "9000", Name: "dash"}}, "runner-7")
 	names := map[string]bool{}
 	for _, args := range specs {
 		names[args[2]] = true
 	}
 	if len(names) != 3 || !names["runner-7-3000"] || !names["runner-7-8080"] || !names["dash"] {
 		t.Fatalf("names %v", names)
+	}
+}
+
+// Addresses count like ports: two devices with the same port, a port and a socket all get a name of their own, the same
+// in any order.
+func TestRecipeTunnelNamesOfAddresses(t *testing.T) {
+	tunnels := []recipe.Tunnel{{Target: "192.168.1.10:8080"}, {Target: "https://192.168.1.11:8080"}, {Target: "http://nas.example.test:80"}, {Target: "unix:///run/a.sock"}, {Target: "unix:///run/b.sock"}, {Target: "3000", Name: "runner-7-80"}}
+	machine := "runner-7"
+	names := recipeTunnelNames(tunnels, machine)
+	seen := map[string]bool{}
+	for _, name := range names {
+		if seen[name] || !strings.HasPrefix(name, machine) {
+			t.Fatalf("names %v", names)
+		}
+		seen[name] = true
+	}
+	slices.Reverse(tunnels)
+	again := recipeTunnelNames(tunnels, machine)
+	slices.Reverse(again)
+	if !slices.Equal(names, again) {
+		t.Fatalf("the order changes the names: %v, %v", names, again)
+	}
+	if long := recipeTunnelNames(tunnels, strings.Repeat("m", 63)); len(long[1]) != 63 {
+		t.Fatalf("name %q", long[1])
+	}
+}
+
+// Who can open a recipe's tunnel is one flag of pb tunnel create; left out, no flag, so the policy's default_access decides.
+func TestRecipeTunnelAccess(t *testing.T) {
+	for access, want := range map[string]string{"": "", "public": " --public", "team": " --team", "private": " --private"} {
+		for _, args := range tunnelSpecs([]recipe.Tunnel{{Target: "192.168.1.10:8080", Access: access}}, "runner-7") {
+			if got := strings.Join(args, " "); got != "tunnel create runner-7 --json --from http://192.168.1.10:8080"+want {
+				t.Errorf("access %q runs %q", access, got)
+			}
+		}
 	}
 }
 

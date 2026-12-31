@@ -1,14 +1,16 @@
 package httpapi
 
 import (
-	"context"
 	"errors"
+	"github.com/pinksaucepasta/paperboat/shared/paging"
 	"net/http"
 	"slices"
+	"time"
 
 	"github.com/pinksaucepasta/paperboat/server/internal/auth"
 	"github.com/pinksaucepasta/paperboat/server/internal/credentials"
 	"github.com/pinksaucepasta/paperboat/server/internal/emailpolicy"
+	"github.com/pinksaucepasta/paperboat/server/internal/oidclogin"
 	"github.com/pinksaucepasta/paperboat/server/internal/signin"
 	"github.com/pinksaucepasta/paperboat/server/internal/signinlinks"
 	"github.com/pinksaucepasta/paperboat/server/internal/signinrules"
@@ -48,12 +50,19 @@ var signInRefusals = map[signin.Error]signInRefusal{
 	signin.ErrName:                {400, "Enter a name of 1 to 80 characters."},
 	signin.ErrInvalid:             {400, "Check what you entered."},
 	signin.ErrForbidden:           {403, "This account may not do that."},
+	signin.ErrPasskeyRefused:      {401, passkeyRefusedMessage},
+	signin.ErrSignInAgain:         {401, "Sign in again first. That sign-in is good for 15 minutes."},
+	signin.ErrPasskeyUnknown:      {401, passkeyRefusedMessage},
+	signin.ErrPasskeyLimit:        {409, passkeyLimitMessage},
+	signin.ErrPasskeyKnown:        {409, passkeyKnownMessage},
+	signin.ErrNotWaiting:          {409, "This person does not wait for approval any more."},
 	signin.ErrLocksYouOut:         {409, "This rule would lock you out. Add the address you are on first."},
 	signin.ErrLastAdminSignIn:     {409, "No admin could sign in any more. Sign in as an admin through another provider first, or keep passwords on."},
 	signin.ErrConnectFirst:        {403, "You could not sign in any more. Connect a sign-in provider to your own account first, under Account in the console."},
 	signin.ErrEveryoneJoins:       {409, "Anyone on the internet could then become a member of this team. Set a list of addresses instead, or confirm."},
 	signin.ErrTeamNotFound:        {404, "This team does not exist."},
 	signin.ErrProviderUnreachable: {409, "The provider did not answer at this issuer address. Check the address and that this server can reach it."},
+	signin.ErrProviderIDTaken:     {409, "This provider ID is already in use. Close and reopen the dialog to get a new one."},
 }
 
 // writeSignInError answers every refusal of package signin and what it calls.
@@ -87,12 +96,16 @@ func writeSignInError(w http.ResponseWriter, r *http.Request, err error) {
 		write(403, "registrations_off", "Only invited people can make an account on this server.")
 	case errors.Is(err, auth.ErrNotOnList):
 		write(403, "not_on_registration_list", "This address may not make an account on this server. Ask its admin for an invitation.")
+	case errors.Is(err, auth.ErrRegistrationsFull):
+		write(403, "registrations_full", "This server takes no new accounts for now. Try again later, or ask its admin for an invitation.")
+	case errors.Is(err, auth.ErrWaiting):
+		write(403, "approval_pending", "An admin of this server has to let you in.")
 	case errors.Is(err, auth.ErrAccountExists):
 		write(409, "account_exists", "This address has an account already. Sign in, or ask your admin for a reset link.")
 	case errors.Is(err, auth.ErrUnauthenticated):
 		write(401, "unauthenticated", "Authentication is required.")
 	case errors.Is(err, auth.ErrCSRF):
-		write(403, "csrf_failed", "CSRF validation failed.")
+		write(403, "csrf_failed", "This page is out of date. Reload it and try again.")
 	case errors.Is(err, auth.ErrAccountBanned), errors.Is(err, auth.ErrIPBlocked), errors.Is(err, emailpolicy.ErrInvalid):
 		writeSignInFailure(w, r, err)
 	case errors.As(err, &known):
@@ -115,7 +128,7 @@ func teamInvitationRefused(w http.ResponseWriter, r *http.Request, err error) bo
 	case errors.Is(err, teams.ErrConflict):
 		writeError(w, r, 409, "conflict", "This person is in the team already, or the name is taken.")
 	case errors.Is(err, teams.ErrSuspended):
-		writeError(w, r, 409, "team_suspended", "This team is suspended.")
+		writeError(w, r, 409, "team_suspended", teamSuspendedMessage)
 	case errors.Is(err, teams.ErrExpired), errors.Is(err, teams.ErrNotFound), errors.Is(err, teams.ErrForbidden):
 		writeError(w, r, 404, "link_invalid", "This invitation is not valid any more. Ask for a new one.")
 	case errors.Is(err, teams.ErrInvalid), errors.Is(err, teams.ErrReservedSlug):
@@ -132,6 +145,9 @@ func signInStep(w http.ResponseWriter, opts Options, out signin.Outcome) {
 	data := map[string]any{"state": out.State}
 	if out.JoinedTeam != nil {
 		data["joined_team"] = out.JoinedTeam
+	}
+	if out.Passkeys != nil {
+		data["passkeys"] = out.Passkeys
 	}
 	if out.Session != nil {
 		opts.Auth.SetSessionCookies(w, *out.Session)
@@ -153,7 +169,7 @@ func registerOwnAccounts(mux *http.ServeMux, opts Options) {
 	open := func(pattern string, run func(w http.ResponseWriter, r *http.Request) error) {
 		mux.HandleFunc(pattern, func(w http.ResponseWriter, r *http.Request) {
 			if from := r.Header.Values("Origin"); unsafeMethod(r.Method) && (len(from) != 1 || !slices.Contains(origins, from[0])) {
-				writeError(w, r, http.StatusForbidden, "origin_failed", "Browser origin validation failed.")
+				writeError(w, r, http.StatusForbidden, "origin_failed", "This request didn’t come from Paperboat. Open the console and try again.")
 				return
 			}
 			if err := run(w, r); err != nil {
@@ -172,10 +188,37 @@ func registerOwnAccounts(mux *http.ServeMux, opts Options) {
 	}
 	registerOwnAccountSignIn(open, opts)
 	registerOwnAccountFactor(open, mine, opts)
+	registerOwnAccountPasskeys(open, mine, opts)
 	registerOwnAccountProviders(open, opts)
+	mux.HandleFunc("POST /v1/auth/providers/{provider_id}/sign-out", ProviderSignOut(func(r *http.Request, token string) error {
+		return s.ProviderSignOut(r.Context(), r.PathValue("provider_id"), token)
+	}))
 	registerOwnAccountSettings(mine, opts)
 	registerOwnAccountAdmin(mux, opts)
+	if opts.GitHub != nil {
+		registerPanelGitHub(mux, opts)
+	}
 	mux.Handle("POST /v1/teams", requireAnyAuth(opts.Auth, opts.DeviceAuth, requireScope("machines:connect", requireCSRF(opts.Auth, createOwnTeam(opts)))))
+}
+
+// ProviderSignOut is the address where a sign-in provider says that somebody's session there ended (OpenID Connect Back-Channel
+// Logout 1.0). The token is the only proof, and every bad one gets the same answer.
+func ProviderSignOut(end func(r *http.Request, token string) error) http.HandlerFunc {
+	return func(w http.ResponseWriter, r *http.Request) {
+		noStore(w)
+		r.Body = http.MaxBytesReader(w, r.Body, 16<<10)
+		switch err := end(r, r.PostFormValue("logout_token")); {
+		case errors.Is(err, oidclogin.ErrLogoutToken):
+			logHTTPRejection(r, 400, "logout_token_invalid", err)
+			writeError(w, r, 400, "logout_token_invalid", "The logout token is not valid.")
+		case errors.Is(err, oidclogin.ErrUnreachable):
+			writeError(w, r, 503, "provider_unreachable", "The provider did not answer when its keys were asked for. Send it again.", err)
+		case err != nil:
+			writeError(w, r, 503, "sign_in_unavailable", "Signing out is not available right now. Try again.", err)
+		default:
+			w.WriteHeader(http.StatusOK)
+		}
+	}
 }
 
 type (
@@ -308,22 +351,26 @@ func registerOwnAccountFactor(open openRoute, mine mineRoute, opts Options) {
 		return nil
 	})
 	// person is who sets the factor up: signed in, or on the way and required to. Either way with the CSRF token.
-	person := func(r *http.Request) (signin.Person, error) {
+	person := func(r *http.Request) (signin.Person, time.Time, error) {
 		user, session, err := opts.Auth.AuthenticateRequest(r.Context(), r)
 		if errors.Is(err, auth.ErrUnauthenticated) {
-			return signin.Person{Cookie: opts.Auth.SessionCookie(r), CSRF: r.Header.Get(auth.CSRFHeaderName)}, nil
+			return signin.Person{Cookie: opts.Auth.SessionCookie(r), CSRF: r.Header.Get(auth.CSRFHeaderName)}, time.Time{}, nil
 		}
 		if err == nil {
 			err = opts.Auth.ValidateCSRF(r.Context(), r)
 		}
-		return signin.Person{UserID: user.ID, SessionID: session.ID}, err
+		return signin.Person{UserID: user.ID, SessionID: session.ID}, session.SignedInAt, err
 	}
 	open("POST /v1/auth/second-factor/setup", func(w http.ResponseWriter, r *http.Request) error {
-		who, err := person(r)
+		password, _, ok := passkeyProofBody(w, r)
+		if !ok {
+			return signin.ErrInvalid
+		}
+		who, at, err := person(r)
 		if err != nil {
 			return err
 		}
-		out, err := s.SetupFactor(r.Context(), who)
+		out, err := s.SetupFactor(r.Context(), who, signin.Proof{Password: password, SignedInAt: at})
 		if err != nil {
 			return err
 		}
@@ -334,7 +381,7 @@ func registerOwnAccountFactor(open openRoute, mine mineRoute, opts Options) {
 		if err != nil {
 			return err
 		}
-		who, err := person(r)
+		who, _, err := person(r)
 		if err != nil {
 			return err
 		}
@@ -345,7 +392,11 @@ func registerOwnAccountFactor(open openRoute, mine mineRoute, opts Options) {
 		if out.Session != nil {
 			opts.Auth.SetSessionCookies(w, *out.Session)
 		}
-		return data(w, map[string]any{"recovery_codes": codes})
+		answer := map[string]any{"recovery_codes": codes}
+		if out.Passkeys != nil {
+			answer["passkeys"] = out.Passkeys
+		}
+		return data(w, answer)
 	})
 	mine("POST /v1/auth/second-factor/recovery-codes", func(w http.ResponseWriter, r *http.Request, p principal) error {
 		code, err := codeBody(w, r)
@@ -373,27 +424,30 @@ func registerOwnAccountFactor(open openRoute, mine mineRoute, opts Options) {
 func registerOwnAccountProviders(open openRoute, opts Options) {
 	s := opts.SignIn
 	// signedIn is who connects a provider; "" when nobody is signed in on this browser.
-	signedIn := func(ctx context.Context, r *http.Request) (string, error) {
-		user, _, err := opts.Auth.AuthenticateRequest(ctx, r)
+	signedIn := func(r *http.Request) (string, time.Time, error) {
+		user, session, err := opts.Auth.AuthenticateRequest(r.Context(), r)
 		if errors.Is(err, auth.ErrUnauthenticated) {
-			return "", nil
+			return "", time.Time{}, nil
 		}
-		return user.ID, err
+		return user.ID, session.SignedInAt, err
 	}
 	open("POST /v1/auth/providers/{provider_id}/start", func(w http.ResponseWriter, r *http.Request) error {
 		var in struct {
-			Purpose string `json:"purpose"`
+			Purpose  string `json:"purpose"`
+			Password string `json:"password"`
+			Code     string `json:"code"`
 		}
-		if !operatorSecretBody(w, r, 1024, &in) {
+		if !operatorSecretBody(w, r, 4096, &in) || len(in.Password) > 1024 || len(in.Code) > maxCode {
 			return signin.ErrInvalid
 		}
 		if in.Purpose == signin.PurposeAdminPanel && r.Header.Get("Origin") != s.AdminOrigin {
 			return signin.ErrForbidden
 		}
-		userID := ""
+		var address, browser string
+		var err error
 		if in.Purpose == signin.PurposeConnect {
-			var err error
-			if userID, err = signedIn(r.Context(), r); err != nil {
+			userID, at, err := signedIn(r)
+			if err != nil {
 				return err
 			}
 			if userID == "" {
@@ -402,9 +456,11 @@ func registerOwnAccountProviders(open openRoute, opts Options) {
 			if err = opts.Auth.ValidateCSRF(r.Context(), r); err != nil {
 				return err
 			}
-		}
-		address, browser, err := s.StartProvider(r.Context(), r.PathValue("provider_id"), in.Purpose, userID)
-		if err != nil {
+			address, browser, err = s.ConnectProvider(r.Context(), r.PathValue("provider_id"), userID, signin.Proof{Password: in.Password, Code: in.Code, SignedInAt: at})
+			if err != nil {
+				return err
+			}
+		} else if address, browser, err = s.StartProvider(r.Context(), r.PathValue("provider_id"), in.Purpose); err != nil {
 			return err
 		}
 		opts.Auth.SetOAuthStateCookie(w, browser)
@@ -418,7 +474,7 @@ func registerOwnAccountProviders(open openRoute, opts Options) {
 		if !operatorSecretBody(w, r, 8192, &in) || in.Code == "" || in.State == "" || len(in.State) > 512 {
 			return signin.ErrInvalid
 		}
-		userID, err := signedIn(r.Context(), r)
+		userID, _, err := signedIn(r)
 		if err != nil {
 			return err
 		}
@@ -446,7 +502,7 @@ func registerOwnAccountSettings(mine mineRoute, opts Options) {
 		if !operatorSecretBody(w, r, 4096, &in) || len(in.Code) > maxCode {
 			return signin.ErrInvalid
 		}
-		if err := s.ChangePassword(r.Context(), p.User.ID, p.Session.ID, in.Current, in.Code, in.Password); err != nil {
+		if err := s.ChangePassword(r.Context(), p.User.ID, p.Session.ID, signin.Proof{Password: in.Current, Code: in.Code, SignedInAt: p.Session.SignedInAt}, in.Password); err != nil {
 			return err
 		}
 		return done(w)
@@ -465,13 +521,27 @@ func registerOwnAccountSettings(mine mineRoute, opts Options) {
 		return done(w)
 	})
 	mine("GET /v1/auth/sessions", func(w http.ResponseWriter, r *http.Request, p principal) error {
-		out, err := opts.Auth.SignIns(r.Context(), p.User.ID, p.Session.ID)
+		limit, offset, ok := readOffsetPage(w, r)
+		if !ok {
+			return nil
+		}
+		out, total, err := opts.Auth.SignIns(r.Context(), p.User.ID, p.Session.ID, limit, offset)
 		if err != nil {
 			return err
 		}
-		return data(w, out)
+		return data(w, paging.ByOffset(out, limit, offset, total))
 	})
 	mine("DELETE /v1/auth/sessions/{session_id}", func(w http.ResponseWriter, r *http.Request, p principal) error {
+		group := r.URL.Query().Get("group")
+		if group != "" && group != "1" {
+			return signin.ErrInvalid
+		}
+		if group == "1" {
+			if err := s.EndSignInGroup(r.Context(), p.User.ID, p.Session.ID, r.PathValue("session_id")); err != nil {
+				return err
+			}
+			return done(w)
+		}
 		if err := s.EndSignIn(r.Context(), p.User.ID, r.PathValue("session_id")); err != nil {
 			return err
 		}
@@ -506,6 +576,7 @@ func registerOwnAccountAdmin(mux *http.ServeMux, opts Options) {
 		var in struct {
 			Rules     signinrules.Rules `json:"rules"`
 			Confirmed bool              `json:"everyone_joins_confirmed"`
+			Approve   bool              `json:"approve_waiting"`
 		}
 		if !operatorSecretBody(w, r, 256<<10, &in) {
 			return signin.ErrInvalid
@@ -513,6 +584,12 @@ func registerOwnAccountAdmin(mux *http.ServeMux, opts Options) {
 		out, err := s.SaveRules(r.Context(), p.User.ID, in.Rules, in.Confirmed)
 		if err != nil {
 			return err
+		}
+		if in.Approve && out.Rules.AutomaticApproval {
+			if err = s.ApproveWaiting(r.Context(), p.User.ID); err != nil {
+				return err
+			}
+			out.Waiting = 0
 		}
 		return data(w, out)
 	})
@@ -580,6 +657,25 @@ func registerOwnAccountAdmin(mux *http.ServeMux, opts Options) {
 			return err
 		}
 		return done(w)
+	})
+	admin("POST /v1/admin/users/{user_id}/approve", func(w http.ResponseWriter, r *http.Request, p principal) error {
+		if err := s.Approve(r.Context(), p.User.ID, r.PathValue("user_id")); err != nil {
+			return err
+		}
+		return done(w)
+	})
+	admin("POST /v1/admin/users/{user_id}/decline", func(w http.ResponseWriter, r *http.Request, p principal) error {
+		if err := s.Decline(r.Context(), p.User.ID, r.PathValue("user_id")); err != nil {
+			return err
+		}
+		return done(w)
+	})
+	admin("POST /v1/admin/users/decline-waiting", func(w http.ResponseWriter, r *http.Request, p principal) error {
+		left, err := s.DeclineWaiting(r.Context(), p.User.ID)
+		if err != nil {
+			return err
+		}
+		return data(w, map[string]int{"waiting": left})
 	})
 	admin("POST /v1/admin/teams", func(w http.ResponseWriter, r *http.Request, p principal) error {
 		var in struct {

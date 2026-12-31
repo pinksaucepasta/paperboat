@@ -45,7 +45,11 @@ func loadTeamInbox(ctx context.Context, client *api.Client, account *string) (te
 		}
 		*account = me.ID
 	}
-	requests, err := client.PendingTeamInboxRequests(ctx)
+	unscoped, err := client.ForWorkspace("")
+	if err != nil {
+		return teamInboxView{}, err
+	}
+	requests, err := unscoped.PendingTeamInboxRequests(ctx)
 	if err != nil {
 		return teamInboxView{}, err
 	}

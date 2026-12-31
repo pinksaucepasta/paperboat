@@ -26,12 +26,78 @@ const press = (name) => async (p) => {
   await p.getByRole("button", { name, exact: true }).first().click()
   await p.getByRole("dialog").waitFor()
 }
-const toCode = async (p) => {
+/** The GitHub section once the app is made. */
+const withGitHubApp = async (p) => {
+  const app = {
+    source: "panel",
+    name: "Paperboat Acme",
+    url: "https://github.example.test/apps/paperboat-acme",
+    people: 3,
+    teams: 1,
+  }
+  await p.route("**/v1/admin/settings/github", (route) => route.fulfill({ json: { data: app } }), { times: 1 })
+  await p.reload()
+  await p.getByRole("link", { name: app.name }).waitFor()
+}
+const signIn = async (p, password) => {
   await p.getByLabel("Email").fill("root@example.test")
-  await p.getByRole("button", { name: "Continue", exact: true }).click()
-  await p.getByLabel("Password").fill("correct horse battery")
-  await p.getByRole("button", { name: "Continue", exact: true }).click()
+  await p.getByLabel("Password").fill(password)
+  await p.getByRole("button", { name: "Sign in", exact: true }).click()
+}
+const invited = (token) => async (p) => {
+  await p.getByLabel("Your name").fill("Nadia Brandt")
+  await p.getByLabel("Choose a password").fill("a sufficiently long password")
+  await p.getByRole("button", { name: "Set password and continue" }).click()
+  await (token ? p.getByAltText("Code for your authenticator app") : p.getByText("This link does not work")).waitFor()
+}
+const invitation = (token) => `/login#invite=${token}&email=nadia%40example.test`
+/** The next request to `path` fails. */
+const failOnce = (p, path) =>
+  p.route(
+    `**/api/v1/operator/${path}`,
+    (route) =>
+      route.fulfill({
+        status: 503,
+        json: {
+          error: {
+            code: "operator_unavailable",
+            message: "Operator authentication is unavailable.",
+            support_reference: "support_0b7c3a52-9d1e-4c8a-8f2b-3e5d7a9c1b64",
+          },
+        },
+      }),
+    { times: 1 },
+  )
+const unanswered = async (p) => {
+  await failOnce(p, "me")
+  await p.reload()
+  await p.getByRole("button", { name: "Retry" }).waitFor()
+}
+const noKey = async (p) => {
+  await failOnce(p, "mfa/enroll")
+  await p.getByLabel("Your name").fill("Nadia Brandt")
+  await p.getByLabel("Choose a password").fill("a sufficiently long password")
+  await p.getByRole("button", { name: "Set password and continue" }).click()
+  await p.getByRole("button", { name: "Start again" }).waitFor()
+}
+const stuck = async (p) => {
+  await toCode(p)
+  await failOnce(p, "logout")
+  await p.getByRole("button", { name: "Start again" }).click()
+  await p.getByText("Couldn’t start again").waitFor()
+}
+const toForgot = async (p) => {
+  await p.getByRole("button", { name: "Forgot password?" }).click()
+  await p.getByRole("button", { name: "Send link" }).waitFor()
+}
+const toCode = async (p) => {
+  await signIn(p, "correct horse battery")
   await p.getByLabel("6-digit code").waitFor()
+}
+const addTracker = async (p) => {
+  await press("Add server")(p)
+  await p.getByRole("checkbox", { name: "Error tracker" }).click()
+  await p.getByText("Paperboat is away for a few seconds").waitFor()
 }
 const emergency = (change) => () => Object.assign(fixture.world("admin").emergency, change)
 
@@ -62,7 +128,28 @@ export const pages = [
   ["team-members", "/teams/team_200?tab=members"],
   ["errors", "/errors"],
   ["errors-tracker", "/errors?tab=tracker"],
+  ["errors-slow", "/errors?tab=slow"],
+  ["errors-logs", "/errors?tab=logs"],
   ["error", `/errors/${reference("err")}`],
+  [
+    "error-all-frames",
+    `/errors/${reference("err")}`,
+    async (p) => {
+      await p.getByRole("button", { name: "Show all 9" }).click()
+      await p.getByRole("region", { name: "Stack" }).scrollIntoViewIfNeeded()
+    },
+  ],
+  [
+    "error-details",
+    "/errors/tracker/paperboat-server/9100",
+    async (p) => {
+      await p.getByRole("button", { name: "Technical details" }).click()
+      await p.getByText("Error type").scrollIntoViewIfNeeded()
+    },
+  ],
+  ["error-tracker-down", `/errors/${reference("down")}`],
+  ["error-issue", "/errors/tracker/paperboat-server/9100"],
+  ["error-issue-down", "/errors/tracker/paperboat-server/9199"],
   ["error-bundle", `/errors/${reference("bundle")}`],
   ["machines", "/machines"],
   ["machine", "/machines/host_303"],
@@ -85,12 +172,11 @@ export const pages = [
     "/regions/eu",
     async (p) => {
       await press("Add node")(p)
-      await p.getByRole("dialog").locator("[data-port]").first().waitFor()
+      await p.getByRole("dialog").locator("[data-protocol]").first().waitFor()
     },
   ],
   ["region-remove-server", "/regions/eu", choose(1, "Remove node")],
   ["releases", "/releases"],
-  ["releases-signed", "/releases", press("Add signed file")],
   ["announcements", "/announcements"],
   ["announcements-new", "/announcements", press("New announcement")],
   ["analytics", "/analytics"],
@@ -144,7 +230,30 @@ export const pages = [
   // A server with its own accounts (scripts/selfhost-fixture.mts).
   ...[
     ["selfhost-overview", "/overview"],
+    [
+      "selfhost-bell",
+      "/overview",
+      async (p) => {
+        await p.getByRole("button", { name: /^Problems/ }).click()
+        await p.getByText("Version 2027.01.06 is available").waitFor()
+      },
+    ],
+    ["selfhost-add-tracker", "/servers", addTracker],
+    [
+      "selfhost-add-tracker-command",
+      "/servers",
+      async (p) => {
+        await addTracker(p)
+        await p.getByRole("button", { name: "Get install command" }).click()
+        await p.getByText("Run this command on the new server").waitFor()
+      },
+    ],
     ["selfhost-users", "/users"],
+    ["selfhost-users-waiting", "/users?state=waiting"],
+    ["selfhost-users-waiting-menu", "/users?state=waiting", menu(0)],
+    ["selfhost-users-approve", "/users?state=waiting", choose(0, "Approve")],
+    ["selfhost-users-decline", "/users?state=waiting", choose(0, "Decline")],
+    ["selfhost-users-decline-waiting", "/users?state=waiting", press("Decline all")],
     ["selfhost-invite", "/users", press("Invite person")],
     [
       "selfhost-invite-link",
@@ -157,8 +266,8 @@ export const pages = [
       },
     ],
     ["selfhost-teams-new", "/teams", press("Create team")],
-    ["selfhost-updates", "/releases"],
-    ["selfhost-update-dialog", "/releases", press("Update to 2027.01.06")],
+    ["selfhost-updates", "/settings?tab=updates"],
+    ["selfhost-update-dialog", "/settings?tab=updates", press("Update to 2027.01.06")],
     ["selfhost-servers", "/servers"],
     [
       "selfhost-server",
@@ -168,7 +277,7 @@ export const pages = [
         await p.getByRole("dialog").waitFor()
       },
     ],
-    ["selfhost-server-add", "/servers", press("Add machine")],
+    ["selfhost-server-add", "/servers", press("Add server")],
     ["selfhost-sign-in", "/settings?tab=sign-in"],
     [
       "selfhost-join-rules",
@@ -178,23 +287,97 @@ export const pages = [
         await p.getByRole("dialog").waitFor()
       },
     ],
+    [
+      "selfhost-join-automatic",
+      "/settings?tab=sign-in",
+      async (p) => {
+        await p.getByRole("button", { name: "Change", exact: true }).first().click()
+        await p.getByRole("dialog").getByLabel("Approval").click()
+        await p.getByRole("menuitemradio", { name: "Automatic" }).click()
+        await p.getByText("Also approve the 2 people").waitFor()
+      },
+    ],
     ["selfhost-provider", "/settings?tab=sign-in", press("Add provider")],
     [
       "selfhost-passwords-off",
       "/settings?tab=sign-in",
       async (p) => {
-        await p.getByRole("button", { name: "Change", exact: true }).nth(1).click()
-        await p
-          .getByRole("dialog")
-          .getByRole("button", { name: /^Password: / })
-          .click()
-        await p.getByRole("menuitemradio", { name: "Off", exact: true }).click()
+        await p.getByRole("switch", { name: "Sign in with a password" }).click()
         await p.getByRole("link", { name: "Show them" }).waitFor()
       },
     ],
-    ["selfhost-file", "/settings?tab=file"],
+    ["selfhost-github", "/settings?tab=github"],
+    ["selfhost-github-app", "/settings?tab=github", withGitHubApp],
+    [
+      "selfhost-github-remove",
+      "/settings?tab=github",
+      async (p) => {
+        await withGitHubApp(p)
+        await press("Remove")(p)
+      },
+    ],
+    ["selfhost-server", "/settings?tab=server"],
+    [
+      "selfhost-mail",
+      "/settings?tab=server",
+      async (p) => {
+        await p.getByRole("button", { name: "Mail server actions" }).click()
+        await p.getByRole("menuitem", { name: "Change" }).click()
+        await p.getByRole("dialog").waitFor()
+      },
+    ],
   ].map(([name, path, act]) => [name, path, act, undefined, "admin-selfhost"]),
+  ["admin-login", "/login", undefined, undefined, "nobody"],
+  [
+    "admin-login-password-wrong",
+    "/login",
+    async (p) => {
+      await signIn(p, "wrong")
+      await p.getByRole("alert").waitFor()
+    },
+    undefined,
+    "nobody",
+  ],
+  ["admin-login-invited", invitation("invite-FIXTURE-token"), undefined, undefined, "nobody"],
+  ["admin-login-invited-used", invitation("used"), invited(false), undefined, "nobody"],
+  ["admin-login-enroll", invitation("invite-FIXTURE-token"), invited(true), undefined, "nobody"],
+  [
+    "admin-login-recovery-codes",
+    invitation("invite-FIXTURE-token"),
+    async (p) => {
+      await invited(true)(p)
+      await p.getByLabel("6-digit code").fill("123456")
+      await p.getByRole("button", { name: "I saved them" }).waitFor()
+    },
+    undefined,
+    "nobody",
+  ],
+  ["admin-login-unanswered", "/login", unanswered, undefined, "nobody"],
+  ["admin-login-no-key", invitation("invite-FIXTURE-token"), noKey, undefined, "nobody"],
+  ["admin-login-stuck", "/login", stuck, undefined, "nobody"],
   ["selfhost-login", "/login", undefined, undefined, "nobody-selfhost"],
+  ["selfhost-login-unanswered", "/login", unanswered, undefined, "nobody-selfhost"],
+  ["selfhost-login-invited", invitation("invite-FIXTURE-token"), undefined, undefined, "nobody-selfhost"],
+  ["selfhost-login-invited-used", invitation("used"), invited(false), undefined, "nobody-selfhost"],
+  ["selfhost-login-enroll", invitation("invite-FIXTURE-token"), invited(true), undefined, "nobody-selfhost"],
+  ["selfhost-login-no-key", invitation("invite-FIXTURE-token"), noKey, undefined, "nobody-selfhost"],
+  ["selfhost-login-stuck", "/login", stuck, undefined, "nobody-selfhost"],
+  ["selfhost-login-code", "/login", toCode, undefined, "nobody-selfhost"],
+  ["selfhost-login-forgot", "/login", toForgot, undefined, "nobody-selfhost"],
+  [
+    "selfhost-login-forgot-sent",
+    "/login",
+    async (p) => {
+      await toForgot(p)
+      await p.getByLabel("Email").fill("root@example.test")
+      await p.getByRole("button", { name: "Send link" }).click()
+      await p.getByText("a link is on its way").waitFor()
+    },
+    undefined,
+    "nobody-selfhost",
+  ],
+  ["selfhost-provider-refused", "/login/provider/company?error=access_denied", undefined, undefined, "nobody-selfhost"],
+  ["selfhost-link-missing", "/link", undefined, undefined, "nobody-selfhost"],
   ["admin-login-code", "/login", toCode, undefined, "nobody"],
   [
     "admin-login-half",
@@ -225,7 +408,7 @@ export const pages = [
       await p.unroute("**/mfa/verify")
       await toCode(p)
       await p.getByLabel("6-digit code").fill("000000")
-      await p.locator("[data-login-error]").waitFor()
+      await p.getByRole("alert").waitFor()
     },
     undefined,
     "nobody",

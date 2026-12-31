@@ -70,7 +70,9 @@ func (c *Core) exitPath() string { return exitnode.Path(slotDir(c.dataDir, c.slo
 func (c *Core) exitStatus() exitnode.Status {
 	selection, selected, err := exitnode.Load(c.exitPath())
 	machines := c.inventory.exitMachines()
-	index := slices.IndexFunc(machines, func(m exitMachine) bool { return m.ID == selection.MachineID })
+	index := slices.IndexFunc(machines, func(m exitMachine) bool {
+		return m.ID == selection.MachineID && slices.Contains(m.workspaces, selection.Workspace)
+	})
 	return exitnode.Evaluate(selection, selected || err != nil, index >= 0, index >= 0 && machines[index].Online)
 }
 
@@ -87,9 +89,16 @@ type exitMachine struct {
 	ID     string `json:"id"`
 	Alias  string `json:"alias"`
 	Online bool   `json:"online"`
+
+	workspaces []string // that offer it
 }
 
-// exitMachines are the machines the person may use as an exit node.
+// offeredHere are the machines the selected workspace offers as an exit node.
+func (c *Core) offeredHere(here workspace) []exitMachine {
+	return slices.DeleteFunc(c.inventory.exitMachines(), func(m exitMachine) bool { return !slices.Contains(m.workspaces, here.ID) })
+}
+
+// exitMachines are the machines the person may use as an exit node, in any workspace.
 func (i *inventory) exitMachines() []exitMachine {
 	i.mu.RLock()
 	defer i.mu.RUnlock()
@@ -97,7 +106,7 @@ func (i *inventory) exitMachines() []exitMachine {
 	for _, m := range i.machines {
 		for _, service := range i.services {
 			if service.MachineID == m.ID && service.ExitNode {
-				out = append(out, exitMachine{m.ID, m.Alias, m.Online})
+				out = append(out, exitMachine{m.ID, m.Alias, m.Online, service.ExitWorkspaces})
 			}
 		}
 	}
@@ -109,7 +118,12 @@ func (c *Core) exitList(arguments) (any, error) {
 	if _, _, err := c.refreshInventory(c.lifetime); err != nil {
 		return nil, err
 	}
-	out := map[string]any{"machines": c.inventory.exitMachines()}
+	s, err := c.currentSession()
+	if err != nil {
+		return nil, err
+	}
+	here, _ := s.selected()
+	out := map[string]any{"machines": c.offeredHere(here)}
 	if selected := c.exitSelected(); selected != nil {
 		out["selected"] = selected
 	}
@@ -118,7 +132,8 @@ func (c *Core) exitList(arguments) (any, error) {
 
 // exitSet selects an exit node, or none (""). The running VPN takes the new routes (the "exit" event).
 func (c *Core) exitSet(a arguments) (any, error) {
-	if _, err := c.currentSession(); err != nil {
+	s, err := c.currentSession()
+	if err != nil {
 		return nil, err
 	}
 	id := a.str("machineId")
@@ -127,12 +142,13 @@ func (c *Core) exitSet(a arguments) (any, error) {
 			return nil, failure("vpn", "Paperboat could not turn the exit node off. Try again.", err)
 		}
 	} else {
-		machines := c.inventory.exitMachines()
+		here, _ := s.selected()
+		machines := c.offeredHere(here)
 		index := slices.IndexFunc(machines, func(m exitMachine) bool { return m.ID == id })
 		if index < 0 {
 			return nil, failure("not_found", "This machine is not offered to you as an exit node any more.", nil)
 		}
-		if err := exitnode.Save(c.exitPath(), exitnode.Selection{MachineID: id, Alias: machines[index].Alias, SelectedAt: time.Now().UTC()}); err != nil {
+		if err := exitnode.Save(c.exitPath(), exitnode.Selection{MachineID: id, Alias: machines[index].Alias, Workspace: here.ID, SelectedAt: time.Now().UTC()}); err != nil {
 			return nil, failure("vpn", "Paperboat could not save the exit node. Try again.", err)
 		}
 	}

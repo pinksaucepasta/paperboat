@@ -64,6 +64,9 @@ func TestNoTokenBuysOrChangesSignIn(t *testing.T) {
 	}
 	for _, route := range registeredRoutes(routerSource(t)) {
 		method, path, _ := strings.Cut(route, " ")
+		if strings.HasPrefix(path, "/v1/setup-link/") {
+			continue // reads the link's own cookie, never a token
+		}
 		if method == http.MethodGet || route != "POST /v1/teams" && !strings.HasPrefix(path, "/v1/billing/") && !strings.Contains(path, "/identity/") {
 			continue
 		}

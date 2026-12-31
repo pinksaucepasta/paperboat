@@ -15,7 +15,7 @@ import (
 func TestCovR2SshdRecipeOwnerWithoutSSHKeysPlatform(t *testing.T) {
 	d := testPaperboatd(t, &fakePlatform{root: true})
 	for _, id := range []string{"", "bad account", `bad"account`, strings.Repeat("a", 129), "owner"} {
-		if err := d.recipeOwner(t.Context(), id); err != nil {
+		if err := d.recipeOwner(t.Context(), id, "m1", "at"); err != nil {
 			t.Errorf("recipeOwner(%q) = %v; want nil on a platform without SSHKeys", id, err)
 		}
 	}
@@ -29,7 +29,7 @@ func TestCovR2SshdRecipeOwnerWithoutSSHKeysPlatform(t *testing.T) {
 func TestCovR2SshdRecipeOwnerPinsOnlyAValidAccountOnSSHKeysPlatform(t *testing.T) {
 	d, platform := sshKeysTestPaperboatd(t)
 	for _, id := range []string{"", "bad account", `bad"account`, strings.Repeat("a", 129)} {
-		err := d.recipeOwner(t.Context(), id)
+		err := d.recipeOwner(t.Context(), id, "m1", "at")
 		if err == nil || err.Error() != "the recipe session named no valid account" {
 			t.Errorf("recipeOwner(%q) = %v; want refusal naming no valid account", id, err)
 		}
@@ -40,7 +40,7 @@ func TestCovR2SshdRecipeOwnerPinsOnlyAValidAccountOnSSHKeysPlatform(t *testing.T
 	if _, err := statedir.ReadRootFile(caSetAppliedFile(), 4<<10); !errors.Is(err, os.ErrNotExist) {
 		t.Fatalf("pin file err = %v; want it absent after refused account ids", err)
 	}
-	if err := d.recipeOwner(t.Context(), "owner"); err != nil {
+	if err := d.recipeOwner(t.Context(), "owner", "m1", "at"); err != nil {
 		t.Fatal(err)
 	}
 	if platform.writes != 1 || platform.keys != nil {

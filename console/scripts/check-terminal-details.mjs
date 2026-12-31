@@ -26,7 +26,9 @@ const terminals = {
       participants: [person("acc_0", "owner")],
     },
   },
-  m3: { term_2: { title: "", current_directory: "/var/log", foreground_process: "journalctl", participants: [] } },
+  "machine_8fe5aebf-a265-406e-99a5-5d6aed3ef272": {
+    term_2: { title: "", current_directory: "/var/log", foreground_process: "journalctl", participants: [] },
+  },
 }
 const secrets = ["vim main.go", "/home/ana/src/api", "/var/log", "journalctl"]
 let failed = 0
@@ -43,7 +45,7 @@ for (const [name, options] of [
   const context = await browser.newContext(options)
   context.setDefaultTimeout(15_000)
   await context.addCookies(
-    Object.entries({ "pb-dev-session": "rows", "pb-workspace": "personal" }).map(([key, value]) => ({
+    Object.entries({ "pb-dev-session": "rows", "pb-workspace": "acme" }).map(([key, value]) => ({
       name: key,
       value,
       url: origin,
@@ -63,7 +65,7 @@ for (const [name, options] of [
     context.route(path, (route) => route.fulfill({ contentType: "application/json", body: JSON.stringify({ data }) }))
   const sealed = { request_id: "request_1", manifest_digest: "d", sealed_manifest: "c2VhbGVk" }
   await answer("**/api/v1/team-inbox/requests?*", {
-    requests: [
+    items: [
       {
         ...sealed,
         stored: false,
@@ -84,6 +86,7 @@ for (const [name, options] of [
         expires_at: new Date(Date.now() + 600_000).toISOString(),
       },
     ],
+    total: 1,
     pagination: { limit: 50, offset: 0, total: 1, next_offset: null },
   })
   await answer("**/api/v1/team-inbox/files*", {
@@ -125,15 +128,20 @@ for (const [name, options] of [
     `${name}: the rows are there before the machines answer`,
     !(await row("api server").innerText()).match(/in use|vim/i),
   )
+  check(
+    `${name}: the server's in-use dot is there before the machine answers`,
+    (await row("api server").locator('[aria-label="In use"]').count()) > 0,
+  )
   const before = await boxes()
   if (out) await page.screenshot({ path: `${out}/${name}-before.png` })
   await row("api server").locator('[aria-label="In use"]').filter({ visible: true }).first().waitFor()
   await row("deploy logs").locator('[aria-label="Idle"]').filter({ visible: true }).first().waitFor()
   if (name === "desktop") {
     check(
-      "desktop: title and folder come from the machine",
+      "desktop: title and folder come from the machine, under the name a person chose",
       /vim main\.go/.test(await row("api server").innerText()) &&
-        /\/home\/ana\/src\/api/.test(await row("api server").innerText()),
+        /\/home\/ana\/src\/api/.test(await row("api server").innerText()) &&
+        (await row("api server").locator("a").first().innerText()) === "api server",
     )
     await row("pairing with Ben").locator('[aria-label="Running"]').filter({ visible: true }).first().waitFor() // m2 answers nothing about it
   }
@@ -142,6 +150,12 @@ for (const [name, options] of [
   if (out) await page.screenshot({ path: `${out}/${name}-after.png` })
   const heard = secrets.filter((secret) => traffic.some((one) => one.includes(secret)))
   check(`${name}: the server neither got nor sent any of it`, heard.length === 0, heard.join(", "))
+  if (name === "desktop") {
+    await context.addCookies([{ name: "pb-workspace", value: "personal", url: origin }])
+    await page.goto(`${origin}/terminals`)
+    await row("api server").waitFor()
+    check("desktop: another account's terminal is hidden on Personal", (await row("pairing with Ben").count()) === 0)
+  }
 
   // A teammate's send: the server has the number of files and their size, the receiving machine names them.
   traffic.length = 0

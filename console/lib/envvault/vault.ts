@@ -3,6 +3,9 @@
 import { api, ApiError, type Data, type Me, type Schemas } from "@/lib/api"
 import { lockVault, vaultCrypto } from "@/lib/envvault/crypto"
 
+const loadFailed =
+  "Couldn’t load your environment variables safely, so nothing is shown. Reload the page. If it keeps happening, contact support."
+
 /*
  * ENV in the browser, the same calls the CLI makes (`pb env set/list`) with the console's session: the encrypted
  * vault, one scope per place, one record per variable, and a host layer for every machine that has no key for the
@@ -61,11 +64,14 @@ export async function vaultIssuer(): Promise<string> {
 }
 
 /**
- * The password (or the recovery code) never leaves the browser: it opens the vault inside the worker.
+ * The password (or the recovery code, or what a passkey returned) never leaves the browser: it opens the vault inside the worker.
  * A recovery code opens it too, but the vault stays closed to the page until a new password is
  * published (see `recoverVault`).
  */
-export async function unlockVault(secret: string, kind: "password" | "recovery" = "password"): Promise<void> {
+export async function unlockVault(
+  secret: string | { passkey: Schemas["EnvironmentVaultPasskey"]; prf: string },
+  kind: "password" | "recovery" = "password",
+): Promise<void> {
   const [vault, me] = await Promise.all([readVault(), api<Me>("me")])
   if (!vault) throw new ApiError(404, "not_found", "Your variables aren’t set up yet.")
   if (vault.account_id !== me.id) {
@@ -73,9 +79,11 @@ export async function unlockVault(secret: string, kind: "password" | "recovery" 
     throw new Error("These variables belong to another account. Sign in again.")
   }
   await vaultCrypto(
-    kind === "recovery"
-      ? { action: "recover", vault, code: secret.replace(/\s+/g, "") }
-      : { action: "unlock", vault, password: secret },
+    typeof secret !== "string"
+      ? { action: "passkey-unlock", vault, ...secret }
+      : kind === "recovery"
+        ? { action: "recover", vault, code: secret.replace(/\s+/g, "") }
+        : { action: "unlock", vault, password: secret },
   )
 }
 
@@ -100,7 +108,8 @@ function sameScope(
 export async function readScope(scope: EnvScope, signal?: AbortSignal): Promise<Scope | null> {
   try {
     const anchor = await api<Scope>(`${scopePath(scope)}?${query(scope)}`, { signal })
-    if (!sameScope(scope, anchor)) throw new Error("The encrypted scope did not match the one requested.")
+    if (!sameScope(scope, anchor))
+      throw new Error(loadFailed, { cause: "The encrypted scope did not match the one requested." })
     return anchor
   } catch (error) {
     if (notFound(error)) return null
@@ -122,20 +131,20 @@ export async function readRecords(
     if (through !== undefined) params.set("through_sequence", String(through))
     if (cursor) params.set("cursor", cursor)
     const page = await api<RecordsPage>(`${scopePath(scope)}/records?${params}`, { signal })
-    if (page.records.length > 200 || (through !== undefined && page.sequence !== through)) {
-      throw new Error("ENV record paging was invalid. Nothing is shown.")
+    if (page.items.length > 200 || (through !== undefined && page.sequence !== through)) {
+      throw new Error(loadFailed, { cause: "ENV record paging was invalid. Nothing is shown." })
     }
     through ??= page.sequence
-    for (const record of page.records) {
+    for (const record of page.items) {
       if (!sameScope(scope, record) || seen.has(record.record_id) || record.sequence > through) {
-        throw new Error("An encrypted ENV record did not match its scope.")
+        throw new Error(loadFailed, { cause: "An encrypted ENV record did not match its scope." })
       }
       seen.add(record.record_id)
       records.push(record)
     }
     if (page.next_cursor === undefined) return { records, sequence: through }
-    if (!page.next_cursor || page.records.length === 0 || page.next_cursor === cursor) {
-      throw new Error("ENV record paging did not advance.")
+    if (!page.next_cursor || page.items.length === 0 || page.next_cursor === cursor) {
+      throw new Error(loadFailed, { cause: "ENV record paging did not advance." })
     }
     cursor = page.next_cursor
   }
@@ -179,14 +188,15 @@ async function workspaceRecords(workspace: string, signal?: AbortSignal): Promis
   const records: EnvRecord[] = []
   let cursor: string | undefined
   for (;;) {
-    const params = new URLSearchParams({ workspace, ...(cursor && { cursor }) })
+    const params = new URLSearchParams({ workspace, limit: "200", ...(cursor && { cursor }) })
     const page = await api<WorkspaceRecords>(`environment/records?${params}`, { signal })
-    if (page.records.some((record) => record.workspace_id !== workspace)) {
-      throw new Error("An encrypted variable did not match its workspace.")
+    if (page.items.some((record) => record.workspace_id !== workspace)) {
+      throw new Error(loadFailed, { cause: "An encrypted variable did not match its workspace." })
     }
-    records.push(...page.records)
+    records.push(...page.items)
     if (!page.next_cursor) return records
-    if (page.next_cursor === cursor || page.records.length === 0) throw new Error("The variable list did not advance.")
+    if (page.next_cursor === cursor || page.items.length === 0)
+      throw new Error(loadFailed, { cause: "The variable list did not advance." })
     cursor = page.next_cursor
   }
 }
@@ -208,7 +218,8 @@ async function ensureAnchor(scope: EnvScope, vault: Vault): Promise<Scope> {
       headers: json,
       body: JSON.stringify({ operation_id: operationId(), envelope }),
     })
-    if (!sameScope(scope, created)) throw new Error("The encrypted scope did not match the one requested.")
+    if (!sameScope(scope, created))
+      throw new Error(loadFailed, { cause: "The encrypted scope did not match the one requested." })
     return created
   } catch (error) {
     // A lost response may still have committed the anchor.
@@ -233,15 +244,16 @@ async function recipients(scope: EnvScope): Promise<Recipient[]> {
     const page = await api<RecipientsPage>(`environment/layers?${params}`)
     const p = page.pagination
     if (page.items.length > 50 || p.offset !== offset || p.total < offset + page.items.length) {
-      throw new Error("ENV recipient paging was invalid.")
+      throw new Error(loadFailed, { cause: "ENV recipient paging was invalid." })
     }
     items.push(...page.items)
     if (p.next_offset === null) {
-      if (p.total !== offset + page.items.length) throw new Error("The ENV recipient list was incomplete.")
+      if (p.total !== offset + page.items.length)
+        throw new Error(loadFailed, { cause: "The ENV recipient list was incomplete." })
       return items
     }
     if (page.items.length === 0 || p.next_offset !== offset + page.items.length) {
-      throw new Error("ENV recipient paging did not advance.")
+      throw new Error(loadFailed, { cause: "ENV recipient paging did not advance." })
     }
     offset = p.next_offset
   }

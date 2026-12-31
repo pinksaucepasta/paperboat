@@ -83,6 +83,8 @@ type Authorization struct {
 	BrowserRecording   bool // a browser E2E connection replaying one recording (ResourceID)
 	BrowserMachine     bool // the console's machine channel; BrowserInbox: it may manage the Inbox
 	BrowserInbox       bool
+	// ChannelUsed puts the machine channel into the network log; nil where nothing logs it.
+	ChannelUsed func()
 	// ControlPlane is a connection on the plain route the server reaches through an edge: it is told nothing private.
 	ControlPlane        bool
 	BrowserAttachmentID string
@@ -163,6 +165,7 @@ type TerminalDataHandler interface {
 	HandleTerminalACK(context.Context, Authorization, string, string, uint64) error
 	HandleTerminalResize(context.Context, Authorization, string, string, uint16, uint16) error
 	HandleTerminalActivity(context.Context, Authorization, string, string) error
+	HandleTerminalVisible(context.Context, Authorization, string, string, bool) error
 }
 
 // TerminalInputHandler receives one durable, idempotent input operation. The

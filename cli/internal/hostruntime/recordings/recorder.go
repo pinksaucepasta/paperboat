@@ -199,7 +199,7 @@ func (r *recorder) flush(final bool, endReason string) string {
 	}
 	r.mu.Lock()
 	index, id := r.meta.Segments, r.meta.ID
-	generation := r.meta.KeyGeneration
+	generation, teamID := r.meta.KeyGeneration, r.meta.TeamID
 	r.mu.Unlock()
 	header := recording.SegmentHeader{Recording: id, Index: index, KeyGeneration: generation, SealedKey: r.sealed, PreviousSHA256: r.previous, Final: final}
 	if final {
@@ -210,11 +210,11 @@ func (r *recorder) flush(final bool, endReason string) string {
 		return ReasonError
 	}
 	size := int64(len(file))
-	if !r.service.reserve(id, size, r.quota) {
+	if !r.service.reserve(teamID, id, size, r.quota) {
 		return ReasonQuota
 	}
 	if err := atomicfile.Write(filepath.Join(r.service.dir(id), segmentName(index)), file, atomicfile.CurrentOwnerOptions(0o600)); err != nil {
-		r.service.release(size)
+		r.service.release(teamID, size)
 		return ReasonError
 	}
 	digest := sha256.Sum256(file)

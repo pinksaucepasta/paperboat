@@ -16,6 +16,9 @@ const originCABlockStart = "-----BEGIN CERTIFICATE-----"
 // originTLSPinPattern is the form of a pinned route's certificate pin: sha256:<hex>.
 var originTLSPinPattern = lazyre.New(`^sha256:[0-9a-f]{64}$`)
 
+// ValidOriginTLSPin reports whether value is a certificate pin.
+func ValidOriginTLSPin(value string) bool { return originTLSPinPattern.MatchString(value) }
+
 // MaximumOriginCABytes bounds the CA a route trusts for its https origin (a root plus intermediates).
 const MaximumOriginCABytes = 16 << 10
 

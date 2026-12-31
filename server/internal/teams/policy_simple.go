@@ -17,13 +17,13 @@ import (
 
 // setPolicyTx applies edit to the current file (with current names) and saves the result as
 // an explicit user change. Lock must be held; callers check rights.
-// target is the member edit looks up, if any: inv names only the members the file or target does (policyInventoryForTx).
-func setPolicyTx(ctx context.Context, tx *db.Tx, w Workspace, cfg config.WorkspacePolicy, actor, target, message string, edit func([]byte, policy.Inventory) ([]byte, error)) error {
+// accounts are the members edit looks up, if any: inv names only the members the file or accounts do (policyInventoryForTx).
+func setPolicyTx(ctx context.Context, tx *db.Tx, w Workspace, cfg config.WorkspacePolicy, actor string, accounts []string, message string, edit func([]byte, policy.Inventory) ([]byte, error)) error {
 	cur, err := policyTx(ctx, tx, w)
 	if err != nil {
 		return err
 	}
-	inv, others, err := policyInventoryForTx(ctx, tx, w, cur.source, []string{target})
+	inv, others, err := policyInventoryForTx(ctx, tx, w, cur.source, append([]string{}, accounts...))
 	if err != nil {
 		return err
 	}
@@ -39,32 +39,12 @@ func setPolicyTx(ctx context.Context, tx *db.Tx, w Workspace, cfg config.Workspa
 // machine (r.Active false or no capabilities removes it). The caller has checked that actor may
 // manage the machine's access and that the machine is bound to the team.
 func ApplyMachineAccessTx(ctx context.Context, tx *db.Tx, cfg config.WorkspacePolicy, team, actor string, r MachineGrantRequest) error {
-	return setPolicyTx(ctx, tx, Workspace{TeamID: team}, cfg, actor, r.AccountID, "Machine access changed", func(ext []byte, inv policy.Inventory) ([]byte, error) {
-		bound := false
-		for _, m := range inv.Machines {
-			bound = bound || m.ID == r.MachineID
-		}
-		if !bound {
-			return nil, ErrForbidden
-		}
-		subject := "role:member"
-		if r.Audience == "selected_member" {
-			subject = ""
-			for _, m := range inv.Members {
-				if m.AccountID == r.AccountID {
-					subject = "user:" + strings.ToLower(m.Email)
-				}
-			}
-			if subject == "" {
-				return nil, ErrForbidden
-			}
-		}
-		var caps []string
-		if r.Active {
-			caps = r.Capabilities
-		}
-		return policy.SetSimpleRule(ext, subject, "machine:"+inv.MachineName(r.MachineID), caps)
-	})
+	var caps []string
+	if r.Active {
+		caps = r.Capabilities
+	}
+	rest := kept(MachineCapabilities, func(c string) bool { return !slices.Contains(caps, c) })
+	return changeMachineAccessTx(ctx, tx, cfg, team, actor, r.MachineID, []string{r.AccountID}, caps, rest, false)
 }
 
 // envActions is the simple view of a team ENV permission ("" removes the member's rule).
@@ -72,13 +52,13 @@ var envActions = map[string][]string{"read": {policy.ActionENVRead}, "write": {p
 
 // ApplyENVAccessTx sets one member's team ENV permission (read, write, or "" for none) in the
 // team policy. The caller has checked rights and that the team ENV exists; losing read takes
-// the member's key (envAccessChangedTx).
+// the member's key (dropLostKeysTx).
 func ApplyENVAccessTx(ctx context.Context, tx *db.Tx, cfg config.WorkspacePolicy, team, actor, account, permission string) error {
 	actions, ok := envActions[permission]
 	if !ok {
 		return ErrInvalid
 	}
-	return setPolicyTx(ctx, tx, Workspace{TeamID: team}, cfg, actor, account, "Team ENV access changed", func(ext []byte, inv policy.Inventory) ([]byte, error) {
+	return setPolicyTx(ctx, tx, Workspace{TeamID: team}, cfg, actor, []string{account}, "Team ENV access changed", func(ext []byte, inv policy.Inventory) ([]byte, error) {
 		for _, m := range inv.Members {
 			if m.AccountID == account {
 				return policy.SetSimpleRule(ext, "user:"+strings.ToLower(m.Email), "env:team", actions)
@@ -122,7 +102,7 @@ func machineGrants(p teamPolicy) []MachineGrant {
 // SetAllowPrivateAccessTx sets the team's "Allow private access" switch in its policy file.
 func SetAllowPrivateAccessTx(ctx context.Context, tx *db.Tx, cfg config.WorkspacePolicy, team, actor string, on bool) error {
 	message := map[bool]string{true: "Private access turned on", false: "Private access turned off"}[on]
-	return setPolicyTx(ctx, tx, Workspace{TeamID: team}, cfg, actor, "", message, func(ext []byte, _ policy.Inventory) ([]byte, error) {
+	return setPolicyTx(ctx, tx, Workspace{TeamID: team}, cfg, actor, nil, message, func(ext []byte, _ policy.Inventory) ([]byte, error) {
 		return policy.SetAllowPrivateAccess(ext, on)
 	})
 }
@@ -206,7 +186,7 @@ func policyGrants(p teamPolicy, team string) []Grant {
 // on one tunnel bound to the team, in the member's rule for it. The caller has checked
 // rights and the binding.
 func ApplyResourceAccessTx(ctx context.Context, tx *db.Tx, cfg config.WorkspacePolicy, team, actor string, r GrantRequest) error {
-	return setPolicyTx(ctx, tx, Workspace{TeamID: team}, cfg, actor, r.AccountID, "Inspector access changed", func(ext []byte, inv policy.Inventory) ([]byte, error) {
+	return setPolicyTx(ctx, tx, Workspace{TeamID: team}, cfg, actor, []string{r.AccountID}, "Inspector access changed", func(ext []byte, inv policy.Inventory) ([]byte, error) {
 		subject, target := "", ""
 		for _, m := range inv.Members {
 			if m.AccountID == r.AccountID {
