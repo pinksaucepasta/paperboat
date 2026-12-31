@@ -357,6 +357,7 @@ console_browser() { # against stub servers, no real one
   ORIGIN=http://127.0.0.1:3171 in_dir console timeout 300 node scripts/check-ended-tunnels.mjs
   ORIGIN=http://127.0.0.1:3171 in_dir console timeout 600 node scripts/check-folder-drop.mjs
   ORIGIN=http://127.0.0.1:3171 SHOTS=/tmp/ci-output/shots in_dir console timeout 600 node scripts/check-inbox-folders.mjs
+  ORIGIN=http://127.0.0.1:3171 in_dir console timeout 900 node scripts/check-inspector.mjs /tmp/ci-output/shots/inspector
   local terminal
   for terminal in size panes tabs details; do # against the same stub and console
     OUT=/tmp/ci-output/shots/terminal ORIGIN=http://127.0.0.1:3171 in_dir console timeout 600 node "scripts/check-terminal-$terminal.mjs"

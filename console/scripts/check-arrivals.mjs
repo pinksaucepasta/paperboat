@@ -78,7 +78,7 @@ await step("a diff whose file is gone reloads the page, keeps the unsaved policy
   await page.getByLabel("Unsaved changes").waitFor()
   await page.getByRole("tab", { name: "History" }).click()
   let refused = 0
-  await page.route(/policy-diff/, (route) => (refused++ ? route.continue() : route.abort()))
+  await page.route(/code-view/, (route) => (refused++ ? route.continue() : route.abort()))
   const reloaded = page.waitForEvent("load")
   await page.getByRole("button", { name: "Diff" }).first().click()
   await reloaded

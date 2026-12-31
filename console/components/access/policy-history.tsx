@@ -154,8 +154,8 @@ function VersionDiff({
     // Its worker and grammar are files of the release too, so they are inside.
     queryFn: ({ signal }) =>
       orReload(async () => {
-        const code = await import("@/components/access/policy-diff")
-        return { PolicyDiff: code.PolicyDiff, diff: await code.loadDiff(before!, current.policy, signal) }
+        const code = await import("@/components/code-view")
+        return { CodeDiff: code.CodeDiff, diff: await code.loadDiff(before!, current.policy, "jsonc", signal) }
       }, keepDraft)(),
     enabled: before !== undefined && before !== current.policy,
     staleTime: Infinity,
@@ -167,7 +167,7 @@ function VersionDiff({
     return <LoadError what="the diff" error={failed.error} retry={() => void failed.refetch()} className="py-3" />
   if (before === current.policy) return <p className="pb-3 text-sm text-muted-foreground">Same as the current file.</p>
   if (!view.data) return <Skeleton className="mb-3 h-24 w-full" />
-  const { PolicyDiff, diff } = view.data
+  const { CodeDiff, diff } = view.data
   return (
     <div className="mb-3 overflow-hidden surface rounded-lg" data-policy-diff>
       <div className="flex min-h-9 flex-wrap items-center justify-between gap-2 px-3 py-1 text-xs text-muted-foreground">
@@ -187,7 +187,7 @@ function VersionDiff({
           </ToggleGroup>
         )}
       </div>
-      <PolicyDiff diff={diff} split={!phone && style === "split"} />
+      <CodeDiff diff={diff} split={!phone && style === "split"} />
     </div>
   )
 }
