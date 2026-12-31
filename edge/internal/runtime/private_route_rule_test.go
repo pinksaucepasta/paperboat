@@ -7,9 +7,8 @@ import (
 	"github.com/pinksaucepasta/paperboat/edge/internal/route"
 )
 
-// a test VM 2026-10-26: a private TCP route on an engine tunnel never became ready because its probe
-// rule had no route generation, so the edge's exact-assignment check (binding RouteGeneration =
-// route revision) refused it. The rule carries the route id and generation like the other kinds.
+// A private route's probe rule carries the route id and generation: without them the edge's
+// exact-assignment check refuses it and the route never becomes ready.
 func TestPrivateRouteRuleCarriesTheRouteGenerationItsBindingChecks(t *testing.T) {
 	rules := canonicalPrivateRouteRules([]control.RouteAssignment{{RouteID: "route_ptcp", Revision: 4, Kind: string(route.TunnelPrivateTCP)}})
 	if len(rules) != 1 || rules[0].RouteGeneration != 4 || rules[0].RouteID != "route_ptcp" {

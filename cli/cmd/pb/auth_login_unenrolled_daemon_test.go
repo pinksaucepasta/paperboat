@@ -9,9 +9,8 @@ import (
 	"github.com/pinksaucepasta/paperboat/cli/internal/config"
 )
 
-// a test Mac 2026-11-05: the CLI session was valid but the daemon said awaiting_enrollment, and pb login answered
-// "Already signed in" (and --reauth could not fix it). It must ask for an approval again (that is how a removed
-// computer is added back), never "Already signed in".
+// The CLI session is valid but the daemon says awaiting_enrollment: pb login must ask for an approval again (how a
+// removed computer is added back), never "Already signed in".
 func TestLoginOnASignedInComputerWhoseDaemonIsNotEnrolledAsksForApprovalAgain(t *testing.T) {
 	f := &loginDeviceFixture{}
 	srv := loginDeviceServer(t, f)

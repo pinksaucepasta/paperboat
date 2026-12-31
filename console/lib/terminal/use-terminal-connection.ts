@@ -7,6 +7,7 @@ import type { GhosttyCore } from "@wterm/ghostty"
 import { useCallback, useEffect, useRef, useState } from "react"
 import { api, ApiError, type Data } from "@/lib/api"
 import { keepPage } from "@/lib/keep-page"
+import { copyKeys, focusTerminal } from "@/lib/terminal/copy-keys"
 import { loadGhosttyCores, resizeAsConpty } from "@/lib/terminal/ghostty-core"
 import { historyCoreOptions } from "@/lib/terminal/history"
 import { loadTerminalGlyphs } from "@/lib/terminal/glyphs"
@@ -44,6 +45,7 @@ import {
   applyAttachedScreen,
   attachOutcome,
   drawsOwnSize,
+  onlyWindow,
   sameSize,
   sizedElsewhere,
   terminalText,
@@ -63,15 +65,9 @@ import {
 import { terminalThemeColors, type TerminalTheme } from "@/lib/terminal/themes"
 
 /**
- * The browser terminal's connection: an end-to-end encrypted channel to the machine (run by the
- * WASM worker), Ghostty's VT core and wterm's renderer. Ported from paperboat-dashboard's
- * browser console with its protocol handling unchanged; the UI is left to the caller, so the
- * same terminal can fill a page or sit in a quick panel.
- *
- * The renderer depends on nothing of the session, so a caller can keep refreshing it without
- * tearing down a live terminal, and can show a terminal whose shell is still being started: with an empty session id
- * it draws and takes keys at once, and connects when the id arrives. A caller that switches to another session mounts
- * this again (a `key`).
+ * The browser terminal's connection: an end-to-end encrypted channel to the machine (WASM worker), Ghostty's VT core and
+ * wterm's renderer. The renderer depends on nothing of the session, so a shell still starting can be shown: with an
+ * empty session id it takes keys at once and connects when the id arrives. To switch sessions, mount again (a `key`).
  */
 
 export type TerminalSession = Data<"/v1/terminal-sessions/{session_id}/sharing">
@@ -176,6 +172,7 @@ export function useTerminalConnection({
   hostRef,
   accessMethod = "account",
   targetPlatform,
+  shown,
 }: {
   session: TerminalSession
   theme: TerminalTheme
@@ -183,6 +180,8 @@ export function useTerminalConnection({
   accessMethod?: "account" | "code"
   /** The machine's platform. A multi-line paste into a Windows target asks first: its shell runs each line as it arrives. */
   targetPlatform?: string
+  /** Its pane is on the page now, not under another tab. */
+  shown: boolean
   /** The element wterm renders into. The caller owns it, so the returned state holds no refs. */
   hostRef: React.RefObject<HTMLDivElement | null>
 }) {
@@ -209,6 +208,7 @@ export function useTerminalConnection({
   // Reattaches that fell back to a fresh screen with the replay gap marker (output compacted past the page's cursor).
   const [gaps, setGaps] = useState(0)
   const attachedConnectionRef = useRef("")
+  const shownRef = useRef(shown)
   // The last typed close ("<code> <close number> <transport cause>"), for checks and bug reports.
   const [lastClose, setLastClose] = useState("")
   // The window title the shell sets (OSC 0/2), seen as it happens.
@@ -253,6 +253,10 @@ export function useTerminalConnection({
   const hostSizeRef = useRef<TerminalSize | null>(null)
   const ownerTimerRef = useRef<number | undefined>(undefined)
   const [otherWindowSize, setOtherWindowSize] = useState(false)
+  // No other window is attached; the button was pressed; the size a fresh screen was already asked for.
+  const onlyWindowRef = useRef(false)
+  const askedRef = useRef(false)
+  const healedRef = useRef("")
   const replayEndRef = useRef<string | null>(null)
   const reconnectTimerRef = useRef<number | undefined>(undefined)
   const resizeTimerRef = useRef<number | undefined>(undefined)
@@ -292,8 +296,22 @@ export function useTerminalConnection({
   const checkOwner = useCallback(() => {
     window.clearTimeout(ownerTimerRef.current)
     const elsewhere = () => sizedElsewhere(hostSizeRef.current, offeredSizeRef.current)
-    if (!elsewhere()) return setOtherWindowSize(false)
-    ownerTimerRef.current = window.setTimeout(() => setOtherWindowSize(elsewhere()), 500)
+    if (!elsewhere()) {
+      askedRef.current = false
+      return setOtherWindowSize(false)
+    }
+    ownerTimerRef.current = window.setTimeout(() => {
+      const offered = `${offeredSizeRef.current?.columns}x${offeredSizeRef.current?.rows}`
+      // With no other window, or when asked to take the size, the page may have missed the machine's answer: a fresh
+      // screen names the size the machine has. Once per size, then the hint says what the machine said.
+      if (elsewhere() && (onlyWindowRef.current || askedRef.current) && healedRef.current !== offered) {
+        askedRef.current = false
+        healedRef.current = offered
+        void apiRef.current?.resync(connectionIDRef.current).catch(() => undefined)
+        return
+      }
+      setOtherWindowSize(elsewhere())
+    }, 1000)
   }, [])
   useEffect(() => () => window.clearTimeout(ownerTimerRef.current), [])
 
@@ -309,17 +327,43 @@ export function useTerminalConnection({
       replayEndRef.current !== null
     )
       return
+    const before = offeredSizeRef.current
     offeredSizeRef.current = own
     checkOwner()
-    checkResult(await browser.resize(connectionIDRef.current, own.columns, own.rows))
+    try {
+      checkResult(await browser.resize(connectionIDRef.current, own.columns, own.rows))
+    } catch (reason) {
+      // A size that never left is not offered: the next change of the window tries again.
+      offeredSizeRef.current = before
+      throw reason
+    }
   }, [checkOwner])
 
-  const markActive = useCallback(() => {
+  /** Size the remote terminal to this window: using the window makes it the one the size follows. */
+  const takeSize = useCallback(async () => {
     const browser = apiRef.current
-    if (!browser || !connectionIDRef.current || phaseRef.current !== "attached" || roleRef.current === "viewer") return
-    void offerSize().catch(() => undefined)
-    void browser.activity(connectionIDRef.current).catch(() => undefined)
+    const connectionID = connectionIDRef.current
+    if (roleRef.current === "viewer") return
+    if (!browser || !connectionID || phaseRef.current !== "attached") throw new Error("The terminal is not connected.")
+    await offerSize()
+    checkResult(await browser.activity(connectionID))
   }, [offerSize])
+  // On screen, the machine takes what a program finished as seen and calls nobody's phone to it.
+  const tellVisible = useCallback(() => {
+    if (!connectionIDRef.current || phaseRef.current !== "attached" || roleRef.current !== "owner") return
+    const visible = shownRef.current && document.visibilityState === "visible"
+    void apiRef.current?.visible(connectionIDRef.current, visible).catch(() => undefined)
+  }, [])
+  useEffect(() => {
+    shownRef.current = shown
+    if (phase === "attached") tellVisible() // a new connection has not been told yet
+  }, [tellVisible, shown, phase])
+  const markActive = useCallback(() => void takeSize().catch(() => undefined), [takeSize])
+  const fitToWindow = useCallback(() => {
+    askedRef.current = true
+    healedRef.current = ""
+    return takeSize()
+  }, [takeSize])
 
   const writeTerminal = useCallback((data: Uint8Array | string) => {
     terminalRef.current?.write(data)
@@ -462,7 +506,7 @@ export function useTerminalConnection({
         const code = reason instanceof FilePasteError ? reason.code : "file_transfer_failed"
         const cleanup =
           reason instanceof FilePasteError && reason.cleanupFailed
-            ? " A partial upload could not be canceled and will expire under the machine's retention policy."
+            ? " Couldn’t cancel the partial upload. It will expire automatically under the machine’s retention policy."
             : ""
         showFilePasteNotice(filePasteMessage(code) + cleanup)
       } finally {
@@ -480,7 +524,7 @@ export function useTerminalConnection({
       showFilePasteNotice(
         cleaned
           ? "Upload canceled. Partial data was removed."
-          : "Cancellation could not be confirmed. Any partial upload will expire under the machine's retention policy.",
+          : "Couldn’t cancel the partial upload. It will expire automatically under the machine’s retention policy.",
       )
     } finally {
       setFilePasteBusy(false)
@@ -572,6 +616,10 @@ export function useTerminalConnection({
         120,
       )
     }
+    // The machine decides whose size wins (the window last active); every typing window offers its own.
+    const refit = () => {
+      if (roleRef.current !== "viewer" && phaseRef.current === "attached") fit()
+    }
     const onOffline = () => {
       if (phaseRef.current !== "attached") return
       offlineConnectionRef.current = connectionIDRef.current
@@ -607,6 +655,7 @@ export function useTerminalConnection({
     )
     probeRef.current = probe
     const onActive = () => {
+      tellVisible()
       if (document.visibilityState === "visible") void probe.start()
     }
     const onPasteCapture = (event: ClipboardEvent) => {
@@ -639,6 +688,7 @@ export function useTerminalConnection({
       event.stopPropagation()
       sendInput(new TextEncoder().encode(sequence))
     }
+    const onCopyKeys = copyKeys(host, () => terminal, sendInput)
     const hasFiles = (transfer: DataTransfer | null) => !!transfer && Array.from(transfer.types ?? []).includes("Files")
     const onDragEnter = (event: DragEvent) => {
       if (!hasFiles(event.dataTransfer)) return
@@ -730,14 +780,15 @@ export function useTerminalConnection({
         terminalRef.current = terminal
         coreRef.current = core
         ownSizeRef.current = ownSize
-        observer = new ResizeObserver(() => {
-          // The machine decides whose size wins (the window last active); every typing window offers its own.
-          if (roleRef.current !== "viewer" && phaseRef.current === "attached") fit()
-        })
+        observer = new ResizeObserver(refit)
         observer.observe(host)
+        // A zoom or another screen changes the size of a cell and maybe not of the pane, which the observer misses;
+        // the renderer's own listener, added before this one, has measured the cell again by now.
+        window.addEventListener("resize", refit)
         // E2E hook (a function, never serialized or sent): scrollback + screen as plain text.
         Object.assign(host, { paperboatTerminalText: () => (coreRef.current ? terminalText(coreRef.current) : "") })
         window.addEventListener("focus", onActive)
+        window.addEventListener("keydown", onCopyKeys, true)
         window.addEventListener("offline", onOffline)
         window.addEventListener("online", onOnline)
         document.addEventListener("visibilitychange", onActive)
@@ -756,8 +807,8 @@ export function useTerminalConnection({
         setPhaseValue("transport-error")
         setError(
           reason instanceof Error
-            ? `The terminal renderer could not start: ${reason.message}`
-            : "The terminal renderer could not start.",
+            ? "The terminal couldn’t start. Reload the page to try again."
+            : "The terminal couldn’t start. Reload the page to try again.",
         )
       }
     })()
@@ -767,10 +818,12 @@ export function useTerminalConnection({
       // Held keys belong to this session only.
       heldInput.take()
       observer?.disconnect()
+      window.removeEventListener("resize", refit)
       delete (host as { paperboatTerminalText?: unknown }).paperboatTerminalText
       probe.clear()
       probeRef.current = null
       window.removeEventListener("focus", onActive)
+      window.removeEventListener("keydown", onCopyKeys, true)
       window.removeEventListener("offline", onOffline)
       window.removeEventListener("online", onOnline)
       document.removeEventListener("visibilitychange", onActive)
@@ -797,6 +850,7 @@ export function useTerminalConnection({
     setPhaseValue,
     showFilePasteNotice,
     markActive,
+    tellVisible,
     offerSize,
     heldInput,
     holdInput,
@@ -847,13 +901,22 @@ export function useTerminalConnection({
       if (disposedRef.current || connectionIDRef.current !== connectionID) return
       const terminal = terminalRef.current
       if (event.type === "event" && event.capability === "terminal.v1") {
-        const payload = event.payload as { event?: string; session_id?: string; participants?: unknown }
+        const payload = event.payload as {
+          event?: string
+          session_id?: string
+          participants?: unknown
+          program_status?: unknown
+        }
         if (
           payload?.event === "participants" &&
           payload.session_id === sessionRef.current.id &&
           Array.isArray(payload.participants)
-        )
-          setDetails(detailsOf(payload))
+        ) {
+          const told = detailsOf({ ...payload, status: payload.program_status })
+          setDetails(told)
+          onlyWindowRef.current = onlyWindow(told.participants)
+          checkOwner()
+        }
         if (payload?.event === "recording" && payload.session_id === sessionRef.current.id)
           setRecording(validRecording((payload as { recording?: unknown }).recording))
         return
@@ -863,7 +926,7 @@ export function useTerminalConnection({
       if (event.type === "identity-verified") {
         if (!identityMatchesPin(event, sessionRef.current.target.machine_id, pin)) {
           setPhaseValue("denied")
-          setError("The machine's identity did not match this terminal.")
+          setError("The machine’s identity did not match this terminal.")
           apiRef.current?.leave(connectionID)
         }
         return
@@ -911,6 +974,7 @@ export function useTerminalConnection({
         }
         setRecording(validRecording(event.recording))
         const resync = attachedConnectionRef.current === connectionID
+        const reconnected = !resync && attachedConnectionRef.current !== ""
         if (resync) setResyncs((count) => count + 1)
         if (outcome.replay) setReplays((count) => count + 1)
         if (outcome.gap) setGaps((count) => count + 1)
@@ -930,6 +994,9 @@ export function useTerminalConnection({
           setMobileModifiers(noMobileModifiers)
         }
         const { columns, rows } = event
+        // The machine still has the size this window gave it, perhaps for the window's own old connection, which it
+        // has not seen die: the new one takes over. A size another window took in the meantime stays that window's.
+        const takeBack = reconnected && sameSize(offeredSizeRef.current, { columns, rows })
         try {
           // A resumed reattach keeps the screen: the output it missed follows as output events from its sequence.
           replayEndRef.current = applyAttachedScreen(
@@ -984,7 +1051,8 @@ export function useTerminalConnection({
         }
         requestAnimationFrame(() => {
           if (connectionIDRef.current !== connectionID || roleRef.current === "viewer") return
-          void offerSize().catch(() => undefined)
+          if (takeBack) markActive()
+          else void offerSize().catch(() => undefined)
         })
         return
       }
@@ -1041,6 +1109,7 @@ export function useTerminalConnection({
       heldInput,
       scheduleReconnect,
       offerSize,
+      markActive,
       checkOwner,
       setPhaseValue,
       syncInputLock,
@@ -1156,9 +1225,6 @@ export function useTerminalConnection({
     else window.location.reload()
   }, [startConnection])
 
-  /** Size the remote terminal to this window: using the window makes it the one the size follows. */
-  const fitToWindow = markActive
-
   const toggleMobileModifier = useCallback((modifier: "ctrl" | "alt") => {
     if (inputLocked()) return
     const next = { ...mobileModifiersRef.current, [modifier]: !mobileModifiersRef.current[modifier] }
@@ -1190,7 +1256,9 @@ export function useTerminalConnection({
     [holdInput],
   )
 
-  const focus = useCallback(() => terminalRef.current?.element.querySelector("textarea")?.focus(), [])
+  const focus = useCallback(() => {
+    if (terminalRef.current) focusTerminal(terminalRef.current.element)
+  }, [])
   const find = useCallback(
     (query: string, caseSensitive: boolean) => terminalRef.current?.search(query, { caseSensitive }),
     [],

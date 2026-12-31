@@ -14,7 +14,7 @@ import (
 )
 
 // A request made with a scoped API token is held to the scope at the one machine authorization
-// of terminal, exec, managed SSH and files (PLAN F18-06); an unscoped token acts as its creator.
+// of terminal, exec, managed SSH and files; an unscoped token acts as its creator.
 func TestMachineAuthorizationHoldsAPITokensToTheirScope(t *testing.T) {
 	store := testStore(t)
 	ctx, cancel := context.WithTimeout(context.Background(), time.Minute)

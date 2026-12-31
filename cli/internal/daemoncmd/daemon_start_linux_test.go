@@ -42,7 +42,7 @@ func TestSpawnDetachedPairsFromRecipe(t *testing.T) {
 	}
 }
 
-// Only the caller's own supervisor counts as running: another uid's `pb daemon --foreground` is not (review).
+// Only the caller's own supervisor counts as running: another uid's `pb daemon --foreground` is not.
 func TestForegroundDaemonRunningCountsOnlyThisUser(t *testing.T) {
 	proc := t.TempDir()
 	dir := filepath.Join(proc, "4242")
@@ -60,8 +60,8 @@ func TestForegroundDaemonRunningCountsOnlyThisUser(t *testing.T) {
 	}
 }
 
-// G-07: pb daemon start in a container starts paperboatd and is done once its admin socket answers; nothing else is
-// started beside it (the old per-user daemon install failed with ErrSystemServiceMissing after "daemon is running").
+// pb daemon start in a container starts paperboatd and is done once its admin socket answers; nothing else is started
+// beside it.
 func TestStartContainerSupervisorWaitsForTheAdminSocket(t *testing.T) {
 	originalCall, originalPoll, originalWait := adminCall, containerSupervisorPoll, containerSupervisorWait
 	t.Cleanup(func() {

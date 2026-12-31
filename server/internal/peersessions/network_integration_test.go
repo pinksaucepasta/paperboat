@@ -50,7 +50,7 @@ import (
 )
 
 func TestNetworkAuthorityProductionIdentityAndAccessLifecycle(t *testing.T) {
-	holdBinary := os.Getenv("PAPERBOAT_TASK40_RUNTIME_HOLD_BIN")
+	holdBinary := os.Getenv("PAPERBOAT_TEST_SHARING_RUNTIME_HOLD_BIN")
 	dsn := os.Getenv("PAPERBOAT_TEST_DATABASE_DSN")
 	if dsn == "" {
 		t.Skip("set PAPERBOAT_TEST_DATABASE_DSN to run peer network integration")
@@ -150,7 +150,7 @@ func TestNetworkAuthorityProductionIdentityAndAccessLifecycle(t *testing.T) {
 		t.Fatal("allocator reused virtual address")
 	}
 	regionalNodeID := "regional_node_" + suffix
-	if _, err = store.SQL().ExecContext(ctx, `INSERT INTO paperboat.control_tunnel_nodes(id,edge_pool,protocol_version,process_epoch,endpoint_host,endpoint_tcp_port,endpoint_quic_port,state,ready,last_heartbeat_at,node_generation,region,failure_domain,roles,transports,capacity_used,capacity_observed_at,registry_expires_at,allowed_account_ids) VALUES($1,'task8','v1',$2,'relay.example.test',443,444,'ready',true,$3,1,'hel','hel-a',ARRAY['relay'],ARRAY['derp_quic'],20,$3,$4,ARRAY[$5])`, regionalNodeID, "epoch_"+suffix, now, now.Add(time.Minute), userID); err != nil {
+	if _, err = store.SQL().ExecContext(ctx, `INSERT INTO paperboat.control_tunnel_nodes(id,edge_pool,protocol_version,process_epoch,endpoint_host,endpoint_tcp_port,endpoint_quic_port,state,ready,last_heartbeat_at,node_generation,region,failure_domain,roles,transports,capacity_used,capacity_observed_at,registry_expires_at,allowed_account_ids) VALUES($1,'pool','v1',$2,'relay.example.test',443,444,'ready',true,$3,1,'hel','hel-a',ARRAY['relay'],ARRAY['derp_quic'],20,$3,$4,ARRAY[$5])`, regionalNodeID, "epoch_"+suffix, now, now.Add(time.Minute), userID); err != nil {
 		t.Fatal(err)
 	}
 	defer store.SQL().ExecContext(context.Background(), `DELETE FROM paperboat.control_tunnel_nodes WHERE id=$1`, regionalNodeID)
@@ -340,9 +340,9 @@ func TestNetworkAuthorityProductionIdentityAndAccessLifecycle(t *testing.T) {
 		{`INSERT INTO paperboat.user_machines(id,user_id,environment_id,platform,architecture,workspace_root,state,seat_state,online,installation_generation) VALUES($1,$2,$3,'linux','amd64','/source','online','occupied',true,1)`, []any{"network_shared_source_" + suffix, sharedUser, "network_shared_source_env_" + suffix}},
 		{`INSERT INTO paperboat.user_machines(id,user_id,environment_id,platform,architecture,workspace_root,state,seat_state,online,installation_generation) VALUES($1,$2,$3,'linux','amd64','/owner-source','online','occupied',true,1)`, []any{"network_owner_source_" + suffix, userID, "network_owner_source_env_" + suffix}},
 		{`UPDATE paperboat.user_machines SET observed_capabilities=configured_capabilities,worker_generation=1,public_identity_key=$2 WHERE id=$1`, []any{machineID, runtimeIdentity}},
-		{`INSERT INTO paperboat.control_tunnel_nodes(id,edge_pool,protocol_version,process_epoch,endpoint_host,endpoint_tcp_port,endpoint_quic_port,state,ready,last_heartbeat_at,node_generation,region,failure_domain,roles,transports,capacity_used,capacity_observed_at,registry_expires_at,allowed_account_ids) VALUES($1,'task8','v1',$2,'edge.example.test',443,444,'ready',true,now(),1,'hel','hel-edge',ARRAY['edge'],ARRAY['http2','http3'],0,now(),now()+interval '1 hour',ARRAY[$3])`, []any{runtimeEdgeID, runtimeEdgeEpoch, userID}},
+		{`INSERT INTO paperboat.control_tunnel_nodes(id,edge_pool,protocol_version,process_epoch,endpoint_host,endpoint_tcp_port,endpoint_quic_port,state,ready,last_heartbeat_at,node_generation,region,failure_domain,roles,transports,capacity_used,capacity_observed_at,registry_expires_at,allowed_account_ids) VALUES($1,'pool','v1',$2,'edge.example.test',443,444,'ready',true,now(),1,'hel','hel-edge',ARRAY['edge'],ARRAY['http2','http3'],0,now(),now()+interval '1 hour',ARRAY[$3])`, []any{runtimeEdgeID, runtimeEdgeEpoch, userID}},
 		{`INSERT INTO paperboat.control_helpers(id,environment_id,state) VALUES($1,$2,'active')`, []any{"network_helper_" + suffix, envID}},
-		{`INSERT INTO paperboat.control_connector_generations(environment_id,machine_id,generation,edge_pool,edge_node_id,state) VALUES($1,$2,1,'task8',$3,'admitted')`, []any{envID, machineID, runtimeEdgeID}},
+		{`INSERT INTO paperboat.control_connector_generations(environment_id,machine_id,generation,edge_pool,edge_node_id,state) VALUES($1,$2,1,'pool',$3,'admitted')`, []any{envID, machineID, runtimeEdgeID}},
 		{`INSERT INTO paperboat.control_routes(id,environment_id,kind,public_host,target_host,target_port,desired_revision,applied_revision,applied_node_id,applied_generation) VALUES($1,$2,'runtime_https_wss',$3,'127.0.0.1',8080,1,1,$4,1)`, []any{"network_route_" + suffix, envID, "network-" + suffix + ".example.test", runtimeEdgeID}},
 		{`INSERT INTO paperboat.runtime_carrier_attachments(route_id,machine_id,account_id,installation_generation,worker_generation,process_id,generation,edge_node_id,edge_process_epoch,public_identity_key,route_revision,session_id,lease_session_id,admission,expires_at,ready,observed_at,active) VALUES($1,$2,$3,1,1,$4,1,$5,$6,$7,1,$8,$8,'{}',now()+interval '1 hour',true,now(),true)`, []any{runtimeRouteID, machineID, userID, "network_process_" + suffix, runtimeEdgeID, runtimeEdgeEpoch, runtimeIdentity, "session_" + uuid.NewString()}},
 	} {
@@ -384,7 +384,7 @@ func TestNetworkAuthorityProductionIdentityAndAccessLifecycle(t *testing.T) {
 		t.Fatal(err)
 	}
 	// Team access from another account is new to the host's peer network: it must refresh now,
-	// not on its timer, or it drops the member's handshake (F18-02 on device).
+	// not on its timer, or it drops the member's handshake.
 	if execHostAfter := hostPeerNetwork(); execHostAfter <= execHostBefore {
 		t.Fatalf("team exec access session left the host's peer_network generation at %d->%d; the host must be woken", execHostBefore, execHostAfter)
 	}
@@ -439,8 +439,8 @@ func TestNetworkAuthorityProductionIdentityAndAccessLifecycle(t *testing.T) {
 		if err = os.WriteFile(holdInput, holdDocument, 0o600); err != nil {
 			t.Fatal(err)
 		}
-		hold := exec.Command(holdBinary, "-test.run", "^TestTask40HoldBrowserRuntime$", "-test.timeout", "5m")
-		hold.Env = append(os.Environ(), "PAPERBOAT_TASK40_BROWSER_RUNTIME="+holdInput)
+		hold := exec.Command(holdBinary, "-test.run", "^TestHoldBrowserRuntime$", "-test.timeout", "5m")
+		hold.Env = append(os.Environ(), "PAPERBOAT_TEST_SHARING_BROWSER_RUNTIME="+holdInput)
 		if err = hold.Start(); err != nil {
 			t.Fatal(err)
 		}
@@ -618,7 +618,7 @@ func TestNetworkAuthorityProductionIdentityAndAccessLifecycle(t *testing.T) {
 			t.Fatalf("runtime restart generation=%d err=%v", restarted.Generation, restartErr)
 		}
 		// The host reports the restarted process in its runtime observation; that ends the old share.
-		if _, reportErr := machineService.RecordTerminalStates(ctx, envID, machineID, []usermachines.TerminalStateObservation{{ID: ownerSharedTerminalID, State: "running", Generation: restarted.Generation}}); reportErr != nil {
+		if _, reportErr := machineService.RecordTerminalStates(ctx, envID, machineID, false, []usermachines.TerminalStateObservation{{ID: ownerSharedTerminalID, State: "running", Generation: restarted.Generation}}); reportErr != nil {
 			t.Fatal(reportErr)
 		}
 		if stale, staleErr := machineService.ConnectSharedTerminalSession(ctx, sharedUser, "network_shared_source_"+suffix, sharedCLI, ownerSharedTerminalID); !errors.Is(staleErr, usermachines.ErrTerminalSessionNotFound) || stale.Connectable {
@@ -690,7 +690,7 @@ func TestNetworkAuthorityProductionIdentityAndAccessLifecycle(t *testing.T) {
 	}
 	report := func(generation int64) {
 		t.Helper()
-		if _, err := machineService.RecordTerminalStates(ctx, envID, machineID, []usermachines.TerminalStateObservation{{ID: ownerSharedTerminalID, State: "running", Generation: uint64(generation)}}); err != nil {
+		if _, err := machineService.RecordTerminalStates(ctx, envID, machineID, false, []usermachines.TerminalStateObservation{{ID: ownerSharedTerminalID, State: "running", Generation: uint64(generation)}}); err != nil {
 			t.Fatal(err)
 		}
 	}
@@ -922,6 +922,44 @@ func TestNetworkAuthorityProductionIdentityAndAccessLifecycle(t *testing.T) {
 	if networkGeneration(t, revoked.Configuration) <= networkGeneration(t, cliConfig.Configuration) {
 		t.Fatal("revocation did not advance configuration generation")
 	}
+	// The team's machine goes on when its enroller's account ends; a personal one stops with the account.
+	enroller := func(status, owningTeam string) {
+		t.Helper()
+		if _, err := store.SQL().ExecContext(ctx, `UPDATE paperboat.users SET status=$2 WHERE id=$1`, userID, status); err != nil {
+			t.Fatal(err)
+		}
+		if _, err := store.SQL().ExecContext(ctx, `UPDATE paperboat.user_machines SET owner_team_id=nullif($2,'') WHERE id=$1`, machineID, owningTeam); err != nil {
+			t.Fatal(err)
+		}
+	}
+	for _, status := range []string{"suspended", "deleted"} {
+		enroller(status, teamID)
+		machineGoesOn, err := service.Configuration(ctx, NetworkConfigRequest{OperationID: "operation_enroller_" + status + suffix, UserID: userID, EndpointID: machineID})
+		if err != nil {
+			t.Fatalf("the team's machine, its enroller %s: %v", status, err)
+		}
+		assertNetworkPeerAccount(t, machineGoesOn.Configuration, sharedCLI, sharedUser)
+		memberGoesOn, err := service.Configuration(ctx, NetworkConfigRequest{OperationID: "operation_enroller_member_" + status + suffix, UserID: sharedUser, EndpointID: sharedCLI})
+		if err != nil {
+			t.Fatal(err)
+		}
+		assertNetworkPeerAccount(t, memberGoesOn.Configuration, machineID, userID)
+		refreshRuntimeCarrier()
+		if _, err := machineService.ExecDescriptor(sharedScope, sharedUser, "network_shared_source_"+suffix, machineID, sharedCLI, "operation_enroller_exec_"+status+suffix); err != nil {
+			t.Errorf("exec on the team's machine, its enroller %s: %v", status, err)
+		}
+		if _, err := identityService.MachineTransportSigner(ctx, userID, machineID, time.Now().UTC()); err != nil {
+			t.Errorf("the machine's key, its enroller %s: %v", status, err)
+		}
+		if keys, err := identityService.TransportKeys(ctx, userID, time.Now().UTC()); err != nil || len(keys.Keys) != 1 {
+			t.Errorf("signers with the enroller %s: %d, %v; want the machine's only", status, len(keys.Keys), err)
+		}
+		enroller(status, "")
+		if _, err := service.Configuration(ctx, NetworkConfigRequest{OperationID: "operation_enroller_own_" + status + suffix, UserID: userID, EndpointID: machineID}); err == nil {
+			t.Errorf("a personal machine of a %s account still gets its peers", status)
+		}
+	}
+	enroller("active", teamID)
 	if _, err = identityService.Revoke(ctx, "operation_machine_revoke_"+suffix, userID, machineID, 1, 1, "endpoint_removed", time.Now().UTC()); err != nil {
 		t.Fatal(err)
 	}
@@ -1103,7 +1141,7 @@ func assertRelayGrant(t *testing.T, tokens []string, accountID, endpointID, node
 	if _, has := claims["peer_relay"]; has {
 		t.Fatalf("relay grant carries a peer relay descriptor: %v", claims)
 	}
-	// Memberships, never a peer list or control keys (PLAN 3b "Relay pair authorization by membership").
+	// Memberships, never a peer list or control keys.
 	if peers, _ := claims["peers"].([]any); len(peers) != 0 || claims["relay_control_peers"] != nil {
 		t.Fatalf("relay peers=%v control=%v", claims["peers"], claims["relay_control_peers"])
 	}

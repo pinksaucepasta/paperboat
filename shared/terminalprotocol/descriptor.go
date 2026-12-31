@@ -73,7 +73,7 @@ type FileTransferPolicy struct {
 	MaxPendingSpoolBytes   int64  `json:"max_pending_spool_bytes"`
 }
 
-// AutomaticTransferLimit is the largest Automatic transfer: 2,000,000,000 bytes (PLAN 3b, File transfer modes).
+// AutomaticTransferLimit is the largest Automatic transfer: 2,000,000,000 bytes.
 const AutomaticTransferLimit = int64(2_000_000_000)
 
 // Bounds is the per-file and per-batch byte bound: the server publishes one Automatic batch bound, which limits every

@@ -39,6 +39,11 @@ var ErrPortNotAllowed = errors.New("policy does not allow this port of the servi
 // service or exit node would be a way around.
 var ErrDeniedByRule = errors.New("an access rule blocks this target")
 
+// portBlocked: a deny rule closes this port of a machine the caller may use otherwise.
+func portBlocked(err error) bool {
+	return errors.Is(err, machineservices.ErrPortBlockedByOwner) || errors.Is(err, machineservices.ErrPortBlockedByTeam)
+}
+
 type Target struct {
 	CLIClientSessionID string `json:"cli_client_session_id,omitempty"`
 
@@ -73,10 +78,12 @@ type Target struct {
 type Request struct {
 	AccountID, UserID, CLIClientSessionID, OperationID, ResourceKind, ResourceID, RouteID, Protocol string
 	ServiceID, TargetAddress                                                                        string
+	// Workspace is whose offer of the exit node is used, "personal" or a team: an exit grant names it.
+	Workspace string
 }
 
 // validRequest checks a request's shape: a machine service names neither a service nor a target, a LAN service both,
-// an exit grant a target only, and a LAN or exit target is never loopback, link-local or metadata (mint).
+// an exit grant a target and a workspace, and a LAN or exit target is never loopback, link-local or metadata (mint).
 func validRequest(r Request) bool {
 	switch r.ResourceKind {
 	case "machine_service":
@@ -84,7 +91,7 @@ func validRequest(r Request) bool {
 	case "machine_lan_service":
 		return r.ServiceID != "" && len(r.ServiceID) <= 128 && mint.ValidNativeTarget(r.ResourceKind, r.TargetAddress)
 	case "machine_exit":
-		return r.ServiceID == "" && mint.ValidNativeTarget(r.ResourceKind, r.TargetAddress)
+		return r.ServiceID == "" && r.Workspace != "" && mint.ValidNativeTarget(r.ResourceKind, r.TargetAddress)
 	}
 	return false
 }
@@ -124,7 +131,7 @@ func (s Service) Issue(ctx context.Context, request Request) (grant Grant, retur
 		if returnErr != nil {
 			var limit *planlimits.SDKLimitError
 			outcome = "uncertain"
-			if errors.As(returnErr, &limit) || errors.Is(returnErr, ErrDenied) || errors.Is(returnErr, ErrInvalid) || errors.Is(returnErr, ErrServiceNotPublished) || errors.Is(returnErr, ErrPortNotAllowed) || errors.Is(returnErr, machineservices.ErrTeamPrivateAccessOff) || errors.Is(returnErr, teams.ErrSSORequired) {
+			if errors.As(returnErr, &limit) || errors.Is(returnErr, ErrDenied) || errors.Is(returnErr, ErrInvalid) || errors.Is(returnErr, ErrServiceNotPublished) || errors.Is(returnErr, ErrPortNotAllowed) || errors.Is(returnErr, machineservices.ErrTeamPrivateAccessOff) || errors.Is(returnErr, teams.ErrSSORequired) || portBlocked(returnErr) {
 				outcome = "denied"
 			}
 		}
@@ -144,7 +151,7 @@ func (s Service) Issue(ctx context.Context, request Request) (grant Grant, retur
 	}
 	target, err := s.Resolver.ResolveNativePrivate(ctx, request)
 	if err != nil {
-		if err == machineservices.ErrTeamPrivateAccessOff || err == ErrServiceNotPublished || err == ErrPortNotAllowed || err == ErrDeniedByRule {
+		if err == machineservices.ErrTeamPrivateAccessOff || err == ErrServiceNotPublished || err == ErrPortNotAllowed || err == ErrDeniedByRule || portBlocked(err) {
 			return Grant{}, err
 		}
 		if pureNativeRejection(err, ErrDenied) {

@@ -1,6 +1,6 @@
 "use client"
 
-import { TrashIcon } from "@phosphor-icons/react"
+import { PlusIcon, TrashIcon } from "@phosphor-icons/react"
 import { useMutation, useQueryClient } from "@tanstack/react-query"
 import { useState } from "react"
 import { ApiError, useApiQuery } from "@/lib/api"
@@ -33,7 +33,8 @@ import { Button } from "@/components/button"
 import { Dialog, DialogContent, DialogFooter, DialogHeader, DialogTitle } from "@/components/dialog"
 import { Field, FieldError, FieldLabel } from "@/components/ui/field"
 import { Input } from "@/components/input"
-import { Skeleton } from "@/components/ui/skeleton"
+import { TextSkeleton } from "@/components/skeletons"
+import { useCount } from "@/lib/last-count"
 
 /** The keys scripts and webhooks open a web link with. A link open to anyone needs none, so it shows only the ones it has. */
 export function AccessKeys({ link }: { link: Tunnel }) {
@@ -44,29 +45,29 @@ export function AccessKeys({ link }: { link: Tunnel }) {
 
 type Target = { id: string }
 
+export const createKey = (onClick?: () => void, disabled?: boolean) => (
+  <Button size="lg" onClick={onClick} disabled={disabled}>
+    <PlusIcon data-icon="inline-start" />
+    Create key
+  </Button>
+)
+
 function Keys({ id, address, open }: Target & { address: string; open: boolean }) {
   const query = useApiQuery(accessKeysQuery(id))
   const [creating, setCreating] = useState(false)
   const [deleting, setDeleting] = useState<AccessKey | null>(null)
+  // This section and its rows, for the page before it knows its tunnel; 0 when there is none.
+  const keys = useCount("keys", query.data && (open && !query.data.items.length ? 0 : 1 + query.data.items.length), 1)
   // The team doesn't let this person in, so a key of theirs would open nothing.
   if (query.error instanceof ApiError && query.error.status === 404) return null
-  if (open && !query.data?.items.length) return null
-  const loading = (
-    <div className="flex h-12 items-center border-b border-divider">
-      <Skeleton className="h-4 w-48" />
+  if (open && keys < 2) return null
+  const loading = Array.from({ length: keys - 1 }, (_, index) => (
+    <div key={index} className="flex min-h-12 items-center border-b border-divider">
+      <TextSkeleton className="w-48" />
     </div>
-  )
+  ))
   return (
-    <Section
-      title="Access keys"
-      action={
-        !open && (
-          <Button size="lg" variant="secondary" onClick={() => setCreating(true)} disabled={!query.data}>
-            Create key
-          </Button>
-        )
-      }
-    >
+    <Section title="Access keys" action={!open && createKey(() => setCreating(true), !query.data)}>
       <p className="border-b border-divider py-3 text-sm text-muted-foreground">
         {open ? "Not needed while anyone can open it." : "For scripts and webhooks that can’t sign in."}
       </p>
@@ -158,7 +159,7 @@ function CreateKey({ id, address, onClose }: Target & { address: string; onClose
               )}
             </Field>
             <DialogFooter>
-              <Button type="button" variant="secondary" size="lg" onClick={onClose} disabled={create.isPending}>
+              <Button type="button" variant="outline" size="lg" onClick={onClose} disabled={create.isPending}>
                 Cancel
               </Button>
               <Button type="submit" size="lg" disabled={!name.trim() || create.isPending}>
@@ -190,12 +191,13 @@ function DeleteKey({ id, accessKey, onClose }: Target & { accessKey: AccessKey |
           <AlertDialogCancel>Cancel</AlertDialogCancel>
           <AlertDialogAction
             variant="destructive"
+            disabled={remove.isPending}
             onClick={() => {
               if (accessKey) remove.mutate(accessKey.id)
               onClose()
             }}
           >
-            Delete
+            {remove.isPending ? "Deleting…" : "Delete"}
           </AlertDialogAction>
         </AlertDialogFooter>
       </AlertDialogContent>

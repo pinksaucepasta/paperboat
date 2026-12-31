@@ -69,8 +69,7 @@ func TestDarwinTrustUnansweredPromptIsPendingWithinBound(t *testing.T) {
 	}
 }
 
-// apple 2026-11-26: after the install's prompt was killed the guard's own start raised a second one. A guard start
-// only checks trust; only an explicit install asks at the screen.
+// A guard start only checks trust; only an explicit install asks at the screen, so no second prompt appears.
 func TestDarwinGuardStartNeverPrompts(t *testing.T) {
 	if uid := darwinPromptUID(t.Context(), Config{}); uid != -1 {
 		t.Fatalf("a guard start may prompt user %d", uid)

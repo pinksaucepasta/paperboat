@@ -10,14 +10,13 @@ import (
 	"time"
 )
 
-// A client that starts its next command as soon as Wait returns must find the slot free: 1,230 of 2,000 such
-// starts were refused with ErrCapacity on macOS (TestLoadExecConcurrencyAndChurn, 2026-11-12) because the slot
-// was released after the done channel closed. With the manager's lock held, Wait must not return yet.
+// A client that starts its next command as soon as Wait returns must find the slot free, so with the
+// manager's lock held Wait must not return yet.
 func TestWaitReturnsOnlyAfterTheSlotIsReleased(t *testing.T) {
 	root := t.TempDir()
 	manager := testManager(t, root, func(config *Config) { config.MaximumActive = 1; config.MaximumOperations = 16 })
-	// The command exits only when the test says so: a command that exited before the test took the lock below
-	// had already released its slot, and Wait returning then was right (macOS CI, 2026-12-21).
+	// The command exits only when the test says so: one that exited before the test took the lock below
+	// would already have released its slot.
 	gate := filepath.Join(root, "gate")
 	execution, _, err := manager.Start(context.Background(), Request{OperationID: "operation_slot_0001", Argv: []string{"/bin/sh", "-c", `while [ ! -e "$1" ]; do sleep 0.01; done`, "sh", gate}, CWD: root})
 	if err != nil {

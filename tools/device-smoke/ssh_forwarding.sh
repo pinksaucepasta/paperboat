@@ -1,6 +1,6 @@
 #!/bin/bash
-# ssh_forwarding.sh HOST BINARY  (check id: ssh-forwarding, CHECKLIST F5-13)
-# One forwarding policy (F5-13): pb adds no forwarding rules of its own; the machine's sshd decides, and pb never
+# ssh_forwarding.sh HOST BINARY  (check id: ssh-forwarding)
+# One forwarding policy: pb adds no forwarding rules of its own; the machine's sshd decides, and pb never
 # asks for X11. Pairs two FRESH throwaway containers on HOST (as ssh_other_user.sh), the target with stock
 # OpenSSH, then from the client checks: -L local port forwarding reaches the target,
 # -A agent forwarding lists the client's agent key there, and a session without -X gets no DISPLAY (also through `pb ssh`,
@@ -70,7 +70,7 @@ DOMAIN=
 for i in $(seq 1 60); do DOMAIN=$(grep -o 'Host \*\.[^ ]*' ~/.ssh/paperboat_config 2>/dev/null | head -1 | sed 's/Host \*\.//'); [ -n "$DOMAIN" ] && break; sleep 2; done
 HOST=$ALIAS.$DOMAIN
 echo "domain=$DOMAIN"
-# the forward listens once the session is up (seconds today, F5-07); wait for it, bounded
+# the forward listens once the session is up (seconds today); wait for it, bounded
 banner() { for i in $(seq 1 30); do timeout 5 bash -c "exec 3<>/dev/tcp/127.0.0.1/$1; head -c 7 <&3" 2>/dev/null && return; sleep 1; done; echo "no listener on $1"; }
 ssh -o ExitOnForwardFailure=yes -L 127.0.0.1:12222:127.0.0.1:22 "$HOST" sleep 40 </dev/null >/dev/null 2>&1 &
 check port-forward-plain "SSH-2.0" banner 12222

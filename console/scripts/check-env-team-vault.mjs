@@ -1,13 +1,7 @@
-// Headless check for F10-08 and the ENV team rows (team variables on the Environment page's Settings tab) on a live console, with TWO throwaway accounts that
-// are both active members of one team (tools/device-smoke/fresh_account.mjs signup DIR twice; final_fixtures.py --email A
-// --member B makes the team; A owns it). Neither account may have an ENV vault yet.
-//   ORIGIN=<console origin> STATE_A=<owner's storage state> STATE_B=<member's storage state> PW_CHROMIUM=<chromium> \
+// Headless check of team variables on a live console with two throwaway accounts in one team (A owns it), neither with an
+// ENV vault yet: share, remove a member, rotate and reset keys. Passwords are made here and never printed or sent.
+//   ORIGIN=<console origin> STATE_A=<owner's storage state> STATE_B=<member's> PW_CHROMIUM=<chromium> \
 //     [PW_MODULE=<playwright-core index.mjs>] node check-env-team-vault.mjs
-// Both people set up their vault in the browser. Then: the owner turns the team's variables on and gives the member the key, the member's
-// browser takes it in on unlock and lists the owner's team variable; removing the member while a rule covers everyone is explained, then without it the member
-// loses the variable; the owner replaces the team key,
-// replaces the personal key (variables survive), starts the team over (its name typed), and the member starts the personal
-// variables over (typed "RESET ENV", new password, old password dead, variables gone). Passwords are made here and never printed or sent.
 import { randomBytes } from "node:crypto"
 import { existsSync, readFileSync, writeFileSync } from "node:fs"
 
@@ -47,7 +41,7 @@ async function person(state, workspace) {
       await page.waitForLoadState("networkidle").catch(() => {})
     },
     unlocked: () => button("Add variable").waitFor(long),
-    /** Open after a page load: the vault is locked then, so unlock it with the password when the unlock card shows first. */
+    /** Open after a page load: with the password when the unlock card shows first. */
     ready: async (secret) => {
       const locked = page.getByLabel("Environment password").filter({ visible: true })
       await locked.or(button("Add variable")).first().waitFor(long)
@@ -62,8 +56,12 @@ async function person(state, workspace) {
       await page.getByLabel("Environment password").filter({ visible: true }).fill(secret)
       await button("Unlock").click()
     },
-    refused: () => page.getByText("That password or recovery code isn’t right.").first().waitFor(long),
-    /** Opens one of the page's tabs without a page load, which would lock the variables. */
+    refused: () =>
+      page
+        .getByText(/^That (password|recovery code) isn’t right\.$/)
+        .first()
+        .waitFor(long),
+    /** Opens one of the page's tabs without a page load. */
     tab: (name) => page.locator("main").getByRole("link", { name, exact: true }).click(),
     settings: async (secret) => {
       await page.locator("main").getByRole("link", { name: "Settings", exact: true }).click()
@@ -121,7 +119,7 @@ async function typeOnce(locator, value) {
 async function resetLocked(who, fresh) {
   const dialog = who.dialog()
   await who.tab("Settings")
-  await who.button("Start over…").click()
+  await who.button("Start over").click()
   await dialog.locator("#vault-new-password").fill(fresh)
   await dialog.locator("#vault-confirm-password").fill(fresh)
   if (await dialog.getByRole("button", { name: "Delete and start over", exact: true }).isEnabled())
@@ -241,16 +239,16 @@ try {
     await owner.open()
     await owner.ready(pwA)
     await owner.settings(true)
-    await owner.button("Turn on…").waitFor(long)
+    await owner.button("Turn on").waitFor(long)
     await member.open()
     await member.settings()
     await member.page.getByText("Off. Only the team’s owner can turn them on.").waitFor(long)
-    if (await member.button("Turn on…").count()) throw new Error("a plain member is offered Turn on")
+    if (await member.button("Turn on").count()) throw new Error("a plain member is offered Turn on")
   })
 
   await step("the owner turns the team's variables on and holds the key", async () => {
     if (resumed) return "skipped: resumed"
-    await owner.button("Turn on…").click()
+    await owner.button("Turn on").click()
     await owner.dialog().getByRole("button", { name: "Turn on", exact: true }).click()
     await owner.dialog().waitFor({ state: "detached", ...long })
     await owner.page.locator("[data-team-access]").getByText("Read and change").first().waitFor(long)
@@ -323,7 +321,7 @@ try {
     await owner.open()
     await owner.ready(pwA)
     await owner.settings(true)
-    await memberAction(memberId, "Remove access…")
+    await memberAction(memberId, "Remove access")
     await owner.dialog().getByRole("button", { name: "Remove access", exact: true }).click()
     await owner
       .dialog()
@@ -358,7 +356,7 @@ try {
     await owner.open()
     await owner.ready(pwA)
     await owner.settings(true)
-    await memberAction(memberId, "Remove access…")
+    await memberAction(memberId, "Remove access")
     await owner.dialog().getByRole("button", { name: "Remove access", exact: true }).click()
     await owner.dialog().waitFor({ state: "detached", ...long })
     await owner.member(memberId).getByText("None").waitFor(long)
@@ -372,7 +370,7 @@ try {
 
   await step("the owner replaces the team key (typed team name): the variable is still there", async () => {
     await owner.settings(true)
-    await owner.setting("Replace the key", "Replace…").click()
+    await owner.setting("Replace the key", "Replace").click()
     await owner.typeConfirm(team.name)
     await owner.dialog().getByRole("button", { name: "Replace key", exact: true }).click()
     await owner.dialog().waitFor({ state: "detached", ...long })
@@ -388,7 +386,7 @@ try {
     await owner.ready(pwA)
     await addVariable(owner, personalVar, `value-${randomBytes(6).toString("hex")}`)
     await owner.settings(true)
-    await owner.setting("Encryption key", "Replace…").click()
+    await owner.setting("Encryption key", "Replace").click()
     await owner.typeConfirm("ROTATE ENV")
     await owner.dialog().getByRole("button", { name: "Replace key", exact: true }).click()
     await owner.dialog().waitFor({ state: "detached", ...long })
@@ -408,7 +406,7 @@ try {
     await owner.settings(true)
     await owner.page
       .locator("section", { hasText: `${team.name} key` })
-      .getByRole("button", { name: "Start over…" })
+      .getByRole("button", { name: "Start over" })
       .click()
     await owner.typeConfirm(team.name)
     await owner.dialog().getByRole("button", { name: "Delete and start over", exact: true }).click()
@@ -432,6 +430,7 @@ try {
       secrets.push(fresh)
       await resetLocked(member, fresh)
       await member.open()
+      await member.button("Lock").click()
       await member.locked()
       await member.unlock(pwB)
       await member.refused()

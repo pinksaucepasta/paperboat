@@ -71,11 +71,11 @@ REMOVE_ATTEMPTS, REMOVE_PAUSE = 4, 10
 ROLLED_BACK = 'update_rolled_back'  # pb --json: the new version did not start and the previous one was restored
 WHY = {'host-exits': 'host child exits at once', 'host-exits-late': 'host child exits 6 s after it started',
        'host-never-ready': 'host child never becomes ready'}
-# What each variant's rolled-back error names in error.failed_step (the step that stopped the update; the same
-# words in error.message). Every variant's step starts "the new version did not become ready"; the words after
-# it say which way the candidate's host child failed, as the live runs recorded (2026-11-30 rollback runs):
-# exits at once "exit status 1" (Linux/macOS) or "is still stopped, not running" (Windows), exits late
-# "did not keep running" / "did not start serving" / "exited after restart", and never-ready names none of those.
+# What each variant's rolled-back error names in error.failed_step (the same words are in error.message).
+# Every variant's step starts "the new version did not become ready"; the words after it say which way the
+# candidate's host child failed: exits at once "exit status 1" (Linux/macOS) or "is still stopped, not
+# running" (Windows), exits late "did not keep running" / "did not start serving" / "exited after restart",
+# and never-ready names none of those.
 FAILED_STEP_LATE = ('did not keep running', 'did not start serving', 'exited after')
 FAILED_STEP_EXITS = ('exit status', 'still stopped, not running')
 

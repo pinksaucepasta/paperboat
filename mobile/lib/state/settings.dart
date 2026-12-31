@@ -44,8 +44,7 @@ class Settings extends ChangeNotifier {
   Settings._(this._store);
 
   /// The terminal text sizes, in sp: one definition, handed to the native view (pinch and the volume keys clamp to
-  /// it there) and used by the settings. The top is Termux's (termux-shared TermuxAppSharedPreferences.java:141,
-  /// 256; ConnectBot stops at 30 sp); the bottom is a single unit, as the person asked, where Termux stops at 4 dp.
+  /// it there) and used by the settings.
   static const minFontSize = 1.0;
   static const maxFontSize = 256.0;
   static const defaultFontSize = 14.0;
@@ -75,9 +74,8 @@ class Settings extends ChangeNotifier {
       'off' => false,
       _ => null,
     };
-    s._otherServer = await store.read('otherServer') == 'yes';
+    s._hideEmail = await store.read('hideEmail') == 'on';
     s._filesSeen = DateTime.tryParse(await store.read('filesSeen') ?? '');
-    s._composerDrafts = await store.read('composerDrafts') ?? '';
     return s;
   }
 
@@ -88,31 +86,29 @@ class Settings extends ChangeNotifier {
   bool _haptics = true;
   bool _vpnExplained = false;
   bool? _errorReports;
-  bool _otherServer = false;
+  bool _hideEmail = false;
   DateTime? _filesSeen;
-  String _composerDrafts = '';
-
-  /// The unsent prompts' text, as ComposerModel writes it.
-  String get composerDrafts => _composerDrafts;
-  void setComposerDrafts(String value) {
-    _composerDrafts = value;
-    _store.write('composerDrafts', value);
-  }
-
   ThemeMode get themeMode => _themeMode;
   double get fontSize => _fontSize;
 
-  /// True when the person chose the wallpaper colours (Material You, Android 12+) over Paperboat's blue.
+  /// True when the person chose the wallpaper colors (Material You, Android 12+) over Paperboat's blue.
   bool get dynamicColor => _dynamicColor;
   bool get haptics => _haptics;
 
   /// True once the person has seen the VPN permission explanation.
   bool get vpnExplained => _vpnExplained;
 
-  /// Whether crash and error reports go to Paperboat: what the person chose, else only with Paperboat's own server.
+  /// Whether crash and error reports are sent: on until the person turns them off. Where they go the core decides.
   /// The one switch for both the app and its core: the app's reporting reads it, and [AppModels] hands every change
   /// to the core.
-  bool get errorReports => _errorReports ?? !_otherServer;
+  bool get errorReports => _errorReports ?? true;
+
+  /// Whether the account hides its email, as last read, so a start does not show it before the server answers.
+  bool get hideEmail => _hideEmail;
+
+  /// [email] as the app shows it.
+  String shownEmail(String email) =>
+      _hideEmail && email.isNotEmpty ? 'Hidden email' : email;
 
   /// When the newest file the person has seen in the Inbox arrived; null before the first.
   DateTime? get filesSeen => _filesSeen;
@@ -137,11 +133,9 @@ class Settings extends ChangeNotifier {
     _set('errorReports', on ? 'on' : 'off', () => _errorReports = on);
   }
 
-  /// Whether the app uses a server that is not the build's own. Kept, so that reporting knows it at the next start
-  /// before the core is open.
-  void setOtherServer(bool other) {
-    if (other == _otherServer) return;
-    _set('otherServer', other ? 'yes' : 'no', () => _otherServer = other);
+  void setHideEmail(bool on) {
+    if (on == _hideEmail) return;
+    _set('hideEmail', on ? 'on' : 'off', () => _hideEmail = on);
   }
 
   void markVpnExplained() =>

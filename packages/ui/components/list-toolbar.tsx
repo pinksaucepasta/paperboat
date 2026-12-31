@@ -3,7 +3,7 @@
 import { MagnifyingGlassIcon, XIcon } from "@phosphor-icons/react"
 import { useMutation, type UseMutationOptions } from "@tanstack/react-query"
 import { useSearchParams } from "next/navigation"
-import { createContext, Suspense, useContext, useEffect, useEffectEvent, useState } from "react"
+import { createContext, Suspense, useContext, useEffect, useEffectEvent, useLayoutEffect, useState } from "react"
 import {
   AlertDialog,
   AlertDialogAction,
@@ -18,6 +18,7 @@ import { Field, FieldLabel } from "@/components/ui/field"
 import { Input } from "@/components/input"
 import { InputGroup, InputGroupAddon, InputGroupInput } from "@/components/input-group"
 import { ErrorMessage } from "@/components/error-reference"
+import { Part } from "@/components/part"
 import { FilterChip, FilterMenu, type ListFilter } from "@/components/filters"
 import { TextButton } from "@/components/text-button"
 import { replaceParams } from "@/lib/replace-params"
@@ -41,9 +42,9 @@ export const useUrlValue = (key: string) => useContext(UrlParams)?.get(key) ?? n
  */
 export function UrlScope({ children }: { children: React.ReactNode }) {
   return (
-    <Suspense fallback={children}>
+    <Part fallback={children}>
       <FromUrl>{children}</FromUrl>
-    </Suspense>
+    </Part>
   )
 }
 
@@ -118,6 +119,15 @@ export function useUrlState<T>(
   const params = useContext(UrlParams)
   const [value, setValue] = useState(() => read(new URLSearchParams(params?.toString())))
   useOpenedUrl((search) => setValue(read(new URLSearchParams(search))), params !== null)
+  // A page that is left starts again while hidden (ResetWhenHidden), when the address is the next page's: once it is
+  // shown again, before it is painted, it takes its own.
+  const shown = useEffectEvent(() => {
+    if (!params) return
+    const next = read(new URLSearchParams(window.location.search))
+    if (JSON.stringify(next) !== JSON.stringify(value)) setValue(next)
+  })
+  // eslint-disable-next-line react-hooks/set-state-in-effect -- the address is another one than when this was drawn
+  useLayoutEffect(() => shown(), [])
   return [
     value,
     (next) => {
@@ -131,13 +141,16 @@ export function SearchField({
   value,
   onChange,
   placeholder,
+  wide,
 }: {
   value: string
   onChange: (value: string) => void
   placeholder: string
+  /** As wide as the dialog's other fields. */
+  wide?: boolean
 }) {
   return (
-    <InputGroup className="h-8 max-w-sm border-transparent bg-surface dark:bg-surface">
+    <InputGroup className={cn("h-8 border-transparent bg-surface dark:bg-surface", !wide && "max-w-sm")}>
       <InputGroupAddon>
         <MagnifyingGlassIcon className="size-4" />
       </InputGroupAddon>
@@ -170,11 +183,14 @@ export function SearchField({
  */
 export function ListToolbar({
   search,
+  searchField,
   filters = [],
   summary,
   children,
 }: {
   search?: { value: string; onChange: (value: string) => void; placeholder: string }
+  /** A search field of the page's own, in the place of `search`. */
+  searchField?: React.ReactNode
   filters?: ListFilter[]
   summary?: React.ReactNode
   /** The list's actions, at the right end. */
@@ -185,11 +201,11 @@ export function ListToolbar({
   return (
     <div className="flex flex-col gap-3">
       <div className="flex flex-wrap items-center gap-2">
-        {search && (
+        {(search || searchField) && (
           <div
             className={cn("sm:w-auto sm:max-w-sm sm:flex-1", menu && children ? "w-full" : "min-w-0 flex-1 basis-52")}
           >
-            <SearchField {...search} />
+            {searchField ?? (search && <SearchField {...search} />)}
           </div>
         )}
         {menu && <FilterMenu filters={filters} />}
@@ -221,6 +237,7 @@ export function ConfirmAction<TData>({
   pending,
   mutation,
   confirmName,
+  destructive = true,
 }: {
   open: boolean
   onOpenChange: (open: boolean) => void
@@ -230,6 +247,8 @@ export function ConfirmAction<TData>({
   pending: string
   mutation: UseMutationOptions<TData, Error, void>
   confirmName?: string
+  /** False: it buys or allows something instead of taking it away. */
+  destructive?: boolean
 }) {
   const [typed, setTyped] = useState("")
   const confirmed = !confirmName || typed.trim() === confirmName
@@ -287,7 +306,7 @@ export function ConfirmAction<TData>({
         <AlertDialogFooter>
           <AlertDialogCancel disabled={run.isPending}>Cancel</AlertDialogCancel>
           <AlertDialogAction
-            variant="destructive"
+            variant={destructive ? "destructive" : undefined}
             disabled={!confirmed || run.isPending}
             onClick={(event) => {
               event.preventDefault()

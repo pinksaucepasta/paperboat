@@ -18,10 +18,9 @@ import (
 	"github.com/modelcontextprotocol/go-sdk/mcp"
 )
 
-// The local HTTP mode. A server on this computer's loopback address is reachable by every web page the person opens and
-// by every other user of the computer, so each request needs the token, a loopback Host (a page that rebinds its own
-// name to 127.0.0.1 still sends that name) and, when a browser sent it, a loopback Origin (MCP 2026-07-28, transports:
-// "Servers MUST validate the Origin header").
+// The local HTTP mode. A loopback server is reachable by every web page and every other user of the computer, so each
+// request needs the token, a loopback Host (a page that rebinds its name to 127.0.0.1 still sends that name) and, when
+// a browser sent it, a loopback Origin, as the MCP specification requires.
 
 const mcpHTTPPath = "/mcp"
 

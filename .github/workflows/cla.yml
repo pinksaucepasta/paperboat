@@ -4,8 +4,6 @@ name: CLA
 # (.github/pull_request_template.md). The pull request is the record: who, when, the ticked box and the commit. It reads
 # only the description: no checkout, no secrets, no write access. pull_request_target runs the workflow of the target
 # branch, so a pull request cannot change its own check; it stays safe only while nothing of the pull request is run.
-#
-# Prior art: NetBird requires a ticked box the same way (.github/workflows/docs-ack.yml).
 
 on:
   pull_request_target:

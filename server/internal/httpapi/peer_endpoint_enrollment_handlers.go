@@ -154,7 +154,7 @@ func machineEndpointStatus(service machineEndpointStatusReader, verifier machine
 	}
 }
 
-func pendingEndpoints(service pendingEndpointReader) http.HandlerFunc {
+func pendingEndpoints(service pendingEndpointReader, reader credentialReader) http.HandlerFunc {
 	return func(w http.ResponseWriter, r *http.Request) {
 		principal, ok := principalFromContext(r.Context())
 		if !ok || principal.Client == nil {
@@ -173,6 +173,16 @@ func pendingEndpoints(service pendingEndpointReader) http.HandlerFunc {
 		}
 		documents := make([]wire.EnrollmentDocument, 0, len(values))
 		for _, value := range values {
+			if teamPin(r.Context()) != "" && value.EndpointID != principal.Client.MachineID { // a team's token: only machines of the team
+				sees, err := reader.CredentialSees(r.Context(), principal.User.ID, "machine", value.EndpointID)
+				if err != nil {
+					writeError(w, r, http.StatusServiceUnavailable, "temporarily_unavailable", "Pending endpoint identities could not be retrieved.", err)
+					return
+				}
+				if !sees {
+					continue
+				}
+			}
 			documents = append(documents, endpointEnrollmentResponse(value))
 		}
 		writeJSON(w, http.StatusOK, SuccessResponse{Data: documents})

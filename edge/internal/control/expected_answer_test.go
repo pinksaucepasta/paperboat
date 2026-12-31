@@ -115,8 +115,8 @@ func TestControlAnswersAreOutcomesNotFailures(t *testing.T) {
 			t.Fatalf("redeem %d = %v, want ErrBrowserDenied with ErrBrowserNoAccess %v", status, err, noAccess)
 		}
 	}
-	// An outage answer (any other code) is still a control failure, and the report keeps who answered and the code, so
-	// capacity and an outage are told apart (12-08: the edge logs showed only "503").
+	// Any other code is still a control failure, and the report keeps who answered and the code, so capacity
+	// and an outage are told apart.
 	t.Run("browser sign-in outage keeps the server's code", func(t *testing.T) {
 		var reported error
 		client, err := NewHTTPClient(HTTPConfig{BaseURL: "https://control.test", Credential: testControlCredential, Timeout: 3 * time.Second,

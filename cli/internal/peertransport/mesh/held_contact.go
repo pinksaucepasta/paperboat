@@ -5,9 +5,7 @@ import (
 	"slices"
 	"time"
 
-	"github.com/tailscale/wireguard-go/device"
-	//paperboat:allow-source-policy tailscale-import owner=peer-networking reason=direct-peer-contacts
-	"tailscale.com/tailcfg"
+	"github.com/pinksaucepasta/paperboat/shared/diagnosticlog"
 	//paperboat:allow-source-policy tailscale-import owner=peer-networking reason=direct-peer-contacts
 	"tailscale.com/types/key"
 	//paperboat:allow-source-policy tailscale-import owner=peer-networking reason=direct-peer-contacts
@@ -17,10 +15,12 @@ import (
 // During an update a machine's old and new worker run side by side under one key, each on its own UDP port, and the old one
 // serves its open streams to the end. The signed contact names the newest worker's addresses at once. Installed, they sent
 // the packets of the session with the old worker to one that has no keys for it. So new addresses wait here until the peer
-// answers as another process (its start id) or a dial stays without any answer.
+// answers as another process (its start id) or a dial stays without any answer while no flow to the peer is open.
 
 // heldContactWait is how long a dial goes unanswered before it uses the addresses held back. With a relay the peer answers as
-// another process long before; without one this computer's own network may just be coming back, and the old worker is alive.
+// another process long before; without one this computer's own network may just be gone, and the old worker is alive. So an
+// open flow keeps its addresses however long that lasts (Server.connected): a dial that reached the new worker right after
+// waking up would take the session from the old one, and every stream open on it.
 const heldContactWait = 3 * time.Second
 
 // restartedContactWait is how long after a peer restarted new addresses are taken as the restarted process's own.
@@ -93,36 +93,20 @@ func (b *locoBackend) installHeldLocked(peer key.NodePublic) {
 	}
 }
 
-// ClaimSessions tells the relay of region, on a connection just made, which peers have their session with this process: it
-// answers a question nobody asked, which only the relay reads (relay/derpquic/dupset.go). The relay sends a peer to the newest
-// worker otherwise, and a session on a direct route shows it nothing else. Again a little later: a peer may be reconnecting too.
-// The one to itself says which process this is: the peers of its connection before, idle ones too, come along.
-func (s *Server) ClaimSessions(region tailcfg.DERPRegionID) {
-	if s.lb == nil || !s.startBackground() {
+// leaveOldProcess lets go of the process a peer answered as before a dial to it, when a newer one's addresses are held back and no
+// flow is open: during an update a computer moves to the new worker once its own last stream has ended, not when the old worker
+// exits. Everything learned of the old one is dropped, its direct path too, for it still answers there.
+func (s *Server) leaveOldProcess(peer key.NodePublic) {
+	s.lb.mu.Lock()
+	held := s.lb.peerProcesses[peer].held != nil
+	s.lb.mu.Unlock()
+	if !held || s.connected(peer) {
 		return
 	}
-	defer s.background.Done()
-	mc, claim := s.lb.sys.MagicSock.Get(), EncodeMeowed([meowNonceLen]byte{}, s.startID)
-	for _, wait := range []time.Duration{0, 5 * time.Second, 25 * time.Second} {
-		select {
-		case <-s.closingContext().Done():
-			return
-		case <-time.After(wait):
-		}
-		_ = mc.SendDERPPacketToRegion(s.Key.Public(), region, claim)
-		for _, peer := range s.lb.establishedPeers() {
-			_, _ = mc.SendDERPPacketTo(peer, region, claim)
-		}
-	}
-}
-
-func (b *locoBackend) establishedPeers() (peers []key.NodePublic) {
-	b.sessionMu.Lock()
-	defer b.sessionMu.Unlock()
-	for peer, state := range b.sessionStates {
-		if state == device.PeerSessionEstablished {
-			peers = append(peers, peer)
-		}
-	}
-	return peers
+	diagnosticlog.TryInfo("native underlay session", "stage", "old_process_left")
+	s.lb.installHeld(peer)
+	s.InvalidateAuthorizedPeer(peer)
+	s.peerReadyMu.Lock()
+	defer s.peerReadyMu.Unlock()
+	delete(s.peerStarts, peer)
 }

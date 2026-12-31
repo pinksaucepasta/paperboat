@@ -1,4 +1,4 @@
-// After a console deploy (W-08): every page loads with the answers the real control plane sends, so none  (ApiError invalid_response, lib/api-validate.ts).
+// After a console deploy: every page loads with the answers the real control plane sends, so none  (ApiError invalid_response, lib/api-validate.ts).
 //   STATE=<storage state> CHROME=<Chromium> CONSOLE_ORIGIN=<console origin> [PW_MODULE=<playwright-core index.mjs>] node check-answers-readable.mjs
 // Read-only. Uses the first machine of the signed-in account for the machine page.
 const { chromium } = await import(process.env.PW_MODULE ?? "playwright-core")

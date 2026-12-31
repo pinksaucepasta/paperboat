@@ -1,6 +1,29 @@
 package db
 
-import "testing"
+import (
+	"bytes"
+	"log/slog"
+	"strings"
+	"testing"
+
+	"github.com/pinksaucepasta/paperboat/server/internal/config"
+)
+
+// The configured pool sizes are kept when the server's limit cannot be read, and the log says so.
+func TestAnUnknownConnectionLimitIsLogged(t *testing.T) {
+	var logged bytes.Buffer
+	before := slog.Default()
+	slog.SetDefault(slog.New(slog.NewTextHandler(&logged, nil)))
+	t.Cleanup(func() { slog.SetDefault(before) })
+	database, err := Open(config.Database{Driver: "postgres", DSN: "postgres://user:hidden@127.0.0.1:1/app?sslmode=disable"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer database.Close()
+	if out := logged.String(); !strings.Contains(out, "database connection limit unknown") || strings.Contains(out, "hidden") {
+		t.Fatalf("logged %q", out)
+	}
+}
 
 func TestRolloutInstancesAlwaysFitMaxConnections(t *testing.T) {
 	// A rollout plus a rollback can run RolloutInstances servers at their peak at once; none may exceed the server's limit.

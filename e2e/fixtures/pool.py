@@ -1,4 +1,4 @@
-"""Claiming pool runners through ~/bin/runner, the one lock every lane shares.
+"""Claiming pool runners through ~/bin/runner, the one lock every job shares.
 
 `runner take <name>` is atomic, so parallel cell processes never get the same machine. A claim is renewed from a
 background thread while the cell lives and expires by itself if the process dies. Only a lock that still carries this
@@ -11,7 +11,7 @@ have no lease end. A machine the runner tool does not list cannot be locked, so 
 nothing changes.
 
 Only pool runners and az-* machines are ever claimed (platforms/guard.py): any other entry in the list, or an az-
-entry that leads to a lane host, is refused by name and never locked.
+entry that leads to a live host, is refused by name and never locked.
 
 A fourth field `reboot` marks a static host that comes back after a reboot (an Azure VM; a pool runner's job ends when
 it reboots). A cell whose row reboots its hosts (plan.Row.reboot, E2E_REBOOT_HOSTS=1) is offered only those of the pool
@@ -164,7 +164,7 @@ def offered(names, rejected, log=lambda text: None):
 def lease_left(name, now=None):
     """Seconds until the job behind this runner ends, as the runner tool reads it: N.end (the end read from the runner
     itself, fixtures/poolwatch.py) unless the dispatch note N.lease (<epoch> <hours>) is newer, else that note. A job that
-    queued (CircleCI behind lane CI: up to 36 minutes on 2026-12-17) ends that much later than its dispatch note says.
+    queued (CircleCI behind other jobs) ends that much later than its dispatch note says.
     None when there is no note or it is past."""
     pool, _, slot = name.rpartition('-')
     claims = SSH_DIR / f'{pool}-claims'
@@ -375,7 +375,7 @@ def free_quietly(claim, log):
 
 
 def try_claim(name, purpose, log=lambda text: None):
-    """The Claim, or None when another lane got there first (or the machine went down). A machine that is not golden
+    """The Claim, or None when another job got there first (or the machine went down). A machine that is not golden
     is never locked (SetupError)."""
     guard.require_golden(name, ssh_alias(name))
     from e2e.fixtures import warm
@@ -427,10 +427,10 @@ def pool_script(pool_name):
 def run_script(pool_name, *arguments, timeout, account=None, end=False):
     """CompletedProcess of `<pool>.sh ARGS`; its stderr is kept when it timed out. `account`: linuxpool's runner
     repository (POOL_GH); `end`: POOL_END=1, which makes `stop` really end the runner."""
-    # as the 12-08 full run started its runners by hand (e2e-night-2026-12-08/pools/env.sh): no machine-record revoke, no scan
+    # runners started by hand here: no machine-record revoke, no scan
     env = dict({'POOL_REVOKE': '0', 'POOL_ONDEMAND_SCAN': '0'}, **os.environ, **{f'{pool_name.upper()}_OWNER': POOL_OWNER})
     env.pop('POOL_GH', None)
-    env['CIRCLEPOOL_SSH_WAIT'] = '0'  # never wait on a CircleCI job queued behind lane CI: the board shows it once it is up
+    env['CIRCLEPOOL_SSH_WAIT'] = '0'  # never wait on a CircleCI job queued behind other jobs: the board shows it once it is up
     if account:
         env['POOL_GH'] = account
     if end:

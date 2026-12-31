@@ -15,7 +15,7 @@ func configSyncStatus(service *controlplane.ConfigStatusService) http.Handler {
 			writeError(w, r, http.StatusUnauthorized, "unauthenticated", "Authentication is required.")
 			return
 		}
-		query, after, ok := readKeysetInventoryQuery(w, r, controlplane.ConfigStatusFilters, "machine_id")
+		query, after, ok := readKeysetInventoryQuery(w, r, cursorList(r, "config-status", principal.User.ID), controlplane.ConfigStatusFilters, "machine_id")
 		if !ok {
 			return
 		}
@@ -37,7 +37,7 @@ func configSyncStatus(service *controlplane.ConfigStatusService) http.Handler {
 			return
 		}
 		if status.Next != nil {
-			status.Pagination["next_cursor"] = encodeKeyCursor(status.Next.Alias, status.Next.EnvironmentID)
+			status.NextCursor = cursorList(r, "config-status", principal.User.ID).Cursor(status.Next.Alias, status.Next.EnvironmentID)
 		}
 		writeJSON(w, http.StatusOK, SuccessResponse{Data: status})
 	})
@@ -60,10 +60,10 @@ func configSyncEnvironmentStatus(service *controlplane.ConfigStatusService) http
 			writeError(w, r, 500, "internal_error", "Configuration status could not be read.", err)
 			return
 		}
-		if len(status.Environments) != 1 {
+		if len(status.Items) != 1 {
 			writeError(w, r, 404, "not_found_or_forbidden", "Configuration was not found in this workspace.")
 			return
 		}
-		writeJSON(w, 200, SuccessResponse{Data: status.Environments[0]})
+		writeJSON(w, 200, SuccessResponse{Data: status.Items[0]})
 	})
 }

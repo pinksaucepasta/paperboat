@@ -49,7 +49,8 @@ var exampleHelpTexts = map[string]helpText{
 	"pb env vault delete": {Example: `
   pb env vault delete staging`},
 	"pb session join": {Example: `
-  pb session join session_abc123`},
+  pb session join session_abc123
+  pb session join https://console.example.com/terminal/session_abc123`},
 	"pb session participants": {Example: `
   pb session participants session_abc123`},
 	"pb session remove": {Example: `
@@ -74,8 +75,8 @@ var exampleHelpTexts = map[string]helpText{
   pb team bucket set acme --endpoint https://s3.example.com --region eu-1 --bucket acme-files --access-key-id KEYID`},
 	"pb team scim map": {Example: `
   pb team scim map acme Engineering member`},
-	"pb team scim setup": {Example: `
-  pb team scim setup acme`},
+	"pb team scim token": {Example: `
+  pb team scim token acme`},
 	"pb team scim status": {Example: `
   pb team scim status acme`},
 	"pb team sso enforce": {Example: `

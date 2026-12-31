@@ -18,12 +18,9 @@ import java.util.concurrent.Executors
 
 /**
  * The VPN: one TUN that routes only 100.127.0.0/16 (the device's view of machines) with DNS at 100.127.0.1, so other apps
- * reach machines while the device's own traffic keeps its normal path; with an exit node chosen it takes every public
- * address too (the core's vpn.routes). This app is excluded from its own VPN, so the
- * core's peer sockets and DNS forwarding never loop through it (the effect of protect(), as in
- * ~/ref/tailscale-android/libtailscale/backend.go:256-269, for every socket at once). Lifecycle follows
- * ~/ref/tailscale-android/android/src/main/java/com/tailscale/ipn/IPNService.kt:48-131: foreground first, stop on revoke.
- * A start that cannot finish (signed out, Android refused) says why in a notice (Notices), never only by vanishing.
+ * reach machines while the device's own traffic keeps its normal path; with an exit node it takes every public address
+ * too (the core's vpn.routes). This app is excluded from its own VPN, so the core's peer sockets and DNS forwarding
+ * never loop through it. Foreground first, stop on revoke. A start that cannot finish says why in a notice (Notices).
  */
 class PaperboatVpnService : VpnService() {
     private val worker = Executors.newSingleThreadExecutor()
@@ -190,11 +187,8 @@ class PaperboatVpnService : VpnService() {
 
     /**
      * Holds the process in the foreground while the user signs in in the browser, so Android neither freezes it nor
-     * cuts its network before the approval arrives (tailscale-android App.kt:620-635 starts its VPN service
-     * foreground-only for this, IPNService.kt:62-67). With VPN consent the type is systemExempted, as there; before
-     * consent Android 14+ refuses systemExempted (it needs the ACTIVATE_VPN app-op or an exact-alarm permission), where
-     * Tailscale only catches the refusal (IPNService.kt:150-156): the closest allowed type is shortService, about 3
-     * minutes, which covers the usual approval.
+     * cuts its network before the approval arrives. With VPN consent the type is systemExempted; before consent
+     * Android 14+ refuses that type, so it is shortService, about 3 minutes, which covers the usual approval.
      */
     private fun hold() {
         if (foreground) return // the VPN is on: already in the foreground
@@ -276,7 +270,7 @@ class PaperboatVpnService : VpnService() {
 
         /**
          * Keeps the process in the foreground while a sign-in waits for the browser; each hold ends with one [release].
-         * Called while the app is still in front (signIn.start), as Tailscale starts it before the browser opens.
+         * Called while the app is still in front (signIn.start).
          */
         fun hold(context: Context): Int {
             val (first, token) = synchronized(Companion) { (++holds == 1) to generation }

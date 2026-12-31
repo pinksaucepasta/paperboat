@@ -45,6 +45,7 @@ type Ticket struct {
 	GuestSessionID         string
 	UserID                 string
 	BrowserSessionID       string
+	CLISessionID           string // pb's sign-in, in place of a browser's
 	TerminalSessionID      string
 	InspectorCredentialID  string
 	RecordingID            string
@@ -103,7 +104,7 @@ func (s TicketStore) Issue(ctx context.Context, in Ticket) (result Ticket, resul
 	} else if in.GuestSessionID != "" {
 		var active bool
 		err = tx.QueryRowContext(ctx, `SELECT c.enabled AND c.expires_at>now() AND g.expires_at>now() AND c.generation=g.code_generation
-   AND c.generation=$2 AND c.role=$3 FROM terminal_guest_sessions g JOIN terminal_code_access c ON c.terminal_session_id=g.terminal_session_id
+   AND c.generation=$2 AND coalesce(terminal_policy_role('',g.terminal_session_id,NULL),c.role)=$3 FROM terminal_guest_sessions g JOIN terminal_code_access c ON c.terminal_session_id=g.terminal_session_id
    WHERE g.id=$1 AND g.terminal_session_id=$4 FOR UPDATE OF g`, in.GuestSessionID, in.PolicyGeneration, in.Role, in.TerminalSessionID).Scan(&active)
 		if err == sql.ErrNoRows {
 			return Ticket{}, ErrTicketInvalid
@@ -113,6 +114,16 @@ func (s TicketStore) Issue(ctx context.Context, in Ticket) (result Ticket, resul
 		}
 		if !active {
 			return Ticket{}, ErrTicketInvalid
+		}
+	} else if in.CLISessionID != "" {
+		var active bool
+		err = tx.QueryRowContext(ctx, `SELECT `+cliSessionActive+` FROM cli_client_sessions cli JOIN users account ON account.id=cli.user_id
+		WHERE cli.id=$1 AND cli.user_id=$2 FOR UPDATE OF cli`, in.CLISessionID, in.UserID).Scan(&active)
+		if err == sql.ErrNoRows || err == nil && !active {
+			return Ticket{}, ErrSessionInactive
+		}
+		if err != nil {
+			return Ticket{}, err
 		}
 	} else {
 		// Serialize issue requests on the browser session so the pending limit is strict.
@@ -132,14 +143,14 @@ func (s TicketStore) Issue(ctx context.Context, in Ticket) (result Ticket, resul
 	}
 	var pending int
 	var retryAfterSeconds float64
-	if err := tx.QueryRowContext(ctx, `SELECT count(*), coalesce(extract(epoch FROM min(expires_at) - now()), 0)::float8 FROM browser_terminal_tickets WHERE (browser_session_id=$1 OR guest_session_id=$1 OR (user_id IS NULL AND recording_share_id=$1)) AND consumed_at IS NULL AND expires_at>now()`, in.principalSessionID()).Scan(&pending, &retryAfterSeconds); err != nil {
+	if err := tx.QueryRowContext(ctx, `SELECT count(*), coalesce(extract(epoch FROM min(expires_at) - now()), 0)::float8 FROM browser_terminal_tickets WHERE (browser_session_id=$1 OR cli_client_session_id=$1 OR guest_session_id=$1 OR (user_id IS NULL AND recording_share_id=$1)) AND consumed_at IS NULL AND expires_at>now()`, in.principalSessionID()).Scan(&pending, &retryAfterSeconds); err != nil {
 		return Ticket{}, err
 	}
 	if pending >= pendingLimit {
 		return Ticket{}, TooManyPendingTicketsError{RetryAfter: max(time.Second, time.Duration(math.Ceil(retryAfterSeconds))*time.Second)}
 	}
-	if _, err := tx.ExecContext(ctx, `INSERT INTO browser_terminal_tickets (token_hash,user_id,browser_session_id,terminal_session_id,origin,role,policy_generation,team_generation,membership_generation,binding_generation,browser_public_key_sha256,expires_at,guest_session_id,inspector_credential_id,recording_id,machine_id,recording_share_id)
-		VALUES ($1,nullif($2,''),nullif($3,''),nullif($4,''),$5,$6,$7,$8,$9,$10,$11,$12,nullif($13,''),nullif($14,''),nullif($15,''),nullif($16,''),nullif($17,''))`, hash[:], in.UserID, in.BrowserSessionID, in.TerminalSessionID, in.Origin, in.Role, in.PolicyGeneration, in.TeamGeneration, in.MembershipGeneration, in.BindingGeneration, in.BrowserPublicKeySHA256, in.ExpiresAt, in.GuestSessionID, in.InspectorCredentialID, in.RecordingID, in.MachineID, in.RecordingShareID); err != nil {
+	if _, err := tx.ExecContext(ctx, `INSERT INTO browser_terminal_tickets (token_hash,user_id,browser_session_id,terminal_session_id,origin,role,policy_generation,team_generation,membership_generation,binding_generation,browser_public_key_sha256,expires_at,guest_session_id,inspector_credential_id,recording_id,machine_id,recording_share_id,cli_client_session_id)
+		VALUES ($1,nullif($2,''),nullif($3,''),nullif($4,''),$5,$6,$7,$8,$9,$10,$11,$12,nullif($13,''),nullif($14,''),nullif($15,''),nullif($16,''),nullif($17,''),nullif($18,''))`, hash[:], in.UserID, in.BrowserSessionID, in.TerminalSessionID, in.Origin, in.Role, in.PolicyGeneration, in.TeamGeneration, in.MembershipGeneration, in.BindingGeneration, in.BrowserPublicKeySHA256, in.ExpiresAt, in.GuestSessionID, in.InspectorCredentialID, in.RecordingID, in.MachineID, in.RecordingShareID, in.CLISessionID); err != nil {
 		return Ticket{}, err
 	}
 	if err := tx.Commit(); err != nil {
@@ -197,24 +208,30 @@ func ticketHash(value string) ([sha256.Size]byte, bool) {
 	return sha256.Sum256(secret), true
 }
 
+// cliSessionActive: pb's own sign-in is in force. One made from an API token or a recipe has no terminal of its own.
+const cliSessionActive = `cli.state='active' AND cli.api_token_id IS NULL AND cli.recipe_id IS NULL AND account.status='active'`
+
 // ticketPrincipalActive holds while the ticket's principal may still use it: the account's browser
 // session and account, the guest's session and its terminal's current access code, or the share itself.
-const ticketPrincipalActive = `((ticket.guest_session_id IS NULL AND EXISTS(
+const ticketPrincipalActive = `((ticket.cli_client_session_id IS NOT NULL AND EXISTS(
+   SELECT 1 FROM cli_client_sessions cli JOIN users account ON account.id=cli.user_id
+   WHERE cli.id=ticket.cli_client_session_id AND cli.user_id=ticket.user_id AND ` + cliSessionActive + `))
+   OR ((ticket.guest_session_id IS NULL AND EXISTS(
    SELECT 1 FROM sessions auth_session JOIN users account ON account.id=auth_session.user_id
    WHERE auth_session.id=ticket.browser_session_id AND auth_session.user_id=ticket.user_id
    AND auth_session.revoked_at IS NULL AND auth_session.expires_at>now() AND account.status='active'))
    OR (ticket.guest_session_id IS NOT NULL AND EXISTS(
     SELECT 1 FROM terminal_guest_sessions g JOIN terminal_code_access c ON c.terminal_session_id=g.terminal_session_id
     WHERE g.id=ticket.guest_session_id AND g.terminal_session_id=ticket.terminal_session_id AND g.expires_at>now()
-    AND c.enabled AND c.expires_at>now() AND c.generation=g.code_generation AND c.generation=ticket.policy_generation AND c.role=ticket.role))
+    AND c.enabled AND c.expires_at>now() AND c.generation=g.code_generation AND c.generation=ticket.policy_generation AND coalesce(terminal_policy_role('',g.terminal_session_id,NULL),c.role)=ticket.role))
    OR (ticket.user_id IS NULL AND ticket.guest_session_id IS NULL AND EXISTS(
     SELECT 1 FROM recording_shares share WHERE share.id=ticket.recording_share_id AND share.recording_id=ticket.recording_id
-    AND (share.expires_at IS NULL OR share.expires_at>now()))))`
+    AND (share.expires_at IS NULL OR share.expires_at>now())))))`
 
-const ticketColumns = `coalesce(ticket.user_id,''),coalesce(ticket.browser_session_id,''),coalesce(ticket.terminal_session_id,''),coalesce(ticket.inspector_credential_id,''),ticket.origin,ticket.role,ticket.policy_generation,ticket.team_generation,ticket.membership_generation,ticket.binding_generation,ticket.browser_public_key_sha256,ticket.expires_at,coalesce(ticket.guest_session_id,''),coalesce(ticket.recording_id,''),coalesce(ticket.machine_id,''),coalesce(ticket.recording_share_id,'')`
+const ticketColumns = `coalesce(ticket.user_id,''),coalesce(ticket.browser_session_id,''),coalesce(ticket.terminal_session_id,''),coalesce(ticket.inspector_credential_id,''),ticket.origin,ticket.role,ticket.policy_generation,ticket.team_generation,ticket.membership_generation,ticket.binding_generation,ticket.browser_public_key_sha256,ticket.expires_at,coalesce(ticket.guest_session_id,''),coalesce(ticket.recording_id,''),coalesce(ticket.machine_id,''),coalesce(ticket.recording_share_id,''),coalesce(ticket.cli_client_session_id,'')`
 
 func (t *Ticket) scanTargets() []any {
-	return []any{&t.UserID, &t.BrowserSessionID, &t.TerminalSessionID, &t.InspectorCredentialID, &t.Origin, &t.Role, &t.PolicyGeneration, &t.TeamGeneration, &t.MembershipGeneration, &t.BindingGeneration, &t.BrowserPublicKeySHA256, &t.ExpiresAt, &t.GuestSessionID, &t.RecordingID, &t.MachineID, &t.RecordingShareID}
+	return []any{&t.UserID, &t.BrowserSessionID, &t.TerminalSessionID, &t.InspectorCredentialID, &t.Origin, &t.Role, &t.PolicyGeneration, &t.TeamGeneration, &t.MembershipGeneration, &t.BindingGeneration, &t.BrowserPublicKeySHA256, &t.ExpiresAt, &t.GuestSessionID, &t.RecordingID, &t.MachineID, &t.RecordingShareID, &t.CLISessionID}
 }
 
 func (s TicketStore) consume(ctx context.Context, value, origin, terminalSessionID, attachmentID string) (Ticket, error) {
@@ -269,6 +286,17 @@ func (s TicketStore) SessionActive(ctx context.Context, userID, browserSessionID
 	return active, err
 }
 
+// CLISessionActive is SessionActive for pb's own sign-in.
+func (s TicketStore) CLISessionActive(ctx context.Context, userID, cliSessionID string) (bool, error) {
+	if s.DB == nil || userID == "" || cliSessionID == "" {
+		return false, nil
+	}
+	var active bool
+	err := s.DB.SQL().QueryRowContext(ctx, `SELECT EXISTS(SELECT 1 FROM cli_client_sessions cli JOIN users account ON account.id=cli.user_id
+		WHERE cli.id=$1 AND cli.user_id=$2 AND `+cliSessionActive+`)`, cliSessionID, userID).Scan(&active)
+	return active, err
+}
+
 func validRole(role string) bool {
 	return role == "owner" || role == "viewer" || role == "interactive" || role == RoleInspector || role == RoleRecording || role == machinechannel.Role
 }
@@ -298,6 +326,9 @@ func validPublicKeySHA256(value string) bool {
 
 // Principal branches remain explicit; guests never participate in account auth.
 func (t Ticket) validPrincipal() bool {
+	if t.CLISessionID != "" {
+		return t.UserID != "" && t.BrowserSessionID == "" && t.GuestSessionID == "" && (t.Role == "" || t.Role == "viewer" || t.Role == "interactive")
+	}
 	return (t.GuestSessionID == "" && t.UserID != "" && t.BrowserSessionID != "") || t.shareVisitor() ||
 		(t.GuestSessionID != "" && t.UserID == "" && t.BrowserSessionID == "" && (t.Role == "viewer" || t.Role == "interactive") && t.TeamGeneration == 0 && t.MembershipGeneration == 0 && t.BindingGeneration == 0)
 }
@@ -321,6 +352,9 @@ func (t Ticket) principalSessionID() string {
 	}
 	if t.GuestSessionID != "" {
 		return t.GuestSessionID
+	}
+	if t.CLISessionID != "" {
+		return t.CLISessionID
 	}
 	return t.BrowserSessionID
 }

@@ -13,14 +13,9 @@ import (
 	"github.com/google/uuid"
 )
 
-// Producer is the server-owned facade for telemetry emitted by adapters. It
-// deliberately accepts only finite enums and opaque identities. Provider
-// responses, URLs, host names, headers, request bodies and errors never enter
-// a producer record.
-//
-// The sinks are optional so a producer can be composed into an application in
-// stages. A nil sink makes the corresponding operation a no-op while keeping
-// the input validation and event construction policy identical.
+// Producer is the server's facade for telemetry from adapters. It accepts only finite enums and opaque identities:
+// provider responses, URLs, host names, headers, bodies and errors never enter a record. A nil sink makes its
+// operation a no-op.
 type Producer struct {
 	Metrics         *sharedmetrics.Metrics
 	Events          *sharedtelemetry.EventLog

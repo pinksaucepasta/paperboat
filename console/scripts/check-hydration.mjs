@@ -1,7 +1,4 @@
-// Browser check: every page renders the same on the server and in the browser. Each page is opened by its
-// address in a zone and language other than the server's; React reports a difference as an error (418, 423 or
-// 425 in a built console, a sentence in next dev). The server's HTML must also hold no "… ago" text.
-//
+// Browser check that every page renders the same on the server and in the browser, in another zone and language.
 // Run against a console with scripts/pages-stub.mjs behind it:
 //   PW_MODULE=<playwright-core/index.mjs> [PW_CHROMIUM=<chrome>] ORIGIN=http://127.0.0.1:3171 node scripts/check-hydration.mjs
 const { chromium } = await import(process.env.PW_MODULE ?? "playwright-core")

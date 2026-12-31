@@ -12,13 +12,9 @@ import (
 
 const defaultCertificateSecretEnvPrefix = "PAPERBOAT_CERT_SECRET_"
 
-// EnvironmentReferenceSource is a reference-only adapter for deployments
-// whose secret manager injects values into the server process environment.
-// Configuration contains only the reference. The resolved bytes are bounded,
-// returned to the caller, and never included in an error or projection.
-// Operators should prefer a native secret-manager implementation in production
-// deployments; this adapter keeps the production constructor testable and
-// does not persist values.
+// EnvironmentReferenceSource is for deployments whose secret manager injects values into the server's environment.
+// Configuration holds only the reference; resolved bytes are bounded and never appear in an error or projection, and
+// nothing is persisted.
 type EnvironmentReferenceSource struct {
 	Prefix    string
 	LookupEnv func(string) (string, bool)

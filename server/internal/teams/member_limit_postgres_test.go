@@ -8,7 +8,7 @@ import (
 	"github.com/pinksaucepasta/paperboat/server/internal/db"
 )
 
-// F21-170: a team holds MaximumMembers people; the member that would be one over is refused with ErrLimit by the
+// A team holds MaximumMembers people; the member that would be one over is refused with ErrLimit by the
 // same capacity check Create, Join and Invite use, and the member before that is still admitted.
 func TestPostgresTeamRefusesTheMemberOverTheLimit(t *testing.T) {
 	f := newPolicyFixture(t)

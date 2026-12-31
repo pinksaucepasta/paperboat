@@ -265,7 +265,7 @@ def t_doctor(src, dst):
 
 
 def t_self(src, dst):
-    """`pb ssh` to the machine you are on works like ssh localhost (decision 2026-11-12): its own sshd, a command runs."""
+    """`pb ssh` to the machine you are on works like ssh localhost: its own sshd, a command runs."""
     done = src.pb('ssh', src.alias, '--', 'echo', 'x', timeout=90)
     assert done.rc == 0 and done.text.strip() == 'x', 'pb ssh to the machine itself: rc %d %r %s' % (done.rc, done.text[-80:], done.errtext[-200:])
     return 'pb ssh to the machine itself ran a command'

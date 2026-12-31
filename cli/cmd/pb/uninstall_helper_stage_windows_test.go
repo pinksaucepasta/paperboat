@@ -13,10 +13,8 @@ import (
 	"github.com/pinksaucepasta/paperboat/cli/internal/hostruntime/statedir"
 )
 
-// pb uninstall of the installed pb.exe: the system runtime step removes C:\Program Files\Paperboat, the folder that
-// pb.exe runs from, and the product step then copied the cleanup helper from that gone path ("Could not remove
-// ...\bin\pb.exe: The system cannot find the path specified", G-13 12-14). The helper is copied before any step, so
-// it outlives the folder, and nothing of Program Files\Paperboat is left; a copy that fails says so in its own words.
+// The system runtime step removes C:\\Program Files\\Paperboat, the folder the installed pb.exe runs from, so the
+// cleanup helper is copied before any step; a copy that fails says so in its own words.
 func TestUninstallHelperOutlivesTheProgramFilesFolder(t *testing.T) {
 	scratch := t.TempDir()
 	product := filepath.Join(scratch, "Program Files", "Paperboat")
@@ -64,9 +62,8 @@ func TestUninstallHelperOutlivesTheProgramFilesFolder(t *testing.T) {
 	}
 }
 
-// The helper's plan names only what is in the owner's profile: statedir.Base() (ProgramData\Paperboat, user\
-// included) goes with the system runtime step, and the helper refuses any path outside the profile, which failed the
-// whole uninstall ("a Paperboat user state path is outside the owner's profile", G-13 12-14).
+// The helper's plan names only what is in the owner's profile: statedir.Base() goes with the system runtime step, and
+// the helper refuses any path outside the profile.
 func TestUninstallHelperPlanLeavesProgramDataToTheSystemStep(t *testing.T) {
 	scratch := t.TempDir()
 	t.Cleanup(statedir.SetBaseForTest(filepath.Join(scratch, "ProgramData", "Paperboat"), filepath.Join(scratch, "run")))

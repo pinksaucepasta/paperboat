@@ -10,6 +10,7 @@ import (
 	"io"
 	"net"
 	"path"
+	"slices"
 	"sort"
 	"strconv"
 	"strings"
@@ -75,8 +76,8 @@ const (
 	IngressAuthorityLifetime = 10 * time.Second
 	IngressRefreshInterval   = 5 * time.Second
 	// IngressFetchTimeout bounds one ingress decisions fetch. It exceeds the control timeout on purpose: the first
-	// answers of a freshly started server take about 2 s (2026-11-12, server swap: 1.7-2.0 s against a 2 s deadline,
-	// so both edges logged a control failure) and a slow answer beats a counted failure. The edge keeps serving the
+	// answers of a freshly started server take about 2 s,
+	// and a slow answer beats a counted failure. The edge keeps serving the
 	// last decisions meanwhile.
 	IngressFetchTimeout = 10 * time.Second
 )
@@ -89,8 +90,8 @@ var ErrIngressDenied = errors.New("connector ingress authority denied")
 type IngressThrottle struct {
 	Hostname  string `json:"hostname"`
 	Workspace string `json:"workspace"`
-	// BytesPerSecond is this edge's share of the workspace's throttled speed: the plan's rate divided by the
-	// number of edges that carry the workspace, so the workspace as a whole stays at the plan's rate.
+	// BytesPerSecond is this edge's share of the workspace's throttled speed: the plan's rate divided
+	// among the edges that carry the workspace by what is asked of each, so the workspace as a whole stays at the plan's rate.
 	BytesPerSecond int64 `json:"bytes_per_second"`
 	// ResetsAt is when the workspace's allowance period ends and full speed resumes; zero when unknown.
 	ResetsAt time.Time `json:"resets_at,omitzero"`
@@ -124,8 +125,7 @@ type IngressUnavailable struct {
 
 // IngressIPRule is the owner's access policy for one hostname. The edge refuses a client address a deny
 // entry matches, or that no allow entry matches when allow is not empty, before opening the origin.
-// FreeRequests marks a publication a Free account owns: its requests meet the Free request rates
-// (edgelimits.FreeRequests). NavigationGated marks a public publication on the Free plan (Paperboat-managed edge): a
+// NavigationGated marks a public publication on the Free plan (Paperboat-managed edge): a
 // browser page load needs a browser sign-in, every other request passes as public. ListedRoutes names the hostname's
 // public routes whose owner saved a list of people: on any plan, page loads there sign in too, and a page is never
 // handed to a request that did not. An entry may carry only these marks. It grants no authority.
@@ -133,7 +133,6 @@ type IngressIPRule struct {
 	Hostname        string   `json:"hostname"`
 	Allow           []string `json:"allow,omitempty"`
 	Deny            []string `json:"deny,omitempty"`
-	FreeRequests    bool     `json:"free_requests,omitempty"`
 	NavigationGated bool     `json:"navigation_gated,omitempty"`
 	ListedRoutes    []string `json:"listed_routes,omitempty"`
 }
@@ -156,23 +155,25 @@ func (e ingressReadFailure) Unwrap() []error { return []error{ErrIngressDenied, 
 // IngressBinding is the single v1 tunnel route/target identity. It is issued by the server, never inferred from reachability
 // or public request headers. Native private HTTP uses the same independently revalidated edge bindings.
 type IngressBinding struct {
-	EnvironmentID           string `json:"environment_id"`
-	AccountID               string `json:"account_id"`
-	TunnelID                string `json:"tunnel_id"`
-	ResourceGeneration      uint64 `json:"resource_generation"`
-	RouteID                 string `json:"route_id"`
-	RouteGeneration         uint64 `json:"route_generation"`
-	TargetID                string `json:"target_id"`
-	TargetGeneration        uint64 `json:"target_generation"`
-	HostID                  string `json:"host_id"`
-	InstallationGeneration  uint64 `json:"installation_generation"`
-	Audience                string `json:"audience"`
-	ConnectionMethod        string `json:"connection_method"`
-	Protocol                string `json:"protocol"`
-	Hostname                string `json:"hostname"`
-	PathPrefix              string `json:"path_prefix"`
-	OriginScheme            string `json:"origin_scheme"`
-	OriginAddress           string `json:"origin_address"`
+	EnvironmentID          string `json:"environment_id"`
+	AccountID              string `json:"account_id"`
+	TunnelID               string `json:"tunnel_id"`
+	ResourceGeneration     uint64 `json:"resource_generation"`
+	RouteID                string `json:"route_id"`
+	RouteGeneration        uint64 `json:"route_generation"`
+	TargetID               string `json:"target_id"`
+	TargetGeneration       uint64 `json:"target_generation"`
+	HostID                 string `json:"host_id"`
+	InstallationGeneration uint64 `json:"installation_generation"`
+	Audience               string `json:"audience"`
+	ConnectionMethod       string `json:"connection_method"`
+	Protocol               string `json:"protocol"`
+	Hostname               string `json:"hostname"`
+	PathPrefix             string `json:"path_prefix"`
+	OriginScheme           string `json:"origin_scheme"`
+	OriginAddress          string `json:"origin_address"`
+	// ServiceID is the published service this route opens: the only way to an address that is not on the machine itself.
+	ServiceID               string `json:"service_id,omitempty"`
 	TLSServerName           string `json:"tls_server_name"`
 	TLSVerification         string `json:"tls_verification"`
 	TLSCASHA256             string `json:"tls_ca_sha256,omitempty"`
@@ -221,7 +222,7 @@ func (b IngressBinding) Validate() error {
 		host, port, err := net.SplitHostPort(b.OriginAddress)
 		ip := net.ParseIP(host)
 		n, portErr := strconv.Atoi(port)
-		if err != nil || portErr != nil || n < 1 || n > 65535 || ip == nil || !ip.IsLoopback() {
+		if err != nil || portErr != nil || n < 1 || n > 65535 || (ip == nil || !ip.IsLoopback()) && !ServiceOriginAllowed(b.ServiceID, b.OriginAddress) {
 			return ErrIngressDenied
 		}
 	}
@@ -347,7 +348,6 @@ const AccessKeyGrantPrefix = "accesskey_"
 // SameAccess reports whether next admits exactly what d admits (route, binding, audience, policy, edge, viewer
 // grant) and differs at most in the carrier that serves it: the same machine's successor carrier after a handover,
 // while d's carrier drains its open streams. Never for native authority, whose signature names one carrier session.
-// Prior art: cloudflared connection/control.go:137 serves in-flight streams on an unregistered connection.
 func (d IngressDecision) SameAccess(next IngressDecision) bool {
 	if d.NativeAuthorization != nil || next.NativeAuthorization != nil {
 		return false
@@ -413,8 +413,9 @@ func sameNativeAuthorization(a, b *PrivateAccessOpen) bool {
 // IngressVersion orders decisions, throttles and http-01 responses by their stable form (the
 // decision id and its issue and expiry times are per-answer values) and returns a version of the
 // whole answer. An edge that sends the version it holds gets only fresh times when nothing else
-// changed (F21-38). Prior art: cloudflared applies remote config only on a version change.
-func IngressVersion(decisions []IngressDecision, throttled []IngressThrottle, blocked []IngressBlock, ipRules []IngressIPRule, offline []IngressOffline, unavailable []IngressUnavailable, http01 []HTTP01Response, entry string) string {
+// changed. A throttle's BytesPerSecond is left out: it follows the traffic, so it goes with every
+// answer instead.
+func IngressVersion(decisions []IngressDecision, throttled []IngressThrottle, blocked []IngressBlock, ipRules []IngressIPRule, offline []IngressOffline, unavailable []IngressUnavailable, http01 []HTTP01Response, entries []string) string {
 	stable := make([][]byte, len(decisions))
 	order := make([]int, len(decisions))
 	for i, d := range decisions {
@@ -437,7 +438,11 @@ func IngressVersion(decisions []IngressDecision, throttled []IngressThrottle, bl
 	sort.Slice(offline, func(a, b int) bool { return offline[a].Hostname < offline[b].Hostname })
 	sort.Slice(unavailable, func(a, b int) bool { return unavailable[a].Hostname < unavailable[b].Hostname })
 	sort.Slice(http01, func(a, b int) bool { return http01[a].Token < http01[b].Token })
-	rest, _ := json.Marshal([]any{throttled, blocked, ipRules, offline, unavailable, http01, entry})
+	steady := slices.Clone(throttled)
+	for i := range steady {
+		steady[i].BytesPerSecond = 0
+	}
+	rest, _ := json.Marshal([]any{steady, blocked, ipRules, offline, unavailable, http01, entries})
 	hash.Write(rest)
 	return hex.EncodeToString(hash.Sum(nil))
 }

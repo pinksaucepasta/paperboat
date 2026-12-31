@@ -16,6 +16,7 @@ import (
 	"github.com/pinksaucepasta/paperboat/cli/internal/hostruntime/recordings"
 	"github.com/pinksaucepasta/paperboat/cli/internal/hostruntime/store"
 	"github.com/pinksaucepasta/paperboat/shared/supportref"
+	"github.com/pinksaucepasta/paperboat/shared/terminaldetails"
 )
 
 var (
@@ -113,7 +114,7 @@ type managedSession struct {
 	inputs           *InputJournal
 	process          PTYProcess
 	exit             *pty.ExitResult
-	sizes            *windowSizes  // which attached window sets the PTY size (F3-17)
+	sizes            *windowSizes  // which attached window sets the PTY size
 	sizeApplying     atomic.Bool   // an asynchronous size application is queued or running
 	sizeGeneration   atomic.Uint64 // generation that requested asynchronous sizing
 	sizeDirty        atomic.Bool   // window state changed since the last application
@@ -133,6 +134,7 @@ type managedSession struct {
 	continuation      screenContinuation
 	questions         terminalQuestions
 	participants      map[string]Participant
+	visible           map[string]bool // what each attachment last said about its window; guarded by opMu
 	recordings        *recordings.Service
 	resumes           map[string]*attachmentResume // in memory only, guarded by opMu
 }
@@ -151,20 +153,23 @@ type CreateRequest struct {
 }
 
 type Snapshot struct {
-	ID                string          `json:"id"`
-	Name              string          `json:"name"`
-	CWD               string          `json:"cwd"`
-	Title             string          `json:"title"`
-	CurrentDirectory  string          `json:"current_directory,omitempty"`
-	ForegroundProcess string          `json:"foreground_process,omitempty"`
-	Dimensions        pty.Dimensions  `json:"dimensions"`
-	State             State           `json:"state"`
-	Generation        uint64          `json:"generation"`
-	EarliestSequence  uint64          `json:"earliest_sequence"`
-	LatestSequence    uint64          `json:"latest_sequence"`
-	Exit              *pty.ExitResult `json:"exit,omitempty"`
-	TerminalModes     TerminalModes   `json:"terminal_modes"`
-	Participants      []Participant   `json:"participants,omitempty"`
+	ID               string `json:"id"`
+	Name             string `json:"name"`
+	CWD              string `json:"cwd"`
+	Title            string `json:"title"`
+	CurrentDirectory string `json:"current_directory,omitempty"`
+	// Status is what the program says about its work, Notice what the owner's phone is to be told of it (a status' state).
+	Status            *terminaldetails.Status `json:"status,omitempty"`
+	Notice            string                  `json:"notice,omitempty"`
+	ForegroundProcess string                  `json:"foreground_process,omitempty"`
+	Dimensions        pty.Dimensions          `json:"dimensions"`
+	State             State                   `json:"state"`
+	Generation        uint64                  `json:"generation"`
+	EarliestSequence  uint64                  `json:"earliest_sequence"`
+	LatestSequence    uint64                  `json:"latest_sequence"`
+	Exit              *pty.ExitResult         `json:"exit,omitempty"`
+	TerminalModes     TerminalModes           `json:"terminal_modes"`
+	Participants      []Participant           `json:"participants,omitempty"`
 	// Recording is set while the session is recorded: every attached client shows REC.
 	Recording *recordings.State `json:"recording,omitempty"`
 }
@@ -408,7 +413,7 @@ func (m *Manager) Create(ctx context.Context, request CreateRequest) (Snapshot, 
 	_, generation := session.lifecycle.Snapshot()
 	session.inputs = NewBoundedInputJournal(generation, m.config.MaxInputDecisions)
 	session.process = process
-	session.identification = identificationTracker{}
+	session.identification = newIdentification(process)
 	session.liveProcess.Store(&liveProcess{process: process, generation: generation})
 	m.startOutputPersistence(session)
 	m.mu.Lock()
@@ -425,6 +430,7 @@ func (m *Manager) Create(ctx context.Context, request CreateRequest) (Snapshot, 
 // acknowledgement. session.opMu must be held.
 func (s *managedSession) removeParticipantLocked(attachmentID string) {
 	delete(s.participants, attachmentID)
+	delete(s.visible, attachmentID)
 	delete(s.resumes, attachmentID)
 	s.interruptMu.Lock()
 	delete(s.interrupts, attachmentID) // a Ctrl-C answer waits for its key only while the attachment lives

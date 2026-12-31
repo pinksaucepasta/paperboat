@@ -112,7 +112,7 @@ func TestLoadTrustAcceptsRevocationsLargerThanOldCap(t *testing.T) {
 	revocations := filepath.Join(directory, "revocations.json")
 	usageKey := filepath.Join(directory, "usage.json")
 	writeTrust(t, jwks, fmt.Sprintf(`{"keys":[{"kty":"OKP","crv":"Ed25519","use":"sig","alg":"EdDSA","kid":"connector","x":"%s"}]}`, base64.RawURLEncoding.EncodeToString(public)), 0644)
-	// 2 MiB of JSON whitespace: valid document, larger than the old 1 MiB cap.
+	// 2 MiB of JSON whitespace: a valid document, still loads.
 	writeTrust(t, revocations, `{"jtis":[],"environments":[],"connector_generations":[],"key_ids":[]`+strings.Repeat(" ", 2<<20)+`}`, 0644)
 	writeTrust(t, usageKey, fmt.Sprintf(`{"key_id":"usage","edge_node_id":"edge-test","private_key":"%s"}`, base64.RawURLEncoding.EncodeToString(private)), 0600)
 	if _, err := LoadTrust(jwks, revocations, usageKey); err != nil {

@@ -201,8 +201,8 @@ def browser_env(env):
 
 def delete_accounts(results, directory=None, env=None):
     """Deletes the throwaway accounts whose login a killed smoke left in this cell's TMPDIR (each by its own session: exact
-    account). `env`: the smoke's environment (its browser settings; on 2026-12-08 this ran without ORIGIN and PW_CHROMIUM
-    and left an account behind)."""
+    account). `env`: the smoke's environment (its browser settings; without ORIGIN and PW_CHROMIUM
+    an account is left behind)."""
     left = []
     states = sorted((Path(results) / 'tmp').glob('fx-*/state.json'))
     run_env = browser_env(env) if states else None

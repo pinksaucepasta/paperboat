@@ -1,6 +1,6 @@
 // Package controltest is a stand-in control plane for browser-terminal control tests, behind a TLS
 // proxy that cuts held streams the way Caddy does when a reload's stream_close_delay ends:
-// closeConnections (modules/caddyhttp/reverseproxy/streaming.go) writes a websocket Close frame with
+// it writes a websocket Close frame with
 // status 1001 (going away) to the client and closes both connections.
 package controltest
 

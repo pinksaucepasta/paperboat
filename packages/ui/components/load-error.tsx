@@ -1,22 +1,22 @@
 "use client"
 
 import { useState } from "react"
-import { isFinalRefusal } from "@/lib/api-error"
+import { here, loadFailure, teamSignInPath, teamToSignIn } from "@/lib/api-error"
 import { cn } from "@/lib/utils"
 import { Button } from "@/components/button"
 import { ErrorReference } from "@/components/error-reference"
 import { InPlaceOf } from "@/components/skeletons"
 
 /**
- * A list or page that couldn't load: one muted line, Retry and the error's reference. A refusal (403, such as a team that
- * requires SSO, or an used-up bandwidth allowance) shows the server's sentence instead, since retrying won't help.
+ * A list or page that couldn't load: one muted line and Retry. A refusal (4xx, such as a team that requires SSO or a
+ * tunnel that does not exist) shows the server's sentence, without Retry where that cannot help.
  */
 export function LoadError({
   what,
   error,
   retry,
-  sentence = `Couldn’t load ${what}.`,
-  final = isFinalRefusal(error),
+  sentence = loadFailure(error).sentence ?? `Couldn’t load ${what}.`,
+  final = loadFailure(error).final,
   instead,
   className,
 }: {
@@ -34,10 +34,14 @@ export function LoadError({
   className?: string
 }) {
   const [trying, setTrying] = useState(false)
+  const team = teamToSignIn(error)
   const again = async () => {
     setTrying(true)
-    await retry()
-    setTrying(false)
+    try {
+      await retry()
+    } finally {
+      setTrying(false)
+    }
   }
   const layout = cn(
     "flex flex-col items-center justify-center gap-1 py-12 text-sm text-muted-foreground *:justify-center",
@@ -49,7 +53,14 @@ export function LoadError({
   ) : (
     <div className={layout}>
       {final ? (
-        <span className="text-center">{error.message}</span>
+        <span className="flex flex-wrap items-center gap-x-3 gap-y-2 text-center">
+          {error.message}
+          {team && (
+            <Button variant="outline" onClick={() => window.location.assign(teamSignInPath(team, here()))}>
+              Sign in
+            </Button>
+          )}
+        </span>
       ) : (
         <span className="flex flex-wrap items-center gap-x-3 gap-y-2">
           {sentence}

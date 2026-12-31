@@ -68,9 +68,9 @@ func renderServiceConfig(config ServiceConfig) (string, []byte, error) {
 		"ListenAddress 127.0.0.1",
 		"ListenAddress ::1",
 		"Protocol 2",
-		// No global PasswordAuthentication: stock Windows OpenSSH leaves it commented,
-		// so OpenSSH's default (yes) lets every other account keep its password, as
-		// its own sshd does on Linux and macOS (F5-11). The setup account is key-only below.
+		// No global PasswordAuthentication: stock Windows OpenSSH leaves it commented, so OpenSSH's default (yes) lets
+		// every other account keep its password, as its own sshd does on Linux and macOS. The setup account is key-only
+		// below.
 		"KbdInteractiveAuthentication no",
 		"PermitEmptyPasswords no",
 		"PubkeyAuthentication yes",

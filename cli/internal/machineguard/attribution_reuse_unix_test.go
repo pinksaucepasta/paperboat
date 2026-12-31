@@ -3,6 +3,7 @@
 package machineguard
 
 import (
+	"errors"
 	"fmt"
 	"net"
 	"os"
@@ -15,3 +16,5 @@ func attributedToSelf(accepted net.Conn) error {
 	}
 	return err
 }
+
+func portInUse(err error) bool { return errors.Is(classifyProtectedBindError(err), ErrPortInUse) }

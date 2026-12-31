@@ -9,7 +9,6 @@ import { Facts, Panel } from "@/components/page"
 import { dangerChip } from "@/components/section"
 import { Time } from "@/components/time"
 import { Button } from "@/components/button"
-import { Skeleton } from "@/components/ui/skeleton"
 import { operatorAction, type Schemas } from "@/lib/api"
 import { useNow } from "@/lib/use-now"
 
@@ -18,23 +17,24 @@ type Status = Schemas["MaintenanceStatus"]
 export function Maintenance() {
   const status = useMaintenance()
   const s = status.data
-  if (status.isPending) return <Skeleton className="h-24 w-full" />
-  if (!s) return <ErrorBlock what="maintenance mode" error={status.error!} retry={() => status.refetch()} />
+  // Off is the rule, so that is what stands while it loads.
+  if (!s && !status.isPending)
+    return <ErrorBlock what="maintenance mode" error={status.error} retry={() => status.refetch()} />
   return (
     <Panel
       title="Maintenance"
       action={
-        s.on ? (
+        s?.on ? (
           <span className="flex gap-2">
             <Change status={s} />
             <SwitchOff />
           </span>
         ) : (
-          <SwitchOn />
+          <SwitchOn disabled={!s} />
         )
       }
     >
-      {s.on ? (
+      {s?.on ? (
         <Facts
           rows={[
             s.since !== undefined && ["Since", <Time key="since" iso={s.since} />],
@@ -50,7 +50,7 @@ export function Maintenance() {
           between computers that are already open stay open.
         </p>
       )}
-      {s.servers_on_by_file.length > 0 && (
+      {s && s.servers_on_by_file.length > 0 && (
         <p className="max-w-prose text-sm text-muted-foreground">
           <ByFile machines={s.servers_on_by_file} />
         </p>
@@ -81,6 +81,7 @@ function NoticeDialog({
   title: string
   description: string
   submitLabel: string
+  pendingLabel: string
   trigger: (open: () => void) => React.ReactNode
 }) {
   const [open, setOpen] = useState(false)
@@ -121,16 +122,17 @@ function NoticeDialog({
   )
 }
 
-function SwitchOn() {
+function SwitchOn({ disabled }: { disabled: boolean }) {
   return (
     <NoticeDialog
       title="Turn on maintenance?"
       description="Every request of users, computers and tunnels is refused until you switch it off."
       submitLabel="Turn on"
+      pendingLabel="Turning on…"
       // The server has no name of its own; the address of its panel is what tells one server from another.
       confirmName={typeof window === "undefined" ? undefined : window.location.hostname}
       trigger={(open) => (
-        <Button variant="secondary" size="lg" className={dangerChip} onClick={open}>
+        <Button variant="secondary" size="lg" className={dangerChip} disabled={disabled} onClick={open}>
           Turn on
         </Button>
       )}
@@ -145,6 +147,7 @@ function Change({ status }: { status: Status }) {
       title="Change the maintenance notice"
       description="Maintenance stays on. People see the new text and time."
       submitLabel="Save"
+      pendingLabel="Saving…"
       trigger={(open) => (
         <Button variant="outline" size="lg" onClick={open}>
           Change
@@ -161,11 +164,12 @@ function SwitchOff() {
       description="Users, computers and tunnels work again. Computers come back over a few minutes."
       target="maintenance"
       reason
-      submitLabel="Switch off"
+      submitLabel="Turn off"
+      pendingLabel="Turning off…"
       run={(h) => put(h, { on: false })}
       trigger={(open) => (
         <Button size="lg" onClick={open}>
-          Switch off
+          Turn off
         </Button>
       )}
     />

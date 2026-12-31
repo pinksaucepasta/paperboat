@@ -34,6 +34,7 @@ const (
 	commandRejectConfigRepositoryCredentials
 	commandRejectPrivateAccessNoPermission
 	commandRejectPrivateAccessTeamOff
+	commandRejectPrivateAccessPortBlocked
 	commandRejectTeamReserved
 	commandRejectTeamRequestInvalid
 	commandRejectTeamSeatRequired
@@ -94,6 +95,8 @@ func (e commandRejection) Error() string {
 		return "You do not have private access to this machine in this team. Ask a team owner or admin to give you its private_access permission."
 	case commandRejectPrivateAccessTeamOff:
 		return "Private access is turned off for this team, so its machines' ports are not reachable. A team owner or admin can turn it on in the team settings."
+	case commandRejectPrivateAccessPortBlocked:
+		return e.detail
 	case commandRejectTeamReserved:
 		return "That team name is already reserved. Choose another name, or run the original `pb team create` command again to reuse its payment."
 	case commandRejectTeamRequestInvalid:
@@ -124,7 +127,7 @@ func (e commandRejection) Error() string {
 	case commandRejectDefaultSessionDelete:
 		return "The default session cannot be deleted. Select another closed session."
 	case commandRejectOpenSessionDelete:
-		return "close the terminal session before deleting its record."
+		return "Close the terminal session first with `pb session close <machine> <session>`, then delete it."
 	case commandRejectMissingServer:
 		return "Paperboat server is not configured; set server_url or use --server."
 	case commandRejectUpdateVerification:
@@ -144,7 +147,7 @@ func (e commandRejection) Error() string {
 	case commandRejectNoninteractiveHome:
 		return "pb requires a command or machine when used without an interactive terminal"
 	}
-	return "Paperboat could not finish the command. Check the current state before retrying."
+	return "The command did not finish. Check the current state and try again."
 }
 func (e commandRejection) Unwrap() error { return e.cause }
 

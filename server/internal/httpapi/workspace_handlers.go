@@ -20,8 +20,8 @@ func workspacesList(service *workspace.Service) http.HandlerFunc {
 			writeWorkspaceError(w, r, err)
 			return
 		}
-		if auth.ScopedToken(r.Context()).Valid { // a scoped token does not see its creator's other workspaces
-			only, _ := workspace.FromContext(r.Context())
+		if auth.ScopedToken(r.Context()).Valid || teamPin(r.Context()) != "" { // a scoped token, or a team's, does not see its creator's other workspaces
+			only, _ := workspace.Pinned(r.Context())
 			items = slices.DeleteFunc(items, func(i workspace.Item) bool { return i.ID != only.ID })
 		}
 		writeJSON(w, http.StatusOK, SuccessResponse{Data: map[string]any{"items": items}})

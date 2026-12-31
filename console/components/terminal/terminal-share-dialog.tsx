@@ -2,12 +2,14 @@
 
 import { CaretDownIcon, CheckIcon, CopyIcon } from "@phosphor-icons/react"
 import { useMutation, useQueryClient } from "@tanstack/react-query"
+import Link from "next/link"
 import { useEffect, useRef, useState } from "react"
 import { toast } from "sonner"
 import { useApiQuery, workspacesQuery } from "@/lib/api"
 import { useNow } from "@/lib/use-now"
 import {
   codeInUse,
+  guestsStillIn,
   inviteText,
   rememberCode,
   terminalLink,
@@ -24,6 +26,8 @@ import {
   type CodeAccess,
 } from "@/lib/terminal/queries"
 import type { TerminalSession } from "@/lib/terminal/use-terminal-connection"
+import { limitOf, typists, undecidedText } from "@/lib/terminal/workspace-policy"
+import { setWorkspace } from "@/lib/workspace"
 import {
   AlertDialog,
   AlertDialogAction,
@@ -35,6 +39,7 @@ import {
   AlertDialogTitle,
 } from "@/components/alert-dialog"
 import { Button } from "@/components/button"
+import { DangerButton } from "@/components/danger-button"
 import { Dialog, DialogContent, DialogFooter, DialogHeader, DialogTitle } from "@/components/dialog"
 import {
   DropdownMenu,
@@ -44,7 +49,9 @@ import {
   DropdownMenuTrigger,
 } from "@/components/dropdown-menu"
 import { Field, FieldLabel } from "@/components/ui/field"
+import { KeptPart } from "@/components/kept"
 import { Skeleton } from "@/components/ui/skeleton"
+import { useCount } from "@/lib/last-count"
 import { Switch } from "@/components/switch"
 import { CopyButton, useCopy } from "@/components/copy-button"
 import { ErrorMessage, errorToast } from "@/components/error-reference"
@@ -81,7 +88,7 @@ export function TerminalShareDialog({
     <Dialog open={open} onOpenChange={onOpenChange}>
       <DialogContent className="gap-4 sm:max-w-md">
         <DialogHeader>
-          <DialogTitle className="pr-8 wrap-anywhere">Share {session.name}</DialogTitle>
+          <DialogTitle>Share {session.name}</DialogTitle>
         </DialogHeader>
         <p className="text-sm text-muted-foreground">
           Everyone who joins sees this terminal live, including any secrets shown in it.
@@ -90,6 +97,16 @@ export function TerminalShareDialog({
       </DialogContent>
     </Dialog>
   )
+}
+
+/** Whether it can be stopped and whether an invite can be copied. */
+const offersOf = (policy: AccessPolicy, code: CodeAccess) => {
+  const rules = policy.workspace_policy
+  const refused = rules.sharing === "off" || rules.everyone === "none"
+  return [
+    policy.audience !== "owner" || codeInUse(code),
+    !refused && (policy.audience !== "owner" || rules.sharing !== "emails"),
+  ]
 }
 
 type Audience = { audience: AccessPolicy["audience"]; emails: string[]; typists: string[] }
@@ -151,7 +168,35 @@ function Share({
     },
   })
 
-  if (policy.isPending || access.isPending) return <Skeleton className="h-40" />
+  // The buttons it had: Stop sharing and Copy invite, a bit each.
+  const known = policy.data && access.data
+  const buttons = useCount(
+    "share-buttons",
+    known && offersOf(policy.data, access.data).reduce((bits, offered, bit) => bits + (offered ? 1 << bit : 0), 0),
+    3,
+  )
+  if (policy.isPending || access.isPending)
+    return (
+      <>
+        <KeptPart name="share" first={254} />
+        <DialogFooter>
+          {(buttons & 1) > 0 && (
+            <DangerButton className="sm:mr-auto sm:-ml-2.5" disabled>
+              Stop sharing
+            </DangerButton>
+          )}
+          <Button variant="secondary" size="lg" onClick={onDone}>
+            Done
+          </Button>
+          {(buttons & 2) > 0 && (
+            <Button size="lg" disabled>
+              <CopyIcon data-icon="inline-start" />
+              Copy invite
+            </Button>
+          )}
+        </DialogFooter>
+      </>
+    )
   if (policy.isError || access.isError)
     return (
       <LoadError
@@ -175,72 +220,126 @@ function Share({
     ? (workspaces?.find((workspace) => workspace.id === session.owner_team_id)?.name ?? "your team")
     : undefined
 
+  const rules = saved.workspace_policy
+  const policyName = team ? "team policy" : "policy"
+  const typing = typists(rules.can_type)
+  const teamRights = rules.everyone
+    ? `They can watch. Only you can type (${policyName}).`
+    : typing === "everyone"
+      ? `They can type (${policyName}).`
+      : typing
+        ? `They can watch. ${typing} can type (${policyName}).`
+        : "They can watch. Only you can type."
+  const shared = shown.audience !== "owner" || codeInUse(code)
+  const stopButton = shared && (
+    <DangerButton className="sm:mr-auto sm:-ml-2.5" disabled={stop.isPending} onClick={() => stop.mutate()}>
+      {stop.isPending ? "Stopping…" : "Stop sharing"}
+    </DangerButton>
+  )
+  if (rules.sharing === "off" || rules.everyone === "none")
+    return (
+      <>
+        <KeptPart name="share">
+          <p className="text-sm" data-terminal-share-refused>
+            Your{" "}
+            <Link
+              href="/access"
+              className="underline underline-offset-4"
+              onClick={() => session.owner_team_id && setWorkspace(session.owner_team_id)}
+            >
+              policy
+            </Link>{" "}
+            doesn’t allow sharing {rules.sharing === "off" ? "terminals" : "this terminal"}.
+          </p>
+        </KeptPart>
+        <DialogFooter>
+          {stopButton}
+          <Button variant="secondary" size="lg" onClick={onDone}>
+            Close
+          </Button>
+        </DialogFooter>
+      </>
+    )
+  const signInOnly = rules.sharing === "emails"
+
   const setPeople = (emails: string[], typists: string[]) =>
     save.mutate({ audience: emails.length ? "specific_emails" : "owner", emails, typists })
 
   return (
-    <div className="flex min-w-0 flex-col gap-4">
-      {team && (
-        <Label className="flex items-center justify-between gap-4 text-sm">
-          <span>
-            Everyone in {team} can join
-            <span className="block text-xs text-muted-foreground">They can watch. Only you can type.</span>
-          </span>
-          <Switch
-            checked={shown.audience === "team"}
-            disabled={save.isPending}
-            onCheckedChange={(on) => save.mutate({ audience: on ? "team" : "owner", emails: [], typists: [] })}
-          />
-        </Label>
-      )}
-
-      {shown.audience !== "team" && (
-        <AccessList
-          entries={shown.emails}
-          disabled={save.isPending}
-          onChange={(emails) =>
-            setPeople(
-              emails,
-              shown.typists.filter((entry) => emails.includes(entry)),
-            )
-          }
-          hint={
-            shown.emails.length
-              ? "Only these people can join, after signing in."
-              : "Leave empty to let anyone with the link and code join."
-          }
-          rowAction={(email) => (
-            <RoleMenu
-              value={shown.typists.includes(email) ? "interactive" : "viewer"}
-              disabled={email.startsWith("*@") || save.isPending}
-              onChange={(role) => {
-                const typists =
-                  role === "interactive" ? [...shown.typists, email] : shown.typists.filter((entry) => entry !== email)
-                if (role === "interactive") setConfirm({ who: email, apply: () => setPeople(shown.emails, typists) })
-                else setPeople(shown.emails, typists)
-              }}
+    <>
+      <KeptPart name="share" className="min-w-0 gap-4">
+        {team && (
+          <Label className="flex items-center justify-between gap-4 text-sm">
+            <span>
+              Everyone in {team} can join
+              <span className="block text-xs text-muted-foreground">{teamRights}</span>
+            </span>
+            <Switch
+              checked={shown.audience === "team"}
+              disabled={save.isPending}
+              onCheckedChange={(on) => save.mutate({ audience: on ? "team" : "owner", emails: [], typists: [] })}
             />
-          )}
-          whenEmpty={<JoiningInfo session={session} access={code} now={now} onConfirm={setConfirm} />}
-        />
-      )}
+          </Label>
+        )}
+
+        {shown.audience !== "team" && (
+          <AccessList
+            entries={shown.emails}
+            disabled={save.isPending}
+            onChange={(emails) =>
+              setPeople(
+                emails,
+                shown.typists.filter((entry) => emails.includes(entry)),
+              )
+            }
+            hint={
+              shown.emails.length
+                ? "Only these people can join, after signing in."
+                : signInOnly
+                  ? `Only people you add can join, after signing in (${policyName}).`
+                  : "Leave empty to let anyone with the link and code join."
+            }
+            rowAction={(email) => (
+              <RoleMenu
+                value={shown.typists.includes(email) ? "interactive" : "viewer"}
+                limit={limitOf(rules, email)}
+                policyName={policyName}
+                disabled={email.startsWith("*@") || save.isPending}
+                onChange={(role) => {
+                  const typists =
+                    role === "interactive"
+                      ? [...shown.typists, email]
+                      : shown.typists.filter((entry) => entry !== email)
+                  if (role === "interactive") setConfirm({ who: email, apply: () => setPeople(shown.emails, typists) })
+                  else setPeople(shown.emails, typists)
+                }}
+              />
+            )}
+            rowNote={(entry) => undecidedText(rules, entry, policyName)}
+            whenEmpty={
+              !signInOnly && (
+                <JoiningInfo
+                  session={session}
+                  access={code}
+                  attached={attached}
+                  watchOnly={rules.everyone === "viewer" ? policyName : undefined}
+                  now={now}
+                  onConfirm={setConfirm}
+                />
+              )
+            }
+          />
+        )}
+      </KeptPart>
 
       <DialogFooter>
-        {(shown.audience !== "owner" || codeInUse(code)) && (
-          <Button
-            variant="ghost"
-            size="lg"
-            className="text-destructive sm:mr-auto sm:-ml-2.5"
-            disabled={stop.isPending}
-            onClick={() => stop.mutate()}
-          >
-            {stop.isPending ? "Stopping…" : "Stop sharing"}
-          </Button>
-        )}
+        {stopButton}
         <Button variant="secondary" size="lg" onClick={onDone}>
           Done
         </Button>
-        <InviteButton session={session} access={shown.audience === "owner" ? code : undefined} now={now} />
+        {(shown.audience !== "owner" || !signInOnly) && (
+          <InviteButton session={session} access={shown.audience === "owner" ? code : undefined} now={now} />
+        )}
       </DialogFooter>
 
       <AlertDialog open={!!confirm} onOpenChange={(next) => !next && setConfirm(null)}>
@@ -264,32 +363,41 @@ function Share({
           </AlertDialogFooter>
         </AlertDialogContent>
       </AlertDialog>
-    </div>
+    </>
   )
 }
 
 function RoleMenu({
   value,
+  limit,
+  policyName,
   disabled,
   onChange,
 }: {
   value: CodeAccess["role"]
+  /** What the policy leaves this person: only watching, or nothing. */
+  limit: "" | "viewer" | "none"
+  policyName: string
   disabled?: boolean
   onChange: (role: CodeAccess["role"]) => void
 }) {
+  if (limit === "none") return <span className="text-xs text-muted-foreground">can’t join ({policyName})</span>
+  const shown = limit || value
   return (
     <DropdownMenu>
       <DropdownMenuTrigger
         disabled={disabled}
         className="inline-flex items-center gap-1 rounded-sm text-xs text-muted-foreground outline-none hover:text-foreground focus-visible:ring-2 focus-visible:ring-ring/30 disabled:pointer-events-none"
       >
-        {value === "interactive" ? "can type" : "can watch"}
+        {shown === "interactive" ? "can type" : "can watch"}
         {!disabled && <CaretDownIcon className="size-3" />}
       </DropdownMenuTrigger>
-      <DropdownMenuContent align="end" className="w-36">
-        <DropdownMenuRadioGroup value={value} onValueChange={(next) => onChange(next as CodeAccess["role"])}>
+      <DropdownMenuContent align="end" className="w-max min-w-36">
+        <DropdownMenuRadioGroup value={shown} onValueChange={(next) => onChange(next as CodeAccess["role"])}>
           <DropdownMenuRadioItem value="viewer">Can watch</DropdownMenuRadioItem>
-          <DropdownMenuRadioItem value="interactive">Can type</DropdownMenuRadioItem>
+          <DropdownMenuRadioItem value="interactive" disabled={limit === "viewer"}>
+            Can type{limit === "viewer" && ` (off in the ${policyName})`}
+          </DropdownMenuRadioItem>
         </DropdownMenuRadioGroup>
       </DropdownMenuContent>
     </DropdownMenu>
@@ -303,11 +411,16 @@ function RoleMenu({
 function JoiningInfo({
   session,
   access,
+  attached,
+  watchOnly,
   now,
   onConfirm,
 }: {
   session: TerminalSession
   access: CodeAccess
+  attached?: { account_id: string }[]
+  /** The policy that lets nobody else type. */
+  watchOnly?: string
   now: number
   onConfirm: (confirm: { who: string; apply: () => void }) => void
 }) {
@@ -343,15 +456,16 @@ function JoiningInfo({
       change.mutate({ role: "viewer" })
     } else if (!code) {
       prepared.current = true
-      change.mutate({ reset: true })
+      change.mutate({ reset: true, role: watchOnly ? "viewer" : undefined })
     }
-  }, [live, code, access.guests.length, now, change])
+  }, [live, code, access.guests.length, now, change, watchOnly])
 
   const guests = access.guests.length
+  const joined = guestsStillIn(access, attached)
   // A new role or expiry means a new code (the server rotates it), which drops current guests.
   const rotate = (next: { role?: CodeAccess["role"]; expiresIn?: Expiry }) => {
     if (next.expiresIn) setExpiresIn(next.expiresIn)
-    const role = next.role ?? access.role
+    const role = watchOnly ? "viewer" : (next.role ?? access.role)
     const apply = () => change.mutate({ reset: true, role, expiresIn: next.expiresIn, confirm: role === "interactive" })
     if (role === "interactive" && access.role !== "interactive") onConfirm({ who: "Anyone with the code", apply })
     else apply()
@@ -377,8 +491,12 @@ function JoiningInfo({
             <span className="min-w-0 flex-1 truncate text-xs text-muted-foreground">
               {live ? "Made in another browser" : "Expired: nobody new can join"}
             </span>
-            <Button variant="ghost" onClick={() => change.mutate({ reset: true })}>
-              New code
+            <Button
+              variant="outline"
+              disabled={change.isPending}
+              onClick={() => change.mutate({ reset: true, role: watchOnly ? "viewer" : undefined })}
+            >
+              {change.isPending ? "Creating…" : "New code"}
             </Button>
           </>
         ) : (
@@ -392,11 +510,16 @@ function JoiningInfo({
             field
             name="guest-role"
             title="Guests"
-            value={access.role}
+            value={watchOnly ? "viewer" : access.role}
             disabled={change.isPending}
             options={[
               { value: "viewer", label: "Can watch" },
-              { value: "interactive", label: "Can type" },
+              {
+                value: "interactive",
+                label: "Can type",
+                detail: watchOnly && `Off in the ${watchOnly}`,
+                disabled: !!watchOnly,
+              },
             ]}
             onChange={(role) => rotate({ role: role as CodeAccess["role"] })}
           />
@@ -418,10 +541,10 @@ function JoiningInfo({
           />
         </Field>
       </div>
-      {guests > 0 && (
-        <p className="text-xs wrap-anywhere text-muted-foreground">
-          {live ? "Joined" : "Still in"}: {access.guests.map((guest) => guest.display_name).join(", ")}. A new code or
-          stopping disconnects them.
+      {joined.length > 0 && (
+        <p className="text-xs wrap-anywhere text-muted-foreground" data-sentence>
+          {live ? "Joined" : "Still in"}: {joined.map((guest) => guest.display_name).join(", ")}. A new code or stopping
+          disconnects them.
         </p>
       )}
     </div>

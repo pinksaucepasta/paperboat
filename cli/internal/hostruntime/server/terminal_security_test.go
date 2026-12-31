@@ -34,6 +34,10 @@ func (h *terminalSecurityHandler) HandleTerminalResize(context.Context, Authoriz
 	return nil
 }
 
+func (h *terminalSecurityHandler) HandleTerminalVisible(context.Context, Authorization, string, string, bool) error {
+	return nil
+}
+
 func (h *terminalSecurityHandler) HandleTerminalActivity(context.Context, Authorization, string, string) error {
 	h.activities++
 	return nil
@@ -175,7 +179,7 @@ func TestBusyStreamOffersALoneByteAsAnInterrupt(t *testing.T) {
 	for _, frame := range []protocol.TerminalInputFrame{
 		{StreamID: 7, Sequence: 5, Data: []byte{3}},
 		{StreamID: 7, Sequence: 5, Data: []byte("ls")},
-		{StreamID: 7, Sequence: 5, Data: []byte("x")}, // a printable key is never an interrupt (N11)
+		{StreamID: 7, Sequence: 5, Data: []byte("x")}, // a printable key is never an interrupt
 		{StreamID: 7, Sequence: 4, Data: []byte{3}},
 		{StreamID: 9, Sequence: 5, Data: []byte{3}},
 	} {

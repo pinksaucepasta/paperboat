@@ -1,6 +1,7 @@
 package main
 
 import (
+	"cmp"
 	"context"
 	"encoding/json"
 	"errors"
@@ -8,7 +9,6 @@ import (
 	"github.com/google/uuid"
 	"io"
 	"net/http"
-	"strings"
 	"sync/atomic"
 	"time"
 
@@ -52,7 +52,7 @@ func addTerminalSharingCommands(root *cobra.Command) {
 	for _, action := range []string{"shared", "participants", "share", "remove", "unshare"} {
 		root.AddCommand(terminalSharingCommand(action))
 	}
-	join := &cobra.Command{Use: "join <session-id>", Short: "Join an explicitly shared terminal with recent output", Args: commandArgs(cobra.ExactArgs(1)), RunE: joinSharedTerminal}
+	join := &cobra.Command{Use: "join <session-id|link>", Short: "Join a shared terminal with recent output", Args: commandArgs(cobra.ExactArgs(1)), RunE: joinSharedTerminal}
 	root.AddCommand(join)
 }
 func terminalSharingCommand(action string) *cobra.Command {
@@ -111,7 +111,7 @@ func terminalSharingCommand(action string) *cobra.Command {
 			if err != nil {
 				return err
 			}
-			sessions, total, err := sharedSessionsEverywhere(c.Context(), client, inventoryFilters(c), maxItems)
+			sessions, total, err := sharedSessionsEverywhere(c.Context(), c.ErrOrStderr(), client, inventoryFilters(c), maxItems)
 			if err != nil {
 				return err
 			}
@@ -194,16 +194,12 @@ type sharedInputSink struct{ io.Writer }
 
 func (sharedInputSink) Close() error { return nil }
 
-func joinSharedTerminal(c *cobra.Command, args []string) (result error) {
-	id := strings.TrimSpace(args[0])
-	if !validTeamCLIIdentifier(id) {
-		return localArgumentError("use an exact shared session ID")
-	}
-	d, err := buildDeps(actionContext(c, nil))
+func joinSharedTerminal(c *cobra.Command, args []string) error {
+	id, site, err := sharedTerminalID(args[0])
 	if err != nil {
 		return err
 	}
-	source, err := configuredMachineID()
+	d, err := buildDeps(actionContext(c, nil))
 	if err != nil {
 		return err
 	}
@@ -211,9 +207,20 @@ func joinSharedTerminal(c *cobra.Command, args []string) (result error) {
 	if err != nil {
 		return err
 	}
-	workspace, err := sharedSessionWorkspace(c.Context(), lookup, id)
+	joiner, workspace, err := edgeJoiner(c, lookup, id, site)
 	if err != nil {
 		return err
+	} else if joiner != nil {
+		return joinThroughEdge(c, d, joiner)
+	}
+	source, err := configuredMachineID()
+	if err != nil {
+		return err
+	}
+	if workspace == "" {
+		if workspace, err = sharedSessionWorkspace(c.Context(), lookup, id); err != nil {
+			return err
+		}
 	}
 	var cursor atomic.Int64
 	attachment := "attachment_" + uuid.NewString()
@@ -279,10 +286,17 @@ func joinSharedTerminal(c *cobra.Command, args []string) (result error) {
 			return state.Role == "viewer", err
 		}, viewOnly.Load, func() { conn.Redial() })
 	}
+	return runSharedTerminal(c, d, conn, viewOnly.Load)
+}
+
+func runSharedTerminal(c *cobra.Command, d *deps, conn *tunnel.ReconnectingConn, viewOnly func() bool) (result error) {
 	defer func() { result = terminalSharingWithCleanup(result, conn.Close()) }()
 	opts := []session.RunOption{session.WithOutput(c.OutOrStdout()), session.WithOutputBufferBytes(d.cfg.Connect.TerminalOutputBufferBytes)}
-	opts = append(opts, session.WithReadOnlyWhile(viewOnly.Load))
-	code, err := session.Run(c.Context(), conn, sharedInputSink{conn}, opts...)
+	opts = append(opts, session.WithReadOnlyWhile(viewOnly))
+	// sharedInputSink offers only Write and Close of the escapes, which have no paste handling behind them here.
+	code, err := runEscapableSession(c.Context(), conn, func() { _ = conn.Close() }, func(detach func()) io.WriteCloser {
+		return sharedInputSink{&escapeInput{out: conn, reconnect: func() { conn.Redial() }, disconnect: detach, lineStart: true}}
+	}, opts...)
 	if err != nil {
 		return err
 	}
@@ -301,11 +315,7 @@ func dialSharedTerminal(ctx context.Context, w io.Writer, dial func(context.Cont
 	if err != nil {
 		return nil, err
 	}
-	role := "interactive"
-	if info.Terminal.ViewOnly() {
-		role = "view only; Ctrl-C detaches"
-	}
-	if _, err := fmt.Fprintf(w, "%s\nShared terminal %s · %s. Use `pb session participants %s` to see participants.\n", terminalSharingNotice, id, role, id); err != nil {
+	if _, err := fmt.Fprintf(w, "%s\nShared terminal %s · %s. Use `pb session participants %s` to see participants.\n", terminalSharingNotice, id, sharedRole(info.Terminal.ViewOnly()), id); err != nil {
 		_ = conn.Close()
 		return nil, terminalSharingOutputFailure(err)
 	}
@@ -333,21 +343,32 @@ func watchSharedRole(ctx context.Context, interval time.Duration, currentlyViewe
 	}
 }
 
+// sharedRole is a person's role in the line that says the terminal is joined, with the way out.
+func sharedRole(viewOnly bool) string {
+	if viewOnly {
+		return "view only; Ctrl-C detaches"
+	}
+	return "interactive; Enter ~ . detaches"
+}
+
 func sharedRoleNotice(viewOnly bool) string {
 	if viewOnly {
 		return "Your role on this shared terminal is now view only; typing stays local and Ctrl-C detaches."
 	}
-	return "Your role on this shared terminal is now interactive; typing reaches the shared shell."
+	return "Your role on this shared terminal is now interactive; typing reaches the shared shell and Enter ~ . detaches."
 }
 
-// reconnectResolveError ends a reconnecting terminal when Paperboat refuses the new grant: a 403 or 404 is a
-// definite answer (the machine was revoked, unshared, the grant or membership removed, or the team's plan
-// suspended), so retrying for minutes only kept a revoked member's terminal open (X-21). The terminal ends with the
-// reason in words. Any other error stays retryable.
+// reconnectResolveError ends a reconnecting terminal when Paperboat refuses the new grant: a 403 or 404 is definite
+// (machine revoked or unshared, grant or membership removed, team plan suspended). The terminal ends with the reason in
+// words; any other error stays retryable.
 func reconnectResolveError(err error) error {
 	var apiErr *api.APIError
 	if errors.As(err, &apiErr) && (apiErr.Status == http.StatusForbidden || apiErr.Status == http.StatusNotFound) {
-		return tunnel.Revoked(accessEndedError{reason: accessEndedReason(apiErr.Code), cause: err})
+		reason := "access ended: " + accessEndedReason(apiErr.Code)
+		if apiErr.Code == api.TeamSSORequiredCode { // still theirs once they have signed in again
+			reason = cmp.Or(apiErr.Message, api.PublicMessage(apiErr.Code))
+		}
+		return tunnel.Revoked(accessEndedError{reason: reason, cause: err})
 	}
 	return err
 }
@@ -357,13 +378,15 @@ type accessEndedError struct {
 	cause  error
 }
 
-func (e accessEndedError) Error() string { return "access ended: " + e.reason }
+func (e accessEndedError) Error() string { return e.reason }
 func (e accessEndedError) Unwrap() error { return e.cause }
 
 func accessEndedReason(code string) string {
 	switch code {
+	case "terminal_session_not_found", "terminal_code_unavailable":
+		return "this terminal has closed or is no longer shared with you. Ask its owner."
 	case "machine_revoked":
-		return "this machine was disconnected or revoked. Repair or reconnect it in the Paperboat dashboard."
+		return "this machine was disconnected or revoked. Reconnect it from Machines in the console."
 	case "workspace_unavailable":
 		return "this workspace is no longer available to your account (you were removed or the team's plan is suspended). Ask the team admin."
 	}

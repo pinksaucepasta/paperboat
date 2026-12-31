@@ -229,8 +229,7 @@ func TestShortBudgetReachesTheLookup(t *testing.T) {
 	_ = connection.CloseWithError(0, "")
 }
 
-// UDP blocked and DNS down: the failed QUIC dial leaves the kept address for the HTTP/2 leg (P-18 real run: the
-// kept edge address was dropped within seconds of the block and the HTTP/2 fallback had nothing to dial).
+// UDP blocked and DNS down: the failed QUIC dial leaves the kept address for the HTTP/2 leg.
 func TestFailedKeptDialKeepsTheAddress(t *testing.T) {
 	defer func(previous func(context.Context, string) ([]net.IPAddr, error)) { lookup = previous }(lookup)
 	lookup = func(context.Context, string) ([]net.IPAddr, error) {

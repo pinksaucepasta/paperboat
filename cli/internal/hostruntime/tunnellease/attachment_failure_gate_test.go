@@ -8,7 +8,8 @@ import (
 	"github.com/pinksaucepasta/paperboat/cli/internal/errorreport"
 )
 
-// X-41: the carrier pool re-dials every second while the edge refuses; one repeating failure is one record per interval.
+// The carrier pool re-dials every second while the edge refuses; one repeating failure is one record
+// per interval.
 func TestRepeatingDialFailureIsRecordedOncePerInterval(t *testing.T) {
 	attachmentFailureLast.Clear()
 	var seen int

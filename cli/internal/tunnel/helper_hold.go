@@ -6,24 +6,17 @@ import (
 	"time"
 )
 
-// Ctrl-C hold (F3-11). A lone Ctrl-C leaves megabytes of output already on its way (compressed 100:1 it fits the
-// transport buffers), which the console then paints at a few hundred KB/s long after the program is gone. From the
-// moment the key is sent the daemon holds incoming terminal output instead of passing it on, still reading at full
-// speed, until the host answers the key (terminal_input_result carries interrupt_through and interrupt_discarded):
-//   - discarded: the host dropped this viewer's queued output up to through and sends a screen instead. The held output
-//     up to through is dropped; later arrivals up to through are dropped too (they were already in flight). The screen
-//     (channel 3) is never held, and what was held before it is dropped: the screen covers it.
-//   - not discarded (idle prompt, small backlog, the key was data in raw mode): the held output is released unchanged,
-//     nothing repainted, scrollback kept.
+// Ctrl-C hold. A lone Ctrl-C leaves megabytes of output already on its way, which a slow console paints long after the
+// program is gone. So from the moment the key is sent the daemon holds incoming terminal output, still reading at full
+// speed, until the host answers (interrupt_through, interrupt_discarded):
+//   - discarded: the host dropped this viewer's queued output up to through and sends a screen instead. Output up to
+//     through is dropped, held or still in flight. The screen (channel 3) is never held, and it covers what was.
+//   - not discarded (idle prompt, small backlog, raw mode): the held output is released unchanged, scrollback kept.
 //   - no answer within helperHoldTimeout, a refused key, a full hold buffer or the end of the stream: released unchanged.
 //
-// The hold never waits for the terminal. A slow or paused terminal leaves the read loop waiting to hand a chunk to Read; the key
-// must still leave and the answer must still be read, or Ctrl-C takes as long as that chunk takes to paint (X-24: up to 128 KiB,
-// 2 s at 64 KiB/s) and never leaves a paused terminal. A new hold takes what such a send has not passed on yet.
-//
-// Eternal Terminal does the same with its own queues on an interrupt (client filterDroppable, TerminalClient.cpp, flush
-// from 64 KiB, WriteBuffer.hpp); here the host decides what was discarded and says so.
-// helperHoldTimeout is a variable so tests can shorten it.
+// The hold never waits for the terminal: the key must leave and the answer be read even while a paused terminal keeps
+// the read loop waiting. A new hold takes what such a send has not passed on yet. helperHoldTimeout is a variable so
+// tests can shorten it.
 var helperHoldTimeout = 3 * time.Second
 
 const helperHoldMaxBytes = 8 << 20
@@ -229,10 +222,9 @@ func (c *helperTerminalConn) resolveHold(etx, through uint64, discarded bool) {
 	c.deliver(held...)
 }
 
-// skipDropped applies a discarded Ctrl-C's cut to output that was already queued for Read when the answer came: a flood
-// leaves up to helperOutputQueueDecodedLimit (16 MiB) there, and painting it takes as long as the flood took to print
-// (measured X-24: 19 MB for 40 s after Ctrl-C). It takes no lock: hold.order is held while waiting for Read to take from
-// the same queue.
+// skipDropped applies a discarded Ctrl-C's cut to output already queued for Read when the answer came: a flood leaves
+// up to terminalOutputQueueChunks frames there, which would take as long to paint as the flood took to print. It takes no
+// lock: hold.order is held while waiting for Read to take from the same queue.
 func (c *helperTerminalConn) skipDropped(output helperOutput) (helperOutput, bool) {
 	limit := c.hold.readDrop.Load()
 	if limit == 0 || output.checkpoint || !output.byteCursor {

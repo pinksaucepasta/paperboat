@@ -6,8 +6,7 @@ import (
 	"time"
 )
 
-// Ported tail of the deleted PlanOwnerMaintenance test: Plan/Load/Clear are
-// gone, but the live OwnerMaintenancePendingError.Error() text must still leak
+// The OwnerMaintenancePendingError.Error() text must leak
 // neither the candidate ID nor the version.
 func TestPlanOwnerMaintenancePersistsAndExactRetryKeepsDeadline(t *testing.T) {
 	now := time.Date(2026, time.October, 8, 12, 0, 0, 0, time.FixedZone("test", 5*60*60+30*60))

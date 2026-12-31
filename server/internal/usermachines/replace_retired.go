@@ -13,23 +13,19 @@ import (
 	"github.com/pinksaucepasta/paperboat/server/internal/db/dbsqlc"
 	"github.com/pinksaucepasta/paperboat/server/internal/machinealias"
 	"github.com/pinksaucepasta/paperboat/server/internal/machineevents"
+	"github.com/pinksaucepasta/paperboat/server/internal/teams"
 )
 
-// ReplaceRetiredMachineTx removes the disconnected or revoked record of a computer that was
-// added again. The caller has already proved it is the same computer (the new machine reports
-// SSH host keys the retired record owned) and that both records belong to userID.
-//
-// The removal is the normal machine removal: the ENV fence, peer authority, host-key claims,
-// sessions and control credentials of the retired record are released, and its audit history
-// stays (the row is soft-deleted and audit events are separate). The new machine then takes the
-// exact name the retired record held when it only got a numbered variant of it.
+// ReplaceRetiredMachineTx removes the disconnected or revoked record of a computer that was added again; the caller has
+// proved it is the same computer (SSH host keys) and that both records belong to userID. It is the normal removal, so
+// audit history stays. The new machine takes the retired record's exact name if it only got a numbered variant.
 func (s *Service) ReplaceRetiredMachineTx(ctx context.Context, tx *db.Tx, userID, retiredID, replacementID string) error {
 	_, err := s.replaceMachineTx(ctx, tx, userID, retiredID, replacementID, true)
 	return err
 }
 
-// ErrReplacementTeamMismatch refuses a replacement across ownership scopes: a personal record never replaces a
-// team one, and a record of one team never replaces a record of another team.
+// ErrReplacementTeamMismatch refuses a replacement across ownership scopes: a team's record never replaces a personal
+// one or another team's.
 var ErrReplacementTeamMismatch = errors.New("a machine record can only replace one in the same ownership scope")
 
 // ErrAlreadyReplaced reports that another machine already took over the old record, so this replacement did not
@@ -42,7 +38,6 @@ var ErrAlreadyReplaced = errors.New("the old machine record was already replaced
 // (make-before-break). The replacement takes the old record's local address and exact name in the same
 // transaction. The caller is the account owner, who may remove the old record anyway, so its state is not
 // checked; an old record that is already gone is a no-op, so a retry after a lost answer succeeds.
-// Prior art: Tailscale RegisterRequest.OldNodeKey (tailcfg/tailcfg.go) re-keys the same node, which keeps its address.
 func (s *Service) ReplaceMachine(ctx context.Context, userID, retiredID, replacementID string) error {
 	retiredID, replacementID = strings.TrimSpace(retiredID), strings.TrimSpace(replacementID)
 	if retiredID == "" || replacementID == "" || retiredID == replacementID {
@@ -50,10 +45,15 @@ func (s *Service) ReplaceMachine(ctx context.Context, userID, retiredID, replace
 	}
 	var replaced bool
 	if err := s.db.InTx(ctx, func(ctx context.Context, tx *db.Tx) error {
+		if err := teams.Lock(ctx, tx); err != nil { // before the machines' rows, as every writer of a team
+			return err
+		}
 		var err error
 		replaced, err = s.replaceMachineTx(ctx, tx, userID, retiredID, replacementID, false)
 		return err
-	}); err != nil || !replaced {
+	}); errors.Is(err, ErrReplacementTeamMismatch) {
+		return s.nameSSORefusal(ctx, userID, retiredID, err)
+	} else if err != nil || !replaced {
 		return err
 	}
 	return s.RevokeUserMachineSessions(ctx, retiredID, "user_machine_deleted")
@@ -101,7 +101,17 @@ func (s *Service) replaceMachineTx(ctx context.Context, tx *db.Tx, userID, retir
 	if err != nil {
 		return false, err
 	}
-	if retired.OwnerTeamID != replacement.OwnerTeamID {
+	// A fresh computer is somebody's own first. Whoever may install the team's machine again puts it in the old one's
+	// place; host keys alone (onlyRetired) do not: a cloned image has them too.
+	joins := !onlyRetired && retired.OwnerTeamID.Valid && !replacement.OwnerTeamID.Valid
+	if joins {
+		if _, err := mayInstallTx(ctx, tx, userID, retired); errors.Is(err, ErrMachineIdentityConflict) {
+			joins = false
+		} else if err != nil {
+			return false, err
+		}
+	}
+	if retired.OwnerTeamID != replacement.OwnerTeamID && !joins {
 		if onlyRetired {
 			return false, nil
 		}
@@ -120,6 +130,11 @@ func (s *Service) replaceMachineTx(ctx context.Context, tx *db.Tx, userID, retir
 	if err := s.auditReplacedTx(ctx, tx, userID, retired, replacement.ID); err != nil {
 		return false, err
 	}
+	if joins {
+		if replacement, err = moveToTeamOfTx(ctx, tx, userID, retired, replacement); err != nil {
+			return false, err
+		}
+	}
 	if err := adoptControlSyncLease(ctx, tx, retired.ID, replacement.ID); err != nil {
 		return false, err
 	}
@@ -127,7 +142,9 @@ func (s *Service) replaceMachineTx(ctx context.Context, tx *db.Tx, userID, retir
 	// implicit host-key path only reclaims a name the new record got as a numbered variant of it.
 	if replacement.Alias != retired.Alias && (!onlyRetired || isNumberedVariant(replacement.Alias, retired.Alias)) {
 		// Part of the replacement, on the row locked above: RenameUserMachine would refuse a suspended team's.
-		if _, err := tx.Exec(ctx, `UPDATE paperboat.user_machines SET alias=$2,updated_at=now(),version=version+1 WHERE id=$1`, replacement.ID, retired.Alias); err != nil {
+		// A name another machine or a service took since the old record gave it up stays theirs.
+		if _, err := tx.Exec(ctx, `UPDATE paperboat.user_machines m SET alias=$2,updated_at=now(),version=version+1 WHERE id=$1 AND NOT EXISTS(SELECT 1 FROM paperboat.workspace_names
+ WHERE name=lower($2) AND workspace=CASE WHEN m.owner_team_id IS NULL THEN m.user_id ELSE 'team:'||m.owner_team_id END)`, replacement.ID, retired.Alias); err != nil {
 			return false, err
 		}
 	}
@@ -137,6 +154,14 @@ func (s *Service) replaceMachineTx(ctx context.Context, tx *db.Tx, userID, retir
 		return false, err
 	}
 	return true, nil
+}
+
+// moveToTeamOfTx moves replacement, userID's own machine, into the team of the removed record it replaces, under its name.
+func moveToTeamOfTx(ctx context.Context, tx *db.Tx, userID string, retired, replacement dbsqlc.UserMachine) (dbsqlc.UserMachine, error) {
+	if err := teams.TakeOverMachineTx(ctx, tx, userID, retired.OwnerTeamID.String, replacement.ID, retired.Alias); err != nil {
+		return replacement, err
+	}
+	return tx.Queries().GetUserMachineForUpdate(ctx, dbsqlc.GetUserMachineForUpdateParams{ID: replacement.ID, UserID: userID})
 }
 
 // adoptControlSyncLease gives the replacement the retired record's local address lease (the
@@ -178,51 +203,52 @@ func (s *Service) auditReplacedTx(ctx context.Context, tx *db.Tx, userID string,
 	return s.audit.WriteTx(ctx, tx, audit.Event{ActorUserID: userID, ActorType: audit.ActorUser, EventType: "machine.replaced", ResourceType: "user_machine", ResourceID: replacementID, IdempotencyKey: "machine.replaced:" + retired.ID + ":" + replacementID, Metadata: map[string]any{"replaced_machine_id": retired.ID, "alias": retired.Alias}})
 }
 
-// retireForFreshEnrollmentTx honours a pairing's replaces_machine_id hint when a fresh machine is
-// about to be created and the old record is already retired (removed in the dashboard, or revoked).
-// A record that may still work is replaced only after the new machine is verified (ReplaceMachine).
-// The hint is a request, never authority: only a retired (disconnected, revoked or already removed)
-// personal record of the same account is acted on; anything else, including live machines, other
-// accounts' records and unknown ids, is ignored. A record that is not yet removed is removed first,
-// which frees its exact name. It returns the retired id whose local address the new machine adopts.
-func (s *Service) retireForFreshEnrollmentTx(ctx context.Context, tx *db.Tx, userID, hint, newID string) (string, error) {
+// retireForFreshEnrollmentTx honours a pairing's replaces_machine_id hint. The hint is never authority: only a retired
+// personal record of the same account, or of a team whose machines it manages, is acted on. A record that may still work
+// is replaced only after the new machine is verified (ReplaceMachine). It returns the retired record, whose local
+// address and team place the new machine adopts.
+func (s *Service) retireForFreshEnrollmentTx(ctx context.Context, tx *db.Tx, userID, hint, newID string) (retired dbsqlc.UserMachine, err error) {
 	hint = strings.TrimSpace(hint)
 	if hint == "" || hint == newID {
-		return "", nil
+		return dbsqlc.UserMachine{}, nil
 	}
 	var state string
 	var team sql.NullString
 	var removed bool
-	err := tx.QueryRow(ctx, `SELECT state,owner_team_id,deleted_at IS NOT NULL FROM paperboat.user_machines WHERE id=$1 AND user_id=$2 FOR UPDATE`, hint, userID).Scan(&state, &team, &removed)
+	err = tx.QueryRow(ctx, `SELECT state,owner_team_id,deleted_at IS NOT NULL FROM paperboat.user_machines
+		WHERE id=$1 AND (owner_team_id IS NULL AND user_id=$2 OR owner_team_id IS NOT NULL AND paperboat.machine_management_allowed($2,id)) FOR UPDATE`, hint, userID).Scan(&state, &team, &removed)
 	if errors.Is(err, pgx.ErrNoRows) || errors.Is(err, sql.ErrNoRows) {
-		return "", nil
+		return dbsqlc.UserMachine{}, nil
 	}
 	if err != nil {
-		return "", err
-	}
-	if team.Valid {
-		return "", nil
+		return dbsqlc.UserMachine{}, err
 	}
 	if removed {
-		return hint, nil
+		return dbsqlc.UserMachine{ID: hint}, nil
 	}
 	if state != "disconnected" && state != "revoked" {
-		return "", nil
+		return dbsqlc.UserMachine{}, nil
 	}
 	if err := tx.Queries().LockUserMachineAliases(ctx, userID); err != nil {
-		return "", err
+		return dbsqlc.UserMachine{}, err
 	}
-	retired, err := tx.Queries().GetUserMachineForUpdate(ctx, dbsqlc.GetUserMachineForUpdateParams{ID: hint, UserID: userID})
+	retired, err = tx.Queries().GetUserMachineForUpdate(ctx, dbsqlc.GetUserMachineForUpdateParams{ID: hint, UserID: userID})
 	if errors.Is(err, sql.ErrNoRows) {
-		return "", nil
+		return dbsqlc.UserMachine{}, nil
 	}
 	if err != nil {
-		return "", err
+		return dbsqlc.UserMachine{}, err
+	}
+	if team.Valid {
+		// Names are unique in the team: the lock replaceMachineTx takes for the same reason.
+		if _, err := tx.Exec(ctx, `SELECT pg_advisory_xact_lock(hashtextextended($1,0))`, "team:"+team.String); err != nil {
+			return dbsqlc.UserMachine{}, err
+		}
 	}
 	if err := s.revokeUserMachineControlTx(ctx, tx, userID, retired, true); err != nil {
-		return "", err
+		return dbsqlc.UserMachine{}, err
 	}
-	return hint, nil
+	return retired, nil
 }
 
 // finishFreshReplacementTx runs once the replacement exists: it takes over the retired record's
@@ -244,7 +270,7 @@ func heldByReplacedRecord(ctx context.Context, tx *db.Tx, userID, alias, replace
 		return false, nil
 	}
 	var held bool
-	err := tx.QueryRow(ctx, `SELECT EXISTS (SELECT 1 FROM paperboat.user_machines WHERE id=$1 AND user_id=$2 AND owner_team_id IS NULL
+	err := tx.QueryRow(ctx, `SELECT EXISTS (SELECT 1 FROM paperboat.user_machines WHERE id=$1 AND paperboat.machine_management_allowed($2,id)
 		AND deleted_at IS NULL AND lower(alias)=lower($3))`, replaces, userID, alias).Scan(&held)
 	return held, err
 }

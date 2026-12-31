@@ -97,8 +97,9 @@ class Operator:
         if data['data'].get('mfa') != 'verify' or not secret:
             raise Fail('the operator needs a second factor: put the authenticator key on line 3 of the credential file')
         for offset in (0, 1):  # a code works once per 30 s step: the next step's code is accepted too
-            status, _ = self.call('POST', '/v1/operator/mfa/verify', {'code': totp(secret, offset)})
+            status, data = self.call('POST', '/v1/operator/mfa/verify', {'code': totp(secret, offset)})
             if status == 200:
+                self.csrf = data['data']['csrf_token']
                 return
         raise Fail('the operator second factor was refused (HTTP %s)' % status)
 
@@ -106,11 +107,11 @@ class Operator:
         """{node id: its forward counters, or None before it reported any} for every managed node."""
         stats, after = {}, ''
         while True:
-            status, data = self.call('GET', '/v1/admin/nodes?limit=100' + ('&after=' + after if after else ''))
+            status, data = self.call('GET', '/v1/admin/nodes?limit=100' + ('&cursor=' + after if after else ''))
             if status != 200:
                 raise Fail('listing nodes failed (HTTP %s)' % status)
             stats.update(parse_nodes(data))
-            after = data['data'].get('next_after')
+            after = data['data'].get('next_cursor')
             if not after:
                 return stats
 

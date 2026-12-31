@@ -146,10 +146,9 @@ def restart_local(binary):
         raise RuntimeError('pb daemon restart failed: ' + result.stderr.decode(errors='replace')[-200:])
 
 
-# Windows client: ssh + sshpass + powershell cost about 3.6 s a call (measured), most of the 5 s. So every leg's restart and the
-# leg run back to back in ONE script on the device, and each leg is timed there (Stopwatch), as the product sees it.
-# Every attempt keeps its start, length, exit and stderr (a killed pb keeps what it printed before the kill), and every
-# leg keeps the daemon's own connection events of its window: a 5.3 s exec peer (G-47, full2) kept only "no answer".
+# Windows client: ssh + sshpass + powershell cost seconds a call, most of the deadline. So every leg's restart and the leg
+# run back to back in ONE script on the device, and each leg is timed there (Stopwatch), as the product sees it. Every
+# attempt keeps its start, length, exit and stderr, and the daemon's own connection events of its window.
 DEVICE_LEGS = r'''
 $pb=$req.pb
 function Call($argv,$ms){$p=New-Object Diagnostics.Process;$p.StartInfo.FileName=$pb

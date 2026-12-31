@@ -55,7 +55,7 @@ export function mobileKeySequence(key: MobileKey, applicationCursorMode: boolean
 }
 
 /**
- * What a bare Option+key sends on macOS, as in Terminal.app: ESC b / ESC f for Option+Left / Option+Right (word motion), and the
+ * What a bare Option+key sends on macOS: ESC b / ESC f for Option+Left / Option+Right (word motion), and the
  * character Option composed (Option+E gives the acute accent, Option+G a copyright sign) without an ESC in front. Safari reports
  * Option+arrow with the control character in `key` (Left is U+001C), so arrows are told apart by `code`. Null for every other key.
  */

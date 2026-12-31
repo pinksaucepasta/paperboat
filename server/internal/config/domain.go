@@ -55,13 +55,13 @@ func (c *Config) applyDomain() {
 	set(&c.CLIAuth.VerificationURL, def.CLIAuth.VerificationURL, console+"/cli/authorize")
 	set(&c.CLIAuth.MachinesURL, def.CLIAuth.MachinesURL, console+"/machines")
 	set(&c.Mail.ConsoleOrigin, def.Mail.ConsoleOrigin, console)
-	mailDomain := infra
-	if u, err := url.Parse(site); err == nil && u.Hostname() != "" {
-		mailDomain = u.Hostname()
-	}
-	set(&c.Mail.From, def.Mail.From, "Paperboat <noreply@mail."+mailDomain+">")
 	set(&c.RuntimeBaseDomain, def.RuntimeBaseDomain, "runtime."+infra)
 	set(&c.LocalAccessBaseDomain, def.LocalAccessBaseDomain, cmp.Or(DefaultLocalAccessBaseDomain, "local."+infra))
+	for _, ending := range splitCSV(DefaultSSHEndings) { // after the operator's own, which is then the one shown
+		if !slices.Contains(c.SSHEndings, ending) {
+			c.SSHEndings = append(c.SSHEndings, ending)
+		}
+	}
 	set(&c.Certificates.ChallengeZone, def.Certificates.ChallengeZone, "challenges."+infra)
 	if c.Secrets.TestFixturesToken != "" {
 		set(&c.TestFixtures.Domain, def.TestFixtures.Domain, "smoke."+infra)

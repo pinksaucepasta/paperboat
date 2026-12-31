@@ -21,7 +21,7 @@ func tunnelExtendCommand() *cobra.Command {
 		}
 		return tunnelOutput(command, out, fmt.Sprintf("Tunnel %s now expires %s.", out.Tunnel.ID, expires.Format(time.RFC3339)))
 	})
-	command.Long = "Set a tunnel's expiry to the current time plus --ttl, on the tunnel's current resource version. Use it when `pb tunnel status` says the tunnel expired; the tunnel serves again once the change is applied."
+	command.Long = "Set a tunnel's expiry to the current time plus --ttl, on the tunnel's current resource version. It works while the tunnel runs or is paused: one that has ended is over."
 	command.Flags().Duration("ttl", 0, "how long the link stays up from now, such as 24h")
 	tunnelMutationWaitFlags(command)
 	tunnelJSONFlag(command)

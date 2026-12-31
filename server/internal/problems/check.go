@@ -22,6 +22,8 @@ const (
 	keepEnded = 7 * 24 * time.Hour
 	keepDays  = 8
 	mailLines = 50
+	// waitingMailGap is the least time between two mails about people who wait for approval.
+	waitingMailGap = time.Hour
 )
 
 const problemColumns = `problem_id,key,source,title,detail,level,since,ended_at,muted_until,shown,mailed`
@@ -35,14 +37,16 @@ func scanProblem(row pgx.CollectableRow) (Problem, error) {
 type marks struct {
 	mailedNow time.Time
 	morning   string
-	disks     map[string]map[string]int
+	// The last mail about people who wait: when, and who was the newest then.
+	waitingAt, waitingNewest time.Time
+	disks                    map[string]map[string]int
 }
 
 func readMarks(ctx context.Context, tx *db.Tx) (marks, error) {
 	m := marks{disks: map[string]map[string]int{}}
-	var mailed, morning *time.Time
+	var mailed, morning, waitingAt, waitingNewest *time.Time
 	var disks []byte
-	err := tx.QueryRow(ctx, `SELECT mailed_now_at,mailed_morning,disks FROM paperboat.installation_health`).Scan(&mailed, &morning, &disks)
+	err := tx.QueryRow(ctx, `SELECT mailed_now_at,mailed_morning,mailed_waiting_at,mailed_waiting_newest,disks FROM paperboat.installation_health`).Scan(&mailed, &morning, &waitingAt, &waitingNewest, &disks)
 	if errors.Is(err, pgx.ErrNoRows) {
 		return m, nil
 	}
@@ -54,6 +58,9 @@ func readMarks(ctx context.Context, tx *db.Tx) (marks, error) {
 	}
 	if morning != nil {
 		m.morning = morning.Format(time.DateOnly)
+	}
+	if waitingAt != nil && waitingNewest != nil {
+		m.waitingAt, m.waitingNewest = *waitingAt, *waitingNewest
 	}
 	if err = json.Unmarshal(disks, &m.disks); err != nil {
 		return m, fmt.Errorf("read the last check: %w", err)
@@ -95,9 +102,16 @@ func (s *Service) Check(ctx context.Context) error {
 	if err != nil {
 		return fmt.Errorf("check the installation: %w", err)
 	}
-	var to []string
-	if s.Mail.Enabled() {
+	var to, admins []string
+	mailOn, err := transactionalmail.On(ctx, s.Store.Pool())
+	if err != nil {
+		return fmt.Errorf("check the installation: %w", err)
+	}
+	if mailOn {
 		if to, err = s.recipients(ctx); err != nil {
+			return fmt.Errorf("check the installation: %w", err)
+		}
+		if admins, err = s.operators(ctx, "admin"); err != nil {
 			return fmt.Errorf("check the installation: %w", err)
 		}
 	}
@@ -141,25 +155,53 @@ func (s *Service) Check(ctx context.Context) error {
 				return err
 			}
 		}
+		if err = s.mailWaiting(ctx, tx, open, &last, admins, look.Waiting, now); err != nil {
+			return err
+		}
 		disks, err := json.Marshal(look.Disks)
 		if err != nil {
 			return err
 		}
-		var mailed, morning any
+		var mailed, morning, waitingAt, waitingNewest any
 		if !last.mailedNow.IsZero() {
 			mailed = last.mailedNow
 		}
 		if last.morning != "" {
 			morning = last.morning
 		}
-		_, err = tx.Exec(ctx, `INSERT INTO paperboat.installation_health(singleton,checked_at,mailed_now_at,mailed_morning,disks,elsewhere,errors) VALUES(true,$1,$2,$3::date,$4,$5,$6)
- ON CONFLICT (singleton) DO UPDATE SET checked_at=excluded.checked_at,mailed_now_at=excluded.mailed_now_at,mailed_morning=excluded.mailed_morning,disks=excluded.disks,elsewhere=excluded.elsewhere,errors=excluded.errors`,
-			now, mailed, morning, disks, seen, said)
+		if !last.waitingAt.IsZero() {
+			waitingAt, waitingNewest = last.waitingAt, last.waitingNewest
+		}
+		_, err = tx.Exec(ctx, `INSERT INTO paperboat.installation_health(singleton,checked_at,mailed_now_at,mailed_morning,disks,elsewhere,errors,mailed_waiting_at,mailed_waiting_newest) VALUES(true,$1,$2,$3::date,$4,$5,$6,$7,$8)
+ ON CONFLICT (singleton) DO UPDATE SET checked_at=excluded.checked_at,mailed_now_at=excluded.mailed_now_at,mailed_morning=excluded.mailed_morning,disks=excluded.disks,elsewhere=excluded.elsewhere,errors=excluded.errors,
+ mailed_waiting_at=excluded.mailed_waiting_at,mailed_waiting_newest=excluded.mailed_waiting_newest`,
+			now, mailed, morning, disks, seen, said, waitingAt, waitingNewest)
 		return err
 	})
 	if err != nil {
 		return fmt.Errorf("record the problems: %w", err)
 	}
+	return nil
+}
+
+// mailWaiting tells the admins that somebody new waits for approval, at most once in waitingMailGap.
+func (s *Service) mailWaiting(ctx context.Context, tx *db.Tx, open []Problem, last *marks, to []string, w Waiting, now time.Time) error {
+	muted := slices.ContainsFunc(open, func(p Problem) bool { return p.Key == peopleWaiting && p.muted(now) })
+	if w.Count == 0 || len(to) == 0 || muted || !w.Newest.After(last.waitingNewest) || now.Sub(last.waitingAt) < waitingMailGap {
+		return nil
+	}
+	content := transactionalmail.Content{Heading: w.title(), Paragraphs: []string{"They made an account and can sign in once you approve them. Who still waits after 30 days is declined."},
+		Why: "You get this because you are an admin of this Paperboat server."}
+	if s.AdminOrigin != "" {
+		content.Button = &transactionalmail.Button{Label: "Open Users", URL: strings.TrimRight(s.AdminOrigin, "/") + "/users?state=waiting"}
+	}
+	for _, address := range to {
+		sum := sha256.Sum256([]byte(address))
+		if _, err := transactionalmail.EnqueueOnceTx(ctx, tx, fmt.Sprintf("people-waiting:%d:%s", w.Newest.UnixMicro(), hex.EncodeToString(sum[:])), transactionalmail.Compose(s.Mail, address, "Paperboat: "+w.title(), content)); err != nil {
+			return fmt.Errorf("queue the mail about people who wait: %w", err)
+		}
+	}
+	last.waitingAt, last.waitingNewest = now, w.Newest
 	return nil
 }
 

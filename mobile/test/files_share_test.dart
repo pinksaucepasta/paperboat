@@ -36,11 +36,11 @@ const link = ShareLink(
 const noLink =
     'The files arrived, but there is no link yet. Paperboat could not make a share link: nas is offline.';
 
-/// Files, "Share a file or folder", and the phone's file: nas is the only machine that can hold it.
+/// Files, "Share files", and the phone's file: nas is the only machine that can hold it.
 Future<void> shareNew(WidgetTester tester, FakeCore core) async {
   await pumpApp(tester, core);
   await openFiles(tester);
-  await tester.tap(find.byTooltip('Share a file or folder'));
+  await tester.tap(find.byTooltip('Share files'));
   await settle(tester);
   await tester.tap(find.text('Choose files'));
   await settle(tester);
@@ -155,7 +155,7 @@ void main() {
     await shareNew(tester, core);
     expect(find.text('Anyone with the link'), findsNothing);
     expect(
-      find.text('Anyone with the link: in Pro, or on your own edge.'),
+      find.text('Anyone with the link requires Pro or your own edge.'),
       findsOneWidget,
     );
     await tap(tester, 'Create link');
@@ -168,7 +168,7 @@ void main() {
     final core = FakeCore()..onMachines = () async => MachineList([laptop]);
     await pumpApp(tester, core);
     await openFiles(tester);
-    await tester.tap(find.byTooltip('Share a file or folder'));
+    await tester.tap(find.byTooltip('Share files'));
     await settle(tester);
     expect(
       find.text(
@@ -189,7 +189,7 @@ void main() {
     await openFiles(tester);
     await tester.tap(find.byTooltip('Actions for report.pdf'));
     await settle(tester);
-    await tap(tester, 'Share link…');
+    await tap(tester, 'Share link');
     expect(core.calls, contains('inbox.localFiles f1'));
     await tap(tester, 'Create link');
     expect(core.calls, contains('files.send m1 public 24'));

@@ -1,13 +1,10 @@
-// Package releaseeligibility owns the small, durable local records that affect
-// release selection. Signed rollout state stays in TUF release metadata;
-// this package only stores an operator-approved, bounded deferral.
+// Package releaseeligibility owns the small, durable local records that affect release selection.
+// Signed rollout state stays in TUF release metadata; this package only stores an operator-approved,
+// bounded deferral.
 //
-// Owner: the record belongs to the updater process (package updated is the only caller), on every platform: its own
-// uid on Unix, LocalSystem on Windows, where the updater is a LocalSystem service. A process of another account gets
-// ErrUnsafePath, and rootupdate turns any store error into ErrDeferralUnavailable (fail closed, never "no deferral"):
-// rootupdate.TestTUFSourceFailsClosedWhenTheDeferralStoreErrors. A record left by an earlier installation cannot decide a later
-// release: it applies only to the version it names (rootupdate.TestTUFSourceIgnoresADeferralGrantedForAnOlderRelease) and
-// expires with its own bounded window.
+// The record belongs to the updater process (its own uid on Unix, LocalSystem on Windows). Another
+// account gets ErrUnsafePath, and any store error fails closed (ErrDeferralUnavailable, never "no
+// deferral"). A record applies only to the version it names and expires with its own window.
 package releaseeligibility
 
 import (

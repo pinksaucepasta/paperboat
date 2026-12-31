@@ -14,8 +14,8 @@ import (
 
 // This opt-in publisher uses the same signed metadata fixture as verifier
 // tests. Its root is injected only into task-owned test builds via Go overlay.
-func TestTask39PublishNativeFixture(t *testing.T) {
-	root := os.Getenv("PAPERBOAT_TASK39_FIXTURE_ROOT")
+func TestPublishNativeFixture(t *testing.T) {
+	root := os.Getenv("PAPERBOAT_TEST_BOOTSTRAP_FIXTURE_ROOT")
 	if root == "" {
 		t.Skip("task-owned native fixture only")
 	}
@@ -36,18 +36,18 @@ func TestTask39PublishNativeFixture(t *testing.T) {
 		t.Fatal(err)
 	}
 	body := []byte("root-initialization")
-	version := os.Getenv("PAPERBOAT_TASK39_VERSION")
+	version := os.Getenv("PAPERBOAT_TEST_BOOTSTRAP_VERSION")
 	if version == "" {
 		version = "2026.09.08.390"
 	}
-	platform, architecture := os.Getenv("PAPERBOAT_TASK39_PLATFORM"), os.Getenv("PAPERBOAT_TASK39_ARCH")
+	platform, architecture := os.Getenv("PAPERBOAT_TEST_BOOTSTRAP_PLATFORM"), os.Getenv("PAPERBOAT_TEST_BOOTSTRAP_ARCH")
 	if platform == "" {
 		platform = "linux"
 	}
 	if architecture == "" {
 		architecture = "amd64"
 	}
-	if path := os.Getenv("PAPERBOAT_TASK39_ARTIFACT"); path != "" {
+	if path := os.Getenv("PAPERBOAT_TEST_BOOTSTRAP_ARTIFACT"); path != "" {
 		var err error
 		body, err = os.ReadFile(path)
 		if err != nil {
@@ -55,11 +55,11 @@ func TestTask39PublishNativeFixture(t *testing.T) {
 		}
 	}
 	metadataVersion := int64(1)
-	if raw := os.Getenv("PAPERBOAT_TASK39_METADATA_VERSION"); raw != "" {
+	if raw := os.Getenv("PAPERBOAT_TEST_BOOTSTRAP_METADATA_VERSION"); raw != "" {
 		var err error
 		metadataVersion, err = strconv.ParseInt(raw, 10, 64)
 		if err != nil || metadataVersion < 1 {
-			t.Fatal("positive PAPERBOAT_TASK39_METADATA_VERSION required")
+			t.Fatal("positive PAPERBOAT_TEST_BOOTSTRAP_METADATA_VERSION required")
 		}
 	}
 	repo := newTestTUFRepositoryForMetadataVersion(t, body, version, time.Now().UTC().Add(24*time.Hour), platform, architecture, keys, metadataVersion, func(plan *releasepolicy.Plan) {

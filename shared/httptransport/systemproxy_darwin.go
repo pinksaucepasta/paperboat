@@ -9,9 +9,8 @@ import (
 	"time"
 )
 
-// scutilCacheTTL bounds how stale a proxy change can be; RoundTrip asks for a snapshot on every request and each
-// miss is a process spawn: at 5 s an idle machine's worker, daemon and carrier ran `scutil --proxy` 14 times a minute
-// (PR-03); a proxy change reaches new connections within 30 s.
+// scutilCacheTTL bounds how stale a proxy change can be. RoundTrip asks for a snapshot on every request and
+// each miss spawns a process, so a short TTL costs many spawns on an idle machine.
 const scutilCacheTTL = 30 * time.Second
 
 var scutilCache struct {

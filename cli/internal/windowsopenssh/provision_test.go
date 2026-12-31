@@ -308,7 +308,7 @@ func TestInventoryRecognizesCurrentOwnedOpenSSHService(t *testing.T) {
 	}
 }
 
-// winpool, 2026-11-21: `winget list` without a source stopped at the msstore agreement prompt under LocalSystem.
+// `winget list` without a source stops at the msstore agreement prompt under LocalSystem.
 func TestWingetListUsesOnlyTheWingetSourceWithAgreementsAccepted(t *testing.T) {
 	args := strings.Join(wingetListArgs(), " ")
 	for _, want := range []string{"--source winget", "--accept-source-agreements", "--disable-interactivity"} {

@@ -33,7 +33,6 @@ Future<void> showMachineIconSheet(BuildContext context, Machine machine) {
   return showListSheet<void>(
     context,
     title: 'Icon for ${machine.alias}',
-    initialSize: 0.9,
     builder: (sheet, controller) {
       final text = Theme.of(sheet).textTheme;
       final cs = Theme.of(sheet).colorScheme;
@@ -59,6 +58,8 @@ Future<void> showMachineIconSheet(BuildContext context, Machine machine) {
       );
       return ListView(
         controller: controller,
+        shrinkWrap: true,
+        padding: Space.list(sheet),
         children: [
           row(
             '',

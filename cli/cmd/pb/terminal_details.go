@@ -58,7 +58,7 @@ func describeSessions(ctx context.Context, client *api.Client, sessions []api.Te
 func describeSharedSessions(ctx context.Context, client *api.Client, sessions []api.SharedTerminalSession) {
 	var open []string
 	for _, session := range sessions {
-		if session.State != "closed" && session.Target.Status == "ready" {
+		if session.State != "closed" && session.Target.Status == "ready" && !session.BrowserOnly {
 			open = append(open, session.ID)
 		}
 	}

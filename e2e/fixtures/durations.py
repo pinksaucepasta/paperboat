@@ -15,8 +15,8 @@ DATA = Path(__file__).with_name('durations.json')
 SETUP_SECONDS = 900   # claim, install, sign-up and pairing before the test's own clock matters
 LEASE_MARGIN = 600    # on top: evidence, cleanup and a slower day
 P95_FACTOR = 1.5
-# seconds a test gained that durations.json's runs did not have; drop an entry once the file is measured with it.
-# G-25: its second and third rollback.
+# seconds a test gained that durations.json's runs did not have; drop an entry once the file is measured
+# with it. G-25: its second and third rollback.
 ADDED_SINCE_MEASURED = {'G-25': 600}
 
 

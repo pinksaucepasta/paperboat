@@ -231,7 +231,7 @@ func TestTunnelReplayTransportFailurePreservesGeneratedRecoveryKey(t *testing.T)
 	}
 }
 
-// F7-07: a temporary tunnel whose capture was never enabled (or was purged) has no captures; listing says so.
+// A temporary tunnel whose capture was never enabled (or was purged) has no captures; listing says so.
 func TestTunnelInspectListWithCaptureNeverEnabledShowsNoCaptures(t *testing.T) {
 	client, _ := newInspectorTestServer(t, http.StatusOK, inspectorTestRouteJSON)
 	var hits atomic.Int32

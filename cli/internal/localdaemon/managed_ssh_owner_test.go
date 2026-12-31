@@ -11,11 +11,9 @@ import (
 	"github.com/pinksaucepasta/paperboat/shared/sshnames"
 )
 
-// Managed SSH used to start before the daemon served its local API; on a slow server its start (key
-// registration, configuration, alias targets) kept the socket absent for 40 s+ and updates rolled back
-// (2026-10-23). It now starts from the inventory refresh, a failed start is retried on the next refresh
-// instead of staying off until a restart, the outcome is reported only when it changes, and a
-// successful start asks for one more inventory refresh so machines show SSH ready.
+// Managed SSH starts from the inventory refresh, so a slow server never delays the local API. A failed start is retried
+// on the next refresh, the outcome is reported only when it changes, and a successful start asks for one more refresh
+// so machines show SSH ready.
 func TestManagedSSHStartsFromTheRefreshAndRetriesAFailedStart(t *testing.T) {
 	failure := errors.New("register managed SSH client key: server did not answer")
 	starts, reports, refreshes := 0, 0, 0
@@ -134,10 +132,8 @@ func TestInventoryRefreshesWhenAsked(t *testing.T) {
 	}
 }
 
-// Round 7 regression (the test host, 2026-10-23): the owner started managed SSH on the refresh's 15 s context,
-// and the agent serves on the context it is started with, so it stopped as soon as that refresh ended:
-// no agent socket, `pb ssh` denied. Managed SSH starts on the daemon's lifetime, whether the server
-// answers quickly or the refresh's own context ends first (slow server), and stays up afterwards.
+// Managed SSH starts on the daemon's lifetime, not on a refresh's bounded context: its agent serves on the context it
+// is started with. It stays up whether the server answers quickly or the refresh's own context ends first.
 func TestManagedSSHRunsOnTheDaemonLifetimeNotTheRefresh(t *testing.T) {
 	for name, refreshBudget := range map[string]time.Duration{"healthy server": time.Minute, "slow server": time.Millisecond} {
 		t.Run(name, func(t *testing.T) {
@@ -173,8 +169,8 @@ func TestManagedSSHRunsOnTheDaemonLifetimeNotTheRefresh(t *testing.T) {
 	}
 }
 
-// F5-07: the CLI's SSH helpers read the alias domain and each machine's SSH target from the snapshot, so they ask
-// Paperboat nothing; a later inventory refresh keeps the published domain.
+// The CLI's SSH helpers read the alias domain and each machine's SSH target from the snapshot, so they ask Paperboat
+// nothing; a later inventory refresh keeps the published domain.
 func TestSnapshotCarriesTheSSHDomainAndTarget(t *testing.T) {
 	store, err := localapi.NewSnapshotStore(&localapi.Snapshot{Schema: localapi.SnapshotSchemaV1, Generation: 1, ObservedAt: time.Now().UTC(), DaemonState: "ready", DaemonVersion: "test"})
 	if err != nil {

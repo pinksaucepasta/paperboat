@@ -2,19 +2,15 @@ package e2e
 
 import (
 	"context"
-	"errors"
 	"os"
 	"testing"
 
 	"github.com/pinksaucepasta/paperboat/server/internal/app"
 	"github.com/pinksaucepasta/paperboat/server/internal/config"
-	"github.com/pinksaucepasta/paperboat/server/internal/controlplane"
 	"github.com/pinksaucepasta/paperboat/server/internal/db"
-	"github.com/pinksaucepasta/paperboat/server/internal/nodeauth"
-	"github.com/pinksaucepasta/paperboat/server/internal/selfhost"
+	"github.com/pinksaucepasta/paperboat/server/internal/devstack"
 	"github.com/pinksaucepasta/paperboat/server/internal/tunnelcert"
 	"github.com/pinksaucepasta/paperboat/server/internal/tunnelv1"
-	"github.com/pinksaucepasta/paperboat/server/internal/workspacedomain"
 )
 
 // Pebble skips external authorization validation (PEBBLE_VA_ALWAYS_VALID).
@@ -34,33 +30,10 @@ func e2eCertificateRuntime(t *testing.T, database *db.DB, cfg config.Config) *tu
 	if err != nil {
 		t.Fatal(err)
 	}
-	edges, err := tunnelv1.NewSQLPlatformEdgeTargetResolver(database, controlplane.ControlTunnelNodeStaleAfter(), nil)
+	runtime, err := devstack.CertificateRuntime(database, cfg, issuer, caa, secrets)
 	if err != nil {
 		t.Fatal(err)
 	}
-	c := cfg.Certificates
-	domains, err := workspacedomain.NewWorker(database, workspacedomain.Config{ChallengeZone: c.ChallengeZone, RoutingBase: cfg.Tunnel.BaseDomain, LocalDomain: cfg.LocalAccessBaseDomain}, workspacedomain.WorkerConfig{
-		// The tests' domains have no records anywhere: no answer keeps what a test stored about them.
-		Lookup: func(context.Context, string, uint16) ([]string, error) { return nil, errors.New("no DNS in this test") },
-		Issuer: issuer, CAA: caa, Keys: secrets, MasterKeyReference: c.MasterKeyReference, IssuerName: c.Issuer, OwnerID: c.OwnerID,
-	})
-	if err != nil {
-		t.Fatal(err)
-	}
-	runtime, err := tunnelv1.NewCertificateRuntime(tunnelv1.CertificateRuntimeConfig{
-		WorkspaceCertificates: domains,
-		Database:              database, Issuer: issuer, CAA: caa, Keys: secrets,
-		NodeCredentials:    nodeauth.Composite{selfhost.New(database, cfg.Secrets.EncryptionKey)},
-		MasterKeyReference: c.MasterKeyReference, DistributionCredential: []byte(cfg.Secrets.EdgeControlCredential),
-		IssuerName: c.Issuer, OwnerID: c.OwnerID, LockTTL: c.LockTTL,
-		DistributionTimeout: c.DistributionTimeout, MaxCertificateLifetime: c.MaxCertificateLifetime,
-		PlatformBases:       tunnelcert.PlatformCertificateBases{TunnelBaseDomain: cfg.Tunnel.BaseDomain, RuntimeBaseDomain: cfg.RuntimeBaseDomain},
-		PlatformEdgeTargets: edges.Resolve,
-	})
-	if err != nil {
-		t.Fatal(err)
-	}
-	runtime.WorkspaceDomains = domains
 	return runtime
 }
 

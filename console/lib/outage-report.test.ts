@@ -108,6 +108,21 @@ describe("the console's sites", () => {
     expect(events[0].error.message).toContain("auth-sign-in")
   })
 
+  test("a self-hosted server has its own page for a sign-in that cannot start", async () => {
+    answer = refused
+    process.env.PAPERBOAT_SELF_HOSTED = "true"
+    const window = globalThis.window
+    // @ts-expect-error -- the route runs on the server, where the setting comes from the environment
+    delete globalThis.window
+    try {
+      const response = await signIn.GET(new Request("https://console.example.test/auth/sign-in"))
+      expect(new URL(response.headers.get("location")!).pathname).toBe("/login/failed")
+    } finally {
+      delete process.env.PAPERBOAT_SELF_HOSTED
+      if (window) globalThis.window = window
+    }
+  })
+
   test("a callback whose control-plane fetch throws redirects to /auth/failed and is reported once", async () => {
     answer = refused
     for (let i = 0; i < 200; i++) {
@@ -119,7 +134,6 @@ describe("the console's sites", () => {
   })
 
   test("a browser that goes away mid-request is not an outage and logs no failure", async () => {
-    // Golden run 2026-12-17: 105 "control plane unreachable" + "console api failure 503" lines were all ResponseAborted.
     const controller = new AbortController()
     answer = () => {
       controller.abort()

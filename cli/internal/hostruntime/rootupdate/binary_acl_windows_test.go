@@ -41,8 +41,8 @@ func binDir(t *testing.T, sddl string) string {
 	return dir
 }
 
-// P-17 on the update path: the pb.exe an update installs, and the one a rollback puts back, admit every local user
-// to read and run it and nobody but SYSTEM and Administrators to change it.
+// The pb.exe an update installs, and the one a rollback puts back, admit every local user to read and
+// run it and only SYSTEM and Administrators to change it.
 func TestWindowsUpdateAndRollbackLeavePbExeRunnableByEveryUser(t *testing.T) {
 	testRoot(t)
 	binary := filepath.Join(binDir(t, statedir.WindowsBinaryDACL), "pb.exe")

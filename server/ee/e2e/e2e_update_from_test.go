@@ -11,13 +11,10 @@ import (
 	"time"
 )
 
-// updateFromRollback drives the real `sudo pb update --from` on an enrolled systemd machine with four candidate
-// builds: one whose host child exits at once, one whose host child keeps running but never says ready, one that dies
-// 6 s after it starts (all three made only with the test-only pbe2efault tag), and a healthy one. paperboatd installs
-// each one and restarts onto it (rootupdate.install); a broken one must be rolled back by ConfirmOrRollback
-// (`pb update status`: rolled_back), leaving the previous version installed, serving and the machine reachable; the
-// healthy one must be confirmed (updated). Regression: a candidate whose host died was confirmed because the old host
-// answered during the handover.
+// updateFromRollback drives the real `sudo pb update --from` on a systemd machine with four candidate builds: host child
+// exits at once, never says ready, dies 6 s after start (test-only pbe2efault tag), and healthy. A broken one must be
+// rolled back, leaving the previous version serving; the healthy one must be confirmed. A candidate whose host died
+// must not be confirmed just because the old host answered during the handover.
 func (e *e2eCore) updateFromRollback() {
 	machine, peer := e.machines[0], e.machines[1]
 	e.step("update --from: build candidates", e.buildUpdateCandidates)
@@ -25,7 +22,7 @@ func (e *e2eCore) updateFromRollback() {
 		e.step("update --from: "+fault+" candidate rolls back", func() error { return e.updateFromBroken(machine, peer, fault) })
 	}
 	e.step("update --from: healthy candidate commits", func() error { return e.updateFromHealthy(machine, peer) })
-	// Update matrix 12-05 S2/S5: a machine taken offline with pb daemon stop (S2), also revoked (S5), updated and left offline.
+	// Update matrix S2/S5: a machine taken offline with pb daemon stop (S2), also revoked (S5), updated and left offline.
 	e.step("update --from: stopped machine updates and stays stopped", func() error { return e.updateFromStopped(machine, peer) })
 	e.step("update --from: stopped and revoked machine updates", func() error { return e.updateFromRevoked(machine) })
 	e.step("remove the revoked machine", func() error {

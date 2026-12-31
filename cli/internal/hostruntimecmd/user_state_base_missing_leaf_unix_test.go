@@ -9,9 +9,8 @@ import (
 	"testing"
 )
 
-// Review R1: a base that does not exist yet is created by os.MkdirAll through whatever its existing ancestors are,
-// so a link (or a directory anyone can write) above a missing leaf is refused too; a missing leaf below the user's
-// own directory still passes.
+// A missing base is created through its existing ancestors, so a link or world-writable directory above
+// it is refused; a missing leaf below the user's own directory passes.
 func TestUserStateBaseBehindALinkWithAMissingLeafIsRefused(t *testing.T) {
 	home, elsewhere := t.TempDir(), t.TempDir()
 	link := filepath.Join(home, "link")

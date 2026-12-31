@@ -19,10 +19,8 @@ import (
 	"github.com/pinksaucepasta/paperboat/shared/peernetwork"
 )
 
-// A personal and a team machine both named mobiletest-m1 (mobiletest-host1, 2026-12-16) turned off local access for
-// every machine. Now the name means the selected workspace's machine, as on the phone, in DNS, browser routes,
-// certificates and pb resolve alike; a name two machines of one workspace carry answers for neither, pb doctor
-// names it, and every other name keeps working.
+// A name means the selected workspace's machine, the same in DNS, browser routes, certificates and pb resolve. A name
+// two machines of one workspace carry answers for neither, pb doctor names it, and every other name keeps working.
 func TestCoordinatorNamesFollowTheSelectedWorkspace(t *testing.T) {
 	ca, err := testcert.New()
 	if err != nil {
@@ -178,8 +176,8 @@ func TestCoordinatorNamesFollowTheSelectedWorkspace(t *testing.T) {
 	}
 }
 
-// A name two machines of the workspace carry is shared; the same machine listed twice is one machine; the table is
-// capped.
+// A name two machines of the workspace carry is shared; the same machine listed twice is one machine; every
+// machine of a large workspace has its name.
 func TestNameMachinesSharesANameTwoMachinesCarry(t *testing.T) {
 	names := daemonrpc.NameMachines([]daemonrpc.NamedMachine{{ID: "a", Alias: "X"}, {ID: "b", Alias: "dup"}, {ID: "c", Alias: "DUP"},
 		{ID: "s", Alias: "both"}, {ID: "s", Alias: "both"}, {ID: "", Alias: ""}})
@@ -189,11 +187,11 @@ func TestNameMachinesSharesANameTwoMachinesCarry(t *testing.T) {
 	if len(names.Shared) != 1 || strings.Join(names.Shared["dup"], ",") != "b,c" {
 		t.Fatalf("shared = %v, want dup for b and c only", names.Shared)
 	}
-	many := make([]daemonrpc.NamedMachine, 4*peernetwork.MaxEndpoints+1)
+	many := make([]daemonrpc.NamedMachine, 5*peernetwork.MaxEndpoints)
 	for i := range many {
 		many[i] = daemonrpc.NamedMachine{ID: fmt.Sprint("machine_", i), Alias: fmt.Sprint("m", i)}
 	}
-	if got := len(daemonrpc.NameMachines(many).Owner); got != 4*peernetwork.MaxEndpoints {
-		t.Fatalf("named %d machines, want the cap %d", got, 4*peernetwork.MaxEndpoints)
+	if got := len(daemonrpc.NameMachines(many).Owner); got != len(many) {
+		t.Fatalf("named %d machines of %d", got, len(many))
 	}
 }

@@ -1,8 +1,8 @@
 package envinject
 
-// ShellEnvironmentAccessEnded is the runtime's shell-environment error code for Paperboat's final refusal to
-// deliver this machine's ENV; the error's "kind" says which. Unlike a pending delivery or an outage it is an
-// answer: pb must not fall back to a local copy of the values (P-21).
+// ShellEnvironmentAccessEnded is the shell-environment error code for Paperboat's final refusal to
+// deliver this machine's ENV; the error's "kind" says which. Unlike a pending delivery or an outage it
+// is an answer: pb must not fall back to a local copy of the values.
 const ShellEnvironmentAccessEnded = "environment_access_ended"
 
 // Kinds of a final refusal, as the runtime types them from Paperboat's answer.

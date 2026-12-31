@@ -6,9 +6,9 @@ import (
 	"time"
 )
 
-// keychainCallTimeout bounds one macOS Keychain call. `security` waits forever for a prompt that cannot appear
-// to a user with no unlocked login keychain, and `pb pair` as a second OS user hung for 18 minutes (X-28).
-// keychainLocked reports a locked default keychain without asking anyone; set on macOS.
+// keychainCallTimeout bounds one macOS Keychain call: `security` waits forever for a prompt that
+// cannot appear to a user with no unlocked login keychain. keychainLocked reports a locked default
+// keychain without asking anyone; set on macOS.
 var keychainLocked = func() bool { return false }
 
 var errKeychainLocked = errors.New("errSecInteractionNotAllowed: login keychain locked")

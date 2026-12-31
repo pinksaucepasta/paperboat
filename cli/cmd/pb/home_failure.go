@@ -11,9 +11,10 @@ import (
 )
 
 func homeFailureMessage(command *cobra.Command, err error) string {
-	message := userFacingError(err)
-	kind := classifyCommandFailure(err).kind
-	if kind == commandUnexpected || kind == commandOperational || kind == commandDeadline {
+	message := withOlderServer(command, userFacingError(err), err)
+	failure := classifyCommandFailure(err)
+	fault := errorreport.ProjectFault(command.Context(), "pb", "home", "command", "command_failed", err)
+	if (failure.kind == commandUnexpected || failure.kind == commandOperational || failure.kind == commandDeadline) && supportNeeded(failure, fault) {
 		if reference := supportref.FromContext(command.Context()); supportref.Valid(reference) && !strings.Contains(message, "Support reference:") {
 			message += " Support reference: " + reference + "."
 		}

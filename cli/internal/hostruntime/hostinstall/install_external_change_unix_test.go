@@ -39,9 +39,8 @@ func newerBinary(t *testing.T) string {
 	return path
 }
 
-// Restored from main 15fc66e584 machineguard TestGuardInstallationRollbackPreservesExternalReplacement, on the one
-// installer left (the guard runs inside paperboatd): a failed reinstall's undo leaves a file something else put in
-// place meanwhile, keeps the prior copy for recovery and still starts the installed service again.
+// A failed reinstall's undo leaves a file something else put in place meanwhile, keeps the prior copy
+// for recovery and still starts the installed service again.
 func TestFailedInstallLeavesAnExternallyReplacedFileAndStartsTheService(t *testing.T) {
 	h, commands := testHost(t, "linux")
 	request := ServiceRequest{Executable: sourceBinary(t), ControlURL: "https://pprbt.example", Source: installsource.Source{Version: "1"}}
@@ -91,9 +90,8 @@ func TestFailedInstallLeavesAnExternallyReplacedFileAndStartsTheService(t *testi
 	}
 }
 
-// Restored from main 15fc66e584 machineguard TestUndoRestoreStartsTheGuardAndReportsEveryFailure: an undo whose file
-// cannot be put back still starts the previous service, and the error keeps both the external change and the
-// restart's own failure.
+// An undo whose file cannot be put back still starts the previous service, and the error keeps both
+// the external change and the restart's own failure.
 func TestFailedUndoStartsThePreviousServiceAndReportsEveryFailure(t *testing.T) {
 	h, _ := testHost(t, "linux")
 	request := ServiceRequest{Executable: sourceBinary(t), ControlURL: "https://pprbt.example", Source: installsource.Source{Version: "1"}}
@@ -126,10 +124,9 @@ func TestFailedUndoStartsThePreviousServiceAndReportsEveryFailure(t *testing.T) 
 	}
 }
 
-// Restored from main 15fc66e584 machineguard TestGuardUnitRejectsForeignFile (its symlink half): the installer never
-// writes through a link at a path it owns, and leaves the link and its target alone. The foreign-content half is
-// gone by design: paperboatd's unit has a fixed name the installer owns, and a reinstall replaces it as tailscaled's
-// installer replaces its launchd plist (~/ref/tailscale/cmd/tailscaled/install_darwin.go:134).
+// The installer never writes through a link at a path it owns, and leaves the link and its target
+// alone. A foreign file in paperboatd's unit path is replaced: the unit has a fixed name the installer
+// owns.
 func TestReplaceFileRefusesALinkAtThePath(t *testing.T) {
 	dir := t.TempDir()
 	target := filepath.Join(dir, "elsewhere.service")

@@ -7,6 +7,8 @@ import (
 	"strings"
 	"testing"
 	"time"
+
+	"github.com/pinksaucepasta/paperboat/shared/machineservices"
 )
 
 // The LAN of TestE2EServices: a docker network only the publishing machine joins, so the other machine has no route to it.
@@ -66,7 +68,10 @@ func TestE2EServices(t *testing.T) {
 	}
 	ssh := "ssh -o BatchMode=yes -o StrictHostKeyChecking=accept-new pbt@"
 
-	var nas struct{ ID, Address, Ports, FQDN string }
+	var nas struct {
+		ID, Address, FQDN string
+		Ports             machineservices.PortList
+	}
 	e.step("publish the host", func() error {
 		return waitFor(90*time.Second, func() error { return e.pbJSON(&nas, user, "service", "publish", publisher, lanNAS, "--name", "nas") })
 	})
@@ -86,10 +91,14 @@ func TestE2EServices(t *testing.T) {
 		_, err := e.pb(user, "service", "publish", publisher, lanSubnet, "--name", "office", "--json")
 		return err
 	})
-	var printer struct{ IP, Address, Ports string }
+	type subnetHost struct {
+		IP, Address string
+		Ports       machineservices.PortList
+	}
+	var printer subnetHost
 	e.step("the subnet's scan finds its hosts", func() error {
 		return waitFor(60*time.Second, func() error {
-			var found []struct{ IP, Address, Ports string }
+			var found []subnetHost
 			if err := e.pbJSON(&found, user, "service", "hosts", "office."+publisher); err != nil {
 				return err
 			}

@@ -10,9 +10,7 @@ import '../theme/space.dart';
 import '../widgets/search_field.dart';
 import '../widgets/sheets.dart';
 import '../widgets/states.dart';
-import 'open_url.dart';
-
-const ssoFirst = 'Sign in with SSO on the web console first';
+import 'company_sign_in.dart';
 
 String _initial(String name) =>
     name.isEmpty ? '?' : String.fromCharCode(name.runes.first).toUpperCase();
@@ -23,10 +21,10 @@ const _searchAbove = 6;
 const _personal = Workspace(id: 'personal', name: 'Personal');
 
 /// The line under an account's name: its email when the name is another, and the server when it is not the build's.
-String? _accountDetail(SavedAccount a) {
+String? _accountDetail(SavedAccount a, String email) {
   final server = a.customServer ? Uri.tryParse(a.serverUrl)?.host ?? '' : '';
   final detail = [
-    if (a.displayName.isNotEmpty) a.email,
+    if (a.displayName.isNotEmpty) email,
     if (server.isNotEmpty) server,
   ].join(' · ');
   return detail.isEmpty ? null : detail;
@@ -42,12 +40,14 @@ class _AccountRow extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    final detail = _accountDetail(account);
+    final email = AppScope.of(context).settings.shownEmail(account.email);
+    final name = account.displayName.isEmpty ? email : account.displayName;
+    final detail = _accountDetail(account, email);
     return ListTile(
       enabled: enabled,
       selected: account.current,
-      leading: CircleAvatar(radius: 14, child: Text(_initial(account.name))),
-      title: Text(account.name, maxLines: 1, overflow: TextOverflow.ellipsis),
+      leading: CircleAvatar(radius: 14, child: Text(_initial(name))),
+      title: Text(name, maxLines: 1, overflow: TextOverflow.ellipsis),
       subtitle: detail == null
           ? null
           : Text(detail, maxLines: 1, overflow: TextOverflow.ellipsis),
@@ -58,8 +58,8 @@ class _AccountRow extends StatelessWidget {
   }
 }
 
-/// Settings' account card: the accounts signed in on this device, to use one or add another, as the drawer's workspace
-/// switcher lists them (Tailscale's account menu). Using one starts the app over in it, which closes the sheet.
+/// Settings' account card: the accounts signed in on this device, to use one or add another. Using one starts the app
+/// over in it, which closes the sheet.
 Future<void> showAccountSheet(BuildContext context) {
   final models = AppScope.of(context);
   return showSheet<void>(context, builder: (_) => _AccountSheet(models));
@@ -299,10 +299,8 @@ class WorkspaceTile extends StatelessWidget {
           trailing: const Icon(Icons.unfold_more),
           shape: const StadiumBorder(),
           contentPadding: const EdgeInsets.symmetric(horizontal: Space.x4),
-          // It carries the accounts too, so it opens taller than a plain list sheet.
           onTap: () => showListSheet<void>(
             context,
-            initialSize: 0.9,
             builder: (_, controller) => _WorkspaceSheet(models, controller),
           ),
         );
@@ -327,9 +325,8 @@ class _WorkspaceSheetState extends State<_WorkspaceSheet> {
   /// The id being switched to; the list waits while it is set.
   String? _busy;
   String? _error;
-  bool _sso = false;
 
-  /// The accounts signed in on this device; switching between them needs no new sign-in (Tailscale's switcher).
+  /// The accounts signed in on this device; switching between them needs no new sign-in.
   List<SavedAccount> _accounts = const [];
 
   @override
@@ -354,7 +351,6 @@ class _WorkspaceSheetState extends State<_WorkspaceSheet> {
     setState(() {
       _busy = id.isEmpty ? '+' : id;
       _error = null;
-      _sso = false;
     });
     try {
       await widget.models.switchAccount(id);
@@ -377,26 +373,30 @@ class _WorkspaceSheetState extends State<_WorkspaceSheet> {
 
   Future<void> _pick(Workspace w) async {
     final model = widget.models.workspace;
+    if (w.needsSso) {
+      final signedIn = await signInAtCompany(context, widget.models, w);
+      if (!mounted || !signedIn) return;
+    }
     if (w.id == model.current?.id) {
       Navigator.of(context).pop();
+      if (w.needsSso) widget.models.companySignedIn();
       return;
     }
     setState(() {
       _busy = w.id;
       _error = null;
-      _sso = false;
     });
     try {
       // On success the app starts over at Home, which also closes this sheet.
       await model.switchTo(w.id);
     } catch (e) {
       if (!mounted) return;
-      final forbidden = errorCode(e) == 'forbidden';
       setState(() {
         _busy = null;
-        _sso = forbidden;
-        _error = forbidden ? ssoFirst : errorText(e);
+        _error = errorText(e);
       });
+      // It ran out since the list was read: the row says so now, and a tap asks.
+      if (errorCode(e) == companySignInCode) unawaited(model.load());
     }
   }
 
@@ -407,18 +407,7 @@ class _WorkspaceSheetState extends State<_WorkspaceSheet> {
     ),
     child: Semantics(
       liveRegion: true,
-      child: Row(
-        children: [
-          Expanded(
-            child: Text(_error!, style: body?.copyWith(color: cs.error)),
-          ),
-          if (_sso)
-            TextButton(
-              onPressed: () => openConsole(context),
-              child: const Text('Open console'),
-            ),
-        ],
-      ),
+      child: Text(_error!, style: body?.copyWith(color: cs.error)),
     ),
   );
 
@@ -442,80 +431,77 @@ class _WorkspaceSheetState extends State<_WorkspaceSheet> {
     final cs = Theme.of(context).colorScheme;
     final body = Theme.of(context).textTheme.bodyMedium;
     final model = widget.models.workspace;
-    return Padding(
-      padding: EdgeInsets.only(bottom: MediaQuery.viewInsetsOf(context).bottom),
-      child: ListenableBuilder(
-        listenable: model,
-        builder: (context, _) {
-          final needle = _q.trim().toLowerCase();
-          final shown = [
-            for (final w in model.items)
-              if (w.name.toLowerCase().contains(needle)) w,
-          ];
-          final loading =
-              model.state == LoadState.loading && model.items.isEmpty;
-          return CustomScrollView(
-            controller: widget.controller,
-            slivers: [
-              SliverList.list(
+    return ListenableBuilder(
+      listenable: model,
+      builder: (context, _) {
+        final needle = _q.trim().toLowerCase();
+        final shown = [
+          for (final w in model.items)
+            if (w.name.toLowerCase().contains(needle)) w,
+        ];
+        final loading = model.state == LoadState.loading && model.items.isEmpty;
+        return CustomScrollView(
+          controller: widget.controller,
+          shrinkWrap: true,
+          slivers: [
+            SliverList.list(
+              children: [
+                _heading('Workspaces'),
+                if (model.items.length > _searchAbove)
+                  SearchField(
+                    hint: 'Search workspaces',
+                    onChanged: (v) => setState(() => _q = v),
+                  ),
+                if (_busy != null || loading) const LinearProgressIndicator(),
+                if (_error != null) _errorRow(body, cs),
+                if (model.state == LoadState.failed && model.items.isEmpty)
+                  LoadError(
+                    what: 'workspaces',
+                    message: model.error,
+                    onRetry: () => unawaited(model.load()),
+                  ),
+                if (shown.isEmpty && needle.isNotEmpty)
+                  Padding(
+                    padding: const EdgeInsets.all(Space.x6),
+                    child: Text(
+                      'No workspace matches “$_q”',
+                      textAlign: TextAlign.center,
+                      style: body?.copyWith(color: cs.onSurfaceVariant),
+                    ),
+                  ),
+              ],
+            ),
+            SliverList.builder(
+              itemCount: shown.length,
+              itemBuilder: (context, i) => _row(shown[i]),
+            ),
+            SliverPadding(
+              padding: Space.list(context),
+              sliver: SliverList.list(
                 children: [
-                  _heading('Workspaces'),
-                  if (model.items.length > _searchAbove)
-                    SearchField(
-                      hint: 'Search workspaces',
-                      onChanged: (v) => setState(() => _q = v),
+                  const Divider(),
+                  _heading('Accounts'),
+                  for (final a in _accounts)
+                    _AccountRow(
+                      a,
+                      enabled: _busy == null,
+                      onTap: a.current ? null : () => _account(a.id),
                     ),
-                  if (_busy != null || loading) const LinearProgressIndicator(),
-                  if (_error != null) _errorRow(body, cs),
-                  if (model.state == LoadState.failed && model.items.isEmpty)
-                    LoadError(
-                      what: 'workspaces',
-                      message: model.error,
-                      onRetry: () => unawaited(model.load()),
+                  ListTile(
+                    enabled: _busy == null,
+                    leading: const Icon(Icons.person_add_alt),
+                    title: const Text('Add account'),
+                    contentPadding: const EdgeInsets.symmetric(
+                      horizontal: Space.x4,
                     ),
-                  if (shown.isEmpty && needle.isNotEmpty)
-                    Padding(
-                      padding: const EdgeInsets.all(Space.x6),
-                      child: Text(
-                        'No workspace matches “$_q”',
-                        textAlign: TextAlign.center,
-                        style: body?.copyWith(color: cs.onSurfaceVariant),
-                      ),
-                    ),
+                    onTap: () => _account(''),
+                  ),
                 ],
               ),
-              SliverList.builder(
-                itemCount: shown.length,
-                itemBuilder: (context, i) => _row(shown[i]),
-              ),
-              SliverPadding(
-                padding: Space.list(context),
-                sliver: SliverList.list(
-                  children: [
-                    const Divider(),
-                    _heading('Accounts'),
-                    for (final a in _accounts)
-                      _AccountRow(
-                        a,
-                        enabled: _busy == null,
-                        onTap: a.current ? null : () => _account(a.id),
-                      ),
-                    ListTile(
-                      enabled: _busy == null,
-                      leading: const Icon(Icons.person_add_alt),
-                      title: const Text('Add account'),
-                      contentPadding: const EdgeInsets.symmetric(
-                        horizontal: Space.x4,
-                      ),
-                      onTap: () => _account(''),
-                    ),
-                  ],
-                ),
-              ),
-            ],
-          );
-        },
-      ),
+            ),
+          ],
+        );
+      },
     );
   }
 }

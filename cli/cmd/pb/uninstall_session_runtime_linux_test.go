@@ -9,7 +9,7 @@ import (
 	"testing"
 )
 
-// G-07 --user box: /tmp/paperboat-<uid>/paperboat-session-owner-system-<generation> survived uninstall.
+// The session owner's socket directory must not survive uninstall.
 func TestRemoveSessionOwnerRuntimeLeavesNoUserModeSocketDirectory(t *testing.T) {
 	uid := os.Getuid()
 	if uid == 0 {

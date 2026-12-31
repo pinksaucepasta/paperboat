@@ -7,7 +7,7 @@ import { toast } from "sonner"
 import { cn } from "@/lib/utils"
 import { removeParticipant, terminalKeys } from "@/lib/terminal/queries"
 import type { HostParticipant, TerminalSession } from "@/lib/terminal/use-terminal-connection"
-import { StatusDot } from "@/components/status-dot"
+import { StatusDot, WithDot } from "@/components/status-dot"
 import {
   AlertDialog,
   AlertDialogAction,
@@ -155,9 +155,10 @@ export function TerminalPeople({
                 >
                   <PersonAvatar name={name} />
                   <span className="flex min-w-0 flex-1 flex-col">
-                    <span className="flex h-[1lh] items-center gap-2">
-                      <span className="truncate-x font-medium trim-cap">{name}</span>
-                      <StatusDot online />
+                    <span className="flex h-[1lh] items-center">
+                      <WithDot capitals dot={<StatusDot online />}>
+                        <span className="truncate-x font-medium trim-cap">{name}</span>
+                      </WithDot>
                     </span>
                     <span className="truncate text-xs text-muted-foreground">
                       {person.agent && "AI agent · "}

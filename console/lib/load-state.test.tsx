@@ -13,7 +13,7 @@ afterEach(() => {
   AbortSignal.timeout = realTimeout
 })
 
-/** The app's query defaults (components/providers.tsx): two more tries for anything but a client error. */
+/** The app's query defaults (packages/ui/components/app-providers.tsx): two more tries for anything but a client error. */
 const client = () =>
   new QueryClient({
     defaultOptions: {

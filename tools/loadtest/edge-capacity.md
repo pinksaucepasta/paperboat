@@ -15,7 +15,7 @@ reach each other (no inbound path; only the reverse tunnels to the jump host), s
 Runs, in order: `loadctl init`, `loadctl serve`, start the edge or relay container, `loadsim machines` or `relayload`, then the request ladder. One profile
 (`go tool pprof`) per bottleneck: a pprof listener is added to a runner-only copy of `main.go`, never committed.
 
-## Results (2026-11-20, main e74b52ff1, 1,000 carriers with one endpoint route each)
+## Results (1,000 carriers with one endpoint route each)
 
 | | before the fixes | after |
 |---|---|---|

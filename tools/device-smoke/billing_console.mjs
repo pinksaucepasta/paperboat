@@ -1,17 +1,17 @@
 // The live console's billing screens and its Stripe TEST-MODE round trips, for billing_checks.py.
 // usage: ORIGIN=<console> STATE=<storage state of a THROWAWAY account> PW_CHROMIUM=<chromium> [PW_MODULE=...] node billing_console.mjs
-//   card free|pro|throttled     F13-06: the plan page and the usage page's allowance card agree with the billing and usage APIs;
+//   card free|pro|throttled     the plan page and the usage page's allowance card agree with the billing and usage APIs;
 //                               console/scripts/check-usage-paths.js (Direct/Relay/Edge cards) runs on the same page
-//   checkout                    F13-04C: Upgrade (Pro, monthly) on the console, Stripe test card, back to the paid overview. First a
-//                               Checkout is left unpaid (L38): the next must open under a new operation ID and end the abandoned one
-//   seat-note BOUGHT THEN cancelling|renewing   L38: the Seats section's line about a scheduled removal
+//   checkout                    Upgrade (Pro, monthly) on the console, Stripe test card, back to the paid overview. First a
+//                               Checkout is left unpaid: the next must open under a new operation ID and end the abandoned one
+//   seat-note BOUGHT THEN cancelling|renewing   the Seats section's line about a scheduled removal
 //   portal month|year           Manage billing: switch the billing interval in Stripe's portal, back to the console
 //   portal cancel|keep          Cancel plan / Keep plan in Stripe's portal, back to the console
 //   team-checkout TEAM SEATS    Create team (monthly) on the console, pay on test-mode Checkout, the team's paid overview
 //   seats N                     the team's billing page: set N seats, read what it costs now, buy or remove
-//   declined                    F13-04: Upgrade with a declined test card (workspace stays Free), then the good card on the same Checkout
-//   payment-state grace|paused|none   what the billing page says about a failed renewal (F13-04G)
-//   topup UNITS                 F13-04T: buy UNITS x 100 GB on the console, test-mode Checkout; credited once
+//   declined                    Upgrade with a declined test card (workspace stays Free), then the good card on the same Checkout
+//   payment-state grace|paused|none   what the billing page says about a failed renewal
+//   topup UNITS                 buy UNITS x 100 GB on the console, test-mode Checkout; credited once
 //   invoices [N]                (N: how many paid ones to wait for, default 1) the Stripe portal's invoice history; the step "invoices" carries the number of paid ones in "paid"
 // With BILLING_TEAM=<team id> the plan, seats, portal and invoice commands act on that team's workspace instead of the personal one.
 // Prints one JSON line {"steps":[{"step","ok","detail"}]}: every step is tried, none stops the rest. Exit 1 when one failed.
@@ -266,7 +266,7 @@ async function main(argv) {
     add("no failed-payment state remains after the recovery", after.state === "active" && !after.renewal_grace_until && !/Payment failed/.test(paid), `state=${after.state} grace=${after.renewal_grace_until}`)
   }
 
-  // F13-04T: a one-time top-up of UNITS x 100 GB bought on the console, paid on test-mode Checkout.
+  // A one-time top-up of UNITS x 100 GB bought on the console, paid on test-mode Checkout.
   async function topup(units) {
     const before = await overview()
     await openPlan()
@@ -316,8 +316,7 @@ async function main(argv) {
   }
 
   // A console button that opens the portal: the click, the console's portal request and its answer, then Stripe's page.
-  // When the page never gets there the error says which of them stopped (G-39 2026-12-08: the browser stayed on /billing
-  // for 90 s and nothing told a lost click, a failed request, a page that never navigated and a slow Stripe apart).
+  // When the page never gets there the error says which of them stopped.
   async function clickToPortal(button) {
     const stripe = [], errors = []
     const onRequest = (r) => { if (/^https:\/\/billing\.stripe\.com\//.test(r.url())) stripe.push(r.url()) }

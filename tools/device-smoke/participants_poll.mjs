@@ -1,4 +1,4 @@
-// F21-169: a viewer's browser tab learns a shared terminal's participants by event, not by polling every 4 s.
+// A viewer's browser tab learns a shared terminal's participants by event, not by polling every 4 s.
 //
 // node participants_poll.mjs --machine <id> --state <storage-state file> [--seconds 180]
 // Env: PB_CONSOLE_ORIGIN, PW_CHROMIUM. Opens one new browser terminal on the machine, waits until it is attached, then counts

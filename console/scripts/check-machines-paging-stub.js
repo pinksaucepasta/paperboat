@@ -1,12 +1,5 @@
-// Browser check for the Machines table's pages, without a large real account. Run in a signed-in
-// tab on / (Personal), e.g. a headless Chromium. It stubs this tab's fetch of GET /api/v1/machines
-// (130 machines in use by default, 12 more with ?state=revoked, cloned from one real record,
-// honouring limit, cursor, state and q) and GET /api/v1/machines/summary, both in the documented
-// OpenAPI shapes (the console rejects any other answer), waits
-// for the table's next refresh, and checks: the card's online/offline; pages of 50 with the range
-// "1–50 of 130", Next to page 3 ("101–130 of 130"), Previous; the page in the URL and a ?page=3 deep
-// link; a new search starts at page 1; Status → Revoked lists the 12 revoked. Changes nothing on
-// the server; reload the tab afterwards. Prints the steps (window.__checkSteps).
+// Browser check of the Machines table's pages: stubs this tab's machine reads with 130 machines and checks ranges,
+// paging, search and the Revoked filter. Run in a signed-in tab on /; reload afterwards.
 ;(async () => {
   const steps = []
   const pass = (step, ok, detail = "") => steps.push({ step, ok, detail })
@@ -37,7 +30,8 @@
     seat_state: "active",
     public_identity_key: "",
     can_manage: true,
-    shared: false,
+    can_maintain: true,
+    in_team: false,
     online: true,
     network_approved: true,
     permissions: [],
@@ -90,11 +84,15 @@
       const online = live.filter((m) => m.online).length
       const by_state = { online, offline: live.length - online, pending: 0, revoked: machines.length - live.length }
       return Response.json({
-        data: { total: live.length, by_state, by_platform: { linux: live.length, macos: 0, windows: 0, android: 0 } },
+        data: {
+          total: live.length,
+          by_state,
+          by_platform: { linux: live.length, macos: 0, windows: 0, android: 0, app: 0 },
+        },
       })
     }
     if (url.pathname !== "/api/v1/machines") return realFetch(input, init)
-    // The cursor contract (PQ-04 C1): state and q filter on the server, total counts them.
+    // The cursor contract: state and q filter on the server, total counts them.
     const state = url.searchParams.get("state")
     const q = (url.searchParams.get("q") ?? "").toLowerCase()
     const offset = Number(url.searchParams.get("cursor") ?? 0)

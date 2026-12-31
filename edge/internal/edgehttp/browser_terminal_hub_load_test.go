@@ -2,13 +2,12 @@
 
 package edgehttp
 
-// Load check for the edge's shared browser-terminal fan-out (PLAN 3b scale matrix): an account with 100 browser
-// terminals on one edge node, one of them shared with 50 viewers plus a viewer that never reads. Reports delivered
-// records/s, publish-to-receive latency, and whether the stalled viewer is lagged (backlog dropped) without slowing the others. The
-// single-terminal run is the baseline: if 100 terminals deliver far less than 100× a single one per publisher, the hub's
-// one lock is the node's ceiling.
+// Load check for the shared browser-terminal fan-out: 100 browser terminals on one edge node, one shared
+// with 50 viewers plus a viewer that never reads. Reports records/s, publish-to-receive latency, and
+// whether the stalled viewer is lagged without slowing the others. The single-terminal run is the
+// baseline: far less than 100x for 100 terminals means the hub's one lock is the node's ceiling.
 //
-//	go test -tags load -run TestLoadBrowserTerminalHub -v ./internal/edgehttp/
+// 	go test -tags load -run TestLoadBrowserTerminalHub -v ./internal/edgehttp/
 
 import (
 	"context"

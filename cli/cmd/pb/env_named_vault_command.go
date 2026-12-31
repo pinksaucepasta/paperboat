@@ -13,7 +13,7 @@ import (
 	"github.com/spf13/cobra"
 )
 
-// Named ENV vaults (PLAN F26): a vault is a named set of values with its own key, readable by the
+// Named ENV vaults: a vault is a named set of values with its own key, readable by the
 // workspace's members and by the machines of the recipes that list it. Keys are made, wrapped and
 // used only on members' computers and recipe machines; Paperboat keeps ciphertext.
 

@@ -67,7 +67,7 @@ func terminalCodeJoin(service *usermachines.Service, authentication *auth.Servic
 	return func(w http.ResponseWriter, r *http.Request) {
 		w.Header().Set("Cache-Control", "no-store")
 		if authentication.ValidateBrowserRequest(r) != nil {
-			writeError(w, r, http.StatusForbidden, "origin_failed", "Browser origin validation failed.")
+			writeError(w, r, http.StatusForbidden, "origin_failed", "This request didn’t come from Paperboat. Open the console and try again.")
 			return
 		}
 		sessionID := r.PathValue("session_id")
@@ -82,27 +82,34 @@ func terminalCodeJoin(service *usermachines.Service, authentication *auth.Servic
 		if !decodeStrictJSON(w, r, &input) {
 			return
 		}
-		guest, err := service.JoinTerminalWithCode(r.Context(), sessionID, input.Code, input.DisplayName)
-		if err != nil {
-			writeTerminalCodeError(w, r, err)
-			return
-		}
-		value, err := service.TerminalBrowserSession(r.Context(), "", guest.ID, sessionID)
-		if err != nil {
-			// No cookie has transferred this newly created grant to the browser.
-			// Cleanup must still run when the failed request was cancelled.
-			cleanupCtx, cancel := context.WithTimeout(context.WithoutCancel(r.Context()), 2*time.Second)
-			cleanupErr := service.DiscardTerminalGuest(cleanupCtx, sessionID, guest.ID)
-			if cleanupErr != nil {
-				supportreport.CaptureFromContext(cleanupCtx, "paperboat-server", "http_terminal", "cleanup", "terminal_cleanup_failed", cleanupErr)
-			}
-			cancel()
-			writeTerminalCodeError(w, r, err)
+		guest, value, ok := admitWithCode(w, r, service, sessionID, input.Code, input.DisplayName)
+		if !ok {
 			return
 		}
 		http.SetCookie(w, &http.Cookie{Name: terminalGuestCookieName(sessionID), Value: guest.Token, Path: "/", Secure: true, HttpOnly: true, SameSite: http.SameSiteStrictMode, Expires: guest.ExpiresAt, MaxAge: int(time.Until(guest.ExpiresAt).Seconds())})
 		writeJSON(w, http.StatusOK, SuccessResponse{Data: map[string]any{"session": value, "access_method": "code"}})
 	}
+}
+
+// admitWithCode makes a guest of whoever has the code; on failure it has answered and left none behind.
+func admitWithCode(w http.ResponseWriter, r *http.Request, service *usermachines.Service, sessionID, code, name string) (usermachines.TerminalGuestSession, usermachines.SharedTerminalSession, bool) {
+	guest, err := service.JoinTerminalWithCode(r.Context(), sessionID, code, name)
+	if err != nil {
+		writeTerminalCodeError(w, r, err)
+		return guest, usermachines.SharedTerminalSession{}, false
+	}
+	value, err := service.TerminalBrowserSession(r.Context(), "", guest.ID, sessionID)
+	if err != nil {
+		// The caller never got this newly created grant. Cleanup must still run when the failed request was cancelled.
+		cleanupCtx, cancel := context.WithTimeout(context.WithoutCancel(r.Context()), 2*time.Second)
+		defer cancel()
+		if cleanupErr := service.DiscardTerminalGuest(cleanupCtx, sessionID, guest.ID); cleanupErr != nil {
+			supportreport.CaptureFromContext(cleanupCtx, "paperboat-server", "http_terminal", "cleanup", "terminal_cleanup_failed", cleanupErr)
+		}
+		writeTerminalCodeError(w, r, err)
+		return guest, value, false
+	}
+	return guest, value, true
 }
 func terminalBrowserSession(service *usermachines.Service, authentication *auth.Service) http.HandlerFunc {
 	return func(w http.ResponseWriter, r *http.Request) {
@@ -156,7 +163,7 @@ func terminalGuestBrowserTicket(service *usermachines.Service, authentication *a
 	return func(w http.ResponseWriter, r *http.Request) {
 		w.Header().Set("Cache-Control", "no-store")
 		if authentication.ValidateBrowserRequest(r) != nil {
-			writeError(w, r, http.StatusForbidden, "origin_failed", "Browser origin validation failed.")
+			writeError(w, r, http.StatusForbidden, "origin_failed", "This request didn’t come from Paperboat. Open the console and try again.")
 			return
 		}
 		var input struct {
@@ -190,6 +197,8 @@ func writeTerminalCodeError(w http.ResponseWriter, r *http.Request, err error) {
 		writeError(w, r, http.StatusNotFound, "terminal_code_unavailable", "This code is invalid, expired, or no longer available. Ask the owner for a current code.")
 	case errors.Is(err, usermachines.ErrTerminalBrowserPolicyInvalid):
 		writeError(w, r, http.StatusBadRequest, "invalid_terminal_code_access", "Choose view-only or interactive access and an expiry of 1, 8, or 24 hours.")
+	case errors.Is(err, teams.ErrTerminalSharingRefused):
+		writeTerminalSharingRefused(w, r)
 	case errors.Is(err, usermachines.ErrTerminalBrowserInteractionConfirmationRequired):
 		writeError(w, r, http.StatusBadRequest, "interactive_confirmation_required", "Confirm that people with the code can run commands in this terminal.")
 	case errors.Is(err, usermachines.ErrTerminalBrowserPolicyConflict):

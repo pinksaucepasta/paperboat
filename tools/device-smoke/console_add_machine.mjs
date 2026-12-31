@@ -1,4 +1,4 @@
-// F1-12 with a real pairing, and F1-01's console one-liner: check-add-machine.js with its loopback sink answered inside the
+// A real pairing and the console one-liner: check-add-machine.js with its loopback sink answered inside the
 // browser. The command the dialog shows is written to COMMAND_FILE (mode 600: it holds a one-shot token, never printed);
 // the caller runs it on a clean machine while the dialog waits to turn into "Machine connected".
 // usage: ORIGIN=... STATE=... COMMAND_FILE=<path> [PW_MODULE=...] node console_add_machine.mjs <check-add-machine.js>

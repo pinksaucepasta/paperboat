@@ -31,11 +31,9 @@ type childEnvSessions struct{ session.Service }
 
 type childEnvExecutions struct{ execprocess.Service }
 
-// The runtime worker inherits the host child's environment, which is exactly paperboatd's childEnvironment (runHostChild
-// adds nothing the worker reads). The worker's production host must build from it alone: the container e2e restarted
-// the host child in a loop on ca03d3b1c6 because the worker required PAPERBOAT_MACHINE_ID, then PAPERBOAT_UPDATED_SOCKET,
-// which only the removed hostd unit wrote. The machine id is the enrolled identity's, and a registration of another
-// machine is still refused; with its own registration the host builds without any error.
+// The runtime worker inherits exactly paperboatd's childEnvironment, so its production host must build
+// from it alone. The machine id comes from the enrolled identity, and a registration of another
+// machine is refused.
 func TestWorkerBuildsFromTheChildEnvironment(t *testing.T) {
 	// A short root of its own: the worker's state (and any socket below it) stays under the macOS path limit, and
 	// nothing of an installed machine is read or removed. HOME is the same directory, as the login user's is.

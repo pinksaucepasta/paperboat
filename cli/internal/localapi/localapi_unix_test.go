@@ -413,8 +413,8 @@ func TestPendingPeerStreamRequestDefersCredentialValidation(t *testing.T) {
 	if request.Validate(time.Now().UTC()) == nil || request.ValidatePending(time.Now().UTC()) != nil {
 		t.Fatal("pending request was accepted as authorized or rejected as pending")
 	}
-	// Only a consumer the daemon can fill (IssuePeerStream: exec, ssh) may be pending; a pending terminal used to pass
-	// here and fail later inside the daemon with a generic error.
+	// Only a consumer the daemon can fill (IssuePeerStream: exec, ssh) may be pending; a pending terminal is refused
+	// here.
 	for _, consumer := range []string{"terminal", "config_compare", "recording", "health_probe"} {
 		if _, err := NewPendingPeerStreamRequest("machine_1", "environment_1", 2, consumer, "operation_1", time.Now().Add(time.Minute), 1024, nil); err == nil {
 			t.Fatalf("a pending %s request the daemon cannot fill was accepted", consumer)
@@ -805,7 +805,7 @@ func TestLocalAPIDiagnosticOperationsUseSeparateAuthorization(t *testing.T) {
 	now := time.Now().UTC()
 	event, _ := diagnostics.NewEvent(now, "daemon", "lifecycle", "info", map[string]string{"state": "ready"})
 	service := &diagnosticServiceFake{snapshot: DiagnosticSnapshot{Schema: DiagnosticSnapshotSchemaV1, ObservedAt: now, Recent: []diagnostics.Event{event}}, bundle: diagnostics.Bundle{Schema: diagnostics.BundleSchemaV1, Correlation: "support_01234567-89ab-4def-8123-456789abcdef", CreatedAt: now, Path: "/tmp/bugreport.zip", Bytes: 100, Categories: []string{"manifest", "recent_events", "redacted_events", "status"}}}
-	// F21-164: creating a bundle may outlast the generic request timeout on a loaded host; it has its own budget.
+	// Creating a bundle may outlast the generic request timeout on a loaded host; it has its own budget.
 	service.delay = 300 * time.Millisecond
 	server, err := NewServer(ServerConfig{SocketPath: filepath.Join(localAPITestDir(t), "api.sock"), OwnerUID: os.Geteuid(), OwnerGID: os.Getegid(), Timeout: 100 * time.Millisecond, Source: snapshotSourceFunc(func(context.Context) (Snapshot, error) { return validSnapshot(), nil }), Diagnostics: service, AuthorizeDiagnostics: func(peer Peer) bool { return peer.PID == 42 }})
 	if err != nil {
@@ -1278,7 +1278,7 @@ type sessionLimitDenial struct{}
 func (sessionLimitDenial) Error() string        { return "private detail must never escape" }
 func (sessionLimitDenial) LocalAPICode() string { return "resource_limit" }
 
-// F21-166: the capacity refusal names what is full: terminals for a terminal, commands for an exec (not the terminal ceiling).
+// The capacity refusal names what is full: terminals for a terminal, commands for an exec (not the terminal ceiling).
 func TestPeerStreamExplainsTheSessionAndExecLimits(t *testing.T) {
 	for _, c := range []struct{ consumer, code, text string }{{"terminal", "terminal_session_limit_reached", "pb session close"}, {"exec", "exec_limit_reached", "as many commands as it accepts"}} {
 		t.Run(c.consumer, func(t *testing.T) {
@@ -1435,7 +1435,7 @@ func TestInspectorRequestGoesThroughTheDaemon(t *testing.T) {
 	<-done
 }
 
-// X-43: a target that refuses the inspector grant is a 403 for the caller; only a transport failure is the 503.
+// A target that refuses the inspector grant is a 403 for the caller; only a transport failure is the 503.
 func TestInspectorRefusedGrantIs403AndTransportFailureIs503(t *testing.T) {
 	for _, tc := range []struct {
 		name string

@@ -29,7 +29,7 @@ func TestServiceTreatsPeerHangUpAsNormalAndKeepsStreamFailures(t *testing.T) {
 	originClosed := &net.OpError{Op: "read", Net: "tcp", Err: net.ErrClosed}
 	stoppedReading := fmt.Errorf("the peer stopped reading the stream: %w", net.ErrClosed)
 	for name, normal := range map[string]error{
-		// GO-13 as reported: both bridge directions after the peer abandoned its stream.
+		// Both bridge directions after the peer abandoned its stream.
 		"peer abandoned": errors.Join(errors.Join(&quic.StreamError{Remote: true, ErrorCode: native.StreamAborted}, originClosed), stoppedReading),
 		"peer closed":    &quic.StreamError{Remote: true},
 		"we closed":      errors.Join(&quic.StreamError{}, net.ErrClosed),

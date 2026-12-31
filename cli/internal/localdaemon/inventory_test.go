@@ -450,7 +450,7 @@ func TestInventoryNamesTheWindowsStepForAMachineWithoutManagedSSH(t *testing.T) 
 }
 
 // A Windows machine that paired without OpenSSH and has no host keys yet is told the Windows step, never to
-// "start an SSH server (sshd)" (Windows Sandbox guest wina-sbx-4, 2026-11-10).
+// "start an SSH server (sshd)".
 func TestInventoryNamesTheWindowsStepWhileHostKeysAreUnpublished(t *testing.T) {
 	machine := api.UserMachine{ID: "machine_1", Alias: "studio", Online: true, InstallationGeneration: 4, SSHLocalReady: true}
 	machine.SSHAuthority.TargetGeneration = 4
@@ -646,9 +646,10 @@ func TestInventoryFoldsChangesWithinTheSpacingIntoOneRefresh(t *testing.T) {
 	done := make(chan error, 1)
 	go func() { done <- inventory.Run(ctx) }()
 	deadline := time.Now().Add(2 * time.Second)
-	for refreshes.Load() < 1 {
+	// A change that comes before the event stream was healthy once is read at once, beside the folded refresh.
+	for refreshes.Load() < 1 || !subscriptions[0].Healthy() {
 		if time.Now().After(deadline) {
-			t.Fatal("no first refresh")
+			t.Fatal("no first refresh, or no healthy event stream")
 		}
 		time.Sleep(5 * time.Millisecond)
 	}
@@ -750,7 +751,7 @@ func TestInventoryReconcileDoesNotInheritTheListingsTimeBudget(t *testing.T) {
 // The local reconcile asks the server for credentials, browser services and certificates. When it
 // failed because the server did not answer, the daemon said "Local machine access is unavailable", which
 // sent people to their local settings and made an update treat a slow server as a broken installation
-// and roll back at once (test-a, 2026-10-23). It reports the control plane instead; any other reconcile
+// and roll back at once. It reports the control plane instead; any other reconcile
 // failure stays local.
 func TestControlPlaneUnavailableNamesAnUnreachableProxy(t *testing.T) {
 	proxy := &url.Error{Op: "Get", URL: "https://api.example.test/v1/me", Err: &httptransport.ProxyError{Failure: httptransport.ProxyUnreachable}}
@@ -767,8 +768,7 @@ func TestControlPlaneUnavailableNamesAnUnreachableProxy(t *testing.T) {
 	}
 }
 
-// G-59: behind a TLS-inspecting proxy whose CA is not trusted, every Paperboat call failed and pb ping printed only
-// "lost": the control-plane item names the untrusted certificate and how to trust it.
+// Behind a TLS-inspecting proxy whose CA is not trusted every Paperboat call fails: the control-plane item names the untrusted certificate and how to trust it.
 func TestControlPlaneUnavailableNamesAnUntrustedCertificate(t *testing.T) {
 	cause := &url.Error{Op: "Get", URL: "https://api.example.test/v1/machines", Err: &tls.CertificateVerificationError{Err: x509.UnknownAuthorityError{}}}
 	item := controlPlaneUnavailableHealth(nil, time.Unix(1, 0), fmt.Errorf("refresh: %w", cause), false)[0]
@@ -787,7 +787,7 @@ func TestInventoryReconcileFailureCausedByTheServerReportsTheControlPlane(t *tes
 		"server unavailable":  {fmt.Errorf("coordinator: %w", &api.APIError{Status: 503, Code: "temporarily_unavailable"}), "control_plane_unavailable"},
 		"local guard failure": {errors.New("apply local machine access: machine guard refused"), "local_access_unavailable"},
 		"server refused":      {&api.APIError{Status: 403, Code: "forbidden"}, "local_access_unavailable"},
-		// A peer or local service not answering is not the control plane (Linux test machine 2026-10-27: an update rolled back on it).
+		// A peer or local service not answering is not the control plane.
 		"peer deadline": {fmt.Errorf("apply browser routes: %w", &url.Error{Op: "Get", URL: "http://100.64.0.7:38080/health", Err: context.DeadlineExceeded}), "local_access_unavailable"},
 	} {
 		t.Run(name, func(t *testing.T) {
@@ -874,7 +874,7 @@ func TestInventoryMakesNoListingWhileTheChangeStreamIsHealthyAndIdle(t *testing.
 	}
 }
 
-// PR-03: the safety-net refresh of a healthy stream re-lists machines but reconciles and re-projects only when the list
+// The safety-net refresh of a healthy stream re-lists machines but reconciles and re-projects only when the list
 // changed.
 func TestHealthyFallbackRelistsButReconcilesOnlyAChangedList(t *testing.T) {
 	online, offline := api.UserMachine{ID: "machine_1", Alias: "studio", Online: true}, api.UserMachine{ID: "machine_1", Alias: "studio"}
@@ -928,7 +928,7 @@ func TestInventoryOutageRefreshBacksOffWithJitter(t *testing.T) {
 }
 
 // Without a healthy change stream a daemon checks no more often than once a minute, so a fleet whose
-// stream flaps under server load does not re-list every 15 s (2026-11-16).
+// stream flaps under server load does not re-list every 15 s.
 func TestInventoryDefaultPeriodicCheckIsAtLeastAMinute(t *testing.T) {
 	store, err := localapi.NewSnapshotStore(nil)
 	if err != nil {
@@ -1032,7 +1032,7 @@ func TestInventoryRetriesAFailedRefreshWhileTheChangeStreamIsHealthy(t *testing.
 }
 
 // A machine revoked a moment ago: its events wait is refused with 401, and the inventory refreshes within a
-// second although the event spacing is an hour, so pb status says signed out at once (C036).
+// second although the event spacing is an hour, so pb status says signed out at once.
 func TestInventoryRefreshesAtOnceWhenTheEventWaitIsRefused(t *testing.T) {
 	source := &scriptedMachineSource{results: []machineResult{{machines: []api.UserMachine{{ID: "machine_1", Alias: "studio"}}}}}
 	refreshed := make(chan struct{}, 8)
@@ -1062,8 +1062,7 @@ func TestInventoryRefreshesAtOnceWhenTheEventWaitIsRefused(t *testing.T) {
 }
 
 // An access change (a machine shared with this account, a grant, the team's private access setting) refreshes the
-// machine list within the request spacing, not the event spacing: a member waited 12-31 s to reach a machine just
-// shared with them (F9-04, Linux test machine 2026-10-27).
+// machine list within the request spacing, not the event spacing.
 func TestInventoryRefreshesAtOnceForAnAccessChange(t *testing.T) {
 	source := &scriptedMachineSource{results: []machineResult{{machines: []api.UserMachine{{ID: "machine_1", Alias: "studio"}}}}}
 	refreshed := make(chan struct{}, 8)
@@ -1089,7 +1088,7 @@ func TestInventoryRefreshesAtOnceForAnAccessChange(t *testing.T) {
 		t.Fatal("an access change waited for the event spacing")
 	}
 	// A setting flip publishes inventory and machine_access together: the inventory event arms the hour-long
-	// spacing first, and the access change must still not wait for it (F9-04: 9-20 s after a setting flip).
+	// spacing first, and the access change must still not wait for it.
 	// An off->on pair: each flip is inventory then machine_access, and each refreshes within the request spacing.
 	for _, flip := range []string{"setting off", "setting on"} {
 		plane.Publish(machineevents.TopicInventory)
@@ -1180,7 +1179,7 @@ func TestInventoryKeepsANudgeSentAsARefreshEnds(t *testing.T) {
 	}
 }
 
-// F14-03: a daemon that just started and has not finished its first local-access setup (the native listener waits for
+// A daemon that just started and has not finished its first local-access setup (the native listener waits for
 // the peer network) reports starting, which a supplied install waits for; past the grace, or after a setup that
 // succeeded, a failure is degraded, which fails the install at once.
 func TestAFirstLocalAccessFailureAtStartIsStarting(t *testing.T) {
@@ -1255,7 +1254,7 @@ func TestTheStartupGraceCountsFromPairing(t *testing.T) {
 }
 
 // Every degraded readiness names its health item: a machine that just came online, with managed SSH not reporting yet
-// and file transfer not observed, says those are still starting (seen on Linux test machine: ssh_readiness degraded, health empty).
+// and file transfer not observed, says those are still starting.
 func TestADegradedReadinessAlwaysNamesItsHealthItem(t *testing.T) {
 	machine := api.UserMachine{ID: "machine_1", Alias: "fresh", Online: true, InstallationGeneration: 3,
 		SSHAuthority: api.SSHAuthority{TargetGeneration: 3, HostKeyGeneration: 3},
@@ -1276,7 +1275,7 @@ func TestADegradedReadinessAlwaysNamesItsHealthItem(t *testing.T) {
 
 // A machine list that fails because the API did not answer is the control plane; one that fails in a local step
 // (configuration, credentials, alias validation) is named as such, so the update gate does not wait on the server
-// for it (Linux test machine, 2026-10-27).
+// for it.
 func TestInventoryListingFailureNamesTheControlPlaneOnlyForTheAPI(t *testing.T) {
 	for name, test := range map[string]struct {
 		err  error
@@ -1522,7 +1521,7 @@ func TestInventoryPendingLocalAccessNudgeKeepsRequestedSpacing(t *testing.T) {
 
 // After a long outage the periodic check sits at its 5-minute backoff; the worker reporting the change stream healthy
 // again must refresh the inventory at once, or pb status says "Control plane is unavailable" for minutes after
-// Paperboat is back (F21-01 W, 3m48s on dev-524977877).
+// Paperboat is back.
 func TestInventoryRefreshesWhenTheWorkerReportsTheControlPlaneBack(t *testing.T) {
 	source := &scriptedMachineSource{results: []machineResult{{err: apiDown("/v1/machines")}, {machines: []api.UserMachine{{ID: "machine_1", Alias: "studio"}}}}}
 	store, err := localapi.NewSnapshotStore(nil)

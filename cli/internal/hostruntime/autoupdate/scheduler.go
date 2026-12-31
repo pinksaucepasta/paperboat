@@ -199,9 +199,8 @@ func (s *Scheduler) runCheck(ctx context.Context, check Check, observed bool) (R
 		if state.Failures < ^uint32(0) {
 			state.Failures++
 		}
-		// Offline (the release server unreachable) is no failure: the check retries with the same backoff and the update
-		// applies once the server answers. Prior art: tailscale ipn/ipnlocal/local.go:716, update decisions arrive only
-		// from the control plane, so an offline node simply does not update.
+		// Offline (the release server unreachable) is no failure: the check retries with the same backoff and
+		// the update applies once the server answers.
 		state.Failure = "check_failed"
 		if releaseServerUnreachable(err) {
 			state.Failure = ""
@@ -240,9 +239,9 @@ func (s *Scheduler) jitteredInterval(ctx context.Context) time.Duration {
 	return half + jitter
 }
 
-// retryDelay is the wait after the failures-th failed check in a row: the shared control-plane schedule
-// (RetryFloor doubling, jittered over [d/2, 3d/2) so machines that failed together, such as during a release
-// outage, do not retry together), never above RetryLimit. Prior art: tailscale util/backoff/backoff.go.
+// retryDelay is the wait after consecutive failed checks: the shared control-plane schedule
+// (RetryFloor doubling, jittered over [d/2, 3d/2) so machines that failed together do not retry
+// together), never above RetryLimit.
 func (s *Scheduler) retryDelay(failures uint32) time.Duration {
 	return min(backoff.Retry(int(min(failures, 32)), s.config.RetryFloor, s.config.RetryLimit), s.config.RetryLimit)
 }

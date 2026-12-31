@@ -238,7 +238,7 @@ class TUFWorkflowSignerTest(unittest.TestCase):
             self.assertTrue(any("update bundle --output" in str(step.get("run", "")) for step in job["steps"]))
         self.assertIn('release_url="$server_url"', (ROOT / "cli/tools/build-release-asset.sh").read_text())
 
-    # 2026-11-10: release.yml published five targets and the refresh still demanded three ("invalid release identity").
+    # A refresh that demands another number of targets than the release publishes fails ("invalid release identity").
     def test_refresh_expects_the_number_of_targets_the_release_publishes(self):
         count = "len(targets) != 5"
         for name in ("release.yml", "tuf-refresh.yml"):

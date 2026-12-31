@@ -10,7 +10,7 @@ type Allow = "private_access" | "exit_node" | "record" | "config_sync"
 export const allowRuleHref = (workspace: string, action: Allow, target: string) =>
   `/access?${new URLSearchParams({ allow: `${workspace}:${action}@${target}` })}` as const
 
-type Repository = { repository_id: string; url: string; default_branch: string }
+type Repository = { repository_id: string; display_name: string; default_branch: string }
 
 /**
  * The policy file with the link's rule added on top of its list, comments and layout kept: a rule for every member, or
@@ -28,7 +28,7 @@ export function withAllowRule(
   if (repository)
     return withRule(file, "config_sync", {
       dst: ["machine:*"],
-      repository: repository.url,
+      repository: repository.display_name,
       branch: repository.default_branch,
     })
   const match = /^(private_access|exit_node|record)@((?:service|machine):[^\s"\\]+)$/.exec(link)

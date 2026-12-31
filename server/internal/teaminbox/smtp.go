@@ -10,13 +10,13 @@ import (
 	"net/mail"
 	"strings"
 
+	"github.com/pinksaucepasta/paperboat/server/internal/transactionalmail"
 	"github.com/pinksaucepasta/paperboat/shared/smtpmail"
 )
 
-// SMTPReceiptSender sends receipts through Paperboat's mail server.
+// SMTPReceiptSender sends receipts through Paperboat's mail server. Without one a receipt is transactionalmail.ErrOff.
 type SMTPReceiptSender struct {
-	Server smtpmail.Server
-	From   string
+	Mail *transactionalmail.Service
 }
 
 func validMailbox(value string) bool {
@@ -37,7 +37,7 @@ func (s *SMTPReceiptSender) SendReceipt(ctx context.Context, message ReceiptMess
 	if !safeID.MatchString(message.IdempotencyKey) || !validMailbox(message.To) {
 		return "", ErrInvalid
 	}
-	id, err := s.Server.Send(ctx, smtpmail.Message{ID: message.IdempotencyKey, Date: message.Date, From: s.From, To: []string{message.To}, Subject: message.Subject, Text: message.Text})
+	id, err := s.Mail.Send(ctx, smtpmail.Message{ID: message.IdempotencyKey, Date: message.Date, To: []string{message.To}, Subject: message.Subject, Text: message.Text})
 	if err != nil {
 		return "", receiptDeliveryError{cause: err}
 	}

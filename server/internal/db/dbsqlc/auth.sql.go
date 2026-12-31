@@ -12,7 +12,7 @@ import (
 )
 
 const authenticateBrowserSession = `-- name: AuthenticateBrowserSession :one
-SELECT s.id AS session_id, s.user_id, s.expires_at, s.created_at AS signed_in_at, s.csrf_hash, s.operator_authenticated_at, s.workos_session_id, s.workos_access_expires_at,
+SELECT s.id AS session_id, s.user_id, s.expires_at, s.created_at AS signed_in_at, s.csrf_hash, s.operator_authenticated_at, s.workos_session_id, s.workos_access_expires_at, s.company_team_id,
        u.id, coalesce(s.workos_subject,u.workos_subject)::text AS workos_subject, u.primary_email, u.email_verified, u.display_name, u.status, u.role, u.created_at
 FROM sessions s JOIN users u ON u.id = s.user_id
 WHERE s.session_hash = $1 AND s.revoked_at IS NULL AND s.expires_at > now() AND u.status = 'active'
@@ -27,6 +27,7 @@ type AuthenticateBrowserSessionRow struct {
 	OperatorAuthenticatedAt sql.NullTime
 	WorkosSessionID         sql.NullString
 	WorkosAccessExpiresAt   sql.NullTime
+	CompanyTeamID           sql.NullString
 	ID                      string
 	WorkosSubject           string
 	PrimaryEmail            string
@@ -49,6 +50,7 @@ func (q *Queries) AuthenticateBrowserSession(ctx context.Context, sessionHash st
 		&i.OperatorAuthenticatedAt,
 		&i.WorkosSessionID,
 		&i.WorkosAccessExpiresAt,
+		&i.CompanyTeamID,
 		&i.ID,
 		&i.WorkosSubject,
 		&i.PrimaryEmail,

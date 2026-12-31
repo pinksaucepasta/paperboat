@@ -1,8 +1,9 @@
 // Package machinelatency stores the connect time each machine measured to the edges and relays it
-// can use. They feed two things: the console and CLI show them, and the edgeset package ranks the
-// edges for a workspace's default pair by the best fresh edge RTT across its machines. They never
-// pick a path per connection, never override a pair chosen in the console, and never confer access. A machine's edge numbers arrive on its runtime attachment (the server
-// accepts them only for candidates it issued); its relay numbers arrive from its signed-in daemon.
+// can use. The console and CLI show them, and the edgeset package ranks the edges for a workspace's
+// default pair by the best fresh edge RTT across its machines. They never pick a path per connection,
+// never override a pair chosen in the console, and never confer access. A machine's edge numbers
+// arrive on its runtime attachment (the server accepts them only for candidates it issued); its relay
+// numbers arrive from its signed-in daemon.
 package machinelatency
 
 import (
@@ -72,9 +73,10 @@ WHERE machine_node_latency.role<>'edge' OR machine_node_latency.measured_at<$5
 	return nil
 }
 
-// SaveRelays records a daemon's relay measurements. Each node must be a relay the account may use.
+// SaveRelays records a daemon's relay measurements. Each node must be a relay the account may use. An empty list (not
+// a missing one) says that no relay answers the machine: its relay times go, and RelaysSilentSince says since when.
 func SaveRelays(ctx context.Context, database *sql.DB, accountID, machineID string, samples []RelaySample, now time.Time) error {
-	if len(samples) == 0 || len(samples) > MaxItems {
+	if samples == nil || len(samples) > MaxItems {
 		return ErrInvalid
 	}
 	seen := make(map[string]bool, len(samples))
@@ -89,6 +91,21 @@ func SaveRelays(ctx context.Context, database *sql.DB, accountID, machineID stri
 		return err
 	}
 	defer func() { _ = tx.Rollback() }()
+	if len(samples) == 0 {
+		if _, err := tx.ExecContext(ctx, `DELETE FROM machine_node_latency WHERE machine_id=$1 AND role='relay'`, machineID); err != nil {
+			return err
+		}
+		// A silence last reported longer than Fresh ago is over (the machine was off): this one starts now.
+		if _, err := tx.ExecContext(ctx, `INSERT INTO machine_relay_silence(machine_id,since,reported_at) VALUES($1,$2,$2)
+ON CONFLICT(machine_id) DO UPDATE SET reported_at=EXCLUDED.reported_at,
+ since=CASE WHEN machine_relay_silence.reported_at>$3 THEN machine_relay_silence.since ELSE EXCLUDED.since END`, machineID, now, now.Add(-Fresh)); err != nil {
+			return err
+		}
+		return tx.Commit()
+	}
+	if _, err := tx.ExecContext(ctx, `DELETE FROM machine_relay_silence WHERE machine_id=$1`, machineID); err != nil {
+		return err
+	}
 	for _, sample := range samples {
 		result, err := tx.ExecContext(ctx, `INSERT INTO machine_node_latency(machine_id,node_id,role,rtt_ms,measured_at)
 SELECT $1,n.id,'relay',$4,$5 FROM control_tunnel_nodes n
@@ -105,19 +122,23 @@ ON CONFLICT(machine_id,node_id) DO UPDATE SET role='relay',rtt_ms=EXCLUDED.rtt_m
 }
 
 // List returns a machine's fresh measurements as the best RTT per (region, role), edges first, fastest first inside
-// each role.
+// each role. An own node is in the region its workspace has it in (paperboat.node_region_v1).
 func List(ctx context.Context, database *sql.DB, machineID string, now time.Time) ([]Item, error) {
-	rows, err := database.QueryContext(ctx, `SELECT n.region,
-  CASE WHEN bool_or(EXISTS(SELECT 1 FROM selfhost_installations i WHERE i.node_id=n.id AND i.scope_kind<>'global')) THEN n.region ELSE coalesce(max(r.display_name),n.region) END,
+	rows, err := database.QueryContext(ctx, `SELECT x.region,
+  CASE WHEN bool_or(EXISTS(SELECT 1 FROM selfhost_installations i WHERE i.node_id=n.id AND i.scope_kind<>'global')) THEN x.region ELSE coalesce(max(r.display_name),x.region) END,
   l.role,min(l.rtt_ms),bool_or(EXISTS(SELECT 1 FROM selfhost_installations i WHERE i.node_id=n.id AND i.scope_kind<>'global')),
   CASE WHEN l.role<>'edge' THEN ''
-   WHEN n.region=(SELECT pn.region FROM machine_edge_placements p JOIN control_tunnel_nodes pn ON pn.id=p.primary_node_id WHERE p.machine_id=$1) THEN 'primary'
-   WHEN n.region=(SELECT sn.region FROM machine_edge_placements p JOIN control_tunnel_nodes sn ON sn.id=p.secondary_node_id WHERE p.machine_id=$1) THEN 'backup'
+   WHEN x.region=(SELECT paperboat.node_region_v1(p.primary_node_id,w.kind,w.id) FROM machine_edge_placements p WHERE p.machine_id=$1) THEN 'primary'
+   WHEN x.region=(SELECT paperboat.node_region_v1(p.secondary_node_id,w.kind,w.id) FROM machine_edge_placements p WHERE p.machine_id=$1) THEN 'backup'
    ELSE '' END
-FROM machine_node_latency l JOIN control_tunnel_nodes n ON n.id=l.node_id AND n.region IS NOT NULL
-LEFT JOIN operator_regions r ON r.id=n.region
-WHERE l.machine_id=$1 AND l.measured_at>$2::timestamptz-make_interval(secs=>$3::float8)
-GROUP BY n.region,l.role ORDER BY l.role,min(l.rtt_ms),n.region LIMIT $4`, machineID, now, Fresh.Seconds(), MaxItems)
+FROM machine_node_latency l JOIN user_machines m ON m.id=l.machine_id JOIN control_tunnel_nodes n ON n.id=l.node_id
+CROSS JOIN LATERAL (SELECT CASE WHEN l.role='edge' AND m.owner_team_id IS NOT NULL THEN 'team' ELSE 'account' END AS kind,
+ CASE WHEN l.role='edge' THEN coalesce(m.owner_team_id,m.user_id) ELSE m.user_id END AS id) w -- edges are the workspace's, relays the account's
+-- A team's machine measures the team's relays, which its enroller may not see any more.
+CROSS JOIN LATERAL (SELECT coalesce(paperboat.node_region_v1(n.id,w.kind,w.id),CASE WHEN m.owner_team_id IS NOT NULL THEN paperboat.node_region_v1(n.id,'team',m.owner_team_id) END) AS region) x
+LEFT JOIN operator_regions r ON r.id=x.region
+WHERE l.machine_id=$1 AND l.measured_at>$2::timestamptz-make_interval(secs=>$3::float8) AND x.region IS NOT NULL
+GROUP BY x.region,l.role,w.kind,w.id ORDER BY l.role,min(l.rtt_ms),x.region LIMIT $4`, machineID, now, Fresh.Seconds(), MaxItems)
 	if err != nil {
 		return nil, err
 	}
@@ -134,6 +155,34 @@ GROUP BY n.region,l.role ORDER BY l.role,min(l.rtt_ms),n.region LIMIT $4`, machi
 		return nil, err
 	}
 	return items, nil
+}
+
+// RelaysSilentSince is since when no relay has answered the machine, as it reported within Fresh; zero: it did not.
+func RelaysSilentSince(ctx context.Context, database *sql.DB, machineID string, now time.Time) (time.Time, error) {
+	var since time.Time
+	err := database.QueryRowContext(ctx, `SELECT since FROM machine_relay_silence WHERE machine_id=$1 AND reported_at>$2`, machineID, now.Add(-Fresh)).Scan(&since)
+	if errors.Is(err, sql.ErrNoRows) {
+		return time.Time{}, nil
+	}
+	return since.UTC(), err
+}
+
+// Why a machine has no relay times (RelaysMissing).
+const (
+	RelaysOffline   = "offline"    // the machine is offline
+	RelaysNone      = "no_relay"   // its workspace has no relay that is ready
+	RelaysSignedOut = "signed_out" // nobody who manages it is signed in on it, and their daemon is what reports
+	RelaysPending   = "pending"    // it can report and has not in the last hour
+)
+
+// RelaysMissing is why a machine without fresh relay times has none.
+func RelaysMissing(ctx context.Context, database *sql.DB, machineID string) (reason string, err error) {
+	err = database.QueryRowContext(ctx, `SELECT CASE WHEN NOT m.online THEN $2
+ WHEN NOT EXISTS(SELECT 1 FROM control_tunnel_nodes n WHERE n.roles @> ARRAY['relay']::text[] AND n.state='ready' AND n.ready
+  AND relay_workspace_eligible_v1(n.id,m.user_id,m.owner_team_id)) THEN $3
+ WHEN NOT EXISTS(SELECT 1 FROM cli_client_sessions s WHERE s.user_machine_id=m.id AND s.state='active' AND s.revoked_at IS NULL) THEN $4
+ ELSE $5 END FROM user_machines m WHERE m.id=$1`, machineID, RelaysOffline, RelaysNone, RelaysSignedOut, RelaysPending).Scan(&reason)
+	return reason, err
 }
 
 // Service is the HTTP-facing owner of machine latency.
@@ -191,4 +240,14 @@ ORDER BY l.node_id,l.rtt_ms,l.measured_at DESC`, accountID, nodeIDs, now, Fresh.
 		out[id] = best
 	}
 	return out, rows.Err()
+}
+
+// RelaysSilentSince returns since when no relay has answered the machine.
+func (s *Service) RelaysSilentSince(ctx context.Context, machineID string) (time.Time, error) {
+	return RelaysSilentSince(ctx, s.DB, machineID, s.now())
+}
+
+// RelaysMissing returns why the machine has no fresh relay times.
+func (s *Service) RelaysMissing(ctx context.Context, machineID string) (string, error) {
+	return RelaysMissing(ctx, s.DB, machineID)
 }

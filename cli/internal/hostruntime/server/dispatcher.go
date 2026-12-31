@@ -64,6 +64,8 @@ type DispatcherConfig struct {
 	Inspector          BrowserInspector
 	// InboxPath is the machine's Inbox folder, read by the console's machine channel; nil: no Inbox.
 	InboxPath func() (string, error)
+	// InboxSums is the folder the crcs of the files in downloaded Inbox folders are kept in; empty: they are not kept.
+	InboxSums string
 	// SendInboxFile sends the file or folder at path, slash-separated inside the Inbox at root, to a machine as user,
 	// saying how many bytes arrived (0 once it starts). It fails with ErrInboxSendNotSignedIn before anything is sent, or InboxSendFailed.
 	SendInboxFile func(ctx context.Context, user, machine, holder, root, path string, sent func(int64)) error
@@ -93,7 +95,7 @@ func NewDispatcher(config DispatcherConfig) (*Dispatcher, error) {
 	if config.Now == nil {
 		config.Now = func() time.Time { return time.Now().UTC() }
 	}
-	return &Dispatcher{compareGate: make(chan struct{}, 1), config: config, browserTransferCreate: make(chan struct{}, 1)}, nil
+	return &Dispatcher{compareGate: make(chan struct{}, 1), config: config, browserTransferCreate: make(chan struct{}, 1), inboxArchives: inboxArchives{sums: config.InboxSums}}, nil
 }
 
 func (d *Dispatcher) Capabilities() []string {
@@ -300,6 +302,17 @@ func (d *Dispatcher) HandleTerminalActivity(_ context.Context, authorization Aut
 		return d.config.Sessions.ActivateParticipantAtGeneration(sessionID, attachmentID, authorization.AccountID, authorization.ClientID, authorization.TerminalGeneration)
 	}
 	return d.config.Sessions.ActivateParticipantAtGeneration(sessionID, attachmentID, "", "", 0)
+}
+
+// HandleTerminalVisible is a window's word on whether it is on screen.
+func (d *Dispatcher) HandleTerminalVisible(_ context.Context, authorization Authorization, sessionID, attachmentID string, visible bool) error {
+	if authorization.ClientID == "" || sessionID == "" || attachmentID == "" || (authorization.SessionID != "" && authorization.SessionID != sessionID) || isGenerationBoundTerminal(authorization) && !browserAttachmentMatches(authorization, attachmentID) {
+		return session.ErrInvalidInput
+	}
+	if isGenerationBoundTerminal(authorization) {
+		return d.config.Sessions.ShowParticipant(sessionID, attachmentID, authorization.AccountID, authorization.ClientID, authorization.TerminalGeneration, visible)
+	}
+	return d.config.Sessions.ShowParticipant(sessionID, attachmentID, "", "", 0, visible)
 }
 
 // HandleExecInput gives an execution the stdin chunk that starts at byte offset; bytes it already received are dropped.

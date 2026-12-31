@@ -29,7 +29,7 @@ func TestTUIScreensGolden(t *testing.T) {
 	selector.ObserveBackground(tea.BackgroundColorMsg{Color: color.Black})
 	ctx := preferences.WithContext(context.Background(), preferences.Default())
 	draft := &preferenceDraft{original: preferences.Default(), doc: preferences.Default()}
-	machine := api.UserMachine{ID: "m1", Alias: "studio", CanManage: true}
+	machine := api.UserMachine{ID: "m1", Alias: "studio", CanManage: true, CanMaintain: true}
 	machine.Capabilities.TerminalHost.Configured = true
 	machine.Capabilities.FileReceive.Configured = true
 	machine.Capabilities.EnvironmentInjection.Configured = true
