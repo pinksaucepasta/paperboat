@@ -90,8 +90,8 @@ func (s *Service) RecordTerminalStates(ctx context.Context, environment, machine
  unlisted AS (UPDATE user_machine_terminal_sessions s SET last_runtime_sync_at=now()-`+terminalReportFreshSQL+`
  WHERE s.user_machine_id=$2 AND s.deleted_at IS NULL AND s.desired_state='open' AND s.runtime_state NOT IN ('closed','exited','deleted') AND s.id<>ALL($3::text[])
  AND s.last_runtime_sync_at>now()-`+terminalReportFreshSQL+`
- AND EXISTS(SELECT 1 FROM user_machines m WHERE m.id=$2 AND m.environment_id=$1 AND m.deleted_at IS NULL))
- UPDATE user_machine_terminal_sessions s SET runtime_state=o.state,
+ AND EXISTS(SELECT 1 FROM user_machines m WHERE m.id=$2 AND m.environment_id=$1 AND m.deleted_at IS NULL)),
+ reported AS (UPDATE user_machine_terminal_sessions s SET runtime_state=o.state,
  closed_at=CASE WHEN o.state IN ('closed','exited','deleted') THEN coalesce(s.closed_at,now()) ELSE NULL END,
  closed_reason=`+closedReason+`,runtime_generation=nullif(o.generation,0),last_runtime_sync_at=now(),updated_at=now(),in_use=o.in_use,
  attention=CASE WHEN `+news+` AND NOT `+free+` THEN '' ELSE o.attention END,attention_at=CASE WHEN `+news+` AND `+free+` THEN now() ELSE s.attention_at END
@@ -102,17 +102,19 @@ func (s *Service) RecordTerminalStates(ctx context.Context, environment, machine
  AND o.generation >= coalesce(s.runtime_generation,0)
  AND (s.runtime_state IS DISTINCT FROM o.state OR s.runtime_generation IS DISTINCT FROM nullif(o.generation,0) OR s.in_use<>o.in_use OR s.attention<>o.attention
   OR s.last_runtime_sync_at IS NULL OR s.last_runtime_sync_at < now()-interval '5 minutes')
- RETURNING CASE WHEN s.attention<>'' AND s.attention_at=now() THEN s.owner_account ELSE '' END`,
+ RETURNING s.owner_account,s.attention<>'' AND s.attention_at=now() AS news)`+phonesToWake,
 		environment, machine, ids, states, generations, inUse, attention)
 	if err != nil {
 		return nil, fmt.Errorf("record terminal session states: %w", err)
 	}
-	owners, err := pgx.CollectRows(rows, pgx.RowTo[string])
+	phones, err := pgx.CollectRows(rows, pgx.RowToStructByPos[phoneToWake])
 	if err != nil {
 		return nil, fmt.Errorf("record terminal session states: %w", err)
 	}
-	if err := s.wakeForTerminals(ctx, machine, owners); err != nil {
-		return nil, fmt.Errorf("wake the phones of terminals that need their owner: %w", err)
+	if s.wakePhone != nil {
+		for _, phone := range phones {
+			go s.wake(context.WithoutCancel(ctx), phone.ID, phone.Address)
+		}
 	}
 	// After the new generation is stored, so a share granted meanwhile binds it rather than the one ended here.
 	if err := s.endRestartedTerminalShares(ctx, environment, machine, ids, generations); err != nil {

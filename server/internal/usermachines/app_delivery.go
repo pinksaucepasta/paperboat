@@ -269,28 +269,12 @@ func (s *Service) PhoneTerminals(ctx context.Context, userID, session string) ([
 	return pgx.CollectRows(rows, pgx.RowToStructByPos[PhoneTerminal])
 }
 
-// wakeForTerminals wakes the phones of owners, whose terminals on machine need them, unless the phone's person wants no
-// such notices. "" is no owner.
-func (s *Service) wakeForTerminals(ctx context.Context, machine string, owners []string) error {
-	owners = slices.DeleteFunc(owners, func(owner string) bool { return owner == "" })
-	if len(owners) == 0 || s.wakePhone == nil {
-		return nil
-	}
-	rows, err := s.db.Pool().Query(ctx, `SELECT p.id,p.push_address FROM`+signedInPhone+`
- WHERE p.user_id=ANY($1) AND p.terminal_notices AND p.push_address IS NOT NULL AND machine_capability_allowed(p.user_id,$2,'terminal')`, owners, machine)
-	if err != nil {
-		return err
-	}
-	type phone struct{ ID, Address string }
-	phones, err := pgx.CollectRows(rows, pgx.RowToStructByPos[phone])
-	if err != nil {
-		return err
-	}
-	for _, one := range phones {
-		go s.wake(context.WithoutCancel(ctx), one.ID, one.Address)
-	}
-	return nil
-}
+type phoneToWake struct{ ID, Address string }
+
+// phonesToWake ends the statement that stores what machine $2 reported: the phones of the owners it has news for,
+// unless the phone's person wants no such notices. One statement, so news is never stored without its wake.
+const phonesToWake = ` SELECT p.id,p.push_address FROM` + signedInPhone + `
+ WHERE p.user_id IN (SELECT owner_account FROM reported WHERE news) AND p.terminal_notices AND p.push_address IS NOT NULL AND machine_capability_allowed(p.user_id,$2,'terminal')`
 
 // wakeBudget is the most time one wake-up takes, retries included.
 const wakeBudget = time.Minute

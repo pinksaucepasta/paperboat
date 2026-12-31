@@ -168,14 +168,37 @@ func TestOneProgramOfTwoEnds(t *testing.T) {
 	p.osc("7501", "state=working:id=a", at)
 	group = 2
 	p.osc("7501", "state=working:id=b", at)
-	p.endGroups(func(g int) bool { return g == 1 })
+	p.ended = func(g int) bool { return g == 1 }
+	p.endGroups()
 	p.osc("9", "older", at)
 	if got := describe(&p); got != "working|||" {
 		t.Fatalf("an older signal was read while a program speaks the protocol: %q", got)
 	}
-	p.endGroups(func(int) bool { return true })
+	p.ended = func(int) bool { return true }
 	p.osc("9", "older", at)
 	if got := describe(&p); got != "needs_you|||older" {
 		t.Fatalf("shows %q once both are gone", got)
+	}
+}
+
+// A program that said it is done and quit, or the shell itself, does not silence the programs after it.
+func TestOlderSignalsAreReadOnceTheProtocolsProgramIsGone(t *testing.T) {
+	for _, last := range []string{"state=done", "state=idle", "state=clear:id=a"} {
+		for _, speaker := range []int{1, 0} { // 0: the shell
+			at, group := time.Now(), speaker
+			p := programStatus{foreground: func() int { return group }, ended: func(g int) bool { return g != group }}
+			p.osc("7501", "state=working:id=a", at)
+			p.osc("7501", last, at)
+			p.osc("9", "its own", at)
+			if got := describe(&p); strings.Contains(got, "its own") {
+				t.Fatalf("%s: an older signal of the same program was read: %q", last, got)
+			}
+			group = 2
+			p.lookedAt(true, time.Time{})
+			p.osc("9", "older", at)
+			if got := describe(&p); got != "needs_you|||older" {
+				t.Fatalf("%s, group %d: the next program shows %q", last, speaker, got)
+			}
+		}
 	}
 }

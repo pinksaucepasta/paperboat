@@ -57,9 +57,11 @@ type programStatus struct {
 	records map[string]statusRecord
 	order   uint64
 	speaks  bool // the running program uses OSC 7501: its older signals are not read
+	speaker int  // that program's process group, 0 when it is the shell or unknown
 	asked   int  // unanswered "?" queries
 	// foreground is the terminal's foreground process group, 0 when that is the shell or unknown.
 	foreground func() int
+	ended      func(group int) bool // whether nothing of the process group is left
 	// notice is what the owner is to be told, noticedAt when the last one was raised.
 	notice    string
 	noticedAt time.Time
@@ -147,6 +149,9 @@ func (p *programStatus) report(value string, now time.Time) {
 	}
 	record.Message = joined(title, message)
 	p.speaks = true
+	if p.foreground != nil {
+		p.speaker = p.foreground()
+	}
 	delete(p.records, olderSignal)
 	p.set(id, record, now)
 }
@@ -215,7 +220,7 @@ func (p *programStatus) osc9(value string, now time.Time) {
 		p.notification("", value, now)
 		return
 	}
-	if number != "4" || p.speaks { // the other numbers are ConEmu's: a sleep, the folder and so on
+	if number != "4" || !p.readsOlder() { // the other numbers are ConEmu's: a sleep, the folder and so on
 		return
 	}
 	switch state, _, _ := strings.Cut(rest, ";"); state {
@@ -275,7 +280,7 @@ func (p *programStatus) osc99(value string, now time.Time) {
 
 func (p *programStatus) notification(title, body string, now time.Time) {
 	message := joined(cleanIdentification(title, maxStatusMessage), body)
-	if p.speaks || message == "" {
+	if message == "" || !p.readsOlder() {
 		return
 	}
 	// Each is news, also one that says the same as the last.
@@ -314,21 +319,32 @@ func (p *programStatus) lookedAt(looking bool, typedAt time.Time) {
 	}
 }
 
+// readsOlder is whether an older signal counts: not while a program that uses OSC 7501 runs.
+func (p *programStatus) readsOlder() bool {
+	p.endGroups()
+	if p.speaker == 0 && p.foreground != nil && p.foreground() != 0 { // the shell said it, or a program already gone
+		p.speaks = false
+	}
+	return !p.speaks
+}
+
 // endGroups drops the records whose process group is gone: the program ended without a word.
-func (p *programStatus) endGroups(ended func(int) bool) {
-	gone, running := false, false
+func (p *programStatus) endGroups() {
+	if p.ended == nil {
+		return
+	}
+	running := 0
 	for id, record := range p.records {
 		switch {
 		case record.group == 0:
-		case ended(record.group):
+		case p.ended(record.group):
 			delete(p.records, id)
-			gone = true
 		case id != olderSignal:
-			running = true
+			running = record.group
 		}
 	}
-	if gone {
-		p.speaks = running
+	if p.speaks && p.speaker != 0 && p.ended(p.speaker) {
+		p.speaks, p.speaker = running != 0, running
 	}
 }
 

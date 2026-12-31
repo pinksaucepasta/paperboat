@@ -17,6 +17,9 @@ import (
 // tellTerminals gives the app the terminals that need its person or finished long work, whenever they change: the server
 // says which, their machines say the words, end-to-end encrypted. A machine that does not answer leaves them out.
 func (c *Core) tellTerminals(ctx context.Context, s *session, client *api.Client, terminals []api.AppTerminal) {
+	if device := c.device.Load(); device != nil && device.TerminalNotices != nil && !*device.TerminalNotices {
+		terminals = nil // switched off here, though the server may not have heard yet
+	}
 	var key strings.Builder
 	key.WriteString(s.profile.MachineID)
 	ids := map[string][]string{} // by workspace: a terminal's details are read in its own

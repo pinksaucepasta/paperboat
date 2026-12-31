@@ -75,6 +75,12 @@ func TestTerminalsThatNeedThePersonAreToldOncePerChange(t *testing.T) {
 	if event := waitEvent(t, p, func(map[string]any) bool { return true }); len(event["terminals"].([]any)) != 0 {
 		t.Fatalf("seen, yet told %v", event)
 	}
+	off := false
+	c.device.Store(&api.AppDevice{TerminalNotices: &off})
+	c.tellTerminals(ctx, s, client, waiting)
+	if len(p.events) != 0 {
+		t.Fatalf("switched off, yet told %v", <-p.events)
+	}
 }
 
 func TestProgramName(t *testing.T) {

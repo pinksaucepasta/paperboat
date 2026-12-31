@@ -152,9 +152,7 @@ func (s *managedSession) statusLocked(attached []Participant, now time.Time) (*t
 		status.notice = ""
 		return nil, ""
 	}
-	if groups, ok := s.process.(interface{ GroupEnded(int) bool }); ok {
-		status.endGroups(groups.GroupEnded)
-	}
+	status.endGroups()
 	looking, present, typedAt := false, false, time.Time{}
 	for _, participant := range attached {
 		if participant.Role != "owner" {

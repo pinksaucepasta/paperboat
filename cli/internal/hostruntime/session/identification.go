@@ -26,6 +26,9 @@ func newIdentification(process PTYProcess) identificationTracker {
 	if groups, ok := process.(interface{ ForegroundGroup() int }); ok {
 		tracker.status.foreground = groups.ForegroundGroup
 	}
+	if groups, ok := process.(interface{ GroupEnded(int) bool }); ok {
+		tracker.status.ended = groups.GroupEnded
+	}
 	return tracker
 }
 
