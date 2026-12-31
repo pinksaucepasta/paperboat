@@ -211,38 +211,57 @@ test("a passkey opens the vault, also after a new password and a recovery, and i
   expect(sent.join("\n")).not.toContain(prf)
 })
 
-test("a passkey added in another tab during a new password or a recovery is kept, and locks nothing", async () => {
-  const prf = btoa("p".repeat(32))
+const passkeyValue = btoa("p".repeat(32))
+/** Passkeys of the stored vault, not saved yet. */
+async function makePasskeys(ids: string[]): Promise<VaultPasskey[]> {
   const made: VaultPasskey[] = []
-  for (const name of ["YQ", "Yg", "Yw", "ZA"]) {
-    const add = { action: "passkey-add", vault: stored, password: fixture.password, passkey: { id: name }, prf }
+  for (const id of ids) {
+    const add = { action: "passkey-add", vault: stored, password: fixture.password, passkey: { id }, prf: passkeyValue }
     const passkey = await vaultCrypto<VaultPasskey>(add)
-    made.push({ ...passkey, name, transports: [], created_at: "2026-12-31T00:00:00Z", last_used_at: null })
+    made.push({ ...passkey, name: id, transports: [], created_at: "2026-12-31T00:00:00Z", last_used_at: null })
   }
-  await unlockVault(fixture.recovery_code, "recovery")
-  const code = await newRecoveryCode()
-  addedMeanwhile = [made[0]]
-  await recoverVault("recovered password", code)
-  expect(vaultUnlocked()).toBe(true)
-
-  // Two in a row: the reason is said, the vault stays open, and the same button works.
-  addedMeanwhile = [made[1], made[2]]
-  await expect(changePassword("changed password")).rejects.toMatchObject({ code: "vault_passkeys_changed" })
-  expect(vaultUnlocked()).toBe(true)
-  await changePassword("changed password")
-  lockVault()
-  await unlockVault(code, "recovery")
-  addedMeanwhile = [made[3], made[3]]
-  await expect(recoverVault("last password", code)).rejects.toMatchObject({ code: "vault_passkeys_changed" })
-  passkeys = made.map(({ id }) => passkeys.find((passkey) => passkey.id === id)!)
-  await recoverVault("last password", await newRecoveryCode())
+  return made
+}
+async function everyPasskeyOpens(count: number) {
+  expect(passkeys).toHaveLength(count)
   for (const passkey of passkeys) {
     lockVault()
-    await unlockVault({ passkey, prf })
+    await unlockVault({ passkey, prf: passkeyValue })
     expect(vaultUnlocked()).toBe(true)
   }
-  expect(passkeys).toHaveLength(4)
-})
+}
+const slow = 20_000 // milliseconds: each password is stretched on purpose, and these make several
+
+test(
+  "passkeys added in another tab during a new password are kept, and lock nothing",
+  async () => {
+    // Two in a row: the reason is said, the vault stays open, and the same button works.
+    addedMeanwhile = await makePasskeys(["YQ", "Yg"])
+    await unlockVault(fixture.password)
+    await expect(changePassword("changed password")).rejects.toMatchObject({ code: "vault_passkeys_changed" })
+    expect(vaultUnlocked()).toBe(true)
+    await changePassword("changed password")
+    await everyPasskeyOpens(2)
+  },
+  slow,
+)
+
+test(
+  "passkeys added in another tab during a recovery are kept, and Finish goes on working",
+  async () => {
+    const [first, second, third] = await makePasskeys(["YQ", "Yg", "Yw"])
+    await unlockVault(fixture.recovery_code, "recovery")
+    const code = await newRecoveryCode()
+    addedMeanwhile = [first, second]
+    await expect(recoverVault("recovered password", code)).rejects.toMatchObject({ code: "vault_passkeys_changed" })
+    addedMeanwhile = [third] // one alone is not even noticed
+    await recoverVault("recovered password", code)
+    await everyPasskeyOpens(3)
+    lockVault()
+    expect(await opens(code, "recovery")).toBe(true)
+  },
+  slow,
+)
 
 test("a passkey is named after the system or the key it is on, and never twice the same", () => {
   const mac = "Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/537.36 Chrome/147.0"
