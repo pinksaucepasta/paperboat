@@ -25,7 +25,9 @@ import (
 	"github.com/pinksaucepasta/paperboat/server/internal/db"
 	"github.com/pinksaucepasta/paperboat/server/internal/environment"
 	pbgithub "github.com/pinksaucepasta/paperboat/server/internal/github"
+	"github.com/pinksaucepasta/paperboat/server/internal/planlimits"
 	"github.com/pinksaucepasta/paperboat/server/internal/recipes"
+	"github.com/pinksaucepasta/paperboat/server/internal/teaminbox"
 	"github.com/pinksaucepasta/paperboat/server/internal/teams"
 	"github.com/pinksaucepasta/paperboat/server/internal/testutil"
 	"github.com/pinksaucepasta/paperboat/server/internal/usermachines"
@@ -297,6 +299,11 @@ func TestAnUnscopedAPITokenSeesNoIDOfAnotherWorkspace(t *testing.T) {
 func TestATeamTokenReachesNothingOfItsPersonsAccount(t *testing.T) {
 	f := newTokenWorkspaceFixture(t, func(store *db.DB, o *Options) {
 		o.EnvironmentVariables = environment.NewService(store, "http://127.0.0.1:8080")
+		inbox, err := teaminbox.New(store, config.Default().Access.FileTransfer)
+		if err != nil {
+			t.Fatal(err)
+		}
+		o.TeamInbox = inbox
 		o.ConfigAssignments = controlplane.NewConfigAssignmentService(store, audit.NewWriter(store), "")
 	})
 	own, other := f.teams[0], f.teams[1]
@@ -327,14 +334,14 @@ func TestATeamTokenReachesNothingOfItsPersonsAccount(t *testing.T) {
 				t.Errorf("%s: GET %s = %d %s", name, path, status, body)
 			}
 		}
-		// The keys of the team's ENV are read here; this person has no vault that opens, so the service answers.
-		for _, route := range [][3]string{{http.MethodGet, "/v1/environment/grants"}, {http.MethodPost, "/v1/environment/grants/" + document + "/ack", `{"vault_document_id":"` + document + `"}`}} {
+		// The sealed vault and the team keys open the team's ENV; this person has no vault that opens, so the service answers.
+		for _, route := range [][3]string{{http.MethodGet, "/v1/environment-vault"}, {http.MethodGet, "/v1/environment/grants"}, {http.MethodPost, "/v1/environment/grants/" + document + "/ack", `{"vault_document_id":"` + document + `"}`}} {
 			if _, code, body := f.do(t, route[0], route[1], bearer, route[2]); code == "workspace_target_conflict" || code == "workspace_unavailable" {
 				t.Errorf("%s: %s %s = %s", name, route[0], route[1], body)
 			}
 		}
-		// The team's own stay, and the sealed key that also opens the team's ENV.
-		for path, shown := range map[string]string{"/v1/workspaces": own, "/v1/teams": own, "/v1/config-repositories": "team-files", "/v1/environment-vault": document, "/v1/team-invitations": `"items":[]`, "/v1/environment/scopes": `"scopes":[]`, "/v1/machines/summary": "data"} {
+		// The team's own stay.
+		for path, shown := range map[string]string{"/v1/workspaces": own, "/v1/teams": own, "/v1/config-repositories": "team-files", "/v1/team-invitations": `"items":[]`, "/v1/environment/scopes": `"scopes":[]`, "/v1/machines/summary": "data"} {
 			if status, _, body := f.do(t, http.MethodGet, path, bearer, ""); status != http.StatusOK || !strings.Contains(body, shown) {
 				t.Errorf("%s: GET %s = %d %s", name, path, status, body)
 			}
@@ -386,7 +393,7 @@ func TestATeamTokenReachesNothingOfItsPersonsAccount(t *testing.T) {
 // A computer set up with a team's token joins that team, and the token sets up none of its person's own again.
 func TestATeamTokenSetsUpMachinesInItsTeam(t *testing.T) {
 	f := newTokenWorkspaceFixture(t, func(store *db.DB, o *Options) {
-		o.Machines = usermachines.New(store, audit.NewWriter(store), usermachines.Policy{PairingLifetime: time.Minute, AllowedPlatforms: []string{"linux"}}, nil)
+		o.Machines = usermachines.New(store, audit.NewWriter(store), usermachines.Policy{PairingLifetime: time.Minute, AllowedPlatforms: []string{"linux"}}, planlimits.Everything{})
 		o.Machines.ConfigureMachineControl(nil, "https://api.example.test")
 		if err := o.Machines.ConfigureRuntimeRoute("runtime.example.test", 38080); err != nil {
 			t.Fatal(err)
@@ -421,15 +428,21 @@ func TestATeamTokenSetsUpMachinesInItsTeam(t *testing.T) {
 	personal, team := f.credentials(t, workspace.Scope{ID: "personal"})["pb session"], f.credentials(t, workspace.Scope{ID: own, TeamID: own})["pb session"]
 	laptopKey, serverKey := newKey(), newKey()
 	status, code, laptop := setup(personal, "laptop", laptopKey)
-	if status != http.StatusOK || teamOf(laptop) != "" {
-		t.Fatalf("a personal token's machine = %d %s, team %q", status, code, teamOf(laptop))
+	if status != http.StatusOK {
+		t.Fatalf("a personal token's machine = %d %s", status, code)
+	}
+	if in := teamOf(laptop); in != "" {
+		t.Fatalf("a personal token's machine is of team %q", in)
 	}
 	if status, code, _ := setup(team, "renamed", laptopKey); status != http.StatusForbidden || code != "workspace_unavailable" {
 		t.Errorf("a team's token sets up its person's laptop again = %d %s", status, code)
 	}
 	status, code, server := setup(team, "server", serverKey)
-	if status != http.StatusOK || teamOf(server) != own {
-		t.Fatalf("a team token's machine = %d %s, team %q", status, code, teamOf(server))
+	if status != http.StatusOK {
+		t.Fatalf("a team token's machine = %d %s", status, code)
+	}
+	if in := teamOf(server); in != own {
+		t.Fatalf("a team token's machine is of team %q", in)
 	}
 	// Its name is free in the team, whatever its person's own machines are called; a name taken there gets a number.
 	if status, code, _ = setup(personal, "worker", newKey()); status != http.StatusOK {
