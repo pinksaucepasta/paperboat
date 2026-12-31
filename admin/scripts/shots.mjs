@@ -294,7 +294,7 @@ export const pages = [
         await p.getByRole("button", { name: "Change", exact: true }).first().click()
         await p.getByRole("dialog").getByLabel("Approval").click()
         await p.getByRole("menuitemradio", { name: "Automatic" }).click()
-        await p.getByText("Also approve the 2 people").waitFor()
+        await p.getByText("Approve the 2 waiting now too").waitFor()
       },
     ],
     ["selfhost-provider", "/settings?tab=sign-in", press("Add provider")],

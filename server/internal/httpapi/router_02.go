@@ -535,14 +535,14 @@ func failureLimited(r *http.Request) bool {
 	return ok && r.Method == http.MethodPost && (strings.HasSuffix(rest, "/code-join") || strings.HasSuffix(rest, "/guest-browser-ticket"))
 }
 
-// signInLimit limits sign-in requests per client network in memory, before any database work
-// (PLAN F21-14 #15), and failed secret exchanges the same way.
 // providerSignOut is where sign-in providers send logout tokens (ProviderSignOut). A provider sends many at once, so only the
 // refused ones count.
 func providerSignOut(r *http.Request) bool {
 	return r.Method == http.MethodPost && strings.HasPrefix(r.URL.Path, "/v1/auth/") && strings.HasSuffix(r.URL.Path, "/sign-out")
 }
 
+// signInLimit limits sign-in requests per client network in memory, before any database work
+// (PLAN F21-14 #15), and failed secret exchanges the same way.
 func signInLimit(limiter *ratelimit.Limiter, next http.Handler) http.Handler {
 	return signInLimitWith(limiter, newRenewalRefusals(nil, nil), next)
 }

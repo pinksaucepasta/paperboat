@@ -1458,6 +1458,48 @@ try {
       await p.setViewportSize({ width: 1440, height: 1000 })
     }
   })
+  await step(
+    "approve and decline everybody ask until nobody is left, for those who waited at the first request",
+    async () => {
+      const world = fixture.world("admin-selfhost")
+      const before = world.users
+      const twice = (sent, what) =>
+        expect(
+          JSON.stringify(sent.map((w) => [w.path, w.target, w.body.before])) ===
+            JSON.stringify([
+              [`/v1/admin/users/${what}-waiting`, "users", undefined],
+              [`/v1/admin/users/${what}-waiting`, "users", "2026-12-31T10:00:00.123456Z"],
+            ]),
+          JSON.stringify(sent),
+        )
+      try {
+        await open("/users?state=waiting")
+        expect((await rows()) === 2, `${await rows()} people wait`)
+        await button("Decline all")
+        twice(await confirm("Decline all"), "decline")
+        await gone()
+        await has("No users match.")
+        expect(
+          (await main().getByRole("button", { name: "Decline all" }).count()) === 0,
+          "Decline all is still offered",
+        )
+        world.users = before
+        await open("/settings?tab=sign-in")
+        await button("Change")
+        await choose("Approval", "Automatic")
+        await dialog().getByText("Approve the 2 waiting now too").click()
+        const [rules, ...asked] = await confirm("Save")
+        expect(
+          rules.path === "/v1/admin/settings/sign-in" && rules.body.rules.automatic_approval,
+          JSON.stringify(rules),
+        )
+        twice(asked, "approve")
+        await gone()
+      } finally {
+        world.users = before
+      }
+    },
+  )
   await step("overview lists each machine with its problem title, and clicking opens those problems", async () => {
     const list = selfhostReads["/v1/admin/main-servers"]
     const before = structuredClone(list)

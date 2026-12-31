@@ -78328,10 +78328,6 @@
                   "everyone_joins_confirmed": {
                     "type": "boolean",
                     "description": "Everyone together with a team needs it."
-                  },
-                  "approve_waiting": {
-                    "type": "boolean",
-                    "description": "With automatic_approval: also let in everybody who waits. Without it they go on waiting."
                   }
                 }
               }
@@ -79057,11 +79053,11 @@
         }
       }
     },
-    "/v1/admin/users/decline-waiting": {
+    "/v1/admin/users/approve-waiting": {
       "post": {
-        "operationId": "post_v1_admin_users_decline_waiting",
-        "summary": "Decline everybody who waits for approval",
-        "description": "Deletes the accounts of the first who wait. Call it again until nobody waits.",
+        "operationId": "post_v1_admin_users_approve_waiting",
+        "summary": "Approve everybody who waits for approval",
+        "description": "Lets in the first who waited at one moment, now unless before names it. Call it again with the before of the answer until waiting is 0; who signs up meanwhile goes on waiting. A before in the future is refused.",
         "security": [
           {
             "operatorCookie": [],
@@ -79089,6 +79085,23 @@
             }
           }
         ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "additionalProperties": false,
+                "properties": {
+                  "before": {
+                    "type": "string",
+                    "format": "date-time"
+                  }
+                }
+              }
+            }
+          }
+        },
         "responses": {
           "200": {
             "description": "Result in a data envelope.",
@@ -79103,12 +79116,123 @@
                     "data": {
                       "type": "object",
                       "required": [
-                        "waiting"
+                        "waiting",
+                        "before"
                       ],
                       "properties": {
                         "waiting": {
                           "type": "integer",
-                          "description": "How many still wait."
+                          "description": "How many of them still wait."
+                        },
+                        "before": {
+                          "type": "string",
+                          "format": "date-time"
+                        }
+                      }
+                    }
+                  }
+                }
+              }
+            }
+          },
+          "400": {
+            "$ref": "#/components/responses/Error"
+          },
+          "401": {
+            "$ref": "#/components/responses/Error"
+          },
+          "403": {
+            "$ref": "#/components/responses/Error"
+          },
+          "404": {
+            "$ref": "#/components/responses/Error"
+          },
+          "409": {
+            "$ref": "#/components/responses/Error"
+          },
+          "429": {
+            "$ref": "#/components/responses/Error"
+          },
+          "503": {
+            "$ref": "#/components/responses/Error"
+          }
+        }
+      }
+    },
+    "/v1/admin/users/decline-waiting": {
+      "post": {
+        "operationId": "post_v1_admin_users_decline_waiting",
+        "summary": "Decline everybody who waits for approval",
+        "description": "Deletes the accounts of the first who waited at one moment, now unless before names it. Call it again with the before of the answer until waiting is 0; who signs up meanwhile goes on waiting. A before in the future is refused.",
+        "security": [
+          {
+            "operatorCookie": [],
+            "csrfHeader": []
+          }
+        ],
+        "x-operator-capability": "admin",
+        "parameters": [
+          {
+            "name": "Operator-Target",
+            "in": "header",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "maxLength": 300
+            }
+          },
+          {
+            "name": "Operator-Reason",
+            "in": "header",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "maxLength": 300
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "additionalProperties": false,
+                "properties": {
+                  "before": {
+                    "type": "string",
+                    "format": "date-time"
+                  }
+                }
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "Result in a data envelope.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "required": [
+                    "data"
+                  ],
+                  "properties": {
+                    "data": {
+                      "type": "object",
+                      "required": [
+                        "waiting",
+                        "before"
+                      ],
+                      "properties": {
+                        "waiting": {
+                          "type": "integer",
+                          "description": "How many of them still wait."
+                        },
+                        "before": {
+                          "type": "string",
+                          "format": "date-time"
                         }
                       }
                     }

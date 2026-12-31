@@ -19,7 +19,7 @@ import (
 const (
 	waitingDays  = 30 // then they are declined by themselves
 	waitingBatch = 50
-	declineFor   = 5 * time.Second // of one request; each account is deleted on its own
+	eachFor      = 5 * time.Second // of one request of the panel; each person is approved or declined on their own
 )
 
 // invitedTx says whether an open invitation, into a team or to the server, is for this address.
@@ -69,32 +69,9 @@ func (s *Service) approveTx(ctx context.Context, tx *db.Tx, admin, userID string
 	return adminEventTx(ctx, tx, admin, "user.approved", "account", userID)
 }
 
-// ApproveWaiting lets in everybody who waits, once an admin switched to automatic approval and said so.
-func (s *Service) ApproveWaiting(ctx context.Context, admin string) error {
-	for {
-		var ids []string
-		err := s.Teams.InMembershipTx(ctx, func(ctx context.Context, tx *db.Tx) (err error) {
-			if ids, err = waitingIDs(ctx, tx, 0); err != nil {
-				return err
-			}
-			for _, id := range ids {
-				if err = s.approveTx(ctx, tx, admin, id); err != nil {
-					return err
-				}
-			}
-			return nil
-		})
-		if err != nil || len(ids) < waitingBatch {
-			return err
-		}
-	}
-}
-
-// waitingIDs are the first who wait since days ago or longer.
-func waitingIDs(ctx context.Context, q interface {
-	Query(ctx context.Context, sql string, args ...any) (pgx.Rows, error)
-}, days int) ([]string, error) {
-	rows, err := q.Query(ctx, `SELECT id FROM paperboat.users WHERE status='waiting' AND created_at<=now()-$1*interval '1 day' ORDER BY created_at,id LIMIT $2`, days, waitingBatch)
+// waitingIDs are the first who wait since before or longer.
+func waitingIDs(ctx context.Context, q *db.Pool, before time.Time) ([]string, error) {
+	rows, err := q.Query(ctx, `SELECT id FROM paperboat.users WHERE status='waiting' AND created_at<=$1 ORDER BY created_at,id LIMIT $2`, before, waitingBatch)
 	if err != nil {
 		return nil, err
 	}
@@ -108,19 +85,47 @@ func (s *Service) Decline(ctx context.Context, admin, userID string) error {
 	})
 }
 
-// DeclineWaiting declines the first of everybody who waits and says how many still do: the panel asks again until nobody does.
-func (s *Service) DeclineWaiting(ctx context.Context, admin string) (left int, err error) {
-	ids, err := waitingIDs(ctx, s.Store.Pool(), 0)
-	if err != nil {
-		return 0, err
+// Left says how many of those who waited Before still do.
+type Left struct {
+	Waiting int       `json:"waiting"`
+	Before  time.Time `json:"before"`
+}
+
+// ApproveWaiting lets in the first of everybody who waited before (eachWaiting).
+func (s *Service) ApproveWaiting(ctx context.Context, admin string, before *time.Time) (Left, error) {
+	return s.eachWaiting(ctx, admin, before, s.Approve)
+}
+
+// DeclineWaiting declines the first of everybody who waited before (eachWaiting).
+func (s *Service) DeclineWaiting(ctx context.Context, admin string, before *time.Time) (Left, error) {
+	return s.eachWaiting(ctx, admin, before, s.Decline)
+}
+
+// eachWaiting does act for the first of everybody who waited before, or now when it is nil. The panel asks again with the answer's
+// Before until nobody is left, so whoever signs up meanwhile goes on waiting.
+func (s *Service) eachWaiting(ctx context.Context, admin string, before *time.Time, act func(ctx context.Context, admin, userID string) error) (Left, error) {
+	var out Left
+	// The database's clock, which stamps the accounts.
+	if err := s.Store.Pool().QueryRow(ctx, `SELECT now()`).Scan(&out.Before); err != nil {
+		return Left{}, err
 	}
-	for start := time.Now(); len(ids) > 0 && time.Since(start) < declineFor; ids = ids[1:] {
-		if err = s.Decline(ctx, admin, ids[0]); err != nil && !errors.Is(err, ErrNotWaiting) {
-			return 0, err
+	if before != nil {
+		if before.After(out.Before) {
+			return Left{}, ErrInvalid
+		}
+		out.Before = *before
+	}
+	ids, err := waitingIDs(ctx, s.Store.Pool(), out.Before)
+	if err != nil {
+		return Left{}, err
+	}
+	for start := time.Now(); len(ids) > 0 && time.Since(start) < eachFor; ids = ids[1:] {
+		if err = act(ctx, admin, ids[0]); err != nil && !errors.Is(err, ErrNotWaiting) {
+			return Left{}, err
 		}
 	}
-	err = s.Store.Pool().QueryRow(ctx, `SELECT count(*) FROM paperboat.users WHERE status='waiting'`).Scan(&left)
-	return left, err
+	err = s.Store.Pool().QueryRow(ctx, `SELECT count(*) FROM paperboat.users WHERE status='waiting' AND created_at<=$1`, out.Before).Scan(&out.Waiting)
+	return out, err
 }
 
 func (s *Service) decline(ctx context.Context, userID string, record func(context.Context, *db.Tx) error) error {
@@ -133,7 +138,7 @@ func (s *Service) decline(ctx context.Context, userID string, record func(contex
 
 // DeclineOld declines whoever has waited for waitingDays.
 func (s *Service) DeclineOld(ctx context.Context) error {
-	ids, err := waitingIDs(ctx, s.Store.Pool(), waitingDays)
+	ids, err := waitingIDs(ctx, s.Store.Pool(), time.Now().AddDate(0, 0, -waitingDays))
 	if err != nil {
 		return err
 	}

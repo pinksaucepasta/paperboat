@@ -1,6 +1,7 @@
 package httpapi
 
 import (
+	"context"
 	"errors"
 	"github.com/pinksaucepasta/paperboat/shared/paging"
 	"net/http"
@@ -555,6 +556,21 @@ func registerOwnAccountSettings(mine mineRoute, opts Options) {
 	})
 }
 
+// everybodyWaiting approves or declines some of everybody who waits and says how many are left (signin.Left).
+func everybodyWaiting(w http.ResponseWriter, r *http.Request, p principal, act func(context.Context, string, *time.Time) (signin.Left, error)) error {
+	var in struct {
+		Before *time.Time `json:"before"`
+	}
+	if !operatorSecretBody(w, r, 1024, &in) {
+		return signin.ErrInvalid
+	}
+	out, err := act(r.Context(), p.User.ID, in.Before)
+	if err != nil {
+		return err
+	}
+	return data(w, out)
+}
+
 func registerOwnAccountAdmin(mux *http.ServeMux, opts Options) {
 	s := opts.SignIn
 	admin := func(pattern string, run func(w http.ResponseWriter, r *http.Request, p principal) error) {
@@ -576,7 +592,6 @@ func registerOwnAccountAdmin(mux *http.ServeMux, opts Options) {
 		var in struct {
 			Rules     signinrules.Rules `json:"rules"`
 			Confirmed bool              `json:"everyone_joins_confirmed"`
-			Approve   bool              `json:"approve_waiting"`
 		}
 		if !operatorSecretBody(w, r, 256<<10, &in) {
 			return signin.ErrInvalid
@@ -584,12 +599,6 @@ func registerOwnAccountAdmin(mux *http.ServeMux, opts Options) {
 		out, err := s.SaveRules(r.Context(), p.User.ID, in.Rules, in.Confirmed)
 		if err != nil {
 			return err
-		}
-		if in.Approve && out.Rules.AutomaticApproval {
-			if err = s.ApproveWaiting(r.Context(), p.User.ID); err != nil {
-				return err
-			}
-			out.Waiting = 0
 		}
 		return data(w, out)
 	})
@@ -670,12 +679,11 @@ func registerOwnAccountAdmin(mux *http.ServeMux, opts Options) {
 		}
 		return done(w)
 	})
+	admin("POST /v1/admin/users/approve-waiting", func(w http.ResponseWriter, r *http.Request, p principal) error {
+		return everybodyWaiting(w, r, p, s.ApproveWaiting)
+	})
 	admin("POST /v1/admin/users/decline-waiting", func(w http.ResponseWriter, r *http.Request, p principal) error {
-		left, err := s.DeclineWaiting(r.Context(), p.User.ID)
-		if err != nil {
-			return err
-		}
-		return data(w, map[string]int{"waiting": left})
+		return everybodyWaiting(w, r, p, s.DeclineWaiting)
 	})
 	admin("POST /v1/admin/teams", func(w http.ResponseWriter, r *http.Request, p principal) error {
 		var in struct {
