@@ -18,8 +18,9 @@ import (
 // A DNS server gets raceAfter to answer alone, which keeps the system's order; then the system's other servers are asked
 // beside it and the first address wins (tailscaled races its upstreams too: net/dns/resolver/forwarder.go). Another
 // server's "there is none" counts only once the first has been silent for dnsServerWait: a company's own server may know
-// a name the others do not. A server that did not answer last time is not waited for at all. The resolver alone waited 5 s
-// per dead server, and again for the second address family with resolv.conf's single-request.
+// a name the others do not. A server that did not answer last time is not waited for, except that another's "no such name"
+// still gives it raceAfter: it may have lost one packet. When nobody answers a try ends after dnsServerWait, not the
+// resolver's 5 s: not every dial has a limit of its own. A server that always needs longer is therefore never heard.
 const raceAfter = time.Second
 
 var dnsServerWait = 3 * time.Second // tests shorten it
@@ -84,7 +85,7 @@ type racedDNSConn struct {
 	answers  chan dnsAnswer
 	asked    time.Time
 	deadline time.Time
-	none     []byte // another server's answer without an address, held for dnsServerWait
+	none     []byte // another server's answer without an address, held for the first server's
 }
 
 func (c *racedDNSConn) SetDeadline(t time.Time) error {
@@ -147,13 +148,13 @@ func (c *racedDNSConn) listen(conn net.Conn, first bool) {
 }
 
 func (c *racedDNSConn) Read(b []byte) (int, error) {
-	giveUp := c.deadline
-	if giveUp.IsZero() {
-		giveUp = c.asked.Add(5 * time.Second) // the resolver's own
+	giveUp := c.asked.Add(dnsServerWait)
+	if !c.deadline.IsZero() && c.deadline.Before(giveUp) {
+		giveUp = c.deadline
 	}
 	for {
 		until := giveUp
-		if held := c.asked.Add(dnsServerWait); c.none != nil && held.Before(until) {
+		if held := c.asked.Add(raceAfter); c.none != nil && c.silent && held.Before(until) {
 			until = held
 		}
 		timer := time.NewTimer(time.Until(until))
@@ -166,7 +167,7 @@ func (c *racedDNSConn) Read(b []byte) (int, error) {
 			case answer.first && !errors.Is(answer.err, os.ErrDeadlineExceeded):
 				return 0, answer.err // refused at once: the resolver asks its next server
 			case answer.first || answer.err != nil || len(answer.data) < 12:
-			case answer.data[3]&0xf == 0 && (answer.data[6]|answer.data[7] != 0 || c.silent), answer.data[3]&0xf == 3 && c.silent:
+			case answer.data[3]&0xf == 0 && (answer.data[6]|answer.data[7] != 0 || c.silent):
 				c.noteSilence()
 				return copy(b, answer.data), nil
 			case (answer.data[3]&0xf == 0 || answer.data[3]&0xf == 3) && c.none == nil:

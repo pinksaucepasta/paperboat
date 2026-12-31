@@ -63,10 +63,27 @@ func ask(t *testing.T, servers ...string) (string, time.Duration) {
 }
 
 func TestServersAreRaced(t *testing.T) {
-	const slow, own, other = 3500 * time.Millisecond, "192.0.2.1", "192.0.2.2"
+	const own, other = "192.0.2.1", "192.0.2.2"
 	silent := dnsStub(t, true)
-	t.Run("a server that needs over 3 s is not skipped", func(t *testing.T) {
-		if got, _ := ask(t, slowServer(t, slow, own)); got != own {
+	t.Run("nobody answers", func(t *testing.T) {
+		conn, err := dialServer(t.Context(), "udp", dnsStub(t, true))
+		if err != nil {
+			t.Fatal(err)
+		}
+		defer conn.Close()
+		_ = conn.SetDeadline(time.Now().Add(5 * time.Second)) // the resolver's
+		if _, err := conn.Write([]byte("query")); err != nil {
+			t.Fatal(err)
+		}
+		started := time.Now()
+		if _, err = conn.Read(make([]byte, 512)); err == nil || time.Since(started) > dnsServerWait+time.Second {
+			t.Fatal(err, time.Since(started))
+		}
+	})
+	t.Run("a server that lost one packet still knows its own names", func(t *testing.T) {
+		internal := slowServer(t, raceAfter/3, own)
+		setMuted(internal, true)
+		if got, _ := ask(t, internal, slowServer(t, 0, "")); got != own {
 			t.Fatal(got)
 		}
 	})
