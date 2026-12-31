@@ -514,7 +514,7 @@ func TestTypedAheadInputOnlyReplaysIntoAQuickResume(t *testing.T) {
 		if got := string(conn.written); got != tc.want {
 			t.Errorf("%s: replayed %q, want %q", tc.name, got, tc.want)
 		}
-		if said := waitEvent(t, events, terminalIs("attached"))["message"] == unsentMessage; said != (tc.want == "") {
+		if said := waitEvent(t, events, func(e map[string]any) bool { return e["state"] == "attached" })["message"] == unsentMessage; said != (tc.want == "") {
 			t.Errorf("%s: the person was told that the keys were not sent: %v", tc.name, said)
 		}
 		term.unsentAt = time.Time{}
