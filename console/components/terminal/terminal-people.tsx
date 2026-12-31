@@ -5,7 +5,7 @@ import { useMutation, useQueryClient } from "@tanstack/react-query"
 import { useState } from "react"
 import { toast } from "sonner"
 import { cn } from "@/lib/utils"
-import { removeParticipant, terminalKeys } from "@/lib/terminal/queries"
+import { changeRole, removeParticipant, terminalKeys, type CodeAccess } from "@/lib/terminal/queries"
 import type { HostParticipant, TerminalSession } from "@/lib/terminal/use-terminal-connection"
 import { StatusDot, WithDot } from "@/components/status-dot"
 import {
@@ -19,8 +19,16 @@ import {
   AlertDialogTitle,
 } from "@/components/alert-dialog"
 import { Button } from "@/components/button"
-import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuTrigger } from "@/components/dropdown-menu"
-import { ErrorMessage } from "@/components/error-reference"
+import {
+  DropdownMenu,
+  DropdownMenuContent,
+  DropdownMenuItem,
+  DropdownMenuRadioGroup,
+  DropdownMenuRadioItem,
+  DropdownMenuSeparator,
+  DropdownMenuTrigger,
+} from "@/components/dropdown-menu"
+import { ErrorMessage, errorToast } from "@/components/error-reference"
 
 export const roleLabels = { owner: "Owner", interactive: "Can type", viewer: "Watching" } as const
 
@@ -121,7 +129,19 @@ export function TerminalPeople({
   onClose: () => void
 }) {
   const isOwner = session.role === "owner"
+  const queryClient = useQueryClient()
   const [removing, setRemoving] = useState<Person | null>(null)
+  const [allowing, setAllowing] = useState<Person | null>(null)
+  const change = useMutation({
+    mutationFn: ({ person, role }: { person: Person; role: CodeAccess["role"] }) =>
+      changeRole(session, person.accountId, role),
+    onSuccess: (updated) => {
+      queryClient.setQueryData(terminalKeys.session(session.id), updated)
+      // Share shows the same people.
+      void queryClient.invalidateQueries({ queryKey: terminalKeys.policy(session.id) })
+    },
+    onError: (error) => errorToast("Their role wasn’t changed", error),
+  })
 
   return (
     <aside
@@ -182,6 +202,20 @@ export function TerminalPeople({
                         <DotsThreeVerticalIcon weight="bold" className="size-4" />
                       </DropdownMenuTrigger>
                       <DropdownMenuContent align="end" className="w-48">
+                        <DropdownMenuRadioGroup
+                          value={person.role}
+                          onValueChange={(role) =>
+                            role === "interactive" ? setAllowing(person) : change.mutate({ person, role: "viewer" })
+                          }
+                        >
+                          <DropdownMenuRadioItem value="viewer" closeOnClick disabled={change.isPending}>
+                            Can watch
+                          </DropdownMenuRadioItem>
+                          <DropdownMenuRadioItem value="interactive" closeOnClick disabled={change.isPending}>
+                            Can type
+                          </DropdownMenuRadioItem>
+                        </DropdownMenuRadioGroup>
+                        <DropdownMenuSeparator />
                         <DropdownMenuItem variant="destructive" onClick={() => setRemoving(person)}>
                           Remove from terminal
                         </DropdownMenuItem>
@@ -195,6 +229,29 @@ export function TerminalPeople({
         )}
         {people && people.length <= 1 && <p className="px-4 py-3 text-muted-foreground">No one else is here yet.</p>}
       </div>
+
+      <AlertDialog open={!!allowing} onOpenChange={(next) => !next && setAllowing(null)}>
+        <AlertDialogContent>
+          <AlertDialogHeader>
+            <AlertDialogTitle>Let them type?</AlertDialogTitle>
+            <AlertDialogDescription>
+              {allowing && personName(allowing, session, meId)} will be able to run commands on {session.target.name} as
+              you.
+            </AlertDialogDescription>
+          </AlertDialogHeader>
+          <AlertDialogFooter>
+            <AlertDialogCancel>Cancel</AlertDialogCancel>
+            <AlertDialogAction
+              onClick={() => {
+                if (allowing) change.mutate({ person: allowing, role: "interactive" })
+                setAllowing(null)
+              }}
+            >
+              Allow typing
+            </AlertDialogAction>
+          </AlertDialogFooter>
+        </AlertDialogContent>
+      </AlertDialog>
 
       {removing && (
         <RemoveParticipant

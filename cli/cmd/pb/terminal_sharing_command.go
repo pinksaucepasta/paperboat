@@ -75,8 +75,8 @@ func terminalSharingCommand(action string) *cobra.Command {
 	}
 	if action == "share" {
 		c.Long = terminalSharingNotice
-		c.Flags().String("team", "", "team ID")
-		c.Flags().String("member", "", "selected teammate account ID")
+		c.Flags().String("team", "", "team ID; leave out to change the role of somebody who already has access")
+		c.Flags().String("member", "", "account ID of a teammate, or the ID of anybody `pb session participants` shows")
 		c.Flags().Bool("all", false, "share with all team members")
 		c.Flags().String("role", "viewer", "viewer or interactive")
 	}
@@ -92,8 +92,10 @@ func terminalSharingCommand(action string) *cobra.Command {
 			in.AccountID, _ = c.Flags().GetString("member")
 			in.Role, _ = c.Flags().GetString("role")
 			all, _ := c.Flags().GetBool("all")
-			if !validTeamCLIIdentifier(in.TeamID) || (all == (in.AccountID != "")) || in.AccountID != "" && !validTeamCLIIdentifier(in.AccountID) || in.Role != "viewer" && in.Role != "interactive" {
-				return localArgumentError("share requires --team, exactly one of --all or --member, and --role viewer or interactive")
+			// Without a team it changes what somebody in the terminal may do; a default must not decide that.
+			change := in.TeamID == "" && in.AccountID != "" && c.Flags().Changed("role")
+			if !change && !validTeamCLIIdentifier(in.TeamID) || (all == (in.AccountID != "")) || in.AccountID != "" && !validTeamCLIIdentifier(in.AccountID) || in.Role != "viewer" && in.Role != "interactive" {
+				return localArgumentError("share requires --team, exactly one of --all or --member, and --role viewer or interactive; without --team, --member and --role change what somebody in the terminal can do")
 			}
 			in.Audience = "selected_member"
 			if all {
@@ -141,7 +143,7 @@ func terminalSharingCommand(action string) *cobra.Command {
 			}
 			in.OperationID = newIdempotencyKey()
 			in.ExpectedGeneration = state.Sharing.Generation
-			if action == "share" && state.Sharing.TeamID == "" {
+			if action == "share" && in.TeamID != "" && state.Sharing.TeamID == "" {
 				team, teamErr := client.GetTeam(c.Context(), in.TeamID)
 				if teamErr != nil {
 					return teamErr
@@ -153,7 +155,11 @@ func terminalSharingCommand(action string) *cobra.Command {
 				if _, err := fmt.Fprintln(c.ErrOrStderr(), terminalSharingNotice); err != nil {
 					return terminalSharingOutputFailure(err)
 				}
-				state, err = client.GrantTerminalSharing(c.Context(), args[0], in)
+				if in.TeamID == "" {
+					state, err = client.SetTerminalParticipantRole(c.Context(), args[0], in.AccountID, in.Role)
+				} else {
+					state, err = client.GrantTerminalSharing(c.Context(), args[0], in)
+				}
 			case "remove":
 				state, err = client.RemoveTerminalParticipant(c.Context(), args[0], args[1], in)
 			case "unshare":

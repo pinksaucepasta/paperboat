@@ -296,7 +296,7 @@ func (s *Service) AuthenticateTerminalGuest(ctx context.Context, sessionID, toke
 func (s *Service) ResolveTerminalGuestRole(ctx context.Context, guestID, sessionID string) (TerminalBrowserDecision, error) {
 	var decision TerminalBrowserDecision
 	decision.GuestSessionID = guestID
-	err := s.db.Pool().QueryRow(ctx, `SELECT t.id,t.owner_account,m.user_id,coalesce(t.owner_team_id,'personal'),m.id,m.environment_id,coalesce(terminal_policy_role('',t.id,NULL),c.role),c.generation
+	err := s.db.Pool().QueryRow(ctx, `SELECT t.id,t.owner_account,m.user_id,coalesce(t.owner_team_id,'personal'),m.id,m.environment_id,coalesce(terminal_policy_role('',t.id,NULL),g.role,c.role),c.generation
  FROM terminal_guest_sessions g JOIN terminal_code_access c ON c.terminal_session_id=g.terminal_session_id
  JOIN user_machine_terminal_sessions t ON t.id=g.terminal_session_id
  JOIN user_machines m ON m.id=t.user_machine_id AND m.deleted_at IS NULL AND m.revoked_at IS NULL

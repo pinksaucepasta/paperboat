@@ -228,7 +228,9 @@ function Share({
       ? `They can type (${policyName}).`
       : typing
         ? `They can watch. ${typing} can type (${policyName}).`
-        : "They can watch. Only you can type."
+        : saved.audience === "team" && saved.interactive_emails.length
+          ? "They can watch. You and the people you let type can type."
+          : "They can watch. Only you can type."
   const shared = shown.audience !== "owner" || codeInUse(code)
   const stopButton = shared && (
     <DangerButton className="sm:mr-auto sm:-ml-2.5" disabled={stop.isPending} onClick={() => stop.mutate()}>

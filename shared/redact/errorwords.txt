@@ -2983,6 +2983,7 @@ goaway
 goes
 going
 gone
+gone_routes
 good
 google
 google_cloud_dns
@@ -3690,6 +3691,7 @@ ip_rules
 ip_rules_unavailable
 ipblocks
 ipc
+iptables
 ipv
 ipv4
 ipv6
@@ -4713,6 +4715,7 @@ network_unavailable
 network_unreachable
 network_waiting
 networkadaptation
+networking
 networkmonitor
 networkrecovery
 networks
@@ -5284,6 +5287,7 @@ panic_recovery
 panicked
 paperboat
 paperboat-dev
+paperboat-dev-services
 paperboat-managed
 paperboat-server
 paperboat-tuf
@@ -8178,6 +8182,7 @@ terminal_access_policy_changed
 terminal_access_required
 terminal_accounts
 terminal_browser_access_policies
+terminal_browser_policy_changed
 terminal_cleanup_failed
 terminal_closed
 terminal_code_access_changed
@@ -8188,6 +8193,7 @@ terminal_create_failed
 terminal_details
 terminal_edge_node_ids
 terminal_guest_capacity
+terminal_guest_code_expired
 terminal_handed_over
 terminal_host
 terminal_host_unavailable
@@ -8206,8 +8212,10 @@ terminal_operations_applied_total
 terminal_orphan_reconcile_failed
 terminal_output_commit
 terminal_output_unsaved
+terminal_participant_not_found
 terminal_reconnect_failed
 terminal_resume_failed
+terminal_role_set_by_policy
 terminal_service_unavailable
 terminal_session
 terminal_session_cleanup
@@ -8737,6 +8745,7 @@ unknown_user
 unknown_vault
 unless
 unlink
+unload
 unlock
 unlocked
 unmarshal

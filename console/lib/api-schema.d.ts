@@ -407,6 +407,29 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/v1/terminal-sessions/{session_id}/participants/{account_id}/role": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                session_id: string;
+                account_id: string;
+            };
+            cookie?: never;
+        };
+        get?: never;
+        /**
+         * Change what one person in a terminal may do
+         * @description Owner-only. account_id is an account, or a guest of the join code, whom a share of the terminal lets in; it changes every share that does. Typing needs confirm_interactive_access. Their open connection ends and returns with the new role.
+         */
+        put: operations["put_v1_terminal_session_participant_role"];
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/v1/terminal-sessions/{session_id}/connection-descriptor": {
         parameters: {
             query?: never;
@@ -21889,6 +21912,44 @@ export interface operations {
                 };
             };
             403: components["responses"]["Error"];
+            409: components["responses"]["Error"];
+        };
+    };
+    put_v1_terminal_session_participant_role: {
+        parameters: {
+            query?: {
+                /** @description Explicit workspace: personal or canonical team slug. Validated against current authority; never falls back to Personal. Internal runtime requests without selection remain bound to their existing resource. Signed creation must carry the same selector in its signed JSON workspace field. */
+                workspace?: string;
+            };
+            header?: never;
+            path: {
+                session_id: string;
+                account_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": {
+                    /** @enum {unknown} */
+                    role: "viewer" | "interactive";
+                    confirm_interactive_access?: boolean;
+                };
+            };
+        };
+        responses: {
+            /** @description Updated sharing state. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["SharedTerminalSessionResponse"];
+                };
+            };
+            400: components["responses"]["Error"];
+            403: components["responses"]["Error"];
+            404: components["responses"]["Error"];
             409: components["responses"]["Error"];
         };
     };

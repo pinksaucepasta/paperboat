@@ -307,6 +307,8 @@ func (g *Gateway) ServeEdgeControl(w http.ResponseWriter, r *http.Request, nodeI
 	}
 	defer release()
 	defer func() { g.detachUsage(admission.AttachmentID, admission.AttachedUntil) }()
+	check, done := g.rechecks(admission.Ticket.TerminalSessionID)
+	defer done()
 	response, err := json.Marshal(struct {
 		Credential        string `json:"credential"`
 		TerminalSessionID string `json:"terminal_session_id"`
@@ -336,51 +338,52 @@ func (g *Gateway) ServeEdgeControl(w http.ResponseWriter, r *http.Request, nodeI
 			return
 		case <-disconnected:
 			return
+		case <-check:
 		case <-ticker.C:
-			checkCtx, cancel := context.WithTimeout(r.Context(), 2*time.Second)
-			active, checkErr := g.ticketSessionActive(checkCtx, admission.Ticket)
-			if active && checkErr == nil {
-				var current Decision
-				current, checkErr = g.resolveTicketRole(checkCtx, admission.Ticket)
-				active = checkErr == nil && sameAccess(admission.Decision, current)
+		}
+		checkCtx, cancel := context.WithTimeout(r.Context(), 2*time.Second)
+		active, checkErr := g.ticketSessionActive(checkCtx, admission.Ticket)
+		if active && checkErr == nil {
+			var current Decision
+			current, checkErr = g.resolveTicketRole(checkCtx, admission.Ticket)
+			active = checkErr == nil && sameAccess(admission.Decision, current)
+		}
+		cancel()
+		if checkErr != nil {
+			reportEdgeAdmissionFailure(r.Context(), checkErr)
+		}
+		if checkErr != nil && !expectedTerminalRejection(checkErr) {
+			// The authority could not answer (database or host overload). Keep
+			// the attachment for a short bounded grace; any answered refusal
+			// still ends it at once.
+			if outageSince.IsZero() {
+				outageSince = time.Now()
 			}
-			cancel()
-			if checkErr != nil {
-				reportEdgeAdmissionFailure(r.Context(), checkErr)
-			}
-			if checkErr != nil && !expectedTerminalRejection(checkErr) {
-				// The authority could not answer (database or host overload). Keep
-				// the attachment for a short bounded grace; any answered refusal
-				// still ends it at once.
-				if outageSince.IsZero() {
-					outageSince = time.Now()
-				}
-				if time.Since(outageSince) > authorityOutageGrace {
-					_ = connection.Close(websocket.StatusPolicyViolation, string(terminalend.EdgeUnavailable))
-					return
-				}
-			} else if !active || checkErr != nil {
-				_ = connection.Close(websocket.StatusPolicyViolation, string(liveCheckReason(checkErr)))
+			if time.Since(outageSince) > authorityOutageGrace {
+				_ = connection.Close(websocket.StatusPolicyViolation, string(terminalend.EdgeUnavailable))
 				return
+			}
+		} else if !active || checkErr != nil {
+			_ = connection.Close(websocket.StatusPolicyViolation, string(liveCheckReason(checkErr)))
+			return
+		} else {
+			outageSince = time.Time{}
+		}
+		if time.Since(renewedAt) >= attachedRenewInterval && g.RecordUsageAttached != nil {
+			renewCtx, done := context.WithTimeout(r.Context(), 2*time.Second)
+			until := time.Now().Add(g.AdmissionLifetime)
+			if err := g.RecordUsageAttached(renewCtx, admission.AttachmentID, until); err != nil {
+				reportEdgeAdmissionFailure(r.Context(), err)
 			} else {
-				outageSince = time.Time{}
+				renewedAt, admission.AttachedUntil = time.Now(), until
 			}
-			if time.Since(renewedAt) >= attachedRenewInterval && g.RecordUsageAttached != nil {
-				renewCtx, done := context.WithTimeout(r.Context(), 2*time.Second)
-				until := time.Now().Add(g.AdmissionLifetime)
-				if err := g.RecordUsageAttached(renewCtx, admission.AttachmentID, until); err != nil {
-					reportEdgeAdmissionFailure(r.Context(), err)
-				} else {
-					renewedAt, admission.AttachedUntil = time.Now(), until
-				}
-				done()
-			}
-			heartbeatCtx, stop := context.WithTimeout(r.Context(), 2*time.Second)
-			err = connection.Write(heartbeatCtx, websocket.MessageText, []byte("ok"))
-			stop()
-			if err != nil {
-				return
-			}
+			done()
+		}
+		heartbeatCtx, stop := context.WithTimeout(r.Context(), 2*time.Second)
+		err = connection.Write(heartbeatCtx, websocket.MessageText, []byte("ok"))
+		stop()
+		if err != nil {
+			return
 		}
 	}
 }

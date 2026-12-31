@@ -163,6 +163,15 @@ export function removeParticipant(session: TerminalSession, accountId: string) {
   )
 }
 
+/** Owner only: let someone who is in type or only watch, whatever audience they came in through. */
+export function changeRole(session: TerminalSession, accountId: string, role: CodeAccess["role"]) {
+  return api<TerminalSession>(
+    `${sessionPath(session.id)}/participants/${encodeURIComponent(accountId)}/role`,
+    // The person has said yes to typing in the dialog before this.
+    json("PUT", { role, confirm_interactive_access: role === "interactive" }),
+  )
+}
+
 export type StartedShell = Data<"/v1/machines/{machine_id}/terminal-sessions", "post">
 
 /** Starts a shell on a machine in a workspace and returns its id. A repeated `key` is the same shell. */

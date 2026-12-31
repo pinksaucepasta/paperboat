@@ -782,6 +782,7 @@ func NewRouter(opts Options) http.Handler {
 				mux.Handle("GET /v1/terminal-sessions/{session_id}/sharing", terminalRead(terminalSessionSharing(opts.Machines)))
 				mux.Handle("POST /v1/terminal-sessions/{session_id}/sharing", terminalWrite(terminalSessionGrant(opts.Machines)))
 				mux.Handle("DELETE /v1/terminal-sessions/{session_id}/sharing", terminalWrite(terminalSessionEndSharing(opts.Machines)))
+				mux.Handle("PUT /v1/terminal-sessions/{session_id}/participants/{account_id}/role", terminalWrite(terminalSessionParticipantRole(opts.Machines, opts.BrowserTerminal)))
 				mux.Handle("POST /v1/terminal-sessions/{session_id}/participants/{account_id}/remove", terminalWrite(terminalSessionRemoveParticipant(opts.Machines)))
 				mux.Handle("POST /v1/machines/{machine_id}/exec-descriptor", requireBearerAuth(opts.DeviceAuth, requireScope("machines:connect", requireWorkspaceSelection(opts.Workspaces, userMachineExecDescriptor(opts.Machines)))))
 				mux.Handle("POST /v1/machines/{machine_id}/ssh-descriptor", requireBearerAuth(opts.DeviceAuth, requireScope("machines:connect", requireWorkspaceSelection(opts.Workspaces, userMachineSSHDescriptor(opts.Machines)))))

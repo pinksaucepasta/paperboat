@@ -82,6 +82,23 @@ func TestGuestTicketsPostgres(t *testing.T) {
 	if _, err = tickets.ConsumeEdge(ctx, first.Value, in.Origin, "attachment_test"); !errors.Is(err, ErrTicketInvalid) {
 		t.Fatalf("guest ticket replay: %v", err)
 	}
+	// The owner lets this guest type: a ticket for watching is no longer theirs, and one for typing is.
+	watching := issue()
+	exec(`UPDATE terminal_guest_sessions SET role='interactive' WHERE id=$1`, guest)
+	if _, err = tickets.Consume(ctx, watching.Value, in.Origin, terminal); !errors.Is(err, ErrTicketInvalid) {
+		t.Fatalf("a ticket for the role before: %v", err)
+	}
+	in.Role = "interactive"
+	typing := issue()
+	exec(`UPDATE terminal_guest_sessions SET role='viewer' WHERE id=$1`, guest)
+	if _, err = tickets.Consume(ctx, typing.Value, in.Origin, terminal); !errors.Is(err, ErrTicketInvalid) {
+		t.Fatalf("a ticket for typing after the owner lowered the role: %v", err)
+	}
+	if _, err = tickets.Issue(ctx, in); !errors.Is(err, ErrTicketInvalid) {
+		t.Fatalf("a guest who only watches got a ticket for typing: %v", err)
+	}
+	in.Role = "viewer"
+	exec(`UPDATE terminal_guest_sessions SET role=NULL WHERE id=$1`, guest)
 	// What the network log calls the guest is taken at admission: a removed guest takes its tickets with it.
 	usage := &resourceusage.Service{Store: store}
 	for _, named := range []struct{ name, want string }{{"Ana", "Ana (guest)"}, {"Guest", "Guest"}} {

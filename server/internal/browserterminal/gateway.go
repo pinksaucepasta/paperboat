@@ -104,6 +104,41 @@ type Gateway struct {
 	MaxPerSession func() int
 	mu            sync.Mutex
 	active        map[string]int
+	open          map[string]map[chan struct{}]struct{} // by terminal: how to have a connection checked now
+}
+
+// Recheck has the terminal's open connections checked now instead of at their next tick. Connections another server
+// process holds wait for that tick.
+func (g *Gateway) Recheck(terminalSessionID string) {
+	g.mu.Lock()
+	defer g.mu.Unlock()
+	for check := range g.open[terminalSessionID] {
+		select {
+		case check <- struct{}{}:
+		default: // one is due already
+		}
+	}
+}
+
+// rechecks is a connection's side of Recheck, until done.
+func (g *Gateway) rechecks(terminalSessionID string) (check chan struct{}, done func()) {
+	check = make(chan struct{}, 1)
+	g.mu.Lock()
+	defer g.mu.Unlock()
+	if g.open == nil {
+		g.open = map[string]map[chan struct{}]struct{}{}
+	}
+	if g.open[terminalSessionID] == nil {
+		g.open[terminalSessionID] = map[chan struct{}]struct{}{}
+	}
+	g.open[terminalSessionID][check] = struct{}{}
+	return check, func() {
+		g.mu.Lock()
+		defer g.mu.Unlock()
+		if delete(g.open[terminalSessionID], check); len(g.open[terminalSessionID]) == 0 {
+			delete(g.open, terminalSessionID)
+		}
+	}
 }
 
 func (g *Gateway) Issue(ctx context.Context, userID, browserSessionID, terminalSessionID, origin, browserPublicKeySHA256 string) (Ticket, string, Decision, error) {

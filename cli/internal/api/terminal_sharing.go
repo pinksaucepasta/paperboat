@@ -179,6 +179,14 @@ func (c *Client) EndTerminalSharing(ctx context.Context, id string, in TerminalS
 	err := c.do(ctx, http.MethodDelete, "/v1/terminal-sessions/"+url.PathEscape(id)+"/sharing", in, &out)
 	return out, err
 }
+
+// SetTerminalParticipantRole lets one person in the terminal, or a guest of its join code, type or only watch.
+func (c *Client) SetTerminalParticipantRole(ctx context.Context, id, account, role string) (SharedTerminalSession, error) {
+	var out SharedTerminalSession
+	in := map[string]any{"role": role, "confirm_interactive_access": role == "interactive"}
+	err := c.do(ctx, http.MethodPut, "/v1/terminal-sessions/"+url.PathEscape(id)+"/participants/"+url.PathEscape(account)+"/role", in, &out)
+	return out, err
+}
 func (c *Client) RemoveTerminalParticipant(ctx context.Context, id, account string, in TerminalSharingMutation) (SharedTerminalSession, error) {
 	var out SharedTerminalSession
 	err := c.do(ctx, http.MethodPost, "/v1/terminal-sessions/"+url.PathEscape(id)+"/participants/"+url.PathEscape(account)+"/remove", in, &out)
