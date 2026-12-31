@@ -8050,7 +8050,7 @@ export interface paths {
         put?: never;
         /**
          * Say that the console is open
-         * @description Counts the person as active today, and as here now for five minutes, in the server's own usage counters. It holds no page and no address. The console sends it at most once a minute, and never with Do Not Track, Global Privacy Control or Share usage statistics off.
+         * @description Counts the person as active today, and as here now for five minutes, in the server's own usage counters; does nothing while the Analytics page reads PostHog. It holds no page and no address. The console sends it at most once a minute, and never with Do Not Track, Global Privacy Control or Share usage statistics off.
          */
         post: operations["post_v1_me_activity"];
         delete?: never;
