@@ -47,7 +47,7 @@ void main() {
     final models = await pumpApp(tester, core);
     await settle(tester);
     expect(find.text('Your server is older.'), findsOneWidget);
-    expect(find.text('Machines'), findsWidgets);
+    expect(find.text(nas.alias), findsOneWidget);
     expect(models.workspace.takeNotice(), isNull);
   });
 

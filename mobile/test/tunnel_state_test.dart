@@ -9,8 +9,9 @@ void main() {
   test(
     'every state a tunnel can have has words',
     () {
-      final schemas =
-          jsonDecode(openapi.readAsStringSync())['components']['schemas'];
+      final schemas = jsonDecode(
+        openapi.readAsStringSync(),
+      )['components']['schemas'];
       final codes =
           schemas['Tunnel']['properties']['summary_code']['enum'] as List;
       expect([
