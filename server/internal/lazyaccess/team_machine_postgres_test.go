@@ -2,6 +2,7 @@ package lazyaccess
 
 import (
 	"context"
+	"crypto/sha256"
 	"errors"
 	"fmt"
 	"os"
@@ -11,11 +12,14 @@ import (
 
 	"github.com/pinksaucepasta/paperboat/server/internal/config"
 	"github.com/pinksaucepasta/paperboat/server/internal/db"
+	"github.com/pinksaucepasta/paperboat/server/internal/machineservices"
 	"github.com/pinksaucepasta/paperboat/server/internal/teams"
 	"github.com/pinksaucepasta/paperboat/server/internal/teams/teamstest"
+	"github.com/pinksaucepasta/paperboat/server/internal/tunnelapi"
 	"github.com/pinksaucepasta/paperboat/server/internal/tunnellease"
 	"github.com/pinksaucepasta/paperboat/server/internal/tunnelstore"
 	"github.com/pinksaucepasta/paperboat/server/internal/tunnelv1"
+	"github.com/pinksaucepasta/paperboat/server/internal/workspace"
 )
 
 // On a team's machine the browser ports are the team's: whoever may manage tunnels there makes, changes and removes them, and
@@ -54,6 +58,7 @@ func TestPoliciesOfATeamsMachinePostgres(t *testing.T) {
 		exec(`DELETE FROM paperboat.lazy_activations WHERE policy_id IN (SELECT id FROM paperboat.lazy_access_policies WHERE machine_id=$1)`, machine)
 		exec(`DELETE FROM paperboat.lazy_access_policies WHERE machine_id=$1`, machine)
 		exec(`DELETE FROM paperboat.tunnels WHERE created_by_host_id=$1`, machine)
+		exec(`DELETE FROM paperboat.user_machine_access_sessions WHERE user_machine_id=$1`, machine)
 		exec(`UPDATE paperboat.user_machines SET owner_team_id=NULL WHERE id=$1`, machine)
 		exec(`DELETE FROM paperboat.billing_workspaces WHERE team_id=$1`, team)
 		exec(`DELETE FROM paperboat.teams WHERE team_id IN ($1,$2)`, team, elsewhere)
@@ -188,4 +193,75 @@ func TestPoliciesOfATeamsMachinePostgres(t *testing.T) {
 	if err := policies.Delete(ctx, member, p.ID, p.Generation); err != nil {
 		t.Errorf("a member removes it: %v", err)
 	}
+
+	// Whoever made a tunnel or port there opens it while they may still make one there; the team's tunnel goes on without them.
+	teamstest.SetMachineAccess(t, database, team, machine, other, "tunnel_manage")
+	exec(`UPDATE paperboat.user_machines SET public_identity_key=repeat('k',43) WHERE id=$1`, machine) // an installed machine: it takes a tunnel
+	port, err := policies.Upsert(ctx, member, input(3500))
+	if err != nil {
+		t.Fatal(err)
+	}
+	made, err := service.CreateTunnel(workspace.WithContext(ctx, workspace.Scope{ID: team, TeamID: team}), tunnelapi.RequestContext{Actor: tunnelapi.Actor{AccountID: enroller, ActorID: member, MachineID: machine, HostID: machine, HostTeamID: team, Role: "user", Scopes: []string{"tunnels:write"}}},
+		tunnelv1.CreateTunnelRequest{Name: "makers-own", AccessMode: "private", Origin: tunnelv1.OriginRequest{Scheme: "http", Address: "127.0.0.1:3600"}, MutationInput: tunnelv1.MutationInput{IdempotencyKey: "makers-" + suffix, RequestHash: sha256.Sum256([]byte(suffix))}})
+	if err != nil {
+		t.Fatal(err)
+	}
+	opens := func(what, kind, id string, want bool) {
+		t.Helper()
+		if _, err := teams.NewService(database).Authorize(ctx, member, team, kind, id, "use"); (err == nil) != want || err != nil && !errors.Is(err, teams.ErrForbidden) {
+			t.Errorf("%s: the maker opens the %s = %v, want %v", what, kind, err, want)
+		}
+	}
+	reaches := func(what string, want bool) {
+		t.Helper()
+		tx, err := database.SQL().BeginTx(ctx, nil)
+		if err != nil {
+			t.Fatal(err)
+		}
+		defer func() { _ = tx.Rollback() }()
+		if _, err := machineservices.ResolveTx(ctx, tx, member, machine, 3500); (err == nil) != want || err != nil && !errors.Is(err, machineservices.ErrDenied) {
+			t.Errorf("%s: the maker reaches the port with pb = %v, want %v", what, err, want)
+		}
+	}
+	opens("with the right", "lazy_policy", port.ID, true)
+	opens("with the right", "tunnel", made.Tunnel.ID, true)
+	reaches("with the right", true)
+	exec(`INSERT INTO paperboat.cli_client_sessions(id,user_id,client_id,client_label,device_type,os,scopes,state,created_at,approved_at) VALUES($1,$1,$1,'pb','desktop','linux',ARRAY['machines:connect'],'active',now(),now())`, member)
+	session := "makers_session_" + suffix
+	exec(`INSERT INTO paperboat.user_machine_access_sessions(credential_kind,id,user_machine_id,user_id,environment_id,cli_client_session_id,http_base_url,expires_at,capabilities,team_id,machine_service_port,machine_service_source_kind,machine_service_source_id,machine_service_source_generation,machine_service_team_fence)
+ SELECT 'control_plane_signed',$1,$2,$3,$4,$3,'',now()+interval '1 hour','{private_access}',a.team_id,3500,a.source_kind,a.source_id,a.source_generation,paperboat.machine_service_team_fence($3,$2,a.source_kind,a.source_id,a.team_id)
+ FROM paperboat.machine_service_authorities($3,$2,3500) a`, session, machine, member, environment)
+	allowed := func() (yes bool) {
+		t.Helper()
+		if err := database.SQL().QueryRowContext(ctx, `SELECT paperboat.machine_service_session_allowed($1)`, session).Scan(&yes); err != nil {
+			t.Fatal(err)
+		}
+		return yes
+	}
+	if !allowed() {
+		t.Error("the maker's open connection is refused with the right")
+	}
+	teamstest.SetMachineAccess(t, database, team, machine, member)
+	var state string
+	if err := database.SQL().QueryRowContext(ctx, `SELECT state FROM paperboat.user_machine_access_sessions WHERE id=$1`, session).Scan(&state); err != nil || state != "revoked" || allowed() {
+		t.Errorf("the maker's open connection without the right is %s, %v", state, err)
+	}
+	opens("without the right", "lazy_policy", port.ID, false)
+	opens("without the right", "tunnel", made.Tunnel.ID, false)
+	reaches("without the right", false)
+	if err := database.SQL().QueryRowContext(ctx, `SELECT paperboat.workspace_tunnel_stands(account_id,owner_team_id,id) FROM paperboat.tunnels WHERE id=$1`, made.Tunnel.ID).Scan(&stands); err != nil || !stands {
+		t.Errorf("the tunnel goes on for the others = %v, %v", stands, err)
+	}
+	// What an admin gives them stays, whatever the policy says about making tunnels.
+	for kind, id := range map[string]string{"lazy_policy": port.ID, "tunnel": made.Tunnel.ID} {
+		current, err := teams.NewService(database).Get(ctx, boss, team)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if _, err := teams.NewService(database).Grant(ctx, boss, team, teams.GrantRequest{OperationID: "give_" + kind, ExpectedGeneration: current.Generation, AccountID: member, ResourceKind: kind, ResourceID: id, Permission: "use", Active: true}); err != nil {
+			t.Fatal(err)
+		}
+		opens("given by an admin", kind, id, true)
+	}
+	reaches("given by an admin", true)
 }

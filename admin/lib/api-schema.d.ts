@@ -14928,8 +14928,10 @@ export interface components {
             display_name: string;
             /** Format: date-time */
             joined_at: string;
-            /** @description The company directory owns this member (role and membership change only there). */
+            /** @description The company directory owns this member: they are removed only there. */
             directory_managed?: boolean;
+            /** @description A mapped group gives this member's role, so it changes only at the company. Any other role is changed here. */
+            directory_role?: boolean;
             /** @description May reach a Require-SSO team without SSO (break-glass). */
             sso_exempt?: boolean;
         };

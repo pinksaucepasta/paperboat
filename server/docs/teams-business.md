@@ -151,17 +151,24 @@ provider has not sent yet joins the group when it does. Limits: 10,000 people,
   key.
 - **Group and role:** map groups to `admin`, `billing`, `auditor` or `member` (`pb team scim map <team> <group> <role>`).
   Someone in several mapped groups gets the highest role (admin, billing, auditor, member); everybody else is a member. Who was
-  in the team before the provider listed them keeps their role until a mapped group gives them one. With
-  "only people in mapped groups" on, the others do not join. Only the owner maps a group to admin, changes or removes such a
+  in the team before the provider listed them keeps their role until a mapped group gives them one. A role that no mapped group gives is changed by hand, like any member's. With
+  "only people in mapped groups" on, the others do not join, not by signing in at the company either. Only the owner maps a group to admin, changes or removes such a
   mapping, like making an admin by hand. While there is one, a new token, a new Google key and another sign-in provider need
   the owner too, because they decide who is in the group.
-- These members are **managed by the company**: the team changes their role and membership only there (`409 directory_managed`
+- **Groups in the access policy:** a rule names a group of the provider as `group:<name>@<domain>`
+  ([shared/policy/README.md](../../shared/policy/README.md)), also one that gives no role here. Of a Google Workspace only groups
+  that are mapped or named in the policy are read; one that is named for the first time has its people within a minute.
+- These members are **managed by the company**: their membership, and a role that a
+  mapped group gives, change only there (`409 directory_managed`
   otherwise). A member who was invited by hand and is also at the provider counts as managed. They can always leave by
   themselves, and are not added again until the provider lists them anew.
 - **Leaving:** a person the provider deactivates or deletes leaves the team in the same request, with everything that ends
   when somebody leaves; their private account stays. Active again, they come back with the role of their groups. Changes of
-  groups count within seconds. The owner is never removed or changed by the provider.
+  groups count within seconds. The owner is never removed or changed by the provider. One whom it turned off leaves once
+  somebody else owns the team. One whom it deleted is not known any more by then: remove them by hand after the
+  transfer.
 - A person the provider deactivated who signs in at the company is told that it turned their access off: no account, no seat.
+  Turning somebody off ends every open invitation of that address to this team; one that is written afterwards counts.
 - Seats are added automatically when people are added (a normal seat change). A declined card is asked again after an hour, or
   once the owner buys a seat; a team that waits for its seats keeps no other team's people out. Without a paid plan nobody is added, and leaving
   still works.
@@ -175,7 +182,7 @@ name; they join the group when they arrive.
 
 **Google Workspace** speaks no SCIM to others, so Paperboat reads it: an admin pastes the JSON key of a service account of their own
 that has an admin role with Users Read and Groups Read, without delegation. The key is stored encrypted. People and groups of the
-team's verified domains are read every 15 minutes, the members only of mapped groups, through nested groups too. "Only people in
+team's verified domains are read every 15 minutes, the members only of groups that are mapped or named in the access policy, through nested groups too. "Only people in
 mapped groups" is on at first. A failed, half or empty read changes nothing. One that would remove more than half of the people, and
 at least five, waits until an admin confirms it or a later read no longer says so.
 

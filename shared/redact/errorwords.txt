@@ -2034,6 +2034,7 @@ directory_google_on
 directory_managed
 directory_read
 directory_required
+directory_role
 directory_scim_on
 directory_url
 disable

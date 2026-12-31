@@ -29,6 +29,7 @@ type Stored struct {
 	Groups             map[string][]string // group name → account IDs
 	Tags               map[string][]string // tag name → machine IDs, and each added-by: target's (Compiled.addedBy)
 	ApproveExcept      []string            // the accounts whose new machines do not wait
+	GoneGroups         []string            // IDs of the provider's groups that are named and gone (ProviderGroup.Gone)
 	AllowPrivateAccess bool
 }
 
@@ -36,7 +37,7 @@ type Stored struct {
 func (c Compiled) Store() Stored {
 	tags := maps.Clone(c.tags)
 	maps.Copy(tags, c.addedBy)
-	return Stored{Rows: c.rows, Groups: c.groups, Tags: tags, ApproveExcept: c.approveExcept, AllowPrivateAccess: c.AllowPrivateAccess}
+	return Stored{Rows: c.rows, Groups: c.groups, Tags: tags, ApproveExcept: c.approveExcept, GoneGroups: c.goneGroups, AllowPrivateAccess: c.AllowPrivateAccess}
 }
 
 func symbolicRows(x *index, idx int, r Rule) []Row {
@@ -55,8 +56,14 @@ func symbolicRows(x *index, idx int, r Rule) []Row {
 	}
 	var out []Row
 	for _, s := range r.Src {
+		if !deny && x.goneGroup(s) {
+			continue
+		}
 		sk, sid := symbolicSubject(x, s)
 		for _, d := range r.Dst {
+			if !deny && x.goneGroup(d) {
+				continue
+			}
 			tk, tid, within := symbolicTarget(x, d)
 			for _, a := range actions {
 				row := Row{Rule: idx, Deny: deny, SubjectKind: sk, SubjectID: sid, TargetKind: tk, TargetID: tid, TargetRange: within, Action: a, Ports: allPorts}
@@ -80,7 +87,7 @@ func symbolicSubject(x *index, s string) (string, string) {
 		a, _ := x.user(s)
 		return "account", a
 	case "group":
-		return "group", s
+		return "group", x.groupKey(s)
 	}
 	return "role", name
 }

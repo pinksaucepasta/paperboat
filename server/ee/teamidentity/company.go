@@ -477,6 +477,9 @@ func (s *Service) RemoveOIDC(ctx context.Context, account, team string) (Status,
 		if err = s.noticeTx(ctx, tx, account, team, noticeSignIn, "removed"); err != nil {
 			return err
 		}
+		if err = s.groupsChangedTx(ctx, tx, team); err != nil {
+			return err
+		}
 		return teams.AuditDirectoryChangeTx(ctx, tx, account, team, "sso.provider_removed", nil)
 	})
 }

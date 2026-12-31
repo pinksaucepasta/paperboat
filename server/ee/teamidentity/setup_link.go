@@ -94,7 +94,8 @@ func onlyMissingTx(ctx context.Context, tx *db.Tx, team, usedSQL string) error {
 		return nil
 	}
 	var used bool
-	err := tx.QueryRow(ctx, `SELECT `+usedSQL, team).Scan(&used)
+	// Rules of the access policy that name the company's groups wait for the groups of the company they meant.
+	err := tx.QueryRow(ctx, `SELECT `+usedSQL+` OR EXISTS(SELECT 1 FROM workspace_policies WHERE team_id=$1 AND source LIKE '%group:#%')`, team).Scan(&used)
 	if err == nil && used {
 		err = ErrSetupOwnerOnly
 	}

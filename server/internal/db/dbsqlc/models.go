@@ -3625,6 +3625,7 @@ type TeamResourceGrant struct {
 	Permission   string
 	Generation   int64
 	Active       bool
+	Automatic    bool
 }
 
 type TeamScim struct {

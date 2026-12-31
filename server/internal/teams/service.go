@@ -314,15 +314,15 @@ func (s *Service) Mutate(ctx context.Context, account, team string, r MutationRe
 			if !found || !mayManageMember(actor.Role, target.Role) || !mayGrantRole(actor.Role, r.Role) {
 				return ErrForbidden
 			}
-			if target.DirectoryManaged {
+			if target.DirectoryRole {
 				return ErrDirectoryManaged
 			}
 			if !Allowed(r.Role, PermissionMembersManage) {
-				if _, err := tx.Exec(ctx, `UPDATE team_invitations SET cancelled_at=now() WHERE team_id=$1 AND created_by=$2 AND accepted_at IS NULL AND cancelled_at IS NULL`, team, r.AccountID); err != nil {
+				if err := endInvitationsOfTx(ctx, tx, team, r.AccountID); err != nil {
 					return err
 				}
 			}
-			_, err := tx.Exec(ctx, `UPDATE team_members SET role=$3 WHERE team_id=$1 AND account_id=$2`, team, r.AccountID, r.Role)
+			_, err := tx.Exec(ctx, `UPDATE team_members SET role=$3,directory_role_kept=directory_user_id IS NOT NULL WHERE team_id=$1 AND account_id=$2`, team, r.AccountID, r.Role)
 			return err
 		case "remove":
 			if !found || !mayManageMember(actor.Role, target.Role) {
@@ -349,11 +349,13 @@ func (s *Service) Mutate(ctx context.Context, account, team string, r MutationRe
 			if _, err := tx.Exec(ctx, `UPDATE team_members SET role='member' WHERE team_id=$1 AND account_id IN($2,$3)`, team, account, r.AccountID); err != nil {
 				return err
 			}
-			if _, err := tx.Exec(ctx, `UPDATE team_invitations SET cancelled_at=now() WHERE team_id=$1 AND created_by=$2 AND accepted_at IS NULL AND cancelled_at IS NULL`, team, account); err != nil {
+			if err := endInvitationsOfTx(ctx, tx, team, account); err != nil {
 				return err
 			}
-			_, err := tx.Exec(ctx, `UPDATE teams SET owner_account=$2 WHERE team_id=$1`, team, r.AccountID)
-			return err
+			if _, err := tx.Exec(ctx, `UPDATE teams SET owner_account=$2 WHERE team_id=$1`, team, r.AccountID); err != nil {
+				return err
+			}
+			return followTransferTx(ctx, tx, team, account)
 		case "delete":
 			if err := deleteTeamAllowedTx(ctx, tx, team, actor, r.Confirmation); err != nil {
 				return err
@@ -614,10 +616,19 @@ func acceptTx(ctx context.Context, tx *db.Tx, account, locked, id, operation str
 		return out, err
 	}
 	if _, err = tx.Exec(ctx, `INSERT INTO team_members(team_id,account_id,membership_generation,role,active) VALUES($1,$2,1,$3,true) ON CONFLICT(team_id,account_id) DO UPDATE SET membership_generation=team_members.membership_generation+1,role=EXCLUDED.role,active=true,joined_at=now(),
- directory_role_kept=team_members.directory_user_id IS NOT NULL AND EXISTS(SELECT 1 FROM team_invitations i WHERE i.invitation_id=$4 AND i.directory_user_id IS NULL)`, team, account, role, id); err != nil {
+ directory_user_id=CASE WHEN team_members.directory_user_id LIKE 'grp:%' THEN NULL ELSE team_members.directory_user_id END,
+ directory_role_kept=team_members.directory_user_id NOT LIKE 'grp:%' IS TRUE AND EXISTS(SELECT 1 FROM team_invitations i WHERE i.invitation_id=$4 AND i.directory_user_id IS NULL)`, team, account, role, id); err != nil {
 		return out, err
 	}
 	if _, err = tx.Exec(ctx, `UPDATE team_invitations SET recipient_account=$2,accepted_at=now() WHERE invitation_id=$1`, id, account); err != nil {
+		return out, err
+	}
+	// A directory that lists the person too links them, with their role and groups, in its next sync and not tomorrow.
+	if _, err = tx.Exec(ctx, `UPDATE team_scim SET revision=revision+1 WHERE team_id=$1`, team); err != nil {
+		return out, err
+	}
+	// What the policy says about the provider's groups holds for them from now on.
+	if _, err = FollowProviderGroupsTx(ctx, tx, team); err != nil {
 		return out, err
 	}
 	if err = advance(ctx, tx, team); err != nil {

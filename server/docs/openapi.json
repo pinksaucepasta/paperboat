@@ -9595,7 +9595,11 @@
           },
           "directory_managed": {
             "type": "boolean",
-            "description": "The company directory owns this member (role and membership change only there)."
+            "description": "The company directory owns this member: they are removed only there."
+          },
+          "directory_role": {
+            "type": "boolean",
+            "description": "A mapped group gives this member's role, so it changes only at the company. Any other role is changed here."
           },
           "sso_exempt": {
             "type": "boolean",

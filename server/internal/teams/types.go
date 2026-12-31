@@ -122,8 +122,10 @@ type Member struct {
 	MembershipGeneration uint64    `json:"membership_generation"`
 	Role                 string    `json:"role"`
 	Active               bool      `json:"active"`
-	// DirectoryManaged: the company directory owns this member's role and membership.
+	// DirectoryManaged: the company directory owns this member's membership.
 	DirectoryManaged bool `json:"directory_managed"`
+	// DirectoryRole: a mapped group gives this member's role; any other role is changed here.
+	DirectoryRole bool `json:"directory_role"`
 	// SSOExempt: may reach a Require-SSO team without SSO (break-glass).
 	SSOExempt bool `json:"sso_exempt"`
 }

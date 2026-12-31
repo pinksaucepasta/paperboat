@@ -271,6 +271,13 @@ func TestPostgresUntestedSettingsEndWithTheirSetupLink(t *testing.T) {
 		t.Fatal(err)
 	}
 	ctx := c.opened(c.setupLink(c.owner, ""))
+	c.exec(`DELETE FROM paperboat.workspace_policies WHERE team_id=$1`, c.team)
+	c.exec(`INSERT INTO paperboat.workspace_policies(team_id,version,source,digest) VALUES($1,1,'{"rules":[{"src":["group:#in:Admins"],"dst":["*"],"allow":["*"]}]}','x')`, c.team)
+	_, err := c.SaveOIDC(ctx, c.owner, c.team, c.settings())
+	c.refused("a provider whose groups the policy names already", ErrSetupOwnerOnly, err)
+	_, err = c.CreateSCIMToken(ctx, c.owner, c.team)
+	c.refused("a directory whose groups the policy names already", ErrSetupOwnerOnly, err)
+	c.exec(`DELETE FROM paperboat.workspace_policies WHERE team_id=$1`, c.team)
 	if st, err := c.SaveOIDC(ctx, c.owner, c.team, c.settings()); err != nil || st.SSO.OIDCUntested == nil {
 		t.Fatalf("saved with the link: %+v %v", st.SSO, err)
 	}
@@ -278,7 +285,7 @@ func TestPostgresUntestedSettingsEndWithTheirSetupLink(t *testing.T) {
 	if st, err := c.Status(c.ctx, c.owner, c.team); err != nil || st.SSO.OIDCUntested != nil {
 		t.Fatalf("after another link: %+v %v", st.SSO.OIDCUntested, err)
 	}
-	_, _, err := c.StartTest(c.ctx, c.owner, c.team)
+	_, _, err = c.StartTest(c.ctx, c.owner, c.team)
 	c.refused("an admin tests them", ErrNoCompanyProvider, err)
 	if st, err := c.SaveOIDC(c.ctx, c.owner, c.team, c.settings()); err != nil || st.SSO.OIDCUntested == nil {
 		t.Fatalf("an admin's own: %+v %v", st.SSO, err)
