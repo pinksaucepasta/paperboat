@@ -37,7 +37,7 @@ func TestAnUnconfirmedAccountAddsNoMachinePostgres(t *testing.T) {
 		return err
 	}
 	start := func(key, team string) (EnrollmentStart, error) {
-		return service.StartEnrollmentWithOptions(ctx, account, key+suffix, EnrollmentOptions{WorkspaceTeamID: team})
+		return service.StartEnrollmentWithOptions(ctx, account, key+suffix, EnrollmentOptions{Origin: byPerson, WorkspaceTeamID: team})
 	}
 	// The last door, for a command that exists already.
 	early, err := start("early", "")

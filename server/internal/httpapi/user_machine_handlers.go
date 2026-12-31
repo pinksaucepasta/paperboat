@@ -220,7 +220,7 @@ func userMachineEnrollmentStart(service *usermachines.Service) http.HandlerFunc 
 		if team == "personal" {
 			team = ""
 		}
-		result, err := service.StartEnrollmentWithOptions(r.Context(), p.User.ID, r.Header.Get("Idempotency-Key"), usermachines.EnrollmentOptions{WorkspaceTeamID: team})
+		result, err := service.StartEnrollmentWithOptions(r.Context(), p.User.ID, r.Header.Get("Idempotency-Key"), usermachines.EnrollmentOptions{Origin: p.origin(), WorkspaceTeamID: team})
 		if err != nil {
 			if writeConfirmEmailFirst(w, r, err) || writePlanLimitReached(w, r, err) {
 				return
@@ -234,6 +234,10 @@ func userMachineEnrollmentStart(service *usermachines.Service) http.HandlerFunc 
 			}
 			if errors.Is(err, usermachines.ErrIdempotencyKeyRequired) {
 				writeError(w, r, http.StatusBadRequest, "idempotency_key_required", "A valid Idempotency-Key header is required.")
+				return
+			}
+			if errors.Is(err, usermachines.ErrIdempotencyKeyConflict) {
+				writeError(w, r, http.StatusConflict, "idempotency_key_conflict", "This Idempotency-Key was already used for an install command of another sign-in. Use a new key.")
 				return
 			}
 			writeError(w, r, http.StatusInternalServerError, "user_machine_enrollment_start_failed", "Unable to start machine enrollment.", err)
@@ -292,7 +296,7 @@ func userMachineEnrollmentRetry(service *usermachines.Service) http.HandlerFunc 
 			writeError(w, r, http.StatusUnauthorized, "unauthenticated", "Authentication is required.")
 			return
 		}
-		result, err := service.RetryEnrollment(r.Context(), p.User.ID, r.PathValue("enrollment_id"))
+		result, err := service.RetryEnrollment(r.Context(), p.origin(), p.User.ID, r.PathValue("enrollment_id"))
 		if writePlanLimitReached(w, r, err) || writeTeamMachineRefusal(w, r, err) {
 			return
 		}

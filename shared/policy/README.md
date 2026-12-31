@@ -364,3 +364,6 @@ APIToken {id, name, workspace, created_by ("user:<email>"), created_at, expires_
   "desktop|server|container", "os"}` returns a CLI token set for a session of the creator that
   carries the token; it ends when the token is revoked or expires. A session cannot start
   another (401 `api_token_required`).
+- The pb session of a computer set up with an API token or a recipe, in a session or with an install command, carries that
+  token or recipe too: it sees no more and ends with it. An install command ends with the token that made it, also when its
+  maker may no longer add machines, before the computer has its installation. The computer itself stays in Paperboat.

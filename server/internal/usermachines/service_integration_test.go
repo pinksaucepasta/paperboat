@@ -818,7 +818,7 @@ func TestPersistAuthenticatedHelperEnrollmentCompensatesBindFailure(t *testing.T
 	verifierHash := sha256.Sum256([]byte("authenticated-compensation-verifier-" + suffix))
 	if _, err := store.SQL().ExecContext(ctx, `INSERT INTO paperboat.user_machine_pairings (
 id,verifier_hash,user_code,requested_alias,platform,architecture,workspace_root,runtime_versions,state,approved_by_user_id,user_machine_id,public_identity_key,expires_at,approved_at,
-authenticated_setup_cli_session_id,authenticated_setup_operation_id,authenticated_setup_generation,installation_state,generation) VALUES ($1,$2,$3,'Host compensation','linux','amd64','/workspace','{}','approved',$4,$5,$6,now()+interval '10 minutes',now(),$7,$8,2,'approved',1)`, pairingID, verifierHash[:], "COMP"+suffix, userID, machineID, publicKey, sessionID, "authenticated-compensation-operation-"+suffix); err != nil {
+authenticated_setup_cli_session_id,authenticated_setup_operation_id,authenticated_setup_generation,installation_state,generation,origin) VALUES ($1,$2,$3,'Host compensation','linux','amd64','/workspace','{}','approved',$4,$5,$6,now()+interval '10 minutes',now(),$7,$8,2,'approved',1,'person')`, pairingID, verifierHash[:], "COMP"+suffix, userID, machineID, publicKey, sessionID, "authenticated-compensation-operation-"+suffix); err != nil {
 		t.Fatal(err)
 	}
 	signer, err := mint.NewEphemeral(time.Minute)
@@ -979,7 +979,7 @@ authenticated_setup_cli_session_id,authenticated_setup_operation_id,authenticate
 	competingVerifierHash := sha256.Sum256([]byte("authenticated-compensation-competing-verifier-" + suffix))
 	if _, err := store.SQL().ExecContext(ctx, `INSERT INTO paperboat.user_machine_pairings (
 id,verifier_hash,user_code,requested_alias,platform,architecture,workspace_root,runtime_versions,state,approved_by_user_id,user_machine_id,public_identity_key,expires_at,approved_at,
-authenticated_setup_cli_session_id,authenticated_setup_operation_id,authenticated_setup_generation,installation_state,generation) VALUES ($1,$2,$3,'Host compensation','linux','amd64','/workspace','{}','approved',$4,$5,$6,now()+interval '10 minutes',now(),$7,$8,2,'approved',1)`, competingPairingID, competingVerifierHash[:], "COMQ"+suffix, userID, machineID, publicKey, sessionID, "authenticated-compensation-competing-operation-"+suffix); err != nil {
+authenticated_setup_cli_session_id,authenticated_setup_operation_id,authenticated_setup_generation,installation_state,generation,origin) VALUES ($1,$2,$3,'Host compensation','linux','amd64','/workspace','{}','approved',$4,$5,$6,now()+interval '10 minutes',now(),$7,$8,2,'approved',1,'person')`, competingPairingID, competingVerifierHash[:], "COMQ"+suffix, userID, machineID, publicKey, sessionID, "authenticated-compensation-competing-operation-"+suffix); err != nil {
 		t.Fatal(err)
 	}
 	if err := store.InTx(ctx, func(ctx context.Context, tx *db.Tx) error {
@@ -1083,7 +1083,7 @@ func TestRepeatedPairingPreservesExplicitCapabilitiesAndInstallationAuthority(t 
 	if _, err := store.SQL().ExecContext(ctx, `INSERT INTO paperboat.user_machine_pairings (
 id,verifier_hash,user_code,requested_alias,platform,architecture,workspace_root,runtime_versions,state,approved_by_user_id,user_machine_id,public_identity_key,expires_at,approved_at,
 authenticated_setup_cli_session_id,authenticated_setup_operation_id,authenticated_setup_generation,authenticated_setup_helper_enrollment_id
-,installation_state,generation) VALUES ($1,$2,$3,'client-pairing-host','linux','amd64','/workspace','{}','approved',$4,$5,$6,now()+interval '10 minutes',now(),$7,$8,2,$9,'approved',1)`, authenticatedPairingID, authenticatedVerifierHash[:], "CPHA"+suffix, userID, machineID, publicKey, sessionID, "client-pairing-host-authenticated-operation-"+suffix, helperEnrollmentID); err != nil {
+,installation_state,generation,origin) VALUES ($1,$2,$3,'client-pairing-host','linux','amd64','/workspace','{}','approved',$4,$5,$6,now()+interval '10 minutes',now(),$7,$8,2,$9,'approved',1,'person')`, authenticatedPairingID, authenticatedVerifierHash[:], "CPHA"+suffix, userID, machineID, publicKey, sessionID, "client-pairing-host-authenticated-operation-"+suffix, helperEnrollmentID); err != nil {
 		t.Fatal(err)
 	}
 	legacyPairingID, legacyUserCode := "ump_client_pairing_host_legacy_"+suffix, "CPHL"+suffix
@@ -1100,7 +1100,7 @@ authenticated_setup_cli_session_id,authenticated_setup_operation_id,authenticate
 	if err := service.ConfigureRuntimeRoute("runtime.example.test", 38080); err != nil {
 		t.Fatal(err)
 	}
-	rolledBack, err := service.approve(ctx, userID, legacyUserCode)
+	rolledBack, err := service.approve(ctx, byPerson, userID, legacyUserCode)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -2089,7 +2089,7 @@ func TestDashboardEnrollmentApprovalFailureIsRetryable(t *testing.T) {
 		t.Fatalf("failed enrollment pairing state = %q, want expired", pairingState)
 	}
 
-	retried, err := service.RetryEnrollment(ctx, userID, first.ID)
+	retried, err := service.RetryEnrollment(ctx, byPerson, userID, first.ID)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -2203,7 +2203,7 @@ func TestDashboardEnrollmentExpiryIsAtomicAndRetryable(t *testing.T) {
 	if machineCount != 0 || occupiedSeats != 0 {
 		t.Fatalf("machines=%d occupied_seats=%d", machineCount, occupiedSeats)
 	}
-	retried, err := service.RetryEnrollment(ctx, userID, first.ID)
+	retried, err := service.RetryEnrollment(ctx, byPerson, userID, first.ID)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -2676,7 +2676,7 @@ func TestInstallationFailureRevokesIdentityReleasesSeatAndRetryIssuesNewIdentity
 	if failedEnrollmentState != "failed_retryable" || failedMachineSeat != "released" || failedHelperState != "revoked" || failedGrantState != "revoked" {
 		t.Fatalf("failure cleanup enrollment=%s seat=%s helper=%s grant=%s", failedEnrollmentState, failedMachineSeat, failedHelperState, failedGrantState)
 	}
-	retried, err := service.RetryEnrollment(ctx, userID, enrollmentID)
+	retried, err := service.RetryEnrollment(ctx, byPerson, userID, enrollmentID)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -3807,7 +3807,7 @@ func TestPairingRefusedAtThePlanMachineLimitNamesItInTheEnrollmentPostgres(t *te
 	if enrollment.State != "failed_retryable" || enrollment.FailureCode != "machine_limit_reached" {
 		t.Fatalf("enrollment after the refusal: state=%q failure_code=%q", enrollment.State, enrollment.FailureCode)
 	}
-	retried, err := service.RetryEnrollment(ctx, userID, start.ID)
+	retried, err := service.RetryEnrollment(ctx, byPerson, userID, start.ID)
 	if err != nil {
 		t.Fatal(err)
 	}

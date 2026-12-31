@@ -58,10 +58,7 @@ func (s *DeviceService) StartAPITokenSession(ctx context.Context, in APITokenSes
 		}
 		now := s.now()
 		session := dbsqlc.CreateClientSessionParams{ID: sessionID, UserID: in.Account, ClientID: s.cfg.ClientID, ClientLabel: in.Label, DeviceType: in.DeviceType, Os: strings.TrimSpace(in.OS), Scopes: scopes, CreatedAt: now, ApprovedAt: now}
-		if err := CreateClientSessionTx(ctx, tx, session, access, refresh, s.tokenPolicy()); err != nil {
-			return err
-		}
-		if _, err := tx.Exec(ctx, `UPDATE cli_client_sessions SET api_token_id=$2 WHERE id=$1`, sessionID, in.TokenID); err != nil {
+		if err := CreateClientSessionTx(ctx, tx, ByAPIToken(in.TokenID), session, access, refresh, s.tokenPolicy()); err != nil {
 			return err
 		}
 		// Same rule as a browser login on a paired machine: a stale or foreign machine id leaves an account login.
