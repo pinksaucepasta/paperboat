@@ -206,6 +206,7 @@ func serverAway(err error) bool {
 
 // claimPages asks again while the server cannot use the storage of this machine yet, or is away.
 func claimPages(ctx context.Context, dir string, out io.Writer) error {
+	said := ""
 	for deadline := time.Now().Add(storageNameWait); ; {
 		err := containers.ClaimPages(ctx, dir)
 		var refused containers.JoinRefused
@@ -219,6 +220,10 @@ func claimPages(ctx context.Context, dir string, out io.Writer) error {
 			return err
 		}
 		steps.Say(out, waitsFor)
+		if err.Error() != said {
+			said = err.Error()
+			fmt.Fprintf(out, "Not yet: %s\n", shown(err))
+		}
 		select {
 		case <-ctx.Done():
 			return ctx.Err()

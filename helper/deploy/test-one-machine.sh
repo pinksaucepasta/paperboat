@@ -4,6 +4,11 @@
 # place, and pbh apply sets the machine up with systemd and Docker, until the server answers over HTTPS. Then a changed setting, a
 # refused one, two updates from a signed release feed (one that fails, one whose pbh is killed halfway, both without losing data), and
 # uninstall, which must leave nothing.
+# Arguments name the parts to run, all without any; CI gives each a machine of its own (helper_extras in tools/ci-job.sh):
+#   lifecycle  what is described above
+#   reports    everything on this machine: all seven programs' errors reach the tracker; then our own cloud's edition
+#   flood      many errors at once, and a tracker that never answers: nothing of Paperboat gets slow or grows
+#   moves      the owner's own tracker and back, back in time, and the backup on a new machine
 set -euo pipefail
 exec </dev/null # as a script of a release does: nobody is there to confirm a new recovery key
 [ -n "${CIRCLECI:-}" ] || { echo "only on a throwaway CI machine: it installs a system service" >&2; exit 2; }
@@ -11,6 +16,8 @@ root=$(cd "$(dirname "$0")/../.." && pwd) work=$(mktemp -d)
 domain=boat.example.test other=site.example.test settings=/etc/paperboat/paperboat.env state=/var/lib/paperboat-selfhost
 proxy=$(sed -n 's/.*echo "caddy \(caddy:2@sha256:[0-9a-f]\{64\}\)".*/\1/p' "$root/.github/workflows/release.yml")
 [ -n "$proxy" ] || { echo "release.yml names no caddy image" >&2; exit 2; }
+parts=" ${*:-lifecycle reports flood moves} "
+has() { [[ $parts == *" $1 "* ]]; }
 step() { printf '\n== %s\n' "$*"; }
 fail() { echo "FAIL: $*" >&2; exit 1; }
 diagnose() {
@@ -19,7 +26,10 @@ diagnose() {
   sudo journalctl --no-pager -t paperboat-server -t paperboat-proxy -n 60 | cut -c1-400 || true
 }
 # After a failure nothing stays either: the test with two machines runs next on this one.
-trap 'rc=$?; [ $rc -eq 0 ] || { diagnose; sudo timeout 300 pbh uninstall --remove-data --yes >/dev/null 2>&1 || true; }; [ -z "${usual:-}" ] || printf "nameserver %s\n" ${usual//;/} | sudo tee /etc/resolv.conf >/dev/null; docker rm -f pb-test-shop pb-test-postgres pb-test-registry pb-test-ca pb-test-dns >/dev/null 2>&1 || true; jobs -p | xargs -r kill 2>/dev/null || true; exit $rc' EXIT
+trap 'rc=$?; [ $rc -eq 0 ] || { [ -n "$failed" ] || diagnose; sudo timeout 300 pbh uninstall --remove-data --yes >/dev/null 2>&1 || true; }; [ -z "${usual:-}" ] || printf "nameserver %s\n" ${usual//;/} | sudo tee /etc/resolv.conf >/dev/null; docker rm -f pb-test-shop pb-test-postgres pb-test-registry pb-test-ca pb-test-dns >/dev/null 2>&1 || true; jobs -p | xargs -r kill 2>/dev/null || true; exit $rc' EXIT
+# A part that failed does not stop the next ones, so one run shows all that is wrong.
+failed=""
+part() { local rc; set +e; (set -e; "$1"); rc=$?; set -e; [ $rc = 0 ] || { failed+=" $1"; diagnose; }; }
 answers() { # over HTTPS on this machine's port 443, with the certificate checked
   local ca=$state/server/internal-ca.crt
   sudo test -f "$ca" || ca=/etc/ssl/certs/ca-certificates.crt # with --tls acme, as every visitor
@@ -215,6 +225,12 @@ sys.exit(0 if found and b"Nothing was changed" in shown else 1)
 TERMINAL
 }
 
+sites=/etc/paperboat/sites # other websites of the owner
+docker run -d --name pb-test-shop --network host "$proxy" caddy respond --listen 127.0.0.1:8099 shop >/dev/null
+site() { printf '%s {\n\treverse_proxy 127.0.0.1:8099\n}\n' "$1" | sudo tee "$sites/$2.caddy" >/dev/null; } # NAME FILE
+running() { docker ps -q --filter ancestor="$registry/relay:1" --filter ancestor="$registry/edge:1" | sort; }
+
+lifecycle() {
 step "the install command on an empty machine asks what to set up"
 asked "What do you want to do?"
 [ -x /usr/local/bin/pbh ] && [ ! -e "$settings" ] && ! systemctl cat paperboat-selfhost >/dev/null 2>&1 || fail "a setup that was left changed more than pbh"
@@ -305,12 +321,9 @@ pbh apply --force --server-image "$second" --console-image "$(docker image inspe
 [ "$(docker ps -qf name=admin-)" = "$admin" ] || fail "a new console replaced the admin panel"
 
 step "other websites of the owner share port 443"
-sites=/etc/paperboat/sites
 [ "$(sudo stat -c '%a %U' "$sites")" = "700 root" ] || fail "the folder is $(sudo stat -c '%a %U' "$sites")"
-docker run -d --name pb-test-shop --network host "$proxy" caddy respond --listen 127.0.0.1:8099 shop >/dev/null
 shop() { sudo curl -fsS --max-time 10 --cacert "$state/server/internal-ca.crt" --resolve "shop.$other:443:127.0.0.1" "https://shop.$other/"; }
 proxy_id=$(docker ps -qf name=-proxy)
-site() { printf '%s {\n\treverse_proxy 127.0.0.1:8099\n}\n' "$1" | sudo tee "$sites/$2.caddy" >/dev/null; } # NAME FILE
 site "shop.$other" shop
 pbh apply --force --server-image "$second" --console-image "$(docker image inspect -f '{{.Id}}' "$registry/console:2")"
 [ "$(shop)" = shop ] && answers || fail "the owner's website and the server do not both answer"
@@ -382,7 +395,6 @@ answers || fail "the server does not answer behind the edge"
 [ "$(page app)" = page-console:1 ] || fail "the console does not answer behind the edge"
 [ "$(shop)" = shop ] || fail "the owner's website does not answer behind the edge"
 [ -n "$(sudo ss -Hltnp 'sport = :443' | grep paperboat-edge)" ] || fail "port 443 is not the edge's: $(sudo ss -ltnp 'sport = :443')"
-running() { docker ps -q --filter ancestor="$registry/relay:1" --filter ancestor="$registry/edge:1" | sort; }
 nodes=$(running)
 [ "$(echo "$nodes" | wc -w)" = 2 ] || fail "relay and edge do not both run"
 pbh apply
@@ -453,6 +465,12 @@ for path in "$state" "$settings" /usr/local/lib/paperboat-selfhost /usr/local/bi
 done
 [ -z "$(docker ps -aqf name=paperboat-pbh-)$(docker volume ls -qf name=paperboat-pbh-)" ] || fail "containers or volumes are still there"
 [ ! -e /var/lib/paperboat/backup ] || sudo test ! -e /var/lib/paperboat/backup/keys.json || fail "the backup keys are still there"
+}
+if has lifecycle; then
+  part lifecycle
+  [ -z "$failed" ] || { sudo pbh uninstall --remove-data --yes >/dev/null 2>&1 || true; sudo rm -rf /etc/paperboat; }
+fi
+[ "$parts" != " lifecycle " ] || { [ -z "$failed" ] || exit 1; echo "one machine: PASS"; exit 0; }
 
 # From here on pbh runs the database too, backs it up, takes it back in time, and brings it back on a machine that has nothing.
 sql() { sudo runuser -u postgres -- psql -X -Atq -v ON_ERROR_STOP=1 -p "$(pg_lsclusters -h | awk '$2 == "paperboat" { print $3 }')" -d paperboat -c "$1"; }
@@ -478,9 +496,10 @@ all_open() { # every name leads here and has a certificate that everybody trusts
 sudo nft -f - <<<'table inet pb_test { chain input { type filter hook input priority -300; tcp dport 80 drop; }; }' # certificates need no port
 change() { { echo "server $here"; cat; echo send; } | docker exec -i pb-test-dns nsupdate -y "hmac-sha256:paperboat:$dns_key"; }
 zone() { docker exec pb-test-dns dig -y "hmac-sha256:paperboat:$dns_key" "@$here" "$domain" axfr | awk '{ print $1 }' | grep "\.$domain\.$" | grep -vE "^(ns|www)\." | sort -u || true; } # without the owner's records
-zone | sed 's/^/update delete /' | change # what the installation before made
+clear_zone() { [ -z "$(zone)" ] || zone | sed 's/^/update delete /' | change; } # what the installation before made
+clear_zone
 [ -z "$(zone)" ] || fail "the zone still holds $(zone)"
-docker rm -f pb-test-postgres >/dev/null
+docker rm -f pb-test-postgres >/dev/null 2>&1 || true
 install_line
 sudo install -d -m 0755 /etc/paperboat
 sudo install -m 0600 /dev/stdin "$settings" <<SETTINGS
@@ -511,7 +530,9 @@ pbh apply >"$work/applied" 2>&1 || { sed 's/pbrk-[a-z0-9-]*/(key)/' "$work/appli
 all_open
 grep -o 'pbrk-[a-z0-9-]*' "$work/applied" | sudo install -m 0600 /dev/stdin /root/recovery-key
 sudo test -s /root/recovery-key || fail "no recovery key was shown"
-# The owner's website gets its certificate through the edge, on port 443: port 80 is closed.
+
+website() {
+step "the owner's website gets its certificate through the edge, on port 443: port 80 is closed"
 certificates() { sed "s/challenges dns-01.*/challenges dns-01$1/" "$work/ca.conf" >"$work/ca2.conf" && cat "$work/ca2.conf" >"$work/ca.conf" && docker exec pb-test-ca caddy reload --config /etc/caddy/Caddyfile >/dev/null 2>&1; }
 certificates " tls-alpn-01" || fail "the certificate authority takes no tls-alpn-01"
 echo "update add shop.$domain 5 A $here" | change
@@ -524,8 +545,8 @@ sudo rm "$sites/shop.caddy"
 echo "update delete shop.$domain" | change
 pbh apply >>"$work/applied" 2>&1
 ! grep -q pbrk- "$work/applied" || fail "the recovery key is shown again"
+}
 
-step "the error tracker gets the errors of every part, with nothing typed"
 tracker() { # PATH: what its owner's token reads
   sudo python3 -I - "$state/tracker/keys.json" "http://127.0.0.1:3910/api/0/organizations/paperboat/$1" <<'READ'
 import json, sys, urllib.request
@@ -533,8 +554,6 @@ token = json.load(open(sys.argv[1]))["token"]
 print(urllib.request.urlopen(urllib.request.Request(sys.argv[2], headers={"Authorization": "Bearer " + token}), timeout=10).read().decode())
 READ
 }
-for _ in $(seq 150); do tracker issues/ >/dev/null 2>&1 && break; sleep 2; done # its first start makes its tables
-tracker issues/ >/dev/null || { pbh logs tracker | tail -n 30; fail "the error tracker does not answer"; }
 until_reported() { # PROJECT...: each of them holds an error
   local missing
   for _ in $(seq 60); do
@@ -544,6 +563,25 @@ until_reported() { # PROJECT...: each of them holds an error
   done
   fail "the tracker holds no error of: $missing"
 }
+given() { # the address every part was given, one a line
+  { sudo grep -rhoE "https://[0-9a-f]{32}@errors\.$domain/[1-7]" "$state/server"; for page in console admin; do docker exec "$(docker ps -qf name=$page-)" env | sed -n 's/^PAPERBOAT_SENTRY_DSN=//p'; done; } | sort -u
+}
+answering() {
+step "the error tracker answers"
+for _ in $(seq 150); do tracker issues/ >/dev/null 2>&1 && break; sleep 2; done # its first start makes its tables
+tracker issues/ >/dev/null || { pbh logs tracker | tail -n 30; fail "the error tracker does not answer"; }
+}
+sends() { # an error to each address, as the parts send: by the tracker's public name and certificate
+step "every part's address takes an error, with nothing typed"
+[ "$(given | sed 's,.*/,,' | sort -u | tr -d '\n')" = 1234567 ] || fail "not every part was given an address: $(given | sed 's,.*/,,' | tr '\n' ' ')"
+while read -r dsn; do
+  key=${dsn#https://}
+  open errors "api/${dsn##*/}/store/" -H "X-Sentry-Auth: Sentry sentry_version=7, sentry_key=${key%%@*}" -d "{\"event_id\":\"$(openssl rand -hex 16)\",\"level\":\"error\",\"platform\":\"other\",\"message\":\"from the install test\"}" >/dev/null || fail "project ${dsn##*/} takes no error"
+done <<<"$(given)"
+until_reported server console admin edge relay pb app
+}
+nodes_report() {
+step "relay and edge send through the server what waited"
 # A relay and an edge that could not send a report yet send it after their next start, through the server.
 for _ in $(seq 90); do [ "$(running | wc -w)" = 2 ] && break; sleep 2; done # the edge before the last change ends its connections
 nodes=$(running)
@@ -554,22 +592,59 @@ for program in relay edge; do
 done
 docker kill $nodes >/dev/null # stopped, they would write the files anew
 until_reported relay edge
-# The addresses the others were given, sent to as they send: by the tracker's public name and certificate.
-given=$({ sudo grep -rhoE "https://[0-9a-f]{32}@errors\.$domain/[1-7]" "$state/server"; for page in console admin; do docker exec "$(docker ps -qf name=$page-)" env | sed -n 's/^PAPERBOAT_SENTRY_DSN=//p'; done; } | sort -u)
-[ "$(sed 's,.*/,,' <<<"$given" | sort -u | tr -d '\n')" = 1234567 ] || fail "not every part was given an address: $(sed 's,.*/,,' <<<"$given" | tr '\n' ' ')"
-while read -r dsn; do
-  key=${dsn#https://}
-  open errors "api/${dsn##*/}/store/" -H "X-Sentry-Auth: Sentry sentry_version=7, sentry_key=${key%%@*}" -d "{\"event_id\":\"$(openssl rand -hex 16)\",\"level\":\"error\",\"platform\":\"other\",\"message\":\"from the install test\"}" >/dev/null || fail "project ${dsn##*/} takes no error"
-done <<<"$given"
-until_reported server console admin edge relay pb app
+}
+log_lines() {
+step "the server's log lines reach the tracker"
 for _ in $(seq 60); do lines=$(tracker 'logs/?limit=200' | python3 -c 'import collections, json, sys; print(dict(collections.Counter(l["projectId"] for l in json.load(sys.stdin))))'); [[ $lines != *"1:"* ]] || break; sleep 2; done
 echo "measured: log lines by project $lines"
 [[ $lines == *"1:"* ]] || fail "the tracker holds no log line of the server"
 
-step "many errors at once, and a tracker that takes connections and never answers"
-docker inspect "$(docker ps -qf name=-tracker)" | grep -qF -e postgres:// -e SECRET_KEY= && fail "docker inspect shows a secret of the tracker"
-key=$(sed -n 's,^https://\(.*\)@.*/7$,\1,p' <<<"$given") container=$(docker ps -qf name=-tracker)
-python3 - "$key" <<'FLOOD'
+}
+# What must hold whatever the tracker does: Paperboat answers as fast as ever and does not grow.
+asks() { # WHEN: 1,200 requests over four connections, while the tracker is as it is
+  sudo python3 -I - "api.$domain" <<'ASK' >"$work/asked" || { cat "$work/asked"; fail "$1 Paperboat does not answer"; }
+import concurrent.futures, http.client, ssl, sys, time
+context = ssl.create_default_context(cafile="/etc/ssl/certs/ca-certificates.crt")
+def ask(_):
+    server, took = http.client.HTTPSConnection(sys.argv[1], timeout=20, context=context), []
+    for _ in range(300):
+        began = time.monotonic()
+        try: server.request("GET", "/v1/me"); answer = server.getresponse(); answer.read()
+        except http.client.RemoteDisconnected: server.close(); server.request("GET", "/v1/me"); answer = server.getresponse(); answer.read() # it ended an old connection
+        if answer.status >= 500: raise OSError(f"HTTP {answer.status}")
+        took.append(time.monotonic() - began)
+    return took
+with concurrent.futures.ThreadPoolExecutor(4) as pool: took = sorted(t for part in pool.map(ask, range(4)) for t in part)
+print(round(took[len(took) * 95 // 100] * 1000), round(took[-1] * 1000))
+ASK
+  local most; read -r most slowest <"$work/asked"
+  echo "measured: $1 95 of 100 requests took at most $most ms, the slowest $slowest ms"
+  [ "$most" -lt 1000 ] || fail "$1 Paperboat is slow"
+}
+sizes() { # container and MiB of every part of Paperboat
+  local id
+  for id in $(docker ps -qf name=server-) $(docker ps -qf name=console-) $(docker ps -qf name=admin-) $(running); do
+    docker stats --no-stream --format '{{.Name}} {{.MemUsage}}' "$id" | awk '{ n = $2; unit = n; sub(/[A-Za-z]+/, "", n); sub(/[0-9.]+/, "", unit); print $1, int(n * (unit == "GiB" ? 1024 : unit == "KiB" ? 1 / 1024 : 1)) }'
+  done
+}
+grew() { # WHEN: compared with the sizes in $work/sizes
+  local name size was
+  while read -r name size; do
+    was=$(awk -v name="$name" '$1 == name { print $2 }' "$work/sizes")
+    echo "measured: $1 $name uses $size MiB, before ${was:-unknown}"
+    [ -z "$was" ] || [ $((size - was)) -lt 100 ] || fail "$1 $name grew from $was to $size MiB"
+  done < <(sizes)
+}
+
+flood() {
+step "many errors at once"
+container=$(docker ps -qf name=-tracker)
+docker inspect "$container" | grep -qF -e postgres:// -e SECRET_KEY= && fail "docker inspect shows a secret of the tracker"
+key=$(given | sed -n 's,^https://\(.*\)@.*/7$,\1,p')
+[ -n "$key" ] || fail "the app has no address to send to"
+asks "before them"
+sizes >"$work/sizes"
+python3 - "$key" <<'FLOOD' &
 import concurrent.futures, json, sys, time, urllib.request, uuid
 def send(i):
     body = json.dumps({"event_id": uuid.uuid4().hex, "level": "error", "platform": "other", "message": f"kind {i % 50}", "extra": {"text": "x" * 2000}}).encode()
@@ -582,22 +657,46 @@ start = time.monotonic()
 with concurrent.futures.ThreadPoolExecutor(16) as pool: codes = list(pool.map(send, range(4000)))
 print("measured: 4000 errors in", round(time.monotonic() - start), "s, answers", {c: codes.count(c) for c in set(codes)})
 FLOOD
+sending=$!
+sleep 2
+asks "while they come"
+echo "the tracker's connections meanwhile:"
+sudo runuser -u postgres -- psql -X -At -p "$(pg_lsclusters -h | awk '$2 == "paperboat" { print $3 }')" -c "select state, wait_event_type, wait_event, now() - xact_start, left(regexp_replace(query, '\\s+', ' ', 'g'), 160) from pg_stat_activity where usename = 'glitchtip'" || true
+wait "$sending" || fail "the errors were not sent"
 answers || fail "many errors stopped the server"
+grew "after them"
 docker stats --no-stream --format 'measured: after them the tracker uses {{.MemUsage}} and {{.CPUPerc}}' "$container"
 began=$SECONDS
 for _ in $(seq 60); do tracker issues/ >/dev/null 2>&1 && break; sleep 2; done
-tracker issues/ >/dev/null || { docker logs --tail 60 "$container"; docker top "$container"; fail "the tracker does not answer after many errors"; }
-echo "measured: the tracker answered again after $((SECONDS - began)) s"
-docker stats --no-stream --format 'measured: the tracker uses {{.MemUsage}}' "$container"
+# How fast the tracker itself works through them is its own limit, which is only measured.
+if tracker issues/ >/dev/null 2>&1; then echo "measured: the tracker answered again after $((SECONDS - began)) s"
+else echo "measured: the tracker did not answer within $((SECONDS - began)) s"; docker logs --tail 60 "$container" 2>&1 | cut -c1-300; fi
 echo "measured: its database $(sudo runuser -u postgres -- psql -X -Atq -p "$(pg_lsclusters -h | awk '$2 == "paperboat" { print $3 }')" -d glitchtip -c 'select pg_size_pretty(pg_database_size(current_database()))'), its files $(sudo du -sh "$state/tracker" | cut -f1), its image $(docker image inspect -f '{{.Size}}' "$(docker inspect -f '{{.Image}}' "$container")" | numfmt --to=iec)"
-docker pause "$container" >/dev/null
-began=$SECONDS
-sudo systemctl restart paperboat-selfhost
-for _ in $(seq 60); do answers 2>/dev/null && [ "$(open app 2>/dev/null)" = page-console:1 ] && break; sleep 1; done
-answers && [ "$(open app)" = page-console:1 ] || fail "a silent tracker holds the start up"
-echo "measured: with a silent tracker the restart took $((SECONDS - began)) s"
-docker unpause "$container" >/dev/null 2>&1 || true
+}
 
+restarts() { # sets took: the seconds until the server and the console answer
+  local began=$SECONDS
+  sudo systemctl restart paperboat-selfhost
+  for _ in $(seq 120); do answers 2>/dev/null && [ "$(open app 2>/dev/null)" = page-console:1 ] && break; sleep 1; done
+  answers && [ "$(open app)" = page-console:1 ] || fail "Paperboat does not come back after a restart"
+  took=$((SECONDS - began))
+}
+silent_tracker() {
+step "a tracker that takes connections and never answers"
+restarts # what a restart takes anyway: the edge first ends its connections
+usual_time=$took
+for _ in $(seq 60); do tracker issues/ >/dev/null 2>&1 && break; sleep 2; done
+container=$(docker ps -qf name=-tracker)
+sizes >"$work/sizes"
+docker pause "$container" >/dev/null
+for round in 1 2 3; do asks "with a silent tracker, round $round,"; sleep 20; done
+grew "with a silent tracker"
+restarts
+echo "measured: a restart took $usual_time s, with a silent tracker $took s"
+[ "$took" -lt $((usual_time + 20)) ] || fail "a silent tracker holds the restart up"
+}
+
+own_tracker() {
 step "the owner's own tracker, and back"
 sudo cp "$settings" /root/with-tracker.env
 sudo sed -i 's/^\(PAPERBOAT_PARTS=.*\),tracker/\1/' "$settings"
@@ -611,6 +710,8 @@ pbh apply >"$work/applied" 2>&1 || { cat "$work/applied"; fail "back to the trac
 for _ in $(seq 60); do tracker issues/ >/dev/null 2>&1 && break; sleep 2; done
 until_reported server console admin edge relay pb app # what it had is still there
 
+}
+back_in_time() {
 step "back in time"
 person test-early
 sleep 2; moment=$(date '+%F %T'); sleep 2
@@ -619,6 +720,8 @@ sudo pbh restore --to "$moment" --yes
 answers || fail "the server does not answer after going back"
 [ "$(people)" = test-early ] || fail "after going back there are: $(people)"
 
+}
+new_machine() {
 step "a new machine"
 person test-after
 sql 'select pg_switch_wal()' >/dev/null
@@ -643,8 +746,10 @@ tail -n 6 "$work/applied" | tr '\n' ' ' | grep -q "^Ports to open .* TCP .*7274,
 pbh uninstall --remove-data --yes
 sudo test ! -e "$state" || fail "$state is still there"
 [ ! -e /etc/paperboat ] && ! pg_lsclusters -h | grep -q paperboat || fail "the settings or the database are still there"
+}
+own_cloud() {
 step "our own cloud: the edition with WorkOS and Stripe, its console and tunnels under another domain"
-zone | sed 's/^/update delete /' | change
+clear_zone
 # It also publishes the releases, under the get. name its pbh was built with: the one name whose record is made by hand and whose certificate comes over port 80.
 echo "update add get.$domain 5 A $here" | change
 sudo nft delete table inet pb_test
@@ -715,4 +820,28 @@ sudo sed -i 's|^PAPERBOAT_SENTRY_DSN=.*|PAPERBOAT_SENTRY_DSN=https://pages@error
 pbh apply >/dev/null
 [ "$(docker ps -qf name=console-)" != "$console" ] || fail "a changed setting does not reach the console"
 pbh uninstall --remove-data --yes
+}
+
+part answering
+if has reports; then part website; part nodes_report; part log_lines; fi
+part sends
+if has flood; then
+  part flood
+  part silent_tracker
+  docker unpause "$(docker ps -aqf name=-tracker)" >/dev/null 2>&1 || true
+fi
+if has moves; then
+  part own_tracker
+  if sudo test -e /root/with-tracker.env; then # it stopped in between
+    sudo install -m 0600 /root/with-tracker.env "$settings"
+    pbh apply >/dev/null 2>&1 || true
+  fi
+  part back_in_time
+  part new_machine
+fi
+if has reports; then
+  sudo pbh uninstall --remove-data --yes >/dev/null 2>&1 || true
+  part own_cloud
+fi
+[ -z "$failed" ] || { echo "FAIL: parts that failed:$failed" >&2; exit 1; }
 echo "one machine: PASS"

@@ -148,6 +148,7 @@ go_module() {
     [ "$LINT_ONLY" = checks ] || module_extras
     clean_tree; return
   fi
+  if [ "$module" = helper ] && ! in_shard 1; then module_extras; clean_tree; return; fi
   if [ -z "$PACKAGES" ]; then lint_steps; fi
   step "go test -race"
   if [ -n "$PACKAGES" ]; then
@@ -202,7 +203,7 @@ clean_tree() {
 # shard_plan: SHARD/SHARDS (a shard job of the test workflow) set PACKAGES (cli, server) or RUN (e2e)
 # from the sharded plan, the same split tools/ci-shard-circle.py dispatches by hand.
 shard_plan() {
-  [ -n "$SHARD" ] || return 0
+  [ -n "$SHARD" ] && [ "$job" != helper ] || return 0 # helper's shards: helper_extras
   local split; split=$(python3 "$root/tools/ci-shard-circle.py" --job "$job" --shards "${SHARDS:?SHARDS is required with SHARD}" --shard "$SHARD" --print) || exit 2
   case $job in
     cli | server) PACKAGES=$split ;;
@@ -323,10 +324,18 @@ edge_extras() {
     { echo "the browser terminal drain check did not pass on both sides"; failed=1; }
 }
 
+# The helper's shards (SHARD=1..5) are the real installs, each on a machine of its own; the first has the Go tests too.
 helper_extras() {
-  if wants OneMachine; then step "one machine set up by pbh apply"; check "$root/helper/deploy/test-one-machine.sh"; fi
-  if wants TwoMachines; then step "the console alone on a second machine"; check "$root/helper/deploy/test-two-machines.sh"; fi
-  wants DockerEdge || return 0
+  local parts=()
+  if in_shard 1; then parts+=(lifecycle); fi
+  if in_shard 2; then parts+=(reports); fi
+  if in_shard 3; then parts+=(flood); fi
+  if in_shard 4; then parts+=(moves); fi
+  if wants OneMachine && [ ${#parts[@]} -gt 0 ]; then
+    step "one machine set up by pbh apply: ${parts[*]}"; check "$root/helper/deploy/test-one-machine.sh" "${parts[@]}"
+  fi
+  if wants TwoMachines && in_shard 5; then step "parts alone on a second machine"; check "$root/helper/deploy/test-two-machines.sh"; fi
+  wants DockerEdge && in_shard 1 || return 0
   step "docker edge handover (local fixture image)"
   docker pull alpine:3.21 >/dev/null
   PAPERBOAT_TEST_DOCKER_BASE_IMAGE=alpine:3.21 check run_go docker-handover --verbose -race -count=1 -timeout 10m \
