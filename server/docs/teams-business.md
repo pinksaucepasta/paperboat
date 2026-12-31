@@ -146,6 +146,9 @@ provider has not sent yet joins the group when it does. Limits: 10,000 people,
   "only people in mapped groups" on, the others do not join. Only the owner maps a group to admin, changes or removes such a
   mapping, like making an admin by hand. While there is one, a new token, a new Google key and another sign-in provider need
   the owner too, because they decide who is in the group.
+- **Groups in the access policy:** a rule names a group of the provider as `group:<name>@<domain>`
+  ([shared/policy/README.md](../../shared/policy/README.md)), also one that gives no role here. Of a Google Workspace only groups
+  that are mapped or named in the policy are read; one that is named for the first time has its people within a minute.
 - These members are **managed by the company**: the team changes their role and membership only there (`409 directory_managed`
   otherwise). A member who was invited by hand and is also at the provider counts as managed. They can always leave by
   themselves, and are not added again until the provider lists them anew.
@@ -166,7 +169,7 @@ name; they join the group when they arrive.
 
 **Google Workspace** speaks no SCIM to others, so Paperboat reads it: an admin pastes the JSON key of a service account of their own
 that has an admin role with Users Read and Groups Read, without delegation. The key is stored encrypted. People and groups of the
-team's verified domains are read every 15 minutes, the members only of mapped groups, through nested groups too. "Only people in
+team's verified domains are read every 15 minutes, the members only of groups that are mapped or named in the access policy, through nested groups too. "Only people in
 mapped groups" is on at first. A failed, half or empty read changes nothing. One that would remove more than half of the people, and
 at least five, waits until an admin confirms it or a later read no longer says so.
 
