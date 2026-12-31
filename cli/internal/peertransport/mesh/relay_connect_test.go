@@ -214,7 +214,7 @@ func TestHandshakeAnswerRacingAContactChangeDoesNotDeadlock(t *testing.T) {
 
 	s.lb.policyMu.Lock() // a contact change is under way
 	answered := make(chan struct{})
-	go func() { s.meowed(peer, two.RegionID, w.nonce, testStart); close(answered) }()
+	go func() { s.meowed(peer, two.RegionID, meowed{nonce: w.nonce, start: testStart}); close(answered) }()
 	time.Sleep(100 * time.Millisecond) // the answer is now waiting for policyMu inside setPeerRelayRegion
 	invalidated := make(chan struct{})
 	go func() { s.invalidateAuthorizedPeerLocked(peer); close(invalidated) }()
