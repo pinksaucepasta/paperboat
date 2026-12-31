@@ -17,10 +17,12 @@ import (
 // During an update a machine's old and new worker run side by side under one key, each on its own UDP port, and the old one
 // serves its open streams to the end. The signed contact names the newest worker's addresses at once. Installed, they sent
 // the packets of the session with the old worker to one that has no keys for it. So new addresses wait here until the peer
-// answers as another process (its start id) or a dial stays without any answer.
+// answers as another process (its start id) or a dial stays without any answer while no flow to the peer is open.
 
 // heldContactWait is how long a dial goes unanswered before it uses the addresses held back. With a relay the peer answers as
-// another process long before; without one this computer's own network may just be coming back, and the old worker is alive.
+// another process long before; without one this computer's own network may just be gone, and the old worker is alive. So an
+// open flow keeps its addresses however long that lasts (Server.connected): a dial that reached the new worker right after
+// waking up would take the session from the old one, and every stream open on it.
 const heldContactWait = 3 * time.Second
 
 // restartedContactWait is how long after a peer restarted new addresses are taken as the restarted process's own.

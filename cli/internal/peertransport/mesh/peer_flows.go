@@ -31,6 +31,15 @@ func (s *Server) inUse(peer key.NodePublic) bool {
 	return flows != nil && time.Since(flows.heard) < SessionHeld
 }
 
+// connected reports whether an open flow to peer has ever received something and the peer did not say it is leaving, however
+// long it has been silent since: a flow that is dead is closed by its QUIC connection.
+func (s *Server) connected(peer key.NodePublic) bool {
+	s.flowsMu.Lock()
+	defer s.flowsMu.Unlock()
+	flows := s.flows[peer]
+	return flows != nil && !flows.heard.IsZero()
+}
+
 // strangerLocked reports whether start is another process than the one that has peer's session, while that one lives.
 // peerReadyMu must be held.
 func (s *Server) strangerLocked(peer key.NodePublic, start [meowNonceLen]byte) bool {

@@ -14,8 +14,9 @@ import (
 )
 
 // During an update the contact names the new worker's addresses while the old worker serves its open streams. The open flow
-// went to the new worker, which has no keys for it. It stays with the old one now, and a dial after the old one is gone uses
-// the new addresses, with no relay to say that the machine answers as another process.
+// went to the new worker, which has no keys for it. It stays with the old one now, also through a dial that nobody answers: this
+// computer's own network may be gone. A dial after the old one is gone and its flow closed uses the new addresses, with no
+// relay to say that the machine answers as another process.
 func TestAnOpenFlowKeepsItsWorkerWhileANewOneStarts(t *testing.T) {
 	clientKey, hostKey := key.NewNode(), key.NewNode()
 	clientAddr, hostAddr := netip.MustParseAddr("fd7a:115c:a1e0::74"), netip.MustParseAddr("fd7a:115c:a1e0::75")
@@ -80,6 +81,11 @@ func TestAnOpenFlowKeepsItsWorkerWhileANewOneStarts(t *testing.T) {
 	}
 
 	client := start("client", clientKey, clientAddr, hostKey.Public(), hostAddr)
+	installed := func() []netip.AddrPort {
+		client.lb.mu.Lock()
+		defer client.lb.mu.Unlock()
+		return client.lb.contacts[hostKey.Public()].Endpoints
+	}
 	old := start("old", hostKey, hostAddr, clientKey.Public(), clientAddr)
 	contact(client, old)
 	contact(old, client)
@@ -95,7 +101,21 @@ func TestAnOpenFlowKeepsItsWorkerWhileANewOneStarts(t *testing.T) {
 		time.Sleep(time.Second)
 	}
 
+	oldAt := installed()
 	if err := old.Close(); err != nil {
+		t.Fatal(err)
+	}
+	time.Sleep(SessionHeld)
+	unanswered, cancel := context.WithTimeout(t.Context(), heldContactWait+2*time.Second)
+	defer cancel()
+	if c, err := client.DialAuthorizedUDP(unanswered, hostKey.Public(), next.lb.discoPublic(), netip.AddrPortFrom(hostAddr, 443)); err == nil {
+		_ = c.Close()
+		t.Fatal("a dial left the addresses of an open flow")
+	}
+	if at := installed(); !slices.Equal(at, oldAt) {
+		t.Fatalf("an unanswered dial moved an open flow from %v to %v", oldAt, at)
+	}
+	if err := flow.Close(); err != nil {
 		t.Fatal(err)
 	}
 	answeredBy(dial(client, next), "next", 12*time.Second)
