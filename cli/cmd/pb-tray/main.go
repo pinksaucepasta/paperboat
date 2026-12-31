@@ -278,14 +278,14 @@ func (a *app) runFeed() error {
 	if err := command.Start(); err != nil {
 		return fmt.Errorf("start %s: %w", a.pb, err)
 	}
+	a.showMu.Lock() // a click goes to this feed and its count, or to the one before it and is over with that
+	a.latch.Reset()
 	a.mu.Lock()
 	a.feedIn = stdin
 	a.mu.Unlock()
+	a.showMu.Unlock()
 	readErr := tray.Lines(stdout, a.handle)
 	_ = stdin.Close()
-	a.showMu.Lock()
-	a.latch.Reset()
-	a.showMu.Unlock()
 	waitErr := command.Wait()
 	a.login, a.updated = false, false // a feed started again is no longer the login's or the update's start
 	if readErr != nil && !errors.Is(readErr, errQuit) {
