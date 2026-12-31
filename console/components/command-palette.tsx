@@ -60,7 +60,7 @@ import { SearchAside, SearchDialog, SearchList, SearchRow, searchRow } from "@/c
 import { StatusDot, WithDot } from "@/components/status-dot"
 import type { PublishDraft } from "@/components/services/publish-dialog"
 import { useSignOut } from "@/components/sign-out"
-import { canHostTerminal, openNewTerminal } from "@/components/terminal/new-terminal"
+import { canHostTerminal, noTerminalReason, openNewTerminal } from "@/components/terminal/new-terminal"
 import { orReload } from "@/lib/load-later"
 import { Time } from "@/components/time"
 import { Command, CommandGroup, CommandInput, CommandItem } from "@/components/command"
@@ -481,6 +481,10 @@ function Palette({
     </CommandGroup>
   )
 
+  // Only about all machines: neither a search nor the first page of many says that none is ready.
+  const allHosts = !search.trim() && hosts.data?.items.length === hosts.data?.total ? hosts.data?.items : undefined
+  const noTerminal = mode === "terminal" ? noTerminalReason(allHosts) : undefined
+
   return (
     <Command shouldFilter={false} loop label="Search">
       <CommandInput
@@ -503,8 +507,11 @@ function Palette({
       />
       <SearchList
         searching={searching}
-        empty={hosts.isError ? "Couldn’t search. Check your connection and try again." : undefined}
+        empty={hosts.isError ? "Couldn’t search. Check your connection and try again." : noTerminal}
       >
+        {noTerminal && hosts.data!.items.length > 0 && (
+          <p className="px-3 pt-2.5 pb-1 text-sm text-muted-foreground">{noTerminal}</p>
+        )}
         {machineModes.includes(mode) && hosts.data && hosts.data.items.length > 0 && (
           <CommandGroup heading="Machines">
             {hosts.data.items.map((machine) => (
