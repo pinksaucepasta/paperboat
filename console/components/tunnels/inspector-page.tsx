@@ -446,6 +446,16 @@ function Inspector({
           <RowMenuButton label="More for all requests" entries={menu} />
         </ListToolbar>
       </div>
+      {channel.phase === "ready" && feed.refusal && (
+        <p
+          className="text-sm text-muted-foreground sm:truncate"
+          role="status"
+          title={feed.refusal}
+          data-inspector-refusal
+        >
+          {feed.refusal}
+        </p>
+      )}
       {feed.missed > 0 && (
         <p className="text-xs text-muted-foreground" data-inspector-missed>
           {feed.missed} {feed.missed === 1 ? "request wasn’t" : "requests weren’t"} recorded: too many ran at once. All
@@ -464,20 +474,28 @@ function Inspector({
           {channel.canReplay && <Button onClick={() => void policy(true, true)}>Turn on capture</Button>}
         </State>
       ) : feed.records.length === 0 && feed.open.length === 0 ? (
-        <p className="py-16 text-center text-sm text-muted-foreground" data-inspector-state="No requests yet">
-          No requests yet.{" "}
-          {!address ? (
-            "They appear here as they arrive."
-          ) : (
-            <>
-              Open{" "}
-              <a href={address} target="_blank" rel="noopener" className="text-foreground underline underline-offset-4">
-                {hostOf(address)}
-              </a>{" "}
-              to see them here.
-            </>
-          )}
-        </p>
+        // While reads are refused nobody knows whether there are any.
+        !feed.refusal && (
+          <p className="py-16 text-center text-sm text-muted-foreground" data-inspector-state="No requests yet">
+            No requests yet.{" "}
+            {!address ? (
+              "They appear here as they arrive."
+            ) : (
+              <>
+                Open{" "}
+                <a
+                  href={address}
+                  target="_blank"
+                  rel="noopener"
+                  className="text-foreground underline underline-offset-4"
+                >
+                  {hostOf(address)}
+                </a>{" "}
+                to see them here.
+              </>
+            )}
+          </p>
+        )
       ) : (
         <Panes open={filtered ? [] : feed.open} shown={shown} picked={pickedRecord} current={current} onSelect={select}>
           {current && (

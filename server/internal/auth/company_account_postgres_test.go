@@ -210,7 +210,7 @@ func TestPostgresARefreshOfACompanySessionKeepsTheAddress(t *testing.T) {
 		t.Fatal(err)
 	}
 	request := httptest.NewRequest(http.MethodGet, "http://console.example.test/v1/me", nil)
-	request.AddCookie(&http.Cookie{Name: DevSessionCookieName, Value: session.Token})
+	request.AddCookie(&http.Cookie{Name: SessionCookieName, Value: session.Token})
 	for range 2 {
 		if user, _, err := s.AuthenticateRequest(ctx, request); err != nil || user.PrimaryEmail != email || user.EmailVerified {
 			t.Fatalf("after the refresh: %+v %v", user, err)
@@ -259,6 +259,7 @@ func TestPostgresAClaimedAccountEndsEarlierAccess(t *testing.T) {
 	// A computer the team owns, joined by this account and with its pb login on it.
 	teamMachine, teamCLI := "team_machine_"+x, "team_cli_"+x
 	exec(`INSERT INTO paperboat.user_machines(id,user_id,environment_id,alias,platform,architecture,workspace_root,state,seat_state,online,installation_generation,owner_team_id) VALUES($1,$2,$1,'t-'||md5($1),'linux','amd64','/workspace','online','occupied',true,1,$3)`, teamMachine, id, team)
+	exec(`INSERT INTO paperboat.machine_control_renewals(operation_id,machine_id,installation_generation,credential_jti,issued_at,expires_at,session_generation) VALUES('op'||$1,$1,1,'jti'||$1,now(),now()+interval '1 hour',1)`, teamMachine)
 	exec(`INSERT INTO paperboat.machine_control_sessions(machine_id,installation_generation,session_generation,operation_id,credential_jti,issued_at,expires_at) VALUES($1,1,1,'op'||$1,'jti'||$1,now(),now()+interval '1 hour')`, teamMachine)
 	exec(`INSERT INTO paperboat.cli_client_sessions(id,user_id,client_id,client_label,device_type,os,scopes,state,created_at,approved_at,user_machine_id) VALUES($1,$2,'pb','server','linux','linux',ARRAY['account:read'],'active',now(),now(),$3)`, teamCLI, id, teamMachine)
 	exec(`INSERT INTO paperboat.tunnels(id,account_id,name,stable_endpoint_id,stable_endpoint,created_by_host_id,created_by_actor_id) VALUES($1,$2,'web','endpoint_'||gen_random_uuid(),'https://tunnel-'||md5($1)||'.example.test',$3,$2)`, tunnel, id, machine)
@@ -268,7 +269,7 @@ func TestPostgresAClaimedAccountEndsEarlierAccess(t *testing.T) {
 	exec(`INSERT INTO paperboat.access_keys(id,token_hash,resource_kind,resource_id,name,created_by,created_at) VALUES('key_'||$1,sha256(convert_to($1,'UTF8')),'tunnel',$1,'hook',$2,now())`, teamTunnel, id)
 	exec(`INSERT INTO paperboat.team_invitations(invitation_id,team_id,recipient_email,created_by,expires_at,role) VALUES('invitation_'||$1,$1,'guest@example.test',$2,now()+interval '1 day','member')`, team, id)
 	exec(`INSERT INTO paperboat.session_recordings(id,team_id,machine_id,machine_name,session_id,trigger,key_generation,started_at) VALUES($1,'personal:'||$2,$3,'m','session_'||$1,'rule',1,now())`, recording, id, machine)
-	exec(`INSERT INTO paperboat.recording_shares(id,recording_id,machine_id,created_by,audience,secret_sealed,key_sealed) VALUES('rsh_'||substr(md5($1),1,22),$1,$2,$3,'public',decode(repeat('00',80),'hex'),decode(repeat('00',60),'hex'))`, recording, machine, id)
+	exec(`INSERT INTO paperboat.recording_shares(id,recording_id,machine_id,created_by,audience,secret_sealed,key_sealed) VALUES('rsh_'||substr(md5($1),1,22),$1,$2,$3,'public',decode(repeat('00',1168),'hex'),decode(repeat('00',60),'hex'))`, recording, machine, id)
 	exec(`INSERT INTO paperboat.selfhost_join_tokens(id,token_hash,scope_kind,scope_id,region,slug,name,created_by,expires_at) VALUES('join_'||$1,sha256(convert_to($1,'UTF8')),'account',$2,'eu','s'||$1,'server',$2,now()+interval '1 hour')`, x, id)
 	exec(`INSERT INTO paperboat.selfhost_servers(server_id,scope_kind,scope_id,region,slug,name,address) VALUES('server_'||$1,'account',$2,'eu','s'||$1,'server','192.0.2.10')`, x, id)
 	exec(`INSERT INTO paperboat.selfhost_share_codes(code_hash,server_id,scope_kind,scope_id,created_by,expires_at) VALUES(sha256(convert_to($1,'UTF8')),'server_'||$1,'account',$2,$2,now()+interval '1 hour')`, x, id)

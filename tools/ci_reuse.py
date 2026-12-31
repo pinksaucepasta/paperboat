@@ -86,7 +86,12 @@ PACKAGE_KEYS = {
     # console/scripts/build-terminal-wasm.sh:13 and build-environment-vault-wasm.sh:39
     # and console/scripts/check-shared-page.mjs, which screenshots the page tunnelmanager's test writes
     "console": ((Build("cli", ("./cmd/browserterminal-wasm", "./cmd/environmentvault-wasm"), WASM),
-                 Build("cli", ("./internal/hostruntime/tunnelmanager",), AMD64, test=True, cgo="1")), (), None),
+                 Build("cli", ("./internal/hostruntime/tunnelmanager",), AMD64, test=True, cgo="1")),
+                # Go files console/lib/*.test.ts read: inspector/channel, services, mcp-agents, device-type, policy
+                ("cli/internal/hostruntime/inspectorapi/service.go", "cli/internal/inspector/capture.go", "cli/internal/inspector/replay.go",
+                 "cli/internal/inspector/replay_edit.go", "cli/cmd/pb/service_target.go", "shared/machineservices/services.go",
+                 "cli/internal/agentskill/agentskill.go", "shared/mcpcatalog/links.go", "shared/mcpcatalog/machines.go",
+                 "shared/mcpcatalog/network.go", "shared/mcpcatalog/workspace.go", "shared/devicetype/devicetype.go", "shared/policy/policy.go"), None),
     # tools/test-web-images.sh: the console image builds its WASM, the core image the server
     "core-web": ((Build("cli", ("./cmd/browserterminal-wasm", "./cmd/environmentvault-wasm"), WASM),
                   Build("server", ("./cmd/paperboat-server",), AMD64)), (), None),
@@ -105,8 +110,8 @@ def shards(name, count):
     return [f"{name}-shard-{n}" for n in range(1, count + 1)]
 
 
-# A group that proves one part against programs of others, and runs only when that part (or its job) changes: its whole input.
-ONLY = {"scim": ("server/ee/teamidentity", "server/go.mod", "tools/ci-job.sh")}
+# A group that proves one part against programs of others: its whole input, with the packages that part is built from.
+ONLY = {"scim": ("server/ee/teamidentity", "server/internal", "shared", "server/go.mod", "tools/ci-job.sh")}
 
 # group -> (areas it reads, the jobs that must all be green: CircleCI job names, GitHub job names)
 GROUPS = {

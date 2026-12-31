@@ -544,12 +544,14 @@ until_reported() { # PROJECT...: each of them holds an error
   fail "the tracker holds no error of: $missing"
 }
 # A relay and an edge that could not send a report yet send it after their next start, through the server.
+for _ in $(seq 90); do [ "$(running | wc -w)" = 2 ] && break; sleep 2; done # the edge before the last change ends its connections
+nodes=$(running)
+[ "$(wc -w <<<"$nodes")" = 2 ] || fail "relay and edge do not both run, once each"
 for program in relay edge; do
-  waits=$(dirname "$(ps -eo args | grep -oP "^\S*paperboat-$program .*(-node-state|-state-path)[= ]\K\S+" | head -n1)")/waiting-reports.json
   printf '[{"report":{"support_reference":"support_01234567-89ab-4def-8123-456789abcdef","component":"paperboat-%s","release":"%s","operation":"service_lifecycle","stage":"serve","code":"service_failed","cause":"internal","error_type":"error"},"at":"%s"}]' \
-    "$program" "$v1" "$(date -u +%FT%TZ)" | sudo install -m 0600 /dev/stdin "$waits"
-  docker kill "$(docker ps -q --filter ancestor="$registry/$program:1")" >/dev/null # stopped, it would write the file anew
+    "$program" "$v1" "$(date -u +%FT%TZ)" | sudo install -m 0600 /dev/stdin "$state/state/$program-waiting-reports.json"
 done
+docker kill $nodes >/dev/null # stopped, they would write the files anew
 until_reported relay edge
 # The addresses the others were given, sent to as they send: by the tracker's public name and certificate.
 given=$({ sudo grep -rhoE "https://[0-9a-f]{32}@errors\.$domain/[1-7]" "$state/server"; for page in console admin; do docker exec "$(docker ps -qf name=$page-)" env | sed -n 's/^PAPERBOAT_SENTRY_DSN=//p'; done; } | sort -u)
