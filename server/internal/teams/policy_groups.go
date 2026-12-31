@@ -117,7 +117,9 @@ func providerGroupsTx(ctx context.Context, tx *db.Tx, team string, inv *policy.I
 	var here, read bool
 	_, err = pgx.ForEachRow(rows, []any{&name, &account, &here, &read}, func() error {
 		if name == policy.UnlistedGroup {
-			if here && !read {
+			if !here {
+				inv.UnlistedLeft = append(inv.UnlistedLeft, account)
+			} else if !read {
 				inv.Unlisted = append(inv.Unlisted, account)
 			}
 			return nil

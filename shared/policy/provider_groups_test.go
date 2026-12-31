@@ -212,3 +212,20 @@ func TestProviderGroupsUnlisted(t *testing.T) {
 		t.Errorf("machines: denies %v, allows %v, stored %+v", c.Denies, c.Allows, s)
 	}
 }
+
+// Whose groups were left out and who left the team stays who added a machine, in a deny only.
+func TestProviderGroupsUnlistedWhoLeft(t *testing.T) {
+	inv := company()
+	inv.ProviderGroups = append(inv.ProviderGroups, ProviderGroup{ID: "in:interns", Name: "interns"})
+	file := `{"rules":[{"src":["role:member"],"dst":["added-by:group:interns@acme.test"],"deny":["files"]},{"src":["role:member"],"dst":["added-by:group:interns@acme.test"],"allow":["exec"]},{"src":["role:member"],"dst":["added-by:group:it-ops@acme.test"],"deny":["files"]}]}`
+	internal, err := Internalize([]byte(file), inv)
+	if err != nil {
+		t.Fatal(err)
+	}
+	inv.Left, inv.Members = []Member{inv.Members[1]}, slices.Delete(slices.Clone(inv.Members), 1, 2)
+	inv.UnlistedLeft = []string{"bo"}
+	out, err := Externalize(internal, inv)
+	if err != nil || strings.Count(string(out), "added-by:user:bo@example.test") != 1 || !strings.Contains(string(out), `"added-by:user:bo@example.test"],"deny"`) {
+		t.Fatalf("%v: %s", err, out)
+	}
+}
