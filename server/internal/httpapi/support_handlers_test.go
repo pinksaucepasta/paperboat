@@ -15,6 +15,7 @@ import (
 
 	"github.com/pinksaucepasta/paperboat/server/internal/auth"
 	"github.com/pinksaucepasta/paperboat/server/internal/config"
+	"github.com/pinksaucepasta/paperboat/server/internal/diagnosticuploads"
 	"github.com/pinksaucepasta/paperboat/server/internal/supportreport"
 	"github.com/pinksaucepasta/paperboat/server/internal/telemetry"
 )
@@ -314,9 +315,12 @@ type uploadLookupFake struct {
 	asked    string
 }
 
-func (f *uploadLookupFake) Uploaded(_ context.Context, userID, _ string) (string, error) {
+func (f *uploadLookupFake) Find(_ context.Context, userID, _ string) (diagnosticuploads.Intent, error) {
 	f.asked = userID
-	return f.uploaded, f.err
+	if f.err == nil && f.uploaded == "" {
+		return diagnosticuploads.Intent{}, diagnosticuploads.ErrNotFound
+	}
+	return diagnosticuploads.Intent{UserID: f.uploaded, State: "uploaded", Bytes: 42}, f.err
 }
 
 // F15-02: a reference printed by `pb bugreport` resolves for the person who uploaded it,
@@ -367,10 +371,10 @@ func TestOperatorSupportLookupShowsTheUploadedBundle(t *testing.T) {
 	}
 	uploaded := &uploadLookupFake{uploaded: "usr_target"}
 	rr := lookup(uploaded)
-	if rr.Code != 200 || !strings.Contains(rr.Body.String(), `"status":"available"`) || !strings.Contains(rr.Body.String(), `"diagnostic_bundle_uploaded":true`) || !strings.Contains(rr.Body.String(), `"owner_id":"usr_target"`) || uploaded.asked != "" {
+	if rr.Code != 200 || !strings.Contains(rr.Body.String(), `"status":"available"`) || !strings.Contains(rr.Body.String(), `"diagnostic_bundle":{"state":"uploaded"`) || !strings.Contains(rr.Body.String(), `"owner_id":"usr_target"`) || uploaded.asked != "" {
 		t.Fatalf("uploaded bundle: %d %s (asked %q)", rr.Code, rr.Body.String(), uploaded.asked)
 	}
-	if rr := lookup(&uploadLookupFake{}); rr.Code != 200 || !strings.Contains(rr.Body.String(), `"status":"unavailable"`) || !strings.Contains(rr.Body.String(), `"diagnostic_bundle_uploaded":false`) {
+	if rr := lookup(&uploadLookupFake{}); rr.Code != 200 || !strings.Contains(rr.Body.String(), `"status":"unavailable"`) || !strings.Contains(rr.Body.String(), `"diagnostic_bundle":null`) {
 		t.Fatalf("nothing uploaded: %d %s", rr.Code, rr.Body.String())
 	}
 	if rr := lookup(&uploadLookupFake{err: errors.New("database down")}); rr.Code != 503 {

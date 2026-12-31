@@ -11739,7 +11739,7 @@
               "sentry_search_url",
               "dropped_records",
               "message",
-              "diagnostic_bundle_uploaded"
+              "diagnostic_bundle"
             ],
             "properties": {
               "support_reference": {
@@ -11786,9 +11786,42 @@
               "message": {
                 "type": "string"
               },
-              "diagnostic_bundle_uploaded": {
-                "type": "boolean",
-                "description": "Someone (owner_id) sent a diagnostic bundle that holds this reference."
+              "diagnostic_bundle": {
+                "type": [
+                  "object",
+                  "null"
+                ],
+                "description": "The diagnostic bundle that someone (owner_id) sent with this reference, or null.",
+                "required": [
+                  "state",
+                  "sent_at",
+                  "bytes",
+                  "kept_until"
+                ],
+                "properties": {
+                  "state": {
+                    "type": "string",
+                    "enum": [
+                      "uploaded",
+                      "unfinished"
+                    ],
+                    "description": "unfinished: the upload was started and has not arrived."
+                  },
+                  "sent_at": {
+                    "type": "string",
+                    "format": "date-time"
+                  },
+                  "bytes": {
+                    "type": "integer",
+                    "format": "int64",
+                    "minimum": 1
+                  },
+                  "kept_until": {
+                    "type": "string",
+                    "format": "date-time",
+                    "description": "When the server deletes it."
+                  }
+                }
               }
             }
           }
@@ -42801,7 +42834,8 @@
           "503": {
             "$ref": "#/components/responses/Error"
           }
-        }
+        },
+        "description": "The server deletes a bundle 14 days after its upload is authorized."
       }
     },
     "/v1/diagnostic-upload-intents/{intent_id}/complete": {
@@ -49593,6 +49627,109 @@
         ],
         "x-operator-capability": "support",
         "description": "Current active operator account and separate operator session required. See docs/runbooks/operator-admin.md. Audited before disclosure; unavailable auditing fails closed."
+      }
+    },
+    "/v1/admin/support/{reference}/bundle": {
+      "get": {
+        "operationId": "admin_support_bundle_download",
+        "summary": "Download the diagnostic bundle of a support reference",
+        "parameters": [
+          {
+            "name": "reference",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "pattern": "^support_[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "A link that downloads the bundle from the file storage and works for one minute.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "required": [
+                    "data"
+                  ],
+                  "properties": {
+                    "data": {
+                      "type": "object",
+                      "required": [
+                        "url"
+                      ],
+                      "properties": {
+                        "url": {
+                          "type": "string",
+                          "format": "uri"
+                        }
+                      }
+                    }
+                  }
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Browser authentication required",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Operator session or capability required",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "No finished bundle for this reference, or its file is no longer in the storage",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "503": {
+            "description": "File storage or audit unavailable",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Invalid reference",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "operatorCookie": []
+          }
+        ],
+        "x-operator-capability": "support",
+        "description": "Current active operator account and separate operator session required. See docs/runbooks/operator-admin.md. Each download is written to the operator audit log before the link is answered; unavailable auditing fails closed."
       }
     },
     "/v1/admin/status": {

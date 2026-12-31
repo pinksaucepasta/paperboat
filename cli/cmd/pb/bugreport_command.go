@@ -6,7 +6,9 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"net/url"
 	"strings"
+	"time"
 
 	"github.com/pinksaucepasta/paperboat/cli/internal/api"
 	bugreportpkg "github.com/pinksaucepasta/paperboat/cli/internal/bugreport"
@@ -30,11 +32,13 @@ func bugreportCommand() *cobra.Command {
 				return fmt.Errorf("start local Paperboat daemon: %w", explainNoLocalService(configPathFlag(command), err))
 			}
 			var server bugreportpkg.Server
+			var remote *refreshingBugreportServer
 			if !local {
 				ctx := actionContext(command, nil)
 				d, depErr := buildDeps(ctx)
 				if depErr == nil {
-					server, depErr = newRefreshingBugreportServer(d.cfg.ServerURL, d.auth)
+					remote, depErr = newRefreshingBugreportServer(d.cfg.ServerURL, d.auth)
+					server = remote
 				}
 				if depErr != nil {
 					return fmt.Errorf("cannot upload the bug report: %w; run `pb bugreport --local` to keep a bundle on this computer", depErr)
@@ -60,9 +64,9 @@ func bugreportCommand() *cobra.Command {
 				if runErr != nil {
 					result.Error = bugreportJSONFailure(runErr, result)
 					result.Error.SupportReference = supportref.FromContext(command.Context())
-					var remote *api.APIError
-					if errors.As(runErr, &remote) && supportref.Valid(remote.SupportReference) {
-						result.Error.SupportReference = remote.SupportReference
+					var refused *api.APIError
+					if errors.As(runErr, &refused) && supportref.Valid(refused.SupportReference) {
+						result.Error.SupportReference = refused.SupportReference
 					}
 				}
 				encoder := json.NewEncoder(command.OutOrStdout())
@@ -81,7 +85,11 @@ func bugreportCommand() *cobra.Command {
 				}
 				return runErr
 			}
-			writeBugreportResult(command.OutOrStdout(), result)
+			var to bugreportRecipient
+			if result.Uploaded {
+				to = remote.recipient(command.Context())
+			}
+			writeBugreportResult(command.OutOrStdout(), result, to)
 			return nil
 		},
 	}
@@ -152,9 +160,38 @@ func (s *refreshingBugreportServer) CompleteDiagnosticUploadIntent(ctx context.C
 	return result, err
 }
 
-func writeBugreportResult(output io.Writer, result bugreportpkg.Result) {
+// bugreportRecipient is who gets an uploaded report: the server's support address, or its own admin when it has none.
+type bugreportRecipient struct {
+	server, email string
+	known         bool // the server said whether it has a support address
+}
+
+func (s *refreshingBugreportServer) recipient(ctx context.Context) bugreportRecipient {
+	to := bugreportRecipient{server: s.serverURL}
+	if server, err := url.Parse(s.serverURL); err == nil && server.Host != "" {
+		to.server = server.Host
+	}
+	ctx, cancel := context.WithTimeout(ctx, 5*time.Second)
+	defer cancel()
+	// The report has arrived already, so a failure here only makes the next step less exact.
+	if configuration, err := s.client.ClientConfiguration(ctx); err == nil {
+		to.email, to.known = configuration.SupportEmail, true
+	}
+	return to
+}
+
+func writeBugreportResult(output io.Writer, result bugreportpkg.Result, to bugreportRecipient) {
 	if result.Uploaded {
-		fmt.Fprintf(output, "Support reference: %s\nSent redacted categories: %s (%d bytes). Give support this reference.\n", result.ServerCorrelationID, strings.Join(result.Categories, ", "), result.Bytes)
+		fmt.Fprintf(output, "Support reference: %s\n", result.ServerCorrelationID)
+		fmt.Fprintf(output, "Sent to %s with secrets removed: %s (%d bytes).\n", to.server, strings.Join(result.Categories, ", "), result.Bytes)
+		switch {
+		case to.email != "":
+			fmt.Fprintf(output, "Next: write to %s, say what went wrong and include the reference.\n", to.email)
+		case to.known:
+			fmt.Fprintf(output, "Next: tell the admin of %s what went wrong and give them the reference. They can download the report in the admin panel.\n", to.server)
+		default:
+			fmt.Fprintln(output, "Next: contact support, say what went wrong and include the reference.")
+		}
 		return
 	}
 	fmt.Fprintf(output, "Bundle: %s\n", result.BundlePath)

@@ -566,10 +566,6 @@ func New(opts Options) (*App, error) {
 		_ = store.Close()
 		return nil, err
 	}
-	if err = diagnosticUploadService.SetRetention(opts.Config.Diagnostics.Retention); err != nil {
-		_ = store.Close()
-		return nil, err
-	}
 	if err = diagnosticUploadService.SetDailyByteLimits(diagnosticuploads.DailyByteLimits{Machine: opts.Config.RateLimits.DiagnosticUploadMachineBytesPerDay, Account: opts.Config.RateLimits.DiagnosticUploadAccountBytesPerDay}); err != nil {
 		_ = store.Close()
 		return nil, fmt.Errorf("diagnostic upload daily byte limits must each fit one %d-byte bundle: %w", diagnosticuploads.MaximumBundleBytes, err)

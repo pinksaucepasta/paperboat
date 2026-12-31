@@ -1730,12 +1730,18 @@ function read(w: World, url: URL, session: string): unknown {
           (r) => r.support_reference,
         )
       }
-      if (id === reference("bundle"))
+      if (sub === "bundle") return { url: new URL("/files/bundle.zip", url).href }
+      if (id === reference("bundle") || id === reference("unfinished"))
         return {
           support_reference: id,
           owner_id: "usr_1001",
           status: "available",
-          diagnostic_bundle_uploaded: true,
+          diagnostic_bundle: {
+            state: id === reference("bundle") ? "uploaded" : "unfinished",
+            sent_at: ago(2 * hour),
+            bytes: 184_320,
+            kept_until: new Date(Date.now() + 14 * day - 2 * hour).toISOString(),
+          },
           records_by_owner: {},
           truncated: false,
           sentry_links: {},
@@ -1781,7 +1787,7 @@ function read(w: World, url: URL, session: string): unknown {
           ],
         },
         truncated: false,
-        diagnostic_bundle_uploaded: false,
+        diagnostic_bundle: null,
         sentry_links: { [event]: `https://errors.example.test/issues/?query=${event}` },
         sentry_search_url: "https://errors.example.test",
         dropped_records: 0,
@@ -2206,6 +2212,14 @@ export function startFixture(port: number) {
           error: { code: failed.code, message: failed.message, support_reference: reference(url.pathname) },
         })
       send(200, { data: out })
+    }
+    // The file storage: a link of its own, without a session.
+    if (url.pathname === "/files/bundle.zip") {
+      res.writeHead(200, {
+        "content-type": "application/zip",
+        "content-disposition": 'attachment; filename="paperboat-bundle.zip"',
+      })
+      return res.end("bundle")
     }
     const session = /pb-operator-session=([^;]+)/.exec(req.headers.cookie ?? "")?.[1] ?? ""
     const me = operators[session.split("-")[0]]

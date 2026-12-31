@@ -437,6 +437,7 @@ func init() {
 			"test_fixture.team_created":        "created a test team",
 			"test_fixture.team_removed":        "removed a test team",
 			"customer_record.opened":           "opened the record of",
+			"diagnostic_bundle.downloaded":     "downloaded the diagnostic bundle of",
 			"mail.retried":                     "sent held mail again",
 			"node.enrolled":                    "added the server",
 			"update.started":                   "started the update to",
