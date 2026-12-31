@@ -18,10 +18,9 @@ import { Skeleton } from "@/components/ui/skeleton"
 import { Collapsible, CollapsibleContent, CollapsibleTrigger } from "@/components/ui/collapsible"
 import { post, useFeature } from "@/lib/api"
 import { lasted, PROBLEMS_STALE, useProblems, type Problem, type Watched } from "@/lib/problems"
-import { useKeptRows } from "@/components/kept"
+import { RowTextSkeleton, useKeptRows } from "@/components/kept"
 import { useCount } from "@/lib/last-count"
 import { useNow } from "@/lib/use-now"
-import { TextSkeleton } from "@/components/skeletons"
 
 const iso = (ms: number) => new Date(ms).toISOString()
 const row = "flex min-h-14 items-center gap-3 border-b border-divider py-2 text-sm"
@@ -115,10 +114,7 @@ export function OpenProblems() {
 const LoadingRow = ({ as: Row = "li", height }: { as?: "li" | "div"; height?: number }) => (
   <Row className={row} style={{ height }}>
     <Skeleton className="size-2 shrink-0 rounded-full" />
-    <div className="min-w-0 flex-1">
-      <TextSkeleton className="w-48" />
-      <TextSkeleton line="text-xs" className="w-72" />
-    </div>
+    <RowTextSkeleton height={height} />
     {Row === "li" && <Skeleton className="hidden h-2.5 w-20 sm:block" />}
   </Row>
 )

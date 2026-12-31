@@ -28,8 +28,9 @@ import (
 
 type revokedPeerTestSessions struct{ session.Service }
 
-func (revokedPeerTestSessions) Shutdown(context.Context) error { return nil }
-func (revokedPeerTestSessions) List() []session.Snapshot       { return nil }
+func (revokedPeerTestSessions) Shutdown(context.Context) error      { return nil }
+func (revokedPeerTestSessions) List() []session.Snapshot            { return nil }
+func (revokedPeerTestSessions) ListAll() ([]session.Snapshot, bool) { return nil, true }
 
 type revokedPeerTestExecutions struct{ execprocess.Service }
 

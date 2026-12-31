@@ -106,6 +106,20 @@ func PageSettings(stateDirectory string) (PagesAnswer, error) {
 	return out, err
 }
 
+// PageKeys are the keys with which the pages of other machines sign their visitors' addresses now. A machine that was removed, or runs
+// no page any more, has none.
+func (m *Machines) PageKeys(ctx context.Context) ([]string, error) {
+	rows, err := m.Store.Pool().Query(ctx, `SELECT machine_id FROM paperboat.installation_machines WHERE parts && ARRAY['console','admin'] AND 'server'<>ALL(parts)`)
+	if err != nil {
+		return nil, err
+	}
+	keys, err := pgx.CollectRows(rows, pgx.RowTo[string])
+	for i, id := range keys {
+		keys[i] = installation.PageKey(m.ClientAddressKey, id)
+	}
+	return keys, err
+}
+
 // dialPage reaches a machine as a visitor's browser would. Tests replace it.
 var dialPage = func(ctx context.Context, address string) error {
 	connection, err := (&net.Dialer{Timeout: 5 * time.Second}).DialContext(ctx, "tcp", net.JoinHostPort(address, "443"))

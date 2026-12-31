@@ -51,6 +51,7 @@ if (app === "admin") {
   fixture.pending.clear();
 } else {
   const { stubMachines, stubInspector } = await import("../console/scripts/machine-stub.mjs");
+  const { terminalDetails } = await import("../console/scripts/pages-stub.mjs");
   const { pages: selfhost } = await import("../console/scripts/shots-selfhost.mjs");
   const stub = await consoleStub();
   const { createServer } = await import("node:http");
@@ -86,8 +87,14 @@ if (app === "admin") {
       received_at: new Date(Date.now() - (i + 1) * 7_200_000).toISOString(),
     })),
   };
-  prepare = async (context, path) => {
-    await (path.endsWith("/inspect") ? stubInspector(context) : stubMachines(context, { inbox }));
+  prepare = async (context, { path, name }) => {
+    // What PAPERBOAT_SELF_HOSTED=true makes of this script.
+    if (name.startsWith("own-"))
+      await context.route("**/runtime-config.js", async (route) => {
+        const response = await route.fetch();
+        await route.fulfill({ response, body: `${await response.text()};document.documentElement.dataset.selfHosted=""` });
+      });
+    await (path.endsWith("/inspect") ? stubInspector(context) : stubMachines(context, { inbox, ...(path.startsWith("/terminals/") && { terminals: terminalDetails }) }));
     await context.route("**/environment-vault/worker.js*", (route) =>
       route.fulfill({ contentType: "text/javascript", body: `(${vaultWorker})(${JSON.stringify(variables)})` }),
     );
@@ -114,10 +121,11 @@ function record() {
       const part = el.closest("[data-kept]");
       if (part && part !== el) continue;
       const skeleton = Boolean(part) || el.dataset?.slot === "skeleton";
-      const control = ["input", "textarea", "button"].includes(tag) || el.getAttribute("role") === "tab";
+      const control = ["input", "textarea", "button"].includes(tag) || ["tab", "checkbox", "switch", "radio"].includes(el.getAttribute("role"));
       const own = [...el.childNodes].filter((node) => node.nodeType === 3).map((node) => node.textContent);
       const text = own.join("").replace(/\s+/g, " ").trim();
       if (!text && !skeleton && !control && !["svg", "img", "canvas"].includes(tag)) continue;
+      if (el.closest(".sr-only")) continue;
       if (tag === "script" || tag === "style" || tag === "noscript" || (el.closest("svg") && tag !== "svg")) continue;
       // The sky of the card and the boat of the brand bar are decoration; toasts and tooltips come over the page.
       if (el.closest("[data-paperboat-card] > [aria-hidden], [data-brand-bar], [data-sonner-toaster], [role=tooltip], [aria-hidden=true][inert]"))
@@ -140,6 +148,7 @@ function record() {
         // A control's own small icon (a row's "…") comes with its control; it needs no placeholder.
         small: tag === "svg" && r.width <= 16 && Boolean(el.closest("button")),
         page: Boolean(el.closest("main")),
+        dialog: Boolean(el.closest("[role=dialog], [role=alertdialog]")),
       });
     }
     return items;
@@ -167,9 +176,11 @@ function record() {
   requestAnimationFrame(tick);
   new PerformanceObserver((list) => {
     for (const entry of list.getEntries())
-      window.__shifts.push({
+      // What moves in the half second after a click or a key is what the person asked for (web.dev, CLS).
+      if (!entry.hadRecentInput) window.__shifts.push({
         t: entry.startTime,
         value: entry.value,
+        dialog: entry.sources.some(({ node }) => (node?.closest ? node : node?.parentElement)?.closest("[role=dialog], [role=alertdialog]")),
         nodes: entry.sources.map(({ node }) => (node?.outerHTML ?? node?.textContent ?? "?").slice(0, 110)),
       });
   }).observe({ type: "layout-shift", buffered: true });
@@ -213,7 +224,8 @@ const say = (item) => `"${item.text || item.label || item.tag}" ${item.w}x${item
 /** What can be found again in another frame: a text or control that is there once. */
 const once = (items) => {
   const groups = Map.groupBy(
-    items.filter((item) => item.text || item.label),
+    // The words of a placeholder (SentenceSkeleton) are not the page's.
+    items.filter((item) => !item.skeleton && (item.text || item.label)),
     (item) => `${item.control ? item.tag : ""}:${(item.label || item.text).replace(/\d+/g, "#")}`,
   );
   return new Map([...groups].filter(([, same]) => same.length === 1).map(([key, [item]]) => [key, item]));
@@ -222,16 +234,27 @@ const once = (items) => {
 /** Every frame of `frames` against the last one. */
 function judge(frames, shifts, since, way, page) {
   const result = { moved: 0, missing: 0, stray: 0, steps: 0, cls: 0, blank: 0, placeholder: 0, hidden: 0, notes: [] };
+  // A dialog that opens is what loads then; the page under it stands still, or goes on with what it did (a terminal that connects again).
+  if (way === "act" && frames.at(-1)?.view.dialogs) {
+    frames = frames.map((frame) => ({ ...frame, items: frame.items.filter((item) => item.dialog) }));
+    shifts = shifts.filter((shift) => shift.dialog);
+  }
+  // An answer to what was done there (a refusal, one more field) is a new state of it: only loading must hold still.
+  if (way === "act" && !frames.some((frame) => frame.items.some((item) => item.skeleton))) shifts = [];
   const loaded = frames.at(-1);
   if (!loaded) return { ...result, notes: ["nothing was drawn"] };
-  const same = JSON.stringify(loaded.view);
+  // Another tab chosen on the way is another state only where somebody chose it.
+  const viewOf = ({ view }) => JSON.stringify(way === "act" ? view : { ...view, tab: "" });
+  const same = viewOf(loaded);
   // What someone does on the way (a step of a dialog) moves things too: there only frames with a placeholder count.
   const mine = frames.filter(
     (frame) =>
-      JSON.stringify(frame.view) === same &&
+      viewOf(frame) === same &&
       (way !== "act" || frame === loaded || frame.items.some((item) => item.skeleton)),
   );
-  const counted = loaded.items.filter((item) => !item.small && (item.text || !item.control));
+  // The page: the account in the sidebar comes at its own place, and on a page with little on it would be a large share.
+  const main = loaded.items.some((item) => item.page || item.dialog);
+  const counted = loaded.items.filter((item) => (!main || item.page || item.dialog)).filter((item) => !item.small && (item.text || !item.control));
   const [there, notes] = [once(loaded.items), new Map()];
   const note = (kind, size, text) => {
     if (!notes.has(kind) || notes.get(kind).size < size) notes.set(kind, { size, text });
@@ -255,16 +278,20 @@ function judge(frames, shifts, since, way, page) {
     // the quickest slow answer (delayOf), or it is a page that waits.
     const next = mine[index + 1];
     if (frame.reading && lasts < 400 && frame.items.every((item) => next.items.some((one) => unmoved(one, item)))) return;
+    const at = `, ${Math.round(frame.t - since)} ms in, for ${Math.round(lasts)} ms`;
+    let top;
     for (const [key, item] of once(frame.items)) {
       const now = there.get(key);
       const by = now ? Math.max(Math.abs(now.x - item.x), Math.abs(now.y - item.y)) : 0;
       if (by > result.moved) result.moved = by;
-      if (by > 2) note("moved", by, `${say(item)} moves to ${now.x},${now.y}`);
+      if (by > 2 && (!top || item.y < top.y)) top = item;
+      if (by > 2) note("moved", by, `${say(item)} moves to ${now.x},${now.y}${at}; the first that moves is ${say(top)}`);
     }
     const missing = counted.filter((item) => !frame.items.some((one) => overlap(one, item) > 0.3));
     const share = counted.length ? Math.round((missing.length / counted.length) * 100) : 0;
     result.missing = Math.max(result.missing, share);
-    if (share > 5) note("missing", share, `${share}% of the page not there yet: ${missing.slice(0, 4).map(say).join(", ")}`);
+    if (share > 5) note("missing", share, `${share}% of the page not there yet: ${missing.slice(0, 4).map(say).join(", ")}${at}`
+        + (share > 50 ? `; there is ${frame.items.filter((item) => item.page).slice(0, 4).map(say).join(", ")}` : ""));
     const stray = placeholders.filter((item) => item.w >= 10 && !item.kept && !loaded.items.some((one) => overlap(one, item) > 0.3));
     result.stray = Math.max(result.stray, stray.length);
     if (stray.length) note("stray", stray.length, `${stray.length} placeholders where nothing loads: ${stray.slice(0, 3).map(say).join(", ")}`);
@@ -337,6 +364,12 @@ await up(origin);
 // Scrollbars take room, as in Chrome on Windows and Linux: a page that grows past the window must not move for it.
 const browser = await chromium.launch({ executablePath: process.env.PW_CHROMIUM, ignoreDefaultArgs: ["--hide-scrollbars"] });
 const results = [];
+// The server's first page takes as long as it takes to start: not one of the measured ones.
+{
+  const tab = await browser.newPage();
+  await tab.goto(origin + (app === "admin" ? "/releases" : "/access/tokens/new"), { waitUntil: "networkidle" }).catch(() => {});
+  await tab.close();
+}
 
 async function visit(page, look) {
   const [scheme, width] = [look.split("-")[0], Number(look.split("-")[1])];
@@ -357,7 +390,7 @@ async function visit(page, look) {
     if (app === "console") on ? await cookies({ "pb-slow": "1" }) : await context.clearCookies({ name: "pb-slow" });
   };
   await cookies(page.cookies);
-  await prepare(context, page.path);
+  await prepare(context, page);
   if (app === "admin")
     await context.route("**/api/**", async (route) => {
       if (slow) await wait(delayOf(new URL(route.request().url()).pathname));
@@ -372,14 +405,15 @@ async function visit(page, look) {
   for (const over of ["requestfinished", "requestfailed"]) tab.on(over, (request) => asked.delete(request));
   const said = [];
   tab.on("pageerror", (error) => said.push(`error: ${String(error).slice(0, 200)}`));
-  /** Until something was drawn after `since`, everything asked for has come, and nothing has changed for a moment. */
+  /** Until something was drawn after `since` (in the page too, not only beside it: it waits unseen for its server), everything asked for has come, and nothing has changed for a moment. */
   const settled = async (since = 0) => {
     for (let quiet = 0, tries = 0; quiet < 3 && tries < 120; tries++) {
       await wait(100);
       const still = await tab
         .evaluate((since) => {
           const last = window.__frames?.at(-1);
-          return last && last.t > since && performance.now() - last.t > 250 && !last.items.some((item) => item.skeleton);
+          const drawn = !document.querySelector("main") || last?.items.some((item) => item.page || item.dialog);
+          return drawn && last && last.t > since && performance.now() - last.t > 250 && !last.items.some((item) => item.skeleton);
         }, since)
         .catch(() => false);
       quiet = still && !asked.size ? quiet + 1 : 0;
@@ -414,6 +448,8 @@ async function visit(page, look) {
       result.failed ??= "still loading after 12 s";
       result.notes.push(`not answered: ${[...asked].map((request) => new URL(request.url()).pathname).join(", ") || "nothing"}`, ...said);
     }
+    if (await tab.evaluate(() => document.querySelector("main") && !window.__frames.at(-1)?.items.some((item) => item.page || item.dialog)))
+      result.failed ??= "nothing of the page to see after 12 s";
     result.faults = faults(way, result);
     results.push(result);
   };
@@ -466,13 +502,14 @@ async function visit(page, look) {
   await context.close();
 }
 
+// One page per core: more of them wait for each other, and frames stand that an ordinary computer never shows.
 // Pages that put the fixture in a state of their own go last, one at a time.
 const jobs = looks.flatMap((look) => pages.map((page) => ({ page, look })));
 const alone = jobs.filter(({ page }) => page.before);
 const together = jobs.filter(({ page }) => !page.before);
 const started = Date.now();
 await Promise.all(
-  Array.from({ length: Number(process.env.WORKERS ?? 2 * availableParallelism()) }, async () => {
+  Array.from({ length: Number(process.env.WORKERS ?? availableParallelism()) }, async () => {
     for (let job; (job = together.shift()); ) await visit(job.page, job.look);
   }),
 );

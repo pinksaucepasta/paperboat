@@ -189,7 +189,8 @@ func newSupervisorPipe(sddl string) (server, child windows.Handle, err error) {
 	return server, child, nil
 }
 
-func prepareChildIO(spec UserChildSpec) (_ *childIO, resultErr error) {
+// pipeSDDL is supervisorPipeSDDL; see newSupervisorPipe.
+func prepareChildIO(spec UserChildSpec, pipeSDDL string) (_ *childIO, resultErr error) {
 	c := &childIO{}
 	defer func() {
 		if resultErr != nil {
@@ -234,7 +235,7 @@ func prepareChildIO(spec UserChildSpec) (_ *childIO, resultErr error) {
 	}
 	c.inherit = append(c.inherit, c.stderr)
 	if spec.SupervisorPipe {
-		if c.pipeServer, c.pipeChild, err = newSupervisorPipe(supervisorPipeSDDL); err != nil {
+		if c.pipeServer, c.pipeChild, err = newSupervisorPipe(pipeSDDL); err != nil {
 			return nil, err
 		}
 		c.inherit = append(c.inherit, c.pipeChild)
@@ -309,7 +310,7 @@ func StartUserChild(spec UserChildSpec) (result *UserChild, resultErr error) {
 	if err != nil {
 		return nil, err
 	}
-	cio, err := prepareChildIO(spec)
+	cio, err := prepareChildIO(spec, supervisorPipeSDDL)
 	if err != nil {
 		return nil, err
 	}

@@ -647,32 +647,39 @@ asks "before them"
 sizes >"$work/sizes"
 python3 - "$key" <<'FLOOD' &
 import concurrent.futures, json, sys, time, urllib.request, uuid
-def send(i):
-    body = json.dumps({"event_id": uuid.uuid4().hex, "level": "error", "platform": "other", "message": f"kind {i % 50}", "extra": {"text": "x" * 2000}}).encode()
-    request = urllib.request.Request("http://127.0.0.1:3910/api/7/store/", body, {"X-Sentry-Auth": "Sentry sentry_version=7, sentry_key=" + sys.argv[1]})
+def send(i, old=False):
+    event = json.dumps({"event_id": uuid.uuid4().hex, "level": "error", "platform": "other", "message": f"kind {i % 50}", "extra": {"text": "x" * 2000}})
+    body = event if old else json.dumps({}) + "\n" + json.dumps({"type": "event"}) + "\n" + event + "\n"
+    request = urllib.request.Request("http://127.0.0.1:3910/api/7/" + ("store/" if old else "envelope/"), body.encode(), {"X-Sentry-Auth": "Sentry sentry_version=7, sentry_key=" + sys.argv[1]})
     if time.monotonic() - start > 120: return "not sent"
     try: return urllib.request.urlopen(request, timeout=10).status
     except urllib.error.HTTPError as error: return error.code
-    except OSError as error: return type(error).__name__ # it may be too busy to answer; Paperboat may not
-start = time.monotonic()
-with concurrent.futures.ThreadPoolExecutor(16) as pool: codes = list(pool.map(send, range(4000)))
-print("measured: 4000 errors in", round(time.monotonic() - start), "s, answers", {c: codes.count(c) for c in set(codes)})
+    except OSError as error: return type(error).__name__
+bad = 0
+# As our programs send, and by the old address, where each event needs two database connections, as most of the tracker's pages do.
+for name, count, old in ("errors", 4000, False), ("errors by the old address", 400, True):
+    start = time.monotonic()
+    with concurrent.futures.ThreadPoolExecutor(16) as pool: codes = list(pool.map(lambda i: send(i, old), range(count)))
+    answers = {c: codes.count(c) for c in set(codes)}
+    print("measured:", count, name, "in", round(time.monotonic() - start), "s, answers", answers, flush=True)
+    bad += sum(n for c, n in answers.items() if c not in (200, 429))
+sys.exit(1 if bad else 0)
 FLOOD
 sending=$!
 sleep 2
 asks "while they come"
 echo "the tracker's connections meanwhile:"
 sudo runuser -u postgres -- psql -X -At -p "$(pg_lsclusters -h | awk '$2 == "paperboat" { print $3 }')" -c "select state, wait_event_type, wait_event, now() - xact_start, left(regexp_replace(query, '\\s+', ' ', 'g'), 160) from pg_stat_activity where usename = 'glitchtip'" || true
-wait "$sending" || fail "the errors were not sent"
+sent=0; wait "$sending" || sent=$?
 answers || fail "many errors stopped the server"
 grew "after them"
 docker stats --no-stream --format 'measured: after them the tracker uses {{.MemUsage}} and {{.CPUPerc}}' "$container"
 began=$SECONDS
 for _ in $(seq 60); do tracker issues/ >/dev/null 2>&1 && break; sleep 2; done
-# How fast the tracker itself works through them is its own limit, which is only measured.
 if tracker issues/ >/dev/null 2>&1; then echo "measured: the tracker answered again after $((SECONDS - began)) s"
 else echo "measured: the tracker did not answer within $((SECONDS - began)) s"; docker logs --tail 60 "$container" 2>&1 | cut -c1-300; fi
 echo "measured: its database $(sudo runuser -u postgres -- psql -X -Atq -p "$(pg_lsclusters -h | awk '$2 == "paperboat" { print $3 }')" -d glitchtip -c 'select pg_size_pretty(pg_database_size(current_database()))'), its files $(sudo du -sh "$state/tracker" | cut -f1), its image $(docker image inspect -f '{{.Size}}' "$(docker inspect -f '{{.Image}}' "$container")" | numfmt --to=iec)"
+[ "$sent" = 0 ] || fail "not every error got an answer from the tracker"
 }
 
 restarts() { # sets took: the seconds until the server and the console answer

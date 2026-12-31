@@ -8078,6 +8078,7 @@ team_created
 team_creation
 team_creation_admins_only
 team_directory_group_roles
+team_directory_removed
 team_domain_proofs
 team_entitlement_expiry
 team_entitlement_required

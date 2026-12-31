@@ -126,9 +126,12 @@ func (r *Reporter) FailStreak(ctx context.Context, key, definition string, err e
 }
 
 // ControlFailure is FailStreak for a failed control-plane request: one streak per call (its fixed API path or name),
-// which a success of the same call ends (ControlRecovered).
+// which a success of the same call ends (ControlRecovered). A failure the server answered (5xx, 429) is only observed: the
+// server reports it, and it must not come once more from every node.
 func (r *Reporter) ControlFailure(ctx context.Context, call, reference string, err error) {
-	r.observeFailure(WithSupportReference(ctx, reference), "control_request", err, true, "control_request/"+call)
+	status := Project(err, Options{}).HTTPStatus
+	answered := status == http.StatusTooManyRequests || status >= http.StatusInternalServerError
+	r.observeFailure(WithSupportReference(ctx, reference), "control_request", err, !answered, "control_request/"+call)
 }
 
 // ControlRecovered ends call's control request streak (RecoverStreak).

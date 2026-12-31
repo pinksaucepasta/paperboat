@@ -125,6 +125,7 @@ export function Steps({
                 ) : (
                   <span className="text-lg font-semibold tabular-nums">{formatCount(step.count)}</span>
                 )}
+                {step.count === undefined && index > 0 && <TextSkeleton line="text-xs" className="w-12" />}
                 {lost !== undefined && lost > 0 && <span className="text-xs text-muted-foreground">{lost}% lost</span>}
               </span>
               <span className="text-sm text-muted-foreground">{step.title}</span>
@@ -151,6 +152,7 @@ export function TopList({
 }) {
   const most = Math.max(1, ...(rows ?? []).map((r) => r.count))
   const length = useCount(`top:${title}`, rows?.length, 5)
+  const noted = useCount(`top-notes:${title}`, rows && Number(rows.some((r) => r.note))) === 1
   return (
     <Panel title={title} info={info}>
       {length === 0 ? (
@@ -165,9 +167,12 @@ export function TopList({
         <ul className="flex flex-col gap-1 text-sm">
           {!rows &&
             Array.from({ length }, (_, n) => (
-              <li key={n} className="flex h-8 items-center justify-between gap-3 pl-2.5">
-                <Skeleton className="h-4 w-32" />
-                <Skeleton className="h-4 w-8" />
+              <li key={n} className="flex h-8 items-center gap-3 pl-2.5">
+                <Skeleton className="mr-auto h-4 w-32" />
+                {noted && <Skeleton className="h-3 w-8 max-sm:hidden" />}
+                <span className="flex w-12 justify-end">
+                  <Skeleton className="h-4 w-8" />
+                </span>
               </li>
             ))}
           {rows?.map((r) => (

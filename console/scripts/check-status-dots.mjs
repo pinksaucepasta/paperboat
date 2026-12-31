@@ -163,6 +163,13 @@ async function run(scale) {
     await page.goto(origin + path)
     await page.waitForLoadState("networkidle").catch(() => {})
     await open?.(page)
+    // The page stays unseen until all of it is there.
+    await page
+      .locator(".dot-small-letters, .dot-capital-letters")
+      .filter({ visible: true })
+      .first()
+      .waitFor()
+      .catch(() => {})
     // The ink of a row's second line, right below its name, is not the name's.
     await page.addStyleTag({ content: "td :has(> * > .dot-capital-letters) + * { visibility: hidden }" })
     await page.waitForTimeout(700)

@@ -16,6 +16,7 @@ import (
 	"testing"
 
 	"github.com/pinksaucepasta/paperboat/server/ee/settings"
+	"github.com/pinksaucepasta/paperboat/server/internal/db"
 )
 
 // fakeGoogle answers two per page, and only questions and with answers that fit Google's own description.
@@ -377,5 +378,50 @@ func TestPostgresGoogleKeepsPeopleOfADomainTheTeamGaveUp(t *testing.T) {
 	f.read()
 	if f.role(old) != "member" || f.count(`SELECT count(*) FROM paperboat.team_scim_users WHERE team_id=$1 AND id='ggl_old'`, f.team) != 0 {
 		t.Fatalf("role %q", f.role(old))
+	}
+	if err := f.joins(old); err != nil {
+		t.Fatalf("they join: %v", err)
+	}
+}
+
+// joins is what joining on first sign-in says to account.
+func (f *scimFixture) joins(account string) (err error) {
+	f.t.Helper()
+	f.exec(`UPDATE paperboat.teams SET sso_jit=true,directory_mapped_only=false WHERE team_id=$1`, f.team)
+	_ = f.store.InTx(context.Background(), func(ctx context.Context, tx *db.Tx) error {
+		_, err = joinsAsTx(ctx, tx, f.team, account)
+		return nil
+	})
+	return err
+}
+
+// Who is gone from Google does not join by signing in, at once or a while after they were suspended, until Google has them again.
+func TestPostgresGoogleDeletedDoesNotJoinAgain(t *testing.T) {
+	f, g := googleFixture(t)
+	ctx := context.Background()
+	if _, err := f.s.StopSCIM(ctx, f.owner, f.team); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := f.s.SaveGoogle(ctx, f.owner, f.team, googleKeyFile(t)); err != nil {
+		t.Fatal(err)
+	}
+	f.read()
+	users := g.users
+	users[0]["suspended"] = true
+	f.read()
+	g.users = users[2:]
+	f.read()
+	for _, who := range []string{"p1", "p2"} {
+		if err := f.joins(who + f.x); !errors.Is(err, ErrAccessOff) {
+			t.Fatalf("%s is gone: %v", who, err)
+		}
+	}
+	users[0]["suspended"] = false
+	g.users = users
+	f.read()
+	for _, who := range []string{"p1", "p2"} {
+		if err := f.joins(who + f.x); err != nil {
+			t.Fatalf("%s is there again: %v", who, err)
+		}
 	}
 }

@@ -75,6 +75,18 @@ export function useKeptRows<Element extends HTMLElement = HTMLUListElement>(name
   return [ref, heightOf] as const
 }
 
+/** A row's title (`text-sm`) and what is under it (`text-xs`), on as many lines as a row `height` px high (py-2, one border) has. */
+export function RowTextSkeleton({ height = 0, detail = "w-72" }: { height?: number; detail?: string }) {
+  return (
+    <div className="min-w-0 flex-1">
+      <TextSkeleton className="w-48" />
+      {Array.from({ length: Math.max(1, Math.round((height - 39) / 18)) }, (_, line) => (
+        <TextSkeleton key={line} line="text-xs" className={detail} />
+      ))}
+    </div>
+  )
+}
+
 /** Text that may wrap (`text-sm`): without `children` as many lines as it took, each as `className` says. */
 export function KeptLines({
   name,
@@ -122,7 +134,7 @@ export function KeptPart({
     )
   if (!last) return null
   return (
-    <div className="overflow-hidden" style={{ height: last }} data-kept>
+    <div className="shrink-0 overflow-hidden" style={{ height: last }} data-kept>
       <TextSkeleton line="min-h-8 mb-3" className="w-32" />
       {Array.from({ length: Math.ceil(last / 65) }, (_, row) => (
         <div key={row} className="flex h-16 items-center justify-between gap-6 border-t border-divider">

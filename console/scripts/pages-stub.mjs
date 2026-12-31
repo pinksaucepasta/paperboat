@@ -1301,10 +1301,12 @@ function answer(path, url, scenario, wrote, workspace = "personal", teamEmpty = 
         own
           .filter(
             (row) =>
+              (url.searchParams.get("source") !== "recipe" || !row.app) &&
               (!q || row.alias.includes(q)) &&
               (!wanted || row.state === wanted) &&
               (!on || row.platform === (on === "macos" ? "darwin" : on)),
           )
+          .map((row) => (url.searchParams.get("source") === "recipe" ? { recipe: "web-app", ...row } : row))
           .map((row) => (big && row.online ? { ...row, last_seen_at: new Date().toISOString() } : row)),
         url,
       )
@@ -1887,6 +1889,15 @@ function answer(path, url, scenario, wrote, workspace = "personal", teamEmpty = 
       summary: "Nothing answers on localhost:3000.",
       repair_action: `Start the service on ${realName}, or change where the tunnel sends traffic.`,
     })
+  // What the one who asks can do, without a question about somebody else.
+  if (path.endsWith("/policy/explain"))
+    return named("PolicyExplanation", {
+      what_can: [
+        ["machine:homelab", "terminal"],
+        ["machine:homelab", "managed_ssh"],
+        ["machine:build-runner", "terminal"],
+      ].map(([target, action]) => ({ subject: "user:ana@example.test", target, action, reason: "rule" })),
+    })
   if (path.endsWith("/policy/validate")) return named("PolicyValidation", { valid: true })
   if (path.endsWith("/content")) return {}
   if (path.endsWith("/ip-rules")) return state.rules[path] ?? { allow: [], deny: [], notes: [] }
@@ -2384,6 +2395,7 @@ export const server = createServer((request, response) => {
       return send(data.refused, {
         error: { code: data.code ?? "expired", message: data.message ?? "This code expired." },
       })
+    if (data === null && path === "teams/acme/bucket") return send(200, { data })
     if (data === undefined || data === null) return send(404, { error: { code: "not_found", message: "Not found." } })
     send(200, wrote ? { data } : complete(schemaOf(path), { data }), { etag: '"1"' })
   })

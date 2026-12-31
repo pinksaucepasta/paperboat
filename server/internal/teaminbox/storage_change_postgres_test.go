@@ -98,17 +98,17 @@ func TestPostgresWaitingFilesAfterAStorageChange(t *testing.T) {
 			t.Fatal(err)
 		}
 	}
-	// Taken back while the storage deletes nothing: that waits, and is done before the change.
+	// Taken back while the storage deletes nothing: that waits, a refused change leaves it alone, and it is done before the change.
 	s3.Refuse(http.MethodDelete)
 	_, _ = f.s.CancelStored(f.ctx, f.sender, taken)
 	s3.Refuse("")
 	held := s3.Objects()
 	var left *filestorage.LeftError
-	if err := change("two", false); !errors.As(err, &left) || left.Files != 2 || left.Deletions != 0 || s3.Objects() != held-2 || !opens(waiting) {
+	if err := change("two", false); !errors.As(err, &left) || left.Files != 2 || left.Deletions != 1 || s3.Objects() != held || !opens(waiting) {
 		t.Fatalf("a change that leaves files = %v", err)
 	}
-	if err := change("two", true); err != nil {
-		t.Fatal(err)
+	if err := change("two", true); err != nil || s3.Objects() != held-2 {
+		t.Fatalf("the change = %v, %d objects of %d", err, s3.Objects(), held)
 	}
 	if opens(waiting) {
 		t.Fatal("a file of the old storage is found in the new one")

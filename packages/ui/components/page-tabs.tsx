@@ -2,7 +2,7 @@
 
 import { useLastCount } from "@/lib/last-count"
 import Link from "next/link"
-import { useEffect, useRef } from "react"
+import { useLayoutEffect, useRef } from "react"
 import { formatCount } from "@/lib/format"
 import { useHydrated } from "@/lib/use-hydrated"
 import { cn } from "@/lib/utils"
@@ -28,11 +28,15 @@ const openTab = "border-foreground text-foreground"
 const openTrigger =
   "focus-visible:border-transparent focus-visible:outline-none data-active:border-foreground data-active:focus-visible:border-foreground dark:group-data-[variant=line]/tabs-list:data-active:border-foreground"
 
-/** Scrolls a tab bar to its open tab. Its source is also an inline script, so it uses nothing from outside itself. */
+/**
+ * Scrolls a tab bar whose open tab is cut until that is in the middle, or as near as the bar goes. Its source is also an
+ * inline script, so it uses nothing from outside itself.
+ */
 function showOpen(bar: Element) {
   const open = bar.querySelector("[aria-selected=true], [aria-current=page]")?.getBoundingClientRect()
   const row = bar.getBoundingClientRect()
-  if (open && (open.left < row.left || open.right > row.right)) bar.scrollLeft += open.right - row.right + row.width / 4
+  if (open && (open.left < row.left || open.right > row.right))
+    bar.scrollLeft += (open.left + open.right - row.left - row.right) / 2
 }
 
 /**
@@ -58,7 +62,7 @@ export function PageTabs<Id extends string>({
 }) {
   // On a phone the open tab can start outside the sideways-scrolling row: bring it into view.
   const bar = useRef<HTMLElement>(null)
-  useEffect(() => {
+  useLayoutEffect(() => {
     const show = () => bar.current && showOpen(bar.current)
     show()
     // The web font is wider than its stand-in: a tab that fitted can end up cut.
@@ -127,11 +131,13 @@ export function PageTabs<Id extends string>({
           )}
         </nav>
       )}
-      {/* The same in the first HTML, before anything is painted. */}
+      {/* The same in the first HTML, before anything is painted, and again with the web font, which can come before React. */}
       {!useHydrated() && (
         <script
           dangerouslySetInnerHTML={{
-            __html: `try{(${showOpen})(document.currentScript.parentNode.querySelector("nav,[role=tablist]"))}catch(e){}`,
+            __html:
+              `try{(function(show,bar){show(bar);document.fonts.ready.then(function(){show(bar)})})` +
+              `(${showOpen},document.currentScript.parentNode.querySelector("nav,[role=tablist]"))}catch(e){}`,
           }}
         />
       )}

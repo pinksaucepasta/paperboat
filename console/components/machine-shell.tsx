@@ -241,12 +241,12 @@ export function MachineSkeleton({ machineId, children }: { machineId?: string; c
           <div className="flex gap-4">
             {/* Share is there for your own machines in Personal, the usual case. */}
             {personal && (
-              <Button variant="outline" size="lg" tabIndex={-1} aria-hidden className="pointer-events-none">
+              <Button variant="outline" size="lg" disabled aria-hidden>
                 <ShareNetworkIcon data-icon="inline-start" />
                 Share
               </Button>
             )}
-            <Button size="lg" tabIndex={-1} aria-hidden className="pointer-events-none">
+            <Button size="lg" disabled aria-hidden>
               <PlusIcon data-icon="inline-start" />
               New terminal
             </Button>

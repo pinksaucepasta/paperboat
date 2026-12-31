@@ -3,7 +3,9 @@ package containers
 import (
 	"context"
 	"errors"
+	"net/url"
 	"strings"
+	"syscall"
 	"testing"
 	"time"
 )
@@ -53,5 +55,40 @@ func TestPollInstallationReadyForeignContainerFailsAtOnce(t *testing.T) {
 	}
 	if err := pollInstallationReady(context.Background(), "me", nil, nil, inspect, probes); !errors.Is(err, errForeignContainer) {
 		t.Fatalf("got %v", err)
+	}
+}
+
+// A server that was just exchanged does not answer at once; what it says itself, and its last silence, are not hidden.
+func TestReadinessWaitsForAnExchangedServer(t *testing.T) {
+	silent := &url.Error{Op: "Get", URL: "http://api.example.test", Err: syscall.EAGAIN}
+	asked := 0
+	state, err := answeredReadiness(context.Background(), func(context.Context) (NodeReadiness, error) {
+		switch asked++; asked {
+		case 1:
+			return NodeReadiness{}, silent
+		case 2:
+			return NodeReadiness{}, ResponseError{Status: 503}
+		}
+		return NodeReadiness{ProcessEpoch: "now"}, nil
+	})
+	if err != nil || state.ProcessEpoch != "now" {
+		t.Fatalf("after two silences: %+v %v", state, err)
+	}
+	asked = 0
+	if _, err = answeredReadiness(context.Background(), func(context.Context) (NodeReadiness, error) {
+		asked++
+		return NodeReadiness{}, ResponseError{Status: 401}
+	}); err == nil || asked != 1 {
+		t.Fatalf("a refusal was asked for %d times: %v", asked, err)
+	}
+	ctx, cancel := context.WithTimeout(context.Background(), 300*time.Millisecond)
+	defer cancel()
+	if _, err = answeredReadiness(ctx, func(ctx context.Context) (NodeReadiness, error) {
+		if ctx.Err() != nil {
+			return NodeReadiness{}, ctx.Err()
+		}
+		return NodeReadiness{}, silent
+	}); !errors.Is(err, syscall.EAGAIN) {
+		t.Fatalf("a server that stays silent: %v", err)
 	}
 }

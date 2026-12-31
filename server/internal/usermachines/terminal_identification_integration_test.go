@@ -346,7 +346,7 @@ func TestPostgresTerminalLiveIdentificationAuthorization(t *testing.T) {
 		t.Fatalf("browser join generation %+v %v, want the live 1", live, liveErr)
 	}
 	runtime.generation = 2
-	if _, err = service.RecordTerminalStates(ctx, environment, machine, []TerminalStateObservation{{ID: session, State: "running", Generation: 2}}); err != nil {
+	if _, err = service.RecordTerminalStates(ctx, environment, machine, false, []TerminalStateObservation{{ID: session, State: "running", Generation: 2}}); err != nil {
 		t.Fatal(err)
 	}
 	var pbShared bool
@@ -362,7 +362,7 @@ func TestPostgresTerminalLiveIdentificationAuthorization(t *testing.T) {
 	insert(`UPDATE paperboat.terminal_browser_access_policies SET audience='owner',team_id=NULL WHERE terminal_session_id=$1`, session)
 	// A live look that read an older generation than the host has since reported does not roll the stored one back,
 	// so a share at that older generation is refused.
-	if _, err = service.RecordTerminalStates(ctx, environment, machine, []TerminalStateObservation{{ID: session, State: "running", Generation: 3}}); err != nil {
+	if _, err = service.RecordTerminalStates(ctx, environment, machine, false, []TerminalStateObservation{{ID: session, State: "running", Generation: 3}}); err != nil {
 		t.Fatal(err)
 	}
 	if _, err = service.TerminalSessionSharing(ctx, owner, session); err != nil { // the fixture host still answers 2
@@ -464,7 +464,7 @@ func TestPostgresTerminalLiveIdentificationAuthorization(t *testing.T) {
 	}
 	// The host's next report no longer lists the session (its process went away with a restart): it does not run any more,
 	// although its last confirmation is seconds old, and the next sweep asks the host about it.
-	if _, err = service.RecordTerminalStates(ctx, environment, machine, []TerminalStateObservation{}); err != nil {
+	if _, err = service.RecordTerminalStates(ctx, environment, machine, false, []TerminalStateObservation{}); err != nil {
 		t.Fatal(err)
 	}
 	if page, _, err = service.TerminalSessionInventory(ctx, owner, InventoryOptions{Limit: 20, Owner: "mine"}); err != nil {

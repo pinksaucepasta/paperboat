@@ -27,6 +27,8 @@ function renderWithOperator(features: Operator["features"], node: React.ReactNod
     mfa: "verified",
     features,
   })
+  // Loaded: the box says what is wrong once it knows all of it.
+  client.setQueryData(["stuck-payments", "personal", "usr_1"], { items: [] })
   const html = renderToStaticMarkup(
     <QueryClientProvider client={client}>
       <SidebarProvider>{node}</SidebarProvider>
@@ -62,6 +64,7 @@ test("customer needs attention hides open abuse reports on self-hosted and shows
       id="usr_1"
       customer={{ billing_state: "free", open_abuse_reports: 2 }}
       banned={false}
+      entitlements={null}
       unban={() => {}}
       give={() => {}}
     />

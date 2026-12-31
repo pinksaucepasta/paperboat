@@ -54,7 +54,7 @@ func TestNormalAnswersAreNotRecorded(t *testing.T) {
 	}{
 		{400, "authorization_pending", true},
 		{404, "not_on_this_server", true},
-		{404, "edge_error_page", true},
+		{404, "edge_error_page", false},
 		{404, "config_not_assigned", true},
 		{401, "unauthenticated", false},
 		{403, "forbidden", false},

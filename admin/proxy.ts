@@ -31,7 +31,10 @@ function contentSecurityPolicy(pathname: string) {
  */
 export function proxy(request: NextRequest) {
   const { pathname, search } = request.nextUrl
-  let response = NextResponse.next()
+  // The page's address, for what the server reads ahead (lib/server/operator.ts).
+  const headers = new Headers(request.headers)
+  headers.set("x-pb-path", pathname + search)
+  let response = NextResponse.next({ request: { headers } })
   if (!open.test(pathname) && !request.cookies.has("pb-operator-session")) {
     const signIn = new URL("/login", process.env.ADMIN_ORIGIN ?? request.url)
     if (pathname !== "/") signIn.searchParams.set("return_to", pathname + search)

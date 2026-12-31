@@ -1,5 +1,6 @@
 "use client"
 
+import { useKeptHeight } from "@/components/kept"
 import { JsonView } from "react-json-view-lite"
 
 // Triangles drawn by CSS, turned when open; the library's own style sheet isn't used.
@@ -35,8 +36,9 @@ const shouldExpand = (level: number, node: unknown) =>
 
 /** JSON as a tree to fold; its text is only ever text. Arrow keys move and fold. */
 export default function JsonTree({ data, label }: { data: object; label: string }) {
+  const [tree] = useKeptHeight("tree", true)
   return (
-    <div className="max-h-[60vh] overflow-auto rounded-md bg-surface p-3">
+    <div ref={tree} className="max-h-[60vh] overflow-auto rounded-md bg-surface p-3">
       <JsonView data={data} style={style} shouldExpandNode={shouldExpand} clickToExpandNode aria-label={label} />
     </div>
   )

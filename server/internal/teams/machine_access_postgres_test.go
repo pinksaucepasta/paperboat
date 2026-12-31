@@ -49,7 +49,7 @@ func TestMachineAccessOnPostgres(t *testing.T) {
 		}
 	}
 	want("by hand and by tag", f.db1, 1, "exec", "terminal")
-	want("a group's rule", f.web1, 1)
+	want("a group's rule, and its owner's tunnels", f.web1, 2)
 	want("a deny", f.runner, 0)
 
 	detail := func(actor string, accounts ...string) (MachineAccessDetail, error) {
@@ -152,6 +152,9 @@ func TestMachineAccessOnPostgres(t *testing.T) {
 			if always != enforced || blocked == always || always != (item.AccountID == f.member && !off) {
 				t.Errorf("tunnels, off by the owner %v: %+v, enforced %v", off, item, enforced)
 			}
+		}
+		if row := access()[f.web1]; row.People != map[bool]int{false: 1, true: 0}[off] {
+			t.Errorf("tunnels only, off by the owner %v: %d people", off, row.People)
 		}
 	}
 	// Private access is blocked when no port that ticking it opens would open, and given when every one is open already.

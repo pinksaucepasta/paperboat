@@ -615,9 +615,13 @@ func acceptTx(ctx context.Context, tx *db.Tx, account, locked, id, operation str
 	if err = capacity(ctx, tx, account, team); err != nil {
 		return out, err
 	}
+	// Whom the team invited by hand and its directory gives it no more is a member by hand: the next sync must not take them out.
+	const byHand = `EXISTS(SELECT 1 FROM team_invitations i WHERE i.invitation_id=$4 AND i.directory_user_id IS NULL)`
+	const listed = `EXISTS(SELECT 1 FROM team_scim_users s JOIN teams t USING(team_id) WHERE s.team_id=$1 AND s.id=team_members.directory_user_id AND s.active
+ AND (NOT t.directory_mapped_only OR EXISTS(SELECT 1 FROM team_scim_members g JOIN team_directory_group_roles r USING(team_id,group_id) WHERE g.team_id=$1 AND g.user_id=s.id)))`
 	if _, err = tx.Exec(ctx, `INSERT INTO team_members(team_id,account_id,membership_generation,role,active) VALUES($1,$2,1,$3,true) ON CONFLICT(team_id,account_id) DO UPDATE SET membership_generation=team_members.membership_generation+1,role=EXCLUDED.role,active=true,joined_at=now(),
- directory_user_id=CASE WHEN team_members.directory_user_id LIKE 'grp:%' THEN NULL ELSE team_members.directory_user_id END,
- directory_role_kept=team_members.directory_user_id NOT LIKE 'grp:%' IS TRUE AND EXISTS(SELECT 1 FROM team_invitations i WHERE i.invitation_id=$4 AND i.directory_user_id IS NULL)`, team, account, role, id); err != nil {
+ directory_user_id=CASE WHEN team_members.directory_user_id LIKE 'grp:%' OR `+byHand+` AND NOT `+listed+` THEN NULL ELSE team_members.directory_user_id END,
+ directory_role_kept=team_members.directory_user_id NOT LIKE 'grp:%' IS TRUE AND `+byHand+` AND `+listed, team, account, role, id); err != nil {
 		return out, err
 	}
 	if _, err = tx.Exec(ctx, `UPDATE team_invitations SET recipient_account=$2,accepted_at=now() WHERE invitation_id=$1`, id, account); err != nil {

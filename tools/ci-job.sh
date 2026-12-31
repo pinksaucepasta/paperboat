@@ -354,16 +354,16 @@ bun_module() { # console and admin
     step "build $job" && (cd "$job" && bun run build) >/tmp/ci-output/build.log 2>&1 || { tail -n 60 /tmp/ci-output/build.log; failed=1; return 0; }
     install_chromium; loading_check; return 0
   fi
-  # The console's shards (SHARD=1..4): 1 the check and what pages show while they load, 2 to 4 the scripted browser checks.
+  # The console's shards (SHARD=1..4): 1 the check, 2 to 4 the scripted browser checks, each a quarter of what pages show while they load.
   if in_shard 1; then
     step "check of $job and the shared parts (packages/ui)" && check bun run check --continue=always --filter="./$job"
     step "formatted (prettier)"; in_dir "$job" bun run format:check; in_dir packages/ui bun run format:check
   fi
   [ -n "${CIRCLECI:-}" ] || return 0 # the browser step: the machine image has none
   # The check builds last: after a failed test the browser checks still get their build, so that one run shows everything.
-  if in_shard 1 && [ ! -f "$job/.next/BUILD_ID" ]; then in_dir "$job" bun run build; fi
+  if [ ! -f "$job/.next/BUILD_ID" ]; then in_dir "$job" bun run build; fi
   step "$job in a browser" && install_chromium
-  if in_shard 1; then loading_check; fi
+  loading_check # SHARD and SHARDS are its own too
   mkdir -p /tmp/ci-output/shots
   if [ "$job" = admin ]; then SHOTS=/tmp/ci-output/shots in_dir admin node scripts/check-admin.mjs; SHOTS=/tmp/ci-output/shots/passkeys in_dir admin timeout 600 node scripts/check-passkeys.mjs; elif [ "$SHARD" != 1 ]; then console_browser; fi
 }

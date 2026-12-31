@@ -32,8 +32,10 @@ const (
 	trackerUser    = 5000 // the image's own
 	// trackerDays is how long events are kept.
 	trackerDays = 30
-	// trackerConnections of its server; a script pbh runs in the container may open as many again (database.trackerLimit).
-	trackerConnections = 5
+	// trackerConnections of its server, opened when needed; a script pbh runs in the container takes five more at most
+	// (database.trackerLimit). Most of its requests hold one connection while they wait for a second: with five here, five
+	// requests at once blocked each other for half a minute. 20 is GlitchTip's own default.
+	trackerConnections = 20
 	// TrackerProjectEvents is how many events a project may send in a day (UTC).
 	TrackerProjectEvents = 5000
 	// trackerProjectLines is the same for log lines, of which our programs send at most 86,400 (reporting.MaxLinesPerMinute).

@@ -66,12 +66,13 @@ func NewArchiveReader(root string, active Descriptor) (func(context.Context, str
 			return out, err
 		}
 		defer func() { resultErr = errors.Join(resultErr, durable.Close()) }()
-		records, err := durable.BoundedSessionMetadata(ctx, session.MaxListedRecords, workloadbridge.MaxBodyBytes/2)
+		records, all, err := durable.BoundedSessionMetadata(ctx, session.MaxListedRecords, workloadbridge.MaxBodyBytes/2)
 		if err != nil {
 			return out, err
 		}
 		if snapshots, stopped := stoppedSnapshots(records); stopped {
 			out.Available, out.Snapshots = true, snapshots
+			out.LeftOut = !all || len(snapshots) < len(records)
 		}
 		return out, nil
 	}, nil
@@ -132,7 +133,7 @@ func heldIDs(ctx context.Context, root string) []string {
 	var records []store.Session
 	durable, err := store.OpenReadOnly(ctx, root)
 	if err == nil {
-		records, err = durable.BoundedSessionMetadata(ctx, session.MaxListedRecords, workloadbridge.MaxBodyBytes/2)
+		records, _, err = durable.BoundedSessionMetadata(ctx, session.MaxListedRecords, workloadbridge.MaxBodyBytes/2)
 		err = errors.Join(err, durable.Close())
 	}
 	if err != nil {

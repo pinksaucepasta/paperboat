@@ -33,6 +33,7 @@ import { ErrorMessage } from "@/components/error-reference"
 import { useShellState } from "@/lib/use-shell-state"
 import { KeptPart } from "@/components/kept"
 import { TextSkeleton } from "@/components/skeletons"
+import { Skeleton } from "@/components/ui/skeleton"
 
 /** The Git repositories your machines can sync config with: connect one, disconnect one. */
 export function ConfigRepositories() {
@@ -50,8 +51,15 @@ export function ConfigRepositories() {
       </div>
     ) : (
       Array.from({ length: lastRows ?? 1 }, (_, row) => (
-        <div key={row} className="flex min-h-12 items-center border-b border-divider">
-          <TextSkeleton className="w-48" />
+        <div key={row} className="flex min-h-12 items-center gap-4 border-b border-divider">
+          <div className="min-w-0 flex-1">
+            <TextSkeleton className="w-48" />
+          </div>
+          <div className="flex-1 max-sm:hidden">
+            <TextSkeleton className="w-48" />
+          </div>
+          <TextSkeleton line="max-sm:hidden" className="w-32" />
+          <Skeleton className="h-8 w-22" />
         </div>
       ))
     )

@@ -170,6 +170,7 @@ function Members({
   }
   const members = state?.members.filter((member) => member.active)
   const waiting = state && members?.filter((member) => needsKey(member, state))
+  const keyless = useCount("keyless", waiting?.length)
   const giveAll = useMutation({
     // One at a time: each is sealed to that member, and a failure names where it stopped.
     mutationFn: async (accounts: string[]) => {
@@ -183,13 +184,13 @@ function Members({
       <SectionHeading
         title={`Who can use ${team.name} variables`}
         action={
-          admin && waiting && waiting.length > 0 ? (
+          admin && keyless > 0 ? (
             <Button
               size="lg"
-              disabled={!unlocked || giveAll.isPending}
-              onClick={() => giveAll.mutate(waiting.map((member) => member.account_id))}
+              disabled={!waiting || !unlocked || giveAll.isPending}
+              onClick={() => waiting && giveAll.mutate(waiting.map((member) => member.account_id))}
             >
-              {giveAll.isPending ? "Giving the key…" : `Give ${count(waiting.length, "member", "members")} the key`}
+              {giveAll.isPending ? "Giving the key…" : `Give ${count(keyless, "member", "members")} the key`}
             </Button>
           ) : undefined
         }

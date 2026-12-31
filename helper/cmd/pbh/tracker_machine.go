@@ -133,7 +133,7 @@ func takeTracker(ctx context.Context, dir string, m containers.Machine, pages *c
 			return ctx.Err()
 		}
 		var err error
-		if _, setup, err = m.PageSettings(ctx, dir); err != nil && !serverAway(err) { // its database restarts for this machine
+		if _, setup, err = m.PageSettings(ctx, dir); err != nil && !containers.ServerAway(err) { // its database restarts for this machine
 			return joinError(err)
 		}
 	}

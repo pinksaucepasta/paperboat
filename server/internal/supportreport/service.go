@@ -485,14 +485,15 @@ func (s *Service) ObserveFailureWithStack(ctx context.Context, component, operat
 const maxRejectionsPerMinute = 600
 
 // NormalAnswer reports HTTP responses that are normal by design and must not be recorded as errors:
-// a waiting device sign-in poll, an endpoint or config a server/machine lacks, and an edge 404.
+// a waiting device sign-in poll, an endpoint or config a server/machine lacks. An edge's
+// "not found" page is recorded (the edge sends one per address and minute): its visitor reads a reference off it.
 // Real refusals (401, 403, conflicts such as 409 bucket_not_configured, and 5xx edge pages) stay recorded.
 func NormalAnswer(status int, code string) bool {
 	switch status {
 	case http.StatusBadRequest:
 		return code == "authorization_pending"
 	case http.StatusNotFound:
-		return code == "not_on_this_server" || code == "edge_error_page" || code == "config_not_assigned"
+		return code == "not_on_this_server" || code == "config_not_assigned"
 	default:
 		return false
 	}

@@ -9,7 +9,7 @@ import { Button } from "@/components/button"
 import { Dialog, DialogContent, DialogFooter, DialogHeader, DialogTitle } from "@/components/dialog"
 import { Field } from "@/components/ui/field"
 import { Input } from "@/components/input"
-import { Skeleton } from "@/components/ui/skeleton"
+import { KeptLines } from "@/components/kept"
 import { ErrorMessage } from "@/components/error-reference"
 import { useShellState } from "@/lib/use-shell-state"
 
@@ -81,7 +81,7 @@ export function ChangesDialog({
           <DialogTitle>{title}</DialogTitle>
         </DialogHeader>
         {review && reviewed.isPending ? (
-          <Skeleton className="h-20 w-full" />
+          <KeptLines name="changes" />
         ) : reviewed.isError ? (
           <p className="text-sm text-destructive">
             <ErrorMessage error={reviewed.error} />
@@ -92,7 +92,9 @@ export function ChangesDialog({
             them in the editor first.
           </p>
         ) : changes ? (
-          <ChangeList changes={changes} names={names} />
+          <KeptLines name="changes">
+            <ChangeList changes={changes} names={names} />
+          </KeptLines>
         ) : (
           <p className="text-sm text-muted-foreground">Paperboat checks who gains or loses access before it saves.</p>
         )}

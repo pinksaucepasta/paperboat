@@ -144,13 +144,21 @@ func execute(ctx context.Context, reporter *reporting.Reporter, args []string, o
 		}
 		for i, words := range said {
 			if i == len(said)-1 && (debug || !errors.As(err, new(commandError))) {
-				words += fmt.Sprintf(" (%s); support reference %s", fault.Cause, fault.SupportReference)
+				words += fmt.Sprintf(" (%s); support reference %s", causeWords(fault), fault.SupportReference)
 			}
 			fmt.Fprintln(diagnostic, "pbh:", words)
 		}
 		return code
 	}
 	return 0
+}
+
+// causeWords is why, in the operating system's words where no cause of ours says it.
+func causeWords(fault reporting.Fault) string {
+	if fault.Cause == "system_error" && fault.Errno != 0 {
+		return syscall.Errno(fault.Errno).Error()
+	}
+	return fault.Cause
 }
 
 // ownWords are the messages in err that pbh wrote for people, the outer ones first, without one that another already holds.

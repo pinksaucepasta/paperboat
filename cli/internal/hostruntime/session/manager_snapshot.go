@@ -67,6 +67,9 @@ func (m *Manager) List() []Snapshot {
 	return snapshots
 }
 
+// ListAll is List, which has every session of this process.
+func (m *Manager) ListAll() ([]Snapshot, bool) { return m.List(), true }
+
 // MaxListedRecords is how many terminals a list has room for: the server takes no longer report from a machine.
 const MaxListedRecords = terminalprotocol.MaxListedTerminals
 

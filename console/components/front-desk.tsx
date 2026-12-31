@@ -10,7 +10,7 @@ import { EditPencil, InPlaceButtons, inPlaceInput } from "@/components/in-place"
 import { InfoTip } from "@/components/info-tip"
 import { useCurrentMachine, useMachineLoading } from "@/components/machine-shell"
 import { Input } from "@/components/input"
-import { Skeleton } from "@/components/ui/skeleton"
+import { TextSkeleton } from "@/components/skeletons"
 import { useShellState } from "@/lib/use-shell-state"
 
 const schemes = [
@@ -35,7 +35,7 @@ export function FrontDesk() {
   // undefined: not edited yet; false: an edit just closed.
   const [editing, setEditing] = useShellState<boolean>("front-desk.tsx:editing")
   if (desk.isError) return <span className="text-destructive">Couldn’t load the front desk.</span>
-  if (!desk.data) return <Skeleton className="h-4 w-24" />
+  if (!desk.data) return <TextSkeleton line={machine.can_maintain ? "h-8" : "font-mono text-code"} className="w-24" />
   if (editing)
     return <Editor workspace={workspace} machine={machine} current={desk.data} onDone={() => setEditing(false)} />
   return (

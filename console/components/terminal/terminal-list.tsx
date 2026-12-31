@@ -16,7 +16,6 @@ import {
 } from "@/lib/terminal/queries"
 import { statusWords, terminalLabel, useTerminalDetails, type TerminalDetails } from "@/lib/terminal/details"
 import { usePageParam } from "@/lib/use-page-param"
-import { useWorkspaceId } from "@/lib/workspace"
 import { ListPager } from "@/components/list-pager"
 import { terminalCanAttach, type TerminalSession } from "@/lib/terminal/use-terminal-connection"
 import { useCurrentMachine } from "@/components/machine-shell"
@@ -32,6 +31,7 @@ import { Badge } from "@/components/ui/badge"
 import { Empty, EmptyContent, EmptyDescription, EmptyHeader, EmptyMedia, EmptyTitle } from "@/components/ui/empty"
 import { LoadError } from "@/components/load-error"
 import { ListOrEmpty } from "@/components/list-or-empty"
+import { TextSkeleton } from "@/components/skeletons"
 import { Skeleton } from "@/components/ui/skeleton"
 import { Head, Rows, type Column } from "@/components/data-table"
 import { ListTable } from "@/components/list-table"
@@ -145,9 +145,8 @@ export function TerminalList({ machine: tabMachine }: { machine?: Machine }) {
       else groups.push({ key, label, rows: [row] })
     }
 
-  // The cookie's workspace: known in the browser before the session is (the prerendered shell).
-  const workspaceId = useWorkspaceId()
-  const remembered = `terminals:${workspaceId}:${scope ?? ""}`
+  // By the address: known before the session and the machine are (the prerendered shell).
+  const remembered = "terminals:{workspace}:{machine}"
   const offline = groups.find((group) => group.key === "away")?.rows.length ?? 0
   const lastRows = useLastCount(`${remembered}:${view}`, query.data ? shown.length - offline : undefined)
   const lastOffline = useLastCount(`${remembered}:offline`, query.data && view === "open" ? offline : undefined)
@@ -159,15 +158,20 @@ export function TerminalList({ machine: tabMachine }: { machine?: Machine }) {
   useLastCount(quietKey, query.data && view === "open" ? Number(!running) : undefined)
 
   // What the rows say depends on the machines' own answers: the placeholders say as much as the rows did the last time.
-  const some = (has: (row: (typeof shown)[number]) => boolean) => query.data && Number(shown.some(has))
-  const named = useCount(
-    `${view}-named`,
-    some(
-      ({ session }) =>
-        Boolean(told[session.id]?.status?.message) || terminalLabel(session, told[session.id]) !== session.name,
-    ),
-    1,
-  )
+  const asking = shown.some(({ session }) => isAsking(session, told[session.id]))
+  const some = (has: (row: (typeof shown)[number]) => boolean) =>
+    query.data && (shown.some(has) ? 1 : asking ? undefined : 0)
+  // Which of the first rows have a second line, a bit each.
+  const lastLines = useLastCount(`{path}:${view}-lines`, undefined) ?? 2 ** 30 - 1
+  const lines =
+    query.data &&
+    (groups[0]?.rows ?? []).slice(0, 30).reduce((sum, { session }, row) => {
+      const details = told[session.id]
+      const has = isAsking(session, details) ? lastLines & (1 << row) : secondLine(session, details)
+      return sum + (has ? 1 << row : 0)
+    }, 0)
+  useLastCount(`{path}:${view}-lines`, lines)
+  const hasLine = (row: number) => row >= 0 && row < 30 && ((lines ?? lastLines) & (1 << row)) !== 0
   const answered = useCount(
     `${view}-answered`,
     some(({ session }) => Boolean(told[session.id]?.folder)),
@@ -224,10 +228,20 @@ export function TerminalList({ machine: tabMachine }: { machine?: Machine }) {
   const columnsOf = (running: boolean, offline = false): Column<Listed>[] => [
     {
       header: "Terminal",
-      bar: "w-48",
-      second: named ? "w-32" : undefined,
-      cell: ({ session }) => (
-        <TerminalName session={session} details={told[session.id]} machines={machines} now={now} />
+      loading: (row) => (
+        <>
+          <TextSkeleton line="h-5" className="w-48" />
+          {!offline && hasLine(row) && <TextSkeleton line="text-xs" className="w-32" />}
+        </>
+      ),
+      cell: (listed) => (
+        <TerminalName
+          session={listed.session}
+          details={told[listed.session.id]}
+          machines={machines}
+          now={now}
+          line={hasLine(groups[0].rows.indexOf(listed))}
+        />
       ),
     },
     !scope && {
@@ -246,7 +260,7 @@ export function TerminalList({ machine: tabMachine }: { machine?: Machine }) {
       cell: ({ session }) => {
         const details = told[session.id]
         if (isAway(session)) return ""
-        if (isAsking(session, details)) return <Skeleton className="h-2.5 w-16" />
+        if (isAsking(session, details)) return answered > 0 && <Skeleton className="h-2.5 w-16" />
         // What's running, when the name does not say it already: the program's own window title, or the program.
         const name = terminalLabel(session, details)
         return [details?.title, details?.foreground_process].find((said) => said && !name.startsWith(said))
@@ -258,11 +272,9 @@ export function TerminalList({ machine: tabMachine }: { machine?: Machine }) {
       bar: "w-28",
       empty: offline || !answered,
       cell: ({ session }) =>
-        isAsking(session, told[session.id]) ? (
-          <Skeleton className="h-2.5 w-28" />
-        ) : (
-          !isAway(session) && <span className="block truncate font-mono text-code">{told[session.id]?.folder}</span>
-        ),
+        isAsking(session, told[session.id])
+          ? answered > 0 && <Skeleton className="h-2.5 w-28" />
+          : !isAway(session) && <span className="block truncate font-mono text-code">{told[session.id]?.folder}</span>,
     },
     {
       header: "Started",
@@ -493,22 +505,29 @@ type Details = TerminalDetails | null | undefined
 const isAsking = (session: TerminalSession, details: Details) =>
   terminalCanAttach(session) && !isAway(session) && details === undefined
 
+/** Under a terminal's name: what its program says, or the made-up name when the shell has a title. */
+const secondLine = (session: TerminalSession, details: Details) =>
+  (terminalCanAttach(session) && !isAway(session) && details?.status?.message) ||
+  (terminalLabel(session, details) !== session.name ? session.name : undefined)
+
 function TerminalName({
   session,
   details,
   machines,
   now,
+  line,
 }: {
   session: TerminalSession
   details: Details
   machines: Machines
   now: number
+  /** It had a second line the last time: its place is kept until the machine has answered. */
+  line: boolean
 }) {
   const open = terminalCanAttach(session)
   const name = terminalLabel(session, details)
-  const ownName = name !== session.name ? session.name : undefined
   const status = open && !isAway(session) ? details?.status : undefined
-  const second = status?.message || ownName
+  const second = secondLine(session, details)
   const label = "truncate-x min-w-0 font-medium trim-cap"
   return (
     <div className="flex min-w-0 items-center gap-2">
@@ -541,7 +560,11 @@ function TerminalName({
         </span>
         {/* What the program says, or the made-up name under the shell's title, small and muted, as the app's list shows it:
             inline it widened the name column until other columns had no room. */}
-        {second && <span className="truncate text-xs text-muted-foreground">{second}</span>}
+        {second ? (
+          <span className="truncate text-xs text-muted-foreground">{second}</span>
+        ) : (
+          line && isAsking(session, details) && <TextSkeleton line="text-xs" className="w-32" />
+        )}
       </span>
       {/* Someone else's terminal; your own need no label. */}
       {session.role !== "owner" && (

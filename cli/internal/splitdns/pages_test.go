@@ -76,6 +76,9 @@ func assertPageSecurity(t *testing.T, recorder *httptest.ResponseRecorder) strin
 		t.Fatalf("CSP must not allow inline or any script: %q", csp)
 	}
 	body := recorder.Body.String()
+	if !strings.Contains(csp, "img-src data:;") || !strings.Contains(body, `<link rel="icon" href="data:image/svg+xml;base64,`) {
+		t.Fatalf("no icon for the browser tab, or CSP %q does not admit it", csp)
+	}
 	styles := styleBody.FindAllStringSubmatch(body, -1)
 	if len(styles) != 1 {
 		t.Fatalf("want one style block, got %d", len(styles))

@@ -10,6 +10,8 @@ import (
 	"syscall"
 	"testing"
 	"time"
+
+	"github.com/pinksaucepasta/paperboat/shared/reporting"
 )
 
 func TestWaitNodeConfigNamesTheLockHolder(t *testing.T) {
@@ -29,5 +31,16 @@ func TestWaitNodeConfigNamesTheLockHolder(t *testing.T) {
 	var said commandError
 	if !errors.As(err, &said) || !strings.Contains(said.Error(), fmt.Sprintf("(process %d)", os.Getpid())) {
 		t.Fatalf("a held node lock says %v", err)
+	}
+}
+
+func TestAnUnknownSystemErrorIsNamed(t *testing.T) {
+	for want, fault := range map[string]reporting.Fault{
+		syscall.EWOULDBLOCK.Error(): {Cause: "system_error", Errno: int(syscall.EWOULDBLOCK)},
+		"connection_refused":        {Cause: "connection_refused", Errno: int(syscall.ECONNREFUSED)},
+	} {
+		if got := causeWords(fault); got != want {
+			t.Errorf("%+v is shown as %q, want %q", fault, got, want)
+		}
 	}
 }

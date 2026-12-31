@@ -44,7 +44,7 @@ import { ChangeAddress } from "@/components/tunnels/tunnel-address"
 import { TunnelTitle } from "@/components/tunnels/tunnel-rename"
 import { IpRules } from "@/components/tunnels/ip-rules"
 import { ShareWithTeam } from "@/components/tunnels/share-with-team"
-import { addHostname, RenewalFailed, TunnelHostnames } from "@/components/tunnels/tunnel-hostnames"
+import { addHostname, HostnamesLoading, RenewalFailed, TunnelHostnames } from "@/components/tunnels/tunnel-hostnames"
 import { portRows, portService, PortTarget, TunnelPorts } from "@/components/tunnels/tunnel-ports"
 import { TrustCertificate } from "@/components/tunnels/trust-certificate"
 import { endedAt, TunnelDot, tunnelWords, tunnelState } from "@/components/tunnels/tunnel-status"
@@ -56,7 +56,7 @@ import { ErrorMessage } from "@/components/error-reference"
 import { useRemember } from "@/lib/recents"
 import { useCount } from "@/lib/last-count"
 import { LinkActions, LinkAddress, LinkHeader, OnMachine } from "@/components/tunnels/link-page"
-import { KeptPart } from "@/components/kept"
+import { KeptPart, KeptWidth } from "@/components/kept"
 import { TextSkeleton } from "@/components/skeletons"
 
 /** A tunnel's page; a temporary one stops being one once it is made permanent, and its page follows. */
@@ -122,7 +122,11 @@ function LoadingTunnel() {
       <LinkHeader
         title={!temporary && <TextSkeleton line={over ? "text-xl" : "text-2xl"} className="w-48" />}
         link={<TextSkeleton line={temporary ? "text-xl" : over ? "text-base" : "h-8 text-base"} className="w-72" />}
-        state={<TextSkeleton className="w-28" />}
+        state={
+          <span className="flex h-[1lh] items-center">
+            <KeptWidth name="state" className="h-[0.8em] w-28" />
+          </span>
+        }
       >
         {!over && (
           <>
@@ -152,7 +156,7 @@ function LoadingTunnel() {
         <>
           {web && !temporary && (
             <Section title="Public hostnames" action={addHostname()}>
-              {lines(Math.max(1, hostnames), "h-12.25")}
+              <HostnamesLoading rows={hostnames} />
             </Section>
           )}
           {web && <Section title="Who can open it">{line(0)}</Section>}
@@ -181,8 +185,8 @@ function LoadingTunnel() {
           {["Forwards to", region && "Region", "Created", over ? "Ended" : "Ends", "ID"].map(
             (label) =>
               label && (
-                <Detail key={label} label={label}>
-                  <TextSkeleton className="w-32" />
+                <Detail key={label} label={label} mono={label === "Forwards to"}>
+                  <TextSkeleton line="" className="w-32" />
                 </Detail>
               ),
           )}
@@ -258,34 +262,36 @@ function Loaded({ tunnel }: { tunnel: Tunnel }) {
           )
         }
         state={
-          <>
-            {words && <span>{words}</span>}
-            {temporary ? (
-              <>
-                {words && <span aria-hidden>·</span>}
-                <span>
-                  <span className="font-mono text-code">{originLabel(tunnel.target)}</span>{" "}
-                  <OnMachine id={tunnel.created_by_host_id} />
-                </span>
-              </>
-            ) : (
-              <OnMachine id={tunnel.created_by_host_id} />
-            )}
-            {!over && (tunnel.expires_at || temporary) && (
-              <>
-                <span aria-hidden>·</span>
-                <span>
-                  {tunnel.expires_at ? (
-                    <>
-                      ends <Time iso={tunnel.expires_at} relative />
-                    </>
-                  ) : (
-                    "until stopped"
-                  )}
-                </span>
-              </>
-            )}
-          </>
+          <KeptWidth name="state">
+            <span className="inline-flex max-w-full flex-wrap items-center gap-x-2 gap-y-1">
+              {words && <span>{words}</span>}
+              {temporary ? (
+                <>
+                  {words && <span aria-hidden>·</span>}
+                  <span>
+                    <span className="font-mono text-code">{originLabel(tunnel.target)}</span>{" "}
+                    <OnMachine id={tunnel.created_by_host_id} />
+                  </span>
+                </>
+              ) : (
+                <OnMachine id={tunnel.created_by_host_id} />
+              )}
+              {!over && (tunnel.expires_at || temporary) && (
+                <>
+                  <span aria-hidden>·</span>
+                  <span>
+                    {tunnel.expires_at ? (
+                      <>
+                        ends <Time iso={tunnel.expires_at} relative />
+                      </>
+                    ) : (
+                      "until stopped"
+                    )}
+                  </span>
+                </>
+              )}
+            </span>
+          </KeptWidth>
         }
       >
         {!over && (
@@ -361,7 +367,7 @@ function Loaded({ tunnel }: { tunnel: Tunnel }) {
         <dl className="grid border-t border-divider sm:grid-cols-2 sm:gap-x-10">
           <Detail label="Forwards to" mono control={!web && !over}>
             {routes.isPending ? (
-              <Skeleton className="h-4 w-32 max-w-full" />
+              <TextSkeleton line="" className="w-32" />
             ) : !over && !listed && ports.length ? (
               <PortTarget tunnel={tunnel} row={ports[0]} />
             ) : (

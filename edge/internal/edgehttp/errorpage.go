@@ -150,6 +150,32 @@ func (s *sampledLog) allow(now time.Time) (ok bool, suppressed int) {
 	return true, suppressed
 }
 
+// notFoundPerMinute is the most "not found" pages a minute whose references go to the server; scanners ask for many names.
+const notFoundPerMinute = 32
+
+var notFoundNoted hostMinute
+
+// hostMinute lets one page per address and minute through, for at most notFoundPerMinute addresses.
+type hostMinute struct {
+	mu     sync.Mutex
+	minute int64
+	hosts  map[string]bool
+}
+
+func (m *hostMinute) allow(host string, now time.Time) bool {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	if minute := now.Unix() / 60; m.hosts == nil || m.minute != minute {
+		m.minute, m.hosts = minute, map[string]bool{}
+	}
+	host = strings.ToLower(host)
+	if m.hosts[host] || len(m.hosts) >= notFoundPerMinute {
+		return false
+	}
+	m.hosts[host] = true
+	return true
+}
+
 // writeErrorPage answers with the branded page. An empty message uses the status's default sentence.
 func writeErrorPage(w http.ResponseWriter, status int, message string) {
 	writeErrorPageLink(w, status, message, "", "")
@@ -203,10 +229,12 @@ func noteErrorPageRef(w http.ResponseWriter, status int) string {
 		}
 	case status >= http.StatusBadRequest:
 		// A 4xx flood (a scanner, a dead link in a page) must not become a log flood: sampled, 5xx never are. The same
-		// sample decides which 4xx references go to the server's support_reports.
+		// sample decides which 4xx references go to the server's support_reports; of "not found", one per address and minute.
 		if ok, suppressed := fourxxSample.allow(time.Now()); ok {
 			edgetelemetry.Log(context.Background(), sharedtelemetry.SeverityInfo, "edge_http_4xx", sharedtelemetry.OutcomeRejected, "status", status, "reference", ref, "node", currentNode(), "node_id", currentNodeID(), "suppressed", suppressed)
-			edgetelemetry.NoteErrorPage(ref, status)
+			if status != http.StatusNotFound || notFoundNoted.allow(writerHost(w), time.Now()) {
+				edgetelemetry.NoteErrorPage(ref, status)
+			}
 		}
 	}
 	return ref

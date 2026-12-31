@@ -16,8 +16,8 @@ func (savedReports) Lookup(context.Context, string, string, string, bool) ([]sup
 }
 func (savedReports) Cleanup(context.Context) error { return nil }
 
-// A heartbeat's 5xx error pages become support_reports rows under the references the pages showed, so a visitor's
-// reference resolves; 404 pages and malformed entries are skipped and never stand in for another reference.
+// A heartbeat's error pages become support_reports rows under the references the pages showed, so a visitor's
+// reference resolves; malformed entries are skipped and never stand in for another reference.
 func TestEdgeErrorPagesAreStoredUnderTheirOwnReferences(t *testing.T) {
 	store := savedReports{make(chan supportreport.Record, 8)}
 	service, err := supportreport.New(store, supportreport.Config{})
@@ -33,17 +33,19 @@ func TestEdgeErrorPagesAreStoredUnderTheirOwnReferences(t *testing.T) {
 	recordEdgeErrorPages(ctx, []edgeErrorPage{
 		{first, 502}, {"aaa82dd9af95", 502}, {supportreport.NewReference(), 200}, {missing, 404},
 	})
-	select {
-	case record := <-store.saved:
-		if record.Reference != first || record.Operation != "http_edge" || record.Code != "edge_error_page" || record.HTTPStatus != 502 {
-			t.Fatalf("record = %+v, want 502 for %s", record, first)
+	for _, want := range []edgeErrorPage{{first, 502}, {missing, 404}} {
+		select {
+		case record := <-store.saved:
+			if record.Reference != want.Reference || record.Operation != "http_edge" || record.Code != "edge_error_page" || record.HTTPStatus != want.Status {
+				t.Fatalf("record = %+v, want %+v", record, want)
+			}
+		case <-time.After(5 * time.Second):
+			t.Fatalf("the %d edge error page was not stored", want.Status)
 		}
-	case <-time.After(5 * time.Second):
-		t.Fatal("502 edge error page was not stored")
 	}
 	select {
 	case extra := <-store.saved:
-		t.Fatalf("a 404 or malformed entry was stored: %+v", extra)
+		t.Fatalf("a malformed entry was stored: %+v", extra)
 	case <-time.After(300 * time.Millisecond):
 	}
 }

@@ -58,6 +58,7 @@ func insertDeletedTeamRows(t *testing.T, exec func(string, ...any), team, user s
 	exec(`INSERT INTO paperboat.team_scim_users(team_id,id,user_name,active,attributes) VALUES($1,'scu_1','a@example.test',true,'{}')`, team)
 	exec(`INSERT INTO paperboat.team_scim_groups(team_id,id,name) VALUES($1,'scg_1','Admins')`, team)
 	exec(`INSERT INTO paperboat.team_scim_expected(team_id,group_id,value) VALUES($1,'scg_1','later@example.test')`, team)
+	exec(`INSERT INTO paperboat.team_directory_removed(team_id,email) VALUES($1,'gone@example.test')`, team)
 	exec(`INSERT INTO paperboat.team_company_log(team_id,source,action,subject,ok,answer) VALUES($1,'directory','user_created','a@example.test',true,'')`, team)
 	exec(`INSERT INTO paperboat.team_company_failures(team_id,source) VALUES($1,'directory')`, team)
 	exec(`INSERT INTO paperboat.team_scim_members(team_id,group_id,user_id) VALUES($1,'scg_1','scu_1')`, team)

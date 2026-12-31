@@ -145,6 +145,7 @@ func TestErrorPageTitleReferenceAndDarkMode(t *testing.T) {
 	// Other tests share the package's 4xx sampler; this one needs every line.
 	sampler := fourxxSample
 	fourxxSample = &sampledLog{limit: 1 << 20}
+	notFoundNoted = hostMinute{}
 	defer func() { fourxxSample = sampler }()
 	for status, title := range titles {
 		var logged bytes.Buffer
@@ -259,6 +260,7 @@ func TestNewReferenceFallsBackWhenRandomFails(t *testing.T) {
 func TestErrorPageNotesItsReferenceForTheControlPlane(t *testing.T) {
 	sampler := fourxxSample
 	fourxxSample = &sampledLog{limit: 1 << 20}
+	notFoundNoted = hostMinute{}
 	defer func() { fourxxSample = sampler }()
 	edgetelemetry.TakeErrorPages()
 	var out bytes.Buffer
@@ -283,6 +285,28 @@ func TestErrorPageNotesItsReferenceForTheControlPlane(t *testing.T) {
 	}
 	if again := edgetelemetry.TakeErrorPages(); len(again) != 0 {
 		t.Fatalf("pages noted twice: %v", again)
+	}
+}
+
+// A flood of "not found" pages costs the server one row per address and minute, and a bounded number of addresses.
+func TestNotFoundReferencesAreBoundedPerAddressAndMinute(t *testing.T) {
+	var m hostMinute
+	now := time.Unix(6000, 0)
+	if !m.allow("app.example.test", now) || m.allow("APP.example.test", now.Add(time.Second)) || !m.allow("app.example.test", now.Add(time.Minute)) {
+		t.Fatal("want one per address and minute")
+	}
+	allowed := 0
+	for i := range 10 * notFoundPerMinute {
+		if m.allow(strconv.Itoa(i), now.Add(2*time.Minute)) {
+			allowed++
+		}
+	}
+	if allowed != notFoundPerMinute {
+		t.Fatalf("%d addresses in one minute, want %d", allowed, notFoundPerMinute)
+	}
+	inner := &requestResponseWriter{ResponseWriter: httptest.NewRecorder(), host: "a.example.test"}
+	if writerHost(reportedPage{inner}) != "a.example.test" || writerHost(namedNotFound{ResponseWriter: httptest.NewRecorder(), host: "b.example.test"}) != "b.example.test" {
+		t.Fatal("the address is not found through the response writers")
 	}
 }
 
