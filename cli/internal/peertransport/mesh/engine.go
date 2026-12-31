@@ -448,7 +448,10 @@ func (s *Server) answerMeow(src key.NodePublic, regionID tailcfg.DERPRegionID, q
 	// derp.go derpRoute, issue 150).
 	// A reply route, kept apart from the signed home (magicsock derpRoute vs derpAddr); it expires back to the home.
 	_ = lb.setPeerRelayRegion(src, regionID)
-	answer.yours = question.all && (lb.sessionState(src) == device.PeerSessionEstablished || s.alone())
+	if question.all {
+		answer.other = !s.alone()
+		answer.yours = !answer.other || lb.sessionState(src) == device.PeerSessionEstablished
+	}
 	// A question to every process has several answers and the peer takes one: another process's addresses would lead it away again.
 	if _, err := mc.SendDERPPacketTo(src, regionID, answer.encode()); err == nil && !question.all {
 		// The client's peer map is installed before it sends the meow.
@@ -489,7 +492,7 @@ func (s *Server) meowed(src key.NodePublic, regionID tailcfg.DERPRegionID, answe
 			diagnosticlog.TryInfo("native underlay session", "stage", "process_kept")
 			return
 		}
-		s.answeredBy(src, regionID, answer.start)
+		s.answeredBy(src, regionID, answer)
 		return
 	}
 	if w == nil || w.claimed || answer.nonce != w.nonce {
@@ -503,7 +506,7 @@ func (s *Server) meowed(src key.NodePublic, regionID tailcfg.DERPRegionID, answe
 		close(w.ready)
 		return
 	}
-	s.answeredBy(src, regionID, answer.start)  // before the dial is released, so its first packets handshake at once
+	s.answeredBy(src, regionID, answer)        // before the dial is released, so its first packets handshake at once
 	_ = s.lb.setPeerRelayRegion(src, regionID) // a reply route, not the peer's home; takes policyMu and b.mu: never under peerReadyMu
 	// The claimant always releases the dial, even when an invalidation removed the waiter meanwhile: the dial
 	// re-checks admission after its wait (prepareAuthorizedPeer). A claimed waiter left open stalled it to its deadline,
@@ -513,9 +516,12 @@ func (s *Server) meowed(src key.NodePublic, regionID tailcfg.DERPRegionID, answe
 
 // answeredBy notes the process that answered a question of this engine. If it is another one than before, or the first, the others hear
 // that this engine is not theirs: after a crash it cannot know that it had one of them. It is called with peerReadyMu held and releases it.
-func (s *Server) answeredBy(peer key.NodePublic, regionID tailcfg.DERPRegionID, start [meowNonceLen]byte) {
+func (s *Server) answeredBy(peer key.NodePublic, regionID tailcfg.DERPRegionID, answer meowed) {
+	start := answer.start
 	_, known := s.peerStarts[peer]
 	restarted := s.notePeerStartLocked(peer, start)
+	// Until now the other process may have told its addresses too, and an open stream's path must not go there.
+	restarted = restarted || !known && answer.other && s.hasFlow(peer)
 	s.peerReadyMu.Unlock()
 	s.lb.peerAnsweredAs(peer, start)
 	if restarted || !known {

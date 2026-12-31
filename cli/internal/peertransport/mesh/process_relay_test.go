@@ -17,6 +17,8 @@ import (
 	//paperboat:allow-source-policy tailscale-import owner=peer-networking reason=upstream-engine-behavior
 	"tailscale.com/derp"
 	//paperboat:allow-source-policy tailscale-import owner=peer-networking reason=upstream-engine-behavior
+	"tailscale.com/disco"
+	//paperboat:allow-source-policy tailscale-import owner=peer-networking reason=upstream-engine-behavior
 	"tailscale.com/tailcfg"
 	//paperboat:allow-source-policy tailscale-import owner=peer-networking reason=upstream-engine-behavior
 	"tailscale.com/types/key"
@@ -31,7 +33,7 @@ import (
 type testRelay struct {
 	mu    sync.Mutex
 	conns []*testCarrier
-	late  key.NodePublic // what is sent to it waits until deliver
+	late  bool // answers and discovery messages wait until deliver; sessions pass
 	wait  []func()
 }
 
@@ -42,7 +44,7 @@ func (r *testRelay) deliver() {
 	for _, one := range r.wait {
 		one()
 	}
-	r.late, r.wait = key.NodePublic{}, nil
+	r.late, r.wait = false, nil
 }
 
 type testCarrier struct {
@@ -88,7 +90,7 @@ func (c *testCarrier) Send(peer key.NodePublic, b []byte) error {
 			}
 		}
 	}
-	if peer == c.relay.late {
+	if c.relay.late && (IsMeowedPacket(b) || disco.LooksLikeDiscoWrapper(b)) {
 		c.relay.wait = append(c.relay.wait, arrive)
 	} else {
 		arrive()
@@ -509,13 +511,13 @@ func TestAStreamOutlivesAGoodbyeAndAGap(t *testing.T) {
 // same, the new one's addresses lead nobody away, and the next stream goes where the first is.
 func TestTheFirstStreamDecidesBeforeAnyAnswer(t *testing.T) {
 	p := newUpdatedPair(t)
+	p.relay.mu.Lock()
+	p.relay.late = true
+	p.relay.mu.Unlock()
 	old := p.process(7, "old")
 	next := p.process(8, "new")
 	restartPeerEndpoints(t, next)
 	p.contact(old, 1)
-	p.relay.mu.Lock()
-	p.relay.late = p.clientKey.Public()
-	p.relay.mu.Unlock()
 	stream := p.dial()
 	p.answers("the first stream", stream, "old", 5*time.Second)
 	p.relay.deliver()
