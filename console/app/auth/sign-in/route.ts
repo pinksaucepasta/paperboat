@@ -94,7 +94,10 @@ async function ownAccounts(config: Response): Promise<boolean> {
 
 /** The failed page for an answer that cannot start a sign-in, with the server's reference. */
 function refused(response: Response): Response {
-  return failed(traceFrom(response).reference)
+  const { reference, requestId } = traceFrom(response)
+  // The server reports the fault it answered; a proxy's 502 names neither, and the server is down.
+  if (response.status >= 500 && !reference && !requestId) reportOutage("auth-sign-in", null)
+  return failed(reference)
 }
 
 /** The path a pb-return cookie holds; a broken one says nothing, and is cleared like any other. */

@@ -118,7 +118,7 @@ func TestControlFailureTheServerAnsweredIsNotReportedAgain(t *testing.T) {
 	ctx := context.Background()
 	for _, status := range []int{http.StatusTooManyRequests, http.StatusInternalServerError, http.StatusServiceUnavailable} {
 		for range 10 {
-			reporter.ControlFailure(ctx, "relay_control", Reference(), fmt.Errorf("control request: %w", answeredWith(status)))
+			reporter.ControlFailure(ctx, "relay_control", Reference(), fmt.Errorf("control request: %w", answeredWith{status, true}))
 		}
 	}
 	if got := events(); got != 0 || len(*local) != 30 {
@@ -130,12 +130,22 @@ func TestControlFailureTheServerAnsweredIsNotReportedAgain(t *testing.T) {
 	if got := events(); got != 1 {
 		t.Fatalf("a server that does not answer: %d events, want 1", got)
 	}
+	for range 10 {
+		reporter.ControlFailure(ctx, "relay_control", Reference(), answeredWith{http.StatusBadGateway, false})
+	}
+	if got := events(); got != 2 {
+		t.Fatalf("a proxy's 502 while the server is down: %d events, want 2", got)
+	}
 }
 
-type answeredWith int
+type answeredWith struct {
+	status   int
+	byServer bool
+}
 
-func (answeredWith) Error() string           { return "the server refused" }
-func (a answeredWith) DiagnosticStatus() int { return int(a) }
+func (answeredWith) Error() string              { return "the server refused" }
+func (a answeredWith) DiagnosticStatus() int    { return a.status }
+func (a answeredWith) DiagnosticAnswered() bool { return a.byServer }
 
 // Wrapper-found 5xx: one event per server, status and code streak.
 func TestHTTPFailureStreak(t *testing.T) {

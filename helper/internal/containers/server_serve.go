@@ -610,7 +610,8 @@ func StopServer(ctx context.Context, dir string) error {
 		return errors.New("the self-host service still runs")
 	}
 	defer unlock()
-	return stopServerContainers(ctx, installationOwner(dir), false)
+	owner := installationOwner(dir)
+	return errors.Join(stopServerContainers(ctx, owner, false), stopOwned(ctx, serverContainer(owner, "tracker"), owner, serverStopSeconds))
 }
 
 // TeardownServer stops and removes the server installation's containers. With removeData it also deletes the

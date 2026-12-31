@@ -295,6 +295,13 @@ plain="postgres://postgres:pw@$(address plain):5432/postgres"
 it b check-existing "IT_DSN=$plain?sslmode=require" | grep -q refused || fail "sslmode=require connected without TLS"
 docker exec "$id-plain" psql -U postgres -qc "create role boat login password 'pw' createrole createdb" -c "create database boat owner boat"
 boat="postgres://boat:pw@$(address plain):5432/boat"
+# Somebody in template1 lets no database be made: what the server's user was given for it is taken back.
+docker exec -d "$id-plain" psql -U postgres -d template1 -c 'select pg_sleep(600)'
+sleep 1
+! docker exec -e PB_IT=tracker-elsewhere -e "IT_DSN=$boat" "$id-b" pbit -test.run '^TestIntegration$' >"$work/out" 2>&1 || fail "a database was made from a template in use"
+grep -q 'the user boat may not make it' "$work/out" || fail "$(cat "$work/out")"
+[ "$(docker exec "$id-plain" psql -U postgres -Atqc "select count(*) from pg_roles where rolname = 'glitchtip'" -c "select count(*) from pg_auth_members where member = 'boat'::regrole and set_option" | xargs)" = "1 0" ] || fail "the server's user can still act as the tracker's"
+docker exec "$id-plain" psql -U postgres -qc "select pg_terminate_backend(pid) from pg_stat_activity where datname = 'template1'" >/dev/null
 theirs=$(it b tracker-elsewhere "IT_DSN=$boat")
 [ "$theirs" = "postgres://glitchtip:tracker-pw@$(address plain):5432/glitchtip" ] || fail "unexpected connection string of the tracker: $theirs"
 [ "$(it b tracker-elsewhere "IT_DSN=$boat")" = "$theirs" ] || fail "the second time gave another connection string"

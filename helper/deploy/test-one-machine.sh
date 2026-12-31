@@ -722,11 +722,16 @@ until_reported server console admin edge relay pb app # what it had is still the
 back_in_time() {
 step "back in time"
 person test-early
+# At that moment there was no error tracker yet; it is added after it.
+sql 'drop database glitchtip with (force)'; sql 'drop role glitchtip'
 sleep 2; moment=$(date '+%F %T'); sleep 2
 person test-late
+pbh apply >"$work/applied" 2>&1 || { cat "$work/applied"; fail "adding the tracker's database"; }
 sudo pbh restore --to "$moment" --yes
 answers || fail "the server does not answer after going back"
 [ "$(people)" = test-early ] || fail "after going back there are: $(people)"
+for _ in $(seq 150); do tracker issues/ >/dev/null 2>&1 && break; sleep 2; done # it makes its tables again
+sends
 
 }
 new_machine() {

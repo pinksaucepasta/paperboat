@@ -2,6 +2,7 @@ package reporting
 
 import (
 	"context"
+	"errors"
 	"log/slog"
 	"maps"
 	"net/http"
@@ -126,11 +127,13 @@ func (r *Reporter) FailStreak(ctx context.Context, key, definition string, err e
 }
 
 // ControlFailure is FailStreak for a failed control-plane request: one streak per call (its fixed API path or name),
-// which a success of the same call ends (ControlRecovered). A failure the server answered (5xx, 429) is only observed: the
-// server reports it, and it must not come once more from every node.
+// which a success of the same call ends (ControlRecovered). A failure the server itself answered (5xx, 429) is only
+// observed: the server reports it, and it must not come once more from every node. A proxy's 502 while the server is down is
+// not such an answer.
 func (r *Reporter) ControlFailure(ctx context.Context, call, reference string, err error) {
 	status := Project(err, Options{}).HTTPStatus
-	answered := status == http.StatusTooManyRequests || status >= http.StatusInternalServerError
+	var answer interface{ DiagnosticAnswered() bool }
+	answered := (status == http.StatusTooManyRequests || status >= http.StatusInternalServerError) && errors.As(err, &answer) && answer.DiagnosticAnswered()
 	r.observeFailure(WithSupportReference(ctx, reference), "control_request", err, !answered, "control_request/"+call)
 }
 

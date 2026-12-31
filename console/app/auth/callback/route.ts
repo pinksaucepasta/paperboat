@@ -47,8 +47,10 @@ export async function GET(request: Request): Promise<Response> {
   // The code was not used, but it is too old once maintenance is over: that page starts a new sign-in.
   if (await maintenanceFrom(callback)) return maintenancePage(returnTo)
   const refusal = callback.ok ? undefined : await refusalOf(callback)
-  // It answered. A fault it answered with is the server's to report, under the reference the failed page shows.
-  outageOver("auth-callback")
+  // A fault the server answered is its own to report, under the reference the failed page shows. A proxy's 502 names neither
+  // that nor a request: the server is down.
+  if (callback.status >= 500 && !refusal?.reference && !refusal?.requestId) reportOutage("auth-callback", null)
+  else outageOver("auth-callback")
 
   // The rate limit runs before the code is exchanged, so the same code can be tried again (G-02).
   if (callback.status === 429) {
@@ -74,12 +76,12 @@ export async function GET(request: Request): Promise<Response> {
 }
 
 /** What the server's failed answer says: the refusal code (a banned account, a blocked network) and its support reference. */
-async function refusalOf(callback: Response): Promise<{ code?: unknown; reference?: string }> {
+async function refusalOf(callback: Response): Promise<{ code?: unknown; reference?: string; requestId?: string }> {
   const body = (await callback
     .clone()
     .json()
     .catch(() => null)) as { error?: { code?: unknown; support_reference?: unknown; request_id?: unknown } } | null
-  return { code: body?.error?.code, reference: traceFrom(callback, body?.error).reference }
+  return { code: body?.error?.code, ...traceFrom(callback, body?.error) }
 }
 
 /** A failed sign-in says which refusal it was and always carries the server's support reference. */
