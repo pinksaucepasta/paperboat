@@ -305,7 +305,7 @@ func (s *Service) Login(ctx context.Context, email, password string) (Session, e
 		// A replayed transaction (40001) starts from the state before the first attempt.
 		session, refused = Session{}, nil
 		kind, holder := holderOf(account.ID, userID)
-		if err := kind.RefuseLocked(ctx, tx, holder); err != nil {
+		if err := kind.RefuseGuess(ctx, tx, holder); err != nil {
 			return err
 		}
 		var again Account
@@ -321,7 +321,7 @@ func (s *Service) Login(ctx context.Context, email, password string) (Session, e
 		}
 		if !passwordOK {
 			refused = ErrInvalid
-			_, err = kind.Fail(ctx, tx, holder)
+			_, err = kind.FailGuess(ctx, tx, holder)
 			return err
 		}
 		if stronger != "" {
@@ -363,8 +363,7 @@ func (s *Service) BeginTx(ctx context.Context, tx *db.Tx, operatorID string, any
 		return Session{}, err
 	}
 	if enrolled {
-		// Wrong codes share the count of wrong passwords, so only the right code clears it (Verify): a known password
-		// must not buy fresh guesses at the code.
+		// Only the right code clears the count of wrong ones (Verify): a known password must not buy fresh guesses at the code.
 		session.MFA = MFAVerify
 		return session, nil
 	}

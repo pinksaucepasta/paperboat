@@ -9980,7 +9980,7 @@ export interface paths {
         put?: never;
         /**
          * Sign in with a password
-         * @description A wrong password, an unknown address and an account that is locked after five wrong tries get the same answer. Error codes: wrong_credentials, address_not_allowed, password_sign_in_off.
+         * @description A wrong password, an unknown address and an account or a network that is locked after wrong tries get the same answer. Error codes: wrong_credentials, address_not_allowed, password_sign_in_off.
          */
         post: operations["post_v1_auth_password_sign_in"];
         delete?: never;

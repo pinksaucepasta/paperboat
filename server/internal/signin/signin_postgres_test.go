@@ -142,9 +142,9 @@ func (s *Service) enroll(t *testing.T, ctx context.Context, p Person) (secret st
 	return setup.Secret, recovery, out
 }
 
-func TestAWrongPasswordAnUnknownAddressAndALockedAccountGetOneAnswer(t *testing.T) {
+func TestAWrongPasswordAnUnknownAddressAndALockedNetworkGetOneAnswer(t *testing.T) {
 	s, ctx := testService(t)
-	_, email := s.account(t, ctx)
+	id, email := s.account(t, ctx)
 	if _, err := s.PasswordSignIn(ctx, address("nobody"), testPassword); err != ErrWrongCredentials {
 		t.Fatalf("unknown address: %v", err)
 	}
@@ -154,9 +154,17 @@ func TestAWrongPasswordAnUnknownAddressAndALockedAccountGetOneAnswer(t *testing.
 		}
 	}
 	if _, err := s.PasswordSignIn(ctx, email, testPassword); err != ErrWrongCredentials {
-		t.Fatalf("a locked account must answer like a wrong password: %v", err)
+		t.Fatalf("a locked network must get the answer to a wrong password: %v", err)
 	}
-	if _, err := s.Store.Pool().Exec(ctx, `UPDATE paperboat.user_credentials SET locked_until=now()-interval '1 second' WHERE user_id=(SELECT id FROM paperboat.users WHERE primary_email=$1)`, email); err != nil {
+	// Whoever knows only the address keeps nobody out: the owner signs in from another network, and that frees no other one.
+	elsewhere := audit.WithClient(ctx, audit.Client{IP: "198.51.100.9"})
+	if out, err := s.PasswordSignIn(elsewhere, email, testPassword); err != nil || out.State != StateSignedIn {
+		t.Fatalf("the owner on another network: %+v %v", out, err)
+	}
+	if _, err := s.PasswordSignIn(ctx, email, testPassword); err != ErrWrongCredentials {
+		t.Fatalf("the stranger's network after the owner signed in: %v", err)
+	}
+	if _, err := s.Store.Pool().Exec(ctx, `UPDATE paperboat.auth_rate_limits SET window_start=now()-interval '1 second' WHERE bucket_key LIKE 'wrong-password:user_credentials:'||$1||':from:%'`, id); err != nil {
 		t.Fatal(err)
 	}
 	out, err := s.PasswordSignIn(ctx, strings.ToUpper(email), testPassword)
@@ -170,6 +178,93 @@ func TestAWrongPasswordAnUnknownAddressAndALockedAccountGetOneAnswer(t *testing.
 	}
 	if client != "Firefox on Linux" || from != "203.0.113.7" || days < 29.9 || days > 30.1 {
 		t.Fatalf("session: %q %q %v days", client, from, days)
+	}
+}
+
+// A hundred wrong passwords in an hour, from however many networks, lock the account itself.
+func TestGuessesFromManyNetworksLockTheAccount(t *testing.T) {
+	s, ctx := testService(t)
+	id, email := s.account(t, ctx)
+	from := func(n int) context.Context {
+		return audit.WithClient(ctx, audit.Client{IP: fmt.Sprintf("2001:db8:0:%x::1", n)})
+	}
+	if _, err := s.PasswordSignIn(from(1), email, "not the password"); err != ErrWrongCredentials {
+		t.Fatal(err)
+	}
+	if _, err := s.Store.Pool().Exec(ctx, `UPDATE paperboat.auth_rate_limits SET request_count=98 WHERE bucket_key='wrong-password:user_credentials:'||$1||':all'`, id); err != nil {
+		t.Fatal(err)
+	}
+	for n, last := range []bool{false, true} {
+		if _, err := s.PasswordSignIn(from(10+n), email, "not the password"); err != ErrWrongCredentials {
+			t.Fatal(err)
+		}
+		out, err := s.PasswordSignIn(from(20+n), email, testPassword)
+		if last && err != ErrWrongCredentials || !last && (err != nil || out.State != StateSignedIn) {
+			t.Fatalf("after %d wrong passwords: %+v %v", 99+n, out, err)
+		}
+	}
+	// A new password through a link ends that lock.
+	reset, err := s.ResetLink(ctx, "operator_test", "admin", id)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err = s.UseLink(ctx, LinkUse{Token: token(t, reset.URL), Password: testPassword}); err != nil {
+		t.Fatal(err)
+	}
+	if out, err := s.PasswordSignIn(from(10), email, testPassword); err != nil || out.State != StateSignedIn {
+		t.Fatalf("after a new password: %+v %v", out, err)
+	}
+	// A signed-in person's wrong password counts for the account, wherever they are.
+	other, email := s.account(t, ctx)
+	for n := range credentials.MaxFailures {
+		if err := s.ChangePassword(from(30+n), other, "", "not the password", "", testPassword+" 2"); err != ErrWrongCredentials {
+			t.Fatal(err)
+		}
+	}
+	if _, err := s.PasswordSignIn(from(40), email, testPassword); err != ErrWrongCredentials {
+		t.Fatalf("after five wrong present passwords: %v", err)
+	}
+}
+
+// A mailed link proves the address, so wrong passwords count no more. Wrong codes do: a mailbox alone must not go on guessing them.
+func TestAMailedNewPasswordEndsTheLockOfPasswordsAndNotOfCodes(t *testing.T) {
+	s, ctx := testService(t)
+	elsewhere := audit.WithClient(ctx, audit.Client{IP: "198.51.100.9"})
+	id, email := s.account(t, ctx)
+	if _, err := s.Store.Pool().Exec(ctx, `UPDATE paperboat.users SET email_verified=true WHERE id=$1`, id); err != nil {
+		t.Fatal(err)
+	}
+	secret, _, _ := s.enroll(t, ctx, Person{UserID: id})
+	for range credentials.MaxFailures {
+		_, _ = s.PasswordSignIn(ctx, email, "not the password")
+	}
+	waits, err := s.PasswordSignIn(elsewhere, email, testPassword)
+	if err != nil || waits.State != stepFactor {
+		t.Fatalf("%+v %v", waits, err)
+	}
+	for range credentials.MaxFailures {
+		_, _ = s.VerifyFactor(elsewhere, waits.Session.Token, waits.Session.CSRFToken, "000000")
+	}
+	var link string
+	if err = s.Store.InTx(ctx, func(ctx context.Context, tx *db.Tx) (err error) {
+		link, err = signinlinks.CreateTx(ctx, tx, signinlinks.Link{Kind: signinlinks.Reset, Email: email, UserID: id, Mailed: true, CreatedBy: "forgot", ExpiresAt: time.Now().Add(time.Minute)})
+		return err
+	}); err != nil {
+		t.Fatal(err)
+	}
+	out, err := s.UseLink(ctx, LinkUse{Token: link, Password: testPassword})
+	if err != nil || out.State != stepFactor {
+		t.Fatalf("%+v %v", out, err)
+	}
+	code, _ := credentials.TOTPCode(secret, time.Now())
+	if _, err = s.VerifyFactor(ctx, out.Session.Token, out.Session.CSRFToken, code); !errors.Is(err, credentials.ErrLocked) {
+		t.Fatalf("the lock of the wrong codes: %v", err)
+	}
+	if _, err = s.Store.Pool().Exec(ctx, `UPDATE paperboat.user_credentials SET locked_until=now()-interval '1 second' WHERE user_id=$1`, id); err != nil {
+		t.Fatal(err)
+	}
+	if out, err = s.PasswordSignIn(ctx, email, testPassword); err != nil || out.State != stepFactor {
+		t.Fatalf("the network of the wrong passwords: %+v %v", out, err)
 	}
 }
 

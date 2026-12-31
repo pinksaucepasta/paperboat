@@ -82,11 +82,16 @@ func (s *Service) check(ctx context.Context, query, arg, password string) (check
 }
 
 // spendTx counts the result of a check. False: wrong, or changed meanwhile. ErrLocked: nothing counts now, right or wrong.
-func (s *Service) spendTx(ctx context.Context, tx *db.Tx, c checked) (bool, error) {
+// signedIn: the person is, so wrong ones lock the account; otherwise the network they come from.
+func (s *Service) spendTx(ctx context.Context, tx *db.Tx, c checked, signedIn bool) (bool, error) {
 	if c.userID == "" || c.stored == "" {
 		return false, nil
 	}
-	if err := credentials.People.RefuseLocked(ctx, tx, c.userID); err != nil {
+	refuse, fail := credentials.People.RefuseGuess, credentials.People.FailGuess
+	if signedIn {
+		refuse, fail = credentials.People.RefuseLocked, credentials.People.Fail
+	}
+	if err := refuse(ctx, tx, c.userID); err != nil {
 		return false, err
 	}
 	var id, stored string
@@ -97,8 +102,11 @@ func (s *Service) spendTx(ctx context.Context, tx *db.Tx, c checked) (bool, erro
 		return false, nil // changed since it was checked: this attempt proved the old one
 	}
 	if !c.ok {
-		_, err := s.failTx(ctx, tx, c.userID, "password")
-		return false, err
+		locked, err := fail(ctx, tx, c.userID)
+		if err != nil {
+			return false, err
+		}
+		return false, s.failedTx(ctx, tx, c.userID, "password", locked)
 	}
 	if c.stronger != "" {
 		return credentials.People.ChangePassword(ctx, tx, c.userID, stored, c.stronger)
@@ -124,7 +132,7 @@ func (s *Service) PasswordSignIn(ctx context.Context, email, password string) (O
 	err = s.Store.InTx(ctx, func(ctx context.Context, tx *db.Tx) error {
 		out = Outcome{}
 		var err error
-		if right, err = s.spendTx(ctx, tx, c); err != nil || !right {
+		if right, err = s.spendTx(ctx, tx, c, false); err != nil || !right {
 			return err
 		}
 		out, err = s.beginTx(ctx, tx, c.userID, methodPassword)
@@ -312,7 +320,7 @@ func (s *Service) ChangePassword(ctx context.Context, userID, sessionID, current
 // second factor is on. refused says what was wrong; the caller commits, so that it counts.
 func (s *Service) proveTx(ctx context.Context, tx *db.Tx, c checked, userID, code string) (refused, err error) {
 	if c.stored != "" {
-		if right, err := s.spendTx(ctx, tx, c); err != nil {
+		if right, err := s.spendTx(ctx, tx, c, true); err != nil {
 			return nil, err
 		} else if !right {
 			return ErrWrongCredentials, nil
@@ -326,8 +334,7 @@ func (s *Service) proveTx(ctx context.Context, tx *db.Tx, c checked, userID, cod
 	if err != nil || right {
 		return nil, err
 	}
-	_, err = s.failTx(ctx, tx, userID, "code")
-	return ErrWrongCode, err
+	return ErrWrongCode, s.failTx(ctx, tx, userID)
 }
 
 func cleanName(name string) (string, error) {

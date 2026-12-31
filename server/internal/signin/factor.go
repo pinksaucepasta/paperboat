@@ -28,8 +28,7 @@ func (s *Service) spendCodeTx(ctx context.Context, tx *db.Tx, userID, code strin
 	if err != nil || ok {
 		return ok, err
 	}
-	_, err = s.failTx(ctx, tx, userID, "code")
-	return false, err
+	return false, s.failTx(ctx, tx, userID)
 }
 
 // VerifyFactor completes the sign-in in cookie with a code.
@@ -131,8 +130,7 @@ func (s *Service) ConfirmFactor(ctx context.Context, p Person, code string) (cod
 			return err
 		}
 		if !right {
-			_, err = s.failTx(ctx, tx, userID, "code")
-			return err
+			return s.failTx(ctx, tx, userID)
 		}
 		if codes, err = credentials.People.NewRecoveryCodes(ctx, tx, userID); err != nil {
 			return err
