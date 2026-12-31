@@ -1,11 +1,8 @@
-// Package carriertunnel is the HTTPS fallback for networks whose firewall inspects TLS: a WebSocket on the edge's
-// public 443, verified with the system roots and sent through the client's proxy, whose byte stream carries the
-// carrier's own pinned mutual TLS unchanged (the edge carrier, or the relay's WSS next to that edge).
-//
-// The outer leg carries no trust and no secrets: an inspecting proxy that terminates it sees only the inner TLS
-// records, and the machine still proves its key with today's TLS 1.3 client certificate inside. Nothing here
-// relaxes a pin; the outer leg is transport only. Prior art: Tailscale's control protocol runs its own
-// authenticated channel inside an HTTP upgrade for the same reason.
+// Package carriertunnel is the HTTPS fallback for networks whose firewall inspects TLS: a WebSocket on the
+// edge's public 443, verified with the system roots and sent through the client's proxy, whose byte stream
+// carries the carrier's own pinned mutual TLS unchanged (the edge carrier, or the relay's WSS next to it).
+// The outer leg is transport only, with no trust and no secrets: a proxy that terminates it sees only inner
+// TLS records, and the machine still proves its key with its TLS 1.3 client certificate inside.
 package carriertunnel
 
 import (

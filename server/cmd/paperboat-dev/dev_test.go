@@ -218,3 +218,25 @@ func TestDevelopersOnly(t *testing.T) {
 		}
 	}
 }
+
+// Nobody but the owner gets an account in the error tracker, which the internet may reach.
+func TestTrackerSignUp(t *testing.T) {
+	for path, want := range map[string]bool{"/_allauth/browser/v1/auth/signup": true, "/_allauth/browser/v1/auth/provider/signup": true,
+		"/_allauth/browser/v1/auth/login": false, "/api/1/envelope/": false, "/signup": false} {
+		if got := trackerSignUp(path); got != want {
+			t.Errorf("%s: %v", path, got)
+		}
+	}
+}
+
+// What the admin panel lists under Servers is what runs here.
+func TestPartsHere(t *testing.T) {
+	all := &settings{docker: true}
+	if got := strings.Join(all.partsHere(), " "); got != "server console admin watcher database storage tracker" {
+		t.Error(got)
+	}
+	bare := &settings{database: "postgres://elsewhere"}
+	if got := strings.Join(bare.partsHere(), " "); got != "server console admin watcher" {
+		t.Error(got)
+	}
+}

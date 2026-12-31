@@ -19,13 +19,10 @@ import (
 	"github.com/pinksaucepasta/paperboat/shared/reporting"
 )
 
-// A server installation runs the Paperboat control plane on this host: a one-shot migration against the database the
-// owner runs (production's own database host), then the server, and Caddy in front of it for public HTTPS. It lives
-// in the same protected state directory and systemd unit as a relay or edge installation, with its own configuration
-// file, so pbh's update, rollback, status, logs and uninstall paths serve every mode. Prior art: NetBird's
-// getting-started.sh writes Caddy plus management from a domain and an email
-// (~/ref/netbird/infrastructure_files/getting-started.sh); Headscale needs only server_url and generates its keys
-// (~/ref/headscale/docs/ref/config-example.yaml).
+// A server installation runs the control plane on this host: a one-shot migration against the owner's
+// database, then the server, with Caddy in front for public HTTPS. It shares the state directory and
+// systemd unit of a relay or edge installation, with its own configuration file, so update, rollback,
+// status, logs and uninstall serve every mode.
 
 // TLSACME has Caddy take Let's Encrypt certificates (the names must resolve to this host and ports 80/443 be open to
 // the internet); TLSInternal has it sign them with its own CA, for a private or LAN install Let's Encrypt cannot reach.
@@ -376,13 +373,10 @@ func fileExists(path string) bool {
 	return err == nil && info.Mode().IsRegular()
 }
 
-// serverRoute is where the proxy sends API and download requests: the serving server alone, or during an upgrade
-// both. A request with NextServerHeader asks for the new version: it goes to the new server while it is healthy
-// (lb_policy first over active /readyz checks), else to the serving one; a probe device sends it to reach the new
-// server before any user. Everyone else is placed by weight and kept there by a cookie, so a browser stays on one
-// version (lb_policy cookie with a weighted fallback, which also places a client again when its server fails the
-// checks): the canary route of the Compose rollout this replaces.
-// https://caddyserver.com/docs/caddyfile/directives/reverse_proxy#load-balancing
+// serverRoute is where the proxy sends API and download requests: the serving server alone, or during an
+// upgrade both. A request with NextServerHeader goes to the new server while it is healthy, else to the
+// serving one. Everyone else is placed by weight and kept there by a cookie, so a browser stays on one
+// version. https://caddyserver.com/docs/caddyfile/directives/reverse_proxy#load-balancing
 type serverRoute struct {
 	Serving   string // loopback address of the serving server
 	Candidate string // the new server's, "" without an upgrade
@@ -422,12 +416,10 @@ func (r serverRoute) upstream() string {
 	return "@next header " + NextServerHeader + " next\nhandle @next {\n" + indent(next) + "\n}\nhandle {\n" + indent(users) + "\n}"
 }
 
-// apiRules come first in the API site. Compress only read-only lists and the public trust set: no response here
-// carries a credential, so compressing it next to request-influenced fields cannot leak one (BREACH); credential-minting
-// responses, the peer-network config (relay grants) and long polls stay uncompressed. Edge control requests are logged
-// at the proxy, so a refusal that never reached the server (the usage-report 400s of 2026-11-16) still shows who
-// answered: only /v1/edge/*, JSON, headers and TLS fields dropped (credentials), 20 MiB per file, 100 files, 7 days
-// (with 5 files it kept ~9 h, too short to split the 2026-12-08 16:12Z redeem into edge->proxy and proxy->server time).
+// apiRules come first in the API site. Only read-only lists and the public trust set are compressed: a
+// response with a credential next to request-influenced fields would leak it (BREACH). Edge control
+// requests (/v1/edge/*) are logged at the proxy, so a refusal that never reached the server still shows who
+// answered; headers and TLS fields are dropped as they carry credentials.
 const apiRules = "@compressible expression `(method('GET') && path('/v1/machines', '/v1/machines/*/terminal-sessions', " +
 	"'/v1/terminal-sessions', '/v1/tunnels', '/v1/machine-services')) || " +
 	"(method('POST') && path('/v1/machine-peer-identity/status'))`" + `

@@ -503,14 +503,11 @@ func (p *PublicTCPListeners) accept(ctx context.Context, live *publicTCPListener
 	}
 }
 
-// currentDecision is what the authority holds now for the listener whose reconciled copy is held. The listener takes its
-// copy at each reconcile (every control interval), so by the time a visitor arrives it can have expired
-// (IngressAuthorityLifetime from issue) or name a connector session, policy or configuration that has since changed.
-// Only a valid decision of the present snapshot for the same account, tunnel, listener and port is taken: one whose
-// carrier is attached here first (a newer assignment whose carrier has not arrived would refuse a visitor the attached
-// one serves), then the newest assignment, as reconcile picks it; between equals, the one on held's session. With none
-// (revoked, lapsed or moved) held is returned, and ForwardPublicTCP refuses it against the same authority. Only held's hostname is looked
-// up, in memory: this runs for every connection, also one the owner's IP lists then refuse.
+// currentDecision is what the authority holds now for the listener's reconciled copy, which can be expired
+// or outdated by the time a visitor arrives. Only a valid decision for the same account, tunnel, listener
+// and port counts: one whose carrier is attached here first, then the newest assignment, then held's
+// session. With none, held is returned and ForwardPublicTCP refuses it against the same authority.
+// It runs for every connection, so it looks up held's hostname only, in memory.
 func (p *PublicTCPListeners) currentDecision(ctx context.Context, held connectorprotocol.IngressDecision) connectorprotocol.IngressDecision {
 	decisions, err := p.cfg.Authority.SnapshotForHost(ctx, held.Binding.Hostname)
 	if err != nil {

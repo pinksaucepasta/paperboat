@@ -110,10 +110,9 @@ if [ "$module" = prepush ]; then
 fi
 # Keep each job’s build cache separate from other jobs and the host default.
 export GOCACHE=$HOME/.cache/go-build-$worktree
-# A -race run holds several times its plain memory, and these hosts have ~1.6 GB under a 60% cap that kills the whole
-# run with its ssh session: tests that scale by memory read this limit (datacarrier's default-streams test); CI sets none.
-# Two packages at once under -race on such a host also starve each other (edgehttp's 1,100-handshake test timed out
-# dialling 3 of 3 times on pbvm3 while another package ran): one package at a time below 4 GB.
+# A -race run holds several times its plain memory, and a small host kills the whole run with its ssh session: tests
+# that scale by memory read this limit (datacarrier's default-streams test); CI sets none. Two packages at once under
+# -race also starve each other there: one package at a time below 4 GB.
 parallel=2
 case " $* " in *" -race "*)
   export PB_TEST_MAX_STREAMS=1024

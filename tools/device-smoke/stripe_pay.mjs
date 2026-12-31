@@ -23,8 +23,8 @@ export async function payTestCheckout(page, card = "4242424242424242") {
   // list and the card fields exist only after "Card" is picked; such a form also asks for a ZIP code and may offer to save the buyer in Link.
   await pickCard(page)
   const values = [["Card number", card], ["MM / YY", "1234"], ["Security code", "123"], ["First and last name", "Paperboat Smoke"]]
-  // Stripe's masked inputs can drop a value written while the form is still settling ("Your card number is incomplete" on submit,
-  // 2026-11-27): type each field key by key, then submit only after every field has kept its value on two reads a second apart.
+  // Stripe's masked inputs can drop a value written while the form is still settling: type each field key by key, then
+  // submit only after every field has kept its value on two reads a second apart.
   for (const frame of page.frames()) {
     const zip = frame.getByPlaceholder("ZIP code", { exact: true })
     if ((await zip.count()) && !values.some(([name]) => name === "ZIP code")) values.push(["ZIP code", "94103"])
@@ -36,8 +36,7 @@ export async function payTestCheckout(page, card = "4242424242424242") {
   await keepTyped(page, async (name) => await field(name), values)
   const terms = await find("terms checkbox", (f) => f.getByRole("checkbox", { name: /Start the service now/ }))
   // Stripe's consent box is a React-controlled input: right after the click its DOM state can still read unchecked, so
-  // locator.check() reported "did not change its state" for a box that read checked a moment later (1 of 6 runs,
-  // 2026-11-27). Click once, then wait for the state; fail only if it never turns checked.
+  // locator.check() reports "did not change its state". Click once, then wait for the state.
   if (!(await terms.isChecked())) await terms.click() // a second attempt on the same page (a declined card) finds it ticked
   for (let i = 0; !(await terms.isChecked()); i++) {
     if (i >= 50) throw new Error("the terms checkbox did not turn checked within 5 s")

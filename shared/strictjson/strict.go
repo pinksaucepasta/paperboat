@@ -30,8 +30,7 @@ func Decode(data []byte, target any, maximumDepth int) error {
 }
 
 // DecodeResponse decodes a server response: bounded depth, one value, typed known fields, and unknown
-// fields ignored, so a field the server adds never takes down a running edge (AGENTS.md: clients ignore
-// unknown fields). Signed authorization claims stay on Decode.
+// fields ignored, so a field the server adds never takes down a running edge. Signed authorization claims stay on Decode.
 func DecodeResponse(data []byte, target any, maximumDepth int) error {
 	if target == nil {
 		return ErrInvalid

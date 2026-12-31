@@ -288,12 +288,15 @@ func (s *layerEnvironmentService) ownerLaunchContext(ctx context.Context, worksp
 	if s == nil || s.isClosed() {
 		return nil, envinject.ErrNotReady
 	}
-	if err := s.registerLayerRecipient(ctx); err != nil {
-		return nil, &envinject.DeliveryError{Cause: err}
-	}
+	s.restoreAnswers(ctx)
+	err := s.registerLayerRecipient(ctx)
 	s.mu.RLock()
 	owner := s.layerRecipient.RecipientAccount
 	s.mu.RUnlock()
+	// While Paperboat does not answer the owner known from before the restart gets the answers kept from then.
+	if err != nil && (owner == "" || !environmentUnanswered(err)) {
+		return nil, &envinject.DeliveryError{Cause: err}
+	}
 	if owner == "" || owner != account {
 		return nil, errShellEnvironmentAccount
 	}

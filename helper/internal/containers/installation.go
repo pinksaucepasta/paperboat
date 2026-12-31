@@ -115,11 +115,9 @@ func WaitInstallationReady(ctx context.Context, dir string, previous map[string]
 
 var errForeignContainer = errors.New("this container belongs to another Paperboat installation")
 
-// pollInstallationReady retries every inspect or readiness failure until ctx ends: during a
-// handover the old process resets connections and a loaded host answers slowly, and one failed
-// poll must not roll the upgrade back (prior art: Kubernetes readiness probes only mark a pod
-// not ready until failureThreshold, Docker HEALTHCHECK --retries). Only a foreign container is
-// final. On timeout the last failure is returned with ctx.Err().
+// pollInstallationReady retries every inspect or readiness failure until ctx ends: during a handover the
+// old process resets connections, and one failed poll must not roll the upgrade back. Only a foreign
+// container is final. On timeout the last failure is returned with ctx.Err().
 func pollInstallationReady(ctx context.Context, owner string, want, previous map[string]string,
 	inspect func(context.Context, string) (containerInfo, bool, error),
 	probes map[string]func(context.Context) (NodeReadiness, error)) error {

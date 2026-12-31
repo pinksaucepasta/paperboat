@@ -21,7 +21,7 @@ DOMAIN = re.compile(r"pprbt\.dev|pprbt\.app|ppr\.boats|paperboat\.cloud|[a-z0-9.
 DOC_SUFFIXES = (".md", ".1")
 DOC_DIRS = ("/docs/",)
 
-# Build configuration is where the initial API address belongs (AGENTS.md).
+# Build configuration is where the initial API address belongs.
 ALLOWED = {
     "cli/Makefile": "DEFAULT_SERVER_URL: the release build's initial API address",
     "console/.env.example": "the sidebar's Docs and Support values for the console build (user decision 2026-12-02)",

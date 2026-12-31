@@ -82,7 +82,7 @@ func TestAnUndeliveredStartSomeoneJoinedStaysOpen(t *testing.T) {
 	dispatcher := server.config.Handler.(*Dispatcher)
 	sessions := dispatcher.config.Sessions
 	payload, _ := json.Marshal(map[string]any{"action": "create", "session_id": "ses_joined", "name": "joined", "columns": 80, "rows": 24})
-	if outcome := dispatcher.Handle(t.Context(), Authorization{TerminalRole: TerminalRoleOwner}, "terminal.v1", payload); outcome.ErrorCode != "" {
+	if outcome := dispatcher.Handle(t.Context(), Authorization{ClientID: "cli_1", TerminalRole: TerminalRoleOwner}, "terminal.v1", payload); outcome.ErrorCode != "" {
 		t.Fatalf("create: %s", outcome.ErrorCode)
 	}
 	if _, err := sessions.Attach("ses_joined", "att_1", 0); err != nil {

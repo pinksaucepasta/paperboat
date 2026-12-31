@@ -1450,7 +1450,7 @@ class FreePlanAndTagsOnTheDevice(unittest.TestCase):
 
             def matching_lines(self, directory, filter_, pattern):
                 asked.append(str(directory))
-                # the gate is only in the root daemon's events, as on a root-only install (golden 2026-12-17)
+                # the gate is only in the root daemon's events, as on a root-only install
                 lines = ['{"code":"subscription_required"}', '{"code":"ok"}'] if 'ProgramData' in str(directory) else []
                 return [line for line in lines if re.search(pattern, line)]
 

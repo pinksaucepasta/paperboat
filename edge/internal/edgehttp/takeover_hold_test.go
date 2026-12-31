@@ -250,10 +250,9 @@ func TestSharedTLSListenerWaitsForARoutedNamesCarrier(t *testing.T) {
 	}
 }
 
-// A new temporary tunnel's first visitor arrives when its carrier is attached here but the server's snapshot does not list its
-// decision yet (the server lists it only after this edge reported the carrier): the fast answer without it is not a
-// denial, dispatch waits for the decision. Before, authority=denied was final and both visitors got the 404 page, the
-// second one from the remembered miss (anvit 2026-12-15 04:00Z).
+// A new temporary tunnel's first visitor can arrive before the server's snapshot lists its decision (it
+// does so only after this edge reported the carrier): the answer without it is not a denial, so dispatch
+// waits for the decision.
 func TestSharedTLSAttachedCarrierWaitsForUnpublishedDecision(t *testing.T) {
 	const host = "new.tunnels.example.test"
 	clientTLS, serverTLS, _, _, _ := task24Certificates(t, host)
@@ -333,9 +332,9 @@ func (slowAuthority) RefreshForHost(ctx context.Context, _ string) ([]connectorp
 	return nil, ctx.Err()
 }
 
-// A peer forwards a visitor of a name whose route is here without a decision. The server is asked once more: a decision
-// or no answer in time takes the visitor (12-03 anvit 17:36Z: a timed-out answer gave the visitor a 503), an answer
-// without a decision refuses, so the peer tries the next holder instead of leaving the visitor waiting here.
+// A peer forwards a visitor of a name whose route is here without a decision. The server is asked once
+// more: a decision or no answer in time takes the visitor, an answer without a decision refuses, so the
+// peer tries the next holder.
 func TestSharedTLSAdmitAsksOnceForARouteWithoutDecision(t *testing.T) {
 	const host = "app.tunnels.example.test"
 	registry, _ := NewDataCarrierRouteRegistry(DataCarrierRouteRegistryConfig{})

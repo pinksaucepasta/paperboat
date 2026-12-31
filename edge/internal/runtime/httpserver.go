@@ -159,12 +159,10 @@ func (s *HTTPServer) Shutdown(ctx context.Context) error {
 // hold (each answer says Connection: close) before it closes whatever is left idle.
 const httpDrainGrace = 3 * time.Second
 
-// Drainer is the graceful stop of a public HTTP server during an edge handover, the drain Envoy and HAProxy use: stop
-// accepting (the replacement process owns the accept queue now), make every response from then on end its connection
-// (Connection: close, through Wrap), give clients a bounded grace to move off the connections they keep alive, then
-// Shutdown. A plain Shutdown closes idle keep-alive connections at once, so a client reusing one at that instant got a
-// bare EOF; now it gets its answer and a connection close to follow. (Server.SetKeepAlivesEnabled(false) is no help: it
-// closes the idle connections itself.)
+// Drainer is the graceful stop of a public HTTP server during an edge handover: stop accepting, end every
+// connection with its next response (Connection: close, through Wrap), give clients a bounded grace, then
+// Shutdown. A plain Shutdown closes idle keep-alive connections at once, and a client reusing one gets a
+// bare EOF (so does SetKeepAlivesEnabled(false)).
 type Drainer struct{ draining atomic.Bool }
 
 // Wrap marks every response as the last one on its connection once the drain has begun.

@@ -23,8 +23,8 @@ func CollectOffsetInventory[T any](ctx context.Context, request Request, path st
 	return items, err
 }
 
-// CollectOffsetInventoryPage reads at most maxItems items (0: every page) and the server's total, so a list
-// command shows one bounded page with its total instead of loading everything (PQ-04).
+// CollectOffsetInventoryPage reads at most maxItems items (0: every page) and the server's total, so a
+// list command shows one bounded page instead of loading everything.
 func CollectOffsetInventoryPage[T any](ctx context.Context, request Request, path string, filters url.Values, maxItems int) ([]T, int, error) {
 	limit := 200
 	if maxItems > 0 && maxItems < limit {
@@ -168,8 +168,8 @@ func CollectCursorInventory[T, F any](ctx context.Context, request Request, path
 	return items, failed, nil
 }
 
-// CollectKeysetPage reads at most maxItems items by the server's keyset cursor and returns the server's total
-// (PQ-04): {items, total, next_cursor}.
+// CollectKeysetPage reads at most maxItems items by the server's keyset cursor and returns the server's
+// total: {items, total, next_cursor}.
 func CollectKeysetPage[T any](ctx context.Context, request Request, path string, filters url.Values, maxItems int) ([]T, int, error) {
 	items, total := []T{}, 0
 	err := EachCursorPage(ctx, request, path, filters, min(200, max(1, maxItems)), func(fetch func(any) error) (int, string, error) {

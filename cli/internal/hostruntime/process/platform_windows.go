@@ -10,6 +10,7 @@ import (
 	"sort"
 	"strconv"
 	"strings"
+	"unsafe"
 
 	"golang.org/x/sys/windows"
 )
@@ -21,6 +22,44 @@ func platformExecutable(path string, info fs.FileInfo) bool {
 	attributes, err := windows.GetFileAttributes(windows.StringToUTF16Ptr(path))
 	return err == nil && attributes&windows.FILE_ATTRIBUTE_REPARSE_POINT == 0
 }
+
+// platformBetterShell is the Store's PowerShell 7 for a terminal that would get Windows PowerShell. It is looked up at
+// every start: its folder is named after its version and goes away at an update.
+func platformBetterShell(shell string) string {
+	if !strings.EqualFold(filepath.Base(shell), "powershell.exe") {
+		return ""
+	}
+	return storePowerShell()
+}
+
+// storePowerShell is this account's pwsh.exe from the Store, or "". Only Windows' own package list is asked, and the
+// folder is one only Windows writes to. A variable for tests.
+var storePowerShell = func() string {
+	family, err := windows.UTF16PtrFromString("Microsoft.PowerShell_8wekyb3d8bbwe")
+	if err != nil {
+		return ""
+	}
+	var count, length uint32
+	if code, _, _ := getPackagesByPackageFamily.Call(uintptr(unsafe.Pointer(family)), uintptr(unsafe.Pointer(&count)), 0, uintptr(unsafe.Pointer(&length)), 0); windows.Errno(code) != windows.ERROR_INSUFFICIENT_BUFFER || count == 0 || length == 0 {
+		return ""
+	}
+	names, text := make([]*uint16, count), make([]uint16, length)
+	if code, _, _ := getPackagesByPackageFamily.Call(uintptr(unsafe.Pointer(family)), uintptr(unsafe.Pointer(&count)), uintptr(unsafe.Pointer(&names[0])), uintptr(unsafe.Pointer(&length)), uintptr(unsafe.Pointer(&text[0]))); code != 0 || count == 0 {
+		return ""
+	}
+	folder := make([]uint16, windows.MAX_LONG_PATH)
+	size := uint32(len(folder))
+	if code, _, _ := getPackagePathByFullName.Call(uintptr(unsafe.Pointer(names[0])), uintptr(unsafe.Pointer(&size)), uintptr(unsafe.Pointer(&folder[0]))); code != 0 {
+		return ""
+	}
+	return filepath.Join(windows.UTF16ToString(folder), "pwsh.exe")
+}
+
+var (
+	kernelBase                 = windows.NewLazySystemDLL("kernelbase.dll")
+	getPackagesByPackageFamily = kernelBase.NewProc("GetPackagesByPackageFamily")
+	getPackagePathByFullName   = kernelBase.NewProc("GetPackagePathByFullName")
+)
 
 func platformShellArguments(path string) []string {
 	switch strings.ToLower(filepath.Base(path)) {

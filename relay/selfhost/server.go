@@ -447,8 +447,8 @@ func claimServerHandler(dir string, onClaim func(), observe func(context.Context
 	}))
 }
 
-// awaitServe returns when ServeTLS ends or ctx does. A real ServeTLS error that arrives together with the cancel is still the
-// answer: select picks at random between the two ready cases, and the shutdown path used to report only Shutdown's own error.
+// awaitServe returns when ServeTLS ends or ctx does. A real ServeTLS error that arrives together with the
+// cancel is still the answer, since select picks between ready cases at random.
 func awaitServe(ctx context.Context, srv *http.Server, done <-chan error) error {
 	select {
 	case err := <-done:

@@ -48,8 +48,11 @@ type layerEnvironmentService struct {
 	lookupOrder            uint64                                   // of the last lookup sent
 	lastLayers             map[envinject.LaunchContext]layerAnswer  // Paperboat's last answer, per launch context
 	// events says when this machine changed workspace; nil before pairing is done. An answer from before that is not used.
-	events *machineevents.Hub
-	moved  *machineevents.Subscription
+	events      *machineevents.Hub
+	moved       *machineevents.Subscription
+	restore     sync.Once  // of lastLayers from the disk
+	saveMu      sync.Mutex // one write of the kept answers at a time
+	savedLayers []byte     // what the file holds
 }
 
 func newLayerEnvironmentService(stateRoot string, base *url.URL, transport http.RoundTripper, registration runtimeidentity.Registration, credentials, observationCredentials managedSSHIdentitySource) *layerEnvironmentService {
@@ -71,15 +74,17 @@ func (s *layerEnvironmentService) moves() int64 {
 
 const forgetRetry = 30 * time.Second
 
-// forgetAfterMoves drops what this machine holds of the workspace it left: the answers in memory and the sealed values on
-// disk. What it may still read is fetched again by the next launch.
+// forgetAfterMoves drops what this machine holds of the workspace it left: the answers, in memory and on disk, and their
+// sealed values. What it may still read is fetched again by the next launch.
 func (s *layerEnvironmentService) forgetAfterMoves(ctx context.Context) {
 	forgotten := int64(0)
 	for {
 		if moves := s.moves(); moves != forgotten {
+			s.restoreAnswers(ctx)
 			s.lookupMu.Lock()
-			maps.DeleteFunc(s.lastLayers, func(_ envinject.LaunchContext, last layerAnswer) bool { return last.moves != moves })
+			maps.DeleteFunc(s.lastLayers, func(_ envinject.LaunchContext, last layerAnswer) bool { return !last.current(moves) })
 			s.lookupMu.Unlock()
+			s.saveAnswers()
 			if err := s.forgetRecords(ctx); err != nil {
 				if ctx.Err() == nil {
 					errorreport.Current().ObserveFailure(ctx, "paperboat-daemon", "environment_observation", "reconciliation", "internal_failure", err)

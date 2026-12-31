@@ -1,19 +1,10 @@
-// Package logging is the one logger setup of every Paperboat binary. It wraps a binary's own slog handler, which
-// keeps writing exactly what it wrote before, and hands each Error record (and each Warn record carrying Report) to
-// the component's error reporter, so nobody writes a reporting call next to a log call.
-//
-// The caller never waits for reporting: a forwarded record is read into a small content-free event, put on a bounded
-// queue without blocking, and sent from one background goroutine. A full queue drops the record and counts it.
-// Repeats from one source line are limited (reporting.FloodGuard), and the reporter applies its own limits behind
-// that.
-//
-// An event carries no text of the record: see reporting.LogEvent. A failure the code already reported explicitly is
-// not sent again when its record is logged with a context from reporting.MarkReported, and a record that reporting
-// itself logs (from the reporting, logging or sentry packages, or from inside a sink) never becomes an event.
-//
-// Prior art: Tailscale's types/logger RateLimitedFn (limit per format string, report what was held back) and its
-// logtail's bounded, lossy upload buffer; sentry-go's sentryslog handler forwards every attribute and sends on the
-// caller's goroutine, so it fits neither the privacy rules nor the forwarding path here.
+// Package logging is the one logger setup of every Paperboat binary. It wraps a binary's slog handler,
+// which keeps writing what it wrote, and hands each Error record (and each Warn carrying Report) to the
+// component's error reporter, so nobody writes a reporting call next to a log call.
+// The caller never waits: a record becomes a small event without the record's text (reporting.LogEvent) on
+// a bounded queue, sent from one goroutine; a full queue drops and counts. Repeats from one source line are
+// limited (reporting.FloodGuard). A record logged with a reporting.MarkReported context, or by the
+// reporting, logging or sentry packages or inside a sink, never becomes an event.
 package logging
 
 import (

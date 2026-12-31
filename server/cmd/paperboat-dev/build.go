@@ -38,7 +38,7 @@ func (s *settings) groups() []*group {
 	if out, err := exec.Command("git", "-C", s.root, "rev-parse", "HEAD").Output(); err == nil {
 		commit = strings.TrimSpace(string(out))
 	}
-	pb := program{module: "cli", pkg: "./cmd/pb", file: "pb", flags: devstack.PBFlags("dev-local", commit, s.api())}
+	pb := program{module: "cli", pkg: "./cmd/pb", file: "pb", flags: devstack.PBFlags(devVersion, commit, s.api())}
 	pbs := []program{pb}
 	if runtime.GOOS != "linux" {
 		pb.file, pb.environment = "pb-linux", []string{"GOOS=linux"}
@@ -50,6 +50,7 @@ func (s *settings) groups() []*group {
 			{module: "edge", pkg: "./cmd/paperboat-edge", file: "paperboat-edge"}, {module: "relay", pkg: "./cmd/paperboat-relay", file: "paperboat-relay"},
 			{module: "relay", pkg: "./cmd/paperboat-dev-node", file: "paperboat-dev-node"}}},
 		{name: "pb", modules: []string{"cli", "shared"}, programs: pbs},
+		{name: "services", modules: []string{"helper", "relay", "shared"}, programs: []program{{module: "helper", pkg: "./cmd/paperboat-dev-services", file: "paperboat-dev-services"}}},
 	}
 }
 

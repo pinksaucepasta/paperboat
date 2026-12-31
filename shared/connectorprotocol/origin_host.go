@@ -71,11 +71,9 @@ func ValidOriginHostName(value string) bool {
 	return true
 }
 
-// RestorePublicHost moves what the origin's answer says about originHost ("host:port", or a bare Host header) to the
-// public host: an app that was told it is originHost (localhost:3000), or that knows only its own address, redirects
-// there and scopes cookies to it, which the visitor's browser cannot reach or keep. A Location or Content-Location on
-// originHost moves to https://publicHost and a cookie Domain naming originHost is dropped, so the cookie binds to the
-// public host. Prior art: netbird proxy/internal/proxy/reverseproxy.go rewriteLocationFunc.
+// RestorePublicHost moves what the origin's answer says about originHost to the public host, which is all
+// the visitor's browser can reach: a Location or Content-Location on originHost moves to
+// https://publicHost, and a cookie Domain naming originHost is dropped so the cookie binds to publicHost.
 func RestorePublicHost(header http.Header, originHost, publicHost string) {
 	for _, name := range []string{"Location", "Content-Location"} {
 		if location, err := url.Parse(header.Get(name)); err == nil && location.Host != "" && onAuthority(location, originHost) {
