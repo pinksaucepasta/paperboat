@@ -598,12 +598,7 @@ func (g *guardServer) handle(ctx context.Context, conn controlConn, uid string, 
 		}
 		lease := &guardedLease{hostname: in.Hostname, ip: in.IP, port: in.Port, udp: udp, uid: uid, owner: conn, listener: listener}
 		g.leases[key] = lease
-		// shortcut: a lease that cannot be stored still serves; it only is not kept across a guard replacement.
-		// Nor is a UDP one: it queues nothing for the next guard, and its daemon binds it again within seconds.
-		if size := g.storedNameSize(lease); size > 0 && !udp && storeLease(lease) == nil {
-			lease.storedName = size
-			g.storedNames += size
-		}
+		g.store(lease)
 		g.policyPending = true
 		return listener, nil
 	case "apply":
@@ -612,6 +607,7 @@ func (g *guardServer) handle(ctx context.Context, conn controlConn, uid string, 
 		if err := g.persist(); err != nil {
 			return nil, err
 		}
+		g.storeRest()
 		return nil, g.ensurePolicy(ctx)
 	case "release":
 		if in.IP == splitdns.BrowserGatewayIP && gatewayRouting {
@@ -841,6 +837,31 @@ func (g *guardServer) removeUnservedNames(conn controlConn) bool {
 		}
 	}
 	return changed
+}
+
+// store keeps a lease's socket for the next guard. One that cannot be kept serves all the same, and its daemon binds it
+// again within seconds of a guard's replacement: a UDP one, which queues nothing, and those past maxStoredLeaseNames.
+func (g *guardServer) store(lease *guardedLease) {
+	if lease.udp || lease.storedName != 0 {
+		return
+	}
+	if _, route := lease.listener.(*gatewayRoute); route {
+		return // its gateway's shared socket is stored
+	}
+	if size := g.storedNameSize(lease); size > 0 && storeLease(lease) == nil {
+		lease.storedName = size
+		g.storedNames += size
+	}
+}
+
+// storeRest tries again for the sockets that could not be stored when they were opened: the store failed, or had no room.
+func (g *guardServer) storeRest() {
+	for _, lease := range g.leases {
+		g.store(lease)
+	}
+	for _, gateway := range g.gateways {
+		gateway.store()
+	}
 }
 
 // storedNameSize is what lease adds to the stored names, or 0 when it no longer fits.
