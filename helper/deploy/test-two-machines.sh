@@ -74,7 +74,7 @@ downloaded
 docker cp -q "$work/ca.crt" machine-b:/root/ca.crt
 line() { # [PART]: what the admin panel's line does on the machine
   local code; code=pbm_$(head -c 32 /dev/urandom | base64 -w0 | tr '+/' '-_' | tr -d =)
-  sql "insert into paperboat.installation_join_codes(code_hash,parts,created_by,expires_at) values(sha256('$code'),array['${1:-console}'],'operator_1',now()+interval '1 hour')"
+  sql "insert into paperboat.installation_join_codes(code_hash,parts,created_by,expires_at) values(sha256('$code'),array['${1:-console}'],'pbh admin machine',now()+interval '1 hour')"
   printf %s "$code" | there sh -c 'umask 077; cat >/root/join'
   there "$lib/pbh" install --api "https://api.$domain" --join-file /root/join --control-ca /root/ca.crt --endpoint-host "$(address machine-b)"
 }
@@ -175,7 +175,7 @@ sudo "$lib/pbh" apply
 line tracker >"$work/tracker" 2>&1 || fail "the error tracker was not added: $(cat "$work/tracker")"
 [ "$(sql "select count(*) from paperboat.installation_machines where 'tracker'=any(parts) and 'tracker'<>all(standby) and name='machine-b'")" = 1 ] || fail "the list of servers does not have it"
 there cat "$state/server/internal-ca.crt" >"$work/tracker-ca.crt"
-for _ in $(seq 60); do curl -fsS --max-time 10 --cacert "$work/tracker-ca.crt" --resolve "errors.$domain:443:$(address machine-b)" "https://errors.$domain/api/0/settings/" -o "$work/settings" 2>/dev/null && break; sleep 5; done
+for _ in $(seq 60); do curl -fsS --max-time 10 --cacert "$work/tracker-ca.crt" --resolve "errors.$domain:443:$(address machine-b)" "https://errors.$domain/api/settings/" -o "$work/settings" 2>/dev/null && break; sleep 5; done
 grep -q '"enableUserRegistration":false' "$work/settings" || fail "the tracker does not answer there: $(cat "$work/settings")"
 there "$lib/pbh" admin link | grep -q "https://errors.$domain/" || fail "no link to sign in to the tracker there"
 sudo grep -q "errors.$domain" "$state/server/env" || fail "the server does not report there"
