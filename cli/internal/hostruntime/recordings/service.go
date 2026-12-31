@@ -178,10 +178,12 @@ func readMeta(path string) (Meta, error) {
 	return meta, nil
 }
 
+// startAge is far longer than a start takes between making its directory and writing its index entry (one write).
+const startAge = 10 * time.Minute
+
 // scan reads every recording's index entry. At Open (cleanup), a directory without one is a recording
-// whose start failed half way, and is removed; later it may be a start in progress, and is skipped.
-// shortcut: Open's cleanup can remove a start another process has in progress at that instant; the
-// start then fails on its first segment and reports an error. Fine while starts are rare.
+// whose start failed half way, and is removed once older than startAge: a younger one may be a start another
+// process has in progress. Later it may be this process's own, and is skipped.
 func (s *Service) scan(cleanup bool) ([]Meta, error) {
 	entries, err := os.ReadDir(s.config.Root)
 	if err != nil {
@@ -195,7 +197,7 @@ func (s *Service) scan(cleanup bool) ([]Meta, error) {
 		meta, err := readMeta(filepath.Join(s.dir(entry.Name()), metaFile))
 		if err != nil || meta.ID != entry.Name() {
 			if errors.Is(err, os.ErrNotExist) || errors.Is(err, ErrInvalid) || err == nil {
-				if cleanup {
+				if info, statErr := entry.Info(); cleanup && statErr == nil && time.Since(info.ModTime()) > startAge {
 					_ = os.RemoveAll(s.dir(entry.Name()))
 				}
 				continue
