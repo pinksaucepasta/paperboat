@@ -46,8 +46,8 @@ export type Person = {
 }
 
 /**
- * Who is in a terminal: its machine says which accounts are attached, and the server tells the owner what to call them
- * (`people`): the name, else the email, and whether they came in with an account or with a join code ("guest").
+ * Who is in a terminal: its machine says who is attached, and the server what to call them (`people`): the name, else for
+ * the owner the email, and whether they came in with an account or with a join code ("guest").
  */
 export function peopleIn(attached: HostParticipant[], session: TerminalSession): Person[] {
   const byAccount = new Map<string, Person>()
@@ -80,18 +80,16 @@ export function peopleIn(attached: HostParticipant[], session: TerminalSession):
 }
 
 /**
- * The name shown for someone: their name when the server sends one, else "You" or "Owner"
- * for the two people the console can tell apart, "Guest" for a code join without a name, and a short
- * stable tag as the last resort.
+ * The name shown for someone: "You", their name when the server sends one, "Owner" for who opened it, "Guest" for a code
+ * join without a name, and a short stable tag as the last resort.
  */
 export function personName(
-  person: Pick<Person, "accountId" | "displayName" | "guest">,
-  session: TerminalSession,
+  person: Pick<Person, "accountId" | "role" | "displayName" | "guest">,
   meId: string | undefined,
 ) {
   if (person.accountId === meId) return "You"
   if (person.displayName) return person.displayName
-  if (person.accountId === session.owner_account) return "Owner"
+  if (person.role === "owner") return "Owner"
   if (person.guest) return "Guest"
   return `Participant ${person.accountId.slice(-4)}`
 }
@@ -169,8 +167,8 @@ export function TerminalPeople({
         ) : (
           <ul className="divide-y divide-divider border-b border-divider">
             {people.map((person) => {
-              const name = personName(person, session, meId)
-              const removable = isOwner && person.accountId !== session.owner_account
+              const name = personName(person, meId)
+              const removable = isOwner && person.role !== "owner"
               return (
                 <li
                   key={`${person.accountId}:${person.agent}`}
@@ -239,8 +237,7 @@ export function TerminalPeople({
           <AlertDialogHeader>
             <AlertDialogTitle>Let them type?</AlertDialogTitle>
             <AlertDialogDescription>
-              {allowing && personName(allowing, session, meId)} will be able to run commands on {session.target.name} as
-              you.
+              {allowing && personName(allowing, meId)} will be able to run commands on {session.target.name} as you.
             </AlertDialogDescription>
           </AlertDialogHeader>
           <AlertDialogFooter>
@@ -261,7 +258,7 @@ export function TerminalPeople({
         <RemoveParticipant
           session={session}
           person={removing}
-          name={personName(removing, session, meId)}
+          name={personName(removing, meId)}
           onClose={() => setRemoving(null)}
         />
       )}

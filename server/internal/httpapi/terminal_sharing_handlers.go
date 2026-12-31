@@ -32,6 +32,9 @@ func terminalSessionCatalog(service *usermachines.Service) http.HandlerFunc {
 			writeError(w, r, 500, "internal_error", "Terminal sessions could not be loaded.", err)
 			return
 		}
+		for i := range items {
+			items[i].HideOwner()
+		}
 		writeJSON(w, 200, SuccessResponse{Data: paging.ByOffset(items, query.Limit, query.Offset, total)})
 	}
 }

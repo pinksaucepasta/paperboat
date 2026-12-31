@@ -90,7 +90,7 @@ export const terminalTotalQuery = (workspace: string, closed: boolean, machine?:
 /** How often a terminal's page reads its sharing again. What happens in it comes from its machine at once. */
 export const terminalRefreshMs = 60_000
 
-/** One terminal as the server knows it: its name, machine, sharing and, for its owner, the names of people in it. */
+/** One terminal as the server knows it: its name, machine, sharing and the names of people in it. */
 export const terminalQuery = (id: string) =>
   queryOptions({
     queryKey: terminalKeys.session(id),

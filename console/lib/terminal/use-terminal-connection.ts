@@ -1331,7 +1331,7 @@ export function useTerminalConnection({
 
 export type TerminalConnection = ReturnType<typeof useTerminalConnection>
 
-/** One attachment as the host reports it: identities only; the owner gets names from /sharing. */
+/** One attachment as the host reports it: identities only, the server names them (`people`). */
 export type HostParticipant = {
   attachment_id: string
   account_id: string

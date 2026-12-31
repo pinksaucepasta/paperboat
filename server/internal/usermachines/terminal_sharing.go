@@ -63,7 +63,8 @@ type SharedTerminalSession struct {
 	ClosedAt     *time.Time           `json:"closed_at,omitempty"`
 	ClosedReason string               `json:"closed_reason,omitempty"`
 	Target       SharedTerminalTarget `json:"target"`
-	OwnerAccount string               `json:"owner_account"`
+	// OwnerAccount is the opener's account; for who does not manage the session, their terminaldetails.PersonID.
+	OwnerAccount string `json:"owner_account"`
 	// OwnerTeamID is the team that owns the session (set when it runs on a team machine in a team workspace); the
 	// console offers recording by hand to its owner only when it is set.
 	OwnerTeamID string                `json:"owner_team_id,omitempty"`
@@ -74,10 +75,17 @@ type SharedTerminalSession struct {
 	// InUse is whether anybody is attached to the running session, as its host last reported. It is false for a viewer
 	// who may not know who is attached (one with a browser link alone).
 	InUse bool `json:"in_use"`
-	// People name the accounts and guests who may be attached, for the owner's view of one session: the machine alone
-	// says who is (shared/terminaldetails), by id.
+	// People name the accounts and guests who may be attached, in the view of one session: the machine alone says who is
+	// (shared/terminaldetails), by id.
 	People            []SessionPerson `json:"people,omitempty"`
 	RuntimeGeneration uint64          `json:"-"`
+}
+
+// HideOwner keeps the opener's account from who does not manage the session.
+func (v *SharedTerminalSession) HideOwner() {
+	if !v.CanManage {
+		v.OwnerAccount = terminaldetails.PersonID(v.ID, v.OwnerAccount)
+	}
 }
 
 func (s *Service) TerminalSessionCatalog(ctx context.Context, account string) ([]SharedTerminalSession, error) {
@@ -337,9 +345,10 @@ func (s *Service) TerminalSessionSharing(ctx context.Context, account, sessionID
 	if item, err = s.observeTerminalState(ctx, item); err != nil {
 		return item, err
 	}
-	if item.CanManage && !terminalSessionRuntimeClosed(item.RuntimeState) {
-		item.People, err = s.terminalPeople(ctx, item.OwnerAccount, item.ID)
+	if !terminalSessionRuntimeClosed(item.RuntimeState) {
+		item.People, err = s.terminalPeople(ctx, item.OwnerAccount, account, item.ID)
 	}
+	item.HideOwner()
 	return item, err
 }
 

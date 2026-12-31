@@ -13384,6 +13384,7 @@ export interface components {
              * @description Present for confirmed-closed non-default sessions; server metadata expires 30 days after close and host record deletion is queued. Updated hosts clear recent output when the process closes or exits, including during recovery, while preserving the default session identity. Offline or older hosts may retain prior output until updated and reconnected. Reserved default sessions omit this field.
              */
             expires_at?: string;
+            /** @description The opener's account; for a caller who does not manage the session, an ID that stands for them in this session alone. */
             owner_account: string;
             can_manage: boolean;
             /** @enum {unknown} */
@@ -13437,7 +13438,7 @@ export interface components {
              * @description When the session was closed; present only once it is closed.
              */
             closed_at?: string;
-            /** @description For the owner's view of one open session: the names of the accounts and guests who may be attached. The machine says who is, by account_id. */
+            /** @description In the view of one open session: the names of the accounts and guests who may be attached. The machine says who is, by account_id. A caller who does not manage the session gets no emails, and for everybody else an ID that stands for them in this session alone. */
             people?: {
                 account_id: string;
                 /** @enum {unknown} */

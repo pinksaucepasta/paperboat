@@ -80,7 +80,7 @@ type SharedTerminalSession struct {
 		RecentOutputWarning string                 `json:"recent_output_warning"`
 	} `json:"sharing"`
 	Participants []SharedTerminalParticipant `json:"participants"`
-	// People names, for the session's owner, who may be attached; the machine says who is, by account ID.
+	// People names who may be attached; the machine says who is, by the same ID.
 	People                []SharedTerminalParticipant `json:"people,omitempty"`
 	ParticipantsAvailable bool                        `json:"participants_available"`
 }

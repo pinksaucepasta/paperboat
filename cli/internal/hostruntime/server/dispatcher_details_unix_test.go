@@ -61,7 +61,11 @@ func detailsDispatcher(t *testing.T) (*Dispatcher, *privateSessions) {
 }
 
 func detailsClaims(people bool, ids ...string) auth.Claims {
-	return auth.Claims{CredentialClass: terminaldetails.CredentialClass, Scope: terminaldetails.Scopes(people), EnvironmentID: "env_1", MachineID: "machine_1", UserID: "usr_1", AccountID: "usr_1", AssignmentID: "access_1", RequestHash: terminaldetails.SessionsHash(ids)}
+	scope := ""
+	if people {
+		scope = terminaldetails.ScopePeople
+	}
+	return auth.Claims{CredentialClass: terminaldetails.CredentialClass, Scope: terminaldetails.Scopes(scope), EnvironmentID: "env_1", MachineID: "machine_1", UserID: "usr_1", AccountID: "usr_1", AssignmentID: "access_1", RequestHash: terminaldetails.SessionsHash(ids)}
 }
 
 func readDetails(t *testing.T, d *Dispatcher, authorization Authorization, ids ...string) (terminaldetails.Answer, string) {
@@ -90,6 +94,15 @@ func TestTerminalDetailsAnswerExactlyTheGrant(t *testing.T) {
 	}
 	if answer, code = readDetails(t, d, Authorization{Value: detailsClaims(false, "one")}, "one"); code != "" || len(answer.Sessions) != 1 || answer.Sessions[0].Participants != nil {
 		t.Fatalf("without the people scope: %q %+v", code, answer)
+	}
+	// Who does not manage the terminal is told no account but their own.
+	others := detailsClaims(true, "one")
+	others.Scope = terminaldetails.Scopes(terminaldetails.ScopeOthers)
+	for viewer, want := range map[string]string{"usr_1": terminaldetails.PersonID("one", "usr_secret_guest"), "usr_secret_guest": "usr_secret_guest"} {
+		others.AccountID = viewer
+		if answer, code = readDetails(t, d, Authorization{Value: others}, "one"); code != "" || len(answer.Sessions) != 1 || (*answer.Sessions[0].Participants)[0].AccountID != want {
+			t.Fatalf("%s was told %q %+v, want %s", viewer, code, answer, want)
+		}
 	}
 	// A silent terminal is read once, however often a grant is used.
 	if _, code = readDetails(t, d, Authorization{Value: detailsClaims(true, "stalled")}, "stalled"); code != "" || sessions.stalled.Load() != 1 {

@@ -268,15 +268,12 @@ against a live machine from this console; that needs a signed-in browser on the 
 
 Server gaps the UI works around:
 
-- **Changing someone's role while they're connected.** Typing is granted by email
-  (`interactive_emails`) and participants have no email, so the People panel can only remove
-  people. Needed: set viewer/interactive by account id on a live terminal.
-- **Who is typing.** No input-attribution event, so the panel cannot show who is typing now.
 - **What a terminal shows comes from its machine** (`lib/terminal/details.ts`): title, folder, program and who is attached.
   The list shows its rows at once from the server, asks the server for a signed grant (`terminal-sessions/details`) and
   each machine over the page's encrypted channel (six connections at most), and fills the held places in; every 15 s, or
-  60 s with more than six machines on the page. An open terminal is told on its own stream. The server gives the owner
-  the names behind the account ids (`people` of `/sharing`); a guest or viewer sees "Owner" and "Participant 9f3a".
+  60 s with more than six machines on the page. An open terminal is told on its own stream. The server gives
+  everybody in the terminal the names behind the ids (`people` of `/sharing`, or of `/browser-session` for guests);
+  emails and account ids go to the owner only, other people get an id made for that terminal.
 - **Guests in the People panel.** While the code is open, code access lists admitted guests, not who is connected;
   `participants[]` does not say whether guests appear there.
 - **Reading the join code back.** The code comes back only in the response that creates it, so
@@ -286,7 +283,7 @@ Server gaps the UI works around:
 - **Joining with a code** works without an account: `/terminal/{id}` sends people with access to the
   terminal and asks everyone else for the code and a name. The console relay lets exactly
   `code-join` and `guest-browser-ticket` through without a session (the control plane checks the
-  origin and the terminal's guest cookie). Guests see account ids only, not names. Invites and the Share link carry `?join=code`, which only picks the first screen
+  origin and the terminal's guest cookie). Invites and the Share link carry `?join=code`, which only picks the first screen
   (code form vs. sign in); the server alone decides access and never says whether codes are on.
 - **Signed-in people without access join with a code as guests.** `code-join` ignores the account,
   so they show up under the name they type, not their identity. Linking the guest to the account

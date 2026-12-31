@@ -50,6 +50,8 @@ type terminalOutputStream struct {
 	clientID          string
 	generation        uint64
 	unregisterScreens func()
+	// withoutAccounts is a stream of somebody who does not manage the terminal.
+	withoutAccounts bool
 	// participants is the last participant list this stream reported; participantsCheckedAt
 	// bounds how often a busy stream looks again.
 	participants          string
@@ -100,6 +102,9 @@ func (s *terminalOutputStream) changeEvent(snapshot session.Snapshot) error {
 		for i := range snapshot.Participants {
 			snapshot.Participants[i].Typing = false
 		}
+	}
+	if s.withoutAccounts {
+		snapshot.Participants = withoutAccounts(s.sessionID, s.accountID, snapshot.Participants)
 	}
 	signature := strings.Join([]string{participantSignature(snapshot.Participants), snapshot.Title, snapshot.CurrentDirectory, snapshot.ForegroundProcess, status.State, status.Kind, status.App, status.Message}, "\x02")
 	if signature == s.participants {
@@ -218,7 +223,7 @@ func (d *Dispatcher) openTerminalStream(ctx context.Context, authorization Autho
 	if response.Session.Snapshot.Recording != nil {
 		recordingID = response.Session.Snapshot.Recording.ID
 	}
-	stream := &terminalOutputStream{recordingID: recordingID, manager: d.config.Sessions, sessionID: request.SessionID, attachmentID: response.AttachmentID, attachmentLease: response.AttachmentLease, expectedGeneration: expectedGeneration, checkpointSent: true, accountID: authorization.AccountID, clientID: authorization.ClientID, generation: generation}
+	stream := &terminalOutputStream{recordingID: recordingID, manager: d.config.Sessions, sessionID: request.SessionID, attachmentID: response.AttachmentID, attachmentLease: response.AttachmentLease, expectedGeneration: expectedGeneration, checkpointSent: true, accountID: authorization.AccountID, clientID: authorization.ClientID, generation: generation, withoutAccounts: !managesTerminal(authorization)}
 	if authorization.BrowserTerminal || request.AtLiveBoundary {
 		// A browser stays a control-only attachment on the shared feed; a resuming one gets the output it missed
 		// instead of a screen (prepareTerminalCheckpoint).

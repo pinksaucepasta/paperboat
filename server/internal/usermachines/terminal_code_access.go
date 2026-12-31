@@ -1,6 +1,7 @@
 package usermachines
 
 import (
+	"cmp"
 	"context"
 	"crypto/hmac"
 	"crypto/rand"
@@ -349,7 +350,9 @@ func (s *Service) TerminalBrowserSession(ctx context.Context, accountID, guestID
 	if err != nil || !sameTerminalBrowserDecision(decision, current) {
 		return SharedTerminalSession{}, ErrTerminalSessionNotFound
 	}
-	return out, nil
+	out.People, err = s.terminalPeople(ctx, decision.OwnerAccountID, cmp.Or(guestID, accountID), sessionID)
+	out.HideOwner()
+	return out, err
 }
 
 const terminalCodeAlphabet = "23456789ABCDEFGHJKLMNPQRSTUVWXYZ" // Ambiguous characters excluded; generated without modulo bias.

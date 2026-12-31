@@ -107,7 +107,7 @@ func TestTerminalCodeAccessLifecycleAndBoundsPostgres(t *testing.T) {
 		t.Fatalf("guest viewer %+v: %v", decision, err)
 	}
 	metadata, err := service.TerminalBrowserSession(ctx, "", guest.ID, session)
-	if err != nil || metadata.CanManage || metadata.OwnerAccount != owner || metadata.Role != "viewer" {
+	if err != nil || metadata.CanManage || metadata.OwnerAccount != terminaldetails.PersonID(session, owner) || metadata.Role != "viewer" {
 		t.Fatalf("guest metadata %+v: %v", metadata, err)
 	}
 	observed, err := service.TerminalCodeAccess(ctx, owner, session)
