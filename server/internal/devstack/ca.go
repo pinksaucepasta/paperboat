@@ -124,7 +124,7 @@ func (c *CA) Leaf(names []string, addresses ...net.IP) (tunnelcert.CertificateBu
 		Issuer:        c.certificate.Subject.CommonName, NotBefore: template.NotBefore, NotAfter: template.NotAfter}, nil
 }
 
-// Issue, IssueLeaf, IssueDNS01 and IssueDNS01Names make the CA the issuer of the server's certificate runtime.
+// Issue and the methods below make the CA the issuer of the server's certificate runtime.
 func (c *CA) Issue(ctx context.Context, request tunnelcert.IssueRequest) (tunnelcert.CertificateBundle, error) {
 	return c.IssueDNS01(ctx, request.Domain)
 }
