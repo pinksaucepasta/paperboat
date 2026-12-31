@@ -477,44 +477,40 @@ function TerminalName({
   const name = terminalLabel(session, details)
   const ownName = name !== session.name ? session.name : undefined
   const status = open && !isAway(session) ? details?.status : undefined
-  // What the program says, or the made-up name under the shell's title, small and muted, as the app's list shows it: inline it widened the
-  // name column until other columns had no room. The second line is always there (blank without a made-up name),
-  // so every row keeps the same height.
-  const label = (muted?: boolean) => (
-    <>
-      <span className={cn("truncate-x min-w-0 font-medium trim-cap", muted && "text-muted-foreground")}>{name}</span>
-      <span className="truncate text-xs font-normal text-muted-foreground">
-        {status?.message || ownName || "\u00a0"}
-      </span>
-    </>
-  )
+  const label = "truncate-x min-w-0 font-medium trim-cap"
   return (
     <div className="flex min-w-0 items-center gap-2">
-      <span className="flex min-w-0 items-baseline gap-1.5">
-        <WithDot
-          capitals
-          dot={open && <TerminalDot session={session} details={details} now={now} machines={machines} />}
-        >
-          {open && !isAway(session) ? (
-            // Terminals open in their own tab, like a meeting from a calendar.
-            <a
-              href={hrefOf(session)}
-              target="_blank"
-              rel="noopener"
-              className="flex min-w-0 flex-col after:absolute after:inset-0"
-            >
-              {label()}
-            </a>
-          ) : (
-            // A closed terminal's shell is gone, and an unreachable one can't be opened until its machine is back.
-            <span className="flex min-w-0 flex-col">{label(true)}</span>
+      <span className="flex min-w-0 flex-col">
+        <span className="flex min-w-0 items-baseline gap-1.5">
+          <WithDot
+            capitals
+            dot={open && <TerminalDot session={session} details={details} now={now} machines={machines} />}
+          >
+            {open && !isAway(session) ? (
+              // Terminals open in their own tab, like a meeting from a calendar.
+              <a
+                href={hrefOf(session)}
+                target="_blank"
+                rel="noopener"
+                className={cn(label, "after:absolute after:inset-0")}
+              >
+                {name}
+              </a>
+            ) : (
+              // A closed terminal's shell is gone, and an unreachable one can't be opened until its machine is back.
+              <span className={cn(label, "text-muted-foreground")}>{name}</span>
+            )}
+          </WithDot>
+          {status && (
+            <span className="shrink-0 text-xs text-muted-foreground trim-cap" aria-hidden>
+              {statusWords[status.state]}
+            </span>
           )}
-        </WithDot>
-        {status && (
-          <span className="hidden shrink-0 text-xs text-muted-foreground sm:inline" aria-hidden>
-            {statusWords[status.state]}
-          </span>
-        )}
+        </span>
+        {/* What the program says, or the made-up name under the shell's title, small and muted, as the app's list shows it:
+            inline it widened the name column until other columns had no room. The line is always there (blank without
+            either), so every row keeps the same height. */}
+        <span className="truncate text-xs text-muted-foreground">{status?.message || ownName || "\u00a0"}</span>
       </span>
       {/* Someone else's terminal; your own need no label. */}
       {session.role !== "owner" && (
