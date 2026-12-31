@@ -28,14 +28,18 @@ func TestMissedOutputComesFromTheHostsHistory(t *testing.T) {
 	for name, test := range map[string]struct {
 		pages map[uint64]protocol.TerminalHistoryPage
 		want  string
+		live  int // frames the program prints before the history answer
 	}{
 		"kept": {map[uint64]protocol.TerminalHistoryPage{
 			0:  {Boundary: 26, Chunks: []protocol.TerminalHistoryChunk{chunk(12, 20), chunk(20, 26)}, NextBefore: 12},
 			12: {Chunks: []protocol.TerminalHistoryChunk{chunk(0, 12)}},
-		}, output[5:30]},
+		}, output[5:30], 0},
+		"kept while the program prints": {map[uint64]protocol.TerminalHistoryPage{
+			0: {Boundary: 26, Chunks: []protocol.TerminalHistoryChunk{chunk(0, 26)}},
+		}, output[5:36], 6},
 		"gone": {map[uint64]protocol.TerminalHistoryPage{
 			0: {Boundary: 26, Chunks: []protocol.TerminalHistoryChunk{chunk(12, 26)}},
-		}, terminalprotocol.ReplayGapMarker + terminalModesOff + "\x1b[?1006hSCREEN" + output[24:30]},
+		}, terminalprotocol.ReplayGapMarker + terminalModesOff + "\x1b[?1006hSCREEN" + output[24:30], 0},
 	} {
 		t.Run(name, func(t *testing.T) {
 			server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
@@ -83,6 +87,9 @@ func TestMissedOutputComesFromTheHostsHistory(t *testing.T) {
 						_ = ws.Write(context.Background(), websocket.MessageBinary, screen)
 						writeHelperTestBinary(t, ws, 10, 24, []byte(output[24:30]))
 					case request.Action == "history":
+						for i := range test.live {
+							writeHelperTestBinary(t, ws, 10, uint64(30+i), []byte(output[30+i:31+i]))
+						}
 						page, _ := json.Marshal(map[string]any{"result": test.pages[request.Before]})
 						answer(frame, "response", string(page))
 					}
@@ -93,7 +100,15 @@ func TestMissedOutputComesFromTheHostsHistory(t *testing.T) {
 			u.Scheme, u.Path = strings.Replace(u.Scheme, "http", "ws", 1), "/v1/runtime"
 			cursor := 0
 			target := &resolver.TerminalTarget{Protocol: "paperboat.terminal.v1", Auth: resolver.AuthTarget{Method: "bearer", Token: "helper-token"}, SessionID: "ses_gap", AfterSequence: 5, SequenceSink: func(value int) { cursor = value }}
-			conn, err := dialTestHelperTerminal(context.Background(), u.String(), target)
+			link, _, err := websocket.Dial(context.Background(), u.String(), &websocket.DialOptions{Subprotocols: []string{helperWebSocketSubprotocol}, CompressionMode: websocket.CompressionDisabled})
+			if err != nil {
+				t.Fatal(err)
+			}
+			message := &helperWebSocketConnection{ws: link}
+			if _, err := helperHandshake(context.Background(), message); err != nil {
+				t.Fatal(err)
+			}
+			conn, err := newInitializedHelperTerminalConn(context.Background(), message, target, 1)
 			if err != nil {
 				t.Fatal(err)
 			}
@@ -102,7 +117,7 @@ func TestMissedOutputComesFromTheHostsHistory(t *testing.T) {
 			if _, err := io.ReadFull(conn, got); err != nil || string(got) != test.want {
 				t.Fatalf("read %q (%v), want %q", got, err, test.want)
 			}
-			if cursor != 30 {
+			if cursor != 30+test.live {
 				t.Fatalf("the cursor is at %d", cursor)
 			}
 		})

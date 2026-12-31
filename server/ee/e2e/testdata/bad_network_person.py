@@ -140,7 +140,7 @@ def start():
         return False
     program, shell, buf, next_line, sent, waiting, number = True, b"", b"", 0, b"", {}, 0
     write(b"clear; " + " ".join(sys.argv[2:]).encode() + b"\n")
-    ok = spin(lambda: b"#0000000000" in buf or case.lines > 0, 30)
+    ok = spin(lambda: case.lines > 0, 30)
     case.strange.clear() # the command's own echo
     case.missing = 0
     return ok

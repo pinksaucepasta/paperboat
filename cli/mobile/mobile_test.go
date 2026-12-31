@@ -31,6 +31,7 @@ import (
 	"github.com/pinksaucepasta/paperboat/cli/internal/lanroute"
 	"github.com/pinksaucepasta/paperboat/cli/internal/peertransport/networkmonitor"
 	"github.com/pinksaucepasta/paperboat/cli/internal/peertransport/tailnet"
+	"github.com/pinksaucepasta/paperboat/cli/internal/resolver"
 	"github.com/pinksaucepasta/paperboat/cli/internal/tunnel"
 	wire "github.com/pinksaucepasta/paperboat/shared/machineservices"
 	"github.com/pinksaucepasta/paperboat/shared/supportref"
@@ -505,6 +506,11 @@ func TestTypedAheadInputOnlyReplaysIntoAQuickResume(t *testing.T) {
 		{"fresh attach after a drop", false, 0, ""},
 		{"late resume", true, 2 * pendingInputAge, ""},
 	} {
+		// Keys a silent link already took are in the queue, and the next link sends them: they are not "not sent".
+		term.queue = resolver.NewTerminalInputQueue(4)
+		if _, err := term.queue.Enqueue([]byte("sent by the next link")); err != nil {
+			t.Fatal(err)
+		}
 		term.mu.Lock()
 		term.conn, term.linked, term.pending, term.pendingAt = nil, false, []byte("ls\r"), time.Now().Add(-tc.age)
 		term.mu.Unlock()
@@ -514,8 +520,12 @@ func TestTypedAheadInputOnlyReplaysIntoAQuickResume(t *testing.T) {
 		if got := string(conn.written); got != tc.want {
 			t.Errorf("%s: replayed %q, want %q", tc.name, got, tc.want)
 		}
-		if said := waitEvent(t, events, func(e map[string]any) bool { return e["state"] == "attached" })["message"] == unsentMessage; said != (tc.want == "") {
-			t.Errorf("%s: the person was told that the keys were not sent: %v", tc.name, said)
+		message := waitEvent(t, events, func(e map[string]any) bool { return e["state"] == "attached" })["message"]
+		if tc.want == "" && message != "The last keys you typed were not sent. Check the screen before typing again." || tc.want != "" && message != nil {
+			t.Errorf("%s: the person was told %q", tc.name, message)
+		}
+		if len(term.queue.After(0)) != 1 {
+			t.Errorf("%s: the queued keys did not stay for the next link", tc.name)
 		}
 		term.unsentAt = time.Time{}
 	}

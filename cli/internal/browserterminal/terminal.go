@@ -120,7 +120,8 @@ type client struct {
 	attached        bool
 	stopping        atomic.Bool
 	ended           atomic.Bool
-	heard           atomic.Int64 // unix nanos of the last frame from the machine (watchSilence)
+	heard           atomic.Int64  // unix nanos of the last frame from the machine (watchSilence)
+	sent, answered  atomic.Uint64 // the last input sequence queued, and the last the machine answered
 	stalled         atomic.Bool
 	stopOnce        sync.Once
 	keyEvents       chan browserbroadcast.Epoch
@@ -550,12 +551,16 @@ func (connection *client) readTerminalStream(stream io.Reader) error {
 				Event string `json:"event"`
 				State string `json:"state"`
 				Final uint64 `json:"final_sequence"`
+				Input uint64 `json:"sequence"` // of a terminal_input_result
 				Exit  *struct {
 					Code   int    `json:"code"`
 					Signal string `json:"signal"`
 				} `json:"exit"`
 			}
 			_ = json.Unmarshal(frame.Payload, &event)
+			if event.Event == "terminal_input_result" {
+				connection.answered.Store(event.Input)
+			}
 			if event.Event == wire.EventStreamEnd && connection.config.Mode == connectionModeRecording && connection.page.replayContinues() {
 				continue
 			}
@@ -764,6 +769,7 @@ func (connection *client) sendInput(data []byte) error {
 		return err
 	}
 	connection.inputSequence = sequence
+	connection.sent.Store(sequence)
 	return nil
 }
 

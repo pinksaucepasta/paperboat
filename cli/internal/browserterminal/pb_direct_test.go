@@ -285,10 +285,14 @@ func TestPBJoinsASharedTerminal(t *testing.T) {
 
 	say(terminal, "before")
 	seen.wait(t, ctx, "said-before")
-	time.Sleep(time.Second) // its last output, such as the prompt, is no answer to what is typed next
+	// Output that was under way arrives after the lost typing: it is no answer to it.
+	if _, err := terminal.Write([]byte("sleep 1; echo said-" + quiet + "later\r")); err != nil {
+		t.Fatal(err)
+	}
+	time.Sleep(200 * time.Millisecond)
 	edge.deaf.Store(true)
 	say(terminal, "lost")
-	time.Sleep(200 * time.Millisecond) // it leaves pb
+	seen.wait(t, ctx, "said-later")
 	lose(terminal)
 	edge.deaf.Store(false)
 	terminal, seen = dial()

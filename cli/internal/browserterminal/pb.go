@@ -78,8 +78,7 @@ func (j *Joiner) attached(t *Terminal) string {
 	}
 	if last.client.writes.lostInput.Load() {
 		notice += "\r\n[" + inputNotSent + "]"
-		// shortcut: output that was under way hides lost typing, until the machine says which input it took.
-	} else if last.typed.Load() > max(last.shown.Load(), last.client.heard.Load()) {
+	} else if last.client.sent.Load() > last.client.answered.Load() {
 		notice += "\r\n[" + inputUncertain + "]"
 	}
 	if notice != "" {
@@ -99,8 +98,6 @@ type Terminal struct {
 	client *client
 	joiner *Joiner
 	again  bool // the local terminal already shows an earlier screen
-
-	typed, shown atomic.Int64 // unix nanos of the last input and the last output
 
 	mu       sync.Mutex
 	changed  *sync.Cond
@@ -190,7 +187,6 @@ func (t *Terminal) event(kind string, values map[string]any) {
 	case "output":
 		data, _ := values["data"].([]byte)
 		next, _ := strconv.ParseUint(values["next_sequence"].(string), 10, 64)
-		t.shown.Store(time.Now().UnixNano())
 		t.mu.Lock()
 		defer t.mu.Unlock()
 		for len(t.output) >= pbOutputLimit && !t.over {
@@ -300,7 +296,6 @@ func (t *Terminal) Write(p []byte) (int, error) {
 		err := t.client.sendInput(chunk)
 		if err == nil {
 			sent += len(chunk)
-			t.typed.Store(time.Now().UnixNano())
 			continue
 		}
 		if errors.Is(err, errWriteQueueFull) {
