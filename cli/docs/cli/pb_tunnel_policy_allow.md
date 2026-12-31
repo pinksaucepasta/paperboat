@@ -10,7 +10,7 @@ policy lasts --expires (default 8h, must be positive). To change an existing pol
 --id together with the --generation you last saw. A replacement application on the same port
 inherits the access.
 
-Global options () apply to this command too; see pb(1).
+Global options (--config, --json, --no-customization, --server, --workspace) apply to this command too; see pb(1).
 
 ```
 pb tunnel policy allow <machine> <port|url> [flags]

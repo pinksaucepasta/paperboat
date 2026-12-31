@@ -43,6 +43,12 @@ func Generate(root *cobra.Command, header string) (map[string][]byte, error) {
 	}
 	index.WriteString("\n\n| Command | Description |\n| --- | --- |\n")
 	var short []string
+	var globals []string // read before the walk, which hides them while it is inside a command
+	root.PersistentFlags().VisitAll(func(flag *pflag.Flag) {
+		if !flag.Hidden {
+			globals = append(globals, "--"+flag.Name)
+		}
+	})
 	var visit func(*cobra.Command)
 	visit = func(c *cobra.Command) {
 		if c != root && (!c.IsAvailableCommand() || c.IsAdditionalHelpTopicCommand()) {
@@ -63,12 +69,6 @@ func Generate(root *cobra.Command, header string) (map[string][]byte, error) {
 		if c != root {
 			// The global options are hidden below, so the page says they
 			// apply here too and where they are documented.
-			var globals []string
-			root.PersistentFlags().VisitAll(func(flag *pflag.Flag) {
-				if !flag.Hidden {
-					globals = append(globals, "--"+flag.Name)
-				}
-			})
 			c.Long += fmt.Sprintf("\n\nGlobal options (%s) apply to this command too; see %s(1).", strings.Join(globals, ", "), root.Name())
 		}
 		// The root's persistent (global) options are documented once, on the

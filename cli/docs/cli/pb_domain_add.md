@@ -13,7 +13,7 @@ With --for private the domain names your machines: homelab.home.example.com, 300
 and the services on them open on every computer and app machine of the workspace, and nowhere else. A workspace has
 one such domain, and nothing has to be set up on the computers.
 
-Global options () apply to this command too; see pb(1).
+Global options (--config, --json, --no-customization, --server, --workspace) apply to this command too; see pb(1).
 
 ```
 pb domain add <domain> [flags]
