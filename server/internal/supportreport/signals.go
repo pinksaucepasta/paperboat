@@ -29,7 +29,7 @@ type signalState struct {
 	sampleRate       float64
 	mu               sync.Mutex
 	minutes          [7]reporting.MinuteCounter // under mu; one window per kind, each rolled when it is next used
-	dropped          [6]atomic.Uint64
+	dropped          [7]atomic.Uint64
 	toldLogs         atomic.Uint64
 	metricRules      map[string]sharedmetrics.Descriptor
 	snapshot         func()

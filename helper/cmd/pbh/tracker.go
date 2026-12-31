@@ -143,7 +143,7 @@ var (
 // Without the tracker it does nothing.
 func addTracker(ctx context.Context, dir string, c containers.ServerConfig, file *settings.File, away *awayTracker, write bool, connection string, extra map[string]string) (*containers.TrackerKeys, error) {
 	if away == nil && write {
-		if err := containers.WriteTrackerSetup(dir, nil); err != nil {
+		if err := errors.Join(containers.WriteTrackerSetup(dir, nil), containers.SaveTrackerMachine(dir, nil)); err != nil {
 			return nil, err
 		}
 	}

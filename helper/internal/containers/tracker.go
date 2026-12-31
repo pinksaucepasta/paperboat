@@ -106,11 +106,24 @@ func SaveTrackerMachine(dir string, m *installation.TrackerMachine) error {
 	return WritePrivateFile(trackerMachineFile(dir), data)
 }
 
-// WriteTrackerSetup leaves setup for the server to hand to its machine, or takes it away.
+// WriteTrackerSetup leaves setup for the server to hand to its machine, or takes it away. What that machine had to read errors with
+// does not work any more at the next tracker.
 func WriteTrackerSetup(dir string, setup *installation.TrackerSetup) error {
 	path := filepath.Join(serverDataDir(dir), installation.TrackerSetupFile)
 	if setup == nil {
-		return removeFile(path)
+		if !fileExists(path) {
+			return nil
+		}
+		keys, err := LoadTrackerKeys(dir, false)
+		if err != nil {
+			return err
+		}
+		keys.Token, keys.Secret = "", ""
+		data, err := json.Marshal(keys)
+		if err != nil {
+			return err
+		}
+		return errors.Join(WritePrivateFile(trackerKeysFile(dir), data), removeFile(path))
 	}
 	if err := os.MkdirAll(serverDataDir(dir), 0o700); err != nil {
 		return err

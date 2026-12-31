@@ -36,7 +36,7 @@ func KeptFiles(dir string) (map[string][]byte, error) {
 		}
 		// Not what pbh writes anew, a file that is being written, or maintenance, which a restored server does not start in.
 		name := entry.Name()
-		if !entry.Type().IsRegular() || name == installation.ShownSettingsFile || name == "maintenance.json" || strings.HasPrefix(name, ".") {
+		if !entry.Type().IsRegular() || name == installation.ShownSettingsFile || name == installation.TrackerSetupFile || name == "maintenance.json" || strings.HasPrefix(name, ".") {
 			return nil
 		}
 		return keep(path)

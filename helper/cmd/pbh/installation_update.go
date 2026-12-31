@@ -77,8 +77,6 @@ type updateFollower struct {
 	looked  time.Time
 	checked time.Time
 	said    checkFailures
-	// trackerTried: see followTracker.
-	trackerTried time.Time
 }
 
 func followInstallation(ctx context.Context, dir string, out io.Writer) {

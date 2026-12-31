@@ -172,7 +172,7 @@ For the error tracker, first take `tracker` out in the same way. Its data stays:
 that one machine, over TLS and only into the tracker's part. The database restarts for it, so Paperboat is away for a few seconds. When
 the new machine can't reach port 5432 of the database's machine, its command says so: open it in the firewall, for that machine only.
 **Remove server** closes the database again. With the database on a machine of its own, first add the new machine's address to
-`PAPERBOAT_DATABASE_CLIENTS` there and run `pbh apply`.
+`PAPERBOAT_DATABASE_CLIENTS` there and run `pbh apply`, and take it out again after **Remove server**.
 
 **The database on its own machine**: run the install command there first, choose **Join my existing
 installation** and **Database**. It ends with a **connection string**, which also contains the certificate and

@@ -124,6 +124,12 @@ func TestAddTrackerElsewhere(t *testing.T) {
 	if _, err := os.Stat(path); !os.IsNotExist(err) {
 		t.Error("the database's password is left for a machine that is gone")
 	}
+	if m, err := containers.LoadTrackerMachine(dir); m != nil || err != nil {
+		t.Error("the machine is still known", err)
+	}
+	if again, err := containers.LoadTrackerKeys(dir, true); err != nil || again.Token == keys.Token || again.Projects["pb"] != keys.Projects["pb"] {
+		t.Error("the machine that is gone can still read errors", err)
+	}
 	here, _ := settings.Parse("PAPERBOAT_PARTS=server,tracker\n")
 	if away, err := trackerAway(dir, here); away != nil || err != nil {
 		t.Error("the tracker here is also elsewhere", err)

@@ -64,6 +64,9 @@ func openDatabase(ctx context.Context, away *awayTracker, own string, out io.Wri
 	return connection, nil
 }
 
+// sharedAddresses are private too: VPNs such as Tailscale use them (RFC 6598).
+var sharedAddresses = netip.MustParsePrefix("100.64.0.0/10")
+
 // guestOf finds the address of this machine that the tracker's machine at address can use: the one this machine sends from to get there,
 // which is a private one inside a private network. own is where others reach this machine, used across the internet.
 func guestOf(address, own string) (database.Guest, error) {
@@ -81,7 +84,7 @@ func guestOf(address, own string) (database.Guest, error) {
 		return database.Guest{}, err
 	}
 	guest := database.Guest{Listen: local.Addr().Unmap(), Reach: local.Addr().Unmap(), From: from.Unmap()}
-	if public, err := netip.ParseAddr(own); err == nil && !from.Unmap().IsPrivate() {
+	if public, err := netip.ParseAddr(own); err == nil && public.Unmap().Is4() == from.Unmap().Is4() && !from.Unmap().IsPrivate() && !sharedAddresses.Contains(from.Unmap()) {
 		guest.Reach = public.Unmap()
 	}
 	return guest, nil
@@ -156,6 +159,9 @@ func takeTracker(ctx context.Context, dir string, m containers.Machine, pages *c
 // trackerRetry is how long the server's machine waits after it could not do what the server said about the tracker's machine.
 const trackerRetry = 10 * time.Minute
 
+// trackerTried is there from a try until one works.
+const trackerTried = "tracker-tried"
+
 // followTracker has this machine, the server's, do what the server says about the tracker's machine.
 func (f *updateFollower) followTracker(ctx context.Context, wanted *installation.TrackerMachine) error {
 	now, err := containers.LoadTrackerMachine(f.dir)
@@ -169,10 +175,13 @@ func (f *updateFollower) followTracker(ctx context.Context, wanted *installation
 	if err != nil || wanted != nil && (trackerIn(file) || ownTracker(file)) {
 		return err
 	}
-	if time.Since(f.trackerTried) < trackerRetry {
+	tried := filepath.Join(f.dir, trackerTried) // a file: applying restarts this service
+	if info, err := os.Stat(tried); err == nil && time.Since(info.ModTime()) < trackerRetry {
 		return nil
 	}
-	f.trackerTried = time.Now()
+	if err := containers.WritePrivateFile(tried, nil); err != nil {
+		return err
+	}
 	args := []string{"tracker-machine", "--state-dir", f.dir}
 	if wanted != nil {
 		args = append(args, "--id", wanted.ID, "--address", wanted.Address)
@@ -219,6 +228,9 @@ func changeTrackerMachine(ctx context.Context, dir string, m *installation.Track
 	}
 	failed := apply(ctx, out)
 	if failed == nil {
+		if err := os.Remove(filepath.Join(dir, trackerTried)); err != nil && !errors.Is(err, os.ErrNotExist) {
+			return err
+		}
 		return nil
 	}
 	fmt.Fprintln(out, "The database keeps its former settings: the change for the error tracker's machine failed.")

@@ -188,9 +188,13 @@ func install(ctx context.Context, out io.Writer, a access) (string, int, error) 
 	if changed {
 		action = "restart"
 	}
-	if _, err := run(ctx, command{}, "pg_ctlcluster", pgVersion, pgCluster, action); err != nil && !Running(ctx) {
-		if len(before) == len(clusterFiles) { // it ran with what was there before
-			if back := errors.Join(restoreFiles(before), Restart(ctx)); back != nil {
+	if _, err := run(ctx, command{}, "pg_ctlcluster", pgVersion, pgCluster, action); err != nil && (changed || !Running(ctx)) {
+		if before[clusterFiles[0]] != nil && before[clusterFiles[1]] != nil { // it ran with what was there before
+			back := restoreFiles(before)
+			if !Running(ctx) {
+				back = errors.Join(back, Restart(ctx))
+			}
+			if back != nil {
 				err = errors.Join(err, fmt.Errorf("go back to the settings from before: %w", back))
 			}
 		}
@@ -203,8 +207,9 @@ func install(ctx context.Context, out io.Writer, a access) (string, int, error) 
 	return password, port, nil
 }
 
-// clusterFiles are what configureCluster writes beside the certificates.
-var clusterFiles = []string{filepath.Join(etcDir, "conf.d", "paperboat.conf"), filepath.Join(etcDir, "pg_hba.conf")}
+// clusterFiles are what configureCluster writes; the certificate is there only when others reach the database.
+var clusterFiles = []string{filepath.Join(etcDir, "conf.d", "paperboat.conf"), filepath.Join(etcDir, "pg_hba.conf"),
+	filepath.Join(etcDir, "paperboat-tls", "server.crt"), filepath.Join(etcDir, "paperboat-tls", "server.key")}
 
 func readFiles(paths ...string) (map[string][]byte, error) {
 	files := map[string][]byte{}
