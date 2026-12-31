@@ -27,6 +27,9 @@ class WorkspaceModel extends ChangeNotifier {
   String? _notice;
   Completer<void>? _awaiting;
 
+  /// Waited for before a switch asked for here: what still belongs to the workspace in use is finished.
+  Future<void> Function()? beforeSwitch;
+
   /// Called after every change of workspace, before listeners hear of it: the models drop and reload their lists.
   VoidCallback? onSwitched;
 
@@ -64,6 +67,7 @@ class WorkspaceModel extends ChangeNotifier {
 
   /// Switches to [id] and returns when the app shows it. Throws what `workspace.set` throws.
   Future<void> switchTo(String id) async {
+    await beforeSwitch?.call();
     final waiting = _awaiting = Completer<void>();
     final before = generation;
     try {

@@ -12,17 +12,18 @@ const REFUSED_READS = 3
 export class CaptureReader {
   /** Counts the times the list was emptied: what was asked for before the last one is dropped. */
   generation = 0
-  private records = new Map<string, Capture>()
   private cursor = ""
   private busy = false
   private refused = 0
   /** While reading again from the start: what the machine still has. */
-  private seen?: Set<string>
+  private seen?: Set<string> = new Set()
 
   /** `say` gets the words of a refusal that lasts, and nothing once a read works again. */
   constructor(
     private readonly show: (records: Map<string, Capture>) => void,
     private readonly say: (refusal: string) => void,
+    /** The list from an earlier visit: the first full read drops what the machine no longer has. */
+    private records = new Map<string, Capture>(),
   ) {}
 
   private set(records: Map<string, Capture>) {

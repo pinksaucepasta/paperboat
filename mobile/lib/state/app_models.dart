@@ -43,7 +43,9 @@ class AppModels {
     cert = CertModel(core);
     machines.addListener(_domainChanged);
     terminals = TerminalHub(core);
-    workspace = WorkspaceModel(core)..onSwitched = _switched;
+    workspace = WorkspaceModel(core)
+      ..beforeSwitch = files.finishDeletes
+      ..onSwitched = _switched;
     _events = core.events.listen(_onEvent);
     _errorReports = settings.errorReports;
     settings.addListener(_settingsChanged);
@@ -220,6 +222,7 @@ class AppModels {
 
   /// Signs this account out of the device. The app starts over in the account used last, or at sign-in.
   Future<void> signOut() async {
+    await files.finishDeletes();
     final notice = await core.signOut();
     await _startOver(core.init(serverUrl), notice: notice);
   }
@@ -231,6 +234,7 @@ class AppModels {
     if (_switchingAccount) return;
     _switchingAccount = true;
     try {
+      await files.finishDeletes();
       final CoreState state;
       try {
         state = await core.switchAccount(id);
