@@ -111,7 +111,7 @@ func sshWriteSSHHome(t *testing.T, configText, fragment string) string {
 	return home
 }
 
-func testSshContext(t *testing.T, configPath string) *command.Context {
+func testSSHContext(t *testing.T, configPath string) *command.Context {
 	t.Helper()
 	set := flag.NewFlagSet("covr2ssh", flag.ContinueOnError)
 	set.String("config", configPath, "")
@@ -158,7 +158,7 @@ func sshMachine() api.UserMachine {
 	}
 }
 
-func testSshTarget() api.ManagedSSHTarget {
+func testSSHTarget() api.ManagedSSHTarget {
 	return api.ManagedSSHTarget{MachineID: "covr2ssh-machine-id", MachineGeneration: 7, OSUser: "covr2ssh-os-user", Port: 2222}
 }
 
@@ -170,7 +170,7 @@ func TestSSHExecuteManagedSSHRefusesWithoutManagedConfiguration(t *testing.T) {
 	result := sshInstallFakeSSH(t, 0)
 	destination := managedssh.Destination{AliasDomain: "machines.example.test", Alias: "covr2ssh-machine", Host: "covr2ssh-machine.machines.example.test", Port: 22, User: "covr2ssh-other-user"}
 
-	err := executeManagedSSH(sshCobraCommand(t), testSshContext(t, ""), nil, sshMachine(), testSshTarget(), destination, []string{"covr2ssh-remote-command"}, true, []string{"COVR2SSH_BASE=covr2ssh-base-value"})
+	err := executeManagedSSH(sshCobraCommand(t), testSSHContext(t, ""), nil, sshMachine(), testSSHTarget(), destination, []string{"covr2ssh-remote-command"}, true, []string{"COVR2SSH_BASE=covr2ssh-base-value"})
 
 	var refused commandPreparationFailure
 	if !errors.As(err, &refused) || refused.step != prepareSSHConfiguration {
@@ -189,7 +189,7 @@ func TestSSHExecuteManagedSSHAbortsWhenCertificateCannotBeEnsured(t *testing.T) 
 	client := api.New(server.URL, config.Credential{AccessToken: "covr2ssh-token"}, server.Client())
 	destination := managedssh.Destination{AliasDomain: "machines.example.test", Alias: "covr2ssh-machine", Host: "covr2ssh-machine.machines.example.test", Port: 2222, User: "covr2ssh-os-user", Managed: true}
 
-	err := executeManagedSSH(sshCobraCommand(t), testSshContext(t, ""), client, sshMachine(), testSshTarget(), destination, nil, false, []string{"COVR2SSH_BASE=covr2ssh-base-value"})
+	err := executeManagedSSH(sshCobraCommand(t), testSSHContext(t, ""), client, sshMachine(), testSSHTarget(), destination, nil, false, []string{"COVR2SSH_BASE=covr2ssh-base-value"})
 
 	if !errors.Is(err, os.ErrNotExist) || !strings.Contains(err.Error(), "managed SSH public key") {
 		t.Fatalf("err=%v, want the missing managed public key failure", err)
@@ -209,7 +209,7 @@ func TestSSHExecuteManagedSSHUnmanagedRunsSSHWithParentTarget(t *testing.T) {
 	result := sshInstallFakeSSH(t, 0)
 	destination := managedssh.Destination{AliasDomain: "machines.example.test", Alias: "covr2ssh-machine", Host: "covr2ssh-machine.machines.example.test", Port: 22, User: "covr2ssh-other-user"}
 
-	err := executeManagedSSH(sshCobraCommand(t), testSshContext(t, ""), nil, sshMachine(), testSshTarget(), destination, []string{"covr2ssh-remote-command"}, true, []string{"COVR2SSH_BASE=covr2ssh-base-value"})
+	err := executeManagedSSH(sshCobraCommand(t), testSSHContext(t, ""), nil, sshMachine(), testSSHTarget(), destination, []string{"covr2ssh-remote-command"}, true, []string{"COVR2SSH_BASE=covr2ssh-base-value"})
 	if err != nil {
 		t.Fatalf("err=%v, want nil (fake ssh exits 0)", err)
 	}
@@ -305,7 +305,7 @@ func TestSSHExecuteManagedSSHRunsSSHWithCertificateReadyEnv(t *testing.T) {
 	t.Setenv("PAPERBOAT_RUNTIME_STATE_ROOT", filepath.Join(root, "identity"))
 
 	destination := managedssh.Destination{AliasDomain: "machines.example.test", Alias: "covr2ssh-machine", Host: "covr2ssh-machine.machines.example.test", Port: 2222, User: "covr2ssh-os-user", Managed: true}
-	err = executeManagedSSH(sshCobraCommand(t), testSshContext(t, configPath), client, sshMachine(), testSshTarget(), destination, []string{"covr2ssh-excluded-command"}, false, []string{"COVR2SSH_BASE=covr2ssh-base-value"})
+	err = executeManagedSSH(sshCobraCommand(t), testSSHContext(t, configPath), client, sshMachine(), testSSHTarget(), destination, []string{"covr2ssh-excluded-command"}, false, []string{"COVR2SSH_BASE=covr2ssh-base-value"})
 
 	var native managedssh.NativeExitError
 	if !errors.As(err, &native) || native.Code != 37 {

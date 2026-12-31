@@ -85,9 +85,9 @@ func rejectingClient(t *testing.T) (*api.Client, *atomic.Int32) {
 	return api.New(server.URL, config.Credential{AccessToken: "covr3win01-token"}, server.Client()), &calls
 }
 
-// fixtureSshContext wires buildDeps to return deps carrying peer and disables the local daemon check;
+// fixtureSSHContext wires buildDeps to return deps carrying peer and disables the local daemon check;
 // the existing withWindowsSSHDependencies helper installs the seam.
-func fixtureSshContext(t *testing.T, peer peerApplicationTunnel) *command.Context {
+func fixtureSSHContext(t *testing.T, peer peerApplicationTunnel) *command.Context {
 	t.Helper()
 	set := flag.NewFlagSet("covr3win01-ssh", flag.ContinueOnError)
 	ctx := command.NewContext(set, strings.NewReader(""))
@@ -157,7 +157,7 @@ func testDestination() managedssh.Destination {
 func TestExecuteManagedSSHNoPeerTransportRefusesBeforeDial(t *testing.T) {
 	client, calls := rejectingClient(t)
 
-	err := executeManagedSSH(testCobraCommand(t), fixtureSshContext(t, nil), client, fixtureMachine(nil), testTarget(), testDestination(), []string{"hostname"}, true, nil)
+	err := executeManagedSSH(testCobraCommand(t), fixtureSSHContext(t, nil), client, fixtureMachine(nil), testTarget(), testDestination(), []string{"hostname"}, true, nil)
 
 	if err == nil || err.Error() != "Paperboat peer transport is unavailable" {
 		t.Fatalf("err = %v, want %q", err, "Paperboat peer transport is unavailable")
@@ -172,7 +172,7 @@ func TestExecuteManagedSSHInvalidRemoteCommandRefusesBeforeDial(t *testing.T) {
 	client, calls := rejectingClient(t)
 	peer := &testPeer{}
 
-	err := executeManagedSSH(testCobraCommand(t), fixtureSshContext(t, peer), client, fixtureMachine(nil), testTarget(), testDestination(), []string{"bad\x00argument"}, true, nil)
+	err := executeManagedSSH(testCobraCommand(t), fixtureSSHContext(t, peer), client, fixtureMachine(nil), testTarget(), testDestination(), []string{"bad\x00argument"}, true, nil)
 
 	var usage usageError
 	if !errors.As(err, &usage) {
@@ -197,7 +197,7 @@ func TestExecuteManagedSSHDialErrorPropagates(t *testing.T) {
 	peer := &testPeer{err: sentinel}
 	machine := fixtureMachine([]string{hostKey(t)})
 
-	err := executeManagedSSH(testCobraCommand(t), fixtureSshContext(t, peer), client, machine, testTarget(), testDestination(), nil, false, nil)
+	err := executeManagedSSH(testCobraCommand(t), fixtureSSHContext(t, peer), client, machine, testTarget(), testDestination(), nil, false, nil)
 
 	if !errors.Is(err, sentinel) {
 		t.Fatalf("err = %v, want the DialSSH sentinel %v", err, sentinel)
@@ -224,7 +224,7 @@ func TestExecuteManagedSSHConnWithoutCloseWriteRefusedAndClosed(t *testing.T) {
 	peer := &testPeer{conn: conn}
 	machine := fixtureMachine([]string{hostKey(t)})
 
-	err := executeManagedSSH(testCobraCommand(t), fixtureSshContext(t, peer), client, machine, testTarget(), testDestination(), nil, false, nil)
+	err := executeManagedSSH(testCobraCommand(t), fixtureSSHContext(t, peer), client, machine, testTarget(), testDestination(), nil, false, nil)
 
 	if !errors.Is(err, tunnel.ErrInputEOFUnsupported) {
 		t.Fatalf("err = %v, want tunnel.ErrInputEOFUnsupported", err)

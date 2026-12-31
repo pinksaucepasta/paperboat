@@ -138,7 +138,7 @@ func DeviceLoginDelay(interval, took time.Duration) time.Duration {
 	return max(0, interval-took)
 }
 
-// WaitingForApprovalCode: the account is there, and an admin of the server has to let the person in first.
+// WaitingForApprovalCode says the account is there, and an admin of the server has to let the person in first.
 const WaitingForApprovalCode = "approval_pending"
 
 func PollDeviceLogin(ctx context.Context, baseURL, deviceCode string, hc *http.Client) (out clientapi.TokenSet, err error) {
