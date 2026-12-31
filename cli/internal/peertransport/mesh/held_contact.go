@@ -5,6 +5,7 @@ import (
 	"slices"
 	"time"
 
+	"github.com/pinksaucepasta/paperboat/shared/diagnosticlog"
 	"github.com/tailscale/wireguard-go/device"
 	//paperboat:allow-source-policy tailscale-import owner=peer-networking reason=direct-peer-contacts
 	"tailscale.com/tailcfg"
@@ -93,6 +94,41 @@ func (b *locoBackend) installHeldLocked(peer key.NodePublic) {
 		b.setClientLocked(peer, n)
 		b.updateServerMapLocked()
 	}
+}
+
+// leaveOldProcess lets go of the process a peer answered as before a dial to it, when a newer one's addresses are held back and no
+// flow is open: during an update a computer moves to the new worker once its own last stream has ended, not when the old worker
+// exits. Everything learned of the old one is dropped, its direct path too, for it still answers there. The question that follows
+// carries another start id: to the relay this is a process that has a session with nobody, and it asks the newest worker.
+func (s *Server) leaveOldProcess(peer key.NodePublic) {
+	s.flowsMu.Lock()
+	open := s.flows[peer] != nil
+	s.flowsMu.Unlock()
+	s.lb.mu.Lock()
+	held := s.lb.peerProcesses[peer].held != nil
+	s.lb.mu.Unlock()
+	if open || !held {
+		return
+	}
+	diagnosticlog.TryInfo("native underlay session", "stage", "old_process_left")
+	s.lb.installHeld(peer)
+	s.InvalidateAuthorizedPeer(peer)
+	s.peerReadyMu.Lock()
+	defer s.peerReadyMu.Unlock()
+	delete(s.peerStarts, peer)
+	if s.left == nil {
+		s.left = make(map[key.NodePublic]byte)
+	}
+	s.left[peer]++
+}
+
+// askingStart is the start id a question to peer carries.
+func (s *Server) askingStart(peer key.NodePublic) [meowNonceLen]byte {
+	s.peerReadyMu.Lock()
+	defer s.peerReadyMu.Unlock()
+	start := s.startID
+	start[meowNonceLen-1] += s.left[peer]
+	return start
 }
 
 // ClaimSessions tells the relay of region, on a connection just made, which peers have their session with this process: it

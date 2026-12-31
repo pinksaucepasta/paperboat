@@ -97,8 +97,10 @@ type Server struct {
 	relayConnects relayConnects
 	// startID is another one per Start (newStartID) and goes out on every meowed, so a peer learns this engine restarted although its
 	// keys and port stayed (Tailscale's per-start disco key). peerStarts is each peer's last one; peerReadyMu guards it.
-	startID        [meowNonceLen]byte
-	peerStarts     map[key.NodePublic][meowNonceLen]byte
+	startID    [meowNonceLen]byte
+	peerStarts map[key.NodePublic][meowNonceLen]byte
+	// left counts the processes of a peer this engine left for a newer one (leaveOldProcess); peerReadyMu guards it.
+	left           map[key.NodePublic]byte
 	flowsMu        sync.Mutex // guards flows and relayConnected; taken last
 	relayConnected time.Time  // when a relay connection of this engine was last made (ClaimSessions)
 	flows          map[key.NodePublic]*peerFlows
@@ -383,6 +385,7 @@ func (s *Server) DialAuthorizedUDP(ctx context.Context, peer key.NodePublic, dis
 	if ap.Addr() != address {
 		return nil, errors.New("mesh: invalid authorized UDP peer")
 	}
+	s.leaveOldProcess(peer)
 	if err := s.prepareAuthorizedPeer(ctx, peer, disco); err != nil {
 		return nil, err
 	}
@@ -585,7 +588,8 @@ func (s *Server) awaitMeow(ctx context.Context, peer key.NodePublic, sent func()
 		s.resetUnheardPeer(peer)
 	}
 	mc := s.lb.sys.MagicSock.Get()
-	packet := EncodeMeowPing(s.lb.pub, mc.DiscoPublicKey(), nonce, s.startID)
+	asking := s.askingStart(peer)
+	packet := EncodeMeowPing(s.lb.pub, mc.DiscoPublicKey(), nonce, asking)
 	// send delivers the handshake through region, connecting to it first when this engine has no carrier there: a
 	// peer's home is reached where it is, as magicsock opens a peer's home DERP on demand (derp.go
 	// derpWriteChanForRegion). Connects are shared by every handshake on this engine (relayConnects).
@@ -605,7 +609,7 @@ func (s *Server) awaitMeow(ctx context.Context, peer key.NodePublic, sent func()
 			s.peerReady[peer] = w
 		} else if cur != w {
 			w = cur
-			packet = EncodeMeowPing(s.lb.pub, mc.DiscoPublicKey(), cur.nonce, s.startID)
+			packet = EncodeMeowPing(s.lb.pub, mc.DiscoPublicKey(), cur.nonce, asking)
 		}
 		s.peerReadyMu.Unlock()
 		// Regional recovery may promote a different rendezvous while bootstrap is
@@ -675,7 +679,7 @@ func (s *Server) awaitMeow(ctx context.Context, peer key.NodePublic, sent func()
 // probe does not fail the dial: the peer answered this engine before and its session may well be alive.
 func (s *Server) awaitProbe(ctx context.Context, peer key.NodePublic, nonce [meowNonceLen]byte, ack <-chan struct{}) error {
 	mc := s.lb.sys.MagicSock.Get()
-	packet := EncodeMeowPing(s.lb.pub, mc.DiscoPublicKey(), nonce, s.startID)
+	packet := EncodeMeowPing(s.lb.pub, mc.DiscoPublicKey(), nonce, s.askingStart(peer))
 	for attempt, wait := range probeRetries {
 		region := s.lb.peerDERPRegion(peer)
 		err := s.relayConnects.ensure(ctx, region, s.lb.connectRelay)

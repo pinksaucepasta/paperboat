@@ -2,6 +2,7 @@ package mesh
 
 import (
 	"context"
+	"net"
 	"net/netip"
 	"slices"
 	"testing"
@@ -171,5 +172,66 @@ func TestAStartIDNamesItsProcess(t *testing.T) {
 	older, newer, rebuilt := newStartID(255), newStartID(256), newStartID(255)
 	if slices.Compare(older[:4], newer[:4]) >= 0 || !slices.Equal(older[:4], rebuilt[:4]) || older == rebuilt {
 		t.Fatalf("start ids %x, then %x, and %x rebuilt", older, newer, rebuilt)
+	}
+}
+
+// Both workers of a machine run, and this computer's last stream to the old one has ended: its next dial goes to the new one, on
+// a direct path too, where the old one would go on answering. Before, it stayed with the old one until that exited.
+func TestADialAfterTheLastFlowLeavesTheOldWorker(t *testing.T) {
+	clientKey, hostKey := key.NewNode(), key.NewNode()
+	clientAddr, hostAddr := netip.MustParseAddr("fd7a:115c:a1e0::7a"), netip.MustParseAddr("fd7a:115c:a1e0::7b")
+	host := hostKey.Public()
+	start := func(k key.NodePrivate, addr netip.Addr, peer key.NodePublic, peerAddr netip.Addr) *Server {
+		t.Helper()
+		s := &Server{Key: k, LocalAddr: addr, AllowedPeers: map[key.NodePublic]netip.Addr{peer: peerAddr}}
+		if err := s.Start(); err != nil {
+			t.Fatal(err)
+		}
+		t.Cleanup(func() { _ = s.Close() })
+		return s
+	}
+	client := start(clientKey, clientAddr, host, hostAddr)
+	disco := discoPrivateForNode(hostKey).Public()
+	at := func(port uint16) []netip.AddrPort {
+		return []netip.AddrPort{netip.AddrPortFrom(netip.MustParseAddr("192.0.2.30"), port)}
+	}
+	contact := func(endpoints []netip.AddrPort) {
+		t.Helper()
+		if err := client.SetPeerContacts(map[key.NodePublic]PeerContact{host: {Disco: disco, Endpoints: endpoints}}); err != nil {
+			t.Fatal(err)
+		}
+	}
+	old := [meowNonceLen]byte{1}
+	contact(at(1))
+	client.recordPeerStart(host, old)
+	client.lb.peerAnsweredAs(host, old)
+	leaves := func(what string, want bool, endpoints []netip.AddrPort) {
+		t.Helper()
+		before := client.askingStart(host)
+		client.leaveOldProcess(host)
+		client.lb.mu.Lock()
+		got := client.lb.contacts[host].Endpoints
+		client.lb.mu.Unlock()
+		if left := client.askingStart(host) != before; left != want || !slices.Equal(got, endpoints) {
+			t.Fatalf("%s: left the old worker %v, want %v; the machine is at %v, want %v", what, left, want, got, endpoints)
+		}
+	}
+	leaves("one worker", false, at(1))
+
+	conn, err := net.ListenUDP("udp", net.UDPAddrFromAddrPort(netip.MustParseAddrPort("127.0.0.1:0")))
+	if err != nil {
+		t.Fatal(err)
+	}
+	flow := client.trackFlow(host, conn)
+	flow.note(nil)
+	contact(at(2))
+	leaves("a stream is open", false, at(1))
+	if err := flow.Close(); err != nil {
+		t.Fatal(err)
+	}
+	leaves("the last stream has ended", true, at(2))
+	leaves("asked again", false, at(2))
+	if start := client.askingStart(key.NewNode().Public()); start != client.startID {
+		t.Fatal("another machine is asked with another start id")
 	}
 }
