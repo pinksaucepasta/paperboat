@@ -2782,8 +2782,6 @@ type Recipe struct {
 	TeamID             sql.NullString
 	Name               string
 	Revision           int32
-	Source             string
-	Canonical          []byte
 	AuthHash           []byte
 	PreviousAuthHash   []byte
 	RotatedAt          sql.NullTime
@@ -4112,9 +4110,8 @@ type TunnelRoute struct {
 	PublicTcpPort           sql.NullInt32
 	TlsPin                  sql.NullString
 	TlsCa                   sql.NullString
-	RewriteRules            []byte
 	ProxyProtocol           string
-	SealedRules             []byte
+	Rules                   []byte
 	ServiceID               sql.NullString
 	ServiceClosed           bool
 }

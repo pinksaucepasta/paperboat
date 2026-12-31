@@ -462,6 +462,10 @@ func teamMutationCommand(action string) *cobra.Command {
 		}
 		team, err := client.MutateTeam(c.Context(), args[0], in)
 		if err != nil {
+			var apiErr *api.APIError
+			if action == "delete" && errors.As(err, &apiErr) && apiErr.Code == "team_suspended" {
+				fmt.Fprintln(c.ErrOrStderr(), "Only support can delete a suspended team. If you are its only member, it also goes when you delete your account.")
+			}
 			return policyRefusal(c, err)
 		}
 		if j, _ := c.Flags().GetBool("json"); j {

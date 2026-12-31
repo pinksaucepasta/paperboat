@@ -122,7 +122,7 @@ SELECT $1||'_m'||g,$1,$1||'_e'||g,(ARRAY['bravo','alpha','delta','charlie','echo
 	}
 	// The From recipes tab: one machine was paired from a recipe. source=recipe lists it (with the recipe's name),
 	// direct lists the rest, empty lists all.
-	exec(`INSERT INTO paperboat.recipes(id,token_id,account_id,name,source,canonical,auth_hash,expires_at) VALUES($1,substr(md5($1),1,10),$2,'ci-fleet','','{}'::jsonb,sha256(convert_to($1::text,'UTF8')),now()+interval '1 day')`, user+"_recipe", user)
+	exec(`INSERT INTO paperboat.recipes(id,token_id,account_id,name,auth_hash,expires_at) VALUES($1,substr(md5($1),1,10),$2,'ci-fleet',sha256(convert_to($1::text,'UTF8')),now()+interval '1 day')`, user+"_recipe", user)
 	exec(`INSERT INTO paperboat.recipe_machines(machine_id,recipe_id) VALUES($1,$2)`, user+"_m3", user+"_recipe")
 	for _, c := range []struct {
 		source string
@@ -154,7 +154,7 @@ SELECT $1||'_m'||g,$1,$1||'_e'||g,(ARRAY['bravo','alpha','delta','charlie','echo
 			teamstest.SetMachineAccess(t, store, tm, m, "", "terminal")
 		}
 	}
-	exec(`INSERT INTO paperboat.recipes(id,token_id,account_id,team_id,name,source,canonical,auth_hash,expires_at) VALUES($1,substr(md5($1),1,10),$2,$3,'team-a-fleet','','{}'::jsonb,sha256(convert_to($1::text,'UTF8')),now()+interval '1 day')`, user+"_team_recipe", user, teamA)
+	exec(`INSERT INTO paperboat.recipes(id,token_id,account_id,team_id,name,auth_hash,expires_at) VALUES($1,substr(md5($1),1,10),$2,$3,'team-a-fleet',sha256(convert_to($1::text,'UTF8')),now()+interval '1 day')`, user+"_team_recipe", user, teamA)
 	exec(`INSERT INTO paperboat.recipe_machines(machine_id,recipe_id) VALUES($1,$2)`, user+"_m2", user+"_team_recipe")
 	t.Cleanup(func() {
 		_, _ = store.SQL().ExecContext(context.Background(), `DELETE FROM paperboat.workspace_policies WHERE team_id IN ($1,$2)`, teamA, teamB)

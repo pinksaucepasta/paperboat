@@ -54,8 +54,12 @@ func TestRecipeSessionCannotAdoptAnExistingMachine(t *testing.T) {
 			t.Fatal(err)
 		}
 		id := "rcp_adopt_" + name + "_" + suffix
-		canonical, _ := json.Marshal(map[string]any{"expires": "90d"})
-		if _, err := store.SQL().ExecContext(ctx, `INSERT INTO paperboat.recipes(id,token_id,account_id,name,source,canonical,auth_hash,expires_at) VALUES($1,$2,$3,$4,'',$5,$6,now()+interval '1 hour')`, id, tok.ID, userID, "adopt-"+name, canonical, recipe.AuthHash(tok.Auth())); err != nil {
+		store.SetEncryptionKey("test-encryption-key")
+		sealed, err := store.SealRecipe("", []byte(`{"expires":"90d"}`))
+		if err != nil {
+			t.Fatal(err)
+		}
+		if _, err := store.SQL().ExecContext(ctx, `INSERT INTO paperboat.recipes(id,token_id,account_id,name,sealed,auth_hash,expires_at) VALUES($1,$2,$3,$4,$5,$6,now()+interval '1 hour')`, id, tok.ID, userID, "adopt-"+name, sealed, recipe.AuthHash(tok.Auth())); err != nil {
 			t.Fatal(err)
 		}
 		return id, tok

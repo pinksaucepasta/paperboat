@@ -22,8 +22,8 @@ import (
 	"github.com/pinksaucepasta/paperboat/shared/recipe"
 )
 
-const recipeColumns = `r.id, r.token_id, r.account_id, coalesce(r.team_id,''), r.name, r.revision, r.source,
- r.canonical, r.sealed, 'user:'||u.primary_email, u.display_name, r.created_at, r.updated_at, r.expires_at, r.last_used_at, r.rotated_at, r.revoked_at,
+const recipeColumns = `r.id, r.token_id, r.account_id, coalesce(r.team_id,''), r.name, r.revision,
+ r.sealed, 'user:'||u.primary_email, u.display_name, r.created_at, r.updated_at, r.expires_at, r.last_used_at, r.rotated_at, r.revoked_at,
  coalesce(r.max_machines,0), coalesce(r.public_key,''::bytea), (SELECT count(*) FROM recipe_machines rm JOIN live_user_machines m ON m.id=rm.machine_id WHERE rm.recipe_id=r.id)`
 
 // Create stores a new recipe for actor in ws. A repeated create with the same token id and auth
@@ -67,9 +67,9 @@ func (s *Service) Create(ctx context.Context, actor string, ws workspace.Scope, 
 			return err
 		}
 		now := s.now().UTC()
-		if _, err := tx.Exec(ctx, `INSERT INTO recipes(id,token_id,account_id,team_id,name,sealed,config_repository,source,canonical,auth_hash,
+		if _, err := tx.Exec(ctx, `INSERT INTO recipes(id,token_id,account_id,team_id,name,sealed,config_repository,auth_hash,
 		 max_machines,remove_after_offline,machine_lifetime,created_at,updated_at,expires_at,public_key)
-		 VALUES($1,$2,$3,nullif($4,''),$5,$6,$7,'','{}',$8,nullif($9,0),$10,$11,$12,$12,$13,$14)`,
+		 VALUES($1,$2,$3,nullif($4,''),$5,$6,$7,$8,nullif($9,0),$10,$11,$12,$12,$13,$14)`,
 			id, in.TokenID, actor, ws.TeamID, in.Name, sealed, repositoryOf(r), recipe.AuthHash(in.Auth),
 			r.MaxMachines, interval(r.OfflineAfter()), interval(r.Lifetime()), now, now.Add(r.ExpiresIn()), in.PublicKey); err != nil {
 			return mapInsertError(err)
@@ -126,7 +126,7 @@ func (s *Service) Update(ctx context.Context, actor string, ws workspace.Scope, 
 		if err != nil {
 			return err
 		}
-		if _, err := tx.Exec(ctx, `UPDATE recipes SET sealed=$2,config_repository=$3,source='',canonical='{}',revision=revision+1,max_machines=nullif($4,0),
+		if _, err := tx.Exec(ctx, `UPDATE recipes SET sealed=$2,config_repository=$3,revision=revision+1,max_machines=nullif($4,0),
 		 remove_after_offline=$5,machine_lifetime=$6,expires_at=$7,updated_at=$8 WHERE id=$1`,
 			before.ID, sealed, repositoryOf(r), r.MaxMachines, interval(r.OfflineAfter()), interval(r.Lifetime()), expires, s.now().UTC()); err != nil {
 			return err
@@ -399,12 +399,12 @@ func scanRecipe(tx *db.Tx, row pgx.Row) (Recipe, error) {
 	var teamID string
 	var canonical []byte
 	var lastUsed, rotated, revoked sql.NullTime
-	if err := row.Scan(&r.ID, &r.TokenID, &r.AccountID, &teamID, &r.Name, &r.Revision, &r.Source, &canonical, &sealed, &r.CreatedBy, &r.CreatedByName,
+	if err := row.Scan(&r.ID, &r.TokenID, &r.AccountID, &teamID, &r.Name, &r.Revision, &sealed, &r.CreatedBy, &r.CreatedByName,
 		&r.CreatedAt, &r.UpdatedAt, &r.ExpiresAt, &lastUsed, &rotated, &revoked, &r.MaxMachines, &r.PublicKey, &r.Machines); err != nil {
 		return Recipe{}, err
 	}
 	var err error
-	if r.Source, canonical, err = tx.UnsealRecipe(sealed, r.Source, canonical); err != nil {
+	if r.Source, canonical, err = tx.UnsealRecipe(sealed); err != nil {
 		return Recipe{}, fmt.Errorf("stored recipe %s: %w", r.ID, err)
 	}
 	r.Workspace = scopeFor(teamID)

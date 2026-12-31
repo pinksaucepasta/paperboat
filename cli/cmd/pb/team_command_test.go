@@ -737,6 +737,27 @@ func TestTeamDeleteWithActiveSubscriptionSaysHowToProceed(t *testing.T) {
 	}
 }
 
+// The owner of a suspended team reads who can delete it.
+func TestDeletingASuspendedTeamSaysWhoCan(t *testing.T) {
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if teamFixtureUpdatePolicy(w, r) {
+			return
+		}
+		w.Header().Set("Content-Type", "application/json")
+		w.WriteHeader(http.StatusConflict)
+		_, _ = w.Write([]byte(`{"error":{"code":"team_suspended","message":"This team is suspended. Contact support."}}`))
+	}))
+	defer server.Close()
+	dir := t.TempDir()
+	configPath := filepath.Join(dir, "config.json")
+	writeTestProfile(t, dir, configPath, server.URL)
+	var output bytes.Buffer
+	code := run(t.Context(), []string{"team", "delete", "team_1", "--generation", "3", "--yes", "--server", server.URL, "--config", configPath}, &output, &output)
+	if text := output.String(); code == 0 || !strings.Contains(text, "Only support can delete a suspended team.") || !strings.Contains(text, `Team "team_1" is suspended.`) {
+		t.Fatalf("exit=%d output=%q", code, text)
+	}
+}
+
 // F12-06: a change refused with team_suspended names the team and directs the user to support.
 func TestSuspendedTeamRefusalContactsSupport(t *testing.T) {
 	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {

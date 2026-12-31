@@ -25,36 +25,54 @@ const machineCredentialSigned = "control_plane_signed"
 // access session can be billed and fenced to team authority.
 var ErrAmbiguousTeamAccess = errors.New("multiple teams authorize machine access; select a team")
 
-// The account's own live personal machines are answered by the first branch of machine_management_allowed /
-// machine_capability_allowed (own, personal, not revoked or deleted) without calling them: in Personal no other
-// branch can apply, and elsewhere that branch already decides true. Eight function calls per row made a page of
-// 100 machines cost seconds under load. With a deny in the account's personal policy they take the policy path.
+// describeMachineAccess is what account may do with machines, for a caller that has not read it with them (listInventory has).
 func (s *Service) describeMachineAccess(ctx context.Context, account string, machines ...*UserMachine) error {
 	if len(machines) == 0 {
 		return nil
 	}
+	var unleased []string
+	if err := s.db.InReadOnlySnapshotKeepingPlans(ctx, func(ctx context.Context, tx *db.Tx) (err error) {
+		unleased, err = readMachineAccess(ctx, tx, account, machines)
+		return err
+	}); err != nil {
+		return err
+	}
+	return s.finishMachineAccess(ctx, account, unleased, machines)
+}
+
+func machinesByID(machines []*UserMachine) ([]string, map[string]*UserMachine) {
 	ids := make([]string, 0, len(machines))
 	byID := make(map[string]*UserMachine, len(machines))
 	for _, machine := range machines {
 		ids = append(ids, machine.ID)
 		byID[machine.ID] = machine
 	}
-	if err := s.describeUpdateObservations(ctx, byID, ids); err != nil {
-		return err
-	}
+	return ids, byID
+}
+
+// selectedTeam is the team selected for the request, nil for none.
+func selectedTeam(ctx context.Context) (teamID any, scoped bool) {
 	scope, scoped := workspace.FromContext(ctx)
-	var teamID any
 	if scoped && scope.TeamID != "" {
 		teamID = scope.TeamID
 	}
+	return teamID, scoped
+}
+
+// readMachineAccess sets what account may do with each machine, and returns the network-approved ones it has no address for yet.
+//
+// The account's own live personal machines are answered by the first branch of machine_management_allowed /
+// machine_capability_allowed (own, personal, not revoked or deleted) without calling them: in Personal no other
+// branch can apply, and elsewhere that branch already decides true. Eight function calls per row made a page of
+// 100 machines cost seconds under load. With a deny in the account's personal policy they take the policy path.
+func readMachineAccess(ctx context.Context, tx *db.Tx, account string, machines []*UserMachine) (unleased []string, err error) {
+	ids, byID := machinesByID(machines)
+	teamID, scoped := selectedTeam(ctx)
 	// A selected team evaluates team_machine_capability_allowed's body (see inventoryFilter): the binding once per
 	// machine instead of seven times, and the policy without a function in between that planned it on every call.
 	// The viewer's own local address lease is read here, never allocated by this query (allocating inside the list
 	// took a table lock per list: 29 s for a 100-machine account).
-	var unleased []string
-	if err := s.db.InReadOnlySnapshotKeepingPlans(ctx, func(ctx context.Context, tx *db.Tx) error {
-		unleased = nil
-		rows, err := tx.Query(ctx, `SELECT m.id,
+	rows, err := tx.Query(ctx, `SELECT m.id,
  CASE WHEN NOT $3::boolean THEN (m.owner_team_id IS NULL AND m.user_id=$1 AND m.deleted_at IS NULL) OR machine_management_allowed($1,m.id)
       WHEN $4::text IS NULL THEN m.user_id=$1 AND m.owner_team_id IS NULL
       ELSE coalesce(m.owner_team_id=$4 AND machine_management_allowed($1,m.id),false) END,
@@ -79,46 +97,55 @@ func (s *Service) describeMachineAccess(ctx context.Context, account string, mac
  CROSS JOIN LATERAL (SELECT m.user_id=$1 AND m.owner_team_id IS NULL AND m.revoked_at IS NULL AND m.deleted_at IS NULL
   AND NOT EXISTS(SELECT 1 FROM workspace_policies w JOIN workspace_policy_rules r ON r.policy_id=w.id AND r.deny WHERE w.owner_account=$1) AS clean) own
  WHERE m.id=ANY($2::text[])`, account, ids, scoped, teamID)
-		if err != nil {
-			return err
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	for rows.Next() {
+		var id string
+		var manage, maintain, shared bool
+		var permissions []byte
+		var slot int
+		var machineApproved bool
+		var exitOffers []byte
+		var mayExit bool
+		if err := rows.Scan(&id, &manage, &maintain, &shared, &permissions, &slot, &machineApproved, &exitOffers, &mayExit); err != nil {
+			return nil, err
 		}
-		defer rows.Close()
-		for rows.Next() {
-			var id string
-			var manage, maintain, shared bool
-			var permissions []byte
-			var slot int
-			var machineApproved bool
-			var exitOffers []byte
-			var mayExit bool
-			if err := rows.Scan(&id, &manage, &maintain, &shared, &permissions, &slot, &machineApproved, &exitOffers, &mayExit); err != nil {
-				return err
-			}
-			machine := byID[id]
-			var offeredIn []string
-			if err := json.Unmarshal(exitOffers, &offeredIn); err != nil {
-				return err
-			}
-			machine.ExitNodeOffered, machine.ExitWorkspaces = len(offeredIn) > 0, nil
-			if !scoped {
-				machine.ExitWorkspaces = offeredIn
-			}
-			machine.CanManage, machine.CanMaintain, machine.Shared = manage, manage || maintain, shared
-			machine.NetworkApproved = machineApproved
-			if slot > 0 {
-				machine.AssignedIP = machineaddress.FromSlot(slot).String()
-			} else if machineApproved {
-				unleased = append(unleased, id)
-			}
-			if err := json.Unmarshal(permissions, &machine.Permissions); err != nil {
-				return err
-			}
-			if mayExit {
-				machine.Permissions = append(machine.Permissions, "exit_node")
-			}
+		machine := byID[id]
+		var offeredIn []string
+		if err := json.Unmarshal(exitOffers, &offeredIn); err != nil {
+			return nil, err
 		}
-		return rows.Err()
-	}); err != nil {
+		machine.ExitNodeOffered, machine.ExitWorkspaces = len(offeredIn) > 0, nil
+		if !scoped {
+			machine.ExitWorkspaces = offeredIn
+		}
+		machine.CanManage, machine.CanMaintain, machine.Shared = manage, manage || maintain, shared
+		machine.NetworkApproved = machineApproved
+		if slot > 0 {
+			machine.AssignedIP = machineaddress.FromSlot(slot).String()
+		} else if machineApproved {
+			unleased = append(unleased, id)
+		}
+		if err := json.Unmarshal(permissions, &machine.Permissions); err != nil {
+			return nil, err
+		}
+		if mayExit {
+			machine.Permissions = append(machine.Permissions, "exit_node")
+		}
+	}
+	return unleased, rows.Err()
+}
+
+// finishMachineAccess adds the rest of a machine's description to what readMachineAccess read.
+func (s *Service) finishMachineAccess(ctx context.Context, account string, unleased []string, machines []*UserMachine) error {
+	if len(machines) == 0 {
+		return nil
+	}
+	ids, byID := machinesByID(machines)
+	teamID, _ := selectedTeam(ctx)
+	if err := s.describeUpdateObservations(ctx, byID, ids); err != nil {
 		return err
 	}
 	if err := s.ensureViewerLeases(ctx, account, unleased, byID); err != nil {
