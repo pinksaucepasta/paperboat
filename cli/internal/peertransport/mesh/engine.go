@@ -422,7 +422,7 @@ func (s *Server) answerMeow(src key.NodePublic, regionID tailcfg.DERPRegionID, q
 		return
 	}
 	mc := lb.sys.MagicSock.Get()
-	answer := meowed{nonce: question.nonce, start: s.startID, to: question.start}
+	answer := meowed{nonce: question.nonce, start: s.startID, to: question.start, keep: question.keep}
 	if question.keep != s.startID && s.lives(question.keep) {
 		if lb.allows(src) {
 			diagnosticlog.TryInfo("native underlay session", "stage", "other_process_lives")
@@ -467,6 +467,13 @@ func (s *Server) meowed(src key.NodePublic, regionID tailcfg.DERPRegionID, answe
 	// The waiter is claimed under peerReadyMu and the region set without it: setPeerRelayRegion takes policyMu, which
 	// SetPeerContacts and InvalidateAuthorizedPeer hold while they take peerReadyMu (ABBA, review of b6eb2018c).
 	s.peerReadyMu.Lock()
+	// Asked before the open stream to the noted process was there, so it does not say that this one is dead. The question is repeated and
+	// names it now.
+	if noted, known := s.peerStarts[src]; known && !answer.lives && answer.start != noted && answer.keep != noted && s.connected(src) {
+		s.peerReadyMu.Unlock()
+		diagnosticlog.TryInfo("native underlay session", "stage", "answer_before_stream")
+		return
+	}
 	w := s.peerReady[src]
 	if w != nil && w.probe != ([meowNonceLen]byte{}) && answer.nonce == w.probe {
 		w.probe = [meowNonceLen]byte{}

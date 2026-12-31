@@ -185,6 +185,17 @@ func TestOnlyTheAnswerToOurHandshakeRecordsItsRegion(t *testing.T) {
 	if got := s.peerStarts[peer]; got != other || w.probe != ([meowNonceLen]byte{}) {
 		t.Fatalf("the probe's answer: start %v, probe %v", got, w.probe)
 	}
+	// A question was on its way when a stream to the noted process opened. Only the answer about that process moves it.
+	openFlow(t, s, peer)
+	w.probe = [meowNonceLen]byte{12}
+	answer(one.RegionID, meowed{nonce: w.probe, start: testStart}.encode())
+	if got := s.peerStarts[peer]; got != other || w.probe == ([meowNonceLen]byte{}) {
+		t.Fatalf("an answer to a question from before the stream: start %v, probe %v", got, w.probe)
+	}
+	answer(one.RegionID, meowed{nonce: w.probe, start: testStart, keep: other}.encode())
+	if got := s.peerStarts[peer]; got != testStart {
+		t.Fatalf("the answer that the stream's process is dead: start %v", got)
+	}
 }
 
 // Review of b6eb2018c, P1: an answer to our handshake racing a contact change (a peer that moved relay) deadlocked the

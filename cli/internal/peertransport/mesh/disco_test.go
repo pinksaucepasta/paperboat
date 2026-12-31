@@ -160,7 +160,7 @@ var testStart = [meowNonceLen]byte{9, 10, 11, 12, 13, 14, 15, 16}
 
 var testKept = [meowNonceLen]byte{17, 18, 19, 20, 21, 22, 23, 24}
 
-var testAnswer = meowed{nonce: testNonce, start: testStart, to: testKept, lives: true}
+var testAnswer = meowed{nonce: testNonce, start: testStart, to: testNonce, keep: testKept, lives: true}
 
 func testPing(node key.NodePublic, disco key.DiscoPublic) []byte {
 	return meowPing{node: node, disco: disco, nonce: testNonce, start: testStart, keep: testKept, all: true, left: true}.encode()
