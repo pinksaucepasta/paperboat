@@ -7,11 +7,12 @@ import (
 	"os"
 	"path/filepath"
 	"reflect"
-	"runtime"
 	"slices"
 	"strings"
 	"testing"
 	"time"
+
+	"github.com/pinksaucepasta/paperboat/cli/internal/atomicfile/atomicfiletest"
 )
 
 type sharedInspectorCases struct {
@@ -112,17 +113,44 @@ func TestTunnelInspectFiltersAcrossPagesAndExports(t *testing.T) {
 }
 
 func TestCaptureHARIsForItsOwnerOnly(t *testing.T) {
-	if runtime.GOOS == "windows" {
-		t.Skip("Perm always says 0666 there")
-	}
-	path := filepath.Join(t.TempDir(), "requests.har")
-	if err := os.WriteFile(path, []byte("before"), 0o644); err != nil {
+	folder := t.TempDir()
+	t.Chdir(folder)
+	if err := os.WriteFile("requests.har", []byte("before"), 0o644); err != nil {
 		t.Fatal(err)
 	}
-	if err := writeCaptureHAR(path, nil, false); err != nil {
+	if err := writeCaptureHAR("requests.har", nil, false); err != nil {
 		t.Fatal(err)
 	}
-	if info, err := os.Stat(path); err != nil || info.Mode().Perm() != 0o600 {
-		t.Fatalf("HAR file %v %v, want 0600", info, err)
+	if content, err := os.ReadFile("requests.har"); err != nil || !json.Valid(content) {
+		t.Fatalf("HAR file %q %v", content, err)
+	}
+	atomicfiletest.RequireOwnerOnly(t, filepath.Join(folder, "requests.har"), 0o600)
+}
+
+func TestCaptureHARDoesNotFollowALink(t *testing.T) {
+	folder := t.TempDir()
+	kept := filepath.Join(folder, "real")
+	target := filepath.Join(kept, "target")
+	if err := os.Mkdir(kept, 0o700); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(target, []byte("before"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.Symlink(target, filepath.Join(kept, "link.har")); err != nil {
+		t.Skipf("no links here: %v", err)
+	}
+	if err := writeCaptureHAR(filepath.Join(kept, "link.har"), nil, false); err == nil {
+		t.Fatal("wrote through a link")
+	}
+	if content, err := os.ReadFile(target); err != nil || string(content) != "before" {
+		t.Fatalf("the link's target is %q %v", content, err)
+	}
+	// A folder behind a link is fine.
+	if err := os.Symlink(kept, filepath.Join(folder, "linked")); err != nil {
+		t.Fatal(err)
+	}
+	if err := writeCaptureHAR(filepath.Join(folder, "linked", "requests.har"), nil, false); err != nil {
+		t.Fatal(err)
 	}
 }
