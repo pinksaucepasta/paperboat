@@ -83,7 +83,6 @@ func TestPlanForConsoleRefusesAndLeavesTheFile(t *testing.T) {
 	for name, tc := range map[string]struct{ file, shared, says string }{
 		"another repository in the file":   {`{"pull": {"repository": "other"}}`, `{}`, "name another repository"},
 		"a short name others may have too": {`{"pull": {"repository": "dotfiles"}}`, `{}`, `the whole name "me/dotfiles"`},
-		"the direction twice":              {`{"mode": "pull_only", "machine": {"laptop": {"mode": "pull_only"}}}`, `{}`, "twice"},
 		"a key twice":                      {`{"mode": "pull_only", "mode": "pull_only"}`, `{}`, "This machine's config-sync.jsonc"},
 		"a path too long":                  {`{"paths": {"` + strings.Repeat("a", 125) + `": {"local_path": "~/a", "kind": "file"}}}`, `{}`, "too long"},
 		"a broken file":                    {`{"mode": 3}`, `{}`, "This machine's config-sync.jsonc"},
@@ -98,6 +97,28 @@ func TestPlanForConsoleRefusesAndLeavesTheFile(t *testing.T) {
 		if data, _ := os.ReadFile(path); string(data) != tc.file {
 			t.Errorf("%s: the file was changed to %s", name, data)
 		}
+	}
+}
+
+// A team's repository is only read, so asking to push to it is refused and the file stays.
+func TestPlanForConsoleNeverPushesToATeamsRepository(t *testing.T) {
+	path := machineSource(t, `{"mode": "pull_only"}`)
+	plan := func(mode AssignmentMode) error {
+		_, err := PlanForConsole(context.Background(), path, canonicalDir(t), canonicalDir(t), canonicalDir(t), wire.PlanRequest{
+			MachineName: "laptop", RepositoryID: "cfgrepo_1", RepositoryName: "acme/config", CloneURL: "https://git.example.test/acme/config.git", Branch: "main", Transport: "https",
+			Mode: mode, ReadOnly: true, SharedConfig: &wire.SharedFile{Revision: "head", Content: `{}`},
+		})
+		return err
+	}
+	var refused *PlanRefusal
+	if err := plan(ModePushOnly); !errors.As(err, &refused) || !strings.Contains(refused.Message, "only be read") {
+		t.Errorf("push: %v", err)
+	}
+	if data, _ := os.ReadFile(path); string(data) != `{"mode": "pull_only"}` {
+		t.Errorf("the file was changed to %s", data)
+	}
+	if err := plan(ModePullOnly); err != nil {
+		t.Errorf("pull: %v", err)
 	}
 }
 

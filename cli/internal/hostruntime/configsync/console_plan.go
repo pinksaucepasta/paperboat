@@ -59,7 +59,7 @@ func PlanForConsole(ctx context.Context, sourcePath, home, readRoot, credentialR
 		}
 	}
 	if request.Mode != "" && effective.Mode != request.Mode {
-		return wire.Plan{}, &PlanRefusal{"This machine's config-sync.jsonc sets \"mode\" twice. Remove one of them, then try again."}
+		return wire.Plan{}, &PlanRefusal{"A team's repository can only be read here. Choose pull only."}
 	}
 	for _, target := range []*RepositoryTarget{effective.Pull, effective.Push} {
 		// The files' choice comes before the console's, and the sync worker holds the machine to it.
