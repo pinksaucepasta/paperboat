@@ -20,6 +20,9 @@ from apps.sourcecode.models import DebugSymbolBundle
 wanted = json.loads(sys.stdin.buffer.readline())
 organization = Organization.objects.get(slug="paperboat")
 problem = ""
+# After a restore the database names files that are not on this machine.
+lost = [blob.pk for blob in FileBlob.objects.only("pk", "blob") if not blob.blob.storage.exists(blob.blob.name)]
+FileBlob.objects.filter(pk__in=lost).delete()
 if wanted["add"]:
     tempfile.tempdir = "/code/uploads/pbh"  # /tmp is small and counts as memory
     shutil.rmtree(tempfile.tempdir, ignore_errors=True)
