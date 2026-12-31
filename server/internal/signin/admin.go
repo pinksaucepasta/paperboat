@@ -151,11 +151,12 @@ type ProviderInput struct {
 	TrustsEmail   bool    `json:"trusts_email"`
 }
 
-// NextProvider is a fresh ID with the two callback addresses it gives, so an admin can register them before saving.
+// NextProvider is a fresh ID with the addresses it gives, so an admin can register them before saving.
 type NextProvider struct {
 	ID               string `json:"provider_id"`
 	CallbackURL      string `json:"callback_url"`
 	AdminCallbackURL string `json:"admin_callback_url"`
+	SignOutURL       string `json:"sign_out_url"`
 }
 
 // ProviderList is the configured providers and a fresh ID for the next one.
@@ -183,7 +184,7 @@ func validProviderID(id string) bool {
 	return true
 }
 
-// Provider is a provider without its secret, with the two addresses to enter there.
+// Provider is a provider without its secret, with the addresses to enter there.
 type Provider struct {
 	ID               string `json:"provider_id"`
 	Name             string `json:"name"`
@@ -194,11 +195,12 @@ type Provider struct {
 	TrustsEmail      bool   `json:"trusts_email"`
 	CallbackURL      string `json:"callback_url"`
 	AdminCallbackURL string `json:"admin_callback_url"`
+	SignOutURL       string `json:"sign_out_url"`
 }
 
 func (s *Service) view(p provider) Provider {
 	return Provider{ID: p.id, Name: p.name, Issuer: p.issuer, ClientID: p.clientID, On: p.enabled, Registrations: p.registrations, TrustsEmail: p.trustsEmail,
-		CallbackURL: s.callbackURL(p.id, PurposeSignIn), AdminCallbackURL: s.callbackURL(p.id, PurposeAdminPanel)}
+		CallbackURL: s.callbackURL(p.id, PurposeSignIn), AdminCallbackURL: s.callbackURL(p.id, PurposeAdminPanel), SignOutURL: s.signOutURL(p.id)}
 }
 
 func (s *Service) Providers(ctx context.Context) (ProviderList, error) {
@@ -222,6 +224,7 @@ func (s *Service) Providers(ctx context.Context) (ProviderList, error) {
 			ID:               id,
 			CallbackURL:      s.callbackURL(id, PurposeSignIn),
 			AdminCallbackURL: s.callbackURL(id, PurposeAdminPanel),
+			SignOutURL:       s.signOutURL(id),
 		},
 	}, rows.Err()
 }

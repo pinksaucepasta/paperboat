@@ -43,7 +43,7 @@ func newCompany(t *testing.T) *company {
 	c := &company{t: t, ctx: context.Background(), x: x, team: "company-" + x, owner: "company_owner_" + x, domain: "acme" + x + ".test", issuer: oidclogintest.New(t), dns: map[string][]string{}}
 	c.Service = New(store, &fakeWorkOS{org: "org_company_" + x}, config.Default().Business, config.Default().Mail.InvitationLifetimeSeconds, "https://console.example.test/team", &fakeSeats{db: store})
 	c.ConfigureCompany(Company{
-		OIDC: &oidclogin.Client{HTTP: c.issuer.Client(), Key: companyKey}, EncryptionKey: companyKey, ConsoleOrigin: "https://console.example.test", AgentLifetime: 30 * 24 * time.Hour,
+		OIDC: &oidclogin.Client{HTTP: c.issuer.Client(), Key: companyKey}, EncryptionKey: companyKey, ConsoleOrigin: "https://console.example.test", PublicBaseURL: "https://api.example.test", AgentLifetime: 30 * 24 * time.Hour,
 		Google: "https://google.example.test", Microsoft: "https://microsoft.example.test",
 		TXT: func(_ context.Context, name string) ([]string, error) { return c.dns[name], c.dnsErr },
 	})

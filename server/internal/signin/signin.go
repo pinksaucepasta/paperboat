@@ -88,6 +88,8 @@ type Service struct {
 	Mail config.TransactionalMail
 	// ConsoleOrigin and AdminOrigin are where links lead and the only addresses a provider sends people back to.
 	ConsoleOrigin, AdminOrigin string
+	// PublicBaseURL is this API as providers reach it.
+	PublicBaseURL string
 	// OIDC asks the providers (ProviderClient).
 	OIDC *oidclogin.Client
 }

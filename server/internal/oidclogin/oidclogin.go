@@ -89,6 +89,8 @@ type Client struct {
 
 	mu    sync.Mutex
 	known map[string]knownIssuer
+	// logouts asks on behalf of logout tokens (forLogouts).
+	logouts *Client
 }
 
 type knownIssuer struct {
@@ -209,6 +211,8 @@ func Take(ctx context.Context, q querier, to Trip, state, browser string) (Trip,
 // Person is what a provider says about who signed in.
 type Person struct {
 	Subject string
+	// Session is the provider's name for the person's session there (sid), "" when it gives none.
+	Session string
 	Email   string // lower case; "" when it gives none
 	Name    string
 	// EmailVerified is the provider's word on the address; EmailVerifiedSaid is false when it says nothing about it.
@@ -225,6 +229,7 @@ type claims struct {
 	Name          string          `json:"name"`
 	Username      string          `json:"preferred_username"`
 	HostedDomain  string          `json:"hd"`
+	Session       any             `json:"sid"`
 	groupClaims
 }
 
@@ -278,7 +283,7 @@ func (c *Client) Finish(ctx context.Context, p Provider, t Trip, code string) (P
 	if err = signed.Claims(&said); err != nil {
 		return refuse(err)
 	}
-	groups := said.groupClaims
+	groups, session := said.groupClaims, sessionName(said.Session)
 	if said.Email == "" {
 		info, err := found.UserInfo(ctx, oauth2.StaticTokenSource(token))
 		if err != nil {
@@ -301,7 +306,7 @@ func (c *Client) Finish(ctx context.Context, p Provider, t Trip, code string) (P
 		more.HostedDomain = said.HostedDomain
 		said = more
 	}
-	out := Person{Subject: signed.Subject, Email: strings.ToLower(strings.TrimSpace(said.Email)), Name: said.Name, Username: said.Username, HostedDomain: strings.ToLower(said.HostedDomain)}
+	out := Person{Subject: signed.Subject, Session: session, Email: strings.ToLower(strings.TrimSpace(said.Email)), Name: said.Name, Username: said.Username, HostedDomain: strings.ToLower(said.HostedDomain)}
 	out.EmailVerified, out.EmailVerifiedSaid = said.verified()
 	if p.Groups {
 		out.Groups = readGroups(ctx, found, token, signed.Subject, groups)

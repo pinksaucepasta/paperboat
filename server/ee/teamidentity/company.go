@@ -59,6 +59,8 @@ type Company struct {
 	EncryptionKey string
 	// ConsoleOrigin has the page the provider sends people back to.
 	ConsoleOrigin string
+	// PublicBaseURL is this API as providers reach it.
+	PublicBaseURL string
 	// AgentLifetime ends the authorization of an AI agent (config MCP.MaxAuthorizationAge).
 	AgentLifetime time.Duration
 	// Google and Microsoft are the issuers' addresses; Microsoft's without the tenant.
@@ -142,7 +144,7 @@ func (s *Service) readCompanyTx(ctx context.Context, tx *db.Tx, team string, out
 	if out.SSO.OIDCUntested, err = provider(ctx, tx, team, false); err != nil {
 		return err
 	}
-	out.SSO.CallbackURL, out.SSO.SignInURL = s.callbackURL(team), s.signInURL(team)
+	out.SSO.CallbackURL, out.SSO.SignInURL, out.SSO.SignOutURL = s.callbackURL(team), s.signInURL(team), s.signOutURL(team)
 	rows, err := tx.Query(ctx, `SELECT p.domain,p.token,d.team_id IS NOT NULL FROM team_domain_proofs p
  LEFT JOIN team_sso_domains d ON d.domain=p.domain AND d.team_id=p.team_id AND d.source='dns' WHERE p.team_id=$1 ORDER BY p.domain`, team)
 	if err != nil {

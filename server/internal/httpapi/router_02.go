@@ -527,6 +527,12 @@ func failureLimited(r *http.Request) bool {
 
 // signInLimit limits sign-in requests per client network in memory, before any database work
 // (PLAN F21-14 #15), and failed secret exchanges the same way.
+// providerSignOut is where sign-in providers send logout tokens (ProviderSignOut). A provider sends many at once, so only the
+// refused ones count.
+func providerSignOut(r *http.Request) bool {
+	return r.Method == http.MethodPost && strings.HasPrefix(r.URL.Path, "/v1/auth/") && strings.HasSuffix(r.URL.Path, "/sign-out")
+}
+
 func signInLimit(limiter *ratelimit.Limiter, next http.Handler) http.Handler {
 	return signInLimitWith(limiter, newRenewalRefusals(nil, nil), next)
 }
@@ -542,13 +548,16 @@ func signInLimitWith(limiter *ratelimit.Limiter, renewals *renewalRefusals, next
 				writeRateLimited(w, r, wait)
 				return
 			}
-		} else if signInLimited(r) {
+		} else if signInLimited(r) && !providerSignOut(r) {
 			if ok, wait := limiter.Allow("sign-in:" + limitedAddress(r)); !ok {
 				writeRateLimited(w, r, wait)
 				return
 			}
-		} else if failureLimited(r) {
+		} else if failureLimited(r) || providerSignOut(r) {
 			key := "exchange-failure:" + limitedAddress(r)
+			if providerSignOut(r) {
+				key = "provider-sign-out:" + limitedAddress(r)
+			}
 			if ok, wait := limiter.Check(key); !ok {
 				writeRateLimited(w, r, wait)
 				return

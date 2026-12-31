@@ -851,7 +851,7 @@ func New(opts Options) (*App, error) {
 	var signIn *signin.Service
 	if ownAccounts {
 		signIn = &signin.Service{Store: store, Auth: authService, Devices: deviceAuthService, Operators: operatorAuthService, Teams: teamService, Key: opts.Config.Secrets.EncryptionKey, Mail: opts.Config.Mail,
-			ConsoleOrigin: opts.Config.HTTP.BrowserLoginOrigin, AdminOrigin: opts.Config.HTTP.AdminOrigin, OIDC: &oidclogin.Client{HTTP: signin.ProviderClient(), Key: opts.Config.Secrets.EncryptionKey}}
+			ConsoleOrigin: opts.Config.HTTP.BrowserLoginOrigin, AdminOrigin: opts.Config.HTTP.AdminOrigin, PublicBaseURL: opts.Config.HTTP.PublicBaseURL, OIDC: &oidclogin.Client{HTTP: signin.ProviderClient(), Key: opts.Config.Secrets.EncryptionKey}}
 		operatorAuthService.Changed = signIn.OperatorChangedTx
 		operatorActions.UseOwnAccounts(signIn.OperatorChangedTx)
 		teamService.UseLinks()

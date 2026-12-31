@@ -4077,6 +4077,8 @@ login_rotate_before
 login_user
 logon
 logout_survival
+logout_token
+logout_token_invalid
 logout_url
 logs
 logs_dropped
@@ -7553,6 +7555,7 @@ sign_in_saved
 sign_in_unavailable
 sign_in_url
 sign_ms
+sign_out_url
 signal
 signature
 signature_invalid

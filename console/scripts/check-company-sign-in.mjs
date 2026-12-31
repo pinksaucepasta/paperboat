@@ -48,6 +48,7 @@ const identity = (sso = {}, over = {}) => ({
     oidc: null,
     oidc_untested: null,
     callback_url: `${origin}/login/team/acme/callback`,
+    sign_out_url: "https://api.example.test/v1/auth/teams/acme/sign-out",
     sign_in_url: `${origin}/login/team/acme`,
     ...sso,
   },
@@ -316,6 +317,7 @@ await step("setting it up: provider, domain, settings, test", { "GET teams/acme/
   await button(page, "Continue").click()
 
   await page.getByText(`${origin}/login/team/acme/callback`).waitFor()
+  await page.getByText("https://api.example.test/v1/auth/teams/acme/sign-out").waitFor()
   await picture("setup-3-settings")
   await page.getByLabel("Okta domain").fill("acme.okta.example.test")
   await page.getByLabel("Client ID").fill("0oa1b2c3d4e5f6g7h8i9")

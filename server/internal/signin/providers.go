@@ -11,6 +11,7 @@ import (
 
 	"github.com/pinksaucepasta/paperboat/server/internal/audit"
 	"github.com/pinksaucepasta/paperboat/server/internal/auth"
+	"github.com/pinksaucepasta/paperboat/server/internal/credentials"
 	"github.com/pinksaucepasta/paperboat/server/internal/db"
 	"github.com/pinksaucepasta/paperboat/server/internal/oidclogin"
 	"github.com/pinksaucepasta/paperboat/server/internal/operatorauth"
@@ -71,6 +72,11 @@ func (s *Service) callbackURL(id, purpose string) string {
 	return strings.TrimRight(origin, "/") + "/login/provider/" + id
 }
 
+// signOutURL is where the provider says that somebody's session there ended (ProviderSignOut).
+func (s *Service) signOutURL(id string) string {
+	return strings.TrimRight(s.PublicBaseURL, "/") + "/v1/auth/providers/" + id + "/sign-out"
+}
+
 func (s *Service) client(p provider, purpose string) oidclogin.Provider {
 	return oidclogin.Provider{Issuer: p.issuer, ClientID: p.clientID, Secret: p.secret, RedirectURL: s.callbackURL(p.id, purpose)}
 }
@@ -98,9 +104,14 @@ func (s *Service) StartProvider(ctx context.Context, id, purpose, userID string)
 type person struct {
 	identity
 	name string
+	// session is the provider's name for the person's session there.
+	session string
 	// confirmed: the provider says so, or the admin trusts its addresses and it does not say otherwise.
 	confirmed bool
 }
+
+// method is how a session that this sign-in begins is known: ProviderSignOut finds it by that.
+func (p person) method() string { return p.provider + ":" + p.session }
 
 // ask reads who came back.
 func (s *Service) ask(ctx context.Context, p provider, t oidclogin.Trip, code string) (person, error) {
@@ -108,7 +119,7 @@ func (s *Service) ask(ctx context.Context, p provider, t oidclogin.Trip, code st
 	if err != nil {
 		return person{}, providerError(err)
 	}
-	out := person{identity: identity{provider: p.id, subject: who.Subject, email: who.Email}, confirmed: who.EmailVerified || p.trustsEmail && !who.EmailVerifiedSaid}
+	out := person{identity: identity{provider: p.id, subject: who.Subject, email: who.Email}, session: who.Session, confirmed: who.EmailVerified || p.trustsEmail && !who.EmailVerifiedSaid}
 	if out.name, err = cleanName(who.Name); err != nil {
 		out.name, _ = cleanName(who.Username)
 	}
@@ -153,10 +164,10 @@ func (s *Service) FinishProvider(ctx context.Context, id, code, state, browser, 
 			out = Outcome{State: StateSignedIn}
 			return s.connectTx(ctx, tx, userID, who.identity)
 		case t.Purpose == PurposeAdminPanel:
-			out, err = s.providerAdminTx(ctx, tx, known)
+			out, err = s.providerAdminTx(ctx, tx, known, who.method())
 			return err
 		case known != "":
-			out, err = s.beginTx(ctx, tx, known, id)
+			out, err = s.beginTx(ctx, tx, known, who.method())
 			return err
 		}
 		out, err = s.newAtProviderTx(ctx, tx, now, who)
@@ -165,7 +176,7 @@ func (s *Service) FinishProvider(ctx context.Context, id, code, state, browser, 
 	return out, err
 }
 
-func (s *Service) providerAdminTx(ctx context.Context, tx *db.Tx, userID string) (Outcome, error) {
+func (s *Service) providerAdminTx(ctx context.Context, tx *db.Tx, userID, method string) (Outcome, error) {
 	if userID == "" {
 		return Outcome{}, ErrForbidden
 	}
@@ -183,7 +194,12 @@ func (s *Service) providerAdminTx(ctx context.Context, tx *db.Tx, userID string)
 	if err != nil {
 		return Outcome{}, err
 	}
-	return s.beginAdminTx(ctx, tx, operatorID, false)
+	out, err := s.beginAdminTx(ctx, tx, operatorID, false)
+	if err != nil {
+		return Outcome{}, err
+	}
+	_, err = tx.Exec(ctx, `UPDATE operator_sessions SET method=$2 WHERE token_hash=$1`, credentials.Hash(out.Operator.Token), method)
+	return out, err
 }
 
 // newAtProviderTx is a first sign-in through a provider, with an address that the provider or the admin vouches for: the account with this address when both sides confirm it and the
@@ -205,7 +221,7 @@ func (s *Service) newAtProviderTx(ctx context.Context, tx *db.Tx, p provider, wh
 			if err = s.connectTx(ctx, tx, userID, who.identity); err != nil {
 				return Outcome{}, err
 			}
-			return s.beginTx(ctx, tx, userID, p.id)
+			return s.beginTx(ctx, tx, userID, who.method())
 		}
 		if err = s.Auth.MaySignInTx(ctx, tx, userID); err != nil {
 			return Outcome{}, err
@@ -240,7 +256,7 @@ func (s *Service) newAtProviderTx(ctx context.Context, tx *db.Tx, p provider, wh
 	if _, err = tx.Exec(ctx, `INSERT INTO user_identities(user_id,provider,provider_subject,email) VALUES($1,$2,$3,$4)`, userID, who.identity.name(), who.subject, who.email); err != nil {
 		return Outcome{}, err
 	}
-	out, err = s.beginTx(ctx, tx, userID, p.id)
+	out, err = s.beginTx(ctx, tx, userID, who.method())
 	out.JoinedTeam = joined
 	return out, err
 }

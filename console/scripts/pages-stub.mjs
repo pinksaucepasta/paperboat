@@ -1716,6 +1716,7 @@ function answer(path, url, scenario, wrote, workspace = "personal", teamEmpty = 
           oidc: null,
           oidc_untested: null,
           callback_url: "https://console.example.test/login/team/acme/callback",
+          sign_out_url: "https://api.example.test/v1/auth/teams/acme/sign-out",
           sign_in_url: "https://console.example.test/login/team/acme",
           connections: [{ id: "c1", type: "OktaSAML", state: "active", name: "Okta" }],
           domains: [
