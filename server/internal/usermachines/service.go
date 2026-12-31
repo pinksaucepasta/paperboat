@@ -260,8 +260,7 @@ type Policy struct {
 	Flows *flowlog.Service
 }
 type Service struct {
-	// Notice tells a person by mail, or in the console, what changed on their account (signin.Service.NoticeTx); nil where
-	// people sign in elsewhere.
+	// Notice tells a person by mail, or in the console, what changed on their account (signin.Service.NoticeTx); nil: nobody is told.
 	Notice                      func(ctx context.Context, tx *db.Tx, userID, what string, more ...string) error
 	inventoryFlights            inventoryFlights
 	runtimeQuota                accountingauthority.QuotaChecker

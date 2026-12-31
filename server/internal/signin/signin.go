@@ -96,6 +96,8 @@ type Service struct {
 	Mail config.TransactionalMail
 	// ConsoleOrigin and AdminOrigin are where links lead and the only addresses a provider sends people back to.
 	ConsoleOrigin, AdminOrigin string
+	// OutsideProvider: people sign in elsewhere, so a notice names support, not a password or an admin of this server.
+	OutsideProvider bool
 	// PublicBaseURL is this API as providers reach it.
 	PublicBaseURL string
 	// OIDC asks the providers (ProviderClient).

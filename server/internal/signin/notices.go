@@ -47,12 +47,19 @@ func (s *Service) NoticeTx(ctx context.Context, tx *db.Tx, userID, what string, 
 			when += " from " + ip
 		}
 		when = strings.Join(append([]string{when + "."}, more...), " ")
-		const otherwise = "If this was not you, set a new password and sign out everywhere else, or ask the admin of your server."
+		otherwise := "If this was not you, set a new password and sign out everywhere else, or ask the admin of your server."
+		if s.OutsideProvider {
+			otherwise = "If this was not you, sign out everywhere else and contact support."
+		}
 		return s.mailTx(ctx, tx, email, mail{what, transactionalmail.Content{Heading: what, Paragraphs: []string{when, otherwise},
 			Button: &transactionalmail.Button{Label: "Open Paperboat", URL: s.ConsoleOrigin}, Why: "You got this because something changed on your Paperboat account."}})
 	}
 	// The bell shows the time itself and has room for little: the address comes last, and a long text never stops the change.
-	says := append(slices.Clone(more), "Not you? Set a new password and sign out everywhere else, or ask your admin.")
+	otherwise := "Not you? Set a new password and sign out everywhere else, or ask your admin."
+	if s.OutsideProvider {
+		otherwise = "Not you? Sign out everywhere else and contact support."
+	}
+	says := append(slices.Clone(more), otherwise)
 	if ip != "" {
 		says = append(says, "From "+ip+".")
 	}
