@@ -5,6 +5,7 @@ package browserterminal
 import (
 	"crypto/ed25519"
 	"encoding/base64"
+	"net"
 	"strconv"
 	"syscall/js"
 	"time"
@@ -226,4 +227,21 @@ func apiLeave(_ js.Value, args []js.Value) any {
 		connection.leave()
 	}
 	return nil
+}
+
+// sendActivity sends the in-use frame: a viewer never controls, so it sends nothing.
+func (connection *client) sendActivity() error {
+	connection.mu.Lock()
+	defer connection.mu.Unlock()
+	if connection.config.Role == "viewer" {
+		return nil
+	}
+	if !connection.attached || connection.tls == nil || connection.stopping.Load() {
+		return net.ErrClosed
+	}
+	encoded, err := protocol.EncodeTerminalActivity(protocol.TerminalActivityFrame{StreamID: connection.streamID}, nil)
+	if err != nil {
+		return err
+	}
+	return connection.writes.enqueue(terminalWrite{kind: appKindBinary, payloads: [][]byte{encoded}, bytes: len(encoded) + 5})
 }

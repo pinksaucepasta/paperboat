@@ -794,23 +794,6 @@ func (connection *client) sendResize(columns, rows uint16) error {
 	return nil
 }
 
-// sendActivity sends the in-use frame: a viewer never controls, so it sends nothing.
-func (connection *client) sendActivity() error {
-	connection.mu.Lock()
-	defer connection.mu.Unlock()
-	if connection.config.Role == "viewer" {
-		return nil
-	}
-	if !connection.attached || connection.tls == nil || connection.stopping.Load() {
-		return net.ErrClosed
-	}
-	encoded, err := protocol.EncodeTerminalActivity(protocol.TerminalActivityFrame{StreamID: connection.streamID}, nil)
-	if err != nil {
-		return err
-	}
-	return connection.writes.enqueue(terminalWrite{kind: appKindBinary, payloads: [][]byte{encoded}, bytes: len(encoded) + 5})
-}
-
 func (connection *client) sendAck(nextSequence uint64) error {
 	if connection.config.Mode != connectionModeTerminal {
 		return nil // only a terminal stream has an output window; a replay ticket may not ack
