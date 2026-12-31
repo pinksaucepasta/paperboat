@@ -93,10 +93,10 @@ class DeclaredNeed(unittest.TestCase):
         except Exception as problem:  # the fakes end most bodies somewhere after their claims
             stopped = problem
         finally:
+            takes = world.takes()
+            t.run_cleanups()  # before the real clock is back: the cleanups wait for fake devices
             for patch in reversed(patches):
                 patch.stop()
-            takes = world.takes()
-            t.run_cleanups()
         held = [path.name for path in world.locks.glob('*') if (path / 'owner').exists()]
         self.assertEqual(held, [], 'every claim is freed by the cleanups')
         return takes, stopped, (t.dir / 'transcript.log').read_text()
@@ -239,7 +239,8 @@ class Reservation(unittest.TestCase):
                 raise V.SetupError('does not answer over ssh')
         bad = 'linuxpool-2'
         self.t.runner_wait = context.RunnerWait(queue_seconds=60)
-        with mock.patch.object(pool.random, 'shuffle', lambda names: names.sort()):
+        with (mock.patch.object(pool.random, 'shuffle', lambda names: names.sort()),
+              mock.patch.object(context.RunnerWait, 'queued', fast_queued)):
             claims = self.reserve(2, prepare)
         self.assertEqual(sorted(claim.name for claim in claims), ['linuxpool-1', 'linuxpool-3'])
         self.assertEqual(self.held(), ['linuxpool-1', 'linuxpool-3'])

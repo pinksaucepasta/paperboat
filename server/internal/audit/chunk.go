@@ -163,7 +163,7 @@ func terms(rows []Row) []int32 {
 		add(TermResource, r.ResourceID)
 		add(TermResourceType, r.ResourceType)
 		add(TermResult, r.Result)
-		add(TermRequest, requestOf(*r))
+		add(TermRequest, requestOf(r))
 		for i, c := range r.EventType + "." {
 			if c == '.' {
 				add(TermType, r.EventType[:i])

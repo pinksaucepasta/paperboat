@@ -495,7 +495,7 @@ policy_job() {
   check python3 -m unittest discover -s tools -p test_flaky_issues.py
   check python3 -m unittest discover -s tools -p test_status_alive.py
   check python3 -m unittest discover -s tools -p test_api_compat.py
-  check python3 -m unittest e2e.selftests.test_group e2e.selftests.test_plan e2e.selftests.test_packed e2e.selftests.test_lease e2e.selftests.test_on_demand e2e.selftests.test_poolwatch e2e.selftests.test_core e2e.selftests.test_g19_sweep # the golden harness's group-lease tests and the sweep's tables against the console (8 s; the whole e2e/selftests discover is 743 s)
+  check python3 -m unittest e2e.selftests.test_group e2e.selftests.test_plan e2e.selftests.test_packed e2e.selftests.test_lease e2e.selftests.test_on_demand e2e.selftests.test_poolwatch e2e.selftests.test_core e2e.selftests.test_g19_sweep e2e.selftests.test_hostbudget # the golden harness's group-lease tests and the sweep's tables against the console (25 s; the whole e2e/selftests discover is 743 s)
   check python3 -m unittest discover -s tools -p test_testwrapper.py # builds a tiny fake module with the runner's Go
   check python3 tools/check_domains.py; in_dir tools python3 -m unittest test_check_domains
   check python3 tools/check_doc_links.py; in_dir tools python3 -m unittest test_check_doc_links
