@@ -127,17 +127,23 @@ func TestPostgresPolicyNamesGroupsOfTheDirectory(t *testing.T) {
 	p.may("in no group", ann, "exec", false)
 
 	member("add", builders, annID)
+	f.exec(`INSERT INTO paperboat.cli_client_sessions(id,user_id,client_id,client_label,device_type,os,scopes,state,created_at,approved_at) VALUES('cli_'||$1::text,$1,'client','l','desktop','test',ARRAY['machines:connect'],'active',now(),now())`, ann)
+	f.exec(`INSERT INTO paperboat.user_machine_access_sessions(credential_kind,id,user_machine_id,user_id,environment_id,cli_client_session_id,http_base_url,expires_at,state,helper_terminal_session_id,capabilities,operation_id,team_id)
+	 VALUES('control_plane_signed',$1::text,$2,$3,$2,'cli_'||$3,'',now()+interval '1 hour','active','h_'||$1,ARRAY['exec'],'op_'||$1,$4)`, "session_"+f.x, p.machine, ann, f.team)
+	open := func() int {
+		return f.count(`SELECT count(*) FROM paperboat.user_machine_access_sessions WHERE id=$1 AND state='active' AND revoked_at IS NULL`, "session_"+f.x)
+	}
 	member("add", builders, bobID)
 	p.may("added at the provider", ann, "exec", true)
 	p.may("added at the provider", ann, "files", true)
 	p.may("in both", bob, "exec", true)
 	p.may("in both", bob, "files", false)
-	f.exec(`INSERT INTO paperboat.cli_client_sessions(id,user_id,client_id,client_label,device_type,os,scopes,state,created_at,approved_at) VALUES('cli_'||$1::text,$1,'client','l','desktop','test',ARRAY['machines:connect'],'active',now(),now())`, ann)
-	f.exec(`INSERT INTO paperboat.user_machine_access_sessions(credential_kind,id,user_machine_id,user_id,environment_id,cli_client_session_id,http_base_url,expires_at,state,helper_terminal_session_id,capabilities,operation_id)
-	 VALUES('control_plane_signed',$1::text,$2,$3,$2,'cli_'||$3,'',now()+interval '1 hour','active','h_'||$1,ARRAY['exec'],'op_'||$1)`, "session_"+f.x, p.machine, ann)
+	if open() != 1 {
+		t.Fatal("somebody else in her group ended her connection")
+	}
 	member("remove", builders, annID)
 	p.may("taken out at the provider", ann, "exec", false)
-	if n := f.count(`SELECT count(*) FROM paperboat.user_machine_access_sessions WHERE id=$1 AND state='active' AND revoked_at IS NULL`, "session_"+f.x); n != 0 {
+	if open() != 0 {
 		t.Fatal("her open connection goes on")
 	}
 	if got := p.view().Version; got != version {
