@@ -140,7 +140,8 @@ abstract class Core {
   Future<String> consoleUrl();
 
   /// What the server has beyond what every server has; an entry that needs a name not here is not shown.
-  Future<Set<String>> serverFeatures();
+  /// The notice, once, says that the server is older than this app.
+  Future<({Set<String> names, String notice})> serverFeatures();
   Future<TerminalOpen> terminalOpen(
     String machineId, {
     String? sessionId,

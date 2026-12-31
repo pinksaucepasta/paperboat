@@ -384,12 +384,12 @@ func runWithInput(ctx context.Context, args []string, stdin io.Reader, stdout, s
 	}
 	cause, causeShown := failureCause(failure.kind, operation, internalCommand(executed), err)
 	if jsonOutput {
-		_ = writeCLIJSONErrorWithReference(stdout, err, diagnosticReference, cause)
+		_ = writeCLIJSONErrorWithReference(stdout, err, diagnosticReference, cause, func(message string) string { return withOlderServer(executed, message, err) })
 		return code
 	}
 	if message := commandFailureMessage(err, failure); message != "" {
 		// failure.supportReference is set only when a remote answer carried the reference.
-		message = withGenericCause(message, setupFault)
+		message = withOlderServer(executed, withGenericCause(message, setupFault), err)
 		if !supportNeeded(failure, observed) {
 			diagnosticReference = ""
 		}

@@ -18,7 +18,7 @@ func TestJSONPlanLimitRefusalCarriesTheWholeMessageAndDetails(t *testing.T) {
 	err := &api.APIError{Status: 409, Code: "raw_tunnels_limit_reached", Message: api.RawTunnelsNeedPro,
 		Details: map[string]any{"kind": "raw_tunnels", "plan": "free", "limit": float64(0), "used": float64(0), "billing_url": "https://console.example.test/billing", "token": "must-not-appear"}}
 	var out bytes.Buffer
-	if e := writeCLIJSONErrorWithReference(&out, err, "", ""); e != nil {
+	if e := writeCLIJSONErrorWithReference(&out, err, "", "", nil); e != nil {
 		t.Fatal(e)
 	}
 	var envelope struct {

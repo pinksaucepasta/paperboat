@@ -16,8 +16,11 @@ import (
 
 	"github.com/pinksaucepasta/paperboat/cli/internal/api"
 	"github.com/pinksaucepasta/paperboat/cli/internal/atomicfile"
+	"github.com/pinksaucepasta/paperboat/cli/internal/cliout"
 	"github.com/pinksaucepasta/paperboat/cli/internal/config"
 	"github.com/pinksaucepasta/paperboat/cli/internal/hostruntime/statedir"
+	"github.com/pinksaucepasta/paperboat/cli/internal/selfupdate"
+	"github.com/pinksaucepasta/paperboat/shared/releaseindex"
 	"github.com/spf13/cobra"
 )
 
@@ -81,12 +84,10 @@ func checkCLIUpdatePolicy(command *cobra.Command) error {
 	}
 	policy, err := freshCLIUpdatePolicy(cachePath)
 	if err != nil {
-		ctx, cancel := context.WithTimeout(command.Context(), time.Second)
-		defer cancel()
-		client := &http.Client{Transport: directTransport, Timeout: time.Second, CheckRedirect: func(*http.Request, []*http.Request) error { return http.ErrUseLastResponse }}
-		if policy, err = deps.fetch(ctx, issuer, client); err == nil {
-			_ = saveCLIUpdatePolicy(cachePath, policy)
-		} else if policy, err = readCLIUpdatePolicy(cachePath); err != nil {
+		if policy, err = askCLIUpdatePolicy(command.Context(), issuer, cachePath); err != nil {
+			policy, err = readCLIUpdatePolicy(cachePath)
+		}
+		if err != nil {
 			return nil // The server still enforces incompatible requests.
 		}
 	}
@@ -108,6 +109,60 @@ func checkCLIUpdatePolicy(command *cobra.Command) error {
 		fmt.Fprintf(command.ErrOrStderr(), "Update Paperboat before %s: version %s or newer will be required. Run `pb update`.\n", policy.EnforceAt.Local().Format(time.RFC3339), policy.MinimumVersion)
 	}
 	return nil
+}
+
+func updatePolicyClient() *http.Client {
+	return &http.Client{Transport: directTransport, Timeout: time.Second, CheckRedirect: func(*http.Request, []*http.Request) error { return http.ErrUseLastResponse }}
+}
+
+// askCLIUpdatePolicy asks the server and keeps its answer.
+func askCLIUpdatePolicy(ctx context.Context, issuer, cachePath string) (api.UpdatePolicy, error) {
+	ctx, cancel := context.WithTimeout(ctx, time.Second)
+	defer cancel()
+	policy, err := updatePolicyDependenciesOf(ctx).fetch(ctx, issuer, updatePolicyClient())
+	if err == nil {
+		_ = saveCLIUpdatePolicy(cachePath, policy)
+	}
+	return policy, err
+}
+
+// olderServerNotice says that the server this command talks to is older than this pb, else "". A kept answer that says so is
+// asked again: the admin may have updated the server since.
+func olderServerNotice(command *cobra.Command) string {
+	running := updatePolicyDependenciesOf(command.Context()).version()
+	if !releaseindex.IsVersion(running) {
+		return ""
+	}
+	cachePath, _, issuer, ok := cliUpdatePolicyCacheFor(command)
+	if !ok {
+		return ""
+	}
+	policy, err := freshCLIUpdatePolicy(cachePath)
+	if order, _ := selfupdate.CompareVersions(policy.ServerVersion, running); err != nil || order < 0 {
+		if asked, err := askCLIUpdatePolicy(command.Context(), issuer, cachePath); err == nil {
+			policy = asked
+		}
+	}
+	ctx, cancel := context.WithTimeout(command.Context(), time.Second)
+	defer cancel()
+	return api.OlderServerNotice(ctx, issuer, updatePolicyClient(), "pb", running, policy.ServerVersion)
+}
+
+// withOlderServer adds that sentence to the message of a failure an older server can cause.
+func withOlderServer(command *cobra.Command, message string, err error) string {
+	if command == nil || !api.OlderServerMayCause(err) {
+		return message
+	}
+	if notice := olderServerNotice(command); notice != "" {
+		return sentence(message) + " " + notice
+	}
+	return message
+}
+
+func writeOlderServerNotice(command *cobra.Command) {
+	if notice := olderServerNotice(command); notice != "" {
+		cliout.Warning(command.ErrOrStderr(), notice)
+	}
 }
 
 func commandFlagString(command *cobra.Command, name string) string {

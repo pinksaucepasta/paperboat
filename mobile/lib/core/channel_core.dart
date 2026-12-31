@@ -368,9 +368,13 @@ class ChannelCore implements Core {
       asText((await _call('console.url'))['url']) ?? '';
 
   @override
-  Future<Set<String>> serverFeatures() async {
-    final names = (await _call('server.features'))['features'];
-    return {if (names is List) ...names.whereType<String>()};
+  Future<({Set<String> names, String notice})> serverFeatures() async {
+    final answer = await _call('server.features');
+    final names = answer['features'];
+    return (
+      names: {if (names is List) ...names.whereType<String>()},
+      notice: asText(answer['notice']) ?? '',
+    );
   }
 
   @override

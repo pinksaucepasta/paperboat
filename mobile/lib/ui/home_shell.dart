@@ -86,7 +86,12 @@ class _HomeShellState extends State<HomeShell> {
   /// drawer, the switcher and anything pushed above close) and say why when the core did.
   void _workspace() {
     final workspace = _models.workspace;
-    if (!mounted || workspace.generation == _generation) return;
+    if (!mounted) return;
+    if (workspace.generation == _generation) {
+      final notice = workspace.takeNotice();
+      if (notice != null) showMessage(context, notice);
+      return;
+    }
     // Shared files whose machine list is open go back to waiting: the sheet closes below and asks again at Home.
     final asking = _asking;
     if (asking != null) _models.files.addIncoming(asking);

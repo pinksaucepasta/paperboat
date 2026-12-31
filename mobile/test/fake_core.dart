@@ -728,8 +728,14 @@ class FakeCore implements Core {
 
   Set<String> features = {'billing'};
 
+  String olderServer = '';
+
   @override
-  Future<Set<String>> serverFeatures() async => features;
+  Future<({Set<String> names, String notice})> serverFeatures() async {
+    final notice = olderServer;
+    olderServer = ''; // the core says it once
+    return (names: features, notice: notice);
+  }
 
   @override
   Future<TerminalOpen> terminalOpen(

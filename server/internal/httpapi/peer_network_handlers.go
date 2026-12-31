@@ -88,7 +88,7 @@ func peerNetworkRegister(s peerNetworkService) http.HandlerFunc {
 			return
 		}
 		var body peerNetworkRegisterBody
-		if !decodeStrictJSON(w, r, &body) {
+		if !decodeClientJSON(w, r, &body) {
 			return
 		}
 		key, disco, fingerprint, valid := decodePeerNetworkRegister(body)
@@ -112,7 +112,7 @@ func peerNetworkConfig(s peerNetworkService) http.HandlerFunc {
 			return
 		}
 		var body peerNetworkConfigBody
-		if !decodeStrictJSON(w, r, &body) {
+		if !decodeClientJSON(w, r, &body) {
 			return
 		}
 		value, err := s.Configuration(r.Context(), peersessions.NetworkConfigRequest{OperationID: body.OperationID, UserID: p.User.ID, EndpointID: p.Client.SessionID, AdmittedScopes: body.AdmittedScopes, Endpoints: body.Endpoints, HomeRelay: body.HomeRelay, Authority: body.Authority, BaseGeneration: body.BaseGeneration, CapVersion: capver.FromRequest(r)})
