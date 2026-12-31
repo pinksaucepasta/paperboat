@@ -3,6 +3,7 @@
 import { Name, Table } from "@/components/data-table"
 import { MachinesList } from "@/components/customers/machines"
 import { ErrorBlock } from "@/components/error-block"
+import { NotOnThisServer } from "@/components/not-on-this-server"
 import { Page, Panel } from "@/components/page"
 import { OldestAllowed } from "@/components/releases/oldest"
 import { CurrentRelease } from "@/components/releases/rollout"
@@ -14,7 +15,12 @@ const systems = ["darwin", "linux", "windows"]
 
 export default function ReleasesPage() {
   // A server someone runs themselves gets its releases from us: its updates are a tab of Settings.
-  return useFeature("releases") ? <Releases /> : null
+  if (useFeature("releases")) return <Releases />
+  return (
+    <Page title="Releases">
+      <NotOnThisServer href="/settings?tab=updates" home="Settings" />
+    </Page>
+  )
 }
 
 function Releases() {
