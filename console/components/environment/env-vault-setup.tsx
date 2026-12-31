@@ -13,6 +13,7 @@ import {
 } from "@/lib/envvault/passkeys"
 import { signInPasskeysQuery } from "@/lib/accounts"
 import { newRecoveryCode, setUpVault } from "@/lib/envvault/protection"
+import type { PasskeyList } from "@/lib/passkeys"
 import { Button } from "@/components/button"
 import { NamePasskey, SignInPasskeyFirst, useSignInPasskeys } from "@/components/environment/env-passkeys"
 import { PasswordForm, RecoveryCodeStep } from "@/components/environment/env-recovery-code"
@@ -104,7 +105,8 @@ function PasskeyStep({ password, onDone }: { password: string; onDone: () => voi
   const { loading, usable, proof } = useSignInPasskeys()
   const [first, setFirst] = useState(false)
   const make = useMutation({
-    mutationFn: async (signIn = usable) => {
+    mutationFn: async (added: PasskeyList["passkeys"] | undefined) => {
+      const signIn = added ?? usable
       if (!signIn) return makePasskey(password)
       const passkeys = await sharePasskey(password, signIn)
       if (!passkeys) return undefined
