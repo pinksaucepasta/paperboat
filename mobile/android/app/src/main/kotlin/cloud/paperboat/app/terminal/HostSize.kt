@@ -161,18 +161,21 @@ internal class TerminalGrid(private val now: () -> Long = { System.nanoTime() / 
    * How long until [settle] can decide; 0 when there is nothing to. While this view sets the size, the host answers its
    * latest one. If it goes on without that answer, its last size is what the PTY has, and another window's.
    */
-  fun doubt(): Long {
+  fun doubt(): Long = left()?.let { max(1L, it) } ?: 0
+
+  private fun left(): Long? {
     val last = sent.lastOrNull()
     val said = said
-    if (hosted || last == null || said == null || said.cols == viewCols && said.rows == viewRows) return 0
-    if (last.cols != viewCols || last.rows != viewRows || heardAt < last.at) return 0 // not sent yet, or out of reach
-    return max(1L, max(last.at, said.at) + DOUBT_MS - now())
+    if (hosted || last == null || said == null || said.cols == viewCols && said.rows == viewRows) return null
+    if (last.cols != viewCols || last.rows != viewRows || heardAt < last.at) return null // not sent yet, or out of reach
+    return max(last.at, said.at) + DOUBT_MS - now()
   }
 
   /** Takes the host's last size when this view's was not answered in time. Returns true when the grid changed. */
   fun settle(): Boolean {
     val size = said
-    if (size == null || doubt() != 1L) return false
+    val left = left()
+    if (size == null || left == null || left > 0) return false
     hostCols = size.cols
     hostRows = size.rows
     hosted = true
