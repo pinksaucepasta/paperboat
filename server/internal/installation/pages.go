@@ -48,6 +48,42 @@ type PagesRequest struct {
 // PagesAnswer is what the pages of a machine read, by the names of the settings file.
 type PagesAnswer struct {
 	Settings map[string]string `json:"settings"`
+	// Tracker is for the machine that runs the error tracker, as soon as the server's machine has let it into the database.
+	Tracker *installation.TrackerSetup `json:"tracker,omitempty"`
+}
+
+// TrackerSetup reads what pbh apply left for machine id, nil when there is nothing for it.
+func TrackerSetup(stateDirectory, id string) (*installation.TrackerSetup, error) {
+	raw, err := os.ReadFile(filepath.Join(stateDirectory, installation.TrackerSetupFile))
+	if errors.Is(err, os.ErrNotExist) {
+		return nil, nil
+	}
+	if err != nil {
+		return nil, err
+	}
+	var setup installation.TrackerSetup
+	if err := json.Unmarshal(raw, &setup); err != nil {
+		return nil, err
+	}
+	if setup.Machine != id {
+		return nil, nil
+	}
+	return &setup, nil
+}
+
+// trackerWait is how long the database stays open for a new error tracker's machine that does not answer yet.
+const trackerWait = 15 * time.Minute
+
+// TrackerMachine is the machine the database has to let in for the error tracker, nil without one. One that never got ready is none
+// after trackerWait, so that nothing stays open for it.
+func (m *Machines) TrackerMachine(ctx context.Context) (*installation.TrackerMachine, error) {
+	var out installation.TrackerMachine
+	err := m.Store.Pool().QueryRow(ctx, `SELECT m.machine_id,m.address FROM paperboat.installation_machines m WHERE 'tracker'=ANY(m.parts) AND 'server'<>ALL(m.parts) AND ('tracker'<>ALL(m.standby)
+ OR EXISTS(SELECT 1 FROM paperboat.installation_join_codes c WHERE c.machine_id=m.machine_id AND 'tracker'=ANY(c.parts) AND c.used_at>$1)) LIMIT 1`, m.Now().UTC().Add(-trackerWait)).Scan(&out.ID, &out.Address)
+	if errors.Is(err, pgx.ErrNoRows) {
+		return nil, nil
+	}
+	return &out, err
 }
 
 // PageSettings reads them from what pbh apply left in the server's state directory; a server without a settings file has none.
@@ -97,11 +133,15 @@ func (m *Machines) Pages(ctx context.Context, r *http.Request, body []byte) erro
 		}
 	}
 	asked := slices.Concat(in.Serve, in.Leave)
-	if len(asked) == 0 && len(pagesOf(parts)) > 0 { // it only asks for PageSettings
-		return nil
+	if len(asked) == 0 && slices.ContainsFunc(parts, canLeave) { // it only asks for PageSettings, or for TrackerSetup: that starts trackerWait again
+		_, err := m.Store.Pool().Exec(ctx, `UPDATE paperboat.installation_join_codes c SET used_at=$2 FROM paperboat.installation_machines m
+ WHERE m.machine_id=$1 AND 'tracker'=ANY(m.standby) AND c.machine_id=m.machine_id AND 'tracker'=ANY(c.parts)`, id, m.Now().UTC())
+		return err
 	}
 	if len(asked) == 0 || slices.ContainsFunc(in.Leave, func(p string) bool { return !canLeave(p) || slices.Contains(in.Serve, p) }) ||
-		slices.ContainsFunc(in.Serve, func(p string) bool { return !page(p) || !slices.Contains(parts, p) }) {
+		slices.ContainsFunc(in.Serve, func(p string) bool {
+			return !page(p) && p != string(installation.Tracker) || !slices.Contains(parts, p)
+		}) {
 		return ErrMachine
 	}
 	in.Serve = append([]string{}, in.Serve...) // nil would be NULL in the queries

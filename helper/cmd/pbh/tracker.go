@@ -102,6 +102,9 @@ func shownTracker(file *settings.File) string {
 		}
 		return "your own"
 	}
+	if m, err := containers.LoadTrackerMachine(defaultState); err == nil && m != nil {
+		return "the machine at " + m.Address
+	}
 	return "none"
 }
 
@@ -136,16 +139,22 @@ var (
 	trackerElsewhere = database.TrackerElsewhere
 )
 
-// addTracker prepares the error tracker pbh runs and gives the server what it needs of it. connection is the server's own database.
+// addTracker prepares the error tracker pbh runs, here or on the machine away, and gives the server what it needs of it. connection is the server's own database.
 // Without the tracker it does nothing.
-func addTracker(ctx context.Context, dir string, c containers.ServerConfig, file *settings.File, write bool, connection string, extra map[string]string) (*containers.TrackerKeys, error) {
-	if c.Tracker == "" {
+func addTracker(ctx context.Context, dir string, c containers.ServerConfig, file *settings.File, away *awayTracker, write bool, connection string, extra map[string]string) (*containers.TrackerKeys, error) {
+	if away == nil && write {
+		if err := containers.WriteTrackerSetup(dir, nil); err != nil {
+			return nil, err
+		}
+	}
+	if c.Tracker == "" && away == nil {
 		return nil, nil
 	}
 	if ownTracker(file) {
 		return nil, commandError(fmt.Sprintf("%s: %s names the error tracker on this machine and %s another one: take one of them out", settingsPath, installation.PartsHere, sentryDSN))
 	}
-	if err := validTrackerHost(c.Tracker, c.Domain); err != nil {
+	host := trackerHost(file)
+	if err := validTrackerHost(host, c.Domain); err != nil {
 		return nil, commandError(settingsPath + ": " + installation.TrackerHost + ": " + err.Error())
 	}
 	keys, err := containers.LoadTrackerKeys(dir, write)
@@ -153,22 +162,32 @@ func addTracker(ctx context.Context, dir string, c containers.ServerConfig, file
 		return nil, withMessage("the error tracker's keys could not be made", err)
 	}
 	if write {
-		own, err := trackerDatabase(ctx, dir, file, connection, keys)
-		if err != nil {
+		var own string
+		if away != nil && away.connection != "" {
+			own = away.connection
+		} else if own, err = trackerDatabase(ctx, dir, file, connection, keys); err != nil {
 			return nil, err
 		}
-		if err := containers.PrepareTracker(dir, c.Tracker, own, keys); err != nil {
+		if away != nil {
+			err = leaveTrackerSetup(dir, host, c.Email, own, away, keys)
+		} else {
+			err = containers.PrepareTracker(dir, host, own, keys)
+		}
+		if err != nil {
 			return nil, withMessage("the error tracker could not be set up: "+err.Error(), err)
 		}
 	}
-	extra[sentryDSN] = keys.DSN(c.Tracker, "server")
+	extra[sentryDSN] = keys.DSN(host, "server")
 	var others []string
 	for _, project := range []string{"pb", "app", "relay", "edge"} { // the server passes their reports on
-		others = append(others, project+"="+keys.DSN(c.Tracker, project))
+		others = append(others, project+"="+keys.DSN(host, project))
 	}
 	extra["PAPERBOAT_SENTRY_PROJECT_DSNS"] = strings.Join(others, ",")
-	extra[installation.TrackerHost], extra["PAPERBOAT_SENTRY_INTERNAL_ADDRESS"] = c.Tracker, containers.TrackerAddress
-	extra["PAPERBOAT_SENTRY_API_BASE_URL"], extra["PAPERBOAT_SENTRY_ORGANIZATION"] = "https://"+c.Tracker, "paperboat"
+	extra[installation.TrackerHost] = host
+	if away == nil {
+		extra["PAPERBOAT_SENTRY_INTERNAL_ADDRESS"] = containers.TrackerAddress
+	}
+	extra["PAPERBOAT_SENTRY_API_BASE_URL"], extra["PAPERBOAT_SENTRY_ORGANIZATION"] = "https://"+host, "paperboat"
 	extra["PAPERBOAT_SENTRY_PROJECTS"], extra["PAPERBOAT_SENTRY_API_TOKEN"] = strings.Join(containers.TrackerProjects, ","), keys.Token
 	return &keys, nil
 }

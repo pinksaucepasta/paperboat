@@ -18,6 +18,7 @@ import (
 	"strings"
 	"time"
 
+	"github.com/pinksaucepasta/paperboat/shared/installation"
 	"github.com/pinksaucepasta/paperboat/shared/safego"
 )
 
@@ -77,6 +78,87 @@ func trackerUploads(dir string) string  { return filepath.Join(trackerFolder(dir
 
 // TrackerContainer is the Docker container of the installation's error tracker.
 func TrackerContainer(dir string) string { return serverContainer(installationOwner(dir), "tracker") }
+
+func trackerMachineFile(dir string) string { return filepath.Join(dir, "tracker-machine.json") }
+
+// LoadTrackerMachine is the other machine that runs the error tracker, as the server's machine keeps it; nil without one.
+func LoadTrackerMachine(dir string) (*installation.TrackerMachine, error) {
+	data, err := readPrivateFile(trackerMachineFile(dir), 4<<10)
+	if errors.Is(err, os.ErrNotExist) {
+		return nil, nil
+	}
+	if err != nil {
+		return nil, err
+	}
+	var m installation.TrackerMachine
+	return &m, json.Unmarshal(data, &m)
+}
+
+// SaveTrackerMachine keeps m, or nothing.
+func SaveTrackerMachine(dir string, m *installation.TrackerMachine) error {
+	if m == nil {
+		return removeFile(trackerMachineFile(dir))
+	}
+	data, err := json.Marshal(m)
+	if err != nil {
+		return err
+	}
+	return WritePrivateFile(trackerMachineFile(dir), data)
+}
+
+// WriteTrackerSetup leaves setup for the server to hand to its machine, or takes it away.
+func WriteTrackerSetup(dir string, setup *installation.TrackerSetup) error {
+	path := filepath.Join(serverDataDir(dir), installation.TrackerSetupFile)
+	if setup == nil {
+		return removeFile(path)
+	}
+	if err := os.MkdirAll(serverDataDir(dir), 0o700); err != nil {
+		return err
+	}
+	data, err := json.Marshal(setup)
+	if err != nil {
+		return err
+	}
+	return WritePrivateFile(path, data)
+}
+
+func removeFile(path string) error {
+	if err := os.Remove(path); err != nil && !errors.Is(err, os.ErrNotExist) {
+		return err
+	}
+	return nil
+}
+
+// TakeTrackerSetup keeps the authority of setup's database and returns the connection string for programs on this machine.
+func TakeTrackerSetup(dir string, setup installation.TrackerSetup) (string, error) {
+	if len(setup.CA) == 0 {
+		return setup.Connection, nil
+	}
+	u, err := url.Parse(setup.Connection)
+	if err != nil {
+		return "", errors.New("the error tracker's database has no usable connection string") // the error would repeat the password
+	}
+	path := filepath.Join(trackerFolder(dir), "from-database-ca")
+	if err := WritePrivateFile(path, setup.CA); err != nil {
+		return "", err
+	}
+	query := u.Query()
+	query.Set("sslrootcert", path)
+	u.RawQuery = query.Encode()
+	return u.String(), nil
+}
+
+// PrepareTrackerFrom is PrepareTracker with the keys the server's machine made.
+func PrepareTrackerFrom(dir string, setup installation.TrackerSetup, connection string) error {
+	var keys TrackerKeys
+	if err := json.Unmarshal(setup.Keys, &keys); err != nil {
+		return err
+	}
+	if err := WritePrivateFile(trackerKeysFile(dir), setup.Keys); err != nil {
+		return err
+	}
+	return PrepareTracker(dir, setup.Host, connection, keys)
+}
 
 // PrepareTracker writes the settings the container starts with. host is its public name and connection its own database's
 // connection string.

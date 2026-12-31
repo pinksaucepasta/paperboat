@@ -33,7 +33,16 @@ func registerInstallationMachines(mux *http.ServeMux, opts Options) {
 		if err := machines.Pages(r.Context(), r, body); err != nil {
 			return nil, err
 		}
-		return installed.PageSettings(opts.Config.StateDirectory)
+		out, err := installed.PageSettings(opts.Config.StateDirectory)
+		if err != nil {
+			return nil, err
+		}
+		id, err := installation.MachineID(r) // Pages has checked its signature
+		if err != nil {
+			return nil, err
+		}
+		out.Tracker, err = installed.TrackerSetup(opts.Config.StateDirectory, id)
+		return out, err
 	}))
 	if certificates := opts.InstallationCertificates; certificates != nil {
 		mux.Handle("POST /v1/selfhost/installation/certificate", installationRequest(func(r *http.Request, body []byte) (any, error) {
@@ -119,6 +128,8 @@ func installationError(w http.ResponseWriter, r *http.Request, err error) {
 		writeError(w, r, http.StatusBadRequest, "validation_failed", sentence(err))
 	case errors.Is(err, installed.ErrRunsElsewhere):
 		writeError(w, r, http.StatusConflict, "part_runs_elsewhere", "Another machine already runs this part. Take it out of PAPERBOAT_PARTS there and run pbh apply first.")
+	case errors.Is(err, installed.ErrOwnTracker):
+		writeError(w, r, http.StatusConflict, "part_runs_elsewhere", "Errors go to your own error tracker. Take PAPERBOAT_SENTRY_DSN out of the settings file and run pbh apply first.")
 	case errors.Is(err, installed.ErrCertificateNames):
 		writeError(w, r, http.StatusConflict, "certificate_names_changed", "The signing request is not for this machine's names. Ask for the names and send a new one.")
 	case errors.Is(err, installed.ErrRunsServer):

@@ -121,7 +121,7 @@ func applyPages(ctx context.Context, in machineInstall, m containers.Machine, re
 			}
 		}
 	}
-	from, err := m.PageSettings(ctx, in.dir)
+	from, tracker, err := m.PageSettings(ctx, in.dir)
 	if err != nil {
 		return joinError(err)
 	}
@@ -139,6 +139,14 @@ func applyPages(ctx context.Context, in machineInstall, m containers.Machine, re
 		}
 	}
 	in.pages.Console = consoleHost(file)
+	if in.pages.Tracker != "" {
+		if err := takeTracker(ctx, in.dir, m, in.pages, tracker, out); err != nil {
+			return err
+		}
+		if in.pages.TrackerPages, err = trackerPages(); err != nil {
+			return err
+		}
+	}
 	if in.pages.Storage {
 		if _, err := containers.PrepareStorage(in.dir); err != nil {
 			return withMessage(err.Error(), err)
@@ -211,8 +219,8 @@ func pagesHere(server, controlCA string, parts []installation.Part, images conta
 			*image = ""
 		}
 	}
-	storage := slices.Contains(parts, installation.Storage)
-	if len(wanted) == 0 && !storage {
+	storage, tracker := slices.Contains(parts, installation.Storage), slices.Contains(parts, installation.Tracker)
+	if len(wanted) == 0 && !storage && !tracker {
 		return nil, nil
 	}
 	wanted["caddy"] = &images.Proxy
@@ -225,7 +233,7 @@ func pagesHere(server, controlCA string, parts []installation.Part, images conta
 		}
 	}
 	images.Server = ""
-	c, err := containers.PagesConfig(server, images, storage, controlCA != "", slices.Contains(parts, installation.Node))
+	c, err := containers.PagesConfig(server, images, storage, tracker, controlCA != "", slices.Contains(parts, installation.Node))
 	if err != nil {
 		return nil, commandError(err.Error())
 	}

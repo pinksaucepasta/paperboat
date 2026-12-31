@@ -2,7 +2,10 @@
 // file, /etc/paperboat/paperboat.env. Every other name in the file belongs to the server, whose image lists what it reads.
 package installation
 
-import "strings"
+import (
+	"encoding/json"
+	"strings"
+)
 
 // Part is one thing pbh runs on a machine.
 type Part string
@@ -13,7 +16,7 @@ const (
 	Admin    Part = "admin"
 	Database Part = "database"
 	Storage  Part = "storage" // Garage
-	Tracker  Part = "tracker" // the error tracker, GlitchTip; only beside the server
+	Tracker  Part = "tracker" // the error tracker, GlitchTip
 	Node     Part = "node"    // tunnels, relay or both; which of them is a switch in the admin panel
 	Watcher  Part = "watcher"
 )
@@ -22,7 +25,7 @@ const (
 var Parts = []Part{Database, Storage, Tracker, Server, Console, Admin, Node, Watcher}
 
 // AwayParts are the parts a machine without the server can run.
-var AwayParts = []Part{Database, Storage, Console, Admin, Node, Watcher}
+var AwayParts = []Part{Database, Storage, Tracker, Console, Admin, Node, Watcher}
 
 // SettingsFile is the one settings file: owner root, mode 0600, KEY=VALUE lines with comments. A secret is NAME=value or
 // NAME_FILE=path.
@@ -118,6 +121,25 @@ type StorageKeys struct {
 	Bucket    string `json:"bucket"`
 	AccessKey string `json:"access_key"`
 	SecretKey string `json:"secret_key"`
+}
+
+// TrackerMachine is the machine without the server that runs the error tracker, or is about to.
+type TrackerMachine struct {
+	ID      string `json:"id"`
+	Address string `json:"address"`
+}
+
+// TrackerSetupFile is what pbh apply leaves in the server's state directory for that machine: a TrackerSetup.
+const TrackerSetupFile = "tracker-machine.json"
+
+// TrackerSetup is what Machine needs to run the error tracker; the server hands it to nobody else.
+type TrackerSetup struct {
+	Machine    string          `json:"machine"`
+	Host       string          `json:"host"`       // the tracker's public name
+	Email      string          `json:"email"`      // of its first account
+	Connection string          `json:"connection"` // its database's connection string
+	CA         []byte          `json:"ca,omitempty"`
+	Keys       json.RawMessage `json:"keys"`
 }
 
 // ShownSetting is one setting as the admin panel shows it; a secret comes without its value.

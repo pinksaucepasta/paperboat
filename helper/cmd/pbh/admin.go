@@ -29,7 +29,7 @@ work once and expire after an hour, and both need root on the server's machine.`
 		Short: "Print a one-time link into the admin panel, for the first or a locked-out admin",
 		Long: `Print a one-time link into the admin panel: for the first admin while there is none, otherwise for an admin who is
 locked out. It works once, for one hour. With the error tracker on this machine it also prints the link to choose a password there,
-which works once, for three days. Run it on the machine of the server. Needs root (it re-runs itself with sudo).`,
+which works once, for three days. Run it on the machine of the server; where only the error tracker runs, it prints that link alone. Needs root (it re-runs itself with sudo).`,
 		Args: noArgsUsage("unexpected arguments"),
 		RunE: func(cmd *cobra.Command, args []string) error {
 			email, _ := cmd.Flags().GetString("email")
@@ -45,7 +45,7 @@ which works once, for three days. Run it on the machine of the server. Needs roo
 	machine := &cobra.Command{
 		Use:   "machine <parts>",
 		Short: "Print the install command for the machine of the console, admin panel or watcher",
-		Long: `Print the command that adds another machine for the console, the admin panel, the file storage or the watcher, as "Add server" in the
+		Long: `Print the command that adds another machine for the console, the admin panel or the watcher, as "Add server" in the
 admin panel does: for when the admin panel itself goes there. It works once, for one hour. Run it on the machine of the server.
 Needs root (it re-runs itself with sudo).`,
 		Example: "  pbh admin machine console,admin",
@@ -76,6 +76,14 @@ type adminLinkOptions struct {
 	dir               string
 }
 
+func trackerLink(ctx context.Context, dir string, out io.Writer) error {
+	link, email, err := containers.TrackerLink(ctx, dir)
+	if err == nil {
+		fmt.Fprintf(out, "\nThe error tracker is separate. Sign in there with %s, after you chose a password here:\n%s\n", email, link)
+	}
+	return err
+}
+
 // adminLink is `pbh admin link`: who can run it owns the server's machine, so it asks for nothing else.
 func adminLink(ctx context.Context, o adminLinkOptions, out io.Writer) error {
 	if o.email != "" && !containers.ValidEmail(o.email) {
@@ -85,18 +93,18 @@ func adminLink(ctx context.Context, o adminLinkOptions, out io.Writer) error {
 		return elevatedHere(ctx, out)
 	}
 	if !containers.ServerInstalled(o.dir) {
+		if c, err := containers.LoadProxyConfig(o.dir); err == nil && c.Tracker != "" {
+			return trackerLink(ctx, o.dir, out)
+		}
 		return commandError("the server does not run on this machine; run pbh admin link where it does")
 	}
 	if err := containers.AdminLink(ctx, o.dir, o.email, o.resetSecondFactor, out, os.Stderr); err != nil {
 		return withMessage("the server gave no link; see its reason above, or run pbh status", err)
 	}
 	if c, err := containers.LoadServerConfig(o.dir); err == nil && c.Tracker != "" {
-		tracker, email, err := containers.TrackerLink(ctx, o.dir)
-		if err != nil {
+		if err := trackerLink(ctx, o.dir, out); err != nil {
 			fmt.Fprintf(out, "\nThe error tracker is separate. No link for it: %v.\n", err)
-			return nil
 		}
-		fmt.Fprintf(out, "\nThe error tracker is separate. Sign in there with %s, after you chose a password here:\n%s\n", email, tracker)
 	}
 	return nil
 }

@@ -49,7 +49,7 @@ func Restart(ctx context.Context) error {
 // Install puts PostgreSQL on this machine for a server on the same machine and returns its connection string. Running it
 // again returns the same one and changes nothing that is in place.
 func Install(ctx context.Context, out io.Writer) (string, error) {
-	password, port, err := install(ctx, out, netip.Addr{}, "", nil)
+	password, port, err := install(ctx, out, access{})
 	if err != nil {
 		return "", err
 	}
@@ -101,7 +101,7 @@ func InstallFor(ctx context.Context, out io.Writer, listen netip.Addr, name stri
 			return "", nil, errors.New("a server machine's address is not valid")
 		}
 	}
-	password, port, err := install(ctx, out, listen, name, from)
+	password, port, err := install(ctx, out, access{listen: listen, reach: listen, name: name, from: from, alone: true})
 	if err != nil {
 		return "", nil, err
 	}
@@ -122,7 +122,47 @@ func dsn(password, host string, port int, sslmode string) string {
 	return u.String()
 }
 
-func install(ctx context.Context, out io.Writer, listen netip.Addr, name string, from []netip.Addr) (string, int, error) {
+// access is who reaches the database beside this machine, none without listen.
+type access struct {
+	listen netip.Addr // this machine's address PostgreSQL also listens on
+	reach  netip.Addr // where the others find it, in the certificate: listen, or the public address in front of it
+	name   string     // a DNS name in the certificate too
+	from   []netip.Addr
+	alone  bool // the server is among them: this machine has only the database. Otherwise they get into the error tracker's alone
+}
+
+// Guest is the machine of an error tracker that does not run beside the server; see access.
+type Guest struct{ Listen, Reach, From netip.Addr }
+
+// InstallWithGuest is Install, and lets the error tracker on the machine g.From into its own database, with TLS only. It also returns the
+// connection string for there, which checks the certificate against ca.
+func InstallWithGuest(ctx context.Context, out io.Writer, g Guest) (connection, tracker string, ca []byte, err error) {
+	for _, a := range []netip.Addr{g.Listen, g.Reach, g.From} {
+		if !a.IsValid() || a.IsUnspecified() || a.IsMulticast() || a.IsLoopback() || a.Zone() != "" {
+			return "", "", nil, errors.New("the database cannot be opened for the error tracker's machine: an address is not valid")
+		}
+	}
+	password, port, err := install(ctx, out, access{listen: g.Listen, reach: g.Reach, from: []netip.Addr{g.From}})
+	if err != nil {
+		return "", "", nil, err
+	}
+	if ca, err = os.ReadFile(filepath.Join(etcDir, "paperboat-tls", "ca.crt")); err != nil {
+		return "", "", nil, err
+	}
+	tracker, err = Tracker(ctx, dsn("", g.Reach.String(), port, "verify-full"))
+	return dsn(password, "127.0.0.1", port, "disable"), tracker, ca, err
+}
+
+// CheckReach installs psql and signs in to connection.
+func CheckReach(ctx context.Context, connection string) error {
+	if err := ensurePackages(ctx, nil, "postgresql-client-"+pgVersion); err != nil {
+		return err
+	}
+	_, err := Query(ctx, connection, "select 1;")
+	return err
+}
+
+func install(ctx context.Context, out io.Writer, a access) (string, int, error) {
 	if os.Geteuid() != 0 {
 		return "", 0, errors.New("installing the database needs root")
 	}
@@ -133,7 +173,11 @@ func install(ctx context.Context, out io.Writer, listen netip.Addr, name string,
 	if err != nil {
 		return "", 0, err
 	}
-	changed, err := configureCluster(listen, name, from)
+	before, err := readFiles(clusterFiles...)
+	if err != nil {
+		return "", 0, err
+	}
+	changed, err := configureCluster(a)
 	if err != nil {
 		return "", 0, fmt.Errorf("configure the database: %w", err)
 	}
@@ -145,6 +189,11 @@ func install(ctx context.Context, out io.Writer, listen netip.Addr, name string,
 		action = "restart"
 	}
 	if _, err := run(ctx, command{}, "pg_ctlcluster", pgVersion, pgCluster, action); err != nil && !Running(ctx) {
+		if len(before) == len(clusterFiles) { // it ran with what was there before
+			if back := errors.Join(restoreFiles(before), Restart(ctx)); back != nil {
+				err = errors.Join(err, fmt.Errorf("go back to the settings from before: %w", back))
+			}
+		}
 		return "", 0, fmt.Errorf("start the database (see %s): %w", LogFile, err)
 	}
 	password, err := ensureRole(ctx, port, dbName)
@@ -152,6 +201,33 @@ func install(ctx context.Context, out io.Writer, listen netip.Addr, name string,
 		return "", 0, fmt.Errorf("make the database and its user: %w", err)
 	}
 	return password, port, nil
+}
+
+// clusterFiles are what configureCluster writes beside the certificates.
+var clusterFiles = []string{filepath.Join(etcDir, "conf.d", "paperboat.conf"), filepath.Join(etcDir, "pg_hba.conf")}
+
+func readFiles(paths ...string) (map[string][]byte, error) {
+	files := map[string][]byte{}
+	for _, path := range paths {
+		data, err := os.ReadFile(path)
+		if errors.Is(err, os.ErrNotExist) {
+			continue
+		}
+		if err != nil {
+			return nil, err
+		}
+		files[path] = data
+	}
+	return files, nil
+}
+
+// restoreFiles writes them back in place, so owner and mode stay.
+func restoreFiles(files map[string][]byte) error {
+	var errs []error
+	for path, data := range files {
+		errs = append(errs, os.WriteFile(path, data, 0o600))
+	}
+	return errors.Join(errs...)
 }
 
 // priorityDrop gives the database processor and disk before the tunnels and pages on the same machine (100 is everybody's share).
@@ -258,12 +334,12 @@ func machineMemory() (uint64, error) {
 }
 
 // pgHBA is who may connect: this machine, and over TLS the server machines in from.
-func pgHBA(from []netip.Addr) string {
+func pgHBA(from []netip.Addr, databases ...string) string {
 	var out strings.Builder
 	out.WriteString("# Written by pbh.\nlocal all all peer\nhost all all 127.0.0.1/32 scram-sha-256\nhost all all ::1/128 scram-sha-256\n")
 	for _, a := range from {
 		a = a.Unmap()
-		for _, name := range []string{dbName, trackerDB} {
+		for _, name := range databases {
 			fmt.Fprintf(&out, "hostssl %s %s %s scram-sha-256\n", name, name, netip.PrefixFrom(a, a.BitLen()))
 		}
 	}
@@ -280,7 +356,8 @@ const databaseConnections = "max_connections = 140\n"
 
 // configureCluster writes what belongs to this machine into /etc, never with ALTER SYSTEM: that would be in the data
 // folder, travel with a backup and stop PostgreSQL on a smaller machine.
-func configureCluster(listen netip.Addr, name string, from []netip.Addr) (bool, error) {
+func configureCluster(a access) (bool, error) {
+	listen := a.listen
 	_, gid, err := postgresIDs()
 	if err != nil {
 		return false, err
@@ -295,22 +372,26 @@ func configureCluster(listen netip.Addr, name string, from []netip.Addr) (bool, 
 			addresses += "," + listen.String()
 		}
 		dir := filepath.Join(etcDir, "paperboat-tls")
-		if tlsChanged, err = ensureCertificates(dir, listen, name); err != nil {
+		if tlsChanged, err = ensureCertificates(dir, a.reach, a.name); err != nil {
 			return false, fmt.Errorf("make the certificate: %w", err)
 		}
 		tlsLines = fmt.Sprintf("ssl = on\nssl_cert_file = '%s/server.crt'\nssl_key_file = '%s/server.key'\n", dir, dir)
 	}
 	conf := "# Written by pbh.\nlisten_addresses = '" + addresses + "'\npassword_encryption = 'scram-sha-256'\n" +
-		"wal_compression = zstd\ncheckpoint_timeout = '15min'\n" + databaseConnections + trackerLocks + memorySettings(memory, listen.IsValid()) + tlsLines
+		"wal_compression = zstd\ncheckpoint_timeout = '15min'\n" + databaseConnections + trackerLocks + memorySettings(memory, a.alone) + tlsLines
 	confChanged, err := writeFile(filepath.Join(etcDir, "conf.d", "paperboat.conf"), []byte(conf), 0o644, 0, 0)
 	if err != nil {
 		return false, err
 	}
-	hbaChanged, err := writeFile(filepath.Join(etcDir, "pg_hba.conf"), []byte(pgHBA(from)), 0o640, 0, gid)
+	databases := []string{trackerDB}
+	if a.alone {
+		databases = []string{dbName, trackerDB}
+	}
+	hbaChanged, err := writeFile(filepath.Join(etcDir, "pg_hba.conf"), []byte(pgHBA(a.from, databases...)), 0o640, 0, gid)
 	return confChanged || hbaChanged || tlsChanged, err
 }
 
-// ensureCertificates keeps a certificate authority of this machine and a server certificate for listen and name under
+// ensureCertificates keeps a certificate authority of this machine and a server certificate for listen, the address others use, and name under
 // dir. The authority stays when the address changes, so the server machines keep trusting what they have.
 func ensureCertificates(dir string, listen netip.Addr, name string) (bool, error) {
 	uid, gid, err := postgresIDs()

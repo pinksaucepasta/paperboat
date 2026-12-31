@@ -205,7 +205,7 @@ after the new server took every request (do not roll back).`,
 
 	root.AddCommand(setup, install, apply, restore, admin, checkHost,
 		serve, status, logs, journal, restart, update, updateApply, maintenance, doctor,
-		uninstall, versionCmd, databaseCommandC(), updateTaskCommandC(), updateSettleCommandC())
+		uninstall, versionCmd, databaseCommandC(), updateTaskCommandC(), updateSettleCommandC(), trackerMachineCommandC())
 	root.InitDefaultCompletionCmd()
 	for _, child := range root.Commands() {
 		if child.Name() == "completion" {

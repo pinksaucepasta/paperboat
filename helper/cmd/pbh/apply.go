@@ -298,9 +298,13 @@ func applySettings(ctx context.Context, o applyOptions, out io.Writer) error {
 			}
 		}
 	}
+	away, err := trackerAway(dir, file)
+	if err != nil {
+		return err
+	}
 	var certificates map[string]string
 	if slices.Contains(here, installation.Database) {
-		dsn, err := databaseHere(ctx, dir, file, !check && !noService, out)
+		dsn, err := databaseHere(ctx, dir, file, away, !check && !noService, out)
 		if err != nil {
 			return err
 		}
@@ -313,11 +317,11 @@ func applySettings(ctx context.Context, o applyOptions, out io.Writer) error {
 	if err := addStorage(dir, c, check, extra); err != nil {
 		return err
 	}
-	trackers, err := addTracker(ctx, dir, c, file, !check && !noService, extra[databaseSetting], extra)
+	trackers, err := addTracker(ctx, dir, c, file, away, !check && !noService, extra[databaseSetting], extra)
 	if err != nil {
 		return err
 	}
-	pages, err := pageTrackers(file, c.Tracker, trackers)
+	pages, err := pageTrackers(file, trackerHost(file), trackers)
 	if err != nil {
 		return commandError(settingsPath + ": " + err.Error())
 	}
@@ -507,12 +511,19 @@ var installDatabase = database.Install
 
 // databaseHere is the connection string of the database pbh runs on this machine. It is installed only with install; otherwise it
 // is the one the server uses already, "" before there is one.
-func databaseHere(ctx context.Context, dir string, file *settings.File, install bool, out io.Writer) (string, error) {
+func databaseHere(ctx context.Context, dir string, file *settings.File, away *awayTracker, install bool, out io.Writer) (string, error) {
 	if file.Get(databaseSetting)+file.Get(databaseSetting+"_FILE") != "" {
 		return "", commandError(fmt.Sprintf("%s names the database on this machine and %s another one: take one of them out of %s", installation.PartsHere, databaseSetting, settingsPath))
 	}
 	if !install {
 		return containers.ReadServerSecret(dir, containers.SecretFile(databaseSetting))
+	}
+	if away != nil {
+		own := file.Get(installation.Address)
+		if m, err := containers.LoadMachine(dir); own == "" && err == nil {
+			own = m.Address
+		}
+		return openDatabase(ctx, away, own, out)
 	}
 	dsn, err := installDatabase(ctx, out)
 	if err != nil {

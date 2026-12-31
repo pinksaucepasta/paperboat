@@ -77,6 +77,8 @@ type updateFollower struct {
 	looked  time.Time
 	checked time.Time
 	said    checkFailures
+	// trackerTried: see followTracker.
+	trackerTried time.Time
 }
 
 func followInstallation(ctx context.Context, dir string, out io.Writer) {
@@ -143,6 +145,11 @@ func (f *updateFollower) ask(ctx context.Context, m containers.Machine) (busy bo
 	if t := report.Task; t != nil && t.State != installation.TaskRunning {
 		if err := os.Remove(taskFile(f.dir)); err != nil {
 			return true, err
+		}
+	}
+	if !running && answer.Task == nil && report.Task == nil && slices.Contains(m.Parts, installation.Server) {
+		if err := f.followTracker(ctx, answer.Tracker); err != nil {
+			return false, fmt.Errorf("the error tracker's machine: %w", err)
 		}
 	}
 	task := answer.Task

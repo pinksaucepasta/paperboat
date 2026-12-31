@@ -98,7 +98,7 @@ func refused(err error, code string) bool {
 // A code adds one machine, which proves it holds the key it brings and may ask again; a part with one place is never given twice.
 func TestACodeAddsOneMachineOnPostgres(t *testing.T) {
 	ctx, machines := machinesOnPostgres(t)
-	for _, parts := range [][]string{nil, {"node", "node"}, {"mainframe"}, {"tracker"}, {"server"}, {"database"}, {"node"}, {"console", "node"}} {
+	for _, parts := range [][]string{nil, {"node", "node"}, {"mainframe"}, {"server"}, {"database"}, {"node"}, {"console", "node"}} {
 		if _, _, err := machines.CreateCode(ctx, "operator_1", parts); !errors.Is(err, ErrParts) {
 			t.Errorf("%v: %v", parts, err)
 		}

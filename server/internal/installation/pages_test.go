@@ -24,3 +24,20 @@ func TestPageSettingsHoldNoSecret(t *testing.T) {
 		t.Fatalf("%v %v", out, err)
 	}
 }
+
+// Only the machine the setup is for gets the tracker's keys and its way into the database.
+func TestTrackerSetupIsForOneMachine(t *testing.T) {
+	dir := t.TempDir()
+	if out, err := TrackerSetup(dir, "m1"); out != nil || err != nil {
+		t.Fatal(out, err)
+	}
+	if err := os.WriteFile(filepath.Join(dir, installation.TrackerSetupFile), []byte(`{"machine":"m1","host":"errors.example.test","keys":{}}`), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	if out, err := TrackerSetup(dir, "m1"); err != nil || out == nil || out.Host != "errors.example.test" {
+		t.Fatal(out, err)
+	}
+	if out, err := TrackerSetup(dir, "m2"); out != nil || err != nil {
+		t.Fatal("another machine got it", err)
+	}
+}

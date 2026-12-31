@@ -163,6 +163,25 @@ there grep -q storage "$settings" || fail "the settings file there does not name
 }
 part files
 
+tracker() {
+step "the error tracker alone on the second machine, with its database here"
+there "$lib/pbh" uninstall --remove-data --yes >/dev/null
+sql "delete from paperboat.installation_machines where name='machine-b'"
+sudo sed -i -e '/^PAPERBOAT_SENTRY_DSN=/d' -e "s|@127.0.0.1:55432/|@$(address pb-test-postgres):5432/|" "$settings" # an address both machines reach
+sudo "$lib/pbh" apply
+line tracker >"$work/tracker" 2>&1 || fail "the error tracker was not added: $(cat "$work/tracker")"
+[ "$(sql "select count(*) from paperboat.installation_machines where 'tracker'=any(parts) and 'tracker'<>all(standby) and name='machine-b'")" = 1 ] || fail "the list of servers does not have it"
+there cat "$state/server/internal-ca.crt" >"$work/tracker-ca.crt"
+for _ in $(seq 60); do curl -fsS --max-time 10 --cacert "$work/tracker-ca.crt" --resolve "errors.$domain:443:$(address machine-b)" "https://errors.$domain/api/0/settings/" -o "$work/settings" 2>/dev/null && break; sleep 5; done
+grep -q '"enableUserRegistration":false' "$work/settings" || fail "the tracker does not answer there: $(cat "$work/settings")"
+there "$lib/pbh" admin link | grep -q "https://errors.$domain/" || fail "no link to sign in to the tracker there"
+sudo grep -q "errors.$domain" "$state/server/env" || fail "the server does not report there"
+sql "delete from paperboat.installation_machines where name='machine-b'" # Remove server
+for _ in $(seq 60); do sudo test -e "$state/server/data/tracker-machine.json" || break; sleep 5; done
+! sudo test -e "$state/server/data/tracker-machine.json" || fail "the way into the database is still left for a machine that was removed"
+}
+part tracker
+
 uninstalled() {
 step "uninstall leaves nothing on the second machine"
 there "$lib/pbh" uninstall --remove-data --yes >"$work/gone" && grep -q "Servers, this machine" "$work/gone" || fail "it does not say where to remove the machine"

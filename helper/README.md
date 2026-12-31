@@ -36,7 +36,7 @@ All settings are one file, `/etc/paperboat/paperboat.env`, owner root, mode 0600
 `EnvironmentFile=`): `KEY=VALUE` lines with `#` comments. Everything on one machine, with the DNS at Cloudflare:
 
 ```sh
-PAPERBOAT_PARTS=database,storage,server,console,admin,node,watcher
+PAPERBOAT_PARTS=database,storage,tracker,server,console,admin,node,watcher
 PAPERBOAT_DOMAIN=example.com
 PAPERBOAT_OPERATOR_EMAIL=ops@example.com
 PAPERBOAT_DNS_PROVIDER=cloudflare
@@ -46,7 +46,7 @@ PAPERBOAT_DNS_API_TOKEN_FILE=/root/secrets/cloudflare-token
 - **A database elsewhere:** take `database` out of `PAPERBOAT_PARTS` and give `PAPERBOAT_DATABASE_DSN`.
 - **Your own file storage:** set your S3 storage in the admin panel (Settings, Server), then take `storage` out of
   `PAPERBOAT_PARTS`.
-- **The console, the admin panel, the file storage or the watcher on a machine of its own:** in the admin panel, Servers, Add server,
+- **The console, the admin panel, the file storage, the error tracker or the watcher on a machine of its own:** in the admin panel, Servers, Add server,
   choose it and run the command it shows on the machine. All but the watcher need ports 80 and 443 open there;
   nothing else of the server runs on it. A node is added under Regions; a database of its own is set up before the server
   (`docs/self-hosting.md`).
@@ -150,7 +150,7 @@ Run `pbh help` for the list and `pbh <command> --help` for flags and examples.
 | `pbh admin machine PARTS` | Print the install command for the machine of the `console`, the `admin` panel or the `watcher`, for when the admin panel is not there yet to give it. |
 | `pbh maintenance` | `on`, `off` or `status`: nothing works for users while it is on, and everything says why. |
 | `pbh status` | Show the service state. |
-| `pbh logs [--follow] [part]` | Show the logs of the parts on this machine, or of one: `server`, `console`, `admin`, `proxy`, `storage`, `relay`, `edge`, `database`. Bounded by `--lines` and `--since` (the database's log file by `--lines`). |
+| `pbh logs [--follow] [part]` | Show the logs of the parts on this machine, or of one: `server`, `console`, `admin`, `proxy`, `storage`, `tracker`, `relay`, `edge`, `database`. Bounded by `--lines` and `--since` (the database's log file by `--lines`). |
 | `pbh journal [part]` | Size the host journal that keeps the containers' logs (`PAPERBOAT_LOG_MAX_SIZE`, default 32G; `PAPERBOAT_LOG_KEEP_FREE`, default 10G); install runs it too. Named a container part, print its Docker logging as JSON. |
 | `pbh restart [part]` | Restart the service, or only one part. |
 | `pbh update` | Update to the newest signed release on a server, to the version its server runs on a node, or to `--to`; every stable version stays installable (the dashboard's Update button runs the same steps); shows current → target, asks to confirm, rolls back on failure. On a server: the upgrade above; `--abort`. |

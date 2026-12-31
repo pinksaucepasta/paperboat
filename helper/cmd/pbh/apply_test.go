@@ -175,16 +175,16 @@ func TestTheDatabaseOnThisMachine(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if dsn, err := databaseHere(t.Context(), dir, file, false, io.Discard); err != nil || dsn != "" || made != 0 {
+	if dsn, err := databaseHere(t.Context(), dir, file, nil, false, io.Discard); err != nil || dsn != "" || made != 0 {
 		t.Fatalf("a check: %q %v, installed %d times", dsn, err, made)
 	}
-	if dsn, err := databaseHere(t.Context(), dir, file, true, io.Discard); err != nil || dsn != "postgres://made" || made != 1 {
+	if dsn, err := databaseHere(t.Context(), dir, file, nil, true, io.Discard); err != nil || dsn != "postgres://made" || made != 1 {
 		t.Fatalf("%q %v, installed %d times", dsn, err, made)
 	}
 	if err := file.Set(databaseSetting, "postgres://other"); err != nil {
 		t.Fatal(err)
 	}
-	if _, err := databaseHere(t.Context(), dir, file, true, io.Discard); err == nil || made != 1 {
+	if _, err := databaseHere(t.Context(), dir, file, nil, true, io.Discard); err == nil || made != 1 {
 		t.Fatalf("two databases: %v, installed %d times", err, made)
 	}
 }

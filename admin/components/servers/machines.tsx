@@ -278,7 +278,7 @@ function MachineDialog({ machine: m, admin, close }: { machine: Machine; admin: 
 }
 
 /** What a command adds. A node is added under Regions; the database is there before the server. */
-const offered: Part[] = ["console", "admin", "storage", "watcher"]
+const offered: Part[] = ["console", "admin", "storage", "tracker", "watcher"]
 
 type Code = { command: string; expires_at: string }
 
@@ -337,6 +337,11 @@ function AddMachine({ open, onOpenChange }: { open: boolean; onOpenChange: (open
           </Label>
         ))}
       </fieldset>
+      {parts.includes("tracker") && (
+        <p className="text-sm text-muted-foreground">
+          Paperboat is away for a few seconds when the new server joins, because its database restarts.
+        </p>
+      )}
     </ActionDialog>
   )
 }

@@ -163,11 +163,16 @@ pb tunnel 3000                  # a public address for port 3000 here, until you
 
 **Routing and regions**: a new machine measures all regions first so the workspace's first pair starts with the closest two. On **Network**, **Routing** shows **Tunnels** and **Relays**. For your own tunnel nodes, **Automatic (closest)** keeps the closest two regions; picking by hand chooses one region and an optional backup. A TCP or UDP tunnel keeps its region, address and port. Only switching between global nodes and your own gives it a new address, and a new port when the number is taken. The switch first shows those tunnels and the web tunnels that need your own domain. On your own nodes a TCP or UDP tunnel is always at `<region>.<own domain>:<port>`, which leads to every node of the region. Add the domain and the region's DNS record on **Domains** first: without them, creating such a tunnel or switching with one is refused. You can choose a region for a new TCP or UDP tunnel only when you picked your own region pair by hand (at most two).
 
-**The console, the admin panel, the file storage or the watcher elsewhere**: in the admin panel open
+**The console, the admin panel, the file storage, the error tracker or the watcher elsewhere**: in the admin panel open
 **Servers**, choose **Add server**, tick what it runs, and run the command it gives you on the new machine.
 If the admin panel is to go there from the start, run `pbh admin machine console,admin` on the server's machine: it prints that command.
 For the file storage, first take `storage` out of `PAPERBOAT_PARTS` on the server's machine and run `pbh apply`. Paperboat then stores new
 files on the new machine by itself. Files stored before stay on the server's machine, in `/var/lib/paperboat-selfhost/storage`, and can't be opened any more.
+For the error tracker, first take `tracker` out in the same way. Its data stays: it is in Paperboat's database, which now also lets in
+that one machine, over TLS and only into the tracker's part. The database restarts for it, so Paperboat is away for a few seconds. When
+the new machine can't reach port 5432 of the database's machine, its command says so: open it in the firewall, for that machine only.
+**Remove server** closes the database again. With the database on a machine of its own, first add the new machine's address to
+`PAPERBOAT_DATABASE_CLIENTS` there and run `pbh apply`.
 
 **The database on its own machine**: run the install command there first, choose **Join my existing
 installation** and **Database**. It ends with a **connection string**, which also contains the certificate and
@@ -282,7 +287,7 @@ their repositories and the files on machines stay. Removing the app there goes b
 With everything on this machine, `pbh` also runs an error tracker, GlitchTip, at `errors.<domain>`. There is nothing more to set: the
 server, the console, the admin panel, the relays and edges, `pb` and the app report to it, and the admin panel shows the errors, the
 slow requests and the logs under **Errors**. `pbh` gives it the source maps of the console and the admin panel, so an error there
-names the real file and line. To sign in to the tracker itself, run `pbh admin link`: it prints a link to choose a password.
+names the real file and line. To sign in to the tracker itself, run `pbh admin link` on its machine: it prints a link to choose a password.
 
 It has a database of its own beside Paperboat's and can never hold Paperboat up. It takes at most 512 MB of memory and 5 GB of
 database, stops while less than 2 GB of the disk are free, and takes 5,000 errors and 100,000 log lines a day of each part. Errors stay

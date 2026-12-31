@@ -267,7 +267,7 @@ func (a asker) start() (string, error) {
 		a.goesBack(true)
 		what, err = a.choose("What should this machine run?", "", "", []selector.Item{
 			{ID: "database", Title: "Database", Description: "Set it up before the server"},
-			{ID: "pages", Title: "Console, admin panel, files or watcher"},
+			{ID: "pages", Title: "Console, admin panel, files, errors or watcher"},
 			{ID: "node", Title: "Tunnels and relay"},
 		})
 		a.goesBack(false)

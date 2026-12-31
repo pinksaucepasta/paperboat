@@ -33,11 +33,14 @@ func CanLeave(part installation.Part) bool {
 func PagesInstalled(dir string) bool { return fileExists(filepath.Join(dir, pagesFile)) }
 
 // PagesConfig is the configuration of a machine that serves pages of the installation at server, https://api.<domain>.
-func PagesConfig(server string, images ServerImages, storage, internalCA, behindEdge bool) (ServerConfig, error) {
+func PagesConfig(server string, images ServerImages, storage, tracker, internalCA, behindEdge bool) (ServerConfig, error) {
 	domain, ok := strings.CutPrefix(server, "https://api.")
 	c := ServerConfig{PagesOnly: true, Domain: domain, TLS: TLSACME, Images: images, Storage: storage, BehindEdge: behindEdge}
 	if internalCA {
 		c.TLS = TLSInternal
+	}
+	if tracker {
+		c.Tracker = "errors." + domain // until the server's machine says its name
 	}
 	if !ok {
 		return c, fmt.Errorf("the server's address %s must be https://api. and a domain, so that the pages can have their names", server)
@@ -135,6 +138,11 @@ func ServePages(ctx context.Context, dir string, out io.Writer) (result error) {
 	} else if err := stopOwned(ctx, serverContainer(s.owner, "storage"), s.owner, serverStopSeconds); err != nil { // its files stay
 		fmt.Fprintln(out, "The file storage was not stopped:", err)
 	}
+	if c.Tracker != "" {
+		go s.keepTracker(ctx)
+	} else if err := stopOwned(ctx, serverContainer(s.owner, "tracker"), s.owner, serverStopSeconds); err != nil { // likewise
+		fmt.Fprintln(out, "The error tracker was not stopped:", err)
+	}
 	defer func() {
 		if ctx.Err() != nil {
 			result = nil
@@ -173,15 +181,17 @@ func ClaimPages(ctx context.Context, dir string) error {
 	return m.save(dir)
 }
 
-// PageSettings asks the server for the settings of the pages on this machine, by their names in the settings file.
-func (m Machine) PageSettings(ctx context.Context, dir string) (map[string]string, error) {
+// PageSettings asks the server for the settings of the pages on this machine, by their names in the settings file, and for what its error
+// tracker needs, nil until the server has it.
+func (m Machine) PageSettings(ctx context.Context, dir string) (map[string]string, *installation.TrackerSetup, error) {
 	var out struct {
 		Data struct {
-			Settings map[string]string `json:"settings"`
+			Settings map[string]string          `json:"settings"`
+			Tracker  *installation.TrackerSetup `json:"tracker"`
 		} `json:"data"`
 	}
 	err := m.post(ctx, dir, pagesPath, struct{}{}, &out)
-	return out.Data.Settings, err
+	return out.Data.Settings, out.Data.Tracker, err
 }
 
 // ForgetNode removes the node from the local machine record. The server has

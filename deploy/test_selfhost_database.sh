@@ -232,6 +232,27 @@ it a set-backups >/dev/null
 [ "$(q 'show archive_mode')" = off ] || fail "archiving stayed on"
 on a test -d /mnt/nas/paperboat/backup/paperboat || fail "turning backups off deleted them"
 
+step "the database lets in the error tracker's machine, and nobody else"
+guest=$(it a install-guest "IT_LISTEN=$(address a)" "IT_FROM=$(address b)")
+case $guest in postgres://glitchtip:*@"$(address a)":5432/glitchtip\?sslmode=verify-full) ;; *) fail "unexpected connection string of the tracker's machine: $guest" ;; esac
+docker cp "$id-a:/root/ca.crt" "$work/db-ca.crt"
+for c in b c; do docker cp "$work/db-ca.crt" "$id-$c:/root/ca.crt"; done
+[ "$(it b check-existing "IT_DSN=$guest&sslrootcert=/root/ca.crt")" = ok ] || fail "the tracker's machine is refused: $(cat "$work/out")"
+it b check-existing "IT_DSN=$(echo "$guest" | sed s/verify-full/disable/)" | grep -q refused || fail "the tracker's machine connected without TLS"
+it c check-existing "IT_DSN=$guest&sslrootcert=/root/ca.crt" | grep -q refused || fail "another machine opened the tracker's database"
+it b check-existing "IT_DSN=$(echo "$dsn" | sed "s,127.0.0.1,$(address a),;s/sslmode=disable/sslmode=verify-full/")&sslrootcert=/root/ca.crt" | grep -q refused || fail "the tracker's machine opened Paperboat's database"
+[ "$(as "$dsn" 'select 1')" = 1 ] || fail "Paperboat lost its own way in"
+before=$(started)
+it a install-guest IT_LISTEN=192.0.2.200 "IT_FROM=$(address b)" >/dev/null # an address this machine has not: PostgreSQL still listens on 127.0.0.1
+[ "$(as "$dsn" 'select 1')" = 1 ] || fail "a wrong address stopped the database"
+on a sh -c 'echo "nonsense = 1" >/etc/postgresql/17/paperboat/conf.d/zz-broken.conf' # no start with any settings
+it a install-guest "IT_LISTEN=$(address a)" "IT_FROM=$(address b)" | grep -q refused || fail "a restart that failed was not said"
+on a grep -q 192.0.2.200 /etc/postgresql/17/paperboat/conf.d/paperboat.conf || fail "the settings from before are not back"
+on a rm /etc/postgresql/17/paperboat/conf.d/zz-broken.conf
+[ "$(it a install)" = "$dsn" ] || fail "closing it changed Paperboat's connection string"
+[ "$(started)" != "$before" ] || fail "nothing was closed"
+it b check-existing "IT_DSN=$guest&sslrootcert=/root/ca.crt" | grep -q refused || fail "the database is still open"
+
 step "the database for another machine"
 remote=$(it a install-for "IT_LISTEN=$(address a)" "IT_FROM=$(address b)")
 case $remote in *sslmode=verify-full*) ;; *) fail "not verify-full: $remote" ;; esac
