@@ -207,22 +207,27 @@ func (s *Server) hereLocked(route key.NodePublic, process Process, allowed func(
 // goneEvery spaces how often a connection is told of the same process that is gone.
 const goneEvery = 250 * time.Millisecond
 
-// tellGoneLocked tells p that process, which it sends to, is connected nowhere while another process of the same peer is: that one
-// knows whether the other still lives. It reports false when the peer has no connection at all, which is no news about a process.
+// tellGoneLocked tells p that process, which it sends to, is connected nowhere while another process of the same peer is here: that one
+// knows whether the other still lives. It reports false when none is that p may reach: the answer would show a stranger that the peer
+// is online. The relay that has one judges the same (Mesh.deliver).
 func (s *Server) tellGoneLocked(p *peerConn, peer key.NodePublic, process Process, now time.Time) bool {
-	route := routeKey(peer, p.namespace)
-	if s.peers[route] == nil && !s.mesh.holds(route, NewestProcess) {
+	if !slices.ContainsFunc(s.membersLocked(routeKey(peer, p.namespace)), func(q *peerConn) bool { return s.controlAllowedLocked(p, q, true, now) }) {
 		return false
 	}
+	p.sendGone(peer, process, now)
+	return true
+}
+
+// sendGone tells p that this process of peer is gone, at most every goneEvery.
+func (p *peerConn) sendGone(peer key.NodePublic, process Process, now time.Time) {
 	if p.goneProcess == process && now.Sub(p.goneAt) < goneEvery || len(p.control) > 0 { // as sendOutdated: it never fills the queue
-		return true
+		return
 	}
 	select {
 	case p.control <- controlFrame{frameGone, append(peer.AppendTo(nil), process[:]...)}:
 		p.goneProcess, p.goneAt = process, now
 	default:
 	}
-	return true
 }
 
 // decodeGone reads a frameGone.

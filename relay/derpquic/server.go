@@ -620,8 +620,7 @@ func (s *Server) sendAuthorized(p *peerConn, k key.NodePublic, process Process, 
 		return true // not connected here: the relay that holds it judges the pair (route forwards it)
 	}
 	if q == nil {
-		s.tellGoneLocked(p, k, process, now)
-		return false
+		return !s.tellGoneLocked(p, k, process, now) && s.mesh.holds(dst, NewestProcess) // the relay of another process of the peer tells p
 	}
 	return allowed(q)
 }
@@ -635,12 +634,12 @@ func (s *Server) route(p *peerConn, msg packet) {
 		return
 	}
 	q := s.hereLocked(dst, msg.process, func(q *peerConn) bool { return s.controlAllowedLocked(p, q, msg.control, now) })
-	if (q == nil || msg.process == NewestProcess && s.mesh.holdsNewer(dst, q.process)) && s.forwardLocked(p, dst, msg) {
-		p.usedAt = now
+	if q == nil && !s.mesh.holds(dst, msg.process) && s.tellGoneLocked(p, msg.peer, msg.process, now) {
+		s.drop(DroppedProcessGone)
 		return
 	}
-	if q == nil && s.tellGoneLocked(p, msg.peer, msg.process, now) {
-		s.drop(DroppedProcessGone)
+	if (q == nil || msg.process == NewestProcess && s.mesh.holdsNewer(dst, q.process)) && s.forwardLocked(p, dst, msg) {
+		p.usedAt = now
 		return
 	}
 	s.deliverLocked(p, q, msg, now)

@@ -598,10 +598,27 @@ func (m *Mesh) handle(l *meshLink, f meshFrame) error {
 			}
 		}
 		m.mu.Unlock()
+	case meshProcessGone:
+		return m.processGone(f)
 	case meshNeedGrant:
 		return m.answerNeed(l, f)
 	case meshGrant:
 		return m.acceptGrant(l, f)
+	}
+	return nil
+}
+
+// processGone tells a sender connected here what the relay of its peer found: the process it sends to is gone.
+func (m *Mesh) processGone(f meshFrame) error {
+	route, err := ParseKey(f.Key)
+	names, namesErr := f.presence()
+	if err != nil || namesErr != nil {
+		return errMeshFrame
+	}
+	m.s.mu.Lock()
+	defer m.s.mu.Unlock()
+	for _, p := range m.s.membersLocked(route) {
+		p.sendGone(names[0].route, names[0].process, time.Now())
 	}
 	return nil
 }
@@ -723,6 +740,10 @@ func (m *Mesh) deliver(l *meshLink, p meshPacket) {
 	}
 	q := s.memberLocked(p.dst, p.process, allowed)
 	switch {
+	case q == nil && now.Sub(rs.goneAt) >= goneEvery && slices.ContainsFunc(s.membersLocked(p.dst), allowed):
+		rs.goneAt = now
+		l.offer(meshFrame{Kind: meshProcessGone, Key: KeyString(p.peer), Keys: []string{presenceName(s.peers[p.dst].key, p.process)}})
+		fallthrough
 	case q == nil:
 		m.loopRefused.Add(1)
 		m.drop(dropNoDestination)
@@ -752,7 +773,8 @@ func (m *Mesh) pushRemote(rs *remoteSource, q *peerConn, p meshPacket) {
 }
 
 // forwardLocked sends a packet to the relay that holds the process it is for: the newest one of all for NewestProcess, each relay that
-// holds the key for AllProcesses. False when none does.
+// holds the key for AllProcesses. A process that none holds goes where the newest one is: that relay tells the sender (deliver). False
+// when none holds the key.
 func (s *Server) forwardLocked(p *peerConn, dst key.NodePublic, msg packet) bool {
 	m := s.mesh
 	if m == nil || !s.registeredLocked(p) || s.draining && !time.Now().Before(s.deadline) {
@@ -762,18 +784,19 @@ func (s *Server) forwardLocked(p *peerConn, dst key.NodePublic, msg packet) bool
 	links := several[:0]
 	m.mu.RLock()
 	var newest Process
+	named := false
 	for _, h := range m.holders[dst] {
 		switch {
 		case msg.process == AllProcesses:
 			if !slices.Contains(links, h.link) {
 				links = append(links, h.link)
 			}
-		case msg.process == NewestProcess:
+		case msg.process == h.process && msg.process != NewestProcess:
+			links, named = append(links[:0], h.link), true // the last one it connected to
+		case !named:
 			if len(links) == 0 || h.process.number() > newest.number() {
 				links, newest = append(links[:0], h.link), h.process
 			}
-		case msg.process == h.process:
-			links = append(links[:0], h.link) // the last one it connected to
 		}
 	}
 	m.mu.RUnlock()

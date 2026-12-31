@@ -367,6 +367,25 @@ func TestASenderHearsThatAProcessIsGone(t *testing.T) {
 	connectWSS(t, w)
 	hears(to, func() error { return w.Send(kb, []byte("lost")) })
 
+	strangerGone := make(chan Process, 16)
+	kd, cd := key.NewNode().Public(), certificate(t)
+	gd := f.grant(kd, cd, "d")
+	gd.AccountID = "account_b"
+	outsider := sender(f.client(address, cd, gd), &to, strangerGone)
+	connect(t, outsider)
+	for _, send := range []func(key.NodePublic, []byte) error{outsider.Send, outsider.SendControl} {
+		if err := send(kb, []byte("is it there?")); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if err := outsider.Ping(t.Context()); err != nil {
+		t.Fatal(err)
+	}
+	time.Sleep(200 * time.Millisecond)
+	if len(strangerGone) != 0 {
+		t.Fatal("somebody without a right to the peer was told about its processes")
+	}
+
 	_ = next.Close()
 	eventually(t, func() bool { s.mu.Lock(); defer s.mu.Unlock(); return len(s.membersLocked(kb)) == 0 })
 	time.Sleep(goneEvery)

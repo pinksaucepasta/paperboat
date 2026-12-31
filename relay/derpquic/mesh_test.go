@@ -6,6 +6,7 @@ import (
 	"crypto/rand"
 	"crypto/tls"
 	"crypto/x509"
+	"errors"
 	"net"
 	"strconv"
 	"sync"
@@ -581,16 +582,35 @@ func TestLinkedRelaysFindTheProcess(t *testing.T) {
 		return len(a.server.membersLocked(kb)) == 0
 	})
 	to = first
-	if err := ca.Send(kb, payloadOf(203)); err != nil {
-		t.Fatal(err)
+	strangerGone := make(chan Process, 1024)
+	kc, certC := key.NewNode().Public(), certificate(t)
+	gc := a.f.grant(kc, certC, "c")
+	gc.AccountID = "account_b"
+	outsider := sender(a.f.client(a.addr, certC, gc), &to, strangerGone)
+	connect(t, outsider)
+	outsiderKnown := func() bool { // its grant is on the other relay, which judges it
+		b.mesh.mu.Lock()
+		defer b.mesh.mu.Unlock()
+		return b.mesh.remote.get(remoteKey{kc, b.mesh.links["relay"]}, time.Now()) != nil
 	}
-	select {
-	case p := <-gone:
-		if p != first {
-			t.Fatalf("told of %x", p)
+	eventually(t, func() bool {
+		if err := errors.Join(ca.Send(kb, payloadOf(203)), outsider.Send(kb, payloadOf(203)), outsider.SendControl(kb, payloadOf(203))); err != nil {
+			t.Error(err)
+			return true
 		}
-	case <-time.After(waitBound):
-		t.Fatal("the other relay has the peer's other process, and the sender was not told that its own is gone")
+		return len(gone) > 0 && outsiderKnown()
+	})
+	if p := <-gone; p != first {
+		t.Fatalf("told of %x", p)
+	}
+	for range 3 {
+		if err := errors.Join(outsider.Send(kb, payloadOf(203)), outsider.SendControl(kb, payloadOf(203))); err != nil {
+			t.Fatal(err)
+		}
+		time.Sleep(100 * time.Millisecond)
+	}
+	if len(strangerGone) != 0 {
+		t.Fatal("somebody without a right to the peer was told about its processes over the other relay")
 	}
 	moved := is(b.f.client(b.addr, certB, gbB), first)
 	connect(t, moved)

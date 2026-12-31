@@ -20,11 +20,12 @@ import (
 // nodemesh.MaxFrame). Prior art: tailscale derp FramePeerPresent / FramePeerGone / FrameWatchConns
 // (derp/derp.go), here as JSON because they are not the hot path (forwarded packets are QUIC datagrams).
 const (
-	meshPresent   = "present"    // keys: route keys, each with its process (presenceName), now connected to the sender
-	meshGone      = "gone"       // keys: route keys no longer connected to the sender
-	meshSnapshot  = "snapshot"   // keys: the sender's connected route keys in chunks (More set until the last); sent on link up
-	meshNeedGrant = "need_grant" // key: the receiver dropped a forwarded packet from this route key and wants its signed grants
-	meshGrant     = "grant"      // key + namespace + one signed grant token of that route key's carrier
+	meshPresent     = "present"      // keys: route keys, each with its process (presenceName), now connected to the sender
+	meshGone        = "gone"         // keys: route keys no longer connected to the sender
+	meshSnapshot    = "snapshot"     // keys: the sender's connected route keys in chunks (More set until the last); sent on link up
+	meshNeedGrant   = "need_grant"   // key: the receiver dropped a forwarded packet from this route key and wants its signed grants
+	meshProcessGone = "process_gone" // key: a sender's route key; keys: its peer's own key and the process it sent to, which the peer's relay does not have
+	meshGrant       = "grant"        // key + namespace + one signed grant token of that route key's carrier
 )
 
 // meshKeysPerFrame bounds the keys one frame carries.
@@ -47,6 +48,10 @@ func (f meshFrame) Validate() error {
 	switch f.Kind {
 	case meshPresent, meshGone, meshSnapshot:
 		if len(f.Keys) > meshKeysPerFrame || f.Key != "" || f.Token != "" {
+			return errMeshFrame
+		}
+	case meshProcessGone:
+		if f.Key == "" || len(f.Keys) != 1 || f.Token != "" {
 			return errMeshFrame
 		}
 	case meshNeedGrant:
@@ -112,6 +117,7 @@ type remoteSource struct {
 	expires   int64
 	dead      atomic.Bool
 	paired    pairMemo
+	goneAt    time.Time // when it was last told that a process is gone (guarded by Server.mu)
 	asked     time.Time // when its relay was last asked for a newer grant (guarded by Server.mu)
 }
 
