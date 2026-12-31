@@ -3427,7 +3427,7 @@ type TeamDirectoryGroupRole struct {
 
 type TeamDirectoryRemoved struct {
 	TeamID    string
-	Email     string
+	Address   []byte
 	RemovedAt time.Time
 }
 
@@ -3668,6 +3668,7 @@ type TeamScim struct {
 	LeftLast       sql.NullTime
 	LeftCount      int32
 	LeftTold       bool
+	RemovedKey     []byte
 }
 
 type TeamScimExpected struct {
