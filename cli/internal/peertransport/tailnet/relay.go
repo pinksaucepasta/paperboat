@@ -634,7 +634,9 @@ func (a *Authority) regionalCarrierFactory(config *tls.Config, namespace [32]byt
 			if node.TLSSPKISHA256 != "" && node.EndpointTCPPort != 443 {
 				wss.PublicPort = 443 // a workspace's own relay has no tunnel URL, but answers on its public port too
 			}
-			carrier = derpquic.NewFallbackCarrier(client, derpquic.NewWSSClient(wss), 5*time.Second)
+			either := derpquic.NewFallbackCarrier(client, derpquic.NewWSSClient(wss), 5*time.Second)
+			either.Switched = connected
+			carrier = either
 		}
 		if a.options.TestOnlyDERPCarrier != nil {
 			carrier = a.options.TestOnlyDERPCarrier(carrier)

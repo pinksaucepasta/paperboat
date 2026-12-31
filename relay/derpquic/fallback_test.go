@@ -349,3 +349,38 @@ func TestFallbackCarrierRecoveryRetriesAfterConnectGateContention(t *testing.T) 
 	releaseConnect(c.connectGate)
 	eventually(t, func() bool { active, _ := c.current(); return active == preferred })
 }
+
+// What a new connection has to say (which peers' sessions are here) went over the carrier in use before the switch, and the
+// relay knew nothing of the new one for 5 s. It is said on the one switched to, in both directions.
+func TestFallbackCarrierTellsOfASwitchOnTheCarrierInUse(t *testing.T) {
+	preferred, fallback := &fakeCarrier{connectErr: context.DeadlineExceeded}, &fakeCarrier{}
+	c := NewFallbackCarrier(preferred, fallback, 5*time.Millisecond)
+	defer c.Close()
+	used := make(chan Carrier, 1)
+	c.Switched = func() { a, _ := c.current(); used <- a }
+	on := func(want Carrier) {
+		t.Helper()
+		select {
+		case got := <-used:
+			if got != want {
+				t.Fatal("told on the carrier that was left")
+			}
+		case <-time.After(waitBound):
+			t.Fatal("nobody was told of the switch")
+		}
+	}
+	if err := c.Connect(t.Context()); err != nil {
+		t.Fatal(err)
+	}
+	preferred.mu.Lock()
+	preferred.connectErr = nil
+	preferred.mu.Unlock()
+	on(preferred)
+	preferred.mu.Lock()
+	preferred.connectErr = context.DeadlineExceeded // it stays on the fallback now
+	preferred.mu.Unlock()
+	if _, err := c.switchToFallback(t.Context(), preferred); err != nil {
+		t.Fatal(err)
+	}
+	on(fallback)
+}
