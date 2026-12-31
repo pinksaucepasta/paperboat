@@ -552,7 +552,7 @@ test("leaving the page asks while a machine copies a file for a phone, and no lo
   globalThis.fetch = (() => {
     asked.push(asks())
     if (fails) return Promise.reject(new Error("offline"))
-    return Promise.resolve(Response.json({ data: { delivery_id: "dlv_1", copying: asked.length === 1 } }))
+    return Promise.resolve(Response.json({ data: { delivery_id: "dlv_1", machine_id: "mach_1", copying: asked.length === 1 } }))
   }) as unknown as typeof fetch
   await sendInboxFileToPhone("mach_1", "file_1", "app_1", "personal")
   expect(asked).toEqual([true, true])
