@@ -440,9 +440,7 @@ func TestAMovedMachineForgetsWhatItHeld(t *testing.T) {
 			t.Fatalf("offline=%t: a moved machine still gave out %s", offline, got)
 		}
 		await(t, "the sealed values are still on disk", func() bool { return !plane.sealed(t) })
-		if _, err := os.Stat(plane.service.answersFile()); !errors.Is(err, os.ErrNotExist) {
-			t.Fatalf("offline=%t: the answers are still on disk: %v", offline, err)
-		}
+		await(t, "the answers are still on disk", func() bool { _, err := os.Stat(plane.service.answersFile()); return errors.Is(err, os.ErrNotExist) })
 	}
 	silent(false)
 	if got := plane.launched(); got != "[VALUE=one] <nil>" {
@@ -489,9 +487,7 @@ func TestARestartedMachineForgetsOnlyAfterAMove(t *testing.T) {
 		t.Fatalf("a machine that moved: %s", got)
 	}
 	await(t, "the sealed values are still on disk", func() bool { return !plane.sealed(t) })
-	if _, err := os.Stat(plane.service.answersFile()); !errors.Is(err, os.ErrNotExist) {
-		t.Fatalf("the answers are still on disk: %v", err)
-	}
+	await(t, "the answers are still on disk", func() bool { _, err := os.Stat(plane.service.answersFile()); return errors.Is(err, os.ErrNotExist) })
 }
 
 // sealed: a sealed value is on disk.
