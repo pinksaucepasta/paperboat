@@ -1,7 +1,7 @@
 "use client"
 
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query"
-import { useState, type ReactNode } from "react"
+import { useRef, useState, type ReactNode } from "react"
 import { toast } from "sonner"
 import { managesWorkspace, useApiQuery, type Workspace } from "@/lib/api"
 import {
@@ -307,6 +307,8 @@ function ChangeTunnelsDialog({
   const selected = choice()
   const switchingKind = ready && selected.kind !== current?.kind
   const [switched, setSwitched] = useState<{ stopped: LiveItem[] } & Pick<EdgePairChange, "new_addresses">>()
+  // Everything this dialog stopped, in every try: a round can fail after others ended.
+  const stopped = useRef<LiveItem[]>([])
   const preview = useQuery({
     queryKey: ["edges", "pair", "preview", workspace, selected.kind, selected.primaryRegion, selected.fallbackRegion],
     queryFn: ({ signal }) => previewEdgePair(workspace, selected, signal),
@@ -315,7 +317,7 @@ function ChangeTunnelsDialog({
     retry: false,
   })
   // Changing who serves strands domains and what runs, so it ends on the cutover view; other regions of the same kind just close it.
-  const changed = (result: EdgePairChange, stopped: LiveItem[]) => {
+  const changed = (result: EdgePairChange) => {
     const pair: EdgePair = {
       kind: result.kind,
       automatic: result.automatic,
@@ -327,15 +329,15 @@ function ChangeTunnelsDialog({
     if (selected.kind === current?.kind) {
       toast.success("Regions changed")
       onClose()
-    } else setSwitched({ stopped, new_addresses: result.new_addresses ?? [] })
+    } else setSwitched({ stopped: stopped.current, new_addresses: result.new_addresses ?? [] })
   }
   const save = useMutation({
     mutationFn: () => saveEdgePair(workspace, choice()),
-    onSuccess: (pair) => changed(pair, []),
+    onSuccess: changed,
   })
   const stopAndSwitch = useMutation({
-    mutationFn: () => switchEdgesStoppingLive(workspace, choice()),
-    onSuccess: ({ pair, stopped }) => changed(pair, stopped),
+    mutationFn: () => switchEdgesStoppingLive(workspace, choice(), stopped.current),
+    onSuccess: changed,
   })
   // The latest refusal names what is still running; any other error is shown as it is.
   const live = liveOf(stopAndSwitch.error) ?? liveOf(save.error)
