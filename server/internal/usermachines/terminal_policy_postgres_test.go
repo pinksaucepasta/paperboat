@@ -55,6 +55,7 @@ SELECT x,$2,$3,$4,x,'open','running',1 FROM unnest($1::text[]) x`, []string{nati
 		t.Fatal(err)
 	}
 
+	tags := `"tags": {"tag:testing": ["machine:box"]}, `
 	save := func(workspace, rules string, settings ...string) {
 		t.Helper()
 		service := teams.NewService(f.store)
@@ -66,7 +67,7 @@ SELECT x,$2,$3,$4,x,'open','running',1 FROM unnest($1::text[]) x`, []string{nati
 		if workspace == "personal" {
 			groups = ""
 		}
-		in := teams.PolicySaveRequest{ExpectedVersion: cur.Version, Policy: `{` + strings.Join(settings, "") + groups + `"tags": {"tag:testing": ["machine:box"]}, "rules": [` + rules + `]}`}
+		in := teams.PolicySaveRequest{ExpectedVersion: cur.Version, Policy: `{` + strings.Join(settings, "") + groups + tags + `"rules": [` + rules + `]}`}
 		_, err = service.SavePolicy(f.ctx, f.account, workspace, in)
 		var changes *teams.PolicyUnconfirmedError
 		if errors.As(err, &changes) {
@@ -266,7 +267,10 @@ SELECT 'control_plane_signed',$1,$2,$3,$4,$1,'https://machine.invalid',$1,ARRAY[
 	exec(`UPDATE user_machine_terminal_sessions SET owner_team_id=NULL WHERE id=ANY($1)`, []string{native, private})
 	exec(`UPDATE team_resource_bindings SET active=false WHERE team_id=$1 AND resource_kind='machine'`, f.teamOne)
 	live("tp_d_" + f.suffix)
+	inTeam := tags
+	tags = "" // the machine is not in the team now, so its file cannot name it
 	save(f.teamOne, opens, `"terminal_sharing": "off", `)
+	tags = inTeam
 	if r := role(dev, native); r != "none" {
 		t.Errorf("a personal terminal shared with a team that allows no sharing is open as %s", r)
 	}
@@ -291,6 +295,7 @@ SELECT 'control_plane_signed',$1,$2,$3,$4,$1,'https://machine.invalid',$1,ARRAY[
 		}
 	}
 	exec(`UPDATE terminal_browser_access_policies SET allowed_emails=$2 WHERE terminal_session_id=$1`, named, []string{other + "@invalid.test", "*@company.test", outsider + "@invalid.test"})
+	save(f.teamOne, opens)
 	says("no rule", named, TerminalWorkspacePolicy{Sharing: "anyone", CanType: []string{}, People: map[string]string{}, Undecided: []string{}})
 	save(f.teamOne, opens+`, {"src": ["group:devs", "role:admin"], "dst": ["tag:testing"], "allow": ["terminal_control"]},
 		{"src": ["user:`+other+`@invalid.test"], "dst": ["machine:*"], "deny": ["terminal_control"]}`, `"terminal_sharing": "emails", `)

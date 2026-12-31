@@ -28,6 +28,7 @@ export function AccessList({
   disabled,
   hint,
   rowAction,
+  rowNote,
   whenEmpty,
   describe,
 }: {
@@ -37,6 +38,8 @@ export function AccessList({
   disabled: boolean
   hint: string
   rowAction?: (entry: string) => ReactNode
+  /** A few words under the entry. */
+  rowNote?: (entry: string) => string
   whenEmpty?: ReactNode
 } & (
   | { onChange: (entries: string[]) => void; save?: never }
@@ -71,9 +74,12 @@ export function AccessList({
       {entries.length > 0 ? (
         <ul className="-mx-2 flex max-h-56 flex-col overflow-y-auto">
           {entries.map((entry) => (
-            <li key={entry} className="flex h-10 min-w-0 items-center gap-3 rounded-md px-2 text-sm">
-              <span className="min-w-0 flex-1 truncate">
-                {entry.startsWith("*@") ? `Everyone at ${entry.slice(2)}` : entry}
+            <li key={entry} className="flex min-h-10 min-w-0 items-center gap-3 rounded-md px-2 text-sm">
+              <span className="min-w-0 flex-1">
+                <span className="block truncate">
+                  {entry.startsWith("*@") ? `Everyone at ${entry.slice(2)}` : entry}
+                </span>
+                {rowNote?.(entry) && <span className="block text-xs text-muted-foreground">{rowNote(entry)}</span>}
               </span>
               {rowAction?.(entry)}
               <Button

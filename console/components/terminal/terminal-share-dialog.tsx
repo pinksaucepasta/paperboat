@@ -251,26 +251,20 @@ function Share({
                 : "Leave empty to let anyone with the link and code join."
           }
           rowAction={(email) => (
-            <span className="flex shrink-0 flex-col items-end">
-              <RoleMenu
-                value={shown.typists.includes(email) ? "interactive" : "viewer"}
-                limit={limitOf(rules, email)}
-                policyName={policyName}
-                disabled={email.startsWith("*@") || save.isPending}
-                onChange={(role) => {
-                  const typists =
-                    role === "interactive"
-                      ? [...shown.typists, email]
-                      : shown.typists.filter((entry) => entry !== email)
-                  if (role === "interactive") setConfirm({ who: email, apply: () => setPeople(shown.emails, typists) })
-                  else setPeople(shown.emails, typists)
-                }}
-              />
-              {undecidedText(rules, email, policyName) && (
-                <span className="text-xs text-muted-foreground">{undecidedText(rules, email, policyName)}</span>
-              )}
-            </span>
+            <RoleMenu
+              value={shown.typists.includes(email) ? "interactive" : "viewer"}
+              limit={limitOf(rules, email)}
+              policyName={policyName}
+              disabled={email.startsWith("*@") || save.isPending}
+              onChange={(role) => {
+                const typists =
+                  role === "interactive" ? [...shown.typists, email] : shown.typists.filter((entry) => entry !== email)
+                if (role === "interactive") setConfirm({ who: email, apply: () => setPeople(shown.emails, typists) })
+                else setPeople(shown.emails, typists)
+              }}
+            />
           )}
+          rowNote={(entry) => undecidedText(rules, entry, policyName)}
           whenEmpty={
             !signInOnly && (
               <JoiningInfo
