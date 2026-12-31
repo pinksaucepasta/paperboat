@@ -13,6 +13,8 @@ func TestOwnedFileNameCoversTheInboxsOwnFiles(t *testing.T) {
 		".paperboat-receipts.json": true,
 		".paperboat-receipts.lock": true,
 		".paperboat-transfer-transfer_0f8e2c1a-9b3d-4e5f-a617-28394a5b6c7d.part":     true,
+		".paperboat-transfer-transfer_0f8e2c1a-9b3d-4e5f-a617-28394a5b6c7d.lock":     true,
+		".paperboat-transfer-self_0123456789abcdef.lock.part":                        false,
 		".paperboat-transfer-self_0123456789abcdef.part":                             true,
 		".paperboat-transfer-x.part":                                                 false,
 		".paperboat-transfer-abc.part":                                               false,
