@@ -53,6 +53,9 @@ import (
 )
 
 func main() {
+	if err := statedir.StartAsLoginUser(); err != nil {
+		os.Exit(reportLoginUserFailure(os.Args[1:], err, os.Stdout, os.Stderr))
+	}
 	if err := enforceOperatorGate(os.Args[1:]); err != nil {
 		os.Exit(reportLoginUserFailure(os.Args[1:], err, os.Stdout, os.Stderr))
 	}

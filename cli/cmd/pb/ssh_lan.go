@@ -121,7 +121,7 @@ func printLANKnownHosts(cobraCommand *cobra.Command, names sshnames.Endings, nam
 		return
 	}
 	offered, _ := cobraCommand.Flags().GetString("key")
-	lines, changed, err := managedssh.LANKnownHosts(home, name, host, uint16(port), names, offered)
+	lines, changed, err := managedssh.LANKnownHosts(managedssh.KnownHostsFiles(cobraCommand.Context(), home, host, uint16(port)), name, host, uint16(port), names, offered)
 	if err != nil {
 		return
 	}

@@ -54,6 +54,19 @@ func (l *ShellLauncher) Launch(ctx context.Context, request LaunchRequest) (sess
 	return l.sessions.Create(ctx, session.CreateRequest{ID: request.ID, Name: request.Name, Command: command})
 }
 
+// StartTerminal starts a terminal's stored command, at its creation and at every restart: with the platform's better shell
+// when there is one and it starts. The command keeps the shell that is always there.
+func StartTerminal(command pty.Command, start func(pty.Command) (session.PTYProcess, error)) (session.PTYProcess, error) {
+	if better := platformBetterShell(command.Path); better != "" {
+		preferred := command
+		preferred.Path, preferred.Env = better, replaceEnvironment(command.Env, "SHELL", better)
+		if process, err := start(preferred); err == nil {
+			return process, nil
+		}
+	}
+	return start(command)
+}
+
 var allowedEnvironment = map[string]bool{
 	"HOME": true, "PATH": true, "SHELL": true,
 	"TERM": true, "COLORTERM": true, "TERM_PROGRAM": true, "TERM_PROGRAM_VERSION": true,

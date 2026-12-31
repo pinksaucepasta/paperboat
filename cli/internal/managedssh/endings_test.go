@@ -129,7 +129,7 @@ func TestLANKnownHostsCarryAnAcceptedKeyToTheOtherEndings(t *testing.T) {
 		if test.port == 0 {
 			test.port = 22
 		}
-		got, changed, err := LANKnownHosts(home, "nas.box", strings.ToUpper(typed), test.port, threeEndings, test.offered)
+		got, changed, err := LANKnownHosts([]string{filepath.Join(home, ".ssh", "known_hosts"), filepath.Join(home, ".ssh", "known_hosts2")}, "nas.box", strings.ToUpper(typed), test.port, threeEndings, test.offered)
 		if err != nil || string(got) != test.want || changed != test.changed {
 			t.Errorf("%s: %q changed=%q err=%v, want %q changed=%q", name, got, changed, err, test.want, test.changed)
 		}

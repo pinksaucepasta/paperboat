@@ -646,9 +646,10 @@ func TestInventoryFoldsChangesWithinTheSpacingIntoOneRefresh(t *testing.T) {
 	done := make(chan error, 1)
 	go func() { done <- inventory.Run(ctx) }()
 	deadline := time.Now().Add(2 * time.Second)
-	for refreshes.Load() < 1 {
+	// A change that comes before the event stream was healthy once is read at once, beside the folded refresh.
+	for refreshes.Load() < 1 || !subscriptions[0].Healthy() {
 		if time.Now().After(deadline) {
-			t.Fatal("no first refresh")
+			t.Fatal("no first refresh, or no healthy event stream")
 		}
 		time.Sleep(5 * time.Millisecond)
 	}
