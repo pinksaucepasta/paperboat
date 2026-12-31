@@ -315,17 +315,25 @@ func (w *NodeWorker) run(ctx context.Context) {
 
 func (w *NodeWorker) heartbeat(ctx context.Context, at time.Time) error {
 	observation := w.Manager.Observation(w.Registration.NodeID, w.Registration.ProcessEpoch, at)
-	// shortcut: references of a heartbeat that fails are dropped (bounded, still in the edge log), not re-queued.
-	for _, page := range telemetry.TakeErrorPages() {
+	pages, refusals := telemetry.TakeErrorPages(), telemetry.TakeRefusals()
+	for _, page := range pages {
 		observation.ErrorPages = append(observation.ErrorPages, control.ErrorPageReference{Reference: page.Reference, Status: page.Status})
 	}
-	for hostname, count := range telemetry.TakeRefusals() {
+	for hostname, count := range refusals {
 		observation.Refusals = append(observation.Refusals, control.HostRefusals{Hostname: hostname, Count: count})
 	}
 	if w.Metrics != nil {
 		observation.Metrics = w.Metrics(at)
 	}
 	answer, err := w.Sink.Heartbeat(ctx, observation)
+	if err != nil { // the next heartbeat carries them, within the same bounds; registering again below does not
+		for _, page := range pages {
+			telemetry.NoteErrorPage(page.Reference, page.Status)
+		}
+		for hostname, count := range refusals {
+			telemetry.NoteRefusals(hostname, count)
+		}
+	}
 	if errors.Is(err, control.ErrUpdateRequired) {
 		reason := ""
 		var failure *control.RequestFailure
