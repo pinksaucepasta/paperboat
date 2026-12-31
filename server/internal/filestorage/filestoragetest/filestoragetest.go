@@ -74,8 +74,13 @@ func (s *S3) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 func New(t *testing.T, store *db.DB) (*filestorage.Service, *S3) {
 	t.Helper()
 	store.SetEncryptionKey("test-encryption-key")
-	if _, err := store.SQL().ExecContext(t.Context(), `DELETE FROM paperboat.storage_cleanup`); err != nil { // of other tests
-		t.Fatal(err)
+	for _, others := range []string{ // what other tests left waiting is in no storage of this one
+		`UPDATE paperboat.team_inbox_requests SET stored_deleted_at=now() WHERE stored_prefix IS NOT NULL AND stored_deleted_at IS NULL`,
+		`DELETE FROM paperboat.storage_cleanup`,
+	} {
+		if _, err := store.SQL().ExecContext(t.Context(), others); err != nil {
+			t.Fatal(err)
+		}
 	}
 	s3 := &S3{objects: map[string][]byte{}}
 	server := httptest.NewTLSServer(s3)
