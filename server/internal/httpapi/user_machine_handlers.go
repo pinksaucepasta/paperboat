@@ -61,8 +61,6 @@ func userMachinePairings(service *usermachines.Service) http.HandlerFunc {
 				writeError(w, r, http.StatusForbidden, "machine_plan_inactive", "The machine plan is inactive or its billing period has ended. Update billing and create a new install command.")
 			case errors.Is(err, usermachines.ErrSeatUnavailable):
 				writeError(w, r, http.StatusConflict, "machine_seat_unavailable", "No machine seat is available. Free a seat or update the plan, then create a new install command.")
-			case errors.Is(err, teams.ErrSSORequired):
-				writeWorkspaceError(w, r, workspace.ErrSSORequired)
 			case writeTeamMachineRefusal(w, r, err):
 			case errors.Is(err, usermachines.ErrMachineIdentityConflict):
 				writeError(w, r, http.StatusConflict, "machine_identity_conflict", "This machine identity belongs to another account.")
@@ -137,8 +135,6 @@ func machineSetup(service *usermachines.Service) http.HandlerFunc {
 			writeError(w, r, http.StatusUnauthorized, "recipe_invalid", "This recipe token is not valid: the recipe was revoked or the token was mistyped.")
 		case errors.Is(err, usermachines.ErrInvalidSetup):
 			writeError(w, r, http.StatusBadRequest, "invalid_machine_setup", "Machine setup details are invalid or unsupported.")
-		case errors.Is(err, teams.ErrSSORequired):
-			writeWorkspaceError(w, r, workspace.ErrSSORequired)
 		case writeTeamMachineRefusal(w, r, err):
 		case errors.Is(err, usermachines.ErrMachineIdentityConflict):
 			writeError(w, r, http.StatusConflict, "machine_identity_conflict", "This machine identity is already registered to another account.")
@@ -1209,6 +1205,8 @@ func writePairingRejection(w http.ResponseWriter, r *http.Request, err error) bo
 // writeTeamMachineRefusal answers why a team does not get the machine.
 func writeTeamMachineRefusal(w http.ResponseWriter, r *http.Request, err error) bool {
 	switch {
+	case errors.Is(err, teams.ErrSSORequired): // also a workspace.ErrForbidden
+		writeWorkspaceError(w, r, workspace.ErrSSORequired)
 	case errors.Is(err, teams.ErrForbidden):
 		writeError(w, r, http.StatusForbidden, "forbidden", "Only an owner or admin adds a machine that belongs to the team. Use an API token one of them made, or sign in as yourself with pb login and add this computer to the team.")
 	case errors.Is(err, teams.ErrLimit):
