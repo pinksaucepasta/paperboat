@@ -8,6 +8,7 @@ import { Time } from "@/components/time"
 import { operatorAction, type ApiError, type Schemas } from "@/lib/api"
 import { allowanceName, limitNames, paymentFailed, planName, stripeUrl } from "@/lib/customers"
 import { formatBytes, formatCount } from "@/lib/format"
+import { useKeptRows } from "@/components/kept"
 import { useCount } from "@/lib/last-count"
 import { cn } from "@/lib/utils"
 import type { UseQueryResult } from "@tanstack/react-query"
@@ -89,16 +90,21 @@ function limitsOf(e: Entitlements): Used[] {
 export function Usage({ query }: { query: UseQueryResult<Entitlements, ApiError> }) {
   const known = query.data && limitsOf(query.data)
   const length = useCount("limits", known?.length, 8)
+  const [rows, heightOf] = useKeptRows<HTMLDivElement>("limits", Boolean(known))
   return (
     <Panel title="This month">
       {query.isError && !query.data ? (
         <ErrorBlock what="the usage" error={query.error} retry={() => query.refetch()} />
       ) : (
-        <div className="grid border-t border-divider sm:grid-cols-2 sm:gap-x-10">
+        <div ref={rows} className="grid border-t border-divider sm:grid-cols-2 sm:gap-x-10">
           {known
             ? known.map((row) => <UsedRow key={row.label} {...row} />)
             : Array.from({ length }, (_, n) => (
-                <div key={n} className="flex min-h-14 flex-col justify-center gap-2 border-b border-divider py-2">
+                <div
+                  key={n}
+                  style={{ height: heightOf(n) }}
+                  className="flex min-h-14 flex-col justify-center gap-2 border-b border-divider py-2"
+                >
                   <div className="flex justify-between gap-4">
                     <TextSkeleton className="w-32" />
                     <TextSkeleton className="w-20" />

@@ -108,10 +108,12 @@ export function Steps({
           return (
             <li key={step.title} className="flex flex-col gap-1.5">
               <div className="flex h-24 items-end rounded-md bg-surface max-sm:h-2">
-                <div
-                  className="w-full rounded-md bg-primary/70 max-sm:hidden"
-                  style={{ height: `${Math.max(2, (reached / first) * 100)}%` }}
-                />
+                {step.count !== undefined && (
+                  <div
+                    className="w-full rounded-md bg-primary/70 max-sm:hidden"
+                    style={{ height: `${Math.max(2, (reached / first) * 100)}%` }}
+                  />
+                )}
                 <div
                   className="h-2 rounded-md bg-primary/70 sm:hidden"
                   style={{ width: `${Math.max(2, (reached / first) * 100)}%` }}

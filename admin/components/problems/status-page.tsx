@@ -89,6 +89,13 @@ export function StatusPage() {
   const query = useStatusPage()
   const page = query.data
   const length = useCount("components", page?.configured ? page.public.components.length : undefined, 4)
+  // Which of them were not well, a bit each: they say so on the right.
+  const bad = useCount(
+    "bad",
+    page?.configured
+      ? page.public.components.reduce((bits, c, n) => bits + (c.state === "operational" ? 0 : 2 ** n), 0)
+      : undefined,
+  )
   const [list, height] = useKeptHeight<HTMLUListElement>("components", Boolean(page))
   if (query.isError && !page)
     return <ErrorBlock what="the status page" error={query.error} retry={() => query.refetch()} />
@@ -106,6 +113,7 @@ export function StatusPage() {
             Array.from({ length }, (_, n) => (
               <li key={n} className="flex min-h-12 items-center border-b border-divider">
                 <Skeleton className="h-4 w-48" />
+                {Math.floor(bad / 2 ** n) % 2 === 1 && <Skeleton className="ml-auto h-3 w-20" />}
               </li>
             ))}
           {page?.public.components.map((c) => (

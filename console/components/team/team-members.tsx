@@ -17,6 +17,7 @@ import { useSearchParams } from "next/navigation"
 import { useState } from "react"
 import { toast } from "sonner"
 import { useFeature } from "@/lib/features"
+import { useCount } from "@/lib/last-count"
 import { GitHubTokensLink } from "@/components/github/github-token"
 import { teamRepositoriesQuery } from "@/lib/config-sync"
 import {

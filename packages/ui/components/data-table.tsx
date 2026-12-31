@@ -16,7 +16,7 @@ import { TextSkeleton } from "@/components/skeletons"
  * What stands in for a cell while it loads: a bar of width `bar` on the 20 px line (`dot` adds a status dot after it), an
  * optional smaller `second` line, a meter's empty track (`track`), or nothing (`empty`).
  */
-type Placeholder = { bar?: string; second?: string; dot?: boolean; track?: boolean; empty?: boolean }
+type Placeholder = { bar?: string; second?: string | string[]; dot?: boolean; track?: boolean; empty?: boolean }
 
 /** `false`: not shown. */
 export type Column<R> =

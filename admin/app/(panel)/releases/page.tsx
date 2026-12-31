@@ -64,6 +64,7 @@ function Releases() {
               },
               {
                 header: "Share",
+                track: true,
                 className: "w-40 sm:w-56 xl:w-[26%]",
                 cell: (r) => (
                   <span className="flex items-center gap-3">

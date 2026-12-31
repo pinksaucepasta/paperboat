@@ -43,24 +43,27 @@ export function Page({
 export function RecordHeader({
   title,
   facts,
-  known,
+  known = title !== undefined,
+  titleLine = "text-2xl",
   children,
 }: {
   title?: React.ReactNode
   facts: React.ReactNode[]
-  /** The facts are there before the title is. */
+  /** All facts are there; usually when the title is. */
   known?: boolean
+  /** The line of a title that is no PageTitle. */
+  titleLine?: string
   children?: React.ReactNode
 }) {
   const shown = facts.filter(Boolean)
-  const loading = title === undefined && !known
+  const loading = !known
   // On a phone they take more than one line.
   const [line, height = 22] = useKeptHeight("facts", !loading)
   return (
     <header className="flex flex-wrap items-start gap-x-4 gap-y-3">
       <div className="flex min-w-0 flex-1 basis-60 flex-col gap-1">
         {typeof title === "string" || !title ? (
-          <PageTitle>{title ?? <TextSkeleton line="text-2xl" className="w-48" />}</PageTitle>
+          <PageTitle>{title ?? <TextSkeleton line={titleLine} className="w-48" />}</PageTitle>
         ) : (
           title
         )}

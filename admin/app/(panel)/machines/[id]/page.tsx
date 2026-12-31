@@ -46,6 +46,7 @@ export default function MachinePage() {
       ) : (
         <>
           <RecordHeader
+            titleLine="text-base"
             title={
               m && (
                 <WithDot dot={<HoverTip label={machineState(m).label} content={<StatusDot online={m.ready} />} />}>

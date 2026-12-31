@@ -62,9 +62,11 @@ export function PortList({
             <div key={protocol} className="flex flex-col py-2 sm:flex-row sm:gap-4" data-protocol={protocol}>
               <dt className="w-8 shrink-0 text-muted-foreground">{protocol.toUpperCase()}</dt>
               <dd className="min-w-0 overflow-x-auto whitespace-nowrap">
-                <span className="font-mono text-xs sm:text-code">
-                  {known ? portList(mine) : <TextSkeleton line="" className="w-64" />}
-                </span>
+                {known ? (
+                  <span className="font-mono text-xs sm:text-code">{portList(mine)}</span>
+                ) : (
+                  <TextSkeleton className="w-64" />
+                )}
                 {closed.length > 0 && <span className="block text-destructive">Closed: {portList(closed)}</span>}
               </dd>
             </div>

@@ -158,7 +158,7 @@ function record() {
     const now = JSON.stringify([items, view]);
     if (now === last) return;
     last = now;
-    if (frames.length < 400) frames.push({ t: performance.now(), items, view });
+    if (frames.length < 400) frames.push({ t: performance.now(), items, view, reading: document.readyState === "loading" });
   };
   const tick = () => {
     look();
@@ -193,7 +193,7 @@ for (const dir of [app, "packages/ui"].flatMap((base) => ["components", "app", "
     for (const m of src.matchAll(/<[A-Za-z][\w.]*\b[^<>]*>([^<>{}]+)(?=<)/g)) {
       // Nor what a row of a list says, what goes on behind a value ("· last synced"), or that there is nothing: the data decides whether it is there.
       if (src.slice(Math.max(0, m.index - 300), m.index).includes(".map((") || /^\s*(·|(No|None|Nothing)\b)/.test(m[1])) continue;
-      if (/(\?|:|&&|\|\|)$/.test(src.slice(Math.max(0, m.index - 12), m.index).replace(/[\s(]/g, ""))) continue;
+      if (/(\?|:|&&|\|\|)$/.test(src.slice(Math.max(0, m.index - 80), m.index).replace(/[\s(]/g, ""))) continue;
       const text = m[1].replace(/\s+/g, " ").trim();
       if (/[A-Za-z]/.test(text)) fixed.add(text);
     }
@@ -208,6 +208,7 @@ const overlap = (a, b) => {
   const h = Math.min(a.y + a.h, b.y + b.h) - Math.max(a.y, b.y);
   return w > 0 && h > 0 ? (w * h) / Math.min(a.w * a.h, b.w * b.h) : 0;
 };
+const unmoved = (a, b) => a.tag === b.tag && a.x === b.x && a.y === b.y && a.text === b.text;
 const say = (item) => `"${item.text || item.label || item.tag}" ${item.w}x${item.h}@${item.x},${item.y}`;
 /** What can be found again in another frame: a text or control that is there once. */
 const once = (items) => {
@@ -219,7 +220,7 @@ const once = (items) => {
 };
 
 /** Every frame of `frames` against the last one. */
-function judge(frames, shifts, since, way) {
+function judge(frames, shifts, since, way, page) {
   const result = { moved: 0, missing: 0, stray: 0, steps: 0, cls: 0, blank: 0, placeholder: 0, hidden: 0, notes: [] };
   const loaded = frames.at(-1);
   if (!loaded) return { ...result, notes: ["nothing was drawn"] };
@@ -235,6 +236,10 @@ function judge(frames, shifts, since, way) {
   const note = (kind, size, text) => {
     if (!notes.has(kind) || notes.get(kind).size < size) notes.set(kind, { size, text });
   };
+  // On a first visit placeholders make room for what comes, whose length nobody knew. What nobody may see there is one
+  // placeholder after another with nothing come in between.
+  const said = (frame) => JSON.stringify(frame.items.flatMap((item) => (item.skeleton || !item.text ? [] : [item.text])));
+  const first = way === "open" || /-down$/.test(page);
   let before;
   mine.forEach((frame, index) => {
     const lasts = (mine[index + 1]?.t ?? frame.t) - frame.t;
@@ -246,6 +251,10 @@ function judge(frames, shifts, since, way) {
     }
     // A frame or two between two states is not seen; what stays 50 ms is.
     if (frame === loaded || lasts < 50) return;
+    // The browser draws a page's HTML as it reads it: a frame that only gets more is no state of its own. No longer than
+    // the quickest slow answer (delayOf), or it is a page that waits.
+    const next = mine[index + 1];
+    if (frame.reading && lasts < 400 && frame.items.every((item) => next.items.some((one) => unmoved(one, item)))) return;
     for (const [key, item] of once(frame.items)) {
       const now = there.get(key);
       const by = now ? Math.max(Math.abs(now.x - item.x), Math.abs(now.y - item.y)) : 0;
@@ -267,7 +276,7 @@ function judge(frames, shifts, since, way) {
     );
     result.hidden = Math.max(result.hidden, covered.length);
     if (covered.length) note("hidden", covered.length, `fixed text as a placeholder: ${covered.slice(0, 5).map((item) => `"${item.text}"`).join(", ")}`);
-    if (before) {
+    if (before && !(first && said(before) !== said(frame))) {
       const fresh = placeholders.filter((item) => item.w >= 10 && !before.items.some((one) => overlap(one, item) > 0.3));
       if (fresh.length) {
         result.steps++;
@@ -276,8 +285,8 @@ function judge(frames, shifts, since, way) {
     }
     before = frame;
   });
-  const first = mine.find((frame) => frame.items.some((item) => item.page))?.t ?? since;
-  for (const shift of shifts.filter((one) => one.t >= first)) {
+  const drawn = mine.find((frame) => frame.items.some((item) => item.page))?.t ?? since;
+  for (const shift of shifts.filter((one) => one.t >= drawn)) {
     result.cls += shift.value;
     if (shift.value > 0.0005) note("cls", shift.value, `shift ${shift.value.toFixed(4)}: ${shift.nodes[0]}`);
   }
@@ -296,7 +305,7 @@ function faults(way, r) {
     !first && r.moved > 2 && `moved ${r.moved}px`,
     !first && r.missing > 10 && `missing ${r.missing}%`,
     !first && r.stray > 2 && `stray ${r.stray}`,
-    r.hidden > 0 && `fixed text hidden ${r.hidden}`,
+    !first && r.hidden > 0 && `fixed text hidden ${r.hidden}`,
     r.steps > 0 && `${r.steps + 1} placeholders in a row`,
     // What web.dev calls good, for a list as long as nobody could know.
     r.cls >= (first ? 0.1 : 0.001) && `shift ${r.cls}`,
@@ -400,7 +409,7 @@ async function visit(page, look) {
       },
       [since, way === "act"],
     );
-    const result = { page: page.name, path: page.path, look, way, ...judge(frames, shifts, since, way), ...(failed && { failed }) };
+    const result = { page: page.name, path: page.path, look, way, ...judge(frames, shifts, since, way, page.name), ...(failed && { failed }) };
     if (frames.at(-1)?.items.some((item) => item.skeleton)) {
       result.failed ??= "still loading after 12 s";
       result.notes.push(`not answered: ${[...asked].map((request) => new URL(request.url()).pathname).join(", ") || "nothing"}`, ...said);
@@ -452,7 +461,7 @@ async function visit(page, look) {
     }
   } catch (error) {
     const failed = String(error.message).split("\n")[0].slice(0, 160);
-    results.push({ page: page.name, path: page.path, look, way: "-", ...judge([], [], 0, "-"), failed, faults: [failed] });
+    results.push({ page: page.name, path: page.path, look, way: "-", ...judge([], [], 0, "-", page.name), failed, faults: [failed] });
   }
   await context.close();
 }

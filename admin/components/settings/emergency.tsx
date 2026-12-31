@@ -2,7 +2,7 @@
 
 import { SentenceSkeleton, TextSkeleton } from "@/components/skeletons"
 import { useCount } from "@/lib/last-count"
-import { KeptLines } from "@/components/kept"
+import { KeptLines, KeptPart, useKeptRows } from "@/components/kept"
 import { CheckCircleIcon, CircleIcon, CircleNotchIcon, WarningCircleIcon } from "@phosphor-icons/react"
 import { useQueryClient, type QueryClient } from "@tanstack/react-query"
 import Link from "next/link"
@@ -25,6 +25,7 @@ import { ApiError, operatorAction, useApiQuery, useFeature, type Schemas } from 
 import { sentence } from "@/lib/customers"
 import { count, formatCount, formatPlatform } from "@/lib/format"
 import { isVersion } from "@/lib/releases"
+import { cn } from "@/lib/utils"
 
 type Preview = Schemas["BreakGlassPreview"]
 type Run = Schemas["BreakGlassRun"]
@@ -94,44 +95,49 @@ export function Emergency() {
     doing?.findIndex((s) => s.state === "running"),
   )
   const things = useCount("things", run && run.preview.third_party_checklist.length + 3, 7)
+  const [, heightOf] = useKeptRows("things", false)
   if (latest.isPending && last > 0)
     return (
-      <Panel
-        title={last === 1 ? "Replacing the keys" : "The keys are replaced"}
-        action={
-          last === 1 ? (
-            <DangerButton disabled>Stop</DangerButton>
-          ) : (
-            <Button size="lg" variant="outline" disabled>
-              Finish
-            </Button>
-          )
-        }
-      >
-        <KeptLines name="intro" />
-        <LoadingRows
-          rows={
-            last === 1
-              ? (Object.keys(steps) as StepName[])
-                  .filter((name) => stepCount > 6 || name !== "floor")
-                  .map((name, n) => [steps[name].title, n === at && steps[name].detail])
-              : Array.from({ length: things }, (_, n) =>
-                  n === 0
-                    ? ["Take the old keys off the server", afterOldKeys]
-                    : n === things - 2
-                      ? ["Tell the data protection authority", afterAuthority]
-                      : n === things - 1
-                        ? ["Tell customers", <SentenceSkeleton key="c">Within 48 hours, by mail.</SentenceSkeleton>]
-                        : [
-                            <TextSkeleton key="t" className="w-40" />,
-                            <SentenceSkeleton key="d">
-                              API key and webhook signing secret. Stripe dashboard, Developers.
-                            </SentenceSkeleton>,
-                          ],
-                )
+      <>
+        <Panel
+          title={last === 1 ? "Replacing the keys" : "The keys are replaced"}
+          action={
+            last === 1 ? (
+              <DangerButton disabled>Stop</DangerButton>
+            ) : (
+              <Button size="lg" variant="outline" disabled>
+                Finish
+              </Button>
+            )
           }
-        />
-      </Panel>
+        >
+          <KeptLines name="intro" />
+          <LoadingRows
+            heightOf={last === 2 ? heightOf : undefined}
+            rows={
+              last === 1
+                ? (Object.keys(steps) as StepName[])
+                    .filter((name) => stepCount > 6 || name !== "floor")
+                    .map((name, n) => [steps[name].title, n === at && steps[name].detail])
+                : Array.from({ length: things }, (_, n) =>
+                    n === 0
+                      ? ["Take the old keys off the server", afterOldKeys]
+                      : n === things - 2
+                        ? ["Tell the data protection authority", afterAuthority]
+                        : n === things - 1
+                          ? ["Tell customers", <SentenceSkeleton key="c">Within 48 hours, by mail.</SentenceSkeleton>]
+                          : [
+                              <TextSkeleton key="t" className="w-40" />,
+                              <SentenceSkeleton key="d">
+                                API key and webhook signing secret. Stripe dashboard, Developers.
+                              </SentenceSkeleton>,
+                            ],
+                  )
+            }
+          />
+        </Panel>
+        {last === 1 && <KeptPart name="missing" />}
+      </>
     )
   // No run yet is a 404; anything else is a failure.
   if (latest.error && !run && !(latest.error instanceof ApiError && latest.error.status === 404))
@@ -147,12 +153,23 @@ export function Emergency() {
 }
 
 /** A list of steps while it loads: a mark, what it is, and what goes with it. */
-function LoadingRows({ rows }: { rows: [title: React.ReactNode, detail: React.ReactNode][] }) {
+function LoadingRows({
+  rows,
+  heightOf,
+}: {
+  rows: [title: React.ReactNode, detail: React.ReactNode][]
+  /** Of things to tick off, whose text may wrap. */
+  heightOf?: (row: number) => number | undefined
+}) {
   return (
     <ul className="border-t border-divider text-sm">
       {rows.map(([title, detail], n) => (
-        <li key={n} className="flex min-h-14 items-center gap-3 border-b border-divider py-2.5">
-          <Skeleton className="size-5 shrink-0 rounded-full" />
+        <li
+          key={n}
+          style={{ height: heightOf?.(n) }}
+          className="flex min-h-14 items-center gap-3 border-b border-divider py-2.5"
+        >
+          <Skeleton className={cn("shrink-0", heightOf ? "size-4 rounded-sm" : "size-5 rounded-full")} />
           <span className="flex min-w-0 flex-1 flex-col gap-0.5">
             <span className="font-medium">{title}</span>
             {detail && <span className="text-muted-foreground">{detail}</span>}
@@ -413,33 +430,39 @@ function Running({ run }: { run: Run }) {
           </p>
         )}
       </Panel>
-      {pickup && (
-        <Panel
-          title={`${formatCount(pickup.picked_up)} of ${count(pickup.expected, "machine", "machines")} have the new keys`}
-        >
-          <Table
-            items={missing}
-            rowKey={(m) => m.machine_id}
-            empty="None is missing."
-            columns={[
-              {
-                header: "Still missing",
-                cell: (m) => (
-                  <Name
-                    title={<RecordLink href={machineHref(m.machine_id)}>{m.name || "Unnamed machine"}</RecordLink>}
-                  />
-                ),
-              },
-              {
-                header: "System",
-                className: "hidden w-40 sm:table-cell xl:w-[16%]",
-                cell: (m) => formatPlatform(m.platform),
-              },
-              { header: "Last asked", className: "w-40 xl:w-[16%]", cell: (m) => <Time iso={m.fetched_at} relative /> },
-            ]}
-          />
-        </Panel>
-      )}
+      <KeptPart name="missing">
+        {pickup ? (
+          <Panel
+            title={`${formatCount(pickup.picked_up)} of ${count(pickup.expected, "machine", "machines")} have the new keys`}
+          >
+            <Table
+              items={missing}
+              rowKey={(m) => m.machine_id}
+              empty="None is missing."
+              columns={[
+                {
+                  header: "Still missing",
+                  cell: (m) => (
+                    <Name
+                      title={<RecordLink href={machineHref(m.machine_id)}>{m.name || "Unnamed machine"}</RecordLink>}
+                    />
+                  ),
+                },
+                {
+                  header: "System",
+                  className: "hidden w-40 sm:table-cell xl:w-[16%]",
+                  cell: (m) => formatPlatform(m.platform),
+                },
+                {
+                  header: "Last asked",
+                  className: "w-40 xl:w-[16%]",
+                  cell: (m) => <Time iso={m.fetched_at} relative />,
+                },
+              ]}
+            />
+          </Panel>
+        ) : null}
+      </KeptPart>
     </>
   )
 }
@@ -518,6 +541,7 @@ function After({ run, close }: { run: Run; close: () => void }) {
       ),
     },
   ]
+  const [list] = useKeptRows("things", true)
   const left = items.filter((i) => !done.has(i.id)).length
   const tick = (id: string, on: boolean) => {
     if (on) done.add(id)
@@ -539,7 +563,7 @@ function After({ run, close }: { run: Run; close: () => void }) {
           {left > 0 ? `${count(left, "thing", "things")} left to do by hand.` : "Nothing left to do."}
         </p>
       </KeptLines>
-      <ul className="border-t border-divider text-sm">
+      <ul ref={list} className="border-t border-divider text-sm">
         {items.map((i) => (
           <li key={i.id} className="border-b border-divider">
             <div className="flex min-h-14 items-center gap-3 py-2.5">
@@ -643,7 +667,12 @@ function SigningKeys() {
           }
           columns={[
             { header: "Key", cell: (k) => <Name title={k.key_id} /> },
-            { header: "Reason", className: "hidden w-1/3 md:table-cell xl:w-[38%]", cell: (k) => k.reason },
+            {
+              header: "Reason",
+              className: "hidden w-1/3 md:table-cell xl:w-[38%]",
+              empty: true,
+              cell: (k) => k.reason,
+            },
             {
               header: "State",
               className: "w-40 xl:w-[16%]",
@@ -661,6 +690,7 @@ function SigningKeys() {
             {
               header: "Revoked",
               className: "hidden w-36 sm:table-cell xl:w-[15%]",
+              empty: true,
               cell: (k) => (k.revoked_at ? <Time iso={k.revoked_at} relative /> : ""),
             },
           ]}

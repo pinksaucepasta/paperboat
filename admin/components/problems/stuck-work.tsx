@@ -8,11 +8,13 @@ import { Panel } from "@/components/page"
 import { Time } from "@/components/time"
 import { Button } from "@/components/button"
 import { operatorAction, useApiQuery, useCan, type Data } from "@/lib/api"
+import { useKeptRows } from "@/components/kept"
 import { useCount } from "@/lib/last-count"
 import { idempotencyKey } from "@/lib/request"
 import { count } from "@/lib/format"
 import { ArrowSquareOutIcon } from "@phosphor-icons/react"
 import { TextSkeleton } from "@/components/skeletons"
+import { Skeleton } from "@/components/ui/skeleton"
 
 const row = "flex min-h-14 items-center gap-3 border-b border-divider py-2 text-sm"
 
@@ -55,16 +57,18 @@ export function StuckWork({ empty }: { empty?: string }) {
   // One list, drawn when all of it is known.
   const loading = [mailsRead, jobsRead, paymentsRead, status].some((read) => read.isLoading)
   const rows = useCount("waiting", loading ? undefined : Math.min(total, 60) + (expiring ? 1 : 0))
+  const [list, heightOf] = useKeptRows("waiting", !loading)
   if (loading && rows > 0)
     return (
       <Panel title="Waiting for you">
         <ul className="border-t border-divider">
           {Array.from({ length: rows }, (_, n) => (
-            <li key={n} className={row}>
+            <li key={n} className={row} style={{ height: heightOf(n) }}>
               <div className="min-w-0 flex-1">
                 <TextSkeleton className="w-48" />
                 <TextSkeleton line="text-xs" className="w-32" />
               </div>
+              <Skeleton className="h-8 w-16" />
             </li>
           ))}
         </ul>
@@ -76,7 +80,7 @@ export function StuckWork({ empty }: { empty?: string }) {
   const shown = (mails?.items.length ?? 0) + (jobs?.items.length ?? 0) + (payments?.items.length ?? 0)
   return (
     <Panel title="Waiting for you">
-      <ul className="border-t border-divider" data-stuck={total}>
+      <ul ref={list} className="border-t border-divider" data-stuck={total}>
         {expiring && (
           <li className={row}>
             <Text

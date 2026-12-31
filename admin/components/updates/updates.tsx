@@ -47,7 +47,7 @@ export function UpdatesSettings() {
   const newer = useCount("newer", data && Number(Boolean(data.available))) > 0
   const steps = useCount("steps", data && (data.run?.steps.length ?? 0))
   const nodes = useCount("behind", data && data.own_nodes_behind) > 0
-  const again = useCount("again", data && Number(Boolean(data.run?.can_continue || data.run?.can_retry))) > 0
+  const again = useCount("again", data && Number(data.run?.can_continue ?? 0) + 2 * Number(data.run?.can_retry ?? 0))
   const value = (of: (data: Updates) => React.ReactNode) => (data ? of(data) : <TextSkeleton className="w-32" />)
   return (
     <>
@@ -73,10 +73,11 @@ export function UpdatesSettings() {
                 [
                   "New version",
                   !data ? (
-                    <span className="flex items-center justify-between">
-                      <TextSkeleton className="w-24" />
-                      {newer && <TextSkeleton className="w-20" />}
-                    </span>
+                    newer ? (
+                      <NewVersion key="new" />
+                    ) : (
+                      <TextSkeleton className="w-48" />
+                    )
                   ) : data.available ? (
                     <NewVersion key="new" available={data.available} />
                   ) : (
@@ -91,14 +92,30 @@ export function UpdatesSettings() {
           </Panel>
           {!data && steps > 0 && (
             <section className="flex min-w-0 flex-col gap-3">
-              <div className="flex min-h-8 items-center justify-between">
-                <Skeleton className="h-4 w-48" />
-                {again && <Skeleton className="h-8 w-40" />}
+              <div className="flex min-h-8 flex-wrap items-center gap-x-1.5 gap-y-3">
+                <TextSkeleton className="w-48" />
+                {admin && again > 0 && (
+                  <div className="ml-auto max-sm:w-full">
+                    <span className={runActions}>
+                      {again % 2 === 1 && (
+                        <Button size="lg" variant="outline" disabled>
+                          Continue with the others
+                        </Button>
+                      )}
+                      {again > 1 && (
+                        <Button size="lg" variant="outline" disabled>
+                          Retry
+                        </Button>
+                      )}
+                    </span>
+                  </div>
+                )}
               </div>
               <ul className="border-t border-divider">
                 {Array.from({ length: steps }, (_, n) => (
-                  <li key={n} className="flex min-h-12 items-center border-b border-divider">
+                  <li key={n} className="flex min-h-12 items-center justify-between border-b border-divider">
                     <Skeleton className="h-4 w-32" />
+                    <Skeleton className="hidden h-3 w-20 sm:block" />
                   </li>
                 ))}
               </ul>
@@ -113,13 +130,20 @@ export function UpdatesSettings() {
   )
 }
 
-function NewVersion({ available }: { available: NonNullable<Updates["available"]> }) {
+const runActions = "grid w-full auto-cols-fr grid-flow-col gap-2 sm:flex sm:w-auto"
+
+/** Without `available` while it loads. */
+function NewVersion({ available }: { available?: NonNullable<Updates["available"]> }) {
   return (
     <span className="flex items-center gap-3 whitespace-nowrap">
-      <span className="min-w-0 truncate font-mono text-code">{available.version}</span>
-      {available.notes_url && (
+      {available ? (
+        <span className="min-w-0 truncate font-mono text-code">{available.version}</span>
+      ) : (
+        <TextSkeleton className="w-24" />
+      )}
+      {(!available || available.notes_url) && (
         <a
-          href={available.notes_url}
+          href={available?.notes_url}
           target="_blank"
           rel="noopener noreferrer"
           className="ml-auto shrink-0 underline underline-offset-4"
@@ -146,7 +170,7 @@ function RunPanel({ run, version, admin }: { run: Run; version: string; admin: b
       title={title}
       action={
         admin && (
-          <span data-full className="grid w-full auto-cols-fr grid-flow-col gap-2 sm:flex sm:w-auto">
+          <span data-full className={runActions}>
             {run.can_continue && (
               <Button
                 size="lg"

@@ -112,11 +112,10 @@ function View({ app, days, period }: { app: "site" | "console"; days: string; pe
     300_000,
   )
   const query = app === "site" ? site : product
-  if (query.isError && !query.data)
-    return <ErrorBlock what="analytics" error={query.error} retry={() => query.refetch()} />
   const data = query.data
-  const failed = Object.keys(data?.errors ?? {})
   const linked = useCount("linked", data && Number(Boolean(data.url)), 1) === 1
+  if (query.isError && !data) return <ErrorBlock what="analytics" error={query.error} retry={() => query.refetch()} />
+  const failed = Object.keys(data?.errors ?? {})
   return (
     <>
       <div className="flex flex-wrap items-center gap-x-4 gap-y-2 text-xs text-muted-foreground">

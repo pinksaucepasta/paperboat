@@ -48,6 +48,33 @@ export function useKeptHeight<Element extends HTMLElement = HTMLDivElement>(name
   return [ref, last] as const
 }
 
+/**
+ * The height each row of a list (`ref`) had on this page the last time, for rows whose text may wrap; they are kept while
+ * `drawn`. shortcut: only the first six rows, up to 255 px each: as many as one count holds.
+ */
+export function useKeptRows<Element extends HTMLElement = HTMLUListElement>(name: string, drawn: boolean) {
+  const key = `{path}:rows-${name}`
+  const ref = useRef<Element>(null)
+  const keepCount = useKeepCount()
+  const last = useLastCount(key, undefined) ?? 0
+  useEffect(() => {
+    const el = ref.current
+    if (!drawn || !el) return
+    const size = new ResizeObserver(() =>
+      keepCount(
+        key,
+        [...el.children]
+          .slice(0, 6)
+          .reduce((sum, row, n) => sum + Math.min(255, (row as HTMLElement).offsetHeight) * 256 ** n, 0),
+      ),
+    )
+    size.observe(el)
+    return () => size.disconnect()
+  }, [key, drawn, keepCount])
+  const heightOf = (row: number) => (row < 6 && Math.floor(last / 256 ** row) % 256) || undefined
+  return [ref, heightOf] as const
+}
+
 /** Text that may wrap (`text-sm`): without `children` as many lines as it took, each as `className` says. */
 export function KeptLines({
   name,

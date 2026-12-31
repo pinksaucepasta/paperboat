@@ -84,13 +84,14 @@ export function ErrorView({
           style={main && pending ? { height } : undefined}
           className="surface rounded-lg px-3 py-2 font-mono text-code wrap-anywhere"
         >
-          {said.map((line, i) => (
-            <li key={i}>{line}</li>
-          ))}
+          {/* The error tracker's own words come before what the server recorded. */}
           {Array.from({ length: saying }, (_, i) => (
             <li key={`held-${i}`}>
               <TextSkeleton className="w-80" />
             </li>
+          ))}
+          {said.map((line, i) => (
+            <li key={i}>{line}</li>
           ))}
         </ul>
       )}
@@ -187,6 +188,13 @@ export const tagRows = (tags: Record<string, string>, said: ReadonlySet<string>)
       </span>,
     ])
 
+/** Who an error was shown to; the page's own header waits for them so that it is drawn once. */
+export const useAccount = (id?: string) =>
+  useApiQuery<Data<"/v1/admin/accounts/{account_id}">>(
+    ["account", id],
+    id ? `/v1/admin/accounts/${encodeURIComponent(id)}` : null,
+  )
+
 export const ShownToLoading = () => (
   <span className="inline-flex h-[1lh] items-center align-bottom">
     <KeptWidth name="shown-to" className="h-3 w-80" />
@@ -195,10 +203,7 @@ export const ShownToLoading = () => (
 
 /** Who was shown the error, for the line under its title. */
 export function ShownTo({ id }: { id: string }) {
-  const user = useApiQuery<Data<"/v1/admin/accounts/{account_id}">>(
-    ["account", id],
-    `/v1/admin/accounts/${encodeURIComponent(id)}`,
-  )
+  const user = useAccount(id)
   const u = user.data
   return (
     <>

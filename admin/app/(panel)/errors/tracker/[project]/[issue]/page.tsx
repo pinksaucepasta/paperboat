@@ -3,7 +3,15 @@
 import { useParams } from "next/navigation"
 import { errorWords } from "@/components/customers/errors"
 import { ErrorBlock } from "@/components/error-block"
-import { ErrorLoading, ErrorView, ShownTo, tagRows, TrackerLink, type TrackerDetail } from "@/components/error-view"
+import {
+  ErrorLoading,
+  ErrorView,
+  ShownTo,
+  tagRows,
+  TrackerLink,
+  useAccount,
+  type TrackerDetail,
+} from "@/components/error-view"
 import { errorHref, RecordLink } from "@/components/links"
 import { Page, Panel, RecordHeader } from "@/components/page"
 import { Time } from "@/components/time"
@@ -32,6 +40,7 @@ export default function TrackerIssuePage() {
     reference ? `/v1/admin/support?q=${encodeURIComponent(reference)}` : null,
   )
   const shown = lookup.data?.items[0]
+  const person = useAccount(shown?.owner.id || undefined)
   const missing = query.error?.status === 404
   return (
     <Page
@@ -47,6 +56,7 @@ export default function TrackerIssuePage() {
         <>
           <RecordHeader
             title={title}
+            known={d !== undefined && !lookup.isLoading && !person.isLoading}
             facts={[
               d?.short_id,
               shown?.owner.id && <ShownTo key="who" id={shown.owner.id} />,
