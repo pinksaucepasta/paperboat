@@ -324,6 +324,17 @@ func TestAPolicyForbidsPublicTunnelsOnPostgres(t *testing.T) {
  SELECT id,900,true,'role','member','machine',$2,'public_tunnel',int4range(1,65535,'[]') FROM paperboat.workspace_policies WHERE team_id=$1`, f.team, f.host)
 	f.stands("a public tunnel denied to the role every member has", public.ID, false)
 	f.stands("a private tunnel under that rule", f.mustCreate(f.member, "private-2", AccessPrivate).ID, true)
+	// Nor does a terminal on the machine, where the machine makes it, get past a rule for everybody: on the machine or its tag.
+	_, err = f.create(f.host, "from-a-terminal", AccessPublic)
+	f.refused("a public tunnel from a terminal, denied to every member on the machine", err)
+	f.undeny()
+	f.exec(`INSERT INTO paperboat.workspace_policy_tags(policy_id,tag,machine_id) SELECT id,'prod',$2 FROM paperboat.workspace_policies WHERE team_id=$1`, f.team, f.host)
+	f.exec(`INSERT INTO paperboat.workspace_policy_rules(policy_id,rule,deny,subject_kind,subject_id,target_kind,target_id,action,ports)
+ SELECT id,900,true,'all','','tag','prod','public_tunnel',int4range(1,65535,'[]') FROM paperboat.workspace_policies WHERE team_id=$1`, f.team)
+	_, err = f.create(f.host, "from-a-terminal-by-tag", AccessPublic)
+	f.refused("a public tunnel from a terminal, denied to everybody on the machine's tag", err)
+	_, err = f.lease(f.host, "from-a-terminal-lease", "public")
+	f.refused("a temporary one", err)
 }
 
 // The tunnel is the team's: it goes on without its maker and without whoever added the machine, colleagues and admins manage
