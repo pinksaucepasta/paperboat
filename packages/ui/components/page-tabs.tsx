@@ -28,11 +28,14 @@ const openTab = "border-foreground text-foreground"
 const openTrigger =
   "focus-visible:border-transparent focus-visible:outline-none data-active:border-foreground data-active:focus-visible:border-foreground dark:group-data-[variant=line]/tabs-list:data-active:border-foreground"
 
-/** Scrolls a tab bar to its open tab. Its source is also an inline script, so it uses nothing from outside itself. */
+/**
+ * Scrolls a tab bar until its open tab is in the middle, or as near as the bar goes: the same place whenever it is
+ * measured. Its source is also an inline script, so it uses nothing from outside itself.
+ */
 function showOpen(bar: Element) {
   const open = bar.querySelector("[aria-selected=true], [aria-current=page]")?.getBoundingClientRect()
   const row = bar.getBoundingClientRect()
-  if (open && (open.left < row.left || open.right > row.right)) bar.scrollLeft += open.right - row.right + row.width / 4
+  if (open) bar.scrollLeft += (open.left + open.right - row.left - row.right) / 2
 }
 
 /**
