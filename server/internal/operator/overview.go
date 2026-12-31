@@ -58,7 +58,7 @@ func (s *Service) readOverview(ctx context.Context, tx *db.Tx, role auth.Role) (
 	if allowed(role, "accounts") {
 		var users, teams OverviewCustomers
 		if err := tx.QueryRow(ctx, `SELECT count(*),count(*) FILTER (WHERE u.created_at>now()-interval '7 days'),count(*) FILTER (WHERE `+paymentFailed+`)
- FROM users u LEFT JOIN billing_workspaces w ON w.user_id=u.id WHERE u.role<>'system_worker' AND u.status<>'deleted'`).Scan(&users.Total, &users.NewWeek, &users.Unpaid); err != nil {
+ FROM users u LEFT JOIN billing_workspaces w ON w.user_id=u.id WHERE u.role<>'system_worker' AND u.status NOT IN ('deleted','waiting')`).Scan(&users.Total, &users.NewWeek, &users.Unpaid); err != nil {
 			return out, err
 		}
 		if err := tx.QueryRow(ctx, `SELECT count(*),count(*) FILTER (WHERE t.created_at>now()-interval '7 days'),count(*) FILTER (WHERE `+paymentFailed+`)

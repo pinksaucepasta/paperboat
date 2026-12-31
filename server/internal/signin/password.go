@@ -168,6 +168,9 @@ func (s *Service) SignUp(ctx context.Context, email, name, password string) (out
 	if err = auth.MayRegister(rules, email, mailed, audit.ClientFrom(ctx).IP); err != nil {
 		return Outcome{}, "", err
 	}
+	if err = auth.CheckRoom(ctx, s.Store.Pool(), rules); err != nil {
+		return Outcome{}, "", err
+	}
 	hash, err := credentials.HashPassword(ctx, password)
 	if err != nil {
 		return Outcome{}, "", err
@@ -244,7 +247,7 @@ func (s *Service) Forgot(ctx context.Context, email string) error {
 			return err
 		}
 		var userID string
-		err = tx.QueryRow(ctx, `SELECT u.id FROM users u JOIN user_credentials c ON c.user_id=u.id WHERE (u.canonical_email=$1 OR paperboat.canonical_email_address(u.primary_email)=$1) AND u.status='active'`, canonical).Scan(&userID)
+		err = tx.QueryRow(ctx, `SELECT u.id FROM users u JOIN user_credentials c ON c.user_id=u.id WHERE (u.canonical_email=$1 OR paperboat.canonical_email_address(u.primary_email)=$1) AND u.status IN ('active','waiting')`, canonical).Scan(&userID)
 		if errors.Is(err, pgx.ErrNoRows) {
 			return nil
 		}

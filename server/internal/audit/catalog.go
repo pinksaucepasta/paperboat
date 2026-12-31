@@ -394,6 +394,8 @@ func init() {
 			"user.invited":                     "invited to the server",
 			"user.reset_link_created":          "made a link for a new password of",
 			"user.address_confirmed":           "confirmed the email address of",
+			"user.approved":                    "approved the account of",
+			"user.declined":                    "declined and deleted the account of",
 			"operator.invited":                 "added the operator",
 			"operator.disabled":                "disabled the operator",
 			"operator.enabled":                 "enabled the operator",

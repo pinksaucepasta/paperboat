@@ -55,7 +55,7 @@ func (s *Service) createSessionTx(ctx context.Context, tx *db.Tx, userID, method
 		IdempotencyKey: "user.signed_in:" + userID + ":" + hash, Metadata: map[string]any{"provider": method}})
 }
 
-// MaySignInTx refuses a person who proved who they are but may not sign in: from here, or at all.
+// MaySignInTx refuses a person who proved who they are but may not sign in: from here, not yet (ErrWaiting), or at all.
 func (s *Service) MaySignInTx(ctx context.Context, tx *db.Tx, userID string) error {
 	if err := signinrules.CheckAddress(ctx, tx); err != nil {
 		return err
@@ -67,10 +67,16 @@ func (s *Service) MaySignInTx(ctx context.Context, tx *db.Tx, userID string) err
 	if err := tx.QueryRow(ctx, `SELECT status,paperboat.canonical_email_address(primary_email) FROM users WHERE id=$1`, userID).Scan(&status, &canonical); err != nil {
 		return err
 	}
-	if status != "active" {
+	if status != "active" && status != StatusWaiting {
 		return ErrAccountBanned
 	}
-	return checkNotBanned(ctx, tx, userID, canonical, userID)
+	if err := checkNotBanned(ctx, tx, userID, canonical, userID); err != nil {
+		return err
+	}
+	if status == StatusWaiting {
+		return ErrWaiting
+	}
+	return nil
 }
 
 // MapIPBlocked is mapIPBlocked for package signin.

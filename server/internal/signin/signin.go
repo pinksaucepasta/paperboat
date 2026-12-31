@@ -15,6 +15,7 @@ import (
 
 	"github.com/jackc/pgx/v5"
 
+	"github.com/pinksaucepasta/paperboat/server/internal/accountdeletion"
 	"github.com/pinksaucepasta/paperboat/server/internal/audit"
 	"github.com/pinksaucepasta/paperboat/server/internal/auth"
 	"github.com/pinksaucepasta/paperboat/server/internal/config"
@@ -57,6 +58,7 @@ const (
 	ErrPasskeyUnknown   Error = "passkey_unknown"
 	ErrPasskeyLimit     Error = "passkey_limit"
 	ErrPasskeyKnown     Error = "passkey_known"
+	ErrNotWaiting       Error = "not_waiting"
 
 	ErrLocksYouOut         Error = "would_lock_you_out"
 	ErrLastAdminSignIn     Error = "last_admin_sign_in"
@@ -71,6 +73,7 @@ const (
 const (
 	StateSignedIn     = "signed_in"
 	StateConfirmEmail = "confirm_email"
+	StateWaiting      = "waiting"
 	stepFactor        = "second_factor"
 	stepFactorSetup   = "second_factor_setup"
 
@@ -99,6 +102,8 @@ type Service struct {
 	OIDC *oidclogin.Client
 	// Passkeys are the console's; nil where none can belong to its address.
 	Passkeys *passkeys.App
+	// Accounts deletes who is declined.
+	Accounts *accountdeletion.Service
 }
 
 // Outcome is how far a sign-in is, and the cookies that hold it.
@@ -115,9 +120,16 @@ type identity struct{ provider, subject, email string }
 
 func (i identity) name() string { return "oidc:" + i.provider }
 
-// beginTx continues a sign-in that proved who the person is: to the second factor, to setting one up, or to the session.
+// beginTx continues a sign-in that proved who the person is: to waiting for an admin, to the second factor, to setting one up, or to the session.
 func (s *Service) beginTx(ctx context.Context, tx *db.Tx, userID, method string) (Outcome, error) {
-	if err := s.Auth.MaySignInTx(ctx, tx, userID); err != nil {
+	err := s.Auth.MaySignInTx(ctx, tx, userID)
+	if errors.Is(err, auth.ErrWaiting) {
+		var in bool
+		if in, err = letInvitedInTx(ctx, tx, userID); err == nil && !in {
+			return Outcome{State: StateWaiting}, nil
+		}
+	}
+	if err != nil {
 		return Outcome{}, err
 	}
 	enrolled, err := credentials.People.Enrolled(ctx, tx, userID)

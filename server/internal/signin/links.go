@@ -195,6 +195,9 @@ func (s *Service) useInvitationTx(ctx context.Context, tx *db.Tx, use linkUse) (
 		if err != nil || !right {
 			return Outcome{}, true, err
 		}
+		if _, err = auth.ApproveTx(ctx, tx, userID, true); err != nil {
+			return Outcome{}, false, err
+		}
 		if use.link.Mailed {
 			if _, err = s.confirmAddressTx(ctx, tx, userID); err != nil {
 				return Outcome{}, false, err
@@ -292,8 +295,10 @@ func (s *Service) useFirstAdminTx(ctx context.Context, tx *db.Tx, use linkUse) (
 			return Outcome{}, err
 		}
 		err = credentials.People.SetPassword(ctx, tx, userID, use.hash)
-	} else if _, err = s.confirmAddressTx(ctx, tx, userID); err == nil {
-		err = s.newPasswordTx(ctx, tx, userID, use.hash)
+	} else if _, err = auth.ApproveTx(ctx, tx, userID, true); err == nil {
+		if _, err = s.confirmAddressTx(ctx, tx, userID); err == nil {
+			err = s.newPasswordTx(ctx, tx, userID, use.hash)
+		}
 	}
 	if err != nil {
 		return Outcome{}, err

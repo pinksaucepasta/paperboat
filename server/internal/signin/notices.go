@@ -74,6 +74,12 @@ func confirmMail(url string) mail {
 		Button:     &transactionalmail.Button{Label: "Confirm and sign in", URL: url}, Why: "You got this because somebody entered this address on the sign-up page."}}
 }
 
+func approvedMail(console string) mail {
+	return mail{"You can sign in to Paperboat", transactionalmail.Content{Heading: "You can sign in now",
+		Paragraphs: []string{"An admin of the server approved your account."},
+		Button:     &transactionalmail.Button{Label: "Sign in", URL: console}, Why: "You got this because somebody made an account with this address."}}
+}
+
 func resetMail(url string, byAdmin bool) mail {
 	first := "Somebody, probably you, asked for a new password."
 	if byAdmin {

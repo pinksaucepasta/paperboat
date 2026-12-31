@@ -25,7 +25,7 @@ type Account struct {
 	ID           string `json:"id"`
 	PrimaryEmail string `json:"primary_email"`
 	DisplayName  string `json:"display_name"`
-	Status       string `json:"status"` // active, suspended (banned) or deleted
+	Status       string `json:"status"` // active, waiting (for an admin to approve them), suspended (banned) or deleted
 	Version      int64  `json:"version"`
 	// Plan is the plan they pay for or were given now, empty for Free. BillingState is what Stripe says about it.
 	Plan         string `json:"plan"`
@@ -90,14 +90,14 @@ func stateFilter(rows *rowSet, state string, conditions map[string]string) error
 	return nil
 }
 
-// readAccounts filters: q (email, name or id contains), state (active, unpaid, banned, deleted, password_only), plan (free, pro).
+// readAccounts filters: q (email, name or id contains), state (active, waiting, unpaid, banned, deleted, password_only), plan (free, pro).
 func readAccounts(ctx context.Context, tx *db.Tx, target, after string, limit int) (p AccountPage, err error) {
 	f, err := parseFilter(target, "q", "state", "plan")
 	if err != nil || !oneOf(f["plan"], "free", "pro") {
 		return p, ErrInvalid
 	}
 	rows := rowSet{from: ` users u WHERE u.role<>'system_worker'`}
-	if err = stateFilter(&rows, f["state"], map[string]string{"": `u.status<>'deleted'`, "active": `u.status='active'`, "unpaid": `u.status<>'deleted' AND EXISTS(SELECT 1 FROM billing_workspaces w WHERE w.user_id=u.id AND ` + paymentFailed + `)`, "banned": `u.status='suspended'`, "deleted": `u.status='deleted'`, "password_only": signinrules.PasswordOnly}); err != nil {
+	if err = stateFilter(&rows, f["state"], map[string]string{"": `u.status<>'deleted'`, "active": `u.status='active'`, "waiting": `u.status='waiting'`, "unpaid": `u.status<>'deleted' AND EXISTS(SELECT 1 FROM billing_workspaces w WHERE w.user_id=u.id AND ` + paymentFailed + `)`, "banned": `u.status='suspended'`, "deleted": `u.status='deleted'`, "password_only": signinrules.PasswordOnly}); err != nil {
 		return p, err
 	}
 	if f["plan"] != "" {

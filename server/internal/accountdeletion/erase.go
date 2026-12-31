@@ -143,8 +143,8 @@ var eraseSteps = []struct{ name, query string }{
 
 // eraseTx performs the whole deletion. It returns OwnedTeamsError before changing anything when the
 // account owns a team with other members; any other error rolls the whole deletion back.
-func (s *Service) eraseTx(ctx context.Context, tx *db.Tx, userID string, locked []string) error {
-	subject, email, deletedTeams, err := planTx(ctx, tx, userID, locked)
+func (s *Service) eraseTx(ctx context.Context, tx *db.Tx, userID, status string, locked []string) error {
+	subject, email, deletedTeams, err := planTx(ctx, tx, userID, status, locked)
 	if err != nil {
 		return err
 	}
@@ -173,6 +173,9 @@ func (s *Service) eraseTx(ctx context.Context, tx *db.Tx, userID string, locked 
 		EventType: "account.deleted", ResourceType: "account", ResourceID: userID, IdempotencyKey: "account.deleted:" + userID}); err != nil {
 		return fmt.Errorf("account deletion: record it: %w", err)
 	}
+	if status != "active" {
+		email = ""
+	}
 	if err := queueProviderJobsTx(ctx, tx, userID, subject, email, deletedTeams); err != nil {
 		return err
 	}
@@ -186,11 +189,11 @@ func (s *Service) eraseTx(ctx context.Context, tx *db.Tx, userID string, locked 
 
 // planTx locks what the deletion writes (the account's teams, then the account row) and decides it: the single-member
 // teams the account owns are deleted with it; a team it owns with other members blocks it (OwnedTeamsError).
-func planTx(ctx context.Context, tx *db.Tx, userID string, locked []string) (subject, email string, deletedTeams []string, err error) {
+func planTx(ctx context.Context, tx *db.Tx, userID, status string, locked []string) (subject, email string, deletedTeams []string, err error) {
 	if err := db.LockTeamsFor(ctx, tx, true, locked...); err != nil {
 		return "", "", nil, fmt.Errorf("account deletion: lock teams: %w", err)
 	}
-	subject, email, err = lockActiveUserTx(ctx, tx, userID)
+	subject, email, err = lockUserTx(ctx, tx, userID, status)
 	if err != nil {
 		return "", "", nil, err
 	}
@@ -239,9 +242,9 @@ var peerSteps = []string{"CLI client sessions", "peer network identities"}
 //
 // If the erase then fails, the account's sessions and peer identities stay ended: the safe side for an account its
 // owner asked to delete, and the retry completes the deletion.
-func (s *Service) erasePeerStateFirst(ctx context.Context, userID string, locked []string) error {
+func (s *Service) erasePeerStateFirst(ctx context.Context, userID, status string, locked []string) error {
 	return s.db.InReadCommittedTxUnderSessionLock(ctx, userID, environment.VaultAccountLockSeed, func(ctx context.Context, tx *db.Tx) error {
-		_, _, deletedTeams, err := planTx(ctx, tx, userID, locked)
+		_, _, deletedTeams, err := planTx(ctx, tx, userID, status, locked)
 		if err != nil {
 			return nil
 		}
@@ -276,7 +279,7 @@ func accountTeams(ctx context.Context, q interface {
 	return pgx.CollectRows(rows, pgx.RowTo[string])
 }
 
-func lockActiveUserTx(ctx context.Context, tx *db.Tx, userID string) (subject, email string, err error) {
+func lockUserTx(ctx context.Context, tx *db.Tx, userID, wanted string) (subject, email string, err error) {
 	var status string
 	err = tx.QueryRow(ctx, `SELECT workos_subject, primary_email, status FROM users WHERE id=$1 FOR UPDATE`, userID).Scan(&subject, &email, &status)
 	if errors.Is(err, sql.ErrNoRows) {
@@ -285,7 +288,7 @@ func lockActiveUserTx(ctx context.Context, tx *db.Tx, userID string) (subject, e
 	if err != nil {
 		return "", "", fmt.Errorf("account deletion: lock account: %w", err)
 	}
-	if status != "active" {
+	if status != wanted {
 		return "", "", ErrAccountNotActive
 	}
 	return subject, email, nil
@@ -403,7 +406,7 @@ func anonymizeAuditTx(ctx context.Context, tx *db.Tx, userID string) error {
 }
 
 // queueProviderJobsTx records the provider work that runs after commit: the provider's user, every
-// subscription still active on the account or on a team it deleted, and the confirmation mail.
+// subscription still active on the account or on a team it deleted, and the confirmation mail to email ("": to nobody).
 func queueProviderJobsTx(ctx context.Context, tx *db.Tx, userID, subject, email string, deletedTeams []string) error {
 	if subject != "" && subject != userID { // an account of this server itself has no provider behind it
 		if err := queueJobTx(ctx, tx, userID, jobProviderUser, subject, ""); err != nil {
@@ -433,6 +436,9 @@ func queueProviderJobsTx(ctx context.Context, tx *db.Tx, userID, subject, email 
 		if err := queueJobTx(ctx, tx, userID, jobCancelNow, id, ""); err != nil {
 			return err
 		}
+	}
+	if email == "" {
+		return nil
 	}
 	return queueJobTx(ctx, tx, userID, jobConfirmation, confirmationMailID, email)
 }

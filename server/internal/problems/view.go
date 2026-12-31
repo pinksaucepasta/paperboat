@@ -44,6 +44,8 @@ func (p Problem) entry(now time.Time) Entry {
 	switch p.Key {
 	case "update:available":
 		out.Link = "/settings?tab=updates"
+	case peopleWaiting:
+		out.Link = "/users?state=waiting"
 	case "links:privacy", "storage:none", "storage:key":
 		out.Link = "/settings?tab=server"
 	}
@@ -89,8 +91,9 @@ func (s *Service) List(ctx context.Context) (List, error) {
 		}
 		out.Mail = len(to) > 0
 	}
+	// An approval shows at once, not only after the next check.
 	if out.Open, err = s.entries(ctx, now, `SELECT `+problemColumns+` FROM paperboat.installation_problems WHERE ended_at IS NULL AND shown
- ORDER BY array_position(ARRAY['now','today','later'],level),since,key LIMIT $1`, listed); err != nil {
+ AND (key<>'`+peopleWaiting+`' OR EXISTS(SELECT 1 FROM paperboat.users WHERE status='waiting')) ORDER BY array_position(ARRAY['now','today','later'],level),since,key LIMIT $1`, listed); err != nil {
 		return out, err
 	}
 	out.Fixed, err = s.entries(ctx, now, `SELECT `+problemColumns+` FROM paperboat.installation_problems WHERE ended_at>=$1 AND shown ORDER BY ended_at DESC LIMIT $2`, now.Add(-fixedFor), listed)

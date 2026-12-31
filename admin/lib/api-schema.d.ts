@@ -10000,7 +10000,7 @@ export interface paths {
         put?: never;
         /**
          * Make an account
-         * @description With a mail server an address that already has an account gets the same answer as a new one, and a mail; the account is made when the mailed link is used. Without one the account is made at once. Error codes: registrations_off, not_on_registration_list, password_rules, password_common, name_required, address_not_allowed, password_sign_in_off, account_exists.
+         * @description With a mail server an address that already has an account gets the same answer as a new one, and a mail; the account is made when the mailed link is used. Without one the account is made at once. Where an admin approves new people, the state is waiting then and at every later sign-in. Error codes: registrations_off, not_on_registration_list, registrations_full (too many people wait for approval), password_rules, password_common, name_required, address_not_allowed, password_sign_in_off, account_exists.
          */
         post: operations["post_v1_auth_password_sign_up"];
         delete?: never;
@@ -10766,6 +10766,46 @@ export interface paths {
         put?: never;
         /** Confirm the email address of a person */
         post: operations["post_v1_admin_users_user_id_confirm_email"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/v1/admin/users/{user_id}/approve": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Let in a person who waits for approval
+         * @description They join the team for new people, and get a mail where the server sends mail. Error codes: not_waiting.
+         */
+        post: operations["post_v1_admin_users_user_id_approve"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/v1/admin/users/{user_id}/decline": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Decline a person who waits for approval
+         * @description Deletes the account, so its address is free again. Error codes: not_waiting.
+         */
+        post: operations["post_v1_admin_users_user_id_decline"];
         delete?: never;
         options?: never;
         head?: never;
@@ -15892,10 +15932,10 @@ export interface components {
             primary_email: string;
             display_name: string;
             /**
-             * @description active, suspended (banned) or deleted
+             * @description active, waiting (for an admin to approve them), suspended (banned) or deleted
              * @enum {string}
              */
-            status: "active" | "suspended" | "deleted";
+            status: "active" | "waiting" | "suspended" | "deleted";
             version: number;
             /** @description Plan is the plan they pay for or were given now, empty for Free. BillingState is what Stripe says about it. */
             plan: string;
@@ -19264,10 +19304,10 @@ export interface components {
             email_verified: boolean;
             display_name: string;
             /**
-             * @description active, suspended (banned) or deleted
+             * @description active, waiting (for an admin to approve them), suspended (banned) or deleted
              * @enum {string}
              */
-            status: "active" | "suspended" | "deleted";
+            status: "active" | "waiting" | "suspended" | "deleted";
             version: number;
             /** @description Plan is the plan they pay for or were given now, empty for Free. BillingState is what Stripe says about it. */
             plan: string;
@@ -19500,10 +19540,10 @@ export interface components {
         };
         SignInStep: {
             /**
-             * @description What comes next. The session cookie holds how far this sign-in is; signed_in makes it a full one. A sign-in that opened the admin panel goes on at /v1/operator/mfa.
+             * @description What comes next. The session cookie holds how far this sign-in is; signed_in makes it a full one. A sign-in that opened the admin panel goes on at /v1/operator/mfa. waiting: an admin of the server has to approve the account first; there is no session.
              * @enum {string}
              */
-            state: "signed_in" | "second_factor" | "second_factor_setup" | "confirm_email";
+            state: "signed_in" | "second_factor" | "second_factor_setup" | "confirm_email" | "waiting";
             /** @description The team a new person joined by itself. */
             joined_team?: {
                 team_id: string;
@@ -19561,6 +19601,8 @@ export interface components {
             registrations: "off" | "list" | "everyone";
             /** @description Addresses (lisa@example.com), domains (*@company.com) and IP ranges (203.0.113.0/24); one match is enough. */
             registration_list: string[];
+            /** @description Who makes an account by themselves is in at once. Off: they wait for an admin (GET /v1/admin/accounts?state=waiting). Invited people never wait. */
+            automatic_approval: boolean;
             /** @description The team new people join as a member; absent: no team. */
             join_team_id?: string;
             /** @enum {string} */
@@ -31691,7 +31733,7 @@ export interface operations {
                 limit?: number;
                 cursor?: string;
                 q?: string;
-                state?: "active" | "banned" | "deleted" | "password_only";
+                state?: "active" | "waiting" | "banned" | "deleted" | "password_only";
                 plan?: "free" | "pro";
             };
             header?: never;
@@ -46054,6 +46096,8 @@ export interface operations {
                             mail: boolean;
                             /** @description People who could not sign in any more with passwords off: GET /v1/admin/accounts?state=password_only lists them. */
                             password_only: number;
+                            /** @description People who wait for approval. */
+                            waiting: number;
                         };
                     };
                 };
@@ -46083,6 +46127,8 @@ export interface operations {
                     rules: components["schemas"]["SignInRules"];
                     /** @description Everyone together with a team needs it. */
                     everyone_joins_confirmed?: boolean;
+                    /** @description With automatic_approval: also let in everybody who waits. Without it they go on waiting. */
+                    approve_waiting?: boolean;
                 };
             };
         };
@@ -46100,6 +46146,8 @@ export interface operations {
                             mail: boolean;
                             /** @description People who could not sign in any more with passwords off: GET /v1/admin/accounts?state=password_only lists them. */
                             password_only: number;
+                            /** @description People who wait for approval. */
+                            waiting: number;
                         };
                     };
                 };
@@ -46314,6 +46362,66 @@ export interface operations {
         requestBody?: never;
         responses: {
             /** @description Confirmed. Their sign-ins stay. */
+            204: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            400: components["responses"]["Error"];
+            401: components["responses"]["Error"];
+            403: components["responses"]["Error"];
+            404: components["responses"]["Error"];
+            409: components["responses"]["Error"];
+            429: components["responses"]["Error"];
+            503: components["responses"]["Error"];
+        };
+    };
+    post_v1_admin_users_user_id_approve: {
+        parameters: {
+            query?: never;
+            header: {
+                "Operator-Target": string;
+                "Operator-Reason": string;
+            };
+            path: {
+                user_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Approved. They can sign in. */
+            204: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            400: components["responses"]["Error"];
+            401: components["responses"]["Error"];
+            403: components["responses"]["Error"];
+            404: components["responses"]["Error"];
+            409: components["responses"]["Error"];
+            429: components["responses"]["Error"];
+            503: components["responses"]["Error"];
+        };
+    };
+    post_v1_admin_users_user_id_decline: {
+        parameters: {
+            query?: never;
+            header: {
+                "Operator-Target": string;
+                "Operator-Reason": string;
+            };
+            path: {
+                user_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Declined. The account is deleted. */
             204: {
                 headers: {
                     [name: string]: unknown;

@@ -54,6 +54,7 @@ var signInRefusals = map[signin.Error]signInRefusal{
 	signin.ErrPasskeyUnknown:      {401, passkeyRefusedMessage},
 	signin.ErrPasskeyLimit:        {409, passkeyLimitMessage},
 	signin.ErrPasskeyKnown:        {409, passkeyKnownMessage},
+	signin.ErrNotWaiting:          {409, "This person does not wait for approval any more."},
 	signin.ErrLocksYouOut:         {409, "This rule would lock you out. Add the address you are on first."},
 	signin.ErrLastAdminSignIn:     {409, "No admin could sign in any more. Sign in as an admin through another provider first, or keep passwords on."},
 	signin.ErrConnectFirst:        {403, "You could not sign in any more. Connect a sign-in provider to your own account first, under Account in the console."},
@@ -94,6 +95,10 @@ func writeSignInError(w http.ResponseWriter, r *http.Request, err error) {
 		write(403, "registrations_off", "Only invited people can make an account on this server.")
 	case errors.Is(err, auth.ErrNotOnList):
 		write(403, "not_on_registration_list", "This address may not make an account on this server. Ask its admin for an invitation.")
+	case errors.Is(err, auth.ErrRegistrationsFull):
+		write(403, "registrations_full", "This server takes no new accounts for now. Try again later, or ask its admin for an invitation.")
+	case errors.Is(err, auth.ErrWaiting):
+		write(403, "approval_pending", "An admin of this server has to let you in.")
 	case errors.Is(err, auth.ErrAccountExists):
 		write(409, "account_exists", "This address has an account already. Sign in, or ask your admin for a reset link.")
 	case errors.Is(err, auth.ErrUnauthenticated):
@@ -547,6 +552,7 @@ func registerOwnAccountAdmin(mux *http.ServeMux, opts Options) {
 		var in struct {
 			Rules     signinrules.Rules `json:"rules"`
 			Confirmed bool              `json:"everyone_joins_confirmed"`
+			Approve   bool              `json:"approve_waiting"`
 		}
 		if !operatorSecretBody(w, r, 256<<10, &in) {
 			return signin.ErrInvalid
@@ -554,6 +560,12 @@ func registerOwnAccountAdmin(mux *http.ServeMux, opts Options) {
 		out, err := s.SaveRules(r.Context(), p.User.ID, in.Rules, in.Confirmed)
 		if err != nil {
 			return err
+		}
+		if in.Approve && out.Rules.AutomaticApproval {
+			if err = s.ApproveWaiting(r.Context(), p.User.ID); err != nil {
+				return err
+			}
+			out.Waiting = 0
 		}
 		return data(w, out)
 	})
@@ -618,6 +630,18 @@ func registerOwnAccountAdmin(mux *http.ServeMux, opts Options) {
 	})
 	admin("POST /v1/admin/users/{user_id}/confirm-email", func(w http.ResponseWriter, r *http.Request, p principal) error {
 		if err := s.ConfirmAddress(r.Context(), p.User.ID, r.PathValue("user_id")); err != nil {
+			return err
+		}
+		return done(w)
+	})
+	admin("POST /v1/admin/users/{user_id}/approve", func(w http.ResponseWriter, r *http.Request, p principal) error {
+		if err := s.Approve(r.Context(), p.User.ID, r.PathValue("user_id")); err != nil {
+			return err
+		}
+		return done(w)
+	})
+	admin("POST /v1/admin/users/{user_id}/decline", func(w http.ResponseWriter, r *http.Request, p principal) error {
+		if err := s.Decline(r.Context(), p.User.ID, r.PathValue("user_id")); err != nil {
 			return err
 		}
 		return done(w)
