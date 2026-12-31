@@ -6,7 +6,10 @@ import (
 	"errors"
 	"io"
 	"log"
+	"maps"
 	"os"
+	"path/filepath"
+	"slices"
 	"sync"
 	"time"
 
@@ -110,15 +113,19 @@ type inboxContent interface {
 
 // maxInboxArchives bounds the remembered folder layouts, the least recently used going first; one unused for
 // inboxArchiveLife is forgotten too. A forgotten one is made again and is the same one while the folder is unchanged,
-// but has to read its files again for their crcs.
+// with the crcs of the files it has read from disk (keepSums), so a download that goes on after a restart does not read a
+// huge folder again.
 const (
 	maxInboxArchives = 4
 	inboxArchiveLife = 10 * time.Minute
+	maxInboxSums     = 16
+	inboxSumsLife    = 7 * 24 * time.Hour
 )
 
 // inboxArchives are the layouts of the folders being downloaded, by Etag, so each range of one does not read the whole
 // folder's list of files again, nor the files already read.
 type inboxArchives struct {
+	sums     string     // the folder of the crc files, one named by each layout's tag; empty: none are kept
 	scan     sync.Mutex // one folder is read at a time: a big one costs the disk and memory
 	mu       sync.Mutex
 	archives map[string]*inboxArchive
@@ -153,8 +160,37 @@ func (a *inboxArchives) archive(root, id, name, etag string) (*sharedfolder.Arch
 	if known := a.use(key, root, id); known != nil {
 		return known, nil
 	}
+	if a.sums != "" {
+		if err := a.keepSums(archive); err != nil {
+			log.Printf("crcs of an inbox folder are not kept: %v", err)
+		}
+	}
 	a.keep(key, &inboxArchive{id: id, root: root, Archive: archive})
 	return archive, nil
+}
+
+// keepSums gives archive the crcs on disk and removes the crc files of downloads long over.
+func (a *inboxArchives) keepSums(archive *sharedfolder.Archive) error {
+	if err := os.MkdirAll(a.sums, 0o700); err != nil {
+		return err
+	}
+	entries, err := os.ReadDir(a.sums)
+	if err != nil {
+		return err
+	}
+	written := map[string]time.Time{}
+	for _, entry := range entries {
+		if info, err := entry.Info(); err == nil && entry.Name() != archive.Tag {
+			written[entry.Name()] = info.ModTime()
+		}
+	}
+	names := slices.SortedFunc(maps.Keys(written), func(x, y string) int { return written[y].Compare(written[x]) })
+	for i, name := range names {
+		if i >= maxInboxSums-1 || time.Since(written[name]) > inboxSumsLife {
+			_ = os.Remove(filepath.Join(a.sums, name))
+		}
+	}
+	return archive.KeepSums(filepath.Join(a.sums, archive.Tag))
 }
 
 // use is the remembered layout key names of that folder, nil without one.
