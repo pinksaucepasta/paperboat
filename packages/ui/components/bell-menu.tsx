@@ -2,8 +2,10 @@
 
 import { BellIcon } from "@phosphor-icons/react"
 import { Button } from "@/components/button"
+import { headerPanel } from "@/components/crumb-picker"
 import { Empty, EmptyHeader, EmptyMedia, EmptyTitle } from "@/components/ui/empty"
 import { Popover, PopoverContent, PopoverTrigger } from "@/components/ui/popover"
+import { cn } from "@/lib/utils"
 
 /** The header's bell, always there like any inbox: the badge shows only while something waits. */
 export function BellMenu({
@@ -40,7 +42,7 @@ export function BellMenu({
       <PopoverContent
         aria-label={label}
         align="end"
-        className="max-h-[min(36rem,calc(100dvh-5rem))] w-[min(26rem,calc(100vw-2rem))] gap-2 overflow-y-auto p-3 text-sm"
+        className={cn("max-h-[min(36rem,calc(100dvh-5rem))] w-104 gap-2 overflow-y-auto p-3 text-sm", headerPanel)}
       >
         {children}
       </PopoverContent>

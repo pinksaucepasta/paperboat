@@ -123,11 +123,11 @@ try {
   await step("locking brings back the unlock card with the recovery link", async () => {
     await button("Lock").click()
     await lockedCard()
-    await page.getByRole("button", { name: "Forgot password? Use your recovery code" }).first().waitFor()
+    await page.getByRole("button", { name: "Forgot password?" }).first().waitFor()
   })
 
   await step("a wrong recovery code is refused and nothing opens", async () => {
-    await page.getByRole("button", { name: "Forgot password? Use your recovery code" }).first().click()
+    await page.getByRole("button", { name: "Forgot password?" }).first().click()
     await page.locator("#vault-recovery-code").fill("pbvr1-" + "A".repeat(58))
     await fillPasswords(password())
     await button("Continue").click()
@@ -143,7 +143,7 @@ try {
   secrets.push(second)
   let next = ""
   await step("the recovery code opens the vault in the browser and a new code is shown first", async () => {
-    await page.getByRole("button", { name: "Forgot password? Use your recovery code" }).first().click()
+    await page.getByRole("button", { name: "Forgot password?" }).first().click()
     await page.locator("#vault-recovery-code").fill(code)
     await fillPasswords(second)
     await button("Continue").click()
@@ -166,7 +166,7 @@ try {
     await lockedCard()
     await unlockWith(first)
     await refused()
-    await page.getByRole("button", { name: "Forgot password? Use your recovery code" }).first().click()
+    await page.getByRole("button", { name: "Forgot password?" }).first().click()
     await page.locator("#vault-recovery-code").fill(code)
     await fillPasswords(password())
     await button("Continue").click()
@@ -207,7 +207,7 @@ try {
     await tab("Variables")
     await button("Lock").click()
     await lockedCard()
-    await page.getByRole("button", { name: "Forgot password? Use your recovery code" }).first().click()
+    await page.getByRole("button", { name: "Forgot password?" }).first().click()
     await page.locator("#vault-recovery-code").fill(next)
     await fillPasswords(password())
     await button("Continue").click()

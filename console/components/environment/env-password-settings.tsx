@@ -86,9 +86,7 @@ function Locked({ onSettingUp }: { onSettingUp: (on: boolean) => void }) {
   const [resetting, setResetting] = useShellState("environment/env-password-settings.tsx:resetting", false)
   return (
     <>
-      <EnvGate title="Unlock your variables to change the password or the recovery code." onSettingUp={onSettingUp}>
-        {null}
-      </EnvGate>
+      <EnvGate onSettingUp={onSettingUp}>{null}</EnvGate>
       {/* Most accounts have a password, so it holds its place while that is read, or could not be. */}
       {vault.data !== null && (
         <Section title="Password">

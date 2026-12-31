@@ -1,8 +1,9 @@
 "use client"
 
 import { useApiQuery, useWorkspace, workspacesQuery } from "@/lib/api"
+import { cn } from "@/lib/utils"
 import { setWorkspace } from "@/lib/workspace"
-import { CrumbPickerTrigger } from "@/components/crumb-picker"
+import { CrumbPickerTrigger, headerPanel } from "@/components/crumb-picker"
 import { WorkspaceAvatar, WorkspaceList } from "@/components/workspace-list"
 import { Popover, PopoverContent } from "@/components/ui/popover"
 import { Skeleton } from "@/components/ui/skeleton"
@@ -30,7 +31,7 @@ export function WorkspaceSwitcher() {
         <WorkspaceAvatar name={current.name} />
         <span className="hidden max-w-40 truncate-x trim-cap sm:inline">{current.name}</span>
       </CrumbPickerTrigger>
-      <PopoverContent align="start" className="w-80 max-w-(--available-width) gap-0 p-0">
+      <PopoverContent align="start" className={cn("w-80 max-w-(--available-width) gap-0 p-0", headerPanel)}>
         <WorkspaceList name="switcher" workspaces={workspaces ?? []} value={current.id} onSelect={choose} />
       </PopoverContent>
     </Popover>
