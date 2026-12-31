@@ -9,7 +9,7 @@ import (
 	"github.com/pinksaucepasta/paperboat/cli/internal/windowsopenssh"
 )
 
-// Setup must not run an elevated OpenSSH step before pb.exe is installed (P-08): the prerequisite only names the port.
+// Setup must not run an elevated OpenSSH step before pb.exe is installed: the prerequisite only names the port.
 func TestSetupPrerequisiteDoesNoElevatedOpenSSHStep(t *testing.T) {
 	port, err := setupPlatformHostPrerequisites(context.Background())
 	if err != nil || port != windowsopenssh.DefaultConfig(nil).Port {

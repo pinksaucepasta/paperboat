@@ -1,10 +1,5 @@
-// Browser check: a tunnel started from the console goes live, loads, and its Inspector shows requests, on each
-// machine given. For every <machine name>:<port> (an app must already listen on that port on the machine): runs
-// check-new-tunnel.js on /tunnels (New tunnel dialog, Live, the address answers) keeping the tunnel, then
-// check-tunnel-inspector.js on its Inspector page, then deletes that tunnel by exact id. Prints PASS/FAIL per step;
-// exits 1 when a step failed.
-// usage: ORIGIN=<console origin> STATE=<playwright storage state of the owner> PW_CHROMIUM=<chromium path>
-//        [PW_MODULE=<playwright-core index.mjs>] node check-tunnel-console.mjs <machine>:<port> [<machine>:<port> ...]
+// A tunnel started from the console goes live, loads and shows requests in its Inspector, on each machine given.
+// usage: ORIGIN=<origin> STATE=<owner's storage state> PW_CHROMIUM=<chromium> [PW_MODULE] node check-tunnel-console.mjs <machine>:<port> ...
 import { readFileSync } from "node:fs"
 
 // ESM ignores NODE_PATH: PW_MODULE is the path of playwright-core's index.mjs when it is not installed next to this file.

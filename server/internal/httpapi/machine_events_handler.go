@@ -35,9 +35,8 @@ type machineEventSigner interface {
 }
 
 // MachineEventSigning signs each wait answer with the trust key the host already verifies, naming the public
-// API origin as issuer. Prior art: tailscale control/controlclient/map.go (one long-poll per node that answers
-// with the changes since its last map, PeersChanged/PeersRemoved in tailcfg MapResponse); ours answers with
-// generations and signs the answer, so "nothing changed" is an authenticated statement too.
+// API origin as issuer. The answer carries generations and is signed, so "nothing changed" is an
+// authenticated statement too.
 type MachineEventSigning struct {
 	signer machineEventSigner
 	issuer string
@@ -69,8 +68,8 @@ type machineEventWaiter interface {
 	Wait(ctx context.Context, machineID string, known map[string]int64, maxWait time.Duration) (map[string]int64, error)
 }
 
-// machinePresenceToucher records that a machine's held wait is alive: the wait is its presence signal (Tailscale's
-// map long-poll, headscale hscontrol/poll.go), so an idle machine does not need to post observations to stay online.
+// machinePresenceToucher records that a machine's held wait is alive: the wait is its presence signal,
+// so an idle machine does not need to post observations to stay online.
 type machinePresenceToucher interface {
 	TouchMachinePresence(ctx context.Context, machineID string) error
 }
@@ -210,19 +209,23 @@ func machineEventsWaitForUser(machines machineLookup, waiter machineEventWaiter,
 }
 
 // AccountEventsPath is the signed-in account's own wait (the phone app holds one): the same long poll as a machine's,
-// for the account topics (machineevents.ValidAccountTopic) of everything the account lists. Like Tailscale's single map
-// poll per node (control/controlclient/map.go), it answers only which topics moved, so the client re-reads just those.
+// for the account topics (machineevents.ValidAccountTopic) of everything the account lists. It answers only which
+// topics moved, so the client re-reads just those.
 const AccountEventsPath = "/v1/account/events/wait"
 
 type accountEventWaiter interface {
 	WaitAccount(ctx context.Context, account string, known map[string]int64, maxWait time.Duration) (map[string]int64, error)
 }
 
-// accountEventsWait answers 200 with the topics whose generation differs from the caller's, or 204 after
-// machineevents.MaxWait. The account is the authenticated principal's: nothing in the request names another. It covers
-// the whole account, never a workspace, so a workspace selector is refused, and so is an API token (directly or as a
-// session started from one): a token is pinned to a workspace this answer would not honor.
-func accountEventsWait(waiter accountEventWaiter) http.HandlerFunc {
+// accountPresence is what a phone's presence hangs on (metering.RuntimeRepository), by its sign-in's session id.
+type accountPresence interface {
+	TouchMachinePresence(ctx context.Context, id string) error
+	ForgetPresence(id string)
+}
+
+// accountEventsWait answers 200 with the account's topics whose generation differs from the caller's, or 204 after
+// machineevents.MaxWait. A workspace selector and an API token are refused: the answer covers the whole account.
+func accountEventsWait(waiter accountEventWaiter, presence accountPresence) http.HandlerFunc {
 	return func(w http.ResponseWriter, r *http.Request) {
 		principal, ok := principalFromContext(r.Context())
 		if !ok {
@@ -240,6 +243,10 @@ func accountEventsWait(waiter accountEventWaiter) http.HandlerFunc {
 		request, _, ok := readMachineEventsRequest(w, r, machineevents.ValidAccountTopic)
 		if !ok {
 			return
+		}
+		// A phone's wait is its presence, as a machine's events wait is; a sign-in that is no phone's matches nothing.
+		if presence != nil && principal.Client != nil {
+			_ = presence.TouchMachinePresence(r.Context(), principal.Client.SessionID) // only records it in memory
 		}
 		changed, err := waiter.WaitAccount(r.Context(), principal.User.ID, request.Topics, machineevents.MaxWait)
 		if err != nil {

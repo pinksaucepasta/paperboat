@@ -9,10 +9,7 @@ import (
 	"testing"
 )
 
-// Ported from the deleted TestInspectBuildUsesCallerVersionAndCandidateProbesTrimpathBinary
-// (input_test.go at 6a15de71): InspectBuild and the candidate version probe are gone, so the
-// live half is Inspect stamping the caller's version onto the source without executing the
-// candidate. The candidate-probe and buildinfo module-rejection blocks tested deleted code.
+// Inspect stamps the caller's version onto the source without executing the candidate.
 func TestInspectBuildUsesCallerVersionAndCandidateProbesTrimpathBinary(t *testing.T) {
 	root := t.TempDir()
 	binary := buildInspectFixture(t, root, "pb")

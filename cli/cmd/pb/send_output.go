@@ -7,11 +7,13 @@ import (
 	"io"
 	"maps"
 	"os"
+	"slices"
 	"strings"
 	"sync"
 	"time"
 
 	"github.com/pinksaucepasta/paperboat/cli/internal/api"
+	"github.com/pinksaucepasta/paperboat/shared/serverfeature"
 	"golang.org/x/term"
 )
 
@@ -121,6 +123,11 @@ func (p *sendTransferOutput) reportBandwidth(ctx context.Context, client *api.Cl
 	}
 	lookup, cancel := context.WithTimeout(ctx, 2*time.Second)
 	defer cancel()
+	// A server without billing has no allowance to report.
+	configuration, err := client.ClientConfiguration(lookup)
+	if err != nil || !slices.Contains(configuration.Features, serverfeature.Billing) {
+		return
+	}
 	bandwidth, err := client.WorkspaceBandwidth(lookup, teamID)
 	if err != nil || !bandwidth.Throttled || bandwidth.SlowMbit <= 0 || ctx.Err() != nil {
 		return

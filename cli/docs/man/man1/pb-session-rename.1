@@ -10,42 +10,19 @@ pb-session-rename - Rename a terminal session
 
 
 .SH DESCRIPTION
-Rename a terminal session
+Change the display name of one durable session. This is an identity label, not a bulk rename; the default session cannot be renamed. Use pb session list --wide to find the session ID of an exact session.
 
 .PP
-Change the display name of one durable session. This is an identity label, not a bulk rename; the default session cannot be renamed.
-
-.PP
-Terminal sessions persist independently of a single connection and can be reattached after a disconnect. Sharing grants explicit access to a named session. Closing, deleting, and removing a participant have different effects; inspect the selected session before acting.
-
-.PP
-JSON output is supported with --json.
+Global options (--config, --json, --no-customization, --server, --workspace) apply to this command too; see pb(1).
 
 
 .SH OPTIONS
-\fB-h\fP, \fB--help\fP[=false]
+\fB-h\fP, \fB--help\fP
 	help for rename
 
 .PP
-\fB--json\fP[=false]
+\fB--json\fP
 	print JSON
-
-
-.SH OPTIONS INHERITED FROM PARENT COMMANDS
-\fB--config\fP=""
-	path to the CLI config file
-
-.PP
-\fB--no-customization\fP[=false]
-	ignore local shortcuts, command defaults, and TUI preferences
-
-.PP
-\fB--server\fP=""
-	paperboat-server base URL override
-
-.PP
-\fB--workspace\fP=""
-	resource workspace selector: personal or a team slug
 
 
 .SH EXAMPLE

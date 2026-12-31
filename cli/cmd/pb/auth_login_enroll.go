@@ -204,12 +204,11 @@ func offerLoginChoices(c *command.Context, store config.ProfileStore, issuer str
 		return true, nil
 	}
 	if !signInStillAccepted(c.Context, store, issuer) {
-		// Revoked or unreadable: a new approval is the only way forward, so ask for it (user decision 12-07).
+		// Revoked or unreadable: a new approval is the only way forward, so ask for it.
 		return true, nil
 	}
-	// Already signed in and added: plain pb login is a successful no-op that says where this computer stands, as
-	// `tailscale login` on a running node (user decision 12-07). --reauth, --change-account and --fresh change it.
-	// On Windows the service pins this account for managed SSH again (a no-op when it already does).
+	// Already signed in and added: plain pb login is a successful no-op that says where this computer stands.
+	// --reauth, --change-account and --fresh change it. On Windows the service pins this account for managed SSH again.
 	pinServiceOwner(c.Context, c.ErrWriter, store, issuer, old.Account)
 	where := machineWorkspaceSummary(c.Context, store, issuer, machineID)
 	if c.Bool("json") {
@@ -293,7 +292,7 @@ func startFresh(c *command.Context, replacesRecord bool) error {
 	if err := installDependenciesOf(c.Context).freshCleanup(cobraCommand); err != nil {
 		// Re-adding a removed computer (no terminal or sudo, U5): its record is gone, so its old identity is dead and the
 		// user-level part is wiped regardless; a root-owned piece that needs administrator rights is left in place and
-		// named, never a reason to fail the sign-in (user decision 12-07). --fresh keeps the strict reset.
+		// named, never a reason to fail the sign-in. --fresh keeps the strict reset.
 		if replacesRecord || !privilegedCleanupOnly(err) {
 			return err
 		}
@@ -339,12 +338,10 @@ type machineRemovedError struct {
 
 func (e *machineRemovedError) Error() string { return "this computer was removed from " + e.account }
 
-// readdRemovedComputer decides, with an approved sign-in not yet activated and not adding this computer, whether the server removed or revoked
-// its machine record (the signed-in account's own record; the server answers 410 user_machine_removed only then). It
-// then asks for a new enrollment in the account's workspace, so login adds the computer again as a new machine, as
-// `tailscale up` re-registers a node deleted in the admin panel. nil means not that case; a server refusal (plan
-// limit, policy) is returned to the user. approvedBy is the account this process itself got the approval for ("" for
-// a sign-in resumed from its saved state): only it may confirm the pairing's owner (LoginEnrollment.AccountID).
+// readdRemovedComputer decides, for an approved sign-in not yet activated, whether the server removed or revoked this
+// computer's record (410 user_machine_removed). It then asks for a new enrollment, so login adds the computer again.
+// nil means not that case; a server refusal (plan limit, policy) is returned. approvedBy is the account this process
+// got the approval for ("" for a resumed sign-in): only it may confirm the pairing's owner.
 func readdRemovedComputer(c *command.Context, cfg *config.Config, issuer string, state *config.BrowserLoginState, adoptedAccount bool, approvedBy string) error {
 	deps := authDependenciesOf(c.Context)
 	machineID, err := deps.localMachineID(cfg)
@@ -384,7 +381,7 @@ func readdRemovedComputer(c *command.Context, cfg *config.Config, issuer string,
 
 // signInStillAccepted reports whether the saved sign-in can be read and the server has not rejected it.
 // A network failure is not a rejection: the sign-in is kept. A rejected expired access token asks for a
-// new approval too, which pb login then does (user decision 12-07).
+// new approval too, which pb login then does.
 func signInStillAccepted(ctx context.Context, store config.ProfileStore, issuer string) bool {
 	credential, err := store.CredentialFor(issuer)
 	if err != nil {

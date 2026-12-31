@@ -101,7 +101,7 @@ class CirclepoolTest(unittest.TestCase):
         self.assertFalse((self.claims / '2').exists())
 
     def test_a_job_circleci_still_queues_keeps_its_slot(self):
-        """golden-20261217: CircleCI queued pool jobs 17 minutes (median) behind lane CI; the 15-minute window freed their
+        """A queue longer than the window must not free the
         slots for a second dispatch on the same port."""
         (self.claims / '1').write_text('/work/a\n')
         twenty_minutes_ago = time.time() - 20 * 60

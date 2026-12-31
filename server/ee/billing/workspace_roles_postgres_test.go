@@ -11,7 +11,7 @@ import (
 	"github.com/pinksaucepasta/paperboat/server/internal/db"
 )
 
-// PLAN F19-03: only the owner and billing admins manage a team's billing ("Manage billing"
+// Only the owner and billing admins manage a team's billing ("Manage billing"
 // opens the Stripe portal); admins, auditors and members may only read it.
 func TestPostgresTeamBillingManagedByOwnerAndBillingAdmins(t *testing.T) {
 	store := testStore(t)

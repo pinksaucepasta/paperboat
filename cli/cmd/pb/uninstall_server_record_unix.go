@@ -19,8 +19,7 @@ import (
 // serverRecordCommandName is the hidden `pb uninstall` step root runs as the login user to remove the record.
 const serverRecordCommandName = "__server-record"
 
-// serverRecordLoginUser is the account whose sign-in removes this computer's record when root runs pb uninstall
-// (old operatorServerRecordCommand): root's credential store holds no sign-in, and pb accepts the login user's
+// serverRecordLoginUser is the account whose sign-in removes this computer's record when root runs pb uninstall: root's credential store holds no sign-in, and pb accepts the login user's
 // credential files only from that account's processes. ok is false when this is not root or root is the login user.
 var serverRecordLoginUser = func() (statedir.Install, bool) {
 	if os.Geteuid() != 0 || usermode.Enabled() {

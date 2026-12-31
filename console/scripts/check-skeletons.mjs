@@ -1,24 +1,8 @@
-// Loading states must look like the page they stand in for. For each route it captures three states
-// at the same viewport and compares them with the loaded page:
-//   - shell: the static shell that paints before the streamed, server-filled page arrives (what a slow
-//     load shows first): its HTML and inline scripts, without the bundles or the swap to that page;
-//   - loading: JavaScript on, every browser /api/v1 read held;
-//   - loaded: the reads released.
-// It fails a route when, in the shell or the loading state:
-//   - something on the loaded page (a text, an icon, a field, above the fold) has no element or
-//     placeholder at its position (coverage below 90%), or a placeholder sits where nothing loads;
-//   - a text is a literal "…" stand-in or a date in another format than the loaded one;
-//   - a placeholder sits where fixed text loads: a label, title, header or button text written in
-//     the source outside a conditional, which the loading state can show as it is;
-//   - after the reads are released, anything shifts (CLS > 0) or a button, field, tab, heading or
-//     column header moves by more than 2 px.
-// usage: ORIGIN=<console origin> STATE=<playwright storage state> PW_CHROMIUM=<chromium> [PW_MODULE=<playwright-core
-//        index.mjs>] [OUT=<screenshot dir>] [VIEWPORT=1440x900|390x844] [SCHEME=light|dark] [MACHINE=<machine id>] [REGION=<region slug>]
-//        [WARM=1: visit each route once first, as a returning visitor whose lists remember their row counts]
-//        [FAILED=1: the reads are refused instead of released (with STATE of the pages stub's "failing" account the server's
-//        reads fail too), and only what moves counts: an error keeps the room of what it stands in for]
-//        node check-skeletons.mjs [route…]
-// Read only: it only navigates. Exits 1 when a route fails.
+// Loading states must match the loaded page: for the static shell and the held-reads state, placeholders cover what loads,
+// fixed text shows as itself, and nothing shifts after release. Read only; exits 1 when a route fails.
+// usage: ORIGIN=<origin> STATE=<storage state> PW_CHROMIUM=<chromium> [PW_MODULE] [OUT=<dir>] [VIEWPORT=1440x900|390x844]
+//        [SCHEME=light|dark] [MACHINE=<id>] [REGION=<slug>] [WARM=1: visit once first]
+//        [FAILED=1: refuse the reads instead; only movement counts] node check-skeletons.mjs [route...]
 import { mkdirSync, readdirSync, readFileSync } from "node:fs"
 
 const { chromium } = await import(process.env.PW_MODULE ?? "playwright-core")
@@ -48,6 +32,7 @@ const routes = process.argv.slice(2).length
       "/team",
       "/access",
       "/access?tab=tokens",
+      "/access?tab=agents",
       "/recipes",
       "/billing",
       "/account",
@@ -102,6 +87,8 @@ const leaves = () =>
   [...document.querySelectorAll("main *")]
     .filter((el) => {
       if (el.closest("[hidden]") || (el.closest("svg") && el.tagName.toLowerCase() !== "svg")) return false
+      // The card's sky, waves and boat: decoration, and the moon is there at night only.
+      if (el.closest("[data-paperboat-card] > [aria-hidden]")) return false
       const r = el.getBoundingClientRect()
       // Above the fold and on screen (text overflowing past the right edge can't be placed).
       if (r.width < 2 || r.height < 2 || r.bottom <= 48 || r.top >= innerHeight || r.left >= innerWidth) return false
@@ -202,8 +189,8 @@ for (const route of routes) {
   // React's inline call that puts the streamed page in the shell's place: ignored, so the shell stays.
   await shellPage.addInitScript(() => Object.defineProperty(window, "$RC", { value: () => {}, writable: false }))
   await shellPage.goto(origin + route, { waitUntil: "load" })
-  // The shell is hidden for its first 300 ms (globals.css .shell-delay); judge it once visible.
-  await shellPage.waitForTimeout(500)
+  // The shell in the HTML is hidden for its first two seconds (globals.css .shell-delay); judge it once visible.
+  await shellPage.waitForTimeout(2200)
   const shell = await shellPage.evaluate(leaves)
   await shot(shellPage, route, "shell")
   await shellPage.close()
@@ -267,7 +254,12 @@ const describe = (label, c) => {
       `${label}: ${Math.round(c.coverage * 100)}% of the loaded page has something in place; missing ${sample.join(", ")}`,
     )
   }
-  if (c.stray.length > 2) lines.push(`${label}: ${c.stray.length} placeholders where nothing loads`)
+  if (c.stray.length > 2) {
+    const at = c.stray
+      .slice(0, 5)
+      .map((s) => `${Math.round(s.w)}x${Math.round(s.h)}@${Math.round(s.x)},${Math.round(s.y)}`)
+    lines.push(`${label}: ${c.stray.length} placeholders where nothing loads: ${at.join(", ")}`)
+  }
   for (const t of c.texts.slice(0, 3)) lines.push(`${label}: ${t}`)
   if (c.placeholdered.length) {
     const sample = [...new Set(c.placeholdered)].slice(0, 6).map((t) => `"${t}"`)

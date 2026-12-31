@@ -9,9 +9,9 @@ import (
 	"github.com/pinksaucepasta/paperboat/cli/internal/hostruntime/protocol"
 )
 
-// OfflinePeerConn is a native stream the host admitted from its own signed session scope while
-// the client could not reach Paperboat (F21-11). The stream carries no server credential, so its
-// requests are authorized from the admitted peer instead.
+// OfflinePeerConn is a native stream the host admitted from its own signed session scope while the
+// client could not reach Paperboat. It carries no server credential, so its requests are authorized
+// from the admitted peer.
 type OfflinePeerConn interface {
 	OfflinePeer() (accountID, endpointID, consumer, operationID string, deadline time.Time)
 }
@@ -31,7 +31,7 @@ func newOfflineAuthorizer(conn OfflinePeerConn) (*offlineAuthorizer, error) {
 	if accountID == "" || endpointID == "" || operationID == "" || consumer != "terminal" && consumer != "exec" {
 		return nil, ErrCredentialPolicy
 	}
-	// A stream admitted from the host's standing rules while Paperboat answers (every exec, F21-11) is not offline.
+	// A stream admitted from the host's standing rules while Paperboat answers (every exec) is not offline.
 	offline := true
 	if answering, ok := conn.(interface{ PaperboatAnswering() bool }); ok {
 		offline = !answering.PaperboatAnswering()

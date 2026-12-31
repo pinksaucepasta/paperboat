@@ -10,8 +10,8 @@ import (
 	"time"
 )
 
-// The guard answers on its socket before its CA and trust step finishes (key generation, update-ca-certificates,
-// a keychain prompt: up to guardTrustTimeout), so a daemon started with it connects at once (E2E G-52).
+// The guard answers on its socket before its CA and trust step finishes (key generation, update-ca-certificates, a
+// keychain prompt: up to guardTrustTimeout), so a daemon started with it connects at once.
 func TestGuardSocketAnswersBeforeTheCAIsReady(t *testing.T) {
 	if os.Geteuid() != 0 {
 		t.Skip("Serve needs root-owned state directories")

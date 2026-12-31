@@ -64,8 +64,8 @@ func (m *Manager) attachParticipantLocked(session *managedSession, participant P
 	return result, err
 }
 
-// A host runtime restart (update activation) or a carrier move drops the connection without detaching it yet; the
-// same client reattaching takes its attachment over, like EternalTerminal's recoverClient.
+// A host runtime restart or a carrier move drops the connection without detaching it yet; the same
+// client reattaching takes its attachment over.
 func takeOverSameClientLocked(session *managedSession, participant Participant) {
 	if old, ok := session.participants[participant.AttachmentID]; ok && old.AccountID == participant.AccountID && old.ClientID == participant.ClientID && session.fanout.Detach(participant.AttachmentID) == nil {
 		session.removeParticipantLocked(participant.AttachmentID)
@@ -143,7 +143,7 @@ func (m *Manager) BrowserScreenAttachment(sessionID, attachmentID, accountID, cl
 	defer session.opMu.Unlock()
 	_, generation := session.lifecycle.Snapshot()
 	participant, ok := session.participants[attachmentID]
-	if expectedGeneration == 0 || generation != expectedGeneration || !ok || participant.AccountID != accountID || participant.ClientID != clientID || session.screen == nil {
+	if expectedGeneration == 0 || generation != expectedGeneration || !ok || participant.AccountID != accountID || participant.ClientID != clientID {
 		return nil, 0, ErrInvalidInput
 	}
 	state, _, err := session.fanout.Status(attachmentID)
@@ -152,8 +152,12 @@ func (m *Manager) BrowserScreenAttachment(sessionID, attachmentID, accountID, cl
 	}
 	// The size comes first, as the in-band request every resize sends (applyWindowSizeLocked): a client without a window
 	// of its own (an AI agent) draws the screen at the terminal's size.
-	checkpoint := fmt.Appendf(nil, "\x1b[8;%d;%dt", session.screen.Rows(), session.screen.Cols())
-	checkpoint = append(checkpoint, xterm.NewSerializeAddon(session.screen).Serialize(nil)...)
+	// An ended terminal keeps no screen (clearOutputLocked): it gets an empty one, then its stream says it ended.
+	var checkpoint []byte
+	if session.screen != nil {
+		checkpoint = fmt.Appendf(nil, "\x1b[8;%d;%dt", session.screen.Rows(), session.screen.Cols())
+		checkpoint = append(checkpoint, xterm.NewSerializeAddon(session.screen).Serialize(nil)...)
+	}
 	if session.continuation.overflow {
 		return nil, 0, ErrResourceLimit
 	}
@@ -405,7 +409,7 @@ func (m *Manager) acknowledgeAtGeneration(sessionID, attachmentID string, nextSe
 		return ErrInvalidInput
 	}
 	if acked, ok := session.history.Acknowledged(attachmentID); ok && nextSequence < acked {
-		return nil // sent before a screen moved this window past it (F3-13); stale, not wrong
+		return nil // sent before a screen moved this window past it; stale, not wrong
 	}
 	if err := session.history.Acknowledge(attachmentID, nextSequence); err != nil {
 		return err

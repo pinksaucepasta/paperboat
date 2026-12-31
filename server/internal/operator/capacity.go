@@ -4,6 +4,7 @@ import (
 	"context"
 	"database/sql"
 	"fmt"
+	"github.com/pinksaucepasta/paperboat/shared/paging"
 	"time"
 
 	"github.com/pinksaucepasta/paperboat/server/internal/config"
@@ -23,7 +24,6 @@ type NodeCapacity struct {
 	Kind                string        `json:"kind"` // edge, relay or server
 	State               string        `json:"state,omitempty"`
 	Region              string        `json:"region,omitempty"`
-	Site                string        `json:"site,omitempty"`
 	Version             string        `json:"version,omitempty"`
 	CPUPercent          *float64      `json:"cpu_percent,omitempty"`
 	CPUSustainedPercent *float64      `json:"cpu_sustained_percent,omitempty"`
@@ -50,10 +50,9 @@ type CapacityPage struct {
 	Today      string             `json:"today"`       // the UTC day "today" means
 	MonthStart string             `json:"month_start"` // the first UTC day of the month "this month" means
 	Thresholds CapacityThresholds `json:"thresholds"`
-	Total      int64              `json:"total"` // every node the page could list
 	Summary    CapacitySummary    `json:"summary"`
-	Items      []NodeCapacity     `json:"items"`
-	NextAfter  string             `json:"next_after,omitempty"`
+	// Items are by node id; Total is every node the list could page through.
+	paging.Page[NodeCapacity]
 }
 
 // SetNodeCapacity sets the warning thresholds (one place: config.NodeCapacity).
@@ -113,8 +112,13 @@ WHERE p.period_start<=$1 AND p.period_end>$1 AND p.included_bytes IS NOT NULL AN
 func (s *Service) readCapacity(ctx context.Context, tx *db.Tx, after string, limit int) (CapacityPage, error) {
 	now := s.now().UTC()
 	today, monthStart := now.Format("2006-01-02"), now.Format("2006-01")+"-01"
-	page := CapacityPage{ObservedAt: now, Today: today, MonthStart: monthStart, Items: []NodeCapacity{},
+	page := CapacityPage{ObservedAt: now, Today: today, MonthStart: monthStart, Page: paging.New[NodeCapacity](nil),
 		Thresholds: CapacityThresholds{s.capacity.MonthlyTrafficBytes, s.capacity.TrafficWarnFraction, s.capacity.EdgeCPUWarnPercent, s.capacity.RelayRSSWarnBytes, int64(cpuSustainedWindow.Seconds())}}
+	cursors := paging.List{Name: "admin-capacity"}
+	after, err := cursors.Key(after)
+	if err != nil {
+		return page, ErrInvalid
+	}
 	if err := tx.QueryRow(ctx, `SELECT count(*)`+capacityNodes).Scan(&page.Total); err != nil {
 		return page, err
 	}
@@ -128,7 +132,7 @@ func (s *Service) readCapacity(ctx context.Context, tx *db.Tx, after string, lim
  d AS (SELECT node_id,
    sum(bytes_in+bytes_out) FILTER (WHERE day=$1::date) AS today, sum(bytes_in+bytes_out) AS month
   FROM paperboat.node_capacity_daily WHERE day>=$2::date AND node_id IN (SELECT id FROM p) GROUP BY node_id)
- SELECT coalesce(n.id,c.node_id), coalesce(n.roles,'{}'), coalesce(c.role,''), coalesce(n.state,''), coalesce(n.region,''), coalesce(n.site,''),
+ SELECT coalesce(n.id,c.node_id), coalesce(n.roles,'{}'), coalesce(c.role,''), coalesce(n.state,''), coalesce(n.region,''),
    coalesce(c.version,''), c.cpu_percent, c.cpu_sustained_percent, c.rss_bytes, coalesce(c.connections, n.capacity_used),
    coalesce(d.today,0), coalesce(d.month,0), n.last_heartbeat_at, c.reported_at, (c.node_id IS NOT NULL)
  FROM paperboat.control_tunnel_nodes n
@@ -149,7 +153,7 @@ func (s *Service) readCapacity(ctx context.Context, tx *db.Tx, after string, lim
 		var today, month int64
 		var heartbeat, reported sql.NullTime
 		var reports bool
-		if err := rows.Scan(&v.ID, &roles, &role, &v.State, &v.Region, &v.Site, &v.Version, &cpu, &sustained, &rss, &connections, &today, &month, &heartbeat, &reported, &reports); err != nil {
+		if err := rows.Scan(&v.ID, &roles, &role, &v.State, &v.Region, &v.Version, &cpu, &sustained, &rss, &connections, &today, &month, &heartbeat, &reported, &reports); err != nil {
 			return page, err
 		}
 		v.Kind = role
@@ -186,7 +190,7 @@ func (s *Service) readCapacity(ctx context.Context, tx *db.Tx, after string, lim
 		page.Items = append(page.Items, v)
 	}
 	if len(page.Items) > limit {
-		page.Items, page.NextAfter = page.Items[:limit], page.Items[limit-1].ID
+		page.Items, page.NextCursor = page.Items[:limit], cursors.Cursor(page.Items[limit-1].ID)
 	}
 	return page, rows.Err()
 }

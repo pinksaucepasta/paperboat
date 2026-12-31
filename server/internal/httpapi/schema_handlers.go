@@ -29,7 +29,7 @@ func fileSchema(w http.ResponseWriter, r *http.Request) {
 	}
 	schema, err := schemagen.Release(source, name, buildinfo.Version)
 	if err != nil {
-		writeError(w, r, http.StatusInternalServerError, "internal_error", "The schema is temporarily unavailable. Please retry.", err)
+		writeError(w, r, http.StatusInternalServerError, "internal_error", "The schema is unavailable right now. Try again in a moment.", err)
 		return
 	}
 	w.Header().Set("Content-Type", "application/json; charset=utf-8")

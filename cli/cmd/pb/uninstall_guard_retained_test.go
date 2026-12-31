@@ -23,9 +23,7 @@ func failedGuardUninstall(t *testing.T) error {
 	return uninstallCleanupError{err: uninstallStepFailure{name: uninstallSystemRuntimeStep, err: err}}
 }
 
-// Restored from main 15fc66e584 daemoncmd TestMachineGuardUninstallReportsRetainedStateOnFailure: on main
-// `pb daemon machine-guard uninstall --json` listed what it retained; the guard's removal is now pb uninstall's
-// purge, and its JSON failure names the machine guard stage, without the private cause.
+// A failed removal of the machine guard stage is named in the JSON failure, without the private cause.
 func TestUninstallJSONNamesTheKeptMachineGuardState(t *testing.T) {
 	var output bytes.Buffer
 	if err := writeCLIJSONError(&output, failedGuardUninstall(t)); err != nil {
@@ -43,8 +41,8 @@ func TestUninstallJSONNamesTheKeptMachineGuardState(t *testing.T) {
 	}
 }
 
-// Restored from main 15fc66e584 daemoncmd TestMachineGuardUninstallHumanReportsSafetyRetention: the human message of
-// a failed uninstall says the machine guard's state was kept for the retry, not only which step failed.
+// The human message of a failed uninstall says the machine guard's state was kept for the retry, not only which step
+// failed.
 func TestUninstallMessageNamesTheKeptMachineGuardState(t *testing.T) {
 	message := failedGuardUninstall(t).Error()
 	if !strings.Contains(message, "Failed: "+uninstallSystemRuntimeStep) || !strings.Contains(message, guardKeptSentence) {

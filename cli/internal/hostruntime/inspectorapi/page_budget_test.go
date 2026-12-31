@@ -60,7 +60,7 @@ func TestCapturePageBoundsEncodedBodiesAndContinues(t *testing.T) {
 	}
 }
 
-// X-43: binary and non-UTF-8 bodies reach the viewer exactly as captured, labelled base64; text stays plain.
+// Binary and non-UTF-8 bodies reach the viewer exactly as captured, labelled base64; text stays plain.
 func TestCaptureWireLabelsBinaryBodiesBase64(t *testing.T) {
 	binary := []byte{0x89, 'P', 'N', 'G', 0, 0xff}
 	body, enc := wireBody(binary)

@@ -18,7 +18,7 @@ import (
 // OpenTCP starts a TCP connection to one host of this machine's own networks and returns the socket at once, still
 // connecting: paperboatd (root) opens it for the host worker, which waits for it and carries the traffic (Connected).
 // It repeats the checks the worker's dialer made: nothing Refused names, and nothing beyond the machine's own networks,
-// which the worker reaches without root. Prior art: tailscale/tb lanlord hands LAN sockets over the same way.
+// which the worker reaches without root.
 func OpenTCP(target netip.AddrPort) (*os.File, error) {
 	return openLocal(target, unix.SOCK_STREAM)
 }

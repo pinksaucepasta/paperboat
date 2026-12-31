@@ -10,10 +10,9 @@ import (
 	"github.com/pinksaucepasta/paperboat/server/internal/audit"
 )
 
-// A revoke must not lose to the account's other machines refreshing their peer configuration: on a restored prod dump
-// (2026-11-20) revoking a machine with 0-1 live sessions failed 4/4 with 40001 after all retries while 4 writers bumped
-// config_generation on the same account's other machines. Here 4 writers do that without pause while a machine with no
-// access sessions and an active enrollment CLI session is revoked: the revoke must succeed.
+// A revoke must not lose to the account's other machines refreshing their peer configuration. Here 4 writers bump
+// config_generation on the same account's other machines without pause while a machine with no access sessions
+// and an active enrollment CLI session is revoked: the revoke must succeed.
 func TestRevokeWhileTheAccountsMachinesRefreshTheirConfigOnPostgres(t *testing.T) {
 	store := testStore(t)
 	ctx := t.Context()

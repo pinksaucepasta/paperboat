@@ -53,9 +53,9 @@ type InputDecision struct {
 	InputSequence uint64      `json:"input_sequence"`
 	BytesWritten  int         `json:"bytes_written"`
 	WriteError    string      `json:"write_error,omitempty"`
-	// InterruptThrough and InterruptDiscarded answer a lone Ctrl-C (always, whatever the terminal mode): everything
-	// published up to InterruptThrough predates it, and Discarded says the sender's queued output up to there was
-	// dropped and replaced by a screen. The client holds output from sending the key until this arrives (F3-11).
+	// InterruptThrough and InterruptDiscarded answer a lone Ctrl-C, whatever the terminal mode: everything
+	// published up to InterruptThrough predates it, and Discarded says the queued output up to there was
+	// replaced by a screen. The client holds output until this arrives.
 	InterruptThrough   uint64 `json:"interrupt_through,omitempty"`
 	InterruptDiscarded bool   `json:"interrupt_discarded,omitempty"`
 	hash               [sha256.Size]byte
@@ -102,7 +102,7 @@ func (j *InputJournal) SetGeneration(generation uint64) {
 // InputDecisionWindow is how many recent sequenced decisions are kept per client, attachment and
 // generation. A sequenced client resends only input it has not seen decided, which is never more than
 // its outstanding window; an older sequence is refused as out of order, never written twice. Without the
-// window a session refused all input after MaxInputDecisions writes (audit H2).
+// window a session refused all input after MaxInputDecisions writes.
 const InputDecisionWindow = 256
 
 // forgetBeforeWindowLocked drops the sequenced decision that just left the window; j.mu is held.

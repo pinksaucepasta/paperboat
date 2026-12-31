@@ -10,9 +10,8 @@ import (
 	"testing"
 )
 
-// Old detachedLauncher (5de27f71b6 install_running_unix.go:491): the Linux install step runs as a transient systemd
-// service, so closing the terminal (sudo-rs kills its child) cannot leave a half install; the login user travels as
-// SUDO_UID because the service starts with a clean environment.
+// The Linux install step runs as a transient systemd service, so closing the terminal cannot leave a
+// half install; the login user travels as SUDO_UID because the service starts with a clean environment.
 func TestPrivilegedInstallStepRunsDetachedUnderSystemd(t *testing.T) {
 	launcher := filepath.Join(t.TempDir(), "systemd-run")
 	if err := os.WriteFile(launcher, nil, 0o755); err != nil {

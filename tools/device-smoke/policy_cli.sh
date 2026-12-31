@@ -1,5 +1,5 @@
 #!/bin/bash
-# F18 device check (PLAN F18-10, CHECKLIST C244-C253): pb policy get/set/test/explain/versions/
+# Policy and API token device check: pb policy get/set/test/explain/versions/
 # restore/schema and pb api-token create/list/revoke against the live server, in the personal
 # workspace of an enrolled throwaway container on a docker host (Linux test VM/Linux test VM harness).
 # Usage: CT=<container> EMAIL=<account email> TARGET=<machine name in the account> policy_cli.sh

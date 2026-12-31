@@ -17,6 +17,7 @@ import (
 	"github.com/pinksaucepasta/paperboat/cli/internal/daemoncmd"
 	"github.com/pinksaucepasta/paperboat/cli/internal/daemonrpc"
 	daemonpb "github.com/pinksaucepasta/paperboat/cli/internal/daemonrpc/proto"
+	"github.com/pinksaucepasta/paperboat/cli/internal/hostruntime/tunnellease"
 	"github.com/pinksaucepasta/paperboat/cli/internal/privatetunnelproxy"
 	"github.com/pinksaucepasta/paperboat/cli/internal/resolver"
 	"github.com/spf13/cobra"
@@ -117,8 +118,13 @@ func newProductionAccessMachineRuntime(command *cobra.Command, selector string) 
 	if err != nil {
 		return nil, "", &accessMachineStepError{step: "reaching the local Paperboat service", action: "Run `pb daemon start`, then retry.", cause: err}
 	}
-	if err := waitForMachineService(command.Context(), locator, machine.ID, port); err != nil {
-		err = explainTeamPrivateAccess(command.Context(), client, machine, err)
+	err = accessPortBlocked(command.Context(), locator, client, machine.ID, port)
+	if err == nil {
+		if err = waitForMachineService(command.Context(), locator, machine.ID, port); err != nil {
+			err = explainTeamPrivateAccess(command.Context(), client, machine, err)
+		}
+	}
+	if err != nil {
 		if rejection, refused := err.(commandRejection); refused {
 			// The refusal is the whole answer; only a failed cleanup may accompany it.
 			rejection.cause = locator.Close()
@@ -143,8 +149,7 @@ func accessMachineCobraCommandV1() *cobra.Command {
 	return command
 }
 
-// accessMachineStepError names the step of `pb access machine` that failed, its cause and what to do. A
-// generic "could not finish the command" hid the cause of the private-access P0 (repro, 2026-10-26).
+// accessMachineStepError names the step of `pb access machine` that failed, its cause and what to do.
 type accessMachineStepError struct {
 	step, action string
 	cause        error
@@ -168,7 +173,7 @@ func runAccessMachine(command *cobra.Command, args []string) error {
 	listen, _ := command.Flags().GetString("listen")
 	listen, err := literalListenAddress(listen)
 	if err != nil {
-		// The refusal names its reason: a generic failure left users unable to tell which flag was wrong (X-19).
+		// The refusal names its reason, so the user can tell which flag was wrong.
 		return usageError{err: fmt.Errorf("%w: --listen must be an IP address and port", errAccessMachineInvalid),
 			publicMessage: "--listen must be an IP address and port such as 127.0.0.1:8080, [::1]:8080 or 0.0.0.0:8080"}
 	}
@@ -179,15 +184,15 @@ func runAccessMachine(command *cobra.Command, args []string) error {
 	}
 	proxy, err := privatetunnelproxy.Start(command.Context(), privatetunnelproxy.Config{
 		ListenAddress: listen, MaximumConnections: accessMachineMaximumConnections,
-		Failed: func(reference string) {
-			fmt.Fprintf(command.ErrOrStderr(), "pb: A forwarded connection failed. Support reference: %s.\n", reference)
+		Failed: func(string) {
+			fmt.Fprintf(command.ErrOrStderr(), "pb: A connection to port %d of %s failed. Check that something listens there; `pb ls` shows whether the machine is online.\n", port, args[0])
 		},
 		Dial: func(ctx context.Context) (io.ReadWriteCloser, error) {
 			return runtime.DialMachine(ctx, machineID, port)
 		},
 	})
 	if err != nil {
-		return errors.Join(&accessMachineStepError{step: fmt.Sprintf("opening authorized access to %s port %d", args[0], port), action: "Run `pb doctor` and retry; include the support reference if it continues.", cause: err}, runtime.Close())
+		return errors.Join(&accessMachineStepError{step: fmt.Sprintf("opening authorized access to %s port %d", args[0], port), action: "Run `pb doctor` and retry.", cause: err}, runtime.Close())
 	}
 	endpoint := strings.TrimPrefix(proxy.URL, "http://")
 	if parsed, parseErr := url.Parse(proxy.URL); parseErr == nil && parsed.Host != "" {
@@ -203,6 +208,19 @@ func runAccessMachine(command *cobra.Command, args []string) error {
 	}
 	// Ctrl-C ends the session as a cancellation (exit 130), as `pb access tunnel` does; a cleanup failure outranks it.
 	return command.Context().Err()
+}
+
+// accessPortBlocked refuses at once a port the daemon does not offer because an access rule closes it: no wait brings it.
+func accessPortBlocked(ctx context.Context, locator machineLocator, grants tunnellease.NativePrivateGrantIssuer, machine string, port int) error {
+	ctx, cancel := context.WithTimeout(ctx, time.Duration(config.PeerConnectTimeoutMilliseconds)*time.Millisecond)
+	defer cancel()
+	if address, err := locator.ResolveMachine(ctx, machine); err == nil && slices.Contains(address.GetForwardedPorts(), int32(port)) {
+		return nil
+	}
+	if refusal := tunnellease.BlockedPort(ctx, grants, machine, port); refusal != nil {
+		return commandRejection{reason: commandRejectPrivateAccessPortBlocked, detail: refusal.Message}
+	}
+	return nil
 }
 
 // A just-started service is reachable only once the daemon publishes its forward. Wait on the

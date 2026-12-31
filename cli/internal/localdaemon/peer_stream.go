@@ -23,15 +23,14 @@ import (
 	"github.com/pinksaucepasta/paperboat/shared/terminaldetails"
 )
 
-// peerStreamOpenTimeout bounds non-terminal stream setup (exec, SSH, config compare), like Tailscale's 10 s DERP connect
-// (~/ref/tailscale/derp/derphttp/derphttp_client.go:359); each caller's dial budget retries it.
-// On a 30% loss link an open hung ~110 s without it (ltc-j1, peer_stream transport_failed).
+// peerStreamOpenTimeout bounds non-terminal stream setup (exec, SSH, config compare); each caller's dial budget retries
+// it. Without it an open on a lossy link can hang for minutes.
 const peerStreamOpenTimeout = 10 * time.Second
 
 // An exec open that timed out after its start request was sent may have started the command, so it reads as
-// start-uncertain: pb exec retries the same operation ID, which the host runs at most once. One that timed out
-// before (the peer never answered the handshake: no path or no relay) started nothing and fails at once as a
-// transport failure instead of waiting out the 90 s uncertain-start retry (canary B->A 2026-11-11).
+// start-uncertain: pb exec retries the same operation ID, which the host runs at most once. One that timed out before
+// (the peer never answered the handshake: no path or no relay) started nothing and fails at once as a transport failure
+// instead of waiting out the 90 s uncertain-start retry.
 type peerStreamOpenTimeoutError struct {
 	cause error
 	exec  bool

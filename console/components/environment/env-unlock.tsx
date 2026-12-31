@@ -1,82 +1,106 @@
 "use client"
 
-import { LockSimpleIcon } from "@phosphor-icons/react"
+import { FingerprintIcon } from "@phosphor-icons/react"
 import { useMutation, useQueryClient } from "@tanstack/react-query"
+import { unlockWithPasskey, usePasskeySupport, useVaultPasskeys } from "@/lib/envvault/passkeys"
 import { unlockVault } from "@/lib/envvault/vault"
 import { Button } from "@/components/button"
-import { EnvRecover } from "@/components/environment/env-recover"
-import { FieldError } from "@/components/ui/field"
-import { Input } from "@/components/input"
-import { ErrorMessage } from "@/components/error-reference"
+import { TextButton } from "@/components/text-button"
+import { EnvRecover, VaultForm } from "@/components/environment/env-recover"
+import { TextField } from "@/components/fields"
+import { Separator } from "@/components/ui/separator"
+import { Failed } from "@/components/error-reference"
 import { useShellState } from "@/lib/use-shell-state"
 
 /**
- * An inline card in place of what is encrypted: the password opens it inside this browser and is
- * cleared as soon as it is submitted. The rest of the page stays visible. `loading`: the
- * vault is still being read; typing works, unlocking waits.
+ * In place of what is encrypted: the password opens it inside this browser and is cleared as soon as it is submitted. With
+ * a passkey on the account that comes first; its prompt opens on the click. The rest of the page stays visible.
+ * `loading`: the vault is still being read; typing works, unlocking waits.
  */
 export function EnvUnlock({
   loading,
-  title = "Your variables are encrypted. Unlock them to see and change them.",
+  reason,
 }: {
   loading?: boolean
   /** What unlocking is for, elsewhere than on the variables. */
-  title?: string
+  reason?: string
 }) {
   const [password, setPassword] = useShellState("environment/env-unlock.tsx:password", "")
   const [recovering, setRecovering] = useShellState("environment/env-unlock.tsx:recovering", false)
   const client = useQueryClient()
-  const unlock = useMutation({
-    mutationFn: (secret: string) => unlockVault(secret),
-    onSuccess: () => client.invalidateQueries({ queryKey: ["env-names"] }),
+  const passkeys = useVaultPasskeys(!loading)
+  const support = usePasskeySupport()
+  const offered = passkeys.known && support !== "no"
+  const opened = () => client.invalidateQueries({ queryKey: ["env-names"] })
+  const unlock = useMutation({ mutationFn: (secret: string) => unlockVault(secret), onSuccess: opened })
+  // A closed prompt is no failure: the card is as it was.
+  const passkey = useMutation({
+    mutationFn: () => unlockWithPasskey(passkeys.data!.passkeys),
+    onSuccess: (done) => (done ? opened() : undefined),
   })
+  const pending = unlock.isPending || passkey.isPending
+  const error = unlock.error ?? passkey.error
   if (recovering) return <EnvRecover onCancel={() => setRecovering(false)} />
   return (
-    <div className="flex flex-col gap-3 surface rounded-lg p-4 text-sm">
-      <div className="flex flex-col gap-3 md:flex-row md:items-center">
-        <div className="flex min-w-0 flex-1 items-start gap-3">
-          <LockSimpleIcon className="mt-0.5 size-4 shrink-0 text-muted-foreground" />
-          <div className="flex flex-col gap-0.5">
-            <span>{title}</span>
-            <span className="text-muted-foreground">Your environment password never leaves this browser.</span>
-          </div>
-        </div>
-        <form
-          className="flex gap-2 md:w-96"
-          onSubmit={(event) => {
-            event.preventDefault()
-            const secret = password
-            setPassword("")
-            if (secret) unlock.mutate(secret)
-          }}
-        >
-          <Input
-            type="password"
-            name="vault-password"
-            autoComplete="off"
-            aria-label="Environment password"
-            placeholder="Environment password"
-            value={password}
-            onChange={(event) => setPassword(event.target.value)}
-            className="h-8 flex-1"
-          />
-          <Button type="submit" size="lg" disabled={loading || !password || unlock.isPending}>
-            {unlock.isPending ? "Unlocking…" : "Unlock"}
+    <VaultForm
+      title="Unlock your variables"
+      reason={reason}
+      className={loading ? "in-data-[vault=open]:invisible" : undefined}
+    >
+      {offered && (
+        <>
+          <Button
+            size="lg"
+            disabled={loading || !passkeys.data || pending}
+            onClick={() => {
+              unlock.reset()
+              passkey.mutate()
+            }}
+          >
+            <FingerprintIcon data-icon="inline-start" />
+            {passkey.isPending ? "Unlocking…" : "Unlock with passkey"}
           </Button>
-        </form>
-      </div>
-      {unlock.isError && (
-        <FieldError>
-          <ErrorMessage error={unlock.error} />
-        </FieldError>
+          <div className="flex items-center gap-3 text-xs text-muted-foreground">
+            <Separator className="flex-1" />
+            or
+            <Separator className="flex-1" />
+          </div>
+        </>
       )}
-      <Button
-        variant="link"
-        className="h-auto self-start p-0 text-muted-foreground"
+      <form
+        className="flex flex-col gap-4"
+        onSubmit={(event) => {
+          event.preventDefault()
+          const secret = password
+          setPassword("")
+          passkey.reset()
+          if (secret) unlock.mutate(secret)
+        }}
+      >
+        <TextField
+          label="Environment password"
+          type="password"
+          name="vault-password"
+          autoComplete="current-password"
+          value={password}
+          onChange={setPassword}
+        />
+        <Failed error={error} />
+        <Button
+          type="submit"
+          size="lg"
+          variant={offered ? "outline" : "default"}
+          disabled={loading || !password || pending}
+        >
+          {unlock.isPending ? "Unlocking…" : "Unlock"}
+        </Button>
+      </form>
+      <TextButton
+        className="self-center text-sm text-muted-foreground hover:text-foreground hover:underline"
         onClick={() => setRecovering(true)}
       >
-        Forgot password? Use your recovery code
-      </Button>
-    </div>
+        Forgot password?
+      </TextButton>
+    </VaultForm>
   )
 }

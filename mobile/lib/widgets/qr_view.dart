@@ -2,7 +2,7 @@ import 'package:material_ui/material_ui.dart';
 import 'package:qr/qr.dart';
 
 /// A QR code of [data]: black modules on white with the four-module quiet zone the standard asks for, in every
-/// theme, so a phone's camera reads it from a TV screen too (Tailscale shows the sign-in address as a QR, LoginQRView.kt).
+/// theme, so a phone's camera reads it from a TV screen too.
 class QrView extends StatelessWidget {
   const QrView({
     super.key,

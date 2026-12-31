@@ -32,9 +32,9 @@ var (
 	nftPrefixes = protectedLoopbackCIDRs
 )
 
-// portRedirects: every machine and gateway port listens on a free high port and the nat rule sends ip:port there, so
-// a program can still bind that port on every address (Linux refuses 0.0.0.0:P next to a listening 127.100.x.y:P,
-// whatever the options; Tailscale and NetBird hold no local ports for peers at all).
+// portRedirects: every machine and gateway port listens on a free high port and the nat rule sends ip:port there, so a
+// program can still bind that port on every address (Linux refuses 0.0.0.0:P next to a listening 127.100.x.y:P,
+// whatever the options).
 const portRedirects = true
 
 func peerUID(conn *net.UnixConn) (uint32, error) {
@@ -242,9 +242,9 @@ func retirePlatform(cfg Config) {}
 // retained rule pointing at nothing.
 var closeAfterRules = false
 
-// FailClosed loads the deny-only table when the guard's table is not in the kernel: after a boot, where paperboatd
-// runs it before any login, sshd or child (the old deny unit's RestoreDeny, Before=systemd-user-sessions.service). A
-// table already there is the stopped guard's own, leases included, and stays: it outlives a stop by design (L9 D1).
+// FailClosed loads the deny-only table when the guard's table is not in the kernel: after a boot, where paperboatd runs
+// it before any login, sshd or child. A table
+// already there is the stopped guard's own, leases included, and stays: it outlives a stop by design.
 func FailClosed(ctx context.Context) error {
 	if exec.CommandContext(ctx, "nft", "list", "table", "inet", guardTable).Run() == nil {
 		return nil

@@ -1,14 +1,19 @@
 import { Suspense } from "react"
 import { LoginForm } from "@/components/login-form"
+import { SignInCard, SignInSkeleton } from "@/components/sign-in-card"
 
 export const metadata = { title: "Sign in" }
 
 export default function LoginPage() {
   return (
-    <div className="flex min-h-svh items-center justify-center p-6">
-      <Suspense>
-        <LoginForm />
-      </Suspense>
-    </div>
+    <Suspense
+      fallback={
+        <SignInCard admin title="Sign in">
+          <SignInSkeleton />
+        </SignInCard>
+      }
+    >
+      <LoginForm />
+    </Suspense>
   )
 }

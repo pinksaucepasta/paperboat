@@ -1,9 +1,5 @@
-// Browser check for F19 part 1 (roles and the audit log) against the live server.
-// Paste into a signed-in tab of the console whose account owns the team in window.__team (default
-// paperboat-smoke-paid). It switches the workspace cookie to the team (and back to what it was),
-// reads Team and Activity, opens menus without choosing anything, and downloads one audit
-// export (which the server records as audit_log.exported; the audit log is append-only, so the check
-// counts those events relative to its own start and expects exactly one more). Changes nothing else. Prints steps.
+// Browser check of team roles and the audit log against the live server. Paste into a signed-in tab whose account owns
+// the team in window.__team (default paperboat-smoke-paid). It downloads one audit export; nothing else changes.
 ;(async () => {
   const steps = []
   const pass = (step, ok, detail = "") => steps.push({ step, ok, detail })

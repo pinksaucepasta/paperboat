@@ -17,7 +17,7 @@ type prefix struct {
 var blocked = []prefix{
 	{"metadata", netip.MustParsePrefix("169.254.169.254/32")}, {"metadata", netip.MustParsePrefix("fd00:ec2::/48")}, // AWS
 	{"metadata", netip.MustParsePrefix("100.100.100.200/32")}, {"metadata", netip.MustParsePrefix("168.63.129.16/32")}, // Alibaba, Azure WireServer
-	// GCP, Oracle, Scaleway, Linode: whole prefixes, as tailscale net/routelimits/routelimits.go lists them.
+	// GCP, Oracle, Scaleway, Linode: whole prefixes.
 	{"metadata", netip.MustParsePrefix("fd20:ce::/48")}, {"metadata", netip.MustParsePrefix("fd00:c1::/48")},
 	{"metadata", netip.MustParsePrefix("fd00:42::/48")}, {"metadata", netip.MustParsePrefix("fd00:a9fe:a9fe::/48")},
 	{"this_network", netip.MustParsePrefix("0.0.0.0/8")}, {"broadcast", netip.MustParsePrefix("255.255.255.255/32")},
@@ -70,6 +70,20 @@ func Blocked(ip netip.Addr) (reason string, refused bool) {
 		return "link_local", true
 	}
 	return "", false
+}
+
+// pbAddresses are the addresses pb gives other machines and published services on each computer. The same one leads somewhere
+// else in another workspace, and through the computer's own access.
+var pbAddresses = netip.MustParsePrefix("127.100.0.0/16")
+
+// PB reports an address of pb's own block.
+func PB(ip netip.Addr) bool { return pbAddresses.Contains(ip.Unmap()) }
+
+// TunnelBlocked is Blocked for a tunnel's target, which may also be on the machine itself: loopback is allowed, but for pb's
+// addresses, which are not this machine.
+func TunnelBlocked(ip netip.Addr) bool {
+	_, refused := Blocked(ip)
+	return refused && !ip.Unmap().IsLoopback() || PB(ip)
 }
 
 // BlockedRange reports whether any address of p is one Blocked refuses, so a range holding one is never published.

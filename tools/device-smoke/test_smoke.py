@@ -669,8 +669,8 @@ TLIST=($DEVICES)
         self.assertRegex(out, r'update-scheduled\s+NOT RUN.*not a paired official install on SMOKE_RELEASE_OLD')  # R1 and R2 given: the fixture is what is missing
 
     def test_private_https_reads_the_domain_where_local_access_show_reports_it(self):
-        # `pb config local-access show --json` carries the domain at the top level, beside local_access
-        # (the machine guard owns it); the check used to read local_access.domain and died on a KeyError.
+        # `pb config local-access show --json` carries the domain at the top level, beside local_access (the machine guard
+        # owns it).
         import private_access
         with tempfile.TemporaryDirectory() as directory:
             fake = pathlib.Path(directory) / 'pb'
@@ -809,7 +809,6 @@ TLIST=($DEVICES)
                 e.attempt(None, 'ssh', 'self', ['x'], '1', 0, now=iter([0, 0, 11]).__next__)
 
     def test_a_failed_windows_leg_keeps_every_attempt_and_its_daemon_events(self):
-        # G-47 windows (full2): exec peer took 5.3 s and kept only "no answer"; the attempts and events behind it were lost.
         import exec_ssh_after_restart as e
         results = [{'leg': 'exec self', 'ok': True, 'seconds': 3.0, 'limit': 5.0, 'why': 'no attempt', 'restart_s': 4.21,
                     'attempts': [{'at': 0.0, 's': 2.95, 'rc': 0, 'ok': True, 'err': ''}], 'events': []},
@@ -904,11 +903,11 @@ TLIST=($DEVICES)
         self.assertEqual(failed_after('NOT RUN'), '0')  # reported in its own summary line, exit code unchanged
         self.assertEqual(failed_after('FAIL'), '1')
         self.assertIn("grep -c '|NOT RUN|'", text)  # counted apart from PASS and FAIL
-        self.assertIn('(PASS|FAIL|SKIP|NOT RUN)', (HERE / 'final_recheck.py').read_text())  # the final run reads the new status too
 
     def test_release_hop_rows_run_with_two_releases_and_say_what_is_missing_without(self):
         text = (HERE / 'smoke.sh').read_text()
-        body = text[text.index('release_gap() {'):text.index('# F14-06')]
+        start = text.index('release_gap() {')
+        body = text[start:text.index('\n}\n', start) + 3]
 
         def gap(**env):
             script = body + '\nrelease_gap "fixture missing"'
@@ -917,9 +916,6 @@ TLIST=($DEVICES)
         self.assertIn('no older official release', gap(SMOKE_RELEASE_OLD='2026.11.25.0'))  # R2 alone is no hop
         self.assertEqual(gap(SMOKE_RELEASE_OLD='2026.11.25.0', SMOKE_RELEASE_NEW='2026.11.25.1'), 'fixture missing')  # R1 and R2: the row is only missing its fixture
         self.assertRegex(text, r'record update-scheduled "NOT RUN" 0 "\$\(release_gap ')
-        recheck = (HERE / 'final_recheck.py').read_text()
-        self.assertIn("'NOT RUN' if missing == 'previous' else 'FAIL'", recheck)  # no R1: the history extra is NOT RUN, a missing build file stays FAIL
-        self.assertNotIn('2026.10.27.0', recheck)  # no old official release baked in
 
     def test_network_inventory_waits_for_relay_sync_bounded(self):
         import network_inventory

@@ -41,8 +41,8 @@ func workspaceMachinesServer(t *testing.T, machines map[string][]map[string]any)
 	return server
 }
 
-// Decision 2026-10-23 (coordinator, for the user): a name in exactly one other workspace is used and
-// named; several are refused with the candidates; an explicit --workspace always wins.
+// A name in exactly one other workspace is used and named; several are refused with the candidates; an explicit
+// --workspace always wins.
 func TestAMachineNameResolvesAcrossWorkspacesOnlyWhenUnique(t *testing.T) {
 	var notice bytes.Buffer
 	ctx := withWorkspaceDependencies(t.Context(), func(d *workspaceDependencies) { d.resolutionNotice = &notice })
@@ -78,8 +78,7 @@ func TestAMachineNameResolvesAcrossWorkspacesOnlyWhenUnique(t *testing.T) {
 	}
 }
 
-// Resolving one machine asks the server for that name only (q), not for the whole account
-// (audit A2, F21-24).
+// Resolving one machine asks the server for that name only (q), not for the whole account.
 func TestResolvingAMachineAsksOnlyForItsName(t *testing.T) {
 	var queries []string
 	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {

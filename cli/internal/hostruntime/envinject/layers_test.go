@@ -87,6 +87,57 @@ func TestLayerStoreWorkspaceHierarchyFloorsAndForeignActor(t *testing.T) {
 	if all, err := wideStore.Environment(ctx, LaunchContext{"team_1", "account_1"}, api.VaultLayerContext{Recipient: recipient, WorkspaceID: "team_1", ActorAccountID: "account_1", MachineID: "machine_1", Layers: wide}); err != nil || len(all) != 12 {
 		t.Fatalf("a launch got %d of 12 variables from three places that together pass one place's 256 KiB: %v", len(all), err)
 	}
+	// The values of every kept answer stay on this machine, whichever was used last; when they do not fit the oldest go.
+	keptConfig := config
+	keptConfig.Path = filepath.Join(t.TempDir(), "kept-floor.json")
+	keptConfig.Marker = &layerTestMarker{}
+	answers := []api.VaultLayerContext{}
+	for _, workspace := range []string{"team_3", "team_2", "team_1"} {
+		answers = append(answers, api.VaultLayerContext{Recipient: recipient, WorkspaceID: workspace, ActorAccountID: "account_1", MachineID: "machine_1", Layers: []api.VaultLayerDelivery{seal(workspace, "team", workspace, "", workspace, 1, 1, env.DocumentID{})}})
+	}
+	keptConfig.Kept = func() []api.VaultLayerContext { return answers }
+	use := func(store *LayerStore, answer api.VaultLayerContext) error {
+		values, err := store.Environment(ctx, LaunchContext{answer.WorkspaceID, "account_1"}, answer)
+		if err == nil && !reflect.DeepEqual(values, []string{"VALUE=" + answer.WorkspaceID}) {
+			t.Fatalf("%s got %v", answer.WorkspaceID, values)
+		}
+		return err
+	}
+	keptStore, err := NewLayerStore(keptConfig)
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, answer := range answers {
+		if err := use(keptStore, answer); err != nil {
+			t.Fatal(err)
+		}
+	}
+	keptConfig.Records = layerTestRecordPages{} // Paperboat cannot be asked
+	if keptStore, err = NewLayerStore(keptConfig); err != nil {
+		t.Fatal(err)
+	}
+	for _, answer := range answers {
+		if err := use(keptStore, answer); err != nil {
+			t.Fatalf("%s offline: %v", answer.WorkspaceID, err)
+		}
+	}
+	keptStore.write = func(path string, key []byte, value any) error {
+		held := 0
+		for _, floor := range value.(layerHighWater).Floors {
+			if floor.Records != nil {
+				held++
+			}
+		}
+		if held > 2 {
+			return ErrResourceExhausted
+		}
+		return writeLayerState(path, key, value)
+	}
+	for i, want := range []bool{true, true, false} { // the oldest answer's values made room
+		if err := use(keptStore, answers[i]); (err == nil) != want {
+			t.Fatalf("%s with room for two: %v", answers[i].WorkspaceID, err)
+		}
+	}
 	team := seal("team_1", "team", "team_1", "", "team", 1, 1, env.DocumentID{})
 	member := seal("team_1", "personal", "account_1", "", "member", 1, 1, env.DocumentID{})
 	device := seal("team_1", "personal", "account_1", "machine_1", "device", 1, 1, env.DocumentID{})

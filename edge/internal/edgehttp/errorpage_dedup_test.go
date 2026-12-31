@@ -48,7 +48,7 @@ func pageReports(t *testing.T, site string) func() []string {
 func TestFailedForwardIsOneEventUnderThePagesReference(t *testing.T) {
 	reports := pageReports(t, "forward_dispatch.go")
 	match, _ := browserTestMatch()
-	clientTLS, serverTLS, _, _, _ := task24Certificates(t, match.Host)
+	clientTLS, serverTLS, _, _, _ := httpCertificates(t, match.Host)
 	clientTLS.ServerName = match.Host
 	raw, err := net.Listen("tcp", "127.0.0.1:0")
 	if err != nil {

@@ -8,9 +8,13 @@ func TestCarriersValidAgreesWithTheRowCheckOnPostgres(t *testing.T) {
 	f := newAgentFixture(t, "setvalid")
 	f.manage(t, f.node)
 	f.carrier(t, f.node, "epoch_endpoint", true, "")
-	team := dash(f.prefix) + "-team"
-	f.exec(t, `INSERT INTO teams(team_id,owner_account,generation,display_name) VALUES($1,$2,1,'Set check')`, team, f.account)
-	t.Cleanup(func() { _, _ = f.database.SQL().ExecContext(f.ctx, `DELETE FROM teams WHERE team_id=$1`, team) })
+	team, owner := dash(f.prefix)+"-team", f.prefix+"_teamowner"
+	f.exec(t, `INSERT INTO users(id,workos_subject,primary_email,status) VALUES($1,$1,$1||'@example.test','active')`, owner)
+	f.exec(t, `INSERT INTO teams(team_id,owner_account,generation,display_name) VALUES($1,$2,1,'Set check')`, team, owner)
+	t.Cleanup(func() {
+		_, _ = f.database.SQL().ExecContext(f.ctx, `DELETE FROM teams WHERE team_id=$1`, team)
+		_, _ = f.database.SQL().ExecContext(f.ctx, `DELETE FROM users WHERE id=$1`, owner)
+	})
 	machine, node, teamMachine := " WHERE id='"+f.machine+"'", " WHERE id='"+f.node+"'", "UPDATE user_machines SET owner_team_id='"+team+"' WHERE id='"+f.machine+"'"
 	for _, step := range []struct {
 		name    string
@@ -33,6 +37,9 @@ func TestCarriersValidAgreesWithTheRowCheckOnPostgres(t *testing.T) {
 		{"drained node", []string{"UPDATE control_tunnel_nodes SET state='draining',ready=false,drain_deadline=now()" + node}, false},
 		{"node for other accounts", []string{"UPDATE control_tunnel_nodes SET allowed_account_ids=ARRAY['someone']" + node}, false},
 		{"team machine", []string{teamMachine}, true},
+		{"team machine whose enroller's account ended", []string{teamMachine, "UPDATE users SET status='deleted' WHERE id='" + f.account + "'"}, true},
+		{"team machine on a node for its team's owner", []string{teamMachine, "UPDATE control_tunnel_nodes SET allowed_account_ids=ARRAY['" + owner + "']" + node}, true},
+		{"team machine on a node for who enrolled it", []string{teamMachine, "UPDATE control_tunnel_nodes SET allowed_account_ids=ARRAY['" + f.account + "']" + node}, false},
 		{"suspended team", []string{teamMachine, "UPDATE teams SET suspended=true,suspended_at=now(),suspended_by='" + f.account + "' WHERE team_id='" + team + "'"}, false},
 		{"self-hosted node of a managed-only workspace", []string{"UPDATE selfhost_installations SET scope_kind='account',scope_id='" + f.account + "' WHERE node_id='" + f.node + "'"}, false},
 	} {
@@ -48,14 +55,14 @@ func TestCarriersValidAgreesWithTheRowCheckOnPostgres(t *testing.T) {
 				}
 			}
 			for _, ready := range []bool{false, true} {
-				var one, set, named, other bool
+				var one, set, named, other, current bool
 				if err := tx.QueryRowContext(f.ctx, `SELECT paperboat.runtime_carrier_valid($1,$2,$3,$4),$1 IN (SELECT paperboat.runtime_carriers_valid($2,$3,$4)),
- $1 IN (SELECT paperboat.runtime_carriers_valid($2,$3,$4,ARRAY[$5,'another'])),$1 IN (SELECT paperboat.runtime_carriers_valid($2,$3,$4,ARRAY['another']))`,
-					f.route, f.node, "epoch_endpoint", ready, f.machine).Scan(&one, &set, &named, &other); err != nil {
+ $1 IN (SELECT paperboat.runtime_carriers_valid($2,$3,$4,ARRAY[$5,'another'])),$1 IN (SELECT paperboat.runtime_carriers_valid($2,$3,$4,ARRAY['another'])),paperboat.runtime_carrier_current($1,$4)`,
+					f.route, f.node, "epoch_endpoint", ready, f.machine).Scan(&one, &set, &named, &other, &current); err != nil {
 					t.Fatal(err)
 				}
-				if one != set {
-					t.Errorf("require_ready %v: the row check says %v, the set %v", ready, one, set)
+				if one != set || one != current {
+					t.Errorf("require_ready %v: the row check says %v, the set %v, the route's own %v", ready, one, set, current)
 				}
 				if named != one || other {
 					t.Errorf("require_ready %v: the row check says %v, the set for its machine %v, for another machine %v", ready, one, named, other)

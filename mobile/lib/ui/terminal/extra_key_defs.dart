@@ -6,7 +6,7 @@ enum ExtraKeyModifier { ctrl, alt }
 ///
 /// [key] is a name the native view encodes like the same hardware key (esc, tab, arrows, home, end, pageUp,
 /// pageDown, insert, delete, backspace, f1 to f12); [text] is typed as text; [modifier] latches Ctrl or Alt.
-/// [popup] is the key a swipe up on this one sends (Termux: ExtraKeysInfo.java:30-33, ExtraKeysView.java:430-441).
+/// [popup] is the key a swipe up on this one sends.
 class ExtraKeyDef {
   const ExtraKeyDef._(
     this.id,
@@ -60,7 +60,7 @@ class ExtraKeyDef {
   static const maxLabel = 10;
   static const maxText = 256;
 
-  /// Ends a row (Termux's matrix of rows, ExtraKeysInfo.java:45-48).
+  /// Ends a row.
   static const rowBreak = ExtraKeyDef._('row', '↵', 'New row');
 
   final String id;
@@ -77,7 +77,7 @@ class ExtraKeyDef {
 
   bool get isRowBreak => id == 'row';
 
-  /// Keys that repeat while held (Termux ExtraKeysConstants.java:13-16: the arrows, backspace, delete, page keys).
+  /// Keys that repeat while held.
   bool get repeats => _repeating.contains(key);
 
   /// What is typed for a text key.
@@ -132,8 +132,8 @@ class ExtraKeyDef {
   }
 
   /// The text of a custom key with its escapes turned into characters: `\e` Escape, `\r` and `\n` Enter, `\t` Tab,
-  /// `\\` a backslash, `\xNN` the character with that hexadecimal code. A phone keyboard cannot type these, and a
-  /// tmux prefix or a Ctrl combination needs them. Anything else after a backslash stays as typed.
+  /// `\\` a backslash, `\xNN` the character with that hexadecimal code, which a phone keyboard cannot type. Anything
+  /// else after a backslash stays as typed.
   static String expandEscapes(String text) {
     final out = StringBuffer();
     for (var i = 0; i < text.length; i++) {
@@ -307,9 +307,7 @@ final _byId = {
   ExtraKeyDef.rowBreak.id: ExtraKeyDef.rowBreak,
 };
 
-/// The rows as they first are: Termux's two rows (ESC / - HOME UP END PGUP, over TAB CTRL ALT LEFT DOWN RIGHT PGDN;
-/// termux-shared TermuxPropertyConstants.java:329), with its swipe-up `|` on the dash. The slash also gets `~`, which
-/// the old single row had and a phone keyboard buries.
+/// The rows as they first are, two of them, with `|` on a swipe up of the dash and `~` on the slash.
 final defaultExtraKeys = List<ExtraKeyDef>.unmodifiable([
   _esc,
   _byId['sym:/']!.withPopup(_byId['sym:~']),

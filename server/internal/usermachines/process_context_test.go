@@ -64,3 +64,39 @@ func TestProcessCredentialRetainsTerminalCreationWorkspace(t *testing.T) {
 		t.Fatal("a foreign machine received the terminal creation context")
 	}
 }
+
+// A file names its sender on their own machine, their team's and a team mate's, and nowhere else.
+func TestSenderNamesStayInTheTeam(t *testing.T) {
+	store := testStore(t)
+	ctx := context.Background()
+	suffix := fmt.Sprint(time.Now().UnixNano())
+	ana, ben, eve, team := "sn_ana_"+suffix, "sn_ben_"+suffix, "sn_eve_"+suffix, "sn-team-"+suffix
+	exec := func(query string, args ...any) {
+		t.Helper()
+		if _, err := store.SQL().ExecContext(ctx, query, args...); err != nil {
+			t.Fatal(err)
+		}
+	}
+	exec(`INSERT INTO users(id,workos_subject,primary_email,status) SELECT x,x,x||'@invalid.test','active' FROM unnest($1::text[]) x`, []string{ana, ben, eve})
+	exec(`INSERT INTO teams(team_id,owner_account,generation) VALUES($1,$2,1)`, team, ben)
+	exec(`INSERT INTO team_members(team_id,account_id,membership_generation,role,active) VALUES($1,$2,1,'admin',true),($1,$3,1,'member',true)`, team, ben, ana)
+	for _, owner := range []string{ana, ben, eve} {
+		exec(`INSERT INTO user_machines(id,user_id,environment_id,alias,platform,architecture,workspace_root,state,seat_state,online) VALUES($1,$2,$1,'laptop','linux','amd64','/fixture','online','occupied',true)`, "m_"+owner, owner)
+	}
+	exec(`INSERT INTO user_machines(id,user_id,owner_team_id,environment_id,alias,platform,architecture,workspace_root,state,seat_state,online) VALUES($1,$2,$3,$1,'build','linux','amd64','/fixture','online','occupied',true)`, "m_"+team, ben, team)
+	service := New(store, nil, Policy{}, nil)
+	expect := func(when string, want map[string]string) {
+		t.Helper()
+		for machine, name := range want {
+			if person, from, err := service.SenderNames(ctx, ana, "m_"+machine, "m_"+ana); err != nil || person != name || from != "laptop" {
+				t.Errorf("%s, on the machine of %s the file is from %q on %q (%v), want %q", when, machine, person, from, err, name)
+			}
+		}
+	}
+	email := ana + "@invalid.test"
+	expect("without a name", map[string]string{ana: email, ben: email, team: email, eve: ""})
+	exec(`UPDATE users SET display_name='Ana' WHERE id=$1`, ana)
+	expect("with a name", map[string]string{ana: "Ana", ben: "Ana", team: "Ana", eve: ""})
+	exec(`UPDATE team_members SET active=false WHERE team_id=$1 AND account_id=$2`, team, ana)
+	expect("after leaving the team", map[string]string{ana: "Ana", ben: "", team: "", eve: ""})
+}

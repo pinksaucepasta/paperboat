@@ -13,13 +13,11 @@ import (
 	"time"
 )
 
-// The team half of TestE2ECore. Server .34 (2026-11-16) made team-owned machines unreachable while personal ones
-// worked, and an ENV regression went unseen for days: both passed every unit and PostgreSQL test. So the owner
+// The team half of TestE2ECore: team-owned machines and ENV break in ways unit and PostgreSQL tests miss. The owner
 // (usr_e2e) transfers e2e-t to the seeded paid team (team-owned: `pb team machine share` or a team enrollment
 // token would only bind a personal machine to the team), grants itself and the member (usr_e2e2, machine e2e-d) exact
 // capabilities, and every phase asserts exec both ways, pb connect, a --team tunnel (the edge gates them) of the team
 // machine, the team ENV value on it (and never the owner's personal one), and the personal value on e2e-a.
-// Prior art: tools/device-smoke/team_machines.py and xplat_envteam.py run the same commands on real devices.
 
 const (
 	e2eMember       = "usr_e2e2"
@@ -78,9 +76,8 @@ func (e *e2eCore) setupTeam() {
 	e.step("team: grant the member terminal, exec and files", func() error {
 		return e.teamWrite(a, "team", "machine", "grant", e2eTeam, machineID, "--member", e.who.Member.ID, "--capability", "terminal,exec,files")
 	})
-	// Server .34-era break (c3c381c35): the owner's CLI got a team-owned host's scopes at max(personal policy
-	// version, team generation) on one side and the team generation on the other, and the relay forwards only
-	// matching generations. Saving the personal policy past the team generation makes the relayed phase see it.
+	// The owner's CLI and the team-owned host must get the host's scopes at one generation: the relay forwards only
+	// matching generations. Saving the personal policy past the team generation makes the relayed phase see a mismatch.
 	e.step("team: the owner's personal policy version ahead of the team generation", func() error {
 		for i := range 30 { // each save a real change (an identical one is no new version): one more empty tag
 			source := fmt.Sprintf(`{"rules": [], "tags": {"tag:e2e-%d": []}}`, i)

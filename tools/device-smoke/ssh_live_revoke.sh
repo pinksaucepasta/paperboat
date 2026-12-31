@@ -1,6 +1,6 @@
 #!/bin/bash
-# ssh_live_revoke.sh HOST BINARY [cli|grant|team]  (check id: ssh-live-revoke, CHECKLIST F5-10)
-# Revoking access ends open SSH sessions, and pb says so (F5-10). Pairs FRESH throwaway containers on HOST (as
+# ssh_live_revoke.sh HOST BINARY [cli|grant|team]  (check id: ssh-live-revoke)
+# Revoking access ends open SSH sessions, and pb says so. Pairs FRESH throwaway containers on HOST (as
 # ssh_other_user.sh): the target T (OpenSSH, owner = the HOST account A) and a client C. The client holds TWO open
 # sessions to T, `pb ssh` and a plain `ssh <alias>.<domain>` through the managed OpenSSH config (pb __ssh-proxy), then
 # access is revoked; BOTH sessions must end within 15 s and BOTH must print "access to <T> was revoked". A normal exit

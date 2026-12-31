@@ -70,7 +70,7 @@ func isolatedReplacementNote(t *testing.T) string {
 	return home
 }
 
-// F1-09: reset is make-before-break. It never removes the old machine record (the new pairing replaces it
+// Reset is make-before-break. It never removes the old machine record (the new pairing replaces it
 // once it works); it notes the record before anything local is removed.
 func TestFreshEnrollmentResetKeepsTheOldRecordAndNotesItBeforeCleanup(t *testing.T) {
 	var order []string
@@ -91,8 +91,8 @@ func TestFreshEnrollmentResetKeepsTheOldRecordAndNotesItBeforeCleanup(t *testing
 	}
 }
 
-// F1-09 (soft-a-11051534): a reset that fails at any step names that step, never "could not finish the
-// command", and leaves the old record (no server call) and the note for the next attempt.
+// A reset that fails at any step names that step, and leaves the old record (no server call) and the note for the next
+// attempt.
 func TestFreshEnrollmentResetFailureNamesTheStepAndKeepsTheOldRecord(t *testing.T) {
 	for _, test := range []struct {
 		name            string
@@ -135,10 +135,10 @@ func TestMachineReplacementErrorNamesTheServerRefusal(t *testing.T) {
 		want  string
 		not   string
 	}{
-		{"already replaced", &api.APIError{Status: 409, Code: "user_machine_already_replaced"}, "Another machine already replaced machine_old. This machine is paired and working; see `pb machine list`.", "Check your connection"},
+		{"already replaced", &api.APIError{Status: 409, Code: "user_machine_already_replaced"}, "Another machine already replaced machine_old. This machine is paired and working; see `pb ls`.", "Check your connection"},
 		{"team mismatch", fmt.Errorf("replace: %w", &api.APIError{Status: 409, Code: "user_machine_replace_team_mismatch"}), "belongs to a different team or account, so it was left as it is", "Check your connection"},
-		{"other api error", &api.APIError{Status: 409, Code: "conflict"}, "could not be replaced (conflict). Remove the old machine in the dashboard.", "Check your connection"},
-		{"network error", errors.New("dial tcp: timeout"), "Check your connection, then remove the old machine in the dashboard.", "Another machine"},
+		{"other api error", &api.APIError{Status: 409, Code: "conflict"}, "could not be removed. Remove it under Machines in the console.", "Check your connection"},
+		{"network error", errors.New("dial tcp: timeout"), "Check your connection, then remove it under Machines in the console.", "Another machine"},
 	} {
 		got := classifyCLIJSONError(machineReplacementError{step: replaceStepCutover, retiredID: "machine_old", cause: test.cause}).Message
 		if !strings.Contains(got, test.want) || strings.Contains(got, test.not) {
@@ -147,7 +147,7 @@ func TestMachineReplacementErrorNamesTheServerRefusal(t *testing.T) {
 	}
 }
 
-// F1-09: the note naming the old record and the local diagnostics survive the reset's wipe, so a pairing
+// The note naming the old record and the local diagnostics survive the reset's wipe, so a pairing
 // that fails afterwards can still be investigated and the next one still replaces the old record.
 func TestFreshEnrollmentResetKeepsTheNoteAndDiagnosticsThroughTheWipe(t *testing.T) {
 	home := isolatedReplacementNote(t)
@@ -194,7 +194,7 @@ func TestFreshEnrollmentResetKeepsTheNoteAndDiagnosticsThroughTheWipe(t *testing
 	}
 }
 
-// F1-09/F1-10: the old record is replaced only after the new machine is verified, and the note is kept
+// The old record is replaced only after the new machine is verified, and the note is kept
 // when the cutover fails, so nothing is stranded; with no note nothing is replaced.
 func TestFinishMachineReplacementCutsOverOnlyAfterTheNewMachineWorks(t *testing.T) {
 	isolatedReplacementNote(t)
@@ -238,7 +238,7 @@ func TestFinishMachineReplacementCutsOverOnlyAfterTheNewMachineWorks(t *testing.
 	}
 }
 
-// F1-09: a pairing that fails (anywhere up to the daemon bind) never replaces the old record.
+// A pairing that fails (anywhere up to the daemon bind) never replaces the old record.
 func TestPairThatFailsNeverReplacesTheOldRecord(t *testing.T) {
 	isolatedReplacementNote(t)
 	if err := bootstrap.SaveReplacement("machine_old", false, time.Now()); err != nil {
@@ -344,8 +344,7 @@ func TestFreshEnrollmentResetReportsOnlyAfterCleanup(t *testing.T) {
 }
 
 // A new computer added with a one-time token: noting the replaced machine leaves nothing behind, so the cleanup that
-// follows still sees a computer Paperboat was never installed on (a real Windows 11 PC, 2026-12-22: "pb reset failed
-// with exit code 1" on every try).
+// follows still sees a computer Paperboat was never installed on.
 func TestRememberReplacedMachineLeavesANewComputerUntouched(t *testing.T) {
 	base := filepath.Join(t.TempDir(), "state")
 	t.Cleanup(statedir.SetBaseForTest(base, filepath.Join(t.TempDir(), "run")))
@@ -399,8 +398,8 @@ func TestFreshEnrollmentCleanupIsOneAdminReset(t *testing.T) {
 	}
 }
 
-// win-diff-1 W2: a reset over a stopped Paperboat service said only "not running"; it goes through the call that
-// starts a stopped unit first (daemoncmd.AdminDoStarting, as pb doctor --repair does; its start is tested there).
+// A reset over a stopped Paperboat service goes through the call that starts a stopped unit first
+// (daemoncmd.AdminDoStarting; its start is tested there).
 func TestFreshEnrollmentCleanupStartsAStoppedService(t *testing.T) {
 	if reflect.ValueOf(resetAdminDo).Pointer() != reflect.ValueOf(daemoncmd.AdminDoStarting).Pointer() {
 		t.Fatal("the reset does not start a stopped Paperboat service first")
@@ -460,8 +459,8 @@ func TestFreshEnrollmentResetPreservesMatchingResume(t *testing.T) {
 	}
 }
 
-// A new pairing token re-pairs an enrolled computer (user decision 12-07, as `tailscale up --authkey`): the old
-// enrollment is wiped with no flag or prompt, one line names what it leaves, and the token pairs it.
+// A new pairing token re-pairs an enrolled computer: the old enrollment is wiped with no flag or prompt, one line names
+// what it leaves, and the token pairs it.
 func TestPairWithANewTokenReplacesTheOldEnrollment(t *testing.T) {
 	shorttemp.LocalRoot(t)
 	isolatedReplacementNote(t)
@@ -550,8 +549,7 @@ func TestPairWithAnUnreadableTokenLeavesTheEnrollment(t *testing.T) {
 	}
 }
 
-// A server that does not answer never lets a re-pair wipe a working enrollment (Sonnet review): nothing leaves or is
-// removed, and the enrollment stays.
+// A server that does not answer never lets a re-pair wipe a working enrollment: nothing leaves or is removed.
 func TestPairWhileTheServerIsDownLeavesTheEnrollment(t *testing.T) {
 	isolatedReplacementNote(t)
 	stateRoot := t.TempDir()

@@ -51,7 +51,7 @@ func TestLocalAPIFailureJSONCarriesTheDaemonsCode(t *testing.T) {
 }
 
 // The daemon found this machine signed out while opening a peer stream (revoked a moment ago): pb says the
-// session is no longer valid and how to sign in, not that the target is unreachable (C036).
+// session is no longer valid and how to sign in, not that the target is unreachable.
 func TestLocalAPIAuthenticationRequiredSaysTheSessionIsNoLongerValid(t *testing.T) {
 	err := &localapi.RemoteError{StatusCode: http.StatusUnauthorized, Code: localapi.AuthenticationRequiredCode, Message: "private detail"}
 	got := commandFailureMessage(err, classifyCommandFailure(err))

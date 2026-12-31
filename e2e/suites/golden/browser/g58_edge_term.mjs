@@ -2,7 +2,7 @@
 // restarts the edge; it and this driver talk through files in h.out: edge.json -> go -> printing -> restarted | abort.
 // The driver measures; the controller judges. Asserts only the agreed hooks (data-terminal-gaps and
 // .terminal-host paperboatTerminalText()), never innerText, so it fails until the console has them.
-// Counters and dead-end reading follow L7's rig (lanes/l7-rig/l7_edge_restart_terminal.mjs). args {machineId, tag, lines, skip}.
+// args {machineId, tag, lines, skip}.
 import { existsSync, readFileSync } from "node:fs"
 import { drive, fail, until, writePrivate } from "./lib.mjs"
 import { hasLine, live, openNewTerminal, phaseOf, screen, sees, shellWords, type } from "./terminal.mjs"

@@ -28,12 +28,10 @@ var ErrReleaseWithdrawn = fmt.Errorf("%w: its publisher paused, quarantined or r
 // importBundle authenticates a bundle from its own signed proof (bootstrap.ImportUpdateBundle); tests replace it.
 var importBundle = bootstrap.ImportUpdateBundle
 
-// stageBundle is `pb update --from <file.pb-update>`: the official release an offline bundle carries. Its signed proof
-// is checked against this machine's own TUF state and floors, under the apply lock, with no network
-// (bootstrap.ImportUpdateBundle binds the artifact to the signed length and digest); the artifact is then staged and
-// verified exactly like a download (stage: length, digest, format, native signature; requireVersion). A release its
-// signed index withdraws (Index.AvailableForNewInstall: paused, quarantined, revoked) is refused. force installs a
-// release that is not newer; it never skips a check. Recorded as a release (source ""): a rollback marks it bad.
+// stageBundle is `pb update --from <file.pb-update>`: the official release an offline bundle carries.
+// Its signed proof is checked against this machine's own TUF state and floors, under the apply lock,
+// with no network, and the artifact is verified like a download. A withdrawn release is refused. force
+// installs a release that is not newer; it skips no check. A rollback marks it bad.
 func (u *Updater) stageBundle(ctx context.Context, path string, force bool, dir string) (candidate, error) {
 	repository, err := buildinfo.ReleaseRepository()
 	if err != nil {

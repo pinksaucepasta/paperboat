@@ -1,6 +1,6 @@
 "use client"
 
-import { CheckIcon, CircleNotchIcon } from "@phosphor-icons/react"
+import { PlusIcon, CheckIcon, CircleNotchIcon } from "@phosphor-icons/react"
 import { useMutation, useQueryClient } from "@tanstack/react-query"
 import Link from "next/link"
 import { useEffect, useRef, useState } from "react"
@@ -8,10 +8,12 @@ import { ApiError, idempotencyKey, useApiQuery, useWorkspace, type Workspace } f
 import { replaceParams } from "@/lib/replace-params"
 import {
   billingProductsQuery,
+  isCheckoutPending,
   yearlySaving,
   allowanceWindow,
   formatAllowance,
   planEnded,
+  renewalPaymentStatus,
   billingQuery,
   formatPrice,
   openPortal,
@@ -36,11 +38,12 @@ import { ToggleGroup, ToggleGroupItem } from "@/components/toggle-group"
 import { confirmFor, PaymentConfirming, PaymentLate } from "@/components/billing/payment-pending"
 import { PurchaseTerms, usePurchaseTerms } from "@/components/billing/purchase-terms"
 import { YearlyLabel } from "@/components/billing/yearly-label"
+import { KeptPart, KeptWidth } from "@/components/kept"
+import { SentenceSkeleton } from "@/components/skeletons"
 import { useTimeFormat } from "@/lib/use-time-format"
 import { ErrorMessage } from "@/components/error-reference"
-import { RememberedEmpty } from "@/components/remembered-empty"
+import { ListOrEmpty } from "@/components/list-or-empty"
 import { useLastCount } from "@/lib/last-count"
-import { useWorkspaceId } from "@/lib/workspace"
 import { useShellState } from "@/lib/use-shell-state"
 
 const intervals: Record<BillingInterval, string> = { month: "Monthly", year: "Yearly" }
@@ -49,14 +52,24 @@ const intervals: Record<BillingInterval, string> = { month: "Monthly", year: "Ye
 export function BillingPage() {
   const time = useTimeFormat()
   const workspace = useWorkspace()
-  const billing = useApiQuery(billingQuery(workspace))
-  const checkout = useConfirmingCheckout(workspace, billing.data)
+  // Read once on the first client render; nothing shows before hydration (the plan is loading).
+  const [since] = useState(() =>
+    typeof window !== "undefined" && new URL(window.location.href).searchParams.get("checkout") === "done"
+      ? // eslint-disable-next-line no-restricted-syntax -- browser only (window check); nothing renders from it before hydration
+        Date.now()
+      : null,
+  )
+  const [late, setLate] = useState(false)
+  const billing = useApiQuery({
+    ...billingQuery(workspace),
+    // Keep polling slowly after the first minute until the plan arrives; React Query pauses in hidden tabs.
+    refetchInterval: ({ state }) => (isCheckoutPending(since, state.data) ? (late ? 15_000 : 2_000) : false),
+  })
+  const checkout = useConfirmingCheckout(workspace, billing.data, since, late, setLate)
   const subscribed = Boolean(billing.data?.product_code) && !planEnded(billing.data!, time.now)
   // Whether there was a plan last time: a paid workspace loads as its plan, any other as Free and what it can buy.
-  const lastPaid = useLastCount(
-    `billing-paid:${useWorkspaceId()}:`,
-    billing.data && time.now ? Number(subscribed && !billing.data.granted) : undefined,
-  )
+  const paidKey = "billing-paid:{workspace}"
+  useLastCount(paidKey, billing.data && time.now ? Number(subscribed && !billing.data.granted) : undefined)
   const offered =
     Boolean(billing.data) && (!subscribed || Boolean(billing.data?.granted)) && !checkout.confirming && !checkout.late
   const products = useApiQuery({ ...billingProductsQuery(workspace), enabled: Boolean(workspace) && offered })
@@ -70,14 +83,10 @@ export function BillingPage() {
   // The clock is 0 until the page has hydrated. Whether a plan has ended depends on it (an ended grant), and so does the return
   // from Checkout, so until then the page shows no plan at all rather than one it may have to take back.
   if (!workspace || billing.isPending || !time.now)
-    return lastPaid === undefined ? (
-      <RememberedEmpty name="billing-paid" empty={<BillingSkeleton />}>
-        <FreeSkeleton />
-      </RememberedEmpty>
-    ) : lastPaid ? (
-      <BillingSkeleton />
-    ) : (
-      <FreeSkeleton team={workspace?.kind === "team"} />
+    return (
+      <ListOrEmpty name={paidKey} isEmpty={undefined} empty={<BillingSkeleton />}>
+        <FreeSkeleton team={workspace?.kind === "team"} />
+      </ListOrEmpty>
     )
   if (billing.isError) return <LoadError what="billing" error={billing.error} retry={() => billing.refetch()} />
   return (
@@ -92,8 +101,14 @@ export function BillingPage() {
         <p className="-mt-6 text-sm text-muted-foreground">Only the owner and billing admins can change the plan.</p>
       )}
       {offered && <Plans workspace={workspace} billing={billing.data} products={products} />}
-      {subscribed && workspace.kind === "team" && <Seats workspace={workspace} billing={billing.data} />}
-      {subscribed && workspace.kind === "team" && <Addons workspace={workspace} billing={billing.data} />}
+      <KeptPart name="team" className="gap-10">
+        {subscribed && workspace.kind === "team" && (
+          <>
+            <Seats workspace={workspace} billing={billing.data} />
+            <Addons workspace={workspace} billing={billing.data} />
+          </>
+        )}
+      </KeptPart>
       <TopUps workspace={workspace} billing={billing.data} />
     </div>
   )
@@ -101,24 +116,23 @@ export function BillingPage() {
 
 /**
  * After Checkout returns to `?checkout=done`, the plan activates when Stripe's webhook lands, a
- * few seconds later. Until then the page polls and says so; after a minute it stops polling and says the payment is
- * still unconfirmed, until a refresh shows the plan.
+ * few seconds later. Until then the page polls every 2 s and says so; after a minute it marks the
+ * payment as still unconfirmed and keeps a slower 15 s poll until the plan arrives.
  */
-function useConfirmingCheckout(workspace: Workspace | undefined, billing: BillingWorkspace | undefined) {
+function useConfirmingCheckout(
+  workspace: Workspace | undefined,
+  billing: BillingWorkspace | undefined,
+  since: number | null,
+  late: boolean,
+  setLate: (next: boolean) => void,
+) {
   const queryClient = useQueryClient()
-  // Read once on the first client render; nothing shows before hydration (the plan is loading).
-  const [since] = useState(() =>
-    typeof window !== "undefined" && new URL(window.location.href).searchParams.get("checkout") === "done"
-      ? // eslint-disable-next-line no-restricted-syntax -- browser only (window check); nothing renders from it before hydration
-        Date.now()
-      : null,
-  )
   useEffect(() => {
     if (new URLSearchParams(window.location.search).has("checkout"))
       replaceParams((params) => params.delete("checkout"))
   }, [])
   // A granted workspace has its plan already: the payment is confirmed once the grant has gone.
-  const active = since !== null && (!billing?.product_code || Boolean(billing.granted))
+  const active = isCheckoutPending(since, billing)
   const track = useTrack()
   const product = billing?.product_code
   const waited = useRef(false)
@@ -130,19 +144,14 @@ function useConfirmingCheckout(workspace: Workspace | undefined, billing: Billin
       track("checkout_completed", { workspace_kind: workspace?.kind ?? "personal", product })
     }
   }, [active, billing, product, workspace?.kind, track])
-  const [late, setLate] = useState(false)
   const refresh = () => {
     if (workspace) void queryClient.invalidateQueries({ queryKey: billingQuery(workspace).queryKey })
   }
   useEffect(() => {
-    if (!active || !workspace || late) return
-    const timer = setInterval(() => {
-      // eslint-disable-next-line no-restricted-syntax -- in an interval, not during render
-      if (Date.now() - since! > confirmFor) return setLate(true)
-      void queryClient.invalidateQueries({ queryKey: billingQuery(workspace).queryKey })
-    }, 2000)
-    return () => clearInterval(timer)
-  }, [active, late, since, workspace, queryClient])
+    if (!active || late) return
+    const timer = setTimeout(() => setLate(true), confirmFor)
+    return () => clearTimeout(timer)
+  }, [active, late, setLate])
   return { confirming: active && !late, late: active && late, refresh }
 }
 
@@ -163,8 +172,7 @@ function Plan({
   })
   const time = useTimeFormat()
   // Stripe keeps retrying a failed renewal; paid features last until `paid_benefits_until`.
-  const failed = ["past_due", "unpaid", "suspended"].includes(billing.state)
-  const benefits = billing.paid_benefits_until
+  const payment = renewalPaymentStatus(workspace, billing, time.now, (iso) => time.date(iso, "date"))
   // Yearly plans renew once a year but their bandwidth resets monthly.
   const resets = allowanceWindow(billing).end
   const end = billing.period_end && time.date(billing.period_end, "date")
@@ -195,22 +203,18 @@ function Plan({
           "Free"
         )}
       </Row>
-      {failed ? (
+      {payment.state === "grace" || payment.state === "paused" ? (
         <div className="flex items-center justify-between gap-6 border-b border-divider py-2.5 text-sm">
-          <span className="text-destructive">
-            {benefits && time.now && Date.parse(benefits) > time.now
-              ? `Payment failed. Paid features stay until ${time.date(benefits, "date")}.`
-              : "Payment failed. Paid features are paused until payment succeeds."}
-          </span>
+          <span className="text-destructive">{payment.message}</span>
           {billing.can_manage && (
             <Button disabled={portal.isPending} onClick={() => portal.mutate()}>
               Update payment method
             </Button>
           )}
         </div>
-      ) : (
+      ) : payment.state === "ok" ? (
         stateLabel(billing.state) && <Row label="Status">{stateLabel(billing.state)}</Row>
-      )}
+      ) : null}
       {ended && end && <Row label="Plan ended">{end}</Row>}
       {grantEnd && <Row label="Granted until">{grantEnd}</Row>}
       {end && !billing.granted && !ended && (
@@ -225,7 +229,9 @@ function Plan({
       {!compared && billing.limits && (
         <>
           <Row label="Machines">{formatLimit(billing.limits.machines)}</Row>
-          <Row label="Tunnels">{formatLimit(billing.limits.publications)}</Row>
+          <Row label="Tunnels" tip={<TunnelsTip />}>
+            {formatLimit(billing.limits.publications)}
+          </Row>
           <Row label="Browser terminals">{formatLimit(billing.limits.browser_terminals)}</Row>
           <Row label="TCP and UDP tunnels">{formatLimit(billing.limits.raw_tunnels)}</Row>
         </>
@@ -240,11 +246,13 @@ function Plan({
   )
 }
 
+const TunnelsTip = () => <InfoTip label="About tunnels">Each extra name on our domain counts as one.</InfoTip>
+
 /** What each plan is for beyond its limits; the marketing site's cards say the same (marketing/src/components/Plans.astro). */
 const extras: Record<"free" | "personal_subscription" | "team_subscription", string[]> = {
   free: ["Terminals, SSH, files and ENV", "Links open for people you add"],
   personal_subscription: ["Links open for everyone", "Extra bandwidth when you need it"],
-  team_subscription: ["Members, roles and shared machines", "SSO and SCIM add-ons"],
+  team_subscription: ["Members, roles and shared machines", "Company sign-in and directory sync"],
 }
 
 /** The plans as cards, monthly or yearly: the one the workspace has, and those it can move to. */
@@ -269,7 +277,7 @@ function Plans({
     yearlySaving(products.data, workspace.kind === "team" ? "team_subscription" : "personal_subscription"),
   )
   const terms = usePurchaseTerms()
-  const loading = <PlansSkeleton team={workspace.kind === "team"} />
+  const loading = <PlansSkeleton team={workspace.kind === "team"} billing={billing} />
   if (products.isPending) return loading
   if (products.isError || !products.data)
     return <LoadError what="the plans" error={products.error} retry={() => products.refetch()} instead={loading} />
@@ -314,6 +322,7 @@ function Plans({
               nativeButton={false}
               render={<Link href="/team?create=1" />}
             >
+              <PlusIcon data-icon="inline-start" />
               Create team
             </Button>
           </PlanCard>
@@ -366,6 +375,7 @@ function PlanCard({
                   Traffic through our edges and relays. Direct connections are free.
                 </InfoTip>
               )}
+              {label === "Tunnels" && <TunnelsTip />}
             </dt>
             <dd className="text-right tabular-nums">{value}</dd>
           </div>
@@ -385,7 +395,7 @@ function PlanCard({
 
 const productCard = (product: BillingProduct) => ({
   name: planName(product),
-  price: formatPrice(product),
+  price: <KeptWidth name={`price-${product.catalog_type}`}>{formatPrice(product)}</KeptWidth>,
   per: `${product.catalog_type === "team_subscription" ? "a seat " : ""}a ${product.interval}`,
   rows: productRows(product),
   extras: extras[product.catalog_type as keyof typeof extras] ?? [],
@@ -446,7 +456,7 @@ function Buy({
       )}
       <Button size="lg" className="w-full" disabled={!terms || checkout.isPending} onClick={() => checkout.mutate()}>
         {checkout.isPending && <CircleNotchIcon className="animate-spin" />}
-        {checkout.isError && (checkout.error as ApiError).code === "provider_outcome_unknown" ? "Try again" : verb}
+        {checkout.isError && (checkout.error as ApiError).code === "provider_outcome_unknown" ? "Retry" : verb}
       </Button>
     </div>
   )
@@ -479,17 +489,24 @@ function stateLabel(state: string): string | undefined {
 }
 
 /** The plan cards while the plans load: their own words, with placeholders for what the server says. */
-function PlansSkeleton({ team }: { team?: boolean }) {
+function PlansSkeleton({ team, billing }: { team?: boolean; billing?: BillingWorkspace }) {
   const [interval, intervalToggle] = usePlanInterval()
+  // The Free card says what is used of its traffic, which can take two lines.
+  const used = <SentenceSkeleton>1.3 GB of 8.0 GB used</SentenceSkeleton>
   const card = (name: string, per: string, kind: keyof typeof extras, action: string) => (
     <PlanCard
       name={name}
-      price={<Skeleton className="h-6 w-10" />}
+      price={kind === "free" ? "$0" : <KeptWidth name={`price-${kind}`} className="h-6 w-10" />}
       per={per}
-      rows={planLabels.map((label) => ({ label, value: planValue("w-14") }))}
+      rows={
+        kind === "free" && billing
+          ? currentPlanRows(billing)
+          : planLabels.map((label, row) => ({ label, value: kind === "free" && !row ? used : planValue("w-14") }))
+      }
       extras={extras[kind]}
     >
       <Button size="lg" variant={action === "Upgrade" ? "default" : "outline"} className="w-full" disabled>
+        {action === "Create team" && <PlusIcon data-icon="inline-start" />}
         {action}
       </Button>
     </PlanCard>
@@ -527,7 +544,7 @@ function FreeSkeleton({ team }: { team?: boolean }) {
  * buttons as a subscribed plan shows them, with placeholders where the plan's own values go.
  */
 function BillingSkeleton() {
-  const button = (width: string) => <Skeleton className={`ml-auto h-7 ${width}`} />
+  const button = (width: string) => <Skeleton className={`ml-auto h-8 ${width}`} />
   return (
     <div className="flex flex-col gap-10">
       <Section title="Plan" action={<Skeleton className="h-8 w-28" />}>
@@ -539,6 +556,7 @@ function BillingSkeleton() {
         <Row label="Billing period">{button("w-40")}</Row>
         <Row label="Cancel">{button("w-24")}</Row>
       </Section>
+      <KeptPart name="team" />
       <Section title="Add bandwidth">
         <div className="flex min-h-14 items-center justify-between gap-x-6 border-b border-divider py-2 text-sm">
           <span className="flex items-center gap-2">

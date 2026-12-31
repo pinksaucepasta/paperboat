@@ -9,6 +9,7 @@ import (
 	"strings"
 	"time"
 
+	"github.com/spf13/cobra"
 	"golang.org/x/sync/errgroup"
 
 	"github.com/pinksaucepasta/paperboat/cli/internal/api"
@@ -16,6 +17,7 @@ import (
 	"github.com/pinksaucepasta/paperboat/cli/internal/resolver"
 	clientapi "github.com/pinksaucepasta/paperboat/shared/client/api"
 	"github.com/pinksaucepasta/paperboat/shared/safego"
+	"github.com/pinksaucepasta/paperboat/shared/selector"
 )
 
 // machineOtherWorkspacesBudget bounds the lookup in the account's other workspaces.
@@ -74,12 +76,9 @@ func unknownMachineName(ctx context.Context, requested string) bool {
 	})
 }
 
-// resolveInOtherWorkspaces is the decision of 2026-10-23 (coordinator, for the user): a name not found
-// in the selected workspace, when the user did not choose a workspace explicitly, is looked up in every
-// other workspace the account can use. One match is used: client is rebound to its workspace and one
-// line names it. Several matches are refused with the candidates. An explicit --workspace always wins.
-// Prior art: Tailscale resolves names only in the current tailnet; kubectl and gh need an explicit
-// context. This is friendlier, but never guesses between several.
+// resolveInOtherWorkspaces: a name not found in the selected workspace, when the user did not choose a workspace
+// explicitly, is looked up in every other workspace the account can use. One match is used and named; several are
+// refused with the candidates. An explicit --workspace always wins.
 func resolveInOtherWorkspaces(ctx context.Context, client *api.Client, requested string, workspaces <-chan workspacesAnswer, notFound error) (api.UserMachine, error) {
 	if !errors.Is(notFound, resolver.ErrMachineNotFound) || workspaceExplicit(ctx) {
 		return api.UserMachine{}, notFound
@@ -157,4 +156,40 @@ func describeWorkspace(workspace clientapi.Workspace) string {
 		return "team " + workspace.ID
 	}
 	return workspace.ID + " workspace"
+}
+
+// inThisMachinesTeam makes a tunnel command typed on a team's machine work in that team, whatever workspace pb switch
+// selected, and says so: such a machine has tunnels of its team only. A workspace chosen for this command stays; the
+// server refuses to create a tunnel in another one.
+func inThisMachinesTeam(command *cobra.Command) {
+	if command == nil {
+		return
+	}
+	ctx := command.Context()
+	if ctx == nil || workspaceExplicit(ctx) {
+		return
+	}
+	id, err := tunnelDependenciesOf(ctx).machineID()
+	if err != nil || id == "" {
+		return
+	}
+	snapshot, err := hostDependenciesOf(ctx).warmSnapshot(ctx)
+	if err != nil {
+		return
+	}
+	at := slices.IndexFunc(snapshot.Machines, func(m localapi.MachineStatus) bool { return m.ID == id })
+	if at < 0 || snapshot.Machines[at].OwnerTeamID == "" {
+		return
+	}
+	team := snapshot.Machines[at].OwnerTeamID
+	if selected, _ := workspaceFromContext(ctx); selected == team {
+		return
+	}
+	command.SetContext(context.WithValue(ctx, workspaceInvocationKey{}, team))
+	notice := "This machine belongs to team " + team + ", so this uses that team's tunnels."
+	if selector.ScreenActive() {
+		selector.SetNotice(notice)
+		return
+	}
+	_, _ = fmt.Fprintln(workspaceDependenciesOf(ctx).resolutionNotice, notice)
 }

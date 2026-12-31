@@ -18,7 +18,7 @@ class Selection(unittest.TestCase):
 
     def test_only_list_and_skip_narrow_it(self):
         self.assertEqual(['free-plan'], pf.selected(Args(only_ids='|free-plan|exec|')))
-        self.assertEqual(['free-plan'], pf.selected(Args(only_ids='|free-plan:hp|')))  # an id with a device suffix selects its group
+        self.assertEqual(['free-plan'], pf.selected(Args(only_ids='|free-plan:linux|')))  # an id with a device suffix selects its group
         self.assertEqual(['team-business'], pf.selected(Args(checks='free-plan,team-business', skip='free-plan')))
 
     def test_windows_run_has_no_docker_or_free_fixture(self):

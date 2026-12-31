@@ -3,6 +3,7 @@ package billing_test
 import (
 	"context"
 	"encoding/json"
+	"errors"
 	"net/http"
 	"net/http/httptest"
 	"testing"
@@ -81,5 +82,33 @@ func TestStripePurchasedSeatsImmediateInvoiceAndScheduledReduction(t *testing.T)
 	}
 	if updates != 1 || previews != 2 || schedules != 1 {
 		t.Fatalf("unexpected charges/previews/schedules: %d/%d/%d", updates, previews, schedules)
+	}
+}
+
+// A 402 on the seat purchase is a failed payment also after the planned removal was released.
+func TestStripeDeclinedPurchaseAfterReleaseIsDefinite(t *testing.T) {
+	start, end := time.Unix(1780000000, 0).UTC(), time.Unix(1782592000, 0).UTC()
+	in := billing.SeatChange{SubscriptionID: "sub_team", CustomerID: "cus_team", ItemID: "si_team", PriceID: "price_team", PreviousQuantity: 2, Quantity: 3, PeriodStart: start, PeriodEnd: end, ProrationAt: 1781000000, HadScheduledReduction: true}
+	status, released := 402, 0
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		switch r.Method + " " + r.URL.Path {
+		case "GET /v1/subscriptions/sub_team":
+			json.NewEncoder(w).Encode(map[string]any{"id": "sub_team", "customer": "cus_team", "schedule": map[string]string{"id": "sched_team"}, "items": map[string]any{"data": []any{map[string]any{"id": "si_team", "quantity": 2, "price": map[string]string{"id": "price_team"}, "current_period_start": start.Unix(), "current_period_end": end.Unix()}}}})
+		case "POST /v1/subscription_schedules/sched_team/release":
+			released++
+			json.NewEncoder(w).Encode(map[string]string{"id": "sched_team"})
+		default:
+			w.WriteHeader(status)
+		}
+	}))
+	defer server.Close()
+	client := billing.HTTPStripeClient{BaseURL: server.URL, APIKey: "sk_test_seats", Client: server.Client()}
+	var api billing.StripeAPIError
+	if _, err := client.ChangeSeats(context.Background(), in, "declined"); !errors.As(err, &api) || errors.Is(err, billing.ErrProviderOutcomeUnknown) || released != 1 {
+		t.Fatalf("declined: %v released=%d", err, released)
+	}
+	status = 500
+	if _, err := client.ChangeSeats(context.Background(), in, "unknown"); !errors.Is(err, billing.ErrProviderOutcomeUnknown) {
+		t.Fatalf("no answer: %v", err)
 	}
 }

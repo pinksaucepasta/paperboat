@@ -50,6 +50,24 @@ func requestSupportReference(request *http.Request) string {
 	return supportref.FromContext(request.Context())
 }
 
+// writerHost is the address the visitor asked for, or "" when the response writer does not know it.
+func writerHost(w http.ResponseWriter) string {
+	for depth := 0; w != nil && depth < 16; depth++ {
+		switch carrier := w.(type) {
+		case *requestResponseWriter:
+			return carrier.host
+		case namedNotFound:
+			return carrier.host
+		}
+		unwrapper, ok := w.(interface{ Unwrap() http.ResponseWriter })
+		if !ok {
+			return ""
+		}
+		w = unwrapper.Unwrap()
+	}
+	return ""
+}
+
 // writerSupportReference finds the request's reference through the response
 // writer chain (net/http's Unwrap convention), bounded against cycles.
 func writerSupportReference(w http.ResponseWriter) string {

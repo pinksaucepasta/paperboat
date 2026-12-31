@@ -69,25 +69,29 @@ func requireExactBinaryDACL(t *testing.T, path string) {
 		if ace.Header.AceType != windows.ACCESS_ALLOWED_ACE_TYPE {
 			t.Fatalf("%s has an access entry of type %d", path, ace.Header.AceType)
 		}
+		if ace.Header.AceFlags != 0 {
+			t.Fatalf("%s has access entry flags %#x, want 0 (Windows drops OICI on a file)", path, ace.Header.AceFlags)
+		}
 		sid := (*windows.SID)(unsafe.Pointer(&ace.SidStart))
-		mask, ok := want[sid.String()]
+		sidStr := sid.String()
+		mask, ok := want[sidStr]
 		if !ok {
-			t.Fatalf("%s grants %s %#x, which WindowsBinaryDACL does not", path, sid, ace.Mask)
+			t.Fatalf("%s has unexpected or duplicate access entry for %s (%#x)", path, sidStr, ace.Mask)
 		}
 		if uint32(ace.Mask) != mask {
-			t.Fatalf("%s grants %s %#x, want %#x", path, sid, ace.Mask, mask)
+			t.Fatalf("%s grants %s %#x, want %#x", path, sidStr, ace.Mask, mask)
 		}
+		delete(want, sidStr)
+	}
+	if len(want) != 0 {
+		t.Fatalf("%s is missing access entries for %v", path, want)
 	}
 	windowstest.RequireUsersReadRunNoWrite(t, path)
 }
 
-// Restored from main 15fc66e584 TestNativeWindowsPinnedBinaryPolicies (updated/pinned_binary_native_windows_test.go).
-// Main pinned a staged binary against an owner SID, a set of DACL policies and a digest/length. The tip has no
-// pinned-binary verifier: pb.exe's policy is the composition the updater actually runs — checkBinaryLocation
-// (replace_windows.go:116, via checkAdminOnly) refuses a pb.exe or its folder that a non-SYSTEM/Administrators
-// account owns or can write, copyVerified (replace.go:71) refuses bytes whose length or digest are not the recorded
-// ones, and swapIn (replace_windows.go:43) sets exactly statedir.WindowsBinaryDACL on the staged file before moving
-// it in. Elevated only (cli/tools/win-test-exec/elevated_tests.txt): binDir's folders are Administrators-owned.
+// The updater refuses a pb.exe or folder a non-SYSTEM/Administrators account owns or can write,
+// refuses bytes whose length or digest differ, and sets statedir.WindowsBinaryDACL on the staged file
+// before moving it in. Needs elevation.
 func TestNativeWindowsPinnedBinaryPolicies(t *testing.T) {
 	user, err := windows.GetCurrentProcessToken().GetTokenUser()
 	if err != nil {

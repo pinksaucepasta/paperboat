@@ -6,8 +6,8 @@ import (
 	"time"
 )
 
-// clientConfigurationTTL bounds how long the alias domain from discovery is reused: every inventory refresh asked
-// for it, and it changes only when the operator moves the domain (PR-03).
+// clientConfigurationTTL bounds how long the alias domain from discovery is reused: every inventory refresh asked for
+// it, and it changes only when the operator moves the domain.
 const clientConfigurationTTL = 30 * time.Minute
 
 // clientConfigurationNow is the cache clock; tests move it.

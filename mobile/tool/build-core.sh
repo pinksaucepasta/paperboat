@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 # Builds the Go core (cli/mobile) into android/app/libs/core.aar (gitignored) with gomobile, stamped like pb's
-# device builds (AGENTS.md): Version=$PAPERBOAT_RELEASE or dev-<sha>, Commit, ProtocolVersion=1. gomobile is pinned (E8-versions.md).
+# device builds (AGENTS.md): Version=$PAPERBOAT_RELEASE or dev-<sha>, Commit, ProtocolVersion=1. gomobile is pinned.
 set -euo pipefail
 
 REPO_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")/../.." && pwd)"

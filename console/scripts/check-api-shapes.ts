@@ -1,4 +1,4 @@
-// Live conformance of the API validator (W-08): reads every documented GET operation that needs no path parameter through the
+// Live conformance of the API validator: reads every documented GET operation that needs no path parameter through the
 // live console, signed in, and checks each answer against lib/api-validate.ts. Prints PASS/FAIL per operation.
 //   STATE=<playwright storage state> CONSOLE_ORIGIN=<console origin> bun scripts/check-api-shapes.ts
 // Read-only. Nothing from an answer is printed except the field path that is wrong.

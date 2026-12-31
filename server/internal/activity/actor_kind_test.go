@@ -12,7 +12,7 @@ import (
 func TestActorKindNamesDeletedUsers(t *testing.T) {
 	for _, c := range []struct{ actorType, token, want string }{
 		{"user", "", "user"}, {"user", "recipe_1", "recipe"}, {"user", "apitok_1", "api_token"}, {"directory", "", "directory"},
-		{"agent", "consent_1", "agent"}, {"admin", "", "operator"}, {"deleted_user", "", "deleted_user"}, {"system", "", "system"}, {"", "", "system"},
+		{"agent", "consent_1", "agent"}, {"admin", "", "operator"}, {"deleted_user", "", "deleted_user"}, {"host", "", "machine"}, {"system", "", "system"}, {"", "", "system"},
 	} {
 		if got := actorKind(c.actorType, c.token); got != c.want {
 			t.Fatalf("actorKind(%q,%q) = %q, want %q", c.actorType, c.token, got, c.want)

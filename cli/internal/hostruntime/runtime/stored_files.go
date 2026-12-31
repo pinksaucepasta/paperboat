@@ -21,6 +21,7 @@ import (
 	runtimeidentity "github.com/pinksaucepasta/paperboat/cli/internal/hostruntime/identity"
 	"github.com/pinksaucepasta/paperboat/cli/internal/hostruntime/machineevents"
 	"github.com/pinksaucepasta/paperboat/cli/internal/hostruntime/store"
+	"github.com/pinksaucepasta/paperboat/cli/internal/inbox"
 	"github.com/pinksaucepasta/paperboat/cli/internal/storedfiles"
 	"github.com/pinksaucepasta/paperboat/cli/internal/storedmanifest"
 	"github.com/pinksaucepasta/paperboat/shared/backoff"
@@ -186,7 +187,7 @@ func (c *storedFileControl) pullOne(ctx context.Context, d wire.Delivery, privat
 		return err
 	}
 	err = storedfiles.Pull(ctx, storedfiles.PullConfig{RequestID: d.RequestID, ManifestDigest: d.ManifestDigest, MachineID: c.machine,
-		SourceMachineID: d.SourceMachineID, SenderAccount: d.SenderAccount, SealedManifest: d.SealedManifest, FileCount: d.FileCount, TotalBytes: d.TotalBytes, Metadata: d.Metadata, Key: key, Receiver: c.receiver, Client: c.bucket, Sealed: sealed,
+		SourceMachineID: d.SourceMachineID, SenderAccount: d.SenderAccount, Sender: inbox.Sender{Name: d.SenderName, Machine: d.SourceMachineName}, SealedManifest: d.SealedManifest, FileCount: d.FileCount, TotalBytes: d.TotalBytes, Metadata: d.Metadata, Key: key, Receiver: c.receiver, Client: c.bucket, Sealed: sealed,
 		URLs: func(ctx context.Context, first, count int) ([]teambucket.Authority, error) {
 			op, err := c.operationID()
 			if err != nil {

@@ -163,11 +163,10 @@ func roundTrip(t *testing.T, from io.Writer, to io.Reader, text string) {
 	}
 }
 
-// Edge install handover (make-before-break, as cloudflared replaces a connection that got
-// GracefulShutdown): the edge says its carrier is draining while the host holds a stream on it. The
-// host dials the replacement first (TCP first, the old edge process still owns UDP), opens new
-// streams only there, the held stream keeps working, and the edge closing the drained carrier is
-// no pool failure.
+// Edge install handover (make-before-break): the edge says its carrier is draining while the host
+// holds a stream on it. The host dials the replacement first (TCP first, the old edge process still
+// owns UDP), opens new streams only there, the held stream keeps working, and the edge closing the
+// drained carrier is no pool failure.
 func TestEdgeGoawayReplacesTheCarrierBeforeNewStreamsMove(t *testing.T) {
 	h := newGoawayHost(t, nil)
 	draining := <-h.edges

@@ -93,6 +93,8 @@ type AuthorityOptions struct {
 	// SingleEndpointStore says Store holds this endpoint's files only (the host runtime's state root), so those an
 	// earlier enrollment left there are removed once this one's are written.
 	SingleEndpointStore bool
+	// Process is the listener's mesh.Server.Process: higher in every later process of this machine.
+	Process uint32
 	// IdleRefresh is the average renewal when no change was announced; zero is the default IdleRefresh. An engine
 	// that does not hear every change (the carrier wakes on machine_access only) sets a shorter one.
 	IdleRefresh time.Duration
@@ -119,6 +121,7 @@ type Authority struct {
 	renewalFailing atomic.Bool
 	// savedRelays is the digest of the relay state last persisted (relay_restore.go); refreshes are serialized.
 	savedRelays  [32]byte
+	savedHome    string // the home relay in that file (saveHome); the same goroutine's
 	mu           sync.Mutex
 	updateMu     sync.Mutex // custody I/O must never hold the expiry/lifecycle lock
 	options      AuthorityOptions

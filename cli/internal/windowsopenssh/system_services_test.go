@@ -12,7 +12,7 @@ func TestServiceRestorePlanPutsBackWhatTheInstallerChanged(t *testing.T) {
 	}{
 		{"unchanged", serviceState{system, auto, false, true}, serviceState{system, auto, false, true}, false, false, false},
 		{"case and spacing of the image", serviceState{system, auto, false, true}, serviceState{" " + system + " ", auto, false, true}, false, false, false},
-		// Azure Windows Server 2022, 2026-12-14: the MSI re-pointed the running sshd at its own binary.
+		// The MSI re-points a running sshd at its own binary.
 		{"re-pointed running sshd restarts on its own image", serviceState{system, auto, false, true}, serviceState{programFiles, auto, false, true}, true, true, true},
 		{"re-pointed sshd the installer left stopped starts", serviceState{system, auto, false, true}, serviceState{programFiles, auto, false, false}, true, false, true},
 		{"stopped sshd the installer started stops", serviceState{system, manual, false, false}, serviceState{programFiles, auto, false, true}, true, true, false},

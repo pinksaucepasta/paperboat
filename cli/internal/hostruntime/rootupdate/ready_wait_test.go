@@ -19,8 +19,7 @@ func (h *harness) installed() Deps {
 	return next
 }
 
-// Restores the reason half of main 15fc66e584 TestWaitWindowsRuntimeStatusNamesWhatItLastSawAndWhyItStopped for the
-// host-ready wait: the rollback that `pb update status` shows says which wait ended it and how long it was.
+// The rollback that `pb update status` shows says which wait ended it and how long it was.
 func TestRollbackReasonNamesWhyTheConfirmationStopped(t *testing.T) {
 	for name, test := range map[string]struct {
 		ready func() func(context.Context) bool

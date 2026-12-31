@@ -8,8 +8,8 @@ import (
 	"github.com/pinksaucepasta/paperboat/cli/internal/hostruntime/adminapi"
 )
 
-// OwnerStopped reports whether the owner took this machine offline (`pb daemon stop`), from paperboatd's status.
-// Any failure to ask answers false: callers then behave as before.
+// OwnerStopped reports whether the owner took this machine offline (`pb daemon stop`), from paperboatd's status. Any
+// failure to ask answers false.
 func OwnerStopped(ctx context.Context) bool {
 	// A wedged service must not hold up the command that asks (pb doctor runs this before its own budget).
 	ctx, cancel := context.WithTimeout(ctx, 3*time.Second)

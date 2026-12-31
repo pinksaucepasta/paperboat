@@ -10,10 +10,8 @@ import cloud.paperboat.app.R
 import cloud.paperboat.app.core.CoreHolder
 
 /**
- * The Quick Settings tile: shows the VPN and turns it on or off. As tailscale-android's QuickToggleService
- * (android/src/main/java/com/tailscale/ipn/QuickToggleService.java:36-98): the tile follows the core's events while it is
- * showing, a tap stops the VPN the way the notification and the app do, and a start that needs the app (Android's VPN
- * permission, an error to read) opens it instead (QuickToggleService.java:114-124).
+ * The Quick Settings tile: shows the VPN and turns it on or off. It follows the core's events while it is showing, and
+ * a start that needs the app (Android's VPN permission, an error to read) opens the app instead.
  */
 class PaperboatTileService : TileService() {
     private val listener: (String) -> Unit = { if (VpnStatus.onEvent(it)) refresh() }
@@ -27,7 +25,7 @@ class PaperboatTileService : TileService() {
         CoreHolder.removeListener(listener)
     }
 
-    @Suppress("DEPRECATION") // unlockAndRun is still the way before Android 14, as in tailscale-android
+    @Suppress("DEPRECATION") // unlockAndRun is still the way before Android 14
     override fun onClick() = unlockAndRun {
         when {
             VpnStatus.running -> PaperboatVpnService.stop(this)

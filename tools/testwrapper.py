@@ -5,7 +5,7 @@
 
 Runs the command with -json and prints what plain `go test` would print (tools/gotest-json.py). A test that fails runs
 again ALONE, in its own package, up to MAX_RETRIES times and RETRY_BUDGET seconds (at least MIN_RETRIES; RETRY_TOTAL
-seconds for all retries of the run). The run fails either way: the retry only tells a test that always fails from
+seconds for all retries of the run), or stops once it fails identically MAX_EQUAL_FAILURES times. The run fails either way: the retry only tells a test that always fails from
 one that fails sometimes. The second is FLAKY: named in the summary, written to $PB_FLAKY_DIR/flaky.jsonl
 (tools/flaky_issues.py opens an issue per test from it) and shown as a GitHub warning. A data race is never retried: the run fails. Nothing else
 is retried or excused: a build error, a package that fails without a failing test (TestMain, a race outside any test), a
@@ -39,16 +39,16 @@ BOOLEAN_FLAGS = frozenset('a asan benchmem buildvcs c cover failfast fullpath i 
 # once with its own timeout, and must not overwrite the first run's profiles.
 RERUN_DROPS = frozenset('run count failfast shuffle coverprofile cpuprofile memprofile blockprofile mutexprofile '
                         'trace outputdir bench list timeout'.split())
-# Retry limits (Tailscale's testwrapper: maxRetries, minRetries, perTestBudget, maxRetryTime, perAttemptCap/Floor).
-# The environment overrides them for the wrapper's own tests.
+# Retry limits. The environment overrides them for the wrapper's own tests.
 MAX_RETRIES = int(os.environ.get('PB_TESTWRAPPER_MAX_RETRIES', 10))
 MIN_RETRIES = int(os.environ.get('PB_TESTWRAPPER_MIN_RETRIES', 2))
+MAX_EQUAL_FAILURES = 3                                                # stop retrying after this many equal failures (including the first)
 RETRY_BUDGET = float(os.environ.get('PB_TESTWRAPPER_BUDGET', 600))   # seconds of retrying one test
 RETRY_TOTAL = float(os.environ.get('PB_TESTWRAPPER_TOTAL', 600))     # seconds of retrying in the whole run
 ATTEMPT_FLOOR = 30                                                    # seconds: the least a retry's go test -timeout is, unless the caller's is smaller
 OUTPUT_KEPT = 6000                                                    # characters of a flaky test's failing output kept
-# Both lines mean a data race: the race detector's own report (a whole line, as Tailscale matches it, so a test printing captured
-# race output does not count) and what testing says of the test.
+# Both lines mean a data race: the race detector's own report (a whole line, so a test printing captured race output does
+# not count) and what testing says of the test.
 RACE_MARKERS = ('WARNING: DATA RACE\n', 'race detected during execution of test')
 
 
@@ -272,9 +272,18 @@ def flaky_record(package, test, attempts, output):
                               'url': url, 'commit': commit}) + '\n')
 
 
+def failure_key(output):
+    """Tail of a failing run's output without timestamps or durations, so repeated identical failures compare equal."""
+    tail = '\n'.join(output.strip().splitlines()[-20:])
+    text = re.sub(r'\b\d{4}[/-]\d{2}[/-]\d{2}[ T]\d{2}:\d{2}:\d{2}(?:\.\d+)?\b', '', tail)
+    return re.sub(r'\(\d+(?:\.\d+)?(?:ns|us|µs|ms|s|m|h)\)', '()', text)
+
+
 def retry(go_test, items, tail, package, test, first, verbose, saved, deadline):
     """Runs one failed test alone until it passes or a limit is hit: (attempts, passed)."""
     timeout, spent, attempts = attempt_timeout(first.seconds.get((package, test), 0), caller_timeout(items, tail)), 0.0, 0
+    last = failure_key(first.failure.get((package, test), ''))
+    equal = 1 if last else 0
     tail = without_timeout(tail)
     while attempts < MAX_RETRIES and (attempts < MIN_RETRIES or spent < RETRY_BUDGET):
         remaining = int(deadline - time.monotonic())
@@ -292,6 +301,13 @@ def retry(go_test, items, tail, package, test, first, verbose, saved, deadline):
             return attempts, True
         if any(raced == package for raced, _ in again.raced):
             break  # a race in a retry ends it too
+        key = failure_key(again.failure.get((package, test), ''))
+        if key and key == last:
+            equal += 1
+            if equal >= MAX_EQUAL_FAILURES:
+                break
+        else:
+            last, equal = key, (1 if key else 0)
     return attempts, False
 
 

@@ -31,6 +31,10 @@ type Workspace struct {
 	Name   string `json:"name"`
 	Kind   string `json:"kind"`
 	Active bool   `json:"active"`
+	// NeedsSignIn: the team wants a company sign-in the account does not have.
+	NeedsSignIn bool `json:"needs_sign_in,omitempty"`
+	// SignedInUntil is when the one it has runs out.
+	SignedInUntil *time.Time `json:"signed_in_until,omitempty"`
 }
 
 // Update is the part of paperboatd's update state (adminapi OpUpdateState, rootupdate.Status) the menu shows.
@@ -167,8 +171,8 @@ func Build(s State) Menu {
 	status, icon := headline(s)
 	m := Menu{Icon: icon, Tooltip: "Paperboat: " + status + exitTooltip(s)}
 	add := func(items ...Item) { m.Items = append(m.Items, items...) }
-	// One switch row, as in Tailscale's macOS menu: the app name, its status underneath and a switch that connects
-	// or disconnects. Where there is nothing to switch the status is a plain label.
+	// One switch row: the app name, its status underneath and a switch that connects or disconnects. Where there is
+	// nothing to switch the status is a plain label.
 	switched := s.Service != ServiceMissing && s.Controls && (s.SignedIn || s.Service != ServiceReady)
 	if switched {
 		id, on := ActionDisconnect, s.Service != ServiceOff
@@ -323,7 +327,11 @@ func accountItems(s State) []Item {
 		var children []Item
 		active := ""
 		for _, w := range s.Workspace {
-			children = append(children, Item{ID: ActionWorkspace + ":" + w.ID, Title: w.Name, Checkbox: true, Checked: w.Active})
+			name := w.Name
+			if w.NeedsSignIn || w.SignedInUntil != nil && !s.Now.Before(*w.SignedInUntil) {
+				name += " (needs company sign-in)"
+			}
+			children = append(children, Item{ID: ActionWorkspace + ":" + w.ID, Title: name, Checkbox: true, Checked: w.Active})
 			if w.Active {
 				active = w.Name
 			}
@@ -504,8 +512,8 @@ func updateItems(s State) []Item {
 	stays := func(title, tooltip string) []Item { return []Item{{Title: title, Tooltip: tooltip, Disabled: true}} }
 	switch u.State {
 	case "newer":
-		return stays("Newer than your server: ask your admin",
-			"pb "+u.Version+" is newer than your server ("+u.ServerVersion+"). Ask your admin to update it.")
+		return stays("Newer than your server",
+			"pb "+u.Version+" is newer than your server ("+u.ServerVersion+") and stays as it is.")
 	case "withdrawn":
 		return stays(u.ServerVersion+" was withdrawn: tell your admin",
 			u.ServerVersion+" was withdrawn. Your admin must update the server.")

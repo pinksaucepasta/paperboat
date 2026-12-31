@@ -43,6 +43,17 @@ type Business struct {
 type Providers struct {
 	WorkOS config.ProviderConfig `json:"workos"`
 	Stripe config.ProviderConfig `json:"stripe"`
+	// Google and Microsoft are the issuer addresses of a team's company sign-in there; Microsoft's is followed by the tenant.
+	Google    config.ProviderConfig `json:"google"`
+	Microsoft config.ProviderConfig `json:"microsoft"`
+	// GoogleDirectory is where the people and groups of a team's Google Workspace are read.
+	GoogleDirectory GoogleDirectory `json:"google_directory"`
+}
+
+// GoogleDirectory is Google's Directory API and where a service account gets its token for it.
+type GoogleDirectory struct {
+	BaseURL  string `json:"base_url"`
+	TokenURL string `json:"token_url"`
 }
 
 type Secrets struct {
@@ -60,6 +71,8 @@ func New() *Settings {
 		Providers: Providers{
 			WorkOS: config.ProviderConfig{BaseURL: "https://api.workos.com"},
 			Stripe: config.ProviderConfig{BaseURL: "https://api.stripe.com"},
+			Google: config.ProviderConfig{BaseURL: "https://accounts.google.com"}, Microsoft: config.ProviderConfig{BaseURL: "https://login.microsoftonline.com"},
+			GoogleDirectory: GoogleDirectory{BaseURL: "https://admin.googleapis.com", TokenURL: "https://oauth2.googleapis.com/token"},
 		},
 	}
 }

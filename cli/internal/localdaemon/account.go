@@ -7,8 +7,7 @@ import (
 )
 
 // AccountInventorySource also gives the account for the snapshot, after the refresh's machine list and reconcile: the
-// menu bar app reads it from the daemon and never asks the server itself (as Tailscale's systray reads only LocalAPI,
-// ~/ref/tailscale/client/systray/systray.go: menu.lc.Status, ProfileStatus, WatchIPNBus).
+// menu bar app reads it from the daemon and never asks the server itself.
 type AccountInventorySource interface {
 	// ReadAccount returns nil, nil when no local client wants the account (or nothing was read yet). readInbox reads the
 	// Team Inbox counts again; without it the last ones are kept.

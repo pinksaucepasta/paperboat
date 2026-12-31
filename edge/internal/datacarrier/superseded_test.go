@@ -7,9 +7,8 @@ import (
 	runtimewire "github.com/pinksaucepasta/paperboat/shared/runtimeattachment"
 )
 
-// A worker handover keeps the old admission only for the same machine's newer attachment
-// of the same route, up to DrainLimit (its open websockets finish; a 30 s cap cut them, 1006
-// prod canary 12-05..12-11); a withdrawal or a move to another machine ends it at once.
+// A worker handover keeps the old admission only for the same machine's newer attachment of the same
+// route, up to DrainLimit (open websockets finish); a withdrawal or a move to another machine ends it.
 func TestSupersededAdmissionIsBoundToTheSameMachinesNewerAttachment(t *testing.T) {
 	now := time.Now()
 	admission := func(session string, generation uint64, host string) ExpectedAdmission {

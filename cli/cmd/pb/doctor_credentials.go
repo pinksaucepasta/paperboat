@@ -18,9 +18,8 @@ const (
 	credentialRefusalThreshold = 3
 )
 
-// probeDoctorCredentials reads this machine's recent diagnostics events: a steady stream of machine-control
-// requests refused with 401 meant the server no longer accepted this machine's credentials, while doctor said
-// healthy (test-r26b, ~28 an hour all day, 2026-10-25).
+// probeDoctorCredentials reads this machine's recent diagnostics events: a steady stream of machine-control requests
+// refused with 401 means the server no longer accepts this machine's credentials.
 func probeDoctorCredentials(ctx context.Context) doctorpkg.Check {
 	check := doctorpkg.Check{Category: "local", Code: "machine_credentials", Status: doctorpkg.StatusUnavailable, Summary: "There is no record of this machine's recent server requests to check."}
 	if doctorDependenciesOf(ctx).renewalRefused() {

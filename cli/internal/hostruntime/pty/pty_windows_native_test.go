@@ -193,13 +193,13 @@ func TestNativeConPTYInterruptOvertakesAStuckPaste(t *testing.T) {
 	if elapsed := time.Since(started); elapsed > 3*time.Second {
 		t.Fatalf("Ctrl-C took %v behind a stuck paste", elapsed)
 	}
-	// Not asserted: that the flood dies. ConPTY has no input flush and no out-of-band interrupt (GenerateConsoleCtrlEvent from a
-	// helper inside the console is dropped by conhost, measured on Windows 11), so ETX queues behind the bytes conhost already
-	// accepted and the shell sees it only after reading them. What Interrupt guarantees is a bounded, final end of the stuck write.
+	// Not asserted: that the flood dies. ConPTY has no input flush and no out-of-band interrupt, so ETX
+	// queues behind the bytes conhost already accepted. Interrupt guarantees a bounded, final end of the
+	// stuck write.
 }
 
-// Interrupt must stop a foreground program that never reads its input and ignores the pipe ETX (cmd.exe running ping -t): Signal does it
-// through the descendant fallback, and the overtake path used to leave it running (it wrote the ETX and reported handled).
+// Interrupt must stop a foreground program that never reads its input and ignores the pipe ETX
+// (cmd.exe running ping -t): Signal does it through the descendant fallback.
 func TestNativeConPTYInterruptStopsAForegroundProgramThatIgnoresETX(t *testing.T) {
 	commandShell := os.Getenv("ComSpec")
 	if commandShell == "" {
@@ -225,8 +225,8 @@ func TestNativeConPTYInterruptStopsAForegroundProgramThatIgnoresETX(t *testing.T
 	}
 }
 
-// A PowerShell started from cmd.exe handles Ctrl-C itself: the command it runs stops and its prompt stays. The descendant fallback
-// used to terminate it as "the program cmd is waiting on", returning to cmd.exe (seen from a browser terminal, X-23).
+// A PowerShell started from cmd.exe handles Ctrl-C itself: its command stops and its prompt stays.
+// The descendant fallback must not terminate it as the program cmd is waiting on.
 func TestNativeConPTYInterruptKeepsAPowerShellStartedFromCmd(t *testing.T) {
 	commandShell := os.Getenv("ComSpec")
 	if commandShell == "" {
@@ -381,9 +381,8 @@ func TestNativeConPTYInterruptWithAPowerShellShellTerminatesNothing(t *testing.T
 // is the interrupt there: Interrupt reports true and the running ping stops (it prints Control-C), with the shell alive. This is
 // the proof the raw-mode check did not break interrupting a running command in PowerShell.
 func TestNativeConPTYInterruptStopsAPingRunInPowerShell(t *testing.T) {
-	// The enrolled host is started in its own process group, so it ignores Ctrl+C and its children inherit that
-	// (measured on the runner: flag 1 on session-owner, cmd, powershell, ping). Start from the same state: the
-	// adapter must clear it for the session child, or no ETX ever reaches ping.
+	// The enrolled host runs in its own process group, so it ignores Ctrl+C and its children inherit that.
+	// Start from the same state: the adapter must clear it for the session child, or no ETX reaches ping.
 	if err := setIgnoreCtrlC(true); err != nil {
 		t.Fatal(err)
 	}
@@ -568,8 +567,8 @@ func TestNativeConPTYTerminateRetainsCleanupFailureAndRecovers(t *testing.T) {
 	}
 }
 
-// F3-11 finding 5: a program that cleared ENABLE_PROCESSED_INPUT gets 0x03 as data, as on unix without ISIG: Interrupt
-// reports false (nothing cut or discarded), and the byte the caller then writes arrives as the key.
+// A program that cleared ENABLE_PROCESSED_INPUT gets 0x03 as data, as on unix without ISIG: Interrupt
+// reports false, and the byte the caller then writes arrives as the key.
 func TestNativeConPTYInterruptInRawModeIsData(t *testing.T) {
 	script := "[Console]::TreatControlCAsInput=$true; Write-Output 'raw-ready'; $k=[Console]::ReadKey($true); Write-Output ('KEY:'+[int]$k.KeyChar)"
 	process, output := startNativePTY(t, nativePowerShell(t), []string{"-NoProfile", "-NonInteractive", "-Command", script})

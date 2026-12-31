@@ -18,10 +18,10 @@ import (
 	wire "github.com/pinksaucepasta/paperboat/shared/peeridentity"
 )
 
-// TestPeerPolicyInvalidationCoversEveryMutationPathOnPostgres is the invalidation owner's contract (migration 334 and
-// the topic triggers): every write to a table the peer configuration reads notifies the parties it can affect, so the
-// in-memory documents of those endpoints are dropped and the next request rebuilds them from the database. A table
-// added to the document without a trigger, or a trigger that names the wrong party, fails here.
+// TestPeerPolicyInvalidationCoversEveryMutationPathOnPostgres is the invalidation owner's contract: every write to a
+// table the peer configuration reads notifies the parties it can affect, so the in-memory documents of those
+// endpoints are dropped and the next request rebuilds them from the database. A table added to the document without
+// a trigger, or a trigger that names the wrong party, fails here.
 func TestPeerPolicyInvalidationCoversEveryMutationPathOnPostgres(t *testing.T) {
 	dsn := os.Getenv("PAPERBOAT_TEST_DATABASE_DSN")
 	if dsn == "" {
@@ -106,7 +106,7 @@ func TestPeerPolicyInvalidationCoversEveryMutationPathOnPostgres(t *testing.T) {
 	// A scoped API token of the host's owner whose scope names one service, not published yet.
 	exec(`INSERT INTO paperboat.api_tokens(id,account_id,name,secret_hash,scope,expires_at) VALUES($1,$2,'ci',sha256(convert_to($1::text,'UTF8')),'[{"dst":["service:*"],"allow":["private_access"]}]',now()+interval '1 day')`, "pi_token_"+x, owner)
 	exec(`INSERT INTO paperboat.api_token_scope_rules(token_id,entry,target_kind,target_id,action,ports) VALUES($1,0,'service',$2,'private_access','[1,65535]')`, "pi_token_"+x, "pn_named_"+x)
-	const publishService = `INSERT INTO paperboat.machine_port_names(id,scope,name,port,machine_id,created_by) VALUES($1,'machine',$2,$3,$4,$5)`
+	const publishService = `INSERT INTO paperboat.machine_port_names(id,scope,owner_account_id,name,port,machine_id,created_by) VALUES($1,'machine',$5,$2,$3,$4,$5)`
 
 	// Every case is one write and the parties it must name; "" cases must name none of the listed parties.
 	// A team's change names the team, a key of every document of its members and machines (teamKeys); a write that ties an
@@ -137,7 +137,7 @@ func TestPeerPolicyInvalidationCoversEveryMutationPathOnPostgres(t *testing.T) {
 		{"machine service toggle", `WITH m AS (UPDATE paperboat.user_machines SET personal_auto_enabled=false,machine_service_policy_generation=machine_service_policy_generation+1 WHERE id=$1 RETURNING id),
  r AS (UPDATE paperboat.user_machine_access_sessions SET state='revoked',revoked_at=now(),revocation_reason='machine_service_policy_changed' WHERE user_machine_id=$1 AND state='active' AND machine_service_source_kind='automatic' RETURNING id)
  SELECT paperboat.publish_machine_topic(ARRAY[$1::text],'machine_services') FROM m`, []any{host}, []string{host}, false},
-		// A busy account's route, tunnel and service topics wake daemons but name nothing a document reads (migration 453).
+		// A busy account's route, tunnel and service topics wake daemons but name nothing a document reads.
 		{"private routes topic", `SELECT paperboat.publish_account_topic(ARRAY[$1::text],'private_routes')`, []any{owner}, []string{"account:" + owner}, true},
 		{"machine services topic", `SELECT paperboat.publish_account_topic(ARRAY[$1::text],'machine_services')`, []any{owner}, []string{"account:" + owner}, true},
 		{"peer network topic", `SELECT paperboat.publish_account_topic(ARRAY[$1::text],'peer_network')`, []any{owner}, []string{"account:" + owner}, false},

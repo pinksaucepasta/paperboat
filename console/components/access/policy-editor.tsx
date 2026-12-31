@@ -1,5 +1,6 @@
 "use client"
 
+import { WarningIcon } from "@phosphor-icons/react"
 import { useQuery } from "@tanstack/react-query"
 import { useEffect, useRef, useState } from "react"
 import { meQuery, useApiQuery } from "@/lib/api"
@@ -60,14 +61,14 @@ export function PolicyEditor({
   const note = readOnlyNote(policy)
 
   return (
-    <div className="flex flex-col gap-4">
+    <div className="flex flex-col gap-4" data-unsaved={dirty || undefined}>
       <div className="flex flex-wrap items-center gap-2 text-sm text-muted-foreground">
         <span className="min-w-40 flex-1">
           Version {policy.version} · saved <Time iso={policy.updated_at} relative />
         </span>
         {editable && (
           <>
-            <SchemaHelp file="policy" />
+            <SchemaHelp file="policy" personal={workspace === "personal"} />
             <Button
               variant="outline"
               size="lg"
@@ -94,6 +95,12 @@ export function PolicyEditor({
         )}
       </div>
       {note && <p className="text-sm text-muted-foreground">{note}</p>}
+      {policy.warnings?.map((warning) => (
+        <p key={warning} className="flex items-start gap-2 text-sm">
+          <WarningIcon aria-hidden weight="fill" className="mt-0.5 size-4 shrink-0 text-warning" />
+          <span className="min-w-0 wrap-anywhere">{warning}</span>
+        </p>
+      ))}
       {added && (
         <p className="text-sm" role="status">
           {added === "rules"
@@ -133,14 +140,14 @@ export function PolicyEditor({
 }
 
 /** The editor before its file is known: its own buttons and labels, with placeholders for what the file says. */
-export function PolicyEditorSkeleton() {
+export function PolicyEditorSkeleton({ workspace }: { workspace?: string }) {
   return (
     <div className="flex flex-col gap-4">
       <div className="flex flex-wrap items-center gap-2 text-sm">
         <span className="min-w-40 flex-1">
           <Skeleton className="h-3 w-64 max-w-full" />
         </span>
-        <SchemaHelp file="policy" />
+        <SchemaHelp file="policy" personal={workspace === "personal"} />
         {["Format", "Validate", "Discard"].map((label) => (
           <Button key={label} variant="outline" size="lg" disabled>
             {label}

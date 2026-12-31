@@ -7,6 +7,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/pinksaucepasta/paperboat/server/internal/limits"
 	"github.com/pinksaucepasta/paperboat/server/internal/tunnelstore"
 	"github.com/pinksaucepasta/paperboat/server/internal/workspacedomain"
 )
@@ -14,8 +15,10 @@ import (
 // A temporary tunnel gets its custom hostnames with its creation or is not created, stopping it takes them off, and its
 // owner may start again with the same ones at once.
 func TestTemporaryTunnelCustomDomainsOnPostgres(t *testing.T) {
-	f := newTRK07PostgresFixture(t)
-	account, machine := f.accounts[0], "mch_trk07_primary_"+f.suffix
+	f := newTunnelPostgresFixture(t)
+	// Two own domains on one temporary tunnel still count as one running tunnel.
+	limits.SetForTest(t, limits.Free, func(l *limits.Limits) { l.Publications = 1 })
+	account, machine := f.accounts[0], "mch_tunnel_primary_"+f.suffix
 	plain := strings.ReplaceAll(f.suffix, "_", "") // a host name takes no underscore
 	base := "leased-" + plain + ".example.test"
 	if _, err := f.database.SQL().ExecContext(t.Context(), `INSERT INTO paperboat.workspace_domains(id,account_id,hostname,challenge_reference,ownership_state,created_by_actor_id) VALUES($1,$2,$3,'x','verified',$2)`, "wsd_leased"+plain, account, base); err != nil {

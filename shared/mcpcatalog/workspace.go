@@ -20,14 +20,11 @@ const accountScope = "account:read"
 func workspaceTools() []Tool {
 	return []Tool{
 		New(Tool{Name: "team_get", Title: "Show a team", Toolset: "team",
-			Description: "Show a team's members with their roles, its machines and its open invitations. overview lists the teams."}, nil, nil, getTeam),
+			Description: "Show a team's members with their roles, its machines and its open invitations. overview lists the teams."}, nil, getTeam),
 		New(Tool{Name: "team_invite", Title: "Invite to a team", Toolset: "team", Kind: Change, OpenWorld: true, Scope: connectScope,
-			Description: "Invite a person to a team by email, as a member. They get an email. Needs the person's approval."}, nil,
-			func(in teamInviteInput, names Names) string {
-				return "Invite " + strconv.Quote(in.Email) + " to " + names.team(in.Team) + ". As a member they get what the team's policy gives members, and a seat may be billed."
-			}, inviteToTeam),
+			Description: "Invite a person to a team by email, as a member. They get an email, then what the team's policy gives members, and a seat may be billed."}, nil, inviteToTeam),
 		New(Tool{Name: "policy_get", Title: "Show the access policy", Toolset: "policy",
-			Description: "Show the workspace's access policy: who may do what on which machine, tunnel and service. People change it in the console or with pb policy."}, nil, nil,
+			Description: "Show the workspace's access policy: who may do what on which machine, tunnel and service. People change it in the console or with pb policy."}, nil,
 			func(ctx context.Context, c *Caller, _ Workspace) (any, error) {
 				var policy row
 				err := c.get(ctx, &policy, nil, "workspaces", c.Workspace, "policy")
@@ -35,19 +32,19 @@ func workspaceTools() []Tool {
 			}),
 		New(Tool{Name: "policy_explain", Title: "Explain access", Toolset: "policy",
 			Description: "Say who can do something and which rule decides. Give from, to and action for one answer; only to and action for everyone who can; only from for everything a person can do."},
-			nil, nil, explainPolicy),
+			nil, explainPolicy),
 		New(Tool{Name: "activity", Title: "Show activity", Toolset: "account", Scope: accountScope,
 			Description: "Show what happened in the workspace, newest first: who did what, when, from where and whether it was allowed."},
-			map[string][]string{"area": {"account", "machines", "sessions", "network", "files", "environment", "team", "agents", "billing", "support", "other"}, "result": {"success", "denied"}},
-			nil, showActivity),
+			map[string][]string{"area": {"account", "machines", "sessions", "network", "files", "environment", "recipes", "team", "agents", "billing", "support", "other", "automatic"}, "result": {"success", "denied"}},
+			showActivity),
 		New(Tool{Name: "recipe_list", Title: "List recipes", Toolset: "account", Scope: accountScope,
-			Description: "List recipes: what each sets up on a machine paired with it, and how many machines use it. Tokens are never shown."}, nil, nil,
+			Description: "List recipes: what each sets up on a machine paired with it, and how many machines use it. Tokens are never shown."}, nil,
 			func(ctx context.Context, c *Caller, _ Workspace) (any, error) {
-				var out row
-				if err := c.get(ctx, &out, nil, "workspaces", c.Workspace, "recipes"); err != nil {
+				recipes, err := c.all(ctx, nil, "workspaces", c.Workspace, "recipes")
+				if err != nil {
 					return nil, err
 				}
-				return Page{Items: rows(out, "recipes")}.each(func(r row) row {
+				return Page{Items: recipes}.each(func(r row) row {
 					return pick(r, "name", "revision", "recipe", "created_by", "updated_at", "expires_at", "last_used_at", "machines", "max_machines")
 				}), nil
 			}),
@@ -97,17 +94,14 @@ func getTeam(ctx context.Context, c *Caller, in struct {
 			out[list.name+"_note"] = "only the first 100 are shown"
 		}
 	}
-	var invitations struct {
-		Items []row `json:"items"`
-	}
-	err = c.get(ctx, &invitations, url.Values{"state": {"pending"}, "limit": {"100"}, "offset": {"0"}}, "teams", id, "invitations")
+	invitations, err := c.all(ctx, url.Values{"state": {"pending"}}, "teams", id, "invitations")
 	var refused *Error
 	if errors.As(err, &refused) && refused.Status == http.StatusForbidden { // a member's role may not see them
 		return out, nil
 	}
-	if len(invitations.Items) > 0 {
+	if len(invitations) > 0 {
 		list := []row{}
-		for _, item := range invitations.Items {
+		for _, item := range invitations {
 			list = append(list, pick(item, "email", "role", "expires_at"))
 		}
 		out["invitations"] = list
@@ -144,7 +138,7 @@ func inviteToTeam(ctx context.Context, c *Caller, in teamInviteInput) (any, erro
 func explainPolicy(ctx context.Context, c *Caller, in struct {
 	Workspace
 	From   string `json:"from,omitempty" jsonschema:"user:<email> or another subject the policy names"`
-	To     string `json:"to,omitempty" jsonschema:"machine:<name>, tag:<name>, tunnel:<name>, service:<machine>/<name>"`
+	To     string `json:"to,omitempty" jsonschema:"machine:<name>, tag:<name>, tunnel:<name>, service:<machine>/<name>, service:<machine>/<network>/<IP or range>"`
 	Action string `json:"action,omitempty" jsonschema:"terminal, exec, files, ssh, ports or another action the policy names"`
 	Port   int    `json:"port,omitempty"`
 }) (any, error) {
@@ -212,7 +206,7 @@ func showActivity(ctx context.Context, c *Caller, in struct {
 
 // overviewTool is the one call that tells an agent where it is.
 var overviewTool = New(Tool{Name: "overview", Title: "Overview", Toolset: "overview",
-	Description: "Start here: machines and what is online, tunnels, services and teams in one small answer."}, nil, nil,
+	Description: "Start here: machines and what is online, tunnels, services and teams in one small answer."}, nil,
 	func(ctx context.Context, c *Caller, _ Workspace) (any, error) {
 		out := row{"workspace": c.Workspace}
 		for name, value := range c.About {

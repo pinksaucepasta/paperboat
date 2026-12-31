@@ -3,10 +3,13 @@
 package ownerpath
 
 import (
+	"errors"
+	"fmt"
 	"os"
 	"os/user"
 	"path/filepath"
 	"strconv"
+	"syscall"
 	"testing"
 )
 
@@ -71,6 +74,55 @@ func TestCheckAncestorsAcceptsTheOwnersPrivateGroup(t *testing.T) {
 	}
 	if err := CheckAncestors(filepath.Join(parent, "private"), os.Geteuid()); err != nil {
 		t.Fatalf("a parent writable only by the owner's private group was refused: %v", err)
+	}
+}
+
+// A group named after its owner is private only while nobody else is in it: `usermod -aG alice www-data` lets the web
+// server write alice's group-writable directories.
+func TestPrivateGroupHasNoOtherMember(t *testing.T) {
+	const accounts = "root:x:0:0::/root:/bin/sh\nalice:x:1000:1000::/home/alice:/bin/sh\nbob:x:1001:1001::/home/bob:/bin/sh\n"
+	for name, c := range map[string]struct {
+		groups, accounts string
+		want             bool
+	}{
+		"alone":                   {"alice:x:1000:\n", accounts, true},
+		"herself and root listed": {"alice:x:1000:alice,root\n", accounts, true},
+		"another member":          {"alice:x:1000:www-data\n", accounts, false},
+		"another after her":       {"alice:x:1000:alice,bob\n", accounts, false},
+		"second line of the gid":  {"alice:x:1000:\nshared:x:1000:bob\n", accounts, false},
+		"primary group of bob":    {"alice:x:1000:\n", accounts + "carol:x:1002:1000::/:/bin/sh\n", false},
+		"named otherwise":         {"staff:x:1000:\n", accounts, false},
+		"not listed":              {"bob:x:1001:\n", accounts, false},
+	} {
+		if got := onlyOwnerInGroup(c.groups, c.accounts, "alice", 1000, 1000); got != c.want {
+			t.Errorf("%s: %v, want %v", name, got, c.want)
+		}
+	}
+}
+
+// CheckAncestors asks the member list.
+func TestCheckAncestorsRefusesASharedPrivateGroup(t *testing.T) {
+	owner, err := user.LookupId(strconv.Itoa(os.Geteuid()))
+	if err != nil || os.Geteuid() == 0 {
+		t.Skip("needs an account that is not root")
+	}
+	parent := filepath.Join(t.TempDir(), "shared")
+	if err := os.Mkdir(parent, 0o770); err != nil || os.Chmod(parent, 0o770) != nil {
+		t.Fatal(err)
+	}
+	info, err := os.Stat(parent)
+	if err != nil {
+		t.Fatal(err)
+	}
+	before := groupFile
+	defer func() { groupFile = before }()
+	groupFile = filepath.Join(t.TempDir(), "group")
+	line := fmt.Sprintf("%s:x:%d:somebody\n", owner.Username, info.Sys().(*syscall.Stat_t).Gid)
+	if err := os.WriteFile(groupFile, []byte(line), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	if err := CheckAncestors(filepath.Join(parent, "private"), os.Geteuid()); !errors.Is(err, ErrChangeableByOthers) {
+		t.Fatalf("a parent another member of the group can write: %v", err)
 	}
 }
 

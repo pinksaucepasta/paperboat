@@ -61,7 +61,7 @@ func TestResumeSecretLivesWithItsStream(t *testing.T) {
 }
 
 // During a network cut the resume dial and then a grant dial fail without reaching the host. The secret is unused, so
-// the first redial after the cut still resumes (it waited 13-28 s for a grant and the host's edge attachment).
+// the first redial after the cut still resumes.
 func TestAResumeThatNeverReachedTheHostKeepsItsSecret(t *testing.T) {
 	owners := &inputOwners{entries: make(map[inputOwnerKey]inputOwnerEntry)}
 	previousOwners := terminalInputOwners

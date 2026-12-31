@@ -17,11 +17,9 @@ const doctorRepairTimeout = 6 * time.Minute
 // repairAdminDo sends a repair step to paperboatd, starting its stopped unit first; a variable for tests.
 var repairAdminDo = daemoncmd.AdminDoStarting
 
-// platformDoctorRepair asks paperboatd to repair (re-create directories and ownership, restart the host child, and on
-// Windows repair PaperboatSshd) and
-// then to go online, which also undoes `pb daemon stop`. A unit an administrator stopped (systemctl, launchctl, SCM)
-// is started first, with sudo where that needs root (P-14). Without an installation there is nothing to repair: the
-// report that follows says Paperboat is not installed (win-diff-3 F3; it was a bare refusal and no report).
+// platformDoctorRepair asks paperboatd to repair (directories and ownership, the host child, PaperboatSshd on Windows)
+// and then to go online, which also undoes `pb daemon stop`. A unit an administrator stopped is started first, with
+// sudo where that needs root. Without an installation there is nothing to repair: the report says so.
 func platformDoctorRepair(ctx context.Context) error {
 	if installed, err := doctorDependenciesOf(ctx).serviceInstalled(ctx); err == nil && !installed {
 		return nil

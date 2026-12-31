@@ -125,7 +125,7 @@ func TestPlatformCertificateRevokePreservesMarkerFailureWithCoordinatorCause(t *
 }
 
 // The worker reconciles every tick; a target that already records the current certificate as ready must not be
-// rewritten (it was 4 writes a second on two rows in production).
+// rewritten.
 func TestPlatformTargetAlreadyReadyOnlyWhenNothingWouldChange(t *testing.T) {
 	expires := time.Date(2027, 1, 2, 3, 4, 5, 0, time.UTC)
 	target := tunnelcert.PlatformCertificateTarget{CertificateState: "ready", CertificateReference: "cert-1", CertificateExpiresAt: expires}

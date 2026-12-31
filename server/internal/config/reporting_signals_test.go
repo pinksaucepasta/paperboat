@@ -7,7 +7,7 @@ import (
 
 func TestReportingSignalDefaults(t *testing.T) {
 	r := Default().Reporting
-	if r.LogsEnabled == nil || *r.LogsEnabled || r.MetricsEnabled == nil || *r.MetricsEnabled || r.TracesSampleRate == nil || *r.TracesSampleRate != DefaultTracesSampleRate || r.WorkerStallTimeout != 0 {
+	if r.LogsEnabled == nil || !*r.LogsEnabled || r.MetricsEnabled == nil || *r.MetricsEnabled || r.TracesSampleRate == nil || *r.TracesSampleRate != DefaultTracesSampleRate || r.WorkerStallTimeout != 0 {
 		t.Fatalf("reporting signal defaults = %+v", r)
 	}
 	bad := Default()
@@ -43,23 +43,5 @@ func TestReportingFleetConfiguration(t *testing.T) {
 		if err == nil && (cfg.Reporting.Region != scenario.region || cfg.Reporting.Instance != scenario.instance) {
 			t.Fatal("fleet configuration lost")
 		}
-	}
-}
-
-func TestReportingHealthMonitorRequiresExplicitEnabledReporting(t *testing.T) {
-	c := Default()
-	c.Reporting.HealthMonitor = "paperboat-health"
-	if c.Validate() == nil {
-		t.Fatal("monitor enabled without reporting")
-	}
-	c.Reporting.Enabled = true
-	c.Reporting.Release = "test"
-	c.Secrets.SentryDSN = "https://public@example.test/1"
-	if err := c.Validate(); err != nil {
-		t.Fatal(err)
-	}
-	c.Reporting.HealthMonitor = "private.example.test"
-	if c.Validate() == nil {
-		t.Fatal("invalid monitor accepted")
 	}
 }

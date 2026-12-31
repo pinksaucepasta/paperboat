@@ -1,6 +1,6 @@
 #!/bin/bash
-# ssh_refusals.sh HOST BINARY  (check id: ssh-refusals, CHECKLIST F5-09)
-# A refused SSH connection says why in pb's own words (F5-09), not only OpenSSH's "Connection closed". Pairs
+# ssh_refusals.sh HOST BINARY  (check id: ssh-refusals)
+# A refused SSH connection says why in pb's own words, not only OpenSSH's "Connection closed". Pairs
 # two FRESH throwaway containers on HOST (as ssh_other_user.sh), connects once, then for each case plain ssh must
 # print a "pb:" line naming it: the target's sshd stopped (sshd refusing / not set up), the target machine paused
 # (offline), this computer's Paperboat service stopped. Each case is undone before the next. (No access is the
@@ -88,7 +88,7 @@ EOF
 )
 detail=$(grep -E "^CASE " <<<"$res" | tr '\n' ' ')
 ok=1
-# P-13: a stopped sshd is always "could not connect to its SSH server" (the host waits for its refusal line).
+# A stopped sshd is always "could not connect to its SSH server" (the host waits for its refusal line).
 grep -qE "CASE sshd_stopped \[[^]]*pb: Paperboat on the machine could not connect to its SSH server; check that Remote Login or sshd is running there" <<<"$res" || ok=0
 grep -qE "CASE machine_offline \[[^]]*pb: Paperboat could not (reach |open the SSH connection to )" <<<"$res" || ok=0
 grep -qE "CASE service_stopped \[[^]]*pb: this computer.s Paperboat service is not running" <<<"$res" || ok=0

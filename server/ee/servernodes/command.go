@@ -14,7 +14,7 @@ import (
 	"time"
 
 	"github.com/pinksaucepasta/paperboat/server/internal/buildinfo"
-	"github.com/pinksaucepasta/paperboat/server/internal/jobmonitor"
+	"github.com/pinksaucepasta/paperboat/server/internal/commandreport"
 	"github.com/pinksaucepasta/paperboat/shared/edgeports"
 	"github.com/pinksaucepasta/paperboat/shared/httpaccess"
 	"github.com/pinksaucepasta/paperboat/shared/reporting"
@@ -45,7 +45,7 @@ func Command(args []string, stdout, stderr io.Writer) error {
 		return fmt.Errorf("listen for the claim on %s: %w", *listen, err)
 	}
 	// The claim endpoint's own failures and its goroutine's panic reach the tracker when reporting is configured.
-	reports := jobmonitor.LogsFromEnv()
+	reports := commandreport.FromEnv()
 	defer reports.Close()
 	reports.ReportGoroutinePanics("service_lifecycle")
 	srv := &http.Server{Handler: httpaccess.Wrap(httpaccess.Options{Server: "enroll_node", Report: claimFailureReporter(reports)}, u), TLSConfig: u.TLSConfig(), ReadHeaderTimeout: 5 * time.Second}
@@ -73,7 +73,7 @@ func Command(args []string, stdout, stderr io.Writer) error {
 
 // claimFailureReporter reports the claim endpoint's 5xx answers once per streak of each status and code: a claim
 // retried against a broken endpoint is one event, not one per attempt.
-func claimFailureReporter(reports *jobmonitor.Monitor) func(context.Context, httpaccess.Failure) {
+func claimFailureReporter(reports *commandreport.Reporter) func(context.Context, httpaccess.Failure) {
 	var streaks reporting.Streaks
 	return func(_ context.Context, failure httpaccess.Failure) {
 		if streaks.Fail(strconv.Itoa(failure.Status)+"/"+failure.Code, "", false, true).Raise {

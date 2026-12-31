@@ -70,14 +70,15 @@ func childPath(path string, uid uint32) string {
 	return strings.Join(entries, string(filepath.ListSeparator))
 }
 
-// adminEnvironment is what an administrator sets on the service itself (a systemd drop-in, launchd's
-// EnvironmentVariables, docker run -e) for the children: the proxy policy, the control plane's CA file and issuer,
-// the config repository hosts. paperboatd passes these on from its own environment, which as root is the service
-// manager's, never the login user's. The worker checks each value: an invalid proxy refuses to start it.
+// adminEnvironment is what an administrator sets on the service itself (systemd drop-in, launchd
+// EnvironmentVariables, docker run -e) for the children: proxy policy, control plane CA file and
+// issuer, config repository hosts and certificate authorities. paperboatd passes them on from its own
+// environment, never the login user's. The worker checks each value; an invalid proxy refuses start.
 var adminEnvironment = []string{
 	"PAPERBOAT_HTTP_PROXY", "PAPERBOAT_HTTPS_PROXY", "PAPERBOAT_NO_PROXY",
 	"HTTP_PROXY", "HTTPS_PROXY", "NO_PROXY", "http_proxy", "https_proxy", "no_proxy",
 	"PAPERBOAT_CONTROL_CA_FILE", "PAPERBOAT_CONTROL_ISSUER", "PAPERBOAT_CONFIG_REPOSITORY_HOSTS",
+	"SSL_CERT_FILE", "SSL_CERT_DIR", "CURL_CA_BUNDLE", "GIT_SSL_CAINFO", "NODE_EXTRA_CA_CERTS", // usermode.CABundleVariables, and Go's directory
 }
 
 // unsafeEnvironment is the one list of variables that change how a program is loaded or resolves names (the dynamic
@@ -162,7 +163,7 @@ func (p *unixPlatform) childEnvironment(account childAccount, record statedir.In
 		environment = append(environment, usermode.Env+"=1") // the child resolves the same statedir.Base
 		// User mode places state and sockets by these (statedir.userBase, usermode.RuntimeDir): a child without them
 		// would split from paperboatd's. Same account, so nothing crosses a privilege boundary.
-		for _, name := range []string{"XDG_STATE_HOME", "XDG_RUNTIME_DIR", "TMPDIR"} {
+		for _, name := range usermode.DirectoryVariables {
 			if value := os.Getenv(name); filepath.IsAbs(value) {
 				environment = append(environment, name+"="+value)
 			}

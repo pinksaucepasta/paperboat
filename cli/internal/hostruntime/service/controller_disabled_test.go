@@ -8,8 +8,8 @@ import (
 	"testing"
 )
 
-// S10 (update matrix 12-05): a daemon the owner disabled is not started by an upgrade; Apply writes nothing to
-// launchd after the bootout and says it stays disabled, instead of kickstarting until the 90 s bound.
+// A daemon the owner disabled is not started by an upgrade; Apply writes nothing to launchd after the
+// bootout and says it stays disabled.
 func TestApplyLeavesADisabledDaemonDisabled(t *testing.T) {
 	absent := errors.New("launchctl bootout: Could not find service in domain: No such process")
 	for _, value := range []string{"disabled", "true"} {

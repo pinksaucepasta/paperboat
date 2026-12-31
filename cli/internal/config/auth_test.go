@@ -1052,7 +1052,7 @@ func TestPublishCredentialLocation(t *testing.T) {
 }
 
 // A second config without profile_dir keeps its sign-in next to it; the default config keeps the
-// default profile (a --config login replaced a recipe machine's own session on Windows, F26).
+// default profile.
 func TestSecondConfigHasItsOwnProfileDir(t *testing.T) {
 	shorttemp.LocalRoot(t)
 	root := t.TempDir()

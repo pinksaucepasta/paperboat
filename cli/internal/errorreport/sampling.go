@@ -6,12 +6,10 @@ import (
 	"sync"
 )
 
-// DefaultSuccessSampleEvery is the one place that says how many successful routine observations (daemon polls and
-// other TransportOperation requests) share one exported log and trace: 1 in 10. PB_SENTRY_SUCCESS_SAMPLE_EVERY
-// overrides it; 1 sends every one. Failed, rejected and canceled observations, exceptions and faults are never
-// sampled, and the operation count and duration metrics stay complete.
-// Prior art: cloudflared reports errors only (cmd/cloudflared/tunnel/cmd.go:328-331), Tailscale gates uploads by
-// verbosity (logtail/logtail.go:379-382), Teleport samples traces by ratio (lib/observability/tracing/tracing.go:241).
+// DefaultSuccessSampleEvery is how many successful routine observations (daemon polls and other
+// TransportOperation requests) share one exported log and trace. PB_SENTRY_SUCCESS_SAMPLE_EVERY
+// overrides it; 1 sends every one. Failures, cancellations, exceptions and faults are never sampled,
+// and the count and duration metrics stay complete.
 const DefaultSuccessSampleEvery = 10
 
 // successSampleEvery reads the override; ok is false for a value that is not a whole number of at least 1.

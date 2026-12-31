@@ -1,10 +1,20 @@
 "use client"
 
+import { TextSkeleton } from "@/components/skeletons"
+import { phoneAddress } from "@/lib/machine-addresses"
 import { CaretDownIcon, HardDrivesIcon } from "@phosphor-icons/react"
-import { useOwnerName, edgesQuery, machineLatencyQuery, useApiQuery, type Machine } from "@/lib/api"
+import { useEffect, useState } from "react"
+import {
+  useOwnerName,
+  edgesQuery,
+  machineLatencyQuery,
+  useApiQuery,
+  type Machine,
+  type MachineLatency,
+} from "@/lib/api"
 import { formatPlatform } from "@/lib/format"
-import { MachineAddressDetail } from "@/components/machine-address"
-import { addressTips, phoneAddress } from "@/lib/machine-addresses"
+import { answersWithin, keepAwakeNote } from "@/lib/keep-awake"
+import { IpDetails, LastSeenDetail, MachineAddressDetail } from "@/components/machine-address"
 import { Time } from "@/components/time"
 import { useLastCount } from "@/lib/last-count"
 import { cn } from "@/lib/utils"
@@ -15,7 +25,7 @@ import { useFeature } from "@/lib/features"
 import { InfoTip } from "@/components/info-tip"
 import { useCurrentMachine, useMachineLoading } from "@/components/machine-shell"
 import { machineVersion } from "@/components/machine-status"
-import { StatusDot } from "@/components/status-dot"
+import { StatusDot, WithDot } from "@/components/status-dot"
 import { MachineUpdate, UpdateAttention, updateNeedsAttention } from "@/components/machine-update"
 import { useKeepAwake } from "@/components/machine-actions"
 import { Skeleton } from "@/components/ui/skeleton"
@@ -31,9 +41,32 @@ import {
 export function MachineOverview() {
   const machine = useCurrentMachine()
   const owner = useOwnerName(machine)
-  const phone = phoneAddress(machine.assigned_ip)
   const version = machineVersion(machine)
-  if (useMachineLoading()) return <OverviewSkeleton />
+  const loading = useMachineLoading()
+  // Which of the rows this machine has (it need not have an owner, an address or tags), a bit each, for the next time.
+  const has: Record<string, unknown> = {
+    Owner: owner,
+    "Computer IP": machine.assigned_ip,
+    "App IP": phoneAddress(machine.assigned_ip),
+    OS: machine.platform,
+    Version: version,
+    "Keep awake": machine.availability,
+    "Home folder": machine.workspace_root,
+    Added: machine.enrolled_at,
+    "Last seen": machine.online || machine.last_seen_at,
+    Tags: machine.tags?.length,
+  }
+  const bits = Object.values(has).reduce<number>((sum, value, bit) => sum + (value ? 1 << bit : 0), 0)
+  const last = useLastCount("details:{machine}", loading ? undefined : bits)
+  if (loading)
+    return (
+      <OverviewSkeleton
+        labels={detailLabels.filter((label) => {
+          const bit = Object.keys(has).indexOf(label)
+          return bit < 0 || (last === undefined ? label !== "Tags" : last & (1 << bit))
+        })}
+      />
+    )
 
   return (
     <div className="flex flex-col gap-10">
@@ -45,16 +78,7 @@ export function MachineOverview() {
           <Detail label="Address" control>
             <MachineAddressDetail machine={machine} />
           </Detail>
-          {machine.assigned_ip && (
-            <Detail label="Computer IP" tip={<IpTip name="Computer IP" />} mono copy={machine.assigned_ip}>
-              {machine.assigned_ip}
-            </Detail>
-          )}
-          {phone && (
-            <Detail label="Phone IP" tip={<IpTip name="Phone IP" />} mono copy={phone}>
-              {phone}
-            </Detail>
-          )}
+          <IpDetails machine={machine} />
           {machine.platform && (
             <Detail label="OS">
               {formatPlatform(machine.platform)} {machine.architecture}
@@ -62,8 +86,10 @@ export function MachineOverview() {
           )}
           {version && (
             <Detail label="Version">
-              <span className="inline-flex items-center gap-1.5">
-                <span className="font-mono text-code">{version}</span>
+              <span className="flex min-w-0 items-center gap-1.5">
+                <span className="min-w-0 truncate font-mono text-code" title={version}>
+                  {version}
+                </span>
                 <MachineUpdate machine={machine} />
                 <UpdateHealth machine={machine} />
               </span>
@@ -87,11 +113,7 @@ export function MachineOverview() {
               <Time iso={machine.enrolled_at} />
             </Detail>
           )}
-          {(machine.online || machine.last_seen_at) && (
-            <Detail label="Last seen">
-              {machine.online ? "Connected" : <Time iso={machine.last_seen_at!} relative />}
-            </Detail>
-          )}
+          <LastSeenDetail machine={machine} />
           {machine.tags && machine.tags.length > 0 && <Detail label="Tags">{machine.tags.join(", ")}</Detail>}
           <Detail label="Machine ID" mono copy={machine.id}>
             {machine.id}
@@ -105,14 +127,23 @@ export function MachineOverview() {
 }
 
 /** The loaded Overview's grid, edge cards and danger zone, with placeholders for the values. */
-function OverviewSkeleton() {
+function OverviewSkeleton({ labels }: { labels: string[] }) {
   return (
     <div className="flex flex-col gap-10">
       <Section title="Details">
         <dl className={detailsGrid}>
-          {detailLabels.map((label) => (
-            <Detail key={label} label={label} tip={label === "Front desk" && <FrontDeskTip />}>
-              <Skeleton className="h-4 w-32 max-w-full" />
+          {labels.map((label) => (
+            <Detail
+              key={label}
+              label={label}
+              tip={label === "Front desk" && <FrontDeskTip />}
+              mono={copied.includes(label)}
+            >
+              {/* What is copied is a button, with a little room around its text. */}
+              <TextSkeleton
+                line={copied.includes(label) ? "my-1.5" : label === "Front desk" ? "h-8" : ""}
+                className="w-32"
+              />
             </Detail>
           ))}
         </dl>
@@ -124,6 +155,7 @@ function OverviewSkeleton() {
           title="Remove machine"
           description="It loses access right away and its open sessions end."
           action="Remove"
+          disabled
           onAction={() => {}}
         />
       </DangerZonePanel>
@@ -134,12 +166,14 @@ function OverviewSkeleton() {
 /** Two columns where a value has room: beside the sidebar (md) half a tablet is too narrow for an address or a port. */
 const detailsGrid = "grid border-t border-divider sm:gap-x-10 sm:max-md:grid-cols-2 lg:grid-cols-2"
 
+const copied = ["Address", "Computer IP", "App IP", "Home folder", "Machine ID"]
+
 const detailLabels = [
   "Name",
   "Owner",
   "Address",
   "Computer IP",
-  "Phone IP",
+  "App IP",
   "OS",
   "Version",
   "Keep awake",
@@ -147,12 +181,9 @@ const detailLabels = [
   "Home folder",
   "Added",
   "Last seen",
+  "Tags",
   "Machine ID",
 ]
-
-const IpTip = ({ name }: { name: "Computer IP" | "Phone IP" }) => (
-  <InfoTip label={`About ${name}`}>{name === "Phone IP" ? addressTips.phone : addressTips.computer}</InfoTip>
-)
 
 /**
  * Only says something when an update was rolled back. Recovery is the panel above; "unknown" (the
@@ -164,14 +195,14 @@ function UpdateHealth({ machine }: { machine: Machine }) {
   const rollbacks = availability.update_rollbacks
   if (availability.update_health !== "healthy" || rollbacks === 0) return null
   return (
-    <span className="text-muted-foreground">
+    <span className="min-w-0 truncate text-muted-foreground">
       · {rollbacks === 1 ? "last update rolled back" : `${rollbacks} updates rolled back`}
     </span>
   )
 }
 
 /** What the machine measured to the edges and relays it can use; empty until it has reported. */
-type Relay = { id: string; name: string; self_hosted?: boolean; latency_ms?: number }
+type Relay = { id: string; name: string; self_hosted?: boolean; connected?: boolean; latency_ms?: number }
 
 /**
  * Where this machine's traffic goes: Paperboat's edge regions (tunnels), your own,
@@ -183,10 +214,12 @@ function Network() {
   const { data: edges, isError } = useApiQuery(edgesQuery)
   const loading = useMachineLoading()
   // The loading stand-in's id is not a machine: asking for its latency answers 404.
-  const { data: measured, isPending: measuring } = useApiQuery({
+  const { data: latency, isPending: measuring } = useApiQuery({
     ...machineLatencyQuery(machine.id),
     enabled: !loading,
   })
+  const measured = latency?.items
+  const silentSince = latency?.relays_silent_since
   const edgeLatency = new Map(
     (measured ?? []).filter((item) => item.role === "edge").map((item) => [item.region, item]),
   )
@@ -205,10 +238,10 @@ function Network() {
   const shown = (used.length ? used : tiles).toSorted((a, b) => rtt(a.id) - rtt(b.id))
   const relays: Relay[] = (measured ?? [])
     .filter((item) => item.role === "relay")
-    .map((item) => ({ id: item.region, name: item.name, self_hosted: item.self_hosted, latency_ms: item.rtt_ms }))
+    .map(({ region, rtt_ms, ...item }) => ({ ...item, id: region, latency_ms: rtt_ms }))
   // As many placeholders as this machine had regions the last time, so what is below stays where it is.
-  const lastTiles = useLastCount(`edges:${machine.id}`, isPending || isError ? undefined : shown.length) || 2
-  const lastRelays = useLastCount(`relays:${machine.id}`, measured && relays.length) || 1
+  const lastTiles = useLastCount("edges:{machine}", isPending || isError ? undefined : shown.length) ?? 2
+  const lastRelays = useLastCount("relays:{machine}", measured && relays.length) ?? 1
   const tilesLoading = Array.from({ length: lastTiles }, (_, index) => <EdgeTileSkeleton key={index} />)
 
   return (
@@ -222,10 +255,16 @@ function Network() {
               {used.length > 1 && "The machine stays connected to both."}
             </InfoTip>
           </h3>
-          {!isPending && shown.length === 0 && (
-            <p className="text-sm text-muted-foreground">
-              {isError ? "Couldn’t load regions" : "No regions available"}
-            </p>
+          {(isPending ? lastTiles : shown.length) === 0 && (
+            <div className="text-sm text-muted-foreground">
+              {isPending ? (
+                <TextSkeleton className="w-36" />
+              ) : isError ? (
+                "Couldn’t load regions"
+              ) : (
+                "No regions available"
+              )}
+            </div>
           )}
           <div className="grid gap-3 empty:hidden sm:grid-cols-2">
             {isPending
@@ -248,15 +287,30 @@ function Network() {
           </h3>
           {relays.length > 0 ? (
             <RelayList relays={relays} />
+          ) : measuring && lastRelays === 0 ? (
+            <TextSkeleton className="w-64" />
           ) : measuring ? (
             <RelayListSkeleton rows={lastRelays} />
+          ) : silentSince ? (
+            <p className="text-sm text-muted-foreground">
+              No answer from the relays to {machine.alias} since <Time iso={silentSince} />. Check its network and
+              firewall.
+            </p>
           ) : (
-            <p className="text-sm text-muted-foreground">No relay times from {machine.alias} in the last hour.</p>
+            <p className="text-sm text-muted-foreground">{noRelayTimes(latency?.relays_missing, machine.alias)}</p>
           )}
         </div>
       </div>
     </Section>
   )
+}
+
+/** Why a machine has no relay times (the server's relays_missing). */
+export function noRelayTimes(why: MachineLatency["relays_missing"], name: string) {
+  if (why === "offline") return `No relay times while ${name} is offline.`
+  if (why === "no_relay") return `No relay is ready for ${name}.`
+  if (why === "signed_out") return `${name} measures relays once somebody who manages it is signed in there.`
+  return `No relay times from ${name} in the last hour.`
 }
 
 function Hosting({ selfHosted, className }: { selfHosted?: boolean; className?: string }) {
@@ -290,8 +344,9 @@ function EdgeTile({
     <div className="surface-pattern flex flex-col gap-3 p-4">
       {/* Fixed height, so a tile with a status word lines up with one without. */}
       <div className="flex h-[1lh] items-center gap-2">
-        <span className="font-medium trim-cap">{name}</span>
-        {status && <StatusDot online={ready} />}
+        <WithDot capitals dot={status && <StatusDot online={ready} />}>
+          <span className="font-medium trim-cap">{name}</span>
+        </WithDot>
         {status && !ready && (
           <span className="text-xs text-muted-foreground trim-cap">
             {status === "draining" ? "Being replaced" : "Not reachable"}
@@ -313,16 +368,16 @@ function EdgeTileSkeleton() {
       <div className="flex h-[1lh] items-center">
         <Skeleton className="h-4 w-20" />
       </div>
-      <div className="flex items-center justify-between text-sm">
-        <Skeleton className="h-4 w-20" />
-        <Skeleton className="my-1.5 h-4 w-28" />
+      <div className="flex items-baseline justify-between text-sm">
+        <TextSkeleton className="w-20" />
+        <TextSkeleton line="font-mono text-code text-lg" className="w-14" />
       </div>
     </div>
   )
 }
 
 /** Fastest first, in columns, each with a bar scaled to the slowest relay for quick comparison. */
-function RelayList({ relays }: { relays: Relay[] }) {
+export function RelayList({ relays }: { relays: Relay[] }) {
   const sorted = [...relays].sort((a, b) => (a.latency_ms ?? Infinity) - (b.latency_ms ?? Infinity))
   const slowest = Math.max(1, ...sorted.map((relay) => relay.latency_ms ?? 0))
   return (
@@ -333,6 +388,7 @@ function RelayList({ relays }: { relays: Relay[] }) {
           <div className="flex items-baseline gap-2 text-sm">
             <span className="truncate">{relay.name}</span>
             {relay.self_hosted && <Hosting selfHosted className="text-xs" />}
+            {relay.connected && <span className="text-xs text-muted-foreground">Connected</span>}
             <Latency value={relay.latency_ms} className="ml-auto" />
           </div>
           <div className="h-0.5 overflow-hidden rounded-full bg-foreground/8">
@@ -355,9 +411,9 @@ function RelayListSkeleton({ rows }: { rows: number }) {
     <div className="grid gap-x-8 sm:grid-cols-2 lg:grid-cols-3">
       {Array.from({ length: rows }, (_, index) => (
         <div key={index} className="flex flex-col gap-2 py-3">
-          <div className="flex h-[1lh] items-center justify-between text-sm">
-            <Skeleton className="h-4 w-20" />
-            <Skeleton className="h-4 w-12" />
+          <div className="flex items-baseline justify-between text-sm">
+            <TextSkeleton className="w-20" />
+            <TextSkeleton line="font-mono text-code" className="w-12" />
           </div>
           <div className="h-0.5 rounded-full bg-foreground/8" />
         </div>
@@ -389,26 +445,34 @@ function Section({ title, children }: { title: string; children: React.ReactNode
  * Reads like the other details ("On"); those who manage the machine change it from the same
  * caret menu the address uses. Until the machine confirms a change, a muted note says so.
  */
+/** Whether `waiting` for this version has lasted longer than an answer takes. */
+function useWaited(waiting: boolean, version: number) {
+  const [over, setOver] = useState<number>()
+  useEffect(() => {
+    if (!waiting) return
+    const timer = setTimeout(() => setOver(version), answersWithin)
+    return () => {
+      clearTimeout(timer)
+      setOver(undefined)
+    }
+  }, [waiting, version])
+  return waiting && over === version
+}
+
 function KeepAwake({ machine }: { machine: Machine }) {
   const keepAwake = useKeepAwake(machine)
   const availability = machine.availability!
+  const waited = useWaited(availability.status === "pending" && machine.online, availability.desired_version)
   const on = availability.desired_mode === "keep_awake"
-  const note =
-    availability.status === "unsupported"
-      ? "Not supported on this machine"
-      : availability.status === "error"
-        ? "Couldn’t apply"
-        : availability.status === "pending"
-          ? `Waiting for ${machine.alias}`
-          : undefined
+  const note = keepAwakeNote(availability.status, machine.alias, waited)
   const value = on ? "On" : "Off"
   return (
-    <span className="flex items-center gap-2">
-      {machine.can_manage && availability.status !== "unsupported" ? (
+    <span className="flex min-w-0 items-center gap-2">
+      {machine.can_maintain && availability.status !== "unsupported" ? (
         <DropdownMenu>
           <DropdownMenuTrigger
             disabled={keepAwake.isPending}
-            className="inline-flex items-center gap-1 rounded-sm outline-none focus-visible:ring-2 focus-visible:ring-ring/30"
+            className="inline-flex shrink-0 items-center gap-1 rounded-sm whitespace-nowrap outline-none focus-visible:ring-2 focus-visible:ring-ring/30"
           >
             {value}
             <CaretDownIcon className="size-3.5 text-muted-foreground" />
@@ -421,10 +485,16 @@ function KeepAwake({ machine }: { machine: Machine }) {
           </DropdownMenuContent>
         </DropdownMenu>
       ) : (
-        <span>{value}</span>
+        <span className="shrink-0">{value}</span>
       )}
       {note && (
-        <span className={cn("text-muted-foreground", availability.status === "error" && "text-destructive")}>
+        <span
+          className={cn(
+            "min-w-0 truncate text-muted-foreground",
+            (availability.status === "error" || waited) && "text-destructive",
+          )}
+          title={note}
+        >
           · {note}
         </span>
       )}

@@ -20,6 +20,7 @@ import (
 	"sync"
 	"time"
 
+	"github.com/pinksaucepasta/paperboat/cli/internal/api"
 	"github.com/pinksaucepasta/paperboat/cli/internal/errorreport"
 	"github.com/pinksaucepasta/paperboat/cli/internal/lanroute"
 	"github.com/pinksaucepasta/paperboat/shared/connectorprotocol"
@@ -45,13 +46,26 @@ type ProxyConfig struct {
 	// route yet (a service that just started): it may refresh the machine's services and returns once
 	// a route can have arrived, within ctx. Nil fails such a hello at once.
 	AwaitRoute func(ctx context.Context, hostname string) bool
+	// BlockedPort asks the server whether an access rule closes a machine's port to this user; nil when none does. Nil
+	// leaves such a port with the page of one that nothing is published on.
+	BlockedPort func(ctx context.Context, machineID string, port int) *lanroute.Refusal
 	// ConsoleURL returns the console address linked from the bare-domain page when no machine is known;
 	// only https URLs are used. Nil leaves the page without a link.
 	ConsoleURL func(context.Context) string
+	// Listing is the server's listing of published services, as this viewer gets it, of the machine machineID or,
+	// with machineID "", of the machine the name alias means. Nil leaves the pages with ports only.
+	Listing func(alias, machineID string) (api.MachineServicesMachine, bool)
+	// Phone is the app's gateway: every listed machine has a page, also with nothing routed; the pages offer no pb
+	// command; and their links keep the scheme the page was opened with, as a phone without Paperboat's certificate
+	// installed opens them over http.
+	Phone bool
 }
 
 // awaitRouteTimeout bounds how long a TLS hello waits for a just-started service's route.
 const awaitRouteTimeout = 6 * time.Second
+
+// blockedPortTimeout bounds the question to the server why a port has no route.
+const blockedPortTimeout = 2 * time.Second
 
 // Proxy serves only explicitly registered browser hostnames.
 type Proxy struct {
@@ -74,7 +88,10 @@ type Proxy struct {
 	localHost        map[string]time.Time // route name + service address -> until when it is sent localhost (hostallow.go)
 	issueCertificate func(context.Context, string) (tls.Certificate, error)
 	awaitRoute       func(context.Context, string) bool
+	blockedPort      func(context.Context, string, int) *lanroute.Refusal
 	consoleURL       func(context.Context) string
+	listing          func(string, string) (api.MachineServicesMachine, bool)
+	phone            bool
 	reach            reachCache
 	httpListener     net.Listener
 	httpsListener    net.Listener
@@ -124,7 +141,10 @@ func NewProxy(cfg ProxyConfig) (*Proxy, error) {
 		httpsTransports:  make(map[string]*http.Transport),
 		issueCertificate: cfg.IssueCertificate,
 		awaitRoute:       cfg.AwaitRoute,
+		blockedPort:      cfg.BlockedPort,
 		consoleURL:       cfg.ConsoleURL,
+		listing:          cfg.Listing,
+		phone:            cfg.Phone,
 	}
 	return p, nil
 }
@@ -188,11 +208,15 @@ func browserRouteTable(explicit map[string]BrowserRoute, deniedHosts map[string]
 	}
 	machines := make(map[string][]string)
 	for host, route := range routes {
-		if _, label, _ := ParseBrowserHostname(host, domain); strings.HasPrefix(host, "*.") || label == "" || route.ServiceID != "" {
-			continue // a top-level name is no machine's service; a LAN service is no port of its machine
+		if _, label, _ := ParseBrowserHostname(host, domain); strings.HasPrefix(host, "*.") || label == "" {
+			continue // a top-level name is no machine's service
 		}
 		_, base, _ := strings.Cut(host, ".")
-		machines[base] = append(machines[base], host)
+		if route.ServiceID == "" {
+			machines[base] = append(machines[base], host)
+		} else if _, ok := machines[base]; !ok && !route.OnePort { // what an app is named under can be a device
+			machines[base] = nil // a LAN service is no port of its machine, and still gives it a page
+		}
 	}
 	for base := range machines {
 		sort.Strings(machines[base])
@@ -230,9 +254,9 @@ func addressesMoved(before, after map[string]BrowserRoute) bool {
 	return false
 }
 
-// SetRoutes replaces the routes and denied hostnames of a running proxy without stopping its listeners,
-// so a service that just started is reachable at once instead of after a gateway restart (// private-https to a fresh port saw TLS internal errors and refused connections during the rebuild).
-// Cached certificates are issued per request, so names no longer routed are refused at the next hello.
+// SetRoutes replaces the routes and denied hostnames of a running proxy without stopping its listeners, so a service
+// that just started is reachable at once instead of after a gateway restart. Cached certificates are issued per
+// request, so names no longer routed are refused at the next hello.
 func (p *Proxy) SetRoutes(explicit map[string]BrowserRoute, deniedHosts map[string]bool) error {
 	routes, denied, machines, err := browserRouteTable(explicit, deniedHosts, p.domain)
 	if err != nil {
@@ -332,10 +356,18 @@ func (p *Proxy) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		found = false
 	}
 	services, machine := p.machines[host]
+	machine = machine || p.listedPhoneMachine(host)
 	if routeHost != host {
 		machine = false
 	}
 	p.certCacheMu.RUnlock()
+	nameMatches := r.TLS == nil || strings.EqualFold(strings.TrimSuffix(r.TLS.ServerName, "."), asked)
+	if !found && !machine && nameMatches {
+		if refusal := p.portBlocked(r.Context(), routeHost); refusal != nil {
+			WriteError(w, http.StatusForbidden, refusal.Title(), refusal.Message, false)
+			return
+		}
+	}
 	if routeHost != host && !found {
 		fault := errorreport.CaptureGateway(r.Context(), errorreport.GatewayRoute, "not_found", nil)
 		w.Header().Set(supportref.Header, fault.SupportReference)
@@ -357,12 +389,11 @@ func (p *Proxy) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 			cancel()
 		}
 		p.certCacheMu.RLock()
-		data := rootPageData(p.domain, consoleURL, p.machines, p.routes)
+		data := rootPageData(p.domain, consoleURL, p.machines, p.routes, p.pageLink(r, ending))
 		p.certCacheMu.RUnlock()
 		writePage(w, r, data)
 		return
 	}
-	nameMatches := r.TLS == nil || strings.EqualFold(strings.TrimSuffix(r.TLS.ServerName, "."), asked)
 	if !found && !machine && nameMatches && p.unpublishedNameSibling(host) != "" {
 		WriteError(w, http.StatusNotFound, "Nothing is published here", unpublishedNameMessage, false)
 		return
@@ -372,22 +403,10 @@ func (p *Proxy) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	if machine {
-		if !localPageRequest(w, r) {
-			return
-		}
-		p.certCacheMu.RLock()
-		data := machinePageData(host, p.domain, services, p.routes)
-		var first BrowserRoute
-		if len(data.Ports) > 0 {
-			first = p.routes[data.Ports[0].Host]
-		}
-		p.certCacheMu.RUnlock()
-		if first.MachineID != "" { // the page says whether the machine answers, over the dialer its ports use
-			address := net.JoinHostPort(first.Address.String(), strconv.Itoa(first.Port))
-			data.Reach = p.reach.check(r.Context(), first.MachineID, address, r.URL.RawQuery == retryQuery, p.dialContext).page()
-		}
-		data.rename(func(name string) string { return p.withEnding(name, ending) })
-		writePage(w, r, data)
+		p.serveMachinePage(w, r, host, ending, services)
+		return
+	}
+	if p.serveDevicePage(w, r, routeHost, ending, route) {
 		return
 	}
 	targetIP, targetPort := route.Address, route.Port
@@ -451,8 +470,8 @@ func (p *Proxy) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	proxy.ServeHTTP(w, r)
 }
 
-// errOriginRedirectLoop: the service sent the browser back to the URL it asked for (IsSelfRedirect), as
-// tunnels detect it (eaeb0ec7d). The browser would follow it forever.
+// errOriginRedirectLoop: the service sent the browser back to the URL it asked for (IsSelfRedirect), which the browser
+// would follow forever.
 var errOriginRedirectLoop = errors.New("service redirects to the URL it was asked for")
 
 const unknownHostMessage = "This is not an address Paperboat serves on this computer. Open the machine from the Paperboat console or `pb`."
@@ -466,10 +485,9 @@ const originRedirectLoopMessage = "This app redirects to HTTPS, but Paperboat al
 // maxHTTPSTransports bounds the pooled HTTPS transports: a wildcard route takes any single label as its SNI.
 const maxHTTPSTransports = 256
 
-// httpsTransport returns the pooled transport that dials the service over TLS with serverName as SNI and no
-// certificate verification: the hop is inside Paperboat's encrypted connection (f164f76ae; cloudflared's
-// noTLSVerify + originServerName do the same).
-// pool is the map read with the request's route; once retired, a transport added to it is never handed out again.
+// httpsTransport returns the pooled transport that dials the service over TLS with serverName as SNI and no certificate
+// verification: the hop is inside Paperboat's encrypted connection. pool is the map read with the request's route; once
+// retired, a transport added to it is never handed out again.
 func (p *Proxy) httpsTransport(pool map[string]*http.Transport, serverName string) *http.Transport {
 	p.certCacheMu.Lock()
 	defer p.certCacheMu.Unlock()
@@ -512,7 +530,8 @@ func (p *Proxy) GetCertificate(hello *tls.ClientHelloInfo) (*tls.Certificate, er
 	asked := strings.TrimSuffix(strings.ToLower(strings.TrimSpace(hello.ServerName)), ".")
 	serverName, ending := RoutedName(asked, p.domain, p.domains())
 	permitted, machine := p.routedName(serverName)
-	if !permitted && !machine && p.awaitRoute != nil && p.knownMachinePort(serverName) {
+	blocked := !permitted && !machine && p.portBlocked(hello.Context(), serverName) != nil
+	if !permitted && !machine && !blocked && p.awaitRoute != nil && p.knownMachinePort(serverName) {
 		// A service that just started is announced before its route reaches this gateway: wait for it
 		// rather than failing the handshake (TLS internal error on a fresh port).
 		ctx, cancel := context.WithTimeout(hello.Context(), awaitRouteTimeout)
@@ -524,6 +543,9 @@ func (p *Proxy) GetCertificate(hello *tls.ClientHelloInfo) (*tls.Certificate, er
 	issueFor := serverName
 	if !permitted && !machine {
 		issueFor = p.unpublishedNameSibling(serverName)
+		if _, base, _ := strings.Cut(serverName, "."); blocked {
+			issueFor = p.routedSibling(base)
+		}
 	}
 	if issueFor == "" {
 		errorreport.CaptureGateway(hello.Context(), errorreport.GatewayHandshake, "not_found", nil)
@@ -554,7 +576,7 @@ func (p *Proxy) routedName(name string) (permitted, machine bool) {
 		permitted = false
 	}
 	_, machine = p.machines[name]
-	return permitted, machine || name == p.domain // the bare domain serves the local access page
+	return permitted, machine || p.listedPhoneMachine(name) || name == p.domain // the bare domain serves the local access page
 }
 
 // knownMachinePort reports whether name is <port>.<machine> for a machine this gateway routes.
@@ -569,6 +591,22 @@ func (p *Proxy) knownMachinePort(name string) bool {
 	return known
 }
 
+// portBlocked is why name, <port>.<machine> of a machine this gateway routes, has no route when an access rule closes the port.
+func (p *Proxy) portBlocked(ctx context.Context, name string) *lanroute.Refusal {
+	if p.blockedPort == nil || p.listing == nil || !p.knownMachinePort(name) {
+		return nil
+	}
+	label, base, _ := strings.Cut(name, ".")
+	listed, ok := p.listing(strings.TrimSuffix(base, "."+p.domain), "")
+	port, err := strconv.Atoi(label)
+	if !ok || err != nil || port < 1 || port > 65535 {
+		return nil
+	}
+	ctx, cancel := context.WithTimeout(ctx, blockedPortTimeout)
+	defer cancel()
+	return p.blockedPort(ctx, listed.MachineID, port)
+}
+
 // unpublishedNameSibling is a routed name of the same machine when name is <service>.<machine> of a machine this gateway
 // routes and one a service can have (so not a port number), else "".
 func (p *Proxy) unpublishedNameSibling(name string) string {
@@ -576,6 +614,11 @@ func (p *Proxy) unpublishedNameSibling(name string) string {
 	if !wire.ValidPortName(label) {
 		return ""
 	}
+	return p.routedSibling(base)
+}
+
+// routedSibling is a routed name of the machine base, whose certificate covers every name of it, else "".
+func (p *Proxy) routedSibling(base string) string {
 	p.certCacheMu.RLock()
 	defer p.certCacheMu.RUnlock()
 	for _, sibling := range p.machines[base] {
@@ -884,9 +927,20 @@ func (gatewayServerLog) Write(line []byte) (int, error) {
 	return len(line), nil
 }
 
-// localPageRequest admits GET or HEAD of / only for the local access pages.
 // retryQuery is the machine page's Retry link: it checks the machine again instead of reusing the last result.
 const retryQuery = "retry=1"
+
+// pageQuery reads a local page's query: the asked tab ("" is the page's own choice) and Retry.
+func pageQuery(raw string) (tab string, retry, ok bool) {
+	rest, found := strings.CutPrefix(raw, "tab=")
+	if !found {
+		return "", raw == retryQuery, raw == "" || raw == retryQuery
+	}
+	tab, rest, _ = strings.Cut(rest, "&")
+	return tab, rest == retryQuery, (tab == "services" || tab == "ports") && (rest == "" || rest == retryQuery)
+}
+
+// localPageRequest admits GET or HEAD of / only for the local access pages.
 
 func localPageRequest(w http.ResponseWriter, r *http.Request) bool {
 	if r.Method != http.MethodGet && r.Method != http.MethodHead {
@@ -894,7 +948,7 @@ func localPageRequest(w http.ResponseWriter, r *http.Request) bool {
 		http.Error(w, "Method not allowed", http.StatusMethodNotAllowed)
 		return false
 	}
-	if r.URL.Path != "/" || (r.URL.RawQuery != "" && r.URL.RawQuery != retryQuery) {
+	if _, _, ok := pageQuery(r.URL.RawQuery); !ok || r.URL.Path != "/" {
 		http.NotFound(w, r)
 		return false
 	}

@@ -3,7 +3,7 @@ import type { TerminalPhase } from "@/lib/terminal/use-terminal-connection"
 
 /**
  * Why a browser terminal stopped, and what the page does about it, keyed by the `code` of the
- * WASM worker's close-state event (cli/cmd/browserterminal-wasm). The worker maps the socket's
+ * WASM worker's close-state event (cli/internal/browserterminal). The worker maps the socket's
  * close reason, then its close number, to one of these; anything unknown is `protocol`. The raw
  * close number is for diagnostics only and is never branched on.
  *
@@ -47,7 +47,7 @@ export const terminalCloseCodes: Readonly<Record<CloseCode, CloseOutcome>> = {
   edge_unavailable: { phase: "reconnect", message: "The connection was interrupted." },
   terminal_service_unavailable: {
     phase: "reconnect",
-    message: "The machine's terminal service is not responding. This resumes when it answers.",
+    message: "The machine’s terminal service is not responding. This resumes when it answers.",
   },
   // 4301: pb update replaced the machine's generation this connection ran on and that one stopped serving it;
   // the new one serves already, so reattach at once (sequence replay keeps the screen).
@@ -125,10 +125,8 @@ export function ticketCloseCode(reason: unknown): CloseCode | null {
 }
 
 /**
- * The wait before the next automatic reconnect. A brief cut (an edge restart, a `pb update` network
- * handover, a Wi-Fi blip) heals in seconds, so the first minute of an outage retries every second, as
- * EternalTerminal does (src/base/ClientConnection.cpp); after that every 2 s, so a terminal is never
- * more than about 2 s from coming back once the path heals.
+ * The wait before the next automatic reconnect: every second for the first minute of an outage, since brief cuts heal
+ * in seconds, then every 2 s.
  */
 export function nextReconnectDelay(previousMs: number, outageMs: number): number {
   if (outageMs < 60_000) return 1000

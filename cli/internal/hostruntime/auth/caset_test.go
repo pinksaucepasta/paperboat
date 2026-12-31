@@ -186,7 +186,7 @@ func TestVerifiedCASetWithAnOwnerPin(t *testing.T) {
 	}
 }
 
-// L3: under an owner pin, a set for another machine of the same owner (re-pair, re-enrol) replaces the applied one
+// Under an owner pin, a set for another machine of the same owner (re-pair, re-enrol) replaces the applied one
 // only when the server issued it strictly later: an older or same-second set of another machine is a replay.
 func TestVerifiedCASetSameOwnerOtherMachineOnlyWhenIssuedStrictlyLater(t *testing.T) {
 	ca := testCAKey(t)

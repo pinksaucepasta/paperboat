@@ -27,12 +27,23 @@ Future<void> openConsole(BuildContext context, [String path = '/']) async {
   }
 }
 
-/// [machineId]'s Services page in the console, where services are set up, in the workspace the app shows.
-Future<void> openConsoleServices(BuildContext context, String machineId) {
+/// [machineId]'s Services page in the console, where services are set up, in the workspace the app shows; with
+/// [tunnelOf], the id of one of them, at the form that makes a tunnel of it.
+Future<void> openConsoleServices(
+  BuildContext context,
+  String machineId, {
+  String? tunnelOf,
+}) {
   final workspace = AppScope.of(context).workspace.current?.id;
+  final query = {
+    'workspace': ?workspace,
+    if (tunnelOf != null) ...{'service': tunnelOf, 'tunnel': '1'},
+  };
   return openConsole(
     context,
-    '/machines/$machineId/services'
-    '${workspace == null ? '' : '?workspace=$workspace'}',
+    Uri(
+      path: '/machines/$machineId/services',
+      queryParameters: query.isEmpty ? null : query,
+    ).toString(),
   );
 }

@@ -100,8 +100,8 @@ type Config struct {
 	HealthCheckTimeout  time.Duration
 	// CacheDNS keeps the verified address of each directly dialed https host (shared/dnscap): the control plane's clients.
 	CacheDNS bool
-	// UserAgent is sent on a request that has none, so the server's request log counts every machine process's
-	// calls under the build's own agent instead of Go's default (PR-03: the worker's calls were unattributable).
+	// UserAgent is sent on a request that has none, so the server's request log attributes each process's calls
+	// to the build's own agent instead of Go's default.
 	UserAgent string
 }
 
@@ -109,9 +109,12 @@ func DevelopmentConfig() Config {
 	return Config{ProxySource: DefaultProxySource(), ForceAttemptHTTP2: true, DialTimeout: 30 * time.Second, KeepAlive: 30 * time.Second, TLSHandshakeTimeout: 10 * time.Second, ResponseHeaderTimeout: 30 * time.Second, ExpectContinueTimeout: time.Second, IdleConnTimeout: 90 * time.Second, MaxIdleConns: 32, MaxConnsPerHost: 16, MaxIdleConnsPerHost: 8, MaxResponseHeaderBytes: 32 << 10, HealthCheckInterval: 15 * time.Second, HealthCheckTimeout: 5 * time.Second}
 }
 
-// Default returns an independently owned transport with development policy.
+// Default returns an independently owned transport with development policy. It is what pb's clients of Paperboat's own
+// server fall back to, so it keeps verified addresses (CacheDNS).
 func Default() *Transport {
-	return &Transport{config: DevelopmentConfig()}
+	config := DevelopmentConfig()
+	config.TLSConfig, config.CacheDNS = &tls.Config{MinVersion: tls.VersionTLS12}, true
+	return &Transport{config: config}
 }
 
 type Transport struct {
@@ -237,9 +240,8 @@ func (t *Transport) transport(snapshot ProxySnapshot) (*http.Transport, *http.Tr
 	if dialContext == nil {
 		timeout, keepAlive, template := t.config.DialTimeout, t.config.KeepAlive, t.config.Resolver
 		dialContext = func(ctx context.Context, network, address string) (net.Conn, error) {
-			// A resolver of its own per dial: Go's resolver joins a lookup of the same name already in flight, so after
-			// an outage every new request waited for a query sent while the network was down (its 5 s timeout) instead
-			// of asking again. Tailscale's control client does not go through that path either (net/dnscache).
+			// A resolver of its own per dial: Go's resolver joins a lookup already in flight, so after an outage new
+			// requests would wait for a query sent while the network was down.
 			resolver := dnscap.New()
 			if template != nil {
 				resolver = &net.Resolver{PreferGo: template.PreferGo, StrictErrors: template.StrictErrors, Dial: template.Dial}
@@ -290,8 +292,8 @@ func (t *Transport) CloseIdleConnections() {
 
 func proxyFunction(snapshot ProxySnapshot) (func(*http.Request) (*url.URL, error), string, error) {
 	if (snapshot.PACOnly || snapshot.AutoDetect) && snapshot.HTTPProxy == "" && snapshot.HTTPSProxy == "" {
-		// The OS runs the PAC script (WinHTTP on Windows, CFNetwork on macOS), as Tailscale's tshttpproxy does on
-		// Windows. Without a PAC engine, or when it fails, the request goes direct, as Tailscale does.
+		// The OS runs the PAC script (WinHTTP on Windows, CFNetwork on macOS). Without a PAC engine, or when it
+		// fails, the request goes direct.
 		return pacProxyFunc(snapshot), fmt.Sprintf("%d\x00pac\x00%s\x00%t", snapshot.Generation, snapshot.NoProxy, snapshot.ExcludeSimpleHosts), nil
 	}
 	for _, raw := range []string{snapshot.HTTPProxy, snapshot.HTTPSProxy} {

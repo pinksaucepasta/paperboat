@@ -61,7 +61,7 @@ func peerNetworkError(w http.ResponseWriter, r *http.Request, err error) {
 	case errors.Is(err, peersessions.ErrDenied):
 		writeError(w, r, http.StatusForbidden, "peer_network_denied", "Current endpoint authority no longer permits peer networking. Remove installed peers and reauthorize the endpoint.")
 	case errors.Is(err, peersessions.ErrResourceLimit):
-		writeError(w, r, http.StatusConflict, "peer_network_too_large", "This account has more computers than one peer network configuration can carry. Remove computers you no longer use (pb machine list), then retry.")
+		writeError(w, r, http.StatusConflict, "peer_network_too_large", "This account has more computers than one peer network configuration can carry. Remove computers you no longer use (pb ls), then retry.")
 	case errors.Is(err, peersessions.ErrInvalid):
 		writeError(w, r, http.StatusBadRequest, "invalid_request", "Peer network request is invalid.")
 	case errors.Is(err, errPeerNetworkBusy):
@@ -88,7 +88,7 @@ func peerNetworkRegister(s peerNetworkService) http.HandlerFunc {
 			return
 		}
 		var body peerNetworkRegisterBody
-		if !decodeStrictJSON(w, r, &body) {
+		if !decodeClientJSON(w, r, &body) {
 			return
 		}
 		key, disco, fingerprint, valid := decodePeerNetworkRegister(body)
@@ -112,7 +112,7 @@ func peerNetworkConfig(s peerNetworkService) http.HandlerFunc {
 			return
 		}
 		var body peerNetworkConfigBody
-		if !decodeStrictJSON(w, r, &body) {
+		if !decodeClientJSON(w, r, &body) {
 			return
 		}
 		value, err := s.Configuration(r.Context(), peersessions.NetworkConfigRequest{OperationID: body.OperationID, UserID: p.User.ID, EndpointID: p.Client.SessionID, AdmittedScopes: body.AdmittedScopes, Endpoints: body.Endpoints, HomeRelay: body.HomeRelay, Authority: body.Authority, BaseGeneration: body.BaseGeneration, CapVersion: capver.FromRequest(r)})

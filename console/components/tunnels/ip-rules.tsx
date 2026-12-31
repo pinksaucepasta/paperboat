@@ -11,22 +11,28 @@ import { Badge } from "@/components/ui/badge"
 import { Button } from "@/components/button"
 import { Field, FieldError, FieldLabel } from "@/components/ui/field"
 import { Input } from "@/components/input"
-import { Skeleton } from "@/components/ui/skeleton"
+import { TextSkeleton } from "@/components/skeletons"
 import { ErrorMessage } from "@/components/error-reference"
 import { TextButton } from "@/components/text-button"
 import { useShellState } from "@/lib/use-shell-state"
 
+const editRules = (onClick?: () => void) => (
+  <Button size="lg" variant="outline" onClick={onClick}>
+    Edit
+  </Button>
+)
+
 /** A tunnel's IP rules: who may reach it by address, checked by the edge before your app. */
-export function IpRules({ id }: { id: string }) {
-  const query = useApiQuery(ipRulesQuery(id))
+export function IpRules({ id }: { /** Undefined while the tunnel loads. */ id?: string }) {
+  const query = useApiQuery({ ...ipRulesQuery(id ?? ""), enabled: Boolean(id) })
   const loading = (
-    <div className="flex h-12 items-center border-b border-divider">
-      <Skeleton className="h-4 w-48" />
+    <div className="border-b border-divider py-3">
+      <TextSkeleton className="w-24" />
     </div>
   )
   if (!query.data)
     return (
-      <Section title="IP rules">
+      <Section title="IP rules" action={editRules()}>
         {query.isError ? (
           <LoadError what="IP rules" error={query.error} retry={() => query.refetch()} instead={loading} />
         ) : (
@@ -35,7 +41,7 @@ export function IpRules({ id }: { id: string }) {
       </Section>
     )
   // A saved list remounts the form, so its draft starts from what the server holds.
-  return <RulesForm key={JSON.stringify(query.data)} id={id} saved={query.data} />
+  return <RulesForm key={JSON.stringify(query.data)} id={id!} saved={query.data} />
 }
 
 /** What the saved lists miss because they name only one kind of address (the server's sentences). */
@@ -76,15 +82,10 @@ function RulesForm({ id, saved }: { id: string; saved: SavedRules }) {
   })
   if (!editing)
     return (
-      <Section
-        title="IP rules"
-        action={
-          <Button size="lg" variant="secondary" onClick={() => setEditing(true)}>
-            Edit
-          </Button>
-        }
-      >
-        <p className="border-b border-divider py-3 text-sm break-words text-muted-foreground">{rulesSummary(saved)}</p>
+      <Section title="IP rules" action={editRules(() => setEditing(true))}>
+        <p className="border-b border-divider py-3 text-sm break-words text-muted-foreground" data-sentence>
+          {rulesSummary(saved)}
+        </p>
         <Notes notes={saved.notes} />
       </Section>
     )
@@ -97,7 +98,7 @@ function RulesForm({ id, saved }: { id: string; saved: SavedRules }) {
         </Button>
       }
     >
-      <div className="flex flex-col gap-4 pt-3">
+      <div className="flex flex-col gap-4 pt-3" data-unsaved={dirty || undefined}>
         <ChipField
           label="Allow"
           field="ip-rules-allow"
@@ -115,7 +116,7 @@ function RulesForm({ id, saved }: { id: string; saved: SavedRules }) {
         {!dirty && <Notes notes={saved.notes} />}
         {save.isError && (
           <FieldError>
-            <ErrorMessage error={save.error} message={save.error.message.replace(/^ip rules invalid: /, "")} />
+            <ErrorMessage error={save.error} />
           </FieldError>
         )}
       </div>

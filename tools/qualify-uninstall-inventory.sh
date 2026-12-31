@@ -1,5 +1,5 @@
 #!/bin/sh
-# C021 (Linux): `pb uninstall` on an enrolled machine removes every Paperboat service, unit, binary,
+# On Linux, `pb uninstall` on an enrolled machine removes every Paperboat service, unit, binary,
 # state, configuration, credential and process, and keeps only an Inbox that holds files.
 #   tools/qualify-uninstall-inventory.sh --run "ssh host sudo docker exec -i CT" --user pbt \
 #     --as-user "ssh host sudo docker exec -i -u pbt -e HOME=/home/pbt CT"

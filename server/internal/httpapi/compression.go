@@ -29,11 +29,10 @@ var gzipWriters = sync.Pool{New: func() any {
 	return w
 }}
 
-// compressResponses gzips JSON responses for machine and CLI clients (PR-03: an idle machine's API bytes; the
-// machine list is 250 KB as JSON and 16 KB gzipped). Only requests that carry their own credential
-// (Authorization or a machine proof) and no cookie qualify: BREACH needs a victim browser that sends an ambient credential with a
-// request the attacker shapes, so console (cookie) responses stay identity, as do the peer-network config paths.
-// Prior art: headscale hscontrol/poll.go and tailscale control/controlclient compress the map response on request.
+// compressResponses gzips JSON responses for machine and CLI clients (the machine list shrinks from 250 KB to 16 KB).
+// Only requests that carry their own credential (Authorization or a machine proof) and no cookie qualify: BREACH needs
+// a victim browser that sends an ambient credential with a request the attacker shapes, so console (cookie)
+// responses stay identity, as do the peer-network config paths.
 func compressResponses(next http.Handler) http.Handler {
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		if !compressible(r) {

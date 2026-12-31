@@ -174,8 +174,8 @@ func TestDoctorNativeTimeoutPreservesJoinedSystemCauseAndReference(t *testing.T)
 		<-loadCtx.Done()
 		return tunnel.NativeProbe{}, syscall.EIO
 	})[0]
-	// The probe's own context does not derive from the parent here, so the parent's deadline reaches it only
-	// through the AfterFunc cancel; that order raced in macOS run 41993423157 and reported "system_error".
+	// The probe's own context does not derive from the parent here, so the parent's deadline reaches it only through the
+	// AfterFunc cancel.
 	check := probe.Run(supportref.WithContext(t.Context(), reference))
 	if fault.SupportReference != reference || fault.Cause != "deadline_exceeded" || !strings.Contains(strings.Join(fault.ErrorChain, ":"), "Errno") || !strings.Contains(check.Summary, "in time") {
 		t.Fatalf("joined timeout fault=%#v check=%#v", fault, check)
@@ -228,7 +228,7 @@ func TestCommandNetworkWrappersPreserveCancellationAndMixedCause(t *testing.T) {
 	}
 }
 
-// GO-2S: a daemon on a read-only file system sent 4,135 "unexpected" events; the machine's disk is not a bug.
+// A daemon on a read-only file system must not send "unexpected" events; the machine's disk is not a bug.
 func TestFullOrReadOnlyDiskIsOperationalNotUnexpected(t *testing.T) {
 	for _, errno := range []syscall.Errno{syscall.EROFS, syscall.ENOSPC, syscall.EDQUOT} {
 		err := fmt.Errorf("start daemon: %w", &os.PathError{Op: "open", Path: "/state/x", Err: errno})

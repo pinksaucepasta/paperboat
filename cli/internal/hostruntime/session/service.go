@@ -13,6 +13,8 @@ import (
 // Shutdown on a remote service disconnects the runtime, never the owned processes.
 type Service interface {
 	ActiveWriters(sessionID string) ([]ActiveWriter, error)
+	// ListAll is List and whether it names every terminal, but for the oldest that are over (WithoutOldestClosed).
+	ListAll() ([]Snapshot, bool)
 	ResourceCounts() map[string]uint64
 	Create(ctx context.Context, request CreateRequest) (Snapshot, error)
 	BeginUpdate(transactionID string) error
@@ -46,11 +48,13 @@ type Service interface {
 	Resize(sessionID, attachmentID string, dimensions pty.Dimensions) error
 	ResizeParticipantAtGeneration(sessionID, attachmentID, accountID, clientID string, expectedGeneration uint64, dimensions pty.Dimensions) error
 	ActivateParticipantAtGeneration(sessionID, attachmentID, accountID, clientID string, expectedGeneration uint64) error
+	ShowParticipant(sessionID, attachmentID, accountID, clientID string, expectedGeneration uint64, visible bool) error
 	Signal(sessionID string, generation uint64, signal pty.Signal) error
 	Clear(sessionID string) (uint64, error)
 	ClearAtGeneration(sessionID string, expectedGeneration uint64) (uint64, error)
 	Close(ctx context.Context, sessionID string) (Snapshot, error)
 	CloseAtGeneration(ctx context.Context, sessionID string, expectedGeneration uint64) (Snapshot, error)
+	CloseUnattended(ctx context.Context, sessionID string) (Snapshot, error)
 	Restart(sessionID string) (Snapshot, error)
 	RestartAtGeneration(sessionID string, expectedGeneration uint64) (Snapshot, error)
 	RestartContext(ctx context.Context, sessionID string) (Snapshot, error)
@@ -64,7 +68,7 @@ type Service interface {
 	StopRecording(sessionID, actorAccountID, reason string) (recordings.Meta, error)
 	Recordings() ([]recordings.Meta, error)
 	RecordingSegment(recordingID string, index uint32) ([]byte, error)
-	PruneRecordings(retention time.Duration, quotaBytes int64) ([]recordings.Meta, error)
+	PruneRecordings(teamID string, retention time.Duration, quotaBytes int64) ([]recordings.Meta, error)
 	CloseInterruptedRecording(recordingID string) (recordings.Meta, error)
 	Shutdown(ctx context.Context) error
 	ShutdownForRecovery(ctx context.Context) error

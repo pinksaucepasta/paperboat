@@ -1,8 +1,6 @@
 // Command mkwinres writes the Windows resource objects linked into pb.exe and the menu bar app Paperboat.exe: the
-// long-path manifest and the version information that Windows shows in permission and system dialogs ("Paperboat",
-// not "pb"); for the app also its icon and per-monitor DPI awareness, so the notification area icon is drawn sharp at
-// every scale instead of a stretched 16 px one.
-// Reference: tailscale cmd/mkmanifest (winres), netbird release.yml goversioninfo step.
+// long-path manifest and the version information Windows shows in permission and system dialogs ("Paperboat", not
+// "pb"); for the app also its icon and per-monitor DPI awareness, so the notification area icon is drawn sharp.
 package main
 
 import (

@@ -10,7 +10,7 @@ import (
 	runtimewire "github.com/pinksaucepasta/paperboat/shared/runtimeattachment"
 )
 
-// F21-45: an edge's carrier pull and its observation ack read a constant number of statements per page, not
+// An edge's carrier pull and its observation ack read a constant number of statements per page, not
 // per admission or observation (400 observations here, none of them a known carrier).
 func TestEdgeCarrierPullAndAckStatementsAreConstantOnPostgres(t *testing.T) {
 	f := newAgentFixture(t, "stmts")

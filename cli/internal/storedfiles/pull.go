@@ -14,6 +14,7 @@ import (
 	receiver "github.com/pinksaucepasta/paperboat/cli/internal/hostruntime/filetransfer"
 	"github.com/pinksaucepasta/paperboat/cli/internal/hostruntime/protocol"
 	"github.com/pinksaucepasta/paperboat/cli/internal/hostruntime/store"
+	"github.com/pinksaucepasta/paperboat/cli/internal/inbox"
 	"github.com/pinksaucepasta/paperboat/cli/internal/storedmanifest"
 	wire "github.com/pinksaucepasta/paperboat/shared/storedfiles"
 	"github.com/pinksaucepasta/paperboat/shared/teambucket"
@@ -23,6 +24,7 @@ type URLFetcher func(context.Context, int, int) ([]teambucket.Authority, error)
 
 type PullConfig struct {
 	RequestID, ManifestDigest, MachineID, SourceMachineID, SenderAccount string
+	Sender                                                               inbox.Sender
 	SealedManifest                                                       []byte
 	// FileCount and TotalBytes are the server row's; the opened manifest must match both.
 	FileCount  int
@@ -110,9 +112,11 @@ func Pull(ctx context.Context, c PullConfig) error {
 		return fmt.Errorf("verify stored files: %w", err)
 	}
 	for _, transfer := range transfers {
-		if _, err := c.Receiver.PublishedPath(ctx, transfer.ID); err != nil {
+		path, err := c.Receiver.PublishedPath(ctx, transfer.ID)
+		if err != nil {
 			return fmt.Errorf("deliver stored file to Inbox: %w", err)
 		}
+		_ = inbox.NoteSender(path, c.Sender) // never fails a delivery
 	}
 	return nil
 }
@@ -202,6 +206,9 @@ func download(ctx context.Context, client *http.Client, authority teambucket.Aut
 		return nil, errors.New("download stored file: the bucket did not answer; retry when it is reachable")
 	}
 	defer response.Body.Close()
+	if response.StatusCode == http.StatusNotFound {
+		return nil, errors.New("download stored file: it was not found in the storage")
+	}
 	if response.StatusCode != http.StatusOK {
 		return nil, fmt.Errorf("download stored file: the bucket answered %d", response.StatusCode)
 	}

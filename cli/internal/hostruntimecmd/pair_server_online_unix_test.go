@@ -59,6 +59,26 @@ func TestRestartEnrolledHostWaitsForServerOnline(t *testing.T) {
 	}
 }
 
+// The new hostd may record its start before paperboatd's answer to the restart is read: it is still the new one.
+func TestRestartEnrolledHostKnowsAHostThatStartedAtOnce(t *testing.T) {
+	stateRoot := t.TempDir()
+	writeWorkerBoot(t, stateRoot, 3)
+	fakeHostAdmin(t, func(int) (adminapi.Status, error) { return adminapi.Status{HostReady: true, Online: true}, nil })
+	answer := adminCall
+	adminCall = func(ctx context.Context, request adminapi.Request) (adminapi.Response, error) {
+		if request.Op == adminapi.OpRestartHost {
+			writeWorkerBoot(t, stateRoot, 4)
+			writeServerHeartbeat(t, stateRoot, 4)
+		}
+		return answer(ctx, request)
+	}
+	ctx, cancel := context.WithTimeout(t.Context(), 5*time.Second)
+	defer cancel()
+	if err := restartEnrolledHost(ctx, stateRoot); err != nil {
+		t.Fatal(err)
+	}
+}
+
 // A ready host the server never sees online fails pair within the existing bound, naming that step and pb doctor,
 // even when the last status calls fail (the deadline cuts them). Mutation: keep host_ready only per poll (the
 // review's loop-local status) and the error says the host never became ready.

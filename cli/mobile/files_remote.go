@@ -38,7 +38,6 @@ const (
 	maxDownloads        = 2                // Inbox downloads running at once; more wait for a slot
 	downloadMinProgress = 64 << 10         // bytes a download must bring per downloadIdle, or it has stalled
 	staleStaging        = 10 * time.Minute // a staging file untouched this long was left by a killed app
-	maxTeamInboxRows    = 1000             // requests or transfers read across pages
 	deleteTimeout       = 15 * time.Second
 	removedMachineLabel = "a removed machine" // console aliasOf
 )
@@ -93,7 +92,7 @@ func didNotAnswer(step string, err error) error {
 // downloadIdle is the window in which a download must bring downloadMinProgress bytes (a var so tests can shorten it).
 var downloadIdle = 30 * time.Second
 
-// remoteFailure is filesFailure for the server's Files routes: the server's error code first, then its status.
+// remoteFailure is the Files routes' failure: the server's error code first, then its status.
 func remoteFailure(step string, err error) error {
 	var refused *api.APIError
 	if errors.As(err, &refused) {
@@ -269,7 +268,7 @@ func (c *Core) listMachineInbox(machineID, operation string, fileIDs []string, q
 	items := make([]map[string]any, 0, len(answer.files))
 	for _, f := range answer.files {
 		if q == "" || strings.Contains(strings.ToLower(f.Name), q) {
-			items = append(items, map[string]any{"id": f.ID, "name": f.Name, "size": f.Size, "receivedAt": f.ReceivedAt.UTC().Format(time.RFC3339), "folder": f.Folder, "items": f.Items})
+			items = append(items, map[string]any{"id": f.ID, "name": f.Name, "size": f.Size, "receivedAt": f.ReceivedAt.UTC().Format(time.RFC3339), "folder": f.Folder, "items": f.Items, "from": inbox.Sender{Name: f.SenderName, Machine: f.SenderMachine}.String()})
 		}
 	}
 	out := map[string]any{"items": items, "total": answer.total, "truncated": answer.total > len(answer.files)}
@@ -329,9 +328,9 @@ func (c *Core) machineInboxDownload(a arguments) (any, error) {
 }
 
 // runDownload is one download: a slot, the stream, the size and disk checks, a hidden temp file in the Inbox, then
-// publish under a free name (inbox.Publish, as the laptop Inbox does). A failed attempt keeps the temp file and the
-// next one (Retry) asks the machine for the rest (Range with If-Range, as the laptop Inbox does, inbox.go:469); the
-// file goes when the download is published, cancelled or dropped (transfer.closeFiles).
+// publish under a free name (inbox.Publish). A failed attempt keeps the temp file and the next one (Retry) asks the
+// machine for the rest (Range with If-Range); the file goes when the download is published, cancelled or dropped
+// (transfer.closeFiles).
 func (c *Core) runDownload(ctx context.Context, t *transfer) error {
 	offset, etag := t.resumePoint()
 	t.mu.Lock()
@@ -695,19 +694,25 @@ func (c *Core) askInboxSends(parent context.Context, s *session, machineID strin
 	return rows, nil
 }
 
-// teamInboxRequests is every pending request addressed to the user (the console's "Waiting for you"), up to
-// maxTeamInboxRows.
+// teamInboxRequests is every pending request addressed to the user (the console's "Waiting for you"),
+// across all workspaces so nothing waiting for the person is hidden by the selected workspace.
 func (c *Core) teamInboxRequests(arguments) (any, error) {
-	client, ctx, cancel, done, err := c.listClient()
+	s, err := c.currentSession()
 	if err != nil {
 		return nil, err
 	}
+	_, scope := s.selected()
+	client, err := c.unscopedClient(s)
+	if err != nil {
+		return nil, err
+	}
+	ctx, cancel := context.WithTimeout(c.lifetime, 30*time.Second)
 	defer cancel()
-	requests, _, err := client.TeamInboxRequestsPage(ctx, map[string][]string{"state": {"pending"}, "owner": {"mine"}}, maxTeamInboxRows)
+	requests, _, err := client.TeamInboxRequestsPage(ctx, map[string][]string{"state": {"pending"}, "owner": {"mine"}}, 0)
 	if err != nil {
 		return nil, remoteFailure("Paperboat could not list the files waiting for you", err)
 	}
-	if err := done(); err != nil {
+	if err := c.stillCurrent(s, scope); err != nil {
 		return nil, err
 	}
 	rows := make([]map[string]any, 0, len(requests))
@@ -728,7 +733,7 @@ func validRequest(r api.TeamInboxRequest) error {
 }
 
 func requestRow(r api.TeamInboxRequest) map[string]any {
-	return map[string]any{"requestId": r.RequestID, "sourceMachineId": r.SourceMachineID, "sourceMachineName": machineLabel(r.SourceMachineName),
+	return map[string]any{"requestId": r.RequestID, "senderName": r.From(), "sourceMachineId": r.SourceMachineID, "sourceMachineName": machineLabel(r.SourceMachineName),
 		"destinationMachineId": r.DestinationMachineID, "destinationMachineName": machineLabel(r.DestinationMachineName), "files": []any{}, // teamInbox.files fills them in
 		"fileCount": r.FileCount, "totalBytes": r.TotalBytes, "stored": r.Stored, "expiresAt": r.ExpiresAt.UTC().Format(time.RFC3339), "decisionGeneration": r.DecisionGeneration}
 }
@@ -797,9 +802,9 @@ func (c *Core) teamInboxDecide(a arguments) (any, error) {
 	return requestRow(updated), nil
 }
 
-// teamInboxTransfers is the console's Transfers list (console/components/files/transfers.tsx:22-29): approved
-// requests the user sends or receives that are sending, paused, or failed and not yet expired, and files that a machine or
-// storage keeps until their computer is back ("paused", for the reason "waiting_...").
+// teamInboxTransfers is the console's Transfers list: approved requests the user sends or receives that are sending,
+// paused, or failed and not yet expired, and files that a machine or storage keeps until their computer is back
+// ("paused", for the reason "waiting_...").
 func (c *Core) teamInboxTransfers(arguments) (any, error) {
 	s, err := c.currentSession()
 	if err != nil {
@@ -811,17 +816,13 @@ func (c *Core) teamInboxTransfers(arguments) (any, error) {
 		return nil, err
 	}
 	defer cancel()
-	var requests []api.TeamInboxRequest
-	for _, state := range []string{"approved", "pending", "consumed"} {
-		page, _, err := client.TeamInboxRequestsPage(ctx, map[string][]string{"state": {state}}, maxTeamInboxRows)
-		if err != nil {
-			return nil, remoteFailure("Paperboat could not list your transfers", err)
-		}
-		requests = append(requests, page...)
+	requests, _, err := client.TeamInboxRequestsPage(ctx, map[string][]string{"state": {"transfer"}}, 0)
+	if err != nil {
+		return nil, remoteFailure("Paperboat could not list your transfers", err)
 	}
 	phones, err := client.PhoneSends(ctx) // the person's own, whatever the workspace, as phones.list
 	if err != nil {
-		return nil, remoteFailure("Paperboat could not list what waits for your phones", err)
+		return nil, remoteFailure("Paperboat could not list what waits for your app machines", err)
 	}
 	if err := done(); err != nil {
 		return nil, err
@@ -861,7 +862,7 @@ func (c *Core) teamInboxTransfers(arguments) (any, error) {
 		}
 		rows = append(rows, map[string]any{"requestId": send.ID, "phoneId": send.PhoneID, "fileCount": send.FileCount, "sourceMachineName": machineLabel(send.MachineName),
 			"destinationMachineName": send.PhoneName, "committedBytes": int64(0), "totalBytes": send.TotalBytes, "outgoing": true, "canCancel": true,
-			"state": "paused", "pauseReason": "waiting_phone", "holderName": machineLabel(send.MachineName)})
+			"state": "paused", "pauseReason": "waiting_" + send.Waits(), "holderName": machineLabel(send.MachineName)})
 	}
 	return map[string]any{"transfers": rows}, nil
 }

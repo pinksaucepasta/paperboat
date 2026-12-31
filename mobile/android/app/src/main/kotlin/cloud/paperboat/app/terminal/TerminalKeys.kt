@@ -6,8 +6,6 @@ import android.view.KeyEvent
  * The sticky Ctrl/Alt latch of the extra-keys row, and the one place every typed key becomes bytes.
  * The latch applies to the next key from the row, the IME (committed text) or a hardware keyboard,
  * exactly once; [onLatchChanged] tells Dart when a key used it up so the row's chip un-highlights.
- * Design from Termux: terminal-view TerminalView.java readControlKey/readAltKey, and
- * termux-shared extrakeys ExtraKeysView (the row's keys use the same encoder as the keyboard).
  * Main thread only.
  */
 internal class TerminalKeys(
@@ -19,10 +17,7 @@ internal class TerminalKeys(
   private var ctrlLock = false
   private var altLock = false
 
-  /**
-   * The row's Ctrl/Alt chips changed. Dart already shows them, so no event goes back. A locked modifier stays on
-   * until the person turns it off (Termux: a long press on Ctrl/Alt locks it, ExtraKeysView.java:551-557).
-   */
+  /** The row's Ctrl/Alt chips changed. Dart already shows them, so no event goes back. A locked modifier stays on until turned off. */
   fun latch(ctrl: Boolean, alt: Boolean, ctrlLock: Boolean = false, altLock: Boolean = false) {
     this.ctrl = ctrl
     this.alt = alt
@@ -36,10 +31,7 @@ internal class TerminalKeys(
     return hardwareKey(keyCode, 0, 0, down = true)
   }
 
-  /**
-   * Text the IME committed or the row typed: the first character takes the latch. A newline is Enter, which a
-   * terminal reads as CR (Termux sendTextToTerminal, TerminalView.java:393-398: the AOSP keyboard sends it as text).
-   */
+  /** Text the IME committed or the row typed: the first character takes the latch. A newline is Enter, which a terminal reads as CR. */
   fun commit(raw: String): String {
     val text = raw.replace('\n', '\r')
     if (text.isEmpty() || !(ctrl || alt)) return text

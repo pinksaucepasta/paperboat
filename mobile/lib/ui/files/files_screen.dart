@@ -44,7 +44,7 @@ Future<void> sendFromFiles(BuildContext context) async {
   }
 }
 
-/// Share a file or folder: held by the machine whose Inbox shows, else by the one the person chooses.
+/// Share files: held by the machine whose Inbox shows, else by the one the person chooses.
 Future<void> shareFromFiles(BuildContext context) {
   final models = AppScope.of(context);
   final shown = models.machines.byId(models.files.scope ?? '');
@@ -103,13 +103,10 @@ class _FilesScreenState extends State<FilesScreen> with Shown {
   @override
   Widget build(BuildContext context) {
     final models = AppScope.of(context);
-    // The core says when a request arrives (data.changed); it cannot say how far a transfer between two machines is, or
-    // what lands in a machine's Inbox.
+    // Events are not enough for an open page: none says how far a transfer between two machines is or what lands in a
+    // machine's Inbox, and a teammate's request wakes none.
     return PollWhileShown(
-      onTick: () {
-        if (_files.serverTransfers.isNotEmpty) unawaited(_files.loadShared());
-        unawaited(_files.refreshRemote());
-      },
+      onTick: () => unawaited(_refresh(_files)),
       child: ListenableBuilder(
         listenable: Listenable.merge([models.files, models.machines]),
         builder: (context, _) {
@@ -514,45 +511,36 @@ class _NoMachineCard extends StatelessWidget {
   }
 }
 
-/// Hides the files now and deletes them for good when the Undo message goes away.
 void _deleteReceived(BuildContext context, List<InboxFile> gone) {
   final files = AppScope.read(context).files;
-  final messenger = ScaffoldMessenger.of(context)..removeCurrentSnackBar();
   for (final f in gone) {
     files.hide(f.id);
   }
   final first = gone.first;
-  final what = gone.length > 1
-      ? namesOf([for (final f in gone) RemoteFile.received(f)])
-      : first.folder == null
-      ? first.name
-      : '${first.name} from ${first.folder}';
-  messenger
-      .showSnackBar(
-        SnackBar(
-          content: Text('Deleted $what'),
-          persist: false,
-          action: SnackBarAction(
-            label: 'Undo',
-            onPressed: () {
-              for (final f in gone) {
-                files.unhide(f.id);
-              }
-            },
-          ),
-        ),
-      )
-      .closed
-      .then((reason) async {
-        if (reason == SnackBarClosedReason.action) return;
-        for (final f in gone) {
-          try {
-            await files.commitDelete(f.id);
-          } catch (e) {
-            messenger.showSnackBar(SnackBar(content: Text(errorText(e))));
-          }
+  deleteWithUndo(
+    context,
+    gone.length > 1
+        ? namesOf([for (final f in gone) RemoteFile.received(f)])
+        : first.folder == null
+        ? first.name
+        : '${first.name} from ${first.folder}',
+    undo: () {
+      for (final f in gone) {
+        files.unhide(f.id);
+      }
+    },
+    commit: () async {
+      String? failed;
+      for (final f in gone) {
+        try {
+          await files.commitDelete(f.id);
+        } catch (e) {
+          failed = errorText(e);
         }
-      });
+      }
+      return failed;
+    },
+  );
 }
 
 class _InboxRow extends StatelessWidget {
@@ -607,8 +595,8 @@ class _InboxRow extends StatelessWidget {
           actions: [
             ('Open', open),
             ('Share', () => shareReceived(context, [listed])),
-            ('Share link…', () => shareReceivedLink(context, [listed])),
-            ('Send to…', () => sendReceived(context, [listed])),
+            ('Share link', () => shareReceivedLink(context, [listed])),
+            ('Send to', () => sendReceived(context, [listed])),
             ('Delete', () => _deleteReceived(context, [file])),
           ],
         ),

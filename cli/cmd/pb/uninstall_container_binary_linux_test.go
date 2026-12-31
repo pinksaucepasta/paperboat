@@ -8,9 +8,8 @@ import (
 	"testing"
 )
 
-// G-07 user mode: a non-root uninstall in a container said "Paperboat was completely removed." and left root's
-// /usr/local/bin/pb. Uninstall must check for it before reporting success; ForegroundBinaryLeft's own test covers
-// what it finds.
+// A non-root uninstall in a container must check for root's /usr/local/bin/pb before reporting success;
+// ForegroundBinaryLeft's own test covers what it finds.
 func TestUninstallFailsOverTheContainersRootBinary(t *testing.T) {
 	source, err := os.ReadFile("uninstall_command.go")
 	if err != nil {

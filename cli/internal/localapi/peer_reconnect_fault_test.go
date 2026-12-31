@@ -11,7 +11,7 @@ import (
 	"github.com/quic-go/quic-go"
 )
 
-// GO-6M: a target that closed its connection (restart/update) is reconnected by the CLI; it is not a stream fault.
+// A target that closed its connection (restart/update) is reconnected by the CLI; it is not a stream fault.
 func TestPeerReconnectRequiredIsNotReported(t *testing.T) {
 	lost := fmt.Errorf("attach helper terminal session: %w", &native.ReconnectRequiredError{PeerID: "machine_1", Err: net.ErrClosed})
 	if !peerReconnectRequired(lost) {

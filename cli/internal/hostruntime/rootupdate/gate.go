@@ -92,13 +92,11 @@ func HostGate(owner string) GateFunc {
 	}
 }
 
-// DrainForSwap asks the running version for the update before it is replaced: it must answer its health probe and record
-// the update, which the next version's stability check and commit refer to. It closes nothing: the running generation
-// serves on and finishes what it holds next to the new one. A gate that does not answer means no host child runs. A
-// refusal is an error; abort withdraws the update when the swap does not happen. from == to (a reinstall or repair of
-// the same version) restarts the host child all the same, so it is asked too.
-// waiting, when set, gets one line the first time the gate is not ready (a host-child handover): pb install prints it,
-// the updater logs it, so a wait of up to gateReadyLimit is never silent.
+// DrainForSwap asks the running version for the update before it is replaced: it must pass its health
+// probe and record the update for the next version's stability check. It closes nothing: the running
+// generation serves on next to the new one. A gate that does not answer means no host child runs. A
+// refusal is an error; abort withdraws the update. A reinstall of the same version is asked too.
+// waiting, when set, gets one line the first time the gate is not ready.
 func DrainForSwap(ctx context.Context, gate GateFunc, from, to, digest string, waiting func(string)) (abort func(), err error) {
 	abort = func() {}
 	if gate == nil || from == "" {

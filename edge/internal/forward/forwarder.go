@@ -21,12 +21,11 @@ func (m *Mesh) Holders(key string) []string {
 	return ids
 }
 
-// Forward passes the visitor on conn, which must replay the bytes already read from it (its ClientHello), to a node
-// that serves key. ctx bounds only the opening: holders are tried in order (not draining, same region, id), then
-// once more after a forced refresh of the server's holder snapshot. The returned error is a *Failure when no holder
-// took the visitor; no byte has then reached the visitor, so the caller may still answer it. Once a holder took the
-// visitor Forward copies until either side ends, whatever ctx does (a drain must not cut forwarded visitors; only
-// Stop does), and returns nil. The caller closes conn.
+// Forward passes the visitor on conn, which replays the bytes already read (its ClientHello), to a node
+// that serves key. ctx bounds only the opening; holders are tried by not draining, same region, id, then
+// once more after a forced refresh of the holder snapshot. On a *Failure no holder took the visitor and no
+// byte has reached it, so the caller may still answer. Otherwise Forward copies until either side ends,
+// whatever ctx does (only Stop cuts forwarded visitors), and returns nil. The caller closes conn.
 func (m *Mesh) Forward(ctx context.Context, conn net.Conn, key string) error {
 	m.mu.Lock()
 	life := m.ctx
@@ -49,7 +48,7 @@ func (m *Mesh) Forward(ctx context.Context, conn net.Conn, key string) error {
 	var last *Failure
 	for round := range 2 {
 		if round == 1 {
-			m.refreshSeed(ctx, true)
+			m.again(ctx)
 		}
 		for _, h := range m.dir.Holders(key) {
 			src := Source{Node: h.NodeID, Instance: h.Instance}
@@ -61,7 +60,7 @@ func (m *Mesh) Forward(ctx context.Context, conn net.Conn, key string) error {
 			if failure != nil && !sent && m.replacedLink(src, used) {
 				// The stream never opened on a losing duplicate closed under it: once more on the kept link. Nothing
 				// reached the holder, so the visitor cannot arrive twice.
-				stream, used, _, failure = m.openStream(ctx, h, key, visitor, hello)
+				stream, _, _, failure = m.openStream(ctx, h, key, visitor, hello)
 			}
 			if failure != nil {
 				last = failure
@@ -74,8 +73,7 @@ func (m *Mesh) Forward(ctx context.Context, conn net.Conn, key string) error {
 			m.forwarded.Add(1)
 			m.outcome(OutcomeForwarded)
 			pipe(life, conn, stream, &m.bytesOut, &m.bytesIn)
-			_ = stream.Close()
-			used.outbound.Add(-1)
+			_ = stream.Close() // gives back its place in the link's outbound
 			return nil
 		}
 	}
@@ -106,7 +104,13 @@ func (m *Mesh) openStream(ctx context.Context, h Holder, key, visitor string, he
 		m.outcome(OutcomeUnreachable)
 		return nil, l, false, &Failure{Stage: StageOpen, Err: err}
 	}
+	unshare, ok := m.share(h.NodeID, key, func() { _ = st.Reset() })
+	if !ok {
+		_ = st.Reset()
+		return nil, l, false, &Failure{Stage: StageLookup, Err: ErrNoHolder}
+	}
 	l.outbound.Add(1)
+	left := func() { unshare(); l.outbound.Add(-1) }
 	deadline := time.Now().Add(m.cfg.OpenTimeout)
 	_ = st.SetDeadline(deadline)
 	var ack nodemesh.OpenAck
@@ -119,17 +123,17 @@ func (m *Mesh) openStream(ctx context.Context, h Holder, key, visitor string, he
 	}
 	if err != nil {
 		_ = st.Reset()
-		l.outbound.Add(-1)
+		left()
 		m.unreachable.Add(1)
 		m.outcome(OutcomeUnreachable)
 		return nil, l, true, &Failure{Stage: StageOpen, Err: err}
 	}
 	_ = st.SetDeadline(time.Time{})
 	if ack.OK {
-		return newStreamConn(st, nil, l.remote, nil, func() { l.outbound.Add(-1) }), l, true, nil
+		return newStreamConn(st, nil, l.remote, nil, left), l, true, nil
 	}
 	_ = st.Close()
-	l.outbound.Add(-1)
+	left()
 	switch ack.Refusal {
 	case nodemesh.RefusalNotHolder:
 		m.holderMiss.Add(1)

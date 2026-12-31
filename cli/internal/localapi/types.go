@@ -5,6 +5,7 @@ import (
 	"encoding/json"
 	"errors"
 	"net/url"
+	"slices"
 	"strings"
 	"time"
 
@@ -53,7 +54,7 @@ func (ResumeUnavailableError) Error() string        { return "no resume secret i
 func (ResumeUnavailableError) LocalAPICode() string { return "resume_unavailable" }
 
 // DiagnosticStatus marks the answer as the designed 409 resume_unavailable refusal: the CLI asks for a fresh grant, so
-// fault reporting records a rejection, not a failure (GlitchTip GO-6I).
+// fault reporting records a rejection, not a failure.
 func (ResumeUnavailableError) DiagnosticStatus() int { return 409 }
 
 // FileTransferUnknownHandleCode is the local API code for a file transfer stream whose lease handle this daemon does not
@@ -79,8 +80,8 @@ type FileTransferRequest struct {
 	AccessSessionID   string    `json:"access_session_id"`
 	Deadline          time.Time `json:"deadline"`
 	MaximumBytes      uint64    `json:"maximum_bytes"`
-	// TransferMode "unlimited" restricts the transfer's streams to a direct or self-hosted relay path (PLAN 3b
-	// File transfer modes); "" and "automatic" use any path.
+	// TransferMode "unlimited" restricts the transfer's streams to a direct or self-hosted relay path; "" and
+	// "automatic" use any path.
 	TransferMode string `json:"transfer_mode,omitempty"`
 }
 
@@ -115,10 +116,9 @@ type PeerStreamRequest struct {
 	Deadline          time.Time       `json:"deadline"`
 	MaximumBytes      uint64          `json:"maximum_bytes"`
 	Payload           json.RawMessage `json:"payload,omitempty"`
-	// Deadline is the credential's expiry on the server clock; producers and validators use
-	// serverclock, so a skewed local clock neither expires it early nor stretches it (F21-02).
-	// Offline is set by the daemon when Paperboat could not be reached for a descriptor: the
-	// stream carries no credential and the host admits it from its own signed scopes (F21-11).
+	// Deadline is the credential's expiry on the server clock; producers and validators use serverclock, so a skewed
+	// local clock neither expires it early nor stretches it. Offline is set by the daemon when Paperboat could not be
+	// reached for a descriptor: the stream carries no credential and the host admits it from its own signed scopes.
 	Offline bool `json:"offline,omitempty"`
 	// Resume re-attaches a terminal this daemon held with the attachment's resume secret, which the daemon keeps per
 	// input owner: no credential, no server grant. The daemon answers resume_unavailable when it holds none.
@@ -198,6 +198,8 @@ type RelayCandidate struct {
 	// (netlatency.Watcher); absent while the relay has not answered a probe.
 	RTTMillis int64 `json:"rtt_ms,omitempty"`
 	ProbedAt  int64 `json:"probed_at,omitempty"`
+	// Unmeasured: this machine measures another relay of the region, so having no time says nothing about this one.
+	Unmeasured bool `json:"unmeasured,omitempty"`
 }
 
 type RelayInventory struct {
@@ -352,6 +354,7 @@ type MachineStatus struct {
 	State                string   `json:"state,omitempty"`
 	Permissions          []string `json:"permissions"`
 	CanManage            bool     `json:"can_manage,omitempty"`
+	CanMaintain          bool     `json:"can_maintain,omitempty"`
 	AvailabilityMode     string   `json:"availability_mode,omitempty"`
 	TerminalReadiness    string   `json:"terminal_readiness,omitempty"`
 	EnvironmentInjection bool     `json:"environment_injection,omitempty"`
@@ -401,7 +404,7 @@ type TransportConsumer struct {
 }
 
 // OfflineOnly reports a daemon whose only health item is that the Paperboat server is down or in maintenance, or that this
-// computer's network is down: an update commits on it and the machine reconnects later (update matrix S11).
+// computer's network is down: an update commits on it and the machine reconnects later.
 func (s Snapshot) OfflineOnly() bool {
 	return len(s.Health) == 1 && oneOf(s.Health[0].Code, "control_plane_unavailable", maintenance.Code, "network_down")
 }
@@ -423,9 +426,8 @@ type Snapshot struct {
 	// HomeRelay is the relay this machine advertises as its home to its peers: its own lowest latency reachable relay,
 	// from its periodic probes (each machine's relay path is RelayRegion). Absent while no relay is usable.
 	HomeRelay *HomeRelay `json:"home_relay,omitempty"`
-	// Account is the signed-in account as the daemon read it with its machine list, for the menu bar app: it shows
-	// this and asks the server nothing itself (as Tailscale's systray reads only LocalAPI). Absent on a computer
-	// without the app, while signed out, and before the first read.
+	// Account is the signed-in account as the daemon read it with its machine list, for the menu bar app, which asks
+	// the server nothing itself. Absent on a computer without the app, while signed out, and before the first read.
 	Account *AccountStatus `json:"account,omitempty"`
 }
 
@@ -443,9 +445,13 @@ type ExitNode struct {
 	ID     string `json:"id"`
 	Name   string `json:"name"`
 	Online bool   `json:"online"`
+	// Workspaces are the ones that offer it, "personal" or a team.
+	Workspaces []string `json:"workspaces"`
 }
 
-func (n ExitNode) valid() bool { return safeValue(n.ID) && safeText(n.Name) }
+func (n ExitNode) valid() bool {
+	return safeValue(n.ID) && safeText(n.Name) && len(n.Workspaces) <= maxWorkspaces && !slices.ContainsFunc(n.Workspaces, func(id string) bool { return !safeValue(id) })
+}
 
 // WorkspaceStatus is one workspace (personal or a team) as `pb switch` names it, its machines under their names
 // there (id: name) and the Team Inbox requests waiting for this account in it.
@@ -455,6 +461,10 @@ type WorkspaceStatus struct {
 	Kind     string            `json:"kind"`
 	Machines map[string]string `json:"machines"`
 	Inbox    int               `json:"inbox"`
+	// NeedsSignIn: the team wants a company sign-in the account does not have.
+	NeedsSignIn bool `json:"needs_sign_in,omitempty"`
+	// SignedInUntil is when the one it has runs out.
+	SignedInUntil *time.Time `json:"signed_in_until,omitempty"`
 }
 
 // maxWorkspaces bounds an account's workspaces in a snapshot.
@@ -719,7 +729,7 @@ const (
 // so the host child's own answer arrives first; the admin operation that binds a recipe waits longer still.
 const recipeEnrollAnswerSlack = 30 * time.Second
 
-// RecipeEnrollRequest is POST /v1/local/recipe/enroll (contract A7 as amended for P8): paperboatd, as root, hands
+// RecipeEnrollRequest is POST /v1/local/recipe/enroll: paperboatd, as root, hands
 // the host child the recipe session it started from the token and root's recipe key, which the host child stores as
 // is. One JSON, recipeenv's: {session:{access_token, refresh_token, token_type, expires_in, cli_client_session_id,
 // scope}, recipe_key:{token_id, recipe_private_key, machine_private_key}}. It carries a session and private keys:

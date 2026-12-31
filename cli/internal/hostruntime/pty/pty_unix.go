@@ -305,9 +305,9 @@ func (p *Process) Terminate(ctx context.Context, grace time.Duration) (ExitResul
 		return result, err
 	default:
 	}
-	// Closing a terminal hangs up its shell, as tmux and ttyd do (ttyd's default close signal is SIGHUP): an interactive
-	// shell ignores SIGTERM, so SIGTERM alone sat out the whole grace before SIGKILL on every close. What ignores SIGHUP
-	// (nohup) gets SIGTERM after hangupWindow, so a child that handles TERM for cleanup is not hit by both at once.
+	// Closing a terminal hangs up its shell: an interactive shell ignores SIGTERM, so SIGTERM alone would
+	// sit out the whole grace before SIGKILL. What ignores SIGHUP (nohup) gets SIGTERM after
+	// hangupWindow, so a child that handles TERM for cleanup is not hit by both at once.
 	signalErr := p.Signal(Hangup)
 	if signalErr == nil || errors.Is(signalErr, syscall.EPERM) {
 		select {
@@ -322,7 +322,7 @@ func (p *Process) Terminate(ctx context.Context, grace time.Duration) (ExitResul
 		}
 	}
 	// Darwin refuses a signal to a group whose leader has exited but is not reaped yet (EPERM; ESRCH once
-	// reaped, macOS run 42033323127). Such a refusal stands only if the process is still there after grace.
+	// reaped). Such a refusal stands only if the process is still there after grace.
 	if signalErr != nil && !processGone(signalErr) && !errors.Is(signalErr, syscall.EPERM) {
 		return ExitResult{}, signalErr
 	}
@@ -351,7 +351,7 @@ func (p *Process) Terminate(ctx context.Context, grace time.Duration) (ExitResul
 // waitForExit is Wait that also discards output nobody reads once the group has no live member (Darwin answers a
 // group probe with EPERM then). A macOS session leader's exit waits until its terminal output drains, and the session
 // stops reading before it terminates (session.stopOutputPersistence), so a shell that printed while exiting
-// ("Terminated: 15") stayed unreaped and refused every later signal, SIGKILL too (macOS run 43974662614). A leader
+// ("Terminated: 15") stayed unreaped and refused every later signal, SIGKILL too. A leader
 // that exited before it was reaped (the other EPERM) is reaped well within the first interval.
 func (p *Process) waitForExit(ctx context.Context) (ExitResult, error) {
 	for {

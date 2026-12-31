@@ -14,12 +14,21 @@ import org.json.JSONObject
 internal class InboxItems(private val context: Context, private val saved: SavedFiles, private val save: DeviceSave, private val inbox: File) {
     /** The address of one file, for a viewer. */
     fun file(id: String): Uri {
-        inApp(inbox, id)?.takeIf { it.isFile }?.let { return address(it) }
+        settled(id)?.takeIf { it.isFile }?.let { return address(it) }
         val found = saved.locate(inbox, id) ?: gone()
         val uri = if (found.entry.isFolder) {
             found.children.firstOrNull { it.path == found.path && !it.isFolder }?.uri
         } else found.entry.uri
         return uri?.let(Uri::parse)?.takeUnless(save::gone) ?: gone()
+    }
+
+    /**
+     * [id] where it stays: an item just received is on its way to the save folder and its copy in the app goes, so an
+     * address of that copy would be dead when another app reads it. Null once it is saved.
+     */
+    private fun settled(id: String): File? {
+        if (inApp(inbox, id) != null) SavedFiles.settle(context)
+        return inApp(inbox, id)
     }
 
     /** The files to share: each file named, and every file in a folder named, at most [MOST_SHARED]. */
@@ -34,7 +43,7 @@ internal class InboxItems(private val context: Context, private val saved: Saved
     }
 
     private fun filesOf(id: String): List<Uri> {
-        inApp(inbox, id)?.let { item ->
+        settled(id)?.let { item ->
             val files = if (item.isDirectory) walk(item).map { it.second }.filter { it.isFile } else listOf(item)
             return files.map(::address)
         }
@@ -49,7 +58,7 @@ internal class InboxItems(private val context: Context, private val saved: Saved
 
     /** [id] as the LocalFile the send calls take; a folder gets an address only [tree] reads. */
     fun local(id: String): Map<String, Any?> {
-        inApp(inbox, id)?.let {
+        settled(id)?.let {
             return if (it.isDirectory) folder(id, it.name) else local(address(it), it.name, it.length())
         }
         val found = saved.locate(inbox, id) ?: gone()
