@@ -61129,6 +61129,16 @@
           },
           {
             "in": "query",
+            "name": "access_session_id",
+            "required": false,
+            "schema": {
+              "type": "string",
+              "maxLength": 256,
+              "description": "One connection: the access_session_id of a flow. Events recorded for that connection carry it in their details."
+            }
+          },
+          {
+            "in": "query",
             "name": "result",
             "required": false,
             "schema": {
@@ -61288,6 +61298,16 @@
               "type": "string",
               "maxLength": 256,
               "description": "Target resource ID or machine ID."
+            }
+          },
+          {
+            "in": "query",
+            "name": "access_session_id",
+            "required": false,
+            "schema": {
+              "type": "string",
+              "maxLength": 256,
+              "description": "One connection: the access_session_id of a flow. Events recorded for that connection carry it in their details."
             }
           },
           {

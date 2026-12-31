@@ -37753,6 +37753,7 @@ export interface operations {
                 actor?: string;
                 action?: string;
                 target?: string;
+                access_session_id?: string;
                 result?: "success" | "denied";
                 since?: string;
                 until?: string;
@@ -37790,6 +37791,7 @@ export interface operations {
                 actor?: string;
                 action?: string;
                 target?: string;
+                access_session_id?: string;
                 result?: "success" | "denied";
                 since?: string;
                 until?: string;
