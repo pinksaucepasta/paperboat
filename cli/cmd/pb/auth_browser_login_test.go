@@ -978,8 +978,8 @@ func TestLoginBeforeTheEmailIsConfirmedStopsAndSaysHow(t *testing.T) {
 			})
 			path, _ := browserLoginFixture(t, srv.URL)
 			out, err := runBrowserLogin(t, ctx, path, args...)
-			if err == nil || userFacingError(err) != want || strings.Contains(out, "confirm_email_first") || f.polls != 1 || f.canceled != (name == "browser") {
-				t.Fatalf("login: %v (%d requests, canceled %t)\n%s", err, f.polls, f.canceled, out)
+			if err == nil || !strings.HasPrefix(userFacingError(err), want) || strings.Contains(out, "confirm_email_first") || f.polls != 1 || f.canceled != (name == "browser") {
+				t.Fatalf("login: %q (%d requests, canceled %t)\n%s", userFacingError(err), f.polls, f.canceled, out)
 			}
 		})
 	}

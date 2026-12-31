@@ -60,7 +60,7 @@ func TestPlanLimitRefusalsNameTheLimitAndTheWayOut(t *testing.T) {
 		}
 	}
 	first := AuthoredRefusal(http.StatusForbidden, ConfirmEmailFirstCode, map[string]any{"email": "ada@example.test", "console_url": "https://console.example.test/auth/sign-in?reauth=1"})
-	if first == nil || first.Error() != "Confirm your email first: sign in once with ada@example.test. Then try again. Sign in here: https://console.example.test/auth/sign-in?reauth=1" {
+	if first == nil || first.Error() != "Confirm your email first: sign in once with ada@example.test. Sign in at https://console.example.test/auth/sign-in?reauth=1 and try again." {
 		t.Fatalf("an unconfirmed email: %v", first)
 	}
 	for _, email := range []any{nil, "", "ada\x1b[2J@example.test", "Ada <ada@example.test>"} {

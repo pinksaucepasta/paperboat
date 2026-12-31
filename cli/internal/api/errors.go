@@ -119,7 +119,7 @@ func apiErrorMessageFor(code string, status int, details map[string]any) string 
 		}
 		message := "Confirm your email first: sign in once with " + address + "."
 		if link := consoleURL(details); link != "" {
-			return message + " Then try again. Sign in here: " + link
+			return message + " Sign in at " + link + " and try again."
 		}
 		return message + " Do it in the Paperboat console, then try again."
 	case "transfer_too_large":
