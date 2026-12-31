@@ -96,6 +96,7 @@ const me = {
   status: "active",
   role: "user",
   workos_subject: "sub_1",
+  hide_email: false,
 }
 const cap = { configured: true, observed: true }
 /** Real names and IDs are long: one machine of the rows has them, so a line that wraps shows in the checks. */

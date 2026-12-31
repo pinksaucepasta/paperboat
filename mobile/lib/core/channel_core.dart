@@ -664,6 +664,14 @@ class ChannelCore implements Core {
   Future<void> setTerminalTheme(String id) =>
       _call('terminal.setTheme', {'id': id});
 
+  @override
+  Future<bool> hideEmail() async =>
+      (await _call('account.hideEmail'))['on'] == true;
+
+  @override
+  Future<void> setHideEmail(bool on) =>
+      _call('account.setHideEmail', {'on': on});
+
   TransferMode _mode(Json j) => TransferMode.values.firstWhere(
     (m) => m.name == j['mode'],
     orElse: () => TransferMode.automatic,

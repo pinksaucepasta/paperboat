@@ -215,11 +215,11 @@ class _HomeShellState extends State<HomeShell> {
   Widget _avatar() {
     final session = _models.session;
     return ListenableBuilder(
-      listenable: session,
+      listenable: Listenable.merge([session, _models.settings]),
       builder: (context, _) {
         final who = session.account?.displayName.isNotEmpty == true
             ? session.account!.displayName
-            : (session.account?.email ?? '');
+            : _models.settings.shownEmail(session.account?.email ?? '');
         return IconButton(
           tooltip: 'Account and settings',
           onPressed: _openSettings,

@@ -15984,7 +15984,8 @@
           "display_name",
           "status",
           "role",
-          "workos_subject"
+          "workos_subject",
+          "hide_email"
         ],
         "properties": {
           "id": {
@@ -16004,6 +16005,10 @@
           },
           "workos_subject": {
             "type": "string"
+          },
+          "hide_email": {
+            "type": "boolean",
+            "description": "Whether the console and the phone app show a stand-in for this account's email address. Changed with PATCH /v1/me/preferences."
           }
         }
       },
@@ -18037,7 +18042,8 @@
         "required": [
           "file_transfer_mode",
           "env_names_listable",
-          "terminal_theme"
+          "terminal_theme",
+          "hide_email"
         ],
         "properties": {
           "file_transfer_mode": {
@@ -18056,6 +18062,10 @@
             "type": "string",
             "pattern": "^[a-z0-9-]{1,40}$",
             "description": "The account's default terminal theme: a theme's id, or automatic (Paperboat Dark or Light to suit the console's or app's appearance). A browser or Paperboat app with a choice of its own shows that instead; one that does not have the theme shows automatic."
+          },
+          "hide_email": {
+            "type": "boolean",
+            "description": "The console and the phone app show a stand-in for the account's email address. Off by default."
           }
         }
       },
@@ -18093,6 +18103,9 @@
           "terminal_theme": {
             "type": "string",
             "pattern": "^[a-z0-9-]{1,40}$"
+          },
+          "hide_email": {
+            "type": "boolean"
           }
         }
       },

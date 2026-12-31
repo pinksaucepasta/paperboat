@@ -1,7 +1,7 @@
 "use client"
 
 import { useMemo, useState } from "react"
-import { useHideEmail } from "@/lib/privacy"
+import { useApiQuery, meQuery } from "@/lib/api"
 import { cn } from "@/lib/utils"
 
 /**
@@ -18,7 +18,7 @@ export function Email({
   revealable?: boolean
   className?: string
 }) {
-  const hidden = useHideEmail()
+  const hidden = useApiQuery(meQuery).data?.hide_email
   const [revealed, setRevealed] = useState(false)
   const standIn = useMemo(() => scramble(value), [value])
   if (!hidden || revealed) return <span className={className}>{value}</span>

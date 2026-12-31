@@ -80,6 +80,7 @@ const ME = {
   status: "active",
   role: "owner",
   workos_subject: "sub-flow",
+  hide_email: false,
 }
 const WS = [
   { id: "personal", name: "Personal", kind: "personal", role: "owner", default_access: { tunnels: "public" } },

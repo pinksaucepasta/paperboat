@@ -413,6 +413,7 @@ export async function startNetworkStub() {
           status: "active",
           role: "user",
           workos_subject: "sub_1",
+          hide_email: false,
         })
       if (path === "workspaces")
         return ok(response, {

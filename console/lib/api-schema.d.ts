@@ -17124,6 +17124,8 @@ export interface components {
             status: string;
             role: string;
             workos_subject: string;
+            /** @description Whether the console and the phone app show a stand-in for this account's email address. Changed with PATCH /v1/me/preferences. */
+            hide_email: boolean;
         };
         Machine: {
             ownership: string;
@@ -17696,6 +17698,8 @@ export interface components {
             env_names_listable: boolean;
             /** @description The account's default terminal theme: a theme's id, or automatic (Paperboat Dark or Light to suit the console's or app's appearance). A browser or Paperboat app with a choice of its own shows that instead; one that does not have the theme shows automatic. */
             terminal_theme: string;
+            /** @description The console and the phone app show a stand-in for the account's email address. Off by default. */
+            hide_email: boolean;
         };
         AccountPreferencesResponse: {
             data: components["schemas"]["AccountPreferences"];
@@ -17707,6 +17711,7 @@ export interface components {
             file_transfer_mode?: "automatic" | "unlimited";
             env_names_listable?: boolean;
             terminal_theme?: string;
+            hide_email?: boolean;
         };
         WorkspaceDomain: {
             id: string;

@@ -806,3 +806,33 @@ func (c *Core) terminalSetTheme(a arguments) (any, error) {
 	}
 	return map[string]any{"id": id}, nil
 }
+
+// accountHideEmail and accountSetHideEmail read and change "Hide my email" of the account (console Account page).
+func (c *Core) accountHideEmail(arguments) (any, error) {
+	client, ctx, cancel, _, err := c.listClient()
+	if err != nil {
+		return nil, err
+	}
+	defer cancel()
+	me, err := client.Me(ctx)
+	if err != nil {
+		return nil, remoteFailure("Paperboat could not read your account", err)
+	}
+	return map[string]any{"on": me.HideEmail}, nil
+}
+
+func (c *Core) accountSetHideEmail(a arguments) (any, error) {
+	on, ok := a["on"].(bool)
+	if !ok {
+		return nil, failure("invalid_request", "Say whether your email is hidden.", nil)
+	}
+	client, ctx, cancel, _, err := c.listClient()
+	if err != nil {
+		return nil, err
+	}
+	defer cancel()
+	if err := client.SetHideEmail(ctx, on); err != nil {
+		return nil, remoteFailure("Paperboat could not save whether your email is hidden", err)
+	}
+	return map[string]any{"on": on}, nil
+}

@@ -1108,6 +1108,17 @@ class FakeCore implements Core {
     accountTheme = id;
   }
 
+  bool emailHidden = false;
+
+  @override
+  Future<bool> hideEmail() async => emailHidden;
+
+  @override
+  Future<void> setHideEmail(bool on) async {
+    calls.add('account.setHideEmail $on');
+    emailHidden = on;
+  }
+
   @override
   Future<VpnState> vpnStart() {
     calls.add('vpn.start');
