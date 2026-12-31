@@ -42,6 +42,7 @@ type SourceConfig struct {
 	Version          *int                    `json:"version,omitempty" minimum:"1" maximum:"1" doc:"The file format version; only 1 exists." default:"1" examples:"[1]"`
 	Mode             *AssignmentMode         `json:"mode,omitempty" ref:"mode" doc:"Which way files move: pull_only, push_only or bidirectional." default:"\"bidirectional\"" examples:"[\"pull_only\"]"`
 	AutomaticUpdates *bool                   `json:"automatic_updates,omitempty" default:"false" doc:"Whether changes found in the repository are applied without asking." examples:"[true]"`
+	OnConflict       *wire.ConflictRule      `json:"on_conflict,omitempty" ref:"onConflict" doc:"What happens when a file differs on the machine and in the repository, also at the first sync: ask changes neither side until a person chooses, repository_wins writes the repository's version and keeps the machine's as a copy (pb config status says where)." default:"\"ask\"" examples:"[\"repository_wins\"]"`
 	Paths            map[string]RuleConfig   `json:"paths,omitempty" keys:"^[^\\\\\\x00]+$" doc:"The files and directories that sync, keyed by their path inside the repository (relative, with / separators, no .. and no Windows reserved names, like editor/settings.json); two paths may not contain one another." examples:"[{\"shell/zshrc\": {\"local_path\": \"~/.zshrc\", \"kind\": \"file\"}}]"`
 }
 type RuleConfig struct {
@@ -61,6 +62,7 @@ type EffectiveConfig struct {
 	Pull, Push       *RepositoryTarget
 	Mode             AssignmentMode
 	AutomaticUpdates bool
+	RepositoryWins   bool // on_conflict
 	PathRules        []PathRule
 	Revision         string
 }
@@ -234,6 +236,9 @@ func validateSourceConfig(config SourceConfig, limits SourceConfigLimits, path [
 	}
 	if config.Mode != nil && !config.Mode.Valid() {
 		return badValue(child(path, "mode"), "%q is not a mode; use pull_only, push_only or bidirectional", *config.Mode)
+	}
+	if config.OnConflict != nil && !config.OnConflict.Valid() {
+		return badValue(child(path, "on_conflict"), "%q is not possible; use ask or repository_wins", *config.OnConflict)
 	}
 	for _, target := range []struct {
 		key string
@@ -449,6 +454,9 @@ func MergeSourceConfigsForOS(shared, machine SourceConfig, goos, machineName str
 		if c.AutomaticUpdates != nil {
 			config.AutomaticUpdates = *c.AutomaticUpdates
 		}
+		if c.OnConflict != nil {
+			config.RepositoryWins = *c.OnConflict == wire.ConflictRepositoryWins
+		}
 		for name, rule := range c.Paths {
 			rules[name] = mergeRulePresence(rules[name], rule)
 			origins[name] = layer.source
@@ -530,6 +538,8 @@ func EffectiveConfigRevision(config EffectiveConfig) string {
 		Projection string
 		Enabled    bool
 		Pull, Push *RepositoryTarget
-	}{ProjectionRevision(config.Mode, config.AutomaticUpdates, config.PathRules), config.Enabled, config.Pull, config.Push})
+		// Left out while it asks.
+		RepositoryWins bool `json:",omitempty"`
+	}{ProjectionRevision(config.Mode, config.AutomaticUpdates, config.PathRules), config.Enabled, config.Pull, config.Push, config.RepositoryWins})
 	return hashSnapshotBytes(data)
 }

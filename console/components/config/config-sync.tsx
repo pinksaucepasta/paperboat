@@ -435,7 +435,8 @@ function MachineSync({ environment, machine }: { environment: ConfigEnvironment;
   const state = syncState(environment)
   const conflicts = environment.conflicts ?? []
   const review = environment.review ?? []
-  const skipped = environment.skipped ?? []
+  const skipped = (environment.skipped ?? []).filter((path) => path.reason !== "repository_won")
+  const replaced = (environment.skipped ?? []).filter((path) => path.reason === "repository_won")
   const ruleQuery = useQuery(configRuleQuery(environment.machine_id, workspace))
   const rule = ruleQuery.data
   const startsItself = Boolean(machine?.owner_team_id) && (ruleQuery.isPending || Boolean(rule?.sync))
@@ -550,6 +551,14 @@ function MachineSync({ environment, machine }: { environment: ConfigEnvironment;
         />
       )}
       {skipped.length > 0 && <PathList title="Skipped" paths={skipped} />}
+      {replaced.length > 0 && (
+        <PathList
+          title="Replaced"
+          paths={replaced}
+          note="The repository's version won. The machine keeps its own version of each file here:"
+          showDetail
+        />
+      )}
     </div>
   )
 }
@@ -644,11 +653,13 @@ function PathList({
   paths,
   note,
   command,
+  showDetail,
 }: {
   title: string
   paths: ConfigPath[]
   note?: string
   command?: string
+  showDetail?: boolean
 }) {
   return (
     <Section title={title}>
@@ -666,7 +677,11 @@ function PathList({
               {formatBytes(path.bytes)}
             </span>
           )}
-          <span className="shrink-0 text-muted-foreground">{reasonLabel(path.reason)}</span>
+          <span
+            className={showDetail ? "min-w-0 flex-1 break-all text-muted-foreground" : "shrink-0 text-muted-foreground"}
+          >
+            {showDetail ? path.detail : reasonLabel(path.reason)}
+          </span>
         </div>
       ))}
     </Section>

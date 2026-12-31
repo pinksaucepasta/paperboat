@@ -5,6 +5,7 @@ import (
 	"errors"
 	"os"
 	"path/filepath"
+	"slices"
 	"sync"
 	"time"
 
@@ -449,7 +450,7 @@ func (e *Engine) syncNow(ctx context.Context) error {
 	case err == nil && result.Landed:
 		e.remoteRevision = result.RemoteRevision
 		e.status.State = "healthy"
-		if len(diagnostics.Skipped) > 0 {
+		if slices.ContainsFunc(diagnostics.Skipped, leftOut) {
 			e.status.State = "warning"
 		}
 		e.status.RemoteRevision = result.RemoteRevision

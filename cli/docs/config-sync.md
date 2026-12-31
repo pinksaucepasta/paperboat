@@ -94,6 +94,12 @@ Empty effective rules synchronize no files.
 connected by its address gets the team's name in your account too. When you have that name already it gets another one,
 and `pb config sync apply` says which.
 
+`on_conflict` says what happens when a file differs on the machine and in the repository, also at the very first sync.
+`ask`, the default, changes neither side until you choose (`pb config conflict resolve`). `repository_wins` writes the
+repository's version, for machines nobody sits at; the machine's never replaces the repository's by itself. The newest
+version of each file it replaced stays on the machine, readable only by you; `pb config status` and the console say
+where, and you copy it back yourself. A machine that only pushes always asks.
+
 A machine override can select direction, repositories and only the files it needs:
 
 ```jsonc
@@ -169,7 +175,7 @@ your repositories have the same one; left out, it is the last part of the addres
 ### Choosing a repository per machine, recipe or tag
 
 A machine uses the repository its owner chose: `pb config sync apply --repository <name>`,
-`pull`/`push` in the machine file, or a recipe's `config.repository` (a recipe applies
+`pull`/`push` in the machine file, or a recipe's `config.repository` and `config.on_conflict` (a recipe applies
 the same way). Without such a choice, a `config_sync` rule in the workspace policy picks it by
 tag; team admins edit it with `pb policy` (see `shared/policy/README.md`):
 

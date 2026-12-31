@@ -271,10 +271,15 @@ func configStatus(c *command.Context) error {
 	return nil
 }
 
-// configSkippedLines names each file the machine left out of the sync and why (a link, an unsafe file, a name clash).
+// configSkippedLines names each file the machine left out of the sync and why (a link, an unsafe file, a name clash), and each one
+// the repository replaced ("on_conflict": "repository_wins").
 func configSkippedLines(item api.ConfigSyncEnvironmentState) []string {
 	lines := make([]string, 0, len(item.Skipped))
 	for _, skipped := range item.Skipped {
+		if skipped.Reason == "repository_won" {
+			lines = append(lines, fmt.Sprintf("  replaced %s: the repository's version won; the machine's own is kept there at %s", skipped.Path, skipped.Detail))
+			continue
+		}
 		reason := strings.ReplaceAll(skipped.Reason, "_", " ")
 		if skipped.Reason == "owned_by_other_user" && skipped.Detail != "" {
 			reason = "owned by " + skipped.Detail + ", not you, Administrators or SYSTEM"

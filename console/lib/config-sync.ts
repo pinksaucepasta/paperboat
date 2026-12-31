@@ -102,6 +102,7 @@ const reasons: Record<string, string> = {
   file_changing: "Still being written",
   max_batch_bytes: "Too much to sync at once",
   max_file_bytes: "Too large",
+  repository_won: "Replaced by the repository's version",
   special_file: "Not a regular file",
   unsafe_permissions: "Readable by others",
   unsafe_symlink: "Link points outside the folder",

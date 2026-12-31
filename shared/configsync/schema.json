@@ -24,6 +24,17 @@
       ],
       "type": "string"
     },
+    "onConflict": {
+      "description": "What happens when a file differs on the machine and in the repository: ask changes neither side until a person chooses, repository_wins writes the repository's version and keeps the machine's as a copy.",
+      "enum": [
+        "ask",
+        "repository_wins"
+      ],
+      "examples": [
+        "repository_wins"
+      ],
+      "type": "string"
+    },
     "repositoryTarget": {
       "additionalProperties": false,
       "description": "A registered config sync repository.",
@@ -155,6 +166,14 @@
             "pull_only"
           ]
         },
+        "on_conflict": {
+          "$ref": "#/$defs/onConflict",
+          "default": "ask",
+          "description": "What happens when a file differs on the machine and in the repository, also at the first sync: ask changes neither side until a person chooses, repository_wins writes the repository's version and keeps the machine's as a copy (pb config status says where).",
+          "examples": [
+            "repository_wins"
+          ]
+        },
         "paths": {
           "additionalProperties": {
             "$ref": "#/$defs/ruleConfig"
@@ -275,6 +294,14 @@
       "description": "Which way files move: pull_only, push_only or bidirectional.",
       "examples": [
         "pull_only"
+      ]
+    },
+    "on_conflict": {
+      "$ref": "#/$defs/onConflict",
+      "default": "ask",
+      "description": "What happens when a file differs on the machine and in the repository, also at the first sync: ask changes neither side until a person chooses, repository_wins writes the repository's version and keeps the machine's as a copy (pb config status says where).",
+      "examples": [
+        "repository_wins"
       ]
     },
     "os": {

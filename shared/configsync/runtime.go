@@ -15,6 +15,18 @@ func (m AssignmentMode) Valid() bool {
 	return m == ModePullOnly || m == ModePushOnly || m == ModeBidirectional
 }
 
+// ConflictRule is what a machine does when a file differs on it and in the repository, also at the first sync.
+type ConflictRule string
+
+const (
+	// ConflictAsk changes neither side until a person chooses.
+	ConflictAsk ConflictRule = "ask"
+	// ConflictRepositoryWins writes the repository's version and keeps the machine's as a copy.
+	ConflictRepositoryWins ConflictRule = "repository_wins"
+)
+
+func (r ConflictRule) Valid() bool { return r == ConflictAsk || r == ConflictRepositoryWins }
+
 // PathRule grants a machine an explicit repository-to-machine mapping. Repository data cannot supply or expand the
 // destination; the worker verifies native filesystem safety.
 type PathRule struct {

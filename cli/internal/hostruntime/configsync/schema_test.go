@@ -82,8 +82,9 @@ func SchemaOptions() schemagen.Options {
 			json.RawMessage(`{"version": 1, "mode": "pull_only", "paths": {"shell/zshrc": {"local_path": "~/.zshrc", "kind": "file"}, "editor": {"local_path": "~/.config/editor", "kind": "directory", "exclude": ["**/*.tmp"]}}}`),
 		},
 		Defs: map[string]any{
-			"mode": map[string]any{"type": "string", "enum": []string{"pull_only", "push_only", "bidirectional"}, "description": "How files move: pull_only when this machine only receives changes, push_only when it only publishes them, bidirectional for both.", "examples": []string{"pull_only"}},
-			"kind": map[string]any{"type": "string", "enum": []string{"file", "directory"}, "description": "Whether a path is a single file or a directory tree.", "examples": []string{"file", "directory"}},
+			"mode":       map[string]any{"type": "string", "enum": []string{"pull_only", "push_only", "bidirectional"}, "description": "How files move: pull_only when this machine only receives changes, push_only when it only publishes them, bidirectional for both.", "examples": []string{"pull_only"}},
+			"onConflict": map[string]any{"type": "string", "enum": []string{"ask", "repository_wins"}, "description": "What happens when a file differs on the machine and in the repository: ask changes neither side until a person chooses, repository_wins writes the repository's version and keeps the machine's as a copy.", "examples": []string{"repository_wins"}},
+			"kind":       map[string]any{"type": "string", "enum": []string{"file", "directory"}, "description": "Whether a path is a single file or a directory tree.", "examples": []string{"file", "directory"}},
 		},
 		Extra: map[reflect.Type]map[string]any{
 			reflect.TypeOf(RepositoryTarget{}): {"description": "A registered config sync repository."},

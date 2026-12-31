@@ -354,6 +354,17 @@ func (r *PlaintextWorkspaceReconciler) Reconcile(ctx context.Context, repository
 	}
 	plan.Conflicts = append(frozenConflicts, mergeCandidates...)
 	sort.Slice(plan.Conflicts, func(i, j int) bool { return plan.Conflicts[i].Path < plan.Conflicts[j].Path })
+	var won []PathSummary
+	if effective.RepositoryWins && effectiveMode != ModePushOnly && len(plan.Conflicts) > 0 {
+		won = identifyConflicts(r.descriptor.RepositoryID, r.descriptor.AssignmentID, remote.Revision, localFiles.Files, remoteFiles.Files, plan.Conflicts)
+		if err := r.preserveConflicts(baselineFiles, localFiles.Files, remoteFiles.Files, won, run.baseHomes, remoteHome, baselineRevision, remote.Revision); err != nil {
+			return PreparedPublication{}, err
+		}
+		for _, conflict := range won {
+			forcePlanPath(&plan, conflict.Path, "force_pull", localFiles.Files, remoteFiles.Files)
+			delete(baselineFrozen, conflict.Path)
+		}
+	}
 	if len(plan.Conflicts) > 0 || r.resolutions != nil {
 		plan.Conflicts = identifyConflicts(
 			r.descriptor.RepositoryID, r.descriptor.AssignmentID, remote.Revision,
@@ -499,6 +510,9 @@ func (r *PlaintextWorkspaceReconciler) Reconcile(ctx context.Context, repository
 		}
 	}
 	applySucceeded = true
+	if err := r.keepReplaced(won, localFiles.Files); err != nil {
+		return PreparedPublication{}, err
+	}
 	if len(applyPaths) > 0 {
 		r.diagnostics.LastAppliedRevision = remote.Revision
 	}
