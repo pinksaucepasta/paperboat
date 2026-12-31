@@ -48,10 +48,8 @@ ALTER TABLE paperboat.team_scim ADD COLUMN removed_key bytea NOT NULL DEFAULT sh
 CREATE TABLE paperboat.team_directory_removed (
  team_id text NOT NULL REFERENCES paperboat.team_scim(team_id) ON DELETE CASCADE,
  address bytea NOT NULL,
- removed_at timestamptz NOT NULL DEFAULT now(),
  PRIMARY KEY (team_id, address)
 );
-CREATE INDEX team_directory_removed_team ON paperboat.team_directory_removed(team_id, removed_at);
 
 -- +goose Down
 -- Forward only (zero users).
