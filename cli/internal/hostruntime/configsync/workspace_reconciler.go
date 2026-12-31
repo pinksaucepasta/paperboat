@@ -5,6 +5,7 @@ import (
 	"errors"
 	"os"
 	"path/filepath"
+	"slices"
 	"sort"
 	"sync"
 	"time"
@@ -354,8 +355,19 @@ func (r *PlaintextWorkspaceReconciler) Reconcile(ctx context.Context, repository
 	}
 	plan.Conflicts = append(frozenConflicts, mergeCandidates...)
 	sort.Slice(plan.Conflicts, func(i, j int) bool { return plan.Conflicts[i].Path < plan.Conflicts[j].Path })
+	var resolutions []ConflictResolution
+	if r.resolutions != nil {
+		if resolutions, err = r.resolutions.Pending(ctx); err != nil {
+			return PreparedPublication{}, err
+		}
+	}
+	// What a person already chose goes first; the repository wins what is left at the next sync.
+	chosen := slices.ContainsFunc(resolutions, func(resolution ConflictResolution) bool {
+		return r.applies(resolution, remote.Revision) && (resolution.Scope == "config" ||
+			slices.ContainsFunc(plan.Conflicts, func(conflict PathSummary) bool { return conflict.Path == resolution.Path }))
+	})
 	var won []PathSummary
-	if effective.RepositoryWins && effectiveMode != ModePushOnly && len(plan.Conflicts) > 0 {
+	if effective.RepositoryWins && effectiveMode != ModePushOnly && !chosen && len(plan.Conflicts) > 0 {
 		won = identifyConflicts(r.descriptor.RepositoryID, r.descriptor.AssignmentID, remote.Revision, localFiles.Files, remoteFiles.Files, plan.Conflicts)
 		if err := r.preserveConflicts(baselineFiles, localFiles.Files, remoteFiles.Files, won, run.baseHomes, remoteHome, baselineRevision, remote.Revision); err != nil {
 			return PreparedPublication{}, err
@@ -374,18 +386,8 @@ func (r *PlaintextWorkspaceReconciler) Reconcile(ctx context.Context, repository
 		forcedPaths := make(map[string]string)
 		forcedMode := AssignmentMode("")
 		if r.resolutions != nil {
-			resolutions, resolutionErr := r.resolutions.Pending(ctx)
-			if resolutionErr != nil {
-				return PreparedPublication{}, resolutionErr
-			}
 			for _, resolution := range resolutions {
-				if r.leavesToOtherDirection(resolution) {
-					continue
-				}
-				// A path resolution names one disagreement at one remote head, so a stale one waits.
-				// A confirmed force of the whole configuration takes whatever the remote is now:
-				// the head the user saw may already have moved, and waiting for it never ends.
-				if !resolution.Valid() || resolution.Scope != "config" && resolution.ExpectedRemoteRevision != remote.Revision {
+				if !r.applies(resolution, remote.Revision) {
 					continue
 				}
 				if resolution.Scope == "config" {
@@ -501,6 +503,10 @@ func (r *PlaintextWorkspaceReconciler) Reconcile(ctx context.Context, repository
 			return PreparedPublication{}, err
 		}
 	}
+	stale, err := r.keepReplaced(won, localFiles.Files)
+	if err != nil {
+		return PreparedPublication{}, err
+	}
 	if len(applyPaths) > 0 {
 		// Retain exactly one bounded, private pre-apply image for deliberate
 		// rollback. A later successful apply atomically replaces it.
@@ -510,8 +516,8 @@ func (r *PlaintextWorkspaceReconciler) Reconcile(ctx context.Context, repository
 		}
 	}
 	applySucceeded = true
-	if err := r.keepReplaced(won, localFiles.Files); err != nil {
-		return PreparedPublication{}, err
+	for _, folder := range stale {
+		_ = os.RemoveAll(folder)
 	}
 	if len(applyPaths) > 0 {
 		r.diagnostics.LastAppliedRevision = remote.Revision
