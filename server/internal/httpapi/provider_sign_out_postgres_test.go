@@ -37,7 +37,7 @@ func TestAProviderSignsOutThroughTheWholeRouter(t *testing.T) {
 		if _, err := tx.Exec(ctx, `INSERT INTO users(id,workos_subject,primary_email) VALUES('user_signout','user_signout','signout@example.test')`); err != nil {
 			return err
 		}
-		_, err := tx.Exec(ctx, `INSERT INTO sessions(id,user_id,session_hash,csrf_hash,expires_at,method) VALUES('session_signout','user_signout','hash-signout','csrf-signout',now()+interval '1 hour',$1)`, p.ID+":laptop:lisa")
+		_, err := tx.Exec(ctx, `INSERT INTO sessions(id,user_id,session_hash,csrf_hash,expires_at,method) VALUES('session_signout','user_signout','hash-signout','csrf-signout',now()+interval '1 hour',$1)`, p.ID+":lisa:laptop")
 		return err
 	}); err != nil {
 		t.Fatal(err)

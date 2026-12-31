@@ -6,6 +6,7 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
+	"fmt"
 	"io"
 	"os"
 	"path/filepath"
@@ -340,5 +341,40 @@ func TestInboxArchivesForgetTheLeastRecentlyUsed(t *testing.T) {
 	layout("4")
 	if cache.use(inboxArchiveEtag(first), root, inboxtest.FileID("0")) == nil || cache.use(inboxArchiveEtag(second), root, inboxtest.FileID("1")) != nil {
 		t.Fatal("the least recently used one is not the one forgotten")
+	}
+}
+
+func TestInboxArchivesKeepTheCRCsOfTheNewestDownloads(t *testing.T) {
+	root := inboxtest.Key(t, t.TempDir())
+	cache := &inboxArchives{sums: filepath.Join(t.TempDir(), "inbox-sums")}
+	if err := os.MkdirAll(cache.sums, 0o700); err != nil {
+		t.Fatal(err)
+	}
+	for i := range maxInboxSums + 4 {
+		path, at := filepath.Join(cache.sums, fmt.Sprintf("old%02d", i)), time.Now().Add(-time.Duration(i+1)*time.Hour)
+		if err := errors.Join(os.WriteFile(path, nil, 0o600), os.Chtimes(path, at, at)); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if err := errors.Join(os.Mkdir(filepath.Join(root, "folder"), 0o700), os.WriteFile(filepath.Join(root, "folder", "a.txt"), []byte("hello"), 0o600)); err != nil {
+		t.Fatal(err)
+	}
+	archive, err := cache.archive(root, inboxtest.FileID("folder"), "folder", "")
+	if err != nil {
+		t.Fatal(err)
+	}
+	reader := archive.Reader(t.Context())
+	defer reader.Close()
+	if _, err := io.Copy(io.Discard, io.NewSectionReader(reader, 0, archive.Size)); err != nil {
+		t.Fatal(err)
+	}
+	if info, err := os.Stat(filepath.Join(cache.sums, archive.Tag)); err != nil || info.Size() == 0 {
+		t.Fatalf("no crcs kept: %v", err)
+	}
+	if entries, err := os.ReadDir(cache.sums); err != nil || len(entries) != maxInboxSums {
+		t.Fatalf("%d crc files, want %d (%v)", len(entries), maxInboxSums, err)
+	}
+	if _, err := os.Stat(filepath.Join(cache.sums, "old00")); err != nil {
+		t.Fatalf("a recent download's crcs were removed: %v", err)
 	}
 }

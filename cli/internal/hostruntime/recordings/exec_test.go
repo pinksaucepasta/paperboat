@@ -38,7 +38,8 @@ func TestExecRecordingHoldsOutputCRLFAndTheEnd(t *testing.T) {
 	}
 	now := time.Now()
 	r.Output(now, []byte("out\nline"))
-	r.Output(now, []byte("err\r\n"))
+	r.Output(now, []byte("err\r"))
+	r.Output(now, []byte("\n"))
 	code := 3
 	r.End(now, "exited 3", &code)
 	meta := execMeta(t, s, r.State().ID)
@@ -56,7 +57,7 @@ func TestExecRecordingHoldsOutputCRLFAndTheEnd(t *testing.T) {
 		strings.Join(header.Paperboat.Argv, " ") != "sh -c echo it's" || header.Paperboat.CWD != "/srv" || header.Paperboat.Session != "op_1" {
 		t.Fatalf("header %s", lines[0])
 	}
-	want := []recording.Event{{Code: "o", Data: "out\r\nline"}, {Code: "o", Data: "err\r\n"}, {Code: "m", Data: "exited 3"}}
+	want := []recording.Event{{Code: "o", Data: "out\r\nline"}, {Code: "o", Data: "err\r"}, {Code: "o", Data: "\n"}, {Code: "m", Data: "exited 3"}}
 	if len(lines) != 1+len(want) || !last.Final || last.EndReason != ReasonSessionEnded {
 		t.Fatalf("recording:\n%s", text)
 	}

@@ -10,6 +10,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/google/uuid"
 	"github.com/pinksaucepasta/paperboat/cli/internal/recording"
 	"github.com/pinksaucepasta/paperboat/shared/hybridkem/hybridkemtest"
 )
@@ -369,5 +370,28 @@ func TestTerminalRecordingIsNamedAndKeepsItsLastTitle(t *testing.T) {
 	request.Name, request.Title = "bad\x1b[2J", ""
 	if meta := record("sess_2", request, ""); meta.NameSealed != nil || meta.CommandSealed != nil {
 		t.Fatalf("meta %+v", meta)
+	}
+}
+
+// Another process may be between making a recording's directory and writing its index entry.
+func TestOpenRemovesOnlyOldHalfMadeStarts(t *testing.T) {
+	root := filepath.Join(t.TempDir(), "recordings")
+	testService(t, Config{Root: root})
+	starting, left := filepath.Join(root, "rec_"+uuid.NewString()), filepath.Join(root, "rec_"+uuid.NewString())
+	for _, dir := range []string{starting, left} {
+		if err := os.Mkdir(dir, 0o700); err != nil {
+			t.Fatal(err)
+		}
+	}
+	old := time.Now().Add(-2 * startAge)
+	if err := os.Chtimes(left, old, old); err != nil {
+		t.Fatal(err)
+	}
+	testService(t, Config{Root: root})
+	if _, err := os.Stat(starting); err != nil {
+		t.Fatalf("a start in progress was removed: %v", err)
+	}
+	if _, err := os.Stat(left); !os.IsNotExist(err) {
+		t.Fatalf("a start left half way stays: %v", err)
 	}
 }

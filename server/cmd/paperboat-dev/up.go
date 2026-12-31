@@ -44,6 +44,9 @@ func (s *stack) stop() {
 		p.stop()
 	}
 	removeContainers(context.Background(), s.dir)
+	if err := closeWay(context.Background(), s.dir); err != nil {
+		say("dev", "%v", err)
+	}
 }
 
 // up runs everything until ctx ends.
@@ -67,6 +70,9 @@ func up(ctx context.Context, root, dir string) error {
 	if err := s.prepare(ctx, groups); err != nil {
 		return stopped(ctx, err)
 	}
+	if err := s.openWay(ctx); err != nil {
+		return stopped(ctx, err)
+	}
 	server, err := s.startServer(ctx)
 	if err != nil {
 		return stopped(ctx, err)
@@ -77,7 +83,9 @@ func up(ctx context.Context, root, dir string) error {
 	if err := s.proxy(ctx); err != nil {
 		return err
 	}
-	s.startPages(ctx)
+	if err := s.startPages(ctx); err != nil {
+		return err
+	}
 	a, err := s.people(ctx)
 	if err == nil {
 		err = s.startNode(ctx, a)
@@ -152,11 +160,15 @@ func (s *stack) startServer(ctx context.Context) (*part, error) {
 	if err := s.checkDatabase(ctx); err != nil {
 		return nil, err
 	}
+	visitorKey, err := s.visitorKey()
+	if err != nil {
+		return nil, err
+	}
 	values := []string{"PAPERBOAT_ENV=development", "PAPERBOAT_DOMAIN=" + s.domain, "PAPERBOAT_HTTP_ADDRESS=" + serverAddress,
 		"PAPERBOAT_DATABASE_DSN=" + s.dsn, "PAPERBOAT_STATE_DIRECTORY=" + filepath.Join(s.dir, "server"),
 		"PAPERBOAT_RELEASE_BASE_URL=" + s.api(), "PAPERBOAT_BROWSER_LOGIN_ORIGIN=" + s.console(), "PAPERBOAT_ADMIN_ORIGIN=" + s.admin(),
 		"PAPERBOAT_OPERATOR_EMAIL=" + adminEmail, "PAPERBOAT_TRUSTED_PROXY_CIDRS=127.0.0.1/32",
-		"PAPERBOAT_SELFHOST_ALLOW_PRIVATE_INGRESS=true", "PAPERBOAT_CERTIFICATES_ENABLED=true",
+		fmt.Sprintf("PAPERBOAT_SELFHOST_ALLOW_PRIVATE_INGRESS=%t", !s.public()), visitorKey, "PAPERBOAT_CERTIFICATES_ENABLED=true",
 		certificatesEnv + "=" + s.certificates(), "PAPERBOAT_LOG_LEVEL=" + logLevel()}
 	if s.publicCertificates() {
 		values = append(values, dnsKeyEnv+"="+os.Getenv(dnsKeyEnv), dnsCompanyEnv+"="+os.Getenv(dnsCompanyEnv))
@@ -169,6 +181,13 @@ func (s *stack) startServer(ctx context.Context) (*part, error) {
 		return cmd
 	})
 	return server, await(ctx, 5*time.Minute, "the server does not start", func() error { return answers(ctx, "http://"+serverAddress+"/healthz") })
+}
+
+// visitorKey is the setting with which the console and the admin panel tell the server who their visitor is, so that the
+// limits on sign-ins count per visitor, as in production.
+func (s *settings) visitorKey() (string, error) {
+	key, err := kept(filepath.Join(s.dir, "visitor-key"))
+	return "PAPERBOAT_CONSOLE_CLIENT_IP_KEY=" + key, err
 }
 
 func logLevel() string {
@@ -249,17 +268,22 @@ func (s *stack) checkDatabase(ctx context.Context) error {
 }
 
 // startPages starts the console and the admin panel, which reload by themselves (next dev).
-func (s *stack) startPages(ctx context.Context) {
+func (s *stack) startPages(ctx context.Context) error {
+	visitorKey, err := s.visitorKey()
+	if err != nil {
+		return err
+	}
 	page := func(name, address string, values ...string) {
 		host, number, _ := strings.Cut(address, ":")
 		s.start(ctx, name, syscall.SIGTERM, func() *exec.Cmd {
 			cmd := exec.Command("bun", "run", "dev", "--hostname", host, "--port", number)
-			cmd.Dir, cmd.Env = filepath.Join(s.root, name), environment(append(values, "NEXT_TELEMETRY_DISABLED=1")...)
+			cmd.Dir, cmd.Env = filepath.Join(s.root, name), environment(append(values, visitorKey, "NEXT_TELEMETRY_DISABLED=1")...)
 			return cmd
 		})
 	}
 	page("console", consoleAddress, "PAPERBOAT_SERVER_URL=http://"+serverAddress, "WORKOS_REDIRECT_URI="+s.console()+"/auth/callback")
 	page("admin", adminAddress, "ADMIN_PAPERBOAT_SERVER_URL=http://"+serverAddress, "ADMIN_ORIGIN="+s.admin())
+	return nil
 }
 
 func (s *stack) awaitPages(ctx context.Context) error {
@@ -355,6 +379,10 @@ func (s *stack) welcome(a accounts, took time.Duration) {
 		if !s.publicCertificates() {
 			text = append(text, "  Every browser, computer and phone must first trust "+authority+". With the key of your DNS company nothing has to (README.md).")
 		}
+	}
+	if s.behind.IsValid() {
+		text = append(text, "", fmt.Sprintf("  %s is not an address of this computer: make dev takes it as the public one in front of %s. If other computers", s.address, s.behind),
+			"  do not get through, that is not so, or the cloud's firewall is closed (README.md names the ports).")
 	}
 	terminal.Lock()
 	defer terminal.Unlock()

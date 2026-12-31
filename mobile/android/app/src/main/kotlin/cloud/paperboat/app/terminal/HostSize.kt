@@ -1,5 +1,7 @@
 package cloud.paperboat.app.terminal
 
+import kotlin.math.max
+
 // The host gives the PTY the size of the window that was last active (hostruntime/session/window_size.go) and tells
 // every attached window with ESC [ 8 ; rows ; cols t in the output (manager_input.go). The console applies it
 // (console/lib/terminal/use-terminal-connection.ts: terminal.resize to the host size); tmux draws a client that
@@ -94,6 +96,9 @@ internal class HostSizeScanner {
 /** How long the host's answer to a size may still be under way. */
 private const val ANSWER_MS = 10_000L
 
+/** How long after a size was sent or said the last word of the host counts, whosever size it is. */
+private const val DOUBT_MS = 3_000L
+
 /**
  * The emulator's grid: the view's own, or the host's while another window sets the PTY size. Typing in this window
  * (or a tap on the hint) makes the host size the PTY to this view again, and its next request ends the hosted state.
@@ -109,6 +114,10 @@ internal class TerminalGrid(private val now: () -> Long = { System.nanoTime() / 
   private val sent = ArrayDeque<Sent>()
 
   private class Sent(val cols: Int, val rows: Int, val at: Long)
+
+  // The last size the host said, and when it was last heard at all.
+  private var said: Sent? = null
+  private var heardAt = 0L
 
   /** True while the host's size is not this view's. */
   var hosted = false
@@ -137,14 +146,41 @@ internal class TerminalGrid(private val now: () -> Long = { System.nanoTime() / 
     return true
   }
 
-  // shortcut: another window with exactly a size this view had in the last ANSWER_MS is taken for this view until the
-  // host's next size, upgrade when the core tells the app whose size it is.
+  // Another window may have exactly a size this view had: [settle] tells them apart.
   private fun isOurs(cols: Int, rows: Int): Boolean {
     val last = sent.lastOrNull()
     return sent.any { it.cols == cols && it.rows == rows && (it === last || now() - it.at <= ANSWER_MS) }
   }
 
+  /** Output came: the host is there. */
+  fun heard() {
+    heardAt = now()
+  }
+
+  /**
+   * How long until [settle] can decide; 0 when there is nothing to. While this view sets the size, the host answers its
+   * latest one. If it goes on without that answer, its last size is what the PTY has, and another window's.
+   */
+  fun doubt(): Long {
+    val last = sent.lastOrNull()
+    val said = said
+    if (hosted || last == null || said == null || said.cols == viewCols && said.rows == viewRows) return 0
+    if (last.cols != viewCols || last.rows != viewRows || heardAt < last.at) return 0 // not sent yet, or out of reach
+    return max(1L, max(last.at, said.at) + DOUBT_MS - now())
+  }
+
+  /** Takes the host's last size when this view's was not answered in time. Returns true when the grid changed. */
+  fun settle(): Boolean {
+    val size = said
+    if (size == null || doubt() != 1L) return false
+    hostCols = size.cols
+    hostRows = size.rows
+    hosted = true
+    return true
+  }
+
   fun host(cols: Int, rows: Int) {
+    said = Sent(cols, rows, now())
     if (isOurs(cols, rows)) {
       hosted = false
       return
@@ -156,6 +192,7 @@ internal class TerminalGrid(private val now: () -> Long = { System.nanoTime() / 
 
   /** A new screen replay starts: nothing is known of another window until the host says so. */
   fun forgetHost() {
+    said = null
     hostCols = 0
     hostRows = 0
     hosted = false

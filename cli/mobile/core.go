@@ -508,7 +508,7 @@ func (c *Core) report(area string, err error) (reference string, sent bool) {
 	userCode := ""
 	if errors.As(err, &u) {
 		switch u.code {
-		case "cancelled", "access_denied", maintenance.Code, "expired", "signed_out", "forbidden", "not_found", "refused", "busy", "reconnecting", "closed", "invalid_request",
+		case "cancelled", "access_denied", api.WaitingForApprovalCode, maintenance.Code, "expired", "signed_out", "forbidden", "not_found", "refused", "busy", "reconnecting", "closed", "invalid_request",
 			"machine_offline", "machine_update_required", "file_too_large", "conflict", "update_required", companySignInCode:
 			return "", false
 		}

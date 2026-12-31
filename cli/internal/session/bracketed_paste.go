@@ -17,9 +17,7 @@ const (
 // RemotePaste is bracketed paste as the remote program asked for it. The local terminal has it on for the whole attach,
 // so pb can tell a paste or a dropped file from typing; a paste is framed for the remote only while Enabled. As tmux:
 // tty.c:393 enables it on the outer terminal, input.c:2099 tracks the pane's DECSET 2004 and input-keys.c:667 drops
-// the markers for a pane without it.
-// shortcut: output lost in a replay gap can leave this stale until the program next sets the mode; read the host's
-// snapshot modes on a gap if that is ever seen.
+// the markers for a pane without it. After a gap in the output the tunnel sends every mode as the host has it.
 type RemotePaste struct {
 	enabled atomic.Bool
 	seq     []byte // the escape sequence being read, which may span output chunks; only follow touches it

@@ -309,6 +309,9 @@ func writeDeviceError(w http.ResponseWriter, r *http.Request, err error) bool {
 		details["interval"] = e.Interval
 	case "authorization_pending":
 		message = "Authorization is pending."
+	case "approval_pending":
+		status = http.StatusForbidden
+		message = "Waiting for approval. An admin of this server has to let you in."
 	case "access_denied":
 		message = "Authorization was denied."
 	case "device_request_expired", "device_request_consumed":

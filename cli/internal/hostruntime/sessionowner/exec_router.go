@@ -201,8 +201,14 @@ func (c *Connections) rememberExec(id, generation string) {
 	}
 	c.mu.Lock()
 	defer c.mu.Unlock()
-	if c.execs == nil || len(c.execs) >= maxRoutedExecs {
-		c.execs = make(map[string]string) // shortcut: drops the cache at the bound; misses re-probe live owners.
+	if c.execs == nil {
+		c.execs = make(map[string]string)
+	}
+	if _, known := c.execs[id]; !known && len(c.execs) >= maxRoutedExecs {
+		for other := range c.execs { // any one makes room; a miss asks the live owners again
+			delete(c.execs, other)
+			break
+		}
 	}
 	c.execs[id] = generation
 }

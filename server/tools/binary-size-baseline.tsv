@@ -17,5 +17,9 @@
 # server can make its records at any of them; the user asked for all of them. linux/amd64 46678176 -> 84013216. The same server
 # with Cloudflare alone is 45785248 bytes, so the other 83 companies are 38227968 of it. No single one stands out: left out
 # alone, Mittwald saves 3832 KiB and Route 53 2592 KiB. linux/arm64 has the same cause.
-linux	amd64	84013216
-linux	arm64	75962000
+# Reviewed 2026-12-31: signing in without an outside company. Passkeys (go-webauthn, 0.37 MB), the company directory (elimity
+# scim and its filter parser, 0.31 MB), company sign-in and groups (teamidentity, 0.26 MB), own accounts, invitations and
+# waiting people (httpapi 0.28 MB, signin 0.14 MB, teams 0.1 MB, shared/policy 0.1 MB); the rest is spread thinly, and about
+# half of the growth is Go's own tables for that code. No single part stands out. linux/arm64 has the same cause.
+linux	amd64	90329248
+linux	arm64	81723552

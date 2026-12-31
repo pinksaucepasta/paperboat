@@ -3,7 +3,7 @@
 import { useEffect, useRef } from "react"
 import { TextSkeleton } from "@/components/skeletons"
 import { Skeleton } from "@/components/ui/skeleton"
-import { useKeepCount, useLastCount } from "@/lib/last-count"
+import { useKeepCount, useLastCount, useLastCounts } from "@/lib/last-count"
 import { cn } from "@/lib/utils"
 
 /* What a page can't know the size of before its data comes keeps the size it had there the last time, never what it said. */
@@ -50,13 +50,13 @@ export function useKeptHeight<Element extends HTMLElement = HTMLDivElement>(name
 
 /**
  * The height each row of a list (`ref`) had on this page the last time, for rows whose text may wrap; they are kept while
- * `drawn`. shortcut: only the first six rows, up to 255 px each: as many as one count holds.
+ * `drawn`, those of one server page (no list draws more placeholders).
  */
 export function useKeptRows<Element extends HTMLElement = HTMLUListElement>(name: string, drawn: boolean) {
-  const key = `{path}:rows-${name}`
+  const key = `{path}:heights-${name}`
   const ref = useRef<Element>(null)
   const keepCount = useKeepCount()
-  const last = useLastCount(key, undefined) ?? 0
+  const last = useLastCounts(key, undefined)
   useEffect(() => {
     const el = ref.current
     if (!drawn || !el) return
@@ -64,14 +64,15 @@ export function useKeptRows<Element extends HTMLElement = HTMLUListElement>(name
       keepCount(
         key,
         [...el.children]
-          .slice(0, 6)
-          .reduce((sum, row, n) => sum + Math.min(255, (row as HTMLElement).offsetHeight) * 256 ** n, 0),
+          .slice(0, 50)
+          .map((row) => (row as HTMLElement).offsetHeight)
+          .join("."),
       ),
     )
     size.observe(el)
     return () => size.disconnect()
   }, [key, drawn, keepCount])
-  const heightOf = (row: number) => (row < 6 && Math.floor(last / 256 ** row) % 256) || undefined
+  const heightOf = (row: number) => last?.[row] || undefined
   return [ref, heightOf] as const
 }
 

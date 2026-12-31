@@ -2205,7 +2205,10 @@ export interface paths {
         };
         get?: never;
         put?: never;
-        /** Poll a CLI device grant */
+        /**
+         * Poll a CLI device grant
+         * @description A refusal is 400 or 403. Error codes: authorization_pending, slow_down, access_denied, approval_pending (the person signed in, and an admin of the server has to let them in first), expired_token, invalid_grant.
+         */
         post: operations["post_v1_auth_device_token"];
         delete?: never;
         options?: never;
@@ -25755,6 +25758,7 @@ export interface operations {
                 };
             };
             400: components["responses"]["Error"];
+            403: components["responses"]["Error"];
             429: components["responses"]["Error"];
         };
     };
@@ -35461,11 +35465,13 @@ export interface operations {
             content: {
                 "application/json": {
                     operation_id: string;
+                    /** @description Routes the machine keeps a capture setting for. */
+                    captured?: string[];
                 };
             };
         };
         responses: {
-            /** @description Engine tunnels with their active config snapshots. */
+            /** @description Engine tunnels with their active config snapshots, and which of the captured routes are gone (gone_routes). */
             200: {
                 headers: {
                     [name: string]: unknown;
@@ -44603,7 +44609,10 @@ export interface operations {
     post_v1_auth_password_sign_in: {
         parameters: {
             query?: never;
-            header?: never;
+            header?: {
+                /** @description The code of the pb or phone sign-in the page was opened for. When the account waits for approval, that sign-in ends with approval_pending. */
+                "Paperboat-User-Code"?: string;
+            };
             path?: never;
             cookie?: never;
         };
@@ -44639,7 +44648,10 @@ export interface operations {
     post_v1_auth_password_sign_up: {
         parameters: {
             query?: never;
-            header?: never;
+            header?: {
+                /** @description The code of the pb or phone sign-in the page was opened for. When the account waits for approval, that sign-in ends with approval_pending. */
+                "Paperboat-User-Code"?: string;
+            };
             path?: never;
             cookie?: never;
         };
@@ -44777,7 +44789,10 @@ export interface operations {
     post_v1_auth_links_use: {
         parameters: {
             query?: never;
-            header?: never;
+            header?: {
+                /** @description The code of the pb or phone sign-in the page was opened for. When the account waits for approval, that sign-in ends with approval_pending. */
+                "Paperboat-User-Code"?: string;
+            };
             path?: never;
             cookie?: never;
         };
@@ -45029,7 +45044,10 @@ export interface operations {
     v1_auth_passkeys_sign_in: {
         parameters: {
             query?: never;
-            header?: never;
+            header?: {
+                /** @description The code of the pb or phone sign-in the page was opened for. When the account waits for approval, that sign-in ends with approval_pending. */
+                "Paperboat-User-Code"?: string;
+            };
             path?: never;
             cookie?: never;
         };
@@ -45333,7 +45351,10 @@ export interface operations {
     post_v1_auth_providers_provider_id_callback: {
         parameters: {
             query?: never;
-            header?: never;
+            header?: {
+                /** @description The code of the pb or phone sign-in the page was opened for. When the account waits for approval, that sign-in ends with approval_pending. */
+                "Paperboat-User-Code"?: string;
+            };
             path: {
                 provider_id: string;
             };

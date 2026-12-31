@@ -384,6 +384,15 @@ func (s *DeviceService) pollGrant(ctx context.Context, in DeviceTokenInput, held
 		switch grant.State {
 		case "denied":
 			outcomeErr = &DeviceError{Code: "access_denied"}
+			if grant.UserID != "" {
+				status, err := q.GetUserStatus(ctx, grant.UserID)
+				if err != nil {
+					return err
+				}
+				if status == StatusWaiting { // RefuseWaiting
+					outcomeErr = &DeviceError{Code: "approval_pending"}
+				}
+			}
 			return nil
 		case "consumed":
 			var err error
@@ -624,6 +633,29 @@ func (s *DeviceService) Decide(ctx context.Context, userCode, userID string, app
 		return DeviceRequest{}, outcomeErr
 	}
 	return s.Request(ctx, userCode)
+}
+
+// RefuseWaiting ends the request with this code because the person who just proved who they are, in the browser it opened, waits for
+// an admin: pb or the app stops at once and says so (pollGrant). A code that is wrong, over or decided changes nothing.
+func (s *DeviceService) RefuseWaiting(ctx context.Context, userCode, userID string) error {
+	return s.inTx(ctx, func(ctx context.Context, tx *db.Tx) error {
+		grant, err := tx.Queries().GetDeviceGrantForDecision(ctx, s.userCodeHashList(userCode))
+		if errors.Is(err, sql.ErrNoRows) {
+			return nil
+		}
+		if err != nil {
+			return err
+		}
+		now := s.now()
+		if grant.State != "pending" || !now.Before(grant.ExpiresAt) || !s.matchesHash(grant.UserCodeHash, "user-code:"+normalizeUserCode(userCode)) {
+			return nil
+		}
+		tag, err := tx.Exec(ctx, `UPDATE device_grants SET state='denied',user_id=$2,denied_at=$3,version=version+1 WHERE id=$1 AND EXISTS(SELECT 1 FROM users WHERE id=$2 AND status='waiting')`, grant.ID, userID, now)
+		if err != nil || tag.RowsAffected() == 0 {
+			return err
+		}
+		return s.audit.WriteTx(ctx, tx, audit.Event{ActorUserID: userID, ActorType: audit.ActorUser, EventType: "device_sign_in.denied", ResourceType: "device_grant", ResourceID: grant.ID, IdempotencyKey: "device_sign_in.denied:" + grant.ID, Metadata: map[string]any{"client_id": grant.ClientID}})
+	})
 }
 
 // ConfirmFirst reports whether the account must confirm its email before it can add this computer.

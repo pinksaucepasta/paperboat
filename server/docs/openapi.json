@@ -37287,6 +37287,7 @@
     "/v1/auth/device/token": {
       "post": {
         "summary": "Poll a CLI device grant",
+        "description": "A refusal is 400 or 403. Error codes: authorization_pending, slow_down, access_denied, approval_pending (the person signed in, and an admin of the server has to let them in first), expired_token, invalid_grant.",
         "security": [],
         "requestBody": {
           "required": true,
@@ -37331,6 +37332,9 @@
             }
           },
           "400": {
+            "$ref": "#/components/responses/Error"
+          },
+          "403": {
             "$ref": "#/components/responses/Error"
           },
           "429": {
@@ -56303,6 +56307,14 @@
                 "properties": {
                   "operation_id": {
                     "type": "string"
+                  },
+                  "captured": {
+                    "type": "array",
+                    "maxItems": 2000,
+                    "items": {
+                      "type": "string"
+                    },
+                    "description": "Routes the machine keeps a capture setting for."
                   }
                 }
               }
@@ -56311,7 +56323,7 @@
         },
         "responses": {
           "200": {
-            "description": "Engine tunnels with their active config snapshots."
+            "description": "Engine tunnels with their active config snapshots, and which of the captured routes are gone (gone_routes)."
           },
           "400": {
             "$ref": "#/components/responses/Error"
@@ -74873,7 +74885,19 @@
           "503": {
             "$ref": "#/components/responses/Error"
           }
-        }
+        },
+        "parameters": [
+          {
+            "name": "Paperboat-User-Code",
+            "in": "header",
+            "required": false,
+            "description": "The code of the pb or phone sign-in the page was opened for. When the account waits for approval, that sign-in ends with approval_pending.",
+            "schema": {
+              "type": "string",
+              "maxLength": 32
+            }
+          }
+        ]
       }
     },
     "/v1/auth/password/sign-up": {
@@ -74953,7 +74977,19 @@
           "503": {
             "$ref": "#/components/responses/Error"
           }
-        }
+        },
+        "parameters": [
+          {
+            "name": "Paperboat-User-Code",
+            "in": "header",
+            "required": false,
+            "description": "The code of the pb or phone sign-in the page was opened for. When the account waits for approval, that sign-in ends with approval_pending.",
+            "schema": {
+              "type": "string",
+              "maxLength": 32
+            }
+          }
+        ]
       }
     },
     "/v1/auth/password/forgot": {
@@ -75224,7 +75260,19 @@
           "503": {
             "$ref": "#/components/responses/Error"
           }
-        }
+        },
+        "parameters": [
+          {
+            "name": "Paperboat-User-Code",
+            "in": "header",
+            "required": false,
+            "description": "The code of the pb or phone sign-in the page was opened for. When the account waits for approval, that sign-in ends with approval_pending.",
+            "schema": {
+              "type": "string",
+              "maxLength": 32
+            }
+          }
+        ]
       }
     },
     "/v1/auth/second-factor/verify": {
@@ -75747,7 +75795,19 @@
           "503": {
             "$ref": "#/components/responses/Error"
           }
-        }
+        },
+        "parameters": [
+          {
+            "name": "Paperboat-User-Code",
+            "in": "header",
+            "required": false,
+            "description": "The code of the pb or phone sign-in the page was opened for. When the account waits for approval, that sign-in ends with approval_pending.",
+            "schema": {
+              "type": "string",
+              "maxLength": 32
+            }
+          }
+        ]
       }
     },
     "/v1/auth/passkeys": {
@@ -76310,6 +76370,16 @@
             "schema": {
               "type": "string",
               "maxLength": 128
+            }
+          },
+          {
+            "name": "Paperboat-User-Code",
+            "in": "header",
+            "required": false,
+            "description": "The code of the pb or phone sign-in the page was opened for. When the account waits for approval, that sign-in ends with approval_pending.",
+            "schema": {
+              "type": "string",
+              "maxLength": 32
             }
           }
         ],

@@ -2,9 +2,11 @@ package main
 
 import (
 	"bufio"
+	"io"
 	"net"
 	"net/netip"
 	"os"
+	"os/exec"
 	"path/filepath"
 	"strings"
 	"testing"
@@ -110,5 +112,109 @@ func TestSourceChanges(t *testing.T) {
 	}
 	if write("a.go", "longer") == before || write("a.sql", "x") == before {
 		t.Error("a changed file does not rebuild the server")
+	}
+}
+
+func TestPublicAddress(t *testing.T) {
+	for text, want := range map[string]bool{"203.0.113.7": true, "10.0.0.76": false, "100.100.1.1": false, "127.0.0.1": false, "169.254.1.1": false, "2001:db8::1": false} {
+		if got := publicAddress(netip.MustParseAddr(text)); got != want {
+			t.Errorf("publicAddress(%s) = %v, want %v", text, got, want)
+		}
+	}
+}
+
+// A connection that says our word is this computer, one that says something else, or nothing, another; no connection says nothing.
+func TestWhoAnswersAtThePublicAddress(t *testing.T) {
+	for _, c := range []struct {
+		name, reply    string
+		closed         bool
+		answered, same bool
+	}{{"this computer", "the word", false, true, true}, {"another", "SSH-2.0-x", false, true, false}, {"another that says nothing", "", false, true, false}, {"nobody", "", true, false, false}} {
+		listener, err := net.Listen("tcp", "127.0.0.1:0")
+		if err != nil {
+			t.Fatal(err)
+		}
+		if c.closed {
+			_ = listener.Close()
+		} else {
+			go func() {
+				if conn, err := listener.Accept(); err == nil {
+					_, _ = io.WriteString(conn, c.reply)
+					_ = conn.Close()
+				}
+			}()
+		}
+		if answered, same := says(t.Context(), listener.Addr().String(), "the word"); answered != c.answered || same != c.same {
+			t.Errorf("%s: answered %v, same %v", c.name, answered, same)
+		}
+		_ = listener.Close()
+	}
+}
+
+// The rules lead the public address to this computer for its own connections and its containers', and removing takes away what a
+// killed run left twice and nothing of anybody else.
+func TestTheWayIsUndone(t *testing.T) {
+	bin, state := t.TempDir(), filepath.Join(t.TempDir(), "rules")
+	const fake = `#!/bin/sh
+shift 4 # -w 10 -t nat
+what=$1 chain=$2; shift 2
+line="$chain $*"
+touch "$RULES"
+case $what in
+-I) echo "$line" >>"$RULES" ;;
+-C) grep -qxF -e "$line" "$RULES" ;;
+-D) n=$(grep -nxF -e "$line" "$RULES" | head -n1 | cut -d: -f1); sed -i.old "${n}d" "$RULES" ;;
+esac
+`
+	if err := os.WriteFile(filepath.Join(bin, "iptables"), []byte(fake), 0o700); err != nil {
+		t.Fatal(err)
+	}
+	run := func(script string) string {
+		t.Helper()
+		cmd := exec.CommandContext(t.Context(), "sh", "-c", script)
+		cmd.Env = []string{"PATH=" + bin + ":" + os.Getenv("PATH"), "RULES=" + state}
+		if out, err := cmd.CombinedOutput(); err != nil {
+			t.Fatalf("%v: %s", err, out)
+		}
+		raw, _ := os.ReadFile(state)
+		return string(raw)
+	}
+	public, own := netip.MustParseAddr("203.0.113.7"), netip.MustParseAddr("10.0.0.76")
+	const foreign = "OUTPUT -d 203.0.113.7/32 -j DNAT --to-destination 10.0.0.9\n"
+	if err := os.WriteFile(state, []byte(foreign), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	got := run(wayScript(public, own, true))
+	for _, chain := range []string{"OUTPUT", "PREROUTING"} {
+		if !strings.Contains(got, chain+" -d 203.0.113.7/32 -m comment --comment paperboat-dev -j DNAT --to-destination 10.0.0.76\n") {
+			t.Errorf("no rule in %s:\n%s", chain, got)
+		}
+	}
+	run(wayScript(public, own, true))
+	if got := run(wayScript(public, own, false)); got != foreign {
+		t.Errorf("left behind:\n%s", got)
+	}
+}
+
+func TestTheNodeBehindAPublicAddress(t *testing.T) {
+	s := &settings{address: netip.MustParseAddr("203.0.113.7"), behind: netip.MustParseAddr("10.0.0.76")}
+	if !s.public() || s.nodeListen() == s.address.String() {
+		t.Errorf("public %v, listens on %q", s.public(), s.nodeListen())
+	}
+	for _, address := range []string{"192.168.0.2", "100.101.102.103", "127.0.0.1"} { // a home network, a tailnet, this computer
+		if (&settings{address: netip.MustParseAddr(address)}).public() {
+			t.Errorf("%s counts as public", address)
+		}
+	}
+}
+
+func TestDevelopersOnly(t *testing.T) {
+	for path, want := range map[string]bool{
+		"/__nextjs_launch-editor": true, "/__nextjs_attach-nodejs-inspector": true, "//__nextjs_source-map": true, "/_next/mcp": true,
+		"/": false, "/_next/webpack-hmr": false, "/_next/static/chunks/a.js": false, "/v1/machines": false,
+	} {
+		if got := developersOnly(path); got != want {
+			t.Errorf("developersOnly(%q) = %v, want %v", path, got, want)
+		}
 	}
 }

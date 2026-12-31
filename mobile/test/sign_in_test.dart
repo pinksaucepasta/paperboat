@@ -194,6 +194,8 @@ void main() {
   for (final failed in {
     'access_denied':
         'Sign-in was denied in the browser. Start again if that was a mistake.',
+    'approval_pending':
+        'Waiting for approval. An admin of this server has to let you in.',
     'expired': 'The sign-in code expired before it was approved. Start again for a new code.',
     'network': 'Paperboat could not start sign-in. Check the connection and try again.',
   }.entries) {

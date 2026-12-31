@@ -111,6 +111,7 @@ type Service struct {
 // Outcome is how far a sign-in is, and the cookies that hold it.
 type Outcome struct {
 	State      string
+	Waiting    string // StateWaiting: whose account
 	JoinedTeam *auth.JoinedTeam
 	Session    *auth.Session         // console: the session, or the unfinished sign-in under the same cookie names
 	Operator   *operatorauth.Session // admin panel
@@ -128,7 +129,7 @@ func (s *Service) beginTx(ctx context.Context, tx *db.Tx, userID, method string)
 	if errors.Is(err, auth.ErrWaiting) {
 		var in bool
 		if in, err = letInvitedInTx(ctx, tx, userID); err == nil && !in {
-			return Outcome{State: StateWaiting}, nil
+			return Outcome{State: StateWaiting, Waiting: userID}, nil
 		}
 	}
 	if err != nil {

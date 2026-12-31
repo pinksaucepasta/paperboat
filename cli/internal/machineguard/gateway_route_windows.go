@@ -29,6 +29,9 @@ type sharedGateway struct {
 	release  func(*sharedGateway)     // called once the last route is closed, under the guard lock
 }
 
+// store: Windows has no descriptor store; a replaced guard's daemons bind their ports again.
+func (*sharedGateway) store() {}
+
 // gatewayRoute is one user's registration on a gateway port: the listener of its lease.
 type gatewayRoute struct {
 	gateway *sharedGateway

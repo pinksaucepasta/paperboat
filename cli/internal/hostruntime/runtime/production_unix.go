@@ -822,7 +822,7 @@ func newInspectorService(controlURL, stateRoot string, transport http.RoundTripp
 		return nil, nil, nil, err
 	}
 	store := inspector.NewStore()
-	// shortcut: the setting of a tunnel deleted while the daemon was down stays in the file (2000 fit), upgrade when the server names deleted routes
+	// The setting of a tunnel deleted meanwhile goes with the first list of tunnels (runtimeattachment.EngineTunnels).
 	if err := store.RestorePolicies(filepath.Join(stateRoot, "tunnel", "inspector-policies.json")); err != nil {
 		return nil, nil, nil, err
 	}

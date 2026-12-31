@@ -82,7 +82,12 @@ type OriginHealthRequest struct {
 // TunnelsRequest asks for the calling machine's engine tunnels; the machine proof binds it.
 type TunnelsRequest struct {
 	OperationID string `json:"operation_id"`
+	// Captured are the routes the machine keeps a capture setting for; the answer names those that are gone.
+	Captured []string `json:"captured,omitempty"`
 }
+
+// MaximumCapturedRoutes bounds TunnelsRequest.Captured.
+const MaximumCapturedRoutes = 2000
 
 // EngineTunnel is one tunnel the agent serves on its runtime carriers.
 type EngineTunnel struct {

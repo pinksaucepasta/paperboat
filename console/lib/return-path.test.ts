@@ -1,5 +1,5 @@
 import { expect, test } from "bun:test"
-import { safeReturnPath } from "@/lib/return-path"
+import { safeReturnPath, userCodeOf } from "@/lib/return-path"
 
 test("a return path stays in the console", () => {
   for (const path of ["/config", "/config?tab=sync", "/"]) expect(safeReturnPath(path)).toBe(path)
@@ -14,6 +14,19 @@ test("a return path stays in the console", () => {
     null,
   ])
     expect(safeReturnPath(path)).toBeUndefined()
+})
+
+test("the code of a pb or phone sign-in is read from its own page only", () => {
+  expect(userCodeOf("/cli/authorize?code=ABCD-2345")).toBe("ABCD-2345")
+  for (const path of [
+    undefined,
+    "/",
+    "/cli/authorize",
+    "/cli/authorize?code=",
+    "/cli/authorize?code=a%0Ab",
+    "/tunnels?code=ABCD-2345",
+  ])
+    expect(userCodeOf(path)).toBeUndefined()
 })
 
 test("the GitHub pages use it", async () => {

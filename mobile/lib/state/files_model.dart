@@ -583,9 +583,8 @@ class FilesModel extends ChangeNotifier {
   Future<void> finishDeletes() async {
     if (_deletes.isEmpty) return;
     _endUndo?.call();
-    await Future.wait(
-      _deletes,
-    ).timeout(const Duration(seconds: 10), onTimeout: () => const []);
+    await Future.wait(_deletes)
+        .timeout(const Duration(seconds: 10), onTimeout: () => const []);
   }
 
   /// Hides a file while its delete can still be undone.

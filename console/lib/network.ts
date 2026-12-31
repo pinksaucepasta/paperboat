@@ -266,31 +266,33 @@ export function liveOf(error: unknown): { count: number; items: LiveItem[] } | u
   return { count: Number(details.count ?? items.length), items }
 }
 
-/** Ends what is running: temporary tunnels stop, the others pause (they keep their routes). Every item is tried; the first failure is thrown after. */
-async function stopLive(items: LiveItem[]) {
+/**
+ * Ends what is running: temporary tunnels stop, the others pause (they keep their routes). Every item is tried and what
+ * ended goes into `stopped`; the first failure is thrown after.
+ */
+async function stopLive(items: LiveItem[], stopped: LiveItem[]) {
   const results = await Promise.allSettled(
     items.map((item) => (item.temporary ? stopTunnel(item.id) : pauseTunnelById(item.id))),
   )
+  for (const [index, item] of items.entries())
+    if (results[index].status === "fulfilled" && !stopped.some((one) => one.id === item.id)) stopped.push(item)
   const failed = results.find((result) => result.status === "rejected")
   if (failed) throw failed.reason
 }
 
 /**
  * Switches the pair, stopping whatever the server names as running first and asking again. The server names at
- * most 50 at a time, so a larger workspace takes a few rounds; the stopped items come back so the dialog can
- * say what to start again.
+ * most 50 at a time, so a larger workspace takes a few rounds. What stopped is added to `stopped`, also when a later
+ * round fails: the caller keeps it for the next try, so that it can say everything there is to start again.
  */
-export async function switchEdgesStoppingLive(workspace: string, choice: PairChoice) {
-  const stopped: LiveItem[] = []
+export async function switchEdgesStoppingLive(workspace: string, choice: PairChoice, stopped: LiveItem[]) {
   for (let round = 0; ; round++) {
     try {
-      return { pair: await saveEdgePair(workspace, choice), stopped }
+      return await saveEdgePair(workspace, choice)
     } catch (error) {
       const live = liveOf(error)
       if (!live || live.items.length === 0 || round >= 10) throw error
-      // shortcut: items stopped before a failed round are not remembered for the cutover text, only what a later round stops.
-      await stopLive(live.items)
-      stopped.push(...live.items)
+      await stopLive(live.items, stopped)
     }
   }
 }

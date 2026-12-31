@@ -1897,6 +1897,20 @@ function answer(path, url, scenario, wrote, workspace = "personal", teamEmpty = 
         ["machine:homelab", "terminal"],
         ["machine:homelab", "managed_ssh"],
         ["machine:build-runner", "terminal"],
+        // Longer than any fixed number of remembered rows, and one far down that takes several lines.
+        ...[1, 2, 3, 4, 5, 6].map((n) => [`machine:worker-${n}`, "terminal"]),
+        ...[
+          "terminal",
+          "exec",
+          "managed_ssh",
+          "files",
+          "tunnel_manage",
+          "private_access",
+          "inspect",
+          "replay",
+          "record",
+        ].map((action) => ["machine:worker-7", action]),
+        ["machine:worker-8", "terminal"],
       ].map(([target, action]) => ({ subject: "user:ana@example.test", target, action, reason: "rule" })),
     })
   if (path.endsWith("/policy/validate")) return named("PolicyValidation", { valid: true })

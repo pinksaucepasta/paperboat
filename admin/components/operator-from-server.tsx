@@ -4,7 +4,7 @@ import { useQueryClient } from "@tanstack/react-query"
 import { usePathname } from "next/navigation"
 import { useMemo, useState } from "react"
 import { operatorQuery, type Operator } from "@/lib/api"
-import { CountsFromCookie } from "@/lib/last-count"
+import { CountsFromCookie, type Count } from "@/lib/last-count"
 import type { Read } from "@/lib/server/operator"
 import { ServerNow } from "@/lib/use-time-format"
 
@@ -17,7 +17,7 @@ export function OperatorFromServer({
   children,
 }: {
   operator?: Operator
-  counts: [string, number][]
+  counts: [string, Count][]
   reads?: Read[]
   now: number
   children: React.ReactNode
