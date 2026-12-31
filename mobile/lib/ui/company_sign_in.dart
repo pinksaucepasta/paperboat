@@ -138,7 +138,9 @@ class _CompanySignInState extends State<_CompanySignIn> {
   Widget build(BuildContext context) {
     final cs = Theme.of(context).colorScheme;
     final name = widget.team.name;
-    final email = widget.models.session.account?.email ?? '';
+    final email = widget.models.settings.hideEmail
+        ? ''
+        : widget.models.session.account?.email ?? '';
     return PollWhileShown(
       every: const Duration(seconds: 3),
       onTick: () => unawaited(_check()),

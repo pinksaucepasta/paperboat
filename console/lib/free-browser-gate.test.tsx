@@ -14,6 +14,7 @@ import {
 } from "@/components/tunnels/free-browser-gate"
 import { tunnelState, tunnelStatusCell, tunnelWords } from "@/components/tunnels/tunnel-status"
 import type { Tunnel } from "@/lib/tunnels"
+import openapi from "../../server/docs/openapi.json"
 
 test("on Free a public link is the owner's; on Pro it is anyone's", () => {
   expect(audiences[audienceOf("public", false)].label).toBe("Anyone with the link")
@@ -92,6 +93,12 @@ test("a tunnel's page names the region that is down; the list, with less room, s
   expect(tunnelWords(tunnel, false)).toBe("Region is down")
 })
 
+test("every state a tunnel can have has words", () => {
+  const codes = openapi.components.schemas.Tunnel.properties.summary_code.enum
+  const label = (summary_code: string) => tunnelState({ desired_state: "active", summary_code } as Tunnel).label
+  expect(codes.filter((code) => label(code) === "Not ready")).toEqual([])
+})
+
 test("tunnelStatusCell is never empty: problem, then end time, then one-word state from tunnelState", () => {
   const now = Date.parse("2026-12-28T10:00:00Z")
   const inTwoHours = new Date(now + 2 * 60 * 60 * 1000).toISOString()
@@ -125,7 +132,7 @@ test("tunnelStatusCell is never empty: problem, then end time, then one-word sta
   for (const [over, want] of [
     [{ summary_code: "pending" }, "Connecting"],
     [{ summary_code: "connecting" }, "Starting"],
-    [{ summary_code: "something_new" }, "Not ready"],
+    [{ summary_code: "something_new" as Tunnel["summary_code"] }, "Not ready"],
     [{ desired_state: "paused" as const, summary_code: "ready" }, "Paused"],
   ] as const) {
     const t = make(over)

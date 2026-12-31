@@ -758,22 +758,22 @@ export const lists = [
   ["access-tokens", "/access?tab=tokens"],
   ["access-tokens-team", "/access?tab=tokens", undefined, false, "acme"],
   ["access-token-new", "/access/tokens/new"],
-  ["agents", "/settings/agents"],
-  ["agents-empty", "/settings/agents", undefined, false, "personal", "", "empty"],
-  ["agents-menu", "/settings/agents", agentMenu()],
-  ["agents-disconnect", "/settings/agents", agentMenu("Disconnect")],
+  ["agents", "/access?tab=agents"],
+  ["agents-empty", "/access?tab=agents", undefined, false, "personal", "", "empty"],
+  ["agents-menu", "/access?tab=agents", agentMenu()],
+  ["agents-disconnect", "/access?tab=agents", agentMenu("Disconnect")],
   [
     "agents-permissions",
-    "/settings/agents",
+    "/access?tab=agents",
     async (page) => {
       await page.getByRole("button", { name: "Claude Code" }).click();
       await page.getByRole("checkbox", { name: /^Teams/ }).click();
     },
   ],
-  ["agents-connect", "/settings/agents", connectAgent()],
+  ["agents-connect", "/access?tab=agents", connectAgent()],
   [
     "agents-connect-all",
-    "/settings/agents",
+    "/access?tab=agents",
     connectAgent(async (dialog) => {
       await dialog.getByRole("button", { name: "Show all" }).click();
       await dialog.getByRole("button", { name: "Warp" }).waitFor();
@@ -781,7 +781,7 @@ export const lists = [
   ],
   [
     "agents-connect-search",
-    "/settings/agents",
+    "/access?tab=agents",
     connectAgent((dialog) =>
       dialog.getByPlaceholder("Search apps").fill("cursor"),
     ),
@@ -797,7 +797,7 @@ export const lists = [
     ["other", "Another agent"],
   ].map(([id, name]) => [
     `agents-connect-${id}`,
-    "/settings/agents",
+    "/access?tab=agents",
     connectAgent(async (dialog) => {
       await dialog.getByRole("button", { name, exact: true }).click();
       await dialog.getByText(/^Waiting for .* to connect$/).waitFor();
@@ -805,7 +805,7 @@ export const lists = [
   ]),
   [
     "agents-connect-local",
-    "/settings/agents",
+    "/access?tab=agents",
     connectAgent(async (dialog) => {
       await dialog
         .getByRole("button", { name: "Claude Code", exact: true })
@@ -816,7 +816,7 @@ export const lists = [
   ],
   [
     "agents-connected",
-    "/settings/agents",
+    "/access?tab=agents",
     connectAgent(async (dialog, page) => {
       await dialog.getByRole("button", { name: "Codex", exact: true }).click();
       await dialog.getByText("Waiting for Codex to connect").waitFor();

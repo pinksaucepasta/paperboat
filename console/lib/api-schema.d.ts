@@ -7673,7 +7673,7 @@ export interface paths {
         put?: never;
         /**
          * Explain access
-         * @description src+dst+action: decision with the deciding rule or guardrail; dst+action: who can; src: what they can; empty: what you can. Optional draft policy and api_token. Members who may not read the policy ask only about themselves on the saved policy, and get no rule numbers.
+         * @description src+dst+action: decision with the deciding rule or guardrail; dst+action: who can (a published port also through what is allowed on its machine); src: what they can; empty: what you can. Optional draft policy and api_token. Members who may not read the policy ask only about themselves on the saved policy, and get no rule numbers.
          */
         post: operations["post_v1_workspace_policy_explain"];
         delete?: never;
@@ -14080,7 +14080,11 @@ export interface components {
             created_by_actor_id: string;
             /** @description When it ends by itself, if its owner set a time. A temporary tunnel also ends with its lease. */
             expires_at?: string | null;
-            summary_code: string;
+            /**
+             * @description How the tunnel is going. connecting, origin_unavailable, owner_disconnected and stopped are said of temporary tunnels only.
+             * @enum {string}
+             */
+            summary_code: "address_pending" | "connecting" | "custom_domain_required" | "deleted" | "expired" | "origin_unavailable" | "origin_unreachable" | "owner_disconnected" | "paused" | "pending" | "ready" | "region_down" | "route_unavailable" | "service_unavailable" | "stopped";
             /** Format: date-time */
             created_at: string;
             /** Format: date-time */
@@ -14542,7 +14546,11 @@ export interface components {
             path: string;
             /** Format: int64 */
             bytes?: number;
-            reason: string;
+            /**
+             * @description Why the path is listed.
+             * @enum {string}
+             */
+            reason: "added" | "case_collision" | "changed" | "concurrent_update" | "delete_modify" | "max_batch_bytes" | "max_file_bytes" | "merge_conflict" | "mode_change" | "owned_by_other_user" | "repository_won" | "source_changed" | "type_change" | "unsafe_permissions" | "unsupported_file_type" | "writable_by_other_users";
             revision?: string;
             /** @description More about the reason: the owner of a file somebody else owns, or, for repository_won, where the machine keeps the version the repository replaced. */
             detail?: string;
@@ -14591,7 +14599,7 @@ export interface components {
                 last_attempt_at?: string;
                 /** Format: date-time */
                 last_successful_sync_at?: string;
-                recovery_actions: string[];
+                recovery_actions: components["schemas"]["ConfigSyncRecoveryAction"][];
                 machine_id: string;
                 pull_repository_id?: string;
                 push_repository_id?: string;
@@ -17124,6 +17132,8 @@ export interface components {
             status: string;
             role: string;
             workos_subject: string;
+            /** @description Whether the console and the phone app show a stand-in for this account's email address. Changed with PATCH /v1/me/preferences. */
+            hide_email: boolean;
         };
         Machine: {
             ownership: string;
@@ -17157,7 +17167,8 @@ export interface components {
             can_manage: boolean;
             /** @description Whether the caller may look after the machine: name, icon, keep awake, updates, SSH port, renaming and unpublishing its own ports, front desk and exit node. can_manage holds it; on a team's machine a policy rule with machine_manage gives it alone. */
             can_maintain: boolean;
-            shared: boolean;
+            /** @description Whether a team owns the machine or it was added to one. It does not say whose it is: see owner_account and owner_team_id. */
+            in_team: boolean;
             online: boolean;
             network_approved: boolean;
             permissions: string[];
@@ -17411,6 +17422,11 @@ export interface components {
              * @description No relay has answered the machine since then, as it reported; absent otherwise.
              */
             relays_silent_since?: string;
+            /**
+             * @description Why items has no relay; absent when it has one or relays_silent_since says it. offline: the machine is offline. no_relay: its workspace has no relay that is ready. signed_out: nobody who manages the machine is signed in on it, whose daemon would report. pending: it reported nothing in the last hour.
+             * @enum {string}
+             */
+            relays_missing?: "offline" | "no_relay" | "signed_out" | "pending";
             items: components["schemas"]["MachineNetworkLatencyItem"][];
         };
         /** @description A machine in the team. */
@@ -17696,6 +17712,8 @@ export interface components {
             env_names_listable: boolean;
             /** @description The account's default terminal theme: a theme's id, or automatic (Paperboat Dark or Light to suit the console's or app's appearance). A browser or Paperboat app with a choice of its own shows that instead; one that does not have the theme shows automatic. */
             terminal_theme: string;
+            /** @description The console and the phone app show a stand-in for the account's email address. Off by default. */
+            hide_email: boolean;
         };
         AccountPreferencesResponse: {
             data: components["schemas"]["AccountPreferences"];
@@ -17707,6 +17725,7 @@ export interface components {
             file_transfer_mode?: "automatic" | "unlimited";
             env_names_listable?: boolean;
             terminal_theme?: string;
+            hide_email?: boolean;
         };
         WorkspaceDomain: {
             id: string;
@@ -20369,6 +20388,11 @@ export interface components {
             /** @description Adding one asks for the password beside the code. False for an operator who only signs in through a provider. */
             needs_password: boolean;
         };
+        /**
+         * @description What the person can do about the state.
+         * @enum {string}
+         */
+        ConfigSyncRecoveryAction: "apply_configuration" | "check_repository_access" | "check_status" | "choose_repository" | "configure_repository_credentials" | "fix_configuration" | "fix_manifest" | "fix_path_rules" | "keep_local" | "keep_remote" | "observe_remote" | "reconnect_github" | "retry" | "review_revision" | "wait_for_lease" | "wait_for_rollout";
     };
     responses: {
         /** @description Structured API error. */
@@ -27878,7 +27902,14 @@ export interface operations {
             };
             cookie?: never;
         };
-        requestBody?: never;
+        requestBody: {
+            content: {
+                "application/json": {
+                    /** @description The terminal's name. Empty or left out: the server gives it one. */
+                    name?: string;
+                };
+            };
+        };
         responses: {
             /** @description Created. */
             201: {
@@ -36757,7 +36788,7 @@ export interface operations {
                             last_attempt_at?: string;
                             /** Format: date-time */
                             last_successful_sync_at?: string;
-                            recovery_actions: string[];
+                            recovery_actions: components["schemas"]["ConfigSyncRecoveryAction"][];
                             machine_id: string;
                             pull_repository_id?: string;
                             push_repository_id?: string;
@@ -37748,6 +37779,7 @@ export interface operations {
                 actor?: string;
                 action?: string;
                 target?: string;
+                access_session_id?: string;
                 result?: "success" | "denied";
                 since?: string;
                 until?: string;
@@ -37785,6 +37817,7 @@ export interface operations {
                 actor?: string;
                 action?: string;
                 target?: string;
+                access_session_id?: string;
                 result?: "success" | "denied";
                 since?: string;
                 until?: string;

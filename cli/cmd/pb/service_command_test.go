@@ -32,7 +32,7 @@ type serviceFake struct {
 	requests map[string][]map[string]any
 }
 
-const machineListJSON = `{"data":{"items":[{"id":"m_1","alias":"homelab","state":"online","ownership":"owned","permissions":[],"can_manage":true,"can_maintain":true,"shared":false,"environment_id":"e_1"}],"pagination":{"limit":200,"offset":0,"total":1,"next_offset":null}}}`
+const machineListJSON = `{"data":{"items":[{"id":"m_1","alias":"homelab","state":"online","ownership":"owned","permissions":[],"can_manage":true,"can_maintain":true,"in_team":false,"environment_id":"e_1"}],"pagination":{"limit":200,"offset":0,"total":1,"next_offset":null}}}`
 
 func newServiceFake(t *testing.T) (*serviceFake, string) {
 	t.Helper()

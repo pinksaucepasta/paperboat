@@ -170,6 +170,22 @@ VALUES($1,'p','v1','epoch_1','india','fd-1',$2,ARRAY['http2'],0,now(),now()+inte
 	if since, err = silent.RelaysSilentSince(ctx, machine); err != nil || !since.IsZero() {
 		t.Fatalf("still silent after an answer: %v %v", since, err)
 	}
+	// Why there is no time: no relay is ready, then nobody is signed in on the machine, then it is only late, or it is offline.
+	why := func(step, want string) {
+		t.Helper()
+		if got, err := service.RelaysMissing(ctx, machine); err != nil || got != want {
+			t.Fatalf("%s: %q %v, want %q", step, got, err, want)
+		}
+	}
+	exec(`UPDATE paperboat.control_tunnel_nodes SET ready=false WHERE roles @> ARRAY['relay']::text[]`)
+	why("no relay is ready", machinelatency.RelaysNone)
+	exec(`INSERT INTO paperboat.operator_regions(id,display_name,enabled) VALUES('india','india',true) ON CONFLICT DO NOTHING`)
+	exec(`UPDATE paperboat.control_tunnel_nodes SET state='ready',ready=true,tls_spki_sha256=decode(repeat('ab',32),'hex') WHERE id=ANY($1)`, []string{relayNode, privateRelay})
+	why("nobody is signed in", machinelatency.RelaysSignedOut)
+	exec(`INSERT INTO paperboat.cli_client_sessions(id,user_id,client_id,client_label,device_type,os,scopes,state,created_at,approved_at,user_machine_id) VALUES($1,$2,'client','lat','desktop','test',ARRAY['machines:connect'],'active',now(),now(),$3)`, "lat-cli-"+suffix, owner, machine)
+	why("signed in", machinelatency.RelaysPending)
+	exec(`UPDATE paperboat.user_machines SET online=false WHERE id=$1`, machine)
+	why("offline", machinelatency.RelaysOffline)
 	// Deleting the machine removes its measurements.
 	exec(`DELETE FROM paperboat.user_machines WHERE id=ANY($1)`, []string{machine, otherMachine})
 	var left int

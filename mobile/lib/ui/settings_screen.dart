@@ -41,6 +41,14 @@ class SettingsScreen extends StatelessWidget {
     }
   }
 
+  Future<void> _setHideEmail(BuildContext context, bool on) async {
+    try {
+      await AppScope.of(context).setHideEmail(on);
+    } catch (e) {
+      if (context.mounted) showMessage(context, errorText(e));
+    }
+  }
+
   Future<void> _setMode(BuildContext context, TransferMode mode) async {
     try {
       await AppScope.of(context).files.setTransferMode(mode);
@@ -74,7 +82,10 @@ class SettingsScreen extends StatelessWidget {
           child: ListView(
             padding: Space.screen(context),
             children: [
-              if (account != null) _AccountCard(account: account),
+              if (account != null) _AccountCard(
+                  account: account,
+                  email: settings.shownEmail(account.email),
+                ),
               if (models.vpn.state.address != null)
                 CopyRow(
                   label: 'App IP',
@@ -139,6 +150,16 @@ class SettingsScreen extends StatelessWidget {
                 subtitle: 'Send support what Paperboat recorded',
                 onTap: () => _push(context, const ReportProblemScreen()),
               ),
+              if (account != null)
+                SwitchListTile(
+                  contentPadding: const EdgeInsets.symmetric(
+                    horizontal: Space.x4,
+                  ),
+                  title: const Text('Hide my email'),
+                  subtitle: const Text('In this app and in every browser'),
+                  value: settings.hideEmail,
+                  onChanged: (on) => unawaited(_setHideEmail(context, on)),
+                ),
               SwitchListTile(
                 contentPadding: const EdgeInsets.symmetric(
                   horizontal: Space.x4,
@@ -177,15 +198,18 @@ class SettingsScreen extends StatelessWidget {
 }
 
 class _AccountCard extends StatelessWidget {
-  const _AccountCard({required this.account});
+  const _AccountCard({required this.account, required this.email});
 
   final Account account;
+
+  /// The account's address as the app shows it.
+  final String email;
 
   @override
   Widget build(BuildContext context) {
     final initial = (account.displayName.isNotEmpty
         ? account.displayName
-        : account.email);
+        : email);
     return Card.filled(
       margin: const EdgeInsets.all(Space.x4),
       child: ListTile(
@@ -203,9 +227,9 @@ class _AccountCard extends StatelessWidget {
           ),
         ),
         title: Text(
-          account.displayName.isNotEmpty ? account.displayName : account.email,
+          account.displayName.isNotEmpty ? account.displayName : email,
         ),
-        subtitle: account.displayName.isNotEmpty ? Text(account.email) : null,
+        subtitle: account.displayName.isNotEmpty ? Text(email) : null,
         // The account in use, and a way to use another: the accounts signed in on this device, as the drawer lists them.
         trailing: const Icon(Icons.unfold_more),
         onTap: () => showAccountSheet(context),

@@ -202,6 +202,27 @@ export function explainPolicy(
 /** Whether the server refused the policy because this member may not see it (they see what they reach instead). */
 export const policyHidden = (error: unknown) => error instanceof PolicyError && error.code === "policy_read_forbidden"
 
+/** Who may reach a service (`service:home/nas`), as the server decides it: `user:<e-mail>` each once. For who may read the policy. */
+export const serviceReachQuery = (workspace: string, target: string) =>
+  queryOptions({
+    queryKey: ["policy", workspace, "reach", target],
+    queryFn: async () => {
+      const access = (await explainPolicy(workspace, { dst: target, action: "private_access" })).who_can ?? []
+      return [...new Set(access.map(({ subject }) => subject))]
+    },
+    enabled: Boolean(workspace),
+  })
+
+/** "You, Ana, Ben and 4 more": at most three names, yours first. */
+export function peopleLine(people: string[], names: Pick<Policy["names"], "user_names">, me?: string) {
+  const shown = people
+    .map((user) => madeBy(user, personName(names, user), me))
+    .toSorted((a, b) => Number(b === "You") - Number(a === "You") || a.localeCompare(b))
+  const more = shown.length > 4 ? shown.splice(3).length : 0
+  if (more) return `${shown.join(", ")} and ${more} more`
+  return shown.length > 1 ? `${shown.slice(0, -1).join(", ")} and ${shown.at(-1)}` : (shown[0] ?? "Nobody")
+}
+
 /** What the signed-in person can do in the workspace. */
 export const myAccessQuery = (workspace: string) =>
   queryOptions({

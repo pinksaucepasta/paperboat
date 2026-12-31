@@ -40,6 +40,10 @@ func (f *fakeLatency) RelaysSilentSince(context.Context, string) (time.Time, err
 	return f.since, nil
 }
 
+func (f *fakeLatency) RelaysMissing(context.Context, string) (string, error) {
+	return machinelatency.RelaysSignedOut, nil
+}
+
 func (f *fakeLatency) List(context.Context, string) ([]machinelatency.Item, error) {
 	return f.items, nil
 }
@@ -127,5 +131,20 @@ func TestMachineLatencyListSaysSinceWhenNoRelayAnswers(t *testing.T) {
 	machineLatencyList(&fakeMachineLookup{machine: usermachines.UserMachine{ID: "m1"}}, latency)(recorder, latencyRequest(http.MethodGet, ""))
 	if recorder.Code != http.StatusOK || !strings.Contains(recorder.Body.String(), `"relays_silent_since":"2030-01-02T03:04:05Z"`) {
 		t.Fatalf("status=%d body=%s", recorder.Code, recorder.Body.String())
+	}
+}
+
+func TestMachineLatencyListSaysWhyThereAreNoRelayTimes(t *testing.T) {
+	why := `"relays_missing":"signed_out"`
+	for _, tc := range []struct {
+		role string
+		want bool
+	}{{"edge", true}, {"relay", false}} {
+		recorder := httptest.NewRecorder()
+		latency := &fakeLatency{items: []machinelatency.Item{{Region: "india", Role: tc.role, RTTMillis: 21}}}
+		machineLatencyList(&fakeMachineLookup{machine: usermachines.UserMachine{ID: "m1"}}, latency)(recorder, latencyRequest(http.MethodGet, ""))
+		if strings.Contains(recorder.Body.String(), why) != tc.want {
+			t.Fatalf("with only a time of role %s: %s", tc.role, recorder.Body.String())
+		}
 	}
 }

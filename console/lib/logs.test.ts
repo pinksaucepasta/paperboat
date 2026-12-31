@@ -39,6 +39,13 @@ test("filters round-trip through the URL, writing only what differs from the def
   expect(params.toString()).toBe("machine=m1")
 })
 
+test("one connection's activity is asked for by its id", () => {
+  const filters = read("connection=access_1")
+  const params = activityParams({ workspace: "personal", machineId: "m1", filters })
+  expect(params.get("access_session_id")).toBe("access_1")
+  expect(switchView(filters, "network").connection).toBe("")
+})
+
 test("unknown URL values read as the defaults", () => {
   const filters = read("view=nope&range=year&area=share&protocol=ftp&since=2026-12-01T00:00:00Z")
   expect(filters).toEqual(defaultLogFilters)

@@ -282,6 +282,10 @@ abstract class Core {
   Future<String> terminalTheme();
   Future<void> setTerminalTheme(String id);
 
+  /// Whether the console and this app show a stand-in for the account's email.
+  Future<bool> hideEmail();
+  Future<void> setHideEmail(bool on);
+
   Future<VpnState> vpnStart();
   Future<VpnState> vpnStop();
   Future<VpnState> vpnState();

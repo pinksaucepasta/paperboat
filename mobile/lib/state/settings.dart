@@ -74,6 +74,7 @@ class Settings extends ChangeNotifier {
       'off' => false,
       _ => null,
     };
+    s._hideEmail = await store.read('hideEmail') == 'on';
     s._filesSeen = DateTime.tryParse(await store.read('filesSeen') ?? '');
     return s;
   }
@@ -85,6 +86,7 @@ class Settings extends ChangeNotifier {
   bool _haptics = true;
   bool _vpnExplained = false;
   bool? _errorReports;
+  bool _hideEmail = false;
   DateTime? _filesSeen;
   ThemeMode get themeMode => _themeMode;
   double get fontSize => _fontSize;
@@ -100,6 +102,13 @@ class Settings extends ChangeNotifier {
   /// The one switch for both the app and its core: the app's reporting reads it, and [AppModels] hands every change
   /// to the core.
   bool get errorReports => _errorReports ?? true;
+
+  /// Whether the account hides its email, as last read, so a start does not show it before the server answers.
+  bool get hideEmail => _hideEmail;
+
+  /// [email] as the app shows it.
+  String shownEmail(String email) =>
+      _hideEmail && email.isNotEmpty ? 'Hidden email' : email;
 
   /// When the newest file the person has seen in the Inbox arrived; null before the first.
   DateTime? get filesSeen => _filesSeen;
@@ -122,6 +131,11 @@ class Settings extends ChangeNotifier {
   void setErrorReports(bool on) {
     if (on == _errorReports) return;
     _set('errorReports', on ? 'on' : 'off', () => _errorReports = on);
+  }
+
+  void setHideEmail(bool on) {
+    if (on == _hideEmail) return;
+    _set('hideEmail', on ? 'on' : 'off', () => _hideEmail = on);
   }
 
   void markVpnExplained() =>

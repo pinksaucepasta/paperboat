@@ -4780,7 +4780,24 @@
           },
           "summary_code": {
             "type": "string",
-            "pattern": "^[a-z][a-z0-9_]*$"
+            "enum": [
+              "address_pending",
+              "connecting",
+              "custom_domain_required",
+              "deleted",
+              "expired",
+              "origin_unavailable",
+              "origin_unreachable",
+              "owner_disconnected",
+              "paused",
+              "pending",
+              "ready",
+              "region_down",
+              "route_unavailable",
+              "service_unavailable",
+              "stopped"
+            ],
+            "description": "How the tunnel is going. connecting, origin_unavailable, owner_disconnected and stopped are said of temporary tunnels only."
           },
           "created_at": {
             "type": "string",
@@ -6556,7 +6573,26 @@
             "minimum": 0
           },
           "reason": {
-            "type": "string"
+            "type": "string",
+            "enum": [
+              "added",
+              "case_collision",
+              "changed",
+              "concurrent_update",
+              "delete_modify",
+              "max_batch_bytes",
+              "max_file_bytes",
+              "merge_conflict",
+              "mode_change",
+              "owned_by_other_user",
+              "repository_won",
+              "source_changed",
+              "type_change",
+              "unsafe_permissions",
+              "unsupported_file_type",
+              "writable_by_other_users"
+            ],
+            "description": "Why the path is listed."
           },
           "revision": {
             "type": "string",
@@ -6745,7 +6781,7 @@
                 "recovery_actions": {
                   "type": "array",
                   "items": {
-                    "type": "string"
+                    "$ref": "#/components/schemas/ConfigSyncRecoveryAction"
                   }
                 },
                 "machine_id": {
@@ -15984,7 +16020,8 @@
           "display_name",
           "status",
           "role",
-          "workos_subject"
+          "workos_subject",
+          "hide_email"
         ],
         "properties": {
           "id": {
@@ -16004,6 +16041,10 @@
           },
           "workos_subject": {
             "type": "string"
+          },
+          "hide_email": {
+            "type": "boolean",
+            "description": "Whether the console and the phone app show a stand-in for this account's email address. Changed with PATCH /v1/me/preferences."
           }
         }
       },
@@ -16026,7 +16067,7 @@
           "public_identity_key",
           "can_manage",
           "can_maintain",
-          "shared",
+          "in_team",
           "online",
           "network_approved",
           "permissions",
@@ -16144,8 +16185,9 @@
             "type": "boolean",
             "description": "Whether the caller may look after the machine: name, icon, keep awake, updates, SSH port, renaming and unpublishing its own ports, front desk and exit node. can_manage holds it; on a team's machine a policy rule with machine_manage gives it alone."
           },
-          "shared": {
-            "type": "boolean"
+          "in_team": {
+            "type": "boolean",
+            "description": "Whether a team owns the machine or it was added to one. It does not say whose it is: see owner_account and owner_team_id."
           },
           "online": {
             "type": "boolean"
@@ -16968,6 +17010,16 @@
             "type": "string",
             "format": "date-time",
             "description": "No relay has answered the machine since then, as it reported; absent otherwise."
+          },
+          "relays_missing": {
+            "type": "string",
+            "enum": [
+              "offline",
+              "no_relay",
+              "signed_out",
+              "pending"
+            ],
+            "description": "Why items has no relay; absent when it has one or relays_silent_since says it. offline: the machine is offline. no_relay: its workspace has no relay that is ready. signed_out: nobody who manages the machine is signed in on it, whose daemon would report. pending: it reported nothing in the last hour."
           },
           "items": {
             "type": "array",
@@ -18037,7 +18089,8 @@
         "required": [
           "file_transfer_mode",
           "env_names_listable",
-          "terminal_theme"
+          "terminal_theme",
+          "hide_email"
         ],
         "properties": {
           "file_transfer_mode": {
@@ -18056,6 +18109,10 @@
             "type": "string",
             "pattern": "^[a-z0-9-]{1,40}$",
             "description": "The account's default terminal theme: a theme's id, or automatic (Paperboat Dark or Light to suit the console's or app's appearance). A browser or Paperboat app with a choice of its own shows that instead; one that does not have the theme shows automatic."
+          },
+          "hide_email": {
+            "type": "boolean",
+            "description": "The console and the phone app show a stand-in for the account's email address. Off by default."
           }
         }
       },
@@ -18093,6 +18150,9 @@
           "terminal_theme": {
             "type": "string",
             "pattern": "^[a-z0-9-]{1,40}$"
+          },
+          "hide_email": {
+            "type": "boolean"
           }
         }
       },
@@ -27144,6 +27204,28 @@
             "description": "Adding one asks for the password beside the code. False for an operator who only signs in through a provider."
           }
         }
+      },
+      "ConfigSyncRecoveryAction": {
+        "type": "string",
+        "enum": [
+          "apply_configuration",
+          "check_repository_access",
+          "check_status",
+          "choose_repository",
+          "configure_repository_credentials",
+          "fix_configuration",
+          "fix_manifest",
+          "fix_path_rules",
+          "keep_local",
+          "keep_remote",
+          "observe_remote",
+          "reconnect_github",
+          "retry",
+          "review_revision",
+          "wait_for_lease",
+          "wait_for_rollout"
+        ],
+        "description": "What the person can do about the state."
       }
     },
     "responses": {
@@ -41870,6 +41952,23 @@
             "description": "Explicit workspace: personal or canonical team slug. Validated against current authority; never falls back to Personal. Internal runtime requests without selection remain bound to their existing resource. Signed creation must carry the same selector in its signed JSON workspace field."
           }
         ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "properties": {
+                  "name": {
+                    "type": "string",
+                    "maxLength": 64,
+                    "description": "The terminal's name. Empty or left out: the server gives it one."
+                  }
+                }
+              }
+            }
+          }
+        },
         "responses": {
           "201": {
             "description": "Created.",
@@ -59130,7 +59229,7 @@
                         "recovery_actions": {
                           "type": "array",
                           "items": {
-                            "type": "string"
+                            "$ref": "#/components/schemas/ConfigSyncRecoveryAction"
                           }
                         },
                         "machine_id": {
@@ -61116,6 +61215,16 @@
           },
           {
             "in": "query",
+            "name": "access_session_id",
+            "required": false,
+            "schema": {
+              "type": "string",
+              "maxLength": 256,
+              "description": "One connection: the access_session_id of a flow. Events recorded for that connection carry it in their details."
+            }
+          },
+          {
+            "in": "query",
             "name": "result",
             "required": false,
             "schema": {
@@ -61275,6 +61384,16 @@
               "type": "string",
               "maxLength": 256,
               "description": "Target resource ID or machine ID."
+            }
+          },
+          {
+            "in": "query",
+            "name": "access_session_id",
+            "required": false,
+            "schema": {
+              "type": "string",
+              "maxLength": 256,
+              "description": "One connection: the access_session_id of a flow. Events recorded for that connection carry it in their details."
             }
           },
           {
@@ -63798,7 +63917,7 @@
             "$ref": "#/components/responses/Error"
           }
         },
-        "description": "src+dst+action: decision with the deciding rule or guardrail; dst+action: who can; src: what they can; empty: what you can. Optional draft policy and api_token. Members who may not read the policy ask only about themselves on the saved policy, and get no rule numbers."
+        "description": "src+dst+action: decision with the deciding rule or guardrail; dst+action: who can (a published port also through what is allowed on its machine); src: what they can; empty: what you can. Optional draft policy and api_token. Members who may not read the policy ask only about themselves on the saved policy, and get no rule numbers."
       }
     },
     "/v1/workspaces/{ws}/policy/versions": {

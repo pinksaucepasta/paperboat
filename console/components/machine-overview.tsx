@@ -3,7 +3,14 @@
 import { TextSkeleton } from "@/components/skeletons"
 import { phoneAddress } from "@/lib/machine-addresses"
 import { CaretDownIcon, HardDrivesIcon } from "@phosphor-icons/react"
-import { useOwnerName, edgesQuery, machineLatencyQuery, useApiQuery, type Machine } from "@/lib/api"
+import {
+  useOwnerName,
+  edgesQuery,
+  machineLatencyQuery,
+  useApiQuery,
+  type Machine,
+  type MachineLatency,
+} from "@/lib/api"
 import { formatPlatform } from "@/lib/format"
 import { IpDetails, LastSeenDetail, MachineAddressDetail } from "@/components/machine-address"
 import { Time } from "@/components/time"
@@ -288,12 +295,20 @@ function Network() {
               firewall.
             </p>
           ) : (
-            <p className="text-sm text-muted-foreground">No relay times from {machine.alias} in the last hour.</p>
+            <p className="text-sm text-muted-foreground">{noRelayTimes(latency?.relays_missing, machine.alias)}</p>
           )}
         </div>
       </div>
     </Section>
   )
+}
+
+/** Why a machine has no relay times (the server's relays_missing). */
+export function noRelayTimes(why: MachineLatency["relays_missing"], name: string) {
+  if (why === "offline") return `No relay times while ${name} is offline.`
+  if (why === "no_relay") return `No relay is ready for ${name}.`
+  if (why === "signed_out") return `${name} measures relays once somebody who manages it is signed in there.`
+  return `No relay times from ${name} in the last hour.`
 }
 
 function Hosting({ selfHosted, className }: { selfHosted?: boolean; className?: string }) {

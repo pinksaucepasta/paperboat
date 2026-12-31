@@ -276,6 +276,8 @@ func (c *Core) methods() map[string]handler {
 		"terminal.end":           c.terminalEnd,
 		"terminal.theme":         c.terminalTheme,
 		"terminal.setTheme":      c.terminalSetTheme,
+		"account.hideEmail":      c.accountHideEmail,
+		"account.setHideEmail":   c.accountSetHideEmail,
 		"phones.list":            c.phonesList, // files_phones.go
 		"files.cancel":           c.transferCancel,
 		"files.retry":            c.transferRetry,

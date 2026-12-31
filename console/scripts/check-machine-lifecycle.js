@@ -41,7 +41,7 @@
   }
 
   const machine = (await get(`machines/${id}`)).data
-  pass("the machine is yours and not shared", machine?.alias === alias && machine?.shared === false, machine?.alias)
+  pass("the machine is yours and not shared", machine?.alias === alias && machine?.in_team === false, machine?.alias)
   const config = (await get("client-configuration")).data
   const text = await until(() => (main()?.innerText.includes("Machine ID") ? main().innerText : null))
   pass(

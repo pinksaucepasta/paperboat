@@ -840,6 +840,29 @@ func TestTerminalThemeReadsAndChangesTheAccountDefault(t *testing.T) {
 	}
 }
 
+func TestHideEmailIsReadAndChangedOnTheAccount(t *testing.T) {
+	var patched atomic.Value
+	patched.Store("")
+	c, _ := apiCore(t, func(w http.ResponseWriter, r *http.Request) {
+		if r.Method == http.MethodPatch {
+			body, _ := io.ReadAll(r.Body)
+			patched.Store(r.URL.Path + " " + string(body))
+			_, _ = io.WriteString(w, `{"data":{}}`)
+			return
+		}
+		_, _ = io.WriteString(w, `{"data":{"id":"usr_1","email":"ada@example.test","hide_email":true}}`)
+	})
+	if out := call(t, c, "account.hideEmail", `{}`); out["on"] != true {
+		t.Fatalf("account.hideEmail = %v", out)
+	}
+	if out := call(t, c, "account.setHideEmail", `{"on":false}`); out["on"] != false || patched.Load() != `/v1/me/preferences {"hide_email":false}` {
+		t.Fatalf("account.setHideEmail = %v, sent %s", out, patched.Load())
+	}
+	if code := callCode(c, "account.setHideEmail", `{}`); code != "invalid_request" {
+		t.Fatalf("without a value = %q", code)
+	}
+}
+
 func TestInboxShareWaitsForTheRoutedLink(t *testing.T) {
 	now := time.Now().UTC().Truncate(time.Second)
 	deadline := now.Add(8 * time.Hour)

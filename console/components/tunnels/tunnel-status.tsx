@@ -11,7 +11,6 @@ export const isOver = (tunnel: Tunnel, now: number) =>
     ? ended(tunnel, now)
     : tunnel.desired_state === "deleted" ||
       tunnel.summary_code === "expired" ||
-      tunnel.summary_code === "tunnel_expired" ||
       (Boolean(tunnel.expires_at) && Date.parse(tunnel.expires_at!) <= now)
 
 /** When an ended tunnel did: a temporary one at its last renewal, a lasting one at its end. */
@@ -58,9 +57,11 @@ export function tunnelState(tunnel: Tunnel): { healthy: boolean; label: string }
       return { healthy: false, label: "Region is down" }
     case "custom_domain_required":
       return { healthy: false, label: "Needs a domain" }
+    case "paused": // a temporary one
+      return { healthy: false, label: "Paused" }
     case "stopped":
+    case "deleted":
     case "expired":
-    case "tunnel_expired":
       return { healthy: false, label: "Ended" }
     default:
       // A state this console doesn't know yet: plain words, never the server's code.
