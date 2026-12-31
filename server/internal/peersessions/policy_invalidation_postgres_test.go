@@ -106,7 +106,7 @@ func TestPeerPolicyInvalidationCoversEveryMutationPathOnPostgres(t *testing.T) {
 	// A scoped API token of the host's owner whose scope names one service, not published yet.
 	exec(`INSERT INTO paperboat.api_tokens(id,account_id,name,secret_hash,scope,expires_at) VALUES($1,$2,'ci',sha256(convert_to($1::text,'UTF8')),'[{"dst":["service:*"],"allow":["private_access"]}]',now()+interval '1 day')`, "pi_token_"+x, owner)
 	exec(`INSERT INTO paperboat.api_token_scope_rules(token_id,entry,target_kind,target_id,action,ports) VALUES($1,0,'service',$2,'private_access','[1,65535]')`, "pi_token_"+x, "pn_named_"+x)
-	const publishService = `INSERT INTO paperboat.machine_port_names(id,scope,name,port,machine_id,created_by) VALUES($1,'machine',$2,$3,$4,$5)`
+	const publishService = `INSERT INTO paperboat.machine_port_names(id,scope,owner_account_id,name,port,machine_id,created_by) VALUES($1,'machine',$5,$2,$3,$4,$5)`
 
 	// Every case is one write and the parties it must name; "" cases must name none of the listed parties.
 	// A team's change names the team, a key of every document of its members and machines (teamKeys); a write that ties an

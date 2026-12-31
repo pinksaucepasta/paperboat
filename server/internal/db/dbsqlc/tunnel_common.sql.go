@@ -155,7 +155,7 @@ VALUES
    $6, $7, $8,
    $9, $10, $11,
    $12, $13, $13, $13)
-RETURNING id, account_id, name, desired_state, access_mode, generation, stable_endpoint_id, stable_endpoint, created_by_host_id, created_by_actor_id, expires_at, summary_code, summary_transitioned_at, created_at, updated_at, deleted_at, access_generation, owner_team_id, entry_region
+RETURNING id, account_id, name, desired_state, access_mode, generation, stable_endpoint_id, stable_endpoint, created_by_host_id, created_by_actor_id, expires_at, summary_code, summary_transitioned_at, created_at, updated_at, deleted_at, access_generation, owner_team_id, entry_region, paused_by_plan
 `
 
 type CreateTunnelParams struct {
@@ -211,6 +211,7 @@ func (q *Queries) CreateTunnel(ctx context.Context, arg CreateTunnelParams) (Tun
 		&i.AccessGeneration,
 		&i.OwnerTeamID,
 		&i.EntryRegion,
+		&i.PausedByPlan,
 	)
 	return i, err
 }
@@ -346,7 +347,7 @@ WITH allocator AS MATERIALIZED (
   WHERE $4::text IN ('tcp', 'udp')
 ), public_port AS MATERIALIZED (
   -- FROM allocator: the lock is held before a number is chosen.
-  SELECT paperboat.free_public_port_v1($2::text, $26::integer, $27::integer, $11::text)::integer AS port
+  SELECT paperboat.free_public_port_v1($2::text, $28::integer, $29::integer, $11::text)::integer AS port
   FROM allocator
 )
 INSERT INTO tunnel_routes
@@ -355,7 +356,7 @@ INSERT INTO tunnel_routes
    tls_server_name, ca_reference, mtls_credential_reference, connect_timeout_ms,
    idle_timeout_ms, max_concurrent_streams, desired_state, created_by_actor_id,
    public_tcp_listener_id, public_tcp_port,
-   updated_by_actor_id, created_at, updated_at)
+   updated_by_actor_id, created_at, updated_at, service_id, tls_pin)
 VALUES
   ($1, $2, $3, $4, $5,
    $6, $7, $8, $9,
@@ -364,8 +365,8 @@ VALUES
    $17, $18, $19,
    $20, $21, $22,
    $23, (SELECT port FROM public_port),
-   $24, $25, $25)
-RETURNING id, tunnel_id, name, protocol, match_type, match_hostname, wildcard_suffix, path_prefix, priority, origin_scheme, origin_address, preserve_host, host_override, tls_verification, tls_server_name, ca_reference, mtls_credential_reference, connect_timeout_ms, idle_timeout_ms, max_concurrent_streams, desired_state, generation, created_by_actor_id, updated_by_actor_id, created_at, updated_at, deleted_at, public_tcp_listener_id, public_tcp_port, tls_pin, tls_ca, rewrite_rules, proxy_protocol, sealed_rules
+   $24, $25, $25, $26, $27)
+RETURNING id, tunnel_id, name, protocol, match_type, match_hostname, wildcard_suffix, path_prefix, priority, origin_scheme, origin_address, preserve_host, host_override, tls_verification, tls_server_name, ca_reference, mtls_credential_reference, connect_timeout_ms, idle_timeout_ms, max_concurrent_streams, desired_state, generation, created_by_actor_id, updated_by_actor_id, created_at, updated_at, deleted_at, public_tcp_listener_id, public_tcp_port, tls_pin, tls_ca, proxy_protocol, sealed_rules, service_id, service_closed
 `
 
 type CreateTunnelRouteParams struct {
@@ -394,6 +395,8 @@ type CreateTunnelRouteParams struct {
 	PublicTcpListenerID     sql.NullString
 	UpdatedByActorID        string
 	Now                     time.Time
+	ServiceID               sql.NullString
+	TlsPin                  sql.NullString
 	PublicTcpPortMin        int32
 	PublicTcpPortMax        int32
 }
@@ -425,6 +428,8 @@ func (q *Queries) CreateTunnelRoute(ctx context.Context, arg CreateTunnelRoutePa
 		arg.PublicTcpListenerID,
 		arg.UpdatedByActorID,
 		arg.Now,
+		arg.ServiceID,
+		arg.TlsPin,
 		arg.PublicTcpPortMin,
 		arg.PublicTcpPortMax,
 	)
@@ -461,15 +466,16 @@ func (q *Queries) CreateTunnelRoute(ctx context.Context, arg CreateTunnelRoutePa
 		&i.PublicTcpPort,
 		&i.TlsPin,
 		&i.TlsCa,
-		&i.RewriteRules,
 		&i.ProxyProtocol,
-		&i.SealedRules,
+		&i.Rules,
+		&i.ServiceID,
+		&i.ServiceClosed,
 	)
 	return i, err
 }
 
 const getTunnel = `-- name: GetTunnel :one
-SELECT id, account_id, name, desired_state, access_mode, generation, stable_endpoint_id, stable_endpoint, created_by_host_id, created_by_actor_id, expires_at, summary_code, summary_transitioned_at, created_at, updated_at, deleted_at, access_generation, owner_team_id, entry_region FROM tunnels WHERE id = $1 AND account_id = $2
+SELECT id, account_id, name, desired_state, access_mode, generation, stable_endpoint_id, stable_endpoint, created_by_host_id, created_by_actor_id, expires_at, summary_code, summary_transitioned_at, created_at, updated_at, deleted_at, access_generation, owner_team_id, entry_region, paused_by_plan FROM tunnels WHERE id = $1 AND account_id = $2
 `
 
 type GetTunnelParams struct {
@@ -500,6 +506,7 @@ func (q *Queries) GetTunnel(ctx context.Context, arg GetTunnelParams) (Tunnel, e
 		&i.AccessGeneration,
 		&i.OwnerTeamID,
 		&i.EntryRegion,
+		&i.PausedByPlan,
 	)
 	return i, err
 }
@@ -579,7 +586,7 @@ func (q *Queries) GetTunnelOperationByIdempotency(ctx context.Context, arg GetTu
 }
 
 const getTunnelsByIDV1 = `-- name: GetTunnelsByIDV1 :many
-SELECT id, account_id, name, desired_state, access_mode, generation, stable_endpoint_id, stable_endpoint, created_by_host_id, created_by_actor_id, expires_at, summary_code, summary_transitioned_at, created_at, updated_at, deleted_at, access_generation, owner_team_id, entry_region FROM tunnels WHERE id = ANY($1::text[])
+SELECT id, account_id, name, desired_state, access_mode, generation, stable_endpoint_id, stable_endpoint, created_by_host_id, created_by_actor_id, expires_at, summary_code, summary_transitioned_at, created_at, updated_at, deleted_at, access_generation, owner_team_id, entry_region, paused_by_plan FROM tunnels WHERE id = ANY($1::text[])
 `
 
 func (q *Queries) GetTunnelsByIDV1(ctx context.Context, ids []string) ([]Tunnel, error) {
@@ -611,6 +618,7 @@ func (q *Queries) GetTunnelsByIDV1(ctx context.Context, ids []string) ([]Tunnel,
 			&i.AccessGeneration,
 			&i.OwnerTeamID,
 			&i.EntryRegion,
+			&i.PausedByPlan,
 		); err != nil {
 			return nil, err
 		}
@@ -736,17 +744,18 @@ func (q *Queries) SupersedeTunnelConfigGeneration(ctx context.Context, tunnelID 
 
 const updateTunnelDesiredState = `-- name: UpdateTunnelDesiredState :one
 UPDATE tunnels
-SET desired_state = $1, generation = generation + 1,
-    updated_at = $2::timestamptz,
+SET desired_state = $1, paused_by_plan = $2, generation = generation + 1,
+    updated_at = $3::timestamptz,
     deleted_at = CASE WHEN $1::text = 'deleted'
-      THEN $2::timestamptz ELSE NULL::timestamptz END
-WHERE id = $3 AND account_id = $4
-  AND generation = $5 AND desired_state <> 'deleted'
-RETURNING id, account_id, name, desired_state, access_mode, generation, stable_endpoint_id, stable_endpoint, created_by_host_id, created_by_actor_id, expires_at, summary_code, summary_transitioned_at, created_at, updated_at, deleted_at, access_generation, owner_team_id, entry_region
+      THEN $3::timestamptz ELSE NULL::timestamptz END
+WHERE id = $4 AND account_id = $5
+  AND generation = $6 AND desired_state <> 'deleted'
+RETURNING id, account_id, name, desired_state, access_mode, generation, stable_endpoint_id, stable_endpoint, created_by_host_id, created_by_actor_id, expires_at, summary_code, summary_transitioned_at, created_at, updated_at, deleted_at, access_generation, owner_team_id, entry_region, paused_by_plan
 `
 
 type UpdateTunnelDesiredStateParams struct {
 	DesiredState       string
+	PausedByPlan       bool
 	Now                time.Time
 	ID                 string
 	AccountID          string
@@ -756,6 +765,7 @@ type UpdateTunnelDesiredStateParams struct {
 func (q *Queries) UpdateTunnelDesiredState(ctx context.Context, arg UpdateTunnelDesiredStateParams) (Tunnel, error) {
 	row := q.db.QueryRow(ctx, updateTunnelDesiredState,
 		arg.DesiredState,
+		arg.PausedByPlan,
 		arg.Now,
 		arg.ID,
 		arg.AccountID,
@@ -782,6 +792,7 @@ func (q *Queries) UpdateTunnelDesiredState(ctx context.Context, arg UpdateTunnel
 		&i.AccessGeneration,
 		&i.OwnerTeamID,
 		&i.EntryRegion,
+		&i.PausedByPlan,
 	)
 	return i, err
 }

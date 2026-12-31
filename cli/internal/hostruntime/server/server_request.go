@@ -176,7 +176,7 @@ func (s *Server) startRequest(frame protocol.Frame, writer *lockedWriter, author
 		}{Result: outcome.Result, Replay: replay})
 		if err := respond(protocol.Frame{Type: "response", RequestID: frame.RequestID, Version: protocol.ProtocolVersion, OperationID: frame.OperationID, Payload: responsePayload}); err != nil {
 			if sessionID, ok := freshTerminalCreate(frame, outcome, replay); ok {
-				s.closeUndeliveredCreate(sessionID, authorization)
+				s.closeUndeliveredCreate(sessionID)
 			}
 			if hasStream {
 				terminalState.remove(streamID)

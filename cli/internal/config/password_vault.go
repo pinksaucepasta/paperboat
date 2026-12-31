@@ -60,6 +60,8 @@ type PasswordVaultPending struct {
 	Head     environmente2ee.VaultHead `json:"head"`
 	Envelope []byte                    `json:"envelope,omitempty"`
 	Payload  []byte                    `json:"payload,omitempty"`
+	// Passkeys are the account's vault passkeys, wrapped for the password this successor sets.
+	Passkeys []environmente2ee.VaultPasskeyWrap `json:"passkeys,omitempty"`
 }
 
 // Clear removes only unlocked key payloads. Envelopes, heads, and pending

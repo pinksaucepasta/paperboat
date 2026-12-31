@@ -12,8 +12,6 @@ enum Destination {
   terminals('Terminals', Icons.terminal_outlined, Icons.terminal),
   tunnels('Tunnels', Icons.cable_outlined, Icons.cable),
   files('Files', Icons.folder_outlined, Icons.folder),
-
-  /// Under Monitor, where the console has it; the other pages of that group open the console.
   usage('Usage', Icons.bar_chart, Icons.bar_chart);
 
   const Destination(this.label, this.icon, this.selectedIcon);
@@ -23,44 +21,14 @@ enum Destination {
   final IconData selectedIcon;
 }
 
-/// A console page the app does not show itself: it opens in the browser, where the console has it.
-typedef WebPage = ({String label, IconData icon, String path});
-
-/// The console sidebar (console/lib/sections.ts) 1:1: the same entries under the same headings, in the same order.
-/// Machines stands alone; Connect is Terminals, Tunnels, Files; Usage is the app's own, first under Monitor;
-/// the rest open the console.
-const webGroups = <(String, List<WebPage>)>[
-  (
-    'Configure',
-    [
-      (label: 'Recipes', icon: Icons.receipt_long_outlined, path: '/recipes'),
-      (label: 'Environment', icon: Icons.key_outlined, path: '/environment'),
-      (label: 'Config sync', icon: Icons.sync_alt, path: '/config'),
-      (label: 'Network', icon: Icons.share_outlined, path: '/network'),
-    ],
-  ),
-  ('Monitor', [(label: 'Logs', icon: Icons.history, path: '/logs')]),
-  (
-    'Workspace',
-    [
-      (label: 'Team', icon: Icons.groups_outlined, path: '/team'),
-      (label: 'Access', icon: Icons.verified_user_outlined, path: '/access'),
-      (label: 'Billing', icon: Icons.credit_card_outlined, path: '/billing'),
-    ],
-  ),
-];
-
-/// Pages only some servers have, by the server's name for it (shared/serverfeature).
-const _needs = {'/billing': 'billing'};
-
-/// The console sidebar as Material 3's own navigation drawer: it keeps the status-bar inset, clips the scrolled list
-/// and paints the selected pill itself. Everything that is not one of the app's own pages goes in as a child.
+/// The app's navigation drawer as Material 3's own navigation drawer: it keeps the status-bar inset, clips the scrolled
+/// list and paints the selected pill itself. Everything that is not one of the app's own pages goes in as a child.
 class AppDrawer extends StatelessWidget {
   const AppDrawer({
     super.key,
     required this.current,
     required this.onSelect,
-    required this.onWeb,
+    required this.onConsole,
     required this.onSettings,
     this.pinned = false,
   });
@@ -69,7 +37,7 @@ class AppDrawer extends StatelessWidget {
   final bool pinned;
   final Destination current;
   final void Function(Destination) onSelect;
-  final void Function(WebPage) onWeb;
+  final VoidCallback onConsole;
   final VoidCallback onSettings;
 
   /// A child that is not a destination gets the side margin the destinations get from the drawer.
@@ -97,8 +65,8 @@ class AppDrawer extends StatelessWidget {
     );
   }
 
-  /// The label style the destinations get from the drawer theme, so every row reads alike: the console pages and
-  /// Settings are ListTiles, whose own title is larger and lighter.
+  /// The label style the destinations get from the drawer theme, so every row reads alike: Console and Settings
+  /// are ListTiles, whose own title is larger and lighter.
   TextStyle? _rowStyle(BuildContext context) {
     final theme = Theme.of(context);
     final label = theme.navigationDrawerTheme.labelTextStyle?.resolve({});
@@ -112,7 +80,7 @@ class AppDrawer extends StatelessWidget {
     final models = AppScope.of(context);
     final cs = Theme.of(context).colorScheme;
     return ListenableBuilder(
-      listenable: Listenable.merge([models.files, models.session]),
+      listenable: models.files,
       builder: (context, _) {
         final waiting = models.files.waiting;
         return NavigationDrawer(
@@ -139,36 +107,29 @@ class AppDrawer extends StatelessWidget {
               Destination.usage.index,
             ))
               _destination(d, waiting),
-            for (final (group, pages) in webGroups) ...[
-              _inset(SectionHeader(group)),
-              if (group == 'Monitor') _destination(Destination.usage, waiting),
-              for (final p in pages.where(
-                (p) =>
-                    !_needs.containsKey(p.path) ||
-                    models.session.features.contains(_needs[p.path]),
-              ))
-                _inset(
-                  ListTile(
-                    leading: Icon(p.icon),
-                    title: Text(p.label),
-                    titleTextStyle: _rowStyle(context),
-                    minTileHeight: 56,
-                    horizontalTitleGap:
-                        Space.x3, // the destinations' icon-to-label gap
-                    shape: const StadiumBorder(),
-                    contentPadding: const EdgeInsets.symmetric(
-                      horizontal: Space.x4,
-                    ),
-                    trailing: Icon(
-                      Icons.open_in_new,
-                      size: 18,
-                      color: cs.onSurfaceVariant,
-                    ),
-                    onTap: () => onWeb(p),
-                  ),
-                ),
-            ],
+            _inset(const SectionHeader('Monitor')),
+            _destination(Destination.usage, waiting),
             _inset(const Divider(height: Space.x6)),
+            _inset(
+              ListTile(
+                leading: const Icon(Icons.language),
+                title: const Text('Console'),
+                titleTextStyle: _rowStyle(context),
+                minTileHeight: 56,
+                horizontalTitleGap:
+                    Space.x3, // the destinations' icon-to-label gap
+                shape: const StadiumBorder(),
+                contentPadding: const EdgeInsets.symmetric(
+                  horizontal: Space.x4,
+                ),
+                trailing: Icon(
+                  Icons.open_in_new,
+                  size: 18,
+                  color: cs.onSurfaceVariant,
+                ),
+                onTap: onConsole,
+              ),
+            ),
             _inset(
               ListTile(
                 leading: const Icon(Icons.settings_outlined),

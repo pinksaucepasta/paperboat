@@ -23,7 +23,7 @@ const context = await browser.newContext({ storageState: state, viewport: { widt
 const page = await context.newPage()
 page.on("request", (request) => seen.push(`${request.url()}\n${request.postData() ?? ""}`))
 const recoveryReplace = () =>
-  page.getByRole("button", { name: "Turn off…" }).locator("xpath=..").getByRole("button", { name: "Replace…" })
+  page.getByRole("button", { name: "Turn off" }).locator("xpath=..").getByRole("button", { name: "Replace" })
 const long = { timeout: 90000 }
 const button = (name) => page.getByRole("button", { name, exact: true })
 const body = () => page.locator("body").innerText()
@@ -58,10 +58,14 @@ async function confirmSaved(label) {
   await page.getByRole("checkbox").check()
   await button(label).click()
 }
-const refused = () => page.getByText("That password or recovery code isn’t right.").first().waitFor(long)
+const refused = () =>
+  page
+    .getByText(/^That (password|recovery code) isn’t right\.$/)
+    .first()
+    .waitFor(long)
 const unlocked = () => button("Add variable").waitFor(long)
 const lockedCard = () => page.getByLabel("Environment password").filter({ visible: true }).waitFor(long)
-/** Opens one of the page's tabs without a page load, which would lock the variables. */
+/** Opens one of the page's tabs without a page load. */
 const tab = (name) => page.locator("main").getByRole("link", { name, exact: true }).click()
 async function unlockWith(secret) {
   await page.getByLabel("Environment password").filter({ visible: true }).fill(secret)
@@ -119,11 +123,11 @@ try {
   await step("locking brings back the unlock card with the recovery link", async () => {
     await button("Lock").click()
     await lockedCard()
-    await page.getByRole("button", { name: "Forgot password? Use your recovery code" }).first().waitFor()
+    await page.getByRole("button", { name: "Forgot password?" }).first().waitFor()
   })
 
   await step("a wrong recovery code is refused and nothing opens", async () => {
-    await page.getByRole("button", { name: "Forgot password? Use your recovery code" }).first().click()
+    await page.getByRole("button", { name: "Forgot password?" }).first().click()
     await page.locator("#vault-recovery-code").fill("pbvr1-" + "A".repeat(58))
     await fillPasswords(password())
     await button("Continue").click()
@@ -139,7 +143,7 @@ try {
   secrets.push(second)
   let next = ""
   await step("the recovery code opens the vault in the browser and a new code is shown first", async () => {
-    await page.getByRole("button", { name: "Forgot password? Use your recovery code" }).first().click()
+    await page.getByRole("button", { name: "Forgot password?" }).first().click()
     await page.locator("#vault-recovery-code").fill(code)
     await fillPasswords(second)
     await button("Continue").click()
@@ -162,7 +166,7 @@ try {
     await lockedCard()
     await unlockWith(first)
     await refused()
-    await page.getByRole("button", { name: "Forgot password? Use your recovery code" }).first().click()
+    await page.getByRole("button", { name: "Forgot password?" }).first().click()
     await page.locator("#vault-recovery-code").fill(code)
     await fillPasswords(password())
     await button("Continue").click()
@@ -179,7 +183,7 @@ try {
   secrets.push(third)
   await step("the password is changed on the Settings tab", async () => {
     await tab("Settings")
-    await button("Change…").click()
+    await button("Change").click()
     await fillPasswords(third)
     await page.getByRole("dialog").getByRole("button", { name: "Change password", exact: true }).click()
     await page.getByRole("dialog").waitFor({ state: "detached", ...long })
@@ -203,7 +207,7 @@ try {
     await tab("Variables")
     await button("Lock").click()
     await lockedCard()
-    await page.getByRole("button", { name: "Forgot password? Use your recovery code" }).first().click()
+    await page.getByRole("button", { name: "Forgot password?" }).first().click()
     await page.locator("#vault-recovery-code").fill(next)
     await fillPasswords(password())
     await button("Continue").click()
@@ -216,14 +220,14 @@ try {
 
   await step("turning the recovery code off asks first and leaves no recovery path", async () => {
     await tab("Settings")
-    await page.getByRole("button", { name: "Turn off…" }).click()
+    await page.getByRole("button", { name: "Turn off" }).click()
     await page.getByRole("alertdialog").getByText("can’t be recovered").waitFor()
     await page.getByRole("alertdialog").getByRole("button", { name: "Turn off", exact: true }).click()
-    await page.getByRole("button", { name: "Create…" }).waitFor(long)
+    await page.getByRole("button", { name: "Create" }).waitFor(long)
     await page.getByText("Off. If you forget your password").waitFor()
   })
   await step("a recovery code can be created again", async () => {
-    await page.getByRole("button", { name: "Create…" }).click()
+    await page.getByRole("button", { name: "Create" }).click()
     const created = await shownCode()
     secrets.push(created)
     await page.getByRole("dialog").getByRole("checkbox").check()
@@ -235,7 +239,7 @@ try {
     await tab("Variables")
     await page.locator(`[data-variable="PB_VAULT_RECOVERY_CHECK"]`).waitFor(long)
     await page.getByRole("button", { name: /^Actions for PB_VAULT_RECOVERY_CHECK/ }).click()
-    await page.getByRole("menuitem", { name: "Remove…" }).click()
+    await page.getByRole("menuitem", { name: "Remove" }).click()
     await page.getByRole("alertdialog").getByRole("button", { name: "Remove", exact: true }).click()
     await page.locator(`[data-variable="PB_VAULT_RECOVERY_CHECK"]`).waitFor({ state: "detached", ...long })
   })

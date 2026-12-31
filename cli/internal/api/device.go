@@ -155,12 +155,12 @@ func StartAPITokenSession(ctx context.Context, baseURL, apiToken, label, deviceT
 }
 
 // PairingOwner asks, without a session, which account a pairing token enrols its machine into. The answer is the
-// server's signed statement (auth.VerifiedPairingOwner checks it).
-func PairingOwner(ctx context.Context, baseURL, token string, hc *http.Client) (string, error) {
+// server's signed statement (auth.VerifiedPairingOwner checks it). enrolled asks about the machine a used token enrolled.
+func PairingOwner(ctx context.Context, baseURL, token string, enrolled bool, hc *http.Client) (string, error) {
 	var out struct {
 		Signed string `json:"signed"`
 	}
-	err := clientapi.Call(ctx, baseURL, http.MethodPost, "/v1/machines/pairings/owner", map[string]string{"token": strings.TrimSpace(token)}, "", &out, publicCallOptions(hc))
+	err := clientapi.Call(ctx, baseURL, http.MethodPost, "/v1/machines/pairings/owner", map[string]any{"token": strings.TrimSpace(token), "enrolled": enrolled}, "", &out, publicCallOptions(hc))
 	return out.Signed, err
 }
 

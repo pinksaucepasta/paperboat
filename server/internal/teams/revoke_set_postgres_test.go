@@ -190,7 +190,7 @@ func oldRevoke(ctx context.Context, t *testing.T, tx *db.Tx, team, machine strin
 			if _, err := tx.Exec(ctx, `UPDATE cli_client_sessions SET state='revoked',revoked_at=coalesce(revoked_at,$3),revocation_reason=coalesce(revocation_reason,'machine_removed'),version=version+1 WHERE user_machine_id=$1 AND user_id=$2 AND state='active'`, id, users[i], now); err != nil {
 				t.Fatal(err)
 			}
-			p := dbsqlc.RevokeUserMachinePeerAuthorityParams{TargetMachineID: id, TargetUserID: users[i]}
+			p := dbsqlc.RevokeUserMachinePeerAuthorityParams{TargetMachineID: id}
 			p.RevocationTime.Time, p.RevocationTime.Valid = now, true
 			if _, err := tx.Queries().RevokeUserMachinePeerAuthority(ctx, p); err != nil {
 				t.Fatal(err)

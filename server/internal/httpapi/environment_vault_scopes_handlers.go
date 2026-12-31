@@ -65,7 +65,7 @@ func registerEnvironmentVaultScopeRoutes(mux *http.ServeMux, service environment
 		if !ok {
 			return
 		}
-		if !requirePersonalWorkspaceTarget(w, r) {
+		if teamPin(r.Context()) == "" && !requirePersonalWorkspaceTarget(w, r) {
 			return
 		}
 		out, err := service.GetVaultPersonalScopes(r.Context(), account)
@@ -246,7 +246,7 @@ func environmentVaultGrantsHandler(service environmentVaultScopesAPI, ack bool) 
 			return
 		}
 		if ack {
-			if !requirePersonalWorkspaceTarget(w, r) {
+			if teamPin(r.Context()) == "" && !requirePersonalWorkspaceTarget(w, r) {
 				return
 			}
 			limitEnvironmentJSON(w, r, 1024)
@@ -260,7 +260,7 @@ func environmentVaultGrantsHandler(service environmentVaultScopesAPI, ack bool) 
 			writeVaultScopeResult(w, r, map[string]bool{"acknowledged": true}, err)
 			return
 		}
-		if !requirePersonalWorkspaceTarget(w, r) {
+		if teamPin(r.Context()) == "" && !requirePersonalWorkspaceTarget(w, r) {
 			return
 		}
 		grants, err := service.ListVaultGrants(r.Context(), account)

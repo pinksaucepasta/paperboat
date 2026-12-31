@@ -82,6 +82,25 @@ func TestEngineTunnelsServeATemporaryTunnelOnlyWhileItsOwnerRuns(t *testing.T) {
 	waitFor(t, t.Context(), func() bool { engine.hold(t.Context()); return !engine.Served("temporary") })
 }
 
+// A route whose published service is gone or closed is not served, and comes back with it; its temporary tunnel is held on.
+func TestEngineTunnelsDropClosedRoutes(t *testing.T) {
+	var owners *tunnellease.RuntimeOwnerSessionRegistry
+	engine := &EngineTunnels{Keeper: testKeeper(t, &owners)}
+	if _, _, err := owners.RegisterMachineOwnerSession("machine-test", "owner-1", tunnellease.LeaseTarget{Scheme: "http", Address: "127.0.0.1:3000"}); err != nil {
+		t.Fatal(err)
+	}
+	tunnel := leasedEngineTunnel(runtimewire.TunnelLease{AccountID: "account-1", Generation: 1, OwnerSessionID: "owner-1",
+		OwnerSessionKind: tunnellease.OwnerSessionLocalLease, LeaseDeadline: time.Now().Add(time.Minute)})
+	for _, closed := range [][]string{nil, {"route-1"}, nil} {
+		tunnel.closed = closed
+		engine.listed = map[string]engineTunnel{"temporary": tunnel}
+		engine.hold(t.Context())
+		if routes := len(engine.tunnels["temporary"].routes); !engine.Served("temporary") || routes != 1-len(closed) {
+			t.Fatalf("closed %v: served %v with %d routes", closed, engine.Served("temporary"), routes)
+		}
+	}
+}
+
 type refusingProber struct{}
 
 func (refusingProber) ProbeOrigin(context.Context, hoststate.TunnelConfigRoute) error {
@@ -143,7 +162,7 @@ func TestEngineTunnelsNeverServeAFetchedTemporaryTunnelBeforeItIsHeld(t *testing
 		if err != nil {
 			t.Fatal(err)
 		}
-		list = append(list, runtimewire.EngineTunnel{TunnelID: id, ConfigGeneration: 1, ConfigContentHash: snapshot.ContentHash, Snapshot: json.RawMessage(snapshot.Payload)})
+		list = append(list, runtimewire.EngineTunnel{TunnelID: id, EdgeNodeIDs: []string{"edge-test"}, ConfigGeneration: 1, ConfigContentHash: snapshot.ContentHash, Snapshot: json.RawMessage(snapshot.Payload)})
 	}
 	list[1].Lease = &runtimewire.TunnelLease{AccountID: "account-1", Generation: 1, OwnerSessionID: "owner-1", OwnerSessionKind: tunnellease.OwnerSessionLocalLease, LeaseDeadline: time.Now().Add(time.Minute)}
 	body, err := json.Marshal(map[string]any{"data": map[string]any{"tunnels": list}})

@@ -11,7 +11,6 @@ import '../ui/terminal/terminal_prefs.dart';
 import '../ui/terminal/terminal_themes.dart';
 import '../ui/terminal/terminal_view.dart';
 import 'cert_model.dart';
-import 'composer_model.dart';
 import 'errors.dart';
 import 'files_model.dart';
 import 'machines_model.dart';
@@ -36,15 +35,22 @@ class AppModels {
        terminalPrefs = terminalPrefs ?? TerminalPrefs(MemorySettingsStore()) {
     vpn = VpnModel(core, haptics);
     files = FilesModel(core, haptics, settings);
-    composer = ComposerModel(core, files, settings);
-    machines = MachinesModel(core, () => workspace.current?.id);
+    machines = MachinesModel(
+      core,
+      () => workspace.current?.id,
+      () => session.account?.id,
+    );
     cert = CertModel(core);
     machines.addListener(_domainChanged);
     terminals = TerminalHub(core);
-    workspace = WorkspaceModel(core)..onSwitched = _switched;
+    workspace = WorkspaceModel(core)
+      ..beforeSwitch = files.finishDeletes
+      ..onSwitched = _switched;
     _events = core.events.listen(_onEvent);
     _errorReports = settings.errorReports;
     settings.addListener(_settingsChanged);
+    _notices = this.terminalPrefs.notices;
+    this.terminalPrefs.addListener(_noticesChanged);
   }
 
   final Core core;
@@ -63,7 +69,6 @@ class AppModels {
   final SessionModel session = SessionModel();
   late final VpnModel vpn;
   late final FilesModel files;
-  late final ComposerModel composer;
   late final MachinesModel machines;
   late final CertModel cert;
   late final TerminalHub terminals;
@@ -77,17 +82,22 @@ class AppModels {
   /// A tapped file notification asks for the Files page; Home shows it and sets this back.
   final filesWanted = ValueNotifier(false);
 
+  /// So does a tapped "Claude needs you" for its terminal.
+  final terminalWanted = ValueNotifier<OpenTerminalEvent?>(null);
+
   /// The server a link asks for, until a screen has shown it to the person.
   final serverLink = ValueNotifier<String?>(null);
   late final WorkspaceModel workspace;
   late final StreamSubscription<CoreEvent> _events;
   late bool _errorReports;
+  late bool _notices;
 
-  /// What the core decided about reports to Paperboat; false until it has answered.
-  final reportsAllowed = ValueNotifier(false);
+  /// Where the core decided that reports go; nobody until it has answered.
+  final reportsTo = ValueNotifier(ReportsTo.nobody);
 
-  /// Whether the app sends its error reports: the core allows them and the person has not turned them off.
-  bool get sendsReports => reportsAllowed.value && settings.errorReports;
+  /// Where the app sends its error reports: where the core decided, and nowhere while the person has them off.
+  ReportsTo get sendsReports =>
+      settings.errorReports ? reportsTo.value : ReportsTo.nobody;
 
   Future<void> start() async {
     session.starting();
@@ -97,6 +107,7 @@ class AppModels {
       unawaited(
         core.setErrorReports(settings.errorReports).catchError((Object _) {}),
       );
+      unawaited(core.setTerminalNotices(_notices).catchError((Object _) {}));
     } catch (e) {
       session.failed(errorText(e));
     }
@@ -120,8 +131,7 @@ class AppModels {
 
   void _setServer(CoreState state) {
     session.setServer(state);
-    settings.setOtherServer(state.customServer);
-    reportsAllowed.value = state.reportsAllowed;
+    reportsTo.value = state.reportsTo;
   }
 
   /// The Settings switch for error reports also governs the core's.
@@ -129,6 +139,13 @@ class AppModels {
     if (settings.errorReports == _errorReports) return;
     _errorReports = settings.errorReports;
     unawaited(core.setErrorReports(_errorReports).catchError((Object _) {}));
+  }
+
+  /// The server follows the switch, so a phone that wants no such notices is not woken for them.
+  void _noticesChanged() {
+    if (terminalPrefs.notices == _notices) return;
+    _notices = terminalPrefs.notices;
+    unawaited(core.setTerminalNotices(_notices).catchError((Object _) {}));
   }
 
   /// Shows the signed-in app and loads what it shows.
@@ -141,7 +158,6 @@ class AppModels {
     unawaited(
       core.appInfo().then(session.setAppInfo).catchError((Object _) {}),
     );
-    unawaited(loadDeviceName());
     unawaited(loadFeatures());
   }
 
@@ -151,16 +167,6 @@ class AppModels {
     try {
       final names = await core.serverFeatures();
       if (starts == session.starts) session.setFeatures(names);
-    } catch (_) {}
-  }
-
-  /// Reads this device's name, which the console can change too. The one shown stays when it cannot be read.
-  Future<void> loadDeviceName() async {
-    final starts = session.starts;
-    try {
-      final name = await core.deviceName();
-      // Not the answer for an account that is no longer the one in use.
-      if (starts == session.starts) session.setDeviceName(name);
     } catch (_) {}
   }
 
@@ -199,6 +205,12 @@ class AppModels {
     unawaited(cert.refresh());
   }
 
+  /// The account is signed in to the team in use again: what was refused meanwhile is read again.
+  void companySignedIn() {
+    _loadLists();
+    lists.refresh();
+  }
+
   /// Another workspace is in use: drop its predecessor's lists and fetch these. The VPN keeps running; the core has
   /// already pointed its names at the new workspace, so only the state shown is read again.
   void _switched() {
@@ -210,6 +222,7 @@ class AppModels {
 
   /// Signs this account out of the device. The app starts over in the account used last, or at sign-in.
   Future<void> signOut() async {
+    await files.finishDeletes();
     final notice = await core.signOut();
     await _startOver(core.init(serverUrl), notice: notice);
   }
@@ -221,6 +234,7 @@ class AppModels {
     if (_switchingAccount) return;
     _switchingAccount = true;
     try {
+      await files.finishDeletes();
       final CoreState state;
       try {
         state = await core.switchAccount(id);
@@ -261,8 +275,8 @@ class AppModels {
   void resumed() {
     unawaited(core.setForeground(true).catchError((Object _) {}));
     if (session.phase != SessionPhase.signedIn) return;
+    unawaited(workspace.load());
     unawaited(machines.load(silent: true));
-    unawaited(loadDeviceName());
     unawaited(loadFeatures());
     unawaited(files.loadInbox());
     unawaited(files.loadShared());
@@ -289,6 +303,8 @@ class AppModels {
         files.addIncoming(e.files);
       case OpenFilesEvent():
         filesWanted.value = true;
+      case final OpenTerminalEvent e:
+        terminalWanted.value = e;
       case final ServerLinkEvent e:
         // Trimmed here, so what is shown is what is used; a blank one would mean "back to Paperboat's server".
         final address = e.address.trim();
@@ -299,7 +315,7 @@ class AppModels {
       case UpdateEvent():
         session.setUpdateRequired(true);
       case final ReportsEvent e:
-        reportsAllowed.value = e.allowed;
+        reportsTo.value = e.to;
       case final NetworkEvent e:
         session.setOnline(e.online);
       case final MaintenanceEvent e:
@@ -308,6 +324,7 @@ class AppModels {
         if (e.kinds.contains('machines')) {
           unawaited(machines.load(silent: true));
         }
+        if (e.kinds.contains('workspaces')) unawaited(workspace.load());
         if (e.kinds.contains('files')) unawaited(files.loadShared());
         if (e.kinds.contains('preferences')) {
           unawaited(loadTerminalTheme());
@@ -348,11 +365,11 @@ class AppModels {
 
   void _reset() {
     _invalidate();
-    composer.clear();
     terminalPrefs.setAccountTheme(
       automaticTheme,
     ); // the next account has its own
     workspace.clear();
+    terminalWanted.value = null;
     vpn.set(VpnState.off);
   }
 

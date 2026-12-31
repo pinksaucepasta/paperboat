@@ -178,8 +178,8 @@ func TestCoordinatorNamesFollowTheSelectedWorkspace(t *testing.T) {
 	}
 }
 
-// A name two machines of the workspace carry is shared; the same machine listed twice is one machine; the table is
-// capped.
+// A name two machines of the workspace carry is shared; the same machine listed twice is one machine; every
+// machine of a large workspace has its name.
 func TestNameMachinesSharesANameTwoMachinesCarry(t *testing.T) {
 	names := daemonrpc.NameMachines([]daemonrpc.NamedMachine{{ID: "a", Alias: "X"}, {ID: "b", Alias: "dup"}, {ID: "c", Alias: "DUP"},
 		{ID: "s", Alias: "both"}, {ID: "s", Alias: "both"}, {ID: "", Alias: ""}})
@@ -189,11 +189,11 @@ func TestNameMachinesSharesANameTwoMachinesCarry(t *testing.T) {
 	if len(names.Shared) != 1 || strings.Join(names.Shared["dup"], ",") != "b,c" {
 		t.Fatalf("shared = %v, want dup for b and c only", names.Shared)
 	}
-	many := make([]daemonrpc.NamedMachine, 4*peernetwork.MaxEndpoints+1)
+	many := make([]daemonrpc.NamedMachine, 5*peernetwork.MaxEndpoints)
 	for i := range many {
 		many[i] = daemonrpc.NamedMachine{ID: fmt.Sprint("machine_", i), Alias: fmt.Sprint("m", i)}
 	}
-	if got := len(daemonrpc.NameMachines(many).Owner); got != 4*peernetwork.MaxEndpoints {
-		t.Fatalf("named %d machines, want the cap %d", got, 4*peernetwork.MaxEndpoints)
+	if got := len(daemonrpc.NameMachines(many).Owner); got != len(many) {
+		t.Fatalf("named %d machines of %d", got, len(many))
 	}
 }

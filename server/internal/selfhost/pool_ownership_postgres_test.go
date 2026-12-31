@@ -74,22 +74,26 @@ func TestGlobalHostedPoolAndPendingEnrollmentOnPostgres(t *testing.T) {
 	for _, actor := range []string{owner, other} {
 		eligible(global.NodeID, actor, true)
 	}
-	for _, mode := range []string{"mixed", "self-hosted-only"} {
-		if _, err = service.SetPool(ctx, owner, "relay", Policy{Mode: mode, InstallationIDs: []string{global.InstallationID}}); !errors.Is(err, ErrUnauthorized) {
+	for _, mode := range []string{"mixed", "self-hosted-only", "managed-only"} {
+		if _, err = service.SetPool(ctx, owner, "relay", Policy{Mode: mode, InstallationIDs: []string{global.InstallationID}}); !errors.Is(err, ErrInvalid) {
 			t.Fatalf("global installation selected as customer-owned: %v", err)
 		}
 	}
-	if _, err = service.SetPool(ctx, owner, "relay", Policy{Mode: "self-hosted-only", InstallationIDs: []string{private.InstallationID}}); err != nil {
+	if _, err = service.SetPool(ctx, owner, "relay", Policy{Mode: "self-hosted-only"}); err != nil {
 		t.Fatal(err)
 	}
 	eligible(global.NodeID, owner, false)
 	eligible(private.NodeID, owner, true)
+	eligible(pending.NodeID, owner, false)
+	if got, poolErr := service.Pool(ctx, owner, "relay"); poolErr != nil || len(got.InstallationIDs) != 1 || got.InstallationIDs[0] != private.InstallationID {
+		t.Fatalf("relay pool included global or pending installation: %+v err=%v", got, poolErr)
+	}
 	// Defense in depth: even malformed persisted IDs cannot classify global
 	// hosted capacity as customer-owned self-hosted-only capacity.
 	exec(`UPDATE paperboat.selfhost_pool_policies SET installation_ids=ARRAY[$2,$3] WHERE scope_kind='account' AND scope_id=$1 AND capability='relay'`, owner, private.InstallationID, global.InstallationID)
 	eligible(global.NodeID, owner, false)
 	eligible(private.NodeID, owner, true)
-	if _, err = service.SetPool(ctx, owner, "relay", Policy{Mode: "mixed", InstallationIDs: []string{}}); err != nil {
+	if _, err = service.SetPool(ctx, owner, "relay", Policy{Mode: "mixed"}); err != nil {
 		t.Fatal(err)
 	}
 	eligible(global.NodeID, owner, true)
@@ -116,7 +120,7 @@ func TestGlobalHostedPoolAndPendingEnrollmentOnPostgres(t *testing.T) {
 	if _, err = service.RuntimeCredential(ctx, pending.NodeID); !errors.Is(err, nodeauth.ErrNotFound) {
 		t.Fatalf("pending runtime credential recoverable: %v", err)
 	}
-	if _, err = service.SetPool(ctx, owner, "relay", Policy{Mode: "self-hosted-only", InstallationIDs: []string{pending.InstallationID}}); !errors.Is(err, ErrUnauthorized) {
+	if _, err = service.SetPool(ctx, owner, "relay", Policy{Mode: "self-hosted-only", InstallationIDs: []string{pending.InstallationID}}); !errors.Is(err, ErrInvalid) {
 		t.Fatalf("pending enrollment selected: %v", err)
 	}
 	if err = service.RemoveScoped(ctx, other, pending.InstallationID, false); !errors.Is(err, ErrUnauthorized) {

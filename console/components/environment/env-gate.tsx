@@ -1,6 +1,6 @@
 "use client"
 
-import { useSyncExternalStore } from "react"
+import { useState, useSyncExternalStore } from "react"
 import { meQuery, useApiQuery, useWorkspace } from "@/lib/api"
 import { subscribeVaultLock, vaultUnlocked } from "@/lib/envvault/crypto"
 import { readVault } from "@/lib/envvault/vault"
@@ -16,16 +16,36 @@ export const useVault = () =>
 
 /**
  * What stands in for encrypted content until it can be read: setup before there is a password, the unlock card while
- * locked. `children` mount only once the variables are unlocked.
+ * locked. `children` mount only once the variables are unlocked, and setup has ended: it goes on after the vault exists.
  */
-export function EnvGate({ title, children }: { title?: string; children: React.ReactNode }) {
+export function EnvGate({
+  reason,
+  onSettingUp,
+  children,
+}: {
+  /** What unlocking is for, where the page or dialog does not say it. */
+  reason?: string
+  onSettingUp?: (on: boolean) => void
+  children: React.ReactNode
+}) {
+  const [settingUp, setSettingUp] = useState(false)
   const workspace = useWorkspace()
   const me = useApiQuery(meQuery)
   const unlocked = useUnlocked()
   const vault = useVault()
-  // Most visits find it locked, so it loads as the unlock card (typing works, Unlock waits), in the static shell
-  // too, before the session is known.
-  if (!workspace || !me.data || vault.isPending) return <EnvUnlock loading title={title} />
+  const setup = (
+    <EnvVaultSetup
+      onSettingUp={(on) => {
+        setSettingUp(on)
+        onSettingUp?.(on)
+      }}
+    />
+  )
+  if (settingUp) return setup
+  if (workspace && me.data && unlocked && vault.data !== null) return children
+  // Until it is known to be locked it loads as the unlock card (typing works, Unlock waits), in the static shell too,
+  // before the session is known. In a browser where it is open the card is not shown (app/layout.tsx).
+  if (!workspace || !me.data || vault.isPending) return unlocked ? null : <EnvUnlock loading reason={reason} />
   // Only before the first answer: a refetch that fails (focus, a 429) must not replace a form being typed in.
   if (vault.isError && vault.data === undefined) {
     return (
@@ -33,11 +53,10 @@ export function EnvGate({ title, children }: { title?: string; children: React.R
         what="your variables"
         error={vault.error}
         retry={() => vault.refetch()}
-        instead={<EnvUnlock loading title={title} />}
+        instead={<EnvUnlock loading reason={reason} />}
       />
     )
   }
-  if (!vault.data) return <EnvVaultSetup />
-  if (!unlocked) return <EnvUnlock title={title} />
-  return children
+  if (!vault.data) return setup
+  return <EnvUnlock reason={reason} />
 }

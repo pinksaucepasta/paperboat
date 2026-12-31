@@ -85,6 +85,7 @@ func TestNativePrivateStreamsLeaveNoAuthorityPollers(t *testing.T) {
 			t.Fatal("stream did not end after the user closed it")
 		}
 	}
+	time.Sleep(admission.RevocationInterval) // a check that had begun when its stream ended is over
 	settled := validations.Load()
 	time.Sleep(3 * admission.RevocationInterval)
 	if after := validations.Load(); after != settled {

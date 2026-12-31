@@ -3,7 +3,6 @@ package main
 import (
 	"context"
 	"errors"
-	"flag"
 	"io"
 	"os"
 	"path/filepath"
@@ -55,13 +54,11 @@ func TestTheProxyOfAnInstallLineIsKept(t *testing.T) {
 		t.Setenv(name, "")
 	}
 	line := func(proxy string) (string, error) {
-		fs := flag.NewFlagSet("install", flag.ContinueOnError)
-		addJoinFlags(fs)
 		path := filepath.Join(t.TempDir(), "proxy")
-		if err := errors.Join(os.WriteFile(path, []byte(proxy+"\n"), 0o600), fs.Set("proxy-file", path)); err != nil {
+		if err := os.WriteFile(path, []byte(proxy+"\n"), 0o600); err != nil {
 			t.Fatal(err)
 		}
-		return lineProxy(fs)
+		return lineProxy(path)
 	}
 	for _, bad := range []string{"", "proxy:3128", "socks5://proxy:1", "http://proxy/path", "http://proxy a"} {
 		if _, err := line(bad); err == nil {
@@ -103,11 +100,11 @@ func TestAFailedApplyKeepsTheContainersSettings(t *testing.T) {
 
 func TestMaintenanceRefusesWhatItDoesNotKnow(t *testing.T) {
 	for _, args := range [][]string{nil, {"maybe"}, {"off", "--text", "x"}, {"status", "--until", "2h"}, {"on", "now"}} {
-		if err := maintenanceCommand(t.Context(), args, io.Discard); !errors.As(err, new(usageError)) {
+		if err := run(t.Context(), append([]string{"maintenance"}, args...), io.Discard); !errors.As(err, new(usageError)) {
 			t.Errorf("%v: %v", args, err)
 		}
 	}
-	if err := maintenanceCommand(t.Context(), []string{"on", "--state-dir", t.TempDir()}, io.Discard); err == nil || !strings.Contains(err.Error(), "does not run on this machine") {
+	if err := run(t.Context(), []string{"maintenance", "on", "--state-dir", t.TempDir()}, io.Discard); err == nil || !strings.Contains(err.Error(), "does not run on this machine") {
 		t.Errorf("without a server: %v", err)
 	}
 }

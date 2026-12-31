@@ -16,6 +16,7 @@ import (
 	"time"
 
 	"github.com/pinksaucepasta/paperboat/helper/internal/steps"
+	"github.com/pinksaucepasta/paperboat/shared/installation"
 )
 
 const (
@@ -34,8 +35,17 @@ type applied struct {
 
 // SetBackups makes the backups of this machine's database what b says. It does nothing when nothing changed. A new place
 // gets a full copy that is read back before the old one leaves the configuration; when that fails the old one stays.
-// Backups at a place that is left are not deleted.
+// Backups at a place that is left are not deleted. b's own plan holds only while nobody set one in the admin panel.
 func SetBackups(ctx context.Context, out io.Writer, b Backups, keys MachineKeys, release string) error {
+	unlock, err := lockState("setup.lock", true)
+	if err != nil {
+		return err
+	}
+	defer unlock()
+	return setBackups(ctx, out, b, keys, release)
+}
+
+func setBackups(ctx context.Context, out io.Writer, b Backups, keys MachineKeys, release string) error {
 	if b.Schedule == "" {
 		return backupsOff(ctx)
 	}
@@ -46,14 +56,17 @@ func SetBackups(ctx context.Context, out io.Writer, b Backups, keys MachineKeys,
 	if err != nil {
 		return err
 	}
+	var old applied
+	had := readJSON(filepath.Join(stateDir, "applied.json"), &old)
+	if b.BackupPlan, err = planned(ctx, port, b.BackupPlan); err != nil && had == nil {
+		b.BackupPlan = old.Backups.BackupPlan // the database does not say: as it was
+	}
 	config, err := b.backrestConfig(keys)
 	if err != nil {
 		return err
 	}
 	sum := sha256.Sum256([]byte(config + cronTable(b.Schedule) + strconv.FormatBool(b.AnySecond)))
 	next := applied{Digest: hex.EncodeToString(sum[:]), Backups: b}
-	var old applied
-	had := readJSON(filepath.Join(stateDir, "applied.json"), &old)
 	if had == nil && old.Digest == next.Digest && exists(cronFile) && archiving(ctx, port) {
 		return nil
 	}
@@ -84,6 +97,52 @@ func SetBackups(ctx context.Context, out io.Writer, b Backups, keys MachineKeys,
 		return err
 	}
 	return check(ctx, out, release, b, "")
+}
+
+// planned is the plan the admin panel keeps in the database on port, or otherwise while there is none. With an error the database
+// did not say, or holds one that cannot be used.
+func planned(ctx context.Context, port int, otherwise installation.BackupPlan) (installation.BackupPlan, error) {
+	raw, err := psql(ctx, port, "paperboat", "select coalesce((select value::text from paperboat.installation_settings where name = '"+installation.BackupPlanSetting+"'), '')")
+	if err != nil || raw == "" {
+		return otherwise, err
+	}
+	var plan installation.BackupPlan
+	if err := json.Unmarshal([]byte(raw), &plan); err != nil {
+		return otherwise, fmt.Errorf("read the backup times: %w", err)
+	}
+	if plan, err = plan.Check(); err != nil {
+		return otherwise, fmt.Errorf("the backup times in the database cannot be used: %w", err)
+	}
+	return plan, nil
+}
+
+// followPlan sets the backups up again when the admin panel says other times, and returns the ones in use. While the database does
+// not answer, or the new times cannot be set up, the ones on this machine stay.
+func followPlan(ctx context.Context, out io.Writer, release string, current Backups) (Backups, error) {
+	unlock, err := lockState("setup.lock", false)
+	if err != nil {
+		return current, nil // a pbh apply or an earlier check is at it
+	}
+	defer unlock()
+	port, err := clusterPort()
+	if err != nil {
+		return current, nil // the check itself says that the database does not answer
+	}
+	plan, err := planned(ctx, port, installation.DefaultBackupPlan)
+	if err != nil || plan == current.BackupPlan {
+		return current, nil
+	}
+	fmt.Fprintln(out, "The admin panel has other times for the backups: setting them up.")
+	keys, err := LoadMachineKeys()
+	if err != nil {
+		return current, err
+	}
+	next := current
+	next.BackupPlan = plan
+	if err := setBackups(ctx, out, next, keys, release); err != nil {
+		return current, err
+	}
+	return next, nil
 }
 
 // addedPlaces are the places of next that no place of old is.
@@ -225,6 +284,12 @@ func RunScheduled(ctx context.Context, out io.Writer, release string, args []str
 		_, stepErr = testRestore(ctx, out, time.Time{})
 	case "check":
 		step = ""
+		if current.Backups, stepErr = followPlan(ctx, out, release, current.Backups); stepErr != nil {
+			stepErr = fmt.Errorf("the backup times of the admin panel could not be set up, the earlier ones stay: %w", stepErr)
+		}
+		if err := remember(func(m *memory) { m.record("plan", stepErr, time.Now()) }); err != nil {
+			return errors.Join(stepErr, err)
+		}
 	}
 	if step != "" {
 		if err := remember(func(m *memory) { m.record(step, stepErr, time.Now()) }); err != nil {
@@ -256,6 +321,7 @@ var failureText = map[string]string{
 	"backup full":  "The new full backup did not finish.",
 	"verify":       "The stored backups did not pass their check.",
 	"restore-test": "The last restore test failed.",
+	"plan":         "The changed backup times could not be set up. The earlier ones stay in use.",
 }
 
 func (m *memory) record(step string, err error, now time.Time) {

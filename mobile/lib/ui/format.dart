@@ -194,7 +194,7 @@ String? laterNote(List<Machine> later, List<Keeper> keepers, String? failed) {
   }
   if (keepers.any((k) => !k.keeps)) {
     return keepers.any((k) => k.notAllowed)
-        ? '$away, and the team’s policy (hold_files) doesn’t let another machine keep the files. Send when $back.'
+        ? '$away, and your team’s access rules don’t allow another machine to hold the files. Try again when $back.'
         : '$away, and no machine that is on can keep the files. Turn on a machine signed in to pb, or send when $back.';
   }
   final holders = {

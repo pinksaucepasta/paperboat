@@ -5,7 +5,7 @@ sys.path.insert(0, str(Path(__file__).resolve().parent))
 import ci_reuse
 
 ROOT = Path(__file__).resolve().parent.parent
-ALL = set(ci_reuse.GROUPS)
+ALL = set(ci_reuse.GROUPS) - set(ci_reuse.ONLY)
 GO_MODULES = set(ci_reuse.GO)
 
 
@@ -103,6 +103,14 @@ class Keys(unittest.TestCase):
 
     def test_a_server_change_reruns_server_and_the_e2e_but_not_the_modules_that_read_only_its_documents(self):
         self.assertEqual(self.changed("server/file.txt"), {"server", "core-web", "policy", "e2e", "e2e-multi", "skip-audit"})
+
+    def test_a_group_with_a_whole_input_of_its_own_runs_only_when_that_changes(self):
+        before = ci_reuse.key("scim")
+        for path, reruns in (("server/ee/teamidentity/scim.go", True), ("server/internal/teams/x.go", True), ("shared/policy/x.go", True), ("tools/ci-job.sh", True), ("server/ee/routes/x.go", False), ("tools/x.sh", False), ("cli/file.txt", False)):
+            with self.subTest(path=path):
+                commit(self.dir.name, {path: "2"})
+                self.assertEqual(ci_reuse.key("scim") != before, reruns)
+                sh("git", "reset", "-q", "--hard", self.base, cwd=self.dir.name)
 
     def test_the_server_documents_are_an_input_of_cli_console_and_admin(self):
         self.assertEqual(self.changed("server/docs/openapi.json"),
@@ -231,7 +239,7 @@ class PackageKeys(unittest.TestCase):
     def test_the_error_word_list_reruns_every_group_that_compiles_redact_and_not_smoke_or_the_console(self):
         # every module's tests and the builds of pb and the mobile core link shared/redact; smoke reads one Go file and the console builds only the WASM
         # (the fixture's relay, helper and server go.mod do not require shared, which the real ones do: they are not in this set here)
-        self.assertEqual(self.changed("shared/redact/errorwords.txt"), set(ci_reuse.GROUPS) - {"smoke", "console", "admin", "core-web", "relay", "helper", "server"})
+        self.assertEqual(self.changed("shared/redact/errorwords.txt"), (ALL | {"scim"}) - {"smoke", "console", "admin", "core-web", "relay", "helper", "server"})
         sh("git", "reset", "-q", "--hard", self.base, cwd=self.dir.name)
         self.assertEqual(self.changed("shared/lib/data.txt") & {"smoke", "console"}, {"smoke", "console"})  # any other shared data file reruns both
 
@@ -239,6 +247,14 @@ class PackageKeys(unittest.TestCase):
         self.assertIn("smoke", self.changed("cli/cmd/pb/ssh_command.go", "package main\n\nvar x = 1\n"))
         sh("git", "reset", "-q", "--hard", self.base, cwd=self.dir.name)
         self.assertEqual(self.changed("cli/internal/unused/unused.go", "package unused\n\nvar X = 1\n") & self.BINARY_ONLY, set())
+
+    def test_the_go_files_the_console_tests_read_rerun_the_console(self):
+        read = ci_reuse.PACKAGE_KEYS["console"][1]
+        self.assertEqual([path for path in read if not (ROOT / path).is_file()], [], "a file that moved")
+        for path, package in (("cli/cmd/pb/service_target.go", "main"), ("cli/internal/agentskill/agentskill.go", "agentskill"),
+                              ("shared/mcpcatalog/links.go", "mcpcatalog")):
+            self.assertIn("console", self.changed(path, f"package {package}\n"), path)
+            sh("git", "reset", "-q", "--hard", self.base, cwd=self.dir.name)
 
     def test_a_listing_that_fails_keys_the_group_by_module(self):
         real = ci_reuse.go_list

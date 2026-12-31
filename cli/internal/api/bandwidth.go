@@ -2,8 +2,10 @@ package api
 
 import (
 	"context"
+	"errors"
 	"net/http"
 	"net/url"
+	"strconv"
 	"time"
 )
 
@@ -18,6 +20,13 @@ type WorkspaceBandwidth struct {
 	UsageBytes          *int64 `json:"usage_bytes"`
 	AllowanceBytes      *int64 `json:"allowance_bytes"`
 	TopupBytesPurchased int64  `json:"topup_bytes_purchased"`
+	// RelayMbit is a relay's speed until the pool is used up. AllowanceSeats is zero except on a paid team.
+	RelayMbit        float64 `json:"relay_mbit"`
+	AllowanceSeats   int     `json:"allowance_seats"`
+	AllowancePerSeat int64   `json:"allowance_per_seat_bytes"`
+	// CanManage says this account may change the plan; Granted that an operator gave it.
+	CanManage bool `json:"can_manage"`
+	Granted   bool `json:"granted"`
 	// BrowserSignInRequired is the Free plan's rule: a public link signs browsers in first.
 	BrowserSignInRequired bool `json:"browser_sign_in_required"`
 	Product               *struct {
@@ -50,8 +59,13 @@ type UsageTotals struct {
 
 // UsageResource is one resource's traffic and the machine it is on ("" for none).
 type UsageResource struct {
-	MachineID   string `json:"machine_id"`
-	MachineName string `json:"machine_name"`
+	Kind        string      `json:"resource_kind"`
+	ID          string      `json:"resource_id"`
+	RouteID     string      `json:"resource_route_id"`
+	Name        string      `json:"resource_name"`
+	MachineID   string      `json:"machine_id"`
+	MachineName string      `json:"machine_name"`
+	Paths       []UsagePath `json:"paths"`
 	UsageBytes
 }
 
@@ -63,21 +77,51 @@ type UsagePoint struct {
 
 // Usage is the workspace's measured traffic over a window: in total, by resource and by hour or day.
 type Usage struct {
+	// Coverage.Native is false when direct traffic is only partly measured.
+	Coverage struct {
+		Native bool `json:"native"`
+	} `json:"coverage"`
 	Totals    UsageTotals     `json:"totals"`
-	Resources []UsageResource `json:"resources"`
+	Resources []UsageResource `json:"items"`
 	Series    []UsagePoint    `json:"series"`
 }
 
-// Usage is the client's workspace's traffic from start to end (at most 90 days), with the first 200 resources, as the
-// console's Usage page asks for it.
-func (c *Client) Usage(ctx context.Context, start, end time.Time) (Usage, error) {
+// Usage is the client's workspace's traffic from start to end (at most 90 days), with every resource; with a
+// machineID, that machine's traffic alone.
+func (c *Client) Usage(ctx context.Context, start, end time.Time, machineID string) (Usage, error) {
 	query := url.Values{"start": {start.UTC().Format(time.RFC3339)}, "end": {end.UTC().Format(time.RFC3339)}, "limit": {"200"}}
 	if w := c.Workspace(); w != "" {
 		query.Set("workspace", w)
 	}
-	var usage Usage
-	err := c.do(ctx, http.MethodGet, "/v1/usage?"+query.Encode(), nil, &usage)
-	return usage, err
+	if machineID != "" {
+		query.Set("machine_id", machineID)
+	}
+	var all Usage
+	for offset := 0; ; {
+		var page struct {
+			Usage
+			Pagination struct {
+				NextOffset *int `json:"next_offset"`
+			} `json:"pagination"`
+		}
+		query.Set("offset", strconv.Itoa(offset))
+		if err := c.do(ctx, http.MethodGet, "/v1/usage?"+query.Encode(), nil, &page); err != nil {
+			return Usage{}, err
+		}
+		if offset == 0 {
+			all = page.Usage
+		} else {
+			all.Resources = append(all.Resources, page.Resources...)
+		}
+		next := page.Pagination.NextOffset
+		if next == nil {
+			return all, nil
+		}
+		if *next <= offset {
+			return Usage{}, &ResponseDecodeError{Err: errors.New("usage pages did not advance")}
+		}
+		offset = *next
+	}
 }
 
 func (c *Client) WorkspaceBandwidth(ctx context.Context, teamID string) (WorkspaceBandwidth, error) {

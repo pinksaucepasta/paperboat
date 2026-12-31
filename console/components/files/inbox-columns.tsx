@@ -103,11 +103,12 @@ function Note({ row }: { row: NoteRow }) {
         row.note === "text" && "text-xs",
       )}
       style={{ paddingLeft: level + chevron + icon }}
+      data-sentence
     >
       <span>{row.text}</span>
       {row.retry && (
         <Button variant="outline" className="relative z-10" onClick={() => void row.retry?.()}>
-          Try again
+          Retry
         </Button>
       )}
     </div>
@@ -146,6 +147,7 @@ export function inboxColumns(options: Options): Column<Row>[] {
       header: "Name",
       cellClassName: "text-foreground",
       bar: "w-48",
+      second: "w-24 sm:hidden",
       cell: (row) => (row.note ? <Note row={row} /> : <Name row={row} options={options} />),
     },
     {

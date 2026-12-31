@@ -166,7 +166,8 @@ type Deps struct {
 	// BindOwner records the recipe's account as the machine's owner once the host child enrolled it (paperboatd's
 	// bind-owner on Windows; nil where managed SSH needs no owner): pinning another account removes the previous one's
 	// managed SSH CAs, so a pairing that fails changes nothing there. The account comes from root's own recipe session.
-	BindOwner func(ctx context.Context, accountID string) error
+	// A team's machine that is trusted already stays as it is.
+	BindOwner func(ctx context.Context, accountID, machineID, accessToken string) error
 	// Interval, EventGap and ProofTimeout override DefaultInterval, DefaultEventGap and DefaultProofTimeout (tests).
 	Interval     time.Duration
 	EventGap     time.Duration
@@ -322,6 +323,9 @@ func (s *Service) Bind(ctx context.Context, token, name string) error {
 		return err
 	}
 	session, err := s.startSession(ctx, parsed)
+	if refused := (*api.APIError)(nil); errors.As(err, &refused) && api.AuthoredRefusal(refused.Status, refused.Code, refused.Details) != nil {
+		return &NotKeptError{Message: refused.Error(), Refused: true} // it says itself what to do
+	}
 	if err != nil {
 		return fmt.Errorf("start pairing from the recipe: %w", err)
 	}
@@ -357,7 +361,7 @@ func (s *Service) Bind(ctx context.Context, token, name string) error {
 		return notBound("pairing from the recipe reported another recipe machine key; the binding was not written")
 	}
 	if s.deps.BindOwner != nil {
-		if err := s.deps.BindOwner(ctx, session.AccountID); err != nil {
+		if err := s.deps.BindOwner(ctx, session.AccountID, enrolled.MachineID, session.AccessToken); err != nil {
 			return fmt.Errorf("trust the recipe's account for managed SSH; run the same pb pair again: %w", err)
 		}
 	}

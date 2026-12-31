@@ -662,6 +662,7 @@ func mapMachines(machines []api.UserMachine) []localapi.MachineStatus {
 			State:                machine.State,
 			Permissions:          machine.Permissions,
 			CanManage:            machine.CanManage,
+			CanMaintain:          machine.CanMaintain,
 			AvailabilityMode:     machine.Availability.DesiredMode,
 			TerminalReadiness:    capabilityReadiness(machine.Online, machine.Capabilities.TerminalHost),
 			EnvironmentInjection: machine.Capabilities.EnvironmentInjection.Configured,

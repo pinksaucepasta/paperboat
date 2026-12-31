@@ -68,8 +68,12 @@ func TestExitNamesReuseTheOldest(t *testing.T) {
 func TestExitNodeCarriesPublicNames(t *testing.T) {
 	x := newVPNTest(t, nil)
 	set := func(online, offered bool) {
+		var where []string
+		if offered {
+			where = []string{"personal"}
+		}
 		x.c.inventory.set(0, []api.UserMachine{{ID: "mch_1", Alias: "Homelab", State: "online", Online: online, AssignedIP: "127.100.1.7"}},
-			[]api.MachineServicesMachine{{MachineID: "mch_1", Alias: "Homelab", ExpiresAt: time.Now().Add(time.Hour), ExitNode: offered}}, "example.test")
+			[]api.MachineServicesMachine{{MachineID: "mch_1", Alias: "Homelab", ExpiresAt: time.Now().Add(time.Hour), ExitNode: offered, ExitWorkspaces: where}}, "example.test")
 	}
 	set(true, true)
 	ask := func(name string, kind dnsmessage.Type) (netip.Addr, dnsmessage.RCode) {
@@ -90,7 +94,7 @@ func TestExitNodeCarriesPublicNames(t *testing.T) {
 	if addr, code := ask("www.example.org", dnsmessage.TypeA); addr.IsValid() || code != dnsmessage.RCodeServerFailure { // no upstream in tests
 		t.Fatalf("without an exit node a public name was answered here: %v %v", addr, code)
 	}
-	if err := exitnode.Save(x.c.exitPath(), exitnode.Selection{MachineID: "mch_1", Alias: "Homelab", SelectedAt: time.Now()}); err != nil {
+	if err := exitnode.Save(x.c.exitPath(), exitnode.Selection{MachineID: "mch_1", Alias: "Homelab", Workspace: "personal", SelectedAt: time.Now()}); err != nil {
 		t.Fatal(err)
 	}
 	addr, _ := ask("www.example.org", dnsmessage.TypeA)

@@ -7,6 +7,7 @@ import (
 	"database/sql"
 	"encoding/json"
 	"errors"
+	"github.com/pinksaucepasta/paperboat/shared/paging"
 	"log/slog"
 	"regexp"
 	"strings"
@@ -81,18 +82,11 @@ type FleetUpdateMachine struct {
 	Observation *UpdateObservation `json:"observation,omitempty"`
 }
 
-// FleetUpdateSummary is user-scoped. Release authority dashboards use a
-// separate administrative surface because account owners must not be able to
-// alter a signed release policy.
+// FleetUpdateSummary is user-scoped. Fleet-wide release views use a separate
+// administrative surface.
 type FleetUpdateSummary struct {
-	Items      []FleetUpdateMachine `json:"items"`
-	Counts     map[string]uint64    `json:"counts"`
-	Pagination struct {
-		Limit      int  `json:"limit"`
-		Offset     int  `json:"offset"`
-		Total      int  `json:"total"`
-		NextOffset *int `json:"next_offset"`
-	} `json:"pagination"`
+	paging.Page[FleetUpdateMachine]
+	Counts map[string]uint64 `json:"counts"`
 }
 
 // ValidateUpdateObservation checks a reported observation; now, when set, also bounds ObservedAt.
@@ -246,7 +240,7 @@ func (s *Service) GetUpdateObservation(ctx context.Context, userID, userMachineI
 // FleetUpdateSummary pages the selected workspace and counts the complete filtered
 // inventory in one snapshot. Missing observations are explicitly not_reporting.
 func (s *Service) FleetUpdateSummary(ctx context.Context, userID string, options InventoryOptions) (FleetUpdateSummary, error) {
-	result := FleetUpdateSummary{Items: []FleetUpdateMachine{}, Counts: map[string]uint64{}}
+	result := FleetUpdateSummary{Page: paging.New[FleetUpdateMachine](nil), Counts: map[string]uint64{}}
 	if strings.TrimSpace(userID) == "" || options.Limit < 1 || options.Limit > 200 || options.Offset < 0 || options.Offset > 2147483647 || !utf8.ValidString(options.Q) || len(options.Q) > 160 || strings.ContainsRune(options.Q, '\x00') || options.Owner != "" || options.Closed != nil {
 		return result, ErrUpdateObservationInvalid
 	}
@@ -271,7 +265,7 @@ func (s *Service) FleetUpdateSummary(ctx context.Context, userID string, options
   SELECT 1 FROM teams t JOIN team_members member USING(team_id)
   WHERE t.team_id=$4 AND t.deleted_at IS NULL AND NOT t.suspended
    AND member.account_id=$1 AND member.active)
-  AND ((m.owner_team_id=$4 AND machine_management_allowed($1,m.id))
+  AND ((m.owner_team_id=$4 AND machine_upkeep_allowed($1,m.id))
    OR EXISTS(SELECT 1 FROM unnest(ARRAY['terminal','exec','managed_ssh','files','tunnel_manage']) capability
     WHERE team_machine_capability_allowed($1,$4,m.id,capability)))))
  AND ($2='' OR position(lower($2) in lower(m.id||' '||m.alias))>0)
@@ -282,6 +276,7 @@ func (s *Service) FleetUpdateSummary(ctx context.Context, userID string, options
 	if err != nil {
 		return result, err
 	}
+	total := 0
 	for counts.Next() {
 		var state string
 		var count uint64
@@ -290,7 +285,7 @@ func (s *Service) FleetUpdateSummary(ctx context.Context, userID string, options
 			return result, err
 		}
 		result.Counts[state] = count
-		result.Pagination.Total += int(count)
+		total += int(count)
 	}
 	err = errors.Join(counts.Err(), counts.Close())
 	if err != nil {
@@ -323,11 +318,7 @@ func (s *Service) FleetUpdateSummary(ctx context.Context, userID string, options
 	if err = tx.Commit(); err != nil {
 		return result, err
 	}
-	result.Pagination.Limit = options.Limit
-	result.Pagination.Offset = options.Offset
-	if next := options.Offset + len(result.Items); len(result.Items) > 0 && next < result.Pagination.Total {
-		result.Pagination.NextOffset = &next
-	}
+	result.Page = paging.ByOffset(result.Items, options.Limit, options.Offset, total)
 	return result, nil
 }
 
@@ -350,7 +341,7 @@ func (s *Service) RequestMaintenanceApproval(ctx context.Context, userID, userMa
 		if err := teams.Lock(ctx, tx); err != nil {
 			return err
 		}
-		machine, err := tx.Queries().GetUserMachineForUpdate(ctx, dbsqlc.GetUserMachineForUpdateParams{ID: userMachineID, UserID: userID})
+		machine, err := tx.Queries().GetUserMachineForUpkeep(ctx, dbsqlc.GetUserMachineForUpkeepParams{ID: userMachineID, UserID: userID})
 		if errors.Is(err, sql.ErrNoRows) {
 			return ErrNotFound
 		}
@@ -409,7 +400,7 @@ func (s *Service) ListMaintenanceApprovals(ctx context.Context, userID, userMach
 		if err := teams.Lock(ctx, tx); err != nil {
 			return err
 		}
-		if _, err := tx.Queries().GetUserMachineForUpdate(ctx, dbsqlc.GetUserMachineForUpdateParams{ID: userMachineID, UserID: userID}); errors.Is(err, sql.ErrNoRows) {
+		if _, err := tx.Queries().GetUserMachineForUpkeep(ctx, dbsqlc.GetUserMachineForUpkeepParams{ID: userMachineID, UserID: userID}); errors.Is(err, sql.ErrNoRows) {
 			return ErrNotFound
 		} else if err != nil {
 			return err

@@ -654,7 +654,7 @@ func TestCanonicalHelperStaleReconnectCursorReportsReplayGap(t *testing.T) {
 					writeHelperTestFrame(t, ws, helperFrame{Type: "error", RequestID: frame.RequestID, Version: helperProtocolVersion, Payload: json.RawMessage(`{"code":"replay_gap","message":"operation failed","retryable":false,"details":{"requested_sequence":2,"earliest_sequence":10,"latest_sequence":18}}`)})
 					continue
 				}
-				writeHelperTestFrame(t, ws, helperFrame{Type: "response", RequestID: frame.RequestID, Version: helperProtocolVersion, Payload: json.RawMessage(`{"result":{"stream_id":10,"attachment_lease":1,"attachment_id":"att_recovered","session":{"snapshot":{"generation":1}}},"replay":true}`)})
+				writeHelperTestFrame(t, ws, helperFrame{Type: "response", RequestID: frame.RequestID, Version: helperProtocolVersion, Payload: json.RawMessage(`{"result":{"stream_id":10,"attachment_lease":1,"attachment_id":"att_recovered","session":{"snapshot":{"generation":1,"terminal_modes":{"mouse_sgr":true}}}},"replay":true}`)})
 				writeHelperTestBinary(t, ws, 10, 18, []byte("fresh\n"))
 				writeHelperTestFrame(t, ws, helperFrame{Type: "event", RequestID: "stream", Version: helperProtocolVersion, Capability: "terminal.v1", Payload: json.RawMessage(`{"event":"terminal_stream_end","session_id":"ses_gap","state":"exited","final_sequence":24,"exit":{"code":0}}`)})
 			}
@@ -678,6 +678,10 @@ func TestCanonicalHelperStaleReconnectCursorReportsReplayGap(t *testing.T) {
 	}
 	if !strings.Contains(string(output), "Earlier terminal output is unavailable") || !strings.HasSuffix(string(output), "fresh\n") {
 		t.Fatalf("output=%q", output)
+	}
+	// What the lost output did to the modes is unknown: they are set as the host has them.
+	if !strings.HasSuffix(string(output), terminalModesOff+"\x1b[?1006hfresh\n") {
+		t.Fatalf("modes after the gap: %q", output)
 	}
 	if boundary := <-attachFrom; boundary != 2 {
 		t.Fatalf("initial attach boundary=%d", boundary)
@@ -854,7 +858,7 @@ func helperTestInputBody(t *testing.T, data []byte) []byte {
 func TestHelperTerminalTellsWhatTheSessionShows(t *testing.T) {
 	conn := &helperTerminalConn{streamID: 7}
 	said := func(title string) {
-		payload, err := json.Marshal(map[string]any{"event": "participants", "session_id": "ses_1", "title": title, "started_in": "/home/a", "current_directory": "/home/a/api", "foreground_process": "vim"})
+		payload, err := json.Marshal(map[string]any{"event": "participants", "session_id": "ses_1", "title": title, "started_in": "/home/a", "current_directory": "/home/a/api", "foreground_process": "vim", "program_status": map[string]string{"state": "working"}})
 		if err != nil {
 			t.Fatal(err)
 		}
@@ -868,7 +872,10 @@ func TestHelperTerminalTellsWhatTheSessionShows(t *testing.T) {
 	said("one") // only the characters a machine may not send changed
 	said("two")
 	want := terminaldetails.Session{Title: "one", StartedIn: "/home/a", CurrentDirectory: "/home/a/api", ForegroundProcess: "vim"}
-	if len(heard) != 2 || heard[0] != want || heard[1].Title != "two" {
+	if len(heard) == 2 && heard[0].Status != nil && heard[0].Status.State == terminaldetails.StatusWorking {
+		want.Status = heard[0].Status
+	}
+	if len(heard) != 2 || want.Status == nil || heard[0] != want || heard[1].Title != "two" {
 		t.Fatalf("heard %+v", heard)
 	}
 }

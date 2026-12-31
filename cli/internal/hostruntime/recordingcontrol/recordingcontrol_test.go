@@ -43,6 +43,19 @@ func policyWith(version int64, keys ...wire.Key) wire.Policy {
 	return wire.Policy{Version: version, Enabled: true, TeamID: "team_1", Keys: keys, ManualStart: wire.ManualStartAnyone, AdminAccounts: []string{"admin"}, RecordAccounts: []string{"watched"}, RetentionDays: 30, DiskQuotaMB: 64}
 }
 
+func policies(of ...wire.Policy) wire.Policies { return wire.Policies{Workspaces: of} }
+
+// member acts in team_1 with the server's credential.
+func member(account string) Caller {
+	return Caller{AccountID: account, Workspace: "team_1", Signed: true}
+}
+
+// replaceOne replaces the policies with one and returns it as the machine now holds it.
+func replaceOne(store *PolicyStore, policy wire.Policy) (Policy, error) {
+	got, err := store.Replace(policies(policy))
+	return got.of(policy.TeamID), err
+}
+
 func TestPolicyPinsTheFirstKeyAndFollowsOnlySignedRotations(t *testing.T) {
 	path := filepath.Join(t.TempDir(), "policy.json")
 	store, err := OpenPolicyStore(path)
@@ -51,12 +64,12 @@ func TestPolicyPinsTheFirstKeyAndFollowsOnlySignedRotations(t *testing.T) {
 	}
 	first := newKey(t, "team_1", 1, nil)
 	second := newKey(t, "team_1", 2, &first)
-	if got, err := store.Replace(policyWith(1, first.key, second.key)); err != nil || got.Key == nil || got.Key.Generation != 2 || !got.Usable() {
+	if got, err := replaceOne(store, policyWith(1, first.key, second.key)); err != nil || got.Key == nil || got.Key.Generation != 2 || !got.Usable() {
 		t.Fatalf("first use %+v %v", got.Key, err)
 	}
 	// A rotation signed by someone else (the server) is not followed.
 	forged := newKey(t, "team_1", 3, &keyPair{signing: newKey(t, "team_1", 1, nil).signing})
-	if got, err := store.Replace(policyWith(2, first.key, second.key, forged.key)); !errors.Is(err, ErrKeyUnverified) || got.Key != nil || got.Usable() {
+	if got, err := replaceOne(store, policyWith(2, first.key, second.key, forged.key)); !errors.Is(err, ErrKeyUnverified) || got.Key != nil || got.Usable() {
 		t.Fatalf("forged rotation %+v %v", got.Key, err)
 	}
 	// Swapping the pinned first key is refused, also after a restart.
@@ -65,15 +78,15 @@ func TestPolicyPinsTheFirstKeyAndFollowsOnlySignedRotations(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if got, err := reopened.Replace(policyWith(3, other.key)); !errors.Is(err, ErrKeyUnverified) || got.Key != nil {
+	if got, err := replaceOne(reopened, policyWith(3, other.key)); !errors.Is(err, ErrKeyUnverified) || got.Key != nil {
 		t.Fatalf("swapped pin %+v %v", got.Key, err)
 	}
 	third := newKey(t, "team_1", 3, &second)
-	if got, err := reopened.Replace(policyWith(4, first.key, second.key, third.key)); err != nil || got.Key == nil || got.Key.Generation != 3 {
+	if got, err := replaceOne(reopened, policyWith(4, first.key, second.key, third.key)); err != nil || got.Key == nil || got.Key.Generation != 3 {
 		t.Fatalf("signed rotation %+v %v", got.Key, err)
 	}
 	// The server's version is a content digest: a changed policy replaces the cached one even when its number is lower.
-	if got, _ := reopened.Replace(policyWith(1, first.key, second.key, third.key)); got.Version != 1 || got.Key == nil || got.Key.Generation != 3 {
+	if got, _ := replaceOne(reopened, policyWith(1, first.key, second.key, third.key)); got.Version != 1 || got.Key == nil || got.Key.Generation != 3 {
 		t.Fatalf("a changed policy with a lower version was ignored: %+v", got.Version)
 	}
 }
@@ -109,6 +122,7 @@ func (f *fakeSessions) StartRecording(id string, request recordings.StartRequest
 	state := recordings.State{ID: "rec_" + id, Trigger: request.Trigger, StartedBy: request.ActorAccountID}
 	snapshot.Recording = &state
 	f.snapshots[id] = snapshot
+	f.metas = append(f.metas, recordings.Meta{ID: state.ID, TeamID: request.TeamID, SessionID: id, Trigger: request.Trigger})
 	f.started = append(f.started, request)
 	return state, nil
 }
@@ -126,7 +140,7 @@ func (f *fakeSessions) RecordingSegment(id string, index uint32) ([]byte, error)
 	}
 	return []byte(fmt.Sprintf("segment %s %d", id, index)), nil
 }
-func (f *fakeSessions) PruneRecordings(time.Duration, int64) ([]recordings.Meta, error) {
+func (f *fakeSessions) PruneRecordings(string, time.Duration, int64) ([]recordings.Meta, error) {
 	return f.pruned, nil
 }
 func (f *fakeSessions) CloseInterruptedRecording(id string) (recordings.Meta, error) {
@@ -142,12 +156,17 @@ func (f *fakeSessions) CloseInterruptedRecording(id string) (recordings.Meta, er
 
 func testController(t *testing.T, policy wire.Policy, sessions *fakeSessions) (*Controller, *offlineaudit.Queue) {
 	t.Helper()
+	return testControllerWith(t, policies(policy), sessions)
+}
+
+func testControllerWith(t *testing.T, held wire.Policies, sessions *fakeSessions) (*Controller, *offlineaudit.Queue) {
+	t.Helper()
 	root := t.TempDir()
 	store, err := OpenPolicyStore(filepath.Join(root, "policy.json"))
 	if err != nil {
 		t.Fatal(err)
 	}
-	if _, err := store.Replace(policy); err != nil {
+	if _, err := store.Replace(held); err != nil {
 		t.Fatal(err)
 	}
 	queue, err := offlineaudit.Open(filepath.Join(root, "audit.json"), nil)
@@ -174,7 +193,7 @@ func TestWhoMayStartAndStop(t *testing.T) {
 	sessions := &fakeSessions{snapshots: map[string]session.Snapshot{"s1": running("dev"), "s2": running("watched")}}
 	policy := policyWith(1, first.key)
 	controller, _ := testController(t, policy, sessions)
-	state, err := controller.StartRecording("s1", "api server", "dev")
+	state, err := controller.StartRecording("s1", "api server", member("dev"))
 	if err != nil || sessions.started[0].Name != "api server" || state.Trigger != recordings.TriggerManual || sessions.started[0].QuotaBytes != 64<<20 || sessions.started[0].Key.Generation != 1 {
 		t.Fatalf("manual start %+v %v", state, err)
 	}
@@ -184,7 +203,7 @@ func TestWhoMayStartAndStop(t *testing.T) {
 	if _, err := controller.StopRecording("s1", "dev"); err != nil {
 		t.Fatalf("the starter could not stop: %v", err)
 	}
-	if !controller.Attached("s2", "", "watched") || controller.Attached("s1", "", "dev") {
+	if !controller.Attached("s2", "", member("watched")) || controller.Attached("s1", "", member("dev")) {
 		t.Fatal("rule recordings start only for recorded accounts")
 	}
 	if _, err := controller.StopRecording("s2", "watched"); !errors.Is(err, ErrForbidden) {
@@ -194,22 +213,22 @@ func TestWhoMayStartAndStop(t *testing.T) {
 		t.Fatalf("an admin could not stop a rule recording: %v", err)
 	}
 	policy.Version, policy.ManualStart = 2, wire.ManualStartAdmins
-	if _, err := controller.config.Policies.Replace(policy); err != nil {
+	if _, err := controller.config.Policies.Replace(policies(policy)); err != nil {
 		t.Fatal(err)
 	}
-	if _, err := controller.StartRecording("s1", "", "dev"); !errors.Is(err, ErrForbidden) {
+	if _, err := controller.StartRecording("s1", "", member("dev")); !errors.Is(err, ErrForbidden) {
 		t.Fatalf("admins-only start allowed a member: %v", err)
 	}
-	if _, err := controller.StartRecording("s1", "", "admin"); err != nil {
+	if _, err := controller.StartRecording("s1", "", member("admin")); err != nil {
 		t.Fatal(err)
 	}
 	policy.Version, policy.Enabled = 3, false
-	got, _ := controller.config.Policies.Replace(policy)
+	got, _ := controller.config.Policies.Replace(policies(policy))
 	controller.reconcile(got)
 	if sessions.snapshots["s1"].Recording != nil || sessions.stopped[len(sessions.stopped)-1] != "s1:"+recordings.ReasonPolicy {
 		t.Fatalf("a team that stopped recording did not stop the recordings: %v", sessions.stopped)
 	}
-	if _, err := controller.StartRecording("s1", "", "admin"); !errors.Is(err, ErrOff) {
+	if _, err := controller.StartRecording("s1", "", member("admin")); !errors.Is(err, ErrOff) {
 		t.Fatalf("start without the plan: %v", err)
 	}
 }
@@ -220,23 +239,23 @@ func TestRemovingARuleStopsTheRecordingsItStarted(t *testing.T) {
 	policy := policyWith(1, first.key)
 	policy.RecordAccounts = []string{"watched", "other"}
 	controller, _ := testController(t, policy, sessions)
-	if !controller.Attached("watched", "", "watched") || !controller.Attached("left", "", "watched") || !controller.Attached("both", "", "other") {
+	if !controller.Attached("watched", "", member("watched")) || !controller.Attached("left", "", member("watched")) || !controller.Attached("both", "", member("other")) {
 		t.Fatal("the rule did not start its recordings")
 	}
-	if _, err := controller.StartRecording("manual", "", "dev"); err != nil {
+	if _, err := controller.StartRecording("manual", "", member("dev")); err != nil {
 		t.Fatal(err)
 	}
 	// "watched" is no longer recorded: its session stops; "both" still holds a recorded account; "left" has nobody attached
 	// and the rule still records someone, so it goes on; a manual recording is nobody's rule.
 	policy.Version, policy.RecordAccounts = 2, []string{"other"}
-	got, _ := controller.config.Policies.Replace(policy)
+	got, _ := controller.config.Policies.Replace(policies(policy))
 	controller.reconcile(got)
 	if sessions.snapshots["watched"].Recording != nil || sessions.snapshots["both"].Recording == nil || sessions.snapshots["left"].Recording == nil || sessions.snapshots["manual"].Recording == nil {
 		t.Fatalf("a rule change stopped the wrong recordings: %v", sessions.stopped)
 	}
 	// The last rule removed stops every rule recording and still leaves the manual one.
 	policy.Version, policy.RecordAccounts = 3, nil
-	got, _ = controller.config.Policies.Replace(policy)
+	got, _ = controller.config.Policies.Replace(policies(policy))
 	controller.reconcile(got)
 	if sessions.snapshots["both"].Recording != nil || sessions.snapshots["left"].Recording != nil || sessions.snapshots["manual"].Recording == nil {
 		t.Fatalf("removing the last rule left rule recordings running: %v", sessions.stopped)
@@ -253,8 +272,11 @@ func TestAddingARuleRecordsTheAccountsAlreadyAttached(t *testing.T) {
 	sessions := &fakeSessions{snapshots: map[string]session.Snapshot{"late": running("late"), "other": running("dev")}}
 	policy := policyWith(1, first.key)
 	controller, _ := testController(t, policy, sessions)
+	if controller.Attached("late", "", member("late")) || controller.Attached("other", "", member("dev")) {
+		t.Fatal("nobody is recorded yet")
+	}
 	policy.Version, policy.RecordAccounts = 2, []string{"watched", "late"}
-	got, _ := controller.config.Policies.Replace(policy)
+	got, _ := controller.config.Policies.Replace(policies(policy))
 	controller.reconcile(got)
 	if rec := sessions.snapshots["late"].Recording; rec == nil || rec.Trigger != recordings.TriggerRule || sessions.snapshots["other"].Recording != nil {
 		t.Fatalf("a new rule did not start recording the attached account only: %+v", sessions.started)
@@ -266,9 +288,9 @@ func TestReportsReachTheAuditQueueOnceEach(t *testing.T) {
 	now := time.Now().UTC()
 	ended := now
 	sessions := &fakeSessions{snapshots: map[string]session.Snapshot{"live": running("dev")}, metas: []recordings.Meta{
-		{ID: "rec_00000000-0000-4000-8000-000000000001", SessionID: "live", Trigger: recordings.TriggerManual, StartedBy: "dev", Accounts: []string{"dev"}, KeyGeneration: 1, StartedAt: now},
-		{ID: "rec_00000000-0000-4000-8000-000000000002", SessionID: "gone", Trigger: recordings.TriggerRule, KeyGeneration: 1, StartedAt: now},
-		{ID: "rec_00000000-0000-4000-8000-000000000003", SessionID: "done", Trigger: recordings.TriggerRule, KeyGeneration: 1, StartedAt: now, EndedAt: &ended, EndReason: recordings.ReasonStopped, StoppedBy: "admin", Bytes: 10, Segments: 1},
+		{ID: "rec_00000000-0000-4000-8000-000000000001", TeamID: "team_1", SessionID: "live", Trigger: recordings.TriggerManual, StartedBy: "dev", Accounts: []string{"dev"}, KeyGeneration: 1, StartedAt: now},
+		{ID: "rec_00000000-0000-4000-8000-000000000002", TeamID: "team_1", SessionID: "gone", Trigger: recordings.TriggerRule, KeyGeneration: 1, StartedAt: now},
+		{ID: "rec_00000000-0000-4000-8000-000000000003", TeamID: "team_1", SessionID: "done", Trigger: recordings.TriggerRule, KeyGeneration: 1, StartedAt: now, EndedAt: &ended, EndReason: recordings.ReasonStopped, StoppedBy: "admin", Bytes: 10, Segments: 1},
 	}}
 	controller, queue := testController(t, policyWith(1, first.key), sessions)
 	controller.report()
@@ -339,7 +361,7 @@ func TestMachineFollowsAReplacementMadeByAMemberAndRefusesOneMadeByTheServer(t *
 	}
 	first := wire.Key{Generation: 1, PublicKey: private.Public, SigningPublicKey: signingPublic}
 	bundle := recording.Bundle{Private: private.Private, Signing: signing}
-	if got, err := store.Replace(policyWith(1, first)); err != nil || got.Key == nil || got.Key.Generation != 1 {
+	if got, err := replaceOne(store, policyWith(1, first)); err != nil || got.Key == nil || got.Key.Generation != 1 {
 		t.Fatalf("pin %+v %v", got.Key, err)
 	}
 	replace := func(current int64, from recording.Bundle, previous wire.Key) (wire.Key, recording.Bundle) {
@@ -352,12 +374,12 @@ func TestMachineFollowsAReplacementMadeByAMemberAndRefusesOneMadeByTheServer(t *
 	}
 	second, secondBundle := replace(1, bundle, first)
 	third, _ := replace(2, secondBundle, second)
-	if got, err := store.Replace(policyWith(2, first, second, third)); err != nil || got.Key == nil || got.Key.Generation != 3 || !got.Usable() {
+	if got, err := replaceOne(store, policyWith(2, first, second, third)); err != nil || got.Key == nil || got.Key.Generation != 3 || !got.Usable() {
 		t.Fatalf("a machine that missed two replacements must catch up through the signed chain: %+v %v", got.Key, err)
 	}
 	// The server's own generation 4, signed with a key no member holds: not followed, nothing records.
 	serverMade := newKey(t, "team_1", 4, &keyPair{signing: newKey(t, "team_1", 1, nil).signing})
-	if got, err := store.Replace(policyWith(3, first, second, third, serverMade.key)); !errors.Is(err, ErrKeyUnverified) || got.Key != nil || got.Usable() {
+	if got, err := replaceOne(store, policyWith(3, first, second, third, serverMade.key)); !errors.Is(err, ErrKeyUnverified) || got.Key != nil || got.Usable() {
 		t.Fatalf("a replacement the server made up was accepted: %+v %v", got.Key, err)
 	}
 }
@@ -375,7 +397,7 @@ func TestMachineFollowsAResetSignedByThePinnedOwnerKeyOnly(t *testing.T) {
 	ownerPub := ed25519.NewKeyFromSeed(seed).Public().(ed25519.PublicKey)
 	first := newKey(t, "team_1", 1, nil)
 	first.key.ResetPublicKey = ownerPub
-	if got, err := store.Replace(policyWith(1, first.key)); err != nil || got.Key == nil || got.Key.Generation != 1 {
+	if got, err := replaceOne(store, policyWith(1, first.key)); err != nil || got.Key == nil || got.Key.Generation != 1 {
 		t.Fatalf("pin %+v %v", got.Key, err)
 	}
 	viewer, err := hybridkemtest.NewKey()
@@ -387,7 +409,7 @@ func TestMachineFollowsAResetSignedByThePinnedOwnerKeyOnly(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if got, err := store.Replace(policyWith(2, first.key, request.Key)); err != nil || got.Key == nil || got.Key.Generation != 2 || !got.Usable() {
+	if got, err := replaceOne(store, policyWith(2, first.key, request.Key)); err != nil || got.Key == nil || got.Key.Generation != 2 || !got.Usable() {
 		t.Fatalf("a reset signed by the pinned owner key must be followed: %+v %v", got.Key, err)
 	}
 	// The same reset signed by another key, and one the server made with no signature at all, are not followed.
@@ -396,12 +418,12 @@ func TestMachineFollowsAResetSignedByThePinnedOwnerKeyOnly(t *testing.T) {
 	forged := request.Key
 	forged.ResetSignature = ed25519.Sign(ed25519.NewKeyFromSeed(other), wire.ResetMessage("team_1", 2, forged.PublicKey, forged.SigningPublicKey, forged.ResetPublicKey))
 	again, _ := OpenPolicyStore(filepath.Join(t.TempDir(), "again.json"))
-	_, _ = again.Replace(policyWith(1, first.key))
-	if got, err := again.Replace(policyWith(2, first.key, forged)); !errors.Is(err, ErrKeyUnverified) || got.Key != nil || got.Usable() {
+	_, _ = replaceOne(again, policyWith(1, first.key))
+	if got, err := replaceOne(again, policyWith(2, first.key, forged)); !errors.Is(err, ErrKeyUnverified) || got.Key != nil || got.Usable() {
 		t.Fatalf("a reset signed by another key was followed: %+v %v", got.Key, err)
 	}
 	serverMade := newKey(t, "team_1", 2, &keyPair{signing: newKey(t, "team_1", 1, nil).signing})
-	if got, err := again.Replace(policyWith(3, first.key, serverMade.key)); !errors.Is(err, ErrKeyUnverified) || got.Key != nil {
+	if got, err := replaceOne(again, policyWith(3, first.key, serverMade.key)); !errors.Is(err, ErrKeyUnverified) || got.Key != nil {
 		t.Fatalf("a generation the server made up was followed: %+v %v", got.Key, err)
 	}
 }

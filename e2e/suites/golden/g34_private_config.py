@@ -123,7 +123,7 @@ def run(t):
         if item is None:
             raise V.SetupError(f'the fixture account has no active GitHub config repository named {name}: connect it '
                                       'once in the console (Config)')
-        repository_id = item['id']
+        repository_id, repository_name = item['id'], item['display_name']
 
     tag = t.unique('g34')
     tracked = f'g34/{tag}.txt'
@@ -196,8 +196,8 @@ def run(t):
 
     with t.step('the repository\'s file lands on the machine', independent=True):
         machine_file, current = machine_config(target)
-        current.update({'version': 1, 'enabled': True, 'mode': 'pull_only',
-                        'pull': {'repository_id': repository_id}})
+        current.update({'mode': 'pull_only',
+                        'pull': {'repository': repository_name}})
         current['paths'] = {tracked: {'local_path': landing, 'kind': 'file'}}
         target.write(machine_file, json.dumps(current).encode())
         # the recipe's [config] is applied above; this apply takes only the extra `paths` mapping of the hand edit
@@ -246,9 +246,9 @@ def run(t):
 
     # P-09 last of the row's own steps: it points the machine at a throwaway repository, so nothing above may run after it
     with t.setup('a throwaway private repository connected to the account (P-09)'):
-        gone = gone_fixture(t, creator, target, api_token, repository_id, gh.Throwaway(t, t.unique('e2e-p09')))
+        gone = gone_fixture(t, creator, target, api_token, repository_name, gh.Throwaway(t, t.unique('e2e-p09')))
     with t.step('a deleted config repository is final, named, and recovered by choosing another', independent=True):
-        repository_gone(t, creator, target, alias, api_token, repository_id, gone, status)
+        repository_gone(t, creator, target, alias, api_token, repository_name, gone, status)
 
     # the recipe smoke checks make their own account and machines, so they run last: nothing after them needs this row's
     with t.setup('the recipe smoke checks run on the controller (their own throwaway account and machines)'):
@@ -275,16 +275,16 @@ class Gone:
         self.throwaway, self.github_id, self.repository_id, self.switched = throwaway, None, None, False
 
 
-def point_machine_at(t, target, repository_id):
-    """`pb config sync apply --yes` with the machine file's pull repository set to `repository_id` (a repository chosen
+def point_machine_at(t, target, repository):
+    """`pb config sync apply --yes` with the machine file's pull repository set to `repository` (a repository chosen
     in the machine file wins over `--repository`, which only bootstraps a machine that has none)."""
     path, current = machine_config(target)
-    current['pull'] = {**(current.get('pull') or {}), 'repository_id': repository_id}
+    current['pull'] = {**(current.get('pull') or {}), 'repository': repository}
     target.write(path, json.dumps(current).encode())
     common.pb_json(t, target, 'config', 'sync', 'apply', '--yes', '--json', timeout=180)
 
 
-def gone_fixture(t, creator, target, api_token, fixture_id, throwaway):
+def gone_fixture(t, creator, target, api_token, fixture, throwaway):
     """Makes the throwaway repository and connects it to the account. Cleanups (run last to first): the machine is put
     back on the fixture repository, the throwaway is disconnected, then deleted on GitHub: on any failure or timeout."""
     gone = Gone(throwaway)
@@ -301,19 +301,19 @@ def gone_fixture(t, creator, target, api_token, fixture_id, throwaway):
 
     def restore():
         if gone.switched:
-            point_machine_at(t, target, fixture_id)
+            point_machine_at(t, target, fixture)
             gone.switched = False
 
     t.cleanup(restore, 'the machine pulling the fixture repository again')
     return gone
 
 
-def repository_gone(t, creator, target, alias, api_token, fixture_id, gone, status):
+def repository_gone(t, creator, target, alias, api_token, fixture, gone, status):
     """P-09: the repository the machine pulls is deleted on GitHub. The state is final (error repository_unreachable, no
     retry loop), the server's answer names the way out, and choosing another repository recovers the machine at once."""
     ids = machine_ids(t, creator, alias)
     gone.switched = True
-    point_machine_at(t, target, gone.repository_id)
+    point_machine_at(t, target, gone.throwaway.slug)
     t.check(gone.throwaway.delete(), f'cannot delete the throwaway repository {gone.throwaway.slug}')
 
     def final():
@@ -348,7 +348,7 @@ def repository_gone(t, creator, target, alias, api_token, fixture_id, gone, stat
     shown = creator.pb('config', 'status', timeout=90)
     t.check(GONE_STATUS_LINE in ' '.join(shown.stdout.split()), f'pb config status does not name the way out: {shown.stdout[-500:]}')
 
-    point_machine_at(t, target, fixture_id)
+    point_machine_at(t, target, fixture)
     gone.switched = False
 
     def recovered():

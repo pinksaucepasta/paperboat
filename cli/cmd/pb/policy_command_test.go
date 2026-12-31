@@ -90,7 +90,7 @@ const (
 	policyBase      = "/v1/workspaces/acme/policy"
 	testPolicyText  = "{\n  // keep me\n  \"rules\": []\n}\n"
 	testPolicyJSON  = `{"workspace":"acme","version":7,"policy":"{\n  // keep me\n  \"rules\": []\n}\n","digest":"sha256:ab","updated_at":"2026-10-20T10:00:00Z","updated_by":"user:ana@example.test","message":"m","can_edit":"all","names":{"users":["ana@example.test"],"machines":["db"],"temporary tunnels":[],"tunnels":[],"tags":[],"groups":[]},"future_field":1}`
-	savedPolicyJSON = `{"workspace":"acme","version":8,"policy":"x","digest":"sha256:cd","updated_at":"2026-10-20T10:00:00Z","updated_by":"user:ana@example.test","message":"m","can_edit":"all","names":{}}`
+	savedPolicyJSON = `{"workspace":"acme","version":8,"policy":"x","digest":"sha256:cd","updated_at":"2026-10-20T10:00:00Z","updated_by":"user:ana@example.test","message":"m","can_edit":"all","names":{},"warnings":["Not covered until they sign in at your company: Ada"]}`
 	changesJSON     = `[{"change":"gained","subject":"user:bo@example.test","target":"machine:db","action":"exec","rules":["/rules/0"]},{"change":"lost","subject":"user:cy@example.test","target":"machine:db","action":"private_access","ports":"5432,8000-8080"}]`
 )
 
@@ -165,7 +165,7 @@ func TestPolicySetConfirmsChangesAndRetriesAfter412(t *testing.T) {
 	fake.on("PUT "+policyBase, 412, apiFailure("policy_changes_unconfirmed", `{"access_changes":`+changesJSON+`,"confirm":"sha256:c2"}`))
 	fake.on("PUT "+policyBase, 200, data(savedPolicyJSON))
 	code, out, errOut := runPolicyCLI(t, url, "policy", "set", writePolicyDraft(t, testPolicyText), "--yes", "--message", "why")
-	if code != 0 || !strings.Contains(out, "Saved policy version 8") {
+	if code != 0 || !strings.Contains(errOut, "Warning: Not covered until they sign in at your company: Ada\n") || !strings.Contains(out, "Saved policy version 8") {
 		t.Fatalf("code=%d out=%s err=%s", code, out, errOut)
 	}
 	puts := fake.sent("PUT " + policyBase)
@@ -282,6 +282,16 @@ func TestPolicyExplainWhoCanReadsThePortsTheServerSends(t *testing.T) {
 	}
 }
 
+// A name the workspace does not have is a mistake in the question, not in the saved policy.
+func TestPolicyExplainNamesWhatIsUnknown(t *testing.T) {
+	fake, url := newPolicyFake(t)
+	fake.on("POST "+policyBase+"/explain", 422, apiFailure("invalid_policy", `{"errors":[{"path":"/dst","code":"unknown_target","message":"machine:db is not in this workspace"}]}`))
+	code, out, errOut := runPolicyCLI(t, url, "policy", "explain", "--dst", "machine:db", "--action", "exec")
+	if code == 0 || !strings.Contains(out+errOut, "machine:db is not in this workspace") || strings.Contains(out+errOut, "policy file is not valid") {
+		t.Fatalf("code=%d out=%q err=%q", code, out, errOut)
+	}
+}
+
 func TestPolicyExplainForbidden(t *testing.T) {
 	fake, url := newPolicyFake(t)
 	fake.on("POST "+policyBase+"/explain", 403, apiFailure("policy_explain_forbidden", `{}`))
@@ -293,7 +303,7 @@ func TestPolicyExplainForbidden(t *testing.T) {
 
 func TestPolicyVersionsAndRestoreConfirmFlow(t *testing.T) {
 	fake, url := newPolicyFake(t)
-	fake.on("GET "+policyBase+"/versions?limit=50", 200, data(`{"total":1,"versions":[{"version":7,"digest":"sha256:ab","created_at":"2026-10-20T10:00:00Z","author":"user:ana@example.test","api_token":"ci","message":"tidy","gained":1,"lost":2,"kind":"saved"}]}`))
+	fake.on("GET "+policyBase+"/versions?limit=50", 200, data(`{"total":1,"items":[{"version":7,"digest":"sha256:ab","created_at":"2026-10-20T10:00:00Z","author":"user:ana@example.test","api_token":"ci","message":"tidy","gained":1,"lost":2,"kind":"saved"}]}`))
 	code, out, errOut := runPolicyCLI(t, url, "policy", "versions")
 	if code != 0 || !strings.Contains(out, "+1 -2") || !strings.Contains(out, "(token ci)") {
 		t.Fatalf("code=%d out=%s err=%s", code, out, errOut)
@@ -358,7 +368,7 @@ func TestPolicyVersionsPagesWithTheServersTotal(t *testing.T) {
 		if next != "" {
 			cursor = `,"next_cursor":"` + next + `"`
 		}
-		return data(`{"total":260,"versions":[` + strings.Join(items, ",") + `]` + cursor + `}`)
+		return data(`{"total":260,"items":[` + strings.Join(items, ",") + `]` + cursor + `}`)
 	}
 	fake.on("GET "+policyBase+"/versions?limit=50", 200, page(260, 210, "c1"))
 	code, out, errOut := runPolicyCLI(t, url, "policy", "versions")

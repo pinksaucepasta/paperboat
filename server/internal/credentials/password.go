@@ -1,5 +1,5 @@
 // Package credentials is what an admin and a person sign in with: the password, the authenticator (TOTP) with its recovery
-// codes, and one lock for wrong tries of either. Kind says whose tables a call works on; the rules are the same.
+// codes, and the locks for wrong tries. Kind says whose tables a call works on; the rules are the same.
 //
 // common-passwords.txt holds the most used passwords of 12 characters and more, lower case, from SecLists
 // (Passwords/Common-Credentials/Pwdb_top-1000000.txt, MIT licence).

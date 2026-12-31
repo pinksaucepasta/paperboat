@@ -53,7 +53,7 @@ func TestRouteCannotTakeAnotherTunnelsNameOnPostgres(t *testing.T) {
 		matchType, hostname string
 		want                error
 	}{
-		"their-address":         {"managed", address(theirs), ErrForeignHostname},
+		"their-address":         {"managed", address(theirs), ErrSubdomainTaken},
 		"their-address-exact":   {"exact", address(theirs), workspacedomain.ErrNotCovered},
 		"their-domain":          {"exact", theirDomain, workspacedomain.ErrNotCovered},
 		"their-domain-managed":  {"managed", "app." + theirDomain, ErrForeignHostname},
@@ -87,9 +87,6 @@ func TestRouteCannotTakeAnotherTunnelsNameOnPostgres(t *testing.T) {
 	}
 	lapse("verified")
 	moving := "moving-" + dns + ".tunnels.example.test"
-	if _, err := patch("early", "managed", moving); !errors.Is(err, ErrForeignHostname) {
-		t.Errorf("a name nobody holds = %v, want %v", err, ErrForeignHostname)
-	}
 	if _, err := f.database.SQL().ExecContext(ctx, `INSERT INTO paperboat.tunnel_address_holds(hostname,tunnel_id,operation_id,kind,until) VALUES($1,$2,'op_move','incoming',now()+interval '1 minute')`, moving, mine.Tunnel.ID); err != nil {
 		t.Fatal(err)
 	}

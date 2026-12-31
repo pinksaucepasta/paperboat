@@ -285,6 +285,7 @@ func (connection *browserTerminal) connectAndServe() error {
 // emitAttached tells the page its terminal is attached at a coherent screen. A resync on the same connection sends
 // the same event again with a fresh screen; the page resets to it in one paint.
 func (connection *browserTerminal) emitAttached(attachState terminalAttachState, inputSequence uint64, checkpoint []byte, checkpointSequence uint64) {
+	columns, rows := screenSize(checkpoint, attachState)
 	connection.emit("attached", map[string]any{
 		"role":              connection.config.Role,
 		"stream_id":         attachState.StreamID,
@@ -293,8 +294,8 @@ func (connection *browserTerminal) emitAttached(attachState terminalAttachState,
 		"to_sequence":       strconv.FormatUint(attachState.ReplayTo, 10),
 		"earliest_sequence": strconv.FormatUint(attachState.EarliestSequence, 10),
 		"latest_sequence":   strconv.FormatUint(attachState.LatestSequence, 10),
-		"columns":           attachState.Columns,
-		"rows":              attachState.Rows,
+		"columns":           columns,
+		"rows":              rows,
 		"first_attachment":  attachState.FirstAttachment,
 		"terminal_state":    attachState.State,
 		"screen":            jsByteArray(checkpoint),
@@ -727,6 +728,23 @@ func (connection *browserTerminal) sendActivity() error {
 		return net.ErrClosed
 	}
 	encoded, err := protocol.EncodeTerminalActivity(protocol.TerminalActivityFrame{StreamID: connection.streamID}, nil)
+	if err != nil {
+		return err
+	}
+	return connection.writes.enqueue(terminalWrite{kind: appKindBinary, payloads: [][]byte{encoded}, bytes: len(encoded) + 5})
+}
+
+// sendVisible says whether the window is on screen; only its owner's is asked for.
+func (connection *browserTerminal) sendVisible(visible bool) error {
+	connection.mu.Lock()
+	defer connection.mu.Unlock()
+	if connection.config.Role != "owner" {
+		return nil
+	}
+	if !connection.attached || connection.tls == nil || connection.stopping.Load() {
+		return net.ErrClosed
+	}
+	encoded, err := protocol.EncodeTerminalVisible(protocol.TerminalVisibleFrame{StreamID: connection.streamID, Visible: visible}, nil)
 	if err != nil {
 		return err
 	}

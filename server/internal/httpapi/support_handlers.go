@@ -141,7 +141,7 @@ func captureSupportFault(r *http.Request, status int, code string, stack *sentry
 // resolves for support (reference, code, time, account; support_reports retention).
 func recordSupportRejection(r *http.Request, status int, code string, causes ...error) {
 	sc, _ := r.Context().Value(supportContextKey{}).(supportContext)
-	if sc.service == nil || errors.Is(r.Context().Err(), context.Canceled) {
+	if supportreport.NormalAnswer(status, code) || sc.service == nil || errors.Is(r.Context().Err(), context.Canceled) {
 		return
 	}
 	owner := ""
@@ -162,7 +162,7 @@ func recordSupportRejection(r *http.Request, status int, code string, causes ...
 }
 
 func logHTTPRejection(r *http.Request, status int, code string, err error) {
-	if quietRefusal(r) {
+	if quietRefusal(r) || supportreport.NormalAnswer(status, code) {
 		return
 	}
 	sc, _ := r.Context().Value(supportContextKey{}).(supportContext)
@@ -195,12 +195,12 @@ func supportLookup(service *supportreport.Service, uploads supportUploadLookup, 
 		}
 		ref := r.PathValue("reference")
 		if !supportreport.ValidReference(ref) {
-			writeError(w, r, 400, "invalid_support_reference", "Use the complete PB support reference.")
+			writeError(w, r, 400, "invalid_support_reference", "Paste the full reference, starting with support_.")
 			return
 		}
 		records, err := service.Lookup(r.Context(), p.User.ID, owner, ref, operator)
 		if errors.Is(err, supportreport.ErrInvalid) {
-			writeError(w, r, 400, "invalid_support_lookup", "Use a valid support reference and account identifier.")
+			writeError(w, r, 400, "invalid_support_lookup", "Paste a valid support reference and account ID.")
 			return
 		}
 		if err != nil {
@@ -296,7 +296,7 @@ func supportOperation(path string) string {
 		return "http_teams"
 	case "billing", "stripe", "webhooks", "subscriptions", "workspaces":
 		return "http_billing"
-	case "admin", "operations":
+	case "admin", "operations", "operator":
 		return "http_admin"
 	case "machines", "user-machines", "helper-enrollments", "helper-identity-renewals", "runtime-observations", "machine-control-credentials", "machine-control-renewals", "machine-enrollments", "machine-installation-failures", "endpoints", "helper-trust":
 		return "http_machines"
@@ -316,7 +316,7 @@ func supportOperation(path string) string {
 		return "http_edge"
 	case "network", "peers", "p2p", "selfhost", "native-private-access", "peer-network", "machine-peer-identity", "machine-peer-network", "e2ee":
 		return "http_network"
-	case "support", "diagnostic-upload-intents", "inspector":
+	case "support", "diagnostic-upload-intents", "error-reports", "inspector":
 		return "http_support"
 	default:
 		return "http_other"

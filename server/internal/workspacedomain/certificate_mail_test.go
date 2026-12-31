@@ -16,7 +16,7 @@ import (
 	"github.com/pinksaucepasta/paperboat/server/internal/workspace"
 )
 
-var testMail = config.TransactionalMail{SMTPHost: "smtp.example.test", From: "mail@example.test", ConsoleOrigin: "https://console.example.test"}
+var testMail = config.TransactionalMail{ConsoleOrigin: "https://console.example.test"}
 
 func TestRenewalMessageSaysUntilWhenItWorks(t *testing.T) {
 	ends := time.Date(2027, 1, 8, 9, 30, 0, 0, time.UTC)
@@ -35,6 +35,7 @@ func TestLostVerificationMessageNamesTheRecord(t *testing.T) {
 
 func TestALostVerificationRecordIsMailedOncePerLossOnPostgres(t *testing.T) {
 	database := openTestDB(t)
+	t.Cleanup(mailtest.On(t, database))
 	ctx := context.Background()
 	suffix := fmt.Sprint(time.Now().UnixNano())
 	owner, admin, member := "usr_lost_owner_"+suffix, "usr_lost_admin_"+suffix, "usr_lost_member_"+suffix
@@ -112,6 +113,7 @@ func TestALostVerificationRecordIsMailedOncePerLossOnPostgres(t *testing.T) {
 
 func TestRenewalFailureIsMailedOncePerCertificateOnPostgres(t *testing.T) {
 	database := openTestDB(t)
+	t.Cleanup(mailtest.On(t, database))
 	ctx := context.Background()
 	suffix := fmt.Sprint(time.Now().UnixNano())
 	owner, admin, member := "usr_mail_owner_"+suffix, "usr_mail_admin_"+suffix, "usr_mail_member_"+suffix

@@ -11,6 +11,7 @@ import (
 
 	"github.com/pinksaucepasta/paperboat/server/internal/config"
 	"github.com/pinksaucepasta/paperboat/server/internal/db"
+	"github.com/pinksaucepasta/paperboat/server/internal/teams/teamstest"
 	"github.com/pinksaucepasta/paperboat/server/internal/workspace"
 )
 
@@ -121,7 +122,7 @@ SELECT $1||'_m'||g,$1,$1||'_e'||g,(ARRAY['bravo','alpha','delta','charlie','echo
 	}
 	// The From recipes tab: one machine was paired from a recipe. source=recipe lists it (with the recipe's name),
 	// direct lists the rest, empty lists all.
-	exec(`INSERT INTO paperboat.recipes(id,token_id,account_id,name,source,canonical,auth_hash,expires_at) VALUES($1,substr(md5($1),1,10),$2,'ci-fleet','','{}'::jsonb,sha256(convert_to($1::text,'UTF8')),now()+interval '1 day')`, user+"_recipe", user)
+	exec(`INSERT INTO paperboat.recipes(id,token_id,account_id,name,auth_hash,expires_at) VALUES($1,substr(md5($1),1,10),$2,'ci-fleet',sha256(convert_to($1::text,'UTF8')),now()+interval '1 day')`, user+"_recipe", user)
 	exec(`INSERT INTO paperboat.recipe_machines(machine_id,recipe_id) VALUES($1,$2)`, user+"_m3", user+"_recipe")
 	for _, c := range []struct {
 		source string
@@ -140,6 +141,66 @@ SELECT $1||'_m'||g,$1,$1||'_e'||g,(ARRAY['bravo','alpha','delta','charlie','echo
 				t.Errorf("source %q: %s recipe %q, want %q", c.source, item.ID, item.Recipe, want)
 			}
 		}
+	}
+
+	// Only the recipe's own workspace sees its name and matches source=recipe.
+	teamA, teamB := "invrcp-a-"+strings.TrimPrefix(user, "cursor_user_"), "invrcp-b-"+strings.TrimPrefix(user, "cursor_user_")
+	exec(`INSERT INTO paperboat.teams(team_id,owner_account,display_name,generation) VALUES($1,$3,'A',1),($2,$3,'B',1)`, teamA, teamB, user)
+	exec(`INSERT INTO paperboat.team_members(team_id,account_id,membership_generation,role,active) VALUES($1,$3,1,'admin',true),($2,$3,1,'admin',true)`, teamA, teamB, user)
+	exec(`INSERT INTO paperboat.billing_workspaces(id,team_id,state,product_code,quantity,period_start,period_end) VALUES('team:'||$1,$1,'active','team-pro',2,now()-interval '1 hour',now()+interval '1 hour'),('team:'||$2,$2,'active','team-pro',2,now()-interval '1 hour',now()+interval '1 hour')`, teamA, teamB)
+	exec(`INSERT INTO paperboat.team_resource_bindings(team_id,resource_kind,resource_id,owner_account,active) VALUES($1,'machine',$3,$4,true),($2,'machine',$3,$4,true),($1,'machine',$5,$4,true),($2,'machine',$5,$4,true)`, teamA, teamB, user+"_m3", user, user+"_m2")
+	for _, tm := range []string{teamA, teamB} {
+		for _, m := range []string{user + "_m2", user + "_m3"} {
+			teamstest.SetMachineAccess(t, store, tm, m, "", "terminal")
+		}
+	}
+	exec(`INSERT INTO paperboat.recipes(id,token_id,account_id,team_id,name,auth_hash,expires_at) VALUES($1,substr(md5($1),1,10),$2,$3,'team-a-fleet',sha256(convert_to($1::text,'UTF8')),now()+interval '1 day')`, user+"_team_recipe", user, teamA)
+	exec(`INSERT INTO paperboat.recipe_machines(machine_id,recipe_id) VALUES($1,$2)`, user+"_m2", user+"_team_recipe")
+	t.Cleanup(func() {
+		_, _ = store.SQL().ExecContext(context.Background(), `DELETE FROM paperboat.workspace_policies WHERE team_id IN ($1,$2)`, teamA, teamB)
+		_, _ = store.SQL().ExecContext(context.Background(), `DELETE FROM paperboat.team_resource_bindings WHERE team_id IN ($1,$2)`, teamA, teamB)
+		_, _ = store.SQL().ExecContext(context.Background(), `DELETE FROM paperboat.billing_workspaces WHERE team_id IN ($1,$2)`, teamA, teamB)
+		_, _ = store.SQL().ExecContext(context.Background(), `DELETE FROM paperboat.recipes WHERE id=$1`, user+"_team_recipe")
+		_, _ = store.SQL().ExecContext(context.Background(), `DELETE FROM paperboat.team_members WHERE team_id IN ($1,$2)`, teamA, teamB)
+		_, _ = store.SQL().ExecContext(context.Background(), `DELETE FROM paperboat.teams WHERE team_id IN ($1,$2)`, teamA, teamB)
+	})
+	teamACtx := workspace.WithContext(ctx, workspace.Scope{ID: teamA, TeamID: teamA})
+	teamBCtx := workspace.WithContext(ctx, workspace.Scope{ID: teamB, TeamID: teamB})
+	for _, tc := range []struct {
+		name    string
+		ctx     context.Context
+		machine string
+		want    string
+	}{
+		{"personal sees personal recipe", personal, user + "_m3", "ci-fleet"},
+		{"personal hides teamA recipe", personal, user + "_m2", ""},
+		{"teamA sees teamA recipe", teamACtx, user + "_m2", "team-a-fleet"},
+		{"teamA hides personal recipe", teamACtx, user + "_m3", ""},
+		{"teamB hides personal recipe", teamBCtx, user + "_m3", ""},
+		{"teamB hides teamA recipe", teamBCtx, user + "_m2", ""},
+	} {
+		items, _, _, err := service.ListInventory(tc.ctx, user, InventoryOptions{Limit: 50})
+		if err != nil {
+			t.Fatalf("%s: %v", tc.name, err)
+		}
+		found := false
+		for _, item := range items {
+			if item.ID == tc.machine {
+				found = true
+				if item.Recipe != tc.want {
+					t.Errorf("%s: recipe=%q, want %q", tc.name, item.Recipe, tc.want)
+				}
+			}
+		}
+		if !found {
+			t.Errorf("%s: machine %s not listed", tc.name, tc.machine)
+		}
+	}
+	if items, total, _, err := service.ListInventory(teamBCtx, user, InventoryOptions{Limit: 50, Source: "recipe"}); err != nil || total != 0 || len(items) != 0 {
+		t.Errorf("teamB source=recipe: %d (total %d), %v; want 0", len(items), total, err)
+	}
+	if items, total, _, err := service.ListInventory(teamACtx, user, InventoryOptions{Limit: 50, Source: "recipe"}); err != nil || total != 1 || ids(items)[0] != "m2" {
+		t.Errorf("teamA source=recipe: %v (total %d), %v; want [m2]", ids(items), total, err)
 	}
 }
 

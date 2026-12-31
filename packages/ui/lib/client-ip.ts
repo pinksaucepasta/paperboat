@@ -19,5 +19,11 @@ export function consoleClientIpHeaders(
   if (!isIP(ip)) return {}
   const stamp = Math.floor(nowMs / 1000).toString()
   const mac = createHmac("sha256", secret).update(`${ip}|${stamp}`).digest("hex")
-  return { "x-paperboat-client-ip": ip, "x-paperboat-client-ip-signature": `${stamp}.${mac}` }
+  // The API names the browser of a sign-in and of a log line by this; without it, it would see this server's own.
+  const agent = headers.get("user-agent")
+  return {
+    "x-paperboat-client-ip": ip,
+    "x-paperboat-client-ip-signature": `${stamp}.${mac}`,
+    ...(agent && { "user-agent": agent }),
+  }
 }

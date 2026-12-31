@@ -486,8 +486,8 @@ func requestOnce(ctx context.Context, client *http.Client, method, target string
 			} `json:"error"`
 		}
 		_ = json.Unmarshal(encoded, &envelope)
-		// A plan limit refuses pairing and enrollment with its own message (limit, way out, Billing).
-		if refused := api.PlanLimitRefusal(response.StatusCode, envelope.Error.Code, envelope.Error.Details); refused != nil {
+		// A plan limit or an email nobody confirmed refuses pairing and enrollment with its own message and way out.
+		if refused := api.AuthoredRefusal(response.StatusCode, envelope.Error.Code, envelope.Error.Details); refused != nil {
 			return joinBootstrapErrors(refused, closeBootstrapResponse(response))
 		}
 		if refused := api.MaintenanceRefusal(response.StatusCode, envelope.Error.Code, envelope.Error.Details); refused != nil {
@@ -527,6 +527,9 @@ func requestOnce(ctx context.Context, client *http.Client, method, target string
 			outcome = ErrTeamSSORequired
 		}
 		failure := bootstrapServerError(outcome, response)
+		if outcome == ErrMachineNameTaken {
+			failure = RequestError{kind: outcome, cause: errors.Join(errorreport.HTTPStatusFailure(response), NameHolder{api.BoundedServerMessage(envelope.Error.Message)})}
+		}
 		if response.StatusCode == http.StatusServiceUnavailable && (envelope.Error.Code == "database_busy" || envelope.Error.Code == "service_busy") {
 			retryAfter, _ := strconv.Atoi(response.Header.Get("Retry-After"))
 			_ = closeBootstrapResponse(response)
@@ -577,6 +580,12 @@ func (failure RequestError) Error() string {
 	}
 	return "machine pairing request failed"
 }
+
+// NameHolder is the server's sentence on what has the name of ErrMachineNameTaken: "A service named nas already exists. ...". It is
+// for the person's screen only, so Error leaves it out.
+type NameHolder struct{ Sentence string }
+
+func (NameHolder) Error() string { return "the server says what has the name" }
 
 func (failure RequestError) Unwrap() error { return failure.cause }
 

@@ -8,8 +8,10 @@ import (
 	"testing"
 	"time"
 
+	"github.com/pinksaucepasta/paperboat/server/internal/auth"
 	"github.com/pinksaucepasta/paperboat/server/internal/config"
 	"github.com/pinksaucepasta/paperboat/server/internal/db"
+	"github.com/pinksaucepasta/paperboat/server/internal/workspace"
 )
 
 // The account's relay list is the nodes its pool policy lets it use, each with a heartbeat-derived status.
@@ -100,6 +102,13 @@ VALUES($1,'default','1.0','epoch',$2,$2='ready',$3,$6,'domain',ARRAY[$4]::text[]
 	if got := list(); !slices.Equal(got, want) {
 		t.Fatalf("relay regions=%+v, want %+v (not rc: another's relay, rd: restricted, rg: an edge)", got, want)
 	}
+	// A team's API token lists the relays of the team, not its person's own.
+	personal := ctx
+	ctx = auth.WithAPIToken(workspace.WithPin(ctx, workspace.Scope{ID: prefix + "team", TeamID: prefix + "team"}), "token")
+	if got := list(); slices.ContainsFunc(got, func(r HostedRelay) bool { return r.ID == prefix+"rb" }) || len(got) != 2 {
+		t.Fatalf("a team's token listed %+v", got)
+	}
+	ctx = personal
 	// Only-mine pools hide Paperboat's regions.
 	exec(`INSERT INTO paperboat.selfhost_pool_policies(scope_kind,scope_id,capability,mode,installation_ids) VALUES('account',$1,'relay','self-hosted-only',ARRAY[$2]::text[])`, account, prefix+"inst_b1")
 	if got := list(); !slices.Equal(got, []HostedRelay{{ID: prefix + "rb", Name: prefix + "rb", Status: "ready"}}) {

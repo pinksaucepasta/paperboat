@@ -1,6 +1,7 @@
 package teams
 
 import (
+	"cmp"
 	"context"
 	"errors"
 	"github.com/google/uuid"
@@ -67,13 +68,8 @@ func (s *Service) Create(ctx context.Context, account string, r CreateRequest) (
 		if exists {
 			return ErrConflict
 		}
-		if _, err = tx.Exec(ctx, `INSERT INTO teams(team_id,owner_account,generation) VALUES($1,$2,1)`, r.TeamID, account); err != nil {
+		if _, err = tx.Exec(ctx, `INSERT INTO teams(team_id,owner_account,generation,display_name) VALUES($1,$2,1,$3)`, r.TeamID, account, cmp.Or(r.Name, r.TeamID)); err != nil {
 			return err
-		}
-		if r.Name != "" {
-			if _, err = tx.Exec(ctx, `UPDATE teams SET display_name=$2 WHERE team_id=$1`, r.TeamID, r.Name); err != nil {
-				return err
-			}
 		}
 		if _, err = tx.Exec(ctx, `INSERT INTO team_members(team_id,account_id,membership_generation,role,active) VALUES($1,$2,1,'member',true)`, r.TeamID, account); err != nil {
 			return err
@@ -129,6 +125,14 @@ func (s *Service) mutate(ctx context.Context, account, team, op, kind string, ex
 				}
 				if owner != account {
 					return ErrForbidden
+				}
+			} else if machine, ok := grantedMachine(request); ok { // its owner may be no admin
+				actor, ok := currentMember(t, account)
+				if !ok || t.Deleted {
+					return ErrForbidden
+				}
+				if err := managesMachineAccessTx(ctx, tx, team, account, machine, actor); err != nil {
+					return err
 				}
 			} else if err := replayAuthority(t, out, account, kind, request); err != nil {
 				return err
@@ -188,6 +192,19 @@ func (s *Service) mutate(ctx context.Context, account, team, op, kind string, ex
 			metadata["audience"] = r.Audience
 			metadata["capabilities"] = r.Capabilities
 			metadata["active"] = r.Active
+		case MachineAccessChange:
+			metadata["machine_id"] = r.MachineID
+			metadata["active"] = len(r.Add) > 0
+			metadata["capabilities"] = r.Add
+			if len(r.Add) == 0 {
+				metadata["capabilities"] = r.Remove // policy.updated beside it has every changed line
+			}
+			switch {
+			case r.Everyone && len(r.AccountIDs) == 0:
+				metadata["audience"] = "all_members"
+			case !r.Everyone && len(r.AccountIDs) == 1:
+				metadata["audience"], metadata["target_account"] = "selected_member", r.AccountIDs[0]
+			}
 		case TerminalSessionGrantRequest:
 			metadata["terminal_session_id"] = r.TerminalSessionID
 			metadata["target_account"] = r.AccountID
@@ -213,6 +230,17 @@ func (s *Service) mutate(ctx context.Context, account, team, op, kind string, ex
 	return out, err
 }
 
+// grantedMachine is the machine whose access request changes.
+func grantedMachine(request any) (string, bool) {
+	switch r := request.(type) {
+	case MachineGrantRequest:
+		return r.MachineID, true
+	case MachineAccessChange:
+		return r.MachineID, true
+	}
+	return "", false
+}
+
 // writeAccounts lists the accounts a team write decides on: the caller and the request's target account. nil means
 // the write needs every member (a machine write checks its owner, read inside the write) and takes the full read.
 func writeAccounts(account string, request any) []string {
@@ -224,6 +252,8 @@ func writeAccounts(account string, request any) []string {
 		target = r.AccountID
 	case MachineGrantRequest:
 		target = r.AccountID
+	case MachineAccessChange:
+		return append([]string{account}, r.AccountIDs...)
 	case TerminalSessionGrantRequest:
 		target = r.AccountID
 	case AttachRequest:
@@ -284,15 +314,15 @@ func (s *Service) Mutate(ctx context.Context, account, team string, r MutationRe
 			if !found || !mayManageMember(actor.Role, target.Role) || !mayGrantRole(actor.Role, r.Role) {
 				return ErrForbidden
 			}
-			if target.DirectoryManaged {
+			if target.DirectoryRole {
 				return ErrDirectoryManaged
 			}
 			if !Allowed(r.Role, PermissionMembersManage) {
-				if _, err := tx.Exec(ctx, `UPDATE team_invitations SET cancelled_at=now() WHERE team_id=$1 AND created_by=$2 AND accepted_at IS NULL AND cancelled_at IS NULL`, team, r.AccountID); err != nil {
+				if err := endInvitationsOfTx(ctx, tx, team, r.AccountID); err != nil {
 					return err
 				}
 			}
-			_, err := tx.Exec(ctx, `UPDATE team_members SET role=$3 WHERE team_id=$1 AND account_id=$2`, team, r.AccountID, r.Role)
+			_, err := tx.Exec(ctx, `UPDATE team_members SET role=$3,directory_role_kept=directory_user_id IS NOT NULL WHERE team_id=$1 AND account_id=$2`, team, r.AccountID, r.Role)
 			return err
 		case "remove":
 			if !found || !mayManageMember(actor.Role, target.Role) {
@@ -319,11 +349,13 @@ func (s *Service) Mutate(ctx context.Context, account, team string, r MutationRe
 			if _, err := tx.Exec(ctx, `UPDATE team_members SET role='member' WHERE team_id=$1 AND account_id IN($2,$3)`, team, account, r.AccountID); err != nil {
 				return err
 			}
-			if _, err := tx.Exec(ctx, `UPDATE team_invitations SET cancelled_at=now() WHERE team_id=$1 AND created_by=$2 AND accepted_at IS NULL AND cancelled_at IS NULL`, team, account); err != nil {
+			if err := endInvitationsOfTx(ctx, tx, team, account); err != nil {
 				return err
 			}
-			_, err := tx.Exec(ctx, `UPDATE teams SET owner_account=$2 WHERE team_id=$1`, team, r.AccountID)
-			return err
+			if _, err := tx.Exec(ctx, `UPDATE teams SET owner_account=$2 WHERE team_id=$1`, team, r.AccountID); err != nil {
+				return err
+			}
+			return followTransferTx(ctx, tx, team, account)
 		case "delete":
 			if err := deleteTeamAllowedTx(ctx, tx, team, actor, r.Confirmation); err != nil {
 				return err
@@ -365,10 +397,18 @@ func DeleteTeamTx(ctx context.Context, tx *db.Tx, team string) error {
 		return err
 	}
 	for _, q := range []string{
+		// Its tunnels on people's own machines, which nobody could open or manage any more; their names are free again.
+		`UPDATE tunnel_leases SET end_reason='stopped' WHERE end_reason IS NULL AND tunnel_id IN (SELECT id FROM tunnels WHERE owner_team_id=$1)`,
+		`DELETE FROM endpoints WHERE owner_team_id=$1`,
+		`UPDATE tunnel_routes SET desired_state='deleted',deleted_at=now(),updated_at=now(),generation=generation+1 WHERE desired_state<>'deleted' AND tunnel_id IN (SELECT id FROM tunnels WHERE owner_team_id=$1)`,
+		`UPDATE tunnel_domains SET deleted_at=now(),updated_at=now(),generation=generation+1 WHERE deleted_at IS NULL AND tunnel_id IN (SELECT id FROM tunnels WHERE owner_team_id=$1)`,
+		`UPDATE tunnels SET desired_state='deleted',paused_by_plan=false,deleted_at=now(),updated_at=now(),generation=generation+1 WHERE owner_team_id=$1 AND deleted_at IS NULL`,
 		// A node others use goes to one of them, and it leaves the nodes of others. First: its members' relays change with it.
 		`SELECT paperboat.selfhost_hand_over_v1(server_id) FROM selfhost_servers WHERE scope_kind='team' AND scope_id=$1`,
 		`SELECT paperboat.selfhost_leave_all_v1('team',$1)`,
 		`UPDATE team_terminal_session_grants SET active=false,generation=generation+1 WHERE team_id=$1 AND active`, `UPDATE teams SET deleted_at=now() WHERE team_id=$1`, `UPDATE team_members SET active=false,membership_generation=membership_generation+1 WHERE team_id=$1 AND active`, `UPDATE team_resource_grants SET active=false,generation=generation+1 WHERE team_id=$1 AND active`, `UPDATE team_resource_bindings SET active=false,generation=generation+1 WHERE team_id=$1 AND active`, `UPDATE team_invitations SET cancelled_at=now() WHERE team_id=$1 AND accepted_at IS NULL AND cancelled_at IS NULL`, `DELETE FROM environment_vault_team_grants WHERE team_id=$1`, `DELETE FROM environment_vault_team_members WHERE team_id=$1`, `DELETE FROM environment_vault_scopes WHERE owner_kind='team' AND owner_id=$1`, `DELETE FROM environment_vault_teams WHERE team_id=$1`, `DELETE FROM recording_keys WHERE team_id=$1`, `DELETE FROM session_recordings WHERE team_id=$1`,
+		// Its company sign-in, and its domains: another team may prove them now.
+		`DELETE FROM team_sso_domains WHERE team_id=$1`, `DELETE FROM team_domain_proofs WHERE team_id=$1`, `DELETE FROM team_oidc_providers WHERE team_id=$1`, `DELETE FROM team_scim WHERE team_id=$1`, `DELETE FROM team_setup_links WHERE team_id=$1`, `DELETE FROM team_company_log WHERE team_id=$1`, `DELETE FROM team_company_failures WHERE team_id=$1`, `DELETE FROM sign_in_provider_trips WHERE team_id=$1`,
 		// The usage page's names and what late reports are matched to; retention removes the sums (deletedUsageTables).
 		`DELETE FROM bandwidth_paths WHERE workspace_id='team:'||$1`, `DELETE FROM native_usage_authorities WHERE workspace_id='team:'||$1`} {
 		if _, err := tx.Exec(ctx, q, team); err != nil {
@@ -575,10 +615,24 @@ func acceptTx(ctx context.Context, tx *db.Tx, account, locked, id, operation str
 	if err = capacity(ctx, tx, account, team); err != nil {
 		return out, err
 	}
-	if _, err = tx.Exec(ctx, `INSERT INTO team_members(team_id,account_id,membership_generation,role,active) VALUES($1,$2,1,$3,true) ON CONFLICT(team_id,account_id) DO UPDATE SET membership_generation=team_members.membership_generation+1,role=EXCLUDED.role,active=true,joined_at=now()`, team, account, role); err != nil {
+	// Whom the team invited by hand and its directory gives it no more is a member by hand: the next sync must not take them out.
+	const byHand = `EXISTS(SELECT 1 FROM team_invitations i WHERE i.invitation_id=$4 AND i.directory_user_id IS NULL)`
+	const listed = `EXISTS(SELECT 1 FROM team_scim_users s JOIN teams t USING(team_id) WHERE s.team_id=$1 AND s.id=team_members.directory_user_id AND s.active
+ AND (NOT t.directory_mapped_only OR EXISTS(SELECT 1 FROM team_scim_members g JOIN team_directory_group_roles r USING(team_id,group_id) WHERE g.team_id=$1 AND g.user_id=s.id)))`
+	if _, err = tx.Exec(ctx, `INSERT INTO team_members(team_id,account_id,membership_generation,role,active) VALUES($1,$2,1,$3,true) ON CONFLICT(team_id,account_id) DO UPDATE SET membership_generation=team_members.membership_generation+1,role=EXCLUDED.role,active=true,joined_at=now(),
+ directory_user_id=CASE WHEN team_members.directory_user_id LIKE 'grp:%' OR `+byHand+` AND NOT `+listed+` THEN NULL ELSE team_members.directory_user_id END,
+ directory_role_kept=team_members.directory_user_id NOT LIKE 'grp:%' IS TRUE AND `+byHand+` AND `+listed, team, account, role, id); err != nil {
 		return out, err
 	}
 	if _, err = tx.Exec(ctx, `UPDATE team_invitations SET recipient_account=$2,accepted_at=now() WHERE invitation_id=$1`, id, account); err != nil {
+		return out, err
+	}
+	// A directory that lists the person too links them, with their role and groups, in its next sync and not tomorrow.
+	if _, err = tx.Exec(ctx, `UPDATE team_scim SET revision=revision+1 WHERE team_id=$1`, team); err != nil {
+		return out, err
+	}
+	// What the policy says about the provider's groups holds for them from now on.
+	if _, err = FollowProviderGroupsTx(ctx, tx, team); err != nil {
 		return out, err
 	}
 	if err = advance(ctx, tx, team); err != nil {

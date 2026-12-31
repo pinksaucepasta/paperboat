@@ -2,6 +2,7 @@ package edgeset
 
 import (
 	"reflect"
+	"strings"
 	"testing"
 )
 
@@ -120,5 +121,15 @@ func TestRebalanceWaitsForEveryUsableRegion(t *testing.T) {
 	// europe was not measured yet: nothing can be said about it, so the pair stays.
 	if kept := Rebalance([]string{"india", "us"}, map[string]int{"india": 38, "us": 340}, usable, Size); !reflect.DeepEqual(kept, []string{"india", "us"}) {
 		t.Fatalf("kept %v, want the pair unchanged", kept)
+	}
+}
+
+// After a region was replaced the closer one of the new pair is first, unless the two are about as far.
+func TestAReplacedRegionKeepsTheCloserOneFirst(t *testing.T) {
+	for want, rtt := range map[string]map[string]int{"new,kept": {"kept": 80, "new": 10}, "kept,new": {"kept": 18, "new": 10}} {
+		pair := choose("account/a", []string{"gone", "kept"}, map[string]bool{"kept": true}, rtt, []string{"kept", "new"}, Size)
+		if got := strings.Join(nearestFirst(pair, rtt), ","); got != want {
+			t.Errorf("times %v: pair %s, want %s", rtt, got, want)
+		}
 	}
 }

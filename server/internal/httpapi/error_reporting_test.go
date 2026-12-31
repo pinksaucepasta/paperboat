@@ -45,7 +45,7 @@ func TestPendingEndpointsLogsActualFailureCauseSafely(t *testing.T) {
 	err := errors.Join(syscall.ECONNREFUSED, errors.New("DB_SECRET_CANARY"))
 	pendingEndpoints(pendingEndpointReaderFunc(func(context.Context, string, time.Time) ([]peeridentity.EndpointEnrollmentRequest, error) {
 		return nil, err
-	})).ServeHTTP(response, request)
+	}), nil).ServeHTTP(response, request)
 
 	if response.Code != http.StatusServiceUnavailable {
 		t.Fatalf("status=%d body=%s", response.Code, response.Body.String())
@@ -92,7 +92,7 @@ func TestClientCancelledRequestProducesNoFailureReport(t *testing.T) {
 	response := httptest.NewRecorder()
 	pendingEndpoints(pendingEndpointReaderFunc(func(context.Context, string, time.Time) ([]peeridentity.EndpointEnrollmentRequest, error) {
 		return nil, context.Canceled
-	})).ServeHTTP(response, request)
+	}), nil).ServeHTTP(response, request)
 	if strings.Contains(logs.String(), reference) {
 		t.Fatalf("a client-cancelled request was logged as a server failure: %s", logs.String())
 	}

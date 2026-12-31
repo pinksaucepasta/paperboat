@@ -3,14 +3,15 @@
 package supportreport
 
 import (
+	"cmp"
 	"context"
 	"errors"
+	"github.com/pinksaucepasta/paperboat/shared/clientreport"
 	"github.com/pinksaucepasta/paperboat/shared/httpaccess"
 	"github.com/pinksaucepasta/paperboat/shared/redact"
 	"github.com/pinksaucepasta/paperboat/shared/reporting"
 	"log/slog"
 	"net/http"
-	"path/filepath"
 	"regexp"
 	"runtime"
 	"strconv"
@@ -21,6 +22,7 @@ import (
 
 	"github.com/getsentry/sentry-go"
 	"github.com/google/uuid"
+	"github.com/pinksaucepasta/paperboat/server/internal/buildinfo"
 	serverdiagnostics "github.com/pinksaucepasta/paperboat/server/internal/diagnostics"
 )
 
@@ -42,6 +44,10 @@ type Config struct {
 	LogsEnabled, MetricsEnabled *bool
 	TracesSampleRate            *float64
 	PlatformMetricNames         []string
+	// Projects are the DSNs of the projects of their own that pb, app, relay and edge have (reportProject); any other
+	// report goes to DSN.
+	Projects  map[string]string
+	Transport http.RoundTripper // nil: the usual one
 }
 type Record struct {
 	ID             string    `json:"id"`
@@ -85,9 +91,12 @@ type item struct {
 	stack      *sentry.Stacktrace
 	unexpected bool
 	trace      sentry.Context
+	node       string // the relay or edge that sent it: only the tracker gets it
 }
 type Service struct {
-	flood            *reporting.FloodGuard // repeated identical faults reach Sentry a few times, then once an hour
+	projects         map[string]*sentry.Client // by reportProject
+	clientFlood      *reporting.FloodGuard     // flood for pb and the app, which must not use up the server's own
+	flood            *reporting.FloodGuard     // repeated identical faults reach Sentry a few times, then once an hour
 	store            Store
 	client           *sentry.Client
 	release          string
@@ -101,6 +110,8 @@ type Service struct {
 	failures         reporting.MinuteCounter // under mu
 	// rejections is its own budget, so frequent refusals never crowd out failure records.
 	rejections            reporting.MinuteCounter // under mu
+	clients               reporting.MinuteCounter // under mu; CaptureClient
+	nodes                 reporting.MinuteCounter // under mu; CaptureNode
 	signals               *signalState
 	logger                *slog.Logger
 	cleanupFailures       atomic.Uint64
@@ -198,12 +209,16 @@ func New(store Store, cfg Config) (*Service, error) {
 	}
 	release := cfg.Release
 	if release == "" {
-		release = "development"
+		release = cmp.Or(buildinfo.Version, "development")
 	}
 	if !tokenPattern.MatchString(release) {
 		return nil, ErrInvalid
 	}
-	s := &Service{flood: reporting.NewFloodGuard(""), store: store, release: release, environment: cfg.Environment, region: cfg.Region, instance: cfg.Instance, nodeName: reporting.NodeName(), queue: make(chan item, QueueCapacity), logger: slog.Default()}
+	if cfg.Transport == nil {
+		//paperboat:allow-source-policy default-http owner=supportreport reason=sdk_http_client_timeout_2s
+		cfg.Transport = http.DefaultTransport
+	}
+	s := &Service{flood: reporting.NewFloodGuard(""), clientFlood: reporting.NewFloodGuard(""), projects: map[string]*sentry.Client{}, store: store, release: release, environment: cfg.Environment, region: cfg.Region, instance: cfg.Instance, nodeName: reporting.NodeName(), queue: make(chan item, QueueCapacity), logger: slog.Default()}
 	options := sentry.ClientOptions{}
 	if err := s.configureSignals(cfg, &options); err != nil {
 		return nil, err
@@ -212,26 +227,36 @@ func New(store Store, cfg Config) (*Service, error) {
 		if cfg.DSN == "" || cfg.Release == "" || !tokenPattern.MatchString(cfg.Environment) {
 			return nil, ErrInvalid
 		}
-		transport := sentry.NewHTTPTransport()
-		transport.BufferSize = 32
-		transport.Timeout = 2 * time.Second
-		options.Dsn, options.Release, options.Environment = cfg.DSN, release, cfg.Environment
-		options.Transport, options.MaxBreadcrumbs = transport, -1
-		//paperboat:allow-source-policy default-http owner=supportreport reason=sdk_http_client_timeout_2s
-		options.HTTPTransport = sentryHTTPRoundTripper{service: s, base: http.DefaultTransport}
+		options.Release, options.Environment, options.MaxBreadcrumbs = release, cfg.Environment, -1
+		options.HTTPTransport = sentryHTTPRoundTripper{service: s, base: cfg.Transport}
 		options.Integrations = func([]sentry.Integration) []sentry.Integration { return nil }
 		options.BeforeSend = func(e *sentry.Event, _ *sentry.EventHint) *sentry.Event {
 			out := sanitize(e)
-			if out != nil {
+			if out != nil && out.Tags["node"] == "" { // a node is not where this server is
 				s.fleetTags(out.Tags)
 			}
 			return out
 		}
-		client, err := sentry.NewClient(options)
-		if err != nil {
-			return nil, ErrInvalid
+		newClient := func(dsn string) (*sentry.Client, error) {
+			options, transport := options, sentry.NewHTTPTransport()
+			transport.BufferSize = 32
+			transport.Timeout = 2 * time.Second
+			options.Dsn, options.Transport = dsn, transport
+			client, err := sentry.NewClient(options)
+			if err != nil {
+				return nil, ErrInvalid
+			}
+			return client, nil
 		}
-		s.client = client
+		var err error
+		if s.client, err = newClient(cfg.DSN); err != nil {
+			return nil, err
+		}
+		for project, dsn := range cfg.Projects {
+			if s.projects[project], err = newClient(dsn); err != nil {
+				return nil, err
+			}
+		}
 	}
 	return s, nil
 }
@@ -459,13 +484,28 @@ func (s *Service) ObserveFailureWithStack(ctx context.Context, component, operat
 // maxRejectionsPerMinute bounds stored refusals per server process; failures keep their own 120.
 const maxRejectionsPerMinute = 600
 
+// NormalAnswer reports HTTP responses that are normal by design and must not be recorded as errors:
+// a waiting device sign-in poll, an endpoint or config a server/machine lacks. An edge's
+// "not found" page is recorded (the edge sends one per address and minute): its visitor reads a reference off it.
+// Real refusals (401, 403, conflicts such as 409 bucket_not_configured, and 5xx edge pages) stay recorded.
+func NormalAnswer(status int, code string) bool {
+	switch status {
+	case http.StatusBadRequest:
+		return code == "authorization_pending"
+	case http.StatusNotFound:
+		return code == "not_on_this_server" || code == "config_not_assigned"
+	default:
+		return false
+	}
+}
+
 // RecordRejection stores a refusal (a 4xx the caller can act on) under the request's support reference, so a
 // reference shown in an error response always resolves for support. No Sentry event: it is not a server fault.
 // Rows expire and are capped per account by the support_reports retention jobs.
 func (s *Service) RecordRejection(ctx context.Context, component, operation, code string, err error) Fault {
 	fault := ProjectFault(ctx, component, operation, "http_handler", code, err)
 	fault.Outcome, fault.Severity = "rejected", "warning"
-	if s == nil || !ValidReference(fault.SupportReference) {
+	if s == nil || !ValidReference(fault.SupportReference) || NormalAnswer(fault.HTTPStatus, code) {
 		return fault
 	}
 	return s.enqueue(ctx, fault, nil, false, true)
@@ -477,7 +517,7 @@ func (s *Service) RecordRejection(ctx context.Context, component, operation, cod
 func (s *Service) RecordReferenced(ctx context.Context, reference, operation, code string, status int) Fault {
 	fault := ProjectFault(ctx, "paperboat-server", operation, "http_handler", code, WithDiagnosticStatus(status, errReferencedRefusal))
 	fault.Outcome, fault.Severity, fault.SupportReference = "rejected", "warning", reference
-	if s == nil || !ValidReference(reference) {
+	if s == nil || !ValidReference(reference) || NormalAnswer(status, code) {
 		return fault
 	}
 	return s.enqueue(ctx, fault, nil, false, true)
@@ -516,31 +556,39 @@ func (s *Service) enqueue(ctx context.Context, fault Fault, stack *sentry.Stackt
 	s.mu.Unlock()
 	record := recordFromFault(fault, NewReference(), owner, request, s.release, now)
 	record.SourceFile, record.SourceFunction, record.SourceLine = sourceLocation(stack)
-	if s.client != nil && unexpected {
-		record.Reporting = "unconfirmed"
-		record.EventID = strings.ReplaceAll(uuid.NewString(), "-", "")
+	s.queueRecord(ctx, record, fault, stack, unexpected)
+	return fault
+}
+
+// queueRecord hands an admitted record to Run, which stores it and sends an unexpected one to the tracker.
+func (s *Service) queueRecord(ctx context.Context, record Record, fault Fault, stack *sentry.Stacktrace, unexpected bool) {
+	s.queueItem(ctx, item{record: record, fault: fault, stack: cleanStack(stack), unexpected: unexpected})
+}
+
+func (s *Service) queueItem(ctx context.Context, value item) {
+	if s.client != nil && value.unexpected {
+		value.record.Reporting = "unconfirmed"
+		value.record.EventID = strings.ReplaceAll(uuid.NewString(), "-", "")
 	} else if s.client != nil {
-		record.Reporting = "filtered"
+		value.record.Reporting = "filtered"
 	}
-	var trace sentry.Context
 	if span := sentry.SpanFromContext(ctx); span != nil {
-		trace = sentry.Context{"trace_id": span.TraceID, "span_id": span.SpanID}
+		value.trace = sentry.Context{"trace_id": span.TraceID, "span_id": span.SpanID}
 	}
 	if !s.beginAdmission() {
 		s.dropped.Add(1)
 		s.sdkSubmissionsDropped.Add(1)
-		return fault
+		return
 	}
 	s.pending.Add(1)
 	select {
-	case s.queue <- item{record: record, fault: fault, stack: cleanStack(stack), unexpected: unexpected, trace: trace}:
+	case s.queue <- value:
 	default:
 		s.pending.Add(-1)
 		s.dropped.Add(1)
 		s.sdkSubmissionsDropped.Add(1)
 	}
 	s.endAdmission()
-	return fault
 }
 
 func recordFromFault(fault Fault, id, owner, request, release string, at time.Time) Record {
@@ -699,14 +747,8 @@ func (s *Service) observeCleanup(ctx context.Context, reference string, failed *
 
 func (s *Service) process(ctx context.Context, value item) {
 	defer s.pending.Add(-1) // Flush waits for a report Run has taken off the queue
-	c, cancel := context.WithTimeout(ctx, 2*time.Second)
-	err := s.store.Save(c, value.record)
-	cancel()
-	if err != nil {
-		s.dropped.Add(1)
-		s.observeStoreFailure(ctx, value.record, err)
-	} else {
-		s.observeStoreRecovery(ctx, value.record)
+	if value.node == "" {
+		s.save(ctx, value.record)
 	}
 	if s.client == nil || !value.unexpected {
 		return
@@ -716,23 +758,42 @@ func (s *Service) process(ctx context.Context, value item) {
 		s.sdkSubmissionsDropped.Add(1)
 		return
 	}
+	flood := s.flood
+	switch {
+	case value.node != "": // bounded per node before it came here (controlplane), so that no node uses up another's share
+		flood, e.Tags["node"] = nil, value.node
+	case clientreport.ValidComponent(value.fault.Component):
+		flood = s.clientFlood
+	}
 	// Two unhealthy routes are two failures: one must not crowd out the other.
-	if ok, _ := s.flood.Admit(value.fault.Component + "/" + value.fault.Operation + "/" + value.fault.Stage + "/" + value.fault.Code + "/" + value.fault.Cause + "/" + value.fault.Dispatch[routeTemplateTag]); !ok {
+	if ok, _ := flood.Admit(value.fault.Component + "/" + value.fault.Operation + "/" + value.fault.Stage + "/" + value.fault.Code + "/" + value.fault.Cause + "/" + value.fault.Dispatch[routeTemplateTag]); !ok {
 		s.sdkSubmissionsDropped.Add(1)
 		return
 	}
-	e.EventID, e.Timestamp, e.Release = sentry.EventID(value.record.EventID), value.record.At, s.release
+	e.EventID, e.Timestamp, e.Release = sentry.EventID(value.record.EventID), value.record.At, value.record.Release
 	if value.trace != nil {
 		if e.Contexts == nil {
 			e.Contexts = make(map[string]sentry.Context)
 		}
 		e.Contexts["trace"] = value.trace
 	}
-	if s.client.CaptureEvent(e, nil, nil) == nil {
+	if s.trackerFor(value.fault.Component).CaptureEvent(e, nil, nil) == nil {
 		s.sdkSubmissionsDropped.Add(1)
 	} else if value.fault.sent != nil {
 		value.fault.sent.Store(true)
 	}
+}
+
+func (s *Service) save(ctx context.Context, record Record) {
+	c, cancel := context.WithTimeout(ctx, 2*time.Second)
+	err := s.store.Save(c, record)
+	cancel()
+	if err != nil {
+		s.dropped.Add(1)
+		s.observeStoreFailure(ctx, record, err)
+		return
+	}
+	s.observeStoreRecovery(ctx, record)
 }
 
 func storeFaultContext(ctx context.Context, record Record) context.Context {
@@ -851,11 +912,14 @@ func cleanStack(stack *sentry.Stacktrace) *sentry.Stacktrace {
 		if line < 1 || line > 1_000_000 {
 			line = 0
 		}
-		out.Frames = append(out.Frames, sentry.Frame{Function: reporting.SafeSourceFunction(f.Function), Module: reporting.SafeSourceFunction(f.Module), Filename: safeSourceFile(frameFilename(f)), Lineno: line, InApp: f.InApp})
+		out.Frames = append(out.Frames, sentry.Frame{Function: reporting.SafeSourceFunction(f.Function), Module: reporting.SafeSourceFunction(f.Module), Filename: frameFilename(f), Lineno: line, InApp: f.InApp})
 	}
 	return out
 }
 func sanitize(e *sentry.Event) *sentry.Event {
+	if reportProject(e.Tags["component"]) != "" {
+		return clientEvent(e)
+	}
 	// Rebuild instead of trying to blacklist an evolving SDK event schema.
 	if !ValidReference(e.Tags["support_reference"]) || e.Tags["component"] != "paperboat-server" || !validOperation(e.Tags["operation"]) || !knownFaultCode(e.Tags["code"]) || !knownStage(e.Tags["stage"]) || !knownCause(e.Tags["cause"]) || safeErrorTypeValue(e.Tags["error_type"]) == "" || !validFaultOutcome(e.Tags["outcome"]) || !validFaultSeverity(e.Tags["severity"]) {
 		return nil
@@ -863,7 +927,7 @@ func sanitize(e *sentry.Event) *sentry.Event {
 	if ref := e.Tags["correlation_id"]; ref != "" && serverdiagnostics.NormalizeRequestID(ref) == "" {
 		return nil
 	}
-	if file := e.Tags["source_file"]; file != "" && safeSourceFile(file) != file {
+	if file := e.Tags["source_file"]; file != "" && !reporting.ValidSourceFile(file) {
 		return nil
 	}
 	if function := e.Tags["source_function"]; function != "" && reporting.SafeSourceFunction(function) != function {
@@ -990,14 +1054,14 @@ func sourceLocation(stack *sentry.Stacktrace) (string, string, int) {
 		if sourceWrapper(function) {
 			continue
 		}
-		return safeSourceFile(frameFilename(f)), reporting.SafeSourceFunction(f.Function), safeSourceLine(f.Lineno)
+		return frameFilename(f), reporting.SafeSourceFunction(f.Function), safeSourceLine(f.Lineno)
 	}
 	return "", "", 0
 }
 
 func sourceWrapper(function string) bool {
 	for _, name := range []string{"captureSupportFailure", "writeErrorDetails", "writeError", "writePanicError", "writeTunnelAPIError", "writeTunnelAPIErrorWithValues", "writeAttachmentServiceError",
-		"(*Monitor).Capture", "(*Monitor).ReportGoroutinePanics.func1"} { // jobmonitor's command fault and panic reporters
+		"(*Reporter).Capture", "(*Reporter).ReportGoroutinePanics.func1"} { // commandreport's
 		if function == name || strings.HasSuffix(function, "."+name) {
 			return true
 		}
@@ -1013,14 +1077,10 @@ func safeSourceLine(line int) int {
 }
 
 func frameFilename(frame sentry.Frame) string {
-	path := frame.Filename
-	if path == "" {
-		path = frame.AbsPath
+	if frame.AbsPath != "" && (frame.Filename == "" || !strings.ContainsAny(frame.Filename, `/\`) && strings.ContainsAny(frame.AbsPath, `/\`)) {
+		return reporting.SafeSourceFile(frame.AbsPath)
 	}
-	if path == "" {
-		return ""
-	}
-	return filepath.Base(path)
+	return reporting.SafeSourceFile(frame.Filename)
 }
 
 func (s *Service) close(ctx context.Context) {
@@ -1031,7 +1091,12 @@ func (s *Service) close(ctx context.Context) {
 		s.stopAdmission()
 		if s.client != nil {
 			s.flushStatus.Store(flushInProgress)
-			if s.client.FlushWithContext(ctx) {
+			drained := s.client.FlushWithContext(ctx)
+			for _, client := range s.projects {
+				drained = client.FlushWithContext(ctx) && drained
+				client.Close()
+			}
+			if drained {
 				s.flushStatus.Store(flushDrained)
 				s.logFlushStatus(ctx, slog.LevelInfo, "Sentry reporting shutdown drained", "drained")
 			} else {

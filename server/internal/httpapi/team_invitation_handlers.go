@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"github.com/pinksaucepasta/paperboat/server/internal/teams"
+	"github.com/pinksaucepasta/paperboat/shared/paging"
 	"math"
 	"net/http"
 	"strconv"
@@ -43,12 +44,16 @@ func registerTeamInvitationRoutes(mux *http.ServeMux, service teamAPI, read, wri
 			writeError(w, r, 400, "invalid_request", "Direction must be received or sent.")
 			return
 		}
+		if r.PathValue("team_id") == "" && teamPin(r.Context()) != "" { // invitations are to the person, not to the token's team
+			writeJSON(w, 200, SuccessResponse{Data: paging.ByOffset([]teams.InvitationSummary{}, query.Limit, query.Offset, 0)})
+			return
+		}
 		items, total, err := discovery.InvitationInventory(r.Context(), account, r.PathValue("team_id"), query.Q, query.State, query.Owner, direction, query.Limit, query.Offset)
 		if err != nil {
 			writeError(w, r, 503, "invitations_unavailable", "Invitations could not be loaded.", err)
 			return
 		}
-		writeJSON(w, 200, SuccessResponse{Data: map[string]any{"items": items, "pagination": inventoryPagination(query.Limit, query.Offset, total, len(items))}})
+		writeJSON(w, 200, SuccessResponse{Data: paging.ByOffset(items, query.Limit, query.Offset, total)})
 	}))
 	mux.Handle("GET /v1/team-invitations", list)
 	mux.Handle("GET /v1/teams/{team_id}/invitations", list)
@@ -75,7 +80,7 @@ func registerTeamInvitationRoutes(mux *http.ServeMux, service teamAPI, read, wri
 		case errors.Is(err, teams.ErrInvalid):
 			writeError(w, r, 400, "invalid_request", "Provide a valid operation_id.")
 		case errors.Is(err, teams.ErrSuspended):
-			writeError(w, r, 409, "team_suspended", teams.ErrSuspended.Error())
+			writeError(w, r, 409, "team_suspended", teamSuspendedMessage)
 		case errors.Is(err, teams.ErrDomainNotVerified):
 			writeError(w, r, 400, "invitation_domain_not_verified", teams.ErrDomainNotVerified.Error())
 		case errors.Is(err, teams.ErrSeatRequired):

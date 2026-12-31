@@ -55,7 +55,7 @@ set `PAPERBOAT_DIAGNOSTICS_MODULE` to the upstream module and
 as Docker build arguments. The pinned builder/runtime images and upstream license
 are included; no unavailable upstream container tag is required. The entrypoint reads the
 mounted credential files and refuses missing or empty credentials. The store runs on a host of its own (pbh's proxy
-holds 80 and 443 on the server host); the server reaches it through `PAPERBOAT_DIAGNOSTICS_OBJECT_ENDPOINT` in its settings file.
+holds 80 and 443 on the server host); set it in the admin panel under Settings, Server, File storage.
 
 Install the distribution's `python3-boto3` on the managed VPS and run
 `verify-diagnostics.py --endpoint <configured-HTTPS-endpoint> --region <region>
@@ -177,15 +177,15 @@ A count of 0 means the container started before the file existed: `pbh restart r
 at a time. Neither component sends an event at startup, so a quiet GlitchTip project does not show that
 reporting works; this check does.
 
-**Error logs become events.** Every Error-level log record of the server, edge, relay, `pbh`,
-`paperboat-watchdog` and `pb` becomes an error event (`shared/logging`), as do the edge's failed requests and data
+**Error logs become events.** Every Error-level log record of the server, edge, relay, `pbh`
+and `pb` becomes an error event (`shared/logging`), as do the edge's failed requests and data
 carrier streams, unless the code already reported that failure itself. The same off switch as other error reports
 turns these off. An event carries no text of the log record: not its message and no attribute value. It is titled
 and grouped by source file, line and function, plus the error's cause and type names. One source line
 sends 3 events at once and then one per 10 minutes, with the number held back (`suppressed_events`) on the next one.
 All log events together are at most 10 in any hour and explicit failure reports at most 20, so 30 error events in
 all. `pb`, edge, relay and `pbh` keep these limits across restarts in `sentry-flood.json` beside their state; the
-server and `paperboat-watchdog` keep them for the life of the process.
+server keeps them for the life of the process.
 
 **Every failure report names its cause.** Error events and failure records carry `error_message`: the error's own
 text with its values replaced (`shared/redact.ErrorText`), for example `sync durable: lease conflict` or
@@ -399,7 +399,7 @@ line (rows, commit, image tag) and keep the previous image tag until the smoke r
 
 **Error reporting on managed nodes.** `pbh` passes `PAPERBOAT_REPORTING_REQUIRED=1` to the relay and edge containers
 of a `global` claim whose host has the `sentry-dsn` file, or whose settings file says `PAPERBOAT_REPORTING_REQUIRED=1` (needs the new `pbh`, and applies when a container is created, so with the next image). Such a node
-without a usable DSN (see `helper/deploy/README.md`) serves traffic and
+without a usable DSN (see `docs/self-hosting.md`) serves traffic and
 heartbeats as before, but its private `/readyz` (edge `127.0.0.1:7278`, relay `127.0.0.1:7280`) answers 503 with
 `reporting_unconfigured`, and it logs `reporting_unconfigured` as an Error every 5 minutes. Launch checklist: on every
 managed node `curl -s 127.0.0.1:7278/metrics` and `curl -s 127.0.0.1:7280/metrics` show
@@ -620,8 +620,8 @@ its own self-hosted servers; never mixed). What the system does without help:
   edge (`worker_edge_sets`).
 
 Flood and DDoS layers (spark plan `research-edge-ddos-abuse.md`): provider scrubbing for volume, then
-pbh's nftables guard per source address (helper/deploy/README.md), then the edge's per-address and
-per-name limits, then byte pacing per publication and account (`edge_ingress_limits`) and, for Free-owned publications, the Free request rates (`edge_ingress_limits.free_requests`). Paperboat-run edges only: a customer-owned self-hosted edge is sent the zero set and enforces none of them. A null-routed
+pbh's nftables guard per source address (`helper/cmd/pbh/edge_guard.go`), then the edge's per-address and
+per-name limits, then byte pacing per publication and account (`edge_ingress_limits`). Paperboat-run edges only: a customer-owned self-hosted edge is sent the zero set and enforces none of them. A null-routed
 edge drops out of DNS within the 60 s TTL like any other dead edge. Gap (2026-11-11): the managed
 pair is build-host and database-test-host, and both run at Oracle Cloud (AS31898), so one provider-wide null-route or
 outage takes both; the fallback needs a host at a second provider to close it.

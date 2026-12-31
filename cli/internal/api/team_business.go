@@ -21,10 +21,11 @@ type ActivityEvent struct {
 	Area       string    `json:"area"`
 	Phrase     string    `json:"phrase"`
 	Actor      struct {
-		Kind    string `json:"kind"`
-		ID      string `json:"id"`
-		Email   string `json:"email,omitempty"`
-		TokenID string `json:"token_id,omitempty"`
+		Kind        string `json:"kind"`
+		ID          string `json:"id"`
+		Email       string `json:"email,omitempty"`
+		DisplayName string `json:"display_name,omitempty"`
+		TokenID     string `json:"token_id,omitempty"`
 	} `json:"actor"`
 	Target    ActivityTarget   `json:"target"`
 	Targets   []ActivityTarget `json:"targets,omitempty"`
@@ -100,8 +101,7 @@ func cloneValues(in url.Values) url.Values {
 
 // TeamIdentity is a team's SSO and directory sync state.
 type TeamIdentity struct {
-	SSOAddon     bool `json:"sso_addon"`
-	SCIMAddon    bool `json:"scim_addon"`
+	SAMLAddon    bool `json:"saml_addon"`
 	Organization bool `json:"organization"`
 	CanManage    bool `json:"can_manage"`
 	SSO          struct {
@@ -119,15 +119,19 @@ type TeamIdentity struct {
 		Exempt         []string `json:"exempt"`
 	} `json:"sso"`
 	Directory struct {
-		Directory *struct {
-			Type  string `json:"type"`
-			State string `json:"state"`
-		} `json:"directory"`
+		Enabled bool   `json:"enabled"`
+		BaseURL string `json:"base_url"`
+		Tokens  []struct {
+			ID         string     `json:"id"`
+			CreatedAt  time.Time  `json:"created_at"`
+			LastUsedAt *time.Time `json:"last_used_at"`
+		} `json:"tokens"`
 		Users  int `json:"users"`
 		Groups []struct {
-			ID   string `json:"id"`
-			Name string `json:"name"`
-			Role string `json:"role"`
+			ID      string `json:"id"`
+			Name    string `json:"name"`
+			Role    string `json:"role"`
+			Members int    `json:"members"`
 		} `json:"groups"`
 		MappedOnly bool       `json:"mapped_only"`
 		SyncedAt   *time.Time `json:"synced_at,omitempty"`
@@ -145,7 +149,7 @@ func (c *Client) TeamIdentity(ctx context.Context, team string) (TeamIdentity, e
 	return out, err
 }
 
-// TeamIdentityPortal returns a short-lived WorkOS Admin Portal link (intent: domain_verification, sso, dsync).
+// TeamIdentityPortal returns a short-lived WorkOS Admin Portal link (intent: domain_verification, sso).
 func (c *Client) TeamIdentityPortal(ctx context.Context, team, intent string) (string, error) {
 	var out struct {
 		URL string `json:"url"`
@@ -174,7 +178,19 @@ func (c *Client) SetTeamSSOExempt(ctx context.Context, team, account string, exe
 	return out, err
 }
 
-// TeamDirectorySettings maps directory groups to roles ("" removes) and sets mapped-only.
+// TeamSCIMToken is a new token for the team's identity provider; this answer is the only one that has it.
+type TeamSCIMToken struct {
+	Token   string `json:"token"`
+	BaseURL string `json:"base_url"`
+}
+
+func (c *Client) CreateTeamSCIMToken(ctx context.Context, team string) (TeamSCIMToken, error) {
+	var out TeamSCIMToken
+	err := c.do(ctx, http.MethodPost, teamIdentityPath(team, "/scim/tokens"), nil, &out)
+	return out, err
+}
+
+// TeamDirectorySettings maps groups of the provider to roles ("" removes) and sets mapped-only.
 type TeamDirectorySettings struct {
 	MappedOnly *bool             `json:"mapped_only,omitempty"`
 	GroupRoles map[string]string `json:"group_roles,omitempty"`

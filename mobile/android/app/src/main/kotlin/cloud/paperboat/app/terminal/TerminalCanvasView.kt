@@ -21,12 +21,16 @@ import android.view.MenuItem
 import android.view.MotionEvent
 import android.view.ScaleGestureDetector
 import android.view.View
+import android.view.ViewConfiguration
 import android.view.accessibility.AccessibilityManager
 import androidx.core.view.ViewCompat
 import cloud.paperboat.app.R
 import android.view.accessibility.AccessibilityNodeInfo
 import android.widget.OverScroller
+import android.window.OnBackInvokedCallback
+import android.window.OnBackInvokedDispatcher
 import kotlin.math.ceil
+import kotlin.math.hypot
 import kotlin.math.max
 import kotlin.math.min
 import kotlin.math.roundToInt
@@ -56,22 +60,6 @@ private class TerminalTypefaces(context: Context) {
     }
 }
 
-/**
- * Selection operations backed by the native terminal. The terminal owns the
- * selection state; the canvas only drives gestures and renders the result.
- */
-internal interface TerminalSelectionDelegate {
-  fun selectWordAt(col: Int, row: Int): Boolean
-
-  fun extendSelection(anchorCol: Int, anchorRow: Int, col: Int, row: Int)
-
-  fun selectAll(): Boolean
-
-  fun clearSelection()
-
-  fun selectionText(): String?
-}
-
 // Adapted from T3 Code (MIT): apps/mobile/modules/t3-terminal/android/src/main/java/expo/modules/t3terminal/TerminalCanvasView.kt
 // Changes: JetBrains Mono assets instead of ReactFontManager, theme selection color, pinch-to-zoom, cells on whole pixels,
 // TerminalGlyphs.
@@ -87,9 +75,18 @@ internal class TerminalCanvasView(context: Context) : View(context) {
 
     private const val SPEAK_DELAY_MS = 400L
 
+    // One row of a drag past the screen's edge.
+    private const val EDGE_SCROLL_MS = 60L
+
 
     private const val MENU_COPY = 1
     private const val MENU_SELECT_ALL = 2
+    private const val MENU_PASTE = 3
+
+    // Which end of the selection a drag moves, see GhosttyBridge.nativeAnchorSelection.
+    private const val GRABBED_NONE = 0
+    private const val GRABBED_START = 1
+    private const val GRABBED_END = 2
     private const val HANDLE_COLOR = 0xFF7AA2F7.toInt()
   }
 
@@ -181,7 +178,7 @@ internal class TerminalCanvasView(context: Context) : View(context) {
     object : ScaleGestureDetector.SimpleOnScaleGestureListener() {
       override fun onScaleBegin(detector: ScaleGestureDetector): Boolean {
         pinchSize = fontSizeSp
-        return !dragSelecting
+        return !selectionActive
       }
 
       override fun onScale(detector: ScaleGestureDetector): Boolean {
@@ -196,28 +193,35 @@ internal class TerminalCanvasView(context: Context) : View(context) {
   private val handlePaint = Paint(Paint.ANTI_ALIAS_FLAG)
   private var selectionActive = false
   private var dragSelecting = false
-  private var draggingHandle = false
-  private var anchorCol = 0
-  private var anchorRow = 0
-  private var extentCol = 0
-  private var extentRow = 0
-
-  // Word-snapped span from the initial long-press; extending anchors to the
-  // far word edge so the word never shrinks mid-drag.
-  private var wordStartCol = 0
-  private var wordStartRow = 0
-  private var wordEndCol = 0
-  private var wordEndRow = 0
   private var actionMode: ActionMode? = null
+  private var actionBounds = Rect()
 
-  // Actual selection endpoints in viewport cells, derived from the decoded
-  // frame (word-snap can extend past the pressed cell). Drive handle
-  // placement and hit testing.
-  private var selectionEndpointsValid = false
-  private var selectionStartCol = 0
-  private var selectionStartRow = 0
-  private var selectionEndCol = 0
-  private var selectionEndRow = 0
+  // Android 13 and newer: the selection's own Back, an OnBackInvokedCallback while there is a selection.
+  private var backCallback: Any? = null
+
+  // Where the selection's ends are in the current frame; they drive the handles and the menu's place.
+  private var ends: SelectionEnds? = null
+
+  // The drag under way: where the finger is, how far it is from the cell it moves, and that cell as last sent.
+  private var dragX = 0f
+  private var dragY = 0f
+  private var grabDx = 0f
+  private var grabDy = 0f
+  private var extent = -1 to -1
+  private var dragMoved = false // a still finger trembles; that is no drag
+  private val touchSlop = ViewConfiguration.get(context).scaledTouchSlop
+  private var edgeScrolling = false
+  private val edgeScroller = object : Runnable {
+    override fun run() {
+      val rows = edgeRows()
+      edgeScrolling = dragSelecting && rows != 0
+      if (!edgeScrolling) return
+      scrollBy(rows)
+      extent = -1 to -1 // the same cell of the screen now holds other text
+      extendSelectionToFinger()
+      postDelayed(this, EDGE_SCROLL_MS)
+    }
+  }
 
   /** The text sizes allowed; set by the owner before the first size. */
   lateinit var fontRange: FontRange
@@ -250,7 +254,7 @@ internal class TerminalCanvasView(context: Context) : View(context) {
     frame = value
     if (accessibility?.isEnabled == true) speakChanges(value) else spokenLines = null
     cursorOn = true
-    updateSelectionEndpoints()
+    updateSelectionEnds()
     removeCallbacks(cursorBlink)
     if (value.cursorBlinking && value.cursorVisible) postDelayed(cursorBlink, 500)
     invalidate()
@@ -315,14 +319,37 @@ internal class TerminalCanvasView(context: Context) : View(context) {
   fun rowAtY(y: Float): Int = rowAt(y)
 
   /** Where [row] is, in this view's own coordinates. */
-  fun rowRect(row: Int): Rect = Rect(0, (contentPadding + row * cellHeightPx).toInt(), width, (contentPadding + (row + 1) * cellHeightPx).toInt())
+  fun rowRect(row: Int): Rect = geometry().let { Rect(0, it.top(row).toInt(), width, it.top(row + 1).toInt()) }
 
   fun resetSelectionState() {
     selectionActive = false
     dragSelecting = false
-    draggingHandle = false
-    selectionEndpointsValid = false
+    ends = null
+    removeCallbacks(edgeScroller)
+    edgeScrolling = false
+    releaseBack()
     actionMode?.finish()
+    invalidate()
+  }
+
+  // Back ends the selection and nothing else (Termux: TerminalView.onKeyPreIme). Android 13 and newer ask the window's
+  // callbacks, where this stands above Flutter's own; the floating menu registers none. Older ones send a key to the
+  // focused view (TerminalView.dispatchKeyEventPreIme).
+  private fun holdBack() {
+    if (Build.VERSION.SDK_INT < Build.VERSION_CODES.TIRAMISU) {
+      if ((parent as? View)?.hasFocus() != true) requestFocus()
+    } else if (backCallback == null) {
+      val dispatcher = findOnBackInvokedDispatcher() ?: return
+      val callback = OnBackInvokedCallback { clearSelection() }
+      dispatcher.registerOnBackInvokedCallback(OnBackInvokedDispatcher.PRIORITY_OVERLAY, callback)
+      backCallback = callback
+    }
+  }
+
+  private fun releaseBack() {
+    if (Build.VERSION.SDK_INT < Build.VERSION_CODES.TIRAMISU) return
+    (backCallback as? OnBackInvokedCallback)?.let { findOnBackInvokedDispatcher()?.unregisterOnBackInvokedCallback(it) }
+    backCallback = null
   }
 
   fun hasActiveSelection(): Boolean = selectionActive
@@ -508,9 +535,11 @@ internal class TerminalCanvasView(context: Context) : View(context) {
     return when {
       dragSelecting -> {
         when (event.actionMasked) {
-          MotionEvent.ACTION_MOVE -> extendSelectionTo(event.x, event.y)
+          MotionEvent.ACTION_MOVE -> dragTo(event.x, event.y)
           MotionEvent.ACTION_UP, MotionEvent.ACTION_CANCEL -> {
             dragSelecting = false
+            removeCallbacks(edgeScroller)
+            edgeScrolling = false
             showSelectionActions()
           }
         }
@@ -525,7 +554,9 @@ internal class TerminalCanvasView(context: Context) : View(context) {
     removeCallbacks(cursorBlink)
     removeCallbacks(flingRunnable)
     removeCallbacks(speak)
+    removeCallbacks(edgeScroller)
     actionMode?.finish()
+    releaseBack()
     super.onDetachedFromWindow()
   }
 
@@ -569,74 +600,81 @@ internal class TerminalCanvasView(context: Context) : View(context) {
     if (currentFrame.cursorStyle != 0 && currentFrame.cursorStyle != 2) drawCell(canvas, currentFrame, index, currentFrame.background, cell)
   }
 
-  private fun columnAt(px: Float): Int {
-    val cols = frame?.cols ?: return 0
-    return ((px - contentPadding) / cellWidthPx).toInt().coerceIn(0, max(cols - 1, 0))
+  private fun geometry(): CellGeometry {
+    val scale = frame?.let(::hostedScale) ?: 1f
+    return CellGeometry(contentPadding, cellWidthPx * scale, cellHeightPx * scale)
   }
 
-  private fun rowAt(py: Float): Int {
-    val rows = frame?.rows ?: return 0
-    return ((py - contentPadding) / cellHeightPx).toInt().coerceIn(0, max(rows - 1, 0))
-  }
+  private fun rowAt(py: Float): Int = geometry().row(py, frame?.rows ?: 0)
 
-  private fun startWordSelection(px: Float, py: Float) {
+  /** A long press: the word under the finger, or its cell, with the menu once the finger lifts. */
+  private fun startSelection(px: Float, py: Float) {
     val delegate = selectionDelegate ?: return
-    val col = columnAt(px)
-    val row = rowAt(py)
-    // Set before selectWordAt: the delegate re-renders synchronously and
-    // updateSelectionEndpoints only scans while a selection is active.
+    val shown = frame ?: return
+    val cells = geometry()
+    val col = cells.column(px, shown.cols)
+    val row = cells.row(py, shown.rows)
+    // Set before selectAt: the delegate re-renders synchronously, and the ends are read only while selecting.
+    // Dragging before the old menu goes: its dismissal then leaves the selection alone.
+    dragSelecting = true
+    actionMode?.finish()
     selectionActive = true
-    if (!delegate.selectWordAt(col, row)) {
+    if (!delegate.selectAt(col, row)) {
       selectionActive = false
+      dragSelecting = false
       return
     }
-    dragSelecting = true
-    draggingHandle = false
-    if (selectionEndpointsValid) {
-      wordStartCol = selectionStartCol
-      wordStartRow = selectionStartRow
-      wordEndCol = selectionEndCol
-      wordEndRow = selectionEndRow
-    } else {
-      wordStartCol = col
-      wordStartRow = row
-      wordEndCol = col
-      wordEndRow = row
-    }
-    anchorCol = wordStartCol
-    anchorRow = wordStartRow
-    extentCol = col
-    extentRow = row
+    holdBack()
+    delegate.anchorSelection(GRABBED_NONE)
+    startDrag(px, py, 0f, 0f, col to row)
     performHapticFeedback(HapticFeedbackConstants.LONG_PRESS)
   }
 
-  private fun extendSelectionTo(px: Float, py: Float) {
-    if (!selectionActive) return
-    val col = columnAt(px)
-    val row = rowAt(py)
-    if (col == extentCol && row == extentRow) return
-    extentCol = col
-    extentRow = row
-    if (!draggingHandle) {
-      val beforeWord = row < wordStartRow || (row == wordStartRow && col < wordStartCol)
-      if (beforeWord) {
-        anchorCol = wordEndCol
-        anchorRow = wordEndRow
-      } else {
-        anchorCol = wordStartCol
-        anchorRow = wordStartRow
-      }
-    }
-    selectionDelegate?.extendSelection(anchorCol, anchorRow, col, row)
+  private fun startDrag(px: Float, py: Float, dx: Float, dy: Float, cell: Pair<Int, Int>) {
+    dragX = px
+    dragY = py
+    grabDx = dx
+    grabDy = dy
+    extent = cell
+    dragMoved = false
   }
 
-  private fun clearSelection() {
+  private fun dragTo(px: Float, py: Float) {
+    if (!dragMoved && hypot(px - dragX, py - dragY) < touchSlop) return
+    dragMoved = true
+    dragX = px
+    dragY = py
+    if (edgeRows() == 0) {
+      removeCallbacks(edgeScroller)
+      edgeScrolling = false
+    } else if (!edgeScrolling) {
+      edgeScrolling = true
+      post(edgeScroller)
+    }
+    extendSelectionToFinger()
+  }
+
+  /** The visible top and bottom of the grid: the view may be moved up under the keyboard. */
+  private fun edgeRows(): Int {
+    val shown = frame ?: return 0
+    val top = contentPadding - translationY
+    val bottom = min(geometry().top(shown.rows), height - coveredPx - translationY)
+    return edgeScroll(dragY - grabDy, top, bottom)
+  }
+
+  private fun extendSelectionToFinger() {
+    val shown = frame ?: return
     if (!selectionActive) return
-    selectionActive = false
-    dragSelecting = false
-    draggingHandle = false
-    selectionEndpointsValid = false
-    actionMode?.finish()
+    val cells = geometry()
+    val cell = cells.column(dragX - grabDx, shown.cols) to cells.row(dragY - grabDy, shown.rows)
+    if (cell == extent) return
+    extent = cell
+    selectionDelegate?.extendSelection(cell.first, cell.second)
+  }
+
+  fun clearSelection() {
+    if (!selectionActive) return
+    resetSelectionState()
     selectionDelegate?.clearSelection()
   }
 
@@ -660,90 +698,65 @@ internal class TerminalCanvasView(context: Context) : View(context) {
       selectionActive = false
       return
     }
-    val currentFrame = frame
-    anchorCol = 0
-    anchorRow = 0
-    extentCol = max((currentFrame?.cols ?: 1) - 1, 0)
-    extentRow = max((currentFrame?.rows ?: 1) - 1, 0)
+    holdBack()
     showSelectionActions()
   }
 
-  private fun handleCenterX(col: Int, leadingEdge: Boolean): Float =
-    contentPadding + (col + if (leadingEdge) 0 else 1) * cellWidthPx
-
-  private fun handleCenterY(row: Int): Float =
-    contentPadding + (row + 1) * cellHeightPx + handleRadius()
+  private fun handleCenterY(cells: CellGeometry, row: Int): Float = cells.top(row + 1) + handleRadius()
 
   private fun handleRadius(): Float = max(cellHeightPx * 0.45f, 12f)
 
+  private fun rowShows(row: Int): Boolean = row in 0 until (frame?.rows ?: 0)
+
   private fun grabHandleAt(px: Float, py: Float): Boolean {
-    if (!selectionActive || !selectionEndpointsValid) return false
+    val selected = ends ?: return false
+    val cells = geometry()
     val slop = max(handleRadius() * 2f, 24 * density)
 
-    fun near(cx: Float, cy: Float): Boolean {
+    fun near(cx: Float, row: Int): Boolean {
       val dx = px - cx
-      val dy = py - cy
-      return dx * dx + dy * dy <= slop * slop
+      val dy = py - handleCenterY(cells, row)
+      return rowShows(row) && dx * dx + dy * dy <= slop * slop
     }
 
-    val startGrabbed =
-      near(handleCenterX(selectionStartCol, true), handleCenterY(selectionStartRow))
-    val endGrabbed =
-      !startGrabbed && near(handleCenterX(selectionEndCol, false), handleCenterY(selectionEndRow))
-    val handleGrabbed = startGrabbed || endGrabbed
-    if (handleGrabbed) {
-      if (startGrabbed) {
-        anchorCol = selectionEndCol
-        anchorRow = selectionEndRow
-        extentCol = selectionStartCol
-        extentRow = selectionStartRow
-      } else {
-        anchorCol = selectionStartCol
-        anchorRow = selectionStartRow
-        extentCol = selectionEndCol
-        extentRow = selectionEndRow
-      }
-      dragSelecting = true
-      draggingHandle = true
-      actionMode?.finish()
+    val grabbed = when {
+      near(cells.left(selected.startCol), selected.startRow) -> GRABBED_START
+      near(cells.left(selected.endCol + 1), selected.endRow) -> GRABBED_END
+      else -> return false
     }
-    return handleGrabbed
+    val col = if (grabbed == GRABBED_START) selected.startCol else selected.endCol
+    val row = if (grabbed == GRABBED_START) selected.startRow else selected.endRow
+    // The drag moves the cell the handle hangs from, not the one under the finger (Termux: TextSelectionHandleView).
+    startDrag(px, py, px - (cells.left(col) + cells.width / 2), py - (cells.top(row) + cells.height / 2), col to row)
+    dragSelecting = true
+    selectionDelegate?.anchorSelection(grabbed)
+    actionMode?.finish()
+    return true
   }
 
-  private fun updateSelectionEndpoints() {
-    selectionEndpointsValid = false
-    val currentFrame = frame
-    if (!selectionActive || currentFrame == null) return
-    val totalCells = currentFrame.cols * currentFrame.rows
-    var first = -1
-    var last = -1
-    for (index in 0 until totalCells) {
-      if (currentFrame.cellFlags[index] and FLAG_SELECTED != 0) {
-        if (first < 0) first = index
-        last = index
-      }
-    }
-    if (first >= 0 && currentFrame.cols > 0) {
-      selectionStartCol = first % currentFrame.cols
-      selectionStartRow = first / currentFrame.cols
-      selectionEndCol = last % currentFrame.cols
-      selectionEndRow = last / currentFrame.cols
-      selectionEndpointsValid = true
-    }
+  private fun updateSelectionEnds() {
+    ends = if (selectionActive) selectionDelegate?.selectionEnds() else null
+    // The menu follows its text when output or a scroll moved it.
+    if (actionMode != null && selectionBounds() != actionBounds) actionMode?.invalidateContentRect()
   }
 
-  // Anchor the toolbar to the actual word-snapped endpoints when known;
-  // gesture cells can lag behind what the terminal selected.
+  /** The selection's part on the screen, for the menu to stay clear of. */
   private fun selectionBounds(): Rect {
-    val startCol = if (selectionEndpointsValid) selectionStartCol else min(anchorCol, extentCol)
-    val endCol = if (selectionEndpointsValid) selectionEndCol else max(anchorCol, extentCol)
-    val startRow = if (selectionEndpointsValid) selectionStartRow else min(anchorRow, extentRow)
-    val endRow = if (selectionEndpointsValid) selectionEndRow else max(anchorRow, extentRow)
-    val left = contentPadding + min(startCol, endCol) * cellWidthPx
-    val right = contentPadding + (max(startCol, endCol) + 1) * cellWidthPx
-    val top = contentPadding + startRow * cellHeightPx
-    val bottom = contentPadding + (endRow + 1) * cellHeightPx
+    val selected = ends ?: return Rect()
+    val cells = geometry()
+    val last = max((frame?.rows ?: 1) - 1, 0)
+    val oneRow = selected.startRow == selected.endRow
+    val left = cells.left(if (oneRow) selected.startCol else 0)
+    val right = cells.left(if (oneRow) selected.endCol + 1 else frame?.cols ?: 0)
+    val top = cells.top(selected.startRow.coerceIn(0, last))
+    val bottom = cells.top(selected.endRow.coerceIn(0, last) + 1) + 2 * handleRadius()
     return Rect(left.toInt(), top.toInt(), right.toInt(), bottom.toInt())
+  }
+
+  private fun clipboardHasText(): Boolean {
+    val clipboard = context.getSystemService(Context.CLIPBOARD_SERVICE) as? ClipboardManager
+    // The description only: reading the clip itself would show Android's "pasted from" notice.
+    return clipboard?.primaryClipDescription?.hasMimeType("text/*") == true
   }
 
   private fun showSelectionActions() {
@@ -752,7 +765,8 @@ internal class TerminalCanvasView(context: Context) : View(context) {
       object : ActionMode.Callback2() {
         override fun onCreateActionMode(mode: ActionMode, menu: Menu): Boolean {
           menu.add(Menu.NONE, MENU_COPY, 0, android.R.string.copy)
-          menu.add(Menu.NONE, MENU_SELECT_ALL, 1, android.R.string.selectAll)
+          menu.add(Menu.NONE, MENU_PASTE, 1, android.R.string.paste).isEnabled = clipboardHasText()
+          menu.add(Menu.NONE, MENU_SELECT_ALL, 2, android.R.string.selectAll)
           return true
         }
 
@@ -765,14 +779,14 @@ internal class TerminalCanvasView(context: Context) : View(context) {
               clearSelection()
               true
             }
+            MENU_PASTE -> {
+              val delegate = selectionDelegate
+              clearSelection()
+              delegate?.paste()
+              true
+            }
             MENU_SELECT_ALL -> {
-              val currentFrame = frame
-              if (currentFrame != null && selectionDelegate?.selectAll() == true) {
-                anchorCol = 0
-                anchorRow = 0
-                extentCol = max(currentFrame.cols - 1, 0)
-                extentRow = max(currentFrame.rows - 1, 0)
-              }
+              selectionDelegate?.selectAll()
               true
             }
             else -> false
@@ -786,7 +800,8 @@ internal class TerminalCanvasView(context: Context) : View(context) {
         }
 
         override fun onGetContentRect(mode: ActionMode, view: View, outRect: Rect) {
-          outRect.set(selectionBounds())
+          actionBounds = selectionBounds()
+          outRect.set(actionBounds)
         }
       },
       ActionMode.TYPE_FLOATING,
@@ -794,20 +809,21 @@ internal class TerminalCanvasView(context: Context) : View(context) {
   }
 
   private fun drawSelectionHandles(canvas: Canvas) {
-    if (!selectionActive || !selectionEndpointsValid) return
+    val selected = ends ?: return
+    val cells = geometry()
     val radius = handleRadius()
     handlePaint.color = HANDLE_COLOR
     val stemWidth = max(radius / 4f, 2f)
 
     fun drawHandle(cx: Float, row: Int) {
-      val cornerY = contentPadding + (row + 1) * cellHeightPx
-      val cy = handleCenterY(row)
-      canvas.drawRect(cx - stemWidth / 2f, cornerY, cx + stemWidth / 2f, cy, handlePaint)
+      if (!rowShows(row)) return
+      val cy = handleCenterY(cells, row)
+      canvas.drawRect(cx - stemWidth / 2f, cells.top(row + 1), cx + stemWidth / 2f, cy, handlePaint)
       canvas.drawCircle(cx, cy, radius, handlePaint)
     }
 
-    drawHandle(handleCenterX(selectionStartCol, true), selectionStartRow)
-    drawHandle(handleCenterX(selectionEndCol, false), selectionEndRow)
+    drawHandle(cells.left(selected.startCol), selected.startRow)
+    drawHandle(cells.left(selected.endCol + 1), selected.endRow)
   }
 
   private fun blend(foreground: Int, background: Int, amount: Float): Int {
@@ -827,10 +843,10 @@ internal class TerminalCanvasView(context: Context) : View(context) {
     }
 
     override fun onSingleTapUp(event: MotionEvent): Boolean {
-      if (hosted) {
-        onFit?.invoke()
-      } else if (selectionActive) {
+      if (selectionActive) {
         clearSelection()
+      } else if (hosted) {
+        onFit?.invoke()
       } else {
         // A tap, not every touch: scrolling back or selecting must not open the keyboard over what is being read.
         onRequestKeyboard?.invoke()
@@ -840,9 +856,7 @@ internal class TerminalCanvasView(context: Context) : View(context) {
     }
 
     override fun onLongPress(event: MotionEvent) {
-      // The grid is drawn scaled, so a touch no longer maps to a cell.
-      if (hosted) return
-      startWordSelection(event.x, event.y)
+      startSelection(event.x, event.y)
     }
 
     override fun onScroll(

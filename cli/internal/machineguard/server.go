@@ -82,6 +82,7 @@ type guardServer struct {
 	certificates    map[controlConn]map[string]cachedCertificate
 	private         privateDomains
 	leasePAC        map[controlConn]string
+	sshSources      map[int]*sshSource // managed SSH connections by their source port on 127.0.0.1 (macOS)
 	// policyPending marks leases acquired since the last installed policy: an acquire only binds, and the
 	// daemon's one "apply" per reconcile installs the policy of all of them in one transaction (one WFP Apply
 	// for N peers, not N). Until then the new addresses stay denied (fail closed). One flag for the whole guard:
@@ -340,6 +341,9 @@ func (g *guardServer) closeOwned() error {
 		retired = append(retired, lease.listener)
 	}
 	g.leases = kept
+	for _, source := range g.sshSources { // their rules go with the leases'; their connections go on
+		source.released, source.owner = true, nil
+	}
 	g.names = map[controlConn]map[string]string{}
 	shutdownCtx, shutdownCancel := context.WithTimeout(context.Background(), 5*time.Second)
 	// With no lease left the rules are the fail-closed set (block lines only), loaded before the sockets close.
@@ -532,25 +536,6 @@ func validAddressInCIDR(ip, cidr string) bool {
 	return machineloopback.MachineHost(address)
 }
 
-// validOwnedLoopbackAddress is used only to retire addresses recorded in the guard's protected alias journal, so
-// cleanup can remove only recorded aliases inside the machine range.
-func validOwnedLoopbackAddress(ip string) bool {
-	address, err := netip.ParseAddr(ip)
-	if err != nil || !address.Is4() {
-		return false
-	}
-	octets := address.As4()
-	if octets[3] == 0 || octets[3] == 255 {
-		return false
-	}
-	for _, value := range protectedLoopbackCIDRs() {
-		prefix, err := machineloopback.Prefix(value)
-		if err == nil && prefix.Contains(address) {
-			return true
-		}
-	}
-	return false
-}
 func (g *guardServer) handle(ctx context.Context, conn controlConn, uid string, in request) (net.Listener, error) {
 	if in.Protocol != "" && in.Protocol != "udp" {
 		return nil, errors.New("invalid protected listener protocol")
@@ -613,12 +598,7 @@ func (g *guardServer) handle(ctx context.Context, conn controlConn, uid string, 
 		}
 		lease := &guardedLease{hostname: in.Hostname, ip: in.IP, port: in.Port, udp: udp, uid: uid, owner: conn, listener: listener}
 		g.leases[key] = lease
-		// shortcut: a lease that cannot be stored still serves; it only is not kept across a guard replacement.
-		// Nor is a UDP one: it queues nothing for the next guard, and its daemon binds it again within seconds.
-		if size := g.storedNameSize(lease); size > 0 && !udp && storeLease(lease) == nil {
-			lease.storedName = size
-			g.storedNames += size
-		}
+		g.store(lease)
 		g.policyPending = true
 		return listener, nil
 	case "apply":
@@ -627,6 +607,7 @@ func (g *guardServer) handle(ctx context.Context, conn controlConn, uid string, 
 		if err := g.persist(); err != nil {
 			return nil, err
 		}
+		g.storeRest()
 		return nil, g.ensurePolicy(ctx)
 	case "release":
 		if in.IP == splitdns.BrowserGatewayIP && gatewayRouting {
@@ -665,10 +646,14 @@ func (g *guardServer) handle(ctx context.Context, conn controlConn, uid string, 
 		return nil, g.persist()
 	case "aliases":
 		return nil, g.replaceAliases(ctx, conn, uid, in.Names)
+	case "ssh_source":
+		return g.openSSHSource(ctx, conn, uid, in.IP, in.Port)
+	case "ssh_source_release":
+		return nil, g.releaseSSHSources(ctx, func(port int, source *sshSource) bool { return port == in.Port && source.owner == conn })
 	case "tunnel_pac":
 		return nil, g.setLeasePAC(conn, in.PAC)
 	case "names":
-		if len(in.Names) > MaxRoutedMachines+MaxRoutedServices {
+		if len(in.Names) > MaxRoutedMachines+2*MaxRoutedServices { // a service can have a short name too
 			return nil, errors.New("too many machine names")
 		}
 		domain, err := localBrowserDomain(g.cfg.StateDir)
@@ -680,7 +665,8 @@ func (g *guardServer) handle(ctx context.Context, conn controlConn, uid string, 
 		served := g.servedNames(conn)
 	names:
 		for name, ip := range in.Names {
-			if !validLeaseName(name, ip, domain, g.cfg.LoopbackCIDR) && (!validSubdomainName(name, domain) || !validAddressInCIDR(ip, g.cfg.LoopbackCIDR)) {
+			short := validName(name, domain) && validServiceAddressText(ip) // served decides whether it is a LAN host's
+			if !short && !validLeaseName(name, ip, domain, g.cfg.LoopbackCIDR) && (!validSubdomainName(name, domain) || !validAddressInCIDR(ip, g.cfg.LoopbackCIDR)) {
 				return nil, errors.New("invalid machine name")
 			}
 			if !served[[2]string{name, ip}] {
@@ -780,6 +766,7 @@ func (g *guardServer) withdraw(ctx context.Context, conn controlConn) {
 			g.fail(err)
 		}
 	}
+	_ = g.releaseSSHSources(cleanupCtx, func(_ int, source *sshSource) bool { return source.owner == conn })
 }
 
 // servedNames is every (hostname, address) conn holds a listener for. The browser gateway's own address is never a
@@ -789,6 +776,7 @@ func (g *guardServer) servedNames(conn controlConn) map[[2]string]bool {
 	for _, lease := range g.leases {
 		if lease.owner == conn {
 			served[[2]string{lease.hostname, lease.ip}] = true
+			served[[2]string{shortServiceName(lease.hostname, lease.ip), lease.ip}] = true
 		}
 	}
 	return served
@@ -849,6 +837,31 @@ func (g *guardServer) removeUnservedNames(conn controlConn) bool {
 		}
 	}
 	return changed
+}
+
+// store keeps a lease's socket for the next guard. One that cannot be kept serves all the same, and its daemon binds it
+// again within seconds of a guard's replacement: a UDP one, which queues nothing, and those past maxStoredLeaseNames.
+func (g *guardServer) store(lease *guardedLease) {
+	if lease.udp || lease.storedName != 0 {
+		return
+	}
+	if _, route := lease.listener.(*gatewayRoute); route {
+		return // its gateway's shared socket is stored
+	}
+	if size := g.storedNameSize(lease); size > 0 && storeLease(lease) == nil {
+		lease.storedName = size
+		g.storedNames += size
+	}
+}
+
+// storeRest tries again for the sockets that could not be stored when they were opened: the store failed, or had no room.
+func (g *guardServer) storeRest() {
+	for _, lease := range g.leases {
+		g.store(lease)
+	}
+	for _, gateway := range g.gateways {
+		gateway.store()
+	}
 }
 
 // storedNameSize is what lease adds to the stored names, or 0 when it no longer fits.
@@ -912,7 +925,7 @@ func (g *guardServer) ensurePolicy(ctx context.Context) error {
 		return g.applyRules(ctx)
 	}
 	leases := g.sortedLeases()
-	intact, checkErr := policyIntact(ctx, g.cfg, leases)
+	intact, checkErr := policyIntact(ctx, g.policyConfig(), leases)
 	if checkErr == nil && intact {
 		return nil
 	}
@@ -949,6 +962,13 @@ func (g *guardServer) sortedLeases() []*guardedLease {
 	return leases
 }
 
+// policyConfig is cfg with the rules this guard's managed SSH connections need now. Registry lock held.
+func (g *guardServer) policyConfig() Config {
+	cfg := g.cfg
+	cfg.sshRules = g.sshRules()
+	return cfg
+}
+
 func (g *guardServer) applyRules(ctx context.Context) error {
 	leases := g.sortedLeases()
 	if !g.rulesSkipped && usermode.Enabled() { // no root, no rules: checkedListener checks every caller instead
@@ -958,7 +978,7 @@ func (g *guardServer) applyRules(ctx context.Context) error {
 	if g.rulesSkipped {
 		return nil
 	}
-	if err := applyPolicy(ctx, g.cfg, leases); err != nil {
+	if err := applyPolicy(ctx, g.policyConfig(), leases); err != nil {
 		if !g.cfg.Container || g.rulesApplied {
 			return err // a later failure with the table in the kernel is a real failure, never a fallback
 		}
@@ -969,6 +989,7 @@ func (g *guardServer) applyRules(ctx context.Context) error {
 	}
 	g.policyPending = false
 	g.rulesApplied = !g.rulesSkipped
+	g.closeReleasedSSHSources()
 	return nil
 }
 
@@ -1041,6 +1062,9 @@ func (g *guardServer) sameNamespace(conn controlConn, uid string) bool {
 
 // listenersFull reports whether uid, or the whole host, holds all the listeners it may.
 func (g *guardServer) listenersFull(uid string) bool {
+	if len(g.leases) < maxUserListeners {
+		return false
+	}
 	owned := 0
 	for _, lease := range g.leases {
 		if lease.uid == uid {
@@ -1055,7 +1079,7 @@ func (g *guardServer) listenersFull(uid string) bool {
 func (g *guardServer) reserveName(uid, hostname string) error {
 	key := nameKey(uid, hostname)
 	atLimit := func() bool {
-		return !has(g.reserved.Names, key) && (len(g.reserved.Names) >= maxHostNames || g.ownedNames(uid) >= maxUserNames)
+		return !has(g.reserved.Names, key) && (len(g.reserved.Names) >= maxHostNames || len(g.reserved.Names) >= maxUserNames && g.ownedNames(uid) >= maxUserNames)
 	}
 	if g.listenersFull(uid) {
 		return listenerRefusal{reason: "machine guard reservation limit reached for this OS user"}

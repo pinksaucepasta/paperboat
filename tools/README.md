@@ -73,7 +73,7 @@ the hook of its own checkout. With an absolute path, every worktree runs the hoo
 | `verify-main-protection.py` | checks the rule on GitHub | **unreferenced** |
 | `release-version.sh` | release version format check | `release.yml` |
 | `console-prod.sh` | production console deploy (build: the `console-build` action of `release.yml` on a GitHub runner); `PB_CONSOLE_COMMIT` builds a given commit | the release script (`release.sh`, outside the repo), manual; `deploy/console-host/`, `deploy/paperboat-console.service` mention it |
-| `console-sourcemaps.sh` | uploads the console build's browser source maps to GlitchTip under its commit, then removes them from the build (token file `PB_GLITCHTIP_TOKEN_FILE`, default `~/.config/glitchtip/token`). With `PB_SOURCEMAP_KEEP=<dir>` it uploads nothing and keeps scripts and maps in `<dir>`: the image builds do this, and the release run stores them as `paperboat-sourcemaps-console` and `-admin`; `console-sourcemaps.sh <dir> . <commit>` uploads them later | `console-prod.sh`, `console/Dockerfile`, `admin/Dockerfile` |
+| `console-sourcemaps.sh` | uploads the console build's browser source maps to GlitchTip under its commit, then removes them from the build (token file `PB_GLITCHTIP_TOKEN_FILE`, default `~/.config/glitchtip/token`). With `PB_SOURCEMAP_KEEP=<dir>` it uploads nothing and keeps scripts and maps in `<dir>`: the image builds do this and keep them in the image under `/app/sourcemaps`, where `pbh` takes them for the tracker it runs; after `docker cp`, `console-sourcemaps.sh <dir> . <commit>` uploads them to another one | `console-prod.sh`, `console/Dockerfile`, `admin/Dockerfile` |
 
 ## Device qualification (manual, on test machines)
 
@@ -87,8 +87,7 @@ the hook of its own checkout. With an absolute path, every worktree runs the hoo
 
 | Directory | What | Called by |
 |---|---|---|
-| `device-smoke/` | the device suite and its unit tests | `make smoke`, `ci-job.sh smoke`, `release.yml` (final-recheck); see its README |
-| `quick-update/` | parallel feature runs after a build | `release.yml` (quick-update), `gate.sh` |
+| `device-smoke/` | the device suite and its unit tests | `make smoke`, `ci-job.sh smoke`; see its README |
 | `probe/` | production canary and console probes | `ci-job.sh policy`, `deploy/*canary*` units |
 | `e2e/` | core end-to-end (`TestE2ECore`) | `ci-job.sh e2e` |
 | `loadtest/` | scale and failover runs; `link_timing.py`: how long a link takes to work, stop and come back | manual (`link_timing.py` also in CI by hand: `TestE2ELinkTiming`); cited by `server/ee/e2e/load_postgres_test.go` and `device-smoke/perf_budgets.py` |
@@ -103,5 +102,4 @@ and name private test machines, so they never ship. Readers:
   worktrees, symlink `tools/device-smoke/results` to one directory.
 - `device-smoke/green_list.py` (checks that ever passed), `last_green.py` and `release_run.py`
   read the same directory (`last_green.py` also takes `--results-dir`).
-- `smoke.sh` and the other device scripts write there; the final-recheck run of `release.yml` uploads its own
-  `final-recheck-*` files as CI artifacts.
+- `smoke.sh` and the other device scripts write there.

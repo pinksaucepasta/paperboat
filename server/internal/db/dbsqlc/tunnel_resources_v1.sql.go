@@ -20,7 +20,7 @@ WHERE id = $2
 RETURNING id, account_id, name, desired_state, access_mode, generation,
           stable_endpoint_id, stable_endpoint, created_by_host_id,
           created_by_actor_id, expires_at, summary_code,
-          summary_transitioned_at, created_at, updated_at, deleted_at, access_generation, owner_team_id, entry_region
+          summary_transitioned_at, created_at, updated_at, deleted_at, access_generation, owner_team_id, entry_region, paused_by_plan
 `
 
 type BumpTunnelGenerationForResourceV1Params struct {
@@ -52,6 +52,7 @@ func (q *Queries) BumpTunnelGenerationForResourceV1(ctx context.Context, arg Bum
 		&i.AccessGeneration,
 		&i.OwnerTeamID,
 		&i.EntryRegion,
+		&i.PausedByPlan,
 	)
 	return i, err
 }
@@ -222,7 +223,7 @@ WITH public_port AS MATERIALIZED (
       SELECT 1 FROM tunnel_routes r WHERE r.tunnel_id = claim.tunnel_id AND r.public_tcp_port = claim.port AND r.protocol = $4::text AND r.desired_state <> 'deleted')
     ORDER BY EXISTS (SELECT 1 FROM tunnel_routes r WHERE r.public_tcp_port = claim.port AND r.tunnel_id = claim.tunnel_id AND r.desired_state = 'active') DESC, claim.port
     LIMIT 1
-  ), paperboat.free_public_port_v1($2::text, $30::integer, $31::integer, $11::text))::integer AS port
+  ), paperboat.free_public_port_v1($2::text, $31::integer, $32::integer, $11::text))::integer AS port
   WHERE $4::text IN ('tcp', 'udp')
 )
 INSERT INTO tunnel_routes
@@ -232,7 +233,7 @@ INSERT INTO tunnel_routes
    mtls_credential_reference, connect_timeout_ms, idle_timeout_ms,
    max_concurrent_streams, desired_state, created_by_actor_id,
    public_tcp_listener_id, public_tcp_port,
-   updated_by_actor_id, created_at, updated_at, tls_pin, tls_ca, proxy_protocol, sealed_rules)
+   updated_by_actor_id, created_at, updated_at, tls_pin, tls_ca, proxy_protocol, sealed_rules, service_id)
 VALUES
   ($1, $2, $3, $4,
    $5, $6, $7,
@@ -244,14 +245,14 @@ VALUES
    $20, $21,
    $22, CASE WHEN $4::text='tls' THEN 'listener_tls_443' ELSE $23 END,
    CASE WHEN $4::text='tls' THEN 443 ELSE (SELECT port FROM public_port) END, $24,
-   $25, $25, $26, $27, $28, $29::bytea)
+   $25, $25, $26, $27, $28, $29::bytea, $30)
 RETURNING id, tunnel_id, name, protocol, match_type, match_hostname,
           wildcard_suffix, path_prefix, priority, origin_scheme, origin_address,
           preserve_host, host_override, tls_verification, tls_server_name,
           ca_reference, mtls_credential_reference, connect_timeout_ms,
           idle_timeout_ms, max_concurrent_streams, desired_state, generation,
           created_by_actor_id, updated_by_actor_id, created_at, updated_at,
-          deleted_at, public_tcp_listener_id, public_tcp_port, tls_pin, tls_ca, rewrite_rules, proxy_protocol, sealed_rules
+          deleted_at, public_tcp_listener_id, public_tcp_port, tls_pin, tls_ca, proxy_protocol, sealed_rules, service_id, service_closed
 `
 
 type CreateTunnelRouteV1Params struct {
@@ -283,7 +284,8 @@ type CreateTunnelRouteV1Params struct {
 	TlsPin                  sql.NullString
 	TlsCa                   sql.NullString
 	ProxyProtocol           string
-	SealedRules             []byte
+	Rules                   []byte
+	ServiceID               sql.NullString
 	PublicTcpPortMin        int32
 	PublicTcpPortMax        int32
 }
@@ -318,7 +320,8 @@ func (q *Queries) CreateTunnelRouteV1(ctx context.Context, arg CreateTunnelRoute
 		arg.TlsPin,
 		arg.TlsCa,
 		arg.ProxyProtocol,
-		arg.SealedRules,
+		arg.Rules,
+		arg.ServiceID,
 		arg.PublicTcpPortMin,
 		arg.PublicTcpPortMax,
 	)
@@ -355,9 +358,10 @@ func (q *Queries) CreateTunnelRouteV1(ctx context.Context, arg CreateTunnelRoute
 		&i.PublicTcpPort,
 		&i.TlsPin,
 		&i.TlsCa,
-		&i.RewriteRules,
 		&i.ProxyProtocol,
-		&i.SealedRules,
+		&i.Rules,
+		&i.ServiceID,
+		&i.ServiceClosed,
 	)
 	return i, err
 }
@@ -462,7 +466,7 @@ RETURNING id, tunnel_id, name, protocol, match_type, match_hostname,
           ca_reference, mtls_credential_reference, connect_timeout_ms,
           idle_timeout_ms, max_concurrent_streams, desired_state, generation,
           created_by_actor_id, updated_by_actor_id, created_at, updated_at,
-          deleted_at, public_tcp_listener_id, public_tcp_port, tls_pin, tls_ca, rewrite_rules, proxy_protocol, sealed_rules
+          deleted_at, public_tcp_listener_id, public_tcp_port, tls_pin, tls_ca, proxy_protocol, sealed_rules, service_id, service_closed
 `
 
 type DeleteTunnelRouteV1Params struct {
@@ -514,9 +518,10 @@ func (q *Queries) DeleteTunnelRouteV1(ctx context.Context, arg DeleteTunnelRoute
 		&i.PublicTcpPort,
 		&i.TlsPin,
 		&i.TlsCa,
-		&i.RewriteRules,
 		&i.ProxyProtocol,
-		&i.SealedRules,
+		&i.Rules,
+		&i.ServiceID,
+		&i.ServiceClosed,
 	)
 	return i, err
 }
@@ -662,7 +667,7 @@ const getTunnelForResourceV1 = `-- name: GetTunnelForResourceV1 :one
 SELECT id, account_id, name, desired_state, access_mode, generation,
        stable_endpoint_id, stable_endpoint, created_by_host_id,
        created_by_actor_id, expires_at, summary_code,
-       summary_transitioned_at, created_at, updated_at, deleted_at, access_generation, owner_team_id, entry_region
+       summary_transitioned_at, created_at, updated_at, deleted_at, access_generation, owner_team_id, entry_region, paused_by_plan
 FROM tunnels
 WHERE id = $1 AND account_id = $2
 FOR UPDATE
@@ -696,6 +701,7 @@ func (q *Queries) GetTunnelForResourceV1(ctx context.Context, arg GetTunnelForRe
 		&i.AccessGeneration,
 		&i.OwnerTeamID,
 		&i.EntryRegion,
+		&i.PausedByPlan,
 	)
 	return i, err
 }
@@ -708,7 +714,7 @@ SELECT r.id, r.tunnel_id, r.name, r.protocol, r.match_type, r.match_hostname,
        r.connect_timeout_ms, r.idle_timeout_ms, r.max_concurrent_streams,
        r.desired_state, r.generation, r.created_by_actor_id,
        r.updated_by_actor_id, r.created_at, r.updated_at, r.deleted_at,
-       r.public_tcp_listener_id, r.public_tcp_port, r.tls_pin, r.tls_ca, rewrite_rules, proxy_protocol, sealed_rules
+       r.public_tcp_listener_id, r.public_tcp_port, r.tls_pin, r.tls_ca, proxy_protocol, sealed_rules, service_id, service_closed
 FROM tunnel_routes AS r
 JOIN tunnels AS t ON t.id = r.tunnel_id
 WHERE r.id = $1
@@ -757,9 +763,10 @@ func (q *Queries) GetTunnelRouteV1(ctx context.Context, arg GetTunnelRouteV1Para
 		&i.PublicTcpPort,
 		&i.TlsPin,
 		&i.TlsCa,
-		&i.RewriteRules,
 		&i.ProxyProtocol,
-		&i.SealedRules,
+		&i.Rules,
+		&i.ServiceID,
+		&i.ServiceClosed,
 	)
 	return i, err
 }
@@ -838,7 +845,7 @@ SELECT id, tunnel_id, name, protocol, match_type, match_hostname,
        ca_reference, mtls_credential_reference, connect_timeout_ms,
        idle_timeout_ms, max_concurrent_streams, desired_state, generation,
        created_by_actor_id, updated_by_actor_id, created_at, updated_at,
-       deleted_at, public_tcp_listener_id, public_tcp_port, tls_pin, tls_ca, rewrite_rules, proxy_protocol, sealed_rules
+       deleted_at, public_tcp_listener_id, public_tcp_port, tls_pin, tls_ca, proxy_protocol, sealed_rules, service_id, service_closed
 FROM tunnel_routes
 WHERE tunnel_id = $1
   AND desired_state = 'active'
@@ -887,9 +894,10 @@ func (q *Queries) ListActiveTunnelRoutesForSnapshotV1(ctx context.Context, tunne
 			&i.PublicTcpPort,
 			&i.TlsPin,
 			&i.TlsCa,
-			&i.RewriteRules,
 			&i.ProxyProtocol,
-			&i.SealedRules,
+			&i.Rules,
+			&i.ServiceID,
+			&i.ServiceClosed,
 		); err != nil {
 			return nil, err
 		}
@@ -1112,7 +1120,7 @@ SELECT r.id, r.tunnel_id, r.name, r.protocol, r.match_type, r.match_hostname,
        r.ca_reference, r.mtls_credential_reference, r.connect_timeout_ms,
        r.idle_timeout_ms, r.max_concurrent_streams, r.desired_state, r.generation,
        r.created_by_actor_id, r.updated_by_actor_id, r.created_at, r.updated_at,
-       r.deleted_at, r.public_tcp_listener_id, r.public_tcp_port, r.tls_pin, r.tls_ca, rewrite_rules, proxy_protocol, sealed_rules
+       r.deleted_at, r.public_tcp_listener_id, r.public_tcp_port, r.tls_pin, r.tls_ca, proxy_protocol, sealed_rules, service_id, service_closed
 FROM tunnel_routes AS r
 JOIN tunnels AS t ON t.id = r.tunnel_id
 WHERE r.tunnel_id = $1
@@ -1184,9 +1192,10 @@ func (q *Queries) ListTunnelRoutesV1(ctx context.Context, arg ListTunnelRoutesV1
 			&i.PublicTcpPort,
 			&i.TlsPin,
 			&i.TlsCa,
-			&i.RewriteRules,
 			&i.ProxyProtocol,
-			&i.SealedRules,
+			&i.Rules,
+			&i.ServiceID,
+			&i.ServiceClosed,
 		); err != nil {
 			return nil, err
 		}
@@ -1218,28 +1227,30 @@ SET name = CASE WHEN $1::boolean THEN $2::text ELSE name END,
     priority = CASE WHEN $13::boolean THEN $14::integer ELSE priority END,
     origin_scheme = CASE WHEN $15::boolean THEN $16::text ELSE origin_scheme END,
     origin_address = CASE WHEN $17::boolean THEN $18::text ELSE origin_address END,
-    preserve_host = CASE WHEN $19::boolean THEN $20::boolean ELSE preserve_host END,
-    host_override = CASE WHEN $21::boolean THEN $22::text ELSE host_override END,
-    tls_verification = CASE WHEN $23::boolean THEN $24::text ELSE tls_verification END,
-    tls_server_name = CASE WHEN $25::boolean THEN $26::text ELSE tls_server_name END,
-    ca_reference = CASE WHEN $27::boolean THEN $28::text ELSE ca_reference END,
-    mtls_credential_reference = CASE WHEN $29::boolean THEN $30::text ELSE mtls_credential_reference END,
-    tls_pin = CASE WHEN $31::boolean THEN $32::text ELSE tls_pin END,
-    tls_ca = CASE WHEN $33::boolean THEN $34::text ELSE tls_ca END,
-    rewrite_rules = CASE WHEN $35::boolean THEN '{}'::jsonb ELSE rewrite_rules END,
-    sealed_rules = CASE WHEN $35::boolean THEN $36::bytea ELSE sealed_rules END,
-    proxy_protocol = CASE WHEN $37::boolean THEN $38::text ELSE proxy_protocol END,
-    connect_timeout_ms = CASE WHEN $39::boolean THEN $40::integer ELSE connect_timeout_ms END,
-    idle_timeout_ms = CASE WHEN $41::boolean THEN $42::integer ELSE idle_timeout_ms END,
-    max_concurrent_streams = CASE WHEN $43::boolean THEN $44::integer ELSE max_concurrent_streams END,
-    desired_state = CASE WHEN $45::boolean THEN $46::text ELSE desired_state END,
-    updated_by_actor_id = $47,
+    -- An address without its service is one somebody typed. Another service stands now, or it would not be stored.
+    service_id = CASE WHEN $17::boolean THEN $19::text ELSE service_id END,
+    service_closed = service_closed AND NOT ($17::boolean AND $19::text IS DISTINCT FROM service_id),
+    preserve_host = CASE WHEN $20::boolean THEN $21::boolean ELSE preserve_host END,
+    host_override = CASE WHEN $22::boolean THEN $23::text ELSE host_override END,
+    tls_verification = CASE WHEN $24::boolean THEN $25::text ELSE tls_verification END,
+    tls_server_name = CASE WHEN $26::boolean THEN $27::text ELSE tls_server_name END,
+    ca_reference = CASE WHEN $28::boolean THEN $29::text ELSE ca_reference END,
+    mtls_credential_reference = CASE WHEN $30::boolean THEN $31::text ELSE mtls_credential_reference END,
+    tls_pin = CASE WHEN $32::boolean THEN $33::text ELSE tls_pin END,
+    tls_ca = CASE WHEN $34::boolean THEN $35::text ELSE tls_ca END,
+    sealed_rules = CASE WHEN $36::boolean THEN $37::bytea ELSE sealed_rules END,
+    proxy_protocol = CASE WHEN $38::boolean THEN $39::text ELSE proxy_protocol END,
+    connect_timeout_ms = CASE WHEN $40::boolean THEN $41::integer ELSE connect_timeout_ms END,
+    idle_timeout_ms = CASE WHEN $42::boolean THEN $43::integer ELSE idle_timeout_ms END,
+    max_concurrent_streams = CASE WHEN $44::boolean THEN $45::integer ELSE max_concurrent_streams END,
+    desired_state = CASE WHEN $46::boolean THEN $47::text ELSE desired_state END,
+    updated_by_actor_id = $48,
     generation = generation + 1,
-    updated_at = $48,
-    deleted_at = CASE WHEN $45::boolean AND $46::text = 'deleted' THEN $48 ELSE deleted_at END
-WHERE id = $49
-  AND tunnel_id = $50
-  AND generation = $51
+    updated_at = $49,
+    deleted_at = CASE WHEN $46::boolean AND $47::text = 'deleted' THEN $49 ELSE deleted_at END
+WHERE id = $50
+  AND tunnel_id = $51
+  AND generation = $52
   AND deleted_at IS NULL
 RETURNING id, tunnel_id, name, protocol, match_type, match_hostname,
           wildcard_suffix, path_prefix, priority, origin_scheme, origin_address,
@@ -1247,7 +1258,7 @@ RETURNING id, tunnel_id, name, protocol, match_type, match_hostname,
           ca_reference, mtls_credential_reference, connect_timeout_ms,
           idle_timeout_ms, max_concurrent_streams, desired_state, generation,
           created_by_actor_id, updated_by_actor_id, created_at, updated_at,
-          deleted_at, public_tcp_listener_id, public_tcp_port, tls_pin, tls_ca, rewrite_rules, proxy_protocol, sealed_rules
+          deleted_at, public_tcp_listener_id, public_tcp_port, tls_pin, tls_ca, proxy_protocol, sealed_rules, service_id, service_closed
 `
 
 type UpdateTunnelRouteV1Params struct {
@@ -1269,6 +1280,7 @@ type UpdateTunnelRouteV1Params struct {
 	OriginScheme               string
 	OriginAddressSet           bool
 	OriginAddress              string
+	ServiceID                  sql.NullString
 	PreserveHostSet            bool
 	PreserveHost               bool
 	HostOverrideSet            bool
@@ -1286,7 +1298,7 @@ type UpdateTunnelRouteV1Params struct {
 	TlsCaSet                   bool
 	TlsCa                      sql.NullString
 	RewriteRulesSet            bool
-	SealedRules                []byte
+	Rules                      []byte
 	ProxyProtocolSet           bool
 	ProxyProtocol              string
 	ConnectTimeoutSet          bool
@@ -1324,6 +1336,7 @@ func (q *Queries) UpdateTunnelRouteV1(ctx context.Context, arg UpdateTunnelRoute
 		arg.OriginScheme,
 		arg.OriginAddressSet,
 		arg.OriginAddress,
+		arg.ServiceID,
 		arg.PreserveHostSet,
 		arg.PreserveHost,
 		arg.HostOverrideSet,
@@ -1341,7 +1354,7 @@ func (q *Queries) UpdateTunnelRouteV1(ctx context.Context, arg UpdateTunnelRoute
 		arg.TlsCaSet,
 		arg.TlsCa,
 		arg.RewriteRulesSet,
-		arg.SealedRules,
+		arg.Rules,
 		arg.ProxyProtocolSet,
 		arg.ProxyProtocol,
 		arg.ConnectTimeoutSet,
@@ -1391,9 +1404,10 @@ func (q *Queries) UpdateTunnelRouteV1(ctx context.Context, arg UpdateTunnelRoute
 		&i.PublicTcpPort,
 		&i.TlsPin,
 		&i.TlsCa,
-		&i.RewriteRules,
 		&i.ProxyProtocol,
-		&i.SealedRules,
+		&i.Rules,
+		&i.ServiceID,
+		&i.ServiceClosed,
 	)
 	return i, err
 }

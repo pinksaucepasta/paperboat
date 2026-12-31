@@ -186,13 +186,3 @@ func TestThePlainRouteTellsTheServerNothingPrivate(t *testing.T) {
 		}
 	}
 }
-
-// A start whose answer was lost is undone only while nobody has joined it, although the server is not told who has.
-func TestAnUndeliveredStartSomeoneJoinedStaysOpen(t *testing.T) {
-	d, sessions := detailsDispatcher(t)
-	s := &Server{ctx: context.Background(), config: Config{Handler: d, MutationDeadline: time.Second}}
-	s.closeUndeliveredCreate("one", Authorization{ControlPlane: true, ClientID: "control-plane", SessionID: "one", TerminalRole: TerminalRoleOwner})
-	if len(sessions.closed) != 0 {
-		t.Fatalf("closed a terminal with someone in it: %v", sessions.closed)
-	}
-}

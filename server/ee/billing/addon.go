@@ -13,12 +13,12 @@ import (
 	"github.com/pinksaucepasta/paperboat/server/internal/db"
 )
 
-// AddonCatalog is the catalog type of a team's SSO and SCIM add-ons, a second item on its Stripe subscription. Their prices
+// AddonCatalog is the catalog type of a team's add-on, a second item on its Stripe subscription. Its prices
 // are billing_products of this type with the code AddonProductCode; CatalogueService takes one only at the price in config.Business.
 const AddonCatalog = "team_addon"
 
 // Addons are the add-ons a team can have; the empty string is none.
-var Addons = []string{"sso", "scim", "sso_scim"}
+var Addons = []string{"saml"}
 
 var (
 	ErrAddonInvalid      = errors.New("unknown add-on")
@@ -44,7 +44,7 @@ type AddonProvider interface {
 	ChangeAddon(context.Context, AddonChange, string) (StripeSubscription, error)
 }
 
-// AddonChange adds (AddonItemID empty), switches or, with an empty PriceID, removes the add-on item.
+// AddonChange adds (AddonItemID empty), replaces or, with an empty PriceID, removes the add-on item.
 type AddonChange struct {
 	SubscriptionID, CustomerID, PlanItemID, AddonItemID, PriceID, Addon string
 }
@@ -92,7 +92,7 @@ func (a addonState) running() string {
 	return a.addon
 }
 
-// ChangeAddon sets a team's add-on ("" removes it) on its subscription and returns the new overview. Adding or switching
+// ChangeAddon sets a team's add-on ("" removes it) on its subscription and returns the new overview. Adding one
 // charges the prorated difference now, so the caller must have accepted the refund policy.
 func (s *WorkspaceService) ChangeAddon(ctx context.Context, account, team, addon string, consent bool, key string) (Workspace, error) {
 	ctx, cancel := context.WithTimeout(ctx, 45*time.Second)

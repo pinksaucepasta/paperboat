@@ -58,6 +58,8 @@ type terminal struct {
 	sentCols     uint16 // the size the current link was last given
 	sentRows     uint16
 	wantFit      bool   // the person asked for this window's size: the next flush tells the host it is the active window
+	visible      bool   // the terminal is on this phone's screen
+	sentVisible  bool   // the current link was told
 	epoch        uint64 // counts drops: a link made before the latest one is not current
 	attachmentID string // InputAttachmentID, stable across redials so the host never runs input twice
 	// closedBy is why the core closed this attachment (a workspace switch), shown on its final "closed" state.
@@ -128,7 +130,7 @@ func (c *Core) terminalOpen(a arguments) (any, error) {
 		return nil, cmp.Or(c.tooOld(err), apiFailure("Paperboat could not find this machine", err))
 	}
 	if machine.PolicyOff("terminal") {
-		return nil, failure("forbidden", "Your access rules do not allow terminals on "+machine.Alias+". Ask the workspace owner.", nil)
+		return nil, failure("forbidden", "Your access rules do not allow terminals on "+machine.Alias+". Ask the workspace owner or an admin.", nil)
 	}
 	named := false
 	if sessionID == "" {
@@ -216,6 +218,17 @@ func (c *Core) TerminalFit(handle string) error {
 	return c.withTerminal(handle, func(t *terminal) error {
 		t.mu.Lock()
 		t.wantFit = true
+		t.mu.Unlock()
+		t.wake()
+		return nil
+	})
+}
+
+// TerminalVisible says whether the terminal is on the phone's screen: the machine calls nobody to one they look at.
+func (c *Core) TerminalVisible(handle string, visible bool) error {
+	return c.withTerminal(handle, func(t *terminal) error {
+		t.mu.Lock()
+		t.visible, t.sentVisible = visible, false
 		t.mu.Unlock()
 		t.wake()
 		return nil
@@ -421,7 +434,7 @@ func (t *terminal) supervised(s *session, raw tunnel.Conn) *tunnel.ReconnectingC
 
 // described passes on what the session shows, live: its tab is named after it.
 func (t *terminal) described(d terminaldetails.Session) {
-	t.core.emit("terminal.details", map[string]any{"handle": t.handle, "title": d.Title, "folder": firstNonEmpty(d.CurrentDirectory, d.StartedIn), "running": d.ForegroundProcess})
+	t.core.emit("terminal.details", map[string]any{"handle": t.handle, "title": d.Title, "folder": firstNonEmpty(d.CurrentDirectory, d.StartedIn), "running": d.ForegroundProcess, "status": d.Status})
 }
 
 // supervisedBy is supervised with its reattach given: the next link, whether the same attachment resumed, or why not.
@@ -623,7 +636,7 @@ func (t *terminal) link(conn tunnel.Conn, resumed bool, epoch uint64) {
 	}
 	t.attached = true
 	t.conn, t.linked = conn, true
-	t.sentCols, t.sentRows = 0, 0
+	t.sentCols, t.sentRows, t.sentVisible = 0, 0, false
 	t.mu.Unlock()
 	t.wake()
 	t.state("attached", "")
@@ -707,7 +720,14 @@ func (t *terminal) flush() {
 		t.pending = nil
 		fit := t.wantFit
 		t.wantFit = false
+		show, visible := !t.sentVisible, t.visible
+		t.sentVisible = true
 		t.mu.Unlock()
+		if show {
+			if window, ok := conn.(interface{ Show(bool) error }); ok {
+				_ = window.Show(visible)
+			}
+		}
 		if resize {
 			_ = conn.Resize(rows, cols)
 		}

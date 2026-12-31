@@ -33,6 +33,9 @@ var ErrNoBucket = errors.New("there is no bucket for recordings")
 // ErrPersonal means the recording is personal on a server with plans: it is never copied.
 var ErrPersonal = errors.New("a personal recording is not copied to a bucket")
 
+// ErrRestart means the server's file storage changed before the recording was all copied: it is copied again from its start.
+var ErrRestart = errors.New("the file storage changed; the recording is copied again")
+
 // Archive is what the machine asks Paperboat for to copy closed segments to the team bucket. Segment files are
 // already ciphertext; Paperboat only signs where they may go.
 type Archive interface {
@@ -58,42 +61,68 @@ func (c *Controller) archiveLoop(ctx context.Context) {
 	}
 }
 
-// archive copies segments that closed since the last pass to the team bucket, oldest recording first, a bounded
-// number of batches per pass. A failure keeps the position: the next pass resumes there, later with growing waits.
+// archiveState is one workspace's archive progress: its bucket failing or missing never holds up another workspace's.
+type archiveState struct {
+	next     time.Time // the earliest next attempt
+	failures int       // the streak behind it
+	// The workspace has no bucket as of policy notice noBucketAt (-1: not known): setting one publishes the policy, so
+	// nothing is asked before the next refresh.
+	noBucketAt int64
+}
+
+// archive copies segments that closed since the last pass to their workspace's bucket, oldest recording first, a bounded
+// number of batches per workspace and pass. A failure keeps the position: the next pass resumes there, later with growing waits.
 func (c *Controller) archive(ctx context.Context) {
-	if c.config.Archive == nil || c.config.Put == nil || c.config.Now().Before(c.archiveNext) {
+	if c.config.Archive == nil || c.config.Put == nil {
 		return
 	}
 	notices := c.policyNotices.Load() // before asking: a bucket set meanwhile moves it again
-	if c.noBucketAt == notices {
-		return
-	}
 	metas, err := c.config.Sessions.Recordings()
 	if err != nil {
 		return
 	}
+	byWorkspace := map[string][]recordings.Meta{}
+	for _, meta := range metas {
+		byWorkspace[meta.TeamID] = append(byWorkspace[meta.TeamID], meta)
+	}
+	for teamID := range c.archives {
+		if len(byWorkspace[teamID]) == 0 {
+			delete(c.archives, teamID)
+		}
+	}
+	for teamID, metas := range byWorkspace {
+		state := c.archives[teamID]
+		if state == nil {
+			state = &archiveState{noBucketAt: -1}
+			c.archives[teamID] = state
+		}
+		if state.noBucketAt == notices || c.config.Now().Before(state.next) {
+			continue
+		}
+		switch err := c.archiveWorkspace(ctx, metas); {
+		case errors.Is(err, ErrNoBucket):
+			state.noBucketAt = notices
+		case err != nil:
+			state.failures++
+			state.next = c.config.Now().Add(backoff.Retry(state.failures, retryBase, retryMax))
+			diagnosticlog.TryInfo("recording segments could not be copied to the bucket; retrying", "failures", fmt.Sprint(state.failures))
+		default:
+			state.failures, state.next = 0, time.Time{}
+		}
+	}
+}
+
+func (c *Controller) archiveWorkspace(ctx context.Context, metas []recordings.Meta) error {
 	for left, i := batchesPerPass, len(metas)-1; i >= 0 && left > 0; i-- { // List is newest first
 		meta := metas[i]
 		for left > 0 && c.archivedCount(meta.ID) < int(meta.Segments) {
 			left--
-			err := c.archiveBatch(ctx, meta)
-			if errors.Is(err, ErrNoBucket) {
-				c.noBucketAt = notices
-				return
-			}
-			if err != nil {
-				c.archiveFailed()
-				return
+			if err := c.archiveBatch(ctx, meta); err != nil {
+				return err
 			}
 		}
 	}
-	c.archiveFailures, c.archiveNext = 0, time.Time{}
-}
-
-func (c *Controller) archiveFailed() {
-	c.archiveFailures++
-	c.archiveNext = c.config.Now().Add(backoff.Retry(c.archiveFailures, retryBase, retryMax))
-	diagnosticlog.TryInfo("recording segments could not be copied to the team bucket; retrying", "failures", fmt.Sprint(c.archiveFailures))
+	return nil
 }
 
 func (c *Controller) archivedCount(id string) int {
@@ -126,6 +155,10 @@ func (c *Controller) archiveBatch(ctx context.Context, meta recordings.Meta) err
 		c.setArchived(meta.ID, math.MaxInt32) // for good, also while it still records
 		return nil
 	}
+	if errors.Is(err, ErrRestart) {
+		c.setArchived(meta.ID, 0)
+		return nil
+	}
 	if err != nil {
 		return err
 	}
@@ -140,7 +173,10 @@ func (c *Controller) archiveBatch(ctx context.Context, meta recordings.Meta) err
 			return fmt.Errorf("upload segment %d: %w", first+i, err)
 		}
 	}
-	if err := c.config.Archive.Archived(ctx, meta.ID, last); err != nil {
+	if err := c.config.Archive.Archived(ctx, meta.ID, last); errors.Is(err, ErrRestart) {
+		c.setArchived(meta.ID, 0)
+		return nil
+	} else if err != nil {
 		return err
 	}
 	c.setArchived(meta.ID, last)
@@ -163,8 +199,11 @@ func (f *Fetcher) UploadURLs(ctx context.Context, recordingID string, segments [
 	err := f.call(ctx, http.MethodPost, teambucket.UploadURLsPath(recordingID), teambucket.UploadRequest{Segments: segments}, &out)
 	var refused *refusal
 	if errors.As(err, &refused) && refused.status == http.StatusConflict {
-		if refused.code == teambucket.CodePersonal {
+		switch refused.code {
+		case teambucket.CodePersonal:
 			return nil, ErrPersonal
+		case teambucket.CodeRestart:
+			return nil, ErrRestart
 		}
 		return nil, ErrNoBucket
 	}
@@ -172,7 +211,12 @@ func (f *Fetcher) UploadURLs(ctx context.Context, recordingID string, segments [
 }
 
 func (f *Fetcher) Archived(ctx context.Context, recordingID string, segments int) error {
-	return f.call(ctx, http.MethodPost, teambucket.ArchivedPath(recordingID), teambucket.ArchivedRequest{Segments: segments}, &struct{}{})
+	err := f.call(ctx, http.MethodPost, teambucket.ArchivedPath(recordingID), teambucket.ArchivedRequest{Segments: segments}, &struct{}{})
+	var refused *refusal
+	if errors.As(err, &refused) && refused.code == teambucket.CodeRestart {
+		return ErrRestart
+	}
+	return err
 }
 
 // PutObject is the production Put: one PUT with exactly the headers the server signed. The bucket's answer is

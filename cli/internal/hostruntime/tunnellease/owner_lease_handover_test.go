@@ -96,3 +96,20 @@ func ownerAcquired(registry *RuntimeOwnerSessionRegistry, ownerSessionID string)
 	session := registry.unbound[ownerSessionID]
 	return session != nil && !session.closed
 }
+
+// A record cut off by a power cut (it is not flushed) neither stops the start nor stays.
+func TestADamagedHandoverRecordIsDropped(t *testing.T) {
+	dir := t.TempDir()
+	path := filepath.Join(dir, "lease_damaged.json")
+	if err := os.WriteFile(path, []byte(`{"schema":"paper`), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	registry, _ := NewRuntimeOwnerSessionRegistry(RuntimeOwnerSessionRegistryConfig{MachineID: "machine_01", RuntimeDone: make(chan struct{})})
+	manager, err := NewOwnerSessionLeaseManager(OwnerSessionLeaseManagerConfig{MachineID: "machine_01", ControlToken: "control_secret", Registry: registry, HandoverDir: dir})
+	if err != nil || len(manager.leases) != 0 {
+		t.Fatalf("start with a damaged record: %v", err)
+	}
+	if _, err := os.Stat(path); !os.IsNotExist(err) {
+		t.Fatalf("the damaged record stays: %v", err)
+	}
+}

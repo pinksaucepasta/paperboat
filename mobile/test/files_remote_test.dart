@@ -159,7 +159,7 @@ void main() {
           destinationName: 'Pixel',
           holderName: 'pi',
           state: ServerTransferState.paused,
-          pauseReason: 'waiting_phone',
+          pauseReason: 'waiting_app',
           canCancel: true,
         ),
       ]
@@ -169,7 +169,7 @@ void main() {
     await pumpApp(tester, core);
     await openFiles(tester);
     expect(find.text('plan.pdf'), findsOneWidget);
-    expect(find.textContaining('Waiting on pi, which must be on.'), findsOne);
+    expect(find.text('Sending to Pixel'), findsOne);
     await tester.tap(find.text('Cancel'));
     await tester.pumpAndSettle();
     expect(core.calls, contains('teamInbox.cancel delivery_1 phone_2'));
@@ -265,22 +265,95 @@ void main() {
     expect(find.text('From nas · Preparing'), findsOneWidget);
   });
 
-  testWidgets('delete asks first, then removes the file', (tester) async {
+  testWidgets('delete hides the file, and Undo shows it again', (tester) async {
     final core = FakeCore()..remoteFiles = files;
     await pumpApp(tester, core);
     await openFiles(tester);
     await openNasInbox(tester);
 
     await pickAction(tester, 'notes.txt', 'Delete');
-    expect(find.text('Delete notes.txt?'), findsOneWidget);
-    expect(
-      find.text('It’s removed from nas’s Inbox. This can’t be undone.'),
-      findsOneWidget,
-    );
-    await tester.tap(find.widgetWithText(TextButton, 'Delete'));
+    expect(find.text('Deleted notes.txt'), findsOneWidget);
+    expect(find.text('notes.txt'), findsNothing);
+    await tester.tap(find.text('Undo'));
+    await settle(tester);
+    expect(find.text('notes.txt'), findsOneWidget);
+    await tester.pump(const Duration(seconds: 6));
+    expect(core.calls, isNot(contains('machines.inboxDelete m1 f2')));
+
+    await pickAction(tester, 'notes.txt', 'Delete');
+    await tester.pump(const Duration(seconds: 6));
     await settle(tester);
     expect(core.calls, contains('machines.inboxDelete m1 f2'));
     expect(find.text('notes.txt'), findsNothing);
+  });
+
+  const project = RemoteFile(id: 'd1', name: 'project', folder: true, items: 2);
+
+  testWidgets('leaving a folder ends Undo and deletes first', (tester) async {
+    final core = FakeCore()
+      ..remoteFiles = [project]
+      ..remoteFolders = {'d1': files};
+    await pumpApp(tester, core);
+    await openFiles(tester);
+    await openNasInbox(tester);
+    await tester.tap(find.text('project'));
+    await settle(tester);
+    await pickAction(tester, 'notes.txt', 'Delete');
+    expect(core.calls, isNot(contains('machines.inboxDelete m1 f2')));
+
+    core.calls.clear();
+    await tester.pageBack();
+    await settle(tester);
+    expect(find.text('Undo'), findsNothing);
+    final deleted = core.calls.indexOf('machines.inboxDelete m1 f2');
+    expect(deleted, isNonNegative);
+    expect(core.calls.lastIndexOf('machines.inbox m1 '), greaterThan(deleted));
+
+    await tester.tap(find.text('project'));
+    await settle(tester);
+    expect(find.text('backup.tar'), findsOneWidget);
+    expect(find.text('notes.txt'), findsNothing);
+  });
+
+  testWidgets('a delete is done before another workspace is used', (
+    tester,
+  ) async {
+    final core = FakeCore()..remoteFiles = files;
+    final models = await pumpApp(tester, core);
+    await openFiles(tester);
+    await openNasInbox(tester);
+    await pickAction(tester, 'notes.txt', 'Delete');
+    final switched = models.workspace.switchTo('w1');
+    await settle(tester);
+    await tester.pump(const Duration(seconds: 11));
+    await switched;
+    expect(find.text('Undo'), findsNothing);
+    final deleted = core.calls.indexOf('machines.inboxDelete m1 f2');
+    expect(deleted, isNonNegative);
+    expect(core.calls.indexOf('workspace.set w1'), greaterThan(deleted));
+  });
+
+  testWidgets('a delete is done when the app is left', (tester) async {
+    final core = FakeCore()..remoteFiles = files;
+    await pumpApp(tester, core);
+    await openFiles(tester);
+    await openNasInbox(tester);
+    await pickAction(tester, 'notes.txt', 'Delete');
+    for (final state in [
+      AppLifecycleState.inactive,
+      AppLifecycleState.hidden,
+    ]) {
+      tester.binding.handleAppLifecycleStateChanged(state);
+    }
+    await tester.pump();
+    expect(core.calls, contains('machines.inboxDelete m1 f2'));
+    for (final state in [
+      AppLifecycleState.inactive,
+      AppLifecycleState.resumed,
+    ]) {
+      tester.binding.handleAppLifecycleStateChanged(state);
+    }
+    await settle(tester);
   });
 
   testWidgets('long press selects files and deletes them together', (
@@ -298,13 +371,11 @@ void main() {
     expect(find.text('2 selected'), findsOneWidget);
     await tester.tap(find.byTooltip('Delete selected files'));
     await settle(tester);
-    expect(find.text('Delete 2 files?'), findsOneWidget);
-    await tester.tap(find.widgetWithText(TextButton, 'Delete'));
+    expect(find.text('Deleted 2 files'), findsOneWidget);
+    await tester.pump(const Duration(seconds: 6));
     await settle(tester);
     expect(core.calls, contains('machines.inboxDelete m1 f1,f2'));
   });
-
-  const project = RemoteFile(id: 'd1', name: 'project', folder: true, items: 2);
 
   testWidgets('a folder opens level by level, and a file in it downloads', (
     tester,
@@ -388,12 +459,12 @@ void main() {
     await tester.tap(find.text('project'));
     await settle(tester);
     expect(find.text('Links aren’t listed.'), findsOneWidget);
-    expect(find.byTooltip('Share link…'), findsOneWidget);
+    expect(find.byTooltip('Share link'), findsOneWidget);
 
     await tester.longPress(find.text('src'));
     await settle(tester);
     // Only the selection's own actions are left.
-    expect(find.byTooltip('Share link…'), findsNothing);
+    expect(find.byTooltip('Share link'), findsNothing);
     expect(find.byTooltip('Download'), findsNothing);
     await tester.tap(find.text('readme.md'));
     await settle(tester);
@@ -408,7 +479,7 @@ void main() {
     await settle(tester);
 
     await pickAction(tester, 'readme.md', 'Delete');
-    await tester.tap(find.widgetWithText(TextButton, 'Delete'));
+    await tester.pump(const Duration(seconds: 6));
     await settle(tester);
     expect(core.calls, contains('machines.inboxDelete m1 f3'));
     expect(find.text('readme.md'), findsNothing);
@@ -483,7 +554,7 @@ void main() {
     expect(core.calls, contains('machines.inboxSend m1 f2 ${studio.id} s1'));
     expect(
       find.text(
-        '1 of 2 not sent. nas couldn’t send it. Run pb send there to see why.',
+        '1 of 2 not sent. nas couldn’t send the file. Check the file on nas or run pb send there to see why.',
       ),
       findsOneWidget,
     );
@@ -501,7 +572,7 @@ void main() {
     await pumpApp(tester, core);
     await openFiles(tester);
     await openNasInbox(tester);
-    await pickAction(tester, 'notes.txt', 'Send to…');
+    await pickAction(tester, 'notes.txt', 'Send to');
     Finder inSheet(String text) => find.descendant(
       of: find.byType(BottomSheet),
       matching: find.text(text),
@@ -547,7 +618,7 @@ void main() {
     await pumpApp(tester, core);
     await openFiles(tester);
     await openNasInbox(tester);
-    await pickAction(tester, 'project', 'Send to…');
+    await pickAction(tester, 'project', 'Send to');
     await tester.tap(find.text('Pixel 9'));
     await settle(tester);
     await tester.tap(find.text('Send to Pixel 9'));
@@ -648,7 +719,7 @@ void main() {
     await openFiles(tester);
     await openNasInbox(tester);
 
-    await pickAction(tester, 'backup.tar', 'Share link…');
+    await pickAction(tester, 'backup.tar', 'Share link');
     await tester.tap(find.text('Only me'));
     await tester.tap(find.text('In 8 hours'));
     await tester.tap(find.text('Create link'));

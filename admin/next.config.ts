@@ -40,6 +40,7 @@ const nextConfig: NextConfig = {
           { key: "X-Frame-Options", value: "DENY" },
           // Operator data is never cached by the browser or a proxy.
           { key: "Cache-Control", value: "no-store" },
+          ...(release ? [{ key: "X-Paperboat-Build", value: release }] : []),
         ],
       },
       // The public settings hold no operator data and are revalidated by their ETag.

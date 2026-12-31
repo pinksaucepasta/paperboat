@@ -31,10 +31,33 @@
   const ids = () => rows().map((row) => row.getAttribute("data-capture-id"))
   const listed = () =>
     rows()
-      .map((row) => row.innerText.replace(/\s+/g, " ").slice(0, 60))
+      .map((row) =>
+        [...row.cells]
+          .map((cell) => cell.textContent)
+          .join(" ")
+          .slice(0, 60),
+      )
       .join(" | ")
-  const switchFor = (label) =>
-    [...document.querySelectorAll("label")].find((l) => l.textContent.trim() === label)?.querySelector("[role=switch]")
+  const menuButton = () => document.querySelector('button[aria-label="More for all requests"]')
+  const entry = (label) =>
+    until(
+      () => [...document.querySelectorAll("[role^=menuitem]")].find((item) => item.textContent.trim() === label),
+      5000,
+    )
+  // Capture and Bodies are entries of the menu; it is closed again, so the next step finds the page.
+  const isOn = async (label, wanted) => {
+    menuButton()?.click()
+    const item = await entry(label)
+    const was = item?.getAttribute("aria-checked") === "true"
+    if (item && wanted !== undefined && was !== wanted) {
+      item.click()
+      await until(async () => (await entry(label))?.getAttribute("aria-checked") === String(wanted))
+    }
+    const now = (await entry(label))?.getAttribute("aria-checked") === "true"
+    if (menuButton()?.getAttribute("aria-expanded") === "true") menuButton().click()
+    await until(() => !document.querySelector("[role=menu]"), 5000)
+    return { was, now }
+  }
   // Accept-Language is one of the few headers a no-cors fetch may set; it carries the tag so the
   // check can see a header value shown in full.
   // A no-cors fetch only rejects on a network error (DNS, TLS, edge); those are counted so a
@@ -55,19 +78,13 @@
     pass("inspector reaches the live list", false, state() ?? "no state")
     return (console.table(steps), steps)
   }
-  const capture = switchFor("Capture")
-  const wasOn = capture?.getAttribute("aria-checked") === "true"
-  if (capture && !wasOn) {
-    capture.click()
-    pass("capture turns on", Boolean(await until(() => section()?.dataset.capture === "on")))
-  }
+  await until(() => /^(on|off)$/.test(section()?.dataset.capture))
+  const mayReplay = section()?.dataset.canReplay === "true"
+  const capture = mayReplay && (await isOn("Capture", true))
+  if (capture) pass("capture is on", capture.now)
   // Replay needs bodies (raw capture) on before the traffic.
-  const bodies = switchFor("Bodies")
-  const bodiesWereOn = bodies?.getAttribute("aria-checked") === "true"
-  if (bodies && !bodiesWereOn) {
-    bodies.click()
-    pass("bodies turn on", Boolean(await until(() => switchFor("Bodies")?.getAttribute("aria-checked") === "true")))
-  }
+  const bodies = mayReplay && (await isOn("Bodies", true))
+  if (bodies) pass("bodies are on", bodies.now)
   if (!host) {
     pass("window.__tunnelHost set (needed to send traffic)", false)
     return (console.table(steps), steps)
@@ -94,34 +111,28 @@
   pass("search narrows the list", Boolean(narrowed), listed())
   type(search, "")
   await until(() => rows().length >= 2, 5000)
-  button("Filter")?.click()
-  const item = (role, name) =>
-    until(() => [...document.querySelectorAll(`[role=${role}]`)].find((el) => el.textContent.trim() === name), 5000)
-  ;(await item("menuitem", "Status"))?.click()
-  ;(await item("menuitemradio", "5xx"))?.click()
+  type(search, "status:5xx")
   pass(
-    "the status filter shows as a chip",
-    Boolean(await until(() => document.querySelector('[data-filter="status"][data-filter-value="5xx"]'), 5000)),
+    "the status filter hides 2xx rows",
+    Boolean(await until(() => rows().every((row) => /\b5\d\d\b/.test(row.innerText)), 5000)),
   )
-  await sleep(300)
-  pass(
-    "status filter hides 2xx rows",
-    rows().every((row) => /\b5\d\d\b/.test(row.innerText)),
-  )
-  document.querySelector('button[aria-label="Remove Status filter"]')?.click()
+  type(search, "")
   await until(() => rows().length >= 2, 5000)
 
   const target = await until(() => rows().find((row) => row.innerText.includes(`${tag}/a`)), 5000)
   target?.click()
   const detail = await until(() => document.querySelector("[data-capture-detail]"))
-  pass(
-    "detail shows request and response headers",
-    Boolean(detail) && /Request headers/.test(detail.innerText) && /Response/.test(detail.innerText),
-    `row ${target ? "found" : "missing"}: ${listed()}`,
+  const tab = (name) =>
+    [...(detail?.querySelectorAll("[role=tab]") ?? [])].find((each) => each.textContent.trim() === name)
+  tab("Request")?.click()
+  const folded = await until(() =>
+    [...(detail?.querySelectorAll("button") ?? [])].find((each) => /^Headers/.test(each.textContent.trim())),
   )
+  if (folded?.getAttribute("aria-expanded") !== "true") folded?.click()
   pass(
     "header values are shown in full",
-    Boolean(detail) && detail.innerText.includes(`${tag}-lang`) && !detail.innerText.includes("[redacted]"),
+    Boolean(await until(() => detail?.innerText.includes(`${tag}-lang`), 5000)),
+    `row ${target ? "found" : "missing"}: ${listed()}`,
   )
   const replay = detail && button("Replay", detail)
   if (replay) {
@@ -139,12 +150,13 @@
   button("Resume")?.click()
   pass("resume brings in the paused request", Boolean(await until(() => ids().length > paused)))
 
-  button("Clear")?.click()
+  menuButton()?.click()
+  ;(await entry("Clear"))?.click()
   const confirm = await until(() => document.querySelector("[role=alertdialog]"))
   if (confirm) button("Clear", confirm)?.click()
   pass("clear empties the list", Boolean(await until(() => state() === "No requests yet", 15000)))
-  if (bodies && !bodiesWereOn) switchFor("Bodies")?.click()
-  if (capture && !wasOn) switchFor("Capture")?.click()
+  if (bodies && !bodies.was) await isOn("Bodies", false)
+  if (capture && !capture.was) await isOn("Capture", false)
   console.table(steps)
   return steps
 })()

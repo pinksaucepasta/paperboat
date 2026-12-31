@@ -92,7 +92,9 @@ type HostDependencies struct {
 	LeaseRoutesChanged func()
 	PrivateTCPAccess   http.Handler
 	// CreateTunnel creates a tunnel with this machine's proof, for the web console (nil: not served).
-	CreateTunnel              server.TunnelCreator
+	CreateTunnel server.TunnelCreator
+	// PlanConfigSync works out this machine's config sync for the web console (nil: not served).
+	PlanConfigSync            server.ConfigPlanner
 	LeaseRecovery             Service
 	LeaseOwnerSessions        *tunnellease.OwnerSessionLeaseManager
 	RuntimeObservationService Service
@@ -127,6 +129,8 @@ type HostDependencies struct {
 	// FileTransfers is given the host's transfers once they exist.
 	FileTransfers    func(*filetransfer.Service)
 	RecordingControl func(session.Service, execprocess.Service) (*recordingcontrol.Controller, error)
+	// AttachmentsChanged is called after an attach or a detach.
+	AttachmentsChanged func()
 }
 
 type Host struct {
@@ -262,9 +266,13 @@ func NewHost(ctx context.Context, config HostConfig, dependencies HostDependenci
 	if dependencies.Sessions != nil && dependencies.ManagedEnvironment != nil {
 		sessions = launchSessions{Service: sessions, source: dependencies.ManagedEnvironment}
 	}
+	attaching := sessions
+	if dependencies.AttachmentsChanged != nil {
+		attaching = attachmentNotices{Service: sessions, changed: dependencies.AttachmentsChanged}
+	}
 	var browserOutput *browserbroadcastserver.Registry
 	if (dependencies.BrowserTerminalAuthorizer != nil) && dependencies.BrowserTerminalIdentity != nil {
-		browserOutput, err = browserbroadcastserver.NewRegistry(sessions, func(ctx context.Context) (ed25519.PrivateKey, error) {
+		browserOutput, err = browserbroadcastserver.NewRegistry(attaching, func(ctx context.Context) (ed25519.PrivateKey, error) {
 			identity, identityErr := dependencies.BrowserTerminalIdentity(ctx)
 			if identityErr != nil {
 				return nil, identityErr
@@ -361,14 +369,14 @@ func NewHost(ctx context.Context, config HostConfig, dependencies HostDependenci
 		RecordTerminalJoin: dependencies.RecordTerminalJoin,
 		RecordExecEnd:      dependencies.RecordExecEnd,
 		BrowserOutput:      browserOutput,
-		Sessions:           sessions, Health: healthSource, SessionLauncher: sessionLauncher,
+		Sessions:           attaching, Health: healthSource, SessionLauncher: sessionLauncher,
 		WorkspaceRoot: config.WorkspaceRoot, Random: random,
 		ConfigApply:   dependencies.ConfigApply,
 		ConfigCompare: dependencies.ConfigCompare,
 		FileTransfers: transferService, Exec: executions,
 		SSH: dependencies.ManagedSSH, Capabilities: dependencies.Capabilities,
 		Inspector: browserInspector(dependencies.Inspector),
-		InboxPath: config.InboxPath, SendInboxFile: sendInboxFile, Grants: dependencies.Authorizer, OpenFileLists: lists.open,
+		InboxPath: config.InboxPath, InboxSums: filepath.Join(config.Runtime.StateRoot, "inbox-sums"), SendInboxFile: sendInboxFile, Grants: dependencies.Authorizer, OpenFileLists: lists.open,
 	})
 	if err != nil {
 		return nil, err
@@ -592,6 +600,13 @@ func NewHost(ctx context.Context, config HostConfig, dependencies HostDependenci
 			return nil, createErr
 		}
 		mux.Handle("/v1/tunnel-creates", adoptSupportReference(tunnelCreateHandler))
+	}
+	if dependencies.PlanConfigSync != nil {
+		configPlanHandler, planErr := server.NewConfigPlanHandler(dependencies.Authorizer, config.MachineID, dependencies.PlanConfigSync)
+		if planErr != nil {
+			return nil, planErr
+		}
+		mux.Handle("/v1/config-plans", adoptSupportReference(configPlanHandler))
 	}
 	if inboxHandler != nil {
 		mux.Handle("/v1/inbox-files/", inboxHandler)

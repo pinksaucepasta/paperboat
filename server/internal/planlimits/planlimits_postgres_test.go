@@ -162,13 +162,10 @@ func TestPublicationAndBrowserTerminalLimitsPostgres(t *testing.T) {
 	}
 	exec(`INSERT INTO paperboat.tunnels(id,account_id,name,stable_endpoint_id,stable_endpoint,created_by_host_id,created_by_actor_id,desired_state) VALUES($1,$2,'t',$5,$4,$3,$2,'active')`, "pl_tn_"+x, user, machine, "https://pltn-"+x+".tunnel.example.test", "endpoint_"+uuid.NewString())
 	refused(t, check(t, store, personal, Publications), Free, 2)
-	// Only live counts (user rule): with the machine offline its tunnels serve nothing.
+	// A tunnel that is on counts (user rule): its machine plays no part.
 	exec(`UPDATE paperboat.user_machines SET online=false,state='offline' WHERE id=$1`, machine)
-	if err := check(t, store, personal, Publications); err != nil {
-		t.Fatalf("publications of an offline machine counted: %v", err)
-	}
-	exec(`UPDATE paperboat.user_machines SET online=true,state='online' WHERE id=$1`, machine)
 	refused(t, check(t, store, personal, Publications), Free, 2)
+	exec(`UPDATE paperboat.user_machines SET online=true,state='online' WHERE id=$1`, machine)
 	exec(`UPDATE paperboat.tunnels SET desired_state='deleted',deleted_at=now() WHERE id=$1`, "pl_tn_"+x)
 	if err := check(t, store, personal, Publications); err != nil {
 		t.Fatalf("a deleted tunnel counted: %v", err)
@@ -358,7 +355,17 @@ func TestRawTunnelLimitsPostgres(t *testing.T) {
 	tunnelTCP("")
 	refused(t, check(t, store, personal, RawTunnels), Free, 0)
 	refused(t, checkRoute(personal, first), Free, 0) // its routes are gone
-	exec(`INSERT INTO paperboat.selfhost_pool_policies(capability,mode,scope_kind,scope_id,installation_ids) VALUES('tunnel','self-hosted-only','account',$1,'{}')`, user)
+	node := "pl_sh_" + x
+	exec(`INSERT INTO paperboat.control_tunnel_nodes(id,edge_pool,protocol_version,process_epoch,state,ready,last_heartbeat_at,region,failure_domain,roles,transports,capacity_used,capacity_observed_at,registry_expires_at,public_ingress_ipv4,public_ingress_verified_at)
+ VALUES($1,'default','1.0','epoch','ready',true,now()+interval '10 minutes','home',$1,ARRAY['edge'],ARRAY['http2'],0,now(),now()+interval '1 hour','192.0.2.1',now())`, node)
+	exec(`INSERT INTO paperboat.selfhost_installations(id,node_id,installation_public_key,runtime_hash,runtime_ciphertext,name,capability,scope_kind,scope_id,claim_id,claim_complete)
+ VALUES($1,$1,decode(repeat(md5($1),2),'hex'),decode(repeat(md5($1||'h'),2),'hex'),'\x00',$1,'tunnel','account',$2,$1,true)`, node, user)
+	t.Cleanup(func() {
+		_, _ = store.SQL().ExecContext(context.Background(), `DELETE FROM paperboat.selfhost_installations WHERE id=$1`, node)
+		_, _ = store.SQL().ExecContext(context.Background(), `DELETE FROM paperboat.control_tunnel_nodes WHERE id=$1`, node)
+	})
+	testutil.OwnRegionDomain(t, store.SQL(), user, "", "home")
+	exec(`INSERT INTO paperboat.selfhost_pool_policies(capability,mode,scope_kind,scope_id,installation_ids) VALUES('tunnel','self-hosted-only','account',$1,ARRAY[$2])`, user, node)
 	if err := checkRoute(personal, "a new tunnel"); err != nil {
 		t.Fatalf("a self-hosted workspace was limited: %v", err)
 	}
@@ -383,14 +390,12 @@ func TestRawTunnelLimitsPostgres(t *testing.T) {
 	if err := checkRoute(personal, tenth); err != nil {
 		t.Fatalf("a UDP route on a tunnel with TCP was refused at the limit: %v", err)
 	}
-	// Only live ones count: a tunnel of an offline machine serves nothing.
+	// Whether its machine is online plays no part.
 	exec(`UPDATE paperboat.user_machines SET online=false WHERE id=$1`, machine)
-	if err := check(t, store, personal, RawTunnels); err != nil {
-		t.Fatalf("a tunnel of an offline machine counted: %v", err)
-	}
+	refused(t, check(t, store, personal, RawTunnels), Pro, 10)
 	exec(`UPDATE paperboat.user_machines SET online=true WHERE id=$1`, machine)
 	// No change for paid public TCP on a self-hosted edge: Pro at its limit is still allowed there.
-	exec(`INSERT INTO paperboat.selfhost_pool_policies(capability,mode,scope_kind,scope_id,installation_ids) VALUES('tunnel','self-hosted-only','account',$1,'{}')`, user)
+	exec(`INSERT INTO paperboat.selfhost_pool_policies(capability,mode,scope_kind,scope_id,installation_ids) VALUES('tunnel','self-hosted-only','account',$1,ARRAY[$2])`, user, node)
 	if err := check(t, store, personal, RawTunnels); err != nil {
 		t.Fatalf("Pro on a self-hosted edge was limited: %v", err)
 	}
@@ -425,7 +430,17 @@ func TestRawTunnelLimitsPostgres(t *testing.T) {
 	if u := usage(Scope{Team: team}); u.Used != 20 || u.Limit == nil || *u.Limit != 20 {
 		t.Fatalf("team usage %+v, want 20 of 20 (10 per paid seat)", u)
 	}
-	exec(`INSERT INTO paperboat.selfhost_pool_policies(capability,mode,scope_kind,scope_id,installation_ids) VALUES('tunnel','self-hosted-only','team',$1,'{}')`, team)
+	teamNode := "pl_sht_" + x
+	exec(`INSERT INTO paperboat.control_tunnel_nodes(id,edge_pool,protocol_version,process_epoch,state,ready,last_heartbeat_at,region,failure_domain,roles,transports,capacity_used,capacity_observed_at,registry_expires_at,public_ingress_ipv4,public_ingress_verified_at)
+ VALUES($1,'default','1.0','epoch','ready',true,now()+interval '10 minutes','home',$1,ARRAY['edge'],ARRAY['http2'],0,now(),now()+interval '1 hour','192.0.2.1',now())`, teamNode)
+	exec(`INSERT INTO paperboat.selfhost_installations(id,node_id,installation_public_key,runtime_hash,runtime_ciphertext,name,capability,scope_kind,scope_id,claim_id,claim_complete)
+ VALUES($1,$1,decode(repeat(md5($1),2),'hex'),decode(repeat(md5($1||'h'),2),'hex'),'\x00',$1,'tunnel','team',$2,$1,true)`, teamNode, team)
+	t.Cleanup(func() {
+		_, _ = store.SQL().ExecContext(context.Background(), `DELETE FROM paperboat.selfhost_installations WHERE id=$1`, teamNode)
+		_, _ = store.SQL().ExecContext(context.Background(), `DELETE FROM paperboat.control_tunnel_nodes WHERE id=$1`, teamNode)
+	})
+	testutil.OwnRegionDomain(t, store.SQL(), user, team, "home")
+	exec(`INSERT INTO paperboat.selfhost_pool_policies(capability,mode,scope_kind,scope_id,installation_ids) VALUES('tunnel','self-hosted-only','team',$1,ARRAY[$2])`, team, teamNode)
 	if u := usage(Scope{Team: team}); u.Limit != nil {
 		t.Fatalf("a self-hosted team is not limited, usage %+v", u)
 	}

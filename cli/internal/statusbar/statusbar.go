@@ -124,6 +124,7 @@ type Bar struct {
 	terminalTitle   bool
 	titlePushed     bool
 	remoteWrites    chan outputWrite
+	held            []byte // see writeRemote
 	redraw          chan struct{}
 	ownerStop       chan struct{}
 	ownerDone       chan struct{}
@@ -239,12 +240,12 @@ func New(options Options) *Bar {
 // clearMarginBeforeFullscreen drops the bar's scroll margin before a chunk that enters the alternate screen is written: the
 // chunk is often a whole screen checkpoint (rows separated by CRLF), and with the margin still set its last LF scrolls the
 // top row away. consumeANSI clears it only after the chunk. ESC[r homes the cursor, and the terminal saves the cursor at ?1049h, so the
-// cursor is saved and restored around it: otherwise the shell prompt came back on row 1 after vim. shortcut: a sequence split across
-// two writes is not seen.
+// cursor is saved and restored around it: otherwise the shell prompt came back on row 1 after vim. A sequence split
+// across two writes arrives here whole (heldSequence).
 func (b *Bar) clearMarginBeforeFullscreen(data []byte) {
 	b.mu.Lock()
 	defer b.mu.Unlock()
-	if !b.alternate && bytes.Contains(data, []byte("\x1b[?1049h")) {
+	if !b.alternate && bytes.Contains(data, []byte(enterFullscreen)) {
 		_, _ = fmt.Fprint(b.serializedOut, b.cursorSave+"\x1b[r"+b.cursorRestore)
 		if b.activeLocked() && b.lastRows > 0 {
 			// The terminal keeps the main screen while the application owns the alternate one, and a VTE-based terminal re-flows it
@@ -261,11 +262,11 @@ func (b *Bar) clearMarginBeforeFullscreen(data []byte) {
 // into it, the bar row with it, and pulls those rows back into view when the window grows or the application is left: stale copies of
 // earlier bars stood in the middle of the screen (X-24). Erased first, the row that goes into history is blank; the clear invalidates
 // the bar, which is painted again. Nothing is erased while the bar is hidden (suspended in a full-screen application).
-// shortcut: a sequence split across two writes is not seen.
+// A sequence split across two writes arrives here whole (heldSequence).
 func (b *Bar) eraseBarRowBeforeClear(data []byte) {
 	b.mu.Lock()
 	defer b.mu.Unlock()
-	if bytes.Contains(data, []byte("\x1b[2J")) && b.activeLocked() && b.lastRows > 0 {
+	if bytes.Contains(data, []byte(clearScreen)) && b.activeLocked() && b.lastRows > 0 {
 		_, _ = fmt.Fprintf(b.serializedOut, b.cursorSave+"\x1b[%d;1H\x1b[2K"+b.cursorRestore, b.lastRows)
 		b.redrawPending = true
 	}
@@ -283,6 +284,50 @@ func (b *Bar) afterRemoteWriteLocked(data []byte) {
 	}
 }
 
+const (
+	enterFullscreen = "\x1b[?1049h"
+	clearScreen     = "\x1b[2J"
+)
+
+// heldSequence is how many bytes at the end of data begin, but do not finish, a sequence the bar must act before.
+func heldSequence(data []byte) int {
+	start := bytes.LastIndexByte(data, '\x1b')
+	if start < 0 {
+		return 0
+	}
+	tail := string(data[start:])
+	if tail != enterFullscreen && strings.HasPrefix(enterFullscreen, tail) || tail != clearScreen && strings.HasPrefix(clearScreen, tail) {
+		return len(tail)
+	}
+	return 0
+}
+
+// writeRemote writes the remote's output. The beginning of a sequence the bar must act before waits for the next write;
+// a terminal shows nothing for an unfinished sequence, so one the remote never finishes is dropped. Only the output
+// owner calls it.
+func (b *Bar) writeRemote(p []byte) outputResult {
+	waited := len(b.held)
+	data := append(b.held, p...)
+	whole := len(data) - heldSequence(data)
+	b.held = bytes.Clone(data[whole:])
+	data = data[:whole]
+	if len(data) == 0 {
+		return outputResult{n: len(p)}
+	}
+	b.clearMarginBeforeFullscreen(data)
+	b.eraseBarRowBeforeClear(data)
+	n, err := b.serializedOut.Write(data)
+	if n > 0 {
+		b.mu.Lock()
+		b.afterRemoteWriteLocked(data[:n])
+		b.mu.Unlock()
+	}
+	if n < len(data) {
+		return outputResult{n: max(0, n-waited), err: err}
+	}
+	return outputResult{n: len(p), err: err}
+}
+
 func (b *Bar) runOutputOwner() {
 	defer close(b.ownerDone)
 	var redrawTimer *time.Timer
@@ -290,29 +335,13 @@ func (b *Bar) runOutputOwner() {
 	for {
 		select {
 		case request := <-b.remoteWrites:
-			b.clearMarginBeforeFullscreen(request.data)
-			b.eraseBarRowBeforeClear(request.data)
-			n, err := b.serializedOut.Write(request.data)
-			if n > 0 {
-				b.mu.Lock()
-				b.afterRemoteWriteLocked(request.data[:n])
-				b.mu.Unlock()
-			}
-			request.result <- outputResult{n: n, err: err}
+			request.result <- b.writeRemote(request.data)
 			continue
 		default:
 		}
 		select {
 		case request := <-b.remoteWrites:
-			b.clearMarginBeforeFullscreen(request.data)
-			b.eraseBarRowBeforeClear(request.data)
-			n, err := b.serializedOut.Write(request.data)
-			if n > 0 {
-				b.mu.Lock()
-				b.afterRemoteWriteLocked(request.data[:n])
-				b.mu.Unlock()
-			}
-			request.result <- outputResult{n: n, err: err}
+			request.result <- b.writeRemote(request.data)
 		case <-b.redraw:
 			if redrawTimer == nil {
 				redrawTimer = time.NewTimer(time.Second / 60)

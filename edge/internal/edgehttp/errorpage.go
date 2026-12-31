@@ -23,14 +23,14 @@ const (
 	// freeSignInMessage answers a browser page load of a Free plan publication that has no sign-in yet.
 	// listedSignInMessage answers a page of a public link whose owner chose who can open it in a browser.
 	listedSignInMessage = "The owner of this link chose who can open it. Open this address in your browser to sign in."
-	freeSignInMessage   = "On the free plan, a link is open only to its owner and the people they add. Open this address in your browser to sign in."
+	freeSignInMessage   = "Only the owner and people they add can open this link. Open this address in your browser to sign in."
 	// accessKeyMessage answers a script at a public link that is not open to anyone.
-	accessKeyMessage = "This link needs an access key. Create one on the tunnel's page in Paperboat and send it in the Paperboat-Access-Token header."
+	accessKeyMessage = "This link needs an access key. Create one on the tunnel’s page in the console and send it in the Paperboat-Access-Token header."
 	// freeNotListedMessage answers a signed-in visitor of a Free plan public link who is not its owner or a listed viewer.
-	freeNotListedMessage = "On the free plan, a link is open only to its owner and the people they add. This account is not one of them. Ask the owner to add you."
+	freeNotListedMessage = "This account doesn’t have access to this link. Ask its owner to add you."
 	// noAccessMessage answers a visitor a private address does not admit.
 	noAccessMessage = "This account cannot open this address. Sign in with the account it was shared with, or ask its owner to add you."
-	retryMessage    = "Wait a moment and try again. If it keeps failing, send the reference below to Paperboat support."
+	retryMessage    = "Wait a moment and try again. If it keeps failing, send the reference below to the app’s owner."
 	// forwardUnavailableMessage is what a visitor reads when no node holding the address could be reached.
 	edgeStartingMessage       = "Paperboat is starting up. Wait a moment and reload the page."
 	forwardUnavailableMessage = "Paperboat could not reach the node serving this address. Wait a moment and reload the page."
@@ -45,7 +45,7 @@ var defaultErrorMessages = map[int]string{
 	http.StatusNotFound:                    notFoundMessage,
 	http.StatusConflict:                    retryMessage,
 	http.StatusRequestEntityTooLarge:       "This request is too large. Send less data and try again.",
-	http.StatusRequestHeaderFieldsTooLarge: "This request's headers are too large, often from too many cookies. Clear this site's cookies and try again.",
+	http.StatusRequestHeaderFieldsTooLarge: "This request’s headers are too large, often from too many cookies. Clear this site’s cookies and try again.",
 	http.StatusTooManyRequests:             edgeRateLimitedMessage,
 	http.StatusBadGateway:                  upstreamUnavailableMessage,
 	http.StatusServiceUnavailable:          retryMessage,
@@ -53,17 +53,19 @@ var defaultErrorMessages = map[int]string{
 }
 
 // errorTitles say what happened in plain words; the HTTP reason phrase never reaches a visitor.
-const defaultErrorTitle = "Paperboat couldn't finish this request"
+const defaultErrorTitle = "Paperboat couldn’t finish this request"
 
 var errorTitles = map[int]string{
-	http.StatusBadRequest:                  "This link doesn't work",
+	http.StatusBadRequest:                  "This link doesn’t work",
 	http.StatusUnauthorized:                "Sign in to continue",
-	http.StatusForbidden:                   "You don't have access to this app",
+	http.StatusForbidden:                   "You don’t have access to this app",
 	http.StatusNotFound:                    "Page not found",
 	http.StatusRequestEntityTooLarge:       "Request too large",
 	http.StatusRequestHeaderFieldsTooLarge: "Request headers too large",
 	http.StatusTooManyRequests:             "Too many requests",
-	http.StatusBadGateway:                  "This app isn't responding",
+	http.StatusBadGateway:                  "This app isn’t responding",
+	http.StatusServiceUnavailable:          "This app isn’t available right now",
+	http.StatusGatewayTimeout:              "This app isn’t available right now",
 }
 
 // referenceHeader carries the same id the page shows and the edge logs, so support finds the failure from either.
@@ -148,6 +150,32 @@ func (s *sampledLog) allow(now time.Time) (ok bool, suppressed int) {
 	return true, suppressed
 }
 
+// notFoundPerMinute is the most "not found" pages a minute whose references go to the server; scanners ask for many names.
+const notFoundPerMinute = 32
+
+var notFoundNoted hostMinute
+
+// hostMinute lets one page per address and minute through, for at most notFoundPerMinute addresses.
+type hostMinute struct {
+	mu     sync.Mutex
+	minute int64
+	hosts  map[string]bool
+}
+
+func (m *hostMinute) allow(host string, now time.Time) bool {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	if minute := now.Unix() / 60; m.hosts == nil || m.minute != minute {
+		m.minute, m.hosts = minute, map[string]bool{}
+	}
+	host = strings.ToLower(host)
+	if m.hosts[host] || len(m.hosts) >= notFoundPerMinute {
+		return false
+	}
+	m.hosts[host] = true
+	return true
+}
+
 // writeErrorPage answers with the branded page. An empty message uses the status's default sentence.
 func writeErrorPage(w http.ResponseWriter, status int, message string) {
 	writeErrorPageLink(w, status, message, "", "")
@@ -201,10 +229,12 @@ func noteErrorPageRef(w http.ResponseWriter, status int) string {
 		}
 	case status >= http.StatusBadRequest:
 		// A 4xx flood (a scanner, a dead link in a page) must not become a log flood: sampled, 5xx never are. The same
-		// sample decides which 4xx references go to the server's support_reports.
+		// sample decides which 4xx references go to the server's support_reports; of "not found", one per address and minute.
 		if ok, suppressed := fourxxSample.allow(time.Now()); ok {
 			edgetelemetry.Log(context.Background(), sharedtelemetry.SeverityInfo, "edge_http_4xx", sharedtelemetry.OutcomeRejected, "status", status, "reference", ref, "node", currentNode(), "node_id", currentNodeID(), "suppressed", suppressed)
-			edgetelemetry.NoteErrorPage(ref, status)
+			if status != http.StatusNotFound || notFoundNoted.allow(writerHost(w), time.Now()) {
+				edgetelemetry.NoteErrorPage(ref, status)
+			}
 		}
 	}
 	return ref

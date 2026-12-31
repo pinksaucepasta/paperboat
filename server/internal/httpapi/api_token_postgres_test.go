@@ -113,7 +113,7 @@ func TestAPITokenBearerRequests(t *testing.T) {
 	if status != http.StatusOK {
 		t.Fatalf("list = %d %v", status, out)
 	}
-	list, _ := out["api_tokens"].([]any)
+	list, _ := out["items"].([]any)
 	if len(list) != 1 || list[0].(map[string]any)["id"] != memberToken.ID || list[0].(map[string]any)["created_by"] != "user:"+member+"@example.test" || list[0].(map[string]any)["scope"] == nil {
 		t.Fatalf("member sees %v", list)
 	}
@@ -121,11 +121,11 @@ func TestAPITokenBearerRequests(t *testing.T) {
 		t.Fatalf("totals %v %v", out["active_total"], out["ended_total"])
 	}
 	for q, want := range map[string]int{"CI": 1, "owner": 0} {
-		if status, out = do(http.MethodGet, "/v1/workspaces/"+team+"/api-tokens?q="+q, secret, ""); status != http.StatusOK || len(out["api_tokens"].([]any)) != want || out["active_total"] != float64(want) {
+		if status, out = do(http.MethodGet, "/v1/workspaces/"+team+"/api-tokens?q="+q, secret, ""); status != http.StatusOK || len(out["items"].([]any)) != want || out["active_total"] != float64(want) {
 			t.Fatalf("q=%s = %d %v, want %d", q, status, out, want)
 		}
 	}
-	if status, out = do(http.MethodGet, "/v1/workspaces/"+team+"/api-tokens?state=ended", secret, ""); status != http.StatusOK || len(out["api_tokens"].([]any)) != 0 {
+	if status, out = do(http.MethodGet, "/v1/workspaces/"+team+"/api-tokens?state=ended", secret, ""); status != http.StatusOK || len(out["items"].([]any)) != 0 {
 		t.Fatalf("ended list = %d %v", status, out)
 	}
 	if status, out = do(http.MethodGet, "/v1/workspaces/"+team+"/api-tokens?state=bogus", secret, ""); status != http.StatusBadRequest {

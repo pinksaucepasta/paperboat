@@ -258,8 +258,9 @@ func TestSQLRepositoryManagedSSHAuthorityLifecycle(t *testing.T) {
 	if _, err := service.GetTarget(ctx, GetTargetRequest{ActorUserID: userA, UserMachineID: machineA, MachineGeneration: 2}); !errors.Is(err, ErrUnavailable) {
 		t.Fatalf("stale-generation target read=%v", err)
 	}
+	// 5: testSharedSSHAuthority moved the port from version 2 and back, then this enrolment. Each change raises it once.
 	reenrolledTarget, err := service.RegisterTarget(ctx, RegisterTargetRequest{OperationID: "operation_target_reenroll" + suffix, ActorUserID: userA, UserMachineID: machineA, MachineGeneration: 2, OSUser: "paperboat", TargetPort: 2200, Now: now.Add(4 * time.Second)})
-	if err != nil || reenrolledTarget.MachineGeneration != 2 || reenrolledTarget.OSUser != "paperboat" || reenrolledTarget.TargetPort != 2200 || reenrolledTarget.ReconciliationVersion != 3 {
+	if err != nil || reenrolledTarget.MachineGeneration != 2 || reenrolledTarget.OSUser != "paperboat" || reenrolledTarget.TargetPort != 2200 || reenrolledTarget.ReconciliationVersion != 5 {
 		t.Fatalf("reenrolled target=%+v error=%v", reenrolledTarget, err)
 	}
 	reenrolledRequest := pendingRequest
@@ -384,6 +385,63 @@ func testSharedSSHAuthority(t *testing.T, ctx context.Context, store *db.DB, ser
 	team, err = authority.GrantMachine(ctx, owner, teamID, teams.MachineGrantRequest{OperationID: "ssh-team-grant", ExpectedGeneration: team.Generation, MachineID: machine, Audience: "all_members", Capabilities: []string{"managed_ssh"}, Active: true})
 	if err != nil {
 		t.Fatalf("grant SSH use on the team machine: %v", err)
+	}
+	// machine_manage moves the SSH port. Who logs in there, and which host keys are trusted, stays with the admins, so
+	// another program on the new port is refused for its host key (cli: TestRunSSHCommandRejectsHostKeySubstitutionAndWrongSigner).
+	move := UpdateTargetPortRequest{OperationID: "machine-manage-port" + machine, ActorUserID: member, UserMachineID: machine, MachineGeneration: 1, TargetPort: 2200, ExpectedReconciliationVersion: 2, Now: now}
+	if _, err := service.UpdateTargetPort(ctx, move); !errors.Is(err, ErrUnavailable) {
+		t.Fatalf("a member moves the SSH port: %v", err)
+	}
+	// What somebody reads who may change the port: with SSH on the machine everything, without it only the port.
+	useSSH := func(denied bool) {
+		t.Helper()
+		query := `DELETE FROM workspace_policy_rules r USING workspace_policies p WHERE p.id=r.policy_id AND p.team_id=$1 AND r.rule=98 AND r.subject_id=$2 AND r.target_id=$3`
+		if denied {
+			query = `INSERT INTO workspace_policy_rules(policy_id,rule,deny,subject_kind,subject_id,target_kind,target_id,action,ports)
+ SELECT id,98,true,'account',$2,'machine',$3,'managed_ssh',int4range(0,65536) FROM workspace_policies WHERE team_id=$1`
+		}
+		if _, err := store.SQL().ExecContext(ctx, query, teamID, member, machine); err != nil {
+			t.Fatal(err)
+		}
+	}
+	useSSH(true)
+	if _, err := service.GetTarget(ctx, request); !errors.Is(err, ErrUnavailable) {
+		t.Fatalf("a member without SSH reads the target: %v", err)
+	}
+	useSSH(false)
+	if _, err := store.SQL().ExecContext(ctx, `INSERT INTO workspace_policy_rules(policy_id,rule,deny,subject_kind,subject_id,target_kind,target_id,action,ports)
+ SELECT id,99,false,'account',$2,'machine',$3,'machine_manage',int4range(0,65536) FROM workspace_policies WHERE team_id=$1`, teamID, member, machine); err != nil {
+		t.Fatal(err)
+	}
+	hostBefore, err := service.GetActiveHost(ctx, GetHostKeySetRequest{ActorUserID: member, UserMachineID: machine, MachineGeneration: 1})
+	if err != nil {
+		t.Fatal(err)
+	}
+	moved, err := service.UpdateTargetPort(ctx, move)
+	if err != nil || moved.TargetPort != 2200 || moved.OSUser != "deploy" || moved.ReconciliationVersion != 3 {
+		t.Fatalf("machine_manage moves the SSH port: %+v %v", moved, err)
+	}
+	useSSH(true)
+	port, err := service.GetTarget(ctx, request)
+	if err != nil || port.TargetPort != 2200 || port.ReconciliationVersion != moved.ReconciliationVersion || port.OSUser != "" {
+		t.Fatalf("machine_manage without SSH reads the port and nothing else: %+v %v", port, err)
+	}
+	if again, err := service.UpdateTargetPort(ctx, move); err != nil || again.TargetPort != 2200 || again.OSUser != "" || again.ReconciliationVersion != moved.ReconciliationVersion {
+		t.Fatalf("machine_manage without SSH changes the port and learns nothing else: %+v %v", again, err)
+	}
+	if _, err := service.GetActiveHost(ctx, GetHostKeySetRequest{ActorUserID: member, UserMachineID: machine, MachineGeneration: 1}); !errors.Is(err, ErrUnavailable) {
+		t.Fatalf("machine_manage without SSH reads the host keys: %v", err)
+	}
+	useSSH(false)
+	if host, err := service.GetActiveHost(ctx, GetHostKeySetRequest{ActorUserID: member, UserMachineID: machine, MachineGeneration: 1}); err != nil || host.ID != hostBefore.ID {
+		t.Fatalf("the trusted host keys changed with the port: %+v %v", host, err)
+	}
+	if _, err := service.RegisterTarget(ctx, RegisterTargetRequest{OperationID: "machine-manage-register" + machine, ActorUserID: member, UserMachineID: machine, MachineGeneration: 1, OSUser: "root", TargetPort: 2200, Now: now}); !errors.Is(err, ErrUnavailable) {
+		t.Fatalf("machine_manage sets the OS user: %v", err)
+	}
+	move.OperationID, move.ActorUserID, move.TargetPort, move.ExpectedReconciliationVersion = "machine-manage-back"+machine, owner, 2222, moved.ReconciliationVersion
+	if _, err := service.UpdateTargetPort(ctx, move); err != nil {
+		t.Fatalf("the owner moves it back: %v", err)
 	}
 	team, err = authority.Mutate(ctx, owner, teamID, teams.MutationRequest{OperationID: "ssh-admin", ExpectedGeneration: team.Generation, Action: "role", AccountID: member, Role: "admin"})
 	if err != nil {

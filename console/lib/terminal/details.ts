@@ -15,8 +15,20 @@ export type TerminalDetails = {
   /** Where the shell is now, else where it started. */
   folder: string
   foreground_process: string
+  /** What its program says about its work; missing when it says nothing. */
+  status?: ProgramStatus
   /** Missing when this account may not know who is attached. */
   participants?: HostParticipant[]
+}
+
+/** The words for what a program says (shared/terminaldetails Status). */
+export const statusWords = { working: "Working", needs_you: "Needs you", done: "Done", failed: "Failed" } as const
+export type ProgramStatus = { state: keyof typeof statusWords; message: string }
+
+function statusOf(said: unknown): ProgramStatus | undefined {
+  const { state, message } = (said ?? {}) as { state?: unknown; message?: unknown }
+  if (typeof state !== "string" || !Object.hasOwn(statusWords, state)) return undefined
+  return { state: state as ProgramStatus["state"], message: clean(message, 256) }
 }
 
 /** By terminal; `null` is a machine that did not answer. A terminal that is not in it has not been asked yet. */
@@ -39,10 +51,12 @@ export const clean = (value: unknown, max: number) =>
   typeof value === "string" ? [...value.replace(/[\p{Cc}\p{Bidi_Control}]/gu, "")].slice(0, max).join("").trim() : ""
 
 export function detailsOf(answer: Record<string, unknown>): TerminalDetails {
+  const status = statusOf(answer.status)
   return {
     title: clean(answer.title, 128),
     folder: clean(answer.current_directory, 1024) || clean(answer.started_in, 1024),
     foreground_process: clean(answer.foreground_process, 128),
+    ...(status && { status }),
     ...(Array.isArray(answer.participants) && { participants: answer.participants as HostParticipant[] }),
   }
 }

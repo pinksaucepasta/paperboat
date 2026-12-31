@@ -1,8 +1,11 @@
 "use client"
 
-import { queryOptions } from "@tanstack/react-query"
-import { api, checked, send, unavailable, type Data } from "@/lib/api"
+import { keepPreviousData, queryOptions } from "@tanstack/react-query"
+import { api, offsetPage, checked, send, unavailable, type Data } from "@/lib/api"
 import { providerPage } from "@/lib/provider-page"
+import type { PasskeyServer } from "@/components/passkey-list"
+import type { ProofValue } from "@/components/proof-fields"
+import type { PasskeyList } from "@/lib/passkeys"
 import { readAnswer, refusal } from "@/lib/request"
 import { safeReturnPath } from "@/lib/return-path"
 
@@ -14,31 +17,38 @@ export type SignInResult = Data<"/v1/auth/password/sign-in", "post">
 export type SignInState = SignInResult["state"]
 export type LinkInfo = Data<"/v1/auth/links/inspect", "post">
 export type SignInMethods = Data<"/v1/auth/methods">
-export type SignInSession = Data<"/v1/auth/sessions">[number]
+export type SignInSession = Data<"/v1/auth/sessions">["items"][number]
 export type FactorSetup = Data<"/v1/auth/second-factor/setup", "post">
+export type FactorConfirmed = Data<"/v1/auth/second-factor/setup/confirm", "post">
 export type RecoveryCodes = Data<"/v1/auth/second-factor/recovery-codes", "post">
 
 /** What a refusal means to the person; a code without its own words shows the server's sentence. */
 const refusals: Record<string, string> = {
   address_not_allowed: "Sign-in is not allowed from your network.",
   password_sign_in_off: "Password sign-in is off.",
+  approval_pending: "An admin of this server has to let you in.",
+  registrations_full: "This server takes no new accounts for now. Try again later.",
   registrations_off: "Registrations are off. Ask for an invitation.",
-  not_on_registration_list: "You cannot sign up with this address. Ask for an invitation.",
+  not_on_registration_list:
+    "This email isn’t on the invite list for this server. Ask the server admin for an invitation.",
   password_common: "This password is too common. Choose another.",
-  mail_off: "Mail is off. Ask your admin for a reset link.",
+  mail_off: "This server can’t send email. Ask your server admin for a password reset link.",
   link_invalid: "This link does not work. Ask for a new one.",
   link_expired: "This link has expired. Ask for a new one.",
   wrong_code: "Wrong code.",
+  reauthentication_required: "Sign in again first, then try once more.",
+  passkey_refused: "This passkey wasn’t accepted. Sign in another way.",
+  passkey_unknown: "This passkey wasn’t accepted. Sign in another way.",
   sign_in_expired: "This sign-in took too long. Start again.",
   provider_refused: "The provider refused the sign-in.",
   email_belongs_to_account:
-    "This email has an account. Sign in with its password, then connect the provider under Account.",
+    "An account already uses this email. Sign in with your password, then connect this provider in Account.",
   provider_email_unconfirmed:
-    "The provider has not confirmed your email address. Confirm it there and try again, or ask your admin to trust this provider's addresses.",
+    "The provider has not confirmed your email address. Confirm it there and try again, or ask your admin to trust this provider’s addresses.",
   provider_unreachable: "The sign-in provider did not answer. Try again, or tell your admin.",
   unauthenticated: "Your sign-in has ended. Sign in again.",
   csrf_failed: "This page is out of date. Reload it and try again.",
-  origin_failed: "This page is not at your server's own address. Open that address and try again.",
+  origin_failed: "This page is not at your server’s own address. Open that address and try again.",
   not_found: "This no longer exists. Reload the page.",
   last_sign_in_method: "This is your only way to sign in.",
   second_factor_required: "Your admin requires a second factor.",
@@ -49,7 +59,11 @@ const refusals: Record<string, string> = {
  * A sign-in request. Unlike `api()`, a 401 here is an answer (a wrong password), not an ended session that sends the
  * page away.
  */
-export async function accountCall<T>(method: "POST" | "PUT" | "DELETE", path: string, body?: object): Promise<T> {
+export async function accountCall<T>(
+  method: "POST" | "PUT" | "PATCH" | "DELETE",
+  path: string,
+  body?: object,
+): Promise<T> {
   const response = await send(`/api/v1/auth/${path}`, {
     method,
     headers: { accept: "application/json", ...(body && { "content-type": "application/json" }) },
@@ -71,19 +85,42 @@ export const signInMethodsQuery = queryOptions({
   queryFn: ({ signal }) => api<SignInMethods>("auth/methods", { signal }),
 })
 
-export const signInSessionsQuery = queryOptions({
-  queryKey: ["sign-in-sessions"],
-  queryFn: ({ signal }) => api<SignInSession[]>("auth/sessions", { signal }),
+export const signInPasskeysQuery = queryOptions({
+  queryKey: ["sign-in-passkeys"],
+  queryFn: ({ signal }) => api<PasskeyList>("auth/passkeys", { signal }),
 })
+
+const passkey = (id: string) => `passkeys/${encodeURIComponent(id)}`
+export const passkeyServer: PasskeyServer = {
+  start: (proof) => accountCall("POST", "passkeys/start", proof),
+  add: (credential) => accountCall("POST", "passkeys", { credential }),
+  rename: (id, name) => accountCall("PATCH", passkey(id), { name }),
+  remove: (id) => accountCall("DELETE", passkey(id)),
+}
+
+export const signInSessionsPageSize = 10
+
+export const signInSessionsQuery = (page: number) =>
+  queryOptions({
+    queryKey: ["sign-in-sessions", page],
+    queryFn: ({ signal }) => offsetPage<SignInSession>("auth/sessions", page, signal, signInSessionsPageSize),
+    placeholderData: keepPreviousData,
+  })
 
 const afterKey = "pb-after-sign-in"
 
 /**
- * Leaves for the provider's own page. `after` is where the console goes once it is back.
+ * Leaves for the provider's own page. `after` is where the console goes once it is back; `proof` goes with "connect".
  */
-export async function startProvider(providerId: string, purpose: "sign_in" | "connect", after: string) {
+export async function startProvider(
+  providerId: string,
+  purpose: "sign_in" | "connect",
+  after: string,
+  proof?: ProofValue,
+) {
   const { url } = await accountCall<{ url: string }>("POST", `providers/${encodeURIComponent(providerId)}/start`, {
     purpose,
+    ...proof,
   })
   const page = providerPage(url)
   sessionStorage.setItem(afterKey, after)

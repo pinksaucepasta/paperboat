@@ -12,16 +12,22 @@ import (
 	"github.com/pinksaucepasta/paperboat/shared/reporting"
 )
 
-// A control plane that keeps failing reaches the tracker once per call streak, not once per request, and a
-// success of that call ends its streak with one recovery record; another call failing meanwhile gets through once.
+// A control plane that does not answer reaches the tracker once per call streak, not once per request, and a
+// success of that call ends its streak with one recovery record; another call failing meanwhile gets through once. What it
+// answers with a failure is its own to report.
 func TestControlOutageIsOneEventPerOperationStreak(t *testing.T) {
-	var healthy atomic.Bool
+	var healthy, answers atomic.Bool
 	server := httptest.NewTLSServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		if healthy.Load() && !strings.Contains(r.URL.Path, "ingress") {
 			w.WriteHeader(http.StatusNoContent)
 			return
 		}
-		w.WriteHeader(http.StatusServiceUnavailable)
+		if answers.Load() {
+			w.Header().Set("Request-Id", "req_1")
+			w.WriteHeader(http.StatusInternalServerError)
+			return
+		}
+		panic(http.ErrAbortHandler)
 	}))
 	defer server.Close()
 	var recovered atomic.Int32
@@ -38,6 +44,16 @@ func TestControlOutageIsOneEventPerOperationStreak(t *testing.T) {
 		t.Fatal(err)
 	}
 	ctx := context.Background()
+	answers.Store(true)
+	for range 10 {
+		if _, err := client.Heartbeat(ctx, NodeObservation{NodeID: "edge"}); err == nil {
+			t.Fatal("heartbeat succeeded with a 500")
+		}
+	}
+	if got := len(events()); got != 0 {
+		t.Fatalf("ten answered with a 500: %d events, want 0", got)
+	}
+	answers.Store(false)
 	for i := 0; i < 1000; i++ {
 		if _, err := client.Heartbeat(ctx, NodeObservation{NodeID: "edge"}); err == nil {
 			t.Fatal("heartbeat succeeded during the outage")
@@ -46,8 +62,10 @@ func TestControlOutageIsOneEventPerOperationStreak(t *testing.T) {
 	if got := len(events()); got != 1 {
 		t.Fatalf("1000 failed heartbeats: %d events, want 1", got)
 	}
-	if _, err := client.IngressDecisions(ctx, "edge", "epoch_0001", ""); err == nil {
-		t.Fatal("ingress succeeded during the outage")
+	for range 2 { // one lost request is no streak
+		if _, err := client.IngressDecisions(ctx, "edge", "epoch_0001", ""); err == nil {
+			t.Fatal("ingress succeeded during the outage")
+		}
 	}
 	if got := len(events()); got != 2 {
 		t.Fatalf("another operation's failure: %d events, want 2", got)

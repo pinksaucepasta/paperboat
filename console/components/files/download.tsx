@@ -66,7 +66,7 @@ export function downloadInboxFile(machine: { id: string }, workspace: string, fi
           id: key,
           description: <ErrorMessage error={error} />,
           duration: Infinity,
-          action: { label: "Try again", onClick: () => void run() },
+          action: { label: "Retry", onClick: () => void run() },
           onDismiss: download.discard,
         })
     } finally {
