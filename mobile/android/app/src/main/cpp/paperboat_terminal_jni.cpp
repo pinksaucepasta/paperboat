@@ -33,6 +33,7 @@ enum CellFlag : uint16_t {
   kOverline = 1 << 6,
   kUnderline = 1 << 7,
   kSelected = 1 << 8,
+  kSpacer = 1 << 9,  // no character of its own: it belongs to the wide one beside it
 };
 
 struct Session {
@@ -644,10 +645,17 @@ Java_cloud_paperboat_app_terminal_GhosttyBridge_nativeSnapshot(JNIEnv* env, jcla
       const auto text_length = static_cast<uint16_t>(std::min<size_t>(utf8.size(), 65535));
       writer.U32(ArgbFromRgb(foreground));
       writer.U32(ArgbFromRgb(background));
+      GhosttyCell raw{};
+      GhosttyCellWide wide = GHOSTTY_CELL_WIDE_NARROW;
+      if (ghostty_render_state_row_cells_get(session->row_cells, GHOSTTY_RENDER_STATE_ROW_CELLS_DATA_RAW, &raw) ==
+          GHOSTTY_SUCCESS) {
+        ghostty_cell_get(raw, GHOSTTY_CELL_DATA_WIDE, &wide);
+      }
+      const bool spacer = wide == GHOSTTY_CELL_WIDE_SPACER_TAIL || wide == GHOSTTY_CELL_WIDE_SPACER_HEAD;
       // The marked match is the selection; the other matches are underlined.
       const size_t cell = static_cast<size_t>(written_rows) * cols + written_cols;
       const bool match = cell < matched.size() && matched[cell];
-      writer.U16(StyleFlags(style, selected) | (match ? kUnderline : 0));
+      writer.U16(StyleFlags(style, selected) | (match ? kUnderline : 0) | (spacer ? kSpacer : 0));
       writer.U16(text_length);
       if (text_length != utf8.size()) utf8.resize(text_length);
       writer.Bytes(utf8);
