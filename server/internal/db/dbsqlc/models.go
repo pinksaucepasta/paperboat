@@ -4367,6 +4367,7 @@ type UserMachinePairing struct {
 	FailureCode                          sql.NullString
 	AliasExplicit                        bool
 	DeviceTypeDetected                   sql.NullString
+	ByTeamToken                          bool
 }
 
 type UserMachinePairingReset struct {
