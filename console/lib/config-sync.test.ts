@@ -103,4 +103,12 @@ test("team_request and team_failure mark the row as needing attention with an am
     attention: true,
     danger: false,
   })
+  for (const error_code of ["review_required", "configuration_changed"]) {
+    expect(syncState({ ...base, state: "pending", error_code })).toMatchObject({
+      label: "Waiting for approval",
+      attention: true,
+    })
+    expect(errorDetail({ error_code })).toBeDefined()
+  }
+  expect(syncState({ ...base, state: "pending", error_code: "lease_busy" }).label).toBe("Syncing")
 })

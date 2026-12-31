@@ -158,7 +158,7 @@ export function PublishDialog({
         ...(!everywhere && machineId && { machine_id: machineId }),
         ...(app ? { port, ...place } : { target }),
         scope,
-        ...(kind === "host" && ports && { ports }),
+        ...(kind === "host" && ports && { ports: ports.split(",") }),
       })
     },
     onSuccess: async (made) => {

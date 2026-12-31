@@ -143,11 +143,17 @@ const errors: Record<string, string> = {
 }
 const errorLabel = (code: string) => errors[code] ?? "Couldn’t sync"
 
+const waitsForApproval = (code?: string) => code === "review_required" || code === "configuration_changed"
+
 /** What the machine's page says about an error the policy or the team's connection causes, and who fixes it. */
 export function errorDetail({
   error_code,
   adopted_team_id,
 }: Pick<ConfigEnvironment, "error_code" | "adopted_team_id">) {
+  if (error_code === "review_required")
+    return "The repository has changes this machine takes only after approval: automatic updates are off."
+  if (error_code === "configuration_changed")
+    return "The config sync files changed. Run pb config sync apply on the machine to approve them."
   if (error_code === "repository_not_allowed")
     return "The team’s access policy does not let this machine use this repository. Run pb config sync apply on it."
   if (error_code === "repository_unreachable" && adopted_team_id)
@@ -173,7 +179,8 @@ export function syncState(environment: ConfigEnvironment): {
       attention: true,
       danger: false,
     }
-  if (review) return { ok: false, label: "Waiting for approval", attention: true, danger: false }
+  if (review || waitsForApproval(environment.error_code))
+    return { ok: false, label: "Waiting for approval", attention: true, danger: false }
   if (environment.team_request) return { ok: false, label: "Waiting for you", attention: true, danger: false }
   if (environment.team_failure) return { ok: false, label: "Couldn’t start", attention: true, danger: false }
   switch (environment.state) {

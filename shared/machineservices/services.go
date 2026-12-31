@@ -1,6 +1,7 @@
 package machineservices
 
 import (
+	"encoding/json"
 	"errors"
 	"net"
 	"net/netip"
@@ -65,14 +66,14 @@ func ServiceNames(name, scope string, under []string) []string {
 // Without one a service published before keeps its own, a new host gets the short name when the publisher may set those, and
 // everything else the name under its machine or host.
 type ServicePublish struct {
-	MachineID string `json:"machine_id,omitempty"`
-	Name      string `json:"name"`
-	Kind      string `json:"kind"`
-	Port      int    `json:"port,omitempty"`
-	Target    string `json:"target,omitempty"`
-	Ports     string `json:"ports,omitempty"`
-	Scope     string `json:"scope,omitempty"`
-	On        string `json:"on,omitempty"`
+	MachineID string   `json:"machine_id,omitempty"`
+	Name      string   `json:"name"`
+	Kind      string   `json:"kind"`
+	Port      int      `json:"port,omitempty"`
+	Target    string   `json:"target,omitempty"`
+	Ports     PortList `json:"ports,omitempty"`
+	Scope     string   `json:"scope,omitempty"`
+	On        string   `json:"on,omitempty"`
 }
 
 // PortCheck is the body of POST /v1/services/{service_id}/check: somebody opened the device, so all its ports are
@@ -128,8 +129,8 @@ type Service struct {
 	// On is what a host_port stands on. AppCount is how many stand on this host or subnet.
 	On       *ServiceOn `json:"on,omitempty"`
 	AppCount int        `json:"app_count,omitempty"`
-	// Ports of a host or subnet service ("22,80,8000-8100,53/udp"); empty until known.
-	Ports string `json:"ports,omitempty"`
+	// Ports of a host or subnet service; empty until known.
+	Ports PortList `json:"ports,omitempty"`
 	// PortsChecking: the publishing machine is checking the host's common ports; found ones join Ports.
 	PortsChecking bool   `json:"ports_checking"`
 	Address       string `json:"address,omitempty"`
@@ -161,7 +162,7 @@ type LANService struct {
 	// Names are ServiceNames.
 	Names  []string `json:"names"`
 	Target string   `json:"target"`
-	Ports  string   `json:"ports"`
+	Ports  PortList `json:"ports"`
 	// Port is the one a host_port opens; it has a name for browsers and no address.
 	Port int `json:"port,omitempty"`
 	// Address is the server's preferred client address (127.100.128.1-127.100.255.254) of a host service.
@@ -175,9 +176,9 @@ type LANService struct {
 // SubnetHost is one host of a published subnet: reached at Address in every app, and over ssh by its name
 // (lanaddr.HostLabels above the machine's name). The rest of the range gets no address until it is used.
 type SubnetHost struct {
-	IP      string `json:"ip"`
-	Address string `json:"address"`
-	Ports   string `json:"ports"`
+	IP      string   `json:"ip"`
+	Address string   `json:"address"`
+	Ports   PortList `json:"ports"`
 	// Name is what the scans say it is called (ShownName), for display only.
 	Name          string `json:"name,omitempty"`
 	PortsChecking bool   `json:"ports_checking"`
@@ -501,6 +502,42 @@ func CanonicalSubnet(s string) (string, error) {
 	return s, nil
 }
 
+// PortList is a canonical port set (CanonicalPorts). In JSON it is a list, like [22, 80, "8000-8100", "53/udp"].
+type PortList string
+
+func (p PortList) MarshalJSON() ([]byte, error) {
+	items := []any{}
+	for item := range strings.SplitSeq(string(p), ",") {
+		if n, err := strconv.Atoi(item); err == nil {
+			items = append(items, n)
+		} else if item != "" {
+			items = append(items, item)
+		}
+	}
+	return json.Marshal(items)
+}
+
+// UnmarshalJSON reads the list; whether its items are ports is CanonicalPorts' to say.
+func (p *PortList) UnmarshalJSON(b []byte) error {
+	var items []json.RawMessage
+	if err := json.Unmarshal(b, &items); err != nil {
+		return errPortList
+	}
+	ports := make([]string, len(items))
+	for i, item := range items {
+		var n int
+		if json.Unmarshal(item, &n) == nil && string(item) != "null" {
+			ports[i] = strconv.Itoa(n)
+		} else if json.Unmarshal(item, &ports[i]) != nil || ports[i] == "" || strings.Contains(ports[i], ",") {
+			return errPortList
+		}
+	}
+	*p = PortList(strings.Join(ports, ","))
+	return nil
+}
+
+var errPortList = errors.New(`ports is a list, like [22, 80, "8000-8100", "53/udp"]`)
+
 // CanonicalPorts checks a host or subnet service's port set and returns its canonical form: sorted, merged ports
 // and ranges like "22,80,8000-8100,53/udp" (TCP ports first, then UDP ones), at most MaxPortRanges ranges and MaxServicePorts ports (one listener each on
 // the viewer). "" is no ports yet. There is no "all": every port of a service is known.
@@ -666,7 +703,8 @@ func ValidateServicePublish(in ServicePublish) (ServicePublish, error) {
 	if in.Port != 0 || in.On != "" || !named || in.MachineID == "" {
 		return in, ErrInvalid
 	}
-	in.Ports, e = CanonicalPorts(in.Ports)
+	ports, e := CanonicalPorts(string(in.Ports))
+	in.Ports = PortList(ports)
 	return in, e
 }
 

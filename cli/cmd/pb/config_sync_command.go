@@ -132,7 +132,6 @@ type configSyncSourceBackend interface {
 type configSyncProjection struct {
 	SharedRevision     string                        `json:"shared_revision,omitempty"`
 	Revision           string                        `json:"revision"`
-	Enabled            bool                          `json:"enabled"`
 	PullRepositoryID   string                        `json:"pull_repository_id"`
 	PushRepositoryID   string                        `json:"push_repository_id"`
 	Mode               string                        `json:"mode"`
@@ -372,7 +371,7 @@ func buildConfigSyncProjection(ctx context.Context, backend configSyncSourceBack
 			break
 		}
 		if team != "" && sameSourceTarget(primary, effective.Push) {
-			return configSyncProjection{}, configSyncRefusal(fmt.Sprintf("The repository %s can only be read here: it belongs to team %s. Name it under \"pull\" instead of \"push\" in the config sync file (`pb config sync path`).", name, team))
+			return configSyncProjection{}, teamRepositoryPush(name, team)
 		}
 		if attempt == 1 {
 			return configSyncProjection{}, configSyncRefusal("The shared configuration changes its primary repository repeatedly. Define a stable pull/push repository in the machine configuration (`pb config sync path`).")
@@ -383,12 +382,9 @@ func buildConfigSyncProjection(ctx context.Context, backend configSyncSourceBack
 	if _, err := configsync.ResolveEffectiveConfig(home, effective); err != nil {
 		return configSyncProjection{}, configSyncPathRuleRefusal(err)
 	}
-	projection := configSyncProjection{Revision: effective.Revision, SharedRevision: sharedRevision, Enabled: effective.Enabled, Mode: string(effective.Mode), AutomaticUpdates: effective.AutomaticUpdates, PathRules: []api.ConfigPathRule{}, RepositoryBindings: []api.ConfigRepositoryBinding{}, Warnings: names.unknownSections(shared)}
+	projection := configSyncProjection{Revision: effective.Revision, SharedRevision: sharedRevision, Mode: string(effective.Mode), AutomaticUpdates: effective.AutomaticUpdates, PathRules: []api.ConfigPathRule{}, RepositoryBindings: []api.ConfigRepositoryBinding{}, Warnings: names.unknownSections(shared)}
 	for _, rule := range effective.PathRules {
 		projection.PathRules = append(projection.PathRules, api.ConfigPathRule(rule))
-	}
-	if !effective.Enabled {
-		return projection, nil
 	}
 	targets := []*configsync.RepositoryTarget{effective.Pull, effective.Push}
 	for direction := range targets {
@@ -427,6 +423,9 @@ func buildConfigSyncProjection(ctx context.Context, backend configSyncSourceBack
 		if err != nil {
 			return configSyncProjection{}, err
 		}
+		if direction == 1 && repository.TeamID != "" {
+			return configSyncProjection{}, teamRepositoryPush(repository.DisplayName, repository.TeamID)
+		}
 		name := strings.TrimSpace(repository.DisplayName)
 		if name == "" {
 			name = strings.TrimSpace(repository.ExternalRef)
@@ -456,6 +455,10 @@ func buildConfigSyncProjection(ctx context.Context, backend configSyncSourceBack
 	}
 	projection.repositoryName = strings.Join(repositoryNames, " and ")
 	return projection, nil
+}
+
+func teamRepositoryPush(name, team string) error {
+	return configSyncRefusal(fmt.Sprintf("The repository %s can only be read here: it belongs to team %s. Name it under \"pull\" instead of \"push\" in the config sync file (`pb config sync path`).", name, team))
 }
 
 func runConfigSyncSourceCommand(cmd *cobra.Command, args []string, apply bool) error {
@@ -513,7 +516,7 @@ func runConfigSyncSourceCommandWithService(cmd *cobra.Command, args []string, ap
 	if err != nil {
 		return err
 	}
-	projection, err := buildConfigSyncProjection(cmd.Context(), client, machine, requested, current, configSyncMachineNamesFor(machines, registration.MachineID), filepath.Join(stateRoot, "config-sync", "repository-read"), credentialRoot, home, rule.Sync != "")
+	projection, err := buildConfigSyncProjection(cmd.Context(), client, machine, requested, current, configSyncMachineNamesFor(machines, registration.MachineID), filepath.Join(stateRoot, "config-sync", "repository-read"), credentialRoot, home, rule.Start != "")
 	if err != nil {
 		return err
 	}
@@ -521,7 +524,7 @@ func runConfigSyncSourceCommandWithService(cmd *cobra.Command, args []string, ap
 		projection.Warnings = append(projection.Warnings, fmt.Sprintf("The repository team %s calls %q is connected as %q in your account. Write %q for it in your config sync files.", rule.TeamID, rule.Repository, name, name))
 	}
 	projection.Source = "machine"
-	if rule.Sync != "" {
+	if rule.Start != "" {
 		projection.Source = "team_policy"
 	} else if rule.RepositoryID != "" {
 		projection.Source = "tag_rule"
@@ -535,7 +538,7 @@ func runConfigSyncSourceCommandWithService(cmd *cobra.Command, args []string, ap
 			repository = "this repository"
 		}
 		impact := fmt.Sprintf("Anyone who can open %s can read the synced files, old versions included. Apply configuration revision %s to this machine (%s), %s, %d explicit mapped paths?", repository, projection.Revision, registration.MachineID, projection.Mode, len(projection.PathRules))
-		if projection.Enabled && current.ID != "" && current.ConsentState == "accepted" {
+		if current.ID != "" && current.ConsentState == "accepted" {
 			facts, err := client.ConfigWarning(cmd.Context(), registration.MachineID)
 			if err != nil {
 				return friendlyCommandError(err)
@@ -547,42 +550,31 @@ func runConfigSyncSourceCommandWithService(cmd *cobra.Command, args []string, ap
 		if err := confirmContextMutationMessage(c, scope, impact, impact+" Run it again with --yes."); err != nil {
 			return err
 		}
-		if !projection.Enabled {
-			if current.ID != "" {
-				if err := manage(cmd.Context(), registration.MachineID, false); err != nil {
-					return err
-				}
-				if err := client.UnassignConfig(cmd.Context(), registration.MachineID, current.Version); err != nil {
-					return errors.Join(friendlyCommandError(err), manage(cmd.Context(), registration.MachineID, true))
-				}
-			}
-		} else {
-			assignment, err := client.ConfigureConfigProjection(cmd.Context(), registration.MachineID, projection.PullRepositoryID, projection.PushRepositoryID, projection.Mode, projection.AutomaticUpdates, current.Version, projection.PathRules, projection.RepositoryBindings, projection.Revision, projection.Source)
+		assignment, err := client.ConfigureConfigProjection(cmd.Context(), registration.MachineID, projection.PullRepositoryID, projection.PushRepositoryID, projection.Mode, projection.AutomaticUpdates, current.Version, projection.PathRules, projection.RepositoryBindings, projection.Revision, projection.Source)
+		if err != nil {
+			return friendlyCommandError(err)
+		}
+		if assignment.ConsentState == "pending" {
+			warning, err := client.ConfigWarning(cmd.Context(), registration.MachineID)
 			if err != nil {
 				return friendlyCommandError(err)
 			}
-			if assignment.ConsentState == "pending" {
-				warning, err := client.ConfigWarning(cmd.Context(), registration.MachineID)
-				if err != nil {
-					return friendlyCommandError(err)
-				}
-				if warning.Revision == "" || warning.Text == "" {
-					return errors.New("server returned an incomplete configuration consent warning")
-				}
-				if _, err := client.AcceptConfigConsent(cmd.Context(), registration.MachineID, warning.Revision, assignment.Version); err != nil {
-					return friendlyCommandError(err)
-				}
+			if warning.Revision == "" || warning.Text == "" {
+				return errors.New("server returned an incomplete configuration consent warning")
 			}
-			if err := manage(cmd.Context(), registration.MachineID, true); err != nil {
-				return err
+			if _, err := client.AcceptConfigConsent(cmd.Context(), registration.MachineID, warning.Revision, assignment.Version); err != nil {
+				return friendlyCommandError(err)
 			}
+		}
+		if err := manage(cmd.Context(), registration.MachineID, true); err != nil {
+			return err
 		}
 	}
 	jsonOutput, _ := cmd.Flags().GetBool("json")
 	if jsonOutput {
 		return writeCLIJSON(cmd.OutOrStdout(), projection)
 	}
-	fmt.Fprintf(cmd.OutOrStdout(), "Machine configuration: %s\nRevision: %s\nEnabled: %t · %s · %d path rules\n", path, projection.Revision, projection.Enabled, projection.Mode, len(projection.PathRules))
+	fmt.Fprintf(cmd.OutOrStdout(), "Machine configuration: %s\nRevision: %s\n%s · %d path rules\n", path, projection.Revision, projection.Mode, len(projection.PathRules))
 	if rule.RepositoryID != "" {
 		workspace := "your personal policy"
 		if rule.TeamID != "" {
@@ -641,7 +633,7 @@ func configSyncRuleChoice(ctx context.Context, client *api.Client, machineID str
 		return "", api.ConfigMachineRule{}, nil
 	}
 	if !rule.ReadOnly {
-		rule.Sync = "" // it starts only from a repository the team connected
+		rule.Start = "" // it starts only from a repository the team connected
 	}
 	if rule.RepositoryID == "" && rule.RepositoryURL == "" {
 		if rule.TeamID != "" {
