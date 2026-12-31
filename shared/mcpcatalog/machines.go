@@ -216,7 +216,7 @@ type sessionInput struct {
 func sessionTools() []Tool {
 	return []Tool{
 		New(Tool{Name: "session_list", Title: "List terminal sessions", Toolset: "machines",
-			Description: "List the terminal sessions on machines: name, state and last activity. pb mcp on the person's computer also gives what runs in each, what that program says about its work (status: working, needs_you, done, failed), its title, folder and how many are attached; a hosted server cannot, as only the machine knows."},
+			Description: "List the terminal sessions on machines: name, state and last activity. pb mcp on the person's computer also gives what runs in each, its status (working, needs_you, done, failed), title, folder and how many are attached; a hosted server cannot."},
 			map[string][]string{"state": {"running", "closed", "unavailable"}},
 			func(ctx context.Context, c *Caller, in struct {
 				Workspace

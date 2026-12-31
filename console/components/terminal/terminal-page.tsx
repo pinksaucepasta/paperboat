@@ -251,8 +251,12 @@ export function TopBar({ children, actions }: { children?: React.ReactNode; acti
           {crumbs.map((crumb, index) => (
             <Fragment key={index}>
               <BreadcrumbSeparator className={cn(actions && "max-sm:hidden")} />
+              {/* What leads here keeps its place; the last, the terminal's own name, is cut in what is left. */}
               <BreadcrumbItem
-                className={cn("min-w-0", actions && index > 0 && index < crumbs.length - 1 && "max-sm:hidden")}
+                className={cn(
+                  index < crumbs.length - 1 ? "max-w-40 shrink-0 xl:max-w-80" : "min-w-0",
+                  actions && index > 0 && index < crumbs.length - 1 && "max-sm:hidden",
+                )}
               >
                 {crumb}
               </BreadcrumbItem>

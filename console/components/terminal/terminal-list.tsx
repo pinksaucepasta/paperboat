@@ -162,7 +162,10 @@ export function TerminalList({ machine: tabMachine }: { machine?: Machine }) {
   const some = (has: (row: (typeof shown)[number]) => boolean) => query.data && Number(shown.some(has))
   const named = useCount(
     `${view}-named`,
-    some(({ session }) => terminalLabel(session, told[session.id]) !== session.name),
+    some(
+      ({ session }) =>
+        Boolean(told[session.id]?.status?.message) || terminalLabel(session, told[session.id]) !== session.name,
+    ),
     1,
   )
   const answered = useCount(
@@ -505,6 +508,7 @@ function TerminalName({
   const name = terminalLabel(session, details)
   const ownName = name !== session.name ? session.name : undefined
   const status = open && !isAway(session) ? details?.status : undefined
+  const second = status?.message || ownName
   const label = "truncate-x min-w-0 font-medium trim-cap"
   return (
     <div className="flex min-w-0 items-center gap-2">
@@ -536,9 +540,8 @@ function TerminalName({
           )}
         </span>
         {/* What the program says, or the made-up name under the shell's title, small and muted, as the app's list shows it:
-            inline it widened the name column until other columns had no room. The line is always there (blank without
-            either), so every row keeps the same height. */}
-        <span className="truncate text-xs text-muted-foreground">{status?.message || ownName || "\u00a0"}</span>
+            inline it widened the name column until other columns had no room. */}
+        {second && <span className="truncate text-xs text-muted-foreground">{second}</span>}
       </span>
       {/* Someone else's terminal; your own need no label. */}
       {session.role !== "owner" && (

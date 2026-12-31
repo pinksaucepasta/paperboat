@@ -236,8 +236,11 @@ const rowsWrong = () => {
       if (gap < 4 || gap > 8) say(`word ${gap} from the dot`)
       if (Math.abs(box(word).bottom - box(name).bottom) > 1) say("word not on the name's line")
     }
-    if (box(under).top < box(name).bottom) say("second line runs into the name")
-    if (menu && Math.max(box(word ?? mark).right, box(under).right) > box(menu).left) say("runs under the menu")
+    if (under && box(under).top < box(name).bottom) say("second line runs into the name")
+    const middle = (one) => (box(one).top + box(one).bottom) / 2
+    if (!under && Math.abs(middle(name) - middle(row)) > 1.5) say(`${middle(name) - middle(row)} from the row's middle`)
+    if (menu && Math.max(box(word ?? mark).right, under ? box(under).right : 0) > box(menu).left)
+      say("runs under the menu")
     if (Math.abs(box(row).height - box(rows[0]).height) > 1)
       say(`row ${box(row).height} high, others ${box(rows[0]).height}`)
   }

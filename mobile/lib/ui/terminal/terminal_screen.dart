@@ -618,7 +618,6 @@ class _TabChip extends StatelessWidget {
                 child: DotName(
                   tab.label,
                   state: status?.state.word ?? _phaseWord(tab.phase),
-                  says: status != null,
                   on: true,
                   color: dot,
                   style: AppText.mono(size: 13, weight: selected ? 600 : 400)
