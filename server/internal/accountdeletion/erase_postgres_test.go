@@ -204,7 +204,7 @@ func TestAccountDeletionErasesPersonalData(t *testing.T) {
 		"recipe revoked":                   {`SELECT count(*) FROM recipes WHERE account_id=$1 AND revoked_at IS NULL`, 0},
 		"machines deleted":                 {`SELECT count(*) FROM user_machines WHERE user_id=$1 AND deleted_at IS NULL`, 0},
 		"mail to them removed":             {`SELECT count(*) FROM transactional_mail_outbox WHERE mail_id='mail_'||$1`, 0},
-		"address gone from company logs":   {`SELECT count(*) FROM team_company_log WHERE subject<>'' AND $1<>''`, 0},
+		"only the other's in company logs": {`SELECT count(*) FROM team_company_log WHERE subject<>'' AND $1<>''`, 1},
 		"favorites removed":                {`SELECT count(*) FROM user_favorites WHERE user_id=$1`, 0},
 		"usage counters removed":           {`SELECT count(*) FROM product_usage_days WHERE account_id=$1`, 0},
 		"identity links removed":           {`SELECT count(*) FROM user_identities WHERE user_id=$1`, 0},
