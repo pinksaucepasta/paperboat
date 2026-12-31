@@ -3,6 +3,7 @@ package signin
 import (
 	"context"
 	"errors"
+	"net/http"
 	"testing"
 
 	"github.com/pinksaucepasta/paperboat/server/internal/oidclogin"
@@ -75,6 +76,10 @@ func TestAProviderEndsTheSessionsItBegan(t *testing.T) {
 	is("bad tokens", nil, true, true, true, true, true)
 	is("somebody unknown", map[string]any{"sub": "nobody", "sid": "nothing"}, true, true, true, true, true)
 	is("a session alone", map[string]any{"sid": "laptop"}, false, true, true, true, true)
+	// Lisa disconnects the provider: what it began is still its to end.
+	if err := s.Disconnect(ctx, lisa, p.ID); err != nil {
+		t.Fatal(err)
+	}
 	is("a session of the person", map[string]any{"sub": "subject-" + email, "sid": "laptop"}, false, true, false, true, true) // unnamed may be it
 	is("the person", map[string]any{"sub": "subject-" + email}, false, false, false, true, true)
 	if n := s.count(t, `SELECT count(*) FROM paperboat.audit_events WHERE event_type='user.signed_out_by_provider' AND resource_id=$1`, lisa); n != 3 {
@@ -128,7 +133,7 @@ func TestBadLogoutTokensReadTheKeysOnlySoOften(t *testing.T) {
 	}
 	forged := oidclogintest.New(t).LogoutToken(map[string]any{"iss": f.URL, "sub": "a"})
 	for range 100 {
-		if _, err := c.VerifyLogout(context.Background(), at, forged); !errors.Is(err, oidclogin.ErrLogoutToken) {
+		if _, err := c.VerifyLogout(context.Background(), at, forged); !errors.Is(err, oidclogin.ErrLogoutToken) && !errors.Is(err, oidclogin.ErrUnreachable) {
 			t.Fatal(err)
 		}
 	}
@@ -138,4 +143,31 @@ func TestBadLogoutTokensReadTheKeysOnlySoOften(t *testing.T) {
 	if err := right(); err != nil {
 		t.Fatalf("a right token in between: %v", err)
 	}
+}
+
+func TestAProviderThatDoesNotAnswerIsNoBadToken(t *testing.T) {
+	f := oidclogintest.New(t)
+	at := oidclogin.Provider{Issuer: f.URL, ClientID: "client"}
+	token := f.LogoutToken(map[string]any{"sub": "a"})
+	for _, down := range []string{"/.well-known/openid-configuration", "/keys"} {
+		client := *f.Client()
+		client.Transport = without{client.Transport, down}
+		_, err := (&oidclogin.Client{HTTP: &client}).VerifyLogout(context.Background(), at, token)
+		if !errors.Is(err, oidclogin.ErrUnreachable) || errors.Is(err, oidclogin.ErrLogoutToken) {
+			t.Errorf("without %s: %v", down, err)
+		}
+	}
+}
+
+// without does not reach path.
+type without struct {
+	http.RoundTripper
+	path string
+}
+
+func (w without) RoundTrip(r *http.Request) (*http.Response, error) {
+	if r.URL.Path == w.path {
+		return nil, errors.New("no route to host")
+	}
+	return w.RoundTripper.RoundTrip(r)
 }

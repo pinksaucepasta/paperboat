@@ -94,8 +94,10 @@ type Client struct {
 }
 
 type knownIssuer struct {
-	provider *oidc.Provider
-	until    time.Time
+	provider   *oidc.Provider
+	keys       *oidc.RemoteKeySet // for logout tokens (VerifyLogout)
+	algorithms []string           // what it signs with
+	until      time.Time
 }
 
 // Check reads what the issuer publishes about itself (ErrUnreachable).
@@ -106,22 +108,28 @@ func (c *Client) Check(ctx context.Context, issuer string) error {
 
 // issuer reads what the provider publishes about itself, at most once an hour. Its signing keys are read when needed.
 func (c *Client) issuer(ctx context.Context, address string) (*oidc.Provider, error) {
+	known, err := c.find(ctx, address)
+	return known.provider, err
+}
+
+func (c *Client) find(ctx context.Context, address string) (knownIssuer, error) {
 	c.mu.Lock()
 	known, ok := c.known[address]
 	c.mu.Unlock()
 	if ok && time.Now().Before(known.until) {
-		return known.provider, nil
+		return known, nil
 	}
 	found, err := oidc.NewProvider(oidc.ClientContext(ctx, c.HTTP), address)
 	if err != nil {
-		return nil, fmt.Errorf("%w: %w", ErrUnreachable, err)
+		return knownIssuer{}, fmt.Errorf("%w: %w", ErrUnreachable, err)
 	}
 	var claims struct {
-		Keys     string `json:"jwks_uri"`
-		UserInfo string `json:"userinfo_endpoint"`
+		Keys       string   `json:"jwks_uri"`
+		UserInfo   string   `json:"userinfo_endpoint"`
+		Algorithms []string `json:"id_token_signing_alg_values_supported"`
 	}
 	if err = found.Claims(&claims); err != nil {
-		return nil, fmt.Errorf("%w: %w", ErrUnreachable, err)
+		return knownIssuer{}, fmt.Errorf("%w: %w", ErrUnreachable, err)
 	}
 	endpoints := []string{found.Endpoint().AuthURL, found.Endpoint().TokenURL, claims.Keys}
 	if claims.UserInfo != "" {
@@ -129,7 +137,7 @@ func (c *Client) issuer(ctx context.Context, address string) (*oidc.Provider, er
 	}
 	for _, endpoint := range endpoints {
 		if u, err := url.Parse(endpoint); err != nil || u.Scheme != "https" || u.Host == "" || u.User != nil {
-			return nil, fmt.Errorf("%w: it names an address without HTTPS, or with a user name", ErrUnreachable)
+			return knownIssuer{}, fmt.Errorf("%w: it names an address without HTTPS, or with a user name", ErrUnreachable)
 		}
 	}
 	c.mu.Lock()
@@ -137,8 +145,9 @@ func (c *Client) issuer(ctx context.Context, address string) (*oidc.Provider, er
 	if c.known == nil || len(c.known) > 100 {
 		c.known = map[string]knownIssuer{}
 	}
-	c.known[address] = knownIssuer{found, time.Now().Add(issuerLifetime)}
-	return found, nil
+	known = knownIssuer{found, oidc.NewRemoteKeySet(oidc.ClientContext(context.Background(), c.HTTP), claims.Keys), claims.Algorithms, time.Now().Add(issuerLifetime)}
+	c.known[address] = known
+	return known, nil
 }
 
 func (c *Client) exchange(p Provider, found *oidc.Provider) (oauth2.Config, error) {

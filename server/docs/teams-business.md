@@ -65,8 +65,9 @@ add-on (see Billing) and is set up in the WorkOS Admin Portal. To members both l
 3. **Copy the values.** The page names what to create at the provider and the callback address, and takes the client ID,
    the client secret and the provider's address. The secret is stored encrypted and never shown again. Enter the
    **Sign-out address** as the provider's back-channel logout address, if it has one: when somebody's session ends there, the
-   team asks for the company sign-in again, in the console and `pb`, and nothing outside the team changes. Not every provider
-   sends this (Microsoft Entra ID and Google do not).
+   browser sessions the company opened end, and with Require SSO on the team asks for the company sign-in again, in the console
+   and `pb`; nothing else of the person changes. Not every provider sends this (Okta, Microsoft Entra ID and Google do not, and
+   the page shows no such address for them).
 4. **Test sign-in.** Members use new settings only after an admin signed in with them once.
 
 **Set up SAML:** with the add-on, the same page opens the Admin Portal to verify the domain and to connect the provider.

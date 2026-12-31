@@ -5,6 +5,7 @@ import (
 	"errors"
 	"fmt"
 	"net/http"
+	"net/url"
 	"strings"
 
 	"github.com/jackc/pgx/v5"
@@ -122,8 +123,11 @@ type person struct {
 	confirmed bool
 }
 
-// method is how a session that this sign-in begins is known: ProviderSignOut finds it by that.
-func (p person) method() string { return p.provider + ":" + p.session }
+// method is how a session that this sign-in begins is known: ProviderSignOut finds it by that, also when the person has
+// disconnected the provider since. Escaped, neither name has a colon.
+func (p person) method() string {
+	return p.provider + ":" + url.QueryEscape(p.session) + ":" + url.QueryEscape(p.subject)
+}
 
 // ask reads who came back.
 func (s *Service) ask(ctx context.Context, p provider, t oidclogin.Trip, code string) (person, error) {

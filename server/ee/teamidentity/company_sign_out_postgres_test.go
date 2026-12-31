@@ -1,9 +1,11 @@
 package teamidentity
 
 import (
+	"context"
 	"errors"
 	"testing"
 
+	"github.com/pinksaucepasta/paperboat/server/internal/db"
 	"github.com/pinksaucepasta/paperboat/server/internal/oidclogin"
 	"github.com/pinksaucepasta/paperboat/server/internal/teams"
 )
@@ -26,6 +28,19 @@ func TestPostgresTheCompanyEndsASignIn(t *testing.T) {
 	c.exec(`UPDATE paperboat.team_members SET sso_verified_at=now() WHERE team_id=$1`, other)
 	c.exec(`INSERT INTO paperboat.team_company_identities(team_id,issuer,subject,account_id,email,work) VALUES($1,$2,'lisa',$3,'lisa@'||$4,false)`, other, c.issuer.URL, lisa, c.domain)
 	c.exec(`INSERT INTO paperboat.sessions(id,user_id,session_hash,csrf_hash,expires_at) VALUES($1,$1,$1,'c',now()+interval '1 day')`, lisa)
+	company := func(team string) (id string) { // a browser that the company signed in
+		t.Helper()
+		if err := c.db.InTx(c.ctx, func(ctx context.Context, tx *db.Tx) error {
+			session, err := c.company.Auth.CreateCompanySessionTx(ctx, tx, lisa, team)
+			id = session.ID
+			return err
+		}); err != nil {
+			t.Fatal(err)
+		}
+		return id
+	}
+	const open = `SELECT revoked_at IS NULL FROM paperboat.sessions WHERE id=$1`
+	mine, theirs := company(c.team), company(other)
 	c.exec(`UPDATE paperboat.teams SET sso_required=true,sso_session_seconds=86400 WHERE team_id=ANY(ARRAY[$1,$2])`, c.team, other)
 
 	st, err := c.Status(c.ctx, c.owner, c.team)
@@ -55,10 +70,22 @@ func TestPostgresTheCompanyEndsASignIn(t *testing.T) {
 		t.Fatalf("somebody else in the team: %v", err)
 	}
 	c.is(true, "Lisa in another team", `SELECT paperboat.team_member_sso_ok($1,$2)`, other, lisa)
-	c.is(true, "Lisa's browser session", `SELECT revoked_at IS NULL FROM paperboat.sessions WHERE id=$1`, lisa)
+	c.is(false, "the session the company opened", open, mine)
+	c.is(true, "the session another company opened", open, theirs)
+	c.is(true, "Lisa's own session", open, lisa)
 	c.is(true, "one audit line", `SELECT count(*)=1 FROM paperboat.audit_events WHERE resource_id=$1 AND event_type='sso.signed_out'`, c.team)
 	c.person("lisa", "lisa@"+c.domain)
 	if out, err := c.signIn(lisa); err != nil || out.State != StateSignedIn || c.guard(lisa) != nil {
 		t.Fatalf("signed in again: %+v %v", out, err)
 	}
+
+	// Without Require SSO, and when the team's sign-in time ran out already, what the company opened still ends.
+	c.exec(`UPDATE paperboat.teams SET sso_required=false WHERE team_id=$1`, c.team)
+	c.exec(`UPDATE paperboat.team_members SET sso_verified_at=NULL WHERE team_id=$1`, c.team)
+	mine = company(c.team)
+	if err = c.CompanySignOut(c.ctx, c.team, right); err != nil {
+		t.Fatal(err)
+	}
+	c.is(false, "the session the company opened, without Require SSO", open, mine)
+	c.is(true, "its audit line", `SELECT count(*)=2 FROM paperboat.audit_events WHERE resource_id=$1 AND event_type='sso.signed_out'`, c.team)
 }

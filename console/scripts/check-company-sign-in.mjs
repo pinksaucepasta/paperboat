@@ -292,6 +292,19 @@ await step("the same for an install command", { "POST machine-enrollments": conf
   await t.page.waitForURL(/\/auth\/sign-in\?reauth=1&return_to=%2F$/)
 })
 
+await step(
+  "another provider gets the sign-out address too",
+  { "GET teams/acme/identity": identity({ domains: [{ ...domain, state: "verified" }] }) },
+  async ({ page, picture }) => {
+    await visit(page, "/team/sign-in?team=acme&step=settings&provider=other")
+    await page.getByText(`${origin}/login/team/acme/callback`).waitFor()
+    await page.getByText("Sign-out address", { exact: true }).waitFor()
+    await page.getByText("https://api.example.test/v1/auth/teams/acme/sign-out").waitFor()
+    await button(page, "Copy sign-out address").waitFor()
+    await picture("setup-3-settings-other")
+  },
+)
+
 await step("setting it up: provider, domain, settings, test", { "GET teams/acme/identity": identity() }, async (t) => {
   const { page, table, picture, sent } = t
   const set = (value) => (table["GET teams/acme/identity"] = value)
@@ -319,7 +332,7 @@ await step("setting it up: provider, domain, settings, test", { "GET teams/acme/
   await button(page, "Continue").click()
 
   await page.getByText(`${origin}/login/team/acme/callback`).waitFor()
-  await page.getByText("https://api.example.test/v1/auth/teams/acme/sign-out").waitFor()
+  expect((await page.getByText("Sign-out address").count()) === 0, "Okta gets a sign-out address, which it never uses")
   await picture("setup-3-settings")
   await page.getByLabel("Okta domain").fill("acme.okta.example.test")
   await page.getByLabel("Client ID").fill("0oa1b2c3d4e5f6g7h8i9")

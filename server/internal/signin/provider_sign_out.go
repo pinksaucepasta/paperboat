@@ -3,6 +3,7 @@ package signin
 import (
 	"context"
 	"errors"
+	"net/url"
 	"slices"
 
 	"github.com/jackc/pgx/v5"
@@ -12,11 +13,11 @@ import (
 	"github.com/pinksaucepasta/paperboat/server/internal/oidclogin"
 )
 
-// startedBySQL picks the sessions that a provider ($1: its id and a colon) began: the one it names ($2: $1 and that name), and
-// those of the person ($3 at the provider $4) it did not name, or all of theirs when it names no session now.
+// startedBySQL picks the sessions that a provider ($1: its id and a colon) began (person.method): the one it names ($2), and
+// those of the person ($3) it did not name, or all of theirs when it names no session now.
 // shortcut: it reads every open session, an index on method when a server has very many.
-const startedBySQL = `($2<>$1 AND method=$2 OR (method=$1 OR $2=$1 AND starts_with(method,$1))
- AND user_id IN (SELECT i.user_id FROM user_identities i WHERE i.provider=$4 AND i.provider_subject=$3))`
+const startedBySQL = `starts_with(method,$1) AND ($2<>'' AND split_part(method,':',2)=$2
+ OR ($2='' OR split_part(method,':',2)='') AND $3<>'' AND split_part(method,':',3)=$3)`
 
 // ProviderSignOut ends the browser sessions that provider id began for whom token names. It is a sign-out, not a ban: pb,
 // computers, API tokens and sessions begun another way stay.
@@ -40,7 +41,7 @@ func (s *Service) ProviderSignOut(ctx context.Context, id, token string) error {
 			`DELETE FROM pending_sign_ins WHERE ` + startedBySQL + ` RETURNING user_id`,
 			`UPDATE operator_sessions s SET revoked_at=now() FROM operator_accounts a WHERE a.id=s.operator_id AND s.revoked_at IS NULL AND s.expires_at>now() AND ` + startedBySQL + ` RETURNING user_id`,
 		} {
-			rows, err := tx.Query(ctx, query, p.id+":", p.id+":"+said.Session, said.Subject, identity{provider: p.id}.name())
+			rows, err := tx.Query(ctx, query, p.id+":", url.QueryEscape(said.Session), url.QueryEscape(said.Subject))
 			if err != nil {
 				return err
 			}

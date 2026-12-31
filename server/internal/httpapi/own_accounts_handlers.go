@@ -206,6 +206,8 @@ func ProviderSignOut(end func(r *http.Request, token string) error) http.Handler
 		case errors.Is(err, oidclogin.ErrLogoutToken):
 			logHTTPRejection(r, 400, "logout_token_invalid", err)
 			writeError(w, r, 400, "logout_token_invalid", "The logout token is not valid.")
+		case errors.Is(err, oidclogin.ErrUnreachable):
+			writeError(w, r, 503, "provider_unreachable", "The provider did not answer when its keys were asked for. Send it again.", err)
 		case err != nil:
 			writeError(w, r, 503, "sign_in_unavailable", "Signing out is not available right now. Try again.", err)
 		default:

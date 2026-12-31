@@ -10336,7 +10336,7 @@ export interface paths {
         put?: never;
         /**
          * A sign-in provider ended somebody's session
-         * @description OpenID Connect Back-Channel Logout 1.0. Ends the console and admin panel sessions this provider began: the one the token's sid names, else all of its sub. Error codes: logout_token_invalid.
+         * @description OpenID Connect Back-Channel Logout 1.0. Ends the console and admin panel sessions this provider began: the one the token's sid names, else all of its sub. Error codes: logout_token_invalid; provider_unreachable (503): its keys could not be read, send it again.
          */
         post: operations["post_v1_auth_providers_provider_id_sign_out"];
         delete?: never;
@@ -12408,7 +12408,7 @@ export interface paths {
         put?: never;
         /**
          * A team's company provider ended somebody's session
-         * @description OpenID Connect Back-Channel Logout 1.0. The team asks the member for the company sign-in again; nothing outside the team changes. Error codes: logout_token_invalid.
+         * @description OpenID Connect Back-Channel Logout 1.0. Ends the browser sessions the company opened, and with Require SSO on the team asks the member for the company sign-in again; nothing else of the person changes. Error codes: logout_token_invalid; provider_unreachable (503): its keys could not be read, send it again.
          */
         post: operations["post_v1_auth_teams_team_id_sign_out"];
         delete?: never;

@@ -20,6 +20,8 @@ func TestProviderSignOutAnswersAndLimits(t *testing.T) {
 			return nil
 		case "database":
 			return errors.New("no database")
+		case "provider":
+			return oidclogin.ErrUnreachable
 		}
 		return oidclogin.ErrLogoutToken
 	}))
@@ -36,8 +38,10 @@ func TestProviderSignOutAnswersAndLimits(t *testing.T) {
 			t.Fatalf("a right token: %d", code)
 		}
 	}
-	if code := send("database"); code != http.StatusServiceUnavailable {
-		t.Fatalf("our own trouble: %d", code)
+	for _, trouble := range []string{"database", "provider", "provider", "provider"} { // counts for nothing
+		if code := send(trouble); code != http.StatusServiceUnavailable {
+			t.Fatalf("%s: %d", trouble, code)
+		}
 	}
 	for i, want := range []int{400, 400, 429} {
 		if code := send(strings.Repeat("x", 20<<10*(i%2))); code != want {

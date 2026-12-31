@@ -498,8 +498,8 @@ function SettingsStep({ team, identity, go, kind }: Shared & { kind: OidcKind })
             step === "callback" ? (
               <li key={step} className="flex list-none flex-col gap-3">
                 <CommandBlock command={sso.callback_url} label="Copy callback address" />
-                {/* Entra and Google never send a logout token. */}
-                {(kind === "okta" || kind === "other") && (
+                {/* Okta, Entra and Google never send a logout token. */}
+                {kind === "other" && (
                   <Field className="gap-1.5">
                     <FieldName>Sign-out address</FieldName>
                     <CommandBlock command={sso.sign_out_url} label="Copy sign-out address" />

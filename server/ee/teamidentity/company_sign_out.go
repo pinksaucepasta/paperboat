@@ -17,8 +17,8 @@ func (s *Service) signOutURL(team string) string {
 	return strings.TrimRight(s.company.PublicBaseURL, "/") + "/v1/auth/teams/" + url.PathEscape(team) + "/sign-out"
 }
 
-// CompanySignOut ends the company sign-in of whom the token of the team's provider names, in this team only, as when its time
-// runs out: the team asks for it again.
+// CompanySignOut ends the company sign-in of whom the token of the team's provider names, in this team only: the browser
+// sessions that the company opened end, and the team's sign-in time is reset, as when it runs out.
 // shortcut: a token that names only a session (sid) ends nothing, a column on team_company_identities when a provider needs it.
 func (s *Service) CompanySignOut(ctx context.Context, team, token string) error {
 	if s.company == nil {
@@ -37,13 +37,19 @@ func (s *Service) CompanySignOut(ctx context.Context, team, token string) error 
 	}
 	return s.db.InTx(ctx, func(ctx context.Context, tx *db.Tx) error {
 		var account string
-		err := tx.QueryRow(ctx, `UPDATE team_members m SET sso_verified_at=NULL FROM team_company_identities i
- WHERE m.team_id=$1 AND m.active AND m.sso_verified_at IS NOT NULL AND i.team_id=m.team_id AND i.account_id=m.account_id AND i.issuer=$2 AND i.subject=$3
- RETURNING m.account_id`, team, live.Issuer, said.Subject).Scan(&account)
+		err := tx.QueryRow(ctx, `SELECT account_id FROM team_company_identities WHERE team_id=$1 AND issuer=$2 AND subject=$3`, team, live.Issuer, said.Subject).Scan(&account)
 		if errors.Is(err, pgx.ErrNoRows) {
 			return nil
 		}
 		if err != nil {
+			return err
+		}
+		sessions, err := tx.Exec(ctx, `UPDATE sessions SET revoked_at=now(),updated_at=now(),version=version+1 WHERE user_id=$1 AND company_team_id=$2 AND revoked_at IS NULL AND expires_at>now()`, account, team)
+		if err != nil {
+			return err
+		}
+		member, err := tx.Exec(ctx, `UPDATE team_members SET sso_verified_at=NULL WHERE team_id=$1 AND account_id=$2 AND active AND sso_verified_at IS NOT NULL`, team, account)
+		if err != nil || sessions.RowsAffected()+member.RowsAffected() == 0 {
 			return err
 		}
 		// Who hears of a sign-in (record_company_signin) hears of its end.
