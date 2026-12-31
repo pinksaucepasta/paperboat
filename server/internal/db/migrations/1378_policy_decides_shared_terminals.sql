@@ -3,6 +3,9 @@
 -- and whom terminals may be shared with (terminal_sharing).
 SET LOCAL lock_timeout = '5s';
 
+-- The policy file's terminal_sharing, beside allow_private_access: SQL decides every join.
+ALTER TABLE paperboat.workspace_policies ADD COLUMN terminal_sharing text NOT NULL DEFAULT 'anyone';
+
 -- Whether a deny of the team's policy takes capability on machine from actor. A rule for everybody ('all') also holds for
 -- somebody outside the team.
 -- +goose StatementBegin
