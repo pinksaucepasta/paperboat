@@ -114,6 +114,15 @@ test("tunnelStatusCell is never empty: problem, then end time, then one-word sta
   const temp = make({ lease: { state: "ready", last_renewed_at: hourAgo } } as Partial<Tunnel>)
   expect(tunnelStatusCell(temp, now)).toBe("until stopped")
 
+  const stopped = make({
+    lease: {
+      state: "stopped",
+      last_renewed_at: new Date(now - 7_200_000).toISOString(),
+      ended_at: hourAgo,
+    },
+  } as Partial<Tunnel>)
+  expect(tunnelStatusCell(stopped, now)).toBe("ended 1 hour ago")
+
   const ended = make({ expires_at: hourAgo })
   expect(tunnelStatusCell(ended, now)).toBe("ended 1 hour ago")
 

@@ -5009,6 +5009,11 @@
             "type": "string",
             "format": "date-time"
           },
+          "ended_at": {
+            "type": "string",
+            "format": "date-time",
+            "description": "When the tunnel ended. Absent while it runs."
+          },
           "state": {
             "type": "string",
             "enum": [

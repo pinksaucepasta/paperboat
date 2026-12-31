@@ -501,7 +501,7 @@ WHERE t.account_id=ANY($1::text[]) AND t.id=ANY($2::text[]) AND t.access_mode='p
  AND NOT EXISTS(SELECT 1 FROM paperboat.browser_viewer_policies p WHERE p.resource_kind='tunnel' AND p.resource_id=t.id AND p.owner_account_id=t.account_id)
 UNION ALL
 SELECT l.tunnel_id,'lease','',jsonb_build_object('owner_session_id',l.owner_session_id,'owner_session_kind',l.owner_session_kind,'deadline',l.lease_deadline,
-  'last_renewed_at',l.last_renewed_at,'end_reason',l.end_reason,'host_header',r.host_override,
+  'last_renewed_at',l.last_renewed_at,'end_reason',l.end_reason,'ended_at',t.deleted_at,'host_header',r.host_override,
   'domains',EXISTS(SELECT 1 FROM paperboat.tunnel_domains d WHERE d.tunnel_id=t.id),
   -- A managed name resolves to every live managed edge and edges do not forward, so each must serve the route first. A
   -- customer's own edges are reached by their own domain.

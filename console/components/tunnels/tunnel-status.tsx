@@ -14,9 +14,11 @@ export const isOver = (tunnel: Tunnel, now: number) =>
       tunnel.summary_code === "tunnel_expired" ||
       (Boolean(tunnel.expires_at) && Date.parse(tunnel.expires_at!) <= now)
 
-/** When an ended tunnel did: a temporary one at its last renewal, a lasting one at its end. */
+/** When an ended tunnel did. A temporary one past its end that the server has not closed yet: at its last renewal. */
 export const endedAt = (tunnel: Tunnel) =>
-  isTemporary(tunnel) ? tunnel.lease.last_renewed_at : (tunnel.expires_at ?? tunnel.updated_at)
+  isTemporary(tunnel)
+    ? (tunnel.lease.ended_at ?? tunnel.lease.last_renewed_at)
+    : (tunnel.expires_at ?? tunnel.updated_at)
 
 /**
  * When it ends by itself, or ended: "ends in 2 hours". A temporary tunnel without a time limit lives until it is stopped

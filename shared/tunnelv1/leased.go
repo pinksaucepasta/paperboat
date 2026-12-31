@@ -21,6 +21,8 @@ type Lease struct {
 	OwnerSessionKind string    `json:"owner_session_kind"`
 	Deadline         time.Time `json:"deadline"`
 	LastRenewedAt    time.Time `json:"last_renewed_at"`
+	// EndedAt is when it ended; nil while it runs.
+	EndedAt *time.Time `json:"ended_at,omitempty"`
 	// State is connecting, ready, origin_unavailable, paused (over the plan's limit; nothing else pauses it),
 	// owner_disconnected, expired or stopped.
 	State string `json:"state"`

@@ -14140,6 +14140,11 @@ export interface components {
             deadline: string;
             /** Format: date-time */
             last_renewed_at: string;
+            /**
+             * Format: date-time
+             * @description When the tunnel ended. Absent while it runs.
+             */
+            ended_at?: string;
             /** @enum {string} */
             state: "connecting" | "ready" | "origin_unavailable" | "paused" | "owner_disconnected" | "expired" | "stopped";
             /**
