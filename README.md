@@ -76,6 +76,10 @@ error leaves the running one alone. Everything is in `.dev/`, except what `next 
   ```
 
   Without it, every computer, browser and phone must trust `.dev/certificates/ca.pem` first.
+- **A cloud server** (Linux) works the same way with its public address in the DNS record, also when the cloud keeps that address
+  in front of the server. Open TCP 80, 443, 7272, 7274 and 7277 and UDP 443, 7273, 7274 and 7275 in the cloud's firewall and the
+  server's own, and 10000-59999 for TCP and UDP tunnels. The sign-in pages, the API and `next dev` are then on the internet:
+  keep the printed passwords to yourself. While it runs, two `iptables` rules lead the public address back to the server.
 - **Join a computer**: copy `.dev/bin/pb` to it, then `./pb install && pb login`. On a computer that already has `pb`, use the
   container command instead: only one `pb` runs on a computer.
 

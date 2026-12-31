@@ -41,6 +41,7 @@ type settings struct {
 	domain    string     // localDomain, or the developer's own
 	database  string     // the PostgreSQL they gave; empty: one in Docker
 	address   netip.Addr // where the server and the machines reach the node
+	behind    netip.Addr // this computer's own address, when address is a public one that leads to it (a cloud's NAT); else none
 	lowPorts  bool       // this user may open ports 80 and 443
 }
 
@@ -49,6 +50,9 @@ func (s *settings) name(part string) string  { return part + "." + s.domain }
 func (s *settings) certificates() string     { return filepath.Join(s.dir, "certificates") }
 func (s *settings) publicCertificates() bool { return !s.local() && os.Getenv(dnsKeyEnv) != "" }
 func (s *settings) api() string              { return "https://" + s.name("api") }
+
+// public reports whether the internet reaches this Paperboat.
+func (s *settings) public() bool { return publicAddress(s.address) }
 
 func (s *settings) console() string {
 	if s.local() {
@@ -94,10 +98,13 @@ func load(ctx context.Context, root, dir string) (*settings, error) {
 		slices.Sort(missing)
 		return nil, errors.New(strings.Join(missing, "\n"))
 	}
+	removeContainers(ctx, dir) // of a run that was killed
+	if err := closeWay(ctx, dir); err != nil {
+		return nil, err
+	}
 	if err := s.findAddress(ctx); err != nil {
 		return nil, err
 	}
-	removeContainers(ctx, dir) // of a run that was killed
 	return s, s.checkPorts()
 }
 
@@ -121,6 +128,17 @@ func (s *settings) findAddress(ctx context.Context) error {
 			if ownAddress(address.Unmap()) && !address.IsLoopback() {
 				s.address = address.Unmap()
 				return nil
+			}
+		}
+		if own := outgoingAddress(); err == nil && runtime.GOOS == "linux" && own.IsPrivate() {
+			for _, address := range found {
+				if address = address.Unmap(); publicAddress(address) {
+					if err := s.leadsElsewhere(ctx, address, own); err != nil {
+						return err
+					}
+					s.address, s.behind = address, own
+					return nil
+				}
 			}
 		}
 		return fmt.Errorf("%s does not lead to this computer (found %v, %v). Make the DNS record  *.%s  A  %s", s.name("api"), found, err, s.domain, networkAddress())
@@ -151,12 +169,8 @@ func ownBridge(gateways string) netip.Addr {
 
 // networkAddress is the private IPv4 address this computer reaches the network with, else any it has.
 func networkAddress() netip.Addr {
-	// Connecting a UDP socket sends nothing; it only picks the way out (192.0.2.1 is an address nobody has).
-	if conn, err := net.Dial("udp4", "192.0.2.1:9"); err == nil {
-		defer conn.Close()
-		if out, err := netip.ParseAddrPort(conn.LocalAddr().String()); err == nil && out.Addr().IsPrivate() {
-			return out.Addr()
-		}
+	if out := outgoingAddress(); out.IsPrivate() {
+		return out
 	}
 	addresses, _ := net.InterfaceAddrs()
 	for _, a := range addresses {
@@ -165,6 +179,18 @@ func networkAddress() netip.Addr {
 		}
 	}
 	return netip.Addr{}
+}
+
+// outgoingAddress is the IPv4 address this computer reaches the internet with.
+func outgoingAddress() netip.Addr {
+	// Connecting a UDP socket sends nothing; it only picks the way out (192.0.2.1 is an address nobody has).
+	conn, err := net.Dial("udp4", "192.0.2.1:9")
+	if err != nil {
+		return netip.Addr{}
+	}
+	defer conn.Close()
+	out, _ := netip.ParseAddrPort(conn.LocalAddr().String())
+	return out.Addr()
 }
 
 // ownAddress reports whether address is one of this computer's.
@@ -183,6 +209,9 @@ func ownAddress(address netip.Addr) bool {
 func (s *settings) nodeListen() string {
 	if runtime.GOOS == "darwin" {
 		return ""
+	}
+	if s.behind.IsValid() {
+		return s.behind.String()
 	}
 	return s.address.String()
 }
