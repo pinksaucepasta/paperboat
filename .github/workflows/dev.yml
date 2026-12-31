@@ -1,9 +1,16 @@
 name: dev
 
-# `make dev` on macOS (tools/dev-check.sh); Linux is the CircleCI job `dev` (tools/circle-test.sh dev). Run it for a change to make dev.
+# `make dev` on macOS (tools/dev-check.sh); Linux is the CircleCI job `dev` (tools/circle-test.sh dev). It runs for a
+# change to make dev itself.
 on:
   push:
-    branches: ['dev-check/**']
+    branches: [main, 'dev-check/**']
+    paths: # the programs by pattern: no workflow names them (TestNoReleaseContainsTheDevelopmentSetup)
+      - .github/workflows/dev.yml
+      - tools/dev-check.*
+      - '**/paperboat-dev*/**'
+      - server/internal/devstack/**
+      - relay/selfhost/binaries.go
   workflow_dispatch:
 
 permissions:

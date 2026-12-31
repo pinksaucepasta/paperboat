@@ -9,7 +9,7 @@ root=$PWD log=$PWD/.dev-check.log box=dev-check-box pid="" failed=""
 browser() { node tools/dev-check.mjs "$@"; }
 fail() { echo "DEV CHECK FAILED: $*" >&2; tail -n 120 "$log" >&2; exit 1; }
 cleanup() {
-  git checkout -q -- server/internal/httpapi/operator_auth_handlers.go console/components/accounts/sign-in.tsx
+  git checkout -q -- server/internal/httpapi/operator_auth_handlers.go packages/ui/components/sign-in-form.tsx
   docker rm -f "$box" >/dev/null 2>&1 || true
   [ -z "$pid" ] || kill -TERM "$pid" 2>/dev/null || true
 }
@@ -63,10 +63,12 @@ if [ "$(uname)" = Linux ]; then
     -v "$root/.dev/check-token:/opt/token:ro" -e SSL_CERT_FILE=/opt/ca.pem ubuntu:24.04 sleep infinity >/dev/null
   docker exec "$box" /opt/pb install || fail "pb install"
   docker exec "$box" sh -c 'install -m 0600 /opt/token /root/token && pb pair --enrollment-token-file /root/token --name box --json' || fail "pb pair"
-  docker exec "$box" sh -c 'mkdir -p /srv/site && echo "tunnel works" >/srv/site/index.html'
+  # shellcheck disable=SC2016 # perl's variables; the image has no other web server
+  docker exec -d "$box" perl -MIO::Socket::INET -e '$s = IO::Socket::INET->new(LocalAddr => "127.0.0.1", LocalPort => 3000, Listen => 5) or die $!;
+    while ($c = $s->accept) { while (<$c>) { last if /^\r?\n$/ } print $c "HTTP/1.1 200 OK\r\nContent-Length: 13\r\nConnection: close\r\n\r\ntunnel works\n"; close $c }'
   opened="" url=""
   for _ in $(seq 30); do # the machine's way to the node opens a moment after it joined
-    opened=$(docker exec "$box" pb tunnel /srv/site --background --ttl 30m --json 2>&1) && break
+    opened=$(docker exec "$box" pb tunnel 3000 --background --ttl 30m --json 2>&1) && break
     sleep 2
   done
   url=$(grep -o 'https://[a-z0-9.-]*\.tunnel\.localhost' <<<"$opened" | head -n1) || fail "no tunnel: $opened"

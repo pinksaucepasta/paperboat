@@ -8,7 +8,7 @@ const accounts = JSON.parse(readFileSync(".dev/accounts.json", "utf8"))
 const consoleUrl = "http://app.localhost:3100"
 const adminUrl = "http://admin.localhost:3200"
 const spentFile = ".dev/check-spent"
-const signInForm = "console/components/accounts/sign-in.tsx"
+const signInForm = "packages/ui/components/sign-in-form.tsx"
 
 /** The next authenticator code: each works once. */
 async function code() {
@@ -98,11 +98,13 @@ const steps = {
     process.stdout.write(token)
   },
   async reload() {
+    const before = readFileSync(signInForm, "utf8")
+    const after = before.replace("Forgot password?", "Changed by dev-check")
+    if (after === before) throw new Error(`${signInForm} has no "Forgot password?": change this step to a text it shows`)
     const page = await open(consoleUrl + "/login")
     await shows(page, "Forgot password?")
     await page.evaluate(() => (window.sameLoad = true))
-    const before = readFileSync(signInForm, "utf8")
-    writeFileSync(signInForm, before.replace("Forgot password?", "Changed by dev-check"))
+    writeFileSync(signInForm, after)
     try {
       await shows(page, "Changed by dev-check")
       if (!(await page.evaluate(() => window.sameLoad))) console.error("the page was loaded anew")
