@@ -22,7 +22,7 @@ func signConsoleClientIP(key, ip string, at time.Time) string {
 	return stamp + "." + hex.EncodeToString(h.Sum(nil))
 }
 
-// G-02: sign-ins through the console get one bucket per visitor, not one for the console host;
+// Sign-ins through the console get one bucket per visitor, not one for the console host;
 // a client-IP header that is unsigned, badly signed or stale is ignored and stripped.
 func TestConsoleClientIPSeparatesSignInBuckets(t *testing.T) {
 	const key = "console-client-ip-test-key"

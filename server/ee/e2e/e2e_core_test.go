@@ -30,16 +30,13 @@ import (
 // TestE2ECore is the core end-to-end check (tools/ci-job.sh e2e; before a push: tools/ci-test.sh e2e).
 // The real server (this test binary run again as TestE2EServe, on PostgreSQL, behind TLS) and two real `pb`
 // daemons, each in its own systemd container with its own state, paired like a user pairs them. It asserts
-// exec both ways and managed SSH with a command, a team-owned machine (e2e_core_team_test.go); then restarts the server like a deploy (SIGTERM, start again
-// on the same database) and asserts all of it again. (A file send needs the edge's runtime route.) A failure names the step and prints the
-// server's and both daemons' logs.
+// exec both ways, managed SSH with a command and a team-owned machine (e2e_core_team_test.go); then restarts the server
+// like a deploy (SIGTERM, start again on the same database) and asserts all of it again. A failure names the step and
+// prints the server's and both daemons' logs.
 //
-// Prior art: Tailscale tstest/integration/integration.go (GetBinaries/build: real binaries built once;
-// TestEnv runs control; TestNode.StartDaemon and AwaitRunning drive real daemons; tstest.WaitFor bounds every
-// wait) and headscale integration/tsic/tsic.go + dockertestutil/execute.go (real clients in docker containers,
-// commands run with docker exec under a bound). Its server and edge children stop with it (Pdeathsig); after a
-// killed run, `docker rm -f $(docker ps -aq --filter name=^e2e-)` removes what it started (container names carry a
-// per-run id, so two runs on one host never share or remove each other's containers).
+// Its server and edge children stop with it (Pdeathsig); after a killed run,
+// `docker rm -f $(docker ps -aq --filter name=^e2e-)` removes what it started (container names carry a per-run id, so
+// two runs on one host never share or remove each other's containers).
 func TestE2ECore(t *testing.T) {
 	machines := []string{"e2e-a", "e2e-b"}
 	if os.Getenv("PAPERBOAT_E2E_THROUGHPUT") == "" { // e2e-t: the owner's, transferred to the team; e2e-d: the member's
@@ -65,8 +62,7 @@ func TestE2ECore(t *testing.T) {
 		e.updateFromRollback()
 		e.updateMatrix()
 	}
-	// Relayed before any restart too: a relay restart must not hide a broken relayed pair (c3c381c35: a team-owned
-	// host's scopes at two generations, every relayed packet dropped).
+	// Relayed before any restart too: a relay restart must not hide a broken relayed pair.
 	e.step("block the direct path (before the restarts)", e.blockDirect)
 	e.assertCore("relayed first")
 	e.assertTeamExec("relayed first")

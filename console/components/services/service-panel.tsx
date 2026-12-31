@@ -752,7 +752,7 @@ function Access({ service, denied }: { service: Service; denied?: boolean }) {
   )
 }
 
-/** One address in the subnet's IPv4 range (IPv6 is left to the server), to offer it an address of its own. */
+/** One address in the subnet's range, to offer it an address of its own. For IPv6 only the form is checked; the server decides. */
 function inRange(ip: string, subnet: string | undefined): boolean {
   const number = (text: string) => {
     const parts = text.split(".").map(Number)

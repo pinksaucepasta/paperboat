@@ -92,7 +92,7 @@ func testStore(t *testing.T) *db.DB {
 	return store
 }
 
-// PLAN F19-02..04 end to end against PostgreSQL with a fake WorkOS; people and groups are in scim_postgres_test.go.
+// End to end against PostgreSQL with a fake WorkOS; people and groups are in scim_postgres_test.go.
 func TestPostgresTeamSSO(t *testing.T) {
 	store := testStore(t)
 	ctx := context.Background()
@@ -189,7 +189,7 @@ func TestPostgresTeamSSO(t *testing.T) {
 	}
 }
 
-// The add-on gates SAML only (PLAN F19-02/04): a removed add-on runs to the end of the
+// The add-on gates SAML only: a removed add-on runs to the end of the
 // paid period, and an operator's grant counts like the paid add-on.
 func TestPostgresAddonGatesSAML(t *testing.T) {
 	store := testStore(t)

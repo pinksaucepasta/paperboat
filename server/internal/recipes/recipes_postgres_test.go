@@ -192,7 +192,7 @@ func TestRecipeLifecycle(t *testing.T) {
 		t.Fatalf("update: %+v %v", after, err)
 	}
 	moved()
-	// The same file again is no new revision (F26-01 device check: "unchanged (revision 3)").
+	// The same file again is no new revision.
 	if same, again, err := f.service.Update(f.ctx, f.account, f.personal, Input{Name: "ci", Source: strings.Replace(ci, "\"max_machines\": 1", "\"max_machines\": 5", 1)}); err != nil || same.Revision != 2 || again.Revision != 2 {
 		t.Fatalf("unchanged update: %d -> %d %v", same.Revision, again.Revision, err)
 	}
@@ -303,8 +303,8 @@ func TestRecipeVaults(t *testing.T) {
 	if err := f.service.DeleteVault(f.ctx, f.account, f.personal, "canary-env"); !errors.Is(err, ErrVaultInUse) {
 		t.Fatalf("delete in use: %v", err)
 	}
-	// Revoking the recipe drops its wrap; the vault keeps its key and members keep writing (user rule:
-	// removing one recipe never affects anyone else).
+	// Revoking the recipe drops its wrap; the vault keeps its key and members keep writing
+	// (removing one recipe never affects anyone else).
 	var confirm *ConfirmError
 	_, _, err = f.service.Revoke(f.ctx, f.account, f.personal, "ci", "")
 	if !errors.As(err, &confirm) {
@@ -380,7 +380,7 @@ func (f *fixture) topicWatch(machine string) func() {
 }
 
 // A recipe machine may read the config repository its recipe's [config] names (by display name or short
-// name) and no other; a revoked recipe reads none (F26-05 device check: config sync apply was refused).
+// name) and no other; a revoked recipe reads none.
 func TestRecipeReadsOnlyItsConfigRepository(t *testing.T) {
 	f := newFixture(t)
 	for id, name := range map[string]string{"cfgrepo_a_" + f.account: "octo/dotfiles", "cfgrepo_b_" + f.account: "octo/other"} {

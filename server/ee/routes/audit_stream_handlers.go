@@ -8,7 +8,7 @@ import (
 	"github.com/pinksaucepasta/paperboat/server/internal/secrets"
 )
 
-// Audit log streaming to a SIEM (PLAN F19-10). Reads need audit.read; changes audit.stream.
+// Audit log streaming to a SIEM. Reads need audit.read; changes audit.stream.
 func registerAuditStreamRoutes(mux *http.ServeMux, s *auditstream.Service, read, write func(http.Handler) http.Handler) {
 	mux.Handle("GET /v1/teams/{team_id}/audit-streams", read(auditStream(s, "list")))
 	mux.Handle("PUT /v1/teams/{team_id}/audit-streams/{kind}", write(auditStream(s, "configure")))

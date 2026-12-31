@@ -566,12 +566,12 @@ func TestControlFailureIsReportedOnlyByTheReportingProcess(t *testing.T) {
 		t.Fatal(err)
 	}
 	ctx := context.Background()
-	_, _ = client.IngressDecisions(ctx, "edge_01", "epoch_0001", "")
+	_, _ = client.IngressDecisions(ctx, "edge_01", "epoch_0001", "", nil)
 	if reported.Load() != 1 {
 		t.Fatalf("a failure on the reporting process was reported %d times, want 1", reported.Load())
 	}
 	client.SetSilent(true)
-	_, _ = client.IngressDecisions(ctx, "edge_01", "epoch_0001", "")
+	_, _ = client.IngressDecisions(ctx, "edge_01", "epoch_0001", "", nil)
 	if reported.Load() != 1 || !client.Silent() {
 		t.Fatalf("a failure on a silent process was reported (%d reports)", reported.Load())
 	}

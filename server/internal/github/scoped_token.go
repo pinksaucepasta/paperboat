@@ -91,9 +91,7 @@ func (h HTTPScopedTokens) ScopeRepositoryToken(ctx context.Context, userToken, o
 	// Narrowing to the one repository is GitHub's contract for repository_ids, confirmed above by the answer itself
 	// (repository_selection "selected", exactly the asked permissions, the target account). No listing proves it
 	// further: GET /user/installations/{installation_id}/repositories is documented as what the user reaches through
-	// the installation, not as narrowed to the token's repositories, so "exactly one repository" there would refuse
-	// every installation that covers more than one (and GET /user/installations/repositories, checked before, is not
-	// an endpoint: 404 on every issuance, G-34 since 2026-12-02). What is checked is that the narrowed token itself
+	// the installation, not as narrowed to the token's repositories. What is checked is that the narrowed token itself
 	// reaches the asked repository: GET /repos/{owner}/{repo} with it answers that repository's id. A 404 there is
 	// final: GitHub answers 404 for a private repository the token cannot see, and this token was just scoped to it,
 	// so the App's access does not cover it (reconnect or pick another repository). Other refusals stay retryable.

@@ -292,6 +292,10 @@ func resolve(ctx context.Context, tx *db.Tx, machine string, generation int64, o
 	}
 	peerWorkspace := "" // a denied row's deciding workspace, used once the peer's endpoint proves the account
 	var kind, resourceName, source, service, guest string
+	// known reports whether the machine's workspaces know the peer (a member it is shared with), by the decision about it.
+	known := func(reason sql.NullString) bool {
+		return !reason.Valid || reason.String == "policy" || reason.String == "team_sso_required"
+	}
 	if f.Outcome == "allowed" {
 		var allowed bool
 		var actor sql.NullString
@@ -313,8 +317,14 @@ func resolve(ctx context.Context, tx *db.Tx, machine string, generation int64, o
 				actor, r.srcEmail = sql.NullString{}, guest
 			}
 		} else if f.PeerAccountID != "" && peerconsumer.Offline(f.Consumer) && f.Mode != "edge" {
-			// A stream the host admitted from its own rules: decided like its usage and audit event.
-			err = tx.QueryRow(ctx, `SELECT d.workspace,$1::text,d.reason IS NULL FROM machine_access_decision($1,$2,$3,false,NULL) d`, f.PeerAccountID, machine, cap).Scan(&r.workspace, &actor, &allowed)
+			// A stream the host admitted from its own rules: attributed like its usage, also when the peer lost access since.
+			var reason sql.NullString
+			err = tx.QueryRow(ctx, `SELECT d.workspace,d.reason FROM machine_access_decision($1,$2,$3,false,NULL) d`, f.PeerAccountID, machine, cap).Scan(&r.workspace, &reason)
+			if allowed = true; known(reason) {
+				actor.String = f.PeerAccountID
+			} else {
+				r.workspace = ownWorkspace
+			}
 		} else {
 			return r, false, nil
 		}
@@ -333,8 +343,8 @@ func resolve(ctx context.Context, tx *db.Tx, machine string, generation int64, o
 			if err := tx.QueryRow(ctx, `SELECT d.workspace,d.reason FROM machine_access_decision($1,$2,$3,false,NULL) d`, f.PeerAccountID, machine, cap).Scan(&workspace, &reason); err != nil {
 				return r, false, fmt.Errorf("read flow decision: %w", err)
 			}
-			// Only a peer the machine's workspaces know (a member it is shared with) moves the row there and is named.
-			if !reason.Valid || reason.String == "policy" || reason.String == "team_sso_required" {
+			// Only a peer the machine's workspaces know moves the row there and is named.
+			if known(reason) {
 				peerWorkspace = workspace
 				r.srcAccount = f.PeerAccountID
 			}

@@ -13,7 +13,7 @@ import (
 	"github.com/pinksaucepasta/paperboat/server/internal/machineevents"
 )
 
-// F21-18: a machine waits on the private_routes topic instead of re-fetching its routes every second. A change
+// A machine waits on the private_routes topic instead of re-fetching its routes every second. A change
 // to what the routes answer moves the account's generation and wakes a waiter; time-only refreshes publish nothing.
 func TestPrivateRoutesTopicMovesOnRouteChangesOnPostgres(t *testing.T) {
 	dsn := strings.TrimSpace(os.Getenv("PAPERBOAT_TEST_DATABASE_DSN"))

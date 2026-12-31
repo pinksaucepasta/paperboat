@@ -9,11 +9,8 @@ import (
 	runtimewire "github.com/pinksaucepasta/paperboat/shared/runtimeattachment"
 )
 
-// Before, every attachment rewrote its two carrier
-// attachments (a new admission deadline), its edge placement and its latency samples (~1,500 row versions an
-// hour per idle machine on staging, PLAN 3b). Now an unchanged attachment returns the stored admission while it
-// has more than half its lifetime left, and a similar latency or the same placement is not rewritten; a
-// changed sample or an admission past half its lifetime is.
+// An unchanged attachment returns the stored admission while it has more than half its lifetime left, and a similar
+// latency or the same placement is not rewritten; a changed sample or an admission past half its lifetime is.
 func TestUnchangedAttachmentWritesNoRowsOnPostgres(t *testing.T) {
 	f := newAgentFixture(t, "idlewrites")
 	xmins := func() string {

@@ -172,8 +172,8 @@ func (s *Service) approve(ctx context.Context, by auth.Origin, userID, userCode 
 				} else if existing.SeatState != "occupied" {
 					return ErrEnrollmentState
 				}
-				// The new enrollment's typed name renames the matched record, as pb setup does (service_02.go) and as
-				// headscale applies a re-registering node's hostname; a hostname-derived name keeps the record's name.
+				// The new enrollment's typed name renames the matched record, as pb setup does (service_02.go);
+				// a hostname-derived name keeps the record's name.
 				// The alias trigger checks the name in the record's own scope (personal or team), as for a console rename.
 				alias := existing.Alias
 				if pairing.AliasExplicit {
@@ -408,7 +408,7 @@ func ensurePairingSSHTarget(ctx context.Context, tx *db.Tx, pairing dbsqlc.UserM
 		return ErrInvalidPairing
 	}
 	// An OS account managed SSH cannot carry (a quote, comma, $ or % in its name) still pairs, without a managed SSH
-	// target; writing it hit the machine_ssh_targets CHECK and failed the whole pairing with HTTP 500 (X-28).
+	// target; writing it would hit the machine_ssh_targets CHECK and fail the whole pairing.
 	if !managedssh.ValidOSUser(pairing.SshUser.String) {
 		return nil
 	}
@@ -971,7 +971,7 @@ func replaceInstallationClientSession(material []byte, session installationClien
 }
 
 // ensureMachineAddressLease gives a machine its owner's local-address lease when its seat is occupied, in the same
-// transaction, so pairing leaves no machine without an address (prod 2026-10-25: 14 machines had none). Other accounts
+// transaction, so pairing leaves no machine without an address. Other accounts
 // that can see the machine get theirs on first sight (ensureViewerLeases).
 func ensureMachineAddressLease(ctx context.Context, tx *db.Tx, machineID string) error {
 	_, err := tx.Exec(ctx, `SELECT paperboat.ensure_machine_address_leases(m.user_id, ARRAY[m.id]) FROM paperboat.user_machines m WHERE m.id=$1`, machineID)

@@ -13,7 +13,7 @@ import (
 // A deleted tunnel frees its name at once; a live one still holds it (found on a real account: a tunnel deleted hours
 // earlier answered tunnel_name_conflict on re-create).
 func TestDeletedTunnelFreesItsNameOnPostgres(t *testing.T) {
-	f := newTRK07PostgresFixture(t)
+	f := newTunnelPostgresFixture(t)
 	ctx := context.Background()
 	account, host := f.accounts[0], "mch_trk07_primary_"+f.suffix
 	first := f.createTunnel(t, account, host, "tun_reuse_a_"+f.suffix, "reuse-name")
@@ -43,7 +43,7 @@ func TestDeletedTunnelFreesItsNameOnPostgres(t *testing.T) {
 
 // An expired tunnel gives its name to a new tunnel or a renamed one.
 func TestExpiredTunnelGivesUpItsNameOnPostgres(t *testing.T) {
-	f := newTRK07PostgresFixture(t)
+	f := newTunnelPostgresFixture(t)
 	account, host := f.accounts[0], "mch_trk07_primary_"+f.suffix
 	expire := func(id string) {
 		t.Helper()

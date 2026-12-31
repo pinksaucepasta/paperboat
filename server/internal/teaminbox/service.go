@@ -490,7 +490,7 @@ func fromPhoneTx(ctx context.Context, tx *db.Tx, source string) (phone bool, err
 }
 
 // routeTx is the one authorization and send-mode decision Create and SendMode share.
-// Exact machine capability is checked under the same team lock used by Task 39.
+// Exact machine capability is checked under the team lock.
 func (s *Service) routeTx(ctx context.Context, tx *db.Tx, sender, source, destination, holder string) (route, error) {
 	var out route
 	// A scoped API token sends from the machine its session signed in on, to its creator's own machines its scope gives

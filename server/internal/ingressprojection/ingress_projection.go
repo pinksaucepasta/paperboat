@@ -35,8 +35,7 @@ type SQLIngressSource struct {
 	// bandwidth: the route stays in the projection and the edge slows it (never an authority).
 	Throttled *[]wire.IngressThrottle
 	// ReadOnly projects without retaining accounting bindings: a replacement server's warm-up primes the queries
-	// and must not take the edges' accounting locks while the serving server answers their pulls (2026-11-12 19:54Z
-	// and 19:57Z: the old server's desired-state answers waited on the warm-up's locks and 40001s, edges hit 2 s).
+	// and must not take the edges' accounting locks while the serving server answers their pulls.
 	ReadOnly bool
 	// edge marks an edge's complete snapshot (Edge): there one route whose decision cannot be
 	// issued is withheld and named in the log instead of failing every route on that edge.
@@ -85,7 +84,7 @@ func (s SQLIngressSource) Edge(ctx context.Context, nodeID, epoch string) ([]wir
 }
 
 // engineTunnelIngressSQL projects the public (or, for a browser grant, the restricted) authority of
-// tunnel routes served on the endpoint engine (PLAN 3a step 4) for one edge process: the route
+// tunnel routes served on the endpoint engine for one edge process: the route
 // rides on the agent's runtime carrier, so the decision's connector, session, generations and
 // tunnel id are that carrier's identity, which is what the edge's stream preface carries. The route
 // id names the tunnel route. A temporary tunnel is served only while its lease runs. Parameters: now, edge node, edge epoch, audience, route, hostname.
@@ -190,10 +189,9 @@ ORDER BY x.route_id,publication.hostname,publication.publication_id`
 
 // queryInWrittenJoinOrder runs one ingress projection in a read-only transaction that keeps the
 // query's written join order. The projections join about fifteen tables, views and inlined
-// functions; the planner's join search took 4.5 s per edge pull under load (prod 2026-10-23,
-// 13 ms to execute), so edges timed out and every pull answered 503. Both projections are written
-// starting from the edge's assignments, which is also the best plan. finish closes the rows and
-// ends the transaction.
+// functions, so the planner's join search takes seconds under load and edges time out. Both
+// projections are written starting from the edge's assignments, which is also the best plan.
+// finish closes the rows and ends the transaction.
 func queryInWrittenJoinOrder(ctx context.Context, database *sql.DB, query string, args ...any) (*sql.Rows, func() error, error) {
 	tx, err := database.BeginTx(ctx, &sql.TxOptions{ReadOnly: true})
 	if err != nil {
@@ -364,9 +362,9 @@ func (s SQLIngressSource) RestrictedRoute(ctx context.Context, nodeID, epoch, au
 }
 
 // servedCarrier picks the one decision of a single-route lookup. During a carrier handover's overlap (a worker
-// restart re-attaches with a new session; migrations 227, 228) the projection holds the route on both carriers, and
-// the edge keeps serving the old one until it observes the new one ready: the decision must name the carrier the edge
-// serves, or a lookup in the overlap found two rows and refused the owner (prod 2026-12-02 14:30:16Z, no_edge_decision).
+// restart re-attaches with a new session) the projection holds the route on both carriers, and the edge keeps
+// serving the old one until it observes the new one ready: the decision must name the carrier the edge serves,
+// or a lookup in the overlap finds two rows and refuses the owner.
 func (s SQLIngressSource) servedCarrier(ctx context.Context, nodeID string, rows []wire.IngressDecision) (wire.IngressDecision, error) {
 	if len(rows) == 2 && rows[0].SessionID != rows[1].SessionID && rows[0].AssignmentGeneration != rows[1].AssignmentGeneration {
 		current, previous := rows[0], rows[1]
@@ -417,7 +415,7 @@ func (s SQLIngressSource) NavigationGatedRoute(ctx context.Context, nodeID, epoc
 
 // admitPublic keeps the decisions whose workspace is paid up and inside its bandwidth allowance, and records each
 // admitted binding with the accounting authority: one lookup of every route's payer and one group admission per pull
-// (a pull re-admits every route the edge serves, and 1,000 of them one by one outlived the decisions: F21-168).
+// (a pull re-admits every route the edge serves, and one by one they would outlive the decisions).
 func (s SQLIngressSource) admitPublic(ctx context.Context, decisions []wire.IngressDecision) ([]wire.IngressDecision, error) {
 	if len(decisions) == 0 {
 		return decisions, nil

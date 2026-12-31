@@ -5,7 +5,7 @@ import 'package:flutter/services.dart';
 
 import '../state/settings.dart';
 
-/// Material 3 motion tokens (UX reference §3). One place for durations and curves.
+/// Material 3 motion tokens. One place for durations and curves.
 abstract final class Motion {
   static const short2 = Duration(milliseconds: 100);
   static const short3 = Duration(milliseconds: 150);
@@ -54,7 +54,7 @@ class MotionSize extends StatelessWidget {
         );
 }
 
-/// Best-effort haptics behind the Settings switch (UX reference §3 map).
+/// Best-effort haptics behind the Settings switch.
 /// Never awaited on the UI path.
 class Haptics {
   const Haptics(this._settings);

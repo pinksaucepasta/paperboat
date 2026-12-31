@@ -270,6 +270,47 @@ func TestNodeWorkerHeartbeatCarriesErrorPageReferencesOnce(t *testing.T) {
 	}
 }
 
+type failingHeartbeats struct {
+	observedHeartbeats
+	err error
+}
+
+func (f *failingHeartbeats) Heartbeat(ctx context.Context, observation control.NodeObservation) (control.NodeAnswer, error) {
+	answer, err := f.observedHeartbeats.Heartbeat(ctx, observation)
+	return answer, errors.Join(err, f.err)
+}
+
+// What a heartbeat that failed carried rides the next one.
+func TestNodeWorkerFailedHeartbeatLosesNoReports(t *testing.T) {
+	telemetry.TakeErrorPages()
+	telemetry.TakeRefusals()
+	state := node.New("edge")
+	state.MarkReady()
+	manager, _ := node.NewManager(state)
+	sink := &failingHeartbeats{observedHeartbeats: observedHeartbeats{NodeSink: testedge.New()}}
+	worker := &NodeWorker{Manager: manager, Sink: sink, Registration: testNodeRegistration(t, "edge", "process")}
+	if _, err := manager.RegisterAndHeartbeat(t.Context(), sink, worker.Registration, time.Unix(10, 0)); err != nil {
+		t.Fatal(err)
+	}
+	telemetry.NoteErrorPage("support_11111111-2222-4333-8444-555555555555", 502)
+	telemetry.NoteRefusals("app.example.test", 3)
+	sink.err = errors.New("no answer")
+	if err := worker.heartbeat(t.Context(), time.Unix(11, 0)); err == nil {
+		t.Fatal("the heartbeat did not fail")
+	}
+	telemetry.NoteRefusal("app.example.test")
+	sink.err = nil
+	for at := range int64(2) {
+		if err := worker.heartbeat(t.Context(), time.Unix(12+at, 0)); err != nil {
+			t.Fatal(err)
+		}
+	}
+	next, last := sink.seen[len(sink.seen)-2], sink.seen[len(sink.seen)-1]
+	if len(next.ErrorPages) != 1 || len(next.Refusals) != 1 || next.Refusals[0].Count != 4 || len(last.ErrorPages)+len(last.Refusals) != 0 {
+		t.Fatalf("after a failed heartbeat: %+v, then %+v", next, last)
+	}
+}
+
 // Every heartbeat carries the edge's report (version, CPU, memory, bytes); without a supplier it carries none.
 func TestNodeWorkerHeartbeatCarriesTheNodeMetricsReport(t *testing.T) {
 	state := node.New("edge")

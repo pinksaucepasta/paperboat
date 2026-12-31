@@ -551,7 +551,7 @@ func buildServiceAssembly(cfg config.Config, deployment config.Deployment, carri
 	if err != nil {
 		return nil, fmt.Errorf("create durable carrier route registry: %w", err)
 	}
-	ingressAuthority.OnThrottled = durableRoutes.SetThrottled
+	ingressAuthority.OnThrottled, ingressAuthority.ThrottleDemand = durableRoutes.SetThrottled, durableRoutes.Throttles().Demand
 	publicListenHost, publicListenPort, err := net.SplitHostPort(deployment.PublicHTTPSListenAddress)
 	if err != nil {
 		return nil, fmt.Errorf("parse public listener address: %w", err)

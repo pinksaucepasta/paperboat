@@ -43,7 +43,7 @@ type Fault struct {
 	ErrorChain       []string `json:"error_chain,omitempty"`
 	Errno            int      `json:"errno,omitempty"`
 	// PGConstraint and PGTable name the schema object a PostgreSQL error hit (a unique violation's index). They are
-	// identifiers, not data, so one failure says which insert raced (G-23); anything not identifier-shaped is dropped.
+	// identifiers, not data, so one failure says which insert raced; anything not identifier-shaped is dropped.
 	PGConstraint string `json:"pg_constraint,omitempty"`
 	PGTable      string `json:"pg_table,omitempty"`
 	HTTPStatus   int    `json:"http_status,omitempty"`

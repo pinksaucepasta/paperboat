@@ -81,7 +81,7 @@ func TestSDKSessionExecSourceAuthorization(t *testing.T) {
 		})
 	}
 	// A recipe session bound to its paired machine may name it as the source; it still may not name
-	// another machine (production 2026-11-05: every token pb exec on a paired machine was refused).
+	// another machine.
 	if _, err := f.store.SQL().ExecContext(ctx, `UPDATE paperboat.cli_client_sessions SET user_machine_id=$2 WHERE id=$1`, session, source); err != nil {
 		t.Fatal(err)
 	}

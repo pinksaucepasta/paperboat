@@ -1,9 +1,8 @@
-// Package endpoints owns the shared endpoint engine (PLAN 3a): tunnels are endpoints
-// whose routes are served by their agent (the enrolled machine's daemon) over the runtime carriers
-// that agent already holds to each edge of its workspace's edge set. An endpoint never opens a
-// carrier: the reconciler assigns its routes to every edge where the agent's carrier can serve
-// endpoint streams, the edge pulls those assignments with its runtime snapshot and reports what it
-// observes.
+// Package endpoints owns the shared endpoint engine: tunnels are endpoints whose routes are served
+// by their agent (the enrolled machine's daemon) over the runtime carriers that agent already holds
+// to each edge of its workspace's edge set. An endpoint never opens a carrier: the reconciler assigns
+// its routes to every edge where the agent's carrier can serve endpoint streams, the edge pulls those
+// assignments with its runtime snapshot and reports what it observes.
 package endpoints
 
 import (
@@ -30,9 +29,9 @@ func ReconcileAgentTx(ctx context.Context, tx *db.Tx, machineID string) error {
 }
 
 // ReconcileEndpointTx is ReconcileAgentTx for one endpoint of the agent: what a new or changed tunnel needs.
-// Reconciling every live endpoint of the machine for each create read all N leases and tunnels the daemon renews
-// and the edge observes, so creates cost O(N) and cancelled each other under SERIALIZABLE (F21-168: 12% of the
-// creates failed at ~400 live links). Temporary and lasting tunnels use this one statement.
+// Reconciling every live endpoint of the machine for each create would read all N leases and tunnels the daemon
+// renews and the edge observes, so creates would cost O(N) and cancel each other under SERIALIZABLE.
+// Temporary and lasting tunnels use this one statement.
 func ReconcileEndpointTx(ctx context.Context, tx *db.Tx, machineID, endpointID string) error {
 	if endpointID == "" {
 		return ErrInvalid
@@ -41,8 +40,7 @@ func ReconcileEndpointTx(ctx context.Context, tx *db.Tx, machineID, endpointID s
 }
 
 // machineWriters queues local writes to one machine's carriers and routes before they take a database
-// connection. The corresponding machine row lock orders the writes across server processes. Prior art: Headscale funnels node writes through one writer
-// (hscontrol/state/node_store.go NodeStore.writeQueue); NetBird locks the rows it writes (store.LockingStrengthUpdate).
+// connection. The corresponding machine row lock orders the writes across server processes.
 var machineWriters keyedlock.Locks
 
 // LockMachine waits, until ctx ends, for the right to write machineID's carrier and route rows, and returns its release.
@@ -53,7 +51,7 @@ func LockMachine(ctx context.Context, machineID string) (func(), error) {
 
 func reconcileTx(ctx context.Context, tx *db.Tx, machineID, endpointID string) error {
 	// Callers that write a machine's routes hold LockMachine (runtime attach, tunnel changes), so its
-	// carrier report and a reconcile queue instead of aborting each other with 40001 (prod 2026-11-20: 18 in 30 min).
+	// carrier report and a reconcile queue instead of aborting each other with 40001.
 	// Read live resources by owner before joining their projections: a machine's endpoints include those of every ended
 	// temporary tunnel, retained for delayed accounting.
 	liveEndpoints := `SELECT e.id,e.tunnel_id FROM tunnels t JOIN endpoints e ON e.tunnel_id=t.id

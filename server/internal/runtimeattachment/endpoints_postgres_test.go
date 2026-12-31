@@ -23,7 +23,7 @@ import (
 	"github.com/pinksaucepasta/paperboat/server/internal/testutil"
 )
 
-// PLAN 3a step 1: a tunnel endpoint is served over the agent's runtime carriers. Its route is
+// A tunnel endpoint is served over the agent's runtime carriers. Its route is
 // assigned to every edge where the agent holds a carrier that can serve endpoints, and is sent
 // only to an edge that can admit it; the edge's observation marks the assignment ready.
 // agentFixture is an account with one enrolled machine, its runtime route and two edges: the
@@ -228,7 +228,7 @@ func TestEndpointRoutesRideOnAgentRuntimeCarriersOnPostgres(t *testing.T) {
 		t.Fatalf("assignments after capable attach = %v, want both edges active and unobserved", got)
 	}
 	// A temporary tunnel created while the agent already holds both carriers is assigned to both, the same assignments the full
-	// reconcile derives, without running it (it read every live lease of the agent: F21-168).
+	// reconcile derives, without running it.
 	lease2, host2 := prefix+"_lease2", strings.ReplaceAll(prefix, "_", "-")+"-two.tunnel.example.test"
 	f.lease(t, testutil.LeasedTunnel{ID: lease2, Host: host2, Session: "owner_session_endpoint", Target: "127.0.0.1:3001", AccessMode: "team"})
 	endpoint2 := lease2
@@ -282,7 +282,7 @@ func TestEndpointRoutesRideOnAgentRuntimeCarriersOnPostgres(t *testing.T) {
 		t.Fatalf("assignments after the edge observed the route = %v", got)
 	}
 	// Edges repeat observations every few seconds and agents re-attach every ~25 s: unchanged ones leave the
-	// assignments untouched (PLAN 3b idle writes).
+	// assignments untouched.
 	assignmentVersions := func() string {
 		t.Helper()
 		var v string
@@ -303,7 +303,7 @@ func TestEndpointRoutesRideOnAgentRuntimeCarriersOnPostgres(t *testing.T) {
 	if after := assignmentVersions(); after != observedVersions {
 		t.Fatalf("unchanged observations and attachments rewrote the assignments: %s -> %s", observedVersions, after)
 	}
-	// The carrier to the edge goes down (a host restart, Linux test VM 2026-10-26): the route is not ready
+	// The carrier to the edge goes down (a host restart): the route is not ready
 	// there even while the edge still reports it ready, and is ready again once the carrier is back.
 	down := runtimeObservation
 	down.Ready = false
@@ -321,7 +321,7 @@ func TestEndpointRoutesRideOnAgentRuntimeCarriersOnPostgres(t *testing.T) {
 	if got := assignments(); got[node] != "active/true" {
 		t.Fatalf("route after its carrier is back = %v, want ready", got)
 	}
-	// The edge's report of a ready carrier marks it ever ready (migration 528); the other edge never reported one.
+	// The edge's report of a ready carrier marks it ever ready; the other edge never reported one.
 	everReady := func(edgeNode string) bool {
 		t.Helper()
 		var v bool
@@ -334,7 +334,7 @@ func TestEndpointRoutesRideOnAgentRuntimeCarriersOnPostgres(t *testing.T) {
 		t.Fatalf("ever_ready after reports = %v/%v, want true/false", everReady(node), everReady(backupNode))
 	}
 	// An endpoint route's readiness never rests on observed_at alone: with the edge's heartbeat stale the route
-	// is not served even though its observation is fresh (migration 188).
+	// is not served even though its observation is fresh.
 	if !served() {
 		t.Fatal("observed route not served")
 	}
@@ -357,19 +357,19 @@ func TestEndpointRoutesRideOnAgentRuntimeCarriersOnPostgres(t *testing.T) {
 	if err := gate(); !errors.Is(err, errNotServing) {
 		t.Fatalf("readiness with both carriers up and one edge serving = %v, want not serving", err)
 	}
-	// The second edge's carrier is still connecting (inside the attach window): still waited for (migration 526).
+	// The second edge's carrier is still connecting (inside the attach window): still waited for.
 	exec(`UPDATE runtime_carrier_attachments SET ready=false WHERE machine_id=$1 AND edge_node_id=$2`, f.machine, backupNode)
 	if err := gate(); !errors.Is(err, errNotServing) {
 		t.Fatalf("readiness with the second carrier still attaching = %v, want not serving", err)
 	}
 	// The machine never reached the second edge (firewalled: its carrier row exists but never came up past the
-	// attach window): that edge does not hold readiness back, the reachable one serves (F2, support_f5af40d7).
+	// attach window): that edge does not hold readiness back, the reachable one serves.
 	exec(`UPDATE runtime_carrier_attachments SET attached_at=now()-interval '1 minute' WHERE machine_id=$1 AND edge_node_id=$2`, f.machine, backupNode)
 	if err := gate(); err != nil {
 		t.Fatalf("readiness waited for an edge the machine never reached: %v", err)
 	}
 	// An edge whose carrier was ready and then dropped (a flap or reconnect on the same admission keeps attached_at)
-	// is still waited for past the window: it answers 404/502 until it serves again (migration 528).
+	// is still waited for past the window: it answers 404/502 until it serves again.
 	exec(`UPDATE runtime_carrier_attachments SET ever_ready=true WHERE machine_id=$1 AND edge_node_id=$2`, f.machine, backupNode)
 	if err := gate(); !errors.Is(err, errNotServing) {
 		t.Fatalf("readiness with a once-ready edge reconnecting = %v, want not serving", err)
@@ -417,8 +417,8 @@ func TestEndpointRoutesRideOnAgentRuntimeCarriersOnPostgres(t *testing.T) {
 	agree(true, "a temporary tunnel served by one of two live edges")
 	exec(`UPDATE endpoint_edge_assignments SET observed_ready=true,observed_at=now() WHERE endpoint_id=$1 AND edge_node_id=$2`, endpoint, backupNode)
 	agree(false, "a temporary tunnel served by every live edge")
-	// A private temporary tunnel served by both edges has one assignment per edge; each edge is told its own (macOS:
-	// wrong_route, 2026-11-05).
+	// A private temporary tunnel served by both edges has one assignment per edge; each edge is told its own, or
+	// it answers wrong_route.
 	exec(`UPDATE tunnels SET access_mode='private' WHERE id=$1`, lease)
 	exec(`UPDATE user_machines SET online=true WHERE id=$1`, machine) // the accessor
 	repository, err := privateaccess.NewAccessorRepository(database)
@@ -436,14 +436,13 @@ func TestEndpointRoutesRideOnAgentRuntimeCarriersOnPostgres(t *testing.T) {
 	agree(false, "a drained edge")
 	exec(`UPDATE control_tunnel_nodes SET drain_deadline=NULL WHERE id=$1`, backupNode)
 	// A customer's own edge never serves a managed temporary tunnel, so it is not waited for: a self-hosted edge that is
-	// live and does not hold the route must not keep every managed temporary tunnel "connecting" (staging 2026-11-16,
-	// F21-168: two live edges of another account's pool held a managed temporary tunnel pending forever).
+	// live and does not hold the route must not keep every managed temporary tunnel "connecting".
 	agree(true, "setup: the unserved live edge")
 	exec(`INSERT INTO selfhost_installations(id,node_id,installation_public_key,runtime_hash,runtime_ciphertext,name,capability,scope_kind,scope_id,claim_id,claim_complete) VALUES($1,$2,$3,$3,'fixture','customer edge','tunnel','account',$4,$1,true)`, prefix+"_customer_edge", backupNode, []byte(strings.Repeat("k", 32)), prefix+"_other_account")
 	agree(false, "a customer's self-hosted edge that does not serve the route")
 	exec(`DELETE FROM selfhost_installations WHERE id=$1`, prefix+"_customer_edge")
 	// The owner's native `pb tunnel inspect` gets its inspector network scope from a temporary tunnel served
-	// as an endpoint route (it read only the legacy attachments, so the dial was refused).
+	// as an endpoint route.
 	cli, credential := prefix+"_cli", prefix+"_inspector"
 	exec(`INSERT INTO cli_client_sessions(id,user_id,client_id,client_label,device_type,os,scopes,state,created_at,approved_at) VALUES($1,$2,$1,'endpoint test','desktop','test',ARRAY['machines:connect'],'active',now(),now())`, cli, account)
 	exec(`INSERT INTO inspector_credentials(credential_id,token_hash,account_id,owner_account_id,resource_kind,resource_id,route_id,action,resource_generation,route_generation,target_generation,issued_at,expires_at,native_cli_session_id,native_machine_id,native_machine_generation)
@@ -469,8 +468,7 @@ SELECT $1::text,sha256(convert_to($1::text,'UTF8')),$2,$2,'tunnel',$3,'rte_'||$3
 		t.Fatal("inspector admission outlived the lease")
 	}
 	exec(`UPDATE tunnel_leases SET lease_deadline=now()+interval '1 hour' WHERE tunnel_id=$1`, lease)
-	// Edge bandwidth on the endpoint route is attributed to the temporary tunnel (the projection found temporary tunnels
-	// only through the legacy attachments).
+	// Edge bandwidth on the endpoint route is attributed to the temporary tunnel.
 	usage := prefix + "_usage"
 	t.Cleanup(func() {
 		_, _ = database.SQL().ExecContext(context.Background(), `DELETE FROM bandwidth_events WHERE operation=bandwidth_key('edge:'||$1)`, usage)

@@ -108,7 +108,7 @@ func (f *readFixture) add(rows ...flow) {
 
 func (f *readFixture) reader(edit ...func(*config.Business)) *Reader {
 	cfg := config.Default().Business
-	cfg.FlowRetentionFree = 7 * 24 * time.Hour // the default is off (user decision); most tests need a Free window
+	cfg.FlowRetentionFree = 7 * 24 * time.Hour // the default is off; most tests need a Free window
 	for _, e := range edit {
 		e(&cfg)
 	}
@@ -391,7 +391,7 @@ func TestPostgresFlowsExport(t *testing.T) {
 	}
 }
 
-// Consumers is the Go side of migration 1190's CHECK on flow_events.consumer: the two sets never drift.
+// Consumers is the Go side of the CHECK on flow_events.consumer: the two sets never drift.
 func TestPostgresFlowsConsumersMatchCheck(t *testing.T) {
 	f := openFixture(t)
 	var definition string

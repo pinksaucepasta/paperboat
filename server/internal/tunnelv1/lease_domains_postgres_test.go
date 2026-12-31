@@ -15,7 +15,7 @@ import (
 // A temporary tunnel gets its custom hostnames with its creation or is not created, stopping it takes them off, and its
 // owner may start again with the same ones at once.
 func TestTemporaryTunnelCustomDomainsOnPostgres(t *testing.T) {
-	f := newTRK07PostgresFixture(t)
+	f := newTunnelPostgresFixture(t)
 	// Two own domains on one temporary tunnel still count as one running tunnel.
 	limits.SetForTest(t, limits.Free, func(l *limits.Limits) { l.Publications = 1 })
 	account, machine := f.accounts[0], "mch_trk07_primary_"+f.suffix

@@ -22,12 +22,25 @@ func TestIngressAuthorityKeepsThrottledRouteAdmittedAndReportsThrottle(t *testin
 	decision := ingressAuthorityTestDecision(time.Now().UTC())
 	resets := time.Date(2026, 12, 1, 0, 0, 0, 0, time.UTC)
 	var throttledNow atomic.Bool
+	var speed atomic.Int64
+	speed.Store(125000)
+	var unchanged atomic.Int32
 	server := httptest.NewTLSServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		throttled := []connectorprotocol.IngressThrottle{}
 		if throttledNow.Load() {
-			throttled = append(throttled, connectorprotocol.IngressThrottle{Hostname: decision.Binding.Hostname, Workspace: "personal:account_1", BytesPerSecond: 125000, ResetsAt: resets})
+			throttled = append(throttled, connectorprotocol.IngressThrottle{Hostname: decision.Binding.Hostname, Workspace: "personal:account_1", BytesPerSecond: speed.Load(), ResetsAt: resets})
 		}
-		json.NewEncoder(w).Encode(map[string]any{"complete": true, "decisions": []connectorprotocol.IngressDecision{decision}, "throttled": throttled})
+		var in struct {
+			Version string `json:"version"`
+		}
+		_ = json.NewDecoder(r.Body).Decode(&in)
+		version := connectorprotocol.IngressVersion([]connectorprotocol.IngressDecision{decision}, throttled, nil, nil, nil, nil, nil, nil)
+		if in.Version == version {
+			unchanged.Add(1)
+			json.NewEncoder(w).Encode(map[string]any{"complete": true, "unchanged": true, "version": version, "issued_at": decision.IssuedAt, "expires_at": []time.Time{decision.ExpiresAt}, "throttled": throttled})
+			return
+		}
+		json.NewEncoder(w).Encode(map[string]any{"complete": true, "version": version, "decisions": []connectorprotocol.IngressDecision{decision}, "throttled": throttled})
 	}))
 	defer server.Close()
 	client, err := NewHTTPClient(HTTPConfig{BaseURL: server.URL, Client: server.Client(), Credential: strings.Repeat("x", 32), Timeout: time.Minute})
@@ -47,6 +60,12 @@ func TestIngressAuthorityKeepsThrottledRouteAdmittedAndReportsThrottle(t *testin
 	}
 	if len(reported) != 1 || reported[0].Workspace != "personal:account_1" || reported[0].BytesPerSecond != 125000 || !reported[0].ResetsAt.Equal(resets) {
 		t.Fatalf("throttle list = %+v", reported)
+	}
+	// Another speed is no other set of routes: it comes with the short answer.
+	speed.Store(64000)
+	authority.Invalidate()
+	if _, err := authority.Resolve(context.Background(), rule); err != nil || unchanged.Load() != 1 || len(reported) != 1 || reported[0].BytesPerSecond != 64000 {
+		t.Fatalf("a changed speed: %v, %d short answers, throttle list %+v", err, unchanged.Load(), reported)
 	}
 	throttledNow.Store(false)
 	authority.Invalidate()
@@ -182,7 +201,7 @@ func TestIngressSnapshotDropsOnlyTheDecisionItCannotAccept(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	snapshot, err := client.IngressDecisions(context.Background(), good.EdgeNodeID, good.EdgeProcessEpoch, "")
+	snapshot, err := client.IngressDecisions(context.Background(), good.EdgeNodeID, good.EdgeProcessEpoch, "", nil)
 	if err != nil || len(snapshot.Decisions) != 1 || snapshot.Decisions[0].Binding.Hostname != good.Binding.Hostname || snapshot.Version != "" {
 		t.Fatalf("snapshot = %+v, %v; want only the good decision and no held version", snapshot, err)
 	}
@@ -256,7 +275,7 @@ func TestIngressSnapshotOfMoreThanFourThousandEntriesIsReadWhole(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	snapshot, err := client.IngressDecisions(context.Background(), base.EdgeNodeID, base.EdgeProcessEpoch, "")
+	snapshot, err := client.IngressDecisions(context.Background(), base.EdgeNodeID, base.EdgeProcessEpoch, "", nil)
 	if err != nil {
 		t.Fatalf("a %d-entry snapshot was refused: %v", entries, err)
 	}

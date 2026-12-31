@@ -18,6 +18,7 @@ import (
 
 	"github.com/pinksaucepasta/paperboat/server/internal/ingressprojection"
 	"github.com/pinksaucepasta/paperboat/server/internal/limits"
+	"github.com/pinksaucepasta/paperboat/shared/relayshare"
 )
 
 // HTTP01Source supplies the http-01 responses an edge must serve. ForEdge also
@@ -35,6 +36,8 @@ func (s *EdgeService) handleIngress(w http.ResponseWriter, r *http.Request) {
 		// Version is the version of the answer the edge holds; when it is still current only fresh
 		// times come back (F21-38).
 		Version string `json:"version,omitempty"`
+		// Demand is what each throttled workspace asked of this edge, in bytes per second (assignThrottleRates).
+		Demand map[string]relayshare.Demand `json:"throttle_demand,omitempty"`
 	}
 	if !s.decode(w, r, &input) {
 		return
@@ -42,6 +45,12 @@ func (s *EdgeService) handleIngress(w http.ResponseWriter, r *http.Request) {
 	if wire.ValidateIdentifier(input.NodeID) != nil || wire.ValidateOpaqueEpoch(input.ProcessEpoch) != nil {
 		writeEdgeError(w, r, http.StatusBadRequest, "invalid_request", false, 0)
 		return
+	}
+	for _, d := range input.Demand {
+		if !validRate(d.Offered) || !validRate(d.Held) {
+			writeEdgeError(w, r, http.StatusBadRequest, "invalid_request", false, 0)
+			return
+		}
 	}
 	// Only a verified public edge is served ingress decisions. A relay, or an edge whose public ingress has not
 	// been verified, gets a clear final answer instead of a retryable 5xx it would keep polling.
@@ -52,7 +61,7 @@ func (s *EdgeService) handleIngress(w http.ResponseWriter, r *http.Request) {
 		writeEdgeError(w, r, http.StatusConflict, state, false, 0)
 		return
 	}
-	decisions, throttled, blocked, ipRules, offline, unavailable, err := s.ingressProjection(r.Context(), input.NodeID, input.ProcessEpoch, false)
+	decisions, throttled, blocked, ipRules, offline, unavailable, err := s.ingressProjection(r.Context(), input.NodeID, input.ProcessEpoch, false, input.Demand)
 	if err != nil {
 		writeEdgeError(w, r, http.StatusServiceUnavailable, "control_unavailable", true, 1000, err)
 		return
@@ -74,7 +83,7 @@ func (s *EdgeService) handleIngress(w http.ResponseWriter, r *http.Request) {
 		for i, d := range decisions {
 			expires[i] = d.ExpiresAt
 		}
-		writeEdgeSnapshot(w, r, map[string]any{"complete": true, "unchanged": true, "version": version, "issued_at": latestIssuedAt(decisions), "expires_at": expires})
+		writeEdgeSnapshot(w, r, map[string]any{"complete": true, "unchanged": true, "version": version, "issued_at": latestIssuedAt(decisions), "expires_at": expires, "throttled": throttled})
 		return
 	}
 	snapshotBody := map[string]any{"complete": true, "version": version, "decisions": decisions, "throttled": throttled, "blocked": blocked, "ip_rules": ipRules, "offline": offline, "unavailable": unavailable, "entries": entries}
@@ -92,7 +101,7 @@ func (s *EdgeService) entries(ctx context.Context, nodeID string) (entries []str
 
 // ingressProjection is the database work behind one desired-state answer: the node's decisions, the throttles
 // and takedowns that withhold some of them, the owners' IP rules and the tunnels whose owner is offline.
-func (s *EdgeService) ingressProjection(ctx context.Context, nodeID, epoch string, readOnly bool) (decisions []wire.IngressDecision, throttled []wire.IngressThrottle, blocked []wire.IngressBlock, ipRules []wire.IngressIPRule, offline []wire.IngressOffline, unavailable []wire.IngressUnavailable, err error) {
+func (s *EdgeService) ingressProjection(ctx context.Context, nodeID, epoch string, readOnly bool, demand map[string]relayshare.Demand) (decisions []wire.IngressDecision, throttled []wire.IngressThrottle, blocked []wire.IngressBlock, ipRules []wire.IngressIPRule, offline []wire.IngressOffline, unavailable []wire.IngressUnavailable, err error) {
 	quota, _ := s.scopedBandwidth.(accountingauthority.QuotaChecker)
 	decisions, err = (ingressprojection.SQLIngressSource{DB: s.store, Quota: quota, Throttled: &throttled, Unavailable: &unavailable, ReadOnly: readOnly}).Edge(ctx, nodeID, epoch)
 	if err != nil {
@@ -114,7 +123,11 @@ func (s *EdgeService) ingressProjection(ctx context.Context, nodeID, epoch strin
 			return nil, nil, nil, nil, nil, nil, err
 		}
 		throttled = s.addFileThrottles(ctx, attached, throttled)
-		if err = s.assignThrottleRates(ctx, throttled); err != nil {
+		reporting := nodeID
+		if readOnly { // nobody asked: no edge reports with it
+			reporting = ""
+		}
+		if err = s.assignThrottleRates(ctx, reporting, demand, throttled); err != nil {
 			return nil, nil, nil, nil, nil, nil, err
 		}
 		throttled = s.addTerminalCaps(attached, throttled)
@@ -183,7 +196,7 @@ func (s *EdgeService) addFileThrottles(ctx context.Context, attached []attachedT
 // (config.FairUse.TerminalMbit divided by the edges the workspace's terminals are attached on), so all the workspace's typing and output
 // together stays under the cap however many sessions or edges carry it. The cap is anti-abuse only; file transfers are not under it.
 func (s *EdgeService) addTerminalCaps(attached []attachedTerminal, throttled []wire.IngressThrottle) []wire.IngressThrottle {
-	capBytes := int64(s.fairUse.TerminalMbit * 125_000)
+	capBytes := int64(s.fairUse.TerminalMbit * bytesPerMbit)
 	for _, t := range attached {
 		throttled = append(throttled, wire.IngressThrottle{Hostname: t.host, Workspace: t.workspace, BytesPerSecond: max(capBytes/max(t.edges, 1), minThrottleBytesPerSecond), Terminal: true})
 	}
@@ -193,36 +206,53 @@ func (s *EdgeService) addTerminalCaps(attached []attachedTerminal, throttled []w
 // minThrottleBytesPerSecond keeps one edge's share of a throttled workspace able to move a request at all.
 const minThrottleBytesPerSecond = 1024
 
-// assignThrottleRates gives each throttle entry this edge's share of its workspace's slow speed: its plan's
-// rate (limits.PlanSet.SlowMbit) divided by the number of edges that carry the workspace, so the workspace as a whole stays at the
-// plan's rate however many edges serve it (an idle edge's share is not handed to the busy one).
-// shortcut: the share is fixed per snapshot, not rebalanced by live use; rebalance if workspaces regularly span edges unevenly.
-func (s *EdgeService) assignThrottleRates(ctx context.Context, throttled []wire.IngressThrottle) error {
-	rates := map[string]int64{}
-	for i := range throttled {
-		workspace := throttled[i].Workspace
-		rate, known := rates[workspace]
-		if !known {
-			var paid, team bool
-			var edges int64
-			if err := s.store.SQL().QueryRowContext(ctx, `SELECT
+// assignThrottleRates gives each throttle entry node's share of its workspace's slow speed: its plan's rate
+// (limits.PlanSet.SlowMbit) divided among the edges that carry the workspace by what each reports is asked of it (demand,
+// relayDemandBook), so the busy edge gets nearly all of it and the workspace as a whole stays at the plan's rate. Until every
+// edge that carries it has reported, and without a node, each gets an even share.
+func (s *EdgeService) assignThrottleRates(ctx context.Context, node string, demand map[string]relayshare.Demand, throttled []wire.IngressThrottle) error {
+	type speed struct{ whole, edges int64 }
+	speeds, plan := map[string]speed{}, map[string]float64{}
+	for _, entry := range throttled {
+		workspace := entry.Workspace
+		if _, known := speeds[workspace]; known {
+			continue
+		}
+		var paid, team bool
+		var edges int64
+		if err := s.store.SQL().QueryRowContext(ctx, `SELECT
  coalesce((SELECT w.product_code IS NOT NULL AND billing_workspace_paid_until(w)>now() FROM billing_workspaces w WHERE w.id=$1),false),starts_with($1,'team:'),
  (SELECT count(DISTINCT a.edge_node_id) FROM usage_accounting_authorities a WHERE a.workspace_id=$1 AND a.admission_expires_at>now())`, workspace).Scan(&paid, &team, &edges); err != nil {
-				return err
-			}
-			plan := limits.Free
-			if paid && team {
-				plan = limits.Team
-			} else if paid {
-				plan = limits.Pro
-			}
-			rate = max(limits.ForPlan(plan).SlowBytesPerSecond()/max(edges, 1), minThrottleBytesPerSecond)
-			rates[workspace] = rate
+			return err
 		}
-		throttled[i].BytesPerSecond = rate
+		name := limits.Free
+		if paid && team {
+			name = limits.Team
+		} else if paid {
+			name = limits.Pro
+		}
+		speeds[workspace] = speed{limits.ForPlan(name).SlowBytesPerSecond(), max(edges, 1)}
+		plan[workspace] = float64(speeds[workspace].whole) / bytesPerMbit
+	}
+	var shares map[string]float64
+	if node != "" {
+		shares = s.edgeDemand.divide(node, demand, plan, s.clock())
+	}
+	for i := range throttled {
+		workspace := throttled[i].Workspace
+		of := speeds[workspace]
+		rate := of.whole / of.edges
+		if of.edges > 1 && s.edgeDemand.reported(workspace) >= of.edges {
+			if share, shared := shares[workspace]; shared {
+				rate = int64(share * bytesPerMbit)
+			}
+		}
+		throttled[i].BytesPerSecond = max(rate, minThrottleBytesPerSecond)
 	}
 	return nil
 }
+
+const bytesPerMbit = 125_000
 
 // offlineTunnels lists the hostnames of each active HTTP tunnel whose machine stopped serving it: every
 // runtime carrier of the machine ended after it was ready (the machine stopped or its daemon is restarting: seconds,
@@ -300,7 +330,7 @@ func (s *EdgeService) Warm(ctx context.Context, parallel int) error {
 			go func() {
 				defer safego.Report()
 				defer wg.Done()
-				if _, _, _, _, _, _, err := s.ingressProjection(ctx, n.id, n.epoch, true); err != nil {
+				if _, _, _, _, _, _, err := s.ingressProjection(ctx, n.id, n.epoch, true, nil); err != nil {
 					failures <- err
 				}
 			}()

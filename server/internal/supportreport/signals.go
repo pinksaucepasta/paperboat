@@ -244,7 +244,7 @@ func (s *Service) SetSnapshot(fn func()) {
 const snapshotBatchLimit = 100
 const snapshotCandidateLimit = 2048
 
-// snapshotInterval: 100 series every 5 s was 1.7M metrics/day (Sentry free trace-metric cap: 5 GB/month, about 400k/day).
+// snapshotInterval keeps the metric volume within the error tracker's quota.
 const snapshotInterval = 2 * time.Minute
 
 type snapshotGauge struct {

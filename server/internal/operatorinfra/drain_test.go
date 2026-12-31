@@ -289,7 +289,7 @@ func TestOperatorNodeActionsCompareAndSet(t *testing.T) {
 }
 
 // Disabling a region through the operator action moves every workspace on it to the remaining edges and wakes each
-// machine once; a replay of the same key moves nothing and wakes nobody (production 2026-11-21).
+// machine once; a replay of the same key moves nothing and wakes nobody.
 func TestOperatorRegionDisableMovesWorkspacesAndWakesOnce(t *testing.T) {
 	s, store, admin, node, machine := drainFixture(t)
 	ctx := context.Background()

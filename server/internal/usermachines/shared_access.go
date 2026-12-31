@@ -59,12 +59,9 @@ func selectedTeam(ctx context.Context) (teamID any, scoped bool) {
 	return teamID, scoped
 }
 
-// readMachineAccess sets what account may do with each machine, and returns the network-approved ones it has no address for yet.
-//
-// The account's own live personal machines are answered by the first branch of machine_management_allowed /
-// machine_capability_allowed (own, personal, not revoked or deleted) without calling them: in Personal no other
-// branch can apply, and elsewhere that branch already decides true. Eight function calls per row made a page of
-// 100 machines cost seconds under load. With a deny in the account's personal policy they take the policy path.
+// readMachineAccess sets what account may do with each machine and returns the network-approved ones it has no address
+// for yet. Own live personal machines are decided without the access functions, which are too slow per row; with a deny
+// in the personal policy they take the policy path.
 func readMachineAccess(ctx context.Context, tx *db.Tx, account string, machines []*UserMachine) (unleased []string, err error) {
 	ids, byID := machinesByID(machines)
 	teamID, scoped := selectedTeam(ctx)
@@ -435,12 +432,9 @@ func (s *Service) saveAccessSession(ctx context.Context, input dbsqlc.CreateUser
 	if err != nil || !inserted {
 		return err
 	}
-	// A personal session needs no host wake: the account's own machines are always in each other's peer network, most
-	// capabilities are admitted from the host's standing machine_access rule (peersessions offlineCapabilities), and a
-	// stream that names a grant the host does not hold yet makes it ask for that grant itself (tailnet
-	// RefreshForAdmission). Team access can come from an account new to the host's signed peer network, and an API token
-	// has no standing rule: those renew that network. Neither moves machine_access, which only made the host read its SSH
-	// keys, its withdrawn credentials and its whole machine list again: about eleven requests for every pb connect.
+	// A personal session needs no host wake: own machines are always in each other's peer network and the host asks for a
+	// grant it does not hold (RefreshForAdmission). Team access from a new account and API tokens renew that network.
+	// Neither moves machine_access, which would make the host re-read SSH keys, withdrawals and its machine list.
 	if _, tokenSource := auth.SDKSessionFromContext(ctx); !wakePeers && !tokenSource {
 		return nil
 	}

@@ -11,9 +11,8 @@ import (
 	"github.com/jackc/pgx/v5"
 )
 
-// Every configuration used to plan the expanded inspector authorization view,
-// even when no credential existed: 120-424 ms of CPU per request on prod.
-// Measure planner time, not elapsed request time, so host scheduling cannot fail it.
+// Planning the expanded inspector authorization view for every configuration costs much CPU, even when no
+// credential exists. Measure planner time, not elapsed request time, so host scheduling cannot fail it.
 func TestInspectorAdmissionPlanningIsBoundedOnPostgres(t *testing.T) {
 	f := newEndpointsFixture(t)
 	conn, err := f.store.SQL().Conn(f.ctx)
@@ -48,9 +47,8 @@ func TestInspectorAdmissionPlanningIsBoundedOnPostgres(t *testing.T) {
 	t.Logf("20 warm inspector lookups: %.3f ms planning", total)
 }
 
-// A new database connection planned the expanded inspector view on its first configuration (the function keeps its
-// generic plan per connection afterwards): 75-115 ms on prod, 7 ms with join_collapse_limit=1 (migration 459).
-// The best of several fresh connections, so a loaded host cannot fail it.
+// A new database connection plans the expanded inspector view on its first configuration (the function keeps its
+// generic plan per connection afterwards). The best of several fresh connections, so a loaded host cannot fail it.
 func TestInspectorAdmissionFirstCallOfANewConnectionPlansFastOnPostgres(t *testing.T) {
 	f := newEndpointsFixture(t)
 	dsn := os.Getenv("PAPERBOAT_TEST_DATABASE_DSN")

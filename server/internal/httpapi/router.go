@@ -82,8 +82,7 @@ type ReadinessChecker interface {
 }
 
 // ErrNotReady marks a readiness answer that is expected, not a failure: the server is warming up or draining.
-// The probe gets its 503 and nothing is reported (2026-11-12: the warm-up's readyz 503s were captured as three
-// http_health support reports and the deploy gate refused the release).
+// The probe gets its 503 and nothing is reported.
 var ErrNotReady = errors.New("server is not ready")
 
 type Options struct {
@@ -1274,9 +1273,8 @@ func accessLogWithHealth(logger *slog.Logger, routes *http.ServeMux, health *rou
 // slowRequest is the duration past which an answered request is logged like a failed one.
 const slowRequest = time.Second
 
-// accessLogLevel keeps failed and slow requests at Info; the rest, about 99% of them, is Debug, which production does not
-// write (PAPERBOAT_LOG_LEVEL). As coder (coderd/httpmw/loggermw), netbird (management/server/telemetry/http_api_metrics.go)
-// and tailscale (tsweb QuietLoggingIfSuccessful) do. A stream or long poll is held open on purpose, so it is never slow.
+// accessLogLevel keeps failed and slow requests at Info; the rest, about 99% of them, is Debug, which production does
+// not write (PAPERBOAT_LOG_LEVEL). A stream or long poll is held open on purpose, so it is never slow.
 func accessLogLevel(status int, elapsed time.Duration, streaming bool) slog.Level {
 	if status >= http.StatusBadRequest || elapsed > slowRequest && !streaming {
 		return slog.LevelInfo

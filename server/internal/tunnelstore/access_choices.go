@@ -29,12 +29,9 @@ func AccessRight(ctx context.Context, q workspaceQuerier, actor, tunnel string, 
 	return right, right.Team == "" && actor == resource.Owner && actor == right.MachineOwner, team, public, err
 }
 
-// AccessChoices is what an account may change who can open a tunnel to: the access modes and AccessPeople, which also
-// covers the access keys. A change asks this inside its transaction, and a read shows the same.
-//
-// Whoever manages a tunnel can close it. On a team's machine it opens to the team when that team owns it too, and to anyone
-// unless a rule denies it. On a personal machine only a tunnel on its maker's own machine opens to more. notTeam is why "team"
-// is left out for somebody who has the right to it (teamRefusal).
+// AccessChoices is what an account may change a tunnel's access to (access modes and AccessPeople, which covers access
+// keys). Whoever manages a tunnel can close it. A team's machine opens to its team and to anyone unless a rule denies it;
+// on a personal machine only the maker's own tunnel opens to more. notTeam says why "team" is left out (teamRefusal).
 func AccessChoices(ctx context.Context, q workspaceQuerier, actor, tunnel string, person bool) (choices []string, notTeam, err error) {
 	right, own, team, public, err := AccessRight(ctx, q, actor, tunnel, person)
 	if errors.Is(err, accessrights.ErrNoRight) {

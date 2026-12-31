@@ -23,6 +23,7 @@ type UpdateRequest struct {
 	ID            string `json:"id"`
 	TargetVersion string `json:"target_version"`
 	State         string `json:"state"`
+	WayBackHours  int    `json:"way_back_hours"` // how long the server may take this update back
 }
 
 // ServerRun is what a workspace's own server is to run now, and whether pbh still has to do its part of a port check.

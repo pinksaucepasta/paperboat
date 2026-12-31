@@ -20,7 +20,7 @@ import (
 // A failed durable-route certificate is not selected again until its retry time, and is selected once
 // that time has passed.
 func TestDurableCertificateFailureBacksOffBeforeItIsDueAgainOnPostgres(t *testing.T) {
-	f := newTRK07PostgresFixture(t)
+	f := newTunnelPostgresFixture(t)
 	account, _ := f.addAccount(t, "certificate-retry")
 	ctx := context.Background()
 	tunnel, route, domain := "tun_retry_"+f.suffix, "rte_retry_"+f.suffix, "dom_retry_"+f.suffix
@@ -139,7 +139,7 @@ func (l *fanoutLock) Acquire(ctx context.Context, domainID, owner string, genera
 // A due domain whose issuance fails without a classified code must not stop the reconciliation: the
 // domains after it are issued in the same pass, and the failing one backs off like a classified failure.
 func TestOneFailingCertificateDomainDoesNotBlockTheRestOnPostgres(t *testing.T) {
-	f := newTRK07PostgresFixture(t)
+	f := newTunnelPostgresFixture(t)
 	account, host := f.addAccount(t, "certificate-fanout")
 	ctx := context.Background()
 	now := f.now

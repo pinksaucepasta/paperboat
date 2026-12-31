@@ -264,6 +264,11 @@ func (s *Service) setRoles(ctx context.Context, actor string, scope Scope, now S
 				return nil, err
 			}
 		}
+		if change.Tunnels != nil && *change.Tunnels && !now.Tunnels.On {
+			if err := regionHasRoom(findTx(ctx, tx), scope, now.Region, now.ServerID); err != nil {
+				return nil, err
+			}
+		}
 		for _, update := range store {
 			if _, err := tx.Exec(ctx, update, now.ServerID, scope.Kind, scope.ID); err != nil {
 				return nil, err
@@ -295,7 +300,7 @@ func changeGlobalRoles(ctx context.Context, tx *db.Tx, of Server, changes []audi
 				return err
 			}
 		}
-		// The panel's other buttons for this node were drawn before this change.
+		// The panel's other buttons for this node were drawn from the state before it.
 		if _, err = tx.Exec(ctx, `UPDATE paperboat.control_tunnel_nodes SET operator_revision=operator_revision+1 WHERE id=$1`, node); err != nil {
 			return err
 		}
