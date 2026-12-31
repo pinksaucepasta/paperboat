@@ -1,6 +1,6 @@
 #!/bin/bash
-# ssh_setup_time.sh HOST BINARY  (check id: ssh-setup-time, CHECKLIST F5-07)
-# A warm managed SSH connection is shell-ready fast (F5-07): the helpers read the daemon, the host admits from
+# ssh_setup_time.sh HOST BINARY  (check id: ssh-setup-time)
+# A warm managed SSH connection is shell-ready fast: the helpers read the daemon, the host admits from
 # its own rules. Pairs two FRESH throwaway containers on HOST (as ssh_other_user.sh), warms one connection, then
 # times 7 runs each of plain `ssh <alias>.<domain> true` and `pb ssh <alias> -- true`; PASS when both p50 < 1000 ms.
 # Prints one JSON line {"check":"ssh-setup-time",...}; machines revoked by exact id, containers removed on exit.

@@ -24,7 +24,8 @@ func AcceptLinkedTx(ctx context.Context, tx *db.Tx, account, team, invitation st
 }
 
 // JoinNewAccountTx makes a new account a member of the team the admin chose for new people and returns the team's name. joined
-// is false when the team is gone, suspended or full: the account is made without a team then. The caller holds LockTeam.
+// is false when the team is gone, suspended or full, or when they are or were in it already (this brings no former member back):
+// the account goes on without it then. The caller holds LockTeam.
 func JoinNewAccountTx(ctx context.Context, tx *db.Tx, account, team string) (name string, joined bool, err error) {
 	err = tx.QueryRow(ctx, `SELECT coalesce(display_name,team_id) FROM teams WHERE team_id=$1 AND deleted_at IS NULL AND NOT suspended AND NOT sso_required`, team).Scan(&name)
 	if errors.Is(err, pgx.ErrNoRows) {
@@ -40,7 +41,8 @@ func JoinNewAccountTx(ctx context.Context, tx *db.Tx, account, team string) (nam
 	if err != nil {
 		return "", false, err
 	}
-	if _, err = tx.Exec(ctx, `INSERT INTO team_members(team_id,account_id,membership_generation,role,active) VALUES($1,$2,1,'member',true)`, team, account); err != nil {
+	tag, err := tx.Exec(ctx, `INSERT INTO team_members(team_id,account_id,membership_generation,role,active) VALUES($1,$2,1,'member',true) ON CONFLICT DO NOTHING`, team, account)
+	if err != nil || tag.RowsAffected() == 0 {
 		return "", false, err
 	}
 	if err = advance(ctx, tx, team); err != nil {

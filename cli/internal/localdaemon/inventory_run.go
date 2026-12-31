@@ -15,10 +15,9 @@ func (i *Inventory) RequestRefresh() { signal(i.wake) }
 func (i *Inventory) LocalChange() { signal(i.localWake) }
 
 // Run reads everything once, then coalesces topic moves and local wakes into one bounded debounce; each pass asks the
-// server only for what its wakes can have changed (Reads).
-// Refused event waits read everything immediately; outages keep their existing backoff.
-// A pass answers every wake and Refresh that came before it began, and all that come while it runs share the next one:
-// a sign-in's start made six passes, one per wake (2026-12-23).
+// server only for what its wakes can have changed (Reads). Refused event waits read everything immediately; outages
+// keep their existing backoff. A pass answers every wake and Refresh that came before it began, and all that come while
+// it runs share the next one: a sign-in's start made six passes, one per wake.
 func (i *Inventory) Run(ctx context.Context) error {
 	var started, listed time.Time // when the last pass, and the last one that lists machines, began
 	var pending <-chan time.Time
@@ -49,8 +48,8 @@ func (i *Inventory) Run(ctx context.Context) error {
 			schedule(0, ReadAll) // a refused wait: everything is read again, at once
 			return
 		}
-		// The stream is back: restart the outage backoff, so a listing that still fails right after the
-		// recovery is retried on the interval, not minutes later (F21-01 W stayed unavailable 3m48s).
+		// The stream is back: restart the outage backoff, so a listing that still fails right after the recovery is
+		// retried on the interval, not minutes later.
 		if i.failed.Load() && outages > 0 {
 			outages = 0
 			timer.Reset(i.refreshInterval)

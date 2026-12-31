@@ -19,15 +19,16 @@ const recordingPageLimit = 200
 // ErrRecordingListStalled reports that a later page held nothing new, so reading on would not reach the end.
 var ErrRecordingListStalled = errors.New("paperboat-server repeated a page of recordings")
 
-// ListRecordings reads at most maxItems of a team's recordings this account may see, in the server's order,
+// ListRecordings reads at most maxItems of a team's recordings this account may see (the deleted ones only when asked
+// for, and then only those), in the server's order,
 // one page at a time (GET /v1/teams/{team}/recordings?limit=&offset=). Any failed page fails the whole list.
-func (c *Client) ListRecordings(ctx context.Context, teamID, machineID string, maxItems int) (recording.List, error) {
+func (c *Client) ListRecordings(ctx context.Context, teamID, machineID string, deleted bool, maxItems int) (recording.List, error) {
 	out := recording.List{Recordings: []recording.Recording{}}
 	// A recording created between two requests shifts the offsets, so a page may start with ones already read.
 	seen := map[string]bool{}
 	for offset := 0; len(out.Recordings) < maxItems; {
 		// Near maxItems the page is not shrunk to what is missing: a small page could hold only repeats.
-		page, err := c.recordingsPage(ctx, teamID, machineID, min(maxItems, recordingPageLimit), offset)
+		page, err := c.recordingsPage(ctx, teamID, machineID, deleted, min(maxItems, recordingPageLimit), offset)
 		if err != nil {
 			return recording.List{}, err
 		}
@@ -61,10 +62,13 @@ func (c *Client) ListRecordings(ctx context.Context, teamID, machineID string, m
 	return out, nil
 }
 
-func (c *Client) recordingsPage(ctx context.Context, teamID, machineID string, limit, offset int) (recording.List, error) {
+func (c *Client) recordingsPage(ctx context.Context, teamID, machineID string, deleted bool, limit, offset int) (recording.List, error) {
 	query := url.Values{"limit": {strconv.Itoa(limit)}, "offset": {strconv.Itoa(offset)}}
 	if machineID != "" {
 		query.Set("machine", machineID)
+	}
+	if deleted {
+		query.Set("deleted", "true")
 	}
 	var out recording.List
 	if err := c.do(ctx, http.MethodGet, "/v1/teams/"+url.PathEscape(teamID)+"/recordings?"+query.Encode(), nil, &out); err != nil {

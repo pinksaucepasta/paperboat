@@ -94,7 +94,7 @@ func (f endpointsFixture) configure(t *testing.T, op string, n int, endpoints []
 	return result
 }
 
-// An engine reports its own candidate endpoints with its configuration request (PLAN 3b, N5, step 1): the normalized
+// An engine reports its own candidate endpoints with its configuration request: the normalized
 // set is stored on the identity, a request without endpoints keeps the stored set, a new set replaces it.
 func TestReportedEndpointsAreStoredOnTheIdentityOnPostgres(t *testing.T) {
 	f := newEndpointsFixture(t)
@@ -160,12 +160,11 @@ func (f endpointsFixture) peerEndpoints(t *testing.T) (map[string][]string, bool
 	return out, strings.Contains(string(raw), `"endpoints"`)
 }
 
-// A peer's reported endpoints reach every other engine on its peer entry (PLAN 3b, N5, step 2), from that engine's
-// very first configuration (F20-02/04: a daemon dialing the machine it runs on right after pairing went through a relay
-// that was not usable, because its first configuration carried none). A change
-// of the set publishes peer_network at most once a minute per identity, the latest set winning: a NAT flapping
-// between mappings inside the minute moves no topic, and the set it settles on is published by the
-// server once the minute has passed, with one topic move.
+// A peer's reported endpoints reach every other engine on its peer entry, from that engine's very first
+// configuration: a daemon dialing right after pairing has no usable relay yet. A change of the set publishes
+// peer_network at most once a minute per identity, the latest set winning: a NAT flapping between mappings inside
+// the minute moves no topic, and the set it settles on is published by the server once the minute has passed, with
+// one topic move.
 func TestPeerEndpointsReachEveryRecipientCoalescedOnPostgres(t *testing.T) {
 	f := newEndpointsFixture(t)
 	peer := f.account + "_m_1"

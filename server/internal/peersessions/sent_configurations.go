@@ -13,9 +13,9 @@ import (
 )
 
 // sentConfigurations remembers, per endpoint, the generation and peer digests of the last configuration this
-// replica signed for it, so the next answer can be a delta (peernetwork.ConfigurationDelta). Like headscale's
-// per-node "last sent peers" (hscontrol/mapper/batcher.go computePeerDiff) it lives in memory only: a restart, another
-// replica or an endpoint that missed an answer finds no matching base and gets the full configuration.
+// replica signed for it, so the next answer can be a delta (peernetwork.ConfigurationDelta). It lives in memory
+// only: a restart, another replica or an endpoint that missed an answer finds no matching base and gets the full
+// configuration.
 type sentConfigurations struct {
 	mu   sync.Mutex
 	sent map[string]sentConfiguration
@@ -57,10 +57,9 @@ func (s *sentConfigurations) answer(endpoint string, base uint64, token string, 
 
 // unchanged reports whether endpoint holds, at base, the answer this replica last signed for it, still at the current
 // generation, with the same digest, and young enough that its relay grants (relaylimits.MaxGrantLifetime) stay valid
-// until the endpoint's next renewal, and its relay observations under half of peernetwork.RegionalObservationMaxAge old
-// (Teleport renews at two thirds of a TTL, lib/srv/heartbeatv2.go): then the answer is "unchanged" and nothing is
-// signed. The client renews as its observations age out (tailnet regionalRenewalAfter); answered unchanged, it kept
-// expired observations and renewed every 4 s (pbvm4 2026-12-02).
+// until the endpoint's next renewal, and its relay observations under half of peernetwork.RegionalObservationMaxAge
+// old: then the answer is "unchanged" and nothing is signed. The client renews as its observations age out (tailnet
+// regionalRenewalAfter); answered unchanged with old ones, it would renew every few seconds.
 func (s *sentConfigurations) unchanged(endpoint string, base, current uint64, digest [32]byte, now time.Time) bool {
 	s.mu.Lock()
 	defer s.mu.Unlock()
@@ -77,8 +76,8 @@ func answerDigest(claims peernetwork.Configuration, nodes []relayNodeRow, homeRe
 	h := sha256.New()
 	_ = json.NewEncoder(h).Encode(claims)
 	for _, n := range nodes {
-		fmt.Fprintf(h, "%s\x00%d\x00%s\x00%s\x00%s\x00%d\x00%d\x00%x\x00%t\x00%s\x00%s\x00%s\x00%s\x00%s\n", n.id, n.nodeGeneration, n.processEpoch, n.region+"/"+n.failureDomain, n.host, n.tcpPort, n.quicPort, n.pin,
-			n.relay, n.roles, n.transports, n.tunnelHost, n.ingressIPv4.String, n.ingressIPv6.String)
+		fmt.Fprintf(h, "%s\x00%d\x00%s\x00%s\x00%s\x00%d\x00%d\x00%x\x00%t\x00%s\x00%s\x00%s\x00%s\x00%s\x00%t\x00%t\x00%q\n", n.id, n.nodeGeneration, n.processEpoch, n.region+"/"+n.failureDomain, n.host, n.tcpPort, n.quicPort, n.pin,
+			n.relay, n.roles, n.transports, n.tunnelHost, n.ingressIPv4.String, n.ingressIPv6.String, n.onlyTeams, n.keep, n.teams)
 	}
 	h.Write([]byte(homeRelay))
 	var out [32]byte

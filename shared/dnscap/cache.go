@@ -10,9 +10,9 @@ import (
 	"time"
 )
 
-// The address each fixed Paperboat host last answered TLS at, after a lookup (Tailscale net/dnscache). It is dialed at
-// once for a day; from 10 minutes on a dial also starts one lookup in the background. TLS stays the authority: only an
-// address whose handshake verified the host name is kept.
+// The address each fixed Paperboat host last answered TLS at, after a lookup. It is dialed at once for a
+// day; from 10 minutes on a dial also starts one lookup in the background. TLS stays the authority: only
+// an address whose handshake verified the host name is kept.
 const (
 	freshFor    = 10 * time.Minute
 	lastGoodFor = 24 * time.Hour
@@ -109,7 +109,7 @@ func persist() {
 	write := save
 	mu.Unlock()
 	if err == nil && write != nil {
-		write(body) // shortcut: the last process to write wins, another's newer host is verified and written again
+		write(body) // the last process to write wins; another's newer host is verified and written again
 	}
 }
 
@@ -129,7 +129,7 @@ func Persist(body []byte, write func([]byte)) {
 	}
 }
 
-// sharedSpace is carrier-grade NAT and Tailscale's range (RFC 6598): not an address the public name answers at.
+// sharedSpace is carrier-grade NAT, also used by VPNs (RFC 6598): not an address the public name answers at.
 var sharedSpace = netip.MustParsePrefix("100.64.0.0/10")
 
 func cacheable(host string, address netip.Addr) bool {

@@ -24,6 +24,10 @@ func (m *Manager) WriteContext(ctx context.Context, sessionID string, key InputK
 	// every PTY chunk: under a flood (yes) a keystroke or Ctrl-C would never get it. The live
 	// process is published atomically and cleared before Closing, so a running generation is all
 	// input needs; the journal and fanout have their own locks.
+	byPerson := typed(data)
+	if !byPerson {
+		session.questions.afterReply(ctx)
+	}
 	if err := pty.LockInput(ctx, &session.inputMu); err != nil {
 		return InputDecision{}, err
 	}
@@ -35,6 +39,10 @@ func (m *Manager) WriteContext(ctx context.Context, sessionID string, key InputK
 		process = live.process
 	} else if _, generation := session.lifecycle.Snapshot(); live != nil || !interruptKilledGeneration(interrupt, key, generation) {
 		return InputDecision{}, &StaleGenerationError{CurrentGeneration: generation}
+	}
+	held := func() error { return session.fanout.holds(key.AttachmentID, key.Lease) }
+	if err := held(); err != nil {
+		return InputDecision{}, err
 	}
 	if interrupt != nil && sameInputCursor(*interrupt, key) && key.InputSequence != 0 {
 		// Interrupt already delivered this key; input queued before it was discarded with the tty queue.
@@ -48,14 +56,9 @@ func (m *Manager) WriteContext(ctx context.Context, sessionID string, key InputK
 			session.interrupt.CompareAndSwap(interrupt, nil)
 		}
 	}
-	if attachmentState, _, err := session.fanout.Status(key.AttachmentID); err != nil || attachmentState != Attached {
-		return InputDecision{}, ErrInvalidInput
-	}
-	byPerson := typed(data)
 	if byPerson {
 		m.noteWindowActivity(session, key.AttachmentID)
 	}
-	key, _ = normalizeInputKey(key)
 	if _, queryErr := session.inputs.Query(key); queryErr == nil {
 		return session.inputs.Write(key, data, contextInputWriter{ctx: ctx, writer: process})
 	} else if !errors.Is(queryErr, ErrInputUnknown) {
@@ -67,7 +70,7 @@ func (m *Manager) WriteContext(ctx context.Context, sessionID string, key InputK
 	if now := session.interrupt.Load(); now != nil && sameInputCursor(*now, key) && key.InputSequence != 0 && key.InputSequence < now.InputSequence {
 		process = discardedInput{}
 	}
-	decision, err := session.inputs.Write(key, data, session.inputWriter(contextInputWriter{ctx: ctx, writer: process}, byPerson))
+	decision, err := session.inputs.writeHeld(key, data, session.inputWriter(contextInputWriter{ctx: ctx, writer: process}, byPerson), held)
 	if err != nil {
 		return decision, err
 	}
@@ -90,7 +93,7 @@ type interrupter interface {
 // queued before key as discarded and key itself as delivered. It reports false when key must be written normally.
 func (m *Manager) Interrupt(sessionID string, key InputKey, data byte) bool {
 	session, err := m.get(sessionID)
-	if err != nil || key.InputSequence == 0 {
+	if err != nil || key.InputSequence == 0 || key.Lease != 0 && session.fanout.holds(key.AttachmentID, key.Lease) != nil {
 		return false
 	}
 	live := session.liveProcess.Load()
@@ -145,9 +148,9 @@ func (s *managedSession) answerInterrupt(key InputKey, decision *InputDecision) 
 		return
 	}
 	decision.InterruptThrough = s.fanout.PublishedEnd()
-	// Written normally because the worker was not stuck on input: in a cooked terminal that byte is still the interrupt, and over
-	// a flood the viewer is megabytes behind (X-24: `yes` and Ctrl-C painted 19 MB for 60 s; only a stuck paste ever reached
-	// Interrupt). A viewer whose output was not a flood keeps its stream.
+	// Written normally because the worker was not stuck on input: in a cooked terminal that byte is still
+	// the interrupt, and over a flood the viewer may be far behind. A viewer whose output was no flood
+	// keeps its stream.
 	if slices.Contains(s.fanout.DiscardPendingOutput(decision.InterruptThrough), key.AttachmentID) {
 		decision.InterruptDiscarded = true
 	}
@@ -198,6 +201,10 @@ func (m *Manager) WriteStreamContext(ctx context.Context, sessionID, attachmentI
 	if err != nil {
 		return err
 	}
+	byPerson := typed(data)
+	if !byPerson {
+		session.questions.afterReply(ctx)
+	}
 	if err := pty.LockInput(ctx, &session.inputMu); err != nil {
 		return err
 	}
@@ -210,7 +217,6 @@ func (m *Manager) WriteStreamContext(ctx context.Context, sessionID, attachmentI
 	if !session.fanout.IsAttached(attachmentID) {
 		return ErrInvalidInput
 	}
-	byPerson := typed(data)
 	if byPerson {
 		m.noteWindowActivity(session, attachmentID)
 	}
@@ -249,6 +255,35 @@ func (m *Manager) ActivateParticipantAtGeneration(sessionID, attachmentID, accou
 	return m.resize(sessionID, attachmentID, accountID, clientID, expectedGeneration, nil)
 }
 
+// ShowParticipant records whether the attachment's window is on screen: what a program finished counts as seen there,
+// and nobody is called to a terminal they look at.
+func (m *Manager) ShowParticipant(sessionID, attachmentID, accountID, clientID string, expectedGeneration uint64, visible bool) error {
+	session, err := m.get(sessionID)
+	if err != nil {
+		return err
+	}
+	session.opMu.Lock()
+	defer session.opMu.Unlock()
+	_, generation := session.lifecycle.Snapshot()
+	p, ok := session.participants[attachmentID]
+	if !ok {
+		return ErrInvalidInput
+	}
+	if expectedGeneration != 0 && (generation != expectedGeneration || p.AccountID != accountID || p.ClientID != clientID) {
+		return ErrStaleGeneration
+	}
+	if p.Role != "owner" {
+		return nil
+	}
+	if session.visible == nil {
+		session.visible = map[string]bool{}
+	}
+	session.visible[attachmentID] = visible || session.visible[attachmentID]
+	session.snapshotLocked() // what this window shows, or showed until now, is seen
+	session.visible[attachmentID] = visible
+	return nil
+}
+
 // resize applies a window's reported size (nil: only its activity) under the rule of windowSizes: the PTY follows the
 // controller window that was last active, so a resize from any other window is stored and not applied.
 func (m *Manager) resize(sessionID, attachmentID, accountID, clientID string, expectedGeneration uint64, dimensions *pty.Dimensions) error {
@@ -268,8 +303,13 @@ func (m *Manager) resize(sessionID, attachmentID, accountID, clientID string, ex
 		}
 	}
 	attachmentState, _, statusErr := session.fanout.Status(attachmentID)
-	if statusErr != nil || attachmentState != Attached || session.process == nil {
+	if statusErr != nil || attachmentState != Attached {
 		return ErrInvalidInput
+	}
+	// The program has ended: there is no window to size. An error here ends the client's whole connection, before its
+	// stream says the terminal ended, so it reattached, sent its size and was dropped again, for ever.
+	if session.process == nil {
+		return nil
 	}
 	if dimensions != nil {
 		session.sizes.report(attachmentID, *dimensions)
@@ -301,6 +341,9 @@ func (m *Manager) applyWindowSizeLocked(session *managedSession) error {
 	defer session.outputMu.Unlock()
 	session.opMu.Lock()
 	_, current := session.lifecycle.Snapshot()
+	if session.process == nil {
+		return nil // it ended while the size was being set
+	}
 	if session.process != process || current != generation {
 		return ErrStaleGeneration
 	}

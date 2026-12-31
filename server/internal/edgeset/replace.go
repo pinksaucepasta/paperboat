@@ -65,7 +65,7 @@ func ReplaceRegion(ctx context.Context, database *db.DB, region string, now time
 					return err
 				}
 				var inner error
-				did, inner = reconcileScope(ctx, tx, scope, rtt, now, region)
+				did, inner = reconcileScope(ctx, tx, scope, rtt, now, region, false)
 				return inner
 			})
 			if err != nil {

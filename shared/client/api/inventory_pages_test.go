@@ -48,11 +48,11 @@ func atoi(s string) int {
 // One page comes back with the server's total and where the next one starts, so a screen can page without loading all.
 func TestFetchOffsetPageReturnsOnePageWithTotal(t *testing.T) {
 	request := fakeServer(5, nil)
-	items, total, next, err := FetchOffsetPage[row](context.Background(), request, "/v1/x", "items", nil, 2, 2)
+	items, total, next, err := FetchOffsetPage[row](context.Background(), request, "/v1/x", nil, 2, 2)
 	if err != nil || total != 5 || len(items) != 2 || items[0].ID != "c" || next == nil || *next != 4 {
 		t.Fatalf("page = %v, %d, %v, %v", items, total, next, err)
 	}
-	items, _, next, err = FetchOffsetPage[row](context.Background(), request, "/v1/x", "items", nil, 2, 4)
+	items, _, next, err = FetchOffsetPage[row](context.Background(), request, "/v1/x", nil, 2, 4)
 	if err != nil || len(items) != 1 || next != nil {
 		t.Fatalf("last page = %v, %v, %v", items, next, err)
 	}
@@ -61,18 +61,18 @@ func TestFetchOffsetPageReturnsOnePageWithTotal(t *testing.T) {
 // A server that answers another position than the one asked is refused, never shown as a page.
 func TestFetchOffsetPageRefusesAnotherPosition(t *testing.T) {
 	request := fakeServer(5, func(p map[string]any) { p["offset"] = 0 })
-	if _, _, _, err := FetchOffsetPage[row](context.Background(), request, "/v1/x", "items", nil, 2, 2); err == nil {
+	if _, _, _, err := FetchOffsetPage[row](context.Background(), request, "/v1/x", nil, 2, 2); err == nil {
 		t.Fatal("a page at the wrong offset was accepted")
 	}
 	failing := Request{InvalidResponse: func(err error) error { return err }, Do: func(context.Context, string, string, any, any) error { return errors.New("boom") }}
-	if _, _, _, err := FetchOffsetPage[row](context.Background(), failing, "/v1/x", "items", nil, 2, 0); err == nil {
+	if _, _, _, err := FetchOffsetPage[row](context.Background(), failing, "/v1/x", nil, 2, 0); err == nil {
 		t.Fatal("a request error was swallowed")
 	}
 }
 
 // Collecting every page still joins them and stops at the total.
 func TestCollectOffsetInventoryStillWalksEveryPage(t *testing.T) {
-	items, err := CollectOffsetInventory[row](context.Background(), fakeServer(5, nil), "/v1/x", "items", nil)
+	items, err := CollectOffsetInventory[row](context.Background(), fakeServer(5, nil), "/v1/x", nil)
 	if err != nil || len(items) != 5 {
 		t.Fatalf("collected %d items, %v", len(items), err)
 	}

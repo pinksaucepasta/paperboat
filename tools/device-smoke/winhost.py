@@ -144,7 +144,7 @@ UDP_BLOCK = ("if($req.action -eq 'remove'){Remove-NetFirewallRule -DisplayName $
 # ssh.exe) alive, which a machine-wide cut would sever. The firewall drops silently: no reset, no link-down.
 NET_CUT = ("if($req.action -eq 'remove'){Remove-NetFirewallRule -DisplayName $req.name -ErrorAction SilentlyContinue;exit 0}\n"
            "if(@(Get-NetFirewallProfile|Where-Object{-not $_.Enabled}).Count){throw 'Windows Firewall is off for a profile: a block rule would not be enforced'}\n"
-           # Rules a killed or failed earlier cut left behind (6 on 2026-11-19) go first: a cut is made by one session at a time.
+           # Rules a killed or failed earlier cut left behind go first: a cut is made by one session at a time.
            "Get-NetFirewallRule -DisplayName 'PaperboatSmoke-cut-*' -ErrorAction SilentlyContinue|Remove-NetFirewallRule\n"
            "$p=@(Get-ChildItem -LiteralPath (Join-Path $env:ProgramFiles 'Paperboat') -Recurse -Filter pb.exe -File|ForEach-Object{$_.FullName})\n"
            "if(-not $p.Count){throw 'no pb.exe under Program Files\\Paperboat'}\n"
@@ -156,8 +156,8 @@ NET_CUT = ("if($req.action -eq 'remove'){Remove-NetFirewallRule -DisplayName $re
            # restart: Windows ends the established connections the rule blocks (see CLIENT_CUT), and the caller proves the cut took.
            "if($req.keep){exit 0}\n"
            # Windows Firewall judges a flow once, when its socket first uses it: a pb.exe that already talks to the addresses keeps
-           # sending and receiving through a new Block rule (2026-11-17: 193 of 442 packets per 30 s still left the machine). Stopping
-           # the pb.exe that own such sockets (their services restart them) makes every flow new, so the rule decides it.
+           # sending through a new Block rule. Stopping the pb.exe that own such sockets (their services restart them) makes every
+           # flow new, so the rule decides it.
            "$k=@{}\n"
            "if(-not $req.ports -or $req.protos -contains 'UDP'){Get-NetUDPEndpoint|ForEach-Object{$k[[int]$_.OwningProcess]=1}}\n"
            "if(-not $req.ports -or $req.protos -contains 'TCP'){Get-NetTCPConnection -State Established -ErrorAction SilentlyContinue|"
@@ -166,7 +166,7 @@ NET_CUT = ("if($req.action -eq 'remove'){Remove-NetFirewallRule -DisplayName $re
            "Get-Process pb -ErrorAction SilentlyContinue|Where-Object{$k.ContainsKey([int]$_.Id) -and $p -contains $_.Path}|Stop-Process -Force")
 # The direct-path cut (direct_path_cut.py): drops UDP between this device and the peer's $req.addr, both directions, for every program, and
 # restarts nothing. NET_CUT's rules were scoped to the pb.exe files under Program Files\\Paperboat and judged by the firewall once per flow,
-# so a pb.exe that already talked to the peer kept its direct path and the check never saw it drop (2026-11-19). Here the rule does not
+# so a pb.exe that already talked to the peer kept its direct path and the check never saw it drop. Here the rule does not
 # name a program (any pb.exe, wherever it runs from, is cut), covers UDP only (the controller's SSH is TCP) and the IPv4 addresses are also
 # routed to the loopback interface, which drops the packets of a flow the firewall already admitted.
 PEER_UDP_CUT = ("if($req.action -eq 'remove'){Get-NetFirewallRule -DisplayName $req.name -ErrorAction SilentlyContinue|Remove-NetFirewallRule -ErrorAction SilentlyContinue\n"
@@ -177,7 +177,7 @@ PEER_UDP_CUT = ("if($req.action -eq 'remove'){Get-NetFirewallRule -DisplayName $
                 "foreach($a in @($req.addr)){if($a -notmatch ':'){& route.exe add $a mask 255.255.255.255 0.0.0.0 if 1 metric 1 *>$null;if($LASTEXITCODE){throw \"route to $a failed\"}}}")
 # The client cut (net_blip.py): this device loses pb's network while everything else on it (the controller's SSH and its tunnel,
 # which share an address with a relay, so no route can tell them apart, and a hosted runner's job) keeps running. No
-# process is restarted. Two layers, found by experiment on Server 2025 (2026-11-28):
+# process is restarted. Two layers, both needed on Server 2025:
 #   - block rules for every pb.exe under Program Files\\Paperboat: Windows ends its established TCP connections and refuses every
 #     new flow, but UDP flows that already exist keep leaving the network card (about 560 packets in 40 s);
 #   - an IPsec block, which is judged per packet, on exactly the UDP ports pb owns when the cut starts (IPv4 only: a UDP flow
@@ -776,7 +776,7 @@ class WindowsDevice:
         undo = dict(action='remove', name=name, addr=list(addresses or []))
         try:
             self.ps('cut the network', script, action='add', name=name, **request)
-        except BaseException:  # a rule made before a later step failed (2026-11-19: the route) must not stay
+        except BaseException:  # a rule made before a later step failed (the route) must not stay
             self.ps('restore the network', script, **undo)
             raise
         scratch = self.temp_dir('pb-cut')
@@ -1183,7 +1183,7 @@ REAL_HOME_VERBS = {'install', 'pair', 'reset', 'uninstall', 'login', 'logout'}
 def refuse_real_home(arguments, env=None):
     """Refuse a local pb command that changes the setup of the account running the check, unless the caller said this
     host is the device under test (PB_SMOKE_ALLOW_REAL_HOME=1; smoke.sh and the container suites set it there).
-    2026-11-22: a check without a device reset the controller's own pb and wiped its ~/.config/paperboat."""
+    Without this a check with no device resets the controller's own pb and wipes its ~/.config/paperboat."""
     words = [str(a) for a in arguments]
     position = 0
     while position < len(words) and words[position].startswith('-'):

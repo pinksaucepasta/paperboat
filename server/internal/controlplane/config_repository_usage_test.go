@@ -66,14 +66,14 @@ func TestConfigRepositoryUsageAndSource(t *testing.T) {
 	source := func() string {
 		t.Helper()
 		full, err := statuses.account(ctx, member, nil)
-		if err != nil || len(full.Environments) != 1 {
+		if err != nil || len(full.Items) != 1 {
 			t.Fatalf("status=%+v err=%v", full, err)
 		}
 		page, err := statuses.AccountInventory(ctx, member, ConfigStatusInventoryOptions{Limit: 50})
-		if err != nil || len(page.Environments) != 1 || page.Environments[0].Source != full.Environments[0].Source {
-			t.Fatalf("inventory=%+v err=%v (full source %q)", page.Environments, err, full.Environments[0].Source)
+		if err != nil || len(page.Items) != 1 || page.Items[0].Source != full.Items[0].Source {
+			t.Fatalf("inventory=%+v err=%v (full source %q)", page.Items, err, full.Items[0].Source)
 		}
-		return full.Environments[0].Source
+		return full.Items[0].Source
 	}
 	if got := source(); got != "team" {
 		t.Fatalf("team source=%q", got)
@@ -91,15 +91,15 @@ func TestConfigRepositoryUsageAndSource(t *testing.T) {
 		rows int
 	}{{teamContext, 0}, {workspace.WithContext(ctx, workspace.Scope{ID: "personal"}), 1}} {
 		full, err := statuses.account(scope.ctx, member, nil)
-		if err != nil || len(full.Environments) != scope.rows {
-			t.Fatalf("cleared full status=%+v err=%v want %d rows", full.Environments, err, scope.rows)
+		if err != nil || len(full.Items) != scope.rows {
+			t.Fatalf("cleared full status=%+v err=%v want %d rows", full.Items, err, scope.rows)
 		}
 		page, err := statuses.AccountInventory(scope.ctx, member, ConfigStatusInventoryOptions{Limit: 50})
-		if err != nil || len(page.Environments) != scope.rows {
-			t.Fatalf("cleared inventory=%+v err=%v want %d rows", page.Environments, err, scope.rows)
+		if err != nil || len(page.Items) != scope.rows {
+			t.Fatalf("cleared inventory=%+v err=%v want %d rows", page.Items, err, scope.rows)
 		}
-		if scope.rows == 1 && (full.Environments[0].State != "disabled" || page.Environments[0].State != "disabled") {
-			t.Fatalf("cleared machine state full=%q inventory=%q, want disabled", full.Environments[0].State, page.Environments[0].State)
+		if scope.rows == 1 && (full.Items[0].State != "disabled" || page.Items[0].State != "disabled") {
+			t.Fatalf("cleared machine state full=%q inventory=%q, want disabled", full.Items[0].State, page.Items[0].State)
 		}
 	}
 	current, err := service.Assignment(ctx, member, machineID)
@@ -114,8 +114,8 @@ func TestConfigRepositoryUsageAndSource(t *testing.T) {
 		t.Fatalf("machine-chosen source=%q", got)
 	}
 	auth := sha256.Sum256([]byte(recipeID))
-	exec(`INSERT INTO paperboat.recipes (id,token_id,account_id,name,source,canonical,auth_hash,expires_at)
-VALUES ($1,$1,$2,'cfgsrc','','{"config":{"repository":"config"}}',$3,now()+interval '1 day')`, recipeID, member, auth[:])
+	exec(`INSERT INTO paperboat.recipes (id,token_id,account_id,name,config_repository,auth_hash,expires_at)
+VALUES ($1,$1,$2,'cfgsrc','config',$3,now()+interval '1 day')`, recipeID, member, auth[:])
 	exec(`INSERT INTO paperboat.recipe_machines (machine_id,recipe_id) VALUES ($1,$2)`, machineID, recipeID)
 	if got := source(); got != "recipe" {
 		t.Fatalf("recipe-chosen source=%q", got)

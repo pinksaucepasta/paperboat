@@ -83,7 +83,7 @@ func (s *Service) SetAvailabilityPolicy(ctx context.Context, userID, userMachine
 		if err := teams.Lock(ctx, tx); err != nil {
 			return err
 		}
-		machine, err := tx.Queries().GetUserMachineForUpdate(ctx, dbsqlc.GetUserMachineForUpdateParams{ID: userMachineID, UserID: userID})
+		machine, err := tx.Queries().GetUserMachineForUpkeep(ctx, dbsqlc.GetUserMachineForUpkeepParams{ID: userMachineID, UserID: userID})
 		if errors.Is(err, sql.ErrNoRows) {
 			return ErrNotFound
 		}
@@ -146,7 +146,7 @@ func (s *Service) RecordAvailabilityObservation(ctx context.Context, environment
 	if environmentID == "" || userMachineID == "" || observation.Schema != AvailabilityPolicySchemaV1 || !validAvailabilityMode(observation.Mode) || observation.Version < 0 || observation.UpdateRollbacks < 0 || !validUpdateHealth(observation.UpdateHealth) || !validAvailabilityStatus(observation.Status) || observation.ObservedAt.IsZero() || len(observation.HostServiceVersion) > 128 || observation.HostServiceVersion == "" || observation.HostServiceScope != "system" || (observation.ErrorCode != "" && !safeAvailabilityCode.MatchString(observation.ErrorCode)) || observation.Status == "applied" && observation.ErrorCode != "" || observation.Status != "applied" && observation.ErrorCode == "" {
 		return ErrAvailabilityInvalid
 	}
-	// As in RecordMachineCapabilitiesObservation: a repeated report is answered by one read.
+	// As in RecordUpdateObservation: a repeated report is answered by one read.
 	var unchanged bool
 	if err := s.db.Pool().QueryRow(ctx, `SELECT EXISTS(SELECT 1 FROM user_machines WHERE id=$1 AND environment_id=$2 AND deleted_at IS NULL
  AND availability_desired_version=$3 AND availability_observed_version=$3 AND availability_observed_at<=$4

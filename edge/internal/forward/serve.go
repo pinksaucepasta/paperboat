@@ -5,6 +5,7 @@ import (
 	"errors"
 	"net"
 	"net/netip"
+	"slices"
 	"strings"
 	"sync/atomic"
 	"time"
@@ -20,24 +21,15 @@ type admitter interface {
 	Admit(name string) error
 }
 
-// serveForward is the holder side of a forwarded visitor. The peer is authenticated by its link and must still be in
-// the current peer directory; the Open must name that peer, carry hop 1 and a key this node serves. A hostname Open
-// carries the visitor's ClientHello: the node acks only after its SNI equals the key and the listener's own
-// authority says it serves the name, so a refusal still reaches the forwarder in time to try the next holder.
-// The visitor address is trusted as the client address for the owner's IP rules only because it comes from a peer
-// that passed both checks and is a routable address (attestedVisitor); the forwarder takes it from the visitor
-// socket, never from a header.
+// serveForward is the holder side of a forwarded visitor. The peer must be authenticated by its link and
+// still be in the directory; the Open must name it, carry hop 1 and a key this node serves. A hostname
+// Open carries the ClientHello, and the node acks only when its SNI equals the key and the listener serves
+// the name, so a refusal still reaches the forwarder in time to try the next holder. The visitor address is
+// trusted for the owner's IP rules only from such a peer and when routable (attestedVisitor).
 func (m *Mesh) serveForward(ctx context.Context, l *link, st *yamux.Stream) {
 	var open nodemesh.Open
-	_ = st.SetReadDeadline(time.Now().Add(m.cfg.OpenTimeout))
-	err := nodemesh.ReadMessage(st, &open)
-	_ = st.SetReadDeadline(time.Time{})
-	refuse := func(reason string) {
-		_ = st.SetWriteDeadline(time.Now().Add(writeDeadline))
-		_ = nodemesh.WriteMessage(st, nodemesh.OpenAck{Refusal: reason})
-		_ = st.Close()
-	}
-	if err != nil {
+	refuse := func(reason string) { refuseStream(st, reason) }
+	if err := m.readOpen(st, &open); err != nil {
 		refuse(nodemesh.RefusalBadRequest)
 		return
 	}
@@ -57,13 +49,15 @@ func (m *Mesh) serveForward(ctx context.Context, l *link, st *yamux.Stream) {
 		refuse(nodemesh.RefusalNotHolder)
 		return
 	}
-	if err := m.admitName(open); err != nil {
-		refuse(refusalFor(err))
+	// The workspace comes before anything that tells whether this node knows the name.
+	release, refusal := m.admitShared(ctx, l, open.Name, st)
+	if refusal != "" {
+		refuse(refusal)
 		return
 	}
-	release, ok := m.admitInbound(l)
-	if !ok {
-		refuse(nodemesh.RefusalBusy)
+	if err := m.admitName(open); err != nil {
+		release()
+		refuse(refusalFor(err))
 		return
 	}
 	gate := make(chan struct{})
@@ -81,6 +75,22 @@ func (m *Mesh) serveForward(ctx context.Context, l *link, st *yamux.Stream) {
 	_ = st.SetWriteDeadline(time.Time{})
 	m.accepted.Add(1)
 	close(gate)
+}
+
+// admitShared takes a slot for a forward of key from l's peer (admitInbound), and refuses one of a workspace the two nodes do not both
+// serve (mayForward). The stream ends when that changes.
+func (m *Mesh) admitShared(ctx context.Context, l *link, key string, st *yamux.Stream) (release func(), refusal string) {
+	slot, ok := m.admitInbound(l)
+	if !ok {
+		return nil, nodemesh.RefusalBusy
+	}
+	if m.mayForward(ctx, l.peer.NodeID, key) {
+		if unshare, ok := m.share(l.peer.NodeID, key, func() { _ = st.Reset() }); ok {
+			return func() { unshare(); slot() }, ""
+		}
+	}
+	slot()
+	return nil, nodemesh.RefusalNotHolder
 }
 
 // admitInbound takes one of the MaxStreamsPerPeer slots of l's peer node and returns the func that gives it back, or
@@ -125,12 +135,15 @@ func (m *Mesh) admitName(open nodemesh.Open) error {
 	if sni, err := a.ServerName(open.Hello); err != nil || sni != open.Name {
 		return errNotHeld
 	}
-	err := a.Admit(open.Name)
-	// Announced (its carrier is attached) but not served yet: not_holder would make the forwarder forget this node until
-	// it announces the name again, which it never does while the carrier stays (12-17 eu-1: one early refusal, then
-	// every forward of a Live temporary tunnel failed with 503 although this holder served it seconds later).
-	// holds re-reads at most every 5 ms; Held's authority read is the held snapshot (control.IngressAuthority.snapshotFor).
-	if err != nil && !errors.Is(err, ErrDraining) && !errors.Is(err, ErrBusy) && m.holds(open.Name) {
+	return m.admitHost(a, open.Name)
+}
+
+func (m *Mesh) admitHost(a admitter, host string) error {
+	err := a.Admit(host)
+	// Announced (carrier attached) but not served yet: not_holder would make the forwarder forget this node
+	// until it announces the name again, which it never does while the carrier stays.
+	// holds re-reads at most every 5 ms from the held authority snapshot.
+	if err != nil && !errors.Is(err, ErrDraining) && !errors.Is(err, ErrBusy) && m.holds(host) {
 		return errNotReady
 	}
 	return err
@@ -149,18 +162,25 @@ func (m *Mesh) attestedVisitor(l *link, claimed string) (*net.TCPAddr, bool) {
 		return nil, false
 	}
 	ip := ap.Addr().Unmap().WithZone("")
-	if ip.IsUnspecified() || ip.IsLoopback() || ip.IsMulticast() || ip.IsLinkLocalUnicast() {
-		return nil, false
-	}
+	return net.TCPAddrFromAddrPort(netip.AddrPortFrom(ip, ap.Port())), visitorAddress(ip, l.nodeAddresses())
+}
+
+func visitorAddress(ip netip.Addr, nodes []netip.Addr) bool {
+	return ip.IsValid() && !ip.IsUnspecified() && !ip.IsLoopback() && !ip.IsMulticast() && !ip.IsLinkLocalUnicast() && !slices.Contains(nodes, ip)
+}
+
+// nodeAddresses are the addresses of the link's two ends.
+func (l *link) nodeAddresses() []netip.Addr {
+	var nodes []netip.Addr
 	for _, own := range []net.Addr{l.remote, l.sess.LocalAddr()} {
 		if own == nil {
 			continue
 		}
-		if o, err := netip.ParseAddrPort(own.String()); err == nil && o.Addr().Unmap() == ip {
-			return nil, false
+		if o, err := netip.ParseAddrPort(own.String()); err == nil {
+			nodes = append(nodes, o.Addr().Unmap())
 		}
 	}
-	return net.TCPAddrFromAddrPort(netip.AddrPortFrom(ip, ap.Port())), true
+	return nodes
 }
 
 func (m *Mesh) inject(conn net.Conn, key string, visitor net.Addr) error {

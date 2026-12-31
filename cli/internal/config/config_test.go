@@ -122,7 +122,7 @@ func TestLoadAppliesDialRetryDefaultWhenOmitted(t *testing.T) {
 		t.Fatalf("telemetry max bytes = %d, want %d", cfg.Diagnostics.MaxEventLogBytes, DefaultTelemetryMaxBytes)
 	}
 	if cfg.Connect.TerminalOutputQueueChunks != DefaultTerminalOutputQueueChunks ||
-		cfg.Connect.TerminalOutputBatchMilliseconds != 0 || // deleted DefaultTerminalOutputBatchMilliseconds was 0
+		cfg.Connect.TerminalOutputBatchMilliseconds != 0 ||
 		cfg.Connect.TerminalOutputBufferBytes != DefaultTerminalOutputBufferBytes {
 		t.Fatalf("terminal output defaults = %+v", cfg.Connect)
 	}

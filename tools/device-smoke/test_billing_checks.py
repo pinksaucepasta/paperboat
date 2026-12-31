@@ -81,7 +81,7 @@ class Receipt(unittest.TestCase):
         self.assertIn('F13-04B three', detail)
 
     def test_the_kept_log_has_the_whole_error_text(self):
-        """2026-12-08 G-51: the usage step's error was cut at 300 characters before it reached the evidence."""
+        """The usage step's error reaches the evidence whole, past 300 characters."""
         steps, kept = b.Steps(), {}
         long = 'x' * 1000 + ' THE-END'
         with contextlib.redirect_stdout(io.StringIO()):

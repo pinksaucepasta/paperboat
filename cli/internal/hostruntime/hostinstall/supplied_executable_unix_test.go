@@ -57,9 +57,7 @@ func TestCopySuppliedExecutableWritesTheVerifiedBytes(t *testing.T) {
 	}
 }
 
-// 2026-12-18 canaries: the root step read the whole pb into memory (io.ReadAll, ~2x the file while it grew), which
-// stayed resident through the install's readiness wait, and two 512 MiB containers thrashed until the new service
-// missed its 90 s. The copy streams: it allocates a small fraction of the file.
+// The copy streams: it allocates a small fraction of the file.
 func TestCopySuppliedExecutableStreamsTheFile(t *testing.T) {
 	path, data, source := suppliedCopy(t)
 	target := filepath.Join(t.TempDir(), "pb")
@@ -122,8 +120,7 @@ func TestCopySuppliedExecutableRefuses(t *testing.T) {
 		if err := os.Chmod(path, 0o775); err != nil {
 			t.Fatal(err)
 		}
-		// Restored from 5de27f71b6 supplied_executable_unix_test.go (report §4 T2): the refusal must name
-		// its fix (`chmod go-w <path>`) and the offending 0775 mode, not just refuse by type.
+		// The refusal names its fix (`chmod go-w <path>`) and the offending mode, not just the type.
 		err := copySuppliedExecutable(path, os.Getuid(), source, refusedTarget(t))
 		if !errors.As(err, &refused) || !strings.Contains(err.Error(), "chmod go-w "+path) || !strings.Contains(err.Error(), "0775") {
 			t.Fatalf("group-writable file accepted or refusal unnamed: %v", err)

@@ -121,7 +121,7 @@ func TestGoingDownIsRefused(t *testing.T) {
 	})
 }
 
-func TestJoinTakesTheNamedVersionUpAndDown(t *testing.T) {
+func TestJoinTakesTheNamedVersionAndNeverGoesDown(t *testing.T) {
 	for _, from := range []string{oldVersion, newestVersion} {
 		h := setup(t, from)
 		h.source.release.DataFormat = releaseindex.DataFormat
@@ -143,6 +143,13 @@ func TestJoinTakesTheNamedVersionUpAndDown(t *testing.T) {
 		}
 		h.untouched()
 		raw, err := New(h.deps).Join(context.Background(), newVersion)
+		if from == newestVersion {
+			if outcome := outcomeOf(t, raw, err); outcome.Result != "newer" {
+				t.Fatalf("a newer pb: %+v", outcome)
+			}
+			h.untouched()
+			continue
+		}
 		if outcome := outcomeOf(t, raw, err); outcome.Result != "restarting" || h.read(h.binary) != "new binary bytes" {
 			t.Fatalf("from %s: %+v", from, outcome)
 		}

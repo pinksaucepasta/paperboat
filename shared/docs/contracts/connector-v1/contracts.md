@@ -9,12 +9,12 @@ connector identity stack; the agent carrier replaced it.)
 
 ## Migration declaration status
 
-Sections 1–9 and their schemas/vectors describe the connector runtime. Task 24
+Sections 1–9 and their schemas/vectors describe the connector runtime. The data carrier
 implements the HTTP/3/HTTP/2 data carrier, per-stream ingress decision, origin
 forwarding, and scoped edge limits described below; it does not claim deployment,
 browser login, public-listener lifecycle, or regional qualification. The existing tunnel-v1
 [Edge migration decisions](../tunnel-v1/contracts.md#edge-migration-decisions)
-are the authoritative Task 3b product declarations for audience versus connection
+are the authoritative product declarations for audience versus connection
 method, exact route/target/owner generations, browser/scoped access, revocation,
 lazy activation and inspection. Do not interpret `private_access_http` or
 `private_access_tcp` as the replacement browser or native method.
@@ -23,25 +23,25 @@ The replacement connector consumes server-issued binding and target authority in
 paperboat-edge and independently checks it in paperboatd on every stream before
 origin dial. HTTP/3 and HTTP/2 carry the same binding and typed provenance; neither
 changes audience or grants access. Current SQL projects public durable HTTP
-authority only. Task 26 supplies browser and
+authority only. Browser access supplies browser and
 scoped machine decisions; login cookies/proofs terminate at the edge and never
 enter an application payload. Anonymous public traffic still needs an unexpired
-publication binding. Task 27 supplies exact lazy activation ownership. Task 31
+publication binding. Lazy activation supplies exact ownership. Inspection
 captures only in the daemon after authorization, subject to the tunnel-v1
 budgets; connector diagnostics never capture payloads.
 
 The server owns resource/policy/route/target generations. Connector session/process,
 config/assignment and edge process generations fence transport attachments, not
-resource authority. Task 2 owns native pair generations; this connector cannot
-mint them. Task 3c must apply the referenced authorization freshness and active-stream
-revocation budgets to regional edges without increasing them for failover.
+resource authority. Peer sessions own native pair generations; this connector cannot
+mint them. Regional edges must apply the referenced authorization freshness and active-stream
+revocation budgets without increasing them for failover.
 
 At each owning gate, update protocol declarations, Go producer/consumer types,
 resource/dispatch/attachment/private-access and bootstrap schemas, snapshots, and
 positive/negative vectors in every affected repository together. Keep current
 runtime-backed shapes until that gate, then remove them once: no v2 or permanent
-old-frame reader. Private accessor frames disappear after Tasks 19/26 replace their
-native/browser consumers; Task 34 checks residual dependencies. This is planned
+old-frame reader. Private accessor frames disappear after their native/browser consumers
+are replaced; residual dependencies are then checked. This is planned
 behavior, not evidence of a passing connected path.
 
 ## 1.1. Data-stream admission preface
@@ -185,11 +185,11 @@ Run `go test ./connectorprotocol/...` in `shared`. Its tests and
 
 ## Regional registry and selection decisions
 
-Task 3c selects a mirror-style authenticated edge catalog and **Paperboat-owned DNS
+Paperboat selects a mirror-style authenticated edge catalog and **Paperboat-owned DNS
 publication**. There is no managed load-balancing subscription, new selection service,
 or edge-to-edge forwarding mesh. The server is the authority; paperboatd measures
 eligible nodes and maintains a primary and hot standby. This section declares the
-replacement v1 behavior for Tasks 8/13/24/30, not the current runtime. Existing
+replacement v1 behavior for the registry, selection, carrier and publication, not the current runtime. Existing
 control schemas and vectors change with their producers/consumers at those gates.
 
 ### Candidate and measurement declarations
@@ -202,7 +202,7 @@ control schemas and vectors change with their producers/consumers at those gates
 | Edge placement | Server-owned resource/route/target and policy generations from tunnel-v1, assignment_generation, primary_node_id, optional standby_node_id, expiry, per-node route/config/certificate/connector readiness acknowledgments. A transport reconnect cannot advance resource authority. |
 | DNS publication | Exact managed hostname or verified customer alias target, resource and assignment generations, selected public addresses, provider record IDs and observed state; desired/submitted/verified/failed are separate states. No provider token in this projection. |
 
-Task 8 replaces the registry projection from server `control_tunnel_nodes` and
+The expiring registry replaces the registry projection from server `control_tunnel_nodes` and
 current selection in ``. Server policy filters
 role, region, account scope, transport compatibility, expiry and drain before giving
 candidates to a consumer. Geographic proximity is only a shortlist hint. Node
@@ -235,7 +235,7 @@ nor lack of an eligible backup widens region policy.
 ### Common relay coordination
 
 Common native pair authority remains server `internal/peersessions` and the p2p-v1
-network/operation declarations; `internal/relayselection` owns ranking. Task 13
+network/operation declarations; `internal/relayselection` owns ranking. It
 replaces the present region-only selector with exact node and failure-domain binding.
 The edge connector never mints native pair grants or routes native application data.
 
@@ -250,8 +250,8 @@ No common candidate is `no_common_relay`, not permission for an inter-region rel
 Stale/duplicate acknowledgments cannot promote a newer assignment; generation change
 cancels outstanding preparation. Preserve the healthy old authorized path until the
 replacement is ready, subject to expiry/drain; packet routing remains upstream-owned.
-Native restoration targets are set before Task 13 implementation using real replacement
-evidence from Tasks 6/9 and intended workloads. Missing old Task 2c measurements remain
+Native restoration targets are set from real replacement
+evidence and intended workloads before implementation. Missing old measurements remain
 unavailable historical comparisons, not core implementation prerequisites. Native targets
 are never silently replaced with the DNS/browser budget below.
 
@@ -270,7 +270,7 @@ Publish per-resource exact managed records, not one fleet-wide wildcard pointing
 nodes that may lack that resource. Custom wildcard bindings share one owning resource
 and placement. A reserved lazy hostname may advertise its eligible activation edges
 before forwarding exists: they can authenticate, resolve approved policy and run the
-bounded Task 27 activation, but must not claim origin readiness or probe anonymously.
+bounded lazy activation, but must not claim origin readiness or probe anonymously.
 Public temporary tunnels publish only after readiness. Unknown wildcard requests
 never borrow another resource's routing or authority.
 
@@ -315,18 +315,18 @@ These are acceptance targets, not a guarantee for every browser cache or an exis
 measurement. DNS may retain stale answers; an already-open HTTP/WebSocket stream
 cannot migrate, and partially forwarded requests are never automatically replayed.
 
-Task 30 measures actual hostname requests, including cached-address behavior, rather
+Qualification measures actual hostname requests, including cached-address behavior, rather
 than `--resolve` alone. The user-authorized 2026-09-08 gate uses two isolated Docker
 edges on Hetzner, live DNS publication, a TTL-respecting recursive cache, Go HTTP/TCP
 clients and an actual Chromium session. Exercise cached edge loss, publication changes,
 all edges unavailable and restored readiness; reuse control/provider-loss contract checks.
-Task 35 owns the broader browser, OS, resolver and geographic-outage qualification matrix.
+Launch qualification owns the broader browser, OS, resolver and geographic-outage qualification matrix.
 A resolver/client that exceeds the budget is recorded as unsupported for that bound;
 do not claim universal prompt DNS failover or change the target to bless a failure.
 [The provider's TTL contract](https://developers.cloudflare.com/dns/manage-dns-records/reference/ttl/)
 permits 60-second DNS-only TTLs; it does not prove browser recovery time.
 
-The current Task 30 topology, explicitly narrowed by the user on 2026-09-08, is
+The current publication topology, explicitly narrowed by the user on 2026-09-08, is
 Hetzner only: two task-owned Docker edges with independently reachable public test
 endpoints. Helsinki's shared server, database and services must remain online and
 untouched. This demonstrates simulated edge loss only, not geographic outage survival.
@@ -335,12 +335,12 @@ The earlier Mumbai/linux-test ingress proposal is superseded for this gate.
 A single ready node is valid `redundancy: reduced`, with no node/region failover claim.
 The present server/database also run in Helsinki. Whole-host/region failure cannot
 meet the freshness-bound availability target unless control authority and its
-persistence survive that failure domain. linux-test alone does not establish this; Task 30
+persistence survive that failure domain. A single host does not establish this; it
 requires a surviving control-plane deployment or an explicitly narrower availability
 claim. No offline authorization grace is introduced to mask it.
 
-Task 3 records these facts and requirements; Task 30 implements and qualifies DNS
-publication and regional deployment. Task 26 still requires the browser hostname/PSL
+DNS publication and regional deployment are implemented and qualified
+against these facts and requirements. Browser access still requires the browser hostname/PSL
 isolation gate in tunnel-v1. No infrastructure purchase, DNS mutation, managed
 load-balancer activation, or replacement ingress deployment is implied by this document.
 
@@ -348,29 +348,29 @@ load-balancer activation, or replacement ingress deployment is implied by this d
 
 Paths are repository-relative. Keep the current runtime until the named replacement
 passes; remove its obsolete producers, consumers, fixtures and configuration together.
-Task 34 checks residual wiring, not a permanent dual-stack period. Applied migration
+Residual wiring is checked, not a permanent dual-stack period. Applied migration
 history remains history; remove obsolete live columns through a new forward migration.
 Shared carrier/route/bootstrap machinery is adapted where still required, not deleted
 when supported native consumers still use it. linux-test's unrelated deployment-host Caddy is outside this inventory.
 
 | Existing surface | Owning replacement/deletion gate |
 | --- | --- |
-| Server `internal/controlplane/node_reconciliation.go`, `tunnel_edge_reconciliation.go`, `tunnel_edge_routes.go`, ``, `internal/db/queries/control_plane.sql` and generated counterpart; origins in migrations 133/134 | Task 8 owns expiring registry/candidates; Task 30 owns ready primary/standby route assignments and public publication. Remove one-row selection, nullable-heartbeat eligibility and use of edge_pool as a physical failure domain |
-| Server `internal/relayselection/selector.go` and tests, native peer projections | Task 13 replaces region-only two-ended ranking with exact authorized common-node coordination; native private access cleanup is Task 19, not release Task 23 |
-| Tunnel `internal/edgehttp/policy.go`, `private_access_stream.go`, `private_connection.go`, old access grant control and private Caddy bridge tests/config | Task 26 replaces browser machine/PAC authority; Task 19 owns native private TCP; remove accessor frames only after both consumers move |
-| Server `internal/tunnelv1/domain_reconciliation.go` and tests/SQL/OpenAPI; `internal/tunnelcert/acme.go`, `cloudflare_dns.go` and tests | Task 29 owns domain/certificate lifecycle and DNS01 authority; Task 30 adds separately scoped address publication and withdrawal. Keep provider secrets out of projections |
-| Tunnel `internal/caddyconfig`, `internal/certbroker`, `internal/runtime/certificate_broker.go`, certificate/runtime tests | Task 29 replaces Paperboat's Caddy TLS/config automation with the edge-owned certificate path; preserve issuance, renewal, revocation, custom domain and distribution proofs |
-| Tunnel `internal/node/state.go`, `manager.go`, `health.go`, `internal/route`, `internal/edgehttp/durable_carrier_transport.go`, related control/main wiring and tests | Task 30 adapts readiness and primary/standby observations; within-one-edge origin-carrier replica selection does not count as regional ingress recovery |
+| Server `internal/controlplane/node_reconciliation.go`, `tunnel_edge_reconciliation.go`, `tunnel_edge_routes.go`, ``, `internal/db/queries/control_plane.sql` and generated counterpart; origins in migrations 133/134 | The expiring registry owns candidates; publication owns ready primary/standby route assignments and public publication. Remove one-row selection, nullable-heartbeat eligibility and use of edge_pool as a physical failure domain |
+| Server `internal/relayselection/selector.go` and tests, native peer projections | Exact authorized common-node coordination replaces region-only two-ended ranking; native private access cleanup belongs to native private TCP |
+| Tunnel `internal/edgehttp/policy.go`, `private_access_stream.go`, `private_connection.go`, old access grant control and private Caddy bridge tests/config | Browser access replaces browser machine/PAC authority; native private TCP has its own owner; remove accessor frames only after both consumers move |
+| Server `internal/tunnelv1/domain_reconciliation.go` and tests/SQL/OpenAPI; `internal/tunnelcert/acme.go`, `cloudflare_dns.go` and tests | The domain/certificate lifecycle owns DNS01 authority; publication adds separately scoped address publication and withdrawal. Keep provider secrets out of projections |
+| Tunnel `internal/caddyconfig`, `internal/certbroker`, `internal/runtime/certificate_broker.go`, certificate/runtime tests | The edge-owned certificate path replaces Paperboat's Caddy TLS/config automation ; preserve issuance, renewal, revocation, custom domain and distribution proofs |
+| Tunnel `internal/node/state.go`, `manager.go`, `health.go`, `internal/route`, `internal/edgehttp/durable_carrier_transport.go`, related control/main wiring and tests | Publication adapts readiness and primary/standby observations; within-one-edge origin-carrier replica selection does not count as regional ingress recovery |
 
 Current `connectorprotocol/bootstrap.go` and `connector_bootstrap_v1.sql` preserve
 useful short-lived descriptor, endpoint pinning and generation constraints; they are
-not evidence of the new public catalog. Task 8/24 update their relevant projections
+not evidence of the new public catalog. The registry and carrier update their relevant projections
 and tests with the registry producer, without an unreleased v2 or a second source
-of placement truth. Required Task 30 regressions include wrong-pool/region selection,
+of placement truth. Required publication regressions include wrong-pool/region selection,
 stale/missing heartbeat, process restart, late-ready ACK, stale detach, shared-origin
 failure, DNS write ambiguity and recovery to preferred placement after an outage.
 
-### Native relay lifecycle v1 (Task 13)
+### Native relay lifecycle v1
 
 `POST /v1/relay/nodes/start` and `POST /v1/relay/nodes/observe` use the existing
 `bearerEdgeControl` authenticated control-plane handler. They grant no new account,

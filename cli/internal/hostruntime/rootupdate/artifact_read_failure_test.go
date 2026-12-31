@@ -37,14 +37,9 @@ func (s failingArtifactSource) Fetch(context.Context, Release) (io.ReadCloser, e
 	return s.artifact, nil
 }
 
-// Restored for rootupdate from main 15fc66e584 (cli/internal/hostruntime/supervisorupdate/manager_test.go,
-// TestCheckPreservesArtifactReadAndCloseFailures; that package is gone, rootupdate.stage replaced it): a download
-// that cannot be read keeps its cause, installs nothing, is a local fault and not an invalid release (so the version
-// is not blacklisted), closes the stream exactly once and leaves no staged file. Guards: rootupdate.go stage(),
-// `fmt.Errorf("staging the download in %s: %w", dir, err)` (returning ErrInvalidRelease or %v fails this test) and
-// `defer stream.Close()` (the close count). The close-failure half is covered by
-// TestCheckPreservesArtifactReadAndCloseFailures below, which fails on the tip: stage ignores a Close error
-// after the length, digest, format and signature of the bytes it read are verified.
+// A download that cannot be read keeps its cause, installs nothing, is a local fault and not an
+// invalid release (so the version is not blacklisted), closes the stream once and leaves no staged
+// file.
 func TestStagingKeepsTheArtifactReadFailureAndClosesOnce(t *testing.T) {
 	h := setup(t, oldVersion)
 	readFailure := errors.New("disk read failed")
@@ -73,19 +68,9 @@ func TestStagingKeepsTheArtifactReadFailureAndClosesOnce(t *testing.T) {
 	}
 }
 
-// PRODUCT BUG (tip): restores main 15fc66e584 TestCheckPreservesArtifactReadAndCloseFailures
-// (supervisorupdate/manager_test.go:155), whose behaviour is: an artifact read or close failure keeps both
-// underlying causes reachable with errors.Is, is not ErrInvalidRelease (a local fault, not a bad release, so
-// the version is not blacklisted), installs nothing, closes the stream exactly once, and never exposes the
-// underlying private error text — writeArtifact wrapped every staging failure in artifactTransferError
-// (manager.go:545), whose Error() is the generic "supervisor update artifact staging failed" and whose
-// Unwrap keeps the causes. The tip's successor, rootupdate stage() (rootupdate.go:733), does neither:
-// `defer stream.Close()` discards a Close error entirely (a close failure after a good read installs the
-// candidate), and a read failure is returned as `fmt.Errorf("staging the download in %s: %w", dir, err)`,
-// whose Error() carries the source's private text verbatim. The read-cause half above
-// (TestStagingKeepsTheArtifactReadFailureAndClosesOnce) asserts only errors.Is, so the text exposure is
-// unguarded there. This test FAILS on the tip by design; the fix is stage() joining the Close error and
-// wrapping staging failures in a sanitized error that keeps the causes.
+// An artifact read or close failure keeps both causes reachable with errors.Is, is not
+// ErrInvalidRelease, installs nothing, closes the stream once and never exposes the underlying private
+// error text.
 func TestCheckPreservesArtifactReadAndCloseFailures(t *testing.T) {
 	for _, test := range []struct {
 		name     string

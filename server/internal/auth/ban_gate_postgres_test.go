@@ -83,6 +83,30 @@ func TestBannedIdentityAndBlockedNetworkCannotSignInPostgres(t *testing.T) {
 	if _, _, err := unverified.VerifyCallback(ctx, CallbackInput{Code: "verified-provider-code"}); !errors.Is(err, ErrAccountBanned) {
 		t.Fatalf("unverified alias: %v, want ErrAccountBanned", err)
 	}
+	rows, err := store.SQL().QueryContext(ctx, `SELECT actor_type,coalesce(actor_user_id,''),result,coalesce(reason,''),resource_type,resource_id
+ FROM paperboat.audit_events WHERE event_type='user.sign_in_failed' AND resource_id=$1`, user.ID)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer rows.Close()
+	failedCount := 0
+	for rows.Next() {
+		var actorType, actorID, result, reason, resourceType, resourceID string
+		if err := rows.Scan(&actorType, &actorID, &result, &reason, &resourceType, &resourceID); err != nil {
+			t.Fatal(err)
+		}
+		if actorType != "user" || actorID != user.ID || result != "denied" || reason != "account_banned" || resourceType != "user" || resourceID != user.ID {
+			t.Fatalf("user.sign_in_failed row = actor_type=%q actor_user_id=%q result=%q reason=%q resource_type=%q resource_id=%q", actorType, actorID, result, reason, resourceType, resourceID)
+		}
+		failedCount++
+	}
+	if rows.Err() != nil || failedCount != len(banned)+1 {
+		t.Fatalf("user.sign_in_failed count for banned account = %d, want %d (%v)", failedCount, len(banned)+1, rows.Err())
+	}
+	var beforeGone int64
+	if err := store.SQL().QueryRowContext(ctx, `SELECT coalesce(max(cursor_sequence),0) FROM paperboat.audit_events`).Scan(&beforeGone); err != nil {
+		t.Fatal(err)
+	}
 	// A sign-up of an identity whose account no longer exists is refused as well, and creates no account.
 	gone := prefix + ".gone@example.test"
 	exec(`INSERT INTO paperboat.bans(id,subject_kind,subject_id,reason,banned_by,canonical_email,workos_subject) VALUES($1,'user','user_gone_'||$2,$2,'operator_x',$3,$4)`, "ban_gone_"+prefix, prefix, gone, prefix+"gone")
@@ -94,6 +118,10 @@ func TestBannedIdentityAndBlockedNetworkCannotSignInPostgres(t *testing.T) {
 	var created int
 	if err := store.SQL().QueryRowContext(ctx, `SELECT count(*) FROM paperboat.users WHERE workos_subject IN ($1,$2) OR canonical_email=$3`, prefix+"gone", prefix+"newsubject", gone).Scan(&created); err != nil || created != 0 {
 		t.Fatalf("a refused sign-up created %d accounts (%v)", created, err)
+	}
+	var goneEvents int
+	if err := store.SQL().QueryRowContext(ctx, `SELECT count(*) FROM paperboat.audit_events WHERE event_type='user.sign_in_failed' AND cursor_sequence>$1`, beforeGone).Scan(&goneEvents); err != nil || goneEvents != 0 {
+		t.Fatalf("a refused sign-up with no account wrote %d user.sign_in_failed rows (%v)", goneEvents, err)
 	}
 	// Someone else signs up as usual.
 	if _, err := login(ctx, "other", prefix+".stranger@example.test"); err != nil {

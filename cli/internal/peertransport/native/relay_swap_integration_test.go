@@ -113,7 +113,7 @@ func measureRelaySwap(t *testing.T, end func(*derpquic.Server, func()), exit fun
 		}
 		t.Cleanup(shutdown)
 		port := pc.LocalAddr().(*net.UDPAddr).Port
-		return relay{server: r, stop: shutdown, node: tailnet.RegionalNode{NodeID: id, NodeGeneration: 1, ProcessEpoch: "epoch-" + id, Region: "test", FailureDomain: "rack-" + id, Roles: []string{"relay"}, Transports: []string{"derp_quic"}, EndpointHost: "127.0.0.1", EndpointQUICPort: uint16(port), State: "ready", ObservedAt: now.Unix(), ExpiresAt: now.Add(90 * time.Second).Unix(), CapacityUsed: 1, CapacityObservedAt: now.Unix()}}
+		return relay{server: r, stop: shutdown, node: tailnet.RegionalNode{NodeID: id, NodeGeneration: 1, ProcessEpoch: "epoch-" + id, Region: "test", FailureDomain: "rack-" + id, Roles: []string{"relay"}, Transports: []string{"derp_quic"}, EndpointHost: "127.0.0.1", EndpointQUICPort: uint16(port), State: "ready", ObservedAt: now.Unix(), ExpiresAt: now.Add(90 * time.Second).Unix(), CapacityObservedAt: now.Unix()}}
 	}
 	relays := map[string]relay{}
 	for _, id := range []string{"swap-a", "swap-b"} {

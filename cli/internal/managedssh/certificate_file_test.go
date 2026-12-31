@@ -139,8 +139,8 @@ func TestEnsureCertificateReusesUntilItsLastHourAndRidesOutAnOutage(t *testing.T
 	}
 }
 
-// X-41: the file is named by alias, so a machine installed again under its name (a new id, a new principal) must get
-// a new certificate, not the old machine's, which its sshd refuses ("Certificate does not contain an authorized principal").
+// The file is named by alias, so a machine installed again under its name (a new id, a new principal) must get a new
+// certificate, not the old machine's, which its sshd refuses ("Certificate does not contain an authorized principal").
 func TestEnsureCertificateIsNeverReusedForAnotherMachineOfTheSameName(t *testing.T) {
 	home := t.TempDir()
 	ca, client := testSignerKey(t), testSignerKey(t)

@@ -7,6 +7,8 @@ import (
 	"strings"
 	"testing"
 	"time"
+
+	"github.com/pinksaucepasta/paperboat/shared/machineservices"
 )
 
 // e2eUDPServer answers every packet with itself on port 19132, as one game server or tunnel endpoint would, and a DNS
@@ -124,7 +126,10 @@ func TestE2EPrivateUDP(t *testing.T) {
 	}
 	echoes("UDP to "+publisher+"'s own port", machine.Address, 19132)
 
-	var nas struct{ Address, Ports string }
+	var nas struct {
+		Address string
+		Ports   machineservices.PortList
+	}
 	e.step("publish a LAN host with a UDP port", func() error {
 		return waitFor(60*time.Second, func() error {
 			return e.pbJSON(&nas, user, "service", "publish", publisher, lanNAS, "--name", "nas", "--ports", "19132/udp")

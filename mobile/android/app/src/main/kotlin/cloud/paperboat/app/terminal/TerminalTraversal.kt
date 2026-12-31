@@ -4,8 +4,7 @@ import java.text.BreakIterator
 
 /**
  * Moving a screen reader's cursor through the text of one row by character, word or line, as a TextView does
- * (the granularity values are AccessibilityNodeInfo.MOVEMENT_GRANULARITY_*). ConnectBot does the same for its rows
- * (termlib TerminalAccessibilityView.kt, ACTION_NEXT_AT_MOVEMENT_GRANULARITY).
+ * (the granularity values are AccessibilityNodeInfo.MOVEMENT_GRANULARITY_*).
  */
 internal object TerminalTraversal {
   const val CHARACTER = 1

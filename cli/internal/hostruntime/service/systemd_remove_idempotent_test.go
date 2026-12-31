@@ -42,8 +42,7 @@ func TestSystemdRemoveTreatsAStoppedUnitAsRemovedAfterARefusedStop(t *testing.T)
 	}
 }
 
-// A container without systemd: systemctl missing, or "not been booted with systemd". Nothing can be installed there,
-// so removing a system unit is done (G-07 root container).
+// A container without systemd: nothing can be installed there, so removing a system unit is done.
 func TestSystemdRemoveWithoutSystemdIsDone(t *testing.T) {
 	for _, failure := range []*CommandError{
 		{Tool: "systemctl", Output: "System has not been booted with systemd as init system (PID 1). Can't operate.\nFailed to connect to bus: Host is down", Cause: errors.New("exit status 1")},

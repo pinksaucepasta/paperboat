@@ -12,10 +12,8 @@ import (
 	"github.com/pinksaucepasta/paperboat/shared/serverclock"
 )
 
-// TestRenewalWorksOnAMachineTenMinutesBehind: the server's clock is 10 minutes ahead and accepts a
-// proof only within a minute of it (as the control plane does). The machine learns the server's clock
-// from the enrollment answer's Date, so it sees its credential due for renewal and signs the renewal
-// proof with the server's time (F21-02).
+// TestRenewalWorksOnAMachineTenMinutesBehind: the server accepts a proof only within a minute of its
+// clock. The machine learns that clock from the enrollment answer's Date and signs with it.
 func TestRenewalWorksOnAMachineTenMinutesBehind(t *testing.T) {
 	skew := 10 * time.Minute
 	serverNow := func() time.Time { return time.Now().UTC().Add(skew) }

@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""uninstall_fresh.py HOST BINARY [--keep] [--foreign]  (check id: uninstall-fresh, CHECKLIST F1-09 / C021, PB-U1)
+"""uninstall_fresh.py HOST BINARY [--keep] [--foreign]  (check id: uninstall-fresh)
 
 A fresh throwaway systemd container on HOST (image SMOKE_CT_IMAGE): BINARY is installed and paired as the container user (SMOKE_CT_USER; a
 throwaway machine of the account HOST's pb is signed in to, or of $FRESH_MINT's), the privileged uninstall inventory

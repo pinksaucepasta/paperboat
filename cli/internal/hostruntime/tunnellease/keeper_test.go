@@ -314,8 +314,21 @@ func TestKeeperEndsATunnelWhoseRenewalIsRefused(t *testing.T) {
 	}
 }
 
-// X-26: a host just back from sleep is refused (401 expired credential, 403 presence, 412 generation) for a few
-// seconds; the lease survives it.
+// A machine removed from Paperboat gets a final answer: it asks once and lets the tunnel go.
+func TestKeeperOfARemovedMachineAsksOnce(t *testing.T) {
+	leases := &keeperLeases{renew: func(int) (LeaseTerm, error) {
+		return LeaseTerm{}, &api.APIError{Status: http.StatusUnauthorized, Code: "machine_not_active"}
+	}}
+	h := newKeeperHarness(t, leases, nil)
+	h.register(t)
+	h.serves(keeperTunnel(20*time.Millisecond, nil))
+	keeperEventually(t, "the tunnel was not ended", func() bool { _, ends := leases.counts(); return ends == 1 })
+	if asked, _ := leases.counts(); asked != 1 {
+		t.Fatalf("asked %d times", asked)
+	}
+}
+
+// A host just back from sleep is refused (401, 403, 412) for a few seconds; the lease survives it.
 func TestKeeperRenewalSurvivesRefusalsUntilThePresenceReturns(t *testing.T) {
 	refusals := []int{http.StatusUnauthorized, http.StatusForbidden, http.StatusPreconditionFailed}
 	leases := &keeperLeases{renew: func(n int) (LeaseTerm, error) {

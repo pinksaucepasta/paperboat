@@ -10,7 +10,7 @@ import (
 
 // A temporary tunnel renews its lease every TunnelLeaseDefaultRenewInterval; N temporary tunnels would be N requests
 // per interval. The batcher collects the renewals that fall into one window and sends them as one
-// request (F21-168: 1,000 temporary tunnels cost ~10 requests per interval, not 1,000).
+// request.
 const (
 	renewBatchWindow  = time.Second
 	renewBatchTimeout = 30 * time.Second

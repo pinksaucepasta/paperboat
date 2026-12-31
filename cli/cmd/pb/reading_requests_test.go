@@ -106,7 +106,7 @@ func TestExitUseDoesNotReadTheMachine(t *testing.T) {
 			writeAPIData(t, w, map[string]string{"version": "1", "machines_url": "https://console.example.test/machines", "console_url": "https://console.example.test", "installer_base_url": "https://install.example.test"})
 		},
 		"GET /v1/machine-services": func(w http.ResponseWriter, _ *http.Request) {
-			writeAPIData(t, w, map[string]any{"items": []any{map[string]any{"machine_id": "machine_destination", "alias": "destination", "services": []any{}, "port_names": []any{}, "top_level_names": []any{}, "exit_node": true}}})
+			writeAPIData(t, w, map[string]any{"items": []any{map[string]any{"machine_id": "machine_destination", "alias": "destination", "services": []any{}, "port_names": []any{}, "top_level_names": []any{}, "exit_node": true, "exit_workspaces": []string{"personal"}}}})
 		},
 	}
 	names, inRow, _, err := runCountedToTheEnd(t, []localapi.MachineStatus{readableMachine()}, []int{2}, answer, "exit", "use", "destination")

@@ -8,11 +8,11 @@ import (
 	"strconv"
 )
 
-// darwinTrustAddCommand is the command that adds the Paperboat root to the System keychain. Run from an SSH
-// session, `security add-trusted-cert -d` cannot show its approval prompt and is denied at once; run in the
-// console user's GUI session (launchctl asuser, as Homebrew and mkcert users do over SSH) the prompt appears
-// on the Mac's screen (apple 2026-11-21). With nobody signed in at the screen (consoleUID 0), no prompt can
-// appear anywhere, so there is no command to run: ok is false and the caller reports the step as pending.
+// darwinTrustAddCommand is the command that adds the Paperboat root to the System keychain. Run from an SSH session,
+// `security add-trusted-cert -d` cannot show its approval prompt and is denied at once; run in the console user's GUI
+// session (launchctl asuser, as Homebrew and mkcert users do over SSH) the prompt appears on the Mac's screen. With
+// nobody signed in at the screen (consoleUID 0), no prompt can appear anywhere, so there is no command to run: ok is
+// false and the caller reports the step as pending.
 func darwinTrustAddCommand(consoleUID int, pemPath string) (name string, args []string, ok bool) {
 	if consoleUID <= 0 {
 		return "", nil, false

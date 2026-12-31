@@ -26,7 +26,7 @@ func TestRequestHashIsByteStable(t *testing.T) {
 }
 
 // One identifier fence for the signed request: the edge verifies the same document with the same rule, so the
-// server must not sign a grant the edge would refuse (it used to allow 256-byte idempotency keys, the edge 128).
+// server must not sign a grant the edge would refuse.
 func TestRequestUsesTheCarrierIdentifierFence(t *testing.T) {
 	if err := validateRequest(goldenRequest()); err != nil {
 		t.Fatal(err)

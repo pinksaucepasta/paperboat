@@ -193,7 +193,7 @@ func writeInChunks(t *testing.T, i *Interceptor, s string, chunk int) {
 func makeImage(t *testing.T, dir, name string) string {
 	t.Helper()
 	p := filepath.Join(dir, name)
-	// Minimal 1x1 PNG header bytes are enough; PrepareImage keys off extension.
+	// Minimal 1x1 PNG header bytes are enough.
 	if err := os.WriteFile(p, []byte("\x89PNG\r\n\x1a\n-fake"), 0o600); err != nil {
 		t.Fatal(err)
 	}

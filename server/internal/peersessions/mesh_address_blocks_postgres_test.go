@@ -7,10 +7,9 @@ import (
 	"time"
 )
 
-// Every fixture that seeds peer identities draws its virtual addresses from the production sequence. They used to
-// come from the first byte of a hash of the fixture's timestamp: 256 blocks, so two tests of one package collided on
-// peer_network_identities_virtual_address_key about once per 20 runs (main b399629fd). More than 256 accounts
-// seeded one after another must all get distinct addresses.
+// Every fixture that seeds peer identities draws its virtual addresses from the production sequence, so two tests
+// of one package never collide on peer_network_identities_virtual_address_key. More than 256 accounts seeded one
+// after another must all get distinct addresses.
 func TestSeededMeshAccountsNeverShareVirtualAddresses(t *testing.T) {
 	ctx, cancel := context.WithTimeout(context.Background(), 2*time.Minute)
 	defer cancel()

@@ -75,7 +75,7 @@ func lazyPolicyError(w http.ResponseWriter, r *http.Request, err error) {
 	case expectedHTTPErrorOnly(err, lazyaccess.ErrInvalid):
 		writeError(w, r, 400, "invalid_policy", "Provide an exact loopback HTTP target, private or team access, an expiry and port-based ownership.")
 	case expectedHTTPErrorOnly(err, lazyaccess.ErrDenied):
-		writeError(w, r, 404, "not_found", "Policy or owned machine not found.")
+		writeError(w, r, 404, "not_found", "Policy or machine not found, or you may not manage tunnels on that machine.")
 	case expectedLazyPolicyConflict(err):
 		writeError(w, r, 409, "policy_changed", "Policy or machine installation changed. Read the current state and reapprove before retrying.")
 	case expectedHTTPErrorOnly(err, lazyaccess.ErrCapacity):

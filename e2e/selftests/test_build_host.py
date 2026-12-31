@@ -84,7 +84,7 @@ class Hosts(unittest.TestCase):
             patcher.start()
             self.addCleanup(patcher.stop)
 
-    def run_build(self, setting='pbvm2', sabotage=''):
+    def run_build(self, setting='lane2', sabotage=''):
         with mock.patch.dict('os.environ', {'E2E_BUILD_HOST': setting}):
             return build.build(COMMIT, sabotage)
 
@@ -95,9 +95,9 @@ class Hosts(unittest.TestCase):
 
     def test_any_other_name_is_refused_before_anything_is_taken(self):
         runner = Runner(self)
-        for setting in ('pbvm3', 'apple', 'oracle', 'anvit', 'linuxpool-1', 'pbvm2,pbvm3', 'root@pbvm2', 'PBVM2',
-                        'pbvm2 pbvm3', '-oProxyCommand=x'):
-            with self.subTest(setting=setting), self.assertRaisesRegex(V.SetupError, 'only pbvm2 may build'):
+        for setting in ('lane3', 'desk', 'ctl', 'edge1', 'linuxpool-1', 'lane2,lane3', 'root@lane2', 'LANE2',
+                        'lane2 lane3', '-oProxyCommand=x'):
+            with self.subTest(setting=setting), self.assertRaisesRegex(V.SetupError, 'only lane2 may build'):
                 self.run_build(setting)
         self.assertEqual((runner.calls, self.built, self.pooled), ([], [], []))
 
@@ -107,8 +107,8 @@ class Hosts(unittest.TestCase):
                 runner = Runner(self)
                 self.built.clear()
                 self.assertEqual(self.run_build(sabotage=sabotage), 'manifest')
-                self.assertEqual(runner.calls, [('take', 'pbvm2', '40', PURPOSE), ('free', 'pbvm2')])
-                self.assertEqual((self.built, self.pooled, runner.locked()), (['pbvm2'], [], []))
+                self.assertEqual(runner.calls, [('take', 'lane2', '40', PURPOSE), ('free', 'lane2')])
+                self.assertEqual((self.built, self.pooled, runner.locked()), (['lane2'], [], []))
 
     def test_the_lock_is_held_while_it_builds_and_freed_when_the_build_fails(self):
         for problem in (V.SetupError('go build failed'), KeyboardInterrupt()):
@@ -122,10 +122,10 @@ class Hosts(unittest.TestCase):
                 self.build_on = fail
                 with self.assertRaises(type(problem)):
                     self.run_build()
-                self.assertEqual((seen, runner.locked(), self.pooled), ([['pbvm2']], [], []))
+                self.assertEqual((seen, runner.locked(), self.pooled), ([['lane2']], [], []))
 
     def test_none_free_falls_back_to_a_pool_runner(self):
-        runner = Runner(self, held={'pbvm2'})
+        runner = Runner(self, held={'lane2'})
         self.run_build()
         self.assertEqual((self.pooled, self.built), (['linuxpool'], ['linuxpool-7']))
         self.assertEqual([call[0] for call in runner.calls], ['take'])
@@ -136,7 +136,7 @@ class Hosts(unittest.TestCase):
                             ((255, ''), 'did not answer'), (V.SetupError('ssh broke'), 'ssh broke')):
             with self.subTest(why=why):
                 runner = Runner(self)
-                self.answers = {'pbvm2': answer}
+                self.answers = {'lane2': answer}
                 self.pooled.clear()
                 self.said.clear()
                 self.run_build()
@@ -145,13 +145,13 @@ class Hosts(unittest.TestCase):
 
     def test_exactly_5_gb_is_enough(self):
         Runner(self)
-        self.answers = {'pbvm2': (0, ROOMY.replace('90000000', '5242880'))}
+        self.answers = {'lane2': (0, ROOMY.replace('90000000', '5242880'))}
         self.run_build()
-        self.assertEqual(self.built, ['pbvm2'])
+        self.assertEqual(self.built, ['lane2'])
 
     def test_an_interrupt_during_the_check_frees_the_lock(self):
         runner = Runner(self)
-        self.answers = {'pbvm2': KeyboardInterrupt()}
+        self.answers = {'lane2': KeyboardInterrupt()}
         with self.assertRaises(KeyboardInterrupt):
             self.run_build()
         self.assertEqual((runner.locked(), self.built, self.pooled), ([], [], []))
@@ -159,7 +159,7 @@ class Hosts(unittest.TestCase):
     def test_a_free_that_fails_is_said_and_keeps_the_build(self):
         Runner(self, free_code=1)
         self.assertEqual(self.run_build(), 'manifest')
-        self.assertIn('COULD NOT FREE the runner lock on pbvm2', ' '.join(self.said))
+        self.assertIn('COULD NOT FREE the runner lock on lane2', ' '.join(self.said))
 
     def test_a_pool_runner_that_will_not_free_keeps_the_build_and_hides_no_error(self):
         Runner(self)
@@ -216,9 +216,9 @@ class RejectedRunner(unittest.TestCase):
 class StillNotGolden(unittest.TestCase):
     def test_no_device_peer_browser_or_cleanup_gets_them(self):
         with mock.patch.object(guard, 'configured_hostname', lambda alias: alias):
-            for name in build.BUILD_HOSTS:
+            for name in build.allowed_build_hosts():
                 with self.subTest(name=name):
-                    for attempt in (lambda: guard.refuse_lane_alias(name), lambda: guard.require_golden(name, name),
+                    for attempt in (lambda: guard.refuse_live_alias(name), lambda: guard.require_golden(name, name),
                                     lambda: SshHost(name), lambda: SshHost(name, claimed_as=name),
                                     lambda: pool.golden_host(name), lambda: pool.try_claim(name, 'p')):
                         with self.assertRaisesRegex(V.SetupError, 'refusing'):
@@ -228,7 +228,7 @@ class StillNotGolden(unittest.TestCase):
                     self.assertIn(name, refused)
 
     def test_the_build_host_object_cannot_become_a_device(self):
-        host = build.BuildHost('pbvm2')
+        host = build.BuildHost('lane2')
         self.assertNotIsInstance(host, SshHost)
         self.assertFalse(hasattr(host, 'claimed_as'))
         with self.assertRaises(AttributeError):
@@ -243,7 +243,7 @@ class StillNotGolden(unittest.TestCase):
         ran.assert_not_called()
 
     def test_it_takes_no_other_name(self):
-        for name in ('pbvm3', 'linuxpool-1', 'az-test', None):
+        for name in ('lane3', 'linuxpool-1', 'az-test', None):
             with self.assertRaises(V.SetupError):
                 build.BuildHost(name)
 
@@ -258,7 +258,7 @@ class OwnDirectory(unittest.TestCase):
 
     def commands(self, rsync_code, sabotage=''):
         ran = []
-        host = mock.Mock(alias='pbvm2')
+        host = mock.Mock(alias='lane2')
         host.run.side_effect = lambda command, **k: ran.append(command) or Result(1, '', 'build broke', 0.0, command)
 
         def local(argv, **k):
@@ -311,7 +311,7 @@ class OwnDirectory(unittest.TestCase):
         return scripts[0]
 
     def test_a_build_host_builds_with_our_own_go_cache_and_leaves_the_shared_one_alone(self):
-        script = self.build_script(build.BuildHost('pbvm2'))
+        script = self.build_script(build.BuildHost('lane2'))
         own = 'export GOCACHE="$HOME/.cache/e2e-go-build"; '
         self.assertIn(own, script)
         self.assertLess(script.index(own), script.index('build_devices.py'))

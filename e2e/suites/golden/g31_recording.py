@@ -26,7 +26,7 @@ SMOKE_PHASES = (('manual', 'recordings: start, stop, list, export and play while
         platforms=(P.WEB,),
         asserts=['a console terminal can be recorded after the vault is created',
                  "the machine's Recordings tab lists it and opens /recordings/<id>",
-                 'from the tab and by its address alike: locked until the vault password, a wrong password '
+                 'from the tab and by its address alike: locked until the environment password, a wrong password '
                  'refused, then it plays the recorded output, with the same length', 'no 5xx',
                  'team recording key: the first console recording makes the key, replace keeps older recordings readable '
                  'for the member, reset makes them and new ones unreadable for everyone; the member is refused after reset',

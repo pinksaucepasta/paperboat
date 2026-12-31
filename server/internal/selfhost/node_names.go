@@ -27,7 +27,6 @@ import (
 // claimed at and an AAAA record for the IPv6 it reported once that answered as the same node; withdrawn on removal.
 // A node that runs an edge also gets its carrier-tunnel name (carriertunnel.Host under RuntimeBaseDomain) with the
 // same addresses and lifecycle; an explicit record beats the runtime wildcard, so the edge's runtime certificate covers it.
-// Prior art: headscale publishes each node's MagicDNS name from its node list (hscontrol/mapper).
 type NodeNames struct {
 	DB     *db.DB
 	Domain string
@@ -55,7 +54,7 @@ const (
 	nodeNameOwner   = "selfhost_node:"
 	tunnelNameOwner = "selfhost_node_tunnel:" // + the first label of the node's NodeName, as nodeNameOwner
 	partNameOwner   = "installation_part:"    // + the part
-	regionNameOwner = "tunnel_region:"        // + the region's label in tunnel addresses
+	regionNameOwner = "tunnel_region:"        // + the region's label in tunnel addresses, or a workspace's (own_workspace_label_v1)
 	localNameOwner  = "local_access:"         // + "wildcard"
 )
 
@@ -182,7 +181,7 @@ func (n *NodeNames) syncTunnelNames(ctx context.Context) error {
 }
 
 // syncRegionNames does the same for the regions TCP and UDP tunnels come in on: <region>.<TunnelBaseDomain> lists the serving
-// edges of each of Paperboat's regions and of each region of a workspace's own edges, from the first edge that serves there.
+// edges of each of Paperboat's regions and of each region a workspace has nodes of its own in, from the first edge that serves there, also before it uses them: its DNS is ready first.
 // A down, draining or removed edge leaves; the last one stays listed, because without the record the wildcard above would answer
 // with edges where the tunnel's number can be a stranger's. The name goes with the region, once
 // nobody holds a number there any more. Run on every tick: nobody adds a record by hand.
@@ -192,22 +191,22 @@ func (n *NodeNames) syncRegionNames(ctx context.Context) error {
 	}
 	rows, err := n.DB.Pool().Query(ctx, `WITH edges AS (
  SELECT s.region AS label,s.id AS node FROM `+edgeset.ServingNodes+` s
- UNION SELECT paperboat.tunnel_region_label_v1(p.scope_kind,p.scope_id,n.region,true),n.id FROM paperboat.selfhost_pool_policies p
- JOIN paperboat.selfhost_installations i ON i.id=ANY(p.installation_ids) AND i.state='active' AND i.scope_kind<>'global'
- JOIN paperboat.control_tunnel_nodes n ON n.id=i.node_id AND n.region IS NOT NULL
- WHERE p.capability='tunnel' AND p.mode='self-hosted-only' AND paperboat.selfhost_node_usable_v1(i.id,p.scope_kind,p.scope_id) AND n.state='ready' AND n.ready AND n.drain_deadline IS NULL
+ UNION SELECT paperboat.tunnel_region_label_v1(o.scope_kind,o.scope_id,o.region,true),n.id FROM paperboat.own_node_regions_v1 o
+ JOIN paperboat.control_tunnel_nodes n ON n.id=o.node_id
+ WHERE n.state='ready' AND n.ready AND n.drain_deadline IS NULL
   AND n.last_heartbeat_at>now()-interval '15 seconds' AND n.public_ingress_verified_at IS NOT NULL AND n.public_ingress_failed_at IS NULL
 ), serving AS (
- SELECT replace(e.label,'_','-')||'.'||$1::text AS host,to_jsonb((array_agg(DISTINCT a.ip COLLATE "C"))[1:$2::int]) AS addresses FROM edges e JOIN paperboat.control_tunnel_nodes n ON n.id=e.node
- CROSS JOIN LATERAL (VALUES (host(n.public_ingress_ipv4)),(host(n.public_ingress_ipv6))) a(ip) WHERE a.ip IS NOT NULL GROUP BY 1
+ SELECT host,to_jsonb(array_agg(ip COLLATE "C" ORDER BY ip COLLATE "C")) AS addresses FROM (
+  SELECT d.*,row_number() OVER (PARTITION BY host,family(ip::inet) ORDER BY ip COLLATE "C") AS place FROM (
+   SELECT DISTINCT replace(e.label,'_','-')||'.'||$1::text AS host,a.ip FROM edges e JOIN paperboat.control_tunnel_nodes n ON n.id=e.node
+   CROSS JOIN LATERAL (VALUES (host(n.public_ingress_ipv4)),(host(n.public_ingress_ipv6))) a(ip) WHERE a.ip IS NOT NULL) d) listed
+ WHERE place<=$2::int GROUP BY 1
 ), regions AS (
  SELECT replace(o.id,'_','-')||'.'||$1::text AS host FROM paperboat.operator_regions o
- UNION SELECT paperboat.tunnel_region_label_v1(p.scope_kind,p.scope_id,n.region,true)||'.'||$1::text FROM paperboat.selfhost_pool_policies p
- JOIN paperboat.selfhost_installations i ON i.id=ANY(p.installation_ids) AND i.state='active' AND i.scope_kind<>'global'
- JOIN paperboat.control_tunnel_nodes n ON n.id=i.node_id AND n.region IS NOT NULL WHERE p.capability='tunnel' AND p.mode='self-hosted-only' AND paperboat.selfhost_node_usable_v1(i.id,p.scope_kind,p.scope_id)
+ UNION SELECT paperboat.tunnel_region_label_v1(o.scope_kind,o.scope_id,o.region,true)||'.'||$1::text FROM paperboat.own_node_regions_v1 o
  -- a region somebody gave up, while one of its numbers is in use or held for its last owner: old addresses still name it
  UNION SELECT (CASE WHEN c.pool LIKE '%:%' THEN paperboat.tunnel_region_label_v1(split_part(c.pool,':',1),split_part(c.pool,':',2),split_part(c.pool,':',3),true)
-  ELSE replace(c.pool,'_','-') END)||'.'||$1::text FROM paperboat.tunnel_public_ports c WHERE c.pool<>'-' AND c.pool NOT LIKE '%:')
+  ELSE replace(c.pool,'_','-') END)||'.'||$1::text FROM paperboat.tunnel_public_ports c WHERE c.pool<>'-' AND c.pool NOT LIKE '%:' AND c.pool NOT LIKE 'node:%')
 SELECT r.host,coalesce(s.addresses,published.desired_addresses) FROM regions r LEFT JOIN serving s ON s.host=r.host
 LEFT JOIN paperboat.edge_dns_publications published ON published.hostname=r.host AND published.owner_id LIKE 'tunnel\_region:%'
 WHERE coalesce(s.addresses,published.desired_addresses) IS NOT NULL ORDER BY r.host`, n.TunnelBaseDomain, tunnelcert.MaxDesiredAddressRecords)
@@ -229,7 +228,62 @@ WHERE coalesce(s.addresses,published.desired_addresses) IS NOT NULL ORDER BY r.h
 	if err = rows.Err(); err != nil {
 		return err
 	}
+	own, err := n.workspaceNames(ctx)
+	if err != nil {
+		return err
+	}
+	for _, name := range own {
+		hosts, owners, addresses = append(hosts, name.label+"."+n.TunnelBaseDomain), append(owners, regionNameOwner+name.label), append(addresses, name.addresses)
+	}
 	return n.syncOwned(ctx, regionNameOwner, hosts, owners, addresses)
+}
+
+type workspaceName struct{ label, addresses string }
+
+// workspaceNames are the names of the workspaces with own edges, where their domains point, and what each answers now:
+// every live edge of the workspace's region pair, or of its other regions while the pair has none, at most $2 IPv4 and
+// $2 IPv6 addresses, one node of each region first. One that is down, draining or removed leaves at once; a new one enters once linked to
+// another edge (so it can pass visitors on) or when no other could be listed. With none live, the last addresses that are
+// still the workspace's stay: without the record the wildcard above would send its visitors to Paperboat's edges.
+// A link to any edge counts, also to another workspace's.
+func (n *NodeNames) workspaceNames(ctx context.Context) ([]workspaceName, error) {
+	rows, err := n.DB.Pool().Query(ctx, `WITH pool AS MATERIALIZED (
+ SELECT m.scope_kind AS kind,m.scope_id AS id,n.id AS node,paperboat.node_region_v1(n.id,m.scope_kind,m.scope_id) AS region,a.ip,
+  coalesce(d.desired_addresses ? a.ip,false) AS named,coalesce((n.observation->'forward'->>'links')::bigint,0)>0 AS linked,
+  n.state='ready' AND n.ready AND n.drain_deadline IS NULL AND n.last_heartbeat_at>now()-interval '15 seconds' AND n.registry_expires_at>now()
+   AND n.roles @> ARRAY['edge']::text[] AND n.public_ingress_verified_at IS NOT NULL AND n.public_ingress_failed_at IS NULL AS live
+ FROM paperboat.own_edge_members_v1 m JOIN paperboat.control_tunnel_nodes n ON n.id=m.node_id
+ CROSS JOIN LATERAL (VALUES (host(n.public_ingress_ipv4)),(host(n.public_ingress_ipv6))) a(ip)
+ LEFT JOIN paperboat.edge_dns_publications d ON d.owner_id=$1||paperboat.own_workspace_label_v1(m.scope_kind,m.scope_id)
+ WHERE a.ip IS NOT NULL
+), live AS (
+ SELECT kind,id,node,region,ip,bool_or(named OR linked) OVER (PARTITION BY kind,id,node) AS enters,bool_or(named OR linked) OVER (PARTITION BY kind,id) AS any_enters
+ FROM (SELECT p.*,s.regions IS NULL OR p.region=ANY(s.regions) AS paired,bool_or(s.regions IS NULL OR p.region=ANY(s.regions)) OVER (PARTITION BY p.kind,p.id) AS any_paired
+  FROM pool p LEFT JOIN paperboat.workspace_edge_sets s ON s.scope_kind=p.kind AND s.scope_id=p.id AND s.mode='self-hosted-only' WHERE p.live IS TRUE) p
+ WHERE paired OR NOT any_paired
+), ranked AS (
+ SELECT kind,id,node,region,ip,row_number() OVER (PARTITION BY kind,id,region,family(ip::inet) ORDER BY node) AS place FROM live WHERE enters OR NOT any_enters
+), listed AS (
+ SELECT kind,id,ip,row_number() OVER (PARTITION BY kind,id,family(ip::inet) ORDER BY place,region,node) AS place FROM ranked
+)
+SELECT paperboat.own_workspace_label_v1(p.kind,p.id),coalesce(
+ (SELECT to_jsonb(array_agg(DISTINCT l.ip COLLATE "C")) FROM listed l WHERE l.kind=p.kind AND l.id=p.id AND l.place<=$2),
+ to_jsonb(array_agg(DISTINCT p.ip COLLATE "C") FILTER (WHERE p.named)))::text
+FROM pool p GROUP BY p.kind,p.id ORDER BY 1`, regionNameOwner, tunnelcert.MaxDesiredAddressRecords)
+	if err != nil {
+		return nil, err
+	}
+	var names []workspaceName
+	var name workspaceName
+	var addresses *string
+	_, err = pgx.ForEachRow(rows, []any{&name.label, &addresses}, func() error {
+		if addresses != nil { // none was ever live: there is no name yet
+			name.addresses = *addresses
+			names = append(names, name)
+		}
+		return nil
+	})
+	return names, err
 }
 
 // syncPartNames does the same for the installation's own parts: a name follows its part to another machine and the machine to

@@ -14,11 +14,9 @@ import '../widgets/copy.dart';
 import '../widgets/nav_row.dart';
 import '../widgets/section_header.dart';
 import '../widgets/sheets.dart';
-import '../widgets/tap_row.dart';
 import 'about_screen.dart';
 import 'ca_tutorial_screen.dart';
 import 'permissions_screen.dart';
-import 'rename_dialog.dart';
 import 'report_problem_screen.dart';
 import 'terminal/terminal_settings_screen.dart';
 import 'workspace_switcher.dart';
@@ -38,6 +36,14 @@ class SettingsScreen extends StatelessWidget {
     models.haptics.medium();
     try {
       await models.signOut();
+    } catch (e) {
+      if (context.mounted) showMessage(context, errorText(e));
+    }
+  }
+
+  Future<void> _setHideEmail(BuildContext context, bool on) async {
+    try {
+      await AppScope.of(context).setHideEmail(on);
     } catch (e) {
       if (context.mounted) showMessage(context, errorText(e));
     }
@@ -66,7 +72,7 @@ class SettingsScreen extends StatelessWidget {
         models.cert,
         models.vpn,
         models.files,
-        models.reportsAllowed,
+        models.reportsTo,
       ]),
       builder: (context, _) {
         final settings = models.settings;
@@ -76,16 +82,14 @@ class SettingsScreen extends StatelessWidget {
           child: ListView(
             padding: Space.screen(context),
             children: [
-              if (account != null) _AccountCard(account: account),
-              if (models.session.deviceName.isNotEmpty)
-                _Value(
-                  label: 'This phone',
-                  value: models.session.deviceName,
-                  onTap: () => showRenamePhone(context),
+              if (account != null)
+                _AccountCard(
+                  account: account,
+                  email: settings.shownEmail(account.id, account.email),
                 ),
               if (models.vpn.state.address != null)
                 CopyRow(
-                  label: 'Phone IP',
+                  label: 'App IP',
                   value: models.vpn.state.address!,
                   marks: [
                     phoneMark(vpnOn: models.vpn.state.phase == VpnPhase.on),
@@ -147,28 +151,34 @@ class SettingsScreen extends StatelessWidget {
                 subtitle: 'Send support what Paperboat recorded',
                 onTap: () => _push(context, const ReportProblemScreen()),
               ),
+              if (account != null)
+                SwitchListTile(
+                  contentPadding: const EdgeInsets.symmetric(
+                    horizontal: Space.x4,
+                  ),
+                  title: const Text('Hide my email'),
+                  subtitle: const Text('In this app and in every browser'),
+                  value: settings.hideEmail(account.id),
+                  onChanged: (on) => unawaited(_setHideEmail(context, on)),
+                ),
               SwitchListTile(
                 contentPadding: const EdgeInsets.symmetric(
                   horizontal: Space.x4,
                 ),
                 title: const Text('Send error reports'),
-                // Signed in, only an account on another server makes the core say no.
-                subtitle: Text(
-                  models.reportsAllowed.value || account == null
-                      ? 'Crash and error reports help fix problems. They never hold your files or terminal text.'
-                      : 'Your server isn’t run by Paperboat, so nothing is sent to us.',
-                ),
-                value: models.sendsReports,
-                onChanged: models.reportsAllowed.value
-                    ? settings.setErrorReports
-                    : null,
+                subtitle: Text(switch (models.reportsTo.value) {
+                  ReportsTo.server => 'Crash and error reports go to your server. They never hold your files or terminal text.',
+                  // Signed in to Paperboat, only another account on a server of its own makes the core say nobody.
+                  ReportsTo.nobody when account != null => 'Nothing is sent from this account while another one on this phone uses its own server.',
+                  _ => 'Crash and error reports help fix problems. They never hold your files or terminal text.',
+                }),
+                value: settings.errorReports,
+                onChanged: settings.setErrorReports,
               ),
               NavRow(
                 icon: Icons.info_outline,
                 title: 'About Paperboat',
-                subtitle: info == null
-                    ? 'Version, privacy policy and licences'
-                    : 'Version ${info.version} (${info.build}), privacy policy and licences',
+                subtitle: info == null ? null : 'Version ${info.version}',
                 onTap: () => _push(context, const AboutScreen()),
               ),
               const Divider(height: Space.x6),
@@ -189,15 +199,18 @@ class SettingsScreen extends StatelessWidget {
 }
 
 class _AccountCard extends StatelessWidget {
-  const _AccountCard({required this.account});
+  const _AccountCard({required this.account, required this.email});
 
   final Account account;
+
+  /// The account's address as the app shows it.
+  final String email;
 
   @override
   Widget build(BuildContext context) {
     final initial = (account.displayName.isNotEmpty
         ? account.displayName
-        : account.email);
+        : email);
     return Card.filled(
       margin: const EdgeInsets.all(Space.x4),
       child: ListTile(
@@ -215,9 +228,9 @@ class _AccountCard extends StatelessWidget {
           ),
         ),
         title: Text(
-          account.displayName.isNotEmpty ? account.displayName : account.email,
+          account.displayName.isNotEmpty ? account.displayName : email,
         ),
-        subtitle: account.displayName.isNotEmpty ? Text(account.email) : null,
+        subtitle: account.displayName.isNotEmpty ? Text(email) : null,
         // The account in use, and a way to use another: the accounts signed in on this device, as the drawer lists them.
         trailing: const Icon(Icons.unfold_more),
         onTap: () => showAccountSheet(context),
@@ -258,42 +271,7 @@ class _CertRow extends StatelessWidget {
   }
 }
 
-class _Value extends StatelessWidget {
-  const _Value({required this.label, required this.value, this.onTap});
-
-  final String label;
-  final String value;
-  final VoidCallback? onTap;
-
-  @override
-  Widget build(BuildContext context) {
-    final cs = Theme.of(context).colorScheme;
-    final text = Theme.of(context).textTheme;
-    return TapRow(
-      onTap: onTap,
-      child: Row(
-        children: [
-          Expanded(
-            child: Column(
-              crossAxisAlignment: CrossAxisAlignment.start,
-              children: [
-                Text(
-                  label,
-                  style: text.bodySmall?.copyWith(color: cs.onSurfaceVariant),
-                ),
-                Text(value, style: text.bodyLarge),
-              ],
-            ),
-          ),
-          if (onTap != null)
-            Icon(Icons.edit_outlined, size: 20, color: cs.onSurfaceVariant),
-        ],
-      ),
-    );
-  }
-}
-
-/// System, Light, Dark as a segmented button; the choice applies at once. Wallpaper colours below it, on Android 12+.
+/// System, Light, Dark as a segmented button; the choice applies at once. Wallpaper colors below it, on Android 12+.
 class _ThemePicker extends StatelessWidget {
   const _ThemePicker({required this.settings, required this.models});
 
@@ -339,7 +317,7 @@ class _ThemePicker extends StatelessWidget {
             ),
           ),
         ),
-        // Hidden where the OS gives no wallpaper colours: before Android 12, and off Android.
+        // Hidden where the OS gives no wallpaper colors: before Android 12, and off Android.
         DynamicColorBuilder(
           builder: (light, dark) => light == null
               ? const SizedBox.shrink()
@@ -347,9 +325,9 @@ class _ThemePicker extends StatelessWidget {
                   contentPadding: const EdgeInsets.symmetric(
                     horizontal: Space.x4,
                   ),
-                  title: const Text('Use wallpaper colours'),
+                  title: const Text('Use wallpaper colors'),
                   subtitle: const Text(
-                    'Take the app’s colours from your wallpaper instead of Paperboat blue.',
+                    'Take the app’s colors from your wallpaper instead of Paperboat blue.',
                   ),
                   value: settings.dynamicColor,
                   onChanged: (on) {
@@ -363,8 +341,7 @@ class _ThemePicker extends StatelessWidget {
   }
 }
 
-/// Where received files are saved: the folder's name (Downloads/Paperboat until one is chosen), Choose, and Reset
-/// (Tailscale's Taildrop folder setting).
+/// Where received files are saved: the folder's name (Downloads/Paperboat until one is chosen), Choose, and Reset.
 class _SaveFolderRow extends StatefulWidget {
   const _SaveFolderRow();
 

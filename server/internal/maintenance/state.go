@@ -1,10 +1,7 @@
 // Package maintenance is maintenance mode on the server: nothing works for users until an operator ends it, and every
 // answer says why. The switch is one row; every server hears a change at once (NOTIFY), reads it again every PollEvery
-// while it cannot listen, and answers from memory. A server whose database is gone is switched on by a file on its own machine instead: it is in
-// maintenance when the row or its own file says so.
-//
-// Prior art: GitLab's maintenance mode (503 with Retry-After, its own text), Immich's maintenance program (a command on
-// the machine, a small server that needs no database).
+// while it cannot listen, and answers from memory. A server whose database is gone is switched on by a file on its own
+// machine instead: it is in maintenance when the row or its own file says so.
 package maintenance
 
 import (

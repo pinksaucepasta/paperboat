@@ -62,8 +62,8 @@ func TestBrowserLoginParseFailureRetainsCauseWithoutExposingStoredState(t *testi
 		ref: `{"device_code":"PRIVATE_DEVICE_CODE",`,
 	}}
 	store := ProfileStore{Path: root, Secrets: secrets}
-	// A damaged pending sign-in is dropped, never a reason to stop (user decision 12-07): the callback starts from an
-	// empty state and nothing of the stored value leaks.
+	// A damaged pending sign-in is dropped, never a reason to stop: the callback starts from an empty
+	// state and nothing of the stored value leaks.
 	callbackCalled := false
 	err := store.WithBrowserLogin(issuer, func(state *BrowserLoginState, _ func() error) error {
 		callbackCalled = true
@@ -77,8 +77,8 @@ func TestBrowserLoginParseFailureRetainsCauseWithoutExposingStoredState(t *testi
 	}
 }
 
-// test-m 2026-11-16: a second sign-in while another process held this profile's login lock failed as a bare
-// local_io error. It must say another login is running.
+// A second sign-in while another process holds this profile's login lock must say another login is
+// running.
 func TestSecondBrowserLoginNamesTheLoginInProgress(t *testing.T) {
 	root := t.TempDir()
 	store := ProfileStore{Path: root, Secrets: FileSecretStore{Dir: filepath.Join(root, "secrets")}}

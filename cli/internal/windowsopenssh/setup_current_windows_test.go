@@ -15,9 +15,8 @@ import (
 	"github.com/pinksaucepasta/paperboat/cli/internal/windowssecurity"
 )
 
-// P-08 (main's TestOpenSSHSetupLeavesAnActiveGenerationAlone, for the one PaperboatSshd): rerunning pb setup or
-// pb install over a healthy PaperboatSshd with this build's configuration changes nothing; a stopped or damaged one
-// goes on to repair; a service whose health cannot be read is refused without writing anything.
+// Rerunning pb setup or pb install over a healthy PaperboatSshd with this build's configuration changes nothing; a
+// stopped or damaged one goes on to repair; a service whose health cannot be read is refused without writing anything.
 func TestOpenSSHSetupLeavesAHealthyServiceAlone(t *testing.T) {
 	runner := &inventoryRunner{}
 	config := inventoryTestConfig(t, runner)
@@ -131,9 +130,8 @@ func stateFiles(t *testing.T, root string) map[string]string {
 	return files
 }
 
-// W2-4: the healthy path used to return before any ACL work, so a widened host key, a deleted KRL (sshd then refuses
-// every key) or a widened sshd_config survived pb install. restoreStateCustody fixes each in place, without touching
-// the contents, and the folders get their fixed DACL (W2-3).
+// The healthy path still restores owners and ACLs: a widened host key, a deleted KRL (sshd then refuses every key) or a
+// widened sshd_config is fixed in place, without touching the contents, and the folders get their fixed DACL.
 func TestHealthySetupRestoresCustody(t *testing.T) {
 	config := DefaultConfig(nil)
 	config.ServiceName = ServiceName

@@ -1,4 +1,4 @@
-// Package adminapi is paperboatd's admin socket (ARCH-SIMPLIFY 1.5): one JSON request and one JSON response per
+// Package adminapi is paperboatd's admin socket: one JSON request and one JSON response per
 // connection, over statedir.AdminSocket() (Unix, mode 0666 in a root-owned 0755 directory) or statedir.AdminPipe()
 // (Windows, pipe ACL: SYSTEM and Administrators full, Authenticated Users connect only; the server checks the
 // client token). Clients verify the server before sending anything: Unix, the peer is root (or, in user mode, the
@@ -20,6 +20,7 @@ import (
 	"os"
 	"time"
 
+	"github.com/pinksaucepasta/paperboat/cli/internal/lanscan"
 	services "github.com/pinksaucepasta/paperboat/shared/machineservices"
 	wire "github.com/pinksaucepasta/paperboat/shared/managedssh"
 )
@@ -44,7 +45,7 @@ const (
 	OpUpdateSettings    Op = "update-settings"     // automatic updates on/off, maintenance time (never a source)
 	OpSetRoute          Op = "set-route"           // the rollout route paperboatd's own requests carry (root/route; pb config set route)
 	OpUpdateFrom        Op = "update-from"         // install a release file an administrator names (rootupdate verifies it)
-	OpJoinVersion       Op = "join-version"        // bring a computer that belongs nowhere to the version of the server it joins
+	OpJoinVersion       Op = "join-version"        // bring a computer that belongs nowhere up to the version of the server it joins
 	OpTrust             Op = "trust"               // re-run the machine guard's browser certificate trust (its own domain; no args)
 	// This installation's own host worker only (refusal): macOS hides the neighbour table from, and may keep the local
 	// network from, a program that does not run as root.
@@ -175,7 +176,7 @@ type SSHAuthorizedKeysArgs struct {
 }
 
 // BindOwnerArgs is pb login's on Windows: the account (id and email) the login user signed in as, that session's
-// access token and the server it signed in to. Trust is per OS user (Tailscale's model): only the recorded login
+// access token and the server it signed in to. Trust is per OS user: only the recorded login
 // user's own processes may send it. paperboatd refuses another server than its own before sending the token anywhere,
 // then asks the server itself (GET /v1/me with the token, over its own transport) and pins the account only when that
 // answer is this id and email; PaperboatSshd then trusts only CA sets signed for it.
@@ -184,6 +185,8 @@ type BindOwnerArgs struct {
 	Email       string `json:"email"`
 	AccessToken string `json:"access_token"`
 	Issuer      string `json:"issuer"`
+	// MachineID is this computer's machine as pb knows it: signing in on a team's machine changes no trust.
+	MachineID string `json:"machine_id,omitempty"`
 }
 
 // RecipeBound is OpRecipeBind's result: the account the recipe's session named, which managed SSH now trusts (Windows).
@@ -192,10 +195,19 @@ type RecipeBound struct {
 }
 
 // LANScanArgs is all a caller chooses about a scan: never an interface or a command. MACOf asks for one neighbour's
-// MAC instead of a scan; paperboatd answers only for a host on this machine's own subnets.
+// MAC instead of a scan; paperboatd answers only for a host on this machine's own subnets. Sweep asks which TCP ports
+// of one host of those subnets are open.
 type LANScanArgs struct {
 	Warm  bool       `json:"warm"`
 	MACOf netip.Addr `json:"mac_of,omitzero"`
+	Sweep *LANSweep  `json:"sweep,omitempty"`
+}
+
+// LANSweep is part of a check of one device's ports. paperboatd bounds the ports, the connections at once and the rate.
+type LANSweep struct {
+	Address netip.Addr    `json:"address"`
+	Ports   []int         `json:"ports"`
+	Tempo   lanscan.Tempo `json:"tempo"`
 }
 
 // LANOpenArgs names one host this machine already admitted: TCP or UDP for a socket connected to it, or Wake for the socket its
@@ -216,6 +228,8 @@ type LANOpened struct {
 type LANScan struct {
 	Items []services.Neighbor `json:"items"`
 	MAC   string              `json:"mac,omitempty"` // MACOf's answer
+	Open  []int               `json:"open,omitempty"`
+	Tempo *lanscan.Tempo      `json:"tempo,omitempty"` // Sweep's, for the next part
 }
 
 // Response is the answer. Error is a user-facing sentence; Code is stable for the CLI.
@@ -247,7 +261,7 @@ type Status struct {
 	ControlURL string `json:"control_url,omitempty"`
 }
 
-// Supervisor is what paperboatd (W2 Unix, W3 Windows) gives the admin server. Every method is called only after
+// Supervisor is what paperboatd gives the admin server. Every method is called only after
 // the role check passed.
 type Supervisor interface {
 	Status(ctx context.Context) Status

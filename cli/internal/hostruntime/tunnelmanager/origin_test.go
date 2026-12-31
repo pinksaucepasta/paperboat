@@ -11,14 +11,14 @@ import (
 	"github.com/pinksaucepasta/paperboat/cli/internal/hostruntime/hoststate"
 )
 
-type originDialer struct {
+type fakeOriginDialer struct {
 	mu      sync.Mutex
 	network string
 	address string
 	err     error
 }
 
-func (d *originDialer) DialContext(_ context.Context, network, address string) (net.Conn, error) {
+func (d *fakeOriginDialer) DialContext(_ context.Context, network, address string) (net.Conn, error) {
 	d.mu.Lock()
 	d.network, d.address = network, address
 	err := d.err
@@ -48,7 +48,7 @@ func TestNetworkOriginProberUsesRouteNetworkAndTimeout(t *testing.T) {
 		{scheme: "tcp", address: "127.0.0.1:5432", network: "tcp"},
 		{scheme: "unix", address: "/var/run/demo.sock", network: "unix"},
 	} {
-		dialer := &originDialer{}
+		dialer := &fakeOriginDialer{}
 		prober := NetworkOriginProber{Dialer: dialer}
 		route := hoststate.TunnelConfigRoute{OriginScheme: test.scheme, OriginAddress: test.address, TLSVerification: "not_applicable", ConnectTimeoutMs: 100, DesiredState: "active"}
 		if err := prober.ProbeOrigin(context.Background(), route); err != nil {
@@ -64,7 +64,7 @@ func TestNetworkOriginProberUsesRouteNetworkAndTimeout(t *testing.T) {
 
 func TestNetworkOriginProberClassifiesDialFailure(t *testing.T) {
 	failed := errors.New("dial refused")
-	prober := NetworkOriginProber{Dialer: &originDialer{err: failed}}
+	prober := NetworkOriginProber{Dialer: &fakeOriginDialer{err: failed}}
 	err := prober.ProbeOrigin(context.Background(), hoststate.TunnelConfigRoute{OriginScheme: "http", OriginAddress: "127.0.0.1:3000", TLSVerification: "not_applicable", ConnectTimeoutMs: 100, DesiredState: "active"})
 	if !errors.Is(err, ErrOriginUnavailable) || !errors.Is(err, failed) {
 		t.Fatalf("failure = %v", err)
@@ -74,7 +74,7 @@ func TestNetworkOriginProberClassifiesDialFailure(t *testing.T) {
 func TestNetworkOriginProberRejectsLateDialAfterCancellation(t *testing.T) {
 	ctx, cancel := context.WithCancel(context.Background())
 	cancel()
-	prober := NetworkOriginProber{Dialer: &originDialer{}}
+	prober := NetworkOriginProber{Dialer: &fakeOriginDialer{}}
 	err := prober.ProbeOrigin(ctx, hoststate.TunnelConfigRoute{OriginScheme: "http", OriginAddress: "127.0.0.1:3000", TLSVerification: "not_applicable", ConnectTimeoutMs: 100, DesiredState: "active"})
 	if !errors.Is(err, ErrOriginUnavailable) || !errors.Is(err, context.Canceled) {
 		t.Fatalf("late canceled dial = %v", err)
@@ -117,7 +117,7 @@ func TestNetworkOriginTLSConfigEnforcesVerificationPolicy(t *testing.T) {
 	}
 	route.MTLSCredentialReference = nil
 	route.TLSVerification = "mutual_tls"
-	if err := (NetworkOriginProber{Dialer: &originDialer{}}).ProbeOrigin(context.Background(), route); !errors.Is(err, ErrInvalidConfig) {
+	if err := (NetworkOriginProber{Dialer: &fakeOriginDialer{}}).ProbeOrigin(context.Background(), route); !errors.Is(err, ErrInvalidConfig) {
 		t.Fatalf("obsolete mutual_tls mode = %v", err)
 	}
 }

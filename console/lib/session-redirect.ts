@@ -1,12 +1,7 @@
 /**
- * Holds the "session ended" sign-in redirect while a full-page navigation is already under way.
- *
- * After the session ends, Next sends a click to another page as a full navigation, and the proxy
- * answers it with sign-in and that page as `return_to`. A background read failing with 401 at the
- * same moment used to send its own redirect with the page being left as `return_to`, cancelling the
- * navigation: the visitor signed in and landed back on the old page (G-02). The navigation that is
- * already leaving keeps the visitor's target; if it never leaves (stopped, a download), the
- * redirect still goes out once the grace ends.
+ * Holds the "session ended" sign-in redirect while a full-page navigation is already under way, so a background 401
+ * cannot cancel it and replace its `return_to` with the page being left. If the navigation never leaves, the redirect
+ * goes out after the grace.
  */
 export const leaveGraceMs = 5_000
 

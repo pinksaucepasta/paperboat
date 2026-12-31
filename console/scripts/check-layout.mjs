@@ -1,9 +1,5 @@
-// Console layout (W-14): Domains is a section of Network (its Addresses tab) with each domain marked Private or Public, Recordings is a view of
-// Terminals, Environment settings always show the password with the recovery path, the sidebar has no Domains or
-// Recordings entry, and the old /domains and /recordings URLs redirect.
-//   STATE=<playwright storage state> CHROME=<Chromium> CONSOLE_ORIGIN=<console origin> [PW_MODULE=<playwright-core index.mjs>]
-//   node check-layout.mjs
-// Read-only: nothing is created or changed. The variables stay locked, so the settings show their closed state.
+// Read-only browser check of where Domains, Recordings and Environment settings live, and the old URLs' redirects.
+//   STATE=<storage state> CHROME=<Chromium> CONSOLE_ORIGIN=<console origin> [PW_MODULE=<playwright-core index.mjs>] node check-layout.mjs
 const { chromium } = await import(process.env.PW_MODULE ?? "playwright-core")
 const { STATE, CHROME, CONSOLE_ORIGIN: origin } = process.env
 for (const [name, value] of Object.entries({ STATE, CHROME, CONSOLE_ORIGIN: origin }))

@@ -20,6 +20,9 @@ var totalMemory = func() uint64 {
 	return uint64(info.Totalram) * uint64(info.Unit)
 }
 
+// Memory is this machine's memory in bytes, 0 when it is not known.
+func Memory() uint64 { return totalMemory() }
+
 // besideServer are the docker flags of a part next to the server.
 func besideServer() []string {
 	quarter := totalMemory() / 4 / shareStep * shareStep

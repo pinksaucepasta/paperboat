@@ -10,8 +10,8 @@ import (
 	"testing"
 )
 
-// The shared projection (F21-39) reports the operational cause when a 4xx sits beside an independent
-// failure, and keeps the 401 as http_status; the private body and the request path never appear.
+// The shared projection reports the operational cause when a 4xx sits beside an independent failure, and
+// keeps the 401 as http_status; the private body and the request path never appear.
 func TestServiceDiagnosticExcludesPrivateErrorData(t *testing.T) {
 	err := &edgeruntime.StartError{Component: "*runtime.Assembly", Err: errors.Join(&edgeruntime.StartError{Component: "*runtime.NodeWorker", Err: &control.RequestFailure{Path: "/v1/nodes/register", Status: 401, Category: "http_status", Err: control.ErrControlUnavailable}}, errors.New("SECRET credential private body"))}
 	got := serviceDiagnostic(err)
@@ -20,8 +20,8 @@ func TestServiceDiagnosticExcludesPrivateErrorData(t *testing.T) {
 	}
 }
 
-// A start failure names the components it passed through and the text of the leaf error, so the
-// journal says which listener or component refused to start (the test host, 2026-11-05).
+// A start failure names the components it passed through and the text of the leaf error, so the journal
+// says which listener or component refused to start.
 func TestServiceDiagnosticNamesTheFailingComponentAndItsError(t *testing.T) {
 	bind := &net.OpError{Op: "listen", Net: "tcp", Addr: &net.TCPAddr{IP: net.IPv4(10, 0, 0, 221), Port: 443}, Err: syscall.EADDRINUSE}
 	err := errors.Join(&edgeruntime.StartError{Component: "*runtime.DataPlane", Err: errors.Join(&edgeruntime.StartError{Component: "*runtime.HTTPServer", Err: bind}, nil)}, nil)

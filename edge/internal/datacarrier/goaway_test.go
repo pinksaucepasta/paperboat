@@ -10,7 +10,7 @@ import (
 	"github.com/pinksaucepasta/paperboat/shared/connectorprotocol"
 )
 
-// Audit T10: a host that is going away says so on its carrier; the edge then opens no new
+// A host that is going away says so on its carrier; the edge then opens no new
 // streams on it while the streams already open keep working. A notice the host may not send
 // (edge_draining) or a malformed one changes nothing.
 func TestHostGoawayDrainsTheCarrierAndKeepsOpenStreams(t *testing.T) {
@@ -85,8 +85,8 @@ func TestHostGoawayDrainsTheCarrierAndKeepsOpenStreams(t *testing.T) {
 	}
 }
 
-// Audit T10 (prod 2026-10-26): a goaway is never permanent. A carrier the host keeps open past the
-// goaway's deadline accepts new streams again; the deadline is capped at maximumHostDrain.
+// A goaway is never permanent: a carrier the host keeps open past its deadline accepts new streams again.
+// The deadline is capped at maximumHostDrain.
 func TestHostGoawayEndsAtItsDeadline(t *testing.T) {
 	edge, _ := dataCarrierPair(t, testCarrierConfig(4))
 	now := time.Now()

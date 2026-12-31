@@ -127,6 +127,28 @@ func TestServiceNamesArePublishedAtServiceAddresses(t *testing.T) {
 	if _, err := g.handle(t.Context(), conn, "1000", request{Operation: "names", Names: map[string]string{name: "127.100.128.5"}}); err != nil || g.names[conn][name] != "127.100.128.5" {
 		t.Fatalf("names %v: %v", g.names[conn], err)
 	}
+	// Its short name goes with it, to its address only, and is nobody else's: not a machine's, a port's or another service's.
+	short := "nas." + testBrowserDomain
+	if _, err := g.handle(t.Context(), conn, "1000", request{Operation: "names", Names: map[string]string{name: "127.100.128.5", short: "127.100.128.5"}}); err != nil || g.names[conn][short] != "127.100.128.5" {
+		t.Fatalf("names %v: %v", g.names[conn], err)
+	}
+	for label, bad := range map[string]map[string]string{
+		"another address":   {short: "127.100.128.6"},
+		"a machine address": {short: "127.100.1.5"},
+		"another name":      {"home." + testBrowserDomain: "127.100.128.5"},
+		"a port":            {"22." + testBrowserDomain: "127.100.128.5"},
+	} {
+		if _, err := g.handle(t.Context(), conn, "1000", request{Operation: "names", Names: bad}); err == nil {
+			t.Errorf("%s was published", label)
+		}
+	}
+	if _, err := g.handle(t.Context(), conn, "1000", request{Operation: "names", Names: map[string]string{name: "127.100.128.5", short: "127.100.128.5"}}); err != nil {
+		t.Fatal(err)
+	}
+	delete(g.leases, "a")
+	if g.removeUnservedNames(conn); len(g.names[conn]) != 0 {
+		t.Errorf("names %v outlive the service", g.names[conn])
+	}
 }
 
 // A service's name is also its browser alias (the gateway serves <port>.<service>.<machine> at any port): the alias

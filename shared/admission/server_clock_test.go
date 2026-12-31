@@ -10,8 +10,8 @@ import (
 	"github.com/pinksaucepasta/paperboat/shared/serverclock"
 )
 
-// F21-02: admission deadlines are server-issued expiries. With this machine's clock 10 min ahead of the server,
-// a credential with a minute left was refused as expired; 10 min behind, an expired one was admitted.
+// Admission deadlines are server-issued expiries, judged on the server clock: a machine clock 10 min off
+// must neither refuse a live credential nor admit an expired one.
 func TestAdmissionJudgesDeadlinesOnTheServerClock(t *testing.T) {
 	t.Cleanup(func() { serverclock.Observe(time.Now().UTC().Format(http.TimeFormat), time.Now(), time.Now()) })
 	for name, clientAhead := range map[string]time.Duration{"client 10 min ahead": 10 * time.Minute, "client 10 min behind": -10 * time.Minute} {

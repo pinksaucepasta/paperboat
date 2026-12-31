@@ -63,6 +63,18 @@ func WriteSentryDSN(dir, dsn string) (undo func() error, err error) {
 	return keepPrivate(filepath.Join(dir, SentryDSNFile), dsn)
 }
 
+// reportsOffFile is there when the owner switched the reports of the relay and the edge off.
+func reportsOffFile(dir string) string { return filepath.Join(dir, "reports-off") }
+
+// WriteReportsOff keeps whether the relay and the edge report nothing. A tracker of the node's own (SentryDSNFile) wins over it.
+func WriteReportsOff(dir string, off bool) (undo func() error, err error) {
+	content := ""
+	if off {
+		content = "off\n"
+	}
+	return keepPrivate(reportsOffFile(dir), content)
+}
+
 // keepPrivate makes path hold content, or takes it away for "". undo puts back what was there; nil when nothing changed.
 func keepPrivate(path, content string) (undo func() error, err error) {
 	before, err := os.ReadFile(path)

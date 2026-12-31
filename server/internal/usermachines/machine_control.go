@@ -45,8 +45,7 @@ type MachineProofClaims struct {
 	BodySHA256             string    `json:"body_sha256"`
 	IssuedAt               time.Time `json:"issued_at"`
 	ExpiresAt              time.Time `json:"expires_at"`
-	// Nonce makes the proof one-use (F21-13). Clients since b684f426 send it on every proof; this strict
-	// decoder refused the unknown field, so every machine-control renewal answered 401.
+	// Nonce makes the proof one-use. Clients send it on every proof.
 	Nonce string `json:"nonce,omitempty"`
 }
 
@@ -80,12 +79,9 @@ func (s *Service) IssueMachineControl(ctx context.Context, userID, machineID str
 	return s.mintMachineControl(ctx, machine, claims.OperationID)
 }
 
-// IssueInitialMachineControl exchanges an already verified helper identity for
-// the first machine-control credential. The HTTP boundary verifies that the
-// helper credential and proof are bound to this exact machine key; this method
-// then repeats the durable machine and connector binding checks before minting.
-// It intentionally does not accept a user session because one-shot bootstrap
-// may install the runtime before a local CLI session is usable.
+// IssueInitialMachineControl exchanges a verified helper identity for the first machine-control credential. The HTTP
+// boundary verified the proof against this machine key; this re-checks the machine and connector binding before minting.
+// No user session is needed: one-shot bootstrap may install the runtime before a CLI session works.
 func (s *Service) IssueInitialMachineControl(ctx context.Context, machineID, environmentID, operationID string) (MachineControlCredential, error) {
 	if s.controlSigner == nil || strings.TrimSpace(machineID) == "" || strings.TrimSpace(environmentID) == "" || len(operationID) < 8 || len(operationID) > 128 {
 		return MachineControlCredential{}, ErrMachineControlInvalid
@@ -386,7 +382,7 @@ func verifyMachineProof(machine dbsqlc.UserMachine, encoded []byte, method, path
 		return MachineProofClaims{}, ErrMachineControlInvalid
 	}
 	// A correctly signed proof whose window misses the server's clock is a clock problem, not a bad
-	// credential (F21-02): the machine stays signed in and corrects its time from the answer.
+	// credential: the machine stays signed in and corrects its time from the answer.
 	if claims.IssuedAt.After(now.Add(time.Minute)) || !claims.ExpiresAt.After(now) {
 		return MachineProofClaims{}, controlRejected(ProofClockSkewReason)
 	}

@@ -53,9 +53,8 @@ func uninstallCommand() *cobra.Command {
 				return err
 			}
 			adminclient.AssumeYes() // the elevated re-run must not ask again
-			// Fable D15: paperboatd stops both children and stops restarting them (an administrator operation, so
-			// the login user's pb re-runs itself with sudo/UAC here); then this root CLI removes the installation.
-			// A service that is already down is fine for root.
+			// paperboatd stops both children and stops restarting them (an administrator operation, so the login user's pb re-runs
+			// itself with sudo/UAC here); then this root CLI removes the installation. A service already down is fine for root.
 			if err := stopServiceForUninstall(command.Context()); err != nil {
 				return err
 			}
@@ -137,7 +136,7 @@ func uninstallCommand() *cobra.Command {
 						return homeErr
 					}
 					_, err := managedssh.UninstallOpenSSHConfig(home, uint32(os.Geteuid()))
-					return err
+					return errors.Join(err, takePbOutOfGit(command.Context()))
 				}},
 				{name: "remove managed SSH public identity", run: func() error {
 					if rootFixedPathsOnly {
@@ -381,7 +380,7 @@ func purgeUserPaperboatState(command *cobra.Command, preserved []string) error {
 	result := errors.Join(purgeCredentialStore(), pathErr)
 	if credentialStoreLocked() {
 		// The locked keyring cannot be searched without an unlock prompt; never claim its items are gone.
-		fmt.Fprintln(command.ErrOrStderr(), "The desktop keyring is locked in this session, so any Paperboat sign-in saved in it was left there; pb can no longer use it. To remove it, run pb reset again from the unlocked desktop session.")
+		fmt.Fprintln(command.ErrOrStderr(), "The desktop keyring is locked, so any saved Paperboat sign-in stays there, though `pb` can no longer use it. Unlock the keyring and run `pb uninstall` again to remove it.")
 	}
 	for _, path := range paths {
 		if err := removePathPreserving(path, preserved); err != nil {
@@ -724,7 +723,7 @@ func printForeignPaths(output io.Writer, paths []string) {
 
 func pathWithinOrEqual(root, candidate string) bool {
 	// macOS and Windows volumes are case-insensitive by default: the note lives under "paperboat" and the daemon's
-	// state under "Paperboat", one directory, so a case-sensitive match removed the preserved diagnostics (F1-09).
+	// state under "Paperboat", one directory, so a case-sensitive match removed the preserved diagnostics.
 	if runtime.GOOS == "darwin" || runtime.GOOS == "windows" {
 		root, candidate = strings.ToLower(root), strings.ToLower(candidate)
 	}

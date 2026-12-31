@@ -1,4 +1,4 @@
-/** G-02: a sign-in callback the API refused with 429 retries on its own instead of dead-ending. */
+/** A sign-in callback the API refused with 429 retries on its own instead of dead-ending. */
 export const maxCallbackRetries = 5
 
 /** The next attempt's address and wait, or undefined once retries are spent. */

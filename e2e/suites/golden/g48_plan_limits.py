@@ -104,7 +104,7 @@ def run(t):
         out = f'{root}/out'
         path = machine.pb('config', 'sync', 'path', timeout=60).stdout.strip()
         machine.sh(f'mkdir -p "$(dirname {shlex.quote(path)})" {shlex.quote(out)}', timeout=60).ok()
-        machine.sh(f'cat > {shlex.quote(path)}', input=S.machine_file(connected['repository']['id'], out).encode(), timeout=60).ok()
+        machine.sh(f'cat > {shlex.quote(path)}', input=S.machine_file(connected['repository']['display_name'], out).encode(), timeout=60).ok()
         t.cleanup(lambda: machine.sh(f'rm -f {shlex.quote(path)}', timeout=60), 'the config sync file')
         common.config_sync_apply(t, machine)  # the worker starts only on `apply`; a written file alone syncs nothing
 

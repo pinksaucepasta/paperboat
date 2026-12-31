@@ -7,7 +7,7 @@ import (
 	"testing"
 )
 
-// F7-07: the daemon's inspector refusals reach the person as a coded message, not a generic failure.
+// The daemon's inspector refusals reach the person as a coded message, not a generic failure.
 func TestInspectorDaemonRefusalsAreCodedUserErrors(t *testing.T) {
 	err := decodeInspectorDaemonError(http.StatusNotFound, []byte(`{"code":"inspector_not_enabled"}`))
 	if !inspectorNotEnabled(err) {
@@ -27,7 +27,7 @@ func TestInspectorDaemonRefusalsAreCodedUserErrors(t *testing.T) {
 	}
 }
 
-// X-43: `--body` without `--enable` is a usage error that names the fix, not "could not finish the command".
+// `--body` without `--enable` is a usage error that names the fix.
 func TestInspectBodyWithoutEnableIsAUsageError(t *testing.T) {
 	command := tunnelInspectCommand()
 	if err := command.Flags().Set("body", "true"); err != nil {

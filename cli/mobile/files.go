@@ -41,10 +41,10 @@ func (c *Core) inboxPath(arguments) (any, error) {
 	return map[string]any{"path": c.inboxDir()}, nil
 }
 
-// Sending files from the device to a machine's Inbox. The flow is `pb send`'s (cli/cmd/pb/send_command.go:45-387)
-// run in-process: prepare (inbox request, mode and descriptor in one call), wait for a teammate's approval, open one
-// native transfer lease on this device's peer client, and SendBatch, resuming the same batch after a cut and renewing
-// the descriptor when it expires. The device sends as its own endpoint: the source id is its cli session.
+// Sending files from the device to a machine's Inbox. The flow is `pb send`'s run in-process: prepare (inbox request,
+// mode and descriptor in one call), wait for a teammate's approval, open one native transfer lease on this device's
+// peer client, and SendBatch, resuming the same batch after a cut and renewing the descriptor when it expires. The
+// device sends as its own endpoint: the source id is its cli session.
 
 const (
 	maxSendFiles       = 100                    // one pick; the server's policy may allow fewer
@@ -373,7 +373,7 @@ func (c *Core) forgetTransfer(t *transfer) {
 
 func (c *Core) transferEvent(t *transfer, state string, sent int64, message string) {
 	t.mu.Lock()
-	size, saved, paths := t.size, t.saved, t.paths
+	size, saved := t.size, t.saved
 	var link map[string]any
 	if t.share != nil {
 		link = t.share.link
@@ -389,9 +389,6 @@ func (c *Core) transferEvent(t *transfer, state string, sent int64, message stri
 	}
 	if message != "" {
 		fields["message"] = message
-	}
-	if state == "done" && len(paths) > 0 {
-		fields["paths"] = paths
 	}
 	if t.share != nil {
 		fields["share"] = true
@@ -462,7 +459,7 @@ func (c *Core) takePlace(ctx context.Context, t *transfer) error {
 // takesFiles is why machine takes no files from this person, or nil.
 func takesFiles(machine api.UserMachine) error {
 	if machine.PolicyOff("files") || !machine.Capabilities.FileReceive.Configured {
-		return failure("forbidden", "Your access rules do not allow sending files to "+machine.Alias+". Ask the workspace owner.", nil)
+		return failure("forbidden", "Your access rules do not allow sending files to "+machine.Alias+". Ask the workspace owner or an admin.", nil)
 	}
 	return nil
 }

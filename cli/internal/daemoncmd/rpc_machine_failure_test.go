@@ -10,8 +10,7 @@ import (
 	"google.golang.org/grpc/status"
 )
 
-// F9 / pb resolve: an unknown machine is the shared "no machine has that name" error, not the
-// opaque operation_failed every daemon failure used to become.
+// An unknown machine is the shared "no machine has that name" error, not an opaque operation_failed.
 func TestRPCMachineFailurePresentsUnknownMachineAndHidesOtherCauses(t *testing.T) {
 	notFound := rpcMachineFailure("generic", "laptop", status.Error(codes.NotFound, "machine not found (support reference: x)"))
 	if !errors.Is(notFound, resolver.ErrMachineNotFound) {

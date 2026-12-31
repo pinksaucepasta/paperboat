@@ -6,7 +6,7 @@ import '../core/core.dart';
 import '../state/app_models.dart';
 
 /// Keeps what [child] shows out of screenshots and the recents list while it
-/// is on screen (`screen.protect`, as Mullvad's SecureScreenWhileInView).
+/// is on screen (`screen.protect`).
 class ProtectedScreen extends StatefulWidget {
   const ProtectedScreen({super.key, required this.level, required this.child});
 

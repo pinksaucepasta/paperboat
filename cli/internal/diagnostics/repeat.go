@@ -6,9 +6,9 @@ import (
 	"time"
 )
 
-// repeatWindow is how long a repeat of one failure from one call site is left out of the record. About fifteen runtime
-// loops each retry with their own backoff when the control plane refuses a revoked machine; every attempt wrote an event
-// (X-41: 80-98 in the first minute). The first occurrence is always recorded.
+// repeatWindow is how long a repeat of one failure from one call site is left out of the record. Many
+// runtime loops retry on their own backoff when a revoked machine is refused. The first occurrence is
+// always recorded.
 const repeatWindow = 30 * time.Second
 
 // repeatClassCap bounds the map: with this many live classes a new class is never suppressed.

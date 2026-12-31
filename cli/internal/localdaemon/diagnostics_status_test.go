@@ -7,8 +7,8 @@ import (
 	"github.com/pinksaucepasta/paperboat/cli/internal/localapi"
 )
 
-// X-42: a support bundle holds nothing that identifies other machines of the account (ids, names, owners, tags, SSH
-// users, home directories); how this machine reaches them (path, relay region; F21-06) and the daemon's health stay.
+// A support bundle holds nothing that identifies other machines of the account (ids, names, owners, tags, SSH users,
+// home directories); how this machine reaches them (path, relay region) and the daemon's health stay.
 func TestBugreportStatusHoldsNoOtherMachines(t *testing.T) {
 	roots := []string{"/home/alice", "/Users/alice", `C:\Users\alice`}
 	machines := make([]localapi.MachineStatus, len(roots))

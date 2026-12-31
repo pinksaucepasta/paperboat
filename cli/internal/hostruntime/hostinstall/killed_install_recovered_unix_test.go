@@ -15,12 +15,8 @@ import (
 	"github.com/pinksaucepasta/paperboat/cli/internal/hostruntime/statedir"
 )
 
-// Restored from main 15fc66e584 TestInterruptedInstallIsRecoveredOnceAndTheUpdaterReadsTheInstalledSource
-// (recover_interrupted_unix_test.go:75), ported to the one-service tip. A killed install's pending mark makes
-// paperboatd's next start (RecoverInterrupted, install_recovery_unix_test.go) or the next install put the kept
-// copies back. This fixture has no mark: it is the next install, carrying the previous source, that overwrites the
-// killed attempt's candidate files, drops their stale kept copies, and the record reads the installed (previous)
-// source again, exactly once.
+// With no pending mark, the next install overwrites a killed attempt's candidate files, drops its
+// stale kept copies, and the record reads the installed source again, exactly once.
 func TestInterruptedInstallIsRecoveredOnceAndTheUpdaterReadsTheInstalledSource(t *testing.T) {
 	h, _ := testHost(t, "linux")
 	source := sourceBinary(t)

@@ -8,9 +8,8 @@ import (
 	"github.com/pinksaucepasta/paperboat/shared/serverclock"
 )
 
-// TestCarrierSourceJudgesAdmissionsOnTheServerClock: the server issues carrier admissions that live 2 minutes; a
-// machine whose clock is 10 minutes ahead must still accept a fresh one (X-27: every carrier was refused as expired,
-// the machine went offline and inbound calls failed for the whole skew).
+// TestCarrierSourceJudgesAdmissionsOnTheServerClock: admissions live 2 minutes, so a machine with a
+// skewed clock must still accept a fresh one.
 func TestCarrierSourceJudgesAdmissionsOnTheServerClock(t *testing.T) {
 	sent := time.Now()
 	serverNow := sent.Add(-10 * time.Minute) // the server is 10 minutes behind this machine's clock

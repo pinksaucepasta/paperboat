@@ -1,10 +1,8 @@
-// Package transfername decides whether a machine of a given platform can store a received file under a name.
-//
-// A sender checks the names before it sends so the user is told which file and why; the receiver checks them again when
-// it admits the batch, so no other client (console, SDK, team request) can make it fail halfway or rename silently.
-// Prior art: Taildrop's validateBaseName (feature/taildrop/taildrop.go in ~/ref/tailscale) rejects separators, Windows-invalid
-// characters, surrogates and non-graphic runes, and surrounding white space; this package adds the reserved Windows device
-// names and the trailing dot, and applies the Windows rules only to a Windows receiver.
+// Package transfername decides whether a machine of a given platform can store a received file under a name. A sender
+// checks the names before it sends so the user is told which file and why; the receiver checks them again when it
+// admits the batch, so no other client (console, SDK, team request) can make it fail halfway or rename silently. Path
+// separators, invalid and non-graphic characters, surrounding white space, a trailing dot and reserved device names are
+// refused; the Windows rules apply only to a Windows receiver.
 package transfername
 
 import (
@@ -71,12 +69,10 @@ func windowsRefusal(name string) string {
 	return ""
 }
 
-// Portable is the name a browser on any OS saves a downloaded Inbox file under without changing it: the characters Windows
-// does not allow become "_", a trailing dot or space becomes "_", and a reserved device name gets a leading "_" (what Chrome
-// on Windows does on its own; Linux and macOS browsers keep that result as it is). Invisible format characters (such as
-// U+202E, which shows "exe.txt" for "txt.exe") become "_" too, as Taildrop refuses non-graphic runes, and a name cut to
-// MaxBytes keeps its extension. The Inbox keeps the original name; only
-// the download name is made portable, so the same item is saved under the same name on every OS.
+// Portable is the name a browser on any OS saves a downloaded Inbox file under without changing it: characters Windows
+// does not allow, invisible format characters (U+202E shows "exe.txt" for "txt.exe") and a trailing dot or space become
+// "_", a reserved device name gets a leading "_", and a name cut to MaxBytes keeps its extension. The Inbox keeps the
+// original name; only the download name is made portable.
 func Portable(name string) string {
 	var b strings.Builder
 	for _, r := range name {

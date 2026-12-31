@@ -22,7 +22,7 @@ import (
 	"github.com/pinksaucepasta/paperboat/server/internal/config"
 )
 
-// L11 B6: a destination streams final flow rows after the audit batch, only when include_flows is
+// A destination streams final flow rows after the audit batch, only when include_flows is
 // on, from the end of the flow log at the moment it was turned on, with its own cursor.
 func TestPostgresAuditStreamFlows(t *testing.T) {
 	store := testStore(t)
@@ -85,7 +85,7 @@ func TestPostgresAuditStreamFlows(t *testing.T) {
 		got = append(got, request{r.URL.Path, r.Header.Clone(), string(body)})
 	}))
 	defer srv.Close()
-	s := New(store, activity.New(store, config.Default().Business), config.Default().Business, "test-encryption-key-0123456789abcdef", config.TransactionalMail{From: "a@example.test", ConsoleOrigin: "https://console.example.test"}, false)
+	s := New(store, activity.New(store, config.Default().Business), config.Default().Business, "test-encryption-key-0123456789abcdef", config.TransactionalMail{ConsoleOrigin: "https://console.example.test"})
 	s.client = func() httpDoer { return srv.Client() }
 	take := func() []request {
 		t.Helper()

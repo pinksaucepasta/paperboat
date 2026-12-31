@@ -12,6 +12,7 @@ import (
 	wire "github.com/pinksaucepasta/paperboat/shared/managedssh"
 )
 
+// ManagedSSHTarget reads the machine's SSH target. OSUser is empty for somebody who may change the port but not use SSH.
 func (c *Client) ManagedSSHTarget(ctx context.Context, machineID string, generation uint64) (ManagedSSHTarget, error) {
 	if strings.TrimSpace(machineID) == "" || generation == 0 {
 		return ManagedSSHTarget{}, errors.New("valid managed SSH target identity is required")
@@ -21,7 +22,7 @@ func (c *Client) ManagedSSHTarget(ctx context.Context, machineID string, generat
 	if err := c.do(ctx, http.MethodGet, path, nil, &target); err != nil {
 		return ManagedSSHTarget{}, err
 	}
-	if target.Type != "machine_target" || target.Version != 1 || target.MachineID != machineID || target.MachineGeneration != generation || target.Port == 0 || target.ReconciliationVersion == 0 || strings.TrimSpace(target.OSUser) == "" {
+	if target.Type != "machine_target" || target.Version != 1 || target.MachineID != machineID || target.MachineGeneration != generation || target.Port == 0 || target.ReconciliationVersion == 0 {
 		return ManagedSSHTarget{}, errors.New("paperboat-server returned an invalid managed SSH target")
 	}
 	return target, nil

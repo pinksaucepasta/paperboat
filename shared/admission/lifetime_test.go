@@ -204,8 +204,8 @@ type retryAfterFailure time.Duration
 func (retryAfterFailure) Error() string               { return "control plane unavailable" }
 func (f retryAfterFailure) RetryAfter() time.Duration { return time.Duration(f) }
 
-// A fleet polled a 503-ing control plane once per second per machine (2026-10-22 storm): consecutive
-// transient failures must back off with jitter, up to MaxPollBackoff.
+// Consecutive transient failures back off with jitter up to MaxPollBackoff, so a fleet does not poll an
+// unavailable control plane every second.
 func TestPollFailureDelayBacksOffConsecutiveFailures(t *testing.T) {
 	failure := errors.New("unavailable")
 	if pollFailureDelay(0, nil) != 0 || pollFailureDelay(1, failure) != 0 {
@@ -244,8 +244,8 @@ func TestPollWaitsForRetryAfterBeforeTheNextLookup(t *testing.T) {
 	}
 }
 
-// A refusal being confirmed after an outage must be rechecked on the next tick, not after the backoff the outage
-// built up (#111: a revoked machine kept its carrier for seconds after a control-plane outage).
+// A refusal being confirmed after an outage is rechecked on the next tick, not after the outage's backoff,
+// or a revoked machine keeps its carrier for seconds.
 func TestPollRechecksPendingRevocationWithoutOutageBackoff(t *testing.T) {
 	lease, err := Admit(t.Context(), time.Time{}, nil)
 	if err != nil {

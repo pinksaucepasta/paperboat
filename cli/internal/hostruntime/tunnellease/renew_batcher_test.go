@@ -38,7 +38,7 @@ func batchTestETag(id string, generation int) string {
 	return fmt.Sprintf(`"ptv1:tunnel:%s:%d"`, base64.RawURLEncoding.EncodeToString([]byte(id)), generation)
 }
 
-// F21-168: a machine with many temporary tunnels sends a few batched requests per renewal interval, not one each.
+// A machine with many temporary tunnels sends a few batched requests per renewal interval.
 func TestAPILeaseClientRenewsManyLeasesInAFewRequests(t *testing.T) {
 	const count = 250
 	var batches, singles, largest atomic.Int64

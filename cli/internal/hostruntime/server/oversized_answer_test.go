@@ -15,7 +15,7 @@ import (
 	"github.com/pinksaucepasta/paperboat/cli/internal/hostruntime/protocol"
 )
 
-// An answer over the frame limit used to be dropped without a word: its caller waited until its own timeout.
+// An answer over the frame limit must be reported, not dropped, or the caller waits for its timeout.
 func TestOversizedAnswerBecomesAnErrorForItsRequest(t *testing.T) {
 	ctx, cancel := context.WithTimeout(t.Context(), 20*time.Second)
 	defer cancel()

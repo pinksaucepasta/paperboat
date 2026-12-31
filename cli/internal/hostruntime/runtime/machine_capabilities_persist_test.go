@@ -7,6 +7,8 @@ import (
 	"path/filepath"
 	"testing"
 	"time"
+
+	"github.com/pinksaucepasta/paperboat/cli/internal/hostruntime/filetransfer"
 )
 
 // F5-08 / F21-11: the last applied capability policy holds across a restart while Paperboat is
@@ -90,6 +92,55 @@ func TestARetiredWorkerFollowsTheServicesItsSuccessorIsToldToTurnOff(t *testing.
 		}
 	case <-time.After(5 * time.Second):
 		t.Fatal("the retired worker kept services running that were turned off")
+	}
+	if err := service.Shutdown(t.Context()); err != nil {
+		t.Fatal(err)
+	}
+}
+
+// The limits on file transfers changed after an update handed over: the retired worker, which still moves files, kept the old
+// ones until it exited. The services are the same, so only the limits differ in what its successor saves.
+func TestARetiredWorkerFollowsTheFileTransferLimits(t *testing.T) {
+	path := filepath.Join(t.TempDir(), "machine-capabilities.json")
+	services := machineCapabilityPolicy{Schema: machineCapabilitiesSchemaV1, Desired: machineCapabilitySelection{Files: true}}
+	worker := func() *machineCapabilityController {
+		c := newMachineCapabilityController(nil)
+		c.transfers = filetransfer.NewPolicyStore(filetransfer.DefaultPolicy)
+		c.Persist(path, 4)
+		if err := c.Apply(t.Context(), services); err != nil {
+			t.Fatal(err)
+		}
+		return c
+	}
+	old := worker()
+	service := &runtimeObservationService{sender: &runtimeObservationSender{capabilitiesController: old}, timeout: time.Second}
+	loopEnded := make(chan struct{})
+	close(loopEnded)
+	service.cancel, service.done = func() {}, loopEnded
+	service.Retire(t.Context())
+
+	next := worker()
+	limits := filetransfer.DefaultPolicy
+	limits.Revision, limits.MaxConcurrentTransfers, limits.RetentionSeconds = "changed", 1, 3600
+	if err := next.transfers.Update(limits); err != nil {
+		t.Fatal(err)
+	}
+	if err := next.Apply(t.Context(), services); err != nil {
+		t.Fatal(err)
+	}
+	for deadline := time.Now().Add(5 * time.Second); old.transfers.Current() != limits; time.Sleep(10 * time.Millisecond) {
+		if time.Now().After(deadline) {
+			t.Fatalf("the retired worker has %+v", old.transfers.Current())
+		}
+	}
+	for _, broken := range []string{"{", `{"installation_generation":4,"desired":{"files":true}}`} {
+		if err := os.WriteFile(path, []byte(broken), 0o600); err != nil {
+			t.Fatal(err)
+		}
+		time.Sleep(2 * retiredPolicyPoll)
+		if old.transfers.Current() != limits || !old.Enabled("file-transfer.v1") {
+			t.Fatalf("the file %q changed the retired worker: %+v", broken, old.transfers.Current())
+		}
 	}
 	if err := service.Shutdown(t.Context()); err != nil {
 		t.Fatal(err)

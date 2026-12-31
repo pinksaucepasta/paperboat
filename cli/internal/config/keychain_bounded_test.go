@@ -6,7 +6,7 @@ import (
 	"time"
 )
 
-// A Keychain call that never answers ends with the credential-store refusal instead of hanging `pb pair` (X-28).
+// A Keychain call that never answers ends with the credential-store refusal instead of hanging.
 func TestBoundedKeychainGivesUpOnACallThatNeverAnswers(t *testing.T) {
 	previous := keychainCallTimeout
 	keychainCallTimeout = 50 * time.Millisecond

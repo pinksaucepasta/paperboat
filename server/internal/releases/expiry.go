@@ -12,7 +12,7 @@ import (
 // ExpiryWarnBefore is how long before a signed metadata role expires the operator is told. It sits well above the
 // refresh cadence of each role (timestamp 24 h lifetime re-signed every 6 h, snapshot 7 d re-signed with it, targets
 // 90 d re-signed on every publish or rollout change, root 2 years offline), so a warning means the refresh is not
-// happening. Prior art: TUF spec 5.3.10 (expiry is the freshness guarantee a client enforces).
+// happening.
 var ExpiryWarnBefore = map[string]time.Duration{
 	"timestamp": 12 * time.Hour,
 	"snapshot":  3 * 24 * time.Hour,

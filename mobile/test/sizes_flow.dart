@@ -78,7 +78,11 @@ Future<List<String>> sizesFlow(
         ),
         laptop,
         for (var i = 0; i < 40; i++)
-          Machine(id: 'm-$i', alias: 'host-$i', shared: i > 30),
+          Machine(
+            id: 'm-$i',
+            alias: 'host-$i',
+            ownerAccount: i > 30 ? 'a2' : 'a1',
+          ),
       ]);
     }
     ..terminals = [
@@ -170,7 +174,8 @@ Future<List<String>> sizesFlow(
   await step(() async {
     final core = home();
     await boot(core);
-    await tap(find.byTooltip('Open terminal on nas'));
+    await tap(find.byTooltip('Actions for nas'));
+    await tap(find.text('Open terminal'));
     core.emit(
       const TerminalEvent(
         handle: 'h1',

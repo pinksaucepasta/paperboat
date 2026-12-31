@@ -49,7 +49,7 @@ func ownerCatalog(t testing.TB) (context.Context, *Connections, Descriptor, Desc
 	if err != nil {
 		t.Fatal(err)
 	}
-	// Publish through the real PublishSessions (report T5(3)): statedir points at this fixture, so the
+	// Publish through the real PublishSessions: statedir points at this fixture, so the
 	// catalog is the production SessionsCatalogRoot under it.
 	restore := statedir.SetBaseForTest(filepath.Join(root, "state"), filepath.Join(root, "run"))
 	t.Cleanup(restore)

@@ -1,6 +1,6 @@
 #!/bin/sh
-# Fresh-host qualification of the one-liner installer (S4-02/S4-04) in a throwaway systemd
-# container: install, health, idempotent re-run, uninstall, reinstall, data removal.
+# Fresh-host check of the one-line installer in a throwaway systemd container: install, health, repeat
+# run, uninstall, reinstall, data removal.
 #   qualify-fresh-host.sh --base ubuntu:24.04 [--platform linux/amd64]
 #   qualify-fresh-host.sh --base ubuntu:20.04 --expect-refusal
 #   qualify-fresh-host.sh --base ubuntu:24.04 --published https://<get host>/selfhost
@@ -50,6 +50,7 @@ fi
 case "$arch" in x86_64) arch=amd64;; aarch64) arch=arm64;; *) fail "unexpected architecture $arch";; esac
 if [ -z "$published" ]; then
 step "build the $arch package and installer"
+export PAPERBOAT_SELFHOST_DOCS_URL=https://docs.example.test/
 export PAPERBOAT_SELFHOST_ADDRESS_URL=https://address.example.test/selfhost/address
 # Server mode is not qualified here; its images only need to be valid references for the build.
 unused=example.test/unused@sha256:$(printf '%064d' 0)

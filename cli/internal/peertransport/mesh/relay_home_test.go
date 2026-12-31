@@ -247,7 +247,7 @@ func TestAnsweredRegionIsAReplyRouteNotTheHome(t *testing.T) {
 	s.peerReadyMu.Lock()
 	s.peerReady = map[key.NodePublic]*meowWait{peer: w}
 	s.peerReadyMu.Unlock()
-	s.meowed(peer, two.RegionID, w.nonce, testStart)
+	s.meowed(peer, two.RegionID, meowed{nonce: w.nonce, start: testStart})
 	select {
 	case <-w.ready:
 	default:

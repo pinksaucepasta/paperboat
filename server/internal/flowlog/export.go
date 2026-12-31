@@ -19,15 +19,13 @@ const exportPageRows = 500
 
 // CSVHeader is the export's column order: the documented flow shape flattened.
 var CSVHeader = []string{"id", "started_at", "last_seen", "ended_at", "duration_ms", "open", "source_account_id", "source_email", "source_machine_id",
-	"source_machine_name", "destination_machine_id", "destination_machine_name", "destination_target", "protocol", "path_mode", "path_node_id",
+	"source_machine_name", "destination_machine_id", "destination_machine_name", "destination_target", "protocol", "path_mode", "path_node_id", "path_node_name",
 	"bytes_up", "bytes_down", "outcome", "reason", "count", "access_session_id"}
 
-// Export writes the workspace's flows matching q (newest first, at most AuditExportMaxRows) to w as "csv" or
-// "jsonl" (one JSON flow a line). Like the activity export, every page re-checks authorization in its own short
-// transaction and is written after it ends, so a slow client pins nothing. The first page's transaction also
-// writes flow_log.exported, before any byte is streamed (a failed audit write means no export, and a download
-// cut short is still recorded); the row count is therefore not in the event. A personal workspace gets the plan
-// check (409 plan_required) before the Team-only refusal.
+// Export writes the workspace's flows matching q (newest first, at most AuditExportMaxRows) as "csv" or "jsonl". Every
+// page re-checks authorization in its own short transaction, so a slow client pins nothing. The first one also writes
+// flow_log.exported before any byte is streamed (no audit write, no export). A personal workspace gets the plan check
+// (409 plan_required) before the Team-only refusal.
 func (s *Reader) Export(ctx context.Context, account string, scope workspace.Scope, q Query, format string, w io.Writer) error {
 	if !slices.Contains(activity.Formats, format) {
 		return ErrInvalid
@@ -113,7 +111,7 @@ func (e *encoder) flow(f Flow) error {
 		}
 		return e.csv.Write(activity.CSVSafe([]string{f.ID, f.StartedAt.UTC().Format(time.RFC3339Nano), f.LastSeen.UTC().Format(time.RFC3339Nano), ended,
 			strconv.FormatInt(f.DurationMS, 10), strconv.FormatBool(f.Open), f.Source.AccountID, f.Source.Email, f.Source.MachineID, f.Source.MachineName,
-			f.Destination.MachineID, f.Destination.MachineName, f.Destination.Target, f.Protocol, f.Path.Mode, f.Path.NodeID,
+			f.Destination.MachineID, f.Destination.MachineName, f.Destination.Target, f.Protocol, f.Path.Mode, f.Path.NodeID, f.Path.NodeName,
 			strconv.FormatInt(f.BytesUp, 10), strconv.FormatInt(f.BytesDown, 10), f.Outcome, f.Reason, strconv.Itoa(f.Count), f.AccessSessionID}))
 	}
 	raw, err := RowJSON(f)

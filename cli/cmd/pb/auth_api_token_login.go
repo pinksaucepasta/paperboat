@@ -17,12 +17,12 @@ import (
 	"github.com/pinksaucepasta/paperboat/shared/serverclock"
 )
 
-// apiTokenLogin signs this computer in with an API token instead of browser approval (PLAN
-// F18-06): the server turns the token into a CLI session of its creator that carries the token,
+// apiTokenLogin signs this computer in with an API token instead of browser approval:
+// the server turns the token into a CLI session of its creator that carries the token,
 // so pb works as usual within the token's scope. The token comes from --api-token (- reads stdin) or
 // PAPERBOAT_API_TOKEN and is never saved; the session ends when the token is revoked or expires.
 func apiTokenLogin(c *command.Context, token string) error {
-	if token == "-" { // like docker login --password-stdin: keeps the token out of argv
+	if token == "-" { // keeps the token out of argv
 		data, err := io.ReadAll(io.LimitReader(os.Stdin, 4096))
 		if err != nil {
 			return fmt.Errorf("read the API token from stdin: %w", err)
@@ -44,8 +44,8 @@ func apiTokenLogin(c *command.Context, token string) error {
 		return invocationError(err)
 	}
 	cfg.SetServer(issuer)
-	// A headless machine (SSH or CI, no unlocked Keychain) keeps the session in owner-only files, as a
-	// browser sign-in and a recipe pairing do (a test Mac over SSH: Keychain exit 36).
+	// A headless machine (SSH or CI, no unlocked Keychain) keeps the session in owner-only files, as a browser sign-in
+	// and a recipe pairing do.
 	store, err := loginProfileStore(c.Context, c.ErrWriter, cfg, issuer)
 	if err != nil {
 		return err
@@ -93,7 +93,7 @@ func apiTokenSignIn(c *command.Context, cfg *config.Config, store config.Profile
 		t, me = readd.session, readd.me
 	} else {
 		label := "API token on " + firstNonEmpty(loginDeviceName(), runtime.GOOS)
-		// On a paired machine the session becomes that machine's login, as a browser login there (F18-06).
+		// On a paired machine the session becomes that machine's login, as a browser login there.
 		machineID, err := deps.localMachineID(cfg)
 		if err != nil {
 			return err

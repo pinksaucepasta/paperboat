@@ -6,7 +6,7 @@ import (
 	"testing"
 )
 
-// command rows C144/C146/C159/C005: typos in command groups exited 0.
+// Typos in command groups must not exit 0.
 func TestCommandGroupsRejectUnknownWordsAndListJSON(t *testing.T) {
 	for _, group := range [][]string{{"env", "grants"}, {"env", "host"}, {"env", "vault"}} {
 		var out bytes.Buffer

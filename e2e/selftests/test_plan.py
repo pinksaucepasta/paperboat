@@ -95,11 +95,10 @@ class Order(unittest.TestCase):
 
 
 class Placement(unittest.TestCase):
-    """User rule 2026-12-17: a Linux machine is an unprivileged container, else a privileged one, else a real host, and a
+    """A Linux machine is an unprivileged container, else a privileged one, else a real host, and a
     real host only for a row that says in one line why it cannot run in any container (Row.real)."""
 
     def test_no_row_is_placed_heavier_than_it_needs_and_a_real_host_has_its_reason(self):
-        # G-09 was on a real host only because G-37 shared its presence group
         with mock.patch.dict('os.environ', {'E2E_PACK': ''}):
             groups, own = plan.group_cells(meta.collect(), copies=1, containers=plan.packs(), limit=plan.LIMIT)
             for ids, platform in [(g.ids, g.platform) for g in groups] + [([t.id], p) for t, p, _ in own]:

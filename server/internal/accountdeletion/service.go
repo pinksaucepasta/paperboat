@@ -87,19 +87,33 @@ func (s *Service) Delete(ctx context.Context, user auth.User, signedInAt time.Ti
 	if !strings.EqualFold(strings.TrimSpace(confirmEmail), strings.TrimSpace(user.PrimaryEmail)) {
 		return ErrConfirmationMismatch
 	}
+	return s.erase(ctx, user.ID, "active", nil)
+}
+
+// EraseWaiting erases the account of somebody who waits for approval; ErrAccountNotActive: they do not wait any more. record is
+// written with it. Nobody gets a confirmation mail: the address need not be theirs.
+func (s *Service) EraseWaiting(ctx context.Context, userID string, record func(context.Context, *db.Tx) error) error {
+	return s.erase(ctx, userID, auth.StatusWaiting, record)
+}
+
+// erase erases an account that has this status.
+func (s *Service) erase(ctx context.Context, userID, status string, record func(context.Context, *db.Tx) error) error {
 	// The account's ENV lock is held as a session lock before the transaction begins and its teams' locks are
 	// the transaction's first statements, so the deletion waits only for this account and its teams, and its
 	// snapshot already holds what they wrote. A team joined between the read and the locks retries the deletion.
 	for attempt := 1; ; attempt++ {
-		locked, err := accountTeams(ctx, s.db.Pool(), user.ID)
+		locked, err := accountTeams(ctx, s.db.Pool(), userID)
 		if err != nil {
 			return fmt.Errorf("account deletion: list teams: %w", err)
 		}
-		if err := s.erasePeerStateFirst(ctx, user.ID, locked); err != nil {
+		if err := s.erasePeerStateFirst(ctx, userID, status, locked); err != nil {
 			return err
 		}
-		err = s.db.InTxUnderSessionLock(ctx, user.ID, environment.VaultAccountLockSeed, func(ctx context.Context, tx *db.Tx) error {
-			return s.eraseTx(ctx, tx, user.ID, locked)
+		err = s.db.InTxUnderSessionLock(ctx, userID, environment.VaultAccountLockSeed, func(ctx context.Context, tx *db.Tx) error {
+			if err := s.eraseTx(ctx, tx, userID, status, locked); err != nil || record == nil {
+				return err
+			}
+			return record(ctx, tx)
 		})
 		if !errors.Is(err, errTeamsChanged) || attempt == 3 {
 			return err

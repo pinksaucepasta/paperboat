@@ -68,7 +68,7 @@ def doctor_overall(device):
         timeout=2400, needs=['account', 'devices:2', 'published-release', 'dev-build'],
         breaks={'floor-not-set': 'the floor is never set, so the official build is never refused and the refusal '
                                  'step fails within its bound'},
-        proof_pending='not run live yet: sets the configured environment\'s update floor; coordinator runs it')
+        proof_pending='not run live yet: it sets the update floor of the configured environment')
 def run(t):
     account = t.account()
     official = t.device('official')  # claimed first: the host budget walks this body with no processes allowed

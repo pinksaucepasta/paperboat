@@ -91,7 +91,11 @@ func searchSources(opts Options) []searchSource {
 		page, err := opts.Tunnels.ListTunnels(ctx, tunnelRequestContext(p, s.r), "", s.limit+1)
 		out := []searchItem{}
 		for _, t := range page.Items {
-			out = append(out, searchItem{ID: t.ID, Name: t.Name, Detail: hostOf(t.StableEndpoint), MachineID: t.CreatedByHostID, Address: t.StableEndpoint})
+			item := searchItem{ID: t.ID, Name: t.Name, Detail: hostOf(t.StableEndpoint), MachineID: t.CreatedByHostID, Address: t.StableEndpoint}
+			if t.ExpiresAt != nil && !t.ExpiresAt.After(time.Now()) { // it has ended: nothing to open or copy
+				item.Detail, item.Address = "Ended", ""
+			}
+			out = append(out, item)
 		}
 		return out, err
 	})
@@ -113,6 +117,8 @@ func searchSources(opts Options) []searchSource {
 				item.Detail, item.Address = v.Target, v.Address
 			case v.Kind == wire.KindSubnet:
 				item.Detail = "Subnet " + v.Target
+			case v.Kind == wire.KindHostPort:
+				item.Detail, item.Address = "Port "+strconv.Itoa(v.Port)+" of "+v.Target, v.FQDN
 			case v.Scope != wire.ScopeAllMachines && opts.Config.LocalAccessBaseDomain != "": // a name of every machine has an address per machine
 				item.Address = v.FQDN
 			}
@@ -132,7 +138,7 @@ func searchSources(opts Options) []searchSource {
 		return out, err
 	})
 	add(opts.Recipes != nil, "recipe", func(ctx context.Context, s searchQuery) ([]searchItem, error) {
-		list, err := opts.Recipes.List(workspace.WithInventoryFilters(ctx, workspace.InventoryFilters{Q: s.q}), s.account, s.ws)
+		list, _, err := opts.Recipes.List(workspace.WithInventoryFilters(ctx, workspace.InventoryFilters{Q: s.q}), s.account, s.ws, s.limit+1, 0)
 		out := []searchItem{}
 		for _, v := range list {
 			out = append(out, searchItem{ID: v.ID, Name: v.Name})
@@ -151,7 +157,7 @@ func searchSources(opts Options) []searchSource {
 		if s.ws.TeamID == "" {
 			return nil, nil
 		}
-		page, err := opts.Teams.Members(ctx, s.account, s.ws.TeamID, s.q, "", s.limit+1)
+		page, err := opts.Teams.Members(ctx, s.account, s.ws.TeamID, s.q, false, "", s.limit+1)
 		return searchItems(page.Items, func(m teams.Member) searchItem {
 			if m.DisplayName == "" {
 				return searchItem{ID: m.AccountID, Name: m.Email}

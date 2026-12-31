@@ -11,8 +11,7 @@ import (
 	"github.com/pinksaucepasta/paperboat/cli/internal/hostruntime/enrollment"
 )
 
-// G-32: the renewal lines with reason and error_class reached no log on a host (no stderr; diagnostics dropped the
-// message and attrs; telemetry forwards only errors). Both lines keep their bounded fields in the diagnostics record.
+// The renewal lines keep their bounded reason and error_class fields in the diagnostics record.
 func TestRenewalAttemptFieldsReachDiagnostics(t *testing.T) {
 	recorder := diagnostics.NewMemoryRecorder()
 	handler := processDiagnosticHandler{recorder: recorder, component: "paperboat-daemon"}

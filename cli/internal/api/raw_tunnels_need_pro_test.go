@@ -12,7 +12,7 @@ import (
 	"github.com/pinksaucepasta/paperboat/cli/internal/config"
 )
 
-// R7 b: a Free public TCP tunnel is refused in the tunnel error schema with the plan and limit as details
+// A Free public TCP tunnel is refused in the tunnel error schema with the plan and limit as details
 // (server httpapi writeTunnelLimitReached, TestRawTunnelsOnFreeNeedPro). pb must print "TCP and UDP tunnels
 // need Pro", not the generic plan-limit text it printed while the server sent no details.
 func TestCreateTCPTunnelOnFreeSaysNeedsPro(t *testing.T) {

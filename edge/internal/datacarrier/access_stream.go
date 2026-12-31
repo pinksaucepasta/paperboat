@@ -47,16 +47,11 @@ func (s *Server) AcceptBrowserTerminalOutputStream(ctx context.Context) (*Stream
 	return stream, open, nil
 }
 
-// AcceptAccessStream accepts a host-initiated access request on an already
-// authenticated carrier. It authenticates only the immutable connector-v1
-// carrier identity and stream kind. Private route authorization is deliberately
-// performed by edgehttp's PrivateAccessStreamBridge after its bounded machine
-// proof envelope has been decoded, so this method cannot accidentally treat a
-// carrier connection as route permission.
-//
-// The returned stream owns one carrier permit and must be closed by the bridge.
-// The acceptance context controls only the accept and preface read; it does not
-// cancel the returned stream after a successful handoff.
+// AcceptAccessStream accepts a host-initiated access request on an authenticated carrier. It checks only
+// the carrier identity and stream kind: route authorization is done by edgehttp's
+// PrivateAccessStreamBridge, so a carrier connection is never taken as route permission.
+// The returned stream owns one carrier permit and must be closed by the bridge. ctx bounds only the accept
+// and preface read.
 func (s *Server) AcceptAccessStream(ctx context.Context) (*Stream, StreamOpen, error) {
 	stream, open, err := s.acceptDataStream(ctx, false)
 	if err != nil {

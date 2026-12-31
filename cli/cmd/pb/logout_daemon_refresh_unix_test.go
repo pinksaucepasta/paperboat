@@ -20,10 +20,8 @@ import (
 	"github.com/pinksaucepasta/paperboat/cli/internal/localapi"
 )
 
-// update-matrix S3_signed_out_P2 (CircleCI 4298, 4304, 4451, 4547): pb logout left the running daemon reporting
-// the signed-in machine until its next refresh, so the updater's pre-swap baseline was "ready" and the new version,
-// which read the store and reported signed out, was rolled back as worse. Logout must make the daemon refresh, after
-// the credentials are gone.
+// pb logout must make the running daemon refresh, after the credentials are gone: otherwise the updater's baseline
+// sees a signed-in machine and rolls the new version back as worse when it reports signed out.
 func TestLogoutMakesTheDaemonReportTheSignOut(t *testing.T) {
 	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		_, _ = io.WriteString(w, `{"data":{}}`)
