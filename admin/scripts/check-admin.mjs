@@ -70,6 +70,8 @@ async function signedIn(session) {
       new URL(r.url()).origin !== new URL(ORIGIN).origin &&
       !r.url().startsWith("data:") &&
       !r.url().startsWith("blob:") &&
+      // A download comes from the file storage.
+      new URL(r.url()).pathname !== "/files/bundle.zip" &&
       // Making the GitHub App sends the browser there.
       !r.url().startsWith("https://github.example.test/settings/apps/new")
     )
@@ -485,8 +487,20 @@ try {
       await related.getByText("21–21 of 21").waitFor()
       await related.getByText(reference("rel17")).waitFor()
       await open(`/errors/${reference("bundle")}`)
-      await has("They sent a diagnostic bundle")
+      await has("184 kB")
+      await has("Kept until")
       await has("Jonas Lindqvist")
+      await shot("errors-bundle")
+      const [file] = await Promise.all([p.waitForEvent("download"), button("Download")])
+      expect(file.suggestedFilename() === "paperboat-bundle.zip", `downloaded ${file.suggestedFilename()}`)
+      const link = `/v1/admin/support/${reference("bundle")}/bundle`
+      fixture.failing.add(link)
+      await button("Download")
+      await has("This part is unavailable.")
+      fixture.failing.delete(link)
+      await open(`/errors/${reference("unfinished")}`)
+      await has("has not finished")
+      expect((await main().getByRole("button", { name: "Download" }).count()) === 0, "an unfinished upload downloads")
     },
   )
   await step(

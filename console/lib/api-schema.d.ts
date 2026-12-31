@@ -3614,7 +3614,10 @@ export interface paths {
         };
         get?: never;
         put?: never;
-        /** Authorize one explicit redacted diagnostic bundle upload */
+        /**
+         * Authorize one explicit redacted diagnostic bundle upload
+         * @description The server deletes a bundle 14 days after its upload is authorized.
+         */
         post: operations["post_v1_diagnostic_upload_intent"];
         delete?: never;
         options?: never;
@@ -5056,6 +5059,26 @@ export interface paths {
          * @description Current active operator account and separate operator session required. See docs/runbooks/operator-admin.md. Audited before disclosure; unavailable auditing fails closed.
          */
         get: operations["admin_support_lookup"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/v1/admin/support/{reference}/bundle": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Download the diagnostic bundle of a support reference
+         * @description Current active operator account and separate operator session required. See docs/runbooks/operator-admin.md. Each download is written to the operator audit log before the link is answered; unavailable auditing fails closed.
+         */
+        get: operations["admin_support_bundle_download"];
         put?: never;
         post?: never;
         delete?: never;
@@ -15904,8 +15927,23 @@ export interface components {
                 sentry_search_url: string;
                 dropped_records: number;
                 message: string;
-                /** @description Someone (owner_id) sent a diagnostic bundle that holds this reference. */
-                diagnostic_bundle_uploaded: boolean;
+                /** @description The diagnostic bundle that someone (owner_id) sent with this reference, or null. */
+                diagnostic_bundle: {
+                    /**
+                     * @description unfinished: the upload was started and has not arrived.
+                     * @enum {string}
+                     */
+                    state: "uploaded" | "unfinished";
+                    /** Format: date-time */
+                    sent_at: string;
+                    /** Format: int64 */
+                    bytes: number;
+                    /**
+                     * Format: date-time
+                     * @description When the server deletes it.
+                     */
+                    kept_until: string;
+                } | null;
             };
         };
         SupportStatusResponse: {
@@ -31700,6 +31738,78 @@ export interface operations {
                 };
             };
             /** @description Evidence, provider or audit unavailable; outcome may require checking target state */
+            503: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+        };
+    };
+    admin_support_bundle_download: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                reference: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description A link that downloads the bundle from the file storage and works for one minute. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": {
+                        data: {
+                            /** Format: uri */
+                            url: string;
+                        };
+                    };
+                };
+            };
+            /** @description Invalid reference */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description Browser authentication required */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description Operator session or capability required */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description No finished bundle for this reference, or its file is no longer in the storage */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description File storage or audit unavailable */
             503: {
                 headers: {
                     [name: string]: unknown;

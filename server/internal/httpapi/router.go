@@ -1025,6 +1025,7 @@ func registerAuthRoutes(mux *http.ServeMux, opts Options) {
 		var uploadLookup supportUploadLookup // a nil *Service must not become a non-nil interface
 		if opts.DiagnosticUploads != nil {
 			uploadLookup = opts.DiagnosticUploads
+			mux.Handle("GET /v1/admin/support/{reference}/bundle", operatorRoute(opts, supportBundleDownload(opts.DiagnosticUploads, opts.OperatorAudit)))
 		}
 		mux.Handle("GET /v1/admin/support/{reference}", operatorRoute(opts, supportLookup(opts.SupportReports, uploadLookup, true, opts.Config.Reporting.IssueURL)))
 		mux.Handle("GET /v1/support/{reference}", requireAnyAuth(opts.Auth, opts.DeviceAuth, supportLookup(opts.SupportReports, uploadLookup, false, "")))

@@ -4,6 +4,7 @@ import (
 	"context"
 	"crypto/sha256"
 	"encoding/hex"
+	"errors"
 	"io"
 	"log/slog"
 	"net/http"
@@ -17,6 +18,7 @@ import (
 	"github.com/pinksaucepasta/paperboat/server/internal/auth"
 	"github.com/pinksaucepasta/paperboat/server/internal/config"
 	"github.com/pinksaucepasta/paperboat/server/internal/db"
+	"github.com/pinksaucepasta/paperboat/server/internal/diagnosticuploads"
 	"github.com/pinksaucepasta/paperboat/server/internal/operatorauth"
 	"github.com/pinksaucepasta/paperboat/server/internal/supportreport"
 )
@@ -131,6 +133,7 @@ func TestSupportConnectedReferenceAndRoleRevocation(t *testing.T) {
 	if selfResponse.Code != http.StatusOK || !strings.Contains(selfResponse.Body.String(), `"status":"recorded"`) || strings.Contains(selfResponse.Body.String(), "synthetic_failure") || strings.Contains(selfResponse.Body.String(), owner) || selfResponse.Header().Get("Cache-Control") != "no-store" {
 		t.Fatal("owner support lookup lost availability or disclosed internal evidence")
 	}
+	testSupportBundleDownload(t, database, service, accounts, cfg, owner, operatorID, operatorToken, token)
 	if _, err = database.Pool().Exec(ctx, `UPDATE operator_accounts SET role='operations' WHERE id=$1`, operatorID); err != nil {
 		t.Fatal(err)
 	}
@@ -138,5 +141,69 @@ func TestSupportConnectedReferenceAndRoleRevocation(t *testing.T) {
 	lookup.ServeHTTP(response, request)
 	if response.Code != 403 || strings.Contains(response.Body.String(), "synthetic_failure") {
 		t.Fatal("revoked operator retained access")
+	}
+}
+
+// An operator gets a link to the bundle and the log says so; a customer, another reference, an expired and an unfinished
+// upload get none, and neither does anyone while the storage fails.
+func testSupportBundleDownload(t *testing.T, database *db.DB, reports *supportreport.Service, accounts *auth.Service, cfg config.Config, owner, operatorID, operatorToken, customerToken string) {
+	ctx := context.Background()
+	cli := "cli_" + owner
+	if _, err := database.Pool().Exec(ctx, `INSERT INTO cli_client_sessions(id,user_id,client_id,client_label,device_type,os,scopes,state,created_at,approved_at) VALUES($1,$2,$1,'Test','desktop','test',ARRAY['diagnostics:upload'],'active',now(),now())`, cli, owner); err != nil {
+		t.Fatal(err)
+	}
+	defer database.Pool().Exec(ctx, `DELETE FROM cli_client_sessions WHERE id=$1`, cli)
+	defer database.Pool().Exec(ctx, `DELETE FROM diagnostic_upload_intents WHERE user_id=$1`, owner)
+	sent := func(state string, age time.Duration) string {
+		reference := supportreport.NewReference()
+		id := "diagnostic_" + reference[len("support_"):]
+		created := time.Now().Add(-age)
+		if _, err := database.Pool().Exec(ctx, `INSERT INTO diagnostic_upload_intents(id,user_id,cli_client_session_id,operation_key,request_hash,correlation_id,object_key,expected_bytes,sha256,categories,state,created_at,expires_at,retain_until,uploaded_at,object_etag)
+ VALUES($1,$2,$3,$1,sha256('a'),$4,'diagnostics/'||$1||'/0123456789abcdef.zip',42,sha256('b'),ARRAY['manifest'],$5::text,$6::timestamptz,$6::timestamptz+interval '15 minutes',$7,CASE WHEN $5::text='uploaded' THEN $6::timestamptz END,CASE WHEN $5::text='uploaded' THEN 'etag' END)`,
+			id, owner, cli, reference, state, created, created.Add(diagnosticuploads.Retention)); err != nil {
+			t.Fatal(err)
+		}
+		return reference
+	}
+	repository, err := diagnosticuploads.NewSQLRepository(database, audit.NewWriter(database))
+	if err != nil {
+		t.Fatal(err)
+	}
+	objects := &diagnosticObjectsStub{}
+	uploads, err := diagnosticuploads.New(repository, objects)
+	if err != nil {
+		t.Fatal(err)
+	}
+	router := NewRouter(Options{Config: cfg, SupportReports: reports, DiagnosticUploads: uploads, Auth: accounts, OperatorAuth: &operatorauth.Service{Store: database}, OperatorAudit: audit.NewWriter(database), Logger: slog.New(slog.NewTextHandler(io.Discard, nil))})
+	get := func(path, cookie, value string) *httptest.ResponseRecorder {
+		request := httptest.NewRequest("GET", "/v1/admin/support/"+path, nil)
+		request.AddCookie(&http.Cookie{Name: cookie, Value: value})
+		response := httptest.NewRecorder()
+		router.ServeHTTP(response, request)
+		return response
+	}
+	finished := sent("uploaded", time.Hour)
+	if r := get(finished, operatorSessionCookie, operatorToken); r.Code != 200 || !strings.Contains(r.Body.String(), `"diagnostic_bundle":{"state":"uploaded"`) || !strings.Contains(r.Body.String(), `"bytes":42`) {
+		t.Fatalf("lookup of a bundle: %d %s", r.Code, r.Body.String())
+	}
+	if r := get(finished+"/bundle", auth.DevSessionCookieName, customerToken); r.Code != 403 {
+		t.Fatalf("a customer's session downloads a bundle: %d %s", r.Code, r.Body.String())
+	}
+	for name, reference := range map[string]string{"another reference": supportreport.NewReference(), "expired": sent("uploaded", diagnosticuploads.Retention+time.Minute), "never finished": sent("pending", time.Minute)} {
+		if r := get(reference+"/bundle", operatorSessionCookie, operatorToken); r.Code != 404 || !strings.Contains(r.Body.String(), "diagnostic_upload_not_found") {
+			t.Fatalf("%s: %d %s", name, r.Code, r.Body.String())
+		}
+	}
+	objects.statErr = errors.New("storage down")
+	if r := get(finished+"/bundle", operatorSessionCookie, operatorToken); r.Code != 503 || !strings.Contains(r.Body.String(), "diagnostic_upload_unavailable") {
+		t.Fatalf("storage down: %d %s", r.Code, r.Body.String())
+	}
+	objects.statErr = nil
+	if r := get(finished+"/bundle", operatorSessionCookie, operatorToken); r.Code != 200 || !strings.Contains(r.Body.String(), "https://objects.example.test/diagnostics/") {
+		t.Fatalf("download: %d %s", r.Code, r.Body.String())
+	}
+	var events int
+	if err := database.Pool().QueryRow(ctx, `SELECT count(*) FROM audit_events WHERE actor_user_id=$1 AND event_type='diagnostic_bundle.downloaded' AND resource_id=$2 AND targets @> jsonb_build_array(jsonb_build_object('type','account','id',$3::text))`, operatorID, finished, owner).Scan(&events); err != nil || events != 1 {
+		t.Fatalf("%d downloads in the audit log, want 1: %v", events, err)
 	}
 }

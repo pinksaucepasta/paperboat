@@ -1981,7 +1981,6 @@ devstack
 diagnose
 diagnostic
 diagnostic_bundle
-diagnostic_bundle_uploaded
 diagnostic_cleanup_failed
 diagnostic_log_queue
 diagnostic_storage
@@ -3769,6 +3768,7 @@ keeper
 keeping
 keeps
 kept
+kept_until
 kernel
 key
 key_alg

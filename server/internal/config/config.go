@@ -563,8 +563,7 @@ type Diagnostics struct {
 	ForcePathStyle bool   `json:"force_path_style"`
 	// ObjectInternalAddress (host:port) is where the server's own calls to it connect, over plain HTTP. Presigned URLs
 	// always name the public endpoint.
-	ObjectInternalAddress string        `json:"object_internal_address"`
-	Retention             time.Duration `json:"retention"`
+	ObjectInternalAddress string `json:"object_internal_address"`
 }
 
 type Secrets struct {
@@ -755,7 +754,6 @@ func Default() Config {
 				DeliveryTimeout: 10 * time.Minute, MaxPendingSpoolBytes: 2_000_000_000,
 			},
 		},
-		Diagnostics:  Diagnostics{Retention: 14 * 24 * time.Hour},
 		Retention:    defaultRetention(),
 		NodeCapacity: defaultNodeCapacity(),
 		Recordings:   defaultRecordings(),
@@ -1051,7 +1049,7 @@ func (c Config) Validate() error {
 		if err != nil || endpoint.Host == "" || endpoint.User != nil || endpoint.RawQuery != "" || endpoint.Fragment != "" || endpoint.Path != "" || endpoint.Scheme != "https" && !(c.Environment != EnvironmentProduction && endpoint.Scheme == "http") {
 			errs = append(errs, fmt.Errorf("diagnostics.object_endpoint must be an HTTPS origin"))
 		}
-		if !validStorageName(c.Diagnostics.ObjectRegion, 1, 128) || !validStorageName(c.Diagnostics.ObjectBucket, 3, 63) || c.Diagnostics.Retention < 24*time.Hour || c.Diagnostics.Retention > 30*24*time.Hour || len(c.Secrets.DiagnosticsAccessKey) < 3 || len(c.Secrets.DiagnosticsSecretKey) < 8 {
+		if !validStorageName(c.Diagnostics.ObjectRegion, 1, 128) || !validStorageName(c.Diagnostics.ObjectBucket, 3, 63) || len(c.Secrets.DiagnosticsAccessKey) < 3 || len(c.Secrets.DiagnosticsSecretKey) < 8 {
 			errs = append(errs, fmt.Errorf("diagnostics object storage configuration is incomplete or invalid"))
 		}
 		// Plain HTTP: the address must be this machine or its private network.
