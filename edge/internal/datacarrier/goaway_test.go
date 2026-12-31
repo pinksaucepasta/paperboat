@@ -10,7 +10,7 @@ import (
 	"github.com/pinksaucepasta/paperboat/shared/connectorprotocol"
 )
 
-// Audit T10: a host that is going away says so on its carrier; the edge then opens no new
+// A host that is going away says so on its carrier; the edge then opens no new
 // streams on it while the streams already open keep working. A notice the host may not send
 // (edge_draining) or a malformed one changes nothing.
 func TestHostGoawayDrainsTheCarrierAndKeepsOpenStreams(t *testing.T) {

@@ -35,7 +35,7 @@ type IngressSnapshot struct {
 const ingressDecisionsPath = "/v1/edge/ingress/desired-state"
 
 // IngressDecisions returns the current snapshot for this edge process; a non-empty version is the
-// one the edge holds (F21-38).
+// one the edge holds.
 func (c *HTTPClient) IngressDecisions(ctx context.Context, nodeID, epoch, version string) (IngressSnapshot, error) {
 	if connectorprotocol.ValidateIdentifier(nodeID) != nil || connectorprotocol.ValidateOpaqueEpoch(epoch) != nil {
 		return IngressSnapshot{}, ErrControlInvalid
@@ -73,9 +73,7 @@ func (c *HTTPClient) IngressDecisions(ctx context.Context, nodeID, epoch, versio
 		return IngressSnapshot{}, ErrControlUnavailable
 	}
 	// A decision this edge cannot accept refuses only its own name. Rejecting the whole snapshot would
-	// freeze every other name on the last good one (2026-11-11: one file-origin temporary tunnel the edge did not
-	// know made the test host 404 every name created after it). Prior art: tailscale's netmap drops one invalid
-	// peer, not the map (ipn/ipnlocal).
+	// freeze every other name on the last good one.
 	now := time.Now().UTC()
 	valid := output.Decisions[:0]
 	var rejected []string

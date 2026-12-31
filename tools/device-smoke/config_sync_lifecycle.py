@@ -525,7 +525,7 @@ def main():
                 edit_repository(local_bare, repository_text)
             finally:
                 resume_sync()
-            # the restarted machine has no remote revision until it reports one; force needs it (G-22 linux)
+            # the restarted machine has no remote revision until it reports one; force needs it
             wait('the machine reports its repository revision', lambda: my_status(alias).get('remote_revision'))
 
         def force_pull():

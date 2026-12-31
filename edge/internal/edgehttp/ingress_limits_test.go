@@ -358,7 +358,7 @@ func TestIngressRetainsTransferAndCleanupCauses(t *testing.T) {
 	next.Release()
 }
 
-// Audit T11: the server's configured set replaces the defaults on new and current keys alike,
+// The server's configured set replaces the defaults on new and current keys alike,
 // and an invalid set changes nothing.
 func TestServerIngressLimitsApplyToCurrentKeys(t *testing.T) {
 	registry, err := NewDataCarrierRouteRegistry(DataCarrierRouteRegistryConfig{})

@@ -10,8 +10,7 @@
 # hostname in live discovery, unioned with the client's, so no DNS view leaves the host answering). The host
 # records origin offline only when the client sent the offline header (pb ssh always does:
 # localdaemon/source.go hostRulesPeerStream) AND its signed network config is past its refresh hint
-# (tailnet/authority.go OutOfSync: now >= current.ExpiresAt, server/internal/peersessions/network.go:459
-# admission.Expiry = cli_auth mint_proof_lifetime, 2 min by default). The outage is therefore 150 s
+# (admission.Expiry = cli_auth mint_proof_lifetime, 2 min by default). The outage is therefore 150 s
 # (> 120 s hint); the 45 s outage of ssh_control_outage.sh is too short for 'offline'. A verify step right
 # after the routes land (before the outage window) requires every blocked address to time out from the
 # target; a completed connect fails the check with counts only, never the addresses. After the routes are
@@ -81,7 +80,7 @@ grep -qx SSH_OK <<<"$out" || finish FAIL "pb ssh did not run before the outage: 
 # machines, control regions, tunnel and runtime base domains; the local-access alias domain is peer DNS,
 # never blocked, so the direct peer path stays open). Each hostname resolves to A+AAAA on the TARGET, unioned
 # with the client's view, so a DNS view that differs between the two cannot leave the host answering (its
-# signed network stays current until EVERY refresh fails: tailnet/authority.go OutOfSync, past the 2 min hint).
+# signed network stays current until EVERY refresh fails, past the 2 min hint).
 api=$(ssh "$HOST" "$CT_DOCKER exec -u $CT_USER $TARGET sed -n 's/.*\"server_url\": *\"https:\\/\\/\\([^\"]*\\)\".*/\\1/p' $CT_HOME/.config/paperboat/config.json" 2>/dev/null)
 [ -n "$api" ] || finish FAIL "could not read server_url from the target container"
 disc=$(ssh "$HOST" "$CT_DOCKER exec $TARGET curl -fsS -m 10 https://$api/v1/client-configuration" 2>/dev/null)
@@ -181,7 +180,7 @@ bad=; total=; read -r bad total <<<"$(sed -n 's/.*VERIFY bad=\([0-9]*\) total=\(
 [ "$total" -gt 0 ] || finish FAIL "control-plane verify ran no checks"
 [ "$bad" = 0 ] || finish FAIL "control-plane verify failed: $bad of $total addresses still connect"
 
-# the outage must outlast the signed network's refresh hint (2 min) so the host's OutOfSync is true
+# the outage must outlast the signed network's refresh hint (2 min) so the host's config is past it
 blackholed_at=$(date +%s)
 sleep "$OUTAGE_SECS"
 # while still blackholed, one real ssh: the client always sends the offline header, the host records

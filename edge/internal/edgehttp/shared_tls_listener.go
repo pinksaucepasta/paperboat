@@ -298,7 +298,7 @@ func (l *SharedTLSListener) dispatch(conn net.Conn, forwarded bool) {
 		return
 	}
 	if !authorizedHTTPS && !infrastructureHTTPS {
-		// A stopped tunnel no holder took above gets TLS for its "machine offline" page (G-17), at once instead of a 404.
+		// A stopped tunnel no holder took above gets TLS for its "machine offline" page, at once instead of a 404.
 		if l.tunnelOffline(host) || l.awaitAdmission(conn, host, hostInDecisions(decisions, host), https) {
 			authorizedHTTPS = true
 		} else {

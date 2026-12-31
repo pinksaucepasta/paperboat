@@ -1,6 +1,6 @@
 #!/bin/bash
 # Windows strict IPv6-only check: a Windows Sandbox on the Windows device reaches the world only through a WireGuard
-# tunnel to a NAT64/DNS64 bed on a Linux host (the Linux test host). Replaces the hand-built bed of R-X-38-O.
+# tunnel to a NAT64/DNS64 bed on a Linux host (the Linux test host).
 # Needs: a logged-in interactive desktop on the Windows device (Windows Sandbox only starts there), SMOKE_WINDOWS_PASSWORD via vic.sh, ssh the Linux test host.
 # Bed on the Linux test host (tayga NAT64 64:ff9b::/96, unbound DNS64 on fd38:0:0:1::1, wg interface x38ow) must already exist.
 # The bed needs TCP MSS clamping on the WireGuard interface (both families, -i and -o x38ow, TCPMSS --clamp-mss-to-pmtu in

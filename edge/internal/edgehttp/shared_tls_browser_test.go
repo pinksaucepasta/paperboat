@@ -497,7 +497,6 @@ func TestSharedTLSListedNameWithNoCarrierReachesTheHTTPSHandler(t *testing.T) {
 		host      *string
 		listed    *atomic.Bool
 	}{"server withheld": {withheld, &withheld.host, &withheld.failed},
-		// G-17: a stopped tunnel with no holder to forward to answered the unknown-name 404 on this edge.
 		"tunnel stopped": {stopped, &stopped.host, &stopped.stopped}} {
 		t.Run(name, func(t *testing.T) { testListedNameReachesTheHTTPSHandler(t, c.authority, c.host, c.listed) })
 	}

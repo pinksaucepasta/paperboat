@@ -288,7 +288,7 @@ func (g gatedListener) Accept() (net.Conn, error) {
 	return g.Listener.Accept()
 }
 
-// Audit T3: a long-lived TLS passthrough stream cannot starve new HTTPS connections, because the listener holds
+// A long-lived TLS passthrough stream cannot starve new HTTPS connections, because the listener holds
 // no node-wide slot for either.
 func TestTLSPassthroughStreamsAreForwardedWithoutALimit(t *testing.T) {
 	probe, err := net.Listen("tcp", "127.0.0.1:0")

@@ -9,11 +9,10 @@ import (
 	"time"
 )
 
-// Edge-wide limits per client address (edge abuse plan, layers L2 and L3): the flood floor. A
+// Edge-wide limits per client address: the flood floor. A
 // flood comes from a few addresses at abnormal rates; a popular link comes from many addresses
 // that each behave normally, so limits keyed by address stop the first and never the second.
-// IPv4 addresses are keyed whole, IPv6 by /64 (one host's usual allocation). Prior art: zrok's
-// public frontend limits per client IP; ngrok's rate-limit action keyed on conn.client_ip.
+// IPv4 addresses are keyed whole, IPv6 by /64 (one host's usual allocation).
 
 // Rate is one token bucket's refill per second and burst.
 type Rate struct{ PerSecond, Burst float64 }

@@ -821,7 +821,7 @@ func (answeredFailure) DiagnosticResponse() (string, string) {
 	return "server request req_1", `{"code":"x"}`
 }
 
-// A refused control request's fault carries who answered and the body excerpt (FIX-EDGE-USAGE).
+// A refused control request's fault carries who answered and the body excerpt.
 func TestObserveFailureKeepsTheResponder(t *testing.T) {
 	reporter := &Reporter{localFault: func(Fault) {}}
 	ctx := WithSupportReference(context.Background(), "support_01234567-89ab-4def-8123-456789abcdef")

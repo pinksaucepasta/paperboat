@@ -80,11 +80,11 @@ PACKAGE_KEYS = {
     "e2e-multi": ((PB._replace(targets=AMD64), Build("server", ("./ee/e2e",), AMD64, test=True, cgo="1")), (), None),
     # test_ssh_mac_rows.py reads these; the other smoke tests read no Go file
     "smoke": ((), ("cli/cmd/pb/ssh_command.go", "cli/internal/hostruntime/service/service.go", "cli/internal/hostruntime/hostinstall/tray_darwin.go"), None),
-    # cli/tools/package-smoke.sh and .ps1 build pb for the release targets (build-release-asset.sh:77 mkwinres for the Windows resources)
+    # cli/tools/package-smoke.sh and .ps1 build pb for the release targets (build-release-asset.sh mkwinres for the Windows resources)
     "package": ((Build("cli", ("./cmd/pb",), ALL_PB), Build("cli", ("./tools/mkwinres",), (("linux", "amd64"), ("windows", "amd64")))), (), None),
-    # tools/ci-job.sh edge_extras (:228): the drain machine's test binary is built in cli
+    # tools/ci-job.sh edge_extras: the drain machine's test binary is built in cli
     "edge": ((Build("cli", ("./cmd/browserterminal-wasm",), AMD64, test=True, cgo="1"),), (), ("cli",)),
-    # console/scripts/build-terminal-wasm.sh:13 and build-environment-vault-wasm.sh:39
+    # console/scripts/build-terminal-wasm.sh and build-environment-vault-wasm.sh
     # and console/scripts/check-shared-page.mjs, which screenshots the page tunnelmanager's test writes
     "console": ((Build("cli", ("./cmd/browserterminal-wasm", "./cmd/environmentvault-wasm"), WASM),
                  Build("cli", ("./internal/hostruntime/tunnelmanager",), AMD64, test=True, cgo="1")),
@@ -96,7 +96,7 @@ PACKAGE_KEYS = {
     # tools/test-web-images.sh: the console image builds its WASM, the core image the server
     "core-web": ((Build("cli", ("./cmd/browserterminal-wasm", "./cmd/environmentvault-wasm"), WASM),
                   Build("server", ("./cmd/paperboat-server",), AMD64)), (), None),
-    # mobile.yml: the Go core's vet and tests (go: ./mobile; pages: ./internal/splitdns) and gomobile bind (mobile/tool/build-core.sh:24)
+    # mobile.yml: the Go core's vet and tests (go: ./mobile; pages: ./internal/splitdns) and gomobile bind (mobile/tool/build-core.sh)
     "mobile": ((Build("cli", ("./mobile", "./internal/splitdns"), AMD64, test=True, cgo="1"),
                 Build("cli", ("./mobile",), (("android", "arm64"), ("android", "amd64")), cgo="1")), (), GO),
 }

@@ -449,7 +449,7 @@ func TestControlAttemptPreservesTypedCauseStatusAndRecovery(t *testing.T) {
 	}
 }
 
-// Audit T11: the heartbeat answer carries the server's edge ingress limits; a server without
+// The heartbeat answer carries the server's edge ingress limits; a server without
 // them (204) leaves the answer empty, and an invalid set is refused, never applied.
 func TestHeartbeatAnswerCarriesIngressLimits(t *testing.T) {
 	answer := ""
@@ -500,7 +500,7 @@ func TestNodeAnswerDrainDeadlineIsValidated(t *testing.T) {
 	}
 }
 
-// F21-38: the client sends the version of the route answer it holds and keeps it when the
+// The client sends the version of the route answer it holds and keeps it when the
 // server answers "unchanged", so an idle edge does not re-receive its whole route set.
 func TestHTTPClientRouteSnapshotAsksForAVersion(t *testing.T) {
 	var sent []string
@@ -577,7 +577,7 @@ func TestControlFailureIsReportedOnlyByTheReportingProcess(t *testing.T) {
 	}
 }
 
-// F21-168: an edge's route snapshot is every route of that node across all accounts, so it arrives in pages of the
+// An edge's route snapshot is every route of that node across all accounts, so it arrives in pages of the
 // server's size. One answer of 1,000 tunnels was 1.1 MB, over the 1 MiB of a control document, and the edge dropped it whole.
 // A page has a number of routes, not a size: routes with many domains make one of more than 1 MiB, as here.
 func TestHTTPClientReadsARouteSnapshotPageByPage(t *testing.T) {
@@ -643,8 +643,7 @@ func TestHTTPClientRefusesARouteSnapshotThatChangedBetweenPages(t *testing.T) {
 	}
 }
 
-// F21-168: a node reports every route it serves. One request of 1,000 took longer than the edge's control timeout, was
-// cancelled and rolled back each time, and no route was ever reported ready; reports go in batches that commit on their own.
+// A node reports every route it serves; reports go in batches that commit on their own.
 func TestHTTPClientReportsRouteObservationsInBatches(t *testing.T) {
 	var sizes []int
 	client := controlClient(t, func(r *http.Request) (*http.Response, error) {
@@ -670,8 +669,7 @@ func TestHTTPClientReportsRouteObservationsInBatches(t *testing.T) {
 	}
 }
 
-// A refused control request names who answered and what it said: the prod edge logged usage 400s the server's log
-// never showed, and the failure carried only the status (FIX-EDGE-USAGE).
+// A refused control request names who answered and what it said.
 func TestRefusedControlRequestKeepsResponderAndBodyExcerpt(t *testing.T) {
 	answer := func(header, value, body string) *HTTPClient {
 		return controlClient(t, func(*http.Request) (*http.Response, error) {

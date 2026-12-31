@@ -224,7 +224,7 @@ def wait_for(terminal, pattern, timeout, what, since=0):
 
 END = r'PBE2E-END-(\d+)'
 # The line pb's own browser approval prints, then the link. A link is taken only whole: it ends in ?code=<user code>
-# (server/internal/auth/device.go:221-223), and that code has one form (randomUserCode: 4-4 of 32 characters), so a
+# (server/internal/auth/device.go), and that code has one form (randomUserCode: 4-4 of 32 characters), so a
 # half-received link does not match. Nothing after it is relied on: ConPTY sends no line end there.
 USER_CODE = r'[2-9A-HJ-NP-Z]{4}-[2-9A-HJ-NP-Z]{4}'
 APPROVAL = (r'Open this link on any device to sign in and approve this computer:\s+'

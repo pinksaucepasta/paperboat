@@ -11,8 +11,7 @@ import (
 	"time"
 )
 
-// processRunning reports whether the process's Done channel is still open
-// (the Process.Running method was deleted as dead).
+// processRunning reports whether the process's Done channel is still open.
 func processRunning(p *Process) bool {
 	select {
 	case <-p.Done():

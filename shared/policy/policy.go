@@ -51,7 +51,7 @@ const (
 )
 
 // MachineCapabilities are the actions that are machine capabilities on the server
-// (teams.MachineCapabilities); TestMachineCapabilitiesMatchServer keeps them equal.
+// (teams.MachineCapabilities).
 var MachineCapabilities = []string{ActionTerminal, ActionExec, ActionManagedSSH, ActionFiles, ActionTunnelManage, ActionPrivateAccess}
 
 // MachineActions is what "*" expands to: every action on a machine target.

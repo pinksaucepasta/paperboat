@@ -203,7 +203,7 @@ const controlIdleConnsPerHost = 64
 // 5 min), so a request is not written onto a connection the proxy has just closed.
 const controlIdleConnTimeout = 90 * time.Second
 
-// controlTransport is the transport of every control request: HTTP/1.1 as before, with idle connections kept warm.
+// controlTransport is the transport of every control request: HTTP/1.1, with idle connections kept warm.
 func controlTransport(tlsConfig *tls.Config, dial func(context.Context, string, string) (net.Conn, error)) *http.Transport {
 	if dial == nil {
 		dial = httptransport.DialIPv4First
