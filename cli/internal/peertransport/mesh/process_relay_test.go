@@ -436,8 +436,21 @@ func TestAGoodbyeLeavesAnotherLivingEngineAlone(t *testing.T) {
 		defer close(left)
 		old.peerLeft(p.clientKey.Public(), meowPing{start: newStartID(2), keep: newStartID(8), left: true})
 	}()
+	more := make(chan struct{})
+	go func() { // one goodbye waits, the others are dropped
+		defer close(more)
+		time.Sleep(leftSilence / 4)
+		for range 1000 {
+			old.peerLeft(p.clientKey.Public(), meowPing{start: newStartID(2), keep: newStartID(8), left: true})
+		}
+	}()
 	for began := time.Now(); time.Since(began) < 2*leftSilence; time.Sleep(200 * time.Millisecond) {
 		p.answers("the older process's stream", stream, "old", time.Second)
+	}
+	select {
+	case <-more:
+	default:
+		t.Fatal("a second goodbye waits beside the first")
 	}
 	if !p.has(old) {
 		t.Fatal("a goodbye of the computer's new process ended its older one's stream")

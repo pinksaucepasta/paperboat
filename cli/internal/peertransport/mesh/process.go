@@ -129,7 +129,25 @@ func (s *Server) peerLeft(peer key.NodePublic, goodbye meowPing) {
 	}
 	defer s.background.Done()
 	if had != goodbye.start {
-		for wait := time.After(leftWait); s.silence(peer) < leftSilence; {
+		s.peerReadyMu.Lock()
+		waiting := s.leaving[peer]
+		mak.Set(&s.leaving, peer, true)
+		s.peerReadyMu.Unlock()
+		if waiting {
+			return // one goodbye waits for all
+		}
+		defer func() {
+			s.peerReadyMu.Lock()
+			defer s.peerReadyMu.Unlock()
+			delete(s.leaving, peer)
+		}()
+		for wait := time.After(leftWait); ; {
+			if now, _ := noted(); now != had {
+				return // it asked meanwhile
+			}
+			if s.silence(peer) >= leftSilence {
+				break
+			}
 			select {
 			case <-time.After(leftSilence / 8):
 			case <-wait:
@@ -137,9 +155,6 @@ func (s *Server) peerLeft(peer key.NodePublic, goodbye meowPing) {
 			case <-s.closingContext().Done():
 				return
 			}
-		}
-		if now, _ := noted(); now != had {
-			return // it asked meanwhile
 		}
 	}
 	diagnosticlog.TryInfo("native underlay session", "stage", "peer_left")

@@ -106,6 +106,7 @@ type Server struct {
 	// brings its peer back when it is heard (heardAgain). peerReadyMu guards it.
 	spokenFor map[key.NodePublic]key.DiscoPublic
 	asking    map[key.NodePublic]bool // peers being asked in the background, true to ask once more (askAgain); peerReadyMu guards it
+	leaving   map[key.NodePublic]bool // peers whose goodbye waits for silence (peerLeft); peerReadyMu guards it
 	flowsMu   sync.Mutex              // guards flows; taken last
 	flows     map[key.NodePublic]*peerFlows
 	// closing ends the background handshakes (awaitRelayOrDirect) when the Server closes; background counts them so
