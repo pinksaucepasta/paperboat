@@ -276,7 +276,7 @@ export const deleteInboxFile = (machineId: string, workspace: string, fileId: st
 /** Sends an Inbox file to one of the account's app machines: a machine keeps a copy until the app collects it. */
 export async function sendInboxFileToPhone(machineId: string, fileId: string, appId: string, workspace: string) {
   // A large file on a slow disk: the machine answers after a while that it is still copying, and is asked again.
-  for (let delivery: string | undefined; ; ) {
+  for (let delivery: string | undefined; ;) {
     const answer = await post<Data<"/v1/machines/{machine_id}/inbox/{file_id}/send", "post">>(
       `${filePath(machineId, fileId)}/send?${new URLSearchParams({ workspace })}`,
       { app_id: appId, ...(delivery && { delivery_id: delivery }) },
