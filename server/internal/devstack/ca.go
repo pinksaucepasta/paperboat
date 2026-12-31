@@ -17,6 +17,7 @@ import (
 	"net"
 	"os"
 	"path/filepath"
+	"slices"
 	"time"
 
 	"github.com/pinksaucepasta/paperboat/server/internal/tunnelcert"
@@ -34,7 +35,8 @@ const (
 	leafLifetime = 80 * 24 * time.Hour // under the 90 days the server takes
 )
 
-// OpenCA reads the authority in directory (ca.pem, ca.key), or makes it for domain.
+// OpenCA reads the authority in directory (ca.pem, ca.key), or makes it for domain. One of another domain is replaced: nothing
+// would trust its certificates for this one.
 func OpenCA(directory, domain string) (*CA, error) {
 	path, keyPath := filepath.Join(directory, "ca.pem"), filepath.Join(directory, "ca.key")
 	if _, err := os.Stat(path); errors.Is(err, os.ErrNotExist) {
@@ -58,6 +60,12 @@ func OpenCA(directory, domain string) (*CA, error) {
 	certificate, err := x509.ParseCertificate(certificateBlock.Bytes)
 	if err != nil {
 		return nil, fmt.Errorf("read %s: %w", path, err)
+	}
+	if !slices.Equal(certificate.PermittedDNSDomains, []string{domain}) {
+		if err := os.Remove(path); err != nil {
+			return nil, err
+		}
+		return OpenCA(directory, domain)
 	}
 	key, err := x509.ParseECPrivateKey(keyBlock.Bytes)
 	if err != nil {

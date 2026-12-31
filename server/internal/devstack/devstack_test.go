@@ -1,6 +1,7 @@
 package devstack
 
 import (
+	"crypto/ecdsa"
 	"crypto/tls"
 	"crypto/x509"
 	"io/fs"
@@ -43,6 +44,25 @@ func TestCAIsForItsDomainOnly(t *testing.T) {
 		if (err == nil) != trusted {
 			t.Errorf("%s: trusted = %v (%v), want %v", name, err == nil, err, trusted)
 		}
+	}
+}
+
+func TestCAOfAnotherDomainIsReplaced(t *testing.T) {
+	directory := t.TempDir()
+	first, err := OpenCA(directory, "localhost")
+	if err != nil {
+		t.Fatal(err)
+	}
+	second, err := OpenCA(directory, "dev.example.test")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if second.certificate.Equal(first.certificate) || !second.certificate.PublicKey.(*ecdsa.PublicKey).Equal(&second.key.PublicKey) {
+		t.Fatal("the authority of the first domain is used for the second")
+	}
+	again, err := OpenCA(directory, "dev.example.test")
+	if err != nil || !again.certificate.Equal(second.certificate) {
+		t.Fatalf("the next start has another authority (%v)", err)
 	}
 }
 
