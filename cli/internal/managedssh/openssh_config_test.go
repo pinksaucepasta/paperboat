@@ -425,10 +425,11 @@ func TestOwnedOpenSSHListsTheSpellingsOfAWindowsUserAndKeepsOthersExact(t *testi
 	}
 	text := string(rendered)
 	// OpenSSH users are case-sensitive and ssh_config(5) patterns have only * ? and !: a Windows target lists the registered
-	// spelling and the lowercase, uppercase and capitalized ones; a Linux or macOS user stays exactly as registered.
+	// spelling, the lowercase and uppercase ones and those with one or two capitals; a Linux or macOS user stays exactly as registered.
 	for _, want := range []string{
-		`Match host win-target.machines.example.test user "Tester,tester,TESTER"`,
-		`Match host runner.machines.example.test user "runneradmin,RUNNERADMIN,Runneradmin"`,
+		`Match host win-target.machines.example.test user "Tester,tester,TESTER,TEster,TeSter,`,
+		`Match host runner.machines.example.test user "runneradmin,RUNNERADMIN,Runneradmin,`,
+		`,RunnerAdmin,`,
 		`Match host linux.machines.example.test user "Deploy"`,
 	} {
 		if !strings.Contains(text, want) {
@@ -439,7 +440,7 @@ func TestOwnedOpenSSHListsTheSpellingsOfAWindowsUserAndKeepsOthersExact(t *testi
 	if !ok || len(parsed.Targets) != 3 || parsed.Targets[0].User != "Tester" || !parsed.Targets[0].AnyCaseUser || !parsed.Targets[1].AnyCaseUser || parsed.Targets[2].User != "Deploy" || parsed.Targets[2].AnyCaseUser {
 		t.Fatalf("the fragment must parse back to the registered users and their case rules: ok=%v %+v", ok, parsed.Targets)
 	}
-	if _, ok := parseOwnedOpenSSH([]byte(strings.Replace(text, `"Tester,tester,TESTER"`, `"Tester,tester,TESTER,Tester"`, 1)), testEndings); ok {
+	if _, ok := parseOwnedOpenSSH([]byte(strings.Replace(text, `"Tester,tester,TESTER,`, `"Tester,tester,TESTER,Tester,`, 1)), testEndings); ok {
 		t.Fatal("a spelling list other than ours must not parse as ours")
 	}
 }

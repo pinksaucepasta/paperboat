@@ -8,7 +8,6 @@ import (
 	"strconv"
 	"strings"
 	"unicode"
-	"unicode/utf8"
 
 	"github.com/pinksaucepasta/paperboat/shared/sshnames"
 )
@@ -136,25 +135,29 @@ func validCertificateCommand(command string) bool {
 }
 
 // matchUserPattern is the `Match user` pattern list for a registered account: the account as registered and, for an
-// AnyCaseUser target, its lowercase, uppercase and capitalized spellings (the ones people type). shortcut: a mixed
-// spelling such as "tester" is not covered; OpenSSH has no case-insensitive pattern, upgrade only if one appears.
+// AnyCaseUser target, its lowercase and uppercase spellings and those with one or two capitals ("Tester", "JohnSmith"):
+// OpenSSH has no case-insensitive pattern, and "?" for each letter would take other accounts of the same length.
 func matchUserPattern(target OpenSSHAliasTarget) string {
 	patterns := []string{target.User}
 	if target.AnyCaseUser {
 		lower := strings.ToLower(target.User)
-		for _, spelling := range []string{lower, strings.ToUpper(target.User), capitalized(lower)} {
+		add := func(spelling string) {
 			if !slices.Contains(patterns, spelling) {
 				patterns = append(patterns, spelling)
 			}
 		}
+		add(lower)
+		add(strings.ToUpper(target.User))
+		letters := []rune(lower)
+		for first := range letters {
+			for second := first; second < len(letters); second++ {
+				spelling := slices.Clone(letters)
+				spelling[first], spelling[second] = unicode.ToUpper(spelling[first]), unicode.ToUpper(spelling[second])
+				add(string(spelling))
+			}
+		}
 	}
 	return strings.Join(patterns, ",")
-}
-
-// capitalized upper-cases the first letter, not the first byte: a name can start with a multi-byte letter.
-func capitalized(value string) string {
-	first, size := utf8.DecodeRuneInString(value)
-	return string(unicode.ToUpper(first)) + value[size:]
 }
 
 // prefixed puts prefix before every ending, for a Host line.
