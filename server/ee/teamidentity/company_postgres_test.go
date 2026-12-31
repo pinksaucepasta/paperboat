@@ -634,14 +634,15 @@ func TestPostgresCompanySignInIsForMembersAndInvited(t *testing.T) {
 	if err != nil || again.Session.UserID != out.Session.UserID {
 		t.Fatalf("the same person got another account: %+v %v", again, err)
 	}
-	// Removed: the account stays theirs, the team is closed, and coming back needs an invitation.
+	// Removed: the account stays theirs, the team is closed, and the company no longer opens the account.
 	if err = teams.MembershipTx(c.ctx, c.db, func(ctx context.Context, tx *db.Tx) error {
 		return teams.RemoveMemberTx(ctx, tx, c.team, out.Session.UserID)
 	}); err != nil {
 		t.Fatal(err)
 	}
-	_, err = c.signIn("")
-	c.refused("removed from the team", ErrNoAccess, err)
+	c.first("removed from the team", email)
+	_, err = c.signIn(out.Session.UserID)
+	c.refused("removed, with their account open", ErrNoAccess, err)
 	c.is(true, "their account", `SELECT status='active' FROM paperboat.users WHERE id=$1`, out.Session.UserID)
 
 	// "Join on first sign-in" takes everybody from the company.

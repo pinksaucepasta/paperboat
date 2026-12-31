@@ -13,7 +13,7 @@ import (
 // same page makes a company's account the person's own, because it proves the mailbox; from then on the company does not
 // open it either.
 
-// ErrCompanyAccountFirst: the company vouched for the person, whose account it did not make.
+// ErrCompanyAccountFirst says that the company vouched for a person whose account it did not make.
 var ErrCompanyAccountFirst = errors.New("this address has an account; sign in to it first, then to the company")
 
 const methodSSO = "SSO"

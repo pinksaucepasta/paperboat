@@ -32,7 +32,7 @@ var (
 	ErrOtherCompanyUser  = errors.New("your account is connected to another company account")
 )
 
-// AccountFirstError: the person has an account the company did not make. They sign in to it on the usual page, then to the
+// AccountFirstError says that the person has an account the company did not make. They sign in to it on the usual page, then to the
 // company, which only connects it. Email is that account's address, when it is the one the company gave.
 type AccountFirstError struct{ Email string }
 
