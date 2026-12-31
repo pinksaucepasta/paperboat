@@ -464,13 +464,15 @@ async function visit(page, look) {
       // Once at full speed, so that its lists know their length; then again, slowly.
       await tab.goto(origin + page.path);
       await settled();
-      await page.act(tab).catch(() => {});
-      await settled();
+      const unready = await page.act(tab).then(() => "", (error) => String(error.message).split("\n")[0].slice(0, 120));
+      // Drawn after the last click: what stood there before it is not what was opened.
+      await settled(await tab.evaluate(() => window.__acted ?? 0));
       await tab.goto("about:blank"); // an address with a # would not load again
       await tab.goto(origin + page.path);
       await settled();
       await slowly(true);
       await measure("act", () => page.act(tab));
+      if (unready) results.at(-1).notes.push(`its first opening failed, so no length was known: ${unready}`);
     } else {
       await slowly(true);
       await measure("open", () => tab.goto(origin + page.path, { waitUntil: "commit" }));
