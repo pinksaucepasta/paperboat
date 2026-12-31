@@ -3563,6 +3563,7 @@ type TeamJitRequest struct {
 	CreatedAt  time.Time
 	RetryAfter sql.NullTime
 	SignedInAt time.Time
+	SsoSession sql.NullString
 }
 
 type TeamMachineGrant struct {
@@ -3598,6 +3599,7 @@ type TeamMember struct {
 	SsoBypassRecordedAt  sql.NullTime
 	DirectoryUserID      sql.NullString
 	DirectoryRoleKept    bool
+	SsoSession           sql.NullString
 	DirectoryReturns     sql.NullString
 }
 

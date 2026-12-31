@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"net/http"
+	"net/url"
 	"strings"
 	"time"
 
@@ -30,9 +31,13 @@ func (s *Service) CreateOwnSessionTx(ctx context.Context, tx *db.Tx, userID, met
 	return s.createSessionTx(ctx, tx, userID, method, rules.Lifetime())
 }
 
-// CreateCompanySessionTx signs userID in on this browser after the company sign-in of team.
-func (s *Service) CreateCompanySessionTx(ctx context.Context, tx *db.Tx, userID, team string) (Session, error) {
-	session, err := s.createSessionTx(ctx, tx, userID, "company", s.sessionPolicy.LoginLifetime)
+// CompanyMethod is how sessions.method (migration 1349) of every session that the company of team opened begins.
+func CompanyMethod(team string) string { return "company:" + url.QueryEscape(team) + ":" }
+
+// CreateCompanySessionTx signs userID in on this browser after the company sign-in of team. sid is the session's name at the
+// company, empty when it gives none.
+func (s *Service) CreateCompanySessionTx(ctx context.Context, tx *db.Tx, userID, team, sid string) (Session, error) {
+	session, err := s.createSessionTx(ctx, tx, userID, CompanyMethod(team)+url.QueryEscape(sid), s.sessionPolicy.LoginLifetime)
 	if err != nil {
 		return Session{}, err
 	}
