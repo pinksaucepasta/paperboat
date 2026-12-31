@@ -4717,6 +4717,7 @@ network_unavailable
 network_unreachable
 network_waiting
 networkadaptation
+networking
 networkmonitor
 networkrecovery
 networks
@@ -5288,6 +5289,7 @@ panic_recovery
 panicked
 paperboat
 paperboat-dev
+paperboat-dev-services
 paperboat-managed
 paperboat-server
 paperboat-tuf
