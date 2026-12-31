@@ -119,7 +119,7 @@ GROUPS = {
     "cli": (("cli",), ["cli-lint", "cli-extras", *shards("cli", 5)]),
     "relay": (("relay",), ["relay"]),
     "edge": (("edge",), ["edge"]),
-    "helper": (("helper",), ["helper"]),
+    "helper": (("helper",), shards("helper", 5)),
     "server": (("server",), ["server-lint", *shards("server", 4)]),
     "scim": ((), ["scim"]),  # ONLY
     "console": (("console",), shards("console", 4)),
