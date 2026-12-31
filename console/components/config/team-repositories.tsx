@@ -1,5 +1,6 @@
 "use client"
 
+import { useCount } from "@/lib/last-count"
 import { DotsThreeVerticalIcon, KeyIcon, PlusIcon, TrashIcon } from "@phosphor-icons/react"
 import { useMutation, useQueryClient } from "@tanstack/react-query"
 import Link from "next/link"
@@ -27,7 +28,7 @@ import { Time } from "@/components/time"
 import { Button } from "@/components/button"
 import { Dialog, DialogContent, DialogTitle } from "@/components/dialog"
 import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuTrigger } from "@/components/dropdown-menu"
-import { Skeleton } from "@/components/ui/skeleton"
+import { TextSkeleton } from "@/components/skeletons"
 
 /** The repositories a team's policy can give its machines (owners and admins). */
 export function TeamRepositories({ team }: { team: string }) {
@@ -48,6 +49,7 @@ export function TeamRepositories({ team }: { team: string }) {
   const [source, setSource] = useState<"github" | "git">("github")
   const toggle = <SourceToggle source={source} onChange={setSource} />
   const items = query.data?.items ?? []
+  const last = useCount("team-repositories", query.data?.items.length, 1)
   const refresh = () => queryClient.invalidateQueries({ queryKey: ["config-sync"] })
   return (
     <section className="flex flex-col gap-3">
@@ -74,9 +76,11 @@ export function TeamRepositories({ team }: { team: string }) {
         {query.isError ? (
           <LoadError what="team repositories" error={query.error} retry={() => query.refetch()} />
         ) : !query.data ? (
-          <div className="flex min-h-14 items-center border-b border-divider">
-            <Skeleton className="h-4 w-48" />
-          </div>
+          Array.from({ length: Math.max(1, last) }, (_, index) => (
+            <div key={index} className="flex min-h-14 items-center border-b border-divider">
+              <TextSkeleton className="w-48" />
+            </div>
+          ))
         ) : items.length === 0 ? (
           <p className="border-b border-divider py-3 text-sm text-muted-foreground">
             Connect the repositories the team’s machines take their files from. Which machines use one is in the access
@@ -296,7 +300,7 @@ function ConnectDialog({
         ) : github.isError ? (
           <LoadError what="your GitHub accounts" error={github.error} retry={() => github.refetch()} />
         ) : !github.data ? (
-          <Skeleton className="my-3 h-4 w-48" />
+          <TextSkeleton line="my-3 text-sm" className="w-48" />
         ) : github.data.accounts.length > 0 ? (
           <GitHubPicker connect={(candidate) => connectTeamRepository(team, candidate.external_id)} onDone={onDone} />
         ) : (

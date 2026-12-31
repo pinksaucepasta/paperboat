@@ -284,7 +284,8 @@ func webSites(c ServerConfig, dir string, web map[string]string, sites ...Site) 
 		fmt.Fprintf(&out, "%s {\n\t%s\n\trespond /healthz 200\n\treverse_proxy %s\n}\n", c.FilesHost(), tls, storageS3)
 	}
 	if c.Tracker != "" {
-		fmt.Fprintf(&out, "%s {\n\t%s\n\trequest_body {\n\t\tmax_size 40MB\n\t}\n\treverse_proxy %s\n}\n", c.Tracker, tls, TrackerAddress)
+		// /healthz only says that the name and its certificate work: GlitchTip has no such page, and nothing waits until it runs.
+		fmt.Fprintf(&out, "%s {\n\t%s\n\trespond /healthz 200\n\trequest_body {\n\t\tmax_size 40MB\n\t}\n\treverse_proxy %s\n}\n", c.Tracker, tls, TrackerAddress)
 	}
 	return out.String()
 }

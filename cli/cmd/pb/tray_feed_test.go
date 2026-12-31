@@ -1251,6 +1251,26 @@ func TestTrayFeedNotifiesWhenTheInboxGrowsAndNeverOnTheFirstRead(t *testing.T) {
 	}
 }
 
+// The mark comes when the company sign-in runs out: the daemon has nothing new to say then.
+func TestTrayFeedMarksATeamWhenItsCompanySignInRunsOut(t *testing.T) {
+	f, _, out := readyFeed(t)
+	now := f.deps.now()
+	f.deps.now = func() time.Time { return now }
+	until := now.Add(time.Hour)
+	snapshot := accountSnapshot(0, map[string]string{})
+	snapshot.Account.Workspaces[1].SignedInUntil = &until
+	f.observeSnapshot(snapshot)
+	const mark = "Team One (needs company sign-in)"
+	if text := out.menuText(t); !strings.Contains(text, "Team One") || strings.Contains(text, mark) {
+		t.Fatalf("before it runs out:\n%s", text)
+	}
+	now = until.Add(time.Minute)
+	f.readLocal(t.Context())
+	if text := out.menuText(t); !strings.Contains(text, mark) {
+		t.Fatalf("after it ran out:\n%s", text)
+	}
+}
+
 // Until the daemon has read the account (just signed in, or its first refresh), the menu says it is loading the
 // machines; the account it then publishes fills the menu.
 func TestTrayFeedShowsLoadingUntilTheDaemonHasTheAccount(t *testing.T) {

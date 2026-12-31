@@ -1,5 +1,6 @@
 "use client"
 
+import { useCount } from "@/lib/last-count"
 import { useMutation, useQueryClient } from "@tanstack/react-query"
 import { toast } from "sonner"
 import { useApiQuery, workspacesQuery, type Workspace } from "@/lib/api"
@@ -42,7 +43,9 @@ export function ShareWithTeam({
       toast.success(active ? `Shared with ${team.name}` : `No longer shared with ${team.name}`)
     },
   })
-  if (inUse.length === 0 && others.length === 0) return null
+  const shows = inUse.length > 0 || others.length > 0
+  useCount("teams", Number(shows)) // for the page before it knows its tunnel
+  if (!shows) return null
   return (
     <Section title="Team">
       {inUse.map((entry) => (

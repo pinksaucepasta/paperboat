@@ -255,7 +255,7 @@ func (f *trayFeed) showAccount() {
 		if f.account != nil {
 			s.Account = f.account.Email
 			for i, workspace := range f.account.Workspaces {
-				s.Workspace = append(s.Workspace, tray.Workspace{ID: workspace.ID, Name: workspace.Name, Kind: workspace.Kind, Active: workspace.ID == f.workspace, NeedsSignIn: workspace.NeedsSignIn})
+				s.Workspace = append(s.Workspace, tray.Workspace{ID: workspace.ID, Name: workspace.Name, Kind: workspace.Kind, Active: workspace.ID == f.workspace, NeedsSignIn: workspace.NeedsSignIn, SignedInUntil: workspace.SignedInUntil})
 				if workspace.ID == f.workspace {
 					current = &f.account.Workspaces[i]
 				}

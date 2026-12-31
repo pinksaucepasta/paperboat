@@ -60,7 +60,7 @@ ALTER TABLE paperboat.sign_in_provider_trips
 
 -- +goose StatementBegin
 -- A member's company sign-in in one team; false when they are no member. A sign-in that ends a refusal tells the team's
--- machines and the member's own endpoints; a repeated one changes nothing and tells nobody.
+-- machines; every one tells the member's own endpoints, whose list of workspaces says until when it counts.
 CREATE FUNCTION paperboat.record_company_signin(team text, account text) RETURNS boolean
  LANGUAGE plpgsql SET search_path TO 'paperboat', 'pg_catalog' AS $$
 DECLARE refused boolean := NOT team_member_sso_ok(team, account);
@@ -72,6 +72,7 @@ BEGIN
   PERFORM publish_team_hosts_peer_network(team);
   PERFORM publish_account_topic(ARRAY[account], 'peer_network');
  END IF;
+ PERFORM publish_account_topic(ARRAY[account], 'machine_access');
  RETURN true;
 END $$;
 -- +goose StatementEnd

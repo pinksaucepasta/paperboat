@@ -6,10 +6,9 @@ import { Button } from "@/components/button"
 import { ErrorBlock } from "@/components/error-block"
 import { TextField } from "@/components/fields"
 import { Label } from "@/components/label"
-import { Facts, Panel } from "@/components/page"
+import { Facts, FactSkeleton, Panel } from "@/components/page"
 import type { DialogControl } from "@/components/row-menu"
 import { Checkbox } from "@/components/ui/checkbox"
-import { Skeleton } from "@/components/ui/skeleton"
 import { operatorAction, useApiQuery, type Schemas } from "@/lib/api"
 import { useEditing } from "@/lib/use-editing"
 
@@ -26,23 +25,19 @@ export function LogDays() {
     <Panel
       title="Logs"
       action={
-        days && (
-          <Button size="lg" variant="outline" onClick={() => setEditing(true)}>
-            Change
-          </Button>
-        )
+        <Button size="lg" variant="outline" disabled={!days} onClick={() => setEditing(true)}>
+          Change
+        </Button>
       }
     >
       {query.isError && !days ? (
         <ErrorBlock what="how long logs are kept" error={query.error} retry={() => query.refetch()} />
-      ) : !days ? (
-        <Skeleton className="h-20 w-full" />
       ) : (
         <Facts
           single
           rows={[
-            ["Audit log", kept(days.audit_days)],
-            ["Network log", kept(days.network_days)],
+            ["Audit log", days ? kept(days.audit_days) : <FactSkeleton key="a" />],
+            ["Network log", days ? kept(days.network_days) : <FactSkeleton key="n" />],
           ]}
         />
       )}

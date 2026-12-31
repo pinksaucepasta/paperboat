@@ -16,7 +16,11 @@ import { Checkbox } from "@/components/ui/checkbox"
 import { Skeleton } from "@/components/ui/skeleton"
 import { Label } from "@/components/label"
 import { send, useApiQuery } from "@/lib/api"
+import { useCount } from "@/lib/last-count"
+import { cn } from "@/lib/utils"
+import { useKeptHeight } from "@/components/kept"
 import type { Problem } from "@/lib/problems"
+import { TextSkeleton } from "@/components/skeletons"
 
 type Incident = {
   id: string
@@ -84,6 +88,15 @@ function State({ state }: { state: string }) {
 export function StatusPage() {
   const query = useStatusPage()
   const page = query.data
+  const length = useCount("components", page?.configured ? page.public.components.length : undefined, 4)
+  // Which of them were not well, a bit each: they say so on the right.
+  const bad = useCount(
+    "bad",
+    page?.configured
+      ? page.public.components.reduce((bits, c, n) => bits + (c.state === "operational" ? 0 : 2 ** n), 0)
+      : undefined,
+  )
+  const [list, height] = useKeptHeight<HTMLUListElement>("components", Boolean(page))
   if (query.isError && !page)
     return <ErrorBlock what="the status page" error={query.error} retry={() => query.refetch()} />
   if (page && !page.configured)
@@ -91,11 +104,16 @@ export function StatusPage() {
   return (
     <>
       <Panel title="What users see now">
-        <ul className="border-t border-divider text-sm">
+        <ul
+          ref={list}
+          style={page ? undefined : { height }}
+          className={cn("border-t border-divider text-sm", !page && "grid auto-rows-fr")}
+        >
           {!page &&
-            [0, 1, 2, 3].map((n) => (
+            Array.from({ length }, (_, n) => (
               <li key={n} className="flex min-h-12 items-center border-b border-divider">
                 <Skeleton className="h-4 w-48" />
+                {Math.floor(bad / 2 ** n) % 2 === 1 && <Skeleton className="ml-auto h-3 w-20" />}
               </li>
             ))}
           {page?.public.components.map((c) => (
@@ -131,8 +149,8 @@ export function StatusPage() {
           ))}
         </ul>
       </Panel>
-      {page && <Incidents page={page} />}
-      {page && <PlannedMaintenance page={page} />}
+      <Incidents page={page} />
+      <PlannedMaintenance page={page} />
     </>
   )
 }
@@ -241,10 +259,25 @@ function UpdateDialog({ incident, ...control }: { incident: Incident } & DialogC
   )
 }
 
-function Incidents({ page }: { page: Shown }) {
+/** A row of either list below while it loads: a title and its line. */
+const LoadingRow = () => (
+  <li className="flex min-h-14 flex-col justify-center border-b border-divider py-2">
+    <TextSkeleton className="w-56" />
+    <TextSkeleton line="text-xs" className="w-40" />
+  </li>
+)
+const NoneLoading = () => (
+  <li className="border-b border-divider py-3">
+    <TextSkeleton className="w-44" />
+  </li>
+)
+
+function Incidents({ page }: { page?: Shown }) {
   const [reporting, setReporting] = useState(false)
   const [updating, setUpdating] = useState<Incident>()
-  const names = Object.fromEntries(page.public.components.map((c) => [c.id, c.name]))
+  const names = Object.fromEntries((page?.public.components ?? []).map((c) => [c.id, c.name]))
+  const length = useCount("incidents", page?.public.incidents.length)
+  const [list, height] = useKeptHeight<HTMLUListElement>("incidents", Boolean(page))
   return (
     <Panel
       title="Incidents"
@@ -254,11 +287,16 @@ function Incidents({ page }: { page: Shown }) {
         </Button>
       }
     >
-      <ul className="border-t border-divider text-sm">
-        {page.public.incidents.length === 0 && (
+      <ul
+        ref={list}
+        style={page ? undefined : { height }}
+        className={cn("border-t border-divider text-sm", !page && "grid auto-rows-fr")}
+      >
+        {!page && (length ? Array.from({ length }, (_, n) => <LoadingRow key={n} />) : <NoneLoading />)}
+        {page?.public.incidents.length === 0 && (
           <li className="border-b border-divider py-3 text-muted-foreground">None in the last 14 days.</li>
         )}
-        {page.public.incidents.map((i) => (
+        {page?.public.incidents.map((i) => (
           <li key={i.id} className="flex flex-col gap-1 border-b border-divider py-3" data-incident={i.id}>
             <div className="flex items-center justify-between gap-4">
               <span className="min-w-0 font-medium wrap-anywhere">{i.title}</span>
@@ -331,10 +369,11 @@ function PlanDialog({ page, ...control }: { page: Shown } & DialogControl) {
   )
 }
 
-function PlannedMaintenance({ page }: { page: Shown }) {
+function PlannedMaintenance({ page }: { page?: Shown }) {
   const client = useQueryClient()
   const [planning, setPlanning] = useState(false)
-  const names = Object.fromEntries(page.public.components.map((c) => [c.id, c.name]))
+  const names = Object.fromEntries((page?.public.components ?? []).map((c) => [c.id, c.name]))
+  const length = useCount("maintenance", page?.public.maintenance.length)
   return (
     <Panel
       title="Maintenance"
@@ -345,10 +384,11 @@ function PlannedMaintenance({ page }: { page: Shown }) {
       }
     >
       <ul className="border-t border-divider text-sm">
-        {page.public.maintenance.length === 0 && (
+        {!page && (length ? Array.from({ length }, (_, n) => <LoadingRow key={n} />) : <NoneLoading />)}
+        {page?.public.maintenance.length === 0 && (
           <li className="border-b border-divider py-3 text-muted-foreground">Nothing planned.</li>
         )}
-        {page.public.maintenance.map((m) => (
+        {page?.public.maintenance.map((m) => (
           <li
             key={m.id}
             className="flex min-h-14 items-center gap-3 border-b border-divider py-2"
@@ -387,7 +427,7 @@ function PlannedMaintenance({ page }: { page: Shown }) {
           </li>
         ))}
       </ul>
-      {planning && <PlanDialog page={page} open onOpenChange={setPlanning} />}
+      {planning && page && <PlanDialog page={page} open onOpenChange={setPlanning} />}
     </Panel>
   )
 }

@@ -75,66 +75,53 @@ const request = cache(async () => {
   return { workspace, get, viewer, state, inApp, search, bare }
 })
 
-type Session = {
-  me?: unknown
-  workspaces?: { items: { id: string; kind: string }[] }
-  billing?: unknown
-  clientConfig?: unknown
-  announcements?: unknown
-}
-
 export const billingPath = (workspace: string) =>
   workspace === "personal" ? "billing/workspaces/personal" : `billing/workspaces/teams/${encodeURIComponent(workspace)}`
+
+/** One read: its query key and what the query keeps, or undefined when the browser has to ask itself. */
+type Read = { key: readonly unknown[]; value: Promise<unknown> }
 
 /**
  * What every page shows (the user menu, the workspace crumb, the quota banner), fetched once per
  * page load, not for a page opened from another. Billing is read in parallel by the selected id; it is kept
  * only when the list confirms that workspace (a stale cookie falls back to personal in the browser, which then fetches its own).
  */
-const session = cache(async (): Promise<Session & { workspace: string }> => {
+const session = cache(async (): Promise<Read[]> => {
   const { workspace, get, inApp, bare } = await request()
-  if (inApp) return { workspace }
+  if (inApp) return []
+  const workspaces = get<{ items: { id: string; kind: string }[] }>("workspaces").then((list) => list?.items)
   // The client configuration names the machines' domain and which features this server has.
   const configRead = get<{ features?: string[] }>("client-configuration")
-  const billingFor = (features?: string[]) =>
-    !bare && features?.includes("billing") ? get(billingPath(workspace)) : undefined
-  const [me, workspaces, billing, clientConfig, announcements] = await Promise.all([
-    get("me"),
-    get<NonNullable<Session["workspaces"]>>("workspaces"),
+  const known = served
+  const clientConfig = configRead.then((config) => {
+    served = config?.features ?? served
+    return config
+  })
+  const billing = async () => {
     // On a cold start, wait for client-configuration so a server without billing is never asked for it.
-    served === undefined
-      ? configRead.then((config) => {
-          if (config?.features) served = config.features
-          return billingFor(config?.features)
-        })
-      : billingFor(served),
-    configRead,
+    const features = known ?? (await configRead)?.features
+    if (!features?.includes("billing")) return
+    const [plan, all] = await Promise.all([get(billingPath(workspace)), workspaces])
+    return all?.some((item) => item.id === workspace) ? plan : undefined
+  }
+  return [
+    { key: queryKeys.me, value: get("me") },
+    { key: queryKeys.workspaces, value: workspaces },
+    { key: queryKeys.clientConfig, value: clientConfig },
     // Optional: the banner and the bell ride with the session, so no page asks for them again.
-    bare ? undefined : get("announcements"),
-  ])
-  served = clientConfig?.features ?? served
-  const confirmed = workspaces?.items.some((item) => item.id === workspace)
-  return confirmed
-    ? { workspace, me, workspaces, billing, clientConfig, announcements }
-    : { workspace, me, workspaces, clientConfig, announcements }
+    ...(bare
+      ? []
+      : [
+          { key: queryKeys.billing(workspace), value: billing() },
+          { key: queryKeys.announcements, value: get("announcements") },
+        ]),
+  ]
 })
 
 /** Maintenance, when that is why the session could not be read. */
 export async function prefetchMaintenance(): Promise<Maintenance | undefined> {
-  await session()
+  await Promise.all((await session()).map((read) => read.value))
   return (await request()).state.maintenance
-}
-
-function seed(
-  queryClient: QueryClient,
-  workspace: string,
-  { me, workspaces, billing, clientConfig, announcements }: Session,
-) {
-  if (me) queryClient.setQueryData(queryKeys.me, me)
-  if (clientConfig) queryClient.setQueryData(queryKeys.clientConfig, clientConfig)
-  if (announcements) queryClient.setQueryData(queryKeys.announcements, announcements)
-  if (workspaces) queryClient.setQueryData(queryKeys.workspaces, workspaces.items)
-  if (billing) queryClient.setQueryData(queryKeys.billing(workspace), billing)
 }
 
 /**
@@ -175,10 +162,40 @@ export const readMachines = (workspace: string): PageRead => ({
   },
 })
 
+/**
+ * What the machines page shows first. Not usage: it takes ~1.7 s and would hold the whole page back; the bandwidth card
+ * loads it. Shapes match the browser query functions in lib/api.ts.
+ */
+export const readMachinesPage = (workspace: string): PageRead[] => {
+  // Each tab's first page (lib/machine-list.ts), not every machine.
+  const first = (key: readonly unknown[], path: string, params: Record<string, string>): PageRead => ({
+    key,
+    path: `${path}?${new URLSearchParams({ workspace, ...params, limit: "50" })}`,
+    select: ({ items, total }) => ({ items, total, page: 1 }),
+  })
+  return [
+    first(queryKeys.machineList(workspace, "", {}, 1, "direct"), "machines", { source: "direct" }),
+    first(queryKeys.machineList(workspace, "", {}, 1, "recipe"), "machines", { source: "recipe" }),
+    first(queryKeys.services(workspace, undefined, "", 1), "services", {}),
+    { key: queryKeys.tags(workspace), path: `workspaces/${encodeURIComponent(workspace)}/tags` },
+    { key: queryKeys.machineOverview, path: "machines/overview" },
+    { key: queryKeys.machineSummary(workspace), path: `machines/summary?${new URLSearchParams({ workspace })}` },
+    readGeneration,
+  ]
+}
+
+/** How long the page waits for its data. A slower answer follows in the same response, into a page that already stands. */
+const patience = 300
+
 /** The session data, plus a page's own reads (see `WithSession`), for every console page. */
-export async function prefetchSession(
-  reads?: PageReads,
-): Promise<{ state: DehydratedState; workspace: string; viewer?: Viewer; ended: boolean }> {
+export async function prefetchSession(reads?: PageReads): Promise<{
+  state: DehydratedState
+  /** What had not been answered in time. */
+  late: Read[]
+  workspace: string
+  viewer?: Viewer
+  ended: boolean
+}> {
   const { workspace, get, viewer, search, inApp, bare, state: auth } = await request()
   // A terminal has no shell that could ask.
   const list = (inApp && !bare ? undefined : reads?.(workspace, search)) ?? []
@@ -191,53 +208,25 @@ export async function prefetchSession(
     if (!result || pages.some((page) => !page || page.next_cursor)) return
     return { ...result, ...Object.fromEntries(Object.keys(lists).map((field, index) => [field, pages[index]!.items])) }
   }
-  const [data, ...results] = await Promise.all([session(), ...list.map(whole)])
-  const queryClient = new QueryClient()
-  seed(queryClient, workspace, data)
-  list.forEach((read, index) => {
-    const result = results[index]
+  const own = async (read: PageRead) => {
+    const result = await whole(read)
     if (!result) return
     const value = read.select ? read.select(result) : read.field ? result[read.field] : result
     if (value === undefined) return
-    queryClient.setQueryData(read.key, read.infinite ? { pages: [value], pageParams: [""] } : value)
-  })
-  return { state: dehydrate(queryClient), workspace, viewer, ended: auth.ended }
-}
-
-/**
- * Fetches what the machines page shows first, so its HTML arrives filled in (as Tailscale's does)
- * instead of loading in the browser afterwards.
- */
-export async function prefetchMachinesPage(): Promise<{ state: DehydratedState; workspace: string }> {
-  const { workspace, get, inApp } = await request()
+    return read.infinite ? { pages: [value], pageParams: [""] } : value
+  }
+  const all: Read[] = [...(await session()), ...list.map((read) => ({ key: read.key, value: own(read) }))]
   const queryClient = new QueryClient()
-  if (inApp) return { state: dehydrate(queryClient), workspace }
-
-  // Not usage: it takes ~1.7 s and would hold the whole page back; the bandwidth card loads it.
-  const page = (path: string, params: Record<string, string>) =>
-    get<{ items: unknown[]; total: number }>(`${path}?${new URLSearchParams({ workspace, ...params, limit: "50" })}`)
-  const [data, direct, recipe, services, tags, overview, summary, presence] = await Promise.all([
-    session(),
-    // Each tab's first page (lib/machine-list.ts), not every machine.
-    page("machines", { source: "direct" }),
-    page("machines", { source: "recipe" }),
-    page("services", {}),
-    get(`workspaces/${encodeURIComponent(workspace)}/tags`),
-    get("machines/overview"),
-    get(`machines/summary?${new URLSearchParams({ workspace })}`),
-    get<{ generation: string }>(readGeneration.path),
-  ])
-
-  // Shapes match the browser query functions in lib/api.ts.
-  seed(queryClient, workspace, data)
-  if (overview) queryClient.setQueryData(queryKeys.machineOverview, overview)
-  if (presence) queryClient.setQueryData(queryKeys.presence, presence.generation)
-  if (summary) queryClient.setQueryData(queryKeys.machineSummary(workspace), summary)
-  if (tags) queryClient.setQueryData(queryKeys.tags(workspace), tags)
-  const first = (key: readonly unknown[], list?: { items: unknown[]; total: number }) =>
-    list && queryClient.setQueryData(key, { items: list.items, total: list.total, page: 1 })
-  first(queryKeys.machineList(workspace, "", {}, 1, "direct"), direct)
-  first(queryKeys.machineList(workspace, "", {}, 1, "recipe"), recipe)
-  first(queryKeys.services(workspace, undefined, "", 1), services)
-  return { state: dehydrate(queryClient), workspace }
+  const answered = new Set<Read>()
+  const settled = Promise.all(
+    all.map(async (read) => {
+      const value = await read.value
+      answered.add(read)
+      if (value !== undefined) queryClient.setQueryData(read.key, value)
+    }),
+  )
+  // A terminal connects with its data; every other page can stand without it.
+  await (bare ? settled : Promise.race([settled, new Promise((done) => setTimeout(done, patience))]))
+  const late = all.filter((read) => !answered.has(read))
+  return { state: dehydrate(queryClient), late, workspace, viewer, ended: auth.ended }
 }

@@ -39,6 +39,7 @@ import { Section, SectionHeading, SettingRow } from "@/components/section"
 import { Button } from "@/components/button"
 import { Checkbox } from "@/components/ui/checkbox"
 import { FieldError } from "@/components/ui/field"
+import { TextSkeleton } from "@/components/skeletons"
 import { Input } from "@/components/input"
 import { ToggleGroup, ToggleGroupItem } from "@/components/toggle-group"
 import { ErrorMessage } from "@/components/error-reference"
@@ -150,7 +151,9 @@ export function NewToken() {
             tried && expiryProblem ? (
               <FieldError>{expiryProblem}</FieldError>
             ) : (
-              expires && `Stops working on ${time.date(expires.toISOString(), "date")}`
+              // The date is the browser's to say: its line is there from the start.
+              (expires && `Stops working on ${time.date(expires.toISOString(), "date")}`) ||
+              (!now && <TextSkeleton line="" className="w-40" />)
             )
           }
         >

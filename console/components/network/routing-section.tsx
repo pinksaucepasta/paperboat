@@ -31,9 +31,9 @@ import { DomainsLink, needsDomain } from "@/components/domains/domains-link"
 import { Button } from "@/components/button"
 import { Dialog, DialogContent, DialogFooter, DialogHeader, DialogTitle } from "@/components/dialog"
 import { Field, FieldLabel } from "@/components/ui/field"
-import { Skeleton } from "@/components/ui/skeleton"
 import { ToggleGroup, ToggleGroupItem } from "@/components/toggle-group"
 import { ErrorMessage, errorToast } from "@/components/error-reference"
+import { TextSkeleton } from "@/components/skeletons"
 
 type RelayMode = Pool["mode"]
 
@@ -86,7 +86,7 @@ export function RoutingSection({ workspace }: { workspace: Workspace | undefined
           label="Tunnels"
           description={
             tunnelsLoading ? (
-              <Skeleton className="my-0.5 h-4 w-40" />
+              <TextSkeleton className="w-40" />
             ) : (
               <>
                 {own
@@ -109,7 +109,7 @@ export function RoutingSection({ workspace }: { workspace: Workspace | undefined
             </Button>
           )}
         </SettingRow>
-        <SettingRow label="Relays" description={relaysLoading ? <Skeleton className="my-0.5 h-4 w-40" /> : relayText}>
+        <SettingRow label="Relays" description={relaysLoading ? <TextSkeleton className="w-40" /> : relayText}>
           {canChangeRelays && (
             <Button variant="outline" size="lg" onClick={() => setChanging("relays")}>
               Change

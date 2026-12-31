@@ -9,9 +9,10 @@ import { ActionDialog } from "@/components/action-dialog"
 import { Button } from "@/components/button"
 import { ErrorBlock } from "@/components/error-block"
 import { ErrorMessage } from "@/components/error-reference"
-import { Facts, Page, Panel } from "@/components/page"
+import { Facts, FactSkeleton, Page, Panel } from "@/components/page"
 import { Skeleton } from "@/components/ui/skeleton"
 import { act, operatorAction, useApiQuery, type Data } from "@/lib/api"
+import { useCount } from "@/lib/last-count"
 
 type App = Data<"/v1/admin/settings/github">
 type Setup = { url: string; manifest: string }
@@ -45,17 +46,19 @@ export function GitHubApp() {
     },
   })
   const app = query.data
+  const source = useCount("github", app && { none: 0, panel: 1, file: 2 }[app.source])
   return (
     <Panel
       title="GitHub App"
       action={
-        app?.source === "none" ? (
-          <Button size="lg" disabled={make.isPending} onClick={() => make.mutate()}>
+        // Most have none yet, until this browser has seen one.
+        source === 0 ? (
+          <Button size="lg" disabled={!app || make.isPending} onClick={() => make.mutate()}>
             Make GitHub App
           </Button>
         ) : (
-          app?.source === "panel" && (
-            <Button size="lg" variant="outline" onClick={() => setRemoving(true)}>
+          source === 1 && (
+            <Button size="lg" variant="outline" disabled={!app} onClick={() => setRemoving(true)}>
               Remove
             </Button>
           )
@@ -72,15 +75,15 @@ export function GitHubApp() {
       )}
       {query.isError && !app ? (
         <ErrorBlock what="the GitHub App" error={query.error} retry={() => query.refetch()} />
-      ) : !app ? (
-        <Skeleton className="h-11 w-full" />
       ) : (
         <Facts
           single
           rows={[
             [
               "App",
-              app.source === "panel" ? (
+              !app ? (
+                <FactSkeleton key="app" className="w-56" />
+              ) : app.source === "panel" ? (
                 <a
                   key="app"
                   href={app.url}

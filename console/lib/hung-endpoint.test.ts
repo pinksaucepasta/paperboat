@@ -7,7 +7,7 @@ mock.module("next/headers", () => ({
 }))
 mock.module("next/server", () => ({ connection: async () => {} }))
 process.env.PAPERBOAT_SERVER_URL = "http://control.example.test"
-const { prefetchMachinesPage } = await import("@/lib/server/prefetch")
+const { prefetchSession, readMachinesPage } = await import("@/lib/server/prefetch")
 const { api, machinesQuery } = await import("@/lib/api")
 const { validatePolicy } = await import("@/lib/policy")
 const { cursorPage } = await import("@/lib/cursor-pages")
@@ -35,11 +35,14 @@ afterEach(() => {
 })
 
 describe("a hung endpoint", () => {
-  test("the machines page prefetch ends within one timeout, keeps what answered, aborts the rest", async () => {
+  test("the page is sent at once with what answered; the rest follows, or is given up within one timeout", async () => {
     const started = Date.now()
-    const { state } = await prefetchMachinesPage()
-    expect(Date.now() - started).toBeLessThan(4_000)
+    const { state, late } = await prefetchSession(readMachinesPage)
+    expect(Date.now() - started).toBeLessThan(1_000)
     expect(JSON.stringify(state)).toContain("u1")
+    expect(late.length).toBe(11)
+    expect(await Promise.all(late.map((read) => read.value))).toEqual(Array(11).fill(undefined))
+    expect(Date.now() - started).toBeLessThan(4_000)
     expect(aborted.length).toBe(10)
     expect(aborted.some((url) => url.includes("/v1/billing/"))).toBe(false)
   })
@@ -59,16 +62,16 @@ describe("a hung endpoint", () => {
         return Promise.resolve(Response.json({ data: { items: [{ id: "personal", kind: "personal" }] } }))
       return Promise.resolve(Response.json({ data: {} }))
     }) as typeof fetch
-    await prefetchMachinesPage()
+    await prefetchSession(readMachinesPage)
     expect(requested.some((p) => p.startsWith("/v1/billing/"))).toBe(false)
 
     // Once client-configuration reports billing, subsequent prefetches ask for it.
     features = ["billing"]
     requested.length = 0
-    await prefetchMachinesPage()
+    await prefetchSession(readMachinesPage)
     expect(requested.some((p) => p.startsWith("/v1/billing/"))).toBe(false)
     requested.length = 0
-    await prefetchMachinesPage()
+    await prefetchSession(readMachinesPage)
     expect(requested.some((p) => p.startsWith("/v1/billing/"))).toBe(true)
   })
 
