@@ -193,6 +193,24 @@ void main() {
     expect(core.calls, contains('terminal.reconnect h1'));
   });
 
+  testWidgets('keys that were not sent are said over an attached terminal', (
+    tester,
+  ) async {
+    final core = coreOf(await openTerminal(tester));
+    core.emit(
+      const TerminalEvent(
+        handle: 'h1',
+        phase: TerminalPhase.attached,
+        message: 'Not sent.',
+      ),
+    );
+    await settle(tester);
+    expect(find.text('Not sent.'), findsOneWidget);
+    core.emit(const TerminalEvent(handle: 'h1', phase: TerminalPhase.attached));
+    await settle(tester);
+    expect(find.text('Not sent.'), findsNothing);
+  });
+
   testWidgets('a silent link counts up from the last contact', (tester) async {
     final core = coreOf(await openTerminal(tester));
     final heard = DateTime.now().subtract(const Duration(seconds: 12));

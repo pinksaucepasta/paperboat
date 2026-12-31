@@ -5,7 +5,8 @@ import '../../theme/motion.dart';
 import '../../theme/space.dart';
 
 /// What a terminal that is not attached says. While it connects there is nothing else to see, so it has the whole view;
-/// later (reconnecting, closed, lost) it is a bar at the bottom, and the last output stays readable above it.
+/// later (reconnecting, closed, lost) it is a bar at the bottom, and the last output stays readable above it. An attached
+/// one has the bar only while the core says something about it (keys that were not sent).
 class TerminalOverlay extends StatelessWidget {
   const TerminalOverlay({
     super.key,
@@ -32,7 +33,7 @@ class TerminalOverlay extends StatelessWidget {
   Widget build(BuildContext context) {
     return AnimatedSwitcher(
       duration: Motion.of(context, Motion.short4),
-      child: phase == TerminalPhase.attached
+      child: phase == TerminalPhase.attached && message == null
           ? const SizedBox.shrink(key: ValueKey('attached'))
           : _Card(
               key: ValueKey(phase),
@@ -79,7 +80,7 @@ class _Card extends StatelessWidget {
         message == null ? 'Reconnecting' : 'Reconnecting: $message',
       TerminalPhase.closed || TerminalPhase.ended => 'Terminal closed',
       TerminalPhase.failed => 'Connection lost',
-      TerminalPhase.attached => '',
+      TerminalPhase.attached => message ?? '',
     };
     final busy =
         phase == TerminalPhase.connecting ||
