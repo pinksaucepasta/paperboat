@@ -3614,10 +3614,7 @@ export interface paths {
         };
         get?: never;
         put?: never;
-        /**
-         * Authorize one explicit redacted diagnostic bundle upload
-         * @description The server deletes a bundle 14 days after its upload is authorized.
-         */
+        /** Authorize one explicit redacted diagnostic bundle upload */
         post: operations["post_v1_diagnostic_upload_intent"];
         delete?: never;
         options?: never;
@@ -4389,6 +4386,26 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/v1/teams/{team_id}/invitations/check": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Say what inviting these addresses would do
+         * @description For each address, in order: whether its invitation takes a seat, and why the server would refuse it. Nothing is sent or kept.
+         */
+        post: operations["team_invitation_check"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/v1/teams/{team_id}/invitations": {
         parameters: {
             query?: never;
@@ -5059,26 +5076,6 @@ export interface paths {
          * @description Current active operator account and separate operator session required. See docs/runbooks/operator-admin.md. Audited before disclosure; unavailable auditing fails closed.
          */
         get: operations["admin_support_lookup"];
-        put?: never;
-        post?: never;
-        delete?: never;
-        options?: never;
-        head?: never;
-        patch?: never;
-        trace?: never;
-    };
-    "/v1/admin/support/{reference}/bundle": {
-        parameters: {
-            query?: never;
-            header?: never;
-            path?: never;
-            cookie?: never;
-        };
-        /**
-         * Download the diagnostic bundle of a support reference
-         * @description Current active operator account and separate operator session required. See docs/runbooks/operator-admin.md. Each download is written to the operator audit log before the link is answered; unavailable auditing fails closed.
-         */
-        get: operations["admin_support_bundle_download"];
         put?: never;
         post?: never;
         delete?: never;
@@ -7334,7 +7331,10 @@ export interface paths {
         };
         get?: never;
         put?: never;
-        /** Owner purchase or scheduled reduction of seats */
+        /**
+         * Owner purchase or scheduled reduction of seats
+         * @description shown is the preview the buyer agreed to. 409 seats_changed, with nothing charged, when the plan, the seats or the billing date changed or the price rose since.
+         */
         post: operations["workspace_team_seat_change"];
         delete?: never;
         options?: never;
@@ -7696,7 +7696,7 @@ export interface paths {
         put?: never;
         /**
          * Explain access
-         * @description src+dst+action: decision with the deciding rule or guardrail; dst+action: who can (a published port also through what is allowed on its machine); src: what they can; empty: what you can. Optional draft policy and api_token. Members who may not read the policy ask only about themselves on the saved policy, and get no rule numbers.
+         * @description src+dst+action: decision with the deciding rule or guardrail; dst+action: who can; src: what they can; empty: what you can; new_machine: who could use a machine you add now. Optional draft policy and api_token. Members who may not read the policy ask only about themselves on the saved policy, and get no rule numbers.
          */
         post: operations["post_v1_workspace_policy_explain"];
         delete?: never;
@@ -14103,11 +14103,7 @@ export interface components {
             created_by_actor_id: string;
             /** @description When it ends by itself, if its owner set a time. A temporary tunnel also ends with its lease. */
             expires_at?: string | null;
-            /**
-             * @description How the tunnel is going. connecting, origin_unavailable, owner_disconnected and stopped are said of temporary tunnels only.
-             * @enum {string}
-             */
-            summary_code: "address_pending" | "connecting" | "custom_domain_required" | "deleted" | "expired" | "origin_unavailable" | "origin_unreachable" | "owner_disconnected" | "paused" | "pending" | "ready" | "region_down" | "route_unavailable" | "service_unavailable" | "stopped";
+            summary_code: string;
             /** Format: date-time */
             created_at: string;
             /** Format: date-time */
@@ -14167,11 +14163,6 @@ export interface components {
             deadline: string;
             /** Format: date-time */
             last_renewed_at: string;
-            /**
-             * Format: date-time
-             * @description When the tunnel ended. Absent while it runs.
-             */
-            ended_at?: string;
             /** @enum {string} */
             state: "connecting" | "ready" | "origin_unavailable" | "paused" | "owner_disconnected" | "expired" | "stopped";
             /**
@@ -14574,11 +14565,7 @@ export interface components {
             path: string;
             /** Format: int64 */
             bytes?: number;
-            /**
-             * @description Why the path is listed.
-             * @enum {string}
-             */
-            reason: "added" | "case_collision" | "changed" | "concurrent_update" | "delete_modify" | "max_batch_bytes" | "max_file_bytes" | "merge_conflict" | "mode_change" | "owned_by_other_user" | "repository_won" | "source_changed" | "type_change" | "unsafe_permissions" | "unsupported_file_type" | "writable_by_other_users";
+            reason: string;
             revision?: string;
             /** @description More about the reason: the owner of a file somebody else owns, or, for repository_won, where the machine keeps the version the repository replaced. */
             detail?: string;
@@ -14627,7 +14614,7 @@ export interface components {
                 last_attempt_at?: string;
                 /** Format: date-time */
                 last_successful_sync_at?: string;
-                recovery_actions: components["schemas"]["ConfigSyncRecoveryAction"][];
+                recovery_actions: string[];
                 machine_id: string;
                 pull_repository_id?: string;
                 push_repository_id?: string;
@@ -15398,6 +15385,16 @@ export interface components {
             /** @description With action env_names: whether commands on the team's machines may list the names (never values) of the team workspace's ENV. */
             env_names_listable?: boolean;
         };
+        TeamInvitationChecks: {
+            items: {
+                email: string;
+                seat: boolean;
+                refused?: {
+                    code: string;
+                    message: string;
+                };
+            }[];
+        };
         TeamInviteRequest: {
             operation_id: string;
             expected_generation: number;
@@ -15940,23 +15937,8 @@ export interface components {
                 sentry_search_url: string;
                 dropped_records: number;
                 message: string;
-                /** @description The diagnostic bundle that someone (owner_id) sent with this reference, or null. */
-                diagnostic_bundle: {
-                    /**
-                     * @description unfinished: the upload was started and has not arrived.
-                     * @enum {string}
-                     */
-                    state: "uploaded" | "unfinished";
-                    /** Format: date-time */
-                    sent_at: string;
-                    /** Format: int64 */
-                    bytes: number;
-                    /**
-                     * Format: date-time
-                     * @description When the server deletes it.
-                     */
-                    kept_until: string;
-                } | null;
+                /** @description Someone (owner_id) sent a diagnostic bundle that holds this reference. */
+                diagnostic_bundle_uploaded: boolean;
             };
         };
         SupportStatusResponse: {
@@ -17175,8 +17157,6 @@ export interface components {
             status: string;
             role: string;
             workos_subject: string;
-            /** @description Whether the console and the phone app show a stand-in for this account's email address. Changed with PATCH /v1/me/preferences. */
-            hide_email: boolean;
         };
         Machine: {
             ownership: string;
@@ -17210,8 +17190,7 @@ export interface components {
             can_manage: boolean;
             /** @description Whether the caller may look after the machine: name, icon, keep awake, updates, SSH port, renaming and unpublishing its own ports, front desk and exit node. can_manage holds it; on a team's machine a policy rule with machine_manage gives it alone. */
             can_maintain: boolean;
-            /** @description Whether a team owns the machine or it was added to one. It does not say whose it is: see owner_account and owner_team_id. */
-            in_team: boolean;
+            shared: boolean;
             online: boolean;
             network_approved: boolean;
             permissions: string[];
@@ -17407,6 +17386,15 @@ export interface components {
             next_invoice_amount: number;
             /** Format: date-time */
             next_invoice_at: string;
+            /** @description The plan the preview is for. */
+            product_code: string;
+            /** @description The seats the team has before the change. */
+            seats_bought: number;
+            /**
+             * Format: int64
+             * @description The second the price is for, in Unix time. A purchase within an hour costs exactly this.
+             */
+            priced_at: number;
         };
         WorkspaceTopupRequest: {
             product_code: string;
@@ -17465,11 +17453,6 @@ export interface components {
              * @description No relay has answered the machine since then, as it reported; absent otherwise.
              */
             relays_silent_since?: string;
-            /**
-             * @description Why items has no relay; absent when it has one or relays_silent_since says it. offline: the machine is offline. no_relay: its workspace has no relay that is ready. signed_out: nobody who manages the machine is signed in on it, whose daemon would report. pending: it reported nothing in the last hour.
-             * @enum {string}
-             */
-            relays_missing?: "offline" | "no_relay" | "signed_out" | "pending";
             items: components["schemas"]["MachineNetworkLatencyItem"][];
         };
         /** @description A machine in the team. */
@@ -17755,8 +17738,6 @@ export interface components {
             env_names_listable: boolean;
             /** @description The account's default terminal theme: a theme's id, or automatic (Paperboat Dark or Light to suit the console's or app's appearance). A browser or Paperboat app with a choice of its own shows that instead; one that does not have the theme shows automatic. */
             terminal_theme: string;
-            /** @description The console and the phone app show a stand-in for the account's email address. Off by default. */
-            hide_email: boolean;
         };
         AccountPreferencesResponse: {
             data: components["schemas"]["AccountPreferences"];
@@ -17768,7 +17749,6 @@ export interface components {
             file_transfer_mode?: "automatic" | "unlimited";
             env_names_listable?: boolean;
             terminal_theme?: string;
-            hide_email?: boolean;
         };
         WorkspaceDomain: {
             id: string;
@@ -18036,6 +18016,15 @@ export interface components {
             decision?: components["schemas"]["PolicyDecision"];
             who_can?: components["schemas"]["PolicyAccess"][];
             what_can?: components["schemas"]["PolicyAccess"][];
+            new_machine?: components["schemas"]["NewMachineAccess"];
+        };
+        /** @description Who the rules let use a machine the caller would add now. A member who may not read the policy gets only you. */
+        NewMachineAccess: {
+            you: boolean;
+            everyone?: boolean;
+            people?: number;
+            /** @description The e-mails of the first two. */
+            names?: string[];
         };
         WorkspaceTags: {
             tags: {
@@ -18230,8 +18219,6 @@ export interface components {
             request_id: string;
             team_id: string;
             sender_account: string;
-            /** @description Who sends: their name, with the email address beside it when another member of the team has the same name, or the address alone. Empty unless sender and recipient are one person or both in the team now. */
-            sender_name: string;
             recipient_account: string;
             source_machine_id: string;
             destination_machine_id: string;
@@ -20118,8 +20105,6 @@ export interface components {
             failure?: string;
             /** @description The install command. Only in the answer that creates it. */
             command?: string;
-            /** @description What differs for this node, such as that it will run a relay only. Only in the answer that creates it. */
-            notice?: string;
             ports?: components["schemas"]["SelfhostServerPorts"];
         };
         SelfhostJoinCreate: {
@@ -20435,11 +20420,6 @@ export interface components {
             /** @description Adding one asks for the password beside the code. False for an operator who only signs in through a provider. */
             needs_password: boolean;
         };
-        /**
-         * @description What the person can do about the state.
-         * @enum {string}
-         */
-        ConfigSyncRecoveryAction: "apply_configuration" | "check_repository_access" | "check_status" | "choose_repository" | "configure_repository_credentials" | "fix_configuration" | "fix_manifest" | "fix_path_rules" | "keep_local" | "keep_remote" | "observe_remote" | "reconnect_github" | "retry" | "review_revision" | "wait_for_lease" | "wait_for_rollout";
     };
     responses: {
         /** @description Structured API error. */
@@ -24603,8 +24583,6 @@ export interface operations {
     delete_v1_tunnels_tunnel_id_routes_route_id: {
         parameters: {
             query?: {
-                /** @description true also removes the route's own hostname from the tunnel, in the same step. A hostname another route still has stays. */
-                remove_domain?: boolean;
                 /** @description Explicit workspace: personal or canonical team slug. Validated against current authority; never falls back to Personal. Internal runtime requests without selection remain bound to their existing resource. Signed creation must carry the same selector in its signed JSON workspace field. */
                 workspace?: string;
             };
@@ -27951,14 +27929,7 @@ export interface operations {
             };
             cookie?: never;
         };
-        requestBody: {
-            content: {
-                "application/json": {
-                    /** @description The terminal's name. Empty or left out: the server gives it one. */
-                    name?: string;
-                };
-            };
-        };
+        requestBody?: never;
         responses: {
             /** @description Created. */
             201: {
@@ -30174,6 +30145,46 @@ export interface operations {
             422: components["responses"]["Error"];
         };
     };
+    team_invitation_check: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                team_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": {
+                    emails: string[];
+                    /**
+                     * @default member
+                     * @enum {string}
+                     */
+                    role?: "member" | "admin" | "billing" | "auditor";
+                };
+            };
+        };
+        responses: {
+            /** @description One answer for each address. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": {
+                        data: components["schemas"]["TeamInvitationChecks"];
+                    };
+                };
+            };
+            400: components["responses"]["Error"];
+            401: components["responses"]["Error"];
+            403: components["responses"]["Error"];
+            404: components["responses"]["Error"];
+            409: components["responses"]["Error"];
+        };
+    };
     list_team_invitations_for_team: {
         parameters: {
             query?: {
@@ -31780,78 +31791,6 @@ export interface operations {
                 };
             };
             /** @description Evidence, provider or audit unavailable; outcome may require checking target state */
-            503: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["ErrorResponse"];
-                };
-            };
-        };
-    };
-    admin_support_bundle_download: {
-        parameters: {
-            query?: never;
-            header?: never;
-            path: {
-                reference: string;
-            };
-            cookie?: never;
-        };
-        requestBody?: never;
-        responses: {
-            /** @description A link that downloads the bundle from the file storage and works for one minute. */
-            200: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": {
-                        data: {
-                            /** Format: uri */
-                            url: string;
-                        };
-                    };
-                };
-            };
-            /** @description Invalid reference */
-            400: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["ErrorResponse"];
-                };
-            };
-            /** @description Browser authentication required */
-            401: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["ErrorResponse"];
-                };
-            };
-            /** @description Operator session or capability required */
-            403: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["ErrorResponse"];
-                };
-            };
-            /** @description No finished bundle for this reference, or its file is no longer in the storage */
-            404: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["ErrorResponse"];
-                };
-            };
-            /** @description File storage or audit unavailable */
             503: {
                 headers: {
                     [name: string]: unknown;
@@ -36909,7 +36848,7 @@ export interface operations {
                             last_attempt_at?: string;
                             /** Format: date-time */
                             last_successful_sync_at?: string;
-                            recovery_actions: components["schemas"]["ConfigSyncRecoveryAction"][];
+                            recovery_actions: string[];
                             machine_id: string;
                             pull_repository_id?: string;
                             push_repository_id?: string;
@@ -37900,7 +37839,6 @@ export interface operations {
                 actor?: string;
                 action?: string;
                 target?: string;
-                access_session_id?: string;
                 result?: "success" | "denied";
                 since?: string;
                 until?: string;
@@ -37938,7 +37876,6 @@ export interface operations {
                 actor?: string;
                 action?: string;
                 target?: string;
-                access_session_id?: string;
                 result?: "success" | "denied";
                 since?: string;
                 until?: string;
@@ -38085,6 +38022,7 @@ export interface operations {
             content: {
                 "application/json": {
                     quantity: number;
+                    shown: components["schemas"]["SeatPreview"];
                 };
             };
         };

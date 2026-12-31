@@ -40,7 +40,7 @@ func TestSeatReductionSurvivesCancelAndResume(t *testing.T) {
 	sub := billing.StripeSubscription{ID: "sub_" + team, CustomerID: "cus_" + team, ItemID: "si_" + team, PriceID: price, Status: "active", Quantity: 3, PeriodStart: start, PeriodEnd: end}
 	fake := &membershipStripeFake{subs: map[string]billing.StripeSubscription{sub.ID: sub}, fail: map[string]bool{}, updates: map[string]int{}}
 	service := billing.NewWorkspaceService(store, fake, "seat-resume-test-key")
-	if _, err := service.ChangeSeats(ctx, owner, team, 2, "reduce"+x); err != nil {
+	if _, err := service.ChangeSeats(ctx, owner, team, 2, "reduce"+x, nil); err != nil {
 		t.Fatal(err)
 	}
 	n := 0

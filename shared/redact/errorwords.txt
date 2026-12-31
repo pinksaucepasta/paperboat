@@ -3675,6 +3675,7 @@ invitation_unavailable
 invitations
 invitations_unavailable
 invite
+invite_check
 invited
 inviting
 invocation
@@ -5715,6 +5716,7 @@ plan_sha256
 plan_unpriced
 plane
 planlimits
+planned
 plans_load
 plans_load_failed
 planspeeds
@@ -5869,6 +5871,7 @@ price_increase
 price_month
 price_verified
 price_year
+priced_at
 prices
 primary
 primary_email
@@ -7225,6 +7228,7 @@ seat_required
 seat_state
 seats
 seats_bought
+seats_changed
 seats_in_use
 seats_used
 second

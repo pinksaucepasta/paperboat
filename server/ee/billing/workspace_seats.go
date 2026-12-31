@@ -14,6 +14,12 @@ import (
 var ErrSeatQuantity = errors.New("seat quantity must cover members and pending invitations")
 var ErrSeatSubscription = errors.New("an active team subscription is required to change seats")
 
+// ErrSeatsChanged: what the buyer was shown no longer holds, so nothing was changed or charged.
+var ErrSeatsChanged = errors.New("the price or the seats changed since they were shown")
+
+// ErrSeatReductionGone: the payment for more seats failed, and the planned removal could not be put back.
+var ErrSeatReductionGone = errors.New("the planned removal of seats is gone")
+
 // SeatProvider keeps the purchased-seat contract separate from checkout/portal.
 type SeatProvider interface {
 	PreviewSeats(context.Context, SeatChange) (SeatPreview, error)
@@ -25,12 +31,33 @@ type SeatPreview struct {
 	Currency          string    `json:"currency"`
 	NextInvoiceAmount int64     `json:"next_invoice_amount"`
 	NextInvoiceAt     time.Time `json:"next_invoice_at"`
+	// ProductCode and SeatsBought are the plan and the seats the preview starts from.
+	ProductCode string `json:"product_code"`
+	SeatsBought int    `json:"seats_bought"`
+	// PricedAt is the second the proration was computed for; a purchase at that second costs exactly this.
+	PricedAt int64 `json:"priced_at"`
+}
+
+// maximumPreviewAge is how long a shown price can be bought at.
+const maximumPreviewAge = time.Hour
+
+// buyable says whether the change can still be priced at the second that was shown: recent, not to come, and in this period.
+func (shown SeatPreview) buyable(in SeatChange, now time.Time) bool {
+	at := time.Unix(shown.PricedAt, 0)
+	return !at.After(now) && now.Sub(at) <= maximumPreviewAge && !at.Before(in.PeriodStart) && at.Before(in.PeriodEnd)
+}
+
+// covers says whether now, priced at the same second, is what the buyer was shown, or costs less.
+func (shown SeatPreview) covers(now SeatPreview) bool {
+	return shown.SeatsBought == now.SeatsBought && shown.ProductCode == now.ProductCode && shown.Currency == now.Currency &&
+		shown.NextInvoiceAt.Equal(now.NextInvoiceAt) && now.AmountDueNow <= shown.AmountDueNow && now.NextInvoiceAmount <= shown.NextInvoiceAmount
 }
 
 type SeatChange struct {
 	TeamID, SubscriptionID, CustomerID, ItemID, PriceID string
 	// AddonPriceID is the price of the team's SAML add-on item, empty without one.
 	AddonPriceID               string
+	ProductCode                string
 	Quantity, PreviousQuantity int
 	HadScheduledReduction      bool
 	PeriodStart, PeriodEnd     time.Time
@@ -57,7 +84,7 @@ func seatChangeTx(ctx context.Context, tx *db.Tx, account, team string, quantity
 	if err = tx.QueryRow(ctx, `SELECT CASE WHEN addon_item_id IS NOT NULL THEN coalesce(addon_price_id,'') ELSE '' END FROM billing_workspaces WHERE id=$1`, w.ID).Scan(&addonPrice); err != nil {
 		return w, SeatChange{}, err
 	}
-	return w, SeatChange{AddonPriceID: addonPrice, TeamID: w.TeamID, SubscriptionID: w.SubscriptionID, CustomerID: w.CustomerID, ItemID: w.ItemID, PriceID: price, Quantity: quantity, PreviousQuantity: w.Quantity, PeriodStart: *w.PeriodStart, PeriodEnd: *w.PeriodEnd, ProrationAt: time.Now().Unix(), HadScheduledReduction: w.ScheduledQuantity != nil}, nil
+	return w, SeatChange{ProductCode: w.ProductCode, AddonPriceID: addonPrice, TeamID: w.TeamID, SubscriptionID: w.SubscriptionID, CustomerID: w.CustomerID, ItemID: w.ItemID, PriceID: price, Quantity: quantity, PreviousQuantity: w.Quantity, PeriodStart: *w.PeriodStart, PeriodEnd: *w.PeriodEnd, ProrationAt: time.Now().Unix(), HadScheduledReduction: w.ScheduledQuantity != nil}, nil
 }
 
 // PreviewSeats runs its provider calls outside any transaction: the transaction would hold teams.Lock (every team write
@@ -78,10 +105,18 @@ func (s *WorkspaceService) PreviewSeats(ctx context.Context, account, team strin
 	if err != nil {
 		return SeatPreview{}, err
 	}
-	return provider.PreviewSeats(ctx, in)
+	return previewSeats(ctx, provider, in)
 }
 
-func (s *WorkspaceService) ChangeSeats(ctx context.Context, account, team string, quantity int, key string) (SeatPreview, error) {
+func previewSeats(ctx context.Context, provider SeatProvider, in SeatChange) (SeatPreview, error) {
+	out, err := provider.PreviewSeats(ctx, in)
+	out.ProductCode, out.SeatsBought, out.PricedAt = in.ProductCode, in.PreviousQuantity, in.ProrationAt
+	return out, err
+}
+
+// ChangeSeats buys or removes seats. shown is the preview the buyer agreed to: a new change that is not covered by it is refused
+// with ErrSeatsChanged before anything is recorded or charged. nil is a change nobody was shown (EnsureSeats).
+func (s *WorkspaceService) ChangeSeats(ctx context.Context, account, team string, quantity int, key string, shown *SeatPreview) (SeatPreview, error) {
 	ctx, cancel := context.WithTimeout(ctx, 45*time.Second)
 	defer cancel()
 	provider, ok := s.stripe.(SeatProvider)
@@ -114,8 +149,17 @@ func (s *WorkspaceService) ChangeSeats(ctx context.Context, account, team string
 		return s.applySeatOperation(ctx, key)
 	}
 	in := first.change
-	if in.Preview, err = provider.PreviewSeats(ctx, in); err != nil {
+	if shown != nil {
+		if !shown.buyable(in, time.Now()) {
+			return SeatPreview{}, ErrSeatsChanged
+		}
+		in.ProrationAt = shown.PricedAt
+	}
+	if in.Preview, err = previewSeats(ctx, provider, in); err != nil {
 		return SeatPreview{}, err
+	}
+	if shown != nil && !shown.covers(in.Preview) {
+		return SeatPreview{}, ErrSeatsChanged
 	}
 	var replay *SeatPreview
 	err = s.store.InTx(ctx, func(ctx context.Context, tx *db.Tx) error {
@@ -154,7 +198,7 @@ func (s *WorkspaceService) ChangeSeats(ctx context.Context, account, team string
 // sameSeatChange compares everything Stripe priced except the proration instant and the preview itself.
 func sameSeatChange(a, b SeatChange) bool {
 	return a.TeamID == b.TeamID && a.SubscriptionID == b.SubscriptionID && a.CustomerID == b.CustomerID &&
-		a.ItemID == b.ItemID && a.PriceID == b.PriceID && a.AddonPriceID == b.AddonPriceID && a.Quantity == b.Quantity &&
+		a.ItemID == b.ItemID && a.PriceID == b.PriceID && a.ProductCode == b.ProductCode && a.AddonPriceID == b.AddonPriceID && a.Quantity == b.Quantity &&
 		a.PreviousQuantity == b.PreviousQuantity && a.HadScheduledReduction == b.HadScheduledReduction &&
 		a.PeriodStart.Equal(b.PeriodStart) && a.PeriodEnd.Equal(b.PeriodEnd)
 }
@@ -270,6 +314,9 @@ func (s *WorkspaceService) applySeatOperation(ctx context.Context, key string) (
 	if providerErr != nil {
 		if stripeOutcomeUncertain(providerErr) {
 			return SeatPreview{}, errors.Join(ErrProviderOutcomeUnknown, providerErr)
+		}
+		if err == nil && in.HadScheduledReduction && s.restoreSeatReduction(ctx, in.SubscriptionID, workspaceID) != nil {
+			err = ErrSeatReductionGone
 		}
 		return SeatPreview{}, errors.Join(providerErr, err)
 	}

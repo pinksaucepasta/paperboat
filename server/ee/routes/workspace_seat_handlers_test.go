@@ -80,6 +80,15 @@ func TestPurchasedSeatHTTPContractPostgres(t *testing.T) {
 		mux.ServeHTTP(w, r)
 		return w
 	}
+	quoted := request("GET", "/seats/preview?quantity=3", "", owner, "")
+	var quote struct{ Data json.RawMessage }
+	if quoted.Code != 200 || json.Unmarshal(quoted.Body.Bytes(), &quote) != nil {
+		t.Fatalf("preview status=%d", quoted.Code)
+	}
+	buy := func(quantity string) string {
+		return `{"quantity":` + quantity + `,"shown":` + string(quote.Data) + `}`
+	}
+	stale := strings.Replace(buy("3"), `"amount_due_now":750`, `"amount_due_now":749`, 1)
 	for _, tc := range []struct {
 		method, path, body, actor, key string
 		status                         int
@@ -89,7 +98,9 @@ func TestPurchasedSeatHTTPContractPostgres(t *testing.T) {
 		{"GET", "/seats/preview?quantity=3", "", admin, "", 403},
 		{"POST", "/seats", `{"quantity":3}`, owner, "", 400},
 		{"POST", "/seats", `{"quantity":3,"extra":true}`, owner, "invalid" + x, 400},
-		{"POST", "/seats", `{"quantity":1}`, owner, "used" + x, 409},
+		{"POST", "/seats", `{"quantity":3}`, owner, "unseen" + x, 400},
+		{"POST", "/seats", stale, owner, "stale" + x, 409},
+		{"POST", "/seats", buy("1"), owner, "used" + x, 409},
 	} {
 		w := request(tc.method, tc.path, tc.body, tc.actor, tc.key)
 		if w.Code != tc.status {
@@ -97,17 +108,17 @@ func TestPurchasedSeatHTTPContractPostgres(t *testing.T) {
 		}
 	}
 	provider.failPayment = true
-	if w := request("POST", "/seats", `{"quantity":3}`, owner, "payment"+x); w.Code != 402 {
+	if w := request("POST", "/seats", buy("3"), owner, "payment"+x); w.Code != 402 {
 		t.Fatalf("payment failure status=%d", w.Code)
 	}
-	if w := request("POST", "/seats", `{"quantity":3}`, owner, "payment"+x); w.Code != 409 {
+	if w := request("POST", "/seats", buy("3"), owner, "payment"+x); w.Code != 409 {
 		t.Fatalf("failed payment replay status=%d", w.Code)
 	}
 	provider.failPayment = false
 	for _, method := range []string{"GET", "POST", "POST"} {
 		path, body, key := "/seats/preview?quantity=3", "", ""
 		if method == "POST" {
-			path, body, key = "/seats", `{"quantity":3}`, "buy"+x
+			path, body, key = "/seats", buy("3"), "buy"+x
 		}
 		w := request(method, path, body, owner, key)
 		if w.Code != 200 {
@@ -117,7 +128,7 @@ func TestPurchasedSeatHTTPContractPostgres(t *testing.T) {
 		if err = json.Unmarshal(w.Body.Bytes(), &response); err != nil {
 			t.Fatal(err)
 		}
-		if len(response.Data) != 4 || response.Data["amount_due_now"] != float64(750) || response.Data["currency"] != "usd" || response.Data["next_invoice_amount"] != float64(4500) || response.Data["next_invoice_at"] == nil {
+		if len(response.Data) != 7 || response.Data["priced_at"] == nil || response.Data["seats_bought"] != float64(2) || response.Data["product_code"] != team || response.Data["amount_due_now"] != float64(750) || response.Data["currency"] != "usd" || response.Data["next_invoice_amount"] != float64(4500) || response.Data["next_invoice_at"] == nil {
 			t.Fatal("seat response contract mismatch")
 		}
 	}

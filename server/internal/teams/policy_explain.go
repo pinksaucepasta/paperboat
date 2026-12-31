@@ -36,6 +36,16 @@ func (s *Service) ExplainPolicy(ctx context.Context, account, ws string, r Polic
 			return err
 		}
 		inv.KeepsGroups = r.Policy == nil // the saved file goes on when a group of the provider is gone
+		if r.NewMachine {
+			if r.Src+r.Dst+r.Action+r.APIToken+r.Recipe != "" {
+				return &PolicyInvalidError{Errors: policy.Errors{{Path: "/new_machine", Code: "invalid", Message: "ask about a new machine without src, dst, action, api_token or recipe"}}}
+			}
+			machine := policy.Machine{ID: newMachine, Alias: newMachine, AddedBy: account}
+			if sc.w.TeamID == "" {
+				machine.PersonalOwner = account
+			}
+			inv.Machines = append(inv.Machines, machine)
+		}
 		if r.Src == "" && r.Dst == "" && r.Recipe == "" {
 			r.Src = userLabel(inv, account) // no question at all: what may I do
 		}
@@ -101,6 +111,12 @@ func (s *Service) ExplainPolicy(ctx context.Context, account, ws string, r Polic
 			target = t
 		}
 		switch {
+		case r.NewMachine:
+			guardrail, err := guardrailTx(ctx, tx, sc)
+			if err != nil {
+				return err
+			}
+			out.NewMachine = newMachineAccess(c, inv, account, reader, guardrail != "")
 		case src != "" && r.Dst != "" && r.Action != "":
 			d := PolicyDecision{Decision: c.Decide(src, target, r.Action, r.Port)}
 			if token != "" {
@@ -159,6 +175,31 @@ func (s *Service) ExplainPolicy(ctx context.Context, account, ws string, r Polic
 		return nil
 	})
 	return out, err
+}
+
+// newMachine stands for a machine that is not there yet; the space keeps it apart from every real name.
+const newMachine = "new machine"
+
+// newMachineAccess asks the policy about each member and every action that Machine access can give; closed: a guardrail
+// refuses them all.
+func newMachineAccess(c policy.Compiled, inv policy.Inventory, account string, reader, closed bool) *NewMachineAccess {
+	out, people := &NewMachineAccess{}, 0
+	for _, m := range inv.Members {
+		if closed || !slices.ContainsFunc(policy.MachineCapabilities, func(action string) bool {
+			return c.Decide(m.AccountID, policy.Target{Kind: "machine", ID: newMachine}, action, 0).Allowed
+		}) {
+			continue
+		}
+		people++
+		out.You = out.You || m.AccountID == account
+		if reader && len(out.Names) < 2 {
+			out.Names = append(out.Names, m.Email)
+		}
+	}
+	if reader {
+		out.People, out.Everyone = &people, people == len(inv.Members)
+	}
+	return out
 }
 
 func limitRows(a []policy.Access, n int) []policy.Access {

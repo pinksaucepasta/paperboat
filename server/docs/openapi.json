@@ -16861,7 +16861,10 @@
           "amount_due_now",
           "currency",
           "next_invoice_amount",
-          "next_invoice_at"
+          "next_invoice_at",
+          "product_code",
+          "seats_bought",
+          "priced_at"
         ],
         "properties": {
           "amount_due_now": {
@@ -16878,6 +16881,19 @@
           "next_invoice_at": {
             "type": "string",
             "format": "date-time"
+          },
+          "product_code": {
+            "type": "string",
+            "description": "The plan the preview is for."
+          },
+          "seats_bought": {
+            "type": "integer",
+            "description": "The seats the team has before the change."
+          },
+          "priced_at": {
+            "type": "integer",
+            "format": "int64",
+            "description": "The second the price is for, in Unix time. A purchase within an hour costs exactly this."
           }
         }
       },
@@ -19187,6 +19203,9 @@
             "items": {
               "$ref": "#/components/schemas/PolicyAccess"
             }
+          },
+          "new_machine": {
+            "$ref": "#/components/schemas/NewMachineAccess"
           }
         }
       },
@@ -27273,6 +27292,76 @@
           "wait_for_rollout"
         ],
         "description": "What the person can do about the state."
+      },
+      "TeamInvitationChecks": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": [
+          "items"
+        ],
+        "properties": {
+          "items": {
+            "type": "array",
+            "items": {
+              "type": "object",
+              "additionalProperties": false,
+              "required": [
+                "email",
+                "seat"
+              ],
+              "properties": {
+                "email": {
+                  "type": "string"
+                },
+                "seat": {
+                  "type": "boolean"
+                },
+                "refused": {
+                  "type": "object",
+                  "additionalProperties": false,
+                  "required": [
+                    "code",
+                    "message"
+                  ],
+                  "properties": {
+                    "code": {
+                      "type": "string"
+                    },
+                    "message": {
+                      "type": "string"
+                    }
+                  }
+                }
+              }
+            }
+          }
+        }
+      },
+      "NewMachineAccess": {
+        "type": "object",
+        "additionalProperties": false,
+        "description": "Who the rules let use a machine the caller would add now. A member who may not read the policy gets only you.",
+        "properties": {
+          "you": {
+            "type": "boolean"
+          },
+          "everyone": {
+            "type": "boolean"
+          },
+          "people": {
+            "type": "integer"
+          },
+          "names": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            },
+            "description": "The e-mails of the first two."
+          }
+        },
+        "required": [
+          "you"
+        ]
       }
     },
     "responses": {
@@ -62004,6 +62093,7 @@
       "post": {
         "operationId": "workspace_team_seat_change",
         "summary": "Owner purchase or scheduled reduction of seats",
+        "description": "shown is the preview the buyer agreed to. 409 seats_changed, with nothing charged, when the plan, the seats or the billing date changed or the price rose since.",
         "security": [
           {
             "cookieSession": []
@@ -62081,7 +62171,8 @@
               "schema": {
                 "type": "object",
                 "required": [
-                  "quantity"
+                  "quantity",
+                  "shown"
                 ],
                 "additionalProperties": false,
                 "properties": {
@@ -62089,6 +62180,9 @@
                     "type": "integer",
                     "minimum": 1,
                     "maximum": 128
+                  },
+                  "shown": {
+                    "$ref": "#/components/schemas/SeatPreview"
                   }
                 }
               }
@@ -64037,7 +64131,7 @@
             "application/json": {
               "schema": {
                 "type": "object",
-                "description": "{policy?, src?, dst?, action?, port?, api_token?}"
+                "description": "{policy?, src?, dst?, action?, port?, api_token?, new_machine?}"
               }
             }
           }
@@ -64077,7 +64171,7 @@
             "$ref": "#/components/responses/Error"
           }
         },
-        "description": "src+dst+action: decision with the deciding rule or guardrail; dst+action: who can (a published port also through what is allowed on its machine); src: what they can; empty: what you can. Optional draft policy and api_token. Members who may not read the policy ask only about themselves on the saved policy, and get no rule numbers."
+        "description": "src+dst+action: decision with the deciding rule or guardrail; dst+action: who can (a published port also through what is allowed on its machine); src: what they can; empty: what you can; new_machine: who could use a machine you add now. Optional draft policy and api_token. Members who may not read the policy ask only about themselves on the saved policy, and get no rule numbers."
       }
     },
     "/v1/workspaces/{ws}/policy/versions": {
@@ -88387,6 +88481,104 @@
             "description": "The team the page shows. 409 setup_link_other_team when this browser opened another team's link since."
           }
         ]
+      }
+    },
+    "/v1/teams/{team_id}/invitations/check": {
+      "post": {
+        "operationId": "team_invitation_check",
+        "summary": "Say what inviting these addresses would do",
+        "description": "For each address, in order: whether its invitation takes a seat, and why the server would refuse it. Nothing is sent or kept.",
+        "security": [
+          {
+            "cookieSession": []
+          },
+          {
+            "bearerAccess": []
+          }
+        ],
+        "x-required-bearer-scopes": [
+          "machines:connect"
+        ],
+        "parameters": [
+          {
+            "name": "team_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "additionalProperties": false,
+                "required": [
+                  "emails"
+                ],
+                "properties": {
+                  "emails": {
+                    "type": "array",
+                    "minItems": 1,
+                    "maxItems": 20,
+                    "items": {
+                      "type": "string",
+                      "maxLength": 254
+                    }
+                  },
+                  "role": {
+                    "type": "string",
+                    "enum": [
+                      "member",
+                      "admin",
+                      "billing",
+                      "auditor"
+                    ],
+                    "default": "member"
+                  }
+                }
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "One answer for each address.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "required": [
+                    "data"
+                  ],
+                  "properties": {
+                    "data": {
+                      "$ref": "#/components/schemas/TeamInvitationChecks"
+                    }
+                  }
+                }
+              }
+            }
+          },
+          "400": {
+            "$ref": "#/components/responses/Error"
+          },
+          "401": {
+            "$ref": "#/components/responses/Error"
+          },
+          "403": {
+            "$ref": "#/components/responses/Error"
+          },
+          "404": {
+            "$ref": "#/components/responses/Error"
+          },
+          "409": {
+            "$ref": "#/components/responses/Error"
+          }
+        }
       }
     }
   }

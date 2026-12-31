@@ -87,7 +87,7 @@ var tokenAreas = map[string]struct{ Read, Change []string }{
 	"members": {
 		Read: []string{"GET /v1/teams/{team_id}", "GET /v1/teams/{team_id}/members", "GET /v1/teams/{team_id}/invitations", "GET /v1/team-roles"},
 		Change: []string{
-			"POST /v1/teams/{team_id}/invitations", "POST /v1/teams/{team_id}/invitations/{invitation_id}/cancel",
+			"POST /v1/teams/{team_id}/invitations", "POST /v1/teams/{team_id}/invitations/check", "POST /v1/teams/{team_id}/invitations/{invitation_id}/cancel",
 			"POST /v1/teams/{team_id}/invitations/{invitation_id}/resend", "POST /v1/teams/{team_id}/actions",
 		},
 	},

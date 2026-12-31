@@ -2363,6 +2363,15 @@ export const server = createServer((request, response) => {
           }),
         )
     }
+    // pb-seats=<JSON>: laid over Acme's billing.
+    const seats = request.headers.cookie?.match(/pb-seats=([^;]+)/)?.[1]
+    if (seats && path === "billing/workspaces/teams/acme")
+      return send(
+        200,
+        complete(schemaOf(path), {
+          data: { ...answer(path, url, scenario, wrote), ...JSON.parse(decodeURIComponent(seats)) },
+        }),
+      )
     if (scenario === "slow" && !essential.test(path)) return
     if (scenario === "failing" && !essential.test(path))
       return send(503, {

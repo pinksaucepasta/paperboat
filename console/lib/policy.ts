@@ -194,6 +194,7 @@ export function explainPolicy(
     port?: number
     api_token?: string
     recipe?: string
+    new_machine?: boolean
   },
 ) {
   return call<Explanation>("Testing access", `${ws(workspace)}/policy/explain`, { method: "POST", json: fields })
@@ -230,6 +231,23 @@ export const myAccessQuery = (workspace: string) =>
     queryFn: async () => (await explainPolicy(workspace, {})).what_can ?? [],
     enabled: Boolean(workspace),
   })
+
+/** Who the rules let use a machine you add to the workspace now. */
+export const newMachineQuery = (workspace: string) =>
+  queryOptions({
+    queryKey: ["policy", workspace, "new-machine"],
+    queryFn: async () => (await explainPolicy(workspace, { new_machine: true })).new_machine ?? null,
+    enabled: Boolean(workspace),
+  })
+
+/** That answer in words, without "Who can use it"; undefined when nobody can, as far as the asker may know. */
+export function newMachineUsers(access: Schemas["NewMachineAccess"], team: string): string | undefined {
+  if (access.people === undefined) return access.you ? "You" : undefined
+  if (access.everyone) return `Everyone in ${team}`
+  const names = access.names ?? []
+  const more = access.people - names.length
+  return more > 0 ? `${names.join(", ")} and ${more} more` : names.join(" and ") || undefined
+}
 
 /** The names of the machines among them, as an API token's scope takes them. */
 export const reachableMachines = (access: Schemas["PolicyAccess"][]) => [
