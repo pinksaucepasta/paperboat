@@ -162,8 +162,7 @@ class _PickerState extends State<_Picker> {
       _ready(m) ||
       (widget.onSend != null &&
           m.canReceiveLater &&
-          (widget.from != null ||
-              AppScope.read(context).machines.canCarry(m)));
+          (widget.from != null || AppScope.read(context).machines.canCarry(m)));
 
   /// What keeps files for the chosen computers that take none now, by id; [_asked] are those it was asked for.
   final _keepers = <String, Keeper>{};
