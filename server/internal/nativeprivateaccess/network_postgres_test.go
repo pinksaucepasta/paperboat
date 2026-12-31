@@ -124,8 +124,8 @@ func TestLANServiceAndExitGrantsPostgres(t *testing.T) {
 		t.Errorf("a rule on one service: the machine's own port: %v, want refused", err)
 	}
 	// An app on a device opens its one TCP port of its one target, and only to whom a rule on the app lets in.
-	web := "pn_web" + s
-	exec(`INSERT INTO paperboat.machine_port_names(id,scope,owner_team_id,name,machine_id,created_by,kind,target,port,network_id) VALUES($1,'machine',$5,'coolify',$2,$3,'host_port','10.1.0.7',8000,$4)`, web, machine, publisher, subnet, team)
+	web := "pn_lanapp" + s
+	exec(`INSERT INTO paperboat.machine_port_names(id,scope,owner_team_id,name,machine_id,created_by,kind,target,port,network_id) VALUES($1,'machine',$5,'lanapp',$2,$3,'host_port','10.1.0.7',8000,$4)`, web, machine, publisher, subnet, team)
 	if _, err := grant(member, "machine_lan_service", web, "10.1.0.7:8000"); !errors.Is(err, ErrDenied) {
 		t.Errorf("an app no rule gives: %v", err)
 	}
