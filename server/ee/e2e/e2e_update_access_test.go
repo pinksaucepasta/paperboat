@@ -106,6 +106,10 @@ func TestE2EUpdateAccess(t *testing.T) {
 	update(builds[0])
 	e.newStreams(second, updated, nil)
 	middle := worker(second)
+	if middle == first {
+		out, _ := e.docker(second, "bash", "-c", `find /home/pbt /var/lib/paperboat* -path '*/diagnostics/*' -type f -name 'events-*.ndjson' | sort | xargs grep -hi 'underlay' | tail -n 150 | cut -c1-300; journalctl --no-pager -o short-unix | grep -i underlay | tail -n 150 | cut -c1-300`)
+		t.Logf("%s stayed with the first worker; the sessions of its pb:\n%s", second, out)
+	}
 	busy := e.tick(second, updated, "exec") // keeps the middle worker alive through the next update
 	update(builds[1])
 	e.newStreams(third, updated, nil)
