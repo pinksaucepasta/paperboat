@@ -142,6 +142,9 @@ var (
 // addTracker prepares the error tracker pbh runs, here or on the machine away, and gives the server what it needs of it. connection is the server's own database.
 // Without the tracker it does nothing.
 func addTracker(ctx context.Context, dir string, c containers.ServerConfig, file *settings.File, away *awayTracker, write bool, connection string, extra map[string]string) (*containers.TrackerKeys, error) {
+	if c.Tracker != "" && ownTracker(file) {
+		return nil, commandError(fmt.Sprintf("%s: %s names the error tracker on this machine and %s another one: take one of them out", settingsPath, installation.PartsHere, sentryDSN))
+	}
 	if away == nil && write {
 		if err := errors.Join(containers.WriteTrackerSetup(dir, nil), containers.SaveTrackerMachine(dir, nil)); err != nil {
 			return nil, err
@@ -149,9 +152,6 @@ func addTracker(ctx context.Context, dir string, c containers.ServerConfig, file
 	}
 	if c.Tracker == "" && away == nil {
 		return nil, nil
-	}
-	if ownTracker(file) {
-		return nil, commandError(fmt.Sprintf("%s: %s names the error tracker on this machine and %s another one: take one of them out", settingsPath, installation.PartsHere, sentryDSN))
 	}
 	host := trackerHost(file)
 	if err := validTrackerHost(host, c.Domain); err != nil {
