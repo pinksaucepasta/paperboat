@@ -33,7 +33,7 @@ import { Time } from "@/components/time"
 import { ListOrEmpty } from "@/components/list-or-empty"
 import { Empty, EmptyContent, EmptyDescription, EmptyHeader, EmptyMedia, EmptyTitle } from "@/components/ui/empty"
 
-/** Settings → AI agents: the agents connected to your account, what each may change, and how to connect another. */
+/** Access, AI agents: the agents connected to your account, what each may change, and how to connect another. */
 export function Agents() {
   const queryClient = useQueryClient()
   const pages = usePageParam("")

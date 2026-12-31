@@ -105,7 +105,7 @@ func HostedToolsets() []string {
 // Grant is Authorize returning the whole grant. clientName is what the client calls itself in this request. The first name
 // stays for the whole authorization: a client cannot take another agent's name after the person allowed it something. Where
 // the person signed the agent in on this server (agenttokens), that is the name they saw, and what they ticked there is
-// what the agent starts with; elsewhere it starts with everything allowed, which the person unticks in Settings.
+// what the agent starts with; elsewhere it starts with everything allowed, which the person unticks in Access.
 func (a *Authorizer) Grant(ctx context.Context, c Claims, clientName string) (Grant, error) {
 	clientName = CleanClientName(clientName)
 	now := a.now()

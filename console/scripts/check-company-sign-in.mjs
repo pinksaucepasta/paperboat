@@ -610,7 +610,7 @@ await step(
   "an agent of a SAML domain waits for its person",
   { "POST mcp-clients/agent_2/approve": { client: {} } },
   async (t) => {
-    await visit(t.page, "/settings/agents")
+    await visit(t.page, "/access?tab=agents")
     const row = t.page.locator('[data-agent="agent_2"]')
     await row.getByText("Needs approval").waitFor()
     await t.picture("agent-waits")
