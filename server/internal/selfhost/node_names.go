@@ -196,8 +196,11 @@ func (n *NodeNames) syncRegionNames(ctx context.Context) error {
  WHERE n.state='ready' AND n.ready AND n.drain_deadline IS NULL
   AND n.last_heartbeat_at>now()-interval '15 seconds' AND n.public_ingress_verified_at IS NOT NULL AND n.public_ingress_failed_at IS NULL
 ), serving AS (
- SELECT replace(e.label,'_','-')||'.'||$1::text AS host,to_jsonb((array_agg(DISTINCT a.ip COLLATE "C"))[1:$2::int]) AS addresses FROM edges e JOIN paperboat.control_tunnel_nodes n ON n.id=e.node
- CROSS JOIN LATERAL (VALUES (host(n.public_ingress_ipv4)),(host(n.public_ingress_ipv6))) a(ip) WHERE a.ip IS NOT NULL GROUP BY 1
+ SELECT host,to_jsonb(array_agg(ip COLLATE "C" ORDER BY ip COLLATE "C")) AS addresses FROM (
+  SELECT d.*,row_number() OVER (PARTITION BY host,family(ip::inet) ORDER BY ip COLLATE "C") AS place FROM (
+   SELECT DISTINCT replace(e.label,'_','-')||'.'||$1::text AS host,a.ip FROM edges e JOIN paperboat.control_tunnel_nodes n ON n.id=e.node
+   CROSS JOIN LATERAL (VALUES (host(n.public_ingress_ipv4)),(host(n.public_ingress_ipv6))) a(ip) WHERE a.ip IS NOT NULL) d) listed
+ WHERE place<=$2::int GROUP BY 1
 ), regions AS (
  SELECT replace(o.id,'_','-')||'.'||$1::text AS host FROM paperboat.operator_regions o
  UNION SELECT paperboat.tunnel_region_label_v1(o.scope_kind,o.scope_id,o.region,true)||'.'||$1::text FROM paperboat.own_node_regions_v1 o

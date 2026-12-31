@@ -87,8 +87,8 @@ func fullNodeID(prefix, node string) (string, error) {
 }
 
 // CreateJoin makes the token for a new server called name in region, and returns it: it cannot be read again. node is the node
-// ID as typed: the server is stored under fullNodeID, which stays when the region gets another name. Whether the region has room for
-// its edge is decided when it joins; a full one is told now.
+// ID as typed: the server is stored under fullNodeID, which stays when the region gets another name. What there is room
+// for is decided when it joins; what is full is told now.
 func (s *Service) CreateJoin(ctx context.Context, actor string, scope Scope, region, node, name string, operator bool) (out Join, token string, err error) {
 	name = strings.TrimSpace(name)
 	if !validLabel(name, serverNameMax) {
@@ -106,11 +106,11 @@ func (s *Service) CreateJoin(ctx context.Context, actor string, scope Scope, reg
 		if err := s.joinRegion(ctx, tx, scope, region); err != nil {
 			return err
 		}
-		if edge, err := edgeFits(findSQL(ctx, tx), scope, region, ""); err != nil {
+		has, err := placeFor(findSQL(ctx, tx), scope, "")
+		if err != nil {
 			return err
-		} else if !edge {
-			out.Notice = fmt.Sprintf("This region already has %d edges. The new node will run a relay only.", edgesPerRegion)
 		}
+		out.Notice = has.notice()
 		id, err := fullNodeID(NodePrefix(region), node)
 		if err != nil {
 			return err
@@ -261,6 +261,9 @@ func (s *Service) JoinTarget(ctx context.Context, token string) (JoinTarget, err
 	j, err := s.openJoin(ctx, token)
 	if err != nil {
 		return JoinTarget{}, err
+	}
+	if _, err = placeFor(findSQL(ctx, s.database.SQL()), j.scope, ""); err != nil {
+		return JoinTarget{}, joinFailure(err, "")
 	}
 	out := JoinTarget{Region: j.region, Name: j.name}
 	if j.global() {
@@ -456,42 +459,38 @@ func (s *Service) joinNode(ctx context.Context, tx *db.Tx, j *joining, server st
 		}
 		return err
 	}
-	edge, err := mayTakeOver(ctx, tx, j, server)
+	has, err := mayTakeOver(ctx, tx, j, server)
 	if err != nil {
 		return err
 	}
-	if _, err = tx.Exec(ctx, `UPDATE paperboat.selfhost_servers SET scope_kind=$2,scope_id=$3,slug=$4,name=$5,region=$6,runs_tunnels=$7,runs_relay=true,ports_requested_at=now(),created_at=now() WHERE server_id=$1`,
-		server, j.scope.Kind, j.scope.ID, j.slug, j.name, j.region, edge); err != nil {
+	if _, err = tx.Exec(ctx, `UPDATE paperboat.selfhost_servers SET scope_kind=$2,scope_id=$3,slug=$4,name=$5,region=$6,runs_tunnels=$7,runs_relay=$8,ports_requested_at=now(),created_at=now() WHERE server_id=$1`,
+		server, j.scope.Kind, j.scope.ID, j.slug, j.name, j.region, has.tunnel, has.relay); err != nil {
 		return err
 	}
 	if _, err = tx.Exec(ctx, `UPDATE paperboat.selfhost_installations SET scope_kind=$2,scope_id=$3,name=$4 WHERE server_id=$1`, server, j.scope.Kind, j.scope.ID, j.name); err != nil {
 		return err
 	}
 	for _, capability := range bothRoles {
-		if _, err = settleRole(ctx, tx, server, capability, j.scope, edge || capability == "relay"); err != nil {
+		if _, err = settleRole(ctx, tx, server, capability, j.scope, has.runs(capability)); err != nil {
 			return err
 		}
 	}
 	return s.auditShare(ctx, tx, "server.enrolled", server, j.name, j.maker, j.scope)
 }
 
-// mayTakeOver checks what adding a new node checks, for a node that nobody has any more, and says whether its edge fits.
-func mayTakeOver(ctx context.Context, tx *db.Tx, j *joining, server string) (bool, error) {
+// mayTakeOver checks what adding a new node checks, for a node that nobody has any more, and says what it runs.
+func mayTakeOver(ctx context.Context, tx *db.Tx, j *joining, server string) (place, error) {
 	var known bool
-	var has int
-	if err := tx.QueryRow(ctx, `SELECT `+regionKnownSQL+`,(SELECT count(*) FROM paperboat.selfhost_server_scopes WHERE scope_kind=$1 AND scope_id=$2)`, j.scope.Kind, j.scope.ID, j.region).Scan(&known, &has); err != nil {
-		return false, err
+	if err := tx.QueryRow(ctx, `SELECT `+regionKnownSQL, j.scope.Kind, j.scope.ID, j.region).Scan(&known); err != nil {
+		return place{}, err
 	}
 	if !known {
-		return false, errJoinRegion
-	}
-	if has >= sharesPerScope {
-		return false, &regionError{message: fmt.Sprintf("An account can use at most %d nodes.", sharesPerScope), base: ErrLimit}
+		return place{}, errJoinRegion
 	}
 	if err := serverIDFree(findTx(ctx, tx), j.scope, j.slug, ""); err != nil {
-		return false, err
+		return place{}, err
 	}
-	return edgeFits(findTx(ctx, tx), j.scope, j.region, server)
+	return placeFor(findTx(ctx, tx), j.scope, server)
 }
 
 // joinFailure says what to do about a claim that failed on the machine's side; any other error passes unchanged.
@@ -525,7 +524,7 @@ func joinFailure(err error, address string) error {
 
 // reserveServer marks the token as the machine's with key, and stores the server that machine becomes, or finds it on a retry: from here on
 // no other machine can use the token. The machine itself may try again until its claim is complete.
-func (j *joining) reserveServer(ctx context.Context, tx *sql.Tx, key []byte, claimAddress string, edge bool, now time.Time) (string, error) {
+func (j *joining) reserveServer(ctx context.Context, tx *sql.Tx, key []byte, claimAddress string, has place, now time.Time) (string, error) {
 	address, err := netip.ParseAddrPort(claimAddress)
 	if err != nil {
 		return "", ErrInvalid
@@ -538,7 +537,7 @@ func (j *joining) reserveServer(ctx context.Context, tx *sql.Tx, key []byte, cla
 	if n, err := taken.RowsAffected(); err != nil || n == 0 {
 		return "", errors.Join(err, errJoinUsed)
 	}
-	server, err := addServer(ctx, tx, key, j.scope, j.slug, j.name, j.region, address.Addr().Unmap().String(), edge)
+	server, err := addServer(ctx, tx, key, j.scope, j.slug, j.name, j.region, address.Addr().Unmap().String(), has)
 	if err != nil {
 		return "", err
 	}
@@ -546,16 +545,16 @@ func (j *joining) reserveServer(ctx context.Context, tx *sql.Tx, key []byte, cla
 	return server, err
 }
 
-// addServer stores the server that the machine with key becomes, its edge switched on or off, or finds it on a retry.
-func addServer(ctx context.Context, tx *sql.Tx, key []byte, scope Scope, slug, name, region, address string, edge bool) (server string, err error) {
+// addServer stores the server that the machine with key becomes, running what has says, or finds it on a retry.
+func addServer(ctx context.Context, tx *sql.Tx, key []byte, scope Scope, slug, name, region, address string, has place) (server string, err error) {
 	err = tx.QueryRowContext(ctx, `SELECT server_id FROM paperboat.selfhost_installations WHERE installation_public_key=$1 AND state='active' AND server_id IS NOT NULL LIMIT 1`, key).Scan(&server)
 	if errors.Is(err, sql.ErrNoRows) {
 		if err = serverIDFree(findSQL(ctx, tx), scope, slug, ""); err != nil {
 			return "", err
 		}
 		server = "srv_" + randomIdentity()
-		_, err = tx.ExecContext(ctx, `INSERT INTO paperboat.selfhost_servers(server_id,scope_kind,scope_id,slug,name,region,address,runs_tunnels) VALUES($1,$2,$3,$4,$5,$6,$7,$8)`,
-			server, scope.Kind, scope.ID, slug, name, region, address, edge)
+		_, err = tx.ExecContext(ctx, `INSERT INTO paperboat.selfhost_servers(server_id,scope_kind,scope_id,slug,name,region,address,runs_tunnels,runs_relay) VALUES($1,$2,$3,$4,$5,$6,$7,$8,$9)`,
+			server, scope.Kind, scope.ID, slug, name, region, address, has.tunnel, has.relay)
 	}
 	return server, err
 }

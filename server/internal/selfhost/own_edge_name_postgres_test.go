@@ -129,6 +129,13 @@ VALUES($1,$2,1,'test',now(),1,$3::jsonb,'[{"id":"r1"}]','verified',now(),now()) 
 	if got := names.reconciled[host]; len(got) != 2*tunnelcert.MaxDesiredAddressRecords || !slices.Contains(got, "192.0.2.2") || !slices.Contains(got, "2001:db8::b") {
 		t.Fatalf("%d addresses %v, want %d of each kind with both of the only edge of its region", len(got), got, tunnelcert.MaxDesiredAddressRecords)
 	}
+	var region string
+	if err := f.store.SQL().QueryRowContext(t.Context(), `SELECT paperboat.tunnel_region_label_v1('account',$1,'r1',true)||'.tunnels.example.test'`, owner).Scan(&region); err != nil {
+		t.Fatal(err)
+	}
+	if got := names.reconciled[region]; len(got) != 2*tunnelcert.MaxDesiredAddressRecords || !slices.IsSorted(got) {
+		t.Fatalf("the region's name has %d addresses %v, want %d of each kind in order", len(got), got, tunnelcert.MaxDesiredAddressRecords)
+	}
 
 	// no tunnel can have the name, and a region's label is never one
 	var reserved bool

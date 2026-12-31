@@ -21,7 +21,7 @@ const syncTunnelPoolSQL = `UPDATE paperboat.selfhost_pool_policies p SET install
 WHERE p.capability='tunnel' AND p.mode='self-hosted-only' AND p.scope_kind=$1 AND p.scope_id=$2`
 
 func syncTunnelPool(ctx context.Context, tx *db.Tx, ws edgeset.Scope) error {
-	_, err := tx.Exec(ctx, syncTunnelPoolSQL, ws.Kind, ws.ID, sharesPerScope)
+	_, err := tx.Exec(ctx, syncTunnelPoolSQL, ws.Kind, ws.ID, nodesPerScope)
 	return err
 }
 

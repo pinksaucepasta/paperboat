@@ -223,7 +223,7 @@ const api = createServer(async (request, response) => {
       response,
       {
         ...state.join,
-        notice: "This region already has 16 edges. The new node will run a relay only.",
+        notice: "This workspace already has 32 edges. The new node will run a relay only.",
         command:
           "curl -fsSL https://get.example.test/selfhost | PAPERBOAT_JOIN=pbj_0123456789abcdefghijklmnopqrstuvwxyzABCDEF sh -s -- --api https://api.example.test",
       },
@@ -463,8 +463,8 @@ try {
     line,
   )
   check(
-    "add server: a full region is told before the command is run",
-    await dialog.getByText("This region already has 16 edges. The new node will run a relay only.").isVisible(),
+    "add server: a full workspace is told before the command is run",
+    await dialog.getByText("This workspace already has 32 edges. The new node will run a relay only.").isVisible(),
   )
   check("add server: nothing to paste back", (await dialog.locator("input").count()) === 0)
   await dialog.getByText("Waiting for the node").waitFor(slow)

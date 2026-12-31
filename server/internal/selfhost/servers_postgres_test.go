@@ -2,6 +2,7 @@ package selfhost
 
 import (
 	"context"
+	"database/sql"
 	"errors"
 	"fmt"
 	"net"
@@ -364,9 +365,9 @@ func TestJoinFailureNamesTheMachineThatAnswered(t *testing.T) {
 	}
 }
 
-// A node that joins a full region runs a relay only, and its edge serves nobody. A join and an edge switched on that race for the last
+// A node that joins a workspace whose edges are full runs a relay only, and its edge serves nobody. A join and an edge switched on that race for the last
 // place get it once.
-func TestANodeJoinsAFullRegionAsARelay(t *testing.T) {
+func TestANodeJoinsAFullWorkspaceAsARelay(t *testing.T) {
 	f := newEnrollFixture(t)
 	f.region("Europe", "eu")
 	off, on := false, true
@@ -390,11 +391,7 @@ func TestANodeJoinsAFullRegionAsARelay(t *testing.T) {
 	if _, err := f.service.ChangeServer(t.Context(), f.owner, Scope{}, first.ServerID, ServerChange{Tunnels: &off}, false); err != nil {
 		t.Fatal(err)
 	}
-	for i := range edgesPerRegion - 1 {
-		if _, err := add(fmt.Sprintf("eu-%d", i+2)); err != nil {
-			t.Fatal(err)
-		}
-	}
+	f.nodesOf(Scope{Kind: "account", ID: f.owner}, "eu", "tunnel", edgesPerScope-1)
 	_, token := f.token("eu-last")
 	node := newServer(t, "eu")
 	switched := make(chan error, 1)
@@ -411,7 +408,7 @@ func TestANodeJoinsAFullRegionAsARelay(t *testing.T) {
 	}
 	join, err := add("eu-relay")
 	if err != nil || join.Notice == "" {
-		t.Fatalf("a node for a full region: %q %v", join.Notice, err)
+		t.Fatalf("a node for a full workspace: %q %v", join.Notice, err)
 	}
 	relay := byID("eu-relay")
 	if relay.Tunnels.On || !relay.Relay.On || !relay.Paired {
@@ -425,12 +422,149 @@ func TestANodeJoinsAFullRegionAsARelay(t *testing.T) {
 		t.Fatalf("pbh is told to run %+v: %v", run, err)
 	}
 	if _, err := f.service.ChangeServer(t.Context(), f.owner, Scope{}, relay.ServerID, ServerChange{Tunnels: &on}, false); !errors.Is(err, ErrLimit) {
-		t.Fatalf("its edge switched on in a full region: %v", err)
+		t.Fatalf("its edge switched on in a full workspace: %v", err)
 	}
-	if _, err := f.service.ChangeServer(t.Context(), f.owner, Scope{}, byID("eu-2").ServerID, ServerChange{Tunnels: &off}, false); err != nil {
+	winner := last
+	if !last.Tunnels.On {
+		winner = first
+	}
+	if _, err := f.service.ChangeServer(t.Context(), f.owner, Scope{}, winner.ServerID, ServerChange{Tunnels: &off}, false); err != nil {
 		t.Fatal(err)
 	}
 	if now, err := f.service.ChangeServer(t.Context(), f.owner, Scope{}, relay.ServerID, ServerChange{Tunnels: &on}, false); err != nil || !now.Tunnels.On {
 		t.Fatalf("its edge switched on once there is room: %+v %v", now.Tunnels, err)
+	}
+}
+
+// nodesOf fills scope with count nodes that run only capability, in region.
+func (f *enrollFixture) nodesOf(scope Scope, region, capability string, count int) {
+	f.t.Helper()
+	prefix := "fill_" + strings.ToLower(capability) + "_" + strings.ReplaceAll(randomIdentity(), "-", "") + "_"
+	f.t.Cleanup(func() {
+		f.exec(`DELETE FROM paperboat.selfhost_installations WHERE id LIKE $1`, prefix+"%")
+		f.exec(`DELETE FROM paperboat.control_tunnel_nodes WHERE id LIKE $1`, prefix+"%")
+		f.exec(`DELETE FROM paperboat.selfhost_servers WHERE server_id LIKE $1`, prefix+"%")
+	})
+	role := map[string]string{"tunnel": "edge", "relay": "relay"}[capability]
+	f.exec(`INSERT INTO paperboat.control_tunnel_nodes(id,edge_pool,protocol_version,process_epoch,endpoint_host,endpoint_tcp_port,endpoint_quic_port,state,ready,region,failure_domain,roles,transports,capacity_used,capacity_observed_at,registry_expires_at)
+SELECT $1||n,$1||n,'1.0','',$1||n||'.example.test',1,2,'registered',false,$2,'t',ARRAY[$3],ARRAY['http3','http2'],0,now(),now()+interval '1 hour' FROM generate_series(1,$4::int) n`, prefix, region, role, count)
+	f.exec(`INSERT INTO paperboat.selfhost_servers(server_id,scope_kind,scope_id,slug,name,region,address,runs_tunnels,runs_relay)
+SELECT $1||n,$2,$3,'f'||substr(md5($1||n),1,20),'n',$4,'203.0.113.7',$5='tunnel',$5='relay' FROM generate_series(1,$6::int) n`, prefix, scope.Kind, scope.ID, region, capability, count)
+	f.exec(`INSERT INTO paperboat.selfhost_installations(id,node_id,installation_public_key,runtime_hash,runtime_ciphertext,name,capability,scope_kind,scope_id,claim_id,server_id)
+SELECT $1||n,$1||n,sha256(convert_to($1||n,'UTF8')),sha256(convert_to('r'||$1||n,'UTF8')),'\x00','n',$2,$3,$4,'claim_x',$1||n FROM generate_series(1,$5::int) n`, prefix, capability, scope.Kind, scope.ID, count)
+}
+
+// A workspace, and Paperboat's own nodes, hold edgesPerScope edges and relaysPerScope relays on as many separate nodes. One more joins
+// without the role that is full, and is refused before anything is installed when both are.
+func TestTheNodesOfAScopeAreLimitedByRole(t *testing.T) {
+	for _, everyone := range []bool{false, true} {
+		t.Run(fmt.Sprintf("everyone=%v", everyone), func(t *testing.T) {
+			f := newEnrollFixture(t)
+			on := true
+			actor, scope, full := f.owner, Scope{Kind: "account", ID: f.owner}, "This workspace already has %d %s"
+			regions := []string{"eu", "us", "ap"}
+			if everyone {
+				actor, scope, full = f.operator(), globalScope, "Paperboat already has %d %s for everyone"
+				regions = []string{f.globalRegion(), f.globalRegion(), f.globalRegion()}
+				f.service.Global = GlobalNode{TunnelDomain: "tunnel.example.test", RuntimeDomain: "runtime.example.test"}
+			} else {
+				for _, region := range regions {
+					f.region(region, region)
+				}
+			}
+			edges, relays := fmt.Sprintf(full, edgesPerScope, "edges"), fmt.Sprintf(full, relaysPerScope, "relays")
+			add := func(id string) (Join, Server, error) {
+				t.Helper()
+				join, token, err := f.service.CreateJoin(t.Context(), actor, scope, regions[2], id, "Rack "+id, everyone)
+				if err != nil {
+					return join, Server{}, err
+				}
+				if _, err = f.service.JoinTarget(t.Context(), token); err == nil {
+					err = f.join(newServer(t, regions[2]), token)
+				}
+				if err != nil {
+					return join, Server{}, err
+				}
+				if join, err = f.service.GetJoin(t.Context(), actor, join.JoinID, everyone); err != nil {
+					return join, Server{}, err
+				}
+				now, err := f.service.readServer(t.Context(), scope, join.ServerID)
+				return join, now, err
+			}
+			remove := func(server Server) {
+				t.Helper()
+				if err := f.service.RemoveServer(t.Context(), actor, scope, server.ServerID, everyone); err != nil {
+					t.Fatal(err)
+				}
+			}
+			room := func(what string) error { return hasRoom(findSQL(t.Context(), f.store.SQL()), scope, "", what) }
+
+			f.nodesOf(scope, regions[0], "tunnel", edgesPerScope-1)
+			if err := room("tunnel"); err != nil {
+				t.Fatalf("the last edge: %v", err)
+			}
+			f.nodesOf(scope, regions[1], "tunnel", 1)
+			if err := room("tunnel"); !errors.Is(err, ErrLimit) || err.Error() != edges+", the most it can have." {
+				t.Fatalf("one edge too many: %v", err)
+			}
+			_, relay, err := add("relay")
+			if err != nil || relay.Tunnels.On || !relay.Relay.On {
+				t.Fatalf("a node while the edges are full: %+v %v", relay, err)
+			}
+			if _, err = f.service.ChangeServer(t.Context(), actor, scope, relay.ServerID, ServerChange{Tunnels: &on}, everyone); !errors.Is(err, ErrLimit) {
+				t.Fatalf("its edge switched on: %v", err)
+			}
+			_, token, err := f.service.CreateJoin(t.Context(), actor, scope, regions[2], "late", "Late", everyone)
+			if err != nil {
+				t.Fatal(err)
+			}
+			f.nodesOf(scope, regions[0], "relay", relaysPerScope-1)
+
+			// Both are full: neither a line nor one that was made before installs anything.
+			nodes := fmt.Sprintf(full, nodesPerScope, "nodes") + ", the most it can have."
+			if _, _, err = add("more"); !errors.Is(err, ErrLimit) || err.Error() != nodes {
+				t.Fatalf("a line while there are as many nodes as there can be: %v", err)
+			}
+			if _, err = f.service.JoinTarget(t.Context(), token); !refusedJoin(err) {
+				t.Fatalf("an earlier line while both are full: %v", err)
+			}
+
+			// With the edges freed the next node runs an edge only.
+			remove(relay)
+			f.nodesOf(scope, regions[0], "relay", 1)
+			f.exec(`WITH gone AS (DELETE FROM paperboat.selfhost_installations WHERE capability='tunnel' AND scope_kind=$1 AND scope_id=$2 AND id IN (SELECT id FROM paperboat.selfhost_installations WHERE capability='tunnel' AND scope_kind=$1 AND scope_id=$2 AND id LIKE 'fill_%' ORDER BY id LIMIT 1) RETURNING server_id)
+ DELETE FROM paperboat.selfhost_servers WHERE server_id IN (SELECT server_id FROM gone)`, scope.Kind, scope.ID)
+			join, token, err := f.service.CreateJoin(t.Context(), actor, scope, regions[2], "edge", "Edge", everyone)
+			if err != nil || join.Notice != relays+". The new node will run an edge only." {
+				t.Fatalf("a line while the relays are full: %q %v", join.Notice, err)
+			}
+			if err = f.join(newServer(t, regions[2]), token); err != nil {
+				t.Fatal(err)
+			}
+			if join, err = f.service.GetJoin(t.Context(), actor, join.JoinID, everyone); err != nil {
+				t.Fatal(err)
+			}
+			edge, err := f.service.readServer(t.Context(), scope, join.ServerID)
+			if err != nil || !edge.Tunnels.On || edge.Relay.On {
+				t.Fatalf("a node while the relays are full: %+v %v", edge, err)
+			}
+			if _, err = f.service.ChangeServer(t.Context(), actor, scope, edge.ServerID, ServerChange{Relay: &on}, everyone); !errors.Is(err, ErrLimit) || err.Error() != relays+", the most it can have." {
+				t.Fatalf("its relay switched on: %v", err)
+			}
+		})
+	}
+}
+
+// Every install brings both roles, so the two are usually full together: the refusal names both.
+func TestANodeIsRefusedWhenBothRolesAreFull(t *testing.T) {
+	find := func(_ string, args ...any) error {
+		if len(args) > 3 { // a role, not the number of nodes
+			return sql.ErrNoRows
+		}
+		return nil
+	}
+	want := fmt.Sprintf("This workspace already has %d edges. This workspace already has %d relays, the most it can have.", edgesPerScope, relaysPerScope)
+	if _, err := placeFor(find, Scope{Kind: "account", ID: "a"}, ""); !errors.Is(err, ErrLimit) || err.Error() != want {
+		t.Fatalf("got %v", err)
 	}
 }
