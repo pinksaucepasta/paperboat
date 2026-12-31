@@ -49,7 +49,8 @@ var exampleHelpTexts = map[string]helpText{
 	"pb env vault delete": {Example: `
   pb env vault delete staging`},
 	"pb session join": {Example: `
-  pb session join session_abc123`},
+  pb session join session_abc123
+  pb session join https://console.example.com/terminal/session_abc123`},
 	"pb session participants": {Example: `
   pb session participants session_abc123`},
 	"pb session remove": {Example: `

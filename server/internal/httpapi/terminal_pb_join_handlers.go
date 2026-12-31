@@ -3,6 +3,7 @@ package httpapi
 import (
 	"net/http"
 	"strings"
+	"unicode"
 
 	"github.com/pinksaucepasta/paperboat/server/internal/auth"
 	"github.com/pinksaucepasta/paperboat/server/internal/browserterminal"
@@ -78,16 +79,27 @@ func terminalPBCodeJoin(service *usermachines.Service) http.HandlerFunc {
 		if !decodeStrictJSON(w, r, &input) {
 			return
 		}
-		name := strings.TrimSpace(terminaldetails.Text(p.User.DisplayName, 64))
-		if name == "" || strings.Contains(name, "@") {
-			name = "Guest"
-		}
-		guest, value, ok := admitWithCode(w, r, service, sessionID, input.Code, name)
+		guest, value, ok := admitWithCode(w, r, service, sessionID, input.Code, guestName(p.User.DisplayName))
 		if !ok {
 			return
 		}
 		writeJSON(w, http.StatusOK, SuccessResponse{Data: map[string]any{"session": value, "access_method": "code", "guest_token": guest.Token}})
 	}
+}
+
+// guestName is the account's name as a guest may have it: without invisible characters, which names in some scripts
+// hold, and never an email address.
+func guestName(account string) string {
+	name := strings.TrimSpace(terminaldetails.Text(strings.Map(func(r rune) rune {
+		if unicode.Is(unicode.Cf, r) {
+			return -1
+		}
+		return r
+	}, account), 64))
+	if name == "" || strings.Contains(name, "@") {
+		return "Guest"
+	}
+	return name
 }
 
 // terminalPBGuestTicket is terminalGuestBrowserTicket for pb, which brings the guest's token in the body.

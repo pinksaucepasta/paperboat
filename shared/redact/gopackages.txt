@@ -236,6 +236,7 @@ github.com/pinksaucepasta/paperboat/edge/internal/usage
 github.com/pinksaucepasta/paperboat/edge/tools/control-conformance
 github.com/pinksaucepasta/paperboat/edge/tools/loadctl
 github.com/pinksaucepasta/paperboat/edge/tools/metric-schema
+github.com/pinksaucepasta/paperboat/helper/cmd/paperboat-dev-services
 github.com/pinksaucepasta/paperboat/helper/cmd/pbh
 github.com/pinksaucepasta/paperboat/helper/docs
 github.com/pinksaucepasta/paperboat/helper/internal/containers

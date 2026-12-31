@@ -27,24 +27,30 @@ type terminalWriterQueue struct {
 	ackLatest uint64
 	ackSent   uint64
 	ackNotify chan struct{}
+	room      chan struct{} // told when a write left the queue
 }
 
+var errWriteQueueFull = errors.New("terminal write queue is full")
+
 func newTerminalWriterQueue() *terminalWriterQueue {
-	return &terminalWriterQueue{items: make(chan terminalWrite, terminalWriteQueueDepth), ackNotify: make(chan struct{}, 1)}
+	return &terminalWriterQueue{items: make(chan terminalWrite, terminalWriteQueueDepth), ackNotify: make(chan struct{}, 1), room: make(chan struct{}, 1)}
 }
 
 func (q *terminalWriterQueue) enqueue(item terminalWrite) error {
 	q.mu.Lock()
 	defer q.mu.Unlock()
-	if q.closed || item.bytes > terminalWriteQueueBytes-q.bytes {
-		return errors.New("terminal write queue is closed or full")
+	if q.closed {
+		return errors.New("terminal write queue is closed")
+	}
+	if item.bytes > terminalWriteQueueBytes-q.bytes {
+		return errWriteQueueFull
 	}
 	select {
 	case q.items <- item:
 		q.bytes += item.bytes
 		return nil
 	default:
-		return errors.New("terminal write queue is full")
+		return errWriteQueueFull
 	}
 }
 
@@ -52,6 +58,10 @@ func (q *terminalWriterQueue) release(item terminalWrite) {
 	q.mu.Lock()
 	q.bytes -= item.bytes
 	q.mu.Unlock()
+	select {
+	case q.room <- struct{}{}:
+	default:
+	}
 }
 
 func (q *terminalWriterQueue) close() {

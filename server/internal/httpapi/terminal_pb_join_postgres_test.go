@@ -26,7 +26,7 @@ func TestPBJoinsATerminalSharedByEmailOrCodePostgres(t *testing.T) {
 	w.f.exec(t, `INSERT INTO user_machines(id,user_id,environment_id,alias,platform,architecture,workspace_root,state,seat_state) VALUES($1,$2,$1,'host','linux','amd64','/workspace','online','occupied')`, machine, owner)
 	w.f.exec(t, `INSERT INTO user_machine_terminal_sessions(id,user_machine_id,name,owner_account,desired_state,runtime_state) VALUES($1,$3,'mailed',$4,'open','running'),($2,$3,'coded',$4,'open','running'),($5,$6,'mine',$7,'open','running')`, mailed, coded, machine, owner, mine, w.laptop, w.f.user)
 	invite := func() {
-		w.f.exec(t, `UPDATE terminal_browser_access_policies SET audience='specific_emails',allowed_emails=ARRAY[$2::text] WHERE terminal_session_id=$1`, mailed, w.f.user+"@example.test")
+		w.f.exec(t, `UPDATE terminal_browser_access_policies SET audience='specific_emails',team_id=NULL,allowed_emails=ARRAY[$2::text] WHERE terminal_session_id=$1`, mailed, w.f.user+"@example.test")
 	}
 	invite()
 	service := usermachines.New(w.f.store, audit.NewWriter(w.f.store), usermachines.Policy{}, nil)
@@ -78,6 +78,11 @@ func TestPBJoinsATerminalSharedByEmailOrCodePostgres(t *testing.T) {
 	csrf := func(r *http.Request) { r.Header.Set(auth.CSRFHeaderName, csrfCookie(t, w.cookies)) }
 
 	want("the invited person", http.StatusConflict, allowed)(ask(terminal(mailed, "browser-ticket"), pb, key))
+	// The pb that a person installed on a machine is signed in as them, so it may join too.
+	want("their pb on a machine", http.StatusConflict, allowed)(ask(terminal(mailed, "browser-ticket"), w.install(w.pair(w.enroll(pb))).AccessToken, key))
+	w.f.exec(t, `UPDATE users SET email_verified=false WHERE id=$1`, w.f.user)
+	want("an address nobody confirmed", http.StatusNotFound, "terminal_session_not_found")(ask(terminal(mailed, "browser-ticket"), pb, key))
+	w.f.exec(t, `UPDATE users SET email_verified=true WHERE id=$1`, w.f.user)
 	want("a terminal not shared with them", http.StatusNotFound, "terminal_session_not_found")(ask(terminal(coded, "browser-ticket"), pb, key))
 	want("their own terminal", http.StatusNotFound, "terminal_session_not_found")(ask(terminal(mine, "browser-ticket"), pb, key))
 	want("the wrong code", http.StatusNotFound, "terminal_code_unavailable")(ask(terminal(coded, "code-join"), pb, join("WRONG-CODE")))
@@ -139,8 +144,18 @@ func TestPBJoinsATerminalSharedByEmailOrCodePostgres(t *testing.T) {
 		}
 	}
 
+	// Shared with a team whose company sign-in is due.
+	team := "sso-" + id
+	w.f.exec(t, `INSERT INTO teams(team_id,owner_account,generation,sso_required,sso_session_seconds) VALUES($1,$2,1,true,3600)`, team, owner)
+	w.f.exec(t, `INSERT INTO team_members(team_id,account_id,membership_generation,role,active) VALUES($1,$2,1,'member',true),($1,$3,1,'member',true)`, team, owner, w.f.user)
+	w.f.exec(t, `INSERT INTO billing_workspaces(id,team_id,state,product_code,quantity,period_start,period_end) VALUES($1,$1,'active','team-pro',2,now()-interval '1 hour',now()+interval '1 hour')`, team)
+	w.f.exec(t, `UPDATE terminal_browser_access_policies SET audience='team',team_id=$2,allowed_emails='{}' WHERE terminal_session_id=$1`, mailed, team)
+	want("a due company sign-in", http.StatusForbidden, "team_sso_required")(ask(terminal(mailed, "browser-ticket"), pb, key))
+	w.f.exec(t, `UPDATE team_members SET sso_verified_at=now() WHERE team_id=$1 AND account_id=$2`, team, w.f.user)
+	want("a done company sign-in", http.StatusConflict, allowed)(ask(terminal(mailed, "browser-ticket"), pb, key))
+
 	// Taken away: the person, the terminal, the code.
-	w.f.exec(t, `UPDATE terminal_browser_access_policies SET audience='owner',allowed_emails='{}' WHERE terminal_session_id=$1`, mailed)
+	w.f.exec(t, `UPDATE terminal_browser_access_policies SET audience='owner',team_id=NULL,allowed_emails='{}' WHERE terminal_session_id=$1`, mailed)
 	want("a removed person", http.StatusNotFound, "terminal_session_not_found")(ask(terminal(mailed, "browser-ticket"), pb, key))
 	invite()
 	w.f.exec(t, `UPDATE user_machine_terminal_sessions SET desired_state='closed',runtime_state='closed' WHERE id=$1`, mailed)
@@ -161,5 +176,15 @@ func TestAnAgentDoesNotJoinASharedTerminal(t *testing.T) {
 	fromPB(&auth.DeviceService{}, never, never).ServeHTTP(w, r.WithContext(clientContext(r.Context(), auth.ClientPrincipal{})))
 	if w.Code != http.StatusForbidden || !strings.Contains(w.Body.String(), "pb_sign_in_required") {
 		t.Fatalf("an agent = %d %s", w.Code, w.Body)
+	}
+}
+
+func TestAGuestIsNamedAfterTheAccount(t *testing.T) {
+	for account, want := range map[string]string{
+		"Ana": "Ana", "\u0645\u06cc\u200c\u0631\u0627": "\u0645\u06cc\u0631\u0627", "Jo\u00adhn": "John", "\u200d": "Guest", "": "Guest", "ana@example.test": "Guest",
+	} {
+		if got := guestName(account); got != want {
+			t.Errorf("%q is called %q, want %q", account, got, want)
+		}
 	}
 }

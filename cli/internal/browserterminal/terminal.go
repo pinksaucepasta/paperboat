@@ -532,6 +532,7 @@ func (connection *client) readTerminalStream(stream io.Reader) error {
 			var event struct {
 				Event string `json:"event"`
 				State string `json:"state"`
+				Final uint64 `json:"final_sequence"`
 				Exit  *struct {
 					Code   int    `json:"code"`
 					Signal string `json:"signal"`
@@ -543,7 +544,7 @@ func (connection *client) readTerminalStream(stream io.Reader) error {
 			}
 			if event.Event == "terminal_stream_end" {
 				connection.ended.Store(true)
-				values := map[string]any{"state": "closed", "message": "The remote terminal has closed."}
+				values := map[string]any{"state": "closed", "message": "The remote terminal has closed.", "final_sequence": strconv.FormatUint(event.Final, 10)}
 				if event.Exit != nil {
 					values["exit_code"] = terminalprotocol.ExitCode(event.Exit.Code, event.Exit.Signal)
 					values["exit_status"] = terminalprotocol.ExitStatus(event.Exit.Code, event.Exit.Signal)

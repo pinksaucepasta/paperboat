@@ -40,6 +40,7 @@ type websocketMessage struct {
 
 type wsConn struct {
 	socket socket
+	waits  bool // receive may wait for the reader: a page's event callback may not, pb's own loop may
 
 	messages   chan websocketMessage
 	broadcasts *terminalReceiveQueue
@@ -98,6 +99,13 @@ func (connection *wsConn) receive(envelope byte, length int, copyFrom func(data 
 		data := make([]byte, length-1)
 		if !copyFrom(data) {
 			connection.fail(errors.New("WebSocket message could not be copied"))
+			return
+		}
+		if connection.waits {
+			select {
+			case connection.messages <- websocketMessage{data: data, binary: true}:
+			case <-connection.done:
+			}
 			return
 		}
 		select {

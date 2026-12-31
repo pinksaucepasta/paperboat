@@ -605,17 +605,12 @@ function TerminalMenu({
             icon: ArrowSquareOutIcon,
             onSelect: () => window.open(hrefOf(session), "_blank", "noopener"),
           },
-          // Terminals shared only through a browser link can't be joined from the CLI.
-          ...(session.browser_only
-            ? []
-            : ([
-                {
-                  kind: "item",
-                  label: "Continue in local terminal",
-                  icon: TerminalWindowIcon,
-                  onSelect: () => void copyWithToast(localCommand(session), "Command", "Run it in your terminal app."),
-                },
-              ] satisfies Entry[])),
+          {
+            kind: "item",
+            label: "Continue in local terminal",
+            icon: TerminalWindowIcon,
+            onSelect: () => void copyWithToast(localCommand(session), "Command", "Run it in your terminal app."),
+          },
           ...(close.length ? ([{ kind: "separator" }, ...close] satisfies Entry[]) : []),
         ]
       : []

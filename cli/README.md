@@ -505,6 +505,11 @@ pb session remove SESSION_ID ACCOUNT_ID
 pb session unshare SESSION_ID
 ```
 
+`pb session join` takes the session's ID or the link its owner sent. It also opens a terminal shared with your
+email. For a terminal that isn't shared with you it asks for the join code; in a script, send the code on
+standard input. An email or a code opens that one terminal through the edge, encrypted to its machine, and gives
+no other access to the machine.
+
 The dashboard's **Terminals** page provides the same sharing and participant controls.
 Only the session owner administers sharing; a team administrator does not automatically
 control personal sessions. A selected member's role overrides the all-team default.

@@ -52,7 +52,7 @@ func addTerminalSharingCommands(root *cobra.Command) {
 	for _, action := range []string{"shared", "participants", "share", "remove", "unshare"} {
 		root.AddCommand(terminalSharingCommand(action))
 	}
-	join := &cobra.Command{Use: "join <session-id>", Short: "Join an explicitly shared terminal with recent output", Args: commandArgs(cobra.ExactArgs(1)), RunE: joinSharedTerminal}
+	join := &cobra.Command{Use: "join <session-id|link>", Short: "Join a shared terminal with recent output", Args: commandArgs(cobra.ExactArgs(1)), RunE: joinSharedTerminal}
 	root.AddCommand(join)
 }
 func terminalSharingCommand(action string) *cobra.Command {
@@ -194,20 +194,25 @@ type sharedInputSink struct{ io.Writer }
 
 func (sharedInputSink) Close() error { return nil }
 
-func joinSharedTerminal(c *cobra.Command, args []string) (result error) {
-	id := strings.TrimSpace(args[0])
-	if !validTeamCLIIdentifier(id) {
-		return localArgumentError("use an exact shared session ID")
+func joinSharedTerminal(c *cobra.Command, args []string) error {
+	id, site, err := sharedTerminalID(args[0])
+	if err != nil {
+		return err
 	}
 	d, err := buildDeps(actionContext(c, nil))
 	if err != nil {
 		return err
 	}
-	source, err := configuredMachineID()
+	lookup, err := newWorkspaceAPIClient(actionContext(c, nil), d.cfg.ServerURL, d.auth)
 	if err != nil {
 		return err
 	}
-	lookup, err := newWorkspaceAPIClient(actionContext(c, nil), d.cfg.ServerURL, d.auth)
+	if joiner, err := edgeJoiner(c, lookup, id, site); err != nil {
+		return err
+	} else if joiner != nil {
+		return joinThroughEdge(c, d, joiner)
+	}
+	source, err := configuredMachineID()
 	if err != nil {
 		return err
 	}
@@ -279,9 +284,13 @@ func joinSharedTerminal(c *cobra.Command, args []string) (result error) {
 			return state.Role == "viewer", err
 		}, viewOnly.Load, func() { conn.Redial() })
 	}
+	return runSharedTerminal(c, d, conn, viewOnly.Load)
+}
+
+func runSharedTerminal(c *cobra.Command, d *deps, conn *tunnel.ReconnectingConn, viewOnly func() bool) (result error) {
 	defer func() { result = terminalSharingWithCleanup(result, conn.Close()) }()
 	opts := []session.RunOption{session.WithOutput(c.OutOrStdout()), session.WithOutputBufferBytes(d.cfg.Connect.TerminalOutputBufferBytes)}
-	opts = append(opts, session.WithReadOnlyWhile(viewOnly.Load))
+	opts = append(opts, session.WithReadOnlyWhile(viewOnly))
 	code, err := session.Run(c.Context(), conn, sharedInputSink{conn}, opts...)
 	if err != nil {
 		return err
@@ -361,6 +370,8 @@ func (e accessEndedError) Unwrap() error { return e.cause }
 
 func accessEndedReason(code string) string {
 	switch code {
+	case "terminal_session_not_found", "terminal_code_unavailable":
+		return "this terminal has closed or is no longer shared with you. Ask its owner."
 	case "machine_revoked":
 		return "this machine was disconnected or revoked. Reconnect it from Machines in the console."
 	case "workspace_unavailable":

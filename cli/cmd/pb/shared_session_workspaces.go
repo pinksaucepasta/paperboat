@@ -72,6 +72,16 @@ func sharedSessionsEverywhere(ctx context.Context, client *api.Client, filters u
 		describing.Go(func() { describeSharedSessions(ctx, clients[i], mine) })
 	}
 	describing.Wait()
+	byEmail, err := sharedByEmail(ctx, client, filters)
+	if err != nil {
+		return nil, 0, err
+	}
+	for _, s := range byEmail {
+		if !seen[s.ID] {
+			all = append(all, s)
+			total++
+		}
+	}
 	if maxItems > 0 && len(all) > maxItems {
 		all = all[:maxItems]
 	}

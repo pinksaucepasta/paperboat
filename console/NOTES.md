@@ -291,10 +291,8 @@ Server gaps the UI works around:
 - **Signed-in people without access join with a code as guests.** `code-join` ignores the account,
   so they show up under the name they type, not their identity. Linking the guest to the account
   (and showing their email to the owner) needs a server change.
-- **Email and code invites are browser-only.** The server marks those terminals `browser_only`
-  ("native join, machine and team grants do not follow from it"), so `pb session join` only works
-  for team grants and the list hides "Continue in local terminal" for them. Letting invitees join
-  from the CLI needs the server's join check and the CLI to accept browser-policy access.
+- **Email and code invites go through the edge.** The server marks those terminals `browser_only`: no direct
+  connection and no machine access follows from them. `pb session join` opens them with the same tickets as this page.
 - **`browser-session` reports the raw runtime state** (`running`) where the other endpoints say
   `attached`/`detached`; `terminalCanAttach` accepts both. The server should use one vocabulary.
 - **OpenAPI.** `POST /v1/machines/{id}/terminal-sessions` (body `{ name? }`, returns the session)

@@ -55,6 +55,7 @@ type drainEdge struct {
 	BrowserURL  string `json:"browser_url"`
 	EdgeHost    string `json:"edge_host"`
 	RuntimeHost string `json:"runtime_host"`
+	Address     string `json:"address"` // of an edge that serves https, for pb
 }
 
 // drainTicket is one browser terminal admission the edge hands out, in order, one per browser connection.
@@ -281,9 +282,14 @@ func newDrainMachine(t *testing.T, ctx context.Context, dir string, edge drainEd
 // ticket mints the n-th browser credential, bound to the browser's TLS key, as the control plane would.
 func (m *drainMachine) ticket(t *testing.T, n int, browserKey string) drainTicket {
 	t.Helper()
+	return m.scopedTicket(t, n, browserKey, "terminal:operate")
+}
+
+func (m *drainMachine) scopedTicket(t *testing.T, n int, browserKey, scope string) drainTicket {
+	t.Helper()
 	now := time.Now().UTC()
 	attachment := "att_drain_" + strconv.Itoa(n)
-	claims := auth.Claims{Issuer: drainIssuer, Audience: "paperboat-machine", Subject: "user_drain", JTI: "jti_drain_" + strconv.Itoa(n), IssuedAt: now.Add(-time.Minute).Unix(), ExpiresAt: now.Add(10 * time.Minute).Unix(), Scope: []string{"terminal:operate"}, CredentialClass: "browser_terminal_operation", EnvironmentID: drainEnvironment, AccountID: drainAccount, UserID: "user_drain", MachineID: drainMachineID, SessionID: m.created.ID, BrowserAttachmentID: attachment, BrowserPublicKeySHA256: browserKey, ExpectedGeneration: int64(m.created.Generation), PolicyGeneration: 1}
+	claims := auth.Claims{Issuer: drainIssuer, Audience: "paperboat-machine", Subject: "user_drain", JTI: "jti_drain_" + strconv.Itoa(n), IssuedAt: now.Add(-time.Minute).Unix(), ExpiresAt: now.Add(10 * time.Minute).Unix(), Scope: []string{scope}, CredentialClass: "browser_terminal_operation", EnvironmentID: drainEnvironment, AccountID: drainAccount, UserID: "user_drain", MachineID: drainMachineID, SessionID: m.created.ID, BrowserAttachmentID: attachment, BrowserPublicKeySHA256: browserKey, ExpectedGeneration: int64(m.created.Generation), PolicyGeneration: 1}
 	header, _ := json.Marshal(map[string]string{"alg": "EdDSA", "kid": "drain-key", "typ": "paperboat-credential+jwt"})
 	payload, err := json.Marshal(claims)
 	if err != nil {

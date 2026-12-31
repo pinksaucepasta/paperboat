@@ -265,7 +265,9 @@ browser verifies its fingerprint locally before opening the encrypted stream.
 pb asks for the same ticket with its person's own bearer sign-in instead (scope `machines:connect`; no Origin, no
 cookies), only for a terminal shared with them. API tokens, recipes and agents get `403`. Signing out of pb ends the
 attachment. With a join code pb posts `{ "code": … }` to `code-join`, gets a `guest_token` in place of the browser's
-cookie and sends it to `guest-browser-ticket`; such an attachment ends with the code, like a guest's in the browser.
+cookie and sends it to `guest-browser-ticket`; such an attachment ends with the code, like a guest's in the browser, not when pb signs out.
+pb keeps the token only in memory, so it is gone with the command; the server accepts it until the code's expiry, or
+until the owner resets or stops the code or removes the guest.
 
 The returned URL is `wss://<machine runtime hostname>/v1/browser-terminal`. Any managed
 edge accepts it and forwards the connection to the edge holding the machine's carrier.
