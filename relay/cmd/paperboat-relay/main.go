@@ -168,7 +168,7 @@ func runContext(processCtx context.Context, reporters ...*reporting.Reporter) er
 		return err
 	}
 	defer control.Close()
-	reporter.UseServer(*controlURL, strings.TrimSpace(string(credential)), control.HTTP(), filepath.Join(filepath.Dir(*nodeState), reporting.ServerQueueFile))
+	reporter.UseServer(*controlURL, strings.TrimSpace(string(credential)), control.HTTP(), filepath.Join(filepath.Dir(*nodeState), "relay-"+reporting.ServerQueueFile))
 	lease, err := control.StartWhenServing(processCtx)
 	if err != nil {
 		return serviceFailure{error: err, definition: "service_start"}
