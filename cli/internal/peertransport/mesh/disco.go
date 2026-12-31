@@ -4,6 +4,9 @@
 package mesh
 
 import (
+	"encoding/binary"
+	"time"
+
 	"go4.org/mem"
 	//paperboat:allow-source-policy tailscale-import owner=peer-networking reason=upstream-engine-assembly
 	"tailscale.com/types/key"
@@ -33,6 +36,14 @@ func IsMeowPacket(pkt []byte) bool {
 // and the start id is not a handshake message.
 const meowNonceLen = 8
 
+// newStartID is the start id of an engine started at now: the time in nanoseconds, big endian, so the relay can tell which of
+// a machine's two processes during an update is the older one, on whatever connection (relay/derpquic/dupset.go leftLocked).
+// It is no secret: an answer is tied to its question by the nonce.
+func newStartID(now time.Time) (start [meowNonceLen]byte) {
+	binary.BigEndian.PutUint64(start[:], uint64(now.UnixNano()))
+	return start
+}
+
 // EncodeMeowPing encodes a meow ping packet containing the sender's node public key, disco public key, handshake
 // nonce and start id (as on the meowed).
 func EncodeMeowPing(nodeKey key.NodePublic, discoKey key.DiscoPublic, nonce, start [meowNonceLen]byte) []byte {
@@ -53,7 +64,7 @@ func meowPingStart(pkt []byte) (start [meowNonceLen]byte) {
 }
 
 // EncodeMeowed encodes a meowed (acknowledgment) packet echoing the ping's nonce, then the answering engine's start
-// id (random per engine start, so a dialer learns the peer restarted with the same keys).
+// id (another one per engine start, so a dialer learns the peer restarted with the same keys).
 func EncodeMeowed(nonce, start [meowNonceLen]byte) []byte {
 	b := make([]byte, 0, 4+1+2*meowNonceLen)
 	b = append(b, meowMagic[:]...)

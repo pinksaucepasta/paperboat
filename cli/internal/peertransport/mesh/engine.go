@@ -92,7 +92,7 @@ type Server struct {
 	peerReadyMu    sync.Mutex
 	peerReady      map[key.NodePublic]*meowWait
 	relayConnects  relayConnects
-	// startID is random per Start and goes out on every meowed, so a peer learns this engine restarted although its
+	// startID is another one per Start (newStartID) and goes out on every meowed, so a peer learns this engine restarted although its
 	// keys and port stayed (Tailscale's per-start disco key). peerStarts is each peer's last one; peerReadyMu guards it.
 	startID    [meowNonceLen]byte
 	peerStarts map[key.NodePublic][meowNonceLen]byte
@@ -172,7 +172,7 @@ func (s *Server) Start() error {
 		return fmt.Errorf("missing RegionID in %v", logger.AsJSON(reg))
 	}
 
-	_, _ = rand.Read(s.startID[:]) // crypto/rand never fails
+	s.startID = newStartID(time.Now())
 	lb := newLocoBackend(priv)
 	if !s.DiscoPrivate.IsZero() {
 		lb.discoPrivate = s.DiscoPrivate

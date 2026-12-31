@@ -144,3 +144,12 @@ func TestNewAddressesWaitForAnotherProcess(t *testing.T) {
 		t.Fatalf("after an unanswered dial: %v", got)
 	}
 }
+
+// The relay orders a machine's two processes by their start ids (relay/derpquic/dupset.go leftLocked).
+func TestAStartIDSortsByStartTime(t *testing.T) {
+	now := time.Now()
+	older, newer := newStartID(now), newStartID(now.Add(time.Second))
+	if older == ([meowNonceLen]byte{}) || slices.Compare(older[:], newer[:]) >= 0 {
+		t.Fatalf("start ids %x and %x do not sort by time", older, newer)
+	}
+}

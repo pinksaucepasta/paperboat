@@ -726,3 +726,40 @@ func TestSessionNotesAreBounded(t *testing.T) {
 		t.Fatalf("%d notes", len(p.sessions))
 	}
 }
+
+// The older worker's relay connection was made anew after a peer had moved to the newer worker: what it still sends the peer
+// does not take it back, for it is the older process although its connection is the newest. A peer whose question the newer
+// one only answered meanwhile has its session with the older one still, and that one's data shows it.
+func TestAnOlderWorkersNewConnectionDoesNotTakeBackAPeerThatMoved(t *testing.T) {
+	k, moved, stayed := key.NewNode().Public(), key.NewNode().Public(), key.NewNode().Public()
+	data, initiation := packet{data: append([]byte{4, 0, 0, 0}, make([]byte, 60)...)}, packet{data: append([]byte{1, 0, 0, 0}, make([]byte, 144)...)}
+	claim := func(start string) packet {
+		return control("meow\x02" + strings.Repeat("\x00", 8) + strings.Repeat(start, 8))
+	}
+	s := bareServer()
+	p := conns(s, k, 2)
+	s.knowProcessLocked(p[0], claim("1"))
+	s.knowProcessLocked(p[1], claim("2"))
+	s.unregisterLocked(p[0])
+	s.noteSentLocked(p[1], moved, wireGuardResponsePacket)
+	s.noteSentLocked(p[1], stayed, control("meow\x02"+strings.Repeat("n", 8)+strings.Repeat("2", 8)))
+
+	again := &peerConn{key: k}
+	s.registerLocked(k, again)
+	s.knowProcessLocked(again, claim("1"))
+	for _, late := range []packet{data, initiation, wireGuardResponsePacket} {
+		s.noteSentLocked(again, moved, late)
+	}
+	s.noteSentLocked(again, stayed, data)
+	if s.holderLocked(again, moved) != p[1] {
+		t.Fatal("a late packet of the older worker took the peer back")
+	}
+	if s.holderLocked(again, stayed) != again {
+		t.Fatal("an answer alone took the peer from the worker that has its session")
+	}
+
+	s.noteSentLocked(p[1], stayed, initiation) // the newer worker dials it, on what is now the older connection
+	if s.holderLocked(again, stayed) != p[1] {
+		t.Fatal("the newer worker's handshake did not take the peer")
+	}
+}

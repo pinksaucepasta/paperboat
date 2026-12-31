@@ -1,6 +1,7 @@
 package derpquic
 
 import (
+	"bytes"
 	"context"
 	"log/slog"
 	"maps"
@@ -227,6 +228,7 @@ type peerSession struct {
 	again      bool      // the dial before, at most askedLife earlier, got no answer to it
 	peerStart  [8]byte   // which process of the peer asked last; zero when unknown
 	refused    time.Time // since when the member's grant does not admit the peer; zero while it does
+	shown      bool      // the member sent the peer WireGuard packets, so the session is its own; false when it only answered or was asked
 }
 
 func wireGuardInitiation(m packet) bool {
@@ -294,17 +296,28 @@ func (s *Server) strangerLocked(p *peerConn, peer key.NodePublic, msg packet) bo
 	return holder != nil && holder != p && (holder.sessions[peer].passed == 0 || claim(msg))
 }
 
+// leftLocked reports whether a peer that is holder's has left p for it, so what p still sends the peer does not count: p is the
+// older process. A start id is its process's start time (the CLI's mesh.newStartID); without both, or for one process, the
+// connections' order says it. An older process on a newer connection still has a peer whose question the holder only answered
+// meanwhile (shown is false): the relay did not know whose it was then.
+func (s *Server) leftLocked(p, holder *peerConn, shown bool) bool {
+	members := s.dups[routeKey(p.key, p.namespace)].members
+	earlier := slices.Index(members, p) < slices.Index(members, holder)
+	if p.start == holder.start || p.start == [8]byte{} || holder.start == [8]byte{} {
+		return earlier
+	}
+	return bytes.Compare(p.start[:], holder.start[:]) < 0 && (earlier || shown)
+}
+
 // noteSentLocked records from an authorized send of p that peer is p's.
 func (s *Server) noteSentLocked(p *peerConn, peer key.NodePublic, msg packet) {
 	holder := s.holderLocked(p, peer)
 	var session peerSession
-	left := false // the peer has left p for a newer connection's worker; p goes on trying to reach it
+	left := false // the peer has left p for a newer worker; p goes on trying to reach it
 	if holder != nil {
-		session.peerStart = holder.sessions[peer].peerStart
-		if holder != p {
-			members := s.dups[routeKey(p.key, p.namespace)].members
-			left = slices.Index(members, p) < slices.Index(members, holder)
-		}
+		held := holder.sessions[peer]
+		session.peerStart, session.shown = held.peerStart, held.shown && holder == p
+		left = holder != p && s.leftLocked(p, holder, held.shown)
 	}
 	switch {
 	case startQuestion(msg), startAnswer(msg):
@@ -312,11 +325,20 @@ func (s *Server) noteSentLocked(p *peerConn, peer key.NodePublic, msg packet) {
 		if left {
 			return
 		}
+		session.shown = true
 	case wireGuardData(msg):
-		// From a newer connection: a session older than this relay's notes, or the same worker on a new connection.
-		if left || holder == p {
+		// From a newer worker: a session older than this relay's notes, or the same worker on a new connection.
+		if left {
 			return
 		}
+		if holder == p { // what the peer waits for stays noted
+			if held := p.sessions[peer]; !held.shown {
+				held.shown = true
+				p.sessions[peer] = held
+			}
+			return
+		}
+		session.shown = true
 	default:
 		return
 	}
@@ -363,7 +385,7 @@ func (s *Server) knowProcessLocked(p *peerConn, msg packet) {
 			}
 			for peer, session := range l.sessions {
 				if s.holderLocked(p, peer) == nil {
-					s.takeLocked(p, peer, peerSession{peerStart: session.peerStart})
+					s.takeLocked(p, peer, peerSession{peerStart: session.peerStart, shown: session.shown})
 				}
 			}
 			return true
@@ -378,7 +400,7 @@ func (s *Server) knowProcessLocked(p *peerConn, msg packet) {
 			continue
 		}
 		for peer, session := range before.sessions {
-			s.takeLocked(p, peer, peerSession{peerStart: session.peerStart})
+			s.takeLocked(p, peer, peerSession{peerStart: session.peerStart, shown: session.shown})
 		}
 	}
 }
