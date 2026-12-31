@@ -2,6 +2,8 @@ import { InspectorError } from "@/lib/inspector/channel"
 import type { Capture, Page } from "@/lib/inspector/feed"
 
 const MAX_KEPT = 500
+/** Reads refused in a row before the page says so: one alone is over before anybody has read about it. */
+const REFUSED_READS = 3
 
 /**
  * The list as read from the machine, page by page: oldest first, from the last record seen (the cursor is a record's
@@ -13,10 +15,15 @@ export class CaptureReader {
   private records = new Map<string, Capture>()
   private cursor = ""
   private busy = false
+  private refused = 0
   /** While reading again from the start: what the machine still has. */
   private seen?: Set<string>
 
-  constructor(private readonly show: (records: Map<string, Capture>) => void) {}
+  /** `say` gets the words of a refusal that lasts, and nothing once a read works again. */
+  constructor(
+    private readonly show: (records: Map<string, Capture>) => void,
+    private readonly say: (refusal: string) => void,
+  ) {}
 
   private set(records: Map<string, Capture>) {
     this.records = records
@@ -36,6 +43,11 @@ export class CaptureReader {
     if (this.records.has(record.id)) this.merge([record])
   }
 
+  private works() {
+    this.refused = 0
+    this.say("")
+  }
+
   clear() {
     this.generation++
     this.cursor = ""
@@ -52,6 +64,7 @@ export class CaptureReader {
       for (let pages = 0; pages < 10; pages++) {
         const page = await list(this.cursor)
         if (held() || generation !== this.generation) return
+        this.works()
         onPage(page)
         if (page.records.length) {
           this.cursor = page.records[page.records.length - 1].id
@@ -69,9 +82,13 @@ export class CaptureReader {
       if (!(error instanceof InspectorError) || generation !== this.generation) return
       // No capture was ever turned on, or everything was deleted: the machine has none of the rows.
       if (error.code === "inspector_not_enabled") {
+        this.works() // the page says "Capture is off" in the list's place
         onPage("off")
         this.clear()
+        return
       }
+      // Status 0 is the channel's own failure, which its phase shows.
+      if (error.status && ++this.refused >= REFUSED_READS) this.say(error.message)
       // The cursor's record is gone (pushed out, deleted, or the machine restarted): read all again, then drop the rest.
       if (error.code === "invalid_inspector_request") {
         this.cursor = ""

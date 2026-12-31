@@ -66,7 +66,8 @@ const kind = "tunnel" // the only kind of resource the inspector has
  */
 export function useCaptureFeed(channel: Channel, { resource, route }: InspectorScope, paused: boolean) {
   const [records, setRecords] = useState<Map<string, Capture>>(() => new Map())
-  const [reader] = useState(() => new CaptureReader(setRecords))
+  const [refusal, setRefusal] = useState("")
+  const [reader] = useState(() => new CaptureReader(setRecords, setRefusal))
   const [capture, setCapture] = useState<CaptureState>("unknown")
   const [bodies, setBodies] = useState(false)
   const [open, setOpen] = useState<OpenRequest[]>([])
@@ -190,5 +191,5 @@ export function useCaptureFeed(channel: Channel, { resource, route }: InspectorS
   )
 
   const list = useMemo(() => [...records.values()].reverse(), [records])
-  return { records: list, open, missed, capture, bodies, load, setPolicy, clear, replay }
+  return { records: list, refusal, open, missed, capture, bodies, load, setPolicy, clear, replay }
 }

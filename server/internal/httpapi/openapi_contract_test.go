@@ -131,16 +131,19 @@ func TestEveryOpenAPIPathHasARoute(t *testing.T) {
 		t.Fatal(err)
 	}
 	var source strings.Builder
-	err = filepath.WalkDir("../..", func(path string, entry fs.DirEntry, err error) error {
-		if err != nil || entry.IsDir() || !strings.HasSuffix(path, ".go") || strings.HasSuffix(path, "_test.go") {
+	// shared/clientreport names the addresses that both the server and what reports to it use.
+	for _, root := range []string{"../..", "../../../shared/clientreport"} {
+		err = filepath.WalkDir(root, func(path string, entry fs.DirEntry, err error) error {
+			if err != nil || entry.IsDir() || !strings.HasSuffix(path, ".go") || strings.HasSuffix(path, "_test.go") {
+				return err
+			}
+			data, err := os.ReadFile(path)
+			source.Write(data)
 			return err
+		})
+		if err != nil {
+			t.Fatal(err)
 		}
-		data, err := os.ReadFile(path)
-		source.Write(data)
-		return err
-	})
-	if err != nil {
-		t.Fatal(err)
 	}
 	for _, line := range routerSource(t) { // the routes that are registered under two prefixes
 		source.WriteString(line.text)

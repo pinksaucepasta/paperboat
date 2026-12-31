@@ -511,6 +511,36 @@ const rowMenu = (alias, name) => async (page) => {
   await page.getByRole("menuitem", { name }).click();
   await page.getByRole("alertdialog").or(page.getByRole("dialog")).waitFor();
 };
+/** The share dialog of a team's terminal under a workspace policy; `person` opens that person's menu. */
+const shareUnder = (policy, { audience = "owner", emails = [], person } = {}) => async (page) => {
+  await page.route(/terminal-sessions(\/term_1(\/sharing)?)?(\?|$)/, async (route) => {
+    if (route.request().method() !== "GET") return route.continue();
+    const response = await route.fetch();
+    const body = (await response.text()).replaceAll('"id":"term_1"', '"id":"term_1","owner_team_id":"acme"');
+    await route.fulfill({ response, body });
+  });
+  await page.route("**/browser-access-policy", (route) =>
+    route.fulfill({
+      json: {
+        data: {
+          terminal_session_id: "term_1",
+          audience,
+          allowed_emails: emails,
+          interactive_emails: emails,
+          generation: 2,
+          updated_at: "2026-12-01T00:00:00Z",
+          workspace_policy: { sharing: "anyone", can_type: [], everyone: "", people: {}, undecided: [], ...policy },
+        },
+      },
+    }),
+  );
+  // From the machines page: a terminal has no main or h1 to wait for.
+  await page.goto(new URL("/terminal/term_1", page.url()).href);
+  await page.getByRole("button", { name: /^Share/ }).filter({ visible: true }).first().click();
+  const dialog = page.getByRole("dialog");
+  await dialog.waitFor();
+  if (person) await dialog.locator("li", { hasText: person }).getByText("can watch").click();
+};
 const removeFromPage = async (page) => {
   await page.getByRole("button", { name: "Remove machine" }).first().click();
   await page.getByRole("alertdialog").or(page.getByRole("dialog")).waitFor();
@@ -667,6 +697,35 @@ export const lists = [
   ["usage", "/usage"],
   ["usage-team", "/usage", undefined, false, "acme"],
   ["access", "/access"],
+  ["access-new-rules", "/access", undefined, false, "acme", "newrules"],
+  ["maintainer-machine", "/machines/m1", undefined, false, "acme", "maintainer", "member"],
+  ["maintainer-menu", "/", rowMenu("homelab"), false, "acme", "maintainer", "member"],
+  ...[
+    ["no-rule", {}],
+    ["only-watch", { everyone: "viewer" }],
+    [
+      "one-person",
+      { people: { "bo@example.test": "viewer", "cy@example.test": "none" } },
+      {
+        audience: "specific_emails",
+        emails: ["ana@example.test", "bo@example.test", "cy@example.test"],
+        person: "bo@example.test",
+      },
+    ],
+    [
+      "outside",
+      { people: { "bo@example.test": "viewer" }, undecided: ["*@company.test", "cy@elsewhere.test"] },
+      { audience: "specific_emails", emails: ["bo@example.test", "*@company.test", "cy@elsewhere.test"] },
+    ],
+    ["emails-only", { sharing: "emails" }],
+    ["off", { sharing: "off" }, { audience: "team" }],
+  ].map(([name, policy, over]) => [
+    `terminal-share-${name}`,
+    "/",
+    shareUnder(policy, over),
+    false,
+    "acme",
+  ]),
   ["access-tokens", "/access?tab=tokens"],
   ["access-tokens-team", "/access?tab=tokens", undefined, false, "acme"],
   ["access-token-new", "/access/tokens/new"],
