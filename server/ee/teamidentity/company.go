@@ -442,6 +442,9 @@ func (s *Service) RemoveOIDC(ctx context.Context, account, team string) (Status,
 		if _, err = tx.Exec(ctx, `DELETE FROM sign_in_provider_trips WHERE team_id=$1`, team); err != nil {
 			return err
 		}
+		if _, err = tx.Exec(ctx, `DELETE FROM team_company_identities WHERE team_id=$1`, team); err != nil {
+			return err
+		}
 		if err = s.noticeTx(ctx, tx, account, team, "removed"); err != nil {
 			return err
 		}
@@ -499,7 +502,7 @@ func (s *Service) mailNoticeTx(ctx context.Context, tx *db.Tx, actor, team, what
 		}
 	}
 	rows, err := tx.Query(ctx, `SELECT u.primary_email FROM teams t JOIN team_members m ON m.team_id=t.team_id AND m.active AND (m.role='admin' OR m.account_id=t.owner_account)
- JOIN users u ON u.id=m.account_id WHERE t.team_id=$1 AND u.status='active' AND u.email_verified AND u.primary_email<>'' ORDER BY u.id LIMIT 64`, team)
+ JOIN users u ON u.id=m.account_id WHERE t.team_id=$1 AND u.status='active' AND u.email_verified AND u.primary_email<>'' ORDER BY u.id=t.owner_account DESC,u.id LIMIT 64`, team)
 	if err != nil {
 		return err
 	}

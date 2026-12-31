@@ -5,6 +5,8 @@ SET LOCAL lock_timeout = '5s';
 ALTER TABLE paperboat.teams ADD COLUMN allow_private_accounts boolean NOT NULL DEFAULT false;
 -- The team whose company sign-in made this browser session; no provider session of WorkOS stands behind it.
 ALTER TABLE paperboat.sessions ADD COLUMN company_team_id text;
+-- A company behind the hosted sign-in (SAML) opened this session: what it says about the address never changes the account's.
+ALTER TABLE paperboat.sessions ADD COLUMN by_company boolean NOT NULL DEFAULT false;
 -- The company that made the account: the team with its own provider, or the SAML connection. Only that company opens it, and
 -- only until its person has signed in to it on the usual page, which proves the mailbox. NULL: the person's own account.
 ALTER TABLE paperboat.users ADD COLUMN made_by_company text;

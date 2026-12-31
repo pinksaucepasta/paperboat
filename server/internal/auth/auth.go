@@ -222,6 +222,7 @@ func (s *Service) VerifyCallback(ctx context.Context, input CallbackInput) (User
 		}
 		created = !existed
 		var connection string
+		said := canonical // the address the provider named; a company's never replaces the account's
 		if company {
 			if connection, err = companyConnectionTx(ctx, tx, profile.OrganizationID); err != nil {
 				return err
@@ -230,8 +231,8 @@ func (s *Service) VerifyCallback(ctx context.Context, input CallbackInput) (User
 				if err = companyOpensTx(ctx, tx, accountID, input.User, connection); err != nil {
 					return err
 				}
-				// The company's word proves no mailbox.
-				if err = tx.QueryRow(ctx, `SELECT email_verified FROM users WHERE id=$1`, accountID).Scan(&profile.EmailVerified); err != nil {
+				// The company's word proves no mailbox: the account keeps its own address.
+				if err = tx.QueryRow(ctx, `SELECT email_verified,primary_email,coalesce(canonical_email,canonical_email_address(primary_email)) FROM users WHERE id=$1`, accountID).Scan(&profile.EmailVerified, &profile.Email, &canonical); err != nil {
 					return err
 				}
 			} else {
@@ -252,10 +253,13 @@ func (s *Service) VerifyCallback(ctx context.Context, input CallbackInput) (User
 				return err
 			}
 		}
-		if err = recordTeamSignInTx(ctx, tx, user.ID, canonical, profile); err != nil {
+		if err = recordTeamSignInTx(ctx, tx, user.ID, said, profile); err != nil {
 			return err
 		}
 		err = q.CreateBrowserSession(ctx, dbsqlc.CreateBrowserSessionParams{ID: sessionID, UserID: user.ID, SessionHash: sessionHash, CsrfHash: csrfHash, ExpiresAt: expiresAt, WorkosSessionID: sql.NullString{String: profile.SessionID, Valid: profile.SessionID != ""}, WorkosSubject: sql.NullString{String: profile.Subject, Valid: true}, WorkosRefreshTokenCiphertext: refreshCiphertext, WorkosAccessExpiresAt: sql.NullTime{Time: profile.AccessExpiresAt, Valid: !profile.AccessExpiresAt.IsZero()}})
+		if err == nil && company {
+			_, err = tx.Exec(ctx, `UPDATE sessions SET by_company=true WHERE id=$1`, sessionID)
+		}
 		if err != nil {
 			return err
 		}

@@ -534,6 +534,44 @@ func (c *company) mailed(what, actor string) {
 	}
 }
 
+// A test counts only for the settings that were tried: not when they were removed or replaced while the admin was away. And
+// after a provider was removed, the same one set up again knows nobody.
+func TestPostgresATestCountsForItsOwnSettings(t *testing.T) {
+	c := newCompany(t).live()
+	used, err := provider(c.ctx, c.db.Pool(), c.team, true)
+	if err != nil || used == nil {
+		t.Fatalf("%+v %v", used, err)
+	}
+	tried := func(p OIDCProvider) error {
+		in := companySignIn{Service: c.Service, team: c.team, user: c.owner, test: true, provider: p, person: oidclogin.Person{Subject: "evil", Email: "owner@" + c.domain, EmailVerified: true}}
+		_, err := in.finish(c.ctx)
+		return err
+	}
+	removed := *used
+	removed.Issuer, removed.ChangedAt = "https://evil.example.test", used.ChangedAt.Add(time.Second)
+	c.refused("settings that wait no more", oidclogin.ErrExpired, tried(removed))
+	c.is(false, "the removed settings know the owner", `SELECT EXISTS(SELECT 1 FROM paperboat.team_company_identities WHERE team_id=$1 AND issuer=$2)`, c.team, removed.Issuer)
+
+	email := "lisa@" + c.domain
+	c.invite(email)
+	c.person("lisa", email)
+	if out, err := c.signIn(""); err != nil || out.Session == nil {
+		t.Fatalf("lisa: %+v %v", out, err)
+	}
+	if _, err := c.RemoveOIDC(c.ctx, c.owner, c.team); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := c.SaveOIDC(c.ctx, c.owner, c.team, c.settings()); err != nil {
+		t.Fatal(err)
+	}
+	c.person("owner", "owner@"+c.domain)
+	if out, err := c.test(); err != nil || out.State != StateTested {
+		t.Fatalf("set up again: %+v %v", out, err)
+	}
+	c.person("lisa", email)
+	c.first("the provider was removed and set up again", email)
+}
+
 // The account a provider makes is that provider's to open, only until its person signs in on the usual page; until then
 // nothing that waits elsewhere for the address is open to it.
 func TestPostgresAnAccountTheCompanyMade(t *testing.T) {
@@ -699,6 +737,14 @@ func TestPostgresCompanyPrivateAccounts(t *testing.T) {
 	if err = c.guard(private); err != nil {
 		t.Fatal(err)
 	}
+	// An invitation to the private address itself, from before that account existed, is theirs too.
+	guest := c.account("company_guest_"+c.x, "guest"+c.x+"@else.test", true)
+	c.invite("guest" + c.x + "@else.test")
+	c.person("guest", "guest@"+c.domain)
+	if out, err = c.signIn(guest); err != nil || out.State != StateSignedIn {
+		t.Fatalf("invited at the private address: %+v %v", out, err)
+	}
+	c.exec(`DELETE FROM paperboat.team_members WHERE team_id=$1 AND account_id=$2`, c.team, guest)
 	// Turning it off shows who loses access, and ends it.
 	yes := true
 	c.exec(`UPDATE paperboat.teams SET sso_required=true WHERE team_id=$1`, c.team)

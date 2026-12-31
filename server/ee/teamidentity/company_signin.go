@@ -389,22 +389,26 @@ func (in *companySignIn) promoteTx(ctx context.Context, tx *db.Tx) error {
 	if err != nil {
 		return err
 	}
-	if waiting == nil { // the settings in use were tried again
-		return in.countTestTx(ctx, tx)
-	}
-	if !waiting.ChangedAt.Equal(in.provider.ChangedAt) {
-		return oidclogin.ErrExpired // other settings than the ones that were tried
-	}
 	before, err := provider(ctx, tx, in.team, true)
 	if err != nil {
 		return err
 	}
+	now := waiting
+	if now == nil {
+		now = before // the settings in use were tried again
+	}
+	if now == nil || !now.ChangedAt.Equal(in.provider.ChangedAt) {
+		return oidclogin.ErrExpired // other settings than the ones that were tried
+	}
+	if waiting == nil {
+		return in.countTestTx(ctx, tx)
+	}
 	if _, err = tx.Exec(ctx, `DELETE FROM team_oidc_providers WHERE team_id=$1 AND live`, in.team); err != nil {
 		return err
 	}
-	if before != nil && before.Issuer == waiting.Issuer && before.ClientID != waiting.ClientID && waiting.Kind != KindOkta && waiting.Kind != KindGoogle {
-		// Entra and others give every app its own subjects: nobody is known any more, and everybody connects again.
-		if _, err = tx.Exec(ctx, `DELETE FROM team_company_identities WHERE team_id=$1 AND issuer=$2`, in.team, waiting.Issuer); err != nil {
+	if before != nil && (before.Issuer != waiting.Issuer || before.ClientID != waiting.ClientID) {
+		// Another provider, or another app at the same one with its own subjects: everybody connects again.
+		if _, err = tx.Exec(ctx, `DELETE FROM team_company_identities WHERE team_id=$1`, in.team); err != nil {
 			return err
 		}
 	}

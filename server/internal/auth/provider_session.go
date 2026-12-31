@@ -147,6 +147,13 @@ func (s *Service) rotateProviderSession(ctx context.Context, refresh func(contex
 		_ = tx.Rollback() // the read below takes its own connection
 		return s.afterLostRefreshRace(ctx, sessionHash, subject, sessionID)
 	}
+	var byCompany bool
+	if err = tx.QueryRowContext(ctx, `SELECT by_company FROM paperboat.sessions WHERE id=$1`, row.id).Scan(&byCompany); err != nil {
+		return err
+	}
+	if byCompany {
+		return tx.Commit()
+	}
 	// The verified email is an authorization input for shared browser resources.
 	// Refresh it atomically with provider credentials before this request continues.
 	// A provider email changed to another account's address ends this session

@@ -3100,6 +3100,7 @@ type Session struct {
 	Address                      string
 	LastSeenAt                   sql.NullTime
 	CompanyTeamID                sql.NullString
+	ByCompany                    bool
 }
 
 type SessionRecording struct {

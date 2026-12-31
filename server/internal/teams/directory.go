@@ -178,10 +178,11 @@ func AcceptDirectoryInvitationsTx(ctx context.Context, tx *db.Tx, account, email
 	return nil
 }
 
-// CompanyInvitationSQL is an open invitation i to team $1 for the account $2 or the work address $3, which the company and the
-// team's domain vouch for.
+// CompanyInvitationSQL is an open invitation i to team $1 for the account $2, its own confirmed address, or the work address
+// $3, which the company and the team's domain vouch for.
 const CompanyInvitationSQL = `i.team_id=$1 AND i.accepted_at IS NULL AND i.cancelled_at IS NULL AND i.expires_at>now()
- AND (i.recipient_account=$2 OR i.recipient_account IS NULL AND paperboat.canonical_email_address(i.recipient_email)=paperboat.canonical_email_address($3))`
+ AND (i.recipient_account=$2 OR i.recipient_account IS NULL AND (paperboat.canonical_email_address(i.recipient_email)=paperboat.canonical_email_address($3)
+  OR EXISTS(SELECT 1 FROM users u WHERE u.id=$2 AND u.email_verified AND paperboat.canonical_email_address(u.primary_email)=paperboat.canonical_email_address(i.recipient_email))))`
 
 // AcceptCompanyInvitationTx makes account a member by the invitation of the person's work address, although the account may
 // have another one; false without an invitation. The caller holds LockTeam.

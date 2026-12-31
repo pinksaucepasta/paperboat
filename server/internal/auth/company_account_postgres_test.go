@@ -4,6 +4,8 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"net/http"
+	"net/http/httptest"
 	"os"
 	"testing"
 	"time"
@@ -152,8 +154,16 @@ func TestPostgresSAMLOpensOnlyAccountsItMade(t *testing.T) {
 	if user, err := saml("lisa", "lisa", ""); err != nil || user.ID != lisa.ID || user.EmailVerified {
 		t.Fatalf("the company opens the account it made: %+v %v", user, err)
 	}
+	// The company calls its people something else: an account keeps its own address, proved or not.
+	for open, subject := range map[string]string{anna.ID: "anna", "": "lisa"} {
+		if user, err := saml(subject, "victim-"+subject, open); err != nil || user.PrimaryEmail != subject+x+"@example.test" || user.EmailVerified != (open != "") {
+			t.Fatalf("%s renamed by the company: %+v %v", subject, user, err)
+		}
+	}
 	connection("conn_2" + x)
 	first("another connection of the same team", "lisa", "lisa", "")
+	exec(`UPDATE paperboat.team_identity_state SET connections=jsonb_build_array(jsonb_build_object('id','conn_1'||$2::text,'state','active'),jsonb_build_object('id','conn_2'||$2::text,'state','active')) WHERE team_id=$1`, team, x)
+	first("nobody says which of two connections it was", "lisa", "lisa", "")
 	exec(`UPDATE paperboat.team_identity_state SET connections='[]' WHERE team_id=$1`, team)
 	first("no connection", "lisa", "lisa", "")
 	connection("conn_1" + x)
@@ -161,6 +171,29 @@ func TestPostgresSAMLOpensOnlyAccountsItMade(t *testing.T) {
 		t.Fatalf("lisa's own sign-in: %+v", user)
 	}
 	first("lisa's own account now", "lisa", "lisa", "")
+}
+
+// A session that a company opened behind the hosted sign-in takes no address from its refresh either.
+func TestPostgresARefreshOfACompanySessionKeepsTheAddress(t *testing.T) {
+	_, s, x := companyAuth(t)
+	ctx := context.Background()
+	email := "kept" + x + "@example.test"
+	before := SignInProfile{Subject: "kept" + x, Email: email, EmailVerified: true, AuthenticationMethod: "SSO", OrganizationID: "org_" + x, SessionID: "session_" + x, RefreshToken: "before", AccessExpiresAt: time.Now().Add(9 * time.Second)}
+	after := before
+	after.Email, after.RefreshToken, after.AccessExpiresAt = "victim"+x+"@example.test", "after", time.Now().Add(time.Hour)
+	s.verifier = verifiedEmailRefreshVerifier{before: before, after: after}
+	s.RequireProviderSessions("company-refresh-encryption-key")
+	_, session, err := s.VerifyCallback(ctx, CallbackInput{Code: "code"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	request := httptest.NewRequest(http.MethodGet, "http://console.example.test/v1/me", nil)
+	request.AddCookie(&http.Cookie{Name: DevSessionCookieName, Value: session.Token})
+	for range 2 {
+		if user, _, err := s.AuthenticateRequest(ctx, request); err != nil || user.PrimaryEmail != email || user.EmailVerified {
+			t.Fatalf("after the refresh: %+v %v", user, err)
+		}
+	}
 }
 
 // Whoever used the account before its person claimed it keeps no way in, and nothing the account holds is deleted.
@@ -188,6 +221,7 @@ func TestPostgresAClaimedAccountEndsEarlierAccess(t *testing.T) {
 		t.Fatal(err)
 	}
 	cli, machine, tunnel, team, recording := "cli_"+x, "machine_"+x, "tunnel_"+x, "claimed-"+x, "rec_"+uuid.NewString()
+	exec(`INSERT INTO paperboat.teams(team_id,owner_account,generation,display_name) VALUES($1,$2,1,'Side')`, team, id)
 	exec(`INSERT INTO paperboat.cli_client_sessions(id,user_id,client_id,client_label,device_type,os,scopes,state,created_at,approved_at) VALUES($1,$2,'pb','phone','app','android',ARRAY['account:read'],'active',now(),now())`, cli, id)
 	exec(`INSERT INTO paperboat.cli_refresh_tokens(token_hash,cli_client_session_id,state,expires_at,created_at) VALUES('rt_'||$1,$1,'active',now()+interval '1 day',now())`, cli)
 	exec(`INSERT INTO paperboat.cli_access_tokens(token_hash,cli_client_session_id,expires_at,created_at) VALUES('at_'||$1,$1,now()+interval '1 hour',now())`, cli)
@@ -195,17 +229,21 @@ func TestPostgresAClaimedAccountEndsEarlierAccess(t *testing.T) {
 	exec(`INSERT INTO paperboat.managed_ssh_client_keys(fingerprint,user_id,cli_client_session_id,algorithm,public_key) VALUES(sha256(convert_to($1,'UTF8')),$2,$1,'ssh-ed25519',repeat('k',80))`, cli, id)
 	exec(`INSERT INTO paperboat.account_e2ee_keys(key_id,user_id,public_key,fingerprint,cli_client_session_id) VALUES('aek_'||md5($1),$2,sha256(convert_to('pk'||$1,'UTF8')),sha256(convert_to('fp'||$1,'UTF8')),$1)`, cli, id)
 	exec(`INSERT INTO paperboat.api_tokens(id,account_id,name,secret_hash,expires_at) VALUES('tok_'||$1,$2,'ci',sha256(convert_to($1,'UTF8')),now()+interval '1 day')`, x, id)
+	// A team's token and key act as this person too.
+	exec(`INSERT INTO paperboat.api_tokens(id,account_id,team_id,name,secret_hash,expires_at) VALUES('team_tok_'||$1,$2,$3,'ci',sha256(convert_to('t'||$1,'UTF8')),now()+interval '1 day')`, x, id, team)
 	exec(`INSERT INTO paperboat.recipes(id,token_id,account_id,name,source,canonical,auth_hash,expires_at) VALUES('recipe_'||$1,substr(md5($1),1,10),$2,'ci','','{"expires":"90d"}',sha256(convert_to('r'||$1,'UTF8')),now()+interval '1 day')`, x, id)
 	exec(`INSERT INTO paperboat.mcp_authorizations(consent_id,user_id,subject,client_id,client_name) VALUES('agent'||$1,$2,'subject','client','Editor')`, x, id)
 	exec(`INSERT INTO paperboat.user_machines(id,user_id,environment_id,alias,platform,architecture,workspace_root,state,seat_state,online,installation_generation) VALUES($1,$2,$1,'m-'||md5($1),'linux','amd64','/workspace','online','occupied',true,1)`, machine, id)
 	// A computer the team owns, joined by this account and with its pb login on it.
 	teamMachine, teamCLI := "team_machine_"+x, "team_cli_"+x
-	exec(`INSERT INTO paperboat.teams(team_id,owner_account,generation,display_name) VALUES($1,$2,1,'Side')`, team, id)
 	exec(`INSERT INTO paperboat.user_machines(id,user_id,environment_id,alias,platform,architecture,workspace_root,state,seat_state,online,installation_generation,owner_team_id) VALUES($1,$2,$1,'t-'||md5($1),'linux','amd64','/workspace','online','occupied',true,1,$3)`, teamMachine, id, team)
 	exec(`INSERT INTO paperboat.machine_control_sessions(machine_id,installation_generation,session_generation,operation_id,credential_jti,issued_at,expires_at) VALUES($1,1,1,'op'||$1,'jti'||$1,now(),now()+interval '1 hour')`, teamMachine)
 	exec(`INSERT INTO paperboat.cli_client_sessions(id,user_id,client_id,client_label,device_type,os,scopes,state,created_at,approved_at,user_machine_id) VALUES($1,$2,'pb','server','linux','linux',ARRAY['account:read'],'active',now(),now(),$3)`, teamCLI, id, teamMachine)
 	exec(`INSERT INTO paperboat.tunnels(id,account_id,name,stable_endpoint_id,stable_endpoint,created_by_host_id,created_by_actor_id) VALUES($1,$2,'web','endpoint_'||gen_random_uuid(),'https://tunnel-'||md5($1)||'.example.test',$3,$2)`, tunnel, id, machine)
 	exec(`INSERT INTO paperboat.access_keys(id,token_hash,resource_kind,resource_id,name,created_by,created_at) VALUES('key_'||$1,sha256(convert_to($1,'UTF8')),'tunnel',$1,'hook',$2,now())`, tunnel, id)
+	teamTunnel := "team_tunnel_" + x
+	exec(`INSERT INTO paperboat.tunnels(id,account_id,name,stable_endpoint_id,stable_endpoint,created_by_host_id,created_by_actor_id,owner_team_id) VALUES($1,$2,'side','endpoint_'||gen_random_uuid(),'https://tunnel-'||md5($1)||'.example.test',$3,$2,$4)`, teamTunnel, id, teamMachine, team)
+	exec(`INSERT INTO paperboat.access_keys(id,token_hash,resource_kind,resource_id,name,created_by,created_at) VALUES('key_'||$1,sha256(convert_to($1,'UTF8')),'tunnel',$1,'hook',$2,now())`, teamTunnel, id)
 	exec(`INSERT INTO paperboat.team_invitations(invitation_id,team_id,recipient_email,created_by,expires_at,role) VALUES('invitation_'||$1,$1,'guest@example.test',$2,now()+interval '1 day','member')`, team, id)
 	exec(`INSERT INTO paperboat.session_recordings(id,team_id,machine_id,machine_name,session_id,trigger,key_generation,started_at) VALUES($1,'personal:'||$2,$3,'m','session_'||$1,'rule',1,now())`, recording, id, machine)
 	exec(`INSERT INTO paperboat.recording_shares(id,recording_id,machine_id,created_by,audience,secret_sealed,key_sealed) VALUES('rsh_'||substr(md5($1),1,22),$1,$2,$3,'public',decode(repeat('00',80),'hex'),decode(repeat('00',60),'hex'))`, recording, machine, id)
@@ -234,7 +272,7 @@ func TestPostgresAClaimedAccountEndsEarlierAccess(t *testing.T) {
 	}
 	for what, q := range ways {
 		before := 1
-		if what == "pb or phone" {
+		if what == "pb or phone" || what == "API token" || what == "access key" {
 			before = 2
 		}
 		count(what+" before", q, before)
@@ -254,7 +292,7 @@ func TestPostgresAClaimedAccountEndsEarlierAccess(t *testing.T) {
 		// What a machine's own credential is checked against (controlplane currentControlSession, privateaccess verifyMachine).
 		"the team's machine": `SELECT count(*) FROM paperboat.user_machines m JOIN paperboat.machine_control_sessions c ON c.machine_id=m.id AND c.installation_generation=m.installation_generation AND c.expires_at>now()
  WHERE m.user_id=$1 AND m.owner_team_id IS NOT NULL AND m.state='online' AND m.online AND m.seat_state='occupied' AND m.revoked_at IS NULL AND m.deleted_at IS NULL`,
-		"tunnel":    `SELECT count(*) FROM paperboat.tunnels WHERE account_id=$1 AND deleted_at IS NULL`,
+		"tunnel":    `SELECT count(*) FROM paperboat.tunnels WHERE account_id=$1 AND owner_team_id IS NULL AND deleted_at IS NULL`,
 		"team":      `SELECT count(*) FROM paperboat.teams WHERE owner_account=$1 AND deleted_at IS NULL`,
 		"recording": `SELECT count(*) FROM paperboat.session_recordings WHERE team_id='personal:'||$1`,
 	} {
