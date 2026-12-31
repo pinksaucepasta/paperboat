@@ -22,7 +22,7 @@ func TestMeowPingRoundTrip(t *testing.T) {
 	if IsMeowedPacket(pkt) {
 		t.Error("a ping was reported as a meowed packet")
 	}
-	want := meowPing{node: nodeKey, disco: discoKey, nonce: testNonce, start: testStart, keep: testKept, all: true}
+	want := meowPing{node: nodeKey, disco: discoKey, nonce: testNonce, start: testStart, keep: testKept, all: true, left: true}
 	if got, ok := parseMeowPing(pkt); !ok || got != want {
 		t.Fatalf("parsed %+v (%v), want %+v", got, ok, want)
 	}
@@ -163,7 +163,7 @@ var testKept = [meowNonceLen]byte{17, 18, 19, 20, 21, 22, 23, 24}
 var testAnswer = meowed{nonce: testNonce, start: testStart, to: testKept, lives: true}
 
 func testPing(node key.NodePublic, disco key.DiscoPublic) []byte {
-	return meowPing{node: node, disco: disco, nonce: testNonce, start: testStart, keep: testKept, all: true}.encode()
+	return meowPing{node: node, disco: disco, nonce: testNonce, start: testStart, keep: testKept, all: true, left: true}.encode()
 }
 
 // The answer comes back with the question's nonce, both processes' start ids and whether the one to keep lives. Another length is no answer.

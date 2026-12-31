@@ -612,3 +612,56 @@ func TestARemoteSendersGrantsAreKeptPerRelay(t *testing.T) {
 		t.Fatal("a broken link took the other relay's grant along, or left its own")
 	}
 }
+
+// A receiver learns which process of the peer sent a packet, on the same relay and on a linked one, and turns away what it does not
+// want: both have one discovery key.
+func TestAPacketSaysWhichProcessSentIt(t *testing.T) {
+	a, b := meshPair(t, true)
+	ka, kb := key.NewNode().Public(), key.NewNode().Public()
+	certA, certB := certificate(t), certificate(t)
+	ga, gbA, gbB := a.f.grant(ka, certA, "a"), a.f.grant(kb, certB, "b"), b.f.grant(kb, certB, "b")
+	pairScopes(&ga, &gbA)
+	gbB.Memberships = gbA.Memberships
+	first, second := process(1, 1), process(2, 1)
+	ca := a.f.client(a.addr, certA, ga)
+	var turnedAway atomic.Int32
+	ca.config.Accept = func(peer key.NodePublic, from Process, data []byte) bool {
+		want := first
+		if len(data) >= 300 {
+			want = second
+		}
+		if peer != kb || from != want {
+			t.Errorf("%d bytes came from process %x of %s, want %x", len(data), from, peer.ShortString(), want)
+		}
+		if len(data)%100 != 0 {
+			return true
+		}
+		turnedAway.Add(1)
+		return false
+	}
+	connect(t, ca)
+	old, next := is(a.f.client(a.addr, certB, gbA), first), is(b.f.client(b.addr, certB, gbB), second)
+	connect(t, old)
+	connect(t, next)
+	eventually(t, func() bool { return a.mesh.holds(kb, second) && b.mesh.holder(ka) != nil })
+	for i, c := range []*Client{old, next} {
+		deliverEventually(t, c, ka, ca, kb, payloadOf(201+100*i))
+		for _, send := range []func(key.NodePublic, []byte) error{c.Send, c.SendControl} {
+			if err := send(ka, payloadOf(200+100*i)); err != nil {
+				t.Fatal(err)
+			}
+		}
+	}
+	go func() {
+		for {
+			m, _, err := ca.RecvDetail()
+			if err != nil {
+				return
+			}
+			if p, ok := m.(derp.ReceivedPacket); ok && len(p.Data)%100 == 0 {
+				t.Error("a packet that was turned away came through")
+			}
+		}
+	}()
+	eventually(t, func() bool { return turnedAway.Load() == 4 })
+}

@@ -623,11 +623,11 @@ func (a *Authority) regionalCarrierFactory(config *tls.Config, namespace [32]byt
 			nodeTLS.ServerName = node.EndpointHost // dialed at its verified address, still verified as its name
 		}
 		outdated := func(generation uint64) { a.grantOutdated(node.NodeID, generation, time.Now()) }
-		client := derpquic.NewClient(derpquic.ClientConfig{Address: net.JoinHostPort(node.DialHost(), strconv.Itoa(int(node.EndpointQUICPort))), TLS: nodeTLS.Clone(), Credential: credential, RenewCredential: renew, Namespace: namespace, GenerationDisco: disco, Process: processes.Own, PeerProcess: processes.Of, Gone: processes.Gone, Outdated: outdated})
+		client := derpquic.NewClient(derpquic.ClientConfig{Address: net.JoinHostPort(node.DialHost(), strconv.Itoa(int(node.EndpointQUICPort))), TLS: nodeTLS.Clone(), Credential: credential, RenewCredential: renew, Namespace: namespace, GenerationDisco: disco, Process: processes.Own, PeerProcess: processes.Of, Accept: processes.Accept, Gone: processes.Gone, Outdated: outdated})
 		var carrier magicsock.DERPCarrier = client
 		if node.EndpointTCPPort != 0 && contains(node.Transports, "derp_wss") {
 			u := (&url.URL{Scheme: "wss", Host: net.JoinHostPort(node.EndpointHost, strconv.Itoa(int(node.EndpointTCPPort))), Path: "/derp"}).String()
-			wss := derpquic.WSSClientConfig{URL: u, DialAddress: net.JoinHostPort(node.DialHost(), strconv.Itoa(int(node.EndpointTCPPort))), TLS: nodeTLS.Clone(), Proxy: relayWSSProxy, Credential: credential, RenewCredential: renew, Namespace: namespace, GenerationDisco: disco, Process: processes.Own, PeerProcess: processes.Of, Gone: processes.Gone, Outdated: outdated}
+			wss := derpquic.WSSClientConfig{URL: u, DialAddress: net.JoinHostPort(node.DialHost(), strconv.Itoa(int(node.EndpointTCPPort))), TLS: nodeTLS.Clone(), Proxy: relayWSSProxy, Credential: credential, RenewCredential: renew, Namespace: namespace, GenerationDisco: disco, Process: processes.Own, PeerProcess: processes.Of, Accept: processes.Accept, Gone: processes.Gone, Outdated: outdated}
 			wss.Tunnel = relayTunnel(node)
 			if node.TLSSPKISHA256 != "" && node.EndpointTCPPort != 443 {
 				wss.PublicPort = 443 // a workspace's own relay has no tunnel URL, but answers on its public port too

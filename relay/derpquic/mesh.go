@@ -521,7 +521,7 @@ func (l *meshLink) writeData() {
 			if !ok {
 				continue
 			}
-			if err := sendFragments(l.conn, &l.sequence, o.peer, &o.dst, o.process, o.data, o.control); err != nil {
+			if err := sendFragments(l.conn, &l.sequence, o.packet, &o.dst); err != nil {
 				if ctx.Err() != nil {
 					return
 				}
@@ -735,7 +735,7 @@ func (m *Mesh) deliver(l *meshLink, p meshPacket) {
 
 // pushRemote queues p, from the remote sender rs, on q's connection.
 func (m *Mesh) pushRemote(rs *remoteSource, q *peerConn, p meshPacket) {
-	if q.out.push(queued{packet: packet{peer: rs.root, data: p.data, control: p.control}, remote: rs}) {
+	if q.out.push(queued{packet: packet{peer: rs.root, process: p.from, data: p.data, control: p.control}, remote: rs}) {
 		m.received.Add(1)
 	} else {
 		m.drop(dropDeliveryFull)
@@ -773,7 +773,7 @@ func (s *Server) forwardLocked(p *peerConn, dst key.NodePublic, msg packet) bool
 		return false
 	}
 	for _, l := range links {
-		if !l.out.push(queued{packet: packet{peer: routeKey(p.key, p.namespace), process: msg.process, data: msg.data, control: msg.control}, dst: dst}) {
+		if !l.out.push(queued{packet: packet{peer: routeKey(p.key, p.namespace), process: msg.process, from: p.process, data: msg.data, control: msg.control}, dst: dst}) {
 			m.unreachable.Add(1)
 			m.drop(dropQueueFull)
 		}

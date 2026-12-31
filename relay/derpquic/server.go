@@ -658,7 +658,7 @@ func (s *Server) deliverLocked(p, q *peerConn, msg packet, now time.Time) {
 		return
 	}
 	p.usedAt = now
-	msg.peer, msg.process = p.key, NewestProcess
+	msg.peer, msg.process = p.key, p.process
 	if !q.out.push(queued{packet: msg, source: p}) {
 		s.drop(DroppedQueueFull)
 	}

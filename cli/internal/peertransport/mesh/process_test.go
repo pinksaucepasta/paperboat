@@ -155,6 +155,7 @@ func TestEachPacketNamesItsProcess(t *testing.T) {
 	question := meowPing{node: key.NewNode().Public(), disco: key.NewDisco().Public(), start: newStartID(4)}
 	everybody := question
 	everybody.all = true
+	newStart := newStartID(5)
 	data := []byte{4, 0, 0, 0, 1}
 	if got := s.processOf(peer, data); got != derpquic.NewestProcess {
 		t.Fatalf("a peer never heard: %x", got)
@@ -167,6 +168,7 @@ func TestEachPacketNamesItsProcess(t *testing.T) {
 		"data":                 {data, start},
 		"a question":           {question.encode(), derpquic.NewestProcess},
 		"a question to all":    {everybody.encode(), derpquic.AllProcesses},
+		"a goodbye":            {meowPing{node: question.node, disco: question.disco, keep: newStart, left: true}.encode(), newStart},
 		"an answer to another": {meowed{to: question.start}.encode(), question.start},
 	} {
 		if got := s.processOf(peer, c.packet); got != c.want {

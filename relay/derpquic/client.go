@@ -30,6 +30,8 @@ type ClientConfig struct {
 	Process         Process // the process this client is of; zero when its key never has two
 	// PeerProcess, when set, is the process of peer that b, a packet to it, is for; nil is always NewestProcess.
 	PeerProcess func(peer key.NodePublic, b []byte) Process
+	// Accept, when set, reports whether to pass on b, which this process of peer sent; nil is always.
+	Accept func(peer key.NodePublic, process Process, b []byte) bool
 	// Gone, when set, is called when a peer's process that packets went to is connected nowhere; it must not block.
 	Gone func(peer key.NodePublic, process Process)
 	// Outdated, when set, is called when a peer's grant is newer than this client's of the generation; it must not block.
@@ -69,6 +71,22 @@ func packetTo(k key.NodePublic, b []byte, control bool, process func(key.NodePub
 		p.process = process(k, b)
 	}
 	return p
+}
+
+// accepted waits for the next packet to pass on; false when done or conn ended first.
+func accepted(receive <-chan packet, accept func(key.NodePublic, Process, []byte) bool, done, conn <-chan struct{}) (packet, bool) {
+	for {
+		select {
+		case <-done:
+			return packet{}, false
+		case <-conn:
+			return packet{}, false
+		case p := <-receive:
+			if accept == nil || accept(p.peer, p.process, p.data) {
+				return p, true
+			}
+		}
+	}
 }
 
 func NewClient(config ClientConfig) *Client {
@@ -265,20 +283,14 @@ func (c *Client) RecvDetail() (derp.ReceivedMessage, int, error) {
 	if e != nil {
 		return nil, 0, e
 	}
-	select {
-	case <-c.ctx.Done():
+	p, ok := accepted(cc.receive, c.config.Accept, c.ctx.Done(), cc.conn.Context().Done())
+	if !ok && c.ctx.Err() != nil {
 		return nil, cc.generation, ErrClosed
-	case <-cc.conn.Context().Done():
-		if c.ctx.Err() != nil {
-			return nil, cc.generation, ErrClosed
-		}
-		return nil, cc.generation, classify(context.Cause(cc.conn.Context()))
-	case p := <-cc.receive:
-		if cc.conn.Context().Err() != nil {
-			return nil, cc.generation, classify(context.Cause(cc.conn.Context()))
-		}
-		return derp.ReceivedPacket{Source: p.peer, Data: p.data}, cc.generation, nil
 	}
+	if cc.conn.Context().Err() != nil {
+		return nil, cc.generation, classify(context.Cause(cc.conn.Context()))
+	}
+	return derp.ReceivedPacket{Source: p.peer, Data: p.data}, cc.generation, nil
 }
 func (c *Client) NotePreferred(bool) {} // Each selected regional carrier has one authenticated connection.
 func (c *Client) SendPong(data [8]byte) error {

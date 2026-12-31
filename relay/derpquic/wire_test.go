@@ -80,9 +80,9 @@ func TestReassemblyAuthorizationAndBounds(t *testing.T) {
 		edit func([]byte) []byte
 	}{
 		{"zero_id", func(b []byte) []byte { clear(b[:8]); return b }},
-		{"zero_size", func(b []byte) []byte { clear(b[40:42]); return b }},
-		{"oversize", func(b []byte) []byte { binary.BigEndian.PutUint16(b[40:42], MaxPacket+1); return b }},
-		{"index", func(b []byte) []byte { b[42] = 2; return b }},
+		{"zero_size", func(b []byte) []byte { clear(b[fragmentHeader-3 : fragmentHeader-1]); return b }},
+		{"oversize", func(b []byte) []byte { binary.BigEndian.PutUint16(b[fragmentHeader-3:], MaxPacket+1); return b }},
+		{"index", func(b []byte) []byte { b[fragmentHeader-1] = 2; return b }},
 		{"short", func(b []byte) []byte { return b[:len(b)-1] }},
 		{"long", func(b []byte) []byte { return append(b, 0) }},
 	} {
@@ -109,7 +109,7 @@ func TestFrameAndControlBounds(t *testing.T) {
 	if _, _, e := readFrame(bytes.NewReader(h[:])); !errors.Is(e, ErrProtocol) {
 		t.Fatal("oversized frame accepted")
 	}
-	for _, n := range []int{0, 32, MaxPacket + 33} {
+	for _, n := range []int{0, controlHeader, MaxPacket + controlHeader + 1} {
 		if _, e := decodeControl(make([]byte, n)); !errors.Is(e, ErrProtocol) {
 			t.Fatalf("control size %d accepted", n)
 		}
@@ -166,7 +166,7 @@ func TestReassemblyWholePacketInOneDatagram(t *testing.T) {
 	}
 	// The second part can never be the whole packet, and a whole packet is at most MaxPacket.
 	bad := wholeDatagram(2, k, data)
-	bad[42] = 1
+	bad[fragmentHeader-1] = 1
 	if _, _, e := r.accept(bad, now, nil); !errors.Is(e, ErrProtocol) {
 		t.Fatalf("whole datagram as index 1: %v", e)
 	}
@@ -271,9 +271,9 @@ func TestSendPacketFragmentsOnlyWhenItDoesNotFit(t *testing.T) {
 	t.Run("fits between two relays", func(t *testing.T) {
 		conn, datagrams := carrierPair(t, false)
 		var seq atomic.Uint64
-		dst, to := key.NewNode().Public(), process(1, 2)
+		dst, to, from := key.NewNode().Public(), process(1, 2), process(3, 4)
 		for deadline := time.Now().Add(10 * time.Second); ; time.Sleep(50 * time.Millisecond) {
-			if err := sendFragments(conn, &seq, k, &dst, to, data, true); err != nil {
+			if err := sendFragments(conn, &seq, packet{peer: k, process: to, from: from, data: data, control: true}, &dst); err != nil {
 				t.Fatal(err)
 			}
 			r, count := reassembler{mesh: true}, 0
@@ -283,7 +283,7 @@ func TestSendPacketFragmentsOnlyWhenItDoesNotFit(t *testing.T) {
 				if p, ok, err = r.acceptFragment(<-datagrams, time.Now(), nil); err != nil {
 					t.Fatal(err)
 				}
-				if ok && (p.peer != k || p.dst != dst || p.process != to || !p.control || !bytes.Equal(p.data, data)) {
+				if ok && (p.peer != k || p.dst != dst || p.process != to || p.from != from || !p.control || !bytes.Equal(p.data, data)) {
 					t.Fatal("packet changed in transit")
 				}
 			}

@@ -13,9 +13,13 @@ import (
 	"github.com/pinksaucepasta/paperboat/relay/derpquic"
 	"github.com/pinksaucepasta/paperboat/shared/diagnosticlog"
 	//paperboat:allow-source-policy tailscale-import owner=peer-networking reason=peer-process-routing
+	"tailscale.com/disco"
+	//paperboat:allow-source-policy tailscale-import owner=peer-networking reason=peer-process-routing
 	"tailscale.com/tailcfg"
 	//paperboat:allow-source-policy tailscale-import owner=peer-networking reason=peer-process-routing
 	"tailscale.com/types/key"
+	//paperboat:allow-source-policy tailscale-import owner=peer-networking reason=peer-process-routing
+	"tailscale.com/util/mak"
 	//paperboat:allow-source-policy tailscale-import owner=peer-networking reason=peer-process-routing
 	"tailscale.com/wgengine/magicsock"
 )
@@ -29,22 +33,25 @@ import (
 // CarrierFactory makes a relay carrier that names the processes its packets are for.
 type CarrierFactory func(key.NodePrivate, func() *tailcfg.DERPRegion, PeerProcesses) magicsock.DERPCarrier
 
-// PeerProcesses is what a relay carrier has to know of processes: its own engine's, the one a packet is for, and whom to tell that
-// one is connected nowhere.
+// PeerProcesses is what a relay carrier has to know of processes: its own engine's, the one a packet is for, whether to pass on what
+// one sent, and whom to tell that one is connected nowhere.
 type PeerProcesses struct {
-	Own  derpquic.Process
-	Of   func(peer key.NodePublic, packet []byte) derpquic.Process
-	Gone func(peer key.NodePublic, process derpquic.Process)
+	Own    derpquic.Process
+	Of     func(peer key.NodePublic, packet []byte) derpquic.Process
+	Accept func(peer key.NodePublic, process derpquic.Process, packet []byte) bool
+	Gone   func(peer key.NodePublic, process derpquic.Process)
 }
 
 // processOf is the process of peer that packet is for: the one that has its session with this engine; for a question the newest one,
-// or all; for an answer the one that asked.
+// or all; for an answer the one that asked; for a goodbye the one left.
 func (s *Server) processOf(peer key.NodePublic, packet []byte) derpquic.Process {
 	if IsMeowPacket(packet) {
 		if answer, ok := parseMeowed(packet); ok {
 			return answer.to
 		}
-		if question, ok := parseMeowPing(packet); ok && question.all {
+		if question, ok := parseMeowPing(packet); ok && question.left {
+			return question.keep
+		} else if ok && question.all {
 			return derpquic.AllProcesses
 		}
 		return derpquic.NewestProcess
@@ -52,6 +59,27 @@ func (s *Server) processOf(peer key.NodePublic, packet []byte) derpquic.Process 
 	s.peerReadyMu.Lock()
 	defer s.peerReadyMu.Unlock()
 	return s.peerStarts[peer]
+}
+
+// acceptFrom reports whether to read packet, which this process of peer sent over a relay. Discovery messages count only from the process
+// that has its session with this engine: both have one discovery key, so the addresses the other one tells every peer it knows, when it
+// starts or its network changes, would lead the direct path of an open stream to a process that cannot read it.
+func (s *Server) acceptFrom(peer key.NodePublic, process derpquic.Process, packet []byte) bool {
+	if !disco.LooksLikeDiscoWrapper(packet) {
+		return true
+	}
+	s.peerReadyMu.Lock()
+	defer s.peerReadyMu.Unlock()
+	noted, heard := s.peerStarts[peer]
+	return !heard || noted == process
+}
+
+// sayLeft tells process of peer, which this engine left for another one, to forget this engine: until then it goes on pinging here for
+// 45 s after its last packet, and a ping shows an address to go back to.
+func (s *Server) sayLeft(peer key.NodePublic, process [meowNonceLen]byte) {
+	mc := s.lb.sys.MagicSock.Get()
+	goodbye := meowPing{node: s.lb.pub, disco: mc.DiscoPublicKey(), start: s.startID, keep: process, left: true}
+	_ = mc.SendDERPPacketToRegion(peer, s.lb.peerDERPRegion(peer), goodbye.encode()) // to a dead one it goes nowhere
 }
 
 // kept is the process of peer a dial stays with while it lives: the one that has an open flow, or the one at the only addresses this
@@ -68,8 +96,8 @@ func (s *Server) kept(peer key.NodePublic) (start [meowNonceLen]byte) {
 	return s.peerStarts[peer]
 }
 
-// goneAskWait spaces the questions about a process that relays report gone.
-const goneAskWait = time.Second
+// askAgainWait spaces the background questions to one peer.
+const askAgainWait = time.Second
 
 // processGone is told by a relay that the process this engine sends to is connected nowhere while another one of peer is. That one is
 // asked whether it still lives: only its relay connection may be gone, or it is on its way to the next relay. If it is dead, open
@@ -80,35 +108,47 @@ func (s *Server) processGone(peer key.NodePublic, process derpquic.Process) {
 	}
 	s.peerReadyMu.Lock()
 	w := s.peerReady[peer]
-	ask := s.peerStarts[peer] == process && w != nil && w.claimed && !s.askingGone[peer]
-	if ask {
-		if s.askingGone == nil {
-			s.askingGone = make(map[key.NodePublic]bool)
-		}
-		s.askingGone[peer] = true
-	}
+	ask := s.peerStarts[peer] == process && w != nil && w.claimed
 	s.peerReadyMu.Unlock()
-	if !ask {
+	if ask {
+		s.askAgain(peer)
+	}
+}
+
+// askAgain asks peer's newest process in the background; once more after a question that is being asked already.
+func (s *Server) askAgain(peer key.NodePublic) {
+	s.peerReadyMu.Lock()
+	_, asking := s.asking[peer]
+	mak.Set(&s.asking, peer, asking)
+	s.peerReadyMu.Unlock()
+	if asking {
 		return
 	}
-	done := func() {
+	done := func(ended bool) bool {
 		s.peerReadyMu.Lock()
-		delete(s.askingGone, peer)
-		s.peerReadyMu.Unlock()
+		defer s.peerReadyMu.Unlock()
+		if s.asking[peer] && !ended {
+			s.asking[peer] = false
+			return false
+		}
+		delete(s.asking, peer)
+		return true
 	}
 	if !s.startBackground() {
-		done()
+		done(true)
 		return
 	}
 	go func() {
 		defer s.background.Done()
-		defer done()
-		ctx, cancel := context.WithTimeout(s.closingContext(), backgroundMeow)
-		defer cancel()
-		_ = s.awaitMeow(ctx, peer, nil)
-		select {
-		case <-ctx.Done():
-		case <-time.After(goneAskWait):
+		for again := true; again; {
+			ctx, cancel := context.WithTimeout(s.closingContext(), backgroundMeow)
+			_ = s.awaitMeow(ctx, peer, nil)
+			select {
+			case <-ctx.Done():
+			case <-time.After(askAgainWait):
+			}
+			again = !done(s.closingContext().Err() != nil)
+			cancel()
 		}
 	}()
 }

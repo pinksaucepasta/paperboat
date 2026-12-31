@@ -42,10 +42,11 @@ type WSSClientConfig struct {
 	RenewCredential func(context.Context) (string, error) // nil uses Credential for live renewals
 	Namespace       [32]byte
 	GenerationDisco key.DiscoPublic
-	Process         Process                                     // ClientConfig.Process
-	PeerProcess     func(peer key.NodePublic, b []byte) Process // ClientConfig.PeerProcess
-	Gone            func(peer key.NodePublic, process Process)  // ClientConfig.Gone
-	Outdated        func(generation uint64)                     // ClientConfig.Outdated
+	Process         Process                                                   // ClientConfig.Process
+	PeerProcess     func(peer key.NodePublic, b []byte) Process               // ClientConfig.PeerProcess
+	Accept          func(peer key.NodePublic, process Process, b []byte) bool // ClientConfig.Accept
+	Gone            func(peer key.NodePublic, process Process)                // ClientConfig.Gone
+	Outdated        func(generation uint64)                                   // ClientConfig.Outdated
 	Proxy           func(*http.Request) (*url.URL, error)
 	// Tunnel, when set, opens the relay's carrier tunnel (shared/carriertunnel) through the edge's public HTTPS: tried
 	// after the direct dial fails for a reason other than a relay decision. The same pinned TLS, upgrade and frames
@@ -424,27 +425,26 @@ func (c *WSSClient) RecvDetail() (derp.ReceivedMessage, int, error) {
 	if err != nil {
 		return nil, 0, err
 	}
-	select {
-	case <-c.ctx.Done():
-		return nil, cc.generation, ErrClosed
-	case <-cc.ctx.Done():
-		cc.errMu.Lock()
-		ended := cc.err
-		cc.errMu.Unlock()
-		if ended == nil {
-			ended = classifyWSS(context.Cause(cc.ctx))
-		}
-		if rememberRefusal(ended) {
-			c.mu.Lock()
-			if c.refusal == nil {
-				c.refusal, c.refusedToken = ended, cc.token
-			}
-			c.mu.Unlock()
-		}
-		return nil, cc.generation, ended
-	case p := <-cc.receive:
+	if p, ok := accepted(cc.receive, c.config.Accept, c.ctx.Done(), cc.ctx.Done()); ok {
 		return derp.ReceivedPacket{Source: p.peer, Data: p.data}, cc.generation, nil
 	}
+	if c.ctx.Err() != nil {
+		return nil, cc.generation, ErrClosed
+	}
+	cc.errMu.Lock()
+	ended := cc.err
+	cc.errMu.Unlock()
+	if ended == nil {
+		ended = classifyWSS(context.Cause(cc.ctx))
+	}
+	if rememberRefusal(ended) {
+		c.mu.Lock()
+		if c.refusal == nil {
+			c.refusal, c.refusedToken = ended, cc.token
+		}
+		c.mu.Unlock()
+	}
+	return nil, cc.generation, ended
 }
 func (*WSSClient) NotePreferred(bool) {}
 func (c *WSSClient) SendPong(data [8]byte) error {

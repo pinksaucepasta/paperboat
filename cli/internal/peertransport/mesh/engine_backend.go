@@ -209,6 +209,21 @@ func (b *locoBackend) resetPeerSession(k key.NodePublic) {
 	b.mu.Unlock()
 }
 
+// dropPeerPaths forgets every address learned of a peer; those of its signed contact stay. The WireGuard peer keeps the endpoint it was
+// created with, so the caller resets its session.
+func (b *locoBackend) dropPeerPaths(k key.NodePublic) {
+	b.mu.Lock()
+	defer b.mu.Unlock()
+	n := b.clients[k]
+	if n == nil {
+		return
+	}
+	b.deleteClientLocked(k)
+	b.updateServerMapLocked()
+	b.setClientLocked(k, n)
+	b.updateServerMapLocked()
+}
+
 // noteSessionState records a peer's WireGuard session state; the device calls it on every transition.
 func (b *locoBackend) noteSessionState(peer key.NodePublic, state device.PeerSessionState) {
 	b.sessionMu.Lock()

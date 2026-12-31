@@ -53,6 +53,7 @@ type meowPing struct {
 	start [meowNonceLen]byte // the asking engine's start id
 	keep  [meowNonceLen]byte // the process of the asked machine the asker stays with while it lives; zero for none
 	all   bool               // it goes to every process of the machine: the newest one did not answer
+	left  bool               // no question: the asker has no stream to the process keep any more and goes on with another one
 }
 
 const (
@@ -70,7 +71,7 @@ func (p meowPing) encode() []byte {
 	b = append(b, p.nonce[:]...)
 	b = append(b, p.start[:]...)
 	b = append(b, p.keep[:]...)
-	return append(b, flag(p.all))
+	return append(b, flag(p.all)|flag(p.left)<<1)
 }
 
 // parseMeowPing parses a question. It copies what it needs: pkt is the receiver's buffer.
@@ -87,7 +88,7 @@ func parseMeowPing(pkt []byte) (p meowPing, ok bool) {
 	copy(p.nonce[:], pkt[meowPingKeys:])
 	copy(p.start[:], pkt[meowPingKeys+meowNonceLen:])
 	copy(p.keep[:], pkt[meowPingKeys+2*meowNonceLen:])
-	p.all = pkt[meowPingLen-1] != 0
+	p.all, p.left = pkt[meowPingLen-1]&1 != 0, pkt[meowPingLen-1]&2 != 0
 	return p, true
 }
 
