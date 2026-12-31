@@ -9,13 +9,13 @@ import {
 } from "@phosphor-icons/react"
 import { useRef, useState } from "react"
 import type { Machine } from "@/lib/api"
-import { statusWords, terminalLabel, useShown } from "@/lib/terminal/details"
+import { statusWords, terminalLabel, useShown, type ProgramStatus } from "@/lib/terminal/details"
 import { shortcutNames, type Direction } from "@/lib/terminal/panes"
 import { cn } from "@/lib/utils"
 import type { DragSource } from "@/components/terminal/drag"
 import { MachineMenuContent } from "@/components/terminal/new-terminal"
 import type { Target } from "@/components/terminal/pane-state"
-import { ProgramDot } from "@/components/terminal/program-status"
+import { DotSkeleton, ProgramDot, StateSkeleton } from "@/components/terminal/program-status"
 import { WithDot } from "@/components/status-dot"
 import { SplitItems } from "@/components/terminal/split-menu"
 import { chipId, panelId } from "@/components/terminal/use-terminals"
@@ -45,6 +45,7 @@ export function TabChip({
   tabKey,
   panelKey,
   terminal,
+  before,
   machine,
   showMachine,
   selected,
@@ -69,6 +70,8 @@ export function TabChip({
   /** The tab the chip shows: the same, except on a phone, where each pane of a split has a chip. */
   panelKey: string
   terminal: { id: string; name: string; named?: boolean }
+  /** What its program said the last time, while the terminal has not said it again: its place is kept. */
+  before?: ProgramStatus["state"]
   machine?: Target
   /** The open tabs are on more than one machine. */
   showMachine: boolean
@@ -142,11 +145,17 @@ export function TabChip({
         >
           {/* The name has the room first: a word that does not fit beside it falls on the next line, which is cut off. */}
           <span className="flex h-[1lh] min-w-0 flex-wrap items-baseline gap-x-1.5 overflow-hidden">
-            <WithDot capitals dot={status && <ProgramDot status={status} />} className="max-w-full">
+            <WithDot
+              capitals
+              dot={status ? <ProgramDot status={status} /> : before && <DotSkeleton />}
+              className="max-w-full"
+            >
               <span className="truncate">{name}</span>
             </WithDot>
-            {status && (
-              <span className="shrink-0 text-xs text-muted-foreground max-md:sr-only">{statusWords[status.state]}</span>
+            {(status || before) && (
+              <span className="shrink-0 text-xs text-muted-foreground max-md:sr-only">
+                {status ? statusWords[status.state] : <StateSkeleton state={before!} />}
+              </span>
             )}
           </span>
           {showMachine && machine && (

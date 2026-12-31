@@ -63,9 +63,6 @@ export function detailsOf(answer: Record<string, unknown>): TerminalDetails {
 
 type Grant = Data<"/v1/terminal-sessions/details", "post">["grants"][number]
 
-/** How long a row waits for its machine before it shows without its details; a later answer still fills it in. */
-const patienceMs = 5_000
-
 /** Asks the machines of `ids`, one connection each and a few at a time, and passes on each answer as it comes. */
 export async function readTerminalDetails(
   ids: string[],
@@ -127,8 +124,19 @@ export function useTerminalDetails(sessions: TerminalSession[], workspace: strin
     // Up to six machines keep their connection between refreshes (machine-channel.ts); more would open one each time.
     refetchInterval: new Set(open.map((session) => session.target.machine_id)).size > 6 ? 60_000 : 15_000,
   })
-  return useQuery<Told>({ queryKey: terminalKeys.details, queryFn: skipToken }).data ?? nothing
+  return useTold()
 }
+
+/** The same of all terminals that said something on this page. */
+export const useTold = () => useQuery<Told>({ queryKey: terminalKeys.details, queryFn: skipToken }).data ?? nothing
+
+/** How long a page keeps the place of what a terminal said the last time, until it says it again. */
+export const patienceMs = 5_000
+
+/** A program's state as a number to remember it by; 0 when it says nothing. */
+export const states = Object.keys(statusWords) as ProgramStatus["state"][]
+export const stateNumber = (shows: TerminalDetails | null) =>
+  shows?.status ? states.indexOf(shows.status.state) + 1 : 0
 
 /** What one terminal shows, from a list's reading or, live, from its own open page (`usePublishedDetails`). */
 export const useShown = (id: string) =>

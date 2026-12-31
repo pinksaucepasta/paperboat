@@ -1,4 +1,6 @@
 import { HoverTip } from "@/components/hover-tip"
+import { SentenceSkeleton } from "@/components/skeletons"
+import { Skeleton } from "@/components/ui/skeleton"
 import { StatusDot } from "@/components/status-dot"
 import { statusWords, type ProgramStatus } from "@/lib/terminal/details"
 
@@ -13,6 +15,12 @@ export function ProgramDot({ status }: { status: ProgramStatus }) {
     />
   )
 }
+
+/** The place of the word a program said the last time, and of its dot, until the terminal says it again. */
+export const StateSkeleton = ({ state }: { state: ProgramStatus["state"] }) => (
+  <SentenceSkeleton>{statusWords[state]}</SentenceSkeleton>
+)
+export const DotSkeleton = () => <Skeleton className="size-2 shrink-0 rounded-full" />
 
 /** The same with its word, and what the program says, on hover. */
 export function ProgramTip({ status }: { status: ProgramStatus }) {
