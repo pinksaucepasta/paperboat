@@ -52,6 +52,17 @@ void main() {
     expect(find.text('ada@example.test'), findsOneWidget);
   });
 
+  testWidgets('a failed read of Hide my email shows no address', (
+    tester,
+  ) async {
+    final core = FakeCore()
+      ..hideEmailError = failure('unavailable', 'Offline.');
+    await pumpApp(tester, core);
+    await openSettings(tester);
+    expect(find.text('Hidden email'), findsOneWidget);
+    expect(find.text('ada@example.test'), findsNothing);
+  });
+
   testWidgets('the theme follows the system and can be set', (tester) async {
     final models = await pumpApp(tester, FakeCore());
     expect(scaffoldColor(tester), brandScheme(Brightness.light).surface);

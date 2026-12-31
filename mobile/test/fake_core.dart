@@ -1116,8 +1116,13 @@ class FakeCore implements Core {
 
   bool emailHidden = false;
 
+  Object? hideEmailError;
+
   @override
-  Future<bool> hideEmail() async => emailHidden;
+  Future<bool> hideEmail() async {
+    if (hideEmailError case final error?) throw error;
+    return emailHidden;
+  }
 
   @override
   Future<void> setHideEmail(bool on) async {

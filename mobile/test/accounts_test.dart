@@ -16,11 +16,13 @@ const grace = Account(id: 'a2', email: 'grace@example.test');
 
 const adaSaved = SavedAccount(
   id: 'slot-ada',
+  accountId: 'a1',
   email: 'ada@example.test',
   displayName: 'Ada',
 );
 const graceSaved = SavedAccount(
   id: 'slot-grace',
+  accountId: 'a2',
   email: 'grace@example.test',
   serverUrl: 'https://pb.selfhost.test',
   customServer: true,
@@ -31,6 +33,7 @@ FakeCore twoAccounts() => FakeCore()
   ..savedAccounts = [
     const SavedAccount(
       id: 'slot-ada',
+      accountId: 'a1',
       email: 'ada@example.test',
       displayName: 'Ada',
       current: true,
@@ -55,13 +58,28 @@ Future<void> openSwitcher(WidgetTester tester) async {
 
 final inSheet = find.byType(BottomSheet);
 
+/// Grace's setting as read while she was in use: her address shows.
+const graceShown = {'emailShown': 'a2'};
+
 void main() {
+  // One flag for the whole phone showed a hidden address in the row of another account.
+  testWidgets('each account row follows its own Hide my email', (tester) async {
+    await pumpApp(tester, twoAccounts());
+    await openSwitcher(tester);
+    Finder row(String text) =>
+        find.descendant(of: inSheet, matching: find.text(text));
+    expect(row('ada@example.test'), findsOneWidget);
+    // Never read for Grace: hidden.
+    expect(row('grace@example.test'), findsNothing);
+    expect(row('Hidden email'), findsOneWidget);
+  });
+
   // One account per device: using another meant signing out and in again, and the switcher only knew workspaces.
   testWidgets(
     'the switcher lists the accounts and switches without a sign-in',
     (tester) async {
       final core = twoAccounts();
-      final models = await pumpApp(tester, core);
+      final models = await pumpApp(tester, core, stored: graceShown);
       await openSwitcher(tester);
       expect(
         find.descendant(of: inSheet, matching: find.text('Ada')),
@@ -90,7 +108,7 @@ void main() {
     tester,
   ) async {
     final core = twoAccounts();
-    final models = await pumpApp(tester, core);
+    final models = await pumpApp(tester, core, stored: graceShown);
     final cacheScope = models.pages.scope;
     await tester.tap(find.byTooltip('Account and settings'));
     await settle(tester);
@@ -122,7 +140,7 @@ void main() {
   testWidgets('Settings: the account in use has a check and normal text', (
     tester,
   ) async {
-    await pumpApp(tester, twoAccounts());
+    await pumpApp(tester, twoAccounts(), stored: graceShown);
     await tester.tap(find.byTooltip('Account and settings'));
     await settle(tester);
     await tester.tap(find.widgetWithIcon(ListTile, Icons.unfold_more));
@@ -142,7 +160,7 @@ void main() {
     tester,
   ) async {
     final core = twoAccounts()..accountStates.remove('slot-grace');
-    final models = await pumpApp(tester, core);
+    final models = await pumpApp(tester, core, stored: graceShown);
     core.emit(const VpnEvent(VpnState(VpnPhase.on, address: '100.127.0.1')));
     await settle(tester);
     expect(models.vpn.state.phase, VpnPhase.on);
@@ -173,7 +191,7 @@ void main() {
     tester,
   ) async {
     final core = twoAccounts()..accountStates.remove('slot-grace');
-    final models = await pumpApp(tester, core);
+    final models = await pumpApp(tester, core, stored: graceShown);
     await openSwitcher(tester);
     await tester.tap(
       find.descendant(of: inSheet, matching: find.text('grace@example.test')),
@@ -190,7 +208,7 @@ void main() {
     'Add account signs in one more, and the saved ones stay one tap away',
     (tester) async {
       final core = twoAccounts();
-      final models = await pumpApp(tester, core);
+      final models = await pumpApp(tester, core, stored: graceShown);
       await openSwitcher(tester);
       await tester.tap(find.text('Add account'));
       await settle(tester);
@@ -229,7 +247,7 @@ void main() {
       )
       ..onSignOut = () async =>
           'This phone is signed out, but its server was unreachable.';
-    final models = await pumpApp(tester, core);
+    final models = await pumpApp(tester, core, stored: graceShown);
     await models.signOut();
     await settle(tester);
     expect(models.session.phase, SessionPhase.signedIn);
@@ -244,7 +262,7 @@ void main() {
     tester,
   ) async {
     final core = FakeCore();
-    final models = await pumpApp(tester, core);
+    final models = await pumpApp(tester, core, stored: graceShown);
     await models.signOut();
     await settle(tester);
     expect(models.session.phase, SessionPhase.signedOut);
@@ -260,7 +278,7 @@ void main() {
     tester,
   ) async {
     final core = FakeCore();
-    await pumpApp(tester, core);
+    await pumpApp(tester, core, stored: graceShown);
     expect(find.textContaining('no longer supported'), findsNothing);
     core.emit(
       const UpdateEvent(
@@ -280,7 +298,7 @@ void main() {
     tester,
   ) async {
     final core = FakeCore();
-    final models = await pumpApp(tester, core);
+    final models = await pumpApp(tester, core, stored: graceShown);
     const url = 'https://downloads.example.test/app-release.apk';
     await tester.pumpWidget(
       AppScope(
