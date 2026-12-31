@@ -394,7 +394,7 @@ func moveToTeamTx(ctx context.Context, tx *db.Tx, team, owner, machine, alias st
 	if _, err = tx.Exec(ctx, `UPDATE user_machine_terminal_sessions SET owner_team_id=$3 WHERE user_machine_id=$1 AND owner_account=$2 AND owner_team_id IS NULL`, machine, owner, team); err != nil {
 		return err
 	}
-	return publishRecipeTx(ctx, tx, machine)
+	return publishWorkspaceTx(ctx, tx, machine)
 }
 
 // MayMoveMachineTx is whether account may make a machine of its own the team's.
@@ -492,16 +492,17 @@ func bindMachineTx(ctx context.Context, tx *db.Tx, team, machine, owner string) 
 	return err
 }
 
-// publishRecipeTx has a recipe's machine read its recipe again: the vaults it may read depend on the workspace it is in.
-func publishRecipeTx(ctx context.Context, tx *db.Tx, machine string) error {
-	_, err := tx.Exec(ctx, `SELECT paperboat.publish_machine_topic(ARRAY(SELECT machine_id FROM recipe_machines WHERE machine_id=$1), 'recipe')`, machine)
+// publishWorkspaceTx tells a machine that its workspace changed: it forgets the ENV it held, and a recipe's machine reads its
+// recipe again, whose vaults depend on the workspace.
+func publishWorkspaceTx(ctx context.Context, tx *db.Tx, machine string) error {
+	_, err := tx.Exec(ctx, `SELECT paperboat.publish_machine_topic(ARRAY[$1::text], 'recipe')`, machine)
 	return err
 }
 func unbindMachineTx(ctx context.Context, tx *db.Tx, team, machine string) error {
 	if _, err := tx.Exec(ctx, `UPDATE team_resource_bindings SET active=false,generation=generation+1 WHERE team_id=$1 AND resource_kind='machine' AND resource_id=$2 AND active`, team, machine); err != nil {
 		return err
 	}
-	if err := publishRecipeTx(ctx, tx, machine); err != nil {
+	if err := publishWorkspaceTx(ctx, tx, machine); err != nil {
 		return err
 	}
 	// The policy forgets the machine: sharing it again starts with no access, as before.

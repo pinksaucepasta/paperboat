@@ -5,6 +5,7 @@ import (
 	"context"
 	"encoding/base64"
 	"errors"
+	"io/fs"
 	"path/filepath"
 	"sort"
 	"sync"
@@ -312,6 +313,30 @@ func (s *LayerStore) pendingState(ctx context.Context) (layerHighWater, []byte, 
 		return floor, nil, err
 	}
 	return floor, bytes.Clone(integrity[:]), nil
+}
+
+// ForgetRecords removes the sealed values from the state on disk. The floors stay: an older value is still refused.
+func (s *LayerStore) ForgetRecords(ctx context.Context) error {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	floor, key, err := s.pendingState(ctx)
+	if errors.Is(err, fs.ErrNotExist) {
+		return nil
+	}
+	if err != nil {
+		return err
+	}
+	defer clear(key)
+	held := false
+	for coordinate, value := range floor.Floors {
+		held = held || value.Records != nil
+		value.Records = nil
+		floor.Floors[coordinate] = value
+	}
+	if !held {
+		return nil
+	}
+	return s.write(s.config.Path, key, floor)
 }
 func (s *LayerStore) PendingObservations(ctx context.Context) ([]api.VaultLayerObservation, error) {
 	s.mu.Lock()

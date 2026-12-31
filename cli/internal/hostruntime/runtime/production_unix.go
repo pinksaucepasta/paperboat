@@ -228,6 +228,9 @@ func newProductionHost(ctx context.Context, version string, environ func(string)
 	if err != nil {
 		return nil, err
 	}
+	if runtimeLayers != nil {
+		runtimeLayers.watchMoves(machineEvents)
+	}
 	revocationRefresh.signIn, revocationRefresh.push = machineSignIn, pushHeldFiles
 	// A rule that ends a held file or terminal moves the machine's config topic (teams policy_store.go). stored_files moves
 	// when files this machine keeps for an offline computer can go there, or are not wanted any more.

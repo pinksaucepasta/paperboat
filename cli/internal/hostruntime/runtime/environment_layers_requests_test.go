@@ -10,6 +10,7 @@ import (
 	"fmt"
 	"net/http"
 	"net/http/httptest"
+	"os"
 	"path/filepath"
 	"slices"
 	"strconv"
@@ -22,6 +23,8 @@ import (
 	"github.com/pinksaucepasta/paperboat/cli/internal/api"
 	env "github.com/pinksaucepasta/paperboat/cli/internal/environmente2ee"
 	"github.com/pinksaucepasta/paperboat/cli/internal/hostruntime/envinject"
+	"github.com/pinksaucepasta/paperboat/cli/internal/hostruntime/machineevents"
+	"github.com/pinksaucepasta/paperboat/cli/internal/hostruntime/machineevents/eventstest"
 )
 
 // layerControlPlane is a control plane holding one Personal variable, VALUE, for a machine it has given the key.
@@ -401,5 +404,59 @@ func TestAStartOnTheHeldAnswerIsNoted(t *testing.T) {
 		if noted := slices.Equal(notices.Codes(), []string{envinject.LaunchNoticeHeld}); noted != silent {
 			t.Fatalf("silent=%t: notices %q", silent, notices.Codes())
 		}
+	}
+}
+
+// A machine that changed workspace uses nothing it held before, also when it was offline during the move, and keeps no
+// sealed value on disk.
+func TestAMovedMachineForgetsWhatItHeld(t *testing.T) {
+	plane := newLayerControlPlane(t)
+	hub, _, events := eventstest.Start(t, time.Hour)
+	plane.service.watchMoves(hub)
+	plane.start(t)
+	silent := func(is bool) {
+		plane.mu.Lock()
+		defer plane.mu.Unlock()
+		plane.silent = is
+	}
+	sealed := func() bool {
+		state, err := os.ReadFile(filepath.Join(plane.service.stateRoot, "environment", "recipient-high-water.json"))
+		if err != nil {
+			t.Fatal(err)
+		}
+		return bytes.Contains(state, []byte(`"records":`))
+	}
+	await := func(what string, done func() bool) {
+		t.Helper()
+		for deadline := time.Now().Add(15 * time.Second); !done(); time.Sleep(5 * time.Millisecond) {
+			if time.Now().After(deadline) {
+				t.Fatal(what)
+			}
+		}
+	}
+	for _, offline := range []bool{false, true} {
+		silent(false)
+		if got := plane.launched(); got != "[VALUE=one] <nil>" || !sealed() {
+			t.Fatalf("offline=%t: a launch got %s", offline, got)
+		}
+		silent(true)
+		if got := plane.launched(); got != "[VALUE=one] <nil>" {
+			t.Fatalf("offline=%t: a launch on the held answer got %s", offline, got)
+		}
+		before := hub.Generation(machineevents.TopicRecipe)
+		if offline {
+			events.FailNext(1)
+			await("the wait loop did not fail", func() bool { return events.PendingFailures() == 0 })
+		}
+		events.Publish(machineevents.TopicRecipe)
+		await("the move was not heard", func() bool { return hub.Generation(machineevents.TopicRecipe) > before })
+		if got := plane.launched(); strings.Contains(got, "VALUE") {
+			t.Fatalf("offline=%t: a moved machine still gave out %s", offline, got)
+		}
+		await("the sealed values are still on disk", func() bool { return !sealed() })
+	}
+	silent(false)
+	if got := plane.launched(); got != "[VALUE=one] <nil>" {
+		t.Fatalf("what it may still read is not fetched again: %s", got)
 	}
 }

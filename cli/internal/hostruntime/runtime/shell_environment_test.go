@@ -24,6 +24,7 @@ type fakeOwnerShellEnvironment struct {
 	values []string
 	names  []EnvironmentName
 	err    error
+	moved  int64
 	stale  bool // the values are the last answer kept while Paperboat was unreachable
 }
 
@@ -49,6 +50,8 @@ func (f *fakeOwnerShellEnvironment) OwnerShellEnvironment(_ context.Context, wor
 	}
 	return f.values, !f.stale, f.err
 }
+
+func (f *fakeOwnerShellEnvironment) moves() int64 { return f.moved }
 
 func serveShellEnvironment(handler http.Handler, token, body string) *httptest.ResponseRecorder {
 	request := httptest.NewRequest(http.MethodPost, ShellEnvironmentPath, strings.NewReader(body))
@@ -90,6 +93,11 @@ func TestShellEnvironmentServesOnlyTheOwnerAndCachesInMemory(t *testing.T) {
 	serveShellEnvironment(handler, "secret", `{"workspace_id":"personal","account_id":"acct_owner"}`)
 	if source.calls != 3 {
 		t.Fatalf("expired cache must refresh, calls=%d", source.calls)
+	}
+	source.moved++
+	serveShellEnvironment(handler, "secret", `{"workspace_id":"personal","account_id":"acct_owner"}`)
+	if source.calls != 4 {
+		t.Fatalf("a machine that changed workspace must ask again, calls=%d", source.calls)
 	}
 }
 

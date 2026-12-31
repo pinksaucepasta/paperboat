@@ -579,10 +579,18 @@ SELECT p.id,coalesce((SELECT max(rule)+1 FROM workspace_policy_rules WHERE polic
 	if err != nil {
 		t.Fatal(err)
 	}
+	told := func(times int) { // the machine hears that its workspace changed
+		t.Helper()
+		var got int
+		if err := store.SQL().QueryRowContext(ctx, `SELECT coalesce(sum(generation),0) FROM machine_topic_generations WHERE machine_id=$1 AND topic='recipe'`, ownerB).Scan(&got); err != nil || got < times {
+			t.Fatalf("the machine was told of %d moves (%v), want %d", got, err, times)
+		}
+	}
 	transferred, err := authority.Machine(ctx, owner, team, teams.MachineRequest{OperationID: nextOperation(), ExpectedGeneration: currentTeam.Generation, MachineID: ownerB, Action: "transfer_to_team", Confirmation: ownerB})
 	if err != nil {
 		t.Fatal("transfer recipient to Team", err)
 	}
+	told(1)
 	// The values the enroller set for all their machines, and for this one, stay with them.
 	if left := list(owner, personal, "", 20, 0, 1); left[0].MachineID != ownerA {
 		t.Fatalf("personal values are still sent to the team's machine: %+v", left)
@@ -599,6 +607,7 @@ SELECT p.id,coalesce((SELECT max(rule)+1 FROM workspace_policy_rules WHERE polic
 	if err != nil {
 		t.Fatal("transfer back to Personal", err)
 	}
+	told(2)
 	contextFor(owner, ownerB, owner, "personal", 1)
 	if _, err := hostContext(owner, ownerB, owner, team); !errors.Is(err, ErrKeyAuthorizationRequired) {
 		t.Fatalf("a machine got the ENV of the team it left: %v", err)
