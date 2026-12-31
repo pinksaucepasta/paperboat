@@ -590,6 +590,9 @@ func (s *Service) StartEnrollmentWithOptions(ctx context.Context, userID, idempo
 		if err := emailpolicy.ConfirmedTx(ctx, tx, userID); err != nil {
 			return err
 		}
+		if team := teamTokenTeam(ctx); team != "" {
+			return mayAddToTokenTeamTx(ctx, tx, userID, team)
+		}
 		return planlimits.CheckTx(ctx, tx, planlimits.Scope{Account: userID, Team: options.WorkspaceTeamID}, planlimits.Machines)
 	}); err != nil {
 		return EnrollmentStart{}, err
@@ -610,6 +613,7 @@ func (s *Service) StartEnrollmentWithOptions(ctx context.Context, userID, idempo
 			ID: newID("pairing"), UserID: sql.NullString{String: userID, Valid: true}, OperationID: sql.NullString{String: newID("operation"), Valid: true}, IdempotencyKey: sql.NullString{String: idempotencyKey, Valid: true},
 			BootstrapTokenHash: hash[:], BootstrapTokenCiphertext: ciphertext, ExpiresAt: expires,
 			WorkspaceTeamID: sql.NullString{String: options.WorkspaceTeamID, Valid: options.WorkspaceTeamID != ""},
+			ByTeamToken:     teamTokenTeam(ctx) != "",
 		})
 		if err != nil {
 			return err
@@ -698,7 +702,13 @@ func (s *Service) RetryEnrollment(ctx context.Context, userID, enrollmentID stri
 	}
 	var row dbsqlc.UserMachinePairing
 	err = s.db.InTx(ctx, func(ctx context.Context, tx *db.Tx) (err error) {
-		row, err = tx.Queries().RetryBootstrapPairing(ctx, dbsqlc.RetryBootstrapPairingParams{BootstrapTokenHash: hash[:], BootstrapTokenCiphertext: ciphertext, ExpiresAt: s.now().UTC().Add(s.policy.PairingLifetime), ID: strings.TrimSpace(enrollmentID), UserID: sql.NullString{String: strings.TrimSpace(userID), Valid: true}})
+		team := teamTokenTeam(ctx)
+		if team != "" {
+			if err := mayAddToTokenTeamTx(ctx, tx, userID, team); err != nil {
+				return err
+			}
+		}
+		row, err = tx.Queries().RetryBootstrapPairing(ctx, dbsqlc.RetryBootstrapPairingParams{ByTeamToken: team != "", BootstrapTokenHash: hash[:], BootstrapTokenCiphertext: ciphertext, ExpiresAt: s.now().UTC().Add(s.policy.PairingLifetime), ID: strings.TrimSpace(enrollmentID), UserID: sql.NullString{String: strings.TrimSpace(userID), Valid: true}})
 		if err != nil {
 			return err
 		}

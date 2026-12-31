@@ -20,9 +20,16 @@ func teamTokenTeam(ctx context.Context) string {
 	return pin.TeamID
 }
 
-// refuseTeamTokenAdoptionTx refuses a team's token the setup of a machine outside the team.
-func refuseTeamTokenAdoptionTx(ctx context.Context, tx *db.Tx, account, machineID string) error {
-	team := teamTokenTeam(ctx)
+// pairingTokenTeam is the team whose API token made the install command, else "".
+func pairingTokenTeam(pairing dbsqlc.UserMachinePairing) string {
+	if !pairing.ByTeamToken {
+		return ""
+	}
+	return pairing.WorkspaceTeamID.String
+}
+
+// refuseOutsideTokenTeamTx refuses team's token ("" is none) the setup of a machine outside the team.
+func refuseOutsideTokenTeamTx(ctx context.Context, tx *db.Tx, account, team, machineID string) error {
 	if team == "" {
 		return nil
 	}
@@ -34,14 +41,19 @@ func refuseTeamTokenAdoptionTx(ctx context.Context, tx *db.Tx, account, machineI
 	return err
 }
 
+// mayAddToTokenTeamTx is whether account's token may add one more machine to its team. The right comes first: who has
+// none learns neither the team's names nor how many machines it has.
+func mayAddToTokenTeamTx(ctx context.Context, tx *db.Tx, account, team string) error {
+	if err := teams.MayMoveMachineTx(ctx, tx, account, team); err != nil {
+		return err
+	}
+	return planlimits.CheckTx(ctx, tx, planlimits.Scope{Team: team}, planlimits.Machines)
+}
+
 // giveToTokenTeamTx makes the machine that team's token just added the team's own, as moving one there does: the same
 // people may do it, and its number and its name (alias, or the next free one) are the team's.
 func giveToTokenTeamTx(ctx context.Context, tx *db.Tx, account, team string, machine dbsqlc.UserMachine, alias string, explicit bool) (dbsqlc.UserMachine, error) {
-	// First: who may not add a machine learns neither the team's names nor how many machines it has.
-	if err := teams.MayMoveMachineTx(ctx, tx, account, team); err != nil {
-		return machine, err
-	}
-	if err := planlimits.CheckTx(ctx, tx, planlimits.Scope{Team: team}, planlimits.Machines); err != nil {
+	if err := mayAddToTokenTeamTx(ctx, tx, account, team); err != nil {
 		return machine, err
 	}
 	alias, err := allocateMachineAlias(ctx, tx.Queries(), "team:"+team, alias, explicit)

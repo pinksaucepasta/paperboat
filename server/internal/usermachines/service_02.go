@@ -176,7 +176,7 @@ func (s *Service) Setup(ctx context.Context, userID string, in SetupInput) (User
 			if err := refuseRecipeAdoptionTx(ctx, tx, row.ID); err != nil {
 				return err
 			}
-			if err := refuseTeamTokenAdoptionTx(ctx, tx, userID, row.ID); err != nil {
+			if err := refuseOutsideTokenTeamTx(ctx, tx, userID, teamTokenTeam(ctx), row.ID); err != nil {
 				return err
 			}
 			if row.Platform != strings.ToLower(strings.TrimSpace(in.Platform)) || row.Architecture != strings.ToLower(strings.TrimSpace(in.Architecture)) || row.WorkspaceRoot != in.WorkspaceRoot {

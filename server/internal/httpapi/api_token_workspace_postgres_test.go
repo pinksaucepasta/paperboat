@@ -394,6 +394,7 @@ func TestATeamTokenReachesNothingOfItsPersonsAccount(t *testing.T) {
 func TestATeamTokenSetsUpMachinesInItsTeam(t *testing.T) {
 	f := newTokenWorkspaceFixture(t, func(store *db.DB, o *Options) {
 		o.Machines = usermachines.New(store, audit.NewWriter(store), usermachines.Policy{PairingLifetime: time.Minute, AllowedPlatforms: []string{"linux"}}, planlimits.Everything{})
+		o.Machines.ConfigureInstallationEncryption("test-installation-key")
 		o.Machines.ConfigureMachineControl(nil, "https://api.example.test")
 		if err := o.Machines.ConfigureRuntimeRoute("runtime.example.test", 38080); err != nil {
 			t.Fatal(err)
@@ -481,6 +482,43 @@ func TestATeamTokenSetsUpMachinesInItsTeam(t *testing.T) {
 			t.Errorf("sessions of a team's token signed in on %s = %d, want %d: %v", id, count, bound, err)
 		}
 	}
+	// An install command made with the token adds the team's own machine too; one its person makes adds theirs, shared.
+	// The fixture hands out no installation, so a machine that was added answers machine_provisioning_unavailable.
+	pair := func(bearer, body, alias, key, replaces string) (string, string) {
+		t.Helper()
+		status, _, answer := f.do(t, http.MethodPost, "/v1/machine-enrollments", bearer, body)
+		var link struct {
+			Data struct {
+				Token string `json:"bootstrap_token"`
+			} `json:"data"`
+		}
+		if err := json.Unmarshal([]byte(answer), &link); err != nil || link.Data.Token == "" {
+			t.Fatalf("install command = %d %v", status, err)
+		}
+		_, code, _ := f.do(t, http.MethodPost, "/v1/machines/pairings", "", `{"enrollment_token":"`+link.Data.Token+`","verifier":"verifier-`+uuid.NewString()+`","alias":"`+alias+`","platform":"linux","architecture":"amd64","workspace_root":"/workspace","public_identity_key":"`+key+`","replaces_machine_id":"`+replaces+`"}`)
+		var id string
+		_ = f.store.SQL().QueryRowContext(t.Context(), `SELECT id FROM user_machines WHERE public_identity_key=$1`, key).Scan(&id)
+		return code, id
+	}
+	const added = "machine_provisioning_unavailable"
+	if code, id := pair(team, `{}`, "linked", newKey(), ""); code != added || id == "" || teamOf(id) != own {
+		t.Errorf("a machine paired with a team token's command = %s %q", code, id)
+	}
+	if code, id := pair(personal, `{}`, "linked", newKey(), ""); code != added || id == "" || teamOf(id) != "" {
+		t.Errorf("a machine paired with a personal token's command = %s %q", code, id)
+	}
+	if code, _ := pair(team, `{}`, "laptop", laptopKey, ""); code != "workspace_unavailable" || teamOf(laptop) != "" {
+		t.Errorf("a team token's command pairs its person's laptop again = %s", code)
+	}
+	// Nor does it take the place of a removed machine of theirs.
+	f.exec(t, `UPDATE user_machines SET state='disconnected' WHERE id=$1`, laptop)
+	if code, id := pair(team, `{}`, "laptop", newKey(), laptop); code != added || id == "" || teamOf(id) != own {
+		t.Errorf("a team token's command that names the person's old laptop = %s %q", code, id)
+	}
+	var state string
+	if err := f.store.SQL().QueryRowContext(t.Context(), `SELECT state FROM user_machines WHERE id=$1 AND deleted_at IS NULL`, laptop).Scan(&state); err != nil || state != "disconnected" {
+		t.Errorf("the person's old laptop is %q: %v", state, err)
+	}
 	// Who may not move a machine into the team adds none with its token either, and nothing is left behind.
 	member, boss := f.teams[1], "boss_"+f.user
 	f.exec(t, `INSERT INTO users(id,workos_subject,primary_email,status) VALUES($1,$1,$1||'@example.test','active')`, boss)
@@ -494,6 +532,9 @@ func TestATeamTokenSetsUpMachinesInItsTeam(t *testing.T) {
 	// The name is taken in the team, which the answer does not tell.
 	if status, code, _ := f.do(t, http.MethodPost, "/v1/machines/setup", members, `{"alias":"prod","alias_explicit":true,"platform":"linux","architecture":"amd64","workspace_root":"/workspace","public_identity_key":"`+key+`","runtime_versions":{"pb":"test"}}`); status != http.StatusForbidden || code != "forbidden" {
 		t.Errorf("a plain member's team token adds a machine = %d %s", status, code)
+	}
+	if status, code, _ := f.do(t, http.MethodPost, "/v1/machine-enrollments", members, `{}`); status != http.StatusForbidden || code != "forbidden" {
+		t.Errorf("a plain member's team token makes an install command = %d %s", status, code)
 	}
 	var left int
 	if err := f.store.SQL().QueryRowContext(t.Context(), `SELECT count(*) FROM user_machines WHERE public_identity_key=$1`, key).Scan(&left); err != nil || left != 0 {
