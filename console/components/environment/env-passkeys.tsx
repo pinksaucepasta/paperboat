@@ -40,11 +40,11 @@ export function EnvPasskeys({ locked = false }: { locked?: boolean }) {
   const support = usePasskeySupport()
   const { data, known, isError, error, refetch } = useVaultPasskeys()
   const passkeys = data?.passkeys
-  if (locked ? !known && !isError : support === "no" && !passkeys?.length) return null
   const { loading } = useSignInPasskeys() // before it is asked for
   const full = passkeys?.length === maximumPasskeys
   const rename = usePasskeyChange(({ id, name }: { id: string; name: string }) => renamePasskey(id, name))
   const remove = usePasskeyChange(removePasskey)
+  if (locked ? !known && !isError : support === "no" && !passkeys?.length) return null
   return (
     <Section
       title="Passkeys"
