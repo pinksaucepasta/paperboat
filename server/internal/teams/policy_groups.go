@@ -18,9 +18,6 @@ import (
 // also what is read from Google), or without one those named at sign-in. Their people stand in workspace_policy_groups like
 // those of a group written by hand, so every check reads them the same way.
 
-// signInGroup starts the ID of a group named at sign-in, which has only its name.
-const signInGroup = "in:"
-
 // goneMark starts the row that says that the provider has a stored group no more; no group has such a name.
 const goneMark = "gone:"
 
@@ -55,7 +52,7 @@ var providerPeopleSQL = `WITH addresses AS (
 func providerGroupsTx(ctx context.Context, tx *db.Tx, team string, inv *policy.Inventory, signIn bool, stored string, drafts []string) error {
 	for i, g := range inv.ProviderGroups {
 		if g.ID == "" {
-			inv.ProviderGroups[i].ID = signInGroup + url.PathEscape(g.Name)
+			inv.ProviderGroups[i].ID = policy.SignInGroup + url.PathEscape(g.Name)
 		}
 	}
 	for _, g := range policy.StoredProviderGroups([]byte(stored)) {
@@ -63,7 +60,7 @@ func providerGroupsTx(ctx context.Context, tx *db.Tx, team string, inv *policy.I
 			continue
 		}
 		// Nobody has a sign-in group right now; that does not mean that it is gone.
-		if escaped, named := strings.CutPrefix(g.ID, signInGroup); named && signIn {
+		if escaped, named := strings.CutPrefix(g.ID, policy.SignInGroup); named && signIn {
 			if name, err := url.PathUnescape(escaped); err == nil {
 				g.Name, g.Gone = name, false
 			}
@@ -80,7 +77,7 @@ func providerGroupsTx(ctx context.Context, tx *db.Tx, team string, inv *policy.I
 			continue
 		}
 		at[g.ID] = i
-		if strings.HasPrefix(g.ID, signInGroup) {
+		if strings.HasPrefix(g.ID, policy.SignInGroup) {
 			named = append(named, g.Name)
 		} else {
 			sent = append(sent, g.ID)
@@ -93,7 +90,7 @@ func providerGroupsTx(ctx context.Context, tx *db.Tx, team string, inv *policy.I
 	var id, name, account string
 	if _, err = pgx.ForEachRow(rows, []any{&id, &name, &account}, func() error {
 		if id == "" {
-			id = signInGroup + url.PathEscape(name)
+			id = policy.SignInGroup + url.PathEscape(name)
 		}
 		if i, ok := at[id]; ok && !inv.ProviderGroups[i].Gone {
 			inv.ProviderGroups[i].Accounts = append(inv.ProviderGroups[i].Accounts, account)
@@ -102,15 +99,28 @@ func providerGroupsTx(ctx context.Context, tx *db.Tx, team string, inv *policy.I
 	}); err != nil {
 		return err
 	}
+	rows, err = tx.Query(ctx, `SELECT i.account_id FROM team_company_identities i JOIN team_members m ON m.team_id=i.team_id AND m.account_id=i.account_id AND m.active WHERE i.team_id=$1 AND i.groups_left_out ORDER BY 1`, team)
+	if err != nil {
+		return err
+	}
+	if inv.Unlisted, err = pgx.CollectRows(rows, pgx.RowTo[string]); err != nil {
+		return err
+	}
 	// Who was in them until now: for a group that is gone, for who left the team, and for who has no company sign-in at the moment
 	// (another provider was set up, or they disconnected it) and so stays in their groups until the next one says otherwise.
 	rows, err = tx.Query(ctx, `SELECT g.group_name,g.account_id,m.account_id IS NOT NULL,EXISTS(SELECT 1 FROM team_company_identities i WHERE i.team_id=p.team_id AND i.account_id=g.account_id) FROM workspace_policies p JOIN workspace_policy_groups g ON g.policy_id=p.id
-	 LEFT JOIN team_members m ON m.team_id=p.team_id AND m.account_id=g.account_id AND m.active WHERE p.team_id=$1 AND g.group_name LIKE 'group:#%' ORDER BY 1,2`, team)
+	 LEFT JOIN team_members m ON m.team_id=p.team_id AND m.account_id=g.account_id AND m.active WHERE p.team_id=$1 AND (g.group_name LIKE 'group:#%' OR g.group_name='`+policy.UnlistedGroup+`') ORDER BY 1,2`, team)
 	if err != nil {
 		return err
 	}
 	var here, connected bool
 	_, err = pgx.ForEachRow(rows, []any{&name, &account, &here, &connected}, func() error {
+		if name == policy.UnlistedGroup {
+			if here && !connected {
+				inv.Unlisted = append(inv.Unlisted, account)
+			}
+			return nil
+		}
 		stored, _, _ := strings.Cut(strings.TrimPrefix(name, "group:#"), " ")
 		i, ok := at[stored]
 		if !ok {
@@ -118,7 +128,7 @@ func providerGroupsTx(ctx context.Context, tx *db.Tx, team string, inv *policy.I
 		}
 		if g := &inv.ProviderGroups[i]; !here {
 			g.Left = append(g.Left, account)
-		} else if g.Gone || !connected && strings.HasPrefix(g.ID, signInGroup) {
+		} else if g.Gone || !connected && strings.HasPrefix(g.ID, policy.SignInGroup) {
 			g.Accounts = append(g.Accounts, account)
 		}
 		return nil

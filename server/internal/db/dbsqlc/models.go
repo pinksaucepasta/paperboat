@@ -3346,15 +3346,16 @@ type TeamCompanyFailure struct {
 }
 
 type TeamCompanyIdentity struct {
-	TeamID      string
-	Issuer      string
-	Subject     string
-	AccountID   string
-	Email       string
-	Work        bool
-	ConnectedAt time.Time
-	SignedInAt  time.Time
-	Groups      []string
+	TeamID        string
+	Issuer        string
+	Subject       string
+	AccountID     string
+	Email         string
+	Work          bool
+	ConnectedAt   time.Time
+	SignedInAt    time.Time
+	Groups        []string
+	GroupsLeftOut bool
 }
 
 type TeamCompanyLog struct {
