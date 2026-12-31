@@ -58,11 +58,14 @@ type TerminalWorkspacePolicy struct {
 	Everyone string `json:"everyone"`
 	// People are the allowed addresses rules leave less than that, each with viewer or none.
 	People map[string]string `json:"people"`
+	// Undecided are the allowed entries that are nobody's in the opener's teams (a domain, an address outside): deny rules
+	// for some people may still leave whoever comes less, which only their joining shows.
+	Undecided []string `json:"undecided"`
 }
 
 // terminalWorkspacePolicy reads it for the terminal's opener. '*' is an account nobody has: only rules for everybody match it.
 func (s *Service) terminalWorkspacePolicy(ctx context.Context, p TerminalBrowserAccessPolicy) (TerminalWorkspacePolicy, error) {
-	out := TerminalWorkspacePolicy{CanType: []string{}, People: map[string]string{}}
+	out := TerminalWorkspacePolicy{CanType: []string{}, People: map[string]string{}, Undecided: []string{}}
 	var people []string
 	err := s.db.Pool().QueryRow(ctx, `WITH terminal AS (SELECT s.id,s.owner_account,s.user_machine_id,coalesce(nullif($2,''),s.owner_team_id) team FROM user_machine_terminal_sessions s WHERE s.id=$1),
  everyone AS (SELECT coalesce(terminal_policy_role('*',t.id,NULL),'') AS role FROM terminal t),
@@ -80,8 +83,15 @@ SELECT terminal_sharing_mode(t.id,terminal_policy_teams(t.id)),e.role,
  -- people who share a team with the opener: nobody learns here who has an account
  ARRAY(SELECT x FROM unnest($3::text[]) a JOIN users u ON canonical_email_address(u.primary_email)=canonical_email_address(a) AND lower(u.primary_email)=a AND u.email_verified
   CROSS JOIN LATERAL (SELECT terminal_policy_role(u.id,t.id,NULL) AS role) d CROSS JOIN LATERAL unnest(ARRAY[a,d.role]) WITH ORDINALITY o(x,n)
-  WHERE d.role IS NOT NULL AND d.role<>e.role AND EXISTS(SELECT 1 FROM team_members mine JOIN team_members theirs USING(team_id) WHERE mine.account_id=t.owner_account AND mine.active AND theirs.account_id=u.id AND theirs.active) ORDER BY a,n)
-FROM terminal t CROSS JOIN everyone e`, p.TerminalSessionID, p.TeamID, p.AllowedEmails).Scan(&out.Sharing, &out.Everyone, &out.CanType, &people)
+  WHERE d.role IS NOT NULL AND d.role<>e.role AND EXISTS(SELECT 1 FROM team_members mine JOIN team_members theirs USING(team_id) WHERE mine.account_id=t.owner_account AND mine.active AND theirs.account_id=u.id AND theirs.active) ORDER BY a,n),
+ ARRAY(SELECT a FROM unnest($3::text[]) WITH ORDINALITY allowed(a,n) WHERE EXISTS(SELECT 1 FROM workspace_policies w
+   JOIN workspace_policy_rules r ON r.policy_id=w.id AND r.action IN ('terminal_watch','terminal_control') AND r.deny AND r.subject_kind<>'all'
+   JOIN team_resource_bindings b ON b.team_id=w.team_id AND b.resource_kind='machine' AND b.resource_id=t.user_machine_id AND b.active
+   WHERE w.team_id=ANY(terminal_policy_teams(t.id)) AND (r.target_kind='all_machines' OR (r.target_kind='machine' AND r.target_id=t.user_machine_id)
+    OR (r.target_kind='tag' AND EXISTS(SELECT 1 FROM workspace_policy_tags tg WHERE tg.policy_id=w.id AND tg.tag=r.target_id AND tg.machine_id=t.user_machine_id))))
+  AND NOT EXISTS(SELECT 1 FROM team_members mine JOIN team_members theirs USING(team_id) JOIN users u ON u.id=theirs.account_id
+   WHERE mine.account_id=t.owner_account AND mine.active AND theirs.active AND lower(u.primary_email)=a AND u.email_verified) ORDER BY n)
+FROM terminal t CROSS JOIN everyone e`, p.TerminalSessionID, p.TeamID, p.AllowedEmails).Scan(&out.Sharing, &out.Everyone, &out.CanType, &people, &out.Undecided)
 	for i := 0; i+1 < len(people); i += 2 {
 		out.People[people[i]] = people[i+1]
 	}

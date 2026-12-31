@@ -12963,6 +12963,8 @@ export interface components {
                 people: {
                     [key: string]: "viewer" | "none";
                 };
+                /** @description The allowed domains and addresses of nobody in the opener's teams, while deny rules for some people hold here: what they leave is decided when somebody joins. */
+                undecided: string[];
             };
         };
         TerminalBrowserAccessPolicyMutation: {

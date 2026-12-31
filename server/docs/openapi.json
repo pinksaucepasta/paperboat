@@ -1789,7 +1789,8 @@
               "sharing",
               "can_type",
               "everyone",
-              "people"
+              "people",
+              "undecided"
             ],
             "description": "What the workspace's access policy decides of this terminal's sharing.",
             "properties": {
@@ -1828,6 +1829,13 @@
                   ]
                 },
                 "description": "The allowed addresses that deny rules leave less than everyone, each with what is left."
+              },
+              "undecided": {
+                "type": "array",
+                "items": {
+                  "type": "string"
+                },
+                "description": "The allowed domains and addresses of nobody in the opener's teams, while deny rules for some people hold here: what they leave is decided when somebody joins."
               }
             }
           }

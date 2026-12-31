@@ -1021,6 +1021,13 @@ const defaultPolicy = policyFile([
   '{ "src": ["role:admin"], "dst": ["tag:prod"], "allow": ["terminal", "recording_view"] }',
   '{ "src": ["role:member"], "dst": ["tag:staging"], "allow": ["files"] }',
 ])
+// pb-stub=newrules: Acme's policy with who watches, who types and who looks after a machine.
+const newRulesPolicy = policyFile([
+  ...shared,
+  '{ "src": ["group:platform"], "dst": ["tag:staging"], "allow": ["terminal_control"] }',
+  '{ "src": ["role:member"], "dst": ["tag:prod"], "deny": ["terminal_watch"] }',
+  '{ "src": ["group:platform"], "dst": ["machine:*"], "allow": ["machine_manage"] }',
+]).replace('  "rules"', '  "terminal_sharing": "emails",\n  "rules"')
 // History: v2 lacks a rule and allows less on production; v1 is the same as the current file.
 const earlierPolicy = policyFile([...shared, '{ "src": ["role:admin"], "dst": ["tag:prod"], "allow": ["terminal"] }'])
 const versionRows = [3, 2, 1].map((version) => ({
@@ -2310,6 +2317,20 @@ export const server = createServer((request, response) => {
     // pb-stub=teamprivate: Acme allows private access.
     if (plain && path === "teams/acme" && request.headers.cookie?.includes("pb-stub=teamprivate"))
       return send(200, { data: { ...plain, allow_private_access: true } })
+    if (plain && path === "workspaces/acme/policy" && request.headers.cookie?.includes("pb-stub=newrules"))
+      return send(200, { data: policyView("acme", newRulesPolicy) })
+    // pb-stub=maintainer: the team's machines, for somebody with only the policy action machine_manage.
+    if (plain && /^machines(\/[^/]+)?$/.test(path) && request.headers.cookie?.includes("pb-stub=maintainer")) {
+      const looksAfter = (row) => ({
+        ...row,
+        ownership: "team",
+        owner_team_id: "acme",
+        can_manage: false,
+        can_maintain: true,
+      })
+      const seen = plain.items ? { ...plain, items: plain.items.map(looksAfter) } : looksAfter(plain)
+      return send(200, complete(schemaOf(path), { data: seen }))
+    }
     const data =
       plain && !wrote && teamRoles.includes(scenario) && workspace !== "personal"
         ? asRole(scenario, path, plain)
