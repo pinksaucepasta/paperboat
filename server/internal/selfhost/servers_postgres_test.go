@@ -557,6 +557,47 @@ func TestTheNodesOfAScopeAreLimitedByRole(t *testing.T) {
 	}
 }
 
+// An install that stopped after its node was stored can be run again, also when that node took the last place. No other machine gets in with it.
+func TestAnInterruptedInstallOfTheLastNodeCanBeRepeated(t *testing.T) {
+	f := newEnrollFixture(t)
+	f.region("Europe", "eu")
+	f.region("America", "us")
+	_, token := f.token("eu-1")
+	node := newServer(t, "eu")
+	var down atomic.Bool
+	answer := node.server.Config.Handler
+	node.server.Config.Handler = http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if down.Load() && r.URL.Path == "/v1/selfhost/claim" {
+			http.Error(w, "interrupted", http.StatusServiceUnavailable)
+			return
+		}
+		answer.ServeHTTP(w, r)
+	})
+	down.Store(true)
+	if err := f.join(node, token); err == nil || f.installationCount(node) != 2 {
+		t.Fatalf("the interrupted install: %v, %d installations", err, f.installationCount(node))
+	}
+	other := newServer(t, "eu")
+	wantJoinError(t, f.join(other, token), "join_used")
+
+	scope := Scope{Kind: "account", ID: f.owner}
+	f.nodesOf(scope, "us", "tunnel", edgesPerScope-1)
+	f.nodesOf(scope, "us", "relay", relaysPerScope-1)
+	if _, err := placeFor(findSQL(t.Context(), f.store.SQL()), scope, ""); !errors.Is(err, ErrLimit) {
+		t.Fatalf("the workspace is not full: %v", err)
+	}
+	if _, err := f.service.JoinTarget(t.Context(), token); err != nil {
+		t.Fatalf("the same command again: %v", err)
+	}
+	if err := f.join(other, token); !refusedJoin(err) || f.installationCount(other) != 0 {
+		t.Fatalf("another machine with the same command: %v, %d installations", err, f.installationCount(other))
+	}
+	down.Store(false)
+	if err := f.join(node, token); err != nil || f.installationCount(node) != 2 {
+		t.Fatalf("the repeated install: %v, %d installations", err, f.installationCount(node))
+	}
+}
+
 // Every install brings both roles, so the two are usually full together: the refusal names both.
 func TestANodeIsRefusedWhenBothRolesAreFull(t *testing.T) {
 	find := func(_ string, args ...any) error {
