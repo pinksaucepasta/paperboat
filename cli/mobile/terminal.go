@@ -52,9 +52,10 @@ type terminal struct {
 	queue        *resolver.TerminalInputQueue
 	pending      []byte // input typed while no connection was attached
 	pendingAt    time.Time
-	attached     bool   // a connection was linked before
-	linked       bool   // conn has a current link: the writer may send to it
-	sentCols     uint16 // the size the current link was last given
+	unsentAt     time.Time // when keys typed during a gap were last dropped
+	attached     bool      // a connection was linked before
+	linked       bool      // conn has a current link: the writer may send to it
+	sentCols     uint16    // the size the current link was last given
 	sentRows     uint16
 	wantFit      bool   // the person asked for this window's size: the next flush tells the host it is the active window
 	visible      bool   // the terminal is on this phone's screen
@@ -74,6 +75,8 @@ const (
 	terminalReadSize = 32 << 10
 	maxPendingInput  = 64 << 10
 	pendingInputAge  = 3 * time.Second
+	unsentShown      = 6 * time.Second
+	unsentMessage    = "What you typed while disconnected was not sent. Type it again."
 	pathCheckEvery   = 2 * time.Second
 )
 
@@ -311,6 +314,11 @@ func (t *terminal) stop() {
 }
 
 func (t *terminal) state(state, message string) {
+	t.mu.Lock()
+	if state == "attached" && time.Since(t.unsentAt) < unsentShown {
+		message = unsentMessage
+	}
+	t.mu.Unlock()
 	fields := map[string]any{"handle": t.handle, "state": state}
 	if message != "" {
 		fields["message"] = message
@@ -629,6 +637,12 @@ func (t *terminal) link(conn tunnel.Conn, resumed bool, epoch uint64) {
 		return
 	}
 	if t.attached && !resumed || time.Since(t.pendingAt) > pendingInputAge {
+		if len(t.pending) > 0 {
+			t.unsentAt = time.Now()
+			time.AfterFunc(unsentShown, func() {
+				t.whileLinked(func() { t.state("attached", "") })
+			})
+		}
 		t.pending = nil
 	}
 	t.attached = true
