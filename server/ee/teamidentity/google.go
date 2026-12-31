@@ -138,14 +138,14 @@ func (s *Service) mayGoogleTx(ctx context.Context, tx *db.Tx, account, team stri
 }
 
 // ReadGoogleNow makes the next tick read. confirm lets that read remove as many people as wait
-// for it now, and no more.
+// for it now, and no more; a yes that was given counts until then.
 func (s *Service) ReadGoogleNow(ctx context.Context, account, team string, confirm bool) (Status, error) {
 	err := s.db.InTx(ctx, func(ctx context.Context, tx *db.Tx) error {
 		if _, _, err := authorizeTx(ctx, tx, account, team, true); err != nil {
 			return err
 		}
 		var held int
-		err := tx.QueryRow(ctx, `UPDATE team_google_directory SET due_at=now(),confirmed=$2 AND held>0 WHERE team_id=$1 RETURNING held`, team, confirm).Scan(&held)
+		err := tx.QueryRow(ctx, `UPDATE team_google_directory SET due_at=now(),confirmed=held>0 AND (confirmed OR $2) WHERE team_id=$1 RETURNING held`, team, confirm).Scan(&held)
 		if errors.Is(err, pgx.ErrNoRows) {
 			return ErrSCIMOff
 		}

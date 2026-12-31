@@ -131,9 +131,13 @@ func (s *Service) approve(ctx context.Context, userID, userCode string) (UserMac
 			return s.audit.WriteTx(ctx, tx, audit.Event{ActorUserID: userID, ActorType: audit.ActorUser, EventType: "machine.installation_retried", ResourceType: "user_machine", ResourceID: row.ID, IdempotencyKey: "machine.installation_retried:" + pairing.ID, Metadata: map[string]any{"environment_id": row.EnvironmentID, "generation": enrollment.Generation}})
 		}
 		if pairing.BootstrapOwnerAccount.Valid {
+			tokenTeam := pairingTokenTeam(pairing)
 			existing, identityErr := tx.Queries().GetUserMachineByPublicIdentityForUpdate(ctx, sql.NullString{String: pairing.PublicIdentityKey.String, Valid: true})
 			if identityErr == nil {
 				if refusedID, err = mayInstallTx(ctx, tx, userID, existing); err != nil {
+					return err
+				}
+				if err := refuseOutsideTokenTeamTx(ctx, tx, userID, tokenTeam, existing.ID); err != nil {
 					return err
 				}
 				if existing.Platform != pairing.Platform.String || existing.Architecture != pairing.Architecture.String || existing.WorkspaceRoot != pairing.WorkspaceRoot.String || existing.State == "revoked" || existing.State == "deleted" {
@@ -198,19 +202,33 @@ func (s *Service) approve(ctx context.Context, userID, userCode string) (UserMac
 			if !errors.Is(identityErr, sql.ErrNoRows) {
 				return identityErr
 			}
+			if tokenTeam != "" && pairing.ReplacesMachineID.Valid {
+				// A team's token replaces no record but one of the team.
+				if err := tx.QueryRow(ctx, `SELECT EXISTS(SELECT 1 FROM user_machines WHERE id=$1 AND owner_team_id=$2)`, pairing.ReplacesMachineID.String, tokenTeam).Scan(&pairing.ReplacesMachineID.Valid); err != nil {
+					return err
+				}
+				if !pairing.ReplacesMachineID.Valid {
+					pairing.ReplacesMachineID.String = ""
+				}
+			}
 			machineID := newID("machine")
 			retired, err := s.retireForFreshEnrollmentTx(ctx, tx, userID, pairing.ReplacesMachineID.String, machineID)
 			if err != nil {
 				return err
 			}
-			if err := s.reserveSeat(ctx, tx, userID, retired.OwnerTeamID); err != nil {
+			given := tokenTeam != "" && !retired.OwnerTeamID.Valid // else it takes the place of the team's old record
+			seatOf := retired.OwnerTeamID
+			if given {
+				seatOf = pairing.WorkspaceTeamID
+			}
+			if err := s.reserveSeat(ctx, tx, userID, seatOf); err != nil {
 				return err
 			}
 			ownName, err := heldByReplacedRecord(ctx, tx, userID, pairing.RequestedAlias.String, pairing.ReplacesMachineID.String)
 			if err != nil {
 				return err
 			}
-			alias, err := allocateMachineAlias(ctx, tx.Queries(), userID, pairing.RequestedAlias.String, pairing.AliasExplicit && !ownName && !retired.OwnerTeamID.Valid)
+			alias, err := allocateMachineAlias(ctx, tx.Queries(), userID, pairing.RequestedAlias.String, pairing.AliasExplicit && !ownName && !seatOf.Valid)
 			if err != nil {
 				return err
 			}
@@ -229,6 +247,12 @@ func (s *Service) approve(ctx context.Context, userID, userCode string) (UserMac
 			}
 			if _, err := tx.Queries().CreateControlEnvironment(ctx, dbsqlc.CreateControlEnvironmentParams{ID: row.ID, WorkspaceID: row.ID, OwnerUserID: sql.NullString{String: userID, Valid: true}, DesiredState: "active"}); err != nil {
 				return err
+			}
+			if given {
+				if row, err = giveToTokenTeamTx(ctx, tx, userID, tokenTeam, row, pairing.RequestedAlias.String, pairing.AliasExplicit); err != nil {
+					return err
+				}
+				alias = row.Alias
 			}
 			if n, err := occupySeat(ctx, tx, row.ID, userID); err != nil || n != 1 {
 				if err != nil {
@@ -268,7 +292,7 @@ func (s *Service) approve(ctx context.Context, userID, userCode string) (UserMac
 			if err != nil {
 				return err
 			}
-			if !retired.OwnerTeamID.Valid {
+			if !row.OwnerTeamID.Valid {
 				if err := placeEnrolledMachine(ctx, tx, userID, pairing, row.ID); err != nil {
 					return err
 				}

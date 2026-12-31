@@ -216,7 +216,12 @@ const held = [
         pbh, the program that installs and runs Paperboat on your own servers, sends us reports of its own errors by
         default: what failed and where in pbh, its version, and a random number for the machine. They hold no host name,
         domain, email, path or setting. To turn them off, set <code>PAPERBOAT_TELEMETRY=off</code> in its settings file
-        or run <code>pbh setup --no-telemetry</code>. The server, relay and edge you run yourself send us none.
+        or run <code>pbh setup --no-telemetry</code>.
+      </p>
+      <p>
+        A server you run yourself sends us no error reports or logs, and neither do the relays and edges connected to it.
+        Only a relay or edge that you connect to our service sends us its error reports and short log lines: what
+        happened, its version and its Paperboat ID, but no names, addresses or traffic. The same setting turns them off.
       </p>
       <p>
         Automatic error reports include the IP address they are sent from. Our server logs hold IP addresses too; those
