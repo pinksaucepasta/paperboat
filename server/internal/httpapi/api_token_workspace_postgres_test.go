@@ -571,6 +571,12 @@ func TestATeamTokenManagesOnlyTheTeamsOwnMachine(t *testing.T) {
 	if !holdToCredential(httptest.NewRecorder(), r, f.user, devices, w.laptop) || r.PathValue("machine_id") == w.laptop {
 		t.Error("a session of a team's token gets control credentials of the shared laptop")
 	}
+	// Its connections need its own certificate, whichever machine it runs on.
+	r = httptest.NewRequestWithContext(pinned, http.MethodGet, "/v1/endpoints/x/certificates/1", nil)
+	r.SetPathValue("endpoint_id", "cli_own")
+	if !holdToCredential(httptest.NewRecorder(), r, f.user, devices, w.laptop, "cli_own") || r.PathValue("endpoint_id") != "cli_own" {
+		t.Error("a session of a team's token does not see its own certificate")
+	}
 	_, secret, err := f.tokens.Create(t.Context(), f.user, workspace.Scope{ID: team, TeamID: team}, apitokens.CreateInput{Name: "bind"}, "")
 	if err != nil {
 		t.Fatal(err)

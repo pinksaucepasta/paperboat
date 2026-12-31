@@ -403,9 +403,8 @@ var ownMachineAction = map[string]bool{"exec-descriptor": true, "file-transfer-d
 // holdToCredential holds a request made with an API token (directly, or through a pb session made from it) or by a
 // recipe session to its workspace and the token's scope, on every route and method: another workspace named in the
 // path or the selector is refused, and an id the credential does not cover becomes one nothing has, so it answers as
-// what does not exist. own is a pb session and the machine it signed in on, which it always sees (a team's token: while
-// the machine is the team's). The authentication
-// wrappers call it inside the mux, where the path values are known. False: it answered the request.
+// what does not exist. own is the machine a pb session signed in on, then the session: it always sees both (a team's
+// token the machine only while it is the team's). The authentication wrappers call it inside the mux, where the path values are known. False: it answered the request.
 func holdToCredential(w http.ResponseWriter, r *http.Request, account string, reader credentialReader, own ...string) bool {
 	pin, pinned := workspace.Pinned(r.Context())
 	if !pinned {
@@ -425,7 +424,7 @@ func holdToCredential(w http.ResponseWriter, r *http.Request, account string, re
 	path := r.URL.Path
 	_, token := auth.APITokenFromContext(r.Context())
 	isOwn := func(id string) (bool, bool) {
-		if !slices.Contains(own, id) || !token || pin.TeamID == "" {
+		if !slices.Contains(own, id) || !token || pin.TeamID == "" || id != own[0] {
 			return slices.Contains(own, id), true
 		}
 		return sees("team_machine", id)
