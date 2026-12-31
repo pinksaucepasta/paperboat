@@ -73,21 +73,6 @@ func covR3win09SupervisorPipeSDDL(t *testing.T) string {
 	return supervisorPipeSDDL + "(A;;GA;;;" + user.User.Sid.String() + ")"
 }
 
-// covR3win09RunningAsSystem reports whether this test process is LocalSystem:
-// prepareChildIO (user_child_windows.go:237) hardcodes supervisorPipeSDDL.
-func covR3win09RunningAsSystem() bool {
-	var token windows.Token
-	if err := windows.OpenProcessToken(windows.CurrentProcess(), windows.TOKEN_QUERY, &token); err != nil {
-		return false
-	}
-	defer token.Close()
-	user, err := token.GetTokenUser()
-	if err != nil || user == nil || user.User.Sid == nil {
-		return false
-	}
-	return user.User.Sid.String() == "S-1-5-18"
-}
-
 type covR3win09FailReader struct {
 	data []byte
 	err  error
@@ -235,7 +220,7 @@ func checkCovR3Win09PrepareChildIO(t *testing.T, supervisorPipe bool) {
 	}
 	// Size Stdin to the payload written below: prepareChildIO sizes the pipe to len(Stdin)+1.
 	spec := UserChildSpec{Stdin: []byte("hello"), CaptureStdout: 4096, SupervisorPipe: supervisorPipe, LogPath: logPath}
-	cio, err := prepareChildIO(spec)
+	cio, err := prepareChildIO(spec, covR3win09SupervisorPipeSDDL(t))
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -324,9 +309,6 @@ func TestCovR3Win09PrepareChildIOInheritsOnlyChildEnds(t *testing.T) {
 		checkCovR3Win09PrepareChildIO(t, false)
 	})
 	t.Run("with_supervisor_pipe", func(t *testing.T) {
-		if !covR3win09RunningAsSystem() {
-			t.Skip("prepareChildIO (user_child_windows.go:237) hardcodes supervisorPipeSDDL; testing SupervisorPipe:true as a non-SYSTEM user needs an sddl parameter in product code")
-		}
 		checkCovR3Win09PrepareChildIO(t, true)
 	})
 }
@@ -334,12 +316,12 @@ func TestCovR3Win09PrepareChildIOInheritsOnlyChildEnds(t *testing.T) {
 func TestCovR3Win09PrepareChildIOErrorRollsBackHandles(t *testing.T) {
 	spec := UserChildSpec{Stdin: []byte("x"), CaptureStdout: 4096, LogPath: filepath.Join(t.TempDir(), "missing-dir", "child.log")}
 	// Warm up lazy runtime and DLL state before measuring.
-	if cio, err := prepareChildIO(spec); err == nil {
+	if cio, err := prepareChildIO(spec, covR3win09SupervisorPipeSDDL(t)); err == nil {
 		t.Fatalf("prepareChildIO with a missing log directory succeeded: %+v", cio)
 	}
 	before := covR3win09ProcessHandleCount(t)
 	for i := 0; i < 20; i++ {
-		cio, err := prepareChildIO(spec)
+		cio, err := prepareChildIO(spec, covR3win09SupervisorPipeSDDL(t))
 		if err == nil {
 			t.Fatalf("attempt %d: prepareChildIO with a missing log directory succeeded: %+v", i, cio)
 		}
