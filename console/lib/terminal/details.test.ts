@@ -1,5 +1,5 @@
 import { expect, test } from "bun:test"
-import { detailsOf, readTerminalDetails, terminalLabel, type Told } from "@/lib/terminal/details"
+import { detailsOf, lookNumber, lookOf, readTerminalDetails, terminalLabel, type Told } from "@/lib/terminal/details"
 
 const grant = (machine_id: string, session_ids: string[]) => ({
   machine_id,
@@ -76,4 +76,16 @@ test("what a program says about its work is one of four words, and its message c
   expect(detailsOf({ status: { state: "done" } }).status).toEqual({ state: "done", message: "" })
   for (const status of [undefined, null, "done", { state: "toString" }, { state: 1 }])
     expect(detailsOf({ status })).not.toHaveProperty("status")
+})
+
+test("how a tab looked is one number and comes back from it", () => {
+  for (const look of [
+    { width: 71, state: undefined, word: false },
+    { width: 120, state: "working", word: true },
+    { width: 9, state: "failed", word: true },
+    { width: 180, state: "working", word: false },
+    { width: 180, state: "failed", word: false },
+  ] as const)
+    expect(lookOf(lookNumber(look))).toEqual(look)
+  expect(lookOf(0)).toBeUndefined()
 })

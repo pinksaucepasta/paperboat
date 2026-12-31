@@ -12,6 +12,7 @@
 #include <ghostty/vt.h>
 
 #include "conpty_resize.h"
+#include "search_slice.h"
 #include "selection_view.h"
 
 namespace {
@@ -33,6 +34,7 @@ enum CellFlag : uint16_t {
   kOverline = 1 << 6,
   kUnderline = 1 << 7,
   kSelected = 1 << 8,
+  kSpacer = 1 << 9,  // no character of its own: it belongs to the wide one beside it
 };
 
 struct Session {
@@ -353,40 +355,56 @@ Java_cloud_paperboat_app_terminal_GhosttyBridge_nativeKeepScrollback(JNIEnv*, jc
   ghostty_terminal_set(session->terminal, GHOSTTY_TERMINAL_OPT_SCROLLBACK_MAX_LINES, &max_lines);
 }
 
+// What is searched for; nothing ends the search. The search itself is done by nativeSearchSlice.
+extern "C" JNIEXPORT void JNICALL
+Java_cloud_paperboat_app_terminal_GhosttyBridge_nativeSearchFor(JNIEnv* env, jclass, jlong handle,
+                                                              jbyteArray needle) {
+  auto* session = FromHandle(handle);
+  if (session == nullptr || needle == nullptr) return;
+  std::lock_guard<std::mutex> lock(session->mutex);
+  std::vector<uint8_t> bytes(static_cast<size_t>(env->GetArrayLength(needle)));
+  env->GetByteArrayRegion(needle, 0, static_cast<jsize>(bytes.size()), reinterpret_cast<jbyte*>(bytes.data()));
+  ghostty_terminal_set(session->terminal, GHOSTTY_TERMINAL_OPT_SELECTION, nullptr);
+  if (bytes.empty()) {
+    ghostty_search_free(session->search);
+    session->search = nullptr;
+    return;
+  }
+  if (session->search == nullptr &&
+      ghostty_search_new(nullptr, &session->search, session->terminal) != GHOSTTY_SUCCESS) {
+    return;
+  }
+  GhosttyString text{};
+  text.ptr = bytes.data();
+  text.len = bytes.size();
+  ghostty_search_set(session->search, GHOSTTY_SEARCH_OPT_NEEDLE, &text);
+  ghostty_search_feed(session->search);
+}
+
+extern "C" JNIEXPORT jboolean JNICALL
+Java_cloud_paperboat_app_terminal_GhosttyBridge_nativeSearchSlice(JNIEnv*, jclass, jlong handle, jint millis) {
+  auto* session = FromHandle(handle);
+  if (session == nullptr) return JNI_TRUE;
+  std::lock_guard<std::mutex> lock(session->mutex);
+  if (session->search == nullptr) return JNI_TRUE;
+  return SearchSlice(session->search, std::chrono::milliseconds(millis)) ? JNI_TRUE : JNI_FALSE;
+}
+
 extern "C" JNIEXPORT jintArray JNICALL
-Java_cloud_paperboat_app_terminal_GhosttyBridge_nativeSearch(JNIEnv* env, jclass, jlong handle,
-                                                           jbyteArray needle, jint step) {
+Java_cloud_paperboat_app_terminal_GhosttyBridge_nativeSearchMark(JNIEnv* env, jclass, jlong handle, jint step) {
   jint found[2] = {0, -1};
   auto* session = FromHandle(handle);
-  if (session != nullptr && needle != nullptr) {
+  if (session != nullptr) {
     std::lock_guard<std::mutex> lock(session->mutex);
-    std::vector<uint8_t> bytes(static_cast<size_t>(env->GetArrayLength(needle)));
-    env->GetByteArrayRegion(needle, 0, static_cast<jsize>(bytes.size()),
-                            reinterpret_cast<jbyte*>(bytes.data()));
-    ghostty_terminal_set(session->terminal, GHOSTTY_TERMINAL_OPT_SELECTION, nullptr);
-    if (bytes.empty()) {
-      ghostty_search_free(session->search);
-      session->search = nullptr;
-    } else if (session->search != nullptr ||
-               ghostty_search_new(nullptr, &session->search, session->terminal) == GHOSTTY_SUCCESS) {
-      GhosttyString text{};
-      text.ptr = bytes.data();
-      text.len = bytes.size();
-      ghostty_search_set(session->search, GHOSTTY_SEARCH_OPT_NEEDLE, &text);
-      // shortcut: the whole scrollback (20,000 lines) is searched in one go on the calling thread; upgrade to
-      // ticking it in slices off the main thread if typing in the field stutters.
-      ghostty_search_run(session->search);
+    if (session->search != nullptr) {
+      size_t total = 0, index = 0;
       if (step < 0) {
         ghostty_search_select_prev(session->search);
-      } else {
+      } else if (step > 0 || ghostty_search_get(session->search, GHOSTTY_SEARCH_DATA_SELECTED_INDEX, &index) !=
+                                 GHOSTTY_SUCCESS) {
         // A needle that did not change keeps its marked match, so step 0 marks the newest only the first time.
-        size_t index = 0;
-        if (step > 0 || ghostty_search_get(session->search, GHOSTTY_SEARCH_DATA_SELECTED_INDEX, &index) !=
-                            GHOSTTY_SUCCESS) {
-          ghostty_search_select_next(session->search);
-        }
+        ghostty_search_select_next(session->search);
       }
-      size_t total = 0, index = 0;
       ghostty_search_get(session->search, GHOSTTY_SEARCH_DATA_TOTAL_MATCHES, &total);
       found[0] = static_cast<jint>(total);
       GhosttySelection match{};
@@ -644,10 +662,17 @@ Java_cloud_paperboat_app_terminal_GhosttyBridge_nativeSnapshot(JNIEnv* env, jcla
       const auto text_length = static_cast<uint16_t>(std::min<size_t>(utf8.size(), 65535));
       writer.U32(ArgbFromRgb(foreground));
       writer.U32(ArgbFromRgb(background));
+      GhosttyCell raw{};
+      GhosttyCellWide wide = GHOSTTY_CELL_WIDE_NARROW;
+      if (ghostty_render_state_row_cells_get(session->row_cells, GHOSTTY_RENDER_STATE_ROW_CELLS_DATA_RAW, &raw) ==
+          GHOSTTY_SUCCESS) {
+        ghostty_cell_get(raw, GHOSTTY_CELL_DATA_WIDE, &wide);
+      }
+      const bool spacer = wide == GHOSTTY_CELL_WIDE_SPACER_TAIL || wide == GHOSTTY_CELL_WIDE_SPACER_HEAD;
       // The marked match is the selection; the other matches are underlined.
       const size_t cell = static_cast<size_t>(written_rows) * cols + written_cols;
       const bool match = cell < matched.size() && matched[cell];
-      writer.U16(StyleFlags(style, selected) | (match ? kUnderline : 0));
+      writer.U16(StyleFlags(style, selected) | (match ? kUnderline : 0) | (spacer ? kSpacer : 0));
       writer.U16(text_length);
       if (text_length != utf8.size()) utf8.resize(text_length);
       writer.Bytes(utf8);

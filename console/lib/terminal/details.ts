@@ -63,9 +63,6 @@ export function detailsOf(answer: Record<string, unknown>): TerminalDetails {
 
 type Grant = Data<"/v1/terminal-sessions/details", "post">["grants"][number]
 
-/** How long a row waits for its machine before it shows without its details; a later answer still fills it in. */
-const patienceMs = 5_000
-
 /** Asks the machines of `ids`, one connection each and a few at a time, and passes on each answer as it comes. */
 export async function readTerminalDetails(
   ids: string[],
@@ -127,8 +124,31 @@ export function useTerminalDetails(sessions: TerminalSession[], workspace: strin
     // Up to six machines keep their connection between refreshes (machine-channel.ts); more would open one each time.
     refetchInterval: new Set(open.map((session) => session.target.machine_id)).size > 6 ? 60_000 : 15_000,
   })
-  return useQuery<Told>({ queryKey: terminalKeys.details, queryFn: skipToken }).data ?? nothing
+  return useTold()
 }
+
+/** The same of all terminals that said something on this page. */
+export const useTold = () => useQuery<Told>({ queryKey: terminalKeys.details, queryFn: skipToken }).data ?? nothing
+
+/** How long a page keeps the place of what a terminal said the last time, until it says it again. */
+export const patienceMs = 5_000
+
+const states = Object.keys(statusWords) as ProgramStatus["state"][]
+
+/** How a tab looked: the width of what it was called, its program's state, and whether there was room for the word. */
+export type TabLook = { width: number; state?: ProgramStatus["state"]; word: boolean }
+
+/** A tab's look as one number (0 for a tab with nothing of its machine's), and back. */
+export const lookNumber = ({ width, state, word }: TabLook) =>
+  Math.round(width) * 10 + (state ? states.indexOf(state) + (word ? 1 : 6) : 0)
+export const lookOf = (number: number): TabLook | undefined =>
+  number > 0
+    ? {
+        width: Math.floor(number / 10),
+        state: states[((number % 10) - 1) % 5],
+        word: number % 10 > 0 && number % 10 < 5,
+      }
+    : undefined
 
 /** What one terminal shows, from a list's reading or, live, from its own open page (`usePublishedDetails`). */
 export const useShown = (id: string) =>

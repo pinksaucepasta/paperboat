@@ -2,10 +2,11 @@
 
 import { ListIcon, WarningCircleIcon } from "@phosphor-icons/react"
 import Link from "next/link"
-import { useState } from "react"
+import { useEffect, useState } from "react"
 import { createPortal } from "react-dom"
 import { meQuery, useApiQuery, useMachine } from "@/lib/api"
-import { useLastCount } from "@/lib/last-count"
+import { useKeepCount, useLastCount, useLastCounts } from "@/lib/last-count"
+import { lookNumber, lookOf, patienceMs, useTold } from "@/lib/terminal/details"
 import { paneIds } from "@/lib/terminal/panes"
 import { useHydrated } from "@/lib/use-hydrated"
 import { cn } from "@/lib/utils"
@@ -24,6 +25,7 @@ import {
   TopBar,
   type PaneControls,
 } from "@/components/terminal/terminal-page"
+import { TabSkeleton } from "@/components/terminal/program-status"
 import { SurfaceLoading } from "@/components/terminal/terminal-surface"
 import { chipId, panelId, useTerminals } from "@/components/terminal/use-terminals"
 import { Button } from "@/components/button"
@@ -57,6 +59,8 @@ export function TerminalTabs(props: Props) {
 /** The page before it knows which terminals are open: its bar and strip, with as many tabs as there were the last time. */
 export function TerminalLoading() {
   const tabs = useLastCount(tabsKey, undefined) ?? 1
+  const looks = useLastCounts(looksKey, undefined)
+  const look = (tab: number) => lookOf(looks?.[tab] ?? 0)
   return (
     // Seen also while the page around it is not (ServerData): it is the same before and after.
     <div className="visible flex h-svh flex-col bg-background">
@@ -80,8 +84,8 @@ export function TerminalLoading() {
         style={{ height: stripHeight }}
       >
         {Array.from({ length: tabs }, (_, tab) => (
-          <span key={tab} className="flex h-7 w-44 shrink-0 items-center px-2.5 sm:w-56">
-            <TextSkeleton className="w-18" />
+          <span key={tab} className="flex h-7 w-44 shrink-0 items-center gap-x-1.5 px-2.5 sm:w-56">
+            {look(tab) ? <TabSkeleton look={look(tab)!} /> : <TextSkeleton className="w-18" />}
           </span>
         ))}
       </div>
@@ -91,6 +95,35 @@ export function TerminalLoading() {
 }
 
 const tabsKey = "terminal-tabs:{workspace}"
+const looksKey = "terminal-tab-looks:{workspace}"
+
+/** How the tab at a place looked the last time, while its terminal has not said what it shows; what they look like is kept. */
+function useTabLooks(tabs: { key: string; id: string; name: string }[]) {
+  const told = useTold()
+  const [waits, setWaits] = useState(true)
+  useEffect(() => {
+    const over = setTimeout(() => setWaits(false), patienceMs)
+    return () => clearTimeout(over)
+  }, [])
+  const last = useLastCounts(looksKey, undefined)
+  const keepCount = useKeepCount()
+  const kept = (at: number) => (waits && told[tabs[at].id] === undefined && last?.[at]) || 0
+  useEffect(() => {
+    const now = tabs.map(({ key, id, name }, at) => {
+      const chip = document.getElementById(chipId(key))
+      const [shown, word] = ["name", "word"].map((part) => chip?.querySelector<HTMLElement>(`[data-tab-${part}]`))
+      const state = told[id]?.status?.state
+      if (!shown || !told[id] || (shown.textContent === name && !state)) return kept(at)
+      return lookNumber({
+        width: shown.offsetWidth,
+        state,
+        word: Boolean(word && word.offsetTop < shown.offsetTop + shown.offsetHeight),
+      })
+    })
+    if (now.join() !== last?.join()) keepCount(looksKey, now.join("."))
+  })
+  return (at: number) => lookOf(kept(at))
+}
 
 function Terminals({ id, start, layout }: Props & { layout?: string }) {
   const terminals = useTerminals(id, start, layout)
@@ -98,6 +131,18 @@ function Terminals({ id, start, layout }: Props & { layout?: string }) {
   const [header, setHeader] = useState<HTMLElement | null>(null)
   const drag = useTerminalDrag(terminals.showTab, terminals.dropOnStrip)
   useLastCount(tabsKey, narrow ? open.panes.length : open.tabs.length)
+
+  // A phone has no panes: each pane of a split is a tab of its own in the strip, and the split stays as it is.
+  const panesOf = (tab: Tab) => (narrow ? paneIds(tab.tree) : [tab.pane])
+  const before = useTabLooks(
+    open.tabs.flatMap((tab) =>
+      panesOf(tab).map((key) => ({
+        key: narrow ? key : tab.key,
+        id: info.get(key)?.pane.id ?? "",
+        name: info.get(key)?.name ?? "",
+      })),
+    ),
+  )
 
   if (!current) {
     return (
@@ -108,9 +153,8 @@ function Terminals({ id, start, layout }: Props & { layout?: string }) {
     )
   }
   const { tabs } = open
-  // A phone has no panes: each pane of a split is a tab of its own in the strip, and the split stays as it is.
   const chips = tabs.flatMap((tab, index) =>
-    (narrow ? paneIds(tab.tree) : [tab.pane]).map((key) => ({
+    panesOf(tab).map((key) => ({
       tab,
       index,
       chip: narrow ? key : tab.key,
@@ -146,6 +190,7 @@ function Terminals({ id, start, layout }: Props & { layout?: string }) {
               tabKey={chip}
               panelKey={tab.key}
               terminal={{ id: pane.id, name, named }}
+              before={before(at)}
               machine={machine}
               showMachine={several}
               selected={chip === chosen}

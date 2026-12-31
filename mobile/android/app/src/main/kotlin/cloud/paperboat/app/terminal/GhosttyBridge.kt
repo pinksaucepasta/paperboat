@@ -43,11 +43,19 @@ internal object GhosttyBridge {
   @JvmStatic external fun nativeScrolledUp(handle: Long): Boolean
 
   /**
-   * Searches the screen and its scrollback (ASCII letters in either case), marks a match and scrolls to it: a new
-   * [needle] the newest, [step] 1 the next older, -1 the next newer. An empty needle ends the search.
+   * Starts a search of the screen and its scrollback (ASCII letters in either case), or picks up what changed when the
+   * [needle] is the same. An empty one ends the search. Then [nativeSearchSlice] until it returns true.
+   */
+  @JvmStatic external fun nativeSearchFor(handle: Long, needle: ByteArray)
+
+  /** Searches on for about [millis]. True when everything has been searched. */
+  @JvmStatic external fun nativeSearchSlice(handle: Long, millis: Int): Boolean
+
+  /**
+   * Marks a match and scrolls to it: of a new needle the newest, [step] 1 the next older, -1 the next newer.
    * Returns {matches, marked one counted from the newest or -1}.
    */
-  @JvmStatic external fun nativeSearch(handle: Long, needle: ByteArray, step: Int): IntArray
+  @JvmStatic external fun nativeSearchMark(handle: Long, step: Int): IntArray
 
   /** How much scrollback a terminal keeps: [lines] rows within [bytes]. */
   @JvmStatic external fun nativeKeepScrollback(handle: Long, lines: Int, bytes: Int)
