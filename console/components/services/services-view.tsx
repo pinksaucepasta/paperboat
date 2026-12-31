@@ -37,7 +37,7 @@ import {
 import { usePageParam } from "@/lib/use-page-param"
 import { useShellState } from "@/lib/use-shell-state"
 import { CopyText } from "@/components/copy-button"
-import { computerTitle } from "@/lib/machine-addresses"
+import { computerTitle, serviceAddress } from "@/lib/machine-addresses"
 import { HoverTip } from "@/components/hover-tip"
 import { InfoTip } from "@/components/info-tip"
 import { ListPager } from "@/components/list-pager"
@@ -107,17 +107,13 @@ export function ServicesView({ machine }: { machine?: Machine }) {
   // Only a machine's own port has its address from the machine; in the workspace's list the machines are read for it.
   const ports = items?.some((service) => service.kind === "port" && service.machine_id)
   const all = useMachines(false, !machine && Boolean(ports))
-  const machineOf = (service: Service) => machine ?? all.data?.find((each) => each.id === service.machine_id)
+  const addressOf = (service: Service) => serviceAddress(service, all.data, machine)
   const reading = loading || (!machine && Boolean(ports) && all.isPending)
   const twoLines = (has: (service: Service) => unknown) =>
     items?.slice(0, 30).reduce((sum, service, row) => sum + (has(service) ? 1 << row : 0), 0)
   const every30 = 2 ** 30 - 1
   const named = useCount("service-lines", q || type ? undefined : twoLines(() => true), every30)
-  const addressed = useCount(
-    "service-addresses",
-    q || type || reading ? undefined : twoLines((service) => addressOf(service, machineOf(service))),
-    every30,
-  )
+  const addressed = useCount("service-addresses", q || type || reading ? undefined : twoLines(addressOf), every30)
   const twoLine = (row: number, lines: number, className: string) => (
     <>
       <TextSkeleton line="h-5" className={className} />
@@ -226,7 +222,7 @@ export function ServicesView({ machine }: { machine?: Machine }) {
                 <CopyText value={exitCommand(row.exit, workspace)} />
               </div>
             ) : (
-              <ServiceAddress service={row.service} machine={machineOf(row.service)} reading={reading} />
+              <ServiceAddress service={row.service} address={addressOf(row.service)} reading={reading} />
             ),
         },
         {
@@ -381,24 +377,16 @@ function what(service: Service, through: boolean): string {
   return through && service.machine_alias ? `${it} via ${service.machine_alias}` : it
 }
 
-/** A machine's own port is reached at the machine's address. */
-const addressOf = (service: Service, machine?: Machine) =>
-  service.kind === "subnet"
-    ? undefined
-    : (service.address ??
-      (machine?.assigned_ip && service.kind === "port" ? `${machine.assigned_ip}:${service.port}` : undefined))
-
 function ServiceAddress({
   service: listed,
-  machine,
+  address,
   reading,
 }: {
   service: Service
-  machine?: Machine
+  address?: string
   reading: boolean
 }) {
   const service = useShownService(listed)
-  const address = addressOf(service, machine)
   // The list can come before the machine itself.
   const waits = reading && service.kind === "port" && service.scope !== "all_machines"
   return (

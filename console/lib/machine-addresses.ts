@@ -3,6 +3,7 @@
  * Computer IP (127.100.x.y) and App IP (100.127.x.y).
  */
 
+import type { Machine } from "@/lib/api"
 import type { Service } from "@/lib/services"
 
 export const addressTips = {
@@ -49,4 +50,16 @@ export function serviceAddressRows(
   if (service.kind === "subnet" || service.scope === "all_machines") return []
   const port = machineIp && service.port ? `${machineIp}:${service.port}` : undefined
   return addressRows(service.fqdn, service.kind === "host" ? service.address : port)
+}
+
+/** The IP address a list shows under a service's name. A port is at its machine's: `here` on that machine's own page. */
+export function serviceAddress(
+  service: Pick<Service, "kind" | "port" | "address" | "machine_id">,
+  machines?: Pick<Machine, "id" | "assigned_ip">[],
+  here?: Pick<Machine, "assigned_ip">,
+) {
+  if (service.kind === "subnet") return
+  if (service.address || service.kind !== "port") return service.address
+  const ip = (here ?? machines?.find((each) => each.id === service.machine_id))?.assigned_ip
+  return ip && `${ip}:${service.port}`
 }
