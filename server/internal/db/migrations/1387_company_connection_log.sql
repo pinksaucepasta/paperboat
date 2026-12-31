@@ -41,12 +41,15 @@ CREATE TABLE paperboat.team_scim_expected (
 );
 CREATE INDEX team_scim_users_external ON paperboat.team_scim_users(team_id, external_id);
 CREATE INDEX team_scim_expected_value ON paperboat.team_scim_expected(team_id, lower(value));
--- Whom the provider deleted, not only turned off, so that joining on first sign-in does not take them back.
+-- Whom the provider deleted, not only turned off, so that joining on first sign-in does not take them back, not even with a
+-- new account. address is sha256(removed_key || canonical address): the provider's entry is gone, so the address is not kept.
+-- The key is the team's own and not the server's, because replacing the server's keys would let everybody back in.
+ALTER TABLE paperboat.team_scim ADD COLUMN removed_key bytea NOT NULL DEFAULT sha256(convert_to(gen_random_uuid()::text||gen_random_uuid()::text,'UTF8'));
 CREATE TABLE paperboat.team_directory_removed (
  team_id text NOT NULL REFERENCES paperboat.team_scim(team_id) ON DELETE CASCADE,
- email text NOT NULL,
+ address bytea NOT NULL,
  removed_at timestamptz NOT NULL DEFAULT now(),
- PRIMARY KEY (email, team_id)
+ PRIMARY KEY (team_id, address)
 );
 CREATE INDEX team_directory_removed_team ON paperboat.team_directory_removed(team_id, removed_at);
 

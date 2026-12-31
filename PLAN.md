@@ -1412,7 +1412,6 @@ later, one existing command each.
 | `pb login --api-token-file`: a pb session of the creator for scripts and agents (exec, terminal, SSH, files, previews, tunnels), narrowed by scope | a machine from a recipe: its pb has the same session, narrowed by `[[reach]]` (agent sandbox example) |
 | Scope check on machine access (`usermachines/shared_access.go:424`, `nativeprivateaccess`, SQL `api_token_scope_allows`) | the same check keyed by recipe, `recipe_reach_allows` |
 | `Authorization: Bearer pbat_…` on any HTTP route (`httpapi/router.go:740`, `api_token_handlers.go:26-120`) | removed; scripts drive `pb … --json` on a recipe machine (see open question 3) |
-| `QUICK_UPDATE_API_TOKEN` mints enrollment tokens (`.github/workflows/quick-update.yml:96`, `tools/quick-update/run.sh:7`) | a reusable ephemeral recipe token stored as the secret |
 | `pb policy explain --api-token`, `shared/policy` `DecideToken` | `--recipe <name>`, `DecideRecipe` |
 | Audit/activity actor `api_token_id`, policy version author | `recipe_id`, author "recipe <name>" |
 | Plan-limit session counting (`planlimits/sdk.go:64`), offline access exclusion (`peersessions/offline_access.go:63`) | same rule for recipe sessions |

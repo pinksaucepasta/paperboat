@@ -522,7 +522,7 @@ SELECT
        WHEN EXISTS (SELECT 1 FROM recipe_machines recipe_machine
          JOIN recipes recipe ON recipe.id = recipe_machine.recipe_id AND recipe.revoked_at IS NULL
          WHERE recipe_machine.machine_id = machine.id
-           AND coalesce(nullif(recipe.config_repository, ''), recipe.canonical->'config'->>'repository') IN (repository.display_name, nullif(split_part(repository.display_name, '/', 2), ''))) THEN 'recipe'
+           AND recipe.config_repository IN (repository.display_name, nullif(split_part(repository.display_name, '/', 2), ''))) THEN 'recipe'
        ELSE 'machine' END::text AS source
 FROM control_environments environment
 LEFT JOIN control_config_assignments assignment
@@ -1037,7 +1037,6 @@ SELECT ('epa_' || x.route_id)::text AS assignment_id,
        tr.origin_scheme AS origin_scheme,
        tr.preserve_host AS preserve_host,
        tr.host_override AS host_override,
-       tr.rewrite_rules AS rewrite_rules,
        tr.sealed_rules AS sealed_rules,
        COALESCE(engine_scoped_domain.hostname, '')::text AS scoped_domain_hostname,
        COALESCE(engine_scoped_domain.match_type, '')::text AS scoped_domain_match_type,

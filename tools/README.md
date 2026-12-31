@@ -87,8 +87,7 @@ the hook of its own checkout. With an absolute path, every worktree runs the hoo
 
 | Directory | What | Called by |
 |---|---|---|
-| `device-smoke/` | the device suite and its unit tests | `make smoke`, `ci-job.sh smoke`, `release.yml` (final-recheck); see its README |
-| `quick-update/` | parallel feature runs after a build | `release.yml` (quick-update), `gate.sh` |
+| `device-smoke/` | the device suite and its unit tests | `make smoke`, `ci-job.sh smoke`; see its README |
 | `probe/` | production canary and console probes | `ci-job.sh policy`, `deploy/*canary*` units |
 | `e2e/` | core end-to-end (`TestE2ECore`) | `ci-job.sh e2e` |
 | `loadtest/` | scale and failover runs; `link_timing.py`: how long a link takes to work, stop and come back | manual (`link_timing.py` also in CI by hand: `TestE2ELinkTiming`); cited by `server/ee/e2e/load_postgres_test.go` and `device-smoke/perf_budgets.py` |
@@ -103,5 +102,4 @@ and name private test machines, so they never ship. Readers:
   worktrees, symlink `tools/device-smoke/results` to one directory.
 - `device-smoke/green_list.py` (checks that ever passed), `last_green.py` and `release_run.py`
   read the same directory (`last_green.py` also takes `--results-dir`).
-- `smoke.sh` and the other device scripts write there; the final-recheck run of `release.yml` uploads its own
-  `final-recheck-*` files as CI artifacts.
+- `smoke.sh` and the other device scripts write there.

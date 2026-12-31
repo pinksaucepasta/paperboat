@@ -503,7 +503,6 @@ export function TerminalRoom({
                     className={cn(
                       "gap-1.5 border-0 px-1 text-sm font-normal hover:bg-accent active:not-aria-[haspopup]:translate-y-0 sm:pr-2.5 dark:hover:bg-accent",
                       peopleOpen && "bg-accent",
-                      !people?.length && "px-2.5",
                     )}
                   >
                     {people?.length ? (
@@ -517,7 +516,10 @@ export function TerminalRoom({
                         ))}
                       </span>
                     ) : (
-                      <UsersIcon className="size-4" />
+                      // As wide as the person who comes: the button's padding would move what is beside it.
+                      <span className="flex size-6 items-center justify-center">
+                        <UsersIcon className="size-4" />
+                      </span>
                     )}
                     <span className="text-muted-foreground tabular-nums">{people?.length ?? 0}</span>
                   </Button>

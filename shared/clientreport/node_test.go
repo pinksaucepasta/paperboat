@@ -116,8 +116,11 @@ func TestWaitingReportsAreBounded(t *testing.T) {
 		}
 	}))
 	defer listener.Close()
-	defer close(stuck)
 	sender := NewNodeSender()
+	defer func() {
+		close(stuck)
+		sender.sending <- struct{}{} // the drain under way has written its file, and none starts while the folder is removed
+	}()
 	report := valid()
 	report.Component, report.Operation, report.Stage, report.Code = Edge, "service_lifecycle", "serve", "service_failed"
 	if !report.ValidNode() || report.Valid() {

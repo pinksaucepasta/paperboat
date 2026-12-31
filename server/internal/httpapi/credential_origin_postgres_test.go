@@ -324,7 +324,12 @@ func (w credentialWorld) origin(kind string) credentialOrigin {
 			w.t.Fatal(err)
 		}
 		id := "rcp_" + uuid.NewString()
-		w.f.exec(w.t, `INSERT INTO recipes(id,token_id,account_id,team_id,name,source,canonical,auth_hash,expires_at) VALUES($1,$2,$3,$4,$2,'','{"expires":"90d"}',$5,now()+interval '1 hour')`, id, secret.ID, w.f.user, team.ID, recipe.AuthHash(secret.Auth()))
+		w.f.store.SetEncryptionKey("test-encryption-key")
+		sealed, err := w.f.store.SealRecipe("", []byte(`{"expires":"90d"}`))
+		if err != nil {
+			w.t.Fatal(err)
+		}
+		w.f.exec(w.t, `INSERT INTO recipes(id,token_id,account_id,team_id,name,sealed,auth_hash,expires_at) VALUES($1,$2,$3,$4,$2,$6,$5,now()+interval '1 hour')`, id, secret.ID, w.f.user, team.ID, recipe.AuthHash(secret.Auth()), sealed)
 		in, _ := json.Marshal(map[string]any{"token_id": secret.ID, "auth": secret.Auth(), "client_label": "ci", "device_type": "server", "os": "linux"})
 		session := tokensOf(w.must(http.MethodPost, "/v1/auth/recipe-sessions", "", string(in)))
 		return credentialOrigin{kind: kind, bearer: session.AccessToken, refresh: session.RefreshToken, id: id,

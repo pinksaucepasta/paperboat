@@ -164,12 +164,18 @@ func (s *Service) syncGroups(ctx context.Context) error {
 	return errors.Join(errs...)
 }
 
-// accessOffSQL: the company's directory turned off or deleted the person with this account, or with the address email (SQL expressions), and
-// lists them nowhere else as active.
+// removedAddressSQL is how team_directory_removed keeps an address (SQL expression) of the team whose team_scim row is k.
+func removedAddressSQL(email string) string {
+	return `sha256(k.removed_key||convert_to(paperboat.canonical_email_address(` + email + `),'UTF8'))`
+}
+
+// accessOffSQL: the company's directory turned off or deleted the person with this account, or with the address email (SQL
+// expressions), and lists them nowhere else as active.
 func accessOffSQL(team, account, email string) string {
-	return `coalesce((SELECT NOT bool_or(s.active) FROM (SELECT team_id,email,active FROM paperboat.team_scim_users UNION ALL SELECT team_id,email,false FROM paperboat.team_directory_removed) s
- WHERE s.team_id=` + team + ` AND s.email<>'' AND s.email IN (SELECT lower(` + email + `)
- UNION ALL SELECT lower(primary_email) FROM paperboat.users WHERE id=` + account + ` UNION ALL SELECT lower(email) FROM paperboat.team_company_identities WHERE team_id=` + team + ` AND account_id=` + account + `)),false)`
+	return `coalesce((SELECT NOT bool_or(s.active) FROM (SELECT lower(` + email + `)
+ UNION ALL SELECT lower(primary_email) FROM paperboat.users WHERE id=` + account + ` UNION ALL SELECT lower(email) FROM paperboat.team_company_identities WHERE team_id=` + team + ` AND account_id=` + account + `) a(email)
+ CROSS JOIN LATERAL (SELECT d.active FROM paperboat.team_scim_users d WHERE d.team_id=` + team + ` AND d.email<>'' AND d.email=a.email
+  UNION ALL SELECT false FROM paperboat.team_scim k JOIN paperboat.team_directory_removed r ON r.team_id=k.team_id AND r.address=` + removedAddressSQL("a.email") + ` WHERE k.team_id=` + team + `) s),false)`
 }
 
 // notWantedSQL: "Only people in mapped groups" is on for the directory of team t, and by it the person is in none.

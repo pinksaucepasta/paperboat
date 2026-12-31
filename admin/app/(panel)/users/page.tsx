@@ -2,6 +2,7 @@
 
 import { useState } from "react"
 import { DeclineWaiting, InvitePerson, waitingActions } from "@/components/customers/accounts"
+import { useCount } from "@/lib/last-count"
 import { Button } from "@/components/button"
 import { PlusIcon, ProhibitIcon } from "@phosphor-icons/react"
 import { BanDialog, UnbanDialog } from "@/components/customers/ban"
@@ -57,6 +58,7 @@ export default function UsersPage() {
     { q, plan, state },
     { refetchMs: 60_000 },
   )
+  const waits = useCount("waits", list.data && Number(list.data.total > 0), 1) > 0
   const filtered = Boolean(q || plan || state)
   return (
     <Page title="Users">
@@ -92,8 +94,8 @@ export default function UsersPage() {
           ]}
           summary={list.data && `${formatCount(list.data.total)}${list.data.total_capped ? "+" : ""} users`}
         >
-          {own && admin && state === "waiting" && Boolean(list.data?.total) && (
-            <Button size="lg" variant="outline" onClick={() => setDeclining(true)}>
+          {own && admin && state === "waiting" && waits && (
+            <Button size="lg" variant="outline" disabled={!list.data} onClick={() => setDeclining(true)}>
               Decline all
             </Button>
           )}

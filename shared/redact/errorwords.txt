@@ -435,7 +435,6 @@ approval_required
 approval_url
 approve
 approve_new_machines
-approve_waiting
 approved
 approved_at
 approved_bytes

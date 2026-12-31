@@ -5,7 +5,6 @@ import (
 	"slices"
 	"time"
 
-	"github.com/jackc/pgx/v5"
 	"github.com/pinksaucepasta/paperboat/server/internal/db"
 	"github.com/pinksaucepasta/paperboat/server/internal/teams"
 	"github.com/pinksaucepasta/paperboat/shared/policy"
@@ -30,7 +29,7 @@ type Item struct {
 	// default_access, resolved), so the create forms start from it.
 	DefaultAccess policy.DefaultAccess `json:"default_access"`
 	// MachineDomains are the domains its machines' names work under, all at the same time. The first is the one to show: clients
-	// take this order as it is (machineDomains).
+	// take this order as it is (setMachineDomains).
 	MachineDomains []string `json:"machine_domains,omitempty"`
 }
 
@@ -59,7 +58,11 @@ func (s *Service) List(ctx context.Context, account string) ([]Item, error) {
 	err := s.db.InReadOnlySnapshot(ctx, func(ctx context.Context, tx *db.Tx) error {
 		out = out[:1] // a replay starts over (InReadOnlySnapshot)
 		var active bool
-		if err := tx.QueryRow(ctx, `SELECT EXISTS(SELECT 1 FROM users WHERE id=$1 AND status='active')`, account).Scan(&active); err != nil {
+		var domains []machineDomain
+		if err := tx.QueryRow(ctx, `SELECT EXISTS(SELECT 1 FROM users WHERE id=$1 AND status='active'),
+			coalesce((SELECT json_agg(json_build_object('of',challenge_reference,'hostname',hostname,'default',is_default) ORDER BY hostname) FROM workspace_domains
+			WHERE challenge_reference=ANY(ARRAY['installation','account:'||$1::text]||ARRAY(SELECT 'team:'||team_id FROM team_members WHERE account_id=$1 AND active))
+			AND purpose='private' AND verified_at IS NOT NULL AND private_ready),'[]')`, account).Scan(&active, &domains); err != nil {
 			return err
 		}
 		if !active {
@@ -106,54 +109,45 @@ func (s *Service) List(ctx context.Context, account string) ([]Item, error) {
 		for i := range out[1:] {
 			out[i+1].DefaultAccess = defaults[out[i+1].ID]
 		}
-		return s.machineDomains(ctx, tx, account, out)
+		s.setMachineDomains(account, out, domains)
+		return nil
 	})
 	return out, err
 }
 
-// machineDomains fills in each workspace's domains. The one place that decides which is shown: the workspace's own, else the
-// default of the server's admin, else the server's. Only domains public DNS sends to a computer's own Paperboat are listed.
-// items[0] is the account's personal workspace.
-func (s *Service) machineDomains(ctx context.Context, tx *db.Tx, account string, items []Item) error {
+// machineDomain is a private domain that public DNS sends to a computer's own Paperboat, and whose it is (challenge_reference).
+type machineDomain struct {
+	Of       string `json:"of"`
+	Hostname string `json:"hostname"`
+	Default  bool   `json:"default"`
+}
+
+// setMachineDomains fills in each workspace's domains. The one place that decides which is shown: the workspace's own, else the
+// default of the server's admin, else the server's. items[0] is the account's personal workspace.
+func (s *Service) setMachineDomains(account string, items []Item, domains []machineDomain) {
 	if s.localDomain == "" {
-		return nil
+		return
 	}
-	references := []string{"installation"}
-	for i, item := range items {
-		reference := "team:" + item.ID
+	own, chosen, others := map[string]string{}, []string(nil), []string(nil)
+	for _, d := range domains {
+		switch {
+		case sshnames.Overlap(d.Hostname, s.localDomain): // the server's settings changed to a name around it since
+		case d.Of != "installation":
+			own[d.Of] = d.Hostname
+		case d.Default:
+			chosen = []string{d.Hostname}
+		default:
+			others = append(others, d.Hostname)
+		}
+	}
+	for i := range items {
+		reference := "team:" + items[i].ID
 		if i == 0 {
 			reference = "account:" + account
 		}
-		references = append(references, reference)
-	}
-	rows, err := tx.Query(ctx, `SELECT challenge_reference,hostname,is_default FROM workspace_domains
- WHERE challenge_reference=ANY($1) AND purpose='private' AND verified_at IS NOT NULL AND private_ready ORDER BY hostname`, references)
-	if err != nil {
-		return err
-	}
-	own, chosen, others := map[string]string{}, []string(nil), []string(nil)
-	var reference, hostname string
-	var isDefault bool
-	_, err = pgx.ForEachRow(rows, []any{&reference, &hostname, &isDefault}, func() error {
-		switch {
-		case sshnames.Overlap(hostname, s.localDomain): // the server's settings changed to a name around it since
-		case reference != "installation":
-			own[reference] = hostname
-		case isDefault:
-			chosen = []string{hostname}
-		default:
-			others = append(others, hostname)
-		}
-		return nil
-	})
-	if err != nil {
-		return err
-	}
-	for i := range items {
-		if hostname, ok := own[references[i+1]]; ok {
+		if hostname, ok := own[reference]; ok {
 			items[i].MachineDomains = append(items[i].MachineDomains, hostname)
 		}
 		items[i].MachineDomains = slices.Concat(items[i].MachineDomains, chosen, []string{s.localDomain}, others)
 	}
-	return nil
 }

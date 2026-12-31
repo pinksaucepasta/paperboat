@@ -198,6 +198,13 @@ func (s *Service) useInvitationTx(ctx context.Context, tx *db.Tx, use linkUse) (
 		if _, err = auth.ApproveTx(ctx, tx, userID, true); err != nil {
 			return Outcome{}, false, err
 		}
+		if use.teamID != "" {
+			// Only the team that invited them takes them in. Confirming the address would first put them into the team for new people,
+			// and when that is this team, the invitation could never be accepted.
+			if _, err = tx.Exec(ctx, `UPDATE user_credentials SET joins_team=false WHERE user_id=$1`, userID); err != nil {
+				return Outcome{}, false, err
+			}
+		}
 		if use.link.Mailed {
 			if _, err = s.confirmAddressTx(ctx, tx, userID); err != nil {
 				return Outcome{}, false, err

@@ -404,7 +404,7 @@ func (in *companySignIn) finish(ctx context.Context) (SignedIn, error) {
 			return err
 		}
 		if in.user == "" {
-			session, err := in.company.Auth.CreateCompanySessionTx(ctx, tx, account, in.team)
+			session, err := in.company.Auth.CreateCompanySessionTx(ctx, tx, account, in.team, in.person.Session)
 			if err != nil {
 				return err
 			}
@@ -673,13 +673,16 @@ func (in *companySignIn) enterTx(ctx context.Context, tx *db.Tx, account string)
 		}
 		if !joined {
 			r := joinRequest{team: in.team, account: account}
-			if _, err = tx.Exec(ctx, `INSERT INTO team_jit_requests(team_id,account_id) VALUES($1,$2) ON CONFLICT(team_id,account_id) DO UPDATE SET signed_in_at=now()`, in.team, account); err != nil {
+			if _, err = tx.Exec(ctx, `INSERT INTO team_jit_requests(team_id,account_id,sso_session) VALUES($1,$2,$3) ON CONFLICT(team_id,account_id) DO UPDATE SET signed_in_at=now(),sso_session=EXCLUDED.sso_session`, in.team, account, in.person.Session); err != nil {
 				return nil, err
 			}
 			return &r, tx.QueryRow(ctx, `SELECT owner_account FROM teams WHERE team_id=$1`, in.team).Scan(&r.owner)
 		}
 	}
 	if _, err = tx.Exec(ctx, `SELECT record_company_signin($1,$2)`, in.team, account); err != nil {
+		return nil, err
+	}
+	if _, err = tx.Exec(ctx, `UPDATE team_members SET sso_session=$3 WHERE team_id=$1 AND account_id=$2 AND sso_session IS DISTINCT FROM $3`, in.team, account, in.person.Session); err != nil {
 		return nil, err
 	}
 	return nil, teams.AuditDirectoryChangeTx(ctx, tx, account, in.team, "sso.signed_in", nil)

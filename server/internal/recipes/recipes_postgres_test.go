@@ -144,38 +144,14 @@ func TestRecipeLifecycle(t *testing.T) {
 	if created.Revision != 1 || created.Recipe.MaxMachines != 1 || !strings.Contains(created.Source, "// CI") || created.ExpiresAt.Sub(created.CreatedAt) != 90*24*time.Hour { // the recipe default expiry ("90d", shared/recipe validate.go)
 		t.Fatalf("created %+v", created)
 	}
-	// People type keys into recipes: the database holds the file encrypted only, also one written before it was sealed.
-	stored := func() (row, repository string) {
-		t.Helper()
-		if err := f.store.SQL().QueryRowContext(f.ctx, `SELECT r::text, config_repository FROM recipes r WHERE id=$1`, created.ID).Scan(&row, &repository); err != nil {
-			t.Fatal(err)
-		}
-		return row, repository
+	// People type keys into recipes: the database holds the file encrypted only.
+	var row string
+	if err := f.store.SQL().QueryRowContext(f.ctx, `SELECT encode(sealed,'escape')||r::text FROM recipes r WHERE id=$1`, created.ID).Scan(&row); err != nil {
+		t.Fatal(err)
 	}
-	if row, _ := stored(); strings.Contains(row, "// CI") || strings.Contains(row, "machine:web") {
+	if strings.Contains(row, "// CI") || strings.Contains(row, "machine:web") {
 		t.Fatalf("the row holds the recipe's file: %s", row)
 	}
-	sealedNow := func() (sealed []byte) {
-		t.Helper()
-		if err := f.store.SQL().QueryRowContext(f.ctx, `SELECT sealed FROM recipes WHERE id=$1`, created.ID).Scan(&sealed); err != nil {
-			t.Fatal(err)
-		}
-		return sealed
-	}
-	asCreated := sealedNow()
-	f.exec(`UPDATE recipes SET sealed=NULL, source=$2, canonical='{"tags":["old-row"],"config":{"repository":"dotfiles"}}' WHERE id=$1`, created.ID, "// old row")
-	for range 2 { // a repeat changes nothing
-		if err := db.SealPlainRows(f.ctx, f.store); err != nil {
-			t.Fatal(err)
-		}
-	}
-	if row, repository := stored(); strings.Contains(row, "old row") || strings.Contains(row, "old-row") || repository != "dotfiles" {
-		t.Fatalf("the old row kept its file (repository %q): %s", repository, row)
-	}
-	if source, canonical, err := f.store.UnsealRecipe(sealedNow(), "", nil); err != nil || source != "// old row" || !strings.Contains(string(canonical), "old-row") {
-		t.Fatalf("the old row opens as %q %s (%v)", source, canonical, err)
-	}
-	f.exec(`UPDATE recipes SET sealed=$2, config_repository='' WHERE id=$1`, created.ID, asCreated)
 	// A lost response retried with the same token returns the same recipe; another token is a name clash.
 	if again, err := f.service.Create(f.ctx, f.account, f.personal, Input{Name: "ci", Source: ci, TokenID: tok.ID, Auth: tok.Auth(), PublicKey: tok.PublicKey()}); err != nil || again.ID != created.ID {
 		t.Fatalf("retry: %v", err)

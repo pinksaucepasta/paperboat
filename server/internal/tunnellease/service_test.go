@@ -197,7 +197,7 @@ func browserRequest() tunnelapi.RequestContext {
 
 func machineRequest(machine string) tunnelapi.RequestContext {
 	request := browserRequest()
-	request.Actor.MachineID = machine
+	request.Actor.MachineID, request.Actor.HostID = machine, machine // both from the verified signature
 	return request
 }
 

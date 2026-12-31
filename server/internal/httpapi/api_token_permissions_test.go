@@ -136,6 +136,8 @@ func TestTokenPermissionsPostgres(t *testing.T) {
 		}
 	}
 	check(f.credentials(t, scope), call{"POST", action, `{"action":"delete"}`, 403, never}, call{"POST", action, `{"action":"transfer"}`, 403, never}, call{"GET", policy, "", 200, ""})
+	// Who can open a tunnel changes only with Tunnels: Change.
+	check(issue(`{"tunnels":"read","machines":"change"}`), call{"PATCH", "/v1/tunnels/tun_1?workspace=" + team, `{"access_mode":"public"}`, 403, outside})
 	// An env token of the team writes neither its person's own ENV nor another team's.
 	check(issue(`{"env":"change"}`), call{"PUT", "/v1/environment/scopes/personal/" + f.user, `{}`, 403, elsewhere},
 		call{"PUT", "/v1/environment/scopes/team/" + other, `{}`, 403, elsewhere}, call{"PUT", "/v1/environment/layers/mch_elsewhere", `{}`, 403, elsewhere},

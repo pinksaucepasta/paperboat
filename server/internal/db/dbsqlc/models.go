@@ -2782,8 +2782,6 @@ type Recipe struct {
 	TeamID             sql.NullString
 	Name               string
 	Revision           int32
-	Source             string
-	Canonical          []byte
 	AuthHash           []byte
 	PreviousAuthHash   []byte
 	RotatedAt          sql.NullTime
@@ -3427,7 +3425,7 @@ type TeamDirectoryGroupRole struct {
 
 type TeamDirectoryRemoved struct {
 	TeamID    string
-	Email     string
+	Address   []byte
 	RemovedAt time.Time
 }
 
@@ -3563,6 +3561,7 @@ type TeamJitRequest struct {
 	CreatedAt  time.Time
 	RetryAfter sql.NullTime
 	SignedInAt time.Time
+	SsoSession sql.NullString
 }
 
 type TeamMachineGrant struct {
@@ -3598,6 +3597,7 @@ type TeamMember struct {
 	SsoBypassRecordedAt  sql.NullTime
 	DirectoryUserID      sql.NullString
 	DirectoryRoleKept    bool
+	SsoSession           sql.NullString
 	DirectoryReturns     sql.NullString
 }
 
@@ -3668,6 +3668,7 @@ type TeamScim struct {
 	LeftLast       sql.NullTime
 	LeftCount      int32
 	LeftTold       bool
+	RemovedKey     []byte
 }
 
 type TeamScimExpected struct {
@@ -4109,9 +4110,8 @@ type TunnelRoute struct {
 	PublicTcpPort           sql.NullInt32
 	TlsPin                  sql.NullString
 	TlsCa                   sql.NullString
-	RewriteRules            []byte
 	ProxyProtocol           string
-	SealedRules             []byte
+	Rules                   []byte
 	ServiceID               sql.NullString
 	ServiceClosed           bool
 }

@@ -10,7 +10,7 @@
 #   console admin                         bun run check
 #   visual                                RUN=<before>..<after>: every page of console and admin at both commits, and the pixels that differ
 #                                         (tools/web-visual-diff.mjs; PACKAGES=<pattern of page names> narrows it); only when named
-#   smoke                                 the device harness's and quick-update's Python unit tests
+#   smoke                                 the device harness's Python unit tests
 #   policy                                the repository's own checks (tools, deploy, probe, status, migration numbers, domains, doc links)
 #   scim                                  the team directory against scim2-tester, a real authentik and Google's description
 #   e2e | e2e-multi                       the end-to-end core / three server instances
@@ -452,7 +452,6 @@ smoke_job() {
   export PATH=/usr/bin:$PATH # the system python3 (the image's pyenv one has no apt packages)
   apt_install sshpass python3-pexpect
   check python3 -m unittest discover -s tools/device-smoke -p 'test_*.py' -v -b
-  check python3 -m unittest discover -s tools/quick-update -p 'test_*.py' -v -b
 }
 
 status_tests() { # the status Worker's own tests and type check (status/lib/decide.ts holds the rules); a workspace of the root bun.lock

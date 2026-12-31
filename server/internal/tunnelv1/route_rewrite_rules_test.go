@@ -54,7 +54,7 @@ func TestRouteRewriteRulesAreNormalizedOnCreateAndPatchForHTTPRoutesOnly(t *test
 		t.Fatalf("patch that clears: %v rules=%s set=%v", err, repo.patchRoute.RewriteRules, repo.patchRoute.RewriteRulesSet)
 	}
 	row := resourceRoute("rte_1", "http", "managed")
-	row.RewriteRules = []byte(`{"redirects": [{"to": "/new", "code": 308, "from": "/old"}]}`) // as PostgreSQL prints it
+	row.Rules = []byte(`{"redirects": [{"to": "/new", "code": 308, "from": "/old"}]}`)
 	if view := routeView(row); view.RewriteRules == nil || view.RewriteRules.Redirects[0].To != "/new" {
 		t.Fatalf("view rules = %+v", view.RewriteRules)
 	}
@@ -62,7 +62,7 @@ func TestRouteRewriteRulesAreNormalizedOnCreateAndPatchForHTTPRoutesOnly(t *test
 		t.Fatalf("a route with no rules shows %+v", view.RewriteRules)
 	}
 	var none dbsqlc.TunnelRoute
-	none.RewriteRules = []byte(`{}`)
+	none.Rules = []byte(`{}`)
 	if routeView(none).RewriteRules != nil {
 		t.Fatal("empty rules are not omitted")
 	}

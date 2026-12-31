@@ -190,7 +190,7 @@ func (r *SQLRepository) CreateResourceRoute(ctx context.Context, input RouteReco
 			}
 		}
 		params := createRouteParams(input)
-		if params.SealedRules, err = tx.SealRules(input.RewriteRules); err != nil {
+		if params.Rules, err = tx.SealRules(input.RewriteRules); err != nil {
 			return err
 		}
 		route, err := q.CreateTunnelRouteV1(ctx, params)
@@ -366,7 +366,7 @@ func (r *SQLRepository) PatchResourceRoute(ctx context.Context, input RouteRecor
 				}
 			}
 			params := updateRouteParams(input)
-			if params.SealedRules, err = tx.SealRules(input.RewriteRules); err != nil {
+			if params.Rules, err = tx.SealRules(input.RewriteRules); err != nil {
 				return err
 			}
 			updated, updateErr := q.UpdateTunnelRouteV1(ctx, params)
@@ -581,19 +581,19 @@ func updateRouteParams(input RouteRecord) dbsqlc.UpdateTunnelRouteV1Params {
 	}
 }
 
-// openRules puts a route's rules, stored encrypted, in RewriteRules.
+// openRules decrypts a route's rules in place.
 func openRules(store interface {
-	UnsealRules(sealed, plain []byte) ([]byte, error)
+	UnsealRules(sealed []byte) ([]byte, error)
 }, route *dbsqlc.TunnelRoute) error {
-	rules, err := store.UnsealRules(route.SealedRules, route.RewriteRules)
+	rules, err := store.UnsealRules(route.Rules)
 	if err != nil {
 		return fmt.Errorf("rules of route %s: %w", route.ID, err)
 	}
-	route.RewriteRules, route.SealedRules = rules, nil
+	route.Rules = rules
 	return nil
 }
 
-// sameRewriteRules compares two rule documents by meaning: PostgreSQL prints jsonb with spaces, the API stores compact.
+// sameRewriteRules compares two rule documents by meaning.
 func sameRewriteRules(a, b []byte) bool {
 	left, leftErr := tunnelrouterules.Decode(a)
 	right, rightErr := tunnelrouterules.Decode(b)
@@ -651,7 +651,7 @@ func routeCandidate(input RouteRecord) dbsqlc.TunnelRoute {
 		OriginScheme: input.Origin.Scheme, OriginAddress: input.Origin.Address, ServiceID: input.Origin.serviceID(), PreserveHost: input.Origin.PreserveHost,
 		TlsVerification: tlsVerification, TlsServerName: serverName, TlsCa: caReference, MtlsCredentialReference: clientReference, TlsPin: routeTLSPin(input.Origin),
 		ConnectTimeoutMs: input.ConnectTimeoutMS, IdleTimeoutMs: input.IdleTimeoutMS, MaxConcurrentStreams: input.MaxConcurrentStreams,
-		DesiredState: input.DesiredState, RewriteRules: rewriteRulesOrEmpty(input.RewriteRules), ProxyProtocol: cmp.Or(input.ProxyProtocol, "off")}
+		DesiredState: input.DesiredState, Rules: rewriteRulesOrEmpty(input.RewriteRules), ProxyProtocol: cmp.Or(input.ProxyProtocol, "off")}
 }
 
 func routeCandidateFromRecord(current dbsqlc.TunnelRoute, input RouteRecord) dbsqlc.TunnelRoute {
@@ -683,7 +683,7 @@ func routeCandidateFromRecord(current dbsqlc.TunnelRoute, input RouteRecord) dbs
 		candidate.TlsPin = routeTLSPin(input.Origin)
 	}
 	if input.RewriteRulesSet {
-		candidate.RewriteRules = rewriteRulesOrEmpty(input.RewriteRules)
+		candidate.Rules = rewriteRulesOrEmpty(input.RewriteRules)
 	}
 	if input.ProxyProtocolSet {
 		candidate.ProxyProtocol = input.ProxyProtocol
@@ -822,7 +822,7 @@ func validateEffectiveRouteCandidate(tunnel dbsqlc.Tunnel, candidate dbsqlc.Tunn
 			return err
 		}
 	}
-	if rules, err := tunnelrouterules.Decode(candidate.RewriteRules); candidate.Protocol != "http" && (err != nil || !rules.Empty()) {
+	if rules, err := tunnelrouterules.Decode(candidate.Rules); candidate.Protocol != "http" && (err != nil || !rules.Empty()) {
 		return fmt.Errorf("%w: rewrite rules apply to http routes only; clear them before changing the protocol", ErrInvalidInput)
 	}
 	if candidate.Protocol != "udp" && (candidate.OriginScheme == "udp" || candidate.ProxyProtocol != "off") {
@@ -887,7 +887,7 @@ func routeRecordChanges(current dbsqlc.TunnelRoute, input RouteRecord) bool {
 		current.Priority != candidate.Priority || current.OriginScheme != candidate.OriginScheme || current.OriginAddress != candidate.OriginAddress || current.ServiceID != candidate.ServiceID ||
 		current.PreserveHost != candidate.PreserveHost || current.HostOverride != candidate.HostOverride || current.TlsVerification != candidate.TlsVerification ||
 		current.TlsServerName != candidate.TlsServerName || current.TlsCa != candidate.TlsCa || current.MtlsCredentialReference != candidate.MtlsCredentialReference || current.TlsPin != candidate.TlsPin ||
-		!sameRewriteRules(current.RewriteRules, candidate.RewriteRules) || current.ProxyProtocol != candidate.ProxyProtocol ||
+		!sameRewriteRules(current.Rules, candidate.Rules) || current.ProxyProtocol != candidate.ProxyProtocol ||
 		current.ConnectTimeoutMs != candidate.ConnectTimeoutMs || current.IdleTimeoutMs != candidate.IdleTimeoutMs || current.MaxConcurrentStreams != candidate.MaxConcurrentStreams ||
 		current.DesiredState != candidate.DesiredState
 }

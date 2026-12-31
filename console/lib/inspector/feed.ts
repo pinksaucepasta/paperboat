@@ -74,7 +74,7 @@ export function useCaptureFeed(channel: Channel, { resource, route }: InspectorS
   const [before] = useState(() => client.getQueryData<Kept>(["captures", resource, route]))
   const [records, setRecords] = useState<Map<string, Capture>>(() => before?.records ?? new Map())
   const [refusal, setRefusal] = useState("")
-  const [reader] = useState(() => new CaptureReader(setRecords, setRefusal))
+  const [reader] = useState(() => new CaptureReader(setRecords, setRefusal, before?.records))
   const [capture, setCapture] = useState<CaptureState>("unknown")
   const [bodies, setBodies] = useState(false)
   const [open, setOpen] = useState<OpenRequest[]>(before?.open ?? [])

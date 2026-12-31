@@ -8,7 +8,7 @@ import { ActionDialog } from "@/components/action-dialog"
 import { ChoiceField, TextField } from "@/components/fields"
 import { teamName } from "@/components/links"
 import type { DialogControl, RowAction } from "@/components/row-menu"
-import { operatorAction, useApiQuery, type Data, type Schemas } from "@/lib/api"
+import { operatorAction, useApiQuery, type ActionHeaders, type Data, type Schemas } from "@/lib/api"
 
 // Only on a server with its own accounts: inviting a person, a link for a forgotten password, and a team made for someone.
 
@@ -116,7 +116,7 @@ export const waitingActions = (id: string, name: string): RowAction[] => [
       <ActionDialog
         {...c}
         title={`Decline ${name}?`}
-        description="Their account is deleted. The email can be used for a new one."
+        description="Their account is deleted and the email is free again."
         target={id}
         destructive
         submitLabel="Decline"
@@ -127,22 +127,26 @@ export const waitingActions = (id: string, name: string): RowAction[] => [
   },
 ]
 
+/** The server does some of them each time. Its first answer names the moment, so whoever signs up meanwhile goes on waiting. */
+export async function everybodyWaiting(what: "approve" | "decline", h: Omit<ActionHeaders, "target">) {
+  let answer: { waiting: number; before?: string } = { waiting: 0 }
+  do {
+    const { before } = answer
+    answer = await operatorAction("POST", `/v1/admin/users/${what}-waiting`, { ...h, target: "users" }, { before })
+  } while (answer.waiting > 0)
+}
+
 export function DeclineWaiting(control: DialogControl) {
   return (
     <ActionDialog
       {...control}
       title="Decline everybody who waits?"
-      description="Their accounts are deleted. The emails can be used for new ones."
+      description="Their accounts are deleted and the emails are free again."
       target="users"
       destructive
       submitLabel="Decline all"
       pendingLabel="Declining…"
-      run={async (h) => {
-        // The server declines some of them each time and says how many are left.
-        let left: number
-        do left = (await operatorAction<{ waiting: number }>("POST", "/v1/admin/users/decline-waiting", h)).waiting
-        while (left > 0)
-      }}
+      run={(h) => everybodyWaiting("decline", h)}
     />
   )
 }

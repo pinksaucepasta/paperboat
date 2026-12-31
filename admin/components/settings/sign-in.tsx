@@ -1,5 +1,6 @@
 "use client"
 
+import { everybodyWaiting } from "@/components/customers/accounts"
 import { useAllPages } from "@/lib/paging"
 import { PlusIcon } from "@phosphor-icons/react"
 import Link from "next/link"
@@ -105,15 +106,10 @@ export function SignIn() {
   )
 }
 
-const saveRules = (
-  rules: Rules,
-  h: Parameters<typeof operatorAction>[2],
-  { confirmed, approveWaiting }: { confirmed?: boolean; approveWaiting?: boolean } = {},
-) =>
+const saveRules = (rules: Rules, h: Parameters<typeof operatorAction>[2], confirmed?: boolean) =>
   operatorAction("PUT", "/v1/admin/settings/sign-in", h, {
     rules,
     ...(confirmed && { everyone_joins_confirmed: true }),
-    ...(approveWaiting && { approve_waiting: true }),
   })
 
 function JoinDialog({
@@ -151,8 +147,9 @@ function JoinDialog({
               team_creation: creation as Rules["team_creation"],
             },
             h,
-            { confirmed, approveWaiting: approval === "auto" && approveWaiting },
+            confirmed,
           )
+          if (approval === "auto" && approveWaiting) await everybodyWaiting("approve", h)
         } catch (error) {
           if (error instanceof ApiError && error.code === "everyone_joins_team") setAsked(error.message)
           throw error
@@ -190,11 +187,7 @@ function JoinDialog({
       {approval === "auto" && waiting > 0 && (
         <Label className="flex items-start gap-2 text-sm">
           <Checkbox checked={approveWaiting} onCheckedChange={(on) => setApproveWaiting(on === true)} />
-          <span>
-            {waiting === 1
-              ? "Also approve the 1 person who waits now"
-              : `Also approve the ${waiting} people who wait now`}
-          </span>
+          <span>Approve the {waiting} waiting now too</span>
         </Label>
       )}
       <ChoiceField

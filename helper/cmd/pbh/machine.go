@@ -327,6 +327,16 @@ func waitNodeConfig(ctx context.Context, dir string, wait time.Duration) (selfho
 	return c, err
 }
 
+// nodeAdded is whether this machine has a node's configuration; an error means that somebody else is changing it.
+func nodeAdded(ctx context.Context, dir string, wait time.Duration) (bool, error) {
+	_, err := waitNodeConfig(ctx, dir, wait)
+	var busy *selfhost.BusyError
+	if errors.As(err, &busy) {
+		return false, err
+	}
+	return err == nil, nil
+}
+
 // updateNodeImages moves the node to the images of this pbh.
 func updateNodeImages(ctx context.Context, in machineInstall, out io.Writer) error {
 	if now, err := containers.LoadImages(in.dir); err != nil || now == in.images {

@@ -4,8 +4,12 @@ import (
 	"context"
 	"errors"
 	"net/http"
+	"strings"
 	"testing"
 
+	"github.com/jackc/pgx/v5"
+
+	"github.com/pinksaucepasta/paperboat/server/internal/db"
 	"github.com/pinksaucepasta/paperboat/server/internal/oidclogin"
 	"github.com/pinksaucepasta/paperboat/server/internal/oidclogin/oidclogintest"
 	"github.com/pinksaucepasta/paperboat/server/internal/signinrules"
@@ -172,4 +176,25 @@ func (w without) RoundTrip(r *http.Request) (*http.Response, error) {
 		return nil, errors.New("no route to host")
 	}
 	return w.RoundTripper.RoundTrip(r)
+}
+
+func TestASignOutFindsItsSessionsByIndex(t *testing.T) {
+	s, ctx := testService(t)
+	err := s.Store.InTx(ctx, func(ctx context.Context, tx *db.Tx) error {
+		if _, err := tx.Exec(ctx, `SET LOCAL enable_seqscan=off`); err != nil {
+			return err
+		}
+		rows, err := tx.Query(ctx, `EXPLAIN SELECT 1 FROM sessions WHERE revoked_at IS NULL AND `+startedBySQL, "a:b:", "", true)
+		if err != nil {
+			return err
+		}
+		plan, err := pgx.CollectRows(rows, pgx.RowTo[string])
+		if text := strings.Join(plan, "\n"); err == nil && (!strings.Contains(text, "sessions_method") || !strings.Contains(text, "Index Cond")) {
+			t.Errorf("not by the index:\n%s", text)
+		}
+		return err
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
 }

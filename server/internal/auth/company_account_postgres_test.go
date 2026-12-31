@@ -58,7 +58,7 @@ func TestPostgresHostedSignInFindsACompanyAccount(t *testing.T) {
 		if _, err = tx.Exec(ctx, `UPDATE users SET made_by_company='team' WHERE id=$1`, id); err != nil {
 			return err
 		}
-		before, err = s.CreateCompanySessionTx(ctx, tx, id, "team")
+		before, err = s.CreateCompanySessionTx(ctx, tx, id, "team", "")
 		return err
 	}); err != nil {
 		t.Fatal(err)
@@ -238,7 +238,7 @@ func TestPostgresAClaimedAccountEndsEarlierAccess(t *testing.T) {
 		if _, err = tx.Exec(ctx, `UPDATE users SET made_by_company='team' WHERE id=$1`, id); err != nil {
 			return err
 		}
-		_, err = s.CreateCompanySessionTx(ctx, tx, id, "team")
+		_, err = s.CreateCompanySessionTx(ctx, tx, id, "team", "")
 		return err
 	}); err != nil {
 		t.Fatal(err)
@@ -254,7 +254,7 @@ func TestPostgresAClaimedAccountEndsEarlierAccess(t *testing.T) {
 	exec(`INSERT INTO paperboat.api_tokens(id,account_id,name,secret_hash,expires_at) VALUES('tok_'||$1,$2,'ci',sha256(convert_to($1,'UTF8')),now()+interval '1 day')`, x, id)
 	// A team's token and key act as this person too.
 	exec(`INSERT INTO paperboat.api_tokens(id,account_id,team_id,name,secret_hash,expires_at) VALUES('team_tok_'||$1,$2,$3,'ci',sha256(convert_to('t'||$1,'UTF8')),now()+interval '1 day')`, x, id, team)
-	exec(`INSERT INTO paperboat.recipes(id,token_id,account_id,name,source,canonical,auth_hash,expires_at) VALUES('recipe_'||$1,substr(md5($1),1,10),$2,'ci','','{"expires":"90d"}',sha256(convert_to('r'||$1,'UTF8')),now()+interval '1 day')`, x, id)
+	exec(`INSERT INTO paperboat.recipes(id,token_id,account_id,name,auth_hash,expires_at) VALUES('recipe_'||$1,substr(md5($1),1,10),$2,'ci',sha256(convert_to('r'||$1,'UTF8')),now()+interval '1 day')`, x, id)
 	exec(`INSERT INTO paperboat.mcp_authorizations(consent_id,user_id,subject,client_id,client_name) VALUES('agent'||$1,$2,'subject','client','Editor')`, x, id)
 	exec(`INSERT INTO paperboat.user_machines(id,user_id,environment_id,alias,platform,architecture,workspace_root,state,seat_state,online,installation_generation) VALUES($1,$2,$1,'m-'||md5($1),'linux','amd64','/workspace','online','occupied',true,1)`, machine, id)
 	// A computer the team owns, joined by this account and with its pb login on it.

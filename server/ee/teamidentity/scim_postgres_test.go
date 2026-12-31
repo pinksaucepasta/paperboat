@@ -208,7 +208,7 @@ func TestPostgresSCIMOkta(t *testing.T) {
 	}
 
 	// Deactivated: out in the same request, without a sync. Sent again, nothing more happens.
-	f.exec(`INSERT INTO paperboat.recipes(id,token_id,account_id,team_id,name,source,canonical,auth_hash,expires_at) VALUES($1,substr(md5($1),1,10),$2,$3,'r','','{"expires":"90d"}',sha256(convert_to($1,'UTF8')),now()+interval '1 day')`, "recipe_"+f.x, alice, f.team)
+	f.exec(`INSERT INTO paperboat.recipes(id,token_id,account_id,team_id,name,auth_hash,expires_at) VALUES($1,substr(md5($1),1,10),$2,$3,'r',sha256(convert_to($1,'UTF8')),now()+interval '1 day')`, "recipe_"+f.x, alice, f.team)
 	off := patch(`{"op":"replace","value":{"active":false}}`)
 	if out := f.want(200, "PATCH", "/Users/"+id, off); out["active"] != false {
 		t.Fatalf("deactivated: %v", out)
@@ -770,7 +770,7 @@ func TestPostgresSCIMListedAgainOrInvitedDuringARemoval(t *testing.T) {
 	}
 	f.sync()
 	for _, who := range []string{same, anew} {
-		f.exec(`INSERT INTO paperboat.recipes(id,token_id,account_id,team_id,name,source,canonical,auth_hash,expires_at) VALUES($1,substr(md5($1),1,10),$2,$3,$2,'','{"expires":"90d"}',sha256(convert_to($1,'UTF8')),now()+interval '1 day')`, "recipe_"+who, who, f.team)
+		f.exec(`INSERT INTO paperboat.recipes(id,token_id,account_id,team_id,name,auth_hash,expires_at) VALUES($1,substr(md5($1),1,10),$2,$3,$2,sha256(convert_to($1,'UTF8')),now()+interval '1 day')`, "recipe_"+who, who, f.team)
 	}
 	people := teams.NewService(f.store)
 	generation := uint64(f.count(`SELECT generation FROM paperboat.teams WHERE team_id=$1`, f.team))

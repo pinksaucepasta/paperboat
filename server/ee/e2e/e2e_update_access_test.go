@@ -26,7 +26,7 @@ const killedWorker = 10 * time.Second
 
 // TestE2EUpdateAccess updates a team's machine twice while a computer has an idle terminal and pb ssh to it, which keep the
 // first worker alive. After each update that computer's new streams, still served by the first worker, open as fast as before,
-// and a computer without a session gets a worker that serves it. Access taken away then ends the streams on the first worker as fast
+// and a computer without a session gets the newest worker. Access taken away then ends the streams on the first worker as fast
 // as on the newest: it, and not the computer, has to do it, so both computers are cut off from the server. A worker killed
 // hard is replaced for the computer that had it by the next one.
 func TestE2EUpdateAccess(t *testing.T) {
@@ -108,10 +108,11 @@ func TestE2EUpdateAccess(t *testing.T) {
 	update(builds[1])
 	e.newStreams(third, updated, nil)
 	newest := worker(third)
-	// The computers new to the machine should have the newest worker each. Over a relay they do; on this direct route they
-	// still land on an older one at times, at full speed and with their access ending as fast, so it is only told here.
+	// A computer new to the machine gets the worker that is the newest when it comes: the relay sends it nowhere else.
 	now := worker(holder)
-	t.Logf("workers: %s has %s, had %s; %s has %s, %s has %s", holder, now, first, second, middle, third, newest)
+	if middle == first || newest == first || newest == middle {
+		t.Errorf("workers: %s has %s, had %s; %s has %s, %s has %s: a new computer did not get the newest one", holder, now, first, second, middle, third, newest)
+	}
 	if now != first {
 		t.Errorf("%s left the worker of its open streams", holder)
 	}

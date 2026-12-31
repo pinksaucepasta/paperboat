@@ -569,6 +569,25 @@ class FilesModel extends ChangeNotifier {
       ? _core.chooseSaveFolder()
       : _core.inboxSaveAgain();
 
+  /// The deletes that can still be undone, or are under way, and what ends Undo.
+  final _deletes = <Future<void>>{};
+  VoidCallback? _endUndo;
+
+  void deleting(Future<void> done, VoidCallback endUndo) {
+    _endUndo = endUndo;
+    _deletes.add(done);
+    unawaited(done.whenComplete(() => _deletes.remove(done)));
+  }
+
+  /// Ends Undo and returns when what was deleted is gone; a machine that does not answer is not waited for longer.
+  Future<void> finishDeletes() async {
+    if (_deletes.isEmpty) return;
+    _endUndo?.call();
+    await Future.wait(
+      _deletes,
+    ).timeout(const Duration(seconds: 10), onTimeout: () => const []);
+  }
+
   /// Hides a file while its delete can still be undone.
   void hide(String id) {
     _hidden.add(id);

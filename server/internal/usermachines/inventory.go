@@ -101,14 +101,16 @@ func (s *Service) listInventory(ctx context.Context, account string, opts Invent
  UNION ALL SELECT p.id,CASE WHEN ` + phoneOnline + ` THEN '0' ELSE '1' END||lower(p.name),true` + phoneFilter + `) i`
 	page := fmt.Sprintf(`) AS x WHERE $%d::text IS NULL OR (x.k,x.id) > ($%d::text,$%d::text) ORDER BY x.k,x.id LIMIT $%d OFFSET $%d`, n+1, n+1, n+2, n+3, n+4)
 	ids := []string{}
-	var loaded []dbsqlc.UserMachine
+	var out []UserMachine
+	var items []*UserMachine // the computers of out
+	var unleased []string
 	phonesByID := map[string]UserMachine{}
 	keys := map[string]string{}
 	recipes := map[string]string{}
 	// The page's ids and their rows come from one snapshot: read separately, a machine retired (disconnected,
 	// revoked, deleted) between the two reads failed the whole list with 500.
 	err := s.db.InReadOnlySnapshotKeepingPlans(ctx, func(ctx context.Context, tx *db.Tx) error {
-		ids, total = ids[:0], -1
+		ids, total, unleased = ids[:0], -1, nil
 		phoneIDs := []string{}
 		clear(phonesByID)
 		clear(recipes)
@@ -148,45 +150,52 @@ func (s *Service) listInventory(ctx context.Context, account string, opts Invent
 		}
 		// One query for the rows and one for their access description, not a Get (two queries, ~15 function calls
 		// per machine) for each of up to 200 machines: an account with ~50 machines paid seconds per list.
-		if loaded, err = tx.Queries().ListUserMachinesByIDs(ctx, ids); err != nil || len(phoneIDs) == 0 {
+		loaded, err := tx.Queries().ListUserMachinesByIDs(ctx, ids)
+		if err != nil {
 			return err
 		}
-		found, err := phones(ctx, tx, account, phoneIDs, s.now().UTC().Add(-collectWithin))
-		for _, phone := range found {
-			phonesByID[phone.ID] = phone
+		if len(phoneIDs) > 0 {
+			found, err := phones(ctx, tx, account, phoneIDs, s.now().UTC().Add(-collectWithin))
+			if err != nil {
+				return err
+			}
+			for _, phone := range found {
+				phonesByID[phone.ID] = phone
+			}
+		}
+		byID := make(map[string]dbsqlc.UserMachine, len(loaded))
+		for _, row := range loaded {
+			byID[row.ID] = row
+		}
+		out = make([]UserMachine, 0, len(ids))
+		for _, id := range ids {
+			machine, ok := phonesByID[id]
+			if row, computer := byID[id]; computer {
+				machine, ok = mapMachine(row), true
+				machine.Recipe = recipes[id]
+			}
+			if !ok {
+				return fmt.Errorf("machine inventory changed: %w", ErrNotFound)
+			}
+			machine.sortKey = keys[id]
+			out = append(out, machine)
+		}
+		items = make([]*UserMachine, 0, len(out))
+		for i := range out {
+			if out[i].Phone == nil {
+				items = append(items, &out[i])
+			}
+		}
+		if len(items) > 0 {
+			unleased, err = readMachineAccess(ctx, tx, account, items)
 		}
 		return err
 	})
 	if err != nil {
 		return nil, 0, err
 	}
-	if total < 0 {
-		total = 0
-	}
-	byID := make(map[string]dbsqlc.UserMachine, len(loaded))
-	for _, row := range loaded {
-		byID[row.ID] = row
-	}
-	out := make([]UserMachine, 0, len(ids))
-	for _, id := range ids {
-		machine, ok := phonesByID[id]
-		if row, computer := byID[id]; computer {
-			machine, ok = mapMachine(row), true
-			machine.Recipe = recipes[id]
-		}
-		if !ok {
-			return nil, 0, fmt.Errorf("machine inventory changed: %w", ErrNotFound)
-		}
-		machine.sortKey = keys[id]
-		out = append(out, machine)
-	}
-	items := make([]*UserMachine, 0, len(out))
-	for i := range out {
-		if out[i].Phone == nil {
-			items = append(items, &out[i])
-		}
-	}
-	if err := s.describeMachineAccess(ctx, account, items...); err != nil {
+	total = max(total, 0)
+	if err := s.finishMachineAccess(ctx, account, unleased, items); err != nil {
 		return nil, 0, err
 	}
 	if err := s.describeManagedSSH(ctx, account, items...); err != nil {
