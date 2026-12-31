@@ -35,6 +35,7 @@ var sealedTargets = []struct{ table, column string }{
 	{"user_totp", "secret_cipher"},
 	{"user_totp", "next_secret_cipher"},
 	{"sign_in_providers", "client_secret_cipher"},
+	{"team_oidc_providers", "client_secret_cipher"},
 	{"audit_stream_destinations", "secrets"},
 	{"recipes", "sealed"},
 	{"tunnel_routes", "sealed_rules"},

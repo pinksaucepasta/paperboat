@@ -192,7 +192,7 @@ function PickTeam({ machine, onDone }: { machine: Target; onDone: () => void }) 
     const waiting = !shared && (read.data?.waiting.includes(machine.id) ?? false)
     // Why the team can't be picked, after its name in the list.
     const refused = needsSso(team)
-      ? "sign in with its SSO first"
+      ? "needs company sign-in"
       : read.data?.suspended
         ? "suspended"
         : read.isError

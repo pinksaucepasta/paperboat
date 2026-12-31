@@ -798,7 +798,7 @@ with `team_sso_required` while Require SSO is on, working when exempt and when i
 The Windows run of `sso_windows.py` itself is not part of this row.
 
 The SSO team (`E2E_SSO_TEAM` / `SMOKE_SSO_TEAM`, default `paperboat-smoke-sso`: the operator's team whose WorkOS organization has the fixture
-IdP's SAML connection and the verified domain, with the SSO and SCIM add-ons) is the only fixture the copies share. Its steps run under one
+IdP's SAML connection and the verified domain, with the SAML add-on) is the only fixture the copies share. Its steps run under one
 lock on the controller (`smoke_g39.team_lock`, an flock every cell process takes), so copies run at the same time and take turns only there:
 JIT provisioning on (the API; the SSO user becomes a member by signing in), the cell's second account invited and accepted with
 `pb team accept`, the identity parts, SSO sign-in, Require SSO, the as-found check; a cleanup takes the second account out again and turns

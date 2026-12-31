@@ -113,7 +113,7 @@ func (s *WorkspaceService) Overview(ctx context.Context, account, team string) (
 		if err != nil {
 			return err
 		}
-		out.Limits, out.BrowserSignInRequired, out.SeatsGranted, out.SSOAddon, out.SCIMAddon = overview.Usage, overview.Gated, overview.Seats, overview.SSO, overview.SCIM
+		out.Limits, out.BrowserSignInRequired, out.SeatsGranted, out.SAMLAddon = overview.Usage, overview.Gated, overview.Seats, overview.SAML
 		addProductLimits(&out, team != "")
 		return s.usageOverviewTx(ctx, tx, &out)
 	})

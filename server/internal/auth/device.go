@@ -22,6 +22,7 @@ import (
 	"github.com/pinksaucepasta/paperboat/server/internal/db"
 	"github.com/pinksaucepasta/paperboat/server/internal/db/dbsqlc"
 	serverdiagnostics "github.com/pinksaucepasta/paperboat/server/internal/diagnostics"
+	"github.com/pinksaucepasta/paperboat/server/internal/emailpolicy"
 	"github.com/pinksaucepasta/paperboat/server/internal/ipblocks"
 	"github.com/pinksaucepasta/paperboat/server/internal/machineevents"
 	"github.com/pinksaucepasta/paperboat/server/internal/secrets"
@@ -625,6 +626,16 @@ func (s *DeviceService) Decide(ctx context.Context, userCode, userID string, app
 	return s.Request(ctx, userCode)
 }
 
+// ConfirmFirst reports whether the account must confirm its email before it can add this computer.
+func (s *DeviceService) ConfirmFirst(ctx context.Context, userID string) (bool, error) {
+	err := s.db.InTx(ctx, func(ctx context.Context, tx *db.Tx) error { return emailpolicy.ConfirmedTx(ctx, tx, userID) })
+	var confirm *emailpolicy.ConfirmFirstError
+	if errors.As(err, &confirm) {
+		return true, nil
+	}
+	return false, err
+}
+
 // approvedWorkspace resolves the destination of an approval into the team to enroll into
 // (invalid for Personal). A device that is not joining takes no destination.
 func (s *DeviceService) approvedWorkspace(ctx context.Context, tx *db.Tx, enroll bool, userID, workspaceID string) (sql.NullString, error) {
@@ -634,6 +645,9 @@ func (s *DeviceService) approvedWorkspace(ctx context.Context, tx *db.Tx, enroll
 			return sql.NullString{}, &DeviceError{Code: "validation_failed"}
 		}
 		return sql.NullString{}, nil
+	}
+	if err := emailpolicy.ConfirmedTx(ctx, tx, userID); err != nil {
+		return sql.NullString{}, err
 	}
 	if workspaceID == "" {
 		return sql.NullString{}, &DeviceError{Code: "workspace_required"}

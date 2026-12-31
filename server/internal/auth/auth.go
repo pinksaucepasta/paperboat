@@ -95,6 +95,8 @@ type SignInVerifier interface {
 }
 
 type CallbackInput struct {
+	// Session is the one that is open in this browser, or empty.
+	Session      string
 	Code         string
 	RedirectURI  string
 	State        string
@@ -181,6 +183,7 @@ func (s *Service) VerifyCallback(ctx context.Context, input CallbackInput) (User
 	sessionID := newID("session")
 	var created bool
 	var known string // the account a refused sign-in was for
+	company := profile.AuthenticationMethod == methodSSO
 	err = s.db.InTx(ctx, func(ctx context.Context, tx *db.Tx) error {
 		q := tx.Queries()
 		if err := ipblocks.Check(ctx, tx, audit.ClientFrom(ctx).IP); err != nil {
@@ -195,6 +198,9 @@ func (s *Service) VerifyCallback(ctx context.Context, input CallbackInput) (User
 			// nothing else (not that the address has an account, not that it must verify first).
 			if banErr := checkNotBanned(ctx, tx, accountID, canonical, profile.Subject); banErr != nil {
 				return banErr
+			}
+			if company && taken != nil {
+				return ErrCompanyAccountFirst
 			}
 			return err
 		}
@@ -215,15 +221,47 @@ func (s *Service) VerifyCallback(ctx context.Context, input CallbackInput) (User
 			return err
 		}
 		created = !existed
+		var connection string
+		said := canonical // the address the provider named; a company's never replaces the account's
+		if company {
+			if connection, err = companyConnectionTx(ctx, tx, profile.OrganizationID); err != nil {
+				return err
+			}
+			if existed {
+				if err = companyOpensTx(ctx, tx, accountID, input.Session, connection); err != nil {
+					return err
+				}
+				// The company's word proves no mailbox: the account keeps its own address.
+				if err = tx.QueryRow(ctx, `SELECT email_verified,primary_email,coalesce(canonical_email,canonical_email_address(primary_email)) FROM users WHERE id=$1`, accountID).Scan(&profile.EmailVerified, &profile.Email, &canonical); err != nil {
+					return err
+				}
+			} else {
+				profile.EmailVerified = false
+			}
+		}
 		row, err := q.UpsertProviderUser(ctx, dbsqlc.UpsertProviderUserParams{CanonicalEmail: sql.NullString{String: canonical, Valid: !legacy}, UserID: accountID, WorkosSubject: profile.Subject, PrimaryEmail: strings.ToLower(strings.TrimSpace(profile.Email)), EmailVerified: profile.EmailVerified, DisplayName: profile.DisplayName})
 		if err != nil {
 			return err
 		}
 		user = User{ID: row.ID, ProviderSubject: row.WorkosSubject, PrimaryEmail: row.PrimaryEmail, EmailVerified: row.EmailVerified, DisplayName: row.DisplayName, Status: row.Status, Role: Role(row.Role), CreatedAt: row.CreatedAt}
-		if err = recordTeamSignInTx(ctx, tx, user.ID, canonical, profile); err != nil {
+		if company && created {
+			if _, err = tx.Exec(ctx, `UPDATE users SET made_by_company=$2 WHERE id=$1`, user.ID, connection); err != nil {
+				return err
+			}
+		} else if !company && profile.EmailVerified {
+			if err = claimAccountTx(ctx, tx, user.ID); err != nil {
+				return err
+			}
+		}
+		if err = recordTeamSignInTx(ctx, tx, user.ID, said, profile); err != nil {
 			return err
 		}
 		err = q.CreateBrowserSession(ctx, dbsqlc.CreateBrowserSessionParams{ID: sessionID, UserID: user.ID, SessionHash: sessionHash, CsrfHash: csrfHash, ExpiresAt: expiresAt, WorkosSessionID: sql.NullString{String: profile.SessionID, Valid: profile.SessionID != ""}, WorkosSubject: sql.NullString{String: profile.Subject, Valid: true}, WorkosRefreshTokenCiphertext: refreshCiphertext, WorkosAccessExpiresAt: sql.NullTime{Time: profile.AccessExpiresAt, Valid: !profile.AccessExpiresAt.IsZero()}})
+		if err == nil && company {
+			if _, err = tx.Exec(ctx, `UPDATE sessions SET by_company=true WHERE id=$1`, sessionID); err == nil {
+				_, err = tx.Exec(ctx, `UPDATE users SET saml_reaches=true WHERE id=$1 AND NOT saml_reaches`, user.ID)
+			}
+		}
 		if err != nil {
 			return err
 		}
@@ -317,7 +355,8 @@ func (s *Service) AuthenticateRequest(ctx context.Context, r *http.Request) (Use
 		}
 		return User{}, Session{}, err
 	}
-	if s.providerEncryptionKey != "" {
+	// A team's company sign-in made the session: no session of the provider stands behind it.
+	if s.providerEncryptionKey != "" && !row.CompanyTeamID.Valid {
 		if !row.WorkosSessionID.Valid || !row.WorkosAccessExpiresAt.Valid {
 			return User{}, Session{}, ErrUnauthenticated
 		}

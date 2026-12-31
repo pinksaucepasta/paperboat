@@ -48,6 +48,86 @@ export interface paths {
         patch: operations["patch_v1_mcp_client"];
         trace?: never;
     };
+    "/v1/mcp-clients/{id}/approve": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Approve an AI agent that waits
+         * @description Browser session only (never a CLI or API token, so an agent cannot approve itself). 403 confirm_email_first while only a company's sign-in has opened the account. Agents of other accounts need no approval; approving one changes nothing.
+         */
+        post: operations["post_v1_mcp_client_approve"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/v1/teams/{team_id}/agents": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * List the AI agents of a team's members
+         * @description Members see their own connected agents, the owner and admins everybody's, newest first. One removed from the team is left out.
+         */
+        get: operations["get_v1_team_agents"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/v1/teams/{team_id}/agents/{id}/approve": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Approve your AI agent for a team that requires its company sign-in
+         * @description Your own agent, with a company sign-in that stands: 403 team_sso_required otherwise. It keeps the approval when the sign-in runs out. Refused to API tokens and agents: 403 person_required.
+         */
+        post: operations["post_v1_team_agent_approve"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/v1/teams/{team_id}/agents/{id}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        post?: never;
+        /**
+         * Remove an AI agent from a team
+         * @description By the owner, an admin or its own person. The agent stays connected to its person's account and is refused in this team until they connect it anew.
+         */
+        delete: operations["delete_v1_team_agent"];
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/v1/mcp-tool-calls": {
         parameters: {
             query?: never;
@@ -440,7 +520,7 @@ export interface paths {
         put?: never;
         /**
          * Issue an exact native machine-service credential
-         * @description CLI-only. Authorizes an exact machine_service machine ID plus tcp:<port> or udp:<port> independently of terminal sessions. Machine services use a capability-only access session and bind installation, boot, authorization-source and announcement generations. The five-minute credential expiry limits admission; admitted streams require renewable runtime authority at most 30 seconds long. Native traffic remains end-to-end encrypted. A 409 service_not_announced means the machine has not announced the port yet; retry after the Retry-After seconds. A 403 port_blocked_by_owner or port_blocked_by_team means that an access rule of the machine's owner or of the team blocks this port; only a caller who may use private access on the machine otherwise gets it.
+         * @description CLI-only. Authorizes an exact machine_service machine ID plus tcp:<port> or udp:<port> independently of terminal sessions. Machine services use a capability-only access session and bind installation, boot, authorization-source and announcement generations. The five-minute credential expiry limits admission; admitted streams require renewable runtime authority at most 30 seconds long. Native traffic remains end-to-end encrypted. A 409 service_not_announced means the machine has not announced the port yet; retry after the Retry-After seconds.
          */
         post: operations["post_v1_native_private_access_grants"];
         delete?: never;
@@ -696,46 +776,6 @@ export interface paths {
         put?: never;
         /** Record tunnel node heartbeat */
         post: operations["post_v1_nodes_heartbeat"];
-        delete?: never;
-        options?: never;
-        head?: never;
-        patch?: never;
-        trace?: never;
-    };
-    "/v1/nodes/error-reports": {
-        parameters: {
-            query?: never;
-            header?: never;
-            path?: never;
-            cookie?: never;
-        };
-        get?: never;
-        put?: never;
-        /**
-         * Take one error report of a relay or an edge
-         * @description Sent with the node's own credential, which says which node and which of the two programs it is. The report holds fixed words only; one outside them is refused. It goes to the error tracker.
-         */
-        post: operations["post_v1_node_error_report"];
-        delete?: never;
-        options?: never;
-        head?: never;
-        patch?: never;
-        trace?: never;
-    };
-    "/v1/nodes/log-lines": {
-        parameters: {
-            query?: never;
-            header?: never;
-            path?: never;
-            cookie?: never;
-        };
-        get?: never;
-        put?: never;
-        /**
-         * Take log lines of a relay or an edge
-         * @description Sent with the node's own credential, which says which node and which of the two programs it is. A line holds fixed words and the fields a line may have; anything else is left out. They go to the error tracker.
-         */
-        post: operations["post_v1_node_log_lines"];
         delete?: never;
         options?: never;
         head?: never;
@@ -1848,114 +1888,6 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
-    "/v1/environment-vault/passkeys": {
-        parameters: {
-            query?: never;
-            header?: never;
-            path?: never;
-            cookie?: never;
-        };
-        /**
-         * List the passkeys that unlock the vault in the console
-         * @description The person's own browser session only, never a token, pb or an agent.
-         */
-        get: operations["get_v1_environment_vault_passkeys"];
-        put?: never;
-        /**
-         * Add a passkey that unlocks the vault in the console
-         * @description The person's own browser session only. At most five (passkey_limit). The server cannot open wrapped_key.
-         */
-        post: operations["post_v1_environment_vault_passkeys"];
-        delete?: never;
-        options?: never;
-        head?: never;
-        patch?: never;
-        trace?: never;
-    };
-    "/v1/environment-vault/passkey-keys": {
-        parameters: {
-            query?: never;
-            header?: never;
-            path?: never;
-            cookie?: never;
-        };
-        /**
-         * The signed public keys of the vault's passkeys
-         * @description What a client needs to wrap a new vault password for every passkey. It checks each signature with the vault's writer key first. Wrapped keys are never here.
-         */
-        get: operations["get_v1_environment_vault_passkey_keys"];
-        put?: never;
-        post?: never;
-        delete?: never;
-        options?: never;
-        head?: never;
-        patch?: never;
-        trace?: never;
-    };
-    "/v1/environment-vault/passkeys/{credential_id}": {
-        parameters: {
-            query?: never;
-            header?: never;
-            path?: never;
-            cookie?: never;
-        };
-        get?: never;
-        put?: never;
-        post?: never;
-        /**
-         * Remove a vault passkey
-         * @description The person's own browser session only, never a token, pb or an agent.
-         */
-        delete: operations["delete_v1_environment_vault_passkey"];
-        options?: never;
-        head?: never;
-        /**
-         * Rename a vault passkey
-         * @description The person's own browser session only, never a token, pb or an agent.
-         */
-        patch: operations["patch_v1_environment_vault_passkey"];
-        trace?: never;
-    };
-    "/v1/environment-vault/passkeys/{credential_id}/used": {
-        parameters: {
-            query?: never;
-            header?: never;
-            path?: never;
-            cookie?: never;
-        };
-        get?: never;
-        put?: never;
-        /**
-         * Note that a passkey unlocked the vault
-         * @description The person's own browser session only, never a token, pb or an agent.
-         */
-        post: operations["post_v1_environment_vault_passkey_used"];
-        delete?: never;
-        options?: never;
-        head?: never;
-        patch?: never;
-        trace?: never;
-    };
-    "/v1/environment-vault/passkey-offer/answer": {
-        parameters: {
-            query?: never;
-            header?: never;
-            path?: never;
-            cookie?: never;
-        };
-        get?: never;
-        put?: never;
-        /**
-         * Do not offer a vault passkey to this account again
-         * @description The person's own browser session only, never a token, pb or an agent.
-         */
-        post: operations["post_v1_environment_vault_passkey_offer_answer"];
-        delete?: never;
-        options?: never;
-        head?: never;
-        patch?: never;
-        trace?: never;
-    };
     "/v1/admin/mint/signing-keys": {
         parameters: {
             query?: never;
@@ -2243,7 +2175,10 @@ export interface paths {
         };
         get?: never;
         put?: never;
-        /** Approve a CLI machine request */
+        /**
+         * Approve a CLI machine request
+         * @description 403 confirm_email_first: a company's sign-in made this account and its person has not signed in to it on the usual page yet, so it cannot add a machine; details.email is the address and details.console_url the sign-in page.
+         */
         post: operations["post_v1_auth_device_requests_user_code_approve"];
         delete?: never;
         options?: never;
@@ -2567,7 +2502,7 @@ export interface paths {
         put?: never;
         /**
          * Set up this machine
-         * @description Registers or transitions the authenticated CLI machine to the unified service composition using its stable Ed25519 identity.
+         * @description Registers or transitions the authenticated CLI machine to the unified service composition using its stable Ed25519 identity. 403 confirm_email_first: a company's sign-in made this account and its person has not signed in to it on the usual page yet, so it cannot add a machine; details.email is the address and details.console_url the sign-in page.
          */
         post: operations["post_v1_machines_setup"];
         delete?: never;
@@ -2649,7 +2584,10 @@ export interface paths {
         };
         get?: never;
         put?: never;
-        /** Start dashboard-owned machine enrollment */
+        /**
+         * Start dashboard-owned machine enrollment
+         * @description 403 confirm_email_first: a company's sign-in made this account and its person has not signed in to it on the usual page yet, so it cannot add a machine; details.email is the address and details.console_url the sign-in page.
+         */
         post: operations["post_v1_user_machine_enrollments"];
         delete?: never;
         options?: never;
@@ -2802,7 +2740,7 @@ export interface paths {
         put?: never;
         /**
          * Create machine pairing
-         * @description Enrollment-token rejections do not claim or modify the enrollment. HTTP 410 enrollment_token_expired means a fresh unclaimed command expired; create a new command. HTTP 409 enrollment_token_used means the command was already claimed, including a claimed journal past expiry; resume only on its original machine. HTTP 400 enrollment_token_invalid covers malformed, unknown and revoked commands. HTTP 400 pairing_platform_unsupported covers unsupported platform/architecture pairs and platforms disabled by policy (the token carries no platform; the install path does). This check occurs before token lookup, claim or allocation. Existing verifier- and identity-bound installation recovery remains separate.
+         * @description Enrollment-token rejections do not claim or modify the enrollment. HTTP 410 enrollment_token_expired means a fresh unclaimed command expired; create a new command. HTTP 409 enrollment_token_used means the command was already claimed, including a claimed journal past expiry; resume only on its original machine. HTTP 400 enrollment_token_invalid covers malformed, unknown and revoked commands. HTTP 400 pairing_platform_unsupported covers unsupported platform/architecture pairs and platforms disabled by policy (the token carries no platform; the install path does). This check occurs before token lookup, claim or allocation. Existing verifier- and identity-bound installation recovery remains separate. 403 confirm_email_first: a company's sign-in made this account and its person has not signed in to it on the usual page yet, so it cannot add a machine; details.email is the address and details.console_url the sign-in page.
          */
         post: operations["post_v1_user_machines_pairings"];
         delete?: never;
@@ -5807,46 +5745,6 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
-    "/v1/admin/sentry/slow-requests": {
-        parameters: {
-            query?: never;
-            header?: never;
-            path?: never;
-            cookie?: never;
-        };
-        /**
-         * The requests and pages the error tracker has recorded times of, the slowest first
-         * @description Current active operator account and separate operator session required. See docs/runbooks/operator-admin.md. Audited before disclosure; unavailable auditing fails closed.
-         */
-        get: operations["get_v1_admin_sentry_slow_requests"];
-        put?: never;
-        post?: never;
-        delete?: never;
-        options?: never;
-        head?: never;
-        patch?: never;
-        trace?: never;
-    };
-    "/v1/admin/sentry/logs": {
-        parameters: {
-            query?: never;
-            header?: never;
-            path?: never;
-            cookie?: never;
-        };
-        /**
-         * The log lines of the programs that the error tracker has, the newest first
-         * @description Current active operator account and separate operator session required. See docs/runbooks/operator-admin.md. Audited before disclosure; unavailable auditing fails closed.
-         */
-        get: operations["get_v1_admin_sentry_logs"];
-        put?: never;
-        post?: never;
-        delete?: never;
-        options?: never;
-        head?: never;
-        patch?: never;
-        trace?: never;
-    };
     "/v1/admin/sentry/issues/{project}/{issue_id}": {
         parameters: {
             query?: never;
@@ -6150,6 +6048,23 @@ export interface paths {
          * @description Authenticated, CSRF-protected. Binds a browser-generated ephemeral TLS public-key digest to the exact terminal, browser login, origin and live access role. The response includes the server-authorized machine public key used to verify the end-to-end encrypted stream.
          */
         post: operations["post_v1_terminal_session_browser_ticket"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/v1/operator/email": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Check operator email */
+        post: operations["operator_email"];
         delete?: never;
         options?: never;
         head?: never;
@@ -7187,7 +7102,7 @@ export interface paths {
         put?: never;
         /**
          * Which account a pairing token enrols its machine into, signed
-         * @description For the elevated installer: data.signed is a compact EdDSA JWT (typ paperboat-pairing-owner+jwt, verifiable with /.well-known/jwks.json) with token_sha256 (lowercase hex sha256 of the trimmed token), account_id, email, iat and exp (at most 5 minutes). The installer pins account_id against the managed SSH CA set's owner_account_id. With enrolled true the token must have been used and not have expired: the claims then also carry machine_id, the machine it enrolled, and machine_account_id, the account that machine is kept under (another one when an admin sets up a team's machine again). Otherwise only a pending, unexpired token answers: invalid, cancelled, revoked or removed (400 enrollment_token_invalid), already claimed (409 enrollment_token_used) and expired (410 enrollment_token_expired) tokens reveal nothing.
+         * @description For the elevated installer: data.signed is a compact EdDSA JWT (typ paperboat-pairing-owner+jwt, verifiable with /.well-known/jwks.json) with token_sha256 (lowercase hex sha256 of the trimmed token), account_id, email, iat and exp (at most 5 minutes). The installer pins account_id against the managed SSH CA set's owner_account_id. Only a pending, unexpired token answers: invalid, cancelled, revoked or removed (400 enrollment_token_invalid), already claimed (409 enrollment_token_used) and expired (410 enrollment_token_expired) tokens reveal nothing.
          */
         post: operations["post_v1_machines_pairings_owner"];
         delete?: never;
@@ -7797,6 +7712,26 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/v1/workspaces/{ws}/api-tokens/{id}/approve": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Approve your API token for a team that requires its company sign-in
+         * @description Your own token, with a company sign-in that stands: 403 team_sso_required otherwise. It keeps the approval when the sign-in runs out. Refused to API tokens and agents: 403 person_required.
+         */
+        post: operations["post_v1_workspace_api_token_approve"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/v1/teams/{team_id}/identity": {
         parameters: {
             query?: never;
@@ -7828,7 +7763,7 @@ export interface paths {
         put?: never;
         /**
          * Open the WorkOS Admin Portal
-         * @description Creates the team WorkOS organization on first use and returns a short-lived Admin Portal link. Needs the SSO add-on (domain verification, sso) or the SCIM add-on (dsync): 409 sso_needs_addon or scim_needs_addon. A removed add-on runs to the end of the paid period.
+         * @description Creates the team WorkOS organization on first use and returns a short-lived Admin Portal link. domain_verification and sso (SAML) need the SAML add-on: 409 sso_needs_saml_addon; dsync needs a paid Team plan: 409 sso_needs_plan. A removed add-on runs to the end of the paid period. 409 company_oidc_active: the team signs in with its own provider.
          */
         post: operations["team_identity_portal"];
         delete?: never;
@@ -7846,8 +7781,8 @@ export interface paths {
         };
         get?: never;
         /**
-         * Require SSO, session length, JIT
-         * @description Turning Require SSO on answers 409 sso_review_required with details.members and details.digest until confirm equals that digest.
+         * Require SSO, session length, JIT, private accounts
+         * @description Turning Require SSO on, or private accounts off, answers 409 sso_review_required with details.members, details.access (the API tokens and AI agents that wait for their person's approval) and details.digest until confirm equals that digest. One of the two at a time: 409 company_one_review.
          */
         put: operations["team_identity_sso"];
         post?: never;
@@ -8210,26 +8145,6 @@ export interface paths {
         patch: operations["patch_v1_me_preferences"];
         trace?: never;
     };
-    "/v1/me/activity": {
-        parameters: {
-            query?: never;
-            header?: never;
-            path?: never;
-            cookie?: never;
-        };
-        get?: never;
-        put?: never;
-        /**
-         * Say that the console is open
-         * @description Counts the person as active today, and as here now for five minutes, in the server's own usage counters; does nothing while the Analytics page reads PostHog. It holds no page and no address. The console sends it at most once a minute, and never with Do Not Track, Global Privacy Control or Share usage statistics off.
-         */
-        post: operations["post_v1_me_activity"];
-        delete?: never;
-        options?: never;
-        head?: never;
-        patch?: never;
-        trace?: never;
-    };
     "/v1/team-inbox/requests/{request_id}/progress": {
         parameters: {
             query?: never;
@@ -8534,7 +8449,7 @@ export interface paths {
         put?: never;
         /**
          * Create a recipe
-         * @description The token is made on the creator's computer (shared/recipe); the server stores sha256(auth) only. API tokens and sessions made from them are refused (403).
+         * @description The token is made on the creator's computer (shared/recipe); the server stores sha256(auth) only. API tokens and sessions made from them are refused (403). 403 confirm_email_first: a company's sign-in made this account and its person has not signed in to it on the usual page yet, so it cannot add a machine; details.email is the address and details.console_url the sign-in page.
          */
         post: operations["post_v1_workspace_recipes"];
         delete?: never;
@@ -8721,28 +8636,6 @@ export interface paths {
         get?: never;
         /** Record what a recipe machine applied */
         put: operations["put_v1_recipe_machine_apply"];
-        post?: never;
-        delete?: never;
-        options?: never;
-        head?: never;
-        patch?: never;
-        trace?: never;
-    };
-    "/v1/recipe-machine/tunnels/{tunnel_id}": {
-        parameters: {
-            query?: never;
-            header?: never;
-            path: {
-                tunnel_id: string;
-            };
-            cookie?: never;
-        };
-        get?: never;
-        /**
-         * Say which recipe entry a tunnel was made from
-         * @description For a machine paired from a recipe, about a tunnel it made. The server then lets in the people the stored recipe names on that entry; the request names nobody.
-         */
-        put: operations["put_v1_recipe_machine_tunnel"];
         post?: never;
         delete?: never;
         options?: never;
@@ -9168,7 +9061,7 @@ export interface paths {
             cookie?: never;
         };
         /**
-         * Operator analytics for the marketing site (aggregates only)
+         * Operator analytics for the marketing site (PostHog, aggregates only)
          * @description Current active operator account and separate operator session required. See docs/runbooks/operator-admin.md. Audited before disclosure; unavailable auditing fails closed.
          */
         get: operations["get_v1_admin_analytics_site"];
@@ -9188,8 +9081,8 @@ export interface paths {
             cookie?: never;
         };
         /**
-         * Operator analytics for the console and product (aggregates only)
-         * @description The numbers come from PostHog once an admin connected one, and from the server's own counters (product_usage_days) until then. Current active operator account and separate operator session required. See docs/runbooks/operator-admin.md. Audited before disclosure; unavailable auditing fails closed.
+         * Operator analytics for the console and product (PostHog, aggregates only)
+         * @description Current active operator account and separate operator session required. See docs/runbooks/operator-admin.md. Audited before disclosure; unavailable auditing fails closed.
          */
         get: operations["get_v1_admin_analytics_console"];
         put?: never;
@@ -9453,8 +9346,8 @@ export interface paths {
         };
         get?: never;
         /**
-         * Purchase, switch or removal of the SSO/SCIM add-on
-         * @description Sets the team add-on (sso, scim, sso_scim; empty removes it) on the team subscription. Adding or switching charges the prorated difference now and needs accept_refund_policy; removing gives no credit and the add-on runs to the end of the paid period.
+         * Purchase or removal of the SAML add-on
+         * @description Sets the team add-on (saml; empty removes it) on the team subscription. Adding charges the prorated amount now and needs accept_refund_policy; removing gives no credit and the add-on runs to the end of the paid period.
          */
         put: operations["workspace_team_addon_change"];
         post?: never;
@@ -10347,7 +10240,7 @@ export interface paths {
         post?: never;
         /**
          * Remove the PostHog project
-         * @description No more events are sent, and the Analytics page shows the server's own numbers.
+         * @description No more events are sent, and the Analytics page has no numbers.
          */
         delete: operations["delete_v1_admin_settings_analytics"];
         options?: never;
@@ -11126,7 +11019,7 @@ export interface paths {
             path?: never;
             cookie?: never;
         };
-        /** List the repositories the team connected (owners and admins) */
+        /** List the GitHub repositories the team connected (owners and admins) */
         get: operations["get_v1_teams_team_id_config_repositories"];
         put?: never;
         /**
@@ -11134,26 +11027,6 @@ export interface paths {
          * @description Only on a server without a GitHub app (feature github_token), else 404 not_on_this_server. The person must be an owner or admin of the team. Takes a fine-grained personal access token that reaches exactly one private repository and cannot change it; the team's machines get it to read that repository. Also replaces the token of a connected repository. 400 github_token_classic, github_token_refused, github_token_no_repositories, github_token_many_repositories, github_token_other_repository or github_token_writes.
          */
         post: operations["post_v1_teams_team_id_config_repositories"];
-        delete?: never;
-        options?: never;
-        head?: never;
-        patch?: never;
-        trace?: never;
-    };
-    "/v1/teams/{team_id}/config-repositories/git": {
-        parameters: {
-            query?: never;
-            header?: never;
-            path?: never;
-            cookie?: never;
-        };
-        get?: never;
-        put?: never;
-        /**
-         * Connect a repository for the team by its address
-         * @description For a repository GitHub's connection does not reach: GitLab, a Git server of one's own, SSH or a path on the machines. The person must be an owner or admin of the team. The server gets no credentials and never contacts the address; each machine reads it with its own. 409 repository_name_taken when another repository of the team has the name.
-         */
-        post: operations["post_v1_teams_team_id_config_repositories_git"];
         delete?: never;
         options?: never;
         head?: never;
@@ -11174,7 +11047,7 @@ export interface paths {
          */
         put: operations["put_v1_teams_team_id_config_repositories_repository_id"];
         post?: never;
-        /** Remove a repository from the team */
+        /** Remove a GitHub repository from the team */
         delete: operations["delete_v1_teams_team_id_config_repositories_repository_id"];
         options?: never;
         head?: never;
@@ -11751,6 +11624,170 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/v1/teams/{team_id}/identity/oidc": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        /**
+         * Save the team's own sign-in provider
+         * @description Keeps the settings as sso.oidc_untested until a test sign-in goes through. address is Okta's domain, Microsoft's tenant ID or the issuer of any other provider; Google needs none. Without client_secret the saved one stays, for the same address and client ID only. Error codes: company_provider_invalid, company_provider_unreachable, company_saml_active, sso_needs_plan.
+         */
+        put: operations["team_identity_oidc"];
+        post?: never;
+        /**
+         * Remove the team's own sign-in provider
+         * @description Removes the settings that wait for a test, or else the provider members sign in with. 409 company_still_required while Require SSO is on.
+         */
+        delete: operations["team_identity_oidc_remove"];
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/v1/teams/{team_id}/identity/oidc/test": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Start a test sign-in
+         * @description Browser only. It sets a cookie that binds the way back to this browser; the answer comes to the callback of every company sign-in, with state tested. Needs a verified domain: 409 company_domain_missing.
+         */
+        post: operations["team_identity_oidc_test"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/v1/teams/{team_id}/identity/domains": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Add a company domain
+         * @description The answer names the TXT record that proves it. 400 company_domain_invalid.
+         */
+        post: operations["team_identity_domain_add"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/v1/teams/{team_id}/identity/domains/{domain}/verify": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Verify a company domain
+         * @description Asks the domain's own name servers for the TXT record. Error codes: company_domain_record_missing, company_domain_lookup_failed, company_domain_taken.
+         */
+        post: operations["team_identity_domain_verify"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/v1/teams/{team_id}/identity/domains/{domain}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        post?: never;
+        /**
+         * Remove a company domain
+         * @description 409 company_still_required for the last one while Require SSO is on.
+         */
+        delete: operations["team_identity_domain_remove"];
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/v1/auth/teams/{team_id}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * The team's sign-in page
+         * @description For anybody with the team's direct link. next is what this visitor can do: sign_in; choose this account or a separate work account; work_only: the account that is open is private and the team takes none; no_access; signed_in when the company sign-in counts and nothing is due; joining while the team adds this person. Somebody who is not signed in gets sign_in. kind saml signs in through the hosted sign-in page. 404 company_sign_in_off.
+         */
+        get: operations["get_v1_auth_teams_team_id"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/v1/auth/teams/{team_id}/start": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Start a company sign-in
+         * @description It sets a cookie that binds the way back to this browser. account this needs a session and its CSRF token and keeps that account; work opens or makes the account of the work address. The answer has url, or organization for a SAML team: the hosted sign-in page is opened with it. Error codes: company_no_access, company_work_only, company_sign_in_off, company_provider_unreachable.
+         */
+        post: operations["post_v1_auth_teams_team_id_start"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/v1/auth/teams/{team_id}/callback": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Finish a company sign-in
+         * @description signed_in: the browser is signed in and the team counts the sign-in. joining: the person's seat is being bought, and the team appears in a moment. tested: an admin's test went through and the settings are in use now. Error codes: company_sign_in_expired, company_provider_refused, company_no_email, company_not_company_address, company_domain_lapsed, company_no_access, company_work_only, company_account_first (details.email: that account), company_connected_elsewhere, company_other_user, account_exists.
+         */
+        post: operations["post_v1_auth_teams_team_id_callback"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
 }
 export type webhooks = Record<string, never>;
 export interface components {
@@ -11771,6 +11808,8 @@ export interface components {
             write_updated_at?: string | null;
             /** @description The name the client gave (MCP clientInfo), when known. */
             client_name?: string | null;
+            /** @description The agent gets nothing before its person approves it: asked where the person's address is or was in a domain that ever had an active SAML connection, because that company could have signed the agent in. Its calls answer 403 agent_approval_required with details.console_url. */
+            needs_approval: boolean;
         };
         /** @description Public half of one generation of the team recording key. */
         RecordingKey: {
@@ -12325,25 +12364,6 @@ export interface components {
             generation: number;
             /** Format: date-time */
             updated_at: string;
-            /** @description What the workspace's access policy decides of this terminal's sharing. */
-            workspace_policy: {
-                /**
-                 * @description Whom the terminal may be shared with (terminal_sharing).
-                 * @enum {string}
-                 */
-                sharing: "anyone" | "emails" | "off";
-                /** @description Who types in it once its team may join, as a rule's src names them (terminal_control). */
-                can_type: string[];
-                /**
-                 * @description What deny rules for everybody leave people: viewer (only watch) or none; empty without such a rule.
-                 * @enum {string}
-                 */
-                everyone: "" | "viewer" | "none";
-                /** @description The allowed addresses that deny rules leave less than everyone, each with what is left. */
-                people: {
-                    [key: string]: "viewer" | "none";
-                };
-            };
         };
         TerminalBrowserAccessPolicyMutation: {
             expected_generation: number;
@@ -13427,6 +13447,8 @@ export interface components {
              * @enum {string}
              */
             admission?: "accepted" | "pending";
+            /** @description For a joining computer that waits for a decision: the account must confirm its email first (sign in once on the usual page); approving answers 403 confirm_email_first until then. */
+            confirm_email?: boolean;
         };
         EnvironmentConnectionDescriptor: {
             /** @constant */
@@ -13565,8 +13587,6 @@ export interface components {
             bytes?: number;
             reason: string;
             revision?: string;
-            /** @description More about the reason: the owner of a file somebody else owns, or, for repository_won, where the machine keeps the version the repository replaced. */
-            detail?: string;
         };
         ConfigSyncStatus: {
             policy: {
@@ -13996,13 +14016,6 @@ export interface components {
         };
         EnvironmentPasswordVaultPut: {
             envelope: string;
-            /** @description With a new password: every passkey of the account, wrapped for it. One left out refuses the change (vault_passkeys_changed). */
-            passkeys?: {
-                /** @description The WebAuthn credential ID, base64url. */
-                id: string;
-                /** @description Standard base64. */
-                wrapped_key: string;
-            }[];
         };
         EnvironmentObservation: {
             /** @constant */
@@ -14703,21 +14716,19 @@ export interface components {
             /** @description An operator's override of the team's seats. */
             seats_granted?: number;
             /**
-             * @description The SSO/SCIM add-on the team pays for.
+             * @description The SAML add-on the team pays for.
              * @enum {string}
              */
-            addon?: "sso" | "scim" | "sso_scim";
+            addon?: "saml";
             /**
              * Format: date-time
              * @description Set once the add-on was removed: it keeps working until then.
              */
             addon_until?: string;
-            /** @description The team may use single sign-on (paid add-on or operator grant). */
-            sso_addon: boolean;
-            /** @description The team may use directory sync (paid add-on or operator grant). */
-            scim_addon: boolean;
             /** @description A new public web tunnel on Paperboat's edges opens only to its owner and the people they add, after signing in, and to access keys (Free plan). Fully public on Pro; a link placed on your own edge is exempt. An existing link's own answer is its effective_access. */
             browser_sign_in_required?: boolean;
+            /** @description The team may use SAML: it pays for the add-on, or an operator granted it. */
+            saml_addon: boolean;
         };
         WorkspaceBillingProduct: {
             code: string;
@@ -15092,10 +15103,10 @@ export interface components {
             period_end?: string;
             cancel_at_period_end: boolean;
             /**
-             * @description Addon is the team's paid SSO/SCIM add-on (sso, scim or sso_scim), empty without one.
+             * @description Addon is the team's paid add-on (saml), empty without one.
              * @enum {string}
              */
-            addon?: "sso" | "scim" | "sso_scim";
+            addon?: "saml";
             /** @description Granted is a support comp: an active plan with no Stripe subscription behind it. */
             granted: boolean;
             revision: number;
@@ -15147,7 +15158,7 @@ export interface components {
             phrase: string;
             actor: {
                 /** @enum {string} */
-                kind: "user" | "api_token" | "recipe" | "agent" | "directory" | "operator" | "machine" | "system" | "deleted_user";
+                kind: "user" | "api_token" | "recipe" | "agent" | "directory" | "operator" | "system" | "deleted_user";
                 id: string;
                 email?: string;
                 /** @description The recipe a machine acted through; kind is recipe. */
@@ -15385,46 +15396,6 @@ export interface components {
         };
         SentryIssuePage: {
             items: components["schemas"]["SentryIssue"][];
-            next_cursor?: string;
-        };
-        SlowRequest: {
-            project: string;
-            name: string;
-            /** @description Its page in the error tracker. */
-            url: string;
-            /** @description Half of the recorded ones took less. */
-            typical_ms: number;
-            /** @description One in twenty of the recorded ones took longer. */
-            slow_ms: number;
-            /**
-             * Format: int64
-             * @description How many were recorded, a sample of all.
-             */
-            count: number;
-            /** Format: date-time */
-            last_seen: string;
-        };
-        SlowRequestPage: {
-            items: components["schemas"]["SlowRequest"][];
-            next_cursor?: string;
-        };
-        LogLine: {
-            id: string;
-            project: string;
-            /** Format: date-time */
-            at: string;
-            level: string;
-            text: string;
-            fields: {
-                [key: string]: string;
-            };
-            /** @description The reference of the error of the same request. */
-            support_reference?: string;
-            /** @description The logs in the error tracker, searched for this text. */
-            url: string;
-        };
-        LogPage: {
-            items: components["schemas"]["LogLine"][];
             next_cursor?: string;
         };
         SentryDetail: {
@@ -16164,8 +16135,6 @@ export interface components {
             public_identity_key: string;
             assigned_ip?: string;
             can_manage: boolean;
-            /** @description Whether the caller may look after the machine: name, icon, keep awake, updates, SSH port, renaming and unpublishing its own ports, front desk and exit node. can_manage holds it; on a team's machine a policy rule with machine_manage gives it alone. */
-            can_maintain: boolean;
             shared: boolean;
             online: boolean;
             network_approved: boolean;
@@ -16295,7 +16264,7 @@ export interface components {
             phrase: string;
             actor: {
                 /** @enum {string} */
-                kind: "user" | "api_token" | "recipe" | "agent" | "directory" | "operator" | "machine" | "system" | "deleted_user";
+                kind: "user" | "api_token" | "recipe" | "agent" | "directory" | "operator" | "system" | "deleted_user";
                 id: string;
                 email?: string;
                 /** @description The recipe a machine acted through; kind is recipe. */
@@ -16465,8 +16434,8 @@ export interface components {
                 policy: ("terminal" | "exec" | "managed_ssh" | "files" | "tunnel_manage" | "private_access")[];
                 /** @description Taken away by a deny, given or not. */
                 blocked: ("terminal" | "exec" | "managed_ssh" | "files" | "tunnel_manage" | "private_access")[];
-                /** @description The machine owner's, whatever the team's policy says. */
-                always: ("terminal" | "exec" | "managed_ssh" | "files" | "tunnel_manage" | "private_access")[];
+                /** @description Ports of private_access that the owner of a personal machine denies there in their Personal policy, such as 22,8000-8100; empty for none, and when blocked has private_access. */
+                blocked_ports: string;
             }[];
         };
         TeamMachineAccessChange: {
@@ -16515,7 +16484,7 @@ export interface components {
                 [key: string]: string[];
             };
         };
-        /** @description Team SSO and directory sync (PLAN F19), as last read from WorkOS. */
+        /** @description Team company sign-in and directory sync (PLAN F19): the team's own OpenID Connect provider, and SAML and the directory as last read from WorkOS. */
         TeamIdentityStatus: {
             organization: boolean;
             can_manage: boolean;
@@ -16528,6 +16497,13 @@ export interface components {
                 domains: {
                     domain: string;
                     state: string;
+                    /**
+                     * @description dns for a domain this server checks by the TXT record named here; absent for one at WorkOS.
+                     * @enum {string}
+                     */
+                    source?: "dns";
+                    record_name?: string;
+                    record_value?: string;
                 }[];
                 required: boolean;
                 session_seconds: number;
@@ -16536,6 +16512,21 @@ export interface components {
                 jit: boolean;
                 exempt: string[];
                 exempt_max: number;
+                /**
+                 * @description How members sign in at the company now; empty: not at all.
+                 * @enum {string}
+                 */
+                kind: "" | "oidc" | "saml";
+                /** @description People may connect the company to an account with another address. */
+                allow_private_accounts: boolean;
+                /** @description The provider members sign in with; its test sign-in went through. */
+                oidc: components["schemas"]["TeamOIDCProvider"] | null;
+                /** @description Settings that wait for a test sign-in. Members use the ones before until then. */
+                oidc_untested: components["schemas"]["TeamOIDCProvider"] | null;
+                /** @description The address to enter at the provider. */
+                callback_url: string;
+                /** @description The team's direct link. */
+                sign_in_url: string;
             };
             directory: {
                 directory: null | {
@@ -16554,8 +16545,9 @@ export interface components {
                 synced_at?: string;
                 error?: string;
             };
-            sso_addon: boolean;
-            scim_addon: boolean;
+            /** @description The team is on a paid Team plan, which company sign-in with OpenID Connect and directory sync are part of. */
+            paid: boolean;
+            saml_addon: boolean;
         } & {
             [key: string]: unknown;
         };
@@ -16952,7 +16944,7 @@ export interface components {
             config?: {
                 repository: string;
             };
-            tunnels?: {
+            tunnel?: {
                 [key: string]: unknown;
             }[];
         } & {
@@ -17178,6 +17170,10 @@ export interface components {
             revoked_at?: string;
             scope?: components["schemas"]["ApiTokenScopeEntry"][];
             permissions?: components["schemas"]["ApiTokenPermissions"];
+            /** @description The team refuses the token until its person approves it once after a company sign-in. */
+            needs_approval?: boolean;
+            /** @description The caller made it, and so is the one who can approve it. */
+            mine: boolean;
         };
         EnvVaultWrap: {
             /** @enum {string} */
@@ -17239,18 +17235,16 @@ export interface components {
             team_id?: string;
             /** @description machine:* or the tag that matched. */
             target?: string;
-            /** @description Name of the connected repository the rule chooses. */
+            /** @description Repository URL or absolute path from the rule. */
             repository?: string;
-            /** @description The address of a repository the machine reads with its own credentials. */
-            repository_url?: string;
             branch?: string;
-            /** @description The owner's entry of that repository; absent until it is connected. */
+            /** @description The repository the team connected at this address, or the owner's connected repository with this URL and branch. */
             repository_id?: string;
             /**
-             * @description connect_on_apply: pb config sync apply connects the repository for the owner. not_connected: the team, or in a personal policy the owner, does not have that repository connected, with that branch in a personal policy.
+             * @description connect_on_apply: pb config sync apply connects the repository for the owner.
              * @enum {string}
              */
-            state: "none" | "connected" | "connect_on_apply" | "not_connected";
+            state: "none" | "connected" | "connect_on_apply";
             /**
              * @description The team's policy starts config sync by itself; absent when the owner starts it.
              * @enum {string}
@@ -17587,7 +17581,6 @@ export interface components {
             /** Format: date-time */
             observed_at: string;
             days: number;
-            /** @description The project in PostHog; absent when the numbers are the server's own. */
             url?: string;
             /** Format: int64 */
             online: number;
@@ -18043,8 +18036,6 @@ export interface components {
             /** Format: date-time */
             created_at: string;
             can_manage: boolean;
-            /** @description Whether the caller may rename and unpublish it; can_manage also moves it to another port or address. */
-            can_maintain: boolean;
             /** @description Whether policy lets you reach it; a new service is reachable only by its publisher until a rule allows others. */
             reachable_by_you: boolean;
             /** @description host and subnet, and the apps on them: the machine is not in this service's network now, so nothing in it is reached until it is back; absent when it is there. */
@@ -18753,7 +18744,7 @@ export interface components {
         MainServer: {
             machine_id: string;
             name: string;
-            parts: ("server" | "console" | "admin" | "database" | "storage" | "tracker" | "node" | "watcher")[];
+            parts: ("server" | "console" | "admin" | "database" | "storage" | "node" | "watcher")[];
             version: string;
             address: string;
             /** Format: date-time */
@@ -18883,16 +18874,10 @@ export interface components {
             regions_domains?: "read" | "change";
         };
         TeamConfigRepository: {
-            /**
-             * @description git: connected by its address; each machine reads it with its own credentials.
-             * @enum {string}
-             */
-            provider: "github" | "git";
-            /** @description GitHub's id of the repository, or for git one made from the address. */
+            /** @description GitHub's id of the repository. */
             repository_id: string;
-            /** @description The name a config_sync rule uses, unique in the team. */
             display_name: string;
-            /** @description The repository's address. */
+            /** @description The address a config_sync rule names it by. */
             url: string;
             default_branch: string;
             /** @description The name of the person who connected it. */
@@ -18906,7 +18891,6 @@ export interface components {
             state: "connected" | "ended" | "sign_in_changed";
             /** @description Connected with an access token, not through the GitHub App. Once the server uses the other way, it has to be connected again. */
             access_token: boolean;
-            /** @description Machines that sync from it; 0 for git, which each machine reads as its owner's repository. */
             machine_count: number;
         };
         SelfhostServerRole: {
@@ -19077,11 +19061,11 @@ export interface components {
             events_host: string;
             /** @description The project API key events are sent with. Every browser that sends one has it. */
             events_key: string;
-            /** @description The PostHog the Analytics page reads, an https address without a path; empty: the page shows the server's own numbers. */
+            /** @description The PostHog the Analytics page reads, an https address without a path; empty: none. */
             host: string;
             /** @description The project it reads: a number, or @current. */
             project_id: string;
-            /** @description The stored personal API key can no longer be decrypted: the Analytics page has no numbers until it is entered again, or PostHog is removed. */
+            /** @description The stored personal API key can no longer be decrypted: the Analytics page has no numbers until it is entered again. */
             key_lost?: boolean;
         };
         Links: {
@@ -19139,44 +19123,28 @@ export interface components {
             /** @enum {string} */
             scheme: "http" | "https";
         };
-        EnvironmentVaultPasskeyAdd: {
-            /** @description The vault document whose password was wrapped; another one is refused with vault_conflict. */
-            document_id: string;
-            /** @description The WebAuthn credential ID, base64url. */
-            id: string;
-            name: string;
-            /** @description Standard base64. */
-            salt: string;
-            /** @description Standard base64. */
-            public_key: string;
-            /** @description Standard base64. */
-            signature: string;
-            /** @description Standard base64. */
-            wrapped_key: string;
-            transports: string[];
-        };
-        EnvironmentVaultPasskey: {
-            /** @description The WebAuthn credential ID, base64url. */
-            id: string;
-            name: string;
-            /** @description Standard base64. */
-            salt: string;
-            /** @description Standard base64. */
-            public_key: string;
-            /** @description Standard base64. */
-            signature: string;
-            /** @description What the vault password opens the vault with, wrapped for a key only this passkey's PRF output gives. Standard base64. */
-            wrapped_key: string;
-            transports: string[];
+        TeamOIDCProvider: {
+            /** @enum {string} */
+            kind: "okta" | "microsoft" | "google" | "other";
+            issuer: string;
+            client_id: string;
             /** Format: date-time */
-            created_at: string;
-            /** Format: date-time */
-            last_used_at: string | null;
+            changed_at: string;
         };
-        EnvironmentVaultPasskeys: {
-            passkeys: components["schemas"]["EnvironmentVaultPasskey"][];
-            /** @description The console's one offer to add a passkey was answered, in any browser. */
-            offer_answered: boolean;
+        TeamAgent: {
+            id: string;
+            /** @description What the agent calls itself; empty when it never said. */
+            name: string;
+            account_id: string;
+            email: string;
+            display_name: string;
+            /** Format: date-time */
+            connected_at: string;
+            /** Format: date-time */
+            last_used_at: string;
+            /** @description The team refuses the agent until its person approves it once after a company sign-in. */
+            needs_approval: boolean;
+            mine: boolean;
         };
     };
     responses: {
@@ -19325,6 +19293,127 @@ export interface operations {
                 };
             };
             400: components["responses"]["Error"];
+            401: components["responses"]["Error"];
+            403: components["responses"]["Error"];
+            404: components["responses"]["Error"];
+            503: components["responses"]["Error"];
+        };
+    };
+    post_v1_mcp_client_approve: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": {
+                        data: {
+                            client: components["schemas"]["McpClient"];
+                        };
+                    };
+                };
+            };
+            401: components["responses"]["Error"];
+            403: components["responses"]["Error"];
+            404: components["responses"]["Error"];
+            503: components["responses"]["Error"];
+        };
+    };
+    get_v1_team_agents: {
+        parameters: {
+            query?: {
+                limit?: number;
+                offset?: number;
+            };
+            header?: never;
+            path: {
+                team_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": {
+                        data: {
+                            items: components["schemas"]["TeamAgent"][];
+                            total: number;
+                            pagination: components["schemas"]["InventoryOffsetPagination"];
+                        };
+                    };
+                };
+            };
+            400: components["responses"]["Error"];
+            401: components["responses"]["Error"];
+            403: components["responses"]["Error"];
+            503: components["responses"]["Error"];
+        };
+    };
+    post_v1_team_agent_approve: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                team_id: string;
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": {
+                        data: {
+                            agent: components["schemas"]["TeamAgent"];
+                        };
+                    };
+                };
+            };
+            401: components["responses"]["Error"];
+            403: components["responses"]["Error"];
+            404: components["responses"]["Error"];
+            503: components["responses"]["Error"];
+        };
+    };
+    delete_v1_team_agent: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                team_id: string;
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Removed. */
+            204: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
             401: components["responses"]["Error"];
             403: components["responses"]["Error"];
             404: components["responses"]["Error"];
@@ -21165,90 +21254,6 @@ export interface operations {
             401: components["responses"]["Error"];
         };
     };
-    post_v1_node_error_report: {
-        parameters: {
-            query?: never;
-            header?: never;
-            path?: never;
-            cookie?: never;
-        };
-        requestBody: {
-            content: {
-                "application/json": {
-                    support_reference: string;
-                    /** @enum {string} */
-                    component: "paperboat-relay" | "paperboat-edge";
-                    release: string;
-                    /** @description One of the fixed operations of shared/reporting, as are stage, code and cause. */
-                    operation: string;
-                    stage: string;
-                    code: string;
-                    cause: string;
-                    error_type: string;
-                    error_chain?: string[];
-                    errno?: number;
-                    http_status?: number;
-                    /** @description A source file of the program, never a path on the device. */
-                    source_file?: string;
-                    source_function?: string;
-                    source_line?: number;
-                    /** @description How long ago the failure was: a report waits while the server is away. */
-                    age_seconds?: number;
-                };
-            };
-        };
-        responses: {
-            /** @description The report was taken. */
-            204: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content?: never;
-            };
-            400: components["responses"]["Error"];
-            401: components["responses"]["Error"];
-            429: components["responses"]["Error"];
-            503: components["responses"]["Error"];
-        };
-    };
-    post_v1_node_log_lines: {
-        parameters: {
-            query?: never;
-            header?: never;
-            path?: never;
-            cookie?: never;
-        };
-        requestBody: {
-            content: {
-                "application/json": {
-                    lines: {
-                        /** Format: date-time */
-                        at: string;
-                        /** @enum {string} */
-                        level: "info" | "warn" | "error";
-                        message: string;
-                        support_reference?: string;
-                        fields?: {
-                            [key: string]: string;
-                        };
-                    }[];
-                };
-            };
-        };
-        responses: {
-            /** @description The report was taken. */
-            204: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content?: never;
-            };
-            400: components["responses"]["Error"];
-            401: components["responses"]["Error"];
-            429: components["responses"]["Error"];
-            503: components["responses"]["Error"];
-        };
-    };
     post_v1_edge_routes_desired_state: {
         parameters: {
             query?: never;
@@ -21783,7 +21788,6 @@ export interface operations {
                 content?: never;
             };
             400: components["responses"]["Error"];
-            409: components["responses"]["Error"];
         };
     };
     get_v1_config_repositories_candidates: {
@@ -23851,209 +23855,6 @@ export interface operations {
             409: components["responses"]["Error"];
         };
     };
-    get_v1_environment_vault_passkeys: {
-        parameters: {
-            query?: never;
-            header?: never;
-            path?: never;
-            cookie?: never;
-        };
-        requestBody?: never;
-        responses: {
-            /** @description The account's vault passkeys. */
-            200: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": {
-                        data: components["schemas"]["EnvironmentVaultPasskeys"];
-                    };
-                };
-            };
-            401: components["responses"]["Error"];
-            403: components["responses"]["Error"];
-        };
-    };
-    post_v1_environment_vault_passkeys: {
-        parameters: {
-            query?: never;
-            header?: never;
-            path?: never;
-            cookie?: never;
-        };
-        requestBody: {
-            content: {
-                "application/json": components["schemas"]["EnvironmentVaultPasskeyAdd"];
-            };
-        };
-        responses: {
-            /** @description The account's vault passkeys. */
-            200: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": {
-                        data: components["schemas"]["EnvironmentVaultPasskeys"];
-                    };
-                };
-            };
-            400: components["responses"]["Error"];
-            401: components["responses"]["Error"];
-            403: components["responses"]["Error"];
-            404: components["responses"]["Error"];
-            409: components["responses"]["Error"];
-        };
-    };
-    get_v1_environment_vault_passkey_keys: {
-        parameters: {
-            query?: never;
-            header?: never;
-            path?: never;
-            cookie?: never;
-        };
-        requestBody?: never;
-        responses: {
-            /** @description The passkeys' public keys. */
-            200: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": {
-                        data: {
-                            passkeys: {
-                                /** @description The WebAuthn credential ID, base64url. */
-                                id: string;
-                                name: string;
-                                /** @description Standard base64. */
-                                salt: string;
-                                /** @description Standard base64. */
-                                public_key: string;
-                                /** @description Standard base64. */
-                                signature: string;
-                            }[];
-                        };
-                    };
-                };
-            };
-            401: components["responses"]["Error"];
-            403: components["responses"]["Error"];
-        };
-    };
-    delete_v1_environment_vault_passkey: {
-        parameters: {
-            query?: never;
-            header?: never;
-            path: {
-                credential_id: string;
-            };
-            cookie?: never;
-        };
-        requestBody?: never;
-        responses: {
-            /** @description The account's vault passkeys. */
-            200: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": {
-                        data: components["schemas"]["EnvironmentVaultPasskeys"];
-                    };
-                };
-            };
-            401: components["responses"]["Error"];
-            403: components["responses"]["Error"];
-            404: components["responses"]["Error"];
-        };
-    };
-    patch_v1_environment_vault_passkey: {
-        parameters: {
-            query?: never;
-            header?: never;
-            path: {
-                credential_id: string;
-            };
-            cookie?: never;
-        };
-        requestBody: {
-            content: {
-                "application/json": {
-                    name: string;
-                };
-            };
-        };
-        responses: {
-            /** @description The account's vault passkeys. */
-            200: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": {
-                        data: components["schemas"]["EnvironmentVaultPasskeys"];
-                    };
-                };
-            };
-            400: components["responses"]["Error"];
-            401: components["responses"]["Error"];
-            403: components["responses"]["Error"];
-            404: components["responses"]["Error"];
-        };
-    };
-    post_v1_environment_vault_passkey_used: {
-        parameters: {
-            query?: never;
-            header?: never;
-            path: {
-                credential_id: string;
-            };
-            cookie?: never;
-        };
-        requestBody?: never;
-        responses: {
-            /** @description The account's vault passkeys. */
-            200: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": {
-                        data: components["schemas"]["EnvironmentVaultPasskeys"];
-                    };
-                };
-            };
-            401: components["responses"]["Error"];
-            403: components["responses"]["Error"];
-            404: components["responses"]["Error"];
-        };
-    };
-    post_v1_environment_vault_passkey_offer_answer: {
-        parameters: {
-            query?: never;
-            header?: never;
-            path?: never;
-            cookie?: never;
-        };
-        requestBody?: never;
-        responses: {
-            /** @description The account's vault passkeys. */
-            200: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": {
-                        data: components["schemas"]["EnvironmentVaultPasskeys"];
-                    };
-                };
-            };
-            401: components["responses"]["Error"];
-            403: components["responses"]["Error"];
-        };
-    };
     get_admin_mint_signing_keys: {
         parameters: {
             query?: never;
@@ -25100,6 +24901,7 @@ export interface operations {
             };
             400: components["responses"]["Error"];
             401: components["responses"]["Error"];
+            403: components["responses"]["Error"];
             409: components["responses"]["Error"];
         };
     };
@@ -25510,6 +25312,7 @@ export interface operations {
                 content?: never;
             };
             400: components["responses"]["Error"];
+            403: components["responses"]["Error"];
             /** @description Enrollment token already claimed (enrollment_token_used). */
             409: components["responses"]["Error"];
             /** @description Unclaimed enrollment token expired (enrollment_token_expired). */
@@ -33256,132 +33059,6 @@ export interface operations {
             };
         };
     };
-    get_v1_admin_sentry_slow_requests: {
-        parameters: {
-            query?: {
-                cursor?: string;
-                limit?: number;
-            };
-            header?: never;
-            path?: never;
-            cookie?: never;
-        };
-        requestBody?: never;
-        responses: {
-            /** @description Audited result. Cache-Control: no-store. */
-            200: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": {
-                        data: components["schemas"]["SlowRequestPage"];
-                    };
-                };
-            };
-            /** @description Invalid target, body, pagination or confirmation */
-            400: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["ErrorResponse"];
-                };
-            };
-            /** @description Browser authentication required */
-            401: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["ErrorResponse"];
-                };
-            };
-            /** @description Operator session or capability required */
-            403: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["ErrorResponse"];
-                };
-            };
-            /** @description Evidence, provider or audit unavailable; outcome may require checking target state */
-            503: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["ErrorResponse"];
-                };
-            };
-        };
-    };
-    get_v1_admin_sentry_logs: {
-        parameters: {
-            query?: {
-                q?: string;
-                part?: string;
-                level?: "info" | "warn" | "error";
-                hours?: number;
-                cursor?: string;
-                limit?: number;
-            };
-            header?: never;
-            path?: never;
-            cookie?: never;
-        };
-        requestBody?: never;
-        responses: {
-            /** @description Audited result. Cache-Control: no-store. */
-            200: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": {
-                        data: components["schemas"]["LogPage"];
-                    };
-                };
-            };
-            /** @description Invalid target, body, pagination or confirmation */
-            400: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["ErrorResponse"];
-                };
-            };
-            /** @description Browser authentication required */
-            401: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["ErrorResponse"];
-                };
-            };
-            /** @description Operator session or capability required */
-            403: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["ErrorResponse"];
-                };
-            };
-            /** @description Evidence, provider or audit unavailable; outcome may require checking target state */
-            503: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["ErrorResponse"];
-                };
-            };
-        };
-    };
     get_v1_admin_sentry_issue: {
         parameters: {
             query?: never;
@@ -34077,6 +33754,46 @@ export interface operations {
             503: components["responses"]["Error"];
         };
     };
+    operator_email: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": {
+                    /** Format: email */
+                    email: string;
+                    password?: string;
+                };
+            };
+        };
+        responses: {
+            /** @description Operator authentication step or session */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Invalid request */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Invalid credentials */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+        };
+    };
     operator_setup: {
         parameters: {
             query?: never;
@@ -34090,7 +33807,7 @@ export interface operations {
                     /** Format: email */
                     email: string;
                     password: string;
-                    /** @description The setup token: from an admin's invitation, or for the first operator from the link that `paperboat-server admin operator-setup-token` prints on the server. */
+                    /** @description The setup token: from an admin's invitation, or for the first operator what `paperboat-server admin operator-setup-token` prints on the server. */
                     token: string;
                     /** @description What colleagues see; 1 to 80 characters. */
                     name: string;
@@ -36499,8 +36216,6 @@ export interface operations {
             content: {
                 "application/json": {
                     token: string;
-                    /** @description Ask about the machine a used token enrolled. */
-                    enrolled?: boolean;
                 };
             };
         };
@@ -37826,6 +37541,37 @@ export interface operations {
             503: components["responses"]["Error"];
         };
     };
+    post_v1_workspace_api_token_approve: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                ws: string;
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": {
+                        data: {
+                            api_token: components["schemas"]["ApiToken"];
+                        };
+                    };
+                };
+            };
+            401: components["responses"]["Error"];
+            403: components["responses"]["Error"];
+            404: components["responses"]["Error"];
+            503: components["responses"]["Error"];
+        };
+    };
     team_identity_status: {
         parameters: {
             query?: never;
@@ -37912,6 +37658,7 @@ export interface operations {
                     session_seconds?: number;
                     jit?: boolean;
                     confirm?: string;
+                    allow_private_accounts?: boolean;
                 };
             };
         };
@@ -38864,26 +38611,6 @@ export interface operations {
             400: components["responses"]["Error"];
             401: components["responses"]["Error"];
             404: components["responses"]["Error"];
-        };
-    };
-    post_v1_me_activity: {
-        parameters: {
-            query?: never;
-            header?: never;
-            path?: never;
-            cookie?: never;
-        };
-        requestBody?: never;
-        responses: {
-            /** @description Counted. */
-            204: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content?: never;
-            };
-            401: components["responses"]["Error"];
-            403: components["responses"]["Error"];
         };
     };
     report_team_inbox_transfer_progress: {
@@ -40051,38 +39778,6 @@ export interface operations {
             503: components["responses"]["Error"];
         };
     };
-    put_v1_recipe_machine_tunnel: {
-        parameters: {
-            query?: never;
-            header?: never;
-            path: {
-                tunnel_id: string;
-            };
-            cookie?: never;
-        };
-        requestBody: {
-            content: {
-                "application/json": {
-                    /** @description The key of the entry in the recipe's tunnels (SHA-256 of its canonical JSON without allow). */
-                    entry: string;
-                };
-            };
-        };
-        responses: {
-            /** @description Recorded. */
-            204: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content?: never;
-            };
-            400: components["responses"]["Error"];
-            401: components["responses"]["Error"];
-            403: components["responses"]["Error"];
-            404: components["responses"]["Error"];
-            503: components["responses"]["Error"];
-        };
-    };
     post_v1_machines_machine_id_ssh_authorized_keys: {
         parameters: {
             query?: {
@@ -41230,7 +40925,7 @@ export interface operations {
                     "application/json": components["schemas"]["ErrorResponse"];
                 };
             };
-            /** @description No PostHog to read (analytics_not_configured: only PostHog has the website's visits), PostHog unavailable (analytics_unavailable) or its key refused or no longer readable (analytics_key_needed); evidence, provider or audit unavailable */
+            /** @description Analytics not configured (analytics_not_configured), its key can no longer be read (analytics_key_needed) or provider unavailable (analytics_unavailable); evidence, provider or audit unavailable */
             503: {
                 headers: {
                     [name: string]: unknown;
@@ -41290,7 +40985,7 @@ export interface operations {
                     "application/json": components["schemas"]["ErrorResponse"];
                 };
             };
-            /** @description PostHog unavailable (analytics_unavailable) or its key refused or no longer readable (analytics_key_needed), or the server's own counters unreadable (analytics_read_failed); evidence, provider or audit unavailable */
+            /** @description Analytics not configured (analytics_not_configured), its key can no longer be read (analytics_key_needed) or provider unavailable (analytics_unavailable); evidence, provider or audit unavailable */
             503: {
                 headers: {
                     [name: string]: unknown;
@@ -42081,7 +41776,7 @@ export interface operations {
             content: {
                 "application/json": {
                     /** @enum {string} */
-                    addon: "" | "sso" | "scim" | "sso_scim";
+                    addon: "" | "saml";
                     accept_refund_policy: boolean;
                 };
             };
@@ -44213,7 +43908,7 @@ export interface operations {
                     events_host?: string;
                     /** @description The project API key events are sent with. Every browser that sends one has it. */
                     events_key?: string;
-                    /** @description The PostHog the Analytics page reads, an https address without a path; empty: the page shows the server's own numbers. */
+                    /** @description The PostHog the Analytics page reads, an https address without a path; empty: none. */
                     host?: string;
                     /** @description The project it reads: a number, or @current. */
                     project_id?: string;
@@ -46410,40 +46105,6 @@ export interface operations {
             503: components["responses"]["Error"];
         };
     };
-    post_v1_teams_team_id_config_repositories_git: {
-        parameters: {
-            query?: never;
-            header?: never;
-            path: {
-                team_id: string;
-            };
-            cookie?: never;
-        };
-        requestBody: {
-            content: {
-                "application/json": {
-                    /** @description The address, without a password or token. Another address is another repository. */
-                    external_ref: string;
-                    /** @description The name files use, unique in the team. Left out: the name it has, else the address's last part. */
-                    display_name?: string;
-                    /** @description Default main. */
-                    branch?: string;
-                };
-            };
-        };
-        responses: {
-            /** @description Connected. */
-            204: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content?: never;
-            };
-            400: components["responses"]["Error"];
-            403: components["responses"]["Error"];
-            409: components["responses"]["Error"];
-        };
-    };
     put_v1_teams_team_id_config_repositories_repository_id: {
         parameters: {
             query?: never;
@@ -47702,6 +47363,334 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content?: never;
+            };
+            400: components["responses"]["Error"];
+            401: components["responses"]["Error"];
+            403: components["responses"]["Error"];
+            404: components["responses"]["Error"];
+            409: components["responses"]["Error"];
+            429: components["responses"]["Error"];
+            503: components["responses"]["Error"];
+        };
+    };
+    team_identity_oidc: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                team_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": {
+                    /** @enum {string} */
+                    kind: "okta" | "microsoft" | "google" | "other";
+                    address?: string;
+                    client_id: string;
+                    client_secret?: string;
+                };
+            };
+        };
+        responses: {
+            /** @description Result. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": {
+                        data: components["schemas"]["TeamIdentityStatus"];
+                    };
+                };
+            };
+            400: components["responses"]["Error"];
+            401: components["responses"]["Error"];
+            403: components["responses"]["Error"];
+            404: components["responses"]["Error"];
+            409: components["responses"]["Error"];
+            503: components["responses"]["Error"];
+        };
+    };
+    team_identity_oidc_remove: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                team_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Result. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": {
+                        data: components["schemas"]["TeamIdentityStatus"];
+                    };
+                };
+            };
+            400: components["responses"]["Error"];
+            401: components["responses"]["Error"];
+            403: components["responses"]["Error"];
+            404: components["responses"]["Error"];
+            409: components["responses"]["Error"];
+            503: components["responses"]["Error"];
+        };
+    };
+    team_identity_oidc_test: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                team_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Result. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": {
+                        data: {
+                            /** Format: uri */
+                            url: string;
+                        };
+                    };
+                };
+            };
+            400: components["responses"]["Error"];
+            401: components["responses"]["Error"];
+            403: components["responses"]["Error"];
+            404: components["responses"]["Error"];
+            409: components["responses"]["Error"];
+            503: components["responses"]["Error"];
+        };
+    };
+    team_identity_domain_add: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                team_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": {
+                    domain: string;
+                };
+            };
+        };
+        responses: {
+            /** @description Result. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": {
+                        data: components["schemas"]["TeamIdentityStatus"];
+                    };
+                };
+            };
+            400: components["responses"]["Error"];
+            401: components["responses"]["Error"];
+            403: components["responses"]["Error"];
+            404: components["responses"]["Error"];
+            409: components["responses"]["Error"];
+            503: components["responses"]["Error"];
+        };
+    };
+    team_identity_domain_verify: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                team_id: string;
+                domain: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Result. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": {
+                        data: components["schemas"]["TeamIdentityStatus"];
+                    };
+                };
+            };
+            400: components["responses"]["Error"];
+            401: components["responses"]["Error"];
+            403: components["responses"]["Error"];
+            404: components["responses"]["Error"];
+            409: components["responses"]["Error"];
+            503: components["responses"]["Error"];
+        };
+    };
+    team_identity_domain_remove: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                team_id: string;
+                domain: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Result. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": {
+                        data: components["schemas"]["TeamIdentityStatus"];
+                    };
+                };
+            };
+            400: components["responses"]["Error"];
+            401: components["responses"]["Error"];
+            403: components["responses"]["Error"];
+            404: components["responses"]["Error"];
+            409: components["responses"]["Error"];
+            503: components["responses"]["Error"];
+        };
+    };
+    get_v1_auth_teams_team_id: {
+        parameters: {
+            query?: {
+                invitation?: string;
+            };
+            header?: never;
+            path: {
+                team_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Result in a data envelope. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": {
+                        data: {
+                            team_id: string;
+                            name: string;
+                            /** @enum {string} */
+                            kind: "oidc" | "saml";
+                            /** @enum {string} */
+                            next: "sign_in" | "choose" | "work_only" | "no_access" | "signed_in" | "joining";
+                            /** @description The address of the account that is open in this browser. */
+                            email?: string;
+                        };
+                    };
+                };
+            };
+            400: components["responses"]["Error"];
+            401: components["responses"]["Error"];
+            403: components["responses"]["Error"];
+            404: components["responses"]["Error"];
+            409: components["responses"]["Error"];
+            429: components["responses"]["Error"];
+            503: components["responses"]["Error"];
+        };
+    };
+    post_v1_auth_teams_team_id_start: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                team_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": {
+                    /** @enum {string} */
+                    account: "this" | "work";
+                    invitation?: string;
+                };
+            };
+        };
+        responses: {
+            /** @description Result in a data envelope. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": {
+                        data: {
+                            /** Format: uri */
+                            url?: string;
+                            organization?: string;
+                        };
+                    };
+                };
+            };
+            400: components["responses"]["Error"];
+            401: components["responses"]["Error"];
+            403: components["responses"]["Error"];
+            404: components["responses"]["Error"];
+            409: components["responses"]["Error"];
+            429: components["responses"]["Error"];
+            503: components["responses"]["Error"];
+        };
+    };
+    post_v1_auth_teams_team_id_callback: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                team_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": {
+                    code: string;
+                    state: string;
+                };
+            };
+        };
+        responses: {
+            /** @description Result in a data envelope. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": {
+                        data: {
+                            /** @enum {string} */
+                            state: "signed_in" | "joining" | "tested";
+                            team_id: string;
+                        };
+                    };
+                };
             };
             400: components["responses"]["Error"];
             401: components["responses"]["Error"];

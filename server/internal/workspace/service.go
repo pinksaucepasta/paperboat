@@ -19,7 +19,7 @@ type Item struct {
 	// ApproveNewMachines is set for a team where an owner or admin accepts the machines this member adds.
 	ApproveNewMachines bool `json:"approve_new_machines,omitempty"`
 	// SSORequired is set for a team whose members need a recent SSO sign-in; SSOSignedIn tells the viewer whether
-	// theirs counts (the console labels the team "Needs SSO sign-in" while it does not).
+	// theirs counts (the console labels the team "Needs company sign-in" while it does not).
 	SSORequired bool  `json:"sso_required,omitempty"`
 	SSOSignedIn *bool `json:"sso_signed_in,omitempty"`
 	// DefaultAccess is who can open a new tunnel when its creator does not choose (the policy file's

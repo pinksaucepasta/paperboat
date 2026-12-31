@@ -739,6 +739,7 @@ const lists = [
   ["team", "/team", undefined, false, "acme"],
   ["team-invitations", "/team", click("tab", /^Invitations/), false, "acme"],
   ["team-security", "/team?team=acme&tab=security", undefined, false, "acme"],
+  ["team-sign-in", "/team/sign-in?team=acme", undefined, false, "acme"],
   ["billing", "/billing"],
   ["billing-team", "/billing", undefined, false, "acme"],
   ["account", "/account"],

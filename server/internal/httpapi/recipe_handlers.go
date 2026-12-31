@@ -307,6 +307,7 @@ func writeRecipeError(w http.ResponseWriter, r *http.Request, err error) {
 		writeError(w, r, http.StatusForbidden, "tunnel_people_forbidden", "Your access does not let you choose who can open a tunnel made from this recipe, so nothing changed.")
 	case errors.Is(err, teams.ErrSSORequired), errors.Is(err, workspace.ErrSSORequired):
 		writeWorkspaceError(w, r, workspace.ErrSSORequired)
+	case writeConfirmEmailFirst(w, r, err):
 	case errors.As(err, &file):
 		details := make([]map[string]any, 0, len(file.Errors))
 		for _, e := range file.Errors {

@@ -154,7 +154,8 @@ func checkTx(ctx context.Context, tx *db.Tx, account string, scope Scope) (ssoRe
 	if !member {
 		return false, ErrForbidden
 	}
-	return ssoRequired, nil
+	// An agent may have been removed from a team that asks for no sign-in.
+	return ssoRequired || db.Credential(ctx) != "", nil
 }
 
 func validScope(scope Scope) bool {

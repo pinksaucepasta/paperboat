@@ -18,6 +18,7 @@ import (
 	"github.com/pinksaucepasta/paperboat/server/internal/apitokens"
 	"github.com/pinksaucepasta/paperboat/server/internal/audit"
 	"github.com/pinksaucepasta/paperboat/server/internal/auth"
+	"github.com/pinksaucepasta/paperboat/server/internal/db"
 	"github.com/pinksaucepasta/paperboat/server/internal/signinrules"
 	"github.com/pinksaucepasta/paperboat/server/internal/workspace"
 	"github.com/pinksaucepasta/paperboat/shared/paging"
@@ -88,6 +89,7 @@ func apiTokenAuth(tokens *apitokens.Service, failures *ratelimit.Limiter, next h
 			return
 		}
 		ctx = workspace.WithPin(workspace.WithContext(ctx, token.Workspace), token.Workspace)
+		ctx = db.WithCredential(ctx, token.User.ID, token.TokenID)
 		ctx = audit.WithWorkspace(audit.WithAPIToken(ctx, token.TokenID), activityWorkspace(token.User.ID, token.Workspace))
 		ctx = context.WithValue(auth.WithAPIToken(ctx, token.TokenID), tokenGrantKey{}, grant)
 		if grant.narrowed {
@@ -122,11 +124,15 @@ type apiTokenJSON struct {
 	// Scope and Permissions are what a limited token may do; a token with neither may do what its person may.
 	Scope       []policy.ScopeEntry   `json:"scope,omitempty"`
 	Permissions auth.TokenPermissions `json:"permissions,omitempty"`
+	// NeedsApproval: the team refuses the token until its person approves it after a company sign-in.
+	NeedsApproval bool `json:"needs_approval,omitempty"`
+	// Mine: the caller made it, so they are the one who can approve it.
+	Mine bool `json:"mine"`
 }
 
-func apiTokenView(t apitokens.Token) apiTokenJSON {
+func apiTokenView(t apitokens.Token, account string) apiTokenJSON {
 	return apiTokenJSON{ID: t.ID, Name: t.Name, Workspace: t.Workspace.ID, CreatedBy: t.CreatedBy, CreatedByName: t.CreatedByName, CreatedAt: t.CreatedAt,
-		ExpiresAt: t.ExpiresAt, LastUsedAt: t.LastUsedAt, RevokedAt: t.RevokedAt, Scope: t.Scope, Permissions: t.Permissions}
+		ExpiresAt: t.ExpiresAt, LastUsedAt: t.LastUsedAt, RevokedAt: t.RevokedAt, Scope: t.Scope, Permissions: t.Permissions, NeedsApproval: t.NeedsApproval, Mine: t.AccountID == account}
 }
 
 // withAPIToken reports whether the request is made with an API token or a session made from one.
@@ -185,7 +191,7 @@ func apiTokenCreate(tokens *apitokens.Service) http.HandlerFunc {
 			writeAPITokenError(w, r, tokens, err)
 			return
 		}
-		writeJSON(w, http.StatusCreated, SuccessResponse{Data: map[string]any{"api_token": apiTokenView(token), "secret": secret}})
+		writeJSON(w, http.StatusCreated, SuccessResponse{Data: map[string]any{"api_token": apiTokenView(token, account), "secret": secret}})
 	}
 }
 
@@ -213,7 +219,7 @@ func apiTokenList(tokens *apitokens.Service) http.HandlerFunc {
 		}
 		out := make([]apiTokenJSON, 0, len(page.Items))
 		for _, t := range page.Items {
-			out = append(out, apiTokenView(t))
+			out = append(out, apiTokenView(t, account))
 		}
 		writeJSON(w, http.StatusOK, SuccessResponse{Data: struct {
 			paging.Page[apiTokenJSON]
@@ -234,8 +240,34 @@ func apiTokenRevoke(tokens *apitokens.Service) http.HandlerFunc {
 			writeAPITokenError(w, r, tokens, err)
 			return
 		}
-		writeJSON(w, http.StatusOK, SuccessResponse{Data: map[string]any{"api_token": apiTokenView(token)}})
+		writeJSON(w, http.StatusOK, SuccessResponse{Data: map[string]any{"api_token": apiTokenView(token, account)}})
 	}
+}
+
+// apiTokenApprove is the person's own word for a token of theirs: no token, session of a token or agent says it.
+func apiTokenApprove(tokens *apitokens.Service) http.HandlerFunc {
+	return func(w http.ResponseWriter, r *http.Request) {
+		account, ws, ok := apiTokenRequest(w, r, false)
+		if !ok || !personOnly(w, r) {
+			return
+		}
+		token, err := tokens.Approve(r.Context(), account, ws, r.PathValue("id"))
+		if err != nil {
+			writeAPITokenError(w, r, tokens, err)
+			return
+		}
+		writeJSON(w, http.StatusOK, SuccessResponse{Data: map[string]any{"api_token": apiTokenView(token, account)}})
+	}
+}
+
+// personOnly refuses what only a person may say, in the console or in pb after their own sign-in.
+func personOnly(w http.ResponseWriter, r *http.Request) bool {
+	p, ok := principalFromContext(r.Context())
+	if !ok || p.MCP || db.Credential(r.Context()) != "" || p.Client != nil && p.Client.RecipeID != "" {
+		writeError(w, r, http.StatusForbidden, "person_required", "Only you can approve this, signed in to the console or pb. API tokens and AI agents cannot.")
+		return false
+	}
+	return true
 }
 
 func writeAPITokenError(w http.ResponseWriter, r *http.Request, tokens *apitokens.Service, err error) {

@@ -80,6 +80,14 @@ start_pocket_id() { # a real sign-in provider for TestPocketID, with a certifica
   for _ in $(seq 60); do curl -fsS --cacert $dir/cert.pem https://localhost:1411/healthz >/dev/null 2>&1 && return 0; sleep 1; done
   docker logs pocket-id; return 1
 }
+company_providers() { # the providers a team signs in at in server/ee/teamidentity's tests, which start them: Dex, and Vercel's emulator on Node
+  export PAPERBOAT_TEST_DEX_IMAGE=dexidp/dex:v2.46.1@sha256:65b72ca0f4b0bf6d4ada84ec21da8851782563404ac7b8f926923d27ceced9ab
+  export PAPERBOAT_TEST_NODE_IMAGE=node:24-alpine@sha256:deb5d6677935319519001805859a80efb24b45a7e9e291f574809f3b938eba6f PAPERBOAT_TEST_EMULATE_DIR=/tmp/emulate
+  mkdir -p "$PAPERBOAT_TEST_EMULATE_DIR"
+  docker pull -q "$PAPERBOAT_TEST_DEX_IMAGE" & local dex=$!
+  docker run --rm --user "$(id -u)" -e HOME=/tmp -v "$PAPERBOAT_TEST_EMULATE_DIR:/app" -w /app "$PAPERBOAT_TEST_NODE_IMAGE" \
+    npm install --ignore-scripts --no-audit --no-fund --before=2026-12-30 emulate@0.15.0 && wait $dex
+}
 # start_garage: the S3 service a self-hosted server runs, one node with one bucket and key, on 127.0.0.1:3900
 start_garage() {
   local dir; dir=$(mktemp -d)
@@ -124,6 +132,9 @@ go_module() {
   cd "$root/$module" || exit 2
   if [ "$module" = server ] && [ -z "${LINT_ONLY:-}" ] && { [ -z "$PACKAGES" ] || [[ $PACKAGES == *internal/signin* ]]; }; then
     start_pocket_id || failed=1
+  fi
+  if [ "$module" = server ] && [ -z "${LINT_ONLY:-}" ] && { [ -z "$PACKAGES" ] || [[ $PACKAGES == *ee/teamidentity* ]]; }; then
+    company_providers || failed=1
   fi
   if [ "$module" = server ]; then # the packaged-helper enrollment tests run a real pbh
     (cd ../helper && CGO_ENABLED=0 go build -o /tmp/pbh ./cmd/pbh) || failed=1; export PBH_TEST_BINARY=/tmp/pbh
@@ -355,6 +366,7 @@ console_browser() { # against stub servers, no real one
   for _ in $(seq 60); do curl -s -o /dev/null --max-time 60 http://127.0.0.1:3171 && break; sleep 1; done
   ORIGIN=http://127.0.0.1:3171 in_dir console timeout 600 node scripts/check-selfhost-words.mjs
   ORIGIN=http://127.0.0.1:3171 in_dir console timeout 300 node scripts/check-arrivals.mjs
+  ORIGIN=http://127.0.0.1:3171 SHOTS=/tmp/ci-output/shots/company in_dir console timeout 900 node scripts/check-company-sign-in.mjs
   ORIGIN=http://127.0.0.1:3171 in_dir console timeout 300 node scripts/check-ended-tunnels.mjs
   ORIGIN=http://127.0.0.1:3171 in_dir console timeout 600 node scripts/check-folder-drop.mjs
   ORIGIN=http://127.0.0.1:3171 SHOTS=/tmp/ci-output/shots in_dir console timeout 600 node scripts/check-inbox-folders.mjs

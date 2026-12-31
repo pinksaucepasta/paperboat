@@ -778,6 +778,7 @@ try {
     await seen(loadMore)
     const input = checkPage.getByPlaceholder("Search machines or devices")
     await input.focus()
+    await checkPage.keyboard.press("Home") // whichever list came first has its row selected
     const steps = []
     let reached = false
     for (let i = 0; i < 12; i++) {

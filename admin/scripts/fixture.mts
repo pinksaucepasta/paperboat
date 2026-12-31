@@ -597,10 +597,8 @@ function worldOf(size: "many" | "one" | "none") {
           product("pro-year", "Pro, yearly", "personal_subscription", 8000, "year"),
           product("team-month", "Team, per seat", "team_subscription", 1500, "month"),
           product("team-year", "Team, per seat, yearly", "team_subscription", 15000, "year"),
-          ...Object.entries({ sso: 100, scim: 100, sso_scim: 150 }).flatMap(([addon, dollars]) => [
-            product(`addon-${addon}-month`, addon, "team_addon", dollars * 100, "month"),
-            product(`addon-${addon}-year`, addon, "team_addon", dollars * 1000, "year"),
-          ]),
+          product("addon-saml-month", "SAML", "team_addon", 12500, "month"),
+          product("addon-saml-year", "SAML, yearly", "team_addon", 125000, "year"),
           product("topup", "100 GB more", "top_up", 500, "one_time", { bytes_amount: 1e11 }),
         ]
       : [],

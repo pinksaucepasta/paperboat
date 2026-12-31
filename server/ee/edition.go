@@ -10,6 +10,7 @@ import (
 	"strings"
 	"time"
 
+	"github.com/miekg/dns"
 	"github.com/pinksaucepasta/paperboat/server/ee/auditstream"
 	"github.com/pinksaucepasta/paperboat/server/ee/bandwidthgate"
 	"github.com/pinksaucepasta/paperboat/server/ee/billing"
@@ -29,6 +30,9 @@ import (
 	"github.com/pinksaucepasta/paperboat/server/internal/httpapi"
 	"github.com/pinksaucepasta/paperboat/server/internal/limits"
 	"github.com/pinksaucepasta/paperboat/server/internal/maintenance"
+	"github.com/pinksaucepasta/paperboat/server/internal/oidclogin"
+	"github.com/pinksaucepasta/paperboat/server/internal/publicdial"
+	"github.com/pinksaucepasta/paperboat/server/internal/workspacedomain"
 	"github.com/pinksaucepasta/paperboat/shared/serverfeature"
 )
 
@@ -78,6 +82,15 @@ func parts(core app.Core) (app.Parts, error) {
 		workOSOrganizations = teamidentity.HTTPWorkOS{BaseURL: own.Providers.WorkOS.BaseURL, APIKey: own.Secrets.WorkOSAPIKey}
 	}
 	teamIdentity := teamidentity.New(store, workOSOrganizations, cfg.Business, cfg.Mail.InvitationLifetimeSeconds, strings.TrimRight(cfg.HTTP.BrowserLoginOrigin, "/")+"/team", workspaceBilling)
+
+	teamIdentity.ConfigureCompany(teamidentity.Company{
+		OIDC:          &oidclogin.Client{HTTP: oidclogin.HTTPClient(publicdial.Client(10 * time.Second).Transport), Key: cfg.Secrets.EncryptionKey},
+		EncryptionKey: cfg.Secrets.EncryptionKey, ConsoleOrigin: cfg.HTTP.BrowserLoginOrigin, Mail: cfg.Mail, AgentLifetime: cfg.MCP.MaxAuthorizationAge,
+		Google: own.Providers.Google.BaseURL, Microsoft: own.Providers.Microsoft.BaseURL,
+		TXT: func(ctx context.Context, name string) ([]string, error) {
+			return workspacedomain.OwnServersDNS(ctx, name, dns.TypeTXT)
+		},
+	})
 
 	services := routes.Services{
 		Billing:             workspaceBilling,

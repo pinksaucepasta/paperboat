@@ -3,13 +3,14 @@
 import { ListPager } from "@/components/list-pager"
 import { listPageSize } from "@/lib/offset-page"
 import { usePageParam } from "@/lib/use-page-param"
-import { PlusIcon, RobotIcon, SlidersHorizontalIcon, XIcon } from "@phosphor-icons/react"
+import { CheckIcon, PlusIcon, RobotIcon, SlidersHorizontalIcon, XIcon } from "@phosphor-icons/react"
 import { useMutation, useQueryClient } from "@tanstack/react-query"
 import { useState } from "react"
 import { useApiQuery } from "@/lib/api"
 import {
   accessText,
   agentName,
+  approveMcpClient,
   disconnectMcpClient,
   mcpClientsQuery,
   setMcpClientToolsets,
@@ -17,12 +18,13 @@ import {
   type McpClient,
 } from "@/lib/mcp-agents"
 import { queryKeys } from "@/lib/query-keys"
+import { needsApproval } from "@/components/access/api-tokens"
 import { ConnectAgent } from "@/components/access/agent-connect"
 import { AgentPermissions } from "@/components/agents/agent-permissions"
 import { Button } from "@/components/button"
 import { Name, Table } from "@/components/data-table"
 import { Dialog, DialogContent, DialogFooter, DialogHeader, DialogTitle } from "@/components/dialog"
-import { ErrorMessage } from "@/components/error-reference"
+import { ErrorMessage, errorToast } from "@/components/error-reference"
 import { ConfirmAction, ListToolbar } from "@/components/list-toolbar"
 import { LoadError } from "@/components/load-error"
 import { Time } from "@/components/time"
@@ -36,6 +38,11 @@ export function Agents() {
   const [connecting, setConnecting] = useState(false)
   const [editing, setEditing] = useState<McpClient>()
   const agents = clients.data?.items
+  const approve = useMutation({
+    mutationFn: (agent: McpClient) => approveMcpClient(agent.id),
+    onSuccess: () => queryClient.invalidateQueries({ queryKey: queryKeys.mcpClients }),
+    onError: (error) => errorToast("Couldn’t approve the agent", error),
+  })
   const connect = (
     <Button size="lg" onClick={() => setConnecting(true)}>
       <PlusIcon data-icon="inline-start" />
@@ -76,6 +83,9 @@ export function Agents() {
                 cell: (agent) => (
                   <>
                     <Name title={agentName(agent)} onOpen={() => setEditing(agent)} />
+                    {agent.needs_approval && (
+                      <span className="block truncate text-xs text-warning">{needsApproval(true)}</span>
+                    )}
                     {/* On a phone the other columns are under the name. */}
                     <span className="block truncate text-xs text-muted-foreground sm:hidden">{accessText(agent)}</span>
                     <span className="block text-xs text-muted-foreground sm:hidden">{lastUsed(agent)}</span>
@@ -91,6 +101,9 @@ export function Agents() {
               { header: "Last used", className: "hidden w-36 sm:table-cell xl:w-[15%]", bar: "w-20", cell: lastUsed },
             ]}
             actions={(agent) => [
+              ...(agent.needs_approval
+                ? [{ key: "approve", label: "Approve", icon: CheckIcon, onSelect: () => approve.mutate(agent) }]
+                : []),
               {
                 key: "permissions",
                 label: "Permissions",

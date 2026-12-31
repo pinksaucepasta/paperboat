@@ -185,9 +185,8 @@ const sentences: Record<string, string> = {
     "This file is over 2 GB. Switch File transfers to Unlimited in Account, then send it over a direct connection or your own relay.",
   file_transfer_path_not_allowed:
     "Unlimited transfers don’t use Paperboat’s relays. Connect the machines directly or add your own relay.",
-  team_sso_required: "This team requires your company’s SSO. Sign out and sign in with your work email.",
-  sso_needs_addon: "Single sign-on needs the SSO add-on. Add it under Billing.",
-  scim_needs_addon: "Directory sync needs the SCIM add-on. Add it under Billing.",
+  team_sso_required: "This team needs your company sign-in.",
+  sso_needs_saml_addon: "SAML needs the SAML add-on. Add it under Billing.",
   addon_unavailable: "This add-on is not available for sale yet.",
   refund_policy_required: "Accept the Refund Policy to add or change an add-on.",
   team_suspended: "This team is suspended. Contact support.",
@@ -317,12 +316,12 @@ export const clientConfigQuery = queryOptions({
 })
 
 /**
- * `sso_required`/`sso_signed_in` (F19): a team that requires SSO you haven't signed in with lists
+ * `sso_required`/`sso_signed_in` (F19): a team that requires a company sign-in you haven't done lists
  * only its name until you do.
  */
 export type Workspace = Schemas["Workspace"]
 
-/** Whether a team waits for an SSO sign-in before it can be opened. */
+/** Whether a team waits for a company sign-in before it can be opened. */
 export const needsSso = (workspace: Workspace) => workspace.sso_required === true && workspace.sso_signed_in === false
 
 const personal: Workspace = {

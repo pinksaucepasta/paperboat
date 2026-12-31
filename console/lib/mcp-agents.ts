@@ -2,7 +2,7 @@
 
 import { keepPreviousData, queryOptions } from "@tanstack/react-query"
 import { api, offsetPage, idempotencyKey, type Data, type Schemas } from "@/lib/api"
-import { queryKeys } from "@/lib/query-keys"
+import { keepWithinWorkspace, queryKeys } from "@/lib/query-keys"
 
 // Connected AI agents (hosted MCP clients) and what each may change: types from the OpenAPI document.
 
@@ -16,6 +16,25 @@ export const mcpClientsQuery = (page: number) =>
     placeholderData: keepPreviousData,
   })
 
+/** A connected agent of a team's member: everybody's for its owner and admins, one's own for others. */
+export type TeamAgent = Schemas["TeamAgent"]
+
+export const teamAgentsQuery = (team: string, page: number) =>
+  queryOptions({
+    queryKey: [...queryKeys.teamAgents(team), page],
+    queryFn: ({ signal }) => offsetPage<TeamAgent>(`teams/${encodeURIComponent(team)}/agents`, page, signal),
+    placeholderData: keepWithinWorkspace(team),
+  })
+
+const teamAgent = (team: string, id: string) => `teams/${encodeURIComponent(team)}/agents/${encodeURIComponent(id)}`
+
+/** The person's own word, after signing in at the company, for an agent from before the team required that. */
+export const approveTeamAgent = (team: string, id: string) =>
+  api<unknown>(`${teamAgent(team, id)}/approve`, { method: "POST", headers: once() })
+
+export const removeTeamAgent = (team: string, id: string) =>
+  api<unknown>(teamAgent(team, id), { method: "DELETE", headers: once() })
+
 const json = { "content-type": "application/json" }
 const once = () => ({ "idempotency-key": idempotencyKey() })
 
@@ -27,6 +46,10 @@ export function setMcpClientToolsets(id: string, toolsets: string[]) {
     body: JSON.stringify({ write_toolsets: toolsets }),
   })
 }
+
+/** The person's own word for an agent their company's sign-in could have connected. */
+export const approveMcpClient = (id: string) =>
+  api<unknown>(`mcp-clients/${encodeURIComponent(id)}/approve`, { method: "POST", headers: once() })
 
 export function disconnectMcpClient(id: string) {
   return api<Data<"/v1/mcp-clients/{id}", "delete">>(`mcp-clients/${encodeURIComponent(id)}`, {
@@ -136,6 +159,12 @@ export function mcpPhrase(event: { action: string; details?: Record<string, unkn
   const d = event.details ?? {}
   const agent = givenName({ client_id: text(d.client_id), client_name: text(d.client_name) }) ?? "an AI agent"
   switch (event.action) {
+    case "agent.confirmed":
+      return `Approved ${agent}`
+    case "agent.approved":
+      return `Approved ${agent} for the team`
+    case "agent.removed":
+      return `Removed ${agent} from the team`
     case "agent.connected": {
       const allowed = titles(list(d.toolsets))
       return `Connected ${agent}${allowed && `: ${allowed}`}`

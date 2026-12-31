@@ -3,6 +3,7 @@ package teams
 import (
 	"context"
 	"errors"
+	neturl "net/url"
 	"strings"
 	"time"
 
@@ -84,6 +85,15 @@ func (s *Service) enqueueInvitation(ctx context.Context, tx *db.Tx, id string, e
 	}
 	if !mailOn {
 		return url, nil
+	}
+	// A team with its own company sign-in takes the person there: the page asks which account to use, and accepts the invitation.
+	var company string
+	err = tx.QueryRow(ctx, `SELECT i.team_id FROM team_invitations i JOIN team_oidc_providers p ON p.team_id=i.team_id AND p.live
+ JOIN team_sso_domains d ON d.team_id=i.team_id AND d.source='dns' AND d.domain=lower(split_part($2,'@',2)) WHERE i.invitation_id=$1`, id, address).Scan(&company)
+	if err == nil {
+		url = strings.TrimRight(s.mail.ConsoleOrigin, "/") + "/login/team/" + neturl.PathEscape(company) + "?invitation=" + neturl.QueryEscape(id)
+	} else if !errors.Is(err, pgx.ErrNoRows) {
+		return "", err
 	}
 	mailID := "mail_" + uuid.NewString()
 	message := invitationMessage(s.mail, address, name, button, url, expires)

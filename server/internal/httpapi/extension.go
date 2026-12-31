@@ -11,6 +11,7 @@ import (
 var (
 	WriteError            = writeError
 	WriteErrorDetails     = writeErrorDetails
+	WriteSignInFailure    = writeSignInFailure
 	WriteJSON             = writeJSON
 	NoStore               = noStore
 	DecodeStrictJSON      = decodeStrictJSON

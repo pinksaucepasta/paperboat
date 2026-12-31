@@ -89,7 +89,8 @@
           "id",
           "client_id",
           "connected_at",
-          "write_toolsets"
+          "write_toolsets",
+          "needs_approval"
         ],
         "properties": {
           "id": {
@@ -132,6 +133,10 @@
               "null"
             ],
             "description": "The name the client gave (MCP clientInfo), when known."
+          },
+          "needs_approval": {
+            "type": "boolean",
+            "description": "The agent gets nothing before its person approves it: asked where the person's address is or was in a domain that ever had an active SAML connection, because that company could have signed the agent in. Its calls answer 403 agent_approval_required with details.console_url."
           }
         }
       },
@@ -5990,6 +5995,10 @@
               "pending"
             ],
             "description": "For an approved joining computer in a team: whether the team accepts it at once or an owner or admin must."
+          },
+          "confirm_email": {
+            "type": "boolean",
+            "description": "For a joining computer that waits for a decision: the account must confirm its email first (sign in once on the usual page); approving answers 403 confirm_email_first until then."
           }
         }
       },
@@ -10468,8 +10477,7 @@
           "throttle_lifted",
           "throttle_mbit",
           "relay_mbit",
-          "sso_addon",
-          "scim_addon"
+          "saml_addon"
         ],
         "properties": {
           "limits": {
@@ -10939,28 +10947,22 @@
           "addon": {
             "type": "string",
             "enum": [
-              "sso",
-              "scim",
-              "sso_scim"
+              "saml"
             ],
-            "description": "The SSO/SCIM add-on the team pays for."
+            "description": "The SAML add-on the team pays for."
           },
           "addon_until": {
             "type": "string",
             "format": "date-time",
             "description": "Set once the add-on was removed: it keeps working until then."
           },
-          "sso_addon": {
-            "type": "boolean",
-            "description": "The team may use single sign-on (paid add-on or operator grant)."
-          },
-          "scim_addon": {
-            "type": "boolean",
-            "description": "The team may use directory sync (paid add-on or operator grant)."
-          },
           "browser_sign_in_required": {
             "type": "boolean",
             "description": "A new public web tunnel on Paperboat's edges opens only to its owner and the people they add, after signing in, and to access keys (Free plan). Fully public on Pro; a link placed on your own edge is exempt. An existing link's own answer is its effective_access."
+          },
+          "saml_addon": {
+            "type": "boolean",
+            "description": "The team may use SAML: it pays for the add-on, or an operator granted it."
           }
         }
       },
@@ -12330,11 +12332,9 @@
           },
           "addon": {
             "type": "string",
-            "description": "Addon is the team's paid SSO/SCIM add-on (sso, scim or sso_scim), empty without one.",
+            "description": "Addon is the team's paid add-on (saml), empty without one.",
             "enum": [
-              "sso",
-              "scim",
-              "sso_scim"
+              "saml"
             ]
           },
           "granted": {
@@ -17384,15 +17384,15 @@
       },
       "TeamIdentityStatus": {
         "type": "object",
-        "description": "Team SSO and directory sync (PLAN F19), as last read from WorkOS.",
+        "description": "Team company sign-in and directory sync (PLAN F19): the team's own OpenID Connect provider, and SAML and the directory as last read from WorkOS.",
         "additionalProperties": true,
         "required": [
           "organization",
           "sso",
           "directory",
           "can_manage",
-          "sso_addon",
-          "scim_addon"
+          "paid",
+          "saml_addon"
         ],
         "properties": {
           "organization": {
@@ -17436,6 +17436,19 @@
                     },
                     "state": {
                       "type": "string"
+                    },
+                    "source": {
+                      "type": "string",
+                      "enum": [
+                        "dns"
+                      ],
+                      "description": "dns for a domain this server checks by the TXT record named here; absent for one at WorkOS."
+                    },
+                    "record_name": {
+                      "type": "string"
+                    },
+                    "record_value": {
+                      "type": "string"
                     }
                   },
                   "required": [
@@ -17467,6 +17480,49 @@
               },
               "exempt_max": {
                 "type": "integer"
+              },
+              "kind": {
+                "type": "string",
+                "enum": [
+                  "",
+                  "oidc",
+                  "saml"
+                ],
+                "description": "How members sign in at the company now; empty: not at all."
+              },
+              "allow_private_accounts": {
+                "type": "boolean",
+                "description": "People may connect the company to an account with another address."
+              },
+              "oidc": {
+                "anyOf": [
+                  {
+                    "$ref": "#/components/schemas/TeamOIDCProvider"
+                  },
+                  {
+                    "type": "null"
+                  }
+                ],
+                "description": "The provider members sign in with; its test sign-in went through."
+              },
+              "oidc_untested": {
+                "anyOf": [
+                  {
+                    "$ref": "#/components/schemas/TeamOIDCProvider"
+                  },
+                  {
+                    "type": "null"
+                  }
+                ],
+                "description": "Settings that wait for a test sign-in. Members use the ones before until then."
+              },
+              "callback_url": {
+                "type": "string",
+                "description": "The address to enter at the provider."
+              },
+              "sign_in_url": {
+                "type": "string",
+                "description": "The team's direct link."
               }
             },
             "required": [
@@ -17478,7 +17534,13 @@
               "session_max_seconds",
               "jit",
               "exempt",
-              "exempt_max"
+              "exempt_max",
+              "kind",
+              "allow_private_accounts",
+              "oidc",
+              "oidc_untested",
+              "callback_url",
+              "sign_in_url"
             ]
           },
           "directory": {
@@ -17553,10 +17615,11 @@
               "mapped_only"
             ]
           },
-          "sso_addon": {
-            "type": "boolean"
+          "paid": {
+            "type": "boolean",
+            "description": "The team is on a paid Team plan, which company sign-in with OpenID Connect and directory sync are part of."
           },
-          "scim_addon": {
+          "saml_addon": {
             "type": "boolean"
           }
         }
@@ -19733,6 +19796,14 @@
           },
           "permissions": {
             "$ref": "#/components/schemas/ApiTokenPermissions"
+          },
+          "needs_approval": {
+            "type": "boolean",
+            "description": "The team refuses the token until its person approves it once after a company sign-in."
+          },
+          "mine": {
+            "type": "boolean",
+            "description": "The caller made it, and so is the one who can approve it."
           }
         },
         "required": [
@@ -19742,7 +19813,8 @@
           "created_by",
           "created_by_name",
           "created_at",
-          "expires_at"
+          "expires_at",
+          "mine"
         ],
         "description": "A token with neither scope nor permissions may do what its person may, except buying, sign-in settings, making tokens, and deleting, leaving or giving away a team."
       },
@@ -26453,6 +26525,85 @@
           "offer_answered": {
             "type": "boolean",
             "description": "The console's one offer to add a passkey was answered, in any browser."
+          }
+        }
+      },
+      "TeamOIDCProvider": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": [
+          "kind",
+          "issuer",
+          "client_id",
+          "changed_at"
+        ],
+        "properties": {
+          "kind": {
+            "type": "string",
+            "enum": [
+              "okta",
+              "microsoft",
+              "google",
+              "other"
+            ]
+          },
+          "issuer": {
+            "type": "string"
+          },
+          "client_id": {
+            "type": "string"
+          },
+          "changed_at": {
+            "type": "string",
+            "format": "date-time"
+          }
+        }
+      },
+      "TeamAgent": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": [
+          "id",
+          "name",
+          "account_id",
+          "email",
+          "display_name",
+          "connected_at",
+          "last_used_at",
+          "needs_approval",
+          "mine"
+        ],
+        "properties": {
+          "id": {
+            "type": "string"
+          },
+          "name": {
+            "type": "string",
+            "description": "What the agent calls itself; empty when it never said."
+          },
+          "account_id": {
+            "type": "string"
+          },
+          "email": {
+            "type": "string"
+          },
+          "display_name": {
+            "type": "string"
+          },
+          "connected_at": {
+            "type": "string",
+            "format": "date-time"
+          },
+          "last_used_at": {
+            "type": "string",
+            "format": "date-time"
+          },
+          "needs_approval": {
+            "type": "boolean",
+            "description": "The team refuses the agent until its person approves it once after a company sign-in."
+          },
+          "mine": {
+            "type": "boolean"
           }
         }
       }
@@ -36712,6 +36863,7 @@
       ],
       "post": {
         "summary": "Approve a CLI machine request",
+        "description": "403 confirm_email_first: a company's sign-in made this account and its person has not signed in to it on the usual page yet, so it cannot add a machine; details.email is the address and details.console_url the sign-in page.",
         "security": [
           {
             "cookieSession": [],
@@ -36738,6 +36890,12 @@
               }
             }
           },
+          "400": {
+            "$ref": "#/components/responses/Error"
+          },
+          "403": {
+            "$ref": "#/components/responses/Error"
+          },
           "404": {
             "$ref": "#/components/responses/Error"
           },
@@ -36745,12 +36903,6 @@
             "$ref": "#/components/responses/Error"
           },
           "410": {
-            "$ref": "#/components/responses/Error"
-          },
-          "400": {
-            "$ref": "#/components/responses/Error"
-          },
-          "403": {
             "$ref": "#/components/responses/Error"
           }
         },
@@ -37551,7 +37703,7 @@
     "/v1/machines/setup": {
       "post": {
         "summary": "Set up this machine",
-        "description": "Registers or transitions the authenticated CLI machine to the unified service composition using its stable Ed25519 identity.",
+        "description": "Registers or transitions the authenticated CLI machine to the unified service composition using its stable Ed25519 identity. 403 confirm_email_first: a company's sign-in made this account and its person has not signed in to it on the usual page yet, so it cannot add a machine; details.email is the address and details.console_url the sign-in page.",
         "security": [
           {
             "bearerAccess": []
@@ -37654,6 +37806,9 @@
             "$ref": "#/components/responses/Error"
           },
           "401": {
+            "$ref": "#/components/responses/Error"
+          },
+          "403": {
             "$ref": "#/components/responses/Error"
           },
           "409": {
@@ -38016,6 +38171,7 @@
     "/v1/machine-enrollments": {
       "post": {
         "summary": "Start dashboard-owned machine enrollment",
+        "description": "403 confirm_email_first: a company's sign-in made this account and its person has not signed in to it on the usual page yet, so it cannot add a machine; details.email is the address and details.console_url the sign-in page.",
         "security": [
           {
             "cookieSession": []
@@ -38574,6 +38730,9 @@
           "400": {
             "$ref": "#/components/responses/Error"
           },
+          "403": {
+            "$ref": "#/components/responses/Error"
+          },
           "409": {
             "$ref": "#/components/responses/Error",
             "description": "Enrollment token already claimed (enrollment_token_used)."
@@ -38596,7 +38755,7 @@
             "description": "Explicit workspace: personal or canonical team slug. Validated against current authority; never falls back to Personal. Internal runtime requests without selection remain bound to their existing resource. Signed creation must carry the same selector in its signed JSON workspace field."
           }
         ],
-        "description": "Enrollment-token rejections do not claim or modify the enrollment. HTTP 410 enrollment_token_expired means a fresh unclaimed command expired; create a new command. HTTP 409 enrollment_token_used means the command was already claimed, including a claimed journal past expiry; resume only on its original machine. HTTP 400 enrollment_token_invalid covers malformed, unknown and revoked commands. HTTP 400 pairing_platform_unsupported covers unsupported platform/architecture pairs and platforms disabled by policy (the token carries no platform; the install path does). This check occurs before token lookup, claim or allocation. Existing verifier- and identity-bound installation recovery remains separate."
+        "description": "Enrollment-token rejections do not claim or modify the enrollment. HTTP 410 enrollment_token_expired means a fresh unclaimed command expired; create a new command. HTTP 409 enrollment_token_used means the command was already claimed, including a claimed journal past expiry; resume only on its original machine. HTTP 400 enrollment_token_invalid covers malformed, unknown and revoked commands. HTTP 400 pairing_platform_unsupported covers unsupported platform/architecture pairs and platforms disabled by policy (the token carries no platform; the install path does). This check occurs before token lookup, claim or allocation. Existing verifier- and identity-bound installation recovery remains separate. 403 confirm_email_first: a company's sign-in made this account and its person has not signed in to it on the usual page yet, so it cannot add a machine; details.email is the address and details.console_url the sign-in page."
       }
     },
     "/v1/machines/pairings/installation": {
@@ -63755,7 +63914,7 @@
       "post": {
         "operationId": "team_identity_portal",
         "summary": "Open the WorkOS Admin Portal",
-        "description": "Creates the team WorkOS organization on first use and returns a short-lived Admin Portal link. Needs the SSO add-on (domain verification, sso) or the SCIM add-on (dsync): 409 sso_needs_addon or scim_needs_addon. A removed add-on runs to the end of the paid period.",
+        "description": "Creates the team WorkOS organization on first use and returns a short-lived Admin Portal link. domain_verification and sso (SAML) need the SAML add-on: 409 sso_needs_saml_addon; dsync needs a paid Team plan: 409 sso_needs_plan. A removed add-on runs to the end of the paid period. 409 company_oidc_active: the team signs in with its own provider.",
         "security": [
           {
             "cookieSession": [],
@@ -63854,8 +64013,8 @@
     "/v1/teams/{team_id}/identity/sso": {
       "put": {
         "operationId": "team_identity_sso",
-        "summary": "Require SSO, session length, JIT",
-        "description": "Turning Require SSO on answers 409 sso_review_required with details.members and details.digest until confirm equals that digest.",
+        "summary": "Require SSO, session length, JIT, private accounts",
+        "description": "Turning Require SSO on, or private accounts off, answers 409 sso_review_required with details.members, details.access (the API tokens and AI agents that wait for their person's approval) and details.digest until confirm equals that digest. One of the two at a time: 409 company_one_review.",
         "security": [
           {
             "cookieSession": [],
@@ -63935,6 +64094,9 @@
                   },
                   "confirm": {
                     "type": "string"
+                  },
+                  "allow_private_accounts": {
+                    "type": "boolean"
                   }
                 }
               }
@@ -67200,7 +67362,7 @@
             "$ref": "#/components/responses/Error"
           }
         },
-        "description": "The token is made on the creator's computer (shared/recipe); the server stores sha256(auth) only. API tokens and sessions made from them are refused (403)."
+        "description": "The token is made on the creator's computer (shared/recipe); the server stores sha256(auth) only. API tokens and sessions made from them are refused (403). 403 confirm_email_first: a company's sign-in made this account and its person has not signed in to it on the usual page yet, so it cannot add a machine; details.email is the address and details.console_url the sign-in page."
       }
     },
     "/v1/workspaces/{ws}/recipes/{name}": {
@@ -71655,7 +71817,7 @@
     "/v1/billing/workspaces/teams/{team_id}/addon": {
       "put": {
         "operationId": "workspace_team_addon_change",
-        "summary": "Purchase, switch or removal of the SSO/SCIM add-on",
+        "summary": "Purchase or removal of the SAML add-on",
         "security": [
           {
             "cookieSession": []
@@ -71742,9 +71904,7 @@
                     "type": "string",
                     "enum": [
                       "",
-                      "sso",
-                      "scim",
-                      "sso_scim"
+                      "saml"
                     ]
                   },
                   "accept_refund_policy": {
@@ -71755,7 +71915,7 @@
             }
           }
         },
-        "description": "Sets the team add-on (sso, scim, sso_scim; empty removes it) on the team subscription. Adding or switching charges the prorated difference now and needs accept_refund_policy; removing gives no credit and the add-on runs to the end of the paid period."
+        "description": "Sets the team add-on (saml; empty removes it) on the team subscription. Adding charges the prorated amount now and needs accept_refund_policy; removing gives no credit and the add-on runs to the end of the paid period."
       }
     },
     "/v1/admin/transactional-mails": {
@@ -83058,6 +83218,1174 @@
         "responses": {
           "204": {
             "description": "Done."
+          },
+          "400": {
+            "$ref": "#/components/responses/Error"
+          },
+          "401": {
+            "$ref": "#/components/responses/Error"
+          },
+          "403": {
+            "$ref": "#/components/responses/Error"
+          },
+          "404": {
+            "$ref": "#/components/responses/Error"
+          },
+          "409": {
+            "$ref": "#/components/responses/Error"
+          },
+          "429": {
+            "$ref": "#/components/responses/Error"
+          },
+          "503": {
+            "$ref": "#/components/responses/Error"
+          }
+        }
+      }
+    },
+    "/v1/mcp-clients/{id}/approve": {
+      "post": {
+        "operationId": "post_v1_mcp_client_approve",
+        "summary": "Approve an AI agent that waits",
+        "description": "Browser session only (never a CLI or API token, so an agent cannot approve itself). 403 confirm_email_first while only a company's sign-in has opened the account. Agents of other accounts need no approval; approving one changes nothing.",
+        "security": [
+          {
+            "cookieSession": [],
+            "csrfHeader": []
+          }
+        ],
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "maxLength": 200
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "OK",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "required": [
+                    "data"
+                  ],
+                  "properties": {
+                    "data": {
+                      "type": "object",
+                      "additionalProperties": false,
+                      "properties": {
+                        "client": {
+                          "$ref": "#/components/schemas/McpClient"
+                        }
+                      },
+                      "required": [
+                        "client"
+                      ]
+                    }
+                  }
+                }
+              }
+            }
+          },
+          "401": {
+            "$ref": "#/components/responses/Error"
+          },
+          "403": {
+            "$ref": "#/components/responses/Error"
+          },
+          "404": {
+            "$ref": "#/components/responses/Error"
+          },
+          "503": {
+            "$ref": "#/components/responses/Error"
+          }
+        }
+      }
+    },
+    "/v1/teams/{team_id}/agents": {
+      "get": {
+        "operationId": "get_v1_team_agents",
+        "summary": "List the AI agents of a team's members",
+        "description": "Members see their own connected agents, the owner and admins everybody's, newest first. One removed from the team is left out.",
+        "security": [
+          {
+            "bearerAccess": []
+          },
+          {
+            "cookieSession": [],
+            "csrfHeader": []
+          }
+        ],
+        "x-required-bearer-scopes": [
+          "account:read"
+        ],
+        "responses": {
+          "200": {
+            "description": "OK",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "required": [
+                    "data"
+                  ],
+                  "properties": {
+                    "data": {
+                      "type": "object",
+                      "additionalProperties": false,
+                      "required": [
+                        "items",
+                        "total",
+                        "pagination"
+                      ],
+                      "properties": {
+                        "items": {
+                          "type": "array",
+                          "items": {
+                            "$ref": "#/components/schemas/TeamAgent"
+                          }
+                        },
+                        "total": {
+                          "type": "integer",
+                          "minimum": 0
+                        },
+                        "pagination": {
+                          "$ref": "#/components/schemas/InventoryOffsetPagination"
+                        }
+                      }
+                    }
+                  }
+                }
+              }
+            }
+          },
+          "400": {
+            "$ref": "#/components/responses/Error"
+          },
+          "401": {
+            "$ref": "#/components/responses/Error"
+          },
+          "403": {
+            "$ref": "#/components/responses/Error"
+          },
+          "503": {
+            "$ref": "#/components/responses/Error"
+          }
+        },
+        "parameters": [
+          {
+            "name": "team_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "limit",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "integer",
+              "minimum": 1,
+              "maximum": 200,
+              "default": 50
+            }
+          },
+          {
+            "name": "offset",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "integer",
+              "minimum": 0,
+              "maximum": 2147483647,
+              "default": 0
+            }
+          }
+        ]
+      }
+    },
+    "/v1/teams/{team_id}/agents/{id}/approve": {
+      "post": {
+        "operationId": "post_v1_team_agent_approve",
+        "summary": "Approve your AI agent for a team that requires its company sign-in",
+        "description": "Your own agent, with a company sign-in that stands: 403 team_sso_required otherwise. It keeps the approval when the sign-in runs out. Refused to API tokens and agents: 403 person_required.",
+        "security": [
+          {
+            "bearerAccess": []
+          },
+          {
+            "cookieSession": [],
+            "csrfHeader": []
+          }
+        ],
+        "x-required-bearer-scopes": [
+          "clients:revoke"
+        ],
+        "parameters": [
+          {
+            "name": "team_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "maxLength": 200
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "OK",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "required": [
+                    "data"
+                  ],
+                  "properties": {
+                    "data": {
+                      "type": "object",
+                      "additionalProperties": false,
+                      "required": [
+                        "agent"
+                      ],
+                      "properties": {
+                        "agent": {
+                          "$ref": "#/components/schemas/TeamAgent"
+                        }
+                      }
+                    }
+                  }
+                }
+              }
+            }
+          },
+          "401": {
+            "$ref": "#/components/responses/Error"
+          },
+          "403": {
+            "$ref": "#/components/responses/Error"
+          },
+          "404": {
+            "$ref": "#/components/responses/Error"
+          },
+          "503": {
+            "$ref": "#/components/responses/Error"
+          }
+        }
+      }
+    },
+    "/v1/teams/{team_id}/agents/{id}": {
+      "delete": {
+        "operationId": "delete_v1_team_agent",
+        "summary": "Remove an AI agent from a team",
+        "description": "By the owner, an admin or its own person. The agent stays connected to its person's account and is refused in this team until they connect it anew.",
+        "security": [
+          {
+            "bearerAccess": []
+          },
+          {
+            "cookieSession": [],
+            "csrfHeader": []
+          }
+        ],
+        "x-required-bearer-scopes": [
+          "clients:revoke"
+        ],
+        "parameters": [
+          {
+            "name": "team_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "maxLength": 200
+            }
+          }
+        ],
+        "responses": {
+          "204": {
+            "description": "Removed."
+          },
+          "401": {
+            "$ref": "#/components/responses/Error"
+          },
+          "403": {
+            "$ref": "#/components/responses/Error"
+          },
+          "404": {
+            "$ref": "#/components/responses/Error"
+          },
+          "503": {
+            "$ref": "#/components/responses/Error"
+          }
+        }
+      }
+    },
+    "/v1/workspaces/{ws}/api-tokens/{id}/approve": {
+      "post": {
+        "operationId": "post_v1_workspace_api_token_approve",
+        "summary": "Approve your API token for a team that requires its company sign-in",
+        "description": "Your own token, with a company sign-in that stands: 403 team_sso_required otherwise. It keeps the approval when the sign-in runs out. Refused to API tokens and agents: 403 person_required.",
+        "security": [
+          {
+            "bearerAccess": []
+          },
+          {
+            "cookieSession": [],
+            "csrfHeader": []
+          }
+        ],
+        "x-required-bearer-scopes": [
+          "clients:revoke"
+        ],
+        "parameters": [
+          {
+            "name": "ws",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "maxLength": 128
+            }
+          },
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "maxLength": 128
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "OK",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "required": [
+                    "data"
+                  ],
+                  "properties": {
+                    "data": {
+                      "type": "object",
+                      "additionalProperties": false,
+                      "required": [
+                        "api_token"
+                      ],
+                      "properties": {
+                        "api_token": {
+                          "$ref": "#/components/schemas/ApiToken"
+                        }
+                      }
+                    }
+                  }
+                }
+              }
+            }
+          },
+          "401": {
+            "$ref": "#/components/responses/Error"
+          },
+          "403": {
+            "$ref": "#/components/responses/Error"
+          },
+          "404": {
+            "$ref": "#/components/responses/Error"
+          },
+          "503": {
+            "$ref": "#/components/responses/Error"
+          }
+        }
+      }
+    },
+    "/v1/teams/{team_id}/identity/oidc": {
+      "put": {
+        "operationId": "team_identity_oidc",
+        "summary": "Save the team's own sign-in provider",
+        "description": "Keeps the settings as sso.oidc_untested until a test sign-in goes through. address is Okta's domain, Microsoft's tenant ID or the issuer of any other provider; Google needs none. Without client_secret the saved one stays, for the same address and client ID only. Error codes: company_provider_invalid, company_provider_unreachable, company_saml_active, sso_needs_plan.",
+        "security": [
+          {
+            "cookieSession": [],
+            "csrfHeader": []
+          },
+          {
+            "bearerAccess": []
+          }
+        ],
+        "x-required-bearer-scopes": [
+          "machines:connect"
+        ],
+        "parameters": [
+          {
+            "name": "team_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Result.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "required": [
+                    "data"
+                  ],
+                  "properties": {
+                    "data": {
+                      "$ref": "#/components/schemas/TeamIdentityStatus"
+                    }
+                  }
+                }
+              }
+            }
+          },
+          "400": {
+            "$ref": "#/components/responses/Error"
+          },
+          "401": {
+            "$ref": "#/components/responses/Error"
+          },
+          "403": {
+            "$ref": "#/components/responses/Error"
+          },
+          "404": {
+            "$ref": "#/components/responses/Error"
+          },
+          "409": {
+            "$ref": "#/components/responses/Error"
+          },
+          "503": {
+            "$ref": "#/components/responses/Error"
+          }
+        },
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "additionalProperties": false,
+                "required": [
+                  "kind",
+                  "client_id"
+                ],
+                "properties": {
+                  "kind": {
+                    "type": "string",
+                    "enum": [
+                      "okta",
+                      "microsoft",
+                      "google",
+                      "other"
+                    ]
+                  },
+                  "address": {
+                    "type": "string",
+                    "maxLength": 512
+                  },
+                  "client_id": {
+                    "type": "string",
+                    "maxLength": 256
+                  },
+                  "client_secret": {
+                    "type": "string",
+                    "maxLength": 4096,
+                    "writeOnly": true
+                  }
+                }
+              }
+            }
+          }
+        }
+      },
+      "delete": {
+        "operationId": "team_identity_oidc_remove",
+        "summary": "Remove the team's own sign-in provider",
+        "description": "Removes the settings that wait for a test, or else the provider members sign in with. 409 company_still_required while Require SSO is on.",
+        "security": [
+          {
+            "cookieSession": [],
+            "csrfHeader": []
+          },
+          {
+            "bearerAccess": []
+          }
+        ],
+        "x-required-bearer-scopes": [
+          "machines:connect"
+        ],
+        "parameters": [
+          {
+            "name": "team_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Result.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "required": [
+                    "data"
+                  ],
+                  "properties": {
+                    "data": {
+                      "$ref": "#/components/schemas/TeamIdentityStatus"
+                    }
+                  }
+                }
+              }
+            }
+          },
+          "400": {
+            "$ref": "#/components/responses/Error"
+          },
+          "401": {
+            "$ref": "#/components/responses/Error"
+          },
+          "403": {
+            "$ref": "#/components/responses/Error"
+          },
+          "404": {
+            "$ref": "#/components/responses/Error"
+          },
+          "409": {
+            "$ref": "#/components/responses/Error"
+          },
+          "503": {
+            "$ref": "#/components/responses/Error"
+          }
+        }
+      }
+    },
+    "/v1/teams/{team_id}/identity/oidc/test": {
+      "post": {
+        "operationId": "team_identity_oidc_test",
+        "summary": "Start a test sign-in",
+        "description": "Browser only. It sets a cookie that binds the way back to this browser; the answer comes to the callback of every company sign-in, with state tested. Needs a verified domain: 409 company_domain_missing.",
+        "security": [
+          {
+            "cookieSession": [],
+            "csrfHeader": []
+          }
+        ],
+        "parameters": [
+          {
+            "name": "team_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Result.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "required": [
+                    "data"
+                  ],
+                  "properties": {
+                    "data": {
+                      "type": "object",
+                      "additionalProperties": false,
+                      "required": [
+                        "url"
+                      ],
+                      "properties": {
+                        "url": {
+                          "type": "string",
+                          "format": "uri"
+                        }
+                      }
+                    }
+                  }
+                }
+              }
+            }
+          },
+          "400": {
+            "$ref": "#/components/responses/Error"
+          },
+          "401": {
+            "$ref": "#/components/responses/Error"
+          },
+          "403": {
+            "$ref": "#/components/responses/Error"
+          },
+          "404": {
+            "$ref": "#/components/responses/Error"
+          },
+          "409": {
+            "$ref": "#/components/responses/Error"
+          },
+          "503": {
+            "$ref": "#/components/responses/Error"
+          }
+        }
+      }
+    },
+    "/v1/teams/{team_id}/identity/domains": {
+      "post": {
+        "operationId": "team_identity_domain_add",
+        "summary": "Add a company domain",
+        "description": "The answer names the TXT record that proves it. 400 company_domain_invalid.",
+        "security": [
+          {
+            "cookieSession": [],
+            "csrfHeader": []
+          },
+          {
+            "bearerAccess": []
+          }
+        ],
+        "x-required-bearer-scopes": [
+          "machines:connect"
+        ],
+        "parameters": [
+          {
+            "name": "team_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Result.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "required": [
+                    "data"
+                  ],
+                  "properties": {
+                    "data": {
+                      "$ref": "#/components/schemas/TeamIdentityStatus"
+                    }
+                  }
+                }
+              }
+            }
+          },
+          "400": {
+            "$ref": "#/components/responses/Error"
+          },
+          "401": {
+            "$ref": "#/components/responses/Error"
+          },
+          "403": {
+            "$ref": "#/components/responses/Error"
+          },
+          "404": {
+            "$ref": "#/components/responses/Error"
+          },
+          "409": {
+            "$ref": "#/components/responses/Error"
+          },
+          "503": {
+            "$ref": "#/components/responses/Error"
+          }
+        },
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "additionalProperties": false,
+                "required": [
+                  "domain"
+                ],
+                "properties": {
+                  "domain": {
+                    "type": "string",
+                    "maxLength": 253
+                  }
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/v1/teams/{team_id}/identity/domains/{domain}/verify": {
+      "post": {
+        "operationId": "team_identity_domain_verify",
+        "summary": "Verify a company domain",
+        "description": "Asks the domain's own name servers for the TXT record. Error codes: company_domain_record_missing, company_domain_lookup_failed, company_domain_taken.",
+        "security": [
+          {
+            "cookieSession": [],
+            "csrfHeader": []
+          },
+          {
+            "bearerAccess": []
+          }
+        ],
+        "x-required-bearer-scopes": [
+          "machines:connect"
+        ],
+        "parameters": [
+          {
+            "name": "team_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "domain",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Result.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "required": [
+                    "data"
+                  ],
+                  "properties": {
+                    "data": {
+                      "$ref": "#/components/schemas/TeamIdentityStatus"
+                    }
+                  }
+                }
+              }
+            }
+          },
+          "400": {
+            "$ref": "#/components/responses/Error"
+          },
+          "401": {
+            "$ref": "#/components/responses/Error"
+          },
+          "403": {
+            "$ref": "#/components/responses/Error"
+          },
+          "404": {
+            "$ref": "#/components/responses/Error"
+          },
+          "409": {
+            "$ref": "#/components/responses/Error"
+          },
+          "503": {
+            "$ref": "#/components/responses/Error"
+          }
+        }
+      }
+    },
+    "/v1/teams/{team_id}/identity/domains/{domain}": {
+      "delete": {
+        "operationId": "team_identity_domain_remove",
+        "summary": "Remove a company domain",
+        "description": "409 company_still_required for the last one while Require SSO is on.",
+        "security": [
+          {
+            "cookieSession": [],
+            "csrfHeader": []
+          },
+          {
+            "bearerAccess": []
+          }
+        ],
+        "x-required-bearer-scopes": [
+          "machines:connect"
+        ],
+        "parameters": [
+          {
+            "name": "team_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "domain",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Result.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "required": [
+                    "data"
+                  ],
+                  "properties": {
+                    "data": {
+                      "$ref": "#/components/schemas/TeamIdentityStatus"
+                    }
+                  }
+                }
+              }
+            }
+          },
+          "400": {
+            "$ref": "#/components/responses/Error"
+          },
+          "401": {
+            "$ref": "#/components/responses/Error"
+          },
+          "403": {
+            "$ref": "#/components/responses/Error"
+          },
+          "404": {
+            "$ref": "#/components/responses/Error"
+          },
+          "409": {
+            "$ref": "#/components/responses/Error"
+          },
+          "503": {
+            "$ref": "#/components/responses/Error"
+          }
+        }
+      }
+    },
+    "/v1/auth/teams/{team_id}": {
+      "get": {
+        "operationId": "get_v1_auth_teams_team_id",
+        "summary": "The team's sign-in page",
+        "description": "For anybody with the team's direct link. next is what this visitor can do: sign_in; choose this account or a separate work account; work_only: the account that is open is private and the team takes none; no_access; signed_in when the company sign-in counts and nothing is due; joining while the team adds this person. Somebody who is not signed in gets sign_in. kind saml signs in through the hosted sign-in page. 404 company_sign_in_off.",
+        "security": [],
+        "parameters": [
+          {
+            "name": "team_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "maxLength": 128
+            }
+          },
+          {
+            "name": "invitation",
+            "in": "query",
+            "schema": {
+              "type": "string",
+              "maxLength": 128
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Result in a data envelope.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "required": [
+                    "data"
+                  ],
+                  "properties": {
+                    "data": {
+                      "type": "object",
+                      "additionalProperties": false,
+                      "required": [
+                        "team_id",
+                        "name",
+                        "kind",
+                        "next"
+                      ],
+                      "properties": {
+                        "team_id": {
+                          "type": "string"
+                        },
+                        "name": {
+                          "type": "string"
+                        },
+                        "kind": {
+                          "type": "string",
+                          "enum": [
+                            "oidc",
+                            "saml"
+                          ]
+                        },
+                        "next": {
+                          "type": "string",
+                          "enum": [
+                            "sign_in",
+                            "choose",
+                            "work_only",
+                            "no_access",
+                            "signed_in",
+                            "joining"
+                          ]
+                        },
+                        "email": {
+                          "type": "string",
+                          "description": "The address of the account that is open in this browser."
+                        }
+                      }
+                    }
+                  }
+                }
+              }
+            }
+          },
+          "400": {
+            "$ref": "#/components/responses/Error"
+          },
+          "401": {
+            "$ref": "#/components/responses/Error"
+          },
+          "403": {
+            "$ref": "#/components/responses/Error"
+          },
+          "404": {
+            "$ref": "#/components/responses/Error"
+          },
+          "409": {
+            "$ref": "#/components/responses/Error"
+          },
+          "429": {
+            "$ref": "#/components/responses/Error"
+          },
+          "503": {
+            "$ref": "#/components/responses/Error"
+          }
+        }
+      }
+    },
+    "/v1/auth/teams/{team_id}/start": {
+      "post": {
+        "operationId": "post_v1_auth_teams_team_id_start",
+        "summary": "Start a company sign-in",
+        "description": "It sets a cookie that binds the way back to this browser. account this needs a session and its CSRF token and keeps that account; work opens or makes the account of the work address. The answer has url, or organization for a SAML team: the hosted sign-in page is opened with it. Error codes: company_no_access, company_work_only, company_sign_in_off, company_provider_unreachable.",
+        "security": [],
+        "parameters": [
+          {
+            "name": "team_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "maxLength": 128
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "additionalProperties": false,
+                "required": [
+                  "account"
+                ],
+                "properties": {
+                  "account": {
+                    "type": "string",
+                    "enum": [
+                      "this",
+                      "work"
+                    ]
+                  },
+                  "invitation": {
+                    "type": "string",
+                    "maxLength": 128
+                  }
+                }
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "Result in a data envelope.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "required": [
+                    "data"
+                  ],
+                  "properties": {
+                    "data": {
+                      "type": "object",
+                      "additionalProperties": false,
+                      "properties": {
+                        "url": {
+                          "type": "string",
+                          "format": "uri"
+                        },
+                        "organization": {
+                          "type": "string"
+                        }
+                      },
+                      "minProperties": 1
+                    }
+                  }
+                }
+              }
+            }
+          },
+          "400": {
+            "$ref": "#/components/responses/Error"
+          },
+          "401": {
+            "$ref": "#/components/responses/Error"
+          },
+          "403": {
+            "$ref": "#/components/responses/Error"
+          },
+          "404": {
+            "$ref": "#/components/responses/Error"
+          },
+          "409": {
+            "$ref": "#/components/responses/Error"
+          },
+          "429": {
+            "$ref": "#/components/responses/Error"
+          },
+          "503": {
+            "$ref": "#/components/responses/Error"
+          }
+        }
+      }
+    },
+    "/v1/auth/teams/{team_id}/callback": {
+      "post": {
+        "operationId": "post_v1_auth_teams_team_id_callback",
+        "summary": "Finish a company sign-in",
+        "description": "signed_in: the browser is signed in and the team counts the sign-in. joining: the person's seat is being bought, and the team appears in a moment. tested: an admin's test went through and the settings are in use now. Error codes: company_sign_in_expired, company_provider_refused, company_no_email, company_not_company_address, company_domain_lapsed, company_no_access, company_work_only, company_account_first (details.email: that account), company_connected_elsewhere, company_other_user, account_exists.",
+        "security": [],
+        "parameters": [
+          {
+            "name": "team_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "maxLength": 128
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "additionalProperties": false,
+                "required": [
+                  "code",
+                  "state"
+                ],
+                "properties": {
+                  "code": {
+                    "type": "string",
+                    "maxLength": 4096
+                  },
+                  "state": {
+                    "type": "string",
+                    "maxLength": 512
+                  }
+                }
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "Result in a data envelope.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "required": [
+                    "data"
+                  ],
+                  "properties": {
+                    "data": {
+                      "type": "object",
+                      "additionalProperties": false,
+                      "required": [
+                        "state",
+                        "team_id"
+                      ],
+                      "properties": {
+                        "state": {
+                          "type": "string",
+                          "enum": [
+                            "signed_in",
+                            "joining",
+                            "tested"
+                          ]
+                        },
+                        "team_id": {
+                          "type": "string"
+                        }
+                      }
+                    }
+                  }
+                }
+              }
+            }
           },
           "400": {
             "$ref": "#/components/responses/Error"

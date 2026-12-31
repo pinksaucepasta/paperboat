@@ -105,11 +105,9 @@
   }
  },
  "business": {
-  "sso_addon_cents": 10000,
-  "scim_addon_cents": 10000,
-  "sso_scim_addon_cents": 15000,
+  "saml_addon_cents": 12500,
   "addon_yearly_months": 10,
-  "sso_session_default": 604800000000000,
+  "sso_session_default": 86400000000000,
   "sso_session_min": 86400000000000,
   "sso_session_max": 2592000000000000,
   "sso_exempt_max": 5,

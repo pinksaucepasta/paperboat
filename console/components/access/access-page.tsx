@@ -14,6 +14,7 @@ import { PolicyHistory } from "@/components/access/policy-history"
 import { useUrlFilter, useUrlRequest } from "@/components/list-toolbar"
 import { PageTabs, tabPanelProps } from "@/components/page-tabs"
 import { PolicyTest } from "@/components/access/policy-test"
+import { TeamAgents } from "@/components/access/team-agents"
 import { Empty, EmptyDescription, EmptyHeader, EmptyMedia, EmptyTitle } from "@/components/ui/empty"
 import { Skeleton } from "@/components/ui/skeleton"
 import { ErrorMessage } from "@/components/error-reference"
@@ -24,9 +25,10 @@ const tabs = [
   { id: "test", title: "Test" },
   { id: "history", title: "History" },
   { id: "tokens", title: "API tokens" },
+  { id: "agents", title: "AI agents" },
 ] as const
 /** For a member who may not see the policy. */
-const memberTabs = [{ id: "mine", title: "What you can reach" }, tabs[3]] as const
+const memberTabs = [{ id: "mine", title: "What you can reach" }, tabs[3], tabs[4]] as const
 
 type Draft = { workspace: string; base: number; text: string; allow: string }
 /** Where an account's unsaved file waits while the page reloads for a new release's files. */
@@ -54,7 +56,9 @@ export function AccessPage() {
   const queryClient = useQueryClient()
   const policy = useApiQuery(policyQuery(workspace?.id ?? ""))
   const [wanted, setTab] = useUrlFilter("tab", "file")
-  const shown: readonly { id: AccessTab; title: string }[] = policyHidden(policy.error) ? memberTabs : tabs
+  const every: readonly { id: AccessTab; title: string }[] = policyHidden(policy.error) ? memberTabs : tabs
+  // One's own agents are under Settings; here are the ones of a team's members.
+  const shown = workspace?.kind === "team" ? every : every.filter((entry) => entry.id !== "agents")
   const tab: AccessTab = (shown.find((entry) => entry.id === wanted) ?? shown[0]).id
   // "Allow others" and "Assign machines" open this page with their rule written, unsaved, until it is saved or
   // discarded.
@@ -103,6 +107,8 @@ export function AccessPage() {
       <div {...tabPanelProps(tab)}>
         {tab === "tokens" ? (
           <ApiTokens />
+        ) : workspace && tab === "agents" ? (
+          <TeamAgents team={workspace.id} />
         ) : workspace && tab === "mine" ? (
           <MyAccess workspace={workspace.id} />
         ) : policy.isError ? (

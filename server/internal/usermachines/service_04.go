@@ -11,6 +11,7 @@ import (
 	"github.com/pinksaucepasta/paperboat/server/internal/auth"
 	"github.com/pinksaucepasta/paperboat/server/internal/db"
 	"github.com/pinksaucepasta/paperboat/server/internal/db/dbsqlc"
+	"github.com/pinksaucepasta/paperboat/server/internal/emailpolicy"
 	"github.com/pinksaucepasta/paperboat/server/internal/machinealias"
 	"github.com/pinksaucepasta/paperboat/server/internal/managedssh"
 	"github.com/pinksaucepasta/paperboat/server/internal/planlimits"
@@ -73,6 +74,9 @@ func (s *Service) approve(ctx context.Context, userID, userCode string) (UserMac
 		enrollment := pairing
 		if pairing.BootstrapOwnerAccount.Valid && pairing.BootstrapOwnerAccount.String != userID || pairing.InstallationState != "awaiting_approval" {
 			return ErrNotFound
+		}
+		if err := emailpolicy.ConfirmedTx(ctx, tx, userID); err != nil {
+			return err
 		}
 		if enrollment.UserMachineID.Valid {
 			row, err := tx.Queries().GetManagedUserMachine(ctx, dbsqlc.GetManagedUserMachineParams{ID: enrollment.UserMachineID.String, UserID: userID})

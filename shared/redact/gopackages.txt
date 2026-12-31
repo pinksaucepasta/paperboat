@@ -339,6 +339,7 @@ github.com/pinksaucepasta/paperboat/server/internal/naming
 github.com/pinksaucepasta/paperboat/server/internal/nativeprivateaccess
 github.com/pinksaucepasta/paperboat/server/internal/nodeauth
 github.com/pinksaucepasta/paperboat/server/internal/nodedrain
+github.com/pinksaucepasta/paperboat/server/internal/oidclogin
 github.com/pinksaucepasta/paperboat/server/internal/operator
 github.com/pinksaucepasta/paperboat/server/internal/operatoractions
 github.com/pinksaucepasta/paperboat/server/internal/operatorauth

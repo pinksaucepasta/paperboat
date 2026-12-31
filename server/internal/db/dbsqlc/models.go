@@ -167,18 +167,19 @@ type AnnouncementReceipt struct {
 }
 
 type ApiToken struct {
-	ID          string
-	AccountID   string
-	TeamID      sql.NullString
-	Name        string
-	SecretHash  []byte
-	Scope       []byte
-	CreatedAt   time.Time
-	ExpiresAt   time.Time
-	LastUsedAt  sql.NullTime
-	RevokedAt   sql.NullTime
-	RevokedBy   sql.NullString
-	Permissions []byte
+	ID            string
+	AccountID     string
+	TeamID        sql.NullString
+	Name          string
+	SecretHash    []byte
+	Scope         []byte
+	CreatedAt     time.Time
+	ExpiresAt     time.Time
+	LastUsedAt    sql.NullTime
+	RevokedAt     sql.NullTime
+	RevokedBy     sql.NullString
+	Permissions   []byte
+	SsoApprovedAt sql.NullTime
 }
 
 type ApiTokenCreateRequest struct {
@@ -2326,6 +2327,7 @@ type McpAuthorization struct {
 	LastUsedAt      time.Time
 	RevokedAt       sql.NullTime
 	WorkosRevokedAt sql.NullTime
+	ApprovedAt      sql.NullTime
 }
 
 type MintWithdrawnKey struct {
@@ -2967,6 +2969,10 @@ type RuntimeCarrierAttachment struct {
 	LeaseSessionID         sql.NullString
 }
 
+type SamlDomain struct {
+	Domain string
+}
+
 type SelfhostInstallation struct {
 	ID                    string
 	NodeID                string
@@ -3133,6 +3139,8 @@ type Session struct {
 	Client                       string
 	Address                      string
 	LastSeenAt                   sql.NullTime
+	CompanyTeamID                sql.NullString
+	ByCompany                    bool
 }
 
 type SessionRecording struct {
@@ -3201,12 +3209,13 @@ type SignInProvider struct {
 type SignInProviderTrip struct {
 	StateHash    []byte
 	BrowserHash  []byte
-	ProviderID   string
+	ProviderID   sql.NullString
 	Purpose      string
 	UserID       sql.NullString
 	Nonce        string
 	CodeVerifier string
 	ExpiresAt    time.Time
+	TeamID       sql.NullString
 }
 
 type StorageCleanup struct {
@@ -3304,6 +3313,15 @@ type Team struct {
 	EnvNamesListable     bool
 	RecordingAdminsOnly  bool
 	CreatedAt            time.Time
+	AllowPrivateAccounts bool
+}
+
+type TeamAgent struct {
+	TeamID     string
+	ConsentID  string
+	AccountID  string
+	ApprovedAt sql.NullTime
+	RemovedAt  sql.NullTime
 }
 
 type TeamBucket struct {
@@ -3317,6 +3335,17 @@ type TeamBucket struct {
 	Secret      []byte
 	CheckedAt   time.Time
 	UpdatedAt   time.Time
+}
+
+type TeamCompanyIdentity struct {
+	TeamID      string
+	Issuer      string
+	Subject     string
+	AccountID   string
+	Email       string
+	Work        bool
+	ConnectedAt time.Time
+	SignedInAt  time.Time
 }
 
 type TeamConfigRepository struct {
@@ -3349,6 +3378,13 @@ type TeamDirectoryGroupRole struct {
 	TeamID  string
 	GroupID string
 	Role    string
+}
+
+type TeamDomainProof struct {
+	TeamID    string
+	Domain    string
+	Token     string
+	CreatedAt time.Time
 }
 
 type TeamIdentityState struct {
@@ -3498,6 +3534,16 @@ type TeamMember struct {
 	DirectoryUserID      sql.NullString
 }
 
+type TeamOidcProvider struct {
+	TeamID             string
+	Live               bool
+	Kind               string
+	Issuer             string
+	ClientID           string
+	ClientSecretCipher []byte
+	ChangedAt          time.Time
+}
+
 type TeamOperation struct {
 	AccountID     string
 	OperationID   string
@@ -3541,6 +3587,7 @@ type TeamResourceGrant struct {
 type TeamSsoDomain struct {
 	Domain string
 	TeamID string
+	Source string
 }
 
 type TeamTerminalSessionGrant struct {
@@ -3972,6 +4019,8 @@ type User struct {
 	EnvNamesListable      bool
 	TerminalTheme         string
 	PreferencesGeneration int64
+	MadeByCompany         sql.NullString
+	SamlReaches           bool
 }
 
 type UserCredential struct {

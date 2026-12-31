@@ -5,6 +5,7 @@ import { useQuery } from "@tanstack/react-query"
 import { useSearchParams } from "next/navigation"
 import { useEffect, useRef } from "react"
 import { api, ApiError, type Data } from "@/lib/api"
+import { teamSignInPath, teamToSignIn } from "@/lib/api-error"
 import { BrandScreen, Heading, Outcome, brandPrimary } from "@/components/brand-screen"
 import { Button } from "@/components/button"
 import { ErrorReference } from "@/components/error-reference"
@@ -163,14 +164,12 @@ export function Problem({ error, transaction = "" }: { error: Error; transaction
   // An ended console session is already on its way to sign-in (confirmSession), back to this page.
   if (status === 401) return <Spinner />
   if (error instanceof ApiError && error.code === "team_sso_required") {
-    // Signs out first: the SSO sign-in is a new one.
-    const again = `/.paperboat/access/login?switch=1&transaction_id=${encodeURIComponent(transaction)}`
+    const team = teamToSignIn(error)
+    const back = `/.paperboat/access/login?transaction_id=${encodeURIComponent(transaction)}`
+    const again = team ? teamSignInPath(team, back) : back.replace("?", "?switch=1&")
     return (
       <div className="flex w-full flex-col gap-6">
-        <Heading
-          title="Sign in with SSO"
-          text="The team this tunnel is shared with requires your company’s SSO. Use your work email."
-        />
+        <Heading title="Company sign-in" text="The team this tunnel is shared with needs your company sign-in." />
         <Button size="lg" className={brandPrimary} render={<a href={again} />} nativeButton={false}>
           Sign in
         </Button>

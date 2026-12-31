@@ -83,6 +83,19 @@ func resolveProviderIdentity(ctx context.Context, tx *db.Tx, profile SignInProfi
 	if !profile.EmailVerified {
 		return canonical, id, &SignInError{Reason: "email_not_verified"}
 	}
+	// A company made the account, and nobody signed in to it here yet: who proves the mailbox, letter for letter, is its
+	// person (claimAccountTx). Another company's word is no proof.
+	if profile.AuthenticationMethod == methodSSO {
+		return canonical, id, &EmailAlreadyRegisteredError{Existing: existing}
+	}
+	tag, err := tx.Exec(ctx, `UPDATE paperboat.users SET workos_subject=$2 WHERE id=$1 AND workos_subject=id AND status='active' AND made_by_company IS NOT NULL AND primary_email=$3
+ AND NOT EXISTS(SELECT 1 FROM paperboat.user_identities i WHERE i.user_id=$1 AND i.provider='workos')`, id, profile.Subject, strings.ToLower(strings.TrimSpace(profile.Email)))
+	if err != nil {
+		return "", "", err
+	}
+	if tag.RowsAffected() == 1 {
+		return canonical, id, nil
+	}
 	// The existing account's id is returned with the refusal so the caller can
 	// report a ban on it first; it is never used to sign in.
 	return canonical, id, &EmailAlreadyRegisteredError{Existing: existing}

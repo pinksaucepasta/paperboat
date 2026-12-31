@@ -77,7 +77,12 @@ func (s *Service) invitationTeam(ctx context.Context, id string) (string, error)
 const membershipLockKey, membershipLockSeed = "team-membership", 1885687002
 
 func (s *Service) inMembershipTx(ctx context.Context, fn func(context.Context, *db.Tx) error) error {
-	return s.db.InTxUnderSessionLock(ctx, membershipLockKey, membershipLockSeed, fn)
+	return MembershipTx(ctx, s.db, fn)
+}
+
+// MembershipTx is that transaction for a package without a Service (server/ee/teamidentity).
+func MembershipTx(ctx context.Context, store *db.DB, fn func(context.Context, *db.Tx) error) error {
+	return store.InTxUnderSessionLock(ctx, membershipLockKey, membershipLockSeed, fn)
 }
 
 // InMembershipTx is the transaction for making an account that may join a team with it (package signin).
@@ -488,7 +493,7 @@ func (s *Service) Get(ctx context.Context, account, team string) (Team, error) {
 		}
 		return nil
 	})
-	if err != nil || !out.SSORequired {
+	if err != nil || !out.SSORequired && db.Credential(ctx) == "" {
 		return out, err
 	}
 	// The SSO check records a bypass when it allows one, so it writes in its own transaction.
