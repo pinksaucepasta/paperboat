@@ -30,11 +30,11 @@ func TestUnknownAndAmbiguousMachinesAreExplained(t *testing.T) {
 	}
 }
 
-// pb discover victus said to run pb bugreport, for a machine called victus-win (2026-12-26).
+// The bugreport hint names the machine the user asked about.
 func TestAMistypedMachineIsAnsweredWithTheRightName(t *testing.T) {
-	machines := []api.UserMachine{{ID: "m1", Alias: "victus-win"}, {ID: "m2", Alias: "homelab"}}
+	machines := []api.UserMachine{{ID: "m1", Alias: "studio-win"}, {ID: "m2", Alias: "homelab"}}
 	for typed, want := range map[string]string{
-		"Victus":    "Did you mean victus-win?",
+		"Studio":    "Did you mean studio-win?",
 		"homelba":   "Did you mean homelab?",
 		"homelab-2": "Did you mean homelab?",
 		"printer":   "Run `pb ls` to see your machines.",
@@ -55,8 +55,7 @@ func TestSharedSessionAuthorityMismatchIsExplained(t *testing.T) {
 	}
 }
 
-// pb ssh doctor names the .ssh folder OpenSSH would not trust, why, and the fix, instead of "could not finish the
-// command" (a Windows test VM 2026-11-11).
+// pb ssh doctor names the .ssh folder OpenSSH would not trust, why, and the fix.
 func TestUnsafeSSHFolderIsExplained(t *testing.T) {
 	err := fmt.Errorf("managed OpenSSH configuration is not ready; rerun `pb login`: %w", &managedssh.UnsafeSSHPathError{Path: `C:\Users\me\.ssh`, Problem: `BUILTIN\Users can change it`})
 	message := commandFailureMessage(err, classifyCommandFailure(err))
@@ -67,7 +66,7 @@ func TestUnsafeSSHFolderIsExplained(t *testing.T) {
 	}
 }
 
-// F8-16: a route rule the shared validator refuses shows its own message (the blocked header's name), not the generic one.
+// A route rule the shared validator refuses shows its own message (the blocked header's name), not the generic one.
 func TestRefusedRouteRuleNamesTheHeader(t *testing.T) {
 	_, err := tunnelrouterules.Normalize(tunnelrouterules.Rules{RequestHeaders: []tunnelrouterules.HeaderRule{{Op: tunnelrouterules.OpSet, Name: "X-Forwarded-For", Value: "evil"}}})
 	err = fmt.Errorf("update route: %w", err)
@@ -78,7 +77,7 @@ func TestRefusedRouteRuleNamesTheHeader(t *testing.T) {
 	}
 }
 
-// A command that cannot reach this computer's own service says so, not "could not finish the command" (G-07).
+// A command that cannot reach this computer's own service says so.
 func TestLocalServiceUnavailableIsExplained(t *testing.T) {
 	err := fmt.Errorf("pb exec: %w", errors.Join(localapi.ErrTransportUnavailable, errors.New("dial unix /run/user/1000/paperboat/daemon.sock: connect: no such file or directory")))
 	if message := commandFailureMessage(err, classifyCommandFailure(err)); message != localServiceUnavailableMessage {
@@ -86,7 +85,7 @@ func TestLocalServiceUnavailableIsExplained(t *testing.T) {
 	}
 }
 
-// A service that accepted the request but never answered is an expected, explained failure (issue #141), not
+// A service that accepted the request but never answered is an expected, explained failure, not
 // "could not finish the command" reported as a bug.
 func TestLocalServiceNotAnsweringIsExplained(t *testing.T) {
 	err := fmt.Errorf("pb status: %w", errors.Join(localapi.ErrDaemonNotAnswering, &url.Error{Op: "Get", URL: "http://paperboat.local/v1/snapshot", Err: context.DeadlineExceeded}))

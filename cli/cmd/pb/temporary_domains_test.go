@@ -322,8 +322,7 @@ func TestTemporaryDomainJSONOutputFailureStopsSession(t *testing.T) {
 	}
 }
 
-// A domain waiting on the user's DNS used to be re-read every 500 ms until it was ready; unchanged
-// reads now back off.
+// Unchanged reads of a domain waiting on the user's DNS back off.
 func TestObserveTemporaryDomainsBacksOffWhileNothingChanges(t *testing.T) {
 	now := time.Now().UTC().Truncate(time.Second)
 	var mu sync.Mutex

@@ -21,9 +21,8 @@ import (
 	"github.com/pinksaucepasta/paperboat/cli/internal/config"
 )
 
-// `pb mcp install` registers Paperboat with AI agents. Prior art: Fly edits each client's file in place and keeps
-// comments and other settings (flyctl internal/command/setup/{clients,jsonmerge,tomlmerge,write}.go); Coder writes the
-// same entries (coder cli/exp_mcp.go).
+// `pb mcp install` registers Paperboat with AI agents, editing each agent's file in place and keeping its comments and
+// other settings.
 
 const mcpDefaultName = "paperboat"
 
@@ -128,8 +127,8 @@ func mcpGooseEntry(e mcpEntry) map[string]any {
 	return map[string]any{"name": "Paperboat", "enabled": true, "type": "stdio", "cmd": e.Command, "args": e.Args, "timeout": 300}
 }
 
-// mcpAgents are the agents pb sets up, with where each keeps its servers (their own documentation, 2026-12-23). The
-// console lists the same ones (console/lib/mcp-agents.ts, with the address of each page).
+// mcpAgents are the agents pb sets up, with where each keeps its servers. The console lists the same ones
+// (console/lib/mcp-agents.ts, with the address of each page).
 func mcpAgents() []mcpAgent {
 	restart, session := "Restart it to load Paperboat.", "Start a new session."
 	servers := []string{"mcpServers"}

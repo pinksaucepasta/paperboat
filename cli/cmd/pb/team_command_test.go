@@ -716,7 +716,7 @@ func TestTeamInviteSaysWhenItReSentAPendingInvitation(t *testing.T) {
 	}
 }
 
-// F12-01: deleting a team that still has a subscription says what to do, not "state changed".
+// Deleting a team that still has a subscription says what to do, not "state changed".
 func TestTeamDeleteWithActiveSubscriptionSaysHowToProceed(t *testing.T) {
 	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		if teamFixtureUpdatePolicy(w, r) {
@@ -758,7 +758,7 @@ func TestDeletingASuspendedTeamSaysWhoCan(t *testing.T) {
 	}
 }
 
-// F12-06: a change refused with team_suspended names the team and directs the user to support.
+// A change refused with team_suspended names the team and directs the user to support.
 func TestSuspendedTeamRefusalContactsSupport(t *testing.T) {
 	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		if teamFixtureUpdatePolicy(w, r) {

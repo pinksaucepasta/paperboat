@@ -12,7 +12,7 @@ import (
 	"github.com/pinksaucepasta/paperboat/shared/terminaldetails"
 )
 
-// X-24: a session id Paperboat does not list used to fail with "Paperboat could not finish the command" and no step.
+// A session id Paperboat does not list fails with the step that says so.
 func TestUnknownTerminalSessionErrorNamesTheLookupAndTheRecovery(t *testing.T) {
 	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		writeAPIData(t, w, map[string]any{"items": []map[string]any{{"id": "umts_1", "name": "shell-1"}},

@@ -50,7 +50,7 @@ func Install(directory string) (resultErr error) {
 		}
 		page, path := append([]byte(manualMarker), data...), filepath.Join(section, entry.Name())
 		if unchanged(path, page) {
-			current[entry.Name()] = true // 268 pages with two fsyncs each outlasted the updater's deadline on a loaded 1-vCPU VM (a test VM F14-09)
+			current[entry.Name()] = true // two fsyncs per page are too slow for the updater's deadline on a small VM
 			continue
 		}
 		if err := writePage(path, page); err != nil {
@@ -59,7 +59,7 @@ func Install(directory string) (resultErr error) {
 		current[entry.Name()], wrote = true, true
 	}
 	// One directory sync makes every rename durable. The pages are regenerable, and a page the crash left empty
-	// differs in size, so the next refresh rewrites it (dpkg unpacks the same way and syncs once at the end).
+	// differs in size, so the next refresh rewrites it (one sync at the end covers every page).
 	if wrote {
 		if err := syncDirectory(section); err != nil {
 			return err
@@ -86,9 +86,9 @@ func syncDirectory(path string) error {
 	return errors.Join(syncFile(directory), directory.Close())
 }
 
-// writePage replaces path with page through a temporary file in the same directory and a rename: readers see the
-// old or the new page. Like atomicfile it refuses a destination that is not a regular file; unlike it, it does
-// not sync (a refresh of 268 pages with two fsyncs each outlasted the updater's deadline, a test VM F14-09).
+// writePage replaces path with page through a temporary file in the same directory and a rename: readers see the old or
+// the new page. Like atomicfile it refuses a destination that is not a regular file; unlike it, it does not sync,
+// because syncing every page outlasts the updater's deadline.
 func writePage(path string, page []byte) (resultErr error) {
 	if info, err := os.Lstat(path); err == nil && !info.Mode().IsRegular() {
 		return errors.New("destination is not a regular file")

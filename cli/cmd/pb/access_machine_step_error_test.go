@@ -6,8 +6,7 @@ import (
 	"testing"
 )
 
-// repro, 2026-10-26: `pb access machine` failed with only "Paperboat could not finish the command"
-// (error chain joinError:wrapError:errorString). The step, its cause and the next action are now shown.
+// A failing `pb access machine` names the step, its cause and the next action.
 func TestAccessMachineFailureNamesTheStepAndCause(t *testing.T) {
 	err := errors.Join(&accessMachineStepError{step: "opening authorized access to laptop port 22", action: "Run `pb doctor` and retry.", cause: errors.New("native private grant refused: native_private_unavailable")}, nil)
 	failure := classifyCommandFailure(err)

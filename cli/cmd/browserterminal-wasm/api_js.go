@@ -120,7 +120,7 @@ func apiResize(_ js.Value, args []js.Value) any {
 }
 
 // apiActivity tells the machine this window is now the one in use (it was clicked): the PTY size follows the
-// window that was last active (F3-17). Typing counts too; this covers focusing without typing.
+// window that was last active. Typing counts too; this covers focusing without typing.
 func apiActivity(_ js.Value, args []js.Value) any {
 	if len(args) != 1 {
 		return errorObject("invalid_request", "Terminal activity is invalid.")
@@ -150,8 +150,8 @@ func apiVisible(_ js.Value, args []js.Value) any {
 	return nil
 }
 
-// apiResync asks the machine for a fresh screen, as a lag does: the page dropped its backlog (tmux's tty.c
-// tty_block_maybe drops and redraws). A request already pending is joined, not repeated.
+// apiResync asks the machine for a fresh screen, as a lag does: the page dropped its backlog. A request already
+// pending is joined, not repeated.
 func apiResync(_ js.Value, args []js.Value) any {
 	if len(args) != 1 {
 		return errorObject("invalid_request", "Terminal resync is invalid.")

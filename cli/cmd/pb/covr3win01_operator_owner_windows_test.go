@@ -11,10 +11,7 @@ import (
 	"golang.org/x/sys/windows"
 )
 
-// pathOwner on a real directory must name the process user's SID: operator_gate_windows.go:72-83 reads the
-// owner through GetNamedSecurityInfo and returns it for the SYSTEM/Administrators ownership check above it.
-// Mutation: returning a well-known SID (or nil with no error) at :83, or querying a different security
-// information class at :72, makes the SID string below differ from the token user's SID.
+// pathOwner on a real directory must name the process user's SID, which the ownership check above it relies on.
 func TestCovR3Win01PathOwnerRealTempDirIsProcessUser(t *testing.T) {
 	owner, err := pathOwner(t.TempDir())
 	if err != nil {
@@ -32,10 +29,8 @@ func TestCovR3Win01PathOwnerRealTempDirIsProcessUser(t *testing.T) {
 	}
 }
 
-// A missing path must fail as a *os.PathError naming the path and the "read owner" operation, so callers
-// branching on fs errors see the path that failed, not a bare syscall error.
-// Mutation: dropping the &os.PathError{...} wrap at operator_gate_windows.go:73-74 (returning the raw
-// GetNamedSecurityInfo error) makes errors.As fail; changing Op or Path there fails the field asserts.
+// A missing path must fail as a *os.PathError naming the path and the "read owner" operation, so callers branching on
+// fs errors see the path that failed.
 func TestCovR3Win01PathOwnerMissingPathIsPathError(t *testing.T) {
 	missing := filepath.Join(t.TempDir(), "covr3win01-missing")
 	owner, err := pathOwner(missing)

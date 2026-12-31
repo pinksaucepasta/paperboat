@@ -290,9 +290,9 @@ func commandExample(command *cobra.Command) string {
 	return fmt.Sprintf(" Run `%s --help` for its form.", path)
 }
 
-// commandInvocationError is invocationError that names what failed (P-04): an unknown flag, a flag missing its value
-// or holding an invalid one (the flag's name only, never the value), or an unknown subcommand word of a command group.
-// A positional argument of a command that takes none is not echoed: it may be a value, such as a pasted token.
+// commandInvocationError is invocationError that names what failed: an unknown flag, a flag missing its value or
+// holding an invalid one (the flag's name only, never the value), or an unknown subcommand word. A positional argument
+// is not echoed: it may be a value, such as a pasted token.
 func commandInvocationError(command *cobra.Command, err error) error {
 	if err == nil {
 		return nil

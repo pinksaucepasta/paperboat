@@ -70,8 +70,8 @@ var (
 	_ tunnel.Conn           = (*covR3win01Conn)(nil)
 )
 
-// covR3win01RejectingClient answers every request 500 and counts calls (pattern from
-// covr2ssh_execute_unix_test.go): a path that must stop before the server fails on the count.
+// covR3win01RejectingClient answers every request 500 and counts calls: a path that must stop before the server fails
+// on the count.
 func covR3win01RejectingClient(t *testing.T) (*api.Client, *atomic.Int32) {
 	t.Helper()
 	var calls atomic.Int32
@@ -152,10 +152,8 @@ func covR3win01Destination() managedssh.Destination {
 	}
 }
 
-// Without a peer transport there is nothing to dial through: executeManagedSSH must refuse by name before
-// any host-key request or dial.
-// Mutation: deleting the nil-peer guard at ssh_execute_windows.go:52-54 proceeds to the in-process
-// host-key request (rejecting server count > 0, different error) and would panic on the nil DialSSH.
+// Without a peer transport there is nothing to dial through: executeManagedSSH must refuse by name before any
+// host-key request or dial.
 func TestCovR3Win01ExecuteManagedSSHNoPeerTransportRefusesBeforeDial(t *testing.T) {
 	client, calls := covR3win01RejectingClient(t)
 
@@ -169,10 +167,7 @@ func TestCovR3Win01ExecuteManagedSSHNoPeerTransportRefusesBeforeDial(t *testing.
 	}
 }
 
-// A NUL in the in-process remote command is an invocation error, and neither the server nor the dial may be
-// touched: the command is validated first (ssh_execute_windows.go:61-66).
-// Mutation: returning the raw error instead of invocationError at :65 fails the usageError assert; dropping
-// the NUL check in windowsSSHRemoteCommand (:192) proceeds to the host-key request (server count > 0).
+// A NUL in the in-process remote command is an invocation error, and neither the server nor the dial may be touched.
 func TestCovR3Win01ExecuteManagedSSHInvalidRemoteCommandRefusesBeforeDial(t *testing.T) {
 	client, calls := covR3win01RejectingClient(t)
 	peer := &covR3win01Peer{}
@@ -194,10 +189,8 @@ func TestCovR3Win01ExecuteManagedSSHInvalidRemoteCommandRefusesBeforeDial(t *tes
 	}
 }
 
-// On the out-of-process path a DialSSH failure is the result, propagated unchanged, with the dial carrying
-// this machine's identity and a fresh operation ID (ssh_execute_windows.go:100-106).
-// Mutation: swallowing or replacing the DialSSH error at :103-106 fails errors.Is; wiring the wrong machine
-// into sshConnectInfo at :101 fails the recorded ConnectInfo asserts.
+// On the out-of-process path a DialSSH failure is the result, propagated unchanged, with the dial carrying this
+// machine's identity and a fresh operation ID.
 func TestCovR3Win01ExecuteManagedSSHDialErrorPropagates(t *testing.T) {
 	client, calls := covR3win01RejectingClient(t)
 	sentinel := errors.New("covr3win01 dial sentinel")
@@ -223,11 +216,8 @@ func TestCovR3Win01ExecuteManagedSSHDialErrorPropagates(t *testing.T) {
 	}
 }
 
-// Native OpenSSH on Windows needs CloseWrite to half-close stdin at EOF; a conn without it must be refused
-// with tunnel.ErrInputEOFUnsupported and closed, never handed to the loopback executor
-// (ssh_execute_windows.go:129-133).
-// Mutation: dropping the LoopbackSSHStream assertion at :129-133 proceeds into the OpenSSH executor with a
-// different error; dropping _ = connection.Close() at :131 leaves closed == false.
+// Native OpenSSH on Windows needs CloseWrite to half-close stdin at EOF; a conn without it must be refused with
+// tunnel.ErrInputEOFUnsupported and closed, never handed to the loopback executor.
 func TestCovR3Win01ExecuteManagedSSHConnWithoutCloseWriteRefusedAndClosed(t *testing.T) {
 	client, calls := covR3win01RejectingClient(t)
 	conn := &covR3win01Conn{}

@@ -76,12 +76,9 @@ func unknownMachineName(ctx context.Context, requested string) bool {
 	})
 }
 
-// resolveInOtherWorkspaces is the decision of 2026-10-23 (coordinator, for the user): a name not found
-// in the selected workspace, when the user did not choose a workspace explicitly, is looked up in every
-// other workspace the account can use. One match is used: client is rebound to its workspace and one
-// line names it. Several matches are refused with the candidates. An explicit --workspace always wins.
-// Prior art: Tailscale resolves names only in the current tailnet; kubectl and gh need an explicit
-// context. This is friendlier, but never guesses between several.
+// resolveInOtherWorkspaces: a name not found in the selected workspace, when the user did not choose a workspace
+// explicitly, is looked up in every other workspace the account can use. One match is used and named; several are
+// refused with the candidates. An explicit --workspace always wins.
 func resolveInOtherWorkspaces(ctx context.Context, client *api.Client, requested string, workspaces <-chan workspacesAnswer, notFound error) (api.UserMachine, error) {
 	if !errors.Is(notFound, resolver.ErrMachineNotFound) || workspaceExplicit(ctx) {
 		return api.UserMachine{}, notFound

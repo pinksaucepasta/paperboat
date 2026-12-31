@@ -2,7 +2,7 @@
 
 package main
 
-// F21-164: one account holds 100 browser terminals through the real console and edge, the 101st is refused with the
+// One account holds 100 browser terminals through the real console and edge, the 101st is refused with the
 // plan message, closing frees a place. Not part of CI. This is the browser's own wire path (ticket, wss to the edge,
 // signed machine identity, TLS inside the socket, attach, sealed output records) driven by the package's protocol code
 // without a browser, so 100 of them fit in one process.

@@ -29,8 +29,8 @@ import (
 
 type Coordinator struct {
 	cfg CoordinatorConfig
-	// lifeMu guards lifeCancel apart from mu: Stop cancels every running stage before it waits for mu (a
-	// reconcile holds mu while a stage runs). Prior art: Tailscale's shutdownCertRefreshLoop runs without b.mu.
+	// lifeMu guards lifeCancel apart from mu: Stop cancels every running stage before it waits for mu (a reconcile holds mu
+	// while a stage runs).
 	lifeMu     sync.Mutex
 	lifeCancel context.CancelFunc
 	// stageParent is the running reconcile's caller ctx (under mu), which every stage's budget derives from.
@@ -705,10 +705,9 @@ func (c *Coordinator) applySnapshotLocked(parent context.Context, peers []*daemo
 			c.rpcBackend.ApplyPeerSnapshot(nil, revision, nil, daemonrpc.MachineNames{})
 			return err
 		}
-		// RPC status must describe acquired native listeners, while browser URLs
-		// can still offer an independently authorized route to an occupied port.
-		// The address is the one the guard bound them on: its per-uid claim differs from the server's preferred
-		// address when another OS user holds that one (a test VM, 2026-11-05: pb resolve said .3, the port was on .18).
+		// RPC status must describe acquired native listeners, while browser URLs can still offer an independently authorized
+		// route to an occupied port. The address is the one the guard bound them on, which differs from the server's preferred
+		// address when another OS user holds that one.
 		c.mu.Lock()
 		active := make(map[string]bool)
 		bound := make(map[string]string)

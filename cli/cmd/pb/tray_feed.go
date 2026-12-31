@@ -34,9 +34,7 @@ func trayFeedCommand() *cobra.Command {
 }
 
 // trayLocalInterval is how often the feed reads paperboatd and this account's settings. The feed reads only local
-// state: the daemon's snapshot stream carries the account, its workspaces, machines and Inbox (localapi.Snapshot
-// Account), so the menu asks the server nothing (as Tailscale's systray reads only LocalAPI,
-// ~/ref/tailscale/client/systray/systray.go: menu.lc.Status, ProfileStatus, WatchIPNBus).
+// state (the daemon's snapshot stream carries it all), so the menu asks the server nothing.
 const trayLocalInterval = 10 * time.Second
 
 // trayFeedDeps are the feed's outside effects, replaced in tests.

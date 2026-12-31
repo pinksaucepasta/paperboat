@@ -220,7 +220,7 @@ const (
 )
 
 // machineReplacementError names the reset or pairing step that failed and what is left, so a failed
-// reset never ends in "could not finish the command" (F1-09).
+// reset never ends in "could not finish the command".
 type machineReplacementError struct {
 	step      replaceStep
 	retiredID string
@@ -259,8 +259,8 @@ func freshResetPreserved(command *cobra.Command) ([]string, error) {
 	return append(preserved, freshEnrollmentPreserved(command)...), err
 }
 
-// resetAdminDo sends the reset, starting a stopped paperboatd unit first as pb doctor --repair does (win-diff-1 W2:
-// a stopped service dead-ended the reset); a variable for tests.
+// resetAdminDo sends the reset, starting a stopped paperboatd unit first as pb doctor --repair does; a variable for
+// tests.
 var resetAdminDo = daemoncmd.AdminDoStarting
 
 // neverInstalled reports no Paperboat state on this computer at all (statedir.Base absent); a var for tests.
@@ -293,8 +293,7 @@ func runFreshEnrollmentCleanup(command *cobra.Command) error {
 		return err
 	case errors.Is(err, hostinstall.ErrNotInstalled) && neverInstalled():
 		// A computer Paperboat was never installed on has no setup to clear: the installer's pair runs reset before
-		// pb install, and this refusal ended a fresh systemd install (e2e-multi installpair, 2026-12-14). State left
-		// without a service (an interrupted uninstall) still fails here, so it is never reused.
+		// pb install. State left without a service (an interrupted uninstall) still fails here, so it is never reused.
 		return nil
 	case errors.As(err, &service): // the reset's own failure; adminclient.Do wraps every service answer in a Refusal
 		if errors.Is(err, adminapi.ErrStateKept) {
@@ -307,7 +306,7 @@ func runFreshEnrollmentCleanup(command *cobra.Command) error {
 }
 
 // freshEnrollmentPreserved is what reset keeps until the new pairing works: the note naming the record it
-// replaces, and the local diagnostics, so a failure after the wipe can still be investigated (F1-09).
+// replaces, and the local diagnostics, so a failure after the wipe can still be investigated.
 func freshEnrollmentPreserved(command *cobra.Command) []string {
 	var paths []string
 	if path, err := bootstrap.ReplacementPath(); err == nil {

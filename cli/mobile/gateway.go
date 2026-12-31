@@ -228,8 +228,7 @@ func (g *gateway) serve(conn net.Conn, secure bool) {
 
 // serveNamedTLS looks at the TLS hello on the 443 of a machine's or LAN host's address: a hello for its own name (ours)
 // is answered here, as on a laptop; anything else goes to its own 443 untouched, or is reset when it serves no 443 or
-// cannot be reached, so a browser's upgraded https attempt falls back to http at once
-// (chromium https_upgrades_interceptor.cc: every net error but a few transient ones falls back).
+// cannot be reached, so a browser's upgraded https attempt falls back to http at once.
 func (g *gateway) serveNamedTLS(ctx context.Context, conn net.Conn, ours func(serverName string) bool, serves func() bool, dial func() (net.Conn, error), reset func()) {
 	_ = conn.SetReadDeadline(time.Now().Add(10 * time.Second))
 	var seen bytes.Buffer

@@ -9,9 +9,8 @@ import (
 	"github.com/pinksaucepasta/paperboat/cli/internal/windows/elevation"
 )
 
-// golden G-26 windows 12-17: an elevated pb uninstall in a Task Scheduler job stopped the services and removed the
-// installation, then the cleanup helper's launch was denied (no breakaway from the job): the user state stayed and no
-// pb was left to retry. A launch that would be refused now stops the uninstall before the service is asked anything.
+// In a job that allows no breakaway (a Task Scheduler job) the cleanup helper cannot start, so uninstall stops before
+// the service is asked anything.
 func TestUninstallRefusesBeforeAnyChangeWhenTheHelperCouldNotStart(t *testing.T) {
 	previousPreflight, previousAdmin := platformUninstallPreflight, adminDo
 	t.Cleanup(func() { platformUninstallPreflight, adminDo = previousPreflight, previousAdmin })
