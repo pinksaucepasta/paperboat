@@ -225,7 +225,7 @@ export function ServicesView({ machine }: { machine?: Machine }) {
                 Last seen <Time iso={service.last_seen} relative />
               </span>
             ) : (
-              <span className={service.ports ? "font-mono text-code" : "text-muted-foreground"}>
+              <span className={service.ports?.length ? "font-mono text-code" : "text-muted-foreground"}>
                 {service.kind === "subnet"
                   ? "Any"
                   : portsText(service.ports, service.ports_checking, service.ports_more)}

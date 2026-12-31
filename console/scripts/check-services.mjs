@@ -637,7 +637,7 @@ try {
           machine_alias: "homelab",
           kind: "host",
           scope: "machine",
-          ports: "22,80",
+          ports: [22, 80],
           ports_checking: false,
           created_by: { id: "usr_1", display_name: "Ana" },
           created_at: new Date().toISOString(),
@@ -739,7 +739,7 @@ try {
         json: {
           data: {
             items: [
-              { ip: "192.168.10.55", address: "127.100.128.155", name: "late-pi", ports: "22", ports_checking: false },
+              { ip: "192.168.10.55", address: "127.100.128.155", name: "late-pi", ports: [22], ports_checking: false },
             ],
             total: 1,
             pagination: { limit: 50, offset: 0, total: 1, next_offset: null },

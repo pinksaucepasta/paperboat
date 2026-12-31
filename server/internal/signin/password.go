@@ -270,38 +270,20 @@ func (s *Service) ChangePassword(ctx context.Context, userID, sessionID, current
 	if err != nil {
 		return err
 	}
-	var wrong, wrongCode bool
+	var refused error
 	err = s.Store.InTx(ctx, func(ctx context.Context, tx *db.Tx) error {
-		wrong, wrongCode = false, false
-		if c.stored != "" {
-			right, err := s.spendTx(ctx, tx, c)
-			if err != nil || !right {
-				wrong = true
-				return err
-			}
-		}
-		on, err := credentials.People.Enrolled(ctx, tx, userID)
-		if err != nil {
+		var err error
+		if refused, err = s.proveTx(ctx, tx, c, userID, code); err != nil || refused != nil {
 			return err
 		}
-		if on {
-			right, err := credentials.People.SpendTOTP(ctx, tx, s.Key, userID, code, time.Now(), true)
-			if err != nil {
-				return err
-			}
-			if !right {
-				wrongCode = true
-				_, err = s.failTx(ctx, tx, userID, "code")
-				return err
-			}
-			if err = credentials.People.DropNext(ctx, tx, userID); err != nil {
-				return err
-			}
+		// A next authenticator somebody else began with the old password goes with it.
+		if err = credentials.People.DropNext(ctx, tx, userID); err != nil {
+			return err
 		}
 		if c.stored == "" {
 			tag, err := tx.Exec(ctx, `UPDATE user_credentials SET password_hash=$2 WHERE user_id=$1 AND password_hash IS NULL`, userID, hash)
 			if err != nil || tag.RowsAffected() == 0 {
-				wrong = true // it has one by now
+				refused = ErrWrongCredentials // it has one by now
 				return err
 			}
 		} else if err = credentials.People.SetPassword(ctx, tx, userID, hash); err != nil {
@@ -313,17 +295,39 @@ func (s *Service) ChangePassword(ctx context.Context, userID, sessionID, current
 		if err := s.eventTx(ctx, tx, userID, "user.password_changed", nil); err != nil {
 			return err
 		}
-		return s.NoticeTx(ctx, tx, userID, "Your password was changed", "Your AI agents, API tokens and computers stay connected; you end them on their own pages.")
+		kept, err := keptPasskeysTx(ctx, tx, userID)
+		if err != nil {
+			return err
+		}
+		return s.NoticeTx(ctx, tx, userID, "Your password was changed", append(kept, "AI agents, API tokens and computers stay connected until you end them.")...)
 	})
-	switch {
-	case err != nil:
+	if err != nil {
 		return err
-	case wrongCode:
-		return ErrWrongCode
-	case wrong:
-		return ErrWrongCredentials
 	}
-	return nil
+	return refused
+}
+
+// proveTx is the fresh proof that a change of how somebody signs in needs, so that a stolen open session is not enough: the
+// password (c, of userID), or none for somebody who has only used a provider so far, and a code of the authenticator when the
+// second factor is on. refused says what was wrong; the caller commits, so that it counts.
+func (s *Service) proveTx(ctx context.Context, tx *db.Tx, c checked, userID, code string) (refused, err error) {
+	if c.stored != "" {
+		if right, err := s.spendTx(ctx, tx, c); err != nil {
+			return nil, err
+		} else if !right {
+			return ErrWrongCredentials, nil
+		}
+	}
+	on, err := credentials.People.Enrolled(ctx, tx, userID)
+	if err != nil || !on {
+		return nil, err
+	}
+	right, err := credentials.People.SpendTOTP(ctx, tx, s.Key, userID, code, time.Now(), true)
+	if err != nil || right {
+		return nil, err
+	}
+	_, err = s.failTx(ctx, tx, userID, "code")
+	return ErrWrongCode, err
 }
 
 func cleanName(name string) (string, error) {

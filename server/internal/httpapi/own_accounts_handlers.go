@@ -49,6 +49,9 @@ var signInRefusals = map[signin.Error]signInRefusal{
 	signin.ErrName:                {400, "Enter a name of 1 to 80 characters."},
 	signin.ErrInvalid:             {400, "Check what you entered."},
 	signin.ErrForbidden:           {403, "This account may not do that."},
+	signin.ErrPasskeyRefused:      {401, passkeyRefusedMessage},
+	signin.ErrPasskeyLimit:        {409, passkeyLimitMessage},
+	signin.ErrPasskeyKnown:        {409, passkeyKnownMessage},
 	signin.ErrLocksYouOut:         {409, "This rule would lock you out. Add the address you are on first."},
 	signin.ErrLastAdminSignIn:     {409, "No admin could sign in any more. Sign in as an admin through another provider first, or keep passwords on."},
 	signin.ErrConnectFirst:        {403, "You could not sign in any more. Connect a sign-in provider to your own account first, under Account in the console."},
@@ -135,6 +138,9 @@ func signInStep(w http.ResponseWriter, opts Options, out signin.Outcome) {
 	if out.JoinedTeam != nil {
 		data["joined_team"] = out.JoinedTeam
 	}
+	if out.Passkeys != nil {
+		data["passkeys"] = out.Passkeys
+	}
 	if out.Session != nil {
 		opts.Auth.SetSessionCookies(w, *out.Session)
 	}
@@ -174,6 +180,7 @@ func registerOwnAccounts(mux *http.ServeMux, opts Options) {
 	}
 	registerOwnAccountSignIn(open, opts)
 	registerOwnAccountFactor(open, mine, opts)
+	registerOwnAccountPasskeys(open, mine, opts)
 	registerOwnAccountProviders(open, opts)
 	registerOwnAccountSettings(mine, opts)
 	registerOwnAccountAdmin(mux, opts)
@@ -350,7 +357,11 @@ func registerOwnAccountFactor(open openRoute, mine mineRoute, opts Options) {
 		if out.Session != nil {
 			opts.Auth.SetSessionCookies(w, *out.Session)
 		}
-		return data(w, map[string]any{"recovery_codes": codes})
+		answer := map[string]any{"recovery_codes": codes}
+		if out.Passkeys != nil {
+			answer["passkeys"] = out.Passkeys
+		}
+		return data(w, answer)
 	})
 	mine("POST /v1/auth/second-factor/recovery-codes", func(w http.ResponseWriter, r *http.Request, p principal) error {
 		code, err := codeBody(w, r)

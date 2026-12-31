@@ -129,7 +129,7 @@ def wait(what, check, seconds=SYNC_WAIT, every=4):
 def machine_file(repository, extra=None, url=None, mode='bidirectional', automatic=True):
     """A machine file as JSON; `extra` is a dict of more top-level keys (paths, os, machine)."""
     target = {'repository': repository, **({'url': url} if url else {})}
-    return json.dumps({'version': 1, 'enabled': True, 'automatic_updates': automatic, 'mode': mode,
+    return json.dumps({'automatic_updates': automatic, 'mode': mode,
                        'pull': target, 'push': target, **(extra or {})})
 
 

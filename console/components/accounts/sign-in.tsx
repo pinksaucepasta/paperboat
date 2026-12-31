@@ -4,11 +4,13 @@ import { useMutation, useQuery } from "@tanstack/react-query"
 import { useSearchParams } from "next/navigation"
 import { useState } from "react"
 import { accountCall, signInOptionsQuery, startProvider, type SignInOptions, type SignInResult } from "@/lib/accounts"
+import { usePasskeysWork, type RequestOptions } from "@/lib/passkeys"
 import { safeReturnPath } from "@/lib/return-path"
 import { AfterSignIn, useSignInResult } from "@/components/accounts/after-sign-in"
 import { Failed } from "@/components/error-reference"
 import { TextField } from "@/components/fields"
 import { NewPassword } from "@/components/new-password"
+import { PasskeyButton } from "@/components/passkey-sign-in"
 import { ProviderButtons } from "@/components/provider-buttons"
 import { LoadError } from "@/components/load-error"
 import { Button } from "@/components/button"
@@ -76,6 +78,7 @@ function SignInForm({
   returnTo,
   go,
 }: FormProps & { options: SignInOptions; accept: (result: SignInResult) => void; returnTo: string }) {
+  const passkeys = usePasskeysWork() && options.passkeys
   return (
     <div className="flex flex-col gap-4">
       {options.password && (
@@ -90,6 +93,15 @@ function SignInForm({
       <ProviderButtons
         providers={options.providers}
         start={(id) => startProvider(id, "sign_in", returnTo)}
+        passkey={
+          passkeys && (
+            <PasskeyButton
+              start={() => accountCall<RequestOptions>("POST", "passkeys/sign-in/start")}
+              finish={(credential) => accountCall<SignInResult>("POST", "passkeys/sign-in", { credential })}
+              onSignedIn={accept}
+            />
+          )
+        }
         or={options.password}
       />
       {options.password && options.registrations !== "off" && (

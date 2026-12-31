@@ -16,6 +16,7 @@ import {
   usualApp,
   type Neighbor,
 } from "@/lib/services"
+import type { ServicePorts } from "@/lib/service-commands"
 import { computerTitle } from "@/lib/machine-addresses"
 import { CopyText } from "@/components/copy-button"
 import { ErrorMessage } from "@/components/error-reference"
@@ -96,7 +97,7 @@ export function DevicePorts({
   port,
   onPick,
 }: {
-  device?: { ports?: string; ports_checking: boolean }
+  device?: { ports?: ServicePorts; ports_checking: boolean }
   port: string
   onPick: (port: number) => void
 }) {

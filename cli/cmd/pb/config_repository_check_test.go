@@ -26,7 +26,7 @@ func TestCheckConfigRepositoryAcceptsAnyValidRepositoryAndNamesWhatIsWrong(t *te
 	check := func(endpoint, branch string) error {
 		return checkConfigRepository(context.Background(), state, endpoint, "local", branch, nil)
 	}
-	for _, source := range []string{"", `{"version": 1}`} {
+	for _, source := range []string{"", `{"mode": "pull_only"}`} {
 		if err := check(configSyncSourceBare(t, source), "main"); err != nil {
 			t.Fatalf("valid repository %q refused: %v", source, err)
 		}
@@ -119,10 +119,10 @@ func TestConfigSyncRuleChoicePrecedenceAndConnectOnApply(t *testing.T) {
 		t.Fatalf("rule-chosen assignment: %q %v", id, connected)
 	}
 	// Applying what the team's policy syncs is accepting it: the same repository, only for one the team connected.
-	rule["sync"] = "pull_only"
+	rule["start"] = "automatic"
 	for _, readOnly := range []bool{true, false} {
 		rule["read_only"] = readOnly
-		if id, r := choose(configsync.SourceConfig{}, "", api.ConfigAssignment{ID: "a", ConsentState: "accepted", Source: "team_policy"}); id != "#cfgrepo_live" || (r.Sync == "pull_only") != readOnly {
+		if id, r := choose(configsync.SourceConfig{}, "", api.ConfigAssignment{ID: "a", ConsentState: "accepted", Source: "team_policy"}); id != "#cfgrepo_live" || (r.Start == "automatic") != readOnly {
 			t.Fatalf("policy sync, read only %v: %q %+v", readOnly, id, r)
 		}
 	}

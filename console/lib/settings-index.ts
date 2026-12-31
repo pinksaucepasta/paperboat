@@ -112,6 +112,13 @@ export const settingsIndex: SettingEntry[] = [
     feature: "own_accounts",
   },
   {
+    title: "Passkeys",
+    page: "Account",
+    href: "/account#passkeys",
+    words: "sign in fingerprint face touch id security key webauthn",
+    feature: "own_accounts",
+  },
+  {
     title: "Storage",
     page: "Account",
     href: "/account#storage",

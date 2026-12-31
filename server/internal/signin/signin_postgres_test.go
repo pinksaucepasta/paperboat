@@ -21,6 +21,7 @@ import (
 	"github.com/pinksaucepasta/paperboat/server/internal/oidclogin"
 	"github.com/pinksaucepasta/paperboat/server/internal/oidclogin/oidclogintest"
 	"github.com/pinksaucepasta/paperboat/server/internal/operatorauth"
+	"github.com/pinksaucepasta/paperboat/server/internal/passkeys"
 	"github.com/pinksaucepasta/paperboat/server/internal/planlimits"
 	"github.com/pinksaucepasta/paperboat/server/internal/signinlinks"
 	"github.com/pinksaucepasta/paperboat/server/internal/signinrules"
@@ -67,7 +68,13 @@ func testService(t *testing.T) (*Service, context.Context) {
 	teamService.UseLinks()
 	s := &Service{Store: store, Auth: authService, Devices: devices, Operators: &operatorauth.Service{Store: store, SecretKey: testKey, OwnAccounts: true},
 		Teams: teamService, Key: testKey, ConsoleOrigin: console, AdminOrigin: panel, OIDC: &oidclogin.Client{HTTP: ProviderClient(), Key: testKey}}
-	s.Operators.Changed = s.OperatorChangedTx
+	s.Operators.Changed, s.Operators.Notice = s.OperatorChangedTx, s.NoticeTx
+	if s.Passkeys, err = passkeys.Console(console); err != nil {
+		t.Fatal(err)
+	}
+	if s.Operators.Passkeys, err = passkeys.Admin(panel); err != nil {
+		t.Fatal(err)
+	}
 	t.Cleanup(func() {
 		_, _ = store.Pool().Exec(context.Background(), `DELETE FROM paperboat.installation_settings WHERE name='sign_in'`)
 	})

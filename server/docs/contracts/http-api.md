@@ -229,7 +229,7 @@ assignment, approval, and runtime API bodies remain JSON.
   that one repository, contents read only, made per request; no member needs a GitHub connection, and the connection
   stays when the person who made it leaves. Machines only pull: another mode answers `409 repository_read_only`.
   With `"allow_other_repository": false` in the rule, another repository answers `409 repository_not_allowed`.
-- A `config_sync` rule with `"sync": "pull_only"` is started by the server (`controlplane/config_team_sync.go`, every
+- A `config_sync` rule with `"start": "automatic"` is started by the server (`controlplane/config_team_sync.go`, every
   15 s): it sends an online machine the same signed single-use `POST /v1/config-plans` as the console's start, with
   `team_policy`, and saves the answer with source `team_policy`. A machine the team owns needs no answer and no member. A
   member's own machine needs its owner's: `GET /v1/config-sync/team-requests` lists what waits, and

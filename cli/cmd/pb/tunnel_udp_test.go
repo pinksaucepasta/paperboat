@@ -84,7 +84,7 @@ func TestTunnelCreateTCPAndUDP(t *testing.T) {
 	named.SetOut(io.Discard)
 	named.SetErr(io.Discard)
 	named.SetArgs([]string{"create", "game", "--tcp", "25565", "--domain", "play.example.test"})
-	if err := named.ExecuteContext(deps.context(t.Context())); err == nil || !strings.Contains(err.Error(), "--domain is for web apps") || sent.Name != "" {
+	if err := named.ExecuteContext(deps.context(t.Context())); err == nil || !strings.Contains(err.Error(), "--domain: only a web app") || sent.Name != "" {
 		t.Fatalf("a hostname for a port: %v, sent %+v", err, sent)
 	}
 	command, out := tunnelCobraCommandV1(), &strings.Builder{}

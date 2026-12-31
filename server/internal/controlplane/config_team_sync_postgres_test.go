@@ -21,7 +21,7 @@ import (
 const (
 	teamSyncURL      = "https://git.example.test/acme/config.git"
 	teamSyncOtherURL = "https://git.example.test/acme/other.git"
-	teamSyncOn       = `,"sync":"pull_only"`
+	teamSyncOn       = `,"start":"automatic"`
 )
 
 // teamSyncFixture is a team with an owner, an admin and a member. The member added both machines: shared is their own,
@@ -464,7 +464,7 @@ func TestTeamPolicySyncUnassignDeclinesAndApplyAccepts(t *testing.T) {
 		t.Errorf("nothing left to answer: %v", err)
 	}
 	rule, err := f.service.MachineRule(ctx, f.member, f.shared)
-	if err != nil || rule.Sync != "pull_only" {
+	if err != nil || rule.Start != "automatic" {
 		t.Fatalf("%+v %v", rule, err)
 	}
 	apply := func(repository string, automatic bool) (dbsqlc.ControlConfigAssignment, error) {

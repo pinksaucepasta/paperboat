@@ -16,7 +16,7 @@ import (
 func TestFoundAndHandAddedPortsOnPostgres(t *testing.T) {
 	f := newServicesFixture(t)
 	device := f.mustPublish(wire.ServicePublish{Kind: wire.KindHost, Name: "nas", Target: "10.0.0.5", Ports: "22", MachineID: f.machine})
-	ports := func() string { t.Helper(); return f.get(device.ID).Ports }
+	ports := func() string { t.Helper(); return string(f.get(device.ID).Ports) }
 	check := func(open ...int) {
 		t.Helper()
 		requests, e := f.s.LANRequests(f.ctx, f.machine)

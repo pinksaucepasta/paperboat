@@ -258,8 +258,10 @@ func configStatus(c *command.Context) error {
 			fmt.Fprintf(c.Writer, "  The team's config sync did not start: %s\n", item.TeamFailure)
 		}
 		switch item.ErrorCode {
+		case "review_required":
+			fmt.Fprintf(c.Writer, "  Waiting for your yes: the repository has changes to %s. Run `pb config approve %s` to take them.\n", configReviewPaths(item.Review), name)
 		case "configuration_changed":
-			fmt.Fprintln(c.Writer, "  Configuration changed; run pb config sync apply on this machine to approve it.")
+			fmt.Fprintln(c.Writer, "  Waiting for your yes: the config sync files changed. Run `pb config sync apply` on this machine to approve them.")
 		case "configuration_invalid":
 			fmt.Fprintln(c.Writer, "  Fix this machine's config-sync.jsonc file, then run pb config sync validate and pb config sync apply.")
 		case "repository_not_allowed":
@@ -269,6 +271,22 @@ func configStatus(c *command.Context) error {
 		}
 	}
 	return nil
+}
+
+// configReviewPaths names the first files that wait for approval.
+func configReviewPaths(review []api.ConfigSyncPathSummary) string {
+	if len(review) == 0 {
+		return "its files"
+	}
+	paths := make([]string, 0, 3)
+	for _, item := range review[:min(len(review), 3)] {
+		paths = append(paths, item.Path)
+	}
+	text := strings.Join(paths, ", ")
+	if more := len(review) - len(paths); more > 0 {
+		text += fmt.Sprintf(" and %d more", more)
+	}
+	return text
 }
 
 // configSkippedLines names each file the machine left out of the sync and why (a link, an unsafe file, a name clash), and each one

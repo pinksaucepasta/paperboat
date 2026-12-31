@@ -33,7 +33,7 @@ type ConfigMachineRuleView struct {
 	// ReadOnly: the team's GitHub connection reads the repository, and nothing is written to it.
 	ReadOnly bool `json:"read_only"`
 	// Sync: the team's policy starts config sync by itself (config_team_sync.go).
-	Sync string `json:"sync,omitempty"`
+	Start string `json:"start,omitempty"`
 	// named is the ID the policy holds behind the name: the team's repository, or the owner's.
 	named string
 	// signInDue: the owner's SSO sign-in in TeamID ran out. The rule still counts; the team's repository is not given.
@@ -133,7 +133,7 @@ ORDER BY p.team_id IS NOT NULL, p.team_id`, userID, machineID)
 		}
 		named, name := policy.RepositoryRef(rule.Repository)
 		rules = append(rules, ConfigMachineRuleView{Matched: true, TeamID: teamID, Target: target, Repository: name, named: named, Branch: branch, State: "not_connected",
-			AllowOtherRepository: allowOther, Sync: rule.Sync, signInDue: signInDue})
+			AllowOtherRepository: allowOther, Start: rule.Start, signInDue: signInDue})
 	}
 	if err := errors.Join(rows.Err(), rows.Close()); err != nil {
 		return nil, err

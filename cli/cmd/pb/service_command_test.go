@@ -95,7 +95,7 @@ func runServiceCLIIn(ctx context.Context, t *testing.T, serverURL string, args .
 // sshEndingsConfig is the client configuration `pb service publish` reads the shown ssh ending from.
 const sshEndingsConfig = `{"data":{"version":"1","machines_url":"https://console.example.test/machines","local_access_base_domain":"example.test","ssh_endings":["box-example.test","example.test"]}}`
 
-const nasService = `{"id":"svc_1","machine_id":"m_1","machine_alias":"homelab","name":"nas","names":["nas.homelab"],"fqdn":"nas.homelab.example.test","kind":"host","scope":"machine","target":"192.168.1.20","ports":"22,80","address":"127.100.128.7","created_by":{"id":"u_1","display_name":"Ana"},"created_at":"2026-12-15T10:00:00Z","can_manage":true,"can_maintain":true,"reachable_by_you":true}`
+const nasService = `{"id":"svc_1","machine_id":"m_1","machine_alias":"homelab","name":"nas","names":["nas.homelab"],"fqdn":"nas.homelab.example.test","kind":"host","scope":"machine","target":"192.168.1.20","ports":[22,80],"address":"127.100.128.7","created_by":{"id":"u_1","display_name":"Ana"},"created_at":"2026-12-15T10:00:00Z","can_manage":true,"can_maintain":true,"reachable_by_you":true}`
 
 func TestParseServiceTarget(t *testing.T) {
 	for _, tc := range []struct{ in, kind, target string }{
@@ -187,7 +187,7 @@ func TestServicePublishHostPrintsAddressAndCommands(t *testing.T) {
 		}
 	}
 	sent := fake.sent("POST /v1/services")
-	if len(sent) != 1 || sent[0]["machine_id"] != "m_1" || sent[0]["kind"] != "host" || sent[0]["target"] != "192.168.1.20" || sent[0]["ports"] != "22,80" || sent[0]["name"] != "nas" || sent[0]["port"] != nil || sent[0]["scope"] != nil {
+	if len(sent) != 1 || sent[0]["machine_id"] != "m_1" || sent[0]["kind"] != "host" || sent[0]["target"] != "192.168.1.20" || fmt.Sprint(sent[0]["ports"]) != "[22 80]" || sent[0]["name"] != "nas" || sent[0]["port"] != nil || sent[0]["scope"] != nil {
 		t.Fatalf("publish body = %v", sent)
 	}
 }
@@ -195,7 +195,7 @@ func TestServicePublishHostPrintsAddressAndCommands(t *testing.T) {
 func TestServicePublishPortAndSubnetBodies(t *testing.T) {
 	fake, url := newServiceFake(t)
 	fake.on("POST /v1/services", 200, `{"data":{"id":"svc_2","machine_id":"m_1","machine_alias":"homelab","name":"app","names":["app","app.homelab"],"fqdn":"app.homelab.example.test","kind":"port","scope":"top_level","port":3000,"created_by":{"id":"u_1","display_name":"Ana"},"created_at":"2026-12-15T10:00:00Z"}}`)
-	fake.on("POST /v1/services", 200, `{"data":{"id":"svc_3","machine_id":"m_1","machine_alias":"homelab","name":"net-10-1-0-0-16","names":["net-10-1-0-0-16.homelab"],"fqdn":"net-10-1-0-0-16.homelab.example.test","kind":"subnet","scope":"machine","target":"10.1.0.0/16","ports":"","created_by":{"id":"u_1","display_name":"Ana"},"created_at":"2026-12-15T10:00:00Z"}}`)
+	fake.on("POST /v1/services", 200, `{"data":{"id":"svc_3","machine_id":"m_1","machine_alias":"homelab","name":"net-10-1-0-0-16","names":["net-10-1-0-0-16.homelab"],"fqdn":"net-10-1-0-0-16.homelab.example.test","kind":"subnet","scope":"machine","target":"10.1.0.0/16","ports":[],"created_by":{"id":"u_1","display_name":"Ana"},"created_at":"2026-12-15T10:00:00Z"}}`)
 	if code, out, errOut := runServiceCLI(t, url, "service", "publish", "homelab", "3000", "--name", "app", "--scope", "top-level"); code != 0 || !strings.Contains(out, "port 3000") || !strings.Contains(out, "Open https://app.homelab.example.test") {
 		t.Fatalf("code=%d out=%s err=%s", code, out, errOut)
 	}
@@ -464,8 +464,8 @@ func TestServicesAreTheAccountsAndDaemonIsTheMachines(t *testing.T) {
 // A new host is checked for common ports by its machine: pb waits for it (up to 10 s), prints what was found,
 // and with no ports says what to do. pb service ports add/remove change the list.
 func TestServicePublishWaitsForThePortCheckAndSaysWhenThereAreNoPorts(t *testing.T) {
-	checking := strings.Replace(nasService, `"ports":"22,80"`, `"ports":"","ports_checking":true`, 1)
-	found := strings.Replace(nasService, `"ports":"22,80"`, `"ports":"22,5000"`, 1)
+	checking := strings.Replace(nasService, `"ports":[22,80]`, `"ports":[],"ports_checking":true`, 1)
+	found := strings.Replace(nasService, `"ports":[22,80]`, `"ports":[22,5000]`, 1)
 	fake, url := newServiceFake(t)
 	fake.on("GET /v1/machines/m_1/discovered", 200, `{"data":{"state":"done","warm":false,"items":[]}}`)
 	fake.on("POST /v1/services", 200, `{"data":`+checking+`}`)
@@ -480,10 +480,10 @@ func TestServicePublishWaitsForThePortCheckAndSaysWhenThereAreNoPorts(t *testing
 		t.Fatalf("no --ports sends none (never all): %v", got[0])
 	}
 
-	empty := strings.Replace(nasService, `"ports":"22,80"`, `"ports":""`, 1)
+	empty := strings.Replace(nasService, `"ports":[22,80]`, `"ports":[]`, 1)
 	fake, url = newServiceFake(t)
 	fake.on("GET /v1/machines/m_1/discovered", 200, `{"data":{"state":"done","warm":false,"items":[]}}`)
-	fake.on("POST /v1/services", 200, `{"data":`+strings.Replace(empty, `"ports":""`, `"ports":"","ports_checking":true`, 1)+`}`)
+	fake.on("POST /v1/services", 200, `{"data":`+strings.Replace(empty, `"ports":[]`, `"ports":[],"ports_checking":true`, 1)+`}`)
 	fake.on("GET /v1/services", 200, `{"data":{"items":[`+empty+`]}}`)
 	code, out, errOut = runServiceCLIIn(withPortCheck(2*time.Second, time.Millisecond), t, url, "service", "publish", "homelab", "192.168.1.20", "--name", "nas")
 	if code != 0 || !strings.Contains(out, "No open port found. Add the one it uses: pb service ports add nas.homelab <port>\n") {
@@ -502,12 +502,12 @@ func TestServicePublishWaitsForThePortCheckAndSaysWhenThereAreNoPorts(t *testing
 
 func TestServicePortsAddRemoveAndListShowsNoneYet(t *testing.T) {
 	fake, url := newServiceFake(t)
-	empty := strings.Replace(nasService, `"ports":"22,80"`, `"ports":""`, 1)
+	empty := strings.Replace(nasService, `"ports":[22,80]`, `"ports":[]`, 1)
 	for i := 0; i < 5; i++ {
 		fake.on("GET /v1/services", 200, `{"data":{"items":[`+empty+`]}}`)
 	}
-	fake.on("PATCH /v1/services/svc_1", 200, `{"data":`+strings.Replace(nasService, `"ports":"22,80"`, `"ports":"5000,8080"`, 1)+`}`)
-	fake.on("PATCH /v1/services/svc_1", 200, `{"data":`+strings.Replace(nasService, `"ports":"22,80"`, `"ports":"5000"`, 1)+`}`)
+	fake.on("PATCH /v1/services/svc_1", 200, `{"data":`+strings.Replace(nasService, `"ports":[22,80]`, `"ports":[5000,8080]`, 1)+`}`)
+	fake.on("PATCH /v1/services/svc_1", 200, `{"data":`+strings.Replace(nasService, `"ports":[22,80]`, `"ports":[5000]`, 1)+`}`)
 	if code, out, errOut := runServiceCLI(t, url, "service", "ls"); code != 0 || !strings.Contains(out, "none yet") {
 		t.Fatalf("ls code=%d out=%s err=%s", code, out, errOut)
 	}
@@ -535,11 +535,11 @@ func TestServicePortsAddRemoveAndListShowsNoneYet(t *testing.T) {
 func TestServiceHostsListsAndAdds(t *testing.T) {
 	fake, url := newServiceFake(t)
 	fake.on("GET /v1/services", 200, `{"data":{"items":[`+nasService+`,{"id":"svc_2","machine_id":"m_1","machine_alias":"homelab","name":"office","names":["office.homelab"],"fqdn":"office.homelab.example.test","kind":"subnet","scope":"machine","target":"192.168.1.0/24","host_count":1,"reachable_by_you":true}]}}`)
-	fake.on("GET /v1/services/svc_2/hosts", 200, `{"data":{"items":[{"ip":"192.168.1.50","address":"127.100.128.9","ports":"22","name":"camera","ports_checking":false}],"total":1,"pagination":{"limit":200,"offset":0,"total":1,"next_offset":null}}}`)
+	fake.on("GET /v1/services/svc_2/hosts", 200, `{"data":{"items":[{"ip":"192.168.1.50","address":"127.100.128.9","ports":[22],"name":"camera","ports_checking":false}],"total":1,"pagination":{"limit":200,"offset":0,"total":1,"next_offset":null}}}`)
 	if code, out, errOut := runServiceCLI(t, url, "service", "hosts", "office.homelab"); code != 0 || !strings.Contains(out, "127.100.128.9  192.168.1.50  camera  22") {
 		t.Fatalf("code=%d out=%s err=%s", code, out, errOut)
 	}
-	fake.on("POST /v1/services/svc_2/hosts", 200, `{"data":{"ip":"192.168.1.51","address":"127.100.128.10","ports":"","ports_checking":true}}`)
+	fake.on("POST /v1/services/svc_2/hosts", 200, `{"data":{"ip":"192.168.1.51","address":"127.100.128.10","ports":[],"ports_checking":true}}`)
 	if code, out, errOut := runServiceCLI(t, url, "service", "hosts", "office.homelab", "192.168.1.51"); code != 0 || !strings.Contains(out, "127.100.128.10  192.168.1.51") {
 		t.Fatalf("code=%d out=%s err=%s", code, out, errOut)
 	}

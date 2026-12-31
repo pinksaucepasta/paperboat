@@ -460,8 +460,8 @@ function MachineSync({ environment, machine }: { environment: ConfigEnvironment;
   const replaced = (environment.skipped ?? []).filter((path) => path.reason === "repository_won")
   const ruleQuery = useQuery(configRuleQuery(environment.machine_id, workspace))
   const rule = ruleQuery.data
-  const startsItself = Boolean(machine?.owner_team_id) && (ruleQuery.isPending || Boolean(rule?.sync))
-  const policyStarted = source === "team" && Boolean(rule?.sync)
+  const startsItself = Boolean(machine?.owner_team_id) && (ruleQuery.isPending || Boolean(rule?.start))
+  const policyStarted = source === "team" && Boolean(rule?.start)
   // A policy that keeps the machine to its rule's repository leaves no other to choose.
   const locked = rule?.matched && !rule.allow_other_repository
   // Keeping one side of a conflict is explained once, above the conflicts.

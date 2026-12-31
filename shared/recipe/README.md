@@ -65,7 +65,8 @@ An edited recipe reaches the machines made from it. On the server, with the save
 policy; a tag the edit drops is taken from them also when somebody gave them the same tag by hand, every other tag stays),
 `reach` and the people in a tunnel's `allow` (whoever is taken off is out at once). On each machine, when it hears of it:
 tunnels, services, `exit_node`, `env` and `config`; without `config` the sync the recipe started ends and the files stay (a sync by the
-machine's own config sync file goes on).
+machine's own config sync file goes on). `config` is the machine's own choice: it wins over a policy's `config_sync` rule,
+unless the team's rule says `"allow_other_repository": false`.
 `machine_lifetime` is for machines that pair later.
 
 The people in `allow` are let in on the right of whoever last changed them in the recipe: without the right to share a
