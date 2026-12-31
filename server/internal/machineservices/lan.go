@@ -496,7 +496,7 @@ func viewerLAN(ctx context.Context, tx *sql.Tx, actor string, machines []string)
 	rows, e := tx.QueryContext(ctx, `WITH m AS MATERIALIZED (SELECT id,alias,(SELECT jsonb_agg(coalesce(a.team_id,'personal') ORDER BY a.team_id NULLS FIRST) FROM paperboat.machine_exit_authorities($2,id) a) AS exits
  FROM paperboat.user_machines WHERE id IN (SELECT jsonb_array_elements_text($1::jsonb)))
 SELECT m.id,coalesce(m.exits,'[]'::jsonb),coalesce(n.id,''),coalesce(n.name,''),coalesce(n.kind,''),coalesce(n.scope,''),coalesce(n.port,0),m.alias,coalesce(n.device,''),coalesce(n.device_scope,''),coalesce(n.target,''),coalesce(n.ports,''),coalesce(host(n.address),''),
- coalesce((SELECT jsonb_agg(jsonb_build_object('ip',host(h.ip),'address',host(h.address),'ports',coalesce(h.ports,''),'name',`+shownHostName+`,
+ coalesce((SELECT jsonb_agg(jsonb_build_object('ip',host(h.ip),'address',host(h.address),'ports',string_to_array(coalesce(h.ports,''),','),'name',`+shownHostName+`,
   'ports_checking',coalesce(h.ports_check_requested_at>now()-$3::integer*interval '1 second',false)) ORDER BY h.ip) FROM paperboat.viewer_subnet_hosts($2,n.id) v JOIN paperboat.machine_subnet_hosts h ON h.service_id=n.id AND h.ip=v.found),'[]'::jsonb),coalesce(n.owner_team_id,'personal')
 FROM m LEFT JOIN LATERAL (SELECT p.*,paperboat.service_reach_allowed($2,p.owner_team_id,p.id,NULL) AS reached,d.name AS device,d.scope AS device_scope
  FROM paperboat.machine_port_names p LEFT JOIN paperboat.machine_port_names d ON d.id=p.device_id WHERE p.machine_id=m.id AND p.kind<>'port' OFFSET 0) n ON n.reached

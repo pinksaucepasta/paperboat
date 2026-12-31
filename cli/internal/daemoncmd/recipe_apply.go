@@ -431,14 +431,37 @@ func specKey(kind string, v any) string {
 	return kind + ":" + string(b)
 }
 
-func tunnelSpecs(tunnels []recipe.Tunnel, machine string) map[string][]string {
-	out := map[string][]string{}
-	for _, t := range tunnels {
-		name := firstNonEmptyString(t.Name, machine)
-		port, origin := t.Origin()
-		if t.Name == "" && port != 0 && len(tunnels) > 1 { // two of them cannot share the machine's name
-			name += "-" + strconv.Itoa(port)
+// recipeTunnelNames gives each tunnel its name: an unnamed one the machine's, with its port when there are several, and
+// with its entry's key when that is not enough. A name does not depend on the order of the list.
+func recipeTunnelNames(tunnels []recipe.Tunnel, machine string) []string {
+	names, used := make([]string, len(tunnels)), map[string]int{}
+	for i, t := range tunnels {
+		names[i] = t.Name
+		if port := t.Target[strings.LastIndex(t.Target, ":")+1:]; t.Name == "" && len(tunnels) == 1 {
+			names[i] = machine
+		} else if _, err := strconv.Atoi(port); t.Name == "" && err == nil {
+			names[i] = tunnelName(machine, port)
 		}
+		used[names[i]]++
+	}
+	for i, t := range tunnels {
+		if t.Name == "" && (names[i] == "" || used[names[i]] > 1) {
+			names[i] = tunnelName(machine, t.Key()[:8])
+		}
+	}
+	return names
+}
+
+// tunnelName is machine-suffix within the 63 characters of a tunnel's name.
+func tunnelName(machine, suffix string) string {
+	return machine[:min(len(machine), 62-len(suffix))] + "-" + suffix
+}
+
+func tunnelSpecs(tunnels []recipe.Tunnel, machine string) map[string][]string {
+	out, names := map[string][]string{}, recipeTunnelNames(tunnels, machine)
+	for i, t := range tunnels {
+		name := names[i]
+		port, origin := t.Origin()
 		args := []string{"tunnel", "create", name, "--json"}
 		if port != 0 {
 			args = append(args, "--port", strconv.Itoa(port))
@@ -474,7 +497,7 @@ func serviceSpecs(services []recipe.Service, machine string) map[string][]string
 			args = append(args, "--name", v.Name)
 		}
 		if v.Ports != "" {
-			args = append(args, "--ports", v.Ports)
+			args = append(args, "--ports", string(v.Ports))
 		}
 		out[specKey("service", v)] = args
 	}
@@ -488,15 +511,6 @@ func recipeDuration(s string) string {
 		return s
 	}
 	return d.String()
-}
-
-func firstNonEmptyString(values ...string) string {
-	for _, v := range values {
-		if v != "" {
-			return v
-		}
-	}
-	return ""
 }
 
 // recipeServer answers what the applier asks the server itself.

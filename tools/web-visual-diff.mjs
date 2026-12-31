@@ -857,12 +857,12 @@ export async function consoleStub() {
     service("svc1", "jellyfin", "port", { port: 8096 }),
     service("svc2", "nas", "host", {
       target: "192.168.1.20",
-      ports: "22,80,445,5432",
+      ports: [22, 80, 445, 5432],
       address: "127.100.128.7",
     }),
     service("svc3", "office", "subnet", {
       target: "192.168.1.0/24",
-      ports: "",
+      ports: [],
       host_count: 4,
     }),
     service("svc4", "grafana", "port", {

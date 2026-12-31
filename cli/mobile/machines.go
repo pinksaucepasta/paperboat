@@ -207,7 +207,7 @@ func browserRoutes(byAlias map[string]api.UserMachine, services []api.MachineSer
 				if _, exists := routes[host]; lan.Kind == wire.KindSubnet || exists || len(routes) >= maxBrowserRoutes {
 					continue
 				}
-				port := cmp.Or(lan.Port, wire.DefaultWebPort(lan.Ports))
+				port := cmp.Or(lan.Port, wire.DefaultWebPort(string(lan.Ports)))
 				routes[host] = splitdns.BrowserRoute{Address: splitdns.ServiceDialKey(lan.ID), Port: port, MachineID: m.ID, ServiceID: lan.ID, HTTPS: wire.WebPortTLS(port), OnePort: lan.Port != 0}
 			}
 		}

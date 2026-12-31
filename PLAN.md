@@ -1317,7 +1317,7 @@ the daemon with bounded backoff.
 
 #### 4. The file
 
-TOML or JSON, chosen by extension; the recipe's name is the file's base name (`ci.toml` → `ci`,
+JSON with comments and trailing commas; the recipe's name is the file's base name (`ci.jsonc` → `ci`,
 lowercase letters, digits, `-`, up to 63). Unknown keys are errors with a suggestion. The client
 parses and validates, then sends canonical JSON plus the source text; the server validates the
 JSON strictly again (`shared/recipe`) and stores both (the source keeps comments for `show`).
@@ -1325,19 +1325,24 @@ JSON strictly again (`shared/recipe`) and stores both (the source keeps comments
 | Key | Type, default, rules | Calls (in-process, the same code as the command) |
 |---|---|---|
 | `tags` | tag names, default none; policy tag syntax | `pb machine tag <m> add <tags…>`, done server-side inside pairing |
-| `[[reach]]` `dst`, `allow`, `ports` | policy rule fields; default none = this machine's pb reaches nothing | today's API-token scope check (`api_token_scope_allows`), renamed `recipe_reach_allows`; never more than the creator may do at that moment |
+| `reach[]` `dst`, `allow`, `ports` | policy rule fields; default none = this machine's pb reaches nothing | `recipe_reach_allows`; never more than the creator may do at that moment |
 | `expires` | duration, default `90d`, max `365d` | token expiry (server) |
 | `max_machines` | integer ≥ 1, default no limit | refusal at pairing (server) |
 | `remove_after_offline` | duration `5m`–`30d`, default never | `pb machine revoke <m>` by the server, as Headscale's ephemeral collector |
-| `[env]` `vaults` | vault names in the recipe's workspace, required in `[env]` | ENV delivery + `pb env load` / `pb env run`, decrypting with the recipe key |
-| `[env]` `shell` | bool, default `true` | `pb env hook --install` for the installing user |
-| `[config]` `repository` | a connected repository's name, required in `[config]` | `pb config repository connect` (already done by the creator) + `pb config sync apply --repository <name>` with machine mode `pull_only`; approval = the recipe's creation |
-| `[[tunnel]]` `name` | default the machine name (tunnel names need not be unique) | `pb tunnel create <name>` |
-| `[[tunnel]]` `port` or `from`, `private`, `team`, `domain`, `ttl` | exactly one of `port`/`from` | `--port`, `--from`, `--private`, `--team`, `--domain`, `--ttl` |
+| `machine_lifetime` | duration, max `365d`, default never | the server removes the machine that long after pairing |
+| `env` `vaults` | vault names in the recipe's workspace, required in `env` | ENV delivery + `pb env load` / `pb env run`, decrypting with the recipe key |
+| `env` `shell` | bool, default `true` | `pb env hook --install` for the installing user |
+| `config` `repository` | a connected repository's name, required in `config` | `pb config sync apply --repository <name>`, pull only; approval = the recipe's creation; the machine's own choice, so it wins over a policy `config_sync` rule unless that says `allow_other_repository: false` |
+| `config` `on_conflict` | `ask` (default) or `repository_wins` | `on_conflict` of the machine's config sync file |
+| `tunnels[]` `target` | required: a port, `host:port` or an address with a scheme | `pb tunnel create <name> --port` or `--from` |
+| `tunnels[]` `name`, `ttl`, `host_header`, `subdomain`, `domain` | `name` defaults to the machine name; the others off | `--name`, `--ttl`, `--host-header`, `--subdomain`, `--domain` |
+| `tunnels[]` `access`, `allow` | `public`, `private` or `team`, default the workspace's; `allow` lists the people of a private one | `--public`, `--private`, `--team`, `--allow` |
+| `services[]` `target`, `name`, `ports` | a port, LAN host or range; `ports` a list like `[22, "8000-8100", "53/udp"]` | `pb service publish <m> <target> --name --ports` |
+| `exit_node` | bool, default `false` | `pb exit offer` |
 
 Rules: config is pull only (many machines must not push to one repository); new repository
 revisions apply without review only if the repository's shared file sets
-`automatic_updates = true`, otherwise they wait for `pb config approve` like any machine. A
+`"automatic_updates": true`, otherwise they wait for `pb config approve` like any machine. A
 preview expires for good (re-applying never restarts an expired preview). The machine name is
 the host name (`pb pair --name` on a clash, as today). Recipes live in one workspace (the
 `--workspace` at creation). Not in v1: running arbitrary commands (the CI job or cloud-init

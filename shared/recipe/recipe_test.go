@@ -121,7 +121,7 @@ func TestToken(t *testing.T) {
 
 // A services block is checked with pb service publish's rules and stored canonical, names filled in.
 func TestParseServices(t *testing.T) {
-	src := `{"services": [{"target": "192.168.1.10", "ports": "443,22"}, {"target": "10.0.0.0/24", "name": "office"},
+	src := `{"services": [{"target": "192.168.1.10", "ports": [443, "22"]}, {"target": "10.0.0.0/24", "name": "office"},
 	  {"target": "3000", "name": "app"}, {"target": "NAS.Home.Example"}], "exit_node": true}`
 	r, err := Parse("lab.jsonc", []byte(src))
 	if err != nil {
@@ -147,9 +147,11 @@ func TestParseServices(t *testing.T) {
 		{`{"services": [{"target": "printer.local"}]}`, `is never a LAN service`},
 		{`{"services": [{"target": "10.0.0.1/24"}]}`, `target is a port (3000)`},
 		{`{"services": [{"target": "3000"}]}`, `a port service needs "name"`},
-		{`{"services": [{"target": "3000", "name": "app", "ports": "22"}]}`, `a port service has no ports`},
-		{`{"services": [{"target": "10.0.0.5", "ports": "0"}]}`, `ports are ports and ranges`},
-		{`{"services": [{"target": "10.0.0.5", "ports": "all"}]}`, `there is no "all"`},
+		{`{"services": [{"target": "3000", "name": "app", "ports": [22]}]}`, `a port service has no ports`},
+		{`{"services": [{"target": "10.0.0.5", "ports": [0]}]}`, `ports is a list of ports and ranges`},
+		{`{"services": [{"target": "10.0.0.5", "ports": "22,80"}]}`, `like "ports": [22, 80, "8000-8100", "53/udp"]`},
+		{`{"services": [{"target": "10.0.0.5", "ports": []}]}`, `ports is a list of ports and ranges`},
+		{`{"services": [{"target": "10.0.0.5", "ports": ["all"]}]}`, `there is no "all"`},
 		{`{"services": [{"target": "10.0.0.5", "name": "8080"}]}`, `a service name is one lowercase DNS label`},
 		{`{"services": [{"target": "10.0.0.5", "name": "a"}, {"target": "10.0.0.6", "name": "a"}]}`, `two services are named "a"`},
 		{`{"services": [{"target": "10.0.0.5", "port": 22}]}`, `unknown key "port". Did you mean "ports"?`},

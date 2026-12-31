@@ -22,7 +22,7 @@ import (
 	"github.com/pinksaucepasta/paperboat/shared/policy"
 )
 
-// Config sync a team's policy starts: a config_sync rule with "sync". On a machine the team owns it starts by itself; on
+// Config sync a team's policy starts: a config_sync rule with "start". On a machine the team owns it starts by itself; on
 // a member's own machine only after that member accepted this repository and branch, and again after the paths it writes
 // changed. The rule is read from the policy on every step, never kept: what it no longer says stops.
 // Prior art: Tailscale and Headscale nodeAttrs (a setting for the devices a target names); neither asks a device's owner.
@@ -130,7 +130,7 @@ func teamSyncsOf(ctx context.Context, store *db.DB, machineID string) (teamSyncs
 func (t teamSync) judge(answer teamSyncAnswer, paused bool) (state teamSyncState, changed bool) {
 	a := t.assignment
 	switch {
-	case t.rule.Sync == "":
+	case t.rule.Start == "":
 		return teamSyncNone, false
 	case !t.teamOwned && answer.Accepted != nil && !*answer.Accepted && (t.rule.blocked || t.rule.signInDue):
 		return teamSyncDeclined, false // nothing to hold: another team's yes ended it
@@ -285,8 +285,8 @@ func teamSyncRequests(ctx context.Context, store *db.DB, userID string, only []s
 	return out, nil
 }
 
-// policyStartsSync picks the policies p worth reading: a rule with "sync" has the word in its file.
-const policyStartsSync = `position('"sync"' IN p.source)>0`
+// policyStartsSync picks the policies p worth reading: a rule with "start" has the word in its file.
+const policyStartsSync = `position('"start"' IN p.source)>0`
 
 func queryStrings(ctx context.Context, store *db.DB, query string, args ...any) ([]string, error) {
 	rows, err := store.Pool().Query(ctx, query, args...)
@@ -307,10 +307,10 @@ func (s *ConfigAssignmentService) AnswerTeamSync(ctx context.Context, userID, ma
 		return ErrAssignmentForbidden
 	}
 	i := slices.IndexFunc(syncs.rules, func(t teamSync) bool {
-		return t.rule.Sync != "" && !t.rule.blocked && repositoryID != "" && t.rule.RepositoryID == repositoryID
+		return t.rule.Start != "" && !t.rule.blocked && repositoryID != "" && t.rule.RepositoryID == repositoryID
 	})
 	if i < 0 {
-		if slices.ContainsFunc(syncs.rules, func(t teamSync) bool { return t.rule.Sync != "" && t.rule.signInDue }) {
+		if slices.ContainsFunc(syncs.rules, func(t teamSync) bool { return t.rule.Start != "" && t.rule.signInDue }) {
 			return workspace.ErrSSORequired
 		}
 		return ErrAssignmentConflict
@@ -497,7 +497,7 @@ func (s *ConfigAssignmentService) unsettledTeamSyncs(ctx context.Context) ([]str
 		}
 		for _, m := range machines {
 			rule, _, ok := document.ConfigSyncFor(strings.Fields(m.Tags))
-			if !ok || rule.Sync == "" {
+			if !ok || rule.Start == "" {
 				continue
 			}
 			wanted, wantedBy = append(wanted, m.ID), append(wantedBy, p.TeamID)

@@ -127,11 +127,11 @@ export async function startNetworkStub() {
       service("svc1", "jellyfin", "port", { port: 8096 }),
       service("svc2", "nas", "host", {
         target: "192.168.1.20",
-        ports: "22,80,445,5432",
+        ports: [22, 80, 445, 5432],
         address: "127.100.128.7",
         mac: "00:11:22:33:44:20",
       }),
-      service("svc3", "office", "subnet", { target: "192.168.1.0/24", ports: "" }),
+      service("svc3", "office", "subnet", { target: "192.168.1.0/24", ports: [] }),
       service("svc4", "grafana", "port", {
         port: 3000,
         scope: "all_machines",
@@ -143,7 +143,7 @@ export async function startNetworkStub() {
       service("svc6", "db", "host", {
         workspace: "acme",
         target: "10.0.0.5",
-        ports: "5432",
+        ports: [5432],
         address: "127.100.129.2",
         created_by: { id: "usr_2", display_name: "Bo" },
         reachable_by_you: false,
@@ -152,15 +152,15 @@ export async function startNetworkStub() {
         machine_id: "m2",
         machine_alias: "victus",
         target: "192.168.2.15",
-        ports: "8080",
+        ports: [8080],
         address: "127.100.128.15",
       }),
     ],
     hosts: [
-      subnetHost(20, "nas", "22,80,445"),
-      subnetHost(31, "Office Printer", "631,9100"),
-      subnetHost(50, "Raspberry Pi device", "22"),
-      subnetHost(64, "raspberrypi", "22,8123"),
+      subnetHost(20, "nas", [22, 80, 445]),
+      subnetHost(31, "Office Printer", [631, 9100]),
+      subnetHost(50, "Raspberry Pi device", [22]),
+      subnetHost(64, "raspberrypi", [22, 8123]),
     ],
     neighbors: [
       neighbor(20, ["nas"], "Synology", [
@@ -289,7 +289,7 @@ export async function startNetworkStub() {
   const listed = ({ checking, ...s }) => {
     const alias = s.machine_id && aliasOf(s.machine_id)
     delete s.workspace
-    if (checking && checking < Date.now()) s.ports = "22,80"
+    if (checking && checking < Date.now()) s.ports = [22, 80]
     return {
       ...s,
       ...(alias && { machine_alias: alias }),
@@ -702,7 +702,7 @@ export async function startNetworkStub() {
       })
       if (body.kind === "host")
         Object.assign(made, {
-          ports: body.ports ?? "",
+          ports: body.ports ?? [],
           address: `127.100.128.${200 + state.counter}`,
           checking: Date.now() + 3_000,
         })
@@ -719,7 +719,7 @@ export async function startNetworkStub() {
           "not_in_subnet",
           "That address is not in this published subnet. Use an address inside its range, or publish the host as its own service.",
         )
-      const made = subnetHost(Number(ip.split(".")[3]), "", "")
+      const made = subnetHost(Number(ip.split(".")[3]), "", [])
       state.hosts.push(made)
       return ok(response, made)
     }
@@ -739,9 +739,11 @@ export async function startNetworkStub() {
       if (elsewhere) one.elsewhere = true // the check's own: the machine went to another network
       if (same_network) one.elsewhere = false
       if (name) one.name = name
-      const kept = (one.ports ?? "").split(",").filter((port) => port && !remove_ports.includes(port))
+      const kept = (one.ports ?? []).map(String).filter((port) => !remove_ports.includes(port))
       if (one.kind !== "port")
-        one.ports = [...new Set([...kept, ...add_ports])].sort((a, b) => parseInt(a) - parseInt(b)).join(",")
+        one.ports = [...new Set([...kept, ...add_ports])]
+          .sort((a, b) => parseInt(a) - parseInt(b))
+          .map((port) => (/^\d+$/.test(port) ? Number(port) : port))
       return ok(response, listed(one))
     }
     if (method === "DELETE" && one) {

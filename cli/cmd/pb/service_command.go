@@ -110,7 +110,7 @@ func runServicePublish(command *cobra.Command, args []string) error {
 		return writeJSON(command.OutOrStdout(), published)
 	}
 	var names sshnames.Endings
-	if published.Kind == wire.KindSubnet || wire.HasPort(published.Ports, 22) { // these print a name for ssh
+	if published.Kind == wire.KindSubnet || wire.HasPort(string(published.Ports), 22) { // these print a name for ssh
 		names = namesHereOr(command.Context(), client)
 	}
 	return printPublished(command.OutOrStdout(), published, machine.Alias, names)
@@ -203,8 +203,8 @@ func publishFlags(command *cobra.Command, target serviceTarget, in *api.ServiceP
 	if ports == "" {
 		return nil // found by the check of the host when it is published, or added with pb service ports
 	}
-	var err error
-	in.Ports, err = canonicalPorts(ports)
+	listed, err := canonicalPorts(ports)
+	in.Ports = wire.PortList(listed)
 	return err
 }
 
@@ -237,11 +237,11 @@ func printPublished(w io.Writer, s api.Service, alias string, names sshnames.End
 		fmt.Fprintf(&out, "Open https://%s\n", s.FQDN)
 	default:
 		fmt.Fprintf(&out, "Address: %s (works in every app on this computer)\n", s.Address)
-		for _, line := range connectLines(s.Address, s.Ports) {
+		for _, line := range connectLines(s.Address, string(s.Ports)) {
 			fmt.Fprintf(&out, "  %s\n", line)
 		}
 		fmt.Fprintf(&out, "Browser: https://%s\n", s.FQDN)
-		if wire.HasPort(s.Ports, 22) {
+		if wire.HasPort(string(s.Ports), 22) {
 			fmt.Fprintf(&out, "By name, over ssh: ssh user@%s\n", names.ShownHost(s.FQDN))
 		}
 		if s.PortsChecking {
@@ -280,7 +280,7 @@ func browserOnly(s api.Service) bool { return s.Kind == wire.KindPort || s.Kind 
 func servicePortsText(s api.Service) string {
 	switch {
 	case s.Ports != "":
-		return "ports " + s.Ports
+		return "ports " + string(s.Ports)
 	case s.PortsChecking:
 		return "checking"
 	}

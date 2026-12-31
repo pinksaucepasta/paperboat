@@ -36,11 +36,11 @@ func servedLANHosts(services []api.LANService, names map[string][]string) []daem
 			found = append(found, daemonrpc.ServiceUpdate{ID: service.ID, Name: service.Name, Names: names[service.ID], Port: service.Port})
 		}
 		if service.Kind == wire.KindHost {
-			named = append(named, daemonrpc.ServiceUpdate{ID: service.ID, Name: service.Name, Address: service.Address, Ports: service.Ports, Names: names[service.ID]})
+			named = append(named, daemonrpc.ServiceUpdate{ID: service.ID, Name: service.Name, Address: service.Address, Ports: string(service.Ports), Names: names[service.ID]})
 		}
 		for _, host := range service.Hosts {
 			if ip, err := netip.ParseAddr(host.IP); err == nil && service.Kind == wire.KindSubnet {
-				found = append(found, daemonrpc.ServiceUpdate{ID: lanroute.HostID(service.ID, host.Address), Name: lanaddr.HostLabels(ip), Address: host.Address, Ports: host.Ports, SubnetHost: true})
+				found = append(found, daemonrpc.ServiceUpdate{ID: lanroute.HostID(service.ID, host.Address), Name: lanaddr.HostLabels(ip), Address: host.Address, Ports: string(host.Ports), SubnetHost: true})
 			}
 		}
 	}

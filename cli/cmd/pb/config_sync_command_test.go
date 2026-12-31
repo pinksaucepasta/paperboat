@@ -6,6 +6,7 @@ import (
 	"encoding/base64"
 	"encoding/json"
 	"errors"
+	"fmt"
 	"net/http"
 	"net/http/httptest"
 	"os"
@@ -143,7 +144,7 @@ func TestConfigSyncSourceInitNoOverwriteOrLinkedParent(t *testing.T) {
 }
 func TestConfigSyncSourceProjectionActualFilesOnlyAndMachineOverride(t *testing.T) {
 	t.Setenv("PATH", "")
-	backend := configSyncSourceBackendFixture(t, map[string]string{"one": `{"version": 1, "automatic_updates": true, "paths": {"editor": {"local_path": "~/editor.json", "kind": "file"}}}`})
+	backend := configSyncSourceBackendFixture(t, map[string]string{"one": `{"automatic_updates": true, "paths": {"editor": {"local_path": "~/editor.json", "kind": "file"}}}`})
 	machine, err := configsync.ParseSourceConfig([]byte(`{"paths": {"editor": {"local_path": "~/local.json"}}}`), configsync.DefaultSourceConfigLimits())
 	if err != nil {
 		t.Fatal(err)
@@ -153,7 +154,7 @@ func TestConfigSyncSourceProjectionActualFilesOnlyAndMachineOverride(t *testing.
 	if err != nil {
 		t.Fatal(err)
 	}
-	shared, _ := configsync.ParseSourceConfig([]byte(`{"version": 1, "automatic_updates": true, "paths": {"editor": {"local_path": "~/editor.json", "kind": "file"}}}`), configsync.DefaultSourceConfigLimits())
+	shared, _ := configsync.ParseSourceConfig([]byte(`{"automatic_updates": true, "paths": {"editor": {"local_path": "~/editor.json", "kind": "file"}}}`), configsync.DefaultSourceConfigLimits())
 	effective, _ := configsync.MergeSourceConfigs(shared, machine, "")
 	if projection.Revision != effective.Revision || projection.PullRepositoryID != "one" || projection.PushRepositoryID != "one" || len(projection.PathRules) != 1 || projection.PathRules[0].LocalPath != "~/local.json" || !projection.AutomaticUpdates {
 		t.Fatalf("bad projection %+v", projection)
@@ -199,11 +200,6 @@ func TestConfigSyncSourceNoOpDisabledAndConfirmationFencing(t *testing.T) {
 	if scope == configSyncProjectionConfirmationScope("other-machine", 2, projection) || scope == configSyncProjectionConfirmationScope("machine", 3, projection) {
 		t.Fatal("stale machine/version scope accepted")
 	}
-	enabled := false
-	disabled, err := buildConfigSyncProjection(context.Background(), &configSyncSourceFixture{}, configsync.SourceConfig{Enabled: &enabled}, "", api.ConfigAssignment{}, configSyncMachineNames{}, shorttemp.Dir(t), "", shorttemp.Dir(t), false)
-	if err != nil || disabled.Enabled {
-		t.Fatal("disable requires repository", err)
-	}
 }
 
 func TestConfigSyncSourceCommandRequiresYesAndRecordsConsent(t *testing.T) {
@@ -213,7 +209,7 @@ func TestConfigSyncSourceCommandRequiresYesAndRecordsConsent(t *testing.T) {
 	previous := xdg.ConfigHome
 	xdg.ConfigHome = filepath.Join(root, "xdg")
 	t.Cleanup(func() { xdg.ConfigHome = previous })
-	bare := configSyncSourceBare(t, `{"version": 1, "paths": {"editor": {"local_path": "~/editor.json", "kind": "file"}}}`)
+	bare := configSyncSourceBare(t, `{"paths": {"editor": {"local_path": "~/editor.json", "kind": "file"}}}`)
 	mutations, consents, started := 0, 0, 0
 	version := int64(0)
 	var submitted map[string]any
@@ -333,7 +329,7 @@ func TestConfigSyncSourceCommandRequiresYesAndRecordsConsent(t *testing.T) {
 	if mutations != 1 || consents != 1 || started != 1 {
 		t.Fatalf("missing configure/consent/service: %d %d %d", mutations, consents, started)
 	}
-	shared, _ := configsync.ParseSourceConfig([]byte(`{"version": 1, "paths": {"editor": {"local_path": "~/editor.json", "kind": "file"}}}`), configsync.DefaultSourceConfigLimits())
+	shared, _ := configsync.ParseSourceConfig([]byte(`{"paths": {"editor": {"local_path": "~/editor.json", "kind": "file"}}}`), configsync.DefaultSourceConfigLimits())
 	effective, _ := configsync.MergeSourceConfigs(shared, configsync.SourceConfig{}, "")
 	if submitted["configuration_revision"] != effective.Revision {
 		t.Fatal("API configuration revision differs from actual files")
@@ -406,6 +402,31 @@ func TestConfigSyncSourceCommandRequiresYesAndRecordsConsent(t *testing.T) {
 		if output, err := run("validate"); err == nil || !strings.Contains(output+commandFailureMessage(err, classifyCommandFailure(err)), says) {
 			t.Errorf("%s: %v %s", file, err, output)
 		}
+	}
+}
+
+// A team's repository is only read: under "push" it is refused beside a repository of your own, before anything is applied.
+func TestConfigSyncRefusesATeamRepositoryUnderPush(t *testing.T) {
+	t.Setenv("PATH", "")
+	backend := configSyncSourceBackendFixture(t, map[string]string{"mine": `{}`, "teams": `{}`})
+	for i := range backend.repos {
+		if backend.repos[i].ID == "teams" {
+			backend.repos[i].TeamID = "acme"
+		}
+	}
+	project := func(pull, push string) error {
+		machine, err := configsync.ParseSourceConfig(fmt.Appendf(nil, `{"mode": "bidirectional", "pull": {"repository": %q}, "push": {"repository": %q}}`, pull, push), configsync.DefaultSourceConfigLimits())
+		if err != nil {
+			t.Fatal(err)
+		}
+		_, err = buildConfigSyncProjection(context.Background(), backend, machine, "", api.ConfigAssignment{}, configSyncMachineNames{}, shorttemp.Dir(t), "", shorttemp.Dir(t), false)
+		return err
+	}
+	if err := project("mine", "teams"); err == nil || !strings.Contains(commandFailureMessage(err, classifyCommandFailure(err)), "The repository teams can only be read here: it belongs to team acme.") {
+		t.Errorf("a team repository under push: %v", err)
+	}
+	if err := project("mine", "mine"); err != nil {
+		t.Errorf("a repository of your own: %v", err)
 	}
 }
 

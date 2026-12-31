@@ -66,7 +66,7 @@ func TestGitHubOAuthProvisionAndSecretRedaction(t *testing.T) {
 	if fake.Created != 1 {
 		t.Fatalf("idempotent retry created duplicate repo, created = %d", fake.Created)
 	}
-	if len(fake.PutFiles) != 3 {
+	if len(fake.PutFiles) != 2 {
 		t.Fatalf("idempotent retry rewrote initialized files, put files = %#v", fake.PutFiles)
 	}
 

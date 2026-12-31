@@ -17952,7 +17952,7 @@ export interface components {
              * @description The team's policy starts config sync by itself; absent when the owner starts it.
              * @enum {string}
              */
-            sync?: "pull_only";
+            start?: "automatic";
             /** @description False: the server refuses another repository for this machine. */
             allow_other_repository: boolean;
             /** @description The team's GitHub connection reads the repository; nothing is written to it. */
@@ -18709,8 +18709,8 @@ export interface components {
             };
             /** @description host and subnet: how many host_port services stand on it; absent when none. */
             app_count?: number;
-            /** @description Canonical ports and ranges, TCP then UDP, sorted and merged, like 22,80,8000-8100,53/udp (at most 128 ranges and 1024 ports); empty until known. Open ports are found by themselves; ones added by hand stay, ones removed by hand stay away. */
-            ports?: string;
+            /** @description Canonical ports and ranges, TCP then UDP, sorted and merged, like [22, 80, "8000-8100", "53/udp"] (at most 128 ranges and 1024 ports); empty until known. Open ports are found by themselves; ones added by hand stay, ones removed by hand stay away. */
+            ports?: (number | string)[];
             /** @description The device has more open ports than are listed. */
             ports_more?: boolean;
             /** @description The publishing machine is checking the host's common ports; open ones join ports. */
@@ -18755,8 +18755,8 @@ export interface components {
             ip: string;
             /** @description Its client address (127.100.128.1-127.100.255.254), unique in the workspace. */
             address: string;
-            /** @description Canonical ports and ranges, TCP then UDP, sorted and merged, like 22,80,8000-8100,53/udp (at most 128 ranges and 1024 ports); empty until known. Open ports are found by themselves; ones added by hand stay, ones removed by hand stay away. */
-            ports: string;
+            /** @description Canonical ports and ranges, TCP then UDP, sorted and merged, like [22, 80, "8000-8100", "53/udp"] (at most 128 ranges and 1024 ports); empty until known. Open ports are found by themselves; ones added by hand stay, ones removed by hand stay away. */
+            ports: (number | string)[];
             /** @description What the scans say it is called: its own name, else what it is, like Xiaomi device. For display only. */
             name?: string;
             /** @description The device has more open ports than are listed. */
@@ -18784,8 +18784,8 @@ export interface components {
             target?: string;
             /** @description host_port: the id of the host or subnet service of this machine it stands on. It ends when that is unpublished. */
             on?: string;
-            /** @description host and subnet: ports and ranges like 22,80,8000-8100,53/udp; may be left out (a host's common ports are checked). */
-            ports?: string;
+            /** @description host and subnet: ports and ranges like [22, 80, "8000-8100", "53/udp"]; may be left out (a host's common ports are checked). */
+            ports?: (number | string)[];
             /**
              * @description Which name is shown: <name>.<machine>.<domain> (machine; for a host_port on a host <name>.<host>.<domain> or <name>.<host>.<machine>.<domain>), <name>.<domain> (top_level) or the port's on every machine (all_machines, kind port only). A top_level service works under its machine too. Left out, a service keeps the one it has; a new host is top_level where the caller may set that, everything else machine. A subnet is machine only.
              * @enum {string}
@@ -18811,8 +18811,8 @@ export interface components {
             /** @enum {string} */
             kind: "host" | "subnet" | "host_port";
             target: string;
-            /** @description host and subnet: canonical ports and ranges, TCP then UDP, sorted and merged, like 22,80,8000-8100,53/udp (at most 128 ranges and 1024 ports); empty until known. Open ports are found by themselves; ones added by hand stay, ones removed by hand stay away. */
-            ports: string;
+            /** @description host and subnet: canonical ports and ranges, TCP then UDP, sorted and merged, like [22, 80, "8000-8100", "53/udp"] (at most 128 ranges and 1024 ports); empty until known. Open ports are found by themselves; ones added by hand stay, ones removed by hand stay away. */
+            ports: (number | string)[];
             /** @description host_port: the one port it opens. */
             port?: number;
             /** @description host: the server's preferred client address. */
