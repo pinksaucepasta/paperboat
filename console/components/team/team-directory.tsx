@@ -293,7 +293,7 @@ function Groups({ team, identity, renew }: Props & { renew: () => void }) {
         title="Make this group admins?"
         description={
           <>
-            Everyone in <span className="break-words">{admins?.name}</span> becomes an admin.{" "}
+            Everyone in <span className="wrap-anywhere">{admins?.name}</span> becomes an admin.{" "}
             {directory.others_made.join(" and ")} made the {google ? "key" : "token"} in use and may still have it.{" "}
             <Button
               variant="link"

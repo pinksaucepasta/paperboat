@@ -444,6 +444,21 @@ await step(
     await choose("Admin")
     await dialog.getByText("Ben Ito made the token in use").waitFor()
     await picture("directory-others-token")
+    // A question with a long name in it is readable whole, and stays inside its box.
+    const title = dialog.locator('[data-slot="alert-dialog-title"]')
+    const whole = await title.evaluate((node) => {
+      const [text, box] = [node.textContent, node.closest('[role="alertdialog"]').getBoundingClientRect()]
+      node.textContent = `Delete ${"a-very-long-name".repeat(8)}’s variables?`
+      const [now, height] = [node.getBoundingClientRect(), parseFloat(getComputedStyle(node).lineHeight)]
+      const fits =
+        now.left >= box.left &&
+        now.right <= box.right &&
+        node.scrollWidth <= node.clientWidth &&
+        now.height > height * 1.5
+      node.textContent = text
+      return fits
+    })
+    same(whole, true)
     await dialog.getByRole("button", { name: "Create a new token" }).click()
     await page.getByRole("dialog").getByText("Your provider").waitFor()
     await page.getByRole("dialog").getByRole("button", { name: "Cancel" }).click()
