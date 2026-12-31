@@ -1,6 +1,7 @@
 package teamidentity
 
 import (
+	"cmp"
 	"context"
 	"errors"
 	"fmt"
@@ -24,14 +25,14 @@ const (
 	reasonNoGroup     = teams.ReasonNoGroup
 )
 
-// scimWantedSQL is who team $1 should have by its provider, and with which role: the highest of the mapped groups.
-const scimWantedSQL = `WITH wanted AS (SELECT u.id,u.email,coalesce(r.role,'member') AS role FROM team_scim_users u JOIN teams t ON t.team_id=u.team_id
+// scimWantedSQL is who team $1 should have by its provider, and with which role: the highest of the mapped groups, or NULL.
+const scimWantedSQL = `WITH wanted AS (SELECT u.id,u.email,r.role FROM team_scim_users u JOIN teams t ON t.team_id=u.team_id
  LEFT JOIN LATERAL (SELECT g.role FROM team_scim_members m JOIN team_directory_group_roles g ON g.team_id=m.team_id AND g.group_id=m.group_id
   WHERE m.team_id=u.team_id AND m.user_id=u.id ORDER BY array_position(ARRAY['admin','billing','auditor','member'],g.role) LIMIT 1) r ON true
  WHERE u.team_id=$1 AND u.active AND (r.role IS NOT NULL OR NOT t.directory_mapped_only))`
 
 // scimDueSQL is what differs: people to add or invite, and members whose role or link is another one. The owner is never
-// touched. Somebody who left the team or declined is not asked again until the provider lists them anew. account is the person's,
+// touched, and who was in the team before the provider listed them keeps their role until a mapped group gives one. Somebody who left the team or declined is not asked again until the provider lists them anew. account is the person's,
 // where they are known here: by the link, as somebody the provider had taken out, by their company sign-in to this team, or as a
 // member with that address. An address alone finds no account outside the team; it gets an invitation, which its person accepts
 // by signing in. Somebody listed twice counts once, with the higher role.
@@ -48,12 +49,12 @@ var scimDueSQL = scimWantedSQL + `, due AS (SELECT DISTINCT ON (coalesce(nullif(
  CROSS JOIN LATERAL (SELECT a.account<>'' AND EXISTS(SELECT 1 FROM team_sso_domains o WHERE o.team_id=$1 AND o.domain=split_part(w.email,'@',2)) AS direct) d
  LEFT JOIN team_members m ON m.team_id=$1 AND m.account_id=a.account AND m.active
  WHERE w.email<>'' AND a.account<>t.owner_account AND CASE WHEN m.account_id IS NOT NULL
-  THEN (m.directory_user_id IS DISTINCT FROM w.id OR m.role<>w.role)
+  THEN (m.directory_user_id IS DISTINCT FROM w.id OR CASE WHEN w.role IS NULL THEN m.role<>'member' AND NOT m.directory_role_kept ELSE m.role<>w.role OR m.directory_role_kept END)
    AND NOT (m.directory_user_id IS NOT NULL AND m.directory_user_id<>w.id AND EXISTS(SELECT 1 FROM wanted o WHERE o.id=m.directory_user_id))
   ELSE NOT EXISTS(SELECT 1 FROM team_members p WHERE p.team_id=$1 AND NOT p.active AND p.directory_user_id=w.id)
    AND NOT EXISTS(SELECT 1 FROM team_invitations i WHERE i.team_id=$1 AND i.directory_user_id=w.id AND i.recipient_account IS NOT NULL AND i.cancelled_at IS NOT NULL AND i.accepted_at IS NULL)
    AND (d.direct OR NOT EXISTS(SELECT 1 FROM team_invitations i WHERE i.team_id=$1 AND i.recipient_email=w.email AND i.accepted_at IS NULL AND i.cancelled_at IS NULL
-    AND (i.directory_user_id IS NULL OR i.directory_user_id=w.id AND i.role=w.role AND i.expires_at>now()+interval '2 days')))
+    AND (i.directory_user_id IS NULL OR i.directory_user_id=w.id AND i.role=coalesce(w.role,'member') AND i.expires_at>now()+interval '2 days')))
   END ORDER BY coalesce(nullif(a.account,''),w.email),array_position(ARRAY['admin','billing','auditor','member'],w.role),w.id)`
 
 // syncSCIM is the part of a worker tick that brings a bounded number of teams up to date; each also once a day, which renews
@@ -107,6 +108,8 @@ func (s *Service) SyncSCIM(ctx context.Context, team string) error {
 		text := "The last sync did not finish. It is tried again in a minute."
 		if errors.Is(err, ErrNeedsPlan) {
 			text = "Nobody is added until the team has a paid plan again."
+		} else if errors.Is(err, errSeats) {
+			text = "The seats for new people could not be bought. Check the card in Billing; it is tried again within an hour."
 		}
 		_, _ = s.db.Pool().Exec(context.WithoutCancel(ctx), `UPDATE paperboat.team_scim SET sync_error=$2,retry_after=now()+make_interval(secs=>$3) WHERE team_id=$1`, team, text, syncRetryBackoff.Seconds())
 		s.failed(ctx, team, logDirectory, text)
@@ -222,8 +225,10 @@ func departTx(ctx context.Context, tx *db.Tx, team, id, email, reason string) er
 	return teams.AdvanceTx(ctx, tx, team)
 }
 
+var errSeats = errors.New("the seats for new people could not be bought")
+
 type scimPerson struct {
-	id, email, role, account string
+	id, email, role, account string // role is empty where no mapped group gives one
 	member, direct           bool
 }
 
@@ -245,8 +250,8 @@ func (s *Service) admitSCIM(ctx context.Context, team string) error {
 			return ErrNeedsPlan
 		}
 		if s.seats != nil { // bought as the owner, like every seat a directory needs
-			if err := s.seats.EnsureSeats(ctx, owner, team, used+joining, fmt.Sprintf("scim-seats-%s-%d", team, used+joining)); err != nil {
-				return err
+			if err := s.seats.EnsureSeats(ctx, owner, team, used+joining); err != nil {
+				return errors.Join(errSeats, err)
 			}
 		}
 	}
@@ -256,7 +261,7 @@ func (s *Service) admitSCIM(ctx context.Context, team string) error {
 			if err := teams.LockFor(ctx, tx, team); err != nil {
 				return err
 			}
-			rows, err := tx.Query(ctx, scimDueSQL+` SELECT id,email,role,account,member,direct FROM due WHERE id>$2 ORDER BY id LIMIT $3`, team, after, scimBatch)
+			rows, err := tx.Query(ctx, scimDueSQL+` SELECT id,email,coalesce(role,''),account,member,direct FROM due WHERE id>$2 ORDER BY id LIMIT $3`, team, after, scimBatch)
 			if err != nil {
 				return err
 			}
@@ -276,6 +281,11 @@ func (s *Service) admitSCIM(ctx context.Context, team string) error {
 			if !changed {
 				return nil
 			}
+			if joining > 0 && s.seats != nil {
+				if err := teams.SeatsCoverTx(ctx, tx, team); err != nil {
+					return err
+				}
+			}
 			return teams.AdvanceTx(ctx, tx, team)
 		}); err != nil {
 			return err
@@ -289,7 +299,7 @@ func (s *Service) admitSCIM(ctx context.Context, team string) error {
 
 func (s *Service) admitTx(ctx context.Context, tx *db.Tx, team string, p scimPerson) (bool, error) {
 	if !p.member && !p.direct {
-		return teams.HoldDirectoryInvitationTx(ctx, tx, team, p.email, p.role, p.id, s.invitationLifetime, s.mail)
+		return teams.HoldDirectoryInvitationTx(ctx, tx, team, p.email, cmp.Or(p.role, "member"), p.id, s.invitationLifetime, s.mail)
 	}
 	did, err := teams.ProvisionMemberTx(ctx, tx, team, p.account, p.role, p.id, "")
 	if err != nil || !did {

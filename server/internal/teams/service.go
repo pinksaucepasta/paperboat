@@ -613,7 +613,8 @@ func acceptTx(ctx context.Context, tx *db.Tx, account, locked, id, operation str
 	if err = capacity(ctx, tx, account, team); err != nil {
 		return out, err
 	}
-	if _, err = tx.Exec(ctx, `INSERT INTO team_members(team_id,account_id,membership_generation,role,active) VALUES($1,$2,1,$3,true) ON CONFLICT(team_id,account_id) DO UPDATE SET membership_generation=team_members.membership_generation+1,role=EXCLUDED.role,active=true,joined_at=now()`, team, account, role); err != nil {
+	if _, err = tx.Exec(ctx, `INSERT INTO team_members(team_id,account_id,membership_generation,role,active) VALUES($1,$2,1,$3,true) ON CONFLICT(team_id,account_id) DO UPDATE SET membership_generation=team_members.membership_generation+1,role=EXCLUDED.role,active=true,joined_at=now(),
+ directory_role_kept=team_members.directory_user_id IS NOT NULL AND EXISTS(SELECT 1 FROM team_invitations i WHERE i.invitation_id=$4 AND i.directory_user_id IS NULL)`, team, account, role, id); err != nil {
 		return out, err
 	}
 	if _, err = tx.Exec(ctx, `UPDATE team_invitations SET recipient_account=$2,accepted_at=now() WHERE invitation_id=$1`, id, account); err != nil {

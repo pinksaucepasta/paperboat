@@ -40,15 +40,24 @@ func directoryAudit(ctx context.Context, tx *db.Tx, actor, team, action string, 
 
 // ProvisionMemberTx makes account an active member with role, managed by directoryUser when it is
 // set (directory sync) or unmanaged (JIT). actor is empty for the directory. An existing member
-// keeps their membership; only a directory-managed role is updated. It reports whether anything changed.
+// keeps their membership; only a directory-managed role is updated. From a directory role may be empty: no group gives one.
+// Then whoever was in the team before the directory listed them keeps theirs (directory_role_kept), until a group gives one;
+// everybody else is an ordinary member. It reports whether anything changed.
 func ProvisionMemberTx(ctx context.Context, tx *db.Tx, team, account, role, directoryUser, actor string) (bool, error) {
+	mapped := role != ""
+	if !mapped && directoryUser != "" {
+		role = "member"
+	}
 	if !assignableRole(role) {
 		return false, ErrInvalid
 	}
 	var owner string
 	var current *string
 	var managed *string
-	err := tx.QueryRow(ctx, `SELECT t.owner_account,m.role,m.directory_user_id FROM teams t LEFT JOIN team_members m ON m.team_id=t.team_id AND m.account_id=$2 AND m.active WHERE t.team_id=$1 AND t.deleted_at IS NULL`, team, account).Scan(&owner, &current, &managed)
+	var kept, invited bool // invited: they came by the directory's own invitation, with the role it gave
+	err := tx.QueryRow(ctx, `SELECT t.owner_account,m.role,m.directory_user_id,coalesce(m.directory_role_kept,false),
+ EXISTS(SELECT 1 FROM team_invitations i WHERE i.team_id=$1 AND i.recipient_account=$2 AND i.directory_user_id=$3 AND i.accepted_at>=m.joined_at)
+ FROM teams t LEFT JOIN team_members m ON m.team_id=t.team_id AND m.account_id=$2 AND m.active WHERE t.team_id=$1 AND t.deleted_at IS NULL`, team, account, directoryUser).Scan(&owner, &current, &managed, &kept, &invited)
 	if errors.Is(err, pgx.ErrNoRows) {
 		return false, ErrNotFound
 	}
@@ -57,7 +66,7 @@ func ProvisionMemberTx(ctx context.Context, tx *db.Tx, team, account, role, dire
 	}
 	switch {
 	case current == nil:
-		if _, err = tx.Exec(ctx, `INSERT INTO team_members(team_id,account_id,membership_generation,role,active,directory_user_id) VALUES($1,$2,1,$3,true,NULLIF($4,'')) ON CONFLICT(team_id,account_id) DO UPDATE SET membership_generation=team_members.membership_generation+1,role=EXCLUDED.role,active=true,joined_at=now(),directory_user_id=EXCLUDED.directory_user_id,directory_returns=NULL,sso_exempt=false`, team, account, role, directoryUser); err != nil {
+		if _, err = tx.Exec(ctx, `INSERT INTO team_members(team_id,account_id,membership_generation,role,active,directory_user_id) VALUES($1,$2,1,$3,true,NULLIF($4,'')) ON CONFLICT(team_id,account_id) DO UPDATE SET membership_generation=team_members.membership_generation+1,role=EXCLUDED.role,active=true,joined_at=now(),directory_user_id=EXCLUDED.directory_user_id,directory_returns=NULL,directory_role_kept=false,sso_exempt=false`, team, account, role, directoryUser); err != nil {
 			return false, err
 		}
 		action := "member.joined_by_sso"
@@ -67,10 +76,16 @@ func ProvisionMemberTx(ctx context.Context, tx *db.Tx, team, account, role, dire
 		return true, directoryAudit(ctx, tx, actor, team, action, map[string]any{"target_account": account, "role": role})
 	case account == owner || directoryUser == "":
 		return false, nil
-	case *current == role && managed != nil && *managed == directoryUser:
+	}
+	first := (managed == nil || *managed == GroupLink(account)) && !invited
+	keeps := !mapped && (kept || first)
+	if keeps {
+		role = *current
+	}
+	if *current == role && kept == keeps && managed != nil && *managed == directoryUser {
 		return false, nil
 	}
-	if _, err = tx.Exec(ctx, `UPDATE team_members SET role=$3,directory_user_id=$4 WHERE team_id=$1 AND account_id=$2 AND active`, team, account, role, directoryUser); err != nil {
+	if _, err = tx.Exec(ctx, `UPDATE team_members SET role=$3,directory_user_id=$4,directory_role_kept=$5 WHERE team_id=$1 AND account_id=$2 AND active`, team, account, role, directoryUser, keeps); err != nil {
 		return false, err
 	}
 	if *current == role {
