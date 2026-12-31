@@ -10,13 +10,12 @@ import { notOnServer, PolicyError, policyHidden, policyQuery } from "@/lib/polic
 import { ApiTokens } from "@/components/access/api-tokens"
 import { MyAccess } from "@/components/access/my-access"
 import { PolicyEditor, PolicyEditorSkeleton } from "@/components/access/policy-editor"
-import { PolicyHistory } from "@/components/access/policy-history"
+import { LoadingVersions, PolicyHistory } from "@/components/access/policy-history"
 import { useUrlFilter, useUrlRequest } from "@/components/list-toolbar"
 import { PageTabs, tabPanelProps } from "@/components/page-tabs"
-import { PolicyTest } from "@/components/access/policy-test"
+import { LoadingPolicyTest, PolicyTest } from "@/components/access/policy-test"
 import { TeamAgents } from "@/components/access/team-agents"
 import { Empty, EmptyDescription, EmptyHeader, EmptyMedia, EmptyTitle } from "@/components/ui/empty"
-import { Skeleton } from "@/components/ui/skeleton"
 import { ErrorMessage } from "@/components/error-reference"
 import { useShellState } from "@/lib/use-shell-state"
 
@@ -116,8 +115,10 @@ export function AccessPage() {
         ) : !workspace || !data || text === undefined ? (
           tab === "file" ? (
             <PolicyEditorSkeleton workspace={workspace?.id} />
+          ) : tab === "history" ? (
+            <LoadingVersions />
           ) : (
-            <Skeleton className="h-[32rem] rounded-lg" />
+            <LoadingPolicyTest />
           )
         ) : tab === "file" ? (
           <PolicyEditor

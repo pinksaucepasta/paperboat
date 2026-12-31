@@ -558,6 +558,14 @@ export const lists = [
   ["terminals", "/terminals"],
   ["terminals-many", "/terminals", undefined, false, "personal", "", "many"],
   ["terminals-recordings", "/terminals", recordings],
+  [
+    "terminal-share",
+    "/terminals/term_1",
+    async (page) => {
+      await page.getByRole("button", { name: "Share", exact: true }).click();
+      await page.getByRole("dialog").getByText("New people can join for").waitFor();
+    },
+  ],
   ["terminals-recordings-team", "/terminals", recordings, false, "acme"],
   ["tunnels", "/tunnels"],
   ["tunnels-many", "/tunnels", undefined, false, "personal", "", "many"],
@@ -624,6 +632,7 @@ export const lists = [
   ["logs", "/logs"],
   ["logs-event", "/logs", firstRow],
   ["logs-network", "/logs?view=network"],
+  ["logs-streaming", "/logs?view=streaming", undefined, false, "acme"],
   ["logs-connection", "/logs?view=network", firstRow],
   ["environment-locked", "/environment"],
   ["environment", "/environment", unlock()],
@@ -645,6 +654,18 @@ export const lists = [
   ["usage", "/usage"],
   ["usage-team", "/usage", undefined, false, "acme"],
   ["access", "/access"],
+  ["access-test", "/access?tab=test"],
+  ["access-history", "/access?tab=history"],
+  [
+    "access-history-diff",
+    "/access?tab=history",
+    async (page) => {
+      await page.getByRole("button", { name: "Diff", exact: true }).first().click();
+      await page.locator("[data-policy-diff]").waitFor();
+    },
+  ],
+  ["access-mine", "/access", undefined, false, "acme", "", "member"],
+  ["access-agents-team", "/access?tab=agents", undefined, false, "acme"],
   ["access-tokens", "/access?tab=tokens"],
   ["access-tokens-team", "/access?tab=tokens", undefined, false, "acme"],
   ["access-token-new", "/access/tokens/new"],

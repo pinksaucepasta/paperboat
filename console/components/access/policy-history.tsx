@@ -15,6 +15,9 @@ import {
 import { ChangesDialog } from "@/components/access/changes-dialog"
 import { Time } from "@/components/time"
 import { Button } from "@/components/button"
+import { TextSkeleton } from "@/components/skeletons"
+import { useKeptHeight } from "@/components/kept"
+import { useCount } from "@/lib/last-count"
 import { Skeleton } from "@/components/ui/skeleton"
 import { ToggleGroup, ToggleGroupItem } from "@/components/toggle-group"
 import { ErrorMessage } from "@/components/error-reference"
@@ -46,7 +49,8 @@ export function PolicyHistory({
   const total = versions.data?.pages[0]?.total ?? 0
   const [open, setOpen] = useState<number | null>(null)
   const [restoring, setRestoring] = useState<number | null>(null)
-  if (versions.isPending) return <Skeleton className="h-40 w-full" />
+  useCount("versions", versions.data && Math.min(items.length, 20))
+  if (versions.isPending) return <LoadingVersions />
   if (versions.isError)
     return (
       <p className="text-sm text-destructive">
@@ -68,7 +72,7 @@ export function PolicyHistory({
     <div className="flex flex-col border-t border-divider">
       {items.map((version) => (
         <div key={version.version} className="flex flex-col border-b border-divider" data-version={version.version}>
-          <div className="flex min-h-12 items-center gap-3 py-2 text-sm">
+          <div className={versionRow}>
             <span className="w-10 shrink-0 font-medium tabular-nums">v{version.version}</span>
             {/* Where the columns don't fit, the line opens who saved it and when. */}
             <button
@@ -133,6 +137,28 @@ export function PolicyHistory({
   )
 }
 
+const versionRow = "flex min-h-12 items-center gap-3 py-2 text-sm"
+
+/** As many versions as last time. */
+export function LoadingVersions() {
+  const rows = useCount("versions", undefined, 5)
+  return (
+    <div className="flex flex-col border-t border-divider">
+      {Array.from({ length: rows }, (_, row) => (
+        <div key={row} className="border-b border-divider">
+          <div className={versionRow}>
+            <TextSkeleton line="w-10 shrink-0" className="w-6" />
+            <TextSkeleton line="min-w-0 flex-1" className="w-40" />
+            <TextSkeleton line="hidden min-w-0 flex-[2] md:flex" className="w-56" />
+            <TextSkeleton line="w-40 shrink-0 justify-end" className="w-28" />
+          </div>
+        </div>
+      ))}
+      <TextSkeleton line="pt-3 text-sm box-content" className="w-32" />
+    </div>
+  )
+}
+
 function VersionDiff({
   workspace,
   version,
@@ -149,6 +175,7 @@ function VersionDiff({
   const phone = useIsMobile()
   const [style, setStyle] = useState("unified")
   // The diff library and the JSONC grammar arrive with the first diff opened, not with the page.
+  const [box, height = 96] = useKeptHeight("diff", true)
   const view = useQuery({
     queryKey: ["policy-diff", workspace, version, current.version],
     // Its worker and grammar are files of the release too, so they are inside.
@@ -166,10 +193,10 @@ function VersionDiff({
   if (failed)
     return <LoadError what="the diff" error={failed.error} retry={() => void failed.refetch()} className="py-3" />
   if (before === current.policy) return <p className="pb-3 text-sm text-muted-foreground">Same as the current file.</p>
-  if (!view.data) return <Skeleton className="mb-3 h-24 w-full" />
+  if (!view.data) return <Skeleton className="mb-3 w-full" style={{ height }} />
   const { CodeDiff, diff } = view.data
   return (
-    <div className="mb-3 overflow-hidden surface rounded-lg" data-policy-diff>
+    <div ref={box} className="mb-3 overflow-hidden surface rounded-lg" data-policy-diff>
       <div className="flex min-h-9 flex-wrap items-center justify-between gap-2 px-3 py-1 text-xs text-muted-foreground">
         <span>
           v{version} compared with v{current.version} (current)
