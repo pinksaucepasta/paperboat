@@ -39,6 +39,7 @@ import { Button } from "@/components/button"
 import { Skeleton } from "@/components/ui/skeleton"
 import { Switch } from "@/components/switch"
 import { ErrorMessage } from "@/components/error-reference"
+import { SetupLink } from "@/components/team/setup-link"
 import { TeamDirectory } from "@/components/team/team-directory"
 
 /**
@@ -64,6 +65,7 @@ export function TeamSecurity({
   return (
     <div className="flex flex-col gap-10">
       <CompanySignIn team={team} identity={data} names={names} />
+      {data.can_manage && <SetupLink team={team.team_id} link={data.setup_link} />}
       <TeamDirectory team={team} identity={data} />
     </div>
   )

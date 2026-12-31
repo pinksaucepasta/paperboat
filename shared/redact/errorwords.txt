@@ -7460,6 +7460,12 @@ settle
 setup
 setup_action
 setup_complete
+setup_link
+setup_link_cancel
+setup_link_ended
+setup_link_owner_only
+setup_link_soon
+setup_not_done
 setup_refused
 setup_state
 several
@@ -8109,6 +8115,7 @@ team_scim_groups
 team_scim_members
 team_scim_tokens
 team_scim_users
+team_setup_links
 team_sso
 team_sso_domains
 team_sso_required

@@ -2,12 +2,20 @@
 
 import { useMutation } from "@tanstack/react-query"
 import { useParams, useSearchParams } from "next/navigation"
-import { useEffect } from "react"
+import { useEffect, useState } from "react"
 import { accountCall } from "@/lib/accounts"
 import { ApiError, useApiQuery } from "@/lib/api"
 import { teamSignInPath } from "@/lib/api-error"
 import { safeReturnPath } from "@/lib/return-path"
-import { afterCompany, entranceQuery, startCompany, type CompanySignIn, type Entrance } from "@/lib/team-sign-in"
+import {
+  afterCompany,
+  entranceQuery,
+  setupPage,
+  startCompany,
+  testedFromSetup,
+  type CompanySignIn,
+  type Entrance,
+} from "@/lib/team-sign-in"
 import { setWorkspace } from "@/lib/workspace"
 import { AccountFirst } from "@/components/accounts/account-first"
 import { AccountCard } from "@/components/accounts/parts"
@@ -145,6 +153,7 @@ function Account({ email, page }: { email?: string; page: string }) {
 /** Back from the company. A test of the settings goes back to them; a sign-in to the team's page, which says how it stands. */
 export function TeamSignInReturn() {
   const { team } = useParams<{ team: string }>()
+  const [setup] = useState(testedFromSetup)
   const entrance = useApiQuery(entranceQuery(team))
   const { error, failed } = useProviderReturn<CompanySignIn>(
     (path, body) => accountCall("POST", path, body),
@@ -152,7 +161,9 @@ export function TeamSignInReturn() {
       // A full load: the browser may have another account now.
       window.location.replace(
         result.state === "tested"
-          ? `/team/sign-in?team=${encodeURIComponent(team)}&step=done`
+          ? setup
+            ? `${setupPage}&step=done`
+            : `/team/sign-in?team=${encodeURIComponent(team)}&step=done`
           : teamSignInPath(team, afterCompany(team)),
       ),
     team,
@@ -171,7 +182,7 @@ export function TeamSignInReturn() {
       failed={failed}
       failedTitle="Company sign-in failed"
       error={error}
-      retry={teamSignInPath(team)}
+      retry={setup ? `${setupPage}&step=test` : teamSignInPath(team)}
     />
   )
 }

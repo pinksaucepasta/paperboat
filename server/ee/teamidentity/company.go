@@ -519,6 +519,9 @@ func (s *Service) mailNoticeTx(ctx context.Context, tx *db.Tx, actor, team, part
 		return err
 	}
 	by := "By " + who
+	if setupOf(ctx) != nil {
+		by = "With the setup link made by " + who
+	}
 	if setup != "" {
 		by = setup
 		if who != "" {

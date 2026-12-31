@@ -19,7 +19,10 @@ export type DirectoryGroup = TeamIdentity["directory"]["groups"][number]
 /** What the WorkOS Admin Portal opens for: verify a domain, set up SAML. */
 export type PortalIntent = "domain_verification" | "sso"
 
-const path = (team: string) => `teams/${encodeURIComponent(team)}/identity`
+/** In place of a team: the one whose setup link this browser opened. Its page has the same steps on routes of its own. */
+export const linkedTeam = "setup-link"
+const path = (team: string) =>
+  team === linkedTeam ? "setup-link/identity" : `teams/${encodeURIComponent(team)}/identity`
 const json = { "content-type": "application/json" }
 
 export const identityQuery = (team: string) =>
@@ -87,6 +90,18 @@ export const oidcNames: Record<OidcKind, string> = {
   google: "Google Workspace",
   other: "OpenID Connect",
 }
+
+export type SetupVisit = Data<"/v1/setup-link">
+/** Trades the token of a setup link for this browser's cookie, or asks with the cookie it has. */
+export const openSetupLink = (token: string) =>
+  token
+    ? api<SetupVisit>("setup-link", { method: "POST", headers: json, body: JSON.stringify({ token }) })
+    : api<SetupVisit>("setup-link")
+export const finishSetup = () => api<void>("setup-link/finish", { method: "POST" })
+/** The address is in this answer only. */
+export const createSetupLink = (team: string, email: string) =>
+  change<Data<"/v1/teams/{team_id}/identity/setup-link", "post">>(team, "POST", "setup-link", { email })
+export const cancelSetupLink = (team: string) => change(team, "DELETE", "setup-link")
 
 export const updateSso = (team: string, change: SsoChange) =>
   api<TeamIdentity>(`${path(team)}/sso`, {

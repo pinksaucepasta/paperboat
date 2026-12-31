@@ -22,6 +22,8 @@ func registerTeamIdentityRoutes(mux *http.ServeMux, s *teamidentity.Service, rea
 	mux.Handle("DELETE /v1/teams/{team_id}/identity/domains/{domain}", write(teamIdentity(s, "domain_remove")))
 	mux.Handle("PUT /v1/teams/{team_id}/identity/exempt", write(teamIdentity(s, "exempt")))
 	mux.Handle("PUT /v1/teams/{team_id}/identity/directory", write(teamIdentity(s, "directory")))
+	mux.Handle("POST /v1/teams/{team_id}/identity/setup-link", write(teamIdentity(s, "setup_link")))
+	mux.Handle("DELETE /v1/teams/{team_id}/identity/setup-link", write(teamIdentity(s, "setup_link_cancel")))
 	mux.Handle("GET /v1/teams/{team_id}/identity/log", read(teamIdentity(s, "log")))
 	mux.Handle("PUT /v1/teams/{team_id}/identity/google", write(teamIdentity(s, "google")))
 	mux.Handle("POST /v1/teams/{team_id}/identity/google/read", write(teamIdentity(s, "google_read")))
@@ -37,100 +39,114 @@ func teamIdentity(s *teamidentity.Service, action string) http.HandlerFunc {
 		if !ok {
 			return
 		}
-		limitEnvironmentJSON(w, r, 64<<10)
-		team := r.PathValue("team_id")
-		var out any
-		var err error
-		switch action {
-		case "status":
-			out, err = s.Status(r.Context(), account, team)
-		case "log":
-			limit, invalid := paging.Limit(r.URL.Query())
-			if invalid != nil {
-				err = teamidentity.ErrInvalid
-				break
-			}
-			out, err = s.Log(r.Context(), account, team, r.URL.Query().Get("cursor"), limit)
-		case "portal":
-			var in struct {
-				Intent string `json:"intent"`
-			}
-			if !decodeStrictJSON(w, r, &in) {
-				return
-			}
-			var link string
-			link, err = s.PortalLink(r.Context(), account, team, in.Intent)
-			out = map[string]string{"url": link}
-		case "sso":
-			var in teamidentity.SSOSettings
-			if !decodeStrictJSON(w, r, &in) {
-				return
-			}
-			out, err = s.UpdateSSO(r.Context(), account, team, in)
-		case "oidc":
-			var in teamidentity.OIDCSettings
-			if !decodeStrictJSON(w, r, &in) {
-				return
-			}
-			out, err = s.SaveOIDC(r.Context(), account, team, in)
-		case "oidc_remove":
-			out, err = s.RemoveOIDC(r.Context(), account, team)
-		case "domain":
-			var in struct {
-				Domain string `json:"domain"`
-			}
-			if !decodeStrictJSON(w, r, &in) {
-				return
-			}
-			out, err = s.AddDomain(r.Context(), account, team, in.Domain)
-		case "domain_verify":
-			out, err = s.VerifyDomain(r.Context(), account, team, r.PathValue("domain"))
-		case "domain_remove":
-			out, err = s.RemoveDomain(r.Context(), account, team, r.PathValue("domain"))
-		case "exempt":
-			var in struct {
-				AccountID string `json:"account_id"`
-				Exempt    bool   `json:"exempt"`
-			}
-			if !decodeStrictJSON(w, r, &in) {
-				return
-			}
-			out, err = s.SetExempt(r.Context(), account, team, in.AccountID, in.Exempt)
-		case "directory":
-			var in teamidentity.DirectorySettings
-			if !decodeStrictJSON(w, r, &in) {
-				return
-			}
-			out, err = s.UpdateDirectory(r.Context(), account, team, in)
-		case "google":
-			var in struct {
-				Key string `json:"key"`
-			}
-			if !decodeStrictJSON(w, r, &in) {
-				return
-			}
-			out, err = s.SaveGoogle(r.Context(), account, team, in.Key)
-		case "google_read":
-			var in struct {
-				Confirm bool `json:"confirm"`
-			}
-			if !decodeStrictJSON(w, r, &in) {
-				return
-			}
-			out, err = s.ReadGoogleNow(r.Context(), account, team, in.Confirm)
-		case "scim_off":
-			out, err = s.StopSCIM(r.Context(), account, team)
-		case "scim_token":
-			out, err = s.CreateSCIMToken(r.Context(), account, team)
-		case "scim_token_remove":
-			out, err = s.RemoveSCIMToken(r.Context(), account, team, r.PathValue("token_id"))
+		serveTeamIdentity(w, r, s, action, account, r.PathValue("team_id"))
+	}
+}
+
+// serveTeamIdentity does action for account: the member who asks, or who made the setup link that asks (setup_link_handlers.go).
+func serveTeamIdentity(w http.ResponseWriter, r *http.Request, s *teamidentity.Service, action, account, team string) {
+	limitEnvironmentJSON(w, r, 64<<10)
+	var out any
+	var err error
+	switch action {
+	case "status":
+		out, err = s.Status(r.Context(), account, team)
+	case "log":
+		limit, invalid := paging.Limit(r.URL.Query())
+		if invalid != nil {
+			err = teamidentity.ErrInvalid
+			break
 		}
-		if err == nil {
-			writeJSON(w, 200, SuccessResponse{Data: out})
+		out, err = s.Log(r.Context(), account, team, r.URL.Query().Get("cursor"), limit)
+	case "portal":
+		var in struct {
+			Intent string `json:"intent"`
+		}
+		if !decodeStrictJSON(w, r, &in) {
 			return
 		}
-		writeTeamIdentityError(w, r, err)
+		var link string
+		link, err = s.PortalLink(r.Context(), account, team, in.Intent)
+		out = map[string]string{"url": link}
+	case "sso":
+		var in teamidentity.SSOSettings
+		if !decodeStrictJSON(w, r, &in) {
+			return
+		}
+		out, err = s.UpdateSSO(r.Context(), account, team, in)
+	case "oidc":
+		var in teamidentity.OIDCSettings
+		if !decodeStrictJSON(w, r, &in) {
+			return
+		}
+		out, err = s.SaveOIDC(r.Context(), account, team, in)
+	case "oidc_remove":
+		out, err = s.RemoveOIDC(r.Context(), account, team)
+	case "domain":
+		var in struct {
+			Domain string `json:"domain"`
+		}
+		if !decodeStrictJSON(w, r, &in) {
+			return
+		}
+		out, err = s.AddDomain(r.Context(), account, team, in.Domain)
+	case "domain_verify":
+		out, err = s.VerifyDomain(r.Context(), account, team, r.PathValue("domain"))
+	case "domain_remove":
+		out, err = s.RemoveDomain(r.Context(), account, team, r.PathValue("domain"))
+	case "exempt":
+		var in struct {
+			AccountID string `json:"account_id"`
+			Exempt    bool   `json:"exempt"`
+		}
+		if !decodeStrictJSON(w, r, &in) {
+			return
+		}
+		out, err = s.SetExempt(r.Context(), account, team, in.AccountID, in.Exempt)
+	case "directory":
+		var in teamidentity.DirectorySettings
+		if !decodeStrictJSON(w, r, &in) {
+			return
+		}
+		out, err = s.UpdateDirectory(r.Context(), account, team, in)
+	case "google":
+		var in struct {
+			Key string `json:"key"`
+		}
+		if !decodeStrictJSON(w, r, &in) {
+			return
+		}
+		out, err = s.SaveGoogle(r.Context(), account, team, in.Key)
+	case "google_read":
+		var in struct {
+			Confirm bool `json:"confirm"`
+		}
+		if !decodeStrictJSON(w, r, &in) {
+			return
+		}
+		out, err = s.ReadGoogleNow(r.Context(), account, team, in.Confirm)
+	case "setup_link":
+		var in struct {
+			Email string `json:"email"`
+		}
+		if !decodeStrictJSON(w, r, &in) {
+			return
+		}
+		out, err = s.CreateSetupLink(r.Context(), account, team, in.Email)
+	case "setup_link_cancel":
+		out, err = s.CancelSetupLink(r.Context(), account, team)
+	case "scim_off":
+		out, err = s.StopSCIM(r.Context(), account, team)
+	case "scim_token":
+		out, err = s.CreateSCIMToken(r.Context(), account, team)
+	case "scim_token_remove":
+		out, err = s.RemoveSCIMToken(r.Context(), account, team, r.PathValue("token_id"))
 	}
+	if err == nil {
+		writeJSON(w, 200, SuccessResponse{Data: out})
+		return
+	}
+	writeTeamIdentityError(w, r, err)
 }
 
 // writeTeamIdentityError answers a failed team identity request: refusals with what to fix, a provider outage as

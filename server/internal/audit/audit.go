@@ -130,13 +130,23 @@ func WithRecipe(ctx context.Context, recipeID string) context.Context {
 	return context.WithValue(ctx, recipeKey{}, recipeID)
 }
 
-// through is what acted for the user under ctx: an AI agent, an API token or a recipe.
+type setupLinkKey struct{}
+
+// WithSetupLink attributes what happens under ctx to a team's setup link; the user is who made it.
+func WithSetupLink(ctx context.Context, linkID string) context.Context {
+	return context.WithValue(ctx, setupLinkKey{}, linkID)
+}
+
+// through is what acted for the user under ctx: an AI agent, an API token, a setup link or a recipe.
 func through(ctx context.Context, actor ActorType) (ActorType, string) {
 	if agent, _ := ctx.Value(agentKey{}).(string); agent != "" && actor == ActorUser {
 		return ActorAgent, agent
 	}
 	if token, _ := ctx.Value(apiTokenKey{}).(string); token != "" {
 		return actor, token
+	}
+	if link, _ := ctx.Value(setupLinkKey{}).(string); link != "" {
+		return actor, link
 	}
 	recipe, _ := ctx.Value(recipeKey{}).(string)
 	return actor, recipe

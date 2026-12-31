@@ -3678,6 +3678,23 @@ type TeamScimUser struct {
 	UpdatedAt  time.Time
 }
 
+type TeamSetupLink struct {
+	ID        string
+	TeamID    string
+	CreatedBy string
+	TokenHash []byte
+	CreatedAt time.Time
+	ExpiresAt time.Time
+	OpenedAt  sql.NullTime
+}
+
+type TeamSetupSession struct {
+	SessionHash []byte
+	LinkID      string
+	CreatedAt   time.Time
+	ExpiresAt   time.Time
+}
+
 type TeamSsoDomain struct {
 	Domain string
 	TeamID string
