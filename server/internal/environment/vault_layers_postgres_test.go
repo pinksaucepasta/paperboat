@@ -594,6 +594,22 @@ SELECT p.id,coalesce((SELECT max(rule)+1 FROM workspace_policy_rules WHERE polic
 	if _, err := service.ListVaultHostRecords(ctx, owner, ownerB, owner, "personal", personal, VaultRecordsQuery{Limit: 20}); !errors.Is(err, ErrKeyAuthorizationRequired) {
 		t.Fatalf("the team's machine read personal values: %v", err)
 	}
+	// Back in Personal it has the person's values again, and reads nothing of the team it left.
+	transferred, err = authority.Machine(ctx, owner, team, teams.MachineRequest{OperationID: nextOperation(), ExpectedGeneration: transferred.Generation, MachineID: ownerB, Action: "transfer_to_personal", Confirmation: ownerB})
+	if err != nil {
+		t.Fatal("transfer back to Personal", err)
+	}
+	contextFor(owner, ownerB, owner, "personal", 1)
+	if _, err := hostContext(owner, ownerB, owner, team); !errors.Is(err, ErrKeyAuthorizationRequired) {
+		t.Fatalf("a machine got the ENV of the team it left: %v", err)
+	}
+	if _, err := service.ListVaultHostRecords(ctx, owner, ownerB, owner, team, sharedCoordinate, VaultRecordsQuery{Limit: 20}); !errors.Is(err, ErrKeyAuthorizationRequired) {
+		t.Fatalf("a machine read the records of the team it left: %v", err)
+	}
+	transferred, err = authority.Machine(ctx, owner, team, teams.MachineRequest{OperationID: nextOperation(), ExpectedGeneration: transferred.Generation, MachineID: ownerB, Action: "transfer_to_team", Confirmation: ownerB})
+	if err != nil {
+		t.Fatal("transfer recipient to Team again", err)
+	}
 	var fenceBefore uint64
 	if err := store.SQL().QueryRowContext(ctx, `SELECT generation FROM environment_vault_layer_fences WHERE workspace_id=$1 AND owner_kind='team' AND owner_id=$1 AND source_machine_id=''`, team).Scan(&fenceBefore); err != nil {
 		t.Fatal(err)

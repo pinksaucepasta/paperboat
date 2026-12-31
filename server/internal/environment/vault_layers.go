@@ -310,6 +310,14 @@ func (s *Service) VaultHostLayerContext(ctx context.Context, machineOwner, machi
 	if workspace == "" || workspace == "personal" || !validIdentifier(actor) || !validIdentifier(workspace) {
 		return s.layerContext(ctx, machineOwner, machine, actor, workspace)
 	}
+	if err := s.requireLaunchGrant(ctx, machine, actor, workspace); err != nil {
+		return VaultLayerContext{WorkspaceID: workspace, ActorAccountID: actor, MachineID: machine, Layers: []VaultLayerDelivery{}}, err
+	}
+	return s.layerContext(ctx, machineOwner, machine, actor, workspace)
+}
+
+// requireLaunchGrant says actor may run commands on machine in the team workspace.
+func (s *Service) requireLaunchGrant(ctx context.Context, machine, actor, workspace string) error {
 	var granted bool
 	err := s.db.InReadCommittedTx(ctx, func(ctx context.Context, tx *db.Tx) error {
 		return tx.QueryRow(ctx, `SELECT team_machine_capability_allowed($1,$2,$3,'exec') OR team_machine_capability_allowed($1,$2,$3,'terminal')`, actor, workspace, machine).Scan(&granted)
@@ -317,10 +325,7 @@ func (s *Service) VaultHostLayerContext(ctx context.Context, machineOwner, machi
 	if err == nil && !granted {
 		err = ErrKeyAuthorizationRequired
 	}
-	if err != nil {
-		return VaultLayerContext{WorkspaceID: workspace, ActorAccountID: actor, MachineID: machine, Layers: []VaultLayerDelivery{}}, err
-	}
-	return s.layerContext(ctx, machineOwner, machine, actor, workspace)
+	return err
 }
 
 // VaultLayerContext is layerContext for the person actor themself, who needs the SSO sign-in of a team they name.
