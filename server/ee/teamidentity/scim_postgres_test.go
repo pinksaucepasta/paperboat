@@ -757,7 +757,6 @@ func TestPostgresAFormerOwnerTurnedOffLeaves(t *testing.T) {
 	}
 }
 
-// Thousands of people go in in batches, one page at a time comes out, and somebody whose removal has to wait keeps nobody else in.
 // What a sync that is under way finds is decided in the transaction that removes: whoever the provider lists again meanwhile, also
 // under a new id, keeps what they made for the team, and whoever comes back by an admin's invitation stays.
 func TestPostgresSCIMListedAgainOrInvitedDuringARemoval(t *testing.T) {
@@ -827,6 +826,7 @@ func TestPostgresSCIMListedAgainOrInvitedDuringARemoval(t *testing.T) {
 	}
 }
 
+// Thousands of people go in in batches, one page at a time comes out, and somebody whose removal has to wait keeps nobody else in.
 func TestPostgresSCIMManyPeople(t *testing.T) {
 	store := testStore(t)
 	f := newSCIMFixture(t, store, "many")

@@ -651,4 +651,20 @@ func TestPolicyTagChangeRefreshesInventory(t *testing.T) {
 	if generation(f.runner) != runner {
 		t.Fatal("a save that changes no tags must not refresh inventories")
 	}
+	// Losing a tag also tells whoever saw the machine by it alone: a save tells the whole team, by the trigger on its version.
+	member := func() (g int64) {
+		t.Helper()
+		if err := f.store.SQL().QueryRowContext(f.ctx, `SELECT coalesce((SELECT generation FROM paperboat.account_topic_generations WHERE account_id=$1 AND topic='inventory'),0)`, f.member).Scan(&g); err != nil {
+			t.Fatal(err)
+		}
+		return g
+	}
+	told := member()
+	cur, _ = f.service.Policy(f.ctx, f.owner, f.team, 0)
+	if _, err = f.service.SetMachineTags(f.ctx, f.owner, f.team, f.db1, MachineTagsRequest{ExpectedVersion: cur.Version}); err != nil {
+		t.Fatal(err)
+	}
+	if member() <= told {
+		t.Fatal("a member is not told that a machine lost its tag")
+	}
 }

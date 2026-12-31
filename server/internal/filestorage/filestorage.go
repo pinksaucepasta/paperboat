@@ -34,7 +34,7 @@ func (e Invalid) Error() string { return string(e) }
 // LeftError means: what is in the old place cannot be opened in the new one, and the admin did not say that this is meant.
 type LeftError struct {
 	Recordings, Files, SupportFiles int
-	// Deletions still wait in the old place. The change tries them first.
+	// Deletions still wait in the old place. The change tries them first, once nothing else keeps it from going on.
 	Deletions int
 }
 
@@ -61,7 +61,11 @@ func (e *LeftError) Error() string {
 		}
 		said = append(said, fmt.Sprintf("%s %s in the old storage. Copy %s to the new one first, or %s can't be opened.", list, are, them, they))
 	}
-	if e.Deletions == 1 {
+	if tried := len(parts) == 0; tried && e.Deletions == 1 {
+		said = append(said, "1 deletion could not be carried out in the old storage. If you go on, its files stay there.")
+	} else if tried && e.Deletions > 1 {
+		said = append(said, grouped(e.Deletions)+" deletions could not be carried out in the old storage. If you go on, their files stay there.")
+	} else if e.Deletions == 1 {
 		said = append(said, "1 deletion still waits in the old storage. It is carried out before the change if the storage allows it, else its files stay there.")
 	} else if e.Deletions > 1 {
 		said = append(said, grouped(e.Deletions)+" deletions still wait in the old storage. They are carried out before the change if the storage allows it, else their files stay there.")

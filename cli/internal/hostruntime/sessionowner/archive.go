@@ -56,6 +56,7 @@ func NewArchiveReader(root string, active Descriptor) (func(context.Context, str
 			return out, err
 		}
 		defer func() { resultErr = errors.Join(resultErr, unlock()) }()
+		out.Ended = true
 		durable, err := store.OpenReadOnly(ctx, d.StoreRoot())
 		if errors.Is(err, fs.ErrNotExist) {
 			// An owner that never started has no store and so no history.
@@ -66,13 +67,12 @@ func NewArchiveReader(root string, active Descriptor) (func(context.Context, str
 			return out, err
 		}
 		defer func() { resultErr = errors.Join(resultErr, durable.Close()) }()
-		records, all, err := durable.BoundedSessionMetadata(ctx, session.MaxListedRecords, workloadbridge.MaxBodyBytes/2)
+		records, err := durable.BoundedSessionMetadata(ctx, session.MaxListedRecords, workloadbridge.MaxBodyBytes/2)
 		if err != nil {
 			return out, err
 		}
 		if snapshots, stopped := stoppedSnapshots(records); stopped {
 			out.Available, out.Snapshots = true, snapshots
-			out.LeftOut = !all || len(snapshots) < len(records)
 		}
 		return out, nil
 	}, nil
@@ -133,7 +133,7 @@ func heldIDs(ctx context.Context, root string) []string {
 	var records []store.Session
 	durable, err := store.OpenReadOnly(ctx, root)
 	if err == nil {
-		records, _, err = durable.BoundedSessionMetadata(ctx, session.MaxListedRecords, workloadbridge.MaxBodyBytes/2)
+		records, err = durable.BoundedSessionMetadata(ctx, session.MaxListedRecords, workloadbridge.MaxBodyBytes/2)
 		err = errors.Join(err, durable.Close())
 	}
 	if err != nil {

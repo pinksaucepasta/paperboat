@@ -56,7 +56,7 @@ func TestOpenReadOnlyMetadataPreservesExistingStore(t *testing.T) {
 	if err != nil {
 		t.Fatal("open read-only store:", err)
 	}
-	metadata, _, err := reader.BoundedSessionMetadata(ctx, 1, readOnlyMetadataSize(session))
+	metadata, err := reader.BoundedSessionMetadata(ctx, 1, readOnlyMetadataSize(session))
 	if err != nil {
 		t.Fatal("read bounded metadata:", err)
 	}
@@ -66,7 +66,7 @@ func TestOpenReadOnlyMetadataPreservesExistingStore(t *testing.T) {
 	if metadata[0].CommandPath != "" || len(metadata[0].CommandArgs) != 0 || len(metadata[0].CommandEnv) != 0 {
 		t.Fatal("read-only metadata exposed command details")
 	}
-	if _, _, err := reader.BoundedSessionMetadata(ctx, 1, readOnlyMetadataSize(session)-1); !errors.Is(err, ErrResultTooLarge) {
+	if _, err := reader.BoundedSessionMetadata(ctx, 1, readOnlyMetadataSize(session)-1); !errors.Is(err, ErrResultTooLarge) {
 		t.Fatalf("undersized metadata byte limit error = %v, want ErrResultTooLarge", err)
 	}
 	writeErr := reader.CreateSession(ctx, Session{
@@ -76,7 +76,7 @@ func TestOpenReadOnlyMetadataPreservesExistingStore(t *testing.T) {
 	if writeErr == nil {
 		t.Fatal("read-only store accepted a session write")
 	}
-	metadata, _, err = reader.BoundedSessionMetadata(ctx, 1, readOnlyMetadataSize(session))
+	metadata, err = reader.BoundedSessionMetadata(ctx, 1, readOnlyMetadataSize(session))
 	if err != nil || len(metadata) != 1 || metadata[0].ID != session.ID {
 		t.Fatal("failed write changed the original session state")
 	}
@@ -170,12 +170,9 @@ func TestBoundedSessionMetadataLeavesOutTheOldestClosed(t *testing.T) {
 	add("mid", "exited", 2)
 	add("run", "running", 0)
 	read := func(maximum, maximumBytes int) (ids []string) {
-		records, all, err := state.BoundedSessionMetadata(ctx, maximum, maximumBytes)
+		records, err := state.BoundedSessionMetadata(ctx, maximum, maximumBytes)
 		if err != nil {
 			t.Fatal(err)
-		}
-		if all != (maximumBytes == 1<<20) {
-			t.Fatalf("%d records in %d bytes, all: %v", len(records), maximumBytes, all)
 		}
 		for _, record := range records {
 			ids = append(ids, record.ID)
@@ -189,7 +186,7 @@ func TestBoundedSessionMetadataLeavesOutTheOldestClosed(t *testing.T) {
 		}
 	}
 	add("run2", "running", 0)
-	if _, _, err := state.BoundedSessionMetadata(ctx, 1, 1<<20); !errors.Is(err, ErrResultTooLarge) {
+	if _, err := state.BoundedSessionMetadata(ctx, 1, 1<<20); !errors.Is(err, ErrResultTooLarge) {
 		t.Fatalf("two running sessions in room for one: %v", err)
 	}
 }
@@ -261,7 +258,7 @@ func TestBoundedSessionMetadataRejectsOversizeBeforeScanning(t *testing.T) {
 				t.Fatal("open read-only store:", err)
 			}
 			defer reader.Close()
-			if _, _, err := reader.BoundedSessionMetadata(ctx, testCase.maximum, testCase.maximumBytes); !errors.Is(err, ErrResultTooLarge) {
+			if _, err := reader.BoundedSessionMetadata(ctx, testCase.maximum, testCase.maximumBytes); !errors.Is(err, ErrResultTooLarge) {
 				t.Fatalf("bounded metadata error = %v, want ErrResultTooLarge", err)
 			}
 		})

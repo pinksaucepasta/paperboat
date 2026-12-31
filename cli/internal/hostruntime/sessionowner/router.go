@@ -217,7 +217,7 @@ type routerImage struct {
 	snapshots []session.Snapshot
 	byID      map[string]routedSession
 	counts    map[string]uint64
-	partial   bool            // snapshots lacks terminals of an owner that gave no answer, or of a store that could not list all
+	partial   bool            // snapshots lacks terminals that may still run: their owner gave no answer
 	hung      map[string]bool // generations whose owner did not answer; byID keeps what they were last known to hold
 }
 
@@ -239,7 +239,7 @@ func (r *Router) inspect(ctx context.Context, includeCounts bool) (routerImage, 
 		var out struct {
 			V0 []session.Snapshot
 		}
-		var archived bool
+		var archived, ended bool
 		var counts map[string]uint64
 		if generation != active && r.archive != nil {
 			metadata, err := r.archive(ctx, generation, false)
@@ -249,8 +249,7 @@ func (r *Router) inspect(ctx context.Context, includeCounts bool) (routerImage, 
 			if metadata.Generation != generation {
 				return routerImage{}, ownerUnavailable("archive names another generation")
 			}
-			archived, out.V0 = metadata.Available, metadata.Snapshots
-			image.partial = image.partial || metadata.LeftOut
+			archived, ended, out.V0 = metadata.Available, metadata.Ended, metadata.Snapshots
 			if archived {
 				counts = map[string]uint64{"sessions": uint64(len(out.V0)), "processes": 0, "attachments": 0}
 			}
@@ -262,7 +261,8 @@ func (r *Router) inspect(ctx context.Context, includeCounts bool) (routerImage, 
 			}
 			var unreachable ownerStartFailure
 			if generation != active && (errors.As(err, &unreachable) || errors.Is(err, context.DeadlineExceeded)) {
-				image.partial = true
+				// An owner whose process has ended has no shell left, so what is missing is over.
+				image.partial = image.partial || !ended
 				// A hung owner is temporarily removed from routing, never killed:
 				// its shells may still be running. Retry health after the cooldown.
 				r.mu.RLock()

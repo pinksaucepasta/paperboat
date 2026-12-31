@@ -94,7 +94,7 @@ func readHistory(t *testing.T, d Descriptor, maximum, maximumBytes int) []store.
 		t.Fatal(err)
 	}
 	defer durable.Close()
-	records, _, err := durable.BoundedSessionMetadata(t.Context(), maximum, maximumBytes)
+	records, err := durable.BoundedSessionMetadata(t.Context(), maximum, maximumBytes)
 	if err != nil {
 		t.Fatal(err)
 	}
