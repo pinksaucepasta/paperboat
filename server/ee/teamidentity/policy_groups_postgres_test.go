@@ -504,28 +504,22 @@ func TestPostgresPolicyWarnsOfEverybodyWhoseGroupsAreNotKnown(t *testing.T) {
 	p.may("signed in", old, "files", false)
 }
 
-// Who comes back while the provider leaves the groups out does not get the role of the older ones.
-func TestPostgresComingBackWithGroupsLeftOutGivesNoOldRole(t *testing.T) {
+// Whose join still waits for its seat when the provider leaves the groups out does not get the role of the older ones.
+func TestPostgresAWaitingJoinWithGroupsLeftOutGivesNoOldRole(t *testing.T) {
 	c := newCompany(t).live()
 	c.maps(map[string]string{"IT": "admin"})
-	ada := c.in("ada", []string{"IT"})
-	c.has(ada, "admin")
 	c.exec(`UPDATE paperboat.teams SET sso_jit=true WHERE team_id=$1`, c.team)
-	c.exec(`UPDATE paperboat.users SET made_by_company=NULL,email_verified=true WHERE id=$1`, ada)
-	if err := c.db.InTx(c.ctx, func(ctx context.Context, tx *db.Tx) error {
-		if err := teams.LockFor(ctx, tx, c.team); err != nil {
-			return err
-		}
-		return teams.RemoveMemberTx(ctx, tx, c.team, ada)
-	}); err != nil {
-		t.Fatal(err)
-	}
+	seats := c.seats.(*fakeSeats)
+	seats.declined = c.team
 	c.person("subject-ada", "ada"+c.x+"@"+c.domain)
-	for name, value := range leftOut {
-		c.issuer.Claims[name] = value
+	c.issuer.Claims["groups"] = []string{"IT"}
+	out, err := c.signIn("")
+	if err != nil || out.State != StateJoining || out.Session == nil {
+		t.Fatalf("without a seat: %+v %v", out, err)
 	}
-	if out, err := c.signIn(ada); err != nil {
-		t.Fatalf("back: %+v %v", out, err)
-	}
+	ada := out.Session.UserID
+	c.has(ada, "")
+	seats.declined = ""
+	c.says("ada", leftOut, nil)
 	c.has(ada, "member")
 }
