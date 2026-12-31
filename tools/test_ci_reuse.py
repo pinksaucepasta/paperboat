@@ -248,6 +248,14 @@ class PackageKeys(unittest.TestCase):
         sh("git", "reset", "-q", "--hard", self.base, cwd=self.dir.name)
         self.assertEqual(self.changed("cli/internal/unused/unused.go", "package unused\n\nvar X = 1\n") & self.BINARY_ONLY, set())
 
+    def test_the_go_files_the_console_tests_read_rerun_the_console(self):
+        read = ci_reuse.PACKAGE_KEYS["console"][1]
+        self.assertEqual([path for path in read if not (ROOT / path).is_file()], [], "a file that moved")
+        for path, package in (("cli/cmd/pb/service_target.go", "main"), ("cli/internal/agentskill/agentskill.go", "agentskill"),
+                              ("shared/mcpcatalog/links.go", "mcpcatalog")):
+            self.assertIn("console", self.changed(path, f"package {package}\n"), path)
+            sh("git", "reset", "-q", "--hard", self.base, cwd=self.dir.name)
+
     def test_a_listing_that_fails_keys_the_group_by_module(self):
         real = ci_reuse.go_list
         ci_reuse.go_list = lambda *args: (_ for _ in ()).throw(ValueError("go list failed"))
