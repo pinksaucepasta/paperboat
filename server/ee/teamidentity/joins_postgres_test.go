@@ -73,6 +73,18 @@ func TestPostgresWaitingJoinsEndWithTheCompanySignIn(t *testing.T) {
 	request()
 	write()
 	c.is(true, "the team's own provider is still there", waits, c.team)
+	in := c.settings()
+	in.ClientID = "second-app"
+	if _, err := c.SaveOIDC(c.ctx, c.owner, c.team, in); err != nil {
+		t.Fatal(err)
+	}
+	c.person("owner", "owner@"+c.domain)
+	c.issuer.Claims["aud"] = in.ClientID
+	if _, err := c.test(); err != nil {
+		t.Fatal(err)
+	}
+	c.is(false, "a join by the provider before waits", waits, c.team)
+	request()
 	if _, err := c.RemoveOIDC(c.ctx, c.owner, c.team); err != nil {
 		t.Fatal(err)
 	}

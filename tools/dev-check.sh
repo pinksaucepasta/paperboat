@@ -9,7 +9,7 @@ root=$PWD log=$PWD/.dev-check.log box=dev-check-box pid="" failed=""
 browser() { node tools/dev-check.mjs "$@"; }
 fail() { echo "DEV CHECK FAILED: $*" >&2; tail -n 120 "$log" >&2; exit 1; }
 cleanup() {
-  git checkout -q -- server/internal/httpapi/operator_auth_handlers.go console/components/accounts/sign-in.tsx
+  git checkout -q -- server/internal/httpapi/operator_auth_handlers.go packages/ui/components/sign-in-form.tsx
   docker rm -f "$box" >/dev/null 2>&1 || true
   [ -z "$pid" ] || kill -TERM "$pid" 2>/dev/null || true
 }

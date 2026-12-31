@@ -78,8 +78,9 @@ export function useLinkSettings(machine?: Machine, published?: PublishedService)
   // A personal machine signs a tunnel in its owner's name, so only they can have it create one. A team's makes it for
   // whoever may create tunnels there.
   const mine = (candidate: Machine) => Boolean(candidate.owner_team_id) || candidate.owner_account === me?.id
-  const usable = (candidate: Machine) => canTunnel(candidate) && (mine(candidate) || service === "web")
-  const target = chosen ?? machines.data?.find((each) => canTunnel(each) && mine(each)) ?? machines.data?.find(usable)
+  const usable = (candidate: Machine) =>
+    canTunnel(candidate) && !refused(candidate) && (mine(candidate) || service === "web")
+  const target = chosen ?? machines.data?.find((each) => usable(each) && mine(each)) ?? machines.data?.find(usable)
   const temporary = Boolean(target && me && !mine(target))
   const defaultAccess = workspace?.default_access.tunnels ?? "private"
   const gated = useBrowserGated()
@@ -210,6 +211,9 @@ const randomName = () =>
     "",
   )
 
+/** The team's policy lets this person create no tunnels on the team's machine. */
+const refused = (machine: Machine) => Boolean(machine.owner_team_id) && !machine.permissions?.includes("tunnel_manage")
+
 function machineProblem(
   machines: Machine[],
   target: Machine | undefined,
@@ -222,6 +226,7 @@ function machineProblem(
       : "Add a machine first. The address leads to it."
   if (!target.online) return `${target.alias} is offline. Bring it online or choose another machine.`
   if (!canTunnel(target)) return `Tunnels are off on ${target.alias}.`
+  if (refused(target)) return `You can’t create tunnels on ${target.alias}. Ask an admin of the team.`
   if (service !== "web" && !mine(target)) return `${target.alias} isn’t yours: only a web app can be shared from it.`
 }
 
@@ -250,7 +255,15 @@ export function LinkSettings({ settings }: { settings: ReturnType<typeof useLink
                 value={settings.target}
                 onChange={settings.setMachine}
                 usable={settings.usable}
-                why={(machine) => (settings.mine(machine) || service === "web" ? undefined : "Not yours")}
+                why={(machine) =>
+                  !canTunnel(machine)
+                    ? undefined
+                    : refused(machine)
+                      ? "No access"
+                      : settings.mine(machine) || service === "web"
+                        ? undefined
+                        : "Not yours"
+                }
               />
             )}
           </Field>

@@ -511,7 +511,7 @@ func (s *Service) samlNoticeTx(ctx context.Context, tx *db.Tx, team string, conn
  SELECT EXISTS(SELECT 1 FROM before),
  NOT EXISTS(SELECT id FROM before EXCEPT SELECT unnest($2::text[])) AND NOT EXISTS(SELECT unnest($2::text[]) EXCEPT SELECT id FROM before),
  coalesce(o.actor_user_id,''),coalesce(starts_with(o.actor_token_id,$3),false) FROM (SELECT 1) one LEFT JOIN LATERAL (SELECT actor_user_id,actor_token_id FROM audit_events
-  WHERE resource_type='team' AND resource_id=$1 AND event_type='sso.setup_opened' AND metadata->>'intent' IS DISTINCT FROM 'dsync' ORDER BY created_at DESC LIMIT 1) o ON true`, team, now, setupLinkPrefix).Scan(&had, &same, &opened, &byLink); err != nil || same {
+  WHERE resource_type='team' AND resource_id=$1 AND event_type='sso.setup_opened' AND metadata->>'intent'='sso' ORDER BY created_at DESC LIMIT 1) o ON true`, team, now, setupLinkPrefix).Scan(&had, &same, &opened, &byLink); err != nil || same {
 		return err
 	}
 	what := "changed"
