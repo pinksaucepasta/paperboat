@@ -10687,7 +10687,7 @@ export interface paths {
         get: operations["get_v1_me_bucket"];
         /**
          * Set your own bucket
-         * @description Checked with a probe object first, as a team's.
+         * @description Checked with a probe object first, as a team's. 403 confirm_email_first: a company's sign-in made this account and its person has not signed in to it on the usual page yet; details.email is the address and details.console_url the sign-in.
          */
         put: operations["put_v1_me_bucket"];
         post?: never;
