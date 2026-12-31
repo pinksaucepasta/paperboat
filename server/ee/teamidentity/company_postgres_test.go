@@ -793,6 +793,7 @@ func TestPostgresCompanySignInOfSomebodyDeleted(t *testing.T) {
 	email := "gone" + c.x + "@" + c.domain
 	id := f.user(email)
 	f.want(200, "PATCH", "/Users/"+id, patch(`{"op":"replace","value":{"active":false}}`))
+	f.want(200, "PATCH", "/Users/"+id, patch(`{"op":"replace","value":{"userName":"0a21`+email+`","emails":[{"primary":true,"type":"work","value":"0a21`+email+`"}]}}`)) // as Entra renames whom it deletes
 	f.want(204, "DELETE", "/Users/"+id, "")
 	f.want(404, "GET", "/Users/"+id, "")
 	c.person("gone", email)

@@ -249,7 +249,15 @@ func TestPostgresSCIMEntra(t *testing.T) {
 			t.Fatalf("%s: %v", query, out)
 		}
 	}
-	f.want(400, "GET", "/Users?filter="+url.QueryEscape(`userName co "b"`), "")
+	off := f.want(201, "POST", "/Users", `{"userName":"off@`+f.domain+`","active":false}`)["id"]
+	for query, who := range map[string]any{"active eq true": id, "active eq false": off, `active eq false and userName eq "off@` + f.domain + `"`: off} {
+		if out := f.want(200, "GET", "/Users?filter="+url.QueryEscape(query), ""); out["totalResults"] != 1.0 || out["Resources"].([]any)[0].(map[string]any)["id"] != who {
+			t.Fatalf("%s: %v", query, out)
+		}
+	}
+	for _, query := range []string{`userName co "b"`, "active ne true", `active eq "true"`, "userName eq true"} {
+		f.want(400, "GET", "/Users?filter="+url.QueryEscape(query), "")
+	}
 	f.want(200, "PATCH", "/Users/"+id, patch(`{"op":"Replace","path":"name.familyName","value":"New"},{"op":"Add","path":"title","value":"Boss"},
 	 {"op":"Add","path":"urn:ietf:params:scim:schemas:extension:enterprise:2.0:User:department","value":"X"}`))
 	if out := f.want(200, "GET", "/Users/"+id, ""); out["name"].(map[string]any)["familyName"] != "New" {

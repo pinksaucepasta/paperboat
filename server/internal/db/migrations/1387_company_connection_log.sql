@@ -41,6 +41,14 @@ CREATE TABLE paperboat.team_scim_expected (
 );
 CREATE INDEX team_scim_users_external ON paperboat.team_scim_users(team_id, external_id);
 CREATE INDEX team_scim_expected_value ON paperboat.team_scim_expected(team_id, lower(value));
+-- Whom the provider deleted, not only turned off, so that joining on first sign-in does not take them back.
+CREATE TABLE paperboat.team_directory_removed (
+ team_id text NOT NULL REFERENCES paperboat.team_scim(team_id) ON DELETE CASCADE,
+ email text NOT NULL,
+ removed_at timestamptz NOT NULL DEFAULT now(),
+ PRIMARY KEY (email, team_id)
+);
+CREATE INDEX team_directory_removed_team ON paperboat.team_directory_removed(team_id, removed_at);
 
 -- +goose Down
 -- Forward only (zero users).
