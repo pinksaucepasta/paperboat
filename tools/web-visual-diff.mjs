@@ -514,7 +514,8 @@ const shareUnder = (policy, { audience = "owner", emails = [], person } = {}) =>
       },
     }),
   );
-  await page.reload();
+  // From the machines page: a terminal has no main or h1 to wait for.
+  await page.goto(new URL("/terminal/term_1", page.url()).href);
   await page.getByRole("button", { name: /^Share/ }).filter({ visible: true }).first().click();
   const dialog = page.getByRole("dialog");
   await dialog.waitFor();
@@ -694,7 +695,7 @@ export const lists = [
     ["off", { sharing: "off" }, { audience: "team" }],
   ].map(([name, policy, over]) => [
     `terminal-share-${name}`,
-    "/terminal/term_1",
+    "/",
     shareUnder(policy, over),
     false,
     "acme",
