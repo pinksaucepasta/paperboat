@@ -150,6 +150,7 @@ Future<List<String>> screensFlow(
         machine: 'nas',
         state: 'detached',
         folder: '/home/ada/site',
+        title: 'Upgrade every package of the site and run its checks',
         running: 'pi',
         status: ProgramStatus(ProgramState.done, 'Upgraded 12 packages'),
       ),
@@ -952,6 +953,17 @@ Future<List<String>> screensFlow(
     void phase(TerminalPhase phase, [String? message]) =>
         core.emit(TerminalEvent(handle: 'h1', phase: phase, message: message));
     phase(TerminalPhase.attached);
+    void shows(TerminalDetails details) =>
+        core.emit(TerminalDetailsEvent('h1', details));
+    shows(
+      const TerminalDetails(
+        title: 'Fix the sign-in test of the console',
+        running: 'claude',
+        status: ProgramStatus(ProgramState.needsYou, 'Run the tests?'),
+      ),
+    );
+    await shot('29a-terminal-needs-you');
+    shows(const TerminalDetails());
     await tap(find.byTooltip('More'));
     await shot('29b-terminal-menu');
     await tap(find.text('Search'));

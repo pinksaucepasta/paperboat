@@ -17,10 +17,10 @@ import (
 
 const statusProgram = "PB_TEST_STATUS_PROGRAM"
 
-// The program of the test below: it asks as Claude Code does, reads the answers as raw input and says what came first.
+// The program of the test below: it asks as Claude Code does, says what was answered first, and then reports.
 func TestStatusProgramOnWindows(t *testing.T) {
 	if os.Getenv(statusProgram) == "" {
-		t.Skip("run by TestStatusPassesConPTYBothWays")
+		t.Skip("run by TestConPTYPassesTheStatusButAnswersTheQuestionItself")
 	}
 	input, err := windows.GetStdHandle(windows.STD_INPUT_HANDLE)
 	if err != nil {
@@ -30,23 +30,23 @@ func TestStatusProgramOnWindows(t *testing.T) {
 		t.Fatal(err)
 	}
 	fmt.Print("\x1b]7501;?\x07\x1b[c")
-	var got strings.Builder
-	one := make([]byte, 256)
-	for !strings.Contains(got.String(), "c") || !strings.Contains(got.String(), "7501") {
-		n, err := os.Stdin.Read(one)
-		if err != nil {
-			t.Fatal(err)
-		}
-		got.Write(one[:n])
-		// Shown as text, so the test sees how far it came.
-		fmt.Printf("READ %q\r\n", one[:n])
+	first := make([]byte, 256)
+	n, err := os.Stdin.Read(first)
+	if err != nil {
+		t.Fatal(err)
 	}
-	fmt.Print("\x1b]7501;state=blocked:kind=question:app=test\x07")
+	said := "attributes"
+	if strings.Contains(string(first[:n]), "7501") {
+		said = "status"
+	}
+	fmt.Print("\x1b]7501;state=blocked:kind=question:app=" + said + "\x07")
 	time.Sleep(time.Minute)
 }
 
-// ConPTY passes the status protocol through in both directions.
-func TestStatusPassesConPTYBothWays(t *testing.T) {
+// ConPTY passes a program's status to the host. It answers the device attributes itself, before the host's answer to the
+// protocol query can arrive: a program that waits for that answer first (Claude Code) takes it as a no on Windows. When this
+// fails because "status" came first, Windows has learned it and the limit is gone.
+func TestConPTYPassesTheStatusButAnswersTheQuestionItself(t *testing.T) {
 	root := t.TempDir()
 	adapter, err := pty.NewAdapter(root)
 	if err != nil {
@@ -76,7 +76,7 @@ func TestStatusPassesConPTYBothWays(t *testing.T) {
 		if err != nil {
 			t.Fatal(err)
 		}
-		if s := snapshot.Status; s != nil && s.State == "needs_you" && s.Kind == "question" && s.App == "test" {
+		if s := snapshot.Status; s != nil && s.State == "needs_you" && s.Kind == "question" && s.App == "attributes" {
 			return
 		}
 		if time.Now().After(deadline) {

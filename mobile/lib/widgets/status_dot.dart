@@ -102,7 +102,7 @@ class DotName extends StatelessWidget {
         if (state.isNotEmpty) _dot(),
         if (says && state.isNotEmpty)
           Padding(
-            padding: const EdgeInsets.only(left: Space.x1),
+            padding: const EdgeInsets.only(left: 6), // as the console's
             child: ExcludeSemantics(
               child: Text(
                 state,
