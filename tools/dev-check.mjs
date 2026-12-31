@@ -8,7 +8,7 @@ const accounts = JSON.parse(readFileSync(".dev/accounts.json", "utf8"))
 const consoleUrl = "http://app.localhost:3100"
 const adminUrl = "http://admin.localhost:3200"
 const spentFile = ".dev/check-spent"
-const signInForm = "console/components/accounts/sign-in.tsx"
+const signInForm = "packages/ui/components/sign-in-form.tsx"
 
 /** The next authenticator code: each works once. */
 async function code() {
