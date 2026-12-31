@@ -619,6 +619,10 @@ func acceptTx(ctx context.Context, tx *db.Tx, account, locked, id, operation str
 	if _, err = tx.Exec(ctx, `UPDATE team_invitations SET recipient_account=$2,accepted_at=now() WHERE invitation_id=$1`, id, account); err != nil {
 		return out, err
 	}
+	// A directory that lists the person too links them, with their role and groups, in its next sync and not tomorrow.
+	if _, err = tx.Exec(ctx, `UPDATE team_scim SET revision=revision+1 WHERE team_id=$1`, team); err != nil {
+		return out, err
+	}
 	if err = advance(ctx, tx, team); err != nil {
 		return out, err
 	}

@@ -5,6 +5,7 @@ import (
 	"errors"
 	"fmt"
 	"log/slog"
+	"slices"
 	"sync"
 	"time"
 
@@ -107,6 +108,9 @@ func (s *Service) SaveGoogle(ctx context.Context, account, team, file string) (S
 			return err
 		}
 		if err = s.noticeTx(ctx, tx, account, team, noticeDirectory, what); err != nil {
+			return err
+		}
+		if err = s.groupsChangedTx(ctx, tx, team); err != nil { // those named at sign-in count no more
 			return err
 		}
 		_, err = tx.Exec(ctx, `INSERT INTO team_google_directory(team_id,client_email,key_cipher,saved_by) VALUES($1,$2,$3,$4)
@@ -212,9 +216,14 @@ func (s *Service) readGoogleTeam(ctx context.Context, team string, sealed []byte
 		if rows, err = s.db.Pool().Query(ctx, `SELECT group_id FROM paperboat.team_directory_group_roles WHERE team_id=$1 ORDER BY 1`, team); err == nil {
 			wanted, err = pgx.CollectRows(rows, pgx.RowTo[string])
 		}
+		var named []string
+		if err == nil {
+			named, err = teams.PolicyGroups(ctx, s.db, team)
+		}
 		if err != nil {
 			return err
 		}
+		wanted = slices.Compact(slices.Sorted(slices.Values(append(wanted, named...))))
 		read, err = s.google.session(ctx, key).read(ctx, domains, wanted)
 	}
 	if err == nil {
@@ -307,7 +316,10 @@ func (s *Service) applyGoogle(ctx context.Context, team string, saved, began tim
 		if _, err = tx.Exec(ctx, `UPDATE team_google_directory SET read_at=$2,read_error=NULL,held=0,confirmed=false WHERE team_id=$1`, team, began); err != nil {
 			return err
 		}
-		return changedSCIMTx(ctx, tx, team)
+		if err = changedSCIMTx(ctx, tx, team); err != nil {
+			return err
+		}
+		return s.groupsChangedTx(ctx, tx, team)
 	})
 	return leaving, err
 }

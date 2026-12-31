@@ -386,6 +386,9 @@ func (in *companySignIn) finish(ctx context.Context) (SignedIn, error) {
 		if join != nil {
 			out.State = StateJoining
 		}
+		if err = in.groupsChangedTx(ctx, tx, in.team); err != nil {
+			return err
+		}
 		if in.user == "" {
 			session, err := in.company.Auth.CreateCompanySessionTx(ctx, tx, account, in.team)
 			if err != nil {
@@ -474,6 +477,9 @@ func (in *companySignIn) promoteTx(ctx context.Context, tx *db.Tx) error {
 		if err = in.noticeTx(ctx, tx, in.user, in.team, noticeSignIn, what); err != nil {
 			return err
 		}
+	}
+	if err = in.groupsChangedTx(ctx, tx, in.team); err != nil {
+		return err
 	}
 	return in.countTestTx(ctx, tx)
 }

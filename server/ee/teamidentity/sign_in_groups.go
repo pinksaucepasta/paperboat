@@ -21,8 +21,9 @@ const (
 	SourceSignIn = "sign_in"
 )
 
-// groupsMappedSQL: groups at sign-in count in team t, and one of them gives a role.
-const groupsMappedSQL = `(NOT EXISTS(SELECT 1 FROM paperboat.team_scim s WHERE s.team_id=t.team_id) AND EXISTS(SELECT 1 FROM paperboat.team_directory_group_roles g WHERE g.team_id=t.team_id))`
+// groupsMappedSQL: groups at sign-in count in team t, and one of them gives a role or stands in the policy file.
+const groupsMappedSQL = `(NOT EXISTS(SELECT 1 FROM paperboat.team_scim s WHERE s.team_id=t.team_id) AND (EXISTS(SELECT 1 FROM paperboat.team_directory_group_roles g WHERE g.team_id=t.team_id)
+ OR EXISTS(SELECT 1 FROM paperboat.workspace_policies p WHERE p.team_id=t.team_id AND p.source LIKE '%group:#in:%')))`
 
 // roleOfGroupsSQL is the highest role that the groups (an array expression) give in the team, or NULL.
 func roleOfGroupsSQL(team, groups string) string {

@@ -150,7 +150,7 @@
         "tag:ci",
         "added-by:group:platform"
       ],
-      "pattern": "^(machine:\\*|tag:[a-z0-9][a-z0-9._-]{0,62}|added-by:(user:.+@.+|group:[a-z0-9][a-z0-9._-]{0,62}))$",
+      "pattern": "^(machine:\\*|tag:[a-z0-9][a-z0-9._-]{0,62}|added-by:(user:.+@.+|group:([a-z0-9][a-z0-9._-]{0,62}|.+@.+)))$",
       "type": "string"
     },
     "defaultAccess": {
@@ -174,12 +174,12 @@
       "type": "object"
     },
     "people": {
-      "description": "A member (user:<email>) or a group defined in groups (group:<name>).",
+      "description": "A member (user:<email>), a group defined in groups (group:<name>) or a group of the team's identity provider (group:<name>@<domain>).",
       "examples": [
         "user:ana@example.test",
         "group:platform"
       ],
-      "pattern": "^(user:.+@.+|group:[a-z0-9][a-z0-9._-]{0,62})$",
+      "pattern": "^(user:.+@.+|group:([a-z0-9][a-z0-9._-]{0,62}|.+@.+))$",
       "type": "string"
     },
     "port": {
@@ -318,7 +318,7 @@
           "type": "array"
         },
         "src": {
-          "description": "Who the rule covers: user:<email>, group:<name> (only in a team), role:owner, role:admin, role:billing, role:auditor, role:member or * for every member.",
+          "description": "Who the rule covers: user:<email>, group:<name> (only in a team), group:<name>@<domain> (a group of the team's identity provider), role:owner, role:admin, role:billing, role:auditor, role:member or * for every member.",
           "examples": [
             [
               "user:bo@example.test"
@@ -370,13 +370,13 @@
       "type": "object"
     },
     "subject": {
-      "description": "Who a rule covers: user:<email>, group:<name> (only in a team), role:owner, role:admin (owners and admins), role:billing and role:auditor (exact role), role:member (everyone) or * for every member.",
+      "description": "Who a rule covers: user:<email>, group:<name> (only in a team), group:<name>@<domain> (a group of the team's identity provider), role:owner, role:admin (owners and admins), role:billing and role:auditor (exact role), role:member (everyone) or * for every member.",
       "examples": [
         "user:ana@example.test",
         "role:admin",
         "*"
       ],
-      "pattern": "^(\\*|user:.+@.+|group:[a-z0-9][a-z0-9._-]{0,62}|role:(owner|admin|billing|auditor|member))$",
+      "pattern": "^(\\*|user:.+@.+|group:([a-z0-9][a-z0-9._-]{0,62}|.+@.+)|role:(owner|admin|billing|auditor|member))$",
       "type": "string"
     },
     "target": {
@@ -392,7 +392,7 @@
         "service:*",
         "env:team"
       ],
-      "pattern": "^(machine:.+|tag:[a-z0-9][a-z0-9._-]{0,62}|added-by:(user:.+@.+|group:[a-z0-9][a-z0-9._-]{0,62})|tunnel:.+|service:(\\*|.+/.+)|env:team)$",
+      "pattern": "^(machine:.+|tag:[a-z0-9][a-z0-9._-]{0,62}|added-by:(user:.+@.+|group:([a-z0-9][a-z0-9._-]{0,62}|.+@.+))|tunnel:.+|service:(\\*|.+/.+)|env:team)$",
       "type": "string"
     },
     "test": {

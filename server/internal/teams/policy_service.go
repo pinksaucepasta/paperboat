@@ -243,6 +243,7 @@ func viewOf(sc policyScope, p storedPolicy, inv policy.Inventory) PolicyView {
 			names.Groups = append(names.Groups, g)
 		}
 	}
+	names.Groups = append(names.Groups, inv.ProviderGroupNames()...)
 	slices.Sort(names.Tunnels)
 	slices.Sort(names.Services)
 	slices.Sort(names.Tags)
@@ -277,7 +278,7 @@ func (s *Service) ValidatePolicy(ctx context.Context, account, ws string, source
 		if err != nil {
 			return err
 		}
-		inv, err := policyInventoryTx(ctx, tx, sc.w)
+		inv, err := policyInventoryTx(ctx, tx, sc.w, string(source))
 		if err != nil {
 			return err
 		}

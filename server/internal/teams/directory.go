@@ -214,6 +214,9 @@ func AcceptDirectoryInvitationsTx(ctx context.Context, tx *db.Tx, account, email
 		if err = advance(ctx, tx, h.team); err != nil {
 			return err
 		}
+		if _, err = FollowProviderGroupsTx(ctx, tx, h.team); err != nil {
+			return err
+		}
 	}
 	return nil
 }
@@ -243,6 +246,9 @@ func AcceptCompanyInvitationTx(ctx context.Context, tx *db.Tx, account, team, em
 		return false, err
 	}
 	if _, err = tx.Exec(ctx, `UPDATE team_invitations SET recipient_account=$2,accepted_at=now() WHERE invitation_id=$1`, id, account); err != nil {
+		return false, err
+	}
+	if _, err = FollowProviderGroupsTx(ctx, tx, team); err != nil {
 		return false, err
 	}
 	return true, advance(ctx, tx, team)

@@ -94,6 +94,14 @@ func (s *Service) SyncSCIM(ctx context.Context, team string) error {
 	if err == nil {
 		err = s.admitSCIM(ctx, team)
 	}
+	if err == nil { // who came in or was linked just now is in the groups that the policy names
+		err = s.db.InTx(ctx, func(ctx context.Context, tx *db.Tx) error {
+			if err := teams.LockFor(ctx, tx, team); err != nil {
+				return err
+			}
+			return s.groupsChangedTx(ctx, tx, team)
+		})
+	}
 	var problem *string
 	if err != nil {
 		text := "The last sync did not finish. It is tried again in a minute."

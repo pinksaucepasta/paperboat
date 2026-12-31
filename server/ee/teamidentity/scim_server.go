@@ -162,7 +162,10 @@ func (s *Service) scimChange(r *http.Request, change func(ctx context.Context, t
 		if err := change(ctx, tx, team); err != nil {
 			return err
 		}
-		return changedSCIMTx(ctx, tx, team)
+		if err := changedSCIMTx(ctx, tx, team); err != nil {
+			return err
+		}
+		return s.groupsChangedTx(ctx, tx, team)
 	}))
 }
 
