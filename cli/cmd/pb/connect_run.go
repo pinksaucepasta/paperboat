@@ -615,6 +615,7 @@ func actionConnectTargetInDirectory(cobraCommand *cobra.Command, c *command.Cont
 		target.AfterSequence = int(lastTerminalSequence.Load())
 		target.SequenceSink = recordTerminalSequence
 		target.ReplayGapSink = recordReplayGap
+		target.LaunchWarningSink = recordLaunchWarning
 		target.Env = forwardedTerminalEnv(config.TerminalEnv)
 		target.Cols, target.Rows = remoteSize()
 		target.InputOwner = inputOwner

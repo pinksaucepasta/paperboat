@@ -458,7 +458,7 @@ func TestConnectedRuntime(t *testing.T) {
 					code = "viewer_missing"
 					break
 				}
-				if _, err := dispatcher.HandleTerminalInput(ctx, authorization, in.TerminalSessionID, viewer.id, snapshot.Generation, 1, []byte("must-not-execute\n")); !errors.Is(err, session.ErrInvalidInput) {
+				if _, err := dispatcher.HandleTerminalInput(ctx, authorization, in.TerminalSessionID, viewer.id, 0, snapshot.Generation, 1, []byte("must-not-execute\n")); !errors.Is(err, session.ErrInvalidInput) {
 					code = "viewer_input_not_denied"
 				}
 			case "revoke_check":
@@ -479,7 +479,7 @@ func TestConnectedRuntime(t *testing.T) {
 					code = "revoked_attach_leaked_participant"
 					break
 				}
-				if _, err := dispatcher.HandleTerminalInput(ctx, owner, in.TerminalSessionID, "att_task44_owner", snapshot.Generation, 1, []byte("owner-still-usable\n")); err != nil {
+				if _, err := dispatcher.HandleTerminalInput(ctx, owner, in.TerminalSessionID, "att_task44_owner", 0, snapshot.Generation, 1, []byte("owner-still-usable\n")); err != nil {
 					code = "owner_input_failed"
 					break
 				}

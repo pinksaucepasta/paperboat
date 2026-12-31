@@ -45,10 +45,21 @@ func (m *Manager) attachParticipantLocked(session *managedSession, participant P
 		return AttachResult{}, &StaleGenerationError{CurrentGeneration: generation}
 	}
 	m.pruneParticipantsLocked(session)
-	takeOverSameClientLocked(session, participant)
 	if fromSequence == 0 {
 		fromSequence, _, _ = session.history.Bounds()
 	}
+	// An attach that is refused must leave the client's older link attached: that one may still deliver its keys.
+	if err := m.checkRetiring(); err != nil {
+		return AttachResult{}, err
+	}
+	if !participant.Browser {
+		replay, err := session.history.ReplayOwned(fromSequence, 1)
+		if err != nil {
+			return AttachResult{}, err
+		}
+		replay.Release()
+	}
+	takeOverSameClientLocked(session, participant)
 	result, err := m.attachLocked(session, participant.AttachmentID, fromSequence, participant.Browser, controllingOwner(participant))
 	if err == nil {
 		if session.participants == nil {
