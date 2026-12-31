@@ -419,6 +419,12 @@ func (r *cliNativeRuntime) openApplication(ctx context.Context, machineID, consu
 			return nil, err
 		}
 		connection, err := application.helper(ctx, message, target)
+		if err != nil && consumer == "terminal" {
+			// Reset, not closed: an attach still waiting for the network must not reach the machine later and take the
+			// terminal from the link that has it.
+			_ = abortMessage(message)
+			return nil, err
+		}
 		if err != nil {
 			_ = message.Close()
 			return nil, err

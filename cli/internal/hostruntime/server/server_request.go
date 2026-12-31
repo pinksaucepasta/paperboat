@@ -159,6 +159,7 @@ func (s *Server) startRequest(frame protocol.Frame, writer *lockedWriter, author
 			}
 			var resumeSecret []byte
 			if issued, ok := stream.(*terminalOutputStream); ok {
+				terminalState.hold(streamID, issued.attachmentLease)
 				resumeSecret, issued.resumeSecret = issued.resumeSecret, nil
 			}
 			outcome.Result, streamErr = addStreamID(outcome.Result, streamID, resumeSecret)

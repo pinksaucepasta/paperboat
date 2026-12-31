@@ -164,7 +164,7 @@ type interruptRecorder struct {
 	keys []uint64
 }
 
-func (h *interruptRecorder) InterruptTerminalInput(_ context.Context, _ Authorization, _, _ string, _, sequence uint64, _ byte) bool {
+func (h *interruptRecorder) InterruptTerminalInput(_ context.Context, _ Authorization, _, _ string, _, _, sequence uint64, _ byte) bool {
 	h.keys = append(h.keys, sequence)
 	return true
 }

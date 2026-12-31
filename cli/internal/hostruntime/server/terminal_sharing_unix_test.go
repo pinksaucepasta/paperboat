@@ -66,7 +66,7 @@ func TestSharedTerminalRolesAndAttachmentIdentity(t *testing.T) {
 			}
 		}
 	}
-	if _, err := dispatcher.HandleTerminalInput(context.Background(), viewer, created.ID, response.AttachmentID, created.Generation, 1, []byte("denied")); err == nil {
+	if _, err := dispatcher.HandleTerminalInput(context.Background(), viewer, created.ID, response.AttachmentID, 0, created.Generation, 1, []byte("denied")); err == nil {
 		t.Fatal("viewer input accepted")
 	}
 	forged := viewer
