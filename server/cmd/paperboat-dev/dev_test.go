@@ -201,8 +201,10 @@ func TestTheNodeBehindAPublicAddress(t *testing.T) {
 	if !s.public() || s.nodeListen() == s.address.String() {
 		t.Errorf("public %v, listens on %q", s.public(), s.nodeListen())
 	}
-	if lan := (&settings{address: netip.MustParseAddr("192.168.0.2")}); lan.public() {
-		t.Error("an address in the home network counts as public")
+	for _, address := range []string{"192.168.0.2", "100.101.102.103", "127.0.0.1"} { // a home network, a tailnet, this computer
+		if (&settings{address: netip.MustParseAddr(address)}).public() {
+			t.Errorf("%s counts as public", address)
+		}
 	}
 }
 

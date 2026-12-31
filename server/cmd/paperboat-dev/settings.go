@@ -52,7 +52,7 @@ func (s *settings) publicCertificates() bool { return !s.local() && os.Getenv(dn
 func (s *settings) api() string              { return "https://" + s.name("api") }
 
 // public reports whether the internet reaches this Paperboat.
-func (s *settings) public() bool { return !s.address.IsPrivate() }
+func (s *settings) public() bool { return publicAddress(s.address) }
 
 func (s *settings) console() string {
 	if s.local() {
