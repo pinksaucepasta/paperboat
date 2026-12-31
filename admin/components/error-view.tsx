@@ -24,10 +24,13 @@ type Frame = TrackerDetail["frames"][number]
 const held = 5
 
 /** What the page's first error had the last time, so that it loads as high. */
-function useHeld(now?: { glance: number; said: number; stack: number; more: boolean; rare: boolean }) {
+function useHeld(
+  first: { said: number },
+  now?: { glance: number; said: number; stack: number; more: boolean; rare: boolean },
+) {
   return {
     glance: useCount("glance", now?.glance, 4),
-    said: useCount("said", now?.said, 1),
+    said: useCount("said", now?.said, first.said),
     stack: useCount("stack", now?.stack, held),
     more: useCount("more", now && Number(now.more), 1) === 1,
     rare: useCount("rare", now && Number(now.rare), 1) === 1,
@@ -63,6 +66,8 @@ export function ErrorView({
   const first = firstFrames(frames)
   const ours = frames.findIndex((frame) => frame.in_app)
   const last = useHeld(
+    // Most often the error tracker has one line more.
+    { said: said.length + 1 },
     main && !pending
       ? {
           glance: glance.filter(Boolean).length,
@@ -100,7 +105,11 @@ export function ErrorView({
         <Part title="Stack">
           <Lines label="Stack">
             {(all ? frames : first).map((frame, i) => (
-              <li key={i} className={i === ours ? "font-medium" : frame.in_app ? undefined : "text-muted-foreground"}>
+              <li
+                // Another line of code is another row, also in the same place.
+                key={`${frame.file}:${frame.line}:${i}`}
+                className={i === ours ? "font-medium" : frame.in_app ? undefined : "text-muted-foreground"}
+              >
                 {frame.file && (
                   <span className="mr-4">
                     {frame.file}
@@ -156,7 +165,7 @@ const Kept = ({ main, children }: { main?: boolean; children: React.ReactNode })
 
 /** The view before anything is known: its labels, then the places of what the page had the last time. */
 export function ErrorLoading({ labels }: { labels: string[] }) {
-  const { glance } = useHeld()
+  const { glance } = useHeld({ said: 1 })
   return (
     <section className="flex min-w-0 flex-col gap-3">
       <div className="flex min-h-8 items-center">

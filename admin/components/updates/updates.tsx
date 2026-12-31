@@ -104,7 +104,9 @@ export function UpdatesSettings() {
             <section className="flex min-w-0 flex-col gap-3">
               <div className="flex min-h-8 flex-wrap items-center gap-x-1.5 gap-y-3">
                 {/* As high as a heading, which stands on its capitals. */}
-                <TextSkeleton className="-my-[5.5px] w-48" />
+                <div className="-my-[5.5px]">
+                  <TextSkeleton className="w-48" />
+                </div>
                 {admin && again > 0 && (
                   <div className="ml-auto max-sm:w-full">
                     <span className={runActions}>

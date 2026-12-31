@@ -6,17 +6,20 @@ import { useMemo, useState } from "react"
 import { operatorQuery, type Operator } from "@/lib/api"
 import { CountsFromCookie } from "@/lib/last-count"
 import type { Read } from "@/lib/server/operator"
+import { ServerNow } from "@/lib/use-time-format"
 
 /** What the server read for this page load (app/(panel)/layout.tsx), so that its HTML is already the page the operator gets. */
 export function OperatorFromServer({
   operator,
   counts: read,
   reads = [],
+  now,
   children,
 }: {
   operator?: Operator
   counts: [string, number][]
   reads?: Read[]
+  now: number
   children: React.ReactNode
 }) {
   const client = useQueryClient()
@@ -27,5 +30,9 @@ export function OperatorFromServer({
     return new Map(read)
   })
   const known = useMemo(() => ({ counts, path }), [counts, path])
-  return <CountsFromCookie value={known}>{children}</CountsFromCookie>
+  return (
+    <CountsFromCookie value={known}>
+      <ServerNow value={now}>{children}</ServerNow>
+    </CountsFromCookie>
+  )
 }
