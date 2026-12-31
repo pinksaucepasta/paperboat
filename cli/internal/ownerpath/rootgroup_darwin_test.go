@@ -1,6 +1,7 @@
 package ownerpath
 
 import (
+	"errors"
 	"testing"
 	"time"
 )
@@ -55,16 +56,23 @@ func TestRootOnlyGroupNeedsDaemonWithRootAlone(t *testing.T) {
 }
 
 func TestDaemonGroupIsReadAgainAfterAMinute(t *testing.T) {
-	now, rootOnly := time.Unix(1000, 0), true
-	ask := forAMinute(func() time.Time { return now }, func() bool { return rootOnly })
-	if !ask() {
-		t.Fatal("first answer")
+	now, rootOnly, failed := time.Unix(1000, 0), true, errors.New("dscl took too long")
+	ask := forAMinute(func() time.Time { return now }, func() (bool, error) { return rootOnly && failed == nil, failed })
+	if ask() {
+		t.Fatal("a failed first read was believed")
+	}
+	if failed = nil; !ask() {
+		t.Fatal("not asked again after a failed first read")
 	}
 	rootOnly = false // somebody was added
 	if now = now.Add(59 * time.Second); !ask() {
 		t.Fatal("asked again within the minute")
 	}
-	if now = now.Add(time.Second); ask() {
+	failed = errors.New("dscl took too long")
+	if now = now.Add(time.Second); !ask() {
+		t.Fatal("a failed read took the last answer away")
+	}
+	if failed = nil; ask() {
 		t.Fatal("a new member is not seen")
 	}
 }
