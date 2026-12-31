@@ -131,6 +131,19 @@ func TestConfigSetAgentSkill(t *testing.T) {
 			t.Fatalf("%s: skill file: %v", step.value, err)
 		}
 	}
+	// A shell with CLAUDE_CONFIG_DIR tells the service, which has no such variable, where Claude Code's skills are.
+	claude := t.TempDir()
+	t.Setenv("CLAUDE_CONFIG_DIR", claude)
+	if err := set("on"); err != nil {
+		t.Fatal(err)
+	}
+	if cfg, err := config.Load(path); err != nil || cfg.ClaudeConfigDir != claude {
+		t.Fatalf("saved Claude folder %q, %v", cfg.ClaudeConfigDir, err)
+	}
+	if _, err := os.Stat(filepath.Join(claude, "skills", agentskill.Name, "SKILL.md")); err != nil {
+		t.Fatal(err)
+	}
+	t.Setenv("CLAUDE_CONFIG_DIR", "")
 	if err := set("maybe"); err == nil {
 		t.Fatal("maybe was accepted")
 	}

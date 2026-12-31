@@ -48,7 +48,7 @@ func TestSkillFollowsTheStandard(t *testing.T) {
 
 func sync(t *testing.T, home string, on, wantChanged bool, want ...string) {
 	t.Helper()
-	folders, changed, err := Sync(home, on)
+	folders, changed, err := Sync(home, "", on)
 	if err != nil || changed != wantChanged || len(folders) != len(want) {
 		t.Fatalf("Sync(%t) = %v, %t, %v; want %v, %t", on, folders, changed, err, want, wantChanged)
 	}
@@ -132,6 +132,29 @@ func TestSyncReachesEveryAgentFolder(t *testing.T) {
 	}
 }
 
+// Claude Code with CLAUDE_CONFIG_DIR reads its skills there, also outside the home.
+func TestSyncFollowsClaudeConfigDir(t *testing.T) {
+	home, claude := t.TempDir(), filepath.Join(t.TempDir(), "claude")
+	if folders, _, err := Sync(home, claude, true); err != nil || len(folders) != 1 {
+		t.Fatalf("a folder that is not there: %v, %v", folders, err)
+	}
+	write(t, filepath.Join(claude, "settings.json"), "{}")
+	before := tree(t, claude)
+	skill := filepath.Join(claude, "skills", Name)
+	if folders, changed, err := Sync(home, claude, true); err != nil || !changed || len(folders) != 2 || folders[1] != skill {
+		t.Fatalf("on: %v, %t, %v", folders, changed, err)
+	}
+	if _, err := os.Stat(filepath.Join(skill, mainFile)); err != nil {
+		t.Fatal(err)
+	}
+	if _, changed, err := Sync(home, claude, false); err != nil || !changed {
+		t.Fatalf("off: %t, %v", changed, err)
+	}
+	if after := tree(t, claude); after != before {
+		t.Fatalf("left:\n%s\nwas:\n%s", after, before)
+	}
+}
+
 func TestSyncLeavesWhatThePersonChanged(t *testing.T) {
 	for name, change := range map[string]func(t *testing.T, folder string){
 		"edited": func(t *testing.T, folder string) {
@@ -201,7 +224,7 @@ func TestSyncFollowsNoLink(t *testing.T) {
 				t.Fatal(err)
 			}
 			for _, on := range []bool{true, false} {
-				if _, _, err := Sync(home, on); err != nil {
+				if _, _, err := Sync(home, "", on); err != nil {
 					t.Fatal(err)
 				}
 				if entries, _ := os.ReadDir(elsewhere); len(entries) != 0 {
@@ -217,7 +240,7 @@ func TestSyncFollowsNoLink(t *testing.T) {
 	if err := os.Symlink(t.TempDir(), link); err != nil {
 		t.Fatal(err)
 	}
-	if _, _, err := Sync(link, true); err == nil {
+	if _, _, err := Sync(link, "", true); err == nil {
 		t.Fatal("a linked home was accepted")
 	}
 }

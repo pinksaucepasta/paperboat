@@ -20,13 +20,20 @@ const agentSkillNotice = "Added a skill that teaches AI agents on this computer 
 // agentSkillHome is this account's home; the test binary has none, so a sign-in test never writes into a real one.
 var agentSkillHome = os.UserHomeDir
 
-// syncAgentSkill brings the skill in this account's home in line with the setting.
+// syncAgentSkill brings the skill in this account's home in line with the setting, and tells the service of this shell's
+// CLAUDE_CONFIG_DIR.
 func syncAgentSkill(cfg *config.Config) (folders []string, changed bool, err error) {
 	home, err := agentSkillHome()
 	if err != nil {
 		return nil, false, err
 	}
-	return agentskill.Sync(home, cfg.AgentSkill != "off")
+	if claude := os.Getenv("CLAUDE_CONFIG_DIR"); filepath.IsAbs(claude) && claude != cfg.ClaudeConfigDir {
+		cfg.ClaudeConfigDir = claude
+		if err := cfg.Save(); err != nil {
+			return nil, false, err
+		}
+	}
+	return agentskill.Sync(home, cfg.ClaudeConfigDir, cfg.AgentSkill != "off")
 }
 
 // noteAgentSkill writes the skill after a sign-in and says so when it is new here. It never fails the sign-in: the

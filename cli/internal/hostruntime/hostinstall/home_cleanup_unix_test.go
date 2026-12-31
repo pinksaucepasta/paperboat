@@ -44,7 +44,7 @@ func TestCleanUserHomeRemovesTheHookAndAnEmptyInbox(t *testing.T) {
 	if err := os.MkdirAll(filepath.Join(inbox.DefaultBelow(home), "from-laptop"), 0o700); err != nil {
 		t.Fatal(err)
 	}
-	if folders, _, err := agentskill.Sync(home, true); err != nil || len(folders) != 1 {
+	if folders, _, err := agentskill.Sync(home, "", true); err != nil || len(folders) != 1 {
 		t.Fatalf("skill: %v, %v", folders, err)
 	}
 	if err := CleanUserHome(); err != nil {

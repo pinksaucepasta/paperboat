@@ -14,7 +14,6 @@ import (
 	"time"
 	"unsafe"
 
-	"github.com/pinksaucepasta/paperboat/cli/internal/agentskill"
 	"github.com/pinksaucepasta/paperboat/cli/internal/envhook"
 	"github.com/pinksaucepasta/paperboat/cli/internal/hostruntime/privateproxyconfig"
 	"github.com/pinksaucepasta/paperboat/cli/internal/hostruntime/statedir"
@@ -39,7 +38,7 @@ func CleanUserHome() error {
 	if _, err := envhook.RemoveFromRCFiles(home); err != nil {
 		result = errors.Join(result, fmt.Errorf("shell hook: %w", err))
 	}
-	if _, _, err := agentskill.Sync(home, false); err != nil {
+	if err := removeAgentSkill(home); err != nil {
 		result = errors.Join(result, fmt.Errorf("skill for AI agents: %w", err))
 	}
 	if _, err := managedssh.UninstallOpenSSHConfig(home, 0); err != nil {
