@@ -16,6 +16,8 @@ import (
 	"github.com/pinksaucepasta/paperboat/shared/nativeflow"
 	"github.com/pinksaucepasta/paperboat/shared/nodemesh"
 
+	"github.com/pinksaucepasta/paperboat/server/internal/db"
+	"github.com/pinksaucepasta/paperboat/server/internal/filestorage"
 	"github.com/pinksaucepasta/paperboat/server/internal/flowlog"
 	installed "github.com/pinksaucepasta/paperboat/server/internal/installation"
 	"github.com/pinksaucepasta/paperboat/server/internal/ratelimit"
@@ -108,7 +110,7 @@ type Options struct {
 	OperatorInfrastructure *operatorinfra.Service
 	// Middleware wraps the routes of the build's edition around them all (server/ee); nil in the core.
 	Middleware        func(http.Handler) http.Handler
-	OperatorAnalytics *posthogquery.Service
+	OperatorAnalytics *posthogquery.Live
 	OperatorReporting *operatorreporting.Service // nil without an error tracker
 	OperatorHealth    *health.HealthTracker
 	OperatorActions   *operatoractions.Service
@@ -164,6 +166,7 @@ type Options struct {
 	Announcements            *announcements.Service
 	CustomerNotices          *customernotices.Service
 	Mail                     *transactionalmail.Service
+	SettingsStore            *db.DB // keeps what an admin sets in the panel (serversettings)
 	ControlDiagnostics       *controlplane.DiagnosticsService
 	OperationRecovery        *controlplane.OperationRecoveryService
 	PeerIdentity             *peeridentity.Service
@@ -177,6 +180,7 @@ type Options struct {
 	BreakGlass               BreakGlassAPI
 	Maintenance              *maintenance.State
 	DiagnosticUploads        *diagnosticuploads.Service
+	FileStorage              *filestorage.Service
 	OverrideHandler          http.Handler
 	ReleaseFiles             http.Handler
 	TunnelAPI                TunnelAPI

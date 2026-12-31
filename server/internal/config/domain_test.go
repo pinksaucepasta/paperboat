@@ -25,8 +25,7 @@ func TestDomainDerivesPublicNames(t *testing.T) {
 		{cfg.CLIAuth.MachinesURL, "https://app.example.com/machines"},
 		{cfg.Mail.ConsoleOrigin, "https://app.example.com"},
 		{cfg.HTTP.AdminOrigin, "https://admin.example.com"},
-		{cfg.Mail.SiteURL, ""},      // the apex is the operator's own site, never derived into a marketing site: mail links the console
-		{cfg.Mail.SupportEmail, ""}, // published to clients: never invented
+		{cfg.Mail.SiteURL, ""}, // the apex is the operator's own site, never derived into a marketing site: mail links the console
 		{cfg.RuntimeBaseDomain, "runtime.example.com"},
 		{cfg.LocalAccessBaseDomain, "local.example.com"},
 		{cfg.Certificates.ChallengeZone, "challenges.example.com"},

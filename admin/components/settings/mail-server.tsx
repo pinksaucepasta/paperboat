@@ -11,6 +11,7 @@ import { Facts, NeedsAttention, Panel } from "@/components/page"
 import { ActionMenu, type DialogControl } from "@/components/row-menu"
 import { Skeleton } from "@/components/ui/skeleton"
 import { act, operatorAction, useApiQuery, type Schemas } from "@/lib/api"
+import { useEditing } from "@/lib/use-editing"
 
 type Settings = Schemas["MailServer"]
 
@@ -24,7 +25,7 @@ const ports = [
 /** The mail server every invitation and notice goes out through; a change holds from the next mail on. */
 export function MailServer() {
   const query = useApiQuery<Settings>(["mail-server"], path)
-  const [editing, setEditing] = useState(false)
+  const [editing, setEditing] = useEditing(query)
   const test = useMutation({ mutationFn: () => act<{ sent_to: string }>("POST", `${path}/test`, target) })
   const mail = query.data
   return (

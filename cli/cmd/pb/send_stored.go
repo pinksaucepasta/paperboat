@@ -175,13 +175,18 @@ func sendStoredFiles(ctx context.Context, command *cobra.Command, client *api.Cl
 	if jsonOutput {
 		waiting = func(message string) { fmt.Fprintln(command.ErrOrStderr(), message) }
 	}
-	uploadErr := func() error {
+	upload := func() error {
+		uploaded = 0
 		if hold != nil {
 			return hold(ctx, prepared.Sealed(), output)
 		}
-		for first := 0; first < len(prepared.Parts); first += teambucket.MaxSegmentsPerBatch {
+		for first := 0; first < len(prepared.Parts); {
 			count := min(teambucket.MaxSegmentsPerBatch, len(prepared.Parts)-first)
 			uploads, err := afterSSOSignIn(ctx, waiting, func() (wire.URLs, error) { return client.StoredFileUploads(ctx, request.RequestID, first, count) })
+			if storageChanged(err) {
+				first, uploaded = 0, 0
+				continue
+			}
 			if err != nil {
 				return friendlyCommandError(err)
 			}
@@ -207,9 +212,11 @@ func sendStoredFiles(ctx context.Context, command *cobra.Command, client *api.Cl
 				uploaded += prepared.Parts[first+i].Bytes
 				output.committed("stored", uploaded)
 			}
+			first += count
 		}
 		return nil
-	}()
+	}
+	uploadErr := upload()
 	stopOutput(uploadErr == nil)
 	if uploadErr != nil {
 		if hold != nil {
@@ -217,7 +224,15 @@ func sendStoredFiles(ctx context.Context, command *cobra.Command, client *api.Cl
 		}
 		return uploadErr
 	}
-	if _, err := afterSSOSignIn(ctx, waiting, func() (struct{}, error) { return struct{}{}, client.StoredFileUploaded(ctx, request.RequestID) }); err != nil {
+	if _, err := afterSSOSignIn(ctx, waiting, func() (struct{}, error) {
+		err := client.StoredFileUploaded(ctx, request.RequestID)
+		if storageChanged(err) {
+			if err = upload(); err == nil {
+				err = client.StoredFileUploaded(ctx, request.RequestID)
+			}
+		}
+		return struct{}{}, err
+	}); err != nil {
 		return friendlyCommandError(err)
 	}
 	kept = true
@@ -231,6 +246,12 @@ func sendStoredFiles(ctx context.Context, command *cobra.Command, client *api.Cl
 		done = fmt.Sprintf("Files are waiting for %s and arrive when %s (%s). You can disconnect now.\n", destination.Alias, backWords(destination), request.RequestID)
 	}
 	return printSend(command, jsonOutput, sendWaiting, data, done)
+}
+
+// storageChanged reports that the server keeps files elsewhere since the upload began: it starts again at the first part.
+func storageChanged(err error) bool {
+	var refused *api.APIError
+	return errors.As(err, &refused) && refused.Code == teambucket.CodeRestart
 }
 
 // afterSSOSignIn runs call again while the team's SSO sign-in is due, so an upload it ran out in goes on after the sender

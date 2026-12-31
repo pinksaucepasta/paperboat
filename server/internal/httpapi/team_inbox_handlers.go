@@ -11,6 +11,7 @@ import (
 	"github.com/pinksaucepasta/paperboat/server/internal/teams"
 	"github.com/pinksaucepasta/paperboat/server/internal/usermachines"
 	"github.com/pinksaucepasta/paperboat/server/internal/workspace"
+	"github.com/pinksaucepasta/paperboat/shared/teambucket"
 )
 
 func teamInboxError(w http.ResponseWriter, r *http.Request, err error) {
@@ -39,6 +40,8 @@ func teamInboxError(w http.ResponseWriter, r *http.Request, err error) {
 		writeError(w, r, http.StatusGone, "team_inbox_expired", "The transfer request expired.")
 	case errors.Is(err, teaminbox.ErrRevoked):
 		writeError(w, r, http.StatusForbidden, "team_inbox_revoked", "Team access for this transfer was revoked.")
+	case errors.Is(err, teaminbox.ErrRestart):
+		writeError(w, r, http.StatusConflict, teambucket.CodeRestart, "The file storage changed during the upload. Send the files again.")
 	case errors.Is(err, teaminbox.ErrSendModeChanged):
 		writeError(w, r, http.StatusConflict, "send_mode_changed", "How the recipient's team receives files changed. Check the send mode and retry.")
 	case errors.Is(err, teaminbox.ErrConflict):

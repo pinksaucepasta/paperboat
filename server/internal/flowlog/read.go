@@ -14,6 +14,7 @@ import (
 	"github.com/pinksaucepasta/paperboat/server/internal/audit"
 	"github.com/pinksaucepasta/paperboat/server/internal/config"
 	"github.com/pinksaucepasta/paperboat/server/internal/db"
+	"github.com/pinksaucepasta/paperboat/server/internal/logdays"
 	"github.com/pinksaucepasta/paperboat/server/internal/workspace"
 	"github.com/pinksaucepasta/paperboat/shared/nativeflow"
 	"github.com/pinksaucepasta/paperboat/shared/peerconsumer"
@@ -148,14 +149,14 @@ type Reader struct {
 
 func NewReader(store *db.DB, cfg config.Business) *Reader { return &Reader{db: store, cfg: cfg} }
 
-func (s *Reader) retention(class string) time.Duration {
+func retention(cfg config.Business, class string) time.Duration {
 	switch class {
 	case "team":
-		return s.cfg.FlowRetentionTeam
+		return cfg.FlowRetentionTeam
 	case "pro":
-		return s.cfg.FlowRetentionPro
+		return cfg.FlowRetentionPro
 	}
-	return s.cfg.FlowRetentionFree
+	return cfg.FlowRetentionFree
 }
 
 // authorizeTx is the activity log's reader check and its limit (nil: everything) with the flow retention.
@@ -165,11 +166,15 @@ func (s *Reader) authorizeTx(ctx context.Context, tx *db.Tx, account string, sco
 	if err != nil {
 		return 0, nil, err
 	}
-	retention := s.retention(reader.Class)
-	if retention <= 0 {
+	cfg, err := logdays.Current(ctx, tx, s.cfg)
+	if err != nil {
+		return 0, nil, err
+	}
+	keep := retention(cfg, reader.Class)
+	if keep <= 0 {
 		return 0, nil, ErrPlanRequired
 	}
-	return retention, reader.Own, nil
+	return keep, reader.Own, nil
 }
 
 // position is a cursor: the last row's (started_at, id). Rows sort by started_at DESC, id ASC (the index order).

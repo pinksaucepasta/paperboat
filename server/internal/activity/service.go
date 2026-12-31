@@ -20,6 +20,7 @@ import (
 	"github.com/pinksaucepasta/paperboat/server/internal/audit"
 	"github.com/pinksaucepasta/paperboat/server/internal/config"
 	"github.com/pinksaucepasta/paperboat/server/internal/db"
+	"github.com/pinksaucepasta/paperboat/server/internal/logdays"
 	"github.com/pinksaucepasta/paperboat/server/internal/teams"
 	"github.com/pinksaucepasta/paperboat/server/internal/workspace"
 )
@@ -207,17 +208,21 @@ func ownTx(ctx context.Context, tx *db.Tx, account string) (*audit.Own, error) {
 // authorizeTx is AuthorizeReadTx returning the audit log's retention.
 func (s *Service) authorizeTx(ctx context.Context, tx *db.Tx, account string, scope workspace.Scope) (time.Duration, *audit.Own, error) {
 	reader, err := AuthorizeReadTx(ctx, tx, account, scope)
-	return s.retention(reader.Class), reader.Own, err
+	if err != nil {
+		return 0, nil, err
+	}
+	cfg, err := logdays.Current(ctx, tx, s.cfg)
+	return retention(cfg, reader.Class), reader.Own, err
 }
 
-func (s *Service) retention(class string) time.Duration {
+func retention(cfg config.Business, class string) time.Duration {
 	switch class {
 	case "team":
-		return s.cfg.AuditRetentionTeam
+		return cfg.AuditRetentionTeam
 	case "pro":
-		return s.cfg.AuditRetentionPro
+		return cfg.AuditRetentionPro
 	}
-	return s.cfg.AuditRetentionFree
+	return cfg.AuditRetentionFree
 }
 
 // read selects q's events of one workspace, those before the cursor sequence and, for a limited reader, only own ones.

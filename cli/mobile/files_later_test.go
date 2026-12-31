@@ -191,7 +191,7 @@ func TestSendLaterSaysWhyNothingKeepsTheFiles(t *testing.T) {
 }
 
 func TestFilesKeepers(t *testing.T) {
-	l := &laterWorld{machines: ownHost, holders: map[string]string{"mch_off": nasKeeps, "mch_new": policyRefuses}}
+	l := &laterWorld{machines: offlineHost + "," + startingHost + "," + ownHost, holders: map[string]string{"mch_off": nasKeeps, "mch_new": policyRefuses}}
 	c, _ := l.start(t)
 	keepers := call(t, c, "files.keepers", `{"machineIds":["mch_off","mch_new"]}`)["keepers"].([]any)
 	first, second := keepers[0].(map[string]any), keepers[1].(map[string]any)

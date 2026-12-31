@@ -51,10 +51,12 @@ class MachinesModel extends ChangeNotifier {
     (m) => m.filesReady && !m.sharedWithYou(_account()) && !m.teamOwned,
   );
 
-  /// A machine can take what is for an offline computer: one of the person's own, or a team's they manage.
-  bool get canCarry =>
+  /// A machine can take what is for the offline computer [to]: one of the person's own, or a team's they manage. The
+  /// server lets a team's machine keep nothing for the person's own computer.
+  bool canCarry(Machine to) =>
       canHold ||
-      machines.any((m) => m.filesReady && m.teamOwned && m.canManage);
+      (to.teamOwned || to.sharedWithYou(_account())) &&
+          machines.any((m) => m.filesReady && m.teamOwned && m.canManage);
 
   Machine? byId(String id) {
     for (final m in all) {

@@ -21,6 +21,7 @@ import (
 	"github.com/pinksaucepasta/paperboat/server/internal/testutil"
 	"github.com/pinksaucepasta/paperboat/server/internal/transactionalmail/mailtest"
 	"github.com/pinksaucepasta/paperboat/server/internal/usermachines"
+	"github.com/pinksaucepasta/paperboat/shared/hybridkem/hybridkemtest"
 )
 
 type fixture struct {
@@ -501,7 +502,8 @@ func TestAccountDeletionReachesPackedAuditEvents(t *testing.T) {
 	}
 }
 
-// A machine a team owns goes on when who added it deletes their account: its environment is what routes it.
+// A machine a team owns goes on when who added it deletes their account: its environment is what routes it, its peer
+// identity what reaches it, its ENV key what opens the team's ENV. The person's own machine loses all of them.
 func TestAccountDeletionKeepsTheTeamsMachineRunning(t *testing.T) {
 	f := newFixture(t)
 	u, owner := f.user("erase_adder"), f.user("erase_team_owner")
@@ -512,15 +514,34 @@ func TestAccountDeletionKeepsTheTeamsMachineRunning(t *testing.T) {
 	}
 	f.exec(`INSERT INTO user_machines(id,user_id,environment_id,alias,platform,architecture,workspace_root,state,seat_state,online,installation_generation,owner_team_id) VALUES($1,$2,$1,'team-machine','linux','amd64','/workspace','online','occupied',true,1,$3)`, owned, u.ID, team)
 	f.exec(`INSERT INTO user_machines(id,user_id,environment_id,alias,platform,architecture,workspace_root,state,seat_state,online,installation_generation) VALUES($1,$2,$1,'own-machine','linux','amd64','/workspace','online','occupied',true,1)`, own, u.ID)
+	for _, id := range []string{owned, own} {
+		fingerprint, operation := digest("quic_"+id), "operation_"+id
+		f.exec(`INSERT INTO peer_endpoint_certificates(fingerprint,user_id,endpoint_id,role,generation,serial,certificate,quic_public_key,signer_public_key,issued_at,expires_at,key_id)
+			VALUES($1,$2,$3,'machine',1,1,decode(repeat('00',200),'hex'),$4,$5,now(),now()+interval '1 day','key')`, fingerprint, u.ID, id, digest("qpk_"+id), digest("signer_"+id))
+		f.exec(`INSERT INTO peer_network_identities(user_id,endpoint_id,role,machine_id,endpoint_generation,machine_generation,key_generation,wireguard_public_key,quic_certificate_fingerprint,virtual_address,created_at,updated_at)
+			VALUES($1,$2,'machine',$2,1,1,1,$3,$4,$5::inet,now(),now())`, u.ID, id, digest("wg_"+id), fingerprint, f.virtualAddress())
+		f.exec(`INSERT INTO peer_endpoint_certificate_operations(operation_id,user_id,request_hash,certificate_fingerprint,created_at) VALUES($1,$2,$3,$3,now())`, operation, u.ID, fingerprint)
+		f.exec(`INSERT INTO peer_network_registration_operations(operation_id,user_id,endpoint_id,request_hash,key_generation,created_at) VALUES($1,$2,$3,$4,1,now())`, operation, u.ID, id, fingerprint)
+		f.exec(`INSERT INTO environment_vault_hosts(machine_id,account_id,installation_generation,host_key_generation,host_public) VALUES($1,$2,1,1,$3)`, id, u.ID, hybridkemtest.Public(3))
+	}
 	if err := f.svc.Delete(t.Context(), u, time.Now(), u.PrimaryEmail); err != nil {
 		t.Fatal(err)
 	}
-	const running = `SELECT count(*) FROM control_environments WHERE id=$1 AND desired_state='active' AND revoked_at IS NULL`
-	if n := f.count(running, owned); n != 1 {
-		t.Error("the team's machine was cut off")
-	}
-	if n := f.count(running, own); n != 0 {
-		t.Error("the person's own machine goes on")
+	for what, query := range map[string]string{
+		"environment":           `SELECT count(*) FROM control_environments WHERE id=$1 AND desired_state='active' AND revoked_at IS NULL`,
+		"machine":               `SELECT count(*) FROM live_user_machines WHERE id=$1`,
+		"certificate":           `SELECT count(*) FROM peer_endpoint_certificates WHERE endpoint_id=$1 AND revoked_at IS NULL`,
+		"peer identity":         `SELECT count(*) FROM peer_network_identities WHERE machine_id=$1 AND revoked_at IS NULL`,
+		"certificate operation": `SELECT count(*) FROM peer_endpoint_certificate_operations WHERE operation_id='operation_'||$1`,
+		"registration":          `SELECT count(*) FROM peer_network_registration_operations WHERE endpoint_id=$1`,
+		"ENV key":               `SELECT count(*) FROM environment_vault_hosts WHERE machine_id=$1`,
+	} {
+		if n := f.count(query, owned); n != 1 {
+			t.Errorf("the team's machine lost its %s", what)
+		}
+		if n := f.count(query, own); n != 0 {
+			t.Errorf("the person's own machine kept its %s", what)
+		}
 	}
 }
 

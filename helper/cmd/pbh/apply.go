@@ -305,7 +305,7 @@ func applySettings(ctx context.Context, o applyOptions, out io.Writer) error {
 	} else if certificates, err = databaseElsewhere(ctx, dir, file, !noService && (!check || existing), extra); err != nil {
 		return err
 	}
-	if err := addStorage(dir, c, file, check, extra); err != nil {
+	if err := addStorage(dir, c, check, extra); err != nil {
 		return err
 	}
 	env, err := serverSettings(file, extra, containers.ServerSecretsDir(dir), known)
@@ -468,26 +468,9 @@ func addDNS(file *settings.File, extra map[string]string) error {
 	return nil
 }
 
-// addStorage gives the server the place of its files: the storage pbh runs here, or the owner's own S3.
-func addStorage(dir string, c containers.ServerConfig, file *settings.File, check bool, extra map[string]string) error {
-	for _, s := range file.All() {
-		name := strings.TrimSuffix(s.Name, "_FILE")
-		if !strings.HasPrefix(name, installation.StorageToS3Prefix) {
-			continue
-		}
-		if !containers.KnownStorageSetting(name) {
-			return commandError(fmt.Sprintf("%s: line %d: there is no setting %s", settingsPath, s.Line, s.Name))
-		}
-		if c.Storage {
-			return commandError(fmt.Sprintf("%s: %s names the file storage on this machine and %s another one: take one of them out", settingsPath, installation.PartsHere, s.Name))
-		}
-	}
+// addStorage gives the server the storage pbh runs here. Another S3 is set in the admin panel.
+func addStorage(dir string, c containers.ServerConfig, check bool, extra map[string]string) error {
 	if !c.Storage {
-		own, err := containers.OwnStorage(file.Value)
-		if err != nil {
-			return commandError(settingsPath + ": " + err.Error())
-		}
-		maps.Copy(extra, own)
 		return nil
 	}
 	if _, err := os.Stat(containers.StorageFolder(dir)); check && err != nil {
@@ -532,8 +515,12 @@ func shownSettings(file *settings.File, known containers.ServerSettingNames) []i
 		name, isFile := strings.CutSuffix(s.Name, "_FILE")
 		hidden := isFile || slices.Contains(known.Secrets, name) || !installation.PbhReads(name) && !slices.Contains(known.Plain, name) || name == installation.RegistryToken || name == installation.StatusAdminToken ||
 			strings.HasSuffix(name, "_PROXY") && strings.Contains(s.Value, "@")
-		for _, prefix := range []string{installation.DNSPrefix, installation.BackupToPrefix, installation.BackupAlsoPrefix, installation.StorageToS3Prefix} {
-			hidden = hidden || strings.HasPrefix(name, prefix) && name != installation.DNSProvider
+		hidden = hidden || strings.HasPrefix(name, installation.DNSPrefix) && name != installation.DNSProvider
+		if strings.HasPrefix(name, backupPrefix) { // one line for each place, without its keys
+			if !strings.HasSuffix(name, "_TYPE") {
+				continue
+			}
+			s.Value, hidden = describePlace(file, strings.TrimSuffix(name, "TYPE")), false
 		}
 		if hidden {
 			s.Value = ""

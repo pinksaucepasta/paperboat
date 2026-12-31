@@ -225,7 +225,7 @@ func (r *restore) fromBackups(ctx context.Context) error {
 		return err
 	}
 	if r.interactive {
-		if err := r.ask.place(ctx, r.given, look); err != nil {
+		if err := r.ask.place(ctx, r.given, false, look); err != nil {
 			return err
 		}
 	} else {
@@ -250,7 +250,7 @@ func (r *restore) fromBackups(ctx context.Context) error {
 	if err != nil {
 		return withMessage("the database could not be restored: "+err.Error(), err)
 	}
-	if err := r.goOn(ctx, restored, backups); err != nil {
+	if err := r.goOn(ctx, restored); err != nil {
 		back := context.WithoutCancel(ctx)
 		if unfinished := database.Unfinished(); unfinished == nil {
 			return err // it was accepted: the restored Paperboat stays
@@ -307,7 +307,7 @@ func describePoint(p database.Point) string {
 }
 
 // goOn starts what the restored database belongs to, looks whether it works, and only then gives up the way back.
-func (r *restore) goOn(ctx context.Context, restored *database.Restored, backups database.Backups) error {
+func (r *restore) goOn(ctx context.Context, restored *database.Restored) error {
 	bundle := restored.Bundle
 	file, err := settings.Parse(string(bundle.Files[settingsPath]))
 	if err != nil {
@@ -326,9 +326,6 @@ func (r *restore) goOn(ctx context.Context, restored *database.Restored, backups
 				return err
 			}
 			alone = answer == "yes"
-		}
-		if err := r.keepSchedule(backups); err != nil {
-			return err
 		}
 		if alone {
 			return r.databaseAlone(ctx, restored)
@@ -358,17 +355,6 @@ func (r *restore) goOn(ctx context.Context, restored *database.Restored, backups
 		return err
 	}
 	return r.finish(ctx)
-}
-
-// keepSchedule: the place that was given has the backups from now on.
-func (r *restore) keepSchedule(b database.Backups) error {
-	if b.Schedule != "" {
-		return nil
-	}
-	if r.interactive {
-		return r.ask.schedule(r.given)
-	}
-	return r.given.Set(installation.BackupSchedule, "daily")
 }
 
 func (r *restore) databaseAlone(ctx context.Context, restored *database.Restored) error {
@@ -587,7 +573,7 @@ func goBack(ctx context.Context, dir string, file *settings.File, at time.Time, 
 	if b, err := backupsIn(file); err != nil {
 		return err
 	} else if b.Schedule == "" {
-		return commandError("there are no backups to go back to: " + installation.BackupSchedule + " is none")
+		return commandError("there are no backups to go back to: " + installation.BackupToPrefix + "TYPE names no place")
 	}
 	if !yes {
 		if !isTerminal(os.Stdin) {

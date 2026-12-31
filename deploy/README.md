@@ -55,7 +55,7 @@ set `PAPERBOAT_DIAGNOSTICS_MODULE` to the upstream module and
 as Docker build arguments. The pinned builder/runtime images and upstream license
 are included; no unavailable upstream container tag is required. The entrypoint reads the
 mounted credential files and refuses missing or empty credentials. The store runs on a host of its own (pbh's proxy
-holds 80 and 443 on the server host); the server reaches it through `PAPERBOAT_DIAGNOSTICS_OBJECT_ENDPOINT` in its settings file.
+holds 80 and 443 on the server host); set it in the admin panel under Settings, Server, File storage.
 
 Install the distribution's `python3-boto3` on the managed VPS and run
 `verify-diagnostics.py --endpoint <configured-HTTPS-endpoint> --region <region>

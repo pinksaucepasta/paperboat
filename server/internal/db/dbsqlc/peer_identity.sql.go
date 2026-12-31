@@ -557,7 +557,7 @@ func (q *Queries) GetMachineEnrollmentClientSession(ctx context.Context, arg Get
 const getMachineForPeerEnrollment = `-- name: GetMachineForPeerEnrollment :one
 SELECT m.id, m.user_id, m.installation_generation
 FROM user_machines AS m
-JOIN users AS u ON u.id = m.user_id AND u.status = 'active'
+JOIN users AS u ON u.id = m.user_id AND (u.status = 'active' OR m.owner_team_id IS NOT NULL)
 JOIN control_environments AS e ON e.id = m.environment_id
   AND e.owner_user_id = m.user_id AND e.desired_state = 'active' AND e.revoked_at IS NULL
 WHERE m.id = $1 AND m.user_id = $2
@@ -841,13 +841,13 @@ func (q *Queries) ListActiveAccountE2EEKeys(ctx context.Context, userID string) 
 const listActivePeerTransportSigners = `-- name: ListActivePeerTransportSigners :many
 SELECT DISTINCT certificate.key_id, certificate.signer_public_key
 FROM peer_endpoint_certificates AS certificate
-JOIN users AS account ON account.id = certificate.user_id AND account.status = 'active'
+JOIN users AS account ON account.id = certificate.user_id
 WHERE certificate.user_id = $1
   AND certificate.revoked_at IS NULL
   AND certificate.issued_at <= $2
   AND certificate.expires_at > $2
   AND (
-    (certificate.role = 'cli' AND EXISTS (
+    (certificate.role = 'cli' AND account.status = 'active' AND EXISTS (
       SELECT 1 FROM cli_client_sessions AS session
       WHERE session.id = certificate.endpoint_id AND session.user_id = certificate.user_id
         AND session.state = 'active' AND session.revoked_at IS NULL

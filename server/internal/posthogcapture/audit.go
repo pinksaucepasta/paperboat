@@ -54,8 +54,10 @@ func Tail(ctx context.Context, c *Client, pool *db.Pool) error {
 	tick := time.NewTicker(tailEvery)
 	defer tick.Stop()
 	for {
-		// A failed read is retried at the next tick: analytics never takes the server down.
-		if cursor < 0 {
+		if !c.on() { // turned on later, it starts like a restart does
+			cursor = -1
+		} else if cursor < 0 {
+			// A failed read is retried at the next tick: analytics never takes the server down.
 			if err := pool.QueryRow(ctx, `SELECT greatest(coalesce(max(cursor_sequence),0)-$1,0) FROM audit_events`, tailReplay).Scan(&cursor); err != nil {
 				cursor = -1
 			}

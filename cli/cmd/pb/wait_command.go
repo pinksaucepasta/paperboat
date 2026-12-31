@@ -169,29 +169,38 @@ var localDaemonLaunchGate = make(chan struct{}, 1)
 // registration yet: auth must not launch a daemon that can only exit with a
 // setup-required error.
 func localDaemonRegistrationMatches(cfg *config.Config) (bool, error) {
+	machineID, err := localRegisteredMachine(cfg)
+	return machineID != "", err
+}
+
+// localRegisteredMachine is this computer's machine on cfg's server, "" when it is none.
+func localRegisteredMachine(cfg *config.Config) (string, error) {
 	if cfg == nil || strings.TrimSpace(cfg.ServerURL) == "" {
-		return false, localdaemon.ErrInvalidInventoryConfig
+		return "", localdaemon.ErrInvalidInventoryConfig
 	}
 	store, err := runtimeIdentityStore()
 	if err != nil {
-		return false, err
+		return "", err
 	}
 	registration, err := store.Registration()
 	if onlyNotExistCause(err) {
-		return false, nil
+		return "", nil
 	}
 	if err != nil {
-		return false, err
+		return "", err
 	}
 	configuredServer, err := config.NormalizeServerURL(cfg.ServerURL)
 	if err != nil {
-		return false, err
+		return "", err
 	}
 	registeredServer, err := config.NormalizeServerURL(registration.ServerURL)
 	if err != nil {
-		return false, err
+		return "", err
 	}
-	return registration.MachineID != "" && registeredServer == configuredServer, nil
+	if registeredServer != configuredServer {
+		return "", nil
+	}
+	return registration.MachineID, nil
 }
 
 func localDaemonLaunchValues(cfg *config.Config) (string, string, string, error) {

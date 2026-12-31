@@ -9,7 +9,6 @@ import (
 	"time"
 
 	"github.com/google/uuid"
-	"github.com/pinksaucepasta/paperboat/server/internal/config"
 	"github.com/pinksaucepasta/paperboat/server/internal/testutil"
 	"github.com/pinksaucepasta/paperboat/server/internal/transactionalmail/mailtest"
 )
@@ -34,7 +33,6 @@ func TestPublicationBlockTakesDownRestoresAndMailsTheOwner(t *testing.T) {
 		_, _ = store.SQL().ExecContext(ctx, `DELETE FROM paperboat.transactional_mail_outbox WHERE mail_id LIKE $1`, "publication-blocked:"+host+":%")
 	})
 	s := NewService(store)
-	s.ConfigureMail(config.TransactionalMail{SupportEmail: "contact@mail.example.test"})
 	t.Cleanup(mailtest.On(t, store))
 	if _, err := s.Execute(ctx, actor, "unblock-missing-"+x, "publication_unblock", host, "abuse_case", Input{Revision: 1}); !errors.Is(err, ErrNotFound) {
 		t.Fatalf("unblocking a name never blocked: %v", err)
@@ -165,7 +163,6 @@ func TestPublicationBlockMailsActiveTeamCreatorAndAdminsOnce(t *testing.T) {
 		}
 	})
 	s := NewService(store)
-	s.ConfigureMail(config.TransactionalMail{SupportEmail: "contact@mail.example.test"})
 	t.Cleanup(mailtest.On(t, store))
 	for _, key := range []string{"block-team-first-" + x, "block-team-retry-" + x} {
 		if _, err := s.Execute(ctx, actor, key, "publication_block", host, "phishing", Input{Revision: 1}); err != nil {

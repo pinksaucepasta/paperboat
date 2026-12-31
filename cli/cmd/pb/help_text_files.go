@@ -73,7 +73,7 @@ Paperboat. A page, picture, PDF or text opens there and other files download; a 
 files (at most 100 in one link), shows as a list. A page runs no scripts. To share an app or a website, share its port with pb tunnel.
 
 The files are copied into this computer's Paperboat Inbox, which serves the link, so this computer has
-to stay on. With --on the files go to that machine of yours first and it serves the link, also while
+to stay on. With --on the files go to that machine first and it serves the link, also while
 this computer is off. The link shows the copy: later changes to your files are not in it.
 
 It is public unless your workspace's policy sets another default (default_access). On the Free plan a

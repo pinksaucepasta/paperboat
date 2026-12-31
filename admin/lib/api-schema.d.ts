@@ -7016,7 +7016,7 @@ export interface paths {
         put?: never;
         /**
          * Which account a pairing token enrols its machine into, signed
-         * @description For the elevated installer: data.signed is a compact EdDSA JWT (typ paperboat-pairing-owner+jwt, verifiable with /.well-known/jwks.json) with token_sha256 (lowercase hex sha256 of the trimmed token), account_id, email, iat and exp (at most 5 minutes). The installer pins account_id against the managed SSH CA set's owner_account_id. Only a pending, unexpired token answers: invalid, cancelled, revoked or removed (400 enrollment_token_invalid), already claimed (409 enrollment_token_used) and expired (410 enrollment_token_expired) tokens reveal nothing.
+         * @description For the elevated installer: data.signed is a compact EdDSA JWT (typ paperboat-pairing-owner+jwt, verifiable with /.well-known/jwks.json) with token_sha256 (lowercase hex sha256 of the trimmed token), account_id, email, iat and exp (at most 5 minutes). The installer pins account_id against the managed SSH CA set's owner_account_id. With enrolled true the token must have been used and not have expired: the claims then also carry machine_id, the machine it enrolled, and machine_account_id, the account that machine is kept under (another one when an admin sets up a team's machine again). Otherwise only a pending, unexpired token answers: invalid, cancelled, revoked or removed (400 enrollment_token_invalid), already claimed (409 enrollment_token_used) and expired (410 enrollment_token_expired) tokens reveal nothing.
          */
         post: operations["post_v1_machines_pairings_owner"];
         delete?: never;
@@ -10066,6 +10066,130 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/v1/admin/settings/storage": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Where the server keeps files
+         * @description Without the secret key, which is never shown.
+         */
+        get: operations["get_v1_admin_settings_storage"];
+        /**
+         * Change where the server keeps files
+         * @description A small file is written, read back and deleted there first. Holds at once on every server process. Nothing is copied or deleted: what is in the old place opens again when it is set again. The secret key is kept only for the host it was entered for. Error codes: storage_key_needed, storage_files_left, storage_check_failed.
+         */
+        put: operations["put_v1_admin_settings_storage"];
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/v1/admin/settings/backups": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * When the database is backed up
+         * @description The place is in the settings file of the database machine.
+         */
+        get: operations["get_v1_admin_settings_backups"];
+        /**
+         * Change when the database is backed up
+         * @description pbh on the database machine follows within five minutes; until then backups go on as before. Fewer days delete older backups and need delete_older. Error codes: backups_deleted.
+         */
+        put: operations["put_v1_admin_settings_backups"];
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/v1/admin/settings/analytics": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * The PostHog project
+         * @description Without the personal API key, which is never shown.
+         */
+        get: operations["get_v1_admin_settings_analytics"];
+        /**
+         * Change the PostHog project
+         * @description Holds within seconds on every server process. The personal API key is kept only for the host it was entered for. Error codes: analytics_key_needed.
+         */
+        put: operations["put_v1_admin_settings_analytics"];
+        post?: never;
+        /**
+         * Remove the PostHog project
+         * @description No more events are sent, and the Analytics page has no numbers.
+         */
+        delete: operations["delete_v1_admin_settings_analytics"];
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/v1/admin/settings/links": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * The support email and the links
+         * @description What this server publishes to everybody in /v1/client-configuration.
+         */
+        get: operations["get_v1_admin_settings_links"];
+        /**
+         * Change the support email and the links
+         * @description Holds at once on every server process. A server with plans refuses an empty privacy_url.
+         */
+        put: operations["put_v1_admin_settings_links"];
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/v1/admin/settings/logs": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * How long logs are kept
+         * @description Only on a server without plans: with plans, each plan has its own times.
+         */
+        get: operations["get_v1_admin_settings_logs"];
+        /**
+         * Change how long logs are kept
+         * @description Holds at once on every server process. A shorter time deletes older entries within minutes and needs delete_older. Error codes: log_days_deletes.
+         */
+        put: operations["put_v1_admin_settings_logs"];
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/v1/admin/settings/sign-in": {
         parameters: {
             query?: never;
@@ -12368,10 +12492,15 @@ export interface components {
             support_email?: string;
             /**
              * Format: uri
-             * @description The privacy policy page (PAPERBOAT_PRIVACY_URL); absent when the server sets none.
+             * @description The privacy policy page; absent when the server sets none.
              */
             privacy_url?: string;
-            /** @description The operator's own PostHog project, published only by a server with its own accounts that connected one; the console sends usage statistics there and nowhere else. */
+            /**
+             * Format: uri
+             * @description The status page; absent when the server sets none.
+             */
+            status_url?: string;
+            /** @description The PostHog project an admin set, absent without one; the console sends usage statistics there and nowhere else. */
             usage_statistics?: {
                 /** Format: uri */
                 host: string;
@@ -18593,6 +18722,66 @@ export interface components {
             sender?: string;
             /** @description The saved password can no longer be decrypted: no mail goes out until it is entered again. */
             password_lost?: boolean;
+        };
+        FileStorage: {
+            /**
+             * @description here: the storage pbh runs on the server's machine.
+             * @enum {string}
+             */
+            place: "none" | "here" | "s3";
+            /** @description pbh runs a storage on the server's machine, which can be chosen. */
+            has_here: boolean;
+            /** @description The S3 address, https without a path. */
+            endpoint?: string;
+            /** @description The region the bucket is in. */
+            region?: string;
+            /** @description The bucket. */
+            bucket?: string;
+            /** @description The bucket is in the path, not in the host name. */
+            path_style?: boolean;
+            /** @description The access key ID. */
+            access_key?: string;
+            /** @description The stored secret key can no longer be decrypted: no file is stored or opened until it is entered again. */
+            key_lost?: boolean;
+        };
+        BackupPlan: {
+            /** @description When: five cron fields, at least once a month, in the time of the database machine. */
+            schedule: string;
+            /** @description Also saves every change between backups. */
+            any_second: boolean;
+            /** @description Days backups are kept. */
+            keep_days: number;
+            /**
+             * @description off: the settings file names no place for backups. unknown: the database machine has not reported yet. elsewhere: pbh does not run the database, so it does not back it up.
+             * @enum {string}
+             */
+            state: "on" | "off" | "unknown" | "elsewhere";
+        };
+        Analytics: {
+            /** @description Where the events of the server and the console go, an https address without a path; empty: nowhere. */
+            events_host: string;
+            /** @description The project API key events are sent with. Every browser that sends one has it. */
+            events_key: string;
+            /** @description The PostHog the Analytics page reads, an https address without a path; empty: none. */
+            host: string;
+            /** @description The project it reads: a number, or @current. */
+            project_id: string;
+            /** @description The stored personal API key can no longer be decrypted: the Analytics page has no numbers until it is entered again. */
+            key_lost?: boolean;
+        };
+        Links: {
+            /** @description The one address people write to for help; empty: none is shown. */
+            support_email: string;
+            /** @description The privacy policy page, an https address. Never empty on a server with plans once it was set. */
+            privacy_url: string;
+            /** @description The status page, an https address; empty: no Status link. */
+            status_url: string;
+        };
+        LogDays: {
+            /** @description Days the audit log is kept. */
+            audit_days: number;
+            /** @description Days the network log is kept: never more than the audit log. */
+            network_days: number;
         };
         MaintenanceInput: {
             on: boolean;
@@ -35582,6 +35771,8 @@ export interface operations {
             content: {
                 "application/json": {
                     token: string;
+                    /** @description Ask about the machine a used token enrolled. */
+                    enrolled?: boolean;
                 };
             };
         };
@@ -40259,7 +40450,7 @@ export interface operations {
                     "application/json": components["schemas"]["ErrorResponse"];
                 };
             };
-            /** @description Analytics not configured (analytics_not_configured) or provider unavailable (analytics_unavailable); evidence, provider or audit unavailable */
+            /** @description Analytics not configured (analytics_not_configured), its key can no longer be read (analytics_key_needed) or provider unavailable (analytics_unavailable); evidence, provider or audit unavailable */
             503: {
                 headers: {
                     [name: string]: unknown;
@@ -40319,7 +40510,7 @@ export interface operations {
                     "application/json": components["schemas"]["ErrorResponse"];
                 };
             };
-            /** @description Analytics not configured (analytics_not_configured) or provider unavailable (analytics_unavailable); evidence, provider or audit unavailable */
+            /** @description Analytics not configured (analytics_not_configured), its key can no longer be read (analytics_key_needed) or provider unavailable (analytics_unavailable); evidence, provider or audit unavailable */
             503: {
                 headers: {
                     [name: string]: unknown;
@@ -43027,6 +43218,411 @@ export interface operations {
                         data: {
                             sent_to: string;
                         };
+                    };
+                };
+            };
+            400: components["responses"]["Error"];
+            401: components["responses"]["Error"];
+            403: components["responses"]["Error"];
+            404: components["responses"]["Error"];
+            409: components["responses"]["Error"];
+            429: components["responses"]["Error"];
+            503: components["responses"]["Error"];
+        };
+    };
+    get_v1_admin_settings_storage: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Result in a data envelope. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": {
+                        data: components["schemas"]["FileStorage"];
+                    };
+                };
+            };
+            400: components["responses"]["Error"];
+            401: components["responses"]["Error"];
+            403: components["responses"]["Error"];
+            404: components["responses"]["Error"];
+            409: components["responses"]["Error"];
+            429: components["responses"]["Error"];
+            503: components["responses"]["Error"];
+        };
+    };
+    put_v1_admin_settings_storage: {
+        parameters: {
+            query?: never;
+            header: {
+                "Operator-Target": string;
+                "Operator-Reason": string;
+            };
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": {
+                    /** @enum {string} */
+                    place: "here" | "s3";
+                    /** @description The S3 address, https without a path. */
+                    endpoint?: string;
+                    /** @description The region the bucket is in. */
+                    region?: string;
+                    /** @description The bucket. */
+                    bucket?: string;
+                    /** @description The bucket is in the path, not in the host name. */
+                    path_style?: boolean;
+                    /** @description The access key ID. */
+                    access_key?: string;
+                    /** @description The secret access key; empty keeps the stored one. */
+                    secret_key?: string;
+                    /** @description Confirms that what is in the old place cannot be opened from the new one. */
+                    leave_files?: boolean;
+                };
+            };
+        };
+        responses: {
+            /** @description Result in a data envelope. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": {
+                        data: components["schemas"]["FileStorage"];
+                    };
+                };
+            };
+            400: components["responses"]["Error"];
+            401: components["responses"]["Error"];
+            403: components["responses"]["Error"];
+            404: components["responses"]["Error"];
+            409: components["responses"]["Error"];
+            422: components["responses"]["Error"];
+            429: components["responses"]["Error"];
+            503: components["responses"]["Error"];
+        };
+    };
+    get_v1_admin_settings_backups: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Result in a data envelope. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": {
+                        data: components["schemas"]["BackupPlan"];
+                    };
+                };
+            };
+            400: components["responses"]["Error"];
+            401: components["responses"]["Error"];
+            403: components["responses"]["Error"];
+            404: components["responses"]["Error"];
+            409: components["responses"]["Error"];
+            429: components["responses"]["Error"];
+            503: components["responses"]["Error"];
+        };
+    };
+    put_v1_admin_settings_backups: {
+        parameters: {
+            query?: never;
+            header: {
+                "Operator-Target": string;
+                "Operator-Reason": string;
+            };
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": {
+                    /** @description When: five cron fields, at least once a month, in the time of the database machine. */
+                    schedule: string;
+                    /** @description Also saves every change between backups. */
+                    any_second: boolean;
+                    /** @description Days backups are kept. */
+                    keep_days: number;
+                    /** @description Confirms that backups past a shorter time are deleted for good. */
+                    delete_older?: boolean;
+                };
+            };
+        };
+        responses: {
+            /** @description Result in a data envelope. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": {
+                        data: components["schemas"]["BackupPlan"];
+                    };
+                };
+            };
+            400: components["responses"]["Error"];
+            401: components["responses"]["Error"];
+            403: components["responses"]["Error"];
+            404: components["responses"]["Error"];
+            409: components["responses"]["Error"];
+            429: components["responses"]["Error"];
+            503: components["responses"]["Error"];
+        };
+    };
+    get_v1_admin_settings_analytics: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Result in a data envelope. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": {
+                        data: components["schemas"]["Analytics"];
+                    };
+                };
+            };
+            400: components["responses"]["Error"];
+            401: components["responses"]["Error"];
+            403: components["responses"]["Error"];
+            404: components["responses"]["Error"];
+            409: components["responses"]["Error"];
+            429: components["responses"]["Error"];
+            503: components["responses"]["Error"];
+        };
+    };
+    put_v1_admin_settings_analytics: {
+        parameters: {
+            query?: never;
+            header: {
+                "Operator-Target": string;
+                "Operator-Reason": string;
+            };
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": {
+                    /** @description Where the events of the server and the console go, an https address without a path; empty: nowhere. */
+                    events_host?: string;
+                    /** @description The project API key events are sent with. Every browser that sends one has it. */
+                    events_key?: string;
+                    /** @description The PostHog the Analytics page reads, an https address without a path; empty: none. */
+                    host?: string;
+                    /** @description The project it reads: a number, or @current. */
+                    project_id?: string;
+                    /** @description A personal API key that may read queries; empty keeps the stored one. */
+                    personal_key?: string;
+                };
+            };
+        };
+        responses: {
+            /** @description Result in a data envelope. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": {
+                        data: components["schemas"]["Analytics"];
+                    };
+                };
+            };
+            400: components["responses"]["Error"];
+            401: components["responses"]["Error"];
+            403: components["responses"]["Error"];
+            404: components["responses"]["Error"];
+            409: components["responses"]["Error"];
+            429: components["responses"]["Error"];
+            503: components["responses"]["Error"];
+        };
+    };
+    delete_v1_admin_settings_analytics: {
+        parameters: {
+            query?: never;
+            header: {
+                "Operator-Target": string;
+                "Operator-Reason": string;
+            };
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Removed. */
+            204: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            400: components["responses"]["Error"];
+            401: components["responses"]["Error"];
+            403: components["responses"]["Error"];
+            404: components["responses"]["Error"];
+            409: components["responses"]["Error"];
+            429: components["responses"]["Error"];
+            503: components["responses"]["Error"];
+        };
+    };
+    get_v1_admin_settings_links: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Result in a data envelope. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": {
+                        data: components["schemas"]["Links"];
+                    };
+                };
+            };
+            400: components["responses"]["Error"];
+            401: components["responses"]["Error"];
+            403: components["responses"]["Error"];
+            404: components["responses"]["Error"];
+            409: components["responses"]["Error"];
+            429: components["responses"]["Error"];
+            503: components["responses"]["Error"];
+        };
+    };
+    put_v1_admin_settings_links: {
+        parameters: {
+            query?: never;
+            header: {
+                "Operator-Target": string;
+                "Operator-Reason": string;
+            };
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": {
+                    /** @description The one address people write to for help; empty: none is shown. */
+                    support_email: string;
+                    /** @description The privacy policy page, an https address. Never empty on a server with plans once it was set. */
+                    privacy_url: string;
+                    /** @description The status page, an https address; empty: no Status link. */
+                    status_url: string;
+                };
+            };
+        };
+        responses: {
+            /** @description Result in a data envelope. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": {
+                        data: components["schemas"]["Links"];
+                    };
+                };
+            };
+            400: components["responses"]["Error"];
+            401: components["responses"]["Error"];
+            403: components["responses"]["Error"];
+            404: components["responses"]["Error"];
+            409: components["responses"]["Error"];
+            429: components["responses"]["Error"];
+            503: components["responses"]["Error"];
+        };
+    };
+    get_v1_admin_settings_logs: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Result in a data envelope. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": {
+                        data: components["schemas"]["LogDays"];
+                    };
+                };
+            };
+            400: components["responses"]["Error"];
+            401: components["responses"]["Error"];
+            403: components["responses"]["Error"];
+            404: components["responses"]["Error"];
+            409: components["responses"]["Error"];
+            429: components["responses"]["Error"];
+            503: components["responses"]["Error"];
+        };
+    };
+    put_v1_admin_settings_logs: {
+        parameters: {
+            query?: never;
+            header: {
+                "Operator-Target": string;
+                "Operator-Reason": string;
+            };
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": {
+                    /** @description Days the audit log is kept. */
+                    audit_days: number;
+                    /** @description Days the network log is kept: never more than the audit log. */
+                    network_days: number;
+                    /** @description Confirms that entries past a shorter time are deleted for good. */
+                    delete_older?: boolean;
+                };
+            };
+        };
+        responses: {
+            /** @description Result in a data envelope. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": {
+                        data: components["schemas"]["LogDays"];
                     };
                 };
             };

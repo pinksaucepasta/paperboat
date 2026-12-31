@@ -543,9 +543,8 @@ Tailscale-grade machine page would also need, reported by the daemon and stored 
 
 ## Product analytics (PostHog)
 
-`lib/analytics.ts`: explicit events, no SDK, no autocapture, no session replay, no cookies. Run-time env:
-`PAPERBOAT_POSTHOG_KEY` and `PAPERBOAT_POSTHOG_HOST` (public browser key, handed to the browser by
-`/runtime-config.js`, `packages/ui/lib/runtime-config.ts`; in `.env.local`, never in git).
+`lib/analytics.ts`: explicit events, no SDK, no autocapture, no session replay, no cookies. The project's
+host and public key are what an admin set on the server (`usage_statistics` of `/v1/client-configuration`).
 Without them, with Do Not Track or Global Privacy Control, or with Settings → Privacy → "Share usage
 statistics" off (per browser), nothing is sent; a blocked request is ignored. The marketing site, the console and the
 server send to the same PostHog project; every event carries `app` = `site`, `console` or `server` to split them.
@@ -577,7 +576,7 @@ IP data capture configuration; the console no longer sends `$geoip_disable`).
 
 The server sends `signed_in`, `machine_enrolled`, `team_created`, `plan_changed` and the tunnel/env/recipe `feature_used` events by
 reading its audit log (`server/internal/posthogcapture`, one worker, replay-safe by event id) and the terminal, exec,
-transfer and ssh ones when a host reports usage; `PAPERBOAT_POSTHOG_CAPTURE_HOST` and `_KEY` turn it on. The admin
+transfer and ssh ones when a host reports usage; the same setting turns it on. The admin
 Analytics page (Website / Console) reads these through `server/internal/posthogquery`.
 
 Verified end to end on 2026-11-16: `scripts/check-analytics.mjs` pairs a machine through the Add machine dialog and creates a
