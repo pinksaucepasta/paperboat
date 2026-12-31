@@ -1,4 +1,5 @@
-import { can, type Operator } from "@/lib/api"
+import type { Operator } from "@/lib/api"
+import { can } from "@/lib/roles"
 
 /** Undefined for an address nobody can read ("%E0"). */
 function readable(id: string): string | undefined {

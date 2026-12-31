@@ -14,7 +14,7 @@ import {
   UsersThreeIcon,
 } from "@phosphor-icons/react/dist/ssr"
 import type { NavigationItem } from "@/components/app-sidebar"
-import { can, type Role } from "@/lib/api"
+import { can, type Role } from "@/lib/roles"
 
 type Page = NavigationItem & { roles: Role[] }
 

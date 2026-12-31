@@ -1834,6 +1834,16 @@ function answer(path, url, scenario, wrote, workspace = "personal", teamEmpty = 
       summary: "Nothing answers on localhost:3000.",
       repair_action: `Start the service on ${realName}, or change where the tunnel sends traffic.`,
     })
+  // What the one who asks can do, without a question about somebody else.
+  if (path.endsWith("/policy/explain"))
+    return named("PolicyExplanation", {
+      decision: true,
+      what_can: [
+        ["machine:homelab", "terminal"],
+        ["machine:homelab", "managed_ssh"],
+        ["machine:build-runner", "terminal"],
+      ].map(([target, action]) => ({ subject: "user:ana@example.test", target, action, reason: "rule" })),
+    })
   if (path.endsWith("/policy/validate")) return named("PolicyValidation", { valid: true })
   if (path.endsWith("/content")) return {}
   if (path.endsWith("/ip-rules")) return state.rules[path] ?? { allow: [], deny: [], notes: [] }

@@ -90,8 +90,9 @@ export function ErrorView({
               <TextSkeleton line="text-code" className="w-80" />
             </li>
           ))}
+          {/* Counted from the last: what comes before a line does not make it another one. */}
           {said.map((line, i) => (
-            <li key={i}>{line}</li>
+            <li key={said.length - i}>{line}</li>
           ))}
         </ul>
       )}
