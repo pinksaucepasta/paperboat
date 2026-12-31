@@ -70,11 +70,16 @@ func (in *companySignIn) groupRoleTx(ctx context.Context, tx *db.Tx) error {
 // at sign-in is about them.
 func (in *companySignIn) followGroupsTx(ctx context.Context, tx *db.Tx, account string) (gone bool, err error) {
 	var mapped bool
-	if err = tx.QueryRow(ctx, `SELECT `+groupsMappedSQL+` FROM teams t WHERE t.team_id=$1`, in.team).Scan(&mapped); err != nil || !mapped {
+	if err = tx.QueryRow(ctx, `SELECT `+groupsMappedSQL+` FROM teams t WHERE t.team_id=$1`, in.team).Scan(&mapped); err != nil || in.provider.Kind == KindGoogle { // Google names no groups, which says nothing
 		return false, err
 	}
-	if in.provider.Kind == KindGoogle {
-		return false, nil // it names no groups, which says nothing
+	if !mapped {
+		// Nothing asked for groups: an answer from before counts for what was mapped then, and is nobody's word on what comes later.
+		if gone, err = applyGroupsTx(ctx, tx, in.team, account); err != nil {
+			return false, err
+		}
+		_, err = tx.Exec(ctx, `UPDATE team_company_identities SET groups_state='never' WHERE team_id=$1 AND issuer=$2 AND subject=$3 AND groups_state='known'`, in.team, in.provider.Issuer, in.person.Subject)
+		return gone, err
 	}
 	if _, err = tx.Exec(ctx, `UPDATE team_oidc_providers SET groups_problem=NULLIF($2,'') WHERE team_id=$1 AND live AND groups_problem IS DISTINCT FROM NULLIF($2,'')`, in.team, in.person.Groups.Problem); err != nil {
 		return false, err
@@ -179,7 +184,7 @@ func notWantedSQL(account, email string) string {
 func joinsAsTx(ctx context.Context, tx *db.Tx, team, account string) (string, error) {
 	var role string
 	var everybody, off bool
-	if err := tx.QueryRow(ctx, `SELECT coalesce(CASE WHEN `+groupsMappedSQL+` THEN (SELECT `+roleOfGroupsSQL("i.team_id", "i.groups")+` FROM team_company_identities i WHERE i.team_id=t.team_id AND i.account_id=$2) END,''),t.sso_jit AND NOT `+notWantedSQL("$2", "''")+`,
+	if err := tx.QueryRow(ctx, `SELECT coalesce(CASE WHEN `+groupsMappedSQL+` THEN (SELECT `+roleOfGroupsSQL("i.team_id", "i.groups")+` FROM team_company_identities i WHERE i.team_id=t.team_id AND i.account_id=$2 AND i.groups_state='known') END,''),t.sso_jit AND NOT `+notWantedSQL("$2", "''")+`,
 	 `+accessOffSQL("t.team_id", "$2", "''")+` FROM teams t WHERE t.team_id=$1`, team, account).Scan(&role, &everybody, &off); err != nil {
 		return "", err
 	}

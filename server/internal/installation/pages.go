@@ -15,6 +15,7 @@ import (
 
 	"github.com/jackc/pgx/v5"
 
+	"github.com/pinksaucepasta/paperboat/server/internal/db"
 	"github.com/pinksaucepasta/paperboat/server/internal/selfhost"
 	"github.com/pinksaucepasta/paperboat/shared/installation"
 )
@@ -124,6 +125,12 @@ func (m *Machines) Pages(ctx context.Context, r *http.Request, body []byte) erro
 	if json.Unmarshal(body, &in) != nil {
 		return ErrMachine
 	}
+	if slices.ContainsFunc(in.Leave, func(p string) bool { return !canLeave(p) || slices.Contains(in.Serve, p) }) ||
+		slices.ContainsFunc(in.Serve, func(p string) bool {
+			return !page(p) && p != string(installation.Tracker) || !slices.Contains(parts, p)
+		}) {
+		return ErrMachine
+	}
 	if in.Storage != nil {
 		if len(in.Leave) > 0 || !slices.Contains(parts, string(installation.Storage)) || slices.Contains(parts, string(installation.Server)) {
 			return ErrMachine
@@ -138,10 +145,7 @@ func (m *Machines) Pages(ctx context.Context, r *http.Request, body []byte) erro
  WHERE m.machine_id=$1 AND 'tracker'=ANY(m.standby) AND c.machine_id=m.machine_id AND 'tracker'=ANY(c.parts)`, id, m.Now().UTC())
 		return err
 	}
-	if len(asked) == 0 || slices.ContainsFunc(in.Leave, func(p string) bool { return !canLeave(p) || slices.Contains(in.Serve, p) }) ||
-		slices.ContainsFunc(in.Serve, func(p string) bool {
-			return !page(p) && p != string(installation.Tracker) || !slices.Contains(parts, p)
-		}) {
+	if len(asked) == 0 {
 		return ErrMachine
 	}
 	in.Serve = append([]string{}, in.Serve...) // nil would be NULL in the queries
@@ -194,12 +198,20 @@ func (m *Machines) useStorage(ctx context.Context, id string, keys installation.
 	if operator == CommandLine {
 		operator = ""
 	}
-	if err := m.UseStorage(ctx, operator, keys); err != nil {
+	err = m.UseStorage(ctx, operator, keys, func(ctx context.Context, tx *db.Tx) error {
+		done, err := tx.Exec(ctx, `UPDATE installation_join_codes SET storage_given=true WHERE machine_id=$1 AND 'storage'=ANY(parts) AND NOT storage_given`, id)
+		if err == nil && done.RowsAffected() == 0 {
+			err = errStorageGiven
+		}
 		return err
+	})
+	if errors.Is(err, errStorageGiven) { // by the same request, sent twice at once
+		return nil
 	}
-	_, err = m.Store.Pool().Exec(ctx, `UPDATE paperboat.installation_join_codes SET storage_given=true WHERE machine_id=$1 AND 'storage'=ANY(parts)`, id)
 	return err
 }
+
+var errStorageGiven = errors.New("the machine gave its file storage already")
 
 // serve gives machine id the name of page p. Only the server's machine gives one away, and only it takes one from any machine.
 func serve(ctx context.Context, tx *sql.Tx, id, name, p string, server bool) error {

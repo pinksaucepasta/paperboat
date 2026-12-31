@@ -39,10 +39,11 @@ type Machines struct {
 	TunnelDomain, RuntimeDomain string
 	// ClientAddressKey is what a console or admin panel signs its visitors' addresses with (config ConsoleClientIPKey).
 	ClientAddressKey string
-	// UseStorage has the server keep its files in the storage that a machine of the installation runs from now on, for operator.
+	// UseStorage has the server keep its files in the storage that a machine of the installation runs from now on, for operator. given
+	// runs in the transaction that changes it; its error leaves everything as it was.
+	UseStorage func(ctx context.Context, operator string, keys installation.StorageKeys, given func(context.Context, *db.Tx) error) error
 	// OwnTracker: the server reports to an error tracker of its owner, so no machine can run one for it.
 	OwnTracker bool
-	UseStorage func(ctx context.Context, operator string, keys installation.StorageKeys) error
 }
 
 const (

@@ -108,7 +108,7 @@ people in the team count. Such a change counts at once, also for open connection
   another provider, until the person signs in there. If the provider leaves somebody's groups out (Entra ID does for people in
   very many groups; set it to send only the groups assigned to the application), no allow with a group at sign-in is
   about them any more, and every deny with one is. A provider that does not answer for a moment changes nothing.
-- Whoever signed in before a group was mapped or named here is in none until they sign in again; saving such a file, the console and
+- Whoever never signed in at the company, or not since a group is mapped or named here, is in none until they do; saving such a file, the console and
   `pb policy set` name them.
 - When the provider has the group no more, or the sync is turned off, an allow gives nobody anything and a deny goes on for the
   people who were last in it. The owner and the admins are told, and saving the file names the group until it is taken out.

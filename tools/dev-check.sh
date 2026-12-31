@@ -7,7 +7,7 @@ set -euo pipefail
 cd "$(dirname "$0")/.."
 root=$PWD log=$PWD/.dev-check.log box=dev-check-box pid="" failed=""
 browser() { node tools/dev-check.mjs "$@"; }
-fail() { echo "DEV CHECK FAILED: $*" >&2; tail -n 120 "$log" >&2; exit 1; }
+fail() { echo "DEV CHECK FAILED: $*" >&2; grep '^server ' "$log" | grep -E 'WARN|ERROR' | tail -n 20 >&2; tail -n 60 "$log" >&2; exit 1; }
 cleanup() {
   git checkout -q -- server/internal/httpapi/operator_auth_handlers.go packages/ui/components/sign-in-form.tsx
   docker rm -f "$box" >/dev/null 2>&1 || true

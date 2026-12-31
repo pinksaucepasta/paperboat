@@ -8100,6 +8100,7 @@ team_invitations
 team_invite
 team_jit_requests
 team_limit
+team_machine
 team_machine_requests
 team_members
 team_name
