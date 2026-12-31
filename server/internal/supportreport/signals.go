@@ -18,6 +18,7 @@ import (
 	serverdiagnostics "github.com/pinksaucepasta/paperboat/server/internal/diagnostics"
 	"github.com/pinksaucepasta/paperboat/server/internal/telemetry"
 	"github.com/pinksaucepasta/paperboat/server/internal/workers"
+	"github.com/pinksaucepasta/paperboat/shared/clientreport"
 	"github.com/pinksaucepasta/paperboat/shared/reporting"
 )
 
@@ -27,8 +28,9 @@ type signalState struct {
 	logs, metrics    bool
 	sampleRate       float64
 	mu               sync.Mutex
-	minutes          [4]reporting.MinuteCounter // under mu; one window per kind, each rolled when it is next used
-	dropped          [4]atomic.Uint64
+	minutes          [6]reporting.MinuteCounter // under mu; one window per kind, each rolled when it is next used
+	dropped          [6]atomic.Uint64
+	toldLogs         atomic.Uint64
 	metricRules      map[string]sharedmetrics.Descriptor
 	snapshot         func()
 	snapshotMu       sync.Mutex
@@ -95,10 +97,9 @@ func (s *Service) configureSignals(cfg Config, options *sentry.ClientOptions) er
 	return nil
 }
 
-// Per minute: logs, traces, snapshot gauges, operation metrics (two items each). The snapshot interval, not the gauge cap,
-// bounds gauges (100 per 2 min). With these a server stays under about 250k metric items and 150k log lines a day, about
-// 2.3 GB and 1.1 GB a month against the 5 GB free caps; the old 600/300/6000/600 sat at the log cap (864k lines/day).
-var signalLimitsPerMinute = [4]uint64{100, 300, 6000, 60}
+// Per minute: the server's log lines, traces, snapshot gauges, operation metrics (two items each), and the log lines of all relays
+// and of all edges together. The snapshot interval, not the gauge cap, bounds gauges (100 per 2 min).
+var signalLimitsPerMinute = [6]uint64{reporting.MaxLinesPerMinute, 300, 6000, 60, reporting.MaxLinesPerMinute, reporting.MaxLinesPerMinute}
 
 func (s *Service) admitSignal(kind int) bool {
 	if s == nil || s.client == nil || s.signals == nil || s.closed.Load() {
@@ -214,17 +215,6 @@ func (s *Service) Operation(ctx context.Context, operation, outcome, reference s
 
 func (s *Service) operationAdmitted(ctx context.Context, operation, outcome, reference string, duration time.Duration) {
 	ctx = s.signalContext(ctx, reference)
-	// A successful request is counted by the operation metric; a log line per request was 864k lines/day.
-	if s.signals.logs && !(outcome == "success" && strings.HasPrefix(operation, "http_")) && s.admitSignal(0) {
-		logger := sentry.NewLogger(ctx)
-		entry := logger.Info()
-		if outcome == "failed" {
-			entry = logger.Error()
-		} else if outcome == "rejected" {
-			entry = logger.Warn()
-		}
-		entry.String("component", "paperboat-server").String("operation", operation).String("outcome", outcome).String("support_reference", reference).Emit("paperboat.operation")
-	}
 	if s.signals.metrics && s.admitSignal(3) {
 		meter := sentry.NewMeter(ctx)
 		attrs := sentry.WithAttributes(attribute.String("component", "paperboat-server"), attribute.String("operation", operation), attribute.String("outcome", outcome))
@@ -388,31 +378,64 @@ func (s *Service) SignalStatus() map[string]any {
 		}
 		return map[string]any{"enabled": false, "cleanup_failures": s.CleanupFailures(), "storage_failures": s.StoreFailures(), "dropped_records": s.Dropped(), "sdk_http_failures": s.SDKHTTPFailures(), "sdk_http_refused": s.ExportRefusal(), "sdk_submissions_dropped": s.SDKSubmissionsDropped(), "flush_status": s.FlushStatus(), "delivery": "unconfirmed"}
 	}
-	return map[string]any{"enabled": true, "logs_enabled": s.signals.logs, "metrics_enabled": s.signals.metrics, "traces_sample_rate": s.signals.sampleRate, "logs_dropped": s.signals.dropped[0].Load(), "traces_dropped": s.signals.dropped[1].Load(), "metrics_dropped": s.signals.dropped[2].Load() + s.signals.dropped[3].Load(), "snapshot_deferred": s.signals.snapshotDeferred.Load(), "snapshot_interval_seconds": int(snapshotInterval / time.Second), "snapshot_batch_limit": snapshotBatchLimit, "cleanup_failures": s.CleanupFailures(), "storage_failures": s.StoreFailures(), "dropped_records": s.Dropped(), "sdk_http_failures": s.SDKHTTPFailures(), "sdk_http_refused": s.ExportRefusal(), "sdk_submissions_dropped": s.SDKSubmissionsDropped(), "flush_status": s.FlushStatus(), "delivery": "unconfirmed"}
+	return map[string]any{"enabled": true, "logs_enabled": s.signals.logs, "metrics_enabled": s.signals.metrics, "traces_sample_rate": s.signals.sampleRate, "logs_dropped": s.signals.dropped[0].Load() + s.signals.dropped[4].Load() + s.signals.dropped[5].Load(), "traces_dropped": s.signals.dropped[1].Load(), "metrics_dropped": s.signals.dropped[2].Load() + s.signals.dropped[3].Load(), "snapshot_deferred": s.signals.snapshotDeferred.Load(), "snapshot_interval_seconds": int(snapshotInterval / time.Second), "snapshot_batch_limit": snapshotBatchLimit, "cleanup_failures": s.CleanupFailures(), "storage_failures": s.StoreFailures(), "dropped_records": s.Dropped(), "sdk_http_failures": s.SDKHTTPFailures(), "sdk_http_refused": s.ExportRefusal(), "sdk_submissions_dropped": s.SDKSubmissionsDropped(), "flush_status": s.FlushStatus(), "delivery": "unconfirmed"}
+}
+
+// AdmitLine implements reporting.LineSink.
+func (s *Service) AdmitLine() bool {
+	return s.LogReporting() && s.signals != nil && s.signals.logs && s.admitSignal(0)
+}
+
+// CaptureLine implements reporting.LineSink: one line of the server's own log.
+func (s *Service) CaptureLine(line reporting.Line) {
+	if !s.beginAdmission() {
+		return
+	}
+	defer s.endAdmission()
+	line.WithDropped(s.signals.dropped[0].Load(), &s.signals.toldLogs).Emit(s.signalContext(context.Background(), ""))
+}
+
+// CaptureNodeLines passes on log lines of a relay's or an edge's own program (component). node is where they came from. What a
+// line may hold is checked again here, and they have no error text, as the node's error reports.
+func (s *Service) CaptureNodeLines(node, component string, lines []reporting.Line) {
+	if s == nil || s.signals == nil || !s.signals.logs || !tokenPattern.MatchString(node) || !s.beginAdmission() {
+		return
+	}
+	defer s.endAdmission()
+	kind := 4
+	if component == clientreport.Edge {
+		kind = 5
+	}
+	ctx := sentry.SetHubOnContext(context.Background(), sentry.NewHub(s.trackerFor(component), sentry.NewScope()))
+	for _, line := range lines {
+		clean, ok := line.Clean()
+		if !ok || !s.admitSignal(kind) {
+			continue
+		}
+		delete(clean.Fields, "error")
+		clean.Fields["component"], clean.Fields["node"] = component, node
+		clean.Emit(ctx)
+	}
 }
 
 func (s *Service) cleanLog(l *sentry.Log) *sentry.Log {
-	if l == nil || !s.signals.logs || l.Body != "paperboat.operation" {
+	if l == nil || !s.signals.logs {
 		return nil
 	}
-	op, outcome := l.Attributes["operation"].AsString(), l.Attributes["outcome"].AsString()
-	if !validOperation(op) || !validOutcome(outcome) {
-		return nil
+	component := l.Attributes["component"].AsString()
+	attrs := map[string]attribute.Value{"component": attribute.StringValue("paperboat-server"), "release": attribute.StringValue(s.release)}
+	if component == clientreport.Relay || component == clientreport.Edge {
+		attrs = map[string]attribute.Value{"component": attribute.StringValue(component)}
+		if node := l.Attributes["node"].AsString(); tokenPattern.MatchString(node) {
+			attrs["node"] = attribute.StringValue(node)
+		}
 	}
-	attrs := map[string]attribute.Value{"component": attribute.StringValue("paperboat-server"), "operation": attribute.StringValue(op), "outcome": attribute.StringValue(outcome), "release": attribute.StringValue(s.release)}
 	s.signalIdentity(attrs)
 	s.fleetAttributes(attrs)
-	ref := l.Attributes["support_reference"].AsString()
-	if ValidReference(ref) {
-		attrs["support_reference"] = attribute.StringValue(ref)
+	if attrs["component"].AsString() != "paperboat-server" {
+		delete(attrs, "sentry.release") // the server's
 	}
-	level, severity := sentry.LogLevelInfo, 9
-	if outcome == "failed" {
-		level, severity = sentry.LogLevelError, 17
-	} else if outcome == "rejected" {
-		level, severity = sentry.LogLevelWarn, 13
-	}
-	return &sentry.Log{Timestamp: l.Timestamp, TraceID: l.TraceID, SpanID: l.SpanID, Level: level, Severity: severity, Body: "paperboat.operation", Attributes: attrs}
+	return reporting.CleanLog(l, attrs)
 }
 func (s *Service) cleanMetric(m *sentry.Metric) *sentry.Metric {
 	if m == nil || !s.signals.metrics {

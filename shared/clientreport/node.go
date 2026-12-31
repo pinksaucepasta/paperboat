@@ -25,6 +25,10 @@ const (
 	Edge  = "paperboat-edge"
 	// NodePath is the server's intake for them.
 	NodePath = "/v1/nodes/error-reports"
+	// NodeLinesPath is the server's intake for their log lines.
+	NodeLinesPath = "/v1/nodes/log-lines"
+	// MaxNodeLines is how many lines one request holds, and MaxNodeLinesBytes how long it may be.
+	MaxNodeLines, MaxNodeLinesBytes = 100, 128 << 10
 	// MaxAge is how old a failure may be when its report arrives.
 	MaxAge = 7 * 24 * time.Hour
 )
@@ -33,6 +37,11 @@ const (
 type NodeReport struct {
 	Report
 	AgeSeconds int64 `json:"age_seconds,omitempty"`
+}
+
+// NodeLines are log lines of a relay or an edge, in the order they were written.
+type NodeLines struct {
+	Lines []reporting.Line `json:"lines"`
 }
 
 // ValidNode is whether every field holds only what a relay's or an edge's own reports can hold.
@@ -95,6 +104,7 @@ const (
 	firstRetry   = 5 * time.Second
 	longestRetry = 5 * time.Minute
 	sendTimeout  = 5 * time.Second
+	linesEvery   = 10 * time.Second
 	maxStateFile = maxWaiting * (MaxBytes + 64)
 )
 
@@ -112,6 +122,8 @@ type NodeSender struct {
 	credential  string
 	client      *http.Client
 	path        string
+	lines       []reporting.Line
+	lost        uint64        // lines that did not arrive and that no line said yet
 	sending     chan struct{} // holds one value while a drain runs, which alone takes reports off waiting
 	wake, ended chan struct{}
 	end         sync.Once
@@ -138,6 +150,7 @@ func (s *NodeSender) UseServer(server, credential string, client *http.Client, p
 	s.mu.Unlock()
 	if first {
 		go s.run()
+		go s.runLines()
 	}
 }
 
@@ -223,13 +236,65 @@ func send(ctx context.Context, server, credential string, client *http.Client, n
 	if age > MaxAge {
 		return nil
 	}
-	body, err := json.Marshal(NodeReport{Report: next.Report, AgeSeconds: int64(age / time.Second)})
+	return post(ctx, server+NodePath, credential, client, NodeReport{Report: next.Report, AgeSeconds: int64(age / time.Second)})
+}
+
+// SendLine keeps a clean log line for the next batch.
+func (s *NodeSender) SendLine(line reporting.Line) {
+	delete(line.Fields, "error") // like a node's error report: no error text
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	if len(s.lines) == MaxNodeLines {
+		s.lost++
+		return
+	}
+	s.lines = append(s.lines, line)
+}
+
+func (s *NodeSender) runLines() {
+	tick := time.NewTicker(linesEvery)
+	defer tick.Stop()
+	for {
+		select {
+		case <-tick.C:
+			_ = s.sendLines(context.Background())
+		case <-s.ended:
+			return
+		}
+	}
+}
+
+// sendLines sends the lines since the last time. They are not kept for a server that is away: the node's journal has them.
+func (s *NodeSender) sendLines(ctx context.Context) error {
+	s.mu.Lock()
+	lines, lost, server, credential, client := s.lines, s.lost, s.server, s.credential, s.client
+	if len(lines) == 0 || server == "" {
+		s.mu.Unlock()
+		return nil
+	}
+	s.lines, s.lost = nil, 0
+	s.mu.Unlock()
+	if lost > 0 {
+		earlier, _ := strconv.ParseUint(lines[0].Fields[reporting.LinesDropped], 10, 63)
+		lines[0].Fields[reporting.LinesDropped] = strconv.FormatUint(earlier+lost, 10)
+	}
+	err := post(ctx, server+NodeLinesPath, credential, client, NodeLines{Lines: lines})
+	if err != nil {
+		s.mu.Lock()
+		s.lost += lost + uint64(len(lines))
+		s.mu.Unlock()
+	}
+	return err
+}
+
+func post(ctx context.Context, address, credential string, client *http.Client, content any) error {
+	body, err := json.Marshal(content)
 	if err != nil {
 		return nil // it can never be sent
 	}
 	ctx, cancel := context.WithTimeout(ctx, sendTimeout)
 	defer cancel()
-	request, err := http.NewRequestWithContext(ctx, http.MethodPost, server+NodePath, bytes.NewReader(body))
+	request, err := http.NewRequestWithContext(ctx, http.MethodPost, address, bytes.NewReader(body))
 	if err != nil {
 		return err
 	}
@@ -271,8 +336,11 @@ func (s *NodeSender) save() {
 
 func (s *NodeSender) Configure(sentry.ClientOptions) {}
 
-// FlushWithContext tries once to send what waits; what does not arrive is kept in the file.
-func (s *NodeSender) FlushWithContext(ctx context.Context) bool { return s.drain(ctx) == nil }
+// FlushWithContext tries once to send what waits; the reports that do not arrive are kept in the file.
+func (s *NodeSender) FlushWithContext(ctx context.Context) bool {
+	sent := s.drain(ctx) == nil
+	return s.sendLines(ctx) == nil && sent
+}
 
 func (s *NodeSender) Flush(timeout time.Duration) bool {
 	ctx, cancel := context.WithTimeout(context.Background(), timeout)

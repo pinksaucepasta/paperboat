@@ -7,6 +7,7 @@ import (
 	"net/http/httptest"
 	"os"
 	"path/filepath"
+	"strconv"
 	"strings"
 	"sync"
 	"testing"
@@ -137,5 +138,43 @@ func TestWaitingReportsAreBounded(t *testing.T) {
 	sender.Close()
 	if len(sender.waiting) != maxWaiting {
 		t.Fatalf("%d wait", len(sender.waiting))
+	}
+}
+
+// Log lines go to the server in batches; those that found no server are counted in the next one, and a node's error text stays there.
+func TestANodesLogLinesGoToItsServer(t *testing.T) {
+	var mu sync.Mutex
+	var got []reporting.Line
+	up := false
+	listener := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		mu.Lock()
+		defer mu.Unlock()
+		var sent NodeLines
+		if !up || r.URL.Path != NodeLinesPath || json.NewDecoder(r.Body).Decode(&sent) != nil {
+			w.WriteHeader(http.StatusServiceUnavailable)
+			return
+		}
+		got = append(got, sent.Lines...)
+	}))
+	defer listener.Close()
+	sender := NewNodeSender()
+	defer sender.Close()
+	sender.UseServer(listener.URL, "credential", listener.Client(), filepath.Join(t.TempDir(), reporting.ServerQueueFile))
+	line := func() reporting.Line {
+		return reporting.Line{Level: "info", Message: "started", Fields: map[string]string{"error": "text", "status": "200"}}
+	}
+	for range MaxNodeLines + 5 {
+		sender.SendLine(line())
+	}
+	sender.Flush(time.Second)
+	mu.Lock()
+	up = true
+	mu.Unlock()
+	sender.SendLine(line())
+	sender.Flush(time.Second)
+	mu.Lock()
+	defer mu.Unlock()
+	if len(got) != 1 || got[0].Fields["error"] != "" || got[0].Fields["status"] != "200" || got[0].Fields[reporting.LinesDropped] != strconv.Itoa(MaxNodeLines+5) {
+		t.Fatalf("%+v", got)
 	}
 }

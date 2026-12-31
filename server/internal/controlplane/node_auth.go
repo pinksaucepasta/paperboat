@@ -52,8 +52,8 @@ func (s *EdgeService) authorizeNodeRequest(r *http.Request) (bool, error) {
 		// The distribution hub binds the queue to this credential's node itself.
 		return true, nil
 	}
-	if r.Method == http.MethodPost && r.URL.Path == clientreport.NodePath {
-		// The report names no node: it is always the credential's own.
+	if r.Method == http.MethodPost && (r.URL.Path == clientreport.NodePath || r.URL.Path == clientreport.NodeLinesPath) {
+		// What it sends names no node: it is always the credential's own.
 		*r = *r.WithContext(context.WithValue(r.Context(), reportingNodeKey{}, node))
 		return true, nil
 	}

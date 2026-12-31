@@ -2,7 +2,7 @@
 """Write shared/redact/errorwords.txt: the words an error text may keep when it leaves a machine (redact.ErrorText).
 
 The list is the wording of the programs' own error strings (the literals of errors.New, Errorf and error constructors
-in non-test Go files), their snake_case literals (error codes and the like) and package names, plus the fixed wording of the Go runtime, standard library and network dependencies below. A word
+in non-test Go files) and log messages, their snake_case literals (error codes and the like) and package names, plus the fixed wording of the Go runtime, standard library and network dependencies below. A word
 that is not listed is redacted, so a missing word costs detail, never privacy. Never add a word that could name a
 person, an organisation, a machine or a customer's resource.
 
@@ -76,6 +76,8 @@ TOKEN = re.compile(r"\"(?:[^\"\\\n]|\\.)*\"|`[^`]*`|'(?:[^'\\\n]|\\.)+'|(//[^\n]
 
 CONSTRUCTORS = r"(?:errors\.New|[A-Za-z]*Errorf|[A-Za-z]*[Ee]rror(?:String)?|commandError|safeJobMonitorFailure|usageError)\(\s*"
 LITERAL = r"(\"(?:[^\"\\\n]|\\.)*\"|`[^`]*`)"
+# The fixed message of a log line: log.Warn("text"), log.InfoContext(ctx, "text").
+MESSAGE = re.compile(r"\.(?:Debug|Info|Warn|Error)(?:Context\(\s*[^,\"\n]+,|\()\s*" + LITERAL)
 WORD = re.compile(r"[A-Za-z]+(?:[-_][A-Za-z0-9]+)*")
 
 
@@ -121,8 +123,9 @@ def generate():
             words.add(base)
         with open(name, encoding="utf-8") as source:
             text = without_comments(source.read())
-        for match in call.finditer(text):
-            words.update(words_of(match.group(1)[1:-1]))
+        for pattern in (call, MESSAGE):
+            for match in pattern.finditer(text):
+                words.update(words_of(match.group(1)[1:-1]))
         words.update(code for code in CODE.findall(text) if len(code) <= 64)
         words.update(code for codes in CODES.findall(text) for code in codes.split() if "_" in code and len(code) <= 64)
     words -= DENY

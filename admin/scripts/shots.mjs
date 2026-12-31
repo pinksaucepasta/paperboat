@@ -76,6 +76,7 @@ export const pages = [
   ["errors", "/errors"],
   ["errors-tracker", "/errors?tab=tracker"],
   ["errors-slow", "/errors?tab=slow"],
+  ["errors-logs", "/errors?tab=logs"],
   ["error", `/errors/${reference("err")}`],
   [
     "error-all-frames",

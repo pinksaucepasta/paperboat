@@ -681,9 +681,8 @@ func Default() Config {
 		Reporting: Reporting{
 			Enabled: reportingEnabled,
 			Release: DefaultSentryRelease,
-			// Logs and metrics stay off (the server's own logs already go to journald, and the log bridge sends its Error records as
-			// events): errors and sampled traces only.
-			LogsEnabled: new(false), MetricsEnabled: new(false), TracesSampleRate: new(DefaultTracesSampleRate),
+			// Metrics stay off: nothing shows them.
+			LogsEnabled: new(true), MetricsEnabled: new(false), TracesSampleRate: new(DefaultTracesSampleRate),
 		},
 		Environment:     EnvironmentDevelopment,
 		BrowserSessions: DefaultBrowserSessions(),

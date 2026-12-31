@@ -35,6 +35,10 @@ const (
 	trackerConnections = 5
 	// TrackerProjectEvents is how many events a project may send in a day (UTC).
 	TrackerProjectEvents = 5000
+	// trackerProjectLines is the same for log lines, of which our programs send at most 86,400 (reporting.MaxLinesPerMinute).
+	trackerProjectLines = 100000
+	// trackerLogDays is how long log lines are kept.
+	trackerLogDays = 7
 	// trackerBytes is how large its database may grow; past it nothing new is taken until old events ran out.
 	trackerBytes = 5 << 30
 	// trackerFreeBytes must stay free on the disk, or the tracker is stopped.
@@ -190,6 +194,7 @@ func trackerEnvironment(host, connection string, keys TrackerKeys) string {
 		"DATABASE_POOL_MIN_SIZE=1",
 		"DATABASE_POOL_MAX_SIZE=" + strconv.Itoa(trackerConnections),
 		"GLITCHTIP_RETENTION_DAYS=" + strconv.Itoa(trackerDays),
+		"GLITCHTIP_LOG_RETENTION_DAYS=" + strconv.Itoa(trackerLogDays),
 		"ENABLE_USER_REGISTRATION=false",
 		"ENABLE_ORGANIZATION_CREATION=false",
 		"GLITCHTIP_ENABLE_UPTIME=false", // the server's own Problems page does that
@@ -317,16 +322,16 @@ func trackerShell(ctx context.Context, name, script string, input func(io.Writer
 // TrackerLimits is the statement that holds the tracker to its share: a project over its number for the day, or everything while
 // the database is too large, is answered with "too many" until that is over. A throttle the owner set by hand stays.
 func TrackerLimits() string {
-	return fmt.Sprintf(`with today as (select project_id, sum(count) as events from (
-  select project_id, date, count from projects_issueeventprojecthourlystatistic union all
-  select project_id, date, count from projects_transactioneventprojecthourlystatistic union all
-  select project_id, date, count from projects_logprojecthourlystatistic) s
+	return fmt.Sprintf(`with today as (select project_id, sum(events) as events, sum(lines) as lines from (
+  select project_id, date, count as events, 0 as lines from projects_issueeventprojecthourlystatistic union all
+  select project_id, date, count, 0 from projects_transactioneventprojecthourlystatistic union all
+  select project_id, date, 0, count from projects_logprojecthourlystatistic) s
  where date >= date_trunc('day', now(), 'UTC') group by project_id),
-over as (select p.id, coalesce(t.events, 0) >= %d as full from projects_project p left join today t on t.project_id = p.id),
+over as (select p.id, coalesce(t.events, 0) >= %d or coalesce(t.lines, 0) >= %d as full from projects_project p left join today t on t.project_id = p.id),
 changed as (update projects_project p set event_throttle_rate = case when o.full then 100 else 0 end from over o
  where o.id = p.id and (o.full and p.event_throttle_rate < 100 or not o.full and p.event_throttle_rate = 100) returning p.id)
 update organizations_ext_organization set is_accepting_events = pg_database_size(current_database()) < %d
- where is_accepting_events <> (pg_database_size(current_database()) < %d);`, TrackerProjectEvents, int64(trackerBytes), int64(trackerBytes))
+ where is_accepting_events <> (pg_database_size(current_database()) < %d);`, TrackerProjectEvents, trackerProjectLines, int64(trackerBytes), int64(trackerBytes))
 }
 
 // TrackerSQL runs a statement in the tracker's database (main sets it: this package does not know PostgreSQL).

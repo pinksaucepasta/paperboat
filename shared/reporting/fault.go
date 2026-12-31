@@ -268,12 +268,12 @@ func (r *Reporter) observeFailure(ctx context.Context, definition string, err er
 	} else {
 		writeLocalFault(fault)
 	}
+	r.captureFaultLine(fault)
 	if !r.beginSubmit() {
 		return fault
 	}
 	defer r.fence.End()
 	ctx = sentry.SetHubOnContext(ctx, r.hub)
-	r.captureFaultLog(ctx, fault)
 	if r.metrics && r.permit(&r.metricsSent, &r.droppedMetrics, maxDetailMetrics) {
 		meter := sentry.NewMeter(ctx)
 		meter.SetAttributes(attribute.String("component", r.component), attribute.String("operation", fault.Operation), attribute.String("outcome", fault.Outcome), attribute.String("code", fault.Code))
@@ -318,53 +318,21 @@ func (r *Reporter) observeFailure(ctx context.Context, definition string, err er
 	return fault
 }
 
-func (r *Reporter) captureFaultLog(ctx context.Context, fault Fault) {
-	if r == nil || !r.enabled || r.hub == nil || !r.logs || !r.permit(&r.logsSent, &r.droppedLogs, maxLogs) {
+// captureFaultLine sends the fault as the log line it is in the journal.
+func (r *Reporter) captureFaultLine(fault Fault) {
+	if !r.AdmitLine() {
 		return
 	}
-	ctx = sentry.SetHubOnContext(ctx, r.hub)
-	logger := sentry.NewLogger(ctx)
-	entry := logger.Error()
-	if fault.Severity == "info" {
-		entry = logger.Info()
-	}
-	attrs := []attribute.Builder{
-		attribute.String("component", fault.Component), attribute.String("operation", fault.Operation),
-		attribute.String("stage", fault.Stage), attribute.String("name", fault.Name),
-		attribute.String("outcome", fault.Outcome), attribute.String("code", fault.Code),
-		attribute.String("cause", fault.Cause), attribute.String("error_type", fault.ErrorType),
-		attribute.String("support_reference", fault.SupportReference), attribute.String("correlation_id", fault.CorrelationID),
-		attribute.String("error_chain", strings.Join(fault.ErrorChain, ",")),
+	line := Line{At: fault.At, Level: "error", Message: "paperboat service failure", Reference: fault.SupportReference, Fields: map[string]string{
+		"operation": fault.Operation, "stage": fault.Stage, "code": fault.Code, "cause": fault.Cause, "error_type": fault.ErrorType, "outcome": fault.Outcome,
+	}}
+	if fault.Severity == "warning" || fault.Severity == "info" {
+		line.Level = strings.TrimSuffix(fault.Severity, "ing")
 	}
 	if fault.ErrorMessage != "" {
-		attrs = append(attrs, attribute.String("error_message", fault.ErrorMessage))
+		line.Fields["error"] = fault.ErrorMessage
 	}
-	if fault.Errno > 0 {
-		attrs = append(attrs, attribute.String("errno", strconv.Itoa(fault.Errno)))
-	}
-	if fault.HTTPStatus >= http.StatusBadRequest && fault.HTTPStatus <= 599 {
-		attrs = append(attrs, attribute.String("http_status", strconv.Itoa(fault.HTTPStatus)))
-	}
-	if fault.SourceFile != "" {
-		attrs = append(attrs, attribute.String("source_file", fault.SourceFile))
-	}
-	if fault.SourceFunction != "" {
-		attrs = append(attrs, attribute.String("source_function", fault.SourceFunction))
-	}
-	if fault.SourceLine > 0 {
-		attrs = append(attrs, attribute.String("source_line", strconv.Itoa(fault.SourceLine)))
-	}
-	if fault.Path != "" {
-		attrs = append(attrs, attribute.String("path", fault.Path))
-	}
-	if fault.Responder != "" || fault.ResponseBody != "" {
-		attrs = append(attrs, attribute.String("responder", fault.Responder), attribute.String("response_body", fault.ResponseBody))
-	}
-	logger.SetAttributes(attrs...)
-	if fault.Severity == "warning" {
-		entry = logger.Warn()
-	}
-	entry.Emit("paperboat.operation")
+	r.CaptureLine(line)
 }
 
 func projectFault(component string, definition Definition, reference string, err error) Fault {

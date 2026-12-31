@@ -5,7 +5,7 @@ import { ErrorsList } from "@/components/customers/errors"
 import { CursorTable } from "@/components/cursor-table"
 import { Name } from "@/components/data-table"
 import { ListToolbar } from "@/components/list-toolbar"
-import { errorHref, trackerHref } from "@/components/links"
+import { errorHref, RecordLink, trackerHref } from "@/components/links"
 import { Page, Tabbed } from "@/components/page"
 import { Time } from "@/components/time"
 import { useFeature, type Data } from "@/lib/api"
@@ -19,12 +19,16 @@ export default function ErrorsPage() {
   const router = useRouter()
   const tracker = useFeature("error_tracker")
   const [typed, setTyped, asked] = useUrlSearch("q")
-  const [tab, setTab] = useTab(tracker ? (["shown", "tracker", "slow"] as const) : (["shown"] as const))
+  const [tab, setTab] = useTab(tracker ? (["shown", "tracker", "slow", "logs"] as const) : (["shown"] as const))
   const [show, setShow] = useUrlParam("show", "failures")
+  const [part, setPart] = useUrlParam("part", "")
+  const [level, setLevel] = useUrlParam("level", "")
+  const [hours, setHours] = useUrlParam("hours", "")
+  const logs = tab === "logs"
   const request = requestIn(asked)
   const search = (text: string) => {
     const reference = referenceIn(text)
-    if (reference) router.push(errorHref(reference))
+    if (reference && !logs) router.push(errorHref(reference))
     else setTyped(text)
   }
   const list =
@@ -38,23 +42,51 @@ export default function ErrorsPage() {
   return (
     <Page title="Errors">
       <ListToolbar
-        search={{ value: typed, onChange: search, placeholder: "Paste a reference (support_…, request_…)" }}
+        search={{
+          value: typed,
+          onChange: search,
+          placeholder: logs ? "Search the log" : "Paste a reference (support_…, request_…)",
+        }}
         filters={
-          asked || tab !== "shown"
-            ? []
-            : [
+          logs
+            ? [
                 {
-                  key: "show",
-                  label: "Show",
-                  value: show,
-                  onChange: (v) => setShow(v ?? "failures"),
-                  options: { failures: "Failures", all: "Failures and refusals" },
-                  required: true,
+                  key: "part",
+                  label: "Part",
+                  value: part || undefined,
+                  onChange: (v) => setPart(v ?? ""),
+                  options: logParts,
+                },
+                {
+                  key: "level",
+                  label: "Level",
+                  value: level || undefined,
+                  onChange: (v) => setLevel(v ?? ""),
+                  options: { warn: "Warnings and errors", error: "Errors" },
+                },
+                {
+                  key: "hours",
+                  label: "When",
+                  value: hours || undefined,
+                  onChange: (v) => setHours(v ?? ""),
+                  options: { "1": "Last hour", "24": "Last 24 hours" },
                 },
               ]
+            : asked || tab !== "shown"
+              ? []
+              : [
+                  {
+                    key: "show",
+                    label: "Show",
+                    value: show,
+                    onChange: (v) => setShow(v ?? "failures"),
+                    options: { failures: "Failures", all: "Failures and refusals" },
+                    required: true,
+                  },
+                ]
         }
       />
-      {tracker && !asked ? (
+      {tracker && (!asked || logs) ? (
         <Tabbed
           label="Errors"
           value={tab}
@@ -63,9 +95,18 @@ export default function ErrorsPage() {
             { id: "shown", title: "Shown to people" },
             { id: "tracker", title: "All failures" },
             { id: "slow", title: "Slow requests" },
+            { id: "logs", title: "Logs" },
           ]}
         >
-          {tab === "tracker" ? <TrackerIssues /> : tab === "slow" ? <SlowRequests /> : list}
+          {tab === "tracker" ? (
+            <TrackerIssues />
+          ) : tab === "slow" ? (
+            <SlowRequests />
+          ) : logs ? (
+            <Logs filter={{ q: asked, part, level, hours }} />
+          ) : (
+            list
+          )}
         </Tabbed>
       ) : (
         list
@@ -145,6 +186,51 @@ function SlowRequests() {
           className: "hidden w-32 xl:table-cell xl:w-[14%]",
           cell: (r) => <Time iso={r.last_seen} relative />,
         },
+      ]}
+    />
+  )
+}
+
+/** The parts that send their log lines: the error tracker's projects. */
+const logParts = { server: "Server", console: "Console", relay: "Relays", edge: "Edges" }
+const logLevels: Record<string, string> = { info: "Info", warn: "Warning", error: "Error", fatal: "Error" }
+
+type LogLine = Data<"/v1/admin/sentry/logs">["items"][number]
+
+/** What the programs wrote to their logs, the newest first. A line with a reference leads to the error of the same request. */
+function Logs({ filter }: { filter: Record<string, string> }) {
+  const list = useCursorList<Data<"/v1/admin/sentry/logs">>("/v1/admin/sentry/logs", filter, { refetchMs: 60_000 })
+  return (
+    <CursorTable
+      what="the logs"
+      list={list}
+      rows={(d) => d.items}
+      rowKey={(l: LogLine) => l.id}
+      empty="No log lines."
+      columns={[
+        {
+          header: "Text",
+          cell: (l) => (
+            <div className="min-w-0">
+              <Name onOpen={() => window.open(l.url, "_blank", "noopener,noreferrer")} title={l.text} />
+              <p className="truncate text-xs text-muted-foreground">
+                {l.support_reference && (
+                  <RecordLink href={errorHref(l.support_reference)}>Error of this request</RecordLink>
+                )}{" "}
+                {Object.entries(l.fields)
+                  .map(([name, value]) => `${name} ${value}`)
+                  .join(", ")}
+              </p>
+            </div>
+          ),
+        },
+        {
+          header: "Part",
+          className: "hidden w-24 sm:table-cell xl:w-[12%]",
+          cell: (l) => logParts[l.project as keyof typeof logParts] ?? l.project,
+        },
+        { header: "Level", className: "w-24 xl:w-[12%]", cell: (l) => logLevels[l.level] ?? l.level },
+        { header: "Time", className: "w-28 sm:w-32 xl:w-[14%]", cell: (l) => <Time iso={l.at} relative /> },
       ]}
     />
   )

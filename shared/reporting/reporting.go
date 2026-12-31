@@ -29,8 +29,6 @@ import (
 const (
 	maxEvents = 8
 	maxTraces = 128
-	// maxLogs per minute: edge and relay log every failure and observation once they carry a DSN.
-	maxLogs = 30
 	// The pinned SDK metric queue holds 100 items. Reserve 64 cumulative
 	// snapshots and eight drop/enable gauges; detailed signals get 28 items.
 	maxDetailMetrics = 100 - maxSnapshots - 8
@@ -72,7 +70,7 @@ type Reporter struct {
 	snapshotCursor        atomic.Uint64
 	tracesSent            atomic.Uint32
 	window                MinuteCounter // under quotaMu
-	droppedLogs           atomic.Uint64
+	droppedLogs, toldLogs atomic.Uint64
 	droppedMetrics        atomic.Uint64
 	droppedErrors         atomic.Uint64
 	droppedTraces         atomic.Uint64
@@ -87,13 +85,15 @@ type Reporter struct {
 type ServerTransport interface {
 	sentry.Transport
 	UseServer(server, credential string, client *http.Client, path string)
+	// SendLine takes a clean log line and never waits.
+	SendLine(Line)
 }
 
 // ServerQueueFile keeps the reports that wait for the server, in a node program's durable state directory.
 const ServerQueueFile = "waiting-reports.json"
 
 // NewNode is NewOrDisabled for a relay or an edge: its errors go to the tracker it was given, else through server to the
-// server it is connected to, and then nothing but errors does.
+// server it is connected to, and then only errors and log lines do.
 func NewNode(component string, server ServerTransport) (*Reporter, error) {
 	return orDisabled(component)(newOnNode(component, NodeName(), server))
 }
@@ -202,6 +202,7 @@ func newOnNode(component, nodeName string, server ServerTransport) (*Reporter, e
 		nodeName = ""
 	}
 	if builtIn {
+		logs = false // a program's log goes to its owner's tracker only, never to ours
 		environment, region, instance, node = "self-hosted", "", "", ""
 		if !installationPattern.MatchString(nodeName) {
 			nodeName = ""
@@ -214,7 +215,7 @@ func newOnNode(component, nodeName string, server ServerTransport) (*Reporter, e
 	config := options(component, release, dsn, transport)
 	if toServer {
 		config.Transport = server
-		logs, metrics, traceRate = false, false, 0
+		metrics, traceRate = false, 0
 	}
 	config.BeforeSend = func(event *sentry.Event, _ *sentry.EventHint) *sentry.Event {
 		clean := sanitizeEnvironment(event, component, release, environment, region, instance, node, nodeName)
@@ -224,11 +225,9 @@ func newOnNode(component, nodeName string, server ServerTransport) (*Reporter, e
 		return clean
 	}
 	config.BeforeSendLog = func(log *sentry.Log) *sentry.Log {
-		clean := sanitizeLog(log, component, release, environment, region, instance, node, nodeName)
-		if clean != nil && builtIn {
-			delete(clean.Attributes, "error_message")
-		}
-		return clean
+		attrs := map[string]attribute.Value{"component": attribute.StringValue(component), "sentry.release": attribute.StringValue(release), "sentry.environment": attribute.StringValue(environment)}
+		addFleetAttributes(attrs, []string{region, instance, node, nodeName})
+		return CleanLog(log, attrs)
 	}
 	config.BeforeSendMetric = func(metric *sentry.Metric) *sentry.Metric {
 		return sanitizeMetric(metric, component, release, environment, region, instance, node, nodeName)
@@ -422,7 +421,7 @@ func options(component, release, dsn string, transport sentry.Transport) sentry.
 		BeforeSend: func(event *sentry.Event, _ *sentry.EventHint) *sentry.Event {
 			return sanitize(event, component, release)
 		},
-		BeforeSendLog:    func(log *sentry.Log) *sentry.Log { return sanitizeLog(log, component, release, "") },
+		BeforeSendLog:    func(log *sentry.Log) *sentry.Log { return CleanLog(log, nil) },
 		BeforeSendMetric: func(metric *sentry.Metric) *sentry.Metric { return sanitizeMetric(metric, component, release, "") },
 		BeforeSendTransaction: func(event *sentry.Event, _ *sentry.EventHint) *sentry.Event {
 			return sanitizeTransaction(event, component, release, "")
@@ -430,86 +429,6 @@ func options(component, release, dsn string, transport sentry.Transport) sentry.
 	}
 }
 
-func sanitizeLog(log *sentry.Log, component, release, environment string, fleet ...string) *sentry.Log {
-	if log == nil {
-		return nil
-	}
-	operation := attributeString(log.Attributes, "operation")
-	outcome := attributeString(log.Attributes, "outcome")
-	code := attributeString(log.Attributes, "code")
-	reference := attributeString(log.Attributes, "support_reference")
-	if !operations[operation] || !outcomes[outcome] || !codes[code] || (reference != "" && !validReference(reference)) {
-		return nil
-	}
-	stage := attributeString(log.Attributes, "stage")
-	cause := attributeString(log.Attributes, "cause")
-	errorType := attributeString(log.Attributes, "error_type")
-	correlationID := attributeString(log.Attributes, "correlation_id")
-	errorChain := attributeString(log.Attributes, "error_chain")
-	errno := attributeString(log.Attributes, "errno")
-	httpStatus := attributeString(log.Attributes, "http_status")
-	sourceFile := attributeString(log.Attributes, "source_file")
-	sourceFunction := attributeString(log.Attributes, "source_function")
-	sourceLine := attributeString(log.Attributes, "source_line")
-	if (reference != "" && !validReference(reference)) || (correlationID != "" && (!validReference(correlationID) || correlationID != reference)) {
-		return nil
-	}
-	if stage != "" || cause != "" || errorType != "" {
-		if !validStage(stage) || !validCause(cause) || !validErrorType(errorType) || outcome != "failed" && outcome != "canceled" && outcome != "rejected" {
-			return nil
-		}
-	}
-	if errorChain != "" && !validTypeChain(errorChain) || errno != "" && !validErrno(errno) || httpStatus != "" && !validHTTPStatus(httpStatus) {
-		return nil
-	}
-	if sourceFile != "" && !ValidSourceFile(sourceFile) || sourceFunction != "" && !validSourceFunction(sourceFunction) || sourceLine != "" && !validErrno(sourceLine) {
-		return nil
-	}
-	if sourceFile != "" || sourceFunction != "" || sourceLine != "" {
-		if sourceFile == "" || sourceFunction == "" || sourceLine == "" {
-			return nil
-		}
-	}
-	level, severity := sentry.LogLevelInfo, sentry.LogSeverityInfo
-	if outcome == "failed" {
-		level, severity = sentry.LogLevelError, sentry.LogSeverityError
-	} else if outcome == "rejected" {
-		level, severity = sentry.LogLevelWarn, sentry.LogSeverityWarning
-	}
-	attrs := map[string]attribute.Value{"component": attribute.StringValue(component), "sentry.release": attribute.StringValue(release), "sentry.environment": attribute.StringValue(environment), "operation": attribute.StringValue(operation), "outcome": attribute.StringValue(outcome), "code": attribute.StringValue(code), "support_reference": attribute.StringValue(reference)}
-	if check := lifecycles[operation]; check != nil {
-		retry, lifecycleSeverity, ok := check(code, outcome)
-		if !ok {
-			return nil
-		}
-		attrs["retry"] = attribute.StringValue(retry)
-		switch lifecycleSeverity {
-		case "warn":
-			level, severity = sentry.LogLevelWarn, sentry.LogSeverityWarning
-		case "debug":
-			level, severity = sentry.LogLevelDebug, sentry.LogSeverityDebug
-		}
-	}
-	if reference != "" {
-		attrs["correlation_id"] = attribute.StringValue(reference)
-	}
-	if stage != "" {
-		attrs["stage"] = attribute.StringValue(stage)
-		attrs["name"] = attribute.StringValue(failureName(component, stage))
-		attrs["cause"] = attribute.StringValue(cause)
-		attrs["error_type"] = attribute.StringValue(errorType)
-	}
-	for key, value := range map[string]string{"error_chain": errorChain, "errno": errno, "http_status": httpStatus, "source_file": sourceFile, "source_function": sourceFunction, "source_line": sourceLine} {
-		if value != "" {
-			attrs[key] = attribute.StringValue(value)
-		}
-	}
-	if message := redact.ExportErrorText(attributeString(log.Attributes, "error_message")); message != "" {
-		attrs["error_message"] = attribute.StringValue(message)
-	}
-	addFleetAttributes(attrs, fleet)
-	return &sentry.Log{Timestamp: log.Timestamp, TraceID: log.TraceID, SpanID: log.SpanID, Level: level, Severity: severity, Body: "paperboat.operation", Attributes: attrs}
-}
 func sanitizeMetric(metric *sentry.Metric, component, release, environment string, fleet ...string) *sentry.Metric {
 	if metric == nil {
 		return nil
@@ -711,13 +630,6 @@ func (r *Reporter) Observe(ctx context.Context, operation, outcome, code, refere
 }
 
 func (r *Reporter) emitSignals(ctx context.Context, operation, outcome, code, reference string, duration time.Duration) {
-	if r.logs && r.permit(&r.logsSent, &r.droppedLogs, maxLogs) {
-		entry := sentry.NewLogger(ctx).Info()
-		if outcome == "failed" {
-			entry = sentry.NewLogger(ctx).Error()
-		}
-		entry.String("component", r.component).String("operation", operation).String("outcome", outcome).String("code", code).String("support_reference", reference).Emit("paperboat.operation")
-	}
 	items := uint32(1)
 	if duration >= 0 {
 		items++

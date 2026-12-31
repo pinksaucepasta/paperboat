@@ -559,6 +559,9 @@ while read -r dsn; do
   open errors "api/${dsn##*/}/store/" -H "X-Sentry-Auth: Sentry sentry_version=7, sentry_key=${key%%@*}" -d '{"level":"error","platform":"other","message":"from the install test"}' >/dev/null || fail "project ${dsn##*/} takes no error"
 done <<<"$given"
 until_reported server console admin edge relay pb app
+for _ in $(seq 60); do lines=$(tracker 'logs/?limit=200' | python3 -c 'import collections, json, sys; print(dict(collections.Counter(l["projectId"] for l in json.load(sys.stdin))))'); [[ $lines != *"1:"* ]] || break; sleep 2; done
+echo "measured: log lines by project $lines"
+[[ $lines == *"1:"* ]] || fail "the tracker holds no log line of the server"
 
 step "many errors at once, and a tracker that takes connections and never answers"
 key=$(sed -n 's,^https://\(.*\)@.*/7$,\1,p' <<<"$given") container=$(docker ps -qf name=-tracker)

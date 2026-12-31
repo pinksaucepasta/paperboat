@@ -26,10 +26,10 @@ CLI/daemon and browser reporting are opt-in; see their repository configuration 
 CLI local evidence uses the running daemon’s existing safe diagnostic ring. If that daemon
 is unavailable too, preserve the safe terminal/JSON output: no retained local report is
 guaranteed, and PB does not create a second unbounded spool.
-The server reports errors and samples traces at `config.DefaultTracesSampleRate` (0.1%; see its comment for the GlitchTip budget behind it); structured logs and metrics are off
+The server reports errors and samples traces at `config.DefaultTracesSampleRate` (0.1%; see its comment for the GlitchTip budget behind it) and sends its log lines from info up; metrics are off
 (`reporting.logs_enabled`, `reporting.metrics_enabled` and `reporting.traces_sample_rate` in Default()). The overall enable flag remains the
 consent/deployment switch; selecting products in Sentry does not turn it on.
-There is no automatic raw log forwarding, session replay or user payload capture.
+A log line leaves with fixed words and the fields `shared/reporting/line.go` allows, never as it was written. There is no session replay or user payload capture.
 Dashboard instrumentation is outside this milestone.
 
 ## APIs and authority
@@ -92,13 +92,13 @@ loss, storage outage, or expiration; keep the local safe diagnostic export when 
 | Relay/tunnel | Service and owned control dependencies, admission/session/carrier outcomes, capacity/health/backlog and existing cumulative traffic/usage metrics; see their operator runbooks |
 
 Errors, logs, transactions and application metrics are native Sentry SDK signals,
-not logs or counters disguised as exceptions. Logs have a fixed message and approved
-fields. Sampling traces does not suppress public PB references. Standard `sentry-trace`
+not logs or counters disguised as exceptions. A log line is a line of the program's own
+log, reduced to our own words and the fields `shared/reporting/line.go` names. Sampling traces does not suppress public PB references. Standard `sentry-trace`
 parentage is accepted on owned control requests; no baggage is imported and no trace
 headers are injected into encrypted peers or tunneled customer traffic. A relay sees
 transport operations and counts, not application content inside encrypted packets.
 
-Detailed operation logs/traces/metrics have independent process rate bounds: 600 logs,
+Detailed operation logs/traces/metrics have independent process rate bounds: 60 log lines,
 300 span starts and 600 detailed metric observations per minute. Cumulative snapshot
 exports have a separate 6,000-point minute admission budget. A combined snapshot
 rotates through at most 100 series every five seconds, plus startup and shutdown,
@@ -179,8 +179,9 @@ keep an unbounded fleet inside a fixed budget, and a pb transaction holds only t
 metrics, logs and failure events (with the support reference) already carry. `PB_SENTRY_TRACES_SAMPLE_RATE` still turns them on for
 one machine under investigation; any value above 0 also sends the kept routine requests, so use it on a single machine only.
 
-Structured logs stay off: the servers already write their logs to journald, and the log bridge sends their Error records as
-events, so GlitchTip logs would duplicate both and grow with every error loop.
+Log lines: a server, relay, edge or console process sends at most 60 a minute; what is left out is counted in the next line
+(`lines_dropped`) and stays in the journal. Measured on a small installation on 2026-12-31: 2,533 lines a day from the server, 1,140
+from the edge and 12 from the relay. The tracker pbh runs keeps them for seven days and takes at most 100,000 a day of one part.
 
 ### Hosted fleet attribution and metric meaning
 
