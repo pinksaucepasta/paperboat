@@ -151,7 +151,7 @@ export function createTeam(teamId: string, name: string) {
 }
 
 /**
- * Creating a team is paying first (NOTES.md "Teams"): the server returns Checkout for the seats,
+ * Creating a team is paying first: the server returns Checkout for the seats,
  * and the team exists once payment succeeds. Used when `billingLive.paidTeamCreate` is on.
  */
 export async function createPaidTeam(

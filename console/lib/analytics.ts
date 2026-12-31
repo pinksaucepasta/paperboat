@@ -9,7 +9,7 @@ import { serverReporting } from "@/lib/reporting"
  * Product analytics (PostHog), explicit events only: no autocapture, replay, cookies or SDK. An event carries the
  * account id, a per-tab session id, the path template without ids or names, browser, OS and device class; never an
  * email, name, command, file name or anything typed. Nothing is sent without a configured project, or with Do Not
- * Track, Global Privacy Control or the Settings switch off. The events are listed in NOTES.md.
+ * Track, Global Privacy Control or the Settings switch off.
  */
 type Properties = Record<string, string | number | boolean>
 

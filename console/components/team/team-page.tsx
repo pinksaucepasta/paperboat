@@ -279,7 +279,7 @@ function CreateTeamDialog({ open, onOpenChange }: { open: boolean; onOpenChange:
 
 const typedId = (text: string) => text.toLowerCase().replace(/[^a-z0-9-]/g, "-")
 
-/** Creating a team is paying first (NOTES.md "Teams"); on a server that sells no plans it takes just its name and ID. */
+/** Creating a team is paying first; on a server that sells no plans it takes just its name and ID. */
 function CreateTeamForm({ onCancel }: { onCancel: () => void }) {
   const queryClient = useQueryClient()
   const [name, setName] = useShellState("team/team-page.tsx:name", "")

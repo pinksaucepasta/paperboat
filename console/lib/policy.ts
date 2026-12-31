@@ -45,7 +45,7 @@ export class PolicyError extends ApiError {
   }
 }
 
-/** The server answers 404 (or 401 for an unknown path, NOTES.md) until the policy API is deployed. */
+/** The server answers 404 (or 401 for an unknown path) until the policy API is deployed. */
 export const notOnServer = "policy_unavailable"
 
 const sentences: Record<string, string> = {

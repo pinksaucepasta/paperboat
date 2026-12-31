@@ -5,8 +5,8 @@ import type { CodeAccess } from "@/lib/terminal/queries"
 import type { TerminalSession } from "@/lib/terminal/use-terminal-connection"
 
 /**
- * The server returns a join code only when it creates it, so the owner's browser keeps it until it expires (NOTES.md:
- * Terminals). Another browser sees "New code" instead.
+ * The server returns a join code only when it creates it, so the owner's browser keeps it until it expires.
+ * Another browser sees "New code" instead.
  */
 type Saved = { code: string; generation: number; expiresAt?: string }
 const prefix = "paperboat:terminal-code:"

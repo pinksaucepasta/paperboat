@@ -28,7 +28,7 @@ const request = cache(async () => {
   const workspace = selected && workspacePattern.test(selected) ? selected : "personal"
   const cookie = jar.toString()
   // Set when /me answers 401: the cookie is there but the session is over. Other reads are not
-  // asked: an unknown path also answers 401 (NOTES.md), and redirecting on it loops with AuthKit.
+  // asked: an unknown path also answers 401, and redirecting on it loops with AuthKit.
   const state: { ended: boolean; maintenance?: Maintenance } = { ended: false }
 
   const get = async <T>(path: string): Promise<T | undefined> => {
