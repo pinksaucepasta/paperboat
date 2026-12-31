@@ -349,12 +349,10 @@ func (p *DataCarrierPool) acceptCarrier(carrier *DataCarrier, target DataCarrier
 	}
 }
 
-// edgeDraining is make-before-break when an edge process hands over (edge install), as cloudflared
-// replaces a connection that got GracefulShutdown (connection/control.go, supervisor/tunnel.go):
-// carrier gets no new streams, its replacement to the same edge is dialed at once, and carrier
-// keeps its open streams until the edge closes it. The replacement dials the fallback (TCP)
-// transport first: the old edge process keeps the shared UDP socket until it exits, while the new
-// one accepts TCP from the goaway on.
+// edgeDraining is make-before-break when an edge process hands over: carrier gets no new streams, its
+// replacement to the same edge is dialed at once, and carrier keeps its open streams until the edge
+// closes it. The replacement dials TCP first: the old edge process keeps the shared UDP socket until
+// it exits, while the new one accepts TCP from the goaway on.
 func (p *DataCarrierPool) edgeDraining(carrier *DataCarrier) {
 	p.mu.Lock()
 	found := false
@@ -380,10 +378,9 @@ func (p *DataCarrierPool) edgeDraining(carrier *DataCarrier) {
 // replacement dials: the host's own drain bound (runtimeattachment carrierDrainGrace, 10 s).
 const healthDrainGrace = 10 * time.Second
 
-// drainForHealth is make-before-break for a carrier that missed its health pings but still has open streams (a
-// browser's websocket): it takes no new streams, the replacement dials at once, and the open streams get up to
-// healthDrainGrace to end before the caller closes it. Closing at once cut them (websocket close 1006, 12-04).
-// Prior art: cloudflared connection/control.go:137 (serve in-flight streams for the grace period).
+// drainForHealth is make-before-break for a carrier that missed its health pings but still has open
+// streams: it takes no new streams, the replacement dials at once, and the open streams get up to
+// healthDrainGrace to end before the caller closes it.
 func (p *DataCarrierPool) drainForHealth(carrier *DataCarrier) {
 	if carrier.ActiveStreams() == 0 {
 		return
@@ -417,8 +414,7 @@ func (p *DataCarrierPool) drainForHealth(carrier *DataCarrier) {
 const targetRefreshMargin = 5 * time.Second
 
 // targetsNeedRefresh is false while every slot holds a live carrier and the descriptor is not about to
-// expire: a healthy connector then makes no descriptor request (cloudflared applies remote config only
-// on a version change). Caller holds connectMu.
+// expire, so a healthy connector makes no descriptor request. Caller holds connectMu.
 func (p *DataCarrierPool) targetsNeedRefresh() bool {
 	if !p.targetExpiry.IsZero() && serverclock.Until(p.targetExpiry) < targetRefreshMargin {
 		return true

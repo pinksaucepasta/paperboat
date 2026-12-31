@@ -14,13 +14,11 @@ const CaptivePortalMessage = "A captive portal (Wi-Fi sign-in page) is blocking 
 
 const captiveProbeTimeout = 3 * time.Second
 
-// CaptivePortal reports whether a captive portal answers in place of the Paperboat server at baseURL. Call it only
-// after a request to the server failed: it asks the server's own health endpoint, https first, then plain http
-// (portals intercept plain http), and says yes only for an answer that is not the server's: a redirect to another
-// host, 511, or a 2xx page that is not the health answer. Any error or other status says no, so a plain outage is
-// never called a portal. Prior art: tailscale net/captivedetection (probe its own endpoint, no redirects, short
-// timeout, compare the answer); the endpoint here is ours, from the configured server URL. httpClient nil uses the
-// process client (proxy settings included).
+// CaptivePortal reports whether a captive portal answers in place of the server at baseURL. Call it
+// only after a request failed: it asks the health endpoint, https first, then plain http (which
+// portals intercept), and says yes only for a redirect to another host, 511, or a 2xx page that is
+// not the health answer. A plain outage is never called a portal. A nil httpClient uses the process
+// client, proxy settings included.
 func CaptivePortal(ctx context.Context, baseURL string, httpClient *http.Client) bool {
 	target, err := url.Parse(strings.TrimRight(baseURL, "/"))
 	if err != nil || target.Host == "" {

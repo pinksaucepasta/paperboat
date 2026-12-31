@@ -24,8 +24,8 @@ func TestIngressForwarderRevocationClosesActiveOrigin(t *testing.T) {
 	testIngressForwarderAuthority(t, 10*time.Second, true)
 }
 
-// F21-02: the edge's ingress decision is stamped on the server clock and lives seconds. A host 10 min ahead read
-// it as expired, 10 min behind as issued in the future; both refused every tunnel request.
+// The edge's ingress decision is stamped on the server clock and lives seconds, so a skewed host must
+// not read it as expired or from the future.
 func TestIngressForwarderAdmitsEdgeDecisionsUnderClockSkew(t *testing.T) {
 	t.Cleanup(func() { serverclock.Observe(time.Now().UTC().Format(http.TimeFormat), time.Now(), time.Now()) })
 	for name, hostAhead := range map[string]time.Duration{"host 10 min ahead": 10 * time.Minute, "host 10 min behind": -10 * time.Minute} {

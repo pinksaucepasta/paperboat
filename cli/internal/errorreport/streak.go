@@ -13,14 +13,14 @@ import (
 	"github.com/pinksaucepasta/paperboat/shared/supportref"
 )
 
-// Streak reports one retry loop's failures through one reporting.Streaks key, which owns the streak's state: the
-// first failure of each kind (stage, code, cause) goes through CaptureFailure, so an unexpected one is an exception
-// with its stack and failing step; repeats are not reported again however long the loop retries; at most 16 kinds
-// are recorded (then one overflow record) and 4 raised per streak; the first success after a reported failure sends
-// one recovery event, grouped with that failure. An answer the server gave (HTTP 5xx or 429) is recorded but is no
-// exception here: the server reports its own, and an outage must not send one event per machine.
+// Streak reports one retry loop's failures through one reporting.Streaks key: the first failure of
+// each kind (stage, code, cause) goes through CaptureFailure; repeats are not reported; at most 16
+// kinds are recorded (then one overflow record) and 4 raised per streak; the first success after a
+// reported failure sends one recovery event. A 5xx or 429 from the server is recorded but is no
+// exception here: the server reports its own.
 //
-// The zero value with its labels set is ready and safe for concurrent use. An empty Component is the process's own.
+// The zero value with its labels set is ready and safe for concurrent use. An empty Component is the
+// process's own.
 type Streak struct {
 	Component, Operation, Code string
 

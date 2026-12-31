@@ -34,8 +34,8 @@ var (
 	// ErrNotAssigned: the server knows this machine and it has no eligible configuration assignment (404
 	// config_not_assigned). Not a failure: the supervisor waits for the machine's config topic.
 	ErrNotAssigned = errors.New("this machine has no configuration sync assignment")
-	// ErrRepositoryUnreachable: the server says the repository is gone or the owner's GitHub authorization no longer
-	// reaches it (409 repository_unreachable). Final until the owner reconnects GitHub or picks another repository.
+	// ErrRepositoryUnreachable: the repository is gone or the owner's GitHub authorization no longer
+	// reaches it (409 repository_unreachable). Final until the owner reconnects GitHub or picks another.
 	ErrRepositoryUnreachable = errors.New("the config repository is gone or GitHub no longer gives access to it; reconnect GitHub in the console or choose another repository")
 	// ErrRepositoryNotAllowed: the access policy does not let this machine use its repository (409
 	// repository_not_allowed). Final like ErrRepositoryUnreachable, which it also is.
@@ -137,7 +137,7 @@ func NewControlClient(config ControlClientConfig) (*ControlClient, error) {
 		return nil, ErrControlClientInvalid
 	}
 	if config.Clock == nil {
-		// Credentials and leases expire on the server's clock (F21-02).
+		// Credentials and leases expire on the server's clock.
 		config.Clock = func() time.Time { return serverclock.Now().UTC() }
 	}
 	repositoryHosts := make(map[string]bool, len(config.RepositoryHosts))

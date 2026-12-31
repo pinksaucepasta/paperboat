@@ -89,13 +89,9 @@ func requireExactBinaryDACL(t *testing.T, path string) {
 	windowstest.RequireUsersReadRunNoWrite(t, path)
 }
 
-// Restored from main 15fc66e584 TestNativeWindowsPinnedBinaryPolicies (updated/pinned_binary_native_windows_test.go).
-// Main pinned a staged binary against an owner SID, a set of DACL policies and a digest/length. The tip has no
-// pinned-binary verifier: pb.exe's policy is the composition the updater actually runs — checkBinaryLocation
-// (replace_windows.go:116, via checkAdminOnly) refuses a pb.exe or its folder that a non-SYSTEM/Administrators
-// account owns or can write, copyVerified (replace.go:71) refuses bytes whose length or digest are not the recorded
-// ones, and swapIn (replace_windows.go:43) sets exactly statedir.WindowsBinaryDACL on the staged file before moving
-// it in. Elevated only (cli/tools/win-test-exec/elevated_tests.txt): binDir's folders are Administrators-owned.
+// The updater refuses a pb.exe or folder a non-SYSTEM/Administrators account owns or can write,
+// refuses bytes whose length or digest differ, and sets statedir.WindowsBinaryDACL on the staged file
+// before moving it in. Needs elevation.
 func TestNativeWindowsPinnedBinaryPolicies(t *testing.T) {
 	user, err := windows.GetCurrentProcessToken().GetTokenUser()
 	if err != nil {

@@ -129,8 +129,9 @@ func TestUploaderSendsBatchesAndKeepsEventsOnFailure(t *testing.T) {
 	}
 }
 
-// F5-12: a recorded event keeps the id it names (an end refers to its start), the ssh fields reach the wire in
-// the agreed shape, and the uploader spaces its uploads: a burst of events goes up in one request, and idle sends nothing.
+// A recorded event keeps the id it names (an end refers to its start), ssh fields reach the wire in
+// the agreed shape, and the uploader spaces its uploads: a burst goes up in one request, and idle
+// sends nothing.
 func TestSSHEventsKeepTheirIDsAndUploadAtMostOncePerInterval(t *testing.T) {
 	var mu sync.Mutex
 	var uploads []time.Time

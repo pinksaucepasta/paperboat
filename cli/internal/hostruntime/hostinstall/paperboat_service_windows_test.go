@@ -286,7 +286,7 @@ func TestWindowsEnrollmentRoundTrip(t *testing.T) {
 		!strings.Contains(string(data), `"name":"build-box"`) {
 		t.Fatalf("enrollment = %q, %v", data, err)
 	}
-	// win-diff-1 W3: the first paperboatd start used to delete it, so an enrollment that failed once was gone for good.
+	// An enrollment that fails once must not lose it: the first paperboatd start does not delete it.
 	if again, err := ReadWindowsEnrollment(); err != nil || string(again) != string(data) {
 		t.Fatalf("the enrollment is gone before a host child confirmed it: %q %v", again, err)
 	}
@@ -347,8 +347,8 @@ func TestEnsureWindowsDirectoryOwner(t *testing.T) {
 	}
 }
 
-// P-17: a second, standard account must be able to start pb.exe, or Windows answers "Access is denied" before pb can
-// say who set it up. The installed file (and so every file the updater stages beside it) grants Users read and run,
+// A second, standard account must be able to start pb.exe, or Windows answers "Access is denied"
+// before pb can say who set it up. The installed file and every staged file grant Users read and run,
 // and no write; nor does its folder.
 func TestInstalledBinaryAdmitsEveryLocalUserToReadAndRun(t *testing.T) {
 	if allowed, err := checkAdministrator(); err != nil {
@@ -373,7 +373,8 @@ func TestInstalledBinaryAdmitsEveryLocalUserToReadAndRun(t *testing.T) {
 		t.Fatal(err)
 	}
 	windowstest.RequireUsersReadRunNoWrite(t, target)
-	// W2-9: Users read and run, but neither pb.exe nor its folder is writable by anyone but SYSTEM or Administrators.
+	// Users read and run, but neither pb.exe nor its folder is writable by anyone but SYSTEM or
+	// Administrators.
 	for _, path := range []string{target, dir} {
 		if err := statedir.CheckAdminOnly(path); err != nil {
 			t.Fatalf("a non-administrator could change %s: %v", path, err)

@@ -176,8 +176,8 @@ func (w *lanWatch) merge(items []wire.Neighbor, sweep bool) {
 	}
 }
 
-// dropDead leaves out an address a followed device no longer answers at: a neighbour table keeps one for a while
-// after the device moved. Both must be asked; a device that answers on neither stays as it is.
+// dropDead leaves out an address a followed device no longer answers at: a neighbour table keeps one
+// for a while after it moved. Both must be asked; a device that answers on neither stays.
 func (s *lanRequestService) dropDead(ctx context.Context, watch wire.LANWatch) {
 	at := map[string][]string{}
 	for ip, known := range s.lan.known {

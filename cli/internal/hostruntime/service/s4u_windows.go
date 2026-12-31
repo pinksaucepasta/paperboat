@@ -319,11 +319,9 @@ func validateOwnerToken(token windows.Token, ownerSID string) error {
 	return nil
 }
 
-// ownNewObjectsAsUser makes the enrolled user the owner of everything the workload creates. A token of the
-// built-in Administrator, or of any administrator with UAC off (the default on Windows Server), names the
-// Administrators group as default owner; the credential and lock stores accept only user-owned files, so the
-// carrier failed with "OS credential store unavailable" (Windows Sandbox, 2026-11-10). A user may always own
-// their own objects, so this needs no privilege.
+// ownNewObjectsAsUser makes the enrolled user the owner of everything the workload creates. An
+// administrator token with UAC off names Administrators as default owner, and the credential and lock
+// stores accept only user-owned files. Needs no privilege.
 func ownNewObjectsAsUser(token windows.Token) error {
 	user, err := token.GetTokenUser()
 	if err != nil {

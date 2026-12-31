@@ -55,12 +55,10 @@ func caSetAppliedFile() string {
 	return filepath.Join(statedir.RootDir(), "ssh-ca-set", "applied.json")
 }
 
-// SSHAuthorizedKeys is OpSSHAuthorizedKeys: on Windows PaperboatSshd's authorized keys, which only SYSTEM and
-// Administrators may write (supervisor.SSHKeys). The login user sends the set and also controls the host child, so
-// nothing it says names whose CAs are trusted: only sets the server signed for the owner account pinned in root\ (the
-// account paperboatd itself confirmed with the server: BindOwner, pairing, recipe-bind), no older than the last one
-// applied, reach the files. An empty set removes every managed
-// CA (trusting nothing needs no proof).
+// SSHAuthorizedKeys is OpSSHAuthorizedKeys: on Windows, PaperboatSshd's authorized keys, which only
+// SYSTEM and Administrators may write. The login user sends the set and controls the host child, so
+// only sets the server signed for the owner pinned in root\, no older than the last applied, reach the
+// files. An empty set removes every managed CA.
 func (d *paperboatd) SSHAuthorizedKeys(ctx context.Context, args adminapi.SSHAuthorizedKeysArgs) error {
 	if err := args.Validate(); err != nil {
 		return paperboatdRefusal(err.Error())

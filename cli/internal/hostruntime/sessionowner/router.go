@@ -350,8 +350,7 @@ func ownerUnavailable(reason string) error {
 	return fmt.Errorf("%w: %s", session.ErrOwnerUnavailable, reason)
 }
 
-// Bound the whole health/inventory exchange, like derphttp.Client.connect's
-// context deadline (ref/tailscale/derp/derphttp/derphttp_client.go).
+// Bound the whole health and inventory exchange with one deadline.
 const ownerInspectionTimeout = 2 * time.Second
 const ownerRetryInterval = 30 * time.Second
 const heldIDsTimeout = time.Second

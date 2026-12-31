@@ -8,7 +8,7 @@ import (
 	"testing"
 )
 
-// F6-05: a full disk is its own permanent code, whichever write ran out of room.
+// A full disk is its own permanent code, whichever write ran out of room.
 func TestFullDiskIsInsufficientStorageNotAStorageHiccup(t *testing.T) {
 	for _, errno := range []syscall.Errno{syscall.ENOSPC, syscall.EDQUOT} {
 		var got *Error
@@ -48,7 +48,7 @@ func TestCreateRefusesABatchTheDisksCannotHoldBeforeAnythingIsSent(t *testing.T)
 	}
 }
 
-// X-37: a file the Inbox's file system cannot hold (FAT32 stops at 4 GiB) is refused before a byte is sent.
+// A file the Inbox's file system cannot hold (FAT32 stops at 4 GiB) is refused before a byte is sent.
 func TestCreateRefusesAFileTheInboxFileSystemCannotHold(t *testing.T) {
 	service, _, _ := newService(t)
 	published := t.TempDir()

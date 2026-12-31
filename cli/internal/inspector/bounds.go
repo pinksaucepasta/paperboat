@@ -7,10 +7,8 @@ import (
 	"unicode/utf8"
 )
 
-// Captures show requests as they were sent, like ngrok's inspector (user
-// decision 2026-10-23): only people allowed to inspect a temporary tunnel read them,
-// so headers, query strings and bodies are kept in full. This file only
-// bounds what is stored.
+// Captures keep headers, query strings and bodies in full: only people allowed to inspect a temporary
+// tunnel read them. This file only bounds what is stored.
 
 const truncatedURL = "[url too long]"
 

@@ -19,10 +19,9 @@ import (
 	"github.com/pinksaucepasta/paperboat/cli/internal/atomicfile"
 )
 
-// windowsHandoverFile, in hostd's protected state directory (SYSTEM, Administrators and the login user only), names
-// the handover pipe the serving generation answers and its token. Each run's pipe names are random, so no other
-// account can create the name first, and the next host child learns it here, as the old installer passed the previous
-// generation's pipe in the install config (HandoverFrom, 5de27f71b6).
+// windowsHandoverFile, in hostd's protected state directory, names the handover pipe the serving
+// generation answers and its token. Pipe names are random per run, so no other account can create one
+// first, and the next host child learns it here.
 const windowsHandoverFile = "handover"
 
 // readWindowsHandover returns the serving generation's handover pipe and token.
@@ -57,9 +56,9 @@ func writeWindowsHandover(stateDir, pipe string) ([]byte, error) {
 	return token, nil
 }
 
-// watchWindowsSuccessor calls gone once the generation that took over from this one (own is this one's handover pipe)
-// no longer serves its handover pipe: paperboatd stopped it on purpose, and a draining generation it cannot see must
-// not keep serving or holding files.
+// watchWindowsSuccessor calls gone once the generation that took over from this one no longer serves
+// its handover pipe: paperboatd stopped it on purpose, and a draining generation must not keep serving
+// or holding files.
 func watchWindowsSuccessor(ctx context.Context, stateDir, own string, gone func()) {
 	ticker := time.NewTicker(successorPoll)
 	defer ticker.Stop()

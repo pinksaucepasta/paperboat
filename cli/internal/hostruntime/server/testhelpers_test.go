@@ -101,10 +101,8 @@ func testWritePreface(w io.Writer, p nativeproto.Preface) error {
 	return nil
 }
 
-// newTestNativeDispatchClient is a test-only copy of the deleted
-// NewNativeDispatchClient (including its validation, which tests assert on
-// the error path): server tests are in this package, so they can build the
-// client the production code no longer constructs.
+// newTestNativeDispatchClient builds a client for these tests, with the validation they assert on the
+// error path.
 func newTestNativeDispatchClient(config NativeDispatchClientConfig) (*NativeDispatchClient, error) {
 	host, _, err := net.SplitHostPort(config.Address)
 	ip := net.ParseIP(host)

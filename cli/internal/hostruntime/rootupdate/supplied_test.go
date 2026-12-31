@@ -462,8 +462,7 @@ func TestRunRemovesStaleSuppliedCopies(t *testing.T) {
 	}
 }
 
-// Restores main 15fc66e584 TestUpdateFromAFileThatIsNotAPaperboatBuildIsRefusedClearly: a text file, checked by the real
-// format check, is refused as not a pb build, in words that do not leak the operating system's loader error or the path.
+// A text file is refused as not a pb build, without leaking the loader error or the path.
 func TestApplySuppliedNamesAFileThatIsNotABuild(t *testing.T) {
 	h := setup(t, oldVersion)
 	h.reports(devVersion)
@@ -476,8 +475,7 @@ func TestApplySuppliedNamesAFileThatIsNotABuild(t *testing.T) {
 	}
 }
 
-// Restores the service half of main 15fc66e584 TestUpdateFromSaysWhenItIsAlreadyOnThatVersion: refusing the running
-// version names both versions and the way to install it anyway.
+// Refusing the running version names both versions and how to install it anyway.
 func TestApplySuppliedNotNewerNamesBothVersionsAndForce(t *testing.T) {
 	h := setup(t, oldVersion)
 	h.reports(oldVersion)
@@ -487,8 +485,8 @@ func TestApplySuppliedNotNewerNamesBothVersionsAndForce(t *testing.T) {
 	}
 }
 
-// Restores main 15fc66e584 TestUpdateWhileAnActivationFinishesSaysSoAtOnce: an update asked while another one is still
-// being verified is refused at once, naming the version that is finishing and what to run, not a bare refusal.
+// An update asked while another is still being verified is refused at once, naming the version that is
+// finishing and what to run.
 func TestUpdateWhileAnActivationFinishesNamesTheVersionAtOnce(t *testing.T) {
 	h := setup(t, oldVersion)
 	h.reports(devVersion)

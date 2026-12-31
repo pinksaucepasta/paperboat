@@ -17,9 +17,9 @@ import (
 // ignore it, so a Ctrl+C typed meanwhile cannot kill it and read as a failed probe.
 const queryHelperFlags = uint32(windows.CREATE_UNICODE_ENVIRONMENT | windows.EXTENDED_STARTUPINFO_PRESENT | windows.CREATE_NEW_PROCESS_GROUP)
 
-// QueryConsoleModeArgs is the command line of the helper Interrupt starts inside the pseudoconsole (pb daemon
-// __query-console-mode, daemoncmd). Only a process attached to the console can open its CONIN$, and the mode it reads
-// is the one conhost itself uses to decide whether a 0x03 is a Ctrl-C signal or data (measured on Windows 11).
+// QueryConsoleModeArgs is the command line of the helper Interrupt starts inside the pseudoconsole
+// (pb daemon __query-console-mode). Only a process attached to the console can open its CONIN$, and
+// the mode it reads is what conhost uses to decide whether 0x03 is a Ctrl-C signal or data.
 var QueryConsoleModeArgs = []string{"daemon", "__query-console-mode"}
 
 // The helper's exit codes: it prints nothing (its output would land in the session).
@@ -47,10 +47,9 @@ func QueryConsoleInputProcessed() (bool, error) {
 	return mode&windows.ENABLE_PROCESSED_INPUT != 0, nil
 }
 
-// inputIsProcessed asks the session's console whether Ctrl-C is a signal, like the unix twin's ISIG check
-// (pty_unix.go Interrupt): a helper is started inside the same pseudoconsole (CreateProcess with the pseudoconsole
-// attribute, which never touches the input pipe) and reports through its exit code. Measured 10-40 ms. An error means
-// unknown; the caller then treats the key as the interrupt, as before.
+// inputIsProcessed asks the session's console whether Ctrl-C is a signal, like the unix ISIG check: a
+// helper started inside the same pseudoconsole (never touching the input pipe) reports through its
+// exit code. An error means unknown; the caller then treats the key as the interrupt.
 func (p *Process) inputIsProcessed(timeout time.Duration) (bool, error) {
 	executable, err := os.Executable()
 	if err != nil {

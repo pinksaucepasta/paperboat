@@ -542,8 +542,8 @@ func retryableLeaseError(err error) bool {
 	if errors.As(err, &retryable) {
 		return retryable.Retryable()
 	}
-	// Any network failure, not only a timeout: a PC just woken from sleep fails its first renewals with "network is
-	// unreachable" or a DNS error, and giving up there loses the lease for good (X-26).
+	// Any network failure, not only a timeout: a PC just woken from sleep fails its first renewals with
+	// "network is unreachable" or a DNS error, and giving up there would lose the lease.
 	var networkErr net.Error
 	return errors.As(err, &networkErr)
 }
@@ -769,9 +769,8 @@ func renewIntervalFor(ownerSessionKind string, userDeadline *time.Time) time.Dur
 // LeasePublicationTimeout bounds initial managed publication, not lease lifetime.
 const LeasePublicationTimeout = 2 * time.Minute
 
-// isPublishedLease is a lease whose public URL is live, also when the app behind it is not answering. Like ngrok,
-// cloudflared and Tailscale serve, a dead local app does not hold the URL back: visitors see "App not responding" until it
-// starts, and the CLI says so.
+// isPublishedLease is a lease whose public URL is live, also when the app behind it is not answering: a
+// dead local app does not hold the URL back; visitors see "App not responding" and the CLI says so.
 func isPublishedLease(lease Lease) bool {
 	return (lease.State == "ready" || lease.State == "origin_unavailable") && lease.EndpointState == "ready"
 }

@@ -29,8 +29,8 @@ type execRequest struct {
 	Record bool `json:"record,omitempty"`
 }
 
-// ExecEnd is one finished execution a peer started. A standing-rule exec makes no control-plane request, so the host
-// queues its end (outcome, exit code, duration) for the audit log, as it does an SSH session's (Teleport's session.end).
+// ExecEnd is one finished execution a peer started. A standing-rule exec makes no control-plane
+// request, so the host queues its end (outcome, exit code, duration) for the audit log.
 type ExecEnd struct {
 	AccountID, EndpointID, OperationID string
 	Offline                            bool

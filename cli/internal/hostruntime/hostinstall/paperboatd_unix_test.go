@@ -243,10 +243,9 @@ func TestReinstallKeepsTheRecordedLoginUser(t *testing.T) {
 	}
 }
 
-// A reinstall without --server keeps the server the machine was installed (paired) with: the CLI only knows its own
-// configured server, often the build's default, and the one-service install records the paired one only in
-// install.json (2026-11-13, macOS: a second pb install moved a self-hosted machine to the default server). An
-// explicit --server still moves it.
+// A reinstall without --server keeps the server the machine was paired with (recorded only in
+// install.json): the CLI only knows its configured server, often the build's default. An explicit
+// --server still moves it.
 func TestReinstallKeepsThePairedServerUnlessOneIsSelected(t *testing.T) {
 	h, _ := testHost(t, "linux")
 	request := ServiceRequest{Executable: sourceBinary(t), ControlURL: "https://self-hosted.example", ServerSelected: true, Source: installsource.Source{Version: "1"}}
@@ -374,9 +373,8 @@ func TestDarwinInstallBootstrapsTheLaunchDaemon(t *testing.T) {
 	}
 }
 
-// L15 (macOS device run, also on main): pb install over a running machine failed with "starting the Paperboat
-// service: exit status 5": bootstrap ran while launchd was still removing the job bootout had just stopped. startUnit
-// now waits until launchctl print no longer finds the job before it bootstraps.
+// launchd may still be removing the job bootout just stopped, so startUnit waits until launchctl
+// print no longer finds it before it bootstraps.
 func TestDarwinInstallBootstrapsOnlyOnceTheOldJobIsGone(t *testing.T) {
 	h, commands := testHost(t, "darwin")
 	h.launchdGoneWait = 5 * time.Second
@@ -530,10 +528,9 @@ func TestUninstallWithoutAnInstallationIsANoOp(t *testing.T) {
 	}
 }
 
-// An install record that exists but cannot be read hides whose processes and home uninstall must clean up, so
-// uninstall refuses, typed, before it runs a command or removes a file (main's
-// TestUninstallWithACorruptLifecycleFileReportsItTypedAndChangesNothing, 15fc66e584). An absent record stays a no-op
-// (TestUninstallWithoutAnInstallationIsANoOp). User mode runs the same code; its remedy has no sudo.
+// An install record that exists but cannot be read hides whose processes and home uninstall must
+// clean, so uninstall refuses, typed, before it runs a command or removes a file. An absent record
+// stays a no-op.
 func TestUninstallWithAnUnreadableInstallRecordRefusesAndRemovesNothing(t *testing.T) {
 	for name, body := range map[string]string{
 		"garbage":       "{corrupt\x00",
@@ -690,8 +687,8 @@ func listen(t *testing.T, path string) net.Listener {
 	return listener
 }
 
-// P-01: the socket check runs only after every process was told to stop. A daemon that is stopped by the sweep
-// must not fail the uninstall with "socket still present".
+// The socket check runs only after every process was told to stop, so a daemon the sweep stops does
+// not fail the uninstall with "socket still present".
 func TestUninstallStopsEveryProcessBeforeCheckingTheSockets(t *testing.T) {
 	h, _ := testHost(t, "linux")
 	installed(t, h)
@@ -762,7 +759,7 @@ func TestUninstallRemovesAStaleSocketNobodyAnswersOn(t *testing.T) {
 	}
 }
 
-// P-10 property: below an ancestor another account can change, nothing is removed, and the step fails only when
+// Below an ancestor another account can change, nothing is removed, and the step fails only when
 // something still answers.
 func TestUninstallRemovesNothingBelowAnUntrustedAncestor(t *testing.T) {
 	h, _ := testHost(t, "linux")
@@ -871,9 +868,8 @@ func TestStopProcessesNeverKillsAReusedPid(t *testing.T) {
 	}
 }
 
-// G-59 (release 2026.12.11.0): on GitHub's Linux runner images a folder above /usr/local/bin/pb is writable by
-// others, and the root service ran that file, so pb install refused. /opt is 777 there too. The service binary is
-// below the distribution's root-only /usr/lib on Linux, and /usr/local/bin/pb is only the command's link to it.
+// Some Linux images have a folder above /usr/local/bin that others can write, so the root service
+// binary lives below the root-only /usr/lib and /usr/local/bin/pb is only the command's link to it.
 func TestLinuxServiceBinaryIsNotTheCommandOnPath(t *testing.T) {
 	if runtime.GOOS != "linux" {
 		t.Skip("Linux layout")
@@ -887,8 +883,8 @@ func TestLinuxServiceBinaryIsNotTheCommandOnPath(t *testing.T) {
 	}
 }
 
-// A command folder other accounts can write (like the runner image's) no longer blocks the install: root never runs
-// the link, and uninstall removes the link and the folders install created.
+// A command folder other accounts can write does not block the install: root never runs the link, and
+// uninstall removes the link and the folders install created.
 func TestLinuxInstallAllowsACommandFolderOthersCanWrite(t *testing.T) {
 	h, _ := testHost(t, "linux")
 	root := filepath.Dir(filepath.Dir(h.binary))

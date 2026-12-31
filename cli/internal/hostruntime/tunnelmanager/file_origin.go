@@ -41,9 +41,8 @@ func dialFileOrigin(inboxPath func() (string, error), address string) (net.Conn,
 	return client, nil
 }
 
-// sharedFileHandler serves what ids name. One file is at "/" only, as Tailscale's serve does for a single file
-// (ipn/ipnlocal/serve.go serveFileOrDirectory), with ranges and conditional requests from ServeContent. One folder, and
-// several files and folders, are pages (folder_origin.go).
+// sharedFileHandler serves what ids name. One file is at "/" only, with ranges and conditional
+// requests from ServeContent. A folder, or several files and folders, are pages (folder_origin.go).
 func sharedFileHandler(root string, ids []string) http.Handler {
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		if r.Method != http.MethodGet && r.Method != http.MethodHead {

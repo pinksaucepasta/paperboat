@@ -185,9 +185,8 @@ func (m *OwnerSessionLeaseManager) watchContext() {
 	}
 }
 
-// resumeAfterSuspendLocked keeps foreground leases through a sleep of the machine: when the ticker missed its
-// sweeps (wall clock jumped past 1.5 intervals, as tailscale net/netmon checkWallTimeAdvanceLocked detects
-// sleep), the owner CLIs were frozen too and could not heartbeat, so each gets a fresh TTL to do so.
+// resumeAfterSuspendLocked keeps foreground leases through a sleep: when the wall clock jumped past
+// 1.5 intervals the owner CLIs were frozen too and could not heartbeat, so each gets a fresh TTL.
 func (m *OwnerSessionLeaseManager) resumeAfterSuspendLocked(now time.Time) {
 	if m.lastTick.IsZero() || now.Sub(m.lastTick) <= m.sweepInterval()*3/2 {
 		return

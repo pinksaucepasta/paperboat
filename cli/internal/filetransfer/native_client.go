@@ -339,11 +339,9 @@ func closeFolderSource(source Source) {
 	}
 }
 
-// Thirty minutes of signed stability plus the bounded two-minute drain is the
-// longest planned maintenance interruption. The same deadline spans batch RPCs;
-// repeated failures never restart it, and a committed chunk ends it: a 1 GiB send at
-// 0.5 MiB/s (a hosted runner, F14-02) outlives any window started by one update.
-// Credential expiry is separate. A var only so tests can shorten it.
+// The longest planned maintenance interruption. The deadline spans batch RPCs; repeated failures
+// never restart it, and a committed chunk ends it, so a slow send survives an update. Credential
+// expiry is separate. A var only so tests can shorten it.
 var nativeRecoveryWindow = 32 * time.Minute
 
 type nativeRecoveryKey struct{}

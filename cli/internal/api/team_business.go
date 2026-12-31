@@ -10,7 +10,7 @@ import (
 	"time"
 )
 
-// Team business features (PLAN F19): the audit log and team SSO / directory sync.
+// Team business features: the audit log and team SSO / directory sync.
 
 // ActivityEvent is one audit log event (server/docs/teams-business.md).
 type ActivityEvent struct {

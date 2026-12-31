@@ -152,8 +152,8 @@ func Decide(roleErr *adminapi.RoleError, interactive bool) Action {
 func (e Escalator) escalate(ctx context.Context, roleErr *adminapi.RoleError) error {
 	// A UAC re-run gets its own console, so its JSON would never reach this caller: print the command instead.
 	interactive := e.Interactive != nil && e.Interactive() && !(runtime.GOOS == "windows" && slices.Contains(e.Args, "--json"))
-	// A recipe pairing never prompts (pb install's recipe preflight takes root or passwordless sudo), so with no
-	// terminal it re-runs through that sudo, as pb pair did before paperboatd held the binding (07f8a171b6).
+	// A recipe pairing never prompts (the recipe preflight takes root or passwordless sudo), so with
+	// no terminal it re-runs through that sudo.
 	unattended := !interactive && e.recipe && recipeSudoWithoutPassword(ctx)
 	interactive = interactive || unattended
 	switch Decide(roleErr, interactive) {
@@ -286,8 +286,8 @@ func shellQuote(value string) string {
 	return "'" + strings.ReplaceAll(value, "'", `'\''`) + "'"
 }
 
-// StartCommand starts Paperboat when its service is not running: it also starts a unit an administrator stopped
-// (P-14) and, in a container without systemd, Paperboat itself.
+// StartCommand starts Paperboat when its service is not running: it also starts a unit an
+// administrator stopped and, in a container without systemd, Paperboat itself.
 const StartCommand = "pb daemon start"
 
 func sentence(message string) string {

@@ -358,9 +358,8 @@ func TestSingleEdgePoolStreamsCarryTheEdgeProcessEpoch(t *testing.T) {
 	}
 }
 
-// A carrier that misses its health pings while a stream is open (a browser's websocket) drains instead of closing:
-// it takes no new streams, a replacement dials, and the open stream may end first. Before, it was closed at once
-// and the websocket dropped with 1006 (12-04 canaries).
+// A carrier that misses its health pings while a stream is open drains instead of closing: it takes no
+// new streams, a replacement dials, and the open stream may end first.
 func TestRegionalCarrierSilentPeerWithOpenStreamDrainsFirst(t *testing.T) {
 	ctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
 	defer cancel()

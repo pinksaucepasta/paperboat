@@ -36,10 +36,9 @@ func asidePath(binary, version string) string {
 	}
 }
 
-// swapIn gives the verified staged file pb.exe's access list (statedir.WindowsBinaryDACL: every local user reads and
-// runs it, only SYSTEM and Administrators write it), moves the running pb.exe aside and the staged file in. If the
-// second move fails, the old one is moved back with the access list it had. The list is set, not inherited from the
-// folder, so a folder that lost the Users entry never yields a pb.exe other accounts cannot start (P-17).
+// swapIn gives the staged file pb.exe's access list (statedir.WindowsBinaryDACL), moves the running
+// pb.exe aside and the staged file in; if the second move fails the old one is moved back. The list is
+// set, not inherited, so a folder that lost the Users entry never yields a pb.exe others cannot start.
 func swapIn(ctx context.Context, staged, binary, replacedVersion string) error {
 	if err := setBinaryDACL(staged); err != nil {
 		return fmt.Errorf("setting the new pb.exe's access list (pb.exe is unchanged): %w; if this repeats, reinstall with pb install from an elevated terminal", err)

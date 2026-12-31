@@ -121,7 +121,7 @@ func TestOperationErrorOwnedProsePreservesRecoveryFields(t *testing.T) {
 	}
 }
 
-// F12-06: a team mutation while the team is suspended directs the user to support.
+// A team mutation while the team is suspended directs the user to support.
 func TestTeamSuspendedHasAuthoredRecoveryMessage(t *testing.T) {
 	err := &APIError{Status: http.StatusConflict, Code: "team_suspended", Message: apiErrorMessage("team_suspended", http.StatusConflict)}
 	if err.PublicCode() != "team_suspended" {
@@ -167,8 +167,7 @@ func TestUnreachableIsOnlyNoAnswerOrA503(t *testing.T) {
 	}
 }
 
-// A server 426 update_required names the floor (the CLI's policy cache can be an hour stale): the floor check wants
-// 'Update required: Paperboat <floor> or newer', 'no longer supported' and `pb update`.
+// A 426 update_required names the required version, also when the cached policy is stale.
 func TestUpdateRequiredNamesTheFloorFromTheServersDetails(t *testing.T) {
 	message := apiErrorMessageFor("update_required", http.StatusUpgradeRequired, map[string]any{"minimum_version": "2026.11.20.0", "reason": "ignored"})
 	for _, want := range []string{"Update required: Paperboat 2026.11.20.0 or newer", "no longer supported", "`pb update`"} {

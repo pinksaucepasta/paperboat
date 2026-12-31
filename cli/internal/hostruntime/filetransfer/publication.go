@@ -92,12 +92,10 @@ func (s *Service) publishedMarked(id string) bool {
 	return err == nil && info.Mode().IsRegular()
 }
 
-// copyToInbox moves the spooled content into the Inbox and links it into place without replacing anything (an
-// existing file is ErrExist), so the Inbox never shows a half-written file and a file someone else put there is never
-// overwritten. Like taildrop (feature/taildrop/fileops_fs.go Rename) the finished file is renamed, not kept: on the
-// same volume the spool content itself becomes the Inbox file; across volumes it is copied and then removed. The
-// spool keeps the content on every failure, so a repeated complete publishes it again. A crash after the rename
-// leaves only the hidden temporary file, which the next attempt publishes.
+// copyToInbox moves the spooled content into the Inbox and links it into place without replacing
+// anything (an existing file is ErrExist), so the Inbox never shows a half-written file. On the same
+// volume the spool content itself becomes the Inbox file; across volumes it is copied, then removed.
+// The spool keeps the content on every failure, so a repeated complete publishes again.
 func (s *Service) copyToInbox(content, root, path string, id string) error {
 	temporary := filepath.Join(root, "."+id+".publish")
 	moved := false

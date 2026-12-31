@@ -389,9 +389,8 @@ func (c LaunchdController) startJob(ctx context.Context, path string, bootstrap,
 			}
 			refusedSince = time.Time{} // accepted (or already loaded): a later refusal gets its own bound
 		}
-		// Plain kickstart starts a stopped job and leaves a running one alone, like systemctl start.
-		// A RunAtLoad job is already starting after bootstrap; -k killed it and paid a second
-		// startup on every macOS install, setup and restart (tailscale: load, then start).
+		// Plain kickstart starts a stopped job and leaves a running one alone, like systemctl start. A
+		// RunAtLoad job is already starting after bootstrap; -k would kill it and pay a second startup.
 		err := c.Runner.Run(ctx, "launchctl", "kickstart", service)
 		if err == nil {
 			if verify {

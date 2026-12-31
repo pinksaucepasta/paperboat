@@ -419,8 +419,8 @@ func TestEngineCleanPassDoesNotStartPushFloor(t *testing.T) {
 	}
 }
 
-// P-09: a repository the server says is gone is final (no in-pass retries, says what to do) and holds the engine's
-// timed passes instead of polling it at RemotePollInterval; a later success clears the hold.
+// A repository the server says is gone is final (no retries in the pass, says what to do) and holds
+// the timed passes instead of polling; a later success clears the hold.
 func TestEngineUnreachableRepositoryIsFinalAndHoldsTimedPasses(t *testing.T) {
 	now := time.Date(2026, 12, 9, 12, 0, 0, 0, time.UTC)
 	clock := func() time.Time { return now }

@@ -5,8 +5,8 @@ import (
 	"testing"
 )
 
-// The kept configuration is what an offline restart restores (F21-01): it comes back byte for byte, at a size a real
-// fleet reaches, and saving "" clears it. A Windows credential file would cap it at 5 KiB and return an encrypted blob.
+// The kept configuration is what an offline restart restores: it comes back byte for byte at a real
+// fleet's size, and saving "" clears it. A Windows credential file would cap it at 5 KiB.
 func TestPeerNetworkConfigurationIsKeptVerbatimAtFleetSize(t *testing.T) {
 	store := ProfileStore{Path: t.TempDir()}
 	token := strings.Repeat("header.body.signature-", 4096) // about 90 KiB

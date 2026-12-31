@@ -25,9 +25,8 @@ func (l gatedLauncher) Launch(ctx context.Context, request process.LaunchRequest
 	return l.SessionLauncher.Launch(ctx, request)
 }
 
-// F21-164: a slow create finished after its requester (the control plane's create call, or a client) had gone, and
-// the shell ran with no session record. A create whose answer cannot be delivered is closed again; a delivered one
-// stays even though nobody attached it (the control plane creates every session before its client attaches).
+// A create whose answer cannot be delivered is closed again; a delivered one stays even though nobody
+// attached it.
 func TestTerminalCreateClosedWhenItsAnswerCannotBeDelivered(t *testing.T) {
 	server := verticalServerCommand(t, []string{"-c", "exec sleep 60"})
 	dispatcher := server.config.Handler.(*Dispatcher)

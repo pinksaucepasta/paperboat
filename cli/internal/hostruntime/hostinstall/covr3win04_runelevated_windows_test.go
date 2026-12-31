@@ -22,12 +22,9 @@ const (
 	covR3win04HelperSentinel     = "SENTINEL_BEYOND_256"
 )
 
-// covR3win04HelperFail reports a record-mode helper failure through the
-// result file given in argv and exits code: a child started with
-// SysProcAttr.Token gets no usable inherited stdio to rely on, and a bare
-// exit status (the old exit 3 with one stdout line) did not say which step
-// failed. The file is under the parent's t.TempDir, writable by this same
-// user under the unelevated token.
+// covR3win04HelperFail reports a record-mode helper failure through the result file named in argv: a
+// child started with SysProcAttr.Token gets no usable inherited stdio. The file is under the parent's
+// t.TempDir, writable by this user under the unelevated token.
 func covR3win04HelperFail(resultPath, step string, err error, code int) {
 	if resultPath != "" {
 		_ = os.WriteFile(resultPath, []byte(fmt.Sprintf("step=%s err=%v\n", step, err)), 0o600)
@@ -35,20 +32,11 @@ func covR3win04HelperFail(resultPath, step string, err error, code int) {
 	os.Exit(code)
 }
 
-// TestCovR3Win04RunUnelevatedHelper is a re-exec helper, not a standalone
-// test: without the mode argument it returns silently (the managedssh
-// executor-helper precedent), so it never skips and needs no skip-allowlist
-// line. Under runUnelevated it records this child's token facts to the
-// result file, or prints a >256-byte line past the truncation bound and
-// exits 1. Mode and result ride in argv after "--", never in the
-// environment: runUnelevated sets SysProcAttr.Token and no Cmd.Env
-// (home_cleanup_windows.go), so os/exec builds the child's environment
-// from the token user's profile block, dropping the parent's variables.
-// The record mode opens a real process token (TOKEN_QUERY|TOKEN_DUPLICATE)
-// instead of querying the GetCurrentProcessToken pseudo handle: that path
-// failed in this child with ERROR_INVALID_HANDLE ("The handle is invalid.",
-// exit 3) while the same calls succeed on a real handle in-process
-// (unelevatedToken in home_cleanup_windows.go opens one the same way).
+// TestCovR3Win04RunUnelevatedHelper is a re-exec helper: without the mode argument it returns
+// silently. Under runUnelevated it records this child's token facts, or prints a line past the
+// truncation bound and exits 1. Mode and result ride in argv after "--": the child's environment is
+// built from the token user's profile. Record mode opens a real token handle, because querying the
+// GetCurrentProcessToken pseudo handle fails in this child with ERROR_INVALID_HANDLE.
 func TestCovR3Win04RunUnelevatedHelper(t *testing.T) {
 	var mode, resultPath string
 	for _, arg := range os.Args[1:] {

@@ -63,11 +63,8 @@ func (r *SplitRepository) Reconcile(ctx context.Context, pushRemote RemoteSnapsh
 		return PreparedPublication{}, ErrRemoteRevisionChanged
 	}
 	// A confirmed force push of the whole configuration publishes the machine's files over the
-	// repository. Pulled first in the same pass, a newer repository version replaced exactly those
-	// files; the push half then found nothing to publish and acknowledged the force, and the
-	// repository never got the machine's content (P-11, G-22 windows). The pull half sits this pass
-	// out, its baseline untouched; the next pass pulls what the push published. At most
-	// forcePushPullSkips passes per force push.
+	// repository. The pull half would first put the repository's newer version over those files, so it
+	// sits this pass out, its baseline untouched; at most forcePushPullSkips passes per force push.
 	if source, ok := r.Pull.(forcePushPendingSource); ok {
 		pending, err := source.ForcePushPendingForOtherHalf(ctx)
 		if err != nil {

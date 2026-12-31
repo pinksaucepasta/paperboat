@@ -463,8 +463,7 @@ func TestUpdateBundleExportPreservesOutputCreatedDuringDownload(t *testing.T) {
 	}
 }
 
-// Windows device failure 2026-11-09: the official release listed no windows build and
-// `pb update bundle` answered with the generic message instead of naming the cause.
+// A release list with no windows build must name that cause, not the generic message.
 func TestUpdateBundleExportNamesUnpublishedPlatform(t *testing.T) {
 	now := time.Now().UTC()
 	repository := newTestTUFRepository(t, []byte("official bytes"), "2026.10.11.1", now.Add(time.Hour))

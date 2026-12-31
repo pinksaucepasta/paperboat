@@ -10,16 +10,10 @@ import (
 	"github.com/pinksaucepasta/paperboat/shared/diagnosticlog"
 )
 
-// A create runs under the server's context, not its connection's, so a slow launch finishes after its requester
-// gave up: the control plane's create call (helperruntime CreateTerminal) times out and closes its connection, the
-// user's close and delete then find nothing on the host, and the late shell runs with no session record (F21-164: 34
-// after 100 slow opens on a loaded host). A fresh shell whose create answer cannot be delivered is closed again: the
-// requester never learned of it, and a retry of the same create starts it again (create-or-get), so nothing is lost.
-// A delivered create stays, attached or not: the control plane owns it from then on.
-// An answer written just as the requester's deadline passes counts as delivered, and is no lost shell either: the
-// server's record exists before the create, it retries a create that failed on its side (create-or-get finds this
-// shell), and this machine's report of its sessions then closes or deletes one whose record says so
-// (RecordTerminalStates in server/internal/usermachines).
+// A create runs under the server's context, so a slow launch can finish after its requester gave up,
+// leaving a shell with no session record. A fresh shell whose create answer cannot be delivered is
+// closed again; retrying the create starts it again. A delivered create stays, attached or not: the
+// control plane owns it, and this machine's session report closes or deletes one whose record says so.
 
 // freshTerminalCreate reports the session a terminal create request has just started (not an existing one).
 func freshTerminalCreate(frame protocol.Frame, outcome operation.Outcome, replay bool) (string, bool) {

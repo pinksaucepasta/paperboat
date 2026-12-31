@@ -57,9 +57,8 @@ type ReconciliationDiagnostics struct {
 }
 
 // leavesToOtherDirection reports a resolution that only the other half of a split (pull plus push)
-// assignment can carry out. The pull reconciler used to take "keep the machine's version" and
-// "force push" too: it acknowledged them without publishing anything, or tried to publish and
-// failed the whole sync, so the conflict never resolved and could not be resolved again.
+// assignment can carry out. The pull reconciler must not acknowledge "keep the machine's version" or
+// "force push": it publishes nothing.
 func (r *PlaintextWorkspaceReconciler) leavesToOtherDirection(resolution ConflictResolution) bool {
 	switch r.descriptor.Mode {
 	case ModePullOnly:
@@ -99,11 +98,9 @@ func CombineDirectionalDiagnostics(pull, push ReconciliationDiagnostics) Reconci
 	return push
 }
 
-// uniquePathSummaries keeps one entry per path, the first one given (the pull half's). The two
-// halves keep separate clones and may see the repository at different moments, so one
-// disagreement can carry two revisions; listing both made the user resolve an entry the half that
-// must carry it out did not recognise (test-a, 2026-10-23). Halves match path resolutions by
-// path for the same reason.
+// uniquePathSummaries keeps one entry per path, the first given (the pull half's). The two halves keep
+// separate clones and may see the repository at different moments, so one disagreement can carry two
+// revisions; halves match path resolutions by path for the same reason.
 func uniquePathSummaries(values []PathSummary) []PathSummary {
 	seen := make(map[string]bool, len(values))
 	result := values[:0:0]
@@ -301,9 +298,8 @@ func (r *PlaintextWorkspaceReconciler) Reconcile(ctx context.Context, repository
 		return PreparedPublication{}, baselineErr
 	} else if baseline.RepositoryID == r.descriptor.RepositoryID && baseline.AssignmentID == r.descriptor.AssignmentID {
 		// A baseline recorded for another repository or assignment is no ancestor of this one, so it is
-		// ignored like a missing baseline (differing files conflict). A newer policy keeps the ancestor:
-		// files the policy no longer allows are dropped below and the baseline is rewritten with the new
-		// policy revision when the sync commits.
+		// ignored like a missing one. A newer policy keeps the ancestor: files the policy no longer allows are
+		// dropped below and the baseline is rewritten when the sync commits.
 		if baseline.MappingRevision == r.mapping.Revision() || len(baseline.PathDestinations) > 0 {
 			baselineFiles = baseline.Files
 			baselineRevision = baseline.RemoteRevision
@@ -651,12 +647,10 @@ func (r *PlaintextWorkspaceReconciler) remoteCaseCollisions(repository *git.Repo
 	return r.mapping.TreeCaseCollisions(names, r.descriptor.Policy, manifest), nil
 }
 
-// adoptPushBaselineAncestors makes a local file that still equals what this machine's push half last published count as
-// unchanged for the pull half, so a remote change to it is applied instead of conflicting. The pull half records a file only
-// when it sees local and remote agree; a file created and edited on both machines within one poll is never recorded, its
-// merge ancestor is empty, and the other machine's already merged result would conflict forever. Git does the same with the
-// remote-tracking branch: what we last sent is the base. Only files the remote still has are adopted, so a removal on the
-// remote side is never read as a deletion of a file the pull half never saw.
+// adoptPushBaselineAncestors counts a local file that still equals what this machine's push half last
+// published as unchanged for the pull half, so a remote change applies instead of conflicting: what we
+// last sent is the base. Only files the remote still has are adopted, so a remote removal is never
+// read as deleting a file the pull half never saw.
 func (r *PlaintextWorkspaceReconciler) adoptPushBaselineAncestors(baseline, local, remote map[string]FileState) {
 	if r.pushBaselinePath == "" {
 		return
@@ -676,10 +670,10 @@ func (r *PlaintextWorkspaceReconciler) adoptPushBaselineAncestors(baseline, loca
 	}
 }
 
-// adoptPullBaselineAncestors gives the push half an ancestor for a file the pull half brought in: the pull half recorded it
-// when it wrote it here, so it is what this machine and the remote last shared. Without it, a file the other machine created
-// and both machines edited before this half's next pass has no ancestor and the two edits conflict forever (X-03 M>L). It
-// returns the revision each adopted file is read from; the merge verifies the content against the recorded hash.
+// adoptPullBaselineAncestors gives the push half an ancestor for a file the pull half brought in: what
+// this machine and the remote last shared. Without it, edits on both machines before the next pass
+// conflict forever. It returns the revision each adopted file is read from; the merge verifies the
+// content against the recorded hash.
 func (r *PlaintextWorkspaceReconciler) adoptPullBaselineAncestors(baseline, local, remote map[string]FileState) map[string]string {
 	if r.pullBaselinePath == "" {
 		return nil

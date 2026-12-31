@@ -1,18 +1,17 @@
-// Package statedir is the one place that names Paperboat's machine state (one-service design, ARCH-SIMPLIFY 1.4).
+// Package statedir is the one place that names Paperboat's machine state.
 //
 // Layout under Base():
 //
-//	root/  root or SYSTEM only (0700): install.json (login user, control URL), update/, recipe-binding.json,
-//	       systemenv-applied.json, offline (present = the host child is stopped by choice)
-//	user/  owned by the login user (0700): config/ (was ~/.config/paperboat), runtime/ (was the runtime state
-//	       root: identity, hostd, sessions), logs/
+//	root/  root or SYSTEM only (0700): install.json (login user, control URL), update/,
+//	       recipe-binding.json, systemenv-applied.json, offline (the host child is stopped by choice)
+//	user/  owned by the login user (0700): config/, runtime/ (identity, hostd, sessions), logs/
 //
-// Sockets live under RunDir(): admin.sock (served by paperboatd, any local account may connect, every operation is
-// checked with kernel peer credentials) and user/pb.sock (the work socket, served by the host child as the login
-// user). On Windows these are named pipes (AdminPipe, WorkPipe).
+// Sockets live under RunDir(): admin.sock (paperboatd; any local account may connect, every operation
+// is checked with kernel peer credentials) and user/pb.sock (the work socket, served by the host child
+// as the login user). On Windows these are named pipes (AdminPipe, WorkPipe).
 //
-// A process started in user mode (a container run with --user, no root) is the login user itself: Base() is under
-// its own state home and root/ is owned by it (usermode.TrustedOwner).
+// In user mode (a container run with --user) the process is the login user itself: Base() is under its
+// own state home and root/ is owned by it (usermode.TrustedOwner).
 package statedir
 
 import (
