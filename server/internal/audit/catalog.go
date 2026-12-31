@@ -68,6 +68,7 @@ func init() {
 			"agent.sign_in_expired":     "an AI agent's sign-in expired",
 			"agent.disconnected":        "disconnected an AI agent",
 			"agent.approved":            "approved an AI agent for the team",
+			"agent.confirmed":           "approved an AI agent",
 			"agent.removed":             "removed an AI agent from the team",
 			"agent.permissions_changed": "changed what an AI agent may do",
 			"agent.tool_called":         "an AI agent called a tool",

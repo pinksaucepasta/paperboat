@@ -47,6 +47,10 @@ export function setMcpClientToolsets(id: string, toolsets: string[]) {
   })
 }
 
+/** The person's own word for an agent their company's sign-in could have connected. */
+export const approveMcpClient = (id: string) =>
+  api<unknown>(`mcp-clients/${encodeURIComponent(id)}/approve`, { method: "POST", headers: once() })
+
 export function disconnectMcpClient(id: string) {
   return api<Data<"/v1/mcp-clients/{id}", "delete">>(`mcp-clients/${encodeURIComponent(id)}`, {
     method: "DELETE",
@@ -155,6 +159,8 @@ export function mcpPhrase(event: { action: string; details?: Record<string, unkn
   const d = event.details ?? {}
   const agent = givenName({ client_id: text(d.client_id), client_name: text(d.client_name) }) ?? "an AI agent"
   switch (event.action) {
+    case "agent.confirmed":
+      return `Approved ${agent}`
     case "agent.approved":
       return `Approved ${agent} for the team`
     case "agent.removed":

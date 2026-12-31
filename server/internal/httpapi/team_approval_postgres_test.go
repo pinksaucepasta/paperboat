@@ -2,9 +2,11 @@ package httpapi
 
 import (
 	"context"
+	"encoding/json"
 	"errors"
 	"fmt"
 	"net/http"
+	"net/http/httptest"
 	"strings"
 	"testing"
 
@@ -269,6 +271,97 @@ func TestAnAgentKeepsItsApprovalPostgres(t *testing.T) {
 	f.exec(`UPDATE teams SET sso_required=true WHERE team_id=$1`, team)
 	f.exec(`UPDATE team_members SET active=false WHERE team_id=$1 AND account_id=$2`, team, f.user)
 	works("its person left", listSecond, false)
+}
+
+// A company with SAML signs in at the hosted page as anybody of its domains, so it could connect an agent to somebody else's
+// account. Such an agent gets nothing before the person approves it in their own console session.
+func TestAnAgentOfASAMLDomainWaitsForItsPersonPostgres(t *testing.T) {
+	f := newMCPFixture(t, nil)
+	team, domain := "mcp-saml-"+f.suffix, "saml-"+f.suffix+".example.test"
+	f.exec(`UPDATE users SET primary_email='person@'||$2::text, canonical_email='person@'||$2::text WHERE id=$1`, f.user, domain)
+	f.exec(`INSERT INTO teams(team_id,owner_account,generation,sso_required,sso_session_seconds) VALUES($1,$2,1,true,3600)`, team, f.user)
+	f.exec(`INSERT INTO team_members(team_id,account_id,membership_generation,role,active,sso_verified_at) VALUES($1,$2,1,'owner',true,now())`, team, f.user)
+	call := func(token string) (int, map[string]any) {
+		req := httptest.NewRequest(http.MethodPost, mcpPath, strings.NewReader(`{"jsonrpc":"2.0","id":1,"method":"tools/list"}`))
+		req.Header.Set("Content-Type", "application/json")
+		req.Header.Set("Accept", "application/json, text/event-stream")
+		req.Header.Set("Authorization", "Bearer "+token)
+		rec := httptest.NewRecorder()
+		f.server.Config.Handler.ServeHTTP(rec, req)
+		var out map[string]any
+		_ = json.Unmarshal(rec.Body.Bytes(), &out)
+		return rec.Code, out
+	}
+	agent := func() (string, string) {
+		claims := f.issuer.Claims(f.subject, f.resource)
+		claims["sid"] = "consent_" + uuid.NewString()
+		return fmt.Sprint(claims["sid"]), f.issuer.Token(t, claims)
+	}
+	waits := func(when, token string) {
+		t.Helper()
+		status, out := call(token)
+		refusal, _ := out["error"].(map[string]any)
+		details, _ := refusal["details"].(map[string]any)
+		if status != http.StatusForbidden || refusal["code"] != "agent_approval_required" || details["console_url"] != "https://console.example.test/settings/agents" {
+			t.Errorf("%s: %d %v", when, status, out)
+		}
+	}
+	works := func(when, token string) {
+		t.Helper()
+		if status, out := call(token); status != http.StatusOK {
+			t.Errorf("%s: %d %v", when, status, out)
+		}
+	}
+	approvedForTeam := func(id string) (ok bool) {
+		t.Helper()
+		if err := f.store.SQL().QueryRowContext(t.Context(), `SELECT EXISTS(SELECT 1 FROM team_agents WHERE team_id=$1 AND consent_id=$2 AND approved_at IS NOT NULL)`, team, id).Scan(&ok); err != nil {
+			t.Fatal(err)
+		}
+		return ok
+	}
+
+	older, olderToken := agent()
+	works("no SAML", olderToken)
+	f.exec(`INSERT INTO team_sso_domains(domain,team_id) VALUES($1,$2)`, domain, team)
+	f.exec(`INSERT INTO team_identity_state(team_id,connections) VALUES($1,'[{"id":"conn_1","state":"inactive"}]')`, team)
+	works("a connection that was never active", olderToken)
+	f.exec(`UPDATE team_identity_state SET connections='[{"id":"conn_1","state":"active"}]' WHERE team_id=$1`, team)
+	waits("connected before SAML", olderToken)
+	id, token := agent()
+	waits("connected with SAML", token)
+	if approvedForTeam(id) {
+		t.Error("an agent that waits is approved for the team")
+	}
+	f.exec(`UPDATE team_identity_state SET connections='[]' WHERE team_id=$1`, team)
+	f.exec(`DELETE FROM team_sso_domains WHERE team_id=$1`, team)
+	waits("SAML switched off again", token)
+
+	approve := "/v1/mcp-clients/" + id + "/approve"
+	for who, bearer := range map[string]string{"pb": f.cliToken, "the agent": token} {
+		if status, _ := f.api(http.MethodPost, approve, `{}`, false, bearer); status < 400 {
+			t.Errorf("%s approved the agent: %d", who, status)
+		}
+	}
+	f.exec(`UPDATE users SET made_by_company='conn_1' WHERE id=$1`, f.user)
+	if status, out := f.api(http.MethodPost, approve, `{}`, true, ""); status != http.StatusForbidden || out["error"].(map[string]any)["code"] != "confirm_email_first" {
+		t.Errorf("the company approved its own agent: %d %v", status, out)
+	}
+	f.exec(`UPDATE users SET made_by_company=NULL WHERE id=$1`, f.user)
+	waits("nobody approved it", token)
+
+	status, out := f.api(http.MethodPost, approve, `{}`, true, "")
+	if status != http.StatusOK || out["data"].(map[string]any)["client"].(map[string]any)["needs_approval"] != false {
+		t.Fatalf("approve: %d %v", status, out)
+	}
+	works("approved", token)
+	if !approvedForTeam(id) || len(f.events("agent.confirmed")) != 1 {
+		t.Error("the approval did not reach the team or the log")
+	}
+	waits("the other agent", olderToken)
+	if status, _ := f.api(http.MethodPost, "/v1/mcp-clients/"+older+"/approve", `{}`, true, ""); status != http.StatusOK {
+		t.Errorf("approve the older one: %d", status)
+	}
+	works("the older one approved", olderToken)
 }
 
 // team_sso_required names the team that asks, only to its member.

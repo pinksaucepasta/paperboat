@@ -168,6 +168,10 @@ func mcpAuthenticate(opts Options, rate *ratelimit.Limiter, next http.Handler) h
 		case errors.Is(err, mcpauth.ErrNoAccount):
 			writeError(w, r, http.StatusForbidden, "account_unavailable", "This sign-in has no active Paperboat account. Sign in at the Paperboat console first, then connect again.")
 			return
+		case errors.Is(err, mcpauth.ErrApprovalWaits):
+			page := config.NormalizeIssuer(opts.Config.HTTP.BrowserLoginOrigin) + "/settings/agents"
+			writeErrorDetails(w, r, http.StatusForbidden, "agent_approval_required", "Approve this AI agent once in the Paperboat console, then try again: "+page, map[string]any{"console_url": page})
+			return
 		case errors.Is(err, mcpauth.ErrKeysUnavailable):
 			// mcpauth reports the failing key fetch once per run of failures, so no report per request here.
 			writeError(w, r, http.StatusServiceUnavailable, "authorization_unavailable", "Sign-in checks are temporarily unavailable. Retry in a minute.")

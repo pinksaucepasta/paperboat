@@ -82,6 +82,7 @@ const agent = (n, client_name, write_toolsets, used) => ({
   connected_at: ago(n * day),
   last_used_at: used ? ago(used) : null,
   write_toolsets,
+  needs_approval: client_name === "opencode",
 })
 /** Named as the apps name themselves. */
 export const agents = [

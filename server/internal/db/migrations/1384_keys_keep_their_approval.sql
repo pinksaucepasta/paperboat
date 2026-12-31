@@ -4,6 +4,10 @@
 -- before the team required it waits for that approval. Only requests made with the token or agent itself are judged so.
 SET LOCAL lock_timeout = '5s';
 ALTER TABLE paperboat.api_tokens ADD COLUMN sso_approved_at timestamptz;
+-- When its person approved the agent in the console: asked of accounts whose company could sign it in for them (mcpauth.waitsSQL).
+ALTER TABLE paperboat.mcp_authorizations ADD COLUMN approved_at timestamptz;
+-- Domains a SAML connection was ever active for. They stay: an agent connected through it must not come in once it is off again.
+CREATE TABLE paperboat.saml_domains (domain text PRIMARY KEY);
 -- What a team decided about an agent of one of its members: its person approved it, or an owner or admin removed it.
 CREATE TABLE paperboat.team_agents (
  team_id text NOT NULL,
@@ -14,6 +18,20 @@ CREATE TABLE paperboat.team_agents (
  PRIMARY KEY (team_id, consent_id)
 );
 CREATE INDEX team_agents_consent ON paperboat.team_agents(consent_id);
+
+-- +goose StatementBegin
+CREATE FUNCTION paperboat.record_saml_domains() RETURNS trigger
+ LANGUAGE plpgsql SET search_path TO 'paperboat', 'pg_catalog' AS $$
+BEGIN
+ INSERT INTO saml_domains(domain) SELECT d.domain FROM team_sso_domains d JOIN team_identity_state s ON s.team_id=d.team_id
+  WHERE d.team_id=NEW.team_id AND s.connections @> '[{"state":"active"}]' ON CONFLICT DO NOTHING;
+ RETURN NULL;
+END $$;
+-- +goose StatementEnd
+CREATE TRIGGER record_saml_domains AFTER INSERT OR UPDATE OF connections ON paperboat.team_identity_state
+ FOR EACH ROW EXECUTE FUNCTION paperboat.record_saml_domains();
+CREATE TRIGGER record_saml_domains AFTER INSERT OR UPDATE ON paperboat.team_sso_domains
+ FOR EACH ROW EXECUTE FUNCTION paperboat.record_saml_domains();
 
 -- +goose StatementBegin
 -- Whether account signed in at the company of a team that requires it, not longer ago than the team allows.

@@ -48,6 +48,26 @@ export interface paths {
         patch: operations["patch_v1_mcp_client"];
         trace?: never;
     };
+    "/v1/mcp-clients/{id}/approve": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Approve an AI agent that waits
+         * @description Browser session only (never a CLI or API token, so an agent cannot approve itself). 403 confirm_email_first while only a company's sign-in has opened the account. Agents of other accounts need no approval; approving one changes nothing.
+         */
+        post: operations["post_v1_mcp_client_approve"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/v1/teams/{team_id}/agents": {
         parameters: {
             query?: never;
@@ -11788,6 +11808,8 @@ export interface components {
             write_updated_at?: string | null;
             /** @description The name the client gave (MCP clientInfo), when known. */
             client_name?: string | null;
+            /** @description The agent gets nothing before its person approves it: asked where the address is in a domain of a team with an active SAML connection, because that company could have signed the agent in. Its calls answer 403 agent_approval_required with details.console_url. */
+            needs_approval: boolean;
         };
         /** @description Public half of one generation of the team recording key. */
         RecordingKey: {
@@ -19271,6 +19293,36 @@ export interface operations {
                 };
             };
             400: components["responses"]["Error"];
+            401: components["responses"]["Error"];
+            403: components["responses"]["Error"];
+            404: components["responses"]["Error"];
+            503: components["responses"]["Error"];
+        };
+    };
+    post_v1_mcp_client_approve: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": {
+                        data: {
+                            client: components["schemas"]["McpClient"];
+                        };
+                    };
+                };
+            };
             401: components["responses"]["Error"];
             403: components["responses"]["Error"];
             404: components["responses"]["Error"];

@@ -245,6 +245,7 @@ age_s
 age_seconds
 agent
 agent-skill
+agent_approval_required
 agent_refused
 agent_request_closed
 agent_skill

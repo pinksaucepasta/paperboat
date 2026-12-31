@@ -23,6 +23,19 @@ var ErrNoAccount = errors.New("this sign-in has no active Paperboat account")
 // ErrAuthorizationEnded means the client's authorization expired or was revoked; the client must sign in again.
 var ErrAuthorizationEnded = errors.New("this MCP client's authorization has ended")
 
+// ErrApprovalWaits means the person has to approve the agent in the console first (waitsSQL).
+var ErrApprovalWaits = errors.New("this AI agent waits for its person's approval")
+
+// waitsSQL: the authorization a has to be approved in the console first. The hosted sign-in connects an agent, and a company
+// with SAML signs in there as anybody with an address in its domains, without this server hearing of it. Only the person can
+// approve: no company opens their own account here (package auth, company_account.go).
+const waitsSQL = `(a.approved_at IS NULL AND EXISTS(SELECT 1 FROM paperboat.users u JOIN paperboat.saml_domains d
+ ON d.domain=split_part(lower(u.primary_email),'@',2) WHERE u.id=a.user_id))`
+
+// approveForTeamsSQL: an agent connected right after the company sign-in of a team that requires one is approved there.
+const approveForTeamsSQL = `INSERT INTO paperboat.team_agents(team_id, consent_id, account_id, approved_at)
+ SELECT team_id, $1, account_id, now() FROM paperboat.team_members WHERE account_id=$2 AND active AND team_signed_in(team_id, account_id) ON CONFLICT DO NOTHING`
+
 // touchInterval bounds how often a busy authorization's last_used_at is written.
 const touchInterval = time.Minute
 
@@ -49,6 +62,7 @@ type authorizationRow struct {
 	writeToolsets         []string
 	createdAt, lastUsedAt time.Time
 	revoked, providerDone bool
+	waits                 bool
 }
 
 // Grant is what one hosted MCP request may do: the account, the authorization (consent) it uses, and the toolsets
@@ -62,7 +76,7 @@ type Grant struct {
 	WriteToolsets []string
 }
 
-// Authorize returns the account c acts for, ErrNoAccount, ErrAuthorizationEnded, ErrInvalidToken (a consent that
+// Authorize returns the account c acts for, ErrNoAccount, ErrAuthorizationEnded, ErrApprovalWaits, ErrInvalidToken (a consent that
 // belongs to another account or client), or a database error.
 func (a *Authorizer) Authorize(ctx context.Context, c Claims) (auth.User, error) {
 	g, err := a.Grant(ctx, c, "")
@@ -118,8 +132,8 @@ func (a *Authorizer) Grant(ctx context.Context, c Claims, clientName string) (Gr
 		if err != nil {
 			return fmt.Errorf("record the MCP authorization: %w", err)
 		}
-		if err := tx.QueryRow(ctx, `SELECT user_id, client_id, client_name, write_toolsets, created_at, last_used_at, revoked_at IS NOT NULL, workos_revoked_at IS NOT NULL
- FROM paperboat.mcp_authorizations WHERE consent_id=$1 FOR UPDATE`, c.ConsentID).Scan(&row.userID, &row.clientID, &row.clientName, &row.writeToolsets, &row.createdAt, &row.lastUsedAt, &row.revoked, &row.providerDone); err != nil {
+		if err := tx.QueryRow(ctx, `SELECT user_id, client_id, client_name, write_toolsets, created_at, last_used_at, revoked_at IS NOT NULL, workos_revoked_at IS NOT NULL, `+waitsSQL+`
+ FROM paperboat.mcp_authorizations a WHERE consent_id=$1 FOR UPDATE`, c.ConsentID).Scan(&row.userID, &row.clientID, &row.clientName, &row.writeToolsets, &row.createdAt, &row.lastUsedAt, &row.revoked, &row.providerDone, &row.waits); err != nil {
 			return fmt.Errorf("read the MCP authorization: %w", err)
 		}
 		if row.userID != user.ID || row.clientID != c.ClientID {
@@ -132,10 +146,10 @@ func (a *Authorizer) Grant(ctx context.Context, c Claims, clientName string) (Gr
 			if _, err := tx.Exec(ctx, `DELETE FROM paperboat.mcp_authorizations WHERE user_id=$1 AND created_at < $2 AND workos_revoked_at IS NOT NULL`, user.ID, now.Add(-2*a.MaxAge)); err != nil {
 				return fmt.Errorf("delete old MCP authorizations: %w", err)
 			}
-			// Connected right after the company sign-in of a team that requires one: that is the approval there.
-			if _, err := tx.Exec(ctx, `INSERT INTO team_agents(team_id, consent_id, account_id, approved_at)
- SELECT team_id, $1, account_id, now() FROM team_members WHERE account_id=$2 AND active AND team_signed_in(team_id, account_id)`, c.ConsentID, user.ID); err != nil {
-				return fmt.Errorf("approve the new agent for its person's teams: %w", err)
+			if !row.waits {
+				if _, err := tx.Exec(ctx, approveForTeamsSQL, c.ConsentID, user.ID); err != nil {
+					return fmt.Errorf("approve the new agent for its person's teams: %w", err)
+				}
 			}
 			return a.Audit.WriteTx(ctx, tx, audit.Event{ActorUserID: user.ID, ActorType: audit.ActorUser, EventType: "agent.connected",
 				ResourceType: "user", ResourceID: user.ID, IdempotencyKey: "agent.connected:" + c.ConsentID,
@@ -175,6 +189,9 @@ func (a *Authorizer) Grant(ctx context.Context, c Claims, clientName string) (Gr
 			a.revokeAtProvider(ctx, c.Subject, c.ClientID)
 		}
 		return Grant{}, ErrAuthorizationEnded
+	}
+	if row.waits {
+		return Grant{}, ErrApprovalWaits
 	}
 	g := Grant{User: user, ConsentID: c.ConsentID, ClientID: c.ClientID, WriteToolsets: row.writeToolsets}
 	if row.clientName != nil {

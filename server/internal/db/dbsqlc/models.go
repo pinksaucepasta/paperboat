@@ -2312,6 +2312,7 @@ type McpAuthorization struct {
 	LastUsedAt      time.Time
 	RevokedAt       sql.NullTime
 	WorkosRevokedAt sql.NullTime
+	ApprovedAt      sql.NullTime
 }
 
 type MintWithdrawnKey struct {
@@ -2931,6 +2932,10 @@ type RuntimeCarrierAttachment struct {
 	EverReady              bool
 	DrainUntil             sql.NullTime
 	LeaseSessionID         sql.NullString
+}
+
+type SamlDomain struct {
+	Domain string
 }
 
 type SelfhostInstallation struct {

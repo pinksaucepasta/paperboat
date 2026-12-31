@@ -89,7 +89,8 @@
           "id",
           "client_id",
           "connected_at",
-          "write_toolsets"
+          "write_toolsets",
+          "needs_approval"
         ],
         "properties": {
           "id": {
@@ -132,6 +133,10 @@
               "null"
             ],
             "description": "The name the client gave (MCP clientInfo), when known."
+          },
+          "needs_approval": {
+            "type": "boolean",
+            "description": "The agent gets nothing before its person approves it: asked where the address is in a domain of a team with an active SAML connection, because that company could have signed the agent in. Its calls answer 403 agent_approval_required with details.console_url."
           }
         }
       },
@@ -26638,6 +26643,71 @@
             }
           },
           "401": {
+            "$ref": "#/components/responses/Error"
+          },
+          "404": {
+            "$ref": "#/components/responses/Error"
+          },
+          "503": {
+            "$ref": "#/components/responses/Error"
+          }
+        }
+      }
+    },
+    "/v1/mcp-clients/{id}/approve": {
+      "post": {
+        "operationId": "post_v1_mcp_client_approve",
+        "summary": "Approve an AI agent that waits",
+        "description": "Browser session only (never a CLI or API token, so an agent cannot approve itself). 403 confirm_email_first while only a company's sign-in has opened the account. Agents of other accounts need no approval; approving one changes nothing.",
+        "security": [
+          {
+            "cookieSession": [],
+            "csrfHeader": []
+          }
+        ],
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "maxLength": 200
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "OK",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "required": [
+                    "data"
+                  ],
+                  "properties": {
+                    "data": {
+                      "type": "object",
+                      "additionalProperties": false,
+                      "properties": {
+                        "client": {
+                          "$ref": "#/components/schemas/McpClient"
+                        }
+                      },
+                      "required": [
+                        "client"
+                      ]
+                    }
+                  }
+                }
+              }
+            }
+          },
+          "401": {
+            "$ref": "#/components/responses/Error"
+          },
+          "403": {
             "$ref": "#/components/responses/Error"
           },
           "404": {

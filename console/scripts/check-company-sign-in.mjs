@@ -72,7 +72,7 @@ async function step(name, answers, run, workspace = "acme") {
     const sent = []
     const table = { ...answers }
     await page.route(
-      /\/api\/v1\/(auth\/(teams|device)|teams\/acme\/(identity|agents)|workspaces\/acme\/api-tokens\/|machine-enrollments)/,
+      /\/api\/v1\/(auth\/(teams|device)|teams\/acme\/(identity|agents)|workspaces\/acme\/api-tokens\/|machine-enrollments|mcp-clients\/)/,
       async (route) => {
         const request = route.request()
         const { pathname } = new URL(request.url())
@@ -435,6 +435,23 @@ await step(
     same(
       t.sent.map(([at]) => at),
       ["POST workspaces/acme/api-tokens/tok_2/approve", "POST teams/acme/agents/consent_2/approve"],
+    )
+  },
+)
+await step(
+  "an agent of a SAML domain waits for its person",
+  { "POST mcp-clients/agent_2/approve": { client: {} } },
+  async (t) => {
+    await visit(t.page, "/settings/agents")
+    const row = t.page.locator('[data-agent="agent_2"]')
+    await row.getByText("Needs approval").waitFor()
+    await t.picture("agent-waits")
+    await row.getByRole("button").last().click()
+    await t.page.getByRole("menuitem", { name: "Approve" }).click()
+    await t.page.waitForTimeout(500)
+    same(
+      t.sent.map(([at]) => at),
+      ["POST mcp-clients/agent_2/approve"],
     )
   },
 )
