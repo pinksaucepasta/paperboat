@@ -48,7 +48,7 @@ func dnsStub(t *testing.T, silent bool) string {
 // turn to Dial; here the first dial of all reaches the silent one and every later one the working one.
 func deadFirst(t *testing.T) (silent string) {
 	t.Helper()
-	wait, old := dnsServerWait, lookup
+	wait, old, servers := dnsServerWait, lookup, systemServers
 	dnsServerWait = 1100 * time.Millisecond
 	forget := func() { // another test's silent servers are on loopback too
 		mutedMu.Lock()
@@ -57,11 +57,12 @@ func deadFirst(t *testing.T) (silent string) {
 	}
 	forget()
 	t.Cleanup(func() {
-		dnsServerWait, lookup = wait, old
+		dnsServerWait, lookup, systemServers = wait, old, servers
 		forget()
 	})
 	silent = dnsStub(t, true)
 	working := dnsStub(t, false)
+	systemServers = func() []string { return []string{silent, working} }
 	var dials atomic.Int32
 	resolver := &net.Resolver{PreferGo: true, Dial: func(ctx context.Context, _, _ string) (net.Conn, error) {
 		if dials.Add(1) == 1 {
