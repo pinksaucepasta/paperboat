@@ -1579,7 +1579,7 @@ function read(w: World, url: URL, session: string): unknown {
           at: ago(i * 7 * 60_000 + 30_000),
           level: pick(["warn", "info", "error"], i),
           text: pick(["http_end", "draining edge connection", "console api failure"], i),
-          fields: pick(
+          fields: pick<Record<string, string>>(
             [{ status: "503", route: "GET /v1/machines" }, { reason: "shutdown" }, { status: "502", method: "GET" }],
             i,
           ),

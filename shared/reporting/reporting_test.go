@@ -887,7 +887,7 @@ func TestTheBuiltInAddressGetsNothingThatNamesTheMachine(t *testing.T) {
 		failure := errors.New("dial boat.example.test at 203.0.113.7 for owner@example.test: read /etc/paperboat/acme.pem: timeout")
 		r.CaptureFailure(context.Background(), "selfhost_command", failure)
 		r.CaptureLog(LogEvent{At: time.Now(), SourceFile: "main.go", SourceFunction: "main.run", SourceLine: 7, ErrorMessage: ErrorMessage(failure)})
-		log := options.BeforeSendLog(&sentry.Log{Attributes: map[string]attribute.Value{
+		log := options.BeforeSendLog(&sentry.Log{Level: sentry.LogLevelError, Body: "service failed", Attributes: map[string]attribute.Value{
 			"operation": attribute.StringValue("service_lifecycle"), "outcome": attribute.StringValue("failed"), "code": attribute.StringValue("service_failed"),
 			"error_message": attribute.StringValue(ErrorMessage(failure)), "server.address": attribute.StringValue("acme-host")}})
 		transport.mu.Lock()

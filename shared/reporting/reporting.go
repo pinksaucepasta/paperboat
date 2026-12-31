@@ -421,7 +421,9 @@ func options(component, release, dsn string, transport sentry.Transport) sentry.
 		BeforeSend: func(event *sentry.Event, _ *sentry.EventHint) *sentry.Event {
 			return sanitize(event, component, release)
 		},
-		BeforeSendLog:    func(log *sentry.Log) *sentry.Log { return CleanLog(log, nil) },
+		BeforeSendLog: func(log *sentry.Log) *sentry.Log {
+			return CleanLog(log, map[string]attribute.Value{"component": attribute.StringValue(component)})
+		},
 		BeforeSendMetric: func(metric *sentry.Metric) *sentry.Metric { return sanitizeMetric(metric, component, release, "") },
 		BeforeSendTransaction: func(event *sentry.Event, _ *sentry.EventHint) *sentry.Event {
 			return sanitizeTransaction(event, component, release, "")
