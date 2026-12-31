@@ -348,6 +348,8 @@ func (c *Core) signInWait(arguments) (any, error) {
 			interval = min(60*time.Second, interval+5*time.Second)
 		case errors.As(err, &refused) && refused.Code == "access_denied":
 			return nil, failure("access_denied", "Sign-in was denied in the browser. Start again if that was a mistake.", err)
+		case errors.As(err, &refused) && refused.Code == api.WaitingForApprovalCode:
+			return nil, failure(refused.Code, refused.Message, err)
 		case errors.As(err, &refused) && (refused.Code == "expired_token" || refused.Code == "invalid_grant"):
 			return nil, failure("expired", "The sign-in code expired before it was approved. Start again for a new code.", err)
 		case pending.ctx.Err() != nil:

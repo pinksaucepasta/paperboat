@@ -119,10 +119,24 @@ func TestADeviceOfWhoWaitsGetsNoSession(t *testing.T) {
 	s.set(t, everyoneWaits)
 	id, _ := s.waiting(t, ctx)
 	cli := config.Default().CLIAuth
-	for _, device := range []string{"desktop", "app"} {
-		grant, err := s.Devices.Authorize(ctx, auth.DeviceAuthorizationInput{ClientID: cli.ClientID, ClientLabel: "Waiting", DeviceType: device, OS: "linux", Scopes: cli.AllowedScopes, Network: "192.0.2.8"})
+	// What pb and the app ask for (cli/internal/api: ClientScopes, AppScopes).
+	for device, scopes := range map[string][]string{"desktop": cli.AllowedScopes, "app": {"account:read", "machines:read", "machines:connect", "session:refresh", "tunnels:read", "inbox:share"}} {
+		grant, err := s.Devices.Authorize(ctx, auth.DeviceAuthorizationInput{ClientID: cli.ClientID, ClientLabel: "Waiting", DeviceType: device, OS: "linux", Scopes: scopes, Network: "192.0.2.8"})
 		if err != nil {
 			t.Fatal(err)
+		}
+		if device == "app" {
+			// What the sign-in page does once the server said that they wait; a wrong code ends nothing.
+			for _, code := range []string{"AAAA-AAAA", grant.UserCode} {
+				if err = s.Devices.RefuseWaiting(ctx, code, id); err != nil {
+					t.Fatal(err)
+				}
+			}
+			var refused *auth.DeviceError
+			if _, err = s.Devices.Poll(ctx, auth.DeviceTokenInput{ClientID: cli.ClientID, DeviceCode: grant.DeviceCode, Network: "192.0.2.8"}); !errors.As(err, &refused) || refused.Code != "approval_pending" {
+				t.Fatalf("the app is not told: %v", err)
+			}
+			continue
 		}
 		_, _ = s.Devices.Decide(ctx, grant.UserCode, id, true, "")
 		if got, err := s.Devices.Poll(ctx, auth.DeviceTokenInput{ClientID: cli.ClientID, DeviceCode: grant.DeviceCode, Network: "192.0.2.8"}); err == nil || got.AccessToken != "" {
@@ -130,6 +144,19 @@ func TestADeviceOfWhoWaitsGetsNoSession(t *testing.T) {
 		}
 	}
 	s.nothingOpen(t, id)
+
+	// Somebody who is in ends no request this way.
+	in, _ := s.account(t, ctx)
+	grant, err := s.Devices.Authorize(ctx, auth.DeviceAuthorizationInput{ClientID: cli.ClientID, ClientLabel: "In", DeviceType: "desktop", OS: "linux", Scopes: cli.AllowedScopes, Network: "192.0.2.8"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err = s.Devices.RefuseWaiting(ctx, grant.UserCode, in); err != nil {
+		t.Fatal(err)
+	}
+	if n := s.count(t, `SELECT count(*) FROM paperboat.device_grants WHERE state='pending' AND issued_at>now()-interval '1 minute' AND client_label='In'`); n < 1 {
+		t.Fatal("the request is over")
+	}
 }
 
 // Nobody who waits is made an admin, and a role from before opens nothing: the recovery link is no link for them.

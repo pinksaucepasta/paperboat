@@ -33,7 +33,14 @@ const guestWrites =
  */
 const signInWrites =
   /^auth\/(password\/(sign-in|sign-up|forgot)|passkeys\/sign-in(\/start)?|links\/(inspect|use)|second-factor\/(verify|setup|setup\/confirm)|(providers|teams)\/[A-Za-z0-9_-]{1,128}\/(start|callback))$/
-const forwardedRequestHeaders = ["accept", "content-type", "idempotency-key", "if-match", "last-event-id"]
+const forwardedRequestHeaders = [
+  "accept",
+  "content-type",
+  "idempotency-key",
+  "if-match",
+  "last-event-id",
+  "paperboat-user-code",
+]
 const forwardedResponseHeaders = [
   "support-reference",
   "request-id",

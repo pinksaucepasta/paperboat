@@ -63,7 +63,7 @@ func registerOwnAccountPasskeys(open openRoute, mine mineRoute, opts Options) {
 		if err != nil {
 			return err
 		}
-		signInStep(w, opts, out)
+		signInStep(w, r, opts, out)
 		return nil
 	})
 	list := func(w http.ResponseWriter, r *http.Request, p principal) error {

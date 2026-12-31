@@ -21,7 +21,7 @@ abstract class Core {
   /// Renames this device on the server; returns the name it kept.
   Future<String> renameDevice(String name);
 
-  /// Completes when approved; throws `access_denied`, `expired`, `cancelled` or `network`.
+  /// Completes when approved; throws `access_denied`, `approval_pending`, `expired`, `cancelled` or `network`.
   Future<Account> signInWait();
   Future<void> signInCancel();
 
