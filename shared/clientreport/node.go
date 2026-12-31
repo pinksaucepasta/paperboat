@@ -116,22 +116,25 @@ type waitingReport struct {
 // NodeSender carries a node's error events to its server. Reports wait while the server is away, in a file across a
 // restart, and are sent when it is back; how many there are in an hour is bounded by the reporter (FloodGuard).
 type NodeSender struct {
-	mu          sync.Mutex // the fields below
-	waiting     []waitingReport
-	server      string
-	credential  string
-	client      *http.Client
-	path        string
-	lines       []reporting.Line
-	lost        uint64        // lines that did not arrive and that no line said yet
-	sending     chan struct{} // holds one value while a drain runs, which alone takes reports off waiting
-	wake, ended chan struct{}
-	end         sync.Once
+	mu         sync.Mutex // the fields below
+	waiting    []waitingReport
+	server     string
+	credential string
+	client     *http.Client
+	path       string
+	lines      []reporting.Line
+	lost       uint64        // lines that did not arrive and that no line said yet
+	sending    chan struct{} // holds one value while a drain runs, which alone takes reports off waiting
+	wake       chan struct{}
+	open       context.Context // until Close
+	end        context.CancelFunc
+	running    sync.WaitGroup
 }
 
 // NewNodeSender keeps reports until UseServer names their server.
 func NewNodeSender() *NodeSender {
-	return &NodeSender{sending: make(chan struct{}, 1), wake: make(chan struct{}, 1), ended: make(chan struct{})}
+	open, end := context.WithCancel(context.Background())
+	return &NodeSender{sending: make(chan struct{}, 1), wake: make(chan struct{}, 1), open: open, end: end}
 }
 
 // UseServer names the server, the node's credential, the client that reaches it, and the file that keeps what waits.
@@ -149,19 +152,19 @@ func (s *NodeSender) UseServer(server, credential string, client *http.Client, p
 	s.waiting = s.waiting[:min(len(s.waiting), maxWaiting)]
 	s.mu.Unlock()
 	if first {
-		go s.run()
-		go s.runLines()
+		s.running.Go(s.run)
+		s.running.Go(s.runLines)
 	}
 }
 
 func (s *NodeSender) run() {
 	retry := firstRetry
-	for {
-		if s.drain(context.Background()) == nil {
+	for s.open.Err() == nil {
+		if s.drain(s.open) == nil {
 			retry = firstRetry
 			select {
 			case <-s.wake:
-			case <-s.ended:
+			case <-s.open.Done():
 				return
 			}
 			continue
@@ -172,7 +175,7 @@ func (s *NodeSender) run() {
 				again = nil
 			case <-s.wake:
 				s.save()
-			case <-s.ended:
+			case <-s.open.Done():
 				return
 			}
 		}
@@ -262,8 +265,8 @@ func (s *NodeSender) runLines() {
 	for {
 		select {
 		case <-tick.C:
-			_ = s.sendLines(context.Background())
-		case <-s.ended:
+			_ = s.sendLines(s.open)
+		case <-s.open.Done():
 			return
 		}
 	}
@@ -353,4 +356,8 @@ func (s *NodeSender) Flush(timeout time.Duration) bool {
 	return s.FlushWithContext(ctx)
 }
 
-func (s *NodeSender) Close() { s.end.Do(func() { close(s.ended) }) }
+// Close returns when nothing is sent any more: the next sender takes over the file.
+func (s *NodeSender) Close() {
+	s.end()
+	s.running.Wait()
+}

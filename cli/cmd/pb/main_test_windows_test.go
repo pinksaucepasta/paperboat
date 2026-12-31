@@ -408,7 +408,7 @@ func TestRecoverExpiredWindowsUninstallHelpersRemovesOnlyValidatedInactiveRecord
 	if err := protectWindowsUninstallPath(directory, true); err != nil {
 		t.Fatal(err)
 	}
-	now := time.Now().UTC().Add(-10 * time.Minute)
+	now := time.Now().UTC().Add(-2 * elevation.PurgeDuration)
 	statusPath := filepath.Join(directory, "status.json")
 	plan := windowsUninstallPlan{Schema: windowsUninstallPlanSchema, SupportReference: supportref.New(), ProcessIDs: []uint32{4242}, StatusPath: statusPath, CreatedAt: now, ExpiresAt: now.Add(elevation.PurgeDuration)}
 	if err := writeProtectedWindowsUninstallJSON(filepath.Join(directory, "plan.json"), plan); err != nil {
@@ -450,7 +450,7 @@ func TestRecoverExpiredWindowsUninstallHelpersRefusesActiveOrMalformedRecords(t 
 	if err := protectWindowsUninstallPath(directory, true); err != nil {
 		t.Fatal(err)
 	}
-	now := time.Now().UTC().Add(-10 * time.Minute)
+	now := time.Now().UTC().Add(-2 * elevation.PurgeDuration)
 	statusPath := filepath.Join(directory, "status.json")
 	plan := windowsUninstallPlan{Schema: windowsUninstallPlanSchema, SupportReference: supportref.New(), ProcessIDs: []uint32{4343}, StatusPath: statusPath, CreatedAt: now, ExpiresAt: now.Add(elevation.PurgeDuration)}
 	if err := writeProtectedWindowsUninstallJSON(filepath.Join(directory, "plan.json"), plan); err != nil {
