@@ -17,11 +17,12 @@ func TestTunnelPeopleAndSubdomain(t *testing.T) {
 		t.Fatalf("tunnel %+v", tunnel)
 	}
 	for doc, want := range map[string]string{
-		`{"tunnels": [{"target": "3000", "access": "public", "allow": ["a@example.test"]}]}`: `allow names the people of a private tunnel`,
-		`{"tunnels": [{"target": "3000", "access": "team", "allow": ["a@example.test"]}]}`:   `allow names the people of a private tunnel`,
-		`{"tunnels": [{"target": "tcp://localhost:22", "allow": ["a@example.test"]}]}`:       `allow is for a web tunnel`,
-		`{"tunnels": [{"target": "udp://localhost:53", "subdomain": "my-dns"}]}`:             `subdomain is for a web tunnel`,
-		`{"tunnels": [{"target": "3000", "allow": ["not an address"]}]}`:                     `allow is a list of email addresses`,
+		`{"tunnels": [{"target": "3000", "access": "public", "allow": ["a@example.test"]}]}`:                              `allow names the people of a private tunnel`,
+		`{"tunnels": [{"target": "3000", "access": "team", "allow": ["a@example.test"]}]}`:                                `allow names the people of a private tunnel`,
+		`{"tunnels": [{"target": "tcp://localhost:22", "allow": ["a@example.test"]}]}`:                                    `allow is for a web tunnel`,
+		`{"tunnels": [{"target": "udp://localhost:53", "subdomain": "my-dns"}]}`:                                          `subdomain is for a web tunnel`,
+		`{"tunnels": [{"target": "3000", "allow": ["a@example.test"]}, {"target": "3000", "allow": ["b@example.test"]}]}`: `in the list twice`,
+		`{"tunnels": [{"target": "3000", "allow": ["not an address"]}]}`:                                                  `allow is a list of email addresses`,
 	} {
 		if _, err := Parse("ci.jsonc", []byte(doc)); err == nil || !strings.Contains(err.Error(), want) {
 			t.Errorf("%s: %v", doc, err)

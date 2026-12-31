@@ -442,7 +442,7 @@ func runLocalDaemonService(ctx context.Context, command *cobra.Command, hooks lo
 			machineID := source.SourceMachineID
 			server := recipeClients(cfg.ServerURL, machineID, authSource, controlTransport)
 			machineSource, _ := configsync.DefaultMachineSourcePath()
-			applier := &recipeApplier{statePath: recipeStatePath(cfg.Path()), machine: func() string { return recipeMachineName(paths.StateRoot, machineID) }, machineSource: machineSource, run: pbRunner(cfg.Path()), removeEnv: removeMachineRecipeEnv,
+			applier := &recipeApplier{statePath: recipeStatePath(cfg.Path()), machineID: machineID, machine: func() string { return recipeMachineName(paths.StateRoot, machineID) }, machineSource: machineSource, run: pbRunner(cfg.Path()), removeEnv: removeMachineRecipeEnv,
 				linkTunnel: server.linkTunnel, configRepository: server.configRepository}
 			go refreshRecipe(ctx, steps, applier, cfg.Path(), server.fetch, server.report, recipeEvents.Changed())
 			go func() {

@@ -124,7 +124,12 @@ func validate(file string, raw map[string]any, loc *jsonfile.Locator) (Recipe, e
 		}
 	}
 	for i, t := range c.objects(raw, "tunnels", clientcaps.Current().RecipeTunnels) {
-		r.Tunnels = append(r.Tunnels, c.tunnel([]string{"tunnels", strconv.Itoa(i)}, t))
+		path := []string{"tunnels", strconv.Itoa(i)}
+		tunnel := c.tunnel(path, t)
+		if slices.ContainsFunc(r.Tunnels, func(other Tunnel) bool { return other.Key() == tunnel.Key() }) {
+			c.at(path, false, "this tunnel is in the list twice; keep one, with everyone who may open it in its \"allow\".")
+		}
+		r.Tunnels = append(r.Tunnels, tunnel)
 	}
 	names := map[string]bool{}
 	for i, t := range c.objects(raw, "services", MaxServices) {

@@ -128,15 +128,16 @@ func TestRecipeApplyKeepsATunnelWhosePeopleChange(t *testing.T) {
 
 // Without "config" the machine stops syncing what the recipe started, and only that; a new conflict rule is applied again.
 func TestRecipeApplyFollowsItsConfig(t *testing.T) {
-	for name, tc := range map[string]struct{ now, want string }{
-		"still the recipe's":          {"cfgrepo_1", "config unassign runner-7 --json"},
-		"another one chosen since":    {"cfgrepo_2", ""},
-		"already stopped by somebody": {"", ""},
+	for name, tc := range map[string]struct{ now, own, want string }{
+		"still the recipe's":          {"cfgrepo_1", "", "config unassign m_1 --json"},
+		"another one chosen since":    {"cfgrepo_2", "", ""},
+		"already stopped by somebody": {"", "", ""},
+		"somebody's own settings now": {"cfgrepo_1", `{"mode": "bidirectional"}`, ""},
 	} {
 		t.Run(name, func(t *testing.T) {
 			var ran []string
 			source := filepath.Join(t.TempDir(), "config-sync.jsonc")
-			a := &recipeApplier{statePath: filepath.Join(t.TempDir(), "s.json"), machine: func() string { return "runner-7" }, machineSource: source,
+			a := &recipeApplier{statePath: filepath.Join(t.TempDir(), "s.json"), machineID: "m_1", machine: func() string { return "runner-7" }, machineSource: source,
 				run: func(_ context.Context, args ...string) ([]byte, error) {
 					if args[0] == "config" {
 						ran = append(ran, strings.Join(args, " "))
@@ -155,11 +156,20 @@ func TestRecipeApplyFollowsItsConfig(t *testing.T) {
 			if data, _ := os.ReadFile(source); len(ran) != 2 || !strings.Contains(string(data), `"on_conflict": "repository_wins"`) {
 				t.Fatalf("ran %v, file %s", ran, data)
 			}
+			if tc.own != "" {
+				if err := os.WriteFile(source, []byte(tc.own), 0o600); err != nil {
+					t.Fatal(err)
+				}
+			}
 			ran = nil
 			apply(nil)
 			apply(nil)
 			if strings.Join(ran, "\n") != tc.want {
 				t.Fatalf("ran %v, want %q", ran, tc.want)
+			}
+			apply(&recipe.Config{Repository: "dotfiles"}) // back without the rule: the old one does not stay
+			if data, _ := os.ReadFile(source); strings.Contains(string(data), "repository_wins") || tc.own != "" && string(data) != tc.own {
+				t.Fatalf("file %s", data)
 			}
 		})
 	}

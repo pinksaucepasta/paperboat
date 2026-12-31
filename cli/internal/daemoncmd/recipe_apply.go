@@ -10,6 +10,7 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
+	"slices"
 	"strconv"
 	"strings"
 	"time"
@@ -23,6 +24,7 @@ import (
 	"github.com/pinksaucepasta/paperboat/cli/internal/processlaunch"
 	"github.com/pinksaucepasta/paperboat/cli/internal/recipekey"
 	"github.com/pinksaucepasta/paperboat/shared/backoff"
+	"github.com/pinksaucepasta/paperboat/shared/configsync"
 	"github.com/pinksaucepasta/paperboat/shared/diagnosticlog"
 	"github.com/pinksaucepasta/paperboat/shared/recipe"
 	"github.com/pinksaucepasta/paperboat/shared/safego"
@@ -69,6 +71,7 @@ type recipeRunner func(ctx context.Context, args ...string) ([]byte, error)
 type recipeApplier struct {
 	statePath string
 	machine   func() string // tunnel name when the recipe gives none: this machine's name
+	machineID string
 	// machineSource is this machine's config sync file: a recipe's [config] pulls only (PLAN F26), so the
 	// file is created with "mode": "pull_only" when there is none; an existing file is the user's.
 	machineSource string
@@ -158,12 +161,18 @@ func recipeSource(onConflict string) string {
 	return "// Written by pb for this machine's recipe: its \"config\" repository is pulled, never pushed.\n{\"mode\": \"pull_only\"" + conflict + "}\n"
 }
 
+// recipeWrote reports that the file is as pb writes it for a recipe, whatever the recipe said then.
+func recipeWrote(path string) bool {
+	data, err := os.ReadFile(path)
+	return err == nil && slices.Contains([]string{recipeSource(""), recipeSource(string(configsync.ConflictAsk)), recipeSource(string(configsync.ConflictRepositoryWins))}, string(data))
+}
+
 // ensureRecipeSource writes the machine's config sync file for the recipe. A file pb did not write is the user's and stays.
-func ensureRecipeSource(path string, before, now recipe.Config) error {
+func ensureRecipeSource(path string, now recipe.Config) error {
 	if path == "" {
 		return nil
 	}
-	if old, err := os.ReadFile(path); err == nil && string(old) == recipeSource(before.OnConflict) {
+	if recipeWrote(path) {
 		return atomicfile.Write(path, []byte(recipeSource(now.OnConflict)), atomicfile.Options{Mode: 0o600, OwnerUID: -1, OwnerGID: -1})
 	}
 	if err := os.MkdirAll(filepath.Dir(path), 0o700); err != nil {
@@ -276,7 +285,7 @@ func (a *recipeApplier) apply(ctx context.Context, revision int64, r recipe.Reci
 	}
 	switch {
 	case r.Config != nil && state.Config != *r.Config:
-		err := ensureRecipeSource(a.machineSource, state.Config, *r.Config)
+		err := ensureRecipeSource(a.machineSource, *r.Config)
 		var out []byte
 		if err == nil {
 			out, err = a.confirmed(ctx, "config", "sync", "apply", "--repository", r.Config.Repository, "--json")
@@ -308,14 +317,17 @@ func (a *recipeApplier) apply(ctx context.Context, revision int64, r recipe.Reci
 	return sections, errors.Join(append(failed, a.save(state))...)
 }
 
-// stopConfig ends the config sync the recipe started; the files stay. A repository somebody chose on the machine since is
-// theirs and goes on.
+// stopConfig ends the config sync the recipe started; the files stay. Another repository, or a sync by
+// the machine's own config sync file, is somebody's own and goes on.
 func (a *recipeApplier) stopConfig(ctx context.Context, repository string) error {
+	if _, err := os.Lstat(a.machineSource); err == nil && !recipeWrote(a.machineSource) {
+		return nil
+	}
 	now, err := a.configRepository(ctx)
 	if err != nil || now == "" || now != repository {
 		return err
 	}
-	_, err = a.confirmed(ctx, "config", "unassign", a.machineName(), "--json")
+	_, err = a.confirmed(ctx, "config", "unassign", a.machineID, "--json")
 	return err
 }
 

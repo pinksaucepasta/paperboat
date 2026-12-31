@@ -64,8 +64,13 @@ a machine has it.
 An edited recipe reaches the machines made from it. On the server, with the save: `tags` (one logged version of the access
 policy; a tag the edit drops is taken from them also when somebody gave them the same tag by hand, every other tag stays),
 `reach` and the people in a tunnel's `allow` (whoever is taken off is out at once). On each machine, when it hears of it:
-tunnels, services, `exit_node`, `env` and `config`; without `config` the sync the recipe started ends and the files stay.
+tunnels, services, `exit_node`, `env` and `config`; without `config` the sync the recipe started ends and the files stay (a sync by the
+machine's own config sync file goes on).
 `machine_lifetime` is for machines that pair later.
+
+The people in `allow` are let in on the right of whoever last changed them in the recipe: without the right to share a
+tunnel on that machine, the save is refused, or, for a tunnel made later, that tunnel stays with its owner and the machine's
+row on the recipe's page says so.
 
 A tunnel's `subdomain` belongs to one tunnel at a time. Of several machines from one recipe the first gets it; the others
 are refused with "already taken", which their row on the recipe's page shows, and try again until it is free.

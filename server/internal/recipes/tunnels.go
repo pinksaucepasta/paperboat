@@ -21,8 +21,19 @@ func peopleOf(r recipe.Recipe, entry string) []string {
 	return nil
 }
 
+// samePeople reports that both recipes let the same people open the same tunnels.
+func samePeople(a, b recipe.Recipe) bool {
+	for _, t := range slices.Concat(a.Tunnels, b.Tunnels) {
+		if !slices.Equal(peopleOf(a, t.Key()), peopleOf(b, t.Key())) {
+			return false
+		}
+	}
+	return true
+}
+
 // LinkTunnel records that the machine made this tunnel from an entry of its recipe's "tunnels", and lets the people in whom
-// the stored recipe names there. The machine names only the tunnel and the entry, never a person. A repeat changes nothing.
+// the stored recipe names there, on the right of whoever chose them. The machine names only the tunnel and the entry, never a
+// person. A repeat changes nothing.
 func (s *Service) LinkTunnel(ctx context.Context, recipeID, machineID, tunnelID, entry string) error {
 	err := s.db.InTx(ctx, func(ctx context.Context, tx *db.Tx) error {
 		if err := teams.LockReads(ctx, tx); err != nil {
@@ -36,11 +47,17 @@ func (s *Service) LinkTunnel(ctx context.Context, recipeID, machineID, tunnelID,
 		if r.RevokedAt != nil || i < 0 {
 			return ErrNotFound
 		}
-		// Only a tunnel this machine made, in the recipe's workspace, and under the entry's name when it gives one.
-		var id string
-		err = tx.QueryRow(ctx, `SELECT t.id FROM tunnels t JOIN recipe_machines rm ON rm.machine_id=t.created_by_host_id AND rm.recipe_id=$3
-		 WHERE t.id=$1 AND t.created_by_host_id=$2 AND t.account_id=$4 AND coalesce(t.owner_team_id,'')=$5 AND t.deleted_at IS NULL AND ($6='' OR t.name=$6) FOR UPDATE OF t`,
-			tunnelID, machineID, recipeID, r.AccountID, r.Workspace.TeamID, r.Recipe.Tunnels[i].Name).Scan(&id)
+		// Only a tunnel this machine made, in the recipe's workspace, to the entry's target and under its name when it gives one.
+		port, origin := r.Recipe.Tunnels[i].Origin()
+		if port != 0 {
+			origin = fmt.Sprintf("http://127.0.0.1:%d", port)
+		}
+		var peopleBy string
+		err = tx.QueryRow(ctx, `SELECT coalesce(r.people_by,r.account_id) FROM tunnels t JOIN recipe_machines rm ON rm.machine_id=t.created_by_host_id AND rm.recipe_id=$3
+		 JOIN recipes r ON r.id=rm.recipe_id
+		 WHERE t.id=$1 AND t.created_by_host_id=$2 AND t.account_id=$4 AND coalesce(t.owner_team_id,'')=$5 AND t.deleted_at IS NULL AND ($6='' OR t.name=$6)
+		 AND EXISTS(SELECT 1 FROM tunnel_routes o WHERE o.tunnel_id=t.id AND o.deleted_at IS NULL AND o.origin_scheme||'://'||o.origin_address=$7) FOR UPDATE OF t`,
+			tunnelID, machineID, recipeID, r.AccountID, r.Workspace.TeamID, r.Recipe.Tunnels[i].Name, origin).Scan(&peopleBy)
 		if errors.Is(err, pgx.ErrNoRows) {
 			return ErrNotFound
 		}
@@ -51,7 +68,7 @@ func (s *Service) LinkTunnel(ctx context.Context, recipeID, machineID, tunnelID,
 		if err != nil || linked.RowsAffected() == 0 || len(r.Recipe.Tunnels[i].Allow) == 0 {
 			return err
 		}
-		return browseraccess.SetRecipePeopleTx(ctx, tx, s.audit, r.AccountID, tunnelID, r.Recipe.Tunnels[i].Allow, true, s.now().UTC())
+		return browseraccess.SetRecipePeopleTx(ctx, tx, s.audit, peopleBy, tunnelID, r.Recipe.Tunnels[i].Allow, true, s.now().UTC())
 	})
 	if err != nil {
 		return fmt.Errorf("link recipe tunnel: %w", err)
