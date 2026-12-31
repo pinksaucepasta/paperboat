@@ -5,13 +5,18 @@ import (
 	"encoding/json"
 	"net/http"
 	"strings"
+
+	"github.com/elimity-com/scim/schema"
 )
 
 const olderSCIM = "urn:scim:schemas:core:1.0"
 
+var enterpriseUser = schema.ExtensionEnterpriseUser().ID
+
 // standardSCIM rewrites the body of a provider that writes the shapes before SCIM 2.0, which OneLogin's documentation shows,
 // into the ones the library reads. authentik patches a group with the whole of it, "schemas" too, which the library takes for
-// an attribute it does not know. Any other body stays as it is.
+// an attribute it does not know. It does not know a path that is only the address of the enterprise extension either (RFC 7644,
+// section 3.5.2), of which nothing is kept. Any other body stays as it is.
 func standardSCIM(method, path string, body []byte) []byte {
 	var in map[string]any
 	if !bytes.Contains(body, []byte(olderSCIM)) && method != http.MethodPatch || json.Unmarshal(body, &in) != nil {
@@ -24,7 +29,13 @@ func standardSCIM(method, path string, body []byte) []byte {
 		found := false
 		for _, item := range operations {
 			operation, _ := item.(map[string]any)
-			value, _ := operation["value"].(map[string]any)
+			value, whole := operation["value"].(map[string]any)
+			if path, _ := operation["path"].(string); strings.EqualFold(path, enterpriseUser) && (whole || operation["value"] == nil) {
+				delete(operation, "path")
+				operation["op"], operation["value"] = "add", map[string]any{enterpriseUser: map[string]any{}}
+				found = true
+				continue
+			}
 			if _, there := value["schemas"]; there && operation["path"] == nil {
 				delete(value, "schemas")
 				found = true

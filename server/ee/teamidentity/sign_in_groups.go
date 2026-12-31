@@ -135,20 +135,40 @@ func (s *Service) syncGroups(ctx context.Context) error {
 	return errors.Join(errs...)
 }
 
-// admitByGroupTx makes somebody a member who signed in at the company: by their groups, or because the team takes everybody.
-func admitByGroupTx(ctx context.Context, tx *db.Tx, team, account string) error {
+// accessOffSQL: over SCIM the company deactivated the person with this account, or with the address email (SQL expressions), and
+// lists them nowhere else as active.
+func accessOffSQL(team, account, email string) string {
+	return `coalesce((SELECT NOT bool_or(s.active) FROM paperboat.team_scim_users s WHERE s.team_id=` + team + ` AND s.email<>'' AND s.email IN (SELECT lower(` + email + `)
+ UNION ALL SELECT lower(primary_email) FROM paperboat.users WHERE id=` + account + ` UNION ALL SELECT lower(email) FROM paperboat.team_company_identities WHERE team_id=` + team + ` AND account_id=` + account + `)),false)`
+}
+
+// joinsAsTx says how somebody who signed in at the company joins: with the role of their groups, or as anybody from there (""),
+// or that they may not.
+func joinsAsTx(ctx context.Context, tx *db.Tx, team, account string) (string, error) {
 	var role string
 	var everybody, off bool
 	if err := tx.QueryRow(ctx, `SELECT coalesce(CASE WHEN `+groupsMappedSQL+` THEN (SELECT `+roleOfGroupsSQL("i.team_id", "i.groups")+` FROM team_company_identities i WHERE i.team_id=t.team_id AND i.account_id=$2) END,''),t.sso_jit,
-	 EXISTS(SELECT 1 FROM team_scim_users s WHERE s.team_id=t.team_id AND NOT s.active AND s.email IN (SELECT lower(primary_email) FROM users WHERE id=$2 UNION ALL SELECT lower(email) FROM team_company_identities WHERE team_id=$1 AND account_id=$2))
-	 FROM teams t WHERE t.team_id=$1`, team, account).Scan(&role, &everybody, &off); err != nil {
+	 `+accessOffSQL("t.team_id", "$2", "''")+` FROM teams t WHERE t.team_id=$1`, team, account).Scan(&role, &everybody, &off); err != nil {
+		return "", err
+	}
+	switch {
+	case off:
+		return "", ErrAccessOff
+	case role == "" && !everybody:
+		return "", ErrNoAccess
+	}
+	return role, nil
+}
+
+// admitByGroupTx makes somebody a member who signed in at the company: by their groups, or because the team takes everybody.
+func admitByGroupTx(ctx context.Context, tx *db.Tx, team, account string) error {
+	role, err := joinsAsTx(ctx, tx, team, account)
+	if err != nil {
 		return err
 	}
-	var err error
-	switch {
-	case role != "":
+	if role != "" {
 		_, err = teams.ProvisionMemberTx(ctx, tx, team, account, role, teams.GroupLink(account), "")
-	case everybody && !off: // whom the company deactivated over SCIM does not come back this way
+	} else {
 		_, err = teams.ProvisionMemberTx(ctx, tx, team, account, "member", "", account)
 	}
 	return err

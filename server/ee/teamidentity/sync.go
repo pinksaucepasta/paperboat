@@ -241,9 +241,11 @@ func nonNil[T any](v []T) []T {
 
 type joinRequest struct{ team, account, owner string }
 
-// processJIT adds people who signed in through a team's SSO (JIT on, verified domain) as members.
+// processJIT adds people who signed in through a team's SSO (JIT on, verified domain) as members. The teams take turns, and one
+// whose seats cannot be bought waits, so that it keeps nobody out elsewhere.
 func (s *Service) processJIT(ctx context.Context) error {
-	rows, err := s.db.SQL().QueryContext(ctx, `SELECT j.team_id,j.account_id,t.owner_account FROM paperboat.team_jit_requests j JOIN paperboat.teams t USING(team_id) ORDER BY j.created_at LIMIT 20`)
+	rows, err := s.db.SQL().QueryContext(ctx, `SELECT j.team_id,j.account_id,t.owner_account FROM paperboat.team_jit_requests j JOIN paperboat.teams t USING(team_id)
+	 WHERE t.deleted_at IS NULL AND (j.retry_after IS NULL OR j.retry_after<=now()) ORDER BY row_number() OVER (PARTITION BY j.team_id ORDER BY j.created_at),j.created_at LIMIT 20`)
 	if err != nil {
 		return err
 	}
@@ -256,20 +258,54 @@ func (s *Service) processJIT(ctx context.Context) error {
 	}
 	rows.Close()
 	var errs []error
+	waits := map[string]bool{}
 	for _, r := range requests {
-		errs = append(errs, s.join(ctx, r))
+		if waits[r.team] {
+			continue
+		}
+		err := s.join(ctx, r)
+		if err == nil || errors.Is(err, ErrAccessOff) || errors.Is(err, ErrNoAccess) {
+			continue
+		}
+		waits[r.team] = true
+		_, waitErr := s.db.Pool().Exec(context.WithoutCancel(ctx), `UPDATE paperboat.team_jit_requests SET retry_after=now()+make_interval(secs=>$2) WHERE team_id=$1`, r.team, syncRetryBackoff.Seconds())
+		errs = append(errs, err, waitErr)
 	}
 	return errors.Join(errs...)
 }
 
-// join buys the seat and makes the person a member.
-func (s *Service) join(ctx context.Context, r joinRequest) error {
+// join buys the seat and makes the person a member. Whoever may not join (any more) is told so, and nothing is bought.
+func (s *Service) join(ctx context.Context, r joinRequest) (err error) {
+	for range 3 { // two people at once are after the same seat
+		if err = s.joinOnce(ctx, r); !errors.Is(err, teams.ErrSeatRequired) {
+			break
+		}
+	}
+	if errors.Is(err, ErrAccessOff) || errors.Is(err, ErrNoAccess) {
+		_, dropped := s.db.Pool().Exec(ctx, `DELETE FROM paperboat.team_jit_requests WHERE team_id=$1 AND account_id=$2`, r.team, r.account)
+		err = errors.Join(err, dropped)
+	}
+	return err
+}
+
+func (s *Service) joinOnce(ctx context.Context, r joinRequest) error {
 	var used int
-	if err := s.db.SQL().QueryRowContext(ctx, `SELECT (SELECT count(*) FROM paperboat.team_members WHERE team_id=$1 AND active)+(SELECT count(*) FROM paperboat.team_invitations WHERE team_id=$1 AND accepted_at IS NULL AND cancelled_at IS NULL AND expires_at>now())`, r.team).Scan(&used); err != nil {
+	var member bool
+	if err := s.db.InTx(ctx, func(ctx context.Context, tx *db.Tx) error {
+		err := tx.QueryRow(ctx, `SELECT EXISTS(SELECT 1 FROM team_members WHERE team_id=$1 AND account_id=$2 AND active)`, r.team, r.account).Scan(&member)
+		if err != nil || member {
+			return err
+		}
+		if _, err = joinsAsTx(ctx, tx, r.team, r.account); err != nil {
+			return err
+		}
+		used, err = teams.SeatUsageTx(ctx, tx, r.team)
+		return err
+	}); err != nil {
 		return err
 	}
-	if s.seats != nil {
-		if err := s.seats.EnsureSeats(ctx, r.owner, r.team, used+1, "jit-seat-"+r.team+"-"+r.account); err != nil {
+	if s.seats != nil && !member {
+		if err := s.seats.EnsureSeats(ctx, r.owner, r.team, used+1); err != nil {
 			return fmt.Errorf("JIT seat for team %s: %w", r.team, err)
 		}
 	}
@@ -277,8 +313,15 @@ func (s *Service) join(ctx context.Context, r joinRequest) error {
 		if err := teams.LockFor(ctx, tx, r.team); err != nil {
 			return err
 		}
-		if err := admitByGroupTx(ctx, tx, r.team, r.account); err != nil {
-			return err
+		if !member {
+			if err := admitByGroupTx(ctx, tx, r.team, r.account); err != nil {
+				return err
+			}
+			if s.seats != nil {
+				if err := teams.SeatsCoverTx(ctx, tx, r.team); err != nil {
+					return err
+				}
+			}
 		}
 		if _, err := tx.Exec(ctx, `UPDATE team_members SET sso_verified_at=now() WHERE team_id=$1 AND account_id=$2`, r.team, r.account); err != nil {
 			return err
