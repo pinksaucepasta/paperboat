@@ -35,8 +35,7 @@ export type PasskeyAnswer = {
 }
 
 /** Whether passkeys work here: not without WebAuthn (or HTTPS), and at an IP address, which no passkey can belong to. */
-export const passkeysWork = () =>
-  typeof PublicKeyCredential !== "undefined" && !/^[\d.]+$|:/.test(location.hostname)
+export const passkeysWork = () => typeof PublicKeyCredential !== "undefined" && !/^[\d.]+$|:/.test(location.hostname)
 /** The same for a page; while the server draws it, yes, so that nothing appears late. */
 export const usePasskeysWork = () =>
   useSyncExternalStore(
@@ -103,10 +102,7 @@ export async function createPasskey(options: CreationOptions): Promise<PasskeyAn
 }
 
 /** Asks for a passkey of this site: in a prompt, or (`autofill`) among the suggestions of the email field. */
-export async function askPasskey(
-  options: RequestOptions,
-  autofill?: AbortSignal,
-): Promise<PasskeyAnswer | undefined> {
+export async function askPasskey(options: RequestOptions, autofill?: AbortSignal): Promise<PasskeyAnswer | undefined> {
   const used = await prompt(
     navigator.credentials.get({
       ...(autofill && { mediation: "conditional" as const, signal: autofill }),

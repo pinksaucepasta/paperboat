@@ -55,8 +55,7 @@ export function PasskeyButton<T>({
       const ready = waiting.current?.ready
       await waiting.current?.end()
       const credential =
-        chosen ??
-        (await askPasskey(ready && Date.now() - ready.at < freshMs ? ready.options : await start()))
+        chosen ?? (await askPasskey(ready && Date.now() - ready.at < freshMs ? ready.options : await start()))
       return credential && { result: await finish(credential) }
     },
     onSuccess: (done) => done && onSignedIn(done.result),

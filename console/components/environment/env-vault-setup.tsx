@@ -148,7 +148,11 @@ function PasskeyStep({ password, onDone }: { password: string; onDone: () => voi
               >
                 Not now
               </Button>
-              <Button size="lg" disabled={make.isPending || loading} onClick={() => (usable?.length === 0 ? setFirst(true) : make.mutate(undefined))}>
+              <Button
+                size="lg"
+                disabled={make.isPending || loading}
+                onClick={() => (usable?.length === 0 ? setFirst(true) : make.mutate(undefined))}
+              >
                 {make.isPending ? "Adding…" : "Add passkey"}
               </Button>
             </div>

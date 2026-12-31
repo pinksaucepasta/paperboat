@@ -169,7 +169,13 @@ export async function sharePasskey(
   if (!answer) return undefined
   const prf = valueOf(answer)
   if (!prf) throw refusal("This passkey can’t unlock your vault. Add another one in Account, then use that.")
-  const wrapped = await vaultCrypto<Wrapped>({ action: "passkey-add", vault, password, passkey: { id: answer.id }, prf })
+  const wrapped = await vaultCrypto<Wrapped>({
+    action: "passkey-add",
+    vault,
+    password,
+    passkey: { id: answer.id },
+    prf,
+  })
   const name = signIn.find(({ id }) => id === answer.id)?.name ?? "Passkey"
   return savePasskey({ ...wrapped, document_id: vault.document_id, transports: [], name })
 }

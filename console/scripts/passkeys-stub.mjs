@@ -22,7 +22,15 @@ export async function section(name, run) {
   try {
     await run()
   } catch (error) {
-    pass(name, false, String(error.message ?? error).split("\n").slice(0, 3).join(" ").slice(0, 400))
+    pass(
+      name,
+      false,
+      String(error.message ?? error)
+        .split("\n")
+        .slice(0, 3)
+        .join(" ")
+        .slice(0, 400),
+    )
   }
 }
 export async function finish() {
@@ -75,7 +83,12 @@ export async function servePasskeys(context, server, at, signedIn) {
       json: {
         data: {
           user_handle: handle,
-          passkeys: server.passkeys.map(({ id, name, created_at, last_used_at }) => ({ id, name, created_at, last_used_at })),
+          passkeys: server.passkeys.map(({ id, name, created_at, last_used_at }) => ({
+            id,
+            name,
+            created_at,
+            last_used_at,
+          })),
           maximum: 10,
           ...(at === "operator" && { needs_password: true }),
         },
@@ -93,7 +106,9 @@ export async function servePasskeys(context, server, at, signedIn) {
     const body = request.postDataJSON() ?? {}
     if (step === "sign-in/start")
       return route.fulfill({
-        json: { data: { challenge: challenge(server), rpId: "localhost", userVerification: "required", timeout: 300_000 } },
+        json: {
+          data: { challenge: challenge(server), rpId: "localhost", userVerification: "required", timeout: 300_000 },
+        },
       })
     if (step === "sign-in") {
       const used = server.passkeys.find(({ id }) => id === body.credential.id)
@@ -111,10 +126,7 @@ export async function servePasskeys(context, server, at, signedIn) {
     if (request.method() === "POST") {
       if (!answers(server, body.credential)) return refuse(route, 401, "sign_in_expired", "This took too long.")
       server.answered = true
-      server.passkeys = [
-        ...server.passkeys,
-        { ...listed("Mac", 0), id: body.credential.id, made: body.credential },
-      ]
+      server.passkeys = [...server.passkeys, { ...listed("Mac", 0), id: body.credential.id, made: body.credential }]
     } else if (request.method() === "PATCH") one.name = body.name
     else if (request.method() === "DELETE") server.passkeys = server.passkeys.filter((passkey) => passkey !== one)
     return list(route)
@@ -232,7 +244,10 @@ export async function checkList({ page, kept, server, visit, name }) {
   await button(dialog, "Continue").click()
   await button(page, "Actions for Mac").waitFor()
   pass(`${name}: and asks for no second proof`, server.passkeys.length === 1)
-  pass(`${name}: the passkey can open the vault later`, JSON.stringify(server.passkeys[0].made).includes('"clientExtensionResults":{}'))
+  pass(
+    `${name}: the passkey can open the vault later`,
+    JSON.stringify(server.passkeys[0].made).includes('"clientExtensionResults":{}'),
+  )
   pass(
     `${name}: the password manager hears which ones work`,
     (await page.evaluate(() => window.signalled.at(-1)))?.allAcceptedCredentialIds[0] === server.passkeys[0].id,
@@ -314,7 +329,10 @@ export async function checkSignIn({ start, server, name, login, inside, credenti
   const without = await start({ webauthn: false })
   await login(without.page)
   await button(without.page, "Sign in").waitFor()
-  pass(`${name}: no button where passkeys cannot work`, (await button(without.page, "Sign in with a passkey").count()) === 0)
+  pass(
+    `${name}: no button where passkeys cannot work`,
+    (await button(without.page, "Sign in with a passkey").count()) === 0,
+  )
   await without.context.close()
 }
 
@@ -328,7 +346,10 @@ export async function checkOffer({ start, fresh, name, signIn, inside }) {
   await closePrompt(first.page, "create")
   await button(first.page, "Add passkey").click()
   await first.page.waitForTimeout(500)
-  pass(`${name}: a closed prompt leaves the offer`, (await button(first.page, "Not now").isEnabled()) && !server.answered)
+  pass(
+    `${name}: a closed prompt leaves the offer`,
+    (await button(first.page, "Not now").isEnabled()) && !server.answered,
+  )
   await button(first.page, "Not now").click()
   await inside(first.page)
   pass(`${name}: Not now is kept on the server`, server.answered)

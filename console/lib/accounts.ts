@@ -53,7 +53,11 @@ const refusals: Record<string, string> = {
  * A sign-in request. Unlike `api()`, a 401 here is an answer (a wrong password), not an ended session that sends the
  * page away.
  */
-export async function accountCall<T>(method: "POST" | "PUT" | "PATCH" | "DELETE", path: string, body?: object): Promise<T> {
+export async function accountCall<T>(
+  method: "POST" | "PUT" | "PATCH" | "DELETE",
+  path: string,
+  body?: object,
+): Promise<T> {
   const response = await send(`/api/v1/auth/${path}`, {
     method,
     headers: { accept: "application/json", ...(body && { "content-type": "application/json" }) },
