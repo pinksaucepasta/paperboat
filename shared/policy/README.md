@@ -313,7 +313,12 @@ APIToken {id, name, workspace, created_by ("user:<email>"), created_at, expires_
   the selector or the body is 403 `workspace_unavailable`), and every
   authorization also checks the scope (`outside_token_scope`). Expired or revoked: 401
   `api_token_invalid`.
-- A scoped token knows of no other workspace: `GET /v1/workspaces` lists its own only.
+- A scoped token knows of no other workspace: `GET /v1/workspaces` lists its own only. So does a team's token without a scope.
+- A team's token, and a pb session made from it, reaches only what its creator may reach in that team. What is the
+  creator's own is 403 `workspace_unavailable` or left out: personal machines (also in the peer configuration of its
+  pb session) and phones, personal ENV, sign-ins, GitHub accounts and personal config repositories (a repository a machine
+  of the team syncs with stays readable), invitations, connected AI agents. It still reads `GET /v1/environment-vault`:
+  the sealed vault holds the key of the team's ENV, and only the ENV password opens it.
 - A `service:` entry of a scope opens exactly that service: a host's or subnet's addresses, or, for a published
   port, that port of its machine and nothing else there.
 - Scoped tokens: a request made with a scoped token (directly, or through a pb session made from

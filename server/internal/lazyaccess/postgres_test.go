@@ -14,10 +14,12 @@ import (
 	"time"
 
 	"github.com/pinksaucepasta/paperboat/server/internal/audit"
+	"github.com/pinksaucepasta/paperboat/server/internal/auth"
 	"github.com/pinksaucepasta/paperboat/server/internal/config"
 	"github.com/pinksaucepasta/paperboat/server/internal/db"
 	"github.com/pinksaucepasta/paperboat/server/internal/machineservices"
 	"github.com/pinksaucepasta/paperboat/server/internal/nativeprivateaccess"
+	"github.com/pinksaucepasta/paperboat/server/internal/workspace"
 )
 
 func TestPolicyPostgres(t *testing.T) {
@@ -172,6 +174,70 @@ func TestPolicyPostgres(t *testing.T) {
 	}
 	if rows.Err() != nil || fmt.Sprintf("%+v", got) != fmt.Sprintf("%+v", want) {
 		t.Fatalf("browser access events:\ngot  %+v\nwant %+v (%v)", got, want, rows.Err())
+	}
+}
+
+// A team's API token sees and changes the on-demand ports of its person's machines that are in the team, and no other.
+func TestTeamTokenPoliciesPostgres(t *testing.T) {
+	dsn := strings.TrimSpace(os.Getenv("PAPERBOAT_TEST_DATABASE_DSN"))
+	if dsn == "" {
+		t.Skip("set PAPERBOAT_TEST_DATABASE_DSN")
+	}
+	if err := db.ValidateIsolatedTestDSN(dsn, os.Getenv("PAPERBOAT_DATABASE_DSN")); err != nil {
+		t.Fatal(err)
+	}
+	store, err := db.Open(config.Database{Driver: "postgres", DSN: dsn})
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { store.Close() })
+	if err = db.Migrate(t.Context(), store); err != nil {
+		t.Fatal(err)
+	}
+	exec := func(query string, args ...any) {
+		t.Helper()
+		if _, err := store.SQL().ExecContext(t.Context(), query, args...); err != nil {
+			t.Fatalf("%s: %v", query, err)
+		}
+	}
+	s := fmt.Sprint(time.Now().UnixNano())
+	owner, team, shared, personal := "usr_lazytok_"+s, "lazytok-"+s, "mach_shared_"+s, "mach_personal_"+s
+	exec(`INSERT INTO paperboat.users(id,workos_subject,primary_email,status) VALUES($1,$1,$1||'@example.test','active')`, owner)
+	exec(`INSERT INTO paperboat.teams(team_id,owner_account,generation) VALUES($1,$2,1)`, team, owner)
+	exec(`INSERT INTO paperboat.team_members(team_id,account_id,membership_generation,role,active) VALUES($1,$2,1,'admin',true)`, team, owner)
+	for _, machine := range []string{shared, personal} {
+		exec(`INSERT INTO paperboat.user_machines(id,user_id,environment_id,platform,architecture,workspace_root,state,seat_state,installation_generation) VALUES($1,$2,$1,'linux','amd64','/workspace','online','occupied',1)`, machine, owner)
+	}
+	exec(`INSERT INTO paperboat.team_resource_bindings(team_id,resource_kind,resource_id,owner_account) VALUES($1,'machine',$2,$3)`, team, shared, owner)
+	service, err := NewService(store, "tunnel.example.test")
+	if err != nil {
+		t.Fatal(err)
+	}
+	in := func(machine string) UpsertRequest {
+		return UpsertRequest{MachineID: machine, Target: Target{Scheme: "http", Address: "127.0.0.1:3210"}, AccessMode: "private", ExpiresAt: time.Now().Add(time.Hour)}
+	}
+	token := auth.WithAPIToken(workspace.WithPin(t.Context(), workspace.Scope{ID: team, TeamID: team}), "apitok_"+s)
+	if _, err := service.Upsert(token, owner, in(shared)); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := service.Upsert(token, owner, in(personal)); !errors.Is(err, ErrDenied) {
+		t.Errorf("a team's token opens a port of a personal machine: %v", err)
+	}
+	own, err := service.Upsert(t.Context(), owner, in(personal))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := service.Get(token, owner, own.ID); !errors.Is(err, ErrDenied) {
+		t.Errorf("get: %v", err)
+	}
+	if err := service.Delete(token, owner, own.ID, own.Generation); !errors.Is(err, ErrDenied) {
+		t.Errorf("delete: %v", err)
+	}
+	if list, err := service.List(token, owner); err != nil || len(list) != 1 || list[0].MachineID != shared {
+		t.Errorf("a team's token lists %v %v", list, err)
+	}
+	if list, err := service.List(t.Context(), owner); err != nil || len(list) != 2 {
+		t.Errorf("the person lists %v %v", list, err)
 	}
 }
 

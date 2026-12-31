@@ -406,7 +406,7 @@ func (s *ConfigAssignmentService) assignProjection(ctx context.Context, userID, 
 		if repositoryID == "" {
 			continue
 		}
-		repository, err := s.store.Queries().GetOwnedControlConfigRepository(ctx, dbsqlc.GetOwnedControlConfigRepositoryParams{ID: repositoryID, OwnerUserID: userID})
+		repository, err := ownedRepository(ctx, s.store, userID, repositoryID)
 		if errors.Is(err, sql.ErrNoRows) {
 			return dbsqlc.ControlConfigAssignment{}, ErrAssignmentForbidden
 		}

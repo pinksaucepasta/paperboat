@@ -348,7 +348,7 @@ func scopedTokenRead(path string) bool {
 // An endpoint is a machine, or the session itself.
 var pathKind = map[string]string{"machine_id": "machine", "endpoint_id": "machine", "session_id": "terminal",
 	"tunnel_id": "tunnel", "service_id": "service", "recording_id": "recording", "request_id": "inbox_request", "key_id": "access_key",
-	"team_id": "workspace", "ws": "workspace"}
+	"app_id": "machine", "enrollment_id": "enrollment", "team_id": "workspace", "ws": "workspace"}
 
 // scopedPathHarmless are the path values that name nothing by themselves: they are read under one of the ids above, or
 // are the same for everyone. TestScopedRoutesNameOnlyKnownIDs fails for a parameter in neither list.
@@ -358,11 +358,11 @@ type credentialReader interface {
 	CredentialSees(ctx context.Context, account, kind, id string) (bool, error)
 }
 
-// ownMachineAction are the POST actions on a machine that decide its workspace themselves: the first four record a
-// refusal and answer it as a missing machine (usermachines.machineForCapability), the last two finish the setup of the
-// computer the session runs on, before it has joined a team.
+// ownMachineAction are the POST actions on a machine that decide its workspace themselves: those that are true record a
+// refusal and answer it as a missing machine (usermachines.machineForCapability). The last two finish the setup of the
+// computer the session runs on, which a token's scope may not name; a team's session is signed in on it by then.
 var ownMachineAction = map[string]bool{"exec-descriptor": true, "file-transfer-descriptor": true, "ssh-descriptor": true,
-	"connection-descriptor": true, "terminal-sessions": true, "machine-installations": true, "control-credentials": true}
+	"connection-descriptor": true, "terminal-sessions": true, "machine-installations": false, "control-credentials": false}
 
 // holdToCredential holds a request made with an API token (directly, or through a pb session made from it) or by a
 // recipe session to its workspace and the token's scope, on every route and method: another workspace named in the
@@ -412,7 +412,9 @@ func holdToCredential(w http.ResponseWriter, r *http.Request, account string, re
 	}
 	hide := func(name, kind string) bool {
 		id := r.PathValue(name)
-		if id == "" || kind == "workspace" || kind == "machine" && (slices.Contains(own, id) || r.Method == http.MethodPost && ownMachineAction[path[strings.LastIndexByte(path, '/')+1:]]) {
+		always, listed := ownMachineAction[path[strings.LastIndexByte(path, '/')+1:]]
+		ownAction := listed && (always || pin.TeamID == "") && name == "machine_id" && r.Method == http.MethodPost
+		if id == "" || kind == "workspace" || kind == "machine" && (slices.Contains(own, id) || ownAction) {
 			return true
 		}
 		covered, ok := sees(kind, id)
