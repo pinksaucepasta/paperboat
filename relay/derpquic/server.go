@@ -43,9 +43,8 @@ type Server struct {
 	refresher                                            atomic.Pointer[func() error]
 	keysRefreshedAt                                      atomic.Int64
 	mu                                                   sync.Mutex
-	peers                                                map[key.NodePublic]*peerConn    // the active connection of each route (dupset.go)
-	dups                                                 map[key.NodePublic]*dupSet      // routes with more than one connection
-	lost                                                 map[key.NodePublic][]lostHolder // by route, for a moment (dupset.go)
+	peers                                                map[key.NodePublic]*peerConn // the newest process's connection of each route (dupset.go)
+	dups                                                 map[key.NodePublic]*dupSet   // routes with more than one connection
 	fences                                               map[string]*grantFence
 	fenceSweptAt                                         time.Time
 	handover                                             map[string]time.Time
@@ -124,10 +123,11 @@ type peerConn struct {
 	tokens          []string
 	tokenGeneration uint64
 	ended           peerEnd // for the failure line: see peer_end.go
-	sent            bool    // it sent an authorized packet (guarded by Server.mu; dupset.go)
-	start           [8]byte // the start id of the process it is a connection of, once it sent it (the same)
-	// sessions are the peers that belong to it, by route key (guarded by Server.mu; dupset.go).
-	sessions map[key.NodePublic]peerSession
+	process         Process // which process of its key it is of; set before it is registered
+	// usedAt is when it was registered or last sent an authorized packet; goneProcess and goneAt are what tellGoneLocked said last (guarded
+	// by Server.mu).
+	usedAt, goneAt time.Time
+	goneProcess    Process
 	// outdatedAt is when its grant was last compared for tellOutdatedLocked (guarded by Server.mu).
 	outdatedAt time.Time
 }
@@ -314,7 +314,7 @@ func (s *Server) servePeer(p *peerConn) {
 		s.mu.Unlock()
 	}()
 	stream.SetReadDeadline(time.Now().Add(5 * time.Second))
-	kind, b, err := readFrame(stream)
+	kind, b, err := p.readProcess()
 	if err != nil || kind != frameAuth && kind != frameAuthGeneration && kind != frameAuthBatch {
 		s.reject(p, ErrProtocol)
 		return
@@ -411,7 +411,7 @@ func (s *Server) servePeer(p *peerConn) {
 				return
 			}
 			msg.control = false
-			if !s.sendAuthorized(p, msg.peer, now) { // not the account's traffic: no tokens, no demand
+			if !s.sendAuthorized(p, msg.peer, msg.process, now) { // not the account's traffic: no tokens, no demand
 				s.drop(DroppedUnauthorized)
 				continue
 			}
@@ -492,11 +492,6 @@ func (s *Server) admit(p *peerConn, g Grant, now time.Time) error {
 				delete(s.fences, id)
 			}
 		}
-		for route, lost := range s.lost {
-			if len(lost) == 0 || now.Sub(lost[len(lost)-1].at) >= askedLife {
-				delete(s.lost, route)
-			}
-		}
 		// An account with no connection holds no budget: the table follows the accounts in use, not a node limit.
 		connected := make(map[string]struct{})
 		for _, q := range s.registeredConnsLocked() {
@@ -542,7 +537,7 @@ func (s *Server) admit(p *peerConn, g Grant, now time.Time) error {
 	}
 	p.key = k
 	p.grant = g
-	// A renewal keeps the connection's place: only a send makes a member active (Tailscale registers once per connection).
+	// A renewal keeps the connection's place (Tailscale registers once per connection).
 	if !renewal {
 		if dropped = s.registerLocked(routeKey(k, p.namespace), p); dropped != nil {
 			dropped.end(0, "relay: too many connections for this key")
@@ -614,60 +609,70 @@ func (p *peerConn) sendOutdated() {
 	}
 }
 
-// sendAuthorized reports whether p may send to the peer with key k now.
-func (s *Server) sendAuthorized(p *peerConn, k key.NodePublic, now time.Time) bool {
+// sendAuthorized reports whether p may send to this process of the peer with key k now. It tells p when that process is gone.
+func (s *Server) sendAuthorized(p *peerConn, k key.NodePublic, process Process, now time.Time) bool {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	dst := routeKey(k, p.namespace)
-	if s.peers[dst] == nil && s.mesh.holds(dst) {
+	allowed := func(q *peerConn) bool { return s.authorizedLocked(p, q, now) }
+	q := s.hereLocked(dst, process, allowed)
+	if q == nil && s.mesh.holds(dst, process) || q != nil && process == NewestProcess && s.mesh.holdsNewer(dst, q.process) {
 		return true // not connected here: the relay that holds it judges the pair (route forwards it)
 	}
-	d := s.dups[dst]
-	if d == nil {
-		return s.authorizedLocked(p, s.peers[dst], now)
+	if q == nil {
+		return !s.tellGoneLocked(p, k, process, now) && s.mesh.holds(dst, NewestProcess) // the relay of another process of the peer tells p
 	}
-	// Any of several: memberForLocked chooses among those p may reach. First the one the last packet went to: its answer is remembered.
-	allowed := func(q *peerConn) bool { return s.authorizedLocked(p, q, now) }
-	return slices.Contains(d.members, p.paired.peer) && allowed(p.paired.peer) || slices.ContainsFunc(d.members, allowed)
+	return allowed(q)
 }
 
 func (s *Server) route(p *peerConn, msg packet) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	now, dst := time.Now(), routeKey(msg.peer, p.namespace)
-	allowed := func(q *peerConn) bool {
-		return s.authorizedLocked(p, q, now) || msg.control && p != nil && q != nil && s.registeredLocked(p) && s.registeredLocked(q) && controlAdmitted(p.grant, q.grant)
-	}
-	s.knowProcessLocked(p, msg)
-	if p != nil && dst == routeKey(p.key, p.namespace) {
-		return // to itself: it only said which process it is
-	}
-	if s.strangerLocked(p, dst, msg) {
-		s.drop(DroppedNotHolder)
+	if msg.control && msg.process == AllProcesses {
+		s.routeAllLocked(p, dst, msg, now)
 		return
 	}
-	if s.awaitsLocked(dst, routeKey(p.key, p.namespace), msg, now) {
-		s.drop(DroppedNotHolder)
+	q := s.hereLocked(dst, msg.process, func(q *peerConn) bool { return s.controlAllowedLocked(p, q, msg.control, now) })
+	if q == nil && !s.mesh.holds(dst, msg.process) && s.tellGoneLocked(p, msg.peer, msg.process, now) {
+		s.drop(DroppedProcessGone)
 		return
 	}
-	q := s.peers[dst]
-	if d := s.dups[dst]; d != nil {
-		q = s.memberForLocked(d, dst, routeKey(p.key, p.namespace), msg, now, allowed)
-	}
-	if q == nil && s.forwardLocked(p, dst, msg) {
-		s.noteSendLocked(p)
-		s.noteSentLocked(p, dst, msg)
+	if (q == nil || msg.process == NewestProcess && s.mesh.holdsNewer(dst, q.process)) && s.forwardLocked(p, dst, msg) {
+		p.usedAt = now
 		return
 	}
-	if !allowed(q) {
+	s.deliverLocked(p, q, msg, now)
+}
+
+// controlAllowedLocked is authorizedLocked, and for a control packet the network rule as well.
+func (s *Server) controlAllowedLocked(p, q *peerConn, control bool, now time.Time) bool {
+	return s.authorizedLocked(p, q, now) || control && p != nil && q != nil && s.registeredLocked(p) && s.registeredLocked(q) && controlAdmitted(p.grant, q.grant)
+}
+
+// deliverLocked queues msg, from p, on q's connection if p may send there.
+func (s *Server) deliverLocked(p, q *peerConn, msg packet, now time.Time) {
+	if !s.controlAllowedLocked(p, q, msg.control, now) {
 		s.drop(DroppedUnauthorized)
 		return
 	}
-	s.noteSendLocked(p) // an authorized send makes p its route's active connection (dupset.go)
-	s.noteSentLocked(p, dst, msg)
-	msg.peer = p.key
+	p.usedAt = now
+	msg.peer, msg.process = p.key, p.process
 	if !q.out.push(queued{packet: msg, source: p}) {
 		s.drop(DroppedQueueFull)
+	}
+}
+
+// routeAllLocked gives a control packet to every process of dst, here and on the relays linked with this one.
+func (s *Server) routeAllLocked(p *peerConn, dst key.NodePublic, msg packet, now time.Time) {
+	members := s.membersLocked(dst)
+	for _, q := range members {
+		if s.processLocked(dst, q.process) == q {
+			s.deliverLocked(p, q, msg, now)
+		}
+	}
+	if !s.forwardLocked(p, dst, msg) && len(members) == 0 {
+		s.drop(DroppedUnauthorized)
 	}
 }
 
@@ -679,7 +684,7 @@ func (s *Server) readDatagrams(p *peerConn) {
 	defer p.close(0, "relay closed")
 	var r reassembler
 	forward := func(b []byte, now time.Time) bool {
-		msg, ok, e := r.accept(b, now, func(k key.NodePublic) bool { return s.sendAuthorized(p, k, now) })
+		msg, ok, e := r.accept(b, now, func(k key.NodePublic, process Process) bool { return s.sendAuthorized(p, k, process, now) })
 		if e != nil {
 			s.reject(p, e)
 			return false
@@ -738,9 +743,11 @@ func (s *Server) readDatagrams(p *peerConn) {
 			continue
 		}
 		// A datagram for a peer this one may not reach costs the carrier's budget only: it takes no account tokens and adds no demand.
-		if len(b) >= fragmentHeader && !s.sendAuthorized(p, fragmentPeer(b), now) {
-			s.drop(DroppedUnauthorized)
-			continue
+		if len(b) >= fragmentHeader {
+			if peer, process := fragmentPeer(b); !s.sendAuthorized(p, peer, process, now) {
+				s.drop(DroppedUnauthorized)
+				continue
+			}
 		}
 		delay, ok := account.reserve(now, len(b), shapingMaxDelay)
 		if !ok {
@@ -1008,14 +1015,14 @@ const (
 	DroppedRateLimited
 	DroppedShaping
 	DroppedInvalidLease
-	DroppedNotHolder
+	DroppedProcessGone
 	packetDropReasons
 )
 
 // RefusalReasonNames and DropReasonNames are the fixed metric label values, indexed by reason.
 var (
 	RefusalReasonNames = [refusalReasons]string{"draining", "admission_limit", "session_rejected"}
-	DropReasonNames    = [packetDropReasons]string{"unauthorized", "queue_full", "rate_limited", "shaping_exhausted", "invalid_lease", "not_holder"}
+	DropReasonNames    = [packetDropReasons]string{"unauthorized", "queue_full", "rate_limited", "shaping_exhausted", "invalid_lease", "process_gone"}
 )
 
 func (s *Server) deny(reason int) { s.denied.Add(1); s.deniedBy[reason].Add(1) }

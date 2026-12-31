@@ -122,10 +122,10 @@ func TestMeshTwoHoldersSurviveOneGone(t *testing.T) {
 	if err := m.handle(second, meshFrame{Kind: meshGone, Keys: []string{KeyString(k)}}); err != nil {
 		t.Fatal(err)
 	}
-	if !m.holds(k) || m.holder(k) != first {
+	if !m.holds(k, NewestProcess) || m.holder(k) != first {
 		t.Fatal("one relay's Gone removed the key another still holds")
 	}
-	if err := m.handle(first, meshFrame{Kind: meshGone, Keys: []string{KeyString(k)}}); err != nil || m.holds(k) {
+	if err := m.handle(first, meshFrame{Kind: meshGone, Keys: []string{KeyString(k)}}); err != nil || m.holds(k, NewestProcess) {
 		t.Fatalf("the last Gone left the key (err %v)", err)
 	}
 }
@@ -147,7 +147,7 @@ func TestMeshUnregisterRemovesOnlyOwn(t *testing.T) {
 		}
 	}
 	m.unregister(gone)
-	if m.holder(shared) != kept || m.holds(own) || m.holderCount() != 1 {
-		t.Fatalf("after unregister: shared held by kept %v, own held %v, keys %d", m.holder(shared) == kept, m.holds(own), m.holderCount())
+	if m.holder(shared) != kept || m.holds(own, NewestProcess) || m.holderCount() != 1 {
+		t.Fatalf("after unregister: shared held by kept %v, own held %v, keys %d", m.holder(shared) == kept, m.holds(own, NewestProcess), m.holderCount())
 	}
 }
