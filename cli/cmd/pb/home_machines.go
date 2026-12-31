@@ -188,7 +188,10 @@ func sessionsMenu(command *cobra.Command, client *api.Client, title, subtitle st
 					rows.shared = append(rows.shared, session)
 				}
 			}
-			return rows, cmp.Or(err, sharedErr, emailErr, favoritesErr)
+			if emailErr != nil && ctx.Err() == nil {
+				selector.SetNotice(sharedByEmailMissing)
+			}
+			return rows, cmp.Or(err, sharedErr, favoritesErr)
 		},
 		menu: func(rows sessionRows) selector.Options {
 			return selector.Options{

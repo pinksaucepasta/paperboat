@@ -1,4 +1,4 @@
-//go:build linux || darwin
+//go:build !js
 
 package browserterminal
 
@@ -19,6 +19,7 @@ import (
 	"os"
 	"path/filepath"
 	"regexp"
+	"runtime"
 	"strconv"
 	"strings"
 	"sync"
@@ -172,6 +173,7 @@ const drainGapBound = 750 * time.Millisecond
 type drainMachine struct {
 	root, dir   string
 	shell       string
+	environment []string
 	edge        drainEdge
 	sessions    *session.Manager
 	launcher    *process.ShellLauncher
@@ -254,10 +256,18 @@ func newDrainMachine(t *testing.T, ctx context.Context, dir string, edge drainEd
 		defer stop()
 		_ = m.sessions.Shutdown(shutdown)
 	})
-	shell := ""
+	shell, environment := "", []string{"PATH=/usr/bin:/bin", "TERM=xterm"}
+	// A marker every 20 ms: the browser checks each one arrives once, in order, without a pause.
+	arguments := []string{"-c", `i=0; while :; do printf 'M%d\n' "$i"; i=$((i+1)); sleep 0.02; done`}
+	if runtime.GOOS == "windows" { // the drain check itself does not run there
+		shell, arguments = os.Getenv("ComSpec"), []string{"/d", "/q"}
+		if environment, err = process.BaseEnvironment(shell); err != nil {
+			t.Fatal(err)
+		}
+	}
 	for _, candidate := range []string{"/bin/bash", "/usr/bin/bash", "/bin/zsh", "/usr/bin/zsh", "/bin/sh", "/usr/bin/sh"} {
 		// The shell launcher takes only a canonical executable, never a symlink.
-		if info, err := os.Lstat(candidate); err == nil && info.Mode().IsRegular() {
+		if info, err := os.Lstat(candidate); err == nil && shell == "" && info.Mode().IsRegular() {
 			shell = candidate
 			break
 		}
@@ -265,14 +275,15 @@ func newDrainMachine(t *testing.T, ctx context.Context, dir string, edge drainEd
 	if shell == "" {
 		t.Fatal("no canonical shell executable")
 	}
-	m.shell = shell
-	// A marker every 20 ms: the browser checks each one arrives once, in order, without a pause.
-	ticker := `i=0; while :; do printf 'M%d\n' "$i"; i=$((i+1)); sleep 0.02; done`
-	m.created, err = m.sessions.Create(ctx, session.CreateRequest{ID: "drain", Name: "drain", Command: pty.Command{Path: shell, Args: []string{"-c", ticker}, CWD: m.root, Env: []string{"PATH=/usr/bin:/bin", "TERM=xterm"}, Dimensions: pty.Dimensions{Columns: 80, Rows: 24}}})
+	if runtime.GOOS != "windows" {
+		environment = append(environment, "SHELL="+shell)
+	}
+	m.shell, m.environment = shell, environment
+	m.created, err = m.sessions.Create(ctx, session.CreateRequest{ID: "drain", Name: "drain", Command: pty.Command{Path: shell, Args: arguments, CWD: m.root, Env: environment, Dimensions: pty.Dimensions{Columns: 80, Rows: 24}}})
 	if err != nil {
 		t.Fatal(err)
 	}
-	m.launcher, err = process.NewShellLauncher(shell, []string{"PATH=/usr/bin:/bin", "TERM=xterm", "SHELL=" + shell}, m.sessions)
+	m.launcher, err = process.NewShellLauncher(shell, environment, m.sessions)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -309,16 +320,9 @@ func (m *drainMachine) admission(n uint64) runtimewire.Admission {
 			EdgeCarrierServerSPKISHA256: m.edge.SPKI, EdgeCarrierServerCertificateChainPEM: m.edge.Chain, MachineIdentityPublicKey: m.public, MachineIdentityThumbprint: m.thumbprint}}
 }
 
-// start runs worker generation n: the server names its carrier (the edge pulls admissions.json), then it attaches.
-func (m *drainMachine) start(t *testing.T, ctx context.Context, n uint64) {
+// endpoint serves the machine's browser terminals on its own listener, as identity.
+func (m *drainMachine) endpoint(t *testing.T, identity server.BrowserTerminalIdentity) (*browserbroadcastserver.Registry, *server.Server, *http.Server, string) {
 	t.Helper()
-	admission := m.admission(n)
-	writeJSONFile(t, filepath.Join(m.dir, "admissions.json"), []runtimewire.Admission{admission})
-	waitFor(t, ctx, "the edge to pull generation "+strconv.FormatUint(n, 10), func() bool {
-		raw, err := os.ReadFile(filepath.Join(m.dir, "admissions.json.pulled"))
-		return err == nil && string(raw) == strconv.FormatUint(n, 10)
-	})
-
 	broadcast, err := browserbroadcastserver.NewRegistry(m.sessions, func(context.Context) (ed25519.PrivateKey, error) { return m.machineKey, nil })
 	if err != nil {
 		t.Fatal(err)
@@ -343,7 +347,7 @@ func (m *drainMachine) start(t *testing.T, ctx context.Context, n uint64) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	handler, err := server.NewBrowserTerminalWebSocketHandler(server.BrowserTerminalWebSocketHandlerConfig{Server: runtimeServer, MaxConnections: 8, Authorizer: m.browserAuth, Identity: func(context.Context) (server.BrowserTerminalIdentity, error) { return m.terminalID, nil }})
+	handler, err := server.NewBrowserTerminalWebSocketHandler(server.BrowserTerminalWebSocketHandlerConfig{Server: runtimeServer, MaxConnections: 8, Authorizer: m.browserAuth, Identity: func(context.Context) (server.BrowserTerminalIdentity, error) { return identity, nil }})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -355,6 +359,20 @@ func (m *drainMachine) start(t *testing.T, ctx context.Context, n uint64) {
 	}
 	httpServer := &http.Server{Handler: mux, ReadHeaderTimeout: 5 * time.Second}
 	go func() { _ = httpServer.Serve(listener) }()
+	return broadcast, runtimeServer, httpServer, listener.Addr().String()
+}
+
+// start runs worker generation n: the server names its carrier (the edge pulls admissions.json), then it attaches.
+func (m *drainMachine) start(t *testing.T, ctx context.Context, n uint64) {
+	t.Helper()
+	admission := m.admission(n)
+	writeJSONFile(t, filepath.Join(m.dir, "admissions.json"), []runtimewire.Admission{admission})
+	waitFor(t, ctx, "the edge to pull generation "+strconv.FormatUint(n, 10), func() bool {
+		raw, err := os.ReadFile(filepath.Join(m.dir, "admissions.json.pulled"))
+		return err == nil && string(raw) == strconv.FormatUint(n, 10)
+	})
+
+	broadcast, runtimeServer, httpServer, address := m.endpoint(t, m.terminalID)
 
 	answer, err := json.Marshal(map[string]any{"data": struct {
 		runtimewire.Admission
@@ -370,7 +388,7 @@ func (m *drainMachine) start(t *testing.T, ctx context.Context, n uint64) {
 		}
 		return &http.Response{StatusCode: http.StatusOK, Body: io.NopCloser(bytes.NewReader(answer)), Header: http.Header{"Content-Type": {"application/json"}}, Request: r}, nil
 	})
-	attachment, err := runtimeattachment.New(runtimeattachment.Config{ControlURL: drainIssuer, StateRoot: m.root, Transport: control, MachineID: drainMachineID, WorkerGeneration: n, InstallationGeneration: 1, ListenAddress: listener.Addr().String()})
+	attachment, err := runtimeattachment.New(runtimeattachment.Config{ControlURL: drainIssuer, StateRoot: m.root, Transport: control, MachineID: drainMachineID, WorkerGeneration: n, InstallationGeneration: 1, ListenAddress: address})
 	if err != nil {
 		t.Fatal(err)
 	}

@@ -17,6 +17,7 @@ import (
 
 	"github.com/pinksaucepasta/paperboat/cli/internal/api"
 	sessionauth "github.com/pinksaucepasta/paperboat/cli/internal/auth"
+	"github.com/pinksaucepasta/paperboat/cli/internal/browserterminal"
 	"github.com/pinksaucepasta/paperboat/cli/internal/config"
 	"github.com/pinksaucepasta/paperboat/cli/internal/filetransfer"
 	"github.com/pinksaucepasta/paperboat/cli/internal/hostruntimecmd"
@@ -96,6 +97,9 @@ func commandFailureMessage(err error, failure commandFailure) string {
 	var ended accessEndedError
 	if boundedErrorWalk(err, func(e error) bool { v, ok := e.(accessEndedError); ended = v; return ok }) {
 		return ended.Error()
+	}
+	if refusal, ok := err.(browserterminal.Refusal); ok {
+		return refusal.Error()
 	}
 	// Linux and macOS register the service again from any command that needs the daemon. Windows needs
 	// administrator rights for that, so its commands stop here and name the one that asks for them.

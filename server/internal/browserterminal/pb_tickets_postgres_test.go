@@ -89,7 +89,7 @@ func TestPBTicketsPostgres(t *testing.T) {
 	}
 	for _, end := range []struct{ name, change, restore, id string }{
 		{"signed out", `UPDATE cli_client_sessions SET state='revoked',revoked_at=now() WHERE id=$1`, `UPDATE cli_client_sessions SET state='active',revoked_at=NULL WHERE id=$1`, cli},
-		{"account suspended", `UPDATE users SET status='suspended' WHERE id=$1`, `UPDATE users SET status='active' WHERE id=$1`, user},
+		{"account suspended", `UPDATE users SET status='suspended' WHERE id=$1`, `WITH restored AS (UPDATE users SET status='active' WHERE id=$1) UPDATE cli_client_sessions SET state='active',revoked_at=NULL WHERE user_id=$1`, user},
 	} {
 		waiting := issue()
 		exec(end.change, end.id)

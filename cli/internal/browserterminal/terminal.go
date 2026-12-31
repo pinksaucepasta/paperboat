@@ -199,6 +199,9 @@ func (connection *client) connectAndServe() error {
 	}
 	clientTLS := tls.Client(ws, tlsClientConfig(connection.identity, peer, time.Now))
 	if err := clientTLS.HandshakeContext(ctx); err != nil {
+		if handshakeLost(ctx, ws, err) {
+			return &terminalConnectError{state: "transport-error", code: "connection_failed", message: "The encrypted terminal connection was interrupted.", cause: err}
+		}
 		return &terminalConnectError{state: "denied", code: "machine_identity_unverified", message: "The machine did not prove the key in its signed identity.", cause: err}
 	}
 	connection.mu.Lock()
@@ -399,6 +402,18 @@ func (connection *client) sendAttach(writer io.Writer, fromSequence uint64, atLi
 	return requestID, nil
 }
 
+// handshakeLost is whether a TLS handshake ended because its connection did. What is left is a check of the machine's
+// certificate or key that failed.
+func handshakeLost(ctx context.Context, ws *wsConn, err error) bool {
+	ws.mu.Lock()
+	lost := ws.lost
+	ws.mu.Unlock()
+	var alert *net.OpError
+	var record tls.RecordHeaderError
+	return ctx.Err() != nil || lost != nil && errors.Is(err, lost) || errors.Is(err, io.EOF) || errors.Is(err, io.ErrUnexpectedEOF) ||
+		errors.As(err, &alert) || errors.As(err, &record)
+}
+
 func (connection *client) readTerminalStream(stream io.Reader) error {
 	var resync screenCheckpoint
 	if connection.config.Mode == connectionModeTerminal || connection.config.Mode == connectionModeMachine {
@@ -409,7 +424,9 @@ func (connection *client) readTerminalStream(stream io.Reader) error {
 	}
 	for {
 		kind, payload, err := readApplicationFrame(stream)
-		connection.heard.Store(time.Now().UnixNano())
+		if err == nil {
+			connection.heard.Store(time.Now().UnixNano())
+		}
 		if err != nil {
 			if connection.stalled.Load() {
 				return &terminalConnectError{state: "reconnecting", code: "connection_stalled", message: "The machine stopped answering. Reconnecting."}
@@ -731,7 +748,7 @@ func (connection *client) sendInput(data []byte) error {
 		return errors.New("viewer input is disabled")
 	}
 	sequence := connection.inputSequence
-	item := terminalWrite{kind: appKindBinary}
+	item := terminalWrite{kind: appKindBinary, input: true}
 	for len(data) > 0 {
 		count := min(len(data), terminalInputLimit)
 		sequence++
@@ -828,6 +845,7 @@ func (connection *client) writeLoop(writer io.Writer, ws *wsConn) {
 			ws.fileRecords.Store(false)
 		}
 		if err != nil {
+			connection.writes.dropped(item)
 			fail(err)
 		}
 		return err == nil

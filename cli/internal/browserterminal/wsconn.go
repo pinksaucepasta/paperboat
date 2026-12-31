@@ -54,6 +54,7 @@ type wsConn struct {
 	readBuffer    []byte
 	readOffset    int
 	closeErr      error
+	lost          error // the transport failure Read or Write returned first
 	openOnce      sync.Once
 	doneOnce      sync.Once
 	writeMu       sync.Mutex
@@ -143,7 +144,17 @@ func (connection *wsConn) readInitialMessage(ctx context.Context) (websocketMess
 	}
 }
 
-func (connection *wsConn) Read(target []byte) (int, error) {
+// failed keeps the first failure of the transport itself.
+func (connection *wsConn) failed(err error) {
+	connection.mu.Lock()
+	defer connection.mu.Unlock()
+	if connection.lost == nil {
+		connection.lost = err
+	}
+}
+
+func (connection *wsConn) Read(target []byte) (count int, err error) {
+	defer func() { connection.failed(err) }()
 	if len(target) == 0 {
 		return 0, nil
 	}
@@ -212,7 +223,8 @@ func (connection *wsConn) Read(target []byte) (int, error) {
 	}
 }
 
-func (connection *wsConn) Write(data []byte) (int, error) {
+func (connection *wsConn) Write(data []byte) (count int, err error) {
+	defer func() { connection.failed(err) }()
 	if len(data) == 0 {
 		return 0, nil
 	}

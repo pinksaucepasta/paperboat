@@ -3,6 +3,7 @@ package browserterminal
 import (
 	"errors"
 	"sync"
+	"sync/atomic"
 	"time"
 )
 
@@ -15,6 +16,8 @@ type terminalWrite struct {
 	bytes    int
 	// file marks a file-transfer request: its TLS records leave under terminalprotocol.BrowserFileEnvelope.
 	file bool
+	// input marks typing, which its person is told about when it never left.
+	input bool
 }
 
 // Bytes remain reserved through the active write, so a slow socket cannot
@@ -28,6 +31,7 @@ type terminalWriterQueue struct {
 	ackSent   uint64
 	ackNotify chan struct{}
 	room      chan struct{} // told when a write left the queue
+	lostInput atomic.Bool   // typing was dropped with the connection
 }
 
 var errWriteQueueFull = errors.New("terminal write queue is full")
@@ -54,6 +58,12 @@ func (q *terminalWriterQueue) enqueue(item terminalWrite) error {
 	}
 }
 
+func (q *terminalWriterQueue) dropped(item terminalWrite) {
+	if item.input {
+		q.lostInput.Store(true)
+	}
+}
+
 func (q *terminalWriterQueue) release(item terminalWrite) {
 	q.mu.Lock()
 	q.bytes -= item.bytes
@@ -71,6 +81,7 @@ func (q *terminalWriterQueue) close() {
 	for {
 		select {
 		case item := <-q.items:
+			q.dropped(item)
 			q.release(item)
 		default:
 			return

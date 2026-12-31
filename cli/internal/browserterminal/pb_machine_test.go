@@ -22,47 +22,6 @@ import (
 	"github.com/pinksaucepasta/paperboat/shared/terminalprotocol"
 )
 
-// pbReader collects a terminal's output, so a check can wait for what it shows.
-type pbReader struct {
-	terminal *Terminal
-	shown    chan []byte
-	all      strings.Builder
-}
-
-func readPB(terminal *Terminal) *pbReader {
-	r := &pbReader{terminal: terminal, shown: make(chan []byte, 256)}
-	go func() {
-		defer close(r.shown)
-		for {
-			buffer := make([]byte, 4096)
-			n, err := terminal.Read(buffer)
-			if n > 0 {
-				r.shown <- buffer[:n]
-			}
-			if err != nil {
-				return
-			}
-		}
-	}()
-	return r
-}
-
-func (r *pbReader) wait(t *testing.T, ctx context.Context, want string) {
-	t.Helper()
-	for !strings.Contains(r.all.String(), want) {
-		select {
-		case <-ctx.Done():
-			t.Fatalf("the terminal never showed %q: %q", want, r.all.String())
-		case data, ok := <-r.shown:
-			if !ok {
-				_, err := r.terminal.Wait()
-				t.Fatalf("the terminal ended (%v) without %q: %q", err, want, r.all.String())
-			}
-			r.all.Write(data)
-		}
-	}
-}
-
 // TestPBJoinsASharedTerminalMachine is the machine and pb of the edge's TestPBJoinsASharedTerminalThroughTheEdge.
 func TestPBJoinsASharedTerminalMachine(t *testing.T) {
 	dir := os.Getenv("PAPERBOAT_DRAIN_DIR")
@@ -81,15 +40,24 @@ func TestPBJoinsASharedTerminalMachine(t *testing.T) {
 		t.Fatal(err)
 	}
 	m.start(t, ctx, 1)
+	direct := &http.Transport{DialTLSContext: func(ctx context.Context, network, _ string) (net.Conn, error) {
+		return (&tls.Dialer{Config: &tls.Config{InsecureSkipVerify: true, NextProtos: []string{"http/1.1"}}}).DialContext(ctx, network, edge.Address)
+	}}
+	waitFor(t, ctx, "the edge to serve the machine", func() bool {
+		response, err := (&http.Client{Transport: direct}).Get("https" + strings.TrimPrefix(edge.BrowserURL, "wss"))
+		if err != nil {
+			return false
+		}
+		_ = response.Body.Close()
+		return response.StatusCode != http.StatusNotFound
+	})
 
 	tickets := filepath.Join(dir, "tickets.json")
 	var issued []drainTicket
 	// join is pb's own way in, with the server's part played here: role is what pb is told, scope what the machine gets.
 	join := func(role, scope string, change func(*api.TerminalTicket)) *Joiner {
 		return &Joiner{SessionID: m.created.ID, Origin: "https://console.example.test",
-			Transport: &http.Transport{DialTLSContext: func(ctx context.Context, network, _ string) (net.Conn, error) {
-				return (&tls.Dialer{Config: &tls.Config{InsecureSkipVerify: true, NextProtos: []string{"http/1.1"}}}).DialContext(ctx, network, edge.Address)
-			}},
+			Transport: direct,
 			Ticket: func(_ context.Context, key string) (api.TerminalTicket, error) {
 				issued = append(issued, m.scopedTicket(t, len(issued)+1, key, scope))
 				writeJSONFile(t, tickets, issued)
@@ -172,7 +140,7 @@ func TestPBJoinsASharedTerminalMachine(t *testing.T) {
 			ticket.RootKeyID, ticket.RootPublicKey, ticket.RootFingerprint = id, base64.RawURLEncoding.EncodeToString(other), id[4:]
 		},
 	} {
-		if _, err := join("interactive", "terminal:control", change).Dial(ctx); err == nil || errors.Is(err, tunnel.ErrTransportLost) || !strings.Contains(err.Error(), "identity did not verify") {
+		if _, err := join("interactive", "terminal:control", change).Dial(ctx); err == nil || errors.Is(err, tunnel.ErrTransportLost) || !errors.Is(err, errOtherMachine) {
 			t.Errorf("%s: %v", name, err)
 		}
 	}

@@ -30,6 +30,23 @@ const (
 	pbLeaveWait      = time.Second
 )
 
+// Refusal is why a shared terminal does not open or go on, in words for its person.
+type Refusal string
+
+func (r Refusal) Error() string { return string(r) }
+
+const (
+	errTerminalClosed = Refusal("The shared terminal has closed.")
+	errTerminalLimit  = Refusal("The owner of this terminal's machine has reached the limit of open shared terminals. Try again later.")
+	errOtherMachine   = Refusal("This is not the machine the terminal runs on: its identity did not verify, so nothing was sent.")
+)
+
+// What a person is told about their typing once the terminal is back.
+const (
+	inputNotSent   = "What you typed while disconnected was not sent."
+	inputUncertain = "What you typed while disconnected may not have arrived."
+)
+
 // Joiner opens a terminal shared by email or with a code in pb: over the edge, encrypted to the machine, with the client
 // the console uses. It may dial again after the connection was lost.
 type Joiner struct {
@@ -38,9 +55,42 @@ type Joiner struct {
 	Transport http.RoundTripper
 	// Ticket asks the server for a one-use ticket for the key of this attachment.
 	Ticket func(ctx context.Context, keySHA256 string) (api.TerminalTicket, error)
+	// RoleNotice words a role that changed since the terminal was last attached.
+	RoleNotice func(viewOnly bool) string
 
-	joined atomic.Bool
-	size   atomic.Uint32 // of the local window, rows<<16 | columns; 0: not known
+	size atomic.Uint32 // of the local window, rows<<16 | columns; 0: not known
+	mu   sync.Mutex
+	last *Terminal // the latest that was attached
+}
+
+// attached makes t the latest attachment and returns what its person is told below the screen.
+func (j *Joiner) attached(t *Terminal) string {
+	j.mu.Lock()
+	last := j.last
+	j.last = t
+	j.mu.Unlock()
+	if last == nil || last == t {
+		return ""
+	}
+	notice := ""
+	if last.ViewOnly() != t.ViewOnly() && j.RoleNotice != nil {
+		notice += "\r\n[" + j.RoleNotice(t.ViewOnly()) + "]"
+	}
+	if last.client.writes.lostInput.Load() {
+		notice += "\r\n[" + inputNotSent + "]"
+	} else if last.typed.Load() > max(last.shown.Load(), last.client.heard.Load()) {
+		notice += "\r\n[" + inputUncertain + "]"
+	}
+	if notice != "" {
+		notice += "\r\n"
+	}
+	return notice
+}
+
+func (j *Joiner) joined() bool {
+	j.mu.Lock()
+	defer j.mu.Unlock()
+	return j.last != nil
 }
 
 // Terminal is one attachment to the terminal; a tunnel.Conn.
@@ -48,6 +98,8 @@ type Terminal struct {
 	client *client
 	joiner *Joiner
 	again  bool // the local terminal already shows an earlier screen
+
+	typed, shown atomic.Int64 // unix nanos of the last input and the last output
 
 	mu       sync.Mutex
 	changed  *sync.Cond
@@ -81,7 +133,7 @@ func (j *Joiner) Dial(ctx context.Context) (*Terminal, error) {
 		zero(identity.PrivateKey)
 		return nil, fmt.Errorf("the server's answer for this terminal is not valid: %w", err)
 	}
-	t := &Terminal{joiner: j, again: j.joined.Load(), attached: make(chan struct{}), done: make(chan struct{}), stopped: make(chan struct{})}
+	t := &Terminal{joiner: j, again: j.joined(), attached: make(chan struct{}), done: make(chan struct{}), stopped: make(chan struct{})}
 	t.changed = sync.NewCond(&t.mu)
 	t.client = &client{identity: identity, config: config, writes: newTerminalWriterQueue(), page: noPage{}, event: t.event,
 		dial: func(depth int) (*wsConn, error) { return openPBSocket(ctx, config, j.Origin, j.Transport, depth) }}
@@ -94,7 +146,7 @@ func (j *Joiner) Dial(ctx context.Context) (*Terminal, error) {
 	case <-t.attached:
 	case <-t.done:
 		if t.err == nil {
-			return nil, tunnel.StopReconnect(errors.New("the shared terminal has closed"))
+			return nil, tunnel.StopReconnect(errTerminalClosed)
 		}
 		if !errors.Is(t.err, tunnel.ErrTransportLost) {
 			return nil, tunnel.StopReconnect(t.err)
@@ -104,7 +156,6 @@ func (j *Joiner) Dial(ctx context.Context) (*Terminal, error) {
 		_ = t.Close()
 		return nil, ctx.Err()
 	}
-	j.joined.Store(true)
 	if size := j.size.Load(); size != 0 {
 		_ = t.Resize(uint16(size>>16), uint16(size))
 	}
@@ -119,6 +170,7 @@ func (t *Terminal) event(kind string, values map[string]any) {
 	case "attached":
 		screen, _ := values["screen"].([]byte)
 		sequence, _ := strconv.ParseUint(values["screen_sequence"].(string), 10, 64)
+		notice := t.joiner.attached(t)
 		t.mu.Lock()
 		t.output = nil // the screen shows it
 		select {
@@ -130,13 +182,14 @@ func (t *Terminal) event(kind string, values map[string]any) {
 		if t.again {
 			t.output = []byte("\x1bc") // drawn anew instead of below the screen before it
 		}
-		t.output = append(t.output, screen...)
+		t.output = append(append(t.output, screen...), notice...)
 		t.next, t.fresh = sequence, sequence
 		t.changed.Broadcast()
 		t.mu.Unlock()
 	case "output":
 		data, _ := values["data"].([]byte)
 		next, _ := strconv.ParseUint(values["next_sequence"].(string), 10, 64)
+		t.shown.Store(time.Now().UnixNano())
 		t.mu.Lock()
 		defer t.mu.Unlock()
 		for len(t.output) >= pbOutputLimit && !t.over {
@@ -164,19 +217,19 @@ func (t *Terminal) ended(values map[string]any) {
 			t.finish(exit, nil)
 			return
 		}
-		t.finish(1, errors.New("the shared terminal has closed"))
+		t.finish(1, errTerminalClosed)
 		return
 	}
 	switch terminalend.Reason(code) {
 	case terminalend.Limit:
-		t.finish(1, errors.New("this machine's owner has reached the limit of open shared terminals; try again later"))
+		t.finish(1, errTerminalLimit)
 	case terminalend.NoAccess, terminalend.Revoked:
 		lost("access to the shared terminal changed")
 	case terminalend.MachineUnavailable:
 		lost("the machine of the shared terminal did not answer")
 	default:
 		if code == "machine_identity_unverified" && values["state"] == "denied" {
-			t.finish(1, errors.New("this is not the machine the terminal runs on: its identity did not verify, so nothing was sent"))
+			t.finish(1, errOtherMachine)
 			return
 		}
 		lost("the connection to the shared terminal was lost")
@@ -246,6 +299,7 @@ func (t *Terminal) Write(p []byte) (int, error) {
 		err := t.client.sendInput(chunk)
 		if err == nil {
 			sent += len(chunk)
+			t.typed.Store(time.Now().UnixNano())
 			continue
 		}
 		if errors.Is(err, errWriteQueueFull) {

@@ -1,6 +1,7 @@
 package main
 
 import (
+	"bufio"
 	"bytes"
 	"context"
 	"encoding/json"
@@ -13,6 +14,7 @@ import (
 	"testing"
 
 	"github.com/pinksaucepasta/paperboat/cli/internal/api"
+	"github.com/pinksaucepasta/paperboat/cli/internal/browserterminal"
 	"github.com/pinksaucepasta/paperboat/cli/internal/config"
 	"github.com/pinksaucepasta/paperboat/cli/internal/tunnel"
 	"github.com/spf13/cobra"
@@ -62,7 +64,7 @@ func TestHowASharedTerminalIsJoined(t *testing.T) {
 		case r.URL.Path == "/v1/terminal-sessions/mailed/sharing":
 			writeAPIData(t, w, map[string]any{"id": "mailed", "role": "viewer", "browser_only": true})
 		case r.URL.Path == "/v1/terminal-sessions/direct/sharing":
-			writeAPIData(t, w, map[string]any{"id": "direct", "role": "viewer"})
+			writeAPIData(t, w, map[string]any{"id": "direct", "role": "viewer", "owner_team_id": "acme", "sharing": map[string]any{"team_id": "acme"}})
 		case r.URL.Path == "/v1/terminal-sessions/due/sharing":
 			refuse(http.StatusForbidden, "team_sso_required")
 		case action == "sharing":
@@ -88,11 +90,12 @@ func TestHowASharedTerminalIsJoined(t *testing.T) {
 	for _, tc := range []struct {
 		name, id, site, input string
 		edge                  bool
+		workspace             string // of the direct way
 		refusal               string
 	}{
 		{name: "by email", id: "mailed", edge: true},
 		{name: "by email, with its link", id: "mailed", site: "https://console.example.test", edge: true},
-		{name: "with a team", id: "direct"},
+		{name: "with a team", id: "direct", workspace: "acme"},
 		{name: "company sign-in due", id: "due"},
 		{name: "by code", id: "other", input: " " + code + " \nls\n", edge: true},
 		{name: "a wrong code", id: "other", input: "WRONG\n", refusal: "terminal_code_unavailable"},
@@ -106,15 +109,15 @@ func TestHowASharedTerminalIsJoined(t *testing.T) {
 			command.SetContext(t.Context())
 			command.SetIn(input)
 			command.SetErr(&said)
-			joiner, err := edgeJoiner(command, client, tc.id, tc.site)
+			joiner, workspace, err := edgeJoiner(command, client, tc.id, tc.site)
 			if tc.refusal != "" {
 				if err == nil || !strings.Contains(err.Error()+apiErrorCode(err), tc.refusal) || strings.Contains(err.Error(), code) {
 					t.Fatalf("refused with %v", err)
 				}
 				return
 			}
-			if err != nil || (joiner != nil) != tc.edge {
-				t.Fatalf("joiner = %v, %v", joiner, err)
+			if err != nil || (joiner != nil) != tc.edge || workspace != tc.workspace {
+				t.Fatalf("joiner = %v in %q, %v", joiner, workspace, err)
 			}
 			if strings.Contains(said.String(), code) {
 				t.Fatal("the code was printed")
@@ -140,9 +143,13 @@ func TestHowASharedTerminalIsJoined(t *testing.T) {
 
 // A terminal shared by email is in no workspace, so the lists ask without one and keep what is not listed yet.
 func TestTerminalsSharedByEmailAreListed(t *testing.T) {
+	failing := false
 	backend := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		var items []any
 		switch {
+		case failing && !r.URL.Query().Has("workspace") && r.URL.Path != "/v1/workspaces":
+			w.WriteHeader(http.StatusForbidden)
+			return
 		case r.URL.Path == "/v1/workspaces":
 			writeTestWorkspaces(t, w, "personal")
 			return
@@ -157,9 +164,40 @@ func TestTerminalsSharedByEmailAreListed(t *testing.T) {
 	}))
 	defer backend.Close()
 	client := api.New(backend.URL, config.Credential{AccessToken: "token"}, backend.Client())
-	sessions, total, err := sharedSessionsEverywhere(t.Context(), client, url.Values{}, 0)
+	sessions, total, err := sharedSessionsEverywhere(t.Context(), io.Discard, client, url.Values{}, 0)
 	if err != nil || total != 3 || len(sessions) != 3 || sessions[2].ID != "mailed" {
 		t.Fatalf("%d of %d: %+v, %v", len(sessions), total, sessions, err)
+	}
+	failing = true
+	var warned bytes.Buffer
+	sessions, _, err = sharedSessionsEverywhere(t.Context(), &warned, client, url.Values{}, 0)
+	if err != nil || len(sessions) != 2 || strings.TrimSpace(warned.String()) != sharedByEmailMissing {
+		t.Fatalf("without the list by email: %+v, %v, %q", sessions, err, warned.String())
+	}
+}
+
+// A script that sends no code yet, on an input that stays open, reads what pb waits for.
+func TestTheCodeIsAskedForOnStandardError(t *testing.T) {
+	input, typing := io.Pipe()
+	said, saying := io.Pipe()
+	command := &cobra.Command{}
+	command.SetContext(t.Context())
+	command.SetIn(input)
+	command.SetErr(saying)
+	code := make(chan string, 1)
+	go func() {
+		got, _ := joinCode(command)
+		code <- got
+	}()
+	line, err := bufio.NewReader(said).ReadString('\n')
+	if err != nil || line != "This terminal has ended or isn't shared with your account. If you have a join code, enter it.\n" {
+		t.Fatalf("asked %q, %v", line, err)
+	}
+	if _, err := io.WriteString(typing, "ABCD\n"); err != nil {
+		t.Fatal(err)
+	}
+	if got := <-code; got != "ABCD" {
+		t.Fatalf("code = %q", got)
 	}
 }
 
@@ -185,6 +223,27 @@ func TestARefusedRedialEndsTheTerminal(t *testing.T) {
 	}
 	if n := attempts(errors.New("no network")); n < 2 {
 		t.Errorf("no network: asked %d times, want again", n)
+	}
+}
+
+// Whatever ends a joined terminal is printed in its own words and is no fault of pb.
+func TestWhatEndsAJoinedTerminalIsPrintedAsWritten(t *testing.T) {
+	refused := func(status int, code string) error {
+		return edgeRedialError(&api.APIError{Status: status, Code: code})
+	}
+	for want, end := range map[string]error{
+		"The shared terminal has closed.": browserterminal.Refusal("The shared terminal has closed."),
+		"access ended: this terminal has closed or is no longer shared with you. Ask its owner.":           refused(http.StatusNotFound, "terminal_session_not_found"),
+		"Your company sign-in for a team has run out. Run `pb switch` to see which one and sign in again.": refused(http.StatusForbidden, api.TeamSSORequiredCode),
+		"pb is signed out. Run pb login and join again.":                                                   edgeRedialError(config.ErrNoCredentials),
+	} {
+		conn := tunnel.NewReconnectingConn(t.Context(), &endedConn{}, 3, 0, func(context.Context) (tunnel.Conn, error) { return nil, tunnel.StopReconnect(end) })
+		_, err := conn.Wait()
+		err = joinedTerminalEnd(err)
+		failure := classifyCommandFailure(err)
+		if got := commandFailureMessage(err, failure); got != want || failure.kind == commandUnexpected {
+			t.Errorf("printed %q (kind %d), want %q", got, failure.kind, want)
+		}
 	}
 }
 

@@ -5,6 +5,7 @@ import (
 	"errors"
 	"fmt"
 	clientapi "github.com/pinksaucepasta/paperboat/shared/client/api"
+	"io"
 	"net/http"
 	"net/url"
 	"strings"
@@ -37,9 +38,11 @@ func sharedSessionWorkspaces(ctx context.Context, client *api.Client) ([]*api.Cl
 	return clients, page.Items, nil
 }
 
+const sharedByEmailMissing = "Terminals shared with you by email could not be listed. Try again."
+
 // sharedSessionsEverywhere is one bounded page of sessions shared with the account across its
 // workspaces, and the servers' combined total.
-func sharedSessionsEverywhere(ctx context.Context, client *api.Client, filters url.Values, maxItems int) ([]api.SharedTerminalSession, int, error) {
+func sharedSessionsEverywhere(ctx context.Context, warnings io.Writer, client *api.Client, filters url.Values, maxItems int) ([]api.SharedTerminalSession, int, error) {
 	clients, _, err := sharedSessionWorkspaces(ctx, client)
 	if err != nil {
 		return nil, 0, err
@@ -74,7 +77,7 @@ func sharedSessionsEverywhere(ctx context.Context, client *api.Client, filters u
 	describing.Wait()
 	byEmail, err := sharedByEmail(ctx, client, filters)
 	if err != nil {
-		return nil, 0, err
+		fmt.Fprintln(warnings, sharedByEmailMissing)
 	}
 	for _, s := range byEmail {
 		if !seen[s.ID] {
