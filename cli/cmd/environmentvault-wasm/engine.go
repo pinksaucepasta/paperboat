@@ -91,6 +91,12 @@ type request struct {
 	// WindowsNames: the variables reach a Windows machine, where names that differ only by case are the same.
 	WindowsNames bool `json:"windows_names"`
 
+	// Passkey is the passkey that opens the vault (passkey-unlock) or is to open it (passkey-add: its ID alone); PRF is what
+	// it returned. Passkeys are the account's own, for which "password" wraps the new password.
+	Passkey  env.VaultPasskey   `json:"passkey"`
+	PRF      []byte             `json:"prf"`
+	Passkeys []env.VaultPasskey `json:"passkeys"`
+
 	// stored-names: stored team-inbox requests whose file names this account may read.
 	StoredManifests []storedManifest `json:"stored_manifests"`
 }
@@ -240,6 +246,14 @@ func (e *engine) run(ctx context.Context, r request) (any, error) {
 		clear(e.pendingRaw)
 		e.pendingRaw = nil
 		return map[string]bool{"unlocked": true}, nil
+	case "refused": // the server answered that it did not take the pending vault: the open one stands
+		clear(e.pendingRaw)
+		e.pendingRaw = nil
+		if e.pendingKeys != nil {
+			e.pendingKeys.Clear()
+			e.pendingKeys = nil
+		}
+		return map[string]bool{"unlocked": len(e.raw) > 0}, nil
 	case "initialize":
 		if e.pendingRaw != nil {
 			return nil, errors.New("A vault initialization is already pending.")
@@ -327,7 +341,24 @@ func (e *engine) run(ctx context.Context, r request) (any, error) {
 		result := out.(map[string]any)
 		result["scope_envelopes"] = replacements
 		return result, nil
-	case "unlock", "recover":
+	case "password-check", "passkey-add":
+		h, raw, err := r.Vault.verified()
+		if err != nil {
+			return nil, err
+		}
+		password := []byte(r.Password)
+		defer clear(password)
+		defer clear(r.PRF)
+		if r.Action == "password-check" {
+			payload, err := env.OpenPasswordVault(ctx, h, password, raw)
+			clear(payload)
+			if err != nil && !errors.Is(err, env.ErrVaultUnlock) {
+				return nil, err
+			}
+			return map[string]bool{"right": err == nil}, nil
+		}
+		return env.NewVaultPasskey(ctx, h, password, raw, r.Passkey.ID, r.PRF)
+	case "unlock", "recover", "passkey-unlock":
 		h, raw, err := r.Vault.verified()
 		if err != nil {
 			return nil, err
@@ -338,13 +369,20 @@ func (e *engine) run(ctx context.Context, r request) (any, error) {
 		}
 		defer clear(secret)
 		var payload []byte
-		if r.Action == "recover" {
+		switch r.Action {
+		case "recover":
 			payload, err = env.OpenRecoveryVault(ctx, h, secret, raw)
-		} else {
+		case "passkey-unlock":
+			defer clear(r.PRF)
+			payload, err = env.OpenPasskeyVault(ctx, h, r.Passkey, r.PRF, raw)
+		default:
 			payload, err = env.OpenPasswordVault(ctx, h, secret, raw)
 		}
 		defer clear(payload)
 		if err != nil {
+			if r.Action == "passkey-unlock" {
+				return nil, errors.New("This passkey can’t unlock your vault in this browser. Enter your password.")
+			}
 			return nil, errors.New("That password or recovery code isn’t right.")
 		}
 		keys, err := env.ParseVaultKeys(payload)
@@ -368,6 +406,7 @@ func (e *engine) run(ctx context.Context, r request) (any, error) {
 		if err != nil {
 			return nil, err
 		}
+		passkeys := []env.VaultPasskey{}
 		if r.Action == "password" {
 			secret := []byte(r.Password)
 			defer clear(secret)
@@ -376,6 +415,12 @@ func (e *engine) run(ctx context.Context, r request) (any, error) {
 				code := []byte(r.Code)
 				defer clear(code)
 				protection, err = env.ReplaceVaultRecovery(ctx, e.head, protection, code)
+			}
+			if err == nil {
+				passkeys, err = env.RewrapVaultPasskeys(ctx, e.head, protection, secret, r.Passkeys)
+				if refused := new(env.VaultPasskeyError); errors.As(err, &refused) {
+					err = errors.New("The passkey “" + refused.Name + "” couldn’t be verified, so nothing was changed. Remove it and try again.")
+				}
 			}
 		} else {
 			code := []byte(r.Code)
@@ -388,7 +433,12 @@ func (e *engine) run(ctx context.Context, r request) (any, error) {
 		h := e.head
 		h.Generation++
 		h.ID = env.DocumentID{}
-		return e.stage(ctx, h, e.head.ID, protection, e.keys)
+		out, err := e.stage(ctx, h, e.head.ID, protection, e.keys)
+		if err != nil {
+			return nil, err
+		}
+		out.(map[string]any)["passkeys"] = passkeys
+		return out, nil
 	case "host-layer":
 		return e.hostLayer(ctx, r)
 	case "team-create", "team-grant", "team-accept", "team-rotate":

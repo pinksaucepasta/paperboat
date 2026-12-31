@@ -956,6 +956,9 @@ func (s *Service) mutatePersonalVault(ctx context.Context, account string, reque
 			return err
 		}
 		if reset {
+			if _, err := removePasskeysTx(ctx, tx, account, ""); err != nil {
+				return err
+			}
 			if _, err := tx.Exec(ctx, `UPDATE teams SET generation=generation+1 WHERE team_id IN(SELECT team_id FROM team_members WHERE account_id=$1 AND active)`, account); err != nil {
 				return err
 			}

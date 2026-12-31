@@ -23,6 +23,7 @@ import { createPortal } from "react-dom"
 import { toast } from "sonner"
 import { useIsMobile } from "@/hooks/use-mobile"
 import { ApiError, meQuery, useApiQuery, useMachine } from "@/lib/api"
+import { vaultUnlocked } from "@/lib/envvault/crypto"
 import { cn } from "@/lib/utils"
 import {
   recordingMessage,
@@ -617,7 +618,14 @@ export function TerminalRoom({
       {isOwner && (
         <TerminalShareDialog session={session} attached={attached} open={shareOpen} onOpenChange={setShareOpen} />
       )}
-      <Dialog open={choosingPassword} onOpenChange={setChoosingPassword}>
+      <Dialog
+        open={choosingPassword}
+        onOpenChange={(open) => {
+          setChoosingPassword(open)
+          // Closed at the optional passkey step: the vault is there, so the recording asked for starts.
+          if (!open && vaultUnlocked()) record.mutate("start")
+        }}
+      >
         <DialogContent className="sm:max-w-md" aria-label="Choose an environment password">
           <EnvVaultSetup
             onDone={() => {

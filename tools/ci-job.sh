@@ -362,6 +362,7 @@ console_browser() { # against stub servers, no real one
     OUT=/tmp/ci-output/shots/terminal ORIGIN=http://127.0.0.1:3171 in_dir console timeout 600 node "scripts/check-terminal-$terminal.mjs"
   done
   ORIGIN=http://127.0.0.1:3171 SHOTS=/tmp/ci-output/shots/one-line in_dir console timeout 900 node scripts/check-one-line.mjs
+  ORIGIN=http://localhost:3171 SHOTS=/tmp/ci-output/shots/passkeys in_dir console timeout 900 node scripts/check-vault-passkeys.mjs # a name: no passkey belongs to an address
   ORIGIN=http://127.0.0.1:3171 SHOTS=/tmp/ci-output/shots/narrow in_dir console timeout 900 node scripts/check-narrow.mjs
   ORIGIN=http://127.0.0.1:3171 OUT=/tmp/ci-output/shots/dots in_dir console timeout 900 node scripts/check-status-dots.mjs
   SHOTS=/tmp/ci-output/shots in_dir console timeout 600 node scripts/check-shared-page.mjs # the page is made by cli's Go code

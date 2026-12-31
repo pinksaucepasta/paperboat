@@ -437,9 +437,15 @@ func TestPostgresVaultScopesTeamRotationAndReconciliation(t *testing.T) {
 	if _, err := service.ResetPersonalVault(ctx, owner, reset); !errors.Is(err, ErrPrecondition) {
 		t.Fatal("incomplete reset accepted", err)
 	}
+	if err := service.AddVaultPasskey(ctx, owner, passkeyFixture(t, owner, "before-reset", third.Head.DocumentID)); err != nil {
+		t.Fatal(err)
+	}
 	reset.ScopeEnvelopes = []string{b64Vault(replacement)}
 	if _, err := service.ResetPersonalVault(ctx, owner, reset); err != nil {
 		t.Fatal(err)
+	}
+	if out, err := service.VaultPasskeys(ctx, owner); err != nil || len(out.Passkeys) != 0 {
+		t.Fatal("a passkey of the old vault survived its reset", err)
 	}
 	inventory, err = service.GetVaultPersonalScopes(ctx, owner)
 	if err != nil || inventory.KeyEpoch != 2 || inventory.Scopes[0].KeyEpoch != 2 {

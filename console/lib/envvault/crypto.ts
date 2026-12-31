@@ -165,7 +165,7 @@ async function reopen(): Promise<void> {
 
 /** One vault operation. Unlocking, or committing a published change, opens the vault and keeps it open. */
 export async function vaultCrypto<T>(request: { action: string } & Record<string, unknown>): Promise<T> {
-  const opens = request.action === "unlock" || request.action === "commit"
+  const opens = ["unlock", "passkey-unlock", "commit"].includes(request.action)
   if (expired()) lockVault()
   if (!open && !opens && read(keptKey) !== null) {
     opening ??= reopen().finally(() => (opening = undefined))

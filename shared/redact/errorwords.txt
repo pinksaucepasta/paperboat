@@ -4834,6 +4834,7 @@ ocsp
 of
 off
 offer
+offer_answered
 offer_exit_node
 offered_mbit_each
 offered_mbit_total
@@ -5370,6 +5371,10 @@ pass
 pass-through
 passed
 passing
+passkey
+passkey_known
+passkey_limit
+passkeys
 passphrase
 password
 password-file
@@ -8791,6 +8796,7 @@ vault_in_use
 vault_key_missing
 vault_members
 vault_name_taken
+vault_passkeys_changed
 vault_rotate
 vault_team_too_large
 vault_wraps
@@ -9075,6 +9081,7 @@ worst_input_ms
 would
 would_lock_you_out
 wrap
+wrapped_key
 writable
 writable_by_other_users
 write

@@ -8,12 +8,13 @@ import type { MachineAdmission, TeamInvitation, TeamSummary } from "@/lib/teams"
 /** Rows per page in the Requests list. */
 export const requestsPageSize = 10
 
-export type RequestKind = "files" | "invitations" | "machines" | "config_sync" | "announcements"
+export type RequestKind = "files" | "invitations" | "machines" | "config_sync" | "passkey" | "announcements"
 export const requestKinds: { id: RequestKind; label: string }[] = [
   { id: "files", label: "Files" },
   { id: "invitations", label: "Invitations" },
   { id: "machines", label: "Machines" },
   { id: "config_sync", label: "Config sync" },
+  { id: "passkey", label: "Passkey" },
   { id: "announcements", label: "Announcements" },
 ]
 

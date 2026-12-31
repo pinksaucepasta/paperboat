@@ -61,7 +61,7 @@ func environmentEnrollmentMachineOrHuman(verifier machineEndpointProofVerifier, 
 type environmentVariableAPI interface {
 	PasswordVaultIssuer() string
 	GetPasswordVault(context.Context, string) (environment.PasswordVaultHead, error)
-	PutPasswordVault(context.Context, string, []byte) (environment.PasswordVaultHead, error)
+	PutPasswordVault(context.Context, string, []byte, ...environment.VaultPasskeyWrap) (environment.PasswordVaultHead, error)
 }
 
 func environmentPasswordVaultGet(service environmentVariableAPI) http.HandlerFunc {
@@ -102,7 +102,8 @@ func environmentPasswordVaultPut(service environmentVariableAPI) http.HandlerFun
 			return
 		}
 		var body struct {
-			Envelope string `json:"envelope"`
+			Envelope string                         `json:"envelope"`
+			Passkeys []environment.VaultPasskeyWrap `json:"passkeys"`
 		}
 		if !decodeStrictJSON(w, r, &body) {
 			return
@@ -112,7 +113,7 @@ func environmentPasswordVaultPut(service environmentVariableAPI) http.HandlerFun
 			writeEnvironmentError(w, r, err)
 			return
 		}
-		head, err := service.PutPasswordVault(r.Context(), p.User.ID, raw)
+		head, err := service.PutPasswordVault(r.Context(), p.User.ID, raw, body.Passkeys...)
 		if err != nil {
 			writeEnvironmentError(w, r, err)
 			return
@@ -146,6 +147,12 @@ func writeEnvironmentError(w http.ResponseWriter, r *http.Request, err error) {
 		}
 	case expectedHTTPErrorOnly(err, environment.ErrPasswordVaultConflict):
 		status, code, message = 409, "vault_conflict", "ENV password vault changed; fetch it and retry."
+	case expectedHTTPErrorOnly(err, environment.ErrVaultPasskeyLimit):
+		status, code, message = 409, "passkey_limit", "Your vault has five passkeys. Remove one first."
+	case expectedHTTPErrorOnly(err, environment.ErrVaultPasskeysChanged):
+		status, code, message = 409, "vault_passkeys_changed", "The vault's passkeys changed meanwhile; nothing was changed. Try again."
+	case expectedHTTPErrorOnly(err, environment.ErrVaultPasskeyKnown):
+		status, code, message = 409, "passkey_known", "This passkey already unlocks your vault."
 	case expectedHTTPErrorOnly(err, environment.ErrOperationConflict):
 		status, code, message = 409, "operation_conflict", "The ENV operation ID is already bound to different bytes."
 	case expectedHTTPErrorOnly(err, environment.ErrKeyAuthorizationRequired):

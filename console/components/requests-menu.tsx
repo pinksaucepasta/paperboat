@@ -1,7 +1,7 @@
 "use client"
 
-import { useState } from "react"
 import { useMutation, useQueries, useQueryClient } from "@tanstack/react-query"
+import { useState } from "react"
 import { toast } from "sonner"
 import { BellEmpty, BellMenu } from "@/components/bell-menu"
 import { ListPager } from "@/components/list-pager"
@@ -11,6 +11,9 @@ import { Button } from "@/components/button"
 import { AnnouncementLink } from "@/components/announcement-banner"
 import { ApiError, useApiQuery, workspacesQuery } from "@/lib/api"
 import { announcementsQuery, markNoticesRead, type AnnouncementNotice } from "@/lib/announcements"
+import { answerPasskeyOffer, usePasskeyChange, usePasskeySupport, useVaultPasskeys } from "@/lib/envvault/passkeys"
+import { AddPasskeyDialog } from "@/components/environment/env-passkeys"
+import { useUnlocked } from "@/components/environment/env-gate"
 import { answerTeamSyncRequest, teamRequestDetail, type ConfigTeamSyncRequest } from "@/lib/config-sync"
 import { decideRequest, type InboxRequest } from "@/lib/files"
 import { AcceptTeamSync, replacesSync } from "@/components/config/accept-team-sync"
@@ -35,7 +38,8 @@ import { useShellState } from "@/lib/use-shell-state"
 
 /**
  * The header's bell: things waiting for you to accept or decline (files teammates want to send, team
- * invitations, machines members asked to add) and Paperboat's announcements.
+ * invitations, machines members asked to add), one offer to unlock the vault with a passkey, and Paperboat's
+ * announcements.
  */
 export function RequestsMenu() {
   const files = useApiQuery(waitingFilesQuery(1))
@@ -45,18 +49,35 @@ export function RequestsMenu() {
   const machines = machineRequestsOf(summaries.map((summary) => summary.data))
   const configSync = useApiQuery(waitingConfigSyncQuery).data?.items ?? []
   const announcements = useApiQuery(announcementsQuery).data
+  // Once per account: while the vault is open, in a browser that says it can, until it is answered in any browser.
+  const [adding, setAdding] = useState(false)
+  const support = usePasskeySupport()
+  const offering = useUnlocked() && support === "yes"
+  const passkeys = useVaultPasskeys(offering).data
+  const offered = offering && passkeys?.passkeys.length === 0 && !passkeys.offer_answered
   const counts: Record<RequestKind, number> = {
     files: files.data?.total ?? 0,
     invitations: invitations.data?.total ?? 0,
     machines: machines.length,
+    passkey: offered ? 1 : 0,
     config_sync: configSync.length,
     announcements: announcements?.unread ?? 0,
   }
-  const total = counts.files + counts.invitations + counts.machines + counts.config_sync + counts.announcements
+  const total =
+    counts.files + counts.invitations + counts.machines + counts.config_sync + counts.passkey + counts.announcements
   return (
-    <BellMenu label="Requests" total={total} waiting="waiting">
-      <RequestList counts={counts} machines={machines} configSync={configSync} notices={announcements?.notices ?? []} />
-    </BellMenu>
+    <>
+      <BellMenu label="Requests" total={total} waiting="waiting">
+        <RequestList
+          counts={counts}
+          machines={machines}
+          configSync={configSync}
+          notices={announcements?.notices ?? []}
+          addPasskey={() => setAdding(true)}
+        />
+      </BellMenu>
+      {adding && <AddPasskeyDialog onClose={() => setAdding(false)} />}
+    </>
   )
 }
 
@@ -65,11 +86,13 @@ function RequestList({
   machines,
   configSync,
   notices,
+  addPasskey,
 }: {
   counts: Record<RequestKind, number>
   machines: MachineRequest[]
   configSync: ConfigTeamSyncRequest[]
   notices: AnnouncementNotice[]
+  addPasskey: () => void
 }) {
   // Read announcements stay listed: only the unread count is a number to answer.
   const kinds = requestKinds.filter(
@@ -100,6 +123,7 @@ function RequestList({
         {kind === "invitations" && <InvitationRequests total={counts.invitations} page={page} go={setPage} />}
         {kind === "machines" && <MachineRequests rows={machines} page={page} go={setPage} />}
         {kind === "config_sync" && <ConfigSyncRequests rows={configSync} page={page} go={setPage} />}
+        {kind === "passkey" && <PasskeyOffer add={addPasskey} />}
         {kind === "announcements" && <Notices notices={notices} unread={counts.announcements} />}
       </div>
     </div>
@@ -245,6 +269,28 @@ function MachineRequestRow({ row }: { row: MachineRequest }) {
         <span className="font-medium">{row.team.display_name || row.team.team_id}</span>
       </span>
       <Answer pending={answer.isPending} error={answer.error} answer={answer.mutate} />
+    </div>
+  )
+}
+
+function PasskeyOffer({ add }: { add: () => void }) {
+  const skip = usePasskeyChange(answerPasskeyOffer)
+  return (
+    <div className={rowClass}>
+      <span>Unlock your vault with a passkey</span>
+      {skip.error && (
+        <span className="text-xs text-destructive">
+          <ErrorMessage error={skip.error} />
+        </span>
+      )}
+      <div className="flex gap-2">
+        <Button variant="outline" disabled={skip.isPending} onClick={() => skip.mutate()}>
+          Not now
+        </Button>
+        <Button disabled={skip.isPending} onClick={add}>
+          Add passkey
+        </Button>
+      </div>
     </div>
   )
 }

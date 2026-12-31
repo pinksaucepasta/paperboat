@@ -8186,6 +8186,32 @@
           "envelope": {
             "type": "string",
             "maxLength": 360576
+          },
+          "passkeys": {
+            "type": "array",
+            "maxItems": 5,
+            "description": "With a new password: every passkey of the account, wrapped for it. One left out refuses the change (vault_passkeys_changed).",
+            "items": {
+              "type": "object",
+              "additionalProperties": false,
+              "required": [
+                "id",
+                "wrapped_key"
+              ],
+              "properties": {
+                "id": {
+                  "type": "string",
+                  "pattern": "^[A-Za-z0-9_-]+$",
+                  "maxLength": 1364,
+                  "description": "The WebAuthn credential ID, base64url."
+                },
+                "wrapped_key": {
+                  "type": "string",
+                  "maxLength": 2048,
+                  "description": "Standard base64."
+                }
+              }
+            }
           }
         }
       },
@@ -26053,6 +26079,154 @@
           "port",
           "scheme"
         ]
+      },
+      "EnvironmentVaultPasskeyAdd": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": [
+          "document_id",
+          "id",
+          "name",
+          "salt",
+          "public_key",
+          "signature",
+          "wrapped_key",
+          "transports"
+        ],
+        "properties": {
+          "document_id": {
+            "type": "string",
+            "pattern": "^sha256:[0-9a-f]{64}$",
+            "description": "The vault document whose password was wrapped; another one is refused with vault_conflict."
+          },
+          "id": {
+            "type": "string",
+            "pattern": "^[A-Za-z0-9_-]+$",
+            "maxLength": 1364,
+            "description": "The WebAuthn credential ID, base64url."
+          },
+          "name": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 64
+          },
+          "salt": {
+            "type": "string",
+            "maxLength": 44,
+            "description": "Standard base64."
+          },
+          "public_key": {
+            "type": "string",
+            "maxLength": 1624,
+            "description": "Standard base64."
+          },
+          "signature": {
+            "type": "string",
+            "maxLength": 88,
+            "description": "Standard base64."
+          },
+          "wrapped_key": {
+            "type": "string",
+            "maxLength": 2048,
+            "description": "Standard base64."
+          },
+          "transports": {
+            "type": "array",
+            "maxItems": 8,
+            "items": {
+              "type": "string",
+              "pattern": "^[a-z-]{1,16}$"
+            }
+          }
+        }
+      },
+      "EnvironmentVaultPasskey": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": [
+          "id",
+          "name",
+          "salt",
+          "public_key",
+          "signature",
+          "wrapped_key",
+          "transports",
+          "created_at",
+          "last_used_at"
+        ],
+        "properties": {
+          "id": {
+            "type": "string",
+            "pattern": "^[A-Za-z0-9_-]+$",
+            "maxLength": 1364,
+            "description": "The WebAuthn credential ID, base64url."
+          },
+          "name": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 64
+          },
+          "salt": {
+            "type": "string",
+            "maxLength": 44,
+            "description": "Standard base64."
+          },
+          "public_key": {
+            "type": "string",
+            "maxLength": 1624,
+            "description": "Standard base64."
+          },
+          "signature": {
+            "type": "string",
+            "maxLength": 88,
+            "description": "Standard base64."
+          },
+          "wrapped_key": {
+            "type": "string",
+            "maxLength": 2048,
+            "description": "What the vault password opens the vault with, wrapped for a key only this passkey's PRF output gives. Standard base64."
+          },
+          "transports": {
+            "type": "array",
+            "maxItems": 8,
+            "items": {
+              "type": "string",
+              "pattern": "^[a-z-]{1,16}$"
+            }
+          },
+          "created_at": {
+            "type": "string",
+            "format": "date-time"
+          },
+          "last_used_at": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "format": "date-time"
+          }
+        }
+      },
+      "EnvironmentVaultPasskeys": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": [
+          "passkeys",
+          "offer_answered"
+        ],
+        "properties": {
+          "passkeys": {
+            "type": "array",
+            "maxItems": 5,
+            "items": {
+              "$ref": "#/components/schemas/EnvironmentVaultPasskey"
+            }
+          },
+          "offer_answered": {
+            "type": "boolean",
+            "description": "The console's one offer to add a passkey was answered, in any browser."
+          }
+        }
       }
     },
     "responses": {
@@ -34604,6 +34778,426 @@
           }
         },
         "operationId": "put_v1_environment_vault"
+      }
+    },
+    "/v1/environment-vault/passkeys": {
+      "get": {
+        "operationId": "get_v1_environment_vault_passkeys",
+        "summary": "List the passkeys that unlock the vault in the console",
+        "description": "The person's own browser session only, never a token, pb or an agent.",
+        "security": [
+          {
+            "cookieSession": []
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "The account's vault passkeys.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "additionalProperties": false,
+                  "required": [
+                    "data"
+                  ],
+                  "properties": {
+                    "data": {
+                      "$ref": "#/components/schemas/EnvironmentVaultPasskeys"
+                    }
+                  }
+                }
+              }
+            }
+          },
+          "401": {
+            "$ref": "#/components/responses/Error"
+          },
+          "403": {
+            "$ref": "#/components/responses/Error"
+          }
+        }
+      },
+      "post": {
+        "operationId": "post_v1_environment_vault_passkeys",
+        "summary": "Add a passkey that unlocks the vault in the console",
+        "description": "The person's own browser session only. At most five (passkey_limit). The server cannot open wrapped_key.",
+        "security": [
+          {
+            "cookieSession": [],
+            "csrfHeader": []
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/EnvironmentVaultPasskeyAdd"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "The account's vault passkeys.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "additionalProperties": false,
+                  "required": [
+                    "data"
+                  ],
+                  "properties": {
+                    "data": {
+                      "$ref": "#/components/schemas/EnvironmentVaultPasskeys"
+                    }
+                  }
+                }
+              }
+            }
+          },
+          "400": {
+            "$ref": "#/components/responses/Error"
+          },
+          "401": {
+            "$ref": "#/components/responses/Error"
+          },
+          "403": {
+            "$ref": "#/components/responses/Error"
+          },
+          "404": {
+            "$ref": "#/components/responses/Error"
+          },
+          "409": {
+            "$ref": "#/components/responses/Error"
+          }
+        }
+      }
+    },
+    "/v1/environment-vault/passkey-keys": {
+      "get": {
+        "summary": "The signed public keys of the vault's passkeys",
+        "security": [
+          {
+            "cookieSession": []
+          },
+          {
+            "bearerAccess": []
+          }
+        ],
+        "x-required-bearer-scopes": [
+          "machines:read"
+        ],
+        "responses": {
+          "200": {
+            "description": "The passkeys' public keys.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "additionalProperties": false,
+                  "required": [
+                    "data"
+                  ],
+                  "properties": {
+                    "data": {
+                      "type": "object",
+                      "additionalProperties": false,
+                      "required": [
+                        "passkeys"
+                      ],
+                      "properties": {
+                        "passkeys": {
+                          "type": "array",
+                          "maxItems": 5,
+                          "items": {
+                            "type": "object",
+                            "additionalProperties": false,
+                            "required": [
+                              "id",
+                              "name",
+                              "salt",
+                              "public_key",
+                              "signature"
+                            ],
+                            "properties": {
+                              "id": {
+                                "type": "string",
+                                "pattern": "^[A-Za-z0-9_-]+$",
+                                "maxLength": 1364,
+                                "description": "The WebAuthn credential ID, base64url."
+                              },
+                              "name": {
+                                "type": "string",
+                                "minLength": 1,
+                                "maxLength": 64
+                              },
+                              "salt": {
+                                "type": "string",
+                                "maxLength": 44,
+                                "description": "Standard base64."
+                              },
+                              "public_key": {
+                                "type": "string",
+                                "maxLength": 1624,
+                                "description": "Standard base64."
+                              },
+                              "signature": {
+                                "type": "string",
+                                "maxLength": 88,
+                                "description": "Standard base64."
+                              }
+                            }
+                          }
+                        }
+                      }
+                    }
+                  }
+                }
+              }
+            }
+          },
+          "401": {
+            "$ref": "#/components/responses/Error"
+          },
+          "403": {
+            "$ref": "#/components/responses/Error"
+          }
+        },
+        "operationId": "get_v1_environment_vault_passkey_keys",
+        "description": "What a client needs to wrap a new vault password for every passkey. It checks each signature with the vault's writer key first. Wrapped keys are never here."
+      }
+    },
+    "/v1/environment-vault/passkeys/{credential_id}": {
+      "patch": {
+        "operationId": "patch_v1_environment_vault_passkey",
+        "summary": "Rename a vault passkey",
+        "description": "The person's own browser session only, never a token, pb or an agent.",
+        "security": [
+          {
+            "cookieSession": [],
+            "csrfHeader": []
+          }
+        ],
+        "parameters": [
+          {
+            "name": "credential_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "pattern": "^[A-Za-z0-9_-]+$",
+              "maxLength": 1364,
+              "description": "The WebAuthn credential ID, base64url."
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "additionalProperties": false,
+                "required": [
+                  "name"
+                ],
+                "properties": {
+                  "name": {
+                    "type": "string",
+                    "minLength": 1,
+                    "maxLength": 64
+                  }
+                }
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "The account's vault passkeys.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "additionalProperties": false,
+                  "required": [
+                    "data"
+                  ],
+                  "properties": {
+                    "data": {
+                      "$ref": "#/components/schemas/EnvironmentVaultPasskeys"
+                    }
+                  }
+                }
+              }
+            }
+          },
+          "400": {
+            "$ref": "#/components/responses/Error"
+          },
+          "401": {
+            "$ref": "#/components/responses/Error"
+          },
+          "403": {
+            "$ref": "#/components/responses/Error"
+          },
+          "404": {
+            "$ref": "#/components/responses/Error"
+          }
+        }
+      },
+      "delete": {
+        "operationId": "delete_v1_environment_vault_passkey",
+        "summary": "Remove a vault passkey",
+        "description": "The person's own browser session only, never a token, pb or an agent.",
+        "security": [
+          {
+            "cookieSession": [],
+            "csrfHeader": []
+          }
+        ],
+        "parameters": [
+          {
+            "name": "credential_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "pattern": "^[A-Za-z0-9_-]+$",
+              "maxLength": 1364,
+              "description": "The WebAuthn credential ID, base64url."
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "The account's vault passkeys.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "additionalProperties": false,
+                  "required": [
+                    "data"
+                  ],
+                  "properties": {
+                    "data": {
+                      "$ref": "#/components/schemas/EnvironmentVaultPasskeys"
+                    }
+                  }
+                }
+              }
+            }
+          },
+          "401": {
+            "$ref": "#/components/responses/Error"
+          },
+          "403": {
+            "$ref": "#/components/responses/Error"
+          },
+          "404": {
+            "$ref": "#/components/responses/Error"
+          }
+        }
+      }
+    },
+    "/v1/environment-vault/passkeys/{credential_id}/used": {
+      "post": {
+        "operationId": "post_v1_environment_vault_passkey_used",
+        "summary": "Note that a passkey unlocked the vault",
+        "description": "The person's own browser session only, never a token, pb or an agent.",
+        "security": [
+          {
+            "cookieSession": [],
+            "csrfHeader": []
+          }
+        ],
+        "parameters": [
+          {
+            "name": "credential_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "pattern": "^[A-Za-z0-9_-]+$",
+              "maxLength": 1364,
+              "description": "The WebAuthn credential ID, base64url."
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "The account's vault passkeys.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "additionalProperties": false,
+                  "required": [
+                    "data"
+                  ],
+                  "properties": {
+                    "data": {
+                      "$ref": "#/components/schemas/EnvironmentVaultPasskeys"
+                    }
+                  }
+                }
+              }
+            }
+          },
+          "401": {
+            "$ref": "#/components/responses/Error"
+          },
+          "403": {
+            "$ref": "#/components/responses/Error"
+          },
+          "404": {
+            "$ref": "#/components/responses/Error"
+          }
+        }
+      }
+    },
+    "/v1/environment-vault/passkey-offer/answer": {
+      "post": {
+        "operationId": "post_v1_environment_vault_passkey_offer_answer",
+        "summary": "Do not offer a vault passkey to this account again",
+        "description": "The person's own browser session only, never a token, pb or an agent.",
+        "security": [
+          {
+            "cookieSession": [],
+            "csrfHeader": []
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "The account's vault passkeys.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "additionalProperties": false,
+                  "required": [
+                    "data"
+                  ],
+                  "properties": {
+                    "data": {
+                      "$ref": "#/components/schemas/EnvironmentVaultPasskeys"
+                    }
+                  }
+                }
+              }
+            }
+          },
+          "401": {
+            "$ref": "#/components/responses/Error"
+          },
+          "403": {
+            "$ref": "#/components/responses/Error"
+          }
+        }
       }
     },
     "/v1/admin/mint/signing-keys": {

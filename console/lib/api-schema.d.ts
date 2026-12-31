@@ -1808,6 +1808,114 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/v1/environment-vault/passkeys": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * List the passkeys that unlock the vault in the console
+         * @description The person's own browser session only, never a token, pb or an agent.
+         */
+        get: operations["get_v1_environment_vault_passkeys"];
+        put?: never;
+        /**
+         * Add a passkey that unlocks the vault in the console
+         * @description The person's own browser session only. At most five (passkey_limit). The server cannot open wrapped_key.
+         */
+        post: operations["post_v1_environment_vault_passkeys"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/v1/environment-vault/passkey-keys": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * The signed public keys of the vault's passkeys
+         * @description What a client needs to wrap a new vault password for every passkey. It checks each signature with the vault's writer key first. Wrapped keys are never here.
+         */
+        get: operations["get_v1_environment_vault_passkey_keys"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/v1/environment-vault/passkeys/{credential_id}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        post?: never;
+        /**
+         * Remove a vault passkey
+         * @description The person's own browser session only, never a token, pb or an agent.
+         */
+        delete: operations["delete_v1_environment_vault_passkey"];
+        options?: never;
+        head?: never;
+        /**
+         * Rename a vault passkey
+         * @description The person's own browser session only, never a token, pb or an agent.
+         */
+        patch: operations["patch_v1_environment_vault_passkey"];
+        trace?: never;
+    };
+    "/v1/environment-vault/passkeys/{credential_id}/used": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Note that a passkey unlocked the vault
+         * @description The person's own browser session only, never a token, pb or an agent.
+         */
+        post: operations["post_v1_environment_vault_passkey_used"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/v1/environment-vault/passkey-offer/answer": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Do not offer a vault passkey to this account again
+         * @description The person's own browser session only, never a token, pb or an agent.
+         */
+        post: operations["post_v1_environment_vault_passkey_offer_answer"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/v1/admin/mint/signing-keys": {
         parameters: {
             query?: never;
@@ -13742,6 +13850,13 @@ export interface components {
         };
         EnvironmentPasswordVaultPut: {
             envelope: string;
+            /** @description With a new password: every passkey of the account, wrapped for it. One left out refuses the change (vault_passkeys_changed). */
+            passkeys?: {
+                /** @description The WebAuthn credential ID, base64url. */
+                id: string;
+                /** @description Standard base64. */
+                wrapped_key: string;
+            }[];
         };
         EnvironmentObservation: {
             /** @constant */
@@ -18822,6 +18937,45 @@ export interface components {
             /** @enum {string} */
             scheme: "http" | "https";
         };
+        EnvironmentVaultPasskeyAdd: {
+            /** @description The vault document whose password was wrapped; another one is refused with vault_conflict. */
+            document_id: string;
+            /** @description The WebAuthn credential ID, base64url. */
+            id: string;
+            name: string;
+            /** @description Standard base64. */
+            salt: string;
+            /** @description Standard base64. */
+            public_key: string;
+            /** @description Standard base64. */
+            signature: string;
+            /** @description Standard base64. */
+            wrapped_key: string;
+            transports: string[];
+        };
+        EnvironmentVaultPasskey: {
+            /** @description The WebAuthn credential ID, base64url. */
+            id: string;
+            name: string;
+            /** @description Standard base64. */
+            salt: string;
+            /** @description Standard base64. */
+            public_key: string;
+            /** @description Standard base64. */
+            signature: string;
+            /** @description What the vault password opens the vault with, wrapped for a key only this passkey's PRF output gives. Standard base64. */
+            wrapped_key: string;
+            transports: string[];
+            /** Format: date-time */
+            created_at: string;
+            /** Format: date-time */
+            last_used_at: string | null;
+        };
+        EnvironmentVaultPasskeys: {
+            passkeys: components["schemas"]["EnvironmentVaultPasskey"][];
+            /** @description The console's one offer to add a passkey was answered, in any browser. */
+            offer_answered: boolean;
+        };
     };
     responses: {
         /** @description Structured API error. */
@@ -23408,6 +23562,209 @@ export interface operations {
             401: components["responses"]["Error"];
             403: components["responses"]["Error"];
             409: components["responses"]["Error"];
+        };
+    };
+    get_v1_environment_vault_passkeys: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description The account's vault passkeys. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": {
+                        data: components["schemas"]["EnvironmentVaultPasskeys"];
+                    };
+                };
+            };
+            401: components["responses"]["Error"];
+            403: components["responses"]["Error"];
+        };
+    };
+    post_v1_environment_vault_passkeys: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["EnvironmentVaultPasskeyAdd"];
+            };
+        };
+        responses: {
+            /** @description The account's vault passkeys. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": {
+                        data: components["schemas"]["EnvironmentVaultPasskeys"];
+                    };
+                };
+            };
+            400: components["responses"]["Error"];
+            401: components["responses"]["Error"];
+            403: components["responses"]["Error"];
+            404: components["responses"]["Error"];
+            409: components["responses"]["Error"];
+        };
+    };
+    get_v1_environment_vault_passkey_keys: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description The passkeys' public keys. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": {
+                        data: {
+                            passkeys: {
+                                /** @description The WebAuthn credential ID, base64url. */
+                                id: string;
+                                name: string;
+                                /** @description Standard base64. */
+                                salt: string;
+                                /** @description Standard base64. */
+                                public_key: string;
+                                /** @description Standard base64. */
+                                signature: string;
+                            }[];
+                        };
+                    };
+                };
+            };
+            401: components["responses"]["Error"];
+            403: components["responses"]["Error"];
+        };
+    };
+    delete_v1_environment_vault_passkey: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                credential_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description The account's vault passkeys. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": {
+                        data: components["schemas"]["EnvironmentVaultPasskeys"];
+                    };
+                };
+            };
+            401: components["responses"]["Error"];
+            403: components["responses"]["Error"];
+            404: components["responses"]["Error"];
+        };
+    };
+    patch_v1_environment_vault_passkey: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                credential_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": {
+                    name: string;
+                };
+            };
+        };
+        responses: {
+            /** @description The account's vault passkeys. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": {
+                        data: components["schemas"]["EnvironmentVaultPasskeys"];
+                    };
+                };
+            };
+            400: components["responses"]["Error"];
+            401: components["responses"]["Error"];
+            403: components["responses"]["Error"];
+            404: components["responses"]["Error"];
+        };
+    };
+    post_v1_environment_vault_passkey_used: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                credential_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description The account's vault passkeys. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": {
+                        data: components["schemas"]["EnvironmentVaultPasskeys"];
+                    };
+                };
+            };
+            401: components["responses"]["Error"];
+            403: components["responses"]["Error"];
+            404: components["responses"]["Error"];
+        };
+    };
+    post_v1_environment_vault_passkey_offer_answer: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description The account's vault passkeys. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": {
+                        data: components["schemas"]["EnvironmentVaultPasskeys"];
+                    };
+                };
+            };
+            401: components["responses"]["Error"];
+            403: components["responses"]["Error"];
         };
     };
     get_admin_mint_signing_keys: {
