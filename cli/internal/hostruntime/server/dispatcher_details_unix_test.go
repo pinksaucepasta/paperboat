@@ -99,7 +99,7 @@ func TestTerminalDetailsAnswerExactlyTheGrant(t *testing.T) {
 	others := detailsClaims(true, "one")
 	others.Scope = terminaldetails.Scopes(terminaldetails.ScopeOthers)
 	for viewer, want := range map[string]string{"usr_1": terminaldetails.PersonID("one", "usr_secret_guest"), "usr_secret_guest": "usr_secret_guest"} {
-		others.AccountID = viewer
+		others.UserID, others.AccountID = viewer, viewer
 		if answer, code = readDetails(t, d, Authorization{Value: others}, "one"); code != "" || len(answer.Sessions) != 1 || (*answer.Sessions[0].Participants)[0].AccountID != want {
 			t.Fatalf("%s was told %q %+v, want %s", viewer, code, answer, want)
 		}

@@ -10,6 +10,8 @@ import (
 	"sync"
 	"testing"
 	"time"
+
+	"github.com/pinksaucepasta/paperboat/shared/terminaldetails"
 )
 
 func TestTerminalJoinCodeNormalizationAndResourceBinding(t *testing.T) {

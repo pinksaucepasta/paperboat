@@ -76,7 +76,7 @@ func terminalSharingCommand(action string) *cobra.Command {
 	if action == "share" {
 		c.Long = terminalSharingNotice
 		c.Flags().String("team", "", "team ID; leave out to change the role of somebody who already has access")
-		c.Flags().String("member", "", "account ID of a teammate, or the ID of anybody `pb session participants` shows")
+		c.Flags().String("member", "", "account ID of a teammate, or an ID that pb session participants shows")
 		c.Flags().Bool("all", false, "share with all team members")
 		c.Flags().String("role", "viewer", "viewer or interactive")
 	}
