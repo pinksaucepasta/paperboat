@@ -616,6 +616,7 @@ async function accessDialog(context, page, view) {
   )
   await shot(page, `access-private-off-${view}`)
   await context.addCookies([{ name: "pb-stub", value: "teamprivate", url: origin }])
+  await page.reload() // the address is the same, so visiting it again loads nothing
   await visit(page, "/team#machine-access")
   await table
     .getByRole("button", { name: /^Manage access to/ })
