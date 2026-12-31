@@ -314,8 +314,14 @@ func TestPostgresSCIMAnswersWhatIsAsked(t *testing.T) {
 	if got := attributes["urn:ietf:params:scim:schemas:core:2.0:User"]; got != "active displayName emails externalId name userName" && got != "active displayName emails name userName" {
 		t.Fatalf("published for a user: %q", got)
 	}
-	if got := attributes["urn:ietf:params:scim:schemas:extension:enterprise:2.0:User"]; got != "" {
-		t.Fatalf("published of the extension: %q", got)
+	const extension = "urn:ietf:params:scim:schemas:extension:enterprise:2.0:User"
+	if _, there := attributes[extension]; there || len(attributes) != 2 {
+		t.Fatalf("published: %v", attributes)
+	}
+	for _, item := range f.want(200, "GET", "/ResourceTypes", "")["Resources"].([]any) {
+		if item.(map[string]any)["schemaExtensions"] != nil {
+			t.Fatalf("an extension is offered: %v", item)
+		}
 	}
 
 	id := f.user("ann@" + f.domain)
@@ -342,6 +348,17 @@ func TestPostgresSCIMAnswersWhatIsAsked(t *testing.T) {
 
 	// Not kept, and no reason to refuse a provider's standard settings.
 	f.want(200, "PATCH", "/Users/"+id, patch(`{"op":"add","path":"nickName","value":"A"},{"op":"add","path":"urn:ietf:params:scim:schemas:extension:enterprise:2.0:User:department","value":"X"}`))
+	for _, operation := range []string{`{"op":"add","path":"` + extension + `","value":{"department":"X"}}`, `{"op":"Replace","path":"` + extension + `","value":{}}`, `{"op":"remove","path":"` + extension + `"}`} {
+		f.want(200, "PATCH", "/Users/"+id, patch(operation))
+	}
+	if out := f.want(200, "PATCH", "/Users/"+id, patch(`{"op":"add","path":"`+extension+`","value":{}},{"op":"replace","path":"displayName","value":"Ann"}`)); out["displayName"] != "Ann" {
+		t.Errorf("the change after the extension: %v", out)
+	}
+	f.want(400, "PATCH", "/Users/"+id, patch(`{"op":"add","path":"`+extension+`","value":"X"}`))
+	member := f.want(200, "GET", "/Groups/"+group, "")["members"].([]any)[0].(map[string]any)
+	if member["value"] != id || member["type"] != "User" || member["$ref"] != "https://api.example.test/scim/v2/Users/"+id {
+		t.Errorf("a member: %v", member)
+	}
 	if out := f.want(200, "PATCH", "/Users/"+id, patch(`{"op":"remove","path":"name"}`)); out["name"] != nil {
 		t.Errorf("a removed name: %v", out["name"])
 	}

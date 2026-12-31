@@ -149,7 +149,7 @@ func eachTarget(op scim.PatchOperation, change func(path filter.Path, value any)
 	}
 	slices.Sort(names)
 	for _, name := range names {
-		if name == schema.ExtensionEnterpriseUser().ID {
+		if name == enterpriseUser {
 			continue
 		}
 		path, err := filter.ParsePath([]byte(name))
@@ -166,7 +166,7 @@ func eachTarget(op scim.PatchOperation, change func(path filter.Path, value any)
 // coreAttribute is whether the path names an attribute of the resource itself, not one of the enterprise extension.
 func coreAttribute(path filter.Path) bool {
 	uri := path.AttributePath.URI()
-	return uri == "" || !strings.EqualFold(uri, schema.ExtensionEnterpriseUser().ID)
+	return uri == "" || !strings.EqualFold(uri, enterpriseUser)
 }
 
 func subAttribute(path filter.Path) string {

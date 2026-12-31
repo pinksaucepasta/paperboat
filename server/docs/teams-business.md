@@ -129,7 +129,8 @@ provider. The token is shown once and stored as a hash; a team can have two, so 
 goes. A token reaches the people and groups of its own team only. Users and groups can be created, read, listed (`eq` filters,
 100 per page, `attributes` and `excludedAttributes`), replaced, patched and deleted; ETags, sorting, bulk requests and
 `POST /.search` are not supported. `/Schemas` names what is kept of a person (names, addresses, active); anything else a provider
-sends is accepted and not stored. Limits: 10,000 people,
+sends, the enterprise extension too, is accepted and not stored. A group's members are people, each with its `$ref`; one the
+provider has not sent yet joins the group when it does. Limits: 10,000 people,
 1,000 groups, 100,000 memberships, 1 MB per request, 3,000 requests a minute per team.
 
 - The provider says who is in the team; it never opens, confirms, renames or takes over an account. Active people with an email in
