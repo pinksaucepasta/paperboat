@@ -41,7 +41,7 @@ function WaitingForApproval({ back }: { back: () => void }) {
   return (
     <SignInCard title="Waiting for approval">
       <p className="text-sm text-muted-foreground">
-        An admin of this server has to let you in.{mail && " You get an email then."}
+        An admin of this server has to let you in.{mail ? " You get an email then." : " Try to sign in again later."}
       </p>
       <BackToSignIn onClick={back} />
     </SignInCard>
