@@ -4,7 +4,9 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"math/rand/v2"
 	"os"
+	"slices"
 	"strings"
 	"testing"
 	"time"
@@ -270,5 +272,56 @@ func TestPostgresNumbersOfALargeServer(t *testing.T) {
 		if strings.Contains(plan.String(), "Seq Scan") {
 			t.Errorf("%s reads the whole table:\n%s", name, plan.String())
 		}
+	}
+}
+
+// The measure other analytics programs were compared by: 100,000 events of 1,000 people over 30 days, spread evenly, so that few
+// of them fall into the same row. Written as the server does, every ten minutes instead of every 30 seconds.
+func TestPostgresSizeAndTimeOf100000Events(t *testing.T) {
+	if testing.Short() {
+		t.Skip("large")
+	}
+	store, exec := testStore(t)
+	exec(`INSERT INTO users(id,workos_subject,primary_email,status,created_at)
+ SELECT 'user_01J'||lpad(g::text,23,'0'),'pu_'||g,'pu_'||g||'@example.test','active',now()-make_interval(days=>g%60) FROM generate_series(1,1000) g`)
+	t.Cleanup(func() { exec(`DELETE FROM users WHERE workos_subject LIKE 'pu_%'`) })
+	const events, step = 100_000, 10 * time.Minute
+	features := append([]string{Console}, posthogquery.AdoptionFeatures...)
+	random := rand.New(rand.NewPCG(1, 2))
+	r := NewRecorder(store)
+	start, period, writing := time.Now().Add(-30*24*time.Hour), 30*24*time.Hour, time.Now()
+	flushed := start
+	for i := range events {
+		at := start.Add(period / events * time.Duration(i))
+		r.now = func() time.Time { return at }
+		r.Mark(fmt.Sprintf("user_01J%023d", 1+random.IntN(1000)), features[random.IntN(len(features))])
+		if at.Sub(flushed) >= step || i == events-1 {
+			if err := r.Flush(t.Context()); err != nil {
+				t.Fatal(err)
+			}
+			flushed = at
+		}
+	}
+	wrote := time.Since(writing)
+	var rows, table, indexes, total int64
+	if err := store.Pool().QueryRow(t.Context(), `SELECT (SELECT count(*) FROM product_usage_days),pg_table_size(c),pg_indexes_size(c),pg_total_relation_size(c)
+ FROM (SELECT 'product_usage_days'::regclass AS c) t`).Scan(&rows, &table, &indexes, &total); err != nil {
+		t.Fatal(err)
+	}
+	exec(`ANALYZE product_usage_days`)
+	exec(`ANALYZE users`)
+	var took []time.Duration
+	for range 3 {
+		began := time.Now()
+		if got := console(t, store, 30); got.ActiveAccounts != 1000 {
+			t.Fatalf("%d active accounts, want 1000", got.ActiveAccounts)
+		}
+		took = append(took, time.Since(began))
+	}
+	slices.Sort(took)
+	t.Logf("%d events of %d features: %d rows, table %d + indexes %d = %d bytes, %d per event; the whole page of 30 days (all its queries) took %s (median of %v); writing took %s",
+		events, len(features), rows, table, indexes, total, total/events, took[1], took, wrote)
+	if total > events*1024 {
+		t.Errorf("an event takes %d bytes", total/events)
 	}
 }
