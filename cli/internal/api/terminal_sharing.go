@@ -65,6 +65,8 @@ type SharedTerminalParticipant struct {
 	Role         string `json:"role"`
 	Kind         string `json:"kind"` // "member", or "guest" for someone who joined with the code
 	DisplayName  string `json:"display_name,omitempty"`
+	SignedIn     bool   `json:"signed_in,omitempty"` // a guest named by their account, not by themselves
+	Typing       bool   `json:"typing,omitempty"`    // right now
 }
 type TerminalSharingGrant struct {
 	Audience   string `json:"audience"`
@@ -116,7 +118,7 @@ type SharedTerminalSession struct {
 		RecentOutputWarning string                 `json:"recent_output_warning"`
 	} `json:"sharing"`
 	Participants []SharedTerminalParticipant `json:"participants"`
-	// People names, for the session's owner, who may be attached; the machine says who is, by account ID.
+	// People names who may be attached; the machine says who is, by the same ID.
 	People                []SharedTerminalParticipant `json:"people,omitempty"`
 	ParticipantsAvailable bool                        `json:"participants_available"`
 }
@@ -130,9 +132,9 @@ func (s *SharedTerminalSession) Describe(details terminaldetails.Session) {
 	}
 	s.State, s.ParticipantsAvailable = attachedState(s.State, len(*details.Participants)), true
 	for _, p := range *details.Participants {
-		one := SharedTerminalParticipant{AttachmentID: p.AttachmentID, AccountID: p.AccountID, ClientID: p.ClientID, Role: p.Role}
+		one := SharedTerminalParticipant{AttachmentID: p.AttachmentID, AccountID: p.AccountID, ClientID: p.ClientID, Role: p.Role, Typing: p.Typing}
 		if i := slices.IndexFunc(s.People, func(person SharedTerminalParticipant) bool { return person.AccountID == p.AccountID }); i >= 0 {
-			one.Kind, one.DisplayName = s.People[i].Kind, s.People[i].DisplayName
+			one.Kind, one.DisplayName, one.SignedIn = s.People[i].Kind, s.People[i].DisplayName, s.People[i].SignedIn
 		}
 		s.Participants = append(s.Participants, one)
 	}
@@ -214,6 +216,14 @@ func (c *Client) GrantTerminalSharing(ctx context.Context, id string, in Termina
 func (c *Client) EndTerminalSharing(ctx context.Context, id string, in TerminalSharingMutation) (SharedTerminalSession, error) {
 	var out SharedTerminalSession
 	err := c.do(ctx, http.MethodDelete, "/v1/terminal-sessions/"+url.PathEscape(id)+"/sharing", in, &out)
+	return out, err
+}
+
+// SetTerminalParticipantRole lets one person in the terminal, or a guest of its join code, type or only watch.
+func (c *Client) SetTerminalParticipantRole(ctx context.Context, id, account, role string) (SharedTerminalSession, error) {
+	var out SharedTerminalSession
+	in := map[string]any{"role": role, "confirm_interactive_access": role == "interactive"}
+	err := c.do(ctx, http.MethodPut, "/v1/terminal-sessions/"+url.PathEscape(id)+"/participants/"+url.PathEscape(account)+"/role", in, &out)
 	return out, err
 }
 func (c *Client) RemoveTerminalParticipant(ctx context.Context, id, account string, in TerminalSharingMutation) (SharedTerminalSession, error) {

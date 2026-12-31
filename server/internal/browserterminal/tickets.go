@@ -103,8 +103,8 @@ func (s TicketStore) Issue(ctx context.Context, in Ticket) (result Ticket, resul
 		}
 	} else if in.GuestSessionID != "" {
 		var active bool
-		err = tx.QueryRowContext(ctx, `SELECT c.enabled AND c.expires_at>now() AND g.expires_at>now() AND c.generation=g.code_generation
-   AND c.generation=$2 AND coalesce(terminal_policy_role('',g.terminal_session_id,NULL),c.role)=$3 FROM terminal_guest_sessions g JOIN terminal_code_access c ON c.terminal_session_id=g.terminal_session_id
+		err = tx.QueryRowContext(ctx, `SELECT c.enabled AND g.expires_at>now() AND c.generation=g.code_generation
+   AND c.generation=$2 AND coalesce(terminal_policy_role('',g.terminal_session_id,NULL),g.role,c.role)=$3 FROM terminal_guest_sessions g JOIN terminal_code_access c ON c.terminal_session_id=g.terminal_session_id
    WHERE g.id=$1 AND g.terminal_session_id=$4 FOR UPDATE OF g`, in.GuestSessionID, in.PolicyGeneration, in.Role, in.TerminalSessionID).Scan(&active)
 		if err == sql.ErrNoRows {
 			return Ticket{}, ErrTicketInvalid
@@ -223,7 +223,7 @@ const ticketPrincipalActive = `((ticket.cli_client_session_id IS NOT NULL AND EX
    OR (ticket.guest_session_id IS NOT NULL AND EXISTS(
     SELECT 1 FROM terminal_guest_sessions g JOIN terminal_code_access c ON c.terminal_session_id=g.terminal_session_id
     WHERE g.id=ticket.guest_session_id AND g.terminal_session_id=ticket.terminal_session_id AND g.expires_at>now()
-    AND c.enabled AND c.expires_at>now() AND c.generation=g.code_generation AND c.generation=ticket.policy_generation AND coalesce(terminal_policy_role('',g.terminal_session_id,NULL),c.role)=ticket.role))
+    AND c.enabled AND c.generation=g.code_generation AND c.generation=ticket.policy_generation AND coalesce(terminal_policy_role('',g.terminal_session_id,NULL),g.role,c.role)=ticket.role))
    OR (ticket.user_id IS NULL AND ticket.guest_session_id IS NULL AND EXISTS(
     SELECT 1 FROM recording_shares share WHERE share.id=ticket.recording_share_id AND share.recording_id=ticket.recording_id
     AND (share.expires_at IS NULL OR share.expires_at>now())))))`

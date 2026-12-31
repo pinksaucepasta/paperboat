@@ -398,7 +398,7 @@ export interface paths {
         put?: never;
         /**
          * Remove a terminal participant
-         * @description Owner-only. Installs a selected exclusion that overrides all-member access and fences prior credentials.
+         * @description Owner-only. Keeps one account or guest out until the terminal is shared with them again: excludes them from the team's share, takes their address off the browser share, ends their connections, and ends the join code for new people; everybody else stays. A browser share for a whole team or domain that lets them in refuses it (terminal_person_in_wider_share). terminal_access_half_changed says what holds when only one share changed.
          */
         post: operations["post_v1_terminal_session_participant_remove"];
         delete?: never;
@@ -6702,7 +6702,7 @@ export interface paths {
         put?: never;
         /**
          * Join a terminal using a code
-         * @description No account required. Exact trusted Origin required. Invalid/expired/stopped codes fail generically. At most120 attempts/minute and64 admitted guest sessions per terminal. Sets a terminal-specific __Host-pb-terminal-<id> Secure HttpOnly SameSite=Strict cookie on Path=/, expiring with code access. Code sent only in JSON body; never include in URLs. pb sends its person's own sign-in as bearer, without Origin or cookies, and only the code: the guest is named after the account and guest_token takes the place of the cookie. API tokens, recipes and agents are refused.
+         * @description No account required. Exact trusted Origin required. Invalid/expired/stopped codes fail generically. At most120 attempts/minute and64 admitted guest sessions per terminal. Sets a terminal-specific __Host-pb-terminal-<id> Secure HttpOnly SameSite=Strict cookie on Path=/, expiring with code access. Code sent only in JSON body; never include in URLs. Somebody signed in joins under their account's display name, marked signed_in, instead of the one in the body; what they may do is the same. pb sends its person's own sign-in as bearer, without Origin or cookies, and only the code: the guest is named after the account and guest_token takes the place of the cookie. API tokens, recipes and agents are refused.
          */
         post: operations["post_v1_terminal_session_code_join"];
         delete?: never;
@@ -12770,6 +12770,29 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/v1/terminal-sessions/{session_id}/participants/{account_id}/role": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                session_id: string;
+                account_id: string;
+            };
+            cookie?: never;
+        };
+        get?: never;
+        /**
+         * Change what one person in a terminal may do
+         * @description Owner-only. account_id is an account, or a guest of the join code, whom a share of the terminal lets in; it changes every share that does. Typing needs confirm_interactive_access. Their open connection ends and returns with the new role. Lowering anybody makes the join code watch only for new guests. terminal_access_half_changed says what holds when only one share changed.
+         */
+        put: operations["put_v1_terminal_session_participant_role"];
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
 }
 export type webhooks = Record<string, never>;
 export interface components {
@@ -13407,6 +13430,7 @@ export interface components {
              * @description Present for confirmed-closed non-default sessions; server metadata expires 30 days after close and host record deletion is queued. Updated hosts clear recent output when the process closes or exits, including during recovery, while preserving the default session identity. Offline or older hosts may retain prior output until updated and reconnected. Reserved default sessions omit this field.
              */
             expires_at?: string;
+            /** @description The opener's account; for a caller who does not manage the session, an ID that stands for them in this session alone. */
             owner_account: string;
             can_manage: boolean;
             /** @enum {unknown} */
@@ -13460,12 +13484,14 @@ export interface components {
              * @description When the session was closed; present only once it is closed.
              */
             closed_at?: string;
-            /** @description For the owner's view of one open session: the names of the accounts and guests who may be attached. The machine says who is, by account_id. */
+            /** @description In the view of one open session: the names of the accounts and guests who may be attached. The machine says who is, by account_id. A caller who does not manage the session gets no emails, and for everybody else an ID that stands for them in this session alone. */
             people?: {
                 account_id: string;
                 /** @enum {unknown} */
                 kind: "member" | "guest";
                 display_name: string;
+                /** @description A guest named by the account they were signed in to when they joined, not by themselves. */
+                signed_in?: boolean;
                 email?: string;
             }[];
         };
@@ -51085,6 +51111,44 @@ export interface operations {
             };
             400: components["responses"]["Error"];
             401: components["responses"]["Error"];
+            403: components["responses"]["Error"];
+            404: components["responses"]["Error"];
+            409: components["responses"]["Error"];
+        };
+    };
+    put_v1_terminal_session_participant_role: {
+        parameters: {
+            query?: {
+                /** @description Explicit workspace: personal or canonical team slug. Validated against current authority; never falls back to Personal. Internal runtime requests without selection remain bound to their existing resource. Signed creation must carry the same selector in its signed JSON workspace field. */
+                workspace?: string;
+            };
+            header?: never;
+            path: {
+                session_id: string;
+                account_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": {
+                    /** @enum {unknown} */
+                    role: "viewer" | "interactive";
+                    confirm_interactive_access?: boolean;
+                };
+            };
+        };
+        responses: {
+            /** @description Updated sharing state. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["SharedTerminalSessionResponse"];
+                };
+            };
+            400: components["responses"]["Error"];
             403: components["responses"]["Error"];
             404: components["responses"]["Error"];
             409: components["responses"]["Error"];

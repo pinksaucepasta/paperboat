@@ -1826,6 +1826,7 @@ debian
 debit
 debug
 decided_machine_requests
+decides
 decision
 decision_generation
 decision_id
@@ -8199,10 +8200,12 @@ tenant_id
 terminal
 terminal-capable
 terminal-title
+terminal_access_half_changed
 terminal_access_policy_changed
 terminal_access_required
 terminal_accounts
 terminal_browser_access_policies
+terminal_browser_policy_changed
 terminal_cleanup_failed
 terminal_closed
 terminal_code_access_changed
@@ -8213,6 +8216,7 @@ terminal_create_failed
 terminal_details
 terminal_edge_node_ids
 terminal_guest_capacity
+terminal_guest_code_expired
 terminal_handed_over
 terminal_host
 terminal_host_unavailable
@@ -8231,8 +8235,11 @@ terminal_operations_applied_total
 terminal_orphan_reconcile_failed
 terminal_output_commit
 terminal_output_unsaved
+terminal_participant_not_found
+terminal_person_in_wider_share
 terminal_reconnect_failed
 terminal_resume_failed
+terminal_role_set_by_policy
 terminal_service_unavailable
 terminal_session
 terminal_session_cleanup

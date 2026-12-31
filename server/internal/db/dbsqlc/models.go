@@ -3841,6 +3841,8 @@ type TerminalGuestSession struct {
 	DisplayName       string
 	CreatedAt         time.Time
 	ExpiresAt         time.Time
+	Role              sql.NullString
+	SignedIn          bool
 }
 
 type TrafficDaily struct {

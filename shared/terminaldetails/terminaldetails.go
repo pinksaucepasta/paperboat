@@ -23,9 +23,11 @@ const (
 	// Action is the one request, on a native stream and on the browser's machine channel.
 	Action = "terminal-details"
 
-	// ScopeRead reads the details. ScopePeople adds who is attached; someone who holds only a browser link has no such scope.
+	// ScopeRead reads the details. ScopePeople adds who is attached, for who manages the terminals, and ScopeOthers for
+	// who does not: other people's accounts are then PersonIDs. Someone who holds only a browser link has neither.
 	ScopeRead   = "terminal:details"
 	ScopePeople = "terminal:people"
+	ScopeOthers = "terminal:others"
 
 	// GrantLifetime bounds how long a withdrawn access still reads.
 	GrantLifetime = time.Minute
@@ -33,17 +35,24 @@ const (
 	MaxSessions = 32
 )
 
-// Scopes are the scopes of a grant.
-func Scopes(people bool) []string {
-	if people {
-		return []string{ScopeRead, ScopePeople}
+// Scopes are the scopes of a grant; people is ScopePeople, ScopeOthers or "".
+func Scopes(people string) []string {
+	if people == "" {
+		return []string{ScopeRead}
 	}
-	return []string{ScopeRead}
+	return []string{ScopeRead, people}
+}
+
+// PersonID stands for an account in one terminal towards people who do not manage it: the machine names who is attached by
+// it and the server gives the name that goes with it, so that nobody learns another's account.
+func PersonID(session, account string) string {
+	sum := sha256.Sum256([]byte(session + "\x00" + account))
+	return "person_" + hex.EncodeToString(sum[:8])
 }
 
 // ValidScopes reports whether scopes are those of one kind of grant.
 func ValidScopes(scopes []string) bool {
-	return slices.Equal(scopes, Scopes(false)) || slices.Equal(scopes, Scopes(true)) || slices.Equal(scopes, []string{ScopeFiles})
+	return slices.Equal(scopes, Scopes("")) || slices.Equal(scopes, Scopes(ScopePeople)) || slices.Equal(scopes, Scopes(ScopeOthers)) || slices.Equal(scopes, []string{ScopeFiles})
 }
 
 // SessionsHash is the grant's request hash: it names exactly the terminals of one request, in its order.
@@ -107,7 +116,7 @@ type Session struct {
 	Status  *Status `json:"status,omitempty"`
 	Columns int     `json:"columns,omitempty"`
 	Rows    int     `json:"rows,omitempty"`
-	// Participants is absent without ScopePeople, and empty when nobody is attached.
+	// Participants is absent without ScopePeople and ScopeOthers, and empty when nobody is attached.
 	Participants *[]Participant `json:"participants,omitempty"`
 }
 
@@ -143,6 +152,7 @@ type Participant struct {
 	ClientID     string    `json:"client_id"`
 	Role         string    `json:"role"`
 	ConnectedAt  time.Time `json:"connected_at"`
+	Typing       bool      `json:"typing,omitempty"`
 }
 
 // Grant is the server's answer for one machine: ask it for exactly SessionIDs, or Lists, with Credential. The rest is what a native

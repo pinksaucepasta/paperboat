@@ -49,9 +49,10 @@ What is not obvious from the code: how the console and the server share work, an
   gives the code back, on purpose. Another browser can only make a new one, which ends the old one and its guests.
 - A terminal shared by email or code is reached only through the edge; `pb session join` opens it with the same tickets as this page.
 - `code-join` and `guest-browser-ticket` are the only terminal calls that pass without a session. Guests join under the name
-  they type, also when they are signed in.
-- Typing is granted by email address, and people in a terminal are known by account: the People panel can remove someone, not
-  change what they may do.
+  they type, or under their account's name, marked "Signed in", when they are signed in. They stay guests, and the owner is
+  not told their email.
+- The People panel removes people and changes what they may do. Everybody in the terminal sees names; emails and account ids
+  go to the owner only.
 
 ## Files
 

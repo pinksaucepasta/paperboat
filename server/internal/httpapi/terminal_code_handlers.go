@@ -82,7 +82,13 @@ func terminalCodeJoin(service *usermachines.Service, authentication *auth.Servic
 		if !decodeStrictJSON(w, r, &input) {
 			return
 		}
-		guest, value, ok := admitWithCode(w, r, service, sessionID, input.Code, input.DisplayName)
+		// An account gives its name here and nothing more: who joins with a code is a guest.
+		user, _, err := authentication.AuthenticateRequest(r.Context(), r)
+		if err != nil && !errors.Is(err, auth.ErrUnauthenticated) && !errors.Is(err, auth.ErrSignInUnavailable) {
+			writeTerminalCodeError(w, r, err)
+			return
+		}
+		guest, value, ok := admitWithCode(w, r, service, sessionID, input.Code, input.DisplayName, user.DisplayName)
 		if !ok {
 			return
 		}
@@ -92,8 +98,8 @@ func terminalCodeJoin(service *usermachines.Service, authentication *auth.Servic
 }
 
 // admitWithCode makes a guest of whoever has the code; on failure it has answered and left none behind.
-func admitWithCode(w http.ResponseWriter, r *http.Request, service *usermachines.Service, sessionID, code, name string) (usermachines.TerminalGuestSession, usermachines.SharedTerminalSession, bool) {
-	guest, err := service.JoinTerminalWithCode(r.Context(), sessionID, code, name)
+func admitWithCode(w http.ResponseWriter, r *http.Request, service *usermachines.Service, sessionID, code, name, accountName string) (usermachines.TerminalGuestSession, usermachines.SharedTerminalSession, bool) {
+	guest, err := service.JoinTerminalWithCode(r.Context(), sessionID, code, name, accountName)
 	if err != nil {
 		writeTerminalCodeError(w, r, err)
 		return guest, usermachines.SharedTerminalSession{}, false

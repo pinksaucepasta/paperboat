@@ -79,7 +79,7 @@ func terminalPBCodeJoin(service *usermachines.Service) http.HandlerFunc {
 		if !decodeStrictJSON(w, r, &input) {
 			return
 		}
-		guest, value, ok := admitWithCode(w, r, service, sessionID, input.Code, guestName(p.User.DisplayName))
+		guest, value, ok := admitWithCode(w, r, service, sessionID, input.Code, guestName(p.User.DisplayName), p.User.DisplayName)
 		if !ok {
 			return
 		}

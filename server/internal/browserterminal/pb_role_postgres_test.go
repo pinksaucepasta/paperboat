@@ -43,7 +43,7 @@ func TestPBTypesWhenInvitedToAndThePolicyEndsAGuestPostgres(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	guest, err := service.JoinTerminalWithCode(t.Context(), f.session, access.Code, "Guest")
+	guest, err := service.JoinTerminalWithCode(t.Context(), f.session, access.Code, "Guest", "")
 	if err != nil {
 		t.Fatal(err)
 	}

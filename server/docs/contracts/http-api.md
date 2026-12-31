@@ -661,6 +661,12 @@ new people from joining: `enabled` is then false, and connected guests stay unti
 owner resets or stops the code, removes them, or the terminal ends. Owner GET lists the
 guest sessions (display name and expiry, at most the shared-terminal viewer cap): while
 the code is open the ones who may connect, after its expiry the ones still connected.
+`PUT /v1/terminal-sessions/{session_id}/participants/{account_id}/role` lets the owner have one person who has access,
+a guest of the code included, type or only watch. It changes every share that lets them in; their connection ends at
+once and returns with the new role. The access policy's decision and an expired guest refuse it. Lowering anybody makes
+the code watch only for new guests; guests who are in keep their role. Removing somebody (`.../remove`) excludes them from
+the team's share, takes their address off the browser share and ends the code for new people, while everybody else stays;
+a browser share for a whole team or domain refuses it and is named.
 Reset/stop deletes these sessions and their tickets without changing account policy;
 so does ending the terminal's sharing (`pb session unshare`).
 
@@ -670,6 +676,7 @@ first, then an exact-terminal guest cookie, and returns only authorized terminal
 plus `access_method: account|code`. Denial reveals neither existence nor settings.
 `POST /v1/terminal-sessions/{session_id}/code-join` accepts a code and a 1–64-character
 display name without requiring an account; from a browser the exact trusted Origin is mandatory.
+Somebody signed in is shown under their account's display name, marked `signed_in`, and stays a guest.
 It issues a cryptographic 256-bit guest bearer in a terminal-specific
 `__Host-pb-terminal-<id>` Secure, HttpOnly, SameSite=Strict cookie on Path=/, expiring
 with code access. pb posts only the code, with its person's own bearer sign-in (scope `machines:connect`) and

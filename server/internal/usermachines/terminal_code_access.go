@@ -1,6 +1,7 @@
 package usermachines
 
 import (
+	"cmp"
 	"context"
 	"crypto/hmac"
 	"crypto/rand"
@@ -61,7 +62,8 @@ type TerminalGuestSession struct {
 	ExpiresAt time.Time
 }
 
-// TerminalCodeAccess is the owner's view of the join code. Its expiry only stops new people from joining, so Guests
+// TerminalCodeAccess is the owner's view of the join code. Its expiry only stops new people from joining (a guest has the
+// expiry the code had when they joined, and removing somebody ends the code early), so Guests
 // then still lists everyone it let in; Enabled says whether the code lets anyone new in.
 func (s *Service) TerminalCodeAccess(ctx context.Context, accountID, sessionID string) (TerminalCodeAccess, error) {
 	out := TerminalCodeAccess{TerminalSessionID: sessionID, Role: TerminalBrowserRoleViewer, Guests: []TerminalCodeGuest{}}
@@ -198,9 +200,14 @@ func (s *Service) SetTerminalCodeAccess(ctx context.Context, accountID, sessionI
 
 // JoinTerminalWithCode creates a bounded, exact-terminal principal, never an account.
 // The attempt reservation commits even on invalid code, across server processes.
-func (s *Service) JoinTerminalWithCode(ctx context.Context, sessionID, code, displayName string) (TerminalGuestSession, error) {
+// accountName, of who is signed in, goes before the name they typed, unless it is an address; it changes nothing else.
+func (s *Service) JoinTerminalWithCode(ctx context.Context, sessionID, code, displayName, accountName string) (TerminalGuestSession, error) {
 	displayName = strings.TrimSpace(displayName)
-	if !utf8.ValidString(displayName) || utf8.RuneCountInString(displayName) < 1 || utf8.RuneCountInString(displayName) > 64 || strings.IndexFunc(displayName, func(r rune) bool { return unicode.IsControl(r) || unicode.Is(unicode.Cf, r) }) >= 0 {
+	accountName = terminaldetails.Text(accountName, 64)
+	signedIn := accountName != "" && !strings.Contains(accountName, "@")
+	if signedIn {
+		displayName = accountName
+	} else if !utf8.ValidString(displayName) || utf8.RuneCountInString(displayName) < 1 || utf8.RuneCountInString(displayName) > 64 || strings.IndexFunc(displayName, func(r rune) bool { return unicode.IsControl(r) || unicode.Is(unicode.Cf, r) }) >= 0 {
 		return TerminalGuestSession{}, ErrTerminalCodeInvalid
 	}
 	var attempt int
@@ -266,7 +273,7 @@ func (s *Service) JoinTerminalWithCode(ctx context.Context, sessionID, code, dis
 		guest.ID = newID("session")
 		guest.SessionID = sessionID
 		guest.ExpiresAt = expires
-		_, err = tx.Exec(ctx, `INSERT INTO terminal_guest_sessions(id,token_hash,terminal_session_id,code_generation,display_name,expires_at) VALUES($1,$2,$3,$4,$5,$6)`, guest.ID, tokenHash[:], sessionID, generation, displayName, expires)
+		_, err = tx.Exec(ctx, `INSERT INTO terminal_guest_sessions(id,token_hash,terminal_session_id,code_generation,display_name,expires_at,signed_in) VALUES($1,$2,$3,$4,$5,$6,$7)`, guest.ID, tokenHash[:], sessionID, generation, displayName, expires, signedIn)
 		return err
 	})
 	return guest, err
@@ -287,7 +294,7 @@ func (s *Service) AuthenticateTerminalGuest(ctx context.Context, sessionID, toke
 	sum := sha256.Sum256(secret)
 	var guest TerminalGuestSession
 	err = s.db.Pool().QueryRow(ctx, `SELECT g.id,g.terminal_session_id,g.expires_at FROM terminal_guest_sessions g JOIN terminal_code_access c ON c.terminal_session_id=g.terminal_session_id
- WHERE g.token_hash=$1 AND g.terminal_session_id=$2 AND g.expires_at>now() AND c.enabled AND c.expires_at>now() AND c.generation=g.code_generation`, sum[:], sessionID).Scan(&guest.ID, &guest.SessionID, &guest.ExpiresAt)
+ WHERE g.token_hash=$1 AND g.terminal_session_id=$2 AND g.expires_at>now() AND c.enabled AND c.generation=g.code_generation`, sum[:], sessionID).Scan(&guest.ID, &guest.SessionID, &guest.ExpiresAt)
 	if errors.Is(err, pgx.ErrNoRows) {
 		return TerminalGuestSession{}, ErrTerminalCodeInvalid
 	}
@@ -296,7 +303,7 @@ func (s *Service) AuthenticateTerminalGuest(ctx context.Context, sessionID, toke
 func (s *Service) ResolveTerminalGuestRole(ctx context.Context, guestID, sessionID string) (TerminalBrowserDecision, error) {
 	var decision TerminalBrowserDecision
 	decision.GuestSessionID = guestID
-	err := s.db.Pool().QueryRow(ctx, `SELECT t.id,t.owner_account,m.user_id,coalesce(t.owner_team_id,'personal'),m.id,m.environment_id,coalesce(terminal_policy_role('',t.id,NULL),c.role),c.generation
+	err := s.db.Pool().QueryRow(ctx, `SELECT t.id,t.owner_account,m.user_id,coalesce(t.owner_team_id,'personal'),m.id,m.environment_id,coalesce(terminal_policy_role('',t.id,NULL),g.role,c.role),c.generation
  FROM terminal_guest_sessions g JOIN terminal_code_access c ON c.terminal_session_id=g.terminal_session_id
  JOIN user_machine_terminal_sessions t ON t.id=g.terminal_session_id
  JOIN user_machines m ON m.id=t.user_machine_id AND m.deleted_at IS NULL AND m.revoked_at IS NULL
@@ -349,7 +356,9 @@ func (s *Service) TerminalBrowserSession(ctx context.Context, accountID, guestID
 	if err != nil || !sameTerminalBrowserDecision(decision, current) {
 		return SharedTerminalSession{}, ErrTerminalSessionNotFound
 	}
-	return out, nil
+	out.People, err = s.terminalPeople(ctx, decision.OwnerAccountID, cmp.Or(guestID, accountID), sessionID)
+	out.HideOwner()
+	return out, err
 }
 
 const terminalCodeAlphabet = "23456789ABCDEFGHJKLMNPQRSTUVWXYZ" // Ambiguous characters excluded; generated without modulo bias.
