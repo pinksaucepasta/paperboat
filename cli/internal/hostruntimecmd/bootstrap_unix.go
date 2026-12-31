@@ -297,15 +297,14 @@ func restartEnrolledHost(ctx context.Context, stateRoot string) error {
 		_, err := adminCall(ctx, adminapi.Request{Op: op})
 		return err
 	}
-	if err := order(adminapi.OpRestartHost); err != nil {
-		return runtimeFailure("restarting the Paperboat host on the new enrollment failed; run `pb doctor`", err)
-	}
-	// The old host child has ended: only a receipt from a newer hostd shows the new host online.
-	// shortcut: should the new host's hostd start before this read (ms of process start vs one file read), pair times
-	// out instead of passing early; read the generation inside paperboatd's restart if that is ever seen.
+	// Only a receipt from a hostd newer than the one running now shows the new host online. Read before the restart, as
+	// Windows does before its install: the new hostd may have started by the time the restart is answered.
 	generation, err := hostruntime.WorkerGeneration(stateRoot)
 	if err != nil {
 		return runtimeFailure("reading this machine's host generation failed; run `pb doctor`", err)
+	}
+	if err := order(adminapi.OpRestartHost); err != nil {
+		return runtimeFailure("restarting the Paperboat host on the new enrollment failed; run `pb doctor`", err)
 	}
 	if err := order(adminapi.OpOnline); err != nil {
 		return runtimeFailure("bringing this machine online on the new enrollment failed; run `pb daemon start`", err)
