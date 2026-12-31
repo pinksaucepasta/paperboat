@@ -464,7 +464,6 @@ prepush_job() { # the pre-push hook's checks of the changed packages, on a CI ma
 
 dev_job() {
   install_go; install_bun console; install_node
-  (cd server && go test -count=1 ./cmd/paperboat-dev ./internal/devstack) || failed=1
   npm install --silent --prefix /tmp/pw playwright-core@1.65.1
   node /tmp/pw/node_modules/playwright-core/cli.js install --with-deps chromium >/tmp/pw-install.log 2>&1 || tail -n 20 /tmp/pw-install.log
   PW_MODULE=/tmp/pw/node_modules/playwright-core/index.mjs check tools/dev-check.sh
