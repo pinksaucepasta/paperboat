@@ -21,8 +21,9 @@ const (
 	tunnelCreateTimeout = 12 * time.Second
 )
 
-// TunnelCreator creates a tunnel with this machine's own signed request, as `pb tunnel create` here does.
-type TunnelCreator func(ctx context.Context, input api.TunnelCreateInput, idempotencyKey string) (api.TunnelMutation, error)
+// TunnelCreator creates a tunnel with this machine's own signed request, as `pb tunnel create` here does. askedBy is the
+// credential the control plane asked with: on a machine a team owns the tunnel is then made for that person.
+type TunnelCreator func(ctx context.Context, input api.TunnelCreateInput, idempotencyKey, askedBy string) (api.TunnelMutation, error)
 
 type TunnelCreateHandlerConfig struct {
 	Authorizer AuthorizerFactory
@@ -30,7 +31,7 @@ type TunnelCreateHandlerConfig struct {
 	Create     TunnelCreator
 }
 
-// NewTunnelCreateHandler serves POST /v1/tunnel-creates: the person this machine belongs to asked for a tunnel in the web
+// NewTunnelCreateHandler serves POST /v1/tunnel-creates: a person who may create tunnels on this machine asked for one in the web
 // console, and the control plane passes the request on with a single-use credential bound to this machine, that person
 // and the exact body. The control plane checks the create again, against this machine's proof.
 func NewTunnelCreateHandler(config TunnelCreateHandlerConfig) (http.Handler, error) {
@@ -46,7 +47,8 @@ func NewTunnelCreateHandler(config TunnelCreateHandlerConfig) (http.Handler, err
 		}
 		ctx, cancel := context.WithTimeout(request.Context(), tunnelCreateTimeout)
 		defer cancel()
-		created, err := config.Create(ctx, input, claims.IdempotencyKey)
+		askedBy, _ := bearerToken(request.Header.Values("Authorization")) // checked by personRequest
+		created, err := config.Create(ctx, input, claims.IdempotencyKey, askedBy)
 		answerTunnelCreate(writer, created, err)
 	}), nil
 }

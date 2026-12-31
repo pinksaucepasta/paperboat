@@ -21,7 +21,7 @@ var (
 	ErrNotFound             = errors.New("team resource not found")
 	ErrConflict             = errors.New("team changed; refresh and retry")
 	ErrMachineAliasConflict = errors.New("machine alias already exists in the destination; rename the machine before transferring it")
-	ErrMachinePublication   = errors.New("stop the public temporary tunnels and make the others private/team or delete them before transferring this machine")
+	ErrMachinePublication   = errors.New("delete your own tunnels and the public ones on this machine before transferring it")
 	ErrMachineTeamResources = errors.New("end the team's tunnels on this machine before moving it to a personal account")
 	ErrMachineOtherTeam     = errors.New("a tunnel on this machine belongs to another team or is shared with one; stop sharing it with that team, or delete it (stop it if it is temporary), then move the machine")
 	ErrMachineOwnerLeft     = errors.New("the person who enrolled this machine is no longer in the team; remove the machine instead")

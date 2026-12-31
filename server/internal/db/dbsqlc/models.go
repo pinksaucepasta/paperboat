@@ -167,18 +167,19 @@ type AnnouncementReceipt struct {
 }
 
 type ApiToken struct {
-	ID          string
-	AccountID   string
-	TeamID      sql.NullString
-	Name        string
-	SecretHash  []byte
-	Scope       []byte
-	CreatedAt   time.Time
-	ExpiresAt   time.Time
-	LastUsedAt  sql.NullTime
-	RevokedAt   sql.NullTime
-	RevokedBy   sql.NullString
-	Permissions []byte
+	ID            string
+	AccountID     string
+	TeamID        sql.NullString
+	Name          string
+	SecretHash    []byte
+	Scope         []byte
+	CreatedAt     time.Time
+	ExpiresAt     time.Time
+	LastUsedAt    sql.NullTime
+	RevokedAt     sql.NullTime
+	RevokedBy     sql.NullString
+	Permissions   []byte
+	SsoApprovedAt sql.NullTime
 }
 
 type ApiTokenCreateRequest struct {
@@ -1765,13 +1766,14 @@ type InstallationHealth struct {
 }
 
 type InstallationJoinCode struct {
-	CodeHash  []byte
-	Parts     []string
-	CreatedBy string
-	CreatedAt time.Time
-	ExpiresAt time.Time
-	MachineID sql.NullString
-	UsedAt    sql.NullTime
+	CodeHash     []byte
+	Parts        []string
+	CreatedBy    string
+	CreatedAt    time.Time
+	ExpiresAt    time.Time
+	MachineID    sql.NullString
+	UsedAt       sql.NullTime
+	StorageGiven bool
 }
 
 type InstallationMachine struct {
@@ -2325,6 +2327,7 @@ type McpAuthorization struct {
 	LastUsedAt      time.Time
 	RevokedAt       sql.NullTime
 	WorkosRevokedAt sql.NullTime
+	ApprovedAt      sql.NullTime
 }
 
 type MintWithdrawnKey struct {
@@ -2714,6 +2717,19 @@ type PrivateAccessIdempotency struct {
 	ExpiresAt      time.Time
 }
 
+type ProductUsageDay struct {
+	Feature   string
+	Day       time.Time
+	AccountID string
+	Hours     int32
+	SeenAt    time.Time
+}
+
+type ProductUsageProgress struct {
+	OnlyRow       bool
+	AuditSequence int64
+}
+
 type ProofNonce struct {
 	Signer    string
 	Nonce     string
@@ -2771,6 +2787,7 @@ type Recipe struct {
 	PublicKey          []byte
 	Sealed             []byte
 	ConfigRepository   string
+	PeopleBy           []byte
 }
 
 type RecipeMachine struct {
@@ -2799,6 +2816,12 @@ type RecipeReachRule struct {
 	Action       string
 	Ports        pgtype.Range[pgtype.Int4]
 	ServiceRange sql.NullString
+}
+
+type RecipeTunnel struct {
+	TunnelID string
+	RecipeID string
+	Entry    string
 }
 
 type RecipeVaultWrap struct {
@@ -2945,6 +2968,10 @@ type RuntimeCarrierAttachment struct {
 	EverReady              bool
 	DrainUntil             sql.NullTime
 	LeaseSessionID         sql.NullString
+}
+
+type SamlDomain struct {
+	Domain string
 }
 
 type SelfhostInstallation struct {
@@ -3113,6 +3140,8 @@ type Session struct {
 	Client                       string
 	Address                      string
 	LastSeenAt                   sql.NullTime
+	CompanyTeamID                sql.NullString
+	ByCompany                    bool
 }
 
 type SessionRecording struct {
@@ -3181,12 +3210,13 @@ type SignInProvider struct {
 type SignInProviderTrip struct {
 	StateHash    []byte
 	BrowserHash  []byte
-	ProviderID   string
+	ProviderID   sql.NullString
 	Purpose      string
 	UserID       sql.NullString
 	Nonce        string
 	CodeVerifier string
 	ExpiresAt    time.Time
+	TeamID       sql.NullString
 }
 
 type StorageCleanup struct {
@@ -3284,6 +3314,15 @@ type Team struct {
 	EnvNamesListable     bool
 	RecordingAdminsOnly  bool
 	CreatedAt            time.Time
+	AllowPrivateAccounts bool
+}
+
+type TeamAgent struct {
+	TeamID     string
+	ConsentID  string
+	AccountID  string
+	ApprovedAt sql.NullTime
+	RemovedAt  sql.NullTime
 }
 
 type TeamBucket struct {
@@ -3297,6 +3336,37 @@ type TeamBucket struct {
 	Secret      []byte
 	CheckedAt   time.Time
 	UpdatedAt   time.Time
+}
+
+type TeamCompanyFailure struct {
+	TeamID string
+	Source string
+	Since  time.Time
+	Times  int32
+	Told   bool
+}
+
+type TeamCompanyIdentity struct {
+	TeamID      string
+	Issuer      string
+	Subject     string
+	AccountID   string
+	Email       string
+	Work        bool
+	ConnectedAt time.Time
+	SignedInAt  time.Time
+	Groups      []string
+}
+
+type TeamCompanyLog struct {
+	ID      int64
+	TeamID  string
+	At      time.Time
+	Source  string
+	Action  string
+	Subject string
+	Ok      bool
+	Answer  string
 }
 
 type TeamConfigRepository struct {
@@ -3329,6 +3399,27 @@ type TeamDirectoryGroupRole struct {
 	TeamID  string
 	GroupID string
 	Role    string
+}
+
+type TeamDomainProof struct {
+	TeamID    string
+	Domain    string
+	Token     string
+	CreatedAt time.Time
+}
+
+type TeamGoogleDirectory struct {
+	TeamID      string
+	ClientEmail string
+	KeyCipher   []byte
+	SavedBy     string
+	SavedAt     time.Time
+	DueAt       time.Time
+	ReadAt      sql.NullTime
+	MappedAt    sql.NullTime
+	ReadError   sql.NullString
+	Held        int32
+	Confirmed   bool
 }
 
 type TeamIdentityState struct {
@@ -3476,6 +3567,20 @@ type TeamMember struct {
 	SsoExempt            bool
 	SsoBypassRecordedAt  sql.NullTime
 	DirectoryUserID      sql.NullString
+	DirectoryReturns     sql.NullString
+}
+
+type TeamOidcProvider struct {
+	TeamID             string
+	Live               bool
+	Kind               string
+	Issuer             string
+	ClientID           string
+	ClientSecretCipher []byte
+	ChangedAt          time.Time
+	GroupsTestedAt     sql.NullTime
+	GroupsTested       []string
+	GroupsProblem      sql.NullString
 }
 
 type TeamOperation struct {
@@ -3518,9 +3623,66 @@ type TeamResourceGrant struct {
 	Active       bool
 }
 
+type TeamScim struct {
+	TeamID         string
+	Revision       int64
+	SyncedRevision int64
+	SyncedAt       sql.NullTime
+	SyncError      sql.NullString
+	RetryAfter     sql.NullTime
+	CreatedAt      time.Time
+	LeftSince      sql.NullTime
+	LeftLast       sql.NullTime
+	LeftCount      int32
+	LeftTold       bool
+}
+
+type TeamScimExpected struct {
+	TeamID  string
+	GroupID string
+	Value   string
+}
+
+type TeamScimGroup struct {
+	TeamID     string
+	ID         string
+	Name       string
+	ExternalID string
+	CreatedAt  time.Time
+	UpdatedAt  time.Time
+}
+
+type TeamScimMember struct {
+	TeamID  string
+	GroupID string
+	UserID  string
+}
+
+type TeamScimToken struct {
+	ID         string
+	TeamID     string
+	SecretHash []byte
+	CreatedBy  string
+	CreatedAt  time.Time
+	LastUsedAt sql.NullTime
+}
+
+type TeamScimUser struct {
+	TeamID     string
+	ID         string
+	UserName   string
+	ExternalID string
+	Email      string
+	Active     bool
+	Attributes []byte
+	CreatedAt  time.Time
+	UpdatedAt  time.Time
+}
+
 type TeamSsoDomain struct {
 	Domain string
 	TeamID string
+	Source string
 }
 
 type TeamTerminalSessionGrant struct {
@@ -3952,6 +4114,8 @@ type User struct {
 	EnvNamesListable      bool
 	TerminalTheme         string
 	PreferencesGeneration int64
+	MadeByCompany         sql.NullString
+	SamlReaches           bool
 }
 
 type UserCredential struct {
@@ -4382,6 +4546,7 @@ type WorkspacePolicy struct {
 	UpdatedWithApiToken sql.NullString
 	Message             string
 	UpdatedWithRecipe   sql.NullString
+	TerminalSharing     string
 }
 
 type WorkspacePolicyGroup struct {

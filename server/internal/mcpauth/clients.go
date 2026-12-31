@@ -13,6 +13,7 @@ import (
 
 	"github.com/pinksaucepasta/paperboat/server/internal/audit"
 	"github.com/pinksaucepasta/paperboat/server/internal/db"
+	"github.com/pinksaucepasta/paperboat/server/internal/emailpolicy"
 	"github.com/pinksaucepasta/paperboat/shared/mcpcatalog"
 )
 
@@ -28,9 +29,11 @@ type Client struct {
 	LastUsedAt     time.Time
 	WriteToolsets  []string
 	WriteUpdatedAt *time.Time
+	// NeedsApproval: the agent gets nothing before its person approves it (Approve).
+	NeedsApproval bool
 }
 
-const clientColumns = `consent_id, client_id, client_name, created_at, last_used_at, write_toolsets, write_updated_at`
+const clientColumns = `consent_id, client_id, client_name, created_at, last_used_at, write_toolsets, write_updated_at, ` + waitsSQL
 
 // List returns a page of the account's active authorizations, newest first (not revoked and younger than MaxAge), and
 // how many there are.
@@ -39,7 +42,7 @@ func (a *Authorizer) List(ctx context.Context, userID string, limit, offset int)
 	total := 0
 	err := a.DB.InReadOnlySnapshot(ctx, func(ctx context.Context, tx *db.Tx) error {
 		clients = clients[:0]
-		const active = ` FROM paperboat.mcp_authorizations WHERE user_id=$1 AND revoked_at IS NULL AND created_at > $2`
+		const active = ` FROM paperboat.mcp_authorizations a WHERE user_id=$1 AND revoked_at IS NULL AND created_at > $2`
 		since := a.now().Add(-a.MaxAge)
 		if err := tx.QueryRow(ctx, `SELECT count(*)`+active, userID, since).Scan(&total); err != nil {
 			return err
@@ -51,7 +54,7 @@ func (a *Authorizer) List(ctx context.Context, userID string, limit, offset int)
 		defer rows.Close()
 		for rows.Next() {
 			var c Client
-			if err := rows.Scan(&c.ID, &c.ClientID, &c.ClientName, &c.ConnectedAt, &c.LastUsedAt, &c.WriteToolsets, &c.WriteUpdatedAt); err != nil {
+			if err := rows.Scan(&c.ID, &c.ClientID, &c.ClientName, &c.ConnectedAt, &c.LastUsedAt, &c.WriteToolsets, &c.WriteUpdatedAt, &c.NeedsApproval); err != nil {
 				return err
 			}
 			if c.WriteToolsets == nil {
@@ -70,10 +73,10 @@ func (a *Authorizer) List(ctx context.Context, userID string, limit, offset int)
 // activeClientTx reads and locks the account's active authorization id.
 func (a *Authorizer) activeClientTx(ctx context.Context, tx *db.Tx, userID, id string) (Client, string, error) {
 	var subject string
-	row := tx.QueryRow(ctx, `SELECT `+clientColumns+`, subject FROM paperboat.mcp_authorizations
+	row := tx.QueryRow(ctx, `SELECT `+clientColumns+`, subject FROM paperboat.mcp_authorizations a
  WHERE consent_id=$1 AND user_id=$2 AND revoked_at IS NULL AND created_at > $3 FOR UPDATE`, id, userID, a.now().Add(-a.MaxAge))
 	var c Client
-	err := row.Scan(&c.ID, &c.ClientID, &c.ClientName, &c.ConnectedAt, &c.LastUsedAt, &c.WriteToolsets, &c.WriteUpdatedAt, &subject)
+	err := row.Scan(&c.ID, &c.ClientID, &c.ClientName, &c.ConnectedAt, &c.LastUsedAt, &c.WriteToolsets, &c.WriteUpdatedAt, &c.NeedsApproval, &subject)
 	if errors.Is(err, pgx.ErrNoRows) {
 		return Client{}, "", ErrNotFound
 	}
@@ -125,6 +128,29 @@ func (a *Authorizer) SetWriteToolsets(ctx context.Context, userID, id string, to
 		out.WriteToolsets = []string{}
 	}
 	return out, nil
+}
+
+// Approve is the person's word for an agent that waits (waitsSQL). The caller has checked that the request came from their
+// browser session; an account that a company's sign-in made has nobody's word yet (emailpolicy.ConfirmFirstError).
+func (a *Authorizer) Approve(ctx context.Context, userID, id string) (out Client, err error) {
+	err = a.DB.InTx(ctx, func(ctx context.Context, tx *db.Tx) error {
+		if out, _, err = a.activeClientTx(ctx, tx, userID, id); err != nil || !out.NeedsApproval {
+			return err
+		}
+		if err = emailpolicy.ConfirmedTx(ctx, tx, userID); err != nil {
+			return err
+		}
+		if _, err = tx.Exec(ctx, `UPDATE paperboat.mcp_authorizations SET approved_at=$2 WHERE consent_id=$1`, id, a.now()); err != nil {
+			return fmt.Errorf("approve the AI agent: %w", err)
+		}
+		if _, err = tx.Exec(ctx, approveForTeamsSQL, id, userID); err != nil {
+			return fmt.Errorf("approve the AI agent for its person's teams: %w", err)
+		}
+		out.NeedsApproval = false
+		return a.Audit.WriteTx(ctx, tx, audit.Event{ActorUserID: userID, ActorType: audit.ActorUser, EventType: "agent.confirmed",
+			ResourceType: "user", ResourceID: userID, IdempotencyKey: "agent.confirmed:" + id, Metadata: clientDetails(out, nil)})
+	})
+	return out, err
 }
 
 func diff(a, b []string) []string {

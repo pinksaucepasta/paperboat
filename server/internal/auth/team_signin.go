@@ -14,12 +14,12 @@ import (
 func recordTeamSignInTx(ctx context.Context, tx *db.Tx, account, email string, profile SignInProfile) error {
 	// Directory invitations are auto-accepted only for the exact address they
 	// name, which is the account's own exact address (F13-07, first sign-up wins).
-	if profile.EmailVerified {
+	if profile.EmailVerified || profile.AuthenticationMethod == methodSSO {
 		if err := teams.AcceptDirectoryInvitationsTx(ctx, tx, account, strings.ToLower(strings.TrimSpace(profile.Email))); err != nil {
 			return err
 		}
 	}
-	if profile.AuthenticationMethod != "SSO" || profile.OrganizationID == "" {
+	if profile.AuthenticationMethod != methodSSO || profile.OrganizationID == "" {
 		return nil
 	}
 	return teams.RecordSSOSignInTx(ctx, tx, profile.OrganizationID, account, email)

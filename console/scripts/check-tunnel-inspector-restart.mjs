@@ -41,12 +41,12 @@ page.on("response", (r) => {
 })
 await page.goto(`${origin}/tunnels/${id}/inspect`)
 pass("page connects", !!(await until(() => !!document.querySelector("[data-inspector-phase]"), 40000)))
-await page.evaluate(() => {
-  const s = [...document.querySelectorAll("label")]
-    .find((l) => l.textContent.trim() === "Capture")
-    ?.querySelector("[role=switch]")
-  if (s?.getAttribute("aria-checked") !== "true") s.click()
-})
+await page.waitForFunction(() => /^(on|off)$/.test(document.querySelector("[data-inspector-phase]")?.dataset.capture))
+if ((await page.locator("[data-inspector-phase]").getAttribute("data-capture")) !== "on") {
+  await page.getByRole("button", { name: "More for all requests" }).click()
+  await page.getByRole("menuitemcheckbox", { name: "Capture" }).click()
+  await page.keyboard.press("Escape")
+}
 await until(() => document.querySelector("[data-inspector-phase]")?.dataset.capture === "on")
 const tag = `pbr-${Date.now()}`
 await hit(`/${tag}/before`)

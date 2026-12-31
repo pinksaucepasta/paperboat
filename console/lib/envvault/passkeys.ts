@@ -164,8 +164,7 @@ export function passkeyName(taken: string[], attachment: string | null, transpor
 /** Refuses a wrong password before the browser asks for anything. */
 export async function checkPassword(password: string) {
   const vault = await currentVault()
-  const { right } = await vaultCrypto<{ right: boolean }>({ action: "password-check", vault, password })
-  if (!right) throw refusal("That password isn’t right.")
+  await vaultCrypto({ action: "password-check", vault, password })
 }
 
 /**

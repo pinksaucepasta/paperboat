@@ -5,7 +5,6 @@ import (
 	"crypto/rand"
 	"encoding/hex"
 	"errors"
-	"net/url"
 	"slices"
 	"strings"
 	"time"
@@ -229,8 +228,7 @@ func (s *Service) Providers(ctx context.Context) (ProviderList, error) {
 
 func (s *Service) cleanProvider(ctx context.Context, in ProviderInput) (p provider, err error) {
 	p = provider{name: strings.TrimSpace(in.Name), issuer: strings.TrimSpace(in.Issuer), clientID: strings.TrimSpace(in.ClientID), enabled: in.On, registrations: in.Registrations, trustsEmail: in.TrustsEmail}
-	u, parseErr := url.Parse(p.issuer)
-	if _, err = cleanName(p.name); err != nil || p.clientID == "" || len(p.clientID) > 256 || len(p.issuer) > 512 || parseErr != nil || u.Scheme != "https" || u.Host == "" || u.User != nil || u.RawQuery != "" || u.Fragment != "" {
+	if _, err = cleanName(p.name); err != nil || s.client(p, PurposeSignIn).Validate() != nil {
 		return p, ErrInvalid
 	}
 	if in.ClientSecret != nil && *in.ClientSecret != "" {
@@ -242,8 +240,7 @@ func (s *Service) cleanProvider(ctx context.Context, in ProviderInput) (p provid
 		}
 	}
 	// Reached before it is stored: a typing mistake shows here, and not at the next person's sign-in.
-	_, err = s.issuer(ctx, p.issuer)
-	return p, err
+	return p, providerError(s.OIDC.Check(ctx, p.issuer))
 }
 
 func (s *Service) AddProvider(ctx context.Context, admin string, in ProviderInput) (Provider, error) {

@@ -309,7 +309,7 @@ func policyObjectsTx(ctx context.Context, tx *db.Tx, w Workspace, inv *policy.In
 		 ARRAY(SELECT c FROM unnest($2::text[]) c WHERE m.owner_team_id IS NULL AND machine_policy_denies('',m.id,c)),
 		 ARRAY(SELECT c FROM unnest($2::text[]) c WHERE m.owner_team_id IS NULL AND machine_policy_denies(m.user_id,m.id,c))
 		 FROM team_resource_bindings b JOIN live_user_machines m ON m.id=b.resource_id WHERE b.team_id=$1 AND b.resource_kind='machine' AND b.active ORDER BY m.id`, w.TeamID,
-			append(slices.Clone(policy.MachineCapabilities), policy.ActionPublishService))
+			slices.Concat(policy.MachineCapabilities, []string{policy.ActionPublishService, policy.ActionPublicTunnel}, policy.SharedTerminalActions))
 	} else {
 		rows, err = tx.Query(ctx, `SELECT id,alias,user_id,user_id,'{}'::text[],'{}'::text[] FROM live_user_machines WHERE user_id=$1 AND owner_team_id IS NULL ORDER BY id`, w.Owner)
 	}
@@ -337,6 +337,9 @@ func policyObjectsTx(ctx context.Context, tx *db.Tx, w Workspace, inv *policy.In
 		if err = policyLeftTx(ctx, tx, w.TeamID, inv); err != nil {
 			return err
 		}
+	}
+	if err = policyRepositoriesTx(ctx, tx, w, inv); err != nil {
+		return err
 	}
 	// Services the workspace publishes on those machines, for service: rules (a name list per machine: names under it, and its LAN hosts with a workspace name).
 	if w.TeamID != "" {
@@ -383,7 +386,7 @@ func policyObjectsTx(ctx context.Context, tx *db.Tx, w Workspace, inv *policy.In
 		return err
 	}
 	// Tunnels bound to the team, for inspect/replay rules.
-	rows, err = tx.Query(ctx, `SELECT t.id,t.name,t.created_by_host_id,t.account_id FROM team_resource_bindings b JOIN tunnels t ON t.id=b.resource_id
+	rows, err = tx.Query(ctx, `SELECT t.id,t.name,t.created_by_host_id,coalesce(tunnel_maker(t.id),'') FROM team_resource_bindings b JOIN tunnels t ON t.id=b.resource_id
 	   WHERE b.team_id=$1 AND b.resource_kind='tunnel' AND b.active AND t.deleted_at IS NULL AND `+endpoints.UnlapsedTunnel+` ORDER BY t.id`, w.TeamID)
 	if err != nil {
 		return err
@@ -397,6 +400,39 @@ func policyObjectsTx(ctx context.Context, tx *db.Tx, w Workspace, inv *policy.In
 		inv.Resources = append(inv.Resources, r)
 	}
 	return rows.Err()
+}
+
+// policyRepositoriesTx adds the config sync repositories config_sync may name, and those the stored file still names
+// after they were disconnected.
+func policyRepositoriesTx(ctx context.Context, tx *db.Tx, w Workspace, inv *policy.Inventory) error {
+	repositories := `SELECT external_repository_id AS id,display_name AS name,num_nonnulls(installation_id,token_ciphertext)>0 AS server_reads FROM team_config_repositories WHERE team_id=$1`
+	if w.TeamID == "" {
+		repositories = `SELECT id,display_name AS name,false AS server_reads FROM control_config_repositories WHERE owner_user_id=$1 AND state='active' AND credential_capability IS DISTINCT FROM 'team_repository'`
+	}
+	col, key := w.column()
+	// One row without a repository when there is none: the stored file is read either way, and is empty while its first version is made.
+	rows, err := tx.Query(ctx, `SELECT coalesce((SELECT source FROM workspace_policies WHERE `+col+`=$1),''),coalesce(r.id,''),coalesce(r.name,''),coalesce(r.server_reads,false)
+ FROM (VALUES(1)) one LEFT JOIN (`+repositories+`) r ON true ORDER BY r.id`, key)
+	if err != nil {
+		return err
+	}
+	var source, id, name string
+	var serverReads bool
+	if _, err = pgx.ForEachRow(rows, []any{&source, &id, &name, &serverReads}, func() error {
+		if id != "" {
+			inv.Repositories = append(inv.Repositories, policy.Repository{ID: id, Name: name, ServerReads: serverReads})
+		}
+		return nil
+	}); err != nil {
+		return err
+	}
+	for _, r := range policy.StoredRepositories([]byte(source)) {
+		if !slices.ContainsFunc(inv.Repositories, func(known policy.Repository) bool { return known.ID == r.ID }) {
+			r.Gone = true
+			inv.Repositories = append(inv.Repositories, r)
+		}
+	}
+	return nil
 }
 
 // policyLeftTx adds who added a machine the team owns and is no longer in it: added-by: targets go on naming them.
@@ -635,14 +671,17 @@ func savePolicyTx(ctx context.Context, tx *db.Tx, w Workspace, cfg config.Worksp
   AND CASE WHEN $1::text = '' THEN m.user_id=$2 AND m.owner_team_id IS NULL ELSE m.owner_team_id=$1 OR EXISTS(SELECT 1
    FROM team_resource_bindings b WHERE b.team_id=$1 AND b.resource_kind='machine' AND b.resource_id=m.id AND b.active) END
   AND l.owner_session_kind <> 'lazy_runtime' -- these are private access (machine_service_authorities), not tunnels somebody opened
-  AND NOT paperboat.machine_capability_allowed(t.account_id, l.owner_machine_id, 'tunnel_manage')`, w.TeamID, w.Owner).Scan(&denied); err != nil {
+  -- A tunnel on the team's own machine is the team's: it ends when no member may make such a one there, whoever made it.
+  AND CASE WHEN m.owner_team_id IS NULL THEN NOT paperboat.machine_capability_allowed(t.account_id, m.id, 'tunnel_manage')
+    OR t.access_mode='public' AND paperboat.tunnel_public_denied(t.account_id, t.owner_team_id, m.id)
+   ELSE paperboat.team_paid_entitled(m.owner_team_id) AND NOT paperboat.team_host_acts(m.owner_team_id, m.id, t.access_mode='public') END`, w.TeamID, w.Owner).Scan(&denied); err != nil {
 		return cur, nil, err
 	}
 	if _, err = endpoints.EndLeasesTx(ctx, tx, denied, "stopped", time.Now().UTC()); err != nil {
 		return cur, nil, err
 	}
-	err = tx.QueryRow(ctx, `UPDATE workspace_policies SET version=$2,source=$3,digest=$4,allow_private_access=$8,updated_at=now(),updated_by=nullif($5,''),updated_with_recipe=nullif($6,''),message=$7 WHERE id=$1 RETURNING updated_at`,
-		cur.id, next0.version, next0.source, next0.digest, in.actor, in.recipe, in.message, next0.allowPrivateAccess).Scan(&next0.updatedAt)
+	err = tx.QueryRow(ctx, `UPDATE workspace_policies SET version=$2,source=$3,digest=$4,allow_private_access=$8,terminal_sharing=$9,updated_at=now(),updated_by=nullif($5,''),updated_with_recipe=nullif($6,''),message=$7 WHERE id=$1 RETURNING updated_at`,
+		cur.id, next0.version, next0.source, next0.digest, in.actor, in.recipe, in.message, next0.allowPrivateAccess, next.TerminalSharing).Scan(&next0.updatedAt)
 	if err != nil {
 		return cur, nil, err
 	}

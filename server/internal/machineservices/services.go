@@ -109,7 +109,7 @@ const insertServiceSQL = `INSERT INTO paperboat.machine_port_names(scope,owner_a
 // A scoped API token ($13) sees the services its scope covers. $14 filters by kind when non-empty. total counts every match; $10 is how long a host's common-port check may run (probeAnswerWait, seconds).
 const serviceSelect = `WITH ws AS (` + workspaceMachines + `),
 seen AS MATERIALIZED (SELECT id FROM ws WHERE $4='' AND EXISTS(SELECT 1 FROM paperboat.machine_port_names n WHERE n.machine_id=ws.id)
- AND ($2='' OR $12 OR paperboat.machine_management_allowed($1,ws.id))),
+ AND ($2='' OR $12 OR paperboat.machine_upkeep_allowed($1,ws.id))),
 base AS (SELECT n.*,coalesce(m.alias,'') AS alias,coalesce(m.alias,'')||' '||n.name||' '||n.scope AS k,
  coalesce(o.id,'') AS on_id,coalesce(o.name,'') AS on_name,coalesce(o.kind,'') AS on_kind,coalesce(o.scope,'') AS on_scope
  FROM paperboat.machine_port_names n LEFT JOIN paperboat.user_machines m ON m.id=n.machine_id
@@ -125,7 +125,8 @@ base AS (SELECT n.*,coalesce(m.alias,'') AS alias,coalesce(m.alias,'')||' '||n.n
 counted AS (SELECT base.*,count(*) OVER () AS total FROM base)
 SELECT c.id,coalesce(c.machine_id,''),c.alias,c.name,c.kind,c.scope,coalesce(c.port,0),coalesce(c.target,''),coalesce(c.ports,''),
  coalesce(c.ports_check_requested_at>now()-$10::integer*interval '1 second',false),coalesce(host(c.address),''),coalesce(c.mac::text,''),c.created_by,coalesce(u.display_name,''),c.created_at,
- c.machine_id IS NOT NULL AND paperboat.machine_management_allowed($1,c.machine_id),c.kind<>'port' AND paperboat.viewer_reaches_service($1,c.id),
+ c.machine_id IS NOT NULL AND paperboat.machine_management_allowed($1,c.machine_id),
+ c.kind='port' AND c.scope='machine' AND paperboat.machine_upkeep_allowed($1,c.machine_id),c.kind<>'port' AND paperboat.viewer_reaches_service($1,c.id),
  CASE WHEN c.kind='subnet' THEN (SELECT count(*) FROM paperboat.subnet_devices(c.id,$1,$2<>'',$12,$13)) ELSE 0 END,
  (SELECT count(*) FROM paperboat.machine_port_names a WHERE a.device_id=c.id)+(SELECT count(*) FROM paperboat.machine_port_names a WHERE a.network_id=c.id),
  c.on_id,c.on_name,c.on_kind,c.on_scope,c.k,c.total,
@@ -152,10 +153,18 @@ type ServicePage struct {
 	NextKey, NextID string
 }
 
+// The SQL functions that say who may change what on a machine: manages is all of it, maintains only looking after it (the
+// policy action machine_manage gives a team's machine to others than its owner and admins).
+const (
+	manages   = "paperboat.machine_management_allowed"
+	maintains = "paperboat.machine_upkeep_allowed"
+)
+
 // publishServiceAllowedTx allows the actor to publish services of the selected workspace on a machine in it: its manager
-// (else ErrDenied) whom no deny of that workspace's policy takes it from (else ErrPublishDenied).
+// (else ErrDenied; publishing opens the service to everybody a rule on all services covers) whom no deny of that
+// workspace's policy takes it from (else ErrPublishDenied).
 func publishServiceAllowedTx(ctx context.Context, tx *sql.Tx, actor string, scope workspace.Scope, machine string) error {
-	if e := managedInWorkspaceTx(ctx, tx, actor, scope, machine); e != nil {
+	if e := allowedInWorkspaceTx(ctx, tx, actor, scope, machine, manages); e != nil {
 		return e
 	}
 	var denied bool
@@ -166,10 +175,11 @@ func publishServiceAllowedTx(ctx context.Context, tx *sql.Tx, actor string, scop
 	return e
 }
 
-// managedInWorkspaceTx: the machine is in the selected workspace and the actor manages it, else ErrDenied.
-func managedInWorkspaceTx(ctx context.Context, tx *sql.Tx, actor string, scope workspace.Scope, machine string) error {
+// allowedInWorkspaceTx: the machine is in the selected workspace and the actor has right (manages or maintains) there, else
+// ErrDenied.
+func allowedInWorkspaceTx(ctx context.Context, tx *sql.Tx, actor string, scope workspace.Scope, machine, right string) error {
 	var allowed bool
-	e := tx.QueryRowContext(ctx, `WITH ws AS (`+workspaceMachines+`) SELECT EXISTS(SELECT 1 FROM ws WHERE id=$3) AND paperboat.machine_management_allowed($1,$3)`,
+	e := tx.QueryRowContext(ctx, `WITH ws AS (`+workspaceMachines+`) SELECT EXISTS(SELECT 1 FROM ws WHERE id=$3) AND `+right+`($1,$3)`,
 		actor, scope.TeamID, machine).Scan(&allowed)
 	if e == nil && !allowed {
 		e = ErrDenied
@@ -251,7 +261,7 @@ func (s *Service) servicesTx(ctx context.Context, tx *sql.Tx, actor string, scop
 		var on wire.ServiceOn
 		var onScope string
 		if e = rows.Scan(&r.ID, &r.MachineID, &r.MachineAlias, &r.Name, &r.Kind, &r.Scope, &r.Port, &r.Target, &r.Ports, &r.PortsChecking, &r.Address, &r.MAC,
-			&r.CreatedBy.ID, &r.CreatedBy.DisplayName, &r.CreatedAt, &r.CanManage, &r.ReachableByYou, &r.HostCount, &r.AppCount, &on.ID, &on.Name, &on.Kind, &onScope, &r.key, &total,
+			&r.CreatedBy.ID, &r.CreatedBy.DisplayName, &r.CreatedAt, &r.CanManage, &r.CanMaintain, &r.ReachableByYou, &r.HostCount, &r.AppCount, &on.ID, &on.Name, &on.Kind, &onScope, &r.key, &total,
 			&wake.State, &woken, &wake.Error, &r.LastSeen, &r.PortsMore, &r.Elsewhere); e != nil {
 			return nil, 0, e
 		}
@@ -262,6 +272,7 @@ func (s *Service) servicesTx(ctx context.Context, tx *sql.Tx, actor string, scop
 		if r.Scope != wire.ScopeMachine { // as requireServiceManagerTx
 			r.CanManage = admin && (r.CanManage || r.Scope == wire.ScopeAllMachines)
 		}
+		r.CanMaintain = r.CanMaintain || r.CanManage
 		if r.Scope == wire.ScopeAllMachines {
 			r.FQDN = r.Name + ".*." + s.LocalAccessBaseDomain
 		} else {
@@ -593,22 +604,29 @@ WHERE n.id=$3 AND `+inWorkspace+` AND (n.scope<>'machine' OR n.machine_id IN (SE
 	return c, e
 }
 
-// requireServiceManagerTx: a service of a machine changes with machine management, one with a short name also needs a
-// workspace admin, and a name on every machine only that.
+// requireServiceManagerTx: a service of a machine changes with machine management (renaming or unpublishing one of its own
+// ports with looking after it), one with a short name also needs a workspace admin, and a name on every machine only that.
 func requireServiceManagerTx(ctx context.Context, tx *sql.Tx, actor string, scope workspace.Scope, c changedService) error {
 	if c.scope != wire.ScopeMachine {
 		if e := requireWorkspaceAdmin(ctx, tx, actor, scope); e != nil || c.scope == wire.ScopeAllMachines {
 			return e
 		}
 	}
+	right := manages
+	if c.kind == wire.KindPort {
+		right = maintains
+	}
+	return requireRightTx(ctx, tx, actor, c.machine, right)
+}
+
+// requireRightTx: the actor has right (manages or maintains) on machine, else ErrDenied.
+func requireRightTx(ctx context.Context, tx *sql.Tx, actor, machine, right string) error {
 	var allowed bool
-	if e := tx.QueryRowContext(ctx, `SELECT paperboat.machine_management_allowed($1,$2)`, actor, c.machine).Scan(&allowed); e != nil {
-		return e
+	e := tx.QueryRowContext(ctx, `SELECT `+right+`($1,$2)`, actor, machine).Scan(&allowed)
+	if e == nil && !allowed {
+		e = ErrDenied
 	}
-	if !allowed {
-		return ErrDenied
-	}
-	return nil
+	return e
 }
 
 // TargetTakenError refuses moving a published host to an address another one of the machine already has.
@@ -837,7 +855,7 @@ func (s *Service) UnpublishService(ctx context.Context, actor string, scope work
 }
 
 // WakeService asks the publishing machine to send a Wake-on-LAN packet to a host service's MAC (from discovery).
-// Whoever may reach the service, or manages its machine, may wake it; a repeat refreshes the waiting request.
+// Whoever may reach the service, or looks after its machine, may wake it; a repeat refreshes the waiting request.
 func (s *Service) WakeService(ctx context.Context, actor string, scope workspace.Scope, id string) error {
 	if e := s.validateWorkspace(ctx, actor, scope); e != nil {
 		return e
@@ -853,7 +871,12 @@ func (s *Service) WakeService(ctx context.Context, actor string, scope workspace
 			return e
 		}
 		if !c.reachable {
-			if e = requireServiceManagerTx(ctx, tx, actor, scope, c); e != nil {
+			if c.kind == wire.KindHost { // waking opens nothing
+				e = requireRightTx(ctx, tx, actor, c.machine, maintains)
+			} else {
+				e = requireServiceManagerTx(ctx, tx, actor, scope, c)
+			}
+			if e != nil {
 				return e
 			}
 		}
@@ -898,7 +921,7 @@ func frontDeskTx(ctx context.Context, tx *sql.Tx, scope workspace.Scope, machine
 	return desk, e
 }
 
-// GetFrontDesk returns the selected workspace's front desk on a machine to the machine's managers.
+// GetFrontDesk returns the selected workspace's front desk on a machine to whoever looks after the machine.
 func (s *Service) GetFrontDesk(ctx context.Context, actor string, scope workspace.Scope, machine string) (desk wire.FrontDesk, resultErr error) {
 	if e := s.validateWorkspace(ctx, actor, scope); e != nil {
 		return desk, e
@@ -908,7 +931,7 @@ func (s *Service) GetFrontDesk(ctx context.Context, actor string, scope workspac
 		return desk, e
 	}
 	defer captureServiceRollback(tx, &resultErr)
-	if e = managedInWorkspaceTx(ctx, tx, actor, scope, machine); e != nil {
+	if e = allowedInWorkspaceTx(ctx, tx, actor, scope, machine, maintains); e != nil {
 		return desk, e
 	}
 	if desk, e = frontDeskTx(ctx, tx, scope, machine); e != nil {
@@ -917,7 +940,8 @@ func (s *Service) GetFrontDesk(ctx context.Context, actor string, scope workspac
 	return desk, tx.Commit()
 }
 
-// SetFrontDesk sets where an unmatched <name>.<machine>.<domain> goes in the selected workspace. Machine managers only.
+// SetFrontDesk sets where an unmatched <name>.<machine>.<domain> goes in the selected workspace, for whoever
+// looks after the machine. It opens nothing: the port's own rules decide who reaches it.
 func (s *Service) SetFrontDesk(ctx context.Context, actor string, scope workspace.Scope, machine string, desk wire.FrontDesk) error {
 	if !wire.ValidFrontDesk(desk) {
 		return wire.ErrInvalid
@@ -931,7 +955,7 @@ func (s *Service) SetFrontDesk(ctx context.Context, actor string, scope workspac
 			return e
 		}
 		defer captureServiceRollback(tx, &resultErr)
-		if e = managedInWorkspaceTx(ctx, tx, actor, scope, machine); e != nil {
+		if e = allowedInWorkspaceTx(ctx, tx, actor, scope, machine, maintains); e != nil {
 			return e
 		}
 		before, e := frontDeskTx(ctx, tx, scope, machine)

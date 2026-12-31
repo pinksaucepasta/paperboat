@@ -43,6 +43,7 @@ or the team id. Errors use the server envelope `{"error": {"code", "message", "d
 | `DELETE /v1/workspaces/{ws}/env-vaults/{name}` | as create | — | 204 |
 | `POST /v1/auth/recipe-sessions` | anyone with the token | `{token_id, auth, client_label, device_type: "desktop"\|"server"\|"container", os}` | CLI token set + `account_id` (the recipe's account, owner of its machines) + `recipe: {id, name, revision, workspace, recipe}` |
 | `GET /v1/recipe-machine` | a recipe session (bearer) | — | `{id, name, revision, recipe, vaults: [{name, key_epoch, revision, envelope, wrapped}], machine_key?}` |
+| `PUT /v1/recipe-machine/tunnels/{tunnel_id}` | a paired recipe session | `{entry}`: the key of the `tunnels` entry it made this tunnel from | 204; the server lets the people in whom the stored recipe names there. 404 for a tunnel of another machine or an entry the recipe no longer has |
 | `PUT /v1/recipe-machine/apply` | a paired recipe session | `{revision, sections: {env\|config\|tunnel: any}, public_key?}` (the machine's own `shared/hybridkem` key; rotate seals the new recipe key to it) | 204 |
 
 ```text
@@ -59,6 +60,20 @@ A recipe machine waits on the machine-event topic `recipe` (POST /v1/machines/{i
 refetches `GET /v1/recipe-machine` when it moves: on update, rotate, and a value change or new key
 of a vault the recipe reads. A `reach` tag no machine carries yet is accepted and matches once
 a machine has it.
+
+An edited recipe reaches the machines made from it. On the server, with the save: `tags` (one logged version of the access
+policy; a tag the edit drops is taken from them also when somebody gave them the same tag by hand, every other tag stays),
+`reach` and the people in a tunnel's `allow` (whoever is taken off is out at once). On each machine, when it hears of it:
+tunnels, services, `exit_node`, `env` and `config`; without `config` the sync the recipe started ends and the files stay (a sync by the
+machine's own config sync file goes on).
+`machine_lifetime` is for machines that pair later.
+
+The people in `allow` are let in on the right of whoever last changed them in the recipe: without the right to share a
+tunnel on that machine, the save is refused, or, for a tunnel made later, that tunnel stays with its owner and the machine's
+row on the recipe's page says so.
+
+A tunnel's `subdomain` belongs to one tunnel at a time. Of several machines from one recipe the first gets it; the others
+are refused with "already taken", which their row on the recipe's page shows, and try again until it is free.
 
 Pairing from a recipe: `POST /v1/auth/recipe-sessions`, then `POST /v1/machines/setup` with that
 session's bearer (as `pb setup` today). Setup makes the machine the recipe's in one transaction:

@@ -20,6 +20,7 @@ import (
 	"github.com/pinksaucepasta/paperboat/server/internal/config"
 	"github.com/pinksaucepasta/paperboat/server/internal/db"
 	"github.com/pinksaucepasta/paperboat/server/internal/environment"
+	"github.com/pinksaucepasta/paperboat/server/internal/productusage"
 	"github.com/pinksaucepasta/paperboat/server/internal/testauth"
 	"github.com/pinksaucepasta/paperboat/server/internal/usermachines"
 )
@@ -480,6 +481,25 @@ func TestAccountPreferencesFileTransferModePostgres(t *testing.T) {
 	router.ServeHTTP(rec, req)
 	if rec.Code != http.StatusForbidden {
 		t.Fatalf("cookie patch without CSRF: %d", rec.Code)
+	}
+}
+
+func TestTheConsoleSaysThatSomebodyIsHerePostgres(t *testing.T) {
+	_, router := newAuthIntegrationRouter(t, func(o *Options) { o.ProductUsage = productusage.NewRecorder(nil) })
+	cookies := loginCookies(t, router, "here:here@example.com:Here")
+	for _, tc := range []struct {
+		cookies []*http.Cookie
+		csrf    string
+		want    int
+	}{{nil, "", http.StatusUnauthorized}, {cookies, "", http.StatusForbidden}, {cookies, csrfCookie(t, cookies), http.StatusNoContent}} {
+		rec := httptest.NewRecorder()
+		req := httptest.NewRequest(http.MethodPost, "/v1/me/activity", nil)
+		addCookies(req, tc.cookies)
+		req.Header.Set(auth.CSRFHeaderName, tc.csrf)
+		router.ServeHTTP(rec, req)
+		if rec.Code != tc.want {
+			t.Errorf("with %d cookies: %d %s, want %d", len(tc.cookies), rec.Code, rec.Body, tc.want)
+		}
 	}
 }
 

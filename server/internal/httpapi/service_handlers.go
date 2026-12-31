@@ -47,7 +47,7 @@ func serviceError(w http.ResponseWriter, r *http.Request, e error) {
 	case expectedHTTPErrorOnly(e, machineservices.ErrPublishDenied):
 		writeError(w, r, 403, "publish_denied", "A workspace policy rule (action publish_service) denies publishing services on this machine. Ask a workspace owner or admin.")
 	case expectedHTTPErrorOnly(e, machineservices.ErrDenied):
-		writeError(w, r, 403, "forbidden", "Machine services need machine management; all-machines and top-level names need a workspace owner or admin, and a top-level host also management of its machine.")
+		writeError(w, r, 403, "forbidden", "Machine services need machine management (the policy action machine_manage only renames and unpublishes the machine's own ports); all-machines and top-level names need a workspace owner or admin, and a top-level host also management of its machine.")
 	case expectedHTTPErrorOnly(e, machineservices.ErrServiceLimit):
 		writeError(w, r, 409, "limit_reached", fmt.Sprintf("This workspace has %d services, the most it can have. Unpublish one first.", machineservices.MaxWorkspaceServices()))
 	case expectedHTTPErrorOnly(e, machineservices.ErrNotInSubnet):

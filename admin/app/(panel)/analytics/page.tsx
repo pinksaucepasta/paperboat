@@ -4,7 +4,6 @@ import { Change, countryName, Metrics, sourceName, Steps, TopList } from "@/comp
 import type { Bar } from "@/components/bar-chart"
 import { ErrorBlock } from "@/components/error-block"
 import { FilterChip } from "@/components/filters"
-import { NotOnThisServer } from "@/components/not-on-this-server"
 import { Page, Panel } from "@/components/page"
 import { PageTabs, tabPanelProps } from "@/components/page-tabs"
 import { Time } from "@/components/time"
@@ -26,6 +25,7 @@ const features: Record<string, string> = {
   env: "ENV",
   recipe: "Recipes",
 }
+const funnelSteps = ["Signed up", "Added a machine", "Used it"]
 const periods = { "7": "7 days", "30": "30 days", "90": "90 days" }
 const share = (part: number, whole: number) => (whole > 0 ? Math.round((part / whole) * 100) : 0)
 
@@ -45,23 +45,17 @@ function useBars() {
 
 export default function AnalyticsPage() {
   const [tab, setApp] = useTab(["site", "console"])
-  // The website is ours: a server of one's own has none to show.
+  // The website is ours, and only PostHog counts its visits.
   const own = useFeature("own_accounts")
-  const app = own ? "console" : tab
+  const posthog = useFeature("analytics")
+  const website = !own && posthog
+  const app = website ? tab : "console"
   const [asked, setDays] = useUrlParam("days", "30")
   const days = asked in periods ? asked : "30"
-  // The shell draws no page before it knows the operator, so false means the server lacks it.
-  const connected = useFeature("analytics")
-  if (!connected)
-    return (
-      <Page title="Analytics">
-        <NotOnThisServer href="/overview" home="Overview" />
-      </Page>
-    )
   return (
     <Page title="Analytics">
       <div className="flex flex-col gap-6">
-        {!own && (
+        {website && (
           <PageTabs
             label="Analytics"
             value={app}
@@ -72,11 +66,12 @@ export default function AnalyticsPage() {
             ]}
           />
         )}
-        <div {...(!own && tabPanelProps(app))} className="flex min-w-0 flex-col gap-8">
+        <div {...(website && tabPanelProps(app))} className="flex min-w-0 flex-col gap-8">
           <View
             key={app}
             app={app}
             days={days}
+            firstUse={!website}
             period={
               <FilterChip
                 filter={{
@@ -96,7 +91,18 @@ export default function AnalyticsPage() {
   )
 }
 
-function View({ app, days, period }: { app: "site" | "console"; days: string; period: React.ReactNode }) {
+function View({
+  app,
+  days,
+  period,
+  firstUse,
+}: {
+  app: "site" | "console"
+  days: string
+  period: React.ReactNode
+  /** The way to the first use stands here when there is no Website tab that has it. */
+  firstUse: boolean
+}) {
   const site = useApiQuery<Site>(
     ["analytics", "site", days],
     app === "site" ? `/v1/admin/analytics/site?days=${days}` : null,
@@ -146,7 +152,7 @@ function View({ app, days, period }: { app: "site" | "console"; days: string; pe
       ) : app === "site" ? (
         <Website d={data as Site} product={product.data} />
       ) : (
-        <Product d={data as Console} />
+        <Product d={data as Console} firstUse={firstUse} />
       )}
     </>
   )
@@ -203,7 +209,7 @@ function Website({ d, product }: { d: Site; product?: Console }) {
           steps={[
             { title: "Visited the website", count: d.visitors.value },
             ...product.funnel.map((s, index) => ({
-              title: ["Signed up", "Added a machine", "Used it"][index] ?? s.step,
+              title: funnelSteps[index] ?? s.step,
               count: s.count,
             })),
           ]}
@@ -242,10 +248,17 @@ function Website({ d, product }: { d: Site; product?: Console }) {
   )
 }
 
-function Product({ d }: { d: Console }) {
+function Product({ d, firstUse }: { d: Console; firstUse: boolean }) {
   const sells = useFeature("billing")
   const bars = useBars()
   const stay = d.retention
+  const before = d.weekly_active.previous + d.paid.previous + stay.previous_size
+  if (d.active_accounts + d.online + before === 0 && d.funnel.length === 0)
+    return (
+      <p className="py-12 text-center text-sm text-muted-foreground">
+        No numbers for this period yet. They start as soon as somebody uses Paperboat.
+      </p>
+    )
   const active = {
     title: "Active people per day",
     bars: bars(
@@ -296,6 +309,13 @@ function Product({ d }: { d: Console }) {
             : []),
         ]}
       />
+      {firstUse && d.funnel.length > 0 && (
+        <Steps
+          title="From sign-up to first use"
+          info="Everyone who signed up in this period, and how far they have come since, also after the period."
+          steps={d.funnel.map((s, index) => ({ title: funnelSteps[index] ?? s.step, count: s.count }))}
+        />
+      )}
       <div className="grid gap-x-10 gap-y-8 md:grid-cols-2">
         <TopList
           title="What they use"

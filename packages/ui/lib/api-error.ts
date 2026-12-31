@@ -37,3 +37,23 @@ export function loadFailure(error: Error | null): { sentence?: string; final: bo
   if (!(error instanceof ApiError) || error.status < 400 || error.status >= 500) return { final: false }
   return { sentence: error.message, final: [400, 403, 404, 410, 422].includes(error.status) }
 }
+
+/** The team whose company sign-in is due, when that is why the server refused (only its members are told). */
+export function teamToSignIn(error: unknown): string | undefined {
+  if (!(error instanceof ApiError) || error.code !== "team_sso_required") return undefined
+  const team = (error.details as { team_id?: unknown } | undefined)?.team_id
+  return typeof team === "string" ? team : undefined
+}
+
+/** A team's own sign-in page; `after` is where the person goes once they are signed in at the company. */
+export const teamSignInPath = (team: string, after?: string) =>
+  `/login/team/${encodeURIComponent(team)}${after ? `?return_to=${encodeURIComponent(after)}` : ""}`
+
+/** Adding a machine waits until the person has signed in once to the account their company's sign-in made. */
+export const needsConfirmedEmail = (error: unknown): error is ApiError =>
+  error instanceof ApiError && error.code === "confirm_email_first"
+
+/** The usual sign-in, asked anew because the hosted page may still hold the company's; `after` is where the person goes on. */
+export const confirmEmailPath = (after: string) => `/auth/sign-in?reauth=1&return_to=${encodeURIComponent(after)}`
+
+export const here = () => window.location.pathname + window.location.search

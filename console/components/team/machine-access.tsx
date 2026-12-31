@@ -275,6 +275,11 @@ function AccessForm({
                         ? "The team has not allowed private access yet. An owner or admin turns it on in Settings."
                         : capability.hint}
                     </span>
+                    {box.always.length > 0 && (
+                      <span className="text-xs text-muted-foreground">
+                        Always allowed{about("for", box.always)}: owns this machine
+                      </span>
+                    )}
                     {!off && box.byPolicy.length > 0 && (
                       <span className="text-xs text-muted-foreground">
                         Given{about("to", box.byPolicy)} by the{" "}

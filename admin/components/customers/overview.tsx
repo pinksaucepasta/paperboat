@@ -114,7 +114,7 @@ const states: Record<string, string> = {
   incomplete: "Not paid yet",
   free: "Free",
 }
-const addons: Record<string, string> = { sso: "SSO", scim: "SCIM", sso_scim: "SSO and SCIM" }
+const addons: Record<string, string> = { saml: "SAML" }
 
 /** What they pay for or were given. */
 export function Plan({

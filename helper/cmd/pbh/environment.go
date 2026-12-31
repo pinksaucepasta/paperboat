@@ -77,13 +77,18 @@ func reportSwitch(file *settings.File, unread error, state string) []string {
 	off := noTelemetry || !errors.Is(err, os.ErrNotExist)
 	if file == nil {
 		off = off || !errors.Is(unread, os.ErrNotExist)
-	} else if value := strings.ToLower(strings.TrimSpace(file.Get(installation.Telemetry))); !slices.Contains([]string{"", "on", "1", "true"}, value) {
-		off = true
+	} else {
+		off = off || telemetryOff(file)
 	}
 	if off {
 		return []string{"PAPERBOAT_SENTRY_ENABLED=false"}
 	}
 	return nil
+}
+
+// telemetryOff is whether the owner switched reports off: pbh's to Paperboat, and the relay's and edge's to their server.
+func telemetryOff(file *settings.File) bool {
+	return !slices.Contains([]string{"", "on", "1", "true"}, strings.ToLower(strings.TrimSpace(file.Get(installation.Telemetry))))
 }
 
 // reportsToPaperboat is whether pbh's errors go to Paperboat; a setup says so.
@@ -259,11 +264,12 @@ func withSettings(ctx context.Context, dir string, file *settings.File, apply fu
 		return err
 	}
 	tracker, err := containers.WriteSentryDSN(dir, dsn)
-	if err == nil {
+	off, offErr := containers.WriteReportsOff(dir, telemetryOff(file))
+	if err = errors.Join(err, offErr); err == nil {
 		err = apply()
 	}
 	if err != nil && !errors.As(err, new(servedError)) { // what serves was started with them
-		for _, undo := range []func() error{proxies, tracker} {
+		for _, undo := range []func() error{proxies, tracker, off} {
 			if undo == nil {
 				continue
 			}
@@ -275,7 +281,7 @@ func withSettings(ctx context.Context, dir string, file *settings.File, apply fu
 	if err != nil {
 		return err
 	}
-	if proxies == nil && tracker == nil {
+	if proxies == nil && tracker == nil && off == nil {
 		return nil
 	}
 	if _, err := systemctlCommand(ctx, "systemctl", "is-active", "--quiet", "paperboat-selfhost.service"); err != nil {

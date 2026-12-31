@@ -5,7 +5,6 @@ import (
 	"testing"
 
 	"github.com/getsentry/sentry-go"
-	"github.com/getsentry/sentry-go/attribute"
 )
 
 func TestSafeSourceFile(t *testing.T) {
@@ -82,29 +81,6 @@ func TestSanitizersAcceptRepoPathsAndRejectUnsafeSourceFiles(t *testing.T) {
 		if clean := sanitizeEnvironment(makeEvent(bad), "paperboat-relay", "dev", "test"); clean != nil {
 			t.Errorf("sanitizeEnvironment accepted %q", bad)
 		}
-	}
-
-	makeLog := func(file string) *sentry.Log {
-		return &sentry.Log{
-			Attributes: map[string]attribute.Value{
-				"operation":         attribute.StringValue("service_lifecycle"),
-				"outcome":           attribute.StringValue("failed"),
-				"code":              attribute.StringValue("service_failed"),
-				"stage":             attribute.StringValue("serve"),
-				"cause":             attribute.StringValue("internal"),
-				"error_type":        attribute.StringValue("error"),
-				"support_reference": attribute.StringValue(ref),
-				"source_file":       attribute.StringValue(file),
-				"source_function":   attribute.StringValue("httpapi.writeMachineProofFailure"),
-				"source_line":       attribute.StringValue("136"),
-			},
-		}
-	}
-	if clean := sanitizeLog(makeLog(repoPath), "paperboat-relay", "dev", "test"); clean == nil || attributeString(clean.Attributes, "source_file") != repoPath {
-		t.Fatalf("sanitizeLog dropped repo path: %+v", clean)
-	}
-	if clean := sanitizeLog(makeLog("/home/alice/errors.go"), "paperboat-relay", "dev", "test"); clean != nil {
-		t.Fatal("sanitizeLog accepted absolute path")
 	}
 
 	makeTx := func(file string) *sentry.Event {

@@ -128,6 +128,9 @@ func serverComponentContainers(dir, component string) (map[string]string, error)
 	if c.Storage {
 		roles = append(roles, "storage")
 	}
+	if c.Tracker != "" {
+		roles = append(roles, "tracker")
+	}
 	for _, role := range roles {
 		if component == "" || component == role {
 			found[role] = containers.ServerContainer(dir, role)
@@ -170,7 +173,7 @@ size only (the oldest lines go first, with no age limit) and the journal never t
 floor. PAPERBOAT_LOG_MAX_SIZE (default 32G) sets the cap and PAPERBOAT_LOG_KEEP_FREE (default 10G, at most a
 fifth of the disk) the floor, both in the settings file; a value set once is kept. Logs survive every container
 recreate: read them with journalctl -t paperboat-edge (or -server, and so on). Named a container part
-(server|console|admin|proxy|storage|relay|edge), it also prints that container's Docker logging as JSON; the
+(server|console|admin|proxy|storage|tracker|relay|edge), it also prints that container's Docker logging as JSON; the
 database is not accepted because it keeps its own log file. Needs root (it re-runs itself with sudo).`,
 		Example: "  pbh journal edge",
 		Args: func(cmd *cobra.Command, args []string) error {

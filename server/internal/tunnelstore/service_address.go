@@ -19,14 +19,14 @@ var (
 	ErrServiceTCPOnly     = errors.New("This app is one TCP port of a device. Create the tunnel on the device itself to share a UDP port.")
 )
 
-// ServiceAddressTx is where a published service of machine is now for one port, when account reaches it there in the workspace
-// team ("" for Personal)
-// (paperboat.tunnel_service_stands), locked until the tunnel that opens it is stored.
-func ServiceAddressTx(ctx context.Context, tx *db.Tx, service string, port int, account, team, machine string, udp bool) (address string, err error) {
+// ServiceAddressTx is where a published service of machine is now for one port, when actor (an account, or a team's
+// machine for its team) may share it from there in the workspace team ("" for Personal)
+// (paperboat.tunnel_service_offered), locked until the tunnel that opens it is stored.
+func ServiceAddressTx(ctx context.Context, tx *db.Tx, service string, port int, actor, team, machine string, udp bool) (address string, err error) {
 	var kind string
 	err = tx.QueryRow(ctx, `SELECT a.address,n.kind FROM paperboat.machine_port_names n
  CROSS JOIN LATERAL (SELECT paperboat.tunnel_service_address(n.id,$2,$3) AS address) a
- WHERE n.id=$1 AND paperboat.tunnel_service_stands(n.id,$4,NULLIF($5,''),$2,a.address) FOR SHARE OF n`, service, machine, port, account, team).Scan(&address, &kind)
+ WHERE n.id=$1 AND paperboat.tunnel_service_offered(n.id,$4,NULLIF($5,''),$2,a.address) FOR SHARE OF n`, service, machine, port, actor, team).Scan(&address, &kind)
 	if errors.Is(err, pgx.ErrNoRows) {
 		return "", ErrServiceUnavailable
 	}
@@ -49,5 +49,5 @@ func leaseServiceAddressTx(ctx context.Context, tx *db.Tx, input CreateTunnelLea
 	if err != nil {
 		return "", ErrInvalidInput
 	}
-	return ServiceAddressTx(ctx, tx, input.ServiceID, port, input.AccountID, team, input.OwnerMachineID, false)
+	return ServiceAddressTx(ctx, tx, input.ServiceID, port, input.authority(), team, input.OwnerMachineID, false)
 }

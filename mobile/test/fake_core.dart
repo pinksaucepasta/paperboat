@@ -256,7 +256,7 @@ const personal = Workspace(
 );
 const acme = Workspace(id: 'w1', name: 'Acme', kind: 'team', role: 'admin');
 
-/// A team that demands an SSO sign-in this device has not done.
+/// A team that needs a company sign-in.
 const globex = Workspace(
   id: 'w2',
   name: 'Globex',
@@ -698,7 +698,9 @@ class FakeCore implements Core {
   late Future<Workspace> Function(String id) onSetWorkspace = (id) async {
     final w = workspaceItems.where((x) => x.id == id).firstOrNull;
     if (w == null) throw failure('not_found', 'That workspace is gone.');
-    if (w.needsSso) throw failure('forbidden', 'This team needs SSO.');
+    if (w.needsSso) {
+      throw failure('company_sign_in', '${w.name} needs company sign-in.');
+    }
     workspaceCurrent = id;
     scheduleMicrotask(() => emit(WorkspaceEvent(id: id, name: w.name)));
     return w;

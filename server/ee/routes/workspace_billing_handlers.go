@@ -28,7 +28,7 @@ func workspaceBillingError(w http.ResponseWriter, r *http.Request, err error) {
 	case errors.Is(err, billing.ErrSeatSubscription):
 		writeError(w, r, 409, "subscription_required", "An active team subscription is required to change seats.")
 	case errors.Is(err, billing.ErrAddonInvalid):
-		writeError(w, r, http.StatusBadRequest, "addon_invalid", "Choose SSO, SCIM, or SSO and SCIM.")
+		writeError(w, r, http.StatusBadRequest, "addon_invalid", "Choose the SAML add-on.")
 	case errors.Is(err, billing.ErrAddonConsent):
 		writeError(w, r, http.StatusBadRequest, "refund_policy_required", "Accept the Refund Policy to add or change an add-on.")
 	case errors.Is(err, billing.ErrAddonUnavailable):

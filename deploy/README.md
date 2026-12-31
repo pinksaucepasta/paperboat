@@ -177,15 +177,15 @@ A count of 0 means the container started before the file existed: `pbh restart r
 at a time. Neither component sends an event at startup, so a quiet GlitchTip project does not show that
 reporting works; this check does.
 
-**Error logs become events.** Every Error-level log record of the server, edge, relay, `pbh`,
-`paperboat-watchdog` and `pb` becomes an error event (`shared/logging`), as do the edge's failed requests and data
+**Error logs become events.** Every Error-level log record of the server, edge, relay, `pbh`
+and `pb` becomes an error event (`shared/logging`), as do the edge's failed requests and data
 carrier streams, unless the code already reported that failure itself. The same off switch as other error reports
 turns these off. An event carries no text of the log record: not its message and no attribute value. It is titled
 and grouped by source file, line and function, plus the error's cause and type names. One source line
 sends 3 events at once and then one per 10 minutes, with the number held back (`suppressed_events`) on the next one.
 All log events together are at most 10 in any hour and explicit failure reports at most 20, so 30 error events in
 all. `pb`, edge, relay and `pbh` keep these limits across restarts in `sentry-flood.json` beside their state; the
-server and `paperboat-watchdog` keep them for the life of the process.
+server keeps them for the life of the process.
 
 **Every failure report names its cause.** Error events and failure records carry `error_message`: the error's own
 text with its values replaced (`shared/redact.ErrorText`), for example `sync durable: lease conflict` or

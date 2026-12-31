@@ -161,10 +161,9 @@ export const auditRetention = ["30 days", "90 days", "365 days"] as const
 /** Network flow log retention per plan (who connected to which machine, when). Paid plans only (user decision 2026-12-09). */
 export const flowLogRetention = ["–", "30 days", "90 days"] as const
 
-/** SSO and SCIM are paid add-ons on a Team at any size, dollars a month (server config business.sso_addon_cents,
- * scim_addon_cents, sso_scim_addon_cents); a year costs addon_yearly_months months. */
-export const addons = { sso: 100, scim: 100, both: 150, yearlyMonths: 10 }
-export const addonPrices = `SSO $${addons.sso}/mo, SCIM $${addons.scim}/mo, both $${addons.both}/mo`
+/** Team includes sign-in with OpenID Connect and directory sync. SAML is a paid add-on at any size, dollars a month (server
+ * config business.saml_addon_cents); a year costs addon_yearly_months months. */
+export const samlAddon = { price: "$125/mo", yearlyMonths: 10 }
 
 /** Tunnels with public TCP or UDP per plan, one count for both (server config billing.limits.raw_tunnels). */
 export const rawTunnels = ["–", "10", "10 per seat"] as const

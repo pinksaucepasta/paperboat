@@ -11,7 +11,7 @@ import (
 	"github.com/pinksaucepasta/paperboat/cli/internal/hostruntime/protocol"
 )
 
-// personRequest is a request the control plane passes on for the person this machine belongs to, who made it in the web
+// personRequest is a request the control plane passes on for a person who may make it, in the web
 // console. Its single-use credential is bound to this machine, that person and the exact body.
 type personRequest struct {
 	authorizer AuthorizerFactory

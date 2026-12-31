@@ -181,7 +181,7 @@ Product decisions so far, and what the console will show:
   with `pb team machine approve|decline`; the member sees it waiting, can withdraw it, and sees a
   decline. Activity records the request and the answer. Access still needs separate grants.
 - **Team settings are lines of the policy file** (`approve_new_machines`, `allow_private_access`, `record`,
-  `recording_view`, `recording_sharing`, `recording_start`). The team page only renames (the name in its header),
+  `recording_view`, `recording_sharing`, `recording_start`, `terminal_sharing`). The team page only renames (the name in its header),
   and leaves or deletes. Saving a policy that records makes the first recording key; the recordings list shows the
   key only when it needs a person (copies to give, a key nobody holds) and has "Replace key" in its "…" menu.
 - **Machine access** (team page, owners/admins and a machine's owner): per team machine, "Manage
@@ -312,6 +312,10 @@ inspects, changes and stops them (`lib/tunnels.ts`, `components/tunnels/`). Gaps
   somebody shares with you, where only the owner's machine could make one, a web app becomes a temporary tunnel.
 - **Its Address field**, for a web app, is the subdomain (or the name under your domain) and the tunnel's name in one. The suffix shown is the
   `domain` of `GET …/subdomain-availability`, which also says whether the name is free; the console builds no address itself.
+- **Requests** (`components/tunnels/inspector-*`, `lib/inspector/`): captures come from the machine over the encrypted channel and
+  stay in the page's memory. The search field's filters and the HAR file are the same as `pb tunnel inspect --filter` and
+  `--har`; both sides are held to `cli/cmd/pb/testdata/inspector_shared.json`. A webhook secret is React state only. A tree is drawn
+  only for JSON it can show exactly (`bodyView`); anything longer or odder is text, of which only what is in view is drawn.
 - **TCP / UDP**: "Both" is one tunnel with `udp_origin` beside its TCP `origin`, on one public port. Its address is
   the region's name and the port, given by the server when it is created, so many tunnels share the host name
   (`default_hostname` of `GET /v1/regions/own`, empty while no domain is ready). On own nodes a tunnel is always at
@@ -431,7 +435,8 @@ machine's form is disabled and says so; nothing is queued. The command stays as 
 
 Layout: the GitHub block is only the account link; your repositories (any Git URL, GitHub ones pickable once
 linked) are their own list in Personal. A team's owners and admins see "Team repositories"
-(`/v1/teams/{id}/config-repositories`): GitHub repositories the team reads through its own connection, read only.
+(`/v1/teams/{id}/config-repositories`): GitHub repositories the team reads through its own connection, read only,
+and others by their address (`POST .../git`), which each machine reads with its own credentials.
 
 Policy-chosen repositories (FEAT-CONFIGREPOS): `config_sync` rules are edited in the policy file like every other section (Access → Policy file;
 its errors read in plain words, and the hint under the file names the section). A machine's
@@ -578,6 +583,11 @@ The server sends `signed_in`, `machine_enrolled`, `team_created`, `plan_changed`
 reading its audit log (`server/internal/posthogcapture`, one worker, replay-safe by event id) and the terminal, exec,
 transfer and ssh ones when a host reports usage; the same setting turns it on. The admin
 Analytics page (Website / Console) reads these through `server/internal/posthogquery`.
+
+Without PostHog the page has the server's own numbers (`server/internal/productusage`): one row per person, UTC day and
+feature, from the same audit log and usage reports. For them the console says `POST /v1/me/activity` with an event, at
+most once a minute and under the same switches; it holds no page and nothing else. The server ignores it
+while the page reads PostHog. This is why the Settings switch is there on every server.
 
 Verified end to end on 2026-11-16: `scripts/check-analytics.mjs` pairs a machine through the Add machine dialog and creates a
 tunnel through the New tunnel dialog on the live console, and records that the browser sent `add_machine_started`,

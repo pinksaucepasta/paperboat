@@ -27,6 +27,7 @@ func TestServiceTargetsCompileAndRefuse(t *testing.T) {
 	}
 	for src, code := range map[string]string{
 		`{"rules": [{"src": ["*"], "dst": ["machine:*"], "allow": ["publish_service"]}]}`: "deny_only",
+		`{"rules": [{"src": ["*"], "dst": ["machine:*"], "allow": ["public_tunnel"]}]}`:   "deny_only",
 		`{"rules": [{"src": ["*"], "dst": ["machine:*"], "deny": ["exit_node"]}]}`:        "allow_only",
 	} {
 		_, _, errs := Validate([]byte(src), team(), Limits{})
@@ -180,6 +181,42 @@ func TestPublishServiceDefaultAndDeny(t *testing.T) {
 	p := mustCompile(t, `{"rules": [{"src": ["*"], "dst": ["machine:ci"], "deny": ["publish_service"]}]}`, personal())
 	if p.Decide("ana", machine("m-ci"), ActionPublishService, 0).Allowed || !p.Decide("ana", machine("m-laptop"), ActionPublishService, 0).Allowed {
 		t.Fatal("personal publish deny")
+	}
+}
+
+func TestPublicTunnelFollowsTunnelManageUntilDenied(t *testing.T) {
+	c := mustCompile(t, `{"rules": [
+		{"src": ["*"], "dst": ["machine:runner", "machine:db1", "machine:web1"], "allow": ["tunnel_manage"]},
+		{"src": ["*"], "dst": ["machine:db1"], "deny": ["public_tunnel"]}]}`, team())
+	for _, x := range []struct {
+		account, machine string
+		want             bool
+		reason           string
+	}{
+		{"bo", "m-runner", true, "rule"},
+		{"bo", "m-db1", false, "denied_by_rule"},
+		{"cy", "m-web1", true, "rule"}, // cy's own personal machine
+		{"bo", "m-web1", false, "no_rule"},
+	} {
+		if d := c.Decide(x.account, machine(x.machine), ActionPublicTunnel, 0); d.Allowed != x.want || d.Reason != x.reason {
+			t.Errorf("%s public tunnel on %s: %+v", x.account, x.machine, d)
+		}
+	}
+	if !c.Decide("bo", machine("m-db1"), ActionTunnelManage, 0).Allowed {
+		t.Error("denying public tunnels took the private ones too")
+	}
+	inv := team()
+	inv.Machines[2].Off = []string{ActionPublicTunnel}
+	c = mustCompile(t, `{"rules": [{"src": ["*"], "dst": ["machine:web1"], "allow": ["tunnel_manage"]}]}`, inv)
+	if c.Decide("cy", machine("m-web1"), ActionPublicTunnel, 0).Allowed {
+		t.Error("the home policy's deny (Off) holds in the team")
+	}
+	if c = mustCompile(t, `{"rules": []}`, team()); c.Decide("bo", machine("m-runner"), ActionPublicTunnel, 0).Allowed {
+		t.Error("public without tunnel_manage")
+	}
+	p := mustCompile(t, `{"rules": [{"src": ["*"], "dst": ["machine:ci"], "deny": ["public_tunnel"]}]}`, personal())
+	if p.Decide("ana", machine("m-ci"), ActionPublicTunnel, 0).Allowed || !p.Decide("ana", machine("m-laptop"), ActionPublicTunnel, 0).Allowed {
+		t.Error("personal public tunnel deny")
 	}
 }
 

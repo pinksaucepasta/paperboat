@@ -244,6 +244,25 @@ func TestTeamPolicyStartsConfigSyncOnTheTeamsMachine(t *testing.T) {
 	if _, err := conflicts.Request(ctx, f.admin, f.ownedEnvironment, a.Version, force); err != nil {
 		t.Errorf("an admin pulls over the team's machine: %v", err)
 	}
+	// machine_manage shows its sync and answers its conflicts. What it syncs with stays the policy's.
+	f.exec(`INSERT INTO paperboat.workspace_policy_rules(policy_id,rule,deny,subject_kind,subject_id,target_kind,target_id,action,ports)
+ SELECT id,99,false,'account',$2,'machine',$3,'machine_manage',int4range(0,65536) FROM paperboat.workspace_policies WHERE team_id=$1`, f.team, f.member, f.owned)
+	if status, err := statuses.AccountInventory(ctx, f.member, ConfigStatusInventoryOptions{Limit: 10, MachineID: f.owned}); err != nil || len(status.Items) != 1 {
+		t.Errorf("machine_manage sees %+v %v", status.Items, err)
+	}
+	if _, err := conflicts.Request(ctx, f.member, f.ownedEnvironment, a.Version, force); err != nil {
+		t.Errorf("machine_manage answers a conflict: %v", err)
+	}
+	f.exec(`UPDATE paperboat.control_config_assignments SET mode='bidirectional',push_repository_id=repository_id WHERE id=$1`, a.ID)
+	push := ConfigConflictResolution{Scope: "config", Action: "force_push", ExpectedRemoteRevision: "head", Confirmation: "FORCE PUSH"}
+	if _, err := conflicts.Request(ctx, f.member, f.ownedEnvironment, a.Version, push); !errors.Is(err, ErrConfigConflictResolutionStale) {
+		t.Errorf("machine_manage writes to a repository: %v", err)
+	}
+	f.exec(`UPDATE paperboat.control_config_assignments SET mode='pull_only',push_repository_id=NULL WHERE id=$1`, a.ID)
+	if err := f.service.Clear(ctx, f.member, f.owned, a.Version); !errors.Is(err, ErrAssignmentForbidden) {
+		t.Errorf("machine_manage stops the policy's sync: %v", err)
+	}
+	f.exec(`DELETE FROM paperboat.workspace_policy_rules WHERE rule=99 AND policy_id=(SELECT id FROM paperboat.workspace_policies WHERE team_id=$1)`, f.team)
 
 	f.revision = strings.Repeat("b", 64)
 	f.pathsChanged(f.owned, f.ownedEnvironment)
@@ -475,7 +494,7 @@ func TestTeamPolicySyncComesAfterTheOwnersChoice(t *testing.T) {
 		t.Fatal(err)
 	}
 	f.policy(teamSyncURL, teamSyncOn)
-	f.exec(`INSERT INTO paperboat.workspace_policies(owner_account,version,source,digest) VALUES($1,1,$2,'sha256:x')`, f.member, `{"config_sync":[{"dst":["machine:*"],"repository":"https://git.example.test/me/dotfiles.git"}]}`)
+	f.exec(`INSERT INTO paperboat.workspace_policies(owner_account,version,source,digest) VALUES($1,1,$2,'sha256:x')`, f.member, `{"config_sync":[{"dst":["machine:*"],"repository":"#`+own.ID+` dotfiles"}]}`)
 	if got := f.requests(); len(got) != 0 {
 		t.Errorf("a Personal rule comes first: %+v", got)
 	}
@@ -747,7 +766,7 @@ func TestOnlyTheOwningTeamsPolicyCountsOnItsMachine(t *testing.T) {
 	other := f.otherTeam()
 	refusing := teamSyncOn + `,"allow_other_repository":false`
 	giveTeamConfigRepository(t, f.store, other, f.admin, f.member, teamSyncOtherURL, refusing, f.owned)
-	f.exec(`INSERT INTO paperboat.workspace_policies(owner_account,version,source,digest) VALUES($1,1,$2,'sha256:x')`, f.member, `{"config_sync":[{"dst":["machine:*"],"repository":"https://git.example.test/me/dotfiles.git"}]}`)
+	f.exec(`INSERT INTO paperboat.workspace_policies(owner_account,version,source,digest) VALUES($1,1,$2,'sha256:x')`, f.member, `{"config_sync":[{"dst":["machine:*"],"repository":"#gone dotfiles"}]}`)
 	f.run()
 	if got := f.syncsFrom(f.owned); got != "" || len(f.requests()) != 0 {
 		t.Errorf("started by %q, asked %+v", got, f.requests())

@@ -286,7 +286,7 @@ func configureSyncInteractive(command *cobra.Command, client *api.Client, machin
 	if err != nil {
 		return err
 	}
-	return runConfirmingHomeResult(command, []string{"config", "sync", "apply", "--repository", repository.ID})
+	return runConfirmingHomeResult(command, []string{"config", "sync", "apply", "--repository", repository.DisplayName})
 }
 
 func chooseConfigRepositoryInteractive(command *cobra.Command, client *api.Client, title string, current *string) (api.ConfigRepository, error) {

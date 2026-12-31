@@ -41,6 +41,10 @@ export const NOT_SWEPT = {
   "/link": "needs a one-time sign-in link",
   "/login": "the sign-in page; the sweep is signed in",
   "/login/provider/[providerId]": "needs a sign-in provider of a self-hosted server",
+  "/login/failed": "only a self-hosted server that cannot start a sign-in leads here (console/lib/outage-report.test.ts)",
+  "/login/team/[team]": "needs a team with a company sign-in (check-company-sign-in)",
+  "/login/team/[team]/callback": "the way back from a team's company (check-company-sign-in)",
+  "/team/sign-in": "sets up a team's company sign-in (check-company-sign-in)",
   "/auth/maintenance": "only during maintenance (console/scripts tests cover it); without one it goes on to the sign-in",
   "/terminal/[id]": "a live terminal session (G-10, G-23)",
   "/terminals/[id]": "a live terminal session (G-10, G-23)",
@@ -102,6 +106,7 @@ export const POLLS = [
   poll("mcp-clients", 3, "components/access/agent-connect.tsx", []), // the dialog that connects an agent, until it is there
   poll("billing/workspaces/personal", 2, "components/billing/billing-page.tsx", []), // /billing?checkout=done, 60 s
   poll("workspaces", 2, "components/team/team-page.tsx", []), // /team?created=, 60 s
+  poll("auth/teams/:id", 3, "lib/team-sign-in.ts", []), // /login/team/<team>, while the team adds the person
   poll("activity", 15, "lib/logs.ts", ["/logs", "/machines/<machine>/logs"]),
   poll("flows", 15, "lib/logs.ts", ["/logs", "/machines/<machine>/logs"]),
   poll("teams/:id/audit-streams", 15, "lib/audit-streams.ts", ["/logs"]),

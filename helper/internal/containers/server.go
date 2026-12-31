@@ -69,7 +69,11 @@ type ServerConfig struct {
 	Console string `json:"console_host,omitempty"`
 	// Storage: pbh runs the file storage here, which browsers and computers reach through the proxy.
 	Storage bool `json:"storage,omitempty"`
-	// PagesOnly: the server runs on another machine; here are only the console, the admin panel or both, and their proxy (pages.go).
+	// Tracker is the public name of the error tracker pbh runs here, "" without one.
+	Tracker string `json:"tracker_host,omitempty"`
+	// TrackerPages are the console and admin images whose source maps the tracker gets, also when the pages run on another machine.
+	TrackerPages []string `json:"tracker_pages,omitempty"`
+	// PagesOnly: the server runs on another machine; here are only the console, the admin panel, the file storage, the error tracker or several of them, and their proxy (pages.go).
 	PagesOnly bool `json:"pages_only,omitempty"`
 }
 
@@ -161,6 +165,9 @@ func (c ServerConfig) Hosts() []string {
 	if c.Storage {
 		hosts = append(hosts, c.FilesHost())
 	}
+	if c.Tracker != "" {
+		hosts = append(hosts, c.Tracker)
+	}
 	return hosts
 }
 
@@ -207,8 +214,8 @@ func (c ServerConfig) Validate() error {
 	if !ValidDomain(c.Domain) {
 		return errors.New("PAPERBOAT_DOMAIN must be a lowercase DNS name such as paperboat.example.com")
 	}
-	if c.PagesOnly && c.Images.Console == "" && c.Images.Admin == "" {
-		return errors.New("neither the console nor the admin panel runs here")
+	if c.PagesOnly && c.Images.Console == "" && c.Images.Admin == "" && !c.Storage && c.Tracker == "" {
+		return errors.New("none of the server's parts runs here")
 	}
 	if !c.PagesOnly && !ValidEmail(c.Email) {
 		return errors.New("PAPERBOAT_OPERATOR_EMAIL must be a plain address such as ops@example.com")
@@ -222,7 +229,10 @@ func (c ServerConfig) Validate() error {
 	if c.Console != "" && !ValidDomain(c.Console) {
 		return errors.New("PAPERBOAT_BROWSER_LOGIN_ORIGIN must begin with https:// and a lowercase DNS name")
 	}
-	for _, image := range []string{c.Images.Console, c.Images.Admin} {
+	if c.Tracker != "" && !ValidDomain(c.Tracker) {
+		return errors.New(installation.TrackerHost + " must be a lowercase DNS name such as errors.example.com")
+	}
+	for _, image := range append([]string{c.Images.Console, c.Images.Admin}, c.TrackerPages...) {
 		if image != "" && !imagePattern.MatchString(image) {
 			return errors.New("the console or admin panel image is invalid")
 		}

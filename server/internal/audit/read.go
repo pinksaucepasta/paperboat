@@ -337,3 +337,24 @@ func (r Read) PackedTx(ctx context.Context, tx *db.Tx, visit func(Row)) error {
 		return true, err
 	})
 }
+
+// EachTx visits every selected event, in no order.
+func (r Read) EachTx(ctx context.Context, tx *db.Tx, visit func(Row)) error {
+	from, args := r.rows()
+	rows, err := tx.Query(ctx, `SELECT `+rowColumns+from, args...)
+	if err != nil {
+		return err
+	}
+	defer rows.Close()
+	for rows.Next() {
+		event, err := scanRow(rows)
+		if err != nil {
+			return err
+		}
+		visit(event)
+	}
+	if err := rows.Err(); err != nil {
+		return err
+	}
+	return r.PackedTx(ctx, tx, visit)
+}

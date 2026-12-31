@@ -72,7 +72,8 @@ func environmentPasswordVaultGet(service environmentVariableAPI) http.HandlerFun
 			writeError(w, r, http.StatusUnauthorized, "unauthenticated", "Authentication is required.")
 			return
 		}
-		if !requirePersonalWorkspaceTarget(w, r) {
+		// The sealed vault also holds the keys of the person's teams: a team's token cannot open the team's ENV without it.
+		if teamPin(r.Context()) == "" && !requirePersonalWorkspaceTarget(w, r) {
 			return
 		}
 		head, err := service.GetPasswordVault(r.Context(), p.User.ID)

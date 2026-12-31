@@ -228,7 +228,7 @@ type Billing struct {
 	PeriodStart       *time.Time `json:"period_start,omitempty"`
 	PeriodEnd         *time.Time `json:"period_end,omitempty"`
 	CancelAtPeriodEnd bool       `json:"cancel_at_period_end"`
-	// Addon is the team's paid SSO/SCIM add-on (sso, scim or sso_scim), empty without one.
+	// Addon is the team's paid add-on (saml), empty without one.
 	Addon string `json:"addon,omitempty"`
 	// Granted is a support comp: an active plan with no Stripe subscription behind it.
 	Granted            bool   `json:"granted"`

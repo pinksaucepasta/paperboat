@@ -929,15 +929,16 @@ CLI, and a test asserts the README table equals the code. Policy subjects (maint
 and `role:auditor` are added next to `role:owner`, `role:admin`, `role:member`; `role:member` stays
 "every active member", so a billing admin or auditor uses machines only when a rule allows it.
 
-#### SSO (SAML and OIDC through WorkOS)
+#### Company sign-in (OpenID Connect by our own server, SAML through WorkOS; user decision 2026-12-31)
 
-- **Organization.** Each team that starts SSO setup gets one WorkOS Organization (created by the
-  server, id stored on the team; deleted when the team is deleted). Nothing exists for teams that
-  never use SSO.
-- **Self-serve setup.** Owners/admins click Set up SSO (or `pb team sso setup`): the server asks
-  WorkOS for an Admin Portal link (`intent` = `domain_verification`, `sso` or `dsync`, return URL
-  = the console team Security page) and the console opens it. The customer's IT admin verifies
-  the domain with a DNS TXT record and connects the IdP there.
+- **OpenID Connect** is run by our server (`internal/oidclogin`, shared with a self-hosted server's sign-in) and opens the
+  team, as at GitHub: a domain proved by our DNS TXT record, the provider's client, a test sign-in, then the team's link
+  `/login/team/<team>`. Issuer and subject are the person; the address links only when the provider confirms it and the
+  team proved its domain. Private accounts connect only with the team's setting (default off).
+- **SAML** (paid add-on) stays at WorkOS: one Organization per team that sets it up (id stored on the team, deleted with
+  the team), set up in the Admin Portal. The team's link sends its people to that organization's sign-in.
+- **API tokens and AI agents** are approved once by their person right after a company sign-in and keep that (GitHub's
+  model for tokens of an organization); see F19-04.
 - **State** comes from the WorkOS Events API (`organization_domain.*`, `connection.*`,
   `dsync.*`), read by one server worker with a stored cursor every few seconds (config), events
   applied idempotently by event id; a full reconcile on activation and daily. No webhook to
@@ -957,7 +958,7 @@ and `role:auditor` are added next to `role:owner`, `role:admin`, `role:member`; 
   is verified. Turning it on first shows who would lose access (members without a recent SSO
   sign-in or outside the verified domains), like F18's access review, and is confirmed by digest.
 - While on, a member reaches the team (console, API, CLI, API tokens, new connections) only if
-  `sso_verified_at` is within the team's **SSO session length** (setting, default 7 days, 1–30,
+  `sso_verified_at` is within the team's **SSO session length** (setting, default 24 hours, up to 30 days,
   limits in config). It is a guardrail in maintainer's `decide()` step 1 and in the team reads, with
   the typed error `team_sso_required` and the sign-in URL; the CLI prints "Sign in through your
   company's SSO: pb login". Once the sign-in runs out, open connections end at
@@ -1047,8 +1048,8 @@ link (and open it where a browser is available). Streaming and billing stay in t
 
 #### Decisions (user, 2026-10-23)
 
-1. SSO and directory sync are available to Team workspaces with at least 10 seats (config
-   value; WorkOS bills per connection). Smaller teams see "available from 10 seats".
+1. Company sign-in with OpenID Connect and directory sync are part of the Team plan at any size; SAML is a
+   $125/month add-on (user decision 2026-12-31; before that: from 10 seats, then paid add-ons).
 2. Audit retention Free 30, Pro 90, Team 365 days (config); export and streaming Team only.
 3. Pay by invoice through Stripe only, set per customer in the Stripe dashboard; no feature of
    ours (revised 2026-10-23, see Billing).
@@ -1064,9 +1065,9 @@ destinations of one kind, custom roles, SSO for personal workspaces, mandatory M
 IdP's job), SAML-only Paperboat accounts without email.
 
 - F19-01: Roles billing and auditor with the permission matrix in one place; every team endpoint and SQL role check uses it; `role:billing`/`role:auditor` policy subjects; change role in API, CLI and console.
-- F19-02: SSO setup: team ↔ WorkOS organization, Admin Portal links for domain verification, SSO and directory sync (owners/admins only); domain, connection and directory state follow WorkOS events.
+- F19-02: Company sign-in setup (owners/admins only): with OpenID Connect by our own server a domain proved by DNS TXT, step-by-step pages per provider and a test sign-in that must succeed first; with SAML (paid add-on) Admin Portal links, whose state follows WorkOS events.
 - F19-03: SSO sign-in: a verified-domain email signs in through the team's IdP (SP- and IdP-initiated, console and `pb login`); the SSO verification is recorded per team member; JIT provisioning when enabled.
-- F19-04: Require SSO: review of who loses access before turning on; without a recent SSO sign-in the team is refused with `team_sso_required` everywhere (console, API, CLI, API tokens, new connections), and open connections end at their next check (browser and private access about 10 s, native at most 25 min); invitations limited to verified domains; owner and SSO-exempt members keep access, each bypass recorded; turning it off restores access.
+- F19-04: Require SSO: review of who loses access before turning on; without a recent SSO sign-in the team is refused with `team_sso_required` everywhere (console, API, CLI, new connections); an API token or AI agent made or approved right after a company sign-in keeps working when it runs out, one from before is refused with `team_approval_required` until its person approves it once, and stops at once on leave, removal, ban, expiry, deletion or disconnect; open connections end at their next check (browser and private access about 10 s, native at most 25 min); invitations limited to verified domains; owner and SSO-exempt members keep access, each bypass recorded; turning it off restores access.
 - F19-05: Directory provisioning: directory users become members (or held invitations until first sign-in) with the role from the group mapping; seats added automatically; directory-managed members refuse manual edits; initial and daily reconcile.
 - F19-06: Directory deprovisioning: a deleted or suspended directory user is removed within one event poll; active sessions end immediately, the member's team API tokens are revoked, shared machines leave the team; the owner is never removed; the personal account is untouched.
 - F19-07: Audit log records every access and admin event of 'Recorded' with the documented shape (actor incl. API token and directory, target, result and denial reason, IP, user agent); never contents or secrets; append-only; retention per plan from config.

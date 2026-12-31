@@ -1,4 +1,4 @@
-// Package tunneldispatch asks an online machine to do something for its own person, live, for the console: create a tunnel
+// Package tunneldispatch asks an online machine to do something for a person who may, live, for the console: create a tunnel
 // (Create) or work out its config sync (PlanConfigSync). For a tunnel the machine
 // creates it with its own signed request to POST /v1/tunnels, exactly as `pb tunnel create` on that machine does; nothing
 // is created here. The request goes over the machine's runtime ingress with a short single-use credential that is bound
@@ -37,7 +37,7 @@ const (
 
 var (
 	ErrInvalidConfiguration = errors.New("tunnel dispatcher configuration is invalid")
-	// ErrMachineOffline: the machine is not online, is not the person's own, or may not publish in the workspace.
+	// ErrMachineOffline: the machine is not online, or the person may not create tunnels on it in the workspace.
 	ErrMachineOffline = errors.New("tunnel machine is offline")
 	// ErrMachineUnreachable: the machine did not answer, or answered something unusable. It may have created the tunnel;
 	// asking again with the same idempotency key answers the same tunnel.
@@ -93,12 +93,12 @@ func New(config Config) (*Dispatcher, error) {
 	return d, nil
 }
 
-// environment is the machine's environment when the person may create tunnels on it: it is their own enrolment, which is
-// whose name the machine's proof carries, it may publish in the selected workspace, and it is online.
+// environment is the machine's environment when it is online and the person may create tunnels on it in the selected
+// workspace: their own machine, or one that team owns (the server then makes the tunnel in their name: askedByPerson).
 func (d *Dispatcher) environment(ctx context.Context, request Request) (string, error) {
 	var environment string
 	err := d.db.SQL().QueryRowContext(ctx, `SELECT m.environment_id FROM paperboat.user_machines m
- WHERE m.id=$1 AND m.user_id=$2 AND paperboat.workspace_publisher_host_capability_allowed($2,NULLIF($3,''),m.id,'tunnel_manage')
+ WHERE m.id=$1 AND (m.owner_team_id IS NULL AND m.user_id=$2 OR m.owner_team_id=NULLIF($3,'')) AND paperboat.workspace_publisher_host_capability_allowed($2,NULLIF($3,''),m.id,'tunnel_manage')
   AND m.state='online' AND m.seat_state='occupied' AND m.online AND m.revoked_at IS NULL AND m.deleted_at IS NULL AND m.disconnected_at IS NULL`,
 		request.MachineID, request.ActorID, request.TeamID).Scan(&environment)
 	if errors.Is(err, sql.ErrNoRows) {
@@ -124,7 +124,11 @@ func (d *Dispatcher) resolveRoute(ctx context.Context, request Request, asked ca
 		return route{}, err
 	}
 	found := route{EnvironmentID: environment}
-	helper, err := d.db.Queries().GetActiveHelperRouteForMachine(ctx, dbsqlc.GetActiveHelperRouteForMachineParams{MachineID: request.MachineID, AccountID: request.ActorID})
+	var account string // the one its carrier runs under
+	if err := d.db.SQL().QueryRowContext(ctx, `SELECT user_id FROM paperboat.user_machines WHERE id=$1`, request.MachineID).Scan(&account); err != nil {
+		return route{}, err
+	}
+	helper, err := d.db.Queries().GetActiveHelperRouteForMachine(ctx, dbsqlc.GetActiveHelperRouteForMachineParams{MachineID: request.MachineID, AccountID: account})
 	if errors.Is(err, sql.ErrNoRows) {
 		return route{}, ErrMachineOffline
 	}

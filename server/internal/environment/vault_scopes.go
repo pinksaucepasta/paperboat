@@ -12,9 +12,11 @@ import (
 
 	"github.com/jackc/pgx/v5"
 	"github.com/pinksaucepasta/paperboat/server/internal/audit"
+	"github.com/pinksaucepasta/paperboat/server/internal/auth"
 	"github.com/pinksaucepasta/paperboat/server/internal/config"
 	"github.com/pinksaucepasta/paperboat/server/internal/db"
 	"github.com/pinksaucepasta/paperboat/server/internal/teams"
+	"github.com/pinksaucepasta/paperboat/server/internal/workspace"
 	"github.com/pinksaucepasta/paperboat/shared/vaultprotocol"
 )
 
@@ -696,6 +698,15 @@ func (s *Service) RotateVaultTeam(ctx context.Context, account, teamID string, r
 	return out, err
 }
 
+// tokenTeam is the team whose API token the request is made with, or "": it lists and accepts what is the person's in that team only.
+func tokenTeam(ctx context.Context) string {
+	if _, token := auth.APITokenFromContext(ctx); !token {
+		return ""
+	}
+	pin, _ := workspace.Pinned(ctx)
+	return pin.TeamID
+}
+
 // ListVaultGrants lists the account's team keys in all its teams; those of a team that waits for its SSO sign-in are left out.
 func (s *Service) ListVaultGrants(ctx context.Context, account string) ([]VaultGrantState, error) {
 	out := []VaultGrantState{}
@@ -706,7 +717,7 @@ func (s *Service) ListVaultGrants(ctx context.Context, account string) ([]VaultG
 		if err != nil {
 			return err
 		}
-		rows, err := tx.Query(ctx, `SELECT g.team_id,g.membership_generation,g.team_epoch,g.document_id,g.envelope,g.sender_writer_public,g.acknowledged FROM environment_vault_team_grants g JOIN team_members m USING(team_id,account_id) JOIN environment_vault_team_members e USING(team_id,account_id) JOIN environment_vault_teams t USING(team_id) JOIN teams authority USING(team_id) JOIN users recipient ON recipient.id=g.account_id AND recipient.status='active' JOIN team_resource_bindings binding ON binding.team_id=g.team_id AND binding.resource_kind='env' AND binding.resource_id=g.team_id AND binding.active WHERE g.account_id=$1 AND m.active AND authority.deleted_at IS NULL AND NOT authority.suspended AND team_member_sso_ok(g.team_id,g.account_id) AND team_paid_entitled(g.team_id) AND e.grant_epoch=t.key_epoch AND g.team_epoch=t.key_epoch AND g.membership_generation=m.membership_generation AND g.recipient_sharing_public=$2 ORDER BY g.team_id LIMIT 129`, account, current.SharingPublicKey[:])
+		rows, err := tx.Query(ctx, `SELECT g.team_id,g.membership_generation,g.team_epoch,g.document_id,g.envelope,g.sender_writer_public,g.acknowledged FROM environment_vault_team_grants g JOIN team_members m USING(team_id,account_id) JOIN environment_vault_team_members e USING(team_id,account_id) JOIN environment_vault_teams t USING(team_id) JOIN teams authority USING(team_id) JOIN users recipient ON recipient.id=g.account_id AND recipient.status='active' JOIN team_resource_bindings binding ON binding.team_id=g.team_id AND binding.resource_kind='env' AND binding.resource_id=g.team_id AND binding.active WHERE g.account_id=$1 AND m.active AND authority.deleted_at IS NULL AND NOT authority.suspended AND team_member_sso_ok(g.team_id,g.account_id) AND team_paid_entitled(g.team_id) AND e.grant_epoch=t.key_epoch AND g.team_epoch=t.key_epoch AND g.membership_generation=m.membership_generation AND g.recipient_sharing_public=$2 AND ($3='' OR g.team_id=$3) ORDER BY g.team_id LIMIT 129`, account, current.SharingPublicKey[:], tokenTeam(ctx))
 		if err != nil {
 			return err
 		}
@@ -744,7 +755,7 @@ func (s *Service) AcknowledgeVaultGrant(ctx context.Context, account, documentID
 			return ErrPasswordVaultConflict
 		}
 		var team string
-		err = tx.QueryRow(ctx, `UPDATE environment_vault_team_grants g SET acknowledged=true FROM team_members m,environment_vault_team_members e,environment_vault_teams t,teams authority,team_resource_bindings binding,users recipient WHERE g.account_id=$1 AND g.document_id=$2 AND g.recipient_sharing_public=$3 AND m.account_id=g.account_id AND m.team_id=g.team_id AND m.active AND m.membership_generation=g.membership_generation AND e.team_id=g.team_id AND e.account_id=g.account_id AND e.grant_epoch=g.team_epoch AND t.team_id=g.team_id AND t.key_epoch=g.team_epoch AND authority.team_id=t.team_id AND authority.deleted_at IS NULL AND NOT authority.suspended AND team_paid_entitled(g.team_id) AND binding.team_id=t.team_id AND binding.resource_kind='env' AND binding.resource_id=t.team_id AND binding.active AND recipient.id=g.account_id AND recipient.status='active' RETURNING g.team_id`, account, documentID, current.SharingPublicKey[:]).Scan(&team)
+		err = tx.QueryRow(ctx, `UPDATE environment_vault_team_grants g SET acknowledged=true FROM team_members m,environment_vault_team_members e,environment_vault_teams t,teams authority,team_resource_bindings binding,users recipient WHERE g.account_id=$1 AND g.document_id=$2 AND g.recipient_sharing_public=$3 AND ($4='' OR g.team_id=$4) AND m.account_id=g.account_id AND m.team_id=g.team_id AND m.active AND m.membership_generation=g.membership_generation AND e.team_id=g.team_id AND e.account_id=g.account_id AND e.grant_epoch=g.team_epoch AND t.team_id=g.team_id AND t.key_epoch=g.team_epoch AND authority.team_id=t.team_id AND authority.deleted_at IS NULL AND NOT authority.suspended AND team_paid_entitled(g.team_id) AND binding.team_id=t.team_id AND binding.resource_kind='env' AND binding.resource_id=t.team_id AND binding.active AND recipient.id=g.account_id AND recipient.status='active' RETURNING g.team_id`, account, documentID, current.SharingPublicKey[:], tokenTeam(ctx)).Scan(&team)
 		if errors.Is(err, pgx.ErrNoRows) {
 			return ErrNotFound
 		}
@@ -1012,7 +1023,7 @@ func (s *Service) GetVaultPersonalScopes(ctx context.Context, account string) (V
 		if err != nil {
 			return err
 		}
-		rows, err := tx.Query(ctx, `SELECT workspace_id,machine_id,key_epoch,revision,document_id,writer_public FROM environment_vault_scopes scope WHERE owner_kind='personal' AND owner_id=$1 AND (machine_id='' OR EXISTS (SELECT 1 FROM user_machines m WHERE m.id=scope.machine_id AND m.deleted_at IS NULL)) ORDER BY workspace_id,machine_id LIMIT 514`, account)
+		rows, err := tx.Query(ctx, `SELECT workspace_id,machine_id,key_epoch,revision,document_id,writer_public FROM environment_vault_scopes scope WHERE owner_kind='personal' AND owner_id=$1 AND ($2='' OR workspace_id=$2) AND (machine_id='' OR EXISTS (SELECT 1 FROM user_machines m WHERE m.id=scope.machine_id AND m.deleted_at IS NULL)) ORDER BY workspace_id,machine_id LIMIT 514`, account, tokenTeam(ctx))
 		if err != nil {
 			return err
 		}

@@ -15,7 +15,7 @@ import (
 	"github.com/spf13/cobra"
 )
 
-const testHostService = `{"id":"svc_1","machine_id":"m1","machine_alias":"homelab","name":"nas","names":["nas.homelab"],"fqdn":"nas.homelab.example.test","kind":"host","scope":"machine","target":"192.168.1.20","ports":"22,80","address":"127.100.128.5","mac":"aa:bb:cc:00:11:22","can_manage":true,"reachable_by_you":true}`
+const testHostService = `{"id":"svc_1","machine_id":"m1","machine_alias":"homelab","name":"nas","names":["nas.homelab"],"fqdn":"nas.homelab.example.test","kind":"host","scope":"machine","target":"192.168.1.20","ports":"22,80","address":"127.100.128.5","mac":"aa:bb:cc:00:11:22","can_manage":true,"can_maintain":true,"reachable_by_you":true}`
 
 func servicesScreenCommand(t *testing.T, script *menuScript) (*api.Client, *cobra.Command) {
 	t.Helper()
@@ -52,7 +52,7 @@ func TestServicesScreenCopiesTheAddressFirst(t *testing.T) {
 // Someone who may only use a service gets no row that the server would refuse.
 func TestServiceMenuFollowsPermission(t *testing.T) {
 	rows := itemIDs(serviceMenuItems(api.Service{Kind: "host", Address: "127.100.128.5", FQDN: "nas.homelab.example.test", MAC: "aa:bb:cc:00:11:22"}))
-	if !slices.Equal(rows, []string{"copy:127.100.128.5", "copy:https://nas.homelab.example.test"}) {
+	if !slices.Equal(rows, []string{"copy:127.100.128.5", "copy:https://nas.homelab.example.test", "wake"}) {
 		t.Fatalf("rows %q", rows)
 	}
 }

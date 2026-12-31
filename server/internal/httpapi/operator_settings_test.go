@@ -118,7 +118,9 @@ func testOperatorAnalytics(t *testing.T, store *db.DB,
 	exec(`UPDATE installation_settings SET sealed='\x00' WHERE name='analytics'`) // the server's encryption key is another one now
 	call("GET", "", 200, `"key_lost":true`)
 	page := httptest.NewRecorder()
-	analyticsRead(&posthogquery.Live{Current: func(ctx context.Context) (posthogquery.Config, error) { return analytics.Query(ctx, store) }}, siteRead).ServeHTTP(page, httptest.NewRequest("GET", "/x", nil))
+	analyticsRead(analytics.Sources{PostHog: &posthogquery.Live{Current: func(ctx context.Context) (posthogquery.Config, error) {
+		return analytics.Query(ctx, store)
+	}}}, siteRead).ServeHTTP(page, httptest.NewRequest("GET", "/x", nil))
 	if page.Code != 503 || !strings.Contains(page.Body.String(), "Enter it again under Settings, Server") {
 		t.Fatalf("the Analytics page says %d %s", page.Code, page.Body)
 	}

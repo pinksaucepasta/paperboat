@@ -83,7 +83,7 @@ func NewWorker(database *db.DB, cfg Config, wc WorkerConfig) (*Worker, error) {
 		wc.Lookup = SystemDNS
 	}
 	if wc.Authoritative == nil {
-		wc.Authoritative = ownServersDNS
+		wc.Authoritative = OwnServersDNS
 	}
 	if wc.LockTTL <= 0 {
 		wc.LockTTL = 10 * time.Minute
@@ -380,9 +380,9 @@ func SystemDNS(ctx context.Context, name string, qtype uint16) ([]string, error)
 	return askDNS(ctx, config.Servers, config.Port, name, qtype)
 }
 
-// ownServersDNS is SystemDNS put to the name servers of name's zone, as ZoneResolver asks them for the server's own names.
+// OwnServersDNS is SystemDNS put to the name servers of name's zone, as ZoneResolver asks them for the server's own names.
 // Only public ones: anyone's domain may name any address.
-func ownServersDNS(ctx context.Context, name string, qtype uint16) ([]string, error) {
+func OwnServersDNS(ctx context.Context, name string, qtype uint16) ([]string, error) {
 	_, hosts, err := dnsrecords.Zone(ctx, net.DefaultResolver.LookupNS, name)
 	if err != nil {
 		return nil, err
@@ -439,6 +439,10 @@ func askDNS(ctx context.Context, servers []string, port, name string, qtype uint
 			case *dns.AAAA:
 				if qtype == dns.TypeAAAA {
 					out = append(out, rr.AAAA.String())
+				}
+			case *dns.TXT:
+				if qtype == dns.TypeTXT {
+					out = append(out, strings.Join(rr.Txt, ""))
 				}
 			}
 			if len(out) == maxObservedValues {

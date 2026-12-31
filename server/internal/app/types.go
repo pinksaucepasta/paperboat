@@ -6,7 +6,6 @@ import (
 	"github.com/pinksaucepasta/paperboat/server/internal/config"
 	"github.com/pinksaucepasta/paperboat/server/internal/db"
 	"github.com/pinksaucepasta/paperboat/server/internal/flowlog"
-	"github.com/pinksaucepasta/paperboat/server/internal/jobmonitor"
 	"github.com/pinksaucepasta/paperboat/server/internal/machineevents"
 	"github.com/pinksaucepasta/paperboat/server/internal/maintenance"
 	"github.com/pinksaucepasta/paperboat/server/internal/supportreport"
@@ -57,7 +56,6 @@ type App struct {
 	machineEvents        *machineevents.Hub
 	serve                func(context.Context, Running, func()) // the edition's Parts.Serve
 	supportReports       *supportreport.Service
-	healthMonitor        *jobmonitor.Monitor
 	cfg                  config.Config
 	logger               *slog.Logger
 	db                   *db.DB

@@ -10,9 +10,7 @@ import (
 	"context"
 	"crypto/subtle"
 	"errors"
-	"net/http"
 	"strings"
-	"sync"
 	"time"
 
 	"github.com/jackc/pgx/v5"
@@ -22,6 +20,7 @@ import (
 	"github.com/pinksaucepasta/paperboat/server/internal/config"
 	"github.com/pinksaucepasta/paperboat/server/internal/credentials"
 	"github.com/pinksaucepasta/paperboat/server/internal/db"
+	"github.com/pinksaucepasta/paperboat/server/internal/oidclogin"
 	"github.com/pinksaucepasta/paperboat/server/internal/operatoractions"
 	"github.com/pinksaucepasta/paperboat/server/internal/operatorauth"
 	"github.com/pinksaucepasta/paperboat/server/internal/signinrules"
@@ -89,11 +88,8 @@ type Service struct {
 	Mail config.TransactionalMail
 	// ConsoleOrigin and AdminOrigin are where links lead and the only addresses a provider sends people back to.
 	ConsoleOrigin, AdminOrigin string
-	// HTTP reaches the providers (ProviderClient).
-	HTTP *http.Client
-
-	mu    sync.Mutex
-	known map[string]knownIssuer
+	// OIDC asks the providers (ProviderClient).
+	OIDC *oidclogin.Client
 }
 
 // Outcome is how far a sign-in is, and the cookies that hold it.
@@ -207,14 +203,21 @@ func (s *Service) eventTx(ctx context.Context, tx *db.Tx, userID, event string, 
 }
 
 // confirmAddressTx is for somebody who opened a link in the mailbox of the account's address. The first time, everything that
-// could sign in before goes: whoever made the account need not be who has the mailbox.
+// could sign in before goes: whoever made the account need not be who has the mailbox. The authenticator of somebody with a role
+// in the admin panel stays: a mailbox alone must not open the panel.
 func (s *Service) confirmAddressTx(ctx context.Context, tx *db.Tx, userID string) (*auth.JoinedTeam, error) {
 	var confirmed bool
 	if err := tx.QueryRow(ctx, `SELECT email_verified FROM users WHERE id=$1`, userID).Scan(&confirmed); err != nil || confirmed {
 		return nil, err
 	}
-	if err := credentials.People.RemoveFactor(ctx, tx, userID); err != nil {
+	staff, err := operatorauth.StaffTx(ctx, tx, userID)
+	if err != nil {
 		return nil, err
+	}
+	if !staff {
+		if err := credentials.People.RemoveFactor(ctx, tx, userID); err != nil {
+			return nil, err
+		}
 	}
 	for _, query := range []string{
 		`DELETE FROM user_identities WHERE user_id=$1`,

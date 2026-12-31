@@ -77,7 +77,12 @@ func (s *Service) invitationTeam(ctx context.Context, id string) (string, error)
 const membershipLockKey, membershipLockSeed = "team-membership", 1885687002
 
 func (s *Service) inMembershipTx(ctx context.Context, fn func(context.Context, *db.Tx) error) error {
-	return s.db.InTxUnderSessionLock(ctx, membershipLockKey, membershipLockSeed, fn)
+	return MembershipTx(ctx, s.db, fn)
+}
+
+// MembershipTx is that transaction for a package without a Service (server/ee/teamidentity).
+func MembershipTx(ctx context.Context, store *db.DB, fn func(context.Context, *db.Tx) error) error {
+	return store.InTxUnderSessionLock(ctx, membershipLockKey, membershipLockSeed, fn)
 }
 
 // InMembershipTx is the transaction for making an account that may join a team with it (package signin).
@@ -336,6 +341,18 @@ func authorizeTx(ctx context.Context, tx *db.Tx, account, team, kind, id, permis
 	if err = rows.Err(); err != nil {
 		return d, err
 	}
+	rows.Close()
+	if kind == "tunnel" && permission == "use" {
+		var open bool
+		var version uint64
+		if err = tx.QueryRow(ctx, `SELECT machine_made_tunnel_open($1,$2,$3),coalesce((SELECT version FROM workspace_policies WHERE team_id=$2),0)`, account, team, id).Scan(&open, &version); err != nil {
+			return d, err
+		}
+		if open {
+			d.GrantGeneration = version // a policy save takes it away, as it does an inspect right
+			return d, nil
+		}
+	}
 	return d, ErrForbidden
 }
 func (s *Service) Authorize(ctx context.Context, account, team, kind, id, permission string) (Decision, error) {
@@ -476,7 +493,7 @@ func (s *Service) Get(ctx context.Context, account, team string) (Team, error) {
 		}
 		return nil
 	})
-	if err != nil || !out.SSORequired {
+	if err != nil || !out.SSORequired && db.Credential(ctx) == "" {
 		return out, err
 	}
 	// The SSO check records a bypass when it allows one, so it writes in its own transaction.

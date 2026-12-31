@@ -11,6 +11,7 @@ import (
 	"github.com/pinksaucepasta/paperboat/server/internal/apitokens"
 	"github.com/pinksaucepasta/paperboat/server/internal/audit"
 	"github.com/pinksaucepasta/paperboat/server/internal/auth"
+	"github.com/pinksaucepasta/paperboat/server/internal/db"
 	"github.com/pinksaucepasta/paperboat/server/internal/mcpauth"
 	"github.com/pinksaucepasta/paperboat/server/internal/workspace"
 )
@@ -62,7 +63,12 @@ func SignInCallback(service *auth.Service) http.HandlerFunc {
 			writeError(w, r, http.StatusForbidden, "oauth_state_failed", "This sign-in expired or didn’t start in this browser. Start signing in again.")
 			return
 		}
+		var open string // a broken or ended session is none
+		if _, session, err := service.AuthenticateRequest(r.Context(), r); err == nil {
+			open = session.ID
+		}
 		user, session, err := service.VerifyCallback(r.Context(), auth.CallbackInput{
+			Session:     open,
 			Code:        body.Code,
 			RedirectURI: body.RedirectURI,
 			State:       body.State,
@@ -87,6 +93,11 @@ func writeSignInFailure(w http.ResponseWriter, r *http.Request, err error) {
 	}
 	if errors.Is(err, auth.ErrIPBlocked) {
 		writeError(w, r, http.StatusForbidden, "ip_blocked", "Sign-in from this network is blocked. Contact support and quote the reference.", err)
+		return
+	}
+	if errors.Is(err, auth.ErrCompanyAccountFirst) {
+		logHTTPRejection(r, http.StatusConflict, "company_account_first", err)
+		writeError(w, r, http.StatusConflict, "company_account_first", "You already have a Paperboat account. Sign in to it first, then to your company.")
 		return
 	}
 	var verification *auth.SignInError
@@ -381,6 +392,7 @@ func unsafeMethod(method string) bool {
 func clientContext(ctx context.Context, client auth.ClientPrincipal) context.Context {
 	if client.APITokenID != "" {
 		pin := teamOrPersonal(client.APITokenTeamID)
+		ctx = db.WithCredential(ctx, client.User.ID, client.APITokenID)
 		ctx = auth.WithAPIToken(audit.WithWorkspace(audit.WithAPIToken(ctx, client.APITokenID), activityWorkspace(client.User.ID, pin)), client.APITokenID)
 		ctx = workspace.WithPin(workspace.WithContext(ctx, pin), pin)
 		if client.APITokenScoped {

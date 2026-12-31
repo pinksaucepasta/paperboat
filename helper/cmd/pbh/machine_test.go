@@ -25,7 +25,8 @@ import (
 func TestTheShownSettingsHaveNoSecret(t *testing.T) {
 	file, err := settings.Parse(strings.Join([]string{"PAPERBOAT_PARTS=server,node", "PAPERBOAT_DATABASE_DSN=postgres://u:hidden-1@db/x", "PAPERBOAT_WORKOS_API_KEY_FILE=/hidden-2",
 		"PAPERBOAT_DNS_PROVIDER=acme", "PAPERBOAT_DNS_API_TOKEN=hidden-3", "PAPERBOAT_BACKUP_TO_TYPE=sftp", "PAPERBOAT_BACKUP_TO_PASSWORD=hidden-4", "PAPERBOAT_REGISTRY_TOKEN=hidden-5",
-		"PAPERBOAT_HTTPS_PROXY=http://u:hidden-6@proxy.example.test", "PAPERBOAT_HTTP_PROXY=http://proxy.example.test", "PAPERBOAT_TYPO=hidden-7"}, "\n"))
+		"PAPERBOAT_HTTPS_PROXY=http://u:hidden-6@proxy.example.test", "PAPERBOAT_HTTP_PROXY=http://proxy.example.test", "PAPERBOAT_TYPO=hidden-7",
+		"PAPERBOAT_ERROR_TRACKER_DATABASE_DSN=postgres://u:hidden-8@db/y", "PAPERBOAT_SENTRY_DSN=https://hidden-9@tracker.example.test/7"}, "\n"))
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -36,7 +37,7 @@ func TestTheShownSettingsHaveNoSecret(t *testing.T) {
 		}
 		values[s.Name] = s.Value
 	}
-	if len(values) != 10 || values["PAPERBOAT_DNS_PROVIDER"] != "acme" || values["PAPERBOAT_HTTP_PROXY"] == "" || values["PAPERBOAT_PARTS"] != "server,node" {
+	if len(values) != 12 || values["PAPERBOAT_SENTRY_DSN"] != "tracker.example.test" || values["PAPERBOAT_DNS_PROVIDER"] != "acme" || values["PAPERBOAT_HTTP_PROXY"] == "" || values["PAPERBOAT_PARTS"] != "server,node" {
 		t.Errorf("shown %v", values)
 	}
 }
@@ -46,7 +47,7 @@ func TestAMachineWithoutTheServer(t *testing.T) {
 	for text, want := range map[string]string{
 		"PAPERBOAT_PARTS=node\n":    "PAPERBOAT_SERVER_URL is missing",
 		"PAPERBOAT_PARTS=admin\n":   "PAPERBOAT_SERVER_URL is missing",
-		"PAPERBOAT_PARTS=storage\n": "the storage only runs on the server's machine",
+		"PAPERBOAT_PARTS=tracker\n": "PAPERBOAT_SERVER_URL is missing",
 		"PAPERBOAT_PARTS=node\nPAPERBOAT_SERVER_URL=https://api.example.test\nPAPERBOAT_DATABASE_DSN=x\n": "line 3: PAPERBOAT_DATABASE_DSN belongs",
 		"PAPERBOAT_PARTS=node\nPAPERBOAT_SERVER_URL=https://api.example.test\n":                           "",
 	} {
@@ -82,6 +83,13 @@ func TestAJoinedMachineIsHeldToWhatItRuns(t *testing.T) {
 	if _, err := joinedMachine(dir2, server2.url, []installation.Part{installation.Node}); err == nil {
 		t.Error("the server taken away was accepted")
 	}
+	server3, dir3 := newMainServer(t, `["server","storage","tracker"]`), t.TempDir()
+	if _, err := containers.JoinInstallation(t.Context(), dir3, containers.Machine{ServerURL: server3.url, ControlCA: server3.ca}, "pbm_1", "a", "203.0.113.7", "1", "", "", ""); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := joinedMachine(dir3, server3.url, []installation.Part{installation.Server}); err != nil {
+		t.Errorf("the file storage and the error tracker cannot be taken away: %v", err)
+	}
 	if _, err := joinedMachine(dir, "https://other.example.test", []installation.Part{installation.Node}); err == nil {
 		t.Error("another server was accepted")
 	}
@@ -112,14 +120,14 @@ func TestAJoinedMachineIsHeldToWhatItRuns(t *testing.T) {
 
 // A line whose parts cannot run here changes nothing.
 func TestALineWithAPartThatCannotRunChangesNothing(t *testing.T) {
-	server := newMainServer(t, `["storage"]`)
+	server := newMainServer(t, `["server"]`)
 	path := filepath.Join(t.TempDir(), "etc", "paperboat.env")
 	before := settingsPath
 	settingsPath = path
 	t.Cleanup(func() { settingsPath = before })
 	fs := newJoinTestFlags(server.ca)
 	err := installMachine(t.Context(), fs, t.TempDir(), server.url, "pbm_1", containers.Images{}, false, io.Discard)
-	if err == nil || !strings.Contains(err.Error(), "the storage only runs on the server's machine") {
+	if err == nil || !strings.Contains(err.Error(), "the server only runs on the server's machine") {
 		t.Fatal(err)
 	}
 	if _, err := os.Stat(path); !os.IsNotExist(err) {

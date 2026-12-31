@@ -278,7 +278,7 @@ function MachineDialog({ machine: m, admin, close }: { machine: Machine; admin: 
 }
 
 /** What a command adds. A node is added under Regions; the database is there before the server. */
-const offered: Part[] = ["console", "admin", "watcher"]
+const offered: Part[] = ["console", "admin", "storage", "tracker", "watcher"]
 
 type Code = { command: string; expires_at: string }
 
@@ -303,6 +303,11 @@ function AddMachine({ open, onOpenChange }: { open: boolean; onOpenChange: (open
               Moving it from another server? It stays there until the new one is ready. Then take{" "}
               <span className="font-mono text-code">{pages.join(",")}</span> out of PAPERBOAT_PARTS there and run{" "}
               <span className="font-mono text-code">pbh apply</span>.
+            </p>
+          )}
+          {parts.includes("storage") && (
+            <p className="text-sm text-muted-foreground">
+              New files are stored there from then on. Files stored until now stay where they are.
             </p>
           )}
         </DialogContent>
@@ -332,6 +337,11 @@ function AddMachine({ open, onOpenChange }: { open: boolean; onOpenChange: (open
           </Label>
         ))}
       </fieldset>
+      {parts.includes("tracker") && (
+        <p className="text-sm text-muted-foreground">
+          Paperboat is away for a few seconds when the new server joins, because its database restarts.
+        </p>
+      )}
     </ActionDialog>
   )
 }

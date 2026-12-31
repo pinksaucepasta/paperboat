@@ -138,9 +138,46 @@ func TestPostgresTransferToPersonal(t *testing.T) {
 	if _, err = store.SQL().ExecContext(ctx, `INSERT INTO paperboat.user_machine_terminal_sessions(id,user_machine_id,owner_account,name) VALUES($1,$2,$3,'early')`, early, machine, enroller); err != nil {
 		t.Fatal(err)
 	}
+	// Their own private tunnel holds the move up; their browser port ends with it.
+	exec := func(query string, args ...any) {
+		t.Helper()
+		if _, e := store.SQL().ExecContext(ctx, query, args...); e != nil {
+			t.Fatal(e)
+		}
+	}
+	personal := func(id string) {
+		exec(`INSERT INTO paperboat.tunnels(id,account_id,name,access_mode,stable_endpoint_id,stable_endpoint,created_by_host_id,created_by_actor_id) VALUES($1,$2,$1,'private','endpoint_'||gen_random_uuid(),'https://'||replace($1,'_','-')||'.example.test',$3,$2)`, id, enroller, machine)
+	}
+	port := "tp_port_" + suffix
+	defer func() {
+		exec(`DELETE FROM paperboat.tunnels WHERE created_by_host_id=$1`, machine)
+		exec(`DELETE FROM paperboat.lazy_access_policies WHERE machine_id=$1`, machine)
+	}()
+	personal("tp_before_" + suffix)
+	exec(`INSERT INTO paperboat.lazy_access_policies(id,hostname,account_id,environment_id,machine_id,installation_generation,generation,target_scheme,target_address,access_mode,ownership_mode,expires_at) VALUES($1,replace($1,'_','-')||'.example.test',$2,$3,$4,7,1,'http','127.0.0.1:3000','private','persistent_port',now()+interval '1 hour')`, port, enroller, "env_"+machine, machine)
+	if err = act(enroller, machine, "transfer_to_team", "to_team_with_tunnel"); !errors.Is(err, ErrMachinePublication) {
+		t.Fatalf("moved with a private tunnel of theirs: %v", err)
+	}
+	exec(`UPDATE paperboat.tunnels SET desired_state='deleted',deleted_at=now() WHERE created_by_host_id=$1`, machine)
 	if err = act(enroller, machine, "transfer_to_team", "to_team"); err != nil {
 		t.Fatal(err)
 	}
+	attach := func(kind, id string) error {
+		got, e := s.Get(ctx, owner, team)
+		if e != nil {
+			t.Fatal(e)
+		}
+		_, e = s.Attach(ctx, owner, team, AttachRequest{OperationID: "attach_" + id, ExpectedGeneration: got.Generation, ResourceKind: kind, ResourceID: id})
+		return e
+	}
+	if err = attach("lazy_policy", port); !errors.Is(err, ErrNotFound) {
+		t.Errorf("the team takes the person's browser port: %v", err)
+	}
+	personal("tp_after_" + suffix)
+	if err = attach("tunnel", "tp_after_"+suffix); !errors.Is(err, ErrForbidden) {
+		t.Errorf("the team takes the person's private tunnel: %v", err)
+	}
+	exec(`UPDATE paperboat.tunnels SET desired_state='deleted',deleted_at=now() WHERE created_by_host_id=$1 AND deleted_at IS NULL`, machine)
 	var earlyTeam string
 	if err = store.SQL().QueryRowContext(ctx, `SELECT coalesce(owner_team_id,'') FROM paperboat.user_machine_terminal_sessions WHERE id=$1`, early).Scan(&earlyTeam); err != nil || earlyTeam != team {
 		t.Fatalf("terminal opened before the move: team %q, %v", earlyTeam, err)

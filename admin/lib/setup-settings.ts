@@ -9,6 +9,8 @@ const names: Record<string, string> = {
   BACKUP_ALSO_TO_TYPE: "Backups also go to",
   DATABASE_DSN: "Database",
   TELEMETRY: "Error reports to Paperboat",
+  SENTRY_DSN: "Error tracker",
+  ERROR_TRACKER_HOST: "Error tracker",
 }
 
 /** How a word of a variable name is written where lower case is wrong. */
@@ -56,7 +58,7 @@ export function plainName(name: string): string {
 
 /** Why it stands in the file and not on this page; the first that fits. */
 const reasons: [RegExp, string][] = [
-  [/^(SENTRY|PAGES_SENTRY)_|^TELEMETRY$/, "Errors are reported while the database is down, too."],
+  [/^(SENTRY|ERROR_TRACKER)_|^TELEMETRY$/, "Errors are reported while the database is down, too."],
   [/^BACKUP_/, "Backups go on while the server is down."],
   [/^DATABASE_/, "This page’s settings are stored there."],
   [/_PROXY$|^TRUSTED_PROXY/, "The server reaches the internet with it before it starts."],
@@ -78,3 +80,18 @@ const unshown = /^RELEASE_CHANNEL$|^DNS_(?!PROVIDER$)/
 /** Whether a setting tells somebody something: it is shown, has a value, and not the one it has anyway. */
 export const isTelling = ({ name, value, secret }: { name: string; value?: string; secret: boolean }) =>
   !unshown.test(bare(name)) && (secret || (Boolean(value) && value !== defaults[bare(name)]))
+
+type Setting = { name: string; value?: string; secret: boolean }
+
+/** The settings with one line for the error tracker that pbh runs, saying where; its address follows when somebody chose one. */
+export function withTracker(settings: Setting[], machines: { name: string; parts: string[] }[] = []): Setting[] {
+  const machine = machines.find((each) => each.parts.includes("tracker"))
+  if (!machine) return settings
+  const name = "PAPERBOAT_ERROR_TRACKER_HOST"
+  const where = machine.parts.includes("server") ? "On this machine" : machine.name
+  const address = settings.find((each) => each.name === name)?.value
+  return [
+    ...settings.filter((each) => each.name !== name),
+    { name, value: address ? `${where}, ${address}` : where, secret: false },
+  ]
+}

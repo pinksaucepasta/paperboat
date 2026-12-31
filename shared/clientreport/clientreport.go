@@ -46,8 +46,12 @@ type Report struct {
 
 // Valid is whether every field holds only what the clients' own reports can hold.
 func (r Report) Valid() bool {
-	return reporting.ValidReference(r.SupportReference) && ValidComponent(r.Component) && ValidRelease(r.Release) &&
-		Operation(r.Operation) == r.Operation && Stage(r.Stage) == r.Stage && Code(r.Code) == r.Code && ValidCause(r.Cause) &&
+	return ValidComponent(r.Component) && Operation(r.Operation) == r.Operation && Stage(r.Stage) == r.Stage && Code(r.Code) == r.Code &&
+		ValidCause(r.Cause) && r.validFields()
+}
+
+func (r Report) validFields() bool {
+	return reporting.ValidReference(r.SupportReference) && ValidRelease(r.Release) &&
 		reporting.ValidErrorType(r.ErrorType) && len(r.ErrorChain) <= reporting.MaxErrorChain &&
 		!slices.ContainsFunc(r.ErrorChain, func(name string) bool { return !reporting.ValidErrorType(name) }) &&
 		r.Errno >= 0 && r.Errno <= 65535 && (r.HTTPStatus == 0 || r.HTTPStatus >= 400 && r.HTTPStatus <= 599) &&
@@ -55,7 +59,7 @@ func (r Report) Valid() bool {
 		reporting.SafeSourceFunction(r.SourceFunction) == r.SourceFunction && r.SourceLine >= 0 && r.SourceLine <= 1_000_000
 }
 
-// ValidComponent is whether value is a program that sends reports.
+// ValidComponent is whether value is pb or the app. A node's programs are not among them: their reports come in elsewhere (NodePath).
 func ValidComponent(value string) bool { return value == CLI || value == Daemon || value == App }
 
 // ValidRelease is whether value can be a build's release name.

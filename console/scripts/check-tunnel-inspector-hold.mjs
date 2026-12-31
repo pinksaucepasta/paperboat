@@ -34,8 +34,11 @@ await page.evaluate(() => {
     if (window.__ph.at(-1) !== v) window.__ph.push(v)
   }, 100)
 })
-const capture = page.locator("label", { hasText: /^Capture$/ }).locator("[role=switch]")
-if ((await capture.getAttribute("aria-checked")) !== "true") await capture.click()
+if ((await page.locator("[data-capture]").getAttribute("data-capture")) !== "on") {
+  await page.getByRole("button", { name: "More for all requests" }).click()
+  await page.getByRole("menuitemcheckbox", { name: "Capture" }).click()
+  await page.keyboard.press("Escape")
+}
 await page.waitForTimeout(hold * 1000)
 const phases = await page.evaluate(() => window.__ph)
 pass(

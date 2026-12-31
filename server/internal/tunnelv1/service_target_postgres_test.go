@@ -240,4 +240,24 @@ func TestTunnelOfAServiceKeepsToItsWorkspaceOnPostgres(t *testing.T) {
 			t.Errorf("creating in %q: %v", team, err)
 		}
 	}
+
+	// The machine is the team's: a tunnel of its service goes on without anybody's right to it, and one of another workspace's
+	// service never does.
+	exec(`UPDATE paperboat.user_machines SET owner_team_id=$2 WHERE id=$1`, host, allows)
+	defer exec(`UPDATE paperboat.user_machines SET owner_team_id=NULL WHERE id=$1`, host)
+	for _, change := range []struct {
+		what, query, value string
+		want               bool
+	}{
+		{"its team's service", `UPDATE paperboat.machine_port_names SET owner_team_id=$2 WHERE id=$1`, allows, true},
+		{"after everybody left", `UPDATE paperboat.team_members SET active=false WHERE $1<>'' AND team_id=$2`, allows, true},
+		{"another team's service", `UPDATE paperboat.machine_port_names SET owner_team_id=$2 WHERE id=$1`, denies, false},
+		{"a personal service", `UPDATE paperboat.machine_port_names SET owner_team_id=NULL,owner_account_id=$2 WHERE id=$1`, account, false},
+	} {
+		exec(change.query, nas, change.value)
+		var stands bool
+		if err := f.database.SQL().QueryRowContext(ctx, `SELECT paperboat.tunnel_service_stands($1,$2,$3,$4,'192.168.31.20:443')`, nas, account, allows, host).Scan(&stands); err != nil || stands != change.want {
+			t.Errorf("on the team's machine, %s: stands=%v %v, want %v", change.what, stands, err, change.want)
+		}
+	}
 }

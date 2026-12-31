@@ -258,28 +258,34 @@ func ruleTargets(c *collector, x *index, groups, tags map[string][]string, p str
 }
 
 func ruleActions(c *collector, team bool, family, p string, allow []string, deny bool) []string {
-	valid := map[string][]string{"machine": slices.Concat(MachineActions, RecordingActions, NetworkActions), "resource": ResourceActions,
+	valid := map[string][]string{"machine": slices.Concat(MachineActions, RecordingActions, NetworkActions, SharedTerminalActions, UpkeepActions), "resource": ResourceActions,
 		"service": ServiceActions, "env": ENVActions}[family]
 	var out []string
 	for i, a := range allow {
 		ep := pointer(p, i)
 		switch {
 		case a == "*" && family == "machine":
-			out = append(out, MachineActions...)
-		case slices.Contains(RecordingActions, a) && family == "machine" && !team:
+			out = append(out, expandAction(a, deny)...)
+		case (slices.Contains(RecordingActions, a) || a == ActionMachineManage) && family == "machine" && !team:
 			c.add(ep, "team_only", "%q exists only in a team workspace", a)
 		case a == ActionPublishService && family == "machine" && !deny:
 			c.add(ep, "deny_only", "machine managers may publish services already; a rule can only deny publish_service")
+		case a == ActionPublicTunnel && family == "machine" && !deny:
+			c.add(ep, "deny_only", "tunnel_manage allows public tunnels already; a rule can only deny public_tunnel")
+		case a == ActionTerminalWatch && family == "machine" && !deny:
+			c.add(ep, "deny_only", "whoever a terminal is shared with may watch it already; a rule can only deny terminal_watch")
+		case a == ActionTerminalControl && family == "machine" && !deny && !team:
+			c.add(ep, "team_only", "an allow of terminal_control is for terminals shared with a team; in a personal workspace a rule can only deny it")
 		case a == ActionExitNode && family == "machine" && deny:
 			c.add(ep, "allow_only", "exit_node is allowed by rules only; leave a member out of the allow rule instead")
 		case slices.Contains(valid, a):
-			out = append(out, a)
+			out = append(out, expandAction(a, deny)...)
 		case family == "":
 			// dst already failed; the action cannot be checked against it.
 		case knownAction(a) || a == "*":
 			c.add(ep, "action_not_for_target", "%q does not apply to these targets; they allow: %s", a, strings.Join(valid, ", "))
 		default:
-			c.add(ep, "unknown_action", "unknown action %q; actions are %s", a, strings.Join(slices.Concat(MachineActions, RecordingActions, NetworkActions, ENVActions), ", "))
+			c.add(ep, "unknown_action", "unknown action %q; actions are %s", a, strings.Join(slices.Concat(MachineActions, RecordingActions, NetworkActions, SharedTerminalActions, UpkeepActions, ENVActions), ", "))
 		}
 	}
 	slices.Sort(out)
@@ -287,7 +293,7 @@ func ruleActions(c *collector, team bool, family, p string, allow []string, deny
 }
 
 func knownAction(a string) bool {
-	return slices.Contains(MachineActions, a) || slices.Contains(RecordingActions, a) || slices.Contains(NetworkActions, a) || slices.Contains(ENVActions, a)
+	return slices.Contains(MachineActions, a) || slices.Contains(RecordingActions, a) || slices.Contains(NetworkActions, a) || slices.Contains(SharedTerminalActions, a) || slices.Contains(UpkeepActions, a) || slices.Contains(ENVActions, a)
 }
 
 // Roles are the role:<name> subjects. Roles give admin rights only; machine use comes from rules.

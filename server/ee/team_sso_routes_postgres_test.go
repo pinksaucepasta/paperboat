@@ -161,7 +161,7 @@ func ssoBodies() map[string]string {
 		"POST /v1/billing/workspaces/teams/{team_id}/topups":                       pay,
 		"POST /v1/billing/workspaces/teams/{team_id}/portal":                       `{"return_url":"` + from + `"}`,
 		"POST /v1/billing/workspaces/teams/{team_id}/seats":                        `{"quantity":2}`,
-		"PUT /v1/billing/workspaces/teams/{team_id}/addon":                         `{"addon":"sso","accept_refund_policy":true}`,
+		"PUT /v1/billing/workspaces/teams/{team_id}/addon":                         `{"addon":"saml","accept_refund_policy":true}`,
 		"POST /v1/environment/teams/{team_id}/members":                             `{` + op + `,"account_id":"` + ssoBoss + `","expected_team_generation":1,"expected_membership_generation":1,"grant_envelope":"AA"}`,
 		"POST /v1/environment/teams/{team_id}/rotate":                              `{` + op + `,"expected_team_generation":1,"remove_account_ids":[],"scope_envelope":"AA","vault_envelope":"AA","grant_envelopes":[],"records":{"expected_sequence":0,"document_ids":[],"envelopes":[]}}`,
 		"PUT /v1/environment/scopes/{kind}/{owner_id}":                             `{` + op + `,"envelope":"AA"}`,
@@ -171,6 +171,8 @@ func ssoBodies() map[string]string {
 		"PUT /v1/teams/{team_id}/bucket":                                           `{"endpoint":"https://s3.example.test","region":"auto","bucket":"team-files","prefix":"","path_style":true,"access_key_id":"AKIAEXAMPLE","secret_access_key":"not-a-secret"}`,
 		"POST /v1/teams/{team_id}/grants":                                          `{` + change + `,"account_id":"` + ssoBoss + `","resource_kind":"env","resource_id":"` + ssoTeam + `","permission":"read","active":true}`,
 		"PUT /v1/teams/{team_id}/identity/exempt":                                  `{"account_id":"` + ssoAdmin + `","exempt":true}`,
+		"PUT /v1/teams/{team_id}/identity/oidc":                                    `{"kind":"other","address":"https://idp.example.test","client_id":"client","client_secret":"not-a-secret"}`,
+		"POST /v1/teams/{team_id}/identity/domains":                                `{"domain":"example.test"}`,
 		"POST /v1/teams/{team_id}/identity/portal":                                 `{"intent":"sso"}`,
 		"PUT /v1/teams/{team_id}/identity/sso":                                     `{"required":false}`,
 		"POST /v1/teams/{team_id}/invitations":                                     `{` + change + `,"email":"new@example.test"}`,
@@ -214,6 +216,7 @@ func ssoBodies() map[string]string {
 		"POST /v1/apps/{app_id}/deliveries":                                        `{"terminal_session_id":"` + ssoTerminal + `","file_count":1,"declared_bytes":1}`,
 		"POST /v1/apps/{app_id}/file-transfer-descriptor":                          `{"source_machine_id":"` + ssoMachine + `","batch_id":"ssowalk_batch","file_count":1,"transfer_mode":"automatic","declared_bytes":1}`,
 		"PUT /v1/environment/layers/{machine_id}":                                  `{` + op + `,"envelope":"AA"}`,
+		"POST /v1/teams/{team_id}/config-repositories/git":                         `{"external_ref":"https://git.example.test/a.git"}`,
 		"POST /v1/teams/{team_id}/config-repositories":                             `{"token":"x"}`,
 		"POST /v1/config-repositories":                                             `{"provider":"git","external_ref":"https://git.example.test/a.git"}`,
 		"POST /v1/config-repositories/{repository_id}/read-access":                 `{}`,
@@ -383,6 +386,7 @@ func newSSOWalk(t *testing.T) *ssoWalk {
 	cfg := config.Default()
 	cfg.Database, cfg.Extension = config.Database{Driver: "postgres", DSN: dsn}, own
 	cfg.HTTP.BrowserLoginOrigin, cfg.HTTP.AllowedOrigins = rolesOrigin, []string{rolesOrigin}
+	cfg.MCP.AuthorizationServer = "https://sign-in.example.test" // or a team's agents are not on this server
 	cfg.Secrets.EdgeControlCredential = "sso-walk-edge-credential-0123456789"
 	cfg.Secrets.SessionKeys, cfg.Secrets.EncryptionKey = []string{ssoSessionKey}, "sso-walk-encryption-key-0123456789"
 	seed, err := db.Open(cfg.Database)

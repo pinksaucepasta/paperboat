@@ -51,6 +51,15 @@ func TestSentryDSNIsStoredOwnerOnlyReplacedAndRemoved(t *testing.T) {
 	if change.apply(dir) != nil {
 		t.Fatal("removing an absent DSN failed")
 	}
+	for text, off := range map[string]bool{"PAPERBOAT_TELEMETRY=off\n": true, "PAPERBOAT_DOMAIN=pb.example.test\n": false} {
+		useSettings(t, text)
+		if change, err = (sentryChange{}).fromSettings(); err != nil || change.apply(dir) != nil {
+			t.Fatal(err)
+		}
+		if _, err := os.Stat(filepath.Join(dir, "reports-off")); (err == nil) != off {
+			t.Fatalf("%q: the relay's and edge's reports are off: %v", text, err == nil)
+		}
+	}
 }
 
 func TestSentryDSNRefusesWhatIsNotADSN(t *testing.T) {

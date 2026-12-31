@@ -58,6 +58,7 @@ func (s *Service) describeMachineAccess(ctx context.Context, account string, mac
  CASE WHEN NOT $3::boolean THEN (m.owner_team_id IS NULL AND m.user_id=$1 AND m.deleted_at IS NULL) OR machine_management_allowed($1,m.id)
       WHEN $4::text IS NULL THEN m.user_id=$1 AND m.owner_team_id IS NULL
       ELSE coalesce(m.owner_team_id=$4 AND machine_management_allowed($1,m.id),false) END,
+ m.owner_team_id IS NOT NULL AND (NOT $3::boolean OR m.owner_team_id=$4) IS TRUE AND machine_upkeep_allowed($1,m.id),
  EXISTS(SELECT 1 FROM team_resource_bindings b WHERE b.resource_kind='machine' AND b.resource_id=m.id AND b.active AND (NOT $3::boolean OR $4::text IS NULL OR b.team_id=$4)),
  coalesce(CASE WHEN $3::boolean AND $4::text IS NOT NULL THEN
    CASE WHEN team_machine_bound_for($1,$4,m.id) THEN (SELECT json_agg(capability) FROM unnest(ARRAY['terminal','exec','managed_ssh','files','tunnel_manage','private_access']) capability WHERE
@@ -71,7 +72,7 @@ func (s *Service) describeMachineAccess(ctx context.Context, account string, mac
  coalesce(l.address_slot, 0),
  EXISTS(SELECT 1 FROM paperboat.peer_network_identities n JOIN paperboat.peer_endpoint_certificates c ON c.fingerprint=n.quic_certificate_fingerprint AND c.revoked_at IS NULL AND c.expires_at>now() WHERE n.machine_id=m.id AND n.machine_generation=m.installation_generation AND n.revoked_at IS NULL),
  coalesce((SELECT json_agg(coalesce(o.team_id,'personal') ORDER BY o.team_id NULLS FIRST) FROM machine_exit_offers o WHERE o.machine_id=m.id
-  AND CASE WHEN $3::boolean THEN o.team_id IS NOT DISTINCT FROM $4 ELSE machine_management_allowed($1,m.id)
+  AND CASE WHEN $3::boolean THEN o.team_id IS NOT DISTINCT FROM $4 ELSE machine_upkeep_allowed($1,m.id)
    OR EXISTS(SELECT 1 FROM machine_exit_authorities($1,m.id) a WHERE a.team_id IS NOT DISTINCT FROM o.team_id) END),'[]'::json),
  EXISTS(SELECT 1 FROM machine_exit_authorities($1,m.id) a WHERE NOT $3::boolean OR a.team_id IS NOT DISTINCT FROM $4)
  FROM user_machines m LEFT JOIN paperboat.control_sync_leases l ON l.account_id=$1 AND l.machine_id=m.id
@@ -84,13 +85,13 @@ func (s *Service) describeMachineAccess(ctx context.Context, account string, mac
 		defer rows.Close()
 		for rows.Next() {
 			var id string
-			var manage, shared bool
+			var manage, maintain, shared bool
 			var permissions []byte
 			var slot int
 			var machineApproved bool
 			var exitOffers []byte
 			var mayExit bool
-			if err := rows.Scan(&id, &manage, &shared, &permissions, &slot, &machineApproved, &exitOffers, &mayExit); err != nil {
+			if err := rows.Scan(&id, &manage, &maintain, &shared, &permissions, &slot, &machineApproved, &exitOffers, &mayExit); err != nil {
 				return err
 			}
 			machine := byID[id]
@@ -102,7 +103,7 @@ func (s *Service) describeMachineAccess(ctx context.Context, account string, mac
 			if !scoped {
 				machine.ExitWorkspaces = offeredIn
 			}
-			machine.CanManage, machine.Shared = manage, shared
+			machine.CanManage, machine.CanMaintain, machine.Shared = manage, manage || maintain, shared
 			machine.NetworkApproved = machineApproved
 			if slot > 0 {
 				machine.AssignedIP = machineaddress.FromSlot(slot).String()
@@ -161,7 +162,7 @@ func (s *Service) holdToScope(ctx context.Context, account string, ids []string,
 		if m.OwnerAccount != account {
 			m.OwnerAccount = ""
 		}
-		m.CanManage, m.Recipe = false, ""
+		m.CanManage, m.CanMaintain, m.Recipe = false, false, ""
 		if !slices.ContainsFunc(m.Permissions, func(p string) bool { return slices.Contains([]string{"terminal", "exec", "managed_ssh", "files"}, p) }) {
 			m.WorkspaceRoot = "" // a home folder, which carries a person's name
 		}
@@ -174,7 +175,7 @@ func (s *Service) holdToScope(ctx context.Context, account string, ids []string,
 func (s *Service) hideDetails(ctx context.Context, account string, teamID any, byID map[string]*UserMachine) error {
 	var ids []string
 	for id, m := range byID {
-		if !m.CanManage && (m.Ownership != "personal" || m.OwnerAccount != account) &&
+		if !m.CanMaintain && (m.Ownership != "personal" || m.OwnerAccount != account) &&
 			!slices.ContainsFunc(m.Permissions, func(p string) bool { return p != "private_access" && p != "exit_node" }) {
 			ids = append(ids, id)
 		}

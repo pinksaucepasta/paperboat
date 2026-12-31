@@ -78,6 +78,15 @@ async function signedIn(session) {
   return page
 }
 
+/** What PAPERBOAT_SELF_HOSTED=true makes of this script: the page of a self-hosted server. */
+const selfHost = (page) =>
+  page.route("**/runtime-config.js", (route) =>
+    route.fulfill({
+      contentType: "text/javascript",
+      body: "window.__PB_CONFIG__={selfHosted:true};document.documentElement.dataset.selfHosted=''",
+    }),
+  )
+
 const open = async (path) => {
   await p.goto(ORIGIN + path)
   await p.locator("main main").waitFor()
@@ -197,16 +206,26 @@ try {
   await step(
     "a page asks for sign-in and is opened afterwards; a wrong password says so, without a reference: it is no fault of ours",
     async () => {
+      const asked = []
+      p.on("request", (r) => r.url().includes("/api/v1/auth/") && asked.push(r.url()))
       await p.goto(`${ORIGIN}/teams`)
       await p.waitForURL(/\/login/)
-      await p.fill("#email", "root@example.test")
-      await p.getByRole("button", { name: "Continue" }).click()
-      await p.fill("#password", "wrong")
-      await p.getByRole("button", { name: "Continue" }).click()
-      const said = await p.locator("[data-login-error]").textContent()
-      expect(said.includes("Sign-in failed") && !said.includes("support_"), `said ${said}`)
-      await p.fill("#password", "correct horse battery")
-      await p.getByRole("button", { name: "Continue" }).click()
+      await p.getByLabel("Email").fill("root@example.test")
+      await p.getByLabel("Password").fill("wrong")
+      await p.getByRole("button", { name: "Sign in", exact: true }).click()
+      const said = await p.locator("main").getByRole("alert").textContent()
+      expect(said.startsWith("The address or the password is wrong.") && !said.includes("support_"), `said ${said}`)
+      expect(
+        asked.length === 0 && (await p.getByRole("button", { name: /Forgot password|Continue with/ }).count()) === 0,
+        "our own cloud's panel offers a provider or a forgotten password",
+      )
+      await p.getByLabel("Password").fill("correct horse battery")
+      await p.getByRole("button", { name: "Sign in", exact: true }).click()
+      await p.getByLabel("6-digit code").waitFor()
+      await p.getByRole("button", { name: "Start again" }).click()
+      await p.getByLabel("Email").fill("root@example.test")
+      await p.getByLabel("Password").fill("correct horse battery")
+      await p.getByRole("button", { name: "Sign in", exact: true }).click()
       await p.getByLabel("6-digit code").fill("123456") // the sixth digit sends it
       await p.waitForURL(`${ORIGIN}/teams`)
       await has("Northwind Robotics")
@@ -223,9 +242,9 @@ try {
       await p.goto(`${ORIGIN}/login#invite=invite-FIXTURE-token&email=new%40example.test`)
       await p.getByText("Welcome").waitFor()
       expect(!p.url().includes("invite"), "the invitation stays in the address bar")
-      expect((await p.inputValue("#email")) === "new@example.test", "the email is not filled in")
-      await p.fill("#name", "Nadia Brandt")
-      await p.fill("#password", "a sufficiently long password")
+      expect((await p.getByLabel("Email").inputValue()) === "new@example.test", "the email is not filled in")
+      await p.getByLabel("Your name").fill("Nadia Brandt")
+      await p.getByLabel("Choose a password").fill("a sufficiently long password")
       await p.getByRole("button", { name: "Set password and continue" }).click()
       for (const width of [360, 1440]) {
         await p.setViewportSize({ width, height: 1000 })
@@ -256,13 +275,100 @@ try {
       }
       await p.getByLabel("6-digit code").fill("123456")
       await p.locator("[data-recovery-codes]").waitFor()
-      expect(
-        await p.getByRole("button", { name: "Open the panel" }).isDisabled(),
-        "it goes on before the codes were saved",
-      )
-      await p.getByRole("checkbox", { name: "I saved it" }).check()
-      await p.getByRole("button", { name: "Open the panel" }).click()
+      await p.getByRole("button", { name: "I saved them" }).click()
       await p.waitForURL(/\/overview/)
+    },
+  )
+
+  const named = (name) => p.getByRole("button", { name, exact: true })
+  const visitor = async () => {
+    fixture.failing.clear()
+    fixture.pending.clear()
+    p = await signedIn()
+  }
+  const invitedWith = async (token) => {
+    await p.goto(`${ORIGIN}/login#invite=${token}&email=new%40example.test`)
+    await p.getByLabel("Your name").fill("Nadia Brandt")
+    await p.getByLabel("Choose a password").fill("a sufficiently long password")
+    await named("Set password and continue").click()
+  }
+  await step("a server that does not answer is not a sign-in page", async () => {
+    await visitor()
+    fixture.failing.add("/v1/operator/me")
+    await p.goto(`${ORIGIN}/login`)
+    await p.locator("[data-error-block]").waitFor()
+    expect((await p.getByLabel("Password").count()) === 0, "a sign-in page although the server does not answer")
+    fixture.failing.clear()
+    await named("Retry").click()
+    await p.getByLabel("Password").waitFor()
+  })
+  await step("a used invitation leads back to the sign-in, with its address", async () => {
+    await visitor()
+    await invitedWith("used")
+    await named("Back to sign-in").click()
+    await p.getByLabel("Password", { exact: true }).waitFor()
+    expect((await p.getByLabel("Email").inputValue()) === "new@example.test", "the address is gone")
+  })
+  await step("without the authenticator's key there is no code to type, but another try", async () => {
+    await visitor()
+    fixture.failing.add("/v1/operator/mfa/enroll")
+    await invitedWith("invite-FIXTURE-token")
+    await named("Start again").waitFor()
+    expect((await p.getByLabel("6-digit code").count()) === 0, "a code field without a key")
+    fixture.failing.clear()
+    await named("Retry").click()
+    await p.getByAltText("Code for your authenticator app").waitFor()
+  })
+  await step("starting again that fails says so, stays, and keeps what the next try needs", async () => {
+    await visitor()
+    await p.goto(`${ORIGIN}/login`)
+    await p.getByLabel("Email").fill("root@example.test")
+    await p.getByLabel("Password").fill("correct horse battery")
+    await named("Sign in").click()
+    await p.getByLabel("6-digit code").waitFor()
+    fixture.failing.add("/v1/operator/logout")
+    await named("Start again").click()
+    await p.getByText("Couldn’t start again").waitFor()
+    expect(
+      (await p.context().cookies()).some((c) => c.name === "pb-admin-csrf" && c.value),
+      "the session lost its CSRF token",
+    )
+    fixture.failing.clear()
+    await named("Start again").click()
+    await p.getByLabel("Password").waitFor()
+  })
+  fixture.failing.clear()
+  fixture.pending.clear()
+
+  await step(
+    "the sign-in card: the other theme's on our own cloud, the page's own on a self-hosted server",
+    async () => {
+      p = await signedIn()
+      const looks = {}
+      for (const selfHosted of [false, true]) {
+        if (selfHosted) await selfHost(p)
+        for (const colorScheme of ["dark", "light"]) {
+          await p.emulateMedia({ colorScheme })
+          await p.goto(`${ORIGIN}/login`)
+          await p.locator(".sign-in-card h1").waitFor()
+          const [page, card, bar] = await p
+            .locator(".sign-in-page, .sign-in-card, [data-slot=sign-in-bar]")
+            .evaluateAll((all) =>
+              all.map((el) => getComputedStyle(el)).map((s) => [s.backgroundColor, s.backgroundImage]),
+            )
+          looks[`${selfHosted ? "own" : "cloud"}-${colorScheme}`] = { page, card, bar }
+        }
+      }
+      const { "cloud-dark": cd, "cloud-light": cl, "own-dark": od, "own-light": ol } = looks
+      expect(
+        cd.card[0] === ol.card[0] && cl.card[0] === od.card[0] && od.card[0] !== ol.card[0],
+        `the card's colour ${JSON.stringify(looks)}`,
+      )
+      expect(
+        [cd.bar, cl.bar, od.page, ol.page].every((s) => s[1].includes("gradient")) &&
+          [cd.page, cl.page, od.bar, ol.bar].every((s) => s[1] === "none"),
+        `where the brand's blue is ${JSON.stringify(looks)}`,
+      )
     },
   )
 
@@ -271,7 +377,19 @@ try {
   await step("the first page is the Overview, and the menu opens every page", async () => {
     await p.goto(ORIGIN)
     await p.waitForURL(`${ORIGIN}/overview`)
-    await p.getByRole("button", { name: "Problems, 3 open" }).waitFor()
+    await p.getByRole("button", { name: "Problems, 3 open" }).click()
+    await shotPair("bell")
+    const size = p.viewportSize()
+    await p.setViewportSize({ width: 360, height: 780 })
+    await p.waitForTimeout(400)
+    const panel = await p.locator('[data-slot="popover-content"]').boundingBox()
+    const gaps = [panel.x, 360 - panel.x - panel.width]
+    expect(
+      gaps.every((gap) => Math.abs(gap - 8) <= 0.5),
+      `the bell's gaps on a phone: ${gaps}`,
+    )
+    await p.keyboard.press("Escape")
+    await p.setViewportSize(size)
     const titles = await p
       .locator("nav a, [data-sidebar] a")
       .evaluateAll((links) => [...new Set(links.map((a) => new URL(a.href).pathname))].filter((path) => path !== "/"))
@@ -380,6 +498,16 @@ try {
       await has("relay chosen")
       await has("Shown to")
       await open("/errors")
+      await p.getByRole("tab", { name: "Slow requests" }).click()
+      await has("GET /v1/machines")
+      await has("9.2 s")
+      await shot("errors-slow")
+      await p.getByRole("tab", { name: "Logs" }).click()
+      await has("draining edge connection")
+      await has("Error of this request")
+      await shot("errors-logs")
+      await open("/errors?tab=logs&level=error&part=console")
+      await has("console api failure")
       await p.getByRole("tab", { name: "All failures" }).click()
       await has("PAPERBOAT-SERVER-44")
       await button("internal_error: network_timeout")
@@ -401,6 +529,20 @@ try {
   )
   await step("a server someone runs themselves shows nothing that only ours has", async () => {
     const ours = p
+    await step("a self-hosted server's panel offers its providers and a new password, and the way back", async () => {
+      p = await signedIn("nobody-selfhost")
+      await selfHost(p)
+      await p.goto(`${ORIGIN}/login`)
+      await p.getByRole("button", { name: "Continue with Pocket ID" }).waitFor()
+      await p.getByLabel("Email").fill("root@example.test")
+      await p.getByRole("button", { name: "Forgot password?" }).click()
+      const asked = p.waitForRequest((r) => r.url().endsWith("/api/v1/auth/password/forgot"))
+      await p.getByRole("button", { name: "Send link" }).click()
+      expect((await asked).postDataJSON().email === "root@example.test", "the address was not sent")
+      await p.getByText("If that address has an account, a link is on its way. It works for 20 minutes.").waitFor()
+      await p.getByRole("button", { name: "Back to sign-in" }).click()
+      await p.getByLabel("Password").waitFor()
+    })
     p = await signedIn("admin-selfhost")
     try {
       await open("/overview")
@@ -427,12 +569,11 @@ try {
       await main().getByPlaceholder("Paste a reference (support_…, request_…)").waitFor()
       expect((await p.getByRole("tab", { name: "All failures" }).count()) === 0, "an error tracker")
       await open("/analytics")
-      await has("Not available on this server")
-      await main()
-        .getByRole("button", { name: "Go to Overview" })
-        .or(main().getByRole("link", { name: "Go to Overview" }))
-        .waitFor()
-      await shot("not-on-this-server")
+      await has("From sign-up to first use")
+      await has("What they use")
+      expect((await p.getByRole("tab", { name: "Website" }).count()) === 0, "a Website tab")
+      expect((await main().getByText("PostHog").count()) === 0, "PostHog on a server without it")
+      await shot("analytics-own")
     } finally {
       await p.context().close()
       p = ours
@@ -451,6 +592,7 @@ try {
       ["/announcements", "Nothing announced yet."],
       ["/errors", "Nothing failed in the last seven days."],
       ["/audit", "Nothing yet."],
+      ["/analytics", "No numbers for this period yet."],
     ]
     try {
       for (const [path, said] of lists) {
@@ -968,10 +1110,10 @@ try {
     "three plans and their extras, one row each; each opens, and what it includes and costs can change; nothing of it on a server that sells nothing",
     async () => {
       await open("/settings?tab=plans")
-      await row("SSO + SCIM").getByText("$150 a month, $1,500 a year").waitFor()
+      await row("SAML").getByText("$125 a month, $1,250 a year").waitFor()
       await row("Pro").getByText("$8 a month, $80 a year").waitFor()
       await row("Team").getByText("$15 a month, $150 a year, per seat").waitFor()
-      expect((await rows()) === 7, `${await rows()} rows`)
+      expect((await rows()) === 5, `${await rows()} rows`)
       await p.getByRole("button", { name: "Pro", exact: true }).click()
       await dialog().getByLabel("Tunnels", { exact: true }).fill("20")
       await dialog().getByText("36 customers use more now.").waitFor()
@@ -1241,8 +1383,16 @@ try {
   })
   await step("signing out ends the session and asks to sign in again", async () => {
     await p.goto(`${ORIGIN}/users`)
-    await p.locator("[data-operator-name]").click()
-    await p.getByRole("menuitem", { name: "Sign out" }).click()
+    const signOut = async () => {
+      await p.locator("[data-operator-name]").click()
+      await p.getByRole("menuitem", { name: "Sign out" }).click()
+    }
+    fixture.failing.add("/v1/operator/logout")
+    await signOut()
+    await p.getByText("Couldn’t sign out").waitFor()
+    expect(p.url().endsWith("/users"), "it looks signed out although the session lives")
+    fixture.failing.clear()
+    await signOut()
     await p.waitForURL(/\/login/)
   })
   // ---- a server someone runs themselves
@@ -1433,6 +1583,21 @@ try {
       Object.assign(list, before)
     }
   })
+  await step("Add server says before the command is made that the error tracker stops Paperboat shortly", async () => {
+    await open("/servers")
+    await button("Add server")
+    const away = dialog().getByText("Paperboat is away for a few seconds")
+    await dialog().getByRole("checkbox", { name: "Console" }).click()
+    expect((await away.count()) === 0, "said for the console too")
+    await dialog().getByRole("checkbox", { name: "Console" }).click()
+    await dialog().getByRole("checkbox", { name: "Error tracker" }).click()
+    await away.waitFor()
+    await shot("add-server-tracker")
+    await dialog().getByRole("button", { name: "Get install command" }).click()
+    await dialog().getByRole("heading", { name: "Run this command on the new server" }).waitFor()
+    expect(JSON.stringify(sentLast().body) === JSON.stringify({ parts: ["tracker"] }), JSON.stringify(sentLast()))
+    await shot("add-server-command")
+  })
   await step("settings that are one choice are changed in their row, and the regions can be put in order", async () => {
     await open("/settings?tab=updates")
     await p.getByRole("switch", { name: "Update by itself" }).click()
@@ -1571,7 +1736,9 @@ try {
           .locator("xpath=ancestor::section[1]")
           .innerText()
         expect(
-          said.includes("DNS provider") && !/PAPERBOAT_|Error reports|token|channel/i.test(said),
+          said.includes("DNS provider") &&
+            /Error tracker[^]*tracker\.example\.test/.test(said) &&
+            !/PAPERBOAT_|Error reports|token|channel/i.test(said),
           said.replaceAll("\n", " | "),
         )
         expect(await fits(), `the page is wider than ${width}`)
@@ -1627,6 +1794,33 @@ try {
       }
     } finally {
       await p.setViewportSize({ width: 1440, height: 1000 })
+    }
+  })
+  await step("the numbers come from this server until a PostHog is connected", async () => {
+    const saved = selfhostReads["/v1/admin/settings/analytics"]
+    const before = structuredClone(saved)
+    const block = main().getByRole("heading", { name: "Analytics", exact: true }).locator("xpath=ancestor::section[1]")
+    try {
+      for (const [state, says, action] of [
+        ["own", "This server", "Connect PostHog"],
+        ["posthog", "https://eu.posthog.com, project 12345", "Analytics actions"],
+      ]) {
+        if (state === "own") for (const key of Object.keys(saved)) saved[key] = ""
+        else Object.assign(saved, before)
+        await open("/settings?tab=server")
+        await block.getByText(says, { exact: true }).waitFor()
+        await block.getByRole("button", { name: action }).waitFor()
+        await block.scrollIntoViewIfNeeded()
+        await shot(`analytics-block-${state}`)
+      }
+      await block.getByRole("button", { name: "Analytics actions" }).click()
+      await p.getByRole("menuitem", { name: "Remove" }).click()
+      await dialog().getByText("The days PostHog was connected can show lower numbers.").waitFor()
+      await shot("analytics-remove")
+      await p.keyboard.press("Escape")
+      await dialog().waitFor({ state: "detached" })
+    } finally {
+      Object.assign(saved, before)
     }
   })
   await step("PostHog keeps its key only while its address stays", async () => {

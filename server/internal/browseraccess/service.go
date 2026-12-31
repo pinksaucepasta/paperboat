@@ -276,9 +276,13 @@ type authority struct {
 	kind, id, owner, mode, nativeMode, route string
 	// gated is a public HTTP tunnel route whose page loads sign in: on the Free plan (planGated) or because
 	// its owner saved a list. Browser grants treat it as private; every other request passes at the edge.
-	gated, planGated            bool
-	machine                     string
-	ownerTeam                   string
+	gated, planGated bool
+	machine          string
+	ownerTeam        string
+	// maker is whose own the tunnel is, "" when nobody's (SQL tunnel_maker): on a machine its team owns (onTeamHost), owner is
+	// only the account it is stored under. machineMade: the team's machine made it itself.
+	maker                       string
+	onTeamHost, machineMade     bool
 	leaseOwnerSession           string
 	generation, routeGeneration int64
 	// accessGeneration fences browser sessions on a tunnel: it moves on access changes, not on ordinary edits.
@@ -630,6 +634,10 @@ func resolveResource(ctx context.Context, tx *db.Tx, host, kind, id, route strin
 	if err != nil {
 		return a, mapMissing(err)
 	}
+	if err := tx.QueryRow(ctx, `SELECT coalesce(tunnel_maker(t.id),''),coalesce(m.owner_team_id=t.owner_team_id,false),coalesce(m.owner_team_id=t.owner_team_id AND t.created_by_actor_id=m.id,false)
+ FROM tunnels t LEFT JOIN user_machines m ON m.id=t.created_by_host_id WHERE t.id=$1`, a.id).Scan(&a.maker, &a.onTeamHost, &a.machineMade); err != nil {
+		return a, mapMissing(err)
+	}
 	a.kind = "tunnel"
 	a.nativeMode = a.mode
 	if err = applyNavigationGate(ctx, tx, &a); err != nil {
@@ -676,12 +684,16 @@ func (a authority) sessionGeneration() int64 {
 	return a.generation
 }
 
+// ownerStands is the SQL test that what account $2 holds on machine $3 did not end with that account: a team's machine is the
+// team's, whoever added it.
+const ownerStands = `((SELECT status='active' FROM users WHERE id=$2) IS TRUE OR EXISTS(SELECT 1 FROM user_machines WHERE id=$3 AND owner_team_id IS NOT NULL))`
+
 func applyPrincipal(ctx context.Context, tx *db.Tx, a authority, account string) (authority, error) {
 	if resolved, handled, err := applyMachineServicePrincipal(ctx, tx, a, account); handled {
 		return resolved, err
 	}
 	var active bool
-	if err := tx.QueryRow(ctx, `SELECT (SELECT status='active' FROM users WHERE id=$1) IS TRUE AND (SELECT status='active' FROM users WHERE id=$2) IS TRUE`, account, a.owner).Scan(&active); err != nil {
+	if err := tx.QueryRow(ctx, `SELECT (SELECT status='active' FROM users WHERE id=$1) IS TRUE AND `+ownerStands, account, a.owner, a.machine).Scan(&active); err != nil {
 		return a, err
 	}
 	if !active {

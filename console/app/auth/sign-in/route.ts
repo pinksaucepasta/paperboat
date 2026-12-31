@@ -12,12 +12,14 @@ import { consoleClientIpHeaders } from "@/lib/client-ip"
 import { connection } from "next/server"
 import { outageOver, reportOutage } from "@/lib/outage-report"
 import { traceFrom } from "@/lib/error-reference"
+import { publicConfig } from "@/lib/runtime-config"
 import { maintenanceFrom } from "@/lib/maintenance"
 
 export async function GET(request: Request): Promise<Response> {
   // Every sign-in needs a fresh WorkOS state; never prerender this redirect.
   await connection()
-  const returnTo = safeReturnPath(new URL(request.url).searchParams.get("return_to"))
+  const params = new URL(request.url).searchParams
+  const returnTo = safeReturnPath(params.get("return_to"))
   try {
     const config = await controlPlaneFetch("/v1/client-configuration")
     if (await maintenanceFrom(config)) return maintenancePage(returnTo)
@@ -28,6 +30,11 @@ export async function GET(request: Request): Promise<Response> {
     }
     const clientId = process.env.WORKOS_CLIENT_ID
     if (!clientId) return failed()
+    // ?team=: the team's page (/login/team/<id>) sends the people of a SAML team to their company. Only that page: a link
+    // on another site must not sign its visitor in at a company of its choosing.
+    const team = request.headers.get("sec-fetch-site") === "same-origin" ? params.get("team") : null
+    const organization = team ? await organizationOf(team, request) : undefined
+    if (team && !organization) return failed()
     const stateResponse = await controlPlaneFetch("/v1/auth/workos/state", {
       headers: consoleClientIpHeaders(request.headers),
     })
@@ -41,11 +48,12 @@ export async function GET(request: Request): Promise<Response> {
     authorize.searchParams.set("client_id", clientId)
     authorize.searchParams.set("redirect_uri", redirectUri())
     authorize.searchParams.set("response_type", "code")
-    authorize.searchParams.set("provider", "authkit")
+    if (organization) authorize.searchParams.set("organization_id", organization)
+    else authorize.searchParams.set("provider", "authkit")
     authorize.searchParams.set("state", state)
     // ?reauth=1: an irreversible action (deleting the account) needs a real sign-in now, not a
     // reused WorkOS session; max_age=0 makes AuthKit ask again.
-    if (new URL(request.url).searchParams.get("reauth") === "1") authorize.searchParams.set("max_age", "0")
+    if (params.get("reauth") === "1") authorize.searchParams.set("max_age", "0")
 
     const response = new Response(null, { status: 302, headers: { location: authorize.toString() } })
     relayCookies(stateResponse, response)
@@ -61,6 +69,21 @@ export async function GET(request: Request): Promise<Response> {
     reportOutage("auth-sign-in", error)
     return failed()
   }
+}
+
+/** The team's organization at the hosted sign-in, when it signs in with SAML. */
+async function organizationOf(team: string, request: Request): Promise<string | undefined> {
+  const answer = await controlPlaneFetch(`/v1/auth/teams/${encodeURIComponent(team)}/start`, {
+    method: "POST",
+    headers: {
+      "content-type": "application/json",
+      origin: consoleOrigin(),
+      ...consoleClientIpHeaders(request.headers),
+    },
+    body: JSON.stringify({ account: "work" }),
+  })
+  if (!answer.ok) return undefined
+  return ((await answer.json()) as { data?: { organization?: string } }).data?.organization
 }
 
 /** Whether this server signs people in itself: `own_accounts` in the features of its client configuration. */
@@ -101,7 +124,7 @@ function ownSignIn(request: Request, returnTo: string | undefined): Response {
 }
 
 function failed(reference?: string): Response {
-  const url = new URL("/auth/failed", consoleOrigin())
+  const url = new URL(publicConfig().selfHosted ? "/login/failed" : "/auth/failed", consoleOrigin())
   if (reference) url.searchParams.set("ref", reference)
   return Response.redirect(url, 302)
 }

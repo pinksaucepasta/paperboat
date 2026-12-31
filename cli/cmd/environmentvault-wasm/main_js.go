@@ -46,6 +46,9 @@ func expose(name string, work func(string) (any, error)) {
 					if errors.Is(err, errVaultChanged) {
 						result["locked"] = true
 					}
+					if wrong := wrongSecret(""); errors.As(err, &wrong) {
+						result["refused"] = true
+					}
 				} else {
 					result["data"] = data
 				}

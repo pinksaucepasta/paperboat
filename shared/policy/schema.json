@@ -15,7 +15,7 @@
       "type": "string"
     },
     "action": {
-      "description": "What a rule gives or takes: terminal, exec, managed_ssh, files, tunnel_manage, private_access, inspect, replay, or * for all of these on machines and tags; record and recording_view for team recordings, publish_service (deny only) and exit_node (allow only) on machines and tags, never part of *; inspect and replay on tunnels; private_access on services; env_read and env_write on env:team.",
+      "description": "What a rule gives or takes: terminal, exec, managed_ssh, files, tunnel_manage, private_access, inspect, replay, or * for all of these on machines and tags; record and recording_view for team recordings, publish_service and public_tunnel (deny only), exit_node (allow only), terminal_watch (deny only), terminal_control (terminals people share) and machine_manage (look after a machine the team owns, without access to it) on machines and tags, never part of *; inspect and replay on tunnels; private_access on services; env_read and env_write on env:team.",
       "enum": [
         "*",
         "terminal",
@@ -29,7 +29,11 @@
         "record",
         "recording_view",
         "publish_service",
+        "public_tunnel",
         "exit_node",
+        "terminal_watch",
+        "terminal_control",
+        "machine_manage",
         "env_read",
         "env_write"
       ],
@@ -84,7 +88,7 @@
         },
         "branch": {
           "default": "main",
-          "description": "The Git branch to sync.",
+          "description": "The Git branch to sync; in a personal policy, left out, the one the repository is connected with.",
           "examples": [
             "main",
             "machines"
@@ -115,16 +119,17 @@
           "type": "string"
         },
         "repository": {
-          "description": "The config sync repository, as a Git URL (https://, ssh:// or user@host:path) or an absolute path.",
+          "description": "The name of a config sync repository this workspace connected: a team's own, or yours in a personal workspace.",
           "examples": [
-            "https://git.example.test/team/config.git",
-            "git@git.example.test:team/config.git"
+            "acme/config",
+            "dotfiles"
           ],
+          "maxLength": 512,
           "minLength": 1,
           "type": "string"
         },
         "sync": {
-          "description": "Starts config sync by itself on machines the team owns, and on a member's own machine after that member accepts, always as pull_only from a repository the team connected; a personal workspace refuses this key.",
+          "description": "Starts config sync by itself on machines the team owns, and on a member's own machine after that member accepts, always as pull_only from a GitHub repository the team connected; a personal workspace refuses this key.",
           "examples": [
             "pull_only"
           ],
@@ -245,7 +250,7 @@
       ],
       "properties": {
         "allow": {
-          "description": "The actions the rule gives, with exactly one of allow and deny per rule; * means every machine action but not record, recording_view, publish_service or exit_node.",
+          "description": "The actions the rule gives, with exactly one of allow and deny per rule; * means every machine action but not record, recording_view, publish_service, public_tunnel, exit_node, terminal_watch, terminal_control or machine_manage.",
           "examples": [
             [
               "terminal",
@@ -552,7 +557,7 @@
             "dst": [
               "tag:ci"
             ],
-            "repository": "https://git.example.test/team/ci-config.git"
+            "repository": "acme/ci-config"
           }
         ]
       ],
@@ -662,6 +667,15 @@
         "pattern": "^tag:[a-z0-9][a-z0-9._-]{0,62}$"
       },
       "type": "object"
+    },
+    "terminal_sharing": {
+      "default": "anyone",
+      "description": "Who a terminal may be shared with: anyone, only people who sign in (chosen by email, or the team), or off; it applies to the shares that exist too.",
+      "examples": [
+        "emails"
+      ],
+      "pattern": "^(anyone|emails|off)$",
+      "type": "string"
     },
     "tests": {
       "description": "Expectations checked each time the policy is saved; a failing test refuses the save.",

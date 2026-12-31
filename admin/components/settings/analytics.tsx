@@ -16,7 +16,7 @@ type Saved = Schemas["Analytics"]
 const path = "/v1/admin/settings/analytics"
 const target = "analytics"
 
-/** The PostHog project usage statistics go to, and the one the Analytics page reads. */
+/** Where the numbers of the Analytics page come from: this server's own counters, or a PostHog project an admin connected. */
 export function Analytics() {
   const query = useApiQuery<Saved>(["analytics-project"], path)
   const [editing, setEditing] = useEditing(query)
@@ -35,7 +35,7 @@ export function Analytics() {
                 key: "remove",
                 label: "Remove",
                 destructive: true,
-                dialog: (control) => <RemoveDialog {...control} />,
+                dialog: (control) => <RemoveDialog {...control} saved={saved} />,
               },
             ]}
           />
@@ -57,7 +57,7 @@ export function Analytics() {
               saved.key_lost && {
                 key: "key",
                 title: "The saved personal API key can no longer be read",
-                detail: "The Analytics page has no numbers until you enter it again.",
+                detail: "The Analytics page has no numbers until you enter it again or remove PostHog.",
                 action: (
                   <Button size="lg" variant="outline" onClick={() => setEditing(true)}>
                     Enter key
@@ -70,7 +70,7 @@ export function Analytics() {
             single
             rows={[
               ["Events go to", saved.events_host || "Not set"],
-              ["Numbers come from", saved.host ? `${saved.host}, project ${saved.project_id}` : "Not set"],
+              ["Numbers come from", saved.host ? `${saved.host}, project ${saved.project_id}` : "This server"],
             ]}
           />
         </>
@@ -142,11 +142,13 @@ function EditDialog({ saved, ...control }: DialogControl & { saved: Saved }) {
   )
 }
 
-const RemoveDialog = (control: DialogControl) => (
+const RemoveDialog = ({ saved, ...control }: DialogControl & { saved: Saved }) => (
   <ActionDialog
     {...control}
     title="Remove PostHog?"
-    description="No more events are sent, and the Analytics page shows no numbers."
+    description={`No more events are sent, and the Analytics page shows this server’s own numbers.${
+      saved.host ? " The days PostHog was connected can show lower numbers." : ""
+    }`}
     target={target}
     destructive
     submitLabel="Remove"

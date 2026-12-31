@@ -14,6 +14,7 @@ import (
 	"github.com/pinksaucepasta/paperboat/server/internal/config"
 	"github.com/pinksaucepasta/paperboat/server/internal/db"
 	"github.com/pinksaucepasta/paperboat/server/internal/posthogcapture"
+	"github.com/pinksaucepasta/paperboat/server/internal/productusage"
 	"github.com/pinksaucepasta/paperboat/server/internal/teams"
 	"github.com/pinksaucepasta/paperboat/server/internal/workspace"
 	"github.com/pinksaucepasta/paperboat/shared/paging"
@@ -97,6 +98,8 @@ type Service struct {
 	Debiter BandwidthDebiter
 	// Analytics is optional (nil: off): first uses of a feature go to product analytics.
 	Analytics *posthogcapture.Client
+	// Uses counts the same in the server's own database.
+	Uses *productusage.Recorder
 }
 
 func New(store *db.DB) *Service { return &Service{Store: store} }

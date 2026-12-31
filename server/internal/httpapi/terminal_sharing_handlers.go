@@ -201,6 +201,8 @@ func writeTerminalSharingMutation(w http.ResponseWriter, r *http.Request, item u
 		} else {
 			writeError(w, r, 409, "terminal_session_limit", "Terminal session sharing limit reached. End unused sharing before retrying.")
 		}
+	case errors.Is(err, teams.ErrTerminalSharingRefused):
+		writeTerminalSharingRefused(w, r)
 	case errors.Is(err, usermachines.ErrTerminalSessionEnded):
 		writeError(w, r, 409, "terminal_session_closed", "This terminal session has closed, so it cannot be shared. Start or choose a running session.")
 	case errors.Is(err, usermachines.ErrTerminalSharingNotApplied):

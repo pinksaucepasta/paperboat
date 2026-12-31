@@ -44,13 +44,13 @@ const product = (code, type, interval, amount) => ({
 })
 const personalProducts = [
   product("pro-month", "personal_subscription", "month", 900),
-  product("sso-year", "team_addon", "year", 100000),
+  product("addon-saml-year", "team_addon", "year", 125000),
   product("pro-year", "personal_subscription", "year", 9000),
   { ...product("topup", "top_up", "one_time", 500), unit_bytes: 1e11, max_quantity: 100 },
 ]
 const teamProducts = [
   product("team-month", "team_subscription", "month", 1500),
-  product("scim-year", "team_addon", "year", 100000),
+  product("addon-saml-year", "team_addon", "year", 125000),
   product("team-year", "team_subscription", "year", 15000),
   { ...product("topup", "top_up", "one_time", 500), unit_bytes: 1e11, max_quantity: 100 },
 ]
@@ -76,8 +76,7 @@ const base = {
   throttle_lifted: false,
   throttle_mbit: 10,
   relay_mbit: 100,
-  sso_addon: false,
-  scim_addon: false,
+  saml_addon: false,
 }
 const states = {
   granted: (kind) => ({

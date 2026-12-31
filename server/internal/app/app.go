@@ -10,6 +10,7 @@ import (
 	"crypto/sha256"
 	"errors"
 	"fmt"
+	"github.com/pinksaucepasta/paperboat/server/internal/emailpolicy"
 	"github.com/pinksaucepasta/paperboat/server/internal/installation"
 	"github.com/pinksaucepasta/paperboat/server/internal/ownstorage"
 	"github.com/pinksaucepasta/paperboat/server/internal/ratelimit"
@@ -55,7 +56,6 @@ import (
 	"github.com/pinksaucepasta/paperboat/server/internal/httpapi"
 	"github.com/pinksaucepasta/paperboat/server/internal/inboxdispatch"
 	"github.com/pinksaucepasta/paperboat/server/internal/inspectaccess"
-	"github.com/pinksaucepasta/paperboat/server/internal/jobmonitor"
 	"github.com/pinksaucepasta/paperboat/server/internal/lazyaccess"
 	"github.com/pinksaucepasta/paperboat/server/internal/machineevents"
 	"github.com/pinksaucepasta/paperboat/server/internal/machinelatency"
@@ -67,6 +67,7 @@ import (
 	"github.com/pinksaucepasta/paperboat/server/internal/mintwithdrawal"
 	"github.com/pinksaucepasta/paperboat/server/internal/nativeprivateaccess"
 	"github.com/pinksaucepasta/paperboat/server/internal/nodeauth"
+	"github.com/pinksaucepasta/paperboat/server/internal/oidclogin"
 	"github.com/pinksaucepasta/paperboat/server/internal/operator"
 	"github.com/pinksaucepasta/paperboat/server/internal/operatoractions"
 	"github.com/pinksaucepasta/paperboat/server/internal/operatorauth"
@@ -80,6 +81,7 @@ import (
 	"github.com/pinksaucepasta/paperboat/server/internal/posthogquery"
 	"github.com/pinksaucepasta/paperboat/server/internal/privateaccess"
 	"github.com/pinksaucepasta/paperboat/server/internal/problems"
+	"github.com/pinksaucepasta/paperboat/server/internal/productusage"
 	"github.com/pinksaucepasta/paperboat/server/internal/recipes"
 	"github.com/pinksaucepasta/paperboat/server/internal/recordings"
 	"github.com/pinksaucepasta/paperboat/server/internal/resourceusage"
@@ -106,6 +108,7 @@ import (
 	"github.com/pinksaucepasta/paperboat/server/internal/workspace"
 	"github.com/pinksaucepasta/paperboat/server/internal/workspacedomain"
 	"github.com/pinksaucepasta/paperboat/shared/configsync"
+	installed "github.com/pinksaucepasta/paperboat/shared/installation"
 	"github.com/pinksaucepasta/paperboat/shared/serverfeature"
 )
 
@@ -722,22 +725,19 @@ func New(opts Options) (*App, error) {
 		_ = store.Close()
 		return nil, err
 	}
-	supportService, err := supportreport.New(supportStore, supportreport.Config{Enabled: opts.Config.Reporting.Enabled, DSN: opts.Config.Secrets.SentryDSN, Release: opts.Config.Reporting.Release, Environment: string(opts.Config.Environment), Region: opts.Config.Reporting.Region, Instance: opts.Config.Reporting.Instance, LogsEnabled: opts.Config.Reporting.LogsEnabled, MetricsEnabled: opts.Config.Reporting.MetricsEnabled, TracesSampleRate: opts.Config.Reporting.TracesSampleRate, PlatformMetricNames: serverdiagnostics.MetricNames()})
+	trackerTransport := operatorreporting.Inside(opts.Config.Reporting.TrackerHost, opts.Config.Reporting.InternalAddress)
+	supportService, err := supportreport.New(supportStore, supportreport.Config{Transport: trackerTransport, Projects: opts.Config.Secrets.SentryProjectDSNs, Enabled: opts.Config.Reporting.Enabled, DSN: opts.Config.Secrets.SentryDSN, Release: opts.Config.Reporting.Release, Environment: string(opts.Config.Environment), Region: opts.Config.Reporting.Region, Instance: opts.Config.Reporting.Instance, LogsEnabled: opts.Config.Reporting.LogsEnabled, MetricsEnabled: opts.Config.Reporting.MetricsEnabled, TracesSampleRate: opts.Config.Reporting.TracesSampleRate, PlatformMetricNames: serverdiagnostics.MetricNames()})
 	if err != nil {
 		_ = store.Close()
 		return nil, err
 	}
 	supportService.SetLogger(opts.Logger)
-	reporterTransferred := false
-	healthMonitor, err := jobmonitor.New(jobmonitor.Config{Enabled: opts.Config.Reporting.Enabled && opts.Config.Reporting.HealthMonitor != "", DSN: opts.Config.Secrets.SentryDSN, Release: opts.Config.Reporting.Release, Environment: string(opts.Config.Environment), Slug: opts.Config.Reporting.HealthMonitor, Logger: opts.Logger})
-	if err != nil {
-		supportService.Close()
-		_ = store.Close()
-		return nil, err
+	if edgeControlService != nil {
+		edgeControlService.SetNodeReports(supportService)
 	}
+	reporterTransferred := false
 	defer func() {
 		if !reporterTransferred {
-			healthMonitor.Close()
 			supportService.Close()
 		}
 	}()
@@ -770,6 +770,7 @@ func New(opts Options) (*App, error) {
 	}
 	customerNotices := customernotices.New(store)
 	customerNotices.ConfigureMail(opts.Config.Mail)
+	emailpolicy.Configure(opts.Config.HTTP.BrowserLoginOrigin)
 	planlimits.Configure(opts.Config.Billing.Limits, consoleBillingURL(opts.Config.Mail.ConsoleOrigin))
 	planlimits.ConfigureSDKRates(opts.Config.RateLimits)
 	userMachineService.ConfigureRuntimeQuota(parts.Billing)
@@ -783,6 +784,10 @@ func New(opts Options) (*App, error) {
 	operatorService.SetReleaseDirectory(opts.Config.ReleaseDirectory)
 	resourceUsageService := resourceusage.New(store)
 	resourceUsageService.Analytics = analyticsCapture
+	productUses := productusage.NewRecorder(store)
+	analyticsSources := analytics.Sources{Own: productusage.NewReader(store),
+		PostHog: &posthogquery.Live{Current: func(ctx context.Context) (posthogquery.Config, error) { return analytics.Query(ctx, store) }}}
+	resourceUsageService.Uses = productUses
 	resourceUsageService.Debiter = parts.Billing
 	recordingService := recordings.New(store, opts.Config.Recordings, mintKeys, config.NormalizeIssuer(opts.Config.HTTP.PublicBaseURL))
 	teamBuckets := teambucket.New(store, opts.Config.Secrets.EncryptionKey)
@@ -846,7 +851,7 @@ func New(opts Options) (*App, error) {
 	var signIn *signin.Service
 	if ownAccounts {
 		signIn = &signin.Service{Store: store, Auth: authService, Devices: deviceAuthService, Operators: operatorAuthService, Teams: teamService, Key: opts.Config.Secrets.EncryptionKey, Mail: opts.Config.Mail,
-			ConsoleOrigin: opts.Config.HTTP.BrowserLoginOrigin, AdminOrigin: opts.Config.HTTP.AdminOrigin, HTTP: signin.ProviderClient()}
+			ConsoleOrigin: opts.Config.HTTP.BrowserLoginOrigin, AdminOrigin: opts.Config.HTTP.AdminOrigin, OIDC: &oidclogin.Client{HTTP: signin.ProviderClient(), Key: opts.Config.Secrets.EncryptionKey}}
 		operatorAuthService.Changed = signIn.OperatorChangedTx
 		operatorActions.UseOwnAccounts(signIn.OperatorChangedTx)
 		teamService.UseLinks()
@@ -899,7 +904,11 @@ func New(opts Options) (*App, error) {
 		mcpAuthorizer, mcpAgents = authorizer, authorizer
 	}
 	installationMachines := &installation.Machines{Store: store, Nodes: selfhostService, Now: time.Now,
-		TunnelDomain: opts.Config.Tunnel.BaseDomain, RuntimeDomain: opts.Config.RuntimeBaseDomain, ClientAddressKey: opts.Config.Secrets.ConsoleClientIPKey}
+		TunnelDomain: opts.Config.Tunnel.BaseDomain, RuntimeDomain: opts.Config.RuntimeBaseDomain, ClientAddressKey: opts.Config.Secrets.ConsoleClientIPKey,
+		OwnTracker: opts.Config.Secrets.SentryDSN != "" && opts.Config.Reporting.TrackerHost == "",
+		UseStorage: func(ctx context.Context, operator string, keys installed.StorageKeys) error {
+			return fileStorageSetting.UseMachine(ctx, operator, "https://"+installationNames(opts.Config)[installed.Storage], keys)
+		}}
 	installationCertificates, err := newInstallationCertificates(opts.Config, installationMachines)
 	if err != nil {
 		_ = store.Close()
@@ -917,7 +926,7 @@ func New(opts Options) (*App, error) {
 		accountPreferences.UseOwnRelays()
 		peerNetworkService.UseOwnRelays()
 	}
-	errorTracker := operatorreporting.New(operatorreporting.Config{BaseURL: opts.Config.Reporting.APIBaseURL, Organization: opts.Config.Reporting.Organization, Projects: opts.Config.Reporting.Projects, Token: opts.Config.Secrets.SentryAPIToken})
+	errorTracker := operatorreporting.New(operatorreporting.Config{Transport: trackerTransport, BaseURL: opts.Config.Reporting.APIBaseURL, Organization: opts.Config.Reporting.Organization, Projects: opts.Config.Reporting.Projects, Token: opts.Config.Secrets.SentryAPIToken})
 	if errorTracker != nil {
 		installationProblems.Tracker = errorTracker.Latest
 	}
@@ -940,7 +949,8 @@ func New(opts Options) (*App, error) {
 		SupportReports:           supportService,
 		OperatorInfrastructure:   infrastructureService,
 		Middleware:               parts.Middleware,
-		OperatorAnalytics:        &posthogquery.Live{Current: func(ctx context.Context) (posthogquery.Config, error) { return analytics.Query(ctx, store) }},
+		OperatorAnalytics:        analyticsSources,
+		ProductUsage:             productUses,
 		OperatorReporting:        errorTracker,
 		Operator:                 operatorService,
 		OperatorAuth:             operatorAuthService,
@@ -1043,7 +1053,7 @@ func New(opts Options) (*App, error) {
 	serverWorkers := []workers.Worker{
 		observedWorker(supportService, "worker_transactional_mail", mailService.Run, progress),
 		observedWorker(supportService, "worker_account_deletion", accountDeletionOutbox.Run, progress),
-		observedWorker(supportService, "worker_operational_health", operationalHealthWorker(supportService, healthMonitor, progress), progress),
+		observedWorker(supportService, "worker_operational_health", operationalHealthWorker(supportService, progress), progress),
 		observedWorker(supportService, "worker_breakglass", func(ctx context.Context) error { return breakGlass.Run(ctx, opts.Config.BreakGlass.Interval) }, progress),
 		observedWorker(supportService, "worker_machines", userMachineService.Worker(opts.Config.TerminalSessions.WorkerInterval), progress),
 		observedWorker(supportService, "worker_config_warnings", configAssignmentService.WarningReconciliationWorker(opts.Config.TerminalSessions.WorkerInterval), progress),
@@ -1083,6 +1093,13 @@ func New(opts Options) (*App, error) {
 		serverWorkers = append(serverWorkers, progress.Gate("analytics_capture", analyticsCapture.Run),
 			progress.Gate("analytics_tail", func(ctx context.Context) error { return posthogcapture.Tail(ctx, analyticsCapture, store.Pool()) }))
 	}
+	// The Analytics page's own numbers are counted only while the page shows them: nothing is counted twice with a PostHog connected.
+	countUses := periodicTunnelWorker(productusage.Every, func(ctx context.Context) error {
+		return productUses.Count(ctx, opts.Config.Retention.ProductUsage, analyticsSources.CountsOwn)
+	})
+	serverWorkers = append(serverWorkers, observedWorker(supportService, "worker_product_usage", func(ctx context.Context) error {
+		return errors.Join(countUses(ctx), productUses.FlushLast(ctx))
+	}, progress))
 	serverWorkers = append(serverWorkers, observedWorker(supportService, "worker_installation_updates", func(ctx context.Context) error {
 		return listenerWorker(24*time.Second, installationUpdates.Worker())(ctx)
 	}, progress))
@@ -1286,7 +1303,6 @@ func New(opts Options) (*App, error) {
 		warm:                 warmUp(store, edgeControlService, peerNetworkService, opts.Logger),
 		machineEvents:        machineEventHub,
 		supportReports:       supportService,
-		healthMonitor:        healthMonitor,
 		cfg:                  opts.Config,
 		logger:               opts.Logger,
 		db:                   store,

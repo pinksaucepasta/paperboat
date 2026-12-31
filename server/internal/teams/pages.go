@@ -57,7 +57,7 @@ func (s *Service) readPage(ctx context.Context, account, team string, fn func(co
 		}
 		return fn(ctx, tx)
 	})
-	if err != nil || !sso {
+	if err != nil || !sso && db.Credential(ctx) == "" {
 		return err
 	}
 	return s.db.InTx(ctx, func(ctx context.Context, tx *db.Tx) error { return SSOGuardTx(ctx, tx, team, account) })

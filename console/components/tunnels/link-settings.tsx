@@ -75,8 +75,9 @@ export function useLinkSettings(machine?: Machine, published?: PublishedService)
   // Set by pressing Create with something missing: from then on the fields say what.
   const [tried, setTried] = useShellState("tunnels/new-tunnel.tsx:tried", false)
 
-  // The machine signs a tunnel in its owner's name, so only they can have it create one.
-  const mine = (candidate: Machine) => candidate.owner_account === me?.id
+  // A personal machine signs a tunnel in its owner's name, so only they can have it create one. A team's makes it for
+  // whoever may create tunnels there.
+  const mine = (candidate: Machine) => Boolean(candidate.owner_team_id) || candidate.owner_account === me?.id
   const usable = (candidate: Machine) => canTunnel(candidate) && (mine(candidate) || service === "web")
   const target = chosen ?? machines.data?.find((each) => canTunnel(each) && mine(each)) ?? machines.data?.find(usable)
   const temporary = Boolean(target && me && !mine(target))

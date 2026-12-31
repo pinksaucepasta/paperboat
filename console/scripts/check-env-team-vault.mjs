@@ -62,7 +62,11 @@ async function person(state, workspace) {
       await page.getByLabel("Environment password").filter({ visible: true }).fill(secret)
       await button("Unlock").click()
     },
-    refused: () => page.getByText("That password or recovery code isn’t right.").first().waitFor(long),
+    refused: () =>
+      page
+        .getByText(/^That (password|recovery code) isn’t right\.$/)
+        .first()
+        .waitFor(long),
     /** Opens one of the page's tabs without a page load. */
     tab: (name) => page.locator("main").getByRole("link", { name, exact: true }).click(),
     settings: async (secret) => {

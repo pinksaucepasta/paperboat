@@ -29,7 +29,7 @@ export function MachineTitle({ machine }: { machine: Machine }) {
         <PageTitle dot={<MachineDot machine={machine} />} capitals={Boolean(machine.app)}>
           {machine.alias}
         </PageTitle>
-        {machine.can_manage && (
+        {machine.can_maintain && (
           <EditPencil label="Edit name" returned={editing === false} onClick={() => setEditing(true)} />
         )}
       </div>

@@ -113,7 +113,7 @@ func (s *WorkspaceService) Overview(ctx context.Context, account, team string) (
 		if err != nil {
 			return err
 		}
-		out.Limits, out.BrowserSignInRequired, out.SeatsGranted, out.SSOAddon, out.SCIMAddon = overview.Usage, overview.Gated, overview.Seats, overview.SSO, overview.SCIM
+		out.Limits, out.BrowserSignInRequired, out.SeatsGranted, out.SAMLAddon = overview.Usage, overview.Gated, overview.Seats, overview.SAML
 		addProductLimits(&out, team != "")
 		return s.usageOverviewTx(ctx, tx, &out)
 	})
@@ -697,9 +697,10 @@ func (s *WorkspaceService) reconcileSubscriptionWith(ctx context.Context, known 
 			return err
 		}
 		// A plan or state change is a product event (retention, revenue): record it so analytics and support can see it.
-		if productCode != previousProduct || current.Status != previousState {
+		first := !existingSubscription.Valid
+		if productCode != previousProduct || current.Status != previousState || first {
 			if err = audit.NewWriter(nil).WriteTx(ctx, tx, audit.Event{ActorType: audit.ActorSystem, EventType: "plan.changed", ResourceType: "billing_workspace", ResourceID: workspaceID,
-				Metadata: map[string]any{"product_code": productCode, "state": current.Status, "previous_product_code": previousProduct, "previous_state": previousState}}); err != nil {
+				Metadata: map[string]any{"product_code": productCode, "state": current.Status, "previous_product_code": previousProduct, "previous_state": previousState, "first_subscription": first}}); err != nil {
 				return err
 			}
 		}

@@ -703,6 +703,7 @@ func TestOpenAPIDocumentCoversPublicAndFrozenTargetPaths(t *testing.T) {
 		"/v1/favorites":                                                {"get", "put"},
 		"/v1/config-repositories":                                      {"get", "post"},
 		"/v1/config-repositories/{repository_id}/read-access":          {"post"},
+		"/v1/teams/{team_id}/config-repositories/git":                  {"post"},
 		"/v1/config-repositories/candidates":                           {"get"},
 		"/v1/config-repositories/{repository_id}":                      {"delete"},
 		"/v1/machines/{machine_id}/config-assignment":                  {"get", "put", "delete"},

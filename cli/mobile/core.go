@@ -10,6 +10,7 @@
 package mobile
 
 import (
+	"cmp"
 	"context"
 	"crypto/tls"
 	"encoding/json"
@@ -508,7 +509,7 @@ func (c *Core) report(area string, err error) (reference string, sent bool) {
 	if errors.As(err, &u) {
 		switch u.code {
 		case "cancelled", "access_denied", maintenance.Code, "expired", "signed_out", "forbidden", "not_found", "refused", "busy", "reconnecting", "closed", "invalid_request",
-			"machine_offline", "machine_update_required", "file_too_large", "conflict", "update_required":
+			"machine_offline", "machine_update_required", "file_too_large", "conflict", "update_required", companySignInCode:
 			return "", false
 		}
 		userCode = u.code
@@ -597,6 +598,17 @@ func (c *Core) shown(area string, err error) *userError {
 	if errors.As(u, &refused) && refused.Code == maintenance.Code {
 		u.code, u.message, u.reference = maintenance.Code, maintenanceSentence, ""
 		c.emitMaintenance()
+		return u
+	}
+	if errors.As(u, &refused) && refused.Code == api.TeamSSORequiredCode {
+		team, _ := refused.Details["team_id"].(string)
+		if s, err := c.currentSession(); err == nil {
+			if selected, _ := s.selected(); selected.ID == team {
+				team = selected.Name
+			}
+		}
+		u.code, u.message, u.reference = companySignInCode, "Your company sign-in for "+cmp.Or(team, "a team")+" has run out.", ""
+		c.emit("data.changed", map[string]any{"kinds": []string{"workspaces"}})
 		return u
 	}
 	if reference, _ := c.report(area, u); u.reference == "" { // user outcomes get none: they are not reported

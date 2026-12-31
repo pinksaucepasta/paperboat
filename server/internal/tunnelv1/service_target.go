@@ -75,12 +75,12 @@ func (input *CreateTunnelRequest) atService() error {
 	return nil
 }
 
-// serviceOriginsTx gives the new tunnel's origins the service's present address, when its account may share it from the machine.
+// serviceOriginsTx gives the new tunnel's origins the service's present address, when whoever makes it may share it from the machine.
 func serviceOriginsTx(ctx context.Context, tx *db.Tx, input *CreateRecord, team string) error {
 	if input.Service == nil {
 		return nil
 	}
-	address, err := tunnelstore.ServiceAddressTx(ctx, tx, input.Service.ID, input.Service.Port, input.AccountID, team, input.HostID, input.UDPOrigin != nil || input.Origin.Scheme == "udp")
+	address, err := tunnelstore.ServiceAddressTx(ctx, tx, input.Service.ID, input.Service.Port, input.authority(), team, input.HostID, input.UDPOrigin != nil || input.Origin.Scheme == "udp")
 	if err != nil {
 		return translate(err)
 	}
@@ -99,7 +99,7 @@ func serviceOriginsTx(ctx context.Context, tx *db.Tx, input *CreateRecord, team 
 }
 
 // routeServiceTx gives a route's origin the present address of the service it names, when the tunnel's owner may share that from
-// its machine and whoever makes the change reaches it too. The service the route has already stays as it is: servicesStandTx
+// its machine and whoever makes the change reaches it too; a team's tunnel on the team's machine asks only the latter. The service the route has already stays as it is: servicesStandTx
 // checks it before the route serves.
 func routeServiceTx(ctx context.Context, tx *db.Tx, tunnel dbsqlc.Tunnel, current dbsqlc.TunnelRoute, origin *RouteOriginRequest) error {
 	service := origin.Service
@@ -112,6 +112,13 @@ func routeServiceTx(ctx context.Context, tx *db.Tx, tunnel dbsqlc.Tunnel, curren
 	}
 	accounts := []string{tunnel.AccountID}
 	if scope, ok := ctx.Value(tunnelManagementKey{}).(tunnelManagementScope); ok && scope.actor != tunnel.AccountID {
+		teams, err := onTeamHostTx(ctx, tx, tunnel.ID)
+		if err != nil {
+			return err
+		}
+		if teams {
+			accounts = nil
+		}
 		accounts = append(accounts, scope.actor)
 	}
 	for _, account := range accounts {

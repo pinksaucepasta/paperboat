@@ -53,6 +53,7 @@ const machines = ids.map((id, i) =>
     state: "active",
     online: true,
     can_manage: true,
+    can_maintain: true,
     device_type: id,
     device_type_detected: id,
     device_type_override: null,

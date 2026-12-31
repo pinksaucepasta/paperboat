@@ -472,12 +472,12 @@ func (s *ConfigAssignmentService) unsettledTeamSyncs(ctx context.Context) ([]str
 			continue
 		}
 		type machine struct {
-			ID, Tags, URL, Branch string
-			Due, Settled          bool
-			At                    time.Time
+			ID, Tags, Repository, Branch string
+			Due, Settled                 bool
+			At                           time.Time
 		}
 		rows, err := s.store.Pool().Query(ctx, `SELECT m.id,coalesce((SELECT string_agg(t.tag,' ') FROM paperboat.workspace_policy_tags t JOIN paperboat.workspace_policies w ON w.id=t.policy_id WHERE w.team_id=$1 AND t.machine_id=m.id),''),
- coalesce(r.clone_url,''),coalesce(r.default_branch,''),
+ CASE WHEN r.credential_capability='team_repository' THEN coalesce(r.external_repository_id,'') ELSE '' END,coalesce(r.default_branch,''),
  m.online AND m.state='online' AND m.seat_state='occupied' AND m.disconnected_at IS NULL AND coalesce(m.owner_team_id=$1 OR s.accepted,false) AND coalesce(s.next_attempt_at<=$2,true),
  coalesce(a.source='team_policy' AND a.adopted_team_id=$1 AND a.revoked_at IS NULL AND a.consent_state='accepted' AND r.state='active'
   AND (coalesce(m.owner_team_id=$1,false) OR s.accepted AND s.owner_account=m.user_id AND s.repository_id=a.repository_id
@@ -505,7 +505,7 @@ func (s *ConfigAssignmentService) unsettledTeamSyncs(ctx context.Context) ([]str
 			if branch == "" {
 				branch = "main"
 			}
-			if m.Settled && branch == m.Branch && repositoryAddress(rule.Repository) == repositoryAddress(m.URL) {
+			if named, _ := policy.RepositoryRef(rule.Repository); m.Settled && branch == m.Branch && named != "" && named == m.Repository {
 				settled = append(settled, m.ID)
 			} else if m.Due {
 				start = append(start, due{m.ID, m.At})
@@ -562,8 +562,8 @@ func (s *ConfigAssignmentService) reconcileTeamSync(ctx context.Context, access 
 	if err != nil {
 		return err
 	}
-	planned, refusal, err := plan(ctx, t.userID, machineID, configsync.PlanRequest{MachineName: t.alias, RepositoryID: read.RepositoryID, CloneURL: read.CloneURL, Branch: read.Branch,
-		Transport: read.Transport, Mode: configsync.ModePullOnly, SharedConfig: read.SharedConfig, TeamPolicy: true})
+	planned, refusal, err := plan(ctx, t.userID, machineID, configsync.PlanRequest{MachineName: t.alias, RepositoryID: read.RepositoryID, RepositoryName: repository.DisplayName, CloneURL: read.CloneURL, Branch: read.Branch,
+		Transport: read.Transport, Mode: configsync.ModePullOnly, SharedConfig: read.SharedConfig, TeamPolicy: true, ReadOnly: true})
 	if refusal != "" {
 		return s.teamSyncFailed(ctx, machineID, t.rule.TeamID, refusal)
 	}

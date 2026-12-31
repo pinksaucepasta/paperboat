@@ -9,6 +9,7 @@ import (
 
 	clientapi "github.com/pinksaucepasta/paperboat/cli/internal/api"
 	clientconfig "github.com/pinksaucepasta/paperboat/cli/internal/config"
+	"github.com/pinksaucepasta/paperboat/shared/tunnelv1"
 )
 
 // The console and an agent always name the workspace of the tunnel they ask a machine for; the machine's client is bound to none.
@@ -18,6 +19,9 @@ func TestATunnelAskedOfThisMachineIsMadeInItsWorkspace(t *testing.T) {
 		var in clientapi.TunnelCreateInput
 		if r.URL.Path != "/v1/tunnels" || json.NewDecoder(r.Body).Decode(&in) != nil {
 			t.Errorf("asked %s %s", r.Method, r.URL.Path)
+		}
+		if r.Header.Get(tunnelv1.AskedByHeader) != "asked-with" {
+			t.Errorf("the person who asked was not passed on")
 		}
 		query, body = r.URL.Query().Get("workspace"), in.Workspace
 		w.Header().Set("Content-Type", "application/json")
@@ -31,7 +35,7 @@ func TestATunnelAskedOfThisMachineIsMadeInItsWorkspace(t *testing.T) {
 		_, err := create(t.Context(), clientapi.TunnelCreateInput{
 			Workspace: workspace, Name: "demo", AccessMode: "private",
 			Origin: clientapi.TunnelOriginInput{Scheme: "http", Address: "127.0.0.1:8080"},
-		}, "create_1")
+		}, "create_1", "asked-with")
 		var refused *clientapi.APIError
 		if !errors.As(err, &refused) || refused.Code != "tunnel_limit_reached" {
 			t.Fatalf("%s: the server was not asked: %v", workspace, err)

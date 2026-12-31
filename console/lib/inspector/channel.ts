@@ -53,6 +53,8 @@ const refusals: Record<string, string> = {
   inspector_expired: "The service isn’t being served right now. Try again when it’s back.",
   inspector_generation_stale: "The route changed since this request was captured.",
   inspector_replay_ambiguous: "The service didn’t answer. It may have received the request.",
+  inspector_not_found: "The machine no longer keeps this request.",
+  raw_too_large: "The body is too long to send.",
   inspector_busy: "Another replay is still running. Try again in a moment.",
 }
 

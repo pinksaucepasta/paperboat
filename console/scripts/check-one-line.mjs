@@ -350,6 +350,7 @@ async function network(context, page, view) {
     ports: "",
     host_count: 1,
     can_manage: true,
+    can_maintain: true,
     reachable_by_you: true,
     created_by: { id: "acc_0", display_name: "Ana Kovač", email: "ana@example.test" },
     created_at: "2026-01-01T00:00:00Z",
@@ -421,6 +422,7 @@ async function table(context, page, view) {
     machine_id: "m1",
     machine_alias: "victus-win",
     can_manage: true,
+    can_maintain: true,
     reachable_by_you: true,
     created_by: { id: "acc_0", display_name: "Ana Kovač", email: "ana@example.test" },
     created_at: "2026-01-01T00:00:00Z",
@@ -632,6 +634,18 @@ async function accessDialog(context, page, view) {
   await shot(page, `access-dialog-${view}`)
   await dialog.getByRole("button", { name: "Everyone in the team" }).click()
   const search = page.getByPlaceholder("Search members")
+  await page.getByRole("option", { name: "Ana Kovač" }).click()
+  await search.press("Escape")
+  await dialog.getByText("Always allowed: owns this machine", { exact: true }).waitFor()
+  pass(
+    `${view}: the owner of the machine always has its tunnels`,
+    (await box("Tunnels").getAttribute("aria-checked")) === "true" &&
+      (await box("Tunnels").getAttribute("aria-disabled")) === "true" &&
+      (await box("SSH").getAttribute("aria-disabled")) !== "true",
+  )
+  await shot(page, `access-owner-${view}`)
+  await dialog.getByRole("button", { name: "Ana Kovač" }).click()
+  await page.getByRole("option", { name: "Ana Kovač" }).click()
   await search.fill("ben")
   await page.getByRole("option", { name: "Chloe Martin" }).waitFor({ state: "detached" })
   await shot(page, `access-people-search-${view}`)
@@ -728,6 +742,7 @@ async function search(context, page, view) {
     machine_id: "m1",
     machine_alias: "homelab",
     can_manage: true,
+    can_maintain: true,
     reachable_by_you: true,
     created_by: { id: "acc_0", display_name: "Ana Kovač", email: "ana@example.test" },
     created_at: "2026-01-01T00:00:00Z",

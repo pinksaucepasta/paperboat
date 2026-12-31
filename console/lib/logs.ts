@@ -153,6 +153,7 @@ export function actorName(event: ActivityEvent, meId?: string, memberNames?: Rea
   if (actor.kind === "directory") return "Directory sync"
   if (actor.kind === "operator") return "Paperboat"
   if (actor.kind === "deleted_user") return "Deleted user"
+  if (actor.kind === "machine") return actor.display_name || "A machine"
   const person = actor.id === meId ? "You" : (memberNames?.get(actor.id) ?? actor.display_name ?? actor.email)
   if (actor.kind === "api_token") return person ? `${person} (API token)` : "API token"
   if (actor.kind === "recipe") return person ? `${person} (recipe)` : "Recipe"
@@ -326,7 +327,7 @@ export function targetHref(target: ActivityEvent["target"] | undefined): string 
 const reasons: Record<string, string> = {
   policy: "Blocked by the access policy",
   machine_not_in_workspace: "Machine is not in this workspace",
-  team_sso_required: "Needs an SSO sign-in",
+  team_sso_required: "Needs company sign-in",
   not_found: "Not found",
   header_invalid: "Malformed request",
   deadline_passed: "Request expired",

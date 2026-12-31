@@ -65,7 +65,17 @@ func TestGuestTicketsPostgres(t *testing.T) {
 			t.Fatalf("wrong resource/origin admitted: %v", err)
 		}
 	}
-	used, err := tickets.Consume(ctx, first.Value, in.Origin, terminal)
+	// A code that lets people type, where the machine's policy lets them only watch: the guest gets in, watching.
+	exec(`UPDATE terminal_code_access SET role='interactive' WHERE terminal_session_id=$1`, terminal)
+	exec(`INSERT INTO workspace_policies(owner_account,version,source,digest) VALUES($1,1,'{}','x')`, user)
+	exec(`INSERT INTO workspace_policy_rules(policy_id,rule,deny,subject_kind,subject_id,target_kind,target_id,action,ports) SELECT id,0,true,'all','','all_machines','','terminal_control',int4range(1,65536) FROM workspace_policies WHERE owner_account=$1`, user)
+	used, err := tickets.Consume(ctx, issue().Value, in.Origin, terminal)
+	if err != nil || used.Role != "viewer" {
+		t.Fatalf("a guest the policy lets only watch: %+v %v", used, err)
+	}
+	exec(`DELETE FROM workspace_policies WHERE owner_account=$1`, user)
+	exec(`UPDATE terminal_code_access SET role='viewer' WHERE terminal_session_id=$1`, terminal)
+	used, err = tickets.Consume(ctx, first.Value, in.Origin, terminal)
 	if err != nil || used.GuestSessionID != guest || used.UserID != "" || used.BrowserSessionID != "" || used.Role != "viewer" || used.PolicyGeneration != 2 || used.BrowserPublicKeySHA256 != testBrowserKeyDigest {
 		t.Fatalf("guest ticket binding: %+v %v", used, err)
 	}

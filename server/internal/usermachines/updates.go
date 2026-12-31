@@ -265,7 +265,7 @@ func (s *Service) FleetUpdateSummary(ctx context.Context, userID string, options
   SELECT 1 FROM teams t JOIN team_members member USING(team_id)
   WHERE t.team_id=$4 AND t.deleted_at IS NULL AND NOT t.suspended
    AND member.account_id=$1 AND member.active)
-  AND ((m.owner_team_id=$4 AND machine_management_allowed($1,m.id))
+  AND ((m.owner_team_id=$4 AND machine_upkeep_allowed($1,m.id))
    OR EXISTS(SELECT 1 FROM unnest(ARRAY['terminal','exec','managed_ssh','files','tunnel_manage']) capability
     WHERE team_machine_capability_allowed($1,$4,m.id,capability)))))
  AND ($2='' OR position(lower($2) in lower(m.id||' '||m.alias))>0)
@@ -341,7 +341,7 @@ func (s *Service) RequestMaintenanceApproval(ctx context.Context, userID, userMa
 		if err := teams.Lock(ctx, tx); err != nil {
 			return err
 		}
-		machine, err := tx.Queries().GetUserMachineForUpdate(ctx, dbsqlc.GetUserMachineForUpdateParams{ID: userMachineID, UserID: userID})
+		machine, err := tx.Queries().GetUserMachineForUpkeep(ctx, dbsqlc.GetUserMachineForUpkeepParams{ID: userMachineID, UserID: userID})
 		if errors.Is(err, sql.ErrNoRows) {
 			return ErrNotFound
 		}
@@ -400,7 +400,7 @@ func (s *Service) ListMaintenanceApprovals(ctx context.Context, userID, userMach
 		if err := teams.Lock(ctx, tx); err != nil {
 			return err
 		}
-		if _, err := tx.Queries().GetUserMachineForUpdate(ctx, dbsqlc.GetUserMachineForUpdateParams{ID: userMachineID, UserID: userID}); errors.Is(err, sql.ErrNoRows) {
+		if _, err := tx.Queries().GetUserMachineForUpkeep(ctx, dbsqlc.GetUserMachineForUpkeepParams{ID: userMachineID, UserID: userID}); errors.Is(err, sql.ErrNoRows) {
 			return ErrNotFound
 		} else if err != nil {
 			return err

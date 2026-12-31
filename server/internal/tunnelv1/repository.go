@@ -111,25 +111,27 @@ type TunnelRepository interface {
 }
 
 type CreateRecord struct {
-	OperationID         string
-	TunnelID            string
-	StableEndpointID    string
-	StableEndpoint      string
-	AccountID           string
-	Name                string
-	AccessMode          string
-	Origin              OriginRequest
-	UDPOrigin           *OriginRequest // a second route, next to a public TCP one
-	Service             *ServiceTarget // the published service both open
-	Region              string
-	ChosenAddress       bool // StableEndpoint is the label its creator typed, not a random one
-	ExpiresAt           sql.NullTime
-	IdempotencyKey      string
-	RequestHash         [sha256.Size]byte
-	ActorID             string
-	AuditActorID        string
-	ActorType           string
-	HostID              string
+	OperationID      string
+	TunnelID         string
+	StableEndpointID string
+	StableEndpoint   string
+	AccountID        string
+	Name             string
+	AccessMode       string
+	Origin           OriginRequest
+	UDPOrigin        *OriginRequest // a second route, next to a public TCP one
+	Service          *ServiceTarget // the published service both open
+	Region           string
+	ChosenAddress    bool // StableEndpoint is the label its creator typed, not a random one
+	ExpiresAt        sql.NullTime
+	IdempotencyKey   string
+	RequestHash      [sha256.Size]byte
+	ActorID          string
+	AuditActorID     string
+	ActorType        string
+	HostID           string
+	// OnTeamHost: a team owns the machine. AccountID is then the account its carrier runs under, and the rights are ActorID's.
+	OnTeamHost          bool
 	RequestID           string
 	CorrelationID       string
 	SourceMachineID     string
@@ -138,6 +140,14 @@ type CreateRecord struct {
 	PublicTCPPortMin    int32
 	PublicTCPPortMax    int32
 	NewID               func(prefix string) (string, error)
+}
+
+// authority is whose rights the create rests on: an account, or a team's machine acting for its team.
+func (input CreateRecord) authority() string {
+	if input.OnTeamHost {
+		return input.ActorID
+	}
+	return input.AccountID
 }
 
 type PatchRecord struct {
@@ -250,15 +260,14 @@ func verifyHostWithQueries(ctx context.Context, queries *dbsqlc.Queries, account
 	return translate(err)
 }
 
-// HostTeamOwnedError is ErrHostNotFound for a machine that belongs to a team: it has no tunnel access of its own,
-// only the team's machine grants, and the owner needs to be told that instead of a bare "forbidden".
+// HostTeamOwnedError is ErrHostNotFound for a machine that belongs to a team, whose policy allows no such tunnel there.
 type HostTeamOwnedError struct{ Team string }
 
 func (e *HostTeamOwnedError) Error() string { return "host machine is owned by team " + e.Team }
 func (e *HostTeamOwnedError) Unwrap() error { return ErrHostNotFound }
 
 // deniedHost explains why a host may not create tunnels: ErrHostNotFound, or HostTeamOwnedError when the
-// account's own machine belongs to a team.
+// machine itself or the account that added it asked, and it belongs to a team.
 func deniedHost(ctx context.Context, queries *dbsqlc.Queries, accountID, hostID string) error {
 	team, err := queries.GetTeamOwnerOfHostV1(ctx, dbsqlc.GetTeamOwnerOfHostV1Params{HostID: hostID, AccountID: accountID})
 	if errors.Is(err, pgx.ErrNoRows) || (err == nil && team == "") {
@@ -280,7 +289,11 @@ func (r *SQLRepository) Get(ctx context.Context, accountID, tunnelID string) (db
 			actor = management.actor
 		}
 		var allowed bool
-		if err := r.db.Pool().QueryRow(ctx, `SELECT EXISTS(SELECT 1 FROM paperboat.tunnels WHERE id=$3 AND account_id=$4 AND paperboat.workspace_tunnel_management_allowed($1,$2,id))`, actor, nullableString(ws.TeamID), tunnelID, accountID).Scan(&allowed); err != nil {
+		right := `paperboat.workspace_tunnel_management_allowed($1,$2,id)`
+		if ctx.Value(tunnelEndKey{}) != nil {
+			right = `paperboat.tunnel_end_allowed($1,true,$2,id)`
+		}
+		if err := r.db.Pool().QueryRow(ctx, `SELECT EXISTS(SELECT 1 FROM paperboat.tunnels WHERE id=$3 AND account_id=$4 AND `+right+`)`, actor, nullableString(ws.TeamID), tunnelID, accountID).Scan(&allowed); err != nil {
 			return dbsqlc.Tunnel{}, err
 		}
 		if !allowed {
@@ -364,23 +377,26 @@ func (r *SQLRepository) DefaultTunnelAccess(ctx context.Context, account string)
 	return access.Tunnels, err
 }
 
-// authorizeHostTx checks, in the transaction that makes a lasting tunnel, that the account may have one with this access on
-// the machine for the selected workspace, and locks the machine's identity against a concurrent revoke or delete.
-func authorizeHostTx(ctx context.Context, tx *db.Tx, account, host, access string) error {
+// authorizeHostTx checks, in the transaction that makes a lasting tunnel, that actor (an account, or the host itself for the
+// team that owns it) may have one with this access on the machine for the selected workspace, and locks the machine's identity
+// against a concurrent revoke or delete.
+func authorizeHostTx(ctx context.Context, tx *db.Tx, actor, host, access string) error {
 	queries := tx.Queries()
 	if ws, selected := workspace.FromContext(ctx); selected {
 		if err := teams.LockFor(ctx, tx, ws.TeamID); err != nil {
 			return err
 		}
-		if err := workspace.ValidateTx(ctx, tx, account, ws); err != nil {
-			return err
+		if actor != host { // no person: nobody's membership or sign-in is asked for
+			if err := workspace.ValidateTx(ctx, tx, actor, ws); err != nil {
+				return err
+			}
 		}
 		var allowed bool
-		if err := tx.QueryRow(ctx, `SELECT workspace_publisher_host_capability_allowed($1,$2,$3,'tunnel_manage')`, account, nullableString(ws.TeamID), host).Scan(&allowed); err != nil {
+		if err := tx.QueryRow(ctx, `SELECT workspace_publisher_host_capability_allowed($1,$2,$3,'tunnel_manage')`, actor, nullableString(ws.TeamID), host).Scan(&allowed); err != nil {
 			return err
 		}
 		if !allowed {
-			return deniedHost(ctx, queries, account, host)
+			return deniedHost(ctx, queries, actor, host)
 		}
 		if err := tunnelstore.RequireWorkspacePublisherEntitlementTx(ctx, tx, ws.TeamID); err != nil {
 			return err
@@ -389,17 +405,17 @@ func authorizeHostTx(ctx context.Context, tx *db.Tx, account, host, access strin
 			return err
 		}
 	}
-	// Public publication always requires the personal target owner.
 	if access == AccessPublic {
-		var personal bool
-		if err := tx.QueryRow(ctx, `SELECT EXISTS(SELECT 1 FROM user_machines WHERE id=$1 AND user_id=$2 AND owner_team_id IS NULL)`, host, account).Scan(&personal); err != nil {
+		ws, _ := workspace.FromContext(ctx)
+		var public bool
+		if err := tx.QueryRow(ctx, `SELECT coalesce((SELECT tunnel_public_allowed($1,coalesce($3,m.owner_team_id),m.id) FROM user_machines m WHERE m.id=$2),false)`, actor, host, nullableString(ws.TeamID)).Scan(&public); err != nil {
 			return err
 		}
-		if !personal {
+		if !public {
 			return ErrMachinePublicationDenied
 		}
 	}
-	return verifyHostWithQueries(ctx, queries, account, host)
+	return verifyHostWithQueries(ctx, queries, actor, host)
 }
 
 func (r *SQLRepository) Create(ctx context.Context, input CreateRecord) (MutationRecord, error) {
@@ -413,7 +429,7 @@ func (r *SQLRepository) Create(ctx context.Context, input CreateRecord) (Mutatio
 		}
 		queries := tx.Queries()
 		ws, selected := workspace.FromContext(ctx)
-		if err := authorizeHostTx(ctx, tx, input.AccountID, input.HostID, input.AccessMode); err != nil {
+		if err := authorizeHostTx(ctx, tx, input.authority(), input.HostID, input.AccessMode); err != nil {
 			return err
 		}
 		operation, replayed, err := beginOperation(ctx, queries, operationInput{
@@ -431,7 +447,8 @@ func (r *SQLRepository) Create(ctx context.Context, input CreateRecord) (Mutatio
 			if getErr != nil {
 				return translate(getErr)
 			}
-			if selected && tunnel.OwnerTeamID != nullableString(ws.TeamID) {
+			// One account can have added several teams' machines: a key repeated from another machine is another request.
+			if selected && tunnel.OwnerTeamID != nullableString(ws.TeamID) || tunnel.CreatedByHostID != input.HostID {
 				return ErrIdempotencyConflict
 			}
 			result = MutationRecord{Tunnel: tunnel, Operation: operation, Replayed: true}
@@ -478,7 +495,7 @@ func (r *SQLRepository) Create(ctx context.Context, input CreateRecord) (Mutatio
 			return translate(err)
 		}
 		if selected && ws.TeamID != "" {
-			if err := tunnelstore.BindWorkspacePublisherTx(ctx, tx, ws.TeamID, "tunnel", tunnel.ID, input.AccountID); err != nil {
+			if err := tunnelstore.BindWorkspacePublisherTx(ctx, tx, ws.TeamID, "tunnel", tunnel.ID, input.AccountID, input.authority()); err != nil {
 				return err
 			}
 		}
@@ -715,6 +732,11 @@ func (r *SQLRepository) Transition(ctx context.Context, input StateRecord) (Muta
 	err = r.inMachineTx(ctx, machine, func(ctx context.Context, tx *db.Tx) error {
 		if err := authorizeTunnelManagementTx(ctx, tx); err != nil {
 			return err
+		}
+		if input.DesiredState == DesiredActive && !input.ByPlan {
+			if err := authorizePublicTx(ctx, tx); err != nil {
+				return err
+			}
 		}
 		var err error
 		result, err = transitionTx(ctx, tx, input, r.now().UTC())

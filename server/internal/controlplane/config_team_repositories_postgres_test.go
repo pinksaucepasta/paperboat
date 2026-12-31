@@ -12,6 +12,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/pinksaucepasta/paperboat/server/internal/config"
 	"github.com/pinksaucepasta/paperboat/server/internal/db"
 	"github.com/pinksaucepasta/paperboat/server/internal/db/dbsqlc"
 	"github.com/pinksaucepasta/paperboat/server/internal/mint"
@@ -20,7 +21,7 @@ import (
 )
 
 // giveTeamConfigRepository connects a repository for the team, which has a plan, shares the member's machines with it and gives every
-// machine that repository in the policy; ruleExtra is more of the rule, like `,"allow_other_repository":false`.
+// machine the repository at url in the policy, by its ID as the server stores it, or one that is gone when the team has none there; ruleExtra is more of the rule, like `,"allow_other_repository":false`.
 func giveTeamConfigRepository(t *testing.T, store *db.DB, team, connectedBy, member, url, ruleExtra string, machines ...string) {
 	t.Helper()
 	for _, statement := range []struct {
@@ -31,7 +32,8 @@ func giveTeamConfigRepository(t *testing.T, store *db.DB, team, connectedBy, mem
  ON CONFLICT DO NOTHING`, []any{team, url, connectedBy}},
 		{`INSERT INTO paperboat.billing_workspaces(id,team_id,state,product_code,quantity,period_start,period_end) VALUES('team:'||$1,$1,'active','team-pro',9,now()-interval '1 hour',now()+interval '1 hour') ON CONFLICT DO NOTHING`, []any{team}},
 		{`DELETE FROM paperboat.workspace_policies WHERE team_id=$1`, []any{team}},
-		{`INSERT INTO paperboat.workspace_policies(team_id,version,source,digest) VALUES($1,1,$2,'sha256:x')`, []any{team, `{"config_sync":[{"dst":["machine:*"],"repository":"` + url + `"` + ruleExtra + `}]}`}},
+		{`INSERT INTO paperboat.workspace_policies(team_id,version,source,digest) SELECT $1,1,'{"config_sync":[{"dst":["machine:*"],"repository":"#'||
+ coalesce((SELECT external_repository_id||' '||display_name FROM paperboat.team_config_repositories WHERE team_id=$1 AND clone_url=$2),'404 acme/gone')||'"'||$3||'}]}','sha256:x'`, []any{team, url, ruleExtra}},
 		{`INSERT INTO paperboat.team_resource_bindings(team_id,resource_kind,resource_id,owner_account) SELECT $1,'machine',unnest($2::text[]),$3 ON CONFLICT DO NOTHING`, []any{team, machines, member}},
 	} {
 		if _, err := store.SQL().ExecContext(context.Background(), statement.query, statement.args...); err != nil {
@@ -99,6 +101,9 @@ func teamConfigRepositoryFromConnectingToRemoving(t *testing.T, byToken bool) {
 	service.SetTeamRepositoryCheck(func(_ context.Context, user, repository, _ string) (TeamRepositoryGrant, error) {
 		asked = append(asked, user)
 		grant := TeamRepositoryGrant{InstallationID: 77, RepositoryID: repository, DisplayName: "acme/config", CloneURL: url, Branch: "main"}
+		if repository != "4242" {
+			grant.DisplayName = "acme/" + repository
+		}
 		if byToken {
 			grant.InstallationID, grant.SealedToken = 0, []byte("sealed "+repository)
 		}
@@ -258,6 +263,13 @@ func teamConfigRepositoryFromConnectingToRemoving(t *testing.T, byToken bool) {
 		}
 	}
 	works("applied")
+	runtimeCredential, err := credentials.Issue(ctx, identity.Credential, proofFor("runtime-credential-"+suffix, "/v1/config/credentials"), body, "POST", "/v1/config/credentials")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if descriptor, err := NewConfigRuntimeService(store, leases, config.ConfigSync{}).Get(ctx, identity.Credential, runtimeCredential.Credential, proofFor("runtime-"+suffix, "/v1/config/runtime"), body, "POST", "/v1/config/runtime"); err != nil || !descriptor.ReadOnly || descriptor.TeamPolicy {
+		t.Fatalf("the machine is not told that the repository is read only: read_only=%v team_policy=%v %v", descriptor.ReadOnly, descriptor.TeamPolicy, err)
+	}
 	if _, err := machineIssue("push"); err == nil {
 		t.Fatal("the machine got write access to the team's repository")
 	}

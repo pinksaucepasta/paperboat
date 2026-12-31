@@ -48,7 +48,6 @@ const DefaultTracesSampleRate float64 = 0.001
 
 type Reporting struct {
 	WorkerStallTimeout time.Duration `json:"worker_stall_timeout"`
-	HealthMonitor      string        `json:"health_monitor"`
 	Region             string        `json:"region"`
 	Instance           string        `json:"instance"`
 	APIBaseURL         string        `json:"api_base_url"`
@@ -60,6 +59,10 @@ type Reporting struct {
 	TracesSampleRate   *float64      `json:"traces_sample_rate,omitempty"`
 	Release            string        `json:"release"`
 	IssueURL           string        `json:"issue_url"`
+	// TrackerHost is the public name of the error tracker pbh runs, and InternalAddress (host:port) where the server reaches it
+	// on its own machine, over plain HTTP.
+	TrackerHost     string `json:"tracker_host,omitempty"`
+	InternalAddress string `json:"internal_address,omitempty"`
 }
 
 type Config struct {
@@ -135,7 +138,8 @@ type HTTPConfig struct {
 	Address                  string   `json:"address"`
 	PublicBaseURL            string   `json:"public_base_url"`
 	AllowedOrigins           []string `json:"allowed_origins"`
-	// AdminOrigin is the admin panel's address, for the links that open it and for sign-in providers (PAPERBOAT_ADMIN_ORIGIN).
+	// AdminOrigin is the admin panel's address (PAPERBOAT_ADMIN_ORIGIN), for the links that open it and for sign-in providers.
+	// It is the only page that may use an operator's session.
 	AdminOrigin       string        `json:"admin_origin"`
 	ReadHeaderTimeout time.Duration `json:"read_header_timeout"`
 	RequestTimeout    time.Duration `json:"request_timeout"`
@@ -295,6 +299,9 @@ type RateLimits struct {
 	// so typing without a pause stays inside it.
 	SearchPerMinute int `json:"search_per_minute"`
 	SearchBurst     int `json:"search_burst"`
+	// SCIMPerMinute/Burst: requests of one team's identity provider. Entra asks for 25 a second.
+	SCIMPerMinute int `json:"scim_per_minute"`
+	SCIMBurst     int `json:"scim_burst"`
 	// SelfhostPortProbePerMinute/Burst: control-plane dials one self-hosted node may ask for.
 	SelfhostPortProbePerMinute int `json:"selfhost_port_probe_per_minute"`
 	SelfhostPortProbeBurst     int `json:"selfhost_port_probe_burst"`
@@ -560,12 +567,14 @@ type Diagnostics struct {
 }
 
 type Secrets struct {
-	SentryAPIToken    string   `json:"sentry_api_token"`
-	StatusNodesToken  string   `json:"status_nodes_token"`
-	TestFixturesToken string   `json:"test_fixtures_token"`
-	SentryDSN         string   `json:"sentry_dsn"`
-	SessionKeys       []string `json:"session_keys"`
-	EncryptionKey     string   `json:"encryption_key"`
+	SentryAPIToken    string `json:"sentry_api_token"`
+	StatusNodesToken  string `json:"status_nodes_token"`
+	TestFixturesToken string `json:"test_fixtures_token"`
+	SentryDSN         string `json:"sentry_dsn"`
+	// SentryProjectDSNs are the projects of their own that pb, app, relay and edge have in the tracker pbh runs.
+	SentryProjectDSNs map[string]string `json:"sentry_project_dsns,omitempty"`
+	SessionKeys       []string          `json:"session_keys"`
+	EncryptionKey     string            `json:"encryption_key"`
 	// ConsoleClientIPKey signs the browser client IP the console forwards (X-Paperboat-Client-IP),
 	// so per-network limits key on the visitor instead of the console host. Empty: header ignored.
 	ConsoleClientIPKey string `json:"console_client_ip_key"`
@@ -675,9 +684,8 @@ func Default() Config {
 		Reporting: Reporting{
 			Enabled: reportingEnabled,
 			Release: DefaultSentryRelease,
-			// Logs and metrics stay off (the server's own logs already go to journald, and the log bridge sends its Error records as
-			// events): errors and sampled traces only.
-			LogsEnabled: new(false), MetricsEnabled: new(false), TracesSampleRate: new(DefaultTracesSampleRate),
+			// Metrics stay off: nothing shows them.
+			LogsEnabled: new(true), MetricsEnabled: new(false), TracesSampleRate: new(DefaultTracesSampleRate),
 		},
 		Environment:     EnvironmentDevelopment,
 		BrowserSessions: DefaultBrowserSessions(),
@@ -696,7 +704,7 @@ func Default() Config {
 			Driver: "postgres",
 			DSN:    "postgres://postgres:postgres@127.0.0.1:5432/postgres?sslmode=disable",
 		},
-		RateLimits:        RateLimits{SDKSessionPerMinute: 30, SDKSessionBurst: 10, SDKDescriptorPerMinute: 120, SDKDescriptorBurst: 32, SignInPerMinute: 30, SignInBurst: 10, TokenFailuresPerMinute: 20, TokenFailuresBurst: 10, MCPCallsPerMinute: 120, MCPCallsBurst: 30, MachinePeerNetworkConfigPerMinute: 30, MachinePeerNetworkConfigBurst: 20, MachineCarrierAttachmentPerMinute: 20, MachineCarrierAttachmentBurst: 60, MachineDiscoveryReportPerMinute: 120, MachineDiscoveryReportBurst: 1500, MachineUsageUploadPerMinute: 30, MachineUsageUploadBurst: 300, DiagnosticUploadMachinePerHour: 6, DiagnosticUploadAccountPerHour: 20, DiagnosticUploadMachineBytesPerDay: 100 << 20, DiagnosticUploadAccountBytesPerDay: 1 << 30, ClientReportMachinePerHour: 30, ClientReportAccountPerHour: 120, PeerNetworkConfigMaxInflight: 64, AbuseReportsPerMinute: 5, AbuseReportsBurst: 10, PrivateNamesPerMinute: 120, PrivateNamesBurst: 300, BrowserBeginPerMinute: 60, BrowserBeginBurst: 20, BrowserBeginGlobalPerMinute: 3000, BrowserBeginGlobalBurst: 500, BrowserBeginMaxLive: 20000, TunnelAddressPerMinute: 6, TunnelAddressBurst: 10, SearchPerMinute: 300, SearchBurst: 60, SelfhostPortProbePerMinute: 6, SelfhostPortProbeBurst: 12, MaxClients: 100000},
+		RateLimits:        RateLimits{SDKSessionPerMinute: 30, SDKSessionBurst: 10, SDKDescriptorPerMinute: 120, SDKDescriptorBurst: 32, SignInPerMinute: 30, SignInBurst: 10, TokenFailuresPerMinute: 20, TokenFailuresBurst: 10, MCPCallsPerMinute: 120, MCPCallsBurst: 30, MachinePeerNetworkConfigPerMinute: 30, MachinePeerNetworkConfigBurst: 20, MachineCarrierAttachmentPerMinute: 20, MachineCarrierAttachmentBurst: 60, MachineDiscoveryReportPerMinute: 120, MachineDiscoveryReportBurst: 1500, MachineUsageUploadPerMinute: 30, MachineUsageUploadBurst: 300, DiagnosticUploadMachinePerHour: 6, DiagnosticUploadAccountPerHour: 20, DiagnosticUploadMachineBytesPerDay: 100 << 20, DiagnosticUploadAccountBytesPerDay: 1 << 30, ClientReportMachinePerHour: 30, ClientReportAccountPerHour: 120, PeerNetworkConfigMaxInflight: 64, AbuseReportsPerMinute: 5, AbuseReportsBurst: 10, PrivateNamesPerMinute: 120, PrivateNamesBurst: 300, BrowserBeginPerMinute: 60, BrowserBeginBurst: 20, BrowserBeginGlobalPerMinute: 3000, BrowserBeginGlobalBurst: 500, BrowserBeginMaxLive: 20000, TunnelAddressPerMinute: 6, TunnelAddressBurst: 10, SearchPerMinute: 300, SearchBurst: 60, SCIMPerMinute: 3000, SCIMBurst: 300, SelfhostPortProbePerMinute: 6, SelfhostPortProbeBurst: 12, MaxClients: 100000},
 		MCP:               MCP{MaxAuthorizationAge: 30 * 24 * time.Hour, MaxInFlightCalls: 4},
 		APITokens:         APITokens{MaxLifetimeDays: 365, DefaultLifetimeDays: 90, MaxPerMember: 100, RetrySeconds: 600},
 		Billing:           Billing{FairUse: FairUse{TerminalMbit: 10}, TopupMaxQuantity: 100, Limits: PlanLimits{SDK: SDKLimits{OperationsPerToken: 32, OperationsPerAccount: 128}}},
@@ -796,9 +804,6 @@ func (c Config) Validate() error {
 	if c.Reporting.WorkerStallTimeout != 0 && (c.Reporting.WorkerStallTimeout < time.Minute || c.Reporting.WorkerStallTimeout > 24*time.Hour) {
 		errs = append(errs, errors.New("reporting.worker_stall_timeout must be between one minute and 24 hours"))
 	}
-	if c.Reporting.HealthMonitor != "" && (!c.Reporting.Enabled || !regexp.MustCompile(`^[a-z][a-z0-9-]{0,63}$`).MatchString(c.Reporting.HealthMonitor)) {
-		errs = append(errs, errors.New("reporting.health_monitor requires enabled reporting and a valid public monitor slug"))
-	}
 	if (c.Reporting.Region != "" || c.Reporting.Instance != "") && (!regexp.MustCompile(`^[a-z][a-z0-9-]{0,23}$`).MatchString(c.Reporting.Region) || !regexp.MustCompile(`^slot-(0[1-9]|[1-5][0-9]|6[0-4])$`).MatchString(c.Reporting.Instance)) {
 		errs = append(errs, errors.New("reporting region and instance require a public region and slot-01 through slot-64"))
 	}
@@ -812,6 +817,18 @@ func (c Config) Validate() error {
 		u, err := url.Parse(c.Secrets.SentryDSN)
 		if err != nil || u.Scheme != "https" || u.Host == "" || u.User == nil || c.Reporting.Release == "" {
 			errs = append(errs, errors.New("enabled reporting requires an HTTPS Sentry DSN and release"))
+		}
+	}
+	for project, dsn := range c.Secrets.SentryProjectDSNs {
+		if u, err := url.Parse(dsn); !slices.Contains([]string{"pb", "app", "relay", "edge"}, project) || err != nil || u.Scheme != "https" || u.Host == "" || u.User == nil {
+			errs = append(errs, errors.New("PAPERBOAT_SENTRY_PROJECT_DSNS must hold HTTPS DSNs for pb, app, relay and edge, such as pb=https://key@host/1"))
+			break
+		}
+	}
+	if c.Reporting.InternalAddress != "" {
+		to, err := netip.ParseAddrPort(c.Reporting.InternalAddress)
+		if err != nil || !to.Addr().IsLoopback() || c.Reporting.TrackerHost == "" {
+			errs = append(errs, errors.New("PAPERBOAT_SENTRY_INTERNAL_ADDRESS must be a loopback address of the tracker PAPERBOAT_ERROR_TRACKER_HOST names"))
 		}
 	}
 	if (c.Secrets.SentryDSN == "") != (c.Reporting.Release == "") {
@@ -888,7 +905,7 @@ func (c Config) Validate() error {
 	if t := c.APITokens; t.MaxLifetimeDays < 1 || t.DefaultLifetimeDays < 1 || t.DefaultLifetimeDays > t.MaxLifetimeDays || t.MaxPerMember < 1 || t.RetrySeconds < 60 || t.RetrySeconds > 3600 {
 		errs = append(errs, fmt.Errorf("api_tokens limits must be positive, default_lifetime_days at most max_lifetime_days and retry_seconds between 60 and 3600"))
 	}
-	if l := c.RateLimits; l.SDKSessionPerMinute < 1 || l.SDKSessionBurst < 1 || l.SDKDescriptorPerMinute < 1 || l.SDKDescriptorBurst < 1 || l.SignInPerMinute < 1 || l.SignInBurst < 1 || l.TokenFailuresPerMinute < 1 || l.TokenFailuresBurst < 1 || l.MCPCallsPerMinute < 1 || l.MCPCallsBurst < 1 || l.MachinePeerNetworkConfigPerMinute < 1 || l.MachinePeerNetworkConfigBurst < 1 || l.MachineCarrierAttachmentPerMinute < 1 || l.MachineCarrierAttachmentBurst < 1 || l.MachineDiscoveryReportPerMinute < 1 || l.MachineDiscoveryReportBurst < 1 || l.MachineUsageUploadPerMinute < 1 || l.MachineUsageUploadBurst < 1 || l.DiagnosticUploadMachinePerHour < 1 || l.DiagnosticUploadAccountPerHour < 1 || l.DiagnosticUploadMachineBytesPerDay < 1 || l.DiagnosticUploadAccountBytesPerDay < 1 || l.ClientReportMachinePerHour < 1 || l.ClientReportAccountPerHour < 1 || l.PeerNetworkConfigMaxInflight < 1 || l.AbuseReportsPerMinute < 1 || l.AbuseReportsBurst < 1 || l.PrivateNamesPerMinute < 1 || l.PrivateNamesBurst < 1 || l.BrowserBeginPerMinute < 1 || l.BrowserBeginBurst < 1 || l.BrowserBeginGlobalPerMinute < 1 || l.BrowserBeginGlobalBurst < 1 || l.BrowserBeginMaxLive < 1000 || l.TunnelAddressPerMinute < 1 || l.TunnelAddressBurst < 1 || l.SearchPerMinute < 1 || l.SearchBurst < 1 || l.SelfhostPortProbePerMinute < 1 || l.SelfhostPortProbeBurst < 1 || l.MaxClients < 1000 {
+	if l := c.RateLimits; l.SDKSessionPerMinute < 1 || l.SDKSessionBurst < 1 || l.SDKDescriptorPerMinute < 1 || l.SDKDescriptorBurst < 1 || l.SignInPerMinute < 1 || l.SignInBurst < 1 || l.TokenFailuresPerMinute < 1 || l.TokenFailuresBurst < 1 || l.MCPCallsPerMinute < 1 || l.MCPCallsBurst < 1 || l.MachinePeerNetworkConfigPerMinute < 1 || l.MachinePeerNetworkConfigBurst < 1 || l.MachineCarrierAttachmentPerMinute < 1 || l.MachineCarrierAttachmentBurst < 1 || l.MachineDiscoveryReportPerMinute < 1 || l.MachineDiscoveryReportBurst < 1 || l.MachineUsageUploadPerMinute < 1 || l.MachineUsageUploadBurst < 1 || l.DiagnosticUploadMachinePerHour < 1 || l.DiagnosticUploadAccountPerHour < 1 || l.DiagnosticUploadMachineBytesPerDay < 1 || l.DiagnosticUploadAccountBytesPerDay < 1 || l.ClientReportMachinePerHour < 1 || l.ClientReportAccountPerHour < 1 || l.PeerNetworkConfigMaxInflight < 1 || l.AbuseReportsPerMinute < 1 || l.AbuseReportsBurst < 1 || l.PrivateNamesPerMinute < 1 || l.PrivateNamesBurst < 1 || l.BrowserBeginPerMinute < 1 || l.BrowserBeginBurst < 1 || l.BrowserBeginGlobalPerMinute < 1 || l.BrowserBeginGlobalBurst < 1 || l.BrowserBeginMaxLive < 1000 || l.TunnelAddressPerMinute < 1 || l.TunnelAddressBurst < 1 || l.SearchPerMinute < 1 || l.SearchBurst < 1 || l.SCIMPerMinute < 1 || l.SCIMBurst < 1 || l.SelfhostPortProbePerMinute < 1 || l.SelfhostPortProbeBurst < 1 || l.MaxClients < 1000 {
 		errs = append(errs, errors.New("rate_limits must be positive, browser_begin_max_live and max_clients at least 1000"))
 	}
 	if err := c.Business.validate(); err != nil {

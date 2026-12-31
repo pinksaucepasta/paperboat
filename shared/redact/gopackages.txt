@@ -244,6 +244,7 @@ github.com/pinksaucepasta/paperboat/helper/internal/report
 github.com/pinksaucepasta/paperboat/helper/internal/selfupdate
 github.com/pinksaucepasta/paperboat/helper/internal/settings
 github.com/pinksaucepasta/paperboat/helper/internal/steps
+github.com/pinksaucepasta/paperboat/relay/cmd/paperboat-dev-node
 github.com/pinksaucepasta/paperboat/relay/cmd/paperboat-relay
 github.com/pinksaucepasta/paperboat/relay/derpquic
 github.com/pinksaucepasta/paperboat/relay/nodelifecycle
@@ -251,8 +252,8 @@ github.com/pinksaucepasta/paperboat/relay/nodetls
 github.com/pinksaucepasta/paperboat/relay/reportcause
 github.com/pinksaucepasta/paperboat/relay/selfhost
 github.com/pinksaucepasta/paperboat/relay/tools/relayload
+github.com/pinksaucepasta/paperboat/server/cmd/paperboat-dev
 github.com/pinksaucepasta/paperboat/server/cmd/paperboat-server
-github.com/pinksaucepasta/paperboat/server/cmd/paperboat-watchdog
 github.com/pinksaucepasta/paperboat/server/ee
 github.com/pinksaucepasta/paperboat/server/ee/auditstream
 github.com/pinksaucepasta/paperboat/server/ee/bandwidthgate
@@ -291,12 +292,14 @@ github.com/pinksaucepasta/paperboat/server/internal/buildinfo
 github.com/pinksaucepasta/paperboat/server/internal/canonicaljson
 github.com/pinksaucepasta/paperboat/server/internal/carrierauth
 github.com/pinksaucepasta/paperboat/server/internal/clientupdate
+github.com/pinksaucepasta/paperboat/server/internal/commandreport
 github.com/pinksaucepasta/paperboat/server/internal/config
 github.com/pinksaucepasta/paperboat/server/internal/controlplane
 github.com/pinksaucepasta/paperboat/server/internal/credentials
 github.com/pinksaucepasta/paperboat/server/internal/customernotices
 github.com/pinksaucepasta/paperboat/server/internal/db
 github.com/pinksaucepasta/paperboat/server/internal/db/dbsqlc
+github.com/pinksaucepasta/paperboat/server/internal/devstack
 github.com/pinksaucepasta/paperboat/server/internal/diagnostics
 github.com/pinksaucepasta/paperboat/server/internal/diagnosticuploads
 github.com/pinksaucepasta/paperboat/server/internal/edgeplacement
@@ -315,7 +318,6 @@ github.com/pinksaucepasta/paperboat/server/internal/ingressprojection
 github.com/pinksaucepasta/paperboat/server/internal/inspectaccess
 github.com/pinksaucepasta/paperboat/server/internal/installation
 github.com/pinksaucepasta/paperboat/server/internal/ipblocks
-github.com/pinksaucepasta/paperboat/server/internal/jobmonitor
 github.com/pinksaucepasta/paperboat/server/internal/keyedlock
 github.com/pinksaucepasta/paperboat/server/internal/lazyaccess
 github.com/pinksaucepasta/paperboat/server/internal/limits
@@ -337,6 +339,7 @@ github.com/pinksaucepasta/paperboat/server/internal/naming
 github.com/pinksaucepasta/paperboat/server/internal/nativeprivateaccess
 github.com/pinksaucepasta/paperboat/server/internal/nodeauth
 github.com/pinksaucepasta/paperboat/server/internal/nodedrain
+github.com/pinksaucepasta/paperboat/server/internal/oidclogin
 github.com/pinksaucepasta/paperboat/server/internal/operator
 github.com/pinksaucepasta/paperboat/server/internal/operatoractions
 github.com/pinksaucepasta/paperboat/server/internal/operatorauth
@@ -352,6 +355,7 @@ github.com/pinksaucepasta/paperboat/server/internal/posthogcapture
 github.com/pinksaucepasta/paperboat/server/internal/posthogquery
 github.com/pinksaucepasta/paperboat/server/internal/privateaccess
 github.com/pinksaucepasta/paperboat/server/internal/problems
+github.com/pinksaucepasta/paperboat/server/internal/productusage
 github.com/pinksaucepasta/paperboat/server/internal/publicationdns
 github.com/pinksaucepasta/paperboat/server/internal/publicdial
 github.com/pinksaucepasta/paperboat/server/internal/ratelimit
@@ -427,6 +431,7 @@ github.com/pinksaucepasta/paperboat/shared/hybridkem
 github.com/pinksaucepasta/paperboat/shared/inspector
 github.com/pinksaucepasta/paperboat/shared/installation
 github.com/pinksaucepasta/paperboat/shared/installline
+github.com/pinksaucepasta/paperboat/shared/jsonfile
 github.com/pinksaucepasta/paperboat/shared/jwks
 github.com/pinksaucepasta/paperboat/shared/lanaddr
 github.com/pinksaucepasta/paperboat/shared/lazyre

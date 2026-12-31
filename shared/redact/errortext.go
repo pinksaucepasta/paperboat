@@ -394,7 +394,7 @@ func redactCore(core string) string {
 	switch {
 	case len(core) > maxErrorWord:
 		return redactedWord
-	case isASCII(core) && errorWords()[lower] && !shouted(core), ownID.MatchString(core), goName(core):
+	case isASCII(core) && errorWords()[strings.TrimSuffix(lower, "'s")] && !shouted(core), ownID.MatchString(core), goName(core):
 		return core
 	case isNumber(core):
 		// Status codes, small counts and exit codes; anything longer may identify something.

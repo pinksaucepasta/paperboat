@@ -17,6 +17,7 @@ import (
 	"github.com/pinksaucepasta/paperboat/server/internal/nodedrain"
 	"github.com/pinksaucepasta/paperboat/server/internal/selfhost"
 	"github.com/pinksaucepasta/paperboat/server/internal/teams"
+	"github.com/pinksaucepasta/paperboat/server/internal/workspace"
 )
 
 type SelfhostHandlers struct {
@@ -208,6 +209,14 @@ func (h *SelfhostHandlers) handle(w http.ResponseWriter, r *http.Request, operat
 			scope = selfhost.Scope{Kind: "team", ID: team}
 		}
 	}
+	pin := teamPin(r.Context())
+	if own := (selfhost.Scope{Kind: "team", ID: pin}); pin != "" && scope != own { // a team's token is about the team's servers
+		if scope != (selfhost.Scope{}) {
+			writeOtherWorkspace(w, r, workspace.Scope{ID: pin, TeamID: pin})
+			return
+		}
+		scope = own
+	}
 	var out any = map[string]any{}
 	var e error
 	status := 200
@@ -244,7 +253,12 @@ func (h *SelfhostHandlers) handle(w http.ResponseWriter, r *http.Request, operat
 			out = inventory
 		}
 	case r.Method == "GET" && r.PathValue("installationID") != "":
-		out, e = h.Service.GetInstallation(r.Context(), actor, r.PathValue("installationID"), operator)
+		var found selfhost.Installation
+		found, e = h.Service.GetInstallation(r.Context(), actor, r.PathValue("installationID"), operator)
+		if e == nil && pin != "" && (found.ScopeKind != scope.Kind || found.ScopeID != scope.ID) {
+			e = selfhost.ErrUnauthorized
+		}
+		out = found
 	case r.Method == "POST" && strings.HasSuffix(r.URL.Path, "/update"):
 		// The target is the newest self-host release published for every architecture (the floor's ceiling).
 		e = selfhost.ErrUpdateUnavailable

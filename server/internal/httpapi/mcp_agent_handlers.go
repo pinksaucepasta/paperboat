@@ -13,19 +13,24 @@ import (
 	"github.com/pinksaucepasta/paperboat/server/internal/auth"
 	"github.com/pinksaucepasta/paperboat/server/internal/mcpauth"
 	"github.com/pinksaucepasta/paperboat/server/internal/ratelimit"
+	"github.com/pinksaucepasta/paperboat/server/internal/workspace"
 )
 
 // The person's side of the hosted MCP endpoint: which AI agents are connected and what each may change. Reading and
 // disconnecting are open to the person's CLI and API tokens (they only reduce access); the route that GIVES an agent more
-// (write toolsets) is the person's own browser session with CSRF, so nothing an agent holds (MCP token, CLI login, API
+// (write toolsets, the approval) is the person's own browser session with CSRF, so nothing an agent holds (MCP token, CLI login, API
 // token) can turn writes on. Prior art: Fly's per-area scopes and its mcp-clients revoke page.
 
 // MCPAgents is the account's AI agents (mcpauth.Authorizer).
 type MCPAgents interface {
 	List(ctx context.Context, userID string, limit, offset int) ([]mcpauth.Client, int, error)
 	SetWriteToolsets(ctx context.Context, userID, id string, toolsets []string) (mcpauth.Client, error)
+	Approve(ctx context.Context, userID, id string) (mcpauth.Client, error)
 	Disconnect(ctx context.Context, userID, id string) (mcpauth.Client, error)
 	RecordToolCall(ctx context.Context, userID string, c mcpauth.ToolCall) error
+	TeamAgents(ctx context.Context, actor, team string, limit, offset int) ([]mcpauth.TeamAgent, int, error)
+	ApproveForTeam(ctx context.Context, actor, team, id string) (mcpauth.TeamAgent, error)
+	RemoveFromTeam(ctx context.Context, actor, team, id string) error
 }
 
 func registerMCPAgentRoutes(mux *http.ServeMux, opts Options, agents MCPAgents) {
@@ -35,6 +40,10 @@ func registerMCPAgentRoutes(mux *http.ServeMux, opts Options, agents MCPAgents) 
 	mux.Handle("GET /v1/mcp-clients", anyAuth("account:read", mcpClientsList(agents)))
 	mux.Handle("DELETE /v1/mcp-clients/{id}", anyAuth("account:read", requireCSRF(opts.Auth, mcpNotAgent(mcpClientDisconnect(agents)))))
 	mux.Handle("PATCH /v1/mcp-clients/{id}", requireBrowserSession(opts.Auth, mcpBrowserOnly(requireCSRF(opts.Auth, mcpClientPatch(agents)))))
+	mux.Handle("POST /v1/mcp-clients/{id}/approve", requireBrowserSession(opts.Auth, mcpBrowserOnly(requireCSRF(opts.Auth, mcpClientApprove(agents)))))
+	mux.Handle("GET /v1/teams/{team_id}/agents", anyAuth("account:read", mcpNotAgent(teamAgentsList(agents))))
+	mux.Handle("POST /v1/teams/{team_id}/agents/{id}/approve", anyAuth("clients:revoke", requireCSRF(opts.Auth, mcpNotAgent(teamAgentApprove(agents)))))
+	mux.Handle("DELETE /v1/teams/{team_id}/agents/{id}", anyAuth("clients:revoke", requireCSRF(opts.Auth, mcpNotAgent(teamAgentRemove(agents)))))
 	limits := opts.Config.RateLimits
 	mux.Handle("POST /v1/mcp-tool-calls", anyAuth("account:read", mcpNotAgent(mcpToolCallReport(agents, ratelimit.New(limits.MCPCallsPerMinute, limits.MCPCallsBurst, limits.MaxClients)))))
 }
@@ -66,7 +75,7 @@ func mcpBrowserOnly(next http.Handler) http.Handler {
 
 func mcpClientView(c mcpauth.Client) map[string]any {
 	return map[string]any{"id": c.ID, "client_id": c.ClientID, "client_name": c.ClientName, "connected_at": c.ConnectedAt,
-		"last_used_at": c.LastUsedAt, "write_toolsets": c.WriteToolsets, "write_updated_at": c.WriteUpdatedAt}
+		"last_used_at": c.LastUsedAt, "write_toolsets": c.WriteToolsets, "write_updated_at": c.WriteUpdatedAt, "needs_approval": c.NeedsApproval}
 }
 
 func mcpAgentUser(w http.ResponseWriter, r *http.Request) (auth.User, bool) {
@@ -80,8 +89,13 @@ func mcpAgentUser(w http.ResponseWriter, r *http.Request) (auth.User, bool) {
 
 func writeMCPAgentError(w http.ResponseWriter, r *http.Request, err error) {
 	switch {
+	case writeConfirmEmailFirst(w, r, err):
 	case errors.Is(err, mcpauth.ErrNotFound):
 		writeError(w, r, http.StatusNotFound, "not_found", "This AI agent is not connected any more.")
+	case errors.Is(err, workspace.ErrSSORequired):
+		writeWorkspaceError(w, r, workspace.ErrSSORequired)
+	case errors.Is(err, workspace.ErrForbidden), errors.Is(err, workspace.ErrInvalid):
+		writeWorkspaceError(w, r, workspace.ErrForbidden)
 	default:
 		writeError(w, r, http.StatusServiceUnavailable, "authorization_unavailable", "Could not reach the agent records. Retry in a minute.", err)
 	}
@@ -107,6 +121,69 @@ func mcpClientsList(agents MCPAgents) http.HandlerFunc {
 			views = append(views, mcpClientView(c))
 		}
 		writeJSON(w, http.StatusOK, SuccessResponse{Data: paging.ByOffset(views, limit, offset, total)})
+	}
+}
+
+func teamAgentsList(agents MCPAgents) http.HandlerFunc {
+	return func(w http.ResponseWriter, r *http.Request) {
+		user, ok := mcpAgentUser(w, r)
+		if !ok {
+			return
+		}
+		limit, offset, ok := readOffsetPage(w, r)
+		if !ok {
+			return
+		}
+		items, total, err := agents.TeamAgents(r.Context(), user.ID, r.PathValue("team_id"), limit, offset)
+		if err != nil {
+			writeMCPAgentError(w, r, err)
+			return
+		}
+		writeJSON(w, http.StatusOK, SuccessResponse{Data: paging.ByOffset(items, limit, offset, total)})
+	}
+}
+
+func teamAgentApprove(agents MCPAgents) http.HandlerFunc {
+	return func(w http.ResponseWriter, r *http.Request) {
+		user, ok := mcpAgentUser(w, r)
+		if !ok || !personOnly(w, r) {
+			return
+		}
+		agent, err := agents.ApproveForTeam(r.Context(), user.ID, r.PathValue("team_id"), r.PathValue("id"))
+		if err != nil {
+			writeMCPAgentError(w, r, err)
+			return
+		}
+		writeJSON(w, http.StatusOK, SuccessResponse{Data: map[string]any{"agent": agent}})
+	}
+}
+
+func teamAgentRemove(agents MCPAgents) http.HandlerFunc {
+	return func(w http.ResponseWriter, r *http.Request) {
+		user, ok := mcpAgentUser(w, r)
+		if !ok {
+			return
+		}
+		if err := agents.RemoveFromTeam(r.Context(), user.ID, r.PathValue("team_id"), r.PathValue("id")); err != nil {
+			writeMCPAgentError(w, r, err)
+			return
+		}
+		w.WriteHeader(http.StatusNoContent)
+	}
+}
+
+func mcpClientApprove(agents MCPAgents) http.HandlerFunc {
+	return func(w http.ResponseWriter, r *http.Request) {
+		user, ok := mcpAgentUser(w, r)
+		if !ok {
+			return
+		}
+		c, err := agents.Approve(r.Context(), user.ID, r.PathValue("id"))
+		if err != nil {
+			writeMCPAgentError(w, r, err)
+			return
+		}
+		writeJSON(w, http.StatusOK, SuccessResponse{Data: map[string]any{"client": mcpClientView(c)}})
 	}
 }
 

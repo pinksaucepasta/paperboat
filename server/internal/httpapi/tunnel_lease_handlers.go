@@ -89,7 +89,10 @@ func tunnelLeaseCreate(service TunnelLeaseAPI, identities machineRequestVerifier
 			writeTunnelError(w, r, fmt.Errorf("%w: %v", tunnellease.ErrInvalidInput, bindErr))
 			return
 		}
-		r = withSSONamed(bound, requestContext.Actor.AccountID, usermachines.SSOSubject{Machine: body.Lease.OwnerMachineID})
+		if r, ok = inHostTeam(w, bound, requestContext.Actor); !ok {
+			return
+		}
+		r = withSSONamed(r, requestContext.Actor.Authority(), usermachines.SSOSubject{Machine: body.Lease.OwnerMachineID})
 		result, err := service.Create(r.Context(), requestContext, tunnellease.CreateRequest{
 			OwnerMachineID: body.Lease.OwnerMachineID, OwnerSessionID: body.Lease.OwnerSessionID, OwnerSessionKind: body.Lease.OwnerSessionKind, Target: target, ServiceID: serviceID,
 			AccessMode: body.AccessMode, ExpiresAt: body.ExpiresAt, Domains: body.Domains, IdempotencyKey: key, RequestHash: hash,

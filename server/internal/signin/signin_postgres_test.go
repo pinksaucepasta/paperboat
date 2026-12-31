@@ -18,6 +18,8 @@ import (
 	"github.com/pinksaucepasta/paperboat/server/internal/config"
 	"github.com/pinksaucepasta/paperboat/server/internal/credentials"
 	"github.com/pinksaucepasta/paperboat/server/internal/db"
+	"github.com/pinksaucepasta/paperboat/server/internal/oidclogin"
+	"github.com/pinksaucepasta/paperboat/server/internal/oidclogin/oidclogintest"
 	"github.com/pinksaucepasta/paperboat/server/internal/operatorauth"
 	"github.com/pinksaucepasta/paperboat/server/internal/planlimits"
 	"github.com/pinksaucepasta/paperboat/server/internal/signinlinks"
@@ -64,7 +66,7 @@ func testService(t *testing.T) (*Service, context.Context) {
 	teamService := teams.NewService(store)
 	teamService.UseLinks()
 	s := &Service{Store: store, Auth: authService, Devices: devices, Operators: &operatorauth.Service{Store: store, SecretKey: testKey, OwnAccounts: true},
-		Teams: teamService, Key: testKey, ConsoleOrigin: console, AdminOrigin: panel, HTTP: ProviderClient()}
+		Teams: teamService, Key: testKey, ConsoleOrigin: console, AdminOrigin: panel, OIDC: &oidclogin.Client{HTTP: ProviderClient(), Key: testKey}}
 	s.Operators.Changed = s.OperatorChangedTx
 	t.Cleanup(func() {
 		_, _ = store.Pool().Exec(context.Background(), `DELETE FROM paperboat.installation_settings WHERE name='sign_in'`)
@@ -488,7 +490,7 @@ func (s *Service) count(t *testing.T, query string, args ...any) (n int) {
 // the person, and nothing of the other's opens it any more.
 func TestTheFirstConfirmedAddressEndsEverythingFromBefore(t *testing.T) {
 	s, ctx := testService(t)
-	f := newIssuer(t)
+	f := oidclogintest.New(t)
 	p := s.provider(t, ctx, f, false, true)
 	id, email := s.account(t, ctx)
 	s.enroll(t, ctx, Person{UserID: id})
@@ -527,6 +529,30 @@ func TestTheFirstConfirmedAddressEndsEverythingFromBefore(t *testing.T) {
  +(SELECT count(*) FROM paperboat.cli_client_sessions WHERE user_id=$1 AND state='active')+(SELECT count(*) FROM paperboat.user_machine_access_sessions WHERE user_id=$1 AND state='active')
  +(SELECT count(*) FROM paperboat.peer_endpoint_certificates WHERE user_id=$1 AND revoked_at IS NULL)`, id); n != 0 {
 		t.Fatalf("%d ways in from before are left", n)
+	}
+}
+
+// An admin whose address was never confirmed keeps the authenticator: a mail to the address alone does not open the admin panel.
+func TestAMailedLinkKeepsAnAdminsAuthenticator(t *testing.T) {
+	s, ctx := testService(t)
+	id, email := s.account(t, ctx)
+	s.enroll(t, ctx, Person{UserID: id})
+	s.grant(t, ctx, id)
+	var link string
+	if err := s.Store.InTx(ctx, func(ctx context.Context, tx *db.Tx) (err error) {
+		link, err = signinlinks.CreateTx(ctx, tx, signinlinks.Link{Kind: signinlinks.Reset, Email: email, UserID: id, Mailed: true, CreatedBy: "forgot", ExpiresAt: time.Now().Add(time.Minute)})
+		return err
+	}); err != nil {
+		t.Fatal(err)
+	}
+	if out, err := s.UseLink(ctx, LinkUse{Token: link, Password: "another long test password"}); err != nil || out.State != stepFactor {
+		t.Fatalf("the authenticator is not asked for: %+v %v", out, err)
+	}
+	if n := s.count(t, `SELECT count(*) FROM paperboat.user_totp WHERE user_id=$1`, id); n != 1 {
+		t.Fatalf("%d authenticators, want the admin's own", n)
+	}
+	if n := s.count(t, `SELECT count(*) FROM paperboat.users WHERE id=$1 AND email_verified`, id); n != 1 {
+		t.Fatal("the link did not confirm the address")
 	}
 }
 
@@ -586,7 +612,7 @@ func TestAForgottenPasswordFindsEveryFormOfTheAddress(t *testing.T) {
 
 func TestSigningOutElsewhereEndsOpenLinksAndTrips(t *testing.T) {
 	s, ctx := testService(t)
-	f := newIssuer(t)
+	f := oidclogintest.New(t)
 	p := s.provider(t, ctx, f, false, true)
 	id, _ := s.account(t, ctx)
 	link, err := s.ResetLink(ctx, "operator_test", "admin", id)

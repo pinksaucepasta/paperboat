@@ -181,8 +181,8 @@ func runtimeFailureMessage(err error) string {
 		return teamSSOMessage
 	}
 	var refused *api.APIError
-	if errors.As(err, &refused) && api.PlanLimitRefusal(refused.Status, refused.Code, nil) != nil {
-		return refused.Message // the plan's limit, the way out and the Billing link
+	if errors.As(err, &refused) && api.AuthoredRefusal(refused.Status, refused.Code, nil) != nil {
+		return refused.Message // what is in the way, and the way out with its link
 	}
 	var request bootstrap.RequestError
 	if errors.As(err, &request) {

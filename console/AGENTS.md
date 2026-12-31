@@ -13,3 +13,11 @@ This block is written and re-added by `next dev` — verify at `node_modules/nex
 Read [DESIGN.md](DESIGN.md) before changing any screen; it holds the product's UI rules (naming,
 theme, dialogs, lists, navigation). [NOTES.md](NOTES.md) lists control-plane gaps the console
 works around.
+
+<!-- BEGIN:nextjs-agent-upgrade -->
+
+## Next.js upgrade reminders
+
+Upgrade reminders emitted by this project's installed Next.js CLI during `next dev` or `next build` are part of the `experimental.agentUpgrade` workflow. Follow these reminders' instructions while respecting user instructions declining upgrades.
+
+<!-- END:nextjs-agent-upgrade -->

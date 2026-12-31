@@ -17,11 +17,13 @@ import (
 	"github.com/pinksaucepasta/paperboat/server/internal/db"
 	"github.com/pinksaucepasta/paperboat/server/internal/ownstorage"
 	"github.com/pinksaucepasta/paperboat/server/internal/secrets"
+	"github.com/pinksaucepasta/paperboat/server/internal/selfhost"
 	"github.com/pinksaucepasta/paperboat/server/internal/serversettings"
 	"github.com/pinksaucepasta/paperboat/server/internal/teambucket"
+	"github.com/pinksaucepasta/paperboat/shared/installation"
 )
 
-// ErrKeyNeeded: the stored secret key must not go to another host.
+// ErrKeyNeeded means: the stored secret key must not go to another host.
 var ErrKeyNeeded = errors.New("another S3 storage needs its secret key")
 
 // Invalid says what cannot be used.
@@ -29,7 +31,7 @@ type Invalid string
 
 func (e Invalid) Error() string { return string(e) }
 
-// LeftError: what is in the old place cannot be opened in the new one, and the admin did not say that this is meant.
+// LeftError means: what is in the old place cannot be opened in the new one, and the admin did not say that this is meant.
 type LeftError struct {
 	Recordings, Files, SupportFiles int
 	// Deletions could not be carried out in the old place before the change.
@@ -252,7 +254,11 @@ func (s *Service) Save(ctx context.Context, admin string, in Input) (Settings, e
 		if in.SecretKey != "" {
 			changes = append(changes, audit.Change{Field: "secret_key", After: "changed"})
 		}
-		return audit.NewWriter(nil).WriteTx(ctx, tx, audit.Event{ActorUserID: admin, ActorType: audit.ActorAdmin, EventType: "file_storage.changed",
+		actor := audit.ActorAdmin
+		if admin == "" { // pbh on the server's machine
+			actor = audit.ActorSystem
+		}
+		return audit.NewWriter(nil).WriteTx(ctx, tx, audit.Event{ActorUserID: admin, ActorType: actor, EventType: "file_storage.changed",
 			ResourceType: "file_storage", ResourceID: "file-storage", Changes: changes})
 	})
 	if err != nil {
@@ -260,6 +266,19 @@ func (s *Service) Save(ctx context.Context, admin string, in Input) (Settings, e
 	}
 	s.allowBrowsers(ctx, store)
 	return out, nil
+}
+
+// UseMachine changes to the storage pbh runs at endpoint on another machine. Files stay where they are: the storage beside the server was
+// taken away before a machine could get one.
+func (s *Service) UseMachine(ctx context.Context, admin, endpoint string, keys installation.StorageKeys) error {
+	_, err := s.Save(ctx, admin, Input{Place: S3, Endpoint: endpoint, Region: keys.Region, Bucket: keys.Bucket, PathStyle: true,
+		AccessKey: keys.AccessKey, SecretKey: keys.SecretKey, LeaveFiles: true})
+	var invalid Invalid
+	var probe *teambucket.ProbeError
+	if errors.As(err, &invalid) || errors.As(err, &probe) {
+		return &selfhost.JoinError{Code: "join_storage", Message: fmt.Sprintf("Paperboat can’t use the file storage at %s yet: %s", endpoint, err)}
+	}
+	return err
 }
 
 // drain carries out the deletions that wait in the place set (nil: Here) when next is another one. leaveTx counts what it could not.

@@ -10,7 +10,6 @@
  "operator_bootstrap_email": "operator@example.test",
  "reporting": {
   "worker_stall_timeout": 0,
-  "health_monitor": "",
   "region": "",
   "instance": "",
   "api_base_url": "https://tracker.example.test",
@@ -106,11 +105,9 @@
   }
  },
  "business": {
-  "sso_addon_cents": 10000,
-  "scim_addon_cents": 10000,
-  "sso_scim_addon_cents": 15000,
+  "saml_addon_cents": 12500,
   "addon_yearly_months": 10,
-  "sso_session_default": 604800000000000,
+  "sso_session_default": 86400000000000,
   "sso_session_min": 86400000000000,
   "sso_session_max": 2592000000000000,
   "sso_exempt_max": 5,
@@ -172,6 +169,8 @@
   "tunnel_address_burst": 10,
   "search_per_minute": 300,
   "search_burst": 60,
+  "scim_per_minute": 3000,
+  "scim_burst": 300,
   "selfhost_port_probe_per_minute": 6,
   "selfhost_port_probe_burst": 12,
   "max_clients": 100000
@@ -411,6 +410,7 @@
   "recordings": 7776000000000000,
   "node_capacity_daily": 7776000000000000,
   "fleet_daily": 34560000000000000,
+  "product_usage": 17280000000000000,
   "ended_announcements": 7776000000000000,
   "deleted_teams": 2592000000000000,
   "support_reports_per_account": 1000,
