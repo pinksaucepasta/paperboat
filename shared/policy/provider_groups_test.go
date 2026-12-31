@@ -198,4 +198,17 @@ func TestProviderGroupsUnlisted(t *testing.T) {
 			t.Errorf("%s: denies %v, allows %v, stored %+v", group, c.Denies, c.Allows, s)
 		}
 	}
+	// Of the machines he added, a deny on those of the group too.
+	inv.Machines[0].AddedBy = "bo"
+	c := mustCompile(t, `{"rules":[{"src":["role:member"],"dst":["added-by:group:interns@acme.test"],"deny":["files"]},{"src":["user:cy@example.test"],"dst":["added-by:group:interns@acme.test"],"allow":["exec"]}]}`, inv)
+	about := func(gs []Grant) bool {
+		return slices.ContainsFunc(gs, func(g Grant) bool { return g.Target.ID == inv.Machines[0].ID })
+	}
+	s := c.Store()
+	row := func(deny bool) bool {
+		return slices.ContainsFunc(s.Rows, func(r Row) bool { return r.Deny == deny && r.TargetID == addedBy+UnlistedGroup })
+	}
+	if !about(c.Denies) || about(c.Allows) || !row(true) || row(false) || !slices.Contains(s.Tags[addedBy+UnlistedGroup], inv.Machines[0].ID) || slices.Contains(s.Tags["added-by:group:#in:interns interns@acme.test"], inv.Machines[0].ID) || !slices.Equal(s.Groups[UnlistedGroup], []string{"bo"}) {
+		t.Errorf("machines: denies %v, allows %v, stored %+v", c.Denies, c.Allows, s)
+	}
 }

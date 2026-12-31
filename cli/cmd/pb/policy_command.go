@@ -242,8 +242,15 @@ func confirmPolicySave(command *cobra.Command, changes []api.PolicyChange, confi
 		if err != nil {
 			return err
 		}
-		_, err = fmt.Fprintf(command.OutOrStdout(), "Saved policy version %d (%s).\n", saved.Version, saved.Digest)
-		return err
+		if _, err = fmt.Fprintf(command.OutOrStdout(), "Saved policy version %d (%s).\n", saved.Version, saved.Digest); err != nil {
+			return err
+		}
+		for _, warning := range saved.Warnings {
+			if _, err = fmt.Fprintln(command.ErrOrStderr(), "Warning: "+warning); err != nil {
+				return err
+			}
+		}
+		return nil
 	}
 }
 

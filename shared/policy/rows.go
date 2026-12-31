@@ -67,15 +67,23 @@ func symbolicRows(x *index, idx int, r Rule) []Row {
 	if deny && slices.ContainsFunc(r.Src, x.countsUnlisted) {
 		subjects = append(subjects, subject{"group", UnlistedGroup})
 	}
+	type target struct{ kind, id, within string }
+	var targets []target
+	for _, d := range r.Dst {
+		if !deny && x.goneGroup(d) {
+			continue
+		}
+		kind, id, within := symbolicTarget(x, d)
+		targets = append(targets, target{kind, id, within})
+	}
+	if deny && slices.ContainsFunc(r.Dst, x.countsUnlisted) {
+		targets = append(targets, target{"tag", addedBy + UnlistedGroup, ""})
+	}
 	var out []Row
 	for _, s := range subjects {
-		for _, d := range r.Dst {
-			if !deny && x.goneGroup(d) {
-				continue
-			}
-			tk, tid, within := symbolicTarget(x, d)
+		for _, t := range targets {
 			for _, a := range actions {
-				row := Row{Rule: idx, Deny: deny, SubjectKind: s.kind, SubjectID: s.id, TargetKind: tk, TargetID: tid, TargetRange: within, Action: a, Ports: allPorts}
+				row := Row{Rule: idx, Deny: deny, SubjectKind: s.kind, SubjectID: s.id, TargetKind: t.kind, TargetID: t.id, TargetRange: t.within, Action: a, Ports: allPorts}
 				if a == ActionPrivateAccess {
 					row.Ports = ports
 				}

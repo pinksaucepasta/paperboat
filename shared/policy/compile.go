@@ -500,6 +500,9 @@ func addedByTargets(d Document, x *index, groups map[string][]string) map[string
 	for _, r := range d.Rules {
 		_, deny := r.Actions()
 		add(r.Dst, deny)
+		if deny && slices.ContainsFunc(r.Dst, x.countsUnlisted) {
+			out[addedBy+UnlistedGroup] = x.addedByUnlisted()
+		}
 	}
 	for _, r := range d.ConfigSync {
 		add(r.Dst, false)

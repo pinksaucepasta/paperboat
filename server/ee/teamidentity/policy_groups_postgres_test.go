@@ -3,6 +3,8 @@ package teamidentity
 import (
 	"context"
 	"errors"
+	"fmt"
+	"slices"
 	"strings"
 	"testing"
 
@@ -278,14 +280,21 @@ func TestPostgresPolicyDenyOutlivesAnotherProvider(t *testing.T) {
 	p.may("another provider", ada, "files", false)
 	p.may("another provider", ada, "exec", true)
 	c.exec(`INSERT INTO paperboat.team_company_identities(team_id,issuer,subject,account_id,email,work) VALUES($1,'https://new.example.test','ada',$2,'ada@'||$3::text,true)`, c.team, ada, c.domain)
-	if err := c.db.InTx(c.ctx, func(ctx context.Context, tx *db.Tx) error {
-		if err := teams.LockFor(ctx, tx, c.team); err != nil {
-			return err
+	follow := func() {
+		t.Helper()
+		if err := c.db.InTx(c.ctx, func(ctx context.Context, tx *db.Tx) error {
+			if err := teams.LockFor(ctx, tx, c.team); err != nil {
+				return err
+			}
+			return c.groupsChangedTx(ctx, tx, c.team)
+		}); err != nil {
+			t.Fatal(err)
 		}
-		return c.groupsChangedTx(ctx, tx, c.team)
-	}); err != nil {
-		t.Fatal(err)
 	}
+	follow()
+	p.may("signed in there while it did not answer for groups", ada, "files", false)
+	c.exec(`UPDATE paperboat.team_company_identities SET groups_state='known' WHERE team_id=$1 AND account_id=$2`, c.team, ada)
+	follow()
 	p.may("signed in there without the group", ada, "files", true)
 }
 
@@ -376,4 +385,43 @@ func TestPostgresPolicyOfWhoseGroupsAreLeftOut(t *testing.T) {
 	p.may("the groups are known again", ada, "files", true)
 	p.saved(allow)
 	p.may("the groups are known again", ada, "files", true)
+}
+
+// Whoever saves a policy with a group at sign-in hears of whom nobody knows the groups yet.
+func TestPostgresPolicyWarnsOfPeopleWhoseGroupsWereNeverRead(t *testing.T) {
+	c := newCompany(t).live()
+	early := map[string]string{}
+	for i := range 7 {
+		who := fmt.Sprintf("p%d", i)
+		c.invite(who + c.x + "@" + c.domain)
+		early[who] = c.in(who, []string{"interns"})
+		c.exec(`UPDATE paperboat.users SET display_name=$2 WHERE id=$1`, early[who], "Person "+who)
+	}
+	p := newPolicyCheck(t, c.db, c.team, c.owner)
+	warned := func(when string, want ...string) {
+		t.Helper()
+		if got := p.view().Warnings; !slices.Equal(got, want) {
+			t.Fatalf("%s: %q, want %q", when, got, want)
+		}
+	}
+	warned("no group is named")
+	c.exec(`UPDATE paperboat.team_oidc_providers SET groups_tested=ARRAY['interns'] WHERE team_id=$1`, c.team)
+	r := teams.PolicySaveRequest{ExpectedVersion: p.view().Version, Policy: `{"rules":[{"src":["group:interns@` + c.domain + `"],"dst":["machine:db1"],"deny":["files"]},{"src":["role:member"],"dst":["machine:db1"],"allow":["exec","files"]}]}`}
+	saved, err := p.s.SavePolicy(c.ctx, c.owner, c.team, r)
+	var unconfirmed *teams.PolicyUnconfirmedError
+	if errors.As(err, &unconfirmed) {
+		r.Confirm = unconfirmed.Confirm
+		saved, err = p.s.SavePolicy(c.ctx, c.owner, c.team, r)
+	}
+	const text = "Not covered until they sign in at your company again: "
+	want := text + "Person p0, Person p1, Person p2, Person p3, Person p4 and 2 more"
+	if err != nil || !slices.Equal(saved.Warnings, []string{want}) {
+		t.Fatalf("saved: %q %v", saved.Warnings, err)
+	}
+	warned("read again", want)
+	p.may("never asked", early["p0"], "files", true)
+	c.in("p0", []string{"interns"})
+	c.in("p1", []string{})
+	p.may("signed in again", early["p0"], "files", false)
+	warned("two signed in again", text+"Person p2, Person p3, Person p4, Person p5, Person p6")
 }

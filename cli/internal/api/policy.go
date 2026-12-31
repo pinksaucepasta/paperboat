@@ -40,6 +40,7 @@ type Policy struct {
 	Message             string      `json:"message"`
 	CanEdit             string      `json:"can_edit"`
 	Names               PolicyNames `json:"names"`
+	Warnings            []string    `json:"warnings,omitempty"`
 }
 
 type PolicyChange struct {
