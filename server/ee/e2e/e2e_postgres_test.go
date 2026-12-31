@@ -99,6 +99,7 @@ func TestE2EServe(t *testing.T) {
 	opts := app.Options{Edition: edition(), Config: cfg}
 	if os.Getenv("PAPERBOAT_E2E_ACME_URL") != "" {
 		opts.CertificateRuntime = e2eCertificateRuntime(t, migrations, cfg)
+		defer publishE2ENames(t, migrations, cfg)()
 	}
 	opts.Logger = slog.New(slog.NewTextHandler(os.Stderr, &slog.HandlerOptions{Level: slog.LevelDebug}))
 	application, err := app.New(opts)
