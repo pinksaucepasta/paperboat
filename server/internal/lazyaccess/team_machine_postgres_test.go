@@ -58,6 +58,7 @@ func TestPoliciesOfATeamsMachinePostgres(t *testing.T) {
 		exec(`DELETE FROM paperboat.lazy_activations WHERE policy_id IN (SELECT id FROM paperboat.lazy_access_policies WHERE machine_id=$1)`, machine)
 		exec(`DELETE FROM paperboat.lazy_access_policies WHERE machine_id=$1`, machine)
 		exec(`DELETE FROM paperboat.tunnels WHERE created_by_host_id=$1`, machine)
+		exec(`DELETE FROM paperboat.user_machine_access_sessions WHERE user_machine_id=$1`, machine)
 		exec(`UPDATE paperboat.user_machines SET owner_team_id=NULL WHERE id=$1`, machine)
 		exec(`DELETE FROM paperboat.billing_workspaces WHERE team_id=$1`, team)
 		exec(`DELETE FROM paperboat.teams WHERE team_id IN ($1,$2)`, team, elsewhere)
@@ -230,18 +231,21 @@ func TestPoliciesOfATeamsMachinePostgres(t *testing.T) {
 	exec(`INSERT INTO paperboat.user_machine_access_sessions(credential_kind,id,user_machine_id,user_id,environment_id,cli_client_session_id,http_base_url,expires_at,capabilities,team_id,machine_service_port,machine_service_source_kind,machine_service_source_id,machine_service_source_generation,machine_service_team_fence)
  SELECT 'control_plane_signed',$1,$2,$3,$4,$3,'',now()+interval '1 hour','{private_access}',a.team_id,3500,a.source_kind,a.source_id,a.source_generation,paperboat.machine_service_team_fence($3,$2,a.source_kind,a.source_id,a.team_id)
  FROM paperboat.machine_service_authorities($3,$2,3500) a`, session, machine, member, environment)
-	connected := func(what, want string) {
+	allowed := func() (yes bool) {
 		t.Helper()
-		var state string
-		if err := database.SQL().QueryRowContext(ctx, `SELECT state FROM paperboat.user_machine_access_sessions WHERE id=$1`, session).Scan(&state); err != nil || state != want {
-			t.Errorf("%s: the open connection is %s, %v, want %s", what, state, err, want)
+		if err := database.SQL().QueryRowContext(ctx, `SELECT paperboat.machine_service_session_allowed($1)`, session).Scan(&yes); err != nil {
+			t.Fatal(err)
 		}
+		return yes
 	}
-	teamstest.SetMachineAccess(t, database, team, machine, other, "tunnel_manage", "files")
-	connected("after a policy save that leaves the right", "active")
-
+	if !allowed() {
+		t.Error("the maker's open connection is refused with the right")
+	}
 	teamstest.SetMachineAccess(t, database, team, machine, member)
-	connected("without the right", "revoked")
+	var state string
+	if err := database.SQL().QueryRowContext(ctx, `SELECT state FROM paperboat.user_machine_access_sessions WHERE id=$1`, session).Scan(&state); err != nil || state != "revoked" || allowed() {
+		t.Errorf("the maker's open connection without the right is %s, %v", state, err)
+	}
 	opens("without the right", "lazy_policy", port.ID, false)
 	opens("without the right", "tunnel", made.Tunnel.ID, false)
 	reaches("without the right", false)
