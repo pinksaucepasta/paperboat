@@ -34,7 +34,8 @@ var (
 	ErrSetupLinkEnded = errors.New("this setup link has expired or was cancelled")
 	ErrSetupLinkSoon  = errors.New("a setup link was made a moment ago")
 	ErrSetupNotDone   = errors.New("nothing is set up yet")
-	ErrSetupOwnerOnly = errors.New("a setup link does not change a connection that works")
+	ErrSetupOwnerOnly = errors.New("a setup link does not change what the team already uses")
+	ErrSetupOtherTeam = errors.New("another team's setup link was opened in this browser")
 )
 
 // SetupLink is the team's link as its admins see it.
@@ -72,6 +73,34 @@ func (s Setup) Context(ctx context.Context) context.Context {
 	return context.WithValue(audit.WithSetupLink(ctx, s.id), setupKey{}, &s)
 }
 
+// setupLinkID is the link that acts, or nothing.
+func setupLinkID(ctx context.Context) *string {
+	if setup := setupOf(ctx); setup != nil {
+		return &setup.id
+	}
+	return nil
+}
+
+// What a setup link connects, for onlyMissingTx.
+const (
+	signInUsedSQL    = `EXISTS(SELECT 1 FROM team_oidc_providers WHERE team_id=$1 AND live) OR EXISTS(SELECT 1 FROM team_identity_state WHERE team_id=$1 AND connections @> '[{"state":"active"}]')`
+	directoryUsedSQL = `EXISTS(SELECT 1 FROM team_scim WHERE team_id=$1) OR EXISTS(SELECT 1 FROM team_directory_group_roles WHERE team_id=$1)`
+)
+
+// onlyMissingTx refuses a setup link what the team already uses: whoever has the link could put another provider, domain or
+// directory in its place, and that decides who is in the team. The owner and the admins change it themselves.
+func onlyMissingTx(ctx context.Context, tx *db.Tx, team, usedSQL string) error {
+	if setupOf(ctx) == nil {
+		return nil
+	}
+	var used bool
+	err := tx.QueryRow(ctx, `SELECT `+usedSQL, team).Scan(&used)
+	if err == nil && used {
+		err = ErrSetupOwnerOnly
+	}
+	return err
+}
+
 // authorizeSetupTx is authorizeTx for the link. It is asked in every transaction, so a link that ends in between changes
 // nothing any more. The maker's company sign-in may have run out: it was asked when they made the link.
 func authorizeSetupTx(ctx context.Context, tx *db.Tx, setup *Setup, account, team string) (teamRow, bool, error) {
@@ -83,7 +112,7 @@ func authorizeSetupTx(ctx context.Context, tx *db.Tx, setup *Setup, account, tea
 		return t, false, err
 	}
 	var live bool
-	if err = tx.QueryRow(ctx, `SELECT EXISTS(SELECT 1 FROM team_setup_links WHERE id=$1 AND team_id=$2 AND created_by=$3 AND expires_at>now())`, setup.id, team, account).Scan(&live); err != nil {
+	if err = tx.QueryRow(ctx, `SELECT EXISTS(SELECT 1 FROM team_setup_links l JOIN users u ON u.id=l.created_by AND u.status='active' WHERE l.id=$1 AND l.team_id=$2 AND l.created_by=$3 AND l.expires_at>now())`, setup.id, team, account).Scan(&live); err != nil {
 		return t, false, err
 	}
 	if !live || !canManage {
@@ -92,6 +121,7 @@ func authorizeSetupTx(ctx context.Context, tx *db.Tx, setup *Setup, account, tea
 	if !t.paid {
 		return t, false, ErrNeedsPlan
 	}
+	t.role = "admin" // what only the owner may do, nobody does with a link
 	return t, true, nil
 }
 
@@ -263,6 +293,7 @@ func setupStatus(out Status) Status {
 	out.CanMapAdmins, out.SetupLink = false, nil
 	out.SSO.Exempt, out.SSO.JIT, out.SSO.AllowPrivateAccounts = []string{}, false, false
 	out.Directory.OthersMade, out.Directory.Groups, out.Directory.Users, out.Directory.MappedOnly = []string{}, []GroupRole{}, 0, false
+	out.Directory.Tested = nil
 	return out
 }
 
@@ -275,8 +306,7 @@ func (s *Service) FinishSetup(ctx context.Context) error {
 			return err
 		}
 		var done bool
-		if err = tx.QueryRow(ctx, `SELECT EXISTS(SELECT 1 FROM team_oidc_providers WHERE team_id=$1 AND live) OR EXISTS(SELECT 1 FROM team_scim WHERE team_id=$1)
- OR EXISTS(SELECT 1 FROM team_identity_state WHERE team_id=$1 AND connections @> '[{"state":"active"}]')`, setup.Team).Scan(&done); err != nil {
+		if err = tx.QueryRow(ctx, `SELECT `+signInUsedSQL+` OR EXISTS(SELECT 1 FROM team_scim WHERE team_id=$1)`, setup.Team).Scan(&done); err != nil {
 			return err
 		}
 		if !done {

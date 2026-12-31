@@ -53,7 +53,7 @@ export function SetupLink({ team, link }: { team: string; link: TeamIdentity["se
         open={open === "cancel"}
         onOpenChange={(on) => !on && setOpen(undefined)}
         title="Cancel the setup link?"
-        description="Whoever has it can no longer change anything. What they set up stays."
+        description="Its page stops working. What was set up with it stays, also a token for directory sync."
         action="Cancel link"
         pending="Cancelling…"
         mutation={{ mutationFn: () => cancelSetupLink(team), onSuccess: save }}

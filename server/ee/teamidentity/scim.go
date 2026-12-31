@@ -68,6 +68,9 @@ func (s *Service) CreateSCIMToken(ctx context.Context, account, team string) (Ne
 		if google {
 			return ErrGoogleOn
 		}
+		if err = onlyMissingTx(ctx, tx, team, directoryUsedSQL); err != nil {
+			return err
+		}
 		if err = mayFillGroupsTx(ctx, tx, t, team, true); err != nil {
 			return err
 		}
@@ -89,7 +92,7 @@ func (s *Service) CreateSCIMToken(ctx context.Context, account, team string) (Ne
 		if tokens >= maxSCIMTokens {
 			return ErrSCIMTokens
 		}
-		if _, err = tx.Exec(ctx, `INSERT INTO team_scim_tokens(id,team_id,secret_hash,created_by) VALUES($1,$2,$3,$4)`, "sct_"+uuid.NewString(), team, credentials.Hash(out.Token), account); err != nil {
+		if _, err = tx.Exec(ctx, `INSERT INTO team_scim_tokens(id,team_id,secret_hash,created_by,by_link) VALUES($1,$2,$3,$4,$5)`, "sct_"+uuid.NewString(), team, credentials.Hash(out.Token), account, setupOf(ctx) != nil); err != nil {
 			return err
 		}
 		return teams.AuditDirectoryChangeTx(ctx, tx, account, team, "directory.token_created", nil)
@@ -206,9 +209,9 @@ func (s *Service) readSCIMTx(ctx context.Context, tx *db.Tx, team string, out *D
 	if problem != nil {
 		out.Error = *problem
 	}
-	rows, err := tx.Query(ctx, `SELECT coalesce((SELECT coalesce(nullif(u.display_name,''),u.primary_email) FROM users u WHERE u.id=k.maker AND u.status<>'deleted'),'Somebody who left')
-	 FROM (SELECT created_by AS maker FROM team_scim_tokens WHERE team_id=$1 UNION SELECT saved_by FROM team_google_directory WHERE team_id=$1) k
-	 WHERE k.maker<>(SELECT owner_account FROM teams WHERE team_id=$1) ORDER BY 1`, team)
+	rows, err := tx.Query(ctx, `SELECT CASE WHEN k.by_link THEN 'Somebody with a setup link' ELSE coalesce((SELECT coalesce(nullif(u.display_name,''),u.primary_email) FROM users u WHERE u.id=k.maker AND u.status<>'deleted'),'Somebody who left') END
+	 FROM (SELECT created_by AS maker,by_link FROM team_scim_tokens WHERE team_id=$1 UNION SELECT saved_by,by_link FROM team_google_directory WHERE team_id=$1) k
+	 WHERE k.by_link OR k.maker<>(SELECT owner_account FROM teams WHERE team_id=$1) ORDER BY 1`, team)
 	if err != nil {
 		return err
 	}

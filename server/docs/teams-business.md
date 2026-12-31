@@ -88,7 +88,8 @@ sign-in**, people of the verified domains come in; everybody else is told that t
 page and copies it or has it mailed. It opens one page with the same steps: provider, domain, settings, test sign-in and
 directory sync. It works for 7 days, one link per team, and ends when somebody cancels it, makes a new one or finishes the
 setup, and when its maker leaves the team or loses the right to manage its sign-in. It shows no members and no stored
-secrets, removes nothing and does not change Require SSO, private accounts, groups or a SAML connection that works. The team's
+secrets, sets up only what is missing: it changes no sign-in or directory the team already uses, no group roles, Require SSO or
+private accounts. A directory token made with it works until it is removed. The team's
 log says "Setup link made by" with the maker's name; the owner and the admins hear when it is first opened, of every change of
 the sign-in or the directory, and when the setup is finished.
 

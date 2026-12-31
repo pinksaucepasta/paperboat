@@ -66,7 +66,12 @@ func setupLinkOpensItsOwnRoutesOnly(t *testing.T, w *ssoWalk) {
 			}
 		}
 	}
-	if status, _, answer := send("GET", "/v1/setup-link/identity", "", "", true); status != http.StatusOK || strings.Contains(answer.Body.String(), ssoAdmin) {
+	for _, page := range []string{"", "?team=another-team"} {
+		if status, code, _ := send("PUT", "/v1/setup-link/identity/oidc"+page, "{}", rolesOrigin, true); status != 409 || code != "setup_link_other_team" {
+			t.Errorf("a page of another link (%q): %d %s", page, status, code)
+		}
+	}
+	if status, _, answer := send("GET", "/v1/setup-link/identity?team="+ssoTeam, "", "", true); status != http.StatusOK || strings.Contains(answer.Body.String(), ssoAdmin) {
 		t.Errorf("the settings: %d %s", status, answer.Body)
 	}
 	for _, refused := range []string{"DELETE /v1/setup-link/identity/oidc", "DELETE /v1/setup-link/identity/scim", "DELETE /v1/setup-link/identity/domains/example.test", "PUT /v1/setup-link/identity/sso",

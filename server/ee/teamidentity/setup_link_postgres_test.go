@@ -151,6 +151,9 @@ func TestPostgresSetupLinkEnds(t *testing.T) {
 	ends("its maker left", ErrSetupLinkEnded, func() {
 		c.exec(`UPDATE paperboat.team_members SET active=false WHERE team_id=$1 AND account_id=$2`, c.team, admin)
 	}, `UPDATE paperboat.team_members SET active=true WHERE team_id=$1 AND account_id=$2`)
+	ends("its maker was banned", ErrSetupLinkEnded, func() {
+		c.exec(`UPDATE paperboat.users SET status='suspended' WHERE id=$1`, admin)
+	}, `UPDATE paperboat.users SET status='active' WHERE $1<>'' AND id=$2`)
 	ends("the plan ended", ErrNeedsPlan, func() {
 		c.exec(`UPDATE paperboat.billing_workspaces SET state='canceled',period_end=now()-interval '1 day' WHERE team_id=$1`, c.team)
 	}, `UPDATE paperboat.billing_workspaces SET state='active',period_end=now()+interval '30 days' WHERE team_id=$1 AND $2<>''`)
@@ -165,6 +168,8 @@ func TestPostgresSetupLinkEnds(t *testing.T) {
 	if _, err := c.Status(ctx, admin, c.team); err != nil {
 		t.Fatalf("the link: %v", err)
 	}
+
+	c.exec(`UPDATE paperboat.team_oidc_providers SET live=false WHERE team_id=$1`, c.team) // not in use yet: the link may test it
 
 	// A test that the link began ends in a browser of that link only, and an admin's own test never as the link.
 	c.person("it", "somebody@"+c.domain)
@@ -198,5 +203,87 @@ func TestPostgresSetupLinkEnds(t *testing.T) {
 	open := slices.DeleteFunc(slices.Clone(sessions), func(session string) bool { _, err := c.SetupOf(c.ctx, session); return err != nil })
 	if len(open) != setupSessionsMax || slices.Contains(open, sessions[0]) {
 		t.Fatalf("%d browsers of one link, want %d without the first", len(open), setupSessionsMax)
+	}
+}
+
+// Whoever has the link could be anybody: it sets up what is missing, never what the team already uses, whoever made it.
+func TestPostgresASetupLinkLeavesWhatIsInUse(t *testing.T) {
+	c := newCompany(t).live()
+	t.Cleanup(mailtest.On(t, c.db))
+	anna := c.account("company_anna_"+c.x, "anna@"+c.domain, true)
+	c.member(c.team, anna, "member")
+	c.person("anna", "anna@"+c.domain)
+	if _, err := c.signIn(anna); err != nil {
+		t.Fatal(err)
+	}
+	ctx := c.opened(c.setupLink(c.owner, ""))
+	const state = `SELECT EXISTS(SELECT 1 FROM paperboat.team_oidc_providers WHERE team_id=$1 AND live AND client_id='client') AND EXISTS(SELECT 1 FROM paperboat.team_company_identities WHERE team_id=$1 AND account_id=$2)`
+	theirs := c.settings()
+	theirs.ClientID = "their-app"
+	_, err := c.SaveOIDC(ctx, c.owner, c.team, theirs)
+	c.refused("another provider", ErrSetupOwnerOnly, err)
+	_, err = c.SaveOIDC(ctx, c.owner, c.team, c.settings())
+	c.refused("the same provider with another secret", ErrSetupOwnerOnly, err)
+	_, err = c.AddDomain(ctx, c.owner, c.team, "evil"+c.x+".test")
+	c.refused("another domain", ErrSetupOwnerOnly, err)
+	// Asked for by an admin, and proved with the link.
+	st, err := c.AddDomain(c.ctx, c.owner, c.team, "evil"+c.x+".test")
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, d := range st.SSO.Domains {
+		c.dns[d.RecordName] = []string{d.RecordValue}
+	}
+	_, err = c.VerifyDomain(ctx, c.owner, c.team, "evil"+c.x+".test")
+	c.refused("proving another domain", ErrSetupOwnerOnly, err)
+	// Saved before the provider in use was there, tested after it.
+	c.exec(`INSERT INTO paperboat.team_oidc_providers(team_id,live,kind,issuer,client_id,client_secret_cipher) SELECT team_id,false,kind,issuer,'their-app',client_secret_cipher FROM paperboat.team_oidc_providers WHERE team_id=$1`, c.team)
+	c.person("it", "it@"+c.domain)
+	c.issuer.Claims["aud"] = "their-app"
+	_, err = c.setupTest(ctx, c.owner, "")
+	c.refused("a test of another provider", ErrSetupOwnerOnly, err)
+	c.is(true, "the provider in use and its people stay", state, c.team, anna)
+
+	// Group roles are the owner's, also before a directory is there; nor does the link name the groups of the last test.
+	c.exec(`INSERT INTO paperboat.team_directory_group_roles(team_id,group_id,role) VALUES($1,'admins','admin')`, c.team)
+	c.exec(`UPDATE paperboat.team_oidc_providers SET groups_tested_at=now(),groups_tested=ARRAY['admins'] WHERE team_id=$1`, c.team)
+	if st, err = c.Status(ctx, c.owner, c.team); err != nil || st.Directory.Tested != nil || len(st.Directory.Groups) != 0 || st.CanMapAdmins {
+		t.Fatalf("the link shows groups: %+v %v", st.Directory, err)
+	}
+	_, err = c.CreateSCIMToken(ctx, c.owner, c.team)
+	c.refused("a directory where groups give roles", ErrSetupOwnerOnly, err)
+	c.exec(`DELETE FROM paperboat.team_directory_group_roles WHERE team_id=$1`, c.team)
+	if _, err = c.CreateSCIMToken(ctx, c.owner, c.team); err != nil {
+		t.Fatalf("the first token: %v", err)
+	}
+	_, err = c.CreateSCIMToken(ctx, c.owner, c.team)
+	c.refused("a second token, which reads and removes people", ErrSetupOwnerOnly, err)
+	if st, err = c.Status(c.ctx, c.owner, c.team); err != nil || !slices.Equal(st.Directory.OthersMade, []string{"Somebody with a setup link"}) {
+		t.Fatalf("who has the token: %v %v", st.Directory.OthersMade, err)
+	}
+}
+
+// Settings that wait for their test end with the link that saved them: no admin tests a stranger's provider by mistake.
+func TestPostgresUntestedSettingsEndWithTheirSetupLink(t *testing.T) {
+	c := newCompany(t)
+	c.record(c.owner, c.team)
+	if _, err := c.VerifyDomain(c.ctx, c.owner, c.team, c.domain); err != nil {
+		t.Fatal(err)
+	}
+	ctx := c.opened(c.setupLink(c.owner, ""))
+	if st, err := c.SaveOIDC(ctx, c.owner, c.team, c.settings()); err != nil || st.SSO.OIDCUntested == nil {
+		t.Fatalf("saved with the link: %+v %v", st.SSO, err)
+	}
+	c.setupLink(c.owner, "")
+	if st, err := c.Status(c.ctx, c.owner, c.team); err != nil || st.SSO.OIDCUntested != nil {
+		t.Fatalf("after another link: %+v %v", st.SSO.OIDCUntested, err)
+	}
+	_, _, err := c.StartTest(c.ctx, c.owner, c.team)
+	c.refused("an admin tests them", ErrNoCompanyProvider, err)
+	if st, err := c.SaveOIDC(c.ctx, c.owner, c.team, c.settings()); err != nil || st.SSO.OIDCUntested == nil {
+		t.Fatalf("an admin's own: %+v %v", st.SSO, err)
+	}
+	if st, err := c.CancelSetupLink(c.ctx, c.owner, c.team); err != nil || st.SSO.OIDCUntested == nil {
+		t.Fatalf("an admin's own stay: %+v %v", st.SSO, err)
 	}
 }

@@ -3412,6 +3412,7 @@ type TeamGoogleDirectory struct {
 	ClientEmail string
 	KeyCipher   []byte
 	SavedBy     string
+	ByLink      bool
 	SavedAt     time.Time
 	DueAt       time.Time
 	ReadAt      sql.NullTime
@@ -3533,6 +3534,7 @@ type TeamJitRequest struct {
 	AccountID  string
 	CreatedAt  time.Time
 	RetryAfter sql.NullTime
+	SignedInAt time.Time
 }
 
 type TeamMachineGrant struct {
@@ -3579,6 +3581,7 @@ type TeamOidcProvider struct {
 	ClientID           string
 	ClientSecretCipher []byte
 	ChangedAt          time.Time
+	SetupLink          sql.NullString
 	GroupsTestedAt     sql.NullTime
 	GroupsTested       []string
 	GroupsProblem      sql.NullString
@@ -3664,6 +3667,7 @@ type TeamScimToken struct {
 	TeamID     string
 	SecretHash []byte
 	CreatedBy  string
+	ByLink     bool
 	CreatedAt  time.Time
 	LastUsedAt sql.NullTime
 }

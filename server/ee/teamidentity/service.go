@@ -4,7 +4,6 @@
 package teamidentity
 
 import (
-	"cmp"
 	"context"
 	"crypto/sha256"
 	"encoding/hex"
@@ -314,8 +313,8 @@ func (s *Service) PortalLink(ctx context.Context, account, team, intent string) 
 			return ErrOIDCActive
 		}
 		if setupOf(ctx) != nil { // WorkOS's page can also remove what works
-			if active, err := samlActiveTx(ctx, tx, team); err != nil || active {
-				return cmp.Or(err, ErrSetupOwnerOnly)
+			if err := onlyMissingTx(ctx, tx, team, signInUsedSQL); err != nil {
+				return err
 			}
 		}
 		return tx.QueryRow(ctx, `SELECT coalesce(display_name,team_id) FROM teams WHERE team_id=$1`, team).Scan(&name)

@@ -12259,7 +12259,7 @@ export interface paths {
         get?: never;
         /**
          * Save the provider
-         * @description Nothing changes for members before a test sign-in. 410 setup_link_ended once the link is over.
+         * @description Nothing changes for members before a test sign-in. 410 setup_link_ended once the link is over. 409 setup_link_owner_only for what the team already uses.
          */
         put: operations["setup_link_oidc"];
         post?: never;
@@ -12300,7 +12300,7 @@ export interface paths {
         put?: never;
         /**
          * Add a company domain
-         * @description The answer names the TXT record that proves it. 410 setup_link_ended once the link is over.
+         * @description The answer names the TXT record that proves it. 410 setup_link_ended once the link is over. 409 setup_link_owner_only for what the team already uses.
          */
         post: operations["setup_link_domain_add"];
         delete?: never;
@@ -12320,7 +12320,7 @@ export interface paths {
         put?: never;
         /**
          * Check a company domain
-         * @description Looks for the TXT record. 410 setup_link_ended once the link is over.
+         * @description Looks for the TXT record. 410 setup_link_ended once the link is over. 409 setup_link_owner_only for what the team already uses.
          */
         post: operations["setup_link_domain_verify"];
         delete?: never;
@@ -12339,7 +12339,7 @@ export interface paths {
         get?: never;
         /**
          * Save a Google key
-         * @description Turns on reading people and groups from Google. 410 setup_link_ended once the link is over.
+         * @description Turns on reading people and groups from Google. 410 setup_link_ended once the link is over. 409 setup_link_owner_only for what the team already uses.
          */
         put: operations["setup_link_google"];
         post?: never;
@@ -12360,7 +12360,7 @@ export interface paths {
         put?: never;
         /**
          * Make a SCIM token
-         * @description The token is in this answer only. 410 setup_link_ended once the link is over.
+         * @description The token is in this answer only. 410 setup_link_ended once the link is over. 409 setup_link_owner_only for what the team already uses.
          */
         post: operations["setup_link_scim_token"];
         delete?: never;
@@ -49279,7 +49279,10 @@ export interface operations {
     };
     setup_link_finish: {
         parameters: {
-            query?: never;
+            query: {
+                /** @description The team the page shows. 409 setup_link_other_team when this browser opened another team's link since. */
+                team: string;
+            };
             header?: never;
             path?: never;
             cookie?: never;
@@ -49303,7 +49306,10 @@ export interface operations {
     };
     setup_link_identity: {
         parameters: {
-            query?: never;
+            query: {
+                /** @description The team the page shows. 409 setup_link_other_team when this browser opened another team's link since. */
+                team: string;
+            };
             header?: never;
             path?: never;
             cookie?: never;
@@ -49331,7 +49337,10 @@ export interface operations {
     };
     setup_link_portal: {
         parameters: {
-            query?: never;
+            query: {
+                /** @description The team the page shows. 409 setup_link_other_team when this browser opened another team's link since. */
+                team: string;
+            };
             header?: never;
             path?: never;
             cookie?: never;
@@ -49369,7 +49378,10 @@ export interface operations {
     };
     setup_link_oidc: {
         parameters: {
-            query?: never;
+            query: {
+                /** @description The team the page shows. 409 setup_link_other_team when this browser opened another team's link since. */
+                team: string;
+            };
             header?: never;
             path?: never;
             cookie?: never;
@@ -49407,7 +49419,10 @@ export interface operations {
     };
     setup_link_oidc_test: {
         parameters: {
-            query?: never;
+            query: {
+                /** @description The team the page shows. 409 setup_link_other_team when this browser opened another team's link since. */
+                team: string;
+            };
             header?: never;
             path?: never;
             cookie?: never;
@@ -49438,7 +49453,10 @@ export interface operations {
     };
     setup_link_domain_add: {
         parameters: {
-            query?: never;
+            query: {
+                /** @description The team the page shows. 409 setup_link_other_team when this browser opened another team's link since. */
+                team: string;
+            };
             header?: never;
             path?: never;
             cookie?: never;
@@ -49472,7 +49490,10 @@ export interface operations {
     };
     setup_link_domain_verify: {
         parameters: {
-            query?: never;
+            query: {
+                /** @description The team the page shows. 409 setup_link_other_team when this browser opened another team's link since. */
+                team: string;
+            };
             header?: never;
             path: {
                 domain: string;
@@ -49502,7 +49523,10 @@ export interface operations {
     };
     setup_link_google: {
         parameters: {
-            query?: never;
+            query: {
+                /** @description The team the page shows. 409 setup_link_other_team when this browser opened another team's link since. */
+                team: string;
+            };
             header?: never;
             path?: never;
             cookie?: never;
@@ -49537,7 +49561,10 @@ export interface operations {
     };
     setup_link_scim_token: {
         parameters: {
-            query?: never;
+            query: {
+                /** @description The team the page shows. 409 setup_link_other_team when this browser opened another team's link since. */
+                team: string;
+            };
             header?: never;
             path?: never;
             cookie?: never;

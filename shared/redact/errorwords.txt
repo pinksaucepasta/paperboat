@@ -7470,6 +7470,7 @@ setup_complete
 setup_link
 setup_link_cancel
 setup_link_ended
+setup_link_other_team
 setup_link_owner_only
 setup_link_soon
 setup_not_done

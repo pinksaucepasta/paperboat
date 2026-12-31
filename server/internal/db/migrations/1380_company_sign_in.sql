@@ -30,6 +30,8 @@ CREATE TABLE paperboat.team_oidc_providers (
  client_id text NOT NULL CHECK (char_length(client_id) BETWEEN 1 AND 256),
  client_secret_cipher bytea NOT NULL,
  changed_at timestamptz NOT NULL DEFAULT now(),
+ -- The setup link that saved settings which still wait for their test: they end with it.
+ setup_link text,
  PRIMARY KEY (team_id, live)
 );
 -- Who a person at the company is here, for this team only: the provider's issuer and subject, never the address alone.

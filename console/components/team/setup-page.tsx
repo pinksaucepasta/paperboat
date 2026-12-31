@@ -70,7 +70,8 @@ export function SetupPage() {
 function Setup({ visit, onFinished }: { visit: SetupVisit; onFinished: () => void }) {
   const router = useRouter()
   const steps = useSearchParams().has("step")
-  const identity = useApiQuery(identityQuery(linkedTeam))
+  const team = linkedTeam(visit.team_id)
+  const identity = useApiQuery(identityQuery(team))
   return (
     <SignInCard wide title={`Set up ${visit.team}`}>
       {identity.isError ? (
@@ -79,24 +80,24 @@ function Setup({ visit, onFinished }: { visit: SetupVisit; onFinished: () => voi
         <SignInSkeleton />
       ) : steps ? (
         <CompanySteps
-          team={linkedTeam}
+          team={team}
           identity={identity.data}
           canManageBilling={false}
           page={setupPage}
           leave={() => router.push("/setup")}
         />
       ) : (
-        <Overview identity={identity.data} onFinished={onFinished} />
+        <Overview team={visit.team_id} identity={identity.data} onFinished={onFinished} />
       )}
     </SignInCard>
   )
 }
 
-function Overview({ identity, onFinished }: { identity: TeamIdentity; onFinished: () => void }) {
+function Overview({ team, identity, onFinished }: { team: string; identity: TeamIdentity; onFinished: () => void }) {
   const router = useRouter()
   const [directorySetup, setDirectorySetup] = useState(false)
   const { sso, directory } = identity
-  const finish = useMutation({ mutationFn: finishSetup, onSuccess: onFinished })
+  const finish = useMutation({ mutationFn: () => finishSetup(team), onSuccess: onFinished })
   const google = directory.source === "google"
   const signIn = sso.oidc_untested
     ? "Waits for a test sign-in"
@@ -109,9 +110,11 @@ function Overview({ identity, onFinished }: { identity: TeamIdentity; onFinished
     <>
       <Section title="Connect your company">
         <SettingRow label="Company sign-in" description={signIn}>
-          <Button variant="outline" onClick={() => router.push(`${setupPage}&step=current`)}>
-            {sso.kind || sso.oidc_untested ? "Edit" : "Set up"}
-          </Button>
+          {!sso.kind && (
+            <Button variant="outline" onClick={() => router.push(`${setupPage}&step=current`)}>
+              {sso.oidc_untested ? "Edit" : "Set up"}
+            </Button>
+          )}
         </SettingRow>
         <SettingRow
           label="Directory sync"
@@ -123,9 +126,11 @@ function Overview({ identity, onFinished }: { identity: TeamIdentity; onFinished
               : "Optional. Your provider adds and removes people."
           }
         >
-          <Button variant="outline" disabled={directory.tokens.length > 1} onClick={() => setDirectorySetup(true)}>
-            {google ? "New key" : directory.enabled ? "New token" : "Set up"}
-          </Button>
+          {!directory.enabled && (
+            <Button variant="outline" onClick={() => setDirectorySetup(true)}>
+              Set up
+            </Button>
+          )}
         </SettingRow>
       </Section>
       <Failed error={finish.error} />
@@ -138,7 +143,9 @@ function Overview({ identity, onFinished }: { identity: TeamIdentity; onFinished
           {finish.isPending ? "Finishing…" : "Finish"}
         </Button>
       </div>
-      {directorySetup && <DirectorySetup team={linkedTeam} google={google} close={() => setDirectorySetup(false)} />}
+      {directorySetup && (
+        <DirectorySetup team={linkedTeam(team)} google={false} close={() => setDirectorySetup(false)} />
+      )}
     </>
   )
 }

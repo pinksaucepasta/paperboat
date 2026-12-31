@@ -615,12 +615,17 @@ function Done({ team, identity, go, leave }: Shared) {
         </div>
       </Section>
       <div className="flex flex-wrap gap-2">
-        <Button variant="outline" size="lg" onClick={() => go("domain")}>
-          Edit domains
-        </Button>
-        <Button variant="outline" size="lg" onClick={() => go("settings")}>
-          Edit settings
-        </Button>
+        {/* What works is changed by the owner and the admins, not with a setup link. */}
+        {!leave && (
+          <>
+            <Button variant="outline" size="lg" onClick={() => go("domain")}>
+              Edit domains
+            </Button>
+            <Button variant="outline" size="lg" onClick={() => go("settings")}>
+              Edit settings
+            </Button>
+          </>
+        )}
         <ToSecurity team={team} leave={leave} />
       </div>
       {!leave && (

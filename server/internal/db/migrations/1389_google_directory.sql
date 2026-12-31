@@ -7,6 +7,7 @@ CREATE TABLE paperboat.team_google_directory (
  client_email text NOT NULL CHECK (char_length(client_email) <= 320),
  key_cipher bytea NOT NULL,
  saved_by text NOT NULL,
+ by_link boolean NOT NULL DEFAULT false, -- with a setup link, as team_scim_tokens.by_link
  saved_at timestamptz NOT NULL DEFAULT clock_timestamp(),
  due_at timestamptz NOT NULL DEFAULT now(),
  -- When the last read that was applied began, and when a mapping changed: until a read began after it, the members of a newly

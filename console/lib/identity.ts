@@ -20,9 +20,12 @@ export type DirectoryGroup = TeamIdentity["directory"]["groups"][number]
 export type PortalIntent = "domain_verification" | "sso"
 
 /** In place of a team: the one whose setup link this browser opened. Its page has the same steps on routes of its own. */
-export const linkedTeam = "setup-link"
-const path = (team: string) =>
-  team === linkedTeam ? "setup-link/identity" : `teams/${encodeURIComponent(team)}/identity`
+export const linkedTeam = (team: string) => linked + team
+const linked = "setup-link:"
+const path = (team: string, rest = "") =>
+  team.startsWith(linked)
+    ? `setup-link/identity${rest}?${new URLSearchParams({ team: team.slice(linked.length) })}`
+    : `teams/${encodeURIComponent(team)}/identity${rest}`
 const json = { "content-type": "application/json" }
 
 export const identityQuery = (team: string) =>
@@ -51,7 +54,7 @@ export const companyLogQuery = (team: string, limit: number) =>
 
 /** A one-time Admin Portal link; it returns to /team?team=<id>&tab=security. */
 export const openPortal = (team: string, intent: PortalIntent) =>
-  api<Data<"/v1/teams/{team_id}/identity/portal", "post">>(`${path(team)}/portal`, {
+  api<Data<"/v1/teams/{team_id}/identity/portal", "post">>(path(team, "/portal"), {
     method: "POST",
     headers: json,
     body: JSON.stringify({ intent }),
@@ -66,7 +69,7 @@ export type SsoChange = {
 }
 
 const change = <T = TeamIdentity>(team: string, method: "PUT" | "POST" | "DELETE", at: string, body?: object) =>
-  api<T>(`${path(team)}/${at}`, {
+  api<T>(path(team, `/${at}`), {
     method,
     headers: { ...json, "idempotency-key": idempotencyKey() },
     ...(body && { body: JSON.stringify(body) }),
@@ -97,21 +100,22 @@ export const openSetupLink = (token: string) =>
   token
     ? api<SetupVisit>("setup-link", { method: "POST", headers: json, body: JSON.stringify({ token }) })
     : api<SetupVisit>("setup-link")
-export const finishSetup = () => api<void>("setup-link/finish", { method: "POST" })
+export const finishSetup = (team: string) =>
+  api<void>(`setup-link/finish?${new URLSearchParams({ team })}`, { method: "POST" })
 /** The address is in this answer only. */
 export const createSetupLink = (team: string, email: string) =>
   change<Data<"/v1/teams/{team_id}/identity/setup-link", "post">>(team, "POST", "setup-link", { email })
 export const cancelSetupLink = (team: string) => change(team, "DELETE", "setup-link")
 
 export const updateSso = (team: string, change: SsoChange) =>
-  api<TeamIdentity>(`${path(team)}/sso`, {
+  api<TeamIdentity>(path(team, "/sso"), {
     method: "PUT",
     headers: { ...json, "idempotency-key": idempotencyKey() },
     body: JSON.stringify(change),
   })
 
 export const setExempt = (team: string, accountId: string, exempt: boolean) =>
-  api<TeamIdentity>(`${path(team)}/exempt`, {
+  api<TeamIdentity>(path(team, "/exempt"), {
     method: "PUT",
     headers: { ...json, "idempotency-key": idempotencyKey() },
     body: JSON.stringify({ account_id: accountId, exempt }),
@@ -129,7 +133,7 @@ export const readGoogle = (team: string, confirm: boolean) => change(team, "POST
 export const stopScim = (team: string) => change(team, "DELETE", "scim")
 
 export const updateDirectory = (team: string, groupRoles: Record<string, string>, mappedOnly: boolean) =>
-  api<TeamIdentity>(`${path(team)}/directory`, {
+  api<TeamIdentity>(path(team, "/directory"), {
     method: "PUT",
     headers: { ...json, "idempotency-key": idempotencyKey() },
     body: JSON.stringify({ group_roles: groupRoles, mapped_only: mappedOnly }),

@@ -46,6 +46,11 @@ func registerSetupLink(mux *http.ServeMux, opts httpapi.Options, s *teamidentity
 				writeTeamIdentityError(w, r, err)
 				return
 			}
+			// The browser has one cookie: a page of the link before must not write into this one's team.
+			if r.URL.Path != "/v1/setup-link" && r.URL.Query().Get("team") != setup.Team {
+				writeTeamIdentityError(w, r, teamidentity.ErrSetupOtherTeam)
+				return
+			}
 			run(w, r.WithContext(setup.Context(r.Context())), setup)
 		}))
 	}

@@ -85485,7 +85485,18 @@
           "503": {
             "$ref": "#/components/responses/Error"
           }
-        }
+        },
+        "parameters": [
+          {
+            "name": "team",
+            "in": "query",
+            "required": true,
+            "schema": {
+              "type": "string"
+            },
+            "description": "The team the page shows. 409 setup_link_other_team when this browser opened another team's link since."
+          }
+        ]
       }
     },
     "/v1/setup-link/identity": {
@@ -85535,7 +85546,18 @@
           "503": {
             "$ref": "#/components/responses/Error"
           }
-        }
+        },
+        "parameters": [
+          {
+            "name": "team",
+            "in": "query",
+            "required": true,
+            "schema": {
+              "type": "string"
+            },
+            "description": "The team the page shows. 409 setup_link_other_team when this browser opened another team's link since."
+          }
+        ]
       }
     },
     "/v1/setup-link/identity/portal": {
@@ -85617,14 +85639,25 @@
               }
             }
           }
-        }
+        },
+        "parameters": [
+          {
+            "name": "team",
+            "in": "query",
+            "required": true,
+            "schema": {
+              "type": "string"
+            },
+            "description": "The team the page shows. 409 setup_link_other_team when this browser opened another team's link since."
+          }
+        ]
       }
     },
     "/v1/setup-link/identity/oidc": {
       "put": {
         "operationId": "setup_link_oidc",
         "summary": "Save the provider",
-        "description": "Nothing changes for members before a test sign-in. 410 setup_link_ended once the link is over.",
+        "description": "Nothing changes for members before a test sign-in. 410 setup_link_ended once the link is over. 409 setup_link_owner_only for what the team already uses.",
         "security": [
           {
             "setupLink": []
@@ -85706,7 +85739,18 @@
               }
             }
           }
-        }
+        },
+        "parameters": [
+          {
+            "name": "team",
+            "in": "query",
+            "required": true,
+            "schema": {
+              "type": "string"
+            },
+            "description": "The team the page shows. 409 setup_link_other_team when this browser opened another team's link since."
+          }
+        ]
       }
     },
     "/v1/setup-link/identity/oidc/test": {
@@ -85766,14 +85810,25 @@
           "503": {
             "$ref": "#/components/responses/Error"
           }
-        }
+        },
+        "parameters": [
+          {
+            "name": "team",
+            "in": "query",
+            "required": true,
+            "schema": {
+              "type": "string"
+            },
+            "description": "The team the page shows. 409 setup_link_other_team when this browser opened another team's link since."
+          }
+        ]
       }
     },
     "/v1/setup-link/identity/domains": {
       "post": {
         "operationId": "setup_link_domain_add",
         "summary": "Add a company domain",
-        "description": "The answer names the TXT record that proves it. 410 setup_link_ended once the link is over.",
+        "description": "The answer names the TXT record that proves it. 410 setup_link_ended once the link is over. 409 setup_link_owner_only for what the team already uses.",
         "security": [
           {
             "setupLink": []
@@ -85836,14 +85891,25 @@
               }
             }
           }
-        }
+        },
+        "parameters": [
+          {
+            "name": "team",
+            "in": "query",
+            "required": true,
+            "schema": {
+              "type": "string"
+            },
+            "description": "The team the page shows. 409 setup_link_other_team when this browser opened another team's link since."
+          }
+        ]
       }
     },
     "/v1/setup-link/identity/domains/{domain}/verify": {
       "post": {
         "operationId": "setup_link_domain_verify",
         "summary": "Check a company domain",
-        "description": "Looks for the TXT record. 410 setup_link_ended once the link is over.",
+        "description": "Looks for the TXT record. 410 setup_link_ended once the link is over. 409 setup_link_owner_only for what the team already uses.",
         "security": [
           {
             "setupLink": []
@@ -85857,6 +85923,15 @@
             "schema": {
               "type": "string"
             }
+          },
+          {
+            "name": "team",
+            "in": "query",
+            "required": true,
+            "schema": {
+              "type": "string"
+            },
+            "description": "The team the page shows. 409 setup_link_other_team when this browser opened another team's link since."
           }
         ],
         "responses": {
@@ -85903,7 +85978,7 @@
       "put": {
         "operationId": "setup_link_google",
         "summary": "Save a Google key",
-        "description": "Turns on reading people and groups from Google. 410 setup_link_ended once the link is over.",
+        "description": "Turns on reading people and groups from Google. 410 setup_link_ended once the link is over. 409 setup_link_owner_only for what the team already uses.",
         "security": [
           {
             "setupLink": []
@@ -85967,14 +86042,25 @@
               }
             }
           }
-        }
+        },
+        "parameters": [
+          {
+            "name": "team",
+            "in": "query",
+            "required": true,
+            "schema": {
+              "type": "string"
+            },
+            "description": "The team the page shows. 409 setup_link_other_team when this browser opened another team's link since."
+          }
+        ]
       }
     },
     "/v1/setup-link/identity/scim/tokens": {
       "post": {
         "operationId": "setup_link_scim_token",
         "summary": "Make a SCIM token",
-        "description": "The token is in this answer only. 410 setup_link_ended once the link is over.",
+        "description": "The token is in this answer only. 410 setup_link_ended once the link is over. 409 setup_link_owner_only for what the team already uses.",
         "security": [
           {
             "setupLink": []
@@ -86034,7 +86120,18 @@
           "503": {
             "$ref": "#/components/responses/Error"
           }
-        }
+        },
+        "parameters": [
+          {
+            "name": "team",
+            "in": "query",
+            "required": true,
+            "schema": {
+              "type": "string"
+            },
+            "description": "The team the page shows. 409 setup_link_other_team when this browser opened another team's link since."
+          }
+        ]
       }
     }
   }

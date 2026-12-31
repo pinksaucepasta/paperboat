@@ -463,6 +463,9 @@ func (in *companySignIn) promoteTx(ctx context.Context, tx *db.Tx) error {
 	if waiting == nil {
 		return in.countTestTx(ctx, tx)
 	}
+	if err = onlyMissingTx(ctx, tx, in.team, signInUsedSQL); err != nil {
+		return err
+	}
 	if err = mayReplaceTx(ctx, tx, t, in.team, waiting.Issuer, waiting.ClientID); err != nil {
 		return err
 	}
@@ -475,7 +478,7 @@ func (in *companySignIn) promoteTx(ctx context.Context, tx *db.Tx) error {
 			return err
 		}
 	}
-	if _, err = tx.Exec(ctx, `UPDATE team_oidc_providers SET live=true WHERE team_id=$1`, in.team); err != nil {
+	if _, err = tx.Exec(ctx, `UPDATE team_oidc_providers SET live=true,setup_link=NULL WHERE team_id=$1`, in.team); err != nil {
 		return err
 	}
 	if err = teams.AuditDirectoryChangeTx(ctx, tx, in.user, in.team, "sso.provider_live", map[string]any{"provider": waiting.Kind, "issuer": waiting.Issuer}); err != nil {
