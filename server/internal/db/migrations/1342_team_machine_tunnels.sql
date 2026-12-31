@@ -489,6 +489,26 @@ CREATE OR REPLACE FUNCTION paperboat.machine_lan_service_authorities(actor text,
 $$;
 -- +goose StatementEnd
 
+-- 1263's, of a team's machine whoever added it.
+-- +goose StatementBegin
+CREATE OR REPLACE FUNCTION paperboat.machine_exit_authorities(actor text, machine text)
+    RETURNS TABLE(source_kind text, source_id text, source_generation bigint, team_id text)
+    LANGUAGE sql STABLE
+    SET search_path TO 'paperboat', 'pg_catalog'
+    AS $$
+ WITH host AS (
+ SELECT m.id, m.user_id, m.owner_team_id, o.team_id AS offered_in FROM machine_exit_offers o JOIN user_machines m ON m.id = o.machine_id
+ JOIN users owner ON owner.id = m.user_id AND (owner.status = 'active' OR m.owner_team_id IS NOT NULL)
+ WHERE o.machine_id = machine
+ AND m.revoked_at IS NULL AND m.deleted_at IS NULL AND m.state NOT IN ('pending', 'revoked', 'deleted') AND m.seat_state = 'occupied'
+ AND EXISTS(SELECT 1 FROM users u WHERE u.id = actor AND u.status = 'active')
+ )
+ SELECT 'exit'::text, h.id, 1::bigint, NULL::text FROM host h WHERE h.offered_in IS NULL AND h.owner_team_id IS NULL AND h.user_id = actor
+ UNION ALL
+ SELECT 'exit', h.id, 1, h.offered_in FROM host h WHERE h.offered_in IS NOT NULL AND team_exit_node_allowed(actor, h.offered_in, h.id);
+$$;
+-- +goose StatementEnd
+
 -- 837's view; new: a team's machine whose adder's account ended.
 CREATE OR REPLACE VIEW paperboat.inspector_native_admissions AS
  SELECT i.credential_id,

@@ -332,6 +332,7 @@ func TestATeamsTunnelOutlivesItsMakerOnPostgres(t *testing.T) {
 	f := newTeamMachine(t)
 	f.grant("", "tunnel_manage")
 	tunnel := f.mustCreate(f.member, "outlives", AccessPublic)
+	adders := f.mustCreate(f.enroller, "by-adder", AccessPrivate)
 	temporary, err := f.lease(f.member, "outlives-lease", "private")
 	if err != nil {
 		t.Fatal(err)
@@ -340,6 +341,7 @@ func TestATeamsTunnelOutlivesItsMakerOnPostgres(t *testing.T) {
 		f.leave(account)
 		f.stands("the tunnel after "+account+" left", tunnel.ID, true)
 		f.stands("the temporary tunnel after "+account+" left", temporary.ID, true)
+		f.stands("the adder's tunnel after "+account+" left", adders.ID, true)
 		if _, err := f.service.GetTunnel(f.selected(), f.person(account), tunnel.ID); err == nil {
 			t.Errorf("%s still reads the team's tunnel", account)
 		}
@@ -424,11 +426,12 @@ func TestPublicTunnelsOnAPersonalMachineOnPostgres(t *testing.T) {
 func TestATeamsTunnelOutlivesTheAccountThatAddedItsMachineOnPostgres(t *testing.T) {
 	f := newTeamMachine(t)
 	f.grant("", "tunnel_manage")
-	tunnel := f.mustCreate(f.member, "adder-gone", AccessPrivate)
+	tunnel, own := f.mustCreate(f.member, "adder-gone", AccessPrivate), f.mustCreate(f.enroller, "made-by-adder", AccessPublic)
 	t.Cleanup(func() { f.exec(`UPDATE paperboat.users SET status='active' WHERE id=$1`, f.enroller) })
 	for _, status := range []string{"suspended", "deleted"} {
 		f.exec(`UPDATE paperboat.users SET status=$2 WHERE id=$1`, f.enroller, status)
 		f.stands("the tunnel, the adder "+status, tunnel.ID, true)
+		f.stands("the adder's tunnel, the adder "+status, own.ID, true)
 		right, err := accessrights.Of(context.Background(), f.database.Pool(), f.member, accessrights.Resource{Kind: "tunnel", ID: tunnel.ID, Owner: f.enroller, Machine: f.host, Action: "tunnel_manage"}, true)
 		if err != nil || !right.Change {
 			t.Errorf("the adder %s: a member may change who opens it: %+v, %v", status, right, err)
