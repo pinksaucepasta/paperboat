@@ -287,3 +287,47 @@ func TestPostgresPolicyDenyOutlivesAnotherProvider(t *testing.T) {
 	}
 	p.may("signed in there without the group", ada, "files", true)
 }
+
+// Entra leaves the groups out for somebody in very many: the last known ones stay, and without any a deny is about them too.
+func TestPostgresPolicyDeniesWhoseGroupsAreLeftOut(t *testing.T) {
+	c := newCompany(t).live()
+	c.maps(map[string]string{"Everybody": "member"})
+	ada := c.in("ada", []string{"Everybody"})
+	p := newPolicyCheck(t, c.db, c.team, c.owner)
+	p.saved(`{"rules":[{"src":["role:member"],"dst":["machine:db1"],"allow":["exec"]},{"src":["group:Everybody@` + c.domain + `"],"dst":["machine:db1"],"deny":["terminal"]}]}`)
+	leftOut := func(who string) string {
+		t.Helper()
+		c.person("subject-"+who, who+c.x+"@"+c.domain)
+		c.issuer.Claims["_claim_names"] = map[string]string{"groups": "src1"}
+		out, err := c.signIn("")
+		if err != nil || out.Session == nil {
+			t.Fatalf("%s: %+v %v", who, out, err)
+		}
+		return out.Session.UserID
+	}
+	leftOut("ada")
+	c.is(true, "her last known groups", `SELECT groups=ARRAY['Everybody'] AND NOT groups_left_out FROM paperboat.team_company_identities WHERE team_id=$1 AND account_id=$2`, c.team, ada)
+
+	c.invite("bea" + c.x + "@" + c.domain)
+	bea := leftOut("bea")
+	c.has(bea, "member")
+	p.saved(`{"rules":[{"src":["role:member"],"dst":["machine:db1"],"allow":["exec","files"]},{"src":["group:Everybody@` + c.domain + `"],"dst":["machine:db1"],"deny":["files"]}]}`)
+	p.may("nothing is known of her groups", bea, "files", false)
+	p.may("nothing is known of her groups", bea, "exec", true)
+	p.saved(`{"rules":[{"src":["group:Everybody@` + c.domain + `"],"dst":["machine:db1"],"allow":["files"]}]}`)
+	p.may("an allow", bea, "files", false)
+	p.may("an allow", ada, "files", true)
+	p.saved(`{"rules":[{"src":["role:member"],"dst":["machine:db1"],"allow":["files"]},{"src":["group:Everybody@` + c.domain + `"],"dst":["machine:db1"],"deny":["files"]}]}`)
+
+	// A group had put her in: that is not taken back for groups nobody knows.
+	c.exec(`UPDATE paperboat.team_members SET directory_user_id='grp:'||account_id WHERE team_id=$1 AND account_id=$2`, c.team, bea)
+	if err := c.syncGroups(c.ctx); err != nil {
+		t.Fatal(err)
+	}
+	c.has(bea, "member")
+	c.exec(`UPDATE paperboat.team_members SET directory_user_id=NULL WHERE team_id=$1 AND account_id=$2`, c.team, bea)
+	c.is(true, "one notice", `SELECT count(*)=1 FROM paperboat.announcements WHERE audience_kind='user' AND audience_value=$1 AND title LIKE 'Your sign-in provider leaves out%'`, c.owner)
+
+	c.in("bea", []string{"Sales"})
+	p.may("her groups are known now", bea, "files", true)
+}
