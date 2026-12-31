@@ -135,6 +135,8 @@ func machineSetup(service *usermachines.Service) http.HandlerFunc {
 			writeError(w, r, http.StatusBadRequest, "invalid_machine_setup", "Machine setup details are invalid or unsupported.")
 		case errors.Is(err, teams.ErrSSORequired):
 			writeWorkspaceError(w, r, workspace.ErrSSORequired)
+		case errors.Is(err, workspace.ErrForbidden):
+			writeError(w, r, http.StatusForbidden, "workspace_unavailable", "This computer is already in Paperboat, outside the team of this API token. Add it to the team first, or use a token of its own workspace.")
 		case errors.Is(err, usermachines.ErrMachineIdentityConflict):
 			writeError(w, r, http.StatusConflict, "machine_identity_conflict", "This machine identity is already registered to another account.")
 		case writeMachineNameTaken(w, r, err):

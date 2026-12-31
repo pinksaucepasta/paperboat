@@ -407,7 +407,7 @@ func TestATeamTokenSetsUpMachinesInItsTeam(t *testing.T) {
 	}
 	teamOf := func(id string) (team string) {
 		t.Helper()
-		if err := f.store.SQL().QueryRowContext(t.Context(), `SELECT coalesce(owner_team_id,'') FROM user_machines WHERE id=$1`, id).Scan(&team); err != nil {
+		if err := f.store.SQL().QueryRowContext(t.Context(), `SELECT coalesce((SELECT team_id FROM team_resource_bindings WHERE resource_kind='machine' AND resource_id=$1 AND active),'')`, id).Scan(&team); err != nil {
 			t.Fatal(err)
 		}
 		return team

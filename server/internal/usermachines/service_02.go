@@ -185,6 +185,9 @@ func (s *Service) Setup(ctx context.Context, userID string, in SetupInput) (User
 			if err := refuseRecipeAdoptionTx(ctx, tx, row.ID); err != nil {
 				return err
 			}
+			if err := refuseTeamTokenAdoptionTx(ctx, tx, userID, row.ID, in.CLIClientSessionID); err != nil {
+				return err
+			}
 			if row.Platform != strings.ToLower(strings.TrimSpace(in.Platform)) || row.Architecture != strings.ToLower(strings.TrimSpace(in.Architecture)) || row.WorkspaceRoot != in.WorkspaceRoot {
 				return ErrInvalidSetup
 			}
@@ -267,6 +270,9 @@ func (s *Service) Setup(ctx context.Context, userID string, in SetupInput) (User
 			return err
 		}
 		if err := attachRecipeMachineTx(ctx, tx, userID, row.ID, in.CLIClientSessionID); err != nil {
+			return err
+		}
+		if err := placeTeamTokenMachineTx(ctx, tx, userID, row.ID, in.CLIClientSessionID); err != nil {
 			return err
 		}
 		result = mapMachine(row)
