@@ -44,7 +44,7 @@ type AuthenticatedMachineSource struct {
 	Maintenance     func(context.Context) error
 	SourceMachineID string
 	// Account is the account the menu bar app shows (ReadAccount), from what the daemon's refresh already read; nil
-	// on a computer without the app. It asks the server only for the Team Inbox counts, when readInbox says so.
+	// on a computer without the app. It asks the server only for the Team Inbox counts and the account, when readInbox says so.
 	Account func(ctx context.Context, readInbox bool) (*localapi.AccountStatus, error)
 }
 

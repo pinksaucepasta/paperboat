@@ -6,6 +6,7 @@ import (
 	"fmt"
 	"maps"
 	"slices"
+	"strings"
 	"sync"
 	"time"
 
@@ -48,6 +49,8 @@ type teamSharedMachines struct {
 	workspaces []clientapi.Workspace
 	// inbox is the waiting Team Inbox requests by workspace, as last read.
 	inbox map[string]int
+	// me is the account as the server last answered for it: its name and whether it hides its email.
+	me api.Me
 }
 
 // sharedMachinesMaxAge is how long the last good team answer stands in for failed lookups: past it a team's machines
@@ -85,15 +88,16 @@ func (c *teamSharedMachines) join(ctx context.Context, own []api.UserMachine, sc
 }
 
 // account is what the menu bar app shows: every workspace of the last lookup with its machines under their names
-// there (personal: the account's own machines), and the Team Inbox requests waiting for accountID in each: read now with
-// readInbox, else as last read. Nil before a lookup answered.
-func (c *teamSharedMachines) account(ctx context.Context, email, consoleURL, accountID string, readInbox bool, scoped func(workspace string) (*api.Client, error)) (*localapi.AccountStatus, error) {
+// there (personal: the account's own machines), and the Team Inbox requests waiting for signedIn in each. Those and
+// whether it hides its email are read now with readInbox, else as last read; until read, the email is hidden. Nil before
+// a lookup answered.
+func (c *teamSharedMachines) account(ctx context.Context, signedIn config.Account, consoleURL string, readInbox bool, scoped func(workspace string) (*api.Client, error)) (*localapi.AccountStatus, error) {
 	c.mu.Lock()
 	if c.workspaces == nil {
 		c.mu.Unlock()
 		return nil, nil
 	}
-	account := &localapi.AccountStatus{Email: email, ConsoleURL: consoleURL, Workspaces: make([]localapi.WorkspaceStatus, 0, len(c.workspaces))}
+	account := &localapi.AccountStatus{ConsoleURL: consoleURL, Workspaces: make([]localapi.WorkspaceStatus, 0, len(c.workspaces))}
 	for _, workspace := range c.workspaces {
 		machines := c.own
 		if workspace.ID != personalWorkspace {
@@ -105,11 +109,26 @@ func (c *teamSharedMachines) account(ctx context.Context, email, consoleURL, acc
 		}
 		account.Workspaces = append(account.Workspaces, localapi.WorkspaceStatus{ID: workspace.ID, Name: workspace.Name, Kind: workspace.Kind, Machines: names, NeedsSignIn: workspace.NeedsSignIn(), SignedInUntil: workspace.SSOSignedInUntil})
 	}
-	held := c.inbox
+	held, me := c.inbox, c.me
 	c.mu.Unlock()
 	failures := make([]error, len(account.Workspaces))
 	semaphore := make(chan struct{}, maximumConcurrentTeamReads)
 	var wait sync.WaitGroup
+	if readInbox || me.ID != signedIn.ID {
+		wait.Go(func() {
+			client, err := scoped(personalWorkspace)
+			if err != nil {
+				return
+			}
+			// A failed read keeps the last answer for this account.
+			if read, err := client.Me(ctx); err == nil && read.ID == signedIn.ID {
+				me = read
+				c.mu.Lock()
+				c.me = read
+				c.mu.Unlock()
+			}
+		})
+	}
 	for index := range account.Workspaces {
 		if account.Workspaces[index].NeedsSignIn {
 			continue
@@ -123,12 +142,22 @@ func (c *teamSharedMachines) account(ctx context.Context, email, consoleURL, acc
 			defer func() { <-semaphore }()
 			client, err := scoped(account.Workspaces[index].ID)
 			if err == nil {
-				account.Workspaces[index].Inbox, err = client.PendingInboxCount(ctx, accountID)
+				account.Workspaces[index].Inbox, err = client.PendingInboxCount(ctx, signedIn.ID)
 			}
 			failures[index] = err
 		})
 	}
 	wait.Wait()
+	known := me.ID == signedIn.ID
+	account.DisplayName = signedIn.DisplayName
+	if known {
+		account.DisplayName = me.DisplayName
+	}
+	if known && !me.HideEmail {
+		account.Email = signedIn.Email
+	} else if strings.Contains(account.DisplayName, "@") {
+		account.DisplayName = "" // a name that is an address stays hidden with it
+	}
 	for index, err := range failures {
 		if signInDue(err) { // it ran out since the lookup: this is the first to hear it
 			account.Workspaces[index].NeedsSignIn, account.Workspaces[index].Machines = true, map[string]string{}

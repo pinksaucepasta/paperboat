@@ -639,6 +639,24 @@ func TestTrayFeedSwitchesAfterTheCompanySignIn(t *testing.T) {
 	}
 }
 
+func TestTrayFeedAccountRowShowsTheNameWhileTheEmailIsHidden(t *testing.T) {
+	f, _, _ := readyFeed(t)
+	for _, want := range []struct{ email, name, row string }{
+		{"dev@example.test", "Dev", "dev@example.test"},
+		{"", "Dev", "Dev"},
+		{"", "", ""}, // the menu says "Account"
+	} {
+		f.setAccount(&localapi.AccountStatus{Email: want.email, DisplayName: want.name}, "personal")
+		f.showAccount()
+		f.mu.Lock()
+		row := f.state.Account
+		f.mu.Unlock()
+		if row != want.row {
+			t.Errorf("email %q name %q: row %q, want %q", want.email, want.name, row, want.row)
+		}
+	}
+}
+
 func TestTrayFeedWithoutABrowserShowsTheSignInLinkAndWaits(t *testing.T) {
 	f, fake, out := readyFeed(t)
 	f.setAccount(accountSnapshot(0, map[string]string{}).Account, "personal")
@@ -825,7 +843,7 @@ func TestTrayFeedSignInStreamsPbLoginJSONAndOpensTheApprovalPage(t *testing.T) {
 	if links := fake.openedLinks(); !slices.Equal(links, []string{testConsole + "/approve?user_code=ABCD-EFGH"}) {
 		t.Fatalf("opened %v", links)
 	}
-	if note := oneNotification(t, out); note.Title != "Signed in to Paperboat" || note.Body != "Signed in as dev@example.test." {
+	if note := oneNotification(t, out); note.Title != "Signed in to Paperboat" || note.Body != "Signed in as Dev." {
 		t.Fatalf("notification %+v", note)
 	}
 	if len(f.refresh) != 1 {

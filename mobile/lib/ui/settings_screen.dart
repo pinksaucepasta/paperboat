@@ -157,7 +157,7 @@ class SettingsScreen extends StatelessWidget {
                     horizontal: Space.x4,
                   ),
                   title: const Text('Hide my email'),
-                  subtitle: const Text('In this app and in every browser'),
+                  subtitle: const Text('In apps, browsers and the menu bar'),
                   value: settings.hideEmail(account.id),
                   onChanged: (on) => unawaited(_setHideEmail(context, on)),
                 ),
