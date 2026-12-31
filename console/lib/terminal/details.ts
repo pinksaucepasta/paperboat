@@ -133,10 +133,22 @@ export const useTold = () => useQuery<Told>({ queryKey: terminalKeys.details, qu
 /** How long a page keeps the place of what a terminal said the last time, until it says it again. */
 export const patienceMs = 5_000
 
-/** A program's state as a number to remember it by; 0 when it says nothing. */
-export const states = Object.keys(statusWords) as ProgramStatus["state"][]
-export const stateNumber = (shows: TerminalDetails | null) =>
-  shows?.status ? states.indexOf(shows.status.state) + 1 : 0
+const states = Object.keys(statusWords) as ProgramStatus["state"][]
+
+/** How a tab looked: the width of what it was called, its program's state, and whether there was room for the word. */
+export type TabLook = { width: number; state?: ProgramStatus["state"]; word: boolean }
+
+/** A tab's look as one number (0 for a tab with nothing of its machine's), and back. */
+export const lookNumber = ({ width, state, word }: TabLook) =>
+  Math.round(width) * 10 + (state ? states.indexOf(state) + (word ? 1 : 6) : 0)
+export const lookOf = (number: number): TabLook | undefined =>
+  number > 0
+    ? {
+        width: Math.floor(number / 10),
+        state: states[((number % 10) - 1) % 5],
+        word: number % 10 > 0 && number % 10 < 5,
+      }
+    : undefined
 
 /** What one terminal shows, from a list's reading or, live, from its own open page (`usePublishedDetails`). */
 export const useShown = (id: string) =>
