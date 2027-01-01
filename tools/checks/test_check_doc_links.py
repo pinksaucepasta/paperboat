@@ -1,5 +1,7 @@
 """Contract of the documentation link check."""
+import tempfile
 import unittest
+from pathlib import Path
 
 import check_doc_links
 
@@ -32,6 +34,22 @@ class DocLinksTest(unittest.TestCase):
         files["relay/README.md"] = good.replace("## What it is\n", "")
         del files["edge/README.md"]
         self.assertEqual([line.split(":")[0] for line in check_doc_links.without_headings(files)], ["cli/README.md", "relay/README.md", "edge/README.md"])
+
+    def test_a_changed_copy_of_the_brand_mark_is_reported(self):
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory)
+            files = {"brand/public/favicon.svg": "icon", "docs/site/favicon.svg": "icon",
+                     "brand/src/brand.ts": 'export const boatPath =\n  "M1 2 Z"\n'}
+            files |= {copy: '<path d="M1 2 Z"/>' for copy in ("docs/site/logo/light.svg", "docs/site/logo/dark.svg",
+                                                              "console/app/icon.svg", "admin/app/icon.svg")}
+            for name, text in files.items():
+                (root / name).parent.mkdir(parents=True, exist_ok=True)
+                (root / name).write_text(text)
+            self.assertEqual(check_doc_links.brand_copies(root), [])
+            (root / "docs/site/favicon.svg").write_text("other")
+            (root / "admin/app/icon.svg").write_text("<path/>")
+            self.assertEqual([line.split(":")[0] for line in check_doc_links.brand_copies(root)],
+                             ["docs/site/favicon.svg", "admin/app/icon.svg"])
 
     def test_the_pull_request_template_links_from_the_pull_request(self):
         files = {".github/pull_request_template.md": "[a](../blob/main/CLA.md) [b](../blob/main/gone.md)"}
