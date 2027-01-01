@@ -196,11 +196,12 @@ function Sea({ at, version }: { at: Date; version: string | undefined }) {
         <div ref={birds} className="pointer-events-none absolute inset-0" />
       </div>
       <div className="relative p-3 @min-[260px]:p-4" data-sky-words>
-        {/* Two lines at any width: the type shrinks with a narrow card instead of wrapping onto the boat. */}
-        <p className="text-[length:min(1.25rem,calc((100cqw-1.5rem)/9.8))] leading-tight font-semibold tracking-tight whitespace-nowrap">
-          Thank you for
-          <br />
-          choosing Paperboat
+        {/* Three lines on a narrow card and two on a wide one, so that the words stay large and clear of the boat. */}
+        <p className="text-[length:min(1.25rem,calc((100cqw-1.5rem)/6))] leading-[1.15] font-semibold tracking-tight whitespace-nowrap">
+          Thank you <br className="@min-[260px]:hidden" />
+          for <br className="@max-[260px]:hidden" />
+          choosing <br className="@min-[260px]:hidden" />
+          Paperboat
         </p>
         <p className="mt-1.5 h-4.5 truncate text-xs opacity-75">{version && `Version ${version}`}</p>
       </div>
