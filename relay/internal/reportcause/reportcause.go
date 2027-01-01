@@ -15,7 +15,7 @@ func init() {
 			"relay_mesh":  {Operation: "dependency_health", Stage: "relay_mesh", Name: "%s_mesh_link_failed", Code: "relay_mesh_failed"},
 		},
 		Codes:    []string{"relay_lease_failed", "relay_mesh_failed"},
-		Causes:   []string{"authority_unavailable", "authority_rejected", "authorization_rejected", "protocol_rejected", "capacity_exhausted", "authority_expired", "relay_closed"},
+		Causes:   []string{"authority_unavailable", "authority_rejected", "authorization_rejected", "protocol_rejected", "capacity_exhausted", "authority_expired", "relay_draining", "relay_closed"},
 		Stages:   map[string]string{"relay_lease": "%s_lease_failed", "relay_mesh": "%s_mesh_link_failed"},
 		Classify: classify,
 		Metrics:  Metrics(),

@@ -1,6 +1,6 @@
 ---
 title: Paperboat is in public alpha
-description: Anyone can sign up for Paperboat or run it on their own servers. What works today, what may still change, and how to tell us what breaks.
+description: Anyone can sign up, or run it themselves. What works today, what may still change, and how to tell us what breaks.
 date: 2027-01-01
 ---
 
