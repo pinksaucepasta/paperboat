@@ -93,6 +93,7 @@ type Proxy struct {
 	blockedPort      func(context.Context, string, int) *lanroute.Refusal
 	consoleURL       func(context.Context) string
 	listing          func(string, string) (api.MachineServicesMachine, bool)
+	offline          func(string) *lanroute.Refusal
 	phone            bool
 	reach            reachCache
 	httpListener     net.Listener
