@@ -43,8 +43,11 @@ func newSettingsScript(t *testing.T) (*settingsScript, *preferenceDraft) {
 	}
 	s.command.SetContext(withDependencies(context.Background(), defaultHomeDependencies, func(d *homeDependencies) {
 		d.menu = func(options selector.Options) (selector.Result, error) {
-			s.seen = append(s.seen, options)
-			item, err := next(&s.menus, options.Title)
+			queue := &s.picks
+			if options.Title == "Settings" || options.Title == "Save your changes?" {
+				queue, s.seen = &s.menus, append(s.seen, options)
+			}
+			item, err := next(queue, options.Title)
 			return selector.Result{Item: item}, err
 		}
 		d.choose = func(_ *cobra.Command, title string, _ []selector.Item) (selector.Item, error) {
@@ -82,7 +85,7 @@ func TestSettingsEditorsOpenedAndLeftChangeNothing(t *testing.T) {
 		"favorites", "done", "keys", "done", "defaults", "", "",
 		"home", "done", "home", "", "fields",
 		"machines", "done", "sessions", "done", "tunnels", "", "panels", "done", "done", "",
-		"theme", "", "privacy", "privacy", "",
+		"theme", "", "title", "title", "",
 	}
 	s.run(draft)
 	if changes := draft.changes(); len(changes) != 0 {
@@ -124,11 +127,11 @@ func TestSettingsChangeList(t *testing.T) {
 	}
 	bar := config.DefaultStatusBarConfig()
 	changed := bar
-	changed.Mode, changed.Fullscreen, changed.Theme, changed.Privacy, changed.TerminalTitle, changed.NoticeSeconds = "off", "show", "dark", true, true, bar.NoticeSeconds+1
-	changed.Left, changed.Center, changed.Right = []string{}, []string{"storage"}, []string{}
+	changed.Mode, changed.Fullscreen, changed.Theme, changed.TerminalTitle, changed.NoticeSeconds = "off", "show", "dark", true, bar.NoticeSeconds+1
+	changed.Left, changed.Center, changed.Right = []string{}, []string{"session"}, []string{}
 	changed.Colors = config.StatusBarColors{Foreground: "red", Background: "red", Accent: "red", Warning: "red", Error: "red"}
 	lines := statusBarChanges(bar, changed)
-	if len(lines) != 14 || lines[0] != "Status bar mode: off (was auto)" || lines[3] != "Hide private details: on (was off)" {
+	if len(lines) != 13 || lines[0] != "Status bar mode: off (was auto)" || lines[3] != "Terminal title: on (was off)" {
 		t.Fatalf("status bar changes = %q", lines)
 	}
 	if same := statusBarChanges(bar, bar); len(same) != 0 {
@@ -176,7 +179,7 @@ func TestSettingsDiscard(t *testing.T) {
 func TestSettingsStatusBarIsPartOfTheDraft(t *testing.T) {
 	s, draft := newSettingsScript(t)
 	s.menus = []string{"status-bar", "save", ""}
-	s.picks = []string{"mode", "off", "privacy", ""}
+	s.picks = []string{"mode", "off", "title", ""}
 	load := func() config.Config {
 		cfg, err := config.Load(draft.configPath)
 		if err != nil {
@@ -189,7 +192,7 @@ func TestSettingsStatusBarIsPartOfTheDraft(t *testing.T) {
 		d.menu = func(options selector.Options) (selector.Result, error) {
 			if len(s.seen) == 1 { // back from the Status bar screen, before Save
 				cfg := load()
-				if cfg.StatusBar.Mode != "auto" || cfg.StatusBar.Privacy {
+				if cfg.StatusBar.Mode != "auto" || cfg.StatusBar.TerminalTitle {
 					t.Errorf("saved before Save: %+v", cfg.StatusBar)
 				}
 				cfg.Route = "next" // another setting changes while Settings is open
@@ -201,7 +204,7 @@ func TestSettingsStatusBarIsPartOfTheDraft(t *testing.T) {
 		}
 	}))
 	s.run(draft)
-	if cfg := load(); cfg.StatusBar.Mode != "off" || !cfg.StatusBar.Privacy || cfg.Route != "next" {
+	if cfg := load(); cfg.StatusBar.Mode != "off" || !cfg.StatusBar.TerminalTitle || cfg.Route != "next" {
 		t.Fatalf("saved config: %+v route %q", cfg.StatusBar, cfg.Route)
 	}
 	if revision, err := preferences.Revision(draft.path); err != nil || revision != "missing" {

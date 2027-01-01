@@ -123,7 +123,6 @@ func statusBarChanges(a, b config.StatusBarConfig) []string {
 	l.value("Status bar mode", a.Mode, b.Mode)
 	l.value("Status bar in full-screen applications", a.Fullscreen, b.Fullscreen)
 	l.value("Status bar theme", a.Theme, b.Theme)
-	l.value("Hide private details", onOff(a.Privacy), onOff(b.Privacy))
 	l.value("Terminal title", onOff(a.TerminalTitle), onOff(b.TerminalTitle))
 	l.value("Status bar notice seconds", fmt.Sprint(a.NoticeSeconds), fmt.Sprint(b.NoticeSeconds))
 	l.value("Status bar left", formatWidgetList(a.Left), formatWidgetList(b.Left))

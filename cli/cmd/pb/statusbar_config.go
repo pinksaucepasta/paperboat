@@ -88,7 +88,6 @@ func statusBarConfigCommand() *cobra.Command {
 		bar := newConfiguredStatusBar(cfg.StatusBar, statusbar.ModeOff)
 		defer bar.Close()
 		bar.SetIdentity("paperboat", "default")
-		bar.SetUsage("100", "12 GB")
 		bar.SetConfigSync("healthy")
 		bar.SetConnection("connected")
 		fmt.Fprintln(command.OutOrStdout(), bar.Render(width))
@@ -99,10 +98,7 @@ func statusBarConfigCommand() *cobra.Command {
 		bar.FailureFor("preview", "Connection lost")
 		fmt.Fprintln(command.OutOrStdout(), bar.Render(width))
 		title := "off"
-		switch {
-		case cfg.StatusBar.TerminalTitle && cfg.StatusBar.Privacy:
-			title = "Paperboat - private / session"
-		case cfg.StatusBar.TerminalTitle:
+		if cfg.StatusBar.TerminalTitle {
 			title = "Paperboat - paperboat / default"
 		}
 		fmt.Fprintf(command.OutOrStdout(), "Terminal title: %s\n", title)
@@ -126,8 +122,8 @@ func configPathFlag(command *cobra.Command) string {
 }
 
 func printStatusBarConfig(writer io.Writer, value config.StatusBarConfig) error {
-	_, err := fmt.Fprintf(writer, "mode: %s\nfullscreen: %s\ntheme: %s\nprivacy: %t\nterminal_title: %t\nnotice_seconds: %d\nleft: %s\ncenter: %s\nright: %s\nforeground: %s\nbackground: %s\naccent: %s\nwarning: %s\nerror: %s\n",
-		value.Mode, value.Fullscreen, value.Theme, value.Privacy, value.TerminalTitle, value.NoticeSeconds,
+	_, err := fmt.Fprintf(writer, "mode: %s\nfullscreen: %s\ntheme: %s\nterminal_title: %t\nnotice_seconds: %d\nleft: %s\ncenter: %s\nright: %s\nforeground: %s\nbackground: %s\naccent: %s\nwarning: %s\nerror: %s\n",
+		value.Mode, value.Fullscreen, value.Theme, value.TerminalTitle, value.NoticeSeconds,
 		formatWidgetList(value.Left), formatWidgetList(value.Center), formatWidgetList(value.Right),
 		inheritedColor(value.Colors.Foreground), inheritedColor(value.Colors.Background), inheritedColor(value.Colors.Accent), inheritedColor(value.Colors.Warning), inheritedColor(value.Colors.Error))
 	return err
@@ -157,16 +153,12 @@ func setStatusBarValue(value *config.StatusBarConfig, key, raw string) error {
 		value.Fullscreen = strings.ToLower(raw)
 	case "theme":
 		value.Theme = strings.ToLower(raw)
-	case "privacy", "terminal-title":
+	case "terminal-title":
 		parsed, err := strconv.ParseBool(raw)
 		if err != nil {
 			return localArgumentError(key + " must be true or false")
 		}
-		if key == "privacy" {
-			value.Privacy = parsed
-		} else {
-			value.TerminalTitle = parsed
-		}
+		value.TerminalTitle = parsed
 	case "notice-seconds":
 		parsed, err := strconv.Atoi(raw)
 		if err != nil || parsed < 1 || parsed > 60 {
@@ -197,7 +189,7 @@ func setStatusBarValue(value *config.StatusBarConfig, key, raw string) error {
 			value.Colors.Error = raw
 		}
 	default:
-		return localArgumentError("The key is one of mode, fullscreen, theme, privacy, terminal-title, notice-seconds, left, center, right, foreground, background, accent, warning, error.")
+		return localArgumentError("The key is one of mode, fullscreen, theme, terminal-title, notice-seconds, left, center, right, foreground, background, accent, warning, error.")
 	}
 	return nil
 }
@@ -216,7 +208,7 @@ func parseWidgetList(raw string) []string {
 
 func newConfiguredStatusBar(value config.StatusBarConfig, mode string) *statusbar.Bar {
 	return statusbar.New(statusbar.Options{
-		Mode: mode, Fullscreen: value.Fullscreen, Theme: value.Theme, Privacy: value.Privacy, TerminalTitle: false,
+		Mode: mode, Fullscreen: value.Fullscreen, Theme: value.Theme, TerminalTitle: false,
 		Colors:         statusbar.Colors{Foreground: value.Colors.Foreground, Background: value.Colors.Background, Accent: value.Colors.Accent, Warning: value.Colors.Warning, Error: value.Colors.Error},
 		NoticeDuration: time.Duration(value.NoticeSeconds) * time.Second,
 		Layout:         statusbar.Layout{Left: value.Left, Center: value.Center, Right: value.Right},

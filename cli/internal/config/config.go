@@ -87,8 +87,6 @@ type StatusBarConfig struct {
 	// Theme is terminal, dark, light, or mono. Terminal inherits the user's
 	// configured terminal foreground and background colors.
 	Theme string `json:"theme,omitempty"`
-	// Privacy hides environment, session, credits, and storage values.
-	Privacy bool `json:"privacy,omitempty"`
 	// TerminalTitle publishes environment/session context in the terminal title.
 	TerminalTitle bool `json:"terminal_title,omitempty"`
 	// Colors optionally override semantic colors supplied by the selected theme.
@@ -96,8 +94,8 @@ type StatusBarConfig struct {
 	// NoticeSeconds controls how long non-error event notices remain visible.
 	NoticeSeconds int `json:"notice_seconds,omitempty"`
 	// Left, Center, and Right select ordered widgets for each status-bar region.
-	// Supported widgets: project, session, connection, activity, config_sync,
-	// credits, and storage. An explicit empty list hides that region.
+	// Supported widgets: project, session, connection, activity, and
+	// config_sync. An explicit empty list hides that region.
 	Left   []string `json:"left"`
 	Center []string `json:"center"`
 	Right  []string `json:"right"`
@@ -212,7 +210,7 @@ const (
 var (
 	DefaultStatusBarLeft   = []string{"project", "session"}
 	DefaultStatusBarCenter = []string{"activity"}
-	DefaultStatusBarRight  = []string{"credits", "connection"}
+	DefaultStatusBarRight  = []string{"connection"}
 )
 
 // DefaultStatusBarConfig returns an independent copy of the product defaults.
@@ -441,7 +439,7 @@ func (c *Config) Validate() error {
 		for _, widget := range widgets {
 			widget = strings.ToLower(strings.TrimSpace(widget))
 			switch widget {
-			case "project", "session", "connection", "activity", "config_sync", "credits", "storage":
+			case "project", "session", "connection", "activity", "config_sync":
 			default:
 				return fmt.Errorf("status_bar.%s has unsupported widget %q", region, widget)
 			}

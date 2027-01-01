@@ -138,7 +138,7 @@ func TestLoadAppliesDialRetryDefaultWhenOmitted(t *testing.T) {
 	if got, want := strings.Join(cfg.StatusBar.Center, ","), "activity"; got != want {
 		t.Fatalf("status bar center = %q, want %q", got, want)
 	}
-	if got, want := strings.Join(cfg.StatusBar.Right, ","), "credits,connection"; got != want {
+	if got, want := strings.Join(cfg.StatusBar.Right, ","), "connection"; got != want {
 		t.Fatalf("status bar right = %q, want %q", got, want)
 	}
 }
@@ -160,7 +160,7 @@ func TestLoadRejectsInvalidTerminalPerformanceConfiguration(t *testing.T) {
 
 func TestLoadValidatesStatusBarWidgetsAndPreservesEmptyRegions(t *testing.T) {
 	path := filepath.Join(t.TempDir(), "config.json")
-	if err := os.WriteFile(path, []byte(`{"status_bar":{"left":[],"center":["storage"],"right":["credits","connection"]}}`), 0o600); err != nil {
+	if err := os.WriteFile(path, []byte(`{"status_bar":{"left":[],"center":["config_sync"],"right":["connection"]}}`), 0o600); err != nil {
 		t.Fatal(err)
 	}
 	cfg, err := Load(path)

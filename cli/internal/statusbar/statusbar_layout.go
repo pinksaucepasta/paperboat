@@ -11,9 +11,6 @@ import (
 
 func (b *Bar) textLocked() string {
 	project, session, connection := b.identityLocked()
-	if b.privacy {
-		project, session = "private", "session"
-	}
 	identity := " " + project + " / " + session + " / " + connection
 	if failure := b.currentFailureLocked(); failure != "" {
 		return identity + " / " + failure + " "
@@ -40,7 +37,7 @@ func (b *Bar) identityLocked() (project, session, connection string) {
 
 func (b *Bar) layoutLocked(width int) string {
 	layout := Layout{Left: append([]string(nil), b.layout.Left...), Center: append([]string(nil), b.layout.Center...), Right: append([]string(nil), b.layout.Right...)}
-	for _, disposable := range []string{"storage", "credits", "config_sync", "session", "project"} {
+	for _, disposable := range []string{"config_sync", "session", "project"} {
 		left, center, right := b.layoutRegionsLocked(layout)
 		if ansi.StringWidth(left)+ansi.StringWidth(center)+ansi.StringWidth(right)+4 <= width {
 			break
@@ -119,14 +116,8 @@ func (b *Bar) widgetLocked(widget string) string {
 	project, session, connection := b.identityLocked()
 	switch widget {
 	case "project":
-		if b.privacy {
-			return ""
-		}
 		return b.semanticLocked(project, "accent")
 	case "session":
-		if b.privacy {
-			return ""
-		}
 		return session
 	case "connection":
 		semantic := "accent"
@@ -143,16 +134,6 @@ func (b *Bar) widgetLocked(widget string) string {
 			return ""
 		}
 		return "sync " + b.configSync
-	case "credits":
-		if b.privacy || b.credits == "" {
-			return ""
-		}
-		return "credits " + b.credits
-	case "storage":
-		if b.privacy || b.storage == "" {
-			return ""
-		}
-		return "storage " + b.storage
 	default:
 		return ""
 	}

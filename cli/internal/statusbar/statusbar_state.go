@@ -32,9 +32,6 @@ func (b *Bar) updateTitleLocked() {
 		b.titlePushed = true
 	}
 	project, session, _ := b.identityLocked()
-	if b.privacy {
-		project, session = "private", "session"
-	}
 	mark := ""
 	if b.recording {
 		mark = "● REC · "
@@ -83,16 +80,6 @@ func (b *Bar) SetDebugVersions(local, remote string) {
 	b.mu.Lock()
 	b.localVersion = safeLabel(local)
 	b.remoteVersion = safeLabel(remote)
-	b.drawLocked()
-	b.mu.Unlock()
-}
-
-// SetUsage updates the account-level values exposed by the credits and
-// storage widgets. Values are server-authoritative and already display-safe.
-func (b *Bar) SetUsage(credits, storage string) {
-	b.mu.Lock()
-	b.credits = safeLabel(credits)
-	b.storage = safeLabel(storage)
 	b.drawLocked()
 	b.mu.Unlock()
 }

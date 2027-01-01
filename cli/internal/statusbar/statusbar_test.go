@@ -164,22 +164,21 @@ func TestDebugVersionIsSessionScopedAndPrecedesTransport(t *testing.T) {
 func TestLayoutUsesConfiguredRegionsAndAccountWidgets(t *testing.T) {
 	bar, _ := newTestBar(t, ModeAuto, "xterm-256color", 96, 24, true, time.Second)
 	bar.layout = Layout{
-		Left:   []string{"credits", "project"},
-		Center: []string{"storage", "activity"},
+		Left:   []string{"session", "project"},
+		Center: []string{"activity"},
 		Right:  []string{"config_sync", "connection"},
 	}
 	bar.SetIdentity("demo", "default")
 	bar.SetConnection("connected")
-	bar.SetUsage("100", "12 GB")
 	bar.SetConfigSync("healthy")
 	bar.Loading("Uploading image")
 	bar.mu.Lock()
 	line := bar.layoutLocked(96)
 	bar.mu.Unlock()
-	if !strings.HasPrefix(line, "credits 100  demo") {
+	if !strings.HasPrefix(line, "default  demo") {
 		t.Fatalf("left layout = %q", line)
 	}
-	if !strings.Contains(line, "storage 12 GB") || !strings.Contains(line, "| Uploading image") {
+	if !strings.Contains(line, "| Uploading image") {
 		t.Fatalf("center layout = %q", line)
 	}
 	if !strings.HasSuffix(line, "sync healthy  connected") {
@@ -190,14 +189,14 @@ func TestLayoutUsesConfiguredRegionsAndAccountWidgets(t *testing.T) {
 	}
 }
 
-func TestResponsiveLayoutKeepsConnectionAndDropsUsageFirst(t *testing.T) {
+func TestResponsiveLayoutKeepsConnectionAndDropsSyncFirst(t *testing.T) {
 	bar, _ := newTestBar(t, ModeAuto, "xterm-256color", 30, 24, true, time.Second)
-	bar.layout = Layout{Left: []string{"project", "session"}, Center: []string{"activity"}, Right: []string{"storage", "credits", "connection"}}
+	bar.layout = Layout{Left: []string{"project", "session"}, Center: []string{"activity"}, Right: []string{"config_sync", "connection"}}
 	bar.SetIdentity("long-project", "default")
-	bar.SetUsage("1000", "999 GB")
+	bar.SetConfigSync("healthy")
 	bar.SetConnection("reconnecting")
 	line := bar.Render(30)
-	if !strings.Contains(line, "reconnecting") || strings.Contains(line, "storage") || strings.Contains(line, "credits") {
+	if !strings.Contains(line, "reconnecting") || strings.Contains(line, "sync") {
 		t.Fatalf("responsive layout = %q", line)
 	}
 	if ansi.StringWidth(line) != 30 {
@@ -265,7 +264,7 @@ func TestFullscreenShowKeepsReservedRow(t *testing.T) {
 	}
 }
 
-func TestThemePrivacyAndSemanticColors(t *testing.T) {
+func TestThemeAndSemanticColors(t *testing.T) {
 	t.Setenv("NO_COLOR", "")
 	input, _, _ := os.Pipe()
 	reader, output, _ := os.Pipe()
@@ -273,16 +272,12 @@ func TestThemePrivacyAndSemanticColors(t *testing.T) {
 	defer reader.Close()
 	defer output.Close()
 	bar := New(Options{
-		Mode: ModeAuto, Theme: "dark", Privacy: true, Colors: Colors{Accent: "#00ff88"}, Term: "xterm", Input: input, Output: output,
+		Mode: ModeAuto, Theme: "dark", Colors: Colors{Accent: "#00ff88"}, Term: "xterm", Input: input, Output: output,
 		IsTerminal: func(int) bool { return true }, GetSize: func(int) (int, int, error) { return 80, 24, nil },
 	})
-	bar.SetIdentity("secret-project", "secret-session")
-	bar.SetUsage("100", "12 GB")
+	bar.SetIdentity("project", "session")
 	bar.SetConnection("connected")
 	line := bar.Render(80)
-	if strings.Contains(line, "secret") || strings.Contains(line, "credits") || strings.Contains(line, "storage") {
-		t.Fatalf("privacy leaked data: %q", line)
-	}
 	if !strings.Contains(line, "\x1b[") || ansi.StringWidth(line) != 80 {
 		t.Fatalf("themed line = %q width=%d", line, ansi.StringWidth(line))
 	}

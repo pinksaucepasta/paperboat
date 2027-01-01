@@ -191,7 +191,6 @@ func actionConnectTargetInDirectory(cobraCommand *cobra.Command, c *command.Cont
 		Mode:          statusConfig.Mode,
 		Fullscreen:    statusConfig.Fullscreen,
 		Theme:         statusConfig.Theme,
-		Privacy:       statusConfig.Privacy,
 		TerminalTitle: statusConfig.TerminalTitle,
 		Colors: statusbar.Colors{
 			Foreground: statusConfig.Colors.Foreground,

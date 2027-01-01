@@ -105,9 +105,6 @@ func actionHomeConfig(command *cobra.Command) error {
 	}
 }
 
-// statusBarPrivacyNote says what the privacy setting hides; the command help says the same.
-const statusBarPrivacyNote = "machine and session names (terminal title too), credits and storage, for example while you share your screen"
-
 func statusBarItems(bar config.StatusBarConfig) []selector.Item {
 	mode := map[string]string{"auto": "shown when the terminal can draw it", "on": "same as auto: shown when the terminal can draw it", "off": "no status bar"}
 	fullscreen := map[string]string{"hide": "the bar goes away while an app such as vim or htop fills the screen", "show": "the bar stays while an app such as vim or htop fills the screen"}
@@ -120,16 +117,17 @@ func statusBarItems(bar config.StatusBarConfig) []selector.Item {
 		{ID: "mode", Title: "Mode", Description: bar.Mode + " · " + mode[bar.Mode]},
 		{ID: "fullscreen", Title: "Full-screen applications", Description: bar.Fullscreen + " · " + fullscreen[bar.Fullscreen]},
 		{ID: "theme", Title: "Theme", Description: bar.Theme + " · " + theme[bar.Theme]},
-		{ID: "privacy", Title: "Hide private details", Description: onOff(bar.Privacy) + " · " + statusBarPrivacyNote},
 		{ID: "title", Title: "Terminal title", Description: onOff(bar.TerminalTitle) + " · " + title},
 		{ID: "reset", Title: "Restore defaults", Description: "Reset all status-bar preferences"},
 	}
 }
 
+const statusBarWhere = "The line at the bottom of a terminal opened with pb. Saved changes count for terminals opened from then on."
+
 // actionHomeStatusBar edits the status bar of the Settings draft.
 func actionHomeStatusBar(command *cobra.Command, bar *config.StatusBarConfig) error {
 	for {
-		choice, err := chooseHomeAction(command, "Status bar", statusBarItems(*bar))
+		choice, err := chooseIn(command, selector.Options{Title: "Status bar", Subtitle: statusBarWhere, Items: statusBarItems(*bar)})
 		if err != nil {
 			return err
 		}
@@ -147,8 +145,6 @@ func actionHomeStatusBar(command *cobra.Command, bar *config.StatusBarConfig) er
 			if value, err = preferencePick(command, "Status bar theme", []string{"terminal", "dark", "light", "mono"}, bar.Theme); err == nil {
 				bar.Theme = value
 			}
-		case "privacy":
-			bar.Privacy = !bar.Privacy
 		case "title":
 			bar.TerminalTitle = !bar.TerminalTitle
 		case "reset":

@@ -247,18 +247,16 @@ pb config status-bar preview
 pb config status-bar set mode auto                 # auto, on, off
 pb config status-bar set fullscreen hide           # hide, show
 pb config status-bar set theme terminal             # terminal, dark, light, mono
-pb config status-bar set privacy true
 pb config status-bar set terminal-title true
 pb config status-bar set left project,session
 pb config status-bar set center activity
-pb config status-bar set right credits,connection
+pb config status-bar set right connection
 pb config status-bar set accent '#00d7af'
 pb config status-bar reset
 ```
 
 Use `none` to empty a widget region. Supported widgets are `project`, `session`,
-`connection`, `activity`, `config_sync`, `credits`, and `storage`; a widget can appear in
-only one region. Color overrides accept ANSI names such as `bright_cyan`, `default`, or
+`connection`, `activity`, and `config_sync`; a widget can appear in only one region. Color overrides accept ANSI names such as `bright_cyan`, `default`, or
 `#RRGGBB`. `NO_COLOR` disables status-bar colors without disabling the bar.
 
 Attach flags override saved behavior for one session:
@@ -277,7 +275,7 @@ profile and no logo. `pb exec`, recipes and `pb ssh` keep their own shells (`pb 
 Terminal attachments use the native peer path chosen by the connection engine.
 `pb ping` reports the observed direct or relay path.
 
-The bar automatically drops storage, credits, config-sync, session, and project widgets
+The bar automatically drops config-sync, session, and project widgets
 in that order as width becomes constrained. Connection and active failure state retain
 priority. Terminals narrower than 20 columns receive the full viewport without a bar.
 
