@@ -201,6 +201,57 @@ void main() {
     );
   });
 
+  testWidgets('the sheet lists the tunnels that forward to it', (tester) async {
+    final core = await openList(tester);
+    core.serviceTunnels['s1'] = const [
+      TunnelLink(
+        id: 't1',
+        name: 'print-web',
+        url: 'https://print.example.test',
+        state: 'active',
+        status: 'healthy',
+      ),
+      TunnelLink(id: 't2', name: 'print-old', url: '', state: 'paused'),
+    ];
+    await open(tester, 'printer');
+    await inSheet(tester, find.text('print-web'));
+    expect(find.byTooltip('Actions for print-web'), findsOneWidget);
+    await tester.tap(find.text('print-web'));
+    await settle(tester);
+    expect(core.calls, contains('browser.open https://print.example.test'));
+    await inSheet(tester, find.text('print-old'));
+    await inSheet(tester, find.text('New tunnel'));
+    expect(find.text('New tunnel'), findsOneWidget);
+  });
+
+  testWidgets('no tunnels: only New tunnel', (tester) async {
+    final core = await openList(tester);
+    await open(tester, 'printer');
+    await inSheet(tester, find.text('New tunnel'));
+    expect(core.calls, contains('tunnels.list service s1'));
+    expect(find.text('Tunnels'), findsNothing);
+    expect(find.textContaining('Couldn’t load'), findsNothing);
+  });
+
+  testWidgets('tunnels that cannot be read say so, and Retry reads them', (
+    tester,
+  ) async {
+    final core = await openList(tester);
+    core.serviceTunnelsError = failure('network', 'No connection.');
+    await open(tester, 'printer');
+    await inSheet(tester, find.text('Couldn’t load tunnels.'));
+    await inSheet(tester, find.text('New tunnel'));
+    core.serviceTunnelsError = null;
+    core.serviceTunnels['s1'] = const [
+      TunnelLink(id: 't1', name: 'print-web', url: '', state: 'paused'),
+    ];
+    await inSheet(tester, find.text('Retry'));
+    await tester.tap(find.text('Retry'));
+    await settle(tester);
+    await inSheet(tester, find.text('print-web'));
+    expect(find.text('Couldn’t load tunnels.'), findsNothing);
+  });
+
   testWidgets('two buttons side by side, or one across the sheet', (
     tester,
   ) async {

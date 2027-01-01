@@ -10,9 +10,12 @@ import '../state/page_cache.dart';
 import '../theme/space.dart';
 import '../widgets/address_marks.dart';
 import '../widgets/copy.dart';
+import '../widgets/section_header.dart';
+import '../widgets/states.dart';
 import 'ca_tutorial_screen.dart';
 import 'exit_node.dart';
 import 'format.dart';
+import 'lists.dart';
 import 'machine_info.dart';
 import 'open_url.dart';
 import 'paged_list.dart';
@@ -42,6 +45,10 @@ class ServicesModel extends ChangeNotifier {
   /// Devices whose Wake is being asked, and why the last one asked was refused.
   final Set<String> asking = {};
   final Map<String, String> refused = {};
+
+  /// The tunnels forwarding to an app or a device, by its id, and why they could not be read.
+  final Map<String, Paged<TunnelLink>> tunnels = {};
+  final Map<String, String> tunnelsFailed = {};
 
   Timer? _next;
   int _reads = 0, _polls = 0;
@@ -81,6 +88,17 @@ class ServicesModel extends ChangeNotifier {
       _polls = 0;
     }
     if (again && _polls++ < _most) _next = Timer(_every, read);
+    notifyListeners();
+  }
+
+  Future<void> readTunnels(String id) async {
+    tunnelsFailed.remove(id);
+    notifyListeners();
+    try {
+      tunnels[id] = await _core.tunnelsList(serviceId: id);
+    } catch (e) {
+      tunnelsFailed[id] = errorText(e);
+    }
     notifyListeners();
   }
 
@@ -178,6 +196,13 @@ Future<void> showServiceSheet(
 ) {
   final models = AppScope.of(context);
   final vpn = models.vpn;
+  final id = _listsTunnels(opened) ? opened.id : null;
+  void readTunnels() {
+    if (id != null && models.lists.covers('tunnels')) model.readTunnels(id);
+  }
+
+  if (id != null) model.readTunnels(id);
+  models.lists.addListener(readTunnels);
   return showDetailsSheet(
     context,
     listenable: Listenable.merge([model, vpn, models.cert]),
@@ -187,8 +212,11 @@ Future<void> showServiceSheet(
       model.current(opened),
       vpnOn: vpn.state.phase == VpnPhase.on,
     ),
-  );
+  ).whenComplete(() => models.lists.removeListener(readTunnels));
 }
+
+bool _listsTunnels(PublishedService p) =>
+    p.id.isNotEmpty && p.kind != 'exit' && !p.noAccess;
 
 List<Widget> _details(
   BuildContext context,
@@ -230,6 +258,7 @@ List<Widget> _details(
     if (p.mac.isNotEmpty) DetailField('Network card', p.mac),
     if (p.wakeable || p.opensInBrowser)
       _Actions(model: model, item: p, vpnOn: vpnOn),
+    if (_listsTunnels(p)) ..._tunnels(context, model, p.id),
     if (p.canTunnel)
       Padding(
         padding: const EdgeInsets.fromLTRB(Space.x4, 0, Space.x4, Space.x4),
@@ -252,6 +281,30 @@ List<Widget> _details(
           ),
         ),
     ],
+  ];
+}
+
+/// The tunnels forwarding here, running then paused, in the Tunnels tab's rows; nothing when there are none.
+List<Widget> _tunnels(BuildContext context, ServicesModel model, String id) {
+  final page = model.tunnels[id];
+  final failed = model.tunnelsFailed[id];
+  if (page == null && failed != null) {
+    return [
+      LoadError(
+        what: 'tunnels',
+        message: failed,
+        onRetry: () => model.readTunnels(id),
+      ),
+    ];
+  }
+  if (page == null || page.items.isEmpty) return const [];
+  final more = page.total - page.items.length;
+  return [
+    const SectionHeader('Tunnels'),
+    for (final t in page.items)
+      ListRow(item: tunnelItem(context, t, machine: model.machine)),
+    // shortcut: the first page only; page here if one app gets more than 50.
+    if (more > 0) DetailField('More', '$more more in the Tunnels tab'),
   ];
 }
 

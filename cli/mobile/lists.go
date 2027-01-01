@@ -177,6 +177,9 @@ func (c *Core) tunnelsList(a arguments) (any, error) {
 	if ended {
 		filters.Set("state", "ended")
 	}
+	if id := a.str("serviceId"); id != "" {
+		filters.Set("service_id", id)
+	}
 	client, ctx, cancel, done, err := c.listClient()
 	if err != nil {
 		return nil, err
