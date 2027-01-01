@@ -42,12 +42,6 @@ func (i *intake) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	w.WriteHeader(http.StatusNoContent)
 }
 
-func (i *intake) set(up bool) {
-	i.mu.Lock()
-	i.up = up
-	i.mu.Unlock()
-}
-
 func nodeReporter(t *testing.T) *reporting.Reporter {
 	t.Helper()
 	t.Setenv("PAPERBOAT_SENTRY_ENABLED", "true")
@@ -68,22 +62,24 @@ func (privateError) Error() string { return "dial visitor.example.test 203.0.113
 // What a relay reports while its server is away is kept, also across a restart, and arrives when the server is back: in
 // fixed words, with the age of the failure and nothing of the error's text.
 func TestANodesReportsWaitForItsServer(t *testing.T) {
-	server := &intake{}
-	listener := httptest.NewServer(server)
-	defer listener.Close()
+	away := httptest.NewServer(&intake{})
 	path := filepath.Join(t.TempDir(), reporting.ServerQueueFile)
 	const credential = "0123456789abcdef0123456789abcdef"
 
 	first := nodeReporter(t)
 	first.CaptureFailure(t.Context(), "process_panic", privateError{}) // before it knows its server
-	first.UseServer(listener.URL, credential, listener.Client(), path)
+	first.UseServer(away.URL, credential, away.Client(), path)
 	first.Close()
+	away.Close()
 	kept, err := os.ReadFile(path)
 	if err != nil || strings.Contains(string(kept), credential) {
 		t.Fatalf("what waits was not kept, or with the credential: %v", err)
 	}
 
-	server.set(true)
+	// A server of its own: a request the first one gave up must not be read only now.
+	server := &intake{up: true}
+	listener := httptest.NewServer(server)
+	defer listener.Close()
 	second := nodeReporter(t)
 	second.UseServer(listener.URL, credential, listener.Client(), path)
 	second.CaptureFailure(t.Context(), "service_run", privateError{})
