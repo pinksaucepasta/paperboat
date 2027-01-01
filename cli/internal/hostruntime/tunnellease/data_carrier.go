@@ -1,3 +1,5 @@
+// Package tunnellease holds a tunnel open: it registers with the server, connects the carrier to the edge and ends
+// both when access ends.
 package tunnellease
 
 import (

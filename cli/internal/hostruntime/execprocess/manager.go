@@ -1,3 +1,5 @@
+// Package execprocess runs and keeps track of the processes behind pb exec, including their buffered output and exit
+// status.
 package execprocess
 
 import (

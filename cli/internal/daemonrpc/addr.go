@@ -1,3 +1,5 @@
+// Package daemonrpc is the local gRPC interface through which pb and other programs on this computer ask the daemon
+// about machines and status.
 package daemonrpc
 
 // DefaultWindowsNamedPipe is the standard IPC named pipe on Windows.

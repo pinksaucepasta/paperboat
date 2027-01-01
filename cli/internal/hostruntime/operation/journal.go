@@ -1,3 +1,5 @@
+// Package operation remembers the outcome of each operation by its ID, so that a retried request is not carried out
+// twice.
 package operation
 
 import (

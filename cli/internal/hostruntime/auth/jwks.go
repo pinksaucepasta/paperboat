@@ -1,3 +1,5 @@
+// Package auth verifies what the server signs for a machine: tokens, managed SSH CA sets and revocations, with replay
+// protection.
 package auth
 
 import (

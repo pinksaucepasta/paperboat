@@ -1,3 +1,4 @@
+// Package privatetunnelproxy is the local proxy that takes a browser to private tunnels without reading its traffic.
 package privatetunnelproxy
 
 import (

@@ -1,3 +1,4 @@
+// Package store is the machine service's SQLite database: terminals, file transfers and operation outcomes.
 package store
 
 import (

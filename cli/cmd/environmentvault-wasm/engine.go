@@ -1,3 +1,5 @@
+// Command environmentvault-wasm is the console's ENV engine, built for js/wasm: it opens and seals the vaults in the
+// browser, so the server never sees a value.
 package main
 
 import (

@@ -1,3 +1,4 @@
+// Package trustedkeys decodes and checks the server's public keys that peer certificates are verified against.
 package trustedkeys
 
 import (

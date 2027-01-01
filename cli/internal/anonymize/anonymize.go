@@ -1,5 +1,8 @@
 // Copyright (c) 2022-2026 NetBird GmbH & AUTHORS
 // SPDX-License-Identifier: BSD-3-Clause (see LICENSE in this directory)
+
+// Package anonymize replaces addresses, domains and other identifying text in pb's debug bundles with consistent
+// placeholders.
 package anonymize
 
 import (

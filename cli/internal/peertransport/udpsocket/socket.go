@@ -1,3 +1,4 @@
+// Package udpsocket opens the UDP socket of a peer connection without IP fragmentation and reports path errors.
 package udpsocket
 
 import (

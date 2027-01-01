@@ -1,3 +1,4 @@
+// Package windowsopenssh installs and configures the OpenSSH server Paperboat runs on Windows for managed SSH.
 package windowsopenssh
 
 import (

@@ -1,3 +1,4 @@
+// Package hostinstall installs and removes Paperboat's service on Linux, macOS and Windows.
 package hostinstall
 
 import (

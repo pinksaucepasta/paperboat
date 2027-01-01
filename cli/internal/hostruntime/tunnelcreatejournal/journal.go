@@ -1,3 +1,5 @@
+// Package tunnelcreatejournal records the steps of creating a tunnel on disk, so that an interrupted command finishes
+// or undoes it.
 package tunnelcreatejournal
 
 import (

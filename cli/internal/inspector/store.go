@@ -1,3 +1,4 @@
+// Package inspector captures the requests of a temporary tunnel, bounded in size, for viewing and replay.
 package inspector
 
 import (

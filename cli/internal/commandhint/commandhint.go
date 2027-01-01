@@ -1,3 +1,5 @@
+// Package commandhint rewrites the "Run `pb ...`" hints in messages to this executable's path when the pb on PATH is a
+// different one.
 package commandhint
 
 import (

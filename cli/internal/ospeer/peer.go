@@ -1,5 +1,6 @@
 //go:build linux || darwin
 
+// Package ospeer tells a local service which user and process is at the other end of its Unix socket.
 package ospeer
 
 import (

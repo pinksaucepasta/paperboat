@@ -1,5 +1,7 @@
 //go:build !windows
 
+// Package atomicfile replaces a file so that readers see the old or the new content, with the intended permissions
+// from the first byte.
 package atomicfile
 
 import (

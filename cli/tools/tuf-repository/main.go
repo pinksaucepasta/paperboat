@@ -1,3 +1,4 @@
+// Command tuf-repository creates and signs the TUF repository that releases are published and verified through.
 package main
 
 import (

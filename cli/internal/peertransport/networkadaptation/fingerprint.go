@@ -1,3 +1,5 @@
+// Package networkadaptation derives an opaque fingerprint of the current network, so that what was learned about it
+// can be reused.
 package networkadaptation
 
 import (

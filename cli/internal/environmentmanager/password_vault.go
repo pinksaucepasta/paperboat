@@ -1,3 +1,5 @@
+// Package environmentmanager carries out ENV operations against the server: unlocking, changing and recovering vaults,
+// and sharing a team's keys.
 package environmentmanager
 
 import (

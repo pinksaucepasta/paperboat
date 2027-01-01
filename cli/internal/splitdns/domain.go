@@ -1,3 +1,5 @@
+// Package splitdns makes private names work in the browser: local DNS, a local certificate authority and an HTTPS
+// gateway on loopback.
 package splitdns
 
 import (

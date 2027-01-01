@@ -1,3 +1,4 @@
+// Package fileindex keeps a cached list of files for pb's file picker and refreshes it in the background.
 package fileindex
 
 import (

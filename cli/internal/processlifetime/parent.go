@@ -1,3 +1,4 @@
+// Package processlifetime ends a child process of pb when its parent dies.
 package processlifetime
 
 import "errors"

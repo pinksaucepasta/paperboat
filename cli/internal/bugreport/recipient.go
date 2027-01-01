@@ -1,3 +1,5 @@
+// Package bugreport records a problem as it is reproduced, bundles the diagnostics and sends them to whoever supports
+// the server.
 package bugreport
 
 import (

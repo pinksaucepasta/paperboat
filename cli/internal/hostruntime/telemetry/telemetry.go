@@ -1,3 +1,4 @@
+// Package telemetry records the machine service's bounded set of metrics and exports them.
 package telemetry
 
 import (

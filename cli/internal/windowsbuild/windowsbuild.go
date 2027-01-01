@@ -1,3 +1,4 @@
+// Package windowsbuild refuses Windows versions older than the oldest one pb supports.
 package windowsbuild
 
 import "fmt"

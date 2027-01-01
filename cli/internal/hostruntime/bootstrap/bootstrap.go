@@ -1,3 +1,4 @@
+// Package bootstrap pairs a new machine and fetches its first pb, verified against the signed release metadata.
 package bootstrap
 
 import (

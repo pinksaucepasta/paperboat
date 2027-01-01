@@ -1,3 +1,5 @@
+// Package tunnelmanager takes the streams arriving from the edge, checks that each belongs to an active route and
+// forwards it to the local origin.
 package tunnelmanager
 
 import (

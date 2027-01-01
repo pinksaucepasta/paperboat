@@ -1,3 +1,4 @@
+// Package service drives the operating system's service manager and starts the login user's processes under it.
 package service
 
 import (

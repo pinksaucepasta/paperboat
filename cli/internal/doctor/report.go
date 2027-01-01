@@ -1,3 +1,4 @@
+// Package doctor runs the checks behind pb doctor and builds its report from fixed words, never from raw error text.
 package doctor
 
 import (

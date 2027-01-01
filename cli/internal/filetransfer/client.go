@@ -1,3 +1,5 @@
+// Package filetransfer is the sending and collecting side of file transfers: batches that resume after an
+// interruption, folders included.
 package filetransfer
 
 import (

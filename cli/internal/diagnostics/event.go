@@ -1,3 +1,4 @@
+// Package diagnostics keeps pb's bounded, redacted event log on disk and packs it into a bundle for support.
 package diagnostics
 
 import (

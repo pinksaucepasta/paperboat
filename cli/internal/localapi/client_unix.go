@@ -1,3 +1,4 @@
+// Package localapi is the protected local HTTP API between pb commands and the daemon.
 package localapi
 
 import (

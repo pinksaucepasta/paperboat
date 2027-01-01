@@ -1,3 +1,5 @@
+// Package binarytarget checks that a downloaded executable is built for this operating system and processor before it
+// is installed.
 package binarytarget
 
 import (

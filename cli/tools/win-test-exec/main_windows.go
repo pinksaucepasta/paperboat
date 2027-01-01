@@ -6,6 +6,9 @@
 // creates is owned by BUILTIN\Administrators, which the credential, lock and token-file checks refuse as foreign.
 // Use it as `go test -exec win-test-exec.exe ./...`. TEMP, TMP, HOME, USERPROFILE, APPDATA and LOCALAPPDATA point
 // into the private root, so no test touches the real profile; the root is removed afterwards.
+
+// Command win-test-exec runs a Windows test binary with a normal user's rights, or with the CI runner's for the tests
+// listed in elevated_tests.txt.
 package main
 
 import (

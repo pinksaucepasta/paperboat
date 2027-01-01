@@ -1,3 +1,4 @@
+// Package errors is the machine service's error type: a stable code with a message for the person.
 package errors
 
 type Code string

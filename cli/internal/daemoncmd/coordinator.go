@@ -1,3 +1,5 @@
+// Package daemoncmd is pb's daemon command: it keeps local names, private access and LAN services in step with the
+// account's machines.
 package daemoncmd
 
 import (
