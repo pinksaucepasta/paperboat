@@ -235,6 +235,7 @@ func runWithInput(ctx context.Context, args []string, stdin io.Reader, stdout, s
 	}()
 	root.SetOut(stdout)
 	root.SetErr(stderr)
+	args = markRemoteCommand(root, args)
 	if jsonArgumentRequested(args) {
 		if cliArgumentPresent(args, "--version", "-v") && !subcommandOwnsVersionFlag(root, args) {
 			outcome = "success"
@@ -549,7 +550,7 @@ have their own statuses, named in their help.`,
 	addConnectFlags(newTerminal)
 	_ = newTerminal.Flags().MarkHidden("session") // pb new always creates a fresh session; the flag is refused
 	root.AddCommand(newTerminal)
-	execCommand := &cobra.Command{Use: "exec <machine> [flags] -- <argv...>", Short: "Run one command on a machine", Args: commandArgs(cobra.ArbitraryArgs), RunE: func(command *cobra.Command, args []string) error {
+	execCommand := &cobra.Command{Use: "exec <machine> [flags] [--] <argv...>", Short: "Run one command on a machine", Args: commandArgs(cobra.ArbitraryArgs), RunE: func(command *cobra.Command, args []string) error {
 		return actionExecCobra(command, args, false)
 	}}
 	execCommand.Flags().String("cwd", "", "working directory on the machine: absolute in its own form, or relative to its workspace root (the default)")
@@ -559,7 +560,7 @@ have their own statuses, named in their help.`,
 	execCommand.Flags().Bool("json", false, "emit paperboat.exec-event/v1 JSON Lines")
 	execCommand.Flags().Bool("record", false, "record this run (output only, never input)")
 	root.AddCommand(execCommand)
-	sshCommand := &cobra.Command{Use: "ssh [user@]<machine> [-- <OpenSSH arguments...>]", Short: "Connect to a machine with OpenSSH", Long: "Connect to a machine with OpenSSH over Paperboat.\n\nForwarding follows the machine's sshd: port and agent forwarding work as it allows; pb never requests X11 and does not strip -X/-Y. Windows machines cannot forward an agent (a Microsoft OpenSSH limitation); port forwarding works there.\n\nOn Windows, pb install sets up Git (core.sshCommand) so that clone, pull and push over ssh reach your machines; other addresses still use Git's own ssh. An ssh program you chose for Git yourself is left alone. If you install Git later, run pb install again; pb ssh doctor says when that applies.\n\nOn Windows, `pb ssh <machine> -- <ssh options> ...` run from a PowerShell pipeline or background job can hang after the command finishes (a Win32-OpenSSH issue: ssh.exe waits on an open input pipe). Run it from cmd with `<NUL`, or from an interactive console.", Args: commandArgs(cobra.ArbitraryArgs), RunE: actionSSH}
+	sshCommand := &cobra.Command{Use: "ssh [user@]<machine> [<OpenSSH arguments...>]", Short: "Connect to a machine with OpenSSH", Long: "Connect to a machine with OpenSSH over Paperboat.\n\nForwarding follows the machine's sshd: port and agent forwarding work as it allows; pb never requests X11 and does not strip -X/-Y. Windows machines cannot forward an agent (a Microsoft OpenSSH limitation); port forwarding works there.\n\nOn Windows, pb install sets up Git (core.sshCommand) so that clone, pull and push over ssh reach your machines; other addresses still use Git's own ssh. An ssh program you chose for Git yourself is left alone. If you install Git later, run pb install again; pb ssh doctor says when that applies.\n\nOn Windows, `pb ssh <machine> -- <ssh options> ...` run from a PowerShell pipeline or background job can hang after the command finishes (a Win32-OpenSSH issue: ssh.exe waits on an open input pipe). Run it from cmd with `<NUL`, or from an interactive console.", Args: commandArgs(cobra.ArbitraryArgs), RunE: actionSSH}
 	sshCommand.Flags().String("user", "", "remote operating-system user")
 	sshTrustHost := &cobra.Command{Use: "trust-host <machine>", Short: "Approve a changed SSH host identity", Args: commandArgs(cobra.ExactArgs(1)), RunE: actionSSHTrustHost}
 	sshTrustHost.Flags().String("fingerprint", "", "exact pending SHA256 fingerprint to trust (required outside a terminal and with --json)")

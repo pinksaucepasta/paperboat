@@ -2331,7 +2331,7 @@ command did not run.
 Global options (--config, --json, --no-customization, --server, --workspace) apply to this command too; see pb(1).
 
 Usage:
-  pb exec <machine> [flags] -- <argv...>
+  pb exec <machine> [flags] [--] <argv...>
 
 Examples:
   pb exec homelab -- uname -a
@@ -4729,7 +4729,7 @@ On Windows, `pb ssh <machine> -- <ssh options> ...` run from a PowerShell pipeli
 Global options (--config, --json, --no-customization, --server, --workspace) apply to this command too; see pb(1).
 
 Usage:
-  pb ssh [user@]<machine> [-- <OpenSSH arguments...>] [flags]
+  pb ssh [user@]<machine> [<OpenSSH arguments...>] [flags]
 
 Examples:
   pb ssh

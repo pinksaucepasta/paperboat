@@ -180,6 +180,7 @@ func resolvePreferences(root *cobra.Command, doc preferences.Document, args []st
 		tail = nil
 	}
 	// Defaults belong to the command, before any literal operand boundary.
+	result.Arguments = markRemoteCommand(root, result.Arguments)
 	if dash := slices.Index(result.Arguments, "--"); dash >= 0 {
 		tail = slices.Clone(result.Arguments[dash:])
 		result.Arguments = result.Arguments[:dash]
