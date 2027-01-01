@@ -34,6 +34,8 @@ COPY admin admin
 COPY server/docs/openapi.json server/docs/
 COPY tools/console-sourcemaps.sh tools/
 WORKDIR /src/admin
+# The licence texts of what the pages ship.
+RUN bun ../packages/ui/scripts/notices.mjs ../packages/ui/licenses/*
 # The source maps leave the served folder here. They stay in the image beside it, where pbh takes them for the error tracker.
 RUN printf '%s\n' "${PAPERBOAT_COMMIT}" | grep -Eq '^[0-9a-f]{40}$' \
   && PB_ADMIN_SOURCE_MAPS=1 SENTRY_RELEASE="${PAPERBOAT_COMMIT}" NEXT_TELEMETRY_DISABLED=1 bun node_modules/next/dist/bin/next build \
@@ -53,6 +55,7 @@ WORKDIR /app
 # The workspace's layout: admin/node_modules links into the root's.
 COPY --from=deps /src ./
 COPY --from=build /src/admin/next.config.ts admin/
+COPY --from=build /src/admin/public admin/public
 COPY --from=build --chown=bun:bun /src/admin/.next admin/.next
 COPY --from=build /sourcemaps sourcemaps
 WORKDIR /app/admin

@@ -13,6 +13,7 @@ import (
 	"github.com/pinksaucepasta/paperboat/helper/internal/containers"
 	"github.com/pinksaucepasta/paperboat/helper/internal/database"
 	"github.com/pinksaucepasta/paperboat/shared/cliusage"
+	"github.com/pinksaucepasta/paperboat/shared/notices"
 	"github.com/spf13/cobra"
 	"github.com/spf13/pflag"
 )
@@ -307,19 +308,29 @@ join token that this machine can use the command (as root, when it is a node alr
 }
 
 func versionCommandC() *cobra.Command {
-	return &cobra.Command{
+	command := &cobra.Command{
 		Use:   "version",
 		Short: "Print the pbh version",
 		Long: `Print the pbh version and, in a release build, the source commit it was built from. The release
 installer and pbh update report this same line, so an operator can tell which build is running
-here before updating it.`,
+here before updating it. With --licenses it prints the licences of the open-source software inside pbh.`,
 		Example: "  pbh version",
 		Args:    noArgsUsage("unexpected version arguments"),
 		RunE: func(cmd *cobra.Command, args []string) error {
+			if licenses, _ := cmd.Flags().GetBool("licenses"); licenses {
+				text, err := notices.Text()
+				if err != nil {
+					return err
+				}
+				_, err = io.WriteString(cmd.OutOrStdout(), text)
+				return err
+			}
 			fmt.Fprintln(cmd.OutOrStdout(), versionLine())
 			return nil
 		},
 	}
+	command.Flags().Bool("licenses", false, "print the licences of the open-source software inside pbh")
+	return command
 }
 
 // databaseCommandC is the cron entry point (database.RunScheduled joins its

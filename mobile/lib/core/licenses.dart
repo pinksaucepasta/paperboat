@@ -10,6 +10,8 @@ void registerLicences() {
     'Ghostty (terminal)': 'assets/licenses/ghostty.txt',
     'T3 Code (terminal view)': 'assets/licenses/t3code.txt',
     'Tailscale (network)': 'assets/licenses/tailscale.txt',
+    // Written by tool/build-core.sh: the Go libraries inside the app.
+    'Go libraries': 'assets/licenses/go.txt',
   };
   LicenseRegistry.addLicense(() async* {
     for (final MapEntry(key: name, value: path) in files.entries) {
