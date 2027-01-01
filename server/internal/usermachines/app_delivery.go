@@ -1,6 +1,7 @@
 package usermachines
 
 import (
+	"cmp"
 	"context"
 	"database/sql"
 	"errors"
@@ -10,6 +11,8 @@ import (
 
 	"github.com/jackc/pgx/v5"
 	"github.com/pinksaucepasta/paperboat/server/internal/admission"
+	"github.com/pinksaucepasta/paperboat/server/internal/audit"
+	"github.com/pinksaucepasta/paperboat/server/internal/auth"
 	"github.com/pinksaucepasta/paperboat/server/internal/db"
 	"github.com/pinksaucepasta/paperboat/server/internal/db/dbsqlc"
 	"github.com/pinksaucepasta/paperboat/server/internal/mint"
@@ -33,9 +36,6 @@ var (
 )
 
 const (
-	// appOnlineWindow: the open app lists its deliveries every 20 s and the server touches a session's last use at
-	// most once a minute (config CLIAuth.ClientSessionTouchInterval), so three minutes of silence means it is closed.
-	appOnlineWindow     = 3 * time.Minute
 	appDeliveryLifetime = 30 * time.Minute // while it uploads; renewed with every descriptor. Complete, it lasts as long as machines keep transfers.
 	maxAppDeliveries    = 50               // waiting for one app
 	maxAppBatchIDBytes  = 128
@@ -146,6 +146,8 @@ func (s *Service) requireApp(ctx context.Context, userID, appID string) error {
 type BrowserAppDelivery struct {
 	DeliveryID string `json:"delivery_id"`
 	MachineID  string `json:"machine_id"`
+	// Copying: the machine still copies the Inbox file; the browser asks again with the delivery's id.
+	Copying bool `json:"copying,omitempty"`
 }
 
 // maxBrowserDeliveryFiles is phone_deliveries.file_count's bound (migration 573).
@@ -188,15 +190,25 @@ func (s *Service) HoldBrowserAppDelivery(ctx context.Context, userID, appID, ter
 // bytes pass through the browser or the server. It checks the app (this account's) and the
 // machine (receiving files, online), and takes the app's delivery slot before the machine copies anything; once the
 // machine holds the file under that id, RecordInboxAppDelivery keeps the slot. FinishAppDelivery gives an unused one back.
-// Only the machine knows the file's size, so it enforces maxBytes, the policy's Automatic bound.
-func (s *Service) PrepareInboxAppDelivery(ctx context.Context, userID, appID, machineID string) (deliveryID string, maxBytes int64, err error) {
+// Only the machine knows the file's size, so it enforces maxBytes, the policy's Automatic bound. again names the send that is
+// asked about once more while the machine copies.
+func (s *Service) PrepareInboxAppDelivery(ctx context.Context, userID, appID, machineID, again string) (deliveryID string, maxBytes int64, err error) {
 	if err := s.requireApp(ctx, userID, appID); err != nil {
 		return "", 0, err
 	}
 	if _, err := s.appHoldMachine(ctx, userID, machineID); err != nil {
 		return "", 0, err
 	}
-	id := newID("delivery")
+	id := cmp.Or(again, newID("delivery"))
+	if again != "" {
+		var there bool
+		if err := s.db.SQL().QueryRowContext(ctx, `SELECT EXISTS(SELECT 1 FROM phone_deliveries WHERE id=$1 AND batch_id=$1 AND user_id=$2 AND phone_id=$3 AND source_machine_id=$4)`, again, userID, appID, machineID).Scan(&there); err != nil {
+			return "", 0, err
+		}
+		if !there {
+			return "", 0, ErrNotFound
+		}
+	}
 	id, err = s.holdAppDeliveryAs(ctx, id, userID, appID, machineID, id, 1, 0, s.now().UTC())
 	return id, s.fileTransferPolicy.AutomaticMaxBatchBytes, err
 }
@@ -214,38 +226,111 @@ func (s *Service) RecordInboxAppDelivery(ctx context.Context, userID, appID, del
 // is woken, once for a delivery, so it collects the files also while its app is closed.
 func (s *Service) KeepAppDelivery(ctx context.Context, userID, appID, deliveryID string) error {
 	var address string
-	err := s.db.SQL().QueryRowContext(ctx, `UPDATE phone_deliveries SET expires_at=created_at+$4*interval '1 second' WHERE id=$1 AND user_id=$2 AND phone_id=$3 AND expires_at<created_at+$4*interval '1 second'
- RETURNING coalesce((SELECT p.push_address FROM`+signedInPhone+`WHERE p.id=phone_id),'')`,
-		deliveryID, userID, appID, s.fileTransferPolicy.RetentionSeconds).Scan(&address)
-	if errors.Is(err, sql.ErrNoRows) {
+	err := s.db.InTx(ctx, func(ctx context.Context, tx *db.Tx) error {
+		var source string
+		var files int
+		err := tx.QueryRow(ctx, `UPDATE phone_deliveries SET expires_at=created_at+$4*interval '1 second',kept_at=$5 WHERE id=$1 AND user_id=$2 AND phone_id=$3 AND expires_at<created_at+$4*interval '1 second'
+ RETURNING coalesce((SELECT p.push_address FROM`+signedInPhone+`WHERE p.id=phone_id),''),source_machine_id,file_count`,
+			deliveryID, userID, appID, s.fileTransferPolicy.RetentionSeconds, s.now().UTC()).Scan(&address, &source, &files)
+		if err != nil {
+			return err
+		}
+		return s.recordAppFile(ctx, tx, "file.requested", userID, appID, source, deliveryID, files)
+	})
+	if errors.Is(err, pgx.ErrNoRows) {
 		return nil
 	}
-	if err == nil && address != "" && s.wakePhone != nil {
+	if err != nil {
+		return err
+	}
+	if address != "" && s.wakePhone != nil {
 		go s.wake(context.WithoutCancel(ctx), appID, address)
 	}
+	// An app holding its account wait hears of the file there and collects it at once.
+	_, err = s.db.SQL().ExecContext(ctx, `SELECT paperboat.publish_account_topic(ARRAY[$1::text],'inventory')`, userID)
 	return err
 }
+
+// PhoneTerminal is a terminal of the phone's person that needs them or finished long work. What its program says stays
+// on its machine, which the phone asks (TerminalDetailGrants).
+type PhoneTerminal struct {
+	ID          string    `json:"id"`
+	Name        string    `json:"name"`
+	MachineID   string    `json:"machine_id"`
+	MachineName string    `json:"machine_name"`
+	State       string    `json:"state"` // needs_you or done
+	Since       time.Time `json:"since"`
+	Workspace   string    `json:"workspace"` // the terminal's: personal or a team
+}
+
+// maxPhoneTerminals bounds one answer; the newest are told.
+const maxPhoneTerminals = 20
+
+// PhoneTerminals lists the terminals the phone session is signed in on is to tell its person about: their own, and none
+// when they turned that off. Seen anywhere, a terminal leaves the list.
+func (s *Service) PhoneTerminals(ctx context.Context, userID, session string) ([]PhoneTerminal, error) {
+	if auth.ScopedToken(ctx).Valid {
+		return nil, ErrNotFound
+	}
+	rows, err := s.db.Pool().Query(ctx, `SELECT t.id,t.name,m.id,m.alias,t.attention,t.attention_at,coalesce(t.owner_team_id,'personal') FROM`+signedInPhone+`
+ JOIN user_machine_terminal_sessions t ON t.owner_account=p.user_id JOIN user_machines m ON m.id=t.user_machine_id
+ WHERE s.id=$1 AND p.user_id=$2 AND p.terminal_notices AND t.attention<>'' AND t.attention_at IS NOT NULL AND t.deleted_at IS NULL AND t.desired_state='open' AND t.runtime_state='running'
+ AND m.deleted_at IS NULL AND m.online AND machine_capability_allowed(p.user_id,m.id,'terminal') ORDER BY t.attention_at DESC,t.id LIMIT $3`, session, userID, maxPhoneTerminals)
+	if err != nil {
+		return nil, err
+	}
+	return pgx.CollectRows(rows, pgx.RowToStructByPos[PhoneTerminal])
+}
+
+type phoneToWake struct{ ID, Address string }
+
+// phonesToWake ends the statement that stores what machine $2 reported: the phones of the owners it has news for,
+// unless the phone's person wants no such notices. One statement, so news is never stored without its wake.
+const phonesToWake = ` SELECT p.id,p.push_address FROM` + signedInPhone + `
+ WHERE p.user_id IN (SELECT owner_account FROM reported WHERE news) AND p.terminal_notices AND p.push_address IS NOT NULL AND machine_capability_allowed(p.user_id,$2,'terminal')`
 
 // wakeBudget is the most time one wake-up takes, retries included.
 const wakeBudget = time.Minute
 
-// wake starts the app on a phone. One that cannot be woken collects its files when the app is opened.
+// wake starts the app on a phone. One that cannot be woken collects its files when the app is opened. An address the
+// push service no longer knows is forgotten, and the app that is open hears it has none (PushAddressMissing). Nothing
+// logged names the address, the files or a name.
 func (s *Service) wake(ctx context.Context, phoneID, address string) {
 	ctx, cancel := context.WithTimeout(ctx, wakeBudget)
 	defer cancel()
 	gone, err := s.wakePhone(ctx, phoneID, address)
 	if gone {
-		_, err = s.db.SQL().ExecContext(ctx, `UPDATE phones SET push_address=NULL WHERE id=$1 AND push_address=$2`, phoneID, address)
+		slog.InfoContext(ctx, "the push service no longer knows the app's address", "phone_id", phoneID)
+		_, err = s.db.SQL().ExecContext(ctx, `WITH forgot AS (UPDATE phones SET push_address=NULL WHERE id=$1 AND push_address=$2 RETURNING user_id)
+ SELECT paperboat.publish_account_topic(ARRAY[user_id],'inventory') FROM forgot`, phoneID, address)
 	}
 	if err != nil {
-		slog.WarnContext(ctx, "wake a phone for its files", "phone_id", phoneID, "error", err)
+		slog.WarnContext(ctx, "wake the app", "phone_id", phoneID, "error", err)
 	}
+}
+
+// PushAddressMissing is whether the server could wake the phone session is signed in on but has no address for it:
+// the app then registers with the push service again.
+func (s *Service) PushAddressMissing(ctx context.Context, userID, session string) (bool, error) {
+	if s.wakePhone == nil {
+		return false, nil
+	}
+	var missing bool
+	err := s.db.SQL().QueryRowContext(ctx, `SELECT p.push_address IS NULL FROM`+signedInPhone+`WHERE s.id=$1 AND s.user_id=$2`, session, userID).Scan(&missing)
+	if errors.Is(err, sql.ErrNoRows) {
+		return false, ErrNotFound
+	}
+	return missing, err
 }
 
 // ConfigurePhoneWaker sets what wakes a phone whose app is closed (phonewake.Waker.Wake).
 func (s *Service) ConfigurePhoneWaker(wake func(ctx context.Context, phoneID, address string) (gone bool, err error)) {
 	s.wakePhone = wake
 }
+
+// appDeliveryReady is a delivery d the phone may collect. An Inbox send has no size until its machine copied the file: collected
+// before, the phone would hold the file to a size of 0 and refuse it, and a copy that then fails would count as received.
+const appDeliveryReady = `(d.kept_at IS NOT NULL OR d.total_bytes>0)`
 
 // AppDeliveries lists what waits for the phone session is signed in on, after dropping its expired deliveries and those
 // on a machine the person may no longer use files on. Those on an online machine come first: the app collects two at a time, and one it cannot reach must not hold up the rest.
@@ -260,7 +345,7 @@ func (s *Service) AppDeliveries(ctx context.Context, userID, session string) ([]
 	}
 	rows, err := s.db.SQL().QueryContext(ctx, `SELECT d.id,d.source_machine_id,m.alias,d.file_count,d.total_bytes,d.expires_at
  FROM phone_deliveries d JOIN user_machines m ON m.id=d.source_machine_id
- WHERE d.phone_id=$1 AND d.user_id=$2 AND d.expires_at>$3 AND `+appDeliveryAllowed+` ORDER BY m.online DESC,d.created_at,d.id LIMIT $4`, appID, userID, now, maxAppDeliveries)
+ WHERE d.phone_id=$1 AND d.user_id=$2 AND d.expires_at>$3 AND `+appDeliveryReady+` AND `+appDeliveryAllowed+` ORDER BY m.online DESC,d.created_at,d.id LIMIT $4`, appID, userID, now, maxAppDeliveries)
 	if err != nil {
 		return nil, err
 	}
@@ -296,7 +381,7 @@ func (s *Service) allowedDeliveries(ctx context.Context, userID, appID string, w
 		}
 		if allowed {
 			out = append(out, d)
-		} else if err := s.FinishAppDelivery(ctx, userID, appID, d.ID); err != nil && !errors.Is(err, ErrNotFound) {
+		} else if err := s.endAppDelivery(ctx, userID, appID, d.ID, true); err != nil && !errors.Is(err, ErrNotFound) {
 			return nil, err
 		}
 	}
@@ -315,7 +400,7 @@ func (s *Service) CollectAppDelivery(ctx context.Context, userID, session, deliv
 		return AppDeliveryGrant{}, err
 	}
 	var machineID string
-	err = s.db.SQL().QueryRowContext(ctx, `SELECT source_machine_id FROM phone_deliveries WHERE id=$1 AND user_id=$2 AND phone_id=$3 AND expires_at>$4`, deliveryID, userID, appID, s.now().UTC()).Scan(&machineID)
+	err = s.db.SQL().QueryRowContext(ctx, `UPDATE phone_deliveries d SET collected_at=$4 WHERE d.id=$1 AND d.user_id=$2 AND d.phone_id=$3 AND d.expires_at>$4 AND `+appDeliveryReady+` RETURNING d.source_machine_id`, deliveryID, userID, appID, s.now().UTC()).Scan(&machineID)
 	if errors.Is(err, sql.ErrNoRows) {
 		return AppDeliveryGrant{}, ErrNotFound
 	}
@@ -329,16 +414,38 @@ func (s *Service) CollectAppDelivery(ctx context.Context, userID, session, deliv
 	return s.appDeliveryGrant(ctx, userID, machine, deliveryID, appID, mint.CredentialInput{SourceMachineID: appID, CLIClientSessionID: session, DeliveryClientID: appID, TransferDirection: "receive"})
 }
 
+// recordAppFile writes what happened to files on their way to a phone, with the events a send between machines has.
+func (s *Service) recordAppFile(ctx context.Context, tx *db.Tx, event, userID, appID, source, deliveryID string, files int) error {
+	return s.audit.WriteTx(ctx, tx, audit.Event{ActorUserID: userID, ActorType: audit.ActorUser, EventType: event, ResourceType: "personal_inbox", ResourceID: userID,
+		IdempotencyKey: event + ":" + deliveryID, Metadata: map[string]any{"machine_id": source, "count": files}, Targets: []audit.Target{{Type: "machine", ID: appID}}})
+}
+
 // FinishAppDelivery forgets a delivery of one of the user's phones: collected, or its send came to nothing.
 func (s *Service) FinishAppDelivery(ctx context.Context, userID, appID, deliveryID string) error {
-	result, err := s.db.SQL().ExecContext(ctx, `DELETE FROM phone_deliveries WHERE id=$1 AND user_id=$2 AND phone_id=$3`, deliveryID, userID, appID)
-	if err != nil {
-		return err
-	}
-	if n, _ := result.RowsAffected(); n == 0 {
+	return s.endAppDelivery(ctx, userID, appID, deliveryID, false)
+}
+
+func (s *Service) endAppDelivery(ctx context.Context, userID, appID, deliveryID string, canceled bool) error {
+	err := s.db.InTx(ctx, func(ctx context.Context, tx *db.Tx) error {
+		var source string
+		var files int
+		var kept, collected bool
+		if err := tx.QueryRow(ctx, `DELETE FROM phone_deliveries WHERE id=$1 AND user_id=$2 AND phone_id=$3 RETURNING source_machine_id,file_count,kept_at IS NOT NULL,collected_at IS NOT NULL`,
+			deliveryID, userID, appID).Scan(&source, &files, &kept, &collected); err != nil {
+			return err
+		}
+		switch {
+		case collected && !canceled:
+			return s.recordAppFile(ctx, tx, "file.received", userID, appID, source, deliveryID, files)
+		case kept || collected:
+			return s.recordAppFile(ctx, tx, "file.canceled", userID, appID, source, deliveryID, files)
+		}
+		return nil // an upload that never finished was no send yet
+	})
+	if errors.Is(err, pgx.ErrNoRows) {
 		return ErrNotFound
 	}
-	return nil
+	return err
 }
 
 // CancelAppDelivery forgets one send that waits for one of the user's phones; the machine that keeps it deletes it when it
@@ -347,7 +454,7 @@ func (s *Service) CancelAppDelivery(ctx context.Context, userID, appID, delivery
 	if err := s.requireApp(ctx, userID, appID); err != nil {
 		return err
 	}
-	return s.FinishAppDelivery(ctx, userID, appID, deliveryID)
+	return s.endAppDelivery(ctx, userID, appID, deliveryID, true)
 }
 
 // appHoldMachine is appDeliveryMachine for a machine the policy lets keep files for the user's phones.

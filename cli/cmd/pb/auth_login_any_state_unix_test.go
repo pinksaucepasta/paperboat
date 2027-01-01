@@ -20,9 +20,8 @@ import (
 	"github.com/pinksaucepasta/paperboat/cli/internal/config"
 )
 
-// pb login never depends on old local state and never stops to have the environment fixed (Tailscale model,
-// user decision 12-07, oracle after a revoked machine and an incomplete reset): from every broken state it
-// prints a new sign-in link.
+// pb login never depends on old local state and never stops to have the environment fixed: from every broken state
+// it prints a new sign-in link.
 func TestLoginPrintsSignInLinkFromAnyLocalState(t *testing.T) {
 	code := base64.RawURLEncoding.EncodeToString(bytes.Repeat([]byte{9}, 32))
 	states := map[string]func(t *testing.T, path string, store config.ProfileStore){
@@ -57,7 +56,7 @@ func TestLoginPrintsSignInLinkFromAnyLocalState(t *testing.T) {
 				t.Fatal(err)
 			}
 		},
-		// Update matrix S5 follow_up: revoked and stopped, untouched since the revoke; the server rejects the session.
+		// Revoked and stopped, untouched since the revoke; the server rejects the session.
 		"revoked on the server": func(*testing.T, string, config.ProfileStore) {},
 	}
 	for name, breakState := range states {
@@ -103,7 +102,7 @@ func TestLoginPrintsSignInLinkFromAnyLocalState(t *testing.T) {
 }
 
 // pb setup on a signed-out computer (after pb reset, or revoked) signs in instead of stopping with
-// "sign-in credentials are unavailable" (oracle 12-07, user decision).
+// "sign-in credentials are unavailable".
 func TestSetupSignedOutStartsSignIn(t *testing.T) {
 	code := base64.RawURLEncoding.EncodeToString(bytes.Repeat([]byte{10}, 32))
 	var srv *httptest.Server
@@ -132,5 +131,33 @@ func TestSetupSignedOutStartsSignIn(t *testing.T) {
 	out, _ := runBrowserLogin(t, ctx, path, "setup")
 	if !strings.Contains(out, "/cli/authorize?code=SETU-P123") || strings.Contains(out, "credentials are unavailable") {
 		t.Fatalf("setup did not start a sign-in:\n%s", out)
+	}
+}
+
+// Somebody who has to wait for an admin is told at once, not when the code runs out.
+func TestLoginSaysThatAnAdminHasToApprove(t *testing.T) {
+	code := base64.RawURLEncoding.EncodeToString(bytes.Repeat([]byte{11}, 32))
+	var srv *httptest.Server
+	srv = httptest.NewTLSServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		switch r.URL.Path {
+		case "/v1/auth/device/authorize":
+			writeAPIData(t, w, map[string]any{"device_code": code, "user_code": "WAIT-P123", "verification_uri": srv.URL + "/cli/authorize", "verification_uri_complete": srv.URL + "/cli/authorize?code=WAIT-P123", "expires_in": 600, "interval": 1})
+		case "/v1/auth/device/token":
+			w.WriteHeader(403)
+			json.NewEncoder(w).Encode(map[string]any{"error": map[string]string{"code": "approval_pending"}})
+		case "/v1/auth/device/cancel":
+			w.WriteHeader(204)
+		default:
+			w.WriteHeader(404)
+		}
+	}))
+	defer srv.Close()
+	path, _ := browserLoginFixture(t, srv.URL)
+	_, err := runBrowserLogin(t, loginDeviceContext(t, srv, nil), path, "login", "--no-browser")
+	if err == nil || !strings.Contains(err.Error(), "Waiting for approval. An admin of this server has to let you in.") {
+		t.Fatalf("login: %v", err)
+	}
+	if _, refused := boundedBrowserLoginFailure(err); !refused {
+		t.Fatalf("not the failure of a refused sign-in: %#v", err)
 	}
 }

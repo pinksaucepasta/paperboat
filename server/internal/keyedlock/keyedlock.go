@@ -40,7 +40,7 @@ func (k *Locks) Lock(ctx context.Context, key string) (func(), error) {
 		}
 		k.mu.Unlock()
 	}
-	// Like tailscale/syncs.Semaphore.AcquireContext, waiting never outlives the request.
+	// Waiting never outlives the request.
 	select {
 	case l.slot <- struct{}{}:
 		if err := ctx.Err(); err != nil {

@@ -4,12 +4,12 @@ import (
 	"context"
 	"encoding/json"
 	"net/http"
-	"slices"
 	"strings"
 	"time"
 
 	"github.com/pinksaucepasta/paperboat/server/internal/auth"
 	"github.com/pinksaucepasta/paperboat/server/internal/operatorauth"
+	"github.com/pinksaucepasta/paperboat/server/internal/signin"
 )
 
 const operatorSessionCookie = "pb-operator-session"
@@ -27,21 +27,15 @@ func setOperatorCookie(w http.ResponseWriter, session operatorauth.Session) {
 func clearOperatorCookie(w http.ResponseWriter) {
 	http.SetCookie(w, &http.Cookie{Name: operatorSessionCookie, Path: "/", HttpOnly: true, Secure: true, SameSite: http.SameSiteStrictMode, MaxAge: -1})
 }
+
+// operatorOriginAllowed lets only the admin panel's own pages use its session: the console and the website share its domain, not
+// its rights. Without an Origin it is no page of another site; where people have accounts here, a write needs one all the same.
 func operatorOriginAllowed(r *http.Request, opts Options) bool {
-	if opts.SignIn != nil { // on a server with its own accounts the console shares the admin panel's domain, not its rights
-		from := r.Header.Values("Origin")
-		return len(from) == 0 && !unsafeMethod(r.Method) || len(from) == 1 && from[0] == opts.SignIn.AdminOrigin
+	from := r.Header.Values("Origin")
+	if len(from) == 0 {
+		return opts.SignIn == nil || !unsafeMethod(r.Method)
 	}
-	origin := r.Header.Get("Origin")
-	if origin == "" {
-		return true
-	} // non-browser API clients supply CSRF for authenticated writes
-	for _, allowed := range opts.Config.HTTP.AllowedOrigins {
-		if origin == allowed {
-			return true
-		}
-	}
-	return slices.Contains(opts.Config.HTTP.TrustedBrowserOrigins(), origin)
+	return len(from) == 1 && from[0] != "" && from[0] == opts.Config.HTTP.AdminOrigin
 }
 func operatorCredentialRequest(w http.ResponseWriter, r *http.Request) (string, string, bool) {
 	email, password, _, _, ok := operatorSetupRequest(w, r, false)
@@ -65,42 +59,26 @@ func operatorSetupRequest(w http.ResponseWriter, r *http.Request, setup bool) (e
 	}
 	return body.Email, body.Password, body.Token, body.Name, true
 }
+
+// operatorSignedIn answers how far an operator's sign-in is, with the cookie that holds it.
+func operatorSignedIn(w http.ResponseWriter, session operatorauth.Session) {
+	setOperatorCookie(w, session)
+	out := map[string]any{"email": session.Account.Email, "role": session.Account.Role, "csrf_token": session.CSRF, "mfa": session.MFA}
+	if session.Passkeys != nil {
+		out["passkeys"] = session.Passkeys
+	}
+	noStore(w)
+	writeJSON(w, 200, SuccessResponse{Data: out})
+}
+
 func registerOperatorAuthentication(mux *http.ServeMux, opts Options) {
 	service := opts.OperatorAuth
 	if service == nil {
 		return
 	}
-	mux.HandleFunc("POST /v1/operator/email", func(w http.ResponseWriter, r *http.Request) {
-		if !operatorOriginAllowed(r, opts) {
-			writeError(w, r, 403, "origin_failed", "Origin is not allowed.")
-			return
-		}
-		email, _, ok := operatorCredentialRequest(w, r)
-		if !ok {
-			return
-		}
-		step, err := service.Discover(r.Context(), email)
-		// An unknown email gets the same answer as an operator's, so this cannot enumerate
-		// operator accounts (OWASP Authentication Cheat Sheet, "Authentication Responses");
-		// sign-in then fails with the generic invalid_credentials.
-		if expectedHTTPErrorOnly(err, operatorauth.ErrInvalid) {
-			step, err = "password", nil
-		}
-		if err != nil {
-			writeError(w, r, 503, "operator_unavailable", "Operator authentication is unavailable.", err)
-			return
-		}
-		w.Header().Set("Cache-Control", "no-store")
-		writeJSON(w, 200, SuccessResponse{Data: map[string]any{"next": step}})
-	})
-	finish := func(w http.ResponseWriter, r *http.Request, session operatorauth.Session) {
-		setOperatorCookie(w, session)
-		w.Header().Set("Cache-Control", "no-store")
-		writeJSON(w, 200, SuccessResponse{Data: map[string]any{"email": session.Account.Email, "role": session.Account.Role, "csrf_token": session.CSRF, "mfa": session.MFA}})
-	}
 	mux.HandleFunc("POST /v1/operator/setup", func(w http.ResponseWriter, r *http.Request) {
 		if !operatorOriginAllowed(r, opts) {
-			writeError(w, r, 403, "origin_failed", "Origin is not allowed.")
+			writeError(w, r, 403, "origin_failed", "This request didn’t come from the admin panel. Reload the panel and try again.")
 			return
 		}
 		email, password, token, name, ok := operatorSetupRequest(w, r, true)
@@ -113,22 +91,22 @@ func registerOperatorAuthentication(mux *http.ServeMux, opts Options) {
 			return
 		}
 		if expectedHTTPErrorOnly(err, operatorauth.ErrBootstrapConsumed) {
-			writeError(w, r, 409, "setup_complete", "The first operator is already set up.")
+			writeError(w, r, 409, "setup_complete", "The first admin is already set up. Sign in with that account.")
 			return
 		}
 		if expectedHTTPErrorOnly(err, operatorauth.ErrInvalid) {
-			writeError(w, r, 400, "invalid_request", "Operator setup was rejected. Check the setup token, the email and the password (12 or more characters).")
+			writeError(w, r, 400, "invalid_request", "This link does not work any more, or the password is shorter than 12 characters or too common.")
 			return
 		}
 		if err != nil {
 			writeError(w, r, 503, "operator_unavailable", "Operator setup is unavailable.", err)
 			return
 		}
-		finish(w, r, session)
+		operatorSignedIn(w, session)
 	})
 	mux.HandleFunc("POST /v1/operator/login", func(w http.ResponseWriter, r *http.Request) {
 		if !operatorOriginAllowed(r, opts) {
-			writeError(w, r, 403, "origin_failed", "Origin is not allowed.")
+			writeError(w, r, 403, "origin_failed", "This request didn’t come from the admin panel. Reload the panel and try again.")
 			return
 		}
 		email, password, ok := operatorCredentialRequest(w, r)
@@ -140,16 +118,20 @@ func registerOperatorAuthentication(mux *http.ServeMux, opts Options) {
 			return
 		}
 		if expectedHTTPErrorOnly(err, operatorauth.ErrInvalid) || expectedHTTPErrorOnly(err, operatorauth.ErrLocked) {
-			writeError(w, r, 401, "invalid_credentials", "Operator sign-in failed.")
+			writeError(w, r, 401, "invalid_credentials", signInRefusals[signin.ErrWrongCredentials].message)
 			return
 		}
 		if err != nil {
 			writeError(w, r, 503, "operator_unavailable", "Operator sign-in is unavailable.", err)
 			return
 		}
-		finish(w, r, session)
+		operatorSignedIn(w, session)
 	})
 	mux.HandleFunc("GET /v1/operator/me", func(w http.ResponseWriter, r *http.Request) {
+		if !operatorOriginAllowed(r, opts) {
+			writeError(w, r, 403, "origin_failed", "This request didn’t come from the admin panel. Reload the panel and try again.")
+			return
+		}
 		account, state, err := service.AuthenticatePending(r.Context(), operatorCookie(r), "", false)
 		if writeOperatorRuleError(w, r, err) {
 			return
@@ -162,19 +144,31 @@ func registerOperatorAuthentication(mux *http.ServeMux, opts Options) {
 			writeError(w, r, 503, "operator_unavailable", "Operator authentication is unavailable.", err)
 			return
 		}
-		w.Header().Set("Cache-Control", "no-store")
-		writeJSON(w, 200, SuccessResponse{Data: map[string]any{"email": account.Email, "name": account.Name, "role": account.Role, "mfa": state, "features": opts.Features}})
-	})
-	registerOperatorMFA(mux, opts)
-	mux.HandleFunc("POST /v1/operator/logout", func(w http.ResponseWriter, r *http.Request) {
-		if !operatorOriginAllowed(r, opts) {
-			writeError(w, r, 403, "origin_failed", "Origin is not allowed.")
+		features, err := opts.features(r.Context())
+		if err != nil {
+			writeError(w, r, 503, "operator_unavailable", "Operator authentication is unavailable.", err)
 			return
 		}
-		if _, _, err := service.AuthenticatePending(r.Context(), operatorCookie(r), r.Header.Get("X-CSRF-Token"), true); expectedHTTPErrorOnly(err, operatorauth.ErrInvalid) {
-			writeError(w, r, 403, "forbidden", "Operator session or CSRF token is invalid.")
+		w.Header().Set("Cache-Control", "no-store")
+		writeJSON(w, 200, SuccessResponse{Data: map[string]any{"email": account.Email, "name": account.Name, "role": account.Role, "mfa": state, "features": features}})
+	})
+	registerOperatorMFA(mux, opts)
+	registerOperatorPasskeys(mux, opts)
+	mux.HandleFunc("POST /v1/operator/logout", func(w http.ResponseWriter, r *http.Request) {
+		if !operatorOriginAllowed(r, opts) {
+			writeError(w, r, 403, "origin_failed", "This request didn’t come from the admin panel. Reload the panel and try again.")
 			return
-		} else if err != nil {
+		}
+		_, _, err := service.AuthenticatePending(r.Context(), operatorCookie(r), r.Header.Get("X-CSRF-Token"), true)
+		if expectedHTTPErrorOnly(err, operatorauth.ErrInvalid) {
+			// A session that already ended is signed out; one that has not needs its CSRF token.
+			if _, _, err = service.AuthenticatePending(r.Context(), operatorCookie(r), "", false); err == nil || expectedHTTPErrorOnly(err, operatorauth.ErrAddress) {
+				writeError(w, r, 403, "forbidden", "Operator session or CSRF token is invalid.")
+				return
+			}
+		}
+		// Signing out is allowed from every address.
+		if err != nil && !expectedHTTPErrorOnly(err, operatorauth.ErrInvalid) && !expectedHTTPErrorOnly(err, operatorauth.ErrAddress) {
 			writeError(w, r, 503, "operator_unavailable", "Operator authentication is unavailable.", err)
 			return
 		}
@@ -207,7 +201,7 @@ func requireOperator(opts Options, next http.Handler) http.Handler {
 			return
 		}
 		if !operatorOriginAllowed(r, opts) {
-			writeError(w, r, 403, "origin_failed", "Origin is not allowed.")
+			writeError(w, r, 403, "origin_failed", "This request didn’t come from the admin panel. Reload the panel and try again.")
 			return
 		}
 		unsafe := unsafeMethod(r.Method)

@@ -13,7 +13,7 @@ import (
 	"github.com/creack/pty"
 )
 
-// N10/F3-06: keys typed while pb starts must reach the command. A package that asks the terminal for its colours
+// Keys typed while pb starts must reach the command. A package that asks the terminal for its colours
 // at init (bubbletea v1 did) writes OSC 11 + DSR and discards stdin until the reply; a terminal that never answers
 // (a PTY under sudo, a harness) then loses everything typed until the timeout. pb's whole import graph runs its
 // init in this test binary, under a PTY that never answers: nothing may be queried and the typed bytes must still

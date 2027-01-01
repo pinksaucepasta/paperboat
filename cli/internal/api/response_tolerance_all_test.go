@@ -90,7 +90,7 @@ func TestEveryResponseTypeIgnoresFieldsAddedByANewerServer(t *testing.T) {
 		APITokenCreated{}, APITokenPage{}, APIToken{}, MachineTagsView{}, Service{}, Discovered{}, Neighbor{}, FrontDesk{}, Recipe{},
 		RecipeMachine{}, RecipeUpdated{}, RecipeRevoked{}, RecipeMachineState{}, SelfhostInstallation{}, SelfhostPool{},
 		ActivityPage{}, TeamIdentity{}, TeamInboxPolicy{}, TeamInboxRequest{}, Team{}, TeamCheckout{}, TeamInvitation{},
-		TeamPage[TeamMember]{}, TeamPage[TeamGrant]{}, TeamPage[TeamMachineBinding]{}, SharedTerminalSession{},
+		TeamPage[TeamMember]{}, TeamPage[TeamGrant]{}, TeamPage[TeamMachineBinding]{}, SharedTerminalSession{}, TerminalTicket{},
 		TunnelPage{}, Tunnel{}, TunnelMutation{}, TunnelRoutePage{}, TunnelRoute{}, TunnelRouteMutation{}, TunnelDomainPage{},
 		TunnelDomain{}, TunnelDomainMutation{}, TunnelOperation{}, TunnelHealth{}, TunnelLogPage{}, TunnelEventPage{},
 		VaultScopeState{}, VaultSharingState{}, VaultTeamState{}, VaultGrantState{}, VaultPersonalScopes{}, VaultScopeDocument{},

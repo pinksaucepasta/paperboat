@@ -16,8 +16,8 @@ import (
 	"golang.org/x/term"
 )
 
-// The layout follows flutter doctor and tailscale status: one verdict line, one aligned row per healthy area,
-// and under each problem the single thing to do. Check codes, machine IDs and the support reference are for -v.
+// The layout is one verdict line, one aligned row per healthy area, and under each problem the single thing to do.
+// Check codes, machine IDs and the support reference are for -v.
 const (
 	doctorAreaAccount  = "Account"
 	doctorAreaComputer = "This computer"
@@ -209,8 +209,8 @@ func doctorHealthyRow(report doctorpkg.Report, area string, checks []doctorpkg.C
 	if area == doctorAreaNetwork && report.HomeRelay != nil && report.HomeRelay.Region != "" {
 		phrases = append(phrases, "home relay "+report.HomeRelay.Region)
 	}
-	// With nothing to say about what passed, a check that was skipped is the news: "1 check passed" would paint
-	// the area green while its main question went unasked (live check 2026-11-30, signed out).
+	// With nothing to say about what passed, a check that was skipped is the news: "1 check passed" would paint the area
+	// green while its main question went unasked.
 	skipped := slices.IndexFunc(checks, func(c doctorpkg.Check) bool { return strings.HasPrefix(c.Summary, doctorSkippedPrefix) })
 	if len(phrases) == 0 && skipped >= 0 {
 		passed, checks = 0, checks[skipped:]

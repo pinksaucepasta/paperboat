@@ -11,6 +11,7 @@ import (
 	"github.com/pinksaucepasta/paperboat/server/internal/db"
 	"github.com/pinksaucepasta/paperboat/server/internal/edgeset"
 	"github.com/pinksaucepasta/paperboat/server/internal/nodedrain"
+	"github.com/pinksaucepasta/paperboat/shared/paging"
 )
 
 // drainFixture adds a managed edge node in a new region and gives it one machine holding a live carrier.
@@ -288,7 +289,7 @@ func TestOperatorNodeActionsCompareAndSet(t *testing.T) {
 }
 
 // Disabling a region through the operator action moves every workspace on it to the remaining edges and wakes each
-// machine once; a replay of the same key moves nothing and wakes nobody (production 2026-11-21).
+// machine once; a replay of the same key moves nothing and wakes nobody.
 func TestOperatorRegionDisableMovesWorkspacesAndWakesOnce(t *testing.T) {
 	s, store, admin, node, machine := drainFixture(t)
 	ctx := context.Background()
@@ -451,7 +452,8 @@ func TestStaleNodeIsNeverShownReady(t *testing.T) {
 			t.Fatalf("heartbeat %s, expires %s: %+v %v", c.heartbeat, c.expires, nodes.Items, err)
 		}
 		// The list starts just before this test's region.
-		regions, err := s.ListRegions(ctx, admin, node.RegionID[:len(node.RegionID)-1], 100)
+		before := paging.List{Name: "admin-regions"}.Cursor(node.RegionID[:len(node.RegionID)-1])
+		regions, err := s.ListRegions(ctx, admin, before, 100)
 		if err != nil {
 			t.Fatal(err)
 		}

@@ -34,8 +34,8 @@ func sudoWithoutPrompt(ctx context.Context) bool {
 	return sudoCommand(ctx, "-n", "true").Run() == nil
 }
 
-// sudoVerifyCommand is `sudo -v` without sudoHome's flags: macOS sudo refuses -H with -v (it prints its usage and
-// exits 1), which left the install step a plain line with no spinner (G-33 macOS #3: 10.7 s of silence).
+// sudoVerifyCommand is `sudo -v` without sudoHome's flags: macOS sudo refuses -H with -v, which would
+// leave the install step a plain line with no spinner.
 func sudoVerifyCommand(ctx context.Context) *exec.Cmd {
 	return exec.CommandContext(ctx, sudoExecutable, "-v")
 }

@@ -22,21 +22,22 @@ import (
 )
 
 // The queries and the decoding from before chunks, over audit_reference: an unpacked copy of the log.
-const oldEventsSQL = `WITH events AS (SELECT * FROM audit_reference WHERE activity_workspace_id=$1)
+const oldEventsSQL = `WITH events AS (SELECT * FROM audit_reference WHERE activity_workspace_id=$1 AND event_type<>ALL($16::text[]))
  SELECT id,created_at,event_type,actor_type,coalesce(actor_user_id,''),coalesce(actor_email,''),coalesce(actor_token_id,''),
   resource_type,resource_id,coalesce(activity_target_name,''),coalesce(activity_machine_id,''),coalesce(activity_machine_name,''),
   result,coalesce(reason,''),coalesce(client_ip,''),coalesce(user_agent,''),metadata,cursor_sequence,coalesce(targets::text,'[]'),coalesce(changes::text,'[]'),coalesce(request_id,'')
  FROM events WHERE created_at>=now()-make_interval(secs=>$2)
   AND ($3::bigint=0 OR cursor_sequence<$3)
-  AND ($4='' OR activity_machine_id=$4)
+  AND ($4='' OR activity_machine_id=$4 OR actor_type<>'admin' AND EXISTS(SELECT 1 FROM jsonb_array_elements(targets) t WHERE t->>'type'='machine' AND t->>'id'=$4))
   AND ($5='' OR ($5='other')<>(event_type=ANY($14::text[])))
-  AND ($6='' OR strpos(lower(event_type||' '||coalesce(activity_target_name,'')||' '||CASE WHEN actor_type='admin' THEN 'Paperboat' ELSE coalesce(actor_email,'') END),lower($6))>0)
+  AND ($6='' OR event_type=ANY($15::text[]) OR strpos(lower(event_type||' '||coalesce(activity_target_name,'')||' '||CASE WHEN actor_type='admin' THEN 'Paperboat' ELSE coalesce(actor_email,'') END),lower($6))>0)
   AND ($7='' OR actor_type<>'admin' AND (actor_user_id=$7 OR lower(actor_email)=lower($7) OR actor_token_id=$7))
   AND ($8='' OR EXISTS(SELECT 1 FROM unnest(string_to_array($8,',')) a WHERE event_type=a OR starts_with(event_type,a||'.')))
   AND ($9='' OR resource_id=$9 OR activity_machine_id=$9 OR actor_type<>'admin' AND EXISTS(SELECT 1 FROM jsonb_array_elements(targets) t WHERE t->>'id'=$9))
   AND ($10='' OR result=$10)
   AND ($11::timestamptz IS NULL OR created_at>=$11)
   AND ($12::timestamptz IS NULL OR created_at<$12)
+  AND ($17='' OR metadata->>'access_session_id'=$17)
  ORDER BY cursor_sequence DESC LIMIT $13`
 
 func oldDecode(rows interface{ Scan(...any) error }, ws string) (Event, error) {
@@ -104,7 +105,7 @@ func (f *packedFixture) old(ws string, retention time.Duration, before int64, q 
 		}
 		return t
 	}
-	return f.oldRows(ws, oldEventsSQL, ws, retention.Seconds(), before, q.MachineID, q.Area, q.Search, q.Actor, q.Action, q.Target, q.Result, when(q.Since), when(q.Until), limit, types)
+	return f.oldRows(ws, oldEventsSQL, ws, retention.Seconds(), before, q.MachineID, q.Area, q.Search, q.Actor, q.Action, q.Target, q.Result, when(q.Since), when(q.Until), limit, types, append([]string{}, audit.TypesSaying(q.Search)...), audit.TypesIn(audit.Operators), q.AccessSession)
 }
 
 func (f *packedFixture) oldRows(ws, query string, args ...any) []Event {
@@ -285,7 +286,12 @@ func (f *packedFixture) queries(random int) []Query {
 	if err := f.store.SQL().QueryRowContext(f.t.Context(), `SELECT resource_id FROM audit_reference WHERE resource_type='tunnel' AND activity_workspace_id=$1 ORDER BY cursor_sequence LIMIT 1 OFFSET 40`, "team:"+f.team).Scan(&tunnel); err != nil {
 		f.t.Fatal(err)
 	}
+	var session string
+	if err := f.store.SQL().QueryRowContext(f.t.Context(), `SELECT metadata->>'access_session_id' FROM audit_reference WHERE event_type='machine.access_started' AND activity_workspace_id=$1 ORDER BY cursor_sequence LIMIT 1 OFFSET 40`, "team:"+f.team).Scan(&session); err != nil {
+		f.t.Fatal(err)
+	}
 	values := map[string][]string{
+		"session": {session, "access_none"},
 		"machine": {audittest.Machine(1), "machine_none"}, "area": audit.Areas, "result": {"success", "denied"},
 		"search": {"ÉMILE", "αθηνα", "Über", "started build", "person.1@", "100%", "_", `\`, "ACCESS", "nothing like it", "staff@", "paperboat", "https://p-0"},
 		"actor":  {"pk_owner", "PERSON.1@example.TEST", audittest.Token(1), audittest.Token(2), "PK_OWNER", "nobody", "staff@example.test"},
@@ -293,10 +299,10 @@ func (f *packedFixture) queries(random int) []Query {
 		"target": {audittest.Machine(3), tunnel, "none"},
 	}
 	set := func(q *Query, kind, v string) {
-		*map[string]*string{"machine": &q.MachineID, "area": &q.Area, "result": &q.Result, "search": &q.Search, "actor": &q.Actor, "action": &q.Action, "target": &q.Target}[kind] = v
+		*map[string]*string{"machine": &q.MachineID, "area": &q.Area, "result": &q.Result, "search": &q.Search, "actor": &q.Actor, "action": &q.Action, "target": &q.Target, "session": &q.AccessSession}[kind] = v
 	}
 	out := []Query{{}, {Since: day(40)}, {Until: day(20)}, {Since: day(300), Until: day(9)}, {Since: day(12), Until: day(10)}}
-	kinds := []string{"machine", "area", "result", "search", "actor", "action", "target"}
+	kinds := []string{"machine", "area", "result", "search", "actor", "action", "target", "session"}
 	for _, kind := range kinds {
 		for _, v := range values[kind] {
 			var q Query
@@ -304,6 +310,7 @@ func (f *packedFixture) queries(random int) []Query {
 			out = append(out, q)
 		}
 	}
+	kinds = kinds[:len(kinds)-1] // a session has one or two events: with another filter it is mostly none
 	r := rand.New(rand.NewSource(2))
 	for range random {
 		var q Query
@@ -346,8 +353,10 @@ func TestPackedLogAnswersLikeTheRowsOnPostgres(t *testing.T) {
 				if limited := f.pages(ws, own, retention, q, limit); asJSON(t, limited) != asJSON(t, theirs) {
 					t.Fatalf("%s: %s %+v: a limited reader gets %d events, want %d", stage, ws, q, len(limited), len(theirs))
 				}
-				if q == (Query{}) {
+				if q == (Query{}) { // the list leaves out what is written per connection
 					got = f.lists(w.account, w.scope, limit)
+					automatic := audit.TypesIn(audit.Automatic)
+					want = slices.DeleteFunc(want, func(e Event) bool { return e.Result != audit.ResultDenied && slices.Contains(automatic, e.Action) })
 				}
 				if a, b := asJSON(t, got), asJSON(t, want); a != b {
 					at := 0
@@ -537,4 +546,36 @@ func TestRetentionReachesChunksOnPostgres(t *testing.T) {
 	prune()
 	kept("personal:pk_pro", 30)
 	kept("team:"+f.team, 365)
+}
+
+// A time an admin sets holds at the next prune of any server process, and a setting that cannot be read deletes nothing.
+func TestPruneFollowsTheLogDaysOfThePanel(t *testing.T) {
+	f := newPackedFixture(t, 400, 200)
+	own := config.Default().WithoutPlans().Business
+	f.service = New(f.store, own)
+	set := func(value string) {
+		f.exec(`INSERT INTO installation_settings(name,value,updated_by) VALUES('log_days',$1::jsonb,'operator_1') ON CONFLICT(name) DO UPDATE SET value=excluded.value`, value)
+	}
+	t.Cleanup(func() { f.exec(`DELETE FROM installation_settings WHERE name='log_days'`) })
+	prune := func() error {
+		for {
+			if n, err := f.service.Prune(f.t.Context()); err != nil || n == 0 {
+				return err
+			}
+		}
+	}
+	older := func(days int) int {
+		return f.count(`SELECT count(*) FROM audit_events WHERE created_at<now()-make_interval(days=>$1)`, days)
+	}
+	if err := prune(); err != nil || older(100) == 0 {
+		t.Fatalf("365 days keep everything: %v, %d left", err, older(100))
+	}
+	set(`"broken"`)
+	if err := prune(); err == nil || older(100) == 0 {
+		t.Fatalf("an unreadable setting: %v, %d left", err, older(100))
+	}
+	set(`{"audit_days":100,"network_days":30}`)
+	if err := prune(); err != nil || older(100) != 0 || older(60) == 0 {
+		t.Fatalf("100 days: %v, %d and %d left", err, older(100), older(60))
+	}
 }

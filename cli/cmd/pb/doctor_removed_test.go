@@ -17,7 +17,7 @@ import (
 	"github.com/spf13/cobra"
 )
 
-// F2-05/F2-07: a computer removed from the account loses its sign-in; doctor says so and gives the
+// A computer removed from the account loses its sign-in; doctor says so and gives the
 // one step, instead of "check local credential storage".
 func TestDoctorNamesARemovedComputerAndTheStepToAddItAgain(t *testing.T) {
 	base := doctorpkg.Check{Category: "control", Code: "authentication", Status: doctorpkg.StatusFail, Summary: "Paperboat authentication is unavailable.", Recovery: "Check local credential storage and the Paperboat service, then run `pb doctor` again."}
@@ -31,7 +31,7 @@ func TestDoctorNamesARemovedComputerAndTheStepToAddItAgain(t *testing.T) {
 	if got := doctorCredentialFailure(base, refused); !strings.Contains(got.Summary, "removed from the account") || !strings.Contains(got.Recovery, "pb login") {
 		t.Fatalf("a rejected refresh was not explained as a removed computer: %+v", got)
 	}
-	// X-38 (fleet Mac, 2026-11-16): a locked login keychain (SSH session) is named, not "check local credential storage".
+	// A locked login keychain (SSH session) is named, not "check local credential storage".
 	locked := doctorCredentialFailure(base, fmt.Errorf("account credentials: %w", config.ErrCredentialStoreUnavailable))
 	if !strings.Contains(locked.Summary, "credential store") || !strings.Contains(locked.Recovery, credentialStoreRecoveryFor(runtime.GOOS)) || strings.Contains(locked.Recovery, "pb login") {
 		t.Fatalf("a locked credential store was not named: %+v", locked)
@@ -58,7 +58,7 @@ func TestDoctorSendsAComputerAwaitingEnrollmentToPbLogin(t *testing.T) {
 	t.Fatal("no daemon probe")
 }
 
-// C020: right after `pb setup` the daemon is still starting; doctor says so (pending, overall
+// Right after `pb setup` the daemon is still starting; doctor says so (pending, overall
 // "starting") and does not send the user to restart a service that is only starting.
 func TestDoctorReportsAStartingDaemonAsPendingNotAFault(t *testing.T) {
 	snapshot := localapi.Snapshot{DaemonState: "starting"}
@@ -75,7 +75,7 @@ func TestDoctorReportsAStartingDaemonAsPendingNotAFault(t *testing.T) {
 	t.Fatal("no daemon probe")
 }
 
-// F14-07: a server that refuses an out-of-date client is answered with `pb update`, not with advice
+// A server that refuses an out-of-date client is answered with `pb update`, not with advice
 // to sign in again.
 func TestDoctorNamesAnUnsupportedVersionInsteadOfAFailedLogin(t *testing.T) {
 	for name, err := range map[string]error{

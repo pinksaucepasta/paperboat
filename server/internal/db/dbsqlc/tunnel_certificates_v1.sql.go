@@ -173,44 +173,6 @@ func (q *Queries) ClearTunnelDomainCertificateOnRevokeV1(ctx context.Context, ar
 	return result.RowsAffected(), nil
 }
 
-const completeTunnelDomainCreateAfterCertificateV1 = `-- name: CompleteTunnelDomainCreateAfterCertificateV1 :execrows
-UPDATE operations AS op
-SET state = 'succeeded', phase = 'ready', progress = 100,
-    outcome = 'changed', completed_at = $1, updated_at = $1
-WHERE op.account_id = $2
-  AND op.resource_kind = 'domain_binding'
-  AND op.resource_id = $3
-  AND op.operation_type = 'domain.create'
-  AND op.state IN ('pending','running')
-  AND EXISTS (
-    SELECT 1 FROM tunnel_certificate_records cert
-    WHERE cert.domain_id = $3
-      AND cert.leaf_hostname IS NULL
-      AND cert.state = 'active'
-      AND cert.certificate_generation = $4
-  )
-`
-
-type CompleteTunnelDomainCreateAfterCertificateV1Params struct {
-	Now                   sql.NullTime
-	AccountID             string
-	DomainID              sql.NullString
-	CertificateGeneration int64
-}
-
-func (q *Queries) CompleteTunnelDomainCreateAfterCertificateV1(ctx context.Context, arg CompleteTunnelDomainCreateAfterCertificateV1Params) (int64, error) {
-	result, err := q.db.Exec(ctx, completeTunnelDomainCreateAfterCertificateV1,
-		arg.Now,
-		arg.AccountID,
-		arg.DomainID,
-		arg.CertificateGeneration,
-	)
-	if err != nil {
-		return 0, err
-	}
-	return result.RowsAffected(), nil
-}
-
 const completeTunnelDomainCreateOperationV1 = `-- name: CompleteTunnelDomainCreateOperationV1 :execrows
 UPDATE operations
 SET state = 'succeeded', phase = 'ready', progress = 100,

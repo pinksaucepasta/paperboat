@@ -7,7 +7,7 @@ import (
 )
 
 // LocalIdentity is GET /v1/local/identity: the enrolled machine and whether this computer is signed in. paperboatd
-// (root) asks it for update cohorts and eligibility instead of reading the login user's state (AMENDMENT 1 B8).
+// (root) asks it for update cohorts and eligibility instead of reading the login user's state.
 type LocalIdentity struct {
 	MachineID string `json:"machine_id"` // "" while not enrolled
 	SignedIn  bool   `json:"signed_in"`

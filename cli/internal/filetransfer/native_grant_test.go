@@ -55,17 +55,14 @@ func (l *nativeTestLease) Close() error { l.closed.Store(true); return l.closeEr
 
 func TestNativeTransferReauthorizesLostConnectionWithoutNewBatch(t *testing.T) {
 	shortSegments(t)
-	// restarting: the renewal first finds the local daemon's socket gone, as while an update restarts
-	// it (F14-02: two 50 MiB sends in flight across pb update failed instead of resuming).
-	// stopping: the old daemon, shutting down for the update, answers the stream with 503 first.
-	// lease-lost: the restarted daemon is up but its in-memory lease table is empty (F14-02 on Windows, where an update
-	// replaces the user daemon): the stream open says the handle is unknown and the sender prepares a new lease once.
-	// waiting: an Unlimited transfer's daemon refuses the stream while only a hosted relay reaches the
-	// destination (no_eligible_path); the upload waits, says so, and resumes at the committed offset.
-	// offline: after the carrier is lost the server answers the renewal machine_offline twice (the destination's path
-	// blipped; F14-02 on a Windows test VM failed the send here); the transfer waits and resumes instead of failing.
-	// unreachable: the renewal fails on the network twice (the PC just woke from sleep); the transfer waits and resumes.
-	// gone: the server says the destination was removed or revoked (404 user_machine_not_found): the send stops at once.
+	// restarting: the local daemon's socket is gone, as while an update restarts it.
+	// stopping: the old daemon, shutting down, answers the stream with 503 first.
+	// lease-lost: the restarted daemon has an empty lease table; the sender prepares a new lease once.
+	// waiting: only a hosted relay reaches the destination of an Unlimited transfer (no_eligible_path);
+	// the upload waits, says so, and resumes at the committed offset.
+	// offline: the renewal answers machine_offline twice; the transfer waits and resumes.
+	// unreachable: the renewal fails on the network twice; the transfer waits and resumes.
+	// gone: the destination was removed or revoked (404 user_machine_not_found): the send stops at once.
 	for _, mode := range []string{"allowed", "denied", "restarting", "stopping", "waiting", "lease-lost", "offline", "unreachable", "gone"} {
 		t.Run(mode, func(t *testing.T) {
 			denied := mode == "denied" || mode == "gone"

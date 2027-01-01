@@ -63,9 +63,8 @@ func nonBlocking(t *testing.T, conn syscall.Conn) bool {
 	return flags&unix.O_NONBLOCK != 0
 }
 
-// After the guard hands a listener to the daemon, its own listener must stay non-blocking so Close still ends a
-// pending Accept. os.File.Fd on the dup switched it to blocking: Accept pinned a thread forever and guard
-// requests timed out (dadape: 31 listeners stuck in accept4).
+// After the guard hands a listener to the daemon, its own listener must stay non-blocking so Close still ends a pending
+// Accept. os.File.Fd on the dup would switch it to blocking and pin a thread in Accept forever.
 func TestHandedOffListenerStaysInterruptible(t *testing.T) {
 	listener, err := net.Listen("tcp4", "127.0.0.1:0")
 	if err != nil {

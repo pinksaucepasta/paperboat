@@ -1,5 +1,5 @@
-// Upper bound of unconsumed output. The bound in use follows the screen: tmux gives up on a client once 8 screens of
-// output wait unsent (tty.c TTY_BLOCK_START), because a screen restore is cheaper than painting that much output.
+// Upper bound of unconsumed output. The bound in use follows the screen: past a few screens, restoring the screen is
+// cheaper than painting the output.
 const OUTPUT_LIMIT = 512 << 10
 const SCREENS_PENDING = 8
 // A flood is thousands of small records a second; 8 batches of 32 events in flight is already 256 of them.

@@ -44,8 +44,8 @@ func TestTunnelCommonAPIOnPostgres(t *testing.T) {
 	}
 
 	suffix := fmt.Sprintf("%d", time.Now().UnixNano())
-	accountID := "usr_trk04_" + suffix
-	otherAccountID := "usr_trk04_other_" + suffix
+	accountID := "usr_api_" + suffix
+	otherAccountID := "usr_api_other_" + suffix
 	for _, user := range []string{accountID, otherAccountID} {
 		if _, err := database.SQL().ExecContext(ctx, `
 INSERT INTO paperboat.users (id, workos_subject, primary_email, status)

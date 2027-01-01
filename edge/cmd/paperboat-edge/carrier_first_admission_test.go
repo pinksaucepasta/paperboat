@@ -17,11 +17,8 @@ import (
 	edgeruntime "github.com/pinksaucepasta/paperboat/edge/internal/runtime"
 )
 
-// A cold-started edge opens its carrier listeners before the route worker's first reconcile has
-// installed the durable admissions, and refused every machine that redialed in that first minute
-// (dev edges 2026-11-13: ~190-280 no_admissions/stale_identity/unknown_machine refusals). A carrier
-// that arrives before the first admission reconcile waits for it, bounded, and is then accepted on
-// its first dial.
+// A carrier that arrives before a cold-started edge's first admission reconcile waits for it, bounded,
+// and is then accepted on its first dial.
 func TestCarrierArrivingBeforeFirstAdmissionWaitsForIt(t *testing.T) {
 	ctx, cancel := context.WithTimeout(context.Background(), 15*time.Second)
 	defer cancel()

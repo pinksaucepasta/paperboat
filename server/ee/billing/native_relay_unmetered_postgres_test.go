@@ -51,7 +51,7 @@ func TestNativeRelayBytesAreRecordedAndChargedOncePostgres(t *testing.T) {
 
 	service := resourceusage.New(store)
 	service.Debiter = billing.NewWorkspaceService(store, nil, "")
-	if _, err := store.SQL().ExecContext(ctx, `INSERT INTO billing_operator_policy(singleton,personal_allowance_bytes) VALUES(true,NULL) ON CONFLICT DO NOTHING`); err != nil {
+	if _, err := store.SQL().ExecContext(ctx, `INSERT INTO billing_operator_policy(singleton) VALUES(true) ON CONFLICT DO NOTHING`); err != nil {
 		t.Fatal(err)
 	}
 	report := func(stream, mode, nodeID string, up, down int64) resourceusage.NativeReport {

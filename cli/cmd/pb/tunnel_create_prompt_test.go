@@ -78,7 +78,7 @@ func TestTunnelCreateMissingNameCancelAndAutomation(t *testing.T) {
 	}
 }
 
-// Without a name a script gets a generated one and goes on, as ngrok does; it is never prompted.
+// Without a name a script gets a generated one and goes on; it is never prompted.
 func TestTunnelCreateWithoutNameGeneratesOneForAutomation(t *testing.T) {
 	sentinel := errors.New("reached the network")
 	for _, name := range []string{generatedTunnelName(), generatedTunnelName()} {
@@ -105,7 +105,7 @@ func TestTunnelCreateWithoutNameGeneratesOneForAutomation(t *testing.T) {
 	}
 }
 
-// C279: a bad name or a malformed --from is the user's typo: it must print the short reason as a
+// A bad name or a malformed --from is the user's typo: it must print the short reason as a
 // usage error, never the generic "could not finish" text with a support reference.
 func TestTunnelCreateLocalMistakesAreShortUsageErrors(t *testing.T) {
 	for name, args := range map[string][]string{

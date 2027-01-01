@@ -10,9 +10,8 @@ import (
 	"golang.org/x/sys/windows"
 )
 
-// The guard's state is readable by LocalSystem only. From a token with the backup and restore privileges disabled
-// (an administrator's elevated console) plain removal is refused; removeOwnedPath must still remove the tree
-// (Windows Sandbox, 2026-11-10: pb reset failed with "openfdat ...\MachineGuard\diagnostics: Access is denied").
+// The guard's state is readable by LocalSystem only. From a token with the backup and restore privileges disabled (an
+// administrator's elevated console) plain removal is refused; removeOwnedPath must still remove the tree.
 func TestRemoveOwnedPathRemovesASystemOnlyTreeWithPrivilegesDisabled(t *testing.T) {
 	setRestorePrivilege(t, false) // skips when the token does not hold the privilege
 	t.Cleanup(func() { setRestorePrivilege(t, true) })

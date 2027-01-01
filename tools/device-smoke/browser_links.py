@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""The browser rows (CHECKLIST F9-10): a new Free account's public tunnel and fresh temporary tunnel, opened by real Chromium and
+"""The browser rows: a new Free account's public tunnel and fresh temporary tunnel, opened by real Chromium and
 WebKit through every edge, signed out and signed in as the owner, and what the console says about them. Every other row
 fetches with curl or scripts from an account whose links are open to anyone (operator_fixture.py public-links).
 

@@ -141,7 +141,7 @@ func (f *isolationFixture) underLoad(what string, load func(stop <-chan struct{}
 	}
 }
 
-// FIX-ENVLOCK: ENV vault transactions lock their own account, not every account. Other accounts writing full
+// ENV vault transactions lock their own account, not every account. Other accounts writing full
 // record batches as fast as they can must not slow one account's small reads and writes beyond a bound.
 func TestPostgresVaultOtherAccountsDoNotSlowAnAccount(t *testing.T) {
 	f := newIsolationFixture(t)
@@ -184,7 +184,7 @@ func TestPostgresVaultOtherAccountsDoNotSlowAnAccount(t *testing.T) {
 	}
 }
 
-// FIX-TEAMLOCK2: membership changes lock only their team. Teams inviting, accepting and removing members as fast as
+// Membership changes lock only their team. Teams inviting, accepting and removing members as fast as
 // they can must not slow an account outside them, or retry its ENV transactions.
 func TestPostgresVaultTeamChurnDoesNotSlowAnAccount(t *testing.T) {
 	f := newIsolationFixture(t)

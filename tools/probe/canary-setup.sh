@@ -1,5 +1,5 @@
 #!/bin/sh
-# One-time setup of a canary machine (R-06): a systemd container on HOST ('local' or an ssh target) paired as
+# One-time setup of a canary machine: a systemd container on HOST ('local' or an ssh target) paired as
 # machine NAME with the given pb build. With 'origin', the machine also gets the canary origin (a system service
 # running as pbt that serves ~/canary-www on CANARY_PORT) and the permanent canary tunnel to it; the tunnel's URL is printed last.
 # The tunnel it creates is named `canary`, one per account: the probe device has the one (device/README.md, with the after-recreate checklist).

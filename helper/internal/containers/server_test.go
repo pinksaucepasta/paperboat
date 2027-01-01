@@ -377,7 +377,7 @@ func TestServerEnvFileComesBeforePbhsOwnSettings(t *testing.T) {
 	}
 }
 
-// The API site keeps production's proxy rules: only read-only lists are compressed (BREACH), and /v1/edge/* requests
+// The API site keeps production's proxy rules: only read-only lists are compressed, and /v1/edge/* requests
 // are logged at the proxy with their headers dropped; the download site has neither.
 func TestServerProxyCompressesListsAndLogsEdgeControlOnTheAPISiteOnly(t *testing.T) {
 	publishTestReleases(t)

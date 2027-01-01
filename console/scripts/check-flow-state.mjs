@@ -1,21 +1,6 @@
-// Flow-state leak check: abandoned dialogs/wizards must not survive navigation.
-// Next 16 keeps visited routes mounted hidden in <Activity> (cacheComponents:true), so an
-// abandoned page's component state (dialog `open`, wizard `step`, form drafts) comes back when
-// you return. Every flow below is started, abandoned, left for two other pages, returned to,
-// and must be clean; reopening must start fresh. Hidden Activity content stays in the DOM
-// with display:none, so every locator here is visibility-aware (getByRole, :visible,
-// .filter({visible:true})).
-//
-// Run (from console/):
-//   MOCK_PORT=4101 node scripts/flow-state-mock.mjs &
-//   PAPERBOAT_SERVER_URL=http://127.0.0.1:4101 WORKOS_REDIRECT_URI=http://127.0.0.1:3101/auth/callback \
-//     nice -n 15 bunx next build && PAPERBOAT_SERVER_URL=http://127.0.0.1:4101 \
-//     WORKOS_REDIRECT_URI=http://127.0.0.1:3101/auth/callback nice -n 15 bunx next start --port 3101 &
-//   CONSOLE_ORIGIN=http://127.0.0.1:3101 PW_MODULE=/tmp/opencode/flowstate/node_modules/playwright-core/index.mjs \
-//     CHROME=$HOME/.cache/ms-playwright/chromium-1248/chrome-linux-arm64/chrome \
-//     node scripts/check-flow-state.mjs
-// Env: CONSOLE_ORIGIN (required), CHROME or PW_CHROMIUM (required), PW_MODULE (path to
-// playwright-core's index.mjs when it is not installed next to this file).
+// Abandoned dialogs and wizards must not survive navigation: Next keeps visited routes mounted hidden, so every locator
+// here is visibility-aware. Run (from console/) flow-state-mock.mjs, a built console pointing at it, then:
+//   CONSOLE_ORIGIN=<origin> CHROME=<chromium> [PW_MODULE=<playwright-core index.mjs>] node scripts/check-flow-state.mjs
 
 const { chromium } = await import(process.env.PW_MODULE ?? "playwright-core")
 const origin = process.env.CONSOLE_ORIGIN
@@ -189,7 +174,7 @@ await side("Machines")
 pass("add-machine / no stray dialog after navigation", (await dlgCount()) === 0, `${await dlgCount()} visible`)
 
 // 2) Create API token form.
-const access = (name) => page.getByRole("radio", { name }).filter({ visible: true })
+const access = (name) => page.getByRole("button", { name }).filter({ visible: true })
 for (const way of ["back", "forward", "sidebar", "cancel"])
   await round(
     "api-token-form",
@@ -197,10 +182,10 @@ for (const way of ["back", "forward", "sidebar", "cancel"])
     "Access",
     way,
     async () => {
-      if ((await access(/^Custom/).count()) === 0) return false
-      await access(/^Custom/)
+      if ((await access(/^Limited$/).count()) === 0) return false
+      await access(/^Limited$/)
         .first()
-        .check()
+        .click()
       return true
     },
     async () => {
@@ -215,13 +200,13 @@ for (const way of ["back", "forward", "sidebar", "cancel"])
       )
     },
     async () => {
-      if ((await access(/^Custom/).count()) === 0) return { ok: false, detail: "the form is not shown" }
+      if ((await access(/^Limited$/).count()) === 0) return { ok: false, detail: "the form is not shown" }
       if (
-        await access(/^Custom/)
+        (await access(/^Limited$/)
           .first()
-          .isChecked()
+          .getAttribute("aria-pressed")) === "true"
       )
-        return { ok: false, detail: "the Custom choice survived" }
+        return { ok: false, detail: "the Limited choice survived" }
       if ((await page.getByRole("checkbox", { name: "Terminal", exact: true }).filter({ visible: true }).count()) > 0)
         return { ok: false, detail: "stale permissions visible" }
       return { ok: true }
@@ -303,7 +288,7 @@ await recipeRound("recipe-edit", "/recipes/flow-recipe/edit", null, false, async
 // 4) Create team dialog (button + ?create=1).
 for (const way of ["back", "forward", "esc", "close"])
   await dialogRound("create-team", "/team", "Team", way, "Create team", "Create team", async () => {
-    await dlg("Create team").locator("#team-id").filter({ visible: true }).fill("flowteam")
+    await dlg("Create team").locator("#team-name").filter({ visible: true }).fill("Flowteam")
     await sleep(500)
   })
 await goto("/team?create=1")
@@ -338,19 +323,11 @@ pass(
   await goto("/")
 }
 
-// 6) Share a file or folder / Send files on /files.
+// 6) Share files / Send files on /files.
 for (const way of ["back", "forward", "esc", "close"]) {
-  await dialogRound(
-    "files-share",
-    "/files",
-    "Files",
-    way,
-    "Share a file or folder",
-    "Share a file or folder",
-    async () => {
-      await sleep(500)
-    },
-  )
+  await dialogRound("files-share", "/files", "Files", way, "Share files", "Share files", async () => {
+    await sleep(500)
+  })
   await dialogRound("files-send", "/files", "Files", way, "Send files", "Send files", async () => {
     await sleep(500)
   })

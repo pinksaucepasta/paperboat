@@ -28,7 +28,7 @@ func woken() chan struct{} {
 }
 
 // A daemon fetches the service list only on the machine_services topic or a nudge: not at start, where the first
-// inventory reads it, and not before every short server lease ends (one GET every ~7 s per idle machine).
+// inventory reads it, and not before every short server lease ends.
 func TestMachineServicesAreFetchedOnlyOnTopicOrNudge(t *testing.T) {
 	var fetches atomic.Int32
 	fetch := func(context.Context) ([]api.MachineServicesMachine, error) {

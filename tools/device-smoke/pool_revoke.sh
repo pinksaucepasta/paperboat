@@ -1,5 +1,5 @@
 # shellcheck shell=bash
-# Sourced by linuxpool.sh, macpool.sh and winpool.sh: revoke a runner's Paperboat machine records when the runner ends.
+# Sourced by a pool runner script: revoke a runner's Paperboat machine records when the runner ends.
 #
 # A pool runner's throwaway machines (aliases `<pool>-<build>-<slot>`, the pool prefix and the slot) stay "online" on the
 # server until their heartbeat times out after the runner is gone, which fails the deploy gate's "online before, offline

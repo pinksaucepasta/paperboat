@@ -30,7 +30,7 @@ func TestEnrolledProcessOutputGoesToItsServiceLog(t *testing.T) {
 	if err := os.WriteFile(log, []byte(strings.Repeat("x", serviceLogLimit+1)), 0o600); err != nil {
 		t.Fatal(err)
 	}
-	cio, err := prepareChildIO(UserChildSpec{LogPath: log})
+	cio, err := prepareChildIO(UserChildSpec{LogPath: log}, supervisorPipeSDDL)
 	if err != nil {
 		t.Fatal(err)
 	}

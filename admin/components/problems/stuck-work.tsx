@@ -8,8 +8,12 @@ import { Panel } from "@/components/page"
 import { Time } from "@/components/time"
 import { Button } from "@/components/button"
 import { operatorAction, useApiQuery, useCan, type Data } from "@/lib/api"
+import { RowTextSkeleton, useKeptRows } from "@/components/kept"
+import { useCount } from "@/lib/last-count"
 import { idempotencyKey } from "@/lib/request"
 import { count } from "@/lib/format"
+import { ArrowSquareOutIcon } from "@phosphor-icons/react"
+import { Skeleton } from "@/components/ui/skeleton"
 
 const row = "flex min-h-14 items-center gap-3 border-b border-divider py-2 text-sm"
 
@@ -29,31 +33,50 @@ function renewal(code: string): string {
 export function StuckWork({ empty }: { empty?: string }) {
   const operate = useCan("operate")
   const billing = useCan("billing")
-  const mails = useApiQuery<Data<"/v1/admin/transactional-mails">>(
+  const mailsRead = useApiQuery<Data<"/v1/admin/transactional-mails">>(
     ["failed-mails"],
     operate ? "/v1/admin/transactional-mails?limit=20" : null,
     60_000,
-  ).data
-  const jobs = useApiQuery<Data<"/v1/admin/control-operations">>(
+  )
+  const jobsRead = useApiQuery<Data<"/v1/admin/control-operations">>(
     ["stuck-jobs"],
     operate ? "/v1/admin/control-operations?state=dead_letter&limit=20" : null,
     60_000,
-  ).data
-  const payments = useApiQuery<Data<"/v1/admin/billing/workspace-operations">>(
+  )
+  const paymentsRead = useApiQuery<Data<"/v1/admin/billing/workspace-operations">>(
     ["stuck-payments"],
     billing ? "/v1/admin/billing/workspace-operations?state=uncertain&limit=20" : null,
     60_000,
-  ).data
-  const files = useApiQuery<Status>(["server-status"], operate ? "/v1/admin/status" : null, 60_000).data?.dimensions
-    .release_metadata
+  )
+  const status = useApiQuery<Status>(["server-status"], operate ? "/v1/admin/status" : null, 60_000)
+  const [mails, jobs, payments] = [mailsRead.data, jobsRead.data, paymentsRead.data]
+  const files = status.data?.dimensions.release_metadata
   const expiring = files && files.status !== "healthy" ? files : undefined
   const total = (mails?.total ?? 0) + (jobs?.total ?? 0) + (payments?.total ?? 0)
+  // One list, drawn when all of it is known.
+  const loading = [mailsRead, jobsRead, paymentsRead, status].some((read) => read.isLoading)
+  const rows = useCount("waiting", loading ? undefined : Math.min(total, 60) + (expiring ? 1 : 0))
+  const [list, heightOf] = useKeptRows("waiting", !loading)
+  if (loading && rows > 0)
+    return (
+      <Panel title="Waiting for you">
+        <ul className="border-t border-divider">
+          {Array.from({ length: rows }, (_, n) => (
+            <li key={n} className={row} style={{ height: heightOf(n) }}>
+              <RowTextSkeleton height={heightOf(n)} />
+              <Skeleton className="h-8 w-16" />
+            </li>
+          ))}
+        </ul>
+      </Panel>
+    )
+  if (loading) return null
   if (total === 0 && !expiring)
     return mails && jobs && empty ? <p className="py-12 text-center text-sm text-muted-foreground">{empty}</p> : null
-  const shown = (mails?.mails.length ?? 0) + (jobs?.operations.length ?? 0) + (payments?.operations.length ?? 0)
+  const shown = (mails?.items.length ?? 0) + (jobs?.items.length ?? 0) + (payments?.items.length ?? 0)
   return (
     <Panel title="Waiting for you">
-      <ul className="border-t border-divider" data-stuck={total}>
+      <ul ref={list} className="border-t border-divider" data-stuck={total}>
         {expiring && (
           <li className={row}>
             <Text
@@ -71,15 +94,16 @@ export function StuckWork({ empty }: { empty?: string }) {
             />
           </li>
         )}
-        {payments?.operations.map((o) => (
+        {payments?.items.map((o) => (
           <li key={o.id} className={row}>
             <Text title="A payment needs a decision" tried={<Time iso={o.created_at} relative />} />
             <Button variant="outline" nativeButton={false} render={<Link href={workspaceHref(o.workspace_id)} />}>
+              <ArrowSquareOutIcon data-icon="inline-start" />
               Open customer
             </Button>
           </li>
         ))}
-        {mails?.mails.map((m) => (
+        {mails?.items.map((m) => (
           <Retry
             key={m.id}
             id={m.id}
@@ -89,7 +113,7 @@ export function StuckWork({ empty }: { empty?: string }) {
             at={m.created_at}
           />
         ))}
-        {jobs?.operations.map((o) => (
+        {jobs?.items.map((o) => (
           <Retry
             key={o.id}
             id={o.id}

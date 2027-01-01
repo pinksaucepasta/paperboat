@@ -512,7 +512,7 @@ WHERE r.id=$1 AND r.public_host=$2 AND r.applied_node_id IS NOT NULL AND r.appli
 	if back, err := service.Attach(ctx, proof, request); err != nil || back.ActiveEdgeNodeID != backupNode {
 		t.Fatalf("ready named edge not reactivated: active=%q err=%v", back.ActiveEdgeNodeID, err)
 	}
-	observation.Ready = false // the old edge is down again, as before this step
+	observation.Ready = false // the old edge is down again
 	if err = service.Observe(ctx, edge, []runtimewire.Observation{observation}); err != nil {
 		t.Fatal(err)
 	}

@@ -11,8 +11,8 @@ import androidx.core.content.ContextCompat
 
 /**
  * Keeps the process in the foreground (type dataSync) while [Transfers] has files on their way, so Android neither
- * freezes nor kills it when the app goes to the background with the VPN off; LocalSend runs its transfers the same
- * way. It holds no state: [Transfers] says when to start and stop, all on the main thread.
+ * freezes nor kills it in the background with the VPN off. It holds no state: [Transfers] says when to start and stop,
+ * all on the main thread.
  */
 class TransferService : Service() {
     override fun onBind(intent: Intent?): IBinder? = null

@@ -58,13 +58,20 @@ func (s *DeviceService) StartAPITokenSession(ctx context.Context, in APITokenSes
 		}
 		now := s.now()
 		session := dbsqlc.CreateClientSessionParams{ID: sessionID, UserID: in.Account, ClientID: s.cfg.ClientID, ClientLabel: in.Label, DeviceType: in.DeviceType, Os: strings.TrimSpace(in.OS), Scopes: scopes, CreatedAt: now, ApprovedAt: now}
-		if err := CreateClientSessionTx(ctx, tx, session, access, refresh, s.tokenPolicy()); err != nil {
-			return err
-		}
-		if _, err := tx.Exec(ctx, `UPDATE cli_client_sessions SET api_token_id=$2 WHERE id=$1`, sessionID, in.TokenID); err != nil {
+		if err := CreateClientSessionTx(ctx, tx, ByAPIToken(in.TokenID), session, access, refresh, s.tokenPolicy()); err != nil {
 			return err
 		}
 		// Same rule as a browser login on a paired machine: a stale or foreign machine id leaves an account login.
+		// So does, for a team's token, a machine that is not the team's own.
+		if in.EnrolledMachineID != "" {
+			var here bool
+			if err := tx.QueryRow(ctx, `SELECT team_id IS NULL OR EXISTS(SELECT 1 FROM user_machines m WHERE m.id=$2 AND m.owner_team_id=api_tokens.team_id) FROM api_tokens WHERE id=$1`, in.TokenID, in.EnrolledMachineID).Scan(&here); err != nil {
+				return err
+			}
+			if !here {
+				in.EnrolledMachineID = ""
+			}
+		}
 		if in.EnrolledMachineID != "" {
 			if _, err := tx.Queries().BindCLIClientSessionToUserMachine(ctx, dbsqlc.BindCLIClientSessionToUserMachineParams{TargetMachineID: sql.NullString{String: in.EnrolledMachineID, Valid: true}, TargetCLISessionID: sessionID, TargetUserID: in.Account}); err != nil {
 				return err
@@ -125,6 +132,14 @@ func credentialSees(ctx context.Context, store *db.DB, account, kind, id string)
 		}
 	}
 	pin, _ := workspace.Pinned(ctx)
+	if kind == "team_machine" { // the pinned team's own, not one that is only shared with it
+		err = store.SQL().QueryRowContext(ctx, `SELECT EXISTS(SELECT 1 FROM paperboat.user_machines WHERE id=$1 AND owner_team_id=$2)`, id, pin.TeamID).Scan(&sees)
+		return sees, err
+	}
+	if kind == "enrollment" { // a personal token has those of every workspace
+		err = store.SQL().QueryRowContext(ctx, `SELECT $2='' OR EXISTS(SELECT 1 FROM paperboat.user_machine_pairings WHERE id=$1 AND workspace_team_id=$2)`, id, pin.TeamID).Scan(&sees)
+		return sees, err
+	}
 	err = store.SQL().QueryRowContext(ctx, `SELECT paperboat.workspace_sees_item($1,nullif($2,''),$3,$4) AND ($5::text IS NULL OR paperboat.api_token_scope_sees_item($5,$3,$4))`,
 		account, pin.TeamID, kind, id, ScopedToken(ctx)).Scan(&sees)
 	return sees, err

@@ -36,6 +36,7 @@ func TestListStatusNodesFollowsTheManagedInventory(t *testing.T) {
 	t.Cleanup(func() {
 		c := context.Background()
 		_, _ = database.SQL().ExecContext(c, `DELETE FROM paperboat.selfhost_installations WHERE node_id LIKE $1`, prefix+"%")
+		_, _ = database.SQL().ExecContext(c, `DELETE FROM paperboat.selfhost_servers WHERE server_id LIKE $1`, prefix+"%")
 		_, _ = database.SQL().ExecContext(c, `DELETE FROM paperboat.control_tunnel_nodes WHERE id LIKE $1`, prefix+"%")
 		_, _ = database.SQL().ExecContext(c, `DELETE FROM paperboat.operator_regions WHERE id LIKE $1`, prefix+"%")
 	})
@@ -48,10 +49,11 @@ func TestListStatusNodesFollowsTheManagedInventory(t *testing.T) {
 	exec(`INSERT INTO paperboat.operator_regions(id,display_name,enabled) VALUES($1,'Frankfurt',true),($2,'Off',false)`, prefix+"eu", prefix+"off")
 	add := func(suffix, region, state, scope string, roles ...string) string {
 		id := prefix + suffix
-		exec(`INSERT INTO paperboat.control_tunnel_nodes(id,edge_pool,protocol_version,process_epoch,state,ready,last_heartbeat_at,region,failure_domain,roles,transports,capacity_used,capacity_observed_at,registry_expires_at,endpoint_host,endpoint_tcp_port,site)
-VALUES($1,'default','1.0','epoch',$2,$2='ready',now(),$3,'domain',$4::text[],ARRAY['derp_quic']::text[],0,now(),now()+interval '1 hour',$5,443,$6)`, id, state, region, "{"+strings.Join(roles, ",")+"}", suffix+".node.example.test", "site-"+suffix)
+		exec(`INSERT INTO paperboat.control_tunnel_nodes(id,edge_pool,protocol_version,process_epoch,state,ready,last_heartbeat_at,region,failure_domain,roles,transports,capacity_used,capacity_observed_at,registry_expires_at,endpoint_host,endpoint_tcp_port)
+VALUES($1,'default','1.0','epoch',$2,$2='ready',now(),$3,'domain',$4::text[],ARRAY['derp_quic']::text[],0,now(),now()+interval '1 hour',$5,443)`, id, state, region, "{"+strings.Join(roles, ",")+"}", suffix+".node.example.test")
 		h := sha256.Sum256([]byte(id))
-		exec(`INSERT INTO paperboat.selfhost_installations(id,node_id,installation_public_key,runtime_hash,runtime_ciphertext,name,capability,scope_kind,scope_id,claim_id,claim_complete) VALUES($1,$1,decode(md5($1)||md5($1),'hex'),$2,'encrypted','fixture','relay',$3,$3,$1,true)`, id, h[:], scope)
+		exec(`INSERT INTO paperboat.selfhost_servers(server_id,scope_kind,scope_id,slug,name,region,address,runs_tunnels,runs_relay) VALUES($1,$2,$2,replace($1,'_','-'),$3,$4,'203.0.113.7',true,true)`, id, scope, "Name "+suffix, region)
+		exec(`INSERT INTO paperboat.selfhost_installations(id,node_id,installation_public_key,runtime_hash,runtime_ciphertext,name,capability,scope_kind,scope_id,claim_id,claim_complete,server_id) VALUES($1,$1,decode(md5($1)||md5($1),'hex'),$2,'encrypted','fixture','relay',$3,$3,$1,true,$1)`, id, h[:], scope)
 		return id
 	}
 	service := NewEdgeService(database, "unused")
@@ -84,7 +86,7 @@ VALUES($1,'default','1.0','epoch',$2,$2='ready',now(),$3,'domain',$4::text[],ARR
 	}
 	nodes, _ := service.ListStatusNodes(ctx)
 	for _, n := range nodes {
-		if n.ID == prefix+"both" && n.Role == "edge" && (n.Region != prefix+"eu" || n.RegionName != "Frankfurt" || n.Site != "site-both" || n.Host != "both.node.example.test" || n.TCPPort != 443) {
+		if n.ID == prefix+"both" && n.Role == "edge" && (n.Region != prefix+"eu" || n.RegionName != "Frankfurt" || n.Name != "Name both" || n.Host != "both.node.example.test" || n.TCPPort != 443) {
 			t.Fatalf("fields: %+v", n)
 		}
 	}
@@ -109,7 +111,7 @@ VALUES($1,'default','1.0','epoch',$2,$2='ready',now(),$3,'domain',$4::text[],ARR
 	}
 	got := machines()
 	pair, silent := got["both"], got["down"]
-	if len(got) != 4 || !slices.Equal(pair.Nodes, []string{prefix + "both", prefix + "new"}) || pair.Name != "Frankfurt · site-new" ||
+	if len(got) != 4 || !slices.Equal(pair.Nodes, []string{prefix + "both", prefix + "new"}) || pair.Name != "Frankfurt · Name new" ||
 		pair.AgeSeconds < 30 || pair.AgeSeconds > 300 || !strings.Contains(string(pair.Usage), `"memory": 41`) {
 		t.Fatalf("machines: %+v", got)
 	}

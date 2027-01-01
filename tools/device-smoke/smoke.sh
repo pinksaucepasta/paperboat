@@ -956,9 +956,9 @@ operator_edge_check() { # operator_edge_check GROUP SCRIPT-NAME FILE-VARIABLE
 test_region_drain() { operator_edge_check region-drain region_drain.py SMOKE_REGION_DRAIN_FILE; }
 test_forward_live() { operator_edge_check forward-live forward_live.py SMOKE_FORWARD_LIVE_FILE; }
 
-# carrier-throughput:DEVICE: the carrier's PR-06 budget on real hardware. The connector's own test (one QUIC stream at 50 ms
-# RTT, sender + delay line + receiver on the device) is cross-built, copied over and run with GITHUB_ACTIONS unset, so it
-# asserts the full 150 Mbit/s that shared CI runners only floor. Not a container device: it shares its host's cores.
+# carrier-throughput:DEVICE: the carrier's throughput budget on real hardware. The connector's own test (one QUIC stream at
+# 50 ms RTT, sender + delay line + receiver on the device) is cross-built, copied over and run with GITHUB_ACTIONS unset, so
+# it asserts the full 150 Mbit/s that shared CI runners only floor. Not a container device: it shares its host's cores.
 test_carrier_throughput() {
   skipped carrier-throughput && return
   local device id t0 out goos=linux dest ext="" run
@@ -1080,7 +1080,7 @@ test_update_crossbuild() {
   done
 }
 
-# F10-01: set/list/unset of personal values and per-machine overrides reach new execs and terminals, never logged.
+# Set/list/unset of personal values and per-machine overrides reach new execs and terminals, never logged.
 # Runs only when SMOKE_ENV_VAULT_FILE (an owner-only file with the ENV vault password) is set; the target is the
 # next device of the run (a second machine of the same account), so a run needs two devices.
 test_env_scopes() {
@@ -1119,7 +1119,7 @@ release_gap() { # release_gap WHAT_ELSE_IS_MISSING
   else echo "no older official release of the current code (SMOKE_RELEASE_OLD and SMOKE_RELEASE_NEW are not both set)"; fi
 }
 
-# F14-06: an official install updates itself at the configured time. Runs only when SMOKE_SCHEDULED_UPDATE=1 and
+# An official install updates itself at the configured time. Runs only when SMOKE_SCHEDULED_UPDATE=1 and
 # the device is a paired official install older than the newest official release (it takes about 10 minutes);
 # SMOKE_UPDATE_PEER names a second machine that exchanges files with it during and after the activation.
 test_update_scheduled() {
@@ -1144,8 +1144,8 @@ test_update_scheduled() {
   done
 }
 
-# F14-06b: a signed release waits for the update window (no install right after an install, an updater restart or a
-# manual pb update --from) and a missed window catches up on wake (update_window_hold.py; smoke 11-26 mp5/lp12).
+# A signed release waits for the update window (no install right after an install, an updater restart or a manual
+# pb update --from) and a missed window catches up on wake (update_window_hold.py).
 # Runs only when SMOKE_UPDATE_WINDOW names the scenario (hold or missed) for this shard's device (Unix or the Windows target), a paired official
 # install of SMOKE_RELEASE_OLD; it waits (SMOKE_UPDATE_WINDOW_WAIT s, default 3600) for SMOKE_RELEASE_NEW to be published.
 # hold leaves the machine a custom install: give each scenario its own device.
@@ -1186,8 +1186,8 @@ test_update_fresh_install() {
   fixture_check fresh-install-window
 }
 
-# Device path legs with a Linux target (device_paths.py on the controller: F21-49 rebind, F21-51 relay,
-# F21-160 direct; the Mac/Windows targets of the same script run by hand). Needs two paired containers on
+# Device path legs with a Linux target (device_paths.py on the controller: rebind, relay and direct path; the Mac/Windows
+# targets of the same script run by hand). Needs two paired containers on
 # SMOKE_DEVICE_PATHS_HOST (tools/probe/canary-setup.sh); the relay leg also needs SMOKE_DEVICE_PATHS_RELAY
 # (comma-separated relay addresses to drop). The script's host rules carry their own dead-man timers.
 test_device_paths() {
@@ -1215,7 +1215,7 @@ test_device_paths() {
 
 # Runs only when SMOKE_FRESH_HOST (a Linux VM with Docker, image test-systemd, and a signed-in `pb` user)
 # and SMOKE_FRESH_BINARY (the linux-amd64 build under test) are set: a FRESH pair, then `pb access machine` to it
-# with no daemon restart (the private-access P0 of 2026-10-26 showed only on freshly paired machines).
+# with no daemon restart (only a freshly paired machine shows a missing private-access lease).
 test_fresh_pair_access() {
   skipped fresh-pair-access && return
   [ -n "${SMOKE_FRESH_HOST:-}" ] && [ -n "${SMOKE_FRESH_BINARY:-}" ] || return 0
@@ -1470,7 +1470,7 @@ $parent"
   rm -rf "$probe_root"
 }
 
-# fixture_check ID: the console-* rows (console_rows.py), billing-console, bandwidth-throttle-send, plus-alias-signup (billing_checks.py), free-plan, config-team-rule, team-business, recording-key-rotation (PB-R1: C307, C308, F25-11, F25-12; fixture_checks.py:
+# fixture_check ID: the console-* rows (console_rows.py), billing-console, bandwidth-throttle-send, plus-alias-signup (billing_checks.py), free-plan, config-team-rule, team-business, recording-key-rotation (fixture_checks.py:
 # their own throwaway machines on SMOKE_FIXTURE_HOST as the Free fixture account, the smoke team's owner or new throwaway accounts;
 # preflight_fixtures.py verified the fixtures).
 fixture_check() {
@@ -1482,13 +1482,13 @@ fixture_check() {
   else record "$1" FAIL $(( $(now)-t0 )) "${detail#FAIL }"; fi
 }
 
-# recipe_checks_run: PLAN F26 (CHECKLIST F26-01..08, X-47) through recipe_checks.py, one run (one throwaway account and
+# recipe_checks_run: the recipe rows, through recipe_checks.py, one run (one throwaway account and
 # creator container on SMOKE_FIXTURE_HOST) that prints a receipt line per row. A real Linux, macOS or Windows row needs a clean
 # throwaway machine (SMOKE_RECIPE_<OS>_SSH, no Paperboat on it); without one it is NOT RUN.
 RECIPE_CHECKS="recipe-lifecycle recipe-errors recipe-vaults recipe-api-tokens recipe-lifetimes recipe-install:container recipe-apply:container"
 RECIPE_MACHINE_CHECKS="recipe-install:linux recipe-install:macos recipe-install:windows recipe-apply:windows"
-# account_rows.py (same harness, an account of its own: a vault reset replaces the account's ENV keys): F10-07
-# env-vault-reset-locked, F27-05 held-web-ports, F1-03 pair-token-refusals (waits out a token's 10 minute lifetime).
+# account_rows.py (same harness, an account of its own: a vault reset replaces the account's ENV keys):
+# env-vault-reset-locked, held-web-ports, pair-token-refusals (waits out a token's 10 minute lifetime).
 ACCOUNT_CHECKS="env-vault-reset-locked:container held-web-ports:container"
 ACCOUNT_MACHINE_CHECKS="env-vault-reset-locked:windows env-vault-reset-locked:macos pair-token-refusals:linux held-web-ports:macos held-web-ports:windows pair-token-refusals:macos pair-token-refusals:windows"
 harness_checks_run() { # harness_checks_run SCRIPT CONTAINER_IDS REAL_MACHINE_IDS
@@ -1513,7 +1513,7 @@ for text in sys.argv[1].splitlines():
     else record "$id" FAIL "${secs:-0}" "${detail:-no receipt from $script}"; fi
   done
 }
-# Browser rows (browser_links.py, CHECKLIST F9-10): real Chromium and WebKit, which meet the Free plan sign-in gate that
+# Browser rows (browser_links.py): real Chromium and WebKit, which meet the Free plan sign-in gate that
 # curl and scripts never do. One run of a throwaway Free account's tunnel and temporary tunnel through every edge serves all five.
 BROWSER_LINK_CHECKS="browser-tunnel-signed-out browser-tunnel-owner browser-temporary-signed-out browser-temporary-owner browser-console-status"
 browser_links_run() { harness_checks_run browser_links.py "$BROWSER_LINK_CHECKS" ""; }
@@ -1632,7 +1632,7 @@ fixture_check free-plan
 fixture_check config-team-rule
 fixture_check team-business
 fixture_check recording-key-rotation
-# Console browser rows (console_rows.py), one headless browser at a time: F19-13, F2-07, F12-02-mail-live, F25-05.
+# Console browser rows (console_rows.py), one headless browser at a time.
 fixture_check console-team-admin
 fixture_check console-signout-switch
 fixture_check console-invite-mail
@@ -1652,7 +1652,7 @@ fixture_check billing-usage-categories
 fixture_check billing-sandbox-purchase
 fixture_check billing-declined-card
 fixture_check billing-topup
-# access_checks.py: F18 policy and API tokens, then F7-09 and F8 tunnel and temporary tunnel rows, each on throwaway accounts and containers.
+# access_checks.py: policy and API tokens, then tunnel and temporary tunnel rows, each on throwaway accounts and containers.
 fixture_check policy-capabilities
 fixture_check policy-cli
 fixture_check policy-token

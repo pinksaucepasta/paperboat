@@ -17,33 +17,16 @@ before any data moves, come encrypted from the bucket, or from the machine when 
 not hold the whole recording, and are decrypted on your computer with your unlocked ENV vault (pb env unlock).
 
 .PP
-With --json, this command group lists its available commands.
+The policy action record covers Paperboat terminals and pb exec, not ssh, scp, sftp or rsync. On a server without plans, a finished recording is copied to the server's own storage by itself,
+when that storage is set up, and it plays from there first.
+
+.PP
+Global options (--config, --json, --no-customization, --server, --workspace) apply to this command too; see pb(1).
 
 
 .SH OPTIONS
-\fB-h\fP, \fB--help\fP[=false]
+\fB-h\fP, \fB--help\fP
 	help for recordings
-
-
-.SH OPTIONS INHERITED FROM PARENT COMMANDS
-\fB--config\fP=""
-	path to the CLI config file
-
-.PP
-\fB--json\fP[=false]
-	print machine-readable JSON
-
-.PP
-\fB--no-customization\fP[=false]
-	ignore local shortcuts, command defaults, and TUI preferences
-
-.PP
-\fB--server\fP=""
-	paperboat-server base URL override
-
-.PP
-\fB--workspace\fP=""
-	resource workspace selector: personal or a team slug
 
 
 .SH EXAMPLE
@@ -51,7 +34,7 @@ With --json, this command group lists its available commands.
   pb recordings list
   pb recordings play rec_abc123 --speed 2
   pb recordings export rec_abc123 -o session.cast
-  pb recordings share rec_abc123 --allow ana@example.test
+  pb recordings share rec_abc123 --allow ana@example.com
 .EE
 
 

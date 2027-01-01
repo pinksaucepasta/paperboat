@@ -61,8 +61,8 @@ func readLocalDaemonSnapshot(ctx context.Context) (localapi.Snapshot, error) {
 	return client.Snapshot(probeCtx)
 }
 
-// actionUpdateCheck asks the server for its version and reads the signed release metadata itself, as rootupdate does: checking needs no service, updater
-// or sign-in (prior art: `tailscale update` works logged out, ~/ref/tailscale/clientupdate/clientupdate.go).
+// actionUpdateCheck asks the server for its version and reads the signed release metadata itself, as rootupdate does:
+// checking needs no service, updater or sign-in.
 func actionUpdateCheck(command *cobra.Command, _ []string) error {
 	ctx, cancel := context.WithTimeout(command.Context(), 30*time.Second)
 	defer cancel()
@@ -174,8 +174,7 @@ func (f *failedUpdate) lastOutputLine() string {
 	return line
 }
 
-// text says which update was rolled back, where and when (canary 2026-11-26: status said only
-// "failed (drain_failed)").
+// text says which update was rolled back, where and when.
 func (f *failedUpdate) text(failure string) string {
 	step := failure
 	if f.Step != "" {

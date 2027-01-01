@@ -62,9 +62,8 @@ func (m *Manager) IssueResume(sessionID, attachmentID string, lease uint64, reso
 }
 
 // ResumeAttachment takes an attachment over for the same account and client that prove its current
-// resume secret, compared in constant time like EternalTerminal's passkey
-// (~/ref/EternalTerminal/src/base/ServerClientConnection.cpp:93). A match is single use, even when
-// the attach then fails; a mismatch counts against maxResumeFailures.
+// resume secret, compared in constant time. A match is single use, even when the attach then fails; a
+// mismatch counts against maxResumeFailures.
 func (m *Manager) ResumeAttachment(sessionID string, request ResumeRequest) (AttachResult, error) {
 	session, err := m.get(sessionID)
 	if err != nil {

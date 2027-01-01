@@ -12,36 +12,19 @@ pb-wake - Wake a published LAN host with Wake-on-LAN
 .SH DESCRIPTION
 Ask the machine that published a LAN host to send it a Wake-on-LAN magic packet. The
 machine must be online on the same network as the host. It learns how to wake the host the
-first time it sees it turned on. <service> is <name>\&.<machine> or its id.
+first time it sees it turned on. <service> is its name in pb service ls, or its id.
 
 .PP
-JSON output is supported with --json.
+Global options (--config, --json, --no-customization, --server, --workspace) apply to this command too; see pb(1).
 
 
 .SH OPTIONS
-\fB-h\fP, \fB--help\fP[=false]
+\fB-h\fP, \fB--help\fP
 	help for wake
 
 .PP
-\fB--json\fP[=false]
+\fB--json\fP
 	print JSON
-
-
-.SH OPTIONS INHERITED FROM PARENT COMMANDS
-\fB--config\fP=""
-	path to the CLI config file
-
-.PP
-\fB--no-customization\fP[=false]
-	ignore local shortcuts, command defaults, and TUI preferences
-
-.PP
-\fB--server\fP=""
-	paperboat-server base URL override
-
-.PP
-\fB--workspace\fP=""
-	resource workspace selector: personal or a team slug
 
 
 .SH EXAMPLE

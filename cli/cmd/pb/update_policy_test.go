@@ -38,7 +38,7 @@ func TestCLIUpdateFloorWarnsBlocksAndLeavesRecoveryAccessible(t *testing.T) {
 	if err := checkCLIUpdatePolicy(command); err != nil || !bytes.Contains(stderr.Bytes(), []byte("before")) {
 		t.Fatalf("advance warning: %q %v", stderr.String(), err)
 	}
-	// F5-07: within cliUpdatePolicyFresh the cached policy answers; no request per command.
+	// Within cliUpdatePolicyFresh the cached policy answers; no request per command.
 	before := calls
 	if err := checkCLIUpdatePolicy(command); err != nil || calls != before {
 		t.Fatalf("fresh cache refetched: calls %d -> %d, %v", before, calls, err)

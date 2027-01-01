@@ -69,6 +69,9 @@ func actionManagedSSHTool(cobraCommand *cobra.Command, tool string, args []strin
 	resolve := func(ctx *command.Context, target, requestedUser string) (managedssh.Destination, error) {
 		_, machine, sshTarget, err := resolveSSHCommandTargetWarm(ctx, target)
 		if err != nil {
+			if host, ok := shortLANHost(ctx.Context, target, func() sshnames.Endings { return names }); ok {
+				return managedssh.Destination{Host: host}, requireManagedSSHConfiguration()
+			}
 			return managedssh.Destination{}, friendlyCommandError(err)
 		}
 		if err := requireManagedSSHConfiguration(); err != nil {
@@ -111,8 +114,13 @@ func rewriteManagedToolArguments(ctx *command.Context, tool string, args []strin
 			if !ok {
 				continue
 			}
-			// Only an operand naming a machine (name, alias or machine ID) is managed; any other host:path
-			// passes to the tool unchanged.
+			// Only an operand naming a machine (name, alias or machine ID), or a LAN host under one of our endings, is
+			// managed; any other host:path passes to the tool unchanged.
+			if lan, ok := lanToolOperand(prefix, names); ok {
+				result[index] = lan + ":" + path
+				managed++
+				continue
+			}
 			target, requestedUser, err := managedssh.ParseMachineReference(prefix, names)
 			if err != nil {
 				continue
@@ -130,7 +138,7 @@ func rewriteManagedToolArguments(ctx *command.Context, tool string, args []strin
 					return nil, err
 				}
 			}
-			result[index] = user + "@" + destination.Host + ":" + path
+			result[index] = userAtHost(user, destination.Host) + ":" + path
 			managed++
 		}
 		if managed == 0 {
@@ -145,6 +153,10 @@ func rewriteManagedToolArguments(ctx *command.Context, tool string, args []strin
 		if prefix, path, ok := splitManagedRemoteOperand(operand); ok {
 			operand, suffix = prefix, ":"+path
 		}
+		if lan, ok := lanToolOperand(operand, names); ok {
+			result[index] = lan + suffix
+			break
+		}
 		target, requestedUser, err := managedssh.ParseMachineReference(operand, names)
 		if err != nil {
 			return nil, machineOperandError(err)
@@ -157,11 +169,27 @@ func rewriteManagedToolArguments(ctx *command.Context, tool string, args []strin
 		if user == "" {
 			user = destination.User
 		}
-		result[index] = user + "@" + destination.Host + suffix
+		result[index] = userAtHost(user, destination.Host) + suffix
 	default:
 		return nil, errManagedToolOperand
 	}
 	return result, nil
+}
+
+// lanToolOperand is [user@]<service|address>.<machine>.<ending> under the name the SSH configuration carries it by.
+func lanToolOperand(operand string, names sshnames.Endings) (string, bool) {
+	if _, ours := names.Cut(operand[strings.LastIndexByte(operand, '@')+1:]); !ours {
+		return "", false
+	}
+	host, user, ok := lanSSHOperand(operand, func() sshnames.Endings { return names })
+	return userAtHost(user, host), ok
+}
+
+func userAtHost(user, host string) string {
+	if user == "" {
+		return host // a LAN host: OpenSSH's own choice
+	}
+	return user + "@" + host
 }
 
 func splitManagedRemoteOperand(value string) (prefix, path string, ok bool) {

@@ -3,19 +3,22 @@
 import { ShieldCheckIcon } from "@phosphor-icons/react"
 import { useQueryClient } from "@tanstack/react-query"
 import { useLayoutEffect } from "react"
+import { useCount } from "@/lib/last-count"
+import { useWorkspaceId } from "@/lib/workspace"
 import { meQuery, useApiQuery, useWorkspace, workspacesQuery } from "@/lib/api"
 import { teamRepositoriesQuery } from "@/lib/config-sync"
 import { withAllowRule } from "@/lib/policy-rule"
 import { notOnServer, PolicyError, policyHidden, policyQuery } from "@/lib/policy"
+import { Agents } from "@/components/access/agents"
 import { ApiTokens } from "@/components/access/api-tokens"
 import { MyAccess } from "@/components/access/my-access"
 import { PolicyEditor, PolicyEditorSkeleton } from "@/components/access/policy-editor"
-import { PolicyHistory } from "@/components/access/policy-history"
+import { LoadingVersions, PolicyHistory } from "@/components/access/policy-history"
 import { useUrlFilter, useUrlRequest } from "@/components/list-toolbar"
 import { PageTabs, tabPanelProps } from "@/components/page-tabs"
-import { PolicyTest } from "@/components/access/policy-test"
+import { LoadingPolicyTest, PolicyTest } from "@/components/access/policy-test"
+import { TeamAgents } from "@/components/access/team-agents"
 import { Empty, EmptyDescription, EmptyHeader, EmptyMedia, EmptyTitle } from "@/components/ui/empty"
-import { Skeleton } from "@/components/ui/skeleton"
 import { ErrorMessage } from "@/components/error-reference"
 import { useShellState } from "@/lib/use-shell-state"
 
@@ -24,9 +27,10 @@ const tabs = [
   { id: "test", title: "Test" },
   { id: "history", title: "History" },
   { id: "tokens", title: "API tokens" },
+  { id: "agents", title: "AI agents" },
 ] as const
 /** For a member who may not see the policy. */
-const memberTabs = [{ id: "mine", title: "What you can reach" }, tabs[3]] as const
+const memberTabs = [{ id: "mine", title: "What you can reach" }, tabs[3], tabs[4]] as const
 
 type Draft = { workspace: string; base: number; text: string; allow: string }
 /** Where an account's unsaved file waits while the page reloads for a new release's files. */
@@ -47,19 +51,24 @@ export type AccessTab = (typeof tabs | typeof memberTabs)[number]["id"]
 
 /**
  * Workspace → Access: who and what gets in. One policy per workspace (the file, a tester and its history), and the API
- * tokens. Tokens need no right to see the policy: without it the page has their tab and what the member can reach.
+ * tokens and AI agents. Those two need no right to see the policy: without it the page has them and what the member can
+ * reach.
  */
 export function AccessPage() {
   const workspace = useWorkspace()
+  // The cookie's workspace: known in the browser before the session is (the prerendered shell).
+  const workspaceId = useWorkspaceId()
   const queryClient = useQueryClient()
   const policy = useApiQuery(policyQuery(workspace?.id ?? ""))
   const [wanted, setTab] = useUrlFilter("tab", "file")
-  const shown: readonly { id: AccessTab; title: string }[] = policyHidden(policy.error) ? memberTabs : tabs
-  const tab: AccessTab = (shown.find((entry) => entry.id === wanted) ?? shown[0]).id
+  const hidden = useCount("hidden", policy.data || policy.error ? Number(policyHidden(policy.error)) : undefined) === 1
+  const every: readonly { id: AccessTab; title: string }[] = hidden ? memberTabs : tabs
+  const team = workspace ? workspace.kind === "team" : workspaceId !== "personal"
+  const tab: AccessTab = (every.find((entry) => entry.id === wanted) ?? every[0]).id
   // "Allow others" and "Assign machines" open this page with their rule written, unsaved, until it is saved or
   // discarded.
   const [allow, allowDone] = useUrlRequest("allow")
-  // A `config_sync` link names a repository the team connected; its address comes from the team's own list.
+  // A `config_sync` link names a repository the team connected; its name comes from the team's own list.
   const repositories = useApiQuery({
     ...teamRepositoriesQuery(workspace?.id ?? ""),
     enabled: workspace?.kind === "team" && allow.includes(":config_sync@"),
@@ -93,7 +102,7 @@ export function AccessPage() {
         label="Access"
         value={tab}
         onChange={setTab}
-        tabs={shown.map((entry) => ({
+        tabs={every.map((entry) => ({
           ...entry,
           mark: entry.id === "file" && data && text !== data.policy && (
             <span aria-label="Unsaved changes" className="size-1.5 rounded-full bg-primary" role="img" />
@@ -103,15 +112,22 @@ export function AccessPage() {
       <div {...tabPanelProps(tab)}>
         {tab === "tokens" ? (
           <ApiTokens />
-        ) : workspace && tab === "mine" ? (
-          <MyAccess workspace={workspace.id} />
+        ) : tab === "agents" ? (
+          <div className="flex flex-col gap-8">
+            <Agents />
+            {team && <TeamAgents team={workspace?.id ?? workspaceId} />}
+          </div>
+        ) : tab === "mine" ? (
+          <MyAccess workspace={workspace?.id ?? workspaceId} />
         ) : policy.isError ? (
           <PolicyUnavailable error={policy.error} />
         ) : !workspace || !data || text === undefined ? (
           tab === "file" ? (
-            <PolicyEditorSkeleton />
+            <PolicyEditorSkeleton workspace={workspace?.id} />
+          ) : tab === "history" ? (
+            <LoadingVersions />
           ) : (
-            <Skeleton className="h-[32rem] rounded-lg" />
+            <LoadingPolicyTest />
           )
         ) : tab === "file" ? (
           <PolicyEditor

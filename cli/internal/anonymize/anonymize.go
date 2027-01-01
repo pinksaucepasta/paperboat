@@ -1,9 +1,5 @@
 // Copyright (c) 2022-2026 NetBird GmbH & AUTHORS
 // SPDX-License-Identifier: BSD-3-Clause (see LICENSE in this directory)
-//
-// Ported from github.com/netbirdio/netbird client/anonymize/anonymize.go at 8397bed4afff8b2e554f8d6ccc5d5f6684972967.
-// Changed: the one domain kept readable is configuration (the build's API address, see NewRedactor). Only the default
-// level is ported: nothing selected the strict level, so it, AnonymizeUDPAddr and AnonymizeRoute are left out.
 package anonymize
 
 import (
@@ -49,7 +45,6 @@ type Anonymizer struct {
 
 func DefaultAddresses() (netip.Addr, netip.Addr) {
 	// 198.51.100.0 (RFC 5737 TEST-NET-2), 2001:db8:ffff:: (RFC 3849 documentation, last /48)
-	// The old start 100:: (discard, RFC 6666) is now used for fake IPs on Android.
 	return netip.AddrFrom4([4]byte{198, 51, 100, 0}), netip.MustParseAddr("2001:db8:ffff::")
 }
 
@@ -375,8 +370,8 @@ func withTrailingDot(domain string, hasDot bool) string {
 	return domain
 }
 
-// isCGNAT reports whether addr is in 100.64.0.0/10 (RFC 6598), the range
-// NetBird assigns overlay peer addresses from.
+// isCGNAT reports whether addr is in 100.64.0.0/10 (RFC 6598), the range overlay peer addresses
+// come from.
 func isCGNAT(addr netip.Addr) bool {
 	cgnatRangeStart := netip.AddrFrom4([4]byte{100, 64, 0, 0})
 	cgnatRange := netip.PrefixFrom(cgnatRangeStart, 10)

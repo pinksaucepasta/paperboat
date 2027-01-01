@@ -8,7 +8,7 @@ import (
 )
 
 // A named vault key wrapped for the account and its team opens with the account's keys, and is
-// re-wrapped for a recipe so that only the recipe's token opens it (F26-04).
+// re-wrapped for a recipe so that only the recipe's token opens it.
 func TestNamedVaultWrapsOpenAndRewrapForARecipe(t *testing.T) {
 	keys, err := NewVaultKeys()
 	if err != nil {

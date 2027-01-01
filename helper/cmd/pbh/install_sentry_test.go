@@ -1,7 +1,6 @@
 package main
 
 import (
-	"flag"
 	"os"
 	"path/filepath"
 	"strings"
@@ -11,12 +10,17 @@ import (
 )
 
 func sentryFlags(t *testing.T, args ...string) (sentryChange, error) {
-	fs := flag.NewFlagSet("t", flag.ContinueOnError)
-	addSentryFlags(fs)
-	if err := fs.Parse(args); err != nil {
-		t.Fatal(err)
+	values := valuesFlags{}
+	for i := 0; i < len(args); i++ {
+		name := strings.TrimPrefix(args[i], "--")
+		if name == "remove-sentry-dsn" {
+			values[name] = "true"
+			continue
+		}
+		i++
+		values[name] = args[i]
 	}
-	return sentryFromFlags(fs)
+	return sentryFromFlags(values)
 }
 
 func TestSentryDSNIsStoredOwnerOnlyReplacedAndRemoved(t *testing.T) {
@@ -46,6 +50,15 @@ func TestSentryDSNIsStoredOwnerOnlyReplacedAndRemoved(t *testing.T) {
 	}
 	if change.apply(dir) != nil {
 		t.Fatal("removing an absent DSN failed")
+	}
+	for text, off := range map[string]bool{"PAPERBOAT_TELEMETRY=off\n": true, "PAPERBOAT_DOMAIN=pb.example.test\n": false} {
+		useSettings(t, text)
+		if change, err = (sentryChange{}).fromSettings(); err != nil || change.apply(dir) != nil {
+			t.Fatal(err)
+		}
+		if _, err := os.Stat(filepath.Join(dir, "reports-off")); (err == nil) != off {
+			t.Fatalf("%q: the relay's and edge's reports are off: %v", text, err == nil)
+		}
 	}
 }
 

@@ -206,8 +206,7 @@ func TestShutdownRightAfterStartStopsTheLoopWithoutPanicking(t *testing.T) {
 }
 
 // A newly paired machine enters the peer mesh when it first comes online, which moves only inventory;
-// a host engine waiting on peer_network alone learned of it at its next periodic refresh (N2 on a test VM:
-// the first exec from a fresh machine waited 12 s for the relay to forward to the existing one). One
+// a host engine waiting on peer_network alone learned of it at its next periodic refresh. One
 // subscription to several topics wakes on any of them.
 func TestSubscriptionToSeveralTopicsWakesOnEach(t *testing.T) {
 	hub, _, plane := eventstest.Start(t, time.Hour, machineevents.TopicTunnels)
@@ -236,7 +235,7 @@ func TestSubscriptionToSeveralTopicsWakesOnEach(t *testing.T) {
 }
 
 // A wait refused with 401 (this machine was just revoked) wakes every subscriber within a second, so the
-// daemon's inventory refreshes and says signed out at once instead of on its next periodic check (C036).
+// daemon's inventory refreshes and says signed out at once instead of on its next periodic check.
 func TestRefusedWaitWakesEverySubscriberAtOnce(t *testing.T) {
 	_, subs, plane := eventstest.Start(t, time.Hour, machineevents.TopicTunnels, machineevents.TopicMachineAccess)
 	waits := []<-chan time.Duration{waitReturns(subs[0], time.Hour), waitReturns(subs[1], time.Hour)}

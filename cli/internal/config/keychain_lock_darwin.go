@@ -8,9 +8,9 @@ import (
 	"github.com/ebitengine/purego"
 )
 
-// The keychain lock state is read in process through Security.framework, reached with purego rather than cgo
-// so release builds stay CGO_ENABLED=0 (the NetBird pattern, ~/ref/netbird/client/internal/certproof/keychain_darwin.go).
-// SecKeychainGetStatus never shows UI, unlike the `security` child go-keyring runs, which waits on the unlock dialog.
+// The keychain lock state is read in process through Security.framework, reached with purego so
+// release builds stay CGO_ENABLED=0. SecKeychainGetStatus never shows UI, unlike the `security`
+// child go-keyring runs, which waits on the unlock dialog.
 var (
 	keychainStatusOnce      sync.Once
 	secKeychainCopyDefault  func(keychain *uintptr) int32

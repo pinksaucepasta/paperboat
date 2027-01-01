@@ -136,7 +136,7 @@ func writeConfigRepositoryReadAccessError(w http.ResponseWriter, r *http.Request
 }
 
 // recipeMayReadRepository: the repository the recipe's [config] names, or, for a recipe without one,
-// the repository the workspace policy's config_sync tag rule picks for this machine (F11-06).
+// the repository the workspace policy's config_sync tag rule picks for this machine.
 func recipeMayReadRepository(ctx context.Context, p principal, repositoryID string, recipeRepositories interface {
 	ReadsRepository(ctx context.Context, recipeID, repositoryID string) (bool, error)
 }, rules interface {

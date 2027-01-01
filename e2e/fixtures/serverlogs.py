@@ -6,10 +6,7 @@ Each cell keeps every line of its own window and nothing else. The window is [ce
 seconds, inclusive at both ends (the stamps window.txt records and the tool is asked for); a line whose first
 timestamp is inside it is kept, a line outside it is dropped, and no other dropping or capping happens: a line
 without a timestamp inherits the previous line's, and a line before any timestamp is kept (its time is unknown, so
-it cannot be shown to be outside). The kept text is redacted, then written gzipped as <name>.gz. Before, each cell
-stored the whole plain answer unfiltered (the tool's window is only as exact as the log source's), so cells of a
-long run stored the same server seconds hundreds of times over: the Dec 8 golden run kept ~11 GB of these captures
-against 90 MB of transcripts."""
+it cannot be shown to be outside). The kept text is redacted, then written gzipped as <name>.gz (the tool's window is only as exact as the log source's)."""
 import calendar
 import gzip
 import os
@@ -19,10 +16,12 @@ import subprocess
 import time
 
 from e2e.core import verdict as V
+from e2e.core import config
 from e2e.fixtures import build
 
 TOOL = Path.home() / 'bin' / 'pb-rehearsal-ro'
-EDGES = ('eu-1', 'us-west-1', 'anvit')  # the EU, US and India nodes that serve the rehearsal, by the tool's names
+# the nodes that serve the rehearsal, by the tool's names
+EDGES = tuple(config.get_setting('rehearsal_edges', []))
 PAD = 15  # seconds either side of the cell: the window is [since - PAD, until + PAD], both ends inclusive
 
 _TS_ISO = re.compile(rb'(\d{4})-(\d{2})-(\d{2})[T ](\d{2}):(\d{2}):(\d{2})(?:\.\d+)?(Z|[+-]\d{2}:?\d{2})?')
@@ -143,6 +142,8 @@ def collect(t, directory, since, until, key=''):
         t.note('logs_not_collected' + key, said)
         return
     streams = [('server.log', ['server-logs', *window], None)]
+    if not EDGES:
+        t.note('logs_not_collected' + key, 'edge and relay logs: rehearsal_edges is not set in the development targets')
     for edge in EDGES:
         streams += [(f'edge-{edge}.log', ['edge-logs', edge, *window], None),
                     (f'relay-{edge}.log', ['edge-logs', edge, *window], {'RELAY': '1'})]

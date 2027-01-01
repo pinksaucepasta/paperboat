@@ -8,10 +8,10 @@ import { queryKeys } from "@/lib/query-keys"
 /*
  * Connecting GitHub for config sync. `pb config` (or Config sync here) starts it; this console
  * reviews and approves the request, GitHub returns to the server, and the server sends the browser
- * to /github/callback, which finishes it with this session. The API answers JSON only. Contract: 2026-10-23 (PLAN Log).
+ * to /github/callback, which finishes it with this session. The API answers JSON only.
  */
 
-/** On: GitHub returns through the server's callback to /github/callback (server 2026.10.23.40, f69bcadb). */
+/** On: GitHub returns through the server's callback to /github/callback. */
 export const githubLive = true
 
 export type GitHubStatus = Schemas["GitHubStatus"]
@@ -145,6 +145,14 @@ async function exchangeCode(code: string, state: string) {
     throw refusal(response, body?.error, { code: "provider_unavailable", message: "GitHub is unavailable." })
   return checked("POST", "github/oauth/callback", body.data, response)
 }
+
+/** Connects the account an access token belongs to (`GitHubStatus.token_url`); `link` completes that pb request with it. */
+export const connectToken = (token: string, link?: { id: string; token: string }) =>
+  api<Data<"/v1/github/accounts", "post">>("github/accounts", {
+    method: "POST",
+    headers: json,
+    body: JSON.stringify({ token, link_id: link?.id, link_token: link?.token }),
+  })
 
 export const disconnectGitHub = (account: string) =>
   api<GitHubStatus>(`github/accounts/${encodeURIComponent(account)}`, { method: "DELETE" })

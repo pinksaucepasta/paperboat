@@ -31,8 +31,8 @@ func TestUsageErrorShowsTheFailingCommandNotTheRootHelp(t *testing.T) {
 	}
 }
 
-// P-04: an unknown flag or subcommand word is named, with the command whose help lists the right ones; a flag's
-// value and a stray positional argument (it may be a pasted secret) are never echoed.
+// An unknown flag or subcommand word is named, with the command whose help lists the right ones; a flag's value and a
+// stray positional argument (it may be a pasted secret) are never echoed.
 func TestUsageErrorNamesTheUnknownFlagOrCommand(t *testing.T) {
 	for _, tc := range []struct {
 		args      []string

@@ -10,12 +10,8 @@ import (
 	"time"
 )
 
-// Main 15fc66e584 TestASlowPrivilegedInstallStepIsNotReportedAsFailed (install_slow_step_unix_test.go:21).
-// dadape, 2026-11-26: the privileged install step ran past pb install's own deadline; killing sudo left the root step
-// finishing the install while pb reported "failed". The caller's deadline does not cut the root step short: it runs
-// to its end and the install succeeds (install_unix.go:132-134: the AfterFunc cancels on Ctrl-C only).
-// Adapted: the one-service install has a single step ("__runtime-service install"), so success is the step's own
-// completion marker plus a nil error, not "the install went on to the next step".
+// The caller's deadline does not cut the root step short: it runs to its end and the install succeeds.
+// Only Ctrl-C cancels it.
 func TestASlowPrivilegedInstallStepIsNotReportedAsFailed(t *testing.T) {
 	executable, source, server := privilegedStepFixture(t)
 	finished := filepath.Join(filepath.Dir(executable), "step-finished")

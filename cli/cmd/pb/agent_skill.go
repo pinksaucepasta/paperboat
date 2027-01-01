@@ -20,13 +20,29 @@ const agentSkillNotice = "Added a skill that teaches AI agents on this computer 
 // agentSkillHome is this account's home; the test binary has none, so a sign-in test never writes into a real one.
 var agentSkillHome = os.UserHomeDir
 
-// syncAgentSkill brings the skill in this account's home in line with the setting.
+// maxClaudeFolders bounds the Claude Code folders kept in mind; most people have one, some one for each account.
+const maxClaudeFolders = 16
+
+// syncAgentSkill brings the skill in this account's home in line with the setting, and tells the service of this shell's
+// CLAUDE_CONFIG_DIR.
 func syncAgentSkill(cfg *config.Config) (folders []string, changed bool, err error) {
 	home, err := agentSkillHome()
 	if err != nil {
 		return nil, false, err
 	}
-	return agentskill.Sync(home, cfg.AgentSkill != "off")
+	if claude := os.Getenv("CLAUDE_CONFIG_DIR"); filepath.IsAbs(claude) && !slices.Contains(cfg.ClaudeConfigDirs, claude) {
+		cfg.ClaudeConfigDirs = append(cfg.ClaudeConfigDirs, claude)
+		if len(cfg.ClaudeConfigDirs) > maxClaudeFolders { // cleared before it is forgotten: nothing else knows of it
+			if err := agentskill.Leave(cfg.ClaudeConfigDirs[0]); err != nil {
+				return nil, false, err
+			}
+			cfg.ClaudeConfigDirs = cfg.ClaudeConfigDirs[1:]
+		}
+		if err := cfg.Save(); err != nil {
+			return nil, false, err
+		}
+	}
+	return agentskill.Sync(home, cfg.ClaudeConfigDirs, cfg.AgentSkill != "off")
 }
 
 // noteAgentSkill writes the skill after a sign-in and says so when it is new here. It never fails the sign-in: the

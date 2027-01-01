@@ -8,6 +8,7 @@ import (
 	"encoding/base64"
 	"encoding/json"
 	"errors"
+	"io"
 	"net/http"
 	"net/http/httptest"
 	"os"
@@ -36,13 +37,18 @@ func TestHeadlessVaultUnlockSurvivesCLIExitUntilLock(t *testing.T) {
 	control = httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		remoteMu.Lock()
 		defer remoteMu.Unlock()
-		if r.URL.Path != "/v1/environment-vault" || r.Header.Get("Authorization") != "Bearer access-old" {
+		passkeys := r.Method == http.MethodGet && r.URL.Path == "/v1/environment-vault/passkey-keys"
+		if (r.URL.Path != "/v1/environment-vault" && !passkeys) || r.Header.Get("Authorization") != "Bearer access-old" {
 			t.Error("unexpected unauthenticated vault request")
 			w.WriteHeader(403)
 			return
 		}
 		w.Header().Set("Content-Type", "application/json")
 		w.Header().Set("Cache-Control", "no-store")
+		if passkeys {
+			_, _ = io.WriteString(w, `{"data":{"passkeys":[]}}`)
+			return
+		}
 		if r.Method == http.MethodPut {
 			var in struct {
 				Envelope string `json:"envelope"`
@@ -165,6 +171,21 @@ func TestHeadlessVaultUnlockSurvivesCLIExitUntilLock(t *testing.T) {
 	}
 	if err := manager("password").ChangePassword(ctx, password); !errors.Is(err, environmentmanager.ErrVaultLocked) {
 		t.Fatalf("locked management result=%v", err)
+	}
+	// Signing out locks too: nothing else would before the daemon ends.
+	if err := manager("unlock").Unlock(ctx, newPassword); err != nil {
+		t.Fatal(err)
+	}
+	if err := lockVaultAtSignOut(ctx, control.URL, b.Store); err != nil {
+		t.Fatal(err)
+	}
+	signedOut, err := b.Store.LoadPasswordVault(b.Issuer, b.AccountID)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer signedOut.Clear()
+	if len(signedOut.Payload) != 0 {
+		t.Fatal("signing out left the vault unlocked")
 	}
 	// The volatile backend creates neither an ENV journal nor mutation lock files.
 	err = filepath.WalkDir(root, func(path string, entry os.DirEntry, walkErr error) error {

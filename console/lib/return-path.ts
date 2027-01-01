@@ -11,3 +11,9 @@ export function safeReturnPath(value: string | null | undefined): string | undef
     return
   }
 }
+
+/** The code of the `pb` or phone sign-in that a return path leads to. */
+export const userCodeOf = (path: string | undefined) =>
+  path?.startsWith("/cli/authorize?")
+    ? /^[A-Za-z0-9-]{1,32}$/.exec(new URLSearchParams(path.slice(path.indexOf("?"))).get("code") ?? "")?.[0]
+    : undefined

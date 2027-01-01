@@ -66,7 +66,7 @@ func originHealthReports(request runtimewire.OriginHealthRequest, now time.Time)
 	}
 	reports := make([]tunnelv1.OriginRouteReport, 0, len(request.Routes))
 	for _, route := range request.Routes {
-		report := tunnelv1.OriginRouteReport{TunnelID: route.TunnelID, RouteID: route.RouteID, Code: route.Code, ObservedAt: now}
+		report := tunnelv1.OriginRouteReport{TunnelID: route.TunnelID, RouteID: route.RouteID, Code: route.Code, CertificatePin: route.CertificatePin, ObservedAt: now}
 		switch route.State {
 		case "reachable":
 			report.State = "ready"
@@ -74,8 +74,8 @@ func originHealthReports(request runtimewire.OriginHealthRequest, now time.Time)
 			report.State = "unreachable"
 		}
 		codeOK := report.State == "ready" && (route.Code == "" || route.Code == connectorprotocol.OriginUDPOverTCP) ||
-			report.State == "unreachable" && (route.Code == "refused" || route.Code == "timeout" || route.Code == "unreachable" || route.Code == "tls" || route.Code == "redirect_loop" || route.Code == "certificate_changed")
-		if report.State == "" || !codeOK || route.TunnelID == "" || route.RouteID == "" {
+			report.State == "unreachable" && (route.Code == "refused" || route.Code == "timeout" || route.Code == "unreachable" || route.Code == "tls" || route.Code == "redirect_loop" || route.Code == "certificate_changed" || route.Code == connectorprotocol.OriginBlocked)
+		if report.State == "" || !codeOK || route.CertificatePin != "" && (route.Code != connectorprotocol.OriginTLS || !connectorprotocol.ValidOriginTLSPin(route.CertificatePin)) || route.TunnelID == "" || route.RouteID == "" {
 			return nil, false
 		}
 		reports = append(reports, report)
@@ -104,7 +104,7 @@ func (h *Handler) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	maximum := int64(1 << 20)
-	if r.URL.Path == runtimewire.HostPath || r.URL.Path == runtimewire.HostTunnelsPath {
+	if r.URL.Path == runtimewire.HostPath {
 		maximum = 4096
 	}
 	if r.URL.Path == runtimewire.HostTunnelOriginHealthPath {
@@ -192,7 +192,12 @@ func (h *Handler) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 			serviceError(w, r, err)
 			return
 		}
-		raw, err := json.Marshal(map[string]any{"data": map[string]any{"tunnels": tunnels}})
+		gone, err := h.Service.GoneRoutes(r.Context(), proof, request.Captured)
+		if err != nil {
+			serviceError(w, r, err)
+			return
+		}
+		raw, err := json.Marshal(map[string]any{"data": map[string]any{"tunnels": tunnels, "gone_routes": gone}})
 		if err != nil || len(raw) > connectorprotocol.MaximumSnapshotBytes {
 			serviceError(w, r, errors.Join(ErrUnavailable, err, errors.New("engine tunnel list could not be encoded within the size limit")))
 			return

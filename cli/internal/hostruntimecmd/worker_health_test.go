@@ -27,8 +27,8 @@ func (f *flakyWorkerFeature) Health(context.Context) error {
 }
 func (*flakyWorkerFeature) Shutdown(context.Context) error { return nil }
 
-// One failed health call (a connection to the session owner reset at its idle close) no longer ends the worker,
-// and hostd with it; an owner that fails again right after still does (canary-a 2026-11-11 19:33).
+// One failed health call (a reset at the owner's idle close) does not end the worker; a second failure
+// right after does.
 func TestWorkerSurvivesOneFailedHealthCheck(t *testing.T) {
 	previous := workerHealthRetry
 	workerHealthRetry = time.Millisecond
@@ -43,7 +43,7 @@ func TestWorkerSurvivesOneFailedHealthCheck(t *testing.T) {
 	}
 }
 
-// The terminal-owner health call that fails because the whole process was frozen (SIGSTOP 134 s on Linux test VM) is
+// The terminal-owner health call that fails because the whole process was frozen (SIGSTOP) is
 // tried again with a fresh window instead of ending the worker and hostd with it.
 func TestWorkerSurvivesAHealthCheckThatFailedOnAFreeze(t *testing.T) {
 	previous := workerHealthRetry

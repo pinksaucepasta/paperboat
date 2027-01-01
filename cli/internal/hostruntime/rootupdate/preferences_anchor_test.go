@@ -7,9 +7,9 @@ import (
 	"github.com/pinksaucepasta/paperboat/cli/internal/hostruntime/autoupdate"
 )
 
-// Restored from main (updated/preferences_anchor_test.go): anchorWindow (rootupdate.go) records the window the
+// anchorWindow (rootupdate.go) records the window the
 // running version was last kept through, so a first window missed while asleep stays due instead of being read
-// as a version chosen outside a window and marked done without an install (smoke 1127 AU3/AU3M).
+// as a version chosen outside a window and marked done without an install.
 func TestMissedFirstWindowStaysDueAfterSettingsChange(t *testing.T) {
 	h := setup(t, oldVersion)
 	path := updatePath(maintenanceName)

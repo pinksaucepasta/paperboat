@@ -124,23 +124,28 @@ func runtimeStateRoot() (string, error) {
 // configuredMachineID only reads: opening the identity store makes a key and its directories when there are none, and on
 // Windows, where any account may create in ProgramData, that left state on a computer Paperboat was never installed on.
 func configuredMachineID() (string, error) {
+	registration, err := configuredRegistration()
+	return registration.MachineID, err
+}
+
+func configuredRegistration() (identity.Registration, error) {
 	stateRoot, err := runtimeStateRoot()
 	if err != nil {
-		return "", err
+		return identity.Registration{}, err
 	}
 	if _, err := os.Lstat(filepath.Join(stateRoot, "machine-registration.json")); errors.Is(err, os.ErrNotExist) {
-		return "", commandPreparationFailure{step: prepareMachineNotAdded, cause: err}
+		return identity.Registration{}, commandPreparationFailure{step: prepareMachineNotAdded, cause: err}
 	}
 	store, err := runtimeIdentityStore()
 	if err != nil {
-		return "", err
+		return identity.Registration{}, err
 	}
 	registration, err := store.Registration()
 	if errors.Is(err, os.ErrNotExist) {
-		return "", commandPreparationFailure{step: prepareMachineNotAdded, cause: err}
+		return identity.Registration{}, commandPreparationFailure{step: prepareMachineNotAdded, cause: err}
 	}
 	if err != nil || registration.MachineID == "" {
-		return "", commandPreparationFailure{step: prepareMachineRegistration, cause: err}
+		return identity.Registration{}, commandPreparationFailure{step: prepareMachineRegistration, cause: err}
 	}
-	return registration.MachineID, nil
+	return registration, nil
 }

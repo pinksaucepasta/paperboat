@@ -40,8 +40,8 @@ func TestUpdateAsksTheServiceAndSendsNoSource(t *testing.T) {
 	}
 }
 
-// Restores main 15fc66e584 TestUpdateFromSaysWhenItIsAlreadyOnThatVersion: the service answers with its outcome
-// record (no message), and pb says in a sentence that nothing changed, or from which version to which it updated.
+// The service answers with its outcome record (no message), and pb says in a sentence that nothing changed, or from
+// which version to which it updated.
 func TestUpdateFromSaysWhenItIsAlreadyOnThatVersion(t *testing.T) {
 	release := filepath.Join(t.TempDir(), "pb")
 	if err := os.WriteFile(release, []byte("release"), 0o600); err != nil {
@@ -67,7 +67,7 @@ func TestUpdateFromSaysWhenItIsAlreadyOnThatVersion(t *testing.T) {
 	}
 }
 
-// AB4: with a corrupt pending.json the service answers with the state it could read and the failure; pb update
+// With a corrupt pending.json the service answers with the state it could read and the failure; pb update
 // status shows that state (JSON and text), then still fails.
 func TestUpdateStatusShowsPartialStateBesideTheFailure(t *testing.T) {
 	original := adminDo

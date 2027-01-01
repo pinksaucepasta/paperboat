@@ -75,7 +75,7 @@ if __name__ == '__main__':
 
 
 class SignInLocation(unittest.TestCase):
-    """G-05 macos (golden 2026-12-17): the check looked in $HOME after the sign-in moved into the machine state."""
+    """G-05 macos: the check looked in $HOME after the sign-in moved into the machine state."""
 
     def test_the_mode_check_reads_where_pb_keeps_the_sign_in(self):
         import pathlib

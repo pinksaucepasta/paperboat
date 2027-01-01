@@ -8,7 +8,7 @@ import (
 	"github.com/pinksaucepasta/paperboat/server/internal/secrets"
 )
 
-// Audit log streaming to a SIEM (PLAN F19-10). Reads need audit.read; changes audit.stream.
+// Audit log streaming to a SIEM. Reads need audit.read; changes audit.stream.
 func registerAuditStreamRoutes(mux *http.ServeMux, s *auditstream.Service, read, write func(http.Handler) http.Handler) {
 	mux.Handle("GET /v1/teams/{team_id}/audit-streams", read(auditStream(s, "list")))
 	mux.Handle("PUT /v1/teams/{team_id}/audit-streams/{kind}", write(auditStream(s, "configure")))
@@ -62,7 +62,7 @@ func auditStream(s *auditstream.Service, action string) http.HandlerFunc {
 		case errors.Is(err, auditstream.ErrForbidden):
 			writeError(w, r, 403, "forbidden", auditstream.ErrForbidden.Error())
 		case errors.Is(err, auditstream.ErrNeedsTeam):
-			writeError(w, r, 409, "team_plan_required", "Audit log streaming is part of the Team plan.")
+			writeError(w, r, 409, "team_plan_required", "Audit log streaming is part of the Team plan. Upgrade in Billing to turn it on.")
 		default:
 			writeError(w, r, 503, "audit_stream_unavailable", "Audit log streaming is unavailable. Try again.", err)
 		}

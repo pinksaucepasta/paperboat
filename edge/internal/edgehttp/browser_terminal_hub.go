@@ -130,13 +130,10 @@ func (h *BrowserTerminalHub) MovedByHandOver(cause error) bool {
 	return h.handingOver
 }
 
-// HandOver is called the moment this edge process is released to its replacement. From then on a session the hub ends
-// is a move: its bridge tells the browser "moved" (4301), which reconnects at once to the replacement. An edge install
-// keeps every machine generation, so Moved alone cannot see it, and the old process's exit cut the connections
-// (WebSocket 1006). The usual end is the host's carrier detaching after the drain's goaway (the host is then already
-// on the replacement); grace is the backstop that moves the terminals still open, and Close cancels it. Prior art: the
-// WebSocket close code 1012 "Service Restart" (IANA registry) is the standard way to tell clients to reconnect after a
-// restart; the console already reattaches at once on our typed equivalent, 4301.
+// HandOver is called when this edge process is released to its replacement. From then on a session the
+// hub ends is a move: the browser gets "moved" (4301) and reconnects at once, instead of being cut by the
+// process exit (WebSocket 1006). The usual end is the host's carrier detaching after the drain's goaway;
+// grace is the backstop that moves the terminals still open, and Close cancels it.
 func (h *BrowserTerminalHub) HandOver(grace time.Duration) {
 	if h == nil {
 		return

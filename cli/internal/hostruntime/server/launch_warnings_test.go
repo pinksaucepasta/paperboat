@@ -29,8 +29,8 @@ func TestSuccessfulLaunchResultCarriesTheEnvironmentWarning(t *testing.T) {
 	}
 }
 
-// F21-11: a launch admitted from the host's own rules while Paperboat was unreachable says ENV needs Paperboat online,
-// not that delivery is pending; an undeliverable launch keeps its own code.
+// A launch admitted from the host's own rules while Paperboat was unreachable says ENV needs Paperboat
+// online, not that delivery is pending.
 func TestOfflineLaunchSaysEnvironmentNeedsPaperboatOnline(t *testing.T) {
 	ctx, notices := envinject.WithLaunchNotices(t.Context())
 	envinject.NoteLaunch(ctx, envinject.LaunchNoticePending)

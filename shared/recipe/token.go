@@ -11,8 +11,8 @@ import (
 	"github.com/pinksaucepasta/paperboat/shared/hybridkem"
 )
 
-// Token shape: "pbr_" + 10-character id + "_" + 52-character secret (32 random bytes), lowercase
-// base32, so secret scanners can find a leaked one (PLAN F26 section 6).
+// Token shape: "pbr_" + 10-character id + "_" + 52-character secret (32 random bytes), lowercase base32, so
+// secret scanners can find a leaked one.
 const (
 	TokenPrefix  = "pbr_"
 	idLength     = 10

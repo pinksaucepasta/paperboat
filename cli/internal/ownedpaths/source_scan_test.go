@@ -23,8 +23,8 @@ var (
 	hostdConstants = regexp.MustCompile(`(?m)^\s*(?:const\s+)?(\w+File)\s*=\s*("[^"]+")`)
 )
 
-// TestStateRootFilesAreOwned fails when code writes a name into the host runtime state root (or hostd's directory)
-// that ownedpaths does not list, so `pb uninstall` would leave it behind (G-32: renewal-backoff.json).
+// TestStateRootFilesAreOwned fails when code writes a name into the host runtime state root (or hostd's directory) that
+// ownedpaths does not list, so `pb uninstall` would leave it behind.
 func TestStateRootFilesAreOwned(t *testing.T) {
 	checked := 0
 	for directory, root := range stateRootWriters {

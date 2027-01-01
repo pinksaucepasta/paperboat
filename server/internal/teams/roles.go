@@ -3,9 +3,8 @@ package teams
 import "slices"
 
 // Permission is one administrative right in a team. Roles never imply using
-// machines, ENV or tunnels: the workspace policy decides use (PLAN
-// F18, F19). The SQL function paperboat.team_role_allows mirrors this matrix;
-// TestRoleMatrixMatchesSQL keeps them equal.
+// machines, ENV or tunnels: the workspace policy decides use. The SQL function
+// paperboat.team_role_allows mirrors this matrix; TestRoleMatrixMatchesSQL keeps them equal.
 type Permission string
 
 const (

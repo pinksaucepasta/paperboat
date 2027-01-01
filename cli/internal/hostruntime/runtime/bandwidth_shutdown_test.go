@@ -23,8 +23,8 @@ func (s refusingUsageSink) ReportNativeUsage(context.Context, []api.NativeUsageR
 	return s.err
 }
 
-// GO-51/GO-4H: the final eager report failing on the network (socket refused, control-plane deadline) lost nothing
-// (counters persist first) but failed daemon shutdown and became a Sentry error.
+// The final eager report failing on the network (socket refused, control-plane deadline) loses nothing
+// (counters persist first) and must not fail daemon shutdown or be reported as an error.
 func TestHostBandwidthShutdownIgnoresControlRequestFailure(t *testing.T) {
 	for _, cause := range []error{&net.OpError{Op: "dial", Net: "tcp", Err: errors.New("forbidden")}, context.DeadlineExceeded} {
 		recorder, err := bandwidth.Open(filepath.Join(t.TempDir(), "usage.json"), refusingUsageSink{cause}, nil)

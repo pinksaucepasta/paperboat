@@ -13,14 +13,14 @@ func (c Config) RedactedJSON() string {
 			redacted.Secrets.CertificateReferences[reference] = "[redacted]"
 		}
 	}
-	if redacted.Secrets.SMTPPassword != "" {
-		redacted.Secrets.SMTPPassword = "[redacted]"
+	if len(c.Secrets.SentryProjectDSNs) > 0 {
+		redacted.Secrets.SentryProjectDSNs = map[string]string{}
+		for project := range c.Secrets.SentryProjectDSNs {
+			redacted.Secrets.SentryProjectDSNs[project] = "[redacted]"
+		}
 	}
 	if redacted.Secrets.SentryAPIToken != "" {
 		redacted.Secrets.SentryAPIToken = "[redacted]"
-	}
-	if redacted.Secrets.PostHogPersonalKey != "" {
-		redacted.Secrets.PostHogPersonalKey = "[redacted]"
 	}
 	if redacted.Secrets.TestFixturesToken != "" {
 		redacted.Secrets.TestFixturesToken = "[redacted]"

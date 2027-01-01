@@ -533,9 +533,8 @@ func TestValidateMaterialAcceptsClientCLISetup(t *testing.T) {
 	}
 }
 
-// Pairing refused at the plan's machine limit (e5b0de26: 403 machine_limit_reached) names the
-// limit and the way out with an authored message, not "invalid machine bootstrap"; the server's own
-// text still never escapes.
+// Pairing refused at the plan's machine limit names the limit and the way out with an authored
+// message, not "invalid machine bootstrap"; the server's own text still never escapes.
 func TestCreatePairingAtTheMachineLimitNamesIt(t *testing.T) {
 	workspace, err := filepath.EvalSymlinks(t.TempDir())
 	if err != nil {
@@ -552,6 +551,34 @@ func TestCreatePairingAtTheMachineLimitNamesIt(t *testing.T) {
 	var refused *api.APIError
 	if !errors.As(err, &refused) || refused.Code != "machine_limit_reached" || !strings.Contains(refused.Message, "allows 100 machines") || strings.Contains(err.Error(), "SERVER_TEXT") || errors.Is(err, ErrInvalid) {
 		t.Fatalf("error = %v", err)
+	}
+}
+
+// An account whose person has not confirmed their email adds no computer: refused at once, also while the pairing waits.
+func TestPairingBeforeTheEmailIsConfirmedSaysHow(t *testing.T) {
+	workspace, err := filepath.EvalSymlinks(t.TempDir())
+	if err != nil {
+		t.Fatal(err)
+	}
+	calls := 0
+	server := httptest.NewTLSServer(http.HandlerFunc(func(writer http.ResponseWriter, _ *http.Request) {
+		calls++
+		writer.Header().Set("Content-Type", "application/json")
+		writer.WriteHeader(http.StatusForbidden)
+		_, _ = writer.Write([]byte(`{"error":{"code":"confirm_email_first","message":"SERVER_TEXT","details":{"email":"ada@example.test"}}}`))
+	}))
+	defer server.Close()
+	config := Config{ServerURL: server.URL, EnrollmentToken: "ABCDEFGHIJKLMNOPQRSTUVWXYZ234567ABCDEFGHIJKLMNOP", Alias: "Studio", WorkspaceRoot: workspace, Verifier: "ABCDEFGHIJKLMNOPQRSTUVWXYZ234567ABCDEFGHIJKLMNOP", PublicIdentityKey: testPublicIdentityKey, HTTP: server.Client()}
+	_, created := CreatePairing(t.Context(), config)
+	_, waited := WaitForMaterial(t.Context(), config, time.Now().Add(time.Minute), time.Millisecond)
+	for _, err := range []error{created, waited} {
+		var refused *api.APIError
+		if !errors.As(err, &refused) || refused.Code != api.ConfirmEmailFirstCode || !strings.Contains(refused.Message, "sign in once with ada@example.test") {
+			t.Fatalf("error = %v", err)
+		}
+	}
+	if calls != 2 {
+		t.Fatalf("%d requests, want one each", calls)
 	}
 }
 

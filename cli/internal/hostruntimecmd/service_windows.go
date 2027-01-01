@@ -3,7 +3,7 @@
 package hostruntimecmd
 
 // The elevated side of Windows operations that need an administrator. The one-service install itself runs in an
-// elevated pb (P4's UAC re-run, pair_install_windows.go); the bridge keeps the uninstall.
+// elevated pb (the UAC re-run, pair_install_windows.go); the bridge keeps the uninstall.
 
 import (
 	"context"

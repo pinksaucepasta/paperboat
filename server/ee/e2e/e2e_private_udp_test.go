@@ -1,12 +1,13 @@
 package e2e
 
 import (
-	"encoding/json"
 	"errors"
 	"fmt"
 	"strings"
 	"testing"
 	"time"
+
+	"github.com/pinksaucepasta/paperboat/shared/machineservices"
 )
 
 // e2eUDPServer answers every packet with itself on port 19132, as one game server or tunnel endpoint would, and a DNS
@@ -124,7 +125,10 @@ func TestE2EPrivateUDP(t *testing.T) {
 	}
 	echoes("UDP to "+publisher+"'s own port", machine.Address, 19132)
 
-	var nas struct{ Address, Ports string }
+	var nas struct {
+		Address string
+		Ports   machineservices.PortList
+	}
 	e.step("publish a LAN host with a UDP port", func() error {
 		return waitFor(60*time.Second, func() error {
 			return e.pbJSON(&nas, user, "service", "publish", publisher, lanNAS, "--name", "nas", "--ports", "19132/udp")
@@ -134,12 +138,12 @@ func TestE2EPrivateUDP(t *testing.T) {
 
 	e.step("the check of the host's common ports finds its DNS server", func() error {
 		return waitFor(60*time.Second, func() error {
-			var all json.RawMessage
+			var all []struct{ Ports machineservices.PortList }
 			if err := e.pbJSON(&all, user, "service", "ls", publisher); err != nil {
 				return err
 			}
-			if !strings.Contains(string(all), `"22,80,53/udp,19132/udp"`) {
-				return fmt.Errorf("the host's ports are not 22,80,53/udp,19132/udp: %s", lastBytes(string(all), 600))
+			if len(all) != 1 || all[0].Ports != "22,80,53/udp,19132/udp" {
+				return fmt.Errorf("the host's ports are not 22,80,53/udp,19132/udp: %+v", all)
 			}
 			return nil
 		})

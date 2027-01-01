@@ -4,9 +4,8 @@ package daemonrpc
 
 import "slices"
 
-// PeerUpdate is one machine of the signed-in account as the daemon's local access sees it: its name, its
-// local address and the ports it exports. It replaced the generated message of the deleted gRPC control sync
-// (F21-07); the getters are nil-safe like the generated ones.
+// PeerUpdate is one machine of the signed-in account as the daemon's local access sees it: its name,
+// its local address and the ports it exports. It keeps the generated messages' nil-safe getters.
 type PeerUpdate struct {
 	PeerId        string
 	Alias         string
@@ -25,6 +24,10 @@ type PeerUpdate struct {
 type ServiceUpdate struct {
 	ID, Name, Address, Ports string
 	SubnetHost               bool
+	// Names are the ones that lead to it here, without the domain (lanroute.Names); a subnet's host has its label under its machine.
+	Names []string
+	// Port is the one port of an app on another device: it has names for browsers, no address and no listeners.
+	Port int
 }
 
 func (p *PeerUpdate) GetServices() []ServiceUpdate {

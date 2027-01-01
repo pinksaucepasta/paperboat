@@ -18,6 +18,7 @@ import (
 
 	"github.com/pinksaucepasta/paperboat/server/internal/ingressprojection"
 	"github.com/pinksaucepasta/paperboat/server/internal/limits"
+	"github.com/pinksaucepasta/paperboat/shared/relayshare"
 )
 
 // HTTP01Source supplies the http-01 responses an edge must serve. ForEdge also
@@ -35,6 +36,8 @@ func (s *EdgeService) handleIngress(w http.ResponseWriter, r *http.Request) {
 		// Version is the version of the answer the edge holds; when it is still current only fresh
 		// times come back (F21-38).
 		Version string `json:"version,omitempty"`
+		// Demand is what each throttled workspace asked of this edge, in bytes per second (assignThrottleRates).
+		Demand map[string]relayshare.Demand `json:"throttle_demand,omitempty"`
 	}
 	if !s.decode(w, r, &input) {
 		return
@@ -42,6 +45,12 @@ func (s *EdgeService) handleIngress(w http.ResponseWriter, r *http.Request) {
 	if wire.ValidateIdentifier(input.NodeID) != nil || wire.ValidateOpaqueEpoch(input.ProcessEpoch) != nil {
 		writeEdgeError(w, r, http.StatusBadRequest, "invalid_request", false, 0)
 		return
+	}
+	for _, d := range input.Demand {
+		if !validRate(d.Offered) || !validRate(d.Held) {
+			writeEdgeError(w, r, http.StatusBadRequest, "invalid_request", false, 0)
+			return
+		}
 	}
 	// Only a verified public edge is served ingress decisions. A relay, or an edge whose public ingress has not
 	// been verified, gets a clear final answer instead of a retryable 5xx it would keep polling.
@@ -52,7 +61,7 @@ func (s *EdgeService) handleIngress(w http.ResponseWriter, r *http.Request) {
 		writeEdgeError(w, r, http.StatusConflict, state, false, 0)
 		return
 	}
-	decisions, throttled, blocked, ipRules, offline, unavailable, err := s.ingressProjection(r.Context(), input.NodeID, input.ProcessEpoch, false)
+	decisions, throttled, blocked, ipRules, offline, unavailable, err := s.ingressProjection(r.Context(), input.NodeID, input.ProcessEpoch, false, input.Demand)
 	if err != nil {
 		writeEdgeError(w, r, http.StatusServiceUnavailable, "control_unavailable", true, 1000, err)
 		return
@@ -63,36 +72,36 @@ func (s *EdgeService) handleIngress(w http.ResponseWriter, r *http.Request) {
 	if s.http01 != nil {
 		responses = s.http01.ForEdge(input.NodeID)
 	}
-	entry, err := s.entry(r.Context(), input.NodeID)
+	entries, err := s.entries(r.Context(), input.NodeID)
 	if err != nil {
 		writeEdgeError(w, r, http.StatusServiceUnavailable, "control_unavailable", true, 1000, err)
 		return
 	}
-	version := wire.IngressVersion(decisions, throttled, blocked, ipRules, offline, unavailable, responses, entry)
+	version := wire.IngressVersion(decisions, throttled, blocked, ipRules, offline, unavailable, responses, entries)
 	if input.Version == version {
 		expires := make([]time.Time, len(decisions))
 		for i, d := range decisions {
 			expires[i] = d.ExpiresAt
 		}
-		writeEdgeSnapshot(w, r, map[string]any{"complete": true, "unchanged": true, "version": version, "issued_at": latestIssuedAt(decisions), "expires_at": expires})
+		writeEdgeSnapshot(w, r, map[string]any{"complete": true, "unchanged": true, "version": version, "issued_at": latestIssuedAt(decisions), "expires_at": expires, "throttled": throttled})
 		return
 	}
-	snapshotBody := map[string]any{"complete": true, "version": version, "decisions": decisions, "throttled": throttled, "blocked": blocked, "ip_rules": ipRules, "offline": offline, "unavailable": unavailable, "entry": entry}
+	snapshotBody := map[string]any{"complete": true, "version": version, "decisions": decisions, "throttled": throttled, "blocked": blocked, "ip_rules": ipRules, "offline": offline, "unavailable": unavailable, "entries": entries}
 	if s.http01 != nil {
 		snapshotBody["http01_responses"] = responses
 	}
 	writeEdgeSnapshot(w, r, snapshotBody)
 }
 
-// entry is the edge's region: the TCP and UDP tunnels that come in there are the ones it listens for.
-func (s *EdgeService) entry(ctx context.Context, nodeID string) (entry string, err error) {
-	err = s.store.Pool().QueryRow(ctx, `SELECT coalesce((SELECT region FROM paperboat.control_tunnel_nodes WHERE id=$1),'')`, nodeID).Scan(&entry)
-	return entry, err
+// entries are the regions of the TCP and UDP tunnels the edge listens for, as edge_entry_v1 names them to it.
+func (s *EdgeService) entries(ctx context.Context, nodeID string) (entries []string, err error) {
+	err = s.store.Pool().QueryRow(ctx, `SELECT paperboat.node_entries_v1($1)`, nodeID).Scan(&entries)
+	return entries, err
 }
 
 // ingressProjection is the database work behind one desired-state answer: the node's decisions, the throttles
 // and takedowns that withhold some of them, the owners' IP rules and the tunnels whose owner is offline.
-func (s *EdgeService) ingressProjection(ctx context.Context, nodeID, epoch string, readOnly bool) (decisions []wire.IngressDecision, throttled []wire.IngressThrottle, blocked []wire.IngressBlock, ipRules []wire.IngressIPRule, offline []wire.IngressOffline, unavailable []wire.IngressUnavailable, err error) {
+func (s *EdgeService) ingressProjection(ctx context.Context, nodeID, epoch string, readOnly bool, demand map[string]relayshare.Demand) (decisions []wire.IngressDecision, throttled []wire.IngressThrottle, blocked []wire.IngressBlock, ipRules []wire.IngressIPRule, offline []wire.IngressOffline, unavailable []wire.IngressUnavailable, err error) {
 	quota, _ := s.scopedBandwidth.(accountingauthority.QuotaChecker)
 	decisions, err = (ingressprojection.SQLIngressSource{DB: s.store, Quota: quota, Throttled: &throttled, Unavailable: &unavailable, ReadOnly: readOnly}).Edge(ctx, nodeID, epoch)
 	if err != nil {
@@ -114,7 +123,11 @@ func (s *EdgeService) ingressProjection(ctx context.Context, nodeID, epoch strin
 			return nil, nil, nil, nil, nil, nil, err
 		}
 		throttled = s.addFileThrottles(ctx, attached, throttled)
-		if err = s.assignThrottleRates(ctx, throttled); err != nil {
+		reporting := nodeID
+		if readOnly { // nobody asked: no edge reports with it
+			reporting = ""
+		}
+		if err = s.assignThrottleRates(ctx, reporting, demand, throttled); err != nil {
 			return nil, nil, nil, nil, nil, nil, err
 		}
 		throttled = s.addTerminalCaps(attached, throttled)
@@ -183,7 +196,7 @@ func (s *EdgeService) addFileThrottles(ctx context.Context, attached []attachedT
 // (config.FairUse.TerminalMbit divided by the edges the workspace's terminals are attached on), so all the workspace's typing and output
 // together stays under the cap however many sessions or edges carry it. The cap is anti-abuse only; file transfers are not under it.
 func (s *EdgeService) addTerminalCaps(attached []attachedTerminal, throttled []wire.IngressThrottle) []wire.IngressThrottle {
-	capBytes := int64(s.fairUse.TerminalMbit * 125_000)
+	capBytes := int64(s.fairUse.TerminalMbit * bytesPerMbit)
 	for _, t := range attached {
 		throttled = append(throttled, wire.IngressThrottle{Hostname: t.host, Workspace: t.workspace, BytesPerSecond: max(capBytes/max(t.edges, 1), minThrottleBytesPerSecond), Terminal: true})
 	}
@@ -193,36 +206,53 @@ func (s *EdgeService) addTerminalCaps(attached []attachedTerminal, throttled []w
 // minThrottleBytesPerSecond keeps one edge's share of a throttled workspace able to move a request at all.
 const minThrottleBytesPerSecond = 1024
 
-// assignThrottleRates gives each throttle entry this edge's share of its workspace's slow speed: its plan's
-// rate (limits.PlanSet.SlowMbit) divided by the number of edges that carry the workspace, so the workspace as a whole stays at the
-// plan's rate however many edges serve it (an idle edge's share is not handed to the busy one).
-// shortcut: the share is fixed per snapshot, not rebalanced by live use; rebalance if workspaces regularly span edges unevenly.
-func (s *EdgeService) assignThrottleRates(ctx context.Context, throttled []wire.IngressThrottle) error {
-	rates := map[string]int64{}
-	for i := range throttled {
-		workspace := throttled[i].Workspace
-		rate, known := rates[workspace]
-		if !known {
-			var paid, team bool
-			var edges int64
-			if err := s.store.SQL().QueryRowContext(ctx, `SELECT
+// assignThrottleRates gives each throttle entry node's share of its workspace's slow speed: its plan's rate
+// (limits.PlanSet.SlowMbit) divided among the edges that carry the workspace by what each reports is asked of it (demand,
+// relayDemandBook), so the busy edge gets nearly all of it and the workspace as a whole stays at the plan's rate. Until every
+// edge that carries it has reported, and without a node, each gets an even share.
+func (s *EdgeService) assignThrottleRates(ctx context.Context, node string, demand map[string]relayshare.Demand, throttled []wire.IngressThrottle) error {
+	type speed struct{ whole, edges int64 }
+	speeds, plan := map[string]speed{}, map[string]float64{}
+	for _, entry := range throttled {
+		workspace := entry.Workspace
+		if _, known := speeds[workspace]; known {
+			continue
+		}
+		var paid, team bool
+		var edges int64
+		if err := s.store.SQL().QueryRowContext(ctx, `SELECT
  coalesce((SELECT w.product_code IS NOT NULL AND billing_workspace_paid_until(w)>now() FROM billing_workspaces w WHERE w.id=$1),false),starts_with($1,'team:'),
  (SELECT count(DISTINCT a.edge_node_id) FROM usage_accounting_authorities a WHERE a.workspace_id=$1 AND a.admission_expires_at>now())`, workspace).Scan(&paid, &team, &edges); err != nil {
-				return err
-			}
-			plan := limits.Free
-			if paid && team {
-				plan = limits.Team
-			} else if paid {
-				plan = limits.Pro
-			}
-			rate = max(limits.ForPlan(plan).SlowBytesPerSecond()/max(edges, 1), minThrottleBytesPerSecond)
-			rates[workspace] = rate
+			return err
 		}
-		throttled[i].BytesPerSecond = rate
+		name := limits.Free
+		if paid && team {
+			name = limits.Team
+		} else if paid {
+			name = limits.Pro
+		}
+		speeds[workspace] = speed{limits.ForPlan(name).SlowBytesPerSecond(), max(edges, 1)}
+		plan[workspace] = float64(speeds[workspace].whole) / bytesPerMbit
+	}
+	var shares map[string]float64
+	if node != "" {
+		shares = s.edgeDemand.divide(node, demand, plan, s.clock())
+	}
+	for i := range throttled {
+		workspace := throttled[i].Workspace
+		of := speeds[workspace]
+		rate := of.whole / of.edges
+		if of.edges > 1 && s.edgeDemand.reported(workspace) >= of.edges {
+			if share, shared := shares[workspace]; shared {
+				rate = int64(share * bytesPerMbit)
+			}
+		}
+		throttled[i].BytesPerSecond = max(rate, minThrottleBytesPerSecond)
 	}
 	return nil
 }
+
+const bytesPerMbit = 125_000
 
 // offlineTunnels lists the hostnames of each active HTTP tunnel whose machine stopped serving it: every
 // runtime carrier of the machine ended after it was ready (the machine stopped or its daemon is restarting: seconds,
@@ -236,12 +266,12 @@ func offlineTunnels(ctx context.Context, store *db.DB, nodeID string) ([]wire.In
 	rows, err := store.Pool().Query(ctx, `SELECT DISTINCT publication.hostname FROM tunnels t
 LEFT JOIN tunnel_leases l ON l.tunnel_id=t.id
 JOIN endpoints e ON e.tunnel_id=t.id AND e.desired_state='active'
-JOIN users owner ON owner.id=t.account_id AND owner.status='active'
 JOIN user_machines m ON m.id=e.agent_machine_id
+JOIN users owner ON owner.id=t.account_id AND (owner.status='active' OR m.owner_team_id=t.owner_team_id)
 JOIN LATERAL (
  SELECT substring(t.stable_endpoint from 9) AS hostname WHERE paperboat.workspace_edge_mode(t.account_id,t.owner_team_id)='managed-only'
  UNION ALL
- SELECT d.hostname FROM tunnel_domains d WHERE d.tunnel_id=t.id AND d.match_type='exact'
+ SELECT d.hostname FROM tunnel_domains d WHERE d.tunnel_id=t.id
  AND d.deleted_at IS NULL AND EXISTS(SELECT 1 FROM paperboat.workspace_domains wd WHERE wd.id=d.workspace_domain_id AND wd.ownership_state='verified') AND d.conflict_state='clear'
  AND paperboat.tunnel_domain_certificate_serves(d.certificate_state,d.certificate_reference,d.certificate_expires_at)
 ) publication ON true
@@ -300,7 +330,7 @@ func (s *EdgeService) Warm(ctx context.Context, parallel int) error {
 			go func() {
 				defer safego.Report()
 				defer wg.Done()
-				if _, _, _, _, _, _, err := s.ingressProjection(ctx, n.id, n.epoch, true); err != nil {
+				if _, _, _, _, _, _, err := s.ingressProjection(ctx, n.id, n.epoch, true, nil); err != nil {
 					failures <- err
 				}
 			}()
@@ -349,7 +379,7 @@ func (s *EdgeService) ingressNodeState(ctx context.Context, nodeID string) (stri
 
 // withholdBlocked removes the decisions and throttles of hostnames an operator took down
 // (publication_blocks) and returns those hostnames, so the edge answers the takedown page without
-// contacting the origin. A name is listed only when this edge has a decision for it. The
+// contacting the origin. A name is listed only when this edge has a decision for it, or for the wildcard over it. The
 // hostnames of tunnels owned by a banned account or team are listed whether or not
 // this edge holds a decision for them: their machines lost access, so a decision may be gone already,
 // and the edge must still answer the takedown page rather than "this address does not exist".
@@ -361,7 +391,8 @@ func withholdBlocked(ctx context.Context, store *db.DB, decisions *[]wire.Ingres
 	blocked := []wire.IngressBlock{}
 	taken := map[string]bool{}
 	if len(names) > 0 {
-		rows, err := store.Pool().Query(ctx, `SELECT hostname, legal FROM publication_blocks WHERE blocked AND hostname = ANY($1::text[])`, names)
+		rows, err := store.Pool().Query(ctx, `SELECT hostname, legal FROM publication_blocks WHERE blocked AND (hostname = ANY($1::text[])
+ OR '*.'||substring(hostname from strpos(hostname,'.')+1) = ANY($1::text[]))`, names)
 		if err != nil {
 			return nil, err
 		}
@@ -408,9 +439,9 @@ var bannedOwnerHostnamesSQL = `SELECT DISTINCT hostname FROM (
 
 ) h WHERE hostname IS NOT NULL ORDER BY hostname`
 
-// bannedOwner is the SQL test that the account or team owning alias's row is under a running ban.
+// bannedOwner is the SQL test that the owner of alias's row, a team or else an account, is under a running ban.
 func bannedOwner(alias string) string {
-	return `(` + alias + `.account_id = ANY(ARRAY(SELECT subject_id FROM bans WHERE lifted_at IS NULL AND subject_kind='user'))
+	return `(` + alias + `.owner_team_id IS NULL AND ` + alias + `.account_id = ANY(ARRAY(SELECT subject_id FROM bans WHERE lifted_at IS NULL AND subject_kind='user'))
    OR ` + alias + `.owner_team_id = ANY(ARRAY(SELECT subject_id FROM bans WHERE lifted_at IS NULL AND subject_kind='team')))`
 }
 
@@ -464,10 +495,6 @@ WHERE r.id = ANY($1::text[])`, routes)
 	if err := rows.Err(); err != nil {
 		return nil, err
 	}
-	free, err := freeOwnedRoutes(ctx, store, routes)
-	if err != nil {
-		return nil, err
-	}
 	marks, err := publicLinkMarks(ctx, store, routes)
 	if err != nil {
 		return nil, err
@@ -481,11 +508,10 @@ WHERE r.id = ANY($1::text[])`, routes)
 		if marks[key].listed && d.Binding.Audience == "public" {
 			listed = []string{d.Binding.RouteID}
 		}
-		if !ok && !free[key] && !navigation && listed == nil {
+		if !ok && !navigation && listed == nil {
 			continue
 		}
 		if i, dup := seen[d.Binding.Hostname]; dup {
-			rules[i].FreeRequests = rules[i].FreeRequests || free[key]
 			rules[i].NavigationGated = rules[i].NavigationGated || navigation
 			if listed != nil && !slices.Contains(rules[i].ListedRoutes, listed[0]) {
 				rules[i].ListedRoutes = append(rules[i].ListedRoutes, listed[0])
@@ -493,7 +519,7 @@ WHERE r.id = ANY($1::text[])`, routes)
 			continue
 		}
 		seen[d.Binding.Hostname] = len(rules)
-		rules = append(rules, wire.IngressIPRule{Hostname: d.Binding.Hostname, Allow: l.allow, Deny: l.deny, FreeRequests: free[key], NavigationGated: navigation, ListedRoutes: listed})
+		rules = append(rules, wire.IngressIPRule{Hostname: d.Binding.Hostname, Allow: l.allow, Deny: l.deny, NavigationGated: navigation, ListedRoutes: listed})
 	}
 	return rules, nil
 }
@@ -522,26 +548,4 @@ WHERE r.id = ANY($1::text[]) AND r.protocol='http' AND t.access_mode='public'`, 
 		marks[id] = m
 	}
 	return marks, rows.Err()
-}
-
-// freeOwnedRoutes picks, from the routes of an edge's decisions, those a Free account owns: not owned by a team, and the
-// owner has no paid personal plan (the plan test of planlimits.planTx).
-// The edge applies the Free request rates to exactly these (edgelimits.FreeRequests).
-func freeOwnedRoutes(ctx context.Context, store *db.DB, routes []string) (map[string]bool, error) {
-	rows, err := store.Pool().Query(ctx, `SELECT r.id FROM tunnel_routes r JOIN tunnels t ON t.id=r.tunnel_id
-WHERE r.id = ANY($1::text[]) AND t.owner_team_id IS NULL AND coalesce((SELECT w.product_code FROM billing_workspaces w
- WHERE w.user_id=t.account_id AND w.team_id IS NULL AND billing_workspace_paid_until(w)>now()),'') NOT LIKE 'pro-%'`, routes)
-	if err != nil {
-		return nil, err
-	}
-	defer rows.Close()
-	free := map[string]bool{}
-	for rows.Next() {
-		var id string
-		if err := rows.Scan(&id); err != nil {
-			return nil, err
-		}
-		free[id] = true
-	}
-	return free, rows.Err()
 }

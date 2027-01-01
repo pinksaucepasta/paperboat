@@ -318,12 +318,12 @@ def api_token_request(path, method='GET'):
         return response.status
 
 
-def write_machine_file(repository_id, local, automatic='true'):
+def write_machine_file(repository, local, automatic='true'):
     MACHINE_FILE.parent.mkdir(parents=True, exist_ok=True)
     # json.dumps escapes a Windows path's backslashes
     MACHINE_FILE.write_text(json.dumps({
-        'version': 1, 'enabled': True, 'automatic_updates': automatic == 'true', 'mode': 'bidirectional',
-        'pull': {'repository_id': repository_id}, 'push': {'repository_id': repository_id},
+        'automatic_updates': automatic == 'true', 'mode': 'bidirectional',
+        'pull': {'repository': repository}, 'push': {'repository': repository},
         'paths': {'cfg/value.txt': {'local_path': str(local), 'kind': 'file'}}}))
     private(MACHINE_FILE)
 
@@ -384,7 +384,7 @@ def main():
         machine_root.mkdir()
     managed = machine_root / 'managed.txt'
     try:
-        # ---- F11-01: connect, list, credentials ----
+        # ---- Connect, list, credentials ----
         local_bare = new_bare('local', 'seed local\n')
         local_url = str(on_device(local_bare, machine_root) if DEVICE else local_bare)
         http_port = fixture.start_http(ROOT)
@@ -404,6 +404,9 @@ def main():
             profiles = {'http': profile}
             if ssh_error is None:
                 profiles['ssh'] = json.dumps({'transport': 'ssh', 'auth': 'ssh', 'ssh_key_file': str(ssh_key), 'known_hosts_file': str(known_hosts), 'username': getpass.getuser()})
+            for stale in pb_json('config', 'repository', 'list')['repositories']:  # an ended run's still has the name
+                if stale['display_name'].startswith('lifecycle-'):
+                    api_token_request('/v1/config-repositories/' + stale['id'], 'DELETE')
             for name, url in (('local', local_url), ('http', http_url)) + ((('ssh', ssh_url),) if ssh_error is None else ()):
                 extra = ('--credentials-file', '-') if name in profiles else ()
                 data = pb_json('config', 'repository', 'connect', url, '--name', 'lifecycle-' + name, *extra, stdin=profiles.get(name))
@@ -416,36 +419,36 @@ def main():
         check('F11-01 connect+list local/http/ssh', connect_all)
 
         def credentials():
-            saved = pb_json('config', 'repository', 'credentials', 'set', repositories['http'], '--file', '-', stdin=profile)
+            saved = pb_json('config', 'repository', 'credentials', 'set', 'lifecycle-http', '--file', '-', stdin=profile)
             assert saved['state'] == 'saved', saved
             assert credentials_private(), 'credential profile files are not owner-only'
             assert fixture.password not in json.dumps(saved) and fixture.password not in pb('config', 'repository', 'list').stdout
             if ssh_error is None:
                 ssh_profile = json.dumps({'transport': 'ssh', 'auth': 'ssh', 'ssh_key_file': str(ssh_key), 'known_hosts_file': str(known_hosts), 'username': getpass.getuser()})
-                assert pb_json('config', 'repository', 'credentials', 'set', repositories['ssh'], '--file', '-', stdin=ssh_profile)['state'] == 'saved'
-            write_machine_file(repositories['http'], managed)
+                assert pb_json('config', 'repository', 'credentials', 'set', 'lifecycle-ssh', '--file', '-', stdin=ssh_profile)['state'] == 'saved'
+            write_machine_file('lifecycle-http', managed)
             assert pb_json('config', 'sync', 'validate')['pull_repository_id'] == repositories['http']
-            removed = pb_json('config', 'repository', 'credentials', 'remove', repositories['http'])
+            removed = pb_json('config', 'repository', 'credentials', 'remove', 'lifecycle-http')
             assert removed, removed
             refused = pb('config', 'sync', 'validate', '--json')
             assert 'credentials' in refused.stdout.lower(), 'validate without credentials did not name the credentials: ' + refused.stdout[:200]
-            pb_json('config', 'repository', 'credentials', 'set', repositories['http'], '--file', '-', stdin=profile)
+            pb_json('config', 'repository', 'credentials', 'set', 'lifecycle-http', '--file', '-', stdin=profile)
             assert pb_json('config', 'sync', 'validate')['pull_repository_id'] == repositories['http']
             return 'set, private, removed -> named, set again'
         check('F11-01 credentials set/remove (http)', credentials)
         if ssh_error is None:
             def ssh_validate():
-                write_machine_file(repositories['ssh'], managed)
+                write_machine_file('lifecycle-ssh', managed)
                 assert pb_json('config', 'sync', 'validate')['pull_repository_id'] == repositories['ssh']
             check('F11-01 ssh repository validates with a key profile', ssh_validate)
         else:
             results['F11-01 ssh repository validates with a key profile'] = 'SKIP'
             print('SKIP F11-01 ssh: ' + ssh_error)
 
-        # ---- F11-02 and F11-03 on the local repository, then the http one ----
+        # ---- Conflicts and review: the local repository, then the http one ----
         def assign(name, bare):
             managed.unlink(missing_ok=True)
-            write_machine_file(repositories[name], managed)
+            write_machine_file('lifecycle-' + name, managed)
             projection = pb_json('config', 'sync', 'validate')
             assert projection['pull_repository_id'] == repositories[name] and projection['mode'] == 'bidirectional'
             apply_configuration()
@@ -465,7 +468,7 @@ def main():
         # approval flow: automatic updates off
         def approval():
             managed.unlink(missing_ok=True)
-            write_machine_file(repositories['local'], managed, automatic='false')
+            write_machine_file('lifecycle-local', managed, automatic='false')
             apply_configuration()
             wait('first review', lambda: my_status(alias).get('error_code') == 'review_required')
             assert not managed.exists(), 'applied before approval'
@@ -479,7 +482,7 @@ def main():
             wait('approved revision applied', lambda: read(managed) == 'needs approval\n')
             return 'review_required -> approve -> applied (initial and later revision)'
         check('F11-03 review required then approve', approval)
-        write_machine_file(repositories['local'], managed)
+        write_machine_file('lifecycle-local', managed)
         apply_configuration()
 
         def mine():
@@ -511,11 +514,10 @@ def main():
         check('F11-03 conflict: list/show/resolve --keep machine',
               lambda: conflict_flow('machine', 'machine B\n', 'repository B\n', 'machine B\n'))
 
-        # ---- F11-04: force, unassign ----
-        # Both sides change while the daemon is stopped, as make_conflict does: with it running, a publish can land inside
-        # the edit (on Windows the repository is copied file by file for a minute or more), the repository edit then
-        # follows the published one and sync rightly pulls it over the machine, so force push had nothing to push
-        # (P-11, G-22 windows). The checks are about force winning over a change on the other side.
+        # ---- Force, unassign ----
+        # Both sides change while the daemon is stopped, as make_conflict does: with it running, a publish can land inside the
+        # edit, the repository edit then follows the published one and sync rightly pulls it over the machine, so force push
+        # had nothing to push. The checks are about force winning over a change on the other side.
         def both_sides(machine_text, repository_text):
             pause_sync()
             try:
@@ -523,7 +525,7 @@ def main():
                 edit_repository(local_bare, repository_text)
             finally:
                 resume_sync()
-            # the restarted machine has no remote revision until it reports one; force needs it (G-22 linux)
+            # the restarted machine has no remote revision until it reports one; force needs it
             wait('the machine reports its repository revision', lambda: my_status(alias).get('remote_revision'))
 
         def force_pull():

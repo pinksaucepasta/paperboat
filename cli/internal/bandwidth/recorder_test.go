@@ -349,8 +349,8 @@ func TestFlushPreservesPrivateStorageAndDeliveryCauses(t *testing.T) {
 	}
 }
 
-// PR-03: one report at start, then only changes, at most one per batchInterval; an idle recorder
-// sends nothing however long it runs.
+// One report at start, then only changes, at most one per batchInterval; an idle recorder sends
+// nothing.
 func TestIdleRecorderReportsOnceThenOnlyChangesBatched(t *testing.T) {
 	sink := &testSink{}
 	r := newTestRecorder(t, sink)
@@ -392,8 +392,8 @@ func TestIdleRecorderReportsOnceThenOnlyChangesBatched(t *testing.T) {
 	}
 }
 
-// A machine whose clock is 10 minutes ahead meters on the server's clock: the server refuses a report whose interval is
-// in its future, and the recorder then resends the same refused batch forever (X-27).
+// The recorder meters on the server's clock: the server refuses a report whose interval is in its
+// future, and the same batch would be resent forever.
 func TestUsageIntervalsAreOnTheServerClock(t *testing.T) {
 	sent := time.Now()
 	serverclock.Observe(sent.Add(-10*time.Minute).UTC().Format(http.TimeFormat), sent, sent) // the machine's clock is 10 minutes ahead

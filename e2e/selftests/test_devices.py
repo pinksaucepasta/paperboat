@@ -13,12 +13,12 @@ from e2e.core import verdict as V
 from e2e.fixtures import build, devices, pool
 from e2e.platforms import base, guard
 
-BOARD = '''linuxpool-1 up held 59m another lane
+BOARD = '''linuxpool-1 up held 59m another job
 linuxpool-2 down FREE
 linuxpool-3 up FREE
 linuxpool-41 up FREE
 macpool-5 up FREE
-pbvm2 up held 10m other
+lane2 up held 10m other
 '''
 
 
@@ -78,7 +78,7 @@ class Board(unittest.TestCase):
             with self.assertRaises(V.SetupError):
                 pool.require_lease(Host('lease-left 100\n'), 'linuxpool-25', 600)
             self.assertEqual(pool.require_lease(Host(''), 'winpool-3', 600), 9000)
-            # No circlepool host lives a 4800 s cell (G-40): refused however long its lease looks; a 1800 s ask is capped as before.
+            # No circlepool host lives a 4800 s cell: refused however long its lease looks; a 1800 s ask is capped.
             with self.assertRaises(V.SetupError):
                 pool.require_lease(Host('lease-left 3500\n'), 'circlepool-16', 4800)
             self.assertEqual(pool.require_lease(Host('lease-left 3500\n'), 'circlepool-16', 3000), 3500)
@@ -87,7 +87,7 @@ class Board(unittest.TestCase):
         with tempfile.TemporaryDirectory() as locks:
             owner = Path(locks) / 'linuxpool-3'
             owner.mkdir()
-            (owner / 'owner').write_text('another lane\n')
+            (owner / 'owner').write_text('another job\n')
             calls = []
             with mock.patch.object(pool, 'LOCKS', Path(locks)), \
                     mock.patch.object(pool, 'run_tool', side_effect=lambda *a, **k: calls.append(a) or Done()):
@@ -198,7 +198,7 @@ class StaticPool(unittest.TestCase):
                 self.assertEqual(pool.candidates('macpool', 60, {}), ['az-mac', 'macpool-5'])  # no reboot Mac: as usual
 
     def test_a_line_that_cannot_be_read_is_setup_error_without_quoting_it(self):
-        for line in ('pbvm1 pbvm1', 'pbvm1 pbvm1 debian', 'linuxpool-3 x linux', 'a -oProxyCommand=x linux',
+        for line in ('lane1 lane1', 'lane1 lane1 debian', 'linuxpool-3 x linux', 'a -oProxyCommand=x linux',
                      'a b;c linux', 'a b linux extra', 'a b linux reboot extra', 'x y linux\nx z linux'):
             self.path.write_text(line + '\n')
             with self.assertRaises(V.SetupError) as caught:
@@ -223,7 +223,7 @@ class Recorder:
 
 
 class DestructiveGuard(unittest.TestCase):
-    """pbvm* and apple carry live installations: nothing here may ever claim, address or wipe them."""
+    """The live_hosts machines carry live installations: nothing here may ever claim, address or wipe them."""
 
     def setUp(self):
         directory = tempfile.TemporaryDirectory()
@@ -246,7 +246,7 @@ class DestructiveGuard(unittest.TestCase):
             guard.require_golden('az-1', alias)
 
     def test_every_other_name_is_refused_and_named(self):
-        for name in ('pbvm1', 'pbvm2', 'pbvm3', 'pbvm4', 'hermes', 'apple', 'oracle', 'anvit', 'myhost', 'linuxpool',
+        for name in ('lane1', 'lane2', 'lane3', 'lane4', 'desk', 'ctl', 'edge1', 'myhost', 'linuxpool',
                      'linuxpool-', 'linuxpool-3x', 'linuxpool-3 ', 'xlinuxpool-3', 'AZ-1', 'az1', 'my-az-1'):
             with self.assertRaisesRegex(V.SetupError, 'refusing ' + name.strip()):
                 guard.require_golden(name, name)
@@ -254,7 +254,7 @@ class DestructiveGuard(unittest.TestCase):
             with self.assertRaisesRegex(V.SetupError, 'not claimed'):
                 guard.require_golden(name, 'linuxpool-3')
 
-    def test_the_operators_live_hosts_are_refused_too(self):
+    def test_the_operators_live_hosts_are_read_each_time(self):
         with tempfile.TemporaryDirectory() as tmp:
             settings = Path(tmp) / 'targets.json'
             settings.write_text('{"live_hosts": ["Workbox"]}')
@@ -263,17 +263,23 @@ class DestructiveGuard(unittest.TestCase):
                 with self.assertRaisesRegex(V.SetupError, 'refusing'):
                     guard.require_golden('az-1', 'tester@workbox2.example.test')
 
-    def test_an_az_entry_cannot_disguise_a_lane_host_by_its_alias(self):
-        for alias in ('pbvm2', 'ubuntu@pbvm3', 'runner@pbvm4.tail0000.example.test', 'PBVM2', 'pbvm2-azure', 'hermes',
-                      'runner@oracle', 'apple', 'ubuntu@anvit', 'oracle', '-oProxyCommand=x', ''):
+    def test_without_live_hosts_no_az_machine_is_golden(self):
+        with mock.patch.object(guard, 'live_hosts', lambda: ()):
+            with self.assertRaisesRegex(V.SetupError, 'live_hosts is not set'):
+                guard.require_golden('az-1', 'az-1')
+            guard.require_golden('linuxpool-1', 'linuxpool-1')
+
+    def test_an_az_entry_cannot_disguise_a_live_host_by_its_alias(self):
+        for alias in ('lane2', 'ubuntu@lane3', 'runner@lane4.tail0000.example.test', 'LANE2', 'lane2-azure',
+                      'runner@ctl', 'desk', 'ubuntu@edge1', 'ctl', '-oProxyCommand=x', ''):
             with self.assertRaisesRegex(V.SetupError, 'refusing'):
                 guard.require_golden('az-1', alias)
         with self.assertRaisesRegex(V.SetupError, 'refusing linuxpool-3: a pool runner is reached only'):
-            guard.require_golden('linuxpool-3', 'pbvm2')
+            guard.require_golden('linuxpool-3', 'lane2')
 
-    def test_an_ssh_config_alias_that_leads_to_a_lane_host_is_refused(self):
-        with mock.patch.object(guard, 'configured_hostname', lambda alias: 'pbvm2.tail0000.example.test'), \
-                self.assertRaisesRegex(V.SetupError, 'refusing az-1: its ssh alias leads to a lane host'):
+    def test_an_ssh_config_alias_that_leads_to_a_live_host_is_refused(self):
+        with mock.patch.object(guard, 'configured_hostname', lambda alias: 'lane2.tail0000.example.test'), \
+                self.assertRaisesRegex(V.SetupError, 'refusing az-1: its ssh alias leads to a machine with a live installation'):
             guard.require_golden('az-1', 'az-1')
 
     def test_ssh_dash_g_is_read_without_connecting_and_failing_to_read_it_refuses(self):
@@ -291,18 +297,18 @@ class DestructiveGuard(unittest.TestCase):
                 self.assertRaises(V.SetupError):
             original('az-1')
 
-    def test_no_lane_host_can_even_be_addressed(self):
+    def test_no_live_host_can_even_be_addressed(self):
         from e2e.platforms.ssh import SshHost
-        for alias in ('pbvm2', 'ubuntu@pbvm3', 'pbvm4', 'oracle', 'apple'):
+        for alias in ('lane2', 'ubuntu@lane3', 'lane4', 'ctl', 'desk'):
             with self.assertRaisesRegex(V.SetupError, 'refusing'):
                 SshHost(alias)
             with self.assertRaises(V.SetupError):
                 SshHost(alias, claimed_as='az-1')
 
     def test_a_refused_list_entry_is_never_locked_prepared_or_contacted(self):
-        self.list.write_text('pbvm2 pbvm2 linux\npbvm3 ubuntu@pbvm3 linux\noracle oracle linux\n'
-                             'apple apple macos\naz-7 ubuntu@pbvm4 linux\naz-8 oracle linux\n')
-        board = 'pbvm2 up FREE\npbvm3 up FREE\noracle up FREE\napple up FREE\naz-7 up FREE\naz-8 up FREE\n'
+        self.list.write_text('lane2 lane2 linux\nlane3 ubuntu@lane3 linux\nctl ctl linux\n'
+                             'desk desk macos\naz-7 ubuntu@lane4 linux\naz-8 ctl linux\n')
+        board = 'lane2 up FREE\nlane3 up FREE\nctl up FREE\ndesk up FREE\naz-7 up FREE\naz-8 up FREE\n'
         calls, prepared = [], []
 
         def tool(*arguments, **_):
@@ -320,17 +326,17 @@ class DestructiveGuard(unittest.TestCase):
         self.assertEqual((prepared, set(calls)), ([], {('board',)}))
 
     def test_a_lock_is_never_taken_on_a_refused_name(self):
-        self.list.write_text('az-7 pbvm2 linux\n')
-        for name in ('pbvm2', 'oracle', 'apple', 'az-7'):
+        self.list.write_text('az-7 lane2 linux\n')
+        for name in ('lane2', 'ctl', 'desk', 'az-7'):
             with mock.patch.object(pool, 'run_tool') as tool:
                 for attempt in (lambda: pool.try_claim(name, 'p'), lambda: pool.golden_host(name)):
-                    with self.assertRaisesRegex(V.SetupError, 'refusing ' + ('az-7|pbvm2' if name == 'az-7' else name)):
+                    with self.assertRaisesRegex(V.SetupError, 'refusing ' + ('az-7|lane2' if name == 'az-7' else name)):
                         attempt()
                 tool.assert_not_called()
 
     def test_no_destructive_call_reaches_a_host_that_is_not_golden(self):
-        for claimed_as, alias in (('pbvm2', 'pbvm2'), ('oracle', 'oracle'), ('apple', 'apple'), (None, 'linuxpool-3'),
-                                  ('az-1', 'ubuntu@pbvm3'), ('linuxpool-3', 'pbvm4'), ('myhost', 'myhost')):
+        for claimed_as, alias in (('lane2', 'lane2'), ('ctl', 'ctl'), ('desk', 'desk'), (None, 'linuxpool-3'),
+                                  ('az-1', 'ubuntu@lane3'), ('linuxpool-3', 'lane4'), ('myhost', 'myhost')):
             for driver, platform in self.drivers():
                 host = Recorder(claimed_as, alias)
                 device = driver('x', platform, host)
@@ -348,14 +354,14 @@ class DestructiveGuard(unittest.TestCase):
                 self.assertEqual((host.commands, killed), ([], []), (driver, claimed_as, alias))
 
     def test_ensure_clean_does_not_even_look_at_a_refused_host(self):
-        device = mock.Mock(host=Recorder('pbvm2', 'pbvm2'))
-        with self.assertRaisesRegex(V.SetupError, 'refusing pbvm2'):
+        device = mock.Mock(host=Recorder('lane2', 'lane2'))
+        with self.assertRaisesRegex(V.SetupError, 'refusing lane2'):
             devices.ensure_clean(mock.Mock(), device)
         self.assertEqual(device.method_calls, [])
 
-    def test_an_az_address_that_is_really_a_lane_host_only_ever_hears_hostname(self):
-        for hostname, code in (('pbvm2', 0), ('oracle', 0), ('Apple.local', 0), ('ubuntu', 0), ('', 0), ('az-1', 255),
-                               ('az-1.pbvm', 1)):
+    def test_an_az_address_that_is_really_a_live_host_only_ever_hears_hostname(self):
+        for hostname, code in (('lane2', 0), ('ctl', 0), ('Desk.local', 0), ('ubuntu', 0), ('', 0), ('az-1', 255),
+                               ('az-1.lane', 1)):
             for driver, platform in self.drivers():
                 host = Recorder('az-1', 'runner@10.0.0.2', hostname, code)
                 device = driver('x', platform, host)
@@ -682,7 +688,7 @@ class RemovingTheCandidate(unittest.TestCase):
             answer = answers.pop(0)
             if isinstance(answer, BaseException):
                 raise answer
-            return base.Result(answer, '', 'ssh: Could not resolve hostname anvit' if answer == 255 else '')
+            return base.Result(answer, '', 'ssh: Could not resolve hostname edge1' if answer == 255 else '')
         with mock.patch.object(g25.time, 'sleep') as slept:
             try:
                 g25.remove(mock.Mock(is_windows=windows, sh=sh), r'C:\Users\r\pb-rollback-0a.exe')

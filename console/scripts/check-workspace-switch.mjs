@@ -1,10 +1,5 @@
-// Browser check: switching workspace switches every page. Each page is opened in Personal and switched to the team Acme in the header;
-// it must then read exactly as if it had been opened in Acme, and never show a Personal row under Acme's name on the way there.
-// Pages of one thing (a machine, tunnel, recording, recipe, vault, region) go to their list instead.
-//   PW_CHROMIUM=<chrome> [PW_MODULE=<playwright-core index.mjs>] [CONSOLE_ORIGIN=<console already started on STUB_PORT>]
-//   [ONLY=<regex of paths>] [JOBS=<pages checked at once, 3>] node scripts/check-workspace-switch.mjs
-// It starts its own control plane: pages-stub.mjs, whose rows are named after the workspace the console asked for. A request that
-// names none is answered for Personal, as the real server does.
+// Switching workspace switches every page, and never shows a row of the old one. It starts its own pages-stub.mjs.
+//   PW_CHROMIUM=<chrome> [PW_MODULE] [CONSOLE_ORIGIN=<console on STUB_PORT>] [ONLY=<regex>] [JOBS=3] node scripts/check-workspace-switch.mjs
 import { spawn } from "node:child_process"
 import { createServer } from "node:http"
 import { complete, named, schemaOf, server as pages } from "./pages-stub.mjs"
@@ -30,10 +25,11 @@ const extra = {
         machine_id: "m1",
         machine_alias: "homelab",
         target: "192.168.1.20",
-        ports: "22",
+        ports: [22],
         address: "127.100.128.7",
         created_at: at,
         can_manage: true,
+        can_maintain: true,
         reachable_by_you: true,
       }),
     ],
@@ -56,15 +52,15 @@ const extra = {
     ],
   }),
   recipes: () => ({
-    recipes: [named("RecipeView", { id: "rec1", name: "ci", created_at: at, updated_at: at, expires_at: later })],
+    total: 1,
+    pagination: { limit: 50, offset: 0, total: 1, next_offset: null },
+    items: [named("RecipeView", { id: "rec1", name: "ci", created_at: at, updated_at: at, expires_at: later })],
   }),
   "api-tokens": () => ({
     total: 1,
     active_total: 1,
     ended_total: 0,
-    api_tokens: [
-      named("ApiToken", { id: "tok1", name: "runner", created_by: "acc_0", created_at: at, expires_at: later }),
-    ],
+    items: [named("ApiToken", { id: "tok1", name: "runner", created_by: "acc_0", created_at: at, expires_at: later })],
   }),
   "env-vaults": () => ({ vaults: [named("EnvVault", { id: "v1", name: "deploy", recipes: [] })] }),
   "selfhost/regions": () => [{ id: "home-lab", name: "Home lab", node_prefix: "home-lab", machines: 1, ready: 1 }],

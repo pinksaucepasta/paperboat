@@ -2,10 +2,10 @@
 
 package hostruntimecmd
 
-// Windows pairing in the one-service design (CONTRACT P6, AMENDMENT 1 A4): the elevated pb installs the Paperboat
+// Windows pairing in the one-service design: the elevated pb installs the Paperboat
 // service and hands it the enrollment token (hostinstall.InstallService writes root\enrollment.json); paperboatd
 // gives it to the host child on stdin, and the host child enrolls this machine as the login user
-// (`pb daemon bootstrap --enroll-only`). An unelevated pb re-runs itself through UAC (P4's escalation).
+// (`pb daemon bootstrap --enroll-only`). An unelevated pb re-runs itself through UAC.
 
 import (
 	"context"
@@ -86,10 +86,9 @@ func windowsInstallRequestFor(request windowsPairRequest, account, sid, home str
 		MachineName: request.Name, SourceLength: source.Length, SourceSHA256: source.SHA256}, nil
 }
 
-// LoginOwnerArguments are the bootstrap flags pb login adds for the account it just signed in as. The person approved
-// that sign-in in the browser, so the pairing does not ask them to confirm the same account again: `[y/N]` at a
-// console, a refusal naming --yes --account without one (G-03, G-33 Windows, golden 2026-12-17). Only when Confirm
-// would honour them: an elevated pb started from an elevated terminal. A UAC re-run keeps the question in its window.
+// LoginOwnerArguments are the bootstrap flags pb login adds for the account just signed in: it was
+// approved in the browser, so pairing does not ask to confirm it again. Only when Confirm would honour
+// them (an elevated pb from an elevated terminal); a UAC re-run keeps the question.
 func LoginOwnerArguments(accountID string) []string {
 	if accountID == "" || !windowsProcessElevated() || !windowsParentElevated() {
 		return nil
@@ -209,13 +208,9 @@ var pairEnvironment = func(ctx context.Context, stateRoot, controlURL string) er
 // pairAccountSID is this process's account (currentBootstrapSID); a variable for tests.
 var pairAccountSID = currentBootstrapSID
 
-// prepareWindowsPairEnvironment runs the ENV setup as the login user (loginSID, the install record's account) without
-// its elevation: it writes the machine's identity and ENV custody under user\runtime, which the host child (the login
-// user) owns and checks against its own SID. Written by this elevated process, those files were owned by
-// Administrators instead (an administrator token's default owner); Unix pair runs it as the user
-// (bootstrap_unix.go). The pairing's login user is the session's user (windowsInstallAccount), so when an
-// administrator elevated over that person's shoulder this process is another account: it writes nothing and the host
-// child, which runs as the login user, sets ENV up instead; nothing is left owned by the wrong account.
+// prepareWindowsPairEnvironment runs the ENV setup as the login user without elevation, so identity and
+// ENV custody under user\runtime are owned by that user, not Administrators. When an administrator
+// elevated over another person's session, this process writes nothing and the host child sets ENV up.
 func prepareWindowsPairEnvironment(ctx context.Context, stateRoot, controlURL, loginSID string) error {
 	current, err := pairAccountSID()
 	if err != nil {

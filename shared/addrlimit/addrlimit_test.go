@@ -143,6 +143,30 @@ func TestLimiterKeepsMemoryBounded(t *testing.T) {
 	}
 }
 
+// More addresses than a shard tracks: one that comes after them is limited all the same, and what holds connections stays.
+func TestAddressIsLimitedWhenTheTableIsFull(t *testing.T) {
+	now := time.Unix(1_000_000, 0)
+	l := New(Rate{PerSecond: 1, Burst: 3}, Rate{}, Streams)
+	l.SetClock(func() time.Time { return now })
+	l.shardKeys = 8
+	if _, ok := l.Admit("192.0.2.1", false); !ok {
+		t.Fatal("first connection refused")
+	}
+	for i := range 10_000 {
+		if release, ok := l.Admit(fmt.Sprintf("10.0.%d.%d", i>>8, i&255), false); ok {
+			release()
+		}
+	}
+	if l.Active("192.0.2.1") != 1 {
+		t.Fatal("an address with a connection was forgotten before those with none")
+	}
+	for i := range 4 {
+		if _, ok := l.Admit("192.0.2.2", false); ok != (i < 3) {
+			t.Fatalf("connection %d of a new address: admitted %v", i, ok)
+		}
+	}
+}
+
 // NewInFlight bounds only what one address holds at once, never its rate.
 func TestInFlightLimiterBoundsHoldsNotRate(t *testing.T) {
 	l := NewInFlight(3)

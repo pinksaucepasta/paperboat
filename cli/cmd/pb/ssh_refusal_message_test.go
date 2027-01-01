@@ -13,7 +13,7 @@ import (
 	"github.com/pinksaucepasta/paperboat/cli/internal/managedssh"
 )
 
-// F5-09: each SSH refusal reaches the user in pb's own words, not the generic "could not finish the command".
+// Each SSH refusal reaches the user in pb's own words, not the generic "could not finish the command".
 func TestSSHRefusalsAreShownInPbsWords(t *testing.T) {
 	for _, test := range []struct {
 		err  error

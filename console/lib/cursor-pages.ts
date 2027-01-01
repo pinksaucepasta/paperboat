@@ -2,7 +2,7 @@
 
 import { api } from "@/lib/api"
 
-/** A cursor-paged list's page as the server sends it: `total` counts every item behind the cursor. */
+/** A cursor-paged list's page as the server sends it: `total` counts all items the filters match, on every page. */
 type CursorPage<T> = { items: T[] | null; next_cursor?: string; total: number }
 
 export const cursorPageSize = 50

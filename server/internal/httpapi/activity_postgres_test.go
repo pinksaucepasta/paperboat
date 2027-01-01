@@ -176,14 +176,14 @@ func (f *activityFixture) raw(user, path string) (int, string, http.Header) {
 	return w.Code, w.Body.String(), w.Header()
 }
 
-// PLAN F19-07..09: the audit log carries result, reason and client, filters by them, exports
-// as CSV and JSON for team workspaces, records the export, and only audit.read roles see all of it: a member and a billing
-// admin see what they did and what happened on machines they own, since each is theirs.
+// The audit log carries result, reason and client, filters by them, exports as CSV and JSON for team
+// workspaces, records the export, and only audit.read roles see all of it: a member and a billing
+// admin see what they did and what happened on machines they own.
 func TestActivityAuditLogFiltersExportAndRoles(t *testing.T) {
 	f := newActivityFixture(t)
 	f.exec(`INSERT INTO teams(team_id,owner_account,generation,display_name) VALUES($1,$2,1,'Audit team')`, f.team, f.owner)
 	f.exec(`INSERT INTO team_members(team_id,account_id,membership_generation,role,active) VALUES($1,$2,1,'admin',true),($1,$3,1,'auditor',true)`, f.team, f.owner, f.other)
-	// Written under an API-token session: the event names the token (F19-07 actor.token_id).
+	// Written under an API-token session: the event names the token (actor.token_id).
 	ctx := audit.WithRecipe(audit.WithClient(t.Context(), audit.Client{IP: "203.0.113.7", UserAgent: "pb/test"}), "recipe_activity_test")
 	if err := f.writer.Write(ctx, audit.Event{ActorUserID: f.owner, ActorType: audit.ActorUser, EventType: "member.joined", ResourceType: "team", ResourceID: f.team, Result: audit.ResultDenied, Reason: "team_sso_required"}); err != nil {
 		t.Fatal(err)
@@ -247,10 +247,13 @@ func TestActivityAuditLogFiltersExportAndRoles(t *testing.T) {
 		for query, want := range map[string][]string{
 			"&action=member.left,machine,team.renamed,member.joined": {did, onMine},
 			"&actor=" + f.other + "&action=member.left":              {did},
-			"&actor=" + f.owner:                            {onMine},
+			"&actor=" + f.owner:                            {}, // connections are listed only when asked for
+			"&actor=" + f.owner + "&action=machine":        {onMine},
+			"&actor=" + f.owner + "&q=opened+access":       {onMine},
 			"&actor=" + f.owner + "&action=team":           {},
 			"&actor=" + f.owner + "@example.test&q=rename": {},
-			"&machine_id=" + f.machine:                     {onMine},
+			"&machine_id=" + f.machine:                     {},
+			"&machine_id=" + f.machine + "&action=machine": {onMine},
 			"&machine_id=nothing":                          {},
 			"&target=" + f.team + "&action=team.renamed":   {},
 			"&result=denied":                               {},

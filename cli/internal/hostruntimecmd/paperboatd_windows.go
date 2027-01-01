@@ -2,11 +2,10 @@
 
 package hostruntimecmd
 
-// paperboatd on Windows (CONTRACT P6 + amendment D16): the Paperboat service (LocalSystem) runs P2's shared
-// RunPaperboatd with this supervisor.Platform. Children start as the login user with the user's token (S4U when
-// signed out) and CreateProcessAsUser (service.StartUserChild), with an explicit environment block. It also keeps
-// what the deleted PaperboatHost service did that is still needed: keep-awake (power request + lid policy) and
-// PaperboatSshd's authorized keys.
+// paperboatd on Windows: the Paperboat service (LocalSystem) runs RunPaperboatd with this supervisor.Platform.
+// Children start as the login user with the user's token (S4U when signed out) and CreateProcessAsUser
+// (service.StartUserChild), with an explicit environment block. It also provides keep-awake (power request + lid
+// policy) and PaperboatSshd's authorized keys.
 
 import (
 	"context"
@@ -31,7 +30,7 @@ import (
 	"golang.org/x/sys/windows/registry"
 )
 
-// RunPaperboatdWindowsService is `pb.exe daemon` started by the service manager as the Paperboat service: P2's
+// RunPaperboatdWindowsService is `pb.exe daemon` started by the service manager as the Paperboat service: the
 // shared RunPaperboatd with the Windows platform. The service reports running once the admin pipe listens
 // (listenAdmin), so a paperboatd that fails before that is a failed start, not a started-then-stopped service.
 // daemoncmd's `pb daemon` calls it when the service manager started it (paperboatd_command_windows.go).
@@ -54,7 +53,7 @@ func RunPaperboatdWindowsService() error {
 // windowsServiceReady is the service manager's ready callback while the service runs.
 var windowsServiceReady atomic.Pointer[func() error]
 
-// listenAdmin is paperboatd's admin pipe (P4's ListenPipe); the service reports running right after it listens.
+// listenAdmin is paperboatd's admin pipe (adminapi's ListenPipe); the service reports running right after it listens.
 func listenAdmin() (net.Listener, error) {
 	listener, err := adminapi.ListenPipe()
 	if ready := windowsServiceReady.Load(); ready != nil {
@@ -63,7 +62,7 @@ func listenAdmin() (net.Listener, error) {
 	return listener, err
 }
 
-// The platformHooks of P2's RunPaperboatd: the installer wrote the record, the enrollment and the state ACLs.
+// The platformHooks of RunPaperboatd: the installer wrote the record, the enrollment and the state ACLs.
 func (p *windowsPlatform) prepareRootSide() error                 { return nil }
 func (p *windowsPlatform) discardFirstStart()                     {} // the installer prepared everything
 func (p *windowsPlatform) readInstall() (statedir.Install, error) { return statedir.ReadInstall() }
@@ -71,7 +70,7 @@ func (p *windowsPlatform) output() (io.Writer, io.Writer)         { return p.log
 
 func (p *windowsPlatform) checkStart(statedir.Install) error { return nil } // the installer prepared everything
 
-// started hands the installer's enrollment (root\enrollment.json) to the host child (A4); it stays on disk until a
+// started hands the installer's enrollment (root\enrollment.json) to the host child; it stays on disk until a
 // host child confirms it (enrollmentConfirmed).
 func (p *windowsPlatform) started(_ context.Context, _ statedir.Install) []byte {
 	enrollment, err := hostinstall.ReadWindowsEnrollment()
@@ -223,7 +222,7 @@ func windowsHostChildSpec(executable string, install statedir.Install, enrollmen
 	return service.UserChildSpec{
 		Executable: executable, Arguments: []string{"daemon", "__host"}, UserSID: install.SID,
 		Environment: windowsChildEnvironment(install), LogPath: windowsChildLog("host"),
-		Stdin: enrollment, SupervisorPipe: true, OwnJob: true, // outlives a restart to hand over (L15)
+		Stdin: enrollment, SupervisorPipe: true, OwnJob: true, // outlives a restart to hand over
 	}
 }
 
@@ -250,7 +249,7 @@ func (p *windowsPlatform) StartHost(ctx context.Context, install statedir.Instal
 }
 
 // StartSessions starts `pb daemon __sessions` broken away from paperboatd's job; a second copy exits 3 on its own
-// lock (amendment B10). paperboatd keeps no handle to it.
+// lock. paperboatd keeps no handle to it.
 func (p *windowsPlatform) StartSessions(ctx context.Context, install statedir.Install) error {
 	if err := requireSID(install); err != nil {
 		return err
@@ -306,7 +305,7 @@ func (p *windowsPlatform) RepairManagedSSH(ctx context.Context, install statedir
 }
 
 func (p *windowsPlatform) StopSessions(ctx context.Context, install statedir.Install) error {
-	_, err := p.runAsUser(ctx, install, []string{"daemon", "__sessions", "--stop"}, nil, 0, "sessions-stop")
+	_, err := userDirChild(p, ctx, install, []string{"daemon", "__sessions", "--stop"}, nil, 0, "sessions-stop")
 	return err
 }
 
@@ -353,7 +352,7 @@ var (
 	restartSSHD = hostinstall.RestartWindowsSSHD
 )
 
-// Restart ends paperboatd so the service manager starts the new binary (amendment A3). The host child, told to retire
+// Restart ends paperboatd so the service manager starts the new binary. The host child, told to retire
 // (restartSerialized), holds its own job and hands over to the next one's; the sessions child keeps the terminals.
 // PaperboatSshd's service process runs pb.exe too: it is started again first, on the binary now installed (an
 // update's, or a rollback's).

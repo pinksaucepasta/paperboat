@@ -37,7 +37,7 @@ type removedScenario struct {
 	url           string
 	steps         *[]string
 	refused       *atomic.Bool
-	pairedAccount *string // LoginEnrollment.AccountID: the approval this process got confirms the owner (G-03, G-33)
+	pairedAccount *string // LoginEnrollment.AccountID: the approval this process got confirms the owner
 	token         *string
 	paired        *string // workspace the pairing enrollment was for
 	// titles records every prompt login showed; a confirmed removal re-adds without one.
@@ -205,8 +205,7 @@ func TestLoginShowsTheServersRefusalToReaddARemovedComputer(t *testing.T) {
 	}
 }
 
-// The server confirmed the removal, so a script or --json caller re-adds too (as `tailscale up` re-registers a node
-// deleted in the admin panel): there is nothing working left to protect.
+// The server confirmed the removal, so a script or --json caller re-adds too: there is nothing working left to protect.
 func TestLoginReaddsARemovedComputerWithoutATerminal(t *testing.T) {
 	for name, args := range map[string][]string{"no terminal": nil, "json": {"--json"}} {
 		t.Run(name, func(t *testing.T) {
@@ -377,7 +376,7 @@ func TestReaddKeepsTheGateForADaemonThatDidNotStop(t *testing.T) {
 }
 
 // A sign-in by another account on a computer added to the previous one adds the computer again under the new account:
-// the old record (still on the previous account) is never the new account's (user decision 12-07). A plain login on
+// the old record (still on the previous account) is never the new account's. A plain login on
 // this signed-in computer is a no-op, so the switch is asked for with --change-account.
 func TestLoginAdoptingAnotherAccountReaddsTheComputer(t *testing.T) {
 	s := newRemovedScenario(t, &loginDeviceFixture{})

@@ -8,8 +8,8 @@ import (
 	"testing"
 )
 
-// F13-02: `pb login --fresh` failed "host runtime command failed" because pairing declared the daemon and the
-// runtime artifact from the running process's executable, which the reinstall had just removed (releases/pb.rollback).
+// Pairing must not declare the daemon and runtime artifact from the running executable's path, which a
+// reinstall may just have removed.
 func TestLiveExecutableIsTheInstalledBinaryOnceTheRunningOneIsGone(t *testing.T) {
 	dir := t.TempDir()
 	running := filepath.Join(dir, "download", "pb")

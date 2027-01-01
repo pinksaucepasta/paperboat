@@ -347,7 +347,7 @@ func TestRenewingTokenSourceRecordsRenewalFailure(t *testing.T) {
 }
 
 // A revoked machine's renewal is refused with 401: the error is that observed refusal, so the daemon says
-// signed out at once instead of "control plane unavailable" for ~45 s (C036).
+// signed out at once instead of "control plane unavailable".
 func TestRenewingTokenSourceKeepsTheRefusalOfARevokedMachine(t *testing.T) {
 	now := time.Now().UTC().Truncate(time.Second)
 	server := httptest.NewTLSServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {

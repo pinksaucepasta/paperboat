@@ -8,6 +8,7 @@ const limitCodes = new Set([
   "tunnel_limit_reached",
   "browser_terminal_limit_reached",
   "raw_tunnels_limit_reached",
+  "tunnel_names_limit_reached",
 ])
 
 export const isLimitReached = (error: unknown): error is ApiError =>
@@ -30,13 +31,13 @@ export function LimitReached({ error, removeMachines }: { error: ApiError; remov
       </p>
       <div className="flex gap-2">
         {removeMachines && (
-          <Button variant="secondary" nativeButton={false} render={<Link href="/" />}>
+          <Button variant="outline" nativeButton={false} render={<Link href="/" />}>
             Remove machines
           </Button>
         )}
         {error.code === "raw_tunnels_limit_reached" && sold && (
           // Workspaces on their own edge have no limit on TCP and UDP tunnels.
-          <Button variant="secondary" nativeButton={false} render={<Link href="/network/regions" />}>
+          <Button variant="outline" nativeButton={false} render={<Link href="/network/regions" />}>
             Use your own edge
           </Button>
         )}

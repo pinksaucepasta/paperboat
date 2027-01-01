@@ -6,6 +6,7 @@ import {
   AlertDialogAction as UiAlertDialogAction,
   AlertDialogCancel as UiAlertDialogCancel,
   AlertDialogContent as UiAlertDialogContent,
+  AlertDialogTitle as UiAlertDialogTitle,
 } from "@/components/ui/alert-dialog"
 import { useReturnFocus } from "@/hooks/use-return-focus"
 
@@ -51,6 +52,17 @@ export function AlertDialogCancel({
       variant={variant}
       size={size}
       className={cn("bg-clip-border", variant === "outline" && "border-input", className as string | undefined)}
+      {...props}
+    />
+  )
+}
+
+/** Never cut: whoever says yes has read the whole question, also with a long name in it. */
+export function AlertDialogTitle({ className, ...props }: React.ComponentProps<typeof UiAlertDialogTitle>) {
+  return (
+    <UiAlertDialogTitle
+      className={cn("max-w-full wrap-anywhere", className as string | undefined)}
+      data-sentence
       {...props}
     />
   )

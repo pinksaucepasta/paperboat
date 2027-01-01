@@ -1,10 +1,5 @@
-// Browser check for F26 (Settings → Recipes). Paste into the console of a signed-in tab on
-// /recipes, in the workspace under test (personal or a team you own or admin).
-//
-// Sends a file with a mistake (the line:column error and its suggestion show), creates the recipe from
-// the corrected file, checks the token is shown once (67 characters, pbr_ prefix) with the install lines,
-// opens the recipe, rotates it (type the code, a different token), and revokes it (type the code; it
-// leaves the list and the server's). The token is never printed or kept in the steps. Prints the steps.
+// Browser check of Settings > Recipes: a mistake's error, create, rotate, revoke. Paste into a signed-in tab on /recipes
+// in a workspace you own or admin. The token is never printed. Prints the steps.
 ;(async () => {
   const steps = []
   const pass = (step, ok, detail = "") => steps.push({ step, ok, detail })
@@ -48,7 +43,7 @@
   ;(await until(() => button(document, (t) => t === "Create recipe"))).click()
   const errors = await until(() => document.querySelector("[data-recipe-errors]")?.innerText)
   pass("a mistake shows its line, column and suggestion", /^2:3 .*tags/s.test(errors ?? ""), errors ?? "")
-  pass("nothing was created yet", !(await call(list)).data.recipes.some((r) => r.name === name))
+  pass("nothing was created yet", !(await call(list)).data.items.some((r) => r.name === name))
 
   type(file, '{\n  "tags": ["check"],\n  "max_machines": 2\n}\n')
   ;(await until(() => button(document, (t) => t === "Create recipe"))).click()
@@ -87,6 +82,6 @@
   button(dialog(), (t) => t === "Revoke recipe").click()
   const gone = await until(() => location.pathname === "/recipes" && !document.querySelector(`[data-recipe="${name}"]`))
   pass("a revoked recipe leaves the list", Boolean(gone))
-  pass("the server no longer lists it", !(await call(list)).data.recipes.some((r) => r.name === name))
+  pass("the server no longer lists it", !(await call(list)).data.items.some((r) => r.name === name))
   return steps
 })()

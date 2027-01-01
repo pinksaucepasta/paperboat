@@ -16,7 +16,8 @@ stop startup. `PAPERBOAT_SENTRY_ENVIRONMENT` defaults to `production`. All emitt
 outcomes, codes, log bodies, and metric names are fixed. Reports exclude raw errors,
 requests, tunneled traffic, headers, URLs, resource identifiers, file paths, locals, and
 command arguments. No baggage or customer-traffic trace propagation occurs. A process
-emits at most 8 failure events, 128 operation logs, 128 traces, and 64 detailed operation
+emits at most 8 failure events, 60 log lines (its own log from info up, with the fields
+`shared/reporting/line.go` allows; a node without a DSN sends them through its server), 128 traces, and 64 detailed operation
 metric points per minute. Every 15-second cumulative export independently emits a rotating
 window of up to 64 series. Shutdown waits at most two seconds to drain; that drain does not
 confirm server receipt.

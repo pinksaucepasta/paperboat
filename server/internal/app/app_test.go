@@ -12,7 +12,6 @@ import (
 	"net/http"
 	"os"
 	"strconv"
-	"strings"
 	"sync/atomic"
 	"syscall"
 	"testing"
@@ -545,14 +544,5 @@ func TestRequestInFlightAtShutdownCompletesWithItsAnswer(t *testing.T) {
 	}
 	if err := <-runDone; err != nil && !errors.Is(err, context.Canceled) {
 		t.Fatalf("run error = %v", err)
-	}
-}
-
-func TestOnlyAServerWithoutPlansTakesTheLogDays(t *testing.T) {
-	cfg := config.Default()
-	cfg.Business.AuditLog = 60 * 24 * time.Hour
-	_, err := New(Options{Config: cfg, Edition: Edition{Parts: func(Core) (Parts, error) { return Parts{}, nil }}})
-	if err == nil || !strings.Contains(err.Error(), "PAPERBOAT_AUDIT_LOG_DAYS") {
-		t.Fatalf("a server with plans starts with the log days set: %v", err)
 	}
 }

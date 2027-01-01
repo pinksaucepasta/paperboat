@@ -218,11 +218,11 @@ def disconnect_repository(token, repository_id, opener=urllib.request.urlopen):
     return status in (204, 404)
 
 
-# The recipe machine asks the server for the repository read grant with its own session (the same call `pb config sync
-# validate` makes), then reads two repositories with it through git: the one its recipe names, and another private one of the
-# same GitHub account. The password lives only in shell variables and a 0600 file; the script prints exit codes, one scrubbed
-# line of git's own refusal, and the grant's capability. $1 repository id, $2 URL of the recipe's repository, $3 URL of the
-# other repository.
+# The recipe machine asks the server for the repository read grant with its own session (as `pb config sync
+# validate` does), then reads two repositories with it through git: the recipe's, and another private one of
+# the same GitHub account. The password lives only in shell variables and a 0600 file; the script prints exit
+# codes, one scrubbed line of the refusal, and the grant's capability. $1 repository id, $2 URL of the
+# recipe's repository, $3 URL of the other repository.
 GRANT_SCRIPT = r'''
 set -u
 umask 077

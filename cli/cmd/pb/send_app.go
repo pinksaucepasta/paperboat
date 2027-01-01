@@ -68,7 +68,7 @@ func runSendToApp(ctx context.Context, command *cobra.Command, client *api.Clien
 	native.Committed = output.committed
 	native.Waiting = output.waiting
 	if !jsonOutput {
-		fmt.Fprintf(command.ErrOrStderr(), "Sending to %s (phone)\n", app.Alias)
+		fmt.Fprintf(command.ErrOrStderr(), "Sending to %s (app)\n", app.Alias)
 	}
 	stop := output.start(ctx, nil)
 	// The session id is the delivery: the machine holds the batch for the app under it.

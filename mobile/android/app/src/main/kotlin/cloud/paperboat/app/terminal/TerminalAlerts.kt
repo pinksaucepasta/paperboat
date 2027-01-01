@@ -18,7 +18,7 @@ import android.os.VibratorManager
 import androidx.core.app.NotificationCompat
 import cloud.paperboat.app.R
 
-/** What the person chose for the terminal bell (BEL, 0x07); ConnectBot's bell, bellVibrate, bellNotification and bellVolume. */
+/** What the person chose for the terminal bell (BEL, 0x07). */
 internal data class BellConfig(
   val sound: Boolean = false,
   val vibrate: Boolean = false,
@@ -28,9 +28,8 @@ internal data class BellConfig(
 
 /**
  * Decides which BELs ring: a burst is one ring. Pure so a test can drive the clock.
- * There is no replay to skip. A first attach (and a gap after the host dropped output) is the host's serialized
- * screen, which holds no BEL (cli/internal/hostruntime/session/manager_attach.go BrowserScreenAttachment,
- * helper_websocket.go:324-340), and a reconnect replays only the output the device missed, so a BEL there is news.
+ * There is no replay to skip: a first attach sends the host's serialized screen, which holds no BEL, and a reconnect
+ * replays only the output the device missed.
  */
 internal class BellGate(private val minGapMs: Long = 1000) {
   private var lastRing = Long.MIN_VALUE

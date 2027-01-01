@@ -36,6 +36,8 @@ func ipRules(store *accessrules.Store, write bool) http.HandlerFunc {
 		switch {
 		case errors.Is(err, accessrules.ErrInvalid):
 			writeTunnelAPIError(w, r, http.StatusBadRequest, "invalid_ip_rules", err.Error(), "unchanged", false, "fix_request")
+		case errors.Is(err, accessrules.ErrEnded):
+			writeTunnelAPIError(w, r, http.StatusConflict, "tunnel_ended", "This tunnel has ended. Create a new one instead.", "unchanged", false, "create_new_tunnel")
 		case errors.Is(err, accessrules.ErrNotFound):
 			writeTunnelAPIError(w, r, http.StatusNotFound, "tunnel_not_found", "The tunnel was not found, or this account cannot manage it.", "unchanged", false, "refresh")
 		case err != nil:

@@ -22,7 +22,7 @@ import (
 // SessionsRunningExitCode is the exit status of a `pb daemon __sessions` whose version's owner already runs.
 const SessionsRunningExitCode = 3
 
-// RunSessionsChild is pb daemon __sessions: the session owner of this build for the login user (contract C13). It is
+// RunSessionsChild is pb daemon __sessions: the session owner of this build for the login user. It is
 // started detached (by paperboatd at every start, and by the host child when its own version's owner is missing), so
 // it survives restarts of both and updates. A second copy for the same version returns
 // sessionowner.ErrSessionsRunning (exit 3) on the per-version lock.
@@ -100,17 +100,19 @@ func retireSession(ctx context.Context, generation string) error {
 }
 
 // StopSessionsChildren is pb daemon __sessions --stop: it ends every session owner of the login user (uninstall,
-// set-user, reset). It runs as the login user, so it can only signal that account's own processes.
+// set-user, reset). It runs as the login user, so it can only signal that account's own processes. The pid files name the
+// owners; a scan then ends those whose files are gone (a wiped user/ folder).
 func StopSessionsChildren(ctx context.Context) error {
 	pids, err := sessionowner.RunningSessionsPIDs()
-	if err != nil {
-		return err
-	}
-	var errs []error
+	errs := []error{err}
 	for _, pid := range pids {
 		errs = append(errs, stopSessionsProcess(ctx, pid))
 	}
-	return errors.Join(errs...)
+	executable, err := os.Executable()
+	if err == nil {
+		err = stopUnlistedSessions(ctx, executable)
+	}
+	return errors.Join(append(errs, err)...)
 }
 
 func sessionsDescriptor() (sessionowner.Descriptor, error) {

@@ -21,7 +21,7 @@ mkdir -p "$CX_OUT" && export SMOKE_RESULTS_DIR="$CX_OUT"
 SSH=(ssh -o BatchMode=yes -o ConnectTimeout=30 -o ServerAliveInterval=30)
 failed=0 names=()
 
-# the shard's result row of a step (shard-lists/final-smoke-wide-CX*.list; shard-guard.py fails a run without it)
+# the shard's result row of a step (shard-lists/final-smoke-wide-CX*.list)
 row_of() {
   case $1 in
   sweep-?) echo "command-sweep:${1##*-}" ;;

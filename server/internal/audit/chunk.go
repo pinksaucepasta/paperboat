@@ -120,6 +120,7 @@ const (
 	TermResourceType = "resource_type"
 	TermType         = "type"
 	TermResult       = "result"
+	TermRequest      = "request"
 )
 
 var TermStaff = Term(TermActor, "staff")
@@ -162,6 +163,7 @@ func terms(rows []Row) []int32 {
 		add(TermResource, r.ResourceID)
 		add(TermResourceType, r.ResourceType)
 		add(TermResult, r.Result)
+		add(TermRequest, requestOf(r))
 		for i, c := range r.EventType + "." {
 			if c == '.' {
 				add(TermType, r.EventType[:i])

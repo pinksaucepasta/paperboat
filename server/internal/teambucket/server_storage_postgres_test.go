@@ -15,6 +15,8 @@ import (
 	"github.com/google/uuid"
 	"github.com/pinksaucepasta/paperboat/server/internal/config"
 	"github.com/pinksaucepasta/paperboat/server/internal/db"
+	"github.com/pinksaucepasta/paperboat/server/internal/emailpolicy"
+	"github.com/pinksaucepasta/paperboat/server/internal/ownstorage"
 	"github.com/pinksaucepasta/paperboat/shared/recording"
 	shared "github.com/pinksaucepasta/paperboat/shared/teambucket"
 )
@@ -53,8 +55,8 @@ func TestPostgresServerStorageAndPersonalBuckets(t *testing.T) {
 	transport.DialContext = func(ctx context.Context, network, _ string) (net.Conn, error) {
 		return new(net.Dialer).DialContext(ctx, network, bucket.Listener.Addr().String())
 	}
-	own := &ServerStorage{Config: config.Diagnostics{ObjectEndpoint: "https://files.example.test/", ObjectRegion: "test-region", ObjectBucket: "server-bucket", ForcePathStyle: true},
-		AccessKey: "server-access", SecretKey: "server-secret", Client: http.DefaultClient}
+	own := &ownstorage.Storage{DB: store, Here: &ownstorage.Place{Endpoint: "https://files.example.test/", Region: "test-region", Bucket: "server-bucket", PathStyle: true,
+		AccessKey: "server-access", SecretKey: "server-secret"}}
 
 	planned := New(store, "test-bucket-custody-key")
 	without := New(store, "test-bucket-custody-key")
@@ -98,6 +100,19 @@ func TestPostgresServerStorageAndPersonalBuckets(t *testing.T) {
 	}
 
 	input := shared.Input{Endpoint: "https://bucket.example.test", Region: "us-east-1", Bucket: "alice-bucket", Prefix: "mine", PathStyle: true, AccessKeyID: "AKIAEXAMPLE", SecretAccessKey: "secret"}
+	// An account that a company's sign-in made gets none before its person signed in to it themselves.
+	madeBy := func(team any) {
+		t.Helper()
+		if _, err := store.SQL().ExecContext(ctx, `UPDATE paperboat.users SET made_by_company=$2 WHERE id=$1`, alice, team); err != nil {
+			t.Fatal(err)
+		}
+	}
+	madeBy("team")
+	var first *emailpolicy.ConfirmFirstError
+	if _, err := without.PutPersonal(ctx, alice, input); !errors.As(err, &first) {
+		t.Fatalf("storage of an account nobody signed in to yet: %v", err)
+	}
+	madeBy(nil)
 	if _, err := without.PutPersonal(ctx, alice, input); err != nil {
 		t.Fatal(err)
 	}

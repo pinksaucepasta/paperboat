@@ -31,7 +31,7 @@ Implementation constraints:
 - Never log identity provider tokens.
 - Callback handling writes audit events.
 
-## Stripe workspace subscriptions (Task 36.9)
+## Stripe workspace subscriptions
 
 Stripe replaces Polar for the new personal/team subscription model. Every personal
 account and team has its own Stripe customer. An initiating administrator is not

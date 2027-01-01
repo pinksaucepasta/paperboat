@@ -16,6 +16,9 @@ func platformExecutable(_ string, info fs.FileInfo) bool {
 	return info.Mode().Perm()&0o111 != 0 && info.Mode().Perm()&0o022 == 0
 }
 
+// platformBetterShell is Windows' (the Store's PowerShell 7).
+func platformBetterShell(string) string { return "" }
+
 func platformShellArguments(string) []string { return []string{"-l"} }
 
 func platformEnvironmentKey(string) bool { return false }
@@ -26,9 +29,17 @@ func BaseEnvironment(shell string) ([]string, error) {
 	if home, err := os.UserHomeDir(); err == nil && filepath.IsAbs(home) {
 		values = append(values, "HOME="+home)
 	}
-	if usermode.Enabled() { // a container without root: https to machine names needs Paperboat's own list
+	if usermode.ForegroundChild() || usermode.Enabled() { // a container: the deployment's list, or without root Paperboat's own
 		for _, name := range usermode.CABundleVariables {
 			if value := os.Getenv(name); value != "" {
+				values = append(values, name+"="+value)
+			}
+		}
+	}
+	if usermode.Enabled() {
+		// pb typed in a terminal looks for the account where the daemon keeps it (a container's state volume).
+		for _, name := range usermode.DirectoryVariables {
+			if value := os.Getenv(name); filepath.IsAbs(value) {
 				values = append(values, name+"="+value)
 			}
 		}
