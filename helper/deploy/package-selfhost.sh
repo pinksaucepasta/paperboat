@@ -34,9 +34,9 @@ reporting=github.com/pinksaucepasta/paperboat/shared/reporting
 case "$arch" in amd64|arm64) ;; *) echo 'Architecture must be amd64 or arm64.' >&2; exit 2;; esac
 case "$output" in /*/.build/*) ;; *) echo 'Output must be an absolute path beneath an ignored .build directory.' >&2; exit 2;; esac
 repo=$(CDPATH= cd -- "$(dirname -- "$0")/../.." && pwd)
-# pbh is released only from a clean checkout of a commit on origin/main (deploy/main_commit.py); `pbh version` names it.
+# pbh is released only from a clean checkout of a commit on origin/main (tools/release/main_commit.py); `pbh version` names it.
 commit=$(git -C "$repo" rev-parse --verify HEAD)
-python3 "$repo/deploy/main_commit.py" check "$commit" >/dev/null
+python3 "$repo/tools/release/main_commit.py" check "$commit" >/dev/null
 changes=$(git -C "$repo" status --porcelain)
 if [ -n "$changes" ]; then echo "refused: the checkout has uncommitted changes, so pbh would not be built from $commit" >&2; exit 1; fi
 mkdir -p "$output"

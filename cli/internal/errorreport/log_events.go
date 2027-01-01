@@ -26,8 +26,7 @@ type logSink struct {
 
 // LogSink reports a process's Error log records as component; reference is the process's own support reference,
 // used when a record carries none. Every such event of one process then carries the same reference, so events from
-// one process can be linked to each other (and to the reference that process printed); deploy/README's telemetry
-// section says so.
+// one process can be linked to each other (and to the reference that process printed).
 func (r *Reporter) LogSink(component, reference string) reporting.LogSink {
 	return logSink{reporter: r, component: Component(component), reference: reference}
 }

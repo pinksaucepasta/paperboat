@@ -15,7 +15,7 @@ const usageExitCode = 2
 
 // servedError is a server install that failed after the new server took every request (its post-deployment
 // migrations or HTTPS did not finish): nothing is rolled back, and pbh exits servedExitCode so pbh update and
-// deploy/release.py do not roll back either; the previous server may not read the schema.
+// tools/release/release.py do not roll back either; the previous server may not read the schema.
 type servedError struct{ error }
 
 func (e servedError) Unwrap() error { return e.error }
@@ -23,7 +23,7 @@ func (e servedError) Unwrap() error { return e.error }
 const servedExitCode = 4
 
 // skewRefusal is pbh declining to run a server older than a post-deployment migration that ran, without a passing
-// schema-skew check: nothing changed. pbh exits skewRefusedExitCode, so deploy/gated-deploy.py keeps the new server
+// schema-skew check: nothing changed. pbh exits skewRefusedExitCode, so tools/release/gated-deploy.py keeps the new server
 // and asks for a roll-forward instead of reporting a failed rollback.
 type skewRefusal struct{ commandError }
 

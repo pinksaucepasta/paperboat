@@ -68,7 +68,7 @@ class ServiceImageContractTest(unittest.TestCase):
         jobs = release["jobs"]
         images, public, selfhost = jobs["service-containers"], jobs["service-containers-public"], jobs["selfhost-release"]
         gate, publication = jobs["fleet-deployed"], jobs["release-publication"]
-        # tag -> images -> (deploy/release.py) -> publish run: the images wait for nothing but the source check.
+        # tag -> images -> (tools/release/release.py) -> publish run: the images wait for nothing but the source check.
         self.assertEqual(images["needs"], "release-authority")
         self.assertIn("github.event_name == 'push'", images["if"])
         self.assertEqual(images["permissions"]["packages"], "write")

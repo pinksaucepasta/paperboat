@@ -35,7 +35,7 @@ the only place that names the Go release.
 
 - Keep locks short: start DDL with `SET lock_timeout = '5s'`, one table per migration, and never mix it with row changes.
 - Add foreign keys and checks as `NOT VALID` and validate them in a later migration. Run backfills in bounded batches.
-- Drop a column one release after the code stopped reading it ([deploy/README.md](deploy/README.md#migrations-and-rollback)).
+- Drop a column one release after the code stopped reading it ([tools/release/README.md](tools/release/README.md#migrations-and-rollback)).
 - Before touching tables whose triggers lock shared names, take `SELECT pg_advisory_xact_lock(1885686843)`.
 
 ## Security

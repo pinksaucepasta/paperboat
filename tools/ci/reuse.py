@@ -3,7 +3,7 @@
 
 A group is the jobs that share one set of inputs (cli: cli-lint, cli-extras and the five cli shards). Its key is a hash of the commit's root tree
 without the areas the group cannot read (Bazel's action key: the digests of the declared inputs; a Go test-cache key is the same idea).
-Everything that is not a module directory (tools/, deploy/, .github/, .circleci/, go.work, .go-version, e2e/, ...) is an input of every
+Everything that is not a module directory (tools/, .github/, .circleci/, go.work, .go-version, e2e/, ...) is an input of every
 group, so a change there reruns everything; a change inside a module directory reruns the groups that can read that module (its go.mod
 dependencies, EXTRA below) and no other. Green groups are recorded as the git ref refs/ci-green/<group>/<key> pointing at the commit
 that was green: the one place CircleCI jobs and GitHub jobs both read with `git ls-remote`, independent of branches and history.

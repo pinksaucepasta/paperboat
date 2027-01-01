@@ -1,5 +1,5 @@
 """check-edges.sh fails on every user-visible failure during a deploy.
-Run: python3 deploy/test_check_edges.py"""
+Run: python3 tools/release/test_check_edges.py"""
 import os
 import pathlib
 import re

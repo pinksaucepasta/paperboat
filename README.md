@@ -58,7 +58,6 @@ the [release notes](CHANGELOG.md).
 | `status/` | status page (Cloudflare Worker) |
 | `brand/` | logos, colours and fonts |
 | `docs/` | the documentation site |
-| `deploy/` | the gated release of a hosted Paperboat |
 | `e2e/` | a walk through the product on machines you name |
 | `tools/` | scripts that several packages use; what one package needs is in its own `tools/` |
 

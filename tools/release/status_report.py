@@ -11,7 +11,8 @@ so a broken probe host can never make a service look down. Config (JSON, path in
              edge_check_url  a public tunnel URL fetched through each edge node's address, edge_expect (optional) a string its body must hold, edge_status (optional) the one healthy code
   relay_set_cmd  a shell command that prints this host's canary machine's relay file (the signed candidate set its daemon keeps); relay checks
              trust the key the SIGNED set names for that relay, the way clients do, so a certificate rotation follows the set, never this config  steps     {probe.sh step name: unit} for canary steps run on this host
-Used by canary.py (build host, with its steps) and status_run.py (database test host and staging).
+Run on a probe device by a timer; direct_checks.py uses the same checks for a deploy. A device that also runs real pb commands passes their
+results to report().
 """
 import base64, hashlib, hmac, ipaddress, json, os, re, socket, ssl, subprocess, sys, time, urllib.request
 from concurrent.futures import ThreadPoolExecutor
@@ -204,7 +205,7 @@ def fetch_nodes(cfg, now=None):
     and used when the Worker does not answer, so the nodes stay probed whatever is down: the page's own path never depends on the
     server, and a node list that cannot be fetched is not a reason to stop checking the nodes already known. [] only when there has
     never been a list. Signed like a report: HMAC over '<vantage>\\n<ms timestamp>\\nnodes'."""
-    if "nodes" in cfg:  # the caller read them (deploy/direct_checks.py)
+    if "nodes" in cfg:  # the caller read them (tools/release/direct_checks.py)
         return cfg["nodes"]
     if not cfg.get("nodes_url"):
         return []
@@ -503,7 +504,7 @@ def report(cfg, extra_results=()):
 
 
 def check_only(cfg, api_host="", target_host=""):
-    """This host's checks for a release step (deploy/release.py), never posted: failed results, or one that says the host's
+    """This host's checks for a release step (tools/release/release.py), never posted: failed results, or one that says the host's
     internet is down. With api_host, only the checks of that host run, sent to target_host (the release canary)."""
     if not internet_ok(cfg["net_urls"]):
         return [{"unit": "internet", "ok": False, "ms": 0, "error": "this vantage's own internet check failed"}]
@@ -535,7 +536,7 @@ def edge_addresses(cfg):
 
 
 def load_config(path=None):
-    path = path or os.environ.get("STATUS_PROBE_CONFIG")  # deploy/status.example.json
+    path = path or os.environ.get("STATUS_PROBE_CONFIG")  # tools/release/status.example.json
     return json.load(open(path)) if path else None
 
 

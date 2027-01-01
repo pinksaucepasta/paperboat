@@ -1836,7 +1836,6 @@ decision_read
 decision_valid
 declared
 declared_bytes
-declares
 decline
 declined
 decode
@@ -7494,8 +7493,6 @@ sha
 sha256
 shape
 shaping_exhausted
-shard
-shards
 share
 share_code_invalid
 share_id

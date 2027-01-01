@@ -11,7 +11,7 @@
   "upgrade_hold_seconds": 600,
   "region_seconds": 600,
   "interval": 60,
-  "checks": "python3 deploy/direct_checks.py ~/.config/paperboat-release/release.json",
+  "checks": "python3 tools/release/direct_checks.py ~/.config/paperboat-release/release.json",
   "direct_checks": {
     "net_urls": ["https://<a site outside Paperboat>/", "https://<another one>/"],
     "checks": [

@@ -3,7 +3,7 @@
 
   tools/release/check_fleet_deployed.py --release SHA [--fleet JSON | @FILE] [--attempts N] [--interval SECONDS]
 
-Run by the publish run of .github/workflows/release.yml after deploy/release.py has put the tag's build on the
+Run by the publish run of .github/workflows/release.yml after tools/release/release.py has put the tag's build on the
 server, every region's relay and edge, and the console. It reads only public, unauthenticated version endpoints, never
 a host: a runner needs no access to ours. The fleet (default: the PAPERBOAT_FLEET environment variable, from the
 repository variable of the same name) is a JSON list of {"name", "kind", "url"[, "insecure"]}:
@@ -107,7 +107,7 @@ def main(argv=None, opener=urllib.request.urlopen, sleep=time.sleep):
             return 0
         if attempt < args.attempts:
             sleep(args.interval)
-    print(f"the fleet does not report {args.release}: run deploy/release.py for this tag, then dispatch the publish run again", file=sys.stderr)
+    print(f"the fleet does not report {args.release}: run tools/release/release.py for this tag, then dispatch the publish run again", file=sys.stderr)
     return 1
 
 

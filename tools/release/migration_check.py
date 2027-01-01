@@ -1,10 +1,10 @@
 #!/usr/bin/env python3
-"""Static check of a release's new migrations before its canary migrates (deploy/README.md "Release deploy", step b).
+"""Static check of a release's new migrations before they run (tools/release/README.md "Migrations and rollback").
 
-The canary and the previous server share one database, so a migration applied in the canary phase must keep the
-previous server working. Refused unless the file is marked post-deploy (first line `-- +paperboat post-deploy`, run only
-after the promote): DROP TABLE / DROP COLUMN, row DML (INSERT/UPDATE/DELETE/MERGE), a column type change, and an added
-constraint without NOT VALID. Pre-deploy migrations also may not come after a post-deploy one: the canary stops at the
+The new and the previous server share one database during an upgrade, so a migration that runs before the switch must
+keep the previous server working. Refused unless the file is marked post-deploy (first line `-- +paperboat post-deploy`, run only
+after the switch): DROP TABLE / DROP COLUMN, row DML (INSERT/UPDATE/DELETE/MERGE), a column type change, and an added
+constraint without NOT VALID. Pre-deploy migrations also may not come after a post-deploy one: the upgrade stops at the
 first pending post-deploy migration (server/internal/db/migrations.go MigratePreDeploy).
 This is a statement-level guard, not a SQL parser; quoted text and $$ bodies (function definitions) are opaque.
 
@@ -13,7 +13,7 @@ Usage: migration_check.py <serving commit> <release commit>   (run in a checkout
 import re, subprocess, sys
 from pathlib import Path
 
-REPO = Path(__file__).resolve().parent.parent  # git runs in this checkout, whatever the caller's directory
+REPO = Path(__file__).resolve().parents[2]  # git runs in this checkout, whatever the caller's directory
 DIRECTORY = "server/internal/db/migrations"
 MARKER = "-- +paperboat post-deploy"
 TOKENS = re.compile(r"(?s)--[^\n]*|/\*.*?\*/|'(?:''|[^'])*'|\"(?:\"\"|[^\"])*\"|\$\w*\$|;|[^\s;'\"$/-]+|.")

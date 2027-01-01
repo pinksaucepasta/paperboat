@@ -11,11 +11,11 @@
 #   visual                                RUN=<before>..<after>: every page of console and admin at both commits, and the pixels that differ
 #                                         (tools/ci/web-visual-diff.mjs; PACKAGES=<pattern of page names> narrows it); only when named
 #   smoke                                 the unit tests of e2e/checks, the device scripts of the walk
-#   policy                                the repository's own checks (tools, deploy, status, migration numbers, domains, doc links)
+#   policy                                the repository's own checks (tools, status, migration numbers, domains, doc links)
 #   scim                                  the team directory against scim2-tester, a real authentik and Google's description
 #   e2e | e2e-multi                       the end-to-end core / three server instances
 #   dev                                   make dev and make start from the first start to the reset (tools/dev/dev-check.sh); only when named
-#   release                               deploy/release-rehearsal.sh (the whole release deploy on one machine; only when named)
+#   release                               tools/release/release-rehearsal.sh (the whole release deploy on one machine; only when named)
 #   skew                                  the previous release's pb/edge/relay/pbh, console, admin panel and server against this commit, client and schema skew
 #                                         (tools/release/skew.sh on this machine); RUN names the release being tagged, so
 #                                         the previous release is the newest other release tag; only when named
@@ -496,7 +496,7 @@ policy_job() {
   install_go; apt_install python3-yaml python3-cryptography ripgrep
   check tools/checks/verify-go-version.sh # .go-version, every go.mod and Dockerfile, and this runner's go agree
   check tools/dev/go-ensure.sh --check
-  for d in tools/ci tools/checks tools/release tools/hooks server/tools status/tools deploy; do check python3 -m unittest discover -s "$d" -p 'test_*.py'; done
+  for d in tools/ci tools/checks tools/release tools/hooks server/tools status/tools; do check python3 -m unittest discover -s "$d" -p 'test_*.py'; done
   check python3 -m unittest e2e.selftests.test_group e2e.selftests.test_plan e2e.selftests.test_core e2e.selftests.test_g19_sweep e2e.selftests.test_g30_console_pages # the walk's plan and groups, and the sweep's tables against the console (25 s; the whole e2e/selftests discover is 743 s)
   check python3 tools/checks/check_domains.py
   check python3 tools/checks/check_doc_links.py
@@ -657,7 +657,7 @@ case $job in
   platform) platform_job ;;
   macos-root) macos_root_job ;;
   skew) skew_job ;; # the previous release against this commit; only when named
-  release) check deploy/release-rehearsal.sh ;; # the whole release deploy, three runs (deploy/README.md "Release deploy"); only when named
+  release) check tools/release/release-rehearsal.sh ;; # the whole release deploy, three runs (tools/release/README.md "Release deploy"); only when named
   *) echo "job.sh: unknown job '$job'" >&2; exit 2 ;;
 esac
 junit_results

@@ -51,7 +51,7 @@ func (sc supportContext) marks() *httpaccess.Marks {
 var errUnreportedServerError = errors.New("request answered a server error that no handler reported")
 
 // unreportedStage is the report stage of a 5xx only the middleware reported. The deploy gate lists these apart
-// (deploy/check-edges.sh): nothing counted them before the middleware reported them.
+// (tools/release/check-edges.sh): nothing counted them before the middleware reported them.
 const unreportedStage = "http_unreported"
 
 func supportReference(ctx context.Context) string {

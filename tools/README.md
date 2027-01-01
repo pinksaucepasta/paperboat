@@ -12,7 +12,7 @@ Each script says at its top what it does and how to run it; its test is beside i
 | `ci/pg-test-exec.sh` | a fresh database for each Go test package | CI, `make test` |
 | `ci/nightly.sh`, `ci/windows-test.sh` | fuzzing and network faults; the Go tests on Windows | GitHub Actions |
 | `checks/` | source policy, static analysis, licences, vulnerabilities, documentation links, hardcoded domains | CI, the packages' Makefiles |
-| `release/` | version format, source maps, the previous release against the new one, the deployed versions | `release.yml`, `deploy/` |
+| [`release/`](release/README.md) | the release: version, rehearsal, the deploy to our servers step by step, publishing | `release.yml`, by hand |
 | `browser-files/run.sh` | times file transfers and key echoes between a browser and a machine, through an edge | by hand, on a throwaway Linux machine |
 | `dev/go-ensure.sh` | the Go release in `.go-version`, downloaded once if it is missing | everything that runs Go |
 | `dev/dev-check.sh` | `make dev` and `make start` from the first start to the reset | `tools/ci/job.sh dev` |

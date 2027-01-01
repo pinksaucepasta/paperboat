@@ -1,16 +1,16 @@
-# deploy
+# release
 
 ## What it is
 
 The gated release: one command that tags a version, waits for its builds, puts it on the servers step by step and
 publishes it. Every step is checked, and a red step is rolled back. People who run their own Paperboat do not need it:
-[`pbh`](../helper/README.md) installs and updates theirs.
+[`pbh`](../../helper/README.md) installs and updates theirs.
 
 ## How it works
 
 ### Release deploy
 
-`deploy/release.py <version>` runs on a machine that stays on, from a checkout of `origin/main`. Running it again
+`tools/release/release.py <version>` runs on a machine that stays on, from a checkout of `origin/main`. Running it again
 continues where it stopped. Its phases (`release_chain.py`):
 
 1. **ci**: the `CI` check of main's newest commit must be green.
@@ -51,8 +51,8 @@ A restore of the database is never automatic: the release prints the restore poi
 ## Run it
 
 ```sh
-python3 deploy/release.py <version>                                   # the whole release
-python3 deploy/direct_checks.py ~/.config/paperboat-release/release.json   # only the checks, changes nothing
+python3 tools/release/release.py <version>                                   # the whole release
+python3 tools/release/direct_checks.py ~/.config/paperboat-release/release.json   # only the checks, changes nothing
 ```
 
 `gated-deploy.py` deploys a server or an edge alone with the same checks and the same rollback.
@@ -60,15 +60,15 @@ python3 deploy/direct_checks.py ~/.config/paperboat-release/release.json   # onl
 ## Test it
 
 ```sh
-python3 -m unittest discover -s deploy -p 'test_*.py'
-deploy/release-rehearsal.sh     # a whole deploy, three times, on a throwaway Linux machine with Docker: it changes the machine
+python3 -m unittest discover -s tools/release -p 'test_*.py'
+tools/release/release-rehearsal.sh     # a whole deploy, three times, on a throwaway Linux machine with Docker: it changes the machine
 ```
 
 ## Settings
 
 Copy `release.example.json` to `~/.config/paperboat-release/release.json` and fill it in. It names the hosts, commands,
 checks and waiting times; no secret belongs in it. `status.example.json` is the configuration of `status_report.py`, which
-sends the results to the [status page](../status/README.md).
+sends the results to the [status page](../../status/README.md).
 
 ## Layout
 
@@ -79,7 +79,10 @@ sends the results to the [status page](../status/README.md).
 | `direct_checks.py`, `status_report.py`, `host_report.py` | what is checked and where it is reported |
 | `migration_check.py`, `main_commit.py` | refuse an unsafe migration, and a commit that is not on main |
 | `release-rehearsal.sh`, `fresh-host.sh` | the rehearsal and its throwaway node |
+| `skew.sh`, `api_compat.py` | the previous release against the new one |
+| `check_fleet_deployed.py` | every public version endpoint reports the new commit |
+| `release-version.sh`, `console-sourcemaps.sh` | the version format, the web apps' source maps |
 
 ## Licence
 
-MIT, see [LICENSE](../LICENSE).
+MIT, see [LICENSE](../../LICENSE).

@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""How a deploy of ours ended, posted to the status Worker (status/README.md "Problems"): deploy/release.py and gated-deploy.py
+"""How a deploy of ours ended, posted to the status Worker (status/README.md "Problems"): tools/release/release.py and gated-deploy.py
 call report_deploy. It is signed with the deploy key, which can write this one row and nothing else."""
 import hashlib
 import hmac
@@ -49,7 +49,7 @@ def report_deploy(cfg, result, what, reason=""):
         status = cfg["status"]
         post(status["url"], Path(status["key_file"]).expanduser(), "deploy", {"deploy": {"result": result, "what": what[:200], "reason": reason[:300]}})
     except KeyError as missing:
-        print(f"the Problems page was not told: release.json has no {missing} (deploy/release.example.json)", file=sys.stderr)
+        print(f"the Problems page was not told: release.json has no {missing} (tools/release/release.example.json)", file=sys.stderr)
     except (RuntimeError, OSError) as error:
         print(f"the Problems page was not told: {error}", file=sys.stderr)
 

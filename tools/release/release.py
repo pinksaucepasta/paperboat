@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""The release, every step gated (deploy/README.md "Release deploy"). Run on the release machine from a checkout of origin/main:
+"""The release, every step gated (tools/release/README.md "Release deploy"). Run on the release machine from a checkout of origin/main:
 
   release.py <version>     the whole release: CI check, tag, build, deploy (the steps below), fleet check, publish (release_chain.py);
                            running it again resumes where it stopped
@@ -14,7 +14,7 @@ Steps, in order; a red step rolls back that step and stops, nothing goes further
               (`pbh apply --server-image`, helper/README.md "Upgrades": configuration check, restore point, pre-deploy
               migrations, the new server beside the serving one, upgrade_steps% of new clients each held
               upgrade_hold_seconds with no 5xx from the new server, 100%, the old server retired, post-deploy migrations).
-              Meanwhile the direct checks (deploy/direct_checks.py) and the server 5xx count in support_report_groups run
+              Meanwhile the direct checks (tools/release/direct_checks.py) and the server 5xx count in support_report_groups run
               each interval; a red one stops pbh (`pbh update --abort`): every request goes back to the previous server.
               The direct checks also run once before anything changes: red there stops the release
   regions     each region in order: pbh install of the new relay and edge, then the direct checks stay green for region_seconds;
@@ -265,7 +265,7 @@ class Release:
 
     def run(self):
         try:
-            if self.c.get("require_main", True):  # false only in deploy/release-rehearsal.sh, which tests a ci/ branch
+            if self.c.get("require_main", True):  # false only in tools/release/release-rehearsal.sh, which tests a ci/ branch
                 self.require_main(self.a.commit)
         except main_commit.NotOnMain as error:
             self.say(f"refused: {error}; nothing was changed")
@@ -273,7 +273,7 @@ class Release:
         d = shlex.quote(self.c["directory"])
         if str(self.state["steps"].get("server", "")).startswith("stopped"):
             self.say("refused: an earlier run stopped at the server step after the switch (the new server serves, its upgrade "
-                     "did not finish): act by hand (deploy/README.md), then clear the state file; nothing was changed")
+                     "did not finish): act by hand (tools/release/README.md), then clear the state file; nothing was changed")
             return 2
         owner = shlex.quote(f"release {self.a.commit[:12]} {iso(self.wall())}")
         lock = shlex.quote(f"set -o noclobber; echo {owner} > {d}/deploy.lock")  # pbh made the directory, root-owned
@@ -378,7 +378,7 @@ def shell(target, script, stdin=None, timeout=1800):
 def main(argv=None):
     p = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     p.add_argument("version", nargs="?", help="the release version YYYY.MM.DD.N: the whole release (release_chain.py)")
-    p.add_argument("--config", help="release.json (deploy/release.example.json; kept outside the checkout); default ~/.config/paperboat-release/release.json with a version")
+    p.add_argument("--config", help="release.json (tools/release/release.example.json; kept outside the checkout); default ~/.config/paperboat-release/release.json with a version")
     p.add_argument("--commit", help="40-hex release commit on origin/main; every image carries it")
     p.add_argument("--server-image")
     p.add_argument("--relay-image")
@@ -396,7 +396,7 @@ def main(argv=None):
             args = argparse.Namespace(**values)
             return Release(cfg, args, shell, lambda script, stdin=None: shell("local", script, stdin)).run()
         try:
-            return release_chain.Chain(cfg, a.version, HERE.parent, deploy).go()
+            return release_chain.Chain(cfg, a.version, HERE.parents[1], deploy).go()
         except release_chain.Refused as refused:
             print(f"refused: {refused}; nothing was changed")
             return 3

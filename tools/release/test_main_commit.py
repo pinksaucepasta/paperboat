@@ -85,13 +85,13 @@ class RequireTest(unittest.TestCase):
     def test_the_command_checks_then_prints_the_sha_or_the_build_context(self):
         for tree in ('console', 'marketing', 'tools'):
             self.commit(self.author, tree + '/file')
-        (self.author / 'deploy').mkdir()
-        shutil.copy(main_commit.__file__, self.author / 'deploy' / 'main_commit.py')
+        (self.author / 'tools' / 'release').mkdir()
+        shutil.copy(main_commit.__file__, self.author / 'tools' / 'release' / 'main_commit.py')
         git(self.author, 'add', '-A')
         git(self.author, 'commit', '-qm', 'checker')
         git(self.author, 'push', '-q', 'origin', 'HEAD:main')
         git(self.clone, 'pull', '-q')
-        script = str(self.clone / 'deploy' / 'main_commit.py')
+        script = str(self.clone / 'tools' / 'release' / 'main_commit.py')
         run = lambda *args: subprocess.run([sys.executable, script, *args], env=ENV, capture_output=True, cwd=self.root)
         head = git(self.clone, 'rev-parse', 'HEAD')
         done = run('check', 'HEAD')
@@ -106,8 +106,8 @@ class RequireTest(unittest.TestCase):
             self.assertIn(b'not on origin/main', done.stderr)
 
     def test_pbh_is_packaged_only_from_a_clean_checkout_of_main_and_stamped_with_that_commit(self):
-        repo = Path(__file__).resolve().parent.parent
-        for source in ('deploy/main_commit.py', 'helper/deploy/package-selfhost.sh'):
+        repo = Path(__file__).resolve().parents[2]
+        for source in ('tools/release/main_commit.py', 'helper/deploy/package-selfhost.sh'):
             (self.author / source).parent.mkdir(parents=True, exist_ok=True)
             shutil.copy(repo / source, self.author / source)
         for name in ('.gitignore', 'LICENSE', 'relay/tailscale-module/LICENSE', 'shared/notices/notices.go'):
@@ -161,7 +161,7 @@ class RequireTest(unittest.TestCase):
 
 class ImageFilesTest(unittest.TestCase):
     def test_every_service_image_labels_and_stamps_the_commit_it_was_built_from(self):
-        repo = Path(__file__).resolve().parent.parent
+        repo = Path(__file__).resolve().parents[2]
         for service, variable in (('server', 'internal/buildinfo.Commit'), ('edge', 'main.commit'), ('relay', 'main.commit')):
             text = (repo / service / 'deploy' / 'Dockerfile').read_text()
             build, runtime = text.split('AS runtime')

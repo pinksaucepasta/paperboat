@@ -93,7 +93,7 @@ checks are green.
 
 ## Releases
 
-A release is a tag `year.month.day.number` (`2027.01.05.0`) on a green commit of `main`, made by `deploy/release.py`; only
+A release is a tag `year.month.day.number` (`2027.01.05.0`) on a green commit of `main`, made by `tools/release/release.py`; only
 maintainers make or move such tags. The run waits for an approval in the `release` environment before it drafts the
 release, whose notes are the top section of [CHANGELOG.md](CHANGELOG.md).
 

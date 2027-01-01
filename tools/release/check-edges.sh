@@ -1,5 +1,5 @@
 #!/bin/sh
-# Deploy gate (deploy/README.md steps 3, 4 and 6). It wraps a server or edge deploy and fails on anything a
+# Deploy gate (tools/release/README.md). It wraps a server or edge deploy and fails on anything a
 # user would have seen during it. Every count below must be 0, over the whole window: setup, the deploy,
 # and SETTLE seconds after it.
 #   temporary tunnel   non-200 answers for a temporary tunnel that existed before the deploy, fetched through every edge
@@ -157,7 +157,7 @@ for edge in "$@"; do
 		metrics=$(on "$target" "curl -s --max-time 5 http://127.0.0.1:${component#*:}/metrics || true" || true)
 		case $(printf '%s\n' "$metrics" | sed -n 's/^paperboat_reporting_enabled \([01]\)$/\1/p') in
 		1) echo "edge $target: $name reporting=1" ;;
-		0) echo "edge $target: $name reporting=0 (reporting_unconfigured: no usable error tracker DSN; deploy/README.md step 6)"; fail=1 ;;
+		0) echo "edge $target: $name reporting=0 (reporting_unconfigured: no usable error tracker DSN)"; fail=1 ;;
 		*)
 			if [ $name = edge ] && [ -z "$metrics" ]; then echo "edge $target: edge reporting=unreadable (/metrics did not answer)"; fail=1
 			else echo "edge $target: WARNING: $name reporting=unknown (no paperboat_reporting_enabled metric)"; fi ;;
@@ -181,4 +181,4 @@ echo "edge logs of the window kept in $kept"
 # Only the newest KEEP_LAST (default 5) kept directories stay in KEEP_DIR (default /tmp); each deploy would otherwise add one for good.
 ls -dt "$keepdir"/pb-gate-failed.* | tail -n +$(( ${KEEP_LAST:-5} + 1 )) | while read -r old; do rm -rf -- "$old"; done
 [ $fail = 0 ] && { echo "edge gate: PASS"; exit 0; }
-echo "edge gate: FAIL (roll back: deploy/README.md step 5)"; exit 1
+echo "edge gate: FAIL (roll back)"; exit 1

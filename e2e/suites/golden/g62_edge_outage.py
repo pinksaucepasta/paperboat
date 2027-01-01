@@ -2,7 +2,7 @@
 their edge is cut off the control server for 100 s (F21-17), stay served after it returns, and drop only
 when each is deleted.
 
-The edge is the first release region (deploy/release config, as G-58 reads it) whose deployment reports to the
+The edge is the first release region (the release config, as G-58 reads it) whose deployment reports to the
 run's configured API; the cut is tagged DROP rules in that edge container's network namespace only (public
 traffic still arrives), with a dead-man timer on the edge host removing them even if this cell dies. The
 real server is never stopped; other edges keep taking fresh decisions, and this row runs once per run

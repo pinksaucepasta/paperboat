@@ -1,11 +1,11 @@
-"""The whole release as one command, `deploy/release.py <version>` (deploy/README.md "Release deploy"). Run on the release machine, from a
+"""The whole release as one command, `tools/release/release.py <version>` (tools/release/README.md "Release deploy"). Run on the release machine, from a
 checkout of origin/main: it is a stable local process, so it may wait on GitHub runs for hours; no GitHub job ever waits for
 this host or connects to it. Phases, in order; each result is kept in ~/.local/state/paperboat-release/release-<version>.json,
 so running the same command again resumes where it stopped (a finished phase is not repeated; the deploy engine resumes by itself):
 
   ci       main's HEAD must have a fully green `CI` check (test.yml: macOS, Windows, every CircleCI job); waited for (60 min), refused when red.
   tag      the annotated tag <version> on HEAD, pushed. The tag workflow builds the five products and the images, reads the commit's CI
-           verdict (ci-gate), rehearses the release (deploy/release-rehearsal.sh), runs the skew check (tools/release/skew.sh) and, only
+           verdict (ci-gate), rehearses the release (tools/release/release-rehearsal.sh), runs the skew check (tools/release/skew.sh) and, only
            when all of that is green, creates the DRAFT release (qualified bytes, signed SHA256SUMS). It publishes nothing.
   build    waits for that run and requires it green.
   next     makes the draft release public (not Latest) and dispatches the publish run of release.yml with channel=next: it signs
@@ -150,7 +150,7 @@ class Chain:
             self.run_(["ssh", "-o", "BatchMode=yes", host, "docker logout ghcr.io"], None, 60)
         if code != 0:
             self.state["deploy_exit"] = code
-            raise Refused(f"deploy/release.py exited {code}: the release stays out of stable and is not marked Latest (see the state file of {sha})")
+            raise Refused(f"tools/release/release.py exited {code}: the release stays out of stable and is not marked Latest (see the state file of {sha})")
 
     def fleet(self):
         sha = self.state["sha"]
@@ -208,7 +208,7 @@ class Chain:
             raise Refused(f"the {channel} publish run {publish} is {status}; run this command again to retry it")
 
     def go(self):
-        """0 done; deploy/release.py's code when it is red; 3 when refused before the deploy; 1 when a later phase is red."""
+        """0 done; tools/release/release.py's code when it is red; 3 when refused before the deploy; 1 when a later phase is red."""
         self.repo = self.gh("repo", "view", "--json", "nameWithOwner", "-q", ".nameWithOwner")
         self.git("fetch", "-q", "origin", "main", "--tags", what="fetching origin/main")
         head = self.git("rev-parse", "origin/main")

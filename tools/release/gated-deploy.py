@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
-"""Gated deploy of the server and/or tunnel edges with automatic rollback (deploy/README.md step 6).
+"""Gated deploy of the server and/or tunnel edges with automatic rollback (tools/release/README.md).
 
-Runs on build host. Its verdict is the direct checks (deploy/direct_checks.py) and the server 5xx count, nothing else:
+Its verdict is the direct checks (tools/release/direct_checks.py) and the server 5xx count, nothing else:
   0. refuses (exit 8) unless every --commit (the commits whose images the deploy ships) is on origin/main, fetched
      now (a failed fetch refuses too). After the deploy command, every server, relay or edge image it switched to must carry one of them as its
      org.opencontainers.image.revision label; any other image is rolled back like a failed deploy (one whose label cannot be read after 3 tries holds
@@ -9,7 +9,7 @@ Runs on build host. Its verdict is the direct checks (deploy/direct_checks.py) a
   1. refuses when a direct check is red before the deploy (--force "<reason>" overrides);
   2. takes the deploy lock on the control-plane host and holds it to the end;
   3. notes the serving server image and every edge's relay/edge images;
-  4. runs the deploy command (normally deploy/check-edges.sh --deploy '...', which keeps the 5xx check);
+  4. runs the deploy command (normally tools/release/check-edges.sh --deploy '...', which keeps the 5xx check);
   5. runs the direct checks and the server 5xx count since the deploy began for HOLD seconds after the switch;
   6. if the deploy command failed or one of those is red, rolls back everything that changed (server first,
      then each edge) to the noted images and runs the direct checks again to report the result. The server goes back
@@ -49,7 +49,7 @@ REVISION = "docker image inspect --format '{{{{index .Config.Labels \"org.openco
 SCHEMA_REFUSED = 3  # pbh: no going back across a post-deployment migration without a schema-skew pass
 # A forced pbh rollback is bounded by pbh at ~81 min (install 10m, two migrations 30m each, stream drain 10m30s).
 ROLLBACK_TIMEOUT = 100 * 60
-REPO = Path(__file__).resolve().parent.parent
+REPO = Path(__file__).resolve().parents[2]
 EDGE_IMAGES = "sudo -n docker ps --filter name=paperboat-pbh- --no-trunc --format '{{.Names}} {{.Image}}'"
 
 
@@ -320,7 +320,7 @@ def main(argv=None):
     p.add_argument("--edge", action="append", default=[], help="edge host: 'local' or an ssh target (repeatable)")
     p.add_argument("--force", default="", help="deploy although a direct check is red; the reason is required")
     p.add_argument("--config", default=str(Path.home() / ".config/paperboat-release/release.json"),
-                   help="release.json (deploy/release.example.json): its direct_checks, sql and status")
+                   help="release.json (tools/release/release.example.json): its direct_checks, sql and status")
     a = p.parse_args(argv)
 
     cfg = json.loads(Path(a.config).read_text())

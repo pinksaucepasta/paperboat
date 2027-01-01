@@ -232,7 +232,7 @@ jobs:
           fi
 
   # ---- The release chain. Event-driven; no GitHub job waits for a deploy or connects to our hosts. ----
-  # `deploy/release.py <version>` runs it end to end (deploy/README.md "Release deploy"):
+  # `tools/release/release.py <version>` runs it end to end (tools/release/README.md "Release deploy"):
   # 1. It waits for main's CI to be green, then tags and pushes the tag. The tag run, in parallel: the five platform builds and the Android APK (candidates kept for
   #    30 days), the server/relay/edge images (ghcr), the commit's CI verdict (ci-gate: read, not re-run), the release
   #    rehearsal and the skew check (recorded as commit statuses, not repeated when already green), and
@@ -292,7 +292,7 @@ jobs:
           [ "$state" = success ] || { echo "::error::The CI check of $SOURCE_SHA is still $state after 45 min."; exit 1; }
           python3 tools/ci/gate.py --repo "$GITHUB_REPOSITORY" --sha "$SOURCE_SHA" --start-wait 120 --timeout 600
 
-  # tools/ci/job.sh release (the whole deploy/release.py flow on one throwaway machine). Recorded on the
+  # tools/ci/job.sh release (the whole tools/release/release.py flow on one throwaway machine). Recorded on the
   # commit as the status paperboat/release-rehearsal; a commit that already has it green is not rehearsed again.
   rehearsal:
     name: Release rehearsal (tools/ci/job.sh release)
@@ -396,7 +396,7 @@ jobs:
           SOURCE_SHA: ${{ needs.release-authority.outputs.source_sha }}
         shell: bash
         run: |
-          # Both stages passed, so the schema-skew check of the previous release (deploy/gated-deploy.py allows a rollback across
+          # Both stages passed, so the schema-skew check of the previous release (tools/release/gated-deploy.py allows a rollback across
           # applied migrations only on a passing paperboat/schema-skew/<previous commit>) is recorded too. The previous release is
           # the newest other release tag, as in tools/ci/job.sh skew.
           prev=$(git ls-remote --tags origin | awk '{print $2}' | sed 's#refs/tags/##; s#\^{}##' | grep -E '^[0-9]{4}\.[0-9]{2}\.[0-9]{2}\.(0|[1-9][0-9]*)$' | grep -vxF "$RELEASE_VERSION" | sort -uV | tail -n1)
@@ -410,7 +410,7 @@ jobs:
   # this release. Only the publish run (dispatch) has this job. It reads public version endpoints only
   # (tools/release/check_fleet_deployed.py, repository variable PAPERBOAT_FLEET): the server, each region's edge and relay, and
   # the console must report the tag's commit. If the deploy has not finished, it goes red after a few minutes;
-  # dispatch the publish run again once deploy/release.py has exited 0.
+  # dispatch the publish run again once tools/release/release.py has exited 0.
   # The next channel's publish run (channel=next) comes before the rollout and skips this gate: it signs only next/…
   # targets (paperboat-tuf publish -channel next) and never marks the release Latest.
   fleet-deployed:
@@ -765,7 +765,7 @@ jobs:
 
   # The tag run's last job: the DRAFT release, only when everything before it is green (builds, images, CI verdict,
   # rehearsal, skew check). The qualified bytes, the signed SHA256SUMS and the file schemas are uploaded and verified;
-  # nothing is public. deploy/release.py makes it public after the deploy, and the publish run (release-publication)
+  # nothing is public. tools/release/release.py makes it public after the deploy, and the publish run (release-publication)
   # signs the TUF metadata fresh at go-live: its versions chain on the live origin and tuf-refresh.yml re-signs the
   # timestamp every 6 hours, so metadata signed now could not be activated later.
   draft-release:
@@ -1017,7 +1017,7 @@ jobs:
           esac
           # The job `skew` of the tag run puts the previous release's pb, edge
           # and relay against this commit's server, then the previous release's server on this commit's migrated schema
-          # (deploy/README.md "Migrations and rollback") and records paperboat/skew-check on this commit
+          # (tools/release/README.md "Migrations and rollback") and records paperboat/skew-check on this commit
           # only when it finishes, so "missing" and "pending" mean it is still running: wait, never publish before it ends.
           # The combined status holds the latest state per context.
           for _ in $(seq 180); do
@@ -1604,8 +1604,8 @@ jobs:
           source_sha=$(git ls-remote origin "$tag_ref" "$tag_ref^{}" | awk '$2 ~ /\^\{\}$/ { peeled=$1 } $2 !~ /\^\{\}$/ { commit=$1 } END { print peeled ? peeled : commit }')
           test -n "$source_sha"
           test "$(git rev-parse HEAD)" = "$source_sha"
-          # Images are built only from commits on main (deploy/main_commit.py).
-          python3 deploy/main_commit.py check "$source_sha"
+          # Images are built only from commits on main (tools/release/main_commit.py).
+          python3 tools/release/main_commit.py check "$source_sha"
           printf 'sha=%s\n' "$source_sha" >> "$GITHUB_OUTPUT"
       - uses: docker/setup-qemu-action@c7c53464625b32c7a7e944ae62b3e17d2b600130 # v3
       - uses: docker/setup-buildx-action@8d2750c68a42422c14e847fe6c8ac0403b4cbd6f # v3

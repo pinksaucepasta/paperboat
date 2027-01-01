@@ -82,7 +82,7 @@ beforeEach(async () => {
 const post = (path: string, body: string, headers: Record<string, string>, e = base()) =>
   handle(new Request(`https://status.example.test${path}`, { method: "POST", body, headers }) as never, e, ctx)
 const mac = (key: string, text: string) => createHmac("sha256", key).update(text).digest("hex")
-/** A deploy's outcome, signed as deploy/host_report.py does. */
+/** A deploy's outcome, signed as tools/release/host_report.py does. */
 async function report(
   host: "deploy" | "zz",
   data: object,
@@ -116,7 +116,7 @@ async function net<T>(answer: (url: string, init?: RequestInit) => Response, bod
   }
 }
 
-test("what deploy/host_report.py really sends is accepted", async () => {
+test("what tools/release/host_report.py really sends is accepted", async () => {
   const sent = JSON.parse(
     execFileSync(
       "python3",

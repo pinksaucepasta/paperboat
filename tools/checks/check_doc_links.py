@@ -19,7 +19,7 @@ LINK = re.compile(r"(?<!\!)\[[^\]\n]*\]\(([^)\s]+)(?:\s+\"[^\"]*\")?\)|(?<=\!)\[
 FENCE = re.compile(r"^\s*(```|~~~)")
 SITE = "marketing/"
 PACKAGES = ("cli", "server", "relay", "edge", "helper", "shared", "console", "admin", "packages/ui", "app", "marketing", "brand",
-            "status", "deploy", "e2e")
+            "status", "tools/release", "e2e")
 HEADINGS = ["What it is", "How it works", "Run it", "Test it", "Settings", "Layout", "Licence"]
 
 

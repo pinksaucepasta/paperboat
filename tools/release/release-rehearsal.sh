@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# Release rehearsal (deploy/README.md "Release deploy"): the whole deploy/release.py flow on one throwaway Linux machine
+# Release rehearsal (tools/release/README.md "Release deploy"): the whole tools/release/release.py flow on one throwaway Linux machine
 # (tools/ci/job.sh job `release`). Everything is built here and gone with the job:
 # PostgreSQL, pbh built from this commit running the server as production does (`pbh apply`, systemd, its own
 # Caddy with the internal CA, PAPERBOAT_ENV=production), three stand-in edge+relay "regions" (india, eu, us; containers
@@ -13,10 +13,10 @@
 # updated by release.py's own regions step (pbh install --relay-image --edge-image); EU and US are stand-ins.
 # Across all three runs a watcher asks the API every 0.2 s: every answer must be 200 (no gap at any switch).
 # Stand-ins, not production code: the regions' install command, the direct checks (the API check of status_report.py --check
-# plus a broken-region flag; its nodes are not in the database, so deploy/direct_checks.py itself runs only in its own test), the WorkOS/Cloudflare/object-store secrets (never called here) and the console slot swap
+# plus a broken-region flag; its nodes are not in the database, so tools/release/direct_checks.py itself runs only in its own test), the WorkOS/Cloudflare/object-store secrets (never called here) and the console slot swap
 # (the same swap-then-check-then-fall-back as the console command of release.json, which needs a real host).
 set -euo pipefail
-repo=$(cd "$(dirname "$0")/.." && pwd)
+repo=$(cd "$(dirname "$0")/../.." && pwd)
 commit=$(git -C "$repo" rev-parse HEAD)
 work=$HOME/release-rehearsal
 step() { printf '\n=== %s ===\n' "$*"; }
@@ -61,7 +61,7 @@ sudo install -m 0644 /tmp/images.json /usr/local/lib/paperboat-selfhost/images.j
 
 step "stack: PostgreSQL, then pbh apply"
 rm -rf "$work"; mkdir -p "$work"/{secrets,probe,console}; chmod 700 "$work"; cd "$work"
-cp "$repo"/deploy/status_report.py probe/
+cp "$repo"/tools/release/status_report.py probe/
 pw=$(python3 -c 'import secrets; print(secrets.token_hex(16))')
 (umask 077; printf %s "$pw" > secrets/pg; printf 'postgres://paperboat:%s@127.0.0.1:55432/paperboat?sslmode=disable' "$pw" > secrets/db
   for f in workos access secret; do printf 'rehearsal-%s' "$f" > secrets/$f; done
@@ -96,9 +96,9 @@ sudo grep -qF "\"$current@$current_digest\"" "$pbh_state/server.json" || fail "p
 ( while [ ! -e "$work/watch-stop" ]; do curl -s -o /dev/null -w '%{http_code}\n' --max-time 5 "https://$api/v1/server-version"; sleep 0.2; done > "$work/watch.txt" ) &
 watcher=$!
 
-step "India: a real relay+edge node under pbh, in a throwaway systemd host (deploy/fresh-host.sh), reached over ssh"
+step "India: a real relay+edge node under pbh, in a throwaway systemd host (tools/release/fresh-host.sh), reached over ssh"
 docker=docker base=ubuntu:24.04 platform='' name=rh-india; mkdir -p "$work/india"; work_saved=$work; work=$work/india
-. "$repo/deploy/fresh-host.sh"; fresh_host_up; work=$work_saved
+. "$repo/tools/release/fresh-host.sh"; fresh_host_up; work=$work_saved
 inside 'apt-get update -qq && apt-get install -y -qq --no-install-recommends docker.io openssh-server >/dev/null && systemctl start docker ssh'
 ssh-keygen -q -t ed25519 -N '' -f "$work/india-key"
 docker cp "$work/india-key.pub" rh-india:/root/india-key.pub
@@ -207,15 +207,15 @@ cfg = {"require_main": False, "server_host": "local", "directory": work, "api_ho
 open(f"{work}/release.json", "w").write(json.dumps(cfg, indent=1))
 EOF
 
-release() { # release <log> <server image>: exit status of deploy/release.py
+release() { # release <log> <server image>: exit status of tools/release/release.py
   local rc=0
-  python3 -u "$repo/deploy/release.py" --config release.json --commit "$commit" --server-image "$2" \
+  python3 -u "$repo/tools/release/release.py" --config release.json --commit "$commit" --server-image "$2" \
     --relay-image "$relay_new" --edge-image "$edge_new" 2>&1 | grep -v 'rotated json files' | tee "$1" || true
   rc=$(python3 -c "import json,sys; s=json.load(open('release-state/$commit.json'))['steps']; print(0 if list(s.values())[-1]=='ok' and len(s)==5 else 1)")
   return "$rc"
 }
 image_of() { docker ps -a --no-trunc --filter "name=^$1\$" --format '{{.Image}}'; }
-serving() { sh -c "$(python3 -c "import sys; sys.path.insert(0, '$repo/deploy'); import release; print(release.SERVING_IMAGE)")"; }
+serving() { sh -c "$(python3 -c "import sys; sys.path.insert(0, '$repo/tools/release'); import release; print(release.SERVING_IMAGE)")"; }
 # split: pbh wrote the 5% route and Caddy runs it (pbh writes the file, then reloads: the first answer from the new
 # server through Paperboat-Route: next marks the reload done).
 split() { for _ in $(seq 900); do sudo grep -q 'lb_policy cookie' "$pbh_state/server/Caddyfile" && break; sleep 0.5; done

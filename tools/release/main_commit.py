@@ -10,7 +10,7 @@ import subprocess
 import sys
 from pathlib import Path
 
-REPO = Path(__file__).resolve().parent.parent
+REPO = Path(__file__).resolve().parents[2]
 # Every image builds from the repository root of its commit, without these trees (README 'Building and deploying images').
 CONTEXT = (".", ":!console", ":!marketing", ":!tools")
 # The full ref: a local branch or tag called origin/main would win over the short name.

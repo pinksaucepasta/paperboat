@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# The console, admin and core server images as a self-hoster gets them (the `release` CI job, deploy/release-rehearsal.sh):
+# The console, admin and core server images as a self-hoster gets them (the `release` CI job, tools/release/release-rehearsal.sh):
 # built for amd64, started, asked for their sign-in page and public settings, and stopped. Then the core server runs with a
 # new database, its owner signs up, and every page of both apps is opened against it (tools/ci/core-web-pages.mjs). The
 # `core-web` job of every full run; the `release` job too. Usage: tools/ci/web-images.sh

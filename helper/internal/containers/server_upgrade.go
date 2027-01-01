@@ -337,7 +337,7 @@ func (s *serverRuntime) aborted() error {
 	return nil
 }
 
-// hold is one traffic step's gate, deploy/release.py's hold (every check round green, and the server 5xx count since
+// hold is one traffic step's gate, tools/release/release.py's hold (every check round green, and the server 5xx count since
 // the step began 0, release.py:142-160): for d, every upgradeTick, the new server must run and answer /readyz, the
 // serving one must run, and the new server's 5xx count must still be base, its count when it started. An abort
 // request or a stop of the service ends it red. beside is false when the serving server was stopped to make room (replace).
