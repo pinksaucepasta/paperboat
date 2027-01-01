@@ -481,7 +481,9 @@ function JoiningInfo({
         <span className="w-10 shrink-0 text-xs text-muted-foreground">Code</span>
         {code && live ? (
           <>
-            <span className="min-w-0 flex-1 truncate font-mono text-lg tracking-[0.2em]">{code}</span>
+            <span className="min-w-0 flex-1 truncate font-mono text-lg tracking-[0.15em] sm:tracking-[0.2em]">
+              {code}
+            </span>
             <CopyButton value={code} label="Copy code" />
           </>
         ) : change.isError ? (

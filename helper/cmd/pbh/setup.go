@@ -256,7 +256,7 @@ func applyOnScreen(ctx context.Context, out io.Writer) error {
 func (a asker) start() (string, error) {
 	for {
 		what, err := a.choose("What do you want to do?", "", "", []selector.Item{
-			{ID: setUpHere, Title: "New installation"},
+			{ID: setUpHere, Title: "New installation", Description: installationNeeds(containers.Memory())},
 			{ID: "join", Title: "Join my existing installation", Description: "This machine runs one part of it"},
 			{ID: "restore", Title: "Restore from a backup"},
 			{ID: "account", Title: "Add a node to Paperboat Cloud", Description: "Your own relay and edge for our service"},
@@ -275,6 +275,14 @@ func (a asker) start() (string, error) {
 			return what, err
 		}
 	}
+}
+
+// installationNeeds says what a whole installation takes, only on a machine that has less. 2 GB machines report a little under 2 GiB.
+func installationNeeds(total uint64) string {
+	if total > 0 && total < 1800<<20 {
+		return fmt.Sprintf("Needs 2 GB of memory; this machine has %.1f GB", float64(total)/(1<<30))
+	}
+	return ""
 }
 
 // newSettings is the file of a first setup, with the proxy of the shell: only now, so that one that was taken out stays out.
