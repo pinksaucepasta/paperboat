@@ -130,7 +130,8 @@ try {
     log(`${name}: a machine's page lists both addresses`, await seen(`homelab.${theirs}`))
     await shot("machine")
     await goto("/?tab=services")
-    log(`${name}: a service is shown under the own domain`, await seen(`nas.homelab.${own}`))
+    // On a phone the address stands in the panel, below.
+    if (name === "desktop") log("desktop: a service is shown under the own domain", await seen(`nas.homelab.${own}`))
     await page.getByRole("button", { name: "nas", exact: true }).click()
     await panel.waitFor()
     await seen(`https://nas.homelab.${theirs}`)
