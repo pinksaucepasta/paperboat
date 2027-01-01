@@ -39,7 +39,7 @@ function useHeld(
 
 export function ErrorView({
   glance,
-  said,
+  said: words,
   frames,
   breadcrumbs = [],
   rare,
@@ -62,6 +62,8 @@ export function ErrorView({
   /** Why it has no more than this, when the error tracker did not answer. */
   problem?: React.ReactNode
 }) {
+  // A joined error names the same types again and again: once says it.
+  const said = [...new Set(words)]
   const [all, setAll] = useState(false)
   const first = firstFrames(frames)
   const ours = frames.findIndex((frame) => frame.in_app)
