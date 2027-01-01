@@ -1,8 +1,6 @@
 ---
 import Lockup from "../../../brand/src/components/Lockup.astro"
 import Icon from "./Icon.astro"
-import { posts } from "../blog"
-import { boatPath } from "../site"
 import { consoleUrl, githubPath, linkTarget, sourceUrl } from "../site"
 import { features, featureGroups, useCases } from "../features"
 import { topLinks } from "../nav"
@@ -14,10 +12,7 @@ const group = (title: string): Group => ({
   items: features.filter((item) => item.group === title).map((item) => ({ ...item, href: `/features/${item.slug}/` })),
 })
 const menuColumns = featureGroups.map(group)
-const apps = { href: "/apps/", name: "Apps", line: "Menu bar, web console and Android" }
-const more = [apps, ...group("More").items]
 const cases = useCases.map((item) => ({ ...item, href: `/use-cases/${item.slug}/` }))
-const [latest] = await posts()
 ---
 
 <header class="nav" data-nav>
@@ -79,25 +74,6 @@ const [latest] = await posts()
           </li>)}
         </ul>
       </div>)}
-      <div class="menu-more">
-        <a class="spot" href={`/blog/${latest.id}/`}>
-          <span class="spot-art" aria-hidden="true">
-            <svg viewBox="0 0 600 360"><path fill-rule="evenodd" fill="currentColor" d={boatPath} /></svg>
-          </span>
-          <span class="spot-text">
-            <span class="spot-tag d-mono">From the blog</span>
-            <span class="menu-name">{latest.data.title}</span>
-          </span>
-        </a>
-        <ul class="more-links">
-          {more.map((item) => <li>
-            <a class="menu-item" href={item.href}>
-              <span class="menu-name">{item.name}</span>
-              <span class="menu-line">{item.line}</span>
-            </a>
-          </li>)}
-        </ul>
-      </div>
       <ul class="menu-top">
         {topLinks.map((link) => <li>
           <a class="menu-item" href={link.href} {...linkTarget(link.href)}>
@@ -355,15 +331,6 @@ const [latest] = await posts()
     color: var(--fog);
   }
 
-  .spot {
-    display: none;
-  }
-
-  .more-links {
-    display: grid;
-    align-content: start;
-  }
-
   .menu-foot {
     order: 1;
     display: grid;
@@ -457,67 +424,6 @@ const [latest] = await posts()
       text-wrap: balance;
     }
 
-    .menu-more {
-      grid-column: 1 / -1;
-      display: grid;
-      grid-template-columns: repeat(3, minmax(0, 1fr));
-      align-items: center;
-      gap: 0 var(--s6);
-      margin-top: var(--s3);
-      padding-top: var(--s4);
-      border-top: 0.5px solid var(--rule);
-    }
-
-    .more-links {
-      grid-column: span 2;
-      grid-template-columns: repeat(3, minmax(0, 1fr));
-      gap: 0 var(--s6);
-    }
-
-    .spot {
-      display: flex;
-      align-items: center;
-      border: 0.5px solid var(--rule);
-      border-radius: 12px;
-      overflow: hidden;
-      background: var(--surface);
-      transition: border-color 0.12s;
-    }
-
-    .spot:hover {
-      border-color: color-mix(in srgb, var(--ink) 25%, transparent);
-    }
-
-    /* The app icon: the white boat on the logo's blue gradient. */
-    .spot-art {
-      display: grid;
-      flex: none;
-      align-self: stretch;
-      place-items: center;
-      width: 72px;
-      min-height: 64px;
-      background: linear-gradient(to bottom, #4275f8, #1d52eb 55%, #0f3dd8);
-      color: #fff;
-    }
-
-    .spot-art svg {
-      width: 40px;
-      filter: drop-shadow(0 2px 4px rgb(0 0 40 / 0.25));
-    }
-
-    .spot-text {
-      display: grid;
-      gap: 2px;
-      padding: 10px 14px;
-    }
-
-    .spot-tag {
-      font-size: var(--text-tiny);
-      letter-spacing: 0.08em;
-      text-transform: uppercase;
-      color: var(--cobalt);
-    }
-
     .menu-foot {
       grid-column: 1 / -1;
       grid-template-columns: repeat(3, minmax(0, 1fr));
@@ -555,11 +461,6 @@ const [latest] = await posts()
 
     .menu-line {
       line-height: 1.35;
-    }
-
-    .menu-more {
-      margin-top: var(--s2);
-      padding-top: var(--s3);
     }
 
     .menu-foot {

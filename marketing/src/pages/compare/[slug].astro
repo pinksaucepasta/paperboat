@@ -1,15 +1,16 @@
 ---
-import Icon from "../../components/Icon.astro"
-/**
- * One comparison: verdict, who should pick which, the rows that matter, what each does better, pricing, how to move
- * over, then every row side by side. Prose and tables only; at most one command, in "Moving over".
- */
+/** One comparison: what each is for, who should pick which, the rows that matter, what each does better, prices, how to move. */
+import "../../styles/front.css"
 import Page from "../../layouts/Page.astro"
-import Faq from "../../components/Faq.astro"
-import NightEnd from "../../components/NightEnd.astro"
 import CompareTable from "../../components/CompareTable.astro"
+import NightEnd from "../../components/NightEnd.astro"
+import Ask from "../../components/front/Ask.astro"
+import Cells from "../../components/front/Cells.astro"
+import Facts from "../../components/front/Facts.astro"
+import Part from "../../components/front/Part.astro"
 import { checked, paperboat, products } from "../../compare-data"
 import { breadcrumbSchema, faqSchema } from "../../schema"
+import { consoleUrl } from "../../site"
 
 export function getStaticPaths() {
   return products.map((product) => ({ params: { slug: product.slug }, props: { product } }))
@@ -18,6 +19,12 @@ const { product } = Astro.props
 const title = `Paperboat vs ${product.label}`
 const others = products.filter((item) => item.slug !== product.slug)
 const host = (url: string) => new URL(url).hostname.replace(/^www\./, "")
+/** What another product does, with the page of theirs that says so. */
+const sourced = ({ text, source }: { text: string; source?: string }) =>
+  source
+    ? `${text} <a class="source" href="${source}" target="_blank" rel="noopener" aria-label="Source: ${host(source)}">Source</a>`
+    : text
+const glance = product.glance.map((row) => [row.label, sourced(row.them), row.us])
 const schema = [
   breadcrumbSchema(Astro.site, [
     ["Compare", "/compare/"],
@@ -28,481 +35,169 @@ const schema = [
 ---
 
 <Page title={`${title}: differences and pricing`} description={product.description} schema={schema}>
-  <div class="d-page">
-    <section class="wrap c-head">
-      <h1 class="c-title">{title}</h1>
-      <p class="c-verdict">{product.verdict}</p>
-    </section>
-
-    <section class="wrap" aria-label="Which to pick">
-      <div class="picks">
-        <div class="pick">
-          <h2>Pick {product.label} if</h2>
-          <ul>
-            {product.pickThem.map((line) => <li>{line}</li>)}
-          </ul>
+  <div class="front">
+    <section class="top">
+      <div class="sheet">
+        <div class="page-head">
+          <div>
+            <h1>{title}</h1>
+            <p class="lead">{product.verdict}</p>
+          </div>
+          <div class="page-actions">
+            <a class="button button-primary" href={consoleUrl}>Get started for free</a>
+          </div>
         </div>
-        <div class="pick pick-us">
-          <h2>Pick Paperboat if</h2>
-          <ul>
-            {product.pickUs.map((line) => <li>{line}</li>)}
-          </ul>
+        <div class="cells two">
+          {[[product.label, product.pickThem] as const, ["Paperboat", product.pickUs] as const].map(
+            ([name, lines]) => <div>
+              <h2>Pick {name} if</h2>
+              <ul>
+                {lines.map((line) => <li>{line}</li>)}
+              </ul>
+            </div>,
+          )}
         </div>
       </div>
     </section>
 
-    <section class="wrap block" aria-labelledby="glance-title">
-      <h2 class="d-title s-title" id="glance-title">At a glance</h2>
-      <div class="frame scroll">
-        <table class="glance">
-          <thead>
-            <tr>
-              <th scope="col"><span class="visually-hidden">What</span></th>
-              <th scope="col">{product.label}</th>
-              <th scope="col">Paperboat</th>
-            </tr>
-          </thead>
-          <tbody>
-            {product.glance.map((row) => <tr>
-              <th scope="row">{row.label}</th>
-              <td>
-                {row.them.text}
-                {row.them.source && <a
-                  class="src"
-                  href={row.them.source}
-                  target="_blank"
-                  rel="noopener"
-                  aria-label={`Source: ${host(row.them.source)}`}
-                >
-                  <Icon name="arrow-up-right" class="link-arrow" />
-                </a>}
-              </td>
-              <td class="us">{row.us}</td>
-            </tr>)}
-          </tbody>
-        </table>
-      </div>
-    </section>
+    <Part id="glance-title" title="What differs">
+      <Facts heads={["", product.label, "Paperboat"]} rows={glance} label={title} />
+    </Part>
 
-    <section class="wrap block" aria-labelledby="gains-title">
-      <h2 class="d-title s-title" id="gains-title">What Paperboat adds</h2>
-      <ul class="cells">
-        {product.gains.map((point) => <li class="cell">
-          <b>{point.title}</b>
-          <p>{point.body}</p>
-        </li>)}
-      </ul>
-    </section>
+    <Part id="gains-title" title="What you gain" dark>
+      <Cells items={product.gains.map((point) => [point.title, point.body] as const)} />
+    </Part>
 
-    <section class="wrap block" aria-labelledby="wins-title">
-      <h2 class="d-title s-title" id="wins-title">Where {product.label} is stronger</h2>
-      <ul class="cells cells-quiet">
-        {product.theyWin.map((point) => <li class="cell">
-          <b>{point.title}</b>
-          <p>
-            {point.body}
-            {point.source && <a
-              class="src"
-              href={point.source}
-              target="_blank"
-              rel="noopener"
-              aria-label={`Source: ${host(point.source)}`}
-            >
-              <Icon name="arrow-up-right" class="link-arrow" />
-            </a>}
-          </p>
-        </li>)}
-      </ul>
-      {product.together && <div class="together">
-        <b>Using both</b>
-        <p>{product.together}</p>
+    <Part id="wins-title" title={`Where ${product.label} is stronger`}>
+      <Cells
+        items={product.theyWin.map(
+          (point) => [point.title, sourced({ text: point.body, source: point.source })] as const,
+        )}
+      />
+      {product.together && <div class="cells">
+        <div>
+          <h3>Using both</h3>
+          <p class="together">{product.together}</p>
+        </div>
       </div>}
-    </section>
+    </Part>
 
-    <section class="wrap block" aria-labelledby="pricing-title">
-      <h2 class="d-title s-title" id="pricing-title">Pricing</h2>
-      <div class="prices">
-        <div class="price-col">
-          <h3>{product.label}</h3>
+    <Part id="pricing-title" title="What it costs">
+      <div class="cells two">
+        {[
+          [product.label, product.pricing.lines, product.pricing.source, host(product.pricing.source)] as const,
+          ["Paperboat", paperboat.pricing, "/pricing/", "Our plans"] as const,
+        ].map(([name, lines, href, link]) => <div>
+          <h3>{name}</h3>
           <ul>
-            {product.pricing.lines.map((line) => <li>{line}</li>)}
+            {lines.map((line) => <li>{line}</li>)}
           </ul>
-          <a class="price-src" href={product.pricing.source} target="_blank" rel="noopener"
-            >{host(product.pricing.source)} <Icon name="arrow-up-right" class="link-arrow"
-          /></a>
-        </div>
-        <div class="price-col">
-          <h3>Paperboat</h3>
-          <ul>
-            {paperboat.pricing.map((line) => <li>{line}</li>)}
-          </ul>
-          <a class="price-src" href="/pricing/">Paperboat pricing <Icon name="arrow-right" class="link-arrow" /></a>
-        </div>
+          <a class="more" href={href} {...(href.startsWith("/") ? {} : { target: "_blank", rel: "noopener" })}
+            >{link}</a
+          >
+        </div>)}
       </div>
-    </section>
+    </Part>
 
-    <section class="wrap block" aria-labelledby="moving-title">
-      <h2 class="d-title s-title" id="moving-title">Moving over</h2>
+    <Part id="moving-title" title="Moving over">
       <ol class="steps">
         {product.switching.map((step) => <li>
           <p>{step.text}</p>
-          {step.code && <pre class="d-mono"><code>{step.code}</code></pre>}
+          {step.code && <code>{step.code}</code>}
         </li>)}
       </ol>
-    </section>
+    </Part>
 
-    <section class="wrap block" aria-labelledby="table-title">
-      <h2 class="d-title s-title" id="table-title">Every feature, side by side</h2>
-      <CompareTable products={[product]} picked={[product.slug]} />
-      <p class="checked">Every answer about {product.label} links to its source, checked {checked}.</p>
-    </section>
+    <Ask items={product.faq} />
 
-    <div class="faq-block">
-      <Faq items={product.faq} title="Questions" display />
-    </div>
+    <Part
+      id="table-title"
+      title="Everything, side by side"
+      lead={`Every answer about ${product.label} links to its source, checked in ${checked}.`}
+    >
+      <div class="table"><CompareTable products={[product]} picked={[product.slug]} /></div>
+    </Part>
 
-    <section class="wrap others-block" aria-labelledby="others-title">
-      <h2 class="d-title s-title" id="others-title">Other comparisons</h2>
-      <ul class="cells others">
-        {others.map((item) => <li>
-          <a class="cell" href={`/compare/${item.slug}/`}>
-            <b>Paperboat vs {item.label}</b>
-            <p>{item.tagline}</p>
-          </a>
-        </li>)}
-      </ul>
-    </section>
-
-    <NightEnd />
+    <Part id="others-title" title="Other comparisons">
+      <Cells
+        items={others.map((item) => [`Paperboat vs ${item.label}`, item.tagline, `/compare/${item.slug}/`] as const)}
+      />
+    </Part>
   </div>
+  <NightEnd />
 </Page>
 
 <style>
-  .c-head {
-    display: grid;
-    justify-items: center;
-    gap: var(--s5);
-    padding-block: clamp(64px, 8vw, 104px) clamp(40px, 5vw, 56px);
-    text-align: center;
+  .cells h2 {
+    font-size: var(--text-card);
+    letter-spacing: -0.01em;
   }
 
-  .c-title {
-    max-width: 15em;
-    font-family: var(--font-display);
-    font-weight: 500;
-    font-size: var(--text-h1);
-    line-height: 1.04;
-    letter-spacing: -0.04em;
-    color: var(--ink);
-    text-wrap: balance;
-  }
-
-  /* em, not px: the lede font is fluid, so the width follows it. */
-  .c-verdict {
-    max-width: 36em;
-    font-size: var(--text-lede);
-    line-height: 1.55;
-    color: var(--fog);
-    text-wrap: balance;
-  }
-
-  .block {
-    padding-top: clamp(72px, 9vw, 112px);
-  }
-
-  .s-title {
-    margin-bottom: var(--s6);
-  }
-
-  /* Who should pick which: two cards, Paperboat's in the brand blue as on the plan cards. */
-  .picks {
-    display: grid;
-    gap: 14px;
-  }
-
-  @media (min-width: 800px) {
-    .picks {
-      grid-template-columns: repeat(2, minmax(0, 1fr));
-    }
-  }
-
-  .pick {
-    padding: var(--s6);
-    border-radius: 12px;
-    background: var(--paper);
-    box-shadow: 0 0 0 0.5px var(--rule);
-  }
-
-  .pick h2 {
-    font-size: var(--text-body);
-    font-weight: 600;
-    color: var(--ink);
-  }
-
-  .pick ul {
-    display: grid;
-    margin-top: var(--s4);
-  }
-
-  .pick li {
-    padding-block: 10px;
-    border-top: 0.5px solid var(--rule);
-    font-size: var(--text-ui);
+  .cells li {
+    padding-block: 11px;
+    border-top: 1px solid var(--line);
     line-height: 1.5;
-    color: var(--text);
     text-wrap: pretty;
   }
 
-  .pick-us {
-    background: var(--cobalt);
-    box-shadow: 0 30px 60px -30px rgb(15 61 216 / 0.6);
-  }
-
-  .pick-us h2,
-  .pick-us li {
-    color: #fff;
-  }
-
-  .pick-us li {
-    border-color: rgb(255 255 255 / 0.22);
-  }
-
-  /* At a glance: one hairline table in a frame. */
-  .frame {
-    border: 0.5px solid var(--rule);
-    border-radius: var(--radius-lg);
-    background: var(--paper);
-  }
-
-  .glance {
-    width: 100%;
-    min-width: 640px;
-    border-collapse: collapse;
-    font-size: var(--text-ui);
-    line-height: 1.5;
-  }
-
-  .glance th,
-  .glance td {
-    padding: 14px var(--s5);
-    border-bottom: 0.5px solid var(--rule);
-    text-align: left;
-    vertical-align: top;
-  }
-
-  .glance thead th {
-    padding-block: 18px;
-    font-weight: 600;
-    color: var(--ink);
-  }
-
-  .glance tbody th {
-    width: 24%;
-    font-weight: 500;
-    color: var(--ink);
-  }
-
-  .glance td {
-    width: 38%;
-    color: var(--text);
-    text-wrap: pretty;
-  }
-
-  .glance td.us {
-    color: var(--ink);
-  }
-
-  .glance tbody tr:last-child > * {
-    border-bottom: 0;
-  }
-
-  .src {
-    margin-left: 4px;
-    font-size: var(--text-small);
-    color: var(--fog);
-  }
-
-  .src:hover {
-    color: var(--cobalt);
-  }
-
-  /* Points: the home page's hairline cells. */
-  /* Flex, not grid: the last row's cells stretch, so there is never an empty box. */
-  .cells {
-    display: flex;
-    flex-wrap: wrap;
-    gap: 0.5px;
-    background: var(--rule);
-    border: 0.5px solid var(--rule);
-    border-radius: var(--radius-lg);
-    overflow: hidden;
-  }
-
-  /* Every cell in a row is as tall as the tallest one: the li stretches, and a link inside it fills it. */
-  .cells > li {
-    flex: 1 1 300px;
-    display: flex;
-    flex-direction: column;
-  }
-
-  .cell {
-    flex: 1;
-    display: flex;
-    flex-direction: column;
-    padding: var(--s5);
-    background: var(--paper);
-  }
-
-  .cells-quiet .cell {
-    background: var(--ground);
-  }
-
-  .cell b {
-    font-weight: 600;
-    color: var(--ink);
-  }
-
-  .cell p {
-    margin-top: var(--s2);
-    font-size: var(--text-ui);
-    line-height: 1.55;
-    color: var(--fog);
-    text-wrap: pretty;
-  }
-
-  a.cell {
-    transition: background 0.15s;
-  }
-
-  a.cell:hover {
-    background: #fbfbfa;
+  .cells ul {
+    margin-top: 16px;
   }
 
   .together {
-    margin-top: 14px;
-    padding: var(--s5);
-    border: 0.5px solid var(--rule);
-    border-radius: var(--radius-lg);
-    background: color-mix(in srgb, var(--cobalt) 5%, var(--paper));
-  }
-
-  .together b {
-    font-weight: 600;
-    color: var(--ink);
-  }
-
-  .together p {
-    margin-top: var(--s2);
     max-width: 60em;
-    font-size: var(--text-ui);
-    line-height: 1.55;
-    color: var(--text);
   }
 
-  /* Pricing: two columns in one frame. */
-  .prices {
-    display: grid;
-    gap: 0.5px;
-    background: var(--rule);
-    border: 0.5px solid var(--rule);
-    border-radius: var(--radius-lg);
-    overflow: hidden;
-  }
-
-  @media (min-width: 800px) {
-    .prices {
-      grid-template-columns: repeat(2, minmax(0, 1fr));
-    }
-  }
-
-  .price-col {
-    display: flex;
-    flex-direction: column;
-    padding: var(--s6);
-    background: var(--paper);
-  }
-
-  .price-col h3 {
-    font-weight: 600;
+  .more {
+    display: inline-block;
+    margin-top: 12px;
     color: var(--ink);
+    text-decoration: underline;
+    text-underline-offset: 3px;
   }
 
-  .price-col ul {
-    display: grid;
-    margin-top: var(--s4);
-  }
-
-  .price-col li {
-    padding-block: 10px;
-    border-top: 0.5px solid var(--rule);
-    font-size: var(--text-ui);
-    line-height: 1.5;
-    color: var(--text);
-  }
-
-  .price-src {
-    margin-top: auto;
-    padding-top: var(--s4);
-    font-size: var(--text-small);
-    color: var(--fog);
-  }
-
-  .price-src:hover {
-    color: var(--cobalt);
-  }
-
-  /* Moving over: a real sequence, numbered. */
   .steps {
     counter-reset: step;
-    display: grid;
-    border: 0.5px solid var(--rule);
-    border-radius: var(--radius-lg);
-    background: var(--paper);
-    overflow: hidden;
+    border-top: 1px solid var(--line);
   }
 
   .steps li {
     counter-increment: step;
     display: grid;
     grid-template-columns: 2.5em minmax(0, 1fr);
-    row-gap: var(--s3);
-    padding: var(--s4) var(--s5);
-    font-size: var(--text-ui);
+    gap: 10px 0;
+    padding: 17px var(--pad);
     line-height: 1.55;
-    color: var(--text);
   }
 
   .steps li + li {
-    border-top: 0.5px solid var(--rule);
+    border-top: 1px solid var(--line);
   }
 
   .steps li::before {
     content: counter(step);
-    font-family: var(--font-mono);
     color: var(--cobalt);
   }
 
-  .steps pre {
+  .steps p {
+    max-width: 60em;
+  }
+
+  .steps code {
     grid-column: 2;
+    justify-self: start;
+    max-width: 100%;
     overflow-x: auto;
-    padding: var(--s3) var(--s4);
-    border-radius: 9px;
-    background: #f4f5f8;
+    padding: 8px 14px;
+    border-radius: 8px;
+    background: var(--surface);
+    font-family: var(--font-mono);
     font-size: var(--text-code);
     color: var(--ink);
   }
 
-  .checked {
-    margin-top: var(--s4);
-    font-size: var(--text-small);
-    color: var(--fog);
-  }
-
-  .faq-block {
-    padding-top: clamp(40px, 5vw, 64px);
-  }
-
-  .others-block {
-    padding-bottom: clamp(72px, 9vw, 112px);
+  .table {
+    padding: 0 var(--pad) clamp(40px, 5vw, 72px);
+    border-top: 1px solid var(--line);
   }
 </style>

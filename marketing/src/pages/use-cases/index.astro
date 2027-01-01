@@ -1,10 +1,27 @@
 ---
-/** The use cases' own index: each case's tab from the home page, so /use-cases/ (the breadcrumbs' parent) is a page. */
+import "../../styles/front.css"
 import Page from "../../layouts/Page.astro"
-import PageHero from "../../components/PageHero.astro"
-import UseCases from "../../components/UseCases.astro"
 import NightEnd from "../../components/NightEnd.astro"
+import Part from "../../components/front/Part.astro"
+import Shot from "../../components/front/Shot.astro"
+import Split from "../../components/front/Split.astro"
 import { breadcrumbSchema } from "../../schema"
+
+const homelab = [
+  ["Everything by name", "Jellyfin, Grafana and the NAS, from the laptop or the phone."],
+  ["Nothing open at home", "No port forwarding, also behind your provider's NAT."],
+  ["One app for the family", "On your own domain, for the people you add."],
+] as const
+const agents = [
+  ["It works while you're away", "Claude Code runs on a machine that stays on. Answer it from your phone."],
+  ["A machine for each task", "Ready with its secrets, and removed when it is done."],
+  ["Only what you allow", "Which machines, which actions and until when."],
+] as const
+const teams = [
+  ["Only what each needs", "A terminal here, a database port there."],
+  ["Rules anyone can read", "In one file, with tests that stop a mistake."],
+  ["A clean last day", "Remove someone, and their access ends everywhere."],
+] as const
 ---
 
 <Page
@@ -12,22 +29,38 @@ import { breadcrumbSchema } from "../../schema"
   description="How people use Paperboat: sandboxes for AI agents, shared machines for teams, and a home lab you reach from anywhere."
   schema={[breadcrumbSchema(Astro.site, [["Use cases", "/use-cases/"]])]}
 >
-  <div class="d-page">
-    <PageHero title="How people use Paperboat" tint="#e3e9fb">
-      <p slot="lede">
-        Sandboxes for AI agents, shared machines for teams, and a home lab you reach from anywhere. Each has its own
-        page.
-      </p>
-    </PageHero>
-    <section class="wrap uc-block" aria-label="Use cases">
-      <UseCases />
+  <div class="front">
+    <section class="top">
+      <div class="sheet">
+        <div class="page-head">
+          <div>
+            <h1>What people do with it</h1>
+            <p class="lead">A server at home, an agent that works overnight, or a team with forty machines.</p>
+          </div>
+        </div>
+      </div>
     </section>
-    <NightEnd />
-  </div>
-</Page>
 
-<style>
-  .uc-block {
-    padding-block: clamp(56px, 7vw, 96px);
-  }
-</style>
+    <Part id="homelab-title" title="Your home lab, wherever you are" link={["Home lab", "/use-cases/homelab/"]}>
+      <Split items={homelab} scene="sage">
+        <Shot name="services-dark" alt="The services of a home in the console, each with its private name" />
+      </Split>
+    </Part>
+    <Part
+      id="agents-title"
+      title="Somewhere for your agents to work"
+      link={["AI agents", "/use-cases/ai-agents/"]}
+      dark
+    >
+      <Split items={agents} scene="dunes" flip>
+        <Shot name="terminals" alt="Open terminals in the console: one agent needs an answer, one works, one is done" />
+      </Split>
+    </Part>
+    <Part id="teams-title" title="Everyone gets the machines they need" link={["Teams", "/use-cases/teams/"]}>
+      <Split items={teams} scene="ridge">
+        <Shot name="team-dark" alt="The members of a team in the console, with their roles" />
+      </Split>
+    </Part>
+  </div>
+  <NightEnd />
+</Page>

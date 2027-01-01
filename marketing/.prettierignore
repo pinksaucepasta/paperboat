@@ -3,3 +3,6 @@ dist
 .astro
 # Notes and docs are wrapped by hand.
 *.md
+
+# Taken from the console by a script, never by hand.
+src/assets/pieces

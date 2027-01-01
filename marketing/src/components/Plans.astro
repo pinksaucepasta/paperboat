@@ -80,7 +80,6 @@ const id = `plans-${Math.random().toString(36).slice(2, 8)}`
 <style>
   .plans-block {
     display: grid;
-    gap: var(--s6);
   }
 
   .period-input {
@@ -91,7 +90,8 @@ const id = `plans-${Math.random().toString(36).slice(2, 8)}`
 
   .period {
     display: inline-flex;
-    justify-self: end;
+    justify-self: start;
+    margin: 0 var(--pad) 32px;
     padding: 4px;
     border-radius: 10px;
     background: var(--surface);
@@ -138,7 +138,7 @@ const id = `plans-${Math.random().toString(36).slice(2, 8)}`
   .plans {
     display: grid;
     grid-template-columns: minmax(0, 1fr);
-    gap: 14px;
+    border-top: 1px solid var(--line);
   }
 
   @media (min-width: 960px) {
@@ -151,15 +151,22 @@ const id = `plans-${Math.random().toString(36).slice(2, 8)}`
     display: flex;
     flex-direction: column;
     gap: var(--s5);
-    padding: var(--s6);
-    border-radius: 12px;
-    background: var(--paper);
-    box-shadow: 0 0 0 0.5px var(--rule);
+    padding: 36px var(--pad) 40px;
+  }
+
+  .plan + .plan {
+    border-top: 1px solid var(--line);
+  }
+
+  @media (min-width: 960px) {
+    .plan + .plan {
+      border-top: 0;
+      border-left: 1px solid var(--line);
+    }
   }
 
   .name {
-    font-size: var(--text-body);
-    font-weight: 500;
+    font-size: var(--text-h3);
     color: var(--ink);
   }
 
@@ -278,64 +285,12 @@ const id = `plans-${Math.random().toString(36).slice(2, 8)}`
     margin-top: auto;
     align-self: stretch;
     min-height: 46px;
-    border-radius: 999px;
+    border-radius: 10px;
   }
 
-  /* The Pro card is the step between Free (white, grey text) and Team (blue, white text): a light blue that deepens
-     across the card, with its text in deep blues instead of greys. Secondary text is over 4.5:1 on the darkest end. */
-  .plan:nth-child(2) {
-    background: linear-gradient(160deg, #f1f5ff 0%, #dbe5ff 55%, #c3d3ff 100%);
-    box-shadow:
-      0 0 0 0.5px #c9d6fb,
-      0 24px 50px -30px rgb(15 61 216 / 0.4);
-  }
-
-  .plan:nth-child(2) :is(.name, .amount, .rows dd) {
-    color: #0c2580;
-  }
-
-  .plan:nth-child(2) :is(.who, .per, .rows dt) {
-    color: #34509f;
-  }
-
-  .plan:nth-child(2) .rows div {
-    border-color: rgb(29 82 235 / 0.16);
-  }
-
-  .plan:nth-child(2) .extras li {
-    color: #0c2580;
-    box-shadow: inset 0 0 0 0.5px rgb(29 82 235 / 0.35);
-  }
-
-  /* The Team card is the brand blue: white text at 0.82 and above keeps contrast over 4.5:1 on it. */
-  .plan:last-child {
-    background: var(--cobalt);
-    box-shadow: 0 30px 60px -30px rgb(15 61 216 / 0.6);
-  }
-
-  .plan:last-child :is(.name, .amount, .rows dd) {
-    color: #fff;
-  }
-
-  .plan:last-child :is(.who, .per, .rows dt) {
-    color: rgb(255 255 255 / 0.82);
-  }
-
-  .plan:last-child .rows div {
-    border-color: rgb(255 255 255 / 0.22);
-  }
-
-  .plan:last-child .extras li {
-    color: #fff;
-    box-shadow: inset 0 0 0 0.5px rgb(255 255 255 / 0.4);
-  }
-
-  .plan:last-child .button {
-    background: #fff;
-    color: var(--cobalt);
-  }
-
-  .plan:last-child .button:hover {
-    background: var(--hull);
+  .plan:first-child .button {
+    background: transparent;
+    color: var(--ink);
+    box-shadow: inset 0 0 0 1px var(--edge);
   }
 </style>
