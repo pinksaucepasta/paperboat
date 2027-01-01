@@ -67,6 +67,7 @@ func syncDirectory(path string) error {
 }
 
 func replaceState(from, to string) error {
+	//paperboat:allow-source-policy atomic-replacement owner=sessionstate reason=synced-same-directory-replacement
 	if err := os.Rename(from, to); err != nil {
 		return err
 	}
