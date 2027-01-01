@@ -572,6 +572,11 @@ func (c *Core) keepForBugreport(area, code string, err error) {
 	_ = recorder.RecordWithSupportReference("app", "shown_failure", "warning", supportref.FromError(err), fields)
 }
 
+// NoteFailure keeps an ordinary refusal the app saw for a problem report, without sending it: code is a fixed word.
+func (c *Core) NoteFailure(area, code string) {
+	c.keepForBugreport(area, code, errors.New(code))
+}
+
 // observe acts on what a failed call says about the whole app: the server no longer accepts this app version (said
 // once), or it refused the sign-in, which is
 // then confirmed by renewing it (revoked: auth.go).

@@ -14,6 +14,7 @@ import (
 
 	"github.com/pinksaucepasta/paperboat/cli/internal/hostruntime/recipeenv"
 	"github.com/pinksaucepasta/paperboat/cli/internal/hostruntime/statedir"
+	"github.com/pinksaucepasta/paperboat/cli/internal/procdiag"
 	"github.com/pinksaucepasta/paperboat/shared/releaseindex"
 )
 
@@ -65,7 +66,7 @@ const RecipeEnrollLimit = 10 * time.Minute
 // is bounded); uninstall, reset and set-user stop and start children.
 func opTimeout(op Op) time.Duration {
 	switch op {
-	case OpStatus, OpUpdateState:
+	case OpStatus, OpUpdateState, OpFailures:
 		return 10 * time.Second
 	case OpUpdateNow, OpToServerVersion, OpJoinVersion, OpUpdateFrom:
 		return 17 * time.Minute
@@ -254,7 +255,7 @@ func (l *limitedReader) Read(p []byte) (int, error) {
 // never runs beside a set-user or an uninstall.
 func concurrent(op Op) bool {
 	switch op {
-	case OpStatus, OpUpdateState, OpKeepAwake, OpSSHAuthorizedKeys, OpUpdateSettings, OpSetRoute, OpLANScan, OpLANOpen:
+	case OpStatus, OpUpdateState, OpFailures, OpKeepAwake, OpSSHAuthorizedKeys, OpUpdateSettings, OpSetRoute, OpLANScan, OpLANOpen:
 		return true
 	}
 	return false
@@ -331,6 +332,12 @@ func dispatch(ctx context.Context, request Request, sup Supervisor) (json.RawMes
 	switch request.Op {
 	case OpStatus:
 		return json.Marshal(sup.Status(ctx))
+	case OpFailures:
+		answer, err := procdiag.Local(procdiag.ItemFailures)
+		if err != nil {
+			return nil, err
+		}
+		return json.Marshal(answer)
 	case OpOnline:
 		return nil, sup.SetOnline(ctx, true)
 	case OpOffline:
