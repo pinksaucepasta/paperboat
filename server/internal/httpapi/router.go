@@ -1137,7 +1137,7 @@ func registerAuthRoutes(mux *http.ServeMux, opts Options) {
 	}
 	if opts.DeviceAuth != nil {
 		mux.HandleFunc("POST /v1/auth/device/authorize", deviceAuthorize(opts.DeviceAuth, resolvedRequestNetwork))
-		mux.HandleFunc("POST /v1/auth/device/token", deviceToken(opts.DeviceAuth, resolvedRequestNetwork))
+		mux.HandleFunc("POST "+deviceTokenPath, deviceToken(opts.DeviceAuth, resolvedRequestNetwork))
 		mux.HandleFunc("POST /v1/auth/device/cancel", deviceCancel(opts.DeviceAuth, resolvedRequestNetwork))
 		mux.Handle("GET /v1/auth/device/requests/{user_code}", requireBrowserSession(opts.Auth, deviceRequest(opts.DeviceAuth, opts.Config.HTTP.PublicBaseURL)))
 		mux.Handle("POST /v1/auth/device/requests/{user_code}/approve", requireBrowserSession(opts.Auth, requireCSRF(opts.Auth, deviceDecision(opts.DeviceAuth, opts.Config.HTTP.PublicBaseURL, true))))
@@ -1232,7 +1232,8 @@ func accessLogWithHealth(logger *slog.Logger, routes *http.ServeMux, health *rou
 		rec := &statusRecorder{ResponseWriter: w, status: http.StatusOK, ctx: r.Context()}
 		next.ServeHTTP(rec, r)
 		elapsed := time.Since(start)
-		streaming := rec.hijacked.Load() || rec.status == http.StatusSwitchingProtocols || isStreamingRoute(r)
+		streaming := rec.hijacked.Load() || rec.status == http.StatusSwitchingProtocols || isStreamingRoute(r) ||
+			r.Method == http.MethodPost && r.URL.Path == deviceTokenPath // held while a person approves the sign-in
 		defer health.observe(routePattern(r, routes), rec.status, elapsed, streaming)
 		level := accessLogLevel(rec.status, elapsed, streaming)
 		// A request whose timing went to the tracker is always written: its support reference there leads to this line.

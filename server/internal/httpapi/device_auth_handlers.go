@@ -47,6 +47,9 @@ func deviceAuthorize(service *auth.DeviceService, requestNetwork func(*http.Requ
 	}
 }
 
+// deviceTokenPath is asked for the result of a sign-in, and may be held while a person approves it.
+const deviceTokenPath = "/v1/auth/device/token"
+
 func deviceToken(service *auth.DeviceService, requestNetwork func(*http.Request) string) http.HandlerFunc {
 	type request struct {
 		ClientID   string `json:"client_id"`
