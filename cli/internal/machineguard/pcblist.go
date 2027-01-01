@@ -6,30 +6,51 @@ import (
 	"net/netip"
 )
 
-// parsePCBList finds the sockets with tuple in a macOS net.inet.tcp.pcblist_n buffer: an xinpgen header, then records
-// each led by its own length and kind, 8-byte aligned, until a trailing xinpgen; one connection is an XSO_INPCB record
-// followed by its XSO_SOCKET, XSO_TCPCB and buffer records. The fields follow xnu's xinpcb_n, xsocket_n and xtcpcb_n.
+// parsePCBList finds the sockets with tuple in a macOS net.inet.tcp.pcblist_n buffer.
+func parsePCBList(buf []byte, tuple socketTuple) ([]socketOwner, error) {
+	var owners []socketOwner
+	err := readPCBList(buf, true, func(p pcb) {
+		if p.tuple == tuple {
+			owners = append(owners, socketOwner{Tuple: tuple, UID: p.uid, Established: p.state == tcpsEstablished, Live: livePCBState(p.state)})
+		}
+	})
+	if err != nil {
+		return nil, err
+	}
+	return owners, nil
+}
+
+// pcb is one socket of a macOS connection list: pid is the process that used it last, next the byte it expects next (TCP).
+type pcb struct {
+	tuple                 socketTuple
+	uid, pid, state, next uint32
+}
+
+const tcpsEstablished = 4 // xnu netinet/tcp_fsm.h
+
+// readPCBList hands each every IPv4 and IPv6 socket of a net.inet.tcp.pcblist_n or (tcp false) net.inet.udp.pcblist_n
+// buffer: an xinpgen header, then records each led by its own length and kind, 8-byte aligned, until a trailing xinpgen;
+// one connection is an XSO_INPCB record followed by its XSO_SOCKET, buffer and, for TCP, XSO_TCPCB records. The fields
+// follow xnu's xinpcb_n, xsocket_n and xtcpcb_n.
 // Those layouts are not an API, so a record of any other length, a broken buffer or a socket that does not belong to
 // its connection is an error: no attribution rather than a guess.
-func parsePCBList(buf []byte, tuple socketTuple) ([]socketOwner, error) {
+func readPCBList(buf []byte, tcp bool, each func(pcb)) error {
 	const (
 		xsoSocket, xsoInpcb, xsoTCPCB = 0x001, 0x010, 0x020
 		genLen                        = 24 // sizeof(struct xinpgen)
 		inpcbLen, socketLen, tcpcbLen = 104, 104, 204
 		inpIPv4, inpIPv6              = 0x1, 0x2 // INP_IPV4, INP_IPV6 in inp_vflag
-		tcpsEstablished               = 4
 	)
 	le := binary.LittleEndian
 	if len(buf) < genLen || le.Uint32(buf) != genLen {
-		return nil, errPCBLayout
+		return errPCBLayout
 	}
-	var owners []socketOwner
 	var inpcb, socket, tcpcb []byte
 	flush := func() error {
 		if inpcb == nil {
 			return nil
 		}
-		if socket == nil || tcpcb == nil || le.Uint64(socket[28:]) != le.Uint64(inpcb[8:]) {
+		if socket == nil || (tcpcb != nil) != tcp || le.Uint64(socket[28:]) != le.Uint64(inpcb[8:]) {
 			return errPCBLayout
 		}
 		// inp_dependfaddr / inp_dependladdr are 16-byte unions at 48 and 64: an IPv6 address, or an IPv4 one in
@@ -48,45 +69,44 @@ func parsePCBList(buf []byte, tuple socketTuple) ([]socketOwner, error) {
 			known = false
 		}
 		if known {
-			if (socketTuple{Source: src, Destination: dst}) == tuple {
-				owners = append(owners, socketOwner{Tuple: tuple, UID: le.Uint32(socket[64:]), Established: le.Uint32(tcpcb[36:]) == tcpsEstablished, Live: livePCBState(le.Uint32(tcpcb[36:]))})
+			found := pcb{tuple: socketTuple{Source: src, Destination: dst}, uid: le.Uint32(socket[64:]), pid: le.Uint32(socket[68:])}
+			if tcp {
+				found.state, found.next = le.Uint32(tcpcb[36:]), le.Uint32(tcpcb[80:])
 			}
+			each(found)
 		}
 		inpcb, socket, tcpcb = nil, nil, nil
 		return nil
 	}
 	for off := genLen; ; {
 		if off+8 > len(buf) {
-			return nil, errPCBLayout
+			return errPCBLayout
 		}
 		n, kind := int(le.Uint32(buf[off:])), le.Uint32(buf[off+4:])
 		if n == genLen { // the trailing xinpgen
-			if err := flush(); err != nil {
-				return nil, err
-			}
-			return owners, nil
+			return flush()
 		}
 		if n < 8 || off+n > len(buf) {
-			return nil, errPCBLayout
+			return errPCBLayout
 		}
 		record := buf[off : off+n]
 		switch kind {
 		case xsoInpcb:
 			if err := flush(); err != nil {
-				return nil, err
+				return err
 			}
 			if n != inpcbLen {
-				return nil, errPCBLayout
+				return errPCBLayout
 			}
 			inpcb = record
 		case xsoSocket:
 			if n != socketLen || inpcb == nil || socket != nil {
-				return nil, errPCBLayout
+				return errPCBLayout
 			}
 			socket = record
 		case xsoTCPCB:
 			if n != tcpcbLen || inpcb == nil || tcpcb != nil {
-				return nil, errPCBLayout
+				return errPCBLayout
 			}
 			tcpcb = record
 		}

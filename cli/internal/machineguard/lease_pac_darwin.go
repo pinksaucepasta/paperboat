@@ -5,8 +5,10 @@ package machineguard
 import (
 	"context"
 	"fmt"
+	"maps"
 	"net"
 	"net/http"
+	"net/netip"
 	"os"
 	"path/filepath"
 	"strconv"
@@ -43,7 +45,7 @@ func (g *guardServer) startLeasePAC(ctx context.Context) func() {
 		return attributeOwner(tuple, platformLookupOwners)
 	}
 	server := &http.Server{
-		Handler: httpaccess.Wrap(httpaccess.Options{Server: "tunnel_pac", FailuresOnly: true}, g.leasePACHandler(owner)),
+		Handler: httpaccess.Wrap(httpaccess.Options{Server: "tunnel_pac", FailuresOnly: true}, g.switchReaders(owner, g.leasePACHandler(owner))),
 		ConnContext: func(ctx context.Context, c net.Conn) context.Context {
 			return context.WithValue(ctx, leaseConnKey{}, c)
 		},
@@ -81,6 +83,36 @@ func (g *guardServer) startLeasePAC(ctx context.Context) func() {
 }
 
 type leaseConnKey struct{}
+
+// switchReaders is next, and the switch of the program that read the PAC while its connection is still open.
+func (g *guardServer) switchReaders(owner func(*http.Request) (uint32, error), next http.Handler) http.Handler {
+	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		next.ServeHTTP(w, r)
+		g.mu.Lock()
+		maps.DeleteFunc(g.switches, func(_ string, s armedSwitch) bool { return time.Now().After(s.until) })
+		armed := len(g.switches) > 0
+		g.mu.Unlock()
+		if !armed {
+			return
+		}
+		reader, err := owner(r)
+		if err != nil {
+			return
+		}
+		uid := strconv.FormatUint(uint64(reader), 10)
+		g.mu.Lock()
+		due, ok := g.switches[uid]
+		g.mu.Unlock()
+		client, clientErr := netip.ParseAddrPort(r.RemoteAddr)
+		server := netip.AddrPortFrom(netip.AddrFrom4([4]byte{127, 0, 0, 1}), LeasePACPort)
+		if !ok || due.pac == "" || clientErr != nil {
+			return
+		}
+		if err := EndDirect(uid, client, server, due.keep); err != nil {
+			fmt.Fprintf(os.Stderr, "connections a program had open before the exit node was turned on stay direct until it closes them: %v\n", err)
+		}
+	})
+}
 
 // removeLeaseProxy restores the system auto-proxy setting from before Paperboat set it.
 func removeLeaseProxy(ctx context.Context, stateDir string) error {

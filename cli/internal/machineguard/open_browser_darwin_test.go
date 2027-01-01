@@ -47,6 +47,11 @@ func TestOpenBrowserFollowsTheExitNode(t *testing.T) {
 		t.Helper()
 		g.mu.Lock()
 		defer g.mu.Unlock()
+		if body == on {
+			if err := g.armSwitch(strconv.Itoa(uid), nil); err != nil {
+				t.Fatal(err)
+			}
+		}
 		if err := g.setLeasePAC(conn, body); err != nil {
 			t.Fatal(err)
 		}
@@ -73,6 +78,11 @@ func TestOpenBrowserFollowsTheExitNode(t *testing.T) {
 		time.Sleep(2 * time.Second)
 		if late := site.Started(browsertest.Tick, step.left) - before; late != 0 {
 			t.Fatalf("exit node %s: %d requests still went the %s way", step.name, late, step.left)
+		}
+		for _, what := range []string{browsertest.Download, browsertest.Socket} {
+			if open := site.Open(what, step.left); step.left == browsertest.Direct && open != 0 {
+				t.Fatalf("exit node %s: a %s that was open still runs directly", step.name, what)
+			}
 		}
 	}
 }

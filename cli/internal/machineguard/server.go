@@ -14,6 +14,7 @@ import (
 	"net/netip"
 	"os"
 	"path/filepath"
+	"runtime"
 	"slices"
 	"sort"
 	"strconv"
@@ -81,9 +82,10 @@ type guardServer struct {
 	certificateGate chan struct{}
 	certificates    map[controlConn]map[string]cachedCertificate
 	private         privateDomains
-	leasePAC        []registeredPAC    // oldest first
-	pacChanged      chan struct{}      // holds one: what a user is served changed (announceLeasePAC); macOS only
-	sshSources      map[int]*sshSource // managed SSH connections by their source port on 127.0.0.1 (macOS)
+	leasePAC        []registeredPAC        // oldest first
+	pacChanged      chan struct{}          // holds one: what a user is served changed (announceLeasePAC); macOS only
+	switches        map[string]armedSwitch // by uid; macOS only
+	sshSources      map[int]*sshSource     // managed SSH connections by their source port on 127.0.0.1 (macOS)
 	// policyPending marks leases acquired since the last installed policy: an acquire only binds, and the
 	// daemon's one "apply" per reconcile installs the policy of all of them in one transaction (one WFP Apply
 	// for N peers, not N). Until then the new addresses stay denied (fail closed). One flag for the whole guard:
@@ -653,6 +655,9 @@ func (g *guardServer) handle(ctx context.Context, conn controlConn, uid string, 
 	case "tunnel_pac":
 		return nil, g.setLeasePAC(conn, in.PAC)
 	case "switch":
+		if runtime.GOOS == "darwin" { // the request's reader is hostd: the programs read the PAC here
+			return nil, g.armSwitch(uid, in.Keep)
+		}
 		if len(in.Reader) != 2 || usermode.Enabled() {
 			return nil, errors.New("invalid exit node switch")
 		}

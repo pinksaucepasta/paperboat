@@ -6,6 +6,7 @@ import (
 	"io"
 	"net/http"
 	"net/http/httptest"
+	"net/netip"
 	"strings"
 	"testing"
 	"time"
@@ -180,4 +181,25 @@ func TestLeasePACAnnouncements(t *testing.T) {
 	expect("another proxy", 1)
 	cancel()
 	<-done
+}
+
+// Only the PAC of the exit node just turned on switches its readers: not the one before, and not the one after it is off.
+func TestAnArmedSwitchIsForOnePAC(t *testing.T) {
+	conn := &pacConn{}
+	g := &guardServer{connections: map[controlConn]string{conn: "501"}}
+	exit := strings.Replace(userPAC, "{", "{ // exit", 1)
+	if err := errors.Join(g.setLeasePAC(conn, userPAC), g.armSwitch("501", nil)); err != nil || g.switches["501"].pac != "" {
+		t.Fatalf("armed for the PAC before: %+v %v", g.switches, err)
+	}
+	for range 2 { // hostd registers it again from time to time
+		if err := g.setLeasePAC(conn, exit); err != nil || g.switches["501"].pac != exit {
+			t.Fatalf("not armed for the exit node's PAC: %+v %v", g.switches, err)
+		}
+	}
+	if err := g.setLeasePAC(conn, userPAC); err != nil || len(g.switches) != 0 {
+		t.Fatalf("still armed after the exit node is off: %+v %v", g.switches, err)
+	}
+	if err := g.armSwitch("501", make([]netip.Prefix, maxKeptNetworks+1)); err == nil {
+		t.Fatal("any number of networks is taken")
+	}
 }

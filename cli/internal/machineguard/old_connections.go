@@ -23,7 +23,10 @@ const switchDelay = time.Second
 // maxKeptNetworks bounds the networks a request names as not to be touched.
 const maxKeptNetworks = 256
 
-var errOtherUsersProgram = errors.New("the program that read the PAC is not this user's")
+var (
+	errOtherUsersProgram = errors.New("the program that read the PAC is not this user's")
+	errTooManyKept       = errors.New("too many networks to keep")
+)
 
 // programRun is one run of a program: its pid is given to another once it is gone.
 type programRun struct {
@@ -36,7 +39,7 @@ type openConnection struct {
 	socketTuple
 	udp bool
 	id  []byte // Linux: inet_diag_sockid
-	seq uint32 // macOS: the next byte the connection expects
+	seq uint32 // macOS: the next byte a TCP connection expects
 }
 
 var switching struct {
@@ -48,7 +51,7 @@ var switching struct {
 // a connection it reads the PAC on. keep are networks that stay direct. A program is switched once at a time.
 func EndDirect(uid string, client, server netip.AddrPort, keep []netip.Prefix) error {
 	if len(keep) > maxKeptNetworks {
-		return errors.New("too many networks to keep")
+		return errTooManyKept
 	}
 	run, err := programAt(uid, socketTuple{Source: client, Destination: server})
 	if err != nil {

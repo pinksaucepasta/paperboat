@@ -6,6 +6,7 @@ import (
 	"errors"
 	"fmt"
 	"net/http"
+	"net/netip"
 	"os"
 	"path/filepath"
 	"slices"
@@ -36,6 +37,10 @@ const (
 	// browsers of every OS user read their PAC again.
 	leasePACSettle = 300 * time.Millisecond
 )
+
+// switchWindow is how long after an exit node was turned on the programs that read the PAC are switched: a browser that is
+// open reads it at once, or with its next request.
+const switchWindow = 30 * time.Second
 
 var leasePACOrigin = "http://127.0.0.1:" + strconv.Itoa(LeasePACPort)
 
@@ -68,6 +73,12 @@ func (g *guardServer) setLeasePAC(conn controlConn, body string) error {
 		g.leasePAC = append(g.leasePAC, registeredPAC{conn, body})
 	default:
 		g.leasePAC[at].body = body
+	}
+	if armed, ok := g.switches[uid]; ok && armed.pac == "" {
+		armed.pac = body
+		g.switches[uid] = armed
+	} else if ok && armed.pac != body { // for example, the exit node is off again
+		delete(g.switches, uid)
 	}
 	err := g.keepLeasePAC(uid, g.registeredPAC(uid))
 	if g.servedPAC(uid) != before {
@@ -189,4 +200,24 @@ func (g *guardServer) leasePACHandler(owner func(*http.Request) (uint32, error))
 		w.Header().Set("X-Content-Type-Options", "nosniff")
 		_, _ = w.Write([]byte(body))
 	})
+}
+
+// armedSwitch is one user's exit node just turned on: until then the programs that read its PAC, the next one registered,
+// are switched (EndDirect).
+type armedSwitch struct {
+	pac   string
+	until time.Time
+	keep  []netip.Prefix
+}
+
+// armSwitch has the programs of uid that read the PAC from here next switched: here the guard serves it, not hostd.
+func (g *guardServer) armSwitch(uid string, keep []netip.Prefix) error {
+	if len(keep) > maxKeptNetworks {
+		return errTooManyKept
+	}
+	if g.switches == nil {
+		g.switches = map[string]armedSwitch{}
+	}
+	g.switches[uid] = armedSwitch{until: time.Now().Add(switchWindow), keep: keep}
+	return nil
 }

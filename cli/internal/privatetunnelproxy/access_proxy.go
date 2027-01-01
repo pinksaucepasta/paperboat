@@ -14,7 +14,6 @@ import (
 	"net/netip"
 	"reflect"
 	"sort"
-	"strconv"
 	"strings"
 	"sync"
 	"time"
@@ -296,11 +295,10 @@ func (p *AccessProxy) servePAC(writer http.ResponseWriter, request *http.Request
 			_ = writeAccessProxyError(writer, http.StatusNotFound)
 			return
 		}
+		p.switchReader(request) // first: on macOS this reader hands the PAC on to the guard, which must know by then
 		if err := writePAC(writer, payload); err != nil {
 			owner.fail(err)
-			return
 		}
-		p.switchReader(writer, request)
 		return
 	}
 	routes, err := p.snapshot(request.Context())
@@ -327,13 +325,13 @@ func (p *AccessProxy) servePAC(writer http.ResponseWriter, request *http.Request
 // open reads it at once, or with its next request.
 const switchWindow = 30 * time.Second
 
-// switchReader ends the older connections of a program that has just read the PAC of an exit node turned on. The request
-// stays open meanwhile: its connection is how the program is found.
-func (p *AccessProxy) switchReader(writer http.ResponseWriter, request *http.Request) {
+// switchReader has the older connections of a program that reads the PAC of an exit node turned on ended, shortly after it
+// has the answer. The request's connection is how the program is found.
+func (p *AccessProxy) switchReader(request *http.Request) {
 	p.pacMu.RLock()
 	due, direct := p.pacExitNode != "" && time.Since(p.pacSwitched) < switchWindow, p.pacDirect
 	p.pacMu.RUnlock()
-	if p.endDirect == nil || !due || http.NewResponseController(writer).Flush() != nil {
+	if p.endDirect == nil || !due {
 		return
 	}
 	client, clientErr := netip.ParseAddrPort(request.RemoteAddr)
@@ -348,7 +346,7 @@ func (p *AccessProxy) switchReader(writer http.ResponseWriter, request *http.Req
 	}
 }
 
-const switchTimeout = 5 * time.Second
+const switchTimeout = 3 * time.Second // the PAC waits for it
 
 func (p *AccessProxy) serveConnect(writer http.ResponseWriter, request *http.Request, owner *accessRequestFailureOwner) bool {
 	if request.Header.Get("Authorization") != "" || request.Header.Get("Proxy-Authorization") != "" || request.Header.Get("Cookie") != "" {
@@ -868,7 +866,6 @@ func writePAC(writer http.ResponseWriter, payload []byte) error {
 	writer.Header().Set("Cache-Control", "no-store, max-age=0")
 	writer.Header().Set("Content-Type", "application/x-ns-proxy-autoconfig")
 	writer.Header().Set("X-Content-Type-Options", "nosniff")
-	writer.Header().Set("Content-Length", strconv.Itoa(len(payload))) // the reader has it all before the request ends
 	writer.WriteHeader(http.StatusOK)
 	_, err := writer.Write(payload)
 	return err
