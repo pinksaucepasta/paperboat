@@ -30,6 +30,38 @@ export function CliAuthorize() {
   return <BrandScreen>{code ? <Request code={code} /> : <CodeForm />}</BrandScreen>
 }
 
+/** To what the computer belongs now: your personal account, or a team. */
+export function WhoseComputer({
+  computer,
+  enroll,
+  team,
+  email,
+}: {
+  computer: string
+  enroll: boolean
+  team?: string
+  email: string
+}) {
+  const address = <Email value={email} revealable />
+  if (!enroll)
+    return (
+      <>
+        {computer} is signed in as {address}.
+      </>
+    )
+  if (!team)
+    return (
+      <>
+        {computer} now belongs to your personal account, {address}.
+      </>
+    )
+  return (
+    <>
+      {computer} now belongs to the team {team}. You are signed in as {address}.
+    </>
+  )
+}
+
 function CodeForm() {
   const router = useRouter()
   const [value, setValue] = useState("")
@@ -107,8 +139,13 @@ function Request({ code }: { code: string }) {
           `${data.client_label} is waiting for an owner or admin of ${workspaceName(data.workspace_id)} to approve it. You can close this tab and return to your terminal.`
         ) : (
           <>
-            Return to your terminal; {data.client_label} is {data.enroll ? "added" : "signed in"} as{" "}
-            <Email value={data.account.email} revealable />. You can close this tab.
+            <WhoseComputer
+              computer={data.client_label}
+              enroll={data.enroll}
+              team={data.workspace_id === "personal" ? undefined : workspaceName(data.workspace_id)}
+              email={data.account.email}
+            />{" "}
+            You can close this tab and return to your terminal.
           </>
         )}
       </Outcome>
