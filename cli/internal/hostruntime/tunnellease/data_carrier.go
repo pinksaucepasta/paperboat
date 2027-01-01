@@ -32,8 +32,8 @@ func (e leaseStreamRejection) DiagnosticCause() string { return e.cause }
 func (leaseStreamRejection) DiagnosticErrno() int      { return 0 }
 
 const (
-	// One route can receive a burst as large as the carrier takes at once (F21-168: 1,000 simultaneous
-	// connections lost ~1% to a queue of 16, closed silently).
+	// One route can receive a burst as large as the carrier takes at once, so the queue must hold it
+	// rather than close connections silently.
 	defaultDataCarrierLeaseQueue = 1024
 )
 
@@ -43,8 +43,8 @@ const (
 type DataCarrierLeaseHub struct {
 	active   *connector.ActiveDataCarrier
 	identity connector.DataCarrierIdentity
-	// edgeNodeID and edgeEpoch name the edge process at the other end, when known (the agent's
-	// runtime carriers, PLAN 3a); private access grants bind to it.
+	// edgeNodeID and edgeEpoch name the edge process at the other end, when known (the runtime carriers);
+	// private access grants bind to it.
 	edgeNodeID, edgeEpoch string
 	queue                 int
 	observe               func(error)
@@ -116,7 +116,7 @@ func (h *DataCarrierLeaseHub) Register(routeID string) (*DataCarrierLeaseRegistr
 }
 
 // DataCarrierLeaseRegistration is the route-scoped receive boundary used by
-// DataCarrierLeaseCarrier. It exposes no carrier-wide accept operation.
+// a DataCarrierLeaseHub. It exposes no carrier-wide accept operation.
 type DataCarrierLeaseRegistration struct {
 	registration *dataCarrierLeaseRegistration
 	closeOnce    sync.Once

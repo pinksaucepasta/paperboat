@@ -1,5 +1,5 @@
 // The status page's components. The PUBLIC page is decided only from the Worker's own outside checks (vantage "cloudflare": HTTPS fetches
-// of the CHECKS targets, a TCP connect to every managed node), as other companies' pages are. The probe device ("device", tools/probe/device)
+// of the CHECKS targets, a TCP connect to every managed node), as other companies' pages are. The probe device ("device")
 // feeds the `admin` components: the admin view and our alerts, never the public page. Every probe device runs every check: "@device" is replaced
 // by one set of units per registered device (a name in the PROBE_KEYS secret, lib/nodes.ts), so each device's results stay its own. "line": fed by a canary
 // step; its problem comes from the canary's own alert line (which has the real time and error), not from this unit.
@@ -8,7 +8,7 @@ export default {
   components: [
     {
       id: "api",
-      name: "Sign-in & API",
+      name: "API and sign-in",
       note: "New connections and sign-in. Connected machines keep working.",
       units: [
         { id: "api_health", name: "Service ready", vantage: "cloudflare", slowMs: 3000 },
@@ -17,15 +17,23 @@ export default {
     },
     {
       id: "relays",
-      name: "Machines connect",
-      note: "Machines reach each other directly, or through a relay in their region when they can't.",
+      name: "Relays",
+      note: "Connect machines that cannot reach each other directly.",
+      impact: {
+        major: "Connections through {region} may fail. Direct connections still work.",
+        degraded: "Some connections through {region} may be slow or fail. Direct connections still work.",
+      },
       units: [],
       nodes: { role: "relay", vantage: "cloudflare", slowMs: 3000 },
     },
     {
       id: "edges",
       name: "Tunnels",
-      note: "Public tunnels, served by an edge in each region.",
+      note: "Public web, TCP and UDP tunnels.",
+      impact: {
+        major: "Tunnels served from {region} may not be reachable.",
+        degraded: "Some tunnels served from {region} may be slow or unreachable.",
+      },
       units: [],
       nodes: { role: "edge", vantage: "cloudflare", slowMs: 5000 },
     },

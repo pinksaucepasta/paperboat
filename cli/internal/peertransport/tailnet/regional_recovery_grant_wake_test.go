@@ -30,8 +30,8 @@ func (e *countingRefusingEngine) PrepareRelay(context.Context, tailcfg.DERPRegio
 	return fatalPrepareError{}
 }
 
-// After every relay refused admission the recovery sleeps regionalProbeDelay; a grant that lands meanwhile
-// must make the next sweep run at once (Tailscale re-STUNs immediately on a DERP map update).
+// After every relay refused admission the recovery sleeps regionalProbeDelay; a grant that lands meanwhile must
+// make the next sweep run at once.
 func TestNewRelayGrantWakesSleepingRecoverySweep(t *testing.T) {
 	a, cfg, signer, _ := networkTestAuthority(t)
 	now := time.Now().Unix()
@@ -40,7 +40,7 @@ func TestNewRelayGrantWakesSleepingRecoverySweep(t *testing.T) {
 	if err := a.Apply(t.Context(), networkToken(t, signer, cfg)); err != nil {
 		t.Fatal(err)
 	}
-	node := RegionalNode{NodeID: "relay_a", NodeGeneration: 1, ProcessEpoch: "epoch_relay_a", Region: "test", FailureDomain: "test", Roles: []string{"relay"}, Transports: []string{"derp_quic"}, EndpointHost: "relay.example.test", EndpointQUICPort: 443, State: "ready", ObservedAt: now, ExpiresAt: now + 60, CapacityUsed: 1, CapacityObservedAt: now}
+	node := RegionalNode{NodeID: "relay_a", NodeGeneration: 1, ProcessEpoch: "epoch_relay_a", Region: "test", FailureDomain: "test", Roles: []string{"relay"}, Transports: []string{"derp_quic"}, EndpointHost: "relay.example.test", EndpointQUICPort: 443, State: "ready", ObservedAt: now, ExpiresAt: now + 60, CapacityObservedAt: now}
 	candidates := RegionalCandidates{Schema: "paperboat.regional-candidates.v1", Issuer: cfg.Issuer, Audience: "paperboat-regional-candidates", AccountID: cfg.Self.AccountID, EndpointID: cfg.Self.EndpointID, AuthorizationGeneration: cfg.Generation, Generation: 1, IssuedAt: now, ExpiresAt: long, Nodes: []RegionalNode{node}}
 	if err := a.ApplyRegionalCandidates(t.Context(), regionalToken(t, signer, candidates)); err != nil {
 		t.Fatal(err)
@@ -81,9 +81,9 @@ func TestNewRelayGrantWakesSleepingRecoverySweep(t *testing.T) {
 		defer r.mu.Unlock()
 		return r.status.Reason == "regional_admission_denied"
 	})
-	// Every relay refusing the held grant asks for a fresh one at once, not at the idle renewal (fleet outage
-	// 2026-11-12: a relay fence after peer changes left same-account peers unreachable for 1.5 h), and only once
-	// per generation, so an endpoint that stays refused does not loop.
+	// Every relay refusing the held grant asks for a fresh one at once, not at the idle renewal (a relay fence
+	// after peer changes must not leave peers unreachable until then), and only once per generation, so an
+	// endpoint that stays refused does not loop.
 	select {
 	case <-a.refreshNow:
 	default:

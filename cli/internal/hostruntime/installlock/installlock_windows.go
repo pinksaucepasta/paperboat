@@ -16,8 +16,8 @@ import (
 	"golang.org/x/sys/windows"
 )
 
-// protectedPrefix is the pipe namespace only LocalSystem and Administrators may create names in (Tailscale's
-// paths.WindowsProtectedPipePrefix, NetBird's ipcauth/pipeserver_windows.go), so no other account can take the name.
+// protectedPrefix is the pipe namespace only LocalSystem and Administrators may create names in, so no
+// other account can take the name.
 const protectedPrefix = `\\.\pipe\ProtectedPrefix\Administrators\`
 
 var waitNamedPipe = windows.NewLazySystemDLL("kernel32.dll").NewProc("WaitNamedPipeW")
@@ -29,11 +29,9 @@ func name() string {
 	return protectedPrefix + `Paperboat\install-` + hex.EncodeToString(sum[:8])
 }
 
-// tryMachine creates the lock's pipe: the release function, nil and nil when another process holds it, or the error.
-// The first instance is created with FILE_FLAG_FIRST_PIPE_INSTANCE, as Tailscale's safesocket (pipe_windows.go,
-// through go-winio) and localapi's work pipe do: an existing name is refused, never joined. That refusal and the
-// prefix refusing a non-administrator both fail the create, so existence decides: only an administrator or
-// LocalSystem can have made the name, so an existing one is a held lock, busy for every caller, elevated or not.
+// tryMachine creates the lock's pipe: the release function, or nil and nil when another process holds
+// it. FILE_FLAG_FIRST_PIPE_INSTANCE refuses an existing name, and the prefix refuses a
+// non-administrator; only an administrator can have made the name, so an existing one is a held lock.
 func tryMachine() (func() error, error) {
 	path := name()
 	object, err := windows.UTF16PtrFromString(path)

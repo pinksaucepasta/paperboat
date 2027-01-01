@@ -15,11 +15,9 @@ import (
 	"github.com/pinksaucepasta/paperboat/cli/internal/hostruntime/service"
 )
 
-// Main 15fc66e584 TestUnfinishedRestoreIsReportedAndRunsNoInventory (hostruntimecmd/install_running_inventory_unix_test.go:288),
-// root side. A failed reinstall whose undo did not finish (here: the previous service never became ready again) is
-// tagged service.ErrLifecycleRollbackIncomplete, so the root step exits RollbackIncompleteExitCode and pb says the
-// restore did not finish instead of "approve administrator access"; a failed reinstall whose undo finished is not.
-// Mutation that fails it: paperboatd_unix.go's undo loop joining `undoing %s: %w` without service.RollbackIncomplete.
+// A failed reinstall whose undo did not finish is tagged service.ErrLifecycleRollbackIncomplete, so pb
+// says the restore did not finish instead of "approve administrator access"; one whose undo finished
+// is not.
 func TestAFailedUndoIsReportedAsAnUnfinishedRestore(t *testing.T) {
 	h, _ := testHost(t, "linux")
 	h.readyWait = 300 * time.Millisecond

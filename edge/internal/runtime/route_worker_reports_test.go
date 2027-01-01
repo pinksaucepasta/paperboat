@@ -23,7 +23,7 @@ func TestRouteWorkerReportsOnlyWhatTheServerDoesNotHave(t *testing.T) {
 	}
 	state := node.New("edge_1")
 	state.MarkReady()
-	source, observer := &workerSnapshotSource{}, &trk35RouteObserver{failure: errors.New("lost report")}
+	source, observer := &workerSnapshotSource{}, &faultRouteObserver{failure: errors.New("lost report")}
 	worker := &RouteWorker{
 		Registry: route.NewRegistry(), Source: source, Observer: observer, State: state,
 		NodeID: "edge_1", ProcessEpoch: "edge_epoch_1", Carrier: &workerCarrierProbe{},

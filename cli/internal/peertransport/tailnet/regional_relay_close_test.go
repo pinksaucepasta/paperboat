@@ -46,10 +46,10 @@ type overloadedCarrier struct{ magicsock.DERPCarrier }
 
 func (overloadedCarrier) Connect(context.Context) error { return derpquic.ErrDraining }
 
-// A relay leaves the account's pool (Drain and move): the next relay list already excludes it (DrainDeadline
-// set) and, at close_at, it closes the account's carriers and refuses the redial with ErrDraining. magicsock
-// redials the home carrier, the failed Connect is a lost path, and the loop looks at the relay list at once
-// (not after its 30 s parked recheck) and prepares and publishes only the remaining relay.
+// A relay leaves the account's pool (Drain and move): the next relay list already excludes it (DrainDeadline set)
+// and, at close_at, it closes the account's carriers and refuses the redial with ErrDraining. The reader redials
+// the home carrier, the failed Connect is a lost path, and the loop looks at the relay list at once (not after its
+// 30 s parked recheck) and prepares and publishes only the remaining relay.
 func TestRelayClosingWithOverloadMovesTheListenerToAnotherRelayAtOnce(t *testing.T) {
 	a, configuration, signer, _ := networkTestAuthority(t)
 	if err := a.Apply(t.Context(), networkToken(t, signer, configuration)); err != nil {
@@ -59,7 +59,7 @@ func TestRelayClosingWithOverloadMovesTheListenerToAnotherRelayAtOnce(t *testing
 	relay := func(id string) RegionalNode {
 		return RegionalNode{NodeID: id, NodeGeneration: 1, ProcessEpoch: "epoch_" + id, Region: "test", FailureDomain: "domain_" + id,
 			Roles: []string{"relay"}, Transports: []string{"derp_quic"}, EndpointHost: "127.0.0.1", EndpointQUICPort: 443,
-			State: "ready", ObservedAt: now, ExpiresAt: now + 600, CapacityUsed: 1, CapacityObservedAt: now}
+			State: "ready", ObservedAt: now, ExpiresAt: now + 600, CapacityObservedAt: now}
 	}
 	closing, other := relay("relay_a"), relay("relay_b")
 	drain := now + 20
@@ -143,7 +143,7 @@ func TestRelayThatRefusedAloneIsTriedAgainWithTheNextGrant(t *testing.T) {
 	for _, id := range []string{"relay_a", "relay_b"} {
 		nodes = append(nodes, RegionalNode{NodeID: id, NodeGeneration: 1, ProcessEpoch: "epoch_" + id, Region: "test", FailureDomain: "domain_" + id,
 			Roles: []string{"relay"}, Transports: []string{"derp_quic"}, EndpointHost: "127.0.0.1", EndpointQUICPort: 443,
-			State: "ready", ObservedAt: now, ExpiresAt: now + 600, CapacityUsed: 1, CapacityObservedAt: now})
+			State: "ready", ObservedAt: now, ExpiresAt: now + 600, CapacityObservedAt: now})
 		a.relay.grants[id] = peernetwork.RelayGrant{NodeID: id, NodeGeneration: 1, ProcessEpoch: "epoch_" + id, ExpiresAt: now + 600}
 	}
 	a.regional = &RegionalCandidates{IssuedAt: now, ExpiresAt: now + 600, Nodes: nodes}

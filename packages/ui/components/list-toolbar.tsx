@@ -3,7 +3,7 @@
 import { MagnifyingGlassIcon, XIcon } from "@phosphor-icons/react"
 import { useMutation, type UseMutationOptions } from "@tanstack/react-query"
 import { useSearchParams } from "next/navigation"
-import { createContext, Suspense, useContext, useEffect, useEffectEvent, useState } from "react"
+import { createContext, Suspense, useContext, useEffect, useEffectEvent, useLayoutEffect, useState } from "react"
 import {
   AlertDialog,
   AlertDialogAction,
@@ -18,6 +18,7 @@ import { Field, FieldLabel } from "@/components/ui/field"
 import { Input } from "@/components/input"
 import { InputGroup, InputGroupAddon, InputGroupInput } from "@/components/input-group"
 import { ErrorMessage } from "@/components/error-reference"
+import { Part } from "@/components/part"
 import { FilterChip, FilterMenu, type ListFilter } from "@/components/filters"
 import { TextButton } from "@/components/text-button"
 import { replaceParams } from "@/lib/replace-params"
@@ -41,14 +42,28 @@ export const useUrlValue = (key: string) => useContext(UrlParams)?.get(key) ?? n
  */
 export function UrlScope({ children }: { children: React.ReactNode }) {
   return (
-    <Suspense fallback={children}>
+    <Part fallback={children}>
       <FromUrl>{children}</FromUrl>
-    </Suspense>
+    </Part>
   )
 }
 
+/**
+ * A page that is left starts again while hidden (ResetWhenHidden), when the address is the next page's. Once it is shown
+ * again, before it is painted, what is inside starts again with its own: a list that only took its search would still draw
+ * the rows of the other one first (useDeferredValue).
+ */
 function FromUrl({ children }: { children: React.ReactNode }) {
-  return <UrlParams value={useSearchParams()}>{children}</UrlParams>
+  const params = useSearchParams()
+  const [drawn, setDrawn] = useState(params.toString())
+  const shown = useEffectEvent(() => setDrawn(params.toString()))
+  // eslint-disable-next-line react-hooks/set-state-in-effect -- the address is another one than when this was drawn
+  useLayoutEffect(() => shown(), [])
+  return (
+    <UrlParams key={drawn} value={params}>
+      {children}
+    </UrlParams>
+  )
 }
 
 /** `UrlScope` for a page that already read its address: `search` is the query string. */
@@ -131,13 +146,16 @@ export function SearchField({
   value,
   onChange,
   placeholder,
+  wide,
 }: {
   value: string
   onChange: (value: string) => void
   placeholder: string
+  /** As wide as the dialog's other fields. */
+  wide?: boolean
 }) {
   return (
-    <InputGroup className="h-8 max-w-sm border-transparent bg-surface dark:bg-surface">
+    <InputGroup className={cn("h-8 border-transparent bg-surface dark:bg-surface", !wide && "max-w-sm")}>
       <InputGroupAddon>
         <MagnifyingGlassIcon className="size-4" />
       </InputGroupAddon>
@@ -170,11 +188,14 @@ export function SearchField({
  */
 export function ListToolbar({
   search,
+  searchField,
   filters = [],
   summary,
   children,
 }: {
   search?: { value: string; onChange: (value: string) => void; placeholder: string }
+  /** A search field of the page's own, in the place of `search`. */
+  searchField?: React.ReactNode
   filters?: ListFilter[]
   summary?: React.ReactNode
   /** The list's actions, at the right end. */
@@ -185,11 +206,11 @@ export function ListToolbar({
   return (
     <div className="flex flex-col gap-3">
       <div className="flex flex-wrap items-center gap-2">
-        {search && (
+        {(search || searchField) && (
           <div
             className={cn("sm:w-auto sm:max-w-sm sm:flex-1", menu && children ? "w-full" : "min-w-0 flex-1 basis-52")}
           >
-            <SearchField {...search} />
+            {searchField ?? (search && <SearchField {...search} />)}
           </div>
         )}
         {menu && <FilterMenu filters={filters} />}
@@ -221,6 +242,7 @@ export function ConfirmAction<TData>({
   pending,
   mutation,
   confirmName,
+  destructive = true,
 }: {
   open: boolean
   onOpenChange: (open: boolean) => void
@@ -230,6 +252,8 @@ export function ConfirmAction<TData>({
   pending: string
   mutation: UseMutationOptions<TData, Error, void>
   confirmName?: string
+  /** False: it buys or allows something instead of taking it away. */
+  destructive?: boolean
 }) {
   const [typed, setTyped] = useState("")
   const confirmed = !confirmName || typed.trim() === confirmName
@@ -287,7 +311,7 @@ export function ConfirmAction<TData>({
         <AlertDialogFooter>
           <AlertDialogCancel disabled={run.isPending}>Cancel</AlertDialogCancel>
           <AlertDialogAction
-            variant="destructive"
+            variant={destructive ? "destructive" : undefined}
             disabled={!confirmed || run.isPending}
             onClick={(event) => {
               event.preventDefault()

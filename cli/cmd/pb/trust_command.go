@@ -8,6 +8,7 @@ import (
 	"runtime"
 
 	"github.com/pinksaucepasta/paperboat/cli/internal/hostruntime/adminapi"
+	"github.com/pinksaucepasta/paperboat/cli/internal/machineguard"
 	"github.com/spf13/cobra"
 )
 
@@ -17,6 +18,9 @@ var retryBrowserTrust = func(ctx context.Context) error {
 	_, err := adminDo(ctx, adminapi.Request{Op: adminapi.OpTrust})
 	return err
 }
+
+// installBrowserStores puts the local certificate into the user's browser stores; tests replace it.
+var installBrowserStores = machineguard.InstallUserTrust
 
 func trustCommand() *cobra.Command {
 	return &cobra.Command{
@@ -30,6 +34,12 @@ func trustCommand() *cobra.Command {
 			status, err := installedGuardStatus(command.Context())
 			if err != nil || !status.Ready {
 				return errors.New("Paperboat's local service is not running; run `pb doctor` to see why")
+			}
+			// The service sets up the system's list; browsers on Linux keep their own, in this user's home.
+			if len(status.RootCA) > 0 {
+				if err := installBrowserStores(command.Context(), status.RootCA); err != nil {
+					return refusalError("This computer's browsers don't trust Paperboat's certificate yet: " + err.Error())
+				}
 			}
 			if status.TrustReady {
 				_, err = fmt.Fprintln(command.OutOrStdout(), "Browser HTTPS is already set up.")

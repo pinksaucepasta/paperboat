@@ -153,8 +153,8 @@ func TestReplayableRequestsRetryOnceAfterALookupOrConnectFailure(t *testing.T) {
 	}
 }
 
-// After an outage the first query of a lookup is often lost. A request made once the network is back must ask again,
-// not join that lookup and wait for its retry (Go's resolver merges lookups of one name; F21-49: 5-7 s to reconnect).
+// After an outage the first query of a lookup is often lost. A request made once the network is back must
+// ask again, not join that lookup (Go's resolver merges lookups of one name) and wait for its retry.
 func TestARequestDoesNotWaitForALookupStartedBeforeIt(t *testing.T) {
 	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) { io.WriteString(w, "ok") }))
 	defer server.Close()

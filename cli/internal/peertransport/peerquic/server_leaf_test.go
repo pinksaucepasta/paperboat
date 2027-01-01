@@ -13,7 +13,7 @@ import (
 )
 
 // A listener serves the leaf its GetCertificate issues now, not the static one it started with: peers send no SNI,
-// and crypto/tls then preferred the static leaf until it expired (one-way loss after 23h45m of uptime, 2026-11-13).
+// and crypto/tls would then prefer the static leaf until it expires.
 func TestListenerServesTheFreshLeafNotTheStartupOne(t *testing.T) {
 	clientTLS, serverTLS := probeTLSConfigs(t)
 	_, fresh := probeTLSConfigs(t)

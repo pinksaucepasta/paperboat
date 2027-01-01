@@ -37,9 +37,9 @@ export function OneTimeLink<T>({
 }: {
   Card: Card
   send: Send
-  onUsed: (result: T) => void
+  onUsed: (result: T, link: LinkInfo) => void
   /** The heading and the button of a link. */
-  says: (link: LinkInfo) => { title: string; action: string }
+  says: (link: LinkInfo) => { title: string; action: string; pending: string }
   nameField: { maxLength: number; autoFocus?: boolean }
 }) {
   const token = useLinkToken()
@@ -59,7 +59,7 @@ export function OneTimeLink<T>({
         ...(link.data?.needs_name && { name: name.trim() }),
         ...(link.data?.needs_password && { password }),
       }),
-    onSuccess: onUsed,
+    onSuccess: (result) => onUsed(result, link.data!),
   })
   if (token === "" || link.isError)
     return (
@@ -81,7 +81,7 @@ export function OneTimeLink<T>({
         <Skeleton className="h-8 w-full" />
       </Card>
     )
-  const { title, action } = says(link.data)
+  const { title, action, pending } = says(link.data)
   return (
     <Card title={title}>
       <form
@@ -98,24 +98,25 @@ export function OneTimeLink<T>({
         {link.data.needs_password && <NewPassword value={password} onChange={setPassword} />}
         <Failed error={use.error} />
         <Button type="submit" size="lg" disabled={use.isPending}>
-          {action}
+          {use.isPending ? pending : action}
         </Button>
       </form>
     </Card>
   )
 }
 
-/** Back from a sign-in provider: its answer goes to the server once, then `onDone` gets what the server said. */
-export function useProviderReturn<T>(send: Send, onDone: (result: T) => void) {
+/** Back from a sign-in provider, or from the company of `team`: its answer goes to the server once, then `onDone` gets what the server said. */
+export function useProviderReturn<T>(send: Send, onDone: (result: T) => void, team?: string) {
   const { providerId } = useParams<{ providerId: string }>()
+  const path = team ? `teams/${encodeURIComponent(team)}` : `providers/${encodeURIComponent(providerId)}`
   const params = useSearchParams()
   const code = params.get("code")
   const state = params.get("state")
   // A query, so that the code is handed over once however often this draws.
   const finish = useQuery({
-    queryKey: ["provider-return", providerId, state],
+    queryKey: ["provider-return", path, state],
     queryFn: async () => {
-      const result = await send<T>(`providers/${encodeURIComponent(providerId)}/callback`, { code, state })
+      const result = await send<T>(`${path}/callback`, { code, state })
       onDone(result)
       return result ?? null
     },
@@ -133,11 +134,14 @@ export function ProviderReturnCard({
   failed,
   failedTitle,
   error,
+  retry = "/login",
 }: {
   Card: Card
   failed: boolean
   failedTitle: string
   error: Error | null
+  /** Where to start again. */
+  retry?: string
 }) {
   if (!failed)
     return (
@@ -152,8 +156,8 @@ export function ProviderReturnCard({
       ) : (
         <p className="text-sm text-muted-foreground">The provider refused the sign-in.</p>
       )}
-      <Button size="lg" onClick={toSignIn}>
-        Try again
+      <Button variant="outline" size="lg" onClick={() => window.location.assign(retry)}>
+        Retry
       </Button>
     </Card>
   )

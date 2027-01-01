@@ -52,8 +52,7 @@ func TestListedPublicLeaseAnonymousVisitorGetsSignInNotOrigin(t *testing.T) {
 		_, decision := browserTestMatch()
 		gateway, err := NewGatewayWithTransports(Config{
 			TunnelBaseDomain: "tunnels.example.test", RuntimeBaseDomain: "runtime.example.test",
-			MaxHeaderBytes: 4096, MaxBodyBytes: 4096,
-			Routes:        routes,
+			MaxHeaderBytes: 4096, Routes: routes,
 			BrowserAccess: &BrowserAccess{Authority: &browserAuthorityTest{decision: decision}},
 			RouteListed:   func(h, _ string) bool { return marked && h == host },
 		}, "127.0.0.1:1", transport)

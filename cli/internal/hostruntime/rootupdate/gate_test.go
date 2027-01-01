@@ -115,7 +115,6 @@ func TestUpdateDrainsTransfersBeforeReplacingTheBinary(t *testing.T) {
 
 // A host child in a handover answers "not ready": the swap waits for it and then drains, it never skips the drain as
 // "no host" nor stops as a refusal; a host that stays not ready stops the swap after gateReadyLimit.
-// (S12 downgrade_then_upgrade, CircleCI 4154: pb install 2 s after a restart was refused.)
 func TestDrainForSwapWaitsOutAHandover(t *testing.T) {
 	defer func(limit, poll time.Duration) { gateReadyLimit, gateReadyPoll = limit, poll }(gateReadyLimit, gateReadyPoll)
 	gateReadyLimit, gateReadyPoll = 2*time.Second, time.Millisecond

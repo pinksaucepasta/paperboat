@@ -11,10 +11,10 @@ import (
 	"github.com/pinksaucepasta/paperboat/server/internal/db"
 )
 
-// G-23: right after Checkout the console GET and the Stripe webhook both opened the first usage window of a
-// workspace with no row yet; the loser's plain INSERT failed with 23505 and the GET returned 503
-// billing_unavailable. Concurrent creators, read committed and serializable alike, now converge on one row, also when
-// each holds the row for a while: a serializable creator that waited fails with 40001 and is replayed until it passes.
+// Right after Checkout the console GET and the Stripe webhook both open the first usage window of a
+// workspace with no row yet. Concurrent creators, read committed and serializable alike, converge on one row, also
+// when each holds the row for a while: a serializable creator that waited fails with 40001 and is replayed until
+// it passes.
 func TestConcurrentFirstUsageWindowCreatorsConvergeOnOneRow(t *testing.T) {
 	store := testStore(t)
 	ctx := context.Background()

@@ -102,6 +102,25 @@ func (q *Queries) CheckWorkspaceDomainNow(ctx context.Context, arg CheckWorkspac
 	return i, err
 }
 
+const countWorkspaceDomains = `-- name: CountWorkspaceDomains :one
+SELECT count(*) FROM workspace_domains
+WHERE (($1::text IS NULL AND owner_team_id IS NULL AND account_id = $2::text)
+   OR ($1::text IS NOT NULL AND owner_team_id = $1::text)
+   OR ($1::text IS NULL AND $2::text IS NULL AND account_id IS NULL))
+`
+
+type CountWorkspaceDomainsParams struct {
+	TeamID    sql.NullString
+	AccountID sql.NullString
+}
+
+func (q *Queries) CountWorkspaceDomains(ctx context.Context, arg CountWorkspaceDomainsParams) (int64, error) {
+	row := q.db.QueryRow(ctx, countWorkspaceDomains, arg.TeamID, arg.AccountID)
+	var count int64
+	err := row.Scan(&count)
+	return count, err
+}
+
 const createWorkspaceDomain = `-- name: CreateWorkspaceDomain :one
 INSERT INTO workspace_domains (id, account_id, owner_team_id, hostname, challenge_reference, purpose, created_by_actor_id, created_at, updated_at, dns_next_check_at)
 VALUES ($1, $2, $3, $4, $5, $6,
@@ -184,7 +203,7 @@ SELECT id, account_id, owner_team_id, hostname, challenge_reference, ownership_s
 WHERE hostname IN ($1::text, $2::text)
   AND (($3::text IS NULL AND owner_team_id IS NULL AND account_id = $4::text)
     OR ($3::text IS NOT NULL AND owner_team_id = $3::text))
-ORDER BY length(hostname) DESC
+ORDER BY ownership_state = 'verified' DESC, length(hostname) DESC
 LIMIT 1
 `
 
@@ -196,7 +215,7 @@ type GetCoveringWorkspaceDomainParams struct {
 }
 
 // The workspace domain a tunnel hostname lives under: the hostname itself, or its parent
-// (one label below the domain, which the domain's wildcard certificate covers). The longest match wins.
+// (one label below the domain, which the domain's wildcard certificate covers). A verified one first, then the longest.
 func (q *Queries) GetCoveringWorkspaceDomain(ctx context.Context, arg GetCoveringWorkspaceDomainParams) (WorkspaceDomain, error) {
 	row := q.db.QueryRow(ctx, getCoveringWorkspaceDomain,
 		arg.Hostname,
@@ -499,6 +518,10 @@ SELECT 'tunnel'::text AS kind, d.workspace_domain_id::text AS workspace_domain_i
        t.id AS resource_id, t.name AS resource_name, d.certificate_state, d.created_at
 FROM tunnel_domains d JOIN tunnels t ON t.id = d.tunnel_id
 WHERE d.workspace_domain_id = ANY($1::text[]) AND d.deleted_at IS NULL AND t.desired_state <> 'deleted'
+UNION ALL
+SELECT 'tunnel', e.domain_id, '', rtrim(replace(coalesce(t.entry_region, ''), '_', '-'), '-') || '.' || w.hostname, t.id, t.name, '', t.created_at
+FROM tunnel_entry_domains e JOIN tunnels t ON t.id = e.tunnel_id JOIN workspace_domains w ON w.id = e.domain_id
+WHERE e.domain_id = ANY($1::text[]) AND t.deleted_at IS NULL
 ORDER BY 2, 4, 8, 3
 `
 
@@ -514,6 +537,7 @@ type ListWorkspaceDomainUsesRow struct {
 }
 
 // The tunnels that use a workspace domain's hostnames.
+// a TCP or UDP tunnel on own nodes, at the region's name under the domain
 func (q *Queries) ListWorkspaceDomainUses(ctx context.Context, ids []string) ([]ListWorkspaceDomainUsesRow, error) {
 	rows, err := q.db.Query(ctx, listWorkspaceDomainUses, ids)
 	if err != nil {
@@ -550,13 +574,14 @@ WHERE (($1::text IS NULL AND owner_team_id IS NULL AND account_id = $2::text)
    OR ($1::text IS NULL AND $2::text IS NULL AND account_id IS NULL))
   AND strpos(lower(hostname), lower($3::text)) > 0
 ORDER BY hostname
-LIMIT $4
+LIMIT $5 OFFSET $4
 `
 
 type ListWorkspaceDomainsParams struct {
 	TeamID    sql.NullString
 	AccountID sql.NullString
 	Q         string
+	RowOffset int32
 	RowLimit  int32
 }
 
@@ -565,6 +590,7 @@ func (q *Queries) ListWorkspaceDomains(ctx context.Context, arg ListWorkspaceDom
 		arg.TeamID,
 		arg.AccountID,
 		arg.Q,
+		arg.RowOffset,
 		arg.RowLimit,
 	)
 	if err != nil {

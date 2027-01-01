@@ -18,8 +18,8 @@ func regionalSetFor(c NetworkConfiguration, authorizationGeneration uint64, expi
 		AuthorizationGeneration: authorizationGeneration, Generation: c.Generation, IssuedAt: now, ExpiresAt: expires.Unix(), Nodes: []RegionalNode{}}
 }
 
-// A canary `pb send` failed once (2026-11-19 11:00:07) with "regional candidate authority is invalid or expired", 20 ms
-// after a renewal answered: the answer's candidate set was refused and the operation failed. It now asks again.
+// A renewal's candidate set refused on arrival must not fail the operation ("regional candidate authority is
+// invalid or expired"): it asks again.
 func TestAdmissionRenewalAsksAgainWhenTheAnsweredSetIsRefused(t *testing.T) {
 	a, c, signer, _ := networkTestAuthority(t)
 	c = untilReplaced(c)

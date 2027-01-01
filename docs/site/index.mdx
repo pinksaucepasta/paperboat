@@ -1,0 +1,43 @@
+---
+title: "What Paperboat is"
+description: "Reach your own computers and servers from anywhere."
+---
+
+Paperboat lets you use your own machines from wherever you are. Open a terminal on your home server, copy a file from your work laptop, or put a local web app on a link. No router settings and no open ports.
+
+You install one program, `pb`, on every computer you want to reach and on every computer you reach them from. There is no separate client and server.
+
+## What you can do
+
+| You want to | Read |
+|---|---|
+| Add your computers, servers and containers | [Machines](/machines) |
+| Use a terminal that survives a lost network | [Terminals](/terminals) |
+| Use SSH, `scp`, `rsync`, or run one command | [SSH, copy and run commands](/ssh-and-commands) |
+| Send files between machines and share them | [Files](/files) |
+| Give a local app a public or private link | [Tunnels](/tunnels) |
+| Reach databases and other ports by a private name | [Services and private addresses](/services) |
+| Browse the web through one of your machines | [Exit node](/exit-node) |
+| Keep secrets and variables in step | [ENV](/env) |
+| Keep settings files the same everywhere | [Config sync](/config-sync) |
+| Work with other people | [Teams and access](/teams) |
+| Let AI agents use your machines | [AI agents](/ai-agents) |
+
+## How it works
+
+- Each machine runs a small background service. It stays reachable after a restart, also when nobody is signed in on it.
+- Machines connect to each other directly when the network allows it. When it does not, a relay passes the encrypted traffic.
+- Terminals, SSH and file transfers between your machines are end-to-end encrypted. Not everything is: a public web link is decrypted at Paperboat's edge. See [Security and privacy](/security).
+- Paperboat runs next to your VPN. It does not replace it.
+
+## What it runs on
+
+| System | Supported |
+|---|---|
+| Linux | amd64 and arm64 |
+| macOS | Apple Silicon (arm64) |
+| Windows | Windows 11 or Windows Server 2022 and newer, amd64 and arm64. Windows 10 is not supported. |
+
+You can also use the web console in a browser (Chrome or Edge 111, Firefox 111, Safari 16.4, or newer), and the [phone app](/phone-app).
+
+Next: [Quick start](/quick-start).

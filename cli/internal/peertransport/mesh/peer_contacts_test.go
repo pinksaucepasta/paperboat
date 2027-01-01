@@ -12,9 +12,8 @@ import (
 	"tailscale.com/wgengine/filter"
 )
 
-// N5: two machines on one LAN connected natively only through a relay, because endpoints travelled only
-// over it. With each other's endpoints from the signed configuration, two engines that have no relay at
-// all connect directly; without them, the dial cannot even start.
+// Endpoints must not travel only over a relay. With each other's endpoints from the signed configuration, two
+// engines that have no relay at all connect directly; without them, the dial cannot even start.
 func TestPeersWithSignedEndpointsConnectDirectlyWithoutARelay(t *testing.T) {
 	t.Run("both contacts first", func(t *testing.T) { connectDirectlyWithoutARelay(t, false, false) })
 	t.Run("first ping unanswered", func(t *testing.T) { connectDirectlyWithoutARelay(t, true, false) })
@@ -96,7 +95,7 @@ func connectDirectlyWithoutARelay(t *testing.T, lateHost, noInboundEndpoints boo
 		}()
 	}
 	// No relay means no CallMeMaybe and no DERP fallback: the host's first handshake response finds no trusted
-	// path. It goes to the dialer's signed endpoints instead of being dropped until wireguard-go's 5 s retry.
+	// path. It goes to the dialer's signed endpoints instead of being dropped until WireGuard's 5 s retry.
 	started := time.Now()
 	ctx, cancel := context.WithTimeout(t.Context(), 15*time.Second)
 	defer cancel()
@@ -125,7 +124,7 @@ func connectDirectlyWithoutARelay(t *testing.T, lateHost, noInboundEndpoints boo
 	if n, err := connection.Read(buffer); err != nil || string(buffer[:n]) != "direct" {
 		t.Fatalf("echo %q err %v: no direct path without a relay", buffer[:n], err)
 	}
-	// The first initiation waits newHandshakeHold by design; a lost response costs wireguard-go's 5 s retry on top.
+	// The first initiation waits newHandshakeHold by design; a lost response costs WireGuard's 5 s retry on top.
 	// Over 1 s the dialer's QUIC handshake times out and the peer is redialed (peerquic HandshakeTimeout).
 	if took := time.Since(started); !lateHost && !noInboundEndpoints && took >= time.Second {
 		t.Fatalf("first echo after %v, want under 1 s (hold %v): the host's first handshake response was lost", took, newHandshakeHold)
@@ -152,9 +151,8 @@ func connectDirectlyWithoutARelay(t *testing.T, lateHost, noInboundEndpoints boo
 	}
 }
 
-// An engine knows its own endpoints shortly after Start, every time: magicsock found them before the status
-// callback existed and that status was dropped, so in 2 of 10 starts the backend never learned them and had
-// nothing to advertise or report (macOS CI, then reproduced on Linux).
+// An engine knows its own endpoints shortly after Start, every time: endpoints found before the status callback
+// exists are dropped, and the backend would have nothing to advertise or report.
 func TestEveryStartedEngineLearnsItsEndpoints(t *testing.T) {
 	for start := range 10 {
 		server := &Server{Key: key.NewNode(), LocalAddr: netip.MustParseAddr("fd7a:115c:a1e0::40"), AllowedPeers: map[key.NodePublic]netip.Addr{}}
@@ -173,9 +171,8 @@ func TestEveryStartedEngineLearnsItsEndpoints(t *testing.T) {
 	}
 }
 
-// Measured under CPU load: a status read before magicsock stored its endpoints
-// was stamped after the status that had them, applied last, and erased them
-// until magicsock's 20-26 s re-STUN (carrier staging timed out at 25 s).
+// A status read before the endpoints were stored can be stamped after the status that had them and be applied
+// last; it must not erase them until the next STUN round.
 func TestEngineRelearnsEndpointsAfterALateStaleStatus(t *testing.T) {
 	server := &Server{Key: key.NewNode(), LocalAddr: netip.MustParseAddr("fd7a:115c:a1e0::41"), AllowedPeers: map[key.NodePublic]netip.Addr{}}
 	if err := server.Start(); err != nil {

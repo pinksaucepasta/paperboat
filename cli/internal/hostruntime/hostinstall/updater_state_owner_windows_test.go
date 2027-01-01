@@ -14,7 +14,7 @@ import (
 	"golang.org/x/sys/windows"
 )
 
-// Clean Windows Sandbox, official build (was TestUpdaterStateIsOwnedByLocalSystemWhoeverCreatedIt): `pb update check`
+// Clean Windows Sandbox, official build: `pb update check`
 // failed with "release deferral is unavailable: release eligibility directory could not be inspected". The elevated
 // installer creates root\update (owner Administrators) before the service first runs, and the deferral store accepted
 // only a LocalSystem-owned directory. The installer's layout must be one the store reads; a root\update another

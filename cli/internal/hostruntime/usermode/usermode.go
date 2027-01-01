@@ -1,10 +1,9 @@
-// Package usermode is the one switch for running Paperboat's machine service as an unprivileged user with no
-// service manager (a container started with --user), the way tailscaled runs unprivileged in containers.
+// Package usermode is the one switch for running Paperboat's machine service as an unprivileged user
+// with no service manager (a container started with --user).
 //
-// Every custody check that requires a root-owned path asks TrustedOwner instead of comparing with 0. A root
-// process never relaxes: TrustedOwner is uid == 0 for it whatever the environment says. Only a non-root process
-// started in user mode also trusts paths owned by itself, which it could write anyway, so no check gets weaker
-// for root installs.
+// Custody checks that require a root-owned path ask TrustedOwner instead of comparing with 0. A root
+// process never relaxes: TrustedOwner is uid == 0 for it whatever the environment says. Only a
+// non-root process in user mode also trusts paths it owns, which it could write anyway.
 package usermode
 
 import (

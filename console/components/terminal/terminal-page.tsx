@@ -9,9 +9,6 @@ import {
   PaletteIcon,
   PowerIcon,
   RecordIcon,
-  SquareIcon,
-  SquareSplitHorizontalIcon,
-  SquareSplitVerticalIcon,
   StopIcon,
   UploadSimpleIcon,
   UsersIcon,
@@ -25,6 +22,7 @@ import { createPortal } from "react-dom"
 import { toast } from "sonner"
 import { useIsMobile } from "@/hooks/use-mobile"
 import { ApiError, meQuery, useApiQuery, useMachine } from "@/lib/api"
+import { vaultUnlocked } from "@/lib/envvault/crypto"
 import { cn } from "@/lib/utils"
 import {
   recordingMessage,
@@ -34,7 +32,14 @@ import {
   recordingWorkspaceFor,
   startRecording,
 } from "@/lib/recordings"
-import { closeTerminal, startingSession, terminalKeys, terminalQuery, type StartedShell } from "@/lib/terminal/queries"
+import {
+  browserSessionQuery,
+  closeTerminal,
+  startingSession,
+  terminalKeys,
+  terminalQuery,
+  type StartedShell,
+} from "@/lib/terminal/queries"
 import {
   terminalCanAttach,
   useTerminalConnection,
@@ -46,8 +51,13 @@ import { shortcutNames, type Direction } from "@/lib/terminal/panes"
 import { useTerminalTheme } from "@/lib/terminal/use-terminal-theme"
 import type { TerminalTheme } from "@/lib/terminal/themes"
 import { Logo } from "@/components/logo"
+import type { DragSource } from "@/components/terminal/drag"
+import type { Target } from "@/components/terminal/pane-state"
+import { SplitItems } from "@/components/terminal/split-menu"
 import { RecChip, TerminalSurface } from "@/components/terminal/terminal-surface"
 import { TerminalThemeChoices, TerminalThemeMenu, themeMenuClass } from "@/components/terminal/terminal-theme-menu"
+import { Dialog, DialogContent } from "@/components/dialog"
+import { EnvVaultSetup } from "@/components/environment/env-vault-setup"
 import { TerminalShareDialog } from "@/components/terminal/terminal-share-dialog"
 import { searchShortcutName, TerminalSearch, useSearchShortcut } from "@/components/terminal/terminal-search"
 import { UploadDialog } from "@/components/terminal/upload-dialog"
@@ -82,22 +92,28 @@ import {
   DropdownMenuTrigger,
 } from "@/components/dropdown-menu"
 import { Skeleton } from "@/components/ui/skeleton"
+import {
+  ContextMenu,
+  ContextMenuContent,
+  ContextMenuItem,
+  ContextMenuSeparator,
+  ContextMenuTrigger,
+} from "@/components/context-menu"
 import { Tooltip, TooltipContent, TooltipTrigger } from "@/components/ui/tooltip"
 import { ErrorMessage } from "@/components/error-reference"
 import { TextButton } from "@/components/text-button"
 import { setWorkspace } from "@/lib/workspace"
 
 /**
- * A terminal on its own page, outside the console's sidebar: a top bar, the terminal and the
- * People panel. It is what every "open" leads to, and the page you share.
- *
- * A terminal started on this page shows at once from its `machine`, before it has an id or the server has described it.
+ * A terminal on its own page, outside the sidebar: what every "open" leads to, and the page you share. A terminal
+ * started here shows at once from its `machine`, before it has an id.
  */
 export function TerminalPage({
   id,
   machine,
   shell,
   active,
+  shown,
   onEnded,
 }: {
   /** "" while the shell is being started. */
@@ -106,6 +122,8 @@ export function TerminalPage({
   shell?: StartedShell
   /** Has the bar, the tab's title and the keyboard. A pane without it keeps its connection. */
   active: boolean
+  /** Is on the page, with the keyboard or beside the pane that has it. */
+  shown: boolean
   /** After the terminal was closed for everyone; without it the page goes to the list. */
   onEnded?: () => void
 }) {
@@ -138,7 +156,7 @@ export function TerminalPage({
                 ? "This terminal is closed or not shared with you. Ask the person who shared it."
                 : "Check your connection and try again."}
             </p>
-            <Button variant="secondary" className="mt-4" nativeButton={false} render={<Link href="/terminals" />}>
+            <Button variant="outline" className="mt-4" nativeButton={false} render={<Link href="/terminals" />}>
               All terminals
             </Button>
             <ClosePane />
@@ -156,6 +174,7 @@ export function TerminalPage({
       session={session}
       starting={!query.data}
       active={active}
+      shown={shown}
       onEnded={onEnded}
     />
   )
@@ -171,7 +190,13 @@ export function Frame({ children }: { children: React.ReactNode }) {
 
 /** What a pane under the terminal tabs can do; `zoom` and `close` only when its tab has several. */
 export type PaneControls = {
-  split?: (direction: Direction) => void
+  split?: (direction: Direction, on?: Target) => void
+  /** The machine this pane's split opens on, and whether no terminal can start there. */
+  machine?: string
+  blocked?: boolean
+  /** Only when the tab has several panes, as dragging the pane by its title is. */
+  toTab?: () => void
+  drag?: DragSource
   zoom?: () => void
   zoomed?: boolean
   close?: () => void
@@ -182,45 +207,20 @@ export type PaneControls = {
 /** Under the terminal tabs: the place above the strip where the bar of the pane with the keyboard goes. */
 export const TabHeader = createContext<{ slot: HTMLElement | null; shown: boolean; pane: PaneControls } | null>(null)
 
-/** Splitting the shown pane and showing it alone. */
+/** Showing the pane with the keyboard alone. Splitting is in the menus of tabs and panes, on keys and by dragging. */
 function PaneActions() {
   const pane = useContext(TabHeader)?.pane
-  if (!pane?.split && !pane?.zoom) return null
-  const names = shortcutNames(/^Mac/i.test(navigator.platform))
+  if (!pane?.zoom) return null
   return (
-    <div className="flex items-center gap-1">
-      {pane.split && (
-        <>
-          <Action
-            tool={{
-              label: "Split right",
-              hint: names.row,
-              icon: <SquareSplitHorizontalIcon />,
-              onClick: () => pane.split!("row"),
-            }}
-          />
-          <Action
-            tool={{
-              label: "Split down",
-              hint: names.column,
-              icon: <SquareSplitVerticalIcon />,
-              onClick: () => pane.split!("column"),
-            }}
-          />
-        </>
-      )}
-      {pane.zoom && (
-        <Action
-          tool={{
-            label: "Zoom pane",
-            hint: names.zoom,
-            pressed: !!pane.zoomed,
-            icon: <SquareIcon />,
-            onClick: pane.zoom,
-          }}
-        />
-      )}
-    </div>
+    <Action
+      tool={{
+        label: "Zoom pane",
+        hint: shortcutNames(/^Mac/i.test(navigator.platform)).zoom,
+        pressed: !!pane.zoomed,
+        icon: <ArrowsOutIcon />,
+        onClick: pane.zoom,
+      }}
+    />
   )
 }
 
@@ -229,7 +229,7 @@ export function ClosePane() {
   const close = useContext(TabHeader)?.pane.close
   if (!close) return null
   return (
-    <Button variant="ghost" className="mt-4" onClick={close}>
+    <Button variant="secondary" className="mt-4" onClick={close}>
       Close pane
     </Button>
   )
@@ -255,8 +255,12 @@ export function TopBar({ children, actions }: { children?: React.ReactNode; acti
           {crumbs.map((crumb, index) => (
             <Fragment key={index}>
               <BreadcrumbSeparator className={cn(actions && "max-sm:hidden")} />
+              {/* What leads here keeps its place; the last, the terminal's own name, is cut in what is left. */}
               <BreadcrumbItem
-                className={cn("min-w-0", actions && index > 0 && index < crumbs.length - 1 && "max-sm:hidden")}
+                className={cn(
+                  index < crumbs.length - 1 ? "max-w-40 shrink-0 xl:max-w-80" : "min-w-0",
+                  actions && index > 0 && index < crumbs.length - 1 && "max-sm:hidden",
+                )}
               >
                 {crumb}
               </BreadcrumbItem>
@@ -287,7 +291,7 @@ type Tool = {
 /** An icon button with its name in a tooltip, the size of the header's other controls. */
 function Action({ tool }: { tool: Tool | false }) {
   if (!tool) return null
-  const { label, icon, hint, pressed, onClick, disabled, destructive } = tool
+  const { label, icon, hint, pressed, onClick, disabled } = tool
   return (
     <Tooltip>
       <TooltipTrigger
@@ -299,10 +303,7 @@ function Action({ tool }: { tool: Tool | false }) {
             aria-pressed={pressed}
             disabled={disabled}
             onClick={onClick}
-            className={cn(
-              destructive ? "text-destructive hover:text-destructive" : "text-muted-foreground hover:text-foreground",
-              pressed && "bg-accent text-foreground",
-            )}
+            className={cn("text-muted-foreground hover:text-foreground", pressed && "bg-accent text-foreground")}
           />
         }
       >
@@ -325,6 +326,7 @@ export function TerminalRoom({
   starting = false,
   guest = false,
   active = true,
+  shown = true,
   onEnded,
 }: {
   session: TerminalSession
@@ -333,6 +335,7 @@ export function TerminalRoom({
   guest?: boolean
   /** False under a tab that is not shown. */
   active?: boolean
+  shown?: boolean
   onEnded?: () => void
 }) {
   const router = useRouter()
@@ -345,14 +348,17 @@ export function TerminalRoom({
     hostRef,
     accessMethod: guest ? "code" : "account",
     targetPlatform: target?.platform,
+    shown,
   })
   const { data: me } = useApiQuery({ ...meQuery, enabled: !guest })
-  const recordingWorkspace = recordingWorkspaceFor(target, me?.id)
+  const recordingWorkspace = recordingWorkspaceFor(session, me?.id)
   // The last recording made here, which the closed terminal offers to play.
   const [recordingId, setRecordingId] = useState<string>()
   if (connection.recording && connection.recording.id !== recordingId) setRecordingId(connection.recording.id)
   // One request at a time: the button waits, and stays waiting for a moment after a start, so an impatient second click
   // cannot land on the Stop that takes its place.
+  const [choosingPassword, setChoosingPassword] = useState(false)
+  const queryClient = useQueryClient()
   const record = useMutation({
     mutationFn: async (want: "start" | "stop") => {
       const code =
@@ -363,21 +369,18 @@ export function TerminalRoom({
       return code
     },
     onSuccess: (code) => {
-      if (code) toast.error(recordingControlSentence(code))
+      if (code) return void toast.error(recordingControlSentence(code))
+      void queryClient.invalidateQueries({ queryKey: ["recordings"] })
     },
     onError: (error) => {
-      // No ENV vault yet: the recording can't be encrypted, so the message links to the page that sets it up.
+      // No environment password yet: it is chosen here, and the recording starts.
+      if (error.message === recordingNeedsEnv) return setChoosingPassword(true)
       // Nobody may replay: it opens the policy file of the machine's team, where the rules are.
       const openPolicy = () => {
         if (recordingWorkspace) setWorkspace(recordingWorkspace)
         router.push("/access")
       }
-      const fix =
-        error.message === recordingNeedsEnv
-          ? { label: "Choose password", onClick: () => router.push("/environment") }
-          : error.message === recordingNeedsViewer
-            ? { label: "Allow replay", onClick: openPolicy }
-            : undefined
+      const fix = error.message === recordingNeedsViewer ? { label: "Allow replay", onClick: openPolicy } : undefined
       toast.error(recordingMessage(error), fix && { action: fix })
     },
   })
@@ -385,7 +388,7 @@ export function TerminalRoom({
   usePublishedDetails(session.id, connection.title, connection.details)
   const name = terminalLabel(session, useShown(session.id))
   const attached = connection.details?.participants
-  useNames(session, starting, attached)
+  useNames(session, starting, guest, attached)
   const people = attached && peopleIn(attached, session)
   // People opens by default once someone else is involved; a terminal of your own starts clean. On a phone it would
   // cover the terminal, so there it waits to be opened.
@@ -416,6 +419,10 @@ export function TerminalRoom({
   }, [name, active])
 
   const attachedNow = connection.phase === "attached"
+  const fit = () => {
+    connection.focus()
+    connection.fitToWindow().catch(() => toast.error("Couldn’t resize the terminal. Try again."))
+  }
   // Recording by hand is for the terminal's owner; the machine applies the team's rules, or your own key.
   const recordTool: Tool | false = isOwner &&
     !over && {
@@ -475,17 +482,6 @@ export function TerminalRoom({
               <Action tool={searchTool} />
               {/* Terminal tools, then who's here, then Share: the primary action sits last. */}
               <Action tool={uploadTool} />
-              <Action
-                tool={
-                  connection.role !== "viewer" &&
-                  !over && {
-                    label: "Use my window size",
-                    icon: <ArrowsOutIcon />,
-                    disabled: !attachedNow,
-                    onClick: connection.fitToWindow,
-                  }
-                }
-              />
               <TerminalThemeMenu />
               <Action tool={closeTool} />
               {!over && (
@@ -500,7 +496,6 @@ export function TerminalRoom({
                     className={cn(
                       "gap-1.5 border-0 px-1 text-sm font-normal hover:bg-accent active:not-aria-[haspopup]:translate-y-0 sm:pr-2.5 dark:hover:bg-accent",
                       peopleOpen && "bg-accent",
-                      !people?.length && "px-2.5",
                     )}
                   >
                     {people?.length ? (
@@ -509,12 +504,15 @@ export function TerminalRoom({
                           <PersonAvatar
                             key={`${person.accountId}:${person.agent}`}
                             accountId={person.accountId}
-                            name={personName(person, session, me?.id)}
+                            name={personName(person, me?.id)}
                           />
                         ))}
                       </span>
                     ) : (
-                      <UsersIcon className="size-4" />
+                      // As wide as the person who comes: the button's padding would move what is beside it.
+                      <span className="flex size-6 items-center justify-center">
+                        <UsersIcon className="size-4" />
+                      </span>
                     )}
                     <span className="text-muted-foreground tabular-nums">{people?.length ?? 0}</span>
                   </Button>
@@ -577,7 +575,13 @@ export function TerminalRoom({
       <div className="relative flex min-h-0 flex-1">
         <div className="relative flex min-w-0 flex-1 flex-col">
           {pane?.titled && pane.close && (
-            <PaneTitle name={name} watching={connection.role === "viewer"} theme={theme} onClose={pane.close} />
+            <PaneTitle
+              name={name}
+              watching={connection.role === "viewer"}
+              theme={theme}
+              pane={pane}
+              onPress={connection.focus}
+            />
           )}
           <div className="relative flex min-h-0 flex-1 flex-col">
             {searching > 0 && !over && (
@@ -588,10 +592,7 @@ export function TerminalRoom({
                 variant="outline"
                 // Below the search field, which has the corner while it is open.
                 className={cn("absolute right-3 z-10 bg-popover shadow-sm", searching > 0 ? "top-14" : "top-2")}
-                onClick={() => {
-                  connection.fitToWindow()
-                  connection.focus()
-                }}
+                onClick={fit}
               >
                 Sized by another window. Fit to this one
               </Button>
@@ -623,43 +624,98 @@ export function TerminalRoom({
       {isOwner && (
         <TerminalShareDialog session={session} attached={attached} open={shareOpen} onOpenChange={setShareOpen} />
       )}
+      <Dialog
+        open={choosingPassword}
+        onOpenChange={(open) => {
+          setChoosingPassword(open)
+          // Closed at the optional passkey step: the vault is there, so the recording asked for starts.
+          if (!open && vaultUnlocked()) record.mutate("start")
+        }}
+      >
+        <DialogContent className="sm:max-w-md" aria-label="Choose an environment password">
+          <EnvVaultSetup
+            onDone={() => {
+              setChoosingPassword(false)
+              record.mutate("start")
+            }}
+          />
+        </DialogContent>
+      </Dialog>
       {closing && <CloseTerminal session={session} name={name} onClose={() => setClosing(false)} onEnded={onEnded} />}
     </Frame>
   )
 }
 
-/** In a split tab: which terminal this pane is, in its colours, and closing it. */
+/** In a split tab: which terminal this pane is, in its colours, closing it, and what moves it to another place. */
 function PaneTitle({
   name,
   watching,
   theme,
-  onClose,
+  pane: { close, split, machine, blocked, toTab, drag },
+  onPress,
 }: {
   name: string
   watching: boolean
   theme: TerminalTheme
-  onClose: () => void
+  pane: PaneControls
+  /** A press on the line takes the keyboard from the terminal; this gives it back. */
+  onPress: () => void
 }) {
+  // What is chosen takes the keyboard; leaving the menu without a choice returns it.
+  const chosen = useRef(false)
+  const choose = (action: () => void) => () => {
+    chosen.current = true
+    action()
+  }
   return (
-    <div
-      className="flex h-6 shrink-0 items-center gap-3 border-b pr-1 pl-3 text-xs"
-      style={{
-        background: theme.background,
-        color: `color-mix(in oklab, ${theme.foreground} 70%, transparent)`,
-        borderColor: `color-mix(in oklab, ${theme.foreground} 10%, transparent)`,
-      }}
-    >
-      <span className="min-w-0 flex-1 truncate">{name}</span>
-      {watching && <span className="shrink-0">Watching only</span>}
-      <TextButton
-        aria-label={`Close ${name} pane`}
-        title="Close pane. The shell keeps running."
-        onClick={onClose}
-        className="shrink-0 rounded-sm p-1 outline-none hover:bg-foreground/10 focus-visible:ring-2 focus-visible:ring-ring/30"
+    <ContextMenu>
+      <ContextMenuTrigger
+        {...drag}
+        onClick={onPress}
+        className={cn(
+          "flex h-6 shrink-0 items-center gap-3 border-b pr-1 pl-3 text-xs select-none",
+          drag && "cursor-grab",
+        )}
+        style={{
+          background: theme.background,
+          color: `color-mix(in oklab, ${theme.foreground} 70%, transparent)`,
+          borderColor: `color-mix(in oklab, ${theme.foreground} 10%, transparent)`,
+        }}
       >
-        <XIcon className="size-3" />
-      </TextButton>
-    </div>
+        <span className="min-w-0 flex-1 truncate">{name}</span>
+        {watching && <span className="shrink-0">Watching only</span>}
+        <TextButton
+          aria-label={`Close ${name} pane`}
+          title="Close pane. The shell keeps running."
+          onClick={close}
+          className="shrink-0 rounded-sm p-1 outline-none hover:bg-foreground/10 focus-visible:ring-2 focus-visible:ring-ring/30"
+        >
+          <XIcon className="size-3" />
+        </TextButton>
+      </ContextMenuTrigger>
+      <ContextMenuContent
+        finalFocus={() => {
+          const acted = chosen.current
+          chosen.current = false
+          return !acted
+        }}
+      >
+        {/* A right click or a long press gave this pane the keyboard first, so the split is its own. */}
+        {split && (
+          <>
+            <SplitItems
+              current={machine}
+              here={!!machine && !blocked}
+              onSplit={(direction, on) => choose(() => split(direction, on))()}
+            />
+            <ContextMenuSeparator />
+          </>
+        )}
+        <ContextMenuItem inset disabled={!toTab} onClick={toTab && choose(toTab)}>
+          Move pane to new tab
+        </ContextMenuItem>
+      </ContextMenuContent>
+    </ContextMenu>
   )
 }
 
@@ -690,7 +746,7 @@ function MoreMenu({ tools, people, close }: { tools: (Tool | false)[]; people: T
           <Button size="icon-lg" variant="ghost" aria-label="More" className="-mr-2 text-muted-foreground sm:hidden" />
         }
       >
-        <DotsThreeVerticalIcon />
+        <DotsThreeVerticalIcon weight="bold" className="size-4" />
       </DropdownMenuTrigger>
       <DropdownMenuContent
         align="end"
@@ -773,21 +829,24 @@ function CloseTerminal({
   )
 }
 
-/** Someone in the owner's terminal the server has not named yet: one refresh of /sharing asks for the name. */
-function useNames(session: TerminalSession, starting: boolean, attached: HostParticipant[] | undefined) {
+/** Someone in the terminal the server has not named yet: one refresh of what it says about the terminal asks for the name. */
+function useNames(
+  session: TerminalSession,
+  starting: boolean,
+  guest: boolean,
+  attached: HostParticipant[] | undefined,
+) {
   const queryClient = useQueryClient()
   const asked = useRef(new Set<string>())
   useEffect(() => {
-    // The first /sharing is on its way and names them; only the owner is told names.
-    if (starting || session.role !== "owner") return
+    // The first /sharing is on its way and names them.
+    if (starting) return
     const fresh = attached?.filter(
-      ({ account_id: id }) =>
-        id !== session.owner_account &&
-        !asked.current.has(id) &&
-        !session.people?.some((person) => person.account_id === id),
+      ({ account_id: id }) => !asked.current.has(id) && !session.people?.some((person) => person.account_id === id),
     )
     if (!fresh?.length) return
     fresh.forEach((person) => asked.current.add(person.account_id))
-    void queryClient.invalidateQueries({ queryKey: terminalKeys.session(session.id) })
-  }, [attached, session, starting, queryClient])
+    const queryKey = guest ? browserSessionQuery(session.id).queryKey : terminalKeys.session(session.id)
+    void queryClient.invalidateQueries({ queryKey })
+  }, [attached, session, starting, guest, queryClient])
 }

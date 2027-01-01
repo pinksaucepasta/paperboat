@@ -24,8 +24,8 @@ func (c offlineTestConn) OfflinePeer() (string, string, string, string, time.Tim
 	return "acct_peer", "cli_peer", c.consumer, "offline-op-1", time.Now().Add(time.Minute)
 }
 
-// A stream admitted offline is authorized from its peer for its one session only, and an
-// online stream never runs without a credential (F21-11).
+// A stream admitted offline is authorized from its peer for its one session only, and an online stream
+// never runs without a credential.
 func TestOfflineStreamsAuthorizeOnlyTheirOwnSession(t *testing.T) {
 	m := &NativeAssociationManager{config: NativeAssociationConfig{Authorizer: func(token string) (Authorizer, error) {
 		return &offlineAuthorizer{consumer: "exec", operationID: "online:" + token, accountID: "a", endpointID: "e", deadline: time.Now().Add(time.Minute)}, nil
@@ -76,8 +76,7 @@ func TestOfflineStreamsAuthorizeOnlyTheirOwnSession(t *testing.T) {
 	}
 }
 
-// A machine whose clock is 10 minutes ahead judges the peer's deadline, which the peer stamped on the server's clock, on
-// the server's clock too: a deadline a minute away is open and one a minute gone is closed (X-27).
+// The peer's deadline is stamped on the server's clock and judged on it, whatever the machine's clock.
 func TestOfflineAuthorizerJudgesTheDeadlineOnTheServerClock(t *testing.T) {
 	sent := time.Now()
 	serverNow := sent.Add(-10 * time.Minute) // this machine's clock is 10 minutes ahead of the server's
@@ -100,7 +99,7 @@ func TestOfflineAuthorizerJudgesTheDeadlineOnTheServerClock(t *testing.T) {
 func TestStandingRuleExecHasAValidENVLaunchBinding(t *testing.T) {
 	plain, _ := net.Pipe()
 	defer plain.Close()
-	authorizer, err := newOfflineAuthorizer(&dispatchOfflineConn{Conn: plain, peer: NativeDispatchOfflinePeer{AccountID: "user_5ae46801-d921-4983-be1c-db50ad886304", EndpointID: "cli_peer", PaperboatAnswering: true}, header: streamauth.Header{Consumer: "exec", OperationID: "op-1", DeadlineUnix: time.Now().Add(time.Minute).Unix()}})
+	authorizer, err := newOfflineAuthorizer(&dispatchOfflineConn{Conn: plain, peer: NativeDispatchOfflinePeer{AccountID: "user_10000000-0000-4000-8000-000000000041", EndpointID: "cli_peer", PaperboatAnswering: true}, header: streamauth.Header{Consumer: "exec", OperationID: "op-1", DeadlineUnix: time.Now().Add(time.Minute).Unix()}})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -109,7 +108,7 @@ func TestStandingRuleExecHasAValidENVLaunchBinding(t *testing.T) {
 		t.Fatal(err)
 	}
 	binding, ok := envinject.LaunchContextFrom(envinject.WithLaunchContext(context.Background(), got.WorkspaceID, got.ActorAccountID))
-	if !ok || binding.WorkspaceID != "" || binding.ActorAccountID != "user_5ae46801-d921-4983-be1c-db50ad886304" {
+	if !ok || binding.WorkspaceID != "" || binding.ActorAccountID != "user_10000000-0000-4000-8000-000000000041" {
 		t.Fatalf("launch binding = %+v ok=%v", binding, ok)
 	}
 }

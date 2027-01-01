@@ -1,10 +1,11 @@
 "use client"
 
+import { useCount } from "@/lib/last-count"
 import { KeyIcon, PencilSimpleIcon, EyeIcon, UserMinusIcon } from "@phosphor-icons/react"
 import { useMutation, useQueryClient } from "@tanstack/react-query"
 import { useState } from "react"
 import { toast } from "sonner"
-import { useApiQuery, type Workspace } from "@/lib/api"
+import { meQuery, useApiQuery, type Workspace } from "@/lib/api"
 import {
   createTeamVault,
   grantTeamKey,
@@ -23,6 +24,7 @@ import { LoadError } from "@/components/load-error"
 import { RowMenus, type Entry } from "@/components/row-menus"
 import { Section, SectionHeading, SettingRow } from "@/components/section"
 import { Button } from "@/components/button"
+import { DangerButton } from "@/components/danger-button"
 import { Table } from "@/components/data-table"
 
 type Confirm = "on" | "rotate" | "reset"
@@ -43,8 +45,10 @@ export function EnvTeamAccess() {
   const client = useQueryClient()
   const [confirm, setConfirm] = useState<Confirm>()
   const refresh = () => client.invalidateQueries({ queryKey: ["env-team"] })
+  // Whether the team had turned them on the last time.
+  const on = useCount("team-variables", variables?.query.isSuccess ? Number(variables.on) : undefined, 1) === 1
   if (!variables) return null
-  const { team, query, on } = variables
+  const { team, query } = variables
   const state = query.data
   const owner = team.role === "owner"
   const admin = owner || team.role === "admin"
@@ -62,7 +66,7 @@ export function EnvTeamAccess() {
           <SectionHeading title={`${team.name} variables`} />
           <LoadError what="who has access" error={query.error} retry={() => query.refetch()} />
         </section>
-      ) : query.isSuccess && !on ? (
+      ) : !on ? (
         <Section title={`${team.name} variables`}>
           <SettingRow
             label="Share variables with the team"
@@ -77,8 +81,8 @@ export function EnvTeamAccess() {
             }
           >
             {owner && (
-              <Button variant="outline" disabled={!unlocked} onClick={() => setConfirm("on")}>
-                Turn on…
+              <Button variant="outline" disabled={!unlocked || !query.isSuccess} onClick={() => setConfirm("on")}>
+                Turn on
               </Button>
             )}
           </SettingRow>
@@ -86,14 +90,14 @@ export function EnvTeamAccess() {
       ) : (
         <>
           <Members team={team} state={state ?? undefined} admin={admin} unlocked={unlocked} onChanged={refresh} />
-          {state && admin && (
+          {admin && (
             <Section title={`${team.name} key`}>
               <SettingRow
                 label="Replace the key"
                 description={<>Do this after removing someone. Everyone else keeps access.{lockedNote}</>}
               >
-                <Button variant="outline" disabled={!unlocked} onClick={() => setConfirm("rotate")}>
-                  Replace…
+                <Button variant="outline" disabled={!unlocked || !query.isSuccess} onClick={() => setConfirm("rotate")}>
+                  Replace
                 </Button>
               </SettingRow>
               {owner && (
@@ -103,9 +107,9 @@ export function EnvTeamAccess() {
                     <>Deletes every variable of the team, for when nobody has the key any more.{lockedNote}</>
                   }
                 >
-                  <Button variant="outline" disabled={!unlocked} onClick={() => setConfirm("reset")}>
-                    Start over…
-                  </Button>
+                  <DangerButton disabled={!unlocked || !query.isSuccess} onClick={() => setConfirm("reset")}>
+                    Start over
+                  </DangerButton>
                 </SettingRow>
               )}
             </Section>
@@ -160,12 +164,14 @@ function Members({
   onChanged: () => Promise<unknown>
 }) {
   const people = useApiQuery(teamQuery(team.id)).data?.members
+  const me = useApiQuery(meQuery).data
   const name = (account: string) => {
     const person = people?.find((entry) => entry.account_id === account)
-    return person?.display_name || person?.email || account
+    return person?.display_name || (account === me?.id ? "You" : person?.email) || account
   }
   const members = state?.members.filter((member) => member.active)
   const waiting = state && members?.filter((member) => needsKey(member, state))
+  const keyless = useCount("keyless", waiting?.length)
   const giveAll = useMutation({
     // One at a time: each is sealed to that member, and a failure names where it stopped.
     mutationFn: async (accounts: string[]) => {
@@ -179,13 +185,13 @@ function Members({
       <SectionHeading
         title={`Who can use ${team.name} variables`}
         action={
-          admin && waiting && waiting.length > 0 ? (
+          admin && keyless > 0 ? (
             <Button
               size="lg"
-              disabled={!unlocked || giveAll.isPending}
-              onClick={() => giveAll.mutate(waiting.map((member) => member.account_id))}
+              disabled={!waiting || !unlocked || giveAll.isPending}
+              onClick={() => waiting && giveAll.mutate(waiting.map((member) => member.account_id))}
             >
-              {giveAll.isPending ? "Giving the key…" : `Give ${count(waiting.length, "member", "members")} the key`}
+              {giveAll.isPending ? "Giving the key…" : `Give ${count(keyless, "member", "members")} the key`}
             </Button>
           ) : undefined
         }
@@ -311,7 +317,7 @@ function MemberMenu({
     mayChange &&
       permission !== "" && {
         kind: "item" as const,
-        label: "Remove access…",
+        label: "Remove access",
         icon: UserMinusIcon,
         destructive: true,
         onSelect: () => setRemoving(true),

@@ -8,8 +8,8 @@ import (
 	"time"
 )
 
-// F21-159: a branch lock left by a killed publisher is cleared once it is older than any live publish could
-// take, while a younger lock (another writer) still blocks and is never altered.
+// A branch lock left by a killed publisher is cleared once it is older than any live publish could
+// take; a younger lock still blocks and is never altered.
 func TestStaleRepositoryLockIsClearedAndALiveOneIsNot(t *testing.T) {
 	lockPath := filepath.Join(t.TempDir(), "master.lock")
 	if err := os.WriteFile(lockPath, []byte("other writer"), 0o600); err != nil {

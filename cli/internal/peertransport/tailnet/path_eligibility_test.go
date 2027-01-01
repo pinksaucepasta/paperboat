@@ -6,9 +6,9 @@ import (
 	"time"
 )
 
-// File transfer modes (PLAN 3b): Unlimited may use only direct paths and the account's own relays. A relay
-// counts as the account's only when the carrying node is known to be self-hosted, or, when the carrier
-// cannot be proven, when every relay the engine may use is.
+// File transfer modes: Unlimited may use only direct paths and the account's own relays. A relay counts as the
+// account's only when the carrying node is known to be self-hosted, or, when the carrier cannot be proven, when
+// every relay the engine may use is.
 func TestPathKindForTransferModes(t *testing.T) {
 	own := RegionalNode{NodeID: "relay_own", Hosting: "self_hosted"}
 	managed := RegionalNode{NodeID: "relay_managed"}
@@ -50,10 +50,9 @@ func TestPathEligibilityChannelEndsWithItsContext(t *testing.T) {
 	}
 }
 
-// An Unlimited transfer stops at the first WireGuard packet that crosses a hosted relay, not at the next
-// status poll: magicsock sends both ways once its direct address stops being trusted, and a poll plus the
-// engine's cached status let megabytes through (F22-01, 10-19 MB per direct-path loss). Data over the
-// account's own relay does not stop it.
+// An Unlimited transfer stops at the first WireGuard packet that crosses a hosted relay, not at the next status
+// poll: the engine sends both ways once its direct address stops being trusted, and a poll plus the cached status
+// would let megabytes through. Data over the account's own relay does not stop it.
 func TestPathEligibilityEndsAtTheFirstHostedRelayPacket(t *testing.T) {
 	a, cfg, signer, _ := networkTestAuthority(t)
 	if err := a.Apply(t.Context(), networkToken(t, signer, cfg)); err != nil {

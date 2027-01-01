@@ -83,8 +83,8 @@ func TestHandshakeTimeoutBoundsASilentFirstFlight(t *testing.T) {
 	if !errors.As(err, &idle) || time.Since(started) > 700*time.Millisecond {
 		t.Fatalf("the short handshake timeout was not honoured: type=%T elapsed=%s", err, time.Since(started))
 	}
-	// A retry's longer wait is honoured too: no 1 s cap (P-15: a loaded peer answered 1.35 s late).
-	// The failed dial closed its socket: this one needs a fresh one.
+	// A retry's longer wait is honoured too: no 1 s cap, a loaded peer answers later. The failed dial closed its
+	// socket: this one needs a fresh one.
 	retryUDP, err := net.ListenPacket("udp4", "127.0.0.1:0")
 	if err != nil {
 		t.Fatal(err)

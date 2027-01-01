@@ -182,3 +182,11 @@ func spawnForegroundDaemon(configPath, logPath string, environment ...string) er
 func daemonStartLogPath(tmp string, uid int) string {
 	return filepath.Join(tmp, "paperboat-daemon-"+strconv.Itoa(uid)+".log")
 }
+
+// RemoveStartLog removes what this account's detached daemon wrote, once it is stopped.
+func RemoveStartLog() error {
+	if err := os.Remove(daemonStartLogPath(os.TempDir(), os.Geteuid())); err != nil && !errors.Is(err, os.ErrNotExist) {
+		return err
+	}
+	return nil
+}

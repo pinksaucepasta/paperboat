@@ -44,9 +44,8 @@ func tellServiceRoute(ctx context.Context, route string) error {
 // update-policy check, the client-caps refresh): one pool, the route header and the proxy policy of every other request.
 var directTransport = api.SharedTransport()
 
-// routeSource is where this process reads the persisted route: a root process never reads the login user's files
-// (AMENDMENT 1 B8), so it takes root/route, which `pb config set route` has paperboatd store; everyone else, the host
-// child included, reads the login user's config.
+// routeSource is where this process reads the persisted route: a root process never reads the login user's files, so it
+// takes root/route, which `pb config set route` has paperboatd store; everyone else reads the login user's config.
 func routeSource(privileged bool) func() string {
 	if privileged {
 		return statedir.RootRoute

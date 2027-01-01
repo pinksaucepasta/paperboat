@@ -60,9 +60,9 @@ func inspect(path string) (keep, gone bool) {
 	return err != nil || holdsFiles, false
 }
 
-// inboxClutter reports a file that is not a user file: OS clutter (.DS_Store, ._* AppleDouble, .localized, Icon\r,
-// desktop.ini, Thumbs.db) or, in the top folder, a file the Inbox keeps itself (OwnedFileName). Coordinator decision
-// 2026-12-01; everything else, other dotfiles and symlinks included, is a user file.
+// inboxClutter reports a file that is not a user file: OS clutter (.DS_Store, ._*, .localized, Icon\r,
+// desktop.ini, Thumbs.db) or, in the top folder, a file the Inbox keeps itself (OwnedFileName).
+// Everything else, other dotfiles and symlinks included, is a user file.
 func inboxClutter(entry fs.DirEntry, top bool) bool {
 	if !entry.Type().IsRegular() {
 		return false // a symlink, socket or device is the user's (and is never followed)

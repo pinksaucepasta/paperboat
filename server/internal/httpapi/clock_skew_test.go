@@ -54,3 +54,17 @@ func TestHelperRenewalAnswersClockSkewApartFromARemovedMachine(t *testing.T) {
 		t.Fatalf("outage = %d", down.Code)
 	}
 }
+
+// A removed machine's tunnel requests get a final answer, any other rejected proof one it may ask again after.
+func TestTunnelProofFailureNamesARemovedMachine(t *testing.T) {
+	for reason, code := range map[string]string{
+		"machine_not_active": "machine_not_active", "machine_not_active; helper credential_expired": "machine_not_active",
+		"control_session_superseded": "machine_identity_invalid",
+	} {
+		w := httptest.NewRecorder()
+		writeTunnelMachineProofFailure(w, httptest.NewRequest(http.MethodPost, "/v1/tunnel-lease-renewals", nil), controlplane.ProofRejection{Reason: reason})
+		if w.Code != http.StatusUnauthorized || !strings.Contains(w.Body.String(), `"`+code+`"`) {
+			t.Errorf("%s: %d %s, want %s", reason, w.Code, w.Body.String(), code)
+		}
+	}
+}

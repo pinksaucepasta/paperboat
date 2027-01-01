@@ -5,6 +5,7 @@ import { cn } from "cn"
 import { Button } from "@/components/button"
 import type { Column } from "@/components/data-table"
 import type { FileRow, NoteRow, Row } from "@/components/files/folder-rows"
+import { inboxFrom } from "@/lib/files"
 import { Time } from "@/components/time"
 import { Checkbox } from "@/components/ui/checkbox"
 import { Skeleton } from "@/components/ui/skeleton"
@@ -37,6 +38,7 @@ function Name({ row, options }: { row: FileRow; options: Options }) {
   const open = Boolean(file.folder) && options.isOpen(file.id)
   const Icon = file.folder ? FolderIcon : FileIcon
   const indent = above.length * step
+  const from = inboxFrom(file)
   return (
     <>
       <div className="flex min-w-0 items-center gap-2" style={{ paddingLeft: indent }}>
@@ -68,6 +70,7 @@ function Name({ row, options }: { row: FileRow; options: Options }) {
         {!file.folder && (
           <DownloadSimpleIcon className="size-3.5 shrink-0 text-muted-foreground opacity-0 transition-opacity group-hover:opacity-100 pointer-coarse:opacity-100" />
         )}
+        {from && <span className="min-w-0 truncate text-xs text-muted-foreground max-sm:hidden">{from}</span>}
       </div>
       {/* What the hidden columns say, on a phone. */}
       <div
@@ -77,6 +80,7 @@ function Name({ row, options }: { row: FileRow; options: Options }) {
         {size}
         {size && " · "}
         <Time iso={file.received_at} relative />
+        {from && ` · ${from}`}
       </div>
     </>
   )
@@ -103,11 +107,12 @@ function Note({ row }: { row: NoteRow }) {
         row.note === "text" && "text-xs",
       )}
       style={{ paddingLeft: level + chevron + icon }}
+      data-sentence
     >
       <span>{row.text}</span>
       {row.retry && (
         <Button variant="outline" className="relative z-10" onClick={() => void row.retry?.()}>
-          Try again
+          Retry
         </Button>
       )}
     </div>
@@ -146,6 +151,7 @@ export function inboxColumns(options: Options): Column<Row>[] {
       header: "Name",
       cellClassName: "text-foreground",
       bar: "w-48",
+      second: "w-24 sm:hidden",
       cell: (row) => (row.note ? <Note row={row} /> : <Name row={row} options={options} />),
     },
     {

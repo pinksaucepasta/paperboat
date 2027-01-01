@@ -11,12 +11,12 @@ import (
 var (
 	WriteError            = writeError
 	WriteErrorDetails     = writeErrorDetails
+	WriteSignInFailure    = writeSignInFailure
 	WriteJSON             = writeJSON
 	NoStore               = noStore
 	DecodeStrictJSON      = decodeStrictJSON
 	LimitJSON             = limitEnvironmentJSON
 	ReadInventoryQuery    = readInventoryQuery
-	InventoryPagination   = inventoryPagination
 	PrincipalFromContext  = principalFromContext
 	AccountFromRequest    = vaultScopePrincipal
 	RequireAuth           = requireAuth
@@ -28,6 +28,7 @@ var (
 	OperatorMutationError = operatorMutationError
 	OperatorMutation      = operatorMutation
 	OperatorRead          = operatorRead
+	LimitedAddress        = limitedAddress
 )
 
 // WithUser is ctx as an authenticated request of user carries it, with the API token that authenticated it (nil: a

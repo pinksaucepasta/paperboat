@@ -1,4 +1,4 @@
-"""tools/skip-audit.py: a test that skipped in every CI step and ran in none fails the run (no silent skips)."""
+"""tools/ci/skip-audit.py: a test that skipped in every CI step and ran in none fails the run (no silent skips)."""
 import json
 from pathlib import Path
 import subprocess
@@ -7,8 +7,8 @@ import tempfile
 import unittest
 
 ROOT = Path(__file__).resolve().parents[2]
-AUDIT = ROOT / "tools/skip-audit.py"
-REPORT = ROOT / "tools/gotest-json.py"
+AUDIT = ROOT / "tools/ci/skip-audit.py"
+REPORT = ROOT / "tools/ci/gotest-json.py"
 PERF = ("github.com/pinksaucepasta/paperboat/server/ee/e2e", "TestPerformanceBudgetsOnSeededPostgres",
         "set PAPERBOAT_PERF_DATABASE_DSN to an isolated *_test database to run the performance budgets")
 ROOT_TEST = ("github.com/pinksaucepasta/paperboat/cli/internal/hostruntime/hostinstall",
@@ -39,7 +39,7 @@ class SkipAuditTest(unittest.TestCase):
             return subprocess.run([sys.executable, str(AUDIT), str(allow), str(base), *files], capture_output=True, text=True)
 
     def test_the_perf_budgets_before_their_ci_step_are_a_silent_skip(self):
-        # Before the test perf step (F21-15) the test skipped in the only step that saw it.
+        # The test skipped in the only step that saw it.
         result = self.run_audit({"main": events(*PERF[:2], "skip", PERF[2])})
         self.assertEqual(result.returncode, 1, result.stdout)
         self.assertIn("SILENT SKIP %s %s: x_test.go:12: %s" % PERF, result.stdout)
@@ -48,7 +48,7 @@ class SkipAuditTest(unittest.TestCase):
         self.assertEqual(result.returncode, 0, result.stdout)
 
     def test_root_tests_before_the_sudo_step_are_a_silent_skip(self):
-        # Before 099483ba4 the cli root tests ran only as the unprivileged runner user.
+        # The cli root tests must not run only as the unprivileged runner user.
         result = self.run_audit({"main": events(*ROOT_TEST[:2], "skip", ROOT_TEST[2])})
         self.assertEqual(result.returncode, 1)
         self.assertIn(ROOT_TEST[1], result.stdout)
@@ -69,7 +69,7 @@ class SkipAuditTest(unittest.TestCase):
         self.assertIn("BASELINE STALE %s %s" % PERF[:2], result.stdout)
 
     def test_a_baseline_line_of_a_module_that_did_not_run_is_not_stale(self):
-        # A module whose job group reused a green result (tools/ci_reuse.py) saves no events.
+        # A module whose job group reused a green result (tools/ci/reuse.py) saves no events.
         known = "%s %s\n%s %s\n" % (PERF[:2] + ROOT_TEST[:2])
         result = self.run_audit({"main": events(*PERF[:2], "skip", PERF[2])}, baseline=known)  # no cli events at all
         self.assertEqual(result.returncode, 0, result.stdout)

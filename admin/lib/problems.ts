@@ -5,6 +5,8 @@ import { useApiQuery, useCan, useFeature, type Data } from "@/lib/api"
 /** One thing wrong with Paperboat's own service as seen from outside, as the status Worker decides it (status/lib/problems.ts holds the rules). Times are epoch milliseconds. */
 export type Problem = {
   seq: number
+  /** The same when it comes back. */
+  key: string
   title: string
   detail: string
   link: string
@@ -30,7 +32,14 @@ export function useProblems() {
   return useApiQuery<Problems>(["problems"], useCan("operate") && watched ? "/status/problems" : null, 60_000)
 }
 
-export type OpenProblem = { key: string; title: string; detail: string; level: Problem["level"]; since: number }
+export type OpenProblem = {
+  key: string
+  title: string
+  detail: string
+  link?: string
+  level: Problem["level"]
+  since: number
+}
 
 /** What is open now, newest first: from the status service where one watches the server, else the server's own list. */
 export function useOpenProblems() {
@@ -47,7 +56,7 @@ export function useOpenProblems() {
   const open: OpenProblem[] | undefined = external
     ? status.data?.configured
       ? status.data.open.map((p) => ({
-          key: String(p.seq),
+          key: p.key,
           title: p.title,
           detail: p.detail,
           level: p.level,
@@ -55,9 +64,10 @@ export function useOpenProblems() {
         }))
       : undefined
     : own.data?.open.map((p) => ({
-        key: p.problem_id,
+        key: p.key,
         title: p.title,
         detail: p.detail,
+        link: p.link,
         level: p.level,
         since: Date.parse(p.since),
       }))

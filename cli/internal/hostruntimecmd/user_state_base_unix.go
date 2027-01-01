@@ -12,10 +12,9 @@ import (
 	"github.com/pinksaucepasta/paperboat/cli/internal/ownerpath"
 )
 
-// checkUserStateBases refuses a user-mode start whose XDG_STATE_HOME or XDG_RUNTIME_DIR another account could
-// redirect: the state (statedir.Base) and the sockets (usermode.RuntimeDir) are created inside them, so a link or
-// another account's directory (a shared /tmp) would put them where someone else decides, as tailscaled refuses a
-// state directory it does not own.
+// checkUserStateBases refuses a user-mode start whose XDG_STATE_HOME or XDG_RUNTIME_DIR another account
+// could redirect: state and sockets are created inside them, so a link or another account's directory
+// would put them where someone else decides.
 func checkUserStateBases(environ func(string) string) error {
 	for _, key := range []string{"XDG_STATE_HOME", "XDG_RUNTIME_DIR"} {
 		base := environ(key)

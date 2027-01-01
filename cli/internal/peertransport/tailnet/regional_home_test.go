@@ -2,9 +2,9 @@ package tailnet
 
 import "testing"
 
-// The engine advertises its first relay region as home. Nodes arrive sorted by region name, so the
-// advertised home was the alphabetically first relay, not the one regional recovery selected, and
-// peers sent their first packets to a relay this machine had not chosen (#14).
+// The engine advertises its first relay region as home, so the home must be the relay regional recovery selected,
+// not the alphabetically first one as nodes arrive sorted by region name: peers would send their first packets to
+// a relay this machine had not chosen.
 func TestAdvertisedHomeIsTheSelectedRelay(t *testing.T) {
 	nodes := []RegionalNode{{NodeID: "relay-a", Region: "ap-1"}, {NodeID: "relay-b", Region: "ap-2"}}
 	regions := relayRegionsSelectedFirst(nodes, "relay-b")

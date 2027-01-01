@@ -7,9 +7,9 @@ import (
 	"github.com/pinksaucepasta/paperboat/shared/peernetwork"
 )
 
-// CI run 42002892817: a refresh's candidates moved relay b to a new port before its grants arrived. A
-// snapshot in between paired the new address with the old refresh's grant, a carrier dialled it, and the
-// relay fenced the replaced grant for good ("fence (generation 1, held 2)").
+// A refresh's candidates can move a relay to a new port before its grants arrive. A snapshot in between must not
+// pair the new address with the old refresh's grant: a carrier would dial it and the relay would fence the
+// replaced grant for good.
 func TestMovedRelayKeepsItsAddressUntilItsGrantFromTheSameRefresh(t *testing.T) {
 	a, configuration, signer, _ := networkTestAuthority(t)
 	if err := a.Apply(t.Context(), networkToken(t, signer, configuration)); err != nil {
@@ -19,7 +19,7 @@ func TestMovedRelayKeepsItsAddressUntilItsGrantFromTheSameRefresh(t *testing.T) 
 	node := RegionalNode{
 		NodeID: "relay_test", NodeGeneration: 1, ProcessEpoch: "epoch_test", Region: "test", FailureDomain: "domain_test",
 		Roles: []string{"relay"}, Transports: []string{"derp_quic"}, EndpointHost: "127.0.0.1", EndpointQUICPort: 443,
-		State: "ready", ObservedAt: now, ExpiresAt: now + 60, CapacityUsed: 1, CapacityObservedAt: now,
+		State: "ready", ObservedAt: now, ExpiresAt: now + 60, CapacityObservedAt: now,
 	}
 	moved := node
 	moved.EndpointQUICPort = 444

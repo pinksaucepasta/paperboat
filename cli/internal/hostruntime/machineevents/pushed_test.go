@@ -3,6 +3,7 @@ package machineevents
 import (
 	"context"
 	"testing"
+	"testing/synctest"
 	"time"
 )
 
@@ -62,4 +63,31 @@ func TestPushedEventsRecoverAndFallBackWithoutWorker(t *testing.T) {
 	if sub.Healthy() {
 		t.Fatal("worker stream failure hidden")
 	}
+}
+
+// A worker that lived through a break of its stream sends what to refresh itself, spread between machines: its daemon does
+// not refresh everything the moment the stream is back.
+func TestADaemonLeavesTheRefreshAfterABreakToItsWorker(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		hub := NewPushed()
+		sub := hub.Subscribe(TopicInventory)
+		hub.Push(nil, true)
+		<-sub.Changed()
+		for range 3 { // the worker's heartbeats while its stream is broken
+			hub.Push(nil, false)
+			time.Sleep(20 * time.Second)
+		}
+		hub.Push(nil, true)
+		select {
+		case <-sub.Changed():
+			t.Fatal("refreshed at once")
+		default:
+		}
+		hub.Push(DaemonTopics, true)
+		select {
+		case <-sub.Changed():
+		default:
+			t.Fatal("the worker's refresh was missed")
+		}
+	})
 }

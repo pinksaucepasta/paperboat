@@ -1,7 +1,7 @@
 "use client"
 
 import { useMemo, useState } from "react"
-import { useHideEmail } from "@/lib/privacy"
+import { useApiQuery, meQuery } from "@/lib/api"
 import { cn } from "@/lib/utils"
 
 /**
@@ -12,13 +12,17 @@ import { cn } from "@/lib/utils"
 export function Email({
   value,
   revealable = false,
+  signedOut = false,
   className,
 }: {
   value: string
   revealable?: boolean
+  /** Nobody is signed in: the setting cannot be read, and asking for it would send the page to sign-in. */
+  signedOut?: boolean
   className?: string
 }) {
-  const hidden = useHideEmail()
+  // Hidden until the setting is read, so a page that asks for it first never shows the address.
+  const hidden = useApiQuery({ ...meQuery, enabled: !signedOut }).data?.hide_email !== false
   const [revealed, setRevealed] = useState(false)
   const standIn = useMemo(() => scramble(value), [value])
   if (!hidden || revealed) return <span className={className}>{value}</span>

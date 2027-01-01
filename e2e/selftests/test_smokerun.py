@@ -1,4 +1,4 @@
-"""The device-smoke wrapper (fixtures/smokerun.py) used by G-40 and G-44: which files travel, how a receipt is judged, what the
+"""The checks wrapper (fixtures/smokerun.py) used by G-40 and G-44: which files travel, how a receipt is judged, what the
 Windows run is given. Not a re-test of the smoke logic. Fake devices, no processes."""
 import base64
 import io
@@ -14,7 +14,7 @@ from e2e.fixtures import smokerun
 class Device:
     def __init__(self, windows=False):
         self.is_windows, self.label, self.workdir, self.calls = windows, 'dev', '/w', []
-        self.host = mock.Mock(alias='winpool-1')
+        self.host = mock.Mock(alias='win-1')
 
     def exe(self):
         return 'C:\\Program Files\\Paperboat\\pb.exe'
@@ -88,12 +88,12 @@ class Wiring(unittest.TestCase):
         with mock.patch('subprocess.run', return_value=done) as run:
             smokerun.run(mock.Mock(), device, '', 'completion_lifecycle', ['m'], 'c', 99)
         arguments, how = run.call_args
-        self.assertEqual(arguments[0][1:], [str(config.DEVICE_SMOKE / 'completion_lifecycle.py'), 'm'])
-        self.assertEqual(how['cwd'], config.DEVICE_SMOKE)
+        self.assertEqual(arguments[0][1:], [str(config.CHECKS / 'completion_lifecycle.py'), 'm'])
+        self.assertEqual(how['cwd'], config.CHECKS)
         self.assertEqual(how['timeout'], 99)
         env = how['env']
         self.assertEqual((env['SMOKE_WINDOWS_SSH'], env['SMOKE_WINDOWS_PASSWORD'], env['PB_SMOKE_WINDOWS_PB']),
-                         ('winpool-1', '', 'C:\\Program Files\\Paperboat\\pb.exe'))
+                         ('win-1', '', 'C:\\Program Files\\Paperboat\\pb.exe'))
         self.assertEqual({env['TMPDIR'], env['TEMP'], env['TMP']}, {env['TMPDIR']})  # one scratch directory for its failure files
 
 

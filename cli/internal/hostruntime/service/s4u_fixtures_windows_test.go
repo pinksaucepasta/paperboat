@@ -24,7 +24,7 @@ import (
 )
 
 // What the logged-out owner's child must manage (the checks of runS4UChildChecks) and the fixtures it works on. The owner prepares them
-// in TestNativeS4UPrepareOwner, run by tools/windows-s4u-qualification.ps1 through a password logon, before the LocalSystem launch.
+// in TestNativeS4UPrepareOwner, run by cli/tools/windows-s4u-qualification.ps1 through a password logon, before the LocalSystem launch.
 const (
 	s4uFixturesEnv      = "PAPERBOAT_S4U_FIXTURES"
 	s4uNetworkEnv       = "PAPERBOAT_S4U_NETWORK"

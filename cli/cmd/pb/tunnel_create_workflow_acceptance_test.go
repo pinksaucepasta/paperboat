@@ -197,6 +197,8 @@ func (h *workflowAcceptanceHarness) event(name string) bool {
 func (h *workflowAcceptanceHarness) serveControlPlane(w http.ResponseWriter, r *http.Request) {
 	w.Header().Set("Content-Type", "application/json")
 	switch {
+	case r.Method == http.MethodGet && r.URL.Path == "/v1/domains":
+		_, _ = w.Write([]byte(verifiedTestDomain))
 	case r.Method == http.MethodPost && r.URL.Path == "/v1/tunnels":
 		if h.event("control.tunnel.create") {
 			w.WriteHeader(499)
@@ -411,7 +413,7 @@ func TestTunnelCreateWorkflowHumanOutputIsFinalAndSecretSafe(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	for _, expected := range []string{"Created tunnel workflow (tun_workflow)", "https://123e4567-e89b-42d3-a456-426614174000.tunnels.example.test -> http://127.0.0.1:8080", "Also at: https://app.example.test (certificate: "} {
+	for _, expected := range []string{"Created tunnel workflow (tun_workflow)", "https://123e4567-e89b-42d3-a456-426614174000.tunnels.example.test to http://127.0.0.1:8080", "Also at: https://app.example.test (certificate: "} {
 		if !strings.Contains(stdout, expected) {
 			t.Fatalf("output missing %q: %s", expected, stdout)
 		}
@@ -605,8 +607,8 @@ func TestTunnelCreateWorkflowCanonicalReplayIdentity(t *testing.T) {
 	}
 }
 
-// L44: a create whose first reply was lost is replayed as the finished tunnel with no operation; the
-// journal must record it and complete instead of failing as tunnel_create_partial on every retry.
+// A create whose first reply was lost is replayed as the finished tunnel with no operation; the journal must record it
+// and complete instead of failing as tunnel_create_partial on every retry.
 func TestTunnelCreateWorkflowCompletesReplayedCreateWithoutOperation(t *testing.T) {
 	h := newWorkflowAcceptanceHarness(t)
 	h.loseFirstCreateReply, h.completedReplay = true, true

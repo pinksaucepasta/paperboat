@@ -68,7 +68,7 @@ func TestTerminalAccessEndsWithItsOwnersPostgres(t *testing.T) {
 			if err != nil {
 				t.Fatal(err)
 			}
-			guest, err := f.service.JoinTerminalWithCode(f.ctx, theirs, shared.Code, "Guest")
+			guest, err := f.service.JoinTerminalWithCode(f.ctx, theirs, shared.Code, "Guest", "")
 			if err != nil {
 				t.Fatal(err)
 			}
@@ -135,7 +135,7 @@ VALUES('control_plane_signed',$1,$2,$3,$4,$1,'https://machine.invalid',$1,ARRAY[
 					t.Errorf("%s: %v, want not found", what, err)
 				}
 			}
-			if _, err := f.service.JoinTerminalWithCode(f.ctx, theirs, shared.Code, "Late"); !errors.Is(err, ErrTerminalCodeInvalid) {
+			if _, err := f.service.JoinTerminalWithCode(f.ctx, theirs, shared.Code, "Late", ""); !errors.Is(err, ErrTerminalCodeInvalid) {
 				t.Errorf("the old code still joins: %v", err)
 			}
 			broken, cancel := context.WithCancel(f.ctx)

@@ -50,7 +50,7 @@ func (d *startingDir) Forward(_ context.Context, conn net.Conn, _ string) error 
 // 503. Once loaded, an unknown name is a 404 again.
 func TestSharedTLSStartingEdgeNeverAnswersNotFound(t *testing.T) {
 	match, _ := browserTestMatch()
-	clientTLS, serverTLS, _, _, _ := task24Certificates(t, match.Host)
+	clientTLS, serverTLS, _, _, _ := httpCertificates(t, match.Host)
 	clientTLS.ServerName = match.Host
 	raw, err := net.Listen("tcp", "127.0.0.1:0")
 	if err != nil {

@@ -55,9 +55,9 @@ def listed(name, default=None):
 
 def settings():
     return {
-        'EU': {'hosts': listed('E2E_G32_EU_HOSTS', 'az-sec-1,az-sec-2'), 'nodes': listed('E2E_G32_EU_NODE'),
+        'EU': {'hosts': listed('E2E_G32_EU_HOSTS'), 'nodes': listed('E2E_G32_EU_NODE'),
                'region': config.setting('E2E_G32_EU_REGION', default='')},
-        'US': {'hosts': listed('E2E_G32_US_HOSTS', 'az-wu2-2'), 'nodes': listed('E2E_G32_US_NODE'),
+        'US': {'hosts': listed('E2E_G32_US_HOSTS'), 'nodes': listed('E2E_G32_US_NODE'),
                'region': config.setting('E2E_G32_US_REGION', default='us')},
     }
 
@@ -282,7 +282,7 @@ def judge(t, found, since, hosts):
                 'console-relays-down': "the console's relay list API answers 503",
                 'both-relays-blocked': "the other region's relay is cut off too, so the home has nowhere to move",
                 'survivor-edge-blocked': 'the surviving edge is cut off from the visitor too'},
-        proof_pending='not run live yet: waits for the launch coordinator\'s go')
+        proof_pending='not run live yet: nothing has shown that the two-region checks can fail')
 def run(t):
     with t.setup('which hosts, regions and nodes this run uses'):
         plan = settings()

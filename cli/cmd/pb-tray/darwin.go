@@ -8,6 +8,7 @@ import (
 	"log"
 	"os"
 	"runtime"
+	"slices"
 	"strconv"
 	"sync"
 	"unsafe"
@@ -34,6 +35,7 @@ var (
 	selAddItem, selSetTarget      = sel("addItem:"), sel("setTarget:")
 	selPerformOnMain              = sel("performSelectorOnMainThread:withObject:waitUntilDone:")
 	selDrain, selClicked          = sel("paperboatDrain"), sel("paperboatClicked:")
+	selSwitched, selState         = sel("paperboatSwitched:"), sel("state")
 	nsString                      objc.Class
 	notificationsReady            bool
 	notificationActions           sync.Map // request identifier: action
@@ -48,12 +50,25 @@ type darwinBackend struct {
 	queue   []func()
 	target  objc.ID
 	item    objc.ID
-	last    string // the menu text shown
+	menu    objc.ID     // the NSMenu, one for the app's lifetime
+	items   []tray.Item // what it shows
+	toggle  objc.ID     // the connection row's switch and status line, 0 without one
+	status  objc.ID
+	track   objc.ID     // the colour behind the switch on macOS 26, else 0
+	clicks  chan string // to click, one at a time and in their order
 	icon    tray.Icon
 	hasIcon bool
 }
 
-func newBackend(click func(string)) backend { return &darwinBackend{click: click} }
+func newBackend(click func(string)) backend {
+	b := &darwinBackend{click: click, clicks: make(chan string, 64)}
+	go func() {
+		for action := range b.clicks {
+			b.click(action)
+		}
+	}()
+	return b
+}
 
 func nsstr(text string) objc.ID { return objc.ID(nsString).Send(selString, text) }
 
@@ -76,13 +91,15 @@ func (b *darwinBackend) run(ready func()) {
 	nsString = objc.GetClass("NSString")
 	pool := objc.ID(objc.GetClass("NSAutoreleasePool")).Send(selAlloc).Send(selInit)
 	b.target = b.newTarget()
-	b.registerSwitch()
 	app := objc.ID(objc.GetClass("NSApplication")).Send(sel("sharedApplication"))
 	app.Send(sel("setActivationPolicy:"), 1) // accessory: no Dock icon, no app menu
 	statusBar := objc.ID(objc.GetClass("NSStatusBar")).Send(sel("systemStatusBar"))
 	b.item = statusBar.Send(sel("statusItemWithLength:"), float64(-1)) // NSVariableStatusItemLength
 	b.item.Send(sel("retain"))
 	b.setIcon(tray.IconConnecting)
+	b.menu = objc.ID(objc.GetClass("NSMenu")).Send(selAlloc).Send(selInit)
+	b.menu.Send(sel("setAutoenablesItems:"), false)
+	b.item.Send(sel("setMenu:"), b.menu)
 	b.setupNotifications()
 	pool.Send(selRelease)
 	ready()
@@ -96,10 +113,14 @@ func (b *darwinBackend) newTarget() objc.ID {
 		[]objc.MethodDef{
 			{Cmd: selDrain, Fn: func(objc.ID, objc.SEL) { b.drain() }},
 			{Cmd: selClicked, Fn: func(_ objc.ID, _ objc.SEL, sender objc.ID) {
-				// The item carries its action: a menu replaced while open still runs what the user clicked.
 				if action := gostr(sender.Send(sel("representedObject"))); action != "" {
-					go b.click(action)
+					b.clicks <- action
 				}
+			}},
+			{Cmd: selSwitched, Fn: func(_ objc.ID, _ objc.SEL, sender objc.ID) { // it sends what it now shows
+				on := objc.Send[int64](sender, selState) == 1
+				b.setSwitch(on, false) // the colour behind it follows at once
+				b.clicks <- tray.SwitchAction(on)
 			}},
 			// The app is an accessory, so macOS counts it as frontmost while its menu is open: show banners then too.
 			{Cmd: sel("userNotificationCenter:willPresentNotification:withCompletionHandler:"),
@@ -110,7 +131,7 @@ func (b *darwinBackend) newTarget() objc.ID {
 				Fn: func(_ objc.ID, _ objc.SEL, _, response objc.ID, handler objc.Block) {
 					identifier := gostr(response.Send(sel("notification")).Send(sel("request")).Send(sel("identifier")))
 					if action, ok := notificationActions.LoadAndDelete(identifier); ok && action.(string) != "" {
-						go b.click(action.(string))
+						b.clicks <- action.(string)
 					}
 					callBlock(handler)
 				}},
@@ -192,171 +213,166 @@ func (b *darwinBackend) setIcon(icon tray.Icon) {
 	image.Send(selRelease)
 }
 
+// show changes the menu in place: an open one stays open, with its highlighted row and its open submenu.
 func (b *darwinBackend) show(menu tray.Menu) {
-	text := menu.Text()
 	b.onMain(func() {
-		if text == b.last {
-			return
-		}
-		b.last = text
 		b.setIcon(menu.Icon)
 		b.item.Send(sel("button")).Send(sel("setToolTip:"), nsstr(menu.Tooltip))
-		root := b.buildMenu(menu.Items)
-		b.item.Send(sel("setMenu:"), root)
-		root.Send(selRelease)
+		b.sync(b.menu, b.items, menu.Items)
+		b.items = menu.Items
 	})
 }
 
-// buildMenu makes an NSMenu (+1 retained) of items; each actionable item carries its action ID (representedObject).
-func (b *darwinBackend) buildMenu(items []tray.Item) objc.ID {
-	menu := objc.ID(objc.GetClass("NSMenu")).Send(selAlloc).Send(selInit)
-	menu.Send(sel("setAutoenablesItems:"), false)
-	for _, item := range items {
-		if item.Separator {
-			menu.Send(selAddItem, objc.ID(objc.GetClass("NSMenuItem")).Send(sel("separatorItem")))
+// sync turns an NSMenu that shows the rows shown into one that shows next.
+func (b *darwinBackend) sync(menu objc.ID, shown, next []tray.Item) {
+	kept := tray.Kept(shown, next)
+	for i := len(shown) - 1; i >= 0; i-- {
+		if !slices.Contains(kept, i) {
+			if shown[i].Switch {
+				b.toggle, b.status, b.track = 0, 0, 0
+			}
+			menu.Send(sel("removeItemAtIndex:"), int64(i))
+		}
+	}
+	for j, item := range next {
+		if i := kept[j]; i >= 0 {
+			if !item.Separator {
+				b.change(menu.Send(sel("itemAtIndex:"), int64(j)), shown[i], item)
+			}
 			continue
 		}
-		if item.Switch {
-			entry := b.switchItem(item)
-			menu.Send(selAddItem, entry)
-			entry.Send(selRelease)
-			continue
-		}
-		var action objc.SEL
-		if item.ID != "" {
-			action = selClicked
-		}
-		entry := objc.ID(objc.GetClass("NSMenuItem")).Send(selAlloc).Send(sel("initWithTitle:action:keyEquivalent:"),
-			nsstr(item.Title), action, nsstr(item.Key))
-		if item.ID != "" {
-			entry.Send(selSetTarget, b.target)
-			entry.Send(sel("setRepresentedObject:"), nsstr(item.ID))
-		}
-		entry.Send(sel("setEnabled:"), !item.Disabled && (item.ID != "" || len(item.Children) > 0))
-		if item.Checkbox && item.Checked {
-			entry.Send(sel("setState:"), int64(1))
-		}
-		if item.Tooltip != "" {
-			entry.Send(sel("setToolTip:"), nsstr(item.Tooltip))
-		}
-		if len(item.Children) > 0 {
-			submenu := b.buildMenu(item.Children)
-			entry.Send(sel("setSubmenu:"), submenu)
-			submenu.Send(selRelease)
-		}
-		menu.Send(selAddItem, entry)
+		entry := b.newItem(item)
+		menu.Send(sel("insertItem:atIndex:"), entry, int64(j))
 		entry.Send(selRelease)
 	}
-	return menu
 }
 
-// The connection row's metrics, measured in an open menu on macos-26: a menu item's title field starts 14 pt in, a
-// separator ends 16 pt before the row's right edge, and NSSwitch is 54 x 24 at every control size (its knob 32 x 20,
-// 2 pt in). Its two lines sit as tight as Tailscale's row.
-const (
-	rowWidth, rowHeight, rowLeading, rowTrailing    = 260.0, 35.0, 14.0, 16.0
-	switchWidth, switchHeight, knobWidth, knobInset = 54.0, 24.0, 32.0, 2.0
-)
+// newItem makes an NSMenuItem (+1 retained).
+func (b *darwinBackend) newItem(item tray.Item) objc.ID {
+	if item.Separator {
+		return objc.ID(objc.GetClass("NSMenuItem")).Send(sel("separatorItem")).Send(sel("retain"))
+	}
+	if item.Switch {
+		return b.switchItem(item)
+	}
+	entry := objc.ID(objc.GetClass("NSMenuItem")).Send(selAlloc).Send(sel("initWithTitle:action:keyEquivalent:"),
+		nsstr(""), objc.SEL(0), nsstr(item.Key))
+	if item.ID != "" {
+		entry.Send(selSetTarget, b.target)
+		entry.Send(sel("setAction:"), selClicked)
+	}
+	if len(item.Children) > 0 {
+		submenu := objc.ID(objc.GetClass("NSMenu")).Send(selAlloc).Send(selInit)
+		submenu.Send(sel("setAutoenablesItems:"), false)
+		entry.Send(sel("setSubmenu:"), submenu)
+		submenu.Send(selRelease)
+	}
+	b.change(entry, tray.Item{}, item)
+	return entry
+}
 
-// registerSwitch registers PaperboatSwitch, the row's switch. AppKit draws an NSSwitch in an app that is not active
-// grey even when on, and a menu bar app is not active while its menu is open (activating it fails over a full-screen
-// app and takes the focus from the user's app); Control Center's and Tailscale's switches are blue. So the switch draws
-// itself with NSSwitch's metrics: a track in the accent colour when on, a white knob that slides. Its state is its
-// accessibility value; its action, the item's, is its identifier.
-func (b *darwinBackend) registerSwitch() {
-	toggle := func(view objc.ID) {
-		on := !switchOn(view)
-		setSwitch(view, on, true)
-		if action := gostr(view.Send(sel("identifier"))); action != "" {
-			b.last = "" // the switch already moved: the next menu is drawn even if its text is unchanged
-			go b.click(action)
+// change gives an item its new content.
+func (b *darwinBackend) change(entry objc.ID, shown, item tray.Item) {
+	if item.Switch {
+		if item.Subtitle != shown.Subtitle {
+			b.status.Send(sel("setStringValue:"), nsstr(item.Subtitle))
+			b.status.Send(sel("sizeToFit"))
 		}
+		b.setSwitch(item.Checked, true)
+		return
 	}
-	_, err := objc.RegisterClass("PaperboatSwitch", objc.GetClass("NSView"), nil, nil, []objc.MethodDef{
-		{Cmd: sel("acceptsFirstMouse:"), Fn: func(objc.ID, objc.SEL, objc.ID) bool { return true }},
-		{Cmd: sel("mouseDown:"), Fn: func(objc.ID, objc.SEL, objc.ID) {}}, // the press is taken here, the toggle on release
-		{Cmd: sel("mouseUp:"), Fn: func(view objc.ID, _ objc.SEL, _ objc.ID) { toggle(view) }},
-		{Cmd: sel("accessibilityPerformPress"), Fn: func(view objc.ID, _ objc.SEL) bool { toggle(view); return true }},
-		{Cmd: sel("wantsUpdateLayer"), Fn: func(objc.ID, objc.SEL) bool { return true }},
-		// Called with the view's appearance current, so the colours follow light and dark mode.
-		{Cmd: sel("updateLayer"), Fn: func(view objc.ID, _ objc.SEL) {
-			color := objc.ID(objc.GetClass("NSColor")).Send(sel("quaternaryLabelColor"))
-			if switchOn(view) {
-				color = objc.ID(objc.GetClass("NSColor")).Send(sel("controlAccentColor"))
-			}
-			view.Send(sel("layer")).Send(sel("setBackgroundColor:"), color.Send(sel("CGColor")))
-		}},
-	})
-	if err != nil {
-		log.Fatalf("Paperboat menu: register the switch: %v", err)
+	if item.Title != shown.Title {
+		entry.Send(sel("setTitle:"), nsstr(item.Title))
+	}
+	if item.Tooltip != shown.Tooltip {
+		entry.Send(sel("setToolTip:"), nsstr(item.Tooltip))
+	}
+	entry.Send(sel("setRepresentedObject:"), nsstr(item.ID))
+	entry.Send(sel("setEnabled:"), !item.Disabled && (item.ID != "" || len(item.Children) > 0))
+	entry.Send(sel("setState:"), boolState(item.Checkbox && item.Checked))
+	if len(item.Children) > 0 {
+		b.sync(entry.Send(sel("submenu")), shown.Children, item.Children)
 	}
 }
 
-func switchOn(view objc.ID) bool {
-	return objc.Send[bool](view.Send(sel("accessibilityValue")), sel("boolValue"))
-}
-
-// setSwitch sets the state and moves the knob, sliding it when animated as NSSwitch does.
-func setSwitch(view objc.ID, on, animated bool) {
-	view.Send(sel("setAccessibilityValue:"), objc.ID(objc.GetClass("NSNumber")).Send(sel("numberWithBool:"), on))
-	view.Send(sel("setNeedsDisplay:"), true)
-	knob := view.Send(sel("subviews")).Send(sel("firstObject"))
-	origin := nsPoint{knobInset, knobInset}
+// boolState is an NSControlStateValue.
+func boolState(on bool) int64 {
 	if on {
-		origin.X = switchWidth - knobInset - knobWidth
+		return 1
 	}
-	if animated {
-		knob = knob.Send(sel("animator"))
-	}
-	knob.Send(sel("setFrameOrigin:"), origin)
+	return 0
 }
 
-// switchItem is the connection row as Tailscale's menu bar app draws it: the app name with its status underneath and
-// a switch on the right, in a menu item with its own view (+1 retained). Built with setFrameSize/setFrameOrigin
-// because the runtime call cannot pass an NSRect on every architecture.
+// The connection row's metrics, those of a native menu: a menu item's title field starts 14 pt in and a separator ends
+// 16 pt before the row's right edge.
+const rowWidth, rowHeight, rowLeading, rowTrailing = 260.0, 35.0, 14.0, 16.0
+
+// switchItem is the connection row, in a menu item with its own view (+1 retained): the app name, its status
+// underneath and the system's switch. Built with setFrameSize/setFrameOrigin because the runtime call cannot pass an
+// NSRect on every architecture.
 func (b *darwinBackend) switchItem(item tray.Item) objc.ID {
 	view := objc.ID(objc.GetClass("NSView")).Send(selAlloc).Send(selInit)
 	view.Send(sel("setFrameSize:"), nsSize{rowWidth, rowHeight})
 	view.Send(sel("setAutoresizingMask:"), uint64(2)) // NSViewWidthSizable: as wide as the menu
-	label := func(text string, font, color objc.ID, y float64) {
+	label := func(text string, font, color objc.ID, y float64) objc.ID {
 		field := objc.ID(objc.GetClass("NSTextField")).Send(sel("labelWithString:"), nsstr(text))
 		field.Send(sel("setFont:"), font)
 		field.Send(sel("setTextColor:"), color)
 		field.Send(sel("setFrameOrigin:"), nsPoint{rowLeading, y})
 		view.Send(sel("addSubview:"), field)
+		return field
 	}
 	nsFont, nsColor := objc.ID(objc.GetClass("NSFont")), objc.ID(objc.GetClass("NSColor"))
 	label(item.Title, nsFont.Send(sel("systemFontOfSize:weight:"), float64(13), float64(0.3)), nsColor.Send(sel("labelColor")), 17)
-	label(item.Subtitle, nsFont.Send(sel("systemFontOfSize:"), float64(12)), nsColor.Send(sel("secondaryLabelColor")), 2)
-	toggle := objc.ID(objc.GetClass("PaperboatSwitch")).Send(selAlloc).Send(selInit)
-	toggle.Send(sel("setFrameSize:"), nsSize{switchWidth, switchHeight})
-	toggle.Send(sel("setFrameOrigin:"), nsPoint{rowWidth - rowTrailing - switchWidth, (rowHeight - switchHeight) / 2})
-	toggle.Send(sel("setAutoresizingMask:"), uint64(1)) // NSViewMinXMargin: stays at the right edge of a wider menu
-	toggle.Send(sel("setWantsLayer:"), true)
-	toggle.Send(sel("layer")).Send(sel("setCornerRadius:"), switchHeight/2)
-	knob := objc.ID(objc.GetClass("NSView")).Send(selAlloc).Send(selInit)
-	knob.Send(sel("setFrameSize:"), nsSize{knobWidth, switchHeight - 2*knobInset})
-	knob.Send(sel("setWantsLayer:"), true)
-	layer := knob.Send(sel("layer"))
-	layer.Send(sel("setCornerRadius:"), (switchHeight-2*knobInset)/2)
-	layer.Send(sel("setBackgroundColor:"), nsColor.Send(sel("whiteColor")).Send(sel("CGColor")))
-	layer.Send(sel("setShadowOpacity:"), float32(0.2))
-	layer.Send(sel("setShadowRadius:"), float64(1))
-	layer.Send(sel("setShadowOffset:"), nsSize{0, -0.5})
-	toggle.Send(sel("addSubview:"), knob)
-	knob.Send(selRelease)
-	setSwitch(toggle, item.Checked, false)
-	toggle.Send(sel("setIdentifier:"), nsstr(item.ID))
-	toggle.Send(sel("setAccessibilityElement:"), true)
-	toggle.Send(sel("setAccessibilityRole:"), nsstr("AXCheckBox")) // NSSwitch's role and subrole
-	toggle.Send(sel("setAccessibilitySubrole:"), nsstr("AXSwitch"))
-	toggle.Send(sel("setAccessibilityLabel:"), nsstr(item.Title+" connection"))
-	view.Send(sel("addSubview:"), toggle)
-	toggle.Send(selRelease)
+	b.status = label(item.Subtitle, nsFont.Send(sel("systemFontOfSize:"), float64(12)), nsColor.Send(sel("secondaryLabelColor")), 2)
+	b.toggle = objc.ID(objc.GetClass("NSSwitch")).Send(selAlloc).Send(selInit)
+	size := objc.Send[nsSize](b.toggle, sel("fittingSize"))
+	origin := nsPoint{rowWidth - rowTrailing - size.Width, (rowHeight - size.Height) / 2}
+	// The app is not active while its menu is open, and macOS 26 then draws the track of a switch that is on as a
+	// see-through grey. A fill in the accent colour behind it keeps it coloured. Older macOS draws it coloured itself.
+	b.track = 0
+	if objc.GetClass("NSGlassEffectView") != 0 {
+		b.track = objc.ID(objc.GetClass("NSBox")).Send(selAlloc).Send(selInit)
+		b.track.Send(sel("setBoxType:"), uint64(4))       // NSBoxCustom
+		b.track.Send(sel("setTitlePosition:"), uint64(0)) // NSNoTitle
+		b.track.Send(sel("setBorderWidth:"), float64(0))
+		b.track.Send(sel("setCornerRadius:"), size.Height/2)
+		b.track.Send(sel("setFillColor:"), nsColor.Send(sel("controlAccentColor")))
+		b.place(view, b.track, size, origin)
+	}
+	b.place(view, b.toggle, size, origin)
+	b.setSwitch(item.Checked, false)
+	b.toggle.Send(selSetTarget, b.target)
+	b.toggle.Send(sel("setAction:"), selSwitched)
+	b.toggle.Send(sel("setAccessibilityLabel:"), nsstr(item.Title+" connection"))
 	entry := objc.ID(objc.GetClass("NSMenuItem")).Send(selAlloc).Send(selInit)
 	entry.Send(sel("setView:"), view)
 	view.Send(selRelease)
 	return entry
+}
+
+// place puts control (+1 retained, released here) into the row, staying at the right edge of a wider menu.
+func (b *darwinBackend) place(row, control objc.ID, size nsSize, origin nsPoint) {
+	control.Send(sel("setFrameSize:"), size)
+	control.Send(sel("setFrameOrigin:"), origin)
+	control.Send(sel("setAutoresizingMask:"), uint64(1)) // NSViewMinXMargin
+	row.Send(sel("addSubview:"), control)
+	control.Send(selRelease)
+}
+
+// setSwitch shows the switch on or off, sliding it when animated.
+func (b *darwinBackend) setSwitch(on, animated bool) {
+	if b.track != 0 {
+		b.track.Send(sel("setHidden:"), !on)
+	}
+	if objc.Send[int64](b.toggle, selState) == boolState(on) {
+		return
+	}
+	target := b.toggle
+	if animated {
+		target = target.Send(sel("animator"))
+	}
+	target.Send(sel("setState:"), boolState(on))
 }
 
 // setupNotifications asks for permission to post. UNUserNotificationCenter needs an app bundle (Paperboat.app);

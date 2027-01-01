@@ -15,7 +15,7 @@ func TestPairingOwnerRefusalsSayWhatToDo(t *testing.T) {
 			w.WriteHeader(status)
 			_, _ = w.Write([]byte(`{"error":{"code":"` + code + `","message":"refused"}}`))
 		}))
-		_, err := PairingOwner(t.Context(), server.URL, "pbe_token", server.Client())
+		_, err := PairingOwner(t.Context(), server.URL, "pbe_token", false, server.Client())
 		server.Close()
 		if err == nil || !strings.Contains(err.Error(), "Create a new one with Add machine") {
 			t.Fatalf("%s: %v", code, err)

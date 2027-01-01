@@ -18,7 +18,7 @@ import (
 	"github.com/pinksaucepasta/paperboat/shared/installation"
 )
 
-// The parts of deploy/test_selfhost_restore.sh, each in its own container: TestMachineBacksUp on the old machine, TestMachineRestores
+// The parts of helper/deploy/test_selfhost_restore.sh, each in its own container: TestMachineBacksUp on the old machine, TestMachineRestores
 // on an empty one with another Linux, and TestMachineGoesBack, where one machine returns to an earlier moment of its own. They share a folder that holds what a person has: the place of the backups and the recovery key.
 // The server is the real one (/shared/paperboat-server), so the schema and the keys it makes itself are real too.
 const (
@@ -30,7 +30,7 @@ const (
 func machineTest(t *testing.T, step string) context.Context {
 	t.Helper()
 	if os.Getenv("PAPERBOAT_TEST_MACHINE") != step {
-		t.Skip("run by deploy/test_selfhost_restore.sh")
+		t.Skip("run by helper/deploy/test_selfhost_restore.sh")
 	}
 	ctx, cancel := context.WithTimeout(context.Background(), 10*time.Minute)
 	t.Cleanup(cancel)
@@ -50,13 +50,7 @@ func must[T any](t *testing.T) func(T, error) T {
 // testBackups is the place that the test script made; with folder, another folder there.
 func testBackups(t *testing.T, folder string) Backups {
 	t.Helper()
-	return must[Backups](t)(ParseBackups(func(name string) (string, error) {
-		switch name {
-		case installation.BackupSchedule:
-			return "daily", nil
-		case installation.BackupAnySecond:
-			return "true", nil
-		}
+	b := must[Backups](t)(ParseBackups(func(name string) (string, error) {
 		field, ok := strings.CutPrefix(name, installation.BackupToPrefix)
 		if !ok {
 			return "", nil
@@ -70,6 +64,8 @@ func testBackups(t *testing.T, folder string) Backups {
 		}
 		return strings.TrimSuffix(string(value), "\n"), err
 	}))
+	b.AnySecond = true
+	return b
 }
 
 func server(t *testing.T, dsn, stdin string, args ...string) string {

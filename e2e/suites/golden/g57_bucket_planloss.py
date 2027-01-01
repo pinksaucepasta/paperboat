@@ -1,4 +1,4 @@
-"""G-57: the team's own S3 bucket, then the team losing its plan (tools/device-smoke: team_bucket_lifecycle.py,
+"""G-57: the team's own S3 bucket, then the team losing its plan (checks/: team_bucket_lifecycle.py,
 recordings_planloss.py), on a paid team of its own (split from G-31 to keep G-31 under 30 minutes).
 
 The owner buys the team the way G-31 does, shares a Linux machine with it, and makes the team's recording key with one

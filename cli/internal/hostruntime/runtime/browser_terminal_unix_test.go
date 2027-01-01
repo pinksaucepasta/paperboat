@@ -605,8 +605,7 @@ func (c *browserTerminalTestClient) Close(code websocket.StatusCode, reason stri
 	return c.websocket.Close(code, reason)
 }
 
-// browserPinnedClientTLS is a test-only copy of the deleted
-// endpointidentity.ClientTLS: the pinned client config the browser client
+// browserPinnedClientTLS is a test-only copy of the pinned client config the browser client
 // uses (root public key + expected endpoint claims + ALPN).
 func browserPinnedClientTLS(local tls.Certificate, rootPublic ed25519.PublicKey, peerCertificate []byte, expected endpointidentity.Expected, alpn string) (*tls.Config, error) {
 	if len(local.Certificate) != 1 || local.PrivateKey == nil || alpn == "" {

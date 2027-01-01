@@ -23,9 +23,8 @@ func readWorkerActivationByte(ctx context.Context, file *os.File) (byte, error) 
 	if kind != windows.FILE_TYPE_PIPE {
 		return 0, runtimeFailure("worker activation requires the supervisor pipe")
 	}
-	// The supervisor pipe is polled (a blocking ReadFile cannot be cancelled by ctx). The first seconds poll fast
-	// for the activation line; a worker that then waits for its next control command polls every
-	// workerControlIdlePoll: a 20 ms poll for the worker's whole life was ~50 wakeups/s and ~1% of a core idle (PR-03).
+	// The supervisor pipe is polled (a blocking ReadFile cannot be cancelled by ctx): fast for the
+	// activation line, then every workerControlIdlePoll so an idle worker does not keep waking.
 	started := time.Now()
 	timer := time.NewTimer(workerControlFastPoll)
 	defer timer.Stop()

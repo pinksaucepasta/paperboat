@@ -56,6 +56,7 @@ func NewArchiveReader(root string, active Descriptor) (func(context.Context, str
 			return out, err
 		}
 		defer func() { resultErr = errors.Join(resultErr, unlock()) }()
+		out.Ended = true
 		durable, err := store.OpenReadOnly(ctx, d.StoreRoot())
 		if errors.Is(err, fs.ErrNotExist) {
 			// An owner that never started has no store and so no history.
@@ -77,9 +78,9 @@ func NewArchiveReader(root string, active Descriptor) (func(context.Context, str
 	}, nil
 }
 
-// DeleteArchived deletes a terminal from the store of every owner of this account that has ended. An update removes such an
-// owner from the catalog but leaves its store, so the stores are found on disk. A damaged database that was set aside can
-// no longer be read, so it goes too, whatever terminals it had. An error means that a store may still have the terminal.
+// DeleteArchived deletes a terminal from the store of every ended owner of this account. An update
+// removes such an owner from the catalog but leaves its store, so stores are found on disk. A damaged
+// database set aside can no longer be read, so it goes too. An error means a store may still have it.
 func DeleteArchived(ctx context.Context, active Descriptor, id string) (workloadbridge.ArchiveDeletion, error) {
 	var out workloadbridge.ArchiveDeletion
 	select {
@@ -136,7 +137,7 @@ func heldIDs(ctx context.Context, root string) []string {
 		err = errors.Join(err, durable.Close())
 	}
 	if err != nil {
-		diagnosticlog.TryWarn("the sessions of an owner that does not answer could not be read", "error", err.Error())
+		diagnosticlog.TryWarn("the sessions of an owner that does not answer could not be read", "error", err)
 	}
 	var ids []string
 	for _, record := range records {
@@ -157,7 +158,7 @@ func stoppedSnapshots(records []store.Session) ([]session.Snapshot, bool) {
 			return nil, false
 		}
 		if err != nil {
-			diagnosticlog.TryWarn("an archived terminal record was left out", "state", record.State, "error", err.Error())
+			diagnosticlog.TryWarn("an archived terminal record was left out", "state", record.State, "error", err)
 			continue
 		}
 		snapshots = append(snapshots, snapshot)

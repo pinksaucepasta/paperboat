@@ -55,6 +55,7 @@ func signedInOperator(t *testing.T, store *db.DB) operatorRequest {
 	cfg := config.Default()
 	cfg.HTTP.AllowedOrigins = []string{"http://localhost:3000"}
 	cfg.HTTP.BrowserLoginOrigin = "http://localhost:3000"
+	cfg.HTTP.AdminOrigin = "http://localhost:3200"
 	nodes := &servernodes.Enroller{DB: store, Config: cfg, Dial: func(_ context.Context, a string) (string, error) { return a, nil }}
 	router := httpapi.NewRouter(httpapi.Options{Config: cfg, OperatorAuth: operators, OperatorAudit: audit.NewWriter(store),
 		Extend: func(mux *http.ServeMux, opts httpapi.Options) { registerServerNodes(mux, opts, nodes) },
@@ -63,7 +64,7 @@ func signedInOperator(t *testing.T, store *db.DB) operatorRequest {
 	csrf := ""
 	request := func(method, path, body string, withCSRF bool, extra ...map[string]string) *httptest.ResponseRecorder {
 		r := httptest.NewRequest(method, path, strings.NewReader(body))
-		r.Header.Set("Origin", "http://localhost:3000")
+		r.Header.Set("Origin", "http://localhost:3200")
 		r.Header.Set("Content-Type", "application/json")
 		for _, cookie := range cookies {
 			r.AddCookie(cookie)
@@ -116,8 +117,8 @@ func signedInOperator(t *testing.T, store *db.DB) operatorRequest {
 	if err != nil {
 		t.Fatal(err)
 	}
-	var confirmed map[string]any
-	answer(request("POST", "/v1/operator/mfa/enroll/confirm", `{"code":"`+code+`"}`, true), &confirmed)
+	answer(request("POST", "/v1/operator/mfa/enroll/confirm", `{"code":"`+code+`"}`, true), &setup)
+	csrf = setup.Data.CSRFToken
 	t.Cleanup(func() {
 		for _, q := range []string{`DELETE FROM audit_events WHERE actor_user_id IN (SELECT id FROM operator_accounts WHERE email=$1)`,
 			`DELETE FROM operator_bootstrap WHERE operator_id IN (SELECT id FROM operator_accounts WHERE email=$1)`,

@@ -24,9 +24,9 @@ type uptimePacketSocket struct {
 func (p uptimePacketSocket) RemoteAddr() net.Addr { return p.remote }
 func (uptimePacketSocket) MaxPayload() uint16     { return 1400 }
 
-// A machine whose runtime has run longer than a QUIC leaf lives still accepts inbound: the listener serves the leaf
-// issued at the handshake, not the one issued at startup (canary-b refused every inbound dial 23h45m after start,
-// 2026-11-13; peers send no SNI and crypto/tls then served the startup leaf).
+// A machine whose runtime has run longer than a QUIC leaf lives still accepts inbound: the listener serves the
+// leaf issued at the handshake, not the one issued at startup (peers send no SNI, and crypto/tls would then serve
+// the startup leaf).
 func TestRuntimeOlderThanTheLeafLifetimeStillAcceptsInbound(t *testing.T) {
 	t.Cleanup(func() { serverclock.Observe(time.Now().UTC().Format(http.TimeFormat), time.Now(), time.Now()) })
 	endpoint := func() (*tls.Config, tailnet.NetworkBinding) {

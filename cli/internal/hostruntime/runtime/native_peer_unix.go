@@ -42,6 +42,7 @@ import (
 type productionNativePeerConfig struct {
 	controlURL, issuer, stateRoot, machineID string
 	generation                               uint64
+	process                                  uint32 // this process's workerBootState.Generation
 	transport                                http.RoundTripper
 	identity                                 managedSSHIdentitySource
 	keys                                     tailnet.NetworkKeys
@@ -290,7 +291,7 @@ func (s *productionNativePeerService) buildGeneration(ctx context.Context) (*pro
 	if err != nil {
 		return nil, err
 	}
-	authority, err := tailnet.NewAuthority(tailnet.AuthorityOptions{Store: clientconfig.ProfileStore{Path: filepath.Join(s.config.stateRoot, "peer-network"), Secrets: clientconfig.FileSecretStore{Dir: filepath.Join(s.config.stateRoot, "peer-network", "secrets")}}, Issuer: s.config.issuer, Self: self, Keys: s.config.keys, SingleEndpointStore: true})
+	authority, err := tailnet.NewAuthority(tailnet.AuthorityOptions{Store: clientconfig.ProfileStore{Path: filepath.Join(s.config.stateRoot, "peer-network"), Secrets: clientconfig.FileSecretStore{Dir: filepath.Join(s.config.stateRoot, "peer-network", "secrets")}}, Issuer: s.config.issuer, Self: self, Keys: s.config.keys, SingleEndpointStore: true, Process: s.config.process})
 	if err != nil {
 		return nil, err
 	}
@@ -388,6 +389,13 @@ func (s *productionNativePeerService) buildGeneration(ctx context.Context) (*pro
 		defer safego.Report()
 		defer generation.done.Done()
 		generation.errors <- authority.Run(runCtx, control)
+	}()
+	relayTimes := workerRelayWatcher(authority, api, s.config.machineID)
+	generation.done.Add(1)
+	go func() {
+		defer safego.Report()
+		defer generation.done.Done()
+		relayTimes.Run(runCtx)
 	}()
 	return generation, nil
 }
@@ -735,7 +743,23 @@ func (s *productionNativePeerService) Quiesce(ctx context.Context) error {
 	return generation.apps.Quiesce(ctx)
 }
 
-func (s *productionNativePeerService) serveStream(ctx context.Context, header streamauth.Header, stream net.Conn) error {
+// reportLostPeerTerminal records a terminal stream that the network or the other device ended, which the worker behind
+// this carrier sees only as a closed connection. The worker records what the host itself refused.
+func reportLostPeerTerminal(ctx context.Context, terminal string, started time.Time, err error) {
+	if native.StreamGivenUp(err) {
+		return
+	}
+	switch reason := errorreport.LinkEndReason(err); reason {
+	case "no_reply", "other_process", "reset", "refused":
+		errorreport.Current().CaptureLinkLoss(ctx, terminal, errorreport.LinkLoss{Reason: reason, Path: native.PathFromContext(ctx), Up: time.Since(started), Silent: -1}, err)
+	}
+}
+
+func (s *productionNativePeerService) serveStream(ctx context.Context, header streamauth.Header, stream net.Conn) (serveErr error) {
+	if s.config.dispatch != nil && header.Consumer == "terminal" {
+		started := time.Now()
+		defer func() { reportLostPeerTerminal(ctx, header.OperationID, started, serveErr) }()
+	}
 	if s.config.dispatch != nil && header.Consumer != "ssh" {
 		var remote net.Conn
 		var err error
@@ -825,7 +849,7 @@ func dispatchDenial(err error) string {
 // withUsage points the owner's stream metering and refusal log at the host's usage recorder.
 func withUsage(usage *bandwidth.Recorder, config native.Config) native.Config {
 	config.MeterIncoming = func(conn net.Conn, binding native.MeterBinding) net.Conn {
-		return usage.Wrap(conn, bandwidth.Binding{AccessSessionID: binding.AccessSessionID, StreamID: binding.StreamID, Consumer: binding.Consumer, PeerAccountID: binding.PeerAccountID, SessionAccountID: binding.SessionAccountID, PeerEndpointID: binding.PeerEndpointID, Target: binding.Target, Reverse: binding.Reverse, Session: binding.Session}, binding.Carriage)
+		return usage.Wrap(conn, bandwidth.Binding{AccessSessionID: binding.AccessSessionID, StreamID: binding.StreamID, Consumer: binding.Consumer, PeerAccountID: binding.PeerAccountID, SessionAccountID: binding.SessionAccountID, PeerEndpointID: binding.PeerEndpointID, Target: binding.Target, Workspace: binding.Workspace, Exit: binding.Exit, Reverse: binding.Reverse, Session: binding.Session}, binding.Carriage)
 	}
 	config.DenyIncoming = func(denied native.DeniedStream) {
 		usage.Denied(denied.PeerAccountID, denied.PeerEndpointID, denied.Consumer, denied.Target, denied.Reason, denied.Carriage)

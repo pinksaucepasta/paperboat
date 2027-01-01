@@ -1,6 +1,6 @@
 name: Nightly
 
-# Checks too slow for every push (tools/nightly.sh, which also runs them on a host of our own): every fuzz target for a
+# Checks too slow for every push (tools/ci/nightly.sh, which also runs them on a host of our own): every fuzz target for a
 # bounded time, and the Docker network-fault topology tests. A failure fails its job. Nothing here runs on a push.
 
 on:
@@ -21,7 +21,7 @@ concurrency:
 jobs:
   fuzz:
     name: Fuzz targets
-    runs-on: ubuntu-latest
+    runs-on: ${{ vars.RUNNER_LINUX || 'ubuntu-24.04' }}
     timeout-minutes: 90
     steps:
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
@@ -32,7 +32,7 @@ jobs:
       - env:
           FUZZTIME: ${{ inputs.fuzztime || '60s' }}
           NIGHTLY_OUT: ${{ runner.temp }}/nightly
-        run: tools/nightly.sh fuzz
+        run: tools/ci/nightly.sh fuzz
       # Commit these under the same paths with the fix: go test then runs them on every push.
       - name: keep failing fuzz inputs
         if: failure()
@@ -45,7 +45,7 @@ jobs:
 
   topology:
     name: Network fault topology
-    runs-on: ubuntu-latest
+    runs-on: ${{ vars.RUNNER_LINUX || 'ubuntu-24.04' }}
     timeout-minutes: 20
     steps:
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
@@ -55,13 +55,13 @@ jobs:
           cache: false
       - env:
           NIGHTLY_OUT: ${{ runner.temp }}/nightly
-        run: tools/nightly.sh topology
+        run: tools/ci/nightly.sh topology
 
-  # govulncheck of every Go module in go.work (tools/ci-job.sh server still runs the server's own check on every push).
+  # govulncheck of every Go module in go.work (tools/ci/job.sh server still runs the server's own check on every push).
   # One job per module; fail-fast is off so a finding in one module does not hide another.
   vulncheck:
     name: govulncheck ${{ matrix.module }}
-    runs-on: ubuntu-latest
+    runs-on: ${{ vars.RUNNER_LINUX || 'ubuntu-24.04' }}
     timeout-minutes: 20
     strategy:
       fail-fast: false
@@ -73,7 +73,7 @@ jobs:
         with:
           go-version-file: .go-version
           cache: false
-      - run: tools/verify-vulnerabilities.sh ${{ matrix.module }}
+      - run: tools/checks/verify-vulnerabilities.sh ${{ matrix.module }}
 
   notify-main-red:
     # When a job fails on main, open "main is red: <workflow>" (or comment on it
@@ -84,7 +84,7 @@ jobs:
       - fuzz
       - topology
       - vulncheck
-    runs-on: ubuntu-24.04
+    runs-on: ${{ vars.RUNNER_LINUX || 'ubuntu-24.04' }}
     timeout-minutes: 5
     permissions:
       issues: write

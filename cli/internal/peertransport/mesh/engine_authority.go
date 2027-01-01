@@ -77,6 +77,7 @@ func (s *Server) ReplaceAllowedPeers(peers map[key.NodePublic]netip.Addr) error 
 		return nil
 	}
 	b.allowedPeers = peers
+	maps.DeleteFunc(b.left, func(k key.NodePublic, _ bool) bool { _, ok := peers[k]; return !ok })
 	for k := range b.replyRoutes {
 		if _, ok := peers[k]; !ok {
 			b.dropReplyRouteLocked(k)

@@ -3,7 +3,6 @@ package main
 import (
 	"context"
 	"encoding/json"
-	"errors"
 	"fmt"
 	"io"
 	"sort"
@@ -62,7 +61,7 @@ func addVaultScopeCommands(root *cobra.Command) {
 			if err != nil {
 				return err
 			}
-			if err := confirmMutation(command, "", "Cancel the unfinished key replacement?"); err != nil {
+			if err := confirmMutation(command, "", "Cancel the unfinished key replacement? The new key made for it is dropped; your current key and variables stay."); err != nil {
 				return err
 			}
 			if err := manager.AbortPersonalRotation(command.Context()); err != nil {
@@ -421,16 +420,18 @@ func writeVaultMutationResult(command *cobra.Command, data any, message string) 
 	return err
 }
 
+var errNotTeamOwner = envCommandError(nil, "Only the team's owner can turn on team variables. Nothing was changed.")
+
 func vaultTeamInitializationMembership(team api.Team, account string) (uint64, error) {
 	if team.Deleted || team.OwnerAccount != account {
-		return 0, errors.New("team variables are not turned on; the team's owner does it once with pb env team create " + team.TeamID + ". You can still set variables for your own machines")
+		return 0, envCommandError(nil, "team variables are not turned on; the team's owner does it once with pb env team create "+team.TeamID+". You can still set variables for your own machines")
 	}
 	for _, member := range team.Members {
 		if member.AccountID == account && member.Active && member.Role == "owner" && member.MembershipGeneration > 0 {
 			return member.MembershipGeneration, nil
 		}
 	}
-	return 0, errors.New("current account is not the accepted team owner")
+	return 0, errNotTeamOwner
 }
 
 func runVaultTeamCreate(command *cobra.Command, teamID string) error {
@@ -457,7 +458,7 @@ func runVaultTeamCreate(command *cobra.Command, teamID string) error {
 			}
 		}
 		if membershipGeneration == 0 {
-			return errors.New("current account is not the accepted team owner")
+			return errNotTeamOwner
 		}
 	} else if !api.IsNotFound(getErr) {
 		return getErr

@@ -30,7 +30,7 @@ func TestAwaitBoundDaemonBindsOnceTheReplacedDaemonServes(t *testing.T) {
 	}
 }
 
-// macOS pb pair, 2026-11-04: the new daemon was never loaded and pairing said only that binding failed.
+// A new daemon that never loads must be named by pairing, not only "binding failed".
 func TestDaemonBindFailureNamesWhatTheProbeSaw(t *testing.T) {
 	const version = "dev-test"
 	for name, test := range map[string]struct {

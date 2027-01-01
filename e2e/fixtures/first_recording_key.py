@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""G-57 setup, run on the controller by smoke_g31k.run_local (cwd tools/device-smoke, the row's pb client): the team's first
+"""G-57 setup, run on the controller by smoke_g31k.run_local (cwd checks/, the row's pb client): the team's first
 recording, started in the console (the only place a recording starts and the place the team key is made), then stopped.
 Prints {"check": "first-recording-key", "status": "PASS"|"FAIL", "generation": N}; the key must be generation 1.
 Usage: first_recording_key.py TARGET --team TEAM --vault-password-file FILE --console-start-cmd CMD"""
@@ -8,7 +8,7 @@ import json
 import os
 import sys
 
-sys.path.insert(0, os.getcwd())  # tools/device-smoke: the smoke's own helpers, unchanged
+sys.path.insert(0, os.getcwd())  # checks/: the smoke's own helpers, unchanged
 import recordings_key_rotation as rk  # noqa: E402
 import recordings_lifecycle as rec  # noqa: E402
 

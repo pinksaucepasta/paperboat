@@ -125,8 +125,8 @@ func TestManualRemovalPreservesUnreadablePageAndRecovers(t *testing.T) {
 	}
 }
 
-// a test VM F14-09: the activation helper's manual refresh rewrote all pages (two fsyncs each) on every update and was
-// killed by its 30 s deadline three times on a loaded 1-vCPU VM. An installed, identical page is not rewritten.
+// An installed, identical page is not rewritten: the activation helper refreshes the manual on every update under a
+// 30 s deadline.
 func TestManualInstallLeavesIdenticalPagesUntouched(t *testing.T) {
 	dir := t.TempDir()
 	if err := Install(dir); err != nil {
@@ -158,9 +158,7 @@ func TestManualInstallLeavesIdenticalPagesUntouched(t *testing.T) {
 	}
 }
 
-// a test VM F14-09: a version hop changes the pages, and every changed page cost a temp file, an fsync and a directory
-// fsync (about 540 for 268 pages), which outlasted the helper's 30 s deadline on a loaded 1-vCPU VM. A refresh of
-// every page syncs once, and leaves no temporary file.
+// A version hop changes the pages: a refresh of every page syncs once, not per file, and leaves no temporary file.
 func TestManualRefreshOfEveryPageSyncsOnce(t *testing.T) {
 	var syncs int
 	previous := syncFile

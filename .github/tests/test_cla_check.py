@@ -32,8 +32,9 @@ class AgreementCheckTest(unittest.TestCase):
                 self.assertEqual(passes(body), want)
 
     def test_the_check_is_required_and_has_no_rights(self):
-        required = json.loads((ROOT / "tools/branch-protection.json").read_text())["required_status_checks"]["checks"]
-        self.assertIn({"context": "CLA"}, required)
+        rules = json.loads((ROOT / ".github/rulesets/main.json").read_text())["rules"]
+        required = next(r for r in rules if r["type"] == "required_status_checks")["parameters"]["required_status_checks"]
+        self.assertIn("CLA", [check["context"] for check in required])
         # The target branch's workflow runs, so a pull request cannot edit its own check; a job condition that names
         # another event would skip the job, which counts as passed.
         self.assertIn("\n  pull_request_target:\n", WORKFLOW)

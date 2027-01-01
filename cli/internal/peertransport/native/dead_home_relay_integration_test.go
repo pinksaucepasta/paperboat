@@ -25,9 +25,9 @@ import (
 	"tailscale.com/envknob"
 )
 
-// a test Mac 2026-11-05 (dev-751282416): a daemon whose peer had signed direct endpoints that did not answer looped
-// disco pings for 7 minutes and never used the relay. Two relays are granted; the first one is unreachable from
-// this machine. The dial must reach the peer through the live relay within a few seconds.
+// A daemon whose peer has signed direct endpoints that do not answer must still use the relay instead of pinging
+// them forever. Two relays are granted; the first one is unreachable from this machine. The dial must reach the
+// peer through the live relay within a few seconds.
 func TestNativeDialFallsBackToTheLiveRelayWhenDirectAndFirstRelayAreDead(t *testing.T) {
 	for _, dead := range []string{"a-relay", "z-relay"} {
 		for _, silentPeer := range []bool{false, true} {
@@ -36,9 +36,9 @@ func TestNativeDialFallsBackToTheLiveRelayWhenDirectAndFirstRelayAreDead(t *test
 	}
 }
 
-// G-13 / "pb ssh never fails unless there is no internet": with the direct path dead (its signed endpoints never
-// answer) and, worst case, the first relay dead too, an SSH stream opens over the live relay and carries OpenSSH's
-// bytes inside pb __ssh-proxy's 15 s connect budget (cli/cmd/pb sshConnectBudget), before OpenSSH's 20 s banner timer.
+// "pb ssh never fails unless there is no internet": with the direct path dead (its signed endpoints never answer)
+// and, worst case, the first relay dead too, an SSH stream opens over the live relay and carries OpenSSH's bytes
+// inside pb __ssh-proxy's 15 s connect budget (cli/cmd/pb sshConnectBudget), before OpenSSH's 20 s banner timer.
 func TestNativeSSHOpensOverTheRelayWithinTheProxyBudgetWhenDirectIsDead(t *testing.T) {
 	for _, dead := range []string{"a-relay", "z-relay"} {
 		t.Run(dead, func(t *testing.T) { testDeadRelayFallback(t, dead, false, true) })
@@ -131,7 +131,7 @@ func testDeadRelayFallback(t *testing.T, deadID string, silentPeer, ssh bool) {
 	}
 	defer silent.Close()
 	node := func(id string, port int) tailnet.RegionalNode {
-		return tailnet.RegionalNode{NodeID: id, NodeGeneration: 1, ProcessEpoch: "epoch", Region: "test", FailureDomain: id, Roles: []string{"relay"}, Transports: []string{"derp_quic"}, EndpointHost: "127.0.0.1", EndpointQUICPort: uint16(port), State: "ready", ObservedAt: now.Unix(), ExpiresAt: now.Add(2 * time.Minute).Unix(), CapacityUsed: 1, CapacityObservedAt: now.Unix()}
+		return tailnet.RegionalNode{NodeID: id, NodeGeneration: 1, ProcessEpoch: "epoch", Region: "test", FailureDomain: id, Roles: []string{"relay"}, Transports: []string{"derp_quic"}, EndpointHost: "127.0.0.1", EndpointQUICPort: uint16(port), State: "ready", ObservedAt: now.Unix(), ExpiresAt: now.Add(2 * time.Minute).Unix(), CapacityObservedAt: now.Unix()}
 	}
 	nodes := []tailnet.RegionalNode{node(liveID, udp.LocalAddr().(*net.UDPAddr).Port), node(deadID, silent.LocalAddr().(*net.UDPAddr).Port)}
 	if nodes[0].NodeID > nodes[1].NodeID {

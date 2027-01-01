@@ -6,6 +6,7 @@ import (
 	"fmt"
 	"math"
 	"net/netip"
+	"path/filepath"
 	"sort"
 	"time"
 
@@ -178,8 +179,8 @@ var enginePeerPaths = func(engine *mesh.Server, keys []key.NodePublic) map[key.N
 	return engine.PeerPaths(keys)
 }
 
-// PeerPaths reports the current data path (direct or regional_relay) to every admitted peer
-// with an active connection, by endpoint ID, from one engine status (F21-06). Idle peers are left out.
+// PeerPaths reports the current data path (direct or regional_relay) to every admitted peer with an active
+// connection, by endpoint ID, from one engine status. Idle peers are left out.
 func (a *Authority) PeerPaths() map[string]string {
 	a.mu.Lock()
 	defer a.mu.Unlock()
@@ -306,7 +307,7 @@ func (a *Authority) Listen(region *tailcfg.DERPRegion) (*UDPServer, error) {
 		a.server = nil
 	}
 	peers, admitted := a.peersLocked()
-	server := &mesh.Server{OnRelayControl: a.relayControl, DERPCarrierFactory: a.relay.factory, RelayControlPeers: a.relay.controlPeers, TestOnlyPacketListener: a.options.TestOnlyPacketListener, Key: a.private, LocalAddr: netip.MustParseAddr(a.current.Self.VirtualAddress), AllowedPeers: peers, PeerContacts: a.peerContactsLocked(), OnLocalEndpoints: a.endpointsChanged, Region: region, ServedUDPPorts: []filter.PortRange{{First: NetworkPort, Last: NetworkPort}}, Logf: func(string, ...any) {}}
+	server := &mesh.Server{Process: a.options.Process, ProcessDir: filepath.Join(a.options.Store.Path, "processes"), OnRelayControl: a.relayControl, DERPCarrierFactory: a.relay.factory, RelayControlPeers: a.relay.controlPeers, TestOnlyPacketListener: a.options.TestOnlyPacketListener, Key: a.private, LocalAddr: netip.MustParseAddr(a.current.Self.VirtualAddress), AllowedPeers: peers, PeerContacts: a.peerContactsLocked(), OnLocalEndpoints: a.endpointsChanged, Region: region, ServedUDPPorts: []filter.PortRange{{First: NetworkPort, Last: NetworkPort}}, Logf: func(string, ...any) {}}
 	// A listener advertises one home but must know the full authorized inventory
 	// before it parks regional recovery. Dial-side rendezvous can then reach it
 	// through another relay without waiting for a background sweep to publish it.
@@ -576,7 +577,7 @@ func peerAdmissionExpiry(peer NetworkPeer) int64 {
 }
 
 // scopeLive reports whether scope admits work at now. A machine_network scope with expires_at 0 lasts until
-// revoked (F21-01): only a newer verified configuration without it ends it, never the clock.
+// revoked: only a newer verified configuration without it ends it, never the clock.
 func scopeLive(scope NetworkScope, now int64) bool {
 	return scope.ExpiresAt == 0 || scope.ExpiresAt > now
 }
@@ -588,8 +589,8 @@ func (a *Authority) peerAdmissionExpiriesLocked() map[netip.Addr]int64 {
 	return result
 }
 
-// DebugPeerPath is failure-time evidence for the path to an admitted peer (mesh.Server.DebugPeerPath): magicsock's
-// endpoint state and the peer's bestAddr change history. It only reads state.
+// DebugPeerPath is failure-time evidence for the path to an admitted peer (mesh.Server.DebugPeerPath): the
+// endpoint state and the peer's best-address change history. It only reads state.
 func (a *Authority) DebugPeerPath(endpointID string) string {
 	server, peer, err := a.peerEngine(endpointID)
 	if err != nil || server == nil {

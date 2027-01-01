@@ -19,7 +19,7 @@ import (
 
 const admissionBound = 90 * time.Second
 
-// A slow admission must not hold up the streams behind it (F21-164): the listener accepts, then admits each stream in its
+// A slow admission must not hold up the streams behind it: the listener accepts, then admits each stream in its
 // own goroutine, so a second stream is admitted while the first one's authorization is still running.
 func TestNativeAdmitsStreamsConcurrently(t *testing.T) {
 	release := make(chan struct{})

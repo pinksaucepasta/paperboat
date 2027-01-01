@@ -1,4 +1,4 @@
-"""G-36 (access): the wrapper around the device-smoke checks, not the checks themselves: how what a smoke script printed
+"""G-36 (access): the wrapper around the checks, not the checks themselves: how what a smoke script printed
 becomes a golden verdict, and what each script is given (names, ssh prefixes, Windows environment). Fake devices."""
 import json
 import tarfile
@@ -36,7 +36,7 @@ class Row(unittest.TestCase):
         from e2e.core import config
         for script in ('local_access.py', 'private_access.py', 'tunnel_private_access.py', 'tunnel_private_access_windows.py',
                        'policy_cli.py', 'machine_tags.py', 'policy_token.py', 'policy_team.py', 'winhost.py'):
-            self.assertTrue((config.DEVICE_SMOKE / script).is_file(), script)
+            self.assertTrue((config.CHECKS / script).is_file(), script)
 
 
 class Reading(unittest.TestCase):
@@ -121,11 +121,11 @@ class Running(unittest.TestCase):
     def test_the_smoke_scripts_read_a_policy_with_comments_and_trailing_commas(self):
         import sys
         from e2e.core import config
-        sys.path.insert(0, str(config.DEVICE_SMOKE))
+        sys.path.insert(0, str(config.CHECKS))
         try:
             import winhost
         finally:
-            sys.path.remove(str(config.DEVICE_SMOKE))
+            sys.path.remove(str(config.CHECKS))
         text = '{\n // c "x"\n "a": "http://x, // kept", /* b */ "t": {"k": [1, 2,],},\n}'
         self.assertEqual(winhost.loads_jsonc(text), {'a': 'http://x, // kept', 't': {'k': [1, 2]}})
 
@@ -136,23 +136,23 @@ class Running(unittest.TestCase):
         self.assertTrue(all(name.endswith(('.py', '.sh')) and '/' not in name for name in names))
 
     def test_the_windows_environment_names_the_cells_own_device(self):
-        device = SimpleNamespace(host=SimpleNamespace(alias='winpool-3'), exe=lambda: 'C:\\pb\\pb.exe')
+        device = SimpleNamespace(host=SimpleNamespace(alias='win-3'), exe=lambda: 'C:\\pb\\pb.exe')
         environment = S.windows_environment(device)
         self.assertEqual((environment['SMOKE_WINDOWS_SSH'], environment['PB_SMOKE_WINDOWS_PB'], environment['SMOKE_WINDOWS_PASSWORD']),
-                         ('winpool-3', 'C:\\pb\\pb.exe', ''))
+                         ('win-3', 'C:\\pb\\pb.exe', ''))
 
     def test_the_ssh_prefix_is_the_hosts_own_options_and_alias(self):
-        host = SimpleNamespace(argv=lambda command, tty=False: ['ssh', '-o', 'BatchMode=yes', 'linuxpool-4', command])
-        self.assertEqual(S.ssh_prefix(SimpleNamespace(host=host)), 'ssh -o BatchMode=yes linuxpool-4')
+        host = SimpleNamespace(argv=lambda command, tty=False: ['ssh', '-o', 'BatchMode=yes', 'linux-4', command])
+        self.assertEqual(S.ssh_prefix(SimpleNamespace(host=host)), 'ssh -o BatchMode=yes linux-4')
 
     def test_from_here_runs_the_script_unchanged_in_the_smoke_directory(self):
         with mock.patch('subprocess.run') as run:
             run.return_value = SimpleNamespace(returncode=3, stdout='out', stderr='err')
             self.assertEqual(S.from_here('policy_token.py', '--allowed', 'a'), (3, 'outerr'))
         argv = run.call_args.args[0]
-        self.assertTrue(argv[1].endswith('tools/device-smoke/policy_token.py'))
+        self.assertTrue(argv[1].endswith('e2e/checks/policy_token.py'))
         self.assertEqual(argv[2:], ['--allowed', 'a'])
-        self.assertEqual(str(run.call_args.kwargs['cwd']).split('/')[-1], 'device-smoke')
+        self.assertEqual(str(run.call_args.kwargs['cwd']).split('/')[-1], 'checks')
 
 
 class Wiring(unittest.TestCase):
@@ -176,10 +176,10 @@ class Wiring(unittest.TestCase):
         sources = {'policy_cli.py': g36.POLICY, 'machine_tags.py': g36.TAGS, 'policy_token.py': g36.TOKEN,
                    'policy_team.py': g36.DENY}
         for script, items in sources.items():
-            text = (config.DEVICE_SMOKE / script).read_text(encoding='utf-8')
+            text = (config.CHECKS / script).read_text(encoding='utf-8')
             for name, _ in items:
                 self.assertIn(name.split(' <machine>')[0].split('<')[0].rstrip(), text, f'{script} does not print {name!r}')
-        local = (config.DEVICE_SMOKE / 'local_access.py').read_text(encoding='utf-8')
+        local = (config.CHECKS / 'local_access.py').read_text(encoding='utf-8')
         for name, _ in g36.LOCAL:
             self.assertIn(f"'{name}'", local)
 

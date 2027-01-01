@@ -1,8 +1,6 @@
-// Package windowsfirewall owns the inbound allow rules for the pinned pb.exe images of one installation.
-// Without a rule, the first run of every new image pops the Windows Defender Firewall "allow access" dialog on
-// the user's desktop (and leaves one stray rule per releases\versions\<version> path). Tailscale avoids the
-// dialog by running as a service with its own WFP permit filters (ref/tailscale/wf/firewall.go); Paperboat's
-// services run pinned pb.exe copies, so each copy gets a program rule in one group, pruned with the copies.
+// Package windowsfirewall owns the inbound allow rules for the pinned pb.exe images of one installation. Without a
+// rule, the first run of every new image pops the Windows Defender Firewall "allow access" dialog on the user's
+// desktop. Each copy the services run gets a program rule in one group, pruned with the copies.
 package windowsfirewall
 
 import (
@@ -47,9 +45,9 @@ func AllowScript(group, program string) string {
 }
 
 // RemoveScript removes every rule of the group; a group without rules is not an error. A real failure of
-// Remove-NetFirewallRule throws (ErrorActionPreference Stop) and fails the script; the explicit exit is for the
-// group lookup that finds nothing: its silenced error leaves $? false, which powershell -Command turns into exit
-// status 1 with no output, and a reset right after a clean uninstall failed on it (Windows test machine, 2026-11-19).
+// Remove-NetFirewallRule throws (ErrorActionPreference Stop) and fails the script; the explicit exit is for the group
+// lookup that finds nothing: its silenced error leaves $? false, which powershell -Command turns into exit status 1
+// with no output, and a reset right after a clean uninstall failed on it.
 func RemoveScript(group string) string {
 	return "$ErrorActionPreference='Stop';" + skipWithoutFirewall + ";Get-NetFirewallRule -Group " + quote(group) + " -ErrorAction SilentlyContinue|Remove-NetFirewallRule;exit 0"
 }

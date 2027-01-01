@@ -47,7 +47,7 @@ func TestStoredFilesTopicMovesOnlyOnRealChangesOnPostgres(t *testing.T) {
 	exec(`INSERT INTO paperboat.user_machines(id,user_id,environment_id,platform,architecture,workspace_root,state,seat_state,online)
 VALUES($1,$2,$1,'linux','amd64','/w','online','occupied',true)`, machine, user)
 	// The real trigger function on a table with the columns it reads (an inbox request needs a whole team fixture).
-	exec(`CREATE TEMP TABLE stored_files_probe (status text, stored_uploaded boolean, stored_prefix text, recipient_account text, held_machine_id text)`)
+	exec(`CREATE TEMP TABLE stored_files_probe (status text, stored_uploaded boolean, stored_prefix text, recipient_account text, held_machine_id text, destination_machine_id text)`)
 	exec(`CREATE TRIGGER stored_files_probe AFTER INSERT OR UPDATE ON pg_temp.stored_files_probe FOR EACH ROW EXECUTE FUNCTION paperboat.publish_stored_files()`)
 	generation := func() (g int64) {
 		t.Helper()

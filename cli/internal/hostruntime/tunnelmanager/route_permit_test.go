@@ -6,8 +6,8 @@ import (
 	"time"
 )
 
-// F21-168: a stream offered to a route that is full for a moment (a second burst right after a near-full
-// one) waits for a permit instead of being closed at once; a route that stays full still refuses it.
+// A stream offered to a route that is full for a moment waits for a permit; a route that stays full
+// still refuses it.
 func TestAcquireRoutePermitWaitsForAPermitThatIsAboutToBeFree(t *testing.T) {
 	permit := make(chan struct{}, 2)
 	permit <- struct{}{}

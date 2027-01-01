@@ -67,8 +67,8 @@ func actionRemoteExec(cobraCommand *cobra.Command, c *command.Context, requested
 	}
 	credentialUnreachable := api.Unreachable(err)
 	if credentialUnreachable {
-		// The access token ran out during an outage and its refresh cannot reach Paperboat: the daemon opens this exec
-		// offline, for the host to admit from its own signed scopes (F21-01, no time limit).
+		// The access token ran out during an outage and cannot refresh: the daemon opens this exec offline, for the host to
+		// admit from its own signed scopes (no time limit).
 		err = nil
 	}
 	if onlyEnvironmentFailureLeaves(err, noSignIn) {
@@ -88,7 +88,7 @@ func actionRemoteExec(cobraCommand *cobra.Command, c *command.Context, requested
 	}
 	client.SetSourceMachineID(sourceMachineID)
 	if err := requireLocalDaemonService(c.Context, d.cfg); err != nil {
-		// A revoked machine's daemon may be slow or restarting while it turns signed out (F2-05): the server's
+		// A revoked machine's daemon may be slow or restarting while it turns signed out: the server's
 		// refusal is the answer the user needs, not the local service's timeout. One bounded ask, then the local error.
 		// Skipped when the server is already known unreachable: the check would only add a refresh that cannot finish.
 		if !controlPlaneDown && !credentialUnreachable && c.Context.Err() == nil {
@@ -171,7 +171,7 @@ func actionRemoteExec(cobraCommand *cobra.Command, c *command.Context, requested
 	}
 	connection, initialUncertain, err := start()
 	if refusal := execRecordingRefusal(err); wire.SetupRefusal(refusal) {
-		refusal, setupErr := setUpRecording(cobraCommand, client, machine.ID, refusal, func() (string, error) {
+		refusal, setupErr := setUpRecording(cobraCommand, client, machine.ID, client.Workspace(), refusal, func() (string, error) {
 			// The refused operation is over: its id keeps that answer on the machine.
 			releaseOperationCredentials(c.Context, d, machine.ID, request.OperationID, "exec")
 			request.OperationID = newExecOperationID()
@@ -316,9 +316,8 @@ func actionRemoteExec(cobraCommand *cobra.Command, c *command.Context, requested
 	sawTerminalEvent := false
 	emittedStarted := false
 	lastEventSequence := uint64(0)
-	// The command keeps running in its session owner through pb update; the
-	// stream may be gone while the runtime restarts, so reattach for up to
-	// the reattach window instead of 300 ms (a test VM feat runs: update restarts take seconds).
+	// The command keeps running in its session owner through pb update; the stream may be gone while the runtime restarts,
+	// so reattach for up to the reattach window instead of 300 ms.
 	recovery := reattach.New(reattach.Policy{Attempts: execReattachAttempts, Backoff: execRecoveryBackoff, Retryable: retryableExecReattachment})
 	var code int
 	var inputCloseFailure error
@@ -447,6 +446,9 @@ func actionRemoteExec(cobraCommand *cobra.Command, c *command.Context, requested
 	}
 	if err != nil {
 		err = appendExecFailure(err, inputCloseFailure)
+		if !sawTerminalEvent && !cancelRequested.Load() && c.Context.Err() == nil {
+			err = execAccessWithdrawn(c.Context, client, machine, err)
+		}
 	}
 	return finishExecResult(c.Writer, c.ErrWriter, request.OperationID, jsonOutput, sawTerminalEvent, code, err)
 }
@@ -520,10 +522,9 @@ func reattachExecConnection(
 	return replacement, nil
 }
 
-// execRecoveryBackoff tries at once, then polls every 150 ms for the first 20 attempts, the length of a network handover
-// (the pause of a call that reattaches is the sleep after the machine is back, so it stays short), then backs off by
-// 100 ms per attempt up to 2 s; 40 attempts sleep about 24 s in all (the reattach window bounds the whole recovery). A successor that is already up costs no sleep, like
-// EternalTerminal, which dials on loss and sleeps only after a failed attempt (ClientConnection.cpp:210).
+// execRecoveryBackoff tries at once, then polls every 150 ms for the first 20 attempts (the length of a network
+// handover), then backs off by 100 ms per attempt up to 2 s; 40 attempts sleep about 24 s in all. The reattach window
+// bounds the whole recovery.
 func execRecoveryBackoff(attempt int) time.Duration {
 	if attempt == 1 {
 		return 0
@@ -539,12 +540,10 @@ func execStartUncertain(err error) bool {
 }
 
 // retryUncertainExecStart retries an exec whose start is uncertain, with the same operation ID (the host runs it at
-// most once), for as long as a running exec may reattach: a machine restarting for an update answers again within that
-// window, where three 10 s peer opens gave up first (a Windows test VM pb install: worker unavailable 41 s, pb exec failed at 31 s).
-// startExec opens the exec and retries an uncertain start (retryUncertainExecStart), all within the user's --timeout
-// when one is set: the timeout bounds the whole exec, its start included (W1: --timeout 2s waited out a peer update
-// for 10 s). A start that has not opened when it ends is reported as uncertain: the open may have reached the host.
-// uncertain reports whether the start's outcome is unknown.
+// most once), for as long as a running exec may reattach, so a machine restarting for an update is covered.
+// startExec opens the exec and retries an uncertain start, all within the user's --timeout when one is set: the timeout
+// bounds the whole exec, its start included. A start that has not opened when it ends is reported as uncertain: the
+// open may have reached the host. uncertain reports whether the start's outcome is unknown.
 func startExec(ctx context.Context, timeout time.Duration, dial func(context.Context) (tunnel.ExecConn, error)) (connection tunnel.ExecConn, uncertain bool, err error) {
 	start := ctx
 	if timeout > 0 {
@@ -554,9 +553,8 @@ func startExec(ctx context.Context, timeout time.Duration, dial func(context.Con
 	}
 	began := time.Now()
 	connection, err = dial(start)
-	// A machine whose worker just handed over closes its peer connection; nothing started and the next open reaches
-	// the new worker (L15), as pb ssh's handover blip retry does. Only a quick failure is retried: an open that waited
-	// out its own timeout (no path) still fails at once.
+	// A machine whose worker just handed over closes its peer connection; nothing started and the next open reaches the new
+	// worker. Only a quick failure is retried: an open that waited out its own timeout (no path) still fails at once.
 	for err != nil && !execStartUncertain(err) && retryableInitialConnectFailure(err) && time.Since(began) < execHandoverBudget {
 		select {
 		case <-start.Done():
@@ -604,18 +602,32 @@ func retryableExecReattachment(err error) bool {
 	return execStartUncertain(err) || retryableInitialConnectFailure(err) || machineOfflineError(err) || errors.Is(err, errExecInputFlush)
 }
 
+// execAccessWithdrawn gives a command whose connection was lost the reason when Paperboat says access was taken away.
+func execAccessWithdrawn(ctx context.Context, client *api.Client, machine api.UserMachine, err error) error {
+	if _, answered := soleExecRemoteError(err); answered {
+		return err
+	}
+	if reason := accessWithdrawn(ctx, client, machine, "exec"); reason != "" {
+		return accessEndedError{reason: reason, cause: err}
+	}
+	return err
+}
+
 func safeExecError(err error) string {
 	if err == nil {
 		return ""
 	}
+	if ended, ok := err.(accessEndedError); ok {
+		return sentence(ended.reason)
+	}
 	if errors.Is(err, resolver.ErrMachineNotFound) {
-		return "No machine has that name or ID. Run `pb machine list` to see your machines."
+		return unknownMachineMessage(err)
 	}
 	if errors.Is(err, resolver.ErrMachineAmbiguous) {
-		return "More than one machine has that name. Run `pb machine list` and retry with the machine ID."
+		return "More than one machine has that name. Run `pb ls` and retry with the machine ID."
 	}
 	if onlyEnvironmentFailureLeaves(err, noSignIn) {
-		// Not signed in: the refusal every other command gives, with its next step (G-54).
+		// Not signed in: the refusal every other command gives, with its next step.
 		return commandFailureMessage(err, classifyCommandFailure(err))
 	}
 	if execSessionRefusal(err) {
@@ -662,7 +674,7 @@ func safeExecError(err error) string {
 		}
 		return "Paperboat could not open a connection to the machine, so the command did not run. Retry; run `pb doctor` if this continues."
 	}
-	return "Remote execution did not finish. Check the machine connection and retry; the remote outcome may be unknown."
+	return "The command on the machine did not finish, so it may or may not have run. Check the machine with `pb status` before trying again."
 }
 
 // execRecordingRefusal is the machine's refusal to record in err, a start of pb exec --record, or "".

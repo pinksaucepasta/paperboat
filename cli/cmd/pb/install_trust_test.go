@@ -3,6 +3,7 @@ package main
 import (
 	"bytes"
 	"context"
+	"errors"
 	"fmt"
 	"io"
 	"os/exec"
@@ -61,21 +62,20 @@ func fakeMacTrust(t *testing.T, sudoErr *error) *[]*exec.Cmd {
 	return &ran
 }
 
-// A fresh Mac install (2026.12.17.1) never showed the certificate prompt and then said "the certificate wasn't
-// approved": the guard's start only checks trust, and `pb login`'s pairing only printed the warning. Pairing at the
-// Mac now runs `sudo -- <pb> trust` (the prompt `pb trust` shows), with its output on stderr.
+// The guard's start only checks certificate trust, so pairing at the Mac runs `sudo -- <pb> trust` (the prompt
+// `pb trust` shows), with its output on stderr.
 func TestLoginPairingAsksForTheMacCertificateApproval(t *testing.T) {
-	stateRoot := covEnrollPairState(t)
+	stateRoot := enrollPairState(t)
 	var sudoErr error
 	ran := fakeMacTrust(t, &sudoErr)
-	covEnrollPairExecute(t, func(context.Context, []string, io.Reader, io.Writer, io.Writer) int {
-		covEnrollSaveRegistration(t, stateRoot, "machine_new")
+	enrollPairExecute(t, func(context.Context, []string, io.Reader, io.Writer, io.Writer) int {
+		enrollSaveRegistration(t, stateRoot, "machine_new")
 		return 0
 	})
 	var calls []string
-	ctx := covEnrollReplaceRecorder(t.Context(), &calls)
+	ctx := enrollReplaceRecorder(t.Context(), &calls)
 	var out, errOut bytes.Buffer
-	c := covEnrollPairCommand(t, ctx, &out, &errOut)
+	c := enrollPairCommand(t, ctx, &out, &errOut)
 	enrollment := &config.LoginEnrollment{BootstrapToken: "one-shot-token", WorkspaceID: "personal", ExpiresAt: time.Now().Add(10 * time.Minute)}
 	if err := pairLoginEnrollment(c, "https://api.example.test", enrollment); err != nil {
 		t.Fatalf("pair login enrollment: %v", err)
@@ -156,7 +156,7 @@ func TestTrustCommandIsIdempotentAndReportsPendingAsAWarning(t *testing.T) {
 	}
 	run := func(trusted bool) (string, string, error) {
 		installedGuardStatus = func(context.Context) (machineguard.RuntimeStatus, error) {
-			return machineguard.RuntimeStatus{Ready: true, TrustReady: trusted, BrowserDomain: "example.test"}, nil
+			return machineguard.RuntimeStatus{Ready: true, TrustReady: trusted, BrowserDomain: "example.test", RootCA: []byte("root certificate")}, nil
 		}
 		command := trustCommand()
 		var out, errOut bytes.Buffer
@@ -166,9 +166,24 @@ func TestTrustCommandIsIdempotentAndReportsPendingAsAWarning(t *testing.T) {
 		err := command.Execute()
 		return out.String(), errOut.String(), err
 	}
-	if out, _, err := run(true); err != nil || out != "Browser HTTPS is already set up.\n" || retries != 0 {
+	stores, storeErr := 0, error(nil)
+	restoreStores := installBrowserStores
+	t.Cleanup(func() { installBrowserStores = restoreStores })
+	installBrowserStores = func(_ context.Context, root []byte) error {
+		if string(root) != "root certificate" {
+			t.Errorf("browser stores got %q", root)
+		}
+		stores++
+		return storeErr
+	}
+	if out, _, err := run(true); err != nil || out != "Browser HTTPS is already set up.\n" || retries != 0 || stores != 1 {
 		t.Fatalf("already trusted: out %q err %v retries %d", out, err, retries)
 	}
+	storeErr = errors.New("install certutil")
+	if out, _, err := run(true); err == nil || out != "" || !strings.Contains(userFacingError(err), "install certutil") {
+		t.Fatalf("a browser that does not trust it: out %q err %v", out, err)
+	}
+	storeErr = nil
 	if out, _, err := run(false); err != nil || out != "Browser HTTPS is set up.\n" || retries != 1 {
 		t.Fatalf("approved: out %q err %v retries %d", out, err, retries)
 	}

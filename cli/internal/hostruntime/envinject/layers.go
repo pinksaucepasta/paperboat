@@ -5,7 +5,9 @@ import (
 	"context"
 	"encoding/base64"
 	"errors"
+	"io/fs"
 	"path/filepath"
+	"slices"
 	"sort"
 	"sync"
 	"time"
@@ -22,6 +24,8 @@ type LayerConfig struct {
 	Keys                               environmentkey.Source
 	Marker                             environmentkey.LayerGenesisMarker
 	Records                            LayerRecordSource
+	// Kept are the contexts that must stay deliverable while Paperboat cannot be reached, the newest first; nil is none.
+	Kept func() []api.VaultLayerContext
 }
 type LayerRecordSource interface {
 	VaultRecordPage(context.Context, LaunchContext, api.VaultLayerSource, uint64, uint64, string) (api.VaultRecordsPage, error)
@@ -141,13 +145,14 @@ func (s *LayerStore) environment(ctx context.Context, binding LaunchContext, bun
 	for coordinate, previous := range floor.Floors {
 		committedFloor.Floors[coordinate] = previous
 	}
-	// Retain rollback floors for previous workspaces, but only cache the current three sources.
+	// Retain rollback floors for previous workspaces, but only cache the current three sources and those of kept answers.
 	active := map[string]bool{}
 	for _, delivery := range bundle.Layers {
 		active[layerCoordinate(delivery.Source)] = true
 	}
+	kept := c.keptCoordinates()
 	for coordinate, previous := range floor.Floors {
-		if !active[coordinate] {
+		if !active[coordinate] && !slices.Contains(kept, coordinate) {
 			previous.Records = nil
 			floor.Floors[coordinate] = previous
 		}
@@ -253,7 +258,15 @@ func (s *LayerStore) environment(ctx context.Context, binding LaunchContext, bun
 	if err := ctx.Err(); err != nil {
 		return nil, err
 	}
-	if err := s.write(c.Path, integrity[:], floor); err != nil {
+	err = s.write(c.Path, integrity[:], floor)
+	for _, coordinate := range slices.Backward(kept) { // too large: the oldest kept values go first
+		if previous := floor.Floors[coordinate]; errors.Is(err, ErrResourceExhausted) && !active[coordinate] && previous.Records != nil {
+			previous.Records = nil
+			floor.Floors[coordinate] = previous
+			err = s.write(c.Path, integrity[:], floor)
+		}
+	}
+	if err != nil {
 		return nil, err
 	}
 	if !established {
@@ -312,6 +325,47 @@ func (s *LayerStore) pendingState(ctx context.Context) (layerHighWater, []byte, 
 		return floor, nil, err
 	}
 	return floor, bytes.Clone(integrity[:]), nil
+}
+
+// keptCoordinates are the layers of the contexts in Kept.
+func (c LayerConfig) keptCoordinates() []string {
+	var kept []string
+	if c.Kept != nil {
+		for _, answer := range c.Kept() {
+			for _, delivery := range answer.Layers {
+				kept = append(kept, layerCoordinate(delivery.Source))
+			}
+		}
+	}
+	return kept
+}
+
+// ForgetRecords removes the sealed values no kept context needs from the state on disk. The floors stay: an older value
+// is still refused.
+func (s *LayerStore) ForgetRecords(ctx context.Context) error {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	floor, key, err := s.pendingState(ctx)
+	if errors.Is(err, fs.ErrNotExist) {
+		return nil
+	}
+	if err != nil {
+		return err
+	}
+	defer clear(key)
+	held, kept := false, s.config.keptCoordinates()
+	for coordinate, value := range floor.Floors {
+		if value.Records == nil || slices.Contains(kept, coordinate) {
+			continue
+		}
+		held = true
+		value.Records = nil
+		floor.Floors[coordinate] = value
+	}
+	if !held {
+		return nil
+	}
+	return s.write(s.config.Path, key, floor)
 }
 func (s *LayerStore) PendingObservations(ctx context.Context) ([]api.VaultLayerObservation, error) {
 	s.mu.Lock()

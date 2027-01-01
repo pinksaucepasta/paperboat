@@ -30,21 +30,16 @@ import (
 
 const sharedTestdata = "../../../shared/runtimeattachment/testdata"
 
-// PLAN 3a step 4, end to end on the edge: the engine route row the server really sends (golden, from
-// TestTunnelsMoveOntoTheEngineOnlyWhenAgentAndEdgesServeThemOnPostgres) goes through the edge's real
-// route decoder and the route worker's real conversions into the real carrier component, with the
-// route registry built as production builds it (with an ingress authority, so readiness is a
-// connector_ready probe). The agent's runtime carrier becomes the route's replica and the probe is
-// answered, so the route can be observed ready. Round 21 and round 23 each failed one of these steps
-// on prod edges while every unit test passed. The probe as the agent receives it is written for the
-// agent's own contract test (cli runtimeattachment).
+// End to end on the edge: the engine route row the server sends goes through the real route decoder,
+// route worker and carrier component, with the route registry built as production builds it (readiness is
+// a connector_ready probe). The agent's runtime carrier becomes the route's replica and answers the
+// probe, so the route is observed ready. The probe as the agent receives it is written for the agent's
+// own contract test (cli runtimeattachment).
 func TestEngineRouteGoesReadyThroughTheRealEdgeCarrier(t *testing.T) {
-	// Routes after the carrier connected, and routes already admitted when it connects (staging
-	// 2026-10-26: that carrier took the connector path and its public streams got the preface).
+	// Routes after the carrier connected, and routes already admitted when it connects.
 	t.Run("routes after connect", func(t *testing.T) { engineRouteThroughRealEdge(t, false, false) })
 	t.Run("routes before connect", func(t *testing.T) { engineRouteThroughRealEdge(t, true, false) })
-	// Prod 2026-11-17: the runtime admission arrived after the carrier connected, which stayed a plain replica, so its
-	// public streams carried the preface (502 unexpected EOF until the worker restarted).
+	// The runtime admission arrives after the carrier connected, which so far was a plain replica.
 	t.Run("runtime admission after connect", func(t *testing.T) { engineRouteThroughRealEdge(t, true, true) })
 }
 
@@ -192,9 +187,8 @@ func engineRouteThroughRealEdge(t *testing.T, routesFirst, runtimeLate bool) {
 	if open.Kind != "connector_ready" || open.RouteID != assignment.RouteID {
 		t.Fatalf("probe = %+v", open)
 	}
-	// A public request stream reaches the agent as plain HTTP: no ingress decision preface, which
-	// the engine agent has no authority to check (staging 2026-10-26: every request was 502,
-	// truncated_stream, while readiness passed).
+	// A public request stream reaches the agent as plain HTTP: no ingress decision preface, which the engine
+	// agent has no authority to check.
 	canonical, err := route.NewGenerationRegistryWithOptions(route.GenerationRegistryOptions{})
 	if err != nil {
 		t.Fatal(err)
@@ -207,7 +201,7 @@ func engineRouteThroughRealEdge(t *testing.T, routesFirst, runtimeLate bool) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	gateway, err := edgehttp.NewGatewayWithTransports(edgehttp.Config{TunnelBaseDomain: "tunnels.example.test", RuntimeBaseDomain: "runtime.example.test", MaxHeaderBytes: 4096, MaxBodyBytes: 4096, Routes: canonical}, "127.0.0.1:1", carriers)
+	gateway, err := edgehttp.NewGatewayWithTransports(edgehttp.Config{TunnelBaseDomain: "tunnels.example.test", RuntimeBaseDomain: "runtime.example.test", MaxHeaderBytes: 4096, Routes: canonical}, "127.0.0.1:1", carriers)
 	if err != nil {
 		t.Fatal(err)
 	}

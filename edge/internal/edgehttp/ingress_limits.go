@@ -7,6 +7,7 @@ import (
 	"io"
 	"log/slog"
 	"sync"
+	"sync/atomic"
 	"time"
 
 	"github.com/pinksaucepasta/paperboat/shared/admission"
@@ -38,6 +39,8 @@ type IngressLimits struct {
 	Account     IngressLimitConfig
 	// Throttles slows the workspaces whose fair-use bandwidth is used up; the server sends each one's rate.
 	Throttles *Throttles
+
+	maxRequestBytes atomic.Int64
 
 	mu sync.Mutex
 	// reported is set once the applied set has been logged: the first heartbeat answer is logged even when it
@@ -82,7 +85,15 @@ func (r *DataCarrierRouteRegistry) SetIngressLimits(set edgelimits.IngressLimits
 	if r == nil || r.ingressLimits == nil || set.Validate() != nil {
 		return edgelimits.ErrInvalid
 	}
+	if r.ingressLimits.maxRequestBytes.Swap(set.MaxRequestBytes) != set.MaxRequestBytes {
+		slog.Info("request_size_limit_applied", "max_request_bytes", set.MaxRequestBytes)
+	}
 	return r.ingressLimits.apply(ingressLimitConfig(set.Publication), ingressLimitConfig(set.Account))
+}
+
+// MaxRequestBytes is the largest request body the server allows on this edge; 0 is no limit (and until its first answer).
+func (r *DataCarrierRouteRegistry) MaxRequestBytes() int64 {
+	return r.ingressLimits.maxRequestBytes.Load()
 }
 
 func (l *IngressLimits) apply(publication, account IngressLimitConfig) error {
@@ -232,7 +243,7 @@ func (l *IngressLease) AllowPacket(payload int) bool {
 		return false
 	}
 	throttle, slowed := l.limits.Throttles.pacer(l.decision.Binding.Hostname, now)
-	return !slowed || throttle.AllowN(now, bytes)
+	return !slowed || throttle.allow(now, bytes)
 }
 
 func (l *IngressLease) Release() {

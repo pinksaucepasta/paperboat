@@ -15,15 +15,14 @@ import (
 	"golang.org/x/term"
 )
 
-// pairStep is one pair step line, matching the curl installer's steps (cli/tools/install.sh step_*):
-//   - on a terminal, spin shows "  [⠙] <text> (12s)" (braille frames on a UTF-8 locale, | / - \ otherwise) and
-//     the elapsed seconds, and end
-//     replaces it with "  [ok] <text> (Ns)" or "  [failed] <text> (Ns)";
-//   - off a terminal, the plain line is printed at once, spin adds "  still waiting (Ns)" every 5 s (well under the 10 s a person reads as hung), and end
-//     prints "  ok (Ns)" or "  failed (Ns)". No control characters.
+// pairStep is one pair step line, matching the curl installer's steps:
+//   - on a terminal, spin shows "  [⠙] <text> (12s)" (| / - \ without UTF-8), and end replaces it with
+//     "  [ok] <text> (Ns)" or "  [failed] <text> (Ns)";
+//   - off a terminal the plain line is printed at once, spin adds "  still waiting (Ns)" every 5 s and
+//     end prints "  ok (Ns)" or "  failed (Ns)", with no control characters.
 //
-// spin must come only after any approval prompt has returned. Nothing else may write to the terminal between
-// spin and end; stopOnWrite leaves the plain line first so helper output can follow.
+// spin must come only after any approval prompt has returned. Nothing else may write to the terminal
+// between spin and end.
 type pairStep struct {
 	w        io.Writer
 	text     string
@@ -92,9 +91,8 @@ func writerIsTerminal(w io.Writer) bool {
 	return false
 }
 
-// TerminalTee writes to terminal and to copy (a failure tail, say) and reports whether terminal is a terminal, so a
-// pair step through it still spins (G-33: pb login's bootstrap wrote through a MultiWriter and every step fell back to
-// "still waiting" lines on a console).
+// TerminalTee writes to terminal and to copy and reports whether terminal is a terminal, so a pair step
+// through it still spins.
 func TerminalTee(terminal, copy io.Writer) io.Writer {
 	return terminalTee{Writer: io.MultiWriter(terminal, copy), tty: writerIsTerminal(terminal)}
 }
@@ -194,9 +192,8 @@ func (s *pairStep) finish(kind cliout.Kind) {
 	})
 }
 
-// stopOnWrite returns w for helper output during the step. On a terminal each write first clears the spinner line,
-// so the helper's lines (the certificate dialog notice, say) print above it and the spinner keeps going below
-// (G-33: the first helper line used to stop the spinner, leaving 28 s of silence). Off a terminal it writes as is.
+// stopOnWrite returns w for helper output during the step. On a terminal each write first clears the
+// spinner line, so helper lines print above it and the spinner goes on. Off a terminal it writes as is.
 func (s *pairStep) stopOnWrite(w io.Writer) io.Writer {
 	return writerFunc(func(p []byte) (int, error) {
 		s.mu.Lock()

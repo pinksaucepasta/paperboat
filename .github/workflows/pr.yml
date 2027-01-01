@@ -1,0 +1,122 @@
+name: Pull request
+
+# The fast checks of a pull request: format, lint, build, vet and unit tests of what it touches. No secrets and a read-only token, so
+# it is safe for a fork (whose run starts only after a maintainer approves it). The full set is test.yml: in the merge queue and on main.
+# The job `CI` is the required check; test.yml has one of the same name for the merge queue.
+
+on:
+  pull_request:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: pr-${{ github.event.pull_request.number }}
+  cancel-in-progress: true
+
+jobs:
+  changes:
+    name: changed paths
+    runs-on: ${{ vars.RUNNER_LINUX || 'ubuntu-24.04' }}
+    timeout-minutes: 10
+    outputs:
+      go: ${{ steps.plan.outputs.go }}
+      web: ${{ steps.plan.outputs.web }}
+      app: ${{ steps.plan.outputs.app }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          fetch-depth: 2 # the merge commit and the base it is compared with
+      - id: plan
+        run: |
+          set -o pipefail
+          git diff --no-renames --name-only HEAD^1 HEAD | python3 .github/pr_changes.py | tee -a "$GITHUB_OUTPUT"
+      - name: Documentation links and hardcoded domains
+        run: python3 tools/checks/check_doc_links.py && python3 tools/checks/check_domains.py
+
+  go:
+    name: ${{ matrix.module }}
+    needs: changes
+    if: ${{ needs.changes.outputs.go != '[]' }}
+    runs-on: ${{ vars.RUNNER_LINUX || 'ubuntu-24.04' }}
+    timeout-minutes: 45
+    strategy:
+      fail-fast: false
+      matrix:
+        module: ${{ fromJSON(needs.changes.outputs.go) }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - name: Format, lint, vet and policy checks
+        env:
+          LINT_ONLY: checks
+          MODULE: ${{ matrix.module }}
+        run: tools/ci/job.sh "$MODULE"
+      - name: Build and unit tests
+        if: ${{ !cancelled() }}
+        env:
+          MODULE: ${{ matrix.module }}
+        run: |
+          gobin=$(tools/dev/go-ensure.sh)
+          export PATH=$gobin:$PATH GOTOOLCHAIN=local
+          cd "$MODULE"
+          go build ./... && go test ./...
+
+  web:
+    name: ${{ matrix.project }}
+    needs: changes
+    if: ${{ needs.changes.outputs.web != '[]' }}
+    runs-on: ${{ vars.RUNNER_LINUX || 'ubuntu-24.04' }}
+    timeout-minutes: 30
+    strategy:
+      fail-fast: false
+      matrix:
+        project: ${{ fromJSON(needs.changes.outputs.web) }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - uses: actions/setup-go@b7ad1dad31e06c5925ef5d2fc7ad053ef454303e # v7.0.0
+        with: {go-version-file: .go-version, cache: false} # the console builds WebAssembly
+      - uses: oven-sh/setup-bun@3d267786b128fe76c2f16a390aa2448b815359f3 # v2.1.2
+        with: {bun-version-file: package.json}
+      - run: bun install --frozen-lockfile
+      - name: Format, lint, types, unit tests and build
+        env:
+          PROJECT: ${{ matrix.project }}
+          # The website's build reads its addresses (marketing/.env.example); a pull request's build points at none of ours.
+          PAPERBOAT_API_URL: https://api.example.test
+          PAPERBOAT_SITE_URL: https://www.example.test
+          PAPERBOAT_SOURCE_URL: https://github.com/${{ github.repository }}
+          PAPERBOAT_DOCS_URL: https://docs.example.test
+          PAPERBOAT_SUPPORT_EMAIL: support@example.test
+        run: |
+          bun run check --continue=always --filter="./$PROJECT"
+          case $PROJECT in console | admin) (cd "$PROJECT" && bun run format:check) && (cd packages/ui && bun run format:check) ;; esac
+
+  app:
+    name: Android app
+    needs: changes
+    if: ${{ needs.changes.outputs.app != '' }}
+    runs-on: ${{ vars.RUNNER_LINUX || 'ubuntu-24.04' }}
+    timeout-minutes: 60
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - uses: ./.github/actions/android-apk
+        with:
+          server-url: https://api.example.test # a pull request's build talks to no server of ours
+      - name: Format, analyze and unit tests
+        working-directory: ${{ needs.changes.outputs.app }}
+        run: |
+          dart format --output=none --set-exit-if-changed lib test integration_test test_driver
+          flutter analyze
+          flutter test -x render
+
+  ci:
+    name: CI
+    needs: [changes, go, web, app]
+    if: ${{ always() }}
+    runs-on: ${{ vars.RUNNER_LINUX || 'ubuntu-24.04' }}
+    timeout-minutes: 5
+    steps:
+      - name: Every check above passed or had nothing to do
+        env:
+          NEEDS: ${{ toJSON(needs) }}
+        run: jq -e '.changes.result == "success" and all(.[]; .result == "success" or .result == "skipped")' <<<"$NEEDS"

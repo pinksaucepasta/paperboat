@@ -44,7 +44,7 @@ class GitHubOutput(unittest.TestCase):
 
 class LifecycleChecks(unittest.TestCase):
     def test_every_named_check_is_still_in_the_smoke_file(self):
-        text = config.DEVICE_SMOKE.joinpath('config_sync_lifecycle.py').read_text()
+        text = config.CHECKS.joinpath('config_sync_lifecycle.py').read_text()
         for name in smoke_g22.LIFECYCLE_CHECKS:
             self.assertIn(f"'{name}'", text, name)
 

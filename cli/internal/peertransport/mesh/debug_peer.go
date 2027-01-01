@@ -12,10 +12,9 @@ import (
 	"tailscale.com/types/key"
 )
 
-// DebugPeerPath is failure-time evidence for one peer's path: magicsock's own debug page (every endpoint's addresses,
-// bestAddr, pongs and relay paths with their times) and the peer's endpoint change history (each bestAddr change, with
-// when and from/to). It only reads state, so a test calls it after a failure without changing the timing it diagnoses.
-// Prior art: tailscaled's /debug/magicsock page (wgengine/magicsock/debughttp.go) and GetEndpointChanges.
+// DebugPeerPath is failure-time evidence for one peer's path: the engine's debug page (every endpoint's addresses,
+// best address, pongs and relay paths with their times) and the peer's endpoint change history. It only reads
+// state, so a test calls it after a failure without changing the timing it diagnoses.
 func (s *Server) DebugPeerPath(peer key.NodePublic) string {
 	if s == nil || s.lb == nil {
 		return "no engine"

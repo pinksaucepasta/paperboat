@@ -95,8 +95,7 @@ func TestBootstrapRejectsZeroDiscoveryKey(t *testing.T) {
 	}
 }
 
-// Measured under CPU load: a status computed before magicsock found its
-// endpoints arrived after the one that had them, and staging waited 25 s.
+// Under CPU load a status computed before the endpoints were found can arrive after the one that had them.
 func TestEngineStatusIgnoresOlderSnapshot(t *testing.T) {
 	b := newLocoBackend(key.NewNode())
 	b.dm = &tailcfg.DERPMap{} // direct-only: no peers to advertise to

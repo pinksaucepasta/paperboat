@@ -14,8 +14,8 @@ import (
 	"tailscale.com/types/key"
 )
 
-// N5: the engine reports its normalized candidates from its first configuration request (so peers reach it directly
-// at once, F20-02/04), then only when they change.
+// The engine reports its normalized candidates from its first configuration request (so peers reach it directly at
+// once), then only when they change.
 func TestEndpointsAreReportedFromTheFirstRequest(t *testing.T) {
 	a, c, signer, _ := networkTestAuthority(t)
 	engine := &mesh.Server{Key: key.NewNode(), LocalAddr: netip.MustParseAddr("fd7a:115c:a1e0::30"), AllowedPeers: map[key.NodePublic]netip.Addr{}, Logf: func(string, ...any) {}}
@@ -134,8 +134,8 @@ func TestAuthorityDropClearsThePreviousEngineEndpointBudget(t *testing.T) {
 	}
 }
 
-// X-37: waking a peer re-learns this machine's endpoints, and a transfer that retries its wake every few seconds
-// does not run a netcheck each time.
+// Waking a peer re-learns this machine's endpoints, and a transfer that retries its wake every few seconds does
+// not run a netcheck each time.
 func TestReSTUNIsSpacedAndNeedsAnEngine(t *testing.T) {
 	a, _, _, _ := networkTestAuthority(t)
 	a.ReSTUN("wake-peer")
@@ -193,8 +193,8 @@ func TestTheFirstEndpointReportWaitsForCandidatesButNotLongerThanTheBound(t *tes
 	}
 }
 
-// home_relay flipped to none and back at each replaced grant: the relays refuse the old one for seconds, the engine drops
-// its relay regions, and the report named none.
+// Each replaced grant is refused by the relays for seconds and the engine drops its relay regions; the report must
+// not flip home_relay to none and back.
 func TestHomeRelayReportKeepsTheLastHomeWhileTheEngineHasNone(t *testing.T) {
 	a := &Authority{}
 	one, two := RegionalNode{NodeID: "node_relay_a"}, RegionalNode{NodeID: "node_relay_b"}

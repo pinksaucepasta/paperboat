@@ -1,8 +1,11 @@
 "use client"
 
 import { CheckIcon } from "@phosphor-icons/react"
+import { Children } from "react"
+import { TextSkeleton } from "@/components/skeletons"
 import { FieldTitle } from "@/components/ui/field"
 import { Skeleton } from "@/components/ui/skeleton"
+import { useCount } from "@/lib/last-count"
 import { cn } from "@/lib/utils"
 
 /**
@@ -22,16 +25,18 @@ export function PickList({
   note?: React.ReactNode
   children?: React.ReactNode
 }) {
+  // As many rows as this list had the last time, or its one note.
+  const rows = useCount(`pick-${title}`, loading ? undefined : note ? 0 : Children.count(children), 3)
   return (
     <div role="group" aria-label={title} className="flex flex-col gap-1.5">
       <div className="flex min-h-7 items-center justify-between gap-2">
-        <FieldTitle>{title}</FieldTitle>
+        <FieldTitle className="min-w-0 truncate">{title}</FieldTitle>
         {action}
       </div>
-      {loading || !note ? (
+      {(loading ? rows > 0 : !note) ? (
         <ul className="max-h-44 divide-y divide-divider overflow-y-auto rounded-md border border-input">
           {loading
-            ? [0, 1, 2].map((row) => (
+            ? Array.from({ length: Math.min(rows, 5) }, (_, row) => (
                 <li key={row} className="flex h-9 items-center justify-between px-2.5">
                   <Skeleton className="h-3 w-28" />
                   <Skeleton className="h-3 w-20" />
@@ -41,7 +46,7 @@ export function PickList({
         </ul>
       ) : (
         <p role="status" className="rounded-md border border-dashed border-input px-2.5 py-2 text-muted-foreground">
-          {note}
+          {loading ? <TextSkeleton line="" className="w-56" /> : note}
         </p>
       )}
     </div>

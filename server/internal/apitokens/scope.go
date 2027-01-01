@@ -13,8 +13,8 @@ import (
 
 // ParseScope checks the shape of a token scope: a non-empty list of {dst, allow, ports?}
 // entries with non-empty dst and allow, known actions and valid ports. JSON null or an absent
-// scope is no scope (nil). Names in dst are resolved against the workspace separately (see
-// NameValidator). Error paths are JSON Pointers under /scope, codes are policy codes.
+// scope is no scope (nil). Names in dst are resolved against the workspace separately
+// (policy.Compiled.ValidateScope). Error paths are JSON Pointers under /scope, codes are policy codes.
 func ParseScope(raw json.RawMessage) ([]policy.ScopeEntry, policy.Errors) {
 	raw = bytes.TrimSpace(raw)
 	if len(raw) == 0 || string(raw) == "null" {

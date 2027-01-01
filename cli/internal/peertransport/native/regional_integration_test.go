@@ -34,10 +34,10 @@ type regionalRelay struct {
 }
 
 // regionalDisagreement bounds how long regional status may lag the relay that carries the session. The handshake
-// reaches the server on b as soon as it probes there; recovery reports b only once its probes to the candidates the
-// server does not hold have timed out (regionalProbeTimeout, 5 s) and the exchange that follows has run. That
-// exchange is a second QUIC round trip through two relays, which a hosted Windows runner delayed past a one second
-// margin in several runs (2026-11-17); four seconds still catches a status that never agrees.
+// reaches the server on b as soon as it probes there; recovery reports b only once its probes to the candidates
+// the server does not hold have timed out (regionalProbeTimeout, 5 s) and the exchange that follows has run. That
+// exchange is a second QUIC round trip through two relays, which a slow runner can delay past a one second margin;
+// four seconds still catches a status that never agrees.
 const regionalDisagreement = 9 * time.Second
 
 func TestNativeRegionalFailoverPreservesSession(t *testing.T) { testNativeRegionalFailover(t, false) }
@@ -117,7 +117,7 @@ func testNativeRegionalFailover(t *testing.T, expiry bool) {
 			r.Wait()
 		}
 		port := pc.LocalAddr().(*net.UDPAddr).Port
-		return &regionalRelay{addr: fmt.Sprintf("127.0.0.1:%d", port), stop: shutdown, node: tailnet.RegionalNode{NodeID: id, NodeGeneration: 1, ProcessEpoch: epoch, Region: "test", FailureDomain: domain, Roles: []string{"relay"}, Transports: []string{"derp_quic"}, EndpointHost: "127.0.0.1", EndpointQUICPort: uint16(port), State: "ready", ObservedAt: now.Unix(), ExpiresAt: now.Add(90 * time.Second).Unix(), CapacityUsed: 1, CapacityObservedAt: now.Unix()}}
+		return &regionalRelay{addr: fmt.Sprintf("127.0.0.1:%d", port), stop: shutdown, node: tailnet.RegionalNode{NodeID: id, NodeGeneration: 1, ProcessEpoch: epoch, Region: "test", FailureDomain: domain, Roles: []string{"relay"}, Transports: []string{"derp_quic"}, EndpointHost: "127.0.0.1", EndpointQUICPort: uint16(port), State: "ready", ObservedAt: now.Unix(), ExpiresAt: now.Add(90 * time.Second).Unix(), CapacityObservedAt: now.Unix()}}
 	}
 	a, b := start("regional-a", "rack-a", "127.0.0.1:0"), start("regional-b", "rack-b", "127.0.0.1:0")
 	defer func() { a.stop(); b.stop() }()
@@ -145,7 +145,7 @@ func testNativeRegionalFailover(t *testing.T, expiry bool) {
 		serverConfig.Generation++
 		clientConfig.IssuedAt = time.Now().Unix()
 		serverConfig.IssuedAt = clientConfig.IssuedAt
-		// The server signs a fresh expiry with every configuration; a fixed one ended this long test at 300 s.
+		// The server signs a fresh expiry with every configuration; a fixed one would end this long test.
 		for _, config := range []*tailnet.NetworkConfiguration{&clientConfig, &serverConfig} {
 			config.ExpiresAt = config.IssuedAt + 300
 			for i := range config.Peers[0].Scopes {

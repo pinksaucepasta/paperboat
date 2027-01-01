@@ -44,6 +44,9 @@ func TestIngressProjectionRejectsInvalidTargetAndExpiry(t *testing.T) {
 	}{
 		{"remote target", func(d *wire.IngressDecision) { d.Binding.OriginAddress = "192.0.2.1:3000" }},
 		{"dns target", func(d *wire.IngressDecision) { d.Binding.OriginAddress = "origin.example.com:3000" }},
+		{"typed metadata target of a service", func(d *wire.IngressDecision) {
+			d.Binding.OriginAddress, d.Binding.ServiceID = "169.254.169.254:80", "pn_nas"
+		}},
 		{"expired", func(d *wire.IngressDecision) { d.ExpiresAt = now }},
 		{"excessive authority", func(d *wire.IngressDecision) { d.ExpiresAt = now.Add(time.Minute) }},
 		{"missing generation", func(d *wire.IngressDecision) { d.Binding.RouteGeneration = 0 }},
@@ -71,6 +74,18 @@ func TestIngressProjectionRejectsInvalidTargetAndExpiry(t *testing.T) {
 	}
 	if d.Binding.TLSCASHA256 != strings.Repeat("ab", 32) || d.Binding.TLSServerName != "origin.example.com" {
 		t.Fatal("TLS policy changed")
+	}
+}
+
+// The way to another device opens only for a published service's own address.
+func TestIngressProjectionOpensAnotherDeviceAsAService(t *testing.T) {
+	now := time.Now().UTC()
+	for _, address := range []string{"192.168.31.20:8443", "[fd00::20]:8443", "nas.example.test:8443"} {
+		d := projectionFixture(now)
+		d.Binding.OriginAddress, d.Binding.ServiceID = address, "pn_nas"
+		if err := completeIngressProjection(&d, now); err != nil || d.Binding.OriginAddress != address {
+			t.Errorf("%s: %q, %v", address, d.Binding.OriginAddress, err)
+		}
 	}
 }
 

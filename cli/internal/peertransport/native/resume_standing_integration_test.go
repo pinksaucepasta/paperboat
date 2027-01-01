@@ -17,10 +17,9 @@ import (
 	"tailscale.com/tstest/integration"
 )
 
-// a test VM update check: the held terminal's resume was refused on the client at stream_authorize ("internal") because
-// its access session had left the signed scope (native scope admission: resource_found=false), although the host's
-// standing rule for the peer was still in force, which is what admits the resume on the host. The client must dial
-// with the same standing rule, and a withdrawn standing rule must still refuse it.
+// A held terminal's resume must not be refused on the client because its access session has left the signed scope:
+// the host's standing rule for the peer is still in force and admits the resume there. The client must dial with
+// the same standing rule, and a withdrawn standing rule must still refuse it.
 func TestResumeFallsBackToTheHostsStandingRule(t *testing.T) {
 	testleak.Check(t)
 	t.Setenv("IN_TS_TEST", "true")

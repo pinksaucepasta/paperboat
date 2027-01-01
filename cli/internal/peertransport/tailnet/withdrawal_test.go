@@ -5,8 +5,8 @@ import (
 	"time"
 )
 
-// F5-10, close then cut: a withdrawn peer is refused new streams at once, keeps its packet path while its open
-// sessions close (so their closes reach it), and loses the path when they have closed or the grace passed.
+// Close then cut: a withdrawn peer is refused new streams at once, keeps its packet path while its open sessions
+// close (so their closes reach it), and loses the path when they have closed or the grace passed.
 func TestWithdrawnPeerIsRefusedAtOnceAndCutAfterItsSessionsCloseOrTheGrace(t *testing.T) {
 	previous := withdrawalGrace
 	withdrawalGrace = 300 * time.Millisecond

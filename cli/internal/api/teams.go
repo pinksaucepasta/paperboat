@@ -2,7 +2,6 @@ package api
 
 import (
 	"context"
-	"errors"
 	"net/http"
 	"net/url"
 	"time"
@@ -74,6 +73,7 @@ type TeamTerminalSessionGrant struct {
 type TeamCreateRequest struct {
 	OperationID string `json:"operation_id"`
 	TeamID      string `json:"team_id"`
+	Name        string `json:"name,omitempty"` // the team ID when empty
 	Seats       int    `json:"seats,omitempty"`
 	Interval    string `json:"interval,omitempty"`
 	SuccessURL  string `json:"success_url,omitempty"`
@@ -156,33 +156,28 @@ type TeamPage[T any] struct {
 	Total      int    `json:"total"`
 }
 
-// teamPagesMax is a safety cap on one list walk (200 rows a page): 20,000 rows, room for a 10,000-member team.
-const teamPagesMax = 100
-
 func allTeamRows[T any](ctx context.Context, c *Client, id, list string) ([]T, error) {
-	var rows []T
-	cursor := ""
-	for range teamPagesMax {
-		query := url.Values{"limit": {"200"}}
-		if cursor != "" {
-			query.Set("cursor", cursor)
-		}
-		var page TeamPage[T]
-		if err := c.do(ctx, http.MethodGet, "/v1/teams/"+url.PathEscape(id)+"/"+list+"?"+query.Encode(), nil, &page); err != nil {
-			return nil, err
-		}
-		rows = append(rows, page.Items...)
-		if page.NextCursor == "" {
-			return rows, nil
-		}
-		cursor = page.NextCursor
-	}
-	return nil, errors.New("the team list is too long to read; narrow it with the console")
+	return collectCursor[T](ctx, c, "/v1/teams/"+url.PathEscape(id)+"/"+list, nil)
 }
 
 // ListTeamMembers reads every row of the list, page by page. ListTeamGrants and ListTeamMachines do the same.
 func (c *Client) ListTeamMembers(ctx context.Context, id string) ([]TeamMember, error) {
 	return allTeamRows[TeamMember](ctx, c, id, "members")
+}
+
+// TeamRepository is a config repository the team connected; AccessToken: machines read it with a key the team pasted.
+type TeamRepository struct {
+	DisplayName string `json:"display_name"`
+	AccessToken bool   `json:"access_token"`
+}
+
+// TeamRepositories is for owners and admins.
+func (c *Client) TeamRepositories(ctx context.Context, id string) ([]TeamRepository, error) {
+	var out struct {
+		Items []TeamRepository `json:"items"`
+	}
+	err := c.do(ctx, http.MethodGet, "/v1/teams/"+url.PathEscape(id)+"/config-repositories", nil, &out)
+	return out.Items, err
 }
 func (c *Client) ListTeamGrants(ctx context.Context, id string) ([]TeamGrant, error) {
 	return allTeamRows[TeamGrant](ctx, c, id, "grants")
@@ -305,7 +300,7 @@ func (c *Client) TeamInvitations(ctx context.Context, team string) ([]TeamInvita
 	return items, err
 }
 
-// TeamInvitationsPage reads at most maxItems pending invitations (0: all) and the server's total (PQ-04).
+// TeamInvitationsPage reads at most maxItems pending invitations (0: all) and the server's total.
 func (c *Client) TeamInvitationsPage(ctx context.Context, team string, extra url.Values, maxItems int) ([]TeamInvitation, int, error) {
 	path := "/v1/team-invitations"
 	filters := url.Values{"state": {"pending"}}
@@ -317,7 +312,7 @@ func (c *Client) TeamInvitationsPage(ctx context.Context, team string, extra url
 	if q := extra.Get("q"); q != "" {
 		filters.Set("q", q)
 	}
-	return collectOffsetInventoryPage[TeamInvitation](ctx, c, path, "items", filters, maxItems)
+	return collectOffsetInventoryPage[TeamInvitation](ctx, c, path, filters, maxItems)
 }
 func (c *Client) GetTeamInvitation(ctx context.Context, id string) (TeamInvitation, error) {
 	var out TeamInvitation

@@ -61,9 +61,11 @@ type MeterBinding struct {
 	PeerAccountID string
 	// SessionAccountID is the account the session proved, online or offline: the flow log names it on a refusal.
 	SessionAccountID string
-	// PeerEndpointID is the endpoint the session proved; Target is the flow log's target (flowTarget). Session ends
-	// when the native session does.
+	// PeerEndpointID is the endpoint the session proved; Target and Exit are the flow log's (flowTarget), Workspace
+	// the credential's. Session ends when the native session does.
 	PeerEndpointID, Target string
+	Workspace              string
+	Exit                   bool
 	Session                context.Context
 	Reverse                bool
 	Carriage               *tailnet.PeerCarriage // what carried the stream's bytes
@@ -79,10 +81,11 @@ func (s *Session) MeterIncoming(conn net.Conn, header streamauth.Header, accessS
 		return conn
 	}
 	peerAccountID := ""
-	if header.Offline {
+	if header.Offline && header.Consumer != peerconsumer.PrivateTCP { // an exit node's stream has an access session
 		peerAccountID = s.binding.AccountID
 	}
-	return s.owner.meterIncoming(conn, MeterBinding{AccessSessionID: accessSessionID, StreamID: header.StreamID, Consumer: header.Consumer, PeerAccountID: peerAccountID, SessionAccountID: s.binding.AccountID, PeerEndpointID: s.binding.EndpointID, Target: flowTarget(header), Session: s.sessionContext(), Reverse: reverse, Carriage: s.owner.authority.PeerCarriage(s.peerID)})
+	target, exit := flowTarget(header)
+	return s.owner.meterIncoming(conn, MeterBinding{AccessSessionID: accessSessionID, StreamID: header.StreamID, Consumer: header.Consumer, PeerAccountID: peerAccountID, SessionAccountID: s.binding.AccountID, PeerEndpointID: s.binding.EndpointID, Target: target, Exit: exit, Workspace: credentialWorkspace(header.Credential), Session: s.sessionContext(), Reverse: reverse, Carriage: s.owner.authority.PeerCarriage(s.peerID)})
 }
 
 // sessionContext ends when the native session's QUIC connection does.
@@ -156,6 +159,14 @@ func DatagramsFromContext(ctx context.Context) *udpflow.Mux {
 	return nil
 }
 
+// PathFromContext is Path of the session ContextWithPeer named, "" without one.
+func PathFromContext(ctx context.Context) string {
+	if s, ok := ctx.Value(datagramsContextKey{}).(*Session); ok {
+		return s.Path()
+	}
+	return ""
+}
+
 // PeerFromContext returns the peer ContextWithPeer named.
 func PeerFromContext(ctx context.Context) (Peer, bool) {
 	peer, ok := ctx.Value(peerContextKey{}).(Peer)
@@ -217,14 +228,17 @@ func (s *Session) Accept(ctx context.Context) (net.Conn, error) {
 // OpenAuthorized sends the canonical operation credential before exposing the
 // stream. Network admission and application authorization remain independent.
 func (s *Session) OpenAuthorized(ctx context.Context, header streamauth.Header, accessSessionID, capability string) (net.Conn, error) {
+	if header.Offline {
+		return s.OpenOffline(ctx, header)
+	}
 	resource := accessSessionID
 	if !s.owner.authority.Allows(s.peerID, resource, capability, "dial") {
 		// An access session this document does not hold (a new operation's, committed after the last refresh; a
 		// resume's that left the signed scope) is admitted on the host by its standing rule for this peer
 		// (standingResource); the client dials on the same rule, and only a withdrawn rule refuses it here.
 		resource = s.dialStandingResource(header, capability)
-		// F21-164: 50 viewers joining at once, the client's own signed state lagged the access sessions just issued
-		// and 14 dials were refused here (scope_rejected) before the host was asked. Read-your-writes, as the host does.
+		// The client's own signed state can lag an access session just issued (many viewers joining at once) and
+		// would refuse the dial (scope_rejected) before the host is asked. Read-your-writes, as the host does.
 		if resource == "" && s.owner.refreshAuthority != nil && s.refreshUntilAllowed(ctx, accessSessionID, capability, "dial") == nil && s.owner.authority.Allows(s.peerID, accessSessionID, capability, "dial") {
 			resource = accessSessionID
 		}
@@ -266,10 +280,9 @@ func (s *Session) AcceptAuthorized(ctx context.Context, authorize func(context.C
 	return s.Admit(ctx, connection, authorize)
 }
 
-// Admit is the admission half of AcceptAuthorized for a stream Accept already returned. A listener calls it from the
-// stream's own goroutine: admission reads the credential header and asks the server, so doing it inside the accept
-// loop admitted one stream at a time (about two seconds each; a client got ~44 terminals through before their
-// credentials expired, F21-164).
+// Admit is the admission half of AcceptAuthorized for a stream Accept already returned. A listener calls it from
+// the stream's own goroutine: admission reads the credential header and asks the server, so doing it inside the
+// accept loop would admit one stream at a time, and later clients' credentials would expire while they wait.
 func (s *Session) Admit(ctx context.Context, connection net.Conn, authorize func(context.Context, streamauth.Header) (string, error)) (net.Conn, streamauth.Header, error) {
 	encoded, err := readAuthorizationHeader(connection)
 	if err != nil {
@@ -343,8 +356,8 @@ func readAuthorizationHeader(connection net.Conn) ([]byte, error) {
 // zero when it did not parse) and its nativeflow reason.
 func (s *Session) rejectAuthorizedStream(connection net.Conn, header streamauth.Header, reason string, err error) (net.Conn, streamauth.Header, error) {
 	s.Deny(header, reason)
-	// The refusal reaches the client as one stream code; the host log keeps why (F21-02). No error text: it may
-	// carry verifier detail.
+	// The refusal reaches the client as one stream code; the host log keeps why. No error text: it may carry
+	// verifier detail.
 	diagnosticlog.TryWarn("native stream admission refused", "reason", reason, "server_clock_offset", serverclock.Offset().String())
 	code := AdmissionDenied
 	var refusal *AdmissionRefusal
@@ -523,9 +536,9 @@ func closeSendSide(stream *quic.Stream) error {
 
 func (c *streamConn) CloseWrite() error { return closeSendSide(c.Stream) }
 
-// Close closes both directions. quic-go's Stream.Close sends only the FIN: bytes the peer had already sent stayed unread
-// in the stream and held the shared association's connection window, so after 10 terminals were closed mid-burst every
-// other terminal and new viewer on that peer stalled (F21-164). CancelRead returns that credit and stops the sender.
+// Close closes both directions. quic-go's Stream.Close sends only the FIN: bytes the peer has already sent would
+// stay unread in the stream and hold the shared association's connection window, stalling every other stream on
+// that peer. CancelRead returns that credit and stops the sender.
 func (c *streamConn) Close() error { c.Stream.CancelRead(0); return closeSendSide(c.Stream) }
 
 // Abort resets the stream in both directions. Close sends a FIN behind the queued data, and a peer that never reads it
@@ -647,14 +660,14 @@ var _ net.Conn = (*streamConn)(nil)
 var _ net.Conn = (*routedConn)(nil)
 var _ interface{ CloseWrite() error } = (*streamConn)(nil)
 
-// authorizeIncoming validates the operation credential, then returns the resource whose signed scope admits the stream:
-// the credential's access session when the host already holds its scope, else the host itself when its standing rule
-// admits the peer, else the access session after an on-demand refresh of the host's signed state (a new, valid operation may have
-// committed after the host's last signed network snapshot). A valid credential whose scope a successful refresh still
-// lacks reads its own write: the host refreshes again for up to scopeCatchUp before it denies (F21-164: 50 viewers joining
-// at once, the signed state lagged the access sessions just issued and 14 joins were denied for good). Concurrent joins
-// share each refresh (Authority.refresh coalesces requests asked before the one in flight).
-// A refusal also returns its flow-log reason: credential (the operation credential was refused), unavailable (it or
+// authorizeIncoming validates the operation credential, then returns the resource whose signed scope admits the
+// stream: the credential's access session when the host already holds its scope, else the host itself when its
+// standing rule admits the peer, else the access session after an on-demand refresh of the host's signed state (a
+// new, valid operation may have committed after the host's last signed network snapshot). A valid credential whose
+// scope a successful refresh still lacks reads its own write: the host refreshes again for up to scopeCatchUp
+// before it denies, because the signed state can lag access sessions just issued when many viewers join at once.
+// Concurrent joins share each refresh (Authority.refresh coalesces requests asked before the one in flight). A
+// refusal also returns its flow-log reason: credential (the operation credential was refused), unavailable (it or
 // the signed state could not be checked now) or scope (the signed state does not admit the peer here).
 func (s *Session) authorizeIncoming(ctx context.Context, header streamauth.Header, capability string, authorize func(context.Context, streamauth.Header) (string, error)) (string, string, error) {
 	resourceID, err := authorize(ctx, header)
@@ -687,9 +700,9 @@ func (s *Session) authorizeIncoming(ctx context.Context, header streamauth.Heade
 }
 
 // refuseScope refuses a stream whose peer the signed network does not allow, and asks for a fresh network so the
-// peer's next stream finds it: a machine installed again waited for its idle renewal (up to 49 minutes in X-41) while
-// the peer's streams were refused about thirty times a minute.
-// scopeRefusalRefreshSpacing bounds the requests: one per peer-refusal storm, not one per refused stream.
+// peer's next stream finds it: without that a machine installed again waits for the host's idle renewal, which can
+// be most of an hour. scopeRefusalRefreshSpacing bounds the requests: one per peer-refusal storm, not one per
+// refused stream.
 const scopeRefusalRefreshSpacing = 10 * time.Second
 
 func (s *Session) refuseScope() error {

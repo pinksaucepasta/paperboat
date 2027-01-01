@@ -11,9 +11,9 @@ import (
 	"github.com/quic-go/quic-go"
 )
 
-// F21-164: closing a stream the peer is still sending on must give its unread bytes back to the shared connection window.
-// Before, Close sent only the FIN; 10 terminals closed mid-burst filled the window and every other stream on the peer
-// stalled. Here one closed stream holds the whole window; another stream must still deliver.
+// Closing a stream the peer is still sending on must give its unread bytes back to the shared connection window;
+// with only a FIN, terminals closed mid-burst would fill the window and stall every other stream on the peer. Here
+// one closed stream holds the whole window; another stream must still deliver.
 func TestCloseReturnsUnreadBytesToTheConnectionWindow(t *testing.T) {
 	for _, accept := range []bool{false, true} {
 		t.Run(map[bool]string{false: "streamConn", true: "routedConn"}[accept], func(t *testing.T) { closeReturnsCredit(t, accept) })

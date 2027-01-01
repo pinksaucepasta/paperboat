@@ -27,6 +27,7 @@ func TestServiceTargetsCompileAndRefuse(t *testing.T) {
 	}
 	for src, code := range map[string]string{
 		`{"rules": [{"src": ["*"], "dst": ["machine:*"], "allow": ["publish_service"]}]}`: "deny_only",
+		`{"rules": [{"src": ["*"], "dst": ["machine:*"], "allow": ["public_tunnel"]}]}`:   "deny_only",
 		`{"rules": [{"src": ["*"], "dst": ["machine:*"], "deny": ["exit_node"]}]}`:        "allow_only",
 	} {
 		_, _, errs := Validate([]byte(src), team(), Limits{})
@@ -183,6 +184,42 @@ func TestPublishServiceDefaultAndDeny(t *testing.T) {
 	}
 }
 
+func TestPublicTunnelFollowsTunnelManageUntilDenied(t *testing.T) {
+	c := mustCompile(t, `{"rules": [
+		{"src": ["*"], "dst": ["machine:runner", "machine:db1", "machine:web1"], "allow": ["tunnel_manage"]},
+		{"src": ["*"], "dst": ["machine:db1"], "deny": ["public_tunnel"]}]}`, team())
+	for _, x := range []struct {
+		account, machine string
+		want             bool
+		reason           string
+	}{
+		{"bo", "m-runner", true, "rule"},
+		{"bo", "m-db1", false, "denied_by_rule"},
+		{"cy", "m-web1", true, "rule"}, // cy's own personal machine
+		{"bo", "m-web1", false, "no_rule"},
+	} {
+		if d := c.Decide(x.account, machine(x.machine), ActionPublicTunnel, 0); d.Allowed != x.want || d.Reason != x.reason {
+			t.Errorf("%s public tunnel on %s: %+v", x.account, x.machine, d)
+		}
+	}
+	if !c.Decide("bo", machine("m-db1"), ActionTunnelManage, 0).Allowed {
+		t.Error("denying public tunnels took the private ones too")
+	}
+	inv := team()
+	inv.Machines[2].Off = []string{ActionPublicTunnel}
+	c = mustCompile(t, `{"rules": [{"src": ["*"], "dst": ["machine:web1"], "allow": ["tunnel_manage"]}]}`, inv)
+	if c.Decide("cy", machine("m-web1"), ActionPublicTunnel, 0).Allowed {
+		t.Error("the home policy's deny (Off) holds in the team")
+	}
+	if c = mustCompile(t, `{"rules": []}`, team()); c.Decide("bo", machine("m-runner"), ActionPublicTunnel, 0).Allowed {
+		t.Error("public without tunnel_manage")
+	}
+	p := mustCompile(t, `{"rules": [{"src": ["*"], "dst": ["machine:ci"], "deny": ["public_tunnel"]}]}`, personal())
+	if p.Decide("ana", machine("m-ci"), ActionPublicTunnel, 0).Allowed || !p.Decide("ana", machine("m-laptop"), ActionPublicTunnel, 0).Allowed {
+		t.Error("personal public tunnel deny")
+	}
+}
+
 func TestServiceRowsAndStoredNames(t *testing.T) {
 	src := `{"allow_private_access": true, "rules": [
 		{"src": ["*"], "dst": ["service:db1/nas", "service:web1/*", "service:*"], "allow": ["private_access"]},
@@ -279,5 +316,233 @@ func TestAPortDenyHoldsUnderEveryName(t *testing.T) {
 		if got := decide(x.deny, x.target, x.port); got.Allowed != x.want || !x.want && got.Reason != "denied_by_rule" {
 			t.Errorf("deny %q, %+v port %d: %+v, want allowed %v", x.deny, x.target, x.port, got, x.want)
 		}
+	}
+}
+
+// lanInventory is team() with a range on cy's network and two devices of it published on their own: cam in the range, nas on
+// another machine.
+func lanInventory() Inventory {
+	inv := team()
+	inv.Services[0].Target, inv.Services[1].Target = "192.168.31.60", "192.168.31.0/24"
+	inv.Services = append(inv.Services, Service{ID: "sv-cam", Name: "cam", MachineID: "m-web1", Kind: "host", Target: "192.168.31.50", Publisher: "cy"})
+	return inv
+}
+
+func TestAddressTargetsAreChecked(t *testing.T) {
+	for dst, code := range map[string]string{
+		"service:web1/lan/192.168.31.50":                   "",
+		"service:web1/lan/192.168.31.0/28":                 "",
+		"service:web1/lan/192.168.31.0/24":                 "",
+		"service:cy@example.test/web1/lan/192.168.31.50":   "",
+		"service:cy@example.test/web1/lan/192.168.31.0/28": "",
+		"service:web1/lan/192.168.32.50":                   "invalid_address", // outside
+		"service:web1/lan/192.168.0.0/16":                  "invalid_address", // wider
+		"service:web1/lan/192.168.31.5/28":                 "invalid_address", // host bits
+		"service:web1/lan/192.168.31.50/32":                "invalid_address", // an IP is written alone
+		"service:web1/lan/::ffff:192.168.31.50":            "invalid_address",
+		"service:web1/lan/fd00::1":                         "invalid_address",
+		"service:web1/lan/192.168.31":                      "invalid_address",
+		"service:web1/lan/*":                               "invalid_address",
+		"service:db1/nas/192.168.31.60":                    "invalid_address", // a Device
+		"service:runner/app/192.168.31.60":                 "invalid_address", // an App
+		"service:web1/*/192.168.31.50":                     "invalid_target",
+		"service:*/192.168.31.50":                          "invalid_target",
+		"service:web1/nope/192.168.31.50":                  "unknown_service",
+		"service:web1/nope/192.168.31.0/28":                "unknown_service",
+		"service:nope/lan/192.168.31.50":                   "unknown_machine",
+		"service:web1/192.168.31.50":                       "unknown_service",
+	} {
+		_, _, errs := Validate([]byte(`{"allow_private_access": true, "rules": [{"src": ["*"], "dst": ["`+dst+`"], "allow": ["private_access"], "ports": [22]}]}`), lanInventory(), Limits{})
+		if code == "" && len(errs) > 0 || code != "" && !slices.Equal(codes(errs), []string{"/rules/0/dst/0 " + code}) {
+			t.Errorf("%s: %v, want %q", dst, errs, code)
+		}
+		if code == "invalid_address" && !strings.Contains(errs[0].Message, dst) {
+			t.Errorf("%s: the message does not name the entry: %s", dst, errs[0].Message)
+		}
+	}
+}
+
+// A rule on addresses of a network is about them, whichever way they are named: an allow opens nothing beside them, a deny
+// closes them for whoever has the network, as a deny on a Device there does.
+func TestAddressRulesDecide(t *testing.T) {
+	const net = `"service:web1/lan`
+	allow := func(dst, more string) string {
+		return `{"src": ["user:bo@example.test"], "dst": [` + dst + `"], "allow": ["private_access"]` + more + `}`
+	}
+	deny := func(dst, more string) string {
+		return `{"src": ["user:bo@example.test"], "dst": [` + dst + `"], "deny": ["private_access"]` + more + `}`
+	}
+	for _, x := range []struct {
+		name  string
+		rules []string
+		at    string // address or range; "" the network
+		port  int
+		want  bool
+	}{
+		{"one IP", []string{allow(net+"/192.168.31.50", "")}, "192.168.31.50", 22, true},
+		{"one IP, the next one", []string{allow(net+"/192.168.31.50", "")}, "192.168.31.51", 22, false},
+		{"one IP, the network is seen", []string{allow(net+"/192.168.31.50", "")}, "", 0, true},
+		{"one IP, its port", []string{allow(net+"/192.168.31.50", `, "ports": [22]`)}, "192.168.31.50", 22, true},
+		{"one IP, another port", []string{allow(net+"/192.168.31.50", `, "ports": [22]`)}, "192.168.31.50", 80, false},
+		{"a range", []string{allow(net+"/192.168.31.0/28", "")}, "192.168.31.15", 22, true},
+		{"a range, after it", []string{allow(net+"/192.168.31.0/28", "")}, "192.168.31.16", 22, false},
+		{"the network without one IP", []string{allow(net, ""), deny(net+"/192.168.31.50", "")}, "192.168.31.50", 22, false},
+		{"the network without one IP, the next", []string{allow(net, ""), deny(net+"/192.168.31.50", "")}, "192.168.31.51", 22, true},
+		{"the network without a port of one IP", []string{allow(net, ""), deny(net+"/192.168.31.50", `, "ports": [80]`)}, "192.168.31.50", 22, true},
+		{"a range without one IP", []string{allow(net+"/192.168.31.48/28", ""), deny(net+"/192.168.31.50", "")}, "192.168.31.50", 22, false},
+		{"a range without one IP, the next", []string{allow(net+"/192.168.31.48/28", ""), deny(net+"/192.168.31.50", "")}, "192.168.31.51", 22, true},
+		{"one IP of a denied range", []string{allow(net+"/192.168.31.50", ""), deny(net+"/192.168.31.48/28", "")}, "192.168.31.50", 22, false},
+		{"one denied IP: nothing is left to see", []string{allow(net+"/192.168.31.50", ""), deny(net+"/192.168.31.50", "")}, "", 0, false},
+		{"one IP of a denied network", []string{allow(net+"/192.168.31.50", ""), deny(net, "")}, "192.168.31.50", 22, false},
+		{"the network without a Device", []string{allow(net, ""), deny(`"service:web1/cam`, "")}, "192.168.31.50", 22, false},
+	} {
+		c := mustCompile(t, `{"allow_private_access": true, "rules": [`+strings.Join(x.rules, ",")+`]}`, lanInventory())
+		if d := c.Decide("bo", Target{Kind: "service", ID: "sv-lan", Range: x.at}, ActionPrivateAccess, x.port); d.Allowed != x.want {
+			t.Errorf("%s: %+v, want allowed %v", x.name, d, x.want)
+		}
+	}
+	// The Device at a denied IP is closed too, also to who published it; the rule on an IP opens no Device.
+	c := mustCompile(t, `{"allow_private_access": true, "rules": [{"src": ["user:cy@example.test"], "dst": ["service:web1/lan/192.168.31.50"], "deny": ["private_access"]}, `+allow(net+"/192.168.31.50", "")+`],
+	 "tests": [{"src": "user:bo@example.test", "dst": "service:web1/lan/192.168.31.50", "allow": ["private_access:22"]},
+	  {"src": "user:bo@example.test", "dst": "service:web1/lan/192.168.31.51", "deny": ["private_access"]}]}`, lanInventory())
+	if d := c.Decide("cy", service("sv-cam"), ActionPrivateAccess, 22); d.Reason != "denied_by_rule" {
+		t.Errorf("the Device at a denied IP: %+v", d)
+	}
+	if d := c.Decide("bo", service("sv-cam"), ActionPrivateAccess, 22); d.Allowed {
+		t.Errorf("a rule on an IP opened a Device: %+v", d)
+	}
+	if who := c.WhoCan(service("sv-lan"), ActionPrivateAccess); len(who) != 2 || who[0].Target != "service:web1/lan/192.168.31.50" || who[1].Target != "service:web1/lan" {
+		t.Errorf("who can: %+v", who)
+	}
+	// bo published nas; of web1 the network is known, not the Device in it.
+	if seen := c.SeenBy("bo").x.inv.Services; len(seen) != 2 || seen[0].ID != "sv-nas" || seen[1].ID != "sv-lan" {
+		t.Errorf("seen: %+v", seen)
+	}
+}
+
+func TestAddressRulesAreStoredAndCompared(t *testing.T) {
+	inv := lanInventory()
+	src := `{"allow_private_access": true, "rules": [{"src": ["user:bo@example.test"], "dst": ["service:web1/lan"], "allow": ["private_access"]},
+	 {"src": ["user:bo@example.test"], "dst": ["service:web1/lan/192.168.31.50", "service:web1/lan/192.168.31.0/28"], "deny": ["private_access"]}]}`
+	c := mustCompile(t, src, inv)
+	if rows := c.Store().Rows; rows[1].TargetID != "sv-lan" || rows[1].TargetRange != "192.168.31.50" || rows[2].TargetRange != "192.168.31.0/28" || rows[0].TargetRange != "" {
+		t.Fatalf("%+v", rows)
+	}
+	before := mustCompile(t, `{"allow_private_access": true, "rules": [{"src": ["user:bo@example.test"], "dst": ["service:web1/lan"], "allow": ["private_access"]}]}`, inv)
+	var got []string
+	for _, x := range Changes(before, c) {
+		got = append(got, x.Change+" "+x.Target+" "+x.Ports)
+	}
+	if !slices.Equal(got, []string{"lost service:web1/lan/192.168.31.0/28 1-65535", "lost service:web1/lan/192.168.31.50 1-65535"}) {
+		t.Fatalf("changes %v", got)
+	}
+	if again := Changes(c, c); len(again) != 0 {
+		t.Fatalf("changes of the same policy: %+v", again)
+	}
+	in, err := Internalize([]byte(src), inv)
+	if err != nil || !strings.Contains(string(in), `"service:#sv-lan/192.168.31.50"`) || !strings.Contains(string(in), `"service:#sv-lan/192.168.31.0/28"`) {
+		t.Fatalf("%v\n%s", err, in)
+	}
+	inv.Services[1].Name = "office"
+	out, err := Externalize(in, inv)
+	if err != nil || !strings.Contains(string(out), `"service:web1/office/192.168.31.50"`) || !strings.Contains(string(out), `"service:web1/office/192.168.31.0/28"`) || LosesDeny(in, inv) {
+		t.Fatalf("renamed: %v\n%s", err, out)
+	}
+	// Unpublished, the denies stay and hold for the Device published there, and the file can be stored again.
+	inv.Services[1] = Service{ID: "sv-lan", MachineID: "m-web1", Kind: "subnet", Target: "192.168.31.0/24", Gone: true}
+	out, err = Externalize(in, inv)
+	if err != nil || !strings.Contains(string(out), `"service:web1/192.168.31.0/24/192.168.31.50"`) || strings.Contains(string(out), `"allow"`) {
+		t.Fatalf("unpublished: %v\n%s", err, out)
+	}
+	if d := mustCompile(t, string(out), inv).Decide("bo", service("sv-cam"), ActionPrivateAccess, 22); d.Reason != "denied_by_rule" {
+		t.Fatalf("unpublished: %+v", d)
+	}
+	if again, err := Internalize(out, inv); err != nil || !strings.Contains(string(again), `"service:#sv-lan/192.168.31.0/28"`) {
+		t.Fatalf("stored again: %v\n%s", err, again)
+	}
+}
+
+// A deny on a Device closes its IP to whoever has the network: the changes and what somebody can do say so.
+func TestADeniedDeviceIsLeftOutOfItsNetwork(t *testing.T) {
+	inv := lanInventory()
+	const allow = `{"src": ["user:bo@example.test"], "dst": ["service:web1/lan"], "allow": ["private_access"]}`
+	before := mustCompile(t, `{"allow_private_access": true, "rules": [`+allow+`]}`, inv)
+	c := mustCompile(t, `{"allow_private_access": true, "rules": [`+allow+`,
+	 {"src": ["user:bo@example.test", "user:cy@example.test"], "dst": ["service:web1/cam"], "deny": ["private_access"], "ports": [22]},
+	 {"src": ["user:bo@example.test"], "dst": ["service:web1/lan/192.168.31.0/28"], "deny": ["private_access"]}]}`, inv)
+	except := func(c Compiled, account string) []string {
+		for _, a := range c.WhatCan(account) {
+			if a.Target == "service:web1/lan" {
+				return a.Except
+			}
+		}
+		t.Fatalf("%s: the network is not listed", account)
+		return nil
+	}
+	if got := except(c, "bo"); !slices.Equal(got, []string{"service:web1/lan/192.168.31.0/28", "service:web1/cam 22"}) {
+		t.Errorf("bo reaches the network except %q", got)
+	}
+	if got := except(c, "cy"); !slices.Equal(got, []string{"service:web1/cam 22"}) { // who published it
+		t.Errorf("cy reaches the network except %q", got)
+	}
+	if got := except(before, "bo"); got != nil {
+		t.Errorf("nothing is denied, except %q", got)
+	}
+	var lost []string
+	for _, x := range Changes(before, c) {
+		if strings.HasPrefix(x.Target, "service:web1/lan") {
+			lost = append(lost, x.Change+" "+x.Subject+" "+x.Target+" "+x.Ports)
+		}
+	}
+	for _, want := range []string{"lost user:bo@example.test service:web1/lan/192.168.31.50 1-65535", "gained user:bo@example.test service:web1/lan/192.168.31.50 1-21,23-65535",
+		"lost user:bo@example.test service:web1/lan/192.168.31.0/28 1-65535", "lost user:cy@example.test service:web1/lan/192.168.31.50 1-65535"} {
+		if !slices.Contains(lost, want) {
+			t.Errorf("the changes leave out %q: %q", want, lost)
+		}
+	}
+}
+
+// What the server stores of a scope without ports is what DecideToken explains.
+func TestScopesWithoutPortsStoreTheDefault(t *testing.T) {
+	c := mustCompile(t, `{"tags": {"tag:ci": ["machine:runner"]}}`, team())
+	for dst, want := range map[string]string{"machine:db1": "80,443,1024-65535", "machine:*": "80,443,1024-65535", "tag:ci": "80,443,1024-65535", "service:db1/nas": "1-65535"} {
+		scope := []ScopeEntry{{Dst: []string{dst}, Allow: []string{"private_access"}}}
+		rows, errs := c.TokenScopeRows(scope)
+		grants, _ := c.compileScope(scope, false)
+		if len(errs) > 0 || portsLabel(rows[0].Ports) != want || portsLabel(grants[0].Ports) != want {
+			t.Errorf("%s: %v, stored %v, explained %v, want %s", dst, errs, rows, grants, want)
+		}
+	}
+}
+
+func TestAddressesInScopes(t *testing.T) {
+	inv := lanInventory()
+	inv.Tokens = []Token{{ID: "t1", Creator: "cy", Scope: []ScopeEntry{{Dst: []string{"service:web1/lan/192.168.31.50"}, Allow: []string{"private_access"}}}}}
+	c := mustCompile(t, `{"allow_private_access": true}`, inv)
+	for at, want := range map[string]bool{"192.168.31.50": true, "192.168.31.51": false, "": true} {
+		if d := c.DecideToken("t1", "cy", Target{Kind: "service", ID: "sv-lan", Range: at}, ActionPrivateAccess, 22); d.Allowed != want || !want && d.Reason != "outside_token_scope" {
+			t.Errorf("%q: %+v, want allowed %v", at, d, want)
+		}
+	}
+	if rows, errs := c.TokenScopeRows(inv.Tokens[0].Scope); len(errs) > 0 || rows[0].TargetRange != "192.168.31.50" {
+		t.Errorf("%+v %v", rows, errs)
+	}
+}
+
+// A published port is reached through its name and through what is allowed on its machine, on that port alone.
+func TestWhoCanReachAPublishedPort(t *testing.T) {
+	inv := team()
+	inv.Services = slices.Clone(inv.Services)
+	inv.Services[slices.IndexFunc(inv.Services, func(s Service) bool { return s.ID == "sv-app" })].Port = 8080
+	c := mustCompile(t, `{"allow_private_access": true, "rules": [
+		{"src": ["user:ana@example.test"], "dst": ["service:runner/app"], "allow": ["private_access"]},
+		{"src": ["user:bo@example.test"], "dst": ["machine:runner"], "allow": ["private_access"], "ports": [8080]},
+		{"src": ["user:cy@example.test"], "dst": ["machine:runner"], "allow": ["private_access"], "ports": [5432]}]}`, inv)
+	var who []string
+	for _, a := range c.WhoCan(service("sv-app"), ActionPrivateAccess) {
+		who = append(who, a.Subject)
+	}
+	if slices.Sort(who); !slices.Equal(who, []string{"user:ana@example.test", "user:bo@example.test"}) {
+		t.Fatalf("who can reach the port: %v", who)
 	}
 }

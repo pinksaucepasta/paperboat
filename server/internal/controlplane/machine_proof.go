@@ -28,6 +28,7 @@ type MachineRequestClaims struct {
 	OperationID            string
 	CredentialJTI          string
 	SessionGeneration      int64
+	OwnerTeamID            string // the team that owns the machine; UserID is then only who added it
 }
 
 type canonicalMachineProofClaims struct {
@@ -71,7 +72,7 @@ func (s *EnrollmentService) VerifyMachineRequest(ctx context.Context, identityTo
 	if machine.EnvironmentID != helper.EnvironmentID {
 		return MachineRequestClaims{}, ErrHelperProof
 	}
-	return MachineRequestClaims{MachineID: machine.ID, EnvironmentID: machine.EnvironmentID, UserID: machine.UserID, InstallationGeneration: machine.InstallationGeneration, OperationID: helper.OperationID}, nil
+	return MachineRequestClaims{MachineID: machine.ID, EnvironmentID: machine.EnvironmentID, UserID: machine.UserID, InstallationGeneration: machine.InstallationGeneration, OperationID: helper.OperationID, OwnerTeamID: machine.OwnerTeamID.String}, nil
 }
 
 // waitIdentity is what the database said about a machine-control credential when it was last checked.
@@ -125,7 +126,7 @@ func machineRequestClaims(machine dbsqlc.UserMachine, operation, jti string, ses
 	return MachineRequestClaims{
 		MachineID: machine.ID, EnvironmentID: machine.EnvironmentID, UserID: machine.UserID,
 		InstallationGeneration: machine.InstallationGeneration, OperationID: operation,
-		CredentialJTI: jti, SessionGeneration: sessionGeneration,
+		CredentialJTI: jti, SessionGeneration: sessionGeneration, OwnerTeamID: machine.OwnerTeamID.String,
 	}
 }
 

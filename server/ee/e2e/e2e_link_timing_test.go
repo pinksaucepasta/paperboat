@@ -6,16 +6,16 @@ import (
 	"time"
 )
 
-// TestE2ELinkTiming measures how long links take to serve, stop and survive a restart (tools/loadtest/link_timing.py, which
+// TestE2ELinkTiming measures how long links take to serve, stop and survive a restart (server/ee/e2e/testdata/link_timing.py, which
 // says what each number is) and logs the numbers; it fails only when a link never serves, stops or comes back. By hand:
-// tools/circle-test.sh e2e -run '^TestE2ELinkTiming$', several at once for more runs, on the two commits to compare.
+// RUN='^TestE2ELinkTiming$' tools/ci/job.sh e2e, several at once for more runs, on the two commits to compare.
 func TestE2ELinkTiming(t *testing.T) {
 	e := startE2E(t, []string{"e2e-a"})
 	machine := e.machines[0]
 	e.step("link timing", func() error {
 		for from, to := range map[string]string{
-			filepath.Join(e.root, "tools/loadtest/link_timing.py"): "/home/pbt/link_timing.py",
-			filepath.Join(e.work, "pebble-roots.pem"):              "/home/pbt/roots.pem",
+			filepath.Join(e.root, "server/ee/e2e/testdata/link_timing.py"): "/home/pbt/link_timing.py",
+			filepath.Join(e.work, "pebble-roots.pem"):                      "/home/pbt/roots.pem",
 		} {
 			if _, err := e.run(time.Minute, "docker", "cp", from, e.ctr(machine)+":"+to); err != nil {
 				return err

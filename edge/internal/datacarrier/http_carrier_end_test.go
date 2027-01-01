@@ -14,9 +14,8 @@ import (
 	"github.com/quic-go/quic-go/http3"
 )
 
-// Production carriers are yamux over one HTTP/3 CONNECT request, not native QUIC streams: how the connection under
-// the request ended must still reach Server.End, which runtime_carrier_ended logs. On 2026-11-30 0 of 4 live carrier
-// ends named a QUIC cause.
+// Production carriers are yamux over one HTTP/3 CONNECT request, not native QUIC streams: how the
+// connection under the request ended must still reach Server.End, which runtime_carrier_ended logs.
 func TestHTTP3CONNECTCarrierEndCause(t *testing.T) {
 	for _, test := range []struct {
 		name, want string

@@ -370,3 +370,14 @@ func TestExecRouterListIsPagedAcrossOwners(t *testing.T) {
 		t.Fatalf("manager listed %d of %d", len(all), 3*perOwner)
 	}
 }
+
+func TestAFullExecRouteCacheForgetsOneRoute(t *testing.T) {
+	connections := &Connections{}
+	for i := range maxRoutedExecs + 1 {
+		connections.rememberExec(fmt.Sprint("operation_", i), "generation")
+	}
+	connections.rememberExec(fmt.Sprint("operation_", maxRoutedExecs), "generation") // known: takes no place
+	if len(connections.execs) != maxRoutedExecs || connections.execs[fmt.Sprint("operation_", maxRoutedExecs)] == "" {
+		t.Fatalf("%d routes kept, want %d with the newest", len(connections.execs), maxRoutedExecs)
+	}
+}

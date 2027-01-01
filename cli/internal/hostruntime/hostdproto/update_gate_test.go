@@ -76,8 +76,8 @@ func TestUpdateGateCommitRequiresExactTargetAndNoProbeFields(t *testing.T) {
 	}
 }
 
-// Restored from workerupdate TRK28: the tunnel-scope fence (update_gate.go:139) must reject a
-// zero in any single generation field, on the target, the response, and a commit request.
+// The tunnel-scope fence must reject a zero in any single generation field, on the target, the
+// response and a commit request.
 func TestTRK28ExactGenerationFenceRejectsZeroValues(t *testing.T) {
 	base := updateGateTargetFixture()
 	if base.Scope != UpdateGateScopeTunnel {

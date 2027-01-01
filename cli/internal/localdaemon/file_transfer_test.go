@@ -202,8 +202,8 @@ func (nativeTransferPreparerFunc) PathEligibility(ctx context.Context, _ string)
 	return tailnet.PathDirect, ctx.Done()
 }
 
-// PLAN 3b File transfer modes: an Unlimited stream never uses a Paperboat-hosted relay. It is refused while the
-// only path is one, opens on a direct path, and is closed the moment the path moves to a hosted relay.
+// An Unlimited stream never uses a Paperboat-hosted relay. It is refused while the only path is one, opens on a direct
+// path, and is closed the moment the path moves to a hosted relay.
 func TestUnlimitedTransferStreamsUseOnlyDirectOrOwnRelayPaths(t *testing.T) {
 	now := time.Unix(10_000, 0).UTC()
 	paths := newPathFake(tailnet.PathHostedRelay)

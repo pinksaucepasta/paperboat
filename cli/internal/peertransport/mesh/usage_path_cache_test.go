@@ -8,8 +8,8 @@ import (
 	"tailscale.com/types/key"
 )
 
-// Metered connections asked for the peer's path before and after every read and write, and each answer
-// built magicsock's status of every peer. The path is now computed at most once per usagePathTTL per peer.
+// Metered connections ask for the peer's path before and after every read and write, and each fresh answer builds
+// the status of every peer. The path is computed at most once per usagePathTTL per peer.
 func TestUsagePathIsComputedOncePerTTLPerPeer(t *testing.T) {
 	var cache usagePathCache
 	computes := 0

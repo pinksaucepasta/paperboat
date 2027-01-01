@@ -337,7 +337,7 @@ class SmokeWrapping(unittest.TestCase):
 
     def test_the_vault_lifecycle_check_uses_the_account_vault_commands_not_the_named_vault_parent(self):
         from e2e.fixtures import envsmoke
-        text = (envsmoke.config.DEVICE_SMOKE / 'env_vault_lifecycle.py').read_text()
+        text = (envsmoke.config.CHECKS / 'env_vault_lifecycle.py').read_text()
         self.assertIn("pb('env', *args, '--json'", text)  # `pb env vault` is the named-vault parent since F26
         self.assertNotIn("'env', 'vault'", text)
 
@@ -345,10 +345,10 @@ class SmokeWrapping(unittest.TestCase):
         for keys in (g35.SCOPES_KEYS, g35.TEAM_KEYS, g35.LIFECYCLE_KEYS, g35.REVOKE_KEYS):
             self.assertTrue(keys)
         from e2e.fixtures import envsmoke
-        text = (envsmoke.config.DEVICE_SMOKE / 'env_scopes.py').read_text() + \
-            (envsmoke.config.DEVICE_SMOKE / 'env_team_scopes.py').read_text() + \
-            (envsmoke.config.DEVICE_SMOKE / 'env_vault_lifecycle.py').read_text() + \
-            (envsmoke.config.DEVICE_SMOKE / 'env_revoke_rotation.py').read_text()
+        text = (envsmoke.config.CHECKS / 'env_scopes.py').read_text() + \
+            (envsmoke.config.CHECKS / 'env_team_scopes.py').read_text() + \
+            (envsmoke.config.CHECKS / 'env_vault_lifecycle.py').read_text() + \
+            (envsmoke.config.CHECKS / 'env_revoke_rotation.py').read_text()
         for key in g35.SCOPES_KEYS + g35.TEAM_KEYS + g35.LIFECYCLE_KEYS + g35.REVOKE_KEYS:
             self.assertIn(f"'{key}'", text)
 

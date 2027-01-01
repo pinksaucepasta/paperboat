@@ -239,9 +239,9 @@ func saveLocalTrust(request Request, keys []api.E2EEKey, keyID string) {
 	}
 }
 
-// ResolveSavedLocal is ResolveLocal without Paperboat: this endpoint's stored certificate verified against the trust
-// last verified with Paperboat, so a daemon restarted while Paperboat is unreachable starts sessions like one that
-// kept running (F21-01). Callers confirm it with Paperboat in the background (Cache.ResolveLocal).
+// ResolveSavedLocal is ResolveLocal without Paperboat: this endpoint's stored certificate verified against the
+// trust last verified with Paperboat, so a daemon restarted while Paperboat is unreachable starts sessions like
+// one that kept running. Callers confirm it with Paperboat in the background (Cache.ResolveLocal).
 func ResolveSavedLocal(request Request) (Authority, error) {
 	if request.AccountID == "" || request.CLIClientSessionID == "" || request.Now.IsZero() {
 		return Authority{}, ErrInvalid

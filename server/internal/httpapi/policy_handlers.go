@@ -3,20 +3,21 @@ package httpapi
 import (
 	"context"
 	"errors"
+	"github.com/pinksaucepasta/paperboat/shared/paging"
 	"net/http"
 	"strconv"
 
 	"github.com/pinksaucepasta/paperboat/server/internal/teams"
 )
 
-// policyAPI is the workspace policy (PLAN F18; contract in shared/policy/README.md).
+// policyAPI is the workspace policy (contract in shared/policy/README.md).
 type policyAPI interface {
 	Policy(context.Context, string, string, uint64) (teams.PolicyView, error)
 	ValidatePolicy(context.Context, string, string, []byte) (teams.PolicyValidation, error)
 	SavePolicy(context.Context, string, string, teams.PolicySaveRequest) (teams.PolicyView, error)
 	RestorePolicy(context.Context, string, string, teams.PolicyRestoreRequest) (teams.PolicyView, error)
 	ExplainPolicy(context.Context, string, string, teams.PolicyExplainRequest) (teams.PolicyExplanation, error)
-	PolicyVersions(context.Context, string, string, int, string) (teams.Page[teams.PolicyVersion], error)
+	PolicyVersions(context.Context, string, string, int, string) (paging.Page[teams.PolicyVersion], error)
 	SetMachineTags(context.Context, string, string, string, teams.MachineTagsRequest) (teams.MachineTagsView, error)
 	WorkspaceTagList(context.Context, string, string) (teams.WorkspaceTags, error)
 }
@@ -54,20 +55,12 @@ func policyHandler(service policyAPI, kind string) http.HandlerFunc {
 			}
 			out, err = service.Policy(r.Context(), account, ws, version)
 		case "versions":
-			limit := 0
-			if v := r.URL.Query().Get("limit"); v != "" {
-				if limit, err = strconv.Atoi(v); err != nil {
-					writeError(w, r, http.StatusBadRequest, "invalid_request", "limit is a number from 1 to 200.")
-					return
-				}
+			limit, limitErr := paging.Limit(r.URL.Query())
+			if limitErr != nil {
+				writeError(w, r, http.StatusBadRequest, "invalid_request", "limit is a number from 1 to 200.")
+				return
 			}
-			var page teams.Page[teams.PolicyVersion]
-			page, err = service.PolicyVersions(r.Context(), account, ws, limit, r.URL.Query().Get("cursor"))
-			versions := map[string]any{"versions": page.Items, "total": page.Total}
-			if page.NextCursor != "" {
-				versions["next_cursor"] = page.NextCursor
-			}
-			out = versions
+			out, err = service.PolicyVersions(r.Context(), account, ws, limit, r.URL.Query().Get("cursor"))
 		case "validate":
 			var in struct {
 				Policy string `json:"policy"`
@@ -129,12 +122,12 @@ func writePolicyError(w http.ResponseWriter, r *http.Request, err error) {
 	case expectedHTTPErrorOnly(err, teams.ErrPolicyExplainForbidden):
 		writeError(w, r, http.StatusForbidden, "policy_explain_forbidden", "Members can explain only their own access, and who can use a machine they shared; ask an owner or admin.")
 	case expectedHTTPErrorOnly(err, teams.ErrPolicyMachineNotFound):
-		writeError(w, r, http.StatusNotFound, "not_found", "That machine is not in this workspace. Run `pb machine list` to see its machines.")
+		writeError(w, r, http.StatusNotFound, "not_found", "That machine is not in this workspace. Run `pb ls` to see its machines.")
 	case expectedHTTPErrorOnly(err, teams.ErrPolicyUnavailable):
 		writeError(w, r, http.StatusNotFound, "not_found", "That policy version does not exist (only recent versions are kept).")
 	case expectedHTTPErrorOnly(err, teams.ErrForbidden), expectedHTTPErrorOnly(err, teams.ErrNotFound):
 		writeError(w, r, http.StatusForbidden, "workspace_unavailable", "This workspace is unavailable to the current account.")
 	default:
-		writeError(w, r, http.StatusInternalServerError, "internal_error", "The workspace policy is temporarily unavailable. Please retry.", err)
+		writeError(w, r, http.StatusInternalServerError, "internal_error", "The workspace policy is unavailable right now. Try again in a moment.", err)
 	}
 }

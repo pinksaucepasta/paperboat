@@ -31,7 +31,7 @@ func TestMain(m *testing.M) {
 	if err := os.Setenv("NO_PROXY", "127.0.0.1,localhost,::1"); err != nil {
 		panic(err)
 	}
-	// tools/cli-root-tests.sh runs this binary through sudo: the tests are a root login, not `sudo pb` for the caller
+	// cli/tools/root-tests.sh runs this binary through sudo: the tests are a root login, not `sudo pb` for the caller
 	// (a token file the test writes as root is then not "the caller's own"). A test about sudo sets these itself.
 	for _, name := range []string{"SUDO_UID", "SUDO_GID", "SUDO_USER"} {
 		_ = os.Unsetenv(name)
@@ -51,13 +51,13 @@ func TestMain(m *testing.M) {
 			panic(err)
 		}
 	}
-	// adrg/xdg read the environment when the package loaded, before this ran: without a reload macOS kept the real
-	// ~/Library/Application Support, and a Mac with Paperboat installed failed sign-in tests on its own identity store.
+	// adrg/xdg reads the environment when the package loads: without a reload macOS keeps the real
+	// ~/Library/Application Support.
 	xdg.Reload()
 	testPrivateRoot = private
 	// The test-only local root moves statedir (the work socket and its state, the machine config) and, on Windows,
 	// LocalAppData and both per-user pipe names; a test that needs its own sets PAPERBOAT_TEST_LOCAL_ROOT itself.
-	// Inline of the deleted localtestroot.Isolate: a private directory, pointed at by EnvName, removed at the end.
+	// A private directory, pointed at by EnvName, removed at the end.
 	localRoot, err := os.MkdirTemp("", "pb-local-root-")
 	if err != nil {
 		panic(err)

@@ -6,7 +6,7 @@
   "database_host": "root@<database host>",
   "pgbackrest": "sudo -n -u postgres pgbackrest --stanza=paperboat",
   "sql": "<a command that runs read-only psql on the production database, SQL on stdin, -At (check-edges.sh's SQL)>",
-  "console": "PB_CONSOLE_COMMIT={commit} tools/console-prod.sh",
+  "console": "<a command that puts the console of {commit} on its host>",
   "upgrade_steps": "5,25,50",
   "upgrade_hold_seconds": 600,
   "region_seconds": 600,

@@ -28,6 +28,10 @@ func (b lanBrokerFunc) OpenLAN(_ context.Context, host string, port uint16) (net
 
 // The PAC proxy and ssh reach the daemon's LAN table through these two requests: the routes, and one stream whose
 // refusals come back as lanroute's errors with the daemon's sentence.
+type exitConn struct{ net.Conn }
+
+func (exitConn) ExitNode() string { return "personal/machine_a" }
+
 func TestLocalAPILANRoutesAndStreams(t *testing.T) {
 	socket := filepath.Join(localAPITestDir(t), "lan.sock")
 	routes := lanroute.Routes{Exit: "  return proxy;\n"}
@@ -37,6 +41,10 @@ func TestLocalAPILANRoutesAndStreams(t *testing.T) {
 			client, server := net.Pipe()
 			go func() { defer server.Close(); _, _ = io.Copy(server, server) }()
 			return client, nil
+		case "exit.example.org":
+			client, server := net.Pipe()
+			_ = server.Close()
+			return exitConn{client}, nil
 		case "db.home.example.test":
 			return nil, &lanroute.Refusal{Err: lanroute.ErrNoAccess, Message: "No access to port 5432 of db.home.example.test: an access rule must allow it."}
 		case "sso.home.example.test":
@@ -75,6 +83,16 @@ func TestLocalAPILANRoutesAndStreams(t *testing.T) {
 	echo := make([]byte, 3)
 	if _, err := io.ReadFull(stream, echo); err != nil || string(echo) != "ssh" {
 		t.Fatalf("echo = %q, %v", echo, err)
+	}
+	if node := stream.(interface{ ExitNode() string }).ExitNode(); node != "" {
+		t.Fatalf("a published service goes through exit node %q", node)
+	}
+	_ = stream.Close()
+	if stream, err = client.OpenLAN(ctx, "exit.example.org", 443); err != nil {
+		t.Fatal(err)
+	}
+	if node := stream.(interface{ ExitNode() string }).ExitNode(); node != "personal/machine_a" {
+		t.Fatalf("exit node %q", node)
 	}
 	_ = stream.Close()
 

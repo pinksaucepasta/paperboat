@@ -18,6 +18,7 @@ import { Button } from "@/components/button"
 import { Dialog, DialogContent, DialogFooter, DialogHeader, DialogTitle } from "@/components/dialog"
 import { Field, FieldError, FieldLabel } from "@/components/ui/field"
 import { Input } from "@/components/input"
+import { cleanInput } from "@/lib/lowercase"
 
 export const nameRule = "Use lowercase letters, digits and dashes. Not only digits."
 export const portRule = "A port is a number from 1 to 65535."
@@ -50,7 +51,7 @@ function OneField({
 }) {
   const queryClient = useQueryClient()
   const [draft, setDraft] = useState(initial)
-  const value = draft.trim().toLowerCase()
+  const value = draft.trim()
   const problem = value ? problemOf(value) : undefined
   const ready = value && value !== initial && !problem
   const run = useMutation({
@@ -68,7 +69,7 @@ function OneField({
     <Dialog open onOpenChange={(next) => !next && !run.isPending && onClose()}>
       <DialogContent className="gap-4 sm:max-w-md">
         <DialogHeader>
-          <DialogTitle className="truncate">{title}</DialogTitle>
+          <DialogTitle>{title}</DialogTitle>
         </DialogHeader>
         <form
           className="flex flex-col gap-4"
@@ -87,9 +88,10 @@ function OneField({
               value={draft}
               onChange={(event) => {
                 run.reset()
-                setDraft(event.target.value)
+                setDraft(cleanInput(event.target))
               }}
               aria-invalid={Boolean(problem) || run.isError}
+              autoCapitalize="none"
               autoComplete="off"
               spellCheck={false}
               className="font-mono"
@@ -101,7 +103,7 @@ function OneField({
             )}
           </Field>
           <DialogFooter>
-            <Button type="button" variant="secondary" size="lg" onClick={onClose} disabled={run.isPending}>
+            <Button type="button" variant="outline" size="lg" onClick={onClose} disabled={run.isPending}>
               Cancel
             </Button>
             <Button type="submit" size="lg" disabled={!ready || run.isPending}>

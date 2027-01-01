@@ -36,13 +36,11 @@ type PortProbe struct {
 	Detail    string `json:"detail"`
 }
 
-// ProbePort connects from the control plane to the authenticated node's verified public ingress address. On
-// transport "tcp" with a port in the public range it expects the node's test listener to write nonce
-// back, on "udp" to send nonce back; on a node port (edgeports.NodeMin-NodeMax, held by the edge or relay, so pbh cannot listen
-// there) an accepted connection counts, with no nonce. Of the node ports on "udp" only
-// the relay's STUN port (edgeports.RelayWSS) is asked one STUN binding request. Only the credential's own node is ever
-// dialed, only a public address (a private one when the deployment allows it, or an admin added the node), and only these ports,
-// so the probe cannot scan anything else.
+// ProbePort connects from the control plane to the node's verified public ingress address. A public-range port must
+// echo nonce (tcp or udp) from the node's test listener; on a node port (edgeports.NodeMin-NodeMax) an accepted tcp
+// connection counts, and on udp only the relay's STUN port is asked a binding request. Only the credential's own node,
+// only public addresses (private ones where allowed or added by an admin) and only these ports are dialed, so the probe
+// cannot scan anything else.
 func (s *Service) ProbePort(ctx context.Context, credential, transport string, port int, nonce string) (PortProbe, error) {
 	validNonce := len(nonce) >= 16 && len(nonce) <= 64 && strings.Trim(nonce, "abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789-_") == ""
 	var check func(context.Context, net.Conn) PortProbe
@@ -162,11 +160,9 @@ func returnsNonce(ctx context.Context, connection net.Conn, nonce string) PortPr
 const stunResponseMax = 1024
 
 // answersSTUN sends an RFC 5389 binding request, at most twice with 2 s each (never after ctx ends), and
-// counts only a well-formed binding success that echoes the magic cookie and transaction id. The layout
-// follows ~/ref/tailscale/net/stun/stun.go (Request, ParseResponse), which netcheck uses the same way to
-// probe a DERP's STUN port.
+// counts only a well-formed binding success that echoes the magic cookie and transaction id.
 func answersSTUN(ctx context.Context, connection net.Conn) PortProbe {
-	// The relay (tailscale's stun.ParseBindingRequest) drops a request without this SOFTWARE and a FINGERPRINT.
+	// The relay drops a request without this SOFTWARE and a FINGERPRINT.
 	request := make([]byte, 20, 40)
 	binary.BigEndian.PutUint16(request[0:], 0x0001) // binding request
 	binary.BigEndian.PutUint16(request[2:], 20)     // bytes of attributes
@@ -209,7 +205,7 @@ func stunBindingSuccess(packet, request []byte) bool {
 	if binary.BigEndian.Uint16(packet) != 0x0101 || length%4 != 0 || len(packet) != 20+length || !bytes.Equal(packet[4:20], request[4:20]) {
 		return false
 	}
-	// Every attribute's padded value must fit, as ~/ref/tailscale/net/stun/stun.go foreachAttr checks.
+	// Every attribute's padded value must fit.
 	for attributes := packet[20:]; len(attributes) > 0; {
 		if len(attributes) < 4 {
 			return false

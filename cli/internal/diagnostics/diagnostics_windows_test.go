@@ -112,9 +112,8 @@ func TestWindowsDiagnosticsRejectReparseDirectory(t *testing.T) {
 	}
 }
 
-// W2-6: paperboatd (SYSTEM) and every elevated pb write root\diagnostics, and each demanded its own exact DACL;
-// paperboatd's SYSTEM-only one left elevated pb unable to re-stamp the folder ("Local diagnostics could not be
-// saved"). Both now use one SYSTEM + Administrators list; a normal user keeps its own ACE.
+// paperboatd (SYSTEM) and every elevated pb write root\diagnostics, so both use one SYSTEM +
+// Administrators access list; a normal user keeps its own entry.
 func TestElevatedDiagnosticsShareOneACL(t *testing.T) {
 	system := diagnosticSDDL(diagnosticOwner{sid: "S-1-5-18", elevated: true})
 	admin := diagnosticSDDL(diagnosticOwner{sid: "S-1-5-21-1-2-3-500", elevated: true})

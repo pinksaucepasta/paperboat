@@ -55,8 +55,8 @@ func countedRegion(t *testing.T, region *tailcfg.DERPRegion) (*tailcfg.DERPRegio
 	return &front, counted
 }
 
-// F21-161 wire effect: two machines whose selected relay is region 2 meet there, and the relay of region 1 (the lower
-// id, the one an alphabetical choice would use) sees no connection at all; with region 1 selected it is the other way.
+// Two machines whose selected relay is region 2 meet there, and the relay of region 1 (the lower id, the one an
+// alphabetical choice would use) sees no connection at all; with region 1 selected it is the other way.
 func TestPeersMeetOnTheSelectedRelayAndNotTheLowestID(t *testing.T) {
 	envknob.Setenv("TS_DEBUG_ALWAYS_USE_DERP", "true")
 	t.Cleanup(func() { envknob.Setenv("TS_DEBUG_ALWAYS_USE_DERP", "") })

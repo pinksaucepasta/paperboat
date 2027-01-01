@@ -14,7 +14,7 @@ import (
 )
 
 func TestSharedTunnelManagementOnPostgres(t *testing.T) {
-	f := newTRK07PostgresFixture(t)
+	f := newTunnelPostgresFixture(t)
 	ctx := context.Background()
 	owner, host := f.addAccount(t, "tunnel_owner")
 	member, _ := f.addAccount(t, "tunnel_member")
@@ -169,7 +169,7 @@ func TestSharedTunnelManagementKeepsActorAndDeniesPublication(t *testing.T) {
 // TestMachineActorManagesOnlyItsOwnTunnels: a host actor (machine proof, e.g. a recipe machine) may patch, pause,
 // resume and delete a tunnel only when it created it; another host of the same account gets not found.
 func TestMachineActorManagesOnlyItsOwnTunnels(t *testing.T) {
-	f := newTRK07PostgresFixture(t)
+	f := newTunnelPostgresFixture(t)
 	ctx := context.Background()
 	owner, host := f.addAccount(t, "tunnel_host_owner")
 	tunnel := "tun_host_" + f.suffix

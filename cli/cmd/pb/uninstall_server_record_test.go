@@ -25,8 +25,8 @@ func uninstallRecordCommand(t *testing.T, configPath string) *cobra.Command {
 	return c
 }
 
-// X-41: pb uninstall removes this machine's record on the server (the revoke call), so peers drop it; a
-// computer that was never added makes no call.
+// pb uninstall removes this machine's record on the server (the revoke call), so peers drop it; a computer that was
+// never added makes no call.
 func TestUninstallDisconnectsOwnMachineRecord(t *testing.T) {
 	dir := commandRuntimeTestRoot(t) // the local API socket path below it must fit the unix limit
 	// Root never takes a state location from the environment (statedir.UserOverride): it reads statedir's own

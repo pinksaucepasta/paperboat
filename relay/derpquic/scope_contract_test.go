@@ -10,8 +10,8 @@ import (
 	"tailscale.com/types/key"
 )
 
-// The relay admits a signed grant carrying any scope the shared list has, per peer and as a membership. A recording
-// scope the relay did not know refused the whole grant, so every relayed pair of the account died (2026-11-11).
+// The relay admits a signed grant carrying any scope the shared list has, per peer and as a membership. A scope
+// the relay does not know refuses the whole grant, and every relayed pair of the account dies.
 func TestSignedGrantAdmitsEverySharedScope(t *testing.T) {
 	f := newFixture(t)
 	verify := func(t *testing.T, g Grant, cert tls.Certificate) {

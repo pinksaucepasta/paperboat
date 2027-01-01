@@ -25,7 +25,7 @@ var ClientScopes = []string{
 
 // AppScopes is what the mobile app asks for: the server refuses an app that asks for more
 // (server/internal/auth/device.go appScopes). inbox:share is accepted only on the Inbox share route.
-var AppScopes = []string{"account:read", "machines:read", "machines:connect", "session:refresh", "tunnels:read", "inbox:share"}
+var AppScopes = []string{"account:read", "machines:read", "machines:connect", "session:refresh", "tunnels:read", "inbox:share", "diagnostics:upload"}
 
 type DeviceAuthorization struct {
 	DeviceCode              string `json:"device_code"`
@@ -119,7 +119,7 @@ func publicCallOptions(hc *http.Client) clientapi.CallOptions {
 				versionErr := &ErrIncompatibleVersion{Required: safeRequiredProtocol(required), Message: apiErrorMessage("incompatible_client_version", resp.StatusCode)}
 				return &clientapi.CallFailure{Message: versionErr.Error(), Err: errors.Join(versionErr, cause)}
 			}
-			return &APIError{Status: resp.StatusCode, Code: env.Error.Code, Message: apiErrorMessageFor(env.Error.Code, resp.StatusCode, env.Error.Details), ServerMessage: BoundedServerMessage(env.Error.Message), RequestID: responseRequestID(resp.Header), SupportReference: responseOrRequestSupportReference(resp.Header, env.Error.SupportReference, requestSupportReference), Details: env.Error.Details, RetryAfter: retryAfter(resp.Header), Needed: neededPath(resp.Request.URL.Path), cause: cause}
+			return &APIError{Status: resp.StatusCode, Code: env.Error.Code, Message: apiErrorMessageFor(env.Error.Code, resp.StatusCode, env.Error.Details), ServerMessage: BoundedServerMessage(env.Error.Message), RequestID: responseRequestID(resp.Header), SupportReference: responseOrRequestSupportReference(resp.Header, env.Error.SupportReference, requestSupportReference), Details: env.Error.Details, RetryAfter: retryAfter(resp.Header), cause: cause}
 		},
 	}
 	return options
@@ -138,6 +138,9 @@ func DeviceLoginDelay(interval, took time.Duration) time.Duration {
 	return max(0, interval-took)
 }
 
+// WaitingForApprovalCode is the refusal of a sign-in to an account that an admin of the server has to let in first.
+const WaitingForApprovalCode = "approval_pending"
+
 func PollDeviceLogin(ctx context.Context, baseURL, deviceCode string, hc *http.Client) (out clientapi.TokenSet, err error) {
 	err = retryBusy(ctx, func() error {
 		return publicCall(ctx, baseURL, "/v1/auth/device/token", map[string]any{"client_id": ClientID, "device_code": deviceCode, "wait_seconds": int(DeviceLoginWait / time.Second)}, "", &out, hc)
@@ -149,22 +152,22 @@ func CancelDeviceLogin(ctx context.Context, baseURL, deviceCode string, hc *http
 }
 
 // StartAPITokenSession exchanges an API token for a CLI session of its creator that carries the
-// token (PLAN F18-06): the token is the request's bearer and is not stored by the caller.
+// token: the token is the request's bearer and is not stored by the caller.
 func StartAPITokenSession(ctx context.Context, baseURL, apiToken, label, deviceType, osName, machineID string, hc *http.Client) (clientapi.TokenSet, error) {
 	return (&clientapi.Client{BaseURL: baseURL, Options: publicCallOptions(hc)}).StartAPITokenSession(ctx, apiToken, label, deviceType, osName, machineID)
 }
 
 // PairingOwner asks, without a session, which account a pairing token enrols its machine into. The answer is the
-// server's signed statement (auth.VerifiedPairingOwner checks it).
-func PairingOwner(ctx context.Context, baseURL, token string, hc *http.Client) (string, error) {
+// server's signed statement (auth.VerifiedPairingOwner checks it). enrolled asks about the machine a used token enrolled.
+func PairingOwner(ctx context.Context, baseURL, token string, enrolled bool, hc *http.Client) (string, error) {
 	var out struct {
 		Signed string `json:"signed"`
 	}
-	err := clientapi.Call(ctx, baseURL, http.MethodPost, "/v1/machines/pairings/owner", map[string]string{"token": strings.TrimSpace(token)}, "", &out, publicCallOptions(hc))
+	err := clientapi.Call(ctx, baseURL, http.MethodPost, "/v1/machines/pairings/owner", map[string]any{"token": strings.TrimSpace(token), "enrolled": enrolled}, "", &out, publicCallOptions(hc))
 	return out.Signed, err
 }
 
-// StartRecipeSession exchanges a recipe token for a CLI session limited to the recipe's machine (F26).
+// StartRecipeSession exchanges a recipe token for a CLI session limited to the recipe's machine.
 func StartRecipeSession(ctx context.Context, baseURL string, token recipe.Token, label, deviceType, osName string, hc *http.Client) (clientapi.RecipeSession, error) {
 	return (&clientapi.Client{BaseURL: baseURL, Options: publicCallOptions(hc)}).StartRecipeSession(ctx, token, label, deviceType, osName)
 }

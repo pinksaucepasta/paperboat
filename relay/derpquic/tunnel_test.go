@@ -207,9 +207,8 @@ func TestCarrierTunnelAfterQUICAndDirectWSS(t *testing.T) {
 	receive(t, a, kb, payload)
 }
 
-// Behind a proxy the relay's own port (7274 on a node whose edge owns 443) is never asked for: a company proxy refuses or
-// inspects a CONNECT to it (golden G-59 windows #3 2026-12-17: CONNECT *:7274 in the proxy's log). The WebSocket goes
-// through the carrier tunnel on 443 at once, as Tailscale's DERP client CONNECTs only to :443.
+// Behind a proxy the relay's own port (7274 on a node whose edge owns 443) is never asked for: a company proxy
+// refuses or inspects a CONNECT to it. The WebSocket goes through the carrier tunnel on 443 at once.
 func TestProxiedRelayOnItsOwnPortTakesTheTunnelOnly(t *testing.T) {
 	f := newFixture(t)
 	server, _, _ := f.start("127.0.0.1:0")

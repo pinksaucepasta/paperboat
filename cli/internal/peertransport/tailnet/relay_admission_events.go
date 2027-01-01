@@ -10,7 +10,7 @@ import (
 )
 
 // Diagnostics codes for the relay admission state: every relay refused this machine, and relays accept it again.
-// They are recorded once per state change (G-45 net_blip reads them from the diagnostics events).
+// They are recorded once per state change.
 const (
 	RelayAdmissionDeniedCode   = "relay_admission_denied"
 	RelayAdmissionRestoredCode = "relay_admission_restored"
@@ -31,9 +31,9 @@ func recordRelayAdmission(recorder *diagnostics.Recorder, code, severity string,
 	}
 }
 
-// relayAdmission is the announced admission state. It belongs to the Authority, not to one recovery loop: a change of
-// this machine's own identity drops the loop (installLocked -> dropLocked) and the next dial builds a new one, which
-// must still announce that relays accept the machine again (G-45, run 20261202T142649Z: denied, never restored).
+// relayAdmission is the announced admission state. It belongs to the Authority, not to one recovery loop: a change
+// of this machine's own identity drops the loop (installLocked -> dropLocked) and the next dial builds a new one,
+// which must still announce that relays accept the machine again.
 type relayAdmission struct {
 	// recorder receives the events: from any PrepareRegional caller that carries one (a peer wake dials on
 	// context.Background).

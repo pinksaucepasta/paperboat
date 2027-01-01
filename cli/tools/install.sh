@@ -21,11 +21,10 @@
 # Exit codes: 0 done, 1 a step failed (the message says which and what to do), 2 bad option or input;
 # a failing pb command passes its own exit code through.
 #
-# House style for every Paperboat install script (this file, install.ps1, helper/deploy/install.sh): a header
-# like this one; strict mode (set -eu; Set-StrictMode -Version Latest); the work wrapped in a function called
-# on the last line, so a truncated `curl | sh` runs nothing (Tailscale scripts/installer.sh); one message
-# style, `pb installer: <what failed>; <what to do>` on stderr through fail/usage_error (rustup-init.sh
-# err/need_cmd); waits shown as live steps; HTTPS only, every download bounded in time and size; the
+# House style for every Paperboat install script (this file, install.ps1, helper/deploy/install.sh): a header like
+# this one; strict mode (set -eu; Set-StrictMode -Version Latest); the work wrapped in a function called on the last
+# line, so a truncated `curl | sh` runs nothing; one message style, `pb installer: <what failed>; <what to do>` on
+# stderr through fail/usage_error; waits shown as live steps; HTTPS only, every download bounded in time and size; the
 # temporary directory removed on every exit; no dead code and no compatibility paths.
 
 # BEGIN step helpers
@@ -126,7 +125,7 @@ case $repository in */*) ;; *) usage_error "PB_REPO must look like owner/repo" ;
 case /$repository/ in *//*|*/./*|*/../*|*[!A-Za-z0-9_./-]*) usage_error "PB_REPO must look like owner/repo" ;; esac
 case $repository in */*/*) usage_error "PB_REPO must look like owner/repo" ;; esac
 # PB_RECIPE pairs this computer from a recipe token. It refuses at once, before anything is installed, when
-# the value is not a recipe token (PLAN F26).
+# the value is not a recipe token.
 recipe=false
 if [ -n "${PB_RECIPE:-}" ]; then
   recipe=true join=false
@@ -248,21 +247,19 @@ if [ "$pair" = true ]; then
 fi
 asset="pb-${os}-${arch}"
 # Verifying the release signature needs ssh-keygen (always present on macOS). A missing one is installed with the
-# system package manager, as NetBird's and Tailscale's installers install gnupg: the package manager is found with
-# `command -v` in NetBird's order (release_files/install.sh, apt-get, dnf, yum, ...) and the root helper the same
-# way NetBird finds it (sudo, else doas, unless already root; release_files/install.sh lines 25-30).
+# system package manager, found with `command -v`, as root or through sudo or doas.
 SUDO=
 if command -v sudo >/dev/null 2>&1 && [ "$(id -u)" -ne 0 ]; then SUDO=sudo
 elif command -v doas >/dev/null 2>&1 && [ "$(id -u)" -ne 0 ]; then SUDO=doas; fi
-# install_packages installs prerequisites with the system package manager, as Tailscale's installer does for its
-# own tools (scripts/installer.sh). Arguments are "debian-name:rpm-name:apk-name:pacman-name:zypper-name" specs.
+# install_packages installs prerequisites with the system package manager.
+# Arguments are "debian-name:rpm-name:apk-name:pacman-name:zypper-name" specs.
 apt_updated=false
 install_packages() {
   [ "$(id -u)" -eq 0 ] || [ -n "$SUDO" ] || return 1
   for spec in "$@"; do
     deb=${spec%%:*}; rest=${spec#*:}; rpm=${rest%%:*}; rest=${rest#*:}; apk=${rest%%:*}; rest=${rest#*:}; pac=${rest%%:*}; zyp=${rest#*:}
     if command -v apt-get >/dev/null 2>&1; then
-      # Tailscale (scripts/installer.sh 545-548) and NetBird (add_apt_repo) both run apt-get update before the install.
+      # An install without fresh package lists fails on new systems.
       if [ "$apt_updated" = false ]; then $SUDO apt-get update -qq || return 1; apt_updated=true; fi
       $SUDO env DEBIAN_FRONTEND=noninteractive apt-get install -y -qq "$deb" >/dev/null || return 1
     elif command -v dnf >/dev/null 2>&1; then $SUDO dnf install -y "$rpm" || return 1
@@ -314,8 +311,8 @@ if [ "$os" = linux ] && { ! command -v curl >/dev/null 2>&1 || ! ca_bundle_prese
   say "pb installer: installing curl and CA certificates to download the release"
   packages_step "Installing curl and CA certificates" ca-certificates:ca-certificates:ca-certificates:ca-certificates:ca-certificates curl:curl:curl:curl:curl || true
 fi
-# Tailscale's installer (scripts/installer.sh 399-407) stops the same way when its download tool is still missing.
-command -v curl >/dev/null 2>&1 || fail "The installer needs curl to download files. Please install curl to proceed."
+# Without a download tool nothing can be fetched: stop and say what to install.
+command -v curl >/dev/null 2>&1 || fail "curl is missing. Install curl and run the installer again."
 download() { curl --fail --location --show-error --silent --connect-timeout 15 --max-time "$2" --max-filesize "$3" --proto '=https' --proto-redir '=https' "$1" -o "$4"; }
 # The newest release is the one GitHub marks Latest (set only after the release is fully published).
 if [ "$requested_version" = latest ]; then
@@ -368,7 +365,7 @@ if command -v shasum >/dev/null 2>&1; then actual_sha=$(shasum -a 256 "$product_
 elif command -v sha256sum >/dev/null 2>&1; then actual_sha=$(sha256sum "$product_file" | awk '{print $1}');
 elif command -v openssl >/dev/null 2>&1; then actual_sha=$(openssl dgst -sha256 "$product_file" | awk '{print $NF}');
 else fail "shasum, sha256sum, or openssl is required"; fi
-[ "$actual_sha" = "$product_sha" ] || fail "product digest mismatch"
+[ "$actual_sha" = "$product_sha" ] || fail "the downloaded pb does not match its signed checksum; nothing was installed. Run the installer again."
 
 chmod 0755 "$product_file"
 installer_pb=$product_file
@@ -425,7 +422,7 @@ if [ "$pair" = true ] && [ "$no_systemd" = false ]; then
     resume=$(/usr/bin/plutil -extract data.resume raw -o - "$temporary/reset.json")
     resume_executable=$(/usr/bin/plutil -extract data.executable raw -o - "$temporary/reset.json")
   else
-    resume=$(pb_json_data_field "$temporary/reset.json" resume bool) || fail "reset returned invalid JSON"
+    resume=$(pb_json_data_field "$temporary/reset.json" resume bool) || fail "pb reset returned an unexpected answer; run the installer again"
     if [ "$resume" = true ]; then
       resume_executable=$(pb_json_data_field "$temporary/reset.json" executable path) || fail "reset returned invalid executable JSON"
     else
@@ -455,7 +452,7 @@ else
     status=$?
     reason=$(pb_error_field "$install_result" message)
     reference=$(pb_error_field "$install_result" support_reference)
-    # pb install printed its refusal of a recipe install without root or passwordless sudo, which says what to do (L30).
+    # pb install printed its refusal of a recipe install without root or passwordless sudo, which says what to do.
     case $reason in "Installing needs root or passwordless sudo"*) exit "$status" ;; esac
     # pb's own message names the failed step and what to do; its support reference lets support find the report.
     say "pb installer: pb install failed: ${reason:-rerun this installer and approve administrator access when prompted}${reference:+ (support reference: $reference)}"
@@ -464,7 +461,7 @@ else
   if [ "$os" = darwin ] && [ -x /usr/bin/plutil ]; then
     target=$(/usr/bin/plutil -extract data.executable raw -o - "$install_result")
   else
-    target=$(pb_json_data_field "$install_result" executable path) || fail "install returned invalid JSON"
+    target=$(pb_json_data_field "$install_result" executable path) || fail "pb install returned an unexpected answer; run the installer again"
   fi
 fi
 case "$target" in /*) ;; *) fail "install returned a non-absolute executable path" ;; esac

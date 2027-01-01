@@ -22,7 +22,11 @@ const dsn = "https://publickey@sentry.example.test/1"
 const Sentry = await import("@sentry/browser")
 const { buildSentryOptions, defaultTracesSampleRate } = await import("@/lib/sentry-options")
 // Generous budgets: the tests here send many events in one minute; the flood tests (sentry-flood.test.ts) use the real ones.
-const sentryOptions = buildSentryOptions(dsn, "test", 1, { eventsPerMinute: 1000, transactionsPerMinute: 1000 })
+const sentryOptions = buildSentryOptions(dsn, "test", 1, {
+  eventsPerMinute: 1000,
+  transactionsPerMinute: 1000,
+  logsPerMinute: 1000,
+})
 const { scrubFile, scrubText } = await import("@/lib/sentry-mask")
 const { errorReference } = await import("@/lib/error-reference")
 const { ApiError } = await import("@/lib/api-error")
@@ -202,4 +206,8 @@ test("route names: patterns stay, ids and URL-derived names do not", async () =>
   expect(routeName("GET /api/v1/[...path]")).toBe("GET /api/v1/[...path]")
   expect(routeName("/teams/:team/machines/term_abc123")).toBe("/teams/:team/machines/[id]")
   expect(routeName("/terminals/Secret-Name?code=x", "url")).toBe("[unparameterized url]")
+  expect(routeName("middleware GET /login")).toBe("middleware GET /login")
+  expect(routeName("middleware GET /")).toBe("middleware GET /")
+  expect(routeName("middleware GET /teams/acme/machines?q=x")).toBe("middleware GET /teams/*")
+  expect(routeName("middleware POST /Secret.example.test")).toBe("middleware POST /[id]")
 })

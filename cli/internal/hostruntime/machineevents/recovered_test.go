@@ -3,11 +3,13 @@ package machineevents_test
 import (
 	"context"
 	"errors"
+	"net/http"
 	"sync/atomic"
 	"testing"
 	"testing/synctest"
 	"time"
 
+	"github.com/pinksaucepasta/paperboat/cli/internal/errorreport"
 	"github.com/pinksaucepasta/paperboat/cli/internal/hostruntime/machineevents"
 )
 
@@ -54,7 +56,7 @@ func TestRecoveredSignalsWhenTheWaitLoopSucceedsAgainAfterFailing(t *testing.T) 
 	}
 }
 
-// A stream that comes back after a long time wakes every consumer once, whatever topics moved: the peer-network renewal then idles on a 15-25 minute fallback, not a short poll.
+// A stream that comes back after a long time wakes every consumer once, whatever topics moved.
 func TestRecoveryWakesEveryConsumer(t *testing.T) {
 	var calls atomic.Int32
 	wait := func(ctx context.Context, _ map[machineevents.Topic]int64) (map[machineevents.Topic]int64, error) {
@@ -200,4 +202,116 @@ func TestAShortBreakWakesOnlyWhatMoved(t *testing.T) {
 			})
 		})
 	}
+}
+
+// A machine whose connection broke hears nothing until a wait gets through again: after a break of a minute that has to
+// be seconds after the server is back, or somebody who was just removed keeps their open terminal for as long. A server
+// that stays away, or refuses, is asked less and less often.
+func TestARevocationIsHeardSecondsAfterABreak(t *testing.T) {
+	for _, down := range []time.Duration{5 * time.Second, 20 * time.Second, 40 * time.Second, time.Minute, 100 * time.Second} {
+		for range 20 {
+			synctest.Test(t, func(t *testing.T) {
+				hub, calls, back := brokenHub(t, errors.New("connection reset"))
+				defer hub.Shutdown(context.Background())
+				revoked := hub.Subscribe(machineevents.TopicMachineAccess)
+				time.Sleep(down)
+				back.Store(true)
+				at := time.Now()
+				<-revoked.Changed()
+				if late := time.Since(at); late > 7*time.Second {
+					t.Fatalf("heard %s after the server was back from a break of %s (%d waits)", late, down, calls.Load())
+				}
+			})
+		}
+	}
+	for name, refusal := range map[string]error{"away": errors.New("connection refused"), "refused": errorreport.HTTPStatusFailure(&http.Response{StatusCode: http.StatusForbidden})} {
+		synctest.Test(t, func(t *testing.T) {
+			hub, calls, _ := brokenHub(t, refusal)
+			defer hub.Shutdown(context.Background())
+			if name == "away" {
+				time.Sleep(3 * time.Minute)
+			} else {
+				time.Sleep(time.Minute)
+			}
+			before := calls.Load()
+			time.Sleep(10 * time.Minute)
+			if made := calls.Load() - before; made > 21 {
+				t.Fatalf("%s: %d waits in ten minutes", name, made)
+			}
+		})
+	}
+}
+
+// The server's return after a break of a minute brings every machine back within seconds. Each hears what moved at once, and
+// refreshes the rest within the next half minute, not all together; one that stopped meanwhile refreshes nothing.
+func TestWhatDidNotMoveIsRefreshedSpreadOutAfterABreak(t *testing.T) {
+	first, last := time.Hour, time.Duration(0)
+	for n := range 60 {
+		synctest.Test(t, func(t *testing.T) {
+			hub, _, back := brokenHub(t, errors.New("connection reset"))
+			defer hub.Shutdown(context.Background())
+			moved, still := hub.Subscribe(machineevents.TopicMachineAccess), hub.Subscribe(machineevents.TopicTunnels)
+			time.Sleep(time.Minute)
+			back.Store(true)
+			at := time.Now()
+			<-moved.Changed()
+			heard := time.Since(at)
+			if heard > 7*time.Second {
+				t.Fatalf("what moved was heard after %s", heard)
+			}
+			if n%6 == 0 {
+				if err := hub.Shutdown(context.Background()); err != nil {
+					t.Fatal(err)
+				}
+				time.Sleep(time.Minute)
+				synctest.Wait()
+				select {
+				case <-still.Changed():
+					t.Fatal("refreshed after the hub was shut down")
+				default:
+				}
+				return
+			}
+			<-still.Changed()
+			after := time.Since(at)
+			if after > 37*time.Second {
+				t.Fatalf("the rest was refreshed after %s", after)
+			}
+			first, last = min(first, after-heard), max(last, after-heard)
+			time.Sleep(time.Hour)
+			synctest.Wait()
+			select {
+			case <-still.Changed():
+				t.Fatal("refreshed twice")
+			default:
+			}
+		})
+	}
+	if last-first < 15*time.Second {
+		t.Fatalf("50 machines refreshed within %s of each other", last-first)
+	}
+}
+
+// brokenHub is a started hub whose waits fail until back is set; then the first answers that something was revoked.
+func brokenHub(t *testing.T, failure error) (hub *machineevents.Hub, calls *atomic.Int32, back *atomic.Bool) {
+	calls, back = new(atomic.Int32), new(atomic.Bool)
+	hub, err := machineevents.NewWithWaiter(func(ctx context.Context, known map[machineevents.Topic]int64) (map[machineevents.Topic]int64, error) {
+		calls.Add(1)
+		if !back.Load() {
+			return nil, failure
+		}
+		if known[machineevents.TopicMachineAccess] < 4 {
+			return map[machineevents.Topic]int64{machineevents.TopicMachineAccess: 4}, nil
+		}
+		<-ctx.Done()
+		return nil, ctx.Err()
+	}, time.Hour)
+	if err != nil {
+		t.Fatal(err)
+	}
+	hub.Subscribe(machineevents.TopicMachineAccess)
+	if err := hub.Start(t.Context()); err != nil {
+		t.Fatal(err)
+	}
+	return hub, calls, back
 }

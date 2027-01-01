@@ -13,8 +13,8 @@ import (
 	clientapi "github.com/pinksaucepasta/paperboat/shared/client/api"
 )
 
-// GO-6F: a refused dial on Windows is Winsock 10061, an operational failure and a transient one; an errno that is not
-// about the connection (10055, no buffer space) is still reported.
+// A refused dial on Windows is Winsock 10061, an operational and transient failure; an errno that is not about the
+// connection (10055, no buffer space) is still reported.
 func TestARefusedDialOnWindowsIsOperational(t *testing.T) {
 	_, dialErr := net.Dial("tcp", "127.0.0.1:1")
 	if dialErr == nil {

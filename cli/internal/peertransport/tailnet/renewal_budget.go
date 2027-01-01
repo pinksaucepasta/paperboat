@@ -9,15 +9,13 @@ import (
 
 // renewalBudget bounds the configuration renewals of every engine in this process, whatever asked for them
 // (cadence, regional recovery, on-demand): one per 12 s, bursts of 2. A machine runs two engines on one
-// credential, each in its own process (host runtime and __runtime-carrier), so a machine stays within 10 a
-// minute, and each engine still renews its relay observations (valid 15 s) in time. A renewal over budget is
-// not dropped; it waits for the next token, so requests in between coalesce into it. A 429 holds the budget for the
-// server's Retry-After, at least one refill; a stream admission or a server-announced change waits only the
-// Retry-After itself, as Tailscale's controlclient does (auto.go updateRoutine, direct.go parseRateLimitError). Uncoupled
-// triggers drove one machine credential past 150 calls a minute (Linux test machine 2026-10-27, dev-e5cebaac and
-// dev-b7651a0a).
-// Announced changes have tokens of their own, bursts of 8 at the same refill, so they never delay another renewal. With
-// both kinds without end a machine makes 20 calls a minute; the server allows it 30 and a burst of 20
+// credential, each in its own process (host runtime and __runtime-carrier), so a machine stays within 10 a minute,
+// and each engine still renews its relay observations (valid 15 s) in time. A renewal over budget is not dropped;
+// it waits for the next token, so requests in between coalesce into it. A 429 holds the budget for the server's
+// Retry-After, at least one refill; a stream admission or a server-announced change waits only the Retry-After
+// itself. Uncoupled triggers can otherwise drive one machine credential to many calls a minute. Announced changes
+// have tokens of their own, bursts of 8 at the same refill, so they never delay another renewal. With both kinds
+// without end a machine makes 20 calls a minute; the server allows it 30 and a burst of 20
 // (MachinePeerNetworkConfigPerMinute), which two processes under every trigger at once stay within.
 var renewalBudget = &tokenBucket{refill: 12 * time.Second, burst: 2, announcedBurst: 8}
 
@@ -43,11 +41,11 @@ func (b *tokenBucket) take(now time.Time, urgent bool) time.Duration {
 	return b.takeAt(now, false, urgent)
 }
 
-// takeAnnounced spends an announced token for a renewal the server announced (a peer_network or machine_access event), or
-// a spare one that leaves another renewal its own. A revocation, or each of a series of saved policies, is then renewed at
-// once: over the budget the machine's grant was older than its members' and the relay refused them for up to 12 s. An event
-// storm is held to the refill: announcements used to skip the budget, and churn anywhere in an account made each of its
-// endpoints renew about every 36 s (FIX-PERF-SERVER, 89 machines, 2026-11-16).
+// takeAnnounced spends an announced token for a renewal the server announced (a peer_network or machine_access
+// event), or a spare one that leaves another renewal its own. A revocation, or each of a series of saved policies,
+// is then renewed at once: over the budget the machine's grant would be older than its members' and the relay
+// would refuse them. An event storm is held to the refill, so churn anywhere in an account cannot make each
+// endpoint renew continuously.
 func (b *tokenBucket) takeAnnounced(now time.Time) time.Duration {
 	return b.takeAt(now, true, false)
 }

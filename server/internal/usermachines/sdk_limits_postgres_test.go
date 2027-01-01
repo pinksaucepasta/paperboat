@@ -92,7 +92,7 @@ func TestSDKSessionRateLimits(t *testing.T) {
 		t.Fatal("SDK quota affected ordinary login")
 	}
 	// An operation nobody ends (a terminal, a client dropped before it connected) is released when its admission
-	// expires: ~10 dropped runs once held a token's cap until the token was revoked (2026-11-12).
+	// expires, so dropped runs cannot hold a token's cap until the token is revoked.
 	if _, err := f.store.SQL().ExecContext(ctx, `UPDATE paperboat.user_machine_access_sessions SET expires_at=now()-interval '1 minute' WHERE cli_client_session_id=$1`, session); err != nil {
 		t.Fatal(err)
 	}

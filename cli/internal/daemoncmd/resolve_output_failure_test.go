@@ -43,10 +43,8 @@ func signInForResolveTest(t *testing.T, accountID string) {
 	}
 }
 
-// Restored from main 15fc66e584 (cli/internal/daemoncmd/service_readiness_unix_test.go): `pb resolve` must fail,
-// with the write error kept, when the daemon's real answer cannot reach stdout (a full disk or closed pipe used to
-// print nothing and exit 0), and the next resolve works. Guard: rpc_commands.go, the Flush result in rpcResolveCommand
-// goes through coordinatorFailure; dropping it makes the first Execute return nil.
+// `pb resolve` must fail, with the write error kept, when the daemon's real answer cannot reach stdout (a full disk or
+// closed pipe), and the next resolve works.
 func TestResolveCommandOutputFailureAndRecovery(t *testing.T) {
 	socket := filepath.Join(shorttemp.Dir(t), "rpc.sock")
 	t.Setenv("PAPERBOAT_DAEMON_SOCK", socket)

@@ -2,8 +2,8 @@
 
     python3 -m e2e group <name> <platform> <copy> --rows G-10,G-11,G-09 --run-id ID --run-dir DIR --directory CELLDIR
 
-The cell signs up one throwaway account, claims every host its rows need together once (Linux hosts first, a Mac or
-Windows host last), shares one browser runner per account, pairs a machine to an account when the first row asks for
+The cell signs up one throwaway account, claims every machine its rows need together once (Linux first, a Mac or
+Windows one last), shares one browser runner per account, pairs a machine to an account when the first row asks for
 one, buys a team when the first row asks for one, and runs its rows in the order core/plan.py gives: SHARED rows, then
 LAST rows. A row is the unchanged row module: it gets a RowT, which looks like T but has its own steps, notes,
 transcript, cleanups and verdict, and takes its account, machines, team and browser from the cell.
@@ -18,8 +18,6 @@ not blamed on the rows after it: they are SETUP-FAIL and name the row and the ca
 import contextlib
 import dataclasses
 import json
-import math
-import os
 from pathlib import Path
 import signal
 import threading
@@ -28,8 +26,7 @@ import traceback
 
 from e2e.core import meta, plan, platforms as P, verdict as V
 from e2e.core.cell import CellTimeout, _watchdog
-from e2e.core.context import T, blame_lost_runner
-from e2e.fixtures import durations
+from e2e.core.context import T
 
 HEAL_SECONDS = 150  # a machine a row left stopped has this long to be online again
 
@@ -58,47 +55,8 @@ def setups(tests, platform):
     return {'account': account, 'devices': {key: number for key, number in wanted.items() if number}}
 
 
-def lease_term(test, platform, data=None):
-    """Seconds of lease one row adds to its cell: what it alone would ask for, without the setup and margin."""
-    p95 = durations.measured_p95(data or {'cells': {}, 'tests': {}}, test.id, platform)
-    return test.timeout if p95 is None else min(test.timeout, int(1.5 * p95) + durations.ADDED_SINCE_MEASURED.get(test.id, 0))
-
-
-GROUP_MARGIN = 300  # seconds on top of the planner's estimate of a group cell: evidence and a slower day
-
-
-def group_lease(tests, platform, data=None):
-    """Seconds of lease a group cell asks of every runner it claims. A runner's lease cannot be extended (a GitHub or
-    CircleCI job ends at its hour), so the ask must cover every row to its own limit: the later of the planner's estimate
-    of the cell (fixture, P95_FACTOR x the rows' measured steps, cleanup) and the end of the row that ends last (the
-    steps before it at that pace, then its own lease_term), plus GROUP_MARGIN, at most what the rows ask one by one.
-    Summing each row's own ask (setup, margin and 1.5 x p95 of a whole cell, every time) asked 5,000-12,000 s for cells
-    the plan keeps under 30 minutes (golden-20261217); the estimate alone (be50c2272a) left 53 of 61 rows asking more
-    than the cell did, so a slow day ended the host under a running row."""
-    fixture, steps, cleanup = plan.cell_parts(list(tests), platform)
-    rows = durations.SETUP_SECONDS + sum(lease_term(test, platform, data) for test in tests) + durations.LEASE_MARGIN
-    cell = fixture + math.ceil(durations.P95_FACTOR * steps) + cleanup
-    done = fixture
-    for test in tests:
-        cell = max(cell, done + lease_term(test, platform, data) + cleanup)
-        done += math.ceil(durations.P95_FACTOR * plan.row_steps(test, platform)[0])
-    return min(rows, cell + GROUP_MARGIN)
-
-
-def row_start_problem(shared, test, data=None, now=None):
-    """Why the row must not start on this fixture, or None: a host whose lease ends before the row's own limit would be
-    taken from under it (a lease cannot be extended: runner keep). The row is SETUP-FAIL, a rerun on a fresh host."""
-    ends = [watch.lease_end for watch in shared.base._runners if watch.lease_end is not None]
-    need = lease_term(test, shared.base.platform, data) + plan.CLEANUP
-    left = int(min(ends) - (time.time() if now is None else now)) if ends else None
-    if left is not None and left < need:
-        return (f'{test.id} did not start: the cell\'s host lease ends in {max(left, 0)}s and the row may take {need}s '
-                f'(its own limit and the cleanup); rerun it on a fresh host')
-    return None
-
-
-def group_test(tests, platform, data=None, name='group'):
-    """The Test the cell's own T carries: the union of its rows' needs, for the claims (lease, Linux hosts)."""
+def group_test(tests, platform, name='group'):
+    """The Test the cell's own T carries: the union of its rows' needs, for the claims (Linux machines)."""
     wanted = setups(tests, platform)
     needs = (['account', 'browser'] if wanted['account'] else [])
     count = sum(wanted['devices'].values())
@@ -107,8 +65,7 @@ def group_test(tests, platform, data=None, name='group'):
     return meta.Test(
         id=group_dir(name), title='shared fixture of a grouped cell', platforms=(platform,),
         asserts=('the shared fixture is set up and cleaned',), timeout=sum(test.timeout for test in tests),
-        needs=tuple(needs), breaks={}, operator=any(test.operator for test in tests), module=__name__, body=None,
-        lease_term=group_lease(tests, platform, data))
+        needs=tuple(needs), breaks={}, operator=any(test.operator for test in tests), module=__name__, body=None)
 
 
 def row_directory(run_dir, test_id, platform, copy):
@@ -252,7 +209,7 @@ class RowT:
         with self.setup(f'the {platform} machine {index + 1} of the account, paired (the cell\'s)'):
             return self.shared.machine(account, platform, index, role, name, self.test.id)
 
-    def device(self, role='target', platform=None, among=None, unused=False):
+    def device(self, role='target', platform=None, among=None):
         raise V.SetupError(f'{self.test.id} claims a fresh machine ({role}) but is classified {plan.kind(self.test.id)} '
                            f'in e2e/core/plan.py: a row that needs its own machine is OWN')
 
@@ -334,9 +291,8 @@ def run_row(shared, alarm, test, directory, run_id, copy, broken):
     """One row on the shared fixture: its verdict, its evidence if it did not pass, its cleanups. -> the record."""
     base = shared.base
     row = RowT(shared, test, directory, broken)
-    short = None if shared.broken else row_start_problem(shared, test, _measured())
-    if shared.broken or short:
-        record = skipped_record(test, base.platform, copy, run_id, shared.broken or short)
+    if shared.broken:
+        record = skipped_record(test, base.platform, copy, run_id, shared.broken)
         record.update(directory=str(row.dir), started=int(row.started))
         row.write(record, True)
         row._transcript.close()
@@ -354,13 +310,11 @@ def run_row(shared, alarm, test, directory, run_id, copy, broken):
         error = caught
         row.log('traceback:\n' + ''.join(traceback.format_exception(caught))[-8000:])
     alarm.disarm()
-    failed_at = time.time()
     outcome, reason = row.judge(error)
     record = row.record = {'id': test.id, 'platform': base.platform, 'copy': copy, 'run': run_id, 'verdict': outcome,
                            'sabotage': row._broken, 'step': row.steps[0] if row.steps else '', 'reason': reason,
                            'failed_steps': row.failed_steps, 'group': f'{base.test.id}/{base.platform}/{copy}'}
     row.write(record, False)
-    blame_lost_runner(base, record, failed_at, error, 'row')
     if record['verdict'] != V.PASS:
         row.evidence()
     row.run_cleanups()
@@ -381,7 +335,7 @@ def run_group(name, platform, copy, run_id, run_dir, directory, ids, broken=None
     """The cell process. -> exit code (the worst verdict of its rows and of the cell's own record)."""
     ids = plan.check_order(ids)
     tests = [meta.load(test_id) for test_id in ids]
-    base = T(group_test(tests, platform, _measured(), name), platform, run_id, copy, Path(directory))
+    base = T(group_test(tests, platform, name), platform, run_id, copy, Path(directory))
     base.clock_epoch, base.timeout_now = 0, 0
     shared, alarm = Shared(base, tests), Alarm()
     stop = threading.Event()
@@ -411,13 +365,6 @@ def run_group(name, platform, copy, run_id, run_dir, directory, ids, broken=None
     _finish(base, cell, shared)
     verdicts = [cell['verdict']] + [record['verdict'] for record in records]
     return V.EXIT[V.worst(verdicts)] if records else V.EXIT[cell['verdict']]
-
-
-def _measured():
-    try:
-        return durations.load()
-    except (OSError, ValueError):
-        return None
 
 
 def _finish(base, cell, shared):

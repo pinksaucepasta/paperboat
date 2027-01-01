@@ -24,6 +24,14 @@ export function canHostTerminal(machine: Machine): boolean {
   )
 }
 
+/** Why no terminal can be opened on any of the machines; undefined when one can, or while they are not known. */
+export function noTerminalReason(machines: Machine[] | undefined): string | undefined {
+  if (!machines || machines.some(canHostTerminal)) return undefined
+  if (!machines.length) return "No machines yet. Add one first."
+  if (!machines.some((machine) => machine.online)) return "No machine is online. Turn one on first."
+  return "No online machine lets you open terminals."
+}
+
 /** Terminals open in their own browser tab; `/terminals/new` starts the shell there (see NewTerminalPage). */
 export function openNewTerminal(machine: Pick<Machine, "id">, workspaceId: string) {
   const params = new URLSearchParams({ machine: machine.id, workspace: workspaceId })
@@ -93,6 +101,7 @@ export function MachineMenuContent({
     [machines.data],
   )
   const searchable = list.length > searchFrom
+  const reason = noTerminalReason(machines.data)
   return (
     <PopoverContent align="end" className="w-80 max-w-(--available-width) gap-0 p-0" finalFocus={finalFocus}>
       <Command className={cn(!searchable && "[&_[data-slot=command-input-wrapper]]:sr-only")}>
@@ -103,8 +112,11 @@ export function MachineMenuContent({
         />
         <CommandList aria-label="New terminal on">
           <CommandEmpty>
-            {machines.isPending ? "Loading machines…" : list.length ? "No machines found" : "No machines yet"}
+            {list.length
+              ? "No machines found"
+              : (reason ?? (machines.isError ? "Couldn’t load your machines" : "Loading machines"))}
           </CommandEmpty>
+          {list.length > 0 && reason && <p className="px-3 pt-2.5 pb-1 text-sm text-muted-foreground">{reason}</p>}
           {list.length > 0 && (
             <CommandGroup>
               {list.map((machine) => (

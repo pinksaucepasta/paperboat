@@ -26,11 +26,10 @@ type cacheEntry struct {
 
 const trustRefreshInterval = 15 * time.Second
 
-// localCertificateMargin: ResolveLocal answers from the cached local identity while its certificate
-// has more than this left, and one background refresh replaces an entry older than
-// trustRefreshInterval. The identity stays usable until revoked or replaced, not until it ages: with
-// Paperboat unreachable a wait for the server hung every new session (F21-01, a staging relay-only
-// cut failed every exec from ~2 min). Only a certificate about to expire makes resolution wait.
+// localCertificateMargin: ResolveLocal answers from the cached local identity while its certificate has more than
+// this left, and one background refresh replaces an entry older than trustRefreshInterval. The identity stays
+// usable until revoked or replaced, not until it ages, so an unreachable Paperboat does not hang new sessions.
+// Only a certificate about to expire makes resolution wait.
 const localCertificateMargin = 2 * time.Minute
 
 // localRefreshTimeout bounds one background local refresh.
@@ -105,9 +104,10 @@ func (c *Cache) ResolveLocal(ctx context.Context, request Request) (Authority, e
 		}
 	}
 	c.mu.Unlock()
-	// Nothing cached since this daemon started: serve the identity last verified with Paperboat at once and confirm it
-	// in the background (a refusal there drops it), so a restart while Paperboat is unreachable is like a sleep and
-	// a dropped API port cannot hold the caller (F21-01). A certificate close to expiry waits for the renewal below.
+	// Nothing cached since this daemon started: serve the identity last verified with Paperboat at once and
+	// confirm it in the background (a refusal there drops it), so a restart while Paperboat is unreachable is like
+	// a sleep and a dropped API port cannot hold the caller. A certificate close to expiry waits for the renewal
+	// below.
 	if saved, err := c.resolveSaved(request); err == nil && saved.LocalCertificate.Claims.ExpiresAt.After(now.Add(localCertificateMargin)) {
 		c.mu.Lock()
 		if _, ok := c.entries[key]; !ok {
@@ -126,7 +126,7 @@ func (c *Cache) ResolveLocal(ctx context.Context, request Request) (Authority, e
 	if err != nil {
 		// With Paperboat unreachable or overloaded (408/429/5xx, the answers refreshLocal keeps the entry on) the
 		// verified identity stays usable until its certificate ends, so sessions between paired machines keep
-		// starting (F21-11). Only a refusal (401/403/404/410) reaches the caller.
+		// starting. Only a refusal (401/403/404/410) reaches the caller.
 		if api.Unreachable(err) || transientServerFailure(err) {
 			c.mu.Lock()
 			cached, ok := c.entries[key]
@@ -242,10 +242,10 @@ func cloneKeys(value config.PeerIdentityKeys) config.PeerIdentityKeys {
 	return value
 }
 
-// cacheAge is how long ago an entry was refreshed. A refresh stamped after now (the server-adjusted clock moved
-// between two reads, or a background refresh read it later than this caller) counts as just refreshed: such an
-// entry is the newest there is, and treating it as missing sent the caller to the server and failed it when the
-// server did not answer.
+// cacheAge is how long ago an entry was refreshed. A refresh stamped in the future (the server-adjusted clock
+// moved between two reads, or a background refresh read it later than this caller) counts as just refreshed: such
+// an entry is the newest there is, and treating it as missing would send the caller to the server and fail it if
+// the server does not answer.
 func cacheAge(now, refreshedAt time.Time) time.Duration {
 	if age := now.Sub(refreshedAt); age > 0 {
 		return age

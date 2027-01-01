@@ -148,8 +148,8 @@ func restartExchange(t *testing.T, from, to *Server) {
 		t.Fatal(err)
 	}
 	defer c.Close()
-	// One UDP datagram can be lost: with no relay a restarted peer drops its reply until it trusts a path
-	// (magicsock endpoint.send). So resend every second until the deadline, as a real transport does.
+	// One UDP datagram can be lost: with no relay a restarted peer drops its reply until it trusts a path. So
+	// resend every second until the deadline, as a real transport does.
 	deadline, _ := ctx.Deadline()
 	var body [7]byte
 	for {
@@ -190,10 +190,10 @@ func restartPeerEndpoints(t *testing.T, s *Server) []netip.AddrPort {
 	return nil
 }
 
-// A host answers a restarted client on the client's new direct path. forgetPeerPath gave magicsock a new endpoint for
-// the client while the WireGuard peer kept the old one, which only knew the addresses from before the restart: every
-// answer then crossed the relay for good, and an Unlimited transfer to that host never found an eligible path
-// (canary-eu to canary-us, 2026-12-22).
+// A host answers a restarted client on the client's new direct path. forgetPeerPath must not give the path layer a
+// new endpoint for the client while the WireGuard peer keeps the old one, which only knows the addresses from
+// before the restart: every answer would cross the relay for good, and a large transfer would never find an
+// eligible direct path.
 func TestHostAnswersARestartedClientDirectly(t *testing.T) {
 	relay := integration.RunDERPAndSTUN(t, logger.Discard, "127.0.0.1").Regions[1]
 	clientKey, hostKey := key.NewNode(), key.NewNode()

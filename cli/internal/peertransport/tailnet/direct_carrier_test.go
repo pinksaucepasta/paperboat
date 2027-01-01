@@ -29,9 +29,9 @@ func TestAdmittedCarrierPinsWireGuardStateUntilClosedAndDiesWithItsSignedGrant(t
 	}
 }
 
-// A computer that was cut off from Paperboat while its access was taken away and given back held a connection opened on
-// the old rights; the next configuration closed it under the ssh session just started on it (TestE2EUpdateAccess). Any
-// saved team policy moves the generation the same way.
+// A computer that was cut off from Paperboat while its access was taken away and given back holds a connection
+// opened on the old rights; the next configuration must not close it under an ssh session started since. Any saved
+// team policy moves the generation the same way.
 func TestAdmittedCarrierOutlivesPolicyChangesWhileAccessStands(t *testing.T) {
 	a, configuration, signer, _ := networkTestAuthority(t)
 	session := configuration.Peers[0].Scopes[0]

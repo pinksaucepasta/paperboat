@@ -31,9 +31,8 @@ func catchUpFixture(t *testing.T) (a *Authority, client networkAPIFunc, calls *a
 	return a, client, calls, down, func() bool { _, err := a.Peer(peer); return err == nil }
 }
 
-// e2e-multi 2026-12-22, "exec reached the revoked machine": the revocation was announced (or its announcement lost with
-// the killed server) but the renewal was still spaced out, and the exec started on the old authority. A stream now
-// applies the announced change first, once.
+// A stream first applies an announced change once: a revocation that was announced (or lost with a killed server)
+// while the renewal is still spaced out must not let a command start on the old authority.
 func TestCatchUpAppliesAnAnnouncedRevocationBeforeTheNextStream(t *testing.T) {
 	a, client, calls, _, held := catchUpFixture(t)
 	a.CatchUp(t.Context(), client, true)

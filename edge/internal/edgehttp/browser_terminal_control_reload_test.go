@@ -65,7 +65,7 @@ func TestHeldBrowserTerminalCrossesAControlPlaneCut(t *testing.T) {
 	}
 	policy, err := New(Config{
 		TunnelBaseDomain: "tunnels.example.test", RuntimeBaseDomain: "runtime.example.test",
-		MaxHeaderBytes: 4096, MaxBodyBytes: 4096, Routes: NewRuntimeRouteMatcher(registry),
+		MaxHeaderBytes: 4096, Routes: NewRuntimeRouteMatcher(registry),
 		RuntimeCarrierTransport: browserTerminalTestRoundTripper{target: hostURL}, BrowserTerminalHub: hub,
 		BrowserTerminal: &control.BrowserTerminalClient{HTTP: controlHTTP, NodeID: "edge_1", ProcessEpoch: "edge_epoch_1"},
 	}, http.NotFoundHandler())

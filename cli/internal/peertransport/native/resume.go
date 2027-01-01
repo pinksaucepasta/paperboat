@@ -38,12 +38,11 @@ func (c *ResumeConn) CloseWrite() error {
 	return nil
 }
 
-// acceptResume admits a terminal move from the host's current authority only: the peer must still
-// be this session's exact network identity and hold terminal access here now, through the named
-// access session's scope or a standing host rule; a revoked machine, account or grant has neither.
-// Like EternalTerminal's reconnect (~/ref/EternalTerminal/src/base/ServerClientConnection.cpp:93),
-// the attachment's passkey is checked by the terminal owner, not by the transport.
-// A refusal also returns its flow-log reason; a failed acknowledgement is no refusal ("").
+// acceptResume admits a terminal move from the host's current authority only: the peer must still be this
+// session's exact network identity and hold terminal access here now, through the named access session's scope or
+// a standing host rule; a revoked machine, account or grant has neither. The attachment's passkey is checked by
+// the terminal owner, not by the transport. A refusal also returns its flow-log reason; a failed acknowledgement
+// is no refusal ("").
 func (s *Session) acceptResume(ctx context.Context, connection net.Conn, header streamauth.Header) (net.Conn, string, error) {
 	if peer, err := s.owner.authority.Peer(s.peerID); err != nil || peer != s.binding {
 		return nil, DenyScope, errors.Join(tailnet.ErrAdmission, err)

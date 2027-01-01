@@ -1,6 +1,6 @@
 """G-52: pb switch between Personal and a team, pb auth status/logout/login, pb setup recovery, and pb reset then pb pair.
 
-Wraps tools/device-smoke workspace_lifecycle.py, setup_recovery.py (Ctrl-C and network fault), auth_lifecycle.py and
+Wraps checks/ workspace_lifecycle.py, setup_recovery.py (Ctrl-C and network fault), auth_lifecycle.py and
 reset_lifecycle.py on this cell's own account and machine (e2e/fixtures/smoke_g52.py). The shared machine is signed out
 and reset by these checks, so the row is LAST: the non-destructive checks run first, the network cut, the logout and
 the reset after them, and the machine is signed in again before the row ends.

@@ -79,11 +79,7 @@ export function RevokeRecipe({ workspace, recipe, onClose, onDone }: Props & { o
                 ? "It has no machines to remove."
                 : `${count(found.machines.length, "machine is", "machines are")} removed: ${names(found)}.`}
             </li>
-            {found.vaults.length > 0 && (
-              <li>
-                {count(found.vaults.length, "vault gets", "vaults get")} a new key: {found.vaults.join(", ")}.
-              </li>
-            )}
+            {found.vaults.length > 0 && <li>Its machines no longer read {found.vaults.join(", ")}.</li>}
           </ul>
         )}
         {code && (
@@ -135,7 +131,7 @@ export function RotateRecipe({ workspace, recipe, onClose }: Props) {
         <DialogContent className="gap-4 sm:max-w-lg">
           <DialogTitle>Rotate {recipe.name}</DialogTitle>
           <EnvUnlock
-            title={`${recipe.name} reads ${count(vaults.length, "vault", "vaults")}. Unlock your variables to give the new token their keys.`}
+            reason={`${recipe.name} reads ${count(vaults.length, "vault", "vaults")}. Unlock your variables to give the new token their keys.`}
           />
         </DialogContent>
       </Dialog>
@@ -222,6 +218,7 @@ function RotateHere({ workspace, recipe, onClose }: Props) {
         <AlertDialogFooter>
           <AlertDialogCancel disabled={rotate.isPending}>Cancel</AlertDialogCancel>
           <AlertDialogAction
+            variant="destructive"
             disabled={!code || typed !== code || !token.data || rotate.isPending}
             onClick={(event) => {
               event.preventDefault()

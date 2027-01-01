@@ -171,8 +171,8 @@ func TestCarrierFailureWakesRecoveryButIdleReapDoesNot(t *testing.T) {
 	}
 }
 
-// magicsock stops a region's reader for good on a fatal error and then refuses to prepare it again; a relay refusal
-// read from a carrier reaches it as retryable, and wakes recovery, so a later grant can reconnect the region.
+// A region's reader stops for good on a fatal error and then refuses to prepare it again; a relay refusal read
+// from a carrier reaches it as retryable, and wakes recovery, so a later grant can reconnect the region.
 func TestRelayRefusalOnReadIsNotTerminalForMagicsock(t *testing.T) {
 	r := &regionalRecovery{grantWake: make(chan struct{}, 1)}
 	c := &usageObservedCarrier{DERPCarrier: &usageFakeCarrier{err: derpquic.ErrAdmission}, authority: &relayAuthority{recovery: r}}

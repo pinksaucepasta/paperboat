@@ -231,8 +231,8 @@ type unansweredPeerFailure struct{}
 func (unansweredPeerFailure) Error() string            { return "private peer dial failure" }
 func (unansweredPeerFailure) TransportRetryable() bool { return true }
 
-// G-12: a machine that just stopped is still listed online, and nothing answers the dial to it. Text and JSON name it
-// and do not claim it is offline: the server has not said so.
+// A machine that just stopped is still listed online, and nothing answers the dial to it. Text and JSON name it and do
+// not claim it is offline: the server has not said so.
 func TestExecUnansweredDialToAListedOnlineMachineSaysItCouldNotReachIt(t *testing.T) {
 	for _, jsonOutput := range []bool{false, true} {
 		t.Run(fmt.Sprintf("json=%t", jsonOutput), func(t *testing.T) {
@@ -278,6 +278,8 @@ func execRecoveryBackend(t *testing.T, machine api.UserMachine, descriptors *ato
 			writeAPIData(t, w, map[string]any{"items": []api.UserMachine{machine}, "pagination": api.Pagination{Limit: 200, Total: 1}})
 		case "/v1/workspaces": // an unknown name is also looked up in the account's team workspaces
 			writeAPIData(t, w, map[string]any{"items": []map[string]string{{"id": "personal", "name": "Personal", "kind": "personal", "role": "owner"}}})
+		case "/v1/machines/machine_target": // asked after a connection ended: this one is still allowed
+			writeAPIData(t, w, machine)
 		case "/v1/machines/machine_target/update-status":
 			writeAPIData(t, w, map[string]any{})
 		case "/v1/machines/machine_target/exec-descriptor":
@@ -326,7 +328,7 @@ func TestExecOfflineTargetReportsCertainFailureWithoutOpeningStream(t *testing.T
 			}
 			args = append(args, "--", "fixture-command")
 			code := run(blip, args, &stdout, &stderr)
-			// 255 is the reserved "nothing ran" code, in human and JSON mode alike. The message names the machine (G-12).
+			// 255 is the reserved "nothing ran" code, in human and JSON mode alike. The message names the machine.
 			if code != 255 {
 				t.Fatalf("offline exit code=%d, want 255", code)
 			}

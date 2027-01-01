@@ -17,7 +17,7 @@ func (savedReports) Lookup(context.Context, string, string, string, bool) ([]sup
 func (savedReports) Cleanup(context.Context) error { return nil }
 
 // A heartbeat's error pages become support_reports rows under the references the pages showed, so a visitor's
-// reference resolves; a malformed entry is skipped and never stands in for another reference.
+// reference resolves; malformed entries are skipped and never stand in for another reference.
 func TestEdgeErrorPagesAreStoredUnderTheirOwnReferences(t *testing.T) {
 	store := savedReports{make(chan supportreport.Record, 8)}
 	service, err := supportreport.New(store, supportreport.Config{})
@@ -28,24 +28,19 @@ func TestEdgeErrorPagesAreStoredUnderTheirOwnReferences(t *testing.T) {
 	runCtx, stop := context.WithCancel(context.Background())
 	defer stop()
 	go service.Run(runCtx)
-	first, second := supportreport.NewReference(), supportreport.NewReference()
+	first, missing := supportreport.NewReference(), supportreport.NewReference()
 	ctx := service.Context(context.Background(), supportreport.NewReference())
 	recordEdgeErrorPages(ctx, []edgeErrorPage{
-		{first, 502}, {"aaa82dd9af95", 502}, {supportreport.NewReference(), 200}, {second, 404},
+		{first, 502}, {"aaa82dd9af95", 502}, {supportreport.NewReference(), 200}, {missing, 404},
 	})
-	got := map[string]supportreport.Record{}
-	for len(got) < 2 {
+	for _, want := range []edgeErrorPage{{first, 502}, {missing, 404}} {
 		select {
 		case record := <-store.saved:
-			got[record.Reference] = record
+			if record.Reference != want.Reference || record.Operation != "http_edge" || record.Code != "edge_error_page" || record.HTTPStatus != want.Status {
+				t.Fatalf("record = %+v, want %+v", record, want)
+			}
 		case <-time.After(5 * time.Second):
-			t.Fatalf("stored %d of 2 edge error pages", len(got))
-		}
-	}
-	for reference, status := range map[string]int{first: 502, second: 404} {
-		record, ok := got[reference]
-		if !ok || record.Operation != "http_edge" || record.Code != "edge_error_page" || record.HTTPStatus != status {
-			t.Fatalf("record for %s = %+v (found %v)", reference, record, ok)
+			t.Fatalf("the %d edge error page was not stored", want.Status)
 		}
 	}
 	select {

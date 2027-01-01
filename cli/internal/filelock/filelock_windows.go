@@ -24,3 +24,6 @@ func unlock(file *os.File) error {
 	var overlapped windows.Overlapped
 	return errors.Join(windows.UnlockFileEx(windows.Handle(file.Fd()), 0, 1, 0, &overlapped), file.Close())
 }
+
+// replaced: Windows removes no file that is open.
+func replaced(*os.File, string) bool { return false }

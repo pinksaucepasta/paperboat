@@ -2,7 +2,7 @@ import { expect, test } from "bun:test"
 import { readFileSync } from "node:fs"
 import { join } from "node:path"
 import { Glob } from "bun"
-import loader from "../scripts/phosphor-weights-loader.cjs"
+import loader from "../tools/phosphor-weights-loader.cjs"
 
 const root = join(import.meta.dir, "..")
 

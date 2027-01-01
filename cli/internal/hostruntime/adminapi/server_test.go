@@ -138,6 +138,12 @@ func TestRoleMatrixPerOperation(t *testing.T) {
 			sup := &fakeSupervisor{}
 			response := handle(context.Background(), as(role), Request{Op: op, Args: validArgs(op)}, sup, make(chan struct{}, 1))
 			want := need == RoleOther || need == RoleUser && role != RoleOther || need == RoleAdmin && role == RoleAdmin
+			if want && op == OpFailures { // the service answers it itself
+				if !response.OK || len(sup.called()) != 0 {
+					t.Errorf("%s as %s: want allowed, got %+v calls %v", op, role, response, sup.called())
+				}
+				continue
+			}
 			if want {
 				if !response.OK || len(sup.called()) != 1 || sup.called()[0] != op {
 					t.Errorf("%s as %s: want allowed and called, got %+v calls %v", op, role, response, sup.called())
@@ -162,8 +168,8 @@ func as(role Role) peer {
 // hostWorkerPID is the process fakeSupervisor takes for the host worker.
 const hostWorkerPID = 4242
 
-// Trust is per OS user (Tailscale's model): only the recorded login user's own processes (elevated or not) pin the
-// owner. Another OS user, or an administrator who is not the login user, is refused before the supervisor sees it.
+// Trust is per OS user: only the recorded login user's own processes (elevated or not) pin the owner.
+// Another OS user or administrator is refused before the supervisor sees it.
 func TestOnlyTheLoginUserCanBindTheOwner(t *testing.T) {
 	bind := Request{Op: OpBindOwner, Args: validArgs(OpBindOwner)}
 	anotherAdministrator := func() caller { return caller{role: RoleAdmin, pid: hostWorkerPID} }

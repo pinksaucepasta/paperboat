@@ -58,6 +58,24 @@ func TestValidateInstalledOpenSSHConfigAcceptsTargetBlocks(t *testing.T) {
 	}
 }
 
+func TestOpenSSHConfigHoldsAThousandWindowsMachines(t *testing.T) {
+	home := managedSSHWindowsTestHome(t)
+	config := OpenSSHConfig{Endings: testEndings, Home: home,
+		ProxyCommand:         `"C:\Program Files\Paperboat\bin\pb.exe" __ssh-proxy --host %h --port %p --user %r`,
+		KnownHostsCommand:    `"C:\Program Files\Paperboat\bin\pb.exe" __ssh-known-hosts --host %h --port %p`,
+		LANKnownHostsCommand: `"C:\Program Files\Paperboat\bin\pb.exe" __ssh-known-hosts --host %h --port %p --key %K`,
+		AgentSocket:          `\\.\pipe\paperboat-ssh-agent-test`, IdentityFile: ManagedIdentityPublicKeyPath(home),
+		CertificateCommand: "//?/C:/PROGRA~1/PAPERB~1/bin/pb.exe", Targets: thousandWindowsMachines()}
+	for _, changed := range []bool{true, false} {
+		if result, err := InstallOpenSSHConfig(config); err != nil || result.Changed != changed {
+			t.Fatalf("install: %+v, %v", result, err)
+		}
+	}
+	if err := ValidateInstalledOpenSSHConfig(home, 0, config.AgentSocket, testEndings); err != nil {
+		t.Fatal(err)
+	}
+}
+
 func TestUninstallOpenSSHConfigIgnoresUnmanagedSSHDirectory(t *testing.T) {
 	home := t.TempDir()
 	directory := filepath.Join(home, ".ssh")

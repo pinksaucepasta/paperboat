@@ -1,7 +1,6 @@
 #!/usr/bin/env python3
 """Pre-commit: refuse a commit whose staged Go files gofmt would rewrite. Installed by `make hooks`.
 
-Lanes push to main with PB_PREPUSH_SKIP=1, so formatting is otherwise checked only by CI after the push.
 Only staged .go files are checked, and nothing runs when there are none. An unformatted file is rewritten in the
 working tree with gofmt -w, its name is printed and the commit is refused: add the rewritten files and commit again.
 A staged Go file gofmt cannot parse refuses the commit too, since it cannot be formatted.

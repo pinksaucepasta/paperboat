@@ -13,12 +13,14 @@ func NewPushed() *Hub {
 
 // Push forwards topic wakes and stream health. Healthy heartbeats renew the
 // lease without waking consumers. Recovery wakes the audit uploader, and every
-// consumer unless the break was short (see shortBreak).
+// consumer when the worker itself was away or nothing was heard yet: a worker that
+// lived through a break of its stream sends what to refresh when it refreshes its own.
 func (h *Hub) Push(topics []Topic, healthy bool) {
 	h.mu.Lock()
 	defer h.mu.Unlock()
-	wasHealthy := h.healthy && !h.lastPush.IsZero() && time.Since(h.lastPush) < PushHealthLifetime
-	short := h.shortBreakLocked()
+	alive := !h.lastPush.IsZero() && time.Since(h.lastPush) < PushHealthLifetime
+	wasHealthy := h.healthy && alive
+	never := h.heard.IsZero()
 	h.setHealthyLocked(healthy)
 	h.lastPush = time.Now()
 	if healthy && !wasHealthy {
@@ -26,7 +28,7 @@ func (h *Hub) Push(topics []Topic, healthy bool) {
 		case h.recovered <- struct{}{}:
 		default:
 		}
-		if !short {
+		if !alive || never {
 			for _, subs := range h.subs {
 				for _, sub := range subs {
 					sub.notify()

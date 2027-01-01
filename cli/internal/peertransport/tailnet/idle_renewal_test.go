@@ -19,8 +19,8 @@ func untilReplaced(c NetworkConfiguration) NetworkConfiguration {
 	return c
 }
 
-// PR-03: an idle engine renewed every 48-72 s, 31 of 108 server requests in the per-machine rate check. With
-// nothing announced it now renews only on the 15-25 minute fallback, whether or not it listens on a relay.
+// An idle engine renewing every minute would be a large share of all server requests. With nothing announced it
+// renews only on the 15-25 minute fallback, whether or not it listens on a relay.
 func TestIdleEngineMakesNoRenewalForFifteenMinutes(t *testing.T) {
 	a, c, signer, _ := networkTestAuthority(t)
 	if err := a.Apply(t.Context(), networkToken(t, signer, untilReplaced(c))); err != nil {

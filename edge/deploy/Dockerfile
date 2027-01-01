@@ -18,7 +18,8 @@ RUN printf '%s\n' "${PAPERBOAT_VERSION}" | grep -Eq '^[0-9]{4}\.[0-9]{2}\.[0-9]{
   && { test -z "${PAPERBOAT_SENTRY_DSN}" || printf '%s\n' "${PAPERBOAT_SENTRY_DSN}" | grep -Eq '^https://[A-Za-z0-9]+@[A-Za-z0-9.-]+(:[0-9]+)?/[A-Za-z0-9/.-]+$'; } \
   && sentry_release="paperboat-edge:${PAPERBOAT_VERSION}" \
   && CGO_ENABLED=0 GOOS=${TARGETOS} GOARCH=${TARGETARCH} go build -p=2 -trimpath -ldflags "-s -w -X main.version=${PAPERBOAT_VERSION} -X main.commit=${PAPERBOAT_COMMIT} -X github.com/pinksaucepasta/paperboat/shared/reporting.DefaultDSN=${PAPERBOAT_SENTRY_DSN} -X github.com/pinksaucepasta/paperboat/shared/reporting.DefaultRelease=${sentry_release}" -o /out/paperboat-edge ./cmd/paperboat-edge \
-  && { test -z "${PAPERBOAT_SENTRY_DSN}" || grep -qF "${PAPERBOAT_SENTRY_DSN}" /out/paperboat-edge; }
+  && { test -z "${PAPERBOAT_SENTRY_DSN}" || grep -qF "${PAPERBOAT_SENTRY_DSN}" /out/paperboat-edge; } \
+  && go run github.com/pinksaucepasta/paperboat/shared/notices/gen -goos "${TARGETOS}" -goarch "${TARGETARCH}" -o /out/licenses.txt ./cmd/paperboat-edge
 
 FROM debian:bookworm-slim@sha256:7b140f374b289a7c2befc338f42ebe6441b7ea838a042bbd5acbfca6ec875818 AS runtime
 ARG PAPERBOAT_VERSION
@@ -34,6 +35,7 @@ RUN apt-get update \
   && groupadd --gid 10001 paperboat-edge \
   && useradd --uid 10001 --gid 10001 --home /var/lib/paperboat-edge --create-home paperboat-edge
 COPY --from=go-build /out/paperboat-edge /usr/local/bin/paperboat-edge
+COPY --from=go-build /out/licenses.txt /usr/share/licenses/paperboat/THIRD_PARTY.txt
 RUN install -d -o paperboat-edge -g paperboat-edge /var/lib/paperboat-edge/runtime /var/lib/paperboat-edge/state
 USER paperboat-edge
 ENTRYPOINT ["/usr/bin/tini", "--", "paperboat-edge"]

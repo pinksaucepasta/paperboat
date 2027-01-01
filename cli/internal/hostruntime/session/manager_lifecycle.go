@@ -9,17 +9,23 @@ import (
 )
 
 func (m *Manager) Close(ctx context.Context, sessionID string) (Snapshot, error) {
-	return m.closeAtGeneration(ctx, sessionID, 0)
+	return m.closeAtGeneration(ctx, sessionID, 0, false)
 }
 
 func (m *Manager) CloseAtGeneration(ctx context.Context, sessionID string, expectedGeneration uint64) (Snapshot, error) {
 	if expectedGeneration == 0 {
 		return Snapshot{}, ErrInvalidInput
 	}
-	return m.closeAtGeneration(ctx, sessionID, expectedGeneration)
+	return m.closeAtGeneration(ctx, sessionID, expectedGeneration, false)
 }
 
-func (m *Manager) closeAtGeneration(ctx context.Context, sessionID string, expectedGeneration uint64) (Snapshot, error) {
+// CloseUnattended closes a session nobody is attached to; with someone attached it changes nothing and returns the
+// session as it is. The check and the end of the session are one step for an attach.
+func (m *Manager) CloseUnattended(ctx context.Context, sessionID string) (Snapshot, error) {
+	return m.closeAtGeneration(ctx, sessionID, 0, true)
+}
+
+func (m *Manager) closeAtGeneration(ctx context.Context, sessionID string, expectedGeneration uint64, unattended bool) (Snapshot, error) {
 	if err := ctx.Err(); err != nil {
 		return Snapshot{}, err
 	}
@@ -41,6 +47,12 @@ func (m *Manager) closeAtGeneration(ctx context.Context, sessionID string, expec
 	state, generation := session.lifecycle.Snapshot()
 	if expectedGeneration != 0 && generation != expectedGeneration {
 		return Snapshot{}, &StaleGenerationError{CurrentGeneration: generation}
+	}
+	if unattended {
+		m.pruneParticipantsLocked(session)
+		if session.fanout.Count() != 0 {
+			return session.snapshotLocked(), nil
+		}
 	}
 	if state == Closed {
 		var persistErr error
@@ -71,15 +83,16 @@ func (m *Manager) closeAtGeneration(ctx context.Context, sessionID string, expec
 	}
 	var persistenceErr error
 	if state == Running {
+		// Before opMu is let go: whoever attaches from here on sees the session closing, not running.
+		if err := session.lifecycle.Transition(Closing); err != nil {
+			return Snapshot{}, err
+		}
 		session.liveProcess.Store(nil)
 		// Drain output before the lifecycle write, but a failed history write
 		// must not prevent termination of a process the caller asked to close.
 		session.opMu.Unlock()
 		persistenceErr = m.stopOutputPersistence(session)
 		session.opMu.Lock()
-		if err := session.lifecycle.Transition(Closing); err != nil {
-			return Snapshot{}, errors.Join(persistenceErr, err)
-		}
 		persistenceErr = errors.Join(persistenceErr, m.persist(ctx, session))
 	}
 	terminateCtx, cancel := context.WithTimeout(ctx, m.config.TerminationTimeout)
@@ -274,7 +287,7 @@ func (m *Manager) launchRestartLocked(ctx context.Context, session *managedSessi
 	session.inputs.SetGeneration(generation)
 	session.startScreen()
 	session.process, session.exit = process, nil
-	session.identification = identificationTracker{}
+	session.identification = newIdentification(process)
 	session.liveProcess.Store(&liveProcess{process: process, generation: generation})
 	session.opMu.Unlock()
 	m.startOutputPersistence(session)

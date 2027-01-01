@@ -23,7 +23,7 @@ import (
 )
 
 const (
-	// Bulk runs until the interactive workload ends: a fixed size finished first on a fast runner (macOS arm64).
+	// Bulk runs until the interactive workload ends: a fixed size would finish first on a fast runner.
 	fairnessBulkLimit = 1 << 40
 	fairnessSamples   = 100
 	// fairnessPhases sample runs are taken under bulk and the median one is gated.
@@ -273,8 +273,8 @@ func fairnessSummary(values []time.Duration) (p95, maximum time.Duration) {
 func assertFairness(t *testing.T, name string, phases [fairnessPhases][]time.Duration, idleP95, idleMaximum time.Duration) {
 	t.Helper()
 	p95Limit, maximumLimit := max(fairnessP95, fairnessIdleP95Factor*idleP95), max(fairnessMaximum, fairnessIdleMaxFactor*idleMaximum/10)
-	// One QUIC loss-recovery episode on a CPU-starved runner delayed two samples of one phase past a second
-	// (macOS -race: 1.13 s and 1.89 s, p95 82 ms). Starvation delays every phase, so the median phase is gated.
+	// One QUIC loss-recovery episode on a CPU-starved runner can delay two samples of one phase past a second.
+	// Starvation delays every phase, so the median phase is gated.
 	var p95s, seconds []time.Duration
 	for phase, values := range phases {
 		p95, maximum := fairnessSummary(values)

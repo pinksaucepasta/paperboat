@@ -284,10 +284,10 @@ func TestInventoryWaitIsIdleAndBoundedOnPostgres(t *testing.T) {
 		t.Fatalf("another account: %v", err)
 	}
 
-	// Each held wait and the other account's reads once, after it subscribed.
+	// Each held wait reads twice, the second time after it subscribed to its teams, and the other account's once.
 	eventually(t, "the first reads to finish", func() bool {
 		stat := pool.Stat()
-		return stat.AcquireCount()-start >= MaxAccountInventoryWaits+1 && stat.AcquiredConns() == 0
+		return stat.AcquireCount()-start >= 2*MaxAccountInventoryWaits+1 && stat.AcquiredConns() == 0
 	})
 	before := pool.Stat().AcquireCount()
 	time.Sleep(time.Second)

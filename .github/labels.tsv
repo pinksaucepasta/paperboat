@@ -1,0 +1,30 @@
+# Labels of issues and pull requests: name, colour, description (tabs). Apply (also updates), then remove GitHub's own defaults:
+#   grep -v '^#' .github/labels.tsv | while IFS=$'\t' read -r n c d; do gh label create "$n" --color "$c" --description "$d" --force; done
+#   for n in bug documentation duplicate enhancement invalid question wontfix; do gh label delete "$n" --yes; done
+kind: bug	0e8a16	Something does not work as expected.
+kind: feature	0e8a16	A new feature or a change in behaviour.
+kind: docs	0e8a16	Documentation is wrong or missing.
+kind: question	0e8a16	A question about how to use Paperboat.
+kind: security	0e8a16	Public hardening only; report faults privately, see SECURITY.md.
+area: cli	1d76db	The pb command and the service it runs on a machine.
+area: app	1d76db	The phone app.
+area: console	1d76db	The web console and the admin panel.
+area: server	1d76db	The control plane.
+area: relay	1d76db	The relay for connections that cannot be direct.
+area: edge	1d76db	The edge for tunnels.
+area: self-hosting	1d76db	Running your own Paperboat with pbh.
+area: docs-site	1d76db	The documentation site.
+area: ci	1d76db	Builds, tests and releases.
+system: linux	5319e7	Happens on Linux.
+system: macos	5319e7	Happens on macOS.
+system: windows	5319e7	Happens on Windows.
+system: android	5319e7	Happens on Android.
+state: needs triage	fbca04	New, no maintainer has looked yet.
+state: needs info	fbca04	Waiting for the reporter.
+state: confirmed	fbca04	Reproduced or accepted, ready to be worked on.
+state: duplicate	fbca04	Reported before; follow the linked issue.
+state: wontfix	fbca04	Will not be changed; the reason is in the comments.
+good first issue	7057ff	A good start for a new contributor.
+help wanted	7057ff	A maintainer would welcome a pull request.
+dependencies	b60205	A pull request that changes a dependency.
+breaking	b60205	A pull request that changes behaviour people rely on.

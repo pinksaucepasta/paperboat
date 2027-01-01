@@ -57,17 +57,14 @@ claiming that its outcome is known.
 ## Dashboard and CLI access
 
 Incoming services are governed by the access policy (`/v1/workspaces/{ws}/policy`; a deny rule turns a service off on a machine);
-Incoming services are governed by `/v1/machines/{machine_id}/capabilities`;
 every machine can still initiate authorized outgoing access. Enrollment installs one
 runtime with incoming terminal/exec, managed SSH, file receiving and tunnel
 capabilities enabled by default.
 
-CLI sign-in uses the device authorization and rotating client-session contract in
-[CLI authorization](contracts/cli-authorization.md). Machine reads require
-`machines:read`; native connection descriptors and readiness require `machines:connect`.
-`GET /v1/machines` lists the account's signed-in phones with its computers in the personal
-workspace; a phone carries `phone`, and a route that needs a terminal, command, port or
-tunnel answers 409 `machine_is_a_phone` for one.
+Machine reads require `machines:read`; native connection descriptors and readiness require `machines:connect`.
+`GET /v1/machines` lists the account's signed-in app machines alongside its computers in the personal
+workspace; an app machine carries `app`, and a route that needs a terminal, command, port or
+tunnel answers 409 `machine_is_an_app` for one.
 Browser approval and dashboard installation tokens are approval methods for the same
 CLI session authority, token policy, refresh and revocation system. Installation
 bootstrap retains its machine setup behavior; interactive CLI login uses browser approval.
@@ -75,12 +72,10 @@ Browser cookies are not CLI credentials. Dashboard logout revokes its browser se
 CLI logout uses `/v1/auth/token/revoke`. Account suspension and client revocation fence
 current access and propagate revocation to affected runtime sessions.
 
-GitHub linking is optional configuration-repository authorization. Current repository
-operations and machine settings (HuJSON) are defined in [configuration sync](contracts/config-sync.md).
+GitHub linking is optional configuration-repository authorization.
 Personal and team subscriptions use the workspace billing API described below.
 The registered operations and request/response schemas are maintained in
-[OpenAPI](openapi.json), with [HTTP contracts](contracts/http-api.md) describing resource
-ownership, readiness, authorization and recovery.
+[OpenAPI](openapi.json).
 
 ## Tunnel Browser Viewer Policies
 
@@ -147,6 +142,10 @@ the end off and keeps the address, access, keys and domains. `GET /v1/tunnels` l
 
 A create without `access_mode` takes the workspace's default: its policy file's `default_access`,
 or public. `GET /v1/workspaces` names it.
+
+`POST /v1/machines/{machine_id}/config-assignment/start` starts config sync from the web console (a browser session
+only), or changes its repository or direction. The machine must be the caller's own, online, and one they may open a
+terminal on; it works out the configuration with its own file, and nothing is queued for an offline machine.
 
 `POST /v1/machines/{machine_id}/tunnels` creates a tunnel from the web console (a browser session
 with CSRF protection; no API tokens). `POST /v1/tunnels` still takes only a machine's own signed
@@ -235,7 +234,8 @@ can revoke existing attachments; the browser gateway rechecks authorization ever
 
 `GET /v1/terminal-sessions` and the exact session detail include terminals shared through
 current browser email, domain, or team policy. `browser_only: true` means the reported role
-applies only to the browser console; it grants no native join or machine access. Catalog
+applies only to that terminal through the edge, in the console and in `pb session join`; it grants no direct
+connection and no machine access. Catalog
 entries use the same current verified-email decision as browser stream admission.
 
 Lists hold what the server knows: name, machine, state and sharing. What a terminal shows (title, current folder,
@@ -256,6 +256,13 @@ browser's new in-memory Ed25519 TLS key. It returns one single-use ticket, the b
 stream URL, current role, machine and owner IDs, and the machine's current public
 transport signing key. The authenticated control plane authorizes this key; the
 browser verifies its fingerprint locally before opening the encrypted stream.
+
+pb asks for the same ticket with its person's own bearer sign-in instead (scope `machines:connect`; no Origin, no
+cookies), only for a terminal shared with them. API tokens, recipes and agents get `403`. Signing out of pb ends the
+attachment. With a join code pb posts `{ "code": … }` to `code-join`, gets a `guest_token` in place of the browser's
+cookie and sends it to `guest-browser-ticket`; such an attachment ends with the code, like a guest's in the browser, not when pb signs out.
+pb keeps the token only in memory, so it is gone with the command; the server accepts it until the code's expiry, or
+until the owner resets or stops the code or removes the guest.
 
 The returned URL is `wss://<machine runtime hostname>/v1/browser-terminal`. Any managed
 edge accepts it and forwards the connection to the edge holding the machine's carrier.
@@ -334,7 +341,7 @@ Documented public codes currently emitted by the handlers include:
 - `provider_unavailable`
 - `provider_outcome_unknown`
 - `version_conflict`
-- `machine_limit_reached`, `tunnel_limit_reached`, `browser_terminal_limit_reached`, `raw_tunnels_limit_reached` (409)
+- `machine_limit_reached`, `tunnel_limit_reached`, `browser_terminal_limit_reached`, `raw_tunnels_limit_reached`, `tunnel_names_limit_reached` (409)
 - `internal_error`
 
 Adding, removing, or renaming public error codes requires contract approval.
@@ -344,22 +351,34 @@ Adding, removing, or renaming public error codes requires contract approval.
 Relay and tunnel pool policies are independent. Direct peer connectivity is
 unchanged. Browser edge pools use `managed-only` or `self-hosted-only`, for either
 Personal or a Team workspace. The default is `managed-only`. Browser publications
-never mix the two kinds or fall back across modes. Personal relay pools retain
-their separate mixed policy.
+never mix the two kinds or fall back across modes. Personal relay pools choose
+between `mixed` (default: global and own), `self-hosted-only` (only own; requires
+at least one usable own relay), and `managed-only` (only global).
 
-A self-hosted pool explicitly selects enrolled installations. More than two may
-be enrolled and selected (up to 32 selected); each durable browser publication
-uses at most two eligible nodes and each temporary tunnel uses one. Selection does not
-transfer installation administration. Changing browser modes requires stopping
-active publications first. Team owners and admins manage the Team pool; members
-may read it.
+For relays, every usable own relay is in the pool, including ones added later:
+`PUT /v1/selfhost/pools/{capability}` (with `relay`) takes only `mode` (`installation_ids` must be
+absent or empty) and `GET /v1/selfhost/pools/{capability}` lists the usable own relays
+in `installation_ids`. For tunnels, `PUT /v1/edges/pair` without `primary_region`
+or `fallback_region` is automatic (the server keeps the closest two regions of
+that kind, nearest first; a new machine measures all regions first before choosing
+the first pair); naming `primary_region` (and optional `fallback_region`) chooses
+by hand. On own edges, every own tunnel server is in the pool either way, so TCP
+and UDP tunnels keep their port reachable after a pair change. `GET` and
+`PUT /v1/edges/pair` return `automatic`; `PUT /v1/edges/pair` also returns
+`new_addresses` and `need_domain`. `POST /v1/edges/pair/preview` takes the same
+body and returns `{new_addresses, need_domain}` without changing anything.
+Switching between global and own nodes replaces a taken TCP or UDP port with a
+free number instead of refusing. `GET /v1/regions/own` lists regions only when
+the workspace picked its own pair by hand (at most two). Changing browser
+modes requires stopping active publications first. Team owners and admins manage
+the Team pool; members may read it.
 
 Paperboat-managed hostnames cannot be served by a
 self-hosted edge. Self-hosted browser publications require a customer domain,
-verified DNS for the selected ingress addresses, and a ready certificate.
-Infrastructure public HTTPS uses its own trusted certificate, separately from
-the pinned carrier identity. Node or address changes require explicit DNS
-verification before the new placement is eligible.
+verified DNS pointing at the workspace's one `own-<32 hex>.<tunnel base>` name
+(the same target used on Paperboat's edges, so switching requires no DNS change),
+and a ready certificate. Infrastructure public HTTPS uses its own trusted
+certificate, separately from the pinned carrier identity.
 
 A new self-hosted tunnel may exist before its domain is ready, with an empty
 `stable_endpoint` and `summary_code: custom_domain_required`; a TCP-only tunnel keeps an
@@ -450,12 +469,12 @@ unpublishes and `POST /v1/services/{service_id}/wake` sends Wake-on-LAN from the
 (409 `no_mac` without a MAC from discovery). `GET /v1/services/{service_id}/hosts` pages a subnet's hosts
 that have an address (`q`, `limit`, `offset`: `{ip, address, ports, name?, ports_checking}`; `host_count` on
 the service counts them); a host gets one when a scan finds it or someone first uses it, and `POST` with
-`{ip}` gives it one now (422 `not_in_subnet`). Ports are always a known list (`22,80,8000-8100,53/udp`); there is
+`{ip}` gives it one now (422 `not_in_subnet`). Ports are always a known list (`[22, 80, "8000-8100", "53/udp"]`); there is
 no "all". `POST /v1/machines/{machine_id}/discover` asks a machine for its LAN neighbours (ARP and mDNS;
 managers, one scan per 30 seconds) and `GET /v1/machines/{machine_id}/discovered` reads the result.
 `GET`/`PUT /v1/machines/{machine_id}/exit-node` reads and sets the exit node offer (managers). The
 machine itself reads `GET /v1/runtime-lan-requests` and reports to `POST /v1/runtime-discoveries`
-(runtime identity and machine proof).
+(runtime identity and machine proof). It reports its own relay times to `POST /v1/runtime-relay-latency` the same way.
 `GET`/`PUT /v1/machines/{machine_id}/front-desk` reads and sets the front desk (machine managers).
 `GET`/`PUT /v1/machines/{machine_id}/private-access-policy` provides
 metadata-manage-authorized personal automatic-access settings (it starts enabled and
@@ -463,6 +482,7 @@ applies only to personal ownership). Team members reach the ports of a machine s
 a team only when the machine's `private_access` grant (member or all-members) applies to them
 and the team setting `allow_private_access` is on (default off; it is a line of the team's access policy
 file, and saving the file moves the team generation and so ends the sessions already admitted). With the setting off the admission request answers 403 `team_private_access_off`.
+A port that a deny rule closes answers 403 `port_blocked_by_owner` or `port_blocked_by_team`, only to who may use private access on the machine otherwise.
 Administrative membership alone never grants use. Explicit lazy-port policies
 and private TCP routes remain independent allowances, including ports below 1024. Default (automatic) private access covers ports 80, 443 and 1024 and above.
 
@@ -484,10 +504,6 @@ signed `POST /v1/runtime-machine-services/authorize` at least every 10 seconds. 
 renewal lasts at most 30 seconds and, for a LAN service, names the published kind and target the
 machine checks before it dials, and `denied`, the targets a deny rule closes to this caller by every route; current caller/session/source revocation or a changed
 boot/announcement stops renewal. Native bytes remain end-to-end encrypted.
-Browser `pPORT-environmentlabel` hostnames use the tunnel domain and
-existing lazy activation only after exact authorization. Browser TLS terminates at
-the edge. HTTP is the default target scheme; an explicit lazy policy selects another
-supported scheme. Machine-service listing includes the stable environment label.
 Team IDs used as hostname labels contain lowercase letters, digits and interior
 hyphens only, up to 63 characters; opaque account/resource IDs retain their own rules.
 
@@ -496,9 +512,7 @@ hyphens only, up to 63 characters; opaque account/resource IDs retain their own 
 User-facing failures use one `support_reference` (`support_` plus a canonical lowercase UUIDv4).
 Clients carry it in `Support-Reference` on PB control requests and reuse it through retries;
 the server returns it in the response header and error envelope. Request IDs and Sentry
-event IDs remain internal mappings. The audited staff lookup and account-safe status APIs,
-privacy policy, reporting configuration and retention are documented in
-[support references](runbooks/support-references.md).
+event IDs remain internal mappings.
 
 # Resource bandwidth history
 

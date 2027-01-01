@@ -283,8 +283,8 @@ func TestAnnouncementStormStaysWithinTheBudget(t *testing.T) {
 	}
 }
 
-// A refresh before admitting a stream for a just-added grant never waits for the budget (F9-04: a private access
-// flow on a host whose tokens were spent waited for one and timed out), only for a 429's hold.
+// A refresh before admitting a stream for a just-added grant never waits for the budget (a flow on a host whose
+// tokens were spent would wait for one and time out), only for a 429's hold.
 func TestAdmissionRefreshSkipsTheBudgetButHonoursA429(t *testing.T) {
 	b := &tokenBucket{refill: time.Hour, burst: 1}
 	useBudget(t, b)
@@ -308,8 +308,7 @@ func TestAdmissionRefreshSkipsTheBudgetButHonoursA429(t *testing.T) {
 }
 
 // A 429 on a stream's admission renewal waits only the server's Retry-After and retries, instead of refusing the
-// stream and holding every admission for the 12 s refill (a test VM feat9: 20:35:55.3 refusal, then 11.8 s sends).
-// Cadence renewals still keep the refill floor.
+// stream and holding every admission for the 12 s refill. Cadence renewals still keep the refill floor.
 func TestAdmissionRefreshRetriesAfterTheServersRetryAfter(t *testing.T) {
 	b := &tokenBucket{refill: time.Hour, burst: 1}
 	useBudget(t, b)

@@ -15,22 +15,24 @@ import (
 	"github.com/google/uuid"
 	"github.com/pinksaucepasta/paperboat/server/internal/config"
 	"github.com/pinksaucepasta/paperboat/server/internal/db"
+	"github.com/pinksaucepasta/paperboat/server/internal/ownstorage"
 	"github.com/pinksaucepasta/paperboat/shared/recording"
 )
 
-func garageStorage(t *testing.T) *ServerStorage {
+func garagePlace(t *testing.T) ownstorage.Place {
 	t.Helper()
 	address := os.Getenv("PAPERBOAT_TEST_GARAGE_ADDRESS")
 	if address == "" {
-		t.Skip("tools/ci-job.sh sets PAPERBOAT_TEST_GARAGE_ADDRESS")
+		t.Skip("tools/ci/job.sh sets PAPERBOAT_TEST_GARAGE_ADDRESS")
 	}
-	return &ServerStorage{Config: config.Diagnostics{ObjectEndpoint: "http://" + address, ObjectRegion: "garage", ObjectBucket: os.Getenv("PAPERBOAT_TEST_GARAGE_BUCKET"), ForcePathStyle: true},
-		AccessKey: os.Getenv("PAPERBOAT_TEST_GARAGE_ACCESS_KEY"), SecretKey: os.Getenv("PAPERBOAT_TEST_GARAGE_SECRET_KEY"), Client: &http.Client{Timeout: 30 * time.Second}}
+	return ownstorage.Place{Endpoint: "http://" + address, Region: "garage", Bucket: os.Getenv("PAPERBOAT_TEST_GARAGE_BUCKET"), PathStyle: true,
+		AccessKey: os.Getenv("PAPERBOAT_TEST_GARAGE_ACCESS_KEY"), SecretKey: os.Getenv("PAPERBOAT_TEST_GARAGE_SECRET_KEY")}
 }
 
 // What a removed account, team or recording left on the server's storage is listed and deleted, and nothing else.
 func TestGarageClearsRemovedWorkspaces(t *testing.T) {
-	own := garageStorage(t)
+	place := garagePlace(t)
+	client := &http.Client{Timeout: 30 * time.Second}
 	dsn := strings.TrimSpace(os.Getenv("PAPERBOAT_TEST_DATABASE_DSN"))
 	if dsn == "" {
 		t.Fatal("Garage is here but PostgreSQL is not")
@@ -61,19 +63,19 @@ func TestGarageClearsRemovedWorkspaces(t *testing.T) {
 	}
 	exec(`INSERT INTO paperboat.teams(team_id,owner_account,generation) VALUES($1,$2,1)`, team, bob)
 
-	store, err := own.store(ctx, "")
+	store, err := OpenServer(ctx, place, client, "")
 	if err != nil {
 		t.Fatal(err)
 	}
 	put := func(key string) {
 		t.Helper()
-		if _, err := store.client.PutObject(ctx, &s3.PutObjectInput{Bucket: aws.String(own.Config.ObjectBucket), Key: &key, Body: strings.NewReader("x"), ContentLength: aws.Int64(1)}); err != nil {
+		if _, err := store.client.PutObject(ctx, &s3.PutObjectInput{Bucket: aws.String(place.Bucket), Key: &key, Body: strings.NewReader("x"), ContentLength: aws.Int64(1)}); err != nil {
 			t.Fatal(err)
 		}
 	}
 	list := func(prefix string) int {
 		t.Helper()
-		page, err := store.client.ListObjectsV2(ctx, &s3.ListObjectsV2Input{Bucket: aws.String(own.Config.ObjectBucket), Prefix: &prefix})
+		page, err := store.client.ListObjectsV2(ctx, &s3.ListObjectsV2Input{Bucket: aws.String(place.Bucket), Prefix: &prefix})
 		if err != nil {
 			t.Fatal(err)
 		}
@@ -104,7 +106,7 @@ func TestGarageClearsRemovedWorkspaces(t *testing.T) {
 	exec(`UPDATE paperboat.teams SET deleted_at=now() WHERE team_id=$1`, team)
 	exec(`SELECT paperboat.queue_storage_cleanup($1)`, gone[2])
 	service := New(database, "test-bucket-custody-key")
-	service.WithoutPlans(own)
+	service.WithoutPlans(&ownstorage.Storage{DB: database, Here: &place, Timeout: 30 * time.Second})
 	// Upload links signed before the removal may still be used: nothing is cleared yet.
 	if err := service.ClearRemoved(ctx); err != nil || list(gone[1]) != 3 {
 		t.Fatalf("cleared too early: %v, %d left", err, list(gone[1]))
@@ -135,14 +137,15 @@ func TestGarageClearsRemovedWorkspaces(t *testing.T) {
 
 // The operator's own rules in the bucket survive; only the rule named "paperboat" is written, once.
 func TestGarageKeepsForeignCORSRules(t *testing.T) {
-	own := garageStorage(t)
+	place := garagePlace(t)
+	client := &http.Client{Timeout: 30 * time.Second}
 	ctx, cancel := context.WithTimeout(t.Context(), time.Minute)
 	defer cancel()
-	store, err := own.store(ctx, "")
+	store, err := OpenServer(ctx, place, client, "")
 	if err != nil {
 		t.Fatal(err)
 	}
-	bucket := aws.String(own.Config.ObjectBucket)
+	bucket := aws.String(place.Bucket)
 	if _, err := store.client.PutBucketCors(ctx, &s3.PutBucketCorsInput{Bucket: bucket, CORSConfiguration: &types.CORSConfiguration{CORSRules: []types.CORSRule{
 		{ID: aws.String("theirs"), AllowedOrigins: []string{"https://their-app.example.test"}, AllowedMethods: []string{http.MethodGet}},
 	}}}); err != nil {
@@ -168,7 +171,7 @@ func TestGarageKeepsForeignCORSRules(t *testing.T) {
 		return found
 	}
 	for _, origin := range []string{"https://console.example.test", "https://console.example.test", "https://moved.example.test"} {
-		if err := own.AllowBrowsers(ctx, []string{origin}); err != nil {
+		if err := store.AllowBrowsers(ctx, []string{origin}); err != nil {
 			t.Fatal(err)
 		}
 		got := rules()
@@ -187,8 +190,11 @@ func TestGarageKeepsForeignCORSRules(t *testing.T) {
 		}
 	}
 	// Rules that cannot be read are not overwritten.
-	stranger := *own
-	stranger.SecretKey = strings.Repeat("0", 64)
+	place.SecretKey = strings.Repeat("0", 64)
+	stranger, err := OpenServer(ctx, place, client, "")
+	if err != nil {
+		t.Fatal(err)
+	}
 	if err := stranger.AllowBrowsers(ctx, []string{"https://console.example.test"}); err == nil || !strings.Contains(err.Error(), "read the bucket's CORS rules") {
 		t.Fatalf("with rules that cannot be read = %v", err)
 	}

@@ -7,7 +7,7 @@ import (
 	"time"
 )
 
-// F21-16: a worker that fails is restarted with backoff; its siblings keep running and Run does not return.
+// A worker that fails is restarted with backoff; its siblings keep running and Run does not return.
 func TestSupervisorRestartsFailingWorkerAndKeepsSiblingsRunning(t *testing.T) {
 	ctx, cancel := context.WithTimeout(context.Background(), 30*time.Second)
 	defer cancel()

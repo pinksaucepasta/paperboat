@@ -75,8 +75,8 @@ func (s *Snapshot) ReplaceJWKS(data []byte) error {
 	return nil
 }
 
-// keyRefreshInterval is the least time between kid-miss refreshes (cloudflared token/jwks.go jwksMinRefreshInterval: refetch once on a
-// verify failure, at most once a minute; relay/derpquic/jwks.go does the same), so a rotated key is trusted at once, not at the next poll.
+// keyRefreshInterval is the least time between kid-miss refreshes, so a rotated key is trusted at once,
+// not at the next poll.
 const keyRefreshInterval = time.Minute
 
 // SetKeyRefresher installs the fetch-and-apply run when a token names a key id this snapshot does not hold.
@@ -221,10 +221,9 @@ func (s *Snapshot) revokedLocked(claims admission.Claims) bool {
 	return a || b || c || d
 }
 
-// snapshotJSON ignores fields a newer server adds to a revocation document; a released edge must
-// keep applying revocations from every later server (AGENTS.md). The document replaces every set, so
-// a server keeps writing each revocation into these fields for every edge whose capability version
-// (shared/capver) predates a new field: a revocation only in a new field would be lost here.
+// snapshotJSON ignores fields a newer server adds. The document replaces every set, so the server must
+// keep writing each revocation into these fields for every edge whose capability version (shared/capver)
+// predates a new field: a revocation only in a new field would be lost here.
 func snapshotJSON(data []byte, target any) error {
 	if strictjson.DecodeResponse(data, target, maxSnapshotJSONDepth) != nil {
 		return ErrSnapshotInvalid

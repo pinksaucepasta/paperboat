@@ -15,8 +15,8 @@ import (
 	"github.com/spf13/cobra"
 )
 
-// Team business features (PLAN F19): the audit log (`pb team activity`), SSO (`pb team sso`) and
-// directory sync (`pb team scim`). Reference: server/docs/teams-business.md.
+// Team business features: the audit log (`pb team activity`), SSO (`pb team sso`) and
+// directory sync (`pb team scim`).
 
 func teamActivityCommand() *cobra.Command {
 	c := &cobra.Command{Use: "activity <team>", Short: "Search the team audit log (owners, admins, auditors)", Long: "Search the team audit log, newest first. Owners, admins and auditors can read it. Filter by actor (account ID, email or API token), action or action prefix, target, result (success or denied) and time range, or search text. Each event shows when, who, what, the result and the target. Use --json for the documented event shape and the next page cursor.", Args: commandArgs(cobra.ExactArgs(1)), RunE: func(c *cobra.Command, args []string) error {
@@ -51,6 +51,8 @@ func teamActivityCommand() *cobra.Command {
 				actor = "Paperboat"
 			case e.Actor.Kind == "agent":
 				actor += " (AI agent)"
+			case e.Actor.Kind == "machine" && e.Actor.DisplayName != "":
+				actor = e.Actor.DisplayName
 			case actor == "":
 				actor = e.Actor.Kind
 			}
@@ -71,7 +73,7 @@ func teamActivityCommand() *cobra.Command {
 		return err
 	}}
 	activityFilterFlags(c)
-	c.Flags().Int("limit", 50, "maximum events, 1–200")
+	c.Flags().Int("limit", 50, "maximum events, from 1 to 200")
 	c.Flags().String("cursor", "", "next_cursor from the previous page")
 	c.Flags().Bool("json", false, "print the events as JSON, with next_cursor")
 	c.AddCommand(teamActivityExportCommand())
@@ -207,7 +209,7 @@ func teamSSOCommand() *cobra.Command {
 	}}
 	setup.Flags().String("step", "sso", "domain (verify a domain) or sso (connect the identity provider)")
 	enforce := &cobra.Command{Use: "enforce <team> <on|off>", Short: "Turn Require SSO on or off (shows who loses access first)", Long: "Turn Require SSO on or off. When on, members reach the team only after an SSO sign-in within the SSO session length, set with --session. Turning it on first lists the members who would lose access until they sign in through SSO and asks; a script gets the exact command with --confirm to proceed. Open terminals and private access end soon after a member's sign-in runs out.", Args: commandArgs(cobra.ExactArgs(2)), RunE: runSSOEnforce}
-	enforce.Flags().String("session", "", "SSO session length, e.g. 24h or 7d (1–30 days)")
+	enforce.Flags().String("session", "", "SSO session length, e.g. 24h or 7d (from 1 to 30 days)")
 	enforce.Flags().String("confirm", "", "the review code printed when turning Require SSO on")
 	enforce.Flags().Bool("json", false, "print JSON")
 	exempt := &cobra.Command{Use: "exempt <team> <account>", Short: "Mark or unmark a member as SSO exempt (break-glass)", Long: "Mark a member as SSO exempt so they keep access to the team without SSO, for contractors and emergency admins, or remove the mark with --remove. The owner is always exempt. Only a few members may be exempt, and every access without SSO is recorded in the audit log once a day per person.", Args: commandArgs(cobra.ExactArgs(2)), RunE: func(c *cobra.Command, args []string) error {
@@ -273,16 +275,12 @@ func runSSOEnforce(c *cobra.Command, args []string) error {
 	return exitCodeError{code: 2}
 }
 
-// addonState says whether the team has a paid add-on, and where to get it when it does not.
-func addonState(on bool) string {
-	if on {
-		return "yes"
-	}
-	return "no (add it in Billing)"
-}
-
 func ssoSummary(w io.Writer, s api.TeamIdentity) error {
-	fmt.Fprintf(w, "SSO add-on: %s\nSCIM add-on: %s\n", addonState(s.SSOAddon), addonState(s.SCIMAddon))
+	saml := "no (add it in Billing)"
+	if s.SAMLAddon {
+		saml = "yes"
+	}
+	fmt.Fprintf(w, "SAML add-on: %s\n", saml)
 	if len(s.SSO.Connections) == 0 {
 		fmt.Fprintln(w, "Identity provider: not connected (pb team sso setup <team>)")
 	}
@@ -317,15 +315,14 @@ func ssoSession(seconds int) string {
 }
 
 func teamSCIMCommand() *cobra.Command {
-	root := &cobra.Command{Use: "scim", Short: "Directory sync (SCIM) for a team (owners and admins)", Long: "Directory sync for a team through WorkOS: connect your company directory (Okta, Entra ID, Google Workspace and others) and Paperboat adds, updates and removes members to match it within seconds. Map directory groups to team roles. Removing someone in the directory removes them from the team at once and ends their open sessions.", Args: commandArgs(cobra.NoArgs), RunE: func(c *cobra.Command, _ []string) error { return c.Help() }}
-	status := &cobra.Command{Use: "status <team>", Short: "Show directory sync state, last sync and group roles", Long: "Show the team's directory sync state: the connected directory and its state, the number of directory users, when it last synced and any problem, whether only mapped groups are provisioned, and every directory group with the team role it maps to. Owners, admins and auditors can read it. Use --json for every field.", Args: commandArgs(cobra.ExactArgs(1)), RunE: func(c *cobra.Command, args []string) error {
+	root := &cobra.Command{Use: "scim", Short: "People and groups from your company (SCIM) for a team (owners and admins)", Long: "People and groups from your company for a team: Okta, Microsoft Entra ID or another provider adds, updates and removes members over SCIM. Map its groups to team roles. Deactivating or removing someone there removes them from the team at once and ends their open sessions; their private account stays.", Args: commandArgs(cobra.NoArgs), RunE: func(c *cobra.Command, _ []string) error { return c.Help() }}
+	status := &cobra.Command{Use: "status <team>", Short: "Show people, groups and roles from your company", Long: "Show whether SCIM is on, the address for your provider, the number of people it sent, when they were last applied and any problem, whether only people in mapped groups join, and every group with the team role it gives. Owners, admins and auditors can read it. Use --json for every field.", Args: commandArgs(cobra.ExactArgs(1)), RunE: func(c *cobra.Command, args []string) error {
 		return printTeamIdentity(c, args[0], func(client *api.Client) (api.TeamIdentity, error) { return client.TeamIdentity(c.Context(), args[0]) }, scimSummary)
 	}}
 	status.Flags().Bool("json", false, "print JSON")
-	setup := &cobra.Command{Use: "setup <team>", Short: "Open the WorkOS Admin Portal to connect your directory", Long: "Print, and open in a browser where possible, a short-lived WorkOS Admin Portal link to connect your company directory with SCIM. Your IT admin follows the guide for your directory there. Once connected, Paperboat provisions members within seconds; map groups to roles with pb team scim map. The team needs enough seats.", Args: commandArgs(cobra.ExactArgs(1)), RunE: func(c *cobra.Command, args []string) error {
-		return openTeamPortal(c, args[0], "dsync")
-	}}
-	mapCmd := &cobra.Command{Use: "map <team> <group> <admin|billing|auditor|member|none>", Short: "Map a directory group to a team role", Long: "Map a directory group, by name or ID, to a team role: admin, billing, auditor or member, or none to remove the mapping. Someone in several mapped groups gets the highest role. With --mapped-only, only members of mapped groups are provisioned and everyone else is removed. Members managed by the directory change only through it.", Args: commandArgs(cobra.ExactArgs(3)), RunE: func(c *cobra.Command, args []string) error {
+	token := &cobra.Command{Use: "token <team>", Short: "Create a token for your identity provider", Long: "Create a token for your identity provider and print it with the address to enter there. It is shown only once. The first token turns SCIM on. A team can have two, so that you can enter the new one before you remove the old one on the team's Security page.", Args: commandArgs(cobra.ExactArgs(1)), RunE: runSCIMToken}
+	token.Flags().Bool("json", false, "print JSON")
+	mapCmd := &cobra.Command{Use: "map <team> <group> <admin|billing|auditor|member|none>", Short: "Map a group of your company to a team role", Long: "Map a group of your company, by name or ID, to a team role: admin, billing, auditor or member, or none to remove the mapping. Someone in several mapped groups gets the highest role. With --mapped-only, only people in mapped groups join, and everyone else your provider manages is removed. The role of these members changes only through the groups.", Args: commandArgs(cobra.ExactArgs(3)), RunE: func(c *cobra.Command, args []string) error {
 		role := args[2]
 		if role == "none" {
 			role = ""
@@ -344,7 +341,7 @@ func teamSCIMCommand() *cobra.Command {
 				}
 			}
 			if group == "" {
-				return current, localArgumentError("no directory group named " + args[1] + "; run pb team scim status " + args[0])
+				return current, localArgumentError("no group named " + args[1] + "; run pb team scim status " + args[0])
 			}
 			in := api.TeamDirectorySettings{GroupRoles: map[string]string{group: role}}
 			if c.Flags().Changed("mapped-only") {
@@ -354,19 +351,38 @@ func teamSCIMCommand() *cobra.Command {
 			return client.UpdateTeamDirectory(c.Context(), args[0], in)
 		}, scimSummary)
 	}}
-	mapCmd.Flags().Bool("mapped-only", false, "provision only members of mapped groups")
+	mapCmd.Flags().Bool("mapped-only", false, "only people in mapped groups join")
 	mapCmd.Flags().Bool("json", false, "print JSON")
-	root.AddCommand(status, setup, mapCmd)
+	root.AddCommand(status, token, mapCmd)
 	return root
+}
+
+func runSCIMToken(c *cobra.Command, args []string) error {
+	if !validTeamCLIIdentifier(args[0]) {
+		return localArgumentError("use an exact team ID")
+	}
+	client, err := backendForCommand(c)
+	if err != nil {
+		return err
+	}
+	made, err := client.CreateTeamSCIMToken(c.Context(), args[0])
+	if err != nil {
+		return err
+	}
+	if asJSON, _ := c.Flags().GetBool("json"); asJSON {
+		return json.NewEncoder(c.OutOrStdout()).Encode(made)
+	}
+	_, err = fmt.Fprintf(c.OutOrStdout(), "Address: %s\nToken:   %s\n\nEnter both at your identity provider now. The token is not shown again.\n", made.BaseURL, made.Token)
+	return err
 }
 
 func scimSummary(w io.Writer, s api.TeamIdentity) error {
 	d := s.Directory
-	if d.Directory == nil {
-		fmt.Fprintln(w, "Directory: not connected (pb team scim setup <team>)")
+	if !d.Enabled {
+		fmt.Fprintln(w, "SCIM: off (pb team scim token <team>)")
 		return nil
 	}
-	fmt.Fprintf(w, "Directory: %s (%s), %d users\n", d.Directory.Type, d.Directory.State, d.Users)
+	fmt.Fprintf(w, "SCIM: on, %d people\nAddress: %s\n", d.Users, d.BaseURL)
 	if d.SyncedAt != nil {
 		fmt.Fprintf(w, "Last sync: %s\n", d.SyncedAt.Format(time.RFC3339))
 	}

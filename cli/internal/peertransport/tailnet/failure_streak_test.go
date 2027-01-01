@@ -52,7 +52,7 @@ func (r *streakReports) expect(t *testing.T, failed, recoveries int, when string
 }
 
 // A signed peer configuration that cannot be renewed leaves this machine's peers stale: 1000 failed renewals are
-// one report, the renewal that ends them one recovery (Run used to drop every renewal error).
+// one report, the renewal that ends them one recovery.
 func TestRunReportsItsRenewalFailureStreakOnce(t *testing.T) {
 	old := listenRelayProbe
 	listenRelayProbe = func() (*net.UDPConn, error) { return nil, errors.New("no sockets on fake time") }

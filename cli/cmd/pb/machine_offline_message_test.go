@@ -14,7 +14,7 @@ import (
 
 const offlineBuildBox = "build-box is offline; start Paperboat on it (`pb daemon start`) or repair it (`pb doctor`), then retry."
 
-// Every client-side way to find a machine offline names it, in the text exec prints and in every other command's (G-12).
+// Every client-side way to find a machine offline names it, in the text exec prints and in every other command's.
 func TestMachineOfflineMessageNamesTheMachine(t *testing.T) {
 	offline := api.UserMachine{Alias: "build-box"}
 	offline.Capabilities.TerminalHost.Configured = true
@@ -68,7 +68,7 @@ func TestTransferRefusalNamesTheOfflineSide(t *testing.T) {
 // A send to a teammate's offline machine whose team has no storage says that storage would hold the files.
 func TestOfflineTeammateWithoutStorageNamesTheStorage(t *testing.T) {
 	err := &api.APIError{Status: http.StatusConflict, Code: "machine_offline", Machine: "build-box", Details: map[string]any{"no_team_storage": true}}
-	want := strings.TrimSuffix(offlineBuildBox, ".") + "; or ask a team admin to connect storage (`pb team bucket set`): files then wait there for offline machines."
+	want := strings.TrimSuffix(offlineBuildBox, ".") + "; or ask a team admin to connect storage (`pb team bucket set <team>`) so files wait for offline machines."
 	if got := commandFailureMessage(err, classifyCommandFailure(err)); got != want {
 		t.Errorf("commandFailureMessage = %q, want %q", got, want)
 	}

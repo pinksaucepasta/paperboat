@@ -21,6 +21,27 @@ func TestScopedAndRecipeSessionsCannotChangeViewerPolicies(t *testing.T) {
 	}
 }
 
+// A recipe's machine reports a tunnel it made; whom it lets in is not its to say.
+func TestRecipeMachineNamesATunnelAndNobody(t *testing.T) {
+	put := httptest.NewRequest(http.MethodPut, "/v1/recipe-machine/tunnels/tun_1", strings.NewReader(`{"entry":"x","allowed_emails":["a@example.test"]}`))
+	if !recipeRoute(put, "mch_own") {
+		t.Fatal("a recipe machine cannot report its tunnel")
+	}
+	for name, tc := range map[string]struct {
+		client *auth.ClientPrincipal
+		status int
+	}{
+		"a list of its own": {&auth.ClientPrincipal{RecipeID: "recipe_1", MachineID: "mch_own"}, http.StatusBadRequest},
+		"a person":          {&auth.ClientPrincipal{}, http.StatusForbidden},
+	} {
+		w := httptest.NewRecorder()
+		recipeMachineTunnel(nil)(w, put.WithContext(context.WithValue(t.Context(), authContextKey{}, principal{User: auth.User{ID: "usr_1"}, Client: tc.client})))
+		if w.Code != tc.status {
+			t.Errorf("%s = %d %s", name, w.Code, w.Body)
+		}
+	}
+}
+
 // Only a person reads or changes the people who can open a tunnel, also on their own machine: the refusal comes before the
 // service is asked (there is none here).
 func TestOnlyAPersonReachesTheViewerPolicy(t *testing.T) {

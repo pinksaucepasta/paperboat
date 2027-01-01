@@ -1,8 +1,10 @@
 "use client"
 
+import { fillKey, useLastCount } from "@/lib/last-count"
 import Link from "next/link"
-import { useEffect, useRef } from "react"
+import { useLayoutEffect, useRef } from "react"
 import { formatCount } from "@/lib/format"
+import { useHydrated } from "@/lib/use-hydrated"
 import { cn } from "@/lib/utils"
 import { Skeleton } from "@/components/ui/skeleton"
 import { Tabs, TabsList, TabsTrigger } from "@/components/ui/tabs"
@@ -27,6 +29,28 @@ const openTrigger =
   "focus-visible:border-transparent focus-visible:outline-none data-active:border-foreground data-active:focus-visible:border-foreground dark:group-data-[variant=line]/tabs-list:data-active:border-foreground"
 
 /**
+ * Scrolls a tab bar whose open tab is cut until that is in the middle, or as near as the bar goes. Its source is also an
+ * inline script, so it uses nothing from outside itself.
+ */
+function showOpen(bar: Element) {
+  const open = bar.querySelector("[aria-selected=true], [aria-current=page]")?.getBoundingClientRect()
+  const row = bar.getBoundingClientRect()
+  if (open && (open.left < row.left || open.right > row.right))
+    bar.scrollLeft += (open.left + open.right - row.left - row.right) / 2
+}
+
+/**
+ * Gives the counts still loading the width of the last time, which only the browser knows (`useLastCount`). Inline too.
+ * What the admin panel keeps is in its HTML already.
+ */
+function fitCounts(bar: Element, fill: typeof fillKey, format: typeof formatCount) {
+  bar.querySelectorAll<HTMLElement>("[data-last-count]").forEach((place) => {
+    const last = localStorage.getItem("pb-rows:" + fill(place.dataset.lastCount!))
+    if (last !== null) place.textContent = format(Number(last))
+  })
+}
+
+/**
  * The one tab bar of the console (DESIGN.md, Tabs and filters): the first thing in the content it switches,
  * above the toolbar with search and filters. With `href`s it is navigation between routes; with `onChange` it is
  * shadcn's tab list (arrow keys, Home and End move the selection) whose panel takes `tabPanelProps`; with neither (the
@@ -49,14 +73,8 @@ export function PageTabs<Id extends string>({
 }) {
   // On a phone the open tab can start outside the sideways-scrolling row: bring it into view.
   const bar = useRef<HTMLElement>(null)
-  useEffect(() => {
-    const show = () => {
-      const open = bar.current?.querySelector("[aria-selected=true], [aria-current=page]")?.getBoundingClientRect()
-      if (!bar.current || !open) return
-      const row = bar.current.getBoundingClientRect()
-      if (open.left < row.left || open.right > row.right)
-        bar.current.scrollLeft += open.right - row.right + row.width / 4
-    }
+  useLayoutEffect(() => {
+    const show = () => bar.current && showOpen(bar.current)
     show()
     // The web font is wider than its stand-in: a tab that fitted can end up cut.
     void document.fonts.ready.then(show)
@@ -65,14 +83,7 @@ export function PageTabs<Id extends string>({
     <>
       {tab.title}
       {tab.mark}
-      {"count" in tab &&
-        (tab.count === undefined ? (
-          <Skeleton className="h-2.5 w-[1ch]" />
-        ) : tab.count === null ? (
-          <span aria-hidden className="w-[1ch]" />
-        ) : (
-          <span className="text-muted-foreground tabular-nums">{formatCount(tab.count)}</span>
-        ))}
+      {"count" in tab && <TabCount name={`${group}-${tab.id}`} count={tab.count} />}
     </>
   )
   // The divider is on a wrapper and the row overlaps it by 1px: the active underline sits on the line without the
@@ -131,7 +142,35 @@ export function PageTabs<Id extends string>({
           )}
         </nav>
       )}
+      {/* The same in the first HTML, before anything is painted, and again with the web font, which can come before React. */}
+      {!useHydrated() && (
+        <script
+          // A function's source differs between the server's build and the browser's.
+          suppressHydrationWarning
+          dangerouslySetInnerHTML={{
+            __html:
+              `try{(${fitCounts})(document.currentScript.parentNode,${fillKey},${formatCount})}catch(e){}` +
+              `try{(function(show,bar){show(bar);document.fonts.ready.then(function(){show(bar)})})` +
+              `(${showOpen},document.currentScript.parentNode.querySelector("nav,[role=tablist]"))}catch(e){}`,
+          }}
+        />
+      )}
     </div>
+  )
+}
+
+/** How much is behind a tab; while that loads, a place as wide as the number was the last time. */
+function TabCount({ name, count }: { name: string; count: number | null | undefined }) {
+  const key = `{path}:tab-${name}`
+  const last = useLastCount(key, count ?? undefined)
+  if (typeof count === "number") return <span className="text-muted-foreground tabular-nums">{formatCount(count)}</span>
+  return (
+    <span aria-hidden className="relative tabular-nums">
+      <span className="invisible" data-last-count={key} suppressHydrationWarning>
+        {formatCount(last ?? 0)}
+      </span>
+      {count === undefined && <Skeleton className="absolute inset-x-0 inset-y-[0.3em]" />}
+    </span>
   )
 }
 

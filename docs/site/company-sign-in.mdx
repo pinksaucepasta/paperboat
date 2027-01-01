@@ -1,0 +1,68 @@
+---
+title: "Company sign-in and directory sync"
+description: "SSO and SCIM for teams."
+---
+
+Both need the Team plan. SAML is a paid add-on; OpenID Connect is included.
+
+## Set up sign-in
+
+Open **Team**, **Security** in the console, or from a terminal:
+
+```sh
+pb team sso setup <team> --step domain    # prove your email domain (a DNS TXT record)
+pb team sso setup <team> --step sso       # connect your provider
+pb team sso status <team>
+```
+
+- Keep the DNS record. It is checked again when new people sign in.
+- With OpenID Connect you enter the client ID, secret and provider address; the page shows the values your provider needs. Members use new settings only after an admin has signed in with them once.
+- If your provider has a back-channel logout setting, enter the **Sign-out address** the page shows. Signing out at the provider then ends the sessions here. (Okta, Entra ID and Google do not send it.)
+- No access to the provider yourself? Make a **setup link** on the Security page and send it to the person who has. It opens only the setup steps, works for 7 days, and needs no Paperboat account.
+
+## How members sign in
+
+Your team has its own sign-in page: `<console address>/login/team/<team>`. Members see one **Sign in with** button.
+
+- A new person gets an account only if the address is on a verified domain.
+- Someone who already has an account signs in to it first; the company sign-in is then connected to it.
+- **Join on first sign-in** (off by default) makes people on your verified domains members automatically, which adds a seat.
+- **Allow private accounts** (off by default, OpenID Connect only) lets a person connect a company account to another Paperboat account for this team.
+
+## Require SSO
+
+```sh
+pb team sso enforce <team> on --session 1d
+pb team sso exempt <team> <account>
+```
+
+Members reach the team only within the session length after a company sign-in (1 to 30 days). Turning it on first lists the members, API tokens and agents that lose access until they sign in or approve, and asks you to confirm.
+
+- Invitations go only to verified domains while it is on.
+- When a sign-in runs out, open connections end at their next check: seconds in the browser, up to about 25 minutes for `pb`. Team machines and tunnels keep running.
+- API tokens and agents made right after a company sign-in keep working. Older ones need one approval (console, **Access**).
+- The owner and up to 5 members you exempt get in without it. Their use is recorded in the audit log, once a day for each person.
+
+## Directory sync (SCIM)
+
+Your provider (Okta, Entra ID or any that speaks SCIM 2.0) adds and removes members.
+
+```sh
+pb team scim token <team>
+pb team scim map <team> <group> admin
+pb team scim map <team> <group> member --mapped-only
+pb team scim status <team>
+```
+
+The provider's address is `<API address>/scim/v2`. A team can have two tokens, so enter the new one before removing the old.
+
+- People on a verified domain who signed in before join at once; others get an invitation.
+- A person in several mapped groups gets the highest role. Synced memberships and roles change only at the provider.
+- Deactivating someone removes them at once and ends their sessions. Their private account stays.
+- Seats are added as needed.
+- Only the owner can map a group to admin.
+- A [policy file](/policy-file) may name provider groups as `group:<name>@<domain>`.
+
+**Google Workspace** has no SCIM: paste a service-account key with the **Users Read** and **Groups Read** admin role. It is read every 15 minutes. A read that would remove more than half of the people (5 or more) waits for your confirmation.
+
+**Without SCIM** (OpenID Connect only), map the provider's `groups` claim to roles. Roles then follow the groups at each sign-in, and someone in no mapped group leaves the team.

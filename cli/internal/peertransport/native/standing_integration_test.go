@@ -41,8 +41,8 @@ func TestStandingRuleAdmitsExecWithoutHostRefresh(t *testing.T) {
 	serverConfig := testConfiguration(now, 1, serverBinding, clientBinding, "accept")
 	serverConfig.Peers[0].Scopes = []tailnet.NetworkScope{
 		{ResourceKind: "machine_access", ResourceID: "machine_host", ResourceGeneration: 1, Capability: "exec", Direction: "accept", Port: tailnet.NetworkPort, ExpiresAt: 0},
-		// The owner's standing inspector rule (server: owner only): pb tunnel inspect asked one host refresh per
-		// request, which a budgeted host could not give in time (Linux test machine 2026-10-27, 10 of 10 end_of_stream).
+		// The owner's standing inspector rule (server: owner only): pb tunnel inspect must not need one host
+		// refresh per request, which a budgeted host cannot give in time.
 		{ResourceKind: "machine_access", ResourceID: "machine_host", ResourceGeneration: 1, Capability: "inspector", Direction: "accept", Port: tailnet.NetworkPort, ExpiresAt: 0},
 	}
 	clientConfig.Peers[0].Scopes = append(clientConfig.Peers[0].Scopes, tailnet.NetworkScope{ResourceKind: "machine_access", ResourceID: "grant_test", ResourceGeneration: 1, Capability: "inspector", Direction: "dial", Port: tailnet.NetworkPort, ExpiresAt: now + 300})
@@ -142,7 +142,7 @@ func TestStandingRuleAdmitsExecWithoutHostRefresh(t *testing.T) {
 		t.Fatalf("host refreshed %d times for 3 inspector requests", refreshes.Load())
 	}
 
-	// No standing rule for terminal: the old path, one refresh, which here fails.
+	// No standing rule for terminal: one refresh, which here fails.
 	terminal, err := open("terminal")
 	if terminal != nil {
 		terminal.Close()

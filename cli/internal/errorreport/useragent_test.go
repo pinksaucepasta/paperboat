@@ -8,8 +8,8 @@ import (
 	"testing"
 )
 
-// A control request built with no transport (pb one-shots) or Go's default agent reaches the server as paperboat/<version>
-// (rehearsal 2026-11-30: one-shot renewals arrived as "Go-http-client/2.0").
+// A control request built with no transport or Go's default agent reaches the server as
+// paperboat/<version>.
 func TestOwnedTransportSendsThePaperboatUserAgent(t *testing.T) {
 	var agents []string
 	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) { agents = append(agents, r.UserAgent()) }))

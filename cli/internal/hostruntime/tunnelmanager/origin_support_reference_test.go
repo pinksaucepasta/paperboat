@@ -54,7 +54,7 @@ func TestOriginStreamLinesCarryEdgeSupportReference(t *testing.T) {
 	}
 }
 
-// A stream from an older edge has no reference: lines are as before.
+// A stream from an older edge has no reference: lines carry none.
 func TestOriginStreamLinesWithoutReferenceUnchanged(t *testing.T) {
 	output := captureOriginDiagnostics(t)
 	logOriginStreamFailure(supportref.WithContext(t.Context(), ""), "http_read", io.ErrUnexpectedEOF)

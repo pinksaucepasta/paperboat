@@ -70,12 +70,10 @@ func (c *rateLimitedControl) PeerNetworkConfiguration(ctx context.Context, _ api
 	return api.PeerNetworkConfigurationResult{Configuration: testConfigurationToken(c.config, c.signer)}, nil
 }
 
-// A machine whose peer-network budget other engines already spent (a test VM feat9, after an update: old and new
-// carrier generations on one machine credential) keeps admitting a loop of new operations: none is refused, an
-// open stream is never blocked behind a renewal, and a burst of operations shares renewals instead of sending one
-// each. Before, the first 429 refused the stream and held every admission for the 12 s refill, so 20 MB sends took
-// 11.8 s. No assertion measures wall-clock time (that failed at 1.72 s under load); the hard timeouts of open and
-// echo bound a hang.
+// A machine whose peer-network budget other engines already spent (after an update: old and new carrier
+// generations on one machine credential) keeps admitting a loop of new operations: none is refused, an open stream
+// is never blocked behind a renewal, and a burst of operations shares renewals instead of sending one each. No
+// assertion measures wall-clock time; the hard timeouts of open and echo bound a hang.
 func TestNewOperationsAdmitThroughAMachineRateLimit(t *testing.T) {
 	t.Setenv("IN_TS_TEST", "true")
 	dm := integration.RunDERPAndSTUN(t, func(string, ...any) {}, "127.0.0.1")

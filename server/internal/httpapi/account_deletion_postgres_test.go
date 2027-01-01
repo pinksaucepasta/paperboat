@@ -42,7 +42,7 @@ func newAccountDeletionRouter(t *testing.T) (*db.DB, http.Handler) {
 	writer := audit.NewWriter(store)
 	service := auth.NewService(store, writer, testauth.FakeSignInVerifier{}, []string{"test-session-key"}, true, "https://login.example.test")
 	machineService := auth.NewDeviceService(store, writer, config.Default().CLIAuth, []string{"test-machine-hash-key"})
-	mail := config.TransactionalMail{From: "sender@example.test", ConsoleOrigin: "https://console.example.test"}
+	mail := config.TransactionalMail{ConsoleOrigin: "https://console.example.test"}
 	deletion := accountdeletion.New(store, usermachines.New(store, writer, usermachines.Policy{}, nil), mail)
 	return store, authTestOriginHandler{next: NewRouter(Options{
 		Config:          config.Default(),

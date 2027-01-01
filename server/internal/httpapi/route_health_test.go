@@ -140,6 +140,7 @@ func TestRouteHealthMiddlewareKeysAndStreamExclusion(t *testing.T) {
 	mux.HandleFunc("GET /v1/machines/{id}", wait)
 	mux.HandleFunc("GET /v1/tunnels/{tunnel_id}/events", wait)
 	mux.HandleFunc("POST /v1/machine-events/wait", wait)
+	mux.HandleFunc("POST "+deviceTokenPath, wait)
 	mux.HandleFunc("GET /v1/socket", func(w http.ResponseWriter, _ *http.Request) {
 		conn, _, err := http.NewResponseController(w).Hijack()
 		if err != nil {
@@ -181,6 +182,7 @@ func TestRouteHealthMiddlewareKeysAndStreamExclusion(t *testing.T) {
 		send("GET", "/v1/machines/machine_"+id, "")
 		send("GET", "/v1/tunnels/tunnel_"+id+"/events", "text/event-stream")
 		send("POST", "/v1/machine-events/wait", "")
+		send("POST", deviceTokenPath, "")
 		send("GET", "/v1/socket", "")
 		send("GET", "/nothing/"+id, "")
 	}
@@ -189,7 +191,7 @@ func TestRouteHealthMiddlewareKeysAndStreamExclusion(t *testing.T) {
 		keys = append(keys, key.(string))
 		return true
 	})
-	if len(keys) != 5 {
+	if len(keys) != 6 {
 		t.Fatalf("routes are not keyed by pattern: %v", keys)
 	}
 	*clock = clock.Add(routeHealthWindow)
@@ -267,7 +269,7 @@ func TestRouteHealthReachesTheRealRecorder(t *testing.T) {
 	}
 }
 
-// A request whose caller gave up while its handler wrote nothing used to end as "status=200 response_bytes=0".
+// A request whose caller gave up while its handler wrote nothing must not be logged as "status=200 response_bytes=0".
 func TestHungUpRequestWithNoAnswerIsNotLoggedAs200(t *testing.T) {
 	var logs lockedBuffer
 	logger := slog.New(slog.NewJSONHandler(&logs, nil))

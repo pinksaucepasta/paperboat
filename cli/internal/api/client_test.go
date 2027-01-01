@@ -27,8 +27,7 @@ func writeData(w http.ResponseWriter, status int, data any) {
 	_ = json.NewEncoder(w).Encode(map[string]any{"data": data})
 }
 
-// userMachinePage is the fake-server shape ListUserMachines decodes (the
-// production UserMachinePage type was deleted as dead; the wire shape lives).
+// userMachinePage is the fake-server shape ListUserMachines decodes.
 type userMachinePage struct {
 	Items      []UserMachine `json:"items"`
 	Pagination Pagination    `json:"pagination"`
@@ -39,7 +38,7 @@ func TestConfigSyncStatusPreservesFileRecovery(t *testing.T) {
 		if r.URL.Path != "/v1/config-sync/status" || r.Header.Get("Authorization") != "Bearer native" {
 			t.Fatal("incorrect authenticated status request")
 		}
-		writeData(w, http.StatusOK, map[string]any{"state": "pending", "environments": []map[string]any{{"machine_id": "machine", "state": "pending", "error_code": "configuration_changed", "recovery_actions": []string{"apply_configuration"}, "managed_path_count": 2}}})
+		writeData(w, http.StatusOK, map[string]any{"state": "pending", "items": []map[string]any{{"machine_id": "machine", "state": "pending", "error_code": "configuration_changed", "recovery_actions": []string{"apply_configuration"}, "managed_path_count": 2}}})
 	}))
 	defer server.Close()
 	status, err := New(server.URL, config.Credential{AccessToken: "native"}, nil).ConfigSyncStatus(context.Background())
@@ -895,10 +894,10 @@ func TestConfigSyncStatusReadsEveryPage(t *testing.T) {
 			t.Errorf("limit = %q", r.URL.Query().Get("limit"))
 		}
 		if r.URL.Query().Get("offset") == "0" {
-			writeData(w, http.StatusOK, map[string]any{"state": "conflict", "environments": []map[string]any{{"machine_id": "first", "alias": "a"}}, "pagination": map[string]any{"next_offset": 1}})
+			writeData(w, http.StatusOK, map[string]any{"state": "conflict", "items": []map[string]any{{"machine_id": "first", "alias": "a"}}, "pagination": map[string]any{"next_offset": 1}})
 			return
 		}
-		writeData(w, http.StatusOK, map[string]any{"state": "healthy", "environments": []map[string]any{{"machine_id": "second", "alias": "z"}}, "pagination": map[string]any{"next_offset": nil}})
+		writeData(w, http.StatusOK, map[string]any{"state": "healthy", "items": []map[string]any{{"machine_id": "second", "alias": "z"}}, "pagination": map[string]any{"next_offset": nil}})
 	}))
 	defer server.Close()
 	status, err := New(server.URL, config.Credential{AccessToken: "native"}, nil).ConfigSyncStatus(context.Background())
@@ -909,7 +908,7 @@ func TestConfigSyncStatusReadsEveryPage(t *testing.T) {
 
 func TestConfigSyncStatusRefusesAPageThatDoesNotAdvance(t *testing.T) {
 	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		writeData(w, http.StatusOK, map[string]any{"state": "healthy", "environments": []map[string]any{}, "pagination": map[string]any{"next_offset": 0}})
+		writeData(w, http.StatusOK, map[string]any{"state": "healthy", "items": []map[string]any{}, "pagination": map[string]any{"next_offset": 0}})
 	}))
 	defer server.Close()
 	if _, err := New(server.URL, config.Credential{}, nil).ConfigSyncStatus(context.Background()); !errors.Is(err, ErrConfigStatusInvalid) {

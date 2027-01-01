@@ -118,7 +118,7 @@ func TestStalledUploadThroughDurableTunnelGets408(t *testing.T) {
 	if err := routes.ApplyGeneration(context.Background(), 1, []route.RouteRule{rule}, func(context.Context, []route.RouteRule) error { return nil }, 0); err != nil {
 		t.Fatal(err)
 	}
-	policy, err := NewGatewayWithTransports(Config{TunnelBaseDomain: "tunnels.example.test", RuntimeBaseDomain: "runtime.example.test", MaxHeaderBytes: 16 << 10, MaxBodyBytes: 1 << 20, BodyIdleTimeout: 200 * time.Millisecond, Routes: routes}, "127.0.0.1:1", transport)
+	policy, err := NewGatewayWithTransports(Config{TunnelBaseDomain: "tunnels.example.test", RuntimeBaseDomain: "runtime.example.test", MaxHeaderBytes: 16 << 10, BodyIdleTimeout: 200 * time.Millisecond, Routes: routes}, "127.0.0.1:1", transport)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -131,8 +131,8 @@ func TestStalledUploadThroughDurableTunnelGets408(t *testing.T) {
 		}
 		_ = serveTestHTTPStream(context.Background(), stream, http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 			if _, err := io.Copy(io.Discard, r.Body); err != nil {
-				// An app whose upload stalled has no answer to give: returning here sent an implicit 200 that raced the gateway's
-				// 408 (11 of 150 runs under -race, 2026-11-20). It waits until the gateway has ended the request.
+				// An app whose upload stalled has no answer to give: returning here would send an implicit 200 that races
+				// the gateway's 408, so it waits until the gateway has ended the request.
 				<-r.Context().Done()
 			}
 		}), 16<<10, 5*time.Second)

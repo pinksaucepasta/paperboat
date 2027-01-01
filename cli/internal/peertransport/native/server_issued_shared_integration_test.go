@@ -220,7 +220,7 @@ func TestServerIssuedCrossAccountNativeRuntime(t *testing.T) {
 	readiness.Set("terminal.v1", health.Ready, "", 0)
 	readiness.Set("health.v1", health.Ready, "", 0)
 	readiness.Set("exec.v1", health.Ready, "", 0)
-	// This transport consumer does not run an audit control plane; Task43 owns connected join recording.
+	// This transport consumer does not run an audit control plane; connected join recording is tested elsewhere.
 	dispatcher, err := hostserver.NewDispatcher(hostserver.DispatcherConfig{RecordTerminalJoin: func(context.Context, hostserver.TerminalJoin) error { return nil }, Sessions: sessions, Health: readiness, SessionLauncher: sliceLauncher{sessions: sessions, shell: "/bin/sh", root: root}, WorkspaceRoot: root, Random: strings.NewReader(strings.Repeat("r", 256)), Exec: executions})
 	if err != nil {
 		t.Fatal(err)

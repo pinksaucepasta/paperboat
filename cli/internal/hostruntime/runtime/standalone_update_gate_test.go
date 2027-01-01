@@ -152,7 +152,7 @@ func TestStandaloneUpdateGateRollsBackAnUndrainedUpdate(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	// The production deployment provider resolves CurrentTarget again before
+	// The production deployment provider resolves the current target again before
 	// replaying rollback; retaining a cached target would miss this boundary.
 	replayedTarget, err := gate.HandleUpdateGate(context.Background(), standaloneGateRequest(hostdproto.UpdateGateTarget, nil))
 	if err != nil || replayedTarget.Target != target {
@@ -219,8 +219,8 @@ func TestStandaloneUpdateGatePurgeUsesBoundedLedger(t *testing.T) {
 	}
 }
 
-// pb update closed file transfers before the restart: a running send stood still for up to 10 s until the next worker
-// served, or failed (2026-12-24). The running worker keeps its transfers and takes new ones until the next one does.
+// An update must not close file transfers before the restart: the running worker keeps its transfers
+// and takes new ones until the next one does.
 func TestAnUpdateLeavesFileTransfersOpen(t *testing.T) {
 	// Only a hang guard, over the whole test: opening the store alone passed 5 s under -race on a Windows runner.
 	ctx, cancel := context.WithTimeout(context.Background(), time.Minute)

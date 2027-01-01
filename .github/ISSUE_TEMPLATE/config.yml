@@ -1,5 +1,8 @@
 blank_issues_enabled: false
 contact_links:
+  - name: Question
+    url: https://github.com/pinksaucepasta/paperboat/tree/main/docs
+    about: Read the documentation first. This tracker is for bugs and changes.
   - name: Security vulnerability
     url: https://github.com/pinksaucepasta/paperboat/security/advisories/new
     about: Report security problems privately, not as an issue.

@@ -7,6 +7,8 @@ import (
 	"strings"
 	"testing"
 	"time"
+
+	"github.com/pinksaucepasta/paperboat/shared/machineservices"
 )
 
 // The LAN of TestE2EServices: a docker network only the publishing machine joins, so the other machine has no route to it.
@@ -66,13 +68,16 @@ func TestE2EServices(t *testing.T) {
 	}
 	ssh := "ssh -o BatchMode=yes -o StrictHostKeyChecking=accept-new pbt@"
 
-	var nas struct{ ID, Address, Ports, FQDN string }
+	var nas struct {
+		ID, Address, FQDN string
+		Ports             machineservices.PortList
+	}
 	e.step("publish the host", func() error {
 		return waitFor(90*time.Second, func() error { return e.pbJSON(&nas, user, "service", "publish", publisher, lanNAS, "--name", "nas") })
 	})
 	t.Logf("published host: address %s, ports %s, name %s", nas.Address, nas.Ports, nas.FQDN)
-	if nas.Ports != "22,80" || nas.FQDN != "nas."+publisher+"."+domain {
-		t.Errorf("published host = %+v, want ports 22,80 found and the name nas.%s.%s", nas, publisher, domain)
+	if nas.Ports != "22,80" || nas.FQDN != "nas."+domain {
+		t.Errorf("published host = %+v, want ports 22,80 found and the name nas.%s", nas, domain)
 	}
 	use("web on e2e-nas", "curl -fsS -m 10 http://"+nas.Address+"/")
 	use("e2e-nas", ssh+nas.Address+" hostname")
@@ -86,10 +91,14 @@ func TestE2EServices(t *testing.T) {
 		_, err := e.pb(user, "service", "publish", publisher, lanSubnet, "--name", "office", "--json")
 		return err
 	})
-	var printer struct{ IP, Address, Ports string }
+	type subnetHost struct {
+		IP, Address string
+		Ports       machineservices.PortList
+	}
+	var printer subnetHost
 	e.step("the subnet's scan finds its hosts", func() error {
 		return waitFor(60*time.Second, func() error {
-			var found []struct{ IP, Address, Ports string }
+			var found []subnetHost
 			if err := e.pbJSON(&found, user, "service", "hosts", "office."+publisher); err != nil {
 				return err
 			}
@@ -277,6 +286,43 @@ func (e *e2eCore) exitNode(check func(string, func() error), user, exit string) 
 			return fmt.Errorf("the exit reached %s: %s", lanNAS, out)
 		}
 		return nil
+	})
+	check("exit node: in use, it goes on while the server is away", func() error {
+		// One connection stays open all along and asks for the page only at the end.
+		const kept = 150
+		open := make(chan error, 1)
+		go func() {
+			out, err := e.run((kept+30)*time.Second, "docker", "exec", "-u", "pbt", e.ctr(user), "bash", "-c",
+				fmt.Sprintf("(sleep %d; printf 'GET / HTTP/1.0\\r\\n\\r\\n'; sleep 5) | timeout %d curl -sSN --proxy socks5h://%s telnet://%s:80", kept, kept+15, status.SOCKS5, internetSite))
+			if !strings.Contains(out, "web on e2e-print") {
+				open <- fmt.Errorf("the connection that was open did not last: %q %v", out, err)
+			}
+			close(open)
+		}()
+		var failed []string
+		for _, outage := range []time.Duration{15 * time.Second, 75 * time.Second} { // the second lasts until machines count as offline
+			if err := e.stopServer(); err != nil {
+				return err
+			}
+			for begin, back := time.Now(), false; time.Since(begin) < outage+30*time.Second; time.Sleep(3 * time.Second) {
+				if !back && time.Since(begin) >= outage {
+					if err := e.startServer(false); err != nil {
+						return err
+					}
+					back = true
+				}
+				start := time.Now()
+				if out, err := curl(internetSite); err != nil {
+					failed = append(failed, fmt.Sprintf("%s after a stop of %s: %v %s", start.Sub(begin).Round(time.Second), outage, err, strings.TrimSpace(out)))
+				} else if took := time.Since(start); took > 2*time.Second {
+					e.t.Logf("%s after a stop of %s: took %s", start.Sub(begin).Round(time.Second), outage, took)
+				}
+			}
+		}
+		if len(failed) > 0 {
+			return fmt.Errorf("%d connections failed: %s", len(failed), strings.Join(failed, "; "))
+		}
+		return <-open
 	})
 	check("exit node: nothing gets through once it is not offered", func() error {
 		if _, err := e.pb(user, "exit", "stop", exit); err != nil {

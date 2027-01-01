@@ -294,8 +294,8 @@ func metricItemCount(t *testing.T, data []byte) int {
 	return count
 }
 
-// A tracker that refuses everything (2026-12 prod: 429 error_usage_exceeded) must be visible on the reporter, and an
-// accepted answer clears it.
+// A tracker that refuses everything (429 error_usage_exceeded) is visible on the reporter, and an accepted
+// answer clears it.
 func TestExportRefusalKeepsStatusAndReason(t *testing.T) {
 	var refuse atomic.Bool
 	refuse.Store(true)
