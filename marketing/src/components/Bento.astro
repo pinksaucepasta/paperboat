@@ -6,7 +6,6 @@
 import { Image } from "astro:assets"
 import Icon from "./Icon.astro"
 import env from "../assets/cards/env.png"
-import exit from "../assets/cards/exit-node.png"
 import phoneFiles from "../assets/apps/android-files.png"
 import { localDomain, tunnelDomain } from "../site"
 
@@ -108,7 +107,7 @@ Sending to pixel (app)
 report.pdf: delivered to pixel</pre>
       </div>
       <div class="phone">
-        <Image src={phoneFiles} width={270} densities={[1, 2]} alt="The file received in the Android app" />
+        <Image src={phoneFiles} width={270} densities={[1, 2]} alt="Files in the Android app, and one on its way to the NAS" />
       </div>
     </div>
   </article>
@@ -144,18 +143,25 @@ Set STRIPE_SECRET_KEY for all your machines.</pre>
         <a class="d-link" href="/features/exit-node/">Exit node <Icon name="arrow-right" class="link-arrow" /></a>
       </div>
     </div>
-    <div class="art g-kelp overlap-art">
-      <Image
-        class="panel"
-        src={exit}
-        width={380}
-        densities={[1, 2]}
-        alt="An exit node in the console, with the command that turns it on"
-      />
-      <div class="term over">
-        <pre><span class="prompt">$</span> pb exit use homelab
-Exit node: Web browsing and apps that use the system proxy go through homelab.</pre>
-      </div>
+    <div class="art g-kelp column-art">
+      {[
+        ["Café Wi-Fi", "203.0.113.24"],
+        ["Your home", "198.51.100.7"],
+      ].map(([where, address], i) => (
+        <>
+          {i === 1 && <div class="term">
+            <pre><span class="prompt">$</span> pb exit use homelab</pre>
+          </div>}
+          <div class="browser site">
+            <div class="url"><i></i><code>What websites see</code></div>
+            <p>
+              <small>Your address</small>
+              <b class="d-mono">{address}</b>
+              <span>{where}</span>
+            </p>
+          </div>
+        </>
+      ))}
     </div>
   </article>
 
@@ -386,6 +392,26 @@ Published port 80 of 192.168.1.30: printer.</pre>
   }
 
   .re {
+    color: var(--cobalt);
+  }
+
+  .site p {
+    display: grid;
+    padding: 12px 14px 14px;
+  }
+
+  .site small {
+    font-size: var(--text-small);
+    color: var(--fog);
+  }
+
+  .site b {
+    font-size: var(--text-h3);
+    color: var(--ink);
+  }
+
+  .site span {
+    font-weight: 500;
     color: var(--cobalt);
   }
 

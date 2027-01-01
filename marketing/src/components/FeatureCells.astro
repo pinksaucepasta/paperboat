@@ -26,10 +26,16 @@ const cell = (item: (typeof features)[number]) => ({
   line: lines[item.slug] ?? item.line,
   href: `/features/${item.slug}/`,
 })
-const columns = featureGroups.map((title) => ({ title, cells: features.filter((f) => f.group === title).map(cell) }))
+// The web console is listed with the ways to connect, so that every column has five rows and the lines meet.
+const columns = featureGroups.map((title) => ({
+  title,
+  cells: features
+    .filter((f) => f.group === title || (title === "Connect and publish" && f.slug === "console"))
+    .map(cell),
+}))
 const more = [
   { name: "Apps", line: "Menu bar, web console and Android.", href: "/apps/" },
-  ...features.filter((f) => f.group === "More").map(cell),
+  ...features.filter((f) => f.group === "More" && f.slug !== "console").map(cell),
 ]
 ---
 
@@ -66,9 +72,11 @@ const more = [
     overflow: hidden;
   }
 
+  /* The three columns share their rows. */
   .column {
-    display: flex;
-    flex-direction: column;
+    display: grid;
+    grid-row: span 6;
+    grid-template-rows: subgrid;
     gap: 0.5px;
   }
 
@@ -83,7 +91,7 @@ const more = [
   .more {
     grid-column: 1 / -1;
     display: grid;
-    grid-template-columns: repeat(4, minmax(0, 1fr));
+    grid-template-columns: repeat(3, minmax(0, 1fr));
     gap: 0.5px;
   }
 
@@ -127,12 +135,6 @@ const more = [
   .tag {
     font-size: var(--text-tiny);
     color: #a2a5ab;
-  }
-
-  @media (max-width: 900px) {
-    .more {
-      grid-template-columns: repeat(2, minmax(0, 1fr));
-    }
   }
 
   @media (max-width: 760px) {

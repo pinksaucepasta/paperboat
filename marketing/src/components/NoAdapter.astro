@@ -3,7 +3,9 @@
  * What sets Paperboat apart: no network adapter. The network settings of one laptop before and after, which are the
  * same on purpose, then three contrasts. "Others" is their default setup; the full table is on the private access page.
  */
+import { Image } from "astro:assets"
 import Icon from "./Icon.astro"
+import boat from "../assets/boat.png"
 
 const networks = [
   ["wifi-high", "Wi-Fi", "Office"],
@@ -33,6 +35,10 @@ const contrasts = [
           </ul>
         </div>
       </figure>)}
+      <div class="boat" aria-hidden="true">
+        <Image src={boat} width={270} alt="" />
+        <Image class="reflection" src={boat} width={270} alt="" />
+      </div>
     </div>
 
     <p class="line">No VPN adapter. Your network stays as it is, and your company VPN keeps running.</p>
@@ -81,12 +87,43 @@ const contrasts = [
     text-wrap: balance;
   }
 
+  /* The boat rests on the water between the two windows. */
   .windows {
     display: grid;
-    grid-template-columns: repeat(2, minmax(0, 1fr));
-    gap: var(--s5);
-    max-width: 880px;
+    grid-template-columns: minmax(0, 1fr) 168px minmax(0, 1fr);
+    gap: var(--s4);
+    align-items: end;
+    max-width: 1060px;
     margin: clamp(32px, 5vw, 56px) auto 0;
+  }
+
+  figure:first-of-type {
+    grid-area: 1 / 1;
+  }
+
+  figure:last-of-type {
+    grid-area: 1 / 3;
+  }
+
+  .boat {
+    grid-area: 1 / 2;
+    padding-bottom: var(--s2);
+    background: repeating-linear-gradient(transparent 0 7px, rgb(30 80 160 / 0.14) 7px 9px) bottom / 100% 36px no-repeat;
+    mask-image: linear-gradient(90deg, transparent, #000 18%, #000 82%, transparent);
+  }
+
+  .boat :global(img) {
+    display: block;
+    width: 86%;
+    height: auto;
+    margin-inline: auto;
+    image-rendering: pixelated;
+  }
+
+  .boat :global(.reflection) {
+    transform: scaleY(-1);
+    opacity: 0.22;
+    mask-image: linear-gradient(transparent 35%, #000);
   }
 
   figcaption {
@@ -128,7 +165,8 @@ const contrasts = [
     display: flex;
     align-items: center;
     gap: var(--s3);
-    padding: 16px;
+    padding: 24px 20px;
+    font-size: var(--text-lede);
   }
 
   .window li + li {
@@ -138,8 +176,8 @@ const contrasts = [
   .icon {
     display: grid;
     place-items: center;
-    width: 36px;
-    height: 36px;
+    width: 44px;
+    height: 44px;
     flex: none;
     border-radius: 9px;
     background: var(--cobalt);
@@ -230,13 +268,25 @@ const contrasts = [
 
   @media (max-width: 620px) {
     .windows {
+      grid-template-columns: repeat(2, minmax(0, 1fr));
       gap: var(--s3);
+    }
+
+    figure:last-of-type {
+      grid-area: 1 / 2;
+    }
+
+    .boat {
+      grid-area: 2 / 1 / auto / -1;
+      width: 170px;
+      margin-inline: auto;
     }
 
     .window li {
       flex-wrap: wrap;
       gap: var(--s2);
-      padding: 12px 10px;
+      padding: 14px 12px;
+      font-size: var(--text-body);
     }
 
     .bar i {
