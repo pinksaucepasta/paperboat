@@ -34,8 +34,8 @@ func main() {
 
 // services is what make dev says on the command line. Secrets come in the environment.
 type services struct {
-	dir, domain, email, server, address, version string
-	containers                                   bool
+	dir, node, domain, email, server, address, version string
+	containers                                         bool
 }
 
 func run(ctx context.Context, args []string, out io.Writer) error {
@@ -45,6 +45,7 @@ func run(ctx context.Context, args []string, out io.Writer) error {
 	var s services
 	flags := flag.NewFlagSet(args[0], flag.ContinueOnError)
 	flags.StringVar(&s.dir, "dir", "", "where the services keep everything")
+	flags.StringVar(&s.node, "node", "", "where the node keeps its state")
 	flags.StringVar(&s.domain, "domain", "", "the domain of the names")
 	flags.StringVar(&s.email, "email", "", "the first account of the error tracker")
 	flags.StringVar(&s.server, "server", "", "where the server answers on this computer")
@@ -182,7 +183,7 @@ func (s services) watch(ctx context.Context, out io.Writer) {
 				return
 			}
 			go s.ask(ctx, m, out)
-			report.Run(ctx, report.Options{MachineID: m.ID, Key: m.Key, ServerURL: m.ServerURL, Address: m.Address, Client: client, Parts: m.Parts, Version: s.version, StateDir: s.dir, Out: out})
+			report.Run(ctx, report.Options{MachineID: m.ID, Key: m.Key, ServerURL: m.ServerURL, Address: m.Address, Client: client, Parts: m.Parts, Version: s.version, StateDir: s.dir, NodeDir: s.node, Out: out})
 			return
 		}
 		select {
