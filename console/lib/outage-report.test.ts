@@ -220,3 +220,13 @@ describe("flapping", () => {
     expect(events).toHaveLength(2)
   })
 })
+
+// A server that restarts while it answers: the page gets the outage's answer, not half of one it would report.
+test("an answer cut short is the outage, not half an answer", async () => {
+  const cut = new ReadableStream({
+    start: (controller) => controller.error(new TypeError("terminated")),
+  })
+  answer = async () => new Response(cut, { status: 200 })
+  const response = await get()
+  expect(response.status).toBe(503)
+})

@@ -61,12 +61,15 @@ async function relay(request: NextRequest, { params }: { params: Promise<{ path:
 
   const target = `/v1/${path.map(encodeURIComponent).join("/")}${request.nextUrl.search}`
   let upstream: Response
+  let received: ArrayBuffer | null
   try {
     upstream = await controlPlaneFetch(target, {
       method: request.method,
       headers,
       body: unsafe ? await request.arrayBuffer() : undefined,
     })
+    // Read here: a server that restarts mid-answer is the same outage as one that never answers, not a fault of the page.
+    received = upstream.status === 204 ? null : await upstream.arrayBuffer()
   } catch (error) {
     const reference = `support_${crypto.randomUUID()}`
     if (!request.signal.aborted) reportOutage("admin-relay", error, reference) // the browser going away is not an outage
@@ -90,7 +93,7 @@ async function relay(request: NextRequest, { params }: { params: Promise<{ path:
       path.join("/"),
     )
   const signOut = request.method === "POST" && path.join("/") === "operator/logout"
-  let body: BodyInit | null = upstream.status === 204 ? null : await upstream.arrayBuffer()
+  let body: BodyInit | null = received
   let csrfToken: string | undefined
   if (signIn && upstream.ok) {
     // The CSRF token goes into an HttpOnly cookie; the page never sees it.

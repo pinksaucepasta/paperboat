@@ -152,6 +152,9 @@ async function relay(request: Request, { params }: Context): Promise<Response> {
       },
       { deadline: !open && !long },
     )
+    // Read here, but for an event stream: a server that restarts mid-answer is the same outage as one that never
+    // answers; passed on cut short, the page would report an answer it cannot read.
+    if (!open && upstream.body) upstream = new Response(await upstream.arrayBuffer(), upstream)
   } catch (error) {
     // The browser going away (Next's ResponseAborted) is neither an outage nor a failure: nobody reads this answer.
     if (request.signal.aborted) return problem(503, "unavailable", "Paperboat is temporarily unavailable.", reference)
