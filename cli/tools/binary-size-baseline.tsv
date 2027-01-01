@@ -1,4 +1,4 @@
-# Release binary sizes in bytes (platform, architecture, size), checked by verify-binary-sizes.sh.
+# Release binary sizes in bytes (platform, architecture, size), checked by tools/checks/verify-binary-sizes.sh.
 # Updating a size requires saying what grew (`go tool nm -size`).
 darwin	arm64	64288082
 linux	amd64	68953700

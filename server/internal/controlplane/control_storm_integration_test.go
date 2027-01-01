@@ -111,7 +111,7 @@ type stormDatabaseProfile struct {
 
 func TestControlPlaneStorm(t *testing.T) {
 	if os.Getenv("PAPERBOAT_CONTROL_STORM") != "1" {
-		t.Skip("set PAPERBOAT_CONTROL_STORM=1 to run the PostgreSQL control storm")
+		t.Skip("run server/tools/run-control-storm.sh")
 	}
 	scales := controlStormScales(t)
 	reports := make([]controlStormReport, 0, len(scales))

@@ -20,7 +20,7 @@ Its verdict is the direct checks (tools/release/direct_checks.py) and the server
 Exit: 0 kept, 1 rolled back and green again, 2 rolled back and still red (or rollback failed),
 3 refused (a direct check red before), 4 deploy lock held by someone else,
 6 red but the server was kept on the migrated schema: roll forward,
-7 kept and green, but the deployed/<version> branch could not be recorded (server/tools/check_migrations.py reads it),
+7 kept and green, but the deployed/<version> branch could not be recorded,
 8 refused (a --commit is not on origin/main),
 9 held: a switched image's revision label could not be read; nothing was rolled back, check by hand.
 After a kept deploy the serving server's commit is pushed to origin as a new branch deployed/<version> (the image tag), never
