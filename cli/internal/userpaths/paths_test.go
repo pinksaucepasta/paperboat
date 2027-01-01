@@ -1,20 +1,21 @@
 package userpaths
 
-import "testing"
+import (
+	"errors"
+	"path/filepath"
+	"testing"
+)
 
-func TestCanonicalXDGPathsAreAbsolute(t *testing.T) {
-	checks := []func() (string, error){
-		func() (string, error) { return Config("paperboat/config.json") },
-		func() (string, error) { return Cache("paperboat/file-index.json") },
-		func() (string, error) { return Data("paperboat") },
-		func() (string, error) { return State("paperboat") },
-	}
-	for _, check := range checks {
-		if path, err := check(); err != nil || path == "" {
+// A file uninstall would leave behind cannot be given a place in the account's folders.
+func TestOnlyNamesUninstallKnowsAreHandedOut(t *testing.T) {
+	for _, place := range []func(string) (string, error){Config, Cache} {
+		if path, err := place("machineguard/trusted-ca"); err != nil || !filepath.IsAbs(path) {
 			t.Fatalf("path=%q error=%v", path, err)
 		}
-	}
-	if _, err := Config("../escape"); err == nil {
-		t.Fatal("escaping path accepted")
+		for _, name := range []string{"forgotten.json", "forgotten/menu.json", "../menu.json", "menu.json/../x", "", "."} {
+			if path, err := place(name); !errors.Is(err, ErrInvalid) {
+				t.Errorf("%q was handed out as %q: %v", name, path, err)
+			}
+		}
 	}
 }

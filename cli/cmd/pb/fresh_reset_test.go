@@ -28,6 +28,7 @@ import (
 	"github.com/pinksaucepasta/paperboat/cli/internal/hostruntime/statedir"
 	"github.com/pinksaucepasta/paperboat/cli/internal/hostruntimecmd"
 	"github.com/pinksaucepasta/paperboat/cli/internal/localapi"
+	"github.com/pinksaucepasta/paperboat/cli/internal/ownedpaths"
 	"github.com/pinksaucepasta/paperboat/cli/internal/shorttemp"
 	"github.com/spf13/cobra"
 )
@@ -179,7 +180,7 @@ func TestFreshEnrollmentResetKeepsTheNoteAndDiagnosticsThroughTheWipe(t *testing
 		t.Fatal(err)
 	}
 	for _, root := range []string{filepath.Dir(note), filepath.Dir(diagnostics)} {
-		if err := removePathPreserving(root, preserved); err != nil {
+		if err := ownedpaths.Remove(root, preserved); err != nil {
 			t.Fatal(err)
 		}
 	}

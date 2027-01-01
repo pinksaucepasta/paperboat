@@ -8,7 +8,6 @@ import (
 	"net/url"
 	"os"
 	"path/filepath"
-	"runtime"
 	"slices"
 	"strconv"
 	"strings"
@@ -18,6 +17,7 @@ import (
 	"github.com/pinksaucepasta/paperboat/cli/internal/hostruntime/adminapi"
 	"github.com/pinksaucepasta/paperboat/cli/internal/localapi"
 	"github.com/pinksaucepasta/paperboat/cli/internal/tray"
+	"github.com/pinksaucepasta/paperboat/cli/internal/userpaths"
 	"github.com/pinksaucepasta/paperboat/shared/sshnames"
 )
 
@@ -542,18 +542,7 @@ type trayPref struct {
 }
 
 // trayPrefPath is the setting's file in the account's own configuration folder.
-func trayPrefPath() (string, error) {
-	//paperboat:allow-source-policy raw-user-path owner=menubar reason=per-account-menu-preference
-	dir, err := os.UserConfigDir()
-	if err != nil {
-		return "", err
-	}
-	name := "Paperboat"
-	if runtime.GOOS == "linux" {
-		name = "paperboat"
-	}
-	return filepath.Join(dir, name, "menu.json"), nil
-}
+func trayPrefPath() (string, error) { return userpaths.Config("menu.json") }
 
 // readPref is the account's menu setting; a missing or damaged file is the defaults (Open at Login on).
 func (f *trayFeed) readPref() (trayPref, error) {

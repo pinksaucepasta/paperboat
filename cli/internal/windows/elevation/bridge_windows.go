@@ -23,6 +23,7 @@ import (
 	"github.com/pinksaucepasta/paperboat/cli/internal/atomicfile"
 	"github.com/pinksaucepasta/paperboat/cli/internal/errorreport"
 	"github.com/pinksaucepasta/paperboat/cli/internal/hostruntime/installsource"
+	"github.com/pinksaucepasta/paperboat/cli/internal/userpaths"
 	"github.com/pinksaucepasta/paperboat/shared/reporting"
 	"golang.org/x/sys/windows"
 )
@@ -959,15 +960,10 @@ func newBridgeFiles(ownerSID string) (bridgePaths, func(), error) {
 	if err := validateSID(ownerSID); err != nil {
 		return bridgePaths{}, func() {}, err
 	}
-	localAppData := strings.TrimSpace(os.Getenv("LOCALAPPDATA"))
-	if localAppData == "" {
-		return bridgePaths{}, func() {}, errors.New("LOCALAPPDATA is unavailable")
+	base, err := userpaths.Cache("elevation")
+	if err != nil {
+		return bridgePaths{}, func() {}, err
 	}
-	localAppData, err := filepath.Abs(localAppData)
-	if err != nil || !filepath.IsAbs(localAppData) || filepath.Clean(localAppData) != localAppData {
-		return bridgePaths{}, func() {}, errors.New("LOCALAPPDATA is not a clean absolute path")
-	}
-	base := filepath.Join(localAppData, "Paperboat", "elevation")
 	if err := ensureProtectedDirectory(base, ownerSID); err != nil {
 		return bridgePaths{}, func() {}, err
 	}
