@@ -114,10 +114,14 @@ export function ServicesView({ machine }: { machine?: Machine }) {
   const every30 = 2 ** 30 - 1
   const named = useCount("service-lines", q || type ? undefined : twoLines(() => true), every30)
   const addressed = useCount("service-addresses", q || type || reading ? undefined : twoLines(addressOf), every30)
-  const twoLine = (row: number, lines: number, className: string) => (
+  const twoLine = (row: number, lines: number, name: string, className: string) => (
     <>
       <TextSkeleton line="h-5" className={className} />
-      {(row > 29 || (lines & (1 << row)) !== 0) && <TextSkeleton line="text-xs" className="w-28" />}
+      {row < 30 && (lines & (1 << row)) !== 0 && (
+        <div data-line={`{path}:${name}`}>
+          <TextSkeleton line="text-xs" className="w-28" />
+        </div>
+      )}
     </>
   )
   const found = list.data?.items.find((service) => service.id === openId)
@@ -185,7 +189,7 @@ export function ServicesView({ machine }: { machine?: Machine }) {
             </InfoTip>
           ),
           className: "sm:w-[34%] xl:w-[28%]",
-          loading: (row) => twoLine(row, named, "w-24"),
+          loading: (row) => twoLine(row, named, "service-lines", "w-24"),
           cell: (row) => (
             <div className="flex min-w-0 flex-col items-start">
               <span className="flex h-[1lh] max-w-full items-center gap-2">
@@ -216,7 +220,7 @@ export function ServicesView({ machine }: { machine?: Machine }) {
           // On a phone the name has the row, with its machine under it; the address is in what the row opens.
           className: "hidden sm:table-cell sm:w-[32%] xl:w-[33%]",
           cellClassName: "text-foreground",
-          loading: (row) => twoLine(row, addressed, "w-44"),
+          loading: (row) => twoLine(row, addressed, "service-addresses", "w-44"),
           cell: (row) =>
             row.exit ? (
               <div className="flex min-w-0 font-mono text-code">
