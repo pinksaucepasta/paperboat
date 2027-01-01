@@ -13,13 +13,28 @@ import (
 	"github.com/pinksaucepasta/paperboat/relay/nodelifecycle"
 )
 
+type relayCredential struct{ credential, node string }
+
+func (c relayCredential) RuntimeNode(_ context.Context, bearer string) (string, error) {
+	if bearer != c.credential {
+		return "", nil
+	}
+	return c.node, nil
+}
+func (c relayCredential) RuntimeCredential(context.Context, string) (string, error) {
+	return c.credential, nil
+}
+func (c relayCredential) IsSelfHosted(context.Context, string) (bool, error) { return false, nil }
+
 // The relay's own client against the server's own routes: the server refuses a field it does not know, so anything the
 // relay starts to send without a receiver fails here.
 func TestRelayClientAgainstServerRoutesPostgres(t *testing.T) {
 	n := newRelaySubjectsNode(t, "relay_client")
+	const credential = "relay-client-node-credential-0123456789"
+	n.service.SetNodeCredentials(relayCredential{credential: credential, node: n.id}) // a relay has its node's own credential
 	server := httptest.NewTLSServer(n.service.Handler())
 	t.Cleanup(server.Close)
-	client, err := nodelifecycle.New(nodelifecycle.Config{URL: server.URL, HTTP: server.Client(), Credential: "relay-subjects-test-credential-0123456789",
+	client, err := nodelifecycle.New(nodelifecycle.Config{URL: server.URL, HTTP: server.Client(), Credential: credential,
 		NodeID: n.id, ExpectedGeneration: uint64(n.generation), StatePath: filepath.Join(t.TempDir(), "state"),
 		Version: "2027.01.01.1", ServingSPKISHA256: "sha256:" + "0000000000000000000000000000000000000000000000000000000000000000"})
 	if err != nil {
