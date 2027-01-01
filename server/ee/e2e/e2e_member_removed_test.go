@@ -13,6 +13,8 @@ import (
 	"time"
 
 	"github.com/pinksaucepasta/paperboat/server/internal/admission"
+	"github.com/pinksaucepasta/paperboat/server/internal/config"
+	"github.com/pinksaucepasta/paperboat/server/internal/db"
 )
 
 // removedMemberBound is how long what a removed member holds open may still reach the team's computer: a renewal of the
@@ -204,6 +206,11 @@ command -v python3`); err != nil {
 		}
 		return nil
 	})
+	if how.outage { // a relay refuses a grant from before a change it knows of: the computer needs the one of the last save
+		saved := time.Now()
+		e.step("the computer has the grant of the last save", func() error { return e.holdsCurrentGrant(host, machine.id) })
+		t.Logf("the grant of the last save came %s after it", time.Since(saved).Round(time.Millisecond))
+	}
 	arriving(names)
 
 	server := func(machine, action string) error {
@@ -253,6 +260,52 @@ command -v python3`); err != nil {
 		t.Logf("%s: the last line arrived %s after the removal", name, after.Round(time.Millisecond))
 		if after > removedMemberBound {
 			t.Errorf("%s still reached the computer %s after the member was removed", name, after.Round(time.Millisecond))
+		}
+	}
+}
+
+// heldGrant prints the generation of the relay grants the computer holds for endpoint sys.argv[1], and the newest version of a
+// right to it in them: what pb keeps for a restart without the server (cli/internal/config/peer_network.go).
+const heldGrant = `import base64, json, pathlib, sys
+held = (0, 0)
+for path in pathlib.Path("/home/pbt").rglob("peer-network-relays-v1-*.json"):
+    for token in json.loads(path.read_text())["relay_grants"]:
+        part = token.split(".")[1]
+        grant = json.loads(base64.urlsafe_b64decode(part + "=" * (-len(part) % 4)))
+        if grant["endpoint_id"] == sys.argv[1]:
+            rights = [m["resource_generation"] for m in grant.get("memberships") or [] if m["resource_kind"] == "machine_access"]
+            held = max(held, (grant["generation"], max(rights, default=0)))
+print(*held)`
+
+// holdsCurrentGrant waits until the computer holds a relay grant made under the team's saved policy that no relay refuses.
+func (e *e2eCore) holdsCurrentGrant(machine, id string) error {
+	database, err := db.Open(config.Database{Driver: "postgres", DSN: os.Getenv("PAPERBOAT_TEST_DATABASE_DSN")})
+	if err != nil {
+		return err
+	}
+	defer database.Close()
+	current := func() error {
+		out, err := e.docker(machine, "python3", "-c", heldGrant, id)
+		if err != nil {
+			return err
+		}
+		var generation, version, accepted, saved int64
+		if _, err := fmt.Sscan(out, &generation, &version); err != nil {
+			return fmt.Errorf("the grant on %s: %q: %w", machine, out, err)
+		}
+		if err := database.SQL().QueryRowContext(e.t.Context(), `SELECT n.relay_revocation_generation,p.version FROM paperboat.peer_network_identities n, paperboat.workspace_policies p
+ WHERE n.endpoint_id=$1 AND p.team_id=$2`, id, e2eTeam).Scan(&accepted, &saved); err != nil {
+			return err
+		}
+		if generation < accepted || version < saved {
+			return fmt.Errorf("%s holds generation %d under policy version %d; relays accept from %d, saved is version %d", machine, generation, version, accepted, saved)
+		}
+		return nil
+	}
+	// Not waitFor: its growing pauses would be most of the time the caller logs.
+	for deadline := time.Now().Add(30 * time.Second); ; time.Sleep(50 * time.Millisecond) {
+		if err := current(); err == nil || time.Now().After(deadline) {
+			return err
 		}
 	}
 }
