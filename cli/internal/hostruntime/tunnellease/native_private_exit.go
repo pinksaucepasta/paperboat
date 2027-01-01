@@ -25,15 +25,20 @@ type exitAccess struct {
 type exitKey struct{ machineID, workspace, port string }
 
 // exitServerSilence is how long connections go to the exit node first after the server did not answer.
-const exitServerSilence = 5 * time.Second
+const exitServerSilence = 30 * time.Second
+
+// exitGrantWait is how long the server gets for the grant while an access is known: the rest of the caller's time is for the
+// exit node.
+var exitGrantWait = 3 * time.Second
 
 func exitKeyOf(target lanroute.Target) exitKey {
 	_, port, _ := net.SplitHostPort(target.Address)
 	return exitKey{target.MachineID, target.Workspace, port}
 }
 
-// dialExit is dialGranted for an exit node. When the server gives no grant, or its list has the exit node offline (after an
-// outage it lists a machine again only once that has reported), the exit node is asked under the last access.
+// dialExit is dialGranted for an exit node. When the server does not answer, or has the exit node offline (after an outage
+// it takes a machine for online again only once that has reported), the exit node is asked under the last access. The server's
+// no is final.
 func (a *NativePrivateTCPAccess) dialExit(ctx context.Context, target lanroute.Target) (net.Conn, error) {
 	key := exitKeyOf(target)
 	a.exits.mu.Lock()
@@ -49,7 +54,11 @@ func (a *NativePrivateTCPAccess) dialExit(ctx context.Context, target lanroute.T
 	if target.Offline {
 		return nil, lanroute.ErrOffline
 	}
-	conn, grant, err := a.dialGranted(ctx, target)
+	wait := time.Duration(0)
+	if known {
+		wait = exitGrantWait
+	}
+	conn, grant, err := a.dialGranted(ctx, target, wait)
 	if err == nil {
 		a.exits.mu.Lock()
 		defer a.exits.mu.Unlock()
@@ -62,21 +71,32 @@ func (a *NativePrivateTCPAccess) dialExit(ctx context.Context, target lanroute.T
 	if !known || grant.Credential != "" || ctx.Err() != nil {
 		return nil, err
 	}
-	conn, stands, lastErr := a.dialLastAccess(ctx, target, key, last)
-	if !stands {
-		return nil, err
-	}
 	var answer *api.APIError
-	if !errors.As(err, &answer) || answer.Status >= http.StatusInternalServerError {
+	if answered := errors.As(err, &answer) && answer.Status < http.StatusInternalServerError; answered && answer.Code != "machine_offline" {
+		a.forgetExit(key, last)
+		return nil, err
+	} else if !answered {
 		a.exits.mu.Lock()
 		a.exits.silent = time.Now().Add(exitServerSilence)
 		a.exits.mu.Unlock()
 	}
+	conn, stands, lastErr := a.dialLastAccess(ctx, target, key, last)
+	if !stands {
+		return nil, err
+	}
 	return conn, lastErr
 }
 
-// dialLastAccess opens target under last. stands is false, and the access forgotten, when the exit node does not take it or
-// cannot be reached; a destination that cannot be reached is the answer, like a caller that gave up.
+func (a *NativePrivateTCPAccess) forgetExit(key exitKey, last api.NativePrivateGrant) {
+	a.exits.mu.Lock()
+	defer a.exits.mu.Unlock()
+	if a.exits.known[key].Target.AccessSessionID == last.Target.AccessSessionID {
+		delete(a.exits.known, key)
+	}
+}
+
+// dialLastAccess opens target under last. stands is false when the exit node cannot be reached, and when it does not take the
+// access, which is then forgotten; a destination that cannot be reached is the answer, like a caller that gave up.
 func (a *NativePrivateTCPAccess) dialLastAccess(ctx context.Context, target lanroute.Target, key exitKey, last api.NativePrivateGrant) (conn net.Conn, stands bool, err error) {
 	now := a.config.Now()
 	last.Target.TargetAddress, last.ExpiresAt = target.Address, now.Add(time.Minute)
@@ -97,10 +117,8 @@ func (a *NativePrivateTCPAccess) dialLastAccess(ctx context.Context, target lanr
 	if ctx.Err() != nil || errors.As(err, &destination) {
 		return nil, true, err
 	}
-	a.exits.mu.Lock()
-	defer a.exits.mu.Unlock()
-	if a.exits.known[key].Target.AccessSessionID == last.Target.AccessSessionID {
-		delete(a.exits.known, key)
+	if errors.Is(err, errAccessRefused) {
+		a.forgetExit(key, last)
 	}
 	return nil, false, err
 }

@@ -28,6 +28,10 @@ var ErrAuthorityUnavailable = errors.New("machine service current announcement i
 // list it yet (a service started moments ago). Retryable: the host announces new listeners within seconds.
 var ErrServiceNotAnnounced = errors.New("the machine has not announced this port yet")
 
+// ErrMachineOffline means the access is allowed, but the machine is not connected now. It is no refusal: an exit node in use
+// is still tried under its last access.
+var ErrMachineOffline = errors.New("the machine is offline")
+
 // ErrServiceNotPublished means the LAN service the grant names is not (or no longer) published on that machine.
 var ErrServiceNotPublished = errors.New("the service is not published on this machine")
 

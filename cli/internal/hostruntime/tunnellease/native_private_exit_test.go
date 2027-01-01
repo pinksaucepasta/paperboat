@@ -20,7 +20,7 @@ import (
 type exitSession struct {
 	opened *[]streamauth.Header
 	answer byte
-	refuse bool
+	refuse bool // closes the stream without an answer, as a lost connection does
 }
 
 func (s exitSession) OpenAuthorized(_ context.Context, header streamauth.Header, _, _ string) (net.Conn, error) {
@@ -34,37 +34,44 @@ func (s exitSession) OpenAuthorized(_ context.Context, header streamauth.Header,
 }
 func (exitSession) Close() error { return nil }
 
-// An exit node in use takes new destinations under its last access while the server is away or lists it as offline. The exit
-// node's refusal ends that, and one that was not in use is refused without a try.
-func TestExitInUseNeedsNoServerForANewDestination(t *testing.T) {
+// useExit dials through an exit node as the daemon does; issue is the server's answer to each grant request.
+func useExit(t *testing.T, issue func(context.Context) error) (dial func(host string, offline bool) error, exit *exitSession, opened *[]streamauth.Header) {
+	t.Helper()
 	now := time.Now().UTC()
-	var opened []streamauth.Header
+	opened = &[]streamauth.Header{}
+	exit = &exitSession{opened: opened}
 	var serverErr error
-	asked, session := 0, exitSession{opened: &opened}
 	access, err := NewNativePrivateTCPAccess(NativePrivateTCPAccessConfig{Now: func() time.Time { return now },
-		Grants: nativePrivateGrantIssuerFunc(func(_ context.Context, request api.NativePrivateGrantRequest) (api.NativePrivateGrant, error) {
-			asked++
-			grant := machineGrant(now)
-			grant.Target.ResourceKind, grant.Target.RouteID, grant.Target.TargetAddress = nativeprivate.KindExit, request.RouteID, request.TargetAddress
-			if serverErr != nil {
+		Grants: nativePrivateGrantIssuerFunc(func(ctx context.Context, request api.NativePrivateGrantRequest) (api.NativePrivateGrant, error) {
+			if serverErr = issue(ctx); serverErr != nil {
 				return api.NativePrivateGrant{}, serverErr
 			}
+			grant := machineGrant(now)
+			grant.Target.ResourceKind, grant.Target.RouteID, grant.Target.TargetAddress = nativeprivate.KindExit, request.RouteID, request.TargetAddress
 			return grant, nil
 		}),
-		DialSession: func(context.Context, string, uint64) (NativePrivateSession, error) { return session, serverErr }, // a new grant needs the server here too
-		DialKnown:   func(context.Context, string, uint64) (NativePrivateSession, error) { return session, nil }})
+		DialSession: func(context.Context, string, uint64) (NativePrivateSession, error) { return exit, serverErr }, // a new grant needs the server here too
+		DialKnown:   func(context.Context, string, uint64) (NativePrivateSession, error) { return exit, nil }})
 	if err != nil {
 		t.Fatal(err)
 	}
-	dial := func(host string, offline bool) error {
+	return func(host string, offline bool) error {
 		conn, err := access.DialLAN(t.Context(), lanroute.Target{Kind: nativeprivate.KindExit, MachineID: "machine", Workspace: "personal", Address: host, Offline: offline})
 		if conn != nil {
 			_ = conn.Close()
 		}
 		return err
-	}
-	if err := dial("example.com:443", true); !errors.Is(err, lanroute.ErrOffline) || asked+len(opened) != 0 {
-		t.Fatalf("offline and not in use: %v, asked %d, opened %d", err, asked, len(opened))
+	}, exit, opened
+}
+
+// An exit node in use takes new destinations under its last access while the server is away or lists it as offline. A lost
+// connection to it does not end that, its refusal does; one that was not in use is refused without a try.
+func TestExitInUseNeedsNoServerForANewDestination(t *testing.T) {
+	var serverErr error
+	asked := 0
+	dial, exit, opened := useExit(t, func(context.Context) error { asked++; return serverErr })
+	if err := dial("example.com:443", true); !errors.Is(err, lanroute.ErrOffline) || asked+len(*opened) != 0 {
+		t.Fatalf("offline and not in use: %v, asked %d, opened %d", err, asked, len(*opened))
 	}
 	if err := dial("example.com:443", false); err != nil {
 		t.Fatal(err)
@@ -73,7 +80,7 @@ func TestExitInUseNeedsNoServerForANewDestination(t *testing.T) {
 	if err := dial("new.example.com:443", false); err != nil {
 		t.Fatal(err)
 	}
-	if last := opened[len(opened)-1]; !last.Offline || last.Credential != "" || !strings.Contains(last.Target, "new.example.com:443") {
+	if last := (*opened)[len(*opened)-1]; !last.Offline || last.Credential != "" || !strings.Contains(last.Target, "new.example.com:443") {
 		t.Fatalf("header %+v", last)
 	}
 	before := asked
@@ -83,22 +90,101 @@ func TestExitInUseNeedsNoServerForANewDestination(t *testing.T) {
 	if err := dial("back.example.com:443", true); err != nil {
 		t.Fatalf("still listed as offline after an outage: %v", err)
 	}
-	session.answer = byte(nativeprivate.TargetRefused)
+	exit.answer = byte(nativeprivate.TargetRefused)
 	if err := dial("closed.example.com:443", false); !errors.Is(err, lanroute.ErrPortClosed) {
 		t.Fatalf("a destination that refuses: %v", err)
 	}
-	session.answer = 0
+	exit.answer = 0
 	if err := dial("example.com:22", false); err == nil {
 		t.Fatal("a port that was never allowed")
 	}
-	session.refuse = true
-	serverErr = &api.APIError{Status: http.StatusForbidden, Code: "forbidden"}
-	if err := dial("gone.example.com:443", false); !errors.Is(err, lanroute.ErrNoAccess) {
-		t.Fatalf("a withdrawn exit node: %v", err)
+	exit.refuse = true
+	if err := dial("lost.example.com:443", false); err == nil {
+		t.Fatal("a lost connection")
 	}
-	session.refuse = false
-	tries := len(opened)
-	if err := dial("again.example.com:443", false); !errors.Is(err, lanroute.ErrNoAccess) || len(opened) != tries {
+	exit.refuse = false
+	if err := dial("again.example.com:443", false); err != nil {
+		t.Fatalf("one lost connection ended the access: %v", err)
+	}
+	exit.answer = refusedUnavailable
+	if err := dial("busy.example.com:443", false); err == nil {
+		t.Fatal("an exit node that cannot answer")
+	}
+	exit.answer = 1 // the access is refused
+	if err := dial("gone.example.com:443", false); err == nil {
+		t.Fatal("a withdrawn exit node")
+	}
+	exit.answer = 0
+	tries := len(*opened)
+	if err := dial("later.example.com:443", false); err == nil || len(*opened) != tries {
 		t.Fatalf("the exit node was asked again after it refused: %v", err)
+	}
+}
+
+// The server's no is final, also for an access known a moment ago; that the machine is offline is no refusal.
+func TestTheServersRefusalEndsAnExitInUse(t *testing.T) {
+	var serverErr error
+	dial, _, opened := useExit(t, func(context.Context) error { return serverErr })
+	if err := dial("example.com:443", false); err != nil {
+		t.Fatal(err)
+	}
+	serverErr = &api.APIError{Status: http.StatusConflict, Code: "machine_offline"}
+	if err := dial("new.example.com:443", false); err != nil {
+		t.Fatalf("the server has it offline: %v", err)
+	}
+	for _, status := range []int{http.StatusForbidden, http.StatusUnauthorized} {
+		tries := len(*opened)
+		serverErr = &api.APIError{Status: status, Code: "forbidden"}
+		if err := dial("gone.example.com:443", false); err == nil || len(*opened) != tries {
+			t.Fatalf("%d: the exit node was tried after the server's no: %v", status, err)
+		}
+		serverErr = errors.New("connection refused")
+		if err := dial("gone.example.com:443", false); err == nil || len(*opened) != tries {
+			t.Fatalf("%d: the access outlived the server's no: %v", status, err)
+		}
+		serverErr = nil
+		if err := dial("example.com:443", false); err != nil {
+			t.Fatal(err)
+		}
+	}
+}
+
+// A server that takes connections and never answers costs one connection exitGrantWait, and the next ones nothing.
+func TestExitInUseOutlivesAServerThatHangs(t *testing.T) {
+	old := exitGrantWait
+	exitGrantWait = 100 * time.Millisecond
+	t.Cleanup(func() { exitGrantWait = old })
+	listener, err := net.Listen("tcp", "127.0.0.1:0")
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer listener.Close()
+	hangs, asked := false, 0
+	dial, _, _ := useExit(t, func(ctx context.Context) error {
+		asked++
+		if !hangs {
+			return nil
+		}
+		request, err := http.NewRequestWithContext(ctx, http.MethodPost, "http://"+listener.Addr().String(), nil)
+		if err != nil {
+			return err
+		}
+		response, err := http.DefaultClient.Do(request)
+		if err == nil {
+			_ = response.Body.Close()
+		}
+		return err
+	})
+	if err := dial("example.com:443", false); err != nil {
+		t.Fatal(err)
+	}
+	hangs = true
+	start := time.Now()
+	if err := dial("new.example.com:443", false); err != nil || time.Since(start) > 5*time.Second {
+		t.Fatalf("after %s: %v", time.Since(start), err)
+	}
+	before := asked
+	if err := dial("other.example.com:443", false); err != nil || asked != before {
+		t.Fatalf("the hanging server was asked first again: %v", err)
 	}
 }

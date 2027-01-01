@@ -295,6 +295,14 @@ func TestLANServiceAndExitGrantsPostgres(t *testing.T) {
 	if _, err := grant(member, "machine_exit", "", "93.184.216.34:443"); !errors.Is(err, ErrDenied) {
 		t.Fatalf("exit without a rule: %v", err)
 	}
+	exec(`UPDATE paperboat.user_machines SET online=false,state='offline' WHERE id=$1`, machine)
+	if _, err := grant(publisher, "machine_exit", "", "example.test:443"); !errors.Is(err, ErrMachineOffline) {
+		t.Fatalf("an exit node that is offline: %v", err)
+	}
+	if _, err := grant(member, "machine_exit", "", "93.184.216.34:443"); !errors.Is(err, ErrDenied) {
+		t.Fatalf("an offline exit node without a rule: %v", err)
+	}
+	exec(`UPDATE paperboat.user_machines SET online=true,state='online' WHERE id=$1`, machine)
 	rule(false, member, "machine", machine, "exit_node", 1, 65535)
 	memberExit, err := grant(member, "machine_exit", "", "93.184.216.34:443")
 	if err != nil {

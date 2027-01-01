@@ -3,6 +3,7 @@ package runtime
 import (
 	"context"
 	"errors"
+	"maps"
 	"sync"
 	"time"
 
@@ -21,30 +22,56 @@ const machineServiceGrantFreshness = 10*time.Second - 2*admission.RevocationInte
 // machineServiceGrantLimit bounds remembered grants; past it, lookups are answered but not kept.
 const machineServiceGrantLimit = 4096
 
-// exitOutageLimit is how long this exit node goes on for a login after the server last confirmed its access, while the
-// server does not answer. A refusal or a change of access ends it at once, as for every other private access.
-const exitOutageLimit = time.Hour
+// outageLimit is how long an open private stream, and new ones through this exit node in use, go on after the server last
+// confirmed the access, while the server does not answer. A refusal ends them at once.
+const outageLimit = time.Hour
 
 var errMachineServiceAuthorityInvalid = errors.New("machine service authority response invalid")
 
 // machineServiceGrants coalesces server authorizations per exact binding (actor, sessions, target
 // and generations): concurrent callers share one in-flight lookup and later ones reuse its success.
-// Denials and failures are never kept. Only an exit node in use outlives a server that does not answer (exitOutageLimit).
+// Denials and failures are never kept. Only an exit node in use outlives a server that does not answer (outageLimit).
 type machineServiceGrants struct {
 	changed <-chan struct{} // machine events that can withdraw a grant; nil without events
 	mu      sync.Mutex
 	until   map[nativeprivate.Binding]nativePrivateAuthority // ExpiresAt: how long the answer is kept, server clock
 	pending map[nativeprivate.Binding]*machineServiceLookup
 	epoch   uint64
-	exits   map[nativeprivate.Binding]nativePrivateAuthority // by exitAccess: the last answer, until exitOutageLimit
+	exits   map[nativeprivate.Binding]nativePrivateAuthority // by accessOf: the last answer, until outageLimit
 	silent  time.Time                                        // the server did not answer: exits are not asked about again until then
+	// confirmed is when the server last confirmed each access (accessOf). A change of access does not clear it: what is open
+	// then still ends at outageLimit when the server never answers again.
+	confirmed map[nativeprivate.Binding]time.Time
 }
 
-// exitAccess is what an exit node's binding shares with those to other destinations at the same port: who, by which
-// access. ok is false for every other kind, whose target is part of what was allowed.
-func exitAccess(binding nativeprivate.Binding) (_ nativeprivate.Binding, ok bool) {
-	binding.TargetAddress, binding.ExpiresAt = "", time.Time{}
-	return binding, binding.ResourceKind == nativeprivate.KindExit
+// accessOf is the access a binding is under: who, to what. Through an exit node it covers every destination at the port; for
+// every other kind the target is part of what was allowed.
+func accessOf(binding nativeprivate.Binding) (_ nativeprivate.Binding, exit bool) {
+	binding.ExpiresAt = time.Time{}
+	if exit = binding.ResourceKind == nativeprivate.KindExit; exit {
+		binding.TargetAddress = ""
+	}
+	return binding, exit
+}
+
+// outlived reports whether the server last confirmed access longer than outageLimit ago. Called under g.mu.
+func (g *machineServiceGrants) outlived(access nativeprivate.Binding) bool {
+	at, known := g.confirmed[access]
+	return known && serverclock.Until(at.Add(outageLimit)) <= 0
+}
+
+// confirm notes the server's yes at a time. Entries nothing can still be open under go: a stream looks at least every
+// admission.MaxPollRetryAfter. Called under g.mu.
+func (g *machineServiceGrants) confirm(access nativeprivate.Binding, at time.Time) {
+	if g.confirmed == nil {
+		g.confirmed = map[nativeprivate.Binding]time.Time{}
+	}
+	if len(g.confirmed) >= machineServiceGrantLimit {
+		maps.DeleteFunc(g.confirmed, func(_ nativeprivate.Binding, at time.Time) bool {
+			return serverclock.Until(at.Add(outageLimit+2*admission.MaxPollRetryAfter)) <= 0
+		})
+	}
+	g.confirmed[access] = at
 }
 
 type machineServiceLookup struct {
@@ -72,7 +99,7 @@ func (g *machineServiceGrants) check(ctx context.Context, binding nativeprivate.
 		g.mu.Unlock()
 		return known, nil
 	}
-	if access, ok := exitAccess(key); ok && serverclock.Until(g.silent) > 0 && serverclock.Until(g.exits[access].ExpiresAt) > 0 {
+	if access, exit := accessOf(key); exit && serverclock.Until(g.silent) > 0 && serverclock.Until(g.exits[access].ExpiresAt) > 0 {
 		defer g.mu.Unlock()
 		return g.exits[access], nil
 	}
@@ -96,6 +123,11 @@ func (g *machineServiceGrants) check(ctx context.Context, binding nativeprivate.
 	case <-lookup.done:
 		return lookup.authority, lookup.err
 	case <-ctx.Done():
+		g.mu.Lock()
+		defer g.mu.Unlock()
+		if access, _ := accessOf(key); g.outlived(access) { // a server that hangs answers no lookup in time
+			return nativePrivateAuthority{}, admission.ErrRevoked
+		}
 		return nativePrivateAuthority{}, ctx.Err()
 	}
 }
@@ -108,11 +140,13 @@ func (g *machineServiceGrants) finish(key nativeprivate.Binding, lookup *machine
 		delete(g.pending, key)
 	}
 	lookup.authority, lookup.err = authority, err
-	access, exit := exitAccess(key)
+	access, exit := accessOf(key)
 	if err != nil {
 		delete(g.until, key)
-		if exit && errors.Is(err, admission.ErrRevoked) {
+		if errors.Is(err, admission.ErrRevoked) {
 			delete(g.exits, access)
+		} else if g.outlived(access) {
+			lookup.err = admission.ErrRevoked
 		} else if known := g.exits[access]; exit && serverclock.Until(known.ExpiresAt) > 0 {
 			lookup.authority, lookup.err = known, nil
 			g.silent = serverclock.Now().Add(machineServiceGrantFreshness)
@@ -122,9 +156,10 @@ func (g *machineServiceGrants) finish(key nativeprivate.Binding, lookup *machine
 	if epoch != g.epoch {
 		return // asked before a machine event: never kept, and a newer grant stays
 	}
+	g.confirm(access, started)
 	if exit {
 		g.silent = time.Time{}
-		g.keepExit(access, nativePrivateAuthority{ExpiresAt: started.Add(exitOutageLimit), Denied: authority.Denied})
+		g.keepExit(access, nativePrivateAuthority{ExpiresAt: started.Add(outageLimit), Denied: authority.Denied})
 	}
 	for _, bound := range []time.Time{key.ExpiresAt, started.Add(machineServiceGrantFreshness)} {
 		if bound.Before(authority.ExpiresAt) {

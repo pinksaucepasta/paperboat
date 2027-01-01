@@ -285,10 +285,51 @@ func TestExitInUseOutlivesAServerThatIsAway(t *testing.T) {
 		t.Fatal(err)
 	}
 	for access, answer := range grants.exits {
-		answer.ExpiresAt = answer.ExpiresAt.Add(-exitOutageLimit)
+		answer.ExpiresAt = answer.ExpiresAt.Add(-outageLimit)
 		grants.exits[access] = answer
 	}
-	if _, err := check(to(exit, "cli", "443", "f.example.com"), away); !errors.Is(err, away) {
+	if _, err := check(to(exit, "cli", "443", "f.example.com"), away); err == nil {
 		t.Fatalf("still let in after the limit: %v", err)
+	}
+}
+
+// What is open ends, whatever its kind, an hour after the server last confirmed it, also when the server hangs and when the
+// access changed in between; until then a silent server ends nothing.
+func TestOpenStreamsEndAnHourAfterTheLastAnswer(t *testing.T) {
+	away := errors.New("server away")
+	for _, kind := range []string{nativeprivate.KindExit, nativeprivate.KindLANService, "machine_service"} {
+		changed := make(chan struct{}, 1)
+		grants := &machineServiceGrants{changed: changed}
+		binding := nativeprivate.Binding{ResourceKind: kind, UserID: "user", AccessSessionID: "access", RouteID: "udp:443", TargetAddress: "203.0.113.5:443", ExpiresAt: time.Now().Add(-time.Minute)}
+		poll := func(ctx context.Context, answer error) error {
+			_, err := grants.check(ctx, binding, func(context.Context) (nativePrivateAuthority, error) {
+				if answer == nil {
+					return nativePrivateAuthority{ExpiresAt: serverclock.Now().Add(time.Minute)}, nil
+				}
+				if answer == context.DeadlineExceeded {
+					time.Sleep(200 * time.Millisecond) // longer than the caller waits
+				}
+				return nativePrivateAuthority{}, answer
+			})
+			return err
+		}
+		if err := poll(t.Context(), nil); err != nil {
+			t.Fatal(err)
+		}
+		changed <- struct{}{}
+		if err := poll(t.Context(), away); errors.Is(err, admission.ErrRevoked) {
+			t.Fatalf("%s: ended by a short outage", kind)
+		}
+		for access, at := range grants.confirmed {
+			grants.confirmed[access] = at.Add(-outageLimit)
+		}
+		if err := poll(t.Context(), away); !errors.Is(err, admission.ErrRevoked) {
+			t.Fatalf("%s: goes on after the limit: %v", kind, err)
+		}
+		hang, cancel := context.WithTimeout(t.Context(), 20*time.Millisecond)
+		if err := poll(hang, context.DeadlineExceeded); !errors.Is(err, admission.ErrRevoked) {
+			t.Fatalf("%s: goes on after the limit while the server hangs: %v", kind, err)
+		}
+		cancel()
 	}
 }

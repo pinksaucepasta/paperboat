@@ -17,6 +17,7 @@ import (
 
 	"github.com/pinksaucepasta/paperboat/cli/internal/api"
 	"github.com/pinksaucepasta/paperboat/cli/internal/errorreport"
+	"github.com/pinksaucepasta/paperboat/cli/internal/peertransport/native"
 	"github.com/pinksaucepasta/paperboat/cli/internal/peertransport/streamauth"
 )
 
@@ -128,6 +129,12 @@ func (a *NativePrivateTCPAccess) openStream(ctx context.Context, operationID str
 	return conn, streamID, err
 }
 
+// errAccessRefused is the machine's own no to the access, unlike one that cannot be reached or answer now.
+var errAccessRefused = errors.New("the machine refused this access")
+
+// refusedUnavailable is the reply byte of a machine that cannot decide now (hostruntime/server privateTCPRefusals).
+const refusedUnavailable = 2
+
 // openHeader opens header's stream on the grant's machine and waits for the machine's answer.
 func (a *NativePrivateTCPAccess) openHeader(ctx context.Context, header streamauth.Header, grant api.NativePrivateGrant, dial func(context.Context, string, uint64) (NativePrivateSession, error)) (*nativePrivateTCPConnection, error) {
 	if grant.Target.InstallationGeneration < 1 {
@@ -160,6 +167,10 @@ func (a *NativePrivateTCPAccess) openHeader(ctx context.Context, header streamau
 	}
 	var ready [1]byte
 	_, err = io.ReadFull(connection, ready[:])
+	var refusal *native.AdmissionRefusal
+	if errors.As(native.TypedAdmissionRefusal(err), &refusal) && refusal.Code == native.AdmissionDenied {
+		err = errors.Join(err, errAccessRefused)
+	}
 	err = errors.Join(err, connection.SetReadDeadline(time.Time{}))
 	if err != nil || ready[0] != 0 {
 		_ = connection.Close()
@@ -171,6 +182,8 @@ func (a *NativePrivateTCPAccess) openHeader(ctx context.Context, header streamau
 			err = ErrPrivateTCPClientUnavailable
 			if failure, ok := nativeprivate.TargetFailureOf(ready[0]); ok {
 				err = errors.Join(err, failure) // the machine was reached; its target was not
+			} else if ready[0] != refusedUnavailable {
+				err = errors.Join(err, errAccessRefused)
 			}
 		}
 		return nil, nativePrivateTCPFailed(ctx, "target_connect", err)
@@ -316,12 +329,19 @@ func (a *NativePrivateTCPAccess) DialLAN(ctx context.Context, target lanroute.Ta
 	if target.Kind == nativeprivate.KindExit {
 		return a.dialExit(ctx, target)
 	}
-	conn, _, err := a.dialGranted(ctx, target)
+	conn, _, err := a.dialGranted(ctx, target, 0)
 	return conn, err
 }
 
-func (a *NativePrivateTCPAccess) dialGranted(ctx context.Context, target lanroute.Target) (net.Conn, api.NativePrivateGrant, error) {
-	operation, grant, err := a.lanGrant(ctx, target, "tcp")
+// dialGranted gives the server at most wait for the grant; 0: as long as ctx lasts.
+func (a *NativePrivateTCPAccess) dialGranted(ctx context.Context, target lanroute.Target, wait time.Duration) (net.Conn, api.NativePrivateGrant, error) {
+	asking := ctx
+	if wait > 0 {
+		bounded, cancel := context.WithTimeout(ctx, wait)
+		defer cancel()
+		asking = bounded
+	}
+	operation, grant, err := a.lanGrant(asking, target, "tcp")
 	if err != nil {
 		return nil, grant, err
 	}
@@ -366,6 +386,8 @@ func lanDialError(err error) error {
 		return err
 	case errors.As(err, &refused) && (refused.Code == "service_not_published" || refused.Status == http.StatusNotFound):
 		return errors.Join(err, lanroute.ErrNotPublished)
+	case errors.As(err, &refused) && refused.Code == "machine_offline":
+		return errors.Join(err, lanroute.ErrOffline)
 	case errors.As(err, &refused) && refused.Code == "denied_by_rule", errors.As(err, &target) && target == nativeprivate.TargetDenied:
 		return errors.Join(err, lanroute.ErrBlocked)
 	case errors.As(err, &refused) && refused.Status == http.StatusForbidden:
