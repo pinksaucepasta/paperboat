@@ -89,6 +89,7 @@ place, and web browsing then does not go through the machine.`, Example: "  pb e
 			if err := exitnode.Save(path, selection); err != nil {
 				return err
 			}
+			awaitBrowsers(command.Context())
 			return writeExitStatus(command, onThisComputer(command.Context(), exitnode.Evaluate(selection, true, true, machine.Online)))
 		}}
 	command.Flags().Bool("json", false, "print JSON")
@@ -222,6 +223,25 @@ func hostNames(urls ...string) []string {
 		}
 	}
 	return names
+}
+
+// awaitBrowsers gives the running service the few seconds it needs to set the system proxy, so that pb exit use tells the
+// result. What is not set by then is said in the status.
+func awaitBrowsers(ctx context.Context) {
+	ctx, cancel := context.WithTimeout(ctx, 10*time.Second)
+	defer cancel()
+	ticker := time.NewTicker(250 * time.Millisecond)
+	defer ticker.Stop()
+	for {
+		if browser, _ := hostDependenciesOf(ctx).localProxy(ctx); browser != string(privateproxyconfig.BrowserUnset) {
+			return
+		}
+		select {
+		case <-ctx.Done():
+			return
+		case <-ticker.C:
+		}
+	}
 }
 
 // onThisComputer adds this computer's browser setting and SOCKS5 address to a selected exit node's status.

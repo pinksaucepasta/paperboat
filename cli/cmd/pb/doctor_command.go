@@ -368,7 +368,6 @@ func doctorProbes(command *cobra.Command, snapshot localapi.Snapshot, machine *l
 			status, _ := installDependenciesOf(ctx).guardStatus(ctx) // without an answer no domain is set up
 			return doctorDomainsCheck(ctx, status, lookupLocalName)
 		}},
-		{Code: "exit_node", Run: probeDoctorLAN},
 		{Code: "udp_ipv4", Run: func(ctx context.Context) doctorpkg.Check {
 			return probeDoctorUDP(ctx, "udp4", "0.0.0.0:0", "udp_ipv4", "IPv4")
 		}},

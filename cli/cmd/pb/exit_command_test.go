@@ -19,6 +19,7 @@ import (
 	doctorpkg "github.com/pinksaucepasta/paperboat/cli/internal/doctor"
 	"github.com/pinksaucepasta/paperboat/cli/internal/exitnode"
 	"github.com/pinksaucepasta/paperboat/cli/internal/localapi"
+	"github.com/spf13/cobra"
 )
 
 // exitFake is the server as pb exit sees it: one machine, its presence, and whether the viewer snapshot
@@ -200,6 +201,43 @@ func TestDoctorExitNodeLine(t *testing.T) {
 	check := doctorExitNodeCheck(exitnode.Status{}, errors.New(strings.Repeat("x", 2000)))
 	if check.Status != doctorpkg.StatusWarning || len(check.Summary) > 512 {
 		t.Fatalf("failure: %+v", check)
+	}
+}
+
+// Two checks of one name end pb doctor without a report.
+func TestDoctorListsTheExitNodeOnce(t *testing.T) {
+	state := t.TempDir()
+	if err := exitnode.Save(exitnode.Path(state), exitnode.Selection{MachineID: "mch_1", Alias: "exit-box", Workspace: "ws_1", SelectedAt: time.Now().UTC()}); err != nil {
+		t.Fatal(err)
+	}
+	command := &cobra.Command{}
+	command.SetContext(withHostDependencies(t.Context(), func(d *hostDependencies) {
+		d.daemonPaths = func() (localapi.Paths, error) { return localapi.Paths{StateRoot: state}, nil }
+	}))
+	seen := map[string]int{}
+	for _, probe := range doctorProbes(command, localapi.Snapshot{DaemonState: "ready"}, nil) {
+		if seen[probe.Code]++; seen[probe.Code] > 1 {
+			t.Errorf("two checks are named %q", probe.Code)
+		}
+	}
+	if seen["exit_node"] != 1 {
+		t.Errorf("the exit node is listed %d times", seen["exit_node"])
+	}
+}
+
+// The service sets the system proxy a moment after the choice: pb exit use waits for it.
+func TestExitUseWaitsForTheSystemProxy(t *testing.T) {
+	asked := 0
+	awaitBrowsers(withHostDependencies(t.Context(), func(d *hostDependencies) {
+		d.localProxy = func(context.Context) (string, string) {
+			if asked++; asked < 3 {
+				return "not_set", ""
+			}
+			return "paperboat", ""
+		}
+	}))
+	if asked != 3 {
+		t.Fatalf("asked %d times", asked)
 	}
 }
 
