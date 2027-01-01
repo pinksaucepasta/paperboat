@@ -170,6 +170,10 @@ void main() {
       expect(core.calls, contains('report.send'));
       expect(find.text('Report sent'), findsOneWidget);
       expect(
+        find.text('Tell the admin of boat.example.test what went wrong.'),
+        findsOneWidget,
+      );
+      expect(
         copyRow('support_01234567-89ab-4def-8123-456789abcdef'),
         findsOneWidget,
       );
@@ -192,7 +196,7 @@ void main() {
       expect(find.text('The report was not sent'), findsOneWidget);
       expect(find.text(message), findsOneWidget);
 
-      core.onSendReport = () async => 'support_retry';
+      core.onSendReport = () async => (reference: 'support_retry', next: '');
       await tester.tap(find.text('Try again'));
       await settle(tester);
       expect(find.text('Report sent'), findsOneWidget);

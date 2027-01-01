@@ -1089,3 +1089,84 @@ func TestReceiveFailureOfAStoppedCollectionIsDropped(t *testing.T) {
 		t.Fatalf("a stopped collection recorded its failure: %v", listed)
 	}
 }
+
+// With its machine offline a published name, short or under the machine's, resolves and says so, over http and https.
+func TestAnOfflineMachinesNamesSayOffline(t *testing.T) {
+	c := testCore(t)
+	g, dialed := testGateway(t, c)
+	lab := api.UserMachine{ID: "mch_1", Alias: "homelab", State: "online", Online: true, NetworkApproved: true, AssignedIP: "127.100.1.7"}
+	c.inventory.set(0, []api.UserMachine{lab}, []api.MachineServicesMachine{{MachineID: "mch_1", Alias: "homelab", ExpiresAt: time.Now().Add(time.Hour),
+		Services: []api.MachineServicePort{{Port: 8000}}, TopLevelNames: []api.PortName{{Name: "coolify", Port: 8000}},
+		LANServices: []api.LANService{{ID: "svc_web", Name: "web", Names: []string{"web", "web.homelab"}, Kind: "host", Target: "192.168.1.21", Ports: "80", Address: "127.100.128.6"}}}}, "example.test")
+	lab.State, lab.Online = "offline", false
+	c.inventory.set(0, []api.UserMachine{lab}, nil, "example.test") // the server lists online machines only
+
+	dns := &resolverDNS{core: c}
+	for _, name := range []string{"coolify", "web"} {
+		if addr, ok := dns.named(name); !ok || addr != vpnGateway {
+			t.Errorf("%s resolves to %v %t, want the gateway", name, addr, ok)
+		}
+	}
+	for _, host := range []string{"coolify.example.test", "web.example.test", "web.homelab.example.test"} {
+		for _, sni := range []string{"", host} {
+			page := serveGateway(g, host, sni)
+			if page.Code != http.StatusServiceUnavailable || !strings.Contains(page.Body.String(), "homelab is offline") {
+				t.Errorf("%s (sni %q): %d\n%s", host, sni, page.Code, page.Body.String())
+			}
+		}
+		p, err := g.currentProxy()
+		if err != nil {
+			t.Fatal(err)
+		}
+		if _, err := p.GetCertificate(&tls.ClientHelloInfo{ServerName: host}); err != nil {
+			t.Errorf("%s: no certificate: %v", host, err)
+		}
+	}
+	if dialed() != "" {
+		t.Error("an offline name dialed the machine")
+	}
+	if _, ok := dns.named("nothing"); ok {
+		t.Error("a name nobody published resolves")
+	}
+}
+
+// An offline answer reads the lists again, so a machine that is back stops saying offline; another workspace starts
+// without the names.
+func TestAnOfflineNameIsReadAgain(t *testing.T) {
+	c, _, _ := workspaceCore(t)
+	call(t, c, "machines.list", "{}")
+	g, _ := testGateway(t, c)
+	d := &resolverDNS{core: c}
+	g.reread = d.rereadOffline
+	_, scope := c.session.selected()
+	mac := api.UserMachine{ID: "mch_p", Alias: "mac", State: "online", Online: true, NetworkApproved: true, AssignedIP: "127.100.1.7"}
+	gone := mac
+	gone.State, gone.Online = "offline", false
+	away := func() {
+		t.Helper()
+		c.inventory.set(scope, []api.UserMachine{mac}, []api.MachineServicesMachine{{MachineID: "mch_p", Alias: "mac", ExpiresAt: time.Now().Add(time.Hour),
+			TopLevelNames: []api.PortName{{Name: "coolify", Port: 8000}}}}, "example.test")
+		c.inventory.set(scope, []api.UserMachine{gone}, nil, "example.test")
+		if c.inventory.offlineName("coolify.example.test") == nil {
+			t.Fatal("coolify does not say offline")
+		}
+		d.lastRefresh = time.Time{}
+	}
+	away()
+	if got := c.inventory.keptShortNames([]api.UserMachine{gone}); !slices.Equal(got, []string{"coolify"}) {
+		t.Errorf("kept short names = %v", got)
+	}
+	d.lookup(t.Context(), "coolify")
+	if c.inventory.offlineName("coolify.example.test") != nil {
+		t.Error("the resolver did not read the lists again")
+	}
+	away()
+	if page := serveGateway(g, "coolify.example.test", ""); page.Code == http.StatusServiceUnavailable {
+		t.Errorf("the gateway still says offline:\n%s", page.Body.String())
+	}
+	away()
+	call(t, c, "workspace.set", `{"id":"ws3"}`)
+	if c.inventory.offlineName("coolify.example.test") != nil {
+		t.Error("the other workspace keeps the name")
+	}
+}

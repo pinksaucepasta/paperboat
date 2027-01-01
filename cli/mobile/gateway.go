@@ -42,6 +42,7 @@ type gateway struct {
 	dialExit    func(ctx context.Context, host string, port uint16) (net.Conn, error)                                   // a public host, through the exit node (exit.go)
 	openPackets func(ctx context.Context, machineID string, port int, handler udpflow.Handler) (udplink.Packets, error) // dialMachine for a UDP port
 	routes      func() *lanroute.Router                                                                                 // the laptop's route table, on the latest listing
+	reread      func(ctx context.Context, name string)                                                                  // resolverDNS.rereadOffline
 	server      *http.Server
 	conns       chan net.Conn
 	closed      chan struct{}
@@ -114,7 +115,7 @@ func (g *gateway) currentProxy() (*splitdns.Proxy, error) {
 		// HTTPListenAddr is the address http://… pages are opened at (g.Addr); the proxy maps it, and each machine's
 		// address, to the bare domain's and the machine's page, as on a laptop.
 		p, err := splitdns.NewProxy(splitdns.ProxyConfig{Domain: domain, Domains: g.core.inventory.domains, Routes: routes, DialContext: g.dial, HTTPListenAddr: g.Addr().String(),
-			IssueCertificate: g.issueCertificate, AwaitRoute: g.awaitRoute, Listing: g.core.inventory.listing, BlockedPort: g.blockedPort, Phone: true})
+			IssueCertificate: g.issueCertificate, AwaitRoute: g.awaitRoute, Listing: g.core.inventory.listing, Offline: g.core.inventory.offlineName, BlockedPort: g.blockedPort, Phone: true})
 		if err != nil {
 			return nil, err
 		}
@@ -132,6 +133,13 @@ func (g *gateway) currentProxy() (*splitdns.Proxy, error) {
 // serveHTTP hands every request to the laptop proxy; http://100.127.0.1 is the bare domain's page there, as
 // 127.100.0.1 is on a laptop, and http://<machine address> (a machine with nothing on 80) is that machine's page.
 func (g *gateway) serveHTTP(w http.ResponseWriter, r *http.Request) {
+	if g.reread != nil {
+		host := r.Host
+		if h, _, err := net.SplitHostPort(host); err == nil {
+			host = h
+		}
+		g.reread(r.Context(), g.core.inventory.canonical(strings.TrimSuffix(strings.ToLower(host), ".")))
+	}
 	p, err := g.currentProxy()
 	if err != nil {
 		splitdns.WriteError(w, http.StatusServiceUnavailable, "Paperboat is loading", "Paperboat is still loading your machines. Try again in a moment.", true)

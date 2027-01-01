@@ -155,11 +155,8 @@ func (d *resolverDNS) lookup(ctx context.Context, labels string) (netip.Addr, bo
 		alias, deeper = labels[i+1:], true
 	}
 	addr, ok := d.named(alias)
-	if !ok && d.refreshDue() {
-		// A machine or service added since the last list: read the list once more, at most every few seconds.
-		refreshCtx, cancel := context.WithTimeout(ctx, 5*time.Second)
-		_, _, _ = d.core.refreshInventory(refreshCtx)
-		cancel()
+	// A machine or service added since the last list, or one that is back.
+	if (!ok || d.core.inventory.offlineName(labels+"."+d.core.inventory.localDomain()) != nil) && d.reread(ctx) {
 		addr, ok = d.named(alias)
 	}
 	if !ok {
@@ -181,8 +178,8 @@ func (d *resolverDNS) named(alias string) (netip.Addr, bool) {
 	if addr, ok := d.core.inventory.lanNamed(name); ok {
 		return addr, true
 	}
-	_, isApp := d.core.inventory.browserRoutes()[name] // a port's: the gateway opens it
-	return vpnGateway, isApp
+	_, isApp := d.core.inventory.browserRoutes()[name]                    // a port's: the gateway opens it
+	return vpnGateway, isApp || d.core.inventory.offlineName(name) != nil // the gateway says it is offline
 }
 
 func (d *resolverDNS) refreshDue() bool {
@@ -193,6 +190,24 @@ func (d *resolverDNS) refreshDue() bool {
 	}
 	d.lastRefresh = time.Now()
 	return true
+}
+
+// reread reads the lists once more, at most every few seconds, and says whether it did.
+func (d *resolverDNS) reread(ctx context.Context) bool {
+	if !d.refreshDue() {
+		return false
+	}
+	ctx, cancel := context.WithTimeout(ctx, 5*time.Second)
+	defer cancel()
+	_, _, _ = d.core.refreshInventory(ctx)
+	return true
+}
+
+// rereadOffline is reread for a name answered as offline: its machine may be back.
+func (d *resolverDNS) rereadOffline(ctx context.Context, name string) {
+	if d.core.inventory.offlineName(name) != nil {
+		d.reread(ctx)
+	}
 }
 
 // reply builds the response; zone, the local domain for local answers, puts an SOA on a negative one.

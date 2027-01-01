@@ -27,15 +27,15 @@ func TestBugreportFlags(t *testing.T) {
 func TestWriteBugreportResult(t *testing.T) {
 	result := bugreportpkg.Result{BundlePath: "/tmp/bundle.zip", Categories: []string{"manifest", "status"}, Bytes: 42, CorrelationID: "support_x", ServerCorrelationID: "support_x"}
 	var local bytes.Buffer
-	writeBugreportResult(&local, result, bugreportRecipient{})
+	writeBugreportResult(&local, result, bugreportpkg.Recipient{})
 	if !strings.Contains(local.String(), "Bundle: /tmp/bundle.zip") || strings.Contains(local.String(), "Support reference") {
 		t.Fatalf("local output %q", local.String())
 	}
 	result.Uploaded = true
-	for next, to := range map[string]bugreportRecipient{
-		"Next: write to help@example.test,":         {server: "boat.example.test", email: "help@example.test", known: true},
-		"Next: tell the admin of boat.example.test": {server: "boat.example.test", known: true},
-		"Next: contact support,":                    {server: "boat.example.test"},
+	for next, to := range map[string]bugreportpkg.Recipient{
+		"Next: write to help@example.test,":         {Server: "boat.example.test", Email: "help@example.test", Known: true},
+		"Next: tell the admin of boat.example.test": {Server: "boat.example.test", Known: true},
+		"Next: contact support,":                    {Server: "boat.example.test"},
 	} {
 		var uploaded bytes.Buffer
 		writeBugreportResult(&uploaded, result, to)
@@ -57,11 +57,11 @@ func TestBugreportRecipientIsTheServersSupportAddress(t *testing.T) {
 	defer server.Close()
 	remote := &refreshingBugreportServer{serverURL: server.URL, client: api.New(server.URL, config.Credential{}, nil)}
 	host := strings.TrimPrefix(server.URL, "http://")
-	if to := remote.recipient(t.Context()); to != (bugreportRecipient{host, "help@example.test", true}) {
+	if to := remote.recipient(t.Context()); to != (bugreportpkg.Recipient{Server: host, Email: "help@example.test", Known: true}) {
 		t.Fatalf("recipient %+v", to)
 	}
 	status = http.StatusForbidden
-	if to := remote.recipient(t.Context()); to != (bugreportRecipient{server: host}) {
+	if to := remote.recipient(t.Context()); to != (bugreportpkg.Recipient{Server: host}) {
 		t.Fatalf("recipient without an answer %+v", to)
 	}
 }

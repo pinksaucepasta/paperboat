@@ -6,9 +6,7 @@ import (
 	"errors"
 	"fmt"
 	"io"
-	"net/url"
 	"strings"
-	"time"
 
 	"github.com/pinksaucepasta/paperboat/cli/internal/api"
 	bugreportpkg "github.com/pinksaucepasta/paperboat/cli/internal/bugreport"
@@ -60,6 +58,11 @@ func bugreportCommand() *cobra.Command {
 				BeforeUpload: beforeUpload,
 			})
 			endUpload(runErr == nil)
+			var to bugreportpkg.Recipient
+			if result.Uploaded {
+				to = remote.recipient(command.Context())
+				result.Next = to.Next()
+			}
 			if jsonOutput {
 				if runErr != nil {
 					result.Error = bugreportJSONFailure(runErr, result)
@@ -84,10 +87,6 @@ func bugreportCommand() *cobra.Command {
 					return fmt.Errorf("%w; local bundle remains at %s", runErr, result.BundlePath)
 				}
 				return runErr
-			}
-			var to bugreportRecipient
-			if result.Uploaded {
-				to = remote.recipient(command.Context())
 			}
 			writeBugreportResult(command.OutOrStdout(), result, to)
 			return nil
@@ -160,38 +159,16 @@ func (s *refreshingBugreportServer) CompleteDiagnosticUploadIntent(ctx context.C
 	return result, err
 }
 
-// bugreportRecipient is who gets an uploaded report: the server's support address, or its own admin when it has none.
-type bugreportRecipient struct {
-	server, email string
-	known         bool // the server said whether it has a support address
+func (s *refreshingBugreportServer) recipient(ctx context.Context) bugreportpkg.Recipient {
+	return bugreportpkg.RecipientOf(ctx, s.serverURL, s.client.ClientConfiguration)
 }
 
-func (s *refreshingBugreportServer) recipient(ctx context.Context) bugreportRecipient {
-	to := bugreportRecipient{server: s.serverURL}
-	if server, err := url.Parse(s.serverURL); err == nil && server.Host != "" {
-		to.server = server.Host
-	}
-	ctx, cancel := context.WithTimeout(ctx, 5*time.Second)
-	defer cancel()
-	// The report has arrived already, so a failure here only makes the next step less exact.
-	if configuration, err := s.client.ClientConfiguration(ctx); err == nil {
-		to.email, to.known = configuration.SupportEmail, true
-	}
-	return to
-}
-
-func writeBugreportResult(output io.Writer, result bugreportpkg.Result, to bugreportRecipient) {
+func writeBugreportResult(output io.Writer, result bugreportpkg.Result, to bugreportpkg.Recipient) {
 	if result.Uploaded {
 		fmt.Fprintf(output, "Support reference: %s\n", result.ServerCorrelationID)
-		fmt.Fprintf(output, "Sent to %s with secrets removed: %s (%d bytes).\n", to.server, strings.Join(result.Categories, ", "), result.Bytes)
-		switch {
-		case to.email != "":
-			fmt.Fprintf(output, "Next: write to %s, say what went wrong and include the reference.\n", to.email)
-		case to.known:
-			fmt.Fprintf(output, "Next: tell the admin of %s what went wrong and give them the reference. They can download the report in the admin panel.\n", to.server)
-		default:
-			fmt.Fprintln(output, "Next: contact support, say what went wrong and include the reference.")
-		}
+		fmt.Fprintf(output, "Sent to %s with secrets removed: %s (%d bytes).\n", to.Server, strings.Join(result.Categories, ", "), result.Bytes)
+		next := to.Next()
+		fmt.Fprintf(output, "Next: %s\n", strings.ToLower(next[:1])+next[1:])
 		return
 	}
 	fmt.Fprintf(output, "Bundle: %s\n", result.BundlePath)

@@ -57,6 +57,8 @@ type inventory struct {
 	services  []api.MachineServicesMachine     // the last listing, kept when a later one fails
 	routes    map[string]splitdns.BrowserRoute // the gateway's published services, as the laptop's
 	lan       []lanroute.Service               // published LAN hosts and subnets, as the laptop's route table
+	listed    lanroute.Listed                  // the short names each machine was last listed with
+	away      *lanroute.Router                 // why a name of an offline machine has no route
 	lanHosts  map[netip.Addr]lanHost           // the hosts that have an address (services.go)
 	lanNames  map[string]netip.Addr            // their names, with the domain
 	owner     map[string]string                // the machine each local name means, service machines included
@@ -117,6 +119,11 @@ func (i *inventory) set(scope uint64, machines []api.UserMachine, services []api
 	}
 	i.byAddress, i.byAlias, i.services, i.routes, i.domain, i.loaded, i.scope = byAddress, byAlias, services, routes, domain, time.Now(), scope
 	i.machines, i.lan, i.lanHosts, i.lanNames, i.owner = machines, lan, lanHosts, lanNames, owner
+	if i.listed == nil {
+		i.listed, i.away = lanroute.Listed{}, lanroute.NewRouter(nil)
+	}
+	offline, away := lanroute.Offline(i.listed, machines, services, shortNames, owner, ambiguous, "", domain)
+	i.away.SetRefused(offline, away, nil)
 	if i.names.Canonical() != domain {
 		i.names, _ = sshnames.New(domain, []string{domain}) // no names without a domain
 	}
@@ -134,11 +141,58 @@ func (i *inventory) clear(scope uint64, keepDomain bool) {
 	}
 	i.byAddress, i.byAlias, i.services, i.routes, i.loaded, i.scope = nil, nil, nil, map[string]splitdns.BrowserRoute{}, time.Now(), scope
 	i.machines, i.lan, i.lanHosts, i.lanNames, i.owner = nil, nil, nil, nil, nil
+	i.listed, i.away = nil, nil
 	i.refused = ""
 	i.names = i.names.Without(func(string) bool { return true }) // the others were the old workspace's
 	if !keepDomain {
 		i.domain, i.names = "", sshnames.Endings{}
 	}
+}
+
+// shortNames are the names of a machine's published apps and devices that stand alone.
+func shortNames(machine api.MachineServicesMachine) []string {
+	var short []string
+	for _, port := range machine.TopLevelNames {
+		short = append(short, port.Name)
+	}
+	for _, service := range machine.LANServices {
+		for _, name := range service.Names {
+			if !strings.Contains(name, ".") {
+				short = append(short, strings.ToLower(name))
+			}
+		}
+	}
+	return short
+}
+
+// keptShortNames are the short names the offline ones of machines were last listed with: under the workspace's own
+// domains they are names too.
+func (i *inventory) keptShortNames(machines []api.UserMachine) []string {
+	i.mu.RLock()
+	defer i.mu.RUnlock()
+	var names []string
+	for _, m := range machines {
+		if !m.Online {
+			names = append(names, i.listed[[2]string{"", m.ID}]...)
+		}
+	}
+	return names
+}
+
+// offlineName is why name, which has no route, is one of a machine that is offline; else nil.
+func (i *inventory) offlineName(name string) *lanroute.Refusal {
+	i.mu.RLock()
+	router := i.away
+	i.mu.RUnlock()
+	if router == nil {
+		return nil
+	}
+	_, err := router.Resolve(name, 0)
+	var refusal *lanroute.Refusal
+	if errors.As(err, &refusal) && errors.Is(refusal.Err, lanroute.ErrOffline) {
+		return refusal
+	}
+	return nil
 }
 
 // browserRoutes names each online machine's published ports as the laptop gateway does
@@ -506,7 +560,7 @@ func (c *Core) loadInventory(parent context.Context) ([]api.UserMachine, string,
 	wait.Go(func() {
 		names, refused, checked = c.machineNames(ctx, s, workspace, domain, func() []string {
 			services, _ := listServices()
-			return localNames(machines, lanroute.InWorkspace(services, workspace))
+			return append(localNames(machines, lanroute.InWorkspace(services, workspace)), c.inventory.keptShortNames(machines)...)
 		})
 	})
 	// The gateway's names and pages; without them machines still list and connect by address.

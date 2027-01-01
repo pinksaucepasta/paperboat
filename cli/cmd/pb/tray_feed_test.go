@@ -902,7 +902,7 @@ func TestTrayFeedReportCopiesTheSupportReference(t *testing.T) {
 	f, fake, out := readyFeed(t)
 	// The shape `pb bugreport --json` prints: the reference is server_correlation_id.
 	fake.pbFn = func([]string) ([]byte, error) {
-		return []byte(`{"schema":"x","bundle_created":true,"uploaded":true,"server_correlation_id":"PB-7Q2-M9"}`), nil
+		return []byte(`{"schema":"x","bundle_created":true,"uploaded":true,"server_correlation_id":"PB-7Q2-M9","next":"Tell the admin of boat.example.test."}`), nil
 	}
 	f.do(t.Context(), tray.ActionReport)
 	if runs := fake.pbRuns(); len(runs) != 1 || !slices.Equal(runs[0], []string{"bugreport", "--json"}) {
@@ -912,7 +912,7 @@ func TestTrayFeedReportCopiesTheSupportReference(t *testing.T) {
 		t.Fatalf("clipboard %q", got)
 	}
 	notes := out.notifications(t)
-	if len(notes) != 2 || notes[0].Title != "Sending a problem report" || notes[1].Title != "Problem report sent" || !strings.Contains(notes[1].Body, "PB-7Q2-M9") {
+	if len(notes) != 2 || notes[0].Title != "Sending a problem report" || notes[1].Title != "Problem report sent" || notes[1].Body != "Support reference PB-7Q2-M9 (copied). Tell the admin of boat.example.test." {
 		t.Fatalf("notifications %+v", notes)
 	}
 	// The menu shows progress and then the reference, so it is seen with notifications switched off.

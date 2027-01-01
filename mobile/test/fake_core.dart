@@ -1191,8 +1191,11 @@ class FakeCore implements Core {
     commit: '4f9c2a1b7d',
     privacyUrl: 'https://site.example.test/legal/privacy/',
   );
-  Future<String> Function() onSendReport = () async =>
-      'support_01234567-89ab-4def-8123-456789abcdef';
+  Future<({String reference, String next})> Function() onSendReport =
+      () async => (
+        reference: 'support_01234567-89ab-4def-8123-456789abcdef',
+        next: 'Tell the admin of boat.example.test what went wrong.',
+      );
   SystemPermissions systemPermissions = const SystemPermissions(
     notifications: true,
     batteryUnrestricted: false,
@@ -1206,7 +1209,7 @@ class FakeCore implements Core {
   }
 
   @override
-  Future<String> sendReport() {
+  Future<({String reference, String next})> sendReport() {
     calls.add('report.send');
     return onSendReport();
   }
