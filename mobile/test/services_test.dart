@@ -182,13 +182,13 @@ void main() {
     );
   });
 
-  testWidgets('Create tunnel opens the console\'s form for the service', (
+  testWidgets('New tunnel opens the console\'s form for the service', (
     tester,
   ) async {
     final core = await openList(tester);
     await open(tester, 'printer');
-    await inSheet(tester, find.text('Create tunnel'));
-    await tester.tap(find.text('Create tunnel'));
+    await inSheet(tester, find.text('New tunnel'));
+    await tester.tap(find.text('New tunnel'));
     await settle(tester);
     expect(
       core.calls.where(

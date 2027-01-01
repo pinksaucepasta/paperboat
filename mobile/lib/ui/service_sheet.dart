@@ -236,7 +236,7 @@ List<Widget> _details(
         child: OutlinedButton(
           onPressed: () =>
               openConsoleServices(context, model.machine.id, tunnelOf: p.id),
-          child: _oneLine('Create tunnel'),
+          child: _oneLine('New tunnel'),
         ),
       ),
     if (p.kind == 'subnet') ...[

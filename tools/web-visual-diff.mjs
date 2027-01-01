@@ -650,7 +650,7 @@ export const lists = [
   [
     "service-panel",
     "/?tab=services&service=svc2",
-    (page) => page.getByText("Create tunnel").waitFor(),
+    (page) => page.getByText("New tunnel").waitFor(),
   ],
   [
     "service-panel-tunnel",
@@ -661,7 +661,7 @@ export const lists = [
     "service-new-tunnel",
     "/?tab=services&service=svc2",
     async (page) => {
-      await page.getByRole("button", { name: "Create tunnel" }).click();
+      await page.getByRole("button", { name: "New tunnel" }).click();
       await page.getByText("Who can open it").waitFor();
     },
   ],

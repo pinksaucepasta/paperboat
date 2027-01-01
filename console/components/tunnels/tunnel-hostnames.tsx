@@ -42,6 +42,7 @@ import { allServicesQuery } from "@/lib/services"
 import { usableDomains, workspaceDomainsQuery } from "@/lib/workspace-domains"
 import { cn } from "@/lib/utils"
 import { useDebounced } from "@/hooks/use-debounced"
+import { Choice } from "@/components/choice"
 import { FixedField } from "@/components/crumb-picker"
 import { TextButton } from "@/components/text-button"
 import { canForwardTo, MachineChoice } from "@/components/tunnels/machine-choice"
@@ -403,6 +404,13 @@ export function parseService(
   return { scheme, address }
 }
 
+/** What a web app speaks; its port does not always say it. */
+const webSchemes = [
+  { value: "http", label: "HTTP" },
+  { value: "https", label: "HTTPS" },
+  { value: "h2c", label: "H2C" },
+]
+
 const machineAddress = (address: string) => address.replace(/^127\.0\.0\.1(?=:)/, "localhost")
 
 /** A route's target as it is typed: the scheme only where the port does not say it. */
@@ -482,7 +490,7 @@ export function RouteDialog({
     (web ? routes?.filter((each) => each.protocol === "http").sort((a, b) => a.priority - b.priority)[0] : undefined)
   // "" is the tunnel's machine; else a published service of it, by id.
   const target = chosenTarget ?? present?.origin.service?.id ?? ""
-  const service =
+  const typed =
     typedService ??
     (udp && !udp.origin.service ? udp.origin.address : present?.origin ? serviceText(present.origin) : "")
   const machine = useMachine(tunnel.created_by_host_id).data
@@ -491,15 +499,18 @@ export function RouteDialog({
     enabled: Boolean(workspace),
   }).data?.items.filter(canForwardTo)
   const leadsTo = present?.origin.service
-  const targetName =
-    published?.find((each) => each.id === target)?.name ??
-    ((leadsTo?.id === target && leadsTo.name) || "No longer published")
+  const picked = published?.find((each) => each.id === target)
+  // A scheme chosen for a web app means nothing to its plain port.
+  const service = !web && picked?.port ? String(picked.port) : typed
+  const targetName = picked?.name ?? ((leadsTo?.id === target && leadsTo.name) || "No longer published")
   const unreachable = route?.protocol === "tcp_private" // made with pb and opened with it
   const kind: Service = web
     ? "web"
-    : unreachable
+    : unreachable || picked?.kind === "host_port" // an app on a device is one TCP port
       ? "tcp"
       : (protocol ?? likelyProtocol(Number(service.trim().split(":").pop())))
+  const appPort = picked?.port
+  const asksProtocol = !web && !route && picked?.kind !== "host_port"
   // Both routes of a tunnel's ports enter in one region: only the first ones choose it.
   const hasPorts = routes?.some(publicPort)
   const domains = useApiQuery(domainsQuery(tunnel.id)).data
@@ -706,7 +717,14 @@ export function RouteDialog({
             </Field>
           )}
           <div
-            className={cn("grid gap-3", web || route ? "grid-cols-2" : "grid-cols-[minmax(0,1fr)_minmax(0,1fr)_5rem]")}
+            className={cn(
+              "grid gap-3",
+              web && appPort
+                ? "grid-cols-[minmax(0,1fr)_5rem_6rem]"
+                : asksProtocol
+                  ? "grid-cols-[minmax(0,1fr)_minmax(0,1fr)_5rem]"
+                  : "grid-cols-2",
+            )}
           >
             <Field className="min-w-0 gap-1.5">
               <FieldLabel>Forwards to</FieldLabel>
@@ -716,17 +734,17 @@ export function RouteDialog({
                 service={target ? { id: target, name: targetName } : undefined}
                 services={published ?? []}
                 usable={() => true}
-                onChange={(_, picked) => {
-                  setTarget(picked?.id ?? "")
-                  setService(String(picked?.port ?? onlyPort(picked?.ports) ?? ""))
+                onChange={(_, next) => {
+                  setTarget(next?.id ?? "")
+                  setService(String(next?.port ?? onlyPort(next?.ports) ?? ""))
                 }}
               />
             </Field>
             <Field data-invalid={Boolean(problems.service)} className="min-w-0 gap-1.5">
               <FieldLabel htmlFor="hostname-service">Port</FieldLabel>
               {/* An app is one port; a machine or device has many. */}
-              {published?.find((each) => each.id === target)?.port ? (
-                <FixedField>{service}</FixedField>
+              {picked?.port ? (
+                <FixedField>{picked.port}</FixedField>
               ) : (
                 <Input
                   id="hostname-service"
@@ -742,7 +760,22 @@ export function RouteDialog({
               )}
               {problems.service && <FieldError>{problems.service}</FieldError>}
             </Field>
-            {!web && !route && <ProtocolChoice value={kind} onChange={setProtocol} />}
+            {web && appPort && (
+              <Field className="gap-1.5">
+                <FieldLabel>Protocol</FieldLabel>
+                <Choice
+                  field
+                  name="hostname-scheme"
+                  title="Protocol"
+                  value={origin?.scheme ?? webScheme(appPort)}
+                  options={webSchemes}
+                  onChange={(next) =>
+                    setService(next === webScheme(appPort) ? String(appPort) : `${next}://${appPort}`)
+                  }
+                />
+              </Field>
+            )}
+            {asksProtocol && <ProtocolChoice value={kind} onChange={setProtocol} />}
           </div>
           {save.isError &&
             (isLimitReached(save.error) ? (

@@ -51,9 +51,12 @@ export function MachineChoice({
   const loading = only === undefined && all.isPending
   const reason = (machine: Machine) => why?.(machine) ?? (machine.online ? "Not supported" : "Offline")
   const pick = (machine: Machine, next?: Service) => {
-    onChange(machine, next)
     setOpen(false)
+    // The same again changes nothing, above all not the port typed for it.
+    if (machine.id !== value?.id || next?.id !== service?.id) onChange(machine, next)
   }
+  // Two machines can each have an app of the same name.
+  const chosen = service && (only === undefined && value ? `${service.name} via ${value.alias}` : service.name)
   const forwards = (services ?? []).flatMap((each) => {
     const machine = machines.find(({ id }) => id === each.machine_id)
     return machine && canForwardTo(each) ? [{ each, machine }] : []
@@ -63,12 +66,12 @@ export function MachineChoice({
       <PopoverTrigger
         render={fieldBox}
         disabled={loading}
-        aria-label={`${services ? "Forwards to" : "Machine"}: ${service?.name ?? value?.alias ?? "none chosen"}`}
+        aria-label={`${services ? "Forwards to" : "Machine"}: ${chosen ?? value?.alias ?? "none chosen"}`}
       >
         <FieldValue>
           <WithDot dot={value && !service && <StatusDot online={value.online} />}>
             <span className="truncate">
-              {service?.name ??
+              {chosen ??
                 value?.alias ??
                 (only === null ? "The tunnel’s machine" : loading ? "Loading…" : "Choose a machine")}
             </span>
@@ -76,7 +79,11 @@ export function MachineChoice({
         </FieldValue>
       </PopoverTrigger>
       <PopoverContent align="start" className="w-(--anchor-width) min-w-56 gap-0 p-0">
-        <Command>
+        <Command
+          filter={(_, search, words = []) =>
+            Number(words.join(" ").toLowerCase().includes(search.trim().toLowerCase()))
+          }
+        >
           <CommandInput placeholder={services ? "Search machines and services" : "Search machines"} />
           <CommandList>
             <CommandEmpty>{services ? "Nothing found" : "No machines"}</CommandEmpty>

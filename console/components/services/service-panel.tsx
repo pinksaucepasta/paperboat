@@ -57,7 +57,7 @@ import { FieldError } from "@/components/ui/field"
 import { Button } from "@/components/button"
 import { Input } from "@/components/input"
 import { canTunnel } from "@/components/tunnels/machine-choice"
-import { isOver, TunnelDot, tunnelStatusCell } from "@/components/tunnels/tunnel-status"
+import { isOver, TunnelDot, tunnelStatusCell, tunnelWords } from "@/components/tunnels/tunnel-status"
 import { SheetHeader, SheetTitle } from "@/components/sheet"
 import { TextButton } from "@/components/text-button"
 
@@ -271,7 +271,7 @@ function Tunnels({ service, machine, onCreate }: { service: Service; machine: Ma
         create && (
           <Button variant="outline" size="lg" onClick={onCreate}>
             <PlusIcon data-icon="inline-start" />
-            Create tunnel
+            New tunnel
           </Button>
         )
       }
@@ -281,11 +281,13 @@ function Tunnels({ service, machine, onCreate }: { service: Service; machine: Ma
         <ul className="flex flex-col divide-y divide-divider border-y border-divider">
           {items.map((tunnel) => {
             const address = tunnelAddress(tunnel)
+            const over = isOver(tunnel, now)
+            const problem = tunnelWords(tunnel, over)
             return (
               <li key={tunnel.id} className="flex items-center gap-1 py-2">
                 <div className="flex min-w-0 flex-1 flex-col items-start">
                   <span className="flex max-w-full items-center gap-2">
-                    <WithDot capitals dot={<TunnelDot tunnel={tunnel} over={isOver(tunnel, now)} />}>
+                    <WithDot capitals dot={<TunnelDot tunnel={tunnel} over={over} />}>
                       <Link
                         href={`/tunnels/${encodeURIComponent(tunnel.id)}`}
                         title={tunnel.name}
@@ -294,13 +296,16 @@ function Tunnels({ service, machine, onCreate }: { service: Service; machine: Ma
                         {tunnel.name}
                       </Link>
                     </WithDot>
-                    <span className="shrink-0 text-xs text-muted-foreground">{tunnelStatusCell(tunnel, now)}</span>
+                    {!problem && (
+                      <span className="shrink-0 text-xs text-muted-foreground">{tunnelStatusCell(tunnel, now)}</span>
+                    )}
                   </span>
                   {address && (
                     <span className="max-w-full truncate font-mono text-xs text-muted-foreground" title={address}>
                       {address}
                     </span>
                   )}
+                  {problem && <span className="text-xs text-muted-foreground">{problem}</span>}
                 </div>
                 {address && <CopyButton value={address} label={`Copy ${address}`} />}
                 {isWebAddress(address) && <OpenLink href={address} />}
