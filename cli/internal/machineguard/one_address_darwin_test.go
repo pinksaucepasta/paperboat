@@ -93,6 +93,8 @@ func newRealGuard(t *testing.T) *realGuard {
 	return &realGuard{guardServer: g, client: client, cfg: cfg}
 }
 
+// lo0Addresses are lo0's addresses in 127/8, where the guard's are; another package's test, which runs at the same time, may
+// add one outside it.
 func lo0Addresses(t *testing.T) []string {
 	t.Helper()
 	output, err := exec.Command("/sbin/ifconfig", "lo0").Output()
@@ -101,7 +103,7 @@ func lo0Addresses(t *testing.T) []string {
 	}
 	var addresses []string
 	for line := range strings.Lines(string(output)) {
-		if fields := strings.Fields(line); len(fields) > 1 && fields[0] == "inet" {
+		if fields := strings.Fields(line); len(fields) > 1 && fields[0] == "inet" && strings.HasPrefix(fields[1], "127.") {
 			addresses = append(addresses, fields[1])
 		}
 	}
